@@ -64,7 +64,7 @@ it('uploads the manual Excel, shows the mismatches, edits only the missing punch
  rerender(<Rectification grant={grant} view="final"/>);
  const report=await screen.findByRole('table',{name:'Final report'});
  expect(within(report).getByText('P*').className).toContain('rect-fixed');
- expect(within(report).getByText('A').className).toContain('rect-orange');
+ expect(within(report).getByText('MP').className).toContain('rect-orange');
  expect(screen.getByText(/^Locked: /)).toBeTruthy();
 });
 

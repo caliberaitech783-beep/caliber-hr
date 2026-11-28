@@ -31,8 +31,6 @@ export const bioLabel=(d:Pick<RectDay,'bio'|'kind'|'punches'>)=>d.kind==='correc
 const bioClass=(d:RectDay)=>'rect-bio rect-'+(d.kind==='corrected'?'fixed':d.bio==='P'?'p':d.bio==='MP'||d.bio==='HD'||d.bio==='HM'?'orange':'red');
 const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['mismatch','All mismatches',d=>d.kind!=='ok'],['missing','Missing punch (editable)',d=>d.kind==='missing'],['corrected','Corrected',d=>d.kind==='corrected'],
  ['none','No punch in bio',d=>d.kind==='none'],['other','Other mismatch',d=>d.kind==='mismatch'],['ok','Same in both',d=>d.kind==='ok'],['all','All days',()=>true]];
-/** Final Report codes: MP not corrected is an orange A. */
-export const finalLabel=(code:string)=>code==='MP'?'A':code;
 const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',MP:'orange',A:'red',L:'orange',CO:'orange',OD:'fixed',PH:'p',WO:'plain',DO:'grey',HM:'grey'} as Record<string,string>)[code];
 const FINAL_KEY:[string,string][]=[['P','Present'],['P*','Missing punch corrected'],['HD','Half day'],['MP','Missing punch, not corrected'],['A','Absent, no edit'],['L','Leave module'],['CO','Comp off'],['OD','OD form'],['PH','Public holiday'],['WO','Weekly off'],['DO','Device outage'],['HM','Working hours missing']];
 
@@ -142,7 +140,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    <div className="rect-foot"><p><b>Attendance roster:</b> final attendance follows Bio Att, including corrections, once locked.</p>
     {lockedAll?<span className="rect-locked"><Lock/>Locked by {data.locks[0].by} · {when(data.locks[0].at)}</span>
      :<button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button>}</div>
-   {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be edited or uploaded again.{openMissing>0&&` ${n(openMissing)} missing punch${openMissing===1?' is':'es are'} not corrected and will stay A.`}</p>
+   {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be edited or uploaded again.{openMissing>0&&` ${n(openMissing)} missing punch${openMissing===1?' is':'es are'} not corrected and will stay MP.`}</p>
     <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void lock()}>{busy==='lock'?'Locking…':'Yes, lock attendance'}</button><button type="button" disabled={Boolean(busy)} onClick={()=>setConfirm(false)}>Cancel</button></div>}
   </>}
  </>;
@@ -161,7 +159,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
   if(!data)return;
   const head=(d:string)=>show(d)+(locked.has(d)?'':' (not locked)');
   await downloadExcel(`final-report-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,['Sr. No.','Employee ID','Name','Designation','Department',...data.dates.map(head),...TOTALS.map(t=>t[0])],
-   data.people.map((p,i)=>({'Sr. No.':i+1,'Employee ID':p.code,Name:p.name,Designation:p.designation,Department:p.department,...Object.fromEntries(p.days.map(d=>[head(d.date),d.code==='MP'?'A (missing punch)':d.code])),...Object.fromEntries(TOTALS.map(([label,k])=>[label,p.totals[k]]))})));
+   data.people.map((p,i)=>({'Sr. No.':i+1,'Employee ID':p.code,Name:p.name,Designation:p.designation,Department:p.department,...Object.fromEntries(p.days.map(d=>[head(d.date),d.code])),...Object.fromEntries(TOTALS.map(([label,k])=>[label,p.totals[k]]))})));
  }
  return <>
   <div className="attendance-filters">{filters}
@@ -176,11 +174,11 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
    <div className="attendance-table"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
     <thead><tr><th className="dat-fixed">Employee</th>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label])=><th key={label}>{label}</th>)}</tr></thead>
     <tbody>{people.length?people.map(p=><tr key={p.key}><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
-     {p.days.map(d=><td key={d.date}>{d.code?<b className={finalClass(d.code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{finalLabel(d.code)}</b>:'—'}</td>)}
+     {p.days.map(d=><td key={d.date}>{d.code?<b className={finalClass(d.code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{d.code}</b>:'—'}</td>)}
      {TOTALS.map(([label,k])=><td key={label} className={'roster-total'+(k==='absent'&&p.totals.absent?' rect-red':'')}>{p.totals[k]}</td>)}</tr>)
      :<tr><td colSpan={data.dates.length+8} className="attendance-empty">{data.people.length?'No employee matches the search.':`No Other Staff attendance for ${site} in these dates.`}</td></tr>}</tbody>
    </table></div>
-   <div className="dat-key rect-key" aria-label="Final report key">{FINAL_KEY.map(([code,label])=><span key={code}><b className={finalClass(code)}>{finalLabel(code)}</b>{label}</span>)}</div>
+   <div className="dat-key rect-key" aria-label="Final report key">{FINAL_KEY.map(([code,label])=><span key={code}><b className={finalClass(code)}>{code}</b>{label}</span>)}</div>
   </>}
  </>;
 }
