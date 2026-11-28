@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import ManualBiometric from './ManualBiometric';
+import ManualBiometric,{isDriverOrOperator} from './ManualBiometric';
 
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
@@ -102,4 +102,22 @@ it('warns when the file name names another machine, and holds the import until t
  expect((importButton as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(screen.getByLabelText(/The machine's clock is right/));
  await waitFor(()=>expect((importButton as HTMLButtonElement).disabled).toBe(false));
+});
+
+it('Other Staff shows the Manual Biometric attendance without drivers and operators',async()=>{
+ const staff=register.people[0],all=[staff,{...staff,id:'e3',biometricId:'1003',name:'Aar Mohammad',designation:'TIPPER DRIVER',department:'DRIVER'},{...staff,id:'e4',biometricId:'1004',name:'Aas Mohammad',designation:'EXCAVATOR/OP',department:'OPERATOR'},
+  {...staff,id:'e5',biometricId:'1005',name:'Ravi',designation:'DATA ENTRY OP/MIS',department:'MIS'}];
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]:url.includes('attendance/dat/register')?{...register,people:all}:{})));
+ render(<ManualBiometric grant={grant} otherStaff/>);
+ fireEvent.change(await screen.findByRole('combobox'),{target:{value:'Majri OC'}});
+ expect(screen.queryByRole('tab',{name:'Import .DAT'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:/Show attendance/}));
+ const grid=await screen.findByRole('table',{name:'Other Staff attendance'});
+ expect(within(grid).getByText('Sunita Devi')).toBeTruthy();
+ expect(within(grid).getByText('Ravi')).toBeTruthy();
+ expect(within(grid).queryByText('Aar Mohammad')).toBeNull();
+ expect(within(grid).queryByText('Aas Mohammad')).toBeNull();
+ expect(screen.queryByRole('table',{name:'Unknown ID list'})).toBeNull();
+ expect(isDriverOrOperator('TYRE HELPER','MAINTENANCE/TIPPER')).toBe(false);
+ expect(isDriverOrOperator('DRIVER TRAINER','DRIVER')).toBe(false);
 });

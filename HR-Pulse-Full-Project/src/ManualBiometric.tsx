@@ -39,18 +39,26 @@ export const dayTimes=(d:DatDay)=>d.status==='MP'?[d.punches[0]?d.punches[0].tim
 export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more','dat-p'],['P','Present, hours short: WH ÷ 2 + 1 h or more','dat-p-orange'],['HD','Half day: WH ÷ 2 or more','dat-hd'],
  ['A','Absent: less than WH ÷ 2 (hours shown), or no punch while the machine has punches','dat-a'],['MP','Miss punch: a punch with no pair; HR corrects it','dat-mp'],['DO','Device outage: no punch on the machine that day','dat-do'],['HM','Hours missing: WH blank in Employee Master','dat-hm']];
 
-export default function ManualBiometric({grant}:{grant:string}){
+/** Other Staff tab (owner, 29 Nov 2026): everyone except drivers and operators. Same rule as isDriverOrOperator in
+    server/attendance-policy.mjs: "DATA ENTRY OP", "DRIVER TRAINER" and "LATHE OPERATOR" are staff. */
+const STAFF_TITLE=/\b(?:data\s*entry|deo|trainers?|lathe|computer)\b/i;
+export const isDriverOrOperator=(designation:string,department='')=>!STAFF_TITLE.test(designation||'')
+ &&(/\b(?:drivers?|operators?)\b/i.test(department||'')||/\b(?:drivers?|operators?|opr|op)\b/i.test(designation||''));
+/** The Manual Biometric register without drivers and operators. Unknown IDs have no designation, so they stay on Manual Biometric only. */
+export const otherStaffOnly=(data:DatRegister):DatRegister=>({...data,people:data.people.filter(p=>!isDriverOrOperator(p.designation,p.department)),unknown:[]});
+
+export default function ManualBiometric({grant,otherStaff=false}:{grant:string;otherStaff?:boolean}){
  const [sites,setSites]=useState<string[]|null>(null),[site,setSite]=useState(''),[tab,setTab]=useState<Tab>('import'),[error,setError]=useState('');
  const [range,setRange]=useState<{from:string;to:string}|null>(null);
  useEffect(()=>{let live=true;api<Lookup[]>(grant,'lookups').then(rows=>{if(live)setSites([...new Set((Array.isArray(rows)?rows:[]).filter(r=>r.kind==='sites').map(r=>r.name).filter(Boolean))].sort());})
   .catch(e=>{if(live){setSites([]);setError((e as Error).message);}});return()=>{live=false;};},[grant]);
- return <section className="data-card manual-biometric" aria-label="Manual Biometric">
+ return <section className="data-card manual-biometric" aria-label={otherStaff?'Other Staff':'Manual Biometric'}>
   <div className="attendance-filters">
    <label>Site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select a site'}</option>{(sites||[]).map(s=><option key={s} value={s}>{s}</option>)}</select></label>
   </div>
   {error&&<p className="error" role="alert">Sites could not be loaded: {error}</p>}
-  <div className="module-tabs" role="tablist" aria-label="Manual Biometric">{TABS.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={tab===id} className={tab===id?'selected':''} onClick={()=>setTab(id)}>{label}</button>)}</div>
-  {!site?<p className="roster-hint">Select a site first.</p>:<>
+  {!otherStaff&&<div className="module-tabs" role="tablist" aria-label="Manual Biometric">{TABS.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={tab===id} className={tab===id?'selected':''} onClick={()=>setTab(id)}>{label}</button>)}</div>}
+  {!site?<p className="roster-hint">Select a site first.</p>:otherStaff?<DatAttendance key={'staff'+site+(range?range.from+range.to:'')} grant={grant} site={site} initial={range} otherStaff/>:<>
    {tab==='import'&&<ImportDat key={site} grant={grant} site={site} onView={(from,to)=>{setRange({from,to});setTab('attendance');}}/>}
    {tab==='attendance'&&<DatAttendance key={site+(range?range.from+range.to:'')} grant={grant} site={site} initial={range}/>}
    {tab==='files'&&<ImportedFiles key={site} grant={grant} site={site}/>}
@@ -164,7 +172,7 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
 }
 
 /** Attendance: every person's days by the final rules, with each day's calculation and original punches. */
-export function DatAttendance({grant,site,initial}:{grant:string;site:string;initial:{from:string;to:string}|null}){
+export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:string;site:string;initial:{from:string;to:string}|null;otherStaff?:boolean}){
  const today=india();
  const [from,setFrom]=useState(initial?.from||today.slice(0,8)+'01'),[to,setTo]=useState(initial?.to||today);
  const [data,setData]=useState<DatRegister|null>(null),[loading,setLoading]=useState(false),[problem,setProblem]=useState(''),[search,setSearch]=useState('');
@@ -174,7 +182,7 @@ export function DatAttendance({grant,site,initial}:{grant:string;site:string;ini
  async function load(){
   if(rangeError)return;
   setLoading(true);setProblem('');setOpen(null);
-  try{setData(await api<DatRegister>(grant,'attendance/dat/register?'+new URLSearchParams({site,from,to}),'GET',undefined,90_000));}
+  try{const read=await api<DatRegister>(grant,'attendance/dat/register?'+new URLSearchParams({site,from,to}),'GET',undefined,90_000);setData(otherStaff?otherStaffOnly(read):read);}
   catch(e){setProblem((e as Error).message);setData(null);}
   finally{setLoading(false);}
  }
@@ -190,7 +198,7 @@ export function DatAttendance({grant,site,initial}:{grant:string;site:string;ini
     WH:p.workingHours??'Blank',Date:show(d.date),Day:WEEKDAY[new Date(d.date+'T00:00:00Z').getUTCDay()],Status:d.status==='HM'?'Hours missing':d.status+(d.tone==='orange'?' (orange: hours short)':''),In:d.duties.length?inn:'',Out:d.duties.length?out:'',
     Hours:d.minutes?hm(d.minutes):'',Calculation:d.calc.join(' | '),Punches:d.punches.map(x=>`${x.time} ${x.kind} (${x.machine})`).join(', ')};}));
    for(const u of data.unknown)rows.push({'Sr. No.':'','Employee ID':'Unknown ID','Machine user ID':u.biometricId,Name:u.reason,Designation:'',Department:'',WH:'',Date:'',Day:'',Status:'',In:'',Out:'',Hours:'',Calculation:`${u.punches} punches, no status`,Punches:u.machines.join(', ')} as never);
-   await downloadExcel(`manual-biometric-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
+   await downloadExcel(`${otherStaff?'other-staff':'manual-biometric'}-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
   }finally{setExporting(false);}
  }
  return <div className="dat-attendance">
@@ -206,8 +214,8 @@ export function DatAttendance({grant,site,initial}:{grant:string;site:string;ini
   {problem&&<p className="error" role="alert">{problem}</p>}
   {!data?<p className="roster-hint">{loading?'Reading the imported punches…':<>Choose the dates and press <b>Show attendance</b> to see {site}'s attendance from the imported .DAT files.</>}</p>:<>
    <div className="dat-key" aria-label="Status key">{STATUS_KEY.map(([code,label,cls])=><span key={cls}><b className={'dat-code '+cls}>{code}</b>{label}</span>)}</div>
-   <p className="roster-saved" role="status">{n(data.people.length)} employee{data.people.length===1?'':'s'} · {n(data.unknown.length)} unknown ID{data.unknown.length===1?'':'s'} · machines: {data.machines.map(m=>`${m.machineNo}${m.name?' '+m.name:''} (${m.days.length} of ${data.dates.length} days with punches)`).join(', ')||'none imported'}. Press a day for its calculation and original punches.</p>
-   <div className="attendance-table"><table className="register-grid dat-grid" aria-label="Manual Biometric attendance">
+   <p className="roster-saved" role="status">{n(data.people.length)} employee{data.people.length===1?'':'s'}{otherStaff?' (drivers and operators not included)':<> · {n(data.unknown.length)} unknown ID{data.unknown.length===1?'':'s'}</>} · machines: {data.machines.map(m=>`${m.machineNo}${m.name?' '+m.name:''} (${m.days.length} of ${data.dates.length} days with punches)`).join(', ')||'none imported'}. Press a day for its calculation and original punches.</p>
+   <div className="attendance-table"><table className="register-grid dat-grid" aria-label={otherStaff?'Other Staff attendance':'Manual Biometric attendance'}>
     <thead><tr><th className="dat-fixed">Sr.</th><th className="dat-fixed">Employee ID</th><th className="dat-fixed dat-name">Name</th><th>WH</th>
      {data.dates.map(d=><th key={d} className={WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]==='Su'?'roster-sunday':undefined}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}
      <th>P</th><th>P short</th><th>HD</th><th>A</th><th>MP</th><th>DO</th><th>HM</th><th>Hours</th></tr></thead>

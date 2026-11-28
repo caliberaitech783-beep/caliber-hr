@@ -77,6 +77,7 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
  const [policyState]=usePolicy(grant);
  const policy=policyState?.policy;
  const [shiftView,setShiftView]=useState<'duties'|'settings'>('duties');
+ const [biometricTab,setBiometricTab]=useState<'manual'|'staff'>('manual');
  const [picked,setPicked]=useState(view);
  useEffect(()=>setPicked(view),[view]);
  const current=(attendanceViews.includes(picked)?picked:'Trip card and logbook') as AttendanceView;
@@ -91,7 +92,7 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
   </div>}
   {current==='Trip card and logbook'&&<MisAttendance grant={grant} policy={policy}/>}
   {/* Biometric Attendance (owner, 28 Nov 2026): Manual Biometric, imported from each machine's .DAT file. */}
-  {current==='Biometric Attendance'&&<><div className="module-tabs attendance-reg-tabs" role="tablist" aria-label="Biometric Attendance"><button type="button" role="tab" aria-selected="true" className="selected">Manual Biometric</button></div><ManualBiometric grant={grant}/></>}
+  {current==='Biometric Attendance'&&<><div className="module-tabs attendance-reg-tabs" role="tablist" aria-label="Biometric Attendance">{([['manual','Manual Biometric'],['staff','Other Staff']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={biometricTab===id} className={biometricTab===id?'selected':''} onClick={()=>setBiometricTab(id)}>{label}</button>)}</div><ManualBiometric grant={grant} otherStaff={biometricTab==='staff'}/></>}
   {current==='Late come / early going'&&<PunctualitySummary grant={grant} initialMonth={indiaToday().slice(0,7)}/>}
   {current==='OD (on duty)'&&<LeaveRequests grant={grant} focus="od" odModule={config.outDutyRequests} actor={actor} canApprove={canApprove} notice={notice}/>}
   {current==='Miss punch'&&<AttendanceRegister grant={grant} mode="miss"/>}
