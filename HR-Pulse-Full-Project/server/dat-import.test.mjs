@@ -1,8 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanPunch,createDatImport,machineNumber,MAX_DAT_ROWS} from './dat-import.mjs';
+import {cleanPunch,createDatImport,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
 
 const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'}, NCL = {id: '22222222-2222-4222-8222-222222222222', name: 'Dudhichua OB East'};
+const DHOPTALA = {id: '33333333-3333-4333-8333-333333333333', name: 'Dhoptala OC (2nd)'};
+const GAURI = {id: '44444444-4444-4444-8444-444444444444', name: 'Gauri Pauni OC'};
+const SITES = [SITE, NCL, DHOPTALA, GAURI];
 const hr = {actor: 'stupal', permissions: {}};                       // every site
 const siteHr = {actor: 'site', login: 'site', permissions: {site: 'Sasti OC', adminLevel: 'Site'}};
 
@@ -12,8 +15,9 @@ function fakePool() {
   const query = async (sql, params = []) => {
     calls.push(sql);
     if (/SELECT id FROM hr_records WHERE kind='sites' AND \(lower\(code\)/.test(sql)) return {rows: params[0].includes('sasti oc') ? [{id: 'sasti'}] : []};
-    if (/FROM hr_records WHERE kind='sites'/.test(sql)) {
-      const site = [SITE, NCL].find(s => s.name.toLowerCase() === String(params[0]).toLowerCase() && (!params[1] || params[1].includes(s.id)));
+    if (/FROM hr_records\s+WHERE kind='sites'/.test(sql)) {
+      if (!params.length) return {rows: SITES.map(site => ({...site, site_type: 'Site'}))};
+      const site = SITES.find(s => s.name.toLowerCase() === String(params[0]).toLowerCase() && (!params[1] || params[1].includes(s.id)));
       return {rows: site ? [{...site, site_type: 'Site'}] : []};
     }
     if (/INSERT INTO hr_dat_machines/.test(sql)) {
@@ -60,6 +64,21 @@ test('machine no. and punches are checked again on the server', () => {
   assert.throws(() => cleanPunch(punch("1'; DROP", '2026-11-02 07:58:12'), 0), /machine user ID/);
   for (const key of ['2', '3', '', '1234']) assert.throws(() => cleanPunch({...punch('1', '2026-11-02 07:58:12'), punchType: key}, 0), /key must be 0 or 4 \(In\), 1 or 5 \(Out\)|In\/Out/);
   assert.equal(cleanPunch(punch('1', '2026-11-02 07:58:12', '5'), 0).punchType, '5');
+});
+
+test('DAT site aliases treat OB and OC as the same mine and optional 2nd wording as presentation', async () => {
+  assert.equal(datSiteKey(' Dhoptala OB (2nd) '), 'dhoptala oc 2nd');
+  assert.equal(resolveDatSite([DHOPTALA], 'Dhoptala OB 2nd'), DHOPTALA);
+  assert.equal(resolveDatSite([GAURI], 'Gauri Pauni OB 2nd'), GAURI);
+  assert.equal(resolveDatSite([{id: 'x', name: 'Sasti OC East'}], 'Sasti OB East').id, 'x');
+  assert.equal(resolveDatSite([{id: 'a', name: 'Mine OC'}, {id: 'b', name: 'Mine OC (2nd)'}], 'Mine OB').id, 'a');
+  assert.equal(resolveDatSite([{id: 'a', name: 'Mine OC (2nd)'}, {id: 'b', name: 'Mine OB (2nd)'}], 'Mine OC 2nd'), null);
+
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const dhoptala = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Dhoptala OB 2nd'}));
+  const gauri = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Gauri Pauni OB 2nd'}));
+  assert.equal(dhoptala.site, 'Dhoptala OC (2nd)');
+  assert.equal(gauri.site, 'Gauri Pauni OC');
 });
 
 test('a file imported in batches: the machine is added, every punch is kept once, and the import is recorded', async () => {

@@ -63,6 +63,23 @@ const ID = /^[A-Za-z0-9_.-]{1,24}$/, CODE = /^\d{0,3}$/;
 export const validDay = value => typeof value === 'string' && DAY.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const clean = (value, max = 80) => String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
+/** Site Master may call the same mine OB or OC. Parentheses and spacing are presentation-only. */
+export const datSiteKey = value => clean(value, 200).toLowerCase().replace(/[()]/g, ' ')
+  .replace(/\b(?:ob|oc)\b/g, 'oc').replace(/\s+/g, ' ').trim();
+const datSiteBaseKey = value => datSiteKey(value).replace(/\s+2nd$/, '');
+
+/** Resolve an imported site label without guessing when more than one active Site Master row could match it. */
+export function resolveDatSite(sites, value) {
+  const typed = clean(value, 200), raw = typed.toLowerCase();
+  const exact = sites.find(site => clean(site?.name, 200).toLowerCase() === raw);
+  if (exact) return exact;
+  const keyed = sites.filter(site => datSiteKey(site?.name) === datSiteKey(typed));
+  if (keyed.length === 1) return keyed[0];
+  if (keyed.length > 1) return null;
+  const based = sites.filter(site => datSiteBaseKey(site?.name) === datSiteBaseKey(typed));
+  return based.length === 1 ? based[0] : null;
+}
+
 /** The machine no. (Device ID) set on the machine: 1 to 999. */
 export function machineNumber(value) {
   const no = Number(String(value ?? '').trim());
@@ -90,9 +107,14 @@ export function createDatImport(pool, {today}) {
   async function findSite(db, name) {
     const siteName = clean(name, 200);
     if (!siteName) fail('Choose a site.');
-    const site = (await db.query(`SELECT id,name,data->>'siteType' AS site_type FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED')
+    let site = (await db.query(`SELECT id,name,data->>'siteType' AS site_type FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED')
       AND lower(regexp_replace(btrim(name),'[[:space:]]+',' ','g'))=lower(regexp_replace(btrim($1),'[[:space:]]+',' ','g'))
       ORDER BY name LIMIT 1`, [siteName])).rows[0];
+    if (!site) {
+      const activeSites = (await db.query(`SELECT id,name,data->>'siteType' AS site_type FROM hr_records
+        WHERE kind='sites' AND status IN ('ACTIVE','APPROVED') ORDER BY name`)).rows;
+      site = resolveDatSite(activeSites, siteName);
+    }
     if (!site) fail('This site is missing or inactive in Site Master.', 404);
     return {id: site.id, name: site.name, siteType: site.site_type || ''};
   }
