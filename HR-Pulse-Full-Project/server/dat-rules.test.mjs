@@ -52,17 +52,23 @@ test('an In then several Outs: In → last Out; orange from the P limit for WH 1
   }
 });
 
-test('the P limit: exactly at it → orange P, one minute below → MP (never HD or A)', () => {
+test('833 (owner, 29 Nov 2026): a key pressed again never makes MP; the day is rated as usual and marked', () => {
+  const d = one([p('2026-11-01 13:09', IN), p('2026-11-01 19:11:10', OUT), p('2026-11-01 19:11:40', OUT)], {wh: 12});
+  assert.deepEqual([d.status, d.marked, hm(d.minutes)], ['HD', true, '6:02']);
   for (const [wh, limit] of [[8, 300], [9, 330], [12, 420]]) {
     const out = m => '2026-11-01 ' + String(8 + Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
     const at = m => one([p('2026-11-01 08:00', IN), p('2026-11-01 08:01', IN), p(out(m), OUT)], {wh});
-    assert.deepEqual([at(limit).status, at(limit).tone], ['P', 'orange']);
-    assert.equal(at(limit - 1).status, 'MP');
-    assert.equal(at(41).status, 'MP');
+    assert.deepEqual([at(limit).status, at(limit).tone, at(limit).marked], ['P', 'orange', true]);
+    assert.deepEqual([at(limit - 1).status, at(limit - 1).marked], ['HD', true]);
+    assert.deepEqual([at(41).status, at(41).marked], ['A', true]);
   }
-  const short = one([p('2026-11-01 11:49', IN), p('2026-11-01 11:50', IN), p('2026-11-01 12:30', OUT)]);
-  assert.deepEqual(short.box, ['0:41 h only', 'P from 5:30 h']);
   assert.equal(one([p('2026-11-01 11:49', IN), p('2026-11-01 12:30', OUT)]).status, 'A', 'a clean short day is rated as before');
+});
+
+test('an unmatched punch with hours below the P limit stays MP (Rule 5a unchanged)', () => {
+  const d = one([p('2026-11-01 06:45', OUT), p('2026-11-01 08:00', IN), p('2026-11-01 12:00', OUT)]);
+  assert.equal(d.status, 'MP');
+  assert.deepEqual(d.box, ['4:00 h only', 'P from 5:30 h']);
 });
 
 test('a complete duty plus an unmatched punch: P; a clean day is not marked', () => {
@@ -104,17 +110,34 @@ test('case 7: an In with no Out → MP', () => {
   assert.deepEqual([d.status, d.calc], ['MP', ['1 Nov 08:00 AM In → (no Out after it)', '→ MP']]);
 });
 
-test('case 8: an Out 17 hours after the In: MP on both dates', () => {
+test('case 8 (owner, 29 Nov 2026): an Out 17 hours after the In is P in violet on the In date', () => {
   const dates = ['2026-11-01', '2026-11-02'];
   const days = day([p('2026-11-01 08:00', IN), p('2026-11-02 01:00', OUT)], {dates});
-  assert.deepEqual(days.map(d => d.status), ['MP', 'MP']);
-  assert.match(days[0].calc[0], /Out 17:00 later, more than 16:00/);
-  assert.match(days[1].calc[0], /2 Nov 01:00 AM Out → \(no In before it\)/);
+  assert.deepEqual(days.map(d => [d.status, d.tone]), [['P', 'violet'], ['A', '']]);
+  assert.deepEqual(days[0].calc, ['1 Nov 08:00 AM → 2 Nov 01:00 AM = 17:00', '= 17:00, In → Out more than 16:00, WH 9 → P (violet: over 16 h)']);
 });
 
-test('exactly 16:00 is still a duty; one second more is not', () => {
-  assert.equal(pairPunches([p('2026-11-01 08:00:00', IN), p('2026-11-02 00:00:00', OUT)]).duties.length, 1);
-  assert.equal(pairPunches([p('2026-11-01 08:00:00', IN), p('2026-11-02 00:00:01', OUT)]).duties.length, 0);
+test('817: 04:15 AM In → 09:06 PM Out = 16:51 → P (violet), WH 12', () => {
+  const d = one([p('2026-11-01 04:15', IN), p('2026-11-01 21:06', OUT)], {wh: 12});
+  assert.deepEqual([d.status, d.tone, hm(d.minutes)], ['P', 'violet', '16:51']);
+});
+
+test('more than 16:00 up to 24:00 is violet P; more than 24:00 stays MP', () => {
+  const dates = ['2026-11-01', '2026-11-02'];
+  const at = out => day([p('2026-11-01 07:13:00', IN), p(out, OUT)], {dates, wh: 12})[0];
+  assert.deepEqual([at('2026-11-01 23:13:00').status, at('2026-11-01 23:13:00').tone], ['P', 'green'], 'exactly 16:00 is a normal duty');
+  assert.deepEqual([at('2026-11-02 07:01:00').status, at('2026-11-02 07:01:00').tone], ['P', 'violet'], '306: 23:48');
+  assert.deepEqual([at('2026-11-02 07:13:00').status, at('2026-11-02 07:13:00').tone], ['P', 'violet'], 'exactly 24:00');
+  const late = day([p('2026-11-01 07:13:00', IN), p('2026-11-02 07:13:01', OUT)], {dates, wh: 12});
+  assert.deepEqual(late.map(d => d.status), ['MP', 'MP']);
+  assert.match(late[0].calc[0], /more than 24:00/);
+  assert.equal(one([p('2026-11-01 04:15', IN), p('2026-11-01 21:06', OUT)], {wh: null}).status, 'HM', 'WH blank stays Hours missing');
+});
+
+test('exactly 16:00 is a normal duty; one second more is a long duty; more than 24:00 is none', () => {
+  assert.equal(pairPunches([p('2026-11-01 08:00:00', IN), p('2026-11-02 00:00:00', OUT)]).duties[0].long, undefined);
+  assert.equal(pairPunches([p('2026-11-01 08:00:00', IN), p('2026-11-02 00:00:01', OUT)]).duties[0].long, true);
+  assert.equal(pairPunches([p('2026-11-01 08:00:00', IN), p('2026-11-02 08:00:01', OUT)]).duties.length, 0);
 });
 
 test('case 9 and 10: no punch of the person: A when the machine has punches that day, DO when it has none', () => {

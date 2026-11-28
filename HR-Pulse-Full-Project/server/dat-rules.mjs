@@ -10,6 +10,10 @@
    Rule 5  no pair → MP: only In, only Out, or Out more than 16:00 after the In. MP is on the date of the punch left alone.
    Rule 5a (owner, 29 Nov 2026) a date with a duty and an extra or unmatched punch is P when its hours reach the P limit
            of Rule 4 (WH/2 + 1 h: orange; WH − 1 h: green), and is marked; below the limit it stays MP for HR.
+   Rule 5b (owner, 29 Nov 2026) when the only extra punches are the same key pressed again (Rule 2), the day is rated
+           by Rule 4 as usual (P, HD or A) and marked: a double press never makes a day MP.
+   Rule 5c (owner, 29 Nov 2026) an In → Out of more than 16:00 and at most 24:00 is a duty and the date is P (violet).
+           More than 24:00 apart stays MP.
    Rule 6  no punch of the person that day: A when the machine has other punches that day, DO when it has none.
    Rule 7  WH only from Employee Master; blank → "Hours missing" (HM), never inferred.
    Rule 8  an ID not in Employee Master goes to the Unknown ID list with its punch count, without a status.
@@ -18,6 +22,8 @@
    This module is pure: no database, so every rule is tested on its own (dat-rules.test.mjs). */
 
 export const MAX_DUTY_MINUTES = 16 * 60;
+/** Rule 5c: an In → Out longer than 16:00 is P (violet) up to this; longer stays MP. */
+export const MAX_LONG_DUTY_MINUTES = 24 * 60;
 export const isIn = key => key === '0' || key === '4';
 export const isOut = key => key === '1' || key === '5';
 
@@ -56,8 +62,16 @@ export function pairPunches(punches, wh = null) {
     const unpairedIns = (some, lastReason) => some.forEach((p, n) => leave(p, n === some.length - 1 && lastReason ? lastReason : 'another In follows, no Out'));
     if (!outs.length) { unpairedIns(ins, 'no Out after it'); continue; }
     const last = ins.at(-1);
+    if (!fits(last, outs[0]) && gap(last, outs[0]) <= MAX_LONG_DUTY_MINUTES * 60) {
+      // Rule 5c: the nearest In → the last Out within 24:00 of it, more than 16:00: a long duty (P, violet).
+      const end = outs.findLastIndex(o => gap(last, o) <= MAX_LONG_DUTY_MINUTES * 60);
+      unpairedIns(ins.slice(0, -1));
+      duties.push({date: last.at.slice(0, 10), in: last, out: outs[end], minutes: Math.floor(gap(last, outs[end]) / 60), extra: outs.slice(0, end), long: true});
+      outs.slice(end + 1).forEach(p => leave(p, 'no In before it'));
+      continue;
+    }
     if (!fits(last, outs[0])) {
-      unpairedIns(ins, `Out ${hm(Math.floor(gap(last, outs[0]) / 60))} later, more than 16:00`);
+      unpairedIns(ins, `Out ${hm(Math.floor(gap(last, outs[0]) / 60))} later, more than 24:00`);
       outs.forEach(p => leave(p, 'no In before it'));
       continue;
     }
@@ -118,9 +132,12 @@ export function rateDays({punches, dates, wh, machineDays}) {
       const sum = dayDuties.length > 1 ? [`Total = ${dayDuties.map(d => hm(d.minutes)).join(' + ')} = ${hm(minutes)}`] : [];
       const marked = extra.length + dayAlone.length > 0;
       if (hours === null) return {...base, status: 'HM', tone: '', calc: [...lines, ...sum, '= ' + hm(minutes) + ', WH missing in Employee Master → Hours missing']};
+      // Rule 5c: a duty of more than 16:00 makes the date P (violet).
+      if (dayDuties.some(d => d.long)) return {...base, status: 'P', tone: 'violet', ...(marked ? {marked: true} : {}),
+        calc: [...lines, ...sum, `= ${hm(minutes)}, In → Out more than 16:00, WH ${whText(hours)} → P (violet: over 16 h)`]};
       const rated = rateMinutes(minutes, hours);
-      // Rule 5a: with an extra or unmatched punch the hours decide only between P and MP, never HD or A.
-      if (marked && rated.status !== 'P') return {...base, status: 'MP', tone: '', box: [`${hm(minutes)} h only`, `P from ${hm(Math.ceil(Math.min(hours * 30 + 60, (hours - 1) * 60)))} h`],
+      // Rule 5a: an unmatched punch and hours below the P limit → MP. Rule 5b: only the same key pressed again → rated as usual.
+      if (dayAlone.length && rated.status !== 'P') return {...base, status: 'MP', tone: '', box: [`${hm(minutes)} h only`, `P from ${hm(Math.ceil(Math.min(hours * 30 + 60, (hours - 1) * 60)))} h`],
         calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)}, below the P limit with an extra or unmatched punch → MP`]};
       return {...base, ...rated, ...(marked ? {marked: true} : {}), calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)} → ${rated.status}${rated.tone === 'orange' ? ' (orange: hours short)' : ''}`]};
     }
@@ -129,7 +146,7 @@ export function rateDays({punches, dates, wh, machineDays}) {
   });
 }
 
-/** The totals of one person's days: counts per status (orange P apart) and the minutes worked. */
+/** The totals of one person's days: counts per status (orange P apart; violet P counts as P) and the minutes worked. */
 export function totals(days) {
   const out = {P: 0, POrange: 0, HD: 0, A: 0, MP: 0, DO: 0, HM: 0, minutes: 0};
   for (const d of days) {

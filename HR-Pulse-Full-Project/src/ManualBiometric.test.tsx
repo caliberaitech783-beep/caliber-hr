@@ -176,6 +176,11 @@ it('words the hover card of every status from the day and its WH',()=>{
  expect(card({status:'MP',minutes:240,duties:[duty('06:00 AM','10:00 AM',240)],calc:['3 Nov 06:00 AM → 10:00 AM = 4:00','3 Nov 08:03 PM Out → (no In before it)','→ MP']}).rows).toEqual([['06:00 AM → 10:00 AM','4:00 h'],['08:03 PM Out','no In before it']]);
 });
 
+it('shows a P of more than 16 hours in violet (owner, 29 Nov 2026)',()=>{
+ const long=dayCard(day('2026-11-03',{status:'P',tone:'violet',minutes:1011,duties:[{in:'',out:'',inTime:'04:15 AM',outTime:'09:06 PM',minutes:1011}],calc:[]}) as unknown as DatDay,12);
+ expect(long).toMatchObject({rows:[['In','04:15 AM'],['Out','09:06 PM']],totals:[['Worked','16:51 h'],['Working hours (WH)','12:00 h'],['Over','16:00 h']],reason:'Present: In → Out more than 16 h'});
+});
+
 it('marks a P with an extra punch, and an MP box says what is missing (owner, 29 Nov 2026)',()=>{
  const duty={in:'',out:'',inTime:'11:49 AM',outTime:'07:55 PM',minutes:486},of=(extra:object)=>day('2026-11-03',extra) as unknown as DatDay;
  const marked=dayCard(of({status:'P',tone:'orange',marked:true,minutes:486,duties:[duty],calc:['3 Nov 11:49 AM → 07:55 PM = 8:06','3 Nov 11:50 AM In → (extra In: first In taken)','= 8:06, WH 12 → P (orange: hours short)']}),12);

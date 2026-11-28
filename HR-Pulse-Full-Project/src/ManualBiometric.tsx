@@ -15,7 +15,7 @@ export type DatMachine={key:string;machineNo:number;name:string;punches:number;f
 export type DatCheck={site:string;matchBy:string;machine:{key:string;machineNo:number;name:string;exists:boolean};alreadyHeld:number;
  people:{biometricId:string;employeeCode:string;name:string;designation:string;department:string;workingHours?:string;matches:number}[]};
 export type DatImportLine={id:string;fileName:string;machineNo:number;machineName:string;fileLines:number;skipped:number;received:number;added:number;from:string;to:string;importedBy:string;importedAt:string;finished:boolean};
-export type DatDay={date:string;status:'P'|'HD'|'A'|'MP'|'DO'|'HM';tone:''|'green'|'orange';minutes:number;calc:string[];
+export type DatDay={date:string;status:'P'|'HD'|'A'|'MP'|'DO'|'HM';tone:''|'green'|'orange'|'violet';minutes:number;calc:string[];
  /** marked: P by Rule 5a, with an extra or unmatched punch. box: why a day is MP, as the two lines of its box (days locked earlier have none). */
  marked?:boolean;box?:string[];
  punches:{at:string;key:string;machine:string;time:string;kind:string}[];duties:{in:string;out:string;minutes:number;inTime:string;outTime:string}[]};
@@ -37,12 +37,12 @@ export const hm=(minutes:number)=>`${Math.floor(minutes/60)}:${String(minutes%60
 const when=(at:string)=>{const t=Date.parse(at);return Number.isFinite(t)?new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).toUpperCase():at;};
 /** The code shown in a day box. HM reads "Hours missing" in words in the calculation. */
 export const dayCode=(d:Pick<DatDay,'status'>)=>d.status==='HM'?'HM':d.status;
-const dayClass=(d:Pick<DatDay,'status'|'tone'>)=>'dat-code dat-'+(d.status==='P'?(d.tone==='orange'?'p-orange':'p'):d.status.toLowerCase());
+const dayClass=(d:Pick<DatDay,'status'|'tone'>)=>'dat-code dat-'+(d.status==='P'?(d.tone==='orange'?'p-orange':d.tone==='violet'?'p-violet':'p'):d.status.toLowerCase());
 /** The In and Out of a day for its box: first In and last Out of its duties (AM/PM, the Out with its date after midnight). */
 export const dayTimes=(d:DatDay)=>d.status==='MP'?[d.punches[0]?d.punches[0].time+' '+d.punches[0].kind:'',d.punches.length>1?d.punches[d.punches.length-1].time+' '+d.punches[d.punches.length-1].kind:'']:d.duties.length?[d.duties[0].inTime,d.duties[d.duties.length-1].outTime]:d.punches.length?[d.punches[0].time+' '+d.punches[0].kind,'']:['',''];
 /** The two lines of a day box. An MP box says what is missing, never two punches that look like a pair. */
 export const boxLines=(d:DatDay)=>d.status==='MP'&&d.box?.length?d.box:dayTimes(d);
-export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more','dat-p'],['P','Present, hours short: WH ÷ 2 + 1 h or more','dat-p-orange'],['HD','Half day: WH ÷ 2 or more','dat-hd'],
+export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more','dat-p'],['P','Present, hours short: WH ÷ 2 + 1 h or more','dat-p-orange'],['P','Present: In → Out more than 16 h (up to 24 h)','dat-p-violet'],['HD','Half day: WH ÷ 2 or more','dat-hd'],
  ['A','Absent: less than WH ÷ 2 (hours shown), or no punch while the machine has punches','dat-a'],['MP','Miss punch: only In, only Out, or hours below the P limit with an extra punch; HR corrects it','dat-mp'],['DO','Device outage: no punch on the machine that day','dat-do'],['HM','Hours missing: WH blank in Employee Master','dat-hm']];
 const MONTH=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],WEEKDAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 /** The hover card of a day box: its rows and the reason in words. Only re-words what the server calculated (Rule 4 limits from WH). */
@@ -59,6 +59,7 @@ export function dayCard(day:DatDay,wh:number|null):{title:string;rows:[string,st
  if(day.status==='HM'||wh===null){totals.push(['Working hours (WH)','Blank']);return {title,rows,totals,reason:'Hours missing: WH blank in Employee Master'};}
  totals.push(['Working hours (WH)',limit(wh*60)]);
  const extra=day.marked?'. Marked: extra or unmatched punch':'';
+ if(day.status==='P'&&day.tone==='violet'){totals.push(['Over','16:00 h']);return {title,rows,totals,reason:'Present: In → Out more than 16 h'+extra};}
  if(day.status==='P'&&day.tone!=='orange'){totals.push(['Needed for P',limit((wh-1)*60)]);return {title,rows,totals,reason:'Present: worked at least WH − 1 h'+extra};}
  if(day.status==='P'){totals.push(['Needed for P',limit(wh*30+60)]);return {title,rows,totals,reason:`Present, hours short: below ${limit((wh-1)*60)}`+extra};}
  totals.push(['Needed for HD',limit(wh*30)]);
@@ -79,7 +80,7 @@ function DayCard({day,wh,anchor}:{day:DatDay;wh:number|null;anchor:DOMRect}){
   <p className={dayClass(day)+' dat-tip-why'}>{card.reason}</p>
  </div>,document.body);
 }
-const matchesStatus=(day:DatDay,key:string)=>key==='dat-p'?day.status==='P'&&day.tone!=='orange':key==='dat-p-orange'?day.status==='P'&&day.tone==='orange':day.status===key.slice(4).toUpperCase();
+const matchesStatus=(day:DatDay,key:string)=>key==='dat-p'?day.status==='P'&&day.tone!=='orange'&&day.tone!=='violet':key==='dat-p-violet'?day.status==='P'&&day.tone==='violet':key==='dat-p-orange'?day.status==='P'&&day.tone==='orange':day.status===key.slice(4).toUpperCase();
 
 /** Other Staff tab (owner, 29 Nov 2026): everyone except drivers and operators. Same rule as isDriverOrOperator in
     server/attendance-policy.mjs: "DATA ENTRY OP", "DRIVER TRAINER" and "LATHE OPERATOR" are staff. */
@@ -277,7 +278,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
   try{
    const columns=['Sr. No.','Employee ID','Machine user ID','Name','Designation','Department','WH','Date','Day','Status','In','Out','Hours','Calculation','Punches'];
    const rows=data.people.flatMap((p,i)=>p.days.map(d=>{const [inn,out]=dayTimes(d);return {'Sr. No.':i+1,'Employee ID':p.code,'Machine user ID':p.biometricId,Name:p.name,Designation:p.designation,Department:p.department,
-    WH:p.workingHours??'Blank',Date:show(d.date),Day:WEEKDAY[new Date(d.date+'T00:00:00Z').getUTCDay()],Status:d.status==='HM'?'Hours missing':d.status+(d.tone==='orange'?' (orange: hours short)':'')+(d.marked?' (marked: extra punch)':''),In:d.duties.length?inn:'',Out:d.duties.length?out:'',
+    WH:p.workingHours??'Blank',Date:show(d.date),Day:WEEKDAY[new Date(d.date+'T00:00:00Z').getUTCDay()],Status:d.status==='HM'?'Hours missing':d.status+(d.tone==='orange'?' (orange: hours short)':d.tone==='violet'?' (violet: over 16 h)':'')+(d.marked?' (marked: extra punch)':''),In:d.duties.length?inn:'',Out:d.duties.length?out:'',
     Hours:d.minutes?hm(d.minutes):'',Calculation:d.calc.join(' | '),Punches:d.punches.map(x=>`${x.time} ${x.kind} (${x.machine})`).join(', ')};}));
    for(const u of data.unknown)rows.push({'Sr. No.':'','Employee ID':'Unknown ID','Machine user ID':u.biometricId,Name:u.reason,Designation:'',Department:'',WH:'',Date:'',Day:'',Status:'',In:'',Out:'',Hours:'',Calculation:`${u.punches} punches, no status`,Punches:u.machines.join(', ')} as never);
    await downloadExcel(`${otherStaff?'other-staff':'manual-biometric'}-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
@@ -314,7 +315,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
      <td>{p.workingHours??<span className="dat-warn">Blank</span>}</td>
      {p.days.map(d=>{const [inn,out]=boxLines(d),on=open?.person===p.biometricId&&open.date===d.date,timed=times&&(d.duties.length>0||d.status==='MP');
       const showTip=(e:{currentTarget:HTMLElement})=>setTip({person:p.biometricId,day:d,wh:p.workingHours,anchor:e.currentTarget.getBoundingClientRect(),box:e.currentTarget}),hideTip=()=>setTip(null);return <td key={d.date} className="dat-day">
-      <button type="button" className={dayClass(d)+(on?' dat-open':'')+(times?' dat-box':'')+(timed?' dat-timed':'')+(d.marked?' dat-marked':'')} aria-pressed={on} aria-label={`${p.name} ${show(d.date)}: ${d.status==='HM'?'Hours missing':d.status}${d.tone==='orange'?' (hours short)':''}${d.marked?' (extra punch)':''}`}
+      <button type="button" className={dayClass(d)+(on?' dat-open':'')+(times?' dat-box':'')+(timed?' dat-timed':'')+(d.marked?' dat-marked':'')} aria-pressed={on} aria-label={`${p.name} ${show(d.date)}: ${d.status==='HM'?'Hours missing':d.status}${d.tone==='orange'?' (hours short)':d.tone==='violet'?' (over 16 hours)':''}${d.marked?' (extra punch)':''}`}
        aria-describedby={tip?.person===p.biometricId&&tip.day.date===d.date?'dat-day-tip':undefined} onMouseEnter={showTip} onMouseLeave={hideTip} onFocus={showTip} onBlur={hideTip}
        onClick={()=>{hideTip();setOpen(on?null:{person:p.biometricId,date:d.date});}}>
        <span className="dat-box-code"><b>{dayCode(d)}</b>{times&&d.minutes>0&&d.status!=='MP'&&<small className="dat-hours">{hm(d.minutes)}</small>}</span>

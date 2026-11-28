@@ -86,3 +86,5 @@
 /* P by Rule 5a: an extra or unmatched punch that day. The dot asks HR to look; the hover card lists the punch. */
 .dat-grid .dat-day>button.dat-marked{position:relative}
 .dat-grid .dat-day>button.dat-marked::after{content:'';position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#534ab7}
+/* Rule 5c: In → Out more than 16 h (up to 24 h) is P in violet. */
+.dat-code.dat-p-violet,.dat-day>button.dat-p-violet{background:#f1e2fb;color:#5c1a7d;border-color:#d4a6ee}
