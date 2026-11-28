@@ -44,6 +44,7 @@ it('uploads the manual Excel, shows the mismatches, edits only the missing punch
  // Mismatches only at first: the day that is the same in both is under "Same in both".
  expect(within(table).queryByText('Employee A')).toBeNull();
  expect(within(table).getByText('Missing')).toBeTruthy();
+ expect(within(table).getByText('MP').className).toContain('rect-orange');
  expect(within(table).getByText('Marked red, no edit')).toBeTruthy();
  expect(within(table).getAllByRole('button').map(b=>b.getAttribute('aria-label'))).toEqual([`Edit Employee B ${shown}`]);
  fireEvent.click(within(table).getByRole('button'));

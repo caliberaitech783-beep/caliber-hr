@@ -26,8 +26,8 @@ const india=()=>new Date(Date.now()+330*60_000).toISOString().slice(0,10);
 const n=(value:number)=>value.toLocaleString('en-IN');
 const when=(at:string)=>{const t=Date.parse(at);return Number.isFinite(t)?new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).toUpperCase():at;};
 const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
-/** Bio Att as the page shows it: a missing punch is an orange A, no punch is "Missing" in red. */
-export const bioLabel=(d:Pick<RectDay,'bio'|'kind'|'punches'>)=>d.kind==='corrected'?'P*':d.bio==='MP'?'A':d.kind==='none'&&d.bio==='A'?'Missing':d.bio;
+/** Bio Att as the page shows it: a missing punch is an orange MP (owner, 29 Nov 2026), no punch is "Missing" in red. */
+export const bioLabel=(d:Pick<RectDay,'bio'|'kind'|'punches'>)=>d.kind==='corrected'?'P*':d.kind==='none'&&d.bio==='A'?'Missing':d.bio;
 const bioClass=(d:RectDay)=>'rect-bio rect-'+(d.kind==='corrected'?'fixed':d.bio==='P'?'p':d.bio==='MP'||d.bio==='HD'||d.bio==='HM'?'orange':'red');
 const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['mismatch','All mismatches',d=>d.kind!=='ok'],['missing','Missing punch (editable)',d=>d.kind==='missing'],['corrected','Corrected',d=>d.kind==='corrected'],
  ['none','No punch in bio',d=>d.kind==='none'],['other','Other mismatch',d=>d.kind==='mismatch'],['ok','Same in both',d=>d.kind==='ok'],['all','All days',()=>true]];
@@ -126,7 +126,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
      <td>{p.code}</td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{show(d.date)}</td>
      <td className="rect-centre"><b className={bioClass(d)} title={d.calc.join('\n')}>{bioLabel(d)}</b>{d.punches.length>0&&d.bio!=='P'&&<small className="register-sub">{d.punches.join(', ')}</small>}</td>
      <td className="rect-centre">{d.manual||'—'}</td>
-     <td>{on?<span className="rect-edit"><select aria-label="Change Bio Att to" value={editing.to} onChange={e=>setEditing({...editing,to:e.target.value as 'P'|'MP'})}><option value="P">P (present)</option><option value="MP">A (missing punch)</option></select>
+     <td>{on?<span className="rect-edit"><select aria-label="Change Bio Att to" value={editing.to} onChange={e=>setEditing({...editing,to:e.target.value as 'P'|'MP'})}><option value="P">P (present)</option><option value="MP">MP (missing punch)</option></select>
        {editing.to==='P'&&<input aria-label="Correction remark" placeholder="Remark" maxLength={200} value={editing.remark} autoFocus onChange={e=>setEditing({...editing,remark:e.target.value})}/>}
        <button type="button" className="roster-save" disabled={Boolean(busy)||(editing.to==='P'&&editing.remark.trim().length<3)} onClick={()=>void save(p,d)}>Save</button><button type="button" onClick={()=>setEditing(null)}>Cancel</button></span>
       :<>{d.remark?<span className={d.kind==='none'?'rect-red':undefined}>{d.remark}</span>:'–'}{d.locked?<span className="rect-locked"><Lock/>Locked</span>
@@ -136,7 +136,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    {rows.length>shown&&<p className="help-text">{n(shown)} of {n(rows.length)} lines shown. <button type="button" className="link-button" onClick={()=>setShown(shown+PAGE)}>Show more</button></p>}
    <div className="rect-cards">
     <div className="rect-card rect-card-p"><h4>Present in both</h4><p>Bio IN and OUT plus manual P: marked P.</p></div>
-    <div className="rect-card rect-card-orange"><h4>Missing punch in bio</h4><p>IN or OUT missing: Bio Att shows A in orange, remark “Missing punch”, editable to P.</p></div>
+    <div className="rect-card rect-card-orange"><h4>Missing punch in bio</h4><p>IN or OUT missing: Bio Att shows MP in orange, remark “Missing punch”, editable to P.</p></div>
     <div className="rect-card rect-card-red"><h4>No punch in bio</h4><p>Bio missing, manual P: marked red, no edit option.</p></div>
    </div>
    <div className="rect-foot"><p><b>Attendance roster:</b> final attendance follows Bio Att, including corrections, once locked.</p>
