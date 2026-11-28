@@ -20,7 +20,7 @@ import './attendance.css';
 /* Attendance Management main menu: three groups of sub menus plus the policy
    settings. Each item opens the existing screen where one exists. */
 export const ATTENDANCE_MENU=[
- {group:'Attendance fetch',items:['Trip card and logbook']},
+ {group:'Attendance fetch',items:['Trip card and logbook','Biometric Attendance']},
  {group:'Attendance regularization',items:['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday']},
  {group:'Shift management',items:['Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance']},
  {group:'Settings',items:['HR policy · attendance']},
