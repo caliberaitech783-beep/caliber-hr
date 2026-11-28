@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import ManualBiometric,{isDriverOrOperator} from './ManualBiometric';
+import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import ManualBiometric,{dayCard,isDriverOrOperator,type DatDay} from './ManualBiometric';
 
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
@@ -73,7 +73,23 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  // The night duty: AM/PM, the Out after midnight with its date, the hours; the status key colours.
  const night=within(grid).getByRole('button',{name:'Sunita Devi 02-11-2026: P'});
  expect(night.className).toContain('dat-p');
- expect(night.textContent).toBe('P08:01 PM3 Nov 08:03 AM12:01');
+ expect(night.textContent).toBe('P12:0108:01 PM3 Nov 08:03 AM');
+ // Hover or keyboard focus shows the calculation card; leaving or Escape hides it.
+ fireEvent.mouseEnter(night);
+ const tip=screen.getByRole('tooltip');
+ expect(tip.textContent).toBe('Mon, 2 NovPIn08:01 PMOut3 Nov 08:03 AMWorked12:01 hWorking hours (WH)12:00 hNeeded for P11:00 hPresent: worked at least WH − 1 h');
+ expect(night.getAttribute('aria-describedby')).toBe(tip.id);
+ fireEvent.scroll(window);
+ expect(screen.queryByRole('tooltip')).toBeNull();
+ act(()=>night.focus());
+ fireEvent.scroll(window);
+ expect(screen.getByRole('tooltip')).toBeTruthy();
+ fireEvent.mouseLeave(night);
+ expect(screen.queryByRole('tooltip')).toBeNull();
+ fireEvent.focus(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP'}));
+ expect(screen.getByRole('tooltip').textContent).toBe('Tue, 3 NovMP09:00 AM Inno Out after itMiss punch: HR to correct');
+ fireEvent.keyDown(window,{key:'Escape'});
+ expect(screen.queryByRole('tooltip')).toBeNull();
  expect(within(grid).getByRole('button',{name:'Kiran 02-11-2026: Hours missing'}).textContent).toContain('HM');
  expect(within(grid).getByText('Blank')).toBeTruthy();
  // Rules 1 and 9: a day shows its calculation and its original punches.
@@ -144,4 +160,18 @@ it('Other Staff shows the Manual Biometric attendance without drivers and operat
  expect(screen.queryByRole('table',{name:'Unknown ID list'})).toBeNull();
  expect(isDriverOrOperator('TYRE HELPER','MAINTENANCE/TIPPER')).toBe(false);
  expect(isDriverOrOperator('DRIVER TRAINER','DRIVER')).toBe(false);
+});
+
+it('words the hover card of every status from the day and its WH',()=>{
+ const duty=(inTime:string,outTime:string,minutes:number)=>({in:'',out:'',inTime,outTime,minutes});
+ const card=(extra:object,wh:number|null=9)=>dayCard(day('2026-11-03',extra) as unknown as DatDay,wh);
+ expect(card({status:'P',tone:'orange',minutes:370,duties:[duty('09:00 AM','03:10 PM',370)]})).toEqual({title:'Tue, 3 Nov',rows:[['In','09:00 AM'],['Out','03:10 PM']],
+  totals:[['Worked','6:10 h'],['Working hours (WH)','9:00 h'],['Needed for P','5:30 h']],reason:'Present, hours short: below 8:00 h'});
+ expect(card({status:'HD',minutes:290,duties:[duty('09:00 AM','01:50 PM',290)]})).toMatchObject({totals:[['Worked','4:50 h'],['Working hours (WH)','9:00 h'],['Needed for HD','4:30 h']],reason:'Half day: below 5:30 h'});
+ expect(card({status:'A',minutes:60,duties:[duty('09:00 AM','10:00 AM',60)]}).reason).toBe('Absent: worked below 4:30 h');
+ expect(card({status:'A'}).reason).toBe('Absent: no punch; the machine has other punches this day');
+ expect(card({status:'DO'}).reason).toBe('Device outage: no punch on the machine this day');
+ expect(card({status:'HM',minutes:480,duties:[duty('09:00 AM','05:00 PM',480)]},null)).toMatchObject({totals:[['Worked','8:00 h'],['Working hours (WH)','Blank']],reason:'Hours missing: WH blank in Employee Master'});
+ expect(card({status:'P',tone:'green',minutes:510,duties:[duty('06:00 AM','10:00 AM',240),duty('12:00 PM','04:30 PM',270)]}).rows).toEqual([['06:00 AM → 10:00 AM','4:00 h'],['12:00 PM → 04:30 PM','4:30 h']]);
+ expect(card({status:'MP',minutes:240,duties:[duty('06:00 AM','10:00 AM',240)],calc:['3 Nov 06:00 AM → 10:00 AM = 4:00','3 Nov 08:03 PM Out → (no In before it)','→ MP']}).rows).toEqual([['06:00 AM → 10:00 AM','4:00 h'],['08:03 PM Out','no In before it']]);
 });
