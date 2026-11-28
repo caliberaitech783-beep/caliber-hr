@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {read,utils} from 'xlsx';
 import type {RosterGroup} from './rosterModel';
-import {compareAttendance,comparisonWorkbook,headingDate,markKind,parseAttendanceRows} from './staffSheetCheck';
+import {compareAttendance,comparisonWorkbook,headingDate,isDriverOrOperator,markKind,parseAttendanceRows} from './staffSheetCheck';
 
 const group=(code:string,name:string,designation:string,bioCodes:Record<string,string>,department='Office'):RosterGroup=>({
  key:code,code,aFormNo:'',name,site:'Sasti',department,designation,shift:'',exempt:false,
@@ -30,6 +30,14 @@ describe('Other Staff Biometric comparison',()=>{
  });
  it('asks for full dates when the headings are day numbers',()=>{
   expect(()=>parseAttendanceRows([['EMP ID','NAME',...Array.from({length:12},(_,i)=>i+1)],['CMLL1','A','P']])).toThrow(/day numbers/);
+ });
+ it('treats a staff title that only mentions a driver or operator as staff (Majri OC check, 28 Nov 2026)',()=>{
+  for(const title of ['DATA ENTRY OP/MIS','DATA ENTRY/OP','DRIVER TRAINER','LATHE OPERATOR'])expect(isDriverOrOperator('MIS',title)).toBe(false);
+  expect(isDriverOrOperator('DRIVER','DATA ENTRY OP/MIS')).toBe(false);
+  expect(isDriverOrOperator('DRIVER','TIPPER DRIVER')).toBe(true);
+  expect(isDriverOrOperator('OPERATOR','EXCAVATOR/OP')).toBe(true);
+  expect(isDriverOrOperator('','EXCAVATOR/OP')).toBe(true);
+  expect(isDriverOrOperator('OPERATORS','Fitter')).toBe(true);
  });
  it('compares both ways and keeps drivers and operators apart',()=>{
   const groups=[

@@ -112,8 +112,16 @@ export type ApartLine={id:string;name:string;designation:string;row?:number;why:
 export type ComparisonResult={site:string;from:string;to:string;compared:string[];notInSheet:string[];notRead:string[];
  mismatches:Mismatch[];ok:OkDay[];people:PersonLine[];apart:ApartLine[];noId:number[];counts:Record<MismatchKind,number>};
 
-/** Drivers and Operators belong to Manual Biometric, not to Other Staff Biometric (same rule as that tab). */
-export const isDriverOrOperator=(department:string,designation:string)=>/(driver|operator)/i.test(`${department||''} ${designation||''}`);
+/** Drivers and Operators belong to Manual Biometric, not to Other Staff Biometric. Same rule as the server
+    (attendance-policy.mjs isDriverOrOperator, Majri OC check 28 Nov 2026): a staff title that only mentions a driver or
+    operator (Data Entry OP, Driver Trainer, Lathe Operator) is staff; else a DRIVER / OPERATOR department or a driver /
+    operator designation decides. */
+const STAFF_TITLE=/\b(?:data\s*entry|deo|trainers?|lathe|computer)\b/i;
+export const isDriverOrOperator=(department:string,designation:string)=>{
+ const title=String(designation||'');
+ if(STAFF_TITLE.test(title))return false;
+ return /\b(?:drivers?|operators?)\b/i.test(String(department||''))||/\b(?:drivers?|operators?|opr|op)\b/i.test(title);
+};
 const WORKED=new Set(['P','HD','MP','IN','SH','HM']);
 const BIO_LABEL:Record<string,string>={P:'P (full day)',HD:'HD (half day)',A:'A (no punch)',MP:'MP (miss punch)',IN:'IN (no Out yet)',WO:'WO (weekly off)',H:'H (holiday)',L:'L (leave)',CO:'CO (comp off)',OD:'OD (on duty)'};
 const bioText=(code:string)=>code?BIO_LABEL[code]||code:'No punch';

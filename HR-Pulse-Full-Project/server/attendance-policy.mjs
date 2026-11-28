@@ -84,8 +84,16 @@ export function workingHoursRuleSite(policy, site) {
   return !!key && (policy?.workingHoursSites || []).some(name => ruleSiteKey(name) === key);
 }
 
-/** Drivers and operators keep their own rules (trip card, C shift, OB no half day): never the working-hours rules. */
-export const isDriverOrOperator = designation => /\b(?:drivers?|operators?|opr|op)\b/i.test(String(designation || ''));
+/** Drivers and operators keep their own rules (trip card, C shift, OB no half day): never the working-hours rules.
+    Majri OC check, 28 Nov 2026: "DATA ENTRY OP/MIS", "DRIVER TRAINER" and "LATHE OPERATOR" are staff whose title only
+    mentions an operator or a driver; they were rated as drivers (lunch cut, clock pairing). Such a title is staff whatever
+    the department; otherwise a DRIVER / OPERATOR department, or a driver / operator designation, decides. */
+const STAFF_TITLE = /\b(?:data\s*entry|deo|trainers?|lathe|computer)\b/i;
+export const isDriverOrOperator = (designation, department = '') => {
+  const title = String(designation || '');
+  if (STAFF_TITLE.test(title)) return false;
+  return /\b(?:drivers?|operators?)\b/i.test(String(department || '')) || /\b(?:drivers?|operators?|opr|op)\b/i.test(title);
+};
 
 /** The working hours that a duty is rated against: 8, 11 or 12 (from an employee's usual duty length). */
 export function standardHours(hours) {
