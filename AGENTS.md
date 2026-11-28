@@ -7,7 +7,12 @@ Set by the owner on 28 November 2026 (plan "Accurate Attendance from Biometric D
 - Blank working hours, in this order: the one standard of the same designation at the person's site; their own In → Out duties of the last 30 days (at least 5, rounded to 8, 11 or 12 h); else HM (hours missing). Assumed hours are noted on the day "HR to confirm".
 - A day without a punch: DO when every machine the person used recorded nothing that day (device offline, regularize); LF after the Employee Master leaving date; else A. So that these show, a day's read also lists the staff under the rules who punched on the site's machines in the 30 days before.
 - A day on the Biometric Exception Master stays Present under these rules too (the exception is applied first).
-- `pairByKey`, `loadWorkingHoursRules` and the `ruled` branch of `buildRegister` in `HR-Pulse-Full-Project/server/attendance-register.mjs`, `workingHoursStatus` / `workingHoursRuleSite` in `server/attendance-policy.mjs`; `server/attendance-register.test.mjs` checks them with Gauri Pauni punches.
+- Majri OC check (28 Nov 2026, the HR Pulse roster of 1 to 20 Nov against the machines' DAT files):
+  - Who is a driver / operator: a designation that only mentions one (Data Entry OP, Driver Trainer, Lathe Operator, Computer, DEO) is staff and under these rules whatever the department; otherwise a DRIVER / OPERATOR department, or a driver / operator designation, decides (`isDriverOrOperator(designation, department)`; the website's Other Staff Biometric check uses the same rule). Before, "OP" anywhere in the title put 18 Majri staff on the drivers' clock pairing with a lunch cut.
+  - Usual In hours: every hour at which at least two real In → Out duties began in the last 30 days (day and night turns have two); with none, the most common In hour as before.
+  - A wrong-key pair needs at least an hour between the punches, and never takes an In that begins its own In → Out duty. In, a stray In, then an Out at most 16 h after the first In is one duty from the first In (noted as a wrong key).
+  - Manual Biometric punches are read to the second and in order, so "the last press counts" is the same in every read and one punch is never used by two days.
+- `pairByKey`, `usualInHours`, `loadWorkingHoursRules` and the `ruled` branch of `buildRegister` in `HR-Pulse-Full-Project/server/attendance-register.mjs`, `workingHoursStatus` / `workingHoursRuleSite` / `isDriverOrOperator` in `server/attendance-policy.mjs`; `server/attendance-register.test.mjs` checks them with Gauri Pauni and Majri OC punches.
 
 # Biometric Exception Master
 

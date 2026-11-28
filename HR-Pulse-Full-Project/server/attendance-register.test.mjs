@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRegister, gatePassMinutes, readPolicy, savePolicy, pairByKey} from './attendance-register.mjs';
+import {buildRegister, gatePassMinutes, readPolicy, savePolicy, pairByKey, usualInHours} from './attendance-register.mjs';
 import {createAttendance} from './attendance.mjs';
 import {DEFAULT_POLICY, validatePolicy, workingHoursStatus, standardHours, workingHoursRuleSite, isDriverOrOperator} from './attendance-policy.mjs';
 
@@ -240,4 +240,77 @@ test('working-hours rule sites are cleaned and matched without case or extra spa
   assert.equal(workingHoursRuleSite(validatePolicy({workingHoursSites: ['Majri OB']}), 'Majri OC'), true);
   assert.equal(workingHoursRuleSite(rulePolicy, 'Sasti OB'), false);
   assert.deepEqual(validatePolicy({}).workingHoursSites, []);
+});
+
+// Majri OC check, 28 Nov 2026: the HR Pulse roster against the machines' DAT files (JNP2234600571, JNP2242100752), 1 to 20 Nov.
+const MAJRI = 'Majri OC';
+const majriPolicy = validatePolicy({workingHoursSites: [MAJRI]});
+const majri = (employee, punches, from, to) => buildRegister({from, to, today: '2026-11-28', policy: majriPolicy, workingHoursSite: MAJRI,
+  employees: [{id: 'm1', name: 'MAJRI', siteId: 'mj', site: MAJRI, siteType: '', workingHours: 12, hoursSource: 'master', ...employee}], punches: keyed('m1', punches)});
+
+test('Majri check: a staff title that only mentions a driver or operator is under the working-hours rules', () => {
+  assert.ok(!['DATA ENTRY OP/MIS', 'DATA ENTRY OP/HR', 'DATA ENTRY/OP', 'DRIVER TRAINER', 'LATHE OPERATOR'].some(d => isDriverOrOperator(d)));
+  assert.ok(isDriverOrOperator('TIPPER DRIVER', 'DRIVER') && isDriverOrOperator('EXCAVATOR/OP', 'OPERATOR') && isDriverOrOperator('HEMM', 'OPERATOR'));
+  assert.equal(isDriverOrOperator('DATA ENTRY OP/MIS', 'DRIVER'), false, 'a staff title is staff whatever the department');
+  // TUSHAR (CMLL9420), DATA ENTRY OP/HR, 8 h: rated as a driver, Out 02:53 → In 09:43 next day was one 29:50 "duty"
+  // and the real duty of the 20th was a miss punch.
+  const result = majri({code: 'CMLL9420', designation: 'DATA ENTRY OP/HR', department: 'HR', workingHours: 8}, [
+    ['2026-11-19 02:53:30', '1'], ['2026-11-19 12:18:03', '0'], ['2026-11-19 19:40:29', '1'], ['2026-11-20 09:43:34', '0'], ['2026-11-20 19:14:09', '1']],
+  '2026-11-19', '2026-11-20');
+  assert.equal(result.rows[0].rule, 'working-hours');
+  const days = byDate(result);
+  assert.deepEqual([days['19'].status, days['19'].in, days['19'].out], ['P', '12:18', '19:40']);
+  assert.deepEqual([days['20'].status, days['20'].in, days['20'].out, days['20'].workedMinutes], ['P', '09:43', '19:14', 571]);
+});
+
+test('Majri check: presses within one minute are ordered by their seconds, so one punch is never used by two days', () => {
+  // CMLL13790, 15 Nov: Out 07:06:24, Out 07:06:26, In 07:06:35 — the In was pressed last, so 07:06 is an In.
+  const punches = [['2026-11-14 07:10:34', '1'], ['2026-11-14 19:18:04', '0'], ['2026-11-15 07:06:24', '1'], ['2026-11-15 07:06:26', '1'],
+    ['2026-11-15 07:06:35', '0'], ['2026-11-15 19:22:50', '1'], ['2026-11-16 07:12:42', '0'], ['2026-11-16 07:12:44', '0'], ['2026-11-16 19:07:38', '1']];
+  const person = {code: 'CMLL13790', designation: 'TIPPER HELPER', department: 'MAINTENANCE/TIPPER', usualInHours: [7, 19]};
+  const read = list => ['14', '15', '16'].map(day => byDate(majri(person, list, `2026-11-${day}`, `2026-11-${day}`))[day]);
+  // HR Pulse (minutes only, rows in any order) counted 07:06 twice: P 19:18 → 07:06 on the 14th and P 07:06 → 19:22 on the 15th.
+  for (const list of [punches, [...punches].reverse()]) {
+    const [d14, d15, d16] = read(list);
+    assert.equal(d14.status, 'MP', 'In 19:18 has no Out: 07:06 is an In and begins the duty of the 15th');
+    assert.deepEqual([d15.status, d15.in, d15.out], ['P', '07:06', '19:22']);
+    assert.deepEqual([d16.status, d16.in, d16.out], ['P', '07:12', '19:07']);
+  }
+});
+
+test('Majri check: day and night turns have two usual In hours', () => {
+  assert.deepEqual(usualInHours([19, 19, 7, 7, 7, 12]), [7, 19], 'every hour that began at least two duties');
+  assert.deepEqual(usualInHours([], 8), [8], 'no real duty: the most common In hour, as before');
+  assert.deepEqual(usualInHours([7], null), []);
+  // MADAVI MANOJ (CMLL1431) began 14 duties at 19:00 and 10 at 07:00 in November. A night turn with the Out key pressed
+  // as In is still a duty; with only the most common hour (07:00) it was two miss punches.
+  const night = [{minute: 19 * 60 + 45, type: '0'}, {minute: 31 * 60 + 44, type: '0'}];
+  assert.deepEqual([pairByKey(night, [7, 19]).get(0).complete, pairByKey(night, [7, 19]).get(0).worked], [true, 719]);
+  assert.equal(pairByKey(night, 7).get(0).complete, false);
+});
+
+test('Majri check: In, a stray In, then the Out is one duty (CMLL1137, 12 Nov: was SH for 09:35 → 13:54)', () => {
+  const days = byDate(majri({code: 'CMLL1137', designation: 'MAINTENANCE MANAGER', department: 'MAINTENANCE', workingHours: 11, usualInHours: [9]}, [
+    ['2026-11-12 09:35:51', '0'], ['2026-11-12 13:54:17', '0'], ['2026-11-12 13:54:28', '0'], ['2026-11-12 21:11:47', '1'], ['2026-11-12 21:11:48', '1'],
+    ['2026-11-13 09:55:14', '0'], ['2026-11-13 21:16:17', '1']], '2026-11-12', '2026-11-13'));
+  assert.deepEqual([days['12'].status, days['12'].in, days['12'].out, days['12'].workedMinutes], ['P', '09:35', '21:11', 696]);
+  assert.match(days['12'].note, /In\/Out key pressed wrong/);
+  assert.deepEqual([days['13'].status, days['13'].in, days['13'].out], ['P', '09:55', '21:16']);
+  // Not when the Out is more than 16 h after the first In: then the first In is a miss punch as before.
+  assert.equal(pairByKey([{minute: 480, type: '0'}, {minute: 1185, type: '0'}, {minute: 1904, type: '1'}]).get(0).inMinute, 1185);
+  // ASHOK SINGH (CMLL603), 8 Nov: In 18:45, In 06:17, Out 19:19 next day. 06:17 → 19:19 is keyed right: it stays the duty
+  // of the 9th even though 18:45 is near his usual In hour.
+  const keyedRight = byDate(majri({code: 'CMLL603', designation: 'ASST MECHANIC PC', department: 'MAINTENANCE/PC', usualInHours: [7, 19]}, [
+    ['2026-11-08 18:45:00', '0'], ['2026-11-09 06:17:00', '0'], ['2026-11-09 19:19:00', '1']], '2026-11-08', '2026-11-09'));
+  assert.deepEqual([keyedRight['08'].status, keyedRight['09'].status, keyedRight['09'].in, keyedRight['09'].out], ['MP', 'P', '06:17', '19:19']);
+});
+
+test('Majri check: a wrong-key pair needs at least an hour (CMLL6142, 14 Nov: In 07:34, In 07:44 was a 10-minute SH)', () => {
+  const person = {code: 'CMLL6142', designation: 'TIPPER HELPER', department: 'MAINTENANCE/TIPPER', usualInHours: [7]};
+  const full = byDate(majri(person, [['2026-11-14 07:34:15', '0'], ['2026-11-14 07:34:16', '0'], ['2026-11-14 07:44:08', '0'], ['2026-11-14 19:36:33', '1']],
+    '2026-11-14', '2026-11-14'))['14'];
+  assert.deepEqual([full.status, full.in, full.out, full.workedMinutes], ['P', '07:34', '19:36', 722], 'the In at 07:44 is a stray press');
+  const lone = byDate(majri(person, [['2026-11-14 07:34:15', '0'], ['2026-11-14 07:44:08', '0']], '2026-11-14', '2026-11-14'))['14'];
+  assert.equal(lone.status, 'MP', 'two Ins 10 minutes apart are not a duty');
+  assert.equal(pairByKey([{minute: 454, type: '0'}, {minute: 464, type: '0'}], 7).get(0).complete, false);
 });

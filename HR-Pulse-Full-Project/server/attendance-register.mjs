@@ -22,6 +22,8 @@ const stampMinutes = stamp => {   // "YYYY-MM-DD HH:MM" → minutes since 1970-0
   const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(String(stamp || ''));
   return match ? dayNumber(match[1]) * 1440 + Number(match[2]) * 60 + Number(match[3]) : null;
 };
+// "YYYY-MM-DD HH:MM:SS" → SS (0 when the stamp has no seconds): orders presses within one minute.
+const stampSecond = stamp => Number(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:(\d{2})/.exec(String(stamp || ''))?.[1] || 0);
 const indiaStamp = iso => {
   const time = Date.parse(iso);
   return Number.isFinite(time) ? new Date(time + 330 * 60_000).toISOString().slice(0, 16).replace('T', ' ') : '';
@@ -47,16 +49,34 @@ export function gatePassMinutes(pass) {
    The machine's In/Out key decides the duty, not the clock: an In (0, or 4 = OT In) is paired with the next Out
    (1, or 5 = OT Out) at most 16 h later, at any time of day, and the whole duty counts on the In date. Out → In is the
    rest between two duties and is never a duty. The same key twice (In, In or Out, Out) is a wrong key: the pair is
-   still a duty when the first punch is within 3 h of the person's usual In hour; otherwise each punch is a miss punch. */
+   still a duty when the first punch is within 3 h of one of the person's usual In hours; otherwise each punch is a miss
+   punch.
+   Majri OC check, 28 Nov 2026 (HR Pulse roster against the machines' DAT files, 1 to 20 Nov):
+   - A person on day and night turns has two usual In hours (CMPL1431: 19:00 fourteen times, 07:00 ten times). The one most
+     common hour sent his other turn to miss punch, so every In hour that began at least two real duties counts.
+   - A wrong-key pair needs at least an hour between the two punches (CMPL6142, 14 Nov: In 07:34 and In 07:44 was a
+     10-minute "duty" rated SH).
+   - In, In, then an Out at most 16 h after the first In is one duty from the first In to the Out; the In between is a
+     stray press (CMPL1137, 12 Nov: In 09:35, In 13:54, Out 21:11 was rated SH for 09:35 → 13:54). It is noted as a
+     wrong key like any other. Otherwise a wrong-key pair never takes an In that begins its own In → Out duty: the
+     key decides, and the first In is the stray one (CMPL603, 8 Nov).
+   - Punches are put in order to the second (`second`): an Out at 07:06:24 and an In at 07:06:35 were read in any order
+     within the minute, so "the last press counts" took either key and one day's read used 07:06 as an Out while the next
+     day's read used it again as an In (CMPL13790, 14 and 15 Nov). */
 export const MAX_DUTY_MINUTES = 16 * 60;
+const MIN_GUESSED_DUTY = 60;
 const isInKey = type => type === '0' || type === '4';
 const isOutKey = type => type === '1' || type === '5';
 const hourGap = (a, b) => { const d = Math.abs(a - b) % 24; return Math.min(d, 24 - d); };
+const usualHours = value => (Array.isArray(value) ? value : [value]).filter(hour => hour != null && Number.isFinite(Number(hour))).map(Number);
+const order = punch => punch.minute * 60 + (Number(punch.second) || 0);
 
-/** punches [{minute,type,where}] of one person → Map(day number → {inMinute,outMinute,worked,complete,guessed,places}). */
-export function pairByKey(punches, usualInHour = null) {
+/** punches [{minute,second?,type,where}] of one person; usualIn: an hour or a list of hours (0–23) →
+    Map(day number → {inMinute,outMinute,worked,complete,guessed,places}). */
+export function pairByKey(punches, usualIn = null) {
+  const usual = usualHours(usualIn);
   const list = [];
-  for (const punch of [...punches].sort((a, b) => a.minute - b.minute)) {
+  for (const punch of [...punches].sort((a, b) => order(a) - order(b))) {
     const last = list[list.length - 1];
     // A double press is one punch. When the two presses have different keys (In, then Out at once), the person
     // corrected the key: the last press counts.
@@ -69,15 +89,22 @@ export function pairByKey(punches, usualInHour = null) {
   for (let i = 0; i < list.length;) {
     const a = list[i], b = list[i + 1], gap = b ? b.minute - a.minute : Infinity;
     const keyPair = !!b && isInKey(a.type) && isOutKey(b.type);
-    const guessPair = !!b && !keyPair && a.type === b.type && usualInHour != null && hourGap(Math.floor((a.minute % 1440) / 60), usualInHour) <= 3;
+    const c = list[i + 2];
+    const strayIn = !keyPair && !!c && isInKey(a.type) && isInKey(b.type) && isOutKey(c.type) && c.minute - a.minute <= MAX_DUTY_MINUTES;
+    // The key decides: a guess never takes an In that begins its own In → Out duty (CMPL603, 8 Nov: In 18:45, then
+    // In 06:17 → Out 19:19 next day; the guess 18:45 → 06:17 left the real duty a miss punch).
+    const bStartsDuty = !!c && isInKey(b.type) && isOutKey(c.type) && c.minute - b.minute <= MAX_DUTY_MINUTES;
+    const guessPair = !!b && !keyPair && !strayIn && !bStartsDuty && a.type === b.type && gap >= MIN_GUESSED_DUTY &&
+      usual.some(hour => hourGap(Math.floor((a.minute % 1440) / 60), hour) <= 3);
     const day = Math.floor(a.minute / 1440), duty = entry(day);
-    if (b && gap <= MAX_DUTY_MINUTES && (keyPair || guessPair)) {
-      const start = a.minute - day * 1440, end = b.minute - day * 1440;
-      if (!duty.complete) { duty.inMinute = start; duty.outMinute = end; }
-      else { duty.inMinute = Math.min(duty.inMinute, start); duty.outMinute = Math.max(duty.outMinute, end); }
-      duty.worked += gap; duty.complete = true; duty.guessed = duty.guessed || guessPair;
-      place(duty, day, a); place(duty, day, b);
-      i += 2;
+    const end = strayIn ? c : b, span = end ? end.minute - a.minute : Infinity;
+    if (end && span <= MAX_DUTY_MINUTES && (keyPair || strayIn || guessPair)) {
+      const start = a.minute - day * 1440, finish = end.minute - day * 1440;
+      if (!duty.complete) { duty.inMinute = start; duty.outMinute = finish; }
+      else { duty.inMinute = Math.min(duty.inMinute, start); duty.outMinute = Math.max(duty.outMinute, finish); }
+      duty.worked += span; duty.complete = true; duty.guessed = duty.guessed || guessPair || strayIn;
+      place(duty, day, a); place(duty, day, b); if (strayIn) place(duty, day, c);
+      i += strayIn ? 3 : 2;
     } else {
       // A single punch: a miss punch on its own date, unless that date already has a full duty.
       if (!duty.complete && duty.inMinute == null && duty.outMinute == null) {
@@ -93,7 +120,7 @@ export function pairByKey(punches, usualInHour = null) {
 /**
  * Pure register builder. Inputs are plain rows (see loadRegister):
  * employees {id,code,name,siteId,site,siteCode,siteType,department,shift,starts,ends,designation,dailyWage,monthlyPay}
- * punches {employeeId, at:'YYYY-MM-DD HH:MM'} · holidays {date,siteId,name}
+ * punches {employeeId, at:'YYYY-MM-DD HH:MM[:SS]'} · holidays {date,siteId,name}
  * leaves {employeeId,from,to,compOff} (compOff: a leave of a comp off leave type, shown as CO)
  * ods {employeeId,from,to} · gatePasses {employeeId,date,minutes}
  */
@@ -107,7 +134,7 @@ export function buildRegister({from, to, today, policy = DEFAULT_POLICY, employe
   for (const punch of punches) {
     const minute = stampMinutes(punch.at);
     if (minute == null) continue;
-    byEmployee.set(punch.employeeId, [...(byEmployee.get(punch.employeeId) || []), {minute, where: punch.where || '', type: String(punch.type ?? '')}]);
+    byEmployee.set(punch.employeeId, [...(byEmployee.get(punch.employeeId) || []), {minute, second: stampSecond(punch.at), where: punch.where || '', type: String(punch.type ?? '')}]);
   }
   const passMinutes = new Map();
   for (const pass of gatePasses) {
@@ -120,9 +147,9 @@ export function buildRegister({from, to, today, policy = DEFAULT_POLICY, employe
     const anchor = starts == null ? 0 : starts - EARLY_WINDOW;
     const duties = new Map(), places = new Map(), nightDuties = new Set();
     // Working-hours rules: a switched-on Manual Biometric site, a linked person who is not a driver, operator or exempt role.
-    const ruled = ruleSite && employee.linked !== false && employee.siteType !== 'Office' && !isDriverOrOperator(employee.designation) &&
+    const ruled = ruleSite && employee.linked !== false && employee.siteType !== 'Office' && !isDriverOrOperator(employee.designation, employee.department) &&
       !isExempt(employee.designation, policy);
-    const keyed = ruled ? pairByKey(byEmployee.get(employee.id) || [], employee.usualInHour ?? null) : null;
+    const keyed = ruled ? pairByKey(byEmployee.get(employee.id) || [], employee.usualInHours ?? employee.usualInHour ?? null) : null;
     const hours = ruled ? (employee.workingHours > 0 ? employee.workingHours : null) : null;
     // Drivers/operators rotate A/B/C; a fixed Employee Master shift cannot split their actual C duty.
     // With no shift (manual imports and unlinked IDs), use the same chronological pairing.
@@ -297,6 +324,18 @@ const HOLIDAYS = `SELECT name,data->>'date' AS date,coalesce(data->>'siteId','')
 
 const designationKey = text => String(text || '').replace(/\s+/g, ' ').trim().toUpperCase();
 
+/** The usual In hours of a person: every hour at which at least two real In → Out duties began in the last 30 days;
+    with none (the keys are always the same), the most common In hour, as before. */
+export function usualInHours(dutyInHours, mostCommon = null) {
+  const count = new Map();
+  for (const hour of Array.isArray(dutyInHours) ? dutyInHours : []) {
+    if (hour == null || !Number.isFinite(Number(hour))) continue;
+    count.set(Number(hour), (count.get(Number(hour)) || 0) + 1);
+  }
+  const hours = [...count].filter(([, n]) => n >= 2).map(([hour]) => hour).sort((a, b) => a - b);
+  return hours.length ? hours : mostCommon == null ? [] : [Number(mostCommon)];
+}
+
 /**
  * Working-hours rules of a Manual Biometric read (null when the site is not switched on). For each person under the rules:
  * working hours from Employee Master, else the one standard of the same designation at their site, else their own duties of
@@ -305,7 +344,7 @@ const designationKey = text => String(text || '').replace(/\s+/g, ' ').trim().to
  */
 export async function loadWorkingHoursRules(db, {policy, workingHoursSite, employees, manualMatches, punchTable, devices, from, to}) {
   if (!workingHoursRuleSite(policy, workingHoursSite)) return null;
-  const ruled = employees.filter(e => !isDriverOrOperator(e.designation) && !isExempt(e.designation, policy));
+  const ruled = employees.filter(e => !isDriverOrOperator(e.designation, e.department) && !isExempt(e.designation, policy));
   const ruledIds = new Set(ruled.map(e => String(e.id)));
   const matches = manualMatches.filter(m => ruledIds.has(String(m.employee_id)));
   const people = new Map();
@@ -319,6 +358,7 @@ export async function loadWorkingHoursRules(db, {policy, workingHoursSite, emplo
       q AS (SELECT employee_id,device_serial,t,k,lead(t) OVER w AS nt,lead(k) OVER w AS nk FROM p WINDOW w AS (PARTITION BY employee_id ORDER BY t))
      SELECT employee_id,
       mode() WITHIN GROUP (ORDER BY extract(hour FROM t)::int) FILTER (WHERE k IN ('0','4')) AS usual_in,
+      array_agg(extract(hour FROM t)::int) FILTER (WHERE k IN ('0','4') AND nk IN ('1','5') AND nt-t BETWEEN interval '3 hours' AND interval '16 hours') AS duty_in_hours,
       (count(*) FILTER (WHERE k IN ('0','4') AND nk IN ('1','5') AND nt-t BETWEEN interval '3 hours' AND interval '16 hours'))::int AS duties,
       percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM nt-t)/3600)
        FILTER (WHERE k IN ('0','4') AND nk IN ('1','5') AND nt-t BETWEEN interval '3 hours' AND interval '16 hours') AS median_hours,
@@ -346,7 +386,8 @@ export async function loadWorkingHoursRules(db, {policy, workingHoursSite, emplo
     const byDesignation = standard.get(String(e.site_id || '') + '|' + designationKey(e.designation)) || null;
     const byPunches = own && Number(own.duties) >= 5 ? standardHours(Number(own.median_hours)) : null;
     const [workingHours, hoursSource] = master ? [master, 'master'] : byDesignation ? [byDesignation, 'designation'] : byPunches ? [byPunches, 'punches'] : [null, 'missing'];
-    people.set(id, {workingHours, hoursSource, usualInHour: own?.usual_in == null ? null : Number(own.usual_in), leavingDate: String(e.leaving_date || '').slice(0, 10)});
+    people.set(id, {workingHours, hoursSource, usualInHour: own?.usual_in == null ? null : Number(own.usual_in),
+      usualInHours: usualInHours(own?.duty_in_hours, own?.usual_in), leavingDate: String(e.leaving_date || '').slice(0, 10)});
     const used = Array.isArray(own?.devices) ? own.devices.filter(Boolean) : [];
     if (!used.length) continue;
     for (let number = dayNumber(from); number <= dayNumber(to); number++) {
@@ -391,7 +432,7 @@ export async function loadRegister(db, sites, from, to, today, options = {}) {
    ORDER BY e.name,e.code`;
   // historyOnly (working-hours rules): people read only for their days without a punch; keep the staff under the rules.
   const employees = (await db.query(employeeQuery, manual?[employeeIds]:[employeeIds ? null : sites, employeeIds])).rows
-    .filter(e => !historyOnly.has(String(e.id)) || (!isDriverOrOperator(e.designation) && !isExempt(e.designation, policy)));
+    .filter(e => !historyOnly.has(String(e.id)) || (!isDriverOrOperator(e.designation, e.department) && !isExempt(e.designation, policy)));
   const ids = employees.map(e => e.id);
   if (!ids.length) return buildRegister({from, to, today, policy});
   // Biometric Exception Master: who is exempt from punching in these dates (read once by the site roster).
@@ -400,11 +441,12 @@ export async function loadRegister(db, sites, from, to, today, options = {}) {
     () => db.query(manual?`WITH identity_map AS (
       SELECT * FROM unnest($3::text[],$4::text[],$5::uuid[]) AS m(device_serial,biometric_id,employee_id)
      )
-     SELECT m.employee_id,to_char(p.punched_at,'YYYY-MM-DD HH24:MI') AS at,p.punch_type AS type,
+     SELECT m.employee_id,to_char(p.punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,p.punch_type AS type,
       coalesce(nullif(d.location,''),nullif(d.name,''),p.device_serial) AS place FROM identity_map m
      JOIN ${punchTable} p ON p.device_serial=m.device_serial AND p.biometric_id=m.biometric_id
       AND p.punched_at>=$1::date-1 AND p.punched_at<$2::date+2
-     LEFT JOIN hr_attendance_devices d ON d.serial=p.device_serial`:`SELECT l.employee_id,to_char(p.punched_at,'YYYY-MM-DD HH24:MI') AS at,
+     LEFT JOIN hr_attendance_devices d ON d.serial=p.device_serial
+     ORDER BY m.employee_id,p.punched_at,p.punch_type`:`SELECT l.employee_id,to_char(p.punched_at,'YYYY-MM-DD HH24:MI') AS at,
       coalesce(nullif(d.location,''),nullif(d.name,''),p.device_serial) AS place FROM ${punchTable} p
      JOIN hr_attendance_links l ON l.device_serial=p.device_serial AND l.biometric_id=p.biometric_id
      LEFT JOIN hr_attendance_devices d ON d.serial=p.device_serial
