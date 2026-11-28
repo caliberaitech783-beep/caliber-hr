@@ -250,6 +250,50 @@ CREATE TABLE IF NOT EXISTS hr_biometric_exceptions(
 CREATE UNIQUE INDEX IF NOT EXISTS hr_biometric_exceptions_active ON hr_biometric_exceptions(employee_number) WHERE removed_at IS NULL;
 CREATE INDEX IF NOT EXISTS hr_biometric_exceptions_dates ON hr_biometric_exceptions(from_date,to_date);
 
+-- Manual Biometric from .DAT files (owner, 28 Nov 2026): Attendance Management › Biometric Attendance › Manual Biometric.
+-- HR imports one machine's USB attlog .DAT at a time. These tables are deliberately not in the startup purge below.
+-- A site's machines, by the machine no. (Device ID) set on the machine; machine_key is "<site id>:<machine no.>".
+CREATE TABLE IF NOT EXISTS hr_dat_machines(
+ machine_key text PRIMARY KEY,
+ site_id uuid NOT NULL,
+ machine_no integer NOT NULL CHECK(machine_no BETWEEN 1 AND 999),
+ name text NOT NULL DEFAULT '',
+ created_by text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(site_id,machine_no)
+);
+-- One line per imported file: who imported which file for which machine, its dates and counts.
+CREATE TABLE IF NOT EXISTS hr_dat_imports(
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ machine_key text NOT NULL REFERENCES hr_dat_machines(machine_key),
+ site_id uuid NOT NULL,
+ site_name text NOT NULL DEFAULT '',
+ file_name text NOT NULL,
+ file_lines integer NOT NULL DEFAULT 0,
+ skipped_lines integer NOT NULL DEFAULT 0,
+ received integer NOT NULL DEFAULT 0,
+ added integer NOT NULL DEFAULT 0,
+ from_day date,
+ to_day date,
+ imported_by text NOT NULL DEFAULT '',
+ imported_at timestamptz NOT NULL DEFAULT now(),
+ finished boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS hr_dat_imports_site ON hr_dat_imports(site_id,imported_at DESC);
+-- Every punch exactly as the .DAT holds it (to the second, with its In/Out key). device_serial is the machine_key.
+-- The same punch imported twice (an overlapping or repeated file) is kept once.
+CREATE TABLE IF NOT EXISTS hr_dat_punches(
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ device_serial text NOT NULL,
+ biometric_id text NOT NULL,
+ punched_at timestamp NOT NULL,
+ verify text NOT NULL DEFAULT '',
+ punch_type text NOT NULL DEFAULT '',
+ import_id bigint,
+ UNIQUE(device_serial,biometric_id,punched_at)
+);
+CREATE INDEX IF NOT EXISTS hr_dat_punches_device_time_id ON hr_dat_punches(device_serial,punched_at,biometric_id);
+
 -- Permanent biometric attendance removal (owner, 28 Nov 2026).
 -- Keep the empty structures temporarily so non-biometric attendance screens cannot fail while the replacement rules
 -- are designed. Every startup purges the data, and all ingestion/report routes are disabled in app.mjs/attendance.mjs.

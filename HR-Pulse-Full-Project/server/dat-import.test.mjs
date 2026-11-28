@@ -1,0 +1,115 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {cleanPunch,createDatImport,machineNumber,MAX_DAT_ROWS} from './dat-import.mjs';
+
+const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'}, NCL = {id: '22222222-2222-4222-8222-222222222222', name: 'Dudhichua OB East'};
+const hr = {actor: 'stupal', permissions: {}};                       // every site
+const siteHr = {actor: 'site', login: 'site', permissions: {site: 'Sasti OC', adminLevel: 'Site'}};
+
+/** A stand-in database for the DAT routes: machines, imports and punches held in memory. */
+function fakePool() {
+  const machines = new Map(), imports = [], punches = new Map(), audit = [], calls = [];
+  const query = async (sql, params = []) => {
+    calls.push(sql);
+    if (/SELECT id FROM hr_records WHERE kind='sites' AND \(lower\(code\)/.test(sql)) return {rows: params[0].includes('sasti oc') ? [{id: 'sasti'}] : []};
+    if (/FROM hr_records WHERE kind='sites'/.test(sql)) {
+      const site = [SITE, NCL].find(s => s.name.toLowerCase() === String(params[0]).toLowerCase() && (!params[1] || params[1].includes(s.id)));
+      return {rows: site ? [{...site, site_type: 'Site'}] : []};
+    }
+    if (/INSERT INTO hr_dat_machines/.test(sql)) {
+      const [key, siteId, no, name] = params, had = machines.get(key);
+      machines.set(key, {machine_key: key, site_id: siteId, machine_no: no, name: name || had?.name || ''});
+      return {rows: [{...machines.get(key), added: !had}]};
+    }
+    if (/SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE machine_key/.test(sql)) return {rows: machines.has(params[0]) ? [machines.get(params[0])] : []};
+    if (/FROM hr_dat_machines d LEFT JOIN hr_dat_punches/.test(sql)) return {rows: [...machines.values()].filter(m => m.site_id === params[0])
+      .map(m => ({...m, punches: [...punches.values()].filter(p => p.key === m.machine_key).length}))};
+    if (/INSERT INTO hr_dat_imports/.test(sql)) { imports.push({id: imports.length + 1, key: params[0], file: params[3], lines: params[4], skipped: params[5], by: params[6], received: 0, added: 0, finished: false}); return {rows: [{id: imports.length}]}; }
+    if (/SELECT 1 FROM hr_dat_imports WHERE id=\$1/.test(sql)) { const i = imports[params[0] - 1]; return {rowCount: i && i.key === params[1] && i.by === params[2] && !i.finished ? 1 : 0, rows: []}; }
+    if (/INSERT INTO hr_dat_punches/.test(sql)) {
+      let added = 0;
+      params[1].forEach((id, n) => { const k = `${params[0]}|${id}|${params[2][n]}`; if (!punches.has(k)) { punches.set(k, {key: params[0], id, at: params[2][n], verify: params[3][n], type: params[4][n], importId: params[5]}); added++; } });
+      return {rowCount: added, rows: []};
+    }
+    if (/UPDATE hr_dat_imports SET received/.test(sql)) { const i = imports[params[0] - 1]; i.received += params[1]; i.added += params[2]; i.finished = params[5]; return {rows: []}; }
+    if (/SELECT received,added,from_day,to_day FROM hr_dat_imports/.test(sql)) return {rows: [imports[params[0] - 1]]};
+    if (/SELECT count\(\*\)::int AS n FROM hr_dat_punches/.test(sql)) return {rows: [{n: [...punches.values()].filter(p => p.key === params[0] && p.at.slice(0, 10) >= params[1] && p.at.slice(0, 10) <= params[2]).length}]};
+    if (/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)) return {rows: params[0].map(id => id === '2050' ? {biometric_id: id, code: 'CMLL2050', name: 'Sunita Devi', designation: 'HR Executive', department: 'HR', matches: 1}
+      : id === '9' ? {biometric_id: id, code: 'CMLL0009', name: 'A', designation: '', department: '', matches: 2} : {biometric_id: id, code: null, name: null, designation: '', department: '', matches: 1})};
+    if (/INSERT INTO hr_audit/.test(sql)) { audit.push(params); return {rows: []}; }
+    if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return {rows: []};
+    throw new Error('Unexpected SQL ' + sql);
+  };
+  return {machines, imports, punches, audit, calls, query, async connect() { return {query, release() {}}; }};
+}
+const punch = (id, at, type = '0') => ({biometricId: id, punchedAt: at, verify: '1', punchType: type});
+const params = values => new URLSearchParams(values);
+
+test('machine no. and punches are checked again on the server', () => {
+  assert.equal(machineNumber(' 3 '), 3);
+  for (const bad of ['', '0', '1000', '2.5', 'A']) assert.throws(() => machineNumber(bad), /1 to 999/);
+  assert.deepEqual(cleanPunch(punch('1021', '2026-11-02 07:58:12'), 0), punch('1021', '2026-11-02 07:58:12'));
+  assert.throws(() => cleanPunch(punch('1021', '2026-02-30 07:58:12'), 4), /Punch 5: the time/);
+  assert.throws(() => cleanPunch(punch("1'; DROP", '2026-11-02 07:58:12'), 0), /machine user ID/);
+  assert.throws(() => cleanPunch({...punch('1', '2026-11-02 07:58:12'), punchType: '1234'}, 0), /In\/Out code/);
+});
+
+test('a file imported in batches: the machine is added, every punch is kept once, and the import is recorded', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const first = await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, machineName: 'Main gate', fileName: '3_attlog.dat', fileLines: 4, skipped: 1,
+    rows: [punch('2050', '2026-11-02 07:58:12'), punch('2050', '2026-11-02 20:04:51', '1')], final: false}, params({}));
+  assert.deepEqual(first, {importId: '1', received: 2, added: 2});
+  const key = `${SITE.id}:3`;
+  assert.equal(pool.machines.get(key).name, 'Main gate');
+  // The next batch repeats one punch already sent: it is kept once.
+  const second = await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', importId: first.importId,
+    rows: [punch('2050', '2026-11-02 20:04:51', '1'), punch('77', '2026-11-03 06:01:00', '4')], final: true}, params({}));
+  assert.deepEqual(second, {importId: '1', received: 2, added: 1});
+  assert.equal(pool.punches.size, 3);
+  assert.deepEqual(pool.punches.get(`${key}|2050|2026-11-02 07:58:12`), {key, id: '2050', at: '2026-11-02 07:58:12', verify: '1', type: '0', importId: 1});
+  assert.deepEqual([pool.imports[0].received, pool.imports[0].added, pool.imports[0].finished], [4, 3, true]);
+  assert.deepEqual(pool.audit.map(a => a[1]), ['ADD_DAT_MACHINE', 'IMPORT_DAT_FILE']);
+  // A finished import takes no more batches; the same file imported again adds nothing new.
+  await assert.rejects(dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', importId: '1', rows: [], final: true}, params({})), e => e.status === 409);
+  const again = await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true}, params({}));
+  assert.equal(again.added, 0);
+  const machines = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Majri OC'}));
+  assert.deepEqual(machines.machines.map(m => [m.key, m.machineNo, m.name, m.punches]), [[key, 3, 'Main gate', 3]]);
+});
+
+test('import refuses too many rows, a bad punch and a site outside the login, and saves nothing', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const base = {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', final: true};
+  await assert.rejects(dat(hr, 'dat/import', 'POST', {...base, rows: Array(MAX_DAT_ROWS + 1).fill(punch('1', '2026-11-02 07:58:12'))}, params({})), /at a time/);
+  await assert.rejects(dat(hr, 'dat/import', 'POST', {...base, rows: [punch('1', '2026-13-02 07:58:12')]}, params({})), /time must be/);
+  await assert.rejects(dat(siteHr, 'dat/import', 'POST', {...base, rows: [punch('1', '2026-11-02 07:58:12')]}, params({})), e => e.status === 403 && /not assigned/.test(e.message));
+  await assert.rejects(dat(hr, 'dat/import', 'POST', {...base, fileName: ' ', rows: []}, params({})), /file name/);
+  assert.equal(pool.punches.size, 0);
+  assert.equal(pool.imports.length, 0);
+});
+
+test('check says what an import would do: the machine, punches already held, and who each ID is', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const before = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 3, from: '2026-11-01', to: '2026-11-03', ids: ['2050', '9', '555', 'bad id!']}, params({}));
+  assert.deepEqual(before.machine, {key: `${SITE.id}:3`, machineNo: 3, name: '', exists: false});
+  assert.equal(before.alreadyHeld, 0);
+  assert.equal(before.matchBy, 'Employee ID');
+  assert.deepEqual(before.people.map(p => [p.biometricId, p.employeeCode, p.matches]), [['2050', 'CMLL2050', 1], ['9', 'CMLL0009', 2], ['555', '', 0]]);
+  assert.ok(pool.calls.some(sql => /hr_employee_number\(e.data->>'employeeId'\)=hr_employee_number\(x.id\)/.test(sql)));
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true}, params({}));
+  const after = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 3, from: '2026-11-01', to: '2026-11-03', ids: ['2050']}, params({}));
+  assert.equal(after.alreadyHeld, 1);
+  assert.equal(after.machine.exists, true);
+  // NCL files carry the A-Form No.
+  const ncl = await dat(hr, 'dat/check', 'POST', {site: 'Dudhichua OB East', machineNo: 1, from: '2026-11-01', to: '2026-11-01', ids: ['2050']}, params({}));
+  assert.equal(ncl.matchBy, 'A-Form No.');
+  assert.ok(pool.calls.some(sql => /a_form=regexp_replace\(upper\(x.id\)/.test(sql)));
+});
+
+test('attendance is read for up to 31 days of a site of the login', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  await assert.rejects(dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-10-01', to: '2026-11-28'})), /up to 31 days/);
+  await assert.rejects(dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-05', to: '2026-11-01'})), /valid date range/);
+  await assert.rejects(dat(siteHr, 'dat/imports', 'GET', {}, params({site: 'Majri OC'})), e => e.status === 403);
+  await assert.rejects(dat(hr, 'dat/unknown', 'GET', {}, params({})), e => e.status === 404);
+});

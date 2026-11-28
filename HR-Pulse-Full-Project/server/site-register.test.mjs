@@ -12,6 +12,7 @@ function fakeDb({machines = [], punches = [], employeeCodes = {}} = {}) {
     parameters.push(params);
     if (/FROM hr_attendance_policy/.test(sql)) return {rows: []};
     if (/FROM hr_attendance_devices d LEFT JOIN hr_attendance_bridges/.test(sql)) return {rows: machines};
+    if (/FROM hr_dat_machines d WHERE d.site_id/.test(sql)) return {rows: machines};
     if (/GROUP BY 1,2,3,4/.test(sql)) {
       const seen = new Map();
       for (const p of punches) seen.set(p.serial + '|' + p.id, {device_serial: p.serial, biometric_id: p.id, employee_id: links[p.serial + '|' + p.id] || employeeCodes[p.id]?.id || null, machine_name: names[p.serial + '|' + p.id] || '',match_count:links[p.serial + '|' + p.id]||employeeCodes[p.id]?1:0});
@@ -28,7 +29,7 @@ function fakeDb({machines = [], punches = [], employeeCodes = {}} = {}) {
     if (/WITH identity_map AS/.test(sql)) {
       return {rows:punches.flatMap(p=>{
         const index=params[2].findIndex((serial,n)=>serial===p.serial&&params[3][n]===p.id);
-        return index<0?[]:[{employee_id:params[4][index],at:p.at,place:p.serial}];
+        return index<0?[]:[{employee_id:params[4][index],at:p.at,place:p.serial,type:p.type??''}];
       })};
     }
     if (/SELECT (?:l.employee_id|e.id AS employee_id|a.employee_id),to_char/.test(sql)) {
@@ -99,4 +100,19 @@ test('lookups in turns keep their order and stop at the first failure', async ()
   let started = 0;
   await assert.rejects(inTurns([async () => { started++; throw new Error('database busy'); }, async () => { started++; }, async () => { started++; }, async () => { started++; }], 1), /database busy/);
   assert.equal(started, 1);
+});
+
+test('Manual Biometric (.DAT): reads the site DAT machines and always rates staff by the working-hours rules', async () => {
+  const datMachine = {serial: 'site-sasti:3', name: 'Main gate', location: 'Machine 3', last_contact: null, online: false, last_punch: '2026-11-03 12:00', punches: 4};
+  const db = fakeDb({machines: [datMachine], employeeCodes: {'2050': {id: 'emp-2050', code: 'CMLL2050', name: 'Sunita Devi', department: 'HR', designation: 'HR Executive', working_hours: '9'}},
+    punches: [
+      {serial: 'site-sasti:3', id: '2050', at: '2026-11-02 07:58:12', type: '0'}, {serial: 'site-sasti:3', id: '2050', at: '2026-11-02 20:04:51', type: '1'},
+      {serial: 'site-sasti:3', id: '2050', at: '2026-11-03 08:00:00', type: '0'}, {serial: 'site-sasti:3', id: '2050', at: '2026-11-03 12:00:00', type: '1'}]});
+  const result = await loadSiteRegister(db, site, '2026-11-02', '2026-11-03', '2026-11-20', {manual: true});
+  assert.ok(db.calls.some(sql => /FROM hr_dat_machines d WHERE d.site_id/.test(sql)), 'the machines are the site DAT machines');
+  assert.ok(db.calls.some(sql => /hr_dat_punches/.test(sql)) && !db.calls.some(sql => /hr_manual_biometric|hr_attendance_punches/.test(sql)), 'only the DAT punches are read');
+  assert.ok(result.policy.workingHoursSites.includes('Sasti OC'), 'the rules apply without switching the site on in the policy');
+  const days = result.rows[0].days;
+  assert.deepEqual(days.map(d => [d.date, d.status, d.in, d.out]), [['2026-11-02', 'P', '07:58', '20:04'], ['2026-11-03', 'SH', '08:00', '12:00']]);
+  assert.deepEqual(result.rows[0].machinesUsed, ['Machine 3 · 2050']);
 });
