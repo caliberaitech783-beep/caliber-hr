@@ -11,7 +11,7 @@ const siteHr = {actor: 'site', login: 'site', permissions: {site: 'Sasti OC', ad
 
 /** A stand-in database for the DAT routes: machines, imports and punches held in memory. */
 function fakePool() {
-  const machines = new Map(), imports = [], punches = new Map(), audit = [], calls = [];
+  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [];
   const query = async (sql, params = []) => {
     calls.push(sql);
     if (/SELECT id FROM hr_records WHERE kind='sites' AND \(lower\(code\)/.test(sql)) return {rows: params[0].includes('sasti oc') ? [{id: 'sasti'}] : []};
@@ -47,11 +47,21 @@ function fakePool() {
       return {rows: [...punches.values()].filter(p => params[0].includes(p.key) && p.at.slice(0, 10) >= lo && p.at.slice(0, 10) <= hi)
         .sort((a, b) => a.id.localeCompare(b.id) || a.at.localeCompare(b.at)).map(p => ({device_serial: p.key, biometric_id: p.id, at: p.at, punch_type: p.type}))};
     }
+    if (/FROM hr_manual_biometric_days WHERE site=\$1 AND day BETWEEN/.test(sql)) return {rows: [...locks.values()].filter(row => row.site === params[0] && row.day >= params[1] && row.day <= params[2])};
+    if (/SELECT to_char\(day,'YYYY-MM-DD'\) AS day FROM hr_manual_biometric_days/.test(sql)) return {rows: [...locks.values()].filter(row => row.site === params[0] && params[1].includes(row.day)).map(row => ({day: row.day}))};
+    if (/SELECT to_char\(p\.punched_at,'YYYY-MM-DD'\) AS day,count/.test(sql)) {
+      const siteKeys = new Set([...machines.values()].filter(machine => machine.site_id === params[0]).map(machine => machine.machine_key));
+      const byDay = new Map();for (const punch of punches.values()) if (siteKeys.has(punch.key) && params[1].includes(punch.at.slice(0, 10))) byDay.set(punch.at.slice(0, 10), (byDay.get(punch.at.slice(0, 10)) || 0) + 1);
+      return {rows: [...byDay].map(([day, count]) => ({day, punches: count}))};
+    }
+    if (/INSERT INTO hr_manual_biometric_days/.test(sql)) { const key=`${params[0]}|${params[1]}`;if(locks.has(key))return {rowCount:0,rows:[]};locks.set(key,{site:params[0],day:params[1],punches:params[3],people:params[4],saved_by:params[5],saved_at:'now'});return {rowCount:1,rows:[]}; }
+    if (/WITH removed AS \(DELETE FROM hr_manual_biometric_days/.test(sql)) { let removed=0;for(const day of params[1])if(locks.delete(`${params[0]}|${day}`))removed++;return {rows:[{locks:removed,punches:0}]}; }
+    if (/WITH removed_locks AS/.test(sql)) { let removed=0;for(const day of params[1])if(locks.delete(`${params[0]}|${day}`))removed++;const siteKeys=new Set([...machines.values()].filter(machine=>machine.site_id===params[2]).map(machine=>machine.machine_key));let deleted=0;for(const [key,punch] of punches)if(siteKeys.has(punch.key)&&params[1].includes(punch.at.slice(0,10))){punches.delete(key);deleted++;}return {rows:[{locks:removed,punches:deleted}]}; }
     if (/INSERT INTO hr_audit/.test(sql)) { audit.push(params); return {rows: []}; }
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql);
   };
-  return {machines, imports, punches, audit, calls, query, async connect() { return {query, release() {}}; }};
+  return {machines, imports, punches, locks, audit, calls, query, async connect() { return {query, release() {}}; }};
 }
 const punch = (id, at, type = '0') => ({biometricId: id, punchedAt: at, verify: '1', punchType: type});
 const params = values => new URLSearchParams(values);
@@ -102,6 +112,23 @@ test('a file imported in batches: the machine is added, every punch is kept once
   assert.equal(again.added, 0);
   const machines = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Majri OC'}));
   assert.deepEqual(machines.machines.map(m => [m.key, m.machineNo, m.name, m.punches]), [[key, 3, 'Main gate', 3]]);
+});
+
+test('manual DAT attendance locks block imports; unlock keeps punches and Delete All removes the selected dates', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28', canManage: profile => profile.actor === 'stupal'});
+  const base = {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true};
+  await dat(hr, 'dat/import', 'POST', base, params({}));
+  const locked = await dat(hr, 'dat/lock', 'POST', {site: 'Majri OC', days: ['2026-11-02']}, params({}));
+  assert.deepEqual(locked, {locked: 1, days: ['2026-11-02']});
+  const list = await dat(hr, 'dat/locks', 'GET', {}, params({site: 'Majri OC', from: '2026-11-01', to: '2026-11-03'}));
+  assert.deepEqual(list.days.map(day => day.day), ['2026-11-02']);
+  await assert.rejects(dat(hr, 'dat/import', 'POST', base, params({})), error => error.status === 409 && /locked/.test(error.message));
+  await assert.rejects(dat(siteHr, 'dat/unlock', 'POST', {site: 'Majri OC', days: ['2026-11-02']}, params({})), error => error.status === 403);
+  const unlocked = await dat(hr, 'dat/unlock', 'POST', {site: 'Majri OC', days: ['2026-11-02']}, params({}));
+  assert.deepEqual(unlocked, {days: ['2026-11-02'], locks: 1, punches: 0});assert.equal(pool.punches.size, 1);
+  await dat(hr, 'dat/lock', 'POST', {site: 'Majri OC', days: ['2026-11-02']}, params({}));
+  const deleted = await dat(hr, 'dat/delete-all', 'POST', {site: 'Majri OC', days: ['2026-11-02'], confirmation: 'DELETE ALL'}, params({}));
+  assert.deepEqual(deleted, {days: ['2026-11-02'], locks: 1, punches: 1});assert.equal(pool.punches.size, 0);
 });
 
 test('import refuses too many rows and a bad punch, and every authenticated HR login can use any active site', async () => {

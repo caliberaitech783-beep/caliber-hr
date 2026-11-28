@@ -25,6 +25,12 @@
 /* Attendance by the DAT final rules: one box per day, coloured by status. */
 .dat-key{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 10px;font-size:12px;color:#5c4d6e}
 .dat-key span{display:inline-flex;align-items:center;gap:6px}
+.dat-key-drill{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}
+.dat-key-drill>button{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:3px 8px;padding:9px 10px;border:1px solid #e4daef;border-radius:10px;background:#fff;text-align:left;color:#5c4d6e;cursor:pointer}
+.dat-key-drill>button>span{display:block}.dat-key-drill>button>strong{font-size:18px;color:#29183d}.dat-key-drill>button>small{grid-column:2/4;color:#6a35c9}.dat-key-drill>button[aria-pressed="true"]{border-color:#7b3fe4;box-shadow:0 0 0 2px #efe7fb}
+.dat-lock-bar{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.dat-lock-bar>span{display:inline-flex;align-items:center;gap:6px;margin-right:auto;color:#5c4d6e;font-size:12px}.dat-lock-bar svg{width:16px;height:16px}.dat-lock-bar button{display:inline-flex;align-items:center;gap:6px}
+.dat-drill{margin:0 0 12px;padding:12px;border:1px solid #d8c9e8;border-radius:12px;background:#fbf8ff}.dat-drill .dat-detail-head{margin-bottom:10px}.dat-drill h3{margin:0;font-size:15px}.dat-drill>label{display:flex;align-items:center;gap:8px;width:max-content;margin:0 0 10px;font-weight:600}.dat-drill select{min-width:220px}.dat-drill table{min-width:1200px}.dat-drill-detail{white-space:normal!important;min-width:280px;text-align:left!important}
 .dat-code{display:inline-grid;min-width:26px;padding:2px 5px;border-radius:6px;border:1px solid transparent;font-weight:700;text-align:center;line-height:1.2}
 .dat-code.dat-p,.dat-day>button.dat-p{background:#eaf3de;color:#27500a}
 .dat-code.dat-p-orange,.dat-day>button.dat-p-orange{background:#fde3cf;color:#9a3412;border-color:#f6b98a}

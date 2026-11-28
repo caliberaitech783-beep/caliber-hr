@@ -21,7 +21,7 @@ const register={site:'Majri OC',from:'2026-11-02',to:'2026-11-04',dates:['2026-1
  unknown:[{biometricId:'1001',punches:41,reason:'Not in Employee Master',machines:['3 · Main gate']}]};
 
 function server(){
- const calls:{url:string;body?:Record<string,unknown>}[]=[];
+ const calls:{url:string;body?:Record<string,unknown>}[]=[],locked=new Set<string>();
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
   if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
@@ -30,6 +30,10 @@ function server(){
    people:(body!.ids as string[]).map(id=>id==='1001'?{biometricId:id,employeeCode:'',name:'',designation:'',department:'',matches:0}:{biometricId:id,employeeCode:'CMLL'+id,name:'P '+id,designation:'',department:'',workingHours:id==='1002'?'':'12',matches:1})});
   if(url.endsWith('attendance/dat/import')){const rows=(body!.rows as unknown[]).length;return Response.json({importId:'7',received:rows,added:rows-20});}
   if(url.includes('attendance/dat/register'))return Response.json(register);
+  if(url.includes('attendance/dat/locks'))return Response.json({site:'Majri OC',days:[...locked].map(day=>({day,punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}))});
+  if(url.endsWith('attendance/dat/lock')){for(const day of body!.days as string[])locked.add(day);return Response.json({locked:(body!.days as string[]).length,days:body!.days});}
+  if(url.endsWith('attendance/dat/unlock')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:0,days});}
+  if(url.endsWith('attendance/dat/delete-all')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:2001,days});}
   if(url.includes('attendance/dat/imports'))return Response.json({site:'Majri OC',imports:[{id:'7',fileName:'3_attlog.dat',machineNo:3,machineName:'Main gate',fileLines:2003,skipped:2,received:2001,added:1981,from:'2026-11-02',to:'2026-11-04',importedBy:'stupal',importedAt:'2026-11-28T18:00:00Z',finished:true}]});
   return Response.json({});
  }));
@@ -82,11 +86,31 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  const unknown=screen.getByRole('table',{name:'Unknown ID list'});
  expect(within(unknown).getByText('1001')).toBeTruthy();
  expect(within(unknown).getByText('41')).toBeTruthy();
+ // Every result card drills into the exact employees for one selected date.
+ fireEvent.click(screen.getByRole('button',{name:/Absent: less than WH.*1.*Drill down/}));
+ const drill=screen.getByRole('table',{name:'Exact employees by date'});
+ expect((screen.getByLabelText('Drill-down date') as HTMLSelectElement).value).toBe('2026-11-03');
+ expect(within(drill).getByText('Kiran')).toBeTruthy();
+ expect(within(drill).getByText(/No punch of this person/)).toBeTruthy();
  fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:'kiran'}});
  expect(within(grid).queryByText('Sunita Devi')).toBeNull();
  fireEvent.click(screen.getByRole('tab',{name:'Imported files'}));
  const files=await screen.findByRole('table',{name:'Imported .DAT files'});
  expect(within(files).getByText('1,981')).toBeTruthy();
+});
+
+it('locks, unlocks and deletes the selected manual attendance dates with explicit confirmation',async()=>{
+ const calls=server();vi.spyOn(window,'confirm').mockReturnValue(true);vi.spyOn(window,'prompt').mockReturnValue('DELETE ALL');
+ render(<ManualBiometric grant={grant}/>);await chooseSite();fireEvent.click(screen.getByRole('tab',{name:'Attendance'}));fireEvent.click(screen.getByRole('button',{name:'Show attendance'}));
+ await screen.findByRole('table',{name:'Manual Biometric attendance'});
+ const lock=screen.getByRole('button',{name:'Lock Manual Attendance'}),unlock=screen.getByRole('button',{name:'Unlock'});
+ expect((unlock as HTMLButtonElement).disabled).toBe(true);fireEvent.click(lock);
+ await screen.findByText('3 manual attendance dates locked.');expect((unlock as HTMLButtonElement).disabled).toBe(false);
+ fireEvent.click(unlock);await screen.findByText('3 manual attendance dates unlocked; imported punches were kept.');
+ fireEvent.click(screen.getByRole('button',{name:'Delete All'}));await screen.findByText('2,001 punches and 3 locks deleted.');
+ expect(calls.find(call=>call.url.endsWith('dat/lock'))?.body).toMatchObject({site:'Majri OC',days:register.dates});
+ expect(calls.find(call=>call.url.endsWith('dat/unlock'))?.body).toMatchObject({site:'Majri OC',days:register.dates});
+ expect(calls.find(call=>call.url.endsWith('dat/delete-all'))?.body).toMatchObject({site:'Majri OC',days:register.dates,confirmation:'DELETE ALL'});
 });
 
 it('warns when the file name names another machine, and holds the import until the machine clock is confirmed',async()=>{

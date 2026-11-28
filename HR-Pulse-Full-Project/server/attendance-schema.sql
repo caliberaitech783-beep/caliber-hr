@@ -294,9 +294,9 @@ CREATE TABLE IF NOT EXISTS hr_dat_punches(
 );
 CREATE INDEX IF NOT EXISTS hr_dat_punches_device_time_id ON hr_dat_punches(device_serial,punched_at,biometric_id);
 
--- Permanent biometric attendance removal (owner, 28 Nov 2026).
--- Keep the empty structures temporarily so non-biometric attendance screens cannot fail while the replacement rules
--- are designed. Every startup purges the data, and all ingestion/report routes are disabled in app.mjs/attendance.mjs.
+-- Permanent live-biometric attendance removal (owner, 28 Nov 2026).
+-- Keep the empty live structures temporarily so non-biometric screens cannot fail. Manual DAT attendance uses
+-- hr_manual_biometric_days for its explicit locks, so that table must persist with the DAT tables above.
 -- Trip-card tables and all employee/HR records are intentionally excluded.
 TRUNCATE TABLE
  hr_attendance_device_users,
@@ -309,7 +309,6 @@ TRUNCATE TABLE
  hr_manual_biometric_punches,
  hr_manual_biometric_ii_punches,
  hr_biometric_days,
- hr_manual_biometric_days,
  hr_manual_biometric_ii_days,
  hr_manual_attendance_corrections,
  hr_biometric_exceptions

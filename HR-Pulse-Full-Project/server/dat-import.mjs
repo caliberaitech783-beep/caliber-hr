@@ -11,6 +11,10 @@
    POST attendance/dat/import {site,machineNo,fileName,rows,importId?,fileLines,skipped,final}
                                                            → {importId,received,added}; up to MAX_DAT_ROWS rows per call
    GET  attendance/dat/imports?site=                        → {imports:[…]} newest first
+   GET  attendance/dat/locks?site=&from=&to=                → locked manual-attendance days in the range
+   POST attendance/dat/lock {site,days}                     → lock server-calculated attendance for those days
+   POST attendance/dat/unlock {site,days}                   → remove locks, retaining imported punches
+   POST attendance/dat/delete-all {site,days,confirmation}  → remove locks and imported punches for those days
    GET  attendance/dat/register?site=&from=&to=             → every person's days by the DAT final rules (dat-rules.mjs),
                                                              plus the Unknown ID list (Rule 8) */
 import {workingHoursNumber} from './working-hours.mjs';
@@ -99,7 +103,7 @@ export function cleanPunch(row, index) {
   return {biometricId, punchedAt, verify, punchType};
 }
 
-export function createDatImport(pool, {today}) {
+export function createDatImport(pool, {today, canManage=()=>false}) {
   const tx = async fn => { const db = await pool.connect(); try { await db.query('BEGIN'); const out = await fn(db); await db.query('COMMIT'); return out; } catch (e) { await db.query('ROLLBACK'); throw e; } finally { db.release(); } };
   const audit = (db, actor, action, detail) => db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'attendance',NULL,$3)", [actor, action, detail]);
 
@@ -118,6 +122,11 @@ export function createDatImport(pool, {today}) {
     if (!site) fail('This site is missing or inactive in Site Master.', 404);
     return {id: site.id, name: site.name, siteType: site.site_type || ''};
   }
+  const selectedDays = input => {
+    const days = [...new Set(Array.isArray(input?.days) ? input.days : [])].sort();
+    if (!days.length || days.length > MAX_DAT_DAYS || days.some(day => !validDay(day))) fail(`Choose 1–${MAX_DAT_DAYS} valid dates.`);
+    return days;
+  };
   const machineRow = m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '', punches: Number(m.punches) || 0,
     firstPunch: m.first_punch || '', lastPunch: m.last_punch || ''});
   const MACHINES = `SELECT d.machine_key,d.machine_no,d.name,count(p.id)::int AS punches,
@@ -135,6 +144,57 @@ export function createDatImport(pool, {today}) {
   }
 
   return async function datImport(profile, route, method, input, params) {
+    if (route === 'dat/locks' && method === 'GET') {
+      const from = params.get('from'), to = params.get('to');
+      if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
+      if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > MAX_DAT_DAYS) fail(`Choose up to ${MAX_DAT_DAYS} days.`);
+      const site = await findSite(pool, params.get('site'));
+      const {rows} = await pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,punches,people,saved_by,saved_at
+        FROM hr_manual_biometric_days WHERE site=$1 AND day BETWEEN $2::date AND $3::date ORDER BY day`, [site.name, from, to]);
+      return {site: site.name, days: rows.map(row => ({day: row.day, punches: Number(row.punches) || 0, people: Number(row.people) || 0,
+        savedBy: row.saved_by || '', savedAt: row.saved_at}))};
+    }
+    if (route === 'dat/lock' && method === 'POST') {
+      const days = selectedDays(input);
+      if (days.some(day => day >= today())) fail('Today is still running; manual attendance can be locked from yesterday back.');
+      return tx(async db => {
+        const site = await findSite(db, input?.site), register = await datRegister(db, site, days[0], days.at(-1));
+        const counts = (await db.query(`SELECT to_char(p.punched_at,'YYYY-MM-DD') AS day,count(*)::int AS punches
+          FROM ${DAT_PUNCHES} p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+          WHERE m.site_id=$1 AND p.punched_at::date=ANY($2::date[]) GROUP BY p.punched_at::date`, [site.id, days])).rows;
+        const punches = new Map(counts.map(row => [row.day, Number(row.punches) || 0]));
+        let locked = 0;
+        for (const day of days) {
+          const people = register.people.map(person => { const rated = person.days.filter(entry => entry.date === day); return {...person, days: rated, totals: totals(rated)}; });
+          const snapshot = {...register, from: day, to: day, dates: [day], machines: register.machines.map(machine => ({...machine, days: machine.days.filter(value => value === day)})), people};
+          locked += (await db.query(`INSERT INTO hr_manual_biometric_days(site,day,register,punches,people,saved_by)
+            VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(site,day) DO NOTHING`,
+          [site.name, day, JSON.stringify(snapshot), punches.get(day) || 0, people.length, profile.actor])).rowCount || 0;
+        }
+        await audit(db, profile.actor, 'LOCK_DAT_ATTENDANCE', {site: site.name, days, locked});
+        return {locked, days};
+      });
+    }
+    if ((route === 'dat/unlock' || route === 'dat/delete-all') && method === 'POST') {
+      if (!canManage(profile)) fail('Only an HR administrator can unlock or delete manual attendance.', 403);
+      const days = selectedDays(input), deleting = route === 'dat/delete-all';
+      if (deleting && input?.confirmation !== 'DELETE ALL') fail('Type DELETE ALL to confirm deletion.');
+      return tx(async db => {
+        const site = await findSite(db, input?.site);
+        const result = deleting
+          ? (await db.query(`WITH removed_locks AS (
+              DELETE FROM hr_manual_biometric_days WHERE site=$1 AND day=ANY($2::date[]) RETURNING day
+            ), removed_punches AS (
+              DELETE FROM ${DAT_PUNCHES} p USING hr_dat_machines m
+              WHERE p.device_serial=m.machine_key AND m.site_id=$3 AND p.punched_at::date=ANY($2::date[]) RETURNING p.id
+            ) SELECT (SELECT count(*)::int FROM removed_locks) AS locks,(SELECT count(*)::int FROM removed_punches) AS punches`, [site.name, days, site.id])).rows[0]
+          : (await db.query(`WITH removed AS (DELETE FROM hr_manual_biometric_days WHERE site=$1 AND day=ANY($2::date[]) RETURNING day)
+              SELECT count(*)::int AS locks,0::int AS punches FROM removed`, [site.name, days])).rows[0];
+        const locks = Number(result?.locks) || 0, punches = Number(result?.punches) || 0;
+        await audit(db, profile.actor, deleting ? 'DELETE_DAT_ATTENDANCE' : 'UNLOCK_DAT_ATTENDANCE', {site: site.name, days, locks, punches});
+        return {days, locks, punches};
+      });
+    }
     if (route === 'dat/machines' && method === 'GET') {
       const site = await findSite(pool, params.get('site'));
       return {site: site.name, machines: (await pool.query(MACHINES, [site.id])).rows.map(machineRow)};
@@ -171,6 +231,12 @@ export function createDatImport(pool, {today}) {
       if (importId !== null && !Number.isSafeInteger(importId)) fail('Invalid import.');
       return tx(async db => {
         const site = await findSite(db, input?.site), key = machineKey(site.id, no);
+        const punchDays = [...new Set(punches.map(punch => punch.punchedAt.slice(0, 10)))];
+        if (punchDays.length) {
+          const locked = (await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day FROM hr_manual_biometric_days
+            WHERE site=$1 AND day=ANY($2::date[]) ORDER BY day`, [site.name, punchDays])).rows.map(row => row.day);
+          if (locked.length) fail(`Manual attendance is locked for ${locked.join(', ')}. Unlock those dates before importing them again.`, 409);
+        }
         let id = importId;
         if (id === null) {
           await ensureMachine(db, site, no, input?.machineName, profile.actor);

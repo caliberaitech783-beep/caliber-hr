@@ -1,5 +1,5 @@
 import {Fragment,useEffect,useMemo,useState} from 'react';
-import {CheckCircle2,Download,FileUp,RefreshCw,Search,TriangleAlert,Upload,X} from 'lucide-react';
+import {CheckCircle2,Download,FileUp,Lock,LockOpen,RefreshCw,Search,Trash2,TriangleAlert,Upload,X} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {batches,clockWarnings,readDatFile,type DatFile} from './datFile';
 import {downloadExcel} from './excelFiles';
@@ -20,6 +20,7 @@ export type DatTotals={P:number;POrange:number;HD:number;A:number;MP:number;DO:n
 export type DatPerson={id:string;biometricId:string;code:string;name:string;designation:string;department:string;workingHours:number|null;machines:string[];days:DatDay[];totals:DatTotals};
 export type DatRegister={site:string;from:string;to:string;dates:string[];machines:{key:string;machineNo:number;name:string;days:string[]}[];people:DatPerson[];
  unknown:{biometricId:string;punches:number;reason:string;machines:string[]}[]};
+export type DatLock={day:string;punches:number;people:number;savedBy:string;savedAt:string};
 
 export const BATCH=2000,MAX_DAYS=31;
 const TABS=[['import','Import .DAT'],['attendance','Attendance'],['files','Imported files']] as const;
@@ -38,6 +39,7 @@ const dayClass=(d:Pick<DatDay,'status'|'tone'>)=>'dat-code dat-'+(d.status==='P'
 export const dayTimes=(d:DatDay)=>d.status==='MP'?[d.punches[0]?d.punches[0].time+' '+d.punches[0].kind:'',d.punches.length>1?d.punches[d.punches.length-1].time+' '+d.punches[d.punches.length-1].kind:'']:d.duties.length?[d.duties[0].inTime,d.duties[d.duties.length-1].outTime]:d.punches.length?[d.punches[0].time+' '+d.punches[0].kind,'']:['',''];
 export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more','dat-p'],['P','Present, hours short: WH ÷ 2 + 1 h or more','dat-p-orange'],['HD','Half day: WH ÷ 2 or more','dat-hd'],
  ['A','Absent: less than WH ÷ 2 (hours shown), or no punch while the machine has punches','dat-a'],['MP','Miss punch: a punch with no pair; HR corrects it','dat-mp'],['DO','Device outage: no punch on the machine that day','dat-do'],['HM','Hours missing: WH blank in Employee Master','dat-hm']];
+const matchesStatus=(day:DatDay,key:string)=>key==='dat-p'?day.status==='P'&&day.tone!=='orange':key==='dat-p-orange'?day.status==='P'&&day.tone==='orange':day.status===key.slice(4).toUpperCase();
 
 /** Other Staff tab (owner, 29 Nov 2026): everyone except drivers and operators. Same rule as isDriverOrOperator in
     server/attendance-policy.mjs: "DATA ENTRY OP", "DRIVER TRAINER" and "LATHE OPERATOR" are staff. */
@@ -177,12 +179,18 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  const [from,setFrom]=useState(initial?.from||today.slice(0,8)+'01'),[to,setTo]=useState(initial?.to||today);
  const [data,setData]=useState<DatRegister|null>(null),[loading,setLoading]=useState(false),[problem,setProblem]=useState(''),[search,setSearch]=useState('');
  const [open,setOpen]=useState<{person:string;date:string}|null>(null),[times,setTimes]=useState(true),[exporting,setExporting]=useState(false);
+ const [locks,setLocks]=useState<DatLock[]>([]),[action,setAction]=useState<'lock'|'unlock'|'delete'|''>(''),[message,setMessage]=useState('');
+ const [drill,setDrill]=useState<{key:string;date:string}|null>(null);
  const count=from&&to&&to>=from?Math.round((Date.parse(to)-Date.parse(from))/86_400_000)+1:0;
  const rangeError=!from||!to?'Choose both dates.':to<from?'The end date must be on or after the start date.':count>MAX_DAYS?`Choose up to ${MAX_DAYS} days.`:'';
  async function load(){
   if(rangeError)return;
-  setLoading(true);setProblem('');setOpen(null);
-  try{const read=await api<DatRegister>(grant,'attendance/dat/register?'+new URLSearchParams({site,from,to}),'GET',undefined,90_000);setData(otherStaff?otherStaffOnly(read):read);}
+  setLoading(true);setProblem('');setOpen(null);setDrill(null);
+  try{
+   const query=new URLSearchParams({site,from,to});
+   const [register,locked]=await Promise.all([api<DatRegister>(grant,'attendance/dat/register?'+query,'GET',undefined,90_000),api<{days:DatLock[]}>(grant,'attendance/dat/locks?'+query)]);
+   setData(otherStaff?otherStaffOnly(register):register);setLocks(locked.days||[]);
+  }
   catch(e){setProblem((e as Error).message);setData(null);}
   finally{setLoading(false);}
  }
@@ -190,6 +198,25 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  const needle=search.trim().toLowerCase();
  const people=useMemo(()=>(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.biometricId,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle))),[data,needle]);
  const picked=open&&data?data.people.find(p=>p.biometricId===open.person):undefined,pickedDay=picked?.days.find(d=>d.date===open!.date);
+ const lockedSet=useMemo(()=>new Set(locks.map(item=>item.day)),[locks]),pastDays=data?.dates.filter(day=>day<today)||[],unlockedDays=pastDays.filter(day=>!lockedSet.has(day)),lockedDays=data?.dates.filter(day=>lockedSet.has(day))||[];
+ const drillAll=useMemo(()=>!data||!drill?[]:data.people.flatMap(person=>person.days.filter(day=>matchesStatus(day,drill.key)).map(day=>({person,day}))),[data,drill]);
+ const drillDates=useMemo(()=>data&&drill?data.dates.map(date=>({date,count:drillAll.filter(row=>row.day.date===date).length})).filter(item=>item.count):[],[data,drill,drillAll]);
+ const drillRows=drill?drillAll.filter(row=>row.day.date===drill.date):[];
+ const statusCount=(key:string)=>data?.people.reduce((sum,person)=>sum+person.days.filter(day=>matchesStatus(day,key)).length,0)||0;
+ const pickDrill=(key:string)=>{const first=data?.dates.find(date=>data.people.some(person=>person.days.some(day=>day.date===date&&matchesStatus(day,key))));setDrill(first?{key,date:first}:null);};
+ async function refreshLocks(){if(!data)return;const result=await api<{days:DatLock[]}>(grant,'attendance/dat/locks?'+new URLSearchParams({site,from:data.from,to:data.to}));setLocks(result.days||[]);}
+ async function lockAttendance(){
+  if(!data||!unlockedDays.length||!window.confirm(`Lock manual attendance for ${unlockedDays.length} date${unlockedDays.length===1?'':'s'}? Imported punches on those dates cannot be changed until an administrator unlocks them.`))return;
+  setAction('lock');setProblem('');setMessage('');try{const result=await api<{locked:number}>(grant,'attendance/dat/lock','POST',{site,days:unlockedDays},90_000);await refreshLocks();setMessage(`${result.locked} manual attendance date${result.locked===1?'':'s'} locked.`);}catch(e){setProblem((e as Error).message);}finally{setAction('');}
+ }
+ async function unlockAttendance(){
+  if(!data||!lockedDays.length||!window.confirm(`Unlock ${lockedDays.length} manual attendance date${lockedDays.length===1?'':'s'}? The imported punches will be kept.`))return;
+  setAction('unlock');setProblem('');setMessage('');try{const result=await api<{locks:number}>(grant,'attendance/dat/unlock','POST',{site,days:lockedDays});await refreshLocks();setMessage(`${result.locks} manual attendance date${result.locks===1?'':'s'} unlocked; imported punches were kept.`);}catch(e){setProblem((e as Error).message);}finally{setAction('');}
+ }
+ async function deleteAll(){
+  if(!data)return;const confirmation=window.prompt(`Delete all imported manual attendance for ${site} from ${show(data.from)} to ${show(data.to)}? This removes the punches and locks. Type DELETE ALL to continue.`);if(confirmation!=='DELETE ALL')return;
+  setAction('delete');setProblem('');setMessage('');try{const result=await api<{locks:number;punches:number}>(grant,'attendance/dat/delete-all','POST',{site,days:data.dates,confirmation});setMessage(`${n(result.punches)} punches and ${n(result.locks)} locks deleted.`);await load();}catch(e){setProblem((e as Error).message);}finally{setAction('');}
+ }
  async function exportExcel(){
   if(!data)return;setExporting(true);
   try{
@@ -210,10 +237,18 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    {data&&<span className="roster-seg" role="group" aria-label="Day boxes"><button type="button" aria-pressed={!times} onClick={()=>setTimes(false)}>Codes only</button><button type="button" aria-pressed={times} onClick={()=>setTimes(true)}>Codes + In / Out</button></span>}
    {data&&<button type="button" disabled={exporting||!data.people.length} onClick={()=>void exportExcel()}><Download/>{exporting?'Preparing…':'Download Excel'}</button>}
   </div>
+  {data&&<div className="dat-lock-bar" aria-label="Manual attendance controls"><span><Lock/>{lockedDays.length} of {pastDays.length} past dates locked</span>
+   <button type="button" className="roster-save" disabled={Boolean(action)||!unlockedDays.length} onClick={()=>void lockAttendance()}><Lock/>{action==='lock'?'Locking…':'Lock Manual Attendance'}</button>
+   <button type="button" disabled={Boolean(action)||!lockedDays.length} onClick={()=>void unlockAttendance()}><LockOpen/>{action==='unlock'?'Unlocking…':'Unlock'}</button>
+   <button type="button" className="roster-delete" disabled={Boolean(action)||!data.dates.length} onClick={()=>void deleteAll()}><Trash2/>{action==='delete'?'Deleting…':'Delete All'}</button></div>}
   {rangeError&&<p className="error" role="alert">{rangeError}</p>}
   {problem&&<p className="error" role="alert">{problem}</p>}
+  {message&&<p className="roster-saved" role="status">{message}</p>}
   {!data?<p className="roster-hint">{loading?'Reading the imported punches…':<>Choose the dates and press <b>Show attendance</b> to see {site}'s attendance from the imported .DAT files.</>}</p>:<>
-   <div className="dat-key" aria-label="Status key">{STATUS_KEY.map(([code,label,cls])=><span key={cls}><b className={'dat-code '+cls}>{code}</b>{label}</span>)}</div>
+   <div className="dat-key dat-key-drill" aria-label="Attendance result drill-down">{STATUS_KEY.map(([code,label,cls])=><button type="button" key={cls} aria-pressed={drill?.key===cls} onClick={()=>pickDrill(cls)}><b className={'dat-code '+cls}>{code}</b><span>{label}</span><strong>{n(statusCount(cls))}</strong><small>Drill down →</small></button>)}</div>
+   {drill&&<section className="dat-drill" aria-label="Date-wise employee drill-down"><div className="dat-detail-head"><h3>{STATUS_KEY.find(item=>item[2]===drill.key)?.[1]} · {n(drillAll.length)} employee-date record{drillAll.length===1?'':'s'}</h3><button type="button" aria-label="Close drill-down" onClick={()=>setDrill(null)}><X/></button></div>
+    <label>Date<select aria-label="Drill-down date" value={drill.date} onChange={event=>setDrill({...drill,date:event.target.value})}>{drillDates.map(item=><option key={item.date} value={item.date}>{show(item.date)} · {item.count} employee{item.count===1?'':'s'}</option>)}</select></label>
+    <div className="attendance-table"><table aria-label="Exact employees by date"><thead><tr><th>Sr.</th><th>Date</th><th>Employee ID</th><th>Name</th><th>Department</th><th>Designation</th><th>Machine user ID</th><th>Status</th><th>In</th><th>Out</th><th>Hours</th><th>Exact detail</th></tr></thead><tbody>{drillRows.map(({person,day},index)=>{const [inn,out]=dayTimes(day);return <tr key={person.biometricId+day.date}><td>{index+1}</td><td>{show(day.date)}<small className="register-sub">{WEEKDAY[new Date(day.date+'T00:00:00Z').getUTCDay()]}</small></td><td>{person.code}</td><td><strong>{person.name}</strong></td><td>{person.department||'—'}</td><td>{person.designation||'—'}</td><td>{person.biometricId}</td><td><b className={dayClass(day)}>{dayCode(day)}</b></td><td>{inn||'—'}</td><td>{out||'—'}</td><td>{day.minutes?hm(day.minutes):'—'}</td><td className="dat-drill-detail">{day.calc.join(' · ')||'—'}</td></tr>;})}</tbody></table></div></section>}
    <p className="roster-saved" role="status">{n(data.people.length)} employee{data.people.length===1?'':'s'}{otherStaff?' (drivers and operators not included)':<> · {n(data.unknown.length)} unknown ID{data.unknown.length===1?'':'s'}</>} · machines: {data.machines.map(m=>`${m.machineNo}${m.name?' '+m.name:''} (${m.days.length} of ${data.dates.length} days with punches)`).join(', ')||'none imported'}. Press a day for its calculation and original punches.</p>
    <div className="attendance-table"><table className="register-grid dat-grid" aria-label={otherStaff?'Other Staff attendance':'Manual Biometric attendance'}>
     <thead><tr><th className="dat-fixed">Sr.</th><th className="dat-fixed">Employee ID</th><th className="dat-fixed dat-name">Name</th><th>WH</th>
