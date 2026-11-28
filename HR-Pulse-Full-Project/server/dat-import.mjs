@@ -13,7 +13,6 @@
    GET  attendance/dat/imports?site=                        → {imports:[…]} newest first
    GET  attendance/dat/register?site=&from=&to=             → every person's days by the DAT final rules (dat-rules.mjs),
                                                              plus the Unknown ID list (Rule 8) */
-import {siteAccessMessage,siteIds} from './scope.mjs';
 import {workingHoursNumber} from './working-hours.mjs';
 import {isIn,isOut,rateDays,totals} from './dat-rules.mjs';
 
@@ -87,15 +86,14 @@ export function createDatImport(pool, {today}) {
   const tx = async fn => { const db = await pool.connect(); try { await db.query('BEGIN'); const out = await fn(db); await db.query('COMMIT'); return out; } catch (e) { await db.query('ROLLBACK'); throw e; } finally { db.release(); } };
   const audit = (db, actor, action, detail) => db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'attendance',NULL,$3)", [actor, action, detail]);
 
-  /** The site by its name, inside the login's sites. */
-  async function findSite(db, name, profile) {
+  /** The active site by its name. Every authenticated HR login may import and read DAT attendance for every active site. */
+  async function findSite(db, name) {
     const siteName = clean(name, 200);
     if (!siteName) fail('Choose a site.');
-    const sites = await siteIds(db, profile);
     const site = (await db.query(`SELECT id,name,data->>'siteType' AS site_type FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED')
       AND lower(regexp_replace(btrim(name),'[[:space:]]+',' ','g'))=lower(regexp_replace(btrim($1),'[[:space:]]+',' ','g'))
-      AND ($2::uuid[] IS NULL OR id=ANY($2::uuid[])) ORDER BY name LIMIT 1`, [siteName, sites])).rows[0];
-    if (!site) fail(siteAccessMessage(profile), 403);
+      ORDER BY name LIMIT 1`, [siteName])).rows[0];
+    if (!site) fail('This site is missing or inactive in Site Master.', 404);
     return {id: site.id, name: site.name, siteType: site.site_type || ''};
   }
   const machineRow = m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '', punches: Number(m.punches) || 0,
@@ -116,13 +114,13 @@ export function createDatImport(pool, {today}) {
 
   return async function datImport(profile, route, method, input, params) {
     if (route === 'dat/machines' && method === 'GET') {
-      const site = await findSite(pool, params.get('site'), profile);
+      const site = await findSite(pool, params.get('site'));
       return {site: site.name, machines: (await pool.query(MACHINES, [site.id])).rows.map(machineRow)};
     }
     if (route === 'dat/machines' && method === 'POST') {
       const no = machineNumber(input?.machineNo);
       return tx(async db => {
-        const site = await findSite(db, input?.site, profile);
+        const site = await findSite(db, input?.site);
         const row = await ensureMachine(db, site, no, input?.name, profile.actor);
         return {key: row.machine_key, machineNo: Number(row.machine_no), name: row.name || ''};
       });
@@ -131,7 +129,7 @@ export function createDatImport(pool, {today}) {
       const no = machineNumber(input?.machineNo), from = input?.from, to = input?.to, ids = input?.ids;
       if (!validDay(from) || !validDay(to) || to < from) fail('The file has no valid dates.');
       if (!Array.isArray(ids) || ids.length > MAX_DAT_IDS) fail(`A file can hold up to ${MAX_DAT_IDS} machine user IDs.`);
-      const site = await findSite(pool, input?.site, profile), key = machineKey(site.id, no);
+      const site = await findSite(pool, input?.site), key = machineKey(site.id, no);
       const wanted = [...new Set(ids.map(id => String(id ?? '').trim()))].filter(id => ID.test(id));
       const machine = (await pool.query('SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE machine_key=$1', [key])).rows[0];
       const held = (await pool.query(`SELECT count(*)::int AS n FROM ${DAT_PUNCHES} WHERE device_serial=$1 AND punched_at>=$2::date AND punched_at<$3::date+1`, [key, from, to])).rows[0]?.n || 0;
@@ -150,7 +148,7 @@ export function createDatImport(pool, {today}) {
       const importId = input?.importId == null ? null : Number(input.importId);
       if (importId !== null && !Number.isSafeInteger(importId)) fail('Invalid import.');
       return tx(async db => {
-        const site = await findSite(db, input?.site, profile), key = machineKey(site.id, no);
+        const site = await findSite(db, input?.site), key = machineKey(site.id, no);
         let id = importId;
         if (id === null) {
           await ensureMachine(db, site, no, input?.machineName, profile.actor);
@@ -176,7 +174,7 @@ export function createDatImport(pool, {today}) {
       });
     }
     if (route === 'dat/imports' && method === 'GET') {
-      const site = await findSite(pool, params.get('site'), profile);
+      const site = await findSite(pool, params.get('site'));
       const {rows} = await pool.query(`SELECT i.id,i.file_name,i.file_lines,i.skipped_lines,i.received,i.added,to_char(i.from_day,'YYYY-MM-DD') AS from_day,
           to_char(i.to_day,'YYYY-MM-DD') AS to_day,i.imported_by,i.imported_at,i.finished,m.machine_no,m.name
          FROM hr_dat_imports i JOIN hr_dat_machines m ON m.machine_key=i.machine_key
@@ -189,7 +187,7 @@ export function createDatImport(pool, {today}) {
       const from = params.get('from'), to = params.get('to');
       if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
       if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > MAX_DAT_DAYS) fail(`Choose up to ${MAX_DAT_DAYS} days.`);
-      const site = await findSite(pool, params.get('site'), profile);
+      const site = await findSite(pool, params.get('site'));
       return datRegister(pool, site, from, to);
     }
     fail('Not found', 404);

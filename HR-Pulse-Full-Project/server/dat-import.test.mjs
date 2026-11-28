@@ -85,15 +85,17 @@ test('a file imported in batches: the machine is added, every punch is kept once
   assert.deepEqual(machines.machines.map(m => [m.key, m.machineNo, m.name, m.punches]), [[key, 3, 'Main gate', 3]]);
 });
 
-test('import refuses too many rows, a bad punch and a site outside the login, and saves nothing', async () => {
+test('import refuses too many rows and a bad punch, and every authenticated HR login can use any active site', async () => {
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
   const base = {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', final: true};
   await assert.rejects(dat(hr, 'dat/import', 'POST', {...base, rows: Array(MAX_DAT_ROWS + 1).fill(punch('1', '2026-11-02 07:58:12'))}, params({})), /at a time/);
   await assert.rejects(dat(hr, 'dat/import', 'POST', {...base, rows: [punch('1', '2026-13-02 07:58:12')]}, params({})), /time must be/);
-  await assert.rejects(dat(siteHr, 'dat/import', 'POST', {...base, rows: [punch('1', '2026-11-02 07:58:12')]}, params({})), e => e.status === 403 && /not assigned/.test(e.message));
   await assert.rejects(dat(hr, 'dat/import', 'POST', {...base, fileName: ' ', rows: []}, params({})), /file name/);
   assert.equal(pool.punches.size, 0);
   assert.equal(pool.imports.length, 0);
+  const imported = await dat(siteHr, 'dat/import', 'POST', {...base, rows: [punch('1', '2026-11-02 07:58:12')]}, params({}));
+  assert.deepEqual(imported, {importId: '1', received: 1, added: 1});
+  await assert.rejects(dat(siteHr, 'dat/check', 'POST', {site: 'Missing Site', machineNo: 3, from: '2026-11-01', to: '2026-11-03', ids: ['1']}, params({})), e => e.status === 404 && /missing or inactive/.test(e.message));
 });
 
 test('check says what an import would do: the machine, punches already held, and who each ID is', async () => {
@@ -114,11 +116,12 @@ test('check says what an import would do: the machine, punches already held, and
   assert.ok(pool.calls.some(sql => /a_form=regexp_replace\(upper\(x.id\)/.test(sql)));
 });
 
-test('attendance is read for up to 31 days of a site of the login', async () => {
+test('attendance is read for up to 31 days of any active site', async () => {
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
   await assert.rejects(dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-10-01', to: '2026-11-28'})), /up to 31 days/);
   await assert.rejects(dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-05', to: '2026-11-01'})), /valid date range/);
-  await assert.rejects(dat(siteHr, 'dat/imports', 'GET', {}, params({site: 'Majri OC'})), e => e.status === 403);
+  const machines = await dat(siteHr, 'dat/machines', 'GET', {}, params({site: 'Majri OC'}));
+  assert.deepEqual(machines.machines, []);
   await assert.rejects(dat(hr, 'dat/unknown', 'GET', {}, params({})), e => e.status === 404);
 });
 
