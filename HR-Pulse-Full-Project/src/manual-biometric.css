@@ -83,3 +83,6 @@
 .dat-clock label{display:flex;align-items:center;gap:6px;font-weight:600}
 .dat-unknown{margin-top:14px}
 .dat-unknown h3 small{font-weight:500;color:#7a698b}
+/* P by Rule 5a: an extra or unmatched punch that day. The dot asks HR to look; the hover card lists the punch. */
+.dat-grid .dat-day>button.dat-marked{position:relative}
+.dat-grid .dat-day>button.dat-marked::after{content:'';position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#534ab7}

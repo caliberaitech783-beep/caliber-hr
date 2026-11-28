@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import ManualBiometric,{dayCard,isDriverOrOperator,type DatDay} from './ManualBiometric';
+import ManualBiometric,{boxLines,dayCard,isDriverOrOperator,type DatDay} from './ManualBiometric';
 
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
@@ -174,4 +174,14 @@ it('words the hover card of every status from the day and its WH',()=>{
  expect(card({status:'HM',minutes:480,duties:[duty('09:00 AM','05:00 PM',480)]},null)).toMatchObject({totals:[['Worked','8:00 h'],['Working hours (WH)','Blank']],reason:'Hours missing: WH blank in Employee Master'});
  expect(card({status:'P',tone:'green',minutes:510,duties:[duty('06:00 AM','10:00 AM',240),duty('12:00 PM','04:30 PM',270)]}).rows).toEqual([['06:00 AM → 10:00 AM','4:00 h'],['12:00 PM → 04:30 PM','4:30 h']]);
  expect(card({status:'MP',minutes:240,duties:[duty('06:00 AM','10:00 AM',240)],calc:['3 Nov 06:00 AM → 10:00 AM = 4:00','3 Nov 08:03 PM Out → (no In before it)','→ MP']}).rows).toEqual([['06:00 AM → 10:00 AM','4:00 h'],['08:03 PM Out','no In before it']]);
+});
+
+it('marks a P with an extra punch, and an MP box says what is missing (owner, 29 Nov 2026)',()=>{
+ const duty={in:'',out:'',inTime:'11:49 AM',outTime:'07:55 PM',minutes:486},of=(extra:object)=>day('2026-11-03',extra) as unknown as DatDay;
+ const marked=dayCard(of({status:'P',tone:'orange',marked:true,minutes:486,duties:[duty],calc:['3 Nov 11:49 AM → 07:55 PM = 8:06','3 Nov 11:50 AM In → (extra In: first In taken)','= 8:06, WH 12 → P (orange: hours short)']}),12);
+ expect(marked.rows).toEqual([['In','11:49 AM'],['Out','07:55 PM'],['11:50 AM In','extra In: first In taken']]);
+ expect(marked.reason).toBe('Present, hours short: below 11:00 h. Marked: extra or unmatched punch');
+ const punches=[{time:'06:55 AM',kind:'Out'},{time:'08:19 PM',kind:'In'}];
+ expect(boxLines(of({status:'MP',punches,box:['08:19 PM In','No Out after']}))).toEqual(['08:19 PM In','No Out after']);
+ expect(boxLines(of({status:'MP',punches}))).toEqual(['06:55 AM Out','08:19 PM In']);
 });

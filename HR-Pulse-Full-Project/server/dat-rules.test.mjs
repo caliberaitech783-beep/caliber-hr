@@ -38,10 +38,65 @@ test('case 5: a night duty belongs to the In date; nothing of it on the next day
   assert.equal(second.punches.length, 1, 'the day still shows its original punch');
 });
 
-test('case 6: two Ins in a row: the first is alone → MP; the second pairs with the Out', () => {
+test('case 6 (owner, 29 Nov 2026): several Ins then an Out: first In → Out, P and marked', () => {
   const d = one([p('2026-11-01 08:00', IN), p('2026-11-01 08:05', IN), p('2026-11-01 17:00', OUT)]);
-  assert.equal(d.status, 'MP');
-  assert.deepEqual(d.calc, ['1 Nov 08:05 AM → 05:00 PM = 8:55', '1 Nov 08:00 AM In → (another In follows, no Out)', '→ MP']);
+  assert.deepEqual([d.status, d.tone, d.marked, hm(d.minutes)], ['P', 'green', true, '9:00']);
+  assert.deepEqual(d.calc, ['1 Nov 08:00 AM → 05:00 PM = 9:00', '1 Nov 08:05 AM In → (extra In: first In taken)', '= 9:00, WH 9 → P']);
+});
+
+test('an In then several Outs: In → last Out; orange from the P limit for WH 12', () => {
+  const punches = [p('2026-11-01 11:49', IN), p('2026-11-01 14:00', OUT), p('2026-11-01 14:40', OUT), p('2026-11-01 19:55', OUT)];
+  for (const [wh, tone] of [[8, 'green'], [9, 'green'], [12, 'orange']]) {
+    const d = one(punches, {wh});
+    assert.deepEqual([d.status, d.tone, d.marked, hm(d.minutes)], ['P', tone, true, '8:06']);
+  }
+});
+
+test('the P limit: exactly at it → orange P, one minute below → MP (never HD or A)', () => {
+  for (const [wh, limit] of [[8, 300], [9, 330], [12, 420]]) {
+    const out = m => '2026-11-01 ' + String(8 + Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    const at = m => one([p('2026-11-01 08:00', IN), p('2026-11-01 08:01', IN), p(out(m), OUT)], {wh});
+    assert.deepEqual([at(limit).status, at(limit).tone], ['P', 'orange']);
+    assert.equal(at(limit - 1).status, 'MP');
+    assert.equal(at(41).status, 'MP');
+  }
+  const short = one([p('2026-11-01 11:49', IN), p('2026-11-01 11:50', IN), p('2026-11-01 12:30', OUT)]);
+  assert.deepEqual(short.box, ['0:41 h only', 'P from 5:30 h']);
+  assert.equal(one([p('2026-11-01 11:49', IN), p('2026-11-01 12:30', OUT)]).status, 'A', 'a clean short day is rated as before');
+});
+
+test('a complete duty plus an unmatched punch: P; a clean day is not marked', () => {
+  const dates = ['2026-11-01'];
+  const d = day([p('2026-11-01 06:55', OUT), p('2026-11-01 20:19', IN), p('2026-11-02 07:30', OUT)], {dates, wh: 12})[0];
+  assert.deepEqual([d.status, d.tone, d.marked], ['P', 'green', true]);
+  assert.ok(d.calc.includes('1 Nov 06:55 AM Out → (no In before it)'));
+  assert.equal(one([p('2026-11-01 08:00', IN), p('2026-11-01 17:00', OUT)]).marked, undefined);
+});
+
+test('a night In whose Out next morning is missing stays MP and says so', () => {
+  const dates = ['2026-11-01', '2026-11-02'];
+  const d = day([p('2026-11-01 20:10', IN), p('2026-11-02 06:55', OUT), p('2026-11-02 20:19', IN)], {dates, wh: 12});
+  assert.deepEqual(d.map(x => x.status), ['P', 'MP']);
+  assert.deepEqual(d[1].box, ['08:19 PM In', 'No Out after']);
+});
+
+test('an In is never stretched past 16:00, and a forgotten Out does not swallow the next date duty', () => {
+  const dates = ['2026-11-01', '2026-11-02'];
+  const wrongKey = day([p('2026-11-01 08:00', IN), p('2026-11-01 18:00', IN), p('2026-11-02 08:00', IN), p('2026-11-02 18:00', OUT)], {dates});
+  assert.deepEqual(wrongKey.map(x => x.status), ['MP', 'P']);
+  const shifts = day([p('2026-11-01 22:00', IN), p('2026-11-02 06:00', IN), p('2026-11-02 14:00', OUT)], {dates, wh: 8});
+  assert.deepEqual(shifts.map(x => [x.status, hm(x.minutes)]), [['MP', '0:00'], ['P', '8:00']]);
+  const night = day([p('2026-11-01 20:00', IN), p('2026-11-02 06:55', IN), p('2026-11-02 06:56', OUT)], {dates, wh: 12});
+  assert.deepEqual([night[0].status, hm(night[0].minutes)], ['P', '10:56']);
+});
+
+test('the same punches held under two machines count once', () => {
+  const d = one([p('2026-11-01 11:49', IN), p('2026-11-01 11:49', IN), p('2026-11-01 19:55', OUT), p('2026-11-01 19:55', OUT)]);
+  assert.deepEqual([d.status, hm(d.minutes)], ['P', '8:06']);
+});
+
+test('WH blank with an extra punch is still Hours missing', () => {
+  assert.equal(one([p('2026-11-01 08:00', IN), p('2026-11-01 08:05', IN), p('2026-11-01 17:00', OUT)], {wh: null}).status, 'HM');
 });
 
 test('case 7: an In with no Out → MP', () => {
