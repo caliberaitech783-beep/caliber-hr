@@ -1,4 +1,4 @@
-/* Attendance Management › Biometric Attendance › Manual Biometric (ManualBiometric.tsx, owner 28 Nov 2026). */
+/* Attendance Management › Biometric Attendance › Manual Biometric, including result drill-down and lock controls. */
 .manual-biometric .module-tabs{margin:0 0 14px}
 .dat-import{display:grid;gap:14px}
 .dat-card{border:1px solid #e4daef;border-radius:12px;padding:14px 16px;background:#fff}
