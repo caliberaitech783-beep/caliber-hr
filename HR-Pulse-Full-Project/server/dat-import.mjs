@@ -19,6 +19,8 @@
                                                              plus the Unknown ID list (Rule 8) */
 import {workingHoursNumber} from './working-hours.mjs';
 import {isIn,isOut,rateDays,totals} from './dat-rules.mjs';
+import {createRectification} from './dat-rectification.mjs';
+import {loadHrCalendar} from './attendance-register.mjs';
 
 export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
 export const DAT_PUNCHES = 'hr_dat_punches';
@@ -143,7 +145,11 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
     return row;
   }
 
+  // Rectification and Final Report (owner, 29 Nov 2026): dat-rectification.mjs.
+  const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS});
+
   return async function datImport(profile, route, method, input, params) {
+    if (route === 'dat/final' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
     if (route === 'dat/locks' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');
       if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');

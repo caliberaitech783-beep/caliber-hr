@@ -1,3 +1,12 @@
+# Rectification and Final Report (Other Staff)
+
+Set by the owner on 29 November 2026: Attendance Management › Biometric Attendance has Rectification and Final Report beside Other Staff.
+
+- Rectification: site, dates and the manual attendance Excel; each day of Other Staff (no drivers or operators) is compared with the Excel mark. Only MP in biometric with P in the Excel can be edited, to P with a remark (shown P*). No punch, short hours, half day, device outage: no edit.
+- Lock attendance keeps every person's final status of those days; a locked day cannot be edited, uploaded or calculated again. There is no unlock.
+- Final Report: biometric with its corrections; approved leave / comp off / OD, the site's PH and office WO (loadHrCalendar) fill a day biometric does not show as worked. Days not locked are shown as they stand, marked not locked.
+- `HR-Pulse-Full-Project/server/dat-rectification.mjs` (tables hr_dat_manual, hr_dat_corrections, hr_dat_locks, hr_dat_final; never in the start-up purge), `src/Rectification.tsx`, `src/manualAttendanceSheet.ts`; `server/dat-rectification.test.mjs` (run through dat-import.test.mjs) and `src/Rectification.test.tsx` check it.
+
 # DAT file import removed (28 Nov 2026)
 
 The owner asked to "remove all things related to DAT file" before a new Biometric Attendance import is built. Removed:

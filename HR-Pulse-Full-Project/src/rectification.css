@@ -1,0 +1,32 @@
+/* Biometric Attendance › Rectification and Final Report (Rectification.tsx, owner 29 Nov 2026). */
+.rectification .rect-upload{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:220px;min-height:38px;border:1px dashed #127c78;border-radius:8px;background:#eef4f3;color:#127c78;font-weight:700;cursor:pointer}
+.rectification .rect-upload:disabled{opacity:.55;cursor:not-allowed}
+.rectification .rect-upload svg,.rectification .rect-lock svg,.rect-locked svg{width:15px;height:15px}
+.rect-table .rect-centre{text-align:center}
+.rect-table td:nth-child(-n+1),.rect-table td:nth-child(4){white-space:nowrap}
+.rect-table tr.rect-row-missing td{background:#fdf3e0}
+.rect-table tr.rect-row-none td{background:#f9e3e5}
+.rect-table tr.rect-row-corrected td{background:#eaf5f4}
+.rect-table tr.rect-row-mismatch td{background:#faf7fd}
+.rect-p{color:#2a8a4f}.rect-orange{color:#c97a12}.rect-red{color:#c0394f;font-weight:700}.rect-fixed{color:#127c78}.rect-grey{color:#6b7280}.rect-plain{color:#29183d;font-weight:500}
+.rectification .rect-edit-link{margin-left:12px;padding:0;border:0;background:none;color:#127c78;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
+.rect-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.rect-edit input{min-width:180px}
+.rect-locked{display:inline-flex;align-items:center;gap:5px;margin-left:10px;color:#6b5e75;font-size:12px;font-weight:600}
+.rect-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:18px 0}
+.rect-card{padding:12px 16px;border-left:5px solid;background:#eef4f3}
+.rect-card h4{margin:0 0 4px;font-size:15px}
+.rect-card p{margin:0;font-size:13px;color:#29183d}
+.rect-card-p{border-color:#2a8a4f}.rect-card-p h4{color:#2a8a4f}
+.rect-card-orange{border-color:#e8a33a}.rect-card-orange h4{color:#c97a12}
+.rect-card-red{border-color:#c9485b}.rect-card-red h4{color:#c0394f}
+.rect-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.rect-foot p{margin:0}
+.rectification .rect-lock{display:inline-flex;align-items:center;gap:8px;padding:11px 26px;border:0;border-radius:8px;background:#127c78;color:#fff;font-weight:700;cursor:pointer}
+.rectification .rect-lock:disabled{opacity:.5;cursor:not-allowed}
+.rect-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+.rect-confirm p{flex:1 1 320px;margin:0}
+.rect-final-grid th.rect-open-day{background:#fff5e8}
+.rect-key{margin-top:12px}
+.rectification .rect-field{display:grid;gap:5px;font-size:12px;color:#7a698b;font-weight:600}
+.rectification .rect-field>span{margin:0;padding:0;font-size:12px;color:inherit}

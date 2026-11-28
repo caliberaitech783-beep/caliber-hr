@@ -294,6 +294,55 @@ CREATE TABLE IF NOT EXISTS hr_dat_punches(
 );
 CREATE INDEX IF NOT EXISTS hr_dat_punches_device_time_id ON hr_dat_punches(device_serial,punched_at,biometric_id);
 
+-- Rectification and Final Report (dat-rectification.mjs, owner 29 Nov 2026). Never part of the purge below.
+-- The manual attendance Excel: one mark per employee and day.
+CREATE TABLE IF NOT EXISTS hr_dat_manual(
+ site_id uuid NOT NULL,
+ emp_id text NOT NULL,
+ day date NOT NULL,
+ a_form text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ designation text NOT NULL DEFAULT '',
+ mark text NOT NULL,
+ file_name text NOT NULL DEFAULT '',
+ uploaded_by text NOT NULL,
+ uploaded_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(site_id,day,emp_id)
+);
+-- A missing punch that Site HR changed to P, with the remark.
+CREATE TABLE IF NOT EXISTS hr_dat_corrections(
+ site_id uuid NOT NULL,
+ biometric_id text NOT NULL,
+ day date NOT NULL,
+ remark text NOT NULL,
+ edited_by text NOT NULL,
+ edited_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(site_id,day,biometric_id)
+);
+-- The locked days of a site, and the final status of every person on them.
+CREATE TABLE IF NOT EXISTS hr_dat_locks(
+ site_id uuid NOT NULL,
+ day date NOT NULL,
+ locked_by text NOT NULL,
+ locked_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(site_id,day)
+);
+CREATE TABLE IF NOT EXISTS hr_dat_final(
+ site_id uuid NOT NULL,
+ day date NOT NULL,
+ person_key text NOT NULL,
+ employee_code text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ designation text NOT NULL DEFAULT '',
+ department text NOT NULL DEFAULT '',
+ status text NOT NULL,
+ bio_status text NOT NULL DEFAULT '',
+ manual_mark text NOT NULL DEFAULT '',
+ minutes integer NOT NULL DEFAULT 0,
+ remark text NOT NULL DEFAULT '',
+ PRIMARY KEY(site_id,day,person_key)
+);
+
 -- Permanent live-biometric attendance removal (owner, 28 Nov 2026).
 -- Keep the empty live structures temporarily so non-biometric screens cannot fail. Manual DAT attendance uses
 -- hr_manual_biometric_days for its explicit locks, so that table must persist with the DAT tables above.
