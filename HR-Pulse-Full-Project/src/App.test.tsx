@@ -114,6 +114,13 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  const sidebar=screen.getByRole('complementary');
  const smartSearch=within(sidebar).getByLabelText('Smart search navigation');
  expect(within(sidebar).getByRole('button',{name:'VTC Batch Module'})).toBeTruthy();
+ /* The top bar's search button puts the cursor in Smart search and flashes the box, so the click is seen. */
+ const searchButton=screen.getByRole('button',{name:'Search menus'});
+ expect(searchButton).toHaveAttribute('title','Search menus (Ctrl K)');
+ fireEvent.click(searchButton);
+ await waitFor(()=>expect(document.activeElement).toBe(smartSearch));
+ expect(smartSearch.closest('.sidebar-search')).toHaveClass('attention');
+ smartSearch.blur();
  fireEvent.keyDown(window,{key:'k',ctrlKey:true});
  await waitFor(()=>expect(document.activeElement).toBe(smartSearch));
  fireEvent.change(smartSearch,{target:{value:'Payroll'}});

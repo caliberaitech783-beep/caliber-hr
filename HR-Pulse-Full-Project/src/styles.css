@@ -169,3 +169,12 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .update-banner{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:10000;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 18px;border-radius:12px;background:#30223e;color:#fff;font-size:14px;box-shadow:0 12px 30px #1b0f2a55;max-width:calc(100vw - 32px)}
 .update-banner button{border:0;border-radius:8px;padding:7px 14px;font-weight:700;background:linear-gradient(90deg,#522e90,#a3267a);color:#fff}
 .update-banner .update-banner-later{background:transparent;color:#d9cce8;font-weight:500;padding:7px 8px}
+/* Top bar's search, directory and notification buttons answer the pointer, and the Smart search box shows
+   where the cursor went (Workspace.tsx, focusMenuSearch). */
+.header-utilities>button:not(.day-toggle):hover{background:#f1eaf8!important;color:#5b2d91}
+.header-utilities>button:not(.day-toggle):active{background:#e4d6f3!important}
+.header-utilities>button:focus-visible{outline:2px solid #7b2fc3;outline-offset:2px}
+.sidebar-search:focus-within{border-color:#fff;background:#ffffff24}
+.sidebar-search.attention{animation:sidebar-search-attention .6s ease-out 3}
+@keyframes sidebar-search-attention{0%{box-shadow:0 0 0 0 #ffffffd9}100%{box-shadow:0 0 0 10px #fff0}}
+@media(prefers-reduced-motion:reduce){.sidebar-search.attention{animation:none;box-shadow:0 0 0 3px #ffffffb3}}
