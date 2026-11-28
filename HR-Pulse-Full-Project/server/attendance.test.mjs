@@ -75,9 +75,9 @@ test('API routes bridge calls by key and user calls by Pulse sign-in',async()=>{
   const response=await fetch(url+'fetch',{method:'POST',headers:{Authorization:'Bearer '+'a'.repeat(43),'Content-Type':'application/json'},body:'{}'});
   assert.equal(response.status,200);
   assert.deepEqual(calls.at(-1),['api','hr','fetch','POST']);
-  const remove=await fetch(url+'manual-biometric-days/delete',{method:'POST',headers:{Authorization:'Bearer '+'a'.repeat(43),'Content-Type':'application/json'},body:JSON.stringify({site:'Sasti OC',days:['2026-11-02']})});
-  assert.equal(remove.status,200);
-  assert.deepEqual(calls.at(-1),['api','hr','manual-biometric-days/delete','POST']);
+  const policy=await fetch(url+'policy',{method:'POST',headers:{Authorization:'Bearer '+'a'.repeat(43),'Content-Type':'application/json'},body:JSON.stringify({graceMinutes:10})});
+  assert.equal(policy.status,200);
+  assert.deepEqual(calls.at(-1),['api','hr','policy','POST']);
   assert.equal(calls.filter(c=>c[0]==='api').length,2);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
@@ -137,20 +137,6 @@ test('adding and editing a machine saves its location; site HR users cannot',asy
  await assert.rejects(service.attendanceApi(siteHr,'devices/register','POST',{serial:'JNP2',siteId:SITE}),e=>e.status===403);
 });
 
-test('biometric text or CSV imports add only registered machines from the selected site',async()=>{
- const pool=fakePool((sql,params)=>{
-  if(sql.includes("kind='sites'"))return {rows:[{id:SITE}],rowCount:1};
-  if(sql.startsWith('SELECT serial FROM hr_attendance_devices'))return {rows:[{serial:'JNP1'}]};
-  if(sql.startsWith('INSERT INTO hr_attendance_punches'))return {rows:[],rowCount:1};
-  return {rows:[],rowCount:0};
- });
- const result=await createAttendance(pool,{bridgeKey:KEY}).attendanceApi(admin,'punches/import','POST',{site:'Amlohri',rows:[{serial:'JNP1',biometricId:'12',name:'Ravi',punchedAt:'2026-11-23 09:01:05',verify:'1',punchType:'0'}]},new URLSearchParams());
- assert.deepEqual(result,{received:1,added:1});
- assert.ok(pool.calls.some(([sql])=>sql.startsWith('INSERT INTO hr_attendance_device_users')));
- assert.ok(pool.calls.some(([sql,params])=>sql.includes('INSERT INTO hr_audit')&&params[0]==='hr'&&params[1]==='IMPORT_BIOMETRIC_PUNCHES'));
- await assert.rejects(createAttendance(fakePool(sql=>sql.includes("kind='sites'")?{rows:[{id:SITE}]}:sql.startsWith('SELECT serial FROM hr_attendance_devices')?{rows:[]}:undefined),{bridgeKey:KEY}).attendanceApi(admin,'punches/import','POST',{site:'Amlohri',rows:[{serial:'OTHER',biometricId:'12',punchedAt:'2026-11-23 09:01:05'}]},new URLSearchParams()),/not registered/);
-});
-
 test('machine master: machine no., make and model are checked, kept when left out, and one machine no. per site',async()=>{
  assert.deepEqual(validateDevice({serial:'JNP1',siteId:SITE,machineNo:' 007 ',make:' eSSL ',model:'K90'},true),{serial:'JNP1',siteId:SITE,name:'',location:null,ipAddress:null,machineNo:'7',make:'eSSL',model:'K90'});
  assert.equal(validateDevice({serial:'JNP1'},false).machineNo,null);
@@ -162,42 +148,6 @@ test('machine master: machine no., make and model are checked, kept when left ou
   return {rows:[],rowCount:0};
  });
  await assert.rejects(createAttendance(pool,{bridgeKey:KEY}).attendanceApi(admin,'devices','POST',{serial:'JNP1',siteId:SITE,machineNo:'1'}),e=>e.status===409&&/already given to STAFF 1/.test(e.message));
-});
-
-test('a machine log check lists the site machines and which file IDs each already knows',async()=>{
- const pool=fakePool(sql=>{
-  if(sql.includes("kind='sites'"))return {rows:[{id:SITE}],rowCount:1};
-  if(sql.startsWith('SELECT serial,name,location,machine_no FROM hr_attendance_devices'))return {rows:[{serial:'JNP1',name:'STAFF 1',location:'Gate',machine_no:'2'},{serial:'JNP2',name:'',location:'',machine_no:''}]};
-  if(sql.includes('CROSS JOIN unnest'))return {rows:[{serial:'JNP1',biometric_id:'12',employee_code:'E12',employee_name:'Ravi',machine_name:'RAVI'},{serial:'JNP1',biometric_id:'13',employee_code:null,employee_name:null,machine_name:null}]};
-  return {rows:[],rowCount:0};
- });
- const result=await createAttendance(pool,{bridgeKey:KEY}).attendanceApi(admin,'punches/import/check','POST',{site:'Amlohri',ids:['12','13','12',' 99 ','bad id!']},new URLSearchParams());
- assert.deepEqual(result.machines,[
-  {serial:'JNP1',name:'STAFF 1',location:'Gate',machineNo:'2',ids:[{biometricId:'12',employeeCode:'E12',employeeName:'Ravi',machineName:'RAVI'},{biometricId:'13',employeeCode:'',employeeName:'',machineName:''}]},
-  {serial:'JNP2',name:'',location:'',machineNo:'',ids:[]}]);
- const lookup=pool.calls.find(([sql])=>sql.includes('CROSS JOIN unnest'));
- assert.deepEqual(lookup[1],[[SITE],['12','13','99']]);
- await assert.rejects(createAttendance(pool,{bridgeKey:KEY}).attendanceApi(admin,'punches/import/check','POST',{site:'',ids:[]},new URLSearchParams()),/Choose a site/);
-});
-
-test('machine log import includes machines from duplicate active site records with the selected name',async()=>{
- const duplicate='33333333-3333-4333-8333-333333333333';
- const pool=fakePool((sql,params)=>{
-  if(sql.includes("kind='sites'")&&sql.includes('regexp_replace'))return {rows:[{id:SITE,name:'Gauri Pauni OB 2nd'},{id:duplicate,name:'Gauri Pauni OB 2nd'}],rowCount:2};
-  if(sql.startsWith('SELECT serial,name,location,machine_no FROM hr_attendance_devices'))return {rows:[{serial:'JNP2260500433',name:'DRIVERS',location:'OFFICE',machine_no:''},{serial:'JNP2260500434',name:'GOURI',location:'GOURI',machine_no:''}]};
-  if(sql.startsWith('SELECT serial FROM hr_attendance_devices'))return {rows:[{serial:'JNP2260500434'}]};
-  if(sql.startsWith('INSERT INTO hr_attendance_punches'))return {rows:[],rowCount:1};
-  return {rows:[],rowCount:0};
- });
- const service=createAttendance(pool,{bridgeKey:KEY});
- const checked=await service.attendanceApi(admin,'punches/import/check','POST',{site:'Gauri Pauni OB 2nd',ids:[]},new URLSearchParams());
- assert.deepEqual(checked.machines.map(machine=>machine.serial),['JNP2260500433','JNP2260500434']);
- const listed=pool.calls.find(([sql])=>sql.startsWith('SELECT serial,name,location,machine_no FROM hr_attendance_devices'));
- assert.deepEqual(listed[1],[[SITE,duplicate]]);
- const imported=await service.attendanceApi(admin,'punches/import','POST',{site:'Gauri Pauni OB 2nd',rows:[{serial:'JNP2260500434',biometricId:'12',punchedAt:'2026-11-23 09:01:05',verify:'1',punchType:'0'}]},new URLSearchParams());
- assert.deepEqual(imported,{received:1,added:1});
- const validated=pool.calls.find(([sql])=>sql.startsWith('SELECT serial FROM hr_attendance_devices'));
- assert.deepEqual(validated[1],[[SITE,duplicate],['JNP2260500434']]);
 });
 
 test('each site bridge PC signs in with its own key and picks up only its own fetch requests',async()=>{

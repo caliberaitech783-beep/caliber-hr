@@ -125,7 +125,6 @@ it('removes the biometric integration and falls back to Trip card and logbook',a
   if(url.includes('attendance/policy'))return Response.json({policy:DEFAULT_POLICY,version:1,canEdit:false});
   if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'GV',name:'Gevra'},{id:'s2',kind:'sites',code:'DP',name:'Dipka'}]);
   if(url.includes('attendance/mis'))return Response.json(misReport());
-  if(url.includes('attendance/manual-biometric'))return Response.json({from:q.get('from'),to:q.get('to'),policy:DEFAULT_POLICY,site:q.get('site'),machines:[],rows:[{...bio,linked:true,machinesUsed:['Main gate · 101']}]});
   if(url.includes('attendance/site-register'))return Response.json({from:q.get('from'),to:q.get('to'),policy:DEFAULT_POLICY,site:q.get('site'),
    machines:[{serial:'SST01',name:'ESSL K90',location:'Main gate',online:true,lastContact:null,lastPunch:'2026-11-10 16:10',punches:42}],
    rows:q.get('site')==='Gevra'?[{...bio,linked:true,machinesUsed:['Main gate · 101'],days:bio.days.map(d=>({...d,punches:d.in?[d.in+' Main gate',d.out+' Main gate']:[]}))},
@@ -206,38 +205,17 @@ it('removes the biometric integration and falls back to Trip card and logbook',a
  expect(within(roster).getByText('Ramesh Kumar')).toBeTruthy();
  expect(within(roster).getByText('RAMU (machine)')).toBeTruthy();
  expect(screen.queryByText(/machine ID punched at Gevra but is not linked/)).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'Upload machine log'}));
- const upload=screen.getByRole('dialog',{name:'Upload machine log · Gevra'});
- expect(within(upload).getByLabelText('Machine log files')).toBeTruthy();
- fireEvent.click(within(upload).getByRole('button',{name:'Cancel'}));
- expect(screen.queryByRole('dialog')).toBeNull();
+ // The DAT file import was removed (28 Nov 2026): no upload button and no Manual Biometric tabs.
+ expect(screen.queryByRole('button',{name:/Upload machine log|Import DAT file|Import attendance log/})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Codes only'}));
  expect(within(roster).queryAllByText('08:00').length).toBe(0);
  fireEvent.click(screen.getByRole('button',{name:'Trip card vs Biometric'}));
  expect(await screen.findByRole('button',{name:/days differ for Ramesh Kumar/})).toBeTruthy();
- fireEvent.click(screen.getByRole('button',{name:'Manual Biometric'}));
- await waitFor(()=>expect(within(screen.getByRole('table',{name:'Attendance roster'})).getByText('Ramesh Kumar')).toBeTruthy());
- expect(calls.some(u=>u.includes('attendance/manual-biometric')&&u.includes('site=Gevra'))).toBe(true);
- expect(screen.queryByText('Only employees with a difference')).toBeNull();
+ for(const name of ['Manual Biometric','Other Staff Biometric','M.B-Trip card Mismatch','Comparison'])expect(screen.queryByRole('button',{name})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:/Print\/Export/}));
  expect(screen.getByRole('menuitem',{name:'Download as PDF'})).toBeTruthy();
  expect(screen.getByRole('menuitem',{name:'Smart Print'})).toBeTruthy();
  expect(screen.getByRole('menuitem',{name:'Download as Excel'})).toBeTruthy();
- fireEvent.click(screen.getByRole('button',{name:'M.B-Trip card Mismatch'}));
- const comparison=await screen.findByRole('tablist',{name:'Employee comparison status'});
- expect(within(comparison).getByRole('tab',{name:/Affected Employees/})).toHaveAttribute('aria-selected','true');
- expect(within(comparison).getByRole('tab',{name:/All OK/})).toBeTruthy();
- expect(screen.queryByRole('region',{name:'Affected employee details'})).toBeNull();
- fireEvent.click(within(comparison).getByRole('tab',{name:/Affected Employees/}));
- const breakdown=await screen.findByRole('region',{name:'Affected employee details'});
- const viewDates=within(breakdown).getAllByRole('button',{name:'View dates'})[0];
- const employeeRow=viewDates.closest('tr')!;
- fireEvent.click(viewDates);
- expect(employeeRow.nextElementSibling).toHaveClass('manual-date-row');
- expect(within(employeeRow.nextElementSibling as HTMLElement).getByText(/exact affected records/)).toBeTruthy();
- fireEvent.click(within(breakdown).getByRole('button',{name:'Print/Export'}));
- expect(within(breakdown).getByRole('menuitem',{name:'Smart Print / PDF'})).toBeTruthy();
- expect(within(breakdown).getByRole('menuitem',{name:'Download as Excel'})).toBeTruthy();
 });
 
 it('reads MIS one day per request, retries failed days, and keeps the days that worked',async()=>{
@@ -294,16 +272,6 @@ it('reports each day as it arrives so the muster fills in day by day',async()=>{
  expect(updates.indexOf('02:done')).toBeLessThan(updates.indexOf('03:done'));
  expect(Object.keys(stream.rows).sort()).toEqual(['2026-11-02','2026-11-03','2026-11-04']);
  expect(stream.rows['2026-11-02'].every(r=>r.date==='2026-11-02'&&r.site==='Gevra')).toBe(true);
-});
-
-it('gives Manual Biometric the extended biometric report timeout',async()=>{
- const timeout=vi.spyOn(AbortSignal,'timeout');
- vi.stubGlobal('fetch',vi.fn(async()=>Response.json({rows:[],machines:[]})));
- try{
-  const {BIO_DAY_TIMEOUT_MS,fetchManualBiometric}=await import('./rosterData');
-  await fetchManualBiometric('a'.repeat(43),'2026-11-01','2026-11-20','Dhoptala OB 2nd');
-  expect(timeout).toHaveBeenLastCalledWith(BIO_DAY_TIMEOUT_MS);
- }finally{timeout.mockRestore();}
 });
 
 it('opens saved trip cards at once, reads MIS only for the other days, and saves them',async()=>{
@@ -488,13 +456,6 @@ it('In / Out sheet lists every employee and date with In, Out and the punches',a
  expect(io.getRow(3).getCell(12).value).toBe('08:00 Main gate');
 });
 
-it('omits A-Form from WCL Manual Biometric II exports',async()=>{
- const groups=buildRoster([{...bio,aFormNo:'A-467'}],null,dates,'2026-11-06');
- const wb=await rosterWorkbook({groups,dates,tripsLoaded:false,monthly:false,from:'2026-11-01',to:'2026-11-05',view:'manual2',showAForm:false});
- expect(wb.getWorksheet('Roster')!.getRow(4).values).not.toContain('A-Form No.');
- expect(wb.getWorksheet('In - Out')!.getRow(1).values).not.toContain('A-Form No.');
-});
-
 it('Biometric reads one day per request and joins the days: each person once, punches added up, cuts counted over the month',async()=>{
  const {streamBiometric,joinBiometricDays,setRetryPause}=await import('./rosterData');
  setRetryPause(async()=>{});
@@ -513,27 +474,6 @@ it('Biometric reads one day per request and joins the days: each person once, pu
  expect(joined.rows[0].days.map(d=>d.date)).toEqual(['2026-11-02','2026-11-03','2026-11-04','2026-11-05']);
  expect(joined.machines[0].punches).toBe(8);
  expect(joined.rows[0].summary.halfDutyCuts).toBe(1);
-});
-
-it('Manual Biometric reads every site in daily batches and retries only a failed day',async()=>{
- const {fetchManualBiometric,setRetryPause}=await import('./rosterData');setRetryPause(async()=>{});
- const asked:string[]=[];let failedOnce=true;
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>{const q=new URL(url,'https://x').searchParams,day=q.get('from')!;asked.push(day);expect(q.get('to')).toBe(day);
-  if(day==='2026-11-03'&&failedOnce){failedOnce=false;return Response.json({error:'Database busy'},{status:503});}
-  return Response.json({from:day,to:day,policy:DEFAULT_POLICY,site:'Majri OB',canCorrect:true,machines:[],rows:[{...bio,site:'Majri OB',days:bio.days.filter(d=>d.date===day),linked:true,machinesUsed:['MAJRI-01']}]});}));
- const result=await fetchManualBiometric('a'.repeat(43),'2026-11-02','2026-11-04','Majri OB');
- expect(result.rows[0].days.map(day=>day.date)).toEqual(['2026-11-02','2026-11-03','2026-11-04']);
- expect(result.failedDays).toEqual([]);expect(result.canCorrect).toBe(true);
- expect(asked.filter(day=>day==='2026-11-03')).toHaveLength(2);
-});
-
-it('Manual Biometric II reads its separate import source',async()=>{
- const {fetchManualBiometric}=await import('./rosterData');
- const asked:string[]=[];
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>{asked.push(url);return Response.json({from:'2026-11-02',to:'2026-11-02',policy:DEFAULT_POLICY,site:'Majri OB',machines:[],rows:[]});}));
- await fetchManualBiometric('a'.repeat(43),'2026-11-02','2026-11-02','Majri OB',undefined,'manual2');
- expect(asked).toHaveLength(1);
- expect(asked[0]).toContain('/attendance/manual-biometric-ii?');
 });
 
 it('Biometric tab shows which days it is reading and how many punches arrived; machines without a bridge PC are not waited for',async()=>{
@@ -578,28 +518,6 @@ it('saved biometric days are asked for three days at a time; a piece that fails 
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({error:'This site is outside your assigned access.'},{status:403})));
  await expect(readSavedBiometric('a'.repeat(43),'Sasti OC','2026-11-01','2026-11-08')).rejects.toThrow('outside your assigned access');
  setApiRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));
-});
-
-it('Manual Biometric reports every day as it arrives, with the days still to come left blank (28 Nov 2026)',async()=>{
- const {fetchManualBiometric,setRetryPause}=await import('./rosterData');setRetryPause(async()=>{});
- let failOnce=true;
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>{const day=new URL(url,'https://x').searchParams.get('from')!;
-  if(day==='2026-11-03'&&failOnce){failOnce=false;return Response.json({error:'Database busy'},{status:503});}
-  if(day==='2026-11-04')return Response.json({error:'Database busy'},{status:503});
-  return Response.json({from:day,to:day,policy:DEFAULT_POLICY,site:'Majri OB',machines:[{serial:'M1',name:'',location:'',online:false,lastContact:null,lastPunch:'',punches:4}],rows:[{...bio,site:'Majri OB',days:bio.days.filter(d=>d.date===day),linked:true,machinesUsed:['M1']}]});}));
- const seen:import('./rosterData').ManualProgress[]=[];
- const result=await fetchManualBiometric('a'.repeat(43),'2026-11-02','2026-11-04','Majri OB',progress=>seen.push(progress));
- expect(seen[0].days).toEqual({'2026-11-02':'queued','2026-11-03':'queued','2026-11-04':'queued'});
- expect(seen.some(p=>p.days['2026-11-03']==='retrying')).toBe(true);
- const first=seen.find(p=>p.partial)!;
- expect(first.partial!.rows[0].days.map(d=>d.date)).toEqual(['2026-11-02']);
- expect(first.partial!.failedDays,'days not read yet are left blank, never shown as absent').toEqual(['2026-11-03','2026-11-04']);
- expect(first.counts).toEqual({'2026-11-02':4});
- const last=seen.at(-1)!;
- expect(last.days).toEqual({'2026-11-02':'done','2026-11-03':'done','2026-11-04':'failed'});
- expect(last.errors).toEqual({'2026-11-04':'Database busy'});
- expect(result.failedDays).toEqual(['2026-11-04']);
- expect(result.rows[0].days.map(d=>d.date)).toEqual(['2026-11-02','2026-11-03']);
 });
 
 // Owner, 28 Nov 2026: "plz do this and all other such mine names". HR "Dudhichua OB East" was read as both MIS

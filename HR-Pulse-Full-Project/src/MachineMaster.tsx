@@ -6,8 +6,7 @@ import {ALL_SITES,IP_PATTERN,UNASSIGNED,machinesForSite,siteOptions,type Machine
 import MachineDeleteDialog from './MachineDeleteDialog';
 
 /* Machine master (owner, 23 Nov 2026): one record per biometric machine — site, machine no., name, location, serial no.,
-   IP address, make and model. The machine no. is the Device ID set on the machine (Menu › Comm. › Device ID); its USB
-   download is named <no.>_attlog.dat, so Upload machine log finds the machine from the file name. One machine no. per
+   IP address, make and model. The machine no. is the Device ID set on the machine (Menu › Comm. › Device ID). One machine no. per
    site (the server checks). HR administrators without a site restriction add, edit and delete; others see their sites. */
 type Props={grant:string;machines:Machine[];sites:Lookup[];canManage:boolean;onSaved:(message:string)=>Promise<void>|void;onError:(message:string)=>void};
 type Draft={siteId:string;machineNo:string;name:string;location:string;serial:string;ipAddress:string;make:string;model:string};
@@ -42,7 +41,7 @@ export default function MachineMaster({grant,machines,sites,canManage,onSaved,on
 
  return <div className="data-card machine-master">
   <h2>Machine master</h2>
-  <p className="help-text">One record per biometric machine. Machine no. is the Device ID set on the machine (Menu › Comm. › Device ID); a USB download from it is named like <code>1_attlog.dat</code>, so Upload machine log in the Attendance roster finds the machine by itself. Give each machine of a site its own number.</p>
+  <p className="help-text">One record per biometric machine. Machine no. is the Device ID set on the machine (Menu › Comm. › Device ID). Give each machine of a site its own number.</p>
   <div className="attendance-filters">
    <label>Site<select value={site} disabled={busy} onChange={e=>{setSite(e.target.value);setForm(null);}}>
     <option value={ALL_SITES}>All sites</option>{options.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}

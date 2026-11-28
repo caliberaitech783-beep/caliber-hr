@@ -43,11 +43,11 @@ const site = {id: 'site-sasti', name: 'Sasti OC', siteType: 'Site'};
 const machines = [{serial: 'SST01', name: 'ESSL K90', location: 'Main gate', last_contact: null, online: true, last_punch: '2026-11-02 14:08', punches: 3},
   {serial: 'SST02', name: 'ESSL face', location: 'Workshop', last_contact: null, online: false, last_punch: '2026-11-02 21:55', punches: 1}];
 
-test('live and manual site rosters join the following morning OUT to an existing driver C duty', async()=>{
-  for(const manual of [false,true]){
+test('site rosters join the following morning OUT to an existing driver C duty', async()=>{
+  {
     const logs=['2026-11-01 05:00','2026-11-01 21:00','2026-11-02 05:00','2026-11-02 21:00','2026-11-03 05:00'].map(at=>({serial:'SST01',id:'1021',at}));
     const db=fakeDb({machines,punches:logs,employeeCodes:{1021:{id:'emp-1',code:'CMLL1021',name:'Ramesh Kumar',designation:'Driver'}}});
-    const result=await loadSiteRegister(db,site,'2026-11-02','2026-11-02','2026-11-20',{manual});
+    const result=await loadSiteRegister(db,site,'2026-11-02','2026-11-02','2026-11-20');
     const day=result.rows[0].days[0];
     assert.deepEqual([day.in,day.out,day.status,day.missPunch],['21:00','05:00 (+1)','P',false]);
     assert.equal(day.punches.length,2);
@@ -77,66 +77,6 @@ test('site roster with no machine returns the empty list without reading punches
   const result = await loadSiteRegister(db, site, '2026-11-01', '2026-11-22', '2026-11-22');
   assert.deepEqual([result.machines, result.rows, result.site], [[], [], 'Sasti OC']);
   assert.ok(!db.calls.some(sql => /GROUP BY 1,2,3,4/.test(sql)));
-});
-
-test('manual biometric treats the imported value as employee code and shows the imported machine serial',async()=>{
- const importedMachine={...machines[0],serial:'JNP2242101100'};
- const db=fakeDb({machines:[importedMachine],employeeCodes:{'17416':{id:'emp-17416',code:'CMLL17416',name:'Anil Kumar',department:'Operations',designation:'Driver'}},punches:[
-  {serial:'JNP2242101100',id:'17416',at:'2026-11-02 04:42'},{serial:'JNP2242101100',id:'17416',at:'2026-11-02 20:37'}
- ]});
- const result=await loadSiteRegister(db,site,'2026-11-02','2026-11-02','2026-11-22',{manual:true});
- const employee=result.rows[0];
- assert.deepEqual([employee.code,employee.name,employee.department,employee.designation,employee.site,employee.linked],['CMLL17416','Anil Kumar','Operations','Driver','Sasti OC',true]);
- assert.deepEqual(employee.machinesUsed,['JNP2242101100']);
- assert.ok(db.calls.some(sql=>/WITH punch_ids AS/.test(sql)&&/p\.punched_at>=\$2::date AND p\.punched_at<\$3::date\+1/.test(sql)&&/hr_employee_number\(e\.data->>'employeeId'\)=hr_employee_number\(p\.biometric_id\)/.test(sql)));
- const mappedRead=db.calls.findIndex(sql=>/WITH identity_map AS/.test(sql));
- assert.notEqual(mappedRead,-1,'linked manual punches use the already-resolved identity map');
- assert.doesNotMatch(db.calls[mappedRead],/JOIN hr_employee_master_register/);
- assert.deepEqual([...db.calls[mappedRead].matchAll(/\$(\d+)/g)].map(match=>Number(match[1])).sort((a,b)=>a-b),[1,2,3,4,5],
-  'prepared statement parameters are sequential, so PostgreSQL can infer every type');
- assert.deepEqual(db.parameters[mappedRead],["2026-11-02","2026-11-02",['JNP2242101100'],['17416'],['emp-17416']]);
-});
-
-test('WCL manual biometric reads only unmatched IDs when loading a large imported log',async()=>{
- const importedMachine={...machines[0],serial:'MAJRI-01'};
- const db=fakeDb({machines:[importedMachine],punches:[
-  {serial:'MAJRI-01',id:'17416',at:'2026-11-02 04:42'},
-  {serial:'MAJRI-01',id:'UNKNOWN-7',at:'2026-11-02 20:37'}
- ],employeeCodes:{'17416':{id:'emp-17416',code:'CMLL17416',name:'Anil Kumar',department:'Operations',designation:'Driver'}}});
- await loadSiteRegister(db,{id:'site-majri',name:'Majri OB',siteType:'Site'},'2026-11-01','2026-11-27','2026-11-27',{manual:true});
- const index=db.calls.findIndex(sql=>/p\.biometric_id=ANY\(\$4::text\[\]\)/.test(sql));
- assert.notEqual(index,-1,'manual unmatched-punch query is restricted in SQL');
- assert.doesNotMatch(db.calls[index],/hr_attendance_links/);
- assert.deepEqual(db.parameters[index][3],['UNKNOWN-7']);
-});
-
-test('NCL manual biometric matches A-Form No. while WCL continues to match Employee ID',async()=>{
- const importedMachine={...machines[0],serial:'JNP-NCL'};
- const employee={id:'emp-aform',code:'CMLL9999',aFormNo:'AF009',name:'NCL Employee',department:'Production',designation:'Operator'};
- const db=fakeDb({machines:[importedMachine],employeeCodes:{'AF009':employee},punches:[{serial:'JNP-NCL',id:'AF009',at:'2026-11-02 06:00'}]});
- const result=await loadSiteRegister(db,{id:'site-ncl',name:'Dudhichua OB East',siteType:'Site'},'2026-11-02','2026-11-02','2026-11-26',{manual:true});
- assert.equal(result.rows[0].name,'NCL Employee');
- assert.equal(result.rows[0].aFormNo,'AF009');
- const reads=db.calls.filter(sql=>/hr_manual_biometric_punches/.test(sql));
- assert.ok(reads.some(sql=>/data->>'aFormNo'/.test(sql)&&/\[\^A-Z0-9\]/.test(sql)),'NCL uses normalized A-Form No.');
- assert.ok(reads.some(sql=>/WITH employee_aforms AS/.test(sql)&&/data->'sources'/.test(sql)&&/source->'fields'/.test(sql)&&/AFORMNUMBER/.test(sql)),'NCL builds one map from legacy imported A-Form fields');
- assert.ok(reads.some(sql=>/e\.site_id=\$4/.test(sql)),'NCL A-Form matching is limited to the selected site');
- assert.ok(reads.every(sql=>!/hr_employee_number\(e\.data->>'employeeId'\)=hr_employee_number\(p\.biometric_id\)/.test(sql)),'NCL never falls back to Employee ID');
-
- const wcl=fakeDb({machines:[importedMachine],employeeCodes:{'17416':{...employee,id:'emp-wcl'}},punches:[{serial:'JNP-NCL',id:'17416',at:'2026-11-02 06:00'}]});
- await loadSiteRegister(wcl,site,'2026-11-02','2026-11-02','2026-11-26',{manual:true});
- assert.ok(wcl.calls.some(sql=>/hr_employee_number\(e\.data->>'employeeId'\)=hr_employee_number\(p\.biometric_id\)/.test(sql)),'WCL keeps Employee ID matching');
-});
-
-test('manual biometric excludes people whose only punches are outside the selected dates',async()=>{
- const importedMachine={...machines[0],serial:'JNP2254200050'};
- const db=fakeDb({machines:[importedMachine],employeeCodes:{'1160':{id:'emp-1160',code:'CMLL1160',name:'Abbas Alam',department:'Maintenance',designation:'Dozer mechanic'}},punches:[
-  {serial:'JNP2254200050',id:'1160',at:'2026-10-31 20:00'}
- ]});
- await loadSiteRegister(db,{id:'site-dudhichua',name:'Dudhichua OB East',siteType:'Site'},'2026-11-01','2026-11-20','2026-11-26',{manual:true});
- const idRead=db.calls.find(sql=>/punch_ids AS/.test(sql));
- assert.match(idRead,/p\.punched_at>=\$2::date AND p\.punched_at<\$3::date\+1/);
- assert.doesNotMatch(idRead,/\$2::date-1|\$3::date\+2/);
 });
 
 test('one day of a site roster never holds more than two database connections, and reads the policy and holidays once (28 Nov 2026)', async () => {

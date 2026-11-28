@@ -202,36 +202,6 @@ span.register-cell{display:inline-block;padding:3px 8px}
 .roster-export-menu button{display:flex;width:100%;align-items:center;gap:12px;padding:12px;border:0;background:transparent;text-align:left;color:#283650;border-radius:8px}
 .roster-export-menu button:hover{background:#f7f2fb}
 
-/* Manual Biometric against Trip Card: one compact cell per date, MB / TC. */
-.manual-compare-bar .roster-grow{flex:1}
-.manual-employee-tabs{display:grid;grid-template-columns:repeat(2,minmax(220px,1fr));gap:10px;flex:1;max-width:720px}.manual-employee-tabs button{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;padding:11px 14px;border:1px solid #dfd4e8;border-radius:10px;background:#fff;color:#4b3d5c;text-align:left;font:inherit;cursor:pointer}.manual-employee-tabs button b{font-size:17px;color:#29183d}.manual-employee-tabs button small{grid-column:1/3;color:#756981}.manual-employee-tabs button[aria-selected="true"]{border-color:#7c3aed;background:#f8f2fd;box-shadow:0 0 0 2px #eadcf8}.manual-employee-tabs button:first-child[aria-selected="true"]{border-color:#d75a5a;background:#fff4f4;box-shadow:0 0 0 2px #f9dede}@media(max-width:720px){.manual-employee-tabs{grid-template-columns:1fr;max-width:none}}
-.manual-compare-key{display:inline-flex;align-items:stretch;gap:8px;white-space:nowrap}
-.manual-key-card{display:grid;grid-template-columns:12px auto auto;grid-template-rows:auto auto;align-items:center;column-gap:6px;min-width:108px;padding:7px 9px;border:1px solid #e3d9ed;border-radius:9px;background:#fff;box-shadow:0 1px 2px #2a12300d;font:inherit;color:inherit;text-align:left;cursor:pointer}
-.manual-key-card i{grid-row:1/3;width:12px;height:30px;border-radius:5px}.manual-key-card b{font-size:13px;color:#29183d}.manual-key-card small{grid-column:2/4;color:#756981;font-size:10px}.manual-key-card.match i{background:#dcefc7}.manual-key-card.diff i{background:#f9dede}.manual-key-card.empty i{background:#e9e4ef}
-.manual-key-card[aria-pressed="true"]{border-color:#7c3aed;box-shadow:0 0 0 2px #eadcf8;background:#fbf8ff}
-/* Keep the comparison report flush from its first column through its final date. */
-.manual-compare-grid{width:max-content!important;min-width:100%;table-layout:fixed}
-.manual-compare-grid .manual-col-sr{width:64px}.manual-compare-grid .manual-col-id{width:110px}.manual-compare-grid .manual-col-name{width:160px}.manual-compare-grid .manual-col-department{width:150px}.manual-compare-grid .manual-col-designation{width:170px}.manual-compare-grid .manual-col-day{width:62px}
-.manual-compare-grid .roster-sr.roster-first{left:0;width:64px;min-width:64px!important;max-width:64px}
-.manual-compare-grid .roster-id{--w:110px;left:64px}.roster-grid.manual-compare-grid .roster-name{--w:160px;left:174px}
-.manual-compare-grid .roster-name{box-shadow:2px 0 0 #e7dfef}
-.manual-compare-grid .roster-department{left:334px;z-index:2;width:150px;min-width:150px!important;max-width:150px;padding-left:12px;text-align:left;box-shadow:2px 0 0 #e7dfef}
-.manual-compare-grid thead .roster-department{z-index:3;background:#fff}
-.manual-compare-grid th.roster-text,.manual-compare-grid td.roster-text{min-width:150px;padding-left:12px}
-.manual-summary-drill{margin:0 0 12px;padding:14px;border:1px solid #d8c9e8;border-radius:12px;background:#fbf8ff;box-shadow:0 4px 16px #3e20500d}
-.manual-compare-key{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px}.manual-report-order{display:flex;flex-direction:column}.manual-report-order>.manual-summary-drill{order:1;margin:0 0 12px}.manual-report-order>.attendance-table{order:2}
-.manual-drill-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:10px}.manual-drill-head>div{flex:1}.manual-drill-head h3,.manual-date-drill h4{margin:0 0 4px;color:#28163b}.manual-drill-head p{margin:0;color:#756981;font-size:12px}.manual-summary-drill table{width:100%;border-collapse:collapse}.manual-summary-drill th,.manual-summary-drill td{padding:8px 10px;border-bottom:1px solid #e8e0ef;text-align:left;white-space:nowrap}.manual-summary-drill button{padding:6px 11px;border:1px solid #cdbce0;border-radius:7px;background:#fff;color:#5b2a86;font-weight:600;cursor:pointer}.manual-summary-drill button[aria-pressed="true"]{background:#5b2a86;color:#fff}.manual-date-drill{margin-top:12px;padding-top:12px;border-top:2px solid #e1d4ed}
-.manual-drill-actions{display:flex!important;flex:0 0 auto!important;align-items:flex-start;gap:8px}.manual-date-row>td{padding:0 12px 14px!important;background:#fff}.manual-date-row .manual-date-drill{margin-top:0}.manual-date-row .attendance-table{overflow-x:auto}
-.manual-compare-grid td.manual-compare-day{padding:4px 2px;min-width:52px}
-.manual-compare-day>span{display:flex;min-height:38px;flex-direction:column;align-items:center;justify-content:center;border-radius:6px;padding:3px 4px}
-.manual-compare-day b{font-size:11px}.manual-compare-day small{display:block;font-size:9px;color:inherit}
-.manual-compare-match>span{background:#eaf3de;color:#27500a}.manual-compare-absent-present>span,.manual-compare-trip-only>span{background:#faeeda;color:#633806}.manual-compare-present-absent>span,.manual-compare-bio-only>span{background:#fcebeb;color:#791f1f}.manual-compare-miss-present>span{background:#eeedfe;color:#3c3489}.manual-compare-half-present>span{background:#fff3cd;color:#664d03}.manual-compare-miss-absent>span{background:#ffd6f1;color:#8a075e}.manual-compare-half-absent>span{background:#e6f1fb;color:#0c447c}.manual-compare-other-difference>span{background:#f3e8ff;color:#5b216b}.manual-compare-empty>span{background:#f3f0f7;color:#6b5a80}
-/* A day still being read (28 Nov 2026): grey, dashed, never mistaken for a day with no record. */
-.manual-compare-reading>span{background:repeating-linear-gradient(135deg,#f6f4f9 0 6px,#eeeaf3 6px 12px);color:#9a8fab;border:1px dashed #cfc5db}.manual-compare-reading b{font-weight:600;font-style:italic}
-th.manual-day-reading{color:#9a8fab}.manual-day-reading-note{display:block;font-size:9px;font-style:italic;text-transform:lowercase;color:#9a8fab}
-.manual-key-card.trip-only i{background:#faeeda}.manual-key-card.bio-only i{background:#fcebeb}
-.manual-status-legend{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 12px}.manual-status-legend>button{display:grid;grid-template-columns:auto auto;align-items:center;gap:2px 7px;padding:6px 8px;border:1px solid #e3d9ed;border-radius:8px;background:#fff;color:inherit;text-align:left;cursor:pointer}.manual-status-legend>button[aria-pressed="true"]{border-color:#7c3aed;box-shadow:0 0 0 2px #eadcf8}.manual-status-legend b{grid-row:1/3;padding:3px 6px;border-radius:5px}.manual-status-legend small{color:#5f526c}.manual-status-legend em{font-size:10px;color:#7a698b;font-style:normal}.manual-legend-match b{background:#eaf3de;color:#27500a}.manual-legend-absent-present b{background:#faeeda;color:#633806}.manual-legend-present-absent b{background:#fcebeb;color:#791f1f}.manual-legend-miss-present b{background:#eeedfe;color:#3c3489}.manual-legend-half-present b{background:#fff3cd;color:#664d03}.manual-legend-miss-absent b{background:#ffd6f1;color:#8a075e}.manual-legend-half-absent b{background:#e6f1fb;color:#0c447c}
-
 /* Delete a machine after one confirmation (MachineDeleteDialog, owner 23 Nov 2026). */
 .biometric-machines .machine-actions .machine-delete{color:#b42318;border-color:#f3c4bf}
 .biometric-machines .machine-actions .machine-delete:hover:not(:disabled){background:#fef3f2}
@@ -263,17 +233,3 @@ th.manual-day-reading{color:#9a8fab}.manual-day-reading-note{display:block;font-
 .biometric-machines .machine-checked{display:block;margin-top:4px;font-size:11px;color:#8a7f96;white-space:nowrap}
 .biometric-machines .machine-actions .spinning{animation:machine-refresh-spin .8s linear infinite}
 @keyframes machine-refresh-spin{to{transform:rotate(360deg)}}
-/* Manual Biometric: an HR administrator corrects a day (ManualDayEdit.tsx, owner 25 Nov 2026). */
-.roster-code.roster-editable{cursor:pointer}
-.roster-code.roster-editable:hover,.roster-code.roster-editable:focus-visible{outline:2px solid #7b3fe4;outline-offset:1px}
-.roster-code.roster-corrected{position:relative;box-shadow:inset 0 0 0 2px #7b3fe4}
-.roster-code.roster-corrected::after{content:'✎';position:absolute;top:-6px;right:-6px;font-size:10px;line-height:14px;width:14px;height:14px;border-radius:50%;background:#7b3fe4;color:#fff;text-align:center}
-.manual-day-edit{max-width:460px}
-.manual-day-edit .roster-seg{margin:8px 0 12px}
-.manual-day-fields{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
-.manual-day-fields label,label.manual-day-fields{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px}
-label.manual-day-fields{width:100%}
-.manual-day-fields small{width:100%;color:#6b5e75}
-.manual-day-fields textarea,.manual-day-fields select{width:100%}
-.manual-day-was{margin:0 0 6px}
-.manual-day-edit .modal-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
