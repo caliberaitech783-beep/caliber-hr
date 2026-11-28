@@ -124,7 +124,7 @@ it('locks, unlocks and deletes the selected manual attendance dates with explici
  await screen.findByText('3 manual attendance dates locked.');expect((unlock as HTMLButtonElement).disabled).toBe(false);
  fireEvent.click(unlock);await screen.findByText('3 manual attendance dates unlocked; imported punches were kept.');
  fireEvent.click(screen.getByRole('button',{name:'Delete All'}));await screen.findByText('2,001 punches and 3 locks deleted.');
- expect(calls.find(call=>call.url.endsWith('dat/lock'))?.body).toMatchObject({site:'Majri OC',days:register.dates});
+ expect(calls.filter(call=>call.url.endsWith('dat/lock')).map(call=>call.body)).toEqual(register.dates.map(day=>({site:'Majri OC',days:[day]})));
  expect(calls.find(call=>call.url.endsWith('dat/unlock'))?.body).toMatchObject({site:'Majri OC',days:register.dates});
  expect(calls.find(call=>call.url.endsWith('dat/delete-all'))?.body).toMatchObject({site:'Majri OC',days:register.dates,confirmation:'DELETE ALL'});
 });

@@ -252,7 +252,14 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  async function refreshLocks(){if(!data)return;const result=await api<{days:DatLock[]}>(grant,'attendance/dat/locks?'+new URLSearchParams({site,from:data.from,to:data.to}));setLocks(result.days||[]);}
  async function lockAttendance(){
   if(!data||!unlockedDays.length||!window.confirm(`Lock manual attendance for ${unlockedDays.length} date${unlockedDays.length===1?'':'s'}? Imported punches on those dates cannot be changed until an administrator unlocks them.`))return;
-  setAction('lock');setProblem('');setMessage('');try{const result=await api<{locked:number}>(grant,'attendance/dat/lock','POST',{site,days:unlockedDays},90_000);await refreshLocks();setMessage(`${result.locked} manual attendance date${result.locked===1?'':'s'} locked.`);}catch(e){setProblem((e as Error).message);}finally{setAction('');}
+  setAction('lock');setProblem('');setMessage('');let locked=0;
+  try{
+   // Lock one day per request. A production site can have hundreds of employees, and sending every day through one
+   // database transaction made a large month fail as a whole. Completed days stay locked if a later day needs retry.
+   for(const day of unlockedDays){const result=await api<{locked:number}>(grant,'attendance/dat/lock','POST',{site,days:[day]},90_000);locked+=result.locked;}
+   await refreshLocks();setMessage(`${locked} manual attendance date${locked===1?'':'s'} locked.`);
+  }catch(e){await refreshLocks().catch(()=>undefined);setProblem(locked?`${locked} date${locked===1?' was':'s were'} locked. ${(e as Error).message}`:(e as Error).message);}
+  finally{setAction('');}
  }
  async function unlockAttendance(){
   if(!data||!lockedDays.length||!window.confirm(`Unlock ${lockedDays.length} manual attendance date${lockedDays.length===1?'':'s'}? The imported punches will be kept.`))return;
