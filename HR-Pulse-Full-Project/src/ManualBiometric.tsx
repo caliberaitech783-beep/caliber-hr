@@ -1,4 +1,5 @@
-import {Fragment,useEffect,useMemo,useState} from 'react';
+import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import {CheckCircle2,Download,FileUp,Lock,LockOpen,RefreshCw,Search,Trash2,TriangleAlert,Upload,X} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {batches,clockWarnings,readDatFile,type DatFile} from './datFile';
@@ -39,6 +40,42 @@ const dayClass=(d:Pick<DatDay,'status'|'tone'>)=>'dat-code dat-'+(d.status==='P'
 export const dayTimes=(d:DatDay)=>d.status==='MP'?[d.punches[0]?d.punches[0].time+' '+d.punches[0].kind:'',d.punches.length>1?d.punches[d.punches.length-1].time+' '+d.punches[d.punches.length-1].kind:'']:d.duties.length?[d.duties[0].inTime,d.duties[d.duties.length-1].outTime]:d.punches.length?[d.punches[0].time+' '+d.punches[0].kind,'']:['',''];
 export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more','dat-p'],['P','Present, hours short: WH ÷ 2 + 1 h or more','dat-p-orange'],['HD','Half day: WH ÷ 2 or more','dat-hd'],
  ['A','Absent: less than WH ÷ 2 (hours shown), or no punch while the machine has punches','dat-a'],['MP','Miss punch: a punch with no pair; HR corrects it','dat-mp'],['DO','Device outage: no punch on the machine that day','dat-do'],['HM','Hours missing: WH blank in Employee Master','dat-hm']];
+const MONTH=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],WEEKDAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+/** The hover card of a day box: its rows and the reason in words. Only re-words what the server calculated (Rule 4 limits from WH). */
+export function dayCard(day:DatDay,wh:number|null):{title:string;rows:[string,string][];totals:[string,string][];reason:string}{
+ const title=`${WEEKDAY3[new Date(day.date+'T00:00:00Z').getUTCDay()]}, ${Number(day.date.slice(8))} ${MONTH[Number(day.date.slice(5,7))-1]}`;
+ const limit=(minutes:number)=>hm(Math.ceil(minutes))+' h',rows:[string,string][]=[],totals:[string,string][]=[];
+ if(day.duties.length===1&&day.status!=='MP')rows.push(['In',day.duties[0].inTime],['Out',day.duties[0].outTime]);
+ else day.duties.forEach(d=>rows.push([`${d.inTime} → ${d.outTime}`,hm(d.minutes)+' h']));
+ if(day.status==='MP'){
+  for(const line of day.calc){const alone=/^(?:\d+ [A-Z][a-z]{2} )?(.+) → \((.+)\)$/.exec(line);if(alone)rows.push([alone[1],alone[2]]);}
+  return {title,rows,totals,reason:'Miss punch: HR to correct'};
+ }
+ if(day.status==='DO')return {title,rows,totals,reason:'Device outage: no punch on the machine this day'};
+ if(!day.duties.length&&!day.minutes)return {title,rows,totals,reason:day.status==='A'?'Absent: no punch; the machine has other punches this day':day.calc.join(' ')};
+ totals.push(['Worked',hm(day.minutes)+' h']);
+ if(day.status==='HM'||wh===null){totals.push(['Working hours (WH)','Blank']);return {title,rows,totals,reason:'Hours missing: WH blank in Employee Master'};}
+ totals.push(['Working hours (WH)',limit(wh*60)]);
+ if(day.status==='P'&&day.tone!=='orange'){totals.push(['Needed for P',limit((wh-1)*60)]);return {title,rows,totals,reason:'Present: worked at least WH − 1 h'};}
+ if(day.status==='P'){totals.push(['Needed for P',limit(wh*30+60)]);return {title,rows,totals,reason:`Present, hours short: below ${limit((wh-1)*60)}`};}
+ totals.push(['Needed for HD',limit(wh*30)]);
+ return {title,rows,totals,reason:day.status==='HD'?`Half day: below ${limit(wh*30+60)}`:`Absent: worked below ${limit(wh*30)}`};
+}
+/** Drawn on the page body, so the grid's own scroll box never cuts it; under the day box, or above when there is no room. */
+function DayCard({day,wh,anchor}:{day:DatDay;wh:number|null;anchor:DOMRect}){
+ const box=useRef<HTMLDivElement>(null),[at,setAt]=useState<{top:number;left:number}|null>(null),card=dayCard(day,wh);
+ useLayoutEffect(()=>{
+  const {width,height}=box.current!.getBoundingClientRect(),below=anchor.bottom+6;
+  setAt({top:below+height>window.innerHeight-8&&anchor.top-6-height>=8?anchor.top-6-height:below,left:Math.max(8,Math.min(anchor.left+anchor.width/2-width/2,window.innerWidth-width-8))});
+ },[anchor,day]);
+ const line=([label,value]:[string,string],i:number)=><div className="dat-tip-row" key={i}><span>{label}</span><b>{value}</b></div>;
+ return createPortal(<div ref={box} id="dat-day-tip" role="tooltip" className="dat-tip" style={at?at:{top:0,left:0,visibility:'hidden'}}>
+  <div className="dat-tip-head"><span>{card.title}</span><b className={dayClass(day)}>{dayCode(day)}</b></div>
+  {card.rows.length>0&&<div className="dat-tip-part">{card.rows.map(line)}</div>}
+  {card.totals.length>0&&<div className="dat-tip-part">{card.totals.map(line)}</div>}
+  <p className={dayClass(day)+' dat-tip-why'}>{card.reason}</p>
+ </div>,document.body);
+}
 const matchesStatus=(day:DatDay,key:string)=>key==='dat-p'?day.status==='P'&&day.tone!=='orange':key==='dat-p-orange'?day.status==='P'&&day.tone==='orange':day.status===key.slice(4).toUpperCase();
 
 /** Other Staff tab (owner, 29 Nov 2026): everyone except drivers and operators. Same rule as isDriverOrOperator in
@@ -181,11 +218,19 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  const [open,setOpen]=useState<{person:string;date:string}|null>(null),[times,setTimes]=useState(true),[exporting,setExporting]=useState(false);
  const [locks,setLocks]=useState<DatLock[]>([]),[action,setAction]=useState<'lock'|'unlock'|'delete'|''>(''),[message,setMessage]=useState('');
  const [drill,setDrill]=useState<{key:string;date:string}|null>(null);
+ const [tip,setTip]=useState<{person:string;day:DatDay;wh:number|null;anchor:DOMRect;box:HTMLElement}|null>(null),tipOpen=Boolean(tip);
+ useEffect(()=>{
+  if(!tipOpen)return;
+  // Tabbing to a box off screen scrolls it into view: the card follows a focused box, and hides on any other scroll.
+  const hide=()=>setTip(null),follow=()=>setTip(t=>t&&t.box===document.activeElement?{...t,anchor:t.box.getBoundingClientRect()}:null),key=(e:KeyboardEvent)=>{if(e.key==='Escape')hide();};
+  window.addEventListener('scroll',follow,true);window.addEventListener('resize',hide);window.addEventListener('keydown',key);
+  return ()=>{window.removeEventListener('scroll',follow,true);window.removeEventListener('resize',hide);window.removeEventListener('keydown',key);};
+ },[tipOpen]);
  const count=from&&to&&to>=from?Math.round((Date.parse(to)-Date.parse(from))/86_400_000)+1:0;
  const rangeError=!from||!to?'Choose both dates.':to<from?'The end date must be on or after the start date.':count>MAX_DAYS?`Choose up to ${MAX_DAYS} days.`:'';
  async function load(){
   if(rangeError)return;
-  setLoading(true);setProblem('');setOpen(null);setDrill(null);
+  setLoading(true);setProblem('');setOpen(null);setDrill(null);setTip(null);
   try{
    const query=new URLSearchParams({site,from,to});
    const [register,locked]=await Promise.all([api<DatRegister>(grant,'attendance/dat/register?'+query,'GET',undefined,90_000),api<{days:DatLock[]}>(grant,'attendance/dat/locks?'+query)]);
@@ -257,16 +302,19 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
     <tbody>{people.length?people.map((p,i)=><Fragment key={p.biometricId}><tr>
      <td className="dat-fixed">{i+1}</td><td className="dat-fixed">{p.code}<small className="register-sub">ID {p.biometricId}</small></td><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.designation,p.department].filter(Boolean).join(' · ')}</small></td>
      <td>{p.workingHours??<span className="dat-warn">Blank</span>}</td>
-     {p.days.map(d=>{const [inn,out]=dayTimes(d),on=open?.person===p.biometricId&&open.date===d.date;return <td key={d.date} className="dat-day">
-      <button type="button" className={dayClass(d)+(on?' dat-open':'')} aria-pressed={on} aria-label={`${p.name} ${show(d.date)}: ${d.status==='HM'?'Hours missing':d.status}${d.tone==='orange'?' (hours short)':''}`} title={d.calc.join('\n')}
-       onClick={()=>setOpen(on?null:{person:p.biometricId,date:d.date})}><b>{dayCode(d)}</b>
-       {times&&(d.duties.length>0||d.status==='MP')&&<><small>{inn||'—'}</small><small>{out||(d.status==='MP'?'':'—')}</small></>}
-       {times&&d.minutes>0&&d.status!=='MP'&&<small className="dat-hours">{hm(d.minutes)}</small>}</button></td>;})}
+     {p.days.map(d=>{const [inn,out]=dayTimes(d),on=open?.person===p.biometricId&&open.date===d.date,timed=times&&(d.duties.length>0||d.status==='MP');
+      const showTip=(e:{currentTarget:HTMLElement})=>setTip({person:p.biometricId,day:d,wh:p.workingHours,anchor:e.currentTarget.getBoundingClientRect(),box:e.currentTarget}),hideTip=()=>setTip(null);return <td key={d.date} className="dat-day">
+      <button type="button" className={dayClass(d)+(on?' dat-open':'')+(times?' dat-box':'')+(timed?' dat-timed':'')} aria-pressed={on} aria-label={`${p.name} ${show(d.date)}: ${d.status==='HM'?'Hours missing':d.status}${d.tone==='orange'?' (hours short)':''}`}
+       aria-describedby={tip?.person===p.biometricId&&tip.day.date===d.date?'dat-day-tip':undefined} onMouseEnter={showTip} onMouseLeave={hideTip} onFocus={showTip} onBlur={hideTip}
+       onClick={()=>{hideTip();setOpen(on?null:{person:p.biometricId,date:d.date});}}>
+       <span className="dat-box-code"><b>{dayCode(d)}</b>{times&&d.minutes>0&&d.status!=='MP'&&<small className="dat-hours">{hm(d.minutes)}</small>}</span>
+       {timed&&<span className="dat-box-times"><small>{inn||'—'}</small><small>{out||'—'}</small></span>}</button></td>;})}
      <td className="roster-total">{p.totals.P}</td><td className="roster-total">{p.totals.POrange}</td><td className="roster-total">{p.totals.HD}</td><td className="roster-total">{p.totals.A}</td>
      <td className="roster-total">{p.totals.MP}</td><td className="roster-total">{p.totals.DO}</td><td className="roster-total">{p.totals.HM}</td><td className="roster-total"><strong>{hm(p.totals.minutes)}</strong></td></tr>
      {picked?.biometricId===p.biometricId&&pickedDay&&<tr className="dat-detail-row"><td colSpan={data.dates.length+12}><DayDetail person={p} day={pickedDay} onClose={()=>setOpen(null)}/></td></tr>}
     </Fragment>):<tr><td colSpan={data.dates.length+12} className="attendance-empty">{data.people.length?'No employee matches the search.':`No punch of an Employee Master employee imported for ${site} in these dates.`}</td></tr>}</tbody>
    </table></div>
+   {tip&&<DayCard day={tip.day} wh={tip.wh} anchor={tip.anchor}/>}
    {data.unknown.length>0&&<div className="dat-card dat-unknown" aria-label="Unknown IDs">
     <h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
     <p className="help-text">These machine user IDs are not in Employee Master (often drivers or operators). Their punches are kept; add them to Employee Master to get a status.</p>

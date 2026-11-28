@@ -32,12 +32,12 @@
 .dat-lock-bar>span{display:inline-flex;align-items:center;gap:6px;margin-right:auto;color:#5c4d6e;font-size:12px}.dat-lock-bar svg{width:16px;height:16px}.dat-lock-bar button{display:inline-flex;align-items:center;gap:6px}
 .dat-drill{margin:0 0 12px;padding:12px;border:1px solid #d8c9e8;border-radius:12px;background:#fbf8ff}.dat-drill .dat-detail-head{margin-bottom:10px}.dat-drill h3{margin:0;font-size:15px}.dat-drill>label{display:flex;align-items:center;gap:8px;width:max-content;margin:0 0 10px;font-weight:600}.dat-drill select{min-width:220px}.dat-drill table{min-width:1200px}.dat-drill-detail{white-space:normal!important;min-width:280px;text-align:left!important}
 .dat-code{display:inline-grid;min-width:26px;padding:2px 5px;border-radius:6px;border:1px solid transparent;font-weight:700;text-align:center;line-height:1.2}
-.dat-code.dat-p,.dat-day>button.dat-p{background:#eaf3de;color:#27500a}
-.dat-code.dat-p-orange,.dat-day>button.dat-p-orange{background:#fde3cf;color:#9a3412;border-color:#f6b98a}
-.dat-code.dat-hd,.dat-day>button.dat-hd{background:#fff0d5;color:#7a4a05}
-.dat-code.dat-a,.dat-day>button.dat-a{background:#fde5e3;color:#8f1d1d}
-.dat-code.dat-mp,.dat-day>button.dat-mp{background:#ede9fe;color:#4c2a8a}
-.dat-code.dat-do,.dat-day>button.dat-do{background:#e5e7eb;color:#374151}
+.dat-code.dat-p,.dat-day>button.dat-p{background:#eaf3de;color:#27500a;border-color:#c0dd97}
+.dat-code.dat-p-orange,.dat-day>button.dat-p-orange{background:#faeeda;color:#633806;border-color:#fac775}
+.dat-code.dat-hd,.dat-day>button.dat-hd{background:#e6f1fb;color:#0c447c;border-color:#b5d4f4}
+.dat-code.dat-a,.dat-day>button.dat-a{background:#fcebeb;color:#791f1f;border-color:#f7c1c1}
+.dat-code.dat-mp,.dat-day>button.dat-mp{background:#eeedfe;color:#3c3489;border-color:#cecbf6}
+.dat-code.dat-do,.dat-day>button.dat-do{background:#f1efe8;color:#444441;border-color:#d3d1c7}
 .dat-code.dat-hm,.dat-day>button.dat-hm{background:#fff;color:#8a4b06;border-color:#e8b46b;border-style:dashed}
 .dat-grid{width:max-content;min-width:100%}
 .dat-grid th,.dat-grid td{text-align:center;white-space:nowrap}
@@ -48,6 +48,23 @@
 .dat-day>button b{font-size:12px}
 .dat-day>button small{font-weight:500;font-size:9px}
 .dat-day>button .dat-hours{font-weight:700}
+/* One size for every day box: the status with its hours on the left, In above Out on the right. */
+.dat-grid .dat-day>button{display:inline-grid;place-items:center;border-radius:8px;box-shadow:none}
+.dat-grid .dat-day>button.dat-box{box-sizing:border-box;width:142px;height:46px;min-height:0;padding:0 6px;white-space:nowrap}
+.dat-grid .dat-day>button.dat-timed{grid-template-columns:38px minmax(0,1fr);column-gap:0}
+.dat-box-code,.dat-box-times{display:grid;line-height:1.35}
+.dat-box-code{justify-items:center}
+.dat-grid .dat-day>button .dat-box-code b{font-size:13px}
+.dat-grid .dat-day>button small{font-size:11px;color:inherit}
+.dat-box-times{justify-self:stretch;padding-left:7px;border-left:1px solid;border-color:inherit;color:#4a4460;text-align:left}
+.dat-tip{position:fixed;z-index:120;box-sizing:border-box;width:264px;overflow:hidden;border:1px solid #cfc9e0;border-radius:10px;background:#fff;box-shadow:0 10px 28px #29183d26;color:#2b2540;font-size:12px;line-height:1.4;pointer-events:none}
+.dat-tip-head{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #eeebf5;background:#f8f6fc;font-size:13px;font-weight:600}
+.dat-tip-head .dat-code{padding:2px 8px;font-size:12px}
+.dat-tip-part{padding:6px 0;border-bottom:1px solid #eeebf5}
+.dat-tip-row{display:flex;justify-content:space-between;gap:10px;padding:2px 12px}
+.dat-tip-row span{color:#6b6385}
+.dat-tip-row b{font-weight:600;text-align:right}
+.dat-tip .dat-tip-why{display:block;margin:10px 12px;padding:6px 8px;font-weight:500;text-align:left;line-height:1.4}
 .dat-day>button.dat-open,.dat-day>button:focus-visible{outline:2px solid #7b3fe4;outline-offset:1px}
 .dat-detail-row>td{padding:0 10px 12px!important;text-align:left!important;white-space:normal!important;background:#fbf8ff}
 .dat-detail{border:1px solid #d8c9e8;border-radius:10px;background:#fff;padding:10px 12px}
