@@ -11,11 +11,53 @@
    POST attendance/dat/import {site,machineNo,fileName,rows,importId?,fileLines,skipped,final}
                                                            → {importId,received,added}; up to MAX_DAT_ROWS rows per call
    GET  attendance/dat/imports?site=                        → {imports:[…]} newest first
-   GET  attendance/dat/register?site=&from=&to=             → the site register from the imported punches */
+   GET  attendance/dat/register?site=&from=&to=             → every person's days by the DAT final rules (dat-rules.mjs),
+                                                             plus the Unknown ID list (Rule 8) */
 import {siteAccessMessage,siteIds} from './scope.mjs';
-import {DAT_PUNCHES,loadSiteRegister,nclAFormRows,usesAForm} from './attendance-register.mjs';
+import {workingHoursNumber} from './working-hours.mjs';
+import {isIn,isOut,rateDays,totals} from './dat-rules.mjs';
 
 export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
+export const DAT_PUNCHES = 'hr_dat_punches';
+/** NCL's .DAT files (Jayant, Dudhichua) identify a person by A-Form No.; WCL's by the Employee ID number. */
+export const usesAForm = siteName => /^(?:jayant|dudhichua)\b/i.test(String(siteName || '').trim());
+// NCL A-Form numbers: kept directly on data, or in sources[].fields as [label,value] by older workbook imports.
+const nclAFormRows = employeeFilter => `
+ SELECT e.id AS employee_id,regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g') AS a_form
+ FROM hr_employee_master_register e
+ WHERE regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g')<>'' ${employeeFilter}
+ UNION
+ SELECT e.id AS employee_id,regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g') AS a_form
+ FROM hr_employee_master_register e
+ CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.data->'sources')='array' THEN e.data->'sources' ELSE '[]'::jsonb END) source
+ CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source->'fields')='array' THEN source->'fields' ELSE '[]'::jsonb END) field
+ WHERE jsonb_typeof(field)='array'
+  AND regexp_replace(upper(coalesce(field->>0,'')),'[^A-Z0-9]','','g') IN ('AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER')
+  AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')<>'' ${employeeFilter}`;
+const dayAfter = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Who each machine user ID is in Employee Master, with the WORKING HOURS column as written (Rule 7: nothing inferred).
+    matches: 0 not found, 1 found, 2+ on more than one line (shown as unknown: the system does not choose). */
+export async function matchIds(db, site, ids) {
+  if (!ids.length) return new Map();
+  const aForm = usesAForm(site.name);
+  const {rows} = await db.query(aForm
+    ? `WITH f AS (${nclAFormRows('AND e.site_id=$2')}) SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,
+        coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,
+        count(e.id) OVER (PARTITION BY x.id) AS matches
+       FROM unnest($1::text[]) AS x(id) LEFT JOIN f ON f.a_form=regexp_replace(upper(x.id),'[^A-Z0-9]','','g')
+       LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`
+    : `SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
+        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,count(e.id) OVER (PARTITION BY x.id) AS matches
+       FROM unnest($1::text[]) AS x(id)
+       LEFT JOIN hr_employee_master_register e ON hr_employee_number(e.data->>'employeeId')=hr_employee_number(x.id) AND hr_employee_number(x.id)<>''`,
+    aForm ? [ids, site.id] : [ids]);
+  const byId = new Map();
+  for (const r of rows) if (!byId.has(r.biometric_id)) byId.set(r.biometric_id, {biometricId: r.biometric_id, employeeId: r.employee_id ? String(r.employee_id) : '',
+    employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', workingHours: r.working_hours || '',
+    matches: r.employee_id ? Number(r.matches) || 1 : 0});
+  return byId;
+}
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const DAY = /^\d{4}-\d{2}-\d{2}$/, STAMP = /^(\d{4}-\d{2}-\d{2}) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
 const ID = /^[A-Za-z0-9_.-]{1,24}$/, CODE = /^\d{0,3}$/;
@@ -36,7 +78,8 @@ export function cleanPunch(row, index) {
   const at = STAMP.exec(punchedAt);
   if (!ID.test(biometricId)) fail(`Punch ${index + 1}: invalid machine user ID.`);
   if (!at || !validDay(at[1])) fail(`Punch ${index + 1}: the time must be YYYY-MM-DD HH:MM:SS.`);
-  if (!CODE.test(verify) || !CODE.test(punchType)) fail(`Punch ${index + 1}: invalid verify or In/Out code.`);
+  if (!CODE.test(verify)) fail(`Punch ${index + 1}: invalid verify code.`);
+  if (!isIn(punchType) && !isOut(punchType)) fail(`Punch ${index + 1}: the key must be 0 or 4 (In), 1 or 5 (Out).`);
   return {biometricId, punchedAt, verify, punchType};
 }
 
@@ -92,26 +135,11 @@ export function createDatImport(pool, {today}) {
       const wanted = [...new Set(ids.map(id => String(id ?? '').trim()))].filter(id => ID.test(id));
       const machine = (await pool.query('SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE machine_key=$1', [key])).rows[0];
       const held = (await pool.query(`SELECT count(*)::int AS n FROM ${DAT_PUNCHES} WHERE device_serial=$1 AND punched_at>=$2::date AND punched_at<$3::date+1`, [key, from, to])).rows[0]?.n || 0;
-      // Who each ID is: WCL by the Employee ID number, NCL (Jayant, Dudhichua) by A-Form No. at this site.
-      const aForm = usesAForm(site.name);
-      const people = wanted.length ? (await pool.query(aForm
-        ? `WITH f AS (${nclAFormRows('AND e.site_id=$2')}) SELECT x.id AS biometric_id,e.data->>'employeeId' AS code,e.name,
-            coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,count(*) OVER (PARTITION BY x.id) AS matches
-           FROM unnest($1::text[]) AS x(id) LEFT JOIN f ON f.a_form=regexp_replace(upper(x.id),'[^A-Z0-9]','','g')
-           LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`
-        : `SELECT x.id AS biometric_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
-            coalesce(e.data->>'department','') AS department,count(e.id) OVER (PARTITION BY x.id) AS matches
-           FROM unnest($1::text[]) AS x(id)
-           LEFT JOIN hr_employee_master_register e ON hr_employee_number(e.data->>'employeeId')=hr_employee_number(x.id) AND hr_employee_number(x.id)<>''`,
-        aForm ? [wanted, site.id] : [wanted])).rows : [];
-      const byId = new Map();
-      for (const r of people) {
-        const seen = byId.get(r.biometric_id);
-        if (!seen) byId.set(r.biometric_id, {biometricId: r.biometric_id, employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', matches: r.code ? Number(r.matches) || 1 : 0});
-      }
+      const byId = await matchIds(pool, site, wanted), aForm = usesAForm(site.name);
       return {site: site.name, matchBy: aForm ? 'A-Form No.' : 'Employee ID',
         machine: machine ? {key, machineNo: no, name: machine.name || '', exists: true} : {key, machineNo: no, name: '', exists: false},
-        alreadyHeld: held, people: wanted.map(id => byId.get(id) || {biometricId: id, employeeCode: '', name: '', designation: '', department: '', matches: 0})};
+        alreadyHeld: held, people: wanted.map(id => { const m = byId.get(id); return m ? {biometricId: id, employeeCode: m.employeeCode, name: m.name, designation: m.designation, department: m.department, workingHours: m.workingHours, matches: m.matches}
+          : {biometricId: id, employeeCode: '', name: '', designation: '', department: '', workingHours: '', matches: 0}; })};
     }
     if (route === 'dat/import' && method === 'POST') {
       const no = machineNumber(input?.machineNo), rows = input?.rows;
@@ -162,8 +190,44 @@ export function createDatImport(pool, {today}) {
       if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
       if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > MAX_DAT_DAYS) fail(`Choose up to ${MAX_DAT_DAYS} days.`);
       const site = await findSite(pool, params.get('site'), profile);
-      return loadSiteRegister(pool, site, from, to, today(), {manual: true});
+      return datRegister(pool, site, from, to);
     }
     fail('Not found', 404);
   };
+}
+
+/** The site's days from the imported punches, by the final rules. The punches are read from the day before the first date
+    to the day after the last, so a night duty on the edge of the range pairs (Rule 2) and is counted on its In date only. */
+export async function datRegister(db, site, from, to) {
+  const dates = []; for (let d = from; d <= to; d = dayAfter(d, 1)) dates.push(d);
+  const machines = (await db.query('SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE site_id=$1 ORDER BY machine_no', [site.id])).rows;
+  const label = new Map(machines.map(m => [m.machine_key, m.name ? `${m.machine_no} · ${m.name}` : `Machine ${m.machine_no}`]));
+  const keys = machines.map(m => m.machine_key);
+  const punches = keys.length ? (await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
+     FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 ORDER BY biometric_id,punched_at`, [keys, from, to])).rows : [];
+  // Rule 6: the dates on which each machine has any punch at all.
+  const machineDays = new Map();
+  for (const p of punches) { const set = machineDays.get(p.device_serial) || new Set(); set.add(p.at.slice(0, 10)); machineDays.set(p.device_serial, set); }
+  const byId = new Map();
+  for (const p of punches) { const list = byId.get(p.biometric_id) || []; list.push({at: p.at, key: p.punch_type, machine: label.get(p.device_serial) || p.device_serial, device: p.device_serial}); byId.set(p.biometric_id, list); }
+  // Only IDs that punched inside the dates are listed (a punch read only for pairing on the edge days does not list anyone).
+  const ids = [...byId].filter(([, list]) => list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to)).map(([id]) => id);
+  const who = await matchIds(db, site, ids);
+  const people = [], unknown = [];
+  for (const id of ids) {
+    const list = byId.get(id), m = who.get(id), inRange = list.filter(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to).length;
+    // Rule 8: not in Employee Master (or on two lines of it): listed apart with the punch count, no status.
+    if (!m || m.matches !== 1) { unknown.push({biometricId: id, punches: inRange, reason: m?.matches > 1 ? 'On more than one Employee Master line' : 'Not in Employee Master',
+      machines: [...new Set(list.map(p => p.machine))]}); continue; }
+    const used = new Set(list.map(p => p.device)), days = new Set();
+    for (const key of used) for (const d of machineDays.get(key) || []) days.add(d);
+    const wh = workingHoursNumber(m.workingHours);
+    const rated = rateDays({punches: list, dates, wh, machineDays: days});
+    people.push({id: m.employeeId, biometricId: id, code: m.employeeCode, name: m.name, designation: m.designation, department: m.department,
+      workingHours: wh, machines: [...new Set(list.map(p => p.machine))], days: rated, totals: totals(rated)});
+  }
+  people.sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
+  unknown.sort((a, b) => a.biometricId.localeCompare(b.biometricId, undefined, {numeric: true}));
+  return {site: site.name, from, to, dates, machines: machines.map(m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '',
+    days: [...(machineDays.get(m.machine_key) || [])].filter(d => d >= from && d <= to).sort()})), people, unknown};
 }

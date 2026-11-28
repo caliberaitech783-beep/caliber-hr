@@ -34,8 +34,15 @@ function fakePool() {
     if (/UPDATE hr_dat_imports SET received/.test(sql)) { const i = imports[params[0] - 1]; i.received += params[1]; i.added += params[2]; i.finished = params[5]; return {rows: []}; }
     if (/SELECT received,added,from_day,to_day FROM hr_dat_imports/.test(sql)) return {rows: [imports[params[0] - 1]]};
     if (/SELECT count\(\*\)::int AS n FROM hr_dat_punches/.test(sql)) return {rows: [{n: [...punches.values()].filter(p => p.key === params[0] && p.at.slice(0, 10) >= params[1] && p.at.slice(0, 10) <= params[2]).length}]};
-    if (/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)) return {rows: params[0].map(id => id === '2050' ? {biometric_id: id, code: 'CMLL2050', name: 'Sunita Devi', designation: 'HR Executive', department: 'HR', matches: 1}
-      : id === '9' ? {biometric_id: id, code: 'CMLL0009', name: 'A', designation: '', department: '', matches: 2} : {biometric_id: id, code: null, name: null, designation: '', department: '', matches: 1})};
+    if (/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)) return {rows: params[0].map(id => id === '2050' ? {biometric_id: id, employee_id: 'emp-2050', code: 'CMLL2050', name: 'Sunita Devi', designation: 'HR Executive', department: 'HR', working_hours: '9', matches: 1}
+      : id === '3000' ? {biometric_id: id, employee_id: 'emp-3000', code: 'CMLL3000', name: 'Kiran', designation: 'Clerk', department: 'HR', working_hours: '', matches: 1}
+      : id === '9' ? {biometric_id: id, employee_id: 'emp-9', code: 'CMLL0009', name: 'A', designation: '', department: '', matches: 2} : {biometric_id: id, employee_id: null, code: null, name: null, designation: '', department: '', matches: 1})};
+    if (/SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE site_id/.test(sql)) return {rows: [...machines.values()].filter(m => m.site_id === params[0])};
+    if (/FROM hr_dat_punches WHERE device_serial=ANY/.test(sql)) {
+      const lo = new Date(Date.parse(params[1]) - 86_400_000).toISOString().slice(0, 10), hi = new Date(Date.parse(params[2]) + 86_400_000).toISOString().slice(0, 10);
+      return {rows: [...punches.values()].filter(p => params[0].includes(p.key) && p.at.slice(0, 10) >= lo && p.at.slice(0, 10) <= hi)
+        .sort((a, b) => a.id.localeCompare(b.id) || a.at.localeCompare(b.at)).map(p => ({device_serial: p.key, biometric_id: p.id, at: p.at, punch_type: p.type}))};
+    }
     if (/INSERT INTO hr_audit/.test(sql)) { audit.push(params); return {rows: []}; }
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql);
@@ -51,7 +58,8 @@ test('machine no. and punches are checked again on the server', () => {
   assert.deepEqual(cleanPunch(punch('1021', '2026-11-02 07:58:12'), 0), punch('1021', '2026-11-02 07:58:12'));
   assert.throws(() => cleanPunch(punch('1021', '2026-02-30 07:58:12'), 4), /Punch 5: the time/);
   assert.throws(() => cleanPunch(punch("1'; DROP", '2026-11-02 07:58:12'), 0), /machine user ID/);
-  assert.throws(() => cleanPunch({...punch('1', '2026-11-02 07:58:12'), punchType: '1234'}, 0), /In\/Out code/);
+  for (const key of ['2', '3', '', '1234']) assert.throws(() => cleanPunch({...punch('1', '2026-11-02 07:58:12'), punchType: key}, 0), /key must be 0 or 4 \(In\), 1 or 5 \(Out\)|In\/Out/);
+  assert.equal(cleanPunch(punch('1', '2026-11-02 07:58:12', '5'), 0).punchType, '5');
 });
 
 test('a file imported in batches: the machine is added, every punch is kept once, and the import is recorded', async () => {
@@ -112,4 +120,26 @@ test('attendance is read for up to 31 days of a site of the login', async () => 
   await assert.rejects(dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-05', to: '2026-11-01'})), /valid date range/);
   await assert.rejects(dat(siteHr, 'dat/imports', 'GET', {}, params({site: 'Majri OC'})), e => e.status === 403);
   await assert.rejects(dat(hr, 'dat/unknown', 'GET', {}, params({})), e => e.status === 404);
+});
+
+test('attendance by the final rules: duties on the In date, MP, A and DO by machine days, Hours missing, Unknown IDs', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const rows = [
+    punch('2050', '2026-11-01 20:01:37', '0'), punch('2050', '2026-11-02 08:03:00', '1'),   // night duty: 1 Nov, 12:01
+    punch('2050', '2026-11-03 09:00:00', '0'),                                              // In, no Out: 3 Nov MP
+    punch('3000', '2026-11-01 09:00:00', '0'), punch('3000', '2026-11-01 17:00:00', '1'),   // WH blank: Hours missing
+    punch('555', '2026-11-01 08:00:00', '0'), punch('555', '2026-11-03 18:00:00', '1'),     // not in Employee Master
+    punch('2050', '2026-10-31 07:00:00', '0')];                                             // the day before: read, not listed
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, machineName: 'Main gate', fileName: '3_attlog.dat', rows, final: true}, params({}));
+  const r = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-01', to: '2026-11-04'}));
+  assert.deepEqual(r.machines, [{key: `${SITE.id}:3`, machineNo: 3, name: 'Main gate', days: ['2026-11-01', '2026-11-02', '2026-11-03']}]);
+  const sunita = r.people.find(p => p.code === 'CMLL2050');
+  assert.deepEqual(sunita.days.map(d => [d.date, d.status, d.tone]), [['2026-11-01', 'P', 'green'], ['2026-11-02', 'A', ''], ['2026-11-03', 'MP', ''], ['2026-11-04', 'DO', '']]);
+  assert.deepEqual(sunita.days[0].calc, ['1 Nov 08:01 PM → 2 Nov 08:03 AM = 12:01', '= 12:01, WH 9 → P']);
+  assert.deepEqual(sunita.days[0].punches.map(p => [p.time, p.kind, p.machine]), [['08:01 PM', 'In', '3 · Main gate']]);
+  assert.deepEqual(sunita.totals, {P: 1, POrange: 0, HD: 0, A: 1, MP: 1, DO: 1, HM: 0, minutes: 721});
+  const kiran = r.people.find(p => p.code === 'CMLL3000');
+  assert.deepEqual([kiran.workingHours, kiran.days[0].status], [null, 'HM']);
+  assert.deepEqual(r.unknown, [{biometricId: '555', punches: 2, reason: 'Not in Employee Master', machines: ['3 · Main gate']}]);
+  assert.equal(r.people.length, 2);
 });

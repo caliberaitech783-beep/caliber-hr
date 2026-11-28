@@ -22,3 +22,41 @@
 .dat-done h3 svg{color:#2f7a1d}
 .link-button{border:0;background:none;padding:0;color:#6a35c9;font:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
 .roster-warn svg{width:16px;height:16px;vertical-align:-3px;margin-right:6px}
+/* Attendance by the DAT final rules: one box per day, coloured by status. */
+.dat-key{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 10px;font-size:12px;color:#5c4d6e}
+.dat-key span{display:inline-flex;align-items:center;gap:6px}
+.dat-code{display:inline-grid;min-width:26px;padding:2px 5px;border-radius:6px;border:1px solid transparent;font-weight:700;text-align:center;line-height:1.2}
+.dat-code.dat-p,.dat-day>button.dat-p{background:#eaf3de;color:#27500a}
+.dat-code.dat-p-orange,.dat-day>button.dat-p-orange{background:#fde3cf;color:#9a3412;border-color:#f6b98a}
+.dat-code.dat-hd,.dat-day>button.dat-hd{background:#fff0d5;color:#7a4a05}
+.dat-code.dat-a,.dat-day>button.dat-a{background:#fde5e3;color:#8f1d1d}
+.dat-code.dat-mp,.dat-day>button.dat-mp{background:#ede9fe;color:#4c2a8a}
+.dat-code.dat-do,.dat-day>button.dat-do{background:#e5e7eb;color:#374151}
+.dat-code.dat-hm,.dat-day>button.dat-hm{background:#fff;color:#8a4b06;border-color:#e8b46b;border-style:dashed}
+.dat-grid{width:max-content;min-width:100%}
+.dat-grid th,.dat-grid td{text-align:center;white-space:nowrap}
+.dat-grid .dat-fixed{text-align:left}
+.dat-grid .dat-name{min-width:170px}
+.dat-day{padding:3px 2px}
+.dat-day>button{display:grid;gap:1px;min-width:64px;padding:3px 4px;cursor:pointer;font:inherit;font-size:10px}
+.dat-day>button b{font-size:12px}
+.dat-day>button small{font-weight:500;font-size:9px}
+.dat-day>button .dat-hours{font-weight:700}
+.dat-day>button.dat-open,.dat-day>button:focus-visible{outline:2px solid #7b3fe4;outline-offset:1px}
+.dat-detail-row>td{padding:0 10px 12px!important;text-align:left!important;white-space:normal!important;background:#fbf8ff}
+.dat-detail{border:1px solid #d8c9e8;border-radius:10px;background:#fff;padding:10px 12px}
+.dat-detail-head{display:flex;align-items:center;gap:10px}
+.dat-detail-head h4{margin:0;flex:1;font-size:14px}
+.dat-detail-head button{border:0;background:none;cursor:pointer}
+.dat-detail-head svg{width:16px;height:16px}
+.dat-detail-body{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr);gap:16px;margin-top:8px}
+.dat-detail-body h5{margin:0 0 6px;font-size:12px;color:#7a698b;text-transform:uppercase;letter-spacing:.03em}
+.dat-calc{margin:0;padding:8px 10px;border-radius:8px;background:#f6f3fa;font:12px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap}
+.dat-detail-body table{border-collapse:collapse;font-size:12px}
+.dat-detail-body td,.dat-detail-body th{padding:3px 10px 3px 0;text-align:left}
+.dat-search{display:flex!important;align-items:center;gap:6px;grid-auto-flow:column}
+.dat-search svg{width:14px;height:14px}
+.dat-clock{display:grid;gap:6px;margin-top:10px}
+.dat-clock label{display:flex;align-items:center;gap:6px;font-weight:600}
+.dat-unknown{margin-top:14px}
+.dat-unknown h3 small{font-weight:500;color:#7a698b}
