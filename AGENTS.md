@@ -1,3 +1,12 @@
+# DAT file import removed (28 Nov 2026)
+
+The owner asked to "remove all things related to DAT file" before a new Biometric Attendance import is built. Removed:
+
+- The DAT / attendance-log reader (`src/biometricImport.ts`) and the Upload machine log dialog (`src/MachineLogUpload.tsx`).
+- The Shift roster tabs Manual Biometric, Other Staff Biometric, M.B-Trip card Mismatch and Comparison (`src/OtherStaffComparison.tsx`, `src/staffSheetCheck.ts`), the day correction form (`src/ManualDayEdit.tsx`) and Saved Manual Biometric Logs.
+- The server routes `punches/import`, `punches/import/check`, `manual-biometric*` (import, read, saved days, corrections), `server/manual-attendance-corrections.mjs`, `server/mis-biometric-punches.mjs`, and the manual read path of `loadRegister` / `loadSiteRegister` (`loadWorkingHoursRules`, A-Form matching).
+- Kept: the tables `hr_manual_biometric_punches`, `hr_manual_biometric_ii_punches`, `hr_manual_biometric_days`, `hr_manual_biometric_ii_days` and `hr_manual_attendance_corrections` with their data (nothing reads them now; drop them only on the owner's word), and the working-hours rule engine below (`pairByKey`, `usualInHours`, the `ruled` branch of `buildRegister`) with its tests, for the new import to use. No live read passes `workingHoursSite` any more, so the policy's "Working-hours rules" sites have no effect until a new import does.
+
 # Manual Biometric: working-hours rules, switched on site by site
 
 Set by the owner on 28 November 2026 (plan "Accurate Attendance from Biometric DAT Files", Gauri Pauni OB 2nd, 1 to 20 Nov): the DAT pairing put a day-shift person's evening Out with the next morning's In, so correct days showed A or MP. Chosen: the same rules for every site, switched on one site at a time from HR policy › attendance ("Working-hours rules: Manual Biometric sites switched on"), Gauri Pauni first. A site not on the list, drivers, operators, exempt roles and unlinked IDs keep the old calculation exactly.
@@ -12,7 +21,7 @@ Set by the owner on 28 November 2026 (plan "Accurate Attendance from Biometric D
   - Usual In hours: every hour at which at least two real In → Out duties began in the last 30 days (day and night turns have two); with none, the most common In hour as before.
   - A wrong-key pair needs at least an hour between the punches, and never takes an In that begins its own In → Out duty. In, a stray In, then an Out at most 16 h after the first In is one duty from the first In (noted as a wrong key).
   - Manual Biometric punches are read to the second and in order, so "the last press counts" is the same in every read and one punch is never used by two days.
-- `pairByKey`, `usualInHours`, `loadWorkingHoursRules` and the `ruled` branch of `buildRegister` in `HR-Pulse-Full-Project/server/attendance-register.mjs`, `workingHoursStatus` / `workingHoursRuleSite` / `isDriverOrOperator` in `server/attendance-policy.mjs`; `server/attendance-register.test.mjs` checks them with Gauri Pauni and Majri OC punches.
+- `pairByKey`, `usualInHours` and the `ruled` branch of `buildRegister` in `HR-Pulse-Full-Project/server/attendance-register.mjs`, `workingHoursStatus` / `workingHoursRuleSite` / `isDriverOrOperator` in `server/attendance-policy.mjs`; `server/attendance-register.test.mjs` checks them with Gauri Pauni and Majri OC punches.
 
 # Biometric Exception Master
 
@@ -80,14 +89,13 @@ Owner, 28 Nov 2026 (Pulse II HR deck, slide 10), for the driver / operator atten
 - Both roster lines (Trip Card and Bio Matric) follow it before they are compared; the Excel says it. Paid days = present + half day ÷ 2 − half duty cuts ÷ 2 + weekly off + holiday + PH worked + comp off + leave + on duty, so paid days can pass the month's days; Payroll accepts up to twice the month's days.
 - `applyHolidayRule` and `lineTotals` in `HR-Pulse-Full-Project/src/rosterModel.ts` hold it; `src/holidayRule.test.ts` checks it.
 
-# M.B-Trip card Mismatch: a day still being read is not "— / —"
+# Trip card day reads never hold a database connection while waiting for Pulse-II
 
-Owner, 28 Nov 2026 (Gauri Pauni OB 2nd, 1 to 20 Nov: days 7 to 20 showed "— / —" after 162 seconds): "why it is showing --".
+Owner, 28 Nov 2026 (Gauri Pauni OB 2nd, 1 to 20 Nov).
 
-- While the days arrive, a day not read on either side says "Reading…" in grey and its heading says "reading"; a side not read yet shows "…". "— / —" means only that both sides were read and neither has a record. The figures count only the days read on both sides, as before.
 - The roster's trip card day read (`sharedRead` in `server/mis-attendance.mjs`) no longer holds a database connection while it waits for Pulse-II: it held one of the server's five for up to 22 seconds, under an advisory lock, and the Manual Biometric reads beside it ran out of connections (5 second limit) and read again. The copy is read and written with two short queries; PCs asking the same day on one server share one read. Never hold a pooled connection across a call to another server.
 - The day read asks Pulse-II for the one site only (`cut=site`, Pulse-II PR 582). It is still one day per request, two at a time: asking for more at once filled Pulse-II's report queue on 28 Nov 2026 (PR 158). HR Pulse still trims the answer with its own site rule; the other sites of the day come from `misSiteDays`.
-- `server/mis-attendance.test.mjs` and `src/ManualDayEdit.test.tsx` check this.
+- `server/mis-attendance.test.mjs` checks this.
 
 # C-shift biometric OUT belongs to the shift's start date
 
@@ -287,16 +295,6 @@ Set by the owner on 23 November 2026: every saved machine in Attendance Manageme
 - Delete (HR administrators without a site restriction) opens a window with the machine's details; Delete machine removes it at once. Cancel deletes nothing. No Telegram message, no OTP, no approver setting (MACHINE_DELETE_APPROVERS is no longer read).
 - Deleting removes the machine and cancels its open fetches. Punches already received, names on the machine and employee links stay. Every delete goes into the audit log (DELETE_ATTENDANCE_DEVICE).
 - `HR-Pulse-Full-Project/server/machine-delete.mjs` and `src/MachineDeleteDialog.tsx` hold it. `server/machine-delete.test.mjs` and `src/BiometricMachines.test.tsx` check it. Do not add an approval back unless the owner asks.
-
-# Only an HR administrator corrects Manual Biometric attendance
-
-Set by the owner on 25 November 2026: "I need the edit option only for admin in bio-matric punch daily attendance".
-
-- In Attendance roster › Manual Biometric an HR administrator (every site and Employee Master write, the same people who add and delete machines) presses a past day's box and corrects it: a new In / Out (rated again with the attendance policy; an Out before the In is the next morning) or a code (P, HD, A, WO, H, CO, L, OD), always with a reason. "Undo correction" puts the day back to the punches.
-- The imported punches are never changed: a correction is kept apart in `hr_manual_attendance_corrections` (one per site, employee and day) and laid over the register when it is read. A corrected day is outlined in purple with a ✎ mark; its hover says who changed it, why and what it was. A saved copy of that day is made again, so it shows the correction too. Every correction and undo writes an audit line.
-- Everyone else (Site HR) sees the roster as before, with no correction and no Delete of saved logs; the server refuses them both (403).
-- Pulse-II still gets the imported punches only.
-- `HR-Pulse-Full-Project/server/manual-attendance-corrections.mjs` holds the rule, `src/ManualDayEdit.tsx` the form; `server/manual-attendance-corrections.test.mjs` and `src/ManualDayEdit.test.tsx` check it.
 
 # Trip card attendance has one master: Pulse-II
 

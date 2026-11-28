@@ -28,7 +28,7 @@ const lateBody=()=>({ok:true,status:200,json:async()=>{throw new DOMException('s
 it('a read whose answer runs out of time on the way is tried again (27 Nov 2026: "signal timed out")',async()=>{
  setApiRetryPause(async()=>{});let calls=0;
  vi.stubGlobal('fetch',vi.fn(async()=>++calls<2?lateBody():Response.json({days:[]})));
- await expect(api('a'.repeat(43),'attendance/manual-biometric-days?site=Majri+OC')).resolves.toEqual({days:[]});
+ await expect(api('a'.repeat(43),'attendance/biometric-days?site=Majri+OC')).resolves.toEqual({days:[]});
  expect(calls).toBe(2);
 });
 

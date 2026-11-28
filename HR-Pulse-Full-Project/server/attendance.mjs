@@ -15,14 +15,13 @@ import {createDirectMachines} from './attendance-direct.mjs';
 import {loadHrCalendar,loadRegister,loadSiteRegister,readPolicy,savePolicy} from './attendance-register.mjs';
 import {recentReads} from './read-times.mjs';
 import {removeMachine} from './machine-delete.mjs';
-import {applyCorrections,cleanCorrection,correctionCode,createCorrections} from './manual-attendance-corrections.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const uuid=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value||'');
 const SERIAL=/^[A-Za-z0-9_-]{1,40}$/,BIOMETRIC=/^[A-Za-z0-9_.-]{1,24}$/,CODE=/^\d{0,3}$/;
 const STAMP=/^(\d{4})-(\d{2})-(\d{2}) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/,DAY=/^\d{4}-\d{2}-\d{2}$/;
 const validDay=value=>DAY.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
-export const MAX_PUNCHES_PER_UPLOAD=2000,MAX_RANGE_DAYS=62,MAX_ROWS=5000,MAX_IMPORT_IDS=5000;
+export const MAX_PUNCHES_PER_UPLOAD=2000,MAX_RANGE_DAYS=62,MAX_ROWS=5000;
 // A request nobody picked up or finished within this window is reported as failed.
 const STALE="interval '90 seconds'";
 /** A machine pushing straight to HR Pulse (attendance-direct.mjs): its latest contact came without a bridge PC. */
@@ -115,16 +114,8 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
  const bridges=createBridges(pool);
  const tripCards=createTripCardStore(pool);
  const biometricDays=createBiometricDayStore(pool,{load:(site,from,to)=>loadSiteRegister(pool,site,from,to,indiaDay()),today:indiaDay,siteKey:attendanceSiteKey});
- // Manual Biometric: the imported punches with an HR administrator's day corrections laid over them (manual-attendance-corrections.mjs);
- // a saved copy is made from the same.
- const loadManual=async(site,from,to,manualSource='manual1')=>applyCorrections(await loadSiteRegister(pool,site,from,to,indiaDay(),{manual:true,manualSource}),await corrections.read(site.name,from,to));
- const manualBiometricDays=createBiometricDayStore(pool,{load:loadManual,today:indiaDay,manual:true,siteKey:attendanceSiteKey});
- // Manual Biometric II is a filtered view of the same DAT punches imported for Manual Biometric I.
- // Its saved/locked days stay separate, but users must never have to upload the same file twice.
- const manualBiometricIIDays=createBiometricDayStore(pool,{load:loadManual,today:indiaDay,manual:true,manualSource:'manual2',siteKey:attendanceSiteKey});
  const tx=async fn=>{const db=await pool.connect();try{await db.query('BEGIN');const out=await fn(db);await db.query('COMMIT');return out;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}};
  const audit=(db,actor,action,detail)=>db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'attendance',NULL,$3)",[actor,action,detail]);
- const corrections=createCorrections({pool,tx,audit});
  /** An HR administrator: every site and Employee Master write (the people who add and delete machines). */
  const attendanceAdmin=profile=>assignedSites(profile)===null&&canWrite(profile,'employees');
  const permit=profile=>{if(!grantedMenus(profile).has('Attendance Management'))fail('Attendance Management is not assigned to your account',403);};
@@ -235,15 +226,7 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
    return {...recentReads(),misReads:misAttendance.readLimit()};
   }
   if(route==='biometric-days')return biometricDays(profile,method,input,params,sites);
-  // Deleting saved Manual Biometric logs (and their imported punches) is for an HR administrator only (owner, 25 Nov 2026),
-  // by either route (the browser sends it as a POST to …/delete).
-  const deletingManual=((route==='manual-biometric-days'||route==='manual-biometric-ii-days')&&method==='DELETE')||((route==='manual-biometric-days/delete'||route==='manual-biometric-ii-days/delete')&&method==='POST');
-  if(deletingManual&&!attendanceAdmin(profile))fail('Only an HR administrator can delete saved manual biometric logs.',403);
-  if(route==='manual-biometric-days/delete'&&method==='POST')return manualBiometricDays(profile,'DELETE',input,params,sites);
-  if(route==='manual-biometric-days')return manualBiometricDays(profile,method,input,params,sites);
-  if(route==='manual-biometric-ii-days/delete'&&method==='POST')return manualBiometricIIDays(profile,'DELETE',input,params,sites);
-  if(route==='manual-biometric-ii-days')return manualBiometricIIDays(profile,method,input,params,sites);
-  const findSites=async(db,siteName)=>{
+   const findSites=async(db,siteName)=>{
    const exact=(await db.query("SELECT id,name,data->>'siteType' AS site_type FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED') AND lower(regexp_replace(btrim(name),'[[:space:]]+',' ','g'))=lower(regexp_replace(btrim($1),'[[:space:]]+',' ','g')) AND ($2::uuid[] IS NULL OR id=ANY($2::uuid[]))",[siteName,sites])).rows;
    if(exact.length)return exact;
    const allowed=(await db.query("SELECT id,name,data->>'siteType' AS site_type FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED') AND ($1::uuid[] IS NULL OR id=ANY($1::uuid[]))",[sites])).rows;
@@ -251,65 +234,6 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
    return matches.length?matches:fail(siteAccessMessage(profile),403);
   };
   const findSite=async(db,siteName)=>(await findSites(db,siteName))[0];
-  // Before a machine log (.dat) is imported: the site's machines and, for the machine user IDs in the file,
-  // which ones each machine already knows (linked to an employee, named on the machine, or punched there before).
-  // The upload screen picks the machine whose IDs match best, and shows who each ID is.
-  if(route==='punches/import/check'&&method==='POST'){
-   const siteName=String(input?.site||'').trim(),ids=input?.ids;
-   if(!siteName)fail('Choose a site before importing biometric punches.');
-   if(!Array.isArray(ids)||ids.length>MAX_IMPORT_IDS)fail(`Check up to ${MAX_IMPORT_IDS} machine user IDs at a time.`);
-   const clean=[...new Set(ids.map(id=>String(id??'').trim()))].filter(id=>BIOMETRIC.test(id));
-   const matchingSites=await findSites(pool,siteName),matchingSiteIds=matchingSites.map(site=>site.id);
-   const machines=(await pool.query('SELECT serial,name,location,machine_no FROM hr_attendance_devices WHERE site_id=ANY($1::uuid[]) ORDER BY location,name,serial',[matchingSiteIds])).rows;
-   const known=clean.length&&machines.length?(await pool.query(`SELECT d.serial,x.b AS biometric_id,e.code AS employee_code,e.name AS employee_name,u.name AS machine_name
-    FROM hr_attendance_devices d CROSS JOIN unnest($2::text[]) AS x(b)
-    LEFT JOIN hr_attendance_links l ON l.device_serial=d.serial AND l.biometric_id=x.b
-    LEFT JOIN hr_records e ON e.id=l.employee_id AND e.kind='employees'
-    LEFT JOIN hr_attendance_device_users u ON u.device_serial=d.serial AND u.biometric_id=x.b
-    WHERE d.site_id=ANY($1::uuid[]) AND (l.employee_id IS NOT NULL OR u.biometric_id IS NOT NULL
-     OR EXISTS(SELECT 1 FROM hr_attendance_punches p WHERE p.device_serial=d.serial AND p.biometric_id=x.b))`,[matchingSiteIds,clean])).rows:[];
-   return {machines:machines.map(m=>({serial:m.serial,name:m.name||'',location:m.location||'',machineNo:m.machine_no||'',
-    ids:known.filter(k=>k.serial===m.serial).map(k=>({biometricId:k.biometric_id,employeeCode:k.employee_code||'',employeeName:k.employee_name||'',machineName:k.machine_name||''}))}))};
-  }
-  if(route==='punches/import'&&method==='POST')return tx(async db=>{
-   const siteName=String(input?.site||'').trim(),rows=input?.rows;
-   if(!siteName)fail('Choose a site before importing biometric punches.');
-   if(!Array.isArray(rows)||!rows.length||rows.length>MAX_PUNCHES_PER_UPLOAD)fail(`Import 1–${MAX_PUNCHES_PER_UPLOAD} biometric punches at a time.`);
-   const matchingSites=await findSites(db,siteName),matchingSiteIds=matchingSites.map(site=>site.id);
-   const clean=rows.map(row=>{
-    const serial=String(row?.serial||'').trim();
-    const upload=validateUpload({device:{serial},punches:[{biometricId:row?.biometricId,punchedAt:row?.punchedAt,verify:row?.verify,punchType:row?.punchType}],users:row?.name?[{biometricId:row.biometricId,name:row.name}]:[]});
-    return {serial,punch:upload.punches[0],name:upload.users[0]?.name||''};
-   });
-   const serials=[...new Set(clean.map(row=>row.serial))];
-   const devices=(await db.query('SELECT serial FROM hr_attendance_devices WHERE site_id=ANY($1::uuid[]) AND serial=ANY($2::text[])',[matchingSiteIds,serials])).rows.map(row=>row.serial);
-   const missing=serials.filter(serial=>!devices.includes(serial));
-   if(missing.length)fail(`Machine Serial is not registered at ${siteName}: ${missing.join(', ')}`);
-   const added=(await db.query('INSERT INTO hr_attendance_punches(device_serial,biometric_id,punched_at,verify,punch_type) SELECT x.s,x.b,x.t::timestamp,x.v,x.p FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[]) AS x(s,b,t,v,p) ON CONFLICT DO NOTHING',[clean.map(row=>row.serial),clean.map(row=>row.punch.biometricId),clean.map(row=>row.punch.punchedAt),clean.map(row=>row.punch.verify),clean.map(row=>row.punch.punchType)])).rowCount;
-   const named=clean.filter(row=>row.name);
-   if(named.length)await db.query('INSERT INTO hr_attendance_device_users(device_serial,biometric_id,name) SELECT DISTINCT ON (x.s,x.b) x.s,x.b,x.n FROM unnest($1::text[],$2::text[],$3::text[]) AS x(s,b,n) ON CONFLICT(device_serial,biometric_id) DO UPDATE SET name=EXCLUDED.name',[named.map(row=>row.serial),named.map(row=>row.punch.biometricId),named.map(row=>row.name)]);
-   await audit(db,profile.actor,'IMPORT_BIOMETRIC_PUNCHES',{site:siteName,received:clean.length,added});
-   return {received:clean.length,added};
-  });
-  if(['manual-biometric/import','manual-biometric-ii/import'].includes(route)&&method==='POST')return tx(async db=>{
-   const source=route==='manual-biometric-ii/import'?'manual2':'manual1',punchTable=source==='manual2'?'hr_manual_biometric_ii_punches':'hr_manual_biometric_punches';
-   const siteName=String(input?.site||'').trim(),rows=input?.rows;
-   if(!siteName)fail('Choose a site before importing biometric punches.');
-   if(!Array.isArray(rows)||!rows.length||rows.length>MAX_PUNCHES_PER_UPLOAD)fail(`Import 1–${MAX_PUNCHES_PER_UPLOAD} biometric punches at a time.`);
-   const matchingSites=await findSites(db,siteName),matchingSiteIds=matchingSites.map(site=>site.id),site=matchingSites[0];
-   const clean=rows.map(row=>{const serial=String(row?.serial||'').trim();const upload=validateUpload({device:{serial},punches:[{biometricId:row?.biometricId,punchedAt:row?.punchedAt,verify:row?.verify,punchType:row?.punchType}],users:[]});return {serial,punch:upload.punches[0]};});
-   const days=[...new Set(clean.map(row=>row.punch.punchedAt.slice(0,10)))];
-   const dayTable=source==='manual2'?'hr_manual_biometric_ii_days':'hr_manual_biometric_days';
-   const locked=(await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day FROM ${dayTable} WHERE site=$1 AND day=ANY($2::date[])`,[site.name,days])).rows.map(row=>row.day);
-   if(locked.length)fail(`Manual biometric logs are saved and locked for ${locked.join(', ')}. Upload only unsaved dates.`,409);
-   const serials=[...new Set(clean.map(row=>row.serial))];
-   const devices=(await db.query('SELECT serial FROM hr_attendance_devices WHERE site_id=ANY($1::uuid[]) AND serial=ANY($2::text[])',[matchingSiteIds,serials])).rows.map(row=>row.serial);
-   const missing=serials.filter(serial=>!devices.includes(serial));
-   if(missing.length)fail(`Machine Serial is not registered at ${siteName}: ${missing.join(', ')}`);
-   const added=(await db.query(`INSERT INTO ${punchTable}(device_serial,biometric_id,punched_at,verify,punch_type,imported_by) SELECT x.s,x.b,x.t::timestamp,x.v,x.p,$6 FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[]) AS x(s,b,t,v,p) ON CONFLICT DO NOTHING`,[clean.map(row=>row.serial),clean.map(row=>row.punch.biometricId),clean.map(row=>row.punch.punchedAt),clean.map(row=>row.punch.verify),clean.map(row=>row.punch.punchType),profile.actor])).rowCount;
-   await audit(db,profile.actor,source==='manual2'?'IMPORT_MANUAL_BIOMETRIC_II_PUNCHES':'IMPORT_MANUAL_BIOMETRIC_PUNCHES',{site:siteName,received:clean.length,added});
-   return {received:clean.length,added};
-  });
   if(route==='status'&&method==='GET'){
    const seen=(await pool.query("SELECT last_seen,last_seen>now()-interval '30 seconds' AS online FROM hr_attendance_bridge")).rows[0];
    // Active logs: punches the machine recorded today (India date) and its latest
@@ -358,37 +282,6 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
    if(!site)fail(siteAccessMessage(profile),403);
    const codes=Array.isArray(input?.codes)?input.codes.map(String).slice(0,3000):[];
    return loadHrCalendar(pool,codes,from,to,indiaDay());
-  }
-  if(['manual-biometric','manual-biometric-ii'].includes(route)&&method==='GET'){
-   const {from,to}=validateRange(params);
-   const site=await findSite(pool,String(params.get('site')||''));
-   if(!site)fail(siteAccessMessage(profile),403);
-   return {...await loadManual({id:site.id,name:site.name,siteType:site.site_type||''},from,to),canCorrect:attendanceAdmin(profile)};
-  }
-  // An HR administrator corrects one person's day, or undoes the correction (owner, 25 Nov 2026). A saved copy of that
-  // day is made again, so it shows the day as corrected. Undo is a POST to …/undo (the browser cannot send DELETE here).
-  const undoing=(route==='manual-biometric/corrections/undo'&&method==='POST')||(route==='manual-biometric/corrections'&&method==='DELETE');
-  if(undoing||(route==='manual-biometric/corrections'&&method==='POST')){
-   if(!attendanceAdmin(profile))fail('Only an HR administrator can correct attendance.',403);
-   const site=await findSite(pool,String(input?.site||''));
-   if(!site)fail(siteAccessMessage(profile),403);
-   const today=indiaDay();
-   let result;
-   if(!undoing){
-    const correction=cleanCorrection(input,today);
-    result=await corrections.save(profile,site.name,correction);
-   }else{
-    const day=String(input?.day||''),code=correctionCode(input?.employeeCode);
-    if(!validDay(day)||!code)fail('Choose the day and employee.');
-    result=await corrections.remove(profile,site.name,day,code);
-   }
-   const day=String(result.day);
-   const saved=(await pool.query('SELECT 1 FROM hr_manual_biometric_days WHERE site=$1 AND day=$2::date',[site.name,day])).rows.length>0;
-   if(saved){
-    const register=await loadManual({id:site.id,name:site.name,siteType:site.site_type||''},day,day);
-    await pool.query('UPDATE hr_manual_biometric_days SET register=$3 WHERE site=$1 AND day=$2::date',[site.name,day,JSON.stringify(register)]);
-   }
-   return {...result,savedCopyUpdated:saved};
   }
   if(route==='punctuality'&&method==='GET'){
    // Late come / early going come from the same day calculation as the register.
@@ -451,7 +344,7 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
    const {serial,siteId,name,location,ipAddress,machineNo,make,model}=validateDevice(input,register);
    return tx(async db=>{
     if(siteId&&!(await db.query("SELECT 1 FROM hr_records WHERE id=$1 AND kind='sites'",[siteId])).rowCount)fail('Site not found',404);
-    // One machine no. per site: an uploaded <no.>_attlog.dat must point at one machine.
+    // One machine no. (the Device ID set on the machine) per site.
     if(machineNo&&siteId){
      const taken=(await db.query("SELECT serial,name FROM hr_attendance_devices WHERE site_id=$1 AND machine_no=$2 AND serial<>$3 LIMIT 1",[siteId,machineNo,serial])).rows[0];
      if(taken)fail(`Machine no. ${machineNo} is already given to ${taken.name||taken.serial} at this site. Set a different Device ID on this machine and enter it here.`,409);

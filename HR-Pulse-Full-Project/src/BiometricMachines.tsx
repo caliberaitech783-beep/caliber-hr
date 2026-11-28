@@ -14,7 +14,7 @@ export type Machine={serial:string;name:string;location:string;siteId:string|nul
  ipAddress?:string;bridgeId?:string|null;bridgeName?:string;
  /** Owner, 22 Nov 2026: the machine pushes straight to HR Pulse, with no bridge PC. */
  direct?:boolean;
- /** Machine master (owner, 23 Nov 2026): the Device ID set on the machine (its USB log is <no.>_attlog.dat), make and model. */
+ /** Machine master (owner, 23 Nov 2026): the Device ID set on the machine, make and model. */
  machineNo?:string;make?:string;model?:string};
 export type MachineStatus='Online'|'Offline'|'Awaiting contact';
 export const ALL_SITES='',UNASSIGNED='unassigned';

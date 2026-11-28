@@ -81,10 +81,10 @@ const grant={Authorization:'Bearer '+'a'.repeat(43)};
 
 test('a large answer travels compressed when the caller accepts it, and unchanged when it does not',async()=>{
   await withSignedInApi({attendanceApi:async()=>bigRegister},async url=>{
-    const plain=await raw(url+'/api/attendance/manual-biometric?site=Majri+OC&from=2026-11-01&to=2026-11-01',grant);
+    const plain=await raw(url+'/api/attendance/register?site=Majri+OC&from=2026-11-01&to=2026-11-01',grant);
     assert.equal(plain.status,200);assert.equal(plain.headers['content-encoding'],undefined);
     assert.deepEqual(JSON.parse(plain.body.toString()),bigRegister);
-    const zipped=await raw(url+'/api/attendance/manual-biometric?site=Majri+OC&from=2026-11-01&to=2026-11-01',{...grant,'Accept-Encoding':'gzip, deflate, br'});
+    const zipped=await raw(url+'/api/attendance/register?site=Majri+OC&from=2026-11-01&to=2026-11-01',{...grant,'Accept-Encoding':'gzip, deflate, br'});
     assert.equal(zipped.headers['content-encoding'],'gzip');
     assert.equal(Number(zipped.headers['content-length']),zipped.body.length);
     assert.match(zipped.headers.vary,/Accept-Encoding/);
@@ -92,7 +92,7 @@ test('a large answer travels compressed when the caller accepts it, and unchange
     assert.ok(zipped.body.length*5<plain.body.length,`compressed ${zipped.body.length} bytes against ${plain.body.length}`);
     assert.match(zipped.headers['server-timing'],/^app;dur=\d+$/);
     // What the browser does: the answer arrives as before.
-    assert.deepEqual(await (await fetch(url+'/api/attendance/manual-biometric?site=Majri+OC',{headers:grant})).json(),bigRegister);
+    assert.deepEqual(await (await fetch(url+'/api/attendance/register?site=Majri+OC',{headers:grant})).json(),bigRegister);
   });
 });
 
@@ -100,7 +100,7 @@ test('a small answer and an error are not compressed',async()=>{
   await withSignedInApi({attendanceApi:async()=>{throw Object.assign(new Error('Choose a site.'),{status:400});}},async url=>{
     const health=await raw(url+'/api/health',{'Accept-Encoding':'gzip'});
     assert.equal(health.headers['content-encoding'],undefined);assert.equal(JSON.parse(health.body.toString()).status,'ok');
-    const refused=await raw(url+'/api/attendance/manual-biometric',{...grant,'Accept-Encoding':'gzip'});
+    const refused=await raw(url+'/api/attendance/register',{...grant,'Accept-Encoding':'gzip'});
     assert.equal(refused.status,400);assert.equal(refused.headers['content-encoding'],undefined);
     assert.deepEqual(JSON.parse(refused.body.toString()),{error:'Choose a site.'});
   });
@@ -109,19 +109,19 @@ test('a small answer and an error are not compressed',async()=>{
 test('attendance requests are timed with their size; bridge PC calls and other pages are not',async()=>{
   clearReads();
   await withSignedInApi({attendanceApi:async()=>bigRegister,attendanceBridge:async()=>({ok:true}),lookups:async()=>[]},async url=>{
-    await raw(url+'/api/attendance/manual-biometric?site=Majri+OC&from=2026-11-01&to=2026-11-20',{...grant,'Accept-Encoding':'gzip'});
+    await raw(url+'/api/attendance/register?site=Majri+OC&from=2026-11-01&to=2026-11-20',{...grant,'Accept-Encoding':'gzip'});
     await raw(url+'/api/attendance/fetch/0f8fad5b-d9cb-469f-a165-70867728950e',grant);
     await raw(url+'/api/attendance/bridge/jobs',{'x-bridge-key':'k'});
     await raw(url+'/api/lookups',grant);
-    await raw(url+'/api/attendance/manual-biometric?site=Majri+OC');
+    await raw(url+'/api/attendance/register?site=Majri+OC');
   });
   const {kept,routes,latest}=recentReads();
   assert.equal(kept,3);
   const read=latest.find(r=>r.days===20);
-  assert.deepEqual([read.route,read.site,read.from,read.to,read.method,read.status,read.by],['manual-biometric','Majri OC','2026-11-01','2026-11-20','GET',200,'vinod']);
+  assert.deepEqual([read.route,read.site,read.from,read.to,read.method,read.status,read.by],['register','Majri OC','2026-11-01','2026-11-20','GET',200,'vinod']);
   assert.ok(read.bytes>20000&&read.sent<read.bytes/5&&read.ms>=0,'the size as JSON and as sent');
   assert.ok(latest.some(r=>r.route==='fetch/:id'),'an id in the path is not kept');
   assert.ok(latest.some(r=>r.status===401&&r.by===''),'a refused request is kept too');
-  assert.deepEqual(routes.map(r=>r.route).sort(),['fetch/:id','manual-biometric']);
+  assert.deepEqual(routes.map(r=>r.route).sort(),['fetch/:id','register']);
   clearReads();
 });

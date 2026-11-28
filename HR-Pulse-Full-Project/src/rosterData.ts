@@ -145,37 +145,6 @@ export async function fetchBiometric(grant: string, from: string, to: string, si
   const register = await api<SiteRegister>(grant, 'attendance/site-register?' + new URLSearchParams({site, from, to}), 'GET', undefined, BIO_DAY_TIMEOUT_MS);
   return {...register, rows: Array.isArray(register?.rows) ? register.rows : [], machines: Array.isArray(register?.machines) ? register.machines : []};
 }
-/* Manual Biometric fills in day by day (owner, 28 Nov 2026), as the Biometric tab does: until then a month showed nothing
-   until its last day had arrived. `days`: each day's reading state; `counts`: the punches of a day that was read;
-   `partial`: the days read so far, joined (sent only when another day has arrived). In `partial` the days still to come
-   are listed in failedDays, so the roster leaves them blank instead of calling them absent. */
-export type ManualProgress={days:Record<string,DayState>;counts:Record<string,number>;errors:Record<string,string>;partial?:SiteRegister};
-export async function fetchManualBiometric(grant:string,from:string,to:string,site:string,onProgress?:(progress:ManualProgress)=>void,source:'manual1'|'manual2'='manual1'):Promise<SiteRegister>{
- const days=daysBetween(from,to),results:SiteRegister[]=[],dayErrors:Record<string,string>={};let next=0;
- const states:Record<string,DayState>=Object.fromEntries(days.map(day=>[day,'queued' as DayState])),counts:Record<string,number>={};
- const tell=(arrived=false)=>{
-  if(!onProgress)return;
-  const joined=arrived?joinBiometricDays(results):null;
-  onProgress({days:{...states},counts:{...counts},errors:{...dayErrors},...(joined?{partial:{...joined,from,to,failedDays:days.filter(day=>states[day]!=='done'),dayErrors:{...dayErrors}}}:{})});
- };
- tell();
- async function worker(){while(next<days.length){const day=days[next++];states[day]='loading';tell();for(let attempt=1;attempt<=TRIP_ATTEMPTS;attempt++)try{
-   const endpoint=source==='manual2'?'attendance/manual-biometric-ii':'attendance/manual-biometric';
-   const register=await api<SiteRegister>(grant,endpoint+'?'+new URLSearchParams({site,from:day,to:day}),'GET',undefined,BIO_DAY_TIMEOUT_MS);
-   const machines=Array.isArray(register?.machines)?register.machines:[];
-   results.push({...register,rows:Array.isArray(register?.rows)?register.rows:[],machines});delete dayErrors[day];
-   states[day]='done';counts[day]=machines.reduce((sum,machine)=>sum+(Number(machine.punches)||0),0);tell(true);break;
-  }catch(error){
-   dayErrors[day]=(error as Error).message||'HR did not answer';
-   if(attempt>=TRIP_ATTEMPTS||NO_ACCESS.test(dayErrors[day])){states[day]='failed';tell();break;}
-   states[day]='retrying';tell();await pause(1500*attempt);
-  }}
- }
- await Promise.all(Array.from({length:Math.min(2,days.length)},worker));
- const joined=joinBiometricDays(results);
- if(!joined)throw new Error(Object.values(dayErrors)[0]||'Manual biometric attendance could not be read.');
- return {...joined,from,to,failedDays:Object.keys(dayErrors).sort(),dayErrors};
-}
 export type FetchRequest = {id: string; state: 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED'; punchesReceived: number; newPunches: number; error: string};
 /** Fetch from these machines: asks the bridge PC to read each machine in turn and waits for it (2 s polls, 2 minutes a machine). */
 export async function fetchFromMachines(grant: string, serials: string[], onStep: (serial: string, request: FetchRequest | null, error?: string) => void, wait = (ms: number) => new Promise(r => setTimeout(r, ms))) {
@@ -294,34 +263,6 @@ export async function saveBiometricDays(grant: string, site: string, days: strin
   }
   await Promise.all(Array.from({length: Math.min(2, days.length)}, worker));
   return failed.sort();
-}
-
-/** Manual biometric snapshots are immutable after Save; imports for those site/days are also rejected by the API.
- *  The screen shows the imported punches and only needs to know which days are saved, by whom and when, so the saved
- *  sheets stay on the server (brief=1, 27 Nov 2026): a 20-day answer with every sheet took more than 30 seconds to
- *  arrive and the page showed "Biometric punches unavailable: signal timed out". */
-export type SavedManualDay = SavedInfo & {day: string; punches: number; people: number};
-export async function readSavedManualBiometric(grant: string, site: string, from: string, to: string, source:'manual1'|'manual2'='manual1'): Promise<SavedManualDay[]> {
-  const route=source==='manual2'?'attendance/manual-biometric-ii-days':'attendance/manual-biometric-days';
-  const result = await api<{days?: SavedManualDay[]}>(grant, route+'?' + new URLSearchParams({site, from, to, brief: '1'}));
-  return (Array.isArray(result?.days) ? result.days : []).filter(d => typeof d?.day === 'string')
-    .map(d => ({day: d.day, punches: Number(d.punches) || 0, people: Number(d.people) || 0, savedBy: d.savedBy, savedAt: d.savedAt}));
-}
-export async function saveManualBiometricDays(grant: string, site: string, days: string[], onDay: (day: string, info: (SavedInfo & {punches: number; people: number}) | null, error?: string) => void, source:'manual1'|'manual2'='manual1') {
-  let next = 0;
-  const failed: string[] = [];
-  async function worker() {
-    while (next < days.length) {
-      const day = days[next++];
-      try { onDay(day, await api<SavedInfo & {day: string; punches: number; people: number}>(grant, source==='manual2'?'attendance/manual-biometric-ii-days':'attendance/manual-biometric-days', 'POST', {site, day})); }
-      catch (e) { failed.push(day); onDay(day, null, (e as Error).message); }
-    }
-  }
-  await Promise.all(Array.from({length: Math.min(2, days.length)}, worker));
-  return failed.sort();
-}
-export async function deleteManualBiometricDays(grant: string, site: string, days: string[], source:'manual1'|'manual2'='manual1') {
-  return api<{deleted:number;punches:number;days:string[]}>(grant, source==='manual2'?'attendance/manual-biometric-ii-days/delete':'attendance/manual-biometric-days/delete', 'POST', {site, days});
 }
 
 /* Biometric tab, day by day (owner, 22 Nov 2026: "the same way as the trip card"): the site's machines are read one day

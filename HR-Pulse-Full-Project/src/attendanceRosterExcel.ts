@@ -1,8 +1,7 @@
 import ExcelJS from 'exceljs';
 import {downloadBlob} from './api';
 import {cardSummary,codeLabel,type RosterGroup} from './rosterModel';
-import {DIFF_HEADING,ROSTER_TOTALS,bioTotals,diffText,isManualRosterView,tripTotals,weekday,type RosterView} from './AttendanceRoster';
-import {MANUAL_MISMATCH_COLOURS,manualMismatchTone} from './manualMismatchColors';
+import {DIFF_HEADING,ROSTER_TOTALS,bioTotals,diffText,tripTotals,weekday,type RosterView} from './AttendanceRoster';
 
 /* Roster Excel (owner, 22 Nov 2026): the layout of the owner's sample sheet. Title, legend, weekday row, headings, then
    per employee the lines of the tab that was open: Trip card (with the VLB / ELB / LMV days), Biometric, or both with
@@ -11,14 +10,13 @@ export const CODE_COLOURS:Record<string,[string,string]>={P:['EAF3DE','27500A'],
  CO:['E1F5EE','085041'],L:['FBEAF0','72243E'],OD:['E6F1FB','0C447C'],MP:['FAECE7','712B13'],IN:['E1F5EE','085041'],'?':['F1EFE8','5F5E5A']};
 const fill=(argb:string):ExcelJS.Fill=>({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+argb}});
 const show=(date:string)=>date.split('-').reverse().join('-');
-const TITLE:Record<RosterView,string>={trip:'Trip card (VLB · ELB · LMV)',bio:'Biometric',compare:'Trip Card against Bio Matric',manual:'Manual Biometric',manual2:'Other Staff Biometric',manualMismatch:'M.B-Trip card Mismatch'};
-type Input={groups:RosterGroup[];dates:string[];tripsLoaded:boolean;monthly:boolean;from:string;to:string;view?:RosterView;showAForm?:boolean};
+const TITLE:Record<RosterView,string>={trip:'Trip card (VLB · ELB · LMV)',bio:'Biometric',compare:'Trip Card against Bio Matric'};
+type Input={groups:RosterGroup[];dates:string[];tripsLoaded:boolean;monthly:boolean;from:string;to:string;view?:RosterView};
 
-export async function rosterWorkbook({groups,dates,tripsLoaded,monthly,from,to,view='compare',showAForm=true}:Input){
- if(view==='manualMismatch')return manualMismatchWorkbook(groups,dates,from,to);
- const compare=view==='compare',manual=isManualRosterView(view),aFormColumn=manual&&showAForm;
+export async function rosterWorkbook({groups,dates,tripsLoaded,monthly,from,to,view='compare'}:Input){
+ const compare=view==='compare';
  const wb=new ExcelJS.Workbook();
- const fixed=[...(compare?['Source']:[]),'Sr. No.','Employee ID',...(aFormColumn?['A-Form No.']:[]),'Name','Site','Department','Designation'];
+ const fixed=[...(compare?['Source']:[]),'Sr. No.','Employee ID','Name','Site','Department','Designation'];
  const ws=wb.addWorksheet('Roster',{views:[{state:'frozen',xSplit:compare?4:3,ySplit:4}]});
  const extra=[...(monthly?['Gate pass deduction']:[]),...(view==='trip'?['Cards (days)']:[]),...(compare?[DIFF_HEADING]:[])];
  const heads=[...fixed,...dates.map(d=>Number(d.slice(8))),...ROSTER_TOTALS.map(([,l])=>l),...extra];
@@ -40,7 +38,7 @@ export async function rosterWorkbook({groups,dates,tripsLoaded,monthly,from,to,v
   const miss=new Set(compare?g.mismatches.map(m=>m.date):[]);
   lines.forEach(([source,codes,totals,isTrip],j)=>{
    const row=ws.getRow(r+j);
-   [...(compare?[source]:[]),n+1,g.code,...(aFormColumn?[g.aFormNo]:[]),g.name,g.site,g.department,g.designation].forEach((v,i)=>{const c=row.getCell(i+1);c.value=v||(i>=fixed.length-3?'—':'');c.alignment={vertical:'middle',horizontal:i<fixed.length-4?'center':'left'};});
+   [...(compare?[source]:[]),n+1,g.code,g.name,g.site,g.department,g.designation].forEach((v,i)=>{const c=row.getCell(i+1);c.value=v||(i>=fixed.length-3?'—':'');c.alignment={vertical:'middle',horizontal:i<fixed.length-4?'center':'left'};});
    if(compare)row.getCell(1).font={bold:true,color:{argb:j?'FF0C447C':'FF633806'}};
    row.getCell(fixed.length-3).font={bold:true};
    if(!totals){ws.mergeCells(r+j,first,r+j,afterTotals-1);const c=row.getCell(first);c.value=isTrip?'No trip card or log book in these dates':'Biometric ID not linked in Biometric integration';c.font={italic:true,color:{argb:'FF7A698B'}};}
@@ -67,7 +65,7 @@ export async function rosterWorkbook({groups,dates,tripsLoaded,monthly,from,to,v
   for(let c=1;c<=last;c++)ws.getCell(lastRow,c).border={...ws.getCell(lastRow,c).border,bottom:{style:'thin',color:{argb:'FFD8CDE6'}}};
   r+=lines.length;
  });
- const widths=[...(compare?[11]:[]),7,13,...(aFormColumn?[14]:[]),20,11,14,17];
+ const widths=[...(compare?[11]:[]),7,13,20,11,14,17];
  widths.forEach((w,i)=>{ws.getColumn(i+1).width=w;});
  dates.forEach((_,i)=>{ws.getColumn(first+i).width=4.6;});
  for(let c=totalsAt;c<=last;c++)ws.getColumn(c).width=9;
@@ -78,17 +76,17 @@ export async function rosterWorkbook({groups,dates,tripsLoaded,monthly,from,to,v
  // Biometric and comparison: every employee's In, Out, worked hours and punches for each date (owner, 22 Nov 2026).
  if(view!=='trip'){
   const io=wb.addWorksheet('In - Out',{views:[{state:'frozen',ySplit:1}]});
-  const ih=['Employee ID',...(aFormColumn?['A-Form No.']:[]),'Name','Machine · ID','Date','Day','Code','In','Out','Worked hours','Late come','Early going','Every punch (machine)'];
+  const ih=['Employee ID','Name','Machine · ID','Date','Day','Code','In','Out','Worked hours','Late come','Early going','Every punch (machine)'];
   io.addRow(ih).eachCell(c=>{c.font={bold:true,color:{argb:'FF5C4D6E'}};c.fill=fill('F3F0F7');});
   const hm=(m:number|null)=>m==null?'':`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;
   for(const g of groups)for(const d of g.bio?.days||[]){
    if(!dates.includes(d.date))continue;
-   const row=io.addRow([g.linked?g.code:'Not linked',...(aFormColumn?[g.aFormNo]:[]),g.name,g.machines.join(', '),show(d.date),weekday(d.date),d.status,d.in||'',(d.out||'').replace(' (+1)',' +1'),hm(d.workedMinutes),d.late?'Yes':'',d.early?'Yes':'',(d.punches||[]).join(' · ')]),offset=aFormColumn?1:0;
-   const c=row.getCell(6+offset);if(CODE_COLOURS[d.status]){c.fill=fill(CODE_COLOURS[d.status][0]);c.font={bold:true,color:{argb:'FF'+CODE_COLOURS[d.status][1]}};c.alignment={horizontal:'center'};}
-   if(d.late)row.getCell(7+offset).font={bold:true,color:{argb:'FFB45309'}};
-   if(d.early)row.getCell(8+offset).font={bold:true,color:{argb:'FFA12626'}};
+   const row=io.addRow([g.linked?g.code:'Not linked',g.name,g.machines.join(', '),show(d.date),weekday(d.date),d.status,d.in||'',(d.out||'').replace(' (+1)',' +1'),hm(d.workedMinutes),d.late?'Yes':'',d.early?'Yes':'',(d.punches||[]).join(' · ')]);
+   const c=row.getCell(6);if(CODE_COLOURS[d.status]){c.fill=fill(CODE_COLOURS[d.status][0]);c.font={bold:true,color:{argb:'FF'+CODE_COLOURS[d.status][1]}};c.alignment={horizontal:'center'};}
+   if(d.late)row.getCell(7).font={bold:true,color:{argb:'FFB45309'}};
+   if(d.early)row.getCell(8).font={bold:true,color:{argb:'FFA12626'}};
   }
-  [13,...(aFormColumn?[14]:[]),24,24,12,6,7,9,10,12,10,11,60].forEach((w,i)=>{io.getColumn(i+1).width=w;});
+  [13,24,24,12,6,7,9,10,12,10,11,60].forEach((w,i)=>{io.getColumn(i+1).width=w;});
   if(io.rowCount>1)io.autoFilter={from:{row:1,column:1},to:{row:io.rowCount,column:ih.length}};
  }
  if(compare){
@@ -108,21 +106,6 @@ export async function rosterWorkbook({groups,dates,tripsLoaded,monthly,from,to,v
 
 export async function downloadRosterExcel(input:Input){
  const wb=await rosterWorkbook(input);
- const name=input.view==='trip'?'trip-card':input.view==='bio'?'biometric':input.view==='manual2'?'manual-biometric-ii':input.view==='manualMismatch'?'manual-biometric-vs-trip-card':'trip-vs-biometric';
+ const name=input.view==='trip'?'trip-card':input.view==='bio'?'biometric':'trip-vs-biometric';
  downloadBlob(`attendance-roster-${name}-${input.from}-to-${input.to}.xlsx`,new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-}
-
-function manualMismatchWorkbook(groups:RosterGroup[],dates:string[],from:string,to:string){
- const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('MB - Trip Card',{views:[{state:'frozen',xSplit:5,ySplit:4}]});
- const fixed=['Sr. No.','Employee ID','Name','Department','Designation'],heads=[...fixed,...dates.map(d=>Number(d.slice(8)))],first=fixed.length+1;
- ws.mergeCells(1,1,1,heads.length);ws.getCell(1,1).value=`M.B-Trip card Mismatch · ${show(from)} to ${show(to)}`;ws.getCell(1,1).font={bold:true,size:13,color:{argb:'FF3C2A55'}};
- ws.mergeCells(2,1,2,heads.length);ws.getCell(2,1).value='Manual Biometric / Trip Card: P/P and A/A green · A/P orange · P/A red · MP/P purple · HD/P yellow · MP/A magenta · HD/A blue · blank/blank grey.';ws.getCell(2,1).font={size:10,color:{argb:'FF5C4D6E'}};
- dates.forEach((d,i)=>{const c=ws.getRow(3).getCell(first+i);c.value=weekday(d);c.alignment={horizontal:'center'};});
- heads.forEach((h,i)=>{const c=ws.getRow(4).getCell(i+1);c.value=h;c.font={bold:true,color:{argb:'FF5C4D6E'}};c.fill=fill('F3F0F7');c.alignment={horizontal:i<5?'left':'center'};});
- groups.forEach((g,n)=>{const row=ws.getRow(5+n);[n+1,g.code,g.name,g.department||'—',g.designation||'—'].forEach((v,i)=>row.getCell(i+1).value=v);const mismatches=new Map(g.mismatches.map(m=>[m.date,m]));
-  dates.forEach((d,i)=>{const bio=g.bioCodes[d]||'',trip=g.tripCodes[d]||'',m=mismatches.get(d),tone=manualMismatchTone(bio,trip),colour=MANUAL_MISMATCH_COLOURS[tone],c=row.getCell(first+i);c.value=`${bio||'—'} / ${trip||'—'}`;c.alignment={horizontal:'center'};c.fill=fill(colour.fill);c.font={bold:true,color:{argb:'FF'+colour.text}};c.note=bio&&trip?`Manual Biometric ${bio} · Trip Card ${trip}${m?' · '+m.reason:''}`:trip?`Trip Card ${trip} present · Manual Biometric missing`:bio?`Manual Biometric ${bio} present · Trip Card missing`:'No record in either source';});});
- [9,14,24,16,19].forEach((w,i)=>ws.getColumn(i+1).width=w);dates.forEach((_,i)=>ws.getColumn(first+i).width=9);ws.pageSetup={orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};
- const ds=wb.addWorksheet('Mismatches');ds.addRow(['Sr. No.','Employee ID','Name','Department','Designation','Date','Manual Biometric','Trip Card','Reason']).eachCell(c=>{c.font={bold:true};c.fill=fill('F3F0F7');});
- let mismatchSerial=0;for(const g of groups)for(const m of g.mismatches)ds.addRow([++mismatchSerial,g.code,g.name,g.department,g.designation,show(m.date),m.bio||'—',m.trip||'—',m.reason]);[9,14,24,16,19,13,18,12,42].forEach((w,i)=>ds.getColumn(i+1).width=w);
- return wb;
 }
