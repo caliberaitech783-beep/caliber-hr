@@ -1,12 +1,11 @@
 import {useEffect,useState} from 'react';
 import {api,type Lookup,type RecordRow} from './api';
 import {Approvals,Overview} from './Modules';
-import {displayDate,employeeLabel,indiaToday,type Punch} from './AttendanceManagement';
 import {missingJoiningField} from '../server/joining-required.mjs';
 
 export const dashboardTabs=[
   'Management Dashboard','HR Dashboard','Department-Wise Dashboard','Employee Summary',
-  'Today’s Attendance','Pending Approvals','Alerts & Notifications',
+  'Pending Approvals','Alerts & Notifications',
 ] as const;
 export type DashboardTab=typeof dashboardTabs[number];
 
@@ -82,26 +81,6 @@ function EmployeeDashboard({grant,tab}:{grant:string;tab:DashboardTab}){
   </section>;
 }
 
-function TodayAttendance({grant}:{grant:string}){
-  const day=indiaToday();
-  const [data,setData]=useState<{rows:Punch[];truncated:boolean}|null>(null);
-  const [error,setError]=useState('');
-  const [refresh,setRefresh]=useState(0);
-  useEffect(()=>{
-    let active=true;
-    api<{rows:Punch[];truncated:boolean}>(grant,`attendance/punches?from=${day}&to=${day}`).then(result=>{
-      if(active){setData(result);setError('');}
-    }).catch((e:Error)=>{if(active)setError(e.message);});
-    return()=>{active=false;};
-  },[grant,day,refresh]);
-  return <section className="data-card">
-    <div className="data-heading"><div><h2>Today’s Attendance</h2><p>Machine punches for {displayDate(day)} (IST)</p></div><button type="button" onClick={()=>setRefresh(value=>value+1)}>Refresh</button></div>
-    {error?<p role="alert" className="error">{error}</p>:!data?<p role="status">Loading attendance…</p>:data.rows.length?<><div className="table-scroll"><table><thead><tr><th>Employee</th><th>Site</th><th>Time</th></tr></thead><tbody>
-      {data.rows.map(punch=><tr key={punch.id}><td>{employeeLabel(punch)}</td><td>{punch.siteName||'—'}</td><td>{punch.time}</td></tr>)}
-    </tbody></table></div>{data.truncated&&<p>More punches are available in Attendance Management.</p>}</>:<p>No machine punches recorded today.</p>}
-  </section>;
-}
-
 export default function Dashboard({tab,select,grant,actor,notice,canSeeEmployees,canSeeAttendance,canApprove,onEmployees,showEmployees}:{
   tab:DashboardTab;select:(tab:DashboardTab)=>void;grant:string;actor:string;notice:(message:string)=>void;
   canSeeEmployees:boolean;canSeeAttendance:boolean;canApprove:boolean;onEmployees:()=>void;showEmployees:boolean;
@@ -113,7 +92,6 @@ export default function Dashboard({tab,select,grant,actor,notice,canSeeEmployees
     {(tab==='Management Dashboard'||tab==='HR Dashboard')&&<Overview grant={grant} report={tab==='Management Dashboard'} onEmployees={onEmployees} showEmployees={showEmployees}/>}
     {(tab==='Employee Summary'||tab==='Department-Wise Dashboard'||tab==='Pending Approvals')&&(canSeeEmployees?
       <EmployeeDashboard key={grant+tab} grant={grant} tab={tab}/>:<p>Employee record access is required for this view.</p>)}
-    {tab==='Today’s Attendance'&&(canSeeAttendance?<TodayAttendance key={grant} grant={grant}/>:<p>Attendance Management access is required for this view.</p>)}
     {tab==='Pending Approvals'&&(canApprove?<Approvals grant={grant} actor={actor} notice={notice}/>:<p>Approval Management access is required to review approvals.</p>)}
     {tab==='Alerts & Notifications'&&<section className="data-card"><h2>Alerts & Notifications</h2><p>Review employee details and approval requests that need attention.</p><button type="button" onClick={()=>select('Pending Approvals')}>Open Pending Approvals</button></section>}
   </>;

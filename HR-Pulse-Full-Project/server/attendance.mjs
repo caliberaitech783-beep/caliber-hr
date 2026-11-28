@@ -187,6 +187,8 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
   permit(profile);
   if(route==='mis'||route.startsWith('mis/'))return misAttendance(profile,grant,route,method,input,params);
   if(route==='trip-cards')return tripCards(profile,method,input,params);
+  const retainedRoutes=new Set(['policy','punctuality','register']);
+  if(!retainedRoutes.has(route))fail('Biometric attendance has been permanently removed',410);
   const fetchId=route.match(/^fetch\/([0-9a-fA-F-]{36})$/)?.[1];
   if(route==='fetch'&&method==='POST')return tx(async db=>{
    await expire(db);
@@ -482,5 +484,5 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
   }
   fail('Not found',404);
  }
- return {attendanceBridge:bridge,attendanceApi:api,attendanceMachine:createDirectMachines(pool)};
+ return {attendanceApi:api};
 }

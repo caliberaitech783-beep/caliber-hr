@@ -16,7 +16,6 @@ import {createBiometricExceptions} from './biometric-exceptions.mjs';
 import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries} from './employee-number.mjs';
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
 import {createMisSiteMove} from './mis-site-move.mjs';
-import {createMisBiometricPunches} from './mis-biometric-punches.mjs';
 import {createMisTripCardDays} from './mis-trip-card-days.mjs';
 import {createReportingManagers} from './reporting-managers.mjs';
 import {createTransferOptions} from './transfer-options.mjs';
@@ -257,7 +256,6 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     ...createBiometricExceptions(pool),
     ...createMisEmployeeSync(pool),
     ...createMisSiteMove(pool),
-    ...createMisBiometricPunches(pool),
     ...createMisTripCardDays(pool),
     ...createReportingManagers(pool),
     ...createTransferOptions(pool),

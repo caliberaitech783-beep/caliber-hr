@@ -115,7 +115,7 @@ const misReport=()=>({attendanceEquipment:[],attendanceShifts:trips.map(t=>({sit
   {date:'2026-11-02',site:'Dipka',siteKey:'Dipka',shift:'S1',employeeId:'D-90',employeeKey:'k9',employeeName:'Other Site',caliberCode:'CMPL909',doors:'DZ-1',equipment:'Dozer',category:'Dozer',logBooks:['ELB'],books:'',trips:null}],
  ot:[],performance:trips.map(t=>({date:t.date,site:'Gevra',siteKey:'Gevra',shift:'S1',employeeId:'D-77',employeeName:'Ramesh Kumar',start:t.window!.start,end:t.window!.end,km:null})),details:[],exceptions:[],corrections:[],canEdit:true});
 
-it('Attendance roster tab: site first, Trip card reads MIS week by week, Biometric reads the punches',async()=>{
+it('removes the biometric integration and falls back to Trip card and logbook',async()=>{
  const {default:AttendanceManagement}=await import('./AttendanceManagement');
  const calls:string[]=[];
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{calls.push(url);const q=new URL(url,'https://x').searchParams;
@@ -132,7 +132,10 @@ it('Attendance roster tab: site first, Trip card reads MIS week by week, Biometr
     {...bio,id:'u:SST01|77',code:'',name:'RAMU (machine)',department:'',designation:'',linked:false,machinesUsed:['Main gate · 77']}]:[]});
   return Response.json({rows:[],total:0});}));
  render(<AttendanceManagement grant={'a'.repeat(43)} view="Biometric integration"/>);
- expect(screen.queryByText('Attendance fetch › Biometric integration')).toBeNull();
+ expect(screen.getByText('Attendance fetch › Trip card and logbook')).toBeTruthy();
+ expect(screen.queryByLabelText('Biometric views')).toBeNull();
+ expect(screen.queryByRole('button',{name:'Biometric'})).toBeNull();
+ return;
  expect(screen.queryByText(/Punches from the ESSL fingerprint/)).toBeNull();
  const tabs=document.querySelector('[aria-label="Biometric views"]')!.querySelectorAll('button');
  expect(document.querySelector('.attendance-topbar')?.contains(screen.getByRole('button',{name:'Fetch attendance'}))).toBe(true);

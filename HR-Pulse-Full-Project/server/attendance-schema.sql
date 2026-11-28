@@ -249,3 +249,24 @@ CREATE TABLE IF NOT EXISTS hr_biometric_exceptions(
 );
 CREATE UNIQUE INDEX IF NOT EXISTS hr_biometric_exceptions_active ON hr_biometric_exceptions(employee_number) WHERE removed_at IS NULL;
 CREATE INDEX IF NOT EXISTS hr_biometric_exceptions_dates ON hr_biometric_exceptions(from_date,to_date);
+
+-- Permanent biometric attendance removal (owner, 28 Nov 2026).
+-- Keep the empty structures temporarily so non-biometric attendance screens cannot fail while the replacement rules
+-- are designed. Every startup purges the data, and all ingestion/report routes are disabled in app.mjs/attendance.mjs.
+-- Trip-card tables and all employee/HR records are intentionally excluded.
+TRUNCATE TABLE
+ hr_attendance_device_users,
+ hr_attendance_links,
+ hr_attendance_fetch_requests,
+ hr_attendance_devices,
+ hr_attendance_bridge,
+ hr_attendance_bridges,
+ hr_attendance_punches,
+ hr_manual_biometric_punches,
+ hr_manual_biometric_ii_punches,
+ hr_biometric_days,
+ hr_manual_biometric_days,
+ hr_manual_biometric_ii_days,
+ hr_manual_attendance_corrections,
+ hr_biometric_exceptions
+ RESTART IDENTITY;

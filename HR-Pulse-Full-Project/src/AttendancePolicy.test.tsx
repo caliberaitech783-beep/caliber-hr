@@ -10,7 +10,7 @@ const policy={...DEFAULT_POLICY,exemptRoles:[...DEFAULT_POLICY.exemptRoles]};
 
 it('groups the Attendance Management sub menus as approved',()=>{
  expect(ATTENDANCE_MENU.map(g=>[g.group,[...g.items]])).toEqual([
-  ['Attendance fetch',['Biometric integration','Trip card and logbook']],
+  ['Attendance fetch',['Trip card and logbook']],
   ['Attendance regularization',['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday']],
   ['Shift management',['Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance']],
   ['Settings',['HR policy · attendance']],
@@ -118,24 +118,17 @@ it('opens the five tab-only screens from Late come / early going, not from the s
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({})));
  render(<AttendanceManagement grant={'a'.repeat(43)} view="Late come / early going"/>);
  expect(screen.getByRole('tablist',{name:'Attendance regularization'})).toBeTruthy();
- expect(attendanceSidebarViews).toEqual(['Biometric integration','Trip card and logbook','Late come / early going','Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance','HR policy · attendance']);
+ expect(attendanceSidebarViews).toEqual(['Trip card and logbook','Late come / early going','Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance','HR policy · attendance']);
  expect(attendanceSidebarView('Overtime')).toBe('Late come / early going');
  expect(attendanceSidebarView('Shift roster')).toBe('Shift roster');
 });
 
-// Owner, 28 Nov 2026: Shift roster has both rosters, the trip card roster and the other staff roster, on tabs.
-it('shows the trip card roster and the other staff roster on their own tabs',async()=>{
+it('keeps only the trip-card shift roster after biometric removal',()=>{
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('lookups')?[{kind:'sites',id:'s1',name:'Majri OC'}]:url.includes('policy')?{policy,version:0,canEdit:false}:{rows:[]})));
  render(<AttendanceManagement grant={'a'.repeat(43)} view="Shift roster"/>);
- const tabs=screen.getByRole('tablist',{name:'Roster'});
- expect(within(tabs).getAllByRole('tab').map(t=>t.textContent)).toEqual(['Trip card roster','Other staff roster']);
- expect(within(tabs).getByRole('tab',{name:'Trip card roster'}).getAttribute('aria-selected')).toBe('true');
  expect(screen.getByRole('heading',{name:'Shift roster'})).toBeTruthy();
- fireEvent.click(within(tabs).getByRole('tab',{name:'Other staff roster'}));
- expect(await screen.findByRole('heading',{name:'Other staff roster'})).toBeTruthy();
- expect(screen.queryByRole('heading',{name:'Shift roster'})).toBeNull();
- const source=screen.getByLabelText('Roster source');
- expect(within(source).getAllByRole('button').map(b=>b.textContent)).toEqual(['Other Staff Biometric','Comparison']);
+ expect(screen.queryByRole('tablist',{name:'Roster'})).toBeNull();
+ expect(screen.queryByRole('button',{name:'Other Staff Biometric'})).toBeNull();
 });
 
 it('shows no regularization tabs on other attendance screens',()=>{

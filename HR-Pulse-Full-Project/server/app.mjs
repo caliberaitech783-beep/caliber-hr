@@ -5,7 +5,6 @@ import {createAadhaarReader} from './aadhaar-ocr.mjs';
 import {workflowChatIds} from './telegram.mjs';
 import {gzip} from 'node:zlib';
 import {recordRead} from './read-times.mjs';
-const MACHINE_BODY_LIMIT=2_000_000; // biometric machine uploads (attendance-direct.mjs)
 /* Answers of 1 KB or more are sent compressed when the caller accepts it (owner, 28 Nov 2026). A month of a site's
    attendance is about 3 MB of JSON and a twentieth of that compressed; on a site's slow line the size was most of the wait. */
 export const COMPRESS_FROM_BYTES=1024;
@@ -18,18 +17,10 @@ async function body(req,limit=2_000_000) {
 }
 export function createApi({ query, service, authenticate=async()=>null, allowedOrigin='https://hrpulse.cmll.in', readAadhaar=createAadhaarReader(), release='2026-10-22-modules-v1', behindAzure=Boolean(process.env.WEBSITE_SITE_NAME) }) {
   return createServer(async(req,res)=>{
-    // Biometric machines pushing straight to HR Pulse (attendance-direct.mjs): plain text, no sign-in, and plain
-    // HTTP allowed because many machines cannot do HTTPS. Everything else must arrive over HTTPS.
+    // Biometric attendance was permanently removed. Old machines receive a terminal response; no data is read.
     if(/^\/iclock\//.test(req.url||'')){
       const reply=(status,text)=>res.writeHead(status,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end(text);
-      try{
-        const url=new URL(req.url,'http://localhost');
-        if(!service?.attendanceMachine)return reply(503,'Unavailable');
-        let size=0;const chunks=[];
-        if(req.method==='POST')for await(const chunk of req){size+=chunk.length;if(size>MACHINE_BODY_LIMIT)return reply(413,'Too large');chunks.push(chunk);}
-        const out=await service.attendanceMachine(req.method,url.pathname,url.searchParams,Buffer.concat(chunks).toString('utf8'));
-        return reply(200,out.text);
-      }catch(error){console.error('biometric machine request failed',error?.message);return reply(500,'ERROR');}
+      return reply(410,'Biometric attendance has been permanently removed');
     }
     // Azure App Service overwrites X-Forwarded-Proto with "https" on every HTTPS call but sends plain-HTTP calls
     // with no such header (seen 22 Nov 2026 once "HTTPS Only" was turned off for the machines). So behind Azure
@@ -94,9 +85,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       }
       // The site bridge PC is not a Pulse user; it authenticates with its own key.
       if(attendanceRoute?.startsWith('bridge/')){
-        if(!service)throw problem('Service unavailable',503);
-        if(!['GET','POST'].includes(req.method))throw problem('Method not allowed',405);
-        return send(200,await service.attendanceBridge(req.headers['x-bridge-key'],attendanceRoute.slice('bridge/'.length),req.method,req.method==='POST'?await body(req):{}));
+        throw problem('Biometric attendance has been permanently removed',410);
       }
       // A site move made in Pulse-II with an OTP on a card corrects the Employee Master here (mis-site-move.mjs): Pulse-II's own key.
       if(path==='/api/integrations/mis/site-move'){
@@ -106,9 +95,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       }
       // Pulse-II reading the site machines' punches for its Attendance Sheet Mismatch (mis-biometric-punches.mjs): its own key, read only.
       if(path==='/api/integrations/mis/biometric-punches'){
-        if(!service?.misBiometricPunches)throw problem('Service unavailable',503);
-        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
-        return send(200,await service.misBiometricPunches(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
+        throw problem('Biometric attendance has been permanently removed',410);
       }
       // Pulse-II keeping the saved trip card days in step (mis-trip-card-days.mjs): its own key. GET lists the saved days
       // without their cards; POST …/changed marks the site-days Pulse-II changed, so the roster reads them again.
