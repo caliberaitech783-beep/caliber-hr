@@ -1,0 +1,233 @@
+/* Manual Biometric from .DAT files (owner, 28 Nov 2026): Attendance Management › Biometric Attendance › Manual Biometric.
+   HR downloads a machine's attlog .DAT by USB (named like 3_attlog.dat) and imports it here, one machine at a time.
+   The browser reads the file (src/datFile.ts) and sends its punches in batches; the server keeps every punch exactly as
+   the file holds it (to the second, with its In/Out key) in hr_dat_punches, once, however often a file is imported.
+   Attendance is calculated from those punches with the working-hours rules (attendance-register.mjs, manual: true).
+
+   GET  attendance/dat/machines?site=                      → {site, machines:[{key,machineNo,name,punches,firstPunch,lastPunch}]}
+   POST attendance/dat/machines {site,machineNo,name}       → the machine, added or renamed
+   POST attendance/dat/check {site,machineNo,from,to,ids}   → what an import would do: the machine, punches already held
+                                                             for it in those dates, and who each machine user ID is
+   POST attendance/dat/import {site,machineNo,fileName,rows,importId?,fileLines,skipped,final}
+                                                           → {importId,received,added}; up to MAX_DAT_ROWS rows per call
+   GET  attendance/dat/imports?site=                        → {imports:[…]} newest first
+   GET  attendance/dat/register?site=&from=&to=             → every person's days by the DAT final rules (dat-rules.mjs),
+                                                             plus the Unknown ID list (Rule 8) */
+import {siteAccessMessage,siteIds} from './scope.mjs';
+import {workingHoursNumber} from './working-hours.mjs';
+import {isIn,isOut,rateDays,totals} from './dat-rules.mjs';
+
+export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
+export const DAT_PUNCHES = 'hr_dat_punches';
+/** NCL's .DAT files (Jayant, Dudhichua) identify a person by A-Form No.; WCL's by the Employee ID number. */
+export const usesAForm = siteName => /^(?:jayant|dudhichua)\b/i.test(String(siteName || '').trim());
+// NCL A-Form numbers: kept directly on data, or in sources[].fields as [label,value] by older workbook imports.
+const nclAFormRows = employeeFilter => `
+ SELECT e.id AS employee_id,regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g') AS a_form
+ FROM hr_employee_master_register e
+ WHERE regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g')<>'' ${employeeFilter}
+ UNION
+ SELECT e.id AS employee_id,regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g') AS a_form
+ FROM hr_employee_master_register e
+ CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.data->'sources')='array' THEN e.data->'sources' ELSE '[]'::jsonb END) source
+ CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source->'fields')='array' THEN source->'fields' ELSE '[]'::jsonb END) field
+ WHERE jsonb_typeof(field)='array'
+  AND regexp_replace(upper(coalesce(field->>0,'')),'[^A-Z0-9]','','g') IN ('AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER')
+  AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')<>'' ${employeeFilter}`;
+const dayAfter = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Who each machine user ID is in Employee Master, with the WORKING HOURS column as written (Rule 7: nothing inferred).
+    matches: 0 not found, 1 found, 2+ on more than one line (shown as unknown: the system does not choose). */
+export async function matchIds(db, site, ids) {
+  if (!ids.length) return new Map();
+  const aForm = usesAForm(site.name);
+  const {rows} = await db.query(aForm
+    ? `WITH f AS (${nclAFormRows('AND e.site_id=$2')}) SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,
+        coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,
+        count(e.id) OVER (PARTITION BY x.id) AS matches
+       FROM unnest($1::text[]) AS x(id) LEFT JOIN f ON f.a_form=regexp_replace(upper(x.id),'[^A-Z0-9]','','g')
+       LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`
+    : `SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
+        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,count(e.id) OVER (PARTITION BY x.id) AS matches
+       FROM unnest($1::text[]) AS x(id)
+       LEFT JOIN hr_employee_master_register e ON hr_employee_number(e.data->>'employeeId')=hr_employee_number(x.id) AND hr_employee_number(x.id)<>''`,
+    aForm ? [ids, site.id] : [ids]);
+  const byId = new Map();
+  for (const r of rows) if (!byId.has(r.biometric_id)) byId.set(r.biometric_id, {biometricId: r.biometric_id, employeeId: r.employee_id ? String(r.employee_id) : '',
+    employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', workingHours: r.working_hours || '',
+    matches: r.employee_id ? Number(r.matches) || 1 : 0});
+  return byId;
+}
+const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
+const DAY = /^\d{4}-\d{2}-\d{2}$/, STAMP = /^(\d{4}-\d{2}-\d{2}) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
+const ID = /^[A-Za-z0-9_.-]{1,24}$/, CODE = /^\d{0,3}$/;
+export const validDay = value => typeof value === 'string' && DAY.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+const clean = (value, max = 80) => String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** The machine no. (Device ID) set on the machine: 1 to 999. */
+export function machineNumber(value) {
+  const no = Number(String(value ?? '').trim());
+  if (!Number.isInteger(no) || no < 1 || no > 999) fail('Machine no. is the Device ID on the machine: a number from 1 to 999.');
+  return no;
+}
+export const machineKey = (siteId, no) => `${siteId}:${no}`;
+
+/** One punch as the browser sends it, checked again here: machine user ID, time to the second, verify and In/Out codes. */
+export function cleanPunch(row, index) {
+  const biometricId = String(row?.biometricId ?? '').trim(), punchedAt = String(row?.punchedAt ?? ''), verify = String(row?.verify ?? ''), punchType = String(row?.punchType ?? '');
+  const at = STAMP.exec(punchedAt);
+  if (!ID.test(biometricId)) fail(`Punch ${index + 1}: invalid machine user ID.`);
+  if (!at || !validDay(at[1])) fail(`Punch ${index + 1}: the time must be YYYY-MM-DD HH:MM:SS.`);
+  if (!CODE.test(verify)) fail(`Punch ${index + 1}: invalid verify code.`);
+  if (!isIn(punchType) && !isOut(punchType)) fail(`Punch ${index + 1}: the key must be 0 or 4 (In), 1 or 5 (Out).`);
+  return {biometricId, punchedAt, verify, punchType};
+}
+
+export function createDatImport(pool, {today}) {
+  const tx = async fn => { const db = await pool.connect(); try { await db.query('BEGIN'); const out = await fn(db); await db.query('COMMIT'); return out; } catch (e) { await db.query('ROLLBACK'); throw e; } finally { db.release(); } };
+  const audit = (db, actor, action, detail) => db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'attendance',NULL,$3)", [actor, action, detail]);
+
+  /** The site by its name, inside the login's sites. */
+  async function findSite(db, name, profile) {
+    const siteName = clean(name, 200);
+    if (!siteName) fail('Choose a site.');
+    const sites = await siteIds(db, profile);
+    const site = (await db.query(`SELECT id,name,data->>'siteType' AS site_type FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED')
+      AND lower(regexp_replace(btrim(name),'[[:space:]]+',' ','g'))=lower(regexp_replace(btrim($1),'[[:space:]]+',' ','g'))
+      AND ($2::uuid[] IS NULL OR id=ANY($2::uuid[])) ORDER BY name LIMIT 1`, [siteName, sites])).rows[0];
+    if (!site) fail(siteAccessMessage(profile), 403);
+    return {id: site.id, name: site.name, siteType: site.site_type || ''};
+  }
+  const machineRow = m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '', punches: Number(m.punches) || 0,
+    firstPunch: m.first_punch || '', lastPunch: m.last_punch || ''});
+  const MACHINES = `SELECT d.machine_key,d.machine_no,d.name,count(p.id)::int AS punches,
+      to_char(min(p.punched_at),'YYYY-MM-DD HH24:MI') AS first_punch,to_char(max(p.punched_at),'YYYY-MM-DD HH24:MI') AS last_punch
+     FROM hr_dat_machines d LEFT JOIN ${DAT_PUNCHES} p ON p.device_serial=d.machine_key
+     WHERE d.site_id=$1 GROUP BY d.machine_key,d.machine_no,d.name ORDER BY d.machine_no`;
+  /** The machine, added the first time a file of it is imported; a name typed later renames it. */
+  async function ensureMachine(db, site, no, name, actor) {
+    const key = machineKey(site.id, no), typed = clean(name);
+    const row = (await db.query(`INSERT INTO hr_dat_machines(machine_key,site_id,machine_no,name,created_by) VALUES($1,$2,$3,$4,$5)
+      ON CONFLICT(machine_key) DO UPDATE SET name=CASE WHEN $4<>'' THEN $4 ELSE hr_dat_machines.name END
+      RETURNING machine_key,machine_no,name,(xmax=0) AS added`, [key, site.id, no, typed, actor])).rows[0];
+    if (row.added) await audit(db, actor, 'ADD_DAT_MACHINE', {site: site.name, machineNo: no, name: typed});
+    return row;
+  }
+
+  return async function datImport(profile, route, method, input, params) {
+    if (route === 'dat/machines' && method === 'GET') {
+      const site = await findSite(pool, params.get('site'), profile);
+      return {site: site.name, machines: (await pool.query(MACHINES, [site.id])).rows.map(machineRow)};
+    }
+    if (route === 'dat/machines' && method === 'POST') {
+      const no = machineNumber(input?.machineNo);
+      return tx(async db => {
+        const site = await findSite(db, input?.site, profile);
+        const row = await ensureMachine(db, site, no, input?.name, profile.actor);
+        return {key: row.machine_key, machineNo: Number(row.machine_no), name: row.name || ''};
+      });
+    }
+    if (route === 'dat/check' && method === 'POST') {
+      const no = machineNumber(input?.machineNo), from = input?.from, to = input?.to, ids = input?.ids;
+      if (!validDay(from) || !validDay(to) || to < from) fail('The file has no valid dates.');
+      if (!Array.isArray(ids) || ids.length > MAX_DAT_IDS) fail(`A file can hold up to ${MAX_DAT_IDS} machine user IDs.`);
+      const site = await findSite(pool, input?.site, profile), key = machineKey(site.id, no);
+      const wanted = [...new Set(ids.map(id => String(id ?? '').trim()))].filter(id => ID.test(id));
+      const machine = (await pool.query('SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE machine_key=$1', [key])).rows[0];
+      const held = (await pool.query(`SELECT count(*)::int AS n FROM ${DAT_PUNCHES} WHERE device_serial=$1 AND punched_at>=$2::date AND punched_at<$3::date+1`, [key, from, to])).rows[0]?.n || 0;
+      const byId = await matchIds(pool, site, wanted), aForm = usesAForm(site.name);
+      return {site: site.name, matchBy: aForm ? 'A-Form No.' : 'Employee ID',
+        machine: machine ? {key, machineNo: no, name: machine.name || '', exists: true} : {key, machineNo: no, name: '', exists: false},
+        alreadyHeld: held, people: wanted.map(id => { const m = byId.get(id); return m ? {biometricId: id, employeeCode: m.employeeCode, name: m.name, designation: m.designation, department: m.department, workingHours: m.workingHours, matches: m.matches}
+          : {biometricId: id, employeeCode: '', name: '', designation: '', department: '', workingHours: '', matches: 0}; })};
+    }
+    if (route === 'dat/import' && method === 'POST') {
+      const no = machineNumber(input?.machineNo), rows = input?.rows;
+      const fileName = clean(input?.fileName, 200);
+      if (!fileName) fail('The file name is missing.');
+      if (!Array.isArray(rows) || rows.length > MAX_DAT_ROWS) fail(`Send 0–${MAX_DAT_ROWS} punches at a time.`);
+      const punches = rows.map(cleanPunch);
+      const importId = input?.importId == null ? null : Number(input.importId);
+      if (importId !== null && !Number.isSafeInteger(importId)) fail('Invalid import.');
+      return tx(async db => {
+        const site = await findSite(db, input?.site, profile), key = machineKey(site.id, no);
+        let id = importId;
+        if (id === null) {
+          await ensureMachine(db, site, no, input?.machineName, profile.actor);
+          id = (await db.query(`INSERT INTO hr_dat_imports(machine_key,site_id,site_name,file_name,file_lines,skipped_lines,imported_by)
+            VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [key, site.id, site.name, fileName, Math.max(0, Number(input?.fileLines) || 0), Math.max(0, Number(input?.skipped) || 0), profile.actor])).rows[0].id;
+        } else {
+          const own = (await db.query('SELECT 1 FROM hr_dat_imports WHERE id=$1 AND machine_key=$2 AND imported_by=$3 AND NOT finished', [id, key, profile.actor])).rowCount;
+          if (!own) fail('This import is finished or belongs to another machine. Start the import again.', 409);
+        }
+        const added = punches.length ? (await db.query(`INSERT INTO ${DAT_PUNCHES}(device_serial,biometric_id,punched_at,verify,punch_type,import_id)
+          SELECT $1,x.b,x.t::timestamp,x.v,x.p,$6 FROM unnest($2::text[],$3::text[],$4::text[],$5::text[]) AS x(b,t,v,p)
+          ON CONFLICT(device_serial,biometric_id,punched_at) DO NOTHING`,
+          [key, punches.map(p => p.biometricId), punches.map(p => p.punchedAt), punches.map(p => p.verify), punches.map(p => p.punchType), id])).rowCount : 0;
+        const days = punches.map(p => p.punchedAt.slice(0, 10)).sort();
+        await db.query(`UPDATE hr_dat_imports SET received=received+$2,added=added+$3,
+          from_day=least(from_day,$4::date),to_day=greatest(to_day,$5::date),finished=$6 WHERE id=$1`,
+          [id, punches.length, added, days[0] || null, days.at(-1) || null, input?.final === true]);
+        if (input?.final === true) {
+          const done = (await db.query('SELECT received,added,from_day,to_day FROM hr_dat_imports WHERE id=$1', [id])).rows[0];
+          await audit(db, profile.actor, 'IMPORT_DAT_FILE', {site: site.name, machineNo: no, fileName, received: done.received, added: done.added});
+        }
+        return {importId: String(id), received: punches.length, added};
+      });
+    }
+    if (route === 'dat/imports' && method === 'GET') {
+      const site = await findSite(pool, params.get('site'), profile);
+      const {rows} = await pool.query(`SELECT i.id,i.file_name,i.file_lines,i.skipped_lines,i.received,i.added,to_char(i.from_day,'YYYY-MM-DD') AS from_day,
+          to_char(i.to_day,'YYYY-MM-DD') AS to_day,i.imported_by,i.imported_at,i.finished,m.machine_no,m.name
+         FROM hr_dat_imports i JOIN hr_dat_machines m ON m.machine_key=i.machine_key
+         WHERE i.site_id=$1 ORDER BY i.imported_at DESC LIMIT 200`, [site.id]);
+      return {site: site.name, imports: rows.map(r => ({id: String(r.id), fileName: r.file_name, machineNo: Number(r.machine_no), machineName: r.name || '',
+        fileLines: r.file_lines, skipped: r.skipped_lines, received: r.received, added: r.added, from: r.from_day || '', to: r.to_day || '',
+        importedBy: r.imported_by, importedAt: r.imported_at, finished: r.finished}))};
+    }
+    if (route === 'dat/register' && method === 'GET') {
+      const from = params.get('from'), to = params.get('to');
+      if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
+      if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > MAX_DAT_DAYS) fail(`Choose up to ${MAX_DAT_DAYS} days.`);
+      const site = await findSite(pool, params.get('site'), profile);
+      return datRegister(pool, site, from, to);
+    }
+    fail('Not found', 404);
+  };
+}
+
+/** The site's days from the imported punches, by the final rules. The punches are read from the day before the first date
+    to the day after the last, so a night duty on the edge of the range pairs (Rule 2) and is counted on its In date only. */
+export async function datRegister(db, site, from, to) {
+  const dates = []; for (let d = from; d <= to; d = dayAfter(d, 1)) dates.push(d);
+  const machines = (await db.query('SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE site_id=$1 ORDER BY machine_no', [site.id])).rows;
+  const label = new Map(machines.map(m => [m.machine_key, m.name ? `${m.machine_no} · ${m.name}` : `Machine ${m.machine_no}`]));
+  const keys = machines.map(m => m.machine_key);
+  const punches = keys.length ? (await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
+     FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 ORDER BY biometric_id,punched_at`, [keys, from, to])).rows : [];
+  // Rule 6: the dates on which each machine has any punch at all.
+  const machineDays = new Map();
+  for (const p of punches) { const set = machineDays.get(p.device_serial) || new Set(); set.add(p.at.slice(0, 10)); machineDays.set(p.device_serial, set); }
+  const byId = new Map();
+  for (const p of punches) { const list = byId.get(p.biometric_id) || []; list.push({at: p.at, key: p.punch_type, machine: label.get(p.device_serial) || p.device_serial, device: p.device_serial}); byId.set(p.biometric_id, list); }
+  // Only IDs that punched inside the dates are listed (a punch read only for pairing on the edge days does not list anyone).
+  const ids = [...byId].filter(([, list]) => list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to)).map(([id]) => id);
+  const who = await matchIds(db, site, ids);
+  const people = [], unknown = [];
+  for (const id of ids) {
+    const list = byId.get(id), m = who.get(id), inRange = list.filter(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to).length;
+    // Rule 8: not in Employee Master (or on two lines of it): listed apart with the punch count, no status.
+    if (!m || m.matches !== 1) { unknown.push({biometricId: id, punches: inRange, reason: m?.matches > 1 ? 'On more than one Employee Master line' : 'Not in Employee Master',
+      machines: [...new Set(list.map(p => p.machine))]}); continue; }
+    const used = new Set(list.map(p => p.device)), days = new Set();
+    for (const key of used) for (const d of machineDays.get(key) || []) days.add(d);
+    const wh = workingHoursNumber(m.workingHours);
+    const rated = rateDays({punches: list, dates, wh, machineDays: days});
+    people.push({id: m.employeeId, biometricId: id, code: m.employeeCode, name: m.name, designation: m.designation, department: m.department,
+      workingHours: wh, machines: [...new Set(list.map(p => p.machine))], days: rated, totals: totals(rated)});
+  }
+  people.sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
+  unknown.sort((a, b) => a.biometricId.localeCompare(b.biometricId, undefined, {numeric: true}));
+  return {site: site.name, from, to, dates, machines: machines.map(m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '',
+    days: [...(machineDays.get(m.machine_key) || [])].filter(d => d >= from && d <= to).sort()})), people, unknown};
+}

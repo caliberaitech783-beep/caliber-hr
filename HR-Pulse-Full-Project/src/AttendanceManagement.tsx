@@ -13,6 +13,7 @@ import type {BridgePc} from './BridgePcs';
 import {AttendanceRosterPage} from './AttendanceRoster';
 import AttendancePolicySettings,{usePolicy} from './AttendancePolicy';
 import HRCalendar from './HRCalendar';
+import ManualBiometric from './ManualBiometric';
 import {LeaveRequests} from './LeaveMaster';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
 import './attendance.css';
@@ -89,6 +90,8 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
    {REGULARIZATION_TABS.map(tab=><button key={tab} type="button" role="tab" aria-selected={current===tab} className={current===tab?'selected':''} onClick={()=>open(tab)}>{TAB_LABEL[tab]||tab}</button>)}
   </div>}
   {current==='Trip card and logbook'&&<MisAttendance grant={grant} policy={policy}/>}
+  {/* Biometric Attendance (owner, 28 Nov 2026): Manual Biometric, imported from each machine's .DAT file. */}
+  {current==='Biometric Attendance'&&<><div className="module-tabs attendance-reg-tabs" role="tablist" aria-label="Biometric Attendance"><button type="button" role="tab" aria-selected="true" className="selected">Manual Biometric</button></div><ManualBiometric grant={grant}/></>}
   {current==='Late come / early going'&&<PunctualitySummary grant={grant} initialMonth={indiaToday().slice(0,7)}/>}
   {current==='OD (on duty)'&&<LeaveRequests grant={grant} focus="od" odModule={config.outDutyRequests} actor={actor} canApprove={canApprove} notice={notice}/>}
   {current==='Miss punch'&&<AttendanceRegister grant={grant} mode="miss"/>}

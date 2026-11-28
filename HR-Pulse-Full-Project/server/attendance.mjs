@@ -15,6 +15,7 @@ import {createDirectMachines} from './attendance-direct.mjs';
 import {loadHrCalendar,loadRegister,loadSiteRegister,readPolicy,savePolicy} from './attendance-register.mjs';
 import {recentReads} from './read-times.mjs';
 import {removeMachine} from './machine-delete.mjs';
+import {createDatImport} from './dat-import.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const uuid=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value||'');
@@ -113,6 +114,8 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
  const misAttendance=createMisAttendance(pool);
  const bridges=createBridges(pool);
  const tripCards=createTripCardStore(pool);
+ // Manual Biometric from .DAT files (dat-import.mjs, owner 28 Nov 2026).
+ const datImport=createDatImport(pool,{today:indiaDay});
  const biometricDays=createBiometricDayStore(pool,{load:(site,from,to)=>loadSiteRegister(pool,site,from,to,indiaDay()),today:indiaDay,siteKey:attendanceSiteKey});
  const tx=async fn=>{const db=await pool.connect();try{await db.query('BEGIN');const out=await fn(db);await db.query('COMMIT');return out;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}};
  const audit=(db,actor,action,detail)=>db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'attendance',NULL,$3)",[actor,action,detail]);
@@ -178,6 +181,7 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
   permit(profile);
   if(route==='mis'||route.startsWith('mis/'))return misAttendance(profile,grant,route,method,input,params);
   if(route==='trip-cards')return tripCards(profile,method,input,params);
+  if(route.startsWith('dat/'))return datImport(profile,route,method,input,params);
   const retainedRoutes=new Set(['policy','punctuality','register']);
   if(!retainedRoutes.has(route))fail('Biometric attendance has been permanently removed',410);
   const fetchId=route.match(/^fetch\/([0-9a-fA-F-]{36})$/)?.[1];
