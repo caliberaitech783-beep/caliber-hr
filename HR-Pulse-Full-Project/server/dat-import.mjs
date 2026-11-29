@@ -71,7 +71,10 @@ const clean = (value, max = 80) => String(value ?? '').replace(/[\u0000-\u001f]/
 
 /** Site Master may call the same mine OB or OC. Parentheses and spacing are presentation-only. */
 export const datSiteKey = value => clean(value, 200).toLowerCase().replace(/[()]/g, ' ')
-  .replace(/\b(?:ob|oc)\b/g, 'oc').replace(/\s+/g, ' ').trim();
+  .replace(/\bgouri\b/g, 'gauri').replace(/\bpouni\b/g, 'pauni')
+  .replace(/\b(?:ob|oc)\b/g, 'oc').replace(/\s+/g, ' ').trim()
+  .replace(/^dh?optala oc(?: 2nd)?$/, 'wcl-dhoptala')
+  .replace(/^gauri pauni oc(?: 2nd)?$/, 'wcl-gauri');
 const datSiteBaseKey = value => datSiteKey(value).replace(/\s+2nd$/, '');
 
 /** Resolve an imported site label without guessing when more than one active Site Master row could match it. */
@@ -79,6 +82,8 @@ export function resolveDatSite(sites, value) {
   const typed = clean(value, 200), raw = typed.toLowerCase();
   const exact = sites.find(site => clean(site?.name, 200).toLowerCase() === raw);
   if (exact) return exact;
+  const coded = sites.filter(site => datSiteKey(site?.code) === datSiteKey(typed));
+  if (coded.length === 1) return coded[0];
   const keyed = sites.filter(site => datSiteKey(site?.name) === datSiteKey(typed));
   if (keyed.length === 1) return keyed[0];
   if (keyed.length > 1) return null;
@@ -117,7 +122,7 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
       AND lower(regexp_replace(btrim(name),'[[:space:]]+',' ','g'))=lower(regexp_replace(btrim($1),'[[:space:]]+',' ','g'))
       ORDER BY name LIMIT 1`, [siteName])).rows[0];
     if (!site) {
-      const activeSites = (await db.query(`SELECT id,name,data->>'siteType' AS site_type FROM hr_records
+      const activeSites = (await db.query(`SELECT id,code,name,data->>'siteType' AS site_type FROM hr_records
         WHERE kind='sites' AND status IN ('ACTIVE','APPROVED') ORDER BY name`)).rows;
       site = resolveDatSite(activeSites, siteName);
     }

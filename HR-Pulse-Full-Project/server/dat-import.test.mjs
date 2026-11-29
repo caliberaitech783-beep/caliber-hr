@@ -78,9 +78,11 @@ test('machine no. and punches are checked again on the server', () => {
 });
 
 test('DAT site aliases treat OB and OC as the same mine and optional 2nd wording as presentation', async () => {
-  assert.equal(datSiteKey(' Dhoptala OB (2nd) '), 'dhoptala oc 2nd');
+  assert.equal(datSiteKey(' Dhoptala OB (2nd) '), 'wcl-dhoptala');
   assert.equal(resolveDatSite([DHOPTALA], 'Dhoptala OB 2nd'), DHOPTALA);
   assert.equal(resolveDatSite([GAURI], 'Gauri Pauni OB 2nd'), GAURI);
+  const canonicalGauri = {id: 'canonical', code: 'WCL-GAURI', name: 'Gauri Pauni OC'};
+  assert.equal(resolveDatSite([canonicalGauri, {id: 'duplicate', name: 'Gouri Pouni OC (2nd)'}], 'Gauri Pauni OB 2nd'), canonicalGauri);
   assert.equal(resolveDatSite([{id: 'x', name: 'Sasti OC East'}], 'Sasti OB East').id, 'x');
   assert.equal(resolveDatSite([{id: 'a', name: 'Mine OC'}, {id: 'b', name: 'Mine OC (2nd)'}], 'Mine OB').id, 'a');
   assert.equal(resolveDatSite([{id: 'a', name: 'Mine OC (2nd)'}, {id: 'b', name: 'Mine OB (2nd)'}], 'Mine OC 2nd'), null);
