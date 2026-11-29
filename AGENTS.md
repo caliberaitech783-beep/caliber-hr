@@ -1,3 +1,12 @@
+# Employee Master query fixes must survive deployment
+
+Owner, 29 November 2026: Employee Master again showed the generic request error after a later API deployment restored the old query. The earlier live-only repair had not been committed.
+
+- Keep the query fix and its database setup in source control. The register page, count and sites share one read; workbook source details are fetched after pagination. Joined employees are deduplicated through the maintained normalized-number partial index.
+- `server/employee-register-setup.mjs` ensures the immutable visibility predicate and valid index exist on startup, repairs interrupted concurrent builds, and then executes the real Employee Master page query under the normal API timeout. Readiness exposes only its status/timing. The API deployment must verify this readiness check, not just liveness.
+- Predicate semantics changes require rebuilding the associated partial index. Never replace a function used in an index and assume existing index entries have been recalculated.
+- Preserve `server/request-employees.mjs` and its service/scope integration: Leave and OD search the imported register as well as joined employees, retaining employee IDs and site rights without copying employee records.
+
 # Employee ID smart search in Leave and OD
 
 Owner, 29 November 2026: the Employee ID fields in Apply Leave and Apply OD must use smart search and be live.

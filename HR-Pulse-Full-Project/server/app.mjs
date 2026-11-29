@@ -15,7 +15,7 @@ async function body(req,limit=2_000_000) {
   try { const value=JSON.parse(Buffer.concat(chunks).toString()); if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(); return value; }
   catch { throw problem('A valid JSON object is required'); }
 }
-export function createApi({ query, service, authenticate=async()=>null, allowedOrigin='https://hrpulse.cmll.in', readAadhaar=createAadhaarReader(), release='2026-10-22-modules-v1', behindAzure=Boolean(process.env.WEBSITE_SITE_NAME) }) {
+export function createApi({ query, service, authenticate=async()=>null, allowedOrigin='https://hrpulse.cmll.in', readAadhaar=createAadhaarReader(), release='2026-10-22-modules-v1', startupChecks, behindAzure=Boolean(process.env.WEBSITE_SITE_NAME) }) {
   return createServer(async(req,res)=>{
     // Biometric attendance was permanently removed. Old machines receive a terminal response; no data is read.
     if(/^\/iclock\//.test(req.url||'')){
@@ -64,7 +64,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(['/api/health','/api/ready'].includes(path)){
         if(req.method!=='GET'){res.setHeader('Allow','GET');return send(405,{error:'Method not allowed'});}
         if(path==='/api/health')return send(200,{status:'ok',service:'hr-api',release});
-        try{await query('SELECT 1');return send(200,{status:'ready',database:'connected'});}
+        try{await query('SELECT 1');return send(200,{status:'ready',database:'connected',...(startupChecks?{checks:startupChecks}:{})});}
         catch{return send(503,{status:'unavailable',database:'unavailable'});}
       }
       if(path==='/api/telegram/webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req)));

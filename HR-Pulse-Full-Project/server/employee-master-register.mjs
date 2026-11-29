@@ -1,3 +1,4 @@
+import {employeeRegisterPage} from './employee-register-page.mjs';
 import { randomUUID } from 'node:crypto';
 import { grantedMenus } from './modules.mjs';
 import { siteIds } from './scope.mjs';
@@ -8,23 +9,7 @@ const kind = 'employeeMasterRegister';
 const pageSize = 50;
 // Keep the imported source rows while hiding unused formulas and entries
 // sourced solely from workbook tabs excluded from the register.
-export const isEmployeeEntry = `NOT (
-  site_code='NCL-DUDE' AND name='0'
-  AND COALESCE(data->>'employeeId','')=''
-  AND COALESCE(data->>'department','')='0'
-  AND COALESCE(data->>'designation','')='0'
-  AND COALESCE(data->>'contact','')='0'
-  AND COALESCE(jsonb_array_length(data->'sources'),0)=1
-  AND COALESCE(data->'sources'->0->>'label','') ~ '^DUDHICHUA EAST OB / SOFTWARE DATA / row (121[2-9]|12[2-7][0-9]|128[0-2])$'
-) AND NOT EXISTS (
-  SELECT 1 FROM jsonb_array_elements(data->'sources') AS source
-  HAVING bool_and(COALESCE(source->>'label','') ~ '^DUDHICHUA EAST OB / (LEFT EMPLOYEE|NOC DATA|Sheet6 [(]2[)]) / row [0-9]+$')
-) AND NOT (
-  site_code='WCL-GAURI' AND EXISTS (
-    SELECT 1 FROM jsonb_array_elements(data->'sources') AS source
-    HAVING bool_and(COALESCE(source->>'label','') ~ '^GOURI POUNI OB 2ND / Joining Form / row [0-9]+$')
-  )
-)`;
+export const isEmployeeEntry = `hr_employee_register_visible(site_code,name,data)`;
 const siteNames = {
   'NCL-DUDE': 'Dudhichua OB East',
   'NCL-DUDW': 'Dudhichua OB West',
@@ -161,12 +146,15 @@ const joinedFrom = `FROM hr_records e
   LEFT JOIN hr_records dep ON dep.kind='departments' AND dep.id::text=e.data->>'departmentId'
   LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
   WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE')`;
-// The numbers the imported lines hold, read once, so that the joined employees are set against them in one pass.
-const heldNumbers = `held AS MATERIALIZED (SELECT DISTINCT n FROM (
-    SELECT ${numberSql("data->>'employeeId'")} AS n FROM hr_employee_master_register WHERE ${isEmployeeEntry}) numbers WHERE n<>'')`;
-const notOnRegister = `NOT EXISTS (SELECT 1 FROM held WHERE held.n=${numberSql('e.code')})`;
-export const registerLines = withJoined => `WITH ${withJoined?heldNumbers+', ':''}lines AS (
-  SELECT id,site_id,site_name,site_code,name,data,'register' AS source FROM hr_employee_master_register WHERE ${isEmployeeEntry}${withJoined?`
+// At most a few joining employees need this check. Probe the maintained partial
+// index by normalized number instead of normalizing every imported line on every page.
+const notOnRegister = `NOT EXISTS (SELECT 1 FROM hr_employee_master_register
+  WHERE ${isEmployeeEntry} AND ${numberSql("data->>'employeeId'")}=${numberSql('e.code')}
+    AND ${numberSql('e.code')}<>'')`;
+export const registerLines = (withJoined,compact=false) => `WITH imported AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
+  SELECT id,site_id,site_name,site_code,name,${compact?"data-'sources'":"data"} AS data FROM hr_employee_master_register WHERE ${isEmployeeEntry}
+), lines AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
+  SELECT id,site_id,site_name,site_code,name,data,'register' AS source FROM imported${withJoined?`
   UNION ALL
   SELECT e.id,s.id,COALESCE(s.name,''),COALESCE(s.code,''),e.name,${joinedData},'joining' ${joinedFrom} AND ${notOnRegister}`:''})`;
 
@@ -179,7 +167,7 @@ export function createEmployeeMasterRegister(pool) {
       const site = params.get('site') || '';
       const values = [scope, site, search];
       // joined=0: the imported lines only. The register's own Excel import asks this way, to see what it already holds.
-      const lines = registerLines(params.get('joined') !== '0');
+      const lines = registerLines(params.get('joined') !== '0',params.get('export') !== '1');
       const filter = `($1::uuid[] IS NULL OR site_id=ANY($1))
         AND ($2='' OR site_code=$2)
         AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',data->>'department',data->>'designation')),lower($3))>0)`;
@@ -194,12 +182,9 @@ export function createEmployeeMasterRegister(pool) {
       if (params.get('export') === '1') {
         return {complete:true,rows:formatRows(await pool.query(selectRows,values))};
       }
-      const [count, listing, sites] = await Promise.all([
-        pool.query(`${lines} SELECT count(*) AS total FROM lines WHERE ${filter}`, values),
-        pool.query(`${selectRows} LIMIT ${pageSize} OFFSET $4`, [...values,(page-1)*pageSize]),
-        pool.query(`${lines} SELECT DISTINCT site_code, site_name, source FROM lines
-          WHERE ($1::uuid[] IS NULL OR site_id=ANY($1)) AND site_code<>''`, [scope]),
-      ]);
+      const [count, listing, sites] = await employeeRegisterPage(pool, {
+        lines,scope,site,search,page,pageSize,
+      });
       // One entry per site: the register's own name of a site first, then a site only joined employees are at.
       const siteList = new Map();
       for (const row of [...sites.rows].sort((a,b)=>String(b.source).localeCompare(String(a.source)))) {
