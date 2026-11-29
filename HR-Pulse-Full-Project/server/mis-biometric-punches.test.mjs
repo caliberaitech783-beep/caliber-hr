@@ -2,7 +2,7 @@
 // The people, numbers and punches are made up.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createMisBiometricPunches,readPunchRange,personFeed,MIS_PUNCH_MAX_DAYS,MIS_DAT_MACHINES_SQL,MIS_DAT_PUNCHES_SQL,MIS_DAT_CORRECTIONS_SQL,MIS_DAT_EXCEPTIONS_SQL,
+import {createMisBiometricPunches,readPunchRange,personFeed,MIS_PUNCH_MAX_DAYS,MIS_PUNCH_READ_DAYS,MIS_DAT_MACHINES_SQL,MIS_DAT_PUNCHES_SQL,MIS_DAT_CORRECTIONS_SQL,MIS_DAT_EXCEPTIONS_SQL,
  EXCEPTION_REASON,LONG_DUTY_REASON,OWN_DUTY_REASON,RULE_BY} from './mis-biometric-punches.mjs';
 import {createApi} from './app.mjs';
 
@@ -15,13 +15,18 @@ const MASTER={'17817':line('CMLL17817'),'2050':line('CMLL2050','9'),AF019:line('
 const day=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*86_400_000).toISOString().slice(0,10);
 
 /** A stand-in database: the DAT machines and punches, HR's corrections, the exception list and Employee Master. */
-function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],master=MASTER,missing=[]}={}){
+function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],master=MASTER,missing=[],limitDays=5}={}){
  const asked=[];
  const gone=name=>{if(missing.includes(name))throw Object.assign(Error(`relation "${name}" does not exist`),{code:'42P01'});};
  return {asked,async query(sql,params=[]){
   asked.push({sql,params});
   if(sql===MIS_DAT_MACHINES_SQL)return {rows:machines};
-  if(sql===MIS_DAT_PUNCHES_SQL){const [keys,from,to]=params;return {rows:punches.filter(p=>keys.includes(p.device_serial)&&p.at.slice(0,10)>=day(from,-2)&&p.at.slice(0,10)<=day(to,2))};}
+  if(sql===MIS_DAT_PUNCHES_SQL){
+   const [keys,from,to]=params;
+   // PostgreSQL ends a statement that runs past the pool's 5 seconds. Live, a month of every site in one statement did.
+   if((Date.parse(to)-Date.parse(from))/86_400_000>=limitDays)throw Object.assign(Error('canceling statement due to statement timeout'),{code:'57014'});
+   return {rows:punches.filter(p=>keys.includes(p.device_serial)&&p.at.slice(0,10)>=from&&p.at.slice(0,10)<=to)};
+  }
   if(sql===MIS_DAT_CORRECTIONS_SQL){gone('hr_dat_corrections');return {rows:corrections.filter(c=>c.day>=params[0]&&c.day<=params[1])};}
   if(sql===MIS_DAT_EXCEPTIONS_SQL){gone('hr_biometric_exceptions');return {rows:exceptions.filter(x=>x.from_date<=params[1]&&(!x.to_date||x.to_date>=params[0]))};}
   // matchIds (dat-import.mjs): who each machine user ID is in Employee Master.
@@ -127,10 +132,26 @@ test('the date range is checked, and only the days asked for are sent',async()=>
   punch(SASTI,'17817','2026-11-05 08:00:00','0'),punch(SASTI,'17817','2026-11-05 20:00:00','1')]});
  const answer=await ask(pool,'2026-11-03','2026-11-04');
  assert.deepEqual(answer.punches.map(p=>p[2]),['2026-11-03 08:00','2026-11-03 20:00','2026-11-04 08:00','2026-11-04 20:00']);
- // Read with the site's own index: the machines first, then their punches of the dates (two days either side are read for pairing).
- assert.deepEqual(pool.asked.find(a=>a.sql===MIS_DAT_PUNCHES_SQL).params,[[`${SASTI.id}:1`],'2026-11-03','2026-11-04']);
- assert.match(MIS_DAT_PUNCHES_SQL,/device_serial=ANY\(\$1::text\[\]\) AND punched_at>=\$2::date-2 AND punched_at<\$3::date\+3/);
+ // Read with the site's own index: the machines first, then their punches, two days either side of the dates for pairing.
+ assert.deepEqual(pool.asked.filter(a=>a.sql===MIS_DAT_PUNCHES_SQL).map(a=>a.params),[[[`${SASTI.id}:1`],'2026-11-01','2026-11-05'],[[`${SASTI.id}:1`],'2026-11-06','2026-11-06']]);
  await assert.rejects(ask(fakePool(),'2026-11-01','2026-12-05'),e=>e.status===400);
+});
+
+// Live, 29 Nov 2026, minutes after the release: Pulse-II's day-by-day asks worked, but its roster's whole month got
+// "500: Unable to complete the request". HR Pulse's database pool ends a statement after 5 seconds, and one statement
+// for a month of every site's punches ran past it.
+test('a month of every site is read in pieces of a few days, never in one statement',async()=>{
+ const punches=[];
+ for(let d='2026-11-01';d<='2026-11-30';d=day(d,1))punches.push(punch(SASTI,'17817',d+' 08:00:00','0'),punch(SASTI,'17817',d+' 20:00:00','1'));
+ const pool=fakePool({punches});
+ const answer=await ask(pool,'2026-10-31','2026-11-29');
+ assert.equal(answer.punches.length,58,'29 duties of 1 to 29 Nov');
+ assert.deepEqual(pool.asked.filter(a=>a.sql===MIS_DAT_PUNCHES_SQL).map(a=>a.params.slice(1)),
+  [['2026-10-29','2026-11-02'],['2026-11-03','2026-11-07'],['2026-11-08','2026-11-12'],['2026-11-13','2026-11-17'],['2026-11-18','2026-11-22'],['2026-11-23','2026-11-27'],['2026-11-28','2026-12-01']]);
+ assert.equal(MIS_PUNCH_READ_DAYS,5);
+ assert.match(MIS_DAT_PUNCHES_SQL,/device_serial=ANY\(\$1::text\[\]\) AND punched_at>=\$2::date AND punched_at<\$3::date\+1/);
+ // A statement that is still ended is said as "try again in a moment" (503), not as a fault of the request.
+ await assert.rejects(ask(fakePool({punches,limitDays:2}),'2026-11-03','2026-11-04'),e=>e.status===503&&/busy/.test(e.message));
 });
 
 test('a night duty across two dates is one day on the date of its In',async()=>{
@@ -297,7 +318,7 @@ test('the read is kept light: one read for the same dates within a minute, a ref
  const rows=[punch(SASTI,'17817','2026-11-03 08:00:00','0'),punch(SASTI,'17817','2026-11-03 20:00:00','1'),punch(SASTI,'2050','2026-11-03 09:00:00','0')];
  let clock=1_000_000;
  const pool=fakePool({punches:rows}),api=feed(pool,{now:()=>clock});
- const reads=()=>pool.asked.filter(a=>a.sql===MIS_DAT_PUNCHES_SQL).length;
+ const reads=()=>pool.asked.filter(a=>a.sql===MIS_DAT_MACHINES_SQL).length;   // asked once in every read
  const [one,two]=await Promise.all([api.misBiometricPunches(KEY,{from:'2026-11-03',to:'2026-11-03'}),api.misBiometricPunches(KEY,{from:'2026-11-03',to:'2026-11-03'})]);
  assert.equal(reads(),1);assert.deepEqual(one,two);
  await api.misBiometricPunches(KEY,{from:'2026-11-02',to:'2026-11-03'});
