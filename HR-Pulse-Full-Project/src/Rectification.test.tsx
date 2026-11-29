@@ -12,20 +12,24 @@ const grant='a'.repeat(43);
 const month=new Date(Date.now()+330*60_000).toISOString().slice(0,8),D=month+'01',shown=D.split('-').reverse().join('-');
 const day=(extra:object)=>({date:D,bio:'P',tone:'',minutes:480,calc:[],punches:[],manual:'P',kind:'ok',remark:'',editable:false,locked:false,correctedBy:'',final:'P',...extra});
 const person=(key:string,name:string,designation:string,extra:object)=>({key,biometricId:key,code:'E'+key,name,designation,department:'',inExcel:true,days:[day(extra)]});
-const people=[person('1001','Employee A','Operator clerk',{}),person('1002','Employee B','Supervisor',{bio:'MP',kind:'missing',remark:'Missing punch',editable:true,final:'MP',punches:['09:00 AM In']}),
+const people=[person('1001','Employee A','Operator clerk',{}),person('1002','Employee B','Supervisor',{bio:'MP',kind:'editable',remark:'Missing punch',editable:true,final:'MP',punches:['09:00 AM In']}),
  person('1003','Employee C','Store keeper',{bio:'A',kind:'none',remark:'Marked red, no edit',final:'A'})];
 
-function server(){
- const calls:{url:string;body?:Record<string,unknown>}[]=[];let uploaded=false,locked=false;
+const DIRECTORS=[{name:'Mohit Chadda',username:'mohitchadda'},{name:'Manish Chadda',username:'manishchadda'},{name:'Rahul Chadda',username:'rahulchadda'}];
+function server({officeHr=true,list=people}:{officeHr?:boolean;list?:typeof people}={}){
+ const calls:{url:string;body?:Record<string,unknown>}[]=[];let uploaded=false,locked=false,corrected=false,pending:Record<string,unknown>|null=null;
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
   const locks=locked?[{day:D,by:'hr',at:'2026-11-29T05:00:00Z'}]:[];
   if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
   if(url.endsWith('rectification/manual')){uploaded=true;return Response.json({employees:3,days:3,duplicates:[]});}
-  if(url.endsWith('rectification/edit'))return Response.json({});
+  if(url.endsWith('rectification/otp')){pending={id:'00000000-0000-0000-0000-000000000001',from:D,to:D,count:(body!.changes as unknown[]).length,employees:1,directors:['Mohit Chadda'],requestedBy:'Damini',expires:'2026-11-29T10:45:00Z'};
+   return Response.json({id:pending.id,expires:pending.expires,count:pending.count,employees:1,sentTo:['Mohit Chadda']});}
+  if(url.endsWith('otp/verify')){if(body!.otp!=='123456')return Response.json({error:'Wrong OTP (4 attempts left).'},{status:400});corrected=true;pending=null;return Response.json({applied:1,locked:0});}
   if(url.endsWith('rectification/lock')){locked=true;return Response.json({locked:[D],employees:3});}
   if(url.includes('dat/rectification?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],locks,manualMissing:[],manual:uploaded?{fileName:'manual.xlsx',uploadedBy:'hr',uploadedAt:'2026-11-29T04:00:00Z'}:null,
-   people:uploaded?people.map(p=>({...p,days:p.days.map(d=>({...d,locked,editable:d.editable&&!locked}))})):[]});
+   approval:{canRequest:officeHr,officeHr:['damini'],directors:DIRECTORS,pending},
+   people:uploaded?list.map(p=>({...p,days:p.days.map(d=>({...d,locked,...(corrected&&p.key==='1002'?{kind:'corrected',remark:'Out not pressed',final:'P*'}:{})}))})):[]});
   if(url.includes('dat/final?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],locks,people:[
    {key:'1002',code:'E1002',name:'Employee B',designation:'Supervisor',department:'',days:[{date:D,code:'P*',bio:'MP',manual:'P',minutes:0,remark:'Out not pressed'}],totals:{present:1,leave:0,od:0,ph:0,wo:0,absent:0,check:0}},
    {key:'1003',code:'E1003',name:'Employee C',designation:'Store keeper',department:'',days:[{date:D,code:'MP',bio:'MP',manual:'A',minutes:0,remark:''}],totals:{present:0,leave:0,od:0,ph:0,wo:0,absent:1,check:0}}]});
@@ -36,7 +40,7 @@ function server(){
 const excel=()=>{const book=utils.book_new();utils.book_append_sheet(book,utils.aoa_to_sheet([['MAJRI SITE'],['SL. No','FORM A NO','EMPLOYEE ID',"EMPLOYEE'S NAME",'DESIGNATION',shown,'Present Day'],[1,1,'E1002','Employee B','Supervisor','P',1],[2,2,'E1003','Employee C','Store keeper','P',1]]),'MUSTER');
  return new File([write(book,{type:'array',bookType:'xlsx'})],'manual.xlsx');};
 
-it('uploads the manual Excel, shows the mismatches, edits only the missing punch, then locks',async()=>{
+it("uploads the manual Excel, shows the mismatches, changes the missing punch only with the Directors' OTP, then locks",async()=>{
  const calls=server(),{rerender}=render(<Rectification grant={grant} view="rectify"/>);
  fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
  expect(await screen.findByText(/Upload the manual attendance Excel of Majri OC/)).toBeTruthy();
@@ -46,28 +50,44 @@ it('uploads the manual Excel, shows the mismatches, edits only the missing punch
   {id:'E1002',aForm:'1',name:'Employee B',designation:'Supervisor',marks:{[D]:'P'}},{id:'E1003',aForm:'2',name:'Employee C',designation:'Store keeper',marks:{[D]:'P'}}]);
  // Mismatches only at first: the day that is the same in both is under "Same in both".
  expect(within(table).queryByText('Employee A')).toBeNull();
- expect(within(table).getByText('Missing')).toBeTruthy();
+ expect(within(table).getByText('Missing punch')).toBeTruthy();
  expect(within(table).getByText('MP').className).toContain('rect-orange');
- expect(within(table).getByText('Marked red, no edit')).toBeTruthy();
- expect(within(table).getAllByRole('button').map(b=>b.getAttribute('aria-label'))).toEqual([`Edit Employee B ${shown}`]);
+ expect(within(table).queryByText('Marked red, no edit')).toBeNull();
+ // Edit is locked: no Edit button, the day is marked for the Directors' OTP.
+ expect(within(table).queryAllByRole('button')).toEqual([]);
+ expect(within(table).getByText("Directors' OTP")).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Export Excel'}));
  expect(downloadExcel).toHaveBeenCalledWith(expect.stringMatching(/^rectification-majri-oc-.*\.xlsx$/),
   ['Employee ID','Name','Designation','Date','Bio Att','Manual Att','Remark'],[
-   {'Employee ID':'E1002',Name:'Employee B',Designation:'Supervisor',Date:shown,'Bio Att':'MP','Manual Att':'P',Remark:'Missing punch'},
-   {'Employee ID':'E1003',Name:'Employee C',Designation:'Store keeper',Date:shown,'Bio Att':'Missing','Manual Att':'P',Remark:'Marked red, no edit'}]);
+   {'Employee ID':'E1002',Name:'Employee B',Designation:'Supervisor',Date:shown,'Bio Att':'MP','Manual Att':'P',Remark:'Missing punch'}]);
  await waitFor(()=>expect(screen.getByRole('button',{name:'Export Excel'})).toBeEnabled());
- fireEvent.click(within(table).getByRole('button'));
- const save=within(table).getByRole('button',{name:'Save'}) as HTMLButtonElement;
- expect(save.disabled).toBe(true);
- fireEvent.change(within(table).getByLabelText('Correction remark'),{target:{value:'Out not pressed'}});
- fireEvent.click(save);
- expect(await within(table).findByText('P*')).toBeTruthy();
- expect(calls.find(c=>c.url.endsWith('rectification/edit'))!.body).toEqual({site:'Majri OC',biometricId:'1002',date:D,to:'P',remark:'Out not pressed'});
+ const otpTable=screen.getByRole('table',{name:"Changes for Directors' OTP"});
+ fireEvent.click(screen.getByRole('button',{name:'Save All'}));
+ expect(await screen.findByText(/All editable cases are selected/)).toBeTruthy();
+ expect(within(otpTable).getByLabelText(`Select Employee B ${shown}`)).toBeChecked();
+ fireEvent.click(screen.getByRole('button',{name:'Clear'}));
+ fireEvent.click(screen.getByRole('button',{name:'Request one OTP'}));
+ expect(await screen.findByText('Select at least one change first.')).toBeTruthy();
+ fireEvent.click(within(otpTable).getByLabelText(`Select Employee B ${shown}`));
+ fireEvent.click(screen.getByRole('button',{name:'Request one OTP'}));
+ expect(await screen.findByText(/Write a remark for E1002 Employee B/)).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Common remark'),{target:{value:'Out not pressed'}});
+ fireEvent.click(screen.getByLabelText('Manish Chadda'));fireEvent.click(screen.getByLabelText('Rahul Chadda'));
+ fireEvent.click(screen.getByRole('button',{name:'Request one OTP'}));
+ expect(await screen.findByText(/OTP sent on CMLLHRBOT to Mohit Chadda/)).toBeTruthy();
+ expect(calls.find(c=>c.url.endsWith('rectification/otp'))!.body).toEqual({site:'Majri OC',from:D,to:D,directors:['mohitchadda'],changes:[{biometricId:'1002',date:D,to:'P',remark:'Out not pressed'}]});
+ expect(calls.some(c=>c.url.endsWith('rectification/edit'))).toBe(false);
+ fireEvent.change(screen.getByLabelText("Directors' OTP"),{target:{value:'111111'}});
+ fireEvent.click(screen.getByRole('button',{name:'Verify and apply'}));
+ expect(await screen.findByText('Wrong OTP (4 attempts left).')).toBeTruthy();
+ fireEvent.change(screen.getByLabelText("Directors' OTP"),{target:{value:'123456'}});
+ fireEvent.click(screen.getByRole('button',{name:'Verify and apply'}));
+ expect(await screen.findByText("Directors' OTP accepted: 1 change made.")).toBeTruthy();
+ expect(await within(screen.getByRole('table',{name:'Bio vs manual attendance'})).findByText('P*')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Lock attendance'}));
  expect(calls.some(c=>c.url.endsWith('rectification/lock'))).toBe(false);
  fireEvent.click(screen.getByRole('button',{name:'Yes, lock attendance'}));
  expect(await screen.findByText(/Locked by hr/)).toBeTruthy();
- expect(screen.queryByRole('button',{name:/^Edit /})).toBeNull();
  expect((screen.getByRole('button',{name:'Upload Excel file'}) as HTMLButtonElement).disabled).toBe(true);
  // Final Report keeps the site and dates.
  rerender(<Rectification grant={grant} view="final"/>);
@@ -84,4 +104,44 @@ it('reads Excel date serials and day-number headings, and refuses a sheet withou
  expect(()=>parseManualRows([[...head,1,2],['CMPL1','A','X','P','']],'2026-10-28','2026-11-02')).toThrow(/in one month/);
  expect(()=>parseManualRows([[...head,46327],['CMPL1','A','X','P']],'2026-12-01','2026-12-02')).toThrow(/no date between 01-12-2026/);
  expect(()=>parseManualRows([['a','b']],'2026-11-01','2026-11-02')).toThrow(/no EMPLOYEE ID column/);
+});
+
+it('selection criteria pick the changes: designation, bio status, select all matching, take back a P*',async()=>{
+ const md=(key:string,name:string,designation:string,punches:string[])=>person(key,name,designation,{bio:'MP',kind:'editable',remark:'Missing punch',editable:true,final:'MP',punches});
+ const list=[md('2001','Tyre A','Tyre helper',['07:48 AM In']),md('2002','Tyre B','Tyre helper',['07:07 PM Out']),md('2003','Super C','Site supervisor',['07:55 AM In']),
+  person('2004','Fixed D','Tyre helper',{bio:'MP',kind:'corrected',remark:'Gate duty',editable:true,final:'P*',punches:['07:50 AM In']}),
+  person('2005','Half E','Site supervisor',{bio:'HD',kind:'editable',remark:'Half day in bio',editable:true,final:'HD',punches:['07:00 AM In','11:00 AM Out']})];
+ server({list:list as typeof people});
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
+ const otpTable=await screen.findByRole('table',{name:"Changes for Directors' OTP"});
+ expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(4);
+ fireEvent.change(screen.getByLabelText('Designation'),{target:{value:'Tyre helper'}});
+ fireEvent.change(screen.getByLabelText('Bio status'),{target:{value:'MP · Out missing'}});
+ expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(1);
+ fireEvent.click(screen.getByRole('button',{name:'Select all matching'}));
+ expect(screen.getByText('1 matching · 1 selected (1 employee)')).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Bio status'),{target:{value:''}});
+ fireEvent.click(screen.getByRole('button',{name:'Select all matching'}));
+ expect(screen.getByText('2 matching · 2 selected (2 employees)')).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Change'),{target:{value:'MP'}});
+ expect(within(otpTable).getByText('Correction taken back')).toBeTruthy();
+ // A half day with a manual P goes in too: HD → P.
+ fireEvent.change(screen.getByLabelText('Change'),{target:{value:'P'}});
+ fireEvent.change(screen.getByLabelText('Designation'),{target:{value:''}});
+ fireEvent.change(screen.getByLabelText('Bio status'),{target:{value:'HD (half day)'}});
+ expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(1);
+ expect(within(otpTable).getByText('HD → P')).toBeTruthy();
+});
+
+it('a login that is not the site Office HR sees Edit locked and no selection',async()=>{
+ server({officeHr:false});
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
+ expect(await screen.findByText(/Edit is locked\. A change needs a Director's OTP, requested by the Office HR of Majri OC/)).toBeTruthy();
+ expect(screen.getByText(/\(damini\)/)).toBeTruthy();
+ expect(screen.queryByRole('table',{name:"Changes for Directors' OTP"})).toBeNull();
+ expect(screen.queryByRole('button',{name:'Request one OTP'})).toBeNull();
 });

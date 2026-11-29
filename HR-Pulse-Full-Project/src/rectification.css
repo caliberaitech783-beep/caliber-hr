@@ -4,7 +4,7 @@
 .rectification .rect-upload svg,.rectification .rect-lock svg,.rect-locked svg{width:15px;height:15px}
 .rect-table .rect-centre{text-align:center}
 .rect-table td:nth-child(-n+1),.rect-table td:nth-child(4){white-space:nowrap}
-.rect-table tr.rect-row-missing td{background:#fdf3e0}
+.rect-table tr.rect-row-editable td{background:#fdf3e0}
 .rect-table tr.rect-row-none td{background:#f9e3e5}
 .rect-table tr.rect-row-corrected td{background:#eaf5f4}
 .rect-table tr.rect-row-mismatch td{background:#faf7fd}
@@ -22,6 +22,9 @@
 .rect-card-red{border-color:#c9485b}.rect-card-red h4{color:#c0394f}
 .rect-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .rect-foot p{margin:0}
+.rect-actions{display:inline-flex;align-items:center;gap:10px}
+.rectification .rect-save-all{display:inline-flex;align-items:center;gap:8px;padding:10px 22px;border:1px solid #127c78;border-radius:8px;background:#fff;color:#127c78;font-weight:700;cursor:pointer}
+.rectification .rect-save-all:disabled{opacity:.5;cursor:not-allowed}.rectification .rect-save-all svg{width:15px;height:15px}
 .rectification .rect-lock{display:inline-flex;align-items:center;gap:8px;padding:11px 26px;border:0;border-radius:8px;background:#127c78;color:#fff;font-weight:700;cursor:pointer}
 .rectification .rect-lock:disabled{opacity:.5;cursor:not-allowed}
 .rect-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
@@ -30,3 +33,29 @@
 .rect-key{margin-top:12px}
 .rectification .rect-field{display:grid;gap:5px;font-size:12px;color:#7a698b;font-weight:600}
 .rectification .rect-field>span{margin:0;padding:0;font-size:12px;color:inherit}
+/* Change with Directors' OTP (RectificationOtp.tsx): Edit is locked, Office HR selects the changes for one OTP. */
+.rect-otp{margin:14px 0 18px;padding:14px 16px;border:1px solid #d9cde6;border-radius:10px;background:#fbf9fd}
+.rect-otp h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:16px;color:#29183d}
+.rect-otp h3 svg,.rect-otp-note svg,.rect-otp-enter p svg,.rect-otp-bar svg,.rect-otp-send svg{width:16px;height:16px}
+.rect-otp-criteria{margin-top:8px}
+.rect-otp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0;font-size:13px;color:#6b5e75}
+.rect-otp-bar button{display:inline-flex;align-items:center;gap:6px}
+.rect-otp-common{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 10px;font-size:13px;color:#6b5e75;font-weight:600}
+.rect-otp-common input{flex:1 1 280px}
+.rect-table tr.rect-otp-on td{background:#eef4f3}
+.rect-table td input[type=checkbox]{width:16px;height:16px}
+.rect-otp-send{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:12px;font-size:13px;font-weight:600;color:#29183d}
+.rect-otp-send label{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.rect-otp-send .rect-lock{margin-left:auto}
+.rect-otp-enter{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding:12px;border:1px dashed #127c78;border-radius:8px;background:#eef4f3}
+.rect-otp-enter p{flex:1 1 100%;display:flex;gap:8px;align-items:flex-start;margin:0;font-size:13px}
+.rect-otp-enter input{width:150px;letter-spacing:4px;font-weight:700}
+.rect-otp-note{display:flex;align-items:center;gap:8px}
+
+/* Approval Master › Rectification OTP (RectificationOtpMaster.tsx). */
+.rect-otp-master td input:not([type=checkbox]){width:100%;min-width:200px}
+.rect-otp-director{display:inline-flex;align-items:center;gap:4px;margin-right:10px;font-size:13px}
+.rect-otp-ready,.rect-otp-unset{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.rect-otp-ready{background:#e3f3e8;color:#2a8a4f}
+.rect-otp-unset{background:#fdf3e0;color:#c97a12}
+.rect-otp-master button svg{width:14px;height:14px}

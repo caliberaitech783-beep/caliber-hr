@@ -1,16 +1,28 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, cleanManual, compareDay, finalCode, finalTotals, manualKind} from './dat-rectification.mjs';
+import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, splitMessage} from './dat-rectification.mjs';
 
-test('only a missing punch with a manual P can be edited', () => {
+test('a manual attendance workbook clearly belonging to another site is rejected', () => {
+  const counts = [{site_id: 'majri', site_name: 'Majri OC', matches: 518}, {site_id: 'dhoptala', site_name: 'Dhoptala OC (2nd)', matches: 2}];
+  assert.deepEqual(manualSiteMismatch('dhoptala', counts), {id: 'majri', name: 'Majri OC', count: 518});
+  assert.equal(manualSiteMismatch('majri', counts), null);
+  assert.equal(manualSiteMismatch('dhoptala', [{site_id: 'majri', site_name: 'Majri OC', matches: 2}]), null, 'two transferred or stale lines do not identify a workbook');
+  assert.equal(manualSiteMismatch('dhoptala', [{site_id: 'majri', site_name: 'Majri OC', matches: 6}, {site_id: 'sasti', site_name: 'Sasti OC', matches: 5}]), null, 'a mixed workbook is not guessed to be one site');
+});
+
+test('MP, HD, DO or HM with a manual P can be edited to P*; nothing else', () => {
   assert.deepEqual(compareDay({status: 'P', punches: 2, mark: 'P'}), {kind: 'ok', remark: '', final: 'P'});
-  assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P'}), {kind: 'missing', remark: 'Missing punch', final: 'MP'});
-  assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P', edit: {remark: 'Out not pressed'}}), {kind: 'corrected', remark: 'Out not pressed', final: 'P*'});
+  assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P'}), {kind: 'editable', remark: 'Missing punch', final: 'MP'});
+  assert.deepEqual(compareDay({status: 'HD', punches: 2, mark: 'P'}), {kind: 'editable', remark: 'Half day in bio', final: 'HD'});
+  assert.deepEqual(compareDay({status: 'DO', punches: 0, mark: 'P'}), {kind: 'editable', remark: 'Device outage', final: 'DO'});
+  assert.deepEqual(compareDay({status: 'HM', punches: 2, mark: 'p'}), {kind: 'editable', remark: 'Working hours missing', final: 'HM'});
+  for (const status of ['MP', 'HD', 'DO', 'HM'])
+    assert.deepEqual(compareDay({status, punches: 1, mark: 'P', edit: {remark: 'Out not pressed'}}), {kind: 'corrected', remark: 'Out not pressed', final: 'P*'}, status);
   assert.deepEqual(compareDay({status: 'A', punches: 0, mark: 'P'}), {kind: 'none', remark: 'Marked red, no edit', final: 'A'});
-  // A correction never changes anything but MP + manual P.
-  for (const [status, mark] of [['A', 'P'], ['DO', 'P'], ['HD', 'P'], ['HM', 'P'], ['MP', 'A'], ['MP', ''], ['MP', 'HD'], ['P', 'A']]) {
+  // Manual A (and anything but P), short hours, no punch: never edited.
+  for (const [status, mark] of [['A', 'P'], ['MP', 'A'], ['DO', 'A'], ['HM', 'A'], ['HD', 'A'], ['MP', ''], ['MP', 'HD'], ['DO', 'HD'], ['P', 'A']]) {
     const day = compareDay({status, punches: 1, mark, edit: {remark: 'x'}});
-    assert.ok(!['missing', 'corrected'].includes(day.kind), status + mark);
+    assert.ok(!['editable', 'corrected'].includes(day.kind), status + mark);
     assert.equal(day.final, status);
   }
   assert.equal(compareDay({status: 'A', punches: 0, mark: 'A'}).kind, 'ok');
@@ -36,17 +48,19 @@ test('the Excel is matched by employee number; drivers are left out; an Excel li
     mark('CMPL77', D[0], 'P', {designation: 'DUMPER OPERATOR'}), mark('CMPL88', D[0], 'P')];
   const people = buildRectification({register, manual, edits: [], locked: new Set(), master: new Map([['88', {code: 'CMPL88', name: 'X', designation: 'DRIVER', department: ''}]])});
   assert.deepEqual(people.map(p => p.code), ['CMPL1408', 'CMPL1207']);
+  // No punch of CMPL1408 in these dates: no biometric ID to keep a change by, so even DO with a manual P is no edit.
   assert.deepEqual(people[0].days.map(d => [d.bio, d.kind, d.editable]), [['A', 'none', false], ['DO', 'none', false]]);
-  assert.deepEqual(people[1].days.map(d => [d.kind, d.editable, d.final]), [['missing', true, 'MP'], ['ok', false, 'P']]);
+  assert.equal(people[0].days[1].remark, 'Device outage, no punch in these dates, no edit');
+  assert.deepEqual(people[1].days.map(d => [d.kind, d.editable, d.final]), [['editable', true, 'MP'], ['ok', false, 'P']]);
   const edited = buildRectification({register, manual, edits: [{biometricId: '1207', day: D[0], remark: 'ok', by: 'hr'}], locked: new Set([D[0]])}).find(p => p.code === 'CMPL1207').days[0];
-  assert.deepEqual([edited.kind, edited.final, edited.editable, edited.correctedBy], ['corrected', 'P*', false, 'hr']);
+  assert.deepEqual([edited.kind, edited.final, edited.editable, edited.locked, edited.correctedBy], ['corrected', 'P*', true, true, 'hr'], "a locked day can still go into a Directors' OTP request");
 });
 
 test('an NCL site is matched by A-Form No. when the employee number does not match', () => {
   const ncl = {...register, people: [{...register.people[0], biometricId: '9', code: 'CMPL1207'}]};
   const people = buildRectification({register: ncl, manual: [mark('T-5', D[0], 'P', {aForm: '9'})], edits: [], locked: new Set(), aForm: true});
   assert.equal(people.length, 1);
-  assert.equal(people[0].days[0].kind, 'missing');
+  assert.equal(people[0].days[0].kind, 'editable');
 });
 
 test('the uploaded marks are cleaned: dates outside the range and repeated IDs are left out', () => {
@@ -67,4 +81,134 @@ test('Biometric Exception Master: a listed day is never a mismatch or an edit; l
   assert.deepEqual(ravi.days.map(d => [d.bio, d.kind, d.editable, d.final, d.exception]), [['P', 'ok', false, 'P', true], ['P', 'ok', false, 'L', true]]);
   assert.equal(ravi.days[0].remark, 'Biometric exception: present, no punch needed');
   assert.deepEqual(people.find(p => p.code === 'CMLL77').days.map(d => [d.bio, d.final]), [['P', 'P'], ['A', 'L']], 'everyone else as before');
+});
+
+/* Edit needs a Director's OTP (owner, 29 Nov 2026): Office HR selects the changes and the Directors, one OTP on CMLLHRBOT. */
+test('OTP changes are cleaned: one per employee and day, P needs a remark, dates in the range', () => {
+  const rows = cleanChanges([{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}, {biometricId: '1207', date: D[0], to: 'P', remark: 'Out not pressed'}, {biometricId: '9', date: D[1], to: 'MP', remark: 'ignored'}], D[0], D[1]);
+  assert.deepEqual(rows, [{biometricId: '1207', date: D[0], to: 'P', remark: 'Out not pressed'}, {biometricId: '9', date: D[1], to: 'MP', remark: ''}]);
+  assert.throws(() => cleanChanges([], D[0], D[1]), /Select at least one change/);
+  assert.throws(() => cleanChanges([{biometricId: '1', date: D[0], to: 'P', remark: ''}], D[0], D[1]), /Write a remark for 1 on 01-11-2026/);
+  assert.throws(() => cleanChanges([{biometricId: '1', date: '2026-12-01', to: 'P', remark: 'abc'}], D[0], D[1]), /outside the chosen dates/);
+  assert.throws(() => cleanChanges([{biometricId: '1', date: D[0], to: 'A', remark: 'abc'}], D[0], D[1]), /changed to P only/);
+});
+
+test('only a missing punch (to P) or a P* (back to MP) can go into an OTP request', () => {
+  const people = buildRectification({register, manual: [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'P')], edits: [], locked: new Set()});
+  assert.equal(checkChanges(people, [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}])[0].name, 'Santosh');
+  assert.throws(() => checkChanges(people, [{biometricId: '1207', date: D[1], to: 'P', remark: 'abc'}]), /CMPL1207 Santosh on 02-11-2026 can no longer be changed/);
+  assert.throws(() => checkChanges(people, [{biometricId: '1207', date: D[0], to: 'MP', remark: ''}]), /can no longer be changed to MP/);
+  // HD and DO with a manual P go in too; the change carries the bio status for the CMLLHRBOT message.
+  const other = {...register, people: [{...register.people[0], days: [day(D[0], 'HD', 2), day(D[1], 'DO')]}]};
+  const both = buildRectification({register: other, manual: [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'P')], edits: [], locked: new Set()});
+  assert.deepEqual(checkChanges(both, [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}, {biometricId: '1207', date: D[1], to: 'P', remark: 'abc'}]).map(r => r.bio), ['HD', 'DO']);
+  assert.match(otpMessage({site: 'Majri OC', from: D[0], to: D[1], rows: [{code: 'CMPL1207', name: 'Santosh', date: D[0], to: 'P', remark: 'abc', bio: 'HD'}, {code: 'CMPL1207', name: 'Santosh', date: D[1], to: 'MP', remark: '', bio: 'DO'}], otp: '1', requestedBy: 'x'}),
+    /01-11-2026: HD → P \(abc\)\n.*\n {3}02-11-2026: P\* → DO \(correction taken back\)/);
+});
+
+test('the CMLLHRBOT message lists every employee and date under one OTP; long lists are split between changes', () => {
+  const rows = Array.from({length: 60}, (_, i) => ({biometricId: String(i), code: 'CMLL' + (100 + (i % 10)), name: 'Person ' + (i % 10), date: D[i % 2], to: i === 0 ? 'MP' : 'P', remark: 'Punch missed, present per site register', locked: i === 1}));
+  const text = otpMessage({site: 'Majri OC', from: D[0], to: D[1], rows, otp: '123456', requestedBy: 'Damini'});
+  assert.match(text, /Site: Majri OC\nDates: 01-11-2026 to 02-11-2026\nRequested by: Damini \(Office HR\)\nChanges: 60 days, 10 employees/);
+  assert.equal(text.match(/OTP: 123456/g).length, 1);
+  assert.match(text, /1\. CMLL100 Person 0\n {3}01-11-2026: P\* → MP/);
+  assert.match(text, /2\. CMLL101 Person 1\n {3}02-11-2026: MP → P \(Punch missed, present per site register\) · locked day/);
+  const parts = splitMessage(text, 1500);
+  assert.ok(parts.length > 1 && parts.every(p => p.length <= 1500));
+  assert.equal(parts.join('\n'), text);
+  assert.ok(parts.slice(1).every(p => /^\d+\. /.test(p)), 'never splits inside a change');
+});
+
+/** A small in-memory database with the rectification tables. */
+function fakeDb() {
+  const s = {manual: [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'P')].map(m => ({emp_id: m.empId, a_form: '', name: m.name, designation: m.designation, day: m.day, mark: m.mark, file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'})),
+    edits: [], locks: [], final: [], requests: []};
+  const query = async (sql, p = []) => {
+    if (/pg_advisory/.test(sql)) return {rows: []};
+    if (/FROM hr_dat_manual/.test(sql)) return {rows: s.manual};
+    if (/FROM hr_dat_corrections/.test(sql)) return {rows: s.edits.map(e => ({biometric_id: e.id, day: e.day, remark: e.remark, edited_by: e.by}))};
+    if (/FROM hr_dat_locks/.test(sql)) return {rows: s.locks.map(day => ({day, locked_by: 'hr', locked_at: '2026-11-29'}))};
+    if (/INSERT INTO hr_dat_corrections/.test(sql)) { s.edits = s.edits.filter(e => !(e.id === p[1] && e.day === p[2])); s.edits.push({id: p[1], day: p[2], remark: p[3], by: p[4]}); return {rows: []}; }
+    if (/DELETE FROM hr_dat_corrections/.test(sql)) { s.edits = s.edits.filter(e => !(e.id === p[1] && e.day === p[2])); return {rows: []}; }
+    if (/UPDATE hr_dat_final/.test(sql)) { s.final.push({day: p[1], key: p[2], status: p[3], remark: p[4]}); return {rows: []}; }
+    if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.status === 'PENDING').forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
+    if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9]}); return {rows: []}; }
+    if (/attempts=attempts\+1/.test(sql)) { s.requests.find(r => r.id === p[0]).attempts++; return {rows: []}; }
+    if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
+    if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING').slice(-1)};
+    if (/FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === p[0])};
+    throw new Error('Unexpected query: ' + sql);
+  };
+  return {s, pool: {query}};
+}
+function rect(db, sent, extra = {}) {
+  return createRectification(db.pool, {findSite: async () => ({id: 'site-1', name: 'Majri OC'}), validDay: d => /^\d{4}-\d{2}-\d{2}$/.test(d), datRegister: async () => register,
+    matchIds: async () => new Map(), usesAForm: () => false, tx: fn => fn(db.pool), audit: async (_db, actor, action, detail) => sent.audit.push({actor, action, detail}),
+    loadHrCalendar: async () => ({rows: []}), today: () => '2026-11-29', maxDays: 31, ...extra,
+    officeHr: async (_db, site) => site === 'Majri OC' ? ['damini'] : [],
+    directors: [{name: 'Mohit Chadda', username: 'mohitchadda'}, {name: 'Manish Chadda', username: 'manishchadda'}, {name: 'Rahul Chadda', username: 'rahulchadda'}],
+    notify: async (_db, key, to, message) => sent.messages.push({key, to, message})});
+}
+const otpOf = message => message.match(/OTP: (\d{6})/)[1];
+const notThis = otp => otp === '111111' ? '222222' : '111111';
+
+test('Edit is locked; only the site Office HR asks, one OTP for the selection, and the OTP applies it, also on a locked day', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent);
+  const officeHr = {actor: 'damini', name: 'Damini'}, other = {actor: 'sitehr', name: 'Site HR'};
+  const params = new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]});
+  await assert.rejects(api(officeHr, 'dat/rectification/edit', 'POST', {site: 'Majri OC', biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}), e => e.status === 403 && /Edit is locked/.test(e.message));
+  const view = await api(other, 'dat/rectification', 'GET', null, params);
+  assert.deepEqual([view.approval.canRequest, view.approval.officeHr, view.approval.directors.length, view.approval.pending], [false, ['damini'], 3, null]);
+  const ask = {site: 'Majri OC', from: D[0], to: D[1], directors: ['mohitchadda', 'RahulChadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'Out punch missed'}]};
+  await assert.rejects(api(other, 'dat/rectification/otp', 'POST', ask), e => e.status === 403 && /Only the Office HR of Majri OC/.test(e.message));
+  await assert.rejects(api(officeHr, 'dat/rectification/otp', 'POST', {...ask, directors: []}), /Choose at least one Director/);
+
+  db.s.locks.push(D[0]);   // a locked day is still changed, with the OTP
+  const asked = await api(officeHr, 'dat/rectification/otp', 'POST', ask);
+  assert.deepEqual([asked.count, asked.employees, asked.sentTo], [1, 1, ['Mohit Chadda', 'Rahul Chadda']]);
+  assert.equal(sent.messages.length, 1);
+  assert.deepEqual(sent.messages[0].to, ['mohitchadda', 'rahulchadda']);
+  assert.match(sent.messages[0].message, /CMPL1207 Santosh\n {3}01-11-2026: MP → P \(Out punch missed\) · locked day/);
+  assert.equal(db.s.edits.length, 0, 'nothing changes before the OTP');
+  const otp = otpOf(sent.messages[0].message);
+  const pending = (await api(officeHr, 'dat/rectification', 'GET', null, params)).approval;
+  assert.deepEqual([pending.canRequest, pending.pending.id, pending.pending.count, pending.pending.directors], [true, asked.id, 1, ['Mohit Chadda', 'Rahul Chadda']]);
+
+  await assert.rejects(api(officeHr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp: notThis(otp)}), /Wrong OTP \(4 attempts left\)/);
+  await assert.rejects(api(other, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), e => e.status === 403);
+  const done = await api(officeHr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp});
+  assert.deepEqual([done.applied, done.locked], [1, 1]);
+  assert.deepEqual(db.s.edits, [{id: '1207', day: D[0], remark: 'Out punch missed', by: "damini (Directors' OTP)"}]);
+  assert.deepEqual(db.s.final, [{day: D[0], key: '1207', status: 'P*', remark: 'Out punch missed'}], 'the locked final status follows');
+  await assert.rejects(api(officeHr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), /already made with this OTP/);
+  assert.deepEqual(sent.audit.map(a => a.action), ['RECTIFICATION_OTP_REQUEST', 'RECTIFICATION_OTP_APPLIED']);
+
+  // A new request replaces the open one: its OTP stops working.
+  const first = await api(officeHr, 'dat/rectification/otp', 'POST', {...ask, changes: [{biometricId: '1207', date: D[0], to: 'MP', remark: ''}]});
+  const firstOtp = otpOf(sent.messages.at(-1).message);
+  await api(officeHr, 'dat/rectification/otp', 'POST', {...ask, changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'New remark'}]});
+  await assert.rejects(api(officeHr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: first.id, otp: firstOtp}), /newer OTP was requested/);
+});
+
+test('five wrong OTPs close the request', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), hr = {actor: 'damini', name: 'Damini'};
+  const asked = await api(hr, 'dat/rectification/otp', 'POST', {site: 'Majri OC', from: D[0], to: D[1], directors: ['manishchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}]});
+  const otp = otpOf(sent.messages[0].message);
+  for (let i = 0; i < 5; i++) await assert.rejects(api(hr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp: notThis(otp)}), /Wrong OTP/);
+  await assert.rejects(api(hr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), e => e.status === 429);
+  assert.equal(db.s.edits.length, 0);
+});
+
+test('the site route of Approval Master > Rectification OTP decides who asks and which Directors may get the OTP', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  const api = rect(db, sent, {otpRoute: async () => ({officeHr: ['sanketdeshkar'], directors: [{name: 'Manish Chadda', username: 'manishchadda'}]})});
+  const view = await api({actor: 'sanketdeshkar'}, 'dat/rectification', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  assert.deepEqual([view.approval.canRequest, view.approval.officeHr, view.approval.directors.map(d => d.username)], [true, ['sanketdeshkar'], ['manishchadda']]);
+  const ask = {site: 'Majri OC', from: D[0], to: D[1], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'Out punch missed'}]};
+  await assert.rejects(api({actor: 'damini'}, 'dat/rectification/otp', 'POST', {...ask, directors: ['manishchadda']}), e => e.status === 403);
+  await assert.rejects(api({actor: 'sanketdeshkar'}, 'dat/rectification/otp', 'POST', {...ask, directors: ['mohitchadda']}), /Choose at least one Director/);
+  const asked = await api({actor: 'sanketdeshkar', name: 'Sanket'}, 'dat/rectification/otp', 'POST', {...ask, directors: ['mohitchadda', 'manishchadda']});
+  assert.deepEqual([asked.sentTo, sent.messages[0].to], [['Manish Chadda'], ['manishchadda']]);
+  const none = rect(fakeDb(), sent, {otpRoute: async () => ({officeHr: [], directors: []})});
+  await assert.rejects(none({actor: 'sanketdeshkar'}, 'dat/rectification/otp', 'POST', {...ask, directors: ['manishchadda']}), /Approval Master › Rectification OTP first/);
 });

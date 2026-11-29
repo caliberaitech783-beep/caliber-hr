@@ -1,22 +1,25 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Download,Lock,RefreshCw,Search,TriangleAlert,Upload} from 'lucide-react';
+import {Download,KeyRound,Lock,RefreshCw,Save,Search,TriangleAlert,Upload} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {downloadExcel,excelAccept} from './excelFiles';
 import {readManualExcel} from './manualAttendanceSheet';
 import MusterApproval from './MusterApproval';
 import './manual-biometric.css';
 import './rectification.css';
+import RectificationOtp,{type Approval} from './RectificationOtp';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
-   Rectification: the manual attendance Excel against Other Staff. Only MP in biometric with P in the Excel can be edited.
+   Rectification: the manual attendance Excel against Other Staff. MP, HD, DO or HM in biometric with P in the Excel can be
+   changed to P* (owner, 29 Nov 2026; the Excel has only P and A).
    Final Report: one status per person and day, following biometric with its corrections; fixed once locked.
+   Edit is locked: a change needs a Director's OTP, requested by the site's Office HR (RectificationOtp.tsx).
    The rules are in server/dat-rectification.mjs. One component for both tabs, so the site and dates stay chosen. */
 
-type Kind='ok'|'missing'|'corrected'|'none'|'mismatch';
+type Kind='ok'|'editable'|'corrected'|'none'|'mismatch';
 export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;final:string};
 export type RectPerson={key:string;biometricId:string;code:string;name:string;designation:string;department:string;inExcel:boolean;days:RectDay[]};
 type LockLine={day:string;by:string;at:string};
-export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[]};
+export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];approval?:Approval};
 type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string};
 type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;od:number;ph:number;wo:number;absent:number;check:number}};
 export type FinalData={site:string;from:string;to:string;dates:string[];locks:LockLine[];people:FinalPerson[]};
@@ -30,10 +33,12 @@ const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
 /** Bio Att as the page shows it: a missing punch is an orange MP (owner, 29 Nov 2026), no punch is "Missing" in red. */
 export const bioLabel=(d:Pick<RectDay,'bio'|'kind'|'punches'>)=>d.kind==='corrected'?'P*':d.kind==='none'&&d.bio==='A'?'Missing':d.bio;
 const bioClass=(d:RectDay)=>'rect-bio rect-'+(d.kind==='corrected'?'fixed':d.bio==='P'?'p':d.bio==='MP'||d.bio==='HD'||d.bio==='HM'?'orange':'red');
-const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['mismatch','All mismatches',d=>d.kind!=='ok'],['missing','Missing punch (editable)',d=>d.kind==='missing'],['corrected','Corrected',d=>d.kind==='corrected'],
- ['none','No punch in bio',d=>d.kind==='none'],['other','Other mismatch',d=>d.kind==='mismatch'],['ok','Same in both',d=>d.kind==='ok'],['all','All days',()=>true]];
+const editableBio=(bio:string)=>(d:RectDay)=>d.kind==='editable'&&d.bio===bio;
+const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['editable','All editable',d=>d.editable],
+ ['MP','Missing punch (MP, editable)',editableBio('MP')],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],
+ ['corrected','Corrected (P*)',d=>d.kind==='corrected']];
 const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',MP:'orange',A:'red',L:'orange',CO:'orange',OD:'fixed',PH:'p',WO:'plain',DO:'grey',HM:'grey'} as Record<string,string>)[code];
-const FINAL_KEY:[string,string][]=[['P','Present'],['P*','Missing punch corrected'],['HD','Half day'],['MP','Missing punch, not corrected'],['A','Absent, no edit'],['L','Leave module'],['CO','Comp off'],['OD','OD form'],['PH','Public holiday'],['WO','Weekly off'],['DO','Device outage'],['HM','Working hours missing']];
+const FINAL_KEY:[string,string][]=[['P','Present'],['P*','Corrected to P (MP, HD, DO or HM in bio, manual P)'],['HD','Half day'],['MP','Missing punch, not corrected'],['A','Absent, no edit'],['L','Leave module'],['CO','Comp off'],['OD','OD form'],['PH','Public holiday'],['WO','Weekly off'],['DO','Device outage'],['HM','Working hours missing']];
 
 export default function Rectification({grant,view}:{grant:string;view:'rectify'|'final'}){
  const today=india();
@@ -56,8 +61,8 @@ type Props={grant:string;site:string;from:string;to:string;ready:boolean;filters
 
 function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const [data,setData]=useState<RectData|null>(null),[busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[message,setMessage]=useState('');
- const [filter,setFilter]=useState('mismatch'),[search,setSearch]=useState(''),[shown,setShown]=useState(PAGE);
- const [editing,setEditing]=useState<{key:string;to:'P'|'MP';remark:string}|null>(null),[confirm,setConfirm]=useState(false);
+ const [filter,setFilter]=useState('editable'),[search,setSearch]=useState(''),[shown,setShown]=useState(PAGE);
+ const [confirm,setConfirm]=useState(false),[saveAllSignal,setSaveAllSignal]=useState(0);
  const input=useRef<HTMLInputElement>(null),live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  async function load(){
@@ -69,7 +74,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  useEffect(()=>{if(ready)void load();},[]); // eslint-disable-line react-hooks/exhaustive-deps
  async function upload(list:FileList|null){
   const file=list?.[0];if(!file)return;
-  setBusy('upload');setProblem('');setMessage('');setConfirm(false);setEditing(null);
+  setBusy('upload');setProblem('');setMessage('');setConfirm(false);
   try{
    const sheet=await readManualExcel(file,from,to);
    const saved=await api<{employees:number;days:number;duplicates:string[]}>(grant,'attendance/dat/rectification/manual','POST',{site,from,to,fileName:file.name,people:sheet.people},90_000);
@@ -78,21 +83,10 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
   }catch(e){setProblem((e as Error).message);setBusy('');}
   finally{if(input.current)input.current.value='';}
  }
- async function save(p:RectPerson,d:RectDay){
-  if(!editing)return;
-  setBusy('edit');setProblem('');setMessage('');
-  try{
-   await api(grant,'attendance/dat/rectification/edit','POST',{site,biometricId:p.biometricId,date:d.date,to:editing.to,remark:editing.remark.trim()});
-   const fixed=editing.to==='P',remark=editing.remark.trim();
-   setData(old=>old&&{...old,people:old.people.map(x=>x.key!==p.key?x:{...x,days:x.days.map(y=>y.date!==d.date?y:{...y,kind:fixed?'corrected':'missing',remark:fixed?remark:'Missing punch',final:fixed?'P*':'MP'})})});
-   setEditing(null);setMessage(`${p.name} ${show(d.date)}: ${fixed?'changed to P*':'missing punch again'}.`);
-  }catch(e){setProblem((e as Error).message);}
-  finally{setBusy('');}
- }
  async function lock(){
   setBusy('lock');setProblem('');setMessage('');
   try{const done=await api<{locked:string[];employees:number}>(grant,'attendance/dat/rectification/lock','POST',{site,from,to},90_000);
-   setConfirm(false);setEditing(null);setMessage(`Attendance locked: ${done.locked.length} day${done.locked.length===1?'':'s'}, ${n(done.employees)} employees. See Final Report.`);await load();}
+   setConfirm(false);setMessage(`Attendance locked: ${done.locked.length} day${done.locked.length===1?'':'s'}, ${n(done.employees)} employees. See Final Report.`);await load();}
   catch(e){setProblem((e as Error).message);setBusy('');}
  }
  const all=useMemo(()=>(data?.people||[]).flatMap(p=>p.days.map(d=>({p,d}))),[data]);
@@ -100,7 +94,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const needle=search.trim().toLowerCase(),test=FILTERS.find(f=>f[0]===filter)![2];
  const rows=useMemo(()=>all.filter(({p,d})=>test(d)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))),[all,test,needle]);
  const lockedAll=Boolean(data&&data.locks.length===data.dates.length),anyLocked=Boolean(data?.locks.length);
- const openMissing=all.filter(r=>r.d.kind==='missing'&&!r.d.locked).length;
+ const openMissing=all.filter(r=>r.d.kind==='editable'&&!r.d.locked).length;
  async function exportExcel(){
   setBusy('export');setProblem('');
   try{await downloadExcel(`rectification-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,
@@ -127,29 +121,27 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
     <label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>{setSearch(e.target.value);setShown(PAGE);}}/></label>
     <button type="button" disabled={!rows.length||Boolean(busy)} onClick={()=>void exportExcel()}><Download/>{busy==='export'?'Preparing…':'Export Excel'}</button>
    </div>
+   <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} onApplied={async text=>{setMessage(text);await load();}}/>
    <div className="attendance-table"><table className="rect-table" aria-label="Bio vs manual attendance">
     <thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Date</th><th className="rect-centre">Bio Att</th><th className="rect-centre">Manual Att</th><th>Remark</th></tr></thead>
-    <tbody>{rows.length?rows.slice(0,shown).map(({p,d})=>{const key=p.key+'|'+d.date,on=editing?.key===key;return <tr key={key} className={'rect-row-'+d.kind}>
+    <tbody>{rows.length?rows.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
      <td>{p.code}</td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{show(d.date)}</td>
      <td className="rect-centre"><b className={bioClass(d)} title={d.calc.join('\n')}>{bioLabel(d)}</b>{d.punches.length>0&&d.bio!=='P'&&<small className="register-sub">{d.punches.join(', ')}</small>}</td>
      <td className="rect-centre">{d.manual||'—'}</td>
-     <td>{on?<span className="rect-edit"><select aria-label="Change Bio Att to" value={editing.to} onChange={e=>setEditing({...editing,to:e.target.value as 'P'|'MP'})}><option value="P">P (present)</option><option value="MP">MP (missing punch)</option></select>
-       {editing.to==='P'&&<input aria-label="Correction remark" placeholder="Remark" maxLength={200} value={editing.remark} autoFocus onChange={e=>setEditing({...editing,remark:e.target.value})}/>}
-       <button type="button" className="roster-save" disabled={Boolean(busy)||(editing.to==='P'&&editing.remark.trim().length<3)} onClick={()=>void save(p,d)}>Save</button><button type="button" onClick={()=>setEditing(null)}>Cancel</button></span>
-      :<>{d.remark?<span className={d.kind==='none'?'rect-red':undefined}>{d.remark}</span>:'–'}{d.locked?<span className="rect-locked"><Lock/>Locked</span>
-       :d.editable&&<button type="button" className="rect-edit-link" aria-label={`Edit ${p.name} ${show(d.date)}`} onClick={()=>setEditing({key,to:'P',remark:d.kind==='corrected'?d.remark:''})}>Edit</button>}</>}</td></tr>;})
+     <td>{d.remark?<span className={d.kind==='none'?'rect-red':undefined}>{d.remark}</span>:'–'}{d.locked&&<span className="rect-locked"><Lock/>Locked</span>}
+      {d.editable&&<span className="rect-locked" title="Edit is locked: change it with the Directors' OTP"><KeyRound/>Directors' OTP</span>}</td></tr>)
      :<tr><td colSpan={7} className="attendance-empty">{all.length?'Nothing to show for this choice.':`No Other Staff attendance for ${site} in these dates.`}</td></tr>}</tbody>
    </table></div>
    {rows.length>shown&&<p className="help-text">{n(shown)} of {n(rows.length)} lines shown. <button type="button" className="link-button" onClick={()=>setShown(shown+PAGE)}>Show more</button></p>}
    <div className="rect-cards">
     <div className="rect-card rect-card-p"><h4>Present in both</h4><p>Bio IN and OUT plus manual P: marked P.</p></div>
-    <div className="rect-card rect-card-orange"><h4>Missing punch in bio</h4><p>IN or OUT missing: Bio Att shows MP in orange, remark “Missing punch”, editable to P.</p></div>
-    <div className="rect-card rect-card-red"><h4>No punch in bio</h4><p>Bio missing, manual P: marked red, no edit option.</p></div>
+    <div className="rect-card rect-card-orange"><h4>MP, HD, DO or HM in bio</h4><p>Missing punch, half day, device outage or working hours missing, with manual P: changed to P* only with a Director's OTP. With manual A: no edit.</p></div>
    </div>
    <div className="rect-foot"><p><b>Attendance roster:</b> final attendance follows Bio Att, including corrections, once locked.</p>
     {lockedAll?<span className="rect-locked"><Lock/>Locked by {data.locks[0].by} · {when(data.locks[0].at)}</span>
-     :<button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button>}</div>
-   {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be edited or uploaded again.{openMissing>0&&` ${n(openMissing)} missing punch${openMissing===1?' is':'es are'} not corrected and will stay MP.`}</p>
+     :<span className="rect-actions"><button type="button" className="rect-save-all" disabled={Boolean(busy)||!openMissing||!data.approval?.canRequest} title="Select every editable case below for one Directors' OTP" onClick={()=>setSaveAllSignal(n=>n+1)}><Save/>Save All</button>
+      <button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button></span>}</div>
+   {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be uploaded again, and a change needs a Director's OTP.{openMissing>0&&` ${n(openMissing)} editable day${openMissing===1?' is':'s are'} not corrected and will stay as in bio (MP, HD, DO or HM).`}</p>
     <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void lock()}>{busy==='lock'?'Locking…':'Yes, lock attendance'}</button><button type="button" disabled={Boolean(busy)} onClick={()=>setConfirm(false)}>Cancel</button></div>}
   </>}
  </>;

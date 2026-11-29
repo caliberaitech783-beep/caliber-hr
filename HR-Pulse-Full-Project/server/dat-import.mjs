@@ -24,7 +24,11 @@ import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
 import {createMusterApproval} from './muster-approval.mjs';
+import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
+import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
+import {trialSite} from './trial-access.mjs';
+import {SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
 
 export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
 export const DAT_PUNCHES = 'hr_dat_punches';
@@ -174,7 +178,13 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   }
 
   // Rectification and Final Report (owner, 29 Nov 2026): dat-rectification.mjs.
-  const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS});
+  // Edit needs a Director's OTP: the site's Office HR (Approval Master › Hierarchy) asks; the OTP goes on CMLLHRBOT ('mt').
+  const officeHr = async (db, siteName) => (await hierarchyRecipients(db, 'ohr', {site: trialSite(siteName)?.code || siteName})).map(r => r.actor);
+  const notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt');
+  // Approval Master › Rectification OTP: the Office HR and Directors saved per site; unsaved sites fall back to the Hierarchy.
+  const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: SITE_STAFF_DIRECTORS, canManage});
+  const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
+    otpRoute: otpRoutes.routeFor, notify});
 
   // Final muster approval, Site HR → RHR (owner, 29 Nov 2026): muster-approval.mjs.
   const muster = createMusterApproval(pool, {findSite, tx, audit});
@@ -182,6 +192,7 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   return async function datImport(profile, route, method, input, params) {
     if (route === 'dat/final' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
     if (route === 'dat/muster' || route.startsWith('dat/muster/')) return muster(profile, route, method, input, params);
+    if (route === 'dat/otp-routes') return otpRoutes.api(profile, route, method, input);
     if (route === 'dat/locks' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');
       if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');

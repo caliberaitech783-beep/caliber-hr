@@ -19,6 +19,7 @@ import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,hold
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
 import {createMisSiteMove} from './mis-site-move.mjs';
 import {createMisTripCardDays} from './mis-trip-card-days.mjs';
+import {createMisBiometricPunches} from './mis-biometric-punches.mjs';
 import {createReportingManagers} from './reporting-managers.mjs';
 import {createTransferOptions} from './transfer-options.mjs';
 import {validateTrialJoining} from './trial-joining.mjs';
@@ -271,6 +272,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     ...createMisEmployeeSync(pool),
     ...createMisSiteMove(pool),
     ...createMisTripCardDays(pool),
+    ...createMisBiometricPunches(pool),
     ...createReportingManagers(pool),
     ...createTransferOptions(pool),
     async config(profile) { const scoped=assignedSites(profile)!==null;

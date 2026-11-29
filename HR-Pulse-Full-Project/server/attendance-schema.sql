@@ -319,6 +319,33 @@ CREATE TABLE IF NOT EXISTS hr_dat_corrections(
  edited_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(site_id,day,biometric_id)
 );
+-- Rectification changes need a Director's OTP (owner, 29 Nov 2026): one request per selection, one OTP, sent on CMLLHRBOT.
+CREATE TABLE IF NOT EXISTS hr_dat_edit_requests(
+ id uuid PRIMARY KEY,
+ site_id uuid NOT NULL,
+ from_day date NOT NULL,
+ to_day date NOT NULL,
+ changes jsonb NOT NULL,
+ directors jsonb NOT NULL DEFAULT '[]',
+ otp_hash text,
+ expires_at timestamptz NOT NULL,
+ attempts integer NOT NULL DEFAULT 0,
+ status text NOT NULL DEFAULT 'PENDING',
+ requested_by text NOT NULL,
+ requested_name text NOT NULL DEFAULT '',
+ requested_at timestamptz NOT NULL DEFAULT now(),
+ approved_by text,
+ approved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS hr_dat_edit_requests_site ON hr_dat_edit_requests(site_id,status,requested_at DESC);
+-- Approval Master › Rectification OTP (dat-otp-routes.mjs): who requests the OTP for a site and which Directors get it.
+CREATE TABLE IF NOT EXISTS hr_dat_otp_routes(
+ site_id uuid PRIMARY KEY,
+ office_hr jsonb NOT NULL DEFAULT '[]',
+ directors jsonb NOT NULL DEFAULT '[]',
+ updated_by text NOT NULL,
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
 -- The locked days of a site, and the final status of every person on them.
 CREATE TABLE IF NOT EXISTS hr_dat_locks(
  site_id uuid NOT NULL,
