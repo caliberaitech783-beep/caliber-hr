@@ -146,6 +146,14 @@ export function rateDays({punches, dates, wh, machineDays}) {
   });
 }
 
+/** Biometric Exception Master (owner, 28 Nov 2026): a day on the list is Present with no punch asked, whatever the punches say.
+    The punches, duties and the calculation of the day stay, with one more line that says why it is P. */
+export const EXCEPTION_NOTE = 'On the Biometric Exception Master: no punch needed → P';
+export function exemptDay(day) {
+  const {box, marked, ...rest} = day;
+  return {...rest, status: 'P', tone: 'green', exception: true, calc: [...(day.calc || []).filter(line => !/^→ MP$/.test(line)), EXCEPTION_NOTE]};
+}
+
 /** The totals of one person's days: counts per status (orange P apart; violet P counts as P) and the minutes worked. */
 export function totals(days) {
   const out = {P: 0, POrange: 0, HD: 0, A: 0, MP: 0, DO: 0, HM: 0, minutes: 0};

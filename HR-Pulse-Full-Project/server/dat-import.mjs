@@ -18,7 +18,9 @@
    GET  attendance/dat/register?site=&from=&to=             → every person's days by the DAT final rules (dat-rules.mjs),
                                                              plus the Unknown ID list (Rule 8) */
 import {workingHoursNumber} from './working-hours.mjs';
-import {isIn,isOut,rateDays,totals} from './dat-rules.mjs';
+import {isIn,isOut,rateDays,totals,exemptDay} from './dat-rules.mjs';
+import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
+import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
 
@@ -293,6 +295,24 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   };
 }
 
+/** The employees of this site on the Biometric Exception Master in these dates, as Employee Master holds them now
+    (one line each; a person on two lines, or no longer in Employee Master, is left out: the system does not choose). */
+async function exceptionSitePeople(db, site, from, to) {
+  let rows;
+  try {
+    rows = (await db.query(`SELECT x.employee_number AS number,min(e.id::text) AS id,min(e.data->>'employeeId') AS code,min(e.name) AS name,
+        min(coalesce(e.data->>'designation','')) AS designation,min(coalesce(e.data->>'department','')) AS department,min(coalesce(e.data->>'workingHours','')) AS working_hours
+       FROM (SELECT DISTINCT employee_number FROM hr_biometric_exceptions WHERE site_id=$1 AND from_date<=$3::date AND (to_date IS NULL OR to_date>=$2::date)) x
+       JOIN hr_employee_master_register e ON hr_employee_number(e.data->>'employeeId')=x.employee_number
+       GROUP BY x.employee_number HAVING count(*)=1`, [site.id, from, to]))?.rows;
+  } catch (error) {
+    if (error?.code === '42P01') return [];
+    throw error;
+  }
+  return (Array.isArray(rows) ? rows : []).map(r => ({number: r.number, id: String(r.id || ''), code: r.code || '', name: r.name || '', designation: r.designation || '',
+    department: r.department || '', wh: workingHoursNumber(r.working_hours)}));
+}
+
 /** The site's days from the imported punches, by the final rules. The punches are read from the day before the first date
     to the day after the last, so a night duty on the edge of the range pairs (Rule 2) and is counted on its In date only. */
 export async function datRegister(db, site, from, to) {
@@ -310,6 +330,9 @@ export async function datRegister(db, site, from, to) {
   // Only IDs that punched inside the dates are listed (a punch read only for pairing on the edge days does not list anyone).
   const ids = [...byId].filter(([, list]) => list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to)).map(([id]) => id);
   const who = await matchIds(db, site, ids);
+  // Biometric Exception Master: a listed day is P with no punch asked (exemptDay), for whoever is on the list in these dates.
+  const exceptions = await exceptionRanges(db, from, to);
+  const listed = (code, days) => { const ranges = rangesFor(exceptions, code); return ranges.length ? days.map(d => exemptOn(ranges, d.date) ? exemptDay(d) : d) : days; };
   const people = [], unknown = [];
   for (const id of ids) {
     const list = byId.get(id), m = who.get(id), inRange = list.filter(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to).length;
@@ -319,9 +342,21 @@ export async function datRegister(db, site, from, to) {
     const used = new Set(list.map(p => p.device)), days = new Set();
     for (const key of used) for (const d of machineDays.get(key) || []) days.add(d);
     const wh = workingHoursNumber(m.workingHours);
-    const rated = rateDays({punches: list, dates, wh, machineDays: days});
+    const rated = listed(m.employeeCode, rateDays({punches: list, dates, wh, machineDays: days}));
     people.push({id: m.employeeId, biometricId: id, code: m.employeeCode, name: m.name, designation: m.designation, department: m.department,
       workingHours: wh, machines: [...new Set(list.map(p => p.machine))], days: rated, totals: totals(rated)});
+  }
+  // A listed employee of this site who did not punch in these dates is on the sheet too: P on the listed days, and on the
+  // other days A (the site's machines have punches) or DO (none), as Rule 6 says. Their line has no machine user ID.
+  if (exceptions.size) {
+    const have = new Set(people.map(p => employeeNumber(p.code)).filter(Boolean));
+    const absent = (await exceptionSitePeople(db, site, from, to)).filter(e => !have.has(e.number));
+    const siteDays = new Set(); for (const set of machineDays.values()) for (const d of set) siteDays.add(d);
+    for (const e of absent) {
+      const rated = listed(e.code, rateDays({punches: [], dates, wh: e.wh, machineDays: siteDays}));
+      people.push({id: e.id, biometricId: 'EX-' + e.code, code: e.code, name: e.name, designation: e.designation, department: e.department,
+        workingHours: e.wh, machines: [], noPunch: true, days: rated, totals: totals(rated)});
+    }
   }
   people.sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
   unknown.sort((a, b) => a.biometricId.localeCompare(b.biometricId, undefined, {numeric: true}));

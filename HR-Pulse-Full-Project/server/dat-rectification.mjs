@@ -86,11 +86,15 @@ export function buildRectification({register, manual, edits, locked, master = ne
   const siteDays = new Set(register.machines.flatMap(m => m.days));
   const used = new Set(), people = [];
   const dayRow = (date, bio, line, number, edit) => {
-    const mark = line?.marks.get(date) || '', result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
-    const isLocked = locked.has(date);
+    const mark = line?.marks.get(date) || '', isLocked = locked.has(date), held = calendar.get(number)?.get(date) || '';
+    // Biometric Exception Master: the day is Present with no punch asked, so it is never a mismatch and never edited.
+    // The holiday, leave, comp off, OD or weekly off of the day still shows in the final status.
+    if (bio.exception) return {date, bio: 'P', tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
+      kind: 'ok', remark: 'Biometric exception: present, no punch needed', editable: false, locked: isLocked, correctedBy: '', exception: true, final: CALENDAR[held] || 'P'};
+    const result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
     return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
       kind: result.kind, remark: result.remark, editable: !isLocked && (result.kind === 'missing' || result.kind === 'corrected'), locked: isLocked,
-      correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, calendar.get(number)?.get(date) || '')};
+      correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
   };
   for (const p of register.people) {
     const number = employeeNumber(p.code);

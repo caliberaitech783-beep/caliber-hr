@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {clock,hm,pairPunches,rateDays,rateMinutes,totals} from './dat-rules.mjs';
+import {clock,hm,pairPunches,rateDays,rateMinutes,totals,exemptDay,EXCEPTION_NOTE} from './dat-rules.mjs';
 
 // Test cases of "Attendance from DAT: Final Rules" (28 Nov 2026), WH = 9 unless written otherwise.
 const IN = '0', OUT = '1';
@@ -174,4 +174,19 @@ test('totals count orange P apart and add the minutes', () => {
   const days = day([p('2026-11-01 08:00', IN), p('2026-11-01 17:00', OUT), p('2026-11-02 08:00', IN), p('2026-11-02 14:00', OUT), p('2026-11-03 08:00', IN)],
     {dates: ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04'], machineDays: new Set(['2026-11-01', '2026-11-02', '2026-11-03'])});
   assert.deepEqual(totals(days), {P: 1, POrange: 1, HD: 0, A: 0, MP: 1, DO: 1, HM: 0, minutes: 900});
+});
+
+test('Biometric Exception Master: a listed day is P whatever the punches say, and keeps its punches and calculation', () => {
+  const [absent] = rateDays({punches: [], dates: ['2026-11-01'], wh: 9, machineDays: new Set(['2026-11-01'])});
+  const [outage] = rateDays({punches: [], dates: ['2026-11-01'], wh: 9, machineDays: new Set()});
+  const [miss] = rateDays({punches: [{at: '2026-11-01 09:00:00', key: '0'}], dates: ['2026-11-01'], wh: 9, machineDays: new Set(['2026-11-01'])});
+  const [noHours] = rateDays({punches: [{at: '2026-11-01 09:00:00', key: '0'}, {at: '2026-11-01 12:00:00', key: '1'}], dates: ['2026-11-01'], wh: null, machineDays: new Set(['2026-11-01'])});
+  assert.deepEqual([absent.status, outage.status, miss.status, noHours.status], ['A', 'DO', 'MP', 'HM']);
+  for (const day of [absent, outage, miss, noHours]) {
+    const exempt = exemptDay(day);
+    assert.deepEqual([exempt.status, exempt.tone, exempt.exception, exempt.calc.at(-1)], ['P', 'green', true, EXCEPTION_NOTE]);
+    assert.deepEqual([exempt.punches, exempt.duties, exempt.minutes], [day.punches, day.duties, day.minutes]);
+    assert.equal('box' in exempt, false);
+  }
+  assert.deepEqual(totals([exemptDay(absent), exemptDay(miss), absent]), {P: 2, POrange: 0, HD: 0, A: 1, MP: 0, DO: 0, HM: 0, minutes: 0});
 });

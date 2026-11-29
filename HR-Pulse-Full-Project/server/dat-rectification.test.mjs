@@ -55,3 +55,16 @@ test('the uploaded marks are cleaned: dates outside the range and repeated IDs a
   assert.deepEqual(duplicates, ['CMLL0001']);
   assert.throws(() => cleanManual([{id: '1', marks: {}}], D[0], D[1]), /no attendance between 01-11-2026 and 02-11-2026/);
 });
+
+test('Biometric Exception Master: a listed day is never a mismatch or an edit; leave and holidays still show', () => {
+  const ex = date => ({...day(date, 'P'), tone: 'green', exception: true, calc: ['On the Biometric Exception Master: no punch needed → P']});
+  const listed = {dates: D, machines: [{days: D}], people: [
+    {biometricId: 'EX-CMLL4100', code: 'CMLL4100', name: 'Ravi', designation: 'MANAGER', department: 'ADMIN', days: [ex(D[0]), ex(D[1])]},
+    {biometricId: '77', code: 'CMLL77', name: 'Asha', designation: 'CLERK', department: 'HR', days: [day(D[0], 'P', 2), day(D[1], 'A')]}]};
+  const calendar = new Map([['4100', new Map([[D[1], 'L']])], ['77', new Map([[D[1], 'L']])]]);
+  const people = buildRectification({register: listed, manual: [mark('CMLL4100', D[0], 'A')], edits: [], locked: new Set(), calendar});
+  const ravi = people.find(p => p.code === 'CMLL4100');
+  assert.deepEqual(ravi.days.map(d => [d.bio, d.kind, d.editable, d.final, d.exception]), [['P', 'ok', false, 'P', true], ['P', 'ok', false, 'L', true]]);
+  assert.equal(ravi.days[0].remark, 'Biometric exception: present, no punch needed');
+  assert.deepEqual(people.find(p => p.code === 'CMLL77').days.map(d => [d.bio, d.final]), [['P', 'P'], ['A', 'L']], 'everyone else as before');
+});

@@ -12,7 +12,7 @@ const siteHr = {actor: 'site', login: 'site', permissions: {site: 'Sasti OC', ad
 
 /** A stand-in database for the DAT routes: machines, imports and punches held in memory. */
 function fakePool() {
-  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [];
+  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [];
   const query = async (sql, params = []) => {
     calls.push(sql);
     if (/SELECT id FROM hr_records WHERE kind='sites' AND \(lower\(code\)/.test(sql)) return {rows: params[0].includes('sasti oc') ? [{id: 'sasti'}] : []};
@@ -21,6 +21,10 @@ function fakePool() {
       const site = SITES.find(s => s.name.toLowerCase() === String(params[0]).toLowerCase() && (!params[1] || params[1].includes(s.id)));
       return {rows: site ? [{...site, site_type: 'Site'}] : []};
     }
+    // Biometric Exception Master: exceptions [{number,site_id,from_date,to_date}], master [{number,id,code,name,...}] for the listed with no punch.
+    if (/FROM hr_biometric_exceptions WHERE from_date<=\$2::date/.test(sql)) return {rows: exceptions.filter(x => x.from_date <= params[1] && (!x.to_date || x.to_date >= params[0])).map(x => ({number: x.number, from_date: x.from_date, to_date: x.to_date || ''}))};
+    if (/FROM \(SELECT DISTINCT employee_number FROM hr_biometric_exceptions WHERE site_id=\$1/.test(sql)) return {rows: [...new Set(exceptions.filter(x => x.site_id === params[0] && x.from_date <= params[2] && (!x.to_date || x.to_date >= params[1])).map(x => x.number))]
+      .flatMap(number => { const lines = master.filter(m => m.number === number); return lines.length === 1 ? lines : []; })};
     if (/INSERT INTO hr_dat_machines/.test(sql)) {
       const [key, siteId, no, name] = params, had = machines.get(key);
       machines.set(key, {machine_key: key, site_id: siteId, machine_no: no, name: name || had?.name || ''});
@@ -62,7 +66,7 @@ function fakePool() {
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql);
   };
-  return {machines, imports, punches, locks, audit, calls, query, async connect() { return {query, release() {}}; }};
+  return {machines, imports, punches, locks, audit, calls, exceptions, master, query, async connect() { return {query, release() {}}; }};
 }
 const punch = (id, at, type = '0') => ({biometricId: id, punchedAt: at, verify: '1', punchType: type});
 const params = values => new URLSearchParams(values);
@@ -194,4 +198,32 @@ test('attendance by the final rules: duties on the In date, MP, A and DO by mach
   assert.deepEqual([kiran.workingHours, kiran.days[0].status], [null, 'HM']);
   assert.deepEqual(r.unknown, [{biometricId: '555', punches: 2, reason: 'Not in Employee Master', machines: ['3 · Main gate']}]);
   assert.equal(r.people.length, 2);
+});
+
+test('Biometric Exception Master: a listed day is P without a punch, and a listed employee who never punched is on the sheet', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const rows = [punch('2050', '2026-11-01 09:00:00', '0'), punch('2050', '2026-11-01 18:30:00', '1'),   // 1 Nov worked: P by the rules
+    punch('2050', '2026-11-03 09:00:00', '0'),                                                          // 3 Nov In only: MP by the rules
+    punch('3000', '2026-11-02 09:00:00', '0'), punch('3000', '2026-11-02 17:00:00', '1')];              // not listed: unchanged
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows, final: true}, params({}));
+  const query = params({site: 'Majri OC', from: '2026-11-01', to: '2026-11-04'});
+  const before = await dat(hr, 'dat/register', 'GET', {}, query);
+  assert.deepEqual(before.people.find(p => p.code === 'CMLL2050').days.map(d => d.status), ['P', 'A', 'MP', 'DO']);
+  // Sunita is on the list from 2 Nov, and was taken off with 3 Nov as the last day; Ravi (no punch) is on it from 3 Nov.
+  pool.exceptions.push({number: '2050', site_id: SITE.id, from_date: '2026-11-02', to_date: '2026-11-03'}, {number: '4100', site_id: SITE.id, from_date: '2026-11-03', to_date: ''},
+    {number: '4200', site_id: NCL.id, from_date: '2026-11-01', to_date: ''}, {number: '4300', site_id: SITE.id, from_date: '2026-11-01', to_date: ''});
+  pool.master.push({number: '4100', id: 'emp-4100', code: 'CMLL4100', name: 'Ravi Kumar', designation: 'Manager', department: 'Admin', working_hours: '9 hours'},
+    {number: '4200', id: 'emp-4200', code: 'CMLL4200', name: 'Other Site', designation: 'Manager', department: 'Admin', working_hours: ''},
+    {number: '4300', id: 'a', code: 'CMLL4300', name: 'Two Lines', designation: '', department: '', working_hours: ''}, {number: '4300', id: 'b', code: 'CMPL4300', name: 'Two Lines', designation: '', department: '', working_hours: ''});
+  const r = await dat(hr, 'dat/register', 'GET', {}, query);
+  const sunita = r.people.find(p => p.code === 'CMLL2050');
+  assert.deepEqual(sunita.days.map(d => [d.status, Boolean(d.exception)]), [['P', false], ['P', true], ['P', true], ['DO', false]]);
+  assert.equal(sunita.days[2].calc.at(-1), 'On the Biometric Exception Master: no punch needed → P');
+  assert.equal(sunita.days[2].punches.length, 1, 'the punch of the day is still shown');
+  assert.deepEqual(sunita.totals, {P: 3, POrange: 0, HD: 0, A: 0, MP: 0, DO: 1, HM: 0, minutes: 570});
+  const ravi = r.people.find(p => p.code === 'CMLL4100');
+  assert.deepEqual([ravi.biometricId, ravi.noPunch, ravi.machines, ravi.workingHours], ['EX-CMLL4100', true, [], 9]);
+  assert.deepEqual(ravi.days.map(d => [d.status, Boolean(d.exception)]), [['A', false], ['A', false], ['P', true], ['P', true]]);
+  assert.deepEqual(r.people.find(p => p.code === 'CMLL3000').days.map(d => d.status), before.people.find(p => p.code === 'CMLL3000').days.map(d => d.status), 'not on the list: as before');
+  assert.deepEqual(r.people.map(p => p.code).sort(), ['CMLL2050', 'CMLL3000', 'CMLL4100'], 'another site and a person on two lines are not added');
 });
