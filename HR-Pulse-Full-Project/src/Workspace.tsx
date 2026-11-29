@@ -135,7 +135,10 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
       <button className="header-menu" aria-label={collapsed?'Show menu':'Hide menu'} title={collapsed?'Show menu':'Hide menu'} onClick={()=>setCollapsed(!collapsed)}><Menu/><span>{collapsed?'Show menu':'Hide menu'}</span></button>
       <button className="header-back" aria-label="Go back" onClick={()=>window.history.back()}><ArrowLeft/></button>
       <div className="header-breadcrumbs"><span>Operations</span><ChevronDown/><strong title={currentArea}>{currentArea}</strong></div>
-      <button className="header-signout" aria-label="Sign out" title="Sign out" onClick={logout}><LogOut/><span>Sign out</span></button>
+      <div className="header-account">
+       <button className="header-signout" aria-label="Sign out" title="Sign out" onClick={logout}><LogOut/><span>Sign out</span></button>
+       <small title={profile.username||profile.name}>{profile.username||profile.name}</small>
+      </div>
      </div>
      <HeaderClock/>
      <div className="header-utilities">
