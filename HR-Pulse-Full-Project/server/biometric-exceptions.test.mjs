@@ -140,4 +140,7 @@ test('the table is made at start-up with the attendance schema', () => {
   const schema = readFileSync(new URL('./attendance-schema.sql',import.meta.url),'utf8');
   assert.match(schema,/CREATE TABLE IF NOT EXISTS hr_biometric_exceptions\(/);
   assert.match(schema,/CREATE UNIQUE INDEX IF NOT EXISTS hr_biometric_exceptions_active ON hr_biometric_exceptions\(employee_number\) WHERE removed_at IS NULL/);
+  // The list is a master the owner keeps: no start-up purge may empty it (it was emptied at every start from 28 to 29 Nov 2026).
+  for (const purge of schema.match(/TRUNCATE[^;]*;/gi) || []) assert.doesNotMatch(purge,/hr_biometric_exceptions/);
+  assert.doesNotMatch(schema,/DELETE\s+FROM\s+hr_biometric_exceptions|DROP\s+TABLE[^;]*hr_biometric_exceptions/i);
 });

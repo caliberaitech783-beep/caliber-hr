@@ -347,6 +347,7 @@ CREATE TABLE IF NOT EXISTS hr_dat_final(
 -- Keep the empty live structures temporarily so non-biometric screens cannot fail. Manual DAT attendance uses
 -- hr_manual_biometric_days for its explicit locks, so that table must persist with the DAT tables above.
 -- Trip-card tables and all employee/HR records are intentionally excluded.
+-- hr_biometric_exceptions (Biometric Exception Master) is a master the owner keeps: never put it in this list (29 Nov 2026).
 TRUNCATE TABLE
  hr_attendance_device_users,
  hr_attendance_links,
@@ -359,6 +360,5 @@ TRUNCATE TABLE
  hr_manual_biometric_ii_punches,
  hr_biometric_days,
  hr_manual_biometric_ii_days,
- hr_manual_attendance_corrections,
- hr_biometric_exceptions
+ hr_manual_attendance_corrections
  RESTART IDENTITY;
