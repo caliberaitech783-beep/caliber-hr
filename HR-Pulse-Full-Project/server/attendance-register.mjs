@@ -381,6 +381,8 @@ export async function loadRegister(db, sites, from, to, today, options = {}) {
 /**
  * Attendance roster › Biometric for one site (owner, 22 Nov 2026): everyone who punched on that site's machines in these
  * dates, whatever site their HR record shows, with In / Out from those machines and every punch with its machine.
+ * A person's links on all machines of this site are resolved to employee_id first, so an IN on one machine and an OUT
+ * on another complete one duty even when that person has a different biometric ID on each machine.
  * Machine IDs not linked to an employee are listed too (linked: false), rated on calendar days.
  * site {id,name,siteType}. Returns the register plus the site's machines (status, last punch, punches in these dates).
  */
