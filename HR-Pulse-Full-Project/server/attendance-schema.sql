@@ -338,6 +338,14 @@ CREATE TABLE IF NOT EXISTS hr_dat_edit_requests(
  approved_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS hr_dat_edit_requests_site ON hr_dat_edit_requests(site_id,status,requested_at DESC);
+-- Approval Master › Rectification OTP (dat-otp-routes.mjs): who requests the OTP for a site and which Directors get it.
+CREATE TABLE IF NOT EXISTS hr_dat_otp_routes(
+ site_id uuid PRIMARY KEY,
+ office_hr jsonb NOT NULL DEFAULT '[]',
+ directors jsonb NOT NULL DEFAULT '[]',
+ updated_by text NOT NULL,
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
 -- The locked days of a site, and the final status of every person on them.
 CREATE TABLE IF NOT EXISTS hr_dat_locks(
  site_id uuid NOT NULL,

@@ -23,6 +23,7 @@ import {isIn,isOut,rateDays,totals,exemptDay} from './dat-rules.mjs';
 import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
+import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
 import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
 import {trialSite} from './trial-access.mjs';
@@ -179,11 +180,14 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   // Edit needs a Director's OTP: the site's Office HR (Approval Master › Hierarchy) asks; the OTP goes on CMLLHRBOT ('mt').
   const officeHr = async (db, siteName) => (await hierarchyRecipients(db, 'ohr', {site: trialSite(siteName)?.code || siteName})).map(r => r.actor);
   const notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt');
+  // Approval Master › Rectification OTP: the Office HR and Directors saved per site; unsaved sites fall back to the Hierarchy.
+  const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: SITE_STAFF_DIRECTORS, canManage});
   const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
-    officeHr, notify, directors: SITE_STAFF_DIRECTORS});
+    otpRoute: otpRoutes.routeFor, notify});
 
   return async function datImport(profile, route, method, input, params) {
     if (route === 'dat/final' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
+    if (route === 'dat/otp-routes') return otpRoutes.api(profile, route, method, input);
     if (route === 'dat/locks' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');
       if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
