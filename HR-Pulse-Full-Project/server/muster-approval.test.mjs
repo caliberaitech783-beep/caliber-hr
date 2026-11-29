@@ -328,3 +328,30 @@ test('payslips Excel: one row per finalized payslip with every earning and deduc
   // Every row has a value for every column.
   for (const row of payslipExcel([periods[0].slip], 'Majri OC', '2026-11').rows) assert.deepEqual(Object.keys(row).sort(), payslipExcel([periods[0].slip], 'Majri OC', '2026-11').columns.slice().sort());
 });
+
+test('one-employee payslip Excel: the site export columns, one row, account masked; not before finalizing', async () => {
+  const {payroll} = await import('./payroll.mjs');
+  const E = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', audit = [];
+  let period = {employee_id: E, month: '2026-11', inputs: {}, version: 3, slip: {employee: {name: 'Asha', code: 'CMPL1', designation: 'Clerk', bank: {name: 'SBI', accountNo: '30123456789', ifsc: 'SBIN0001', branch: 'Majri'}},
+    month: '2026-11', structureMonth: '2026-01', paidDays: 26, days: 30, earnings: {basic: 26000}, deductions: {pf: 1800}, gross: 26000, withheld: 1800, net: 24200}};
+  const db = {async query(sql, args = []) {
+    if (/SELECT id,name,code,status FROM hr_records/.test(sql)) return {rows: [{id: E, name: 'Asha', code: 'CMPL1', status: 'ACTIVE'}]};
+    if (/FROM hr_salary_structure WHERE employee_id=\$1/.test(sql)) return {rows: [{month: '2026-01', amounts: {basic: 30000, hra: 0, fixedAllowance: 0}, reason: ''}]};
+    if (/SELECT \* FROM hr_payroll_period WHERE employee_id=\$1 AND month=\$2/.test(sql)) return {rows: period ? [period] : []};
+    if (/settlement IS NOT NULL/.test(sql)) return {rows: []};
+    if (/SELECT s.name FROM hr_records e JOIN hr_records s/.test(sql)) return {rows: [{name: 'Majri OC'}]};
+    if (/INSERT INTO hr_audit/.test(sql)) { audit.push([sql.match(/'([A-Z_]+)'/)[1], args[1]]); return {rows: []}; }
+    throw new Error('unexpected ' + sql);
+  }};
+  const profile = {actor: 'payroll', permissions: {hrDesktopAccess: ['Payroll Management']}};
+  const params = new URLSearchParams({employee: E, month: '2026-11', excel: '1'});
+  const out = await payroll(db, profile, 'GET', params, {});
+  assert.equal(out.fileName, 'Payslip-CMPL1-2026-11.xlsx');
+  assert.deepEqual(out.columns, ['Sr. No.', 'Employee ID', 'Name', 'Designation', 'Site', 'Month', 'Bank', 'Branch', 'Account no', 'IFSC', 'Paid days', 'Days in month',
+    'Basic salary', 'Gross pay', 'Employee PF', 'Total deductions', 'Net pay']);
+  assert.equal(out.rows.length, 1);
+  assert.deepEqual([out.rows[0].Site, out.rows[0]['Account no'], out.rows[0]['Net pay']], ['Majri OC', 'XXXXXXX6789', 24200]);
+  assert.deepEqual(audit, [['DOWNLOAD_PAYSLIP_EXCEL', E]]);
+  period = {...period, slip: null};
+  await assert.rejects(payroll(db, profile, 'GET', params, {}), /available when monthly payroll is finalized/);
+});

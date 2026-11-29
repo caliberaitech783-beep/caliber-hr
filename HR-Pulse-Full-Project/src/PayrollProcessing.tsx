@@ -5,6 +5,7 @@ import {api,downloadBlob} from './api';
 import {PT_STATES} from './salaryCalc';
 import {estimateStatutory} from './statutoryEstimate';
 import MusterSalary from './MusterSalary';
+import {downloadExcel} from './excelFiles';
 
 type Employee={id:string;code:string;name:string};
 type Amounts=Record<string,number>;
@@ -92,6 +93,12 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
   const path='payroll?'+new URLSearchParams({employee,month});
   const [data,setData]=useState<Period|null>(null),[tick,setTick]=useState(0);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  /* The payslip as Excel: the same columns as the site export, built on the server (payroll.mjs, excel=1). */
+  async function downloadSheet(){
+    setBusy(true);setError('');
+    try{const out=await api<{fileName:string;columns:string[];rows:Record<string,unknown>[]}>(grant,path+'&excel=1');await downloadExcel(out.fileName,out.columns,out.rows);}
+    catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }
   const [estimate,setEstimate]=useState<Amounts|null>(null),[estimateVersion,setEstimateVersion]=useState(0);
   useEffect(()=>{
     let current=true;
@@ -151,7 +158,7 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
         {!locked&&<div className="form-actions">{!data.inputs.statutoryReviewed&&<p>Review statutory deductions before finalizing.</p>}<button className="primary" disabled={busy||!data.inputs.statutoryReviewed} onClick={()=>{if(window.confirm('Finalize this monthly payroll and issue the payslip?'))void save('finalize');}}>Finalize monthly payroll</button></div>}</>}
       {tab==='slip'&&(data.slip?<><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><EmployeeDetails slip={data.slip}/><Breakdown summary={data.slip}/>
         {createPortal(<article className="payroll-print"><h1>Caliber HR · Payslip</h1><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><EmployeeDetails slip={data.slip}/><Breakdown summary={data.slip}/></article>,document.body)}
-        <div className="form-actions"><button onClick={()=>downloadSlip(data.slip!)}>Download payslip (.txt)</button><button onClick={()=>window.print()}>Print / Save PDF</button></div></>:<p>The payslip will be available when monthly payroll is finalized.</p>)}
+        <div className="form-actions"><button onClick={()=>downloadSlip(data.slip!)}>Download payslip (.txt)</button><button disabled={busy} onClick={()=>void downloadSheet()}>Download payslip (Excel)</button><button onClick={()=>window.print()}>Print / Save PDF</button></div></>:<p>The payslip will be available when monthly payroll is finalized.</p>)}
       {tab==='settlement'&&data.settlement&&<h3>Settlement balance {money(data.settlement.net)}</h3>}
     </>}
   </>;

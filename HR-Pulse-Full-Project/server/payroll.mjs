@@ -82,6 +82,14 @@ export async function payroll(db,profile,method,params,input) {
   const exit=(await db.query('SELECT month FROM hr_payroll_period WHERE employee_id=$1 AND settlement IS NOT NULL',[employeeId])).rows[0];
   const inputs=period?.inputs??{};
   const preview=structure?calculatePayroll(structure.amounts,inputs,month):null;
+  // One-employee payslip as Excel (owner, 29 Nov 2026): the same columns as the site export (payslipExcel), one row.
+  if(method==='GET'&&params.get('excel')!==null){
+    if(!period?.slip)throw fail('The payslip is available when monthly payroll is finalized.',409);
+    const site=(await db.query(`SELECT s.name FROM hr_records e JOIN hr_records s ON s.kind='sites' AND s.id::text=e.data->>'siteId' WHERE e.id=$1`,[employee.id])).rows[0]?.name||'';
+    const {columns,rows}=payslipExcel([await slipToShow(db,employee.id,period.slip)],site,month);
+    await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'DOWNLOAD_PAYSLIP_EXCEL','payroll',$2,$3)",[profile.actor,employee.id,{month}]);
+    return {fileName:`Payslip-${employee.code}-${month}.xlsx`,columns,rows:rows.slice(0,-1)};   /* one payslip: no Total row */
+  }
   if(method==='GET') return {employee,history,inputs,preview,version:period?.version??0,slip:period?.slip?await slipToShow(db,employee.id,period.slip):null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;
