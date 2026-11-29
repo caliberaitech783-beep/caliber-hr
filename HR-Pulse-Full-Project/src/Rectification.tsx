@@ -3,6 +3,7 @@ import {Download,KeyRound,Lock,RefreshCw,Save,Search,TriangleAlert,Upload} from 
 import {api,type Lookup} from './api';
 import {downloadExcel,excelAccept} from './excelFiles';
 import {readManualExcel} from './manualAttendanceSheet';
+import MusterApproval from './MusterApproval';
 import './manual-biometric.css';
 import './rectification.css';
 import RectificationOtp,{type Approval} from './RectificationOtp';
@@ -180,5 +181,6 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
    </table></div>
    <div className="dat-key rect-key" aria-label="Final report key">{FINAL_KEY.map(([code,label])=><span key={code}><b className={finalClass(code)}>{code}</b>{label}</span>)}</div>
   </>}
+  {ready&&<MusterApproval grant={grant} site={site} initialMonth={from.slice(0,7)}/>}
  </>;
 }

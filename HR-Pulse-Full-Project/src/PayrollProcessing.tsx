@@ -2,14 +2,18 @@ import {useEffect,useState,type FormEvent} from 'react';
 import {createPortal} from 'react-dom';
 import './payroll.css';
 import {api,downloadBlob} from './api';
-import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
+import {PT_STATES} from './salaryCalc';
+import {estimateStatutory} from './statutoryEstimate';
+import MusterSalary from './MusterSalary';
+import {downloadExcel} from './excelFiles';
 
 type Employee={id:string;code:string;name:string};
 type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
-type Slip=Summary&{employee:Pick<Employee,'name'|'code'>;month:string;structureMonth:string};
-type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
+type Bank={name?:string;accountNo?:string;ifsc?:string;branch?:string};
+type Slip=Summary&{employee:Pick<Employee,'name'|'code'>&{designation?:string;bank?:Bank};month:string;structureMonth:string};
+type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean;muster?:{siteName:string;approvedBy:string}};version:number;preview:Summary|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
@@ -18,6 +22,7 @@ const labels:Record<string,string>={
 };
 const workflows=[
   {id:'structure',name:'Salary structure',fields:['basic','hra','fixedAllowance']},
+  {id:'muster',name:'Salary from approved muster',fields:[]},
   {id:'days',name:'Monthly payroll processing',fields:['paidDays']},
   {id:'revision',name:'Salary revision',fields:['basic','hra','fixedAllowance']},
   {id:'adjustments',name:'Allowances & deductions',fields:['allowance','deduction']},
@@ -35,24 +40,22 @@ function summaryLines(s:Summary):[string,string][] {
 function Breakdown({summary}:{summary:Summary}){
   return <div className="table-scroll"><table><tbody>{summaryLines(summary).map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table></div>;
 }
+/* Designation and bank details, as on the payslip PDF; the server sends the account already masked (slipToShow). */
+function employeeLines(s:Slip):[string,string][]{
+  const bank=s.employee.bank||{};
+  return [['Designation',s.employee.designation||'-'],['Bank',[bank.name,bank.branch].filter(Boolean).join(' - ')||'-'],['Account no',bank.accountNo||'-'],['IFSC',bank.ifsc||'-']];
+}
+function EmployeeDetails({slip}:{slip:Slip}){
+  return <div className="table-scroll"><table aria-label="Employee details"><tbody>{employeeLines(slip).map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table></div>;
+}
 function downloadSlip(s:Slip){
-  const text=['CALIBER HR · PAYSLIP',s.month,s.employee.name+' · '+s.employee.code,'',...summaryLines(s).map(line=>line.join('    '))].join('\r\n');
+  const text=['CALIBER HR · PAYSLIP',s.month,s.employee.name+' · '+s.employee.code,...employeeLines(s).map(line=>line.join(': ')),'',...summaryLines(s).map(line=>line.join('    '))].join('\r\n');
   downloadBlob('Payslip-'+s.employee.code+'-'+s.month+'.txt',new Blob([text],{type:'text/plain;charset=utf-8'}));
 }
 
 function StatutoryEstimate({summary,structure,month,onEstimate}:{summary:Summary;structure:Structure;month:string;onEstimate:(amounts:Amounts)=>void}){
   const [state,setState]=useState(''),[scheme,setScheme]=useState('STD');
-  function estimate(){
-    const monthNumber=Number(month.slice(5));
-    const monthlySalary=Object.values(structure.amounts).reduce((sum,value)=>sum+value,0);
-    const projectedTaxable=summary.gross+monthlySalary*11-CFG.std;
-    onEstimate({
-      pf:epf(summary.earnings.basic),
-      esic:structure.amounts.basic<=CFG.esicLimit?Math.ceil(summary.earnings.basic*CFG.esicRate):0,
-      pt:pt(summary.gross,ptKey(state,scheme),monthNumber),
-      tds:Math.round(annTax(Math.max(0,projectedTaxable))/12)
-    });
-  }
+  function estimate(){onEstimate(estimateStatutory(summary,structure.amounts,month,state,scheme as 'STD'|'STDW'));}
   return <details><summary>Estimate using the Standard Salary master</summary>
     <p>Uses the project’s salary master and projects eleven full salary months for TDS. Review eligibility, state rules and year-to-date tax before saving.</p>
     <div className="record-form"><label>PT state<select value={state} onChange={e=>setState(e.target.value)}><option value="">Select state</option>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select></label>
@@ -79,7 +82,7 @@ export default function PayrollProcessing({grant}:{grant:string}){
   return <section className="data-card"><h2>Payroll Processing</h2>
     <div className="payroll-workflows" role="group" aria-label="Payroll workflows">{workflows.map(x=><button type="button" key={x.id} aria-pressed={tab===x.id} onClick={()=>setTab(x.id)}>{x.name}</button>)}</div>
     {error&&<p role="alert" className="error">{error} <button onClick={()=>setRetry(retry+1)}>Retry</button></p>}
-    {loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
+    {tab==='muster'?<MusterSalary grant={grant}/>:loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
       <div className="record-form"><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
       <label>Payroll date<input type="date" value={payrollDate} onChange={e=>setPayrollDate(e.target.value)}/></label></div>
       {month&&employee&&<EmployeePeriod key={grant+employee+month} grant={grant} employee={employee} month={month} tab={tab}/>}</>}
@@ -90,6 +93,12 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
   const path='payroll?'+new URLSearchParams({employee,month});
   const [data,setData]=useState<Period|null>(null),[tick,setTick]=useState(0);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  /* The payslip as Excel: the same columns as the site export, built on the server (payroll.mjs, excel=1). */
+  async function downloadSheet(){
+    setBusy(true);setError('');
+    try{const out=await api<{fileName:string;columns:string[];rows:Record<string,unknown>[]}>(grant,path+'&excel=1');await downloadExcel(out.fileName,out.columns,out.rows);}
+    catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }
   const [estimate,setEstimate]=useState<Amounts|null>(null),[estimateVersion,setEstimateVersion]=useState(0);
   useEffect(()=>{
     let current=true;
@@ -102,8 +111,8 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
     if(!data||busy)return;
     setBusy(true);setError('');setNotice('');
     try{
-      await api(grant,path,'POST',{action,...fields,version:data.version,structureMonth:effective?.month??null});
-      setNotice(action==='finalize'?'Payroll finalized. Your payslip is ready.':'Saved.');
+      const out=await api<{notice?:string}>(grant,path,'POST',{action,...fields,version:data.version,structureMonth:effective?.month??null});
+      setNotice(action==='finalize'?'Payroll finalized. Your payslip is ready.'+(out?.notice?' '+out.notice:''):'Saved.');
       reload();
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
@@ -136,19 +145,20 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='statutory'&&<p>Enter the reviewed employee deductions for {month}. Save zero for any deduction that does not apply.</p>}
       {tab==='statutory'&&canEdit&&effective&&data.preview&&<StatutoryEstimate summary={data.preview} structure={effective} month={month} onEstimate={amounts=>{setEstimate(amounts);setEstimateVersion(n=>n+1);}}/>}
       {tab==='days'&&<p>Monthly salary components are prorated by paid days over the calendar days in this month.</p>}
+      {tab==='days'&&data.inputs.muster&&<p>Paid days come from the approved final muster of {data.inputs.muster.siteName} (approved by {data.inputs.muster.approvedBy}) and cannot be typed.</p>}
       {tab==='settlement'&&<p>{data.slip?'Settlement includes final monthly net pay of '+money(data.slip.net)+'. Enter amounts already paid to avoid paying them twice.':'Finalize the employee’s last payroll month to calculate the settlement.'}</p>}
       {tab!=='slip'&&(canEdit||(!isStructure&&effective&&tab!=='settlement')||data.settlement&&tab==='settlement')&&<form key={tab+'-'+data.version+'-'+estimateVersion} onSubmit={submit}>
-        <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy}
+        <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy||(k==='paidDays'&&!!data.inputs.muster)}
           defaultValue={tab==='statutory'&&estimate?estimate[k]:isStructure?effective?.amounts[k]??0:tab==='settlement'?data.settlement?.[k]??0:k==='paidDays'?data.preview?.paidDays:data.inputs[k]??0}/></label>)}
           {tab==='revision'&&<label>Revision reason<input required maxLength={500} name="reason"/></label>}</div>
-        {canEdit&&<div className="form-actions"><button disabled={busy} className="primary">{tab==='settlement'?'Finalize settlement':tab==='statutory'?'Save reviewed deductions':'Save '+flow.name.toLowerCase()}</button></div>}
+        {canEdit&&!(tab==='days'&&data.inputs.muster)&&<div className="form-actions"><button disabled={busy} className="primary">{tab==='settlement'?'Finalize settlement':tab==='statutory'?'Save reviewed deductions':'Save '+flow.name.toLowerCase()}</button></div>}
       </form>}
       {tab==='overtime'&&data.preview&&<p>Overtime pay: {money(data.preview.earnings.overtime)}</p>}
       {tab==='days'&&data.preview&&<><h3>{data.slip?'Finalized payroll':'Payroll preview'}</h3><Breakdown summary={data.slip??data.preview}/>
         {!locked&&<div className="form-actions">{!data.inputs.statutoryReviewed&&<p>Review statutory deductions before finalizing.</p>}<button className="primary" disabled={busy||!data.inputs.statutoryReviewed} onClick={()=>{if(window.confirm('Finalize this monthly payroll and issue the payslip?'))void save('finalize');}}>Finalize monthly payroll</button></div>}</>}
-      {tab==='slip'&&(data.slip?<><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><Breakdown summary={data.slip}/>
-        {createPortal(<article className="payroll-print"><h1>Caliber HR · Payslip</h1><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><Breakdown summary={data.slip}/></article>,document.body)}
-        <div className="form-actions"><button onClick={()=>downloadSlip(data.slip!)}>Download payslip (.txt)</button><button onClick={()=>window.print()}>Print / Save PDF</button></div></>:<p>The payslip will be available when monthly payroll is finalized.</p>)}
+      {tab==='slip'&&(data.slip?<><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><EmployeeDetails slip={data.slip}/><Breakdown summary={data.slip}/>
+        {createPortal(<article className="payroll-print"><h1>Caliber HR · Payslip</h1><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><EmployeeDetails slip={data.slip}/><Breakdown summary={data.slip}/></article>,document.body)}
+        <div className="form-actions"><button onClick={()=>downloadSlip(data.slip!)}>Download payslip (.txt)</button><button disabled={busy} onClick={()=>void downloadSheet()}>Download payslip (Excel)</button><button onClick={()=>window.print()}>Print / Save PDF</button></div></>:<p>The payslip will be available when monthly payroll is finalized.</p>)}
       {tab==='settlement'&&data.settlement&&<h3>Settlement balance {money(data.settlement.net)}</h3>}
     </>}
   </>;

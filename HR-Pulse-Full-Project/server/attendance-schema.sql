@@ -369,6 +369,28 @@ CREATE TABLE IF NOT EXISTS hr_dat_final(
  remark text NOT NULL DEFAULT '',
  PRIMARY KEY(site_id,day,person_key)
 );
+-- Final muster approval of a site's month (owner, 29 Nov 2026): Site HR → Regional HR; salary is generated only from an
+-- approved muster (muster-approval.mjs, payroll.mjs). people = the snapshot of hr_dat_final with each person's totals.
+-- Never in the start-up purge.
+CREATE TABLE IF NOT EXISTS hr_muster_approvals(
+ site_id uuid NOT NULL,
+ month text NOT NULL,
+ status text NOT NULL,
+ people jsonb NOT NULL,
+ submitted_by text NOT NULL,
+ submitted_at timestamptz NOT NULL DEFAULT now(),
+ site_hr_by text,
+ site_hr_at timestamptz,
+ rhr_by text,
+ rhr_at timestamptz,
+ rejected_by text,
+ rejected_at timestamptz,
+ reason text NOT NULL DEFAULT '',
+ generated_by text,
+ generated_at timestamptz,
+ generated jsonb,
+ PRIMARY KEY(site_id,month)
+);
 
 -- Permanent live-biometric attendance removal (owner, 28 Nov 2026).
 -- Keep the empty live structures temporarily so non-biometric screens cannot fail. Manual DAT attendance uses

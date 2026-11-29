@@ -23,6 +23,7 @@ import {isIn,isOut,rateDays,totals,exemptDay} from './dat-rules.mjs';
 import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
+import {createMusterApproval} from './muster-approval.mjs';
 import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
 import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
@@ -185,8 +186,12 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
     otpRoute: otpRoutes.routeFor, notify});
 
+  // Final muster approval, Site HR → RHR (owner, 29 Nov 2026): muster-approval.mjs.
+  const muster = createMusterApproval(pool, {findSite, tx, audit});
+
   return async function datImport(profile, route, method, input, params) {
     if (route === 'dat/final' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
+    if (route === 'dat/muster' || route.startsWith('dat/muster/')) return muster(profile, route, method, input, params);
     if (route === 'dat/otp-routes') return otpRoutes.api(profile, route, method, input);
     if (route === 'dat/locks' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');
