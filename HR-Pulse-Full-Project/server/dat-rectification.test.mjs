@@ -10,15 +10,19 @@ test('a manual attendance workbook clearly belonging to another site is rejected
   assert.equal(manualSiteMismatch('dhoptala', [{site_id: 'majri', site_name: 'Majri OC', matches: 6}, {site_id: 'sasti', site_name: 'Sasti OC', matches: 5}]), null, 'a mixed workbook is not guessed to be one site');
 });
 
-test('only a missing punch with a manual P can be edited', () => {
+test('MP, HD, DO or HM with a manual P can be edited to P*; nothing else', () => {
   assert.deepEqual(compareDay({status: 'P', punches: 2, mark: 'P'}), {kind: 'ok', remark: '', final: 'P'});
-  assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P'}), {kind: 'missing', remark: 'Missing punch', final: 'MP'});
-  assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P', edit: {remark: 'Out not pressed'}}), {kind: 'corrected', remark: 'Out not pressed', final: 'P*'});
+  assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P'}), {kind: 'editable', remark: 'Missing punch', final: 'MP'});
+  assert.deepEqual(compareDay({status: 'HD', punches: 2, mark: 'P'}), {kind: 'editable', remark: 'Half day in bio', final: 'HD'});
+  assert.deepEqual(compareDay({status: 'DO', punches: 0, mark: 'P'}), {kind: 'editable', remark: 'Device outage', final: 'DO'});
+  assert.deepEqual(compareDay({status: 'HM', punches: 2, mark: 'p'}), {kind: 'editable', remark: 'Working hours missing', final: 'HM'});
+  for (const status of ['MP', 'HD', 'DO', 'HM'])
+    assert.deepEqual(compareDay({status, punches: 1, mark: 'P', edit: {remark: 'Out not pressed'}}), {kind: 'corrected', remark: 'Out not pressed', final: 'P*'}, status);
   assert.deepEqual(compareDay({status: 'A', punches: 0, mark: 'P'}), {kind: 'none', remark: 'Marked red, no edit', final: 'A'});
-  // A correction never changes anything but MP + manual P.
-  for (const [status, mark] of [['A', 'P'], ['DO', 'P'], ['HD', 'P'], ['HM', 'P'], ['MP', 'A'], ['MP', ''], ['MP', 'HD'], ['P', 'A']]) {
+  // Manual A (and anything but P), short hours, no punch: never edited.
+  for (const [status, mark] of [['A', 'P'], ['MP', 'A'], ['DO', 'A'], ['HM', 'A'], ['HD', 'A'], ['MP', ''], ['MP', 'HD'], ['DO', 'HD'], ['P', 'A']]) {
     const day = compareDay({status, punches: 1, mark, edit: {remark: 'x'}});
-    assert.ok(!['missing', 'corrected'].includes(day.kind), status + mark);
+    assert.ok(!['editable', 'corrected'].includes(day.kind), status + mark);
     assert.equal(day.final, status);
   }
   assert.equal(compareDay({status: 'A', punches: 0, mark: 'A'}).kind, 'ok');
@@ -44,8 +48,10 @@ test('the Excel is matched by employee number; drivers are left out; an Excel li
     mark('CMPL77', D[0], 'P', {designation: 'DUMPER OPERATOR'}), mark('CMPL88', D[0], 'P')];
   const people = buildRectification({register, manual, edits: [], locked: new Set(), master: new Map([['88', {code: 'CMPL88', name: 'X', designation: 'DRIVER', department: ''}]])});
   assert.deepEqual(people.map(p => p.code), ['CMPL1408', 'CMPL1207']);
+  // No punch of CMPL1408 in these dates: no biometric ID to keep a change by, so even DO with a manual P is no edit.
   assert.deepEqual(people[0].days.map(d => [d.bio, d.kind, d.editable]), [['A', 'none', false], ['DO', 'none', false]]);
-  assert.deepEqual(people[1].days.map(d => [d.kind, d.editable, d.final]), [['missing', true, 'MP'], ['ok', false, 'P']]);
+  assert.equal(people[0].days[1].remark, 'Device outage, no punch in these dates, no edit');
+  assert.deepEqual(people[1].days.map(d => [d.kind, d.editable, d.final]), [['editable', true, 'MP'], ['ok', false, 'P']]);
   const edited = buildRectification({register, manual, edits: [{biometricId: '1207', day: D[0], remark: 'ok', by: 'hr'}], locked: new Set([D[0]])}).find(p => p.code === 'CMPL1207').days[0];
   assert.deepEqual([edited.kind, edited.final, edited.editable, edited.locked, edited.correctedBy], ['corrected', 'P*', true, true, 'hr'], "a locked day can still go into a Directors' OTP request");
 });
@@ -54,7 +60,7 @@ test('an NCL site is matched by A-Form No. when the employee number does not mat
   const ncl = {...register, people: [{...register.people[0], biometricId: '9', code: 'CMPL1207'}]};
   const people = buildRectification({register: ncl, manual: [mark('T-5', D[0], 'P', {aForm: '9'})], edits: [], locked: new Set(), aForm: true});
   assert.equal(people.length, 1);
-  assert.equal(people[0].days[0].kind, 'missing');
+  assert.equal(people[0].days[0].kind, 'editable');
 });
 
 test('the uploaded marks are cleaned: dates outside the range and repeated IDs are left out', () => {
@@ -92,6 +98,12 @@ test('only a missing punch (to P) or a P* (back to MP) can go into an OTP reques
   assert.equal(checkChanges(people, [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}])[0].name, 'Santosh');
   assert.throws(() => checkChanges(people, [{biometricId: '1207', date: D[1], to: 'P', remark: 'abc'}]), /CMPL1207 Santosh on 02-11-2026 can no longer be changed/);
   assert.throws(() => checkChanges(people, [{biometricId: '1207', date: D[0], to: 'MP', remark: ''}]), /can no longer be changed to MP/);
+  // HD and DO with a manual P go in too; the change carries the bio status for the CMLLHRBOT message.
+  const other = {...register, people: [{...register.people[0], days: [day(D[0], 'HD', 2), day(D[1], 'DO')]}]};
+  const both = buildRectification({register: other, manual: [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'P')], edits: [], locked: new Set()});
+  assert.deepEqual(checkChanges(both, [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}, {biometricId: '1207', date: D[1], to: 'P', remark: 'abc'}]).map(r => r.bio), ['HD', 'DO']);
+  assert.match(otpMessage({site: 'Majri OC', from: D[0], to: D[1], rows: [{code: 'CMPL1207', name: 'Santosh', date: D[0], to: 'P', remark: 'abc', bio: 'HD'}, {code: 'CMPL1207', name: 'Santosh', date: D[1], to: 'MP', remark: '', bio: 'DO'}], otp: '1', requestedBy: 'x'}),
+    /01-11-2026: HD → P \(abc\)\n.*\n {3}02-11-2026: P\* → DO \(correction taken back\)/);
 });
 
 test('the CMLLHRBOT message lists every employee and date under one OTP; long lists are split between changes', () => {
