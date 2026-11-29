@@ -46,3 +46,26 @@ it('payroll generates salary only for an approved muster and lists held employee
   expect(await screen.findByText(/No salary structure effective/)).toBeInTheDocument();
   expect(screen.getByText(/paid days set for 1/)).toBeInTheDocument();
 });
+
+it('finalize payslips: nothing is finalized until every chosen line has its deductions; then exactly those amounts are sent', async()=>{
+  const {default:MusterFinalize}=await import('./MusterFinalize');
+  const pf=(await import('./salaryCalc')).epf(26000);
+  const open=(employeeId:string,name:string,version:number)=>({employeeId,code:'C-'+name,name,version,structureMonth:'2026-01',structure:{basic:30000,hra:0,fixedAllowance:0},
+    preview:{paidDays:26,days:30,gross:26000,earnings:{basic:26000},deductions:{deduction:0}},statutory:{pf:null,esic:null,pt:null,tds:null},reviewed:false});
+  query.mockImplementation(async(_g,path,method)=>method==='POST'?{finalized:[{employeeId:'e1',code:'C-A',name:'A',net:1}],held:[{employeeId:'e2',code:'C-B',name:'B',reason:'Already finalized.'}]}
+    :path.startsWith('payroll?')?{site:'Majri OC',month:'2026-11',open:[open('e1','A',2),open('e2','B',3)],finalized:[]}:[]);
+  render(<MusterFinalize grant="g" siteId="s1" month="2026-11"/>);
+  const button=await screen.findByRole('button',{name:'Finalize 2 payslips'});
+  expect(button).toBeDisabled();
+  expect(screen.getByText(/2 chosen lines have a missing deduction/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('PT state'),{target:{value:'Maharashtra'}});
+  fireEvent.click(screen.getByRole('button',{name:'Fill estimated deductions'}));
+  expect((screen.getByLabelText('PF of A') as HTMLInputElement).value).toBe(String(pf));
+  fireEvent.change(screen.getByLabelText('TDS of A'),{target:{value:'150'}});
+  fireEvent.click(screen.getByLabelText('Finalize B'));
+  fireEvent.click(screen.getByRole('button',{name:'Finalize 1 payslip'}));
+  await waitFor(()=>expect(query).toHaveBeenCalledWith('g','payroll','POST',{action:'finalize-muster',site:'s1',month:'2026-11',
+    lines:[{employeeId:'e1',version:2,pf,esic:expect.any(Number),pt:expect.any(Number),tds:150}]}));
+  expect(await screen.findByText(/1 payslip finalized, 1 held/)).toBeInTheDocument();
+  expect(screen.getByText(/Already finalized/)).toBeInTheDocument();
+});

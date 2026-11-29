@@ -139,3 +139,41 @@ test('a tap on Approve / Reject decides as in HR Pulse; a wrong person, an old b
   assert.deepEqual(state.sent.at(-1).to, ['hrexec', 'sitehr']);
   assert.deepEqual(state.audit.slice(-2).map(a => a[1]), ['APPROVE_MUSTER', 'REJECT_MUSTER']);
 });
+
+test('bulk finalize: only an approved muster; each line uses its own reviewed deductions and version', async () => {
+  const {payroll} = await import('./payroll.mjs');
+  const E1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', E2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', E3 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', E4 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const muster = {siteId: SITE.id, siteName: SITE.name};
+  const state = {status: 'APPROVED', updates: [], audit: []};
+  const periods = [
+    {employee_id: E1, code: 'CMPL1', name: 'A', version: 2, slip: null, inputs: {paidDays: 15, muster}},
+    {employee_id: E2, code: 'CMPL2', name: 'B', version: 5, slip: null, inputs: {paidDays: 30, muster}},
+    {employee_id: E3, code: 'CMPL3', name: 'C', version: 1, slip: {net: 9}, inputs: {paidDays: 30, muster}},
+    {employee_id: E4, code: 'CMPL4', name: 'D', version: 1, slip: null, inputs: {paidDays: 1, muster}}];
+  const db = {async query(sql, args = []) {
+    if (/FROM hr_muster_approvals a JOIN hr_records s/.test(sql)) return {rows: state.status ? [{status: state.status, id: SITE.id, name: SITE.name}] : []};
+    if (/FROM hr_payroll_period p/.test(sql)) return {rows: args[3] ? periods.filter(p => args[3].includes(p.employee_id)) : periods};
+    if (/FROM hr_salary_structure/.test(sql)) return {rows: [E1, E2, E3, E4].map(id => ({employee_id: id, month: '2026-01', amounts: {basic: 30000, hra: 0, fixedAllowance: 0}}))};
+    if (/settlement IS NOT NULL/.test(sql)) return {rows: []};
+    if (/UPDATE hr_payroll_period SET inputs=\$3,slip=\$4/.test(sql)) { state.updates.push({id: args[0], inputs: args[2], slip: args[3]}); return {rows: []}; }
+    if (/INSERT INTO hr_audit/.test(sql)) { state.audit.push(sql.match(/'([A-Z_]+)'/)[1]); return {rows: []}; }
+    throw new Error('unexpected ' + sql);
+  }};
+  const profile = {actor: 'payroll', permissions: {hrDesktopAccess: ['Payroll Management']}};
+  const list = await payroll(db, profile, 'GET', new URLSearchParams({finalize: '1', site: SITE.id, month: '2026-11'}), {});
+  assert.deepEqual(list.open.map(o => [o.code, o.preview.gross, o.version]), [['CMPL1', 15000, 2], ['CMPL2', 30000, 5], ['CMPL4', 1000, 1]]);
+  assert.deepEqual(list.finalized.map(f => f.code), ['CMPL3']);
+  const line = (employeeId, version, pf = 1800, extra = {}) => ({employeeId, version, pf, esic: 0, pt: 200, tds: 0, ...extra});
+  const out = await payroll(db, profile, 'POST', new URLSearchParams(), {action: 'finalize-muster', site: SITE.id, month: '2026-11',
+    lines: [line(E1, 2), line(E2, 4), line(E3, 1), line(E4, 1, 1800, {tds: 5000})]});
+  assert.deepEqual(out.finalized.map(f => [f.code, f.net]), [['CMPL1', 13000]]);
+  assert.deepEqual(out.held.map(h => [h.code, h.reason]), [['CMPL2', 'Payroll changed after the table was read. Show the table again.'], ['CMPL3', 'Already finalized.'], ['CMPL4', 'Deductions exceed earnings.']]);
+  assert.equal(state.updates.length, 1);
+  assert.deepEqual([state.updates[0].inputs.statutoryReviewed, state.updates[0].inputs.pf, state.updates[0].slip.net, state.updates[0].slip.structureMonth], [true, 1800, 13000, '2026-01']);
+  assert.deepEqual(state.audit, ['FINALIZE_MUSTER_PAYSLIPS']);
+  // A missing deduction is never finalized.
+  const missing = await payroll(db, profile, 'POST', new URLSearchParams(), {action: 'finalize-muster', site: SITE.id, month: '2026-11', lines: [{employeeId: E1, version: 2, pf: 1800, esic: 0, pt: 200}]});
+  assert.match(missing.held[0].reason, /valid amount for tds/);
+  state.status = 'RHR';
+  await assert.rejects(payroll(db, profile, 'POST', new URLSearchParams(), {action: 'finalize-muster', site: SITE.id, month: '2026-11', lines: [line(E1, 2)]}), /only after Site HR and Regional HR approve/);
+});

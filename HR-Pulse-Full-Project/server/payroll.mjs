@@ -42,13 +42,16 @@ export async function payroll(db,profile,method,params,input) {
   if(!menus.includes('Payroll Management')) throw fail('Payroll Management is not assigned to your account.',403);
   const scope=await siteIds(db,profile);
   const employeeId=params.get('employee'), month=params.get('month');
+  // Salary from the approved muster: before the employee list, which answers every other GET without an employee.
+  if(method==='GET'&&params.get('musters')!==null) return approvedMusters(db,scope,month);
+  if(method==='GET'&&params.get('finalize')!==null) return musterPayslips(db,scope,params.get('site'),month);
+  if(method==='POST'&&input?.action==='muster') return generateFromMuster(db,profile,scope,input);
+  if(method==='POST'&&input?.action==='finalize-muster') return finalizeMuster(db,profile,scope,input);
   if(method==='GET'&&!employeeId) {
     return (await db.query(`SELECT id,code,name FROM hr_records WHERE ${scoped}
       AND (status IN ('ACTIVE','APPROVED','INACTIVE') OR EXISTS
       (SELECT 1 FROM hr_payroll_period WHERE employee_id=hr_records.id)) ORDER BY name,code`,[scope])).rows;
   }
-  if(method==='GET'&&params.get('musters')!==null) return approvedMusters(db,scope,month);
-  if(method==='POST'&&input?.action==='muster') return generateFromMuster(db,profile,scope,input);
   if(!employeeId||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')||month<'1900-01') throw fail('Select an employee and payroll month.');
   const employee=(await db.query(`SELECT id,name,code,status FROM hr_records WHERE ${scoped} AND id=$2 ${method==='POST'?'FOR UPDATE':''}`,[scope,employeeId])).rows[0];
   if(!employee) throw fail('Employee unavailable.',404);
@@ -175,4 +178,68 @@ async function generateFromMuster(db,profile,scope,input){
   await db.query('UPDATE hr_muster_approvals SET generated_by=$3,generated_at=now(),generated=$4 WHERE site_id=$1 AND month=$2',[site.id,month,profile.actor,summary]);
   await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'GENERATE_SALARY_FROM_MUSTER','payroll',NULL,$2)",[profile.actor,{site:site.name,month,...summary}]);
   return {site:site.name,month,...plan};
+}
+
+/* Bulk finalize after salary from the muster (owner, 29 Nov 2026, "Estimate, review, finalize"): one table lists every
+   employee whose paid days came from the site's approved muster and whose payslip is not finalized. The browser fills
+   estimated PF / ESIC / PT / TDS from the Salary Scheme master; HR checks or edits them, and one save stores the reviewed
+   deductions and finalizes each payslip, exactly as Monthly payroll processing does one by one. Nothing is finalized on
+   amounts HR did not send: every line carries its own deductions and the period version it was read at. */
+async function musterSite(db,scope,siteId,month){
+  if(!MONTH.test(month||'')||!siteId)throw fail('Choose the site and the payroll month.');
+  if(scope&&!scope.map(String).includes(String(siteId)))throw fail('This site is outside your sites.',403);
+  const row=(await db.query(`SELECT a.status,s.id,s.name FROM hr_muster_approvals a JOIN hr_records s ON s.id=a.site_id WHERE a.site_id::text=$1 AND a.month=$2`,[String(siteId),month])).rows[0];
+  if(!row)throw fail('This site has no muster for the month.',404);
+  if(row.status!=='APPROVED')throw fail('Payslips are finalized only after Site HR and Regional HR approve the final muster.',409);
+  return {id:row.id,name:row.name};
+}
+const musterPeriods=(db,scope,site,month,ids=null)=>db.query(`SELECT p.employee_id,p.inputs,p.slip,p.version,e.code,e.name FROM hr_payroll_period p
+  JOIN hr_records e ON e.id=p.employee_id WHERE e.kind='employees' AND ($1::text[] IS NULL OR e.data->>'siteId'=ANY($1))
+  AND p.month=$2 AND p.inputs->'muster'->>'siteId'=$3 ${ids?'AND p.employee_id=ANY($4::uuid[])':''} ORDER BY e.name,e.code ${ids?'FOR UPDATE OF p':''}`,
+  ids?[scope,month,String(site.id),ids]:[scope,month,String(site.id)]);
+const effectiveStructures=async(db,ids,month)=>new Map((await db.query(`SELECT DISTINCT ON (employee_id) employee_id,month,amounts FROM hr_salary_structure
+  WHERE employee_id=ANY($1::uuid[]) AND month<=$2 ORDER BY employee_id,month DESC`,[ids,month])).rows.map(r=>[r.employee_id,r]));
+
+async function musterPayslips(db,scope,siteId,month){
+  const site=await musterSite(db,scope,siteId,month);
+  const periods=(await musterPeriods(db,scope,site,month)).rows;
+  const structures=await effectiveStructures(db,periods.map(p=>p.employee_id),month);
+  const open=[],finalized=[];
+  for(const p of periods){
+    const line={employeeId:p.employee_id,code:p.code,name:p.name};
+    if(p.slip){finalized.push({...line,net:p.slip.net});continue;}
+    const s=structures.get(p.employee_id);if(!s)continue;
+    open.push({...line,version:p.version,structureMonth:s.month,structure:s.amounts,preview:calculatePayroll(s.amounts,p.inputs,month),
+      statutory:Object.fromEntries(groups.statutory.map(k=>[k,p.inputs[k]??null])),reviewed:Boolean(p.inputs.statutoryReviewed)});
+  }
+  return {site:site.name,month,open,finalized};
+}
+
+async function finalizeMuster(db,profile,scope,input){
+  const month=String(input?.month??''),site=await musterSite(db,scope,input?.site,month);
+  const lines=Array.isArray(input?.lines)?input.lines:[];
+  if(!lines.length)throw fail('Choose the payslips to finalize.');
+  if(lines.length>3000)throw fail('Finalize up to 3000 payslips at a time.');
+  const ids=[...new Set(lines.map(l=>String(l?.employeeId??'')))];
+  if(ids.length!==lines.length||ids.some(id=>!/^[0-9a-f-]{36}$/i.test(id)))throw fail('Each employee once, please.');
+  const periods=new Map((await musterPeriods(db,scope,site,month,ids)).rows.map(p=>[p.employee_id,p]));
+  const structures=await effectiveStructures(db,ids,month);
+  const exits=new Map((await db.query('SELECT employee_id,month FROM hr_payroll_period WHERE employee_id=ANY($1::uuid[]) AND settlement IS NOT NULL',[ids])).rows.map(r=>[r.employee_id,r.month]));
+  const done=[],held=[];
+  for(const line of lines){
+    const p=periods.get(line.employeeId),s=structures.get(line.employeeId),who={employeeId:line.employeeId,code:p?.code||'',name:p?.name||''};
+    if(!p){held.push({...who,reason:'Paid days of this employee are not from this muster.'});continue;}
+    if(p.slip){held.push({...who,reason:'Already finalized.'});continue;}
+    if(line.version!==p.version){held.push({...who,reason:'Payroll changed after the table was read. Show the table again.'});continue;}
+    if(!s){held.push({...who,reason:'No salary structure effective in this month.'});continue;}
+    const exit=exits.get(line.employeeId);if(exit&&month>=exit){held.push({...who,reason:`Payroll closed by the ${exit} settlement.`});continue;}
+    let statutory;try{statutory=numbers(line,groups.statutory);}catch(e){held.push({...who,reason:e.message});continue;}
+    const inputs={...p.inputs,...statutory,statutoryReviewed:true},preview=calculatePayroll(s.amounts,inputs,month);
+    if(preview.net<0){held.push({...who,reason:'Deductions exceed earnings.'});continue;}
+    const slip={...preview,employee:{name:p.name,code:p.code},month,structureMonth:s.month};
+    await db.query('UPDATE hr_payroll_period SET inputs=$3,slip=$4,version=version+1 WHERE employee_id=$1 AND month=$2 AND slip IS NULL',[line.employeeId,month,inputs,slip]);
+    done.push({...who,net:preview.net});
+  }
+  await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'FINALIZE_MUSTER_PAYSLIPS','payroll',NULL,$2)",[profile.actor,{site:site.name,month,finalized:done.length,held:held.length}]);
+  return {site:site.name,month,finalized:done,held};
 }

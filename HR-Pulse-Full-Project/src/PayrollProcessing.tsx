@@ -2,7 +2,8 @@ import {useEffect,useState,type FormEvent} from 'react';
 import {createPortal} from 'react-dom';
 import './payroll.css';
 import {api,downloadBlob} from './api';
-import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
+import {PT_STATES} from './salaryCalc';
+import {estimateStatutory} from './statutoryEstimate';
 import MusterSalary from './MusterSalary';
 
 type Employee={id:string;code:string;name:string};
@@ -44,17 +45,7 @@ function downloadSlip(s:Slip){
 
 function StatutoryEstimate({summary,structure,month,onEstimate}:{summary:Summary;structure:Structure;month:string;onEstimate:(amounts:Amounts)=>void}){
   const [state,setState]=useState(''),[scheme,setScheme]=useState('STD');
-  function estimate(){
-    const monthNumber=Number(month.slice(5));
-    const monthlySalary=Object.values(structure.amounts).reduce((sum,value)=>sum+value,0);
-    const projectedTaxable=summary.gross+monthlySalary*11-CFG.std;
-    onEstimate({
-      pf:epf(summary.earnings.basic),
-      esic:structure.amounts.basic<=CFG.esicLimit?Math.ceil(summary.earnings.basic*CFG.esicRate):0,
-      pt:pt(summary.gross,ptKey(state,scheme),monthNumber),
-      tds:Math.round(annTax(Math.max(0,projectedTaxable))/12)
-    });
-  }
+  function estimate(){onEstimate(estimateStatutory(summary,structure.amounts,month,state,scheme as 'STD'|'STDW'));}
   return <details><summary>Estimate using the Standard Salary master</summary>
     <p>Uses the project’s salary master and projects eleven full salary months for TDS. Review eligibility, state rules and year-to-date tax before saving.</p>
     <div className="record-form"><label>PT state<select value={state} onChange={e=>setState(e.target.value)}><option value="">Select state</option>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select></label>

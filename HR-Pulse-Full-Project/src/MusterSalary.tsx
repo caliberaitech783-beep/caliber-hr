@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {api} from './api';
+import MusterFinalize from './MusterFinalize';
 
 /* Payroll Processing › Salary from approved muster (owner, 29 Nov 2026): once Site HR and Regional HR approve a site's
    final muster, its paid days become every person's payroll for the month. People without a salary structure, or not
@@ -12,7 +13,7 @@ const STATUS:Record<string,string>={SITE_HR:'Waiting for Site HR',RHR:'Waiting f
 
 export default function MusterSalary({grant}:{grant:string}){
  const [month,setMonth]=useState(()=>{const d=new Date(Date.now()+330*60_000);d.setUTCDate(0);return d.toISOString().slice(0,7);});
- const [musters,setMusters]=useState<Muster[]|null>(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[result,setResult]=useState<Result|null>(null),[tick,setTick]=useState(0);
+ const [musters,setMusters]=useState<Muster[]|null>(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[result,setResult]=useState<Result|null>(null),[tick,setTick]=useState(0),[finalizing,setFinalizing]=useState('');
  useEffect(()=>{
   if(!/^\d{4}-\d{2}$/.test(month))return;
   let live=true;setMusters(null);setError('');
@@ -30,15 +31,17 @@ export default function MusterSalary({grant}:{grant:string}){
  return <>
   <h3>Salary from approved muster</h3>
   <p>Salary is generated only after the site's final muster is approved by Site HR and then Regional HR (Attendance Management › Final Report). Paid days = present (half day ½) + leave / comp off + OD + PH + WO.</p>
-  <div className="record-form"><label>Payroll month<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
+  <div className="record-form"><label>Payroll month<input type="month" value={month} onChange={e=>{setMonth(e.target.value);setFinalizing('');}}/></label></div>
   {error&&<p className="error" role="alert">{error}</p>}
   {musters===null?<p role="status">Loading musters…</p>:!musters.length?<p>No site has submitted its final muster for {month}.</p>:
    <div className="table-scroll"><table aria-label="Final musters"><thead><tr><th>Site</th><th>Status</th><th>Employees</th><th>Approved by</th><th>Last generated</th><th></th></tr></thead>
     <tbody>{musters.map(m=><tr key={m.siteId}><td>{m.site}</td><td>{STATUS[m.status]||m.status}</td><td>{m.people}</td><td>{[m.siteHrBy,m.rhrBy].filter(Boolean).join(' → ')||'—'}</td>
      <td>{m.generated?`${m.generatedBy}: ${m.generated.generated} set, ${m.generated.held} held`:'—'}</td>
-     <td>{m.status==='APPROVED'?<button type="button" className="primary" disabled={Boolean(busy)} onClick={()=>void generate(m)}>{busy===m.siteId?'Generating…':m.generated?'Generate again':'Generate salary'}</button>:'Not approved yet'}</td></tr>)}</tbody></table></div>}
+     <td>{m.status==='APPROVED'?<button type="button" className="primary" disabled={Boolean(busy)} onClick={()=>void generate(m)}>{busy===m.siteId?'Generating…':m.generated?'Generate again':'Generate salary'}</button>:'Not approved yet'}
+      {m.status==='APPROVED'&&m.generated&&<button type="button" disabled={Boolean(busy)} aria-pressed={finalizing===m.siteId} onClick={()=>setFinalizing(finalizing===m.siteId?'':m.siteId)}>Finalize payslips</button>}</td></tr>)}</tbody></table></div>}
+  {finalizing&&<MusterFinalize key={finalizing+month} grant={grant} siteId={finalizing} month={month}/>}
   {result&&<div role="status">
-   <p className="attendance-success">{result.site} · {result.month}: paid days set for {result.generate.length}, unchanged {result.unchanged.length}, held {result.held.length}, already finalized {result.finalized.length}. Review PF / ESIC / PT / TDS and finalize each payslip under Monthly payroll processing.</p>
+   <p className="attendance-success">{result.site} · {result.month}: paid days set for {result.generate.length}, unchanged {result.unchanged.length}, held {result.held.length}, already finalized {result.finalized.length}. Next: Finalize payslips reviews PF / ESIC / PT / TDS for all of them at once.</p>
    {table('Held',result.held,true)}{table('Paid days set',result.generate)}{table('Already finalized, not changed',result.finalized)}
   </div>}
  </>;
