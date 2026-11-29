@@ -60,6 +60,8 @@
 .record-form .transfer-other{margin-top:8px}
 .transfer-picker{position:relative;min-width:0}
 .transfer-picker input{width:100%}
+.transfer-picker-search input{padding-right:2.6rem}
+.transfer-picker .transfer-picker-clear{position:absolute;right:.4rem;top:.35rem;min-height:2rem;padding:.1rem .5rem;border:0;background:transparent;color:inherit;font-size:1.35rem;line-height:1}
 .transfer-picker-menu{position:absolute;z-index:3;top:100%;left:0;right:0;max-height:14rem;overflow:auto;background:Canvas;color:CanvasText;border:1px solid #c9b8d8;border-radius:8px;box-shadow:0 6px 18px #29144526}
 .transfer-picker-menu [role="option"],.transfer-picker-menu [role="status"]{padding:8px 12px}
 .transfer-picker-menu [role="option"]{cursor:pointer}
