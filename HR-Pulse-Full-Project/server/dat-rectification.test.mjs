@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, splitMessage} from './dat-rectification.mjs';
+import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, splitMessage, unlockMessage} from './dat-rectification.mjs';
 
 test('a manual attendance workbook clearly belonging to another site is rejected', () => {
   const counts = [{site_id: 'majri', site_name: 'Majri OC', matches: 518}, {site_id: 'dhoptala', site_name: 'Dhoptala OC (2nd)', matches: 2}];
@@ -125,17 +125,19 @@ function fakeDb() {
     edits: [], locks: [], final: [], requests: []};
   const query = async (sql, p = []) => {
     if (/pg_advisory/.test(sql)) return {rows: []};
+    if (/DELETE FROM hr_dat_locks/.test(sql)) { const gone = s.locks.filter(d => p[1].includes(d)); s.locks = s.locks.filter(d => !p[1].includes(d)); return {rows: gone.map(day => ({day, locked_by: 'hr'}))}; }
     if (/FROM hr_dat_manual/.test(sql)) return {rows: s.manual};
     if (/FROM hr_dat_corrections/.test(sql)) return {rows: s.edits.map(e => ({biometric_id: e.id, day: e.day, remark: e.remark, edited_by: e.by}))};
     if (/FROM hr_dat_locks/.test(sql)) return {rows: s.locks.map(day => ({day, locked_by: 'hr', locked_at: '2026-11-29'}))};
     if (/INSERT INTO hr_dat_corrections/.test(sql)) { s.edits = s.edits.filter(e => !(e.id === p[1] && e.day === p[2])); s.edits.push({id: p[1], day: p[2], remark: p[3], by: p[4]}); return {rows: []}; }
     if (/DELETE FROM hr_dat_corrections/.test(sql)) { s.edits = s.edits.filter(e => !(e.id === p[1] && e.day === p[2])); return {rows: []}; }
     if (/UPDATE hr_dat_final/.test(sql)) { s.final.push({day: p[1], key: p[2], status: p[3], remark: p[4]}); return {rows: []}; }
-    if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.status === 'PENDING').forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
-    if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9]}); return {rows: []}; }
+    if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
+    if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10]}); return {rows: []}; }
+    if (/DELETE FROM hr_dat_final/.test(sql)) { const before = s.final.length; s.final = s.final.filter(f => !p[1].includes(f.day)); return {rows: [], rowCount: before - s.final.length}; }
     if (/attempts=attempts\+1/.test(sql)) { s.requests.find(r => r.id === p[0]).attempts++; return {rows: []}; }
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
-    if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING').slice(-1)};
+    if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).slice(-1)};
     if (/FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === p[0])};
     throw new Error('Unexpected query: ' + sql);
   };
@@ -211,4 +213,45 @@ test('the site route of Approval Master > Rectification OTP decides who asks and
   assert.deepEqual([asked.sentTo, sent.messages[0].to], [['Manish Chadda'], ['manishchadda']]);
   const none = rect(fakeDb(), sent, {otpRoute: async () => ({officeHr: [], directors: []})});
   await assert.rejects(none({actor: 'sanketdeshkar'}, 'dat/rectification/otp', 'POST', {...ask, directors: ['manishchadda']}), /Approval Master › Rectification OTP first/);
+});
+
+/* Unlock (owner, 29 Nov 2026): a locked day opens again only with a Director's OTP. */
+test("a locked day is opened again only with the Directors' OTP the site's Office HR asked for", async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent);
+  const officeHr = {actor: 'damini', name: 'Damini'}, other = {actor: 'sitehr', name: 'Site HR'};
+  const ask = {site: 'Majri OC', from: D[0], to: D[1], reason: 'Manual sheet of 1 Nov was wrong', directors: ['manishchadda']};
+  await assert.rejects(api(officeHr, 'dat/rectification/unlock/otp', 'POST', ask), e => e.status === 409 && /None of these dates is locked/.test(e.message));
+  db.s.locks.push(D[0]); db.s.final.push({day: D[0], key: '1207', status: 'MP', remark: ''});
+  await assert.rejects(api(other, 'dat/rectification/unlock/otp', 'POST', ask), e => e.status === 403);
+  await assert.rejects(api(officeHr, 'dat/rectification/unlock/otp', 'POST', {...ask, reason: ''}), /Write why/);
+  await assert.rejects(api(officeHr, 'dat/rectification/unlock/otp', 'POST', {...ask, directors: []}), /Choose at least one Director/);
+
+  // A pending changes request is not replaced by an unlock request.
+  const change = await api(officeHr, 'dat/rectification/otp', 'POST', {site: 'Majri OC', from: D[0], to: D[1], directors: ['mohitchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}]});
+  const asked = await api(officeHr, 'dat/rectification/unlock/otp', 'POST', ask);
+  assert.deepEqual([asked.days, asked.sentTo], [[D[0]], ['Manish Chadda']]);
+  const message = sent.messages.at(-1);
+  assert.deepEqual(message.to, ['manishchadda']);
+  assert.match(message.message, /UNLOCK BIOMETRIC ATTENDANCE\n\nSite: Majri OC\nLocked days: 1 \(01-11-2026\)\nLocked by: hr\nRequested by: Damini \(Office HR\)\nReason: Manual sheet of 1 Nov was wrong/);
+  const view = (await api(officeHr, 'dat/rectification', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}))).approval;
+  assert.deepEqual([view.pending.id, view.unlockPending.id, view.unlockPending.days], [change.id, asked.id, [D[0]]]);
+  assert.deepEqual(db.s.locks, [D[0]], 'nothing opens before the OTP');
+
+  const otp = otpOf(message.message);
+  await assert.rejects(api(officeHr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), /Request the OTP first/, 'an unlock OTP never applies changes');
+  await assert.rejects(api(officeHr, 'dat/rectification/unlock/verify', 'POST', {site: 'Majri OC', id: change.id, otp}), /Request the OTP first/, 'a changes OTP never unlocks');
+  await assert.rejects(api(officeHr, 'dat/rectification/unlock/verify', 'POST', {site: 'Majri OC', id: asked.id, otp: notThis(otp)}), /Wrong OTP \(4 attempts left\)/);
+  await assert.rejects(api(other, 'dat/rectification/unlock/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), e => e.status === 403);
+  const done = await api(officeHr, 'dat/rectification/unlock/verify', 'POST', {site: 'Majri OC', id: asked.id, otp});
+  assert.deepEqual(done.unlocked, [D[0]]);
+  assert.deepEqual([db.s.locks, db.s.final], [[], []]);
+  await assert.rejects(api(officeHr, 'dat/rectification/unlock/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), /already unlocked/);
+  const audit = sent.audit.find(a => a.action === 'UNLOCK_ATTENDANCE');
+  assert.deepEqual([audit.actor, audit.detail.days, audit.detail.reason, audit.detail.lockedBy, audit.detail.finalRows], ['damini', [D[0]], 'Manual sheet of 1 Nov was wrong', ['hr'], 1]);
+  assert.equal(db.s.requests.find(r => r.id === change.id).status, 'PENDING', 'the changes request is still open');
+});
+
+test('the unlock message names a long range by its ends', () => {
+  const days = Array.from({length: 40}, (_, i) => `2026-10-${String((i % 30) + 1).padStart(2, '0')}`);
+  assert.match(unlockMessage({site: 'S', days, reason: 'r', otp: '123456', requestedBy: 'x'}), /Locked days: 40 \(01-10-2026 to /);
 });

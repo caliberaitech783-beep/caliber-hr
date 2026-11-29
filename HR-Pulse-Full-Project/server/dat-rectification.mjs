@@ -14,7 +14,12 @@
    and one OTP request goes on CMLLHRBOT with every employee ID, name, date and remark. The OTP covers exactly that list.
    POST attendance/dat/rectification/otp {site,from,to,changes:[{biometricId,date,to,remark}],directors:[username]}
    POST attendance/dat/rectification/otp/verify {site,id,otp}             → applies every change of the request together
-   POST attendance/dat/rectification/edit                                 → refused: Edit is locked */
+   POST attendance/dat/rectification/edit                                 → refused: Edit is locked
+
+   Unlock (owner, 29 Nov 2026): a locked day opens again only with a Director's OTP, asked by the same Office HR with a reason.
+   Its lock and kept final status are removed; the corrections stay. One open unlock request per site, apart from the changes request.
+   POST attendance/dat/rectification/unlock/otp {site,from,to,reason,directors:[username]}
+   POST attendance/dat/rectification/unlock/verify {site,id,otp}          → removes the locks of the requested days */
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {isDriverOrOperator} from './attendance-policy.mjs';
 import {employeeNumber} from './employee-number.mjs';
@@ -203,6 +208,14 @@ export function otpMessage({site, from, to, rows, otp, requestedBy, minutes = OT
     ...rows.map((r, i) => `${i + 1}. ${r.code || r.biometricId} ${r.name}\n   ${dmy(r.date)}: ${r.to === 'P' ? `${r.bio || 'MP'} → P (${r.remark})` : `P* → ${r.bio || 'MP'} (correction taken back)`}${r.locked ? ' · locked day' : ''}`)].join('\n');
 }
 
+/** The CMLLHRBOT message for opening locked days again. */
+export function unlockMessage({site, days, reason, lockedBy = [], otp, requestedBy, minutes = OTP_MINUTES}) {
+  const shown = days.length > 31 ? `${dmy(days[0])} to ${dmy(days.at(-1))}` : days.map(dmy).join(', ');
+  return ['🔓 OTP TO UNLOCK BIOMETRIC ATTENDANCE', '', `Site: ${site}`, `Locked days: ${days.length} (${shown})`,
+    ...(lockedBy.length ? [`Locked by: ${lockedBy.join(', ')}`] : []), `Requested by: ${requestedBy} (Office HR)`, `Reason: ${reason}`, '',
+    `OTP: ${otp} (valid ${minutes} min)`, `Tell this OTP to ${requestedBy} only if these days may be opened again. Once open, the manual attendance can be uploaded again and the days locked again.`].join('\n');
+}
+
 /** Telegram takes 4096 characters a message: split at line breaks, never inside a change. */
 export function splitMessage(text, max = 3900) {
   const parts = []; let cur = '';
@@ -262,11 +275,28 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   /** Who may ask for the Directors' OTP of this site, and the open request of the site. */
   async function approvalOf(db, site, profile) {
     const route = await routeOf(db, site), office = [...new Set(route.officeHr.map(norm).filter(Boolean))];
-    const open = (await db.query(`SELECT id,from_day,to_day,changes,directors,requested_by,requested_name,expires_at FROM hr_dat_edit_requests
-      WHERE site_id=$1 AND status='PENDING' AND expires_at>now() ORDER BY requested_at DESC LIMIT 1`, [site.id])).rows[0];
+    const openOf = async action => (await db.query(`SELECT id,from_day,to_day,changes,directors,requested_by,requested_name,expires_at FROM hr_dat_edit_requests
+      WHERE site_id=$1 AND status='PENDING' AND action=$2 AND expires_at>now() ORDER BY requested_at DESC LIMIT 1`, [site.id, action])).rows[0];
+    const open = await openOf('CHANGES'), unlock = await openOf('UNLOCK');
     return {canRequest: office.includes(norm(profile.actor)), officeHr: office, directors: route.directors.map(d => ({name: d.name, username: d.username})),
       pending: open ? {id: open.id, from: dayText(open.from_day), to: dayText(open.to_day), count: open.changes.length, employees: new Set(open.changes.map(c => c.code || c.biometricId)).size,
-        changes: open.changes, directors: open.directors, requestedBy: open.requested_name || open.requested_by, expires: new Date(open.expires_at).toISOString()} : null};
+        changes: open.changes, directors: open.directors, requestedBy: open.requested_name || open.requested_by, expires: new Date(open.expires_at).toISOString()} : null,
+      unlockPending: unlock ? {id: unlock.id, from: dayText(unlock.from_day), to: dayText(unlock.to_day), days: unlock.changes.days || [], reason: unlock.changes.reason || '',
+        directors: unlock.directors, requestedBy: unlock.requested_name || unlock.requested_by, expires: new Date(unlock.expires_at).toISOString()} : null};
+  }
+  /** The checks every OTP entry shares: not used, not replaced, not expired, not too many tries; a wrong OTP counts a try. */
+  async function checkOtp(db, req, id, otp, action) {
+    if (!req || req.action !== action) fail('Request the OTP first.', 404);
+    if (req.status === 'APPROVED') fail(action === 'UNLOCK' ? 'These days were already unlocked with this OTP.' : 'These changes were already made with this OTP.', 409);
+    if (req.status === 'REPLACED') fail('A newer OTP was requested for this site. Use the newest OTP.', 409);
+    if (new Date(req.expires_at) < new Date()) fail('OTP expired. Request a new OTP.', 410);
+    if (req.attempts >= OTP_TRIES) fail('Too many wrong attempts. Request a new OTP.', 429);
+    if (otp.length !== 6 || otpHash(id, otp) !== req.otp_hash) {
+      const left = OTP_TRIES - req.attempts - 1;
+      await db.query('UPDATE hr_dat_edit_requests SET attempts=attempts+1 WHERE id=$1', [id]);
+      return left;
+    }
+    return null;
   }
   const dayText = v => v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
   async function officeHrOnly(db, site, profile) {
@@ -324,9 +354,9 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       await tx(async db => {
         await holdSite(db, site);
         // One open request per site: a new request replaces the earlier one, whose OTP stops working.
-        await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED' WHERE site_id=$1 AND status='PENDING'`, [site.id]);
-        await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name)
-          VALUES($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10)`, [id, site.id, from, to, JSON.stringify(rows), JSON.stringify(picked.map(d => d.name)), otpHash(id, otp), expires.toISOString(), profile.actor, requestedBy]);
+        await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED' WHERE site_id=$1 AND status='PENDING' AND action=$2`, [site.id, 'CHANGES']);
+        await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
+          VALUES($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11)`, [id, site.id, from, to, JSON.stringify(rows), JSON.stringify(picked.map(d => d.name)), otpHash(id, otp), expires.toISOString(), profile.actor, requestedBy, 'CHANGES']);
         const parts = splitMessage(otpMessage({site: site.name, from, to, rows, otp, requestedBy}));
         for (const [i, part] of parts.entries())
           await notify(db, `dat-rect-otp:${id}:${i}`, picked.map(d => d.username), parts.length > 1 ? `${part}\n\n(part ${i + 1} of ${parts.length})` : part);
@@ -339,22 +369,15 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Request the OTP first.');
       const site = await findSite(pool, input?.site);
       await officeHrOnly(pool, site, profile);
-      const asked = (await pool.query(`SELECT from_day,to_day FROM hr_dat_edit_requests WHERE id=$1 AND site_id=$2`, [id, site.id])).rows[0];
-      if (!asked) fail('Request the OTP first.', 404);
+      const asked = (await pool.query(`SELECT from_day,to_day,action FROM hr_dat_edit_requests WHERE id=$1 AND site_id=$2`, [id, site.id])).rows[0];
+      if (!asked || (asked.action || 'CHANGES') !== 'CHANGES') fail('Request the OTP first.', 404);
       const from = dayText(asked.from_day), to = dayText(asked.to_day);
       const sources = await readSources(site, from, to, await readManual(pool, site, from, to));
       const out = await tx(async db => {
         await holdSite(db, site);
         const req = (await db.query(`SELECT * FROM hr_dat_edit_requests WHERE id=$1 FOR UPDATE`, [id])).rows[0];
-        if (req.status === 'APPROVED') fail('These changes were already made with this OTP.', 409);
-        if (req.status === 'REPLACED') fail('A newer OTP was requested for this site. Use the newest OTP.', 409);
-        if (new Date(req.expires_at) < new Date()) fail('OTP expired. Request a new OTP.', 410);
-        if (req.attempts >= OTP_TRIES) fail('Too many wrong attempts. Request a new OTP.', 429);
-        if (otp.length !== 6 || otpHash(id, otp) !== req.otp_hash) {
-          const left = OTP_TRIES - req.attempts - 1;
-          await db.query('UPDATE hr_dat_edit_requests SET attempts=attempts+1 WHERE id=$1', [id]);
-          return {wrong: left};
-        }
+        const wrong = await checkOtp(db, {...req, action: req?.action || 'CHANGES'}, id, otp, 'CHANGES');
+        if (wrong !== null) return {wrong};
         const manual = await readManual(db, site, from, to), locks = await readLocks(db, site, from, to);
         const rows = checkChanges(build(sources, manual, await readEdits(db, site, from, to), locks), req.changes);
         const by = `${profile.actor} (Directors' OTP)`;
@@ -375,6 +398,55 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         await db.query(`UPDATE hr_dat_edit_requests SET status='APPROVED',otp_hash=NULL,approved_by=$2,approved_at=now() WHERE id=$1`, [id, profile.actor]);
         await audit(db, profile.actor, 'RECTIFICATION_OTP_APPLIED', {site: site.name, id, directors: req.directors, changes: rows.map(r => ({code: r.code, date: r.date, to: r.to, remark: r.remark, locked: r.locked}))});
         return {applied: rows.length, locked: lockedRows.length, changes: rows.map(r => ({biometricId: r.biometricId, date: r.date, to: r.to, remark: r.remark}))};
+      });
+      if (out.wrong !== undefined) fail(`Wrong OTP (${out.wrong} attempt${out.wrong === 1 ? '' : 's'} left).`, 400);
+      return out;
+    }
+    // Unlock (owner, 29 Nov 2026): a locked day opens again only with a Director's OTP, asked by the site's Office HR with a reason.
+    if (route === 'dat/rectification/unlock/otp' && method === 'POST') {
+      const from = input?.from, to = input?.to; range(from, to);
+      const reason = clean(input?.reason, 200);
+      if (reason.length < 3) fail('Write why these days must be unlocked.');
+      const chosen = [...new Set((Array.isArray(input?.directors) ? input.directors : []).map(norm))];
+      const site = await findSite(pool, input?.site);
+      const route = await officeHrOnly(pool, site, profile);
+      const picked = route.directors.filter(d => chosen.includes(norm(d.username)));
+      if (!picked.length) fail('Choose at least one Director.');
+      const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
+      const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
+      const days = await tx(async db => {
+        await holdSite(db, site);
+        const locks = await readLocks(db, site, from, to);
+        if (!locks.length) fail('None of these dates is locked.', 409);
+        const days = locks.map(l => l.day), lockedBy = [...new Set(locks.map(l => l.by))];
+        await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED' WHERE site_id=$1 AND status='PENDING' AND action=$2`, [site.id, 'UNLOCK']);
+        await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
+          VALUES($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11)`, [id, site.id, from, to, JSON.stringify({days, reason, lockedBy}), JSON.stringify(picked.map(d => d.name)), otpHash(id, otp), expires.toISOString(), profile.actor, requestedBy, 'UNLOCK']);
+        await notify(db, `dat-unlock-otp:${id}`, picked.map(d => d.username), unlockMessage({site: site.name, days, reason, lockedBy, otp, requestedBy}));
+        await audit(db, profile.actor, 'UNLOCK_OTP_REQUEST', {site: site.name, from, to, id, days, reason, directors: picked.map(d => d.name)});
+        return days;
+      });
+      return {id, expires: expires.toISOString(), days, sentTo: picked.map(d => d.name)};
+    }
+    if (route === 'dat/rectification/unlock/verify' && method === 'POST') {
+      const id = String(input?.id || ''), otp = String(input?.otp || '').replace(/\D/g, '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Request the OTP first.');
+      const site = await findSite(pool, input?.site);
+      await officeHrOnly(pool, site, profile);
+      const out = await tx(async db => {
+        await holdSite(db, site);
+        const req = (await db.query(`SELECT * FROM hr_dat_edit_requests WHERE id=$1 FOR UPDATE`, [id])).rows[0];
+        const wrong = await checkOtp(db, req && req.site_id === site.id ? req : null, id, otp, 'UNLOCK');
+        if (wrong !== null) return {wrong};
+        const asked = req.changes.days || [];
+        const gone = (await db.query('DELETE FROM hr_dat_locks WHERE site_id=$1 AND day=ANY($2::date[]) RETURNING to_char(day,\'YYYY-MM-DD\') AS day,locked_by', [site.id, asked])).rows;
+        // The kept final status of those days goes too: locking again keeps the days as they then stand.
+        const finals = (await db.query('DELETE FROM hr_dat_final WHERE site_id=$1 AND day=ANY($2::date[])', [site.id, asked])).rowCount || 0;
+        await db.query(`UPDATE hr_dat_edit_requests SET status='APPROVED',otp_hash=NULL,approved_by=$2,approved_at=now() WHERE id=$1`, [id, profile.actor]);
+        const unlocked = gone.map(g => g.day).sort();
+        await audit(db, profile.actor, 'UNLOCK_ATTENDANCE', {site: site.name, id, days: unlocked, reason: req.changes.reason, directors: req.directors,
+          lockedBy: [...new Set(gone.map(g => g.locked_by))], finalRows: finals});
+        return {unlocked};
       });
       if (out.wrong !== undefined) fail(`Wrong OTP (${out.wrong} attempt${out.wrong === 1 ? '' : 's'} left).`, 400);
       return out;
