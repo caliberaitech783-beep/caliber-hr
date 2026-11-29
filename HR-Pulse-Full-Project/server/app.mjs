@@ -93,9 +93,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
         return send(200,await service.misSiteMove(req.headers['x-mis-sync-key'],await body(req,16_000)));
       }
-      // Pulse-II reading the site machines' punches for its Attendance Sheet Mismatch (mis-biometric-punches.mjs): its own key, read only.
+      // Pulse-II reading the biometric attendance HR imports from DAT files, for its Final Attendance Roster and its
+      // Attendance Sheet Mismatch (mis-biometric-punches.mjs; owner, 29 Nov 2026: "HR Pulse sends it"): its own key, read only.
       if(path==='/api/integrations/mis/biometric-punches'){
-        throw problem('Biometric attendance has been permanently removed',410);
+        if(!service?.misBiometricPunches)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misBiometricPunches(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
       }
       // Pulse-II keeping the saved trip card days in step (mis-trip-card-days.mjs): its own key. GET lists the saved days
       // without their cards; POST …/changed marks the site-days Pulse-II changed, so the roster reads them again.
