@@ -2,21 +2,21 @@ import {useEffect, useRef, useState} from 'react';
 import {api} from './api';
 import {readWorkingHoursSheets, type WorkingHoursEntry, type WorkingHoursProblem} from '../server/working-hours-sheet.mjs';
 
-/* Working Hours from the sites' hour-wise Excel (owner, 28 Nov 2026): matched by Employee ID, and only Working Hours
-   is written. Nothing is saved until the user has seen what will change and pressed Update. */
+/* Preview the Employee ID-matched hour updates and new employees before saving. */
 type HeldLine = {employeeId:string;name:string;sheet:string;row:number;hours:string;detail:string};
 type HeldKey = 'notFound'|'twoLines'|'twoHours';
 type Result = {
+  added?:number;duplicates?:number;addedList?:{employeeId:string;name:string;site:string;hours:string}[];siteOptions?:{code:string;label:string}[];
   applied:boolean;rows:number;people:number;updated:number;same:number;registerLines:number;joinedEmployees:number;
   held:Record<HeldKey,number>;lists:Record<HeldKey,HeldLine[]>;listLimit:number;
   /* Updated by Employee ID although the name is written differently: shown for information, never held. */
   nameDiffers?:number;nameDiffersList?:HeldLine[];
 };
 type Sheet = {sheet:string;rows:number;read:number;idColumn?:string;hoursColumn?:string;note?:string};
-type Preview = {file:string;entries:WorkingHoursEntry[];problems:WorkingHoursProblem[];sheets:Sheet[];result:Result};
+type Preview = {siteCode:string;file:string;entries:WorkingHoursEntry[];problems:WorkingHoursProblem[];sheets:Sheet[];result:Result};
 
 const heldTitles:Record<HeldKey,string> = {
-  notFound:'Employee ID not in Employee Master',
+  notFound:'New Employee IDs held for review',
   twoLines:'Employee ID on two lines of Employee Master',
   twoHours:'Two different hours for one Employee ID in the file',
 };
@@ -28,7 +28,7 @@ export async function readWorkingHoursWorkbook(file:File) {
   return readWorkingHoursSheets(workbook.SheetNames.map(name=>({name,rows:utils.sheet_to_json<unknown[]>(workbook.Sheets[name],{header:1,defval:''})})));
 }
 
-export default function WorkingHoursImport({grant,disabled,onDone}:{grant:string;disabled?:boolean;onDone:(message:string)=>void}) {
+export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',sites=[]}:{grant:string;disabled?:boolean;onDone:(message:string)=>void;siteCode?:string;sites?:{code:string;label:string}[]}) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [preview,setPreview] = useState<Preview>();
@@ -38,7 +38,7 @@ export default function WorkingHoursImport({grant,disabled,onDone}:{grant:string
     if (!element || !preview) return;
     if (typeof element.showModal==='function' && !element.open) element.showModal(); else element.open = true;
   },[preview]);
-  const send = (entries:WorkingHoursEntry[],apply:boolean) => api<Result>(grant,'employee-master-working-hours','POST',{apply,rows:entries});
+  const send = (entries:WorkingHoursEntry[],apply:boolean,siteCode:string) => api<Result>(grant,'employee-master-working-hours','POST',{apply,siteCode,rows:entries});
 
   async function choose(file:File) {
     setBusy(true); setError(''); setPreview(undefined);
@@ -46,7 +46,8 @@ export default function WorkingHoursImport({grant,disabled,onDone}:{grant:string
       if (!/\.xlsx?$/i.test(file.name)) throw new Error('Choose the hour-wise Excel file.');
       const sheets = await readWorkingHoursWorkbook(file);
       if (!sheets.entries.length) throw new Error('No Employee ID with working hours was found in this file.');
-      setPreview({file:file.name,...sheets,result:await send(sheets.entries,false)});
+      const selectedSite=siteCode||(sites.length===1?sites[0].code:'');
+      setPreview({siteCode:selectedSite,file:file.name,...sheets,result:await send(sheets.entries,false,selectedSite)});
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to read the working hours file.');
     } finally { setBusy(false); }
@@ -55,12 +56,19 @@ export default function WorkingHoursImport({grant,disabled,onDone}:{grant:string
     if (!preview || busy) return;
     setBusy(true); setError('');
     try {
-      const result = await send(preview.entries,true);
+      const result = await send(preview.entries,true,preview.siteCode);
       close();
-      onDone(`Working Hours updated for ${count(result.updated)} employee${result.updated===1?'':'s'}. ${count(result.same)} already had the same hours. Nothing else was changed.`);
+      onDone(`Working Hours updated for ${count(result.updated)} employee${result.updated===1?'':'s'}. ${count(result.added||0)} new employee${result.added===1?'':'s'} added. ${count(result.same)} already had the same hours. Existing employees not in the file were kept unchanged.`);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to update working hours.');
     } finally { setBusy(false); }
+  }
+  async function changeSite(next:string){
+    if(!preview||busy)return;
+    setBusy(true);setError('');
+    try {setPreview({...preview,siteCode:next,result:await send(preview.entries,false,next)});}
+    catch(error){setError(error instanceof Error?error.message:'Unable to preview this site.');}
+    finally{setBusy(false);}
   }
   function close() { dialog.current?.close?.(); setPreview(undefined); }
 
@@ -80,14 +88,26 @@ export default function WorkingHoursImport({grant,disabled,onDone}:{grant:string
         <h2 id="working-hours-import-title">Update Working Hours</h2>
         <button type="button" disabled={busy} onClick={close}>Cancel</button>
       </div>
-      <p>{preview.file}: only Working Hours is written, matched by Employee ID only. No employee is added, removed or moved and no other detail is changed.</p>
+      <p>{preview.file}: existing Employee IDs update Working Hours only. New IDs are added using the Excel work details and selected site. No existing employee is removed or moved.</p>
+      <label>Site for new employees<select value={preview.siteCode} disabled={busy} onChange={event=>void changeSite(event.target.value)}>
+        <option value="">Select a site to add new employees</option>
+        {(result.siteOptions||sites).map(site=><option key={site.code} value={site.code}>{site.label}</option>)}
+      </select></label>
+      <p>Existing employees keep their names, site and other details. New employees need a name and valid working hours; status defaults to Active when it is not supplied in Excel.</p>
       <dl>
         <div><dt>Rows read from the file</dt><dd>{count(preview.entries.length)}</dd></div>
         <div><dt>Working Hours will be updated</dt><dd><strong>{count(result.updated)}</strong></dd></div>
+        <div><dt>New Employee IDs to add</dt><dd><strong>{count(result.added||0)}</strong></dd></div>
+        <div><dt>Repeated rows grouped by Employee ID</dt><dd>{count(result.duplicates||0)}</dd></div>
         <div><dt>Already the same hours</dt><dd>{count(result.same)}</dd></div>
         <div><dt>Held, nothing changes for them</dt><dd>{count(heldTotal)}</dd></div>
         <div><dt>Rows of the file left out</dt><dd>{count(preview.problems.length)}</dd></div>
       </dl>
+      {Boolean(result.added)&&<details>
+        <summary>New employees to add: {count(result.added||0)}</summary>
+        <ul>{(result.addedList||[]).map(employee=><li key={employee.employeeId}>{employee.employeeId} · {employee.name} · {employee.site} · {employee.hours}</li>)}</ul>
+        {(result.added||0)>(result.addedList||[]).length&&<p>The first {count(result.listLimit)} are shown.</p>}
+      </details>}
       <details>
         <summary>Sheets read</summary>
         <ul>{preview.sheets.map(sheet=><li key={sheet.sheet}>{sheet.sheet}: {sheet.note || `${count(sheet.read)} of ${count(sheet.rows)} rows (Employee ID from "${sheet.idColumn}", hours from "${sheet.hoursColumn}")`}</li>)}</ul>
@@ -110,8 +130,8 @@ export default function WorkingHoursImport({grant,disabled,onDone}:{grant:string
       {error && <p role="alert" className="error">{error}</p>}
       <div className="form-actions">
         <button type="button" disabled={busy} onClick={close}>Cancel</button>
-        <button type="button" className="primary" disabled={busy||!result.updated} onClick={()=>void update()}>
-          {busy?'Updating…':`Update Working Hours of ${count(result.updated)} employee${result.updated===1?'':'s'}`}
+        <button type="button" className="primary" disabled={busy||!(result.updated+(result.added||0))} onClick={()=>void update()}>
+          {busy?'Updating…':`Apply ${count(result.updated)} update${result.updated===1?'':'s'} and ${count(result.added||0)} addition${result.added===1?'':'s'}`}
         </button>
       </div>
     </dialog>}

@@ -2,6 +2,7 @@ import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {utils,write} from 'xlsx';
 import EmployeeMasterRegister from './EmployeeMasterRegister';
+import WorkingHoursImport from './WorkingHoursImport';
 
 afterEach(()=>{
   vi.restoreAllMocks();
@@ -40,20 +41,43 @@ it('shows what the hour-wise Excel will change, then updates Working Hours only 
   fireEvent.change(screen.getByLabelText('Update Working Hours from Excel'),{target:{files:[hourWiseFile()]}});
   const dialog = await screen.findByRole('dialog',{name:'Update Working Hours'},{timeout:10000});
   // Only the Employee ID, the name and the hours left the browser, and nothing was saved yet.
-  expect(posts).toEqual([{apply:false,rows:[
+  expect(posts).toEqual([{apply:false,siteCode:'WCL-MAJRI',rows:[
     {sheet:'MAJRI OB',row:2,employeeId:'CMPL1408',name:'FIRST MAN',hours:'12 hours'},
     {sheet:'MAJRI OB',row:3,employeeId:'CMPL1203',name:'SECOND MAN',hours:'8 hours'},
     {sheet:'GOURI POUNI OB',row:2,employeeId:'CMLL20287',name:'THIRD MAN',hours:'11 hours'}]}]);
-  expect(dialog).toHaveTextContent('No employee is added, removed or moved and no other detail is changed.');
-  expect(dialog).toHaveTextContent('Employee ID not in Employee Master: 1');
+  expect(dialog).toHaveTextContent('New IDs are added using the Excel work details and selected site.');
+  expect(dialog).toHaveTextContent('New Employee IDs held for review: 1');
   expect(dialog).toHaveTextContent('Rows of the file left out: 1');
   // A name written differently is updated by Employee ID and only listed.
   expect(dialog).toHaveTextContent('Updated by Employee ID, name written differently: 1');
   expect(dialog).toHaveTextContent('Employee Master: SECAND MAN');
   expect(dialog).not.toHaveTextContent('A different name on this Employee ID');
-  fireEvent.click(within(dialog).getByRole('button',{name:'Update Working Hours of 2 employees'}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'Apply 2 updates and 0 additions'}));
   await waitFor(()=>expect(posts).toHaveLength(2));
   expect(posts[1].apply).toBe(true);
   expect(posts[1].rows).toEqual(posts[0].rows);
-  expect(await screen.findByText(/Working Hours updated for 2 employees\. 0 already had the same hours\. Nothing else was changed\./)).toBeInTheDocument();
+  expect(await screen.findByText(/Working Hours updated for 2 employees\. 0 new employees added\. 0 already had the same hours\./)).toBeInTheDocument();
 },20000);
+
+it('previews additions after choosing a site and enables apply when no existing hours need updating',async()=>{
+  const posts:{apply:boolean;siteCode:string;rows:unknown[]}[]=[],done=vi.fn();
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+    const input=JSON.parse(String(options?.body));posts.push(input);
+    return Response.json({applied:input.apply,rows:3,people:3,updated:0,same:2,added:input.siteCode?1:0,duplicates:0,
+      held:{notFound:input.siteCode?0:1,twoLines:0,twoHours:0},lists:{notFound:[],twoLines:[],twoHours:[]},listLimit:300,
+      siteOptions:[{code:'WCL-MAJRI',label:'Majri OB'},{code:'WCL-SASTI',label:'Sasti OB'}],
+      addedList:input.siteCode?[{employeeId:'CMLL20287',name:'THIRD MAN',site:'Majri OB',hours:'11 hours'}]:[]});
+  }));
+  render(<WorkingHoursImport grant="test" onDone={done}/>);
+  fireEvent.change(screen.getByLabelText('Update Working Hours from Excel'),{target:{files:[hourWiseFile()]}});
+  const dialog=await screen.findByRole('dialog',{name:'Update Working Hours'});
+  expect(within(dialog).getByRole('button',{name:'Apply 0 updates and 0 additions'})).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Site for new employees'),{target:{value:'WCL-MAJRI'}});
+  const apply=await screen.findByRole('button',{name:'Apply 0 updates and 1 addition'});
+  expect(apply).toBeEnabled();expect(posts.every(post=>!post.apply)).toBe(true);
+  expect(dialog).toHaveTextContent('CMLL20287 · THIRD MAN · Majri OB · 11 hours');
+  fireEvent.click(apply);
+  await waitFor(()=>expect(done).toHaveBeenCalledWith(expect.stringContaining('1 new employee added')));
+  expect(posts.at(-1)?.siteCode).toBe('WCL-MAJRI');expect(posts.at(-1)?.apply).toBe(true);
+  expect(posts.at(-1)?.rows).toEqual(posts[0].rows);
+});

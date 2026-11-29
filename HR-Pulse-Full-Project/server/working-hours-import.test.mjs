@@ -26,14 +26,16 @@ test('the hour-wise workbook: every site lays its sheet out differently, the col
     ['DUDHICHUA EAST OB',3,'No Employee ID on this row'],['DUDHICHUA EAST OB',4,'No hours on this row']]);
   assert.deepEqual(sheets.map(sheet=>[sheet.sheet,sheet.read,sheet.idColumn||'',sheet.hoursColumn||'']),[
     ['DHOPTALA OB',2,'Emp Id','Hours'],['DUDHICHUA EAST OB',1,'EMPLOYEE ID','Remarks'],['GOURI POUNI OB',2,'CMLL ID','Shift Hours'],['JAYANT OB',2,'CMPL EMPL ID','W.HRS'],['NOTES',0,'','']]);
-  // Only the Employee ID, the name and the hours are read from a row.
-  assert.deepEqual(Object.keys(entries[0]),['sheet','row','employeeId','name','hours']);
+  assert.deepEqual(entries[0].details,{designation:'TIPPER DRIVER'});
+  assert(!JSON.stringify(entries).includes('617500000000'),'Aadhaar stays in the workbook');
 });
 
-function database({register,joined}) {
+function database({register,joined,sites=[],reserved=[]}) {
   const statements = [];
   const db = {release(){},query:async(sql,params)=>{
     statements.push({sql,params});
+    if(sql.includes('SELECT id,code,name FROM hr_records'))return {rows:sites};
+    if(sql.startsWith("SELECT data->>'employeeId' AS id"))return {rows:[...register.map(r=>({id:r.employee_id,source:'register'})),...joined.map(r=>({id:r.employee_id,source:'employees'})),...reserved.map(id=>({id,source:'employeeCodes'}))]};
     if (sql.includes('FROM hr_employee_master_register WHERE')) return {rows:register};
     if (sql.includes("FROM hr_records e WHERE e.kind='employees'")) return {rows:joined};
     return {rows:[],rowCount:1};
@@ -78,6 +80,50 @@ test('the preview says what would change and writes nothing', async()=>{
   assert.equal(statements.some(({sql})=>/^\s*(UPDATE|INSERT|DELETE)/i.test(sql)),false);
   assert.equal(statements.some(({sql})=>sql.includes('FOR UPDATE')),false);
   assert.equal(statements.at(-1).sql,'ROLLBACK');
+});
+
+test('new IDs are added once at the selected site while existing IDs change hours only',async()=>{
+  const {pool,statements}=database({register,joined,sites:[{id:'site-id',code:'WCL-MAJRI',name:'Majri OB'}]});
+  const input={siteCode:'WCL-MAJRI',rows:[
+    {employeeId:'CMLL101',name:'Different spelling',hours:12,details:{department:'Do not overwrite'}},
+    {employeeId:'CMPL00999',name:'New Person',hours:8,details:{department:'Workshop',designation:'Mechanic',aadhaar:'must-not-store'}},
+    {employeeId:'CMLL999',name:'New Person',hours:'8 hrs'},
+  ]};
+  const preview=await createWorkingHoursImport(pool).importEmployeeWorkingHours(admin,input);
+  assert.equal(preview.added,1);assert.equal(preview.updated,1);assert.equal(preview.duplicates,1);
+  assert(!statements.some(({sql})=>/^\s*(INSERT|UPDATE|DELETE)/.test(sql)));
+  statements.length=0;
+  const result=await createWorkingHoursImport(pool).importEmployeeWorkingHours(admin,{...input,apply:true});
+  assert.equal(result.added,1);
+  const insert=statements.find(({sql})=>sql.startsWith('INSERT INTO hr_employee_master_register'));
+  const [person]=JSON.parse(insert.params[0]);
+  assert.equal(person.site_code,'WCL-MAJRI');assert.equal(person.site_id,'site-id');
+  assert.equal(person.data.employeeId,'CMLL999');assert.equal(person.data.name,'New Person');
+  assert.equal(person.data.workingHours,'8 hours');assert.equal(person.data.status,'ACTIVE');
+  assert.equal(person.data.department,'Workshop');assert.equal(person.data.aadhaar,undefined);
+  const update=statements.find(({sql})=>sql.startsWith('UPDATE hr_employee_master_register'));
+  assert.deepEqual(JSON.parse(update.params[0]),[{id:register[0].id,hours:'12 hours'}]);
+  assert.doesNotMatch(update.sql,/name=|site_id=|department/);
+  assert(statements.some(({sql})=>sql.startsWith('LOCK TABLE')));
+});
+
+test('conflicting new IDs, missing names, reserved IDs and invalid sites are held or rejected',async()=>{
+  const service=createWorkingHoursImport(database({register,joined,sites:[{id:'s',code:'WCL-MAJRI',name:'Majri'}],reserved:['CMPL999']}).pool);
+  const result=await service.importEmployeeWorkingHours(admin,{siteCode:'WCL-MAJRI',rows:[
+    {employeeId:'CMLL999',name:'Reserved',hours:8},
+    {employeeId:'CMLL998',name:'',hours:8},
+    {employeeId:'CMLL997',name:'Conflicting',hours:8},
+    {employeeId:'CMPL997',name:'Conflicting',hours:12},
+  ]});
+  assert.equal(result.added,0);assert.equal(result.held.notFound,2);assert.equal(result.held.twoHours,1);
+  await assert.rejects(service.importEmployeeWorkingHours(admin,{siteCode:'OTHER-SITE',rows}),{status:403});
+});
+
+test('numeric hours under an explicit heading are supported without reading private columns',()=>{
+  const result=readWorkingHoursSheets([{name:'Site',rows:[['Employee ID','Employee Name','Working Hours','Department','Bank Account'],[900,'New Person',8,'Workshop','private-account']]}]);
+  assert.equal(result.entries[0].employeeId,'900');
+  assert.equal(result.entries[0].hours,'8 hours');assert.deepEqual(result.entries[0].details,{department:'Workshop'});
+  assert(!JSON.stringify(result.entries).includes('private-account'));
 });
 
 test('the update writes Working Hours only: no line is added, removed or moved and no other field is touched', async()=>{
