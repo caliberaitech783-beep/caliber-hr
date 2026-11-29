@@ -1,3 +1,11 @@
+# Employee ID smart search in Leave and OD
+
+Owner, 29 November 2026: the Employee ID fields in Apply Leave and Apply OD must use smart search and be live.
+
+- Search every employee supplied by the site-scoped lookups by partial ID or name. CMPL / CMLL aliases and zero-padded numbers match the same number. Keep the saved employee UUID; typed text alone is never a selection.
+- Selecting fills the employee details through the existing request preview. Changing site clears an employee from the previous site. Self-service identities remain locked. Show a limited suggestion list while searching the full list.
+- `src/RequestEmployeePicker.tsx`, `src/TransferPicker.tsx`, and the reference fields in `src/Modules.tsx` hold it; `RequestEmployeePicker.test.tsx` and `RequestEmployeeSearchForm.test.tsx` cover large lists, aliases, keyboard selection, site changes and autofill.
+
 # Rectification and Final Report (Other Staff)
 
 Set by the owner on 29 November 2026: Attendance Management › Biometric Attendance has Rectification and Final Report beside Other Staff.
