@@ -88,8 +88,8 @@ it('saves the leaving date, and shows no Remove to a login that may not remove',
 });
 
 it('prints all matching Employee Master rows without the Bank Details-only columns',async()=>{
-  const first = {id:'1',employeeId:'CMLL001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'};
-  const last = {id:'51',employeeId:'CMLL051',name:'Later & employee',site:'Sasti OB',bankName:'BOI',ifscCode:'BKID0000001',accountNo:'00456',branch:'Nagpur'};
+  const first = {id:'1',employeeId:'CMLL001',aFormNo:'AF-001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'};
+  const last = {id:'51',employeeId:'CMLL051',aFormNo:'AF-051',name:'Later & employee',site:'Sasti OB',bankName:'BOI',ifscCode:'BKID0000001',accountNo:'00456',branch:'Nagpur'};
   const fetchMock = vi.fn(async(url:string)=>{
     const params = new URL(url).searchParams;
     return Response.json(params.has('export') ? {complete:true,rows:[first,last]} : {
@@ -106,6 +106,8 @@ it('prints all matching Employee Master rows without the Bank Details-only colum
   const open = vi.spyOn(window,'open').mockReturnValue(mockPopup as unknown as Window);
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByText('First employee');
+  expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
+  expect(screen.getByText('AF-001')).toBeVisible();
   for(const heading of ['BANK NAME','IFSC CODE','ACCOUNT NO','BRANCH'])expect(screen.queryByRole('columnheader',{name:heading})).toBeNull();
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
@@ -127,6 +129,7 @@ it('prints all matching Employee Master rows without the Bank Details-only colum
   expect(new URL(url).searchParams.toString()).toBe('site=WCL-SASTI&search=employee&export=1');
   expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('Later &amp; employee'));
   expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('CMLL051'));
+  expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('AF-051'));
   expect(documentWrite).not.toHaveBeenCalledWith(expect.stringContaining('BKID0000001'));
   expect(documentWrite).not.toHaveBeenCalledWith(expect.stringContaining('00456'));
   expect(mockPopup.opener).toBeNull();
