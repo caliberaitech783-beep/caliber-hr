@@ -429,7 +429,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
           if (file) void importData(file);
         }}/>
       </label>}
-      {view==='employees'&&data?.canImport&&<WorkingHoursImport grant={grant} disabled={importing||loading} onDone={text=>{setError('');setMessage(text);setRevision(value=>value+1);}}/>}
+      {view==='employees'&&data?.canImport&&<WorkingHoursImport grant={grant} siteCode={site} sites={data.sites} disabled={importing||loading} onDone={text=>{setError('');setMessage(text);setRevision(value=>value+1);}}/>}
       {view==='bank'&&data?.canImport&&<button type="button" className="danger" disabled={loading||importing||deletingAll} onClick={()=>void deleteAllBankEmployees()}>{deletingAll?'Deleting…':'Delete all'}</button>}
     </div>
     <div className="module-tabs" aria-label="Employee Master reports">

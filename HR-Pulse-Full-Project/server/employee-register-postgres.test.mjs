@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
 import {createEmployeeMasterRegister} from './employee-master-register.mjs';
+import {createWorkingHoursImport} from './working-hours-import.mjs';
 
 // CI runs this only against its disposable PostgreSQL service, never production.
 test('fresh database migration and 10,000-employee register stay within the API timeout',{
@@ -63,6 +64,43 @@ test('fresh database migration and 10,000-employee register stay within the API 
     await ensureEmployeeRegisterQuery(pool); // Ordinary restart keeps the index.
     const checked=await verifyEmployeeRegisterQuery(pool);
     assert.equal(checked.status,'ok');
+    await pool.query(`ALTER TABLE hr_employee_master_register ADD COLUMN version integer DEFAULT 1,
+      ADD COLUMN import_key text UNIQUE,ADD COLUMN created_by text;
+      CREATE TABLE hr_audit(actor text,action text,kind text,detail jsonb)`);
+    const importer=createWorkingHoursImport(pool);
+    const input={siteCode:'SITE-A',rows:[
+      {employeeId:'CMPL01000',name:'Excel name spelling',hours:12,details:{department:'Must not overwrite'}},
+      {employeeId:'CMLL50001',name:'New Excel Employee',hours:8,details:{department:'Workshop',designation:'Mechanic'}},
+      {employeeId:'CMPL050001',name:'New Excel Employee',hours:'8 hours'},
+    ]};
+    const before=(await pool.query("SELECT data FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL1000'")).rows[0].data;
+    const preview=await importer.importEmployeeWorkingHours(admin,input);
+    assert.equal(preview.added,1);assert.equal(preview.updated,1);assert.equal(preview.duplicates,1);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL50001'")).rows[0].n,0);
+    const applied=await importer.importEmployeeWorkingHours(admin,{...input,apply:true});
+    assert.equal(applied.added,1);assert.equal(applied.updated,1);
+    const updated=(await pool.query("SELECT data FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL1000'")).rows[0].data;
+    assert.deepEqual(updated,{...before,workingHours:'12 hours'});
+    const repeat=await importer.importEmployeeWorkingHours(admin,{...input,apply:true});
+    assert.equal(repeat.added,0);assert.equal(repeat.updated,0);assert.equal(repeat.same,2);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL50001'")).rows[0].n,1);
+    const conflict=await importer.importEmployeeWorkingHours(admin,{siteCode:'SITE-A',apply:true,rows:[
+      {employeeId:'CMLL50002',name:'Conflict',hours:8},{employeeId:'CMPL50002',name:'Conflict',hours:12},
+    ]});
+    assert.equal(conflict.held.twoHours,1);assert.equal(conflict.added,0);
+    await assert.rejects(importer.importEmployeeWorkingHours({...admin,permissions:{...admin.permissions,site:'SITE-B'}},{...input,apply:true}),{status:403});
+    const concurrent={siteCode:'SITE-A',apply:true,rows:[{employeeId:'CMLL50007',name:'Concurrent Import',hours:8}]};
+    const both=await Promise.all([importer.importEmployeeWorkingHours(admin,concurrent),importer.importEmployeeWorkingHours(admin,concurrent)]);
+    assert.equal(both.reduce((n,result)=>n+result.added,0),1);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL50007'")).rows[0].n,1);
+    await pool.query(`CREATE FUNCTION fail_import_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Test audit failure'; END $$;
+      CREATE TRIGGER fail_import_audit BEFORE INSERT ON hr_audit FOR EACH ROW EXECUTE FUNCTION fail_import_audit()`);
+    await assert.rejects(importer.importEmployeeWorkingHours(admin,{siteCode:'SITE-A',apply:true,rows:[
+      {employeeId:'CMLL1000',hours:8},{employeeId:'CMLL50008',name:'Must Roll Back',hours:8},
+    ]}),/Test audit failure/);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL50008'")).rows[0].n,0);
+    assert.equal((await pool.query("SELECT data->>'workingHours' AS hours FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL1000'")).rows[0].hours,'12 hours');
+    console.log('Working Hours Excel: ID updates, additions, duplicate replay, conflicting hours, site rights, concurrent imports and full rollback passed');
     console.log(`Employee Master: 10,001 employees, full query ${checked.durationMs}ms under the 5s API limit`);
   } finally {await pool.end();}
 });
