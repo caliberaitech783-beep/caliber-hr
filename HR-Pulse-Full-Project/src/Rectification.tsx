@@ -100,6 +100,13 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const rows=useMemo(()=>all.filter(({p,d})=>test(d)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))),[all,test,needle]);
  const lockedAll=Boolean(data&&data.locks.length===data.dates.length),anyLocked=Boolean(data?.locks.length);
  const openMissing=all.filter(r=>r.d.kind==='missing'&&!r.d.locked).length;
+ async function exportExcel(){
+  setBusy('export');setProblem('');
+  try{await downloadExcel(`rectification-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,
+   ['Employee ID','Name','Designation','Date','Bio Att','Manual Att','Remark'],rows.map(({p,d})=>({
+    'Employee ID':p.code,Name:p.name,Designation:p.designation||'—',Date:show(d.date),'Bio Att':bioLabel(d),'Manual Att':d.manual||'—',Remark:d.remark||'—'})));}
+  catch(e){setProblem((e as Error).message);}finally{setBusy('');}
+ }
  return <>
   <div className="attendance-filters rect-filters">{filters}
    <div className="rect-field"><span>Manual attendance (Excel)</span><button type="button" className="rect-upload" disabled={!ready||Boolean(busy)||anyLocked} title={anyLocked?'These dates have locked attendance':undefined} onClick={()=>input.current?.click()}>
@@ -117,6 +124,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    <div className="attendance-filters">
     <label>Show<select aria-label="Show" value={filter} onChange={e=>{setFilter(e.target.value);setShown(PAGE);}}>{FILTERS.map(([id,label])=><option key={id} value={id}>{label} ({n(counts[id])})</option>)}</select></label>
     <label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>{setSearch(e.target.value);setShown(PAGE);}}/></label>
+    <button type="button" disabled={!rows.length||Boolean(busy)} onClick={()=>void exportExcel()}><Download/>{busy==='export'?'Preparing…':'Export Excel'}</button>
    </div>
    <div className="attendance-table"><table className="rect-table" aria-label="Bio vs manual attendance">
     <thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Date</th><th className="rect-centre">Bio Att</th><th className="rect-centre">Manual Att</th><th>Remark</th></tr></thead>
