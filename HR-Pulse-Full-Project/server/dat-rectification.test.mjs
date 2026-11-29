@@ -141,10 +141,10 @@ function fakeDb() {
   };
   return {s, pool: {query}};
 }
-function rect(db, sent) {
+function rect(db, sent, extra = {}) {
   return createRectification(db.pool, {findSite: async () => ({id: 'site-1', name: 'Majri OC'}), validDay: d => /^\d{4}-\d{2}-\d{2}$/.test(d), datRegister: async () => register,
     matchIds: async () => new Map(), usesAForm: () => false, tx: fn => fn(db.pool), audit: async (_db, actor, action, detail) => sent.audit.push({actor, action, detail}),
-    loadHrCalendar: async () => ({rows: []}), today: () => '2026-11-29', maxDays: 31,
+    loadHrCalendar: async () => ({rows: []}), today: () => '2026-11-29', maxDays: 31, ...extra,
     officeHr: async (_db, site) => site === 'Majri OC' ? ['damini'] : [],
     directors: [{name: 'Mohit Chadda', username: 'mohitchadda'}, {name: 'Manish Chadda', username: 'manishchadda'}, {name: 'Rahul Chadda', username: 'rahulchadda'}],
     notify: async (_db, key, to, message) => sent.messages.push({key, to, message})});
@@ -197,4 +197,18 @@ test('five wrong OTPs close the request', async () => {
   for (let i = 0; i < 5; i++) await assert.rejects(api(hr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp: notThis(otp)}), /Wrong OTP/);
   await assert.rejects(api(hr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), e => e.status === 429);
   assert.equal(db.s.edits.length, 0);
+});
+
+test('the site route of Approval Master > Rectification OTP decides who asks and which Directors may get the OTP', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  const api = rect(db, sent, {otpRoute: async () => ({officeHr: ['sanketdeshkar'], directors: [{name: 'Manish Chadda', username: 'manishchadda'}]})});
+  const view = await api({actor: 'sanketdeshkar'}, 'dat/rectification', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  assert.deepEqual([view.approval.canRequest, view.approval.officeHr, view.approval.directors.map(d => d.username)], [true, ['sanketdeshkar'], ['manishchadda']]);
+  const ask = {site: 'Majri OC', from: D[0], to: D[1], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'Out punch missed'}]};
+  await assert.rejects(api({actor: 'damini'}, 'dat/rectification/otp', 'POST', {...ask, directors: ['manishchadda']}), e => e.status === 403);
+  await assert.rejects(api({actor: 'sanketdeshkar'}, 'dat/rectification/otp', 'POST', {...ask, directors: ['mohitchadda']}), /Choose at least one Director/);
+  const asked = await api({actor: 'sanketdeshkar', name: 'Sanket'}, 'dat/rectification/otp', 'POST', {...ask, directors: ['mohitchadda', 'manishchadda']});
+  assert.deepEqual([asked.sentTo, sent.messages[0].to], [['Manish Chadda'], ['manishchadda']]);
+  const none = rect(fakeDb(), sent, {otpRoute: async () => ({officeHr: [], directors: []})});
+  await assert.rejects(none({actor: 'sanketdeshkar'}, 'dat/rectification/otp', 'POST', {...ask, directors: ['manishchadda']}), /Approval Master › Rectification OTP first/);
 });

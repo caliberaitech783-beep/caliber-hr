@@ -35,7 +35,7 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,onAppl
  },[saveAllSignal,rows]);
  if(!approval)return null;
  if(!approval.canRequest)return <p className="roster-warn rect-otp-note" role="status"><Lock/>Edit is locked. A change needs a Director's OTP, requested by the Office HR of {site}
-  {approval.officeHr.length?` (${approval.officeHr.join(', ')})`:''}.{!approval.officeHr.length&&' Set the Office HR in Approval Master › Hierarchy first.'}</p>;
+  {approval.officeHr.length?` (${approval.officeHr.join(', ')})`:''}.{!approval.officeHr.length&&' Set the Office HR in Approval Master › Rectification OTP first.'}</p>;
 
  const needle=search.trim().toLowerCase();
  const matching=rows.filter(({p,d,to:t})=>d.date>=from&&d.date<=to&&(!designation||p.designation===designation)&&(!gap||bioGap(d)===gap)&&(!change||t===change)

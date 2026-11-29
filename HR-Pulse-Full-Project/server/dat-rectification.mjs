@@ -10,7 +10,7 @@
    GET  attendance/dat/final?site=&from=&to=                             → the final report: locked days as locked, others as they stand
 
    Edit is locked (owner, 29 Nov 2026): a change (MP/HD/DO/HM → P with a remark, or P* back) is made only with the OTP of a
-   Director, also on a locked day. The site's Office HR (Approval Master › Hierarchy) selects the changes and the Directors,
+   Director, also on a locked day. The site's Office HR (Approval Master › Rectification OTP) selects the changes and the Directors,
    and one OTP request goes on CMLLHRBOT with every employee ID, name, date and remark. The OTP covers exactly that list.
    POST attendance/dat/rectification/otp {site,from,to,changes:[{biometricId,date,to,remark}],directors:[username]}
    POST attendance/dat/rectification/otp/verify {site,id,otp}             → applies every change of the request together
@@ -214,9 +214,11 @@ export function splitMessage(text, max = 3900) {
 }
 
 /** deps: findSite, validDay, datRegister, matchIds, usesAForm, tx, audit (dat-import.mjs); loadHrCalendar (attendance-register.mjs);
-    officeHr(db, siteName) → Office HR usernames of the site; directors [{name,username}]; notify(db, key, usernames, message) → CMLLHRBOT. */
+    otpRoute(db, site) → {officeHr, directors} of the site (Approval Master › Rectification OTP, dat-otp-routes.mjs);
+    without it officeHr(db, siteName) and directors [{name,username}]; notify(db, key, usernames, message) → CMLLHRBOT. */
 export function createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays,
-  officeHr = async () => [], directors = [], notify = async () => {}}) {
+  officeHr = async () => [], directors = [], otpRoute = null, notify = async () => {}}) {
+  const routeOf = otpRoute || (async (db, site) => ({officeHr: await officeHr(db, site.name), directors}));
   const range = (from, to) => {
     if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
     if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > maxDays) fail(`Choose up to ${maxDays} days.`);
@@ -259,18 +261,19 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
 
   /** Who may ask for the Directors' OTP of this site, and the open request of the site. */
   async function approvalOf(db, site, profile) {
-    const office = [...new Set((await officeHr(db, site.name)).map(norm).filter(Boolean))];
+    const route = await routeOf(db, site), office = [...new Set(route.officeHr.map(norm).filter(Boolean))];
     const open = (await db.query(`SELECT id,from_day,to_day,changes,directors,requested_by,requested_name,expires_at FROM hr_dat_edit_requests
       WHERE site_id=$1 AND status='PENDING' AND expires_at>now() ORDER BY requested_at DESC LIMIT 1`, [site.id])).rows[0];
-    return {canRequest: office.includes(norm(profile.actor)), officeHr: office, directors: directors.map(d => ({name: d.name, username: d.username})),
+    return {canRequest: office.includes(norm(profile.actor)), officeHr: office, directors: route.directors.map(d => ({name: d.name, username: d.username})),
       pending: open ? {id: open.id, from: dayText(open.from_day), to: dayText(open.to_day), count: open.changes.length, employees: new Set(open.changes.map(c => c.code || c.biometricId)).size,
         changes: open.changes, directors: open.directors, requestedBy: open.requested_name || open.requested_by, expires: new Date(open.expires_at).toISOString()} : null};
   }
   const dayText = v => v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
   async function officeHrOnly(db, site, profile) {
-    const office = (await officeHr(db, site.name)).map(norm);
-    if (!office.length) fail(`Set the Office HR for ${site.name} in Approval Master › Hierarchy first.`, 409);
+    const route = await routeOf(db, site), office = route.officeHr.map(norm);
+    if (!office.length) fail(`Set the Office HR for ${site.name} in Approval Master › Rectification OTP first.`, 409);
     if (!office.includes(norm(profile.actor))) fail(`Only the Office HR of ${site.name} can request the Directors' OTP and enter it.`, 403);
+    return route;
   }
 
   return async function rectification(profile, route, method, input, params) {
@@ -308,10 +311,11 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const from = input?.from, to = input?.to; range(from, to);
       const changes = cleanChanges(input?.changes, from, to);
       const chosen = [...new Set((Array.isArray(input?.directors) ? input.directors : []).map(norm))];
-      const picked = directors.filter(d => chosen.includes(norm(d.username)));
-      if (!picked.length) fail('Choose at least one Director.');
       const site = await findSite(pool, input?.site);
-      await officeHrOnly(pool, site, profile);
+      const route = await officeHrOnly(pool, site, profile);
+      // Only the Directors set for this site in Approval Master › Rectification OTP.
+      const picked = route.directors.filter(d => chosen.includes(norm(d.username)));
+      if (!picked.length) fail('Choose at least one Director.');
       const manual = await readManual(pool, site, from, to);
       const sources = await readSources(site, from, to, manual);
       const rows = checkChanges(build(sources, manual, await readEdits(pool, site, from, to), await readLocks(pool, site, from, to)), changes);
