@@ -107,13 +107,14 @@ export function personFeed({punches,wh=null,from,to,exempt=()=>false,corrected=(
  let open=null,night=null;
  // Pulse-II would put a punch into the open duty: within 16 hours of its first punch, unless it is an In after an Out.
  const joins=(minute,isAnIn)=>Boolean(open)&&minute-open.first<=MAX_DUTY_MINUTES&&!(isAnIn&&open.hasOut);
- const leftOut=(date,minute)=>Boolean(night)&&night.date===date&&minute<=night.until;
+ // Pulse-II would take a punch for the end of the corrected night before, and not read it.
+ const afterNight=(date,minute)=>Boolean(night)&&night.date===date&&minute<=night.until;
  for(const date of [...new Set([...dutiesOf.keys(),...loneOf.keys()])].sort()){
   const list=dutiesOf.get(date);
   if(!list){
    // A miss punch: the first punch of the date that Pulse-II will read on its own. When it would join every one of them
    // to the punch before, none is sent, so the date before stays as HR has it.
-   const punch=loneOf.get(date).find(one=>!joins(minuteOf(one.at),isIn(one.key))&&!leftOut(date,minuteOf(one.at)));
+   const punch=loneOf.get(date).find(one=>!joins(minuteOf(one.at),isIn(one.key))&&!afterNight(date,minuteOf(one.at)));
    if(punch){send(punch.at,isIn(punch.key)?'0':'1');open={first:minuteOf(punch.at),hasOut:!isIn(punch.key)};}
    continue;
   }
@@ -121,7 +122,7 @@ export function personFeed({punches,wh=null,from,to,exempt=()=>false,corrected=(
   if(corrected(date))continue;
   const begins=minuteOf(list[0].in.at);
   const long=list.some(duty=>duty.long||minuteOf(duty.out.at)-minuteOf(duty.in.at)>MAX_DUTY_MINUTES);
-  if(long||leftOut(date,begins)||joins(begins,true)){
+  if(long||afterNight(date,begins)||joins(begins,true)){
    const duty=list.reduce((most,next)=>next.minutes>most.minutes?next:most);
    if(date>=from)pins.push({date,inTime:clock(duty.in.at),outTime:clock(duty.out.at),reason:long?LONG_DUTY_REASON:OWN_DUTY_REASON});
    night=dateOf(duty.out.at)>date?{date:dateOf(duty.out.at),until:minuteOf(duty.out.at)+AFTER_OUT_MINUTES}:null;
