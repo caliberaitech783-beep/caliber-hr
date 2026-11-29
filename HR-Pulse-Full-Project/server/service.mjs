@@ -226,6 +226,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         const telegramFlow=kind==='leaveRequests'?await telegramLeaveFlow(db,siteId):null,odFlow=['outDutyRequests','gatePasses'].includes(kind)?await odSiteFlow(db,siteId):null,siteFlow=telegramFlow||odFlow;
         /* Site flow: only the site HR Manager raises leave / OD requests (on the employee's behalf). */
         if(kind!=='leaveRequests'&&siteFlow?.type==='site'&&siteFlow.hods&&siteFlow.hrManager&&siteFlow.hrManager!==profile.actor){const siteName=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[siteId||''])).rows[0]?.name||'this site';throw problem(`${kind==='outDutyRequests'?'OD':kind==='gatePasses'?'Gate pass':'Leave'} requests at ${siteName} are raised by the site HR Manager (${siteFlow.hrManager}). Please contact them to submit this request.`,403);}
+        if(kind==='leaveRequests'&&!telegramFlow)throw problem('Enable the leave approval route and configure the concerned HOD, Director and Regional HR in Approval Master before submitting.',409);
         /* Office staff (Nagpur office, Chandrapur HO): office HR initiates → that office's HR Manager → Directors (office-staff-routing.mjs). */
         const officeRoute=kind==='employees'?await officeStaffHierarchy(db,siteId,profile.actor):null;
         const hierarchy=officeRoute||(telegramFlow?{id:null,data:{steps:telegramSteps(telegramFlow,employeeDepartment,profile.actor)}}:kind==='outDutyRequests'?odApprovalWorkflow(odFlow,employeeDepartment):kind==='gatePasses'?gatePassWorkflow(odFlow,employeeDepartment):kind==='employeeTransfers'?await transferWorkflow(db,record.data.fromSiteId):['employees','leaveRequests'].includes(kind)?await employeeHierarchy(db,siteId,{optional:kind==='employees',driverOperator:kind!=='employees'||await (async()=>{const d=record.data||{};const names=[];for(const [k,kindName] of [['departmentId','departments'],['designationId','designations']])if(d[k])names.push((await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind=$2",[String(d[k]),kindName])).rows[0]?.name||'');const f=d.fields||d.officeData||{};names.push(f['Department'],f['Designation'],f['Employee Category'],d.department,d.designation,d.category);return isDriverOperator(names.filter(Boolean).join(' '));})()}):null);
@@ -249,7 +250,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         }
         const approvalId=randomUUID();
         await db.query('INSERT INTO hr_approvals(id,record_id,approvers,requested_by,record_snapshot,approval_steps) VALUES($1,$2,$3,$4,$5,$6)',[approvalId,id,JSON.stringify(approvers),profile.actor,snapshot,JSON.stringify(steps)]);
-        if(telegramFlow?.hods)await queueLeaveStep(db,{key:approvalId+':submitted',record,steps,stage:0,siteName:telegramSiteName,sender:profile.actor});
+        if(telegramFlow)await queueLeaveStep(db,{key:approvalId+':submitted',record,steps,stage:0,siteName:telegramSiteName,sender:profile.actor});
         else if(telegramFlow)await queueTelegram(db,approvalId+':submitted',cmllHrEnabled()?steps[0].approvers.flatMap(telegramUsers).filter(notSender(profile.actor)):telegramFlow.hods?[...steps[0].approvers,telegramFlow.hrManager]:[telegramFlow.siteHr,telegramFlow.regionalHr],leaveMessage(record,'SUBMITTED',{siteName:telegramSiteName,firstRole:telegramFlow.hods?steps[0].label.replace(/ — .*/,''):telegramFlow.firstRole}));
         await db.query("UPDATE hr_records SET status='PENDING',version=version+1,updated_by=$1,updated_at=now() WHERE id=$2",[profile.actor,id]);
         await audit(db,profile.actor,'SUBMIT',kind,id,{workflowId:workflow.id,stages:steps.length});
@@ -615,7 +616,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         await db.query('UPDATE hr_approvals SET stage=$1,state=$2,history=$3,version=version+1,updated_at=now() WHERE id=$4',[stage,state,JSON.stringify(history),id]);
         if(state!=='PENDING')await db.query('UPDATE hr_records SET status=$1,version=version+1,updated_by=$2,updated_at=now() WHERE id=$3',[state==='APPROVED'&&['employees','holidays'].includes(record.kind)?'ACTIVE':state,profile.actor,record.id]);
         if(state==='APPROVED'&&record.kind==='employeeTransfers')await applyTransfer(db,record,profile.actor);
-        if(flow?.hods){   /* leave route: HOD → Directors (OTP) → Regional HR; only the next step hears of it, then the employee hears the result */
+        if(flow&&(record.kind==='leaveRequests'||flow.hods)){   /* leave route: HOD → Directors (OTP) → Regional HR; only the next step hears of it, then the employee hears the result */
           const siteName=approval.record_snapshot.telegramSiteName||'';
           const account=(await db.query('SELECT telegram_user_id FROM hr_telegram_accounts WHERE actor=$1',[profile.actor])).rows[0];
           const decision={actor:profile.actor,name:profile.name,telegramId:account?.telegram_user_id,at:history.at(-1).at,comments};

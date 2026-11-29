@@ -116,25 +116,25 @@ test('leave templates distinguish intermediate approval and include verified dec
 });
 import {nextApproval} from './joining-hierarchy.mjs';
 import {telegramLeaveFlow} from './telegram.mjs';
-test('office leave routes use HOD before Regional HR, with directors notification-only',async()=>{
+test('legacy leave routes require one director before final Regional HR',async()=>{
  for(const code of ['CMLL-CO','CMLL-HO','NCL-JAYANT']){
   const flow=await telegramLeaveFlow({query:async()=>({rows:[{code,data:{siteHr:'hod',regionalHr:'hr',directors:['director'],enabled:true}}]})},'site');
   const firstRole=code==='NCL-JAYANT'?'Site HR':'HOD';
   assert.equal(flow.firstRole,firstRole);
-  const steps=telegramSteps(flow);assert.equal(steps.length,2);assert.equal(steps[0].label,firstRole+' — any one');assert.deepEqual(steps[1].approvers,['hr']);
+  const steps=telegramSteps(flow);assert.equal(steps.length,3);assert.equal(steps[0].label,'HOD (concerned) — any one');assert.deepEqual(steps[1].approvers,['director']);assert.deepEqual(steps[2].approvers,['hr']);
   const record={code:'LR-1',name:'Employee',data:{fromDate:'2026-10-29',toDate:'2026-10-30'}};
   assert.ok(leaveMessage(record,'SUBMITTED',{firstRole}).includes('Awaiting '+firstRole+' approval'));
   assert.ok(leaveMessage(record,'PENDING',{firstRole}).includes(firstRole.toUpperCase()+' APPROVED'));
  }
 });
 const config={siteHr:'AMITSINGH',regionalHr:'VINODPINJARKAR',directors:'MANISHCHADDA,MOHITCHADDA,RAHULCHADDA',enabled:true};
-test('Jayant route normalizes usernames and directors are notification-only',()=>{
+test('Jayant route requires one assigned director before final Regional HR',()=>{
  const c=validateTelegramHierarchy(config);assert.equal(c.siteHr,'amitsingh');assert.equal(c.directors.length,3);
  const a={requested_by:'employee',stage:0,approval_steps:telegramSteps(c)};
  assert.throws(()=>nextApproval(a,'manishchadda','APPROVED'),e=>e.status===403);
  assert.throws(()=>nextApproval(a,'vinodpinjarkar','APPROVED'),e=>e.status===403);
  assert.equal(nextApproval(a,'amitsingh','APPROVED').state,'PENDING');
- assert.equal(nextApproval({...a,stage:1},'vinodpinjarkar','APPROVED').state,'APPROVED');
+ assert.throws(()=>nextApproval({...a,stage:1},'vinodpinjarkar','APPROVED'),e=>e.status===403);for(const director of c.directors)assert.deepEqual(nextApproval({...a,stage:1},director,'APPROVED'),{stage:2,state:'PENDING'});assert.equal(nextApproval({...a,stage:2},'vinodpinjarkar','APPROVED').state,'APPROVED');
  assert.throws(()=>validateTelegramHierarchy({...config,regionalHr:'AMITSINGH'}));
 });
 test('webhook secret must match, and hierarchy mutation requires unrestricted master access',async()=>{
@@ -202,8 +202,8 @@ test('CMLLHRBOT sends Employee Track notifications with its three workflow links
 });
 test('multiple HR users allow any one per stage and reject cross-stage overlap',()=>{
  const c=validateTelegramHierarchy({...config,siteHr:' AMITSINGH, APURVAKOPULWAR,amitsingh ',regionalHr:'VINODPINJARKAR, MAYURIUMATE'});
- const steps=telegramSteps(c);assert.deepEqual(steps[0].approvers,['amitsingh','apurvakopulwar']);assert.deepEqual(steps[1].approvers,['vinodpinjarkar','mayuriumate']);
- for(const site of steps[0].approvers){const a={requested_by:'employee',stage:0,approval_steps:steps};const first=nextApproval(a,site,'APPROVED');assert.equal(first.stage,1);assert.equal(first.state,'PENDING');for(const regional of steps[1].approvers)assert.equal(nextApproval({...a,...first},regional,'APPROVED').state,'APPROVED');assert.throws(()=>nextApproval({...a,...first},site,'APPROVED'),e=>e.status===403);}
+ const steps=telegramSteps(c);assert.deepEqual(steps[0].approvers,['amitsingh','apurvakopulwar']);assert.deepEqual(steps[2].approvers,['vinodpinjarkar','mayuriumate']);
+ for(const site of steps[0].approvers){const a={requested_by:'employee',stage:0,approval_steps:steps};const first=nextApproval(a,site,'APPROVED');assert.equal(first.stage,1);assert.equal(first.state,'PENDING');for(const director of steps[1].approvers){const second=nextApproval({...a,...first},director,'APPROVED');assert.equal(second.state,'PENDING');for(const regional of steps[2].approvers)assert.equal(nextApproval({...a,...second},regional,'APPROVED').state,'APPROVED');}assert.throws(()=>nextApproval({...a,...first},site,'APPROVED'),e=>e.status===403);}
  assert.throws(()=>validateTelegramHierarchy({...config,siteHr:'amit,vinod',regionalHr:'vinod,mayuri'}));
 });
 test('notifications expand comma-separated HR groups to individual recipients',async()=>{
@@ -350,4 +350,15 @@ test('joining Approve tapped on the leave bot approves the request',async()=>{
   const update=writes.find(([s])=>s.startsWith('UPDATE hr_records SET data=$2,status=$3'));
   assert.ok(update,'request was not approved');assert.equal(update[1][2],'APPROVED');assert.equal(update[1][1].approvedBy,'vinodpinjarkar');
  }finally{globalThis.fetch=fetchMock;if(previous===undefined)delete process.env.TELEGRAM_WEBHOOK_SECRET;else process.env.TELEGRAM_WEBHOOK_SECRET=previous;}
+});
+
+test('legacy leave routes cannot skip the assigned director or finish before Regional HR',()=>{
+ const steps=telegramSteps({siteHr:'hod',directors:['director-one','director-two'],regionalHr:'regional'});
+ const a={requested_by:'employee',stage:0,approval_steps:steps};
+ assert.throws(()=>nextApproval(a,'director-one','APPROVED'),e=>e.status===403);
+ assert.deepEqual(nextApproval(a,'hod','APPROVED'),{stage:1,state:'PENDING'});
+ for(const actor of steps[1].approvers){assert.deepEqual(nextApproval({...a,stage:1},actor,'APPROVED'),{stage:2,state:'PENDING'});assert.equal(nextApproval({...a,stage:1},actor,'REJECTED').state,'REJECTED');}
+ assert.throws(()=>nextApproval({...a,stage:1},'regional','APPROVED'),e=>e.status===403);
+ assert.deepEqual(nextApproval({...a,stage:2},'regional','APPROVED'),{stage:3,state:'APPROVED'});
+ for(const missing of [{directors:[]},{regionalHr:''},{siteHr:''}])assert.throws(()=>telegramSteps({siteHr:'hod',directors:['director'],regionalHr:'regional',...missing}),e=>e.status===409);
 });

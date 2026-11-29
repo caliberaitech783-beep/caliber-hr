@@ -45,7 +45,11 @@ export function validateOdHierarchy(input){
 export async function odSiteFlow(db,siteId){if(!siteId)return null;const row=(await db.query('SELECT h.data,s.code FROM hr_telegram_hierarchies h JOIN hr_records s ON s.id=h.site_id WHERE site_id=$1',[siteId])).rows[0];return row?.data?.od?.enabled?{...row.data.od,siteCode:row.code}:null;}
 /* Approval steps for one request. department = the employee's department name (HOD concerned); requester = who raises it. */
 export function telegramSteps(config,department='',requester=''){
- if(!config.hods||!Object.keys(config.hods).length)return [{stage:1,label:`${config.firstRole||'Site HR'} — any one`,approvers:telegramUsers(config.siteHr)},{stage:2,label:'Regional HR — final approval, any one',approvers:telegramUsers(config.regionalHr)}];   /* legacy route */
+ if(!telegramUsers(config.directors).length||!telegramUsers(config.regionalHr).length)fail('Configure an assigned Director and Regional HR in the leave hierarchy before submitting.',409);
+ if(!config.hods||!Object.keys(config.hods).length){
+  if(!telegramUsers(config.siteHr).length)fail('Configure the concerned HOD in the leave hierarchy before submitting.',409);
+  return leaveSteps(config,config.siteHr,requester);
+ }
  const key=Object.keys(config.hods).find(k=>k.toLowerCase()===String(department||'').trim().toLowerCase()),hod=key?config.hods[key]:config.hods['*'];
  if(!hod)fail(`Configure the HOD (concerned) for the ${department||'employee\'s'} department in the leave hierarchy before submitting.`,409);
  return leaveSteps(config,hod,requester);
