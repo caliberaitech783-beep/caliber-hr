@@ -72,6 +72,11 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(path==='/api/telegram/nagpur-webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),'nagpur'));
       if(path==='/api/telegram/trial-webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),'trial'));
       if(path==='/api/telegram/mt-webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),'mt'));
+      // The trip card batch approval bot (trip-batch-bot.mjs): Telegram calling with a message or a tap.
+      if(path==='/api/telegram/trip-batch-webhook'&&req.method==='POST'){
+        if(!service?.tripBatchWebhook)throw problem('Service unavailable',503);
+        return send(200,await service.tripBatchWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req,200_000)));
+      }
       if(req.method==='POST'){
         const workflowBot=workflowChatIds.find(bot=>path===`/api/telegram/${bot}-webhook`);
         if(workflowBot)return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),workflowBot));
@@ -86,6 +91,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // The site bridge PC is not a Pulse user; it authenticates with its own key.
       if(attendanceRoute?.startsWith('bridge/')){
         throw problem('Biometric attendance has been permanently removed',410);
+      }
+      // Pulse-II telling that a trip card batch was closed or reopened (trip-batch-bot.mjs): its own key. The approval request goes out on Telegram.
+      if(path==='/api/integrations/mis/trip-batch'){
+        if(!service?.misTripBatch)throw problem('Service unavailable',503);
+        if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
+        return send(200,await service.misTripBatch(req.headers['x-mis-sync-key'],await body(req,16_000)));
       }
       // A site move made in Pulse-II with an OTP on a card corrects the Employee Master here (mis-site-move.mjs): Pulse-II's own key.
       if(path==='/api/integrations/mis/site-move'){
