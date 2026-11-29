@@ -17,7 +17,7 @@ const aFormColumn = ['aFormNo','A-Form No',18] as const;
 /* Working Hours (owner, 28 Nov 2026) is shown and downloaded with the register. It is not one of `columns`, which is
    also the layout of the register's own Excel import. */
 const workingHoursColumn = ['workingHours','Working Hours',16] as const;
-const registerColumns = [...columns,workingHoursColumn] as const;
+const registerColumns = [columns[0],aFormColumn,...columns.slice(1),workingHoursColumn] as const;
 const bankReportColumns = [columns[0],aFormColumn,columns[1],columns[3],...bankColumns] as const;
 const formats = [['excel','Excel'], ['pdf','PDF']] as const;
 type ExportFormat = typeof formats[number][0];

@@ -20,8 +20,9 @@ const BIO_NAME:Record<string,string>={HD:'HD (half day)',DO:'DO (device outage)'
 export const bioGap=(d:Pick<RectDay,'punches'|'bio'>)=>d.bio==='MP'?'MP · '+punchGap(d):BIO_NAME[d.bio]||d.bio;
 type Row={key:string;p:RectPerson;d:RectDay;to:'P'|'MP'};
 type Choice={remark:string};
+export type ImportedRectification={code:string;date:string;bio:string;reason:string};
 
-export default function RectificationOtp({grant,site,data,saveAllSignal=0,onApplied}:{grant:string;site:string;data:RectData;saveAllSignal?:number;onApplied:(message:string)=>Promise<void>}){
+export default function RectificationOtp({grant,site,data,saveAllSignal=0,imported,onApplied}:{grant:string;site:string;data:RectData;saveAllSignal?:number;imported?:{id:number;rows:ImportedRectification[]};onApplied:(message:string)=>Promise<void>}){
  const approval=data.approval;
  const rows=useMemo<Row[]>(()=>data.people.filter(p=>p.biometricId).flatMap(p=>p.days.filter(d=>d.editable).map(d=>({key:p.key+'|'+d.date,p,d,to:d.kind==='corrected'?'MP' as const:'P' as const}))),[data]);
  const designations=useMemo(()=>[...new Set(rows.map(r=>r.p.designation).filter(Boolean))].sort(),[rows]);
@@ -33,6 +34,11 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,onAppl
   const editable=rows.filter(r=>r.to==='P');setPicked(new Map(editable.map(r=>[r.key,{remark:''}])));setProblem('');setPrepared(editable.length?'All editable cases are selected. Add a common remark, then request and verify the Directors\' OTP.':'No editable case to save.');
   section.current?.scrollIntoView?.({behavior:'smooth',block:'start'});
  },[saveAllSignal,rows]);
+ useEffect(()=>{if(!imported)return;const wanted=new Map(imported.rows.map(r=>[`${r.code.toUpperCase()}|${r.date}|${r.bio}`,r.reason]));
+  const selected=rows.filter(r=>r.to==='P'&&wanted.has(`${r.p.code.toUpperCase()}|${r.d.date}|${r.d.bio}`));
+  setPicked(new Map(selected.map(r=>[r.key,{remark:wanted.get(`${r.p.code.toUpperCase()}|${r.d.date}|${r.d.bio}`)||''}])));setCommon('');setProblem('');
+  setPrepared(`${selected.length} valid imported case${selected.length===1?' is':'s are'} selected. Review them, choose the Directors, then request and verify the OTP.`);section.current?.scrollIntoView?.({behavior:'smooth',block:'start'});
+ },[imported,rows]);
  if(!approval)return null;
  if(!approval.canRequest)return <p className="roster-warn rect-otp-note" role="status"><Lock/>Edit is locked. A change needs a Director's OTP, requested by the Office HR of {site}
   {approval.officeHr.length?` (${approval.officeHr.join(', ')})`:''}.{!approval.officeHr.length&&' Set the Office HR in Approval Master › Rectification OTP first.'}</p>;
