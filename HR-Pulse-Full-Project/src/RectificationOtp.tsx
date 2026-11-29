@@ -15,6 +15,9 @@ const time=(at:string)=>new Date(at).toLocaleTimeString('en-IN',{timeZone:'Asia/
 /** Which punch is missing, from the day's punches ("07:48 AM In"). */
 export const punchGap=(d:Pick<RectDay,'punches'>)=>{const has=(k:string)=>d.punches.some(p=>p.endsWith(' '+k));
  return has('In')&&!has('Out')?'Out missing':has('Out')&&!has('In')?'In missing':'In and Out not paired';};
+/** The bio status filter: which punch is missing for MP; HD, DO or HM as they are (owner, 29 Nov 2026). */
+const BIO_NAME:Record<string,string>={HD:'HD (half day)',DO:'DO (device outage)',HM:'HM (hours missing)'};
+export const bioGap=(d:Pick<RectDay,'punches'|'bio'>)=>d.bio==='MP'?'MP · '+punchGap(d):BIO_NAME[d.bio]||d.bio;
 type Row={key:string;p:RectPerson;d:RectDay;to:'P'|'MP'};
 type Choice={remark:string};
 
@@ -30,7 +33,7 @@ export default function RectificationOtp({grant,site,data,onApplied}:{grant:stri
   {approval.officeHr.length?` (${approval.officeHr.join(', ')})`:''}.{!approval.officeHr.length&&' Set the Office HR in Approval Master › Hierarchy first.'}</p>;
 
  const needle=search.trim().toLowerCase();
- const matching=rows.filter(({p,d,to:t})=>d.date>=from&&d.date<=to&&(!designation||p.designation===designation)&&(!gap||punchGap(d)===gap)&&(!change||t===change)
+ const matching=rows.filter(({p,d,to:t})=>d.date>=from&&d.date<=to&&(!designation||p.designation===designation)&&(!gap||bioGap(d)===gap)&&(!change||t===change)
   &&(lock===''||(lock==='locked')===d.locked)&&(!needle||[p.code,p.name].some(v=>v?.toLowerCase().includes(needle))));
  const chosen=rows.filter(r=>picked.has(r.key)),employees=new Set(chosen.map(r=>r.p.code)).size;
  const remarkOf=(r:Row)=>(picked.get(r.key)?.remark||'').trim()||common.trim();
@@ -70,8 +73,8 @@ export default function RectificationOtp({grant,site,data,onApplied}:{grant:stri
    <label>Date from<select aria-label="Date from" value={from} onChange={e=>setFrom(e.target.value)}>{data.dates.map(d=><option key={d} value={d}>{show(d)}</option>)}</select></label>
    <label>Date to<select aria-label="Date to" value={to} onChange={e=>setTo(e.target.value)}>{data.dates.map(d=><option key={d} value={d}>{show(d)}</option>)}</select></label>
    <label>Designation<select aria-label="Designation" value={designation} onChange={e=>setDesignation(e.target.value)}><option value="">All</option>{designations.map(d=><option key={d}>{d}</option>)}</select></label>
-   <label>Bio status<select aria-label="Bio status" value={gap} onChange={e=>setGap(e.target.value)}><option value="">All</option><option>Out missing</option><option>In missing</option><option>In and Out not paired</option></select></label>
-   <label>Change<select aria-label="Change" value={change} onChange={e=>setChange(e.target.value)}><option value="P">MP → P (missing punch)</option><option value="MP">P* → MP (take back)</option><option value="">All</option></select></label>
+   <label>Bio status<select aria-label="Bio status" value={gap} onChange={e=>setGap(e.target.value)}><option value="">All</option>{['MP · Out missing','MP · In missing','MP · In and Out not paired',...Object.values(BIO_NAME)].map(g=><option key={g}>{g}</option>)}</select></label>
+   <label>Change<select aria-label="Change" value={change} onChange={e=>setChange(e.target.value)}><option value="P">MP / HD / DO / HM → P</option><option value="MP">P* → bio status (take back)</option><option value="">All</option></select></label>
    <label>Day status<select aria-label="Day status" value={lock} onChange={e=>setLock(e.target.value)}><option value="open">Not locked</option><option value="locked">Locked days</option><option value="">All</option></select></label>
    <label>Employee ID or name<input aria-label="Employee ID or name" type="search" value={search} placeholder="CMLL17824 or Abhishek" onChange={e=>setSearch(e.target.value)}/></label>
   </div>
@@ -87,11 +90,11 @@ export default function RectificationOtp({grant,site,data,onApplied}:{grant:stri
     <td><input type="checkbox" aria-label={`Select ${r.p.name} ${show(r.d.date)}`} checked={on} onChange={e=>toggle(r,e.target.checked)}/></td>
     <td>{r.p.code}</td><td>{r.p.name}</td><td>{r.p.designation||'—'}</td>
     <td>{show(r.d.date)}{r.d.locked&&<span className="rect-locked" title="Locked day"><Lock/>Locked</span>}</td>
-    <td><b className="rect-orange">{r.d.kind==='corrected'?'P*':'MP'}</b><small className="register-sub">{punchGap(r.d)}{r.d.punches.length?' · '+r.d.punches.join(', '):''}</small></td>
-    <td>{r.to==='P'?'MP → P':'P* → MP'}</td>
+    <td><b className="rect-orange">{r.d.kind==='corrected'?'P*':r.d.bio}</b><small className="register-sub">{bioGap(r.d)}{r.d.punches.length?' · '+r.d.punches.join(', '):''}</small></td>
+    <td>{r.to==='P'?`${r.d.bio} → P`:`P* → ${r.d.bio}`}</td>
     <td>{r.to==='P'?(on?<input aria-label={`Remark for ${r.p.name} ${show(r.d.date)}`} maxLength={200} value={picked.get(r.key)!.remark} placeholder={common||'Remark'}
       onChange={e=>{const remark=e.target.value;setPicked(old=>new Map(old).set(r.key,{remark}));}}/>:<span className="help-text">{r.d.kind==='corrected'?r.d.remark:'—'}</span>):'Correction taken back'}</td></tr>;})
-    :<tr><td colSpan={8} className="attendance-empty">{rows.length?'No change matches these criteria.':'No missing punch to change in these dates.'}</td></tr>}</tbody>
+    :<tr><td colSpan={8} className="attendance-empty">{rows.length?'No change matches these criteria.':'Nothing to change in these dates.'}</td></tr>}</tbody>
   </table></div>
   {matching.length>300&&<p className="help-text">The first 300 of {matching.length} matching lines are shown; "Select all matching" selects all {matching.length}.</p>}
   <div className="rect-otp-send">

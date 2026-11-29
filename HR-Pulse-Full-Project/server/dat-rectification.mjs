@@ -1,7 +1,7 @@
 /* Rectification and Final Report (owner, 29 Nov 2026): Attendance Management › Biometric Attendance, beside Other Staff.
    HR uploads the site's manual attendance Excel; it is compared day by day with Other Staff (the DAT attendance without
-   drivers and operators). Only a day that is MP in biometric and P in the Excel can be changed, to P, with a remark
-   (shown P*). A day without a punch, short hours, a half day, a device outage: no edit. "Lock attendance" keeps the
+   drivers and operators). A day that is MP, HD, DO or HM in biometric and P in the Excel can be changed to P, with a
+   remark (shown P*) (owner, 29 Nov 2026; the Excel has only P and A). A manual A, a day without a punch, short hours: no edit. "Lock attendance" keeps the
    final status of every person and day; a locked day is never calculated, edited or uploaded again.
 
    GET  attendance/dat/rectification?site=&from=&to=                     → the comparison, person by person, day by day
@@ -9,7 +9,7 @@
    POST attendance/dat/rectification/lock {site,from,to}
    GET  attendance/dat/final?site=&from=&to=                             → the final report: locked days as locked, others as they stand
 
-   Edit is locked (owner, 29 Nov 2026): a change (MP → P with a remark, or P* back to MP) is made only with the OTP of a
+   Edit is locked (owner, 29 Nov 2026): a change (MP/HD/DO/HM → P with a remark, or P* back) is made only with the OTP of a
    Director, also on a locked day. The site's Office HR (Approval Master › Hierarchy) selects the changes and the Directors,
    and one OTP request goes on CMLLHRBOT with every employee ID, name, date and remark. The OTP covers exactly that list.
    POST attendance/dat/rectification/otp {site,from,to,changes:[{biometricId,date,to,remark}],directors:[username]}
@@ -49,12 +49,15 @@ export function manualKind(mark) {
   return LEAVE.has(m) ? 'leave' : 'other';
 }
 
-/** One day: biometric status against the Excel mark. Only MP with a manual P is editable.
-    kind: ok | missing (MP, editable) | corrected (P*) | none (no punch, red) | mismatch (other difference, no edit). */
+/** Biometric statuses that a manual P can change to P*, with the remark of the day before it is changed. */
+export const EDITABLE = {MP: 'Missing punch', HD: 'Half day in bio', DO: 'Device outage', HM: 'Working hours missing'};
+
+/** One day: biometric status against the Excel mark. MP, HD, DO or HM with a manual P is editable.
+    kind: ok | editable (MP/HD/DO/HM + manual P) | corrected (P*) | none (no punch, red) | mismatch (other difference, no edit). */
 export function compareDay({status, punches = 0, mark = '', edit = null}) {
   const manual = manualKind(mark), came = manual === 'present' || manual === 'half';
   const says = String(mark || '').toUpperCase();
-  if (status === 'MP' && manual === 'present') return edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'missing', remark: 'Missing punch', final: 'MP'};
+  if (EDITABLE[status] && manual === 'present') return edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'editable', remark: EDITABLE[status], final: status};
   if (manual === 'blank') return ['P', 'HD', 'MP', 'HM'].includes(status) ? {kind: 'mismatch', remark: 'Not in manual attendance, no edit', final: status} : {kind: 'ok', remark: '', final: status};
   if (status === 'MP') return {kind: 'mismatch', remark: `Missing punch, manual ${says}, no edit`, final: 'MP'};
   if (status === 'P') return manual === 'present' ? {kind: 'ok', remark: '', final: 'P'} : {kind: 'mismatch', remark: `Present in bio, manual ${says}, no edit`, final: 'P'};
@@ -103,16 +106,18 @@ export function buildRectification({register, manual, edits, locked, master = ne
   const editOf = new Map(edits.map(e => [e.biometricId + '|' + e.day, e]));
   const siteDays = new Set(register.machines.flatMap(m => m.days));
   const used = new Set(), people = [];
-  const dayRow = (date, bio, line, number, edit) => {
+  const dayRow = (date, bio, line, number, edit, punched = true) => {
     const mark = line?.marks.get(date) || '', isLocked = locked.has(date), held = calendar.get(number)?.get(date) || '';
     // Biometric Exception Master: the day is Present with no punch asked, so it is never a mismatch and never edited.
     // The holiday, leave, comp off, OD or weekly off of the day still shows in the final status.
     if (bio.exception) return {date, bio: 'P', tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
       kind: 'ok', remark: 'Biometric exception: present, no punch needed', editable: false, locked: isLocked, correctedBy: '', exception: true, final: CALENDAR[held] || 'P'};
-    const result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
+    let result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
+    // A change is kept by biometric ID: an Excel line with no punch in these dates has none, so it cannot be changed.
+    if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
     return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
-      kind: result.kind, remark: result.remark, editable: result.kind === 'missing' || result.kind === 'corrected', locked: isLocked,
+      kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
   };
   for (const p of register.people) {
@@ -131,7 +136,7 @@ export function buildRectification({register, manual, edits, locked, master = ne
     const designation = found?.designation || line.designation, department = found?.department || '';
     if (isDriverOrOperator(designation, department) || isDriverOrOperator(line.designation)) continue;
     people.push({key: 'X:' + line.empId, biometricId: '', code: found?.code || line.empId, name: found?.name || line.name, designation, department, inExcel: true,
-      days: register.dates.map(date => dayRow(date, {status: siteDays.has(date) ? 'A' : 'DO', punches: [], calc: ['No punch of this person in these dates']}, line, number, null))});
+      days: register.dates.map(date => dayRow(date, {status: siteDays.has(date) ? 'A' : 'DO', punches: [], calc: ['No punch of this person in these dates']}, line, number, null, false))});
   }
   people.sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
   return people;
@@ -171,21 +176,21 @@ export function cleanChanges(changes, from, to) {
   for (const c of changes) {
     const biometricId = clean(c?.biometricId, 24), date = String(c?.date || ''), target = c?.to, remark = clean(c?.remark, 200);
     if (!biometricId || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < from || date > to) fail('A selected change is outside the chosen dates.');
-    if (!['P', 'MP'].includes(target)) fail('A missing punch can be changed to P only.');
+    if (!['P', 'MP'].includes(target)) fail('A day can be changed to P only.');
     if (target === 'P' && remark.length < 3) fail(`Write a remark for ${biometricId} on ${dmy(date)}.`);
     out.set(biometricId + '|' + date, {biometricId, date, to: target, remark: target === 'P' ? remark : ''});
   }
   return [...out.values()].sort((a, b) => a.date.localeCompare(b.date) || a.biometricId.localeCompare(b.biometricId));
 }
 
-/** Each change against the day as it stands: P only for a missing punch, MP only for a P*. Returns the day's person. */
+/** Each change against the day as it stands: P only for MP/HD/DO/HM with a manual P (or a P* again), MP (take back) only for a P*. */
 export function checkChanges(people, changes) {
   const byId = new Map(people.filter(p => p.biometricId).map(p => [p.biometricId, p]));
   return changes.map(c => {
     const p = byId.get(c.biometricId), d = p?.days.find(x => x.date === c.date);
-    const ok = c.to === 'P' ? d?.kind === 'missing' || d?.kind === 'corrected' : d?.kind === 'corrected';
+    const ok = c.to === 'P' ? d?.kind === 'editable' || d?.kind === 'corrected' : d?.kind === 'corrected';
     if (!ok) fail(`${p ? `${p.code} ${p.name}` : c.biometricId} on ${dmy(c.date)} can no longer be changed to ${c.to}. Select again and request a new OTP.`, 409);
-    return {...c, key: p.key, code: p.code, name: p.name, designation: p.designation, locked: d.locked};
+    return {...c, key: p.key, code: p.code, name: p.name, designation: p.designation, locked: d.locked, bio: d.bio};
   });
 }
 
@@ -195,7 +200,7 @@ export function otpMessage({site, from, to, rows, otp, requestedBy, minutes = OT
   return ['🔐 OTP FOR BIOMETRIC RECTIFICATION', '', `Site: ${site}`, `Dates: ${dmy(from)} to ${dmy(to)}`, `Requested by: ${requestedBy} (Office HR)`,
     `Changes: ${rows.length} day${rows.length === 1 ? '' : 's'}, ${employees} employee${employees === 1 ? '' : 's'}`, '',
     `OTP: ${otp} (valid ${minutes} min)`, `Tell this OTP to ${requestedBy} only if you approve every change below.`, '',
-    ...rows.map((r, i) => `${i + 1}. ${r.code || r.biometricId} ${r.name}\n   ${dmy(r.date)}: ${r.to === 'P' ? `MP → P (${r.remark})` : 'P* → MP (correction taken back)'}${r.locked ? ' · locked day' : ''}`)].join('\n');
+    ...rows.map((r, i) => `${i + 1}. ${r.code || r.biometricId} ${r.name}\n   ${dmy(r.date)}: ${r.to === 'P' ? `${r.bio || 'MP'} → P (${r.remark})` : `P* → ${r.bio || 'MP'} (correction taken back)`}${r.locked ? ' · locked day' : ''}`)].join('\n');
 }
 
 /** Telegram takes 4096 characters a message: split at line breaks, never inside a change. */

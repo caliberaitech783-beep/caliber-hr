@@ -12,7 +12,7 @@ const grant='a'.repeat(43);
 const month=new Date(Date.now()+330*60_000).toISOString().slice(0,8),D=month+'01',shown=D.split('-').reverse().join('-');
 const day=(extra:object)=>({date:D,bio:'P',tone:'',minutes:480,calc:[],punches:[],manual:'P',kind:'ok',remark:'',editable:false,locked:false,correctedBy:'',final:'P',...extra});
 const person=(key:string,name:string,designation:string,extra:object)=>({key,biometricId:key,code:'E'+key,name,designation,department:'',inExcel:true,days:[day(extra)]});
-const people=[person('1001','Employee A','Operator clerk',{}),person('1002','Employee B','Supervisor',{bio:'MP',kind:'missing',remark:'Missing punch',editable:true,final:'MP',punches:['09:00 AM In']}),
+const people=[person('1001','Employee A','Operator clerk',{}),person('1002','Employee B','Supervisor',{bio:'MP',kind:'editable',remark:'Missing punch',editable:true,final:'MP',punches:['09:00 AM In']}),
  person('1003','Employee C','Store keeper',{bio:'A',kind:'none',remark:'Marked red, no edit',final:'A'})];
 
 const DIRECTORS=[{name:'Mohit Chadda',username:'mohitchadda'},{name:'Manish Chadda',username:'manishchadda'},{name:'Rahul Chadda',username:'rahulchadda'}];
@@ -104,17 +104,18 @@ it('reads Excel date serials and day-number headings, and refuses a sheet withou
 });
 
 it('selection criteria pick the changes: designation, bio status, select all matching, take back a P*',async()=>{
- const md=(key:string,name:string,designation:string,punches:string[])=>person(key,name,designation,{bio:'MP',kind:'missing',remark:'Missing punch',editable:true,final:'MP',punches});
+ const md=(key:string,name:string,designation:string,punches:string[])=>person(key,name,designation,{bio:'MP',kind:'editable',remark:'Missing punch',editable:true,final:'MP',punches});
  const list=[md('2001','Tyre A','Tyre helper',['07:48 AM In']),md('2002','Tyre B','Tyre helper',['07:07 PM Out']),md('2003','Super C','Site supervisor',['07:55 AM In']),
-  person('2004','Fixed D','Tyre helper',{bio:'MP',kind:'corrected',remark:'Gate duty',editable:true,final:'P*',punches:['07:50 AM In']})];
+  person('2004','Fixed D','Tyre helper',{bio:'MP',kind:'corrected',remark:'Gate duty',editable:true,final:'P*',punches:['07:50 AM In']}),
+  person('2005','Half E','Site supervisor',{bio:'HD',kind:'editable',remark:'Half day in bio',editable:true,final:'HD',punches:['07:00 AM In','11:00 AM Out']})];
  server({list:list as typeof people});
  render(<Rectification grant={grant} view="rectify"/>);
  fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
  const otpTable=await screen.findByRole('table',{name:"Changes for Directors' OTP"});
- expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(3);
+ expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(4);
  fireEvent.change(screen.getByLabelText('Designation'),{target:{value:'Tyre helper'}});
- fireEvent.change(screen.getByLabelText('Bio status'),{target:{value:'Out missing'}});
+ fireEvent.change(screen.getByLabelText('Bio status'),{target:{value:'MP · Out missing'}});
  expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(1);
  fireEvent.click(screen.getByRole('button',{name:'Select all matching'}));
  expect(screen.getByText('1 matching · 1 selected (1 employee)')).toBeTruthy();
@@ -123,6 +124,12 @@ it('selection criteria pick the changes: designation, bio status, select all mat
  expect(screen.getByText('2 matching · 2 selected (2 employees)')).toBeTruthy();
  fireEvent.change(screen.getByLabelText('Change'),{target:{value:'MP'}});
  expect(within(otpTable).getByText('Correction taken back')).toBeTruthy();
+ // A half day with a manual P goes in too: HD → P.
+ fireEvent.change(screen.getByLabelText('Change'),{target:{value:'P'}});
+ fireEvent.change(screen.getByLabelText('Designation'),{target:{value:''}});
+ fireEvent.change(screen.getByLabelText('Bio status'),{target:{value:'HD (half day)'}});
+ expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(1);
+ expect(within(otpTable).getByText('HD → P')).toBeTruthy();
 });
 
 it('a login that is not the site Office HR sees Edit locked and no selection',async()=>{
