@@ -34,6 +34,9 @@ import {loadHrCalendar} from './attendance-register.mjs';
 
 export const MIS_PUNCH_MAX_DAYS=31;
 export const MIS_PUNCH_MAX_ROWS=1_000_000;
+// The punches are read this many days at a time. Live, 29 Nov 2026: one statement for a month of every site ran past the
+// pool's 5 seconds (index.mjs, statement_timeout) and the roster of Pulse-II got 500; a few days of every site take well under it.
+export const MIS_PUNCH_READ_DAYS=5;
 // Pulse-II asks the same dates once per site roster: they share one read for this long.
 export const MIS_PUNCH_KEEP_MS=60_000;
 const KEPT_READS=8;
@@ -50,19 +53,22 @@ const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status
 const text=value=>value===null||value===undefined?'':String(value).trim();
 const validDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(Date.parse(value)).toISOString().slice(0,10)===value;
 const dayAfter=day=>new Date(Date.parse(day+'T00:00:00Z')+DAY).toISOString().slice(0,10);
-const dayBefore=day=>new Date(Date.parse(day+'T00:00:00Z')-DAY).toISOString().slice(0,10);
+const dayShift=(day,days)=>new Date(Date.parse(day+'T00:00:00Z')+days*DAY).toISOString().slice(0,10);
+const dayBefore=day=>dayShift(day,-1);
 const indiaDay=()=>new Date(Date.now()+5.5*3_600_000).toISOString().slice(0,10);
 // The name Pulse-II is given for a site: the Employee Master copy's for a mine, else Site Master's.
 const siteLabel=row=>SITE_NAMES[text(row?.site_code)]||text(row?.site);
 
-// The machines with the site they stand at, then their punches of the dates, with two days either side. One day would
-// pair the night duties on the edges; the second makes the two parts in which Pulse-II reads 31 dates (the day before
-// apart) pair that day before alike, though each part holds other punches. Asked by machine, which the punch index starts with.
+// The machines with the site they stand at, then their punches of the dates, with two days either side (EDGE_DAYS). One
+// day would pair the night duties on the edges; the second makes the two parts in which Pulse-II reads 31 dates (the day
+// before apart) pair that day before alike, though each part holds other punches. Asked by machine, which the punch index
+// starts with, and MIS_PUNCH_READ_DAYS days in a statement ($2 to $3, both read).
 export const MIS_DAT_MACHINES_SQL=`SELECT m.machine_key,m.site_id::text AS site_id,coalesce(s.name,'') AS site,coalesce(s.code,'') AS site_code
  FROM hr_dat_machines m LEFT JOIN hr_records s ON s.id=m.site_id AND s.kind='sites'`;
 export const MIS_DAT_PUNCHES_SQL=`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
- FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-2 AND punched_at<$3::date+3
+ FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date AND punched_at<$3::date+1
  LIMIT ${MIS_PUNCH_MAX_ROWS+1}`;
+const EDGE_DAYS=2;
 export const MIS_DAT_CORRECTIONS_SQL=`SELECT c.site_id::text AS site_id,coalesce(s.name,'') AS site,coalesce(s.code,'') AS site_code,c.biometric_id,to_char(c.day,'YYYY-MM-DD') AS day,c.remark,c.edited_by
  FROM hr_dat_corrections c LEFT JOIN hr_records s ON s.id=c.site_id AND s.kind='sites'
  WHERE c.day BETWEEN $1::date AND $2::date ORDER BY c.day,c.biometric_id`;
@@ -157,20 +163,40 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
   return out;
  }
 
+ /** The punches of the machines, EDGE_DAYS either side of the dates, a few days in a statement and one statement at a
+     time: each stays well inside the pool's time limit and takes one of its five connections. Returns the pieces. */
+ async function readPunches(keys,from,to){
+  const pieces=[],last=dayShift(to,EDGE_DAYS);
+  let count=0;
+  for(let start=dayShift(from,-EDGE_DAYS);start<=last;start=dayShift(start,MIS_PUNCH_READ_DAYS)){
+   const end=dayShift(start,MIS_PUNCH_READ_DAYS-1);
+   let rows;
+   try{rows=(await pool.query(MIS_DAT_PUNCHES_SQL,[keys,start,end<last?end:last])).rows;}
+   catch(error){
+    // PostgreSQL ended the statement (57014), or the answer did not arrive in the pool's time: say so, as "try again".
+    if(error?.code==='57014'||/timeout/i.test(String(error?.message)))fail('HR Pulse is busy reading the punches. Try again in a moment.',503);
+    throw error;
+   }
+   count+=rows.length;
+   if(count>maxRows)fail('Too many punches in these dates. Ask for fewer days.',413);
+   pieces.push(rows);
+  }
+  return pieces;
+ }
+
  async function read(from,to){
   // The two lists are read from the day before as well: personFeed works that day out, and nothing of it is sent.
   const eve=dayBefore(from);
   const [machines,edits,listed]=await Promise.all([pool.query(MIS_DAT_MACHINES_SQL).then(result=>result.rows),optional(MIS_DAT_CORRECTIONS_SQL,[eve,to]),optional(MIS_DAT_EXCEPTIONS_SQL,[eve,to])]);
   const exempt=await exemptDays(listed,eve,to);
-  const rows=machines.length?(await pool.query(MIS_DAT_PUNCHES_SQL,[machines.map(machine=>machine.machine_key),from,to])).rows:[];
-  if(rows.length>maxRows)fail('Too many punches in these dates. Ask for fewer days.',413);
+  const pieces=machines.length?await readPunches(machines.map(machine=>machine.machine_key),from,to):[];
 
   // The punches by site and person. One person can have two machine user IDs at a site and use two machines there
   // (canonicalDatBiometricId, as on the DAT attendance sheet); the same punch under two of them is one punch.
   const sitesById=new Map();
   const siteOf=(id,name)=>sitesById.get(id)||sitesById.set(id,{id,name:text(name),aForm:usesAForm(name),people:new Map(),edits:new Map()}).get(id);
   const machineOf=new Map(machines.map(machine=>[machine.machine_key,machine]));
-  for(const row of rows){
+  for(const rows of pieces)for(const row of rows){
    const machine=machineOf.get(row.device_serial);
    if(!machine)continue;
    const site=siteOf(machine.site_id,siteLabel(machine)),matchId=canonicalDatBiometricId(row.biometric_id,site.aForm);
