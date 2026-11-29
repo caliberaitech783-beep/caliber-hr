@@ -1,15 +1,16 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {createPortal} from 'react-dom';
 import './payroll.css';
-import {api,downloadBlob} from './api';
+import {api} from './api';
 import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
+import Payslip,{type Attendance,type PayslipData} from './Payslip';
 
 type Employee={id:string;code:string;name:string};
 type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
-type Slip=Summary&{employee:Pick<Employee,'name'|'code'>;month:string;structureMonth:string};
-type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
+type Slip=PayslipData&{structureMonth:string};
+type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
@@ -35,9 +36,11 @@ function summaryLines(s:Summary):[string,string][] {
 function Breakdown({summary}:{summary:Summary}){
   return <div className="table-scroll"><table><tbody>{summaryLines(summary).map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table></div>;
 }
-function downloadSlip(s:Slip){
-  const text=['CALIBER HR · PAYSLIP',s.month,s.employee.name+' · '+s.employee.code,'',...summaryLines(s).map(line=>line.join('    '))].join('\r\n');
-  downloadBlob('Payslip-'+s.employee.code+'-'+s.month+'.txt',new Blob([text],{type:'text/plain;charset=utf-8'}));
+/** The Final Report's paid days for the month, beside the paid days HR enters. */
+function AttendanceHint({attendance,days}:{attendance:Attendance|null;days:number}){
+  if(!attendance) return <p>No Final Report attendance for this employee number in this month.</p>;
+  return <p role="note">Final Report: {attendance.paidDays} paid days from {attendance.locked} of {days} locked days
+    {attendance.counts.notLocked?' ('+attendance.counts.notLocked+' not locked yet)':''}. Payroll pays the paid days entered here.</p>;
 }
 
 function StatutoryEstimate({summary,structure,month,onEstimate}:{summary:Summary;structure:Structure;month:string;onEstimate:(amounts:Amounts)=>void}){
@@ -136,6 +139,7 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='statutory'&&<p>Enter the reviewed employee deductions for {month}. Save zero for any deduction that does not apply.</p>}
       {tab==='statutory'&&canEdit&&effective&&data.preview&&<StatutoryEstimate summary={data.preview} structure={effective} month={month} onEstimate={amounts=>{setEstimate(amounts);setEstimateVersion(n=>n+1);}}/>}
       {tab==='days'&&<p>Monthly salary components are prorated by paid days over the calendar days in this month.</p>}
+      {tab==='days'&&!data.slip&&data.preview&&<AttendanceHint attendance={data.attendance??null} days={data.preview.days}/>}
       {tab==='settlement'&&<p>{data.slip?'Settlement includes final monthly net pay of '+money(data.slip.net)+'. Enter amounts already paid to avoid paying them twice.':'Finalize the employee’s last payroll month to calculate the settlement.'}</p>}
       {tab!=='slip'&&(canEdit||(!isStructure&&effective&&tab!=='settlement')||data.settlement&&tab==='settlement')&&<form key={tab+'-'+data.version+'-'+estimateVersion} onSubmit={submit}>
         <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy}
@@ -146,9 +150,9 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='overtime'&&data.preview&&<p>Overtime pay: {money(data.preview.earnings.overtime)}</p>}
       {tab==='days'&&data.preview&&<><h3>{data.slip?'Finalized payroll':'Payroll preview'}</h3><Breakdown summary={data.slip??data.preview}/>
         {!locked&&<div className="form-actions">{!data.inputs.statutoryReviewed&&<p>Review statutory deductions before finalizing.</p>}<button className="primary" disabled={busy||!data.inputs.statutoryReviewed} onClick={()=>{if(window.confirm('Finalize this monthly payroll and issue the payslip?'))void save('finalize');}}>Finalize monthly payroll</button></div>}</>}
-      {tab==='slip'&&(data.slip?<><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><Breakdown summary={data.slip}/>
-        {createPortal(<article className="payroll-print"><h1>Caliber HR · Payslip</h1><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><Breakdown summary={data.slip}/></article>,document.body)}
-        <div className="form-actions"><button onClick={()=>downloadSlip(data.slip!)}>Download payslip (.txt)</button><button onClick={()=>window.print()}>Print / Save PDF</button></div></>:<p>The payslip will be available when monthly payroll is finalized.</p>)}
+      {tab==='slip'&&(data.slip?<><Payslip slip={data.slip}/>
+        {createPortal(<div className="payroll-print"><Payslip slip={data.slip}/></div>,document.body)}
+        <div className="form-actions"><button className="primary" onClick={()=>window.print()}>Print / Save PDF</button></div></>:<p>The payslip will be available when monthly payroll is finalized.</p>)}
       {tab==='settlement'&&data.settlement&&<h3>Settlement balance {money(data.settlement.net)}</h3>}
     </>}
   </>;

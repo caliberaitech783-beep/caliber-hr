@@ -1,3 +1,12 @@
+# Payslip: MNC layout with the day-wise attendance strip
+
+Owner, 29 November 2026: "i need this attendance to be adjusted in Payslip".
+
+- Payroll › Payslip generation shows the payslip as a two-column MNC slip (earnings with rate and earned beside deductions, net pay in Indian words) with a day-wise attendance strip under the month / paid days / LOP / PH-WO / OT boxes. Print / Save PDF prints the same slip on A4; the `.txt` download is gone.
+- The strip is the locked Final Report (`hr_dat_final`), read by employee number (CMPL / CMLL / leading zeros alike); a day not locked shows "–" and is counted as not locked. Finalize stores the attendance, rates, site, designation and department in the slip, so an issued payslip never changes. Slips finalized before this keep no strip.
+- Paid days are still what HR enters; Monthly payroll processing shows the Final Report's paid days beside them as a hint only.
+- `attendanceDays` / `readAttendance` in `HR-Pulse-Full-Project/server/payroll.mjs` and `src/Payslip.tsx` hold it; `server/payroll.test.mjs` and `src/Payslip.test.tsx` check it.
+
 # Pulse-II reads the DAT attendance from HR Pulse
 
 Owner, 29 November 2026, asked how other staff attendance should reach Pulse-II's Final Attendance Roster: "HR Pulse sends it". HR imports the DAT file once, in HR Pulse; Pulse-II reads the result. There is no second upload in Pulse-II.

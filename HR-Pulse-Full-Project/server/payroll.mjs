@@ -35,6 +35,41 @@ export function calculatePayroll(structure,inputs,month) {
   return {days,paidDays,earnings,deductions,gross,withheld,net:round(gross-withheld)};
 }
 
+/** Final Report codes (dat-rectification finalCode) and what each pays: a half day pays half, absent and unchecked days pay nothing. */
+const PAID={P:1,'P*':1,HD:0.5,L:1,CO:1,OD:1,PH:1,WO:1};
+const GROUP={P:'present','P*':'present',HD:'half',L:'leave',CO:'leave',OD:'od',PH:'ph',WO:'wo',A:'absent',MP:'absent'};
+const employeeNumber=code=>{
+  const v=String(code??'').toUpperCase().replace(/[\s/-]/g,'');
+  return /^(CMPL|CMLL)?\d{1,9}$/.test(v)?v.replace(/^(CMPL|CMLL)/,'').replace(/^0+/,''):'';
+};
+/**
+ * The payslip's day-wise attendance from the locked Final Report (hr_dat_final), one code per day of the month.
+ * A day not locked yet has code ''. rows: [{day:'YYYY-MM-DD',status}], the first row of a day counts.
+ */
+export function attendanceDays(month,rows){
+  const [year,m]=month.split('-').map(Number), count=new Date(Date.UTC(year,m,0)).getUTCDate();
+  const byDay=new Map();
+  for(const r of rows) if(!byDay.has(r.day)) byDay.set(r.day,String(r.status||''));
+  const days=Array.from({length:count},(_,i)=>{const date=month+'-'+String(i+1).padStart(2,'0');return {date,code:byDay.get(date)||''};});
+  const counts={present:0,half:0,leave:0,od:0,ph:0,wo:0,absent:0,check:0,notLocked:0};
+  let paidDays=0;
+  for(const d of days){
+    if(!d.code){counts.notLocked++;continue;}
+    counts[GROUP[d.code]||'check']++;
+    paidDays+=PAID[d.code]||0;
+  }
+  return {days,counts,paidDays,locked:count-counts.notLocked};
+}
+export async function readAttendance(db,code,month){
+  const number=employeeNumber(code);
+  if(!number) return null;
+  const [year,m]=month.split('-').map(Number);
+  const last=month+'-'+String(new Date(Date.UTC(year,m,0)).getUTCDate()).padStart(2,'0');
+  const rows=(await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,status FROM hr_dat_final
+    WHERE day BETWEEN $2::date AND $3::date AND hr_employee_number(employee_code)=$1 ORDER BY day,site_id`,[number,month+'-01',last])).rows;
+  return attendanceDays(month,rows);
+}
+
 const scoped="kind='employees' AND ($1::text[] IS NULL OR data->>'siteId'=ANY($1))";
 export async function payroll(db,profile,method,params,input) {
   const menus=profile.permissions.hrDesktopAccess||[];
@@ -47,7 +82,14 @@ export async function payroll(db,profile,method,params,input) {
       (SELECT 1 FROM hr_payroll_period WHERE employee_id=hr_records.id)) ORDER BY name,code`,[scope])).rows;
   }
   if(!employeeId||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')||month<'1900-01') throw fail('Select an employee and payroll month.');
-  const employee=(await db.query(`SELECT id,name,code,status FROM hr_records WHERE ${scoped} AND id=$2 ${method==='POST'?'FOR UPDATE':''}`,[scope,employeeId])).rows[0];
+  const employee=(await db.query(`SELECT e.id,e.name,e.code,e.status,coalesce(site.name,'') AS site,
+    coalesce(nullif(des.name,''),e.data->>'designation',e.data#>>'{fields,Designation}',e.data#>>'{officeData,Designation}','') AS designation,
+    coalesce(nullif(dep.name,''),e.data->>'department',e.data#>>'{fields,Department}',e.data#>>'{officeData,Department}','') AS department
+    FROM hr_records e
+    LEFT JOIN hr_records site ON site.id::text=e.data->>'siteId' AND site.kind='sites'
+    LEFT JOIN hr_records dep ON dep.id::text=e.data->>'departmentId' AND dep.kind='departments'
+    LEFT JOIN hr_records des ON des.id::text=e.data->>'designationId' AND des.kind='designations'
+    WHERE e.kind='employees' AND ($1::text[] IS NULL OR e.data->>'siteId'=ANY($1)) AND e.id=$2 ${method==='POST'?'FOR UPDATE OF e':''}`,[scope,employeeId])).rows[0];
   if(!employee) throw fail('Employee unavailable.',404);
   const history=(await db.query('SELECT month,amounts,reason FROM hr_salary_structure WHERE employee_id=$1 ORDER BY month DESC',[employeeId])).rows;
   const structure=history.find(s=>s.month<=month);
@@ -55,7 +97,11 @@ export async function payroll(db,profile,method,params,input) {
   const exit=(await db.query('SELECT month FROM hr_payroll_period WHERE employee_id=$1 AND settlement IS NOT NULL',[employeeId])).rows[0];
   const inputs=period?.inputs??{};
   const preview=structure?calculatePayroll(structure.amounts,inputs,month):null;
-  if(method==='GET') return {employee,history,inputs,preview,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+  if(method==='GET'){
+    // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
+    const attendance=period?.slip?null:await readAttendance(db,employee.code,month);
+    return {employee,history,inputs,preview,attendance,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+  }
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;
   if(input.version!==(period?.version??0)||input.structureMonth!==(structure?.month??null))
@@ -79,7 +125,9 @@ export async function payroll(db,profile,method,params,input) {
     if(action==='finalize'){
       if(!inputs.statutoryReviewed) throw fail('Review and save statutory deductions before finalizing.');
       if(preview.net<0) throw fail('Deductions exceed earnings.');
-      slip={...preview,employee:{name:employee.name,code:employee.code},month,structureMonth:structure.month};
+      slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
+        month,structureMonth:structure.month,rates:{...structure.amounts},hours:inputs.hours??0,
+        attendance:await readAttendance(db,employee.code,month),issuedAt:new Date().toISOString()};
     } else if(action==='settlement'){
       if(!period?.slip) throw fail('Finalize the last monthly payroll first.');
       const later=await db.query('SELECT 1 FROM hr_payroll_period WHERE employee_id=$1 AND month>$2 AND slip IS NOT NULL LIMIT 1',[employeeId,month]);

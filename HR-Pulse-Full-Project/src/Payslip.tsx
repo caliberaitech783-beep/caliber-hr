@@ -1,0 +1,87 @@
+type Amounts=Record<string,number>;
+export type AttendanceDay={date:string;code:string};
+export type Attendance={days:AttendanceDay[];counts:Record<string,number>;paidDays:number;locked:number};
+export type PayslipData={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number;month:string;
+  employee:{name:string;code:string;site?:string;designation?:string;department?:string};rates?:Amounts;hours?:number;attendance?:Attendance|null;issuedAt?:string};
+
+const EARN:[string,string][]=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive']];
+const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction']];
+/** Final Report codes: the tone of each day box and the legend. */
+const TONE:Record<string,string>={P:'p','P*':'p',HD:'hd',L:'leave',CO:'leave',OD:'leave',PH:'off',WO:'off',A:'a',MP:'a'};
+const LEGEND:[string,string,string][]=[['present','p','P present'],['half','hd','HD half day'],['leave','leave','L / CO / OD'],['ph','off','PH holiday'],['wo','off','WO weekly off'],['absent','a','A absent'],['check','check','DO / HM to check'],['notLocked','none','Not locked']];
+
+const amount=(n:number)=>n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const rupees=(n:number)=>n.toLocaleString('en-IN',{maximumFractionDigits:0});
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+export const monthName=(month:string)=>MONTHS[Number(month.slice(5))-1]+' '+month.slice(0,4);
+
+const ONES=['','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
+const TENS=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
+const two=(n:number)=>n<20?ONES[n]:TENS[Math.floor(n/10)]+(n%10?'-'+ONES[n%10]:'');
+const three=(n:number)=>[n>=100?ONES[Math.floor(n/100)]+' hundred':'',n%100?two(n%100):''].filter(Boolean).join(' ');
+/** Indian numbering: crore, lakh, thousand. "Rupees twenty-two thousand two hundred twenty only". */
+export function rupeesInWords(value:number){
+  const whole=Math.floor(value),paise=Math.round((value-whole)*100);
+  const parts:[number,string][]=[[Math.floor(whole/10000000),'crore'],[Math.floor(whole/100000)%100,'lakh'],[Math.floor(whole/1000)%100,'thousand']];
+  const words=[...parts.filter(([n])=>n).map(([n,unit])=>(n>=100?three(n):two(n))+' '+unit),three(whole%1000)].filter(Boolean).join(' ')||'zero';
+  const text='Rupees '+words+(paise?' and '+two(paise)+' paise':'')+' only';
+  return text;
+}
+
+export function AttendanceStrip({attendance}:{attendance:Attendance}){
+  const legend=LEGEND.filter(([key])=>attendance.counts[key]);
+  const half=Math.ceil(attendance.days.length/2);
+  return <div className="slip-attendance">
+    <div className="slip-label">Attendance · हाज़िरी (from the Final Report)</div>
+    <div className="slip-days" style={{gridTemplateColumns:`repeat(${half},minmax(0,1fr))`}} role="list" aria-label="Day-wise attendance">
+      {attendance.days.map(d=><div key={d.date} role="listitem" className={'slip-day '+(d.code?TONE[d.code]||'check':'none')} title={d.date+': '+(d.code||'not locked')}>
+        {Number(d.date.slice(8))}<br/>{d.code||'–'}</div>)}
+    </div>
+    <div className="slip-legend">{legend.map(([key,tone,label])=><span key={key}><i className={'slip-day '+tone}/>{label} {attendance.counts[key]}</span>)}</div>
+    {attendance.counts.notLocked>0&&<p className="slip-note">{attendance.counts.notLocked} day{attendance.counts.notLocked>1?'s were':' was'} not locked in the Final Report when this payslip was issued.</p>}
+  </div>;
+}
+
+export default function Payslip({slip}:{slip:PayslipData}){
+  const e=slip.employee,rates=slip.rates||{},att=slip.attendance;
+  const absent=att?att.days.filter(d=>d.code==='A'||d.code==='MP').map(d=>Number(d.date.slice(8))):[];
+  const earn=EARN.filter(([k])=>k in slip.earnings),deduct=DEDUCT.filter(([k])=>k in slip.deductions);
+  const takeHome=slip.gross?Math.round(slip.net/slip.gross*100):0;
+  const ref='PSL/'+slip.month+'/'+e.code;
+  return <article className="payslip" aria-label={'Payslip '+e.code+' '+slip.month}>
+    <header className="slip-head">
+      <div className="slip-brand"><span className="slip-logo">CM</span><div><strong>Caliber Mining &amp; Logistics Ltd.</strong><small>Caliber HR</small></div></div>
+      <div className="slip-title"><strong>Payslip · वेतन पर्ची</strong><small>{monthName(slip.month)}</small></div>
+    </header>
+    <section className="slip-sec slip-kv">
+      <div><span className="slip-label">Employee</span>{e.name}<small>{e.code}</small></div>
+      <div><span className="slip-label">Designation</span>{e.designation||'—'}<small>{e.department||''}</small></div>
+      <div><span className="slip-label">Site</span>{e.site||'—'}<small>Pay period {monthName(slip.month)}</small></div>
+    </section>
+    <section className="slip-sec">
+      <div className="slip-chips">
+        <div><span className="slip-label">Month days</span><b>{slip.days}</b></div>
+        <div><span className="slip-label">Paid days</span><b>{slip.paidDays}</b></div>
+        <div><span className="slip-label">LOP</span><b className={slip.days-slip.paidDays>0?'slip-bad':''}>{Math.max(0,slip.days-slip.paidDays)}</b></div>
+        <div><span className="slip-label">PH / WO</span><b>{att?att.counts.ph+att.counts.wo:'—'}</b></div>
+        <div><span className="slip-label">OT hours</span><b>{slip.hours??'—'}</b></div>
+      </div>
+      {att&&<AttendanceStrip attendance={att}/>}
+      {att&&absent.length>0&&<p className="slip-note slip-bad">Absent on {absent.join(', ')} {monthName(slip.month)}.</p>}
+    </section>
+    <section className="slip-sec slip-cols">
+      <table><thead><tr><th>Earnings · आय</th><th>Rate</th><th>Earned</th></tr></thead>
+        <tbody>{earn.map(([k,label])=><tr key={k}><td>{label}</td><td className="slip-muted">{k in rates?rupees(rates[k]):k==='overtime'&&slip.hours?slip.hours+' h':'—'}</td><td>{amount(slip.earnings[k])}</td></tr>)}</tbody>
+        <tfoot><tr><td>Gross</td><td/><td>{amount(slip.gross)}</td></tr></tfoot></table>
+      <table><thead><tr><th>Deductions · कटौती</th><th>Amount</th></tr></thead>
+        <tbody>{deduct.map(([k,label])=><tr key={k}><td>{label}</td><td>{amount(slip.deductions[k])}</td></tr>)}</tbody>
+        <tfoot><tr><td>Total</td><td>{amount(slip.withheld)}</td></tr></tfoot></table>
+    </section>
+    <section className="slip-sec slip-net">
+      <div><span>Net pay · शुद्ध वेतन</span><strong>₹{amount(slip.net)}</strong><small>{rupeesInWords(slip.net)}</small></div>
+      <div className="slip-bar" aria-label={'Take home '+takeHome+'% of gross'}><i style={{width:takeHome+'%'}}/></div>
+      <small>Take home {takeHome}% of gross</small>
+    </section>
+    <footer className="slip-sec slip-foot">Computer-generated payslip; no signature required.<br/>Ref {ref}{slip.issuedAt?' · Issued '+new Date(slip.issuedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''}</footer>
+  </article>;
+}

@@ -1,0 +1,44 @@
+import {render,screen,within} from '@testing-library/react';
+import {it,expect} from 'vitest';
+import Payslip,{rupeesInWords,type PayslipData} from './Payslip';
+
+const day=(n:number)=>'2026-11-'+String(n).padStart(2,'0');
+const code=(n:number)=>[1,8,15,22,29].includes(n)?'WO':[11,19].includes(n)?'A':n===30?'':'P';
+const slip:PayslipData={month:'2026-11',days:30,paidDays:28,hours:12,
+  employee:{name:'Sample Employee',code:'CMLL00000',site:'Majri OC',designation:'Dumper Operator',department:'Operations'},
+  rates:{basic:15000,hra:6000,fixedAllowance:3000},
+  earnings:{basic:14000,hra:5600,fixedAllowance:2800,allowance:500,overtime:1200,bonus:0,incentive:0},
+  deductions:{deduction:0,pf:1680,esic:0,pt:200,tds:0},gross:24100,withheld:1880,net:22220,
+  attendance:{days:Array.from({length:30},(_,i)=>({date:day(i+1),code:code(i+1)})),paidDays:27,locked:29,
+    counts:{present:22,half:0,leave:0,od:0,ph:0,wo:5,absent:2,check:0,notLocked:1}}};
+
+it('shows the payslip with the day-wise attendance strip from the Final Report',()=>{
+  render(<Payslip slip={slip}/>);
+  const days=within(screen.getByRole('list',{name:'Day-wise attendance'})).getAllByRole('listitem');
+  expect(days).toHaveLength(30);
+  expect(days[0]).toHaveTextContent('1WO');
+  expect(days[10]).toHaveTextContent('11A');
+  expect(days[10]).toHaveClass('a');
+  expect(days[29]).toHaveClass('none');
+  expect(screen.getByText('P present 22')).toBeInTheDocument();
+  expect(screen.getByText('A absent 2')).toBeInTheDocument();
+  expect(screen.getByText('Absent on 11, 19 November 2026.')).toBeInTheDocument();
+  expect(screen.getByText(/1 day was not locked/)).toBeInTheDocument();
+  expect(screen.getByText('₹22,220.00')).toBeInTheDocument();
+  expect(screen.getByText('Rupees twenty-two thousand two hundred twenty only')).toBeInTheDocument();
+  expect(screen.getByText('Dumper Operator')).toBeInTheDocument();
+  expect(screen.getByText('15,000')).toBeInTheDocument();
+});
+
+it('a payslip issued before attendance was kept shows no strip',()=>{
+  render(<Payslip slip={{...slip,attendance:undefined}}/>);
+  expect(screen.queryByRole('list',{name:'Day-wise attendance'})).toBeNull();
+  expect(screen.getByText('₹22,220.00')).toBeInTheDocument();
+});
+
+it('writes rupees in Indian words',()=>{
+  expect(rupeesInWords(0)).toBe('Rupees zero only');
+  expect(rupeesInWords(105)).toBe('Rupees one hundred five only');
+  expect(rupeesInWords(1234567.5)).toBe('Rupees twelve lakh thirty-four thousand five hundred sixty-seven and fifty paise only');
+  expect(rupeesInWords(10000000)).toBe('Rupees one crore only');
+});
