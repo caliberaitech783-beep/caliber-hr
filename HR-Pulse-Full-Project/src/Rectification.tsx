@@ -135,7 +135,8 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
     <input ref={rectificationInput} type="file" hidden accept={excelAccept} aria-label="Rectification Excel file" onChange={e=>void importRectifications(e.target.files)}/>
    </div>
    {importErrors.length>0&&<div className="roster-warn rect-import-preview" role="alert"><b>{n(importErrors.length)} imported row{importErrors.length===1?'':'s'} need correction:</b><ul>{importErrors.slice(0,10).map(e=><li key={e}>{e}</li>)}</ul>{importErrors.length>10&&<p>And {n(importErrors.length-10)} more. Correct the Excel and import it again.</p>}</div>}
-   <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} imported={imported} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
+   <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} imported={imported}
+    view={{key:filter+'|'+needle,label:FILTERS.find(f=>f[0]===filter)![1],corrected:filter==='corrected',test:(p,d)=>test(d)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))}} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
    <div className="attendance-table"><table className="rect-table" aria-label="Bio vs manual attendance">
     <thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Date</th><th className="rect-centre">Bio Att</th><th className="rect-centre">Manual Att</th><th>Remark</th></tr></thead>
     <tbody>{rows.length?rows.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
