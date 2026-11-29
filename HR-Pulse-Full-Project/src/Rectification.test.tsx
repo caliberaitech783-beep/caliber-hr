@@ -50,19 +50,22 @@ it("uploads the manual Excel, shows the mismatches, changes the missing punch on
   {id:'E1002',aForm:'1',name:'Employee B',designation:'Supervisor',marks:{[D]:'P'}},{id:'E1003',aForm:'2',name:'Employee C',designation:'Store keeper',marks:{[D]:'P'}}]);
  // Mismatches only at first: the day that is the same in both is under "Same in both".
  expect(within(table).queryByText('Employee A')).toBeNull();
- expect(within(table).getByText('Missing')).toBeTruthy();
+ expect(within(table).getByText('Missing punch')).toBeTruthy();
  expect(within(table).getByText('MP').className).toContain('rect-orange');
- expect(within(table).getByText('Marked red, no edit')).toBeTruthy();
+ expect(within(table).queryByText('Marked red, no edit')).toBeNull();
  // Edit is locked: no Edit button, the day is marked for the Directors' OTP.
  expect(within(table).queryAllByRole('button')).toEqual([]);
  expect(within(table).getByText("Directors' OTP")).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Export Excel'}));
  expect(downloadExcel).toHaveBeenCalledWith(expect.stringMatching(/^rectification-majri-oc-.*\.xlsx$/),
   ['Employee ID','Name','Designation','Date','Bio Att','Manual Att','Remark'],[
-   {'Employee ID':'E1002',Name:'Employee B',Designation:'Supervisor',Date:shown,'Bio Att':'MP','Manual Att':'P',Remark:'Missing punch'},
-   {'Employee ID':'E1003',Name:'Employee C',Designation:'Store keeper',Date:shown,'Bio Att':'Missing','Manual Att':'P',Remark:'Marked red, no edit'}]);
+   {'Employee ID':'E1002',Name:'Employee B',Designation:'Supervisor',Date:shown,'Bio Att':'MP','Manual Att':'P',Remark:'Missing punch'}]);
  await waitFor(()=>expect(screen.getByRole('button',{name:'Export Excel'})).toBeEnabled());
  const otpTable=screen.getByRole('table',{name:"Changes for Directors' OTP"});
+ fireEvent.click(screen.getByRole('button',{name:'Save All'}));
+ expect(await screen.findByText(/All editable cases are selected/)).toBeTruthy();
+ expect(within(otpTable).getByLabelText(`Select Employee B ${shown}`)).toBeChecked();
+ fireEvent.click(screen.getByRole('button',{name:'Clear'}));
  fireEvent.click(screen.getByRole('button',{name:'Request one OTP'}));
  expect(await screen.findByText('Select at least one change first.')).toBeTruthy();
  fireEvent.click(within(otpTable).getByLabelText(`Select Employee B ${shown}`));
