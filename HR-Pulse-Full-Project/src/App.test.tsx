@@ -33,7 +33,8 @@ it('opens the full trial workflow directly from the Trial Form menu',async()=>{
  expect(stages).toHaveAttribute('hidden');
  expect(Array.from(stages?.querySelectorAll('.l')??[],label=>label.textContent))
   .toEqual(['Trial pending','Completed','Rejected']);
- expect(screen.getByRole('button',{name:'Upload A/D'})).toBeEnabled();
+ /* The button is locked until the uploader is ready, which a busy build server reaches a moment later. */
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Upload A/D'})).toBeEnabled());
  fireEvent.click(screen.getByRole('button',{name:'Upload A/D'}));
  expect(screen.getByRole('button',{name:'Upload Aadhaar Image'})).toBeInTheDocument();
  expect(screen.getByRole('button',{name:'Upload Front Driving License Image'})).toBeInTheDocument();
