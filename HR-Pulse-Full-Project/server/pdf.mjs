@@ -4,19 +4,22 @@ const W=841.89,H=595.28,M=36;
 const esc=s=>String(s??'').replace(/[^\x20-\x7e]/g,c=>({'–':'-','—':'-','’':"'",'‘':"'",'“':'"','”':'"','₹':'Rs.','·':'-'}[c]||'?')).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
 const width=(s,size)=>String(s??'').length*size*0.52;   /* average Helvetica glyph width */
 function fit(s,size,max){s=String(s??'');if(width(s,size)<=max)return s;while(s.length>1&&width(s+'…',size)>max)s=s.slice(0,-1);return s+'…';}
-export function buildPdf({title='',subtitle=[],columns=[],rows=[],footer=''}){
+/* sections: several tables, each starting on a new page (one payslip per employee); without it, the one table given. */
+export function buildPdf({title='',subtitle=[],columns=[],rows=[],footer='',sections=null}){
  const pages=[];let ops=[],y=H-M;
  const text=(x,yy,s,size=9,bold=false)=>{ops.push(`BT /${bold?'F2':'F1'} ${size} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${esc(s)}) Tj ET`);};
  const line=(x1,y1,x2,y2)=>{ops.push(`${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S`);};
- const total=columns.reduce((a,c)=>a+c.width,0),scale=(W-2*M)/total,cols=columns.map(c=>({...c,width:c.width*scale}));
  const rowH=16;
- const header=()=>{text(M,y-14,title,14,true);y-=22;for(const s of subtitle){text(M,y-10,s,9);y-=13;}y-=6;
-  let x=M;line(M,y,W-M,y);for(const c of cols){text(x+3,y-11,c.label,8,true);x+=c.width;}y-=rowH;line(M,y,W-M,y);};
  const flush=()=>{if(footer)text(M,M-14,footer,7);text(W-M-60,M-14,`Page ${pages.length+1}`,7);pages.push(ops.join('\n'));ops=[];y=H-M;};
- header();
- for(const r of rows){if(y-rowH<M+10){flush();header();}let x=M;for(let i=0;i<cols.length;i++){text(x+3,y-11,fit(r[i],8,cols[i].width-6),8);x+=cols[i].width;}y-=rowH;line(M,y,W-M,y);}
- if(!rows.length){text(M,y-12,'No rows',9);}
- flush();
+ for(const section of sections||[{title,subtitle,columns,rows}]){
+  const total=section.columns.reduce((a,c)=>a+c.width,0),scale=(W-2*M)/total,cols=section.columns.map(c=>({...c,width:c.width*scale}));
+  const header=()=>{text(M,y-14,section.title,14,true);y-=22;for(const s of section.subtitle||[]){text(M,y-10,s,9);y-=13;}y-=6;
+   let x=M;line(M,y,W-M,y);for(const c of cols){text(x+3,y-11,c.label,8,true);x+=c.width;}y-=rowH;line(M,y,W-M,y);};
+  header();
+  for(const r of section.rows){if(y-rowH<M+10){flush();header();}let x=M;for(let i=0;i<cols.length;i++){text(x+3,y-11,fit(r[i],8,cols[i].width-6),8);x+=cols[i].width;}y-=rowH;line(M,y,W-M,y);}
+  if(!section.rows.length){text(M,y-12,'No rows',9);}
+  flush();
+ }
  const objects=[];const add=s=>{objects.push(s);return objects.length;};
  const f1=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),f2=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
  const pagesId=objects.length+1+pages.length*2;const pageIds=[];

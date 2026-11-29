@@ -2,9 +2,9 @@ import {render,screen,fireEvent,waitFor} from '@testing-library/react';
 import {it,expect,vi,beforeEach} from 'vitest';
 import MusterApproval from './MusterApproval';
 import MusterSalary from './MusterSalary';
-import {api} from './api';
+import {api,downloadBlob} from './api';
 
-vi.mock('./api',()=>({api:vi.fn()}));
+vi.mock('./api',()=>({api:vi.fn(),downloadBlob:vi.fn()}));
 const query=vi.mocked(api);
 beforeEach(()=>{query.mockReset();vi.spyOn(window,'confirm').mockReturnValue(true);});
 const muster=(over:Record<string,unknown>={})=>({site:'Majri OC',month:'2026-11',days:30,lockedDays:30,approval:null,problem:'',canSubmit:true,canDecide:false,
@@ -68,4 +68,16 @@ it('finalize payslips: nothing is finalized until every chosen line has its dedu
     lines:[{employeeId:'e1',version:2,pf,esic:expect.any(Number),pt:expect.any(Number),tds:150}]}));
   expect(await screen.findByText(/1 payslip finalized, 1 held/)).toBeInTheDocument();
   expect(screen.getByText(/Already finalized/)).toBeInTheDocument();
+});
+
+it('downloads one PDF of every finalized payslip of a generated muster', async()=>{
+  const row={siteId:'s1',site:'Majri OC',month:'2026-11',status:'APPROVED',submittedBy:'x',siteHrBy:'sitehr',rhrBy:'viratsingh',approvedAt:'',people:2,
+    generatedBy:'payroll',generatedAt:'',generated:{generated:2,unchanged:0,held:0,finalized:0}};
+  query.mockImplementation(async(_g,path)=>String(path).includes('payslips=1')?{fileName:'Payslips-Majri-OC-2026-11.pdf',payslips:2,pdfBase64:btoa('%PDF-1.4 test')}:[row]);
+  render(<MusterSalary grant="g"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Download payslips (PDF)'}));
+  await waitFor(()=>expect(vi.mocked(downloadBlob)).toHaveBeenCalledWith('Payslips-Majri-OC-2026-11.pdf',expect.any(Blob)));
+  expect(query).toHaveBeenCalledWith('g','payroll?payslips=1&site=s1&month=2026-11','GET',undefined,120_000);
+  const blob=vi.mocked(downloadBlob).mock.calls[0][1] as Blob;
+  expect(blob.type).toBe('application/pdf');
 });

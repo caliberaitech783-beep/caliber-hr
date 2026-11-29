@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {api} from './api';
+import {api,downloadBlob} from './api';
 import MusterFinalize from './MusterFinalize';
 
 /* Payroll Processing › Salary from approved muster (owner, 29 Nov 2026): once Site HR and Regional HR approve a site's
@@ -26,6 +26,15 @@ export default function MusterSalary({grant}:{grant:string}){
   try{setResult(await api<Result>(grant,'payroll','POST',{action:'muster',site:m.siteId,month:m.month}));setTick(t=>t+1);}
   catch(e){setError((e as Error).message);}finally{setBusy('');}
  }
+ /* One PDF, one page per finalized payslip of the muster (payslips route in server/payroll.mjs). */
+ async function download(m:Muster){
+  setBusy('pdf:'+m.siteId);setError('');
+  try{
+   const out=await api<{fileName:string;pdfBase64:string}>(grant,'payroll?'+new URLSearchParams({payslips:'1',site:m.siteId,month:m.month}),'GET',undefined,120_000);
+   const bytes=Uint8Array.from(atob(out.pdfBase64),c=>c.charCodeAt(0));
+   downloadBlob(out.fileName,new Blob([bytes],{type:'application/pdf'}));
+  }catch(e){setError((e as Error).message);}finally{setBusy('');}
+ }
  const table=(title:string,lines:Line[],reason=false)=>lines.length>0&&<><h4>{title} ({lines.length})</h4><div className="table-scroll"><table><thead><tr><th>Employee ID</th><th>Name</th><th>Paid days</th>{reason&&<th>Reason</th>}</tr></thead>
   <tbody>{lines.map(l=><tr key={l.code+l.name}><td>{l.code}</td><td>{l.name}</td><td>{l.paidDays}</td>{reason&&<td>{l.reason}</td>}</tr>)}</tbody></table></div></>;
  return <>
@@ -38,7 +47,8 @@ export default function MusterSalary({grant}:{grant:string}){
     <tbody>{musters.map(m=><tr key={m.siteId}><td>{m.site}</td><td>{STATUS[m.status]||m.status}</td><td>{m.people}</td><td>{[m.siteHrBy,m.rhrBy].filter(Boolean).join(' → ')||'—'}</td>
      <td>{m.generated?`${m.generatedBy}: ${m.generated.generated} set, ${m.generated.held} held`:'—'}</td>
      <td>{m.status==='APPROVED'?<button type="button" className="primary" disabled={Boolean(busy)} onClick={()=>void generate(m)}>{busy===m.siteId?'Generating…':m.generated?'Generate again':'Generate salary'}</button>:'Not approved yet'}
-      {m.status==='APPROVED'&&m.generated&&<button type="button" disabled={Boolean(busy)} aria-pressed={finalizing===m.siteId} onClick={()=>setFinalizing(finalizing===m.siteId?'':m.siteId)}>Finalize payslips</button>}</td></tr>)}</tbody></table></div>}
+      {m.status==='APPROVED'&&m.generated&&<button type="button" disabled={Boolean(busy)} aria-pressed={finalizing===m.siteId} onClick={()=>setFinalizing(finalizing===m.siteId?'':m.siteId)}>Finalize payslips</button>}
+      {m.status==='APPROVED'&&m.generated&&<button type="button" disabled={Boolean(busy)} onClick={()=>void download(m)}>{busy==='pdf:'+m.siteId?'Preparing PDF…':'Download payslips (PDF)'}</button>}</td></tr>)}</tbody></table></div>}
   {finalizing&&<MusterFinalize key={finalizing+month} grant={grant} siteId={finalizing} month={month}/>}
   {result&&<div role="status">
    <p className="attendance-success">{result.site} · {result.month}: paid days set for {result.generate.length}, unchanged {result.unchanged.length}, held {result.held.length}, already finalized {result.finalized.length}. Next: Finalize payslips reviews PF / ESIC / PT / TDS for all of them at once.</p>

@@ -177,3 +177,38 @@ test('bulk finalize: only an approved muster; each line uses its own reviewed de
   state.status = 'RHR';
   await assert.rejects(payroll(db, profile, 'POST', new URLSearchParams(), {action: 'finalize-muster', site: SITE.id, month: '2026-11', lines: [line(E1, 2)]}), /only after Site HR and Regional HR approve/);
 });
+
+test('payslips PDF: one page per finalized payslip of the muster, from the stored slip; none finalized is refused', async () => {
+  const {payroll, payslipSection} = await import('./payroll.mjs');
+  const muster = {siteId: SITE.id, siteName: SITE.name};
+  const slip = (name, code, net) => ({employee: {name, code}, month: '2026-11', structureMonth: '2026-01', paidDays: 26, days: 30,
+    earnings: {basic: 26000, hra: 0}, deductions: {pf: 1800, pt: 200}, gross: 26000, withheld: 2000, net});
+  let periods = [
+    {employee_id: 'e1', code: 'CMPL1', name: 'Asha', version: 3, inputs: {muster}, slip: slip('Asha', 'CMPL1', 24000)},
+    {employee_id: 'e2', code: 'CMPL2', name: 'Bala', version: 2, inputs: {muster}, slip: null},
+    {employee_id: 'e3', code: 'CMPL3', name: 'Chetan', version: 4, inputs: {muster}, slip: slip('Chetan', 'CMPL3', 23500)}];
+  const audit = [];
+  const db = {async query(sql, args = []) {
+    if (/FROM hr_muster_approvals a JOIN hr_records s/.test(sql)) return {rows: [{status: 'APPROVED', id: SITE.id, name: SITE.name}]};
+    if (/FROM hr_payroll_period p/.test(sql)) return {rows: periods};
+    if (/INSERT INTO hr_audit/.test(sql)) { audit.push([sql.match(/'([A-Z_]+)'/)[1], args[1]]); return {rows: []}; }
+    throw new Error('unexpected ' + sql);
+  }};
+  const profile = {actor: 'payroll', permissions: {hrDesktopAccess: ['Payroll Management']}};
+  const params = new URLSearchParams({payslips: '1', site: SITE.id, month: '2026-11'});
+  const out = await payroll(db, profile, 'GET', params, {});
+  assert.equal(out.fileName, 'Payslips-Majri-OC-2026-11.pdf');
+  assert.equal(out.payslips, 2);
+  const pdf = Buffer.from(out.pdfBase64, 'base64').toString('latin1');
+  assert.ok(pdf.startsWith('%PDF-1.4'));
+  assert.match(pdf, /\/Count 2 /);
+  assert.match(pdf, /Asha - CMPL1/);
+  assert.match(pdf, /Chetan - CMPL3/);
+  assert.doesNotMatch(pdf, /Bala/);
+  assert.deepEqual(audit, [['DOWNLOAD_MUSTER_PAYSLIPS', {site: 'Majri OC', month: '2026-11', payslips: 2}]]);
+  const section = payslipSection(slip('Asha', 'CMPL1', 24000), 'Majri OC');
+  assert.deepEqual(section.rows.map(r => r[0]), ['Paid days', 'Earnings', 'Basic salary', 'House rent allowance', 'Gross pay', 'Deductions', 'Employee PF', 'Professional tax', 'Total deductions', 'Net pay']);
+  assert.deepEqual(section.rows.at(-1), ['Net pay', 'Rs. 24,000.00']);
+  periods = periods.map(p => ({...p, slip: null}));
+  await assert.rejects(payroll(db, profile, 'GET', params, {}), /No payslip of this muster is finalized yet/);
+});
