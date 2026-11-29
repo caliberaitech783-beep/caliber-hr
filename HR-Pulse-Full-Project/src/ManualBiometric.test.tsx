@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import ManualBiometric,{boxLines,dayCard,isDriverOrOperator,type DatDay} from './ManualBiometric';
+import ManualBiometric,{boxLines,dayCard,exactEmployeeDays,exactStatusRows,isDriverOrOperator,type DatDay,type DatPerson} from './ManualBiometric';
 import {otherStaffWorkbook} from './manualBiometricExcel';
 import {downloadExcel} from './excelFiles';
 
@@ -45,6 +45,16 @@ function server(){
  return calls;
 }
 async function chooseSite(){fireEvent.change(await screen.findByRole('combobox'),{target:{value:'Majri OC'}});expect(await screen.findByText(/Machines of Majri OC/)).toBeTruthy();}
+
+it('uses one employee-date result for the exact MP and HD card and drill-down counts',()=>{
+ const result=(date:string,status:DatDay['status']):DatDay=>({date,status,tone:'',minutes:0,calc:[],punches:[],duties:[]});
+ const mp=result('2026-11-03','MP'),hd=result('2026-11-04','HD');
+ const person=(id:string,biometricId:string,days:DatDay[])=>({...register.people[0],id,biometricId,days}) as DatPerson;
+ const people=[person('employee-1','101',[mp]),person('employee-1','CMLL101',[mp]),person('employee-2','102',[hd]),person('employee-2','CMLL102',[hd])];
+ expect(exactEmployeeDays(people)).toHaveLength(2);
+ expect(exactStatusRows(people,'dat-mp')).toHaveLength(1);
+ expect(exactStatusRows(people,'dat-hd')).toHaveLength(1);
+});
 
 it('checks a .DAT file before saving anything, imports it in batches and shows the attendance by the final rules',async()=>{
  const calls=server();
@@ -118,6 +128,7 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(within(drill).getByText(/No punch of this person/)).toBeTruthy();
  fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:'kiran'}});
  expect(within(grid).queryByText('Sunita Devi')).toBeNull();
+ expect(screen.getByRole('button',{name:/Miss punch:.*0.*Drill down/})).toBeTruthy();
  fireEvent.click(screen.getByRole('tab',{name:'Imported files'}));
  const files=await screen.findByRole('table',{name:'Imported .DAT files'});
  expect(within(files).getByText('1,981')).toBeTruthy();

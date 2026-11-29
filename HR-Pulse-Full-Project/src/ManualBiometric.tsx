@@ -88,6 +88,18 @@ function DayCard({day,wh,anchor}:{day:DatDay;wh:number|null;anchor:DOMRect}){
  </div>,document.body);
 }
 const matchesStatus=(day:DatDay,key:string)=>key==='dat-p'?day.status==='P'&&day.tone!=='orange'&&day.tone!=='violet':key==='dat-p-violet'?day.status==='P'&&day.tone==='violet':key==='dat-p-orange'?day.status==='P'&&day.tone==='orange':day.status===key.slice(4).toUpperCase();
+export type ExactAttendanceRow={person:DatPerson;day:DatDay};
+/** One final attendance result per Employee Master employee and attendance date. Machine-user aliases must not inflate a result card or its drill-down. */
+export function exactEmployeeDays(people:DatPerson[]):ExactAttendanceRow[]{
+ const seen=new Set<string>(),rows:ExactAttendanceRow[]=[];
+ for(const person of people)for(const day of person.days){
+  const employee=(person.id||person.code||person.biometricId).trim().toUpperCase(),key=employee+'\u0000'+day.date;
+  if(seen.has(key))continue;
+  seen.add(key);rows.push({person,day});
+ }
+ return rows;
+}
+export const exactStatusRows=(people:DatPerson[],key:string)=>exactEmployeeDays(people).filter(row=>matchesStatus(row.day,key));
 
 /** Other Staff tab (owner, 29 Nov 2026): everyone except drivers and operators. Same rule as isDriverOrOperator in
     server/attendance-policy.mjs: "DATA ENTRY OP", "DRIVER TRAINER" and "LATHE OPERATOR" are staff. */
@@ -253,13 +265,14 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  useEffect(()=>{if(initial)void load();},[]); // eslint-disable-line react-hooks/exhaustive-deps
  const needle=search.trim().toLowerCase();
  const people=useMemo(()=>(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.biometricId,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle))),[data,needle]);
+ const employeeDays=useMemo(()=>exactEmployeeDays(people),[people]);
  const picked=open&&data?data.people.find(p=>p.biometricId===open.person):undefined,pickedDay=picked?.days.find(d=>d.date===open!.date);
  const lockedSet=useMemo(()=>new Set(locks.map(item=>item.day)),[locks]),pastDays=data?.dates.filter(day=>day<today)||[],unlockedDays=pastDays.filter(day=>!lockedSet.has(day)),lockedDays=data?.dates.filter(day=>lockedSet.has(day))||[];
- const drillAll=useMemo(()=>!data||!drill?[]:data.people.flatMap(person=>person.days.filter(day=>matchesStatus(day,drill.key)).map(day=>({person,day}))),[data,drill]);
+ const drillAll=useMemo(()=>!drill?[]:employeeDays.filter(row=>matchesStatus(row.day,drill.key)),[employeeDays,drill]);
  const drillDates=useMemo(()=>data&&drill?data.dates.map(date=>({date,count:drillAll.filter(row=>row.day.date===date).length})).filter(item=>item.count):[],[data,drill,drillAll]);
  const drillRows=drill?drillAll.filter(row=>row.day.date===drill.date):[];
- const statusCount=(key:string)=>data?.people.reduce((sum,person)=>sum+person.days.filter(day=>matchesStatus(day,key)).length,0)||0;
- const pickDrill=(key:string)=>{const first=data?.dates.find(date=>data.people.some(person=>person.days.some(day=>day.date===date&&matchesStatus(day,key))));setDrill(first?{key,date:first}:null);};
+ const statusCount=(key:string)=>employeeDays.filter(row=>matchesStatus(row.day,key)).length;
+ const pickDrill=(key:string)=>{const first=data?.dates.find(date=>employeeDays.some(row=>row.day.date===date&&matchesStatus(row.day,key)));setDrill(first?{key,date:first}:null);};
  async function refreshLocks(){if(!data)return;const result=await api<{days:DatLock[]}>(grant,'attendance/dat/locks?'+new URLSearchParams({site,from:data.from,to:data.to}));setLocks(result.days||[]);}
  async function lockAttendance(){
   if(!data||!unlockedDays.length||!window.confirm(`Lock manual attendance for ${unlockedDays.length} date${unlockedDays.length===1?'':'s'}? Imported punches on those dates cannot be changed until an administrator unlocks them.`))return;
