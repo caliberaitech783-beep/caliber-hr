@@ -34,21 +34,28 @@ export function readPng(buffer){
 }
 
 /* sections: several tables, each starting on a new page (one payslip per employee); without it, the one table given.
-   logos: [{png, height}] drawn side by side at the top right of every page (the company logo on payslips). */
-export function buildPdf({title='',subtitle=[],columns=[],rows=[],footer='',sections=null,logos=[]}){
+   logos: [{png, height}] drawn side by side at the top right of every page (the company logo on payslips).
+   letterhead: [{text, bold}] lines under the logos, in one block that ends at the right margin (company name and address). */
+export function buildPdf({title='',subtitle=[],columns=[],rows=[],footer='',sections=null,logos=[],letterhead=[]}){
  const images=logos.map((l,i)=>({...readPng(l.png),name:'Im'+(i+1),h:l.height||30}));
  const pages=[];let ops=[],y=H-M;
  const text=(x,yy,s,size=9,bold=false)=>{ops.push(`BT /${bold?'F2':'F1'} ${size} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${esc(s)}) Tj ET`);};
  const line=(x1,y1,x2,y2)=>{ops.push(`${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S`);};
  const drawLogos=()=>{let x=W-M;for(const im of [...images].reverse()){const w=im.width*im.h/im.height;x-=w;
   ops.push(`q ${w.toFixed(2)} 0 0 ${im.h.toFixed(2)} ${x.toFixed(2)} ${(H-M-im.h+6).toFixed(2)} cm /${im.name} Do Q`);x-=8;}};
+ const LH=8.5,headTop=H-M+6-Math.max(0,...images.map(im=>im.h))-4;
+ /* The block starts where its longest line (Helvetica width, estimated a little wide) still ends inside the margin. */
+ const headLeft=W-M-Math.max(0,...letterhead.map(l=>String(l.text).length*(l.bold?8:7)*0.55));
+ const drawLetterhead=()=>letterhead.forEach((l,i)=>text(headLeft,headTop-8-i*LH,l.text,l.bold?8:7,Boolean(l.bold)));
+ const headBottom=headTop-8-(letterhead.length-1)*LH-6;
  const rowH=16;
  const flush=()=>{if(footer)text(M,M-14,footer,7);text(W-M-60,M-14,`Page ${pages.length+1}`,7);pages.push(ops.join('\n'));ops=[];y=H-M;};
  for(const section of sections||[{title,subtitle,columns,rows}]){
   const total=section.columns.reduce((a,c)=>a+c.width,0),scale=(W-2*M)/total,cols=section.columns.map(c=>({...c,width:c.width*scale}));
-  const header=()=>{drawLogos();text(M,y-14,section.title,14,true);y-=22;for(const s of section.subtitle||[]){text(M,y-10,s,9);y-=13;}y-=6;
+  const header=()=>{drawLogos();drawLetterhead();text(M,y-14,section.title,14,true);y-=22;for(const s of section.subtitle||[]){text(M,y-10,s,9);y-=13;}y-=6;
    /* The logos are taller than the title block: start the table below them. */
    if(images.length)y=Math.min(y,H-M-Math.max(...images.map(im=>im.h))-2);
+   if(letterhead.length)y=Math.min(y,headBottom);
    let x=M;line(M,y,W-M,y);for(const c of cols){text(x+3,y-11,c.label,8,true);x+=c.width;}y-=rowH;line(M,y,W-M,y);};
   header();
   for(const r of section.rows){if(y-rowH<M+10){flush();header();}let x=M;for(let i=0;i<cols.length;i++){text(x+3,y-11,fit(r[i],8,cols[i].width-6),8);x+=cols[i].width;}y-=rowH;line(M,y,W-M,y);}

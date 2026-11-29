@@ -206,6 +206,11 @@ test('payslips PDF: one page per finalized payslip of the muster, from the store
   assert.match(pdf, /Chetan - CMPL3/);
   assert.doesNotMatch(pdf, /Bala/);
   assert.match(pdf, /\/Im1 Do/);
+  // Company name and address under the logo, on every page.
+  assert.equal((pdf.match(/\(Caliber Mining and Logistics Ltd\) Tj/g) || []).length, 2);
+  assert.equal((pdf.match(/\(CIN No.: L74999MH2014PLC255811\) Tj/g) || []).length, 2);
+  assert.match(pdf, /Regd. Office: MIDC Chandrapur Industrial Area/);
+  assert.match(pdf, /Corp. Office: 1101, Naniks Ashtavinayak Park Avenue/);
   assert.deepEqual(audit, [['DOWNLOAD_MUSTER_PAYSLIPS', {site: 'Majri OC', month: '2026-11', payslips: 2}]]);
   const section = payslipSection(slip('Asha', 'CMPL1', 24000), 'Majri OC');
   assert.deepEqual(section.rows.map(r => r[0]), ['Paid days', 'Earnings', 'Basic salary', 'House rent allowance', 'Gross pay', 'Deductions', 'Employee PF', 'Professional tax', 'Total deductions', 'Net pay']);
