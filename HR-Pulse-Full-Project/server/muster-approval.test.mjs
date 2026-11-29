@@ -155,6 +155,7 @@ test('bulk finalize: only an approved muster; each line uses its own reviewed de
     if (/FROM hr_payroll_period p/.test(sql)) return {rows: args[3] ? periods.filter(p => args[3].includes(p.employee_id)) : periods};
     if (/FROM hr_salary_structure/.test(sql)) return {rows: [E1, E2, E3, E4].map(id => ({employee_id: id, month: '2026-01', amounts: {basic: 30000, hra: 0, fixedAllowance: 0}}))};
     if (/settlement IS NOT NULL/.test(sql)) return {rows: []};
+    if (/AS designation/.test(sql)) return {rows: args[0].map(id => ({id, designation: 'Shift Incharge', bank_name: 'State Bank of India', account_no: '30123456789', ifsc: 'SBIN0001234', branch: 'Chandrapur'}))};
     if (/UPDATE hr_payroll_period SET inputs=\$3,slip=\$4/.test(sql)) { state.updates.push({id: args[0], inputs: args[2], slip: args[3]}); return {rows: []}; }
     if (/INSERT INTO hr_audit/.test(sql)) { state.audit.push(sql.match(/'([A-Z_]+)'/)[1]); return {rows: []}; }
     throw new Error('unexpected ' + sql);
@@ -170,6 +171,8 @@ test('bulk finalize: only an approved muster; each line uses its own reviewed de
   assert.deepEqual(out.held.map(h => [h.code, h.reason]), [['CMPL2', 'Payroll changed after the table was read. Show the table again.'], ['CMPL3', 'Already finalized.'], ['CMPL4', 'Deductions exceed earnings.']]);
   assert.equal(state.updates.length, 1);
   assert.deepEqual([state.updates[0].inputs.statutoryReviewed, state.updates[0].inputs.pf, state.updates[0].slip.net, state.updates[0].slip.structureMonth], [true, 1800, 13000, '2026-01']);
+  // The payslip keeps the designation and the account it was paid to.
+  assert.deepEqual(state.updates[0].slip.employee, {name: 'A', code: 'CMPL1', designation: 'Shift Incharge', bank: {name: 'State Bank of India', accountNo: '30123456789', ifsc: 'SBIN0001234', branch: 'Chandrapur'}});
   assert.deepEqual(state.audit, ['FINALIZE_MUSTER_PAYSLIPS']);
   // A missing deduction is never finalized.
   const missing = await payroll(db, profile, 'POST', new URLSearchParams(), {action: 'finalize-muster', site: SITE.id, month: '2026-11', lines: [{employeeId: E1, version: 2, pf: 1800, esic: 0, pt: 200}]});
@@ -186,11 +189,12 @@ test('payslips PDF: one page per finalized payslip of the muster, from the store
   let periods = [
     {employee_id: 'e1', code: 'CMPL1', name: 'Asha', version: 3, inputs: {muster}, slip: slip('Asha', 'CMPL1', 24000)},
     {employee_id: 'e2', code: 'CMPL2', name: 'Bala', version: 2, inputs: {muster}, slip: null},
-    {employee_id: 'e3', code: 'CMPL3', name: 'Chetan', version: 4, inputs: {muster}, slip: slip('Chetan', 'CMPL3', 23500)}];
-  const audit = [];
+    {employee_id: 'e3', code: 'CMPL3', name: 'Chetan', version: 4, inputs: {muster}, slip: {...slip('Chetan', 'CMPL3', 23500), employee: {name: 'Chetan', code: 'CMPL3', designation: 'Clerk', bank: {name: 'Bank of India', accountNo: '1234 5678 9012', ifsc: 'BKID0001', branch: 'Majri'}}}}];
+  const audit = [], detailReads = [];
   const db = {async query(sql, args = []) {
     if (/FROM hr_muster_approvals a JOIN hr_records s/.test(sql)) return {rows: [{status: 'APPROVED', id: SITE.id, name: SITE.name}]};
     if (/FROM hr_payroll_period p/.test(sql)) return {rows: periods};
+    if (/AS designation/.test(sql)) { detailReads.push(args[0]); return {rows: args[0].map(id => ({id, designation: 'Now ' + id, bank_name: 'Current Bank', account_no: '999988887777', ifsc: 'HDFC0000001', branch: ''}))}; }
     if (/INSERT INTO hr_audit/.test(sql)) { audit.push([sql.match(/'([A-Z_]+)'/)[1], args[1]]); return {rows: []}; }
     throw new Error('unexpected ' + sql);
   }};
@@ -205,6 +209,11 @@ test('payslips PDF: one page per finalized payslip of the muster, from the store
   assert.match(pdf, /Asha - CMPL1/);
   assert.match(pdf, /Chetan - CMPL3/);
   assert.doesNotMatch(pdf, /Bala/);
+  // Designation and bank: kept on Chetan's slip; Asha's older slip is printed with her current record. Account masked.
+  assert.deepEqual(detailReads, [['e1']]);
+  for (const shown of ['Clerk', 'Bank of India - Majri', 'XXXXXXXX9012', 'Now e1', 'XXXXXXXX7777', 'Current Bank'])
+    assert.ok(pdf.includes(`(${shown}) Tj`), shown);
+  assert.doesNotMatch(pdf, /999988887777|123456789012/);
   assert.match(pdf, /\/Im1 Do/);
   // Company name and address under the logo, on every page.
   assert.equal((pdf.match(/\(Caliber Mining and Logistics Ltd\) Tj/g) || []).length, 2);
@@ -213,7 +222,7 @@ test('payslips PDF: one page per finalized payslip of the muster, from the store
   assert.match(pdf, /Corp. Office: 1101, Naniks Ashtavinayak Park Avenue/);
   assert.deepEqual(audit, [['DOWNLOAD_MUSTER_PAYSLIPS', {site: 'Majri OC', month: '2026-11', payslips: 2}]]);
   const section = payslipSection(slip('Asha', 'CMPL1', 24000), 'Majri OC');
-  assert.deepEqual(section.rows.map(r => r[0]), ['Paid days', 'Earnings', 'Basic salary', 'House rent allowance', 'Gross pay', 'Deductions', 'Employee PF', 'Professional tax', 'Total deductions', 'Net pay']);
+  assert.deepEqual(section.rows.map(r => r[0]), ['Designation', 'Bank', 'Account no', 'IFSC', 'Paid days', 'Earnings', 'Basic salary', 'House rent allowance', 'Gross pay', 'Deductions', 'Employee PF', 'Professional tax', 'Total deductions', 'Net pay']);
   assert.deepEqual(section.rows.at(-1), ['Net pay', 'Rs. 24,000.00']);
   periods = periods.map(p => ({...p, slip: null}));
   await assert.rejects(payroll(db, profile, 'GET', params, {}), /No payslip of this muster is finalized yet/);

@@ -39,6 +39,21 @@ export function calculatePayroll(structure,inputs,month) {
 }
 
 const scoped="kind='employees' AND ($1::text[] IS NULL OR data->>'siteId'=ANY($1))";
+
+/* Designation and bank details printed on the payslip (owner, 29 Nov 2026), read from the joining record the same way
+   Employee Master reads them (employee-master-register.mjs, joinedData). They are kept in the slip when it is finalized,
+   so a payslip shows the account it was paid to; a slip finalized before this is printed with the current record. */
+const office=key=>`e.data->'officeData'->>'${key}'`;
+export async function payslipEmployees(db,ids){
+  if(!ids.length)return new Map();
+  return new Map((await db.query(`SELECT e.id,
+    COALESCE(NULLIF(e.data->>'designationTitle',''),des.name,${office('Designation *')},'') AS designation,
+    COALESCE(${office('Bank Name')},'') AS bank_name,COALESCE(NULLIF(${office('New Account No')},''),${office('Bank Account No')},'') AS account_no,
+    COALESCE(${office('IFSC Code')},'') AS ifsc,COALESCE(${office('Branch Name')},'') AS branch
+    FROM hr_records e LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
+    WHERE e.kind='employees' AND e.id=ANY($1::uuid[])`,[ids])).rows
+    .map(r=>[r.id,{designation:r.designation,bank:{name:r.bank_name,accountNo:r.account_no,ifsc:r.ifsc,branch:r.branch}}]));
+}
 export async function payroll(db,profile,method,params,input) {
   const menus=profile.permissions.hrDesktopAccess||[];
   if(!menus.includes('Payroll Management')) throw fail('Payroll Management is not assigned to your account.',403);
@@ -88,7 +103,7 @@ export async function payroll(db,profile,method,params,input) {
     if(action==='finalize'){
       if(!inputs.statutoryReviewed) throw fail('Review and save statutory deductions before finalizing.');
       if(preview.net<0) throw fail('Deductions exceed earnings.');
-      slip={...preview,employee:{name:employee.name,code:employee.code},month,structureMonth:structure.month};
+      slip={...preview,employee:{name:employee.name,code:employee.code,...(await payslipEmployees(db,[employee.id])).get(employee.id)},month,structureMonth:structure.month};
     } else if(action==='settlement'){
       if(!period?.slip) throw fail('Finalize the last monthly payroll first.');
       const later=await db.query('SELECT 1 FROM hr_payroll_period WHERE employee_id=$1 AND month>$2 AND slip IS NOT NULL LIMIT 1',[employeeId,month]);
@@ -228,6 +243,7 @@ async function finalizeMuster(db,profile,scope,input){
   const periods=new Map((await musterPeriods(db,scope,site,month,ids)).rows.map(p=>[p.employee_id,p]));
   const structures=await effectiveStructures(db,ids,month);
   const exits=new Map((await db.query('SELECT employee_id,month FROM hr_payroll_period WHERE employee_id=ANY($1::uuid[]) AND settlement IS NOT NULL',[ids])).rows.map(r=>[r.employee_id,r.month]));
+  const details=await payslipEmployees(db,[...periods.keys()]);
   const done=[],held=[];
   for(const line of lines){
     const p=periods.get(line.employeeId),s=structures.get(line.employeeId),who={employeeId:line.employeeId,code:p?.code||'',name:p?.name||''};
@@ -239,7 +255,7 @@ async function finalizeMuster(db,profile,scope,input){
     let statutory;try{statutory=numbers(line,groups.statutory);}catch(e){held.push({...who,reason:e.message});continue;}
     const inputs={...p.inputs,...statutory,statutoryReviewed:true},preview=calculatePayroll(s.amounts,inputs,month);
     if(preview.net<0){held.push({...who,reason:'Deductions exceed earnings.'});continue;}
-    const slip={...preview,employee:{name:p.name,code:p.code},month,structureMonth:s.month};
+    const slip={...preview,employee:{name:p.name,code:p.code,...details.get(line.employeeId)},month,structureMonth:s.month};
     await db.query('UPDATE hr_payroll_period SET inputs=$3,slip=$4,version=version+1 WHERE employee_id=$1 AND month=$2 AND slip IS NULL',[line.employeeId,month,inputs,slip]);
     done.push({...who,net:preview.net});
   }
@@ -261,17 +277,23 @@ export const PAYSLIP_LETTERHEAD=[{text:'Caliber Mining and Logistics Ltd',bold:t
   {text:'Regd. Office: MIDC Chandrapur Industrial Area, Plot No B-38 B-46, Chichala Village,'},{text:'MIDC (P), Chandrapur, Maharashtra, India 442 406'},
   {text:'Corp. Office: 1101, Naniks Ashtavinayak Park Avenue, Near Nagpur Urban,'},{text:'Nagpur Municipal Corp., Nagpur, Maharashtra 440 001'},
   {text:'CIN No.: L74999MH2014PLC255811'}];
+/* A bulk PDF goes round: only the last four digits of the account are printed. */
+export const maskAccount=value=>{const digits=String(value||'').replace(/\s+/g,'');return digits.length>4?'X'.repeat(Math.min(8,digits.length-4))+digits.slice(-4):digits;};
 const rupees=n=>'Rs. '+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 export function payslipSection(slip,site){
+  const bank=slip.employee.bank||{};
   const lines=(amounts)=>Object.entries(amounts||{}).map(([k,v])=>[SLIP_LABELS[k]||k,rupees(v)]);
   return {title:'Caliber HR - Payslip',subtitle:[`${slip.employee.name} - ${slip.employee.code}`,`Month: ${slip.month} - Site: ${site} - Salary structure from ${slip.structureMonth}`],
     columns:[{label:'Item',width:300},{label:'Amount',width:200}],
-    rows:[['Paid days',`${slip.paidDays} / ${slip.days}`],['Earnings',''],...lines(slip.earnings),['Gross pay',rupees(slip.gross)],
+    rows:[['Designation',slip.employee.designation||'-'],['Bank',[bank.name,bank.branch].filter(Boolean).join(' - ')||'-'],
+      ['Account no',maskAccount(bank.accountNo)||'-'],['IFSC',bank.ifsc||'-'],['Paid days',`${slip.paidDays} / ${slip.days}`],['Earnings',''],...lines(slip.earnings),['Gross pay',rupees(slip.gross)],
       ['Deductions',''],...lines(slip.deductions),['Total deductions',rupees(slip.withheld)],['Net pay',rupees(slip.net)]]};
 }
 async function musterPayslipPdf(db,profile,scope,siteId,month){
   const site=await musterSite(db,scope,siteId,month);
-  const slips=(await musterPeriods(db,scope,site,month)).rows.filter(p=>p.slip).map(p=>p.slip);
+  const finalized=(await musterPeriods(db,scope,site,month)).rows.filter(p=>p.slip);
+  const older=finalized.filter(p=>!('designation' in p.slip.employee)),current=await payslipEmployees(db,older.map(p=>p.employee_id));
+  const slips=finalized.map(p=>'designation' in p.slip.employee?p.slip:{...p.slip,employee:{...p.slip.employee,...current.get(p.employee_id)}});
   if(!slips.length)throw fail('No payslip of this muster is finalized yet.',409);
   const pdf=buildPdf({sections:slips.map(s=>payslipSection(s,site.name)),logos:payslipLogos(),letterhead:PAYSLIP_LETTERHEAD,footer:`Generated by HR Pulse - ${site.name} - ${month}`});
   await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'DOWNLOAD_MUSTER_PAYSLIPS','payroll',NULL,$2)",[profile.actor,{site:site.name,month,payslips:slips.length}]);
