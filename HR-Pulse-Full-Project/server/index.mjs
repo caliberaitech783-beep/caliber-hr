@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { createService } from './service.mjs';
 import { authenticate } from './auth.mjs';
 import { verifyDatabase } from './verify-database.mjs';
+import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
 
 for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER']) {
   if (!process.env[key]) throw new Error(`Missing required setting: ${key}`);
@@ -30,6 +31,7 @@ const pool = new pg.Pool({
 });
 pool.on('error', () => console.error('HR database pool connection error'));
 await pool.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
+await ensureEmployeeRegisterQuery(pool);
 await pool.query(await readFile(new URL('./asset-schema.sql',import.meta.url),'utf8'));
 await seedAssets(pool);
 await pool.query(await readFile(new URL('./telegram-schema.sql',import.meta.url),'utf8'));
@@ -38,6 +40,7 @@ await pool.query(await readFile(new URL('./attendance-schema.sql',import.meta.ur
 // made: Pulse-II is then told the list is not ready and reads the whole Employee Master instead.
 await pool.query(await readFile(new URL('./employee-changes-schema.sql',import.meta.url),'utf8'))
   .catch(error=>console.error('Employee change list could not be set up:',error instanceof Error?error.message:error));
+const employeeMasterCheck=await verifyEmployeeRegisterQuery(pool);
 await seedTelegram(pool);
 void registerTrialWebhook();
 void registerJoiningWebhook();
@@ -55,6 +58,7 @@ const releaseFile = await readFile(new URL('./release.json',import.meta.url),'ut
   return '{}';
 });
 const server = createApi({ query: sql => pool.query(sql), service:createService(pool), authenticate,
+  startupChecks:{employeeMaster:employeeMasterCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
 for (const signal of ['SIGTERM', 'SIGINT']) {

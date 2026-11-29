@@ -1,3 +1,5 @@
+import {requestEmployeeLookups,registerRequestEmployee} from './request-employees.mjs';
+const registerRequestKinds=['leaveRequests','outDutyRequests'];
 import {managementModules} from './management-modules.mjs';
 import {createTelegram,telegramLeaveFlow,odSiteFlow,telegramSteps,queueTelegram,leaveMessage,employeeActor,queueLeaveStep,leaveBot} from './telegram.mjs';
 import {leaveOtpMessage,LEAVE_OTP_MINUTES,LEAVE_OTP_ATTEMPTS} from './leave-request-bot.mjs';
@@ -96,6 +98,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     if(kind==='employeeTransfers'&&!data.employeeId)site=data.fromSiteId;
     else if(['assetEmployees','assetAllocationLog','assetExitClearances','employeeTransfers','outDutyRequests','gatePasses'].includes(kind)||employeeLeaveKinds.includes(kind))site=(await db.query("SELECT data->>'siteId' AS site FROM hr_records WHERE id=$1 AND kind='employees'",[data.employeeId])).rows[0]?.site;
     if(!Object.hasOwn(managementModules,kind)&&![...complianceKinds,'calendarEvents','assetEmployees','assetAllocationLog','assetExitClearances','assets','employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','employeeTransfers','outDutyRequests','gatePasses'].includes(kind))throw problem('Global master changes require an account without a site restriction',403);
+    if(!site&&registerRequestKinds.includes(kind))site=(await registerRequestEmployee(db,data.employeeId))?.data.siteId;
     if(!ids.includes(site))throw problem('This record is outside your assigned Pulse site',403);
   }
   async function references(db,kind,data,id) {
@@ -105,6 +108,10 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       if (!uuid(data[field.key])) throw problem(`${field.label}: choose an existing record`);
       if (data[field.key]===id) throw problem('A record cannot refer to itself');
       const found=await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind=$2 AND status IN ('ACTIVE','APPROVED')"+(kind==='leaveRequests'&&field.key==='employeeId'?' FOR UPDATE':field.reference==='leavePeriods'?' FOR SHARE':''),[data[field.key],field.reference]);
+      if(!found.rowCount && field.key==='employeeId' && registerRequestKinds.includes(kind)) {
+        const employee=await registerRequestEmployee(db,data.employeeId,{lock:true});
+        if(employee?.status==='ACTIVE'){found.rows=[employee];found.rowCount=1;}
+      }
       if (!found.rowCount) throw problem(`${field.label} is not active`);
       if(Object.hasOwn(managementModules,kind) && field.reference!=='sites' && found.rows[0].data.siteId!==data.siteId)throw problem(field.label+' must belong to the selected site');
       linked[field.key]=found.rows[0];
@@ -114,6 +121,8 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     if (linked.designationId?.data.departmentId && data.departmentId && linked.designationId.data.departmentId!==data.departmentId)throw problem('Designation must belong to the selected department');
     if (linked.designationId?.data.gradeId && data.gradeId && linked.designationId.data.gradeId!==data.gradeId)throw problem('Grade must match the selected designation');
     if (linked.employeeId && linked.policyId && linked.employeeId.data.companyId!==linked.policyId.data.companyId) throw problem('Leave policy must belong to the employee company');
+    if(registerRequestKinds.includes(kind)&&linked.employeeId&&data.siteId&&data.siteId!==linked.employeeId.data.siteId)throw problem('Site must match the selected employee');
+    if(registerRequestKinds.includes(kind)&&linked.employeeId&&!data.siteId)data.siteId=linked.employeeId.data.siteId;
     if(kind==='leaveRequests'&&linked.employeeId){
       const employee=linked.employeeId;
       if(data.companyId&&data.companyId!==employee.data.companyId)throw problem('Company must match the selected employee');
@@ -145,7 +154,11 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       if(!(existing.data.__importDraft==='true'&&existing.created_by===profile.actor))await locationAccess(db,profile,kind,existing.data,id);
     }
     if(existing?.data.__importDraft==='true')input=await resolveImportReferences(db,kind,input);
-    if(kind==='outDutyRequests')input={...input,code:await nextRequestCode(db,kind,existing?.code,input)};
+    if(kind==='outDutyRequests'){
+      const imported=uuid(input.employeeId)?await registerRequestEmployee(db,input.employeeId):null;
+      const numbered={...input,empCode:imported?.code||input.empCode};
+      input={...numbered,code:await nextRequestCode(db,kind,existing?.code,numbered)};
+    }
     if(kind==='gatePasses')input={...input,code:await nextRequestCode(db,kind,existing?.code,input)};
     /* A transfer always starts from the employee's current posting: From location is read from Employee Master, never typed. */
     if(kind==='employeeTransfers')input=await transferEmployee(db,input,existing);
@@ -208,7 +221,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         await references(db,kind,record.data,id);
         let companyId=record.data.companyId,siteId=record.data.siteId;
         let employeeDepartment='';
-        if(['leaveRequests','leaveEncashments','outDutyRequests','gatePasses'].includes(kind)){const employee=(await db.query('SELECT data FROM hr_records WHERE id=$1',[record.data.employeeId])).rows[0];companyId=employee?.data.companyId;siteId=employee?.data.siteId;if(employee?.data.departmentId)employeeDepartment=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='departments'",[String(employee.data.departmentId)])).rows[0]?.name||'';}
+        if(['leaveRequests','leaveEncashments','outDutyRequests','gatePasses'].includes(kind)){const employee=(await db.query('SELECT data FROM hr_records WHERE id=$1',[record.data.employeeId])).rows[0]||(registerRequestKinds.includes(kind)?await registerRequestEmployee(db,record.data.employeeId):null);companyId=employee?.data.companyId;siteId=employee?.data.siteId;if(employee?.data.departmentId)employeeDepartment=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='departments'",[String(employee.data.departmentId)])).rows[0]?.name||'';else employeeDepartment=employee?.data.department||'';}
         const telegramFlow=kind==='leaveRequests'?await telegramLeaveFlow(db,siteId):null,odFlow=['outDutyRequests','gatePasses'].includes(kind)?await odSiteFlow(db,siteId):null,siteFlow=telegramFlow||odFlow;
         /* Site flow: only the site HR Manager raises leave / OD requests (on the employee's behalf). */
         if(kind!=='leaveRequests'&&siteFlow?.type==='site'&&siteFlow.hods&&siteFlow.hrManager&&siteFlow.hrManager!==profile.actor){const siteName=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[siteId||''])).rows[0]?.name||'this site';throw problem(`${kind==='outDutyRequests'?'OD':kind==='gatePasses'?'Gate pass':'Leave'} requests at ${siteName} are raised by the site HR Manager (${siteFlow.hrManager}). Please contact them to submit this request.`,403);}
@@ -230,7 +243,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         const telegramSiteName=telegramFlow?(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[siteId||''])).rows[0]?.name:null;
         const snapshot={code:record.code,name:record.name,data:{...record.data},...(telegramFlow?{telegramFlow,telegramSiteName}:{})};
         for(const field of modules[kind].fields.filter(x=>x.type==='reference'))if(record.data[field.key]){
-          const ref=(await db.query('SELECT code,name FROM hr_records WHERE id=$1',[record.data[field.key]])).rows[0];
+          const ref=(await db.query('SELECT code,name FROM hr_records WHERE id=$1',[record.data[field.key]])).rows[0]||(field.key==='employeeId'&&registerRequestKinds.includes(kind)?await registerRequestEmployee(db,record.data.employeeId):null);
           if(ref)snapshot.data[field.key]=`${ref.code} · ${ref.name}`;
         }
         const approvalId=randomUUID();
@@ -263,7 +276,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       /* Working Hour Master (working-hours.mjs): the hours every Working Hours field offers. A failed read leaves the
          starting list on the screen; the save still checks the master. */
       const workingHours=await loadWorkingHours(pool).catch(()=>DEFAULT_WORKING_HOURS);
-      return {profile,workingHours,modules:Object.fromEntries(Object.entries(modules).filter(([kind])=>canRead(profile,kind)).map(([kind,config])=>[kind,{...config,canWrite:canWrite(profile,kind)&&(!scoped||Object.hasOwn(managementModules,kind)||[...complianceKinds,'employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','outDutyRequests','gatePasses'].includes(kind))}]))}; },
+      return {profile,workingHours,modules:Object.fromEntries(Object.entries(modules).filter(([kind])=>canRead(profile,kind)).map(([kind,config])=>[kind,{...config,fields:config.fields.map(field=>registerRequestKinds.includes(kind)&&field.key==='employeeId'?{...field,reference:'requestEmployees'}:field),canWrite:canWrite(profile,kind)&&(!scoped||Object.hasOwn(managementModules,kind)||[...complianceKinds,'employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','outDutyRequests','gatePasses'].includes(kind))}]))}; },
     async list(profile,kind,params) {
       authorize(profile,kind);
       const page=Math.max(1,Math.min(10000,Number(params.get('page'))||1));
@@ -297,7 +310,12 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       }
       if(!['leaveRequests','outDutyRequests','gatePasses','employeeTransfers'].includes(kind)||!uuid(employeeId))throw problem('Invalid request preview');
       authorize(profile,kind);
-      const employee=(await pool.query("SELECT r.id,r.name,r.data FROM hr_records r WHERE r.id=$1 AND r.kind='employees' AND "+scopeSql('r','$2','$3'),[employeeId,await siteIds(pool,profile),profile.actor])).rows[0];
+      const ids=await siteIds(pool,profile);
+      let employee=(await pool.query("SELECT r.id,r.name,r.data FROM hr_records r WHERE r.id=$1 AND r.kind='employees' AND "+scopeSql('r','$2','$3'),[employeeId,ids,profile.actor])).rows[0];
+      if(!employee&&registerRequestKinds.includes(kind)){
+        const imported=await registerRequestEmployee(pool,employeeId);
+        if(imported&&(ids===null||ids.map(String).includes(imported.data.siteId)))employee=imported;
+      }
       if(!employee)throw problem('Employee not found',404);
       const name=async(id,kindName)=>id?(await pool.query('SELECT name FROM hr_records WHERE id::text=$1 AND kind=$2',[String(id),kindName])).rows[0]?.name||'':'';
       const d=employee.data||{},f=d.officeData||d.fields||{},siteId=d.siteId||'';
@@ -318,17 +336,27 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       if(grantedMenus(profile).has('Approval Management')&&!kinds.includes('employees'))kinds.push('employees');
       if(canRead(profile,'outDutyRequests')||canRead(profile,'gatePasses')||canRead(profile,'employeeTransfers'))for(const kind of ['departments','designations','sites'])if(!kinds.includes(kind))kinds.push(kind);
       const result=await pool.query("SELECT r.id,r.kind,r.code,r.name,CASE WHEN r.kind='designations' THEN r.data->>'departmentId' END AS department_id,CASE WHEN r.kind='employees' THEN r.data->>'siteId' END AS site_id,r.data->>'actor' AS actor FROM hr_records r WHERE r.kind=ANY($1) AND r.status IN ('ACTIVE','APPROVED') AND "+scopeSql('r','$2')+" ORDER BY r.name LIMIT 10000",[kinds,await siteIds(pool,profile)]);
+      if(registerRequestKinds.some(kind=>canRead(profile,kind))){
+        result.rows.push(...await requestEmployeeLookups(pool,await siteIds(pool,profile),result.rows.filter(row=>row.kind==='employees')));
+      }
       if(profile.permissions?.leaveOnly){
         const normalized=value=>String(value||'').trim().toLowerCase().replace(/&/g,'and').replace(/\bltd\b/g,'limited').replace(/[^a-z0-9]/g,'');
         const employeeName=normalized(profile.name),employeeLogin=normalized(profile.actor||profile.login||profile.username);
         const caliberCompany=new Set(['caliberminingandlogisticslimited','cmll','cmpl']);
-        return result.rows.filter(row=>row.kind==='employees'?normalized(row.name)===employeeName||Boolean(employeeLogin&&normalized(row.actor)===employeeLogin):row.kind==='companies'?caliberCompany.has(normalized(row.name))||caliberCompany.has(normalized(row.code)):true);
+        const personal=result.rows.filter(row=>['employees','requestEmployees'].includes(row.kind)?normalized(row.name)===employeeName||Boolean(employeeLogin&&normalized(row.actor)===employeeLogin):row.kind==='companies'?caliberCompany.has(normalized(row.name))||caliberCompany.has(normalized(row.code)):true);
+        const self=personal.filter(row=>row.kind==='requestEmployees');
+        if(!personal.some(row=>row.kind==='employees')&&self.length===1)personal.push({...self[0],kind:'employees'});
+        return personal;
       }
       return result.rows;
     },
     async save(profile,kind,data,id) {
       if(profile.permissions?.leaveOnly&&['leaveRequests','outDutyRequests','gatePasses'].includes(kind)&&!id){
-        const employee=(await pool.query("SELECT r.id FROM hr_records r WHERE r.kind='employees' AND r.status IN ('ACTIVE','APPROVED') AND (lower(trim(r.name))=lower(trim($1)) OR lower(trim(COALESCE(r.data->>'actor','')))=lower(trim($2))) AND "+scopeSql('r','$3')+" ORDER BY r.updated_at DESC LIMIT 1",[profile.name,profile.actor||profile.login||profile.username||'',await siteIds(pool,profile)])).rows[0];
+        let employee=(await pool.query("SELECT r.id FROM hr_records r WHERE r.kind='employees' AND r.status IN ('ACTIVE','APPROVED') AND (lower(trim(r.name))=lower(trim($1)) OR lower(trim(COALESCE(r.data->>'actor','')))=lower(trim($2))) AND "+scopeSql('r','$3')+" ORDER BY r.updated_at DESC LIMIT 1",[profile.name,profile.actor||profile.login||profile.username||'',await siteIds(pool,profile)])).rows[0];
+        if(!employee&&registerRequestKinds.includes(kind)){
+          const matches=(await requestEmployeeLookups(pool,await siteIds(pool,profile),[])).filter(row=>row.name.trim().toLowerCase()===String(profile.name||'').trim().toLowerCase());
+          if(matches.length===1)employee=matches[0];
+        }
         const company=(await pool.query("SELECT id FROM hr_records WHERE kind='companies' AND status IN ('ACTIVE','APPROVED') AND (upper(regexp_replace(code,'[^A-Z0-9]','','g')) IN ('CMLL','CMPL') OR lower(regexp_replace(name,'[^a-z0-9]','','g'))='caliberminingandlogisticslimited') ORDER BY updated_at DESC LIMIT 1")).rows[0];
         if(!employee)throw problem('Your Pulse employee name is not linked to an active HR Employee Master record.',409);
         if(!company)throw problem('Caliber Mining and Logistics Limited is not configured in Company Master.',409);
