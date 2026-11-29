@@ -16,8 +16,8 @@ const people=[person('1001','Employee A','Operator clerk',{}),person('1002','Emp
  person('1003','Employee C','Store keeper',{bio:'A',kind:'none',remark:'Marked red, no edit',final:'A'})];
 
 const DIRECTORS=[{name:'Mohit Chadda',username:'mohitchadda'},{name:'Manish Chadda',username:'manishchadda'},{name:'Rahul Chadda',username:'rahulchadda'}];
-function server({officeHr=true,list=people}:{officeHr?:boolean;list?:typeof people}={}){
- const calls:{url:string;body?:Record<string,unknown>}[]=[];let uploaded=false,locked=false,corrected=false,pending:Record<string,unknown>|null=null;
+function server({officeHr=true,list=people,startLocked=false}:{officeHr?:boolean;list?:typeof people;startLocked?:boolean}={}){
+ const calls:{url:string;body?:Record<string,unknown>}[]=[];let uploaded=startLocked,locked=startLocked,corrected=false,pending:Record<string,unknown>|null=null,unlockPending:Record<string,unknown>|null=null;
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
   const locks=locked?[{day:D,by:'hr',at:'2026-11-29T05:00:00Z'}]:[];
@@ -26,9 +26,12 @@ function server({officeHr=true,list=people}:{officeHr?:boolean;list?:typeof peop
   if(url.endsWith('rectification/otp')){pending={id:'00000000-0000-0000-0000-000000000001',from:D,to:D,count:(body!.changes as unknown[]).length,employees:1,directors:['Mohit Chadda'],requestedBy:'Damini',expires:'2026-11-29T10:45:00Z'};
    return Response.json({id:pending.id,expires:pending.expires,count:pending.count,employees:1,sentTo:['Mohit Chadda']});}
   if(url.endsWith('otp/verify')){if(body!.otp!=='123456')return Response.json({error:'Wrong OTP (4 attempts left).'},{status:400});corrected=true;pending=null;return Response.json({applied:1,locked:0});}
+  if(url.endsWith('unlock/otp')){unlockPending={id:'00000000-0000-0000-0000-000000000002',from:D,to:D,days:[D],reason:body!.reason,directors:['Manish Chadda'],requestedBy:'Damini',expires:'2026-11-29T10:45:00Z'};
+   return Response.json({id:unlockPending.id,expires:unlockPending.expires,days:[D],sentTo:['Manish Chadda']});}
+  if(url.endsWith('unlock/verify')){if(body!.otp!=='654321')return Response.json({error:'Wrong OTP (4 attempts left).'},{status:400});locked=false;unlockPending=null;return Response.json({unlocked:[D]});}
   if(url.endsWith('rectification/lock')){locked=true;return Response.json({locked:[D],employees:3});}
   if(url.includes('dat/rectification?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],locks,manualMissing:[],manual:uploaded?{fileName:'manual.xlsx',uploadedBy:'hr',uploadedAt:'2026-11-29T04:00:00Z'}:null,
-   approval:{canRequest:officeHr,officeHr:['damini'],directors:DIRECTORS,pending},
+   approval:{canRequest:officeHr,officeHr:['damini'],directors:DIRECTORS,pending,unlockPending},
    people:uploaded?list.map(p=>({...p,days:p.days.map(d=>({...d,locked,...(corrected&&p.key==='1002'?{kind:'corrected',remark:'Out not pressed',final:'P*'}:{})}))})):[]});
   if(url.includes('dat/final?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],locks,people:[
    {key:'1002',code:'E1002',name:'Employee B',designation:'Supervisor',department:'',days:[{date:D,code:'P*',bio:'MP',manual:'P',minutes:0,remark:'Out not pressed'}],totals:{present:1,leave:0,od:0,ph:0,wo:0,absent:0,check:0}},
@@ -154,4 +157,35 @@ it('a login that is not the site Office HR sees Edit locked and no selection',as
  expect(screen.getByText(/\(damini\)/)).toBeTruthy();
  expect(screen.queryByRole('table',{name:"Changes for Directors' OTP"})).toBeNull();
  expect(screen.queryByRole('button',{name:'Request one OTP'})).toBeNull();
+});
+
+it("a locked day opens again only with the Directors' unlock OTP and a reason",async()=>{
+ const calls=server({startLocked:true});
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ const unlock=await screen.findByRole('region',{name:"Unlock with Directors' OTP"});
+ expect((screen.getByRole('button',{name:'Upload Excel file'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.click(within(unlock).getByRole('button',{name:'Request unlock OTP'}));
+ expect(await within(unlock).findByText('Write why these days must be unlocked.')).toBeTruthy();
+ fireEvent.change(within(unlock).getByLabelText('Reason for unlocking'),{target:{value:'Manual sheet was wrong'}});
+ fireEvent.click(within(unlock).getByLabelText('Mohit Chadda'));fireEvent.click(within(unlock).getByLabelText('Rahul Chadda'));
+ fireEvent.click(within(unlock).getByRole('button',{name:'Request unlock OTP'}));
+ expect(await within(unlock).findByText(/Unlock OTP sent on CMLLHRBOT to Manish Chadda/)).toBeTruthy();
+ expect(calls.find(c=>c.url.endsWith('unlock/otp'))!.body).toEqual(expect.objectContaining({site:'Majri OC',from:D,reason:'Manual sheet was wrong',directors:['manishchadda']}));
+ fireEvent.change(within(unlock).getByLabelText("Directors' unlock OTP"),{target:{value:'111111'}});
+ fireEvent.click(within(unlock).getByRole('button',{name:'Verify and unlock'}));
+ expect(await within(unlock).findByText('Wrong OTP (4 attempts left).')).toBeTruthy();
+ fireEvent.change(within(unlock).getByLabelText("Directors' unlock OTP"),{target:{value:'654321'}});
+ fireEvent.click(within(unlock).getByRole('button',{name:'Verify and unlock'}));
+ expect(await screen.findByText(/Directors' OTP accepted: 1 day unlocked/)).toBeTruthy();
+ await waitFor(()=>expect(screen.queryByRole('region',{name:"Unlock with Directors' OTP"})).toBeNull());
+ expect((screen.getByRole('button',{name:'Upload Excel file'}) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('a login that is not the site Office HR cannot ask to unlock',async()=>{
+ server({officeHr:false,startLocked:true});
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ expect(await screen.findByText(/open again only with a Director's OTP, requested by the Office HR of Majri OC/)).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'Request unlock OTP'})).toBeNull();
 });

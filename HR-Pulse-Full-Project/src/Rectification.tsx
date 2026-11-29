@@ -6,6 +6,7 @@ import {readManualExcel} from './manualAttendanceSheet';
 import './manual-biometric.css';
 import './rectification.css';
 import RectificationOtp,{type Approval,type ImportedRectification} from './RectificationOtp';
+import RectificationUnlock from './RectificationUnlock';
 import {readRectificationExcel,RECTIFICATION_COLUMNS} from './rectificationExcel';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
@@ -156,6 +157,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
       <button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button></span>}</div>
    {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be uploaded again, and a change needs a Director's OTP.{openMissing>0&&` ${n(openMissing)} editable day${openMissing===1?' is':'s are'} not corrected and will stay as in bio (MP, HD, DO or HM).`}</p>
     <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void lock()}>{busy==='lock'?'Locking…':'Yes, lock attendance'}</button><button type="button" disabled={Boolean(busy)} onClick={()=>setConfirm(false)}>Cancel</button></div>}
+   <RectificationUnlock key={'unlock-'+(data.approval?.unlockPending?.id||'none')+'-'+data.locks.length} grant={grant} site={site} from={from} to={to} data={data} onUnlocked={async text=>{setMessage(text);await load();}}/>
   </>}
  </>;
 }

@@ -8,7 +8,8 @@ import type {RectData,RectDay,RectPerson} from './Rectification';
    the whole request together; a locked day is changed too. Server: server/dat-rectification.mjs (…/otp, …/otp/verify). */
 
 export type Approval={canRequest:boolean;officeHr:string[];directors:{name:string;username:string}[];
- pending:{id:string;from:string;to:string;count:number;employees:number;directors:string[];requestedBy:string;expires:string}|null};
+ pending:{id:string;from:string;to:string;count:number;employees:number;directors:string[];requestedBy:string;expires:string}|null;
+ unlockPending?:{id:string;from:string;to:string;days:string[];reason:string;directors:string[];requestedBy:string;expires:string}|null};
 
 const show=(day:string)=>day.split('-').reverse().join('-');
 const time=(at:string)=>new Date(at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:true}).toUpperCase();
