@@ -1,3 +1,21 @@
+# Pulse-II reads the DAT attendance from HR Pulse
+
+Owner, 29 November 2026, asked how other staff attendance should reach Pulse-II's Final Attendance Roster: "HR Pulse sends it". HR imports the DAT file once, in HR Pulse; Pulse-II reads the result. There is no second upload in Pulse-II.
+
+Why: the biometric cleanup of 28 Nov 2026 made `GET /api/integrations/mis/biometric-punches` answer 410. Pulse-II's roster then said "The machine punches could not be read from HR Pulse (410)", showed every other-staff person absent (281 at Dhoptala) and could not mark Roster 2 final, so no month could be locked for salary.
+
+- The address answers again, read only, with Pulse-II's key (`MIS_SYNC_KEY`, header `X-MIS-Sync-Key`), for up to 31 dates. The answer has the shape Pulse-II read before (`sites`, `punches`, `corrections`; caliber-mis `machineDays` in `shared/trip-biometric-check.mjs`), so Pulse-II was not changed. Keep that shape; never answer 410 here in a biometric cleanup unless the owner names this address.
+- It sends the days of the DAT attendance sheet, not raw machine lines. A duty goes as two punches, the In and the Out the DAT rules took (`pairPunches`, Rule 2: first In, last Out), with the date of its In; the punches in between are not sent. A date with punches and no duty (miss punch) goes as one punch.
+- A date HR made P in Rectification (`hr_dat_corrections`) goes in `corrections` as P with HR's remark and who edited it.
+- A date on the Biometric Exception Master goes in `corrections` as P ("Biometric Exception Master: present, no punch needed") and its punches are not sent, so Pulse-II cannot rate the hours instead. Not on a date HR Pulse's calendar holds as holiday, leave or comp off, and not on a date still to come.
+- Pulse-II pairs punches up to 16 hours apart and joins a punch to a single punch just before it. A duty it would read otherwise (longer than 16 hours, Rule 5c; or right after a miss punch) goes in `corrections` as its In and Out, by "HR Pulse" with the rule as reason. `personFeed` follows the same joining rule to decide; a miss punch Pulse-II would join to the date before is not sent, so that date stays as HR has it.
+- NCL machines (Jayant, Dudhichua) hold the A-Form No. The Employee ID from Employee Master is sent as the code. An A-Form No. that Employee Master cannot name on one line is left out and counted in `leftOut`: Pulse-II would read the number as an Employee ID, another person. At the other sites the machine user ID is the employee number and is sent with code '' when Employee Master does not hold it.
+- A mine is named by its Site Master code as the Employee Master copy names it for Pulse-II (`SITE_NAMES` in `server/mis-site-move.mjs`, "Gauri Pauni OB 2nd"). Site Master's own name of it ("Gauri Pauni OC") is not one Pulse-II knows, and the punches would show there as punched at another site.
+- Pulse-II asks from the day before the dates it wants, and for 31 dates asks that day apart. So the Out of a night duty that began the day before is sent with the first date, and the punches are read two days either side so both parts pair that day alike.
+- Kept light: machines first, then their punches by the punch index (`device_serial`, `punched_at`); the same dates within a minute share one read; more than 1,000,000 punches is refused (413).
+- Pulse-II rates a day by its own roster rule (8 hours or more present, less a half day, one punch a miss punch for HR to decide there). HR Pulse's sheet rates by the person's working hours. The two can differ on a day; the punches and corrections are the same.
+- `HR-Pulse-Full-Project/server/mis-biometric-punches.mjs` holds it; `server/mis-biometric-punches.test.mjs` checks it (run by the API deploy through `mis-employee-sync.test.mjs`) and carries a copy of Pulse-II's reader, so the tests say what Pulse-II will show. When Pulse-II's `machineDays` changes, change that copy and `personFeed` with it.
+
 # Employee Master query fixes must survive deployment
 
 Owner, 29 November 2026: Employee Master again showed the generic request error after a later API deployment restored the old query. The earlier live-only repair had not been committed.
@@ -30,7 +48,7 @@ The owner asked to "remove all things related to DAT file" before a new Biometri
 
 - The DAT / attendance-log reader (`src/biometricImport.ts`) and the Upload machine log dialog (`src/MachineLogUpload.tsx`).
 - The Shift roster tabs Manual Biometric, Other Staff Biometric, M.B-Trip card Mismatch and Comparison (`src/OtherStaffComparison.tsx`, `src/staffSheetCheck.ts`), the day correction form (`src/ManualDayEdit.tsx`) and Saved Manual Biometric Logs.
-- The server routes `punches/import`, `punches/import/check`, `manual-biometric*` (import, read, saved days, corrections), `server/manual-attendance-corrections.mjs`, `server/mis-biometric-punches.mjs`, and the manual read path of `loadRegister` / `loadSiteRegister` (`loadWorkingHoursRules`, A-Form matching).
+- The server routes `punches/import`, `punches/import/check`, `manual-biometric*` (import, read, saved days, corrections), `server/manual-attendance-corrections.mjs`, `server/mis-biometric-punches.mjs` (back since 29 Nov 2026, now from the DAT attendance: see "Pulse-II reads the DAT attendance from HR Pulse"), and the manual read path of `loadRegister` / `loadSiteRegister` (`loadWorkingHoursRules`, A-Form matching).
 - Kept: the tables `hr_manual_biometric_punches`, `hr_manual_biometric_ii_punches`, `hr_manual_biometric_days`, `hr_manual_biometric_ii_days` and `hr_manual_attendance_corrections` with their data (nothing reads them now; drop them only on the owner's word), and the working-hours rule engine below (`pairByKey`, `usualInHours`, the `ruled` branch of `buildRegister`) with its tests, for the new import to use. No live read passes `workingHoursSite` any more, so the policy's "Working-hours rules" sites have no effect until a new import does.
 
 # One attendance duty can use different biometric machines

@@ -5,6 +5,8 @@ import {createMisEmployeeSync,mergeEmployees,employeeNumber,employeeChanges,CHAN
 import {createApi} from './app.mjs';
 // The way back (a site move made in Pulse-II) is checked with the copy: this file is on the list the deploy runs.
 import './mis-site-move.test.mjs';
+// So is what Pulse-II reads of the DAT attendance (owner, 29 Nov 2026).
+import './mis-biometric-punches.test.mjs';
 
 const KEY='k'.repeat(40);
 
