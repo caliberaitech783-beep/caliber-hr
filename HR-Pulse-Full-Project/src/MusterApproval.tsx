@@ -29,7 +29,7 @@ export default function MusterApproval({grant,site,initialMonth}:{grant:string;s
  },[grant,site,month,tick]);
  async function act(path:string,body:Record<string,unknown>,done:string){
   setBusy(true);setProblem('');setMessage('');
-  try{await api(grant,path,'POST',{site,month,...body});setMessage(done);setRejecting(false);setReason('');setTick(t=>t+1);}
+  try{const r=await api<{notice?:string}>(grant,path,'POST',{site,month,...body});setMessage(done+(r?.notice?' '+r.notice:''));setRejecting(false);setReason('');setTick(t=>t+1);}
   catch(e){setProblem((e as Error).message);}finally{setBusy(false);}
  }
  const a=data?.approval,paid=(data?.people||[]).reduce((s,p)=>s+p.paidDays,0);

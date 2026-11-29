@@ -15,6 +15,7 @@
 import {finalTotals} from './dat-rectification.mjs';
 import {siteStaffRegionalHr, SITE_HR_LABEL} from './site-staff-routing.mjs';
 import {OFFICE_SITES} from './office-staff-routing.mjs';
+import {queueTelegram, notSender} from './telegram.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const users = list => [...new Set((list || []).map(v => String(v).trim().toLowerCase()).filter(Boolean))];
@@ -62,8 +63,27 @@ const view = (row, approvers) => row && {status: row.status, submittedBy: row.su
   rhrBy: row.rhr_by || '', rhrAt: row.rhr_at, rejectedBy: row.rejected_by || '', rejectedAt: row.rejected_at, reason: row.reason || '',
   generatedBy: row.generated_by || '', generatedAt: row.generated_at, generated: row.generated || null, waiting: waitingFor(row, approvers)?.step || ''};
 
-/** deps: findSite, tx, audit (dat-import.mjs). */
-export function createMusterApproval(pool, {findSite, tx, audit}) {
+/** Telegram notice of a muster step (owner, 29 Nov 2026), on the HR bot: only to the next step's approvers, and the result to
+    whoever submitted / gave the Site HR step; never to the person who acted (notification rule of 20 Nov 2026).
+    event: submitted | site-hr-approved | approved | rejected. Returns {to, role, message}. */
+export function musterNotice({event, site, month, people, actor, row = {}, approvers}) {
+  const head = [`📋 FINAL MUSTER · ${site}`, `Month: ${label(month)}`, `Employees: ${people.length} · Paid days: ${people.reduce((t, p) => t + p.paidDays, 0)}`];
+  const open = 'Open HR Pulse › Attendance Management › Final Report to approve or reject.';
+  const others = list => users(list).filter(notSender(actor));
+  if (event === 'submitted' || event === 'site-hr-approved') {
+    const toRhr = event === 'site-hr-approved' || row.status === 'RHR';
+    const to = toRhr ? others(approvers?.rhr).filter(a => a !== row.site_hr_by) : others(approvers?.siteHr);
+    const steps = toRhr ? [`Submitted by: ${row.submitted_by || actor}`, `Site HR approved: ${row.site_hr_by || actor}`] : [`Submitted by: ${actor}`];
+    return {to, role: toRhr ? 'Regional HR' : 'Site HR', message: [...head, ...steps, '', `Waiting for your approval (${toRhr ? 'Regional HR' : 'Site HR'}).`, open].join('\n')};
+  }
+  const to = others([row.submitted_by, row.site_hr_by]);
+  if (event === 'approved') return {to, role: 'Site HR', message: [...head, `Approved by Regional HR: ${actor}`, '', 'The muster is final. Salary can be generated in Payroll Processing › Salary from approved muster.'].join('\n')};
+  return {to, role: 'Site HR', message: [...head, `Rejected by: ${actor}`, `Reason: ${row.reason || ''}`, '', 'Check the month and submit the muster again from the Final Report.'].join('\n')};
+}
+const sentLine = notice => notice.to.length ? `Sent to ${notice.role} on Telegram.` : `No ${notice.role} to tell on Telegram.`;
+
+/** deps: findSite, tx, audit (dat-import.mjs); notify defaults to the Telegram outbox. */
+export function createMusterApproval(pool, {findSite, tx, audit, notify = queueTelegram}) {
   const siteCode = async (db, site) => (await db.query("SELECT code FROM hr_records WHERE kind='sites' AND id=$1", [site.id])).rows[0]?.code || '';
   async function approversOf(db, code) {
     const row = (await db.query("SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1 AND status='ACTIVE'", [code])).rows[0];
@@ -124,7 +144,10 @@ export function createMusterApproval(pool, {findSite, tx, audit}) {
             site_hr_by=EXCLUDED.site_hr_by,site_hr_at=EXCLUDED.site_hr_at,rhr_by=NULL,rhr_at=NULL,rejected_by=NULL,rejected_at=NULL,reason=''`,
           [site.id, month, bySiteHr ? 'RHR' : 'SITE_HR', JSON.stringify(people), me, bySiteHr ? me : null, bySiteHr ? new Date() : null]);
         await audit(db, me, 'SUBMIT_MUSTER', {site: site.name, month, employees: people.length});
-        return {status: bySiteHr ? 'RHR' : 'SITE_HR', employees: people.length};
+        const status = bySiteHr ? 'RHR' : 'SITE_HR';
+        const notice = musterNotice({event: 'submitted', site: site.name, month, people, actor: me, row: {status, submitted_by: me, site_hr_by: bySiteHr ? me : null}, approvers});
+        if (notice.to.length) await notify(db, `muster:${site.id}:${month}:submitted:${Date.now()}`, notice.to, notice.message);
+        return {status, employees: people.length, notice: sentLine(notice)};
       });
     }
     if (route === 'dat/muster/decide' && method === 'POST') {
@@ -133,14 +156,19 @@ export function createMusterApproval(pool, {findSite, tx, audit}) {
       if (!approve && reason.length < 3) fail('Write why the muster is rejected.');
       return tx(async db => {
         const site = await findSite(db, input?.site), row = await readRow(db, site, month, true);
-        const waiting = waitingFor(row, await approversOf(db, await siteCode(db, site))), step = row?.status;
+        const approvers = await approversOf(db, await siteCode(db, site)), waiting = waitingFor(row, approvers), step = row?.status;
         if (!waiting) fail(`The muster of ${label(month)} is not waiting for approval.`, 409);
         if (!waiting.actors.includes(me)) fail(`The muster is waiting for ${waiting.step}${row.status === 'RHR' && row.site_hr_by === me ? ' (you gave the Site HR approval)' : ''}.`, 403);
         if (!approve) await db.query(`UPDATE hr_muster_approvals SET status='REJECTED',rejected_by=$3,rejected_at=now(),reason=$4 WHERE site_id=$1 AND month=$2`, [site.id, month, me, reason]);
         else if (step === 'SITE_HR') await db.query(`UPDATE hr_muster_approvals SET status='RHR',site_hr_by=$3,site_hr_at=now() WHERE site_id=$1 AND month=$2`, [site.id, month, me]);
         else await db.query(`UPDATE hr_muster_approvals SET status='APPROVED',rhr_by=$3,rhr_at=now() WHERE site_id=$1 AND month=$2`, [site.id, month, me]);
         await audit(db, me, approve ? 'APPROVE_MUSTER' : 'REJECT_MUSTER', {site: site.name, month, step: waiting.step, reason});
-        return {status: !approve ? 'REJECTED' : step === 'SITE_HR' ? 'RHR' : 'APPROVED'};
+        const status = !approve ? 'REJECTED' : step === 'SITE_HR' ? 'RHR' : 'APPROVED';
+        const event = !approve ? 'rejected' : status === 'RHR' ? 'site-hr-approved' : 'approved';
+        const notice = musterNotice({event, site: site.name, month, people: row.people || [], actor: me, approvers,
+          row: {submitted_by: row.submitted_by, site_hr_by: step === 'SITE_HR' ? me : row.site_hr_by, reason}});
+        if (notice.to.length) await notify(db, `muster:${site.id}:${month}:${event}:${Date.now()}`, notice.to, notice.message);
+        return {status, notice: sentLine(notice)};
       });
     }
     fail('Not found', 404);

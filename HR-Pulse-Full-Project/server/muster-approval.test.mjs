@@ -1,7 +1,7 @@
 // Final muster approval (Site HR → RHR) and salary from the approved muster (owner, 29 Nov 2026). Run through dat-import.test.mjs.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createMusterApproval, musterApprovers, musterPeople, waitingFor} from './muster-approval.mjs';
+import {createMusterApproval, musterApprovers, musterNotice, musterPeople, waitingFor} from './muster-approval.mjs';
 import {planMusterSalary} from './payroll.mjs';
 
 const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'};
@@ -27,7 +27,7 @@ test('muster people: paid days = present (half day ½) + leave + OD + PH + WO; a
 
 /** A small in-memory database for the muster routes. */
 function fakeDb({locked = 30, hierarchy = [{label: 'HR Manager', approvers: ['sitehr']}]} = {}) {
-  const state = {row: null, audit: []};
+  const state = {row: null, audit: [], sent: []};
   const final = [{person_key: '1', employee_code: 'CMPL1', name: 'A', designation: '', department: '', status: 'P'}];
   const db = {state, async query(sql, args = []) {
     if (/pg_advisory/.test(sql)) return {rows: []};
@@ -42,8 +42,11 @@ function fakeDb({locked = 30, hierarchy = [{label: 'HR Manager', approvers: ['si
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(state.row, {status: 'APPROVED', rhr_by: args[2]}); return {rows: []}; }
     throw new Error('unexpected ' + sql);
   }};
-  const muster = createMusterApproval(db, {findSite: async () => SITE, tx: fn => fn(db), audit: async (_db, actor, action) => state.audit.push([actor, action])});
-  const call = (actor, route, input) => muster({actor}, route, 'POST', {site: 'Majri OC', month: '2026-11', ...input}, new URLSearchParams());
+  const muster = createMusterApproval(db, {findSite: async () => SITE, tx: fn => fn(db), audit: async (_db, actor, action) => state.audit.push([actor, action]),
+    notify: async (_db, key, to, message) => state.sent.push({key, to, message})});
+  // The "Sent to … on Telegram." line is kept apart, so the results below stay short.
+  const call = async (actor, route, input) => { const {notice, ...out} = await muster({actor}, route, 'POST', {site: 'Majri OC', month: '2026-11', ...input}, new URLSearchParams());
+    state.notices = [...(state.notices || []), notice]; return out; };
   return {state, call, muster};
 }
 
@@ -59,6 +62,11 @@ test('a muster is submitted only when every day of the month is locked, then Sit
   assert.deepEqual(await call('viratsingh', 'dat/muster/decide', {decision: 'approve'}), {status: 'APPROVED'});
   await assert.rejects(call('viratsingh', 'dat/muster/decide', {decision: 'approve'}), /not waiting/);
   assert.deepEqual(state.audit.map(a => a[1]), ['SUBMIT_MUSTER', 'APPROVE_MUSTER', 'APPROVE_MUSTER']);
+  // Telegram: Site HR, then Regional HR, then the result to the submitter and Site HR; never the person who acted.
+  assert.deepEqual(state.sent.map(m => m.to), [['sitehr'], ['viratsingh'], ['hrexec', 'sitehr']]);
+  assert.match(state.sent[0].message, /FINAL MUSTER · Majri OC[\s\S]*November 2026[\s\S]*Waiting for your approval \(Site HR\)/);
+  assert.match(state.sent[2].message, /Salary can be generated/);
+  assert.deepEqual(state.notices, ['Sent to Site HR on Telegram.', 'Sent to Regional HR on Telegram.', 'Sent to Site HR on Telegram.']);
 });
 
 test('Site HR submitting is the Site HR step; a rejection needs a reason and can be submitted again', async () => {
@@ -67,6 +75,9 @@ test('Site HR submitting is the Site HR step; a rejection needs a reason and can
   await assert.rejects(call('viratsingh', 'dat/muster/decide', {decision: 'reject', reason: ''}), /Write why/);
   assert.deepEqual(await call('viratsingh', 'dat/muster/decide', {decision: 'reject', reason: 'Check leave of 5 Nov'}), {status: 'REJECTED'});
   assert.equal(state.row.reason, 'Check leave of 5 Nov');
+  // Site HR submitted, so Regional HR is told first; the rejection goes back to Site HR with the reason.
+  assert.deepEqual(state.sent.map(m => m.to), [['viratsingh'], ['sitehr']]);
+  assert.match(state.sent[1].message, /Reason: Check leave of 5 Nov/);
   assert.deepEqual(await call('hrexec', 'dat/muster/submit'), {status: 'SITE_HR', employees: 1});
 });
 
@@ -85,4 +96,11 @@ test('salary plan: paid days from the muster; no structure, not in payroll, two 
   assert.deepEqual(plan.unchanged.map(g => g.employeeId), ['e7']);
   assert.deepEqual(plan.held.map(h => [h.code, h.reason.split(':')[0].split(' ').slice(0, 3).join(' ')]), [
     ['CMPL3', 'Not in Payroll'], ['CMPL4', 'No salary structure'], ['CMPL5', 'Employee ID held'], ['CMPL6', 'Payroll closed by'], ['CMPL8', 'Paid days already']]);
+});
+
+test('a muster notice never goes to the sender, and says so when nobody is left', () => {
+  const approvers = {siteHr: ['sitehr'], rhr: ['viratsingh'], rhrName: 'Virat Singh (WCL)'}, people = [{paidDays: 26}];
+  assert.deepEqual(musterNotice({event: 'submitted', site: 'Majri OC', month: '2026-11', people, actor: 'sitehr', row: {status: 'SITE_HR'}, approvers}).to, []);
+  assert.deepEqual(musterNotice({event: 'approved', site: 'Majri OC', month: '2026-11', people, actor: 'viratsingh', row: {submitted_by: 'viratsingh', site_hr_by: 'sitehr'}, approvers}).to, ['sitehr']);
+  assert.deepEqual(musterNotice({event: 'site-hr-approved', site: 'Majri OC', month: '2026-11', people, actor: 'sitehr', row: {submitted_by: 'x', site_hr_by: 'sitehr'}, approvers}).to, ['viratsingh']);
 });
