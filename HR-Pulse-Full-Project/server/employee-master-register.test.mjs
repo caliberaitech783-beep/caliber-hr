@@ -153,8 +153,8 @@ test('editing a register entry preserves site scope and rejects stale saves',asy
   await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{siteCode:'NCL-DUDE'}}),{status:403});
   await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{sources:[]}}),{status:400});
   assert.equal(writes.length,0);
-  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{employeeId:'CMPL-04',contact:'123'}}),{saved:true});
-  assert.deepEqual(writes,[[employeeId,'{"employeeId":"CMLL-04","contact":"123"}',siteId,'WCL-SASTI','Sasti OB']]);
+  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{employeeId:'CMPL-04',aFormNo:'AF-009',contact:'123'}}),{saved:true});
+  assert.deepEqual(writes,[[employeeId,'{"employeeId":"CMLL-04","aFormNo":"AF-009","contact":"123"}',siteId,'WCL-SASTI','Sasti OB']]);
 });
 
 test('Employee Master lists the employees who joined through HR Pulse with the imported lines, one line per number',async()=>{

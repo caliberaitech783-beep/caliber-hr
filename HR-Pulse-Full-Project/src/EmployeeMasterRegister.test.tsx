@@ -13,12 +13,12 @@ it('saves changes for the selected employee and refreshes the register',async()=
     if (options?.method==='PATCH') {
       const input = JSON.parse(String(options.body));
       expect(url).toMatch(/\/employee-master-register\/employee-1$/);
-      expect(input).toEqual({version:4,changes:{name:'After edit'}});
+      expect(input).toEqual({version:4,changes:{aFormNo:'AF-009',name:'After edit'}});
       name = input.changes.name;
       return Response.json({saved:true});
     }
     const sites = [{code:'WCL-SASTI',label:'Sasti OB'}];
-    if (url.endsWith('?edit=1')) return Response.json({name,version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001'}});
+    if (url.endsWith('?edit=1')) return Response.json({name,version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001',aFormNo:'AF-001'}});
     return Response.json({rows:[{id:'employee-1',name,employeeId:'CMLL001',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
   });
   vi.stubGlobal('fetch',fetchMock);
@@ -27,6 +27,9 @@ it('saves changes for the selected employee and refreshes the register',async()=
   const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
   const input = await within(dialog).findByLabelText('Name');
   expect(input).toHaveValue('Before edit');
+  const aFormNo=within(dialog).getByLabelText('A-Form No');
+  expect(aFormNo).toHaveValue('AF-001');
+  fireEvent.change(aFormNo,{target:{value:'AF-009'}});
   fireEvent.change(input,{target:{value:'After edit'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
   expect(await screen.findByText('Employee details saved.')).toBeVisible();

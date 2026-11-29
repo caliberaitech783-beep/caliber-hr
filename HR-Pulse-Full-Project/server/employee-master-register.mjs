@@ -82,7 +82,7 @@ function parseChanges(input, allowed) {
       typeof input.changes !== 'object' || Array.isArray(input.changes)) throw fail('Invalid employee changes.');
   const changes = {};
   for (const [key,value] of Object.entries(input.changes)) {
-    if ((!fields.includes(key) && key!=='siteCode' && key!=='leavingDate' && key!=='workingHours') || typeof value!=='string' || value.length>1000 || value.includes('\0')) {
+    if ((!fields.includes(key) && key!=='aFormNo' && key!=='siteCode' && key!=='leavingDate' && key!=='workingHours') || typeof value!=='string' || value.length>1000 || value.includes('\0')) {
       throw fail('Invalid employee field or value.');
     }
     changes[key] = key==='employeeId' ? normalizeEmployeeId(value.trim()) : value.trim();

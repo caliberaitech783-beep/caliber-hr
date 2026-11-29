@@ -25,7 +25,8 @@ type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0]
 type RegisterColumn = typeof columns[number];
 type EditableColumn = Exclude<RegisterColumn,readonly ['region'|'site',string,number]>;
 const editableColumns = columns.filter((column):column is EditableColumn=>column[0]!=='region'&&column[0]!=='site');
-type EditField = EditableColumn[0] | 'siteCode' | 'leavingDate' | 'workingHours';
+const employeeEditColumns = [editableColumns[0],aFormColumn,...editableColumns.slice(1)] as const;
+type EditField = typeof employeeEditColumns[number][0] | 'siteCode' | 'leavingDate' | 'workingHours';
 type EditValues = Record<EditField,string>;
 type EmployeeEditSnapshot = {
   name:string;
@@ -88,7 +89,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
       if (!Number.isInteger(result.version) || !Array.isArray(result.sites) || !result.fields) {
         throw new Error('Editing is temporarily unavailable. Try again shortly.');
       }
-      const initial = Object.fromEntries(editableColumns.map(([key])=>[key,result.fields[key] ?? ''])) as EditValues;
+      const initial = Object.fromEntries(employeeEditColumns.map(([key])=>[key,result.fields[key] ?? ''])) as EditValues;
       initial.name = result.name;
       initial.siteCode = result.siteCode;
       initial.leavingDate = result.fields.leavingDate ?? '';
@@ -142,7 +143,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
     {!snapshot && !error && <p role="status">Loading employee details…</p>}
     {snapshot && values && <form onSubmit={save} aria-label="Employee details form">
       <div className="record-form">
-        {editableColumns.map(([key,label])=><label key={key}>{label}
+        {employeeEditColumns.map(([key,label])=><label key={key}>{label}
           <input value={values[key]} maxLength={1000} required={key==='name'} disabled={saving}
             onChange={event=>setValues({...values,[key]:event.target.value})}/>
         </label>)}
