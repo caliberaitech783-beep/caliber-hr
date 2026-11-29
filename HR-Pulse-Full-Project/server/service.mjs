@@ -39,6 +39,7 @@ import {createTelegramNotifier} from './telegram-notifications.mjs';
 import {initiatedSteps} from './site-staff-routing.mjs';
 import {ADDITION_BOT,queueAdditionStep,parseAdditionCallback,additionActor} from './employee-addition-bot.mjs';
 import {webhookSecretValid,botSecret,botToken,cmllHrEnabled,notSender,telegramUsers,additionBot} from './telegram.mjs';
+import {musterTap} from './muster-approval.mjs';
 import {employeeTrackSteps,missingTrackApprovers,otpEnterers,isEmployeeTrack,queueTrackStep,trackOtpMessage,trackMarkup,EMPLOYEE_TRACK_BOT} from './employee-track.mjs';
 export function problem(message,status=400) { return Object.assign(new Error(message),{status}); }
 const uuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value || '');
@@ -689,6 +690,24 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     },
     /* @NagpurEmployeeAdditionBot: an Approve / Reject tap decides the employee approval through decide(), like the HR app. */
     async telegramWebhook(secret,update,bot='leave'){
+      /* Final muster Approve / Reject (owner, 29 Nov 2026): sent on the HR bot (leave, or CMLL HR / MT HR when that carries it). */
+      if(String(update?.callback_query?.data||'').startsWith('mu:')&&['leave','mt'].includes(bot)){
+        if(!webhookSecretValid(secret,botSecret(bot)))throw problem('Unauthorized webhook',403);
+        if(!Number.isSafeInteger(update.update_id))throw problem('Invalid update');
+        const cb=update.callback_query;let text='';
+        await transaction(async db=>{
+          if(!(await db.query(`INSERT INTO ${bot==='mt'?'hr_telegram_mt_updates':'hr_telegram_updates'}(id) VALUES($1) ON CONFLICT DO NOTHING RETURNING id`,[update.update_id])).rowCount)return;
+          const actor=(await db.query('SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1',[String(cb.from?.id||'')])).rows[0]?.actor||null;
+          text=await musterTap(db,{data:cb.data,actor});
+        });
+        const token=botToken(bot);
+        if(text&&token){const call=(method,body)=>fetch(`https://api.telegram.org/bot${token}/${method}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)}).catch(()=>{});
+          await call('answerCallbackQuery',{callback_query_id:cb.id,text,show_alert:false});
+          /* Decided, or the muster moved on: the buttons go. Not linked / not the approver: they stay for the right person. */
+          if(/^(Approved|Rejected)|moved on|not waiting/.test(text)&&cb.message?.chat?.id&&cb.message.message_id)
+            await call('editMessageReplyMarkup',{chat_id:cb.message.chat.id,message_id:cb.message.message_id,reply_markup:{inline_keyboard:[]}});}
+        return {ok:true};
+      }
       const cmllAddition=bot==='mt'&&cmllHrEnabled()&&Boolean(parseAdditionCallback(update?.callback_query?.data));
       const track=bot===EMPLOYEE_TRACK_BOT;
       if((bot!==ADDITION_BOT&&!cmllAddition&&!track)||!update?.callback_query)return telegramBase.telegramWebhook(secret,update,bot);

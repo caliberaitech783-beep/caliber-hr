@@ -1,7 +1,7 @@
 // Final muster approval (Site HR → RHR) and salary from the approved muster (owner, 29 Nov 2026). Run through dat-import.test.mjs.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createMusterApproval, musterApprovers, musterNotice, musterPeople, waitingFor} from './muster-approval.mjs';
+import {createMusterApproval, musterApprovers, musterMarkup, musterNotice, musterPeople, musterTap, parseMusterCallback, waitingFor} from './muster-approval.mjs';
 import {planMusterSalary} from './payroll.mjs';
 
 const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'};
@@ -32,6 +32,8 @@ function fakeDb({locked = 30, hierarchy = [{label: 'HR Manager', approvers: ['si
   const db = {state, async query(sql, args = []) {
     if (/pg_advisory/.test(sql)) return {rows: []};
     if (/SELECT code FROM hr_records/.test(sql)) return {rows: [{code: 'WCL-MAJRI'}]};
+    if (/SELECT id,name FROM hr_records/.test(sql)) return {rows: args[0] === SITE.id ? [SITE] : []};
+    if (/INSERT INTO hr_audit/.test(sql)) { state.audit.push([args[0], args[1]]); return {rows: []}; }
     if (/joiningHierarchies/.test(sql)) return {rows: [{data: {steps: hierarchy}}]};
     if (/hr_dat_locks/.test(sql)) return {rows: [{n: locked}]};
     if (/FROM hr_dat_final/.test(sql)) return {rows: final};
@@ -43,11 +45,12 @@ function fakeDb({locked = 30, hierarchy = [{label: 'HR Manager', approvers: ['si
     throw new Error('unexpected ' + sql);
   }};
   const muster = createMusterApproval(db, {findSite: async () => SITE, tx: fn => fn(db), audit: async (_db, actor, action) => state.audit.push([actor, action]),
-    notify: async (_db, key, to, message) => state.sent.push({key, to, message})});
+    notify: async (_db, key, to, message, bot, markup) => state.sent.push({key, to, message, bot, markup})});
   // The "Sent to … on Telegram." line is kept apart, so the results below stay short.
   const call = async (actor, route, input) => { const {notice, ...out} = await muster({actor}, route, 'POST', {site: 'Majri OC', month: '2026-11', ...input}, new URLSearchParams());
     state.notices = [...(state.notices || []), notice]; return out; };
-  return {state, call, muster};
+  const tap = (actor, data) => musterTap(db, {data, actor, notify: async (_db, key, to, message, bot, markup) => state.sent.push({key, to, message, bot, markup})});
+  return {state, call, muster, tap};
 }
 
 test('a muster is submitted only when every day of the month is locked, then Site HR and RHR approve in turn', async () => {
@@ -103,4 +106,36 @@ test('a muster notice never goes to the sender, and says so when nobody is left'
   assert.deepEqual(musterNotice({event: 'submitted', site: 'Majri OC', month: '2026-11', people, actor: 'sitehr', row: {status: 'SITE_HR'}, approvers}).to, []);
   assert.deepEqual(musterNotice({event: 'approved', site: 'Majri OC', month: '2026-11', people, actor: 'viratsingh', row: {submitted_by: 'viratsingh', site_hr_by: 'sitehr'}, approvers}).to, ['sitehr']);
   assert.deepEqual(musterNotice({event: 'site-hr-approved', site: 'Majri OC', month: '2026-11', people, actor: 'sitehr', row: {submitted_by: 'x', site_hr_by: 'sitehr'}, approvers}).to, ['viratsingh']);
+});
+
+test('Telegram buttons: only on the waiting notice, and each carries the step it was sent for', async () => {
+  const markup = musterMarkup(SITE.id, '2026-11', 'SITE_HR'), [approve, reject] = markup.inline_keyboard[0];
+  assert.ok(Buffer.byteLength(approve.callback_data) <= 64);
+  assert.deepEqual(parseMusterCallback(approve.callback_data), {approve: true, status: 'SITE_HR', siteId: SITE.id, month: '2026-11'});
+  assert.equal(parseMusterCallback(reject.callback_data).approve, false);
+  for (const bad of ['mu:a:x:' + SITE.id + ':2026-11', 'mu:a:s:not-a-uuid:2026-11', 'mu:a:s:' + SITE.id + ':2026-13', 'ja:x']) assert.equal(parseMusterCallback(bad), null);
+  const {state, call} = fakeDb();
+  await call('hrexec', 'dat/muster/submit');
+  await call('sitehr', 'dat/muster/decide', {decision: 'approve'});
+  await call('viratsingh', 'dat/muster/decide', {decision: 'approve'});
+  assert.deepEqual(state.sent.map(m => [m.bot, m.markup?.inline_keyboard[0][0].callback_data.split(':')[2] || null]), [['leave', 's'], ['leave', 'r'], ['leave', null]]);
+});
+
+test('a tap on Approve / Reject decides as in HR Pulse; a wrong person, an old button or an unlinked account changes nothing', async () => {
+  const {state, call, tap} = fakeDb();
+  await call('hrexec', 'dat/muster/submit');
+  const [siteHrApprove] = musterMarkup(SITE.id, '2026-11', 'SITE_HR').inline_keyboard[0];
+  assert.equal(await tap(null, siteHrApprove.callback_data), 'Connect your HR Pulse login to this bot first.');
+  assert.match(await tap('viratsingh', siteHrApprove.callback_data), /waiting for Site HR/);
+  assert.equal(await tap('sitehr', 'mu:a:s:22222222-2222-4222-8222-222222222222:2026-11'), 'This site was not found.');
+  assert.equal(state.row.status, 'SITE_HR');
+  assert.equal(await tap('sitehr', siteHrApprove.callback_data), 'Approved ✅ – sent to Regional HR.');
+  assert.equal(state.row.status, 'RHR');
+  // The same Site HR button again: the muster has moved on.
+  assert.match(await tap('sitehr', siteHrApprove.callback_data), /already moved on/);
+  const [, rhrReject] = musterMarkup(SITE.id, '2026-11', 'RHR').inline_keyboard[0];
+  assert.equal(await tap('viratsingh', rhrReject.callback_data), 'Rejected ❌ – sent back to the submitter.');
+  assert.deepEqual([state.row.status, state.row.reason], ['REJECTED', 'Rejected on Telegram by viratsingh']);
+  assert.deepEqual(state.sent.at(-1).to, ['hrexec', 'sitehr']);
+  assert.deepEqual(state.audit.slice(-2).map(a => a[1]), ['APPROVE_MUSTER', 'REJECT_MUSTER']);
 });

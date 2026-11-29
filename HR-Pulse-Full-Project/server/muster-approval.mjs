@@ -68,7 +68,7 @@ const view = (row, approvers) => row && {status: row.status, submittedBy: row.su
     event: submitted | site-hr-approved | approved | rejected. Returns {to, role, message}. */
 export function musterNotice({event, site, month, people, actor, row = {}, approvers}) {
   const head = [`📋 FINAL MUSTER · ${site}`, `Month: ${label(month)}`, `Employees: ${people.length} · Paid days: ${people.reduce((t, p) => t + p.paidDays, 0)}`];
-  const open = 'Open HR Pulse › Attendance Management › Final Report to approve or reject.';
+  const open = 'Tap Approve or Reject below, or open HR Pulse › Attendance Management › Final Report (a reason can be written there).';
   const others = list => users(list).filter(notSender(actor));
   if (event === 'submitted' || event === 'site-hr-approved') {
     const toRhr = event === 'site-hr-approved' || row.status === 'RHR';
@@ -82,16 +82,65 @@ export function musterNotice({event, site, month, people, actor, row = {}, appro
 }
 const sentLine = notice => notice.to.length ? `Sent to ${notice.role} on Telegram.` : `No ${notice.role} to tell on Telegram.`;
 
+/* Approve / Reject on Telegram (owner, 29 Nov 2026). The buttons go only with the "waiting for your approval" notice and
+   carry the step they were sent for (s = Site HR, r = Regional HR), so a button of an older step, or of a muster that was
+   rejected and submitted again, is refused. "mu:a:s:<site uuid>:2026-11" is 51 bytes (Telegram allows 64). */
+const STEP_CODE = {SITE_HR: 's', RHR: 'r'};
+export const musterMarkup = (siteId, month, status) => ({inline_keyboard: [[
+  {text: '✅ Approve', callback_data: `mu:a:${STEP_CODE[status]}:${siteId}:${month}`},
+  {text: '❌ Reject', callback_data: `mu:r:${STEP_CODE[status]}:${siteId}:${month}`}]]});
+export function parseMusterCallback(data) {
+  const m = /^mu:([ar]):([sr]):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{4}-(?:0[1-9]|1[0-2]))$/i.exec(String(data || ''));
+  return m && {approve: m[1] === 'a', status: m[2] === 's' ? 'SITE_HR' : 'RHR', siteId: m[3].toLowerCase(), month: m[4]};
+}
+
+const siteCode = async (db, site) => (await db.query("SELECT code FROM hr_records WHERE kind='sites' AND id=$1", [site.id])).rows[0]?.code || '';
+async function approversOf(db, code) {
+  const row = (await db.query("SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1 AND status='ACTIVE'", [code])).rows[0];
+  return musterApprovers(code, row?.data?.steps || []);
+}
+const readRow = async (db, site, month, lock = false) => (await db.query(`SELECT * FROM hr_muster_approvals WHERE site_id=$1 AND month=$2${lock ? ' FOR UPDATE' : ''}`, [site.id, month])).rows[0];
+const auditMuster = (db, actor, action, detail) => db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'attendance',NULL,$3)", [actor, action, detail]);
+
+/** One Site HR / Regional HR decision, from the Final Report or a Telegram button (expect = the step the button was sent for).
+    Runs inside the caller's transaction. Returns {status, notice}. */
+export async function decideMuster(db, {site, month, actor, approve, reason = '', expect = null, audit = auditMuster, notify = queueTelegram}) {
+  const me = String(actor || '').toLowerCase(), row = await readRow(db, site, month, true);
+  const approvers = await approversOf(db, await siteCode(db, site)), waiting = waitingFor(row, approvers), step = row?.status;
+  if (!waiting) fail(`The muster of ${label(month)} is not waiting for approval.`, 409);
+  if (expect && expect !== step) fail(`This muster has already moved on: it is now waiting for ${waiting.step}.`, 409);
+  if (!waiting.actors.includes(me)) fail(`The muster is waiting for ${waiting.step}${row.status === 'RHR' && row.site_hr_by === me ? ' (you gave the Site HR approval)' : ''}.`, 403);
+  if (!approve) await db.query(`UPDATE hr_muster_approvals SET status='REJECTED',rejected_by=$3,rejected_at=now(),reason=$4 WHERE site_id=$1 AND month=$2`, [site.id, month, me, reason]);
+  else if (step === 'SITE_HR') await db.query(`UPDATE hr_muster_approvals SET status='RHR',site_hr_by=$3,site_hr_at=now() WHERE site_id=$1 AND month=$2`, [site.id, month, me]);
+  else await db.query(`UPDATE hr_muster_approvals SET status='APPROVED',rhr_by=$3,rhr_at=now() WHERE site_id=$1 AND month=$2`, [site.id, month, me]);
+  await audit(db, me, approve ? 'APPROVE_MUSTER' : 'REJECT_MUSTER', {site: site.name, month, step: waiting.step, reason, via: expect ? 'telegram' : 'hr pulse'});
+  const status = !approve ? 'REJECTED' : step === 'SITE_HR' ? 'RHR' : 'APPROVED';
+  const event = !approve ? 'rejected' : status === 'RHR' ? 'site-hr-approved' : 'approved';
+  const notice = musterNotice({event, site: site.name, month, people: row.people || [], actor: me, approvers,
+    row: {submitted_by: row.submitted_by, site_hr_by: step === 'SITE_HR' ? me : row.site_hr_by, reason}});
+  if (notice.to.length) await notify(db, `muster:${site.id}:${month}:${event}:${Date.now()}`, notice.to, notice.message, 'leave', status === 'RHR' ? musterMarkup(site.id, month, 'RHR') : null);
+  return {status, notice: sentLine(notice)};
+}
+
+/** A muster button tapped on Telegram. actor = the HR Pulse login of the Telegram account (null when not linked).
+    Returns the short answer shown on the tap. Runs inside the caller's transaction. */
+export async function musterTap(db, {data, actor, notify = queueTelegram}) {
+  const tap = parseMusterCallback(data);
+  if (!tap) return 'Unknown action';
+  if (!actor) return 'Connect your HR Pulse login to this bot first.';
+  const site = (await db.query("SELECT id,name FROM hr_records WHERE kind='sites' AND id=$1", [tap.siteId])).rows[0];
+  if (!site) return 'This site was not found.';
+  try {
+    const out = await decideMuster(db, {site, month: tap.month, actor, approve: tap.approve, expect: tap.status, notify,
+      reason: tap.approve ? '' : `Rejected on Telegram by ${String(actor).toLowerCase()}`});
+    return out.status === 'APPROVED' ? 'Approved ✅ – the muster is final; salary can be generated.' : out.status === 'RHR' ? 'Approved ✅ – sent to Regional HR.' : 'Rejected ❌ – sent back to the submitter.';
+  } catch (error) { return error instanceof Error ? error.message.slice(0, 180) : 'Could not save the decision'; }
+}
+
 /** deps: findSite, tx, audit (dat-import.mjs); notify defaults to the Telegram outbox. */
 export function createMusterApproval(pool, {findSite, tx, audit, notify = queueTelegram}) {
-  const siteCode = async (db, site) => (await db.query("SELECT code FROM hr_records WHERE kind='sites' AND id=$1", [site.id])).rows[0]?.code || '';
-  async function approversOf(db, code) {
-    const row = (await db.query("SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1 AND status='ACTIVE'", [code])).rows[0];
-    return musterApprovers(code, row?.data?.steps || []);
-  }
   const lockedDays = async (db, site, month) => { const [from, to] = monthRange(month);
     return Number((await db.query('SELECT count(*)::int AS n FROM hr_dat_locks WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date', [site.id, from, to])).rows[0]?.n) || 0; };
-  const readRow = async (db, site, month, lock = false) => (await db.query(`SELECT * FROM hr_muster_approvals WHERE site_id=$1 AND month=$2${lock ? ' FOR UPDATE' : ''}`, [site.id, month])).rows[0];
   const monthOf = value => { const month = String(value ?? ''); if (!MONTH.test(month)) fail('Choose the month.'); return month; };
 
   return async function muster(profile, route, method, input, params) {
@@ -146,7 +195,7 @@ export function createMusterApproval(pool, {findSite, tx, audit, notify = queueT
         await audit(db, me, 'SUBMIT_MUSTER', {site: site.name, month, employees: people.length});
         const status = bySiteHr ? 'RHR' : 'SITE_HR';
         const notice = musterNotice({event: 'submitted', site: site.name, month, people, actor: me, row: {status, submitted_by: me, site_hr_by: bySiteHr ? me : null}, approvers});
-        if (notice.to.length) await notify(db, `muster:${site.id}:${month}:submitted:${Date.now()}`, notice.to, notice.message);
+        if (notice.to.length) await notify(db, `muster:${site.id}:${month}:submitted:${Date.now()}`, notice.to, notice.message, 'leave', musterMarkup(site.id, month, status));
         return {status, employees: people.length, notice: sentLine(notice)};
       });
     }
@@ -154,22 +203,7 @@ export function createMusterApproval(pool, {findSite, tx, audit, notify = queueT
       const month = monthOf(input?.month), approve = input?.decision === 'approve', reason = String(input?.reason ?? '').trim().slice(0, 500);
       if (!approve && input?.decision !== 'reject') fail('Choose approve or reject.');
       if (!approve && reason.length < 3) fail('Write why the muster is rejected.');
-      return tx(async db => {
-        const site = await findSite(db, input?.site), row = await readRow(db, site, month, true);
-        const approvers = await approversOf(db, await siteCode(db, site)), waiting = waitingFor(row, approvers), step = row?.status;
-        if (!waiting) fail(`The muster of ${label(month)} is not waiting for approval.`, 409);
-        if (!waiting.actors.includes(me)) fail(`The muster is waiting for ${waiting.step}${row.status === 'RHR' && row.site_hr_by === me ? ' (you gave the Site HR approval)' : ''}.`, 403);
-        if (!approve) await db.query(`UPDATE hr_muster_approvals SET status='REJECTED',rejected_by=$3,rejected_at=now(),reason=$4 WHERE site_id=$1 AND month=$2`, [site.id, month, me, reason]);
-        else if (step === 'SITE_HR') await db.query(`UPDATE hr_muster_approvals SET status='RHR',site_hr_by=$3,site_hr_at=now() WHERE site_id=$1 AND month=$2`, [site.id, month, me]);
-        else await db.query(`UPDATE hr_muster_approvals SET status='APPROVED',rhr_by=$3,rhr_at=now() WHERE site_id=$1 AND month=$2`, [site.id, month, me]);
-        await audit(db, me, approve ? 'APPROVE_MUSTER' : 'REJECT_MUSTER', {site: site.name, month, step: waiting.step, reason});
-        const status = !approve ? 'REJECTED' : step === 'SITE_HR' ? 'RHR' : 'APPROVED';
-        const event = !approve ? 'rejected' : status === 'RHR' ? 'site-hr-approved' : 'approved';
-        const notice = musterNotice({event, site: site.name, month, people: row.people || [], actor: me, approvers,
-          row: {submitted_by: row.submitted_by, site_hr_by: step === 'SITE_HR' ? me : row.site_hr_by, reason}});
-        if (notice.to.length) await notify(db, `muster:${site.id}:${month}:${event}:${Date.now()}`, notice.to, notice.message);
-        return {status, notice: sentLine(notice)};
-      });
+      return tx(async db => decideMuster(db, {site: await findSite(db, input?.site), month, actor: me, approve, reason, audit, notify}));
     }
     fail('Not found', 404);
   };
