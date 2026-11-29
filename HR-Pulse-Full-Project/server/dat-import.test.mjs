@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {canonicalDatBiometricId,cleanPunch,createDatImport,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
 import './dat-rectification.test.mjs'; // run here: the API deploy names its test files
+import './dat-otp-routes.test.mjs'; // Approval Master › Rectification OTP
 
 const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'}, NCL = {id: '22222222-2222-4222-8222-222222222222', name: 'Dudhichua OB East'};
 const DHOPTALA = {id: '33333333-3333-4333-8333-333333333333', name: 'Dhoptala OC (2nd)'};
