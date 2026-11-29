@@ -1,6 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import ManualBiometric,{boxLines,dayCard,isDriverOrOperator,type DatDay} from './ManualBiometric';
+import {otherStaffWorkbook} from './manualBiometricExcel';
 
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
@@ -160,6 +161,20 @@ it('Other Staff shows the Manual Biometric attendance without drivers and operat
  expect(screen.queryByRole('table',{name:'Unknown ID list'})).toBeNull();
  expect(isDriverOrOperator('TYRE HELPER','MAINTENANCE/TIPPER')).toBe(false);
  expect(isDriverOrOperator('DRIVER TRAINER','DRIVER')).toBe(false);
+});
+
+it('exports Other Staff in the same employee-by-date grid shown on screen',async()=>{
+ const workbook=otherStaffWorkbook(register as unknown as import('./ManualBiometric').DatRegister),sheet=workbook.getWorksheet('Attendance')!;
+ expect(sheet.getRow(1).values).toEqual([undefined,'Sr.','Employee ID','Name','WH','2\nMo','3\nTu','4\nWe','P','P short','HD','A','MP','DO','HM','Hours']);
+ expect(sheet.getCell('B2').value).toBe('CMLL1000\nID 1000');
+ expect(sheet.getCell('C2').value).toBe('Sunita Devi\nHR Executive · HR');
+ expect(sheet.getCell('E2').value).toBe('P\n12:01\n08:01 PM\n3 Nov 08:03 AM');
+ expect(sheet.getCell('F2').value).toBe('MP\n09:00 AM In\n—');
+ expect(sheet.getCell('G2').value).toBe('DO');
+ expect(sheet.getCell('O2').value).toBe('12:02');
+ expect(sheet.views[0]).toMatchObject({state:'frozen',xSplit:4,ySplit:1});
+ const bytes=await workbook.xlsx.writeBuffer(),ExcelJS=(await import('exceljs')).default,reopened=new ExcelJS.Workbook();
+ await reopened.xlsx.load(bytes);expect(reopened.getWorksheet('Attendance')?.getCell('E2').value).toBe('P\n12:01\n08:01 PM\n3 Nov 08:03 AM');
 });
 
 it('words the hover card of every status from the day and its WH',()=>{
