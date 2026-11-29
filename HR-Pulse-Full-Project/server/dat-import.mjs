@@ -27,7 +27,7 @@ import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
 import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
 import {trialSite} from './trial-access.mjs';
-import {SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
+import {RECTIFICATION_OTP_DIRECTORS} from './site-staff-routing.mjs';
 
 export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
 export const DAT_PUNCHES = 'hr_dat_punches';
@@ -181,7 +181,7 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   const officeHr = async (db, siteName) => (await hierarchyRecipients(db, 'ohr', {site: trialSite(siteName)?.code || siteName})).map(r => r.actor);
   const notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt');
   // Approval Master › Rectification OTP: the Office HR and Directors saved per site; unsaved sites fall back to the Hierarchy.
-  const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: SITE_STAFF_DIRECTORS, canManage});
+  const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: RECTIFICATION_OTP_DIRECTORS, canManage});
   const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
     otpRoute: otpRoutes.routeFor, notify});
 

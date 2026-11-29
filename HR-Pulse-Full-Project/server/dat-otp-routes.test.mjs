@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cleanUsernames, createOtpRoutes, siteRoute} from './dat-otp-routes.mjs';
 
-const DIRECTORS = [{name: 'Mohit Chadda', username: 'mohitchadda'}, {name: 'Manish Chadda', username: 'manishchadda'}, {name: 'Rahul Chadda', username: 'rahulchadda'}];
+const DIRECTORS = [{name: 'Mohit Chadda', username: 'mohitchadda'}, {name: 'Manish Chadda', username: 'manishchadda'}, {name: 'Rahul Chadda', username: 'rahulchadda'}, {name: 'Rohit', username: 'rectification:7499796975', phone: '7499796975'}];
 
 test('Office HR usernames: comma or space separated, lower case, no duplicates, Pulse characters only', () => {
   assert.deepEqual(cleanUsernames(' SanketDeshkar, damini  damini '), ['sanketdeshkar', 'damini']);
@@ -42,7 +42,7 @@ test('every Rectification site is listed; a head office login sets Office HR and
   const first = await routes.api(site, 'dat/otp-routes', 'GET');
   assert.equal(first.canWrite, false);
   assert.deepEqual(first.rows.map(r => [r.site, r.officeHr, r.directors.length, r.source]), [
-    ['Dhoptala OC', [], 3, 'hierarchy'], ['Majri OC', ['sanketdeshkar'], 3, 'hierarchy'], ['Hindustan Lalpeth OC', [], 3, 'hierarchy']]);
+    ['Dhoptala OC', [], 4, 'hierarchy'], ['Majri OC', ['sanketdeshkar'], 4, 'hierarchy'], ['Hindustan Lalpeth OC', [], 4, 'hierarchy']]);
   await assert.rejects(routes.api(site, 'dat/otp-routes', 'POST', {site: 'Dhoptala OC', officeHr: 'nikhilbisen', directors: ['mohitchadda']}), e => e.status === 403);
   await assert.rejects(routes.api(admin, 'dat/otp-routes', 'POST', {site: 'Dhoptala OC', officeHr: 'nikhilbisen', directors: []}), /Choose at least one Director/);
   await assert.rejects(routes.api(admin, 'dat/otp-routes', 'POST', {site: 'Nowhere', officeHr: 'x', directors: ['mohitchadda']}), e => e.status === 404);
