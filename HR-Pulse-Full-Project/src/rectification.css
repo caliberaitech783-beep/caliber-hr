@@ -30,3 +30,10 @@
 .rect-key{margin-top:12px}
 .rectification .rect-field{display:grid;gap:5px;font-size:12px;color:#7a698b;font-weight:600}
 .rectification .rect-field>span{margin:0;padding:0;font-size:12px;color:inherit}
+/* Biometric Attendance › Final Attendance Roster (FinalAttendanceRoster.tsx, owner 29 Nov 2026): the two parts' state. */
+.final-roster-status{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:0 0 14px}
+.final-roster-status>div{padding:10px 14px;border:1px solid #e4daef;border-radius:10px;background:#fcfbfe}
+.final-roster-status h4{margin:0 0 6px;font-size:14px;color:#29183d}
+.final-roster-status p{margin:4px 0;font-size:13px}
+.final-roster-status span{display:inline-flex;align-items:center;gap:5px}
+.final-roster-status svg{width:14px;height:14px}

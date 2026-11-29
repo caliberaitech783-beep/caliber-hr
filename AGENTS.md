@@ -7,6 +7,17 @@ Set by the owner on 29 November 2026: Attendance Management › Biometric Attend
 - Final Report: biometric with its corrections; approved leave / comp off / OD, the site's PH and office WO (loadHrCalendar) fill a day biometric does not show as worked. Days not locked are shown as they stand, marked not locked.
 - `HR-Pulse-Full-Project/server/dat-rectification.mjs` (tables hr_dat_manual, hr_dat_corrections, hr_dat_locks, hr_dat_final; never in the start-up purge), `src/Rectification.tsx`, `src/manualAttendanceSheet.ts`; `server/dat-rectification.test.mjs` (run through dat-import.test.mjs) and `src/Rectification.test.tsx` check it.
 
+# Final Attendance Roster in HR Pulse: a view, the lock stays in Pulse-II
+
+Set by the owner on 29 November 2026: "mujhe hr me chahiye final attendance roster", then "Option A (sirf view)", with drivers' marks taken from Pulse-II's own Roster 1. Earlier the same day: Roster 1 (drivers / operators) and the salary lock stay in Pulse-II.
+
+- Attendance Management › Biometric Attendance › **Final Attendance Roster**, after Final Report: a site and a month (from November 2026), one line per employee, one mark per day, read only. Nothing here marks final or locks; that is Pulse-II › Masters › Final Attendance Roster, and salary is paid from the roster Pulse-II locks.
+- Drivers and operators: Pulse-II's Roster 1 exactly as Pulse-II has it, live or as locked for salary (trip cards of the days the Directors locked, `?` for a day not locked yet, PH-W, OD, VTC, payable days and OT days). Read by `attendance/mis/final-roster?site=&month=` (`finalRoster` in `server/mis-attendance.mjs`) from Pulse-II's `GET /api/integrations/hr/final-roster` with the user's own grant, under the MIS busy limit, once (no retry). A site outside the login is refused before Pulse-II is asked.
+- Other staff: the Final Report of this page (`attendance/dat/final`, Rectification), for the month up to today; days not locked in Rectification are shown as they stand and said so.
+- A person on Pulse-II's Roster 1 (on a trip card of the site, or a driver / operator) is shown with the drivers only, as Pulse-II counts them for salary; the same person among other staff is left out and counted on the page.
+- When one part cannot be read, the other is still shown with the reason.
+- `src/FinalAttendanceRoster.tsx` is the screen, `src/finalRosterModel.ts` the merge; `src/finalRosterModel.test.ts`, `src/FinalAttendanceRoster.test.tsx` and `server/mis-attendance.test.mjs` check it. Pulse-II's side: caliber-mis `hrRoster1` in `server/routes/final-roster.mjs`.
+
 # DAT file import removed (28 Nov 2026)
 
 The owner asked to "remove all things related to DAT file" before a new Biometric Attendance import is built. Removed:

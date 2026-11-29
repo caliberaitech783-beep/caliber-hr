@@ -15,6 +15,7 @@ import AttendancePolicySettings,{usePolicy} from './AttendancePolicy';
 import HRCalendar from './HRCalendar';
 import ManualBiometric from './ManualBiometric';
 import Rectification from './Rectification';
+import FinalAttendanceRoster from './FinalAttendanceRoster';
 import {LeaveRequests} from './LeaveMaster';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
 import './attendance.css';
@@ -78,7 +79,7 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
  const [policyState]=usePolicy(grant);
  const policy=policyState?.policy;
  const [shiftView,setShiftView]=useState<'duties'|'settings'>('duties');
- const [biometricTab,setBiometricTab]=useState<'manual'|'staff'|'rectify'|'final'>('manual');
+ const [biometricTab,setBiometricTab]=useState<'manual'|'staff'|'rectify'|'final'|'roster'>('manual');
  const [picked,setPicked]=useState(view);
  useEffect(()=>setPicked(view),[view]);
  const current=(attendanceViews.includes(picked)?picked:'Trip card and logbook') as AttendanceView;
@@ -92,8 +93,8 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
    {REGULARIZATION_TABS.map(tab=><button key={tab} type="button" role="tab" aria-selected={current===tab} className={current===tab?'selected':''} onClick={()=>open(tab)}>{TAB_LABEL[tab]||tab}</button>)}
   </div>}
   {current==='Trip card and logbook'&&<MisAttendance grant={grant} policy={policy}/>}
-  {/* Biometric Attendance (owner, 28 Nov 2026): Manual Biometric, imported from each machine's .DAT file. */}
-  {current==='Biometric Attendance'&&<><div className="module-tabs attendance-reg-tabs" role="tablist" aria-label="Biometric Attendance">{([['manual','Manual Biometric'],['staff','Other Staff'],['rectify','Rectification'],['final','Final Report']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={biometricTab===id} className={biometricTab===id?'selected':''} onClick={()=>setBiometricTab(id)}>{label}</button>)}</div>{biometricTab==='rectify'||biometricTab==='final'?<Rectification grant={grant} view={biometricTab}/>:<ManualBiometric grant={grant} otherStaff={biometricTab==='staff'}/>}</>}
+  {/* Biometric Attendance (owner, 28 Nov 2026): Manual Biometric, imported from each machine's .DAT file. Final Attendance Roster (29 Nov 2026): drivers from Pulse-II's Roster 1 with other staff, read only. */}
+  {current==='Biometric Attendance'&&<><div className="module-tabs attendance-reg-tabs" role="tablist" aria-label="Biometric Attendance">{([['manual','Manual Biometric'],['staff','Other Staff'],['rectify','Rectification'],['final','Final Report'],['roster','Final Attendance Roster']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={biometricTab===id} className={biometricTab===id?'selected':''} onClick={()=>setBiometricTab(id)}>{label}</button>)}</div>{biometricTab==='roster'?<FinalAttendanceRoster grant={grant}/>:biometricTab==='rectify'||biometricTab==='final'?<Rectification grant={grant} view={biometricTab}/>:<ManualBiometric grant={grant} otherStaff={biometricTab==='staff'}/>}</>}
   {current==='Late come / early going'&&<PunctualitySummary grant={grant} initialMonth={indiaToday().slice(0,7)}/>}
   {current==='OD (on duty)'&&<LeaveRequests grant={grant} focus="od" odModule={config.outDutyRequests} actor={actor} canApprove={canApprove} notice={notice}/>}
   {current==='Miss punch'&&<AttendanceRegister grant={grant} mode="miss"/>}
