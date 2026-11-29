@@ -39,6 +39,11 @@ function server({officeHr=true,list=people}:{officeHr?:boolean;list?:typeof peop
 }
 const excel=()=>{const book=utils.book_new();utils.book_append_sheet(book,utils.aoa_to_sheet([['MAJRI SITE'],['SL. No','FORM A NO','EMPLOYEE ID',"EMPLOYEE'S NAME",'DESIGNATION',shown,'Present Day'],[1,1,'E1002','Employee B','Supervisor','P',1],[2,2,'E1003','Employee C','Store keeper','P',1]]),'MUSTER');
  return new File([write(book,{type:'array',bookType:'xlsx'})],'manual.xlsx');};
+const rectExcel=()=>{const book=utils.book_new();utils.book_append_sheet(book,utils.aoa_to_sheet([
+ ['Employee ID','Name','Designation','Date','Bio Att','Rectified','Rectification Reason','Manual Att','Remark'],
+ ['E1002','Employee B','Supervisor',shown,'MP','P','Out punch missed','P','Missing punch'],
+ ['E9999','Unknown','Clerk',shown,'MP','P','Wrong employee','P','Missing punch']]),'Data');
+ return new File([write(book,{type:'array',bookType:'xlsx'})],'rectifications.xlsx');};
 
 it("uploads the manual Excel, shows the mismatches, changes the missing punch only with the Directors' OTP, then locks",async()=>{
  const calls=server(),{rerender}=render(<Rectification grant={grant} view="rectify"/>);
@@ -58,10 +63,15 @@ it("uploads the manual Excel, shows the mismatches, changes the missing punch on
  expect(within(table).getByText("Directors' OTP")).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Export Excel'}));
  expect(downloadExcel).toHaveBeenCalledWith(expect.stringMatching(/^rectification-majri-oc-.*\.xlsx$/),
-  ['Employee ID','Name','Designation','Date','Bio Att','Manual Att','Remark'],[
-   {'Employee ID':'E1002',Name:'Employee B',Designation:'Supervisor',Date:shown,'Bio Att':'MP','Manual Att':'P',Remark:'Missing punch'}]);
+  ['Employee ID','Name','Designation','Date','Bio Att','Rectified','Rectification Reason','Manual Att','Remark'],[
+   {'Employee ID':'E1002',Name:'Employee B',Designation:'Supervisor',Date:shown,'Bio Att':'MP',Rectified:'','Rectification Reason':'','Manual Att':'P',Remark:'Missing punch'}]);
  await waitFor(()=>expect(screen.getByRole('button',{name:'Export Excel'})).toBeEnabled());
  const otpTable=screen.getByRole('table',{name:"Changes for Directors' OTP"});
+ fireEvent.change(screen.getByLabelText('Rectification Excel file'),{target:{files:[rectExcel()]}});
+ expect(await screen.findByText(/1 valid case selected for Directors' OTP; 1 invalid row not selected/)).toBeTruthy();
+ expect(screen.getByText(/E9999 — case is no longer editable/)).toBeTruthy();
+ await waitFor(()=>expect(within(otpTable).getByLabelText(`Select Employee B ${shown}`)).toBeChecked());
+ fireEvent.click(screen.getByRole('button',{name:'Clear'}));
  fireEvent.click(screen.getByRole('button',{name:'Save All'}));
  expect(await screen.findByText(/All editable cases are selected/)).toBeTruthy();
  expect(within(otpTable).getByLabelText(`Select Employee B ${shown}`)).toBeChecked();

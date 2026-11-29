@@ -1,11 +1,12 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Download,KeyRound,Lock,RefreshCw,Save,Search,TriangleAlert,Upload} from 'lucide-react';
+import {Download,FileUp,KeyRound,Lock,RefreshCw,Save,Search,TriangleAlert,Upload} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {downloadExcel,excelAccept} from './excelFiles';
 import {readManualExcel} from './manualAttendanceSheet';
 import './manual-biometric.css';
 import './rectification.css';
-import RectificationOtp,{type Approval} from './RectificationOtp';
+import RectificationOtp,{type Approval,type ImportedRectification} from './RectificationOtp';
+import {readRectificationExcel,RECTIFICATION_COLUMNS} from './rectificationExcel';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
    Rectification: the manual attendance Excel against Other Staff. MP, HD, DO or HM in biometric with P in the Excel can be
@@ -62,7 +63,8 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const [data,setData]=useState<RectData|null>(null),[busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[message,setMessage]=useState('');
  const [filter,setFilter]=useState('editable'),[search,setSearch]=useState(''),[shown,setShown]=useState(PAGE);
  const [confirm,setConfirm]=useState(false),[saveAllSignal,setSaveAllSignal]=useState(0);
- const input=useRef<HTMLInputElement>(null),live=useRef(true);
+ const [imported,setImported]=useState<{id:number;rows:ImportedRectification[]}|undefined>(),[importErrors,setImportErrors]=useState<string[]>([]);
+ const input=useRef<HTMLInputElement>(null),rectificationInput=useRef<HTMLInputElement>(null),live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  async function load(){
   setBusy(b=>b||'load');
@@ -97,10 +99,19 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  async function exportExcel(){
   setBusy('export');setProblem('');
   try{await downloadExcel(`rectification-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,
-   ['Employee ID','Name','Designation','Date','Bio Att','Manual Att','Remark'],rows.map(({p,d})=>({
-    'Employee ID':p.code,Name:p.name,Designation:p.designation||'—',Date:show(d.date),'Bio Att':bioLabel(d),'Manual Att':d.manual||'—',Remark:d.remark||'—'})));}
+   RECTIFICATION_COLUMNS,rows.map(({p,d})=>({
+    'Employee ID':p.code,Name:p.name,Designation:p.designation||'—',Date:show(d.date),'Bio Att':bioLabel(d),Rectified:'','Rectification Reason':'','Manual Att':d.manual||'—',Remark:d.remark||'—'})));}
   catch(e){setProblem((e as Error).message);}finally{setBusy('');}
  }
+ async function importRectifications(list:FileList|null){const file=list?.[0];if(!file||!data)return;setBusy('import');setProblem('');setMessage('');setImportErrors([]);
+  try{const lines=await readRectificationExcel(file),editable=new Map(all.filter(r=>r.d.kind==='editable').map(r=>[`${r.p.code.toUpperCase()}|${r.d.date}`,r]));
+   const valid:ImportedRectification[]=[],errors:string[]=[],seen=new Set<string>();
+   for(const line of lines){const k=`${line.employeeId.toUpperCase()}|${line.date}`,found=editable.get(k);
+    let error='';if(!line.date)error='invalid Date';else if(seen.has(k))error='duplicate employee and date';else if(!found)error='case is no longer editable';else if(line.bio!==found.d.bio)error=`Bio Att changed (current ${found.d.bio})`;else if(line.rectified!=='P')error='Rectified must be P';else if(line.reason.trim().length<3)error='Rectification Reason must have at least 3 characters';
+    if(error)errors.push(`Row ${line.row}: ${line.employeeId||'missing Employee ID'} — ${error}.`);else{const current=found!;seen.add(k);valid.push({code:current.p.code,date:current.d.date,bio:current.d.bio,reason:line.reason.trim()});}}
+   setImportErrors(errors);if(valid.length)setImported({id:Date.now(),rows:valid});
+   setMessage(`${file.name}: ${n(valid.length)} valid case${valid.length===1?'':'s'} selected for Directors' OTP${errors.length?`; ${n(errors.length)} invalid row${errors.length===1?'':'s'} not selected`:''}.`);
+  }catch(e){setProblem((e as Error).message);}finally{setBusy('');if(rectificationInput.current)rectificationInput.current.value='';}}
  return <>
   <div className="attendance-filters rect-filters">{filters}
    <div className="rect-field"><span>Manual attendance (Excel)</span><button type="button" className="rect-upload" disabled={!ready||Boolean(busy)||anyLocked} title={anyLocked?'These dates have locked attendance':undefined} onClick={()=>input.current?.click()}>
@@ -119,8 +130,11 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
     <label>Show<select aria-label="Show" value={filter} onChange={e=>{setFilter(e.target.value);setShown(PAGE);}}>{FILTERS.map(([id,label])=><option key={id} value={id}>{label} ({n(counts[id])})</option>)}</select></label>
     <label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>{setSearch(e.target.value);setShown(PAGE);}}/></label>
     <button type="button" disabled={!rows.length||Boolean(busy)} onClick={()=>void exportExcel()}><Download/>{busy==='export'?'Preparing…':'Export Excel'}</button>
+    <button type="button" disabled={Boolean(busy)||!data.approval?.canRequest} onClick={()=>rectificationInput.current?.click()}><FileUp/>{busy==='import'?'Reading…':'Import Rectification Excel'}</button>
+    <input ref={rectificationInput} type="file" hidden accept={excelAccept} aria-label="Rectification Excel file" onChange={e=>void importRectifications(e.target.files)}/>
    </div>
-   <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} onApplied={async text=>{setMessage(text);await load();}}/>
+   {importErrors.length>0&&<div className="roster-warn rect-import-preview" role="alert"><b>{n(importErrors.length)} imported row{importErrors.length===1?'':'s'} need correction:</b><ul>{importErrors.slice(0,10).map(e=><li key={e}>{e}</li>)}</ul>{importErrors.length>10&&<p>And {n(importErrors.length-10)} more. Correct the Excel and import it again.</p>}</div>}
+   <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} imported={imported} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
    <div className="attendance-table"><table className="rect-table" aria-label="Bio vs manual attendance">
     <thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Date</th><th className="rect-centre">Bio Att</th><th className="rect-centre">Manual Att</th><th>Remark</th></tr></thead>
     <tbody>{rows.length?rows.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
