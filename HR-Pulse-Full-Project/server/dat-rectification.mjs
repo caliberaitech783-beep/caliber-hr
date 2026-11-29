@@ -27,6 +27,17 @@ const dmy = day => day.split('-').reverse().join('-');
 const dayAfter = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
 const datesOf = (from, to) => { const out = []; for (let d = from; d <= to; d = dayAfter(d, 1)) out.push(d); return out; };
 
+/** A workbook is called the wrong site only when Employee Master gives a clear answer. A few people can have moved
+ * sites or remain on an old sheet, so do not guess from one line: another site must hold at least 70% of all matched
+ * employee IDs and more IDs than the selected site. */
+export function manualSiteMismatch(selectedSiteId, counts) {
+  const lines = (Array.isArray(counts) ? counts : []).map(row => ({id: String(row.site_id || ''), name: clean(row.site_name, 200), count: Number(row.matches) || 0})).filter(row => row.id && row.count > 0);
+  const selected = lines.find(row => row.id === String(selectedSiteId))?.count || 0;
+  const other = lines.filter(row => row.id !== String(selectedSiteId)).sort((a, b) => b.count - a.count)[0];
+  const matched = lines.reduce((sum, row) => sum + row.count, 0);
+  return other && other.count >= 3 && other.count > selected && other.count / matched >= 0.7 ? other : null;
+}
+
 /** What a mark of the manual Excel says. */
 const LEAVE = new Set(['PL', 'CL', 'SL', 'EL', 'ML', 'L', 'LWP', 'WO', 'W/O', 'WOF', 'OFF', 'H', 'PH', 'HO', 'CO', 'C/O', 'OD', 'VTC']);
 export function manualKind(mark) {
@@ -214,6 +225,17 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   const readLocks = async (db, site, from, to) => (await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,locked_by,locked_at
     FROM hr_dat_locks WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date ORDER BY day`, [site.id, from, to])).rows.map(r => ({day: r.day, by: r.locked_by, at: r.locked_at}));
   const manualRows = rows => rows.map(r => ({empId: r.emp_id, aForm: r.a_form, name: r.name, designation: r.designation, day: r.day, mark: r.mark}));
+  async function checkManualSite(db, selected, rows) {
+    const ids = [...new Set(rows.map(row => employeeNumber(row.empId)).filter(Boolean))];
+    if (!ids.length) return;
+    const counts = (await db.query(`WITH uploaded(number) AS (SELECT DISTINCT unnest($1::text[])), matches AS (
+      SELECT uploaded.number,e.site_id,e.site_name FROM uploaded JOIN hr_employee_master_register e
+       ON hr_employee_number(e.data->>'employeeId')=uploaded.number
+    ) SELECT site_id,max(site_name) AS site_name,count(DISTINCT number)::int AS matches
+      FROM matches GROUP BY site_id`, [ids])).rows;
+    const wrong = manualSiteMismatch(selected.id, counts);
+    if (wrong) fail(`Wrong site selected. This file belongs to ${wrong.name}, but ${selected.name} is selected.`, 409);
+  }
 
   /** What does not change with an upload or an edit: the punches, Employee Master and the HR calendar. */
   async function readSources(site, from, to, manual) {
@@ -265,6 +287,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         const site = await findSite(db, input?.site); await holdSite(db, site);
         const locks = await readLocks(db, site, from, to);
         if (locks.length) fail(`Attendance of ${dmy(locks[0].day)}${locks.length > 1 ? ` and ${locks.length - 1} more day${locks.length > 2 ? 's' : ''}` : ''} is locked. Choose dates that are not locked.`, 409);
+        await checkManualSite(db, site, rows);
         await db.query('DELETE FROM hr_dat_manual WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date', [site.id, from, to]);
         await db.query(`INSERT INTO hr_dat_manual(site_id,emp_id,a_form,name,designation,day,mark,file_name,uploaded_by)
           SELECT $1,x.e,x.f,x.n,x.g,x.d::date,x.m,$8,$9 FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[]) AS x(e,f,n,g,d,m)`,

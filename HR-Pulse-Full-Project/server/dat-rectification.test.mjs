@@ -1,6 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalTotals, manualKind, otpMessage, splitMessage} from './dat-rectification.mjs';
+import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, splitMessage} from './dat-rectification.mjs';
+
+test('a manual attendance workbook clearly belonging to another site is rejected', () => {
+  const counts = [{site_id: 'majri', site_name: 'Majri OC', matches: 518}, {site_id: 'dhoptala', site_name: 'Dhoptala OC (2nd)', matches: 2}];
+  assert.deepEqual(manualSiteMismatch('dhoptala', counts), {id: 'majri', name: 'Majri OC', count: 518});
+  assert.equal(manualSiteMismatch('majri', counts), null);
+  assert.equal(manualSiteMismatch('dhoptala', [{site_id: 'majri', site_name: 'Majri OC', matches: 2}]), null, 'two transferred or stale lines do not identify a workbook');
+  assert.equal(manualSiteMismatch('dhoptala', [{site_id: 'majri', site_name: 'Majri OC', matches: 6}, {site_id: 'sasti', site_name: 'Sasti OC', matches: 5}]), null, 'a mixed workbook is not guessed to be one site');
+});
 
 test('only a missing punch with a manual P can be edited', () => {
   assert.deepEqual(compareDay({status: 'P', punches: 2, mark: 'P'}), {kind: 'ok', remark: '', final: 'P'});
