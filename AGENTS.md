@@ -16,6 +16,14 @@ The owner asked to "remove all things related to DAT file" before a new Biometri
 - The server routes `punches/import`, `punches/import/check`, `manual-biometric*` (import, read, saved days, corrections), `server/manual-attendance-corrections.mjs`, `server/mis-biometric-punches.mjs`, and the manual read path of `loadRegister` / `loadSiteRegister` (`loadWorkingHoursRules`, A-Form matching).
 - Kept: the tables `hr_manual_biometric_punches`, `hr_manual_biometric_ii_punches`, `hr_manual_biometric_days`, `hr_manual_biometric_ii_days` and `hr_manual_attendance_corrections` with their data (nothing reads them now; drop them only on the owner's word), and the working-hours rule engine below (`pairByKey`, `usualInHours`, the `ruled` branch of `buildRegister`) with its tests, for the new import to use. No live read passes `workingHoursSite` any more, so the policy's "Working-hours rules" sites have no effect until a new import does.
 
+# One attendance duty can use different biometric machines
+
+Owner, 29 November 2026: at a site with multiple biometric machines, a person's IN on one machine and OUT on another are one attendance cycle. The machine user IDs may differ, provided both are linked to the same Employee Master employee.
+
+- Attendance roster reads every machine assigned to the selected site, resolves each `device_serial + biometric_id` link to `employee_id`, and then orders and pairs the combined punches for that employee. Do not group a linked duty by machine or biometric ID.
+- Keep the machine and machine ID on every punch for audit. Machines from another site are not included.
+- `HR-Pulse-Full-Project/server/attendance-register.mjs` holds the site merge; `server/site-register.test.mjs` checks cross-machine, different-ID IN / OUT.
+
 # Manual Biometric: working-hours rules, switched on site by site
 
 Set by the owner on 28 November 2026 (plan "Accurate Attendance from Biometric DAT Files", Gauri Pauni OB 2nd, 1 to 20 Nov): the DAT pairing put a day-shift person's evening Out with the next morning's In, so correct days showed A or MP. Chosen: the same rules for every site, switched on one site at a time from HR policy › attendance ("Working-hours rules: Manual Biometric sites switched on"), Gauri Pauni first. A site not on the list, drivers, operators, exempt roles and unlinked IDs keep the old calculation exactly.
