@@ -297,3 +297,34 @@ test('a payslip finalized by hand tells only its employee; an employee without a
   assert.equal(await notifyPayslips(db, 'hrexec', {site: null, month: '2026-11', slips: [{employeeId: 'e1', slip}]}), 'Sent on Telegram to 1 of 1 employee.');
   assert.deepEqual(sent, ['payroll']);
 });
+
+test('payslips Excel: one row per finalized payslip with every earning and deduction, a total row, account masked', async () => {
+  const {payroll, payslipExcel} = await import('./payroll.mjs');
+  const muster = {siteId: SITE.id, siteName: SITE.name};
+  const slip = (name, code, net, extra = {}) => ({employee: {name, code, designation: 'Clerk', bank: {name: 'SBI', accountNo: '30123456789', ifsc: 'SBIN0001', branch: 'Majri'}},
+    month: '2026-11', structureMonth: '2026-01', paidDays: 26, days: 30, earnings: {basic: 26000, hra: 1000, ...extra}, deductions: {pf: 1800, pt: 200}, gross: 27000 + (extra.bonus || 0), withheld: 2000, net});
+  const periods = [
+    {employee_id: 'e1', code: 'CMPL1', name: 'Asha', version: 3, inputs: {muster}, slip: slip('Asha', 'CMPL1', 25000)},
+    {employee_id: 'e2', code: 'CMPL2', name: 'Bala', version: 2, inputs: {muster}, slip: null},
+    {employee_id: 'e3', code: 'CMPL3', name: 'Chetan', version: 4, inputs: {muster}, slip: slip('Chetan', 'CMPL3', 25500, {bonus: 500})}];
+  const audit = [];
+  const db = {async query(sql, args = []) {
+    if (/FROM hr_muster_approvals a JOIN hr_records s/.test(sql)) return {rows: [{status: 'APPROVED', id: SITE.id, name: SITE.name}]};
+    if (/FROM hr_payroll_period p/.test(sql)) return {rows: periods};
+    if (/INSERT INTO hr_audit/.test(sql)) { audit.push(sql.match(/'([A-Z_]+)'/)[1]); return {rows: []}; }
+    throw new Error('unexpected ' + sql);
+  }};
+  const profile = {actor: 'payroll', permissions: {hrDesktopAccess: ['Payroll Management']}};
+  const out = await payroll(db, profile, 'GET', new URLSearchParams({payslipsExcel: '1', site: SITE.id, month: '2026-11'}), {});
+  assert.equal(out.fileName, 'Payslips-Majri-OC-2026-11.xlsx');
+  assert.equal(out.payslips, 2);
+  assert.deepEqual(out.columns, ['Sr. No.', 'Employee ID', 'Name', 'Designation', 'Site', 'Month', 'Bank', 'Branch', 'Account no', 'IFSC', 'Paid days', 'Days in month',
+    'Basic salary', 'House rent allowance', 'Bonus', 'Gross pay', 'Employee PF', 'Professional tax', 'Total deductions', 'Net pay']);
+  assert.deepEqual(out.rows.map(r => [r['Employee ID'], r['Account no'], r.Bonus, r['Net pay']]), [['CMPL1', 'XXXXXXX6789', 0, 25000], ['CMPL3', 'XXXXXXX6789', 500, 25500], ['', '', 500, 50500]]);
+  assert.equal(out.rows.at(-1).Name, 'Total');
+  assert.equal(out.rows.at(-1)['Gross pay'], 54500);
+  assert.ok(!JSON.stringify(out.rows).includes('30123456789'));
+  assert.deepEqual(audit, ['DOWNLOAD_MUSTER_PAYSLIPS_EXCEL']);
+  // Every row has a value for every column.
+  for (const row of payslipExcel([periods[0].slip], 'Majri OC', '2026-11').rows) assert.deepEqual(Object.keys(row).sort(), payslipExcel([periods[0].slip], 'Majri OC', '2026-11').columns.slice().sort());
+});

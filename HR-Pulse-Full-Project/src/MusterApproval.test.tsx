@@ -105,3 +105,30 @@ it('Preview shows one payslip as it will be finalized, with the typed deductions
   fireEvent.click(screen.getByRole('button',{name:'Finalize 1 payslip'}));
   expect(await screen.findByText(/1 payslip finalized\. Sent on Telegram to 1 of 1 employee and Site HR and Regional HR\./)).toBeInTheDocument();
 });
+
+it('downloads an Excel of every finalized payslip, with the columns and rows the server built', async()=>{
+  const excel=await import('./excelFiles');
+  const spy=vi.spyOn(excel,'downloadExcel').mockResolvedValue(undefined);
+  const row={siteId:'s1',site:'Majri OC',month:'2026-11',status:'APPROVED',submittedBy:'x',siteHrBy:'sitehr',rhrBy:'viratsingh',approvedAt:'',people:2,
+    generatedBy:'payroll',generatedAt:'',generated:{generated:2,unchanged:0,held:0,finalized:0}};
+  const columns=['Employee ID','Net pay'],rows=[{'Employee ID':'CMPL1','Net pay':25000}];
+  query.mockImplementation(async(_g,path)=>String(path).includes('payslipsExcel=1')?{fileName:'Payslips-Majri-OC-2026-11.xlsx',payslips:1,columns,rows}:[row]);
+  render(<MusterSalary grant="g"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Download payslips (Excel)'}));
+  await waitFor(()=>expect(spy).toHaveBeenCalledWith('Payslips-Majri-OC-2026-11.xlsx',columns,rows));
+  expect(query).toHaveBeenCalledWith('g','payroll?payslipsExcel=1&site=s1&month=2026-11','GET',undefined,120_000);
+  spy.mockRestore();
+});
+
+it('the payslips workbook opens with one row per payslip, numbers as numbers, the total row and the masked account', async()=>{
+  const {excelBuffer}=await import('./excelFiles');
+  // @ts-expect-error: plain JavaScript server module
+  const {payslipExcel}=await import('../server/payroll.mjs');
+  const slip=(name:string,code:string,net:number)=>({employee:{name,code,designation:'Clerk',bank:{name:'SBI',accountNo:'30123456789',ifsc:'SBIN0001',branch:'Majri'}},
+    month:'2026-11',structureMonth:'2026-01',paidDays:26,days:30,earnings:{basic:26000},deductions:{pf:1800},gross:26000,withheld:1800,net});
+  const {columns,rows}=payslipExcel([slip('Asha','CMPL1',24200),slip('Chetan','CMPL3',24200)],'Majri OC','2026-11');
+  const {read,utils}=await import('xlsx');
+  const sheet=read(new Uint8Array(await excelBuffer(columns,rows)),{type:'array'});
+  const back=utils.sheet_to_json<Record<string,unknown>>(sheet.Sheets[sheet.SheetNames[0]]);
+  expect(back.map(r=>[r['Employee ID']??'',r.Name,r['Account no']??'',r['Net pay']])).toEqual([['CMPL1','Asha','XXXXXXX6789',24200],['CMPL3','Chetan','XXXXXXX6789',24200],['','Total','',48400]]);
+});
