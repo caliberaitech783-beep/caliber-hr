@@ -205,3 +205,10 @@ it('marks a P with an extra punch, and an MP box says what is missing (owner, 29
  expect(boxLines(of({status:'MP',punches,box:['08:19 PM In','No Out after']}))).toEqual(['08:19 PM In','No Out after']);
  expect(boxLines(of({status:'MP',punches}))).toEqual(['06:55 AM Out','08:19 PM In']);
 });
+
+it('says wrong key on a P made from Out → Out (owner, 29 Nov 2026)',()=>{
+ const wrong=dayCard(day('2026-11-03',{status:'P',tone:'green',marked:true,wrongKey:'Out',minutes:711,duties:[{in:'',out:'',inTime:'06:45 AM',outTime:'06:36 PM',minutes:711}],
+  calc:['3 Nov 06:45 AM → 06:36 PM = 11:51 (wrong key: Out → Out, first punch taken as In)','= 11:51, WH 12 → P']}) as unknown as DatDay,12);
+ expect(wrong.rows).toEqual([['In','06:45 AM'],['Out','06:36 PM']]);
+ expect(wrong.reason).toBe('Present: worked at least WH − 1 h. Marked: wrong key (Out → Out), first punch taken as In');
+});
