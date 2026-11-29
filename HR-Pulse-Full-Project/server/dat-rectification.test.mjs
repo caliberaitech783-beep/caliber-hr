@@ -1,16 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, cleanManual, compareDay, finalCode, finalTotals, manualKind} from './dat-rectification.mjs';
+import {buildRectification, cleanManual, compareDay, editId, finalCode, finalTotals, manualKind} from './dat-rectification.mjs';
 
-test('only a missing punch with a manual P can be edited', () => {
+test('MP, HD, DO or HM with a manual P can be edited to P*; nothing else', () => {
   assert.deepEqual(compareDay({status: 'P', punches: 2, mark: 'P'}), {kind: 'ok', remark: '', final: 'P'});
-  assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P'}), {kind: 'missing', remark: 'Missing punch', final: 'MP'});
-  assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P', edit: {remark: 'Out not pressed'}}), {kind: 'corrected', remark: 'Out not pressed', final: 'P*'});
+  assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P'}), {kind: 'editable', remark: 'Missing punch', final: 'MP'});
+  assert.deepEqual(compareDay({status: 'HD', punches: 2, mark: 'P'}), {kind: 'editable', remark: 'Half day in bio', final: 'HD'});
+  assert.deepEqual(compareDay({status: 'DO', punches: 0, mark: 'P'}), {kind: 'editable', remark: 'Device outage', final: 'DO'});
+  assert.deepEqual(compareDay({status: 'HM', punches: 2, mark: 'p'}), {kind: 'editable', remark: 'Working hours missing', final: 'HM'});
+  for (const status of ['MP', 'HD', 'DO', 'HM'])
+    assert.deepEqual(compareDay({status, punches: 1, mark: 'P', edit: {remark: 'Out not pressed'}}), {kind: 'corrected', remark: 'Out not pressed', final: 'P*'}, status);
   assert.deepEqual(compareDay({status: 'A', punches: 0, mark: 'P'}), {kind: 'none', remark: 'Marked red, no edit', final: 'A'});
-  // A correction never changes anything but MP + manual P.
-  for (const [status, mark] of [['A', 'P'], ['DO', 'P'], ['HD', 'P'], ['HM', 'P'], ['MP', 'A'], ['MP', ''], ['MP', 'HD'], ['P', 'A']]) {
+  // Manual A (and anything but P), short hours, no punch: never edited.
+  for (const [status, mark] of [['A', 'P'], ['MP', 'A'], ['DO', 'A'], ['HM', 'A'], ['HD', 'A'], ['MP', ''], ['MP', 'HD'], ['DO', 'HD'], ['P', 'A']]) {
     const day = compareDay({status, punches: 1, mark, edit: {remark: 'x'}});
-    assert.ok(!['missing', 'corrected'].includes(day.kind), status + mark);
+    assert.ok(!['editable', 'corrected'].includes(day.kind), status + mark);
     assert.equal(day.final, status);
   }
   assert.equal(compareDay({status: 'A', punches: 0, mark: 'A'}).kind, 'ok');
@@ -36,17 +40,23 @@ test('the Excel is matched by employee number; drivers are left out; an Excel li
     mark('CMPL77', D[0], 'P', {designation: 'DUMPER OPERATOR'}), mark('CMPL88', D[0], 'P')];
   const people = buildRectification({register, manual, edits: [], locked: new Set(), master: new Map([['88', {code: 'CMPL88', name: 'X', designation: 'DRIVER', department: ''}]])});
   assert.deepEqual(people.map(p => p.code), ['CMPL1408', 'CMPL1207']);
-  assert.deepEqual(people[0].days.map(d => [d.bio, d.kind, d.editable]), [['A', 'none', false], ['DO', 'none', false]]);
-  assert.deepEqual(people[1].days.map(d => [d.kind, d.editable, d.final]), [['missing', true, 'MP'], ['ok', false, 'P']]);
+  // No punch of CMPL1408: A where the site has punches (no edit), DO where it has none (editable with manual P).
+  assert.deepEqual(people[0].days.map(d => [d.bio, d.kind, d.editable]), [['A', 'none', false], ['DO', 'editable', true]]);
+  assert.deepEqual(people.map(p => p.editId), ['E:1408', 'E:1207']);
+  assert.deepEqual(people[1].days.map(d => [d.kind, d.editable, d.final]), [['editable', true, 'MP'], ['ok', false, 'P']]);
+  // An edit saved before editId (by biometric ID) still counts; a new one is kept by employee number.
   const edited = buildRectification({register, manual, edits: [{biometricId: '1207', day: D[0], remark: 'ok', by: 'hr'}], locked: new Set([D[0]])}).find(p => p.code === 'CMPL1207').days[0];
   assert.deepEqual([edited.kind, edited.final, edited.editable, edited.correctedBy], ['corrected', 'P*', false, 'hr']);
+  const both = buildRectification({register, manual, edits: [{biometricId: 'E:1207', day: D[0], remark: 'a', by: 'hr'}, {biometricId: 'E:1408', day: D[1], remark: 'b', by: 'hr'}], locked: new Set()});
+  assert.deepEqual(both.filter(p => p.code !== 'CMPL88').map(p => p.days.map(d => d.final)), [['A', 'P*'], ['P*', 'P']]);
+  assert.equal(editId({empId: 'cmll-0042'}), 'E:42');
 });
 
 test('an NCL site is matched by A-Form No. when the employee number does not match', () => {
   const ncl = {...register, people: [{...register.people[0], biometricId: '9', code: 'CMPL1207'}]};
   const people = buildRectification({register: ncl, manual: [mark('T-5', D[0], 'P', {aForm: '9'})], edits: [], locked: new Set(), aForm: true});
   assert.equal(people.length, 1);
-  assert.equal(people[0].days[0].kind, 'missing');
+  assert.equal(people[0].days[0].kind, 'editable');
 });
 
 test('the uploaded marks are cleaned: dates outside the range and repeated IDs are left out', () => {

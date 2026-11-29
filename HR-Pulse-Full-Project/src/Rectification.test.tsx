@@ -12,7 +12,7 @@ const grant='a'.repeat(43);
 const month=new Date(Date.now()+330*60_000).toISOString().slice(0,8),D=month+'01',shown=D.split('-').reverse().join('-');
 const day=(extra:object)=>({date:D,bio:'P',tone:'',minutes:480,calc:[],punches:[],manual:'P',kind:'ok',remark:'',editable:false,locked:false,correctedBy:'',final:'P',...extra});
 const person=(key:string,name:string,designation:string,extra:object)=>({key,biometricId:key,code:'E'+key,name,designation,department:'',inExcel:true,days:[day(extra)]});
-const people=[person('1001','Employee A','Operator clerk',{}),person('1002','Employee B','Supervisor',{bio:'MP',kind:'missing',remark:'Missing punch',editable:true,final:'MP',punches:['09:00 AM In']}),
+const people=[person('1001','Employee A','Operator clerk',{}),person('1002','Employee B','Supervisor',{bio:'MP',kind:'editable',remark:'Missing punch',editable:true,final:'MP',punches:['09:00 AM In']}),
  person('1003','Employee C','Store keeper',{bio:'A',kind:'none',remark:'Marked red, no edit',final:'A'})];
 
 function server(){
@@ -36,7 +36,7 @@ function server(){
 const excel=()=>{const book=utils.book_new();utils.book_append_sheet(book,utils.aoa_to_sheet([['MAJRI SITE'],['SL. No','FORM A NO','EMPLOYEE ID',"EMPLOYEE'S NAME",'DESIGNATION',shown,'Present Day'],[1,1,'E1002','Employee B','Supervisor','P',1],[2,2,'E1003','Employee C','Store keeper','P',1]]),'MUSTER');
  return new File([write(book,{type:'array',bookType:'xlsx'})],'manual.xlsx');};
 
-it('uploads the manual Excel, shows the mismatches, edits only the missing punch, then locks',async()=>{
+it('uploads the manual Excel, shows the mismatches, edits only the editable day, then locks',async()=>{
  const calls=server(),{rerender}=render(<Rectification grant={grant} view="rectify"/>);
  fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
  expect(await screen.findByText(/Upload the manual attendance Excel of Majri OC/)).toBeTruthy();
@@ -62,7 +62,7 @@ it('uploads the manual Excel, shows the mismatches, edits only the missing punch
  fireEvent.change(within(table).getByLabelText('Correction remark'),{target:{value:'Out not pressed'}});
  fireEvent.click(save);
  expect(await within(table).findByText('P*')).toBeTruthy();
- expect(calls.find(c=>c.url.endsWith('rectification/edit'))!.body).toEqual({site:'Majri OC',biometricId:'1002',date:D,to:'P',remark:'Out not pressed'});
+ expect(calls.find(c=>c.url.endsWith('rectification/edit'))!.body).toEqual({site:'Majri OC',key:'1002',date:D,from:expect.any(String),to:expect.any(String),set:'P',remark:'Out not pressed'});
  fireEvent.click(screen.getByRole('button',{name:'Lock attendance'}));
  expect(calls.some(c=>c.url.endsWith('rectification/lock'))).toBe(false);
  fireEvent.click(screen.getByRole('button',{name:'Yes, lock attendance'}));

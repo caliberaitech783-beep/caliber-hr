@@ -1,12 +1,12 @@
 /* Rectification and Final Report (owner, 29 Nov 2026): Attendance Management › Biometric Attendance, beside Other Staff.
    HR uploads the site's manual attendance Excel; it is compared day by day with Other Staff (the DAT attendance without
-   drivers and operators). Only a day that is MP in biometric and P in the Excel can be changed, to P, with a remark
-   (shown P*). A day without a punch, short hours, a half day, a device outage: no edit. "Lock attendance" keeps the
+   drivers and operators). A day that is MP, HD, DO or HM in biometric and P in the Excel can be changed to P, with a
+   remark (shown P*) (owner, 29 Nov 2026; the Excel has only P and A). A manual A, a day without a punch, short hours: no edit. "Lock attendance" keeps the
    final status of every person and day; a locked day is never calculated, edited or uploaded again.
 
    GET  attendance/dat/rectification?site=&from=&to=                     → the comparison, person by person, day by day
    POST attendance/dat/rectification/manual {site,from,to,fileName,people} → keeps the Excel marks of those dates (replaces them)
-   POST attendance/dat/rectification/edit {site,biometricId,date,to:'P'|'MP',remark}
+   POST attendance/dat/rectification/edit {site,key,date,from,to,set:'P'|'undo',remark} (from/to: the dates on screen)
    POST attendance/dat/rectification/lock {site,from,to}
    GET  attendance/dat/final?site=&from=&to=                             → the final report: locked days as locked, others as they stand */
 import {isDriverOrOperator} from './attendance-policy.mjs';
@@ -31,12 +31,15 @@ export function manualKind(mark) {
   return LEAVE.has(m) ? 'leave' : 'other';
 }
 
-/** One day: biometric status against the Excel mark. Only MP with a manual P is editable.
-    kind: ok | missing (MP, editable) | corrected (P*) | none (no punch, red) | mismatch (other difference, no edit). */
+/** Biometric statuses that a manual P can change to P*, with the remark of the day before it is changed. */
+export const EDITABLE = {MP: 'Missing punch', HD: 'Half day in bio', DO: 'Device outage', HM: 'Working hours missing'};
+
+/** One day: biometric status against the Excel mark. MP, HD, DO or HM with a manual P is editable.
+    kind: ok | editable (MP/HD/DO/HM + manual P) | corrected (P*) | none (no punch, red) | mismatch (other difference, no edit). */
 export function compareDay({status, punches = 0, mark = '', edit = null}) {
   const manual = manualKind(mark), came = manual === 'present' || manual === 'half';
   const says = String(mark || '').toUpperCase();
-  if (status === 'MP' && manual === 'present') return edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'missing', remark: 'Missing punch', final: 'MP'};
+  if (EDITABLE[status] && manual === 'present') return edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'editable', remark: EDITABLE[status], final: status};
   if (manual === 'blank') return ['P', 'HD', 'MP', 'HM'].includes(status) ? {kind: 'mismatch', remark: 'Not in manual attendance, no edit', final: status} : {kind: 'ok', remark: '', final: status};
   if (status === 'MP') return {kind: 'mismatch', remark: `Missing punch, manual ${says}, no edit`, final: 'MP'};
   if (status === 'P') return manual === 'present' ? {kind: 'ok', remark: '', final: 'P'} : {kind: 'mismatch', remark: `Present in bio, manual ${says}, no edit`, final: 'P'};
@@ -66,7 +69,8 @@ export function finalTotals(codes) {
 
 /**
  * Other Staff (register, from datRegister) against the Excel marks.
- * manual: [{empId,aForm,name,designation,day,mark}]; edits: [{biometricId,day,remark,by,at}]; locked: Set of days;
+ * manual: [{empId,aForm,name,designation,day,mark}]; edits: [{biometricId,day,remark,by,at}] (biometricId: editId, or the
+ * biometric ID of an edit saved before editId); locked: Set of days;
  * master: Map employee number → {code,name,designation,department} for Excel lines with no punch;
  * calendar: Map employee number → Map day → H / L / CO / OD / WO. aForm: the site's machines use A-Form numbers (NCL).
  */
@@ -85,6 +89,7 @@ export function buildRectification({register, manual, edits, locked, master = ne
   const editOf = new Map(edits.map(e => [e.biometricId + '|' + e.day, e]));
   const siteDays = new Set(register.machines.flatMap(m => m.days));
   const used = new Set(), people = [];
+  const editFor = (biometricId, line, date) => (biometricId && editOf.get(biometricId + '|' + date)) || (line && editOf.get(editId(line) + '|' + date)) || null;
   const dayRow = (date, bio, line, number, edit) => {
     const mark = line?.marks.get(date) || '', isLocked = locked.has(date), held = calendar.get(number)?.get(date) || '';
     // Biometric Exception Master: the day is Present with no punch asked, so it is never a mismatch and never edited.
@@ -93,7 +98,7 @@ export function buildRectification({register, manual, edits, locked, master = ne
       kind: 'ok', remark: 'Biometric exception: present, no punch needed', editable: false, locked: isLocked, correctedBy: '', exception: true, final: CALENDAR[held] || 'P'};
     const result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
     return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
-      kind: result.kind, remark: result.remark, editable: !isLocked && (result.kind === 'missing' || result.kind === 'corrected'), locked: isLocked,
+      kind: result.kind, remark: result.remark, editable: !isLocked && (result.kind === 'editable' || result.kind === 'corrected'), locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
   };
   for (const p of register.people) {
@@ -102,8 +107,8 @@ export function buildRectification({register, manual, edits, locked, master = ne
     // A driver's or operator's Excel line is used up here too, so that it is not listed as "no punch".
     if (line) used.add(line.empId);
     if (isDriverOrOperator(p.designation, p.department)) continue;
-    people.push({key: p.biometricId, biometricId: p.biometricId, code: p.code, name: p.name, designation: p.designation, department: p.department, inExcel: Boolean(line),
-      days: p.days.map(d => dayRow(d.date, d, line, number, editOf.get(p.biometricId + '|' + d.date)))});
+    people.push({key: p.biometricId, biometricId: p.biometricId, editId: line ? editId(line) : '', code: p.code, name: p.name, designation: p.designation, department: p.department, inExcel: Boolean(line),
+      days: p.days.map(d => dayRow(d.date, d, line, number, editFor(p.biometricId, line, d.date)))});
   }
   // In the Excel with no punch in these dates: listed with biometric missing (device outage when no machine of the site has a punch).
   for (const line of lines.values()) {
@@ -111,12 +116,15 @@ export function buildRectification({register, manual, edits, locked, master = ne
     const number = employeeNumber(line.empId), found = number ? master.get(number) : undefined;
     const designation = found?.designation || line.designation, department = found?.department || '';
     if (isDriverOrOperator(designation, department) || isDriverOrOperator(line.designation)) continue;
-    people.push({key: 'X:' + line.empId, biometricId: '', code: found?.code || line.empId, name: found?.name || line.name, designation, department, inExcel: true,
-      days: register.dates.map(date => dayRow(date, {status: siteDays.has(date) ? 'A' : 'DO', punches: [], calc: ['No punch of this person in these dates']}, line, number, null))});
+    people.push({key: 'X:' + line.empId, biometricId: '', editId: editId(line), code: found?.code || line.empId, name: found?.name || line.name, designation, department, inExcel: true,
+      days: register.dates.map(date => dayRow(date, {status: siteDays.has(date) ? 'A' : 'DO', punches: [], calc: ['No punch of this person in these dates']}, line, number, editFor('', line, date)))});
   }
   people.sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
   return people;
 }
+/** An edit is kept by the Excel line's employee number: the same whatever dates are shown, and also for a person with no
+    punch in those dates (a device outage), who has no biometric ID there. */
+export const editId = line => 'E:' + (employeeNumber(line.empId) || plain(line.empId));
 /** "CMPL123" names an Employee ID for certain; a bare "123" at an NCL site may be the A-Form No. */
 const employeeNumberCode = id => /^(CMPL|CMLL)/i.test(String(id).trim());
 
@@ -199,23 +207,28 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       });
     }
     if (route === 'dat/rectification/edit' && method === 'POST') {
-      const date = input?.date, biometricId = clean(input?.biometricId, 24), target = input?.to, remark = clean(input?.remark, 200);
-      if (!validDay(date) || !biometricId) fail('Choose the employee and the date.');
-      if (!['P', 'MP'].includes(target)) fail('A missing punch can be changed to P only.');
+      const date = input?.date, key = clean(input?.key, 80), target = input?.set, remark = clean(input?.remark, 200);
+      // The dates on screen: a person's line (and a device outage day) depends on them, so the day is checked as it was shown.
+      const from = validDay(input?.from) ? input.from : date, to = validDay(input?.to) ? input.to : date;
+      if (!validDay(date) || !key) fail('Choose the employee and the date.');
+      if (!['P', 'undo'].includes(target)) fail('The day can be changed to P only.');
       if (target === 'P' && remark.length < 3) fail('Write a remark for the correction.');
+      range(from, to);
+      if (date < from || date > to) fail('Choose a date inside the dates shown.');
       const site = await findSite(pool, input?.site);
-      const register = await datRegister(pool, site, date, date);
+      const register = await datRegister(pool, site, from, to);
       return tx(async db => {
         await holdSite(db, site);
         if ((await readLocks(db, site, date, date)).length) fail(`Attendance of ${dmy(date)} is locked.`, 409);
-        const people = build({register, aForm: usesAForm(site.name)}, await readManual(db, site, date, date), [], []);
-        const day = people.find(p => p.biometricId === biometricId)?.days[0];
-        if (day?.kind !== 'missing') fail('Only a day with a missing punch in biometric and P in the manual attendance can be edited.', 409);
-        if (target === 'P') await db.query(`INSERT INTO hr_dat_corrections(site_id,biometric_id,day,remark,edited_by) VALUES($1,$2,$3::date,$4,$5)
-          ON CONFLICT(site_id,biometric_id,day) DO UPDATE SET remark=EXCLUDED.remark,edited_by=EXCLUDED.edited_by,edited_at=now()`, [site.id, biometricId, date, remark, profile.actor]);
-        else await db.query('DELETE FROM hr_dat_corrections WHERE site_id=$1 AND biometric_id=$2 AND day=$3::date', [site.id, biometricId, date]);
-        await audit(db, profile.actor, target === 'P' ? 'CORRECT_MISSING_PUNCH' : 'UNDO_MISSING_PUNCH_CORRECTION', {site: site.name, biometricId, date, remark});
-        return {biometricId, date, to: target, remark: target === 'P' ? remark : ''};
+        const people = build({register, aForm: usesAForm(site.name)}, await readManual(db, site, from, to), [], []);
+        const person = people.find(p => p.key === key), day = person?.days.find(d => d.date === date);
+        if (day?.kind !== 'editable' || !person.editId) fail('Only a day that is MP, HD, DO or HM in biometric and P in the manual attendance can be edited.', 409);
+        // An edit saved before editId is kept by biometric ID: replaced or undone together with the new one.
+        await db.query('DELETE FROM hr_dat_corrections WHERE site_id=$1 AND day=$2::date AND biometric_id = ANY($3::text[])', [site.id, date, [person.editId, person.biometricId].filter(Boolean)]);
+        if (target === 'P') await db.query('INSERT INTO hr_dat_corrections(site_id,biometric_id,day,remark,edited_by) VALUES($1,$2,$3::date,$4,$5)',
+          [site.id, person.editId, date, remark, profile.actor]);
+        await audit(db, profile.actor, target === 'P' ? 'CORRECT_BIO_ATTENDANCE' : 'UNDO_BIO_ATTENDANCE_CORRECTION', {site: site.name, key, code: person.code, date, bio: day.bio, remark});
+        return {key, date, set: target, bio: day.bio, remark: target === 'P' ? remark : ''};
       });
     }
     if (route === 'dat/rectification/lock' && method === 'POST') {
