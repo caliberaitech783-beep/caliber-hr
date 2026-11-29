@@ -1,5 +1,6 @@
 import {hrAsset} from './hr-paths';
 import {qrMatrix,qrPath} from './qr';
+import {amount,monthName,rupeesInWords,showCode,slipQrText} from '../server/payslip-text.mjs';
 
 type Amounts=Record<string,number>;
 export type AttendanceDay={date:string;code:string};
@@ -9,15 +10,10 @@ export type EmployerCost={pf:number;esic:number;gratuity:number;ctc:number};
 export type YearToDate={from:string;to:string;months:number;gross:number;net:number;pf:number;esic:number;pt:number;tds:number};
 export type PayslipData={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number;month:string;
   employee:{name:string;code:string;site?:string;designation?:string;department?:string};rates?:Amounts;hours?:number;attendance?:Attendance|null;issuedAt?:string;
-  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string};
+  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string;signature?:string};
 
-/** 10 characters as two groups of five: 7KQ2M-9XD4P. */
-export const showCode=(code:string)=>code.slice(0,5)+'-'+code.slice(5);
-/** What a phone shows when the payslip's QR is scanned: plain text, so no website is needed to read it. */
-export function qrText(slip:PayslipData){
-  return ['Caliber Mining & Logistics Ltd. payslip','Ref '+slip.ref,slip.employee.code+' · '+slip.employee.name,
-    monthName(slip.month)+' · Net pay ₹'+amount(slip.net),'Code '+showCode(slip.verifyCode||''),'Verify: Caliber HR › Payroll › Verify a payslip'].join('\n');
-}
+/** What a phone shows when the payslip's QR is scanned (shared with the PDF). */
+export const qrText=(slip:PayslipData)=>slipQrText(slip);
 function SlipQr({slip}:{slip:PayslipData}){
   const {modules}=qrMatrix(qrText(slip)),view=modules.length+8;
   return <svg className="slip-qr" viewBox={`0 0 ${view} ${view}`} role="img" aria-label={'Verification QR for '+slip.ref} shapeRendering="crispEdges">
@@ -30,23 +26,9 @@ const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['
 const TONE:Record<string,string>={P:'p','P*':'p',HD:'hd',L:'leave',CO:'leave',OD:'leave',PH:'off',WO:'off',A:'a',MP:'a'};
 const LEGEND:[string,string,string][]=[['present','p','P present'],['half','hd','HD half day'],['leave','leave','L / CO / OD'],['ph','off','PH holiday'],['wo','off','WO weekly off'],['absent','a','A absent'],['check','check','DO / HM to check'],['notLocked','none','Not locked']];
 
-const amount=(n:number)=>n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+export {monthName,rupeesInWords,showCode};
 const rupees=(n:number)=>n.toLocaleString('en-IN',{maximumFractionDigits:0});
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
-export const monthName=(month:string)=>MONTHS[Number(month.slice(5))-1]+' '+month.slice(0,4);
-
-const ONES=['','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
-const TENS=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
-const two=(n:number)=>n<20?ONES[n]:TENS[Math.floor(n/10)]+(n%10?'-'+ONES[n%10]:'');
-const three=(n:number)=>[n>=100?ONES[Math.floor(n/100)]+' hundred':'',n%100?two(n%100):''].filter(Boolean).join(' ');
-/** Indian numbering: crore, lakh, thousand. "Rupees twenty-two thousand two hundred twenty only". */
-export function rupeesInWords(value:number){
-  const whole=Math.floor(value),paise=Math.round((value-whole)*100);
-  const parts:[number,string][]=[[Math.floor(whole/10000000),'crore'],[Math.floor(whole/100000)%100,'lakh'],[Math.floor(whole/1000)%100,'thousand']];
-  const words=[...parts.filter(([n])=>n).map(([n,unit])=>(n>=100?three(n):two(n))+' '+unit),three(whole%1000)].filter(Boolean).join(' ')||'zero';
-  const text='Rupees '+words+(paise?' and '+two(paise)+' paise':'')+' only';
-  return text;
-}
 
 export function AttendanceStrip({attendance}:{attendance:Attendance}){
   const legend=LEGEND.filter(([key])=>attendance.counts[key]);
@@ -127,7 +109,8 @@ export default function Payslip({slip}:{slip:PayslipData}){
     </section>}
     <footer className="slip-sec slip-foot">
       <div>Computer-generated payslip; no signature required.<br/>Ref {ref}{slip.issuedAt?' · Issued '+new Date(slip.issuedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''}
-        {slip.verifyCode&&<><br/>Verification code <b>{showCode(slip.verifyCode)}</b>. Scan the QR; Caliber HR confirms it under Payroll › Verify a payslip.</>}</div>
+        {slip.verifyCode&&<><br/>Verification code <b>{showCode(slip.verifyCode)}</b>. Scan the QR; Caliber HR confirms it under Payroll › Verify a payslip.</>}
+        {slip.signature&&<><br/><span className="slip-signed">Digitally signed by Caliber HR (HR Pulse) · signature {slip.signature.slice(0,16).toUpperCase()}</span></>}</div>
       {slip.verifyCode&&slip.ref&&<div className="slip-qr-box"><SlipQr slip={slip}/><small>Scan to verify</small></div>}
     </footer>
   </article>;

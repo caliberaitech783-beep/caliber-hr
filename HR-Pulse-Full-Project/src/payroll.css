@@ -82,6 +82,8 @@
 .slip-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 11px; color: #77707f; line-height: 1.6; }
 .slip-foot b { color: var(--cal-deep); letter-spacing: 1px; }
 .slip-qr-box { flex: none; text-align: center; }
+.slip-signed { color: var(--cal-green); font-weight: 700; }
+.payroll-send { margin: 12px 0; padding: 10px 12px; border: 1px solid #e4d9ef; border-radius: 8px; }
 .slip-qr { display: block; width: 112px; height: 112px; border: 1px solid var(--cal-line); border-radius: 6px; }
 .slip-qr-box small { color: var(--cal-purple); margin-top: 3px; }
 .payroll-verify { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; }

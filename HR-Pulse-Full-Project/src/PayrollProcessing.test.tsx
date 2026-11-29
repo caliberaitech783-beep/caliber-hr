@@ -1,6 +1,6 @@
 import {render,screen,fireEvent,waitFor} from '@testing-library/react';
 import {it,expect,vi} from 'vitest';
-import PayrollProcessing,{VerifySlip} from './PayrollProcessing';
+import PayrollProcessing,{SendSlips,VerifySlip} from './PayrollProcessing';
 import {api} from './api';
 
 vi.mock('./api',()=>({api:vi.fn(),downloadBlob:vi.fn()}));
@@ -40,5 +40,35 @@ it('verifies a payslip by the reference and code beside its QR',async()=>{
   expect(query).toHaveBeenCalledWith('grant','payroll?verify=PSL%2F2026-11%2FCMLL00000&code=7KQ2M-9XD4P');
   fireEvent.click(screen.getByRole('button',{name:'Verify'}));
   expect(await screen.findByText(/Not genuine/)).toBeInTheDocument();
+});
+
+it('shows whether the digital signature matches',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  query.mockResolvedValueOnce({valid:true,ref:'PSL/2026-11/CMLL00000',name:'Sample Employee',code:'CMLL00000',month:'2026-11',paidDays:28,gross:24100,net:22220,signature:'changed'});
+  render(<VerifySlip grant="grant"/>);
+  fireEvent.change(screen.getByLabelText('Payslip reference'),{target:{value:'PSL/2026-11/CMLL00000'}});
+  fireEvent.change(screen.getByLabelText('Verification code'),{target:{value:'7KQ2M9XD4P'}});
+  fireEvent.click(screen.getByRole('button',{name:'Verify'}));
+  expect(await screen.findByText(/digital signature does not match/)).toBeInTheDocument();
+});
+
+it('sends a site\'s payslips to Site HR after confirming, and names those without a PAN',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  query.mockImplementation(async(_grant,path,method)=>{
+    if(path==='payroll?sites=1')return [{id:'s1',name:'Majri OC'},{id:'s2',name:'Sasti OB'}];
+    if(method==='POST')return {site:'Sasti OB',month:'2026-11',sent:11,parts:2,to:['sitehr1'],noPan:['CMLL3 Person 3']};
+    throw new Error(path);
+  });
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  render(<SendSlips grant="grant" month="2026-11"/>);
+  const site=await screen.findByLabelText('Site');
+  await waitFor(()=>expect(site).toHaveValue('s1'));
+  fireEvent.change(site,{target:{value:'s2'}});
+  fireEvent.click(screen.getByRole('button',{name:'Send to Site HR'}));
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Sasti OB for November 2026'));
+  expect(await screen.findByText(/Queued 11 payslips of Sasti OB in 2 Telegram messages to sitehr1\. Not sent, no valid PAN \(1\): CMLL3 Person 3/)).toBeInTheDocument();
+  expect(query).toHaveBeenCalledWith('grant','payroll','POST',{action:'sendSlips',site:'s2',month:'2026-11'});
 });
 

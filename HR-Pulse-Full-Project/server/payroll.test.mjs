@@ -1,6 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attendanceDays,calculatePayroll,employerCost,maskAccount,maskPan,payroll,readAttendance,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate} from './payroll.mjs';
+import {attendanceDays,calculatePayroll,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate} from './payroll.mjs';
+
+const KEY='k'.repeat(40);
+const issued={ref:'PSL/2026-11/CMLL00000',verifyCode:'7KQ2M9XD4P',month:'2026-11',paidDays:28,days:30,gross:24100,withheld:1880,net:22220,issuedAt:'2026-11-29T05:12:00Z',
+  employee:{code:'CMLL00000',name:'Sample Employee'},earnings:{basic:14000,hra:5600},deductions:{pf:1680,pt:200}};
+test('digital signature: HMAC of what the slip pays, any change shows, no key means unsigned',()=>{
+  const signature=signSlip(issued,KEY);
+  assert.match(signature,/^[0-9a-f]{64}$/);
+  assert.equal(signSlip({...issued,earnings:{hra:5600,basic:14000}},KEY),signature,'key order does not matter');
+  assert.equal(checkSignature({...issued,signature},KEY),'valid');
+  assert.equal(checkSignature({...issued,net:32220,signature},KEY),'changed');
+  assert.equal(checkSignature({...issued,employee:{code:'CMLL00000',name:'Other Person'},signature},KEY),'changed');
+  assert.equal(checkSignature({...issued,signature},'x'.repeat(40)),'changed','another key does not verify');
+  assert.equal(checkSignature(issued,KEY),'unsigned');
+  assert.equal(checkSignature({...issued,signature},''),'unchecked');
+  assert.equal(signSlip(issued,'short'),null,'a key under 32 characters is not used');
+});
+test('send to Site HR: PAN-locked PDFs to the site HR Manager in messages of ten; no PAN is not sent',async()=>{
+  const slips=Array.from({length:12},(_,i)=>({slip:{...issued,ref:'PSL/2026-11/CMLL'+i,employee:{code:'CMLL'+i,name:'Person '+i}},pan:i===3?'':'pqrst5678z'}));
+  const queued=[],audits=[];
+  const db={query:async(sql,params)=>{
+    if(sql.includes("kind='sites'"))return {rows:params[0]==='s1'?[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'}]:[]};
+    if(sql.includes('joiningHierarchies'))return {rows:[{data:{steps:[{label:'HR Manager',approvers:['SiteHR1',' sitehr1 ']},{label:'Project Manager',approvers:['pm']}]}}]};
+    if(sql.includes('FROM hr_payroll_period'))return {rows:slips};
+    if(sql.includes('INSERT INTO hr_telegram_files'))return {rows:[{id:queued.length}]};
+    if(sql.includes('INSERT INTO hr_telegram_outbox')){queued.push({key:params[0],actor:params[1],message:params[2],bot:params[3],files:JSON.parse(params[5]||'[]')});return {rows:[]};}
+    if(sql.includes('hr_audit')){audits.push(params);return {rows:[]};}
+    throw new Error('unexpected '+sql);
+  }};
+  const profile={actor:'payroll.head',name:'Payroll Head',permissions:{hrDesktopAccess:['Payroll Management']}};
+  const out=await payroll(db,profile,'POST',new URLSearchParams(),{action:'sendSlips',site:'s1',month:'2026-11'});
+  assert.deepEqual({...out,noPan:out.noPan},{site:'Majri OC',month:'2026-11',sent:11,parts:2,to:['sitehr1'],noPan:['CMLL3 Person 3']});
+  assert.equal(queued.length,2);
+  assert.deepEqual(queued.map(q=>[q.actor,q.bot,q.files.length]),[['sitehr1','mt',10],['sitehr1','mt',1]]);
+  assert.match(queued[0].message,/Majri OC · November 2026 \(part 1 of 2\)/);
+  assert.match(queued[0].message,/Not sent, no valid PAN in the joining record \(1\): CMLL3 Person 3/);
+  assert.doesNotMatch(queued[1].message,/Not sent/);
+  assert.doesNotMatch(queued.map(q=>q.message).join(),/PQRST5678Z/i,'the PAN is never in the message');
+  assert.equal(audits.length,1);
+  await assert.rejects(payroll(db,profile,'POST',new URLSearchParams(),{action:'sendSlips',site:'s2',month:'2026-11'}),{status:403});
+  await assert.rejects(payroll(db,profile,'POST',new URLSearchParams(),{action:'sendSlips',site:'s1',month:'2026-13'}),/payroll month/);
+});
 
 test('payslip verification: random 10-character code, checked by reference and code within the login sites',async()=>{
   const codes=new Set(Array.from({length:200},verificationCode));
@@ -14,7 +55,7 @@ test('payslip verification: random 10-character code, checked by reference and c
   const profile={permissions:{hrDesktopAccess:['Payroll Management']}};
   const verify=(ref,code)=>payroll(db,profile,'GET',new URLSearchParams({verify:ref,code}),{}).catch(e=>({error:e.message}));
   const ok=await verify('psl/2026-11/cmll00000','7kq2m-9xd4p');
-  assert.deepEqual(ok,{valid:true,ref:'PSL/2026-11/CMLL00000',name:'Sample Employee',code:'CMLL00000',month:'2026-11',paidDays:28,gross:24100,net:22220,issuedAt:'2026-11-29T05:12:00Z'});
+  assert.deepEqual(ok,{valid:true,ref:'PSL/2026-11/CMLL00000',name:'Sample Employee',code:'CMLL00000',month:'2026-11',paidDays:28,gross:24100,net:22220,issuedAt:'2026-11-29T05:12:00Z',signature:'unsigned'});
   const q=asked.find(a=>a.sql.includes('hr_payroll_period'));
   assert.match(q.sql,/data->>'siteId'=ANY\(\$1\)/);
   assert.deepEqual(q.params.slice(1),['2026-11','7KQ2M9XD4P']);

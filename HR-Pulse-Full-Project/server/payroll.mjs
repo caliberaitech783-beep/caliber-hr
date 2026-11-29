@@ -1,5 +1,9 @@
-import {randomInt} from 'node:crypto';
+import {createHmac,randomInt,timingSafeEqual} from 'node:crypto';
 import {siteIds} from './scope.mjs';
+import {payslipPdf} from './payslip-pdf.mjs';
+import {monthName} from './payslip-text.mjs';
+import {SITE_HR_LABEL} from './site-staff-routing.mjs';
+import {queueTelegram} from './telegram.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 const groups = {
@@ -123,6 +127,66 @@ const CODE_LETTERS='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const slipRef=(month,code)=>'PSL/'+month+'/'+code;
 export const verificationCode=()=>Array.from({length:10},()=>CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join('');
 const cleanCode=value=>String(value??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+/**
+ * HR Pulse's digital signature of a payslip: HMAC-SHA256 with the server's PAYSLIP_SIGNING_KEY over what the slip pays
+ * and to whom. A slip changed after it was issued (in the database or on paper) no longer matches. Not a Class 3 DSC.
+ */
+const SIGNED=['ref','verifyCode','month','paidDays','days','gross','withheld','net','issuedAt'];
+export function signedText(slip){
+  const sorted=o=>Object.fromEntries(Object.keys(o||{}).sort().map(k=>[k,o[k]]));
+  return JSON.stringify({...Object.fromEntries(SIGNED.map(k=>[k,slip[k]??null])),employee:{code:slip.employee?.code,name:slip.employee?.name},
+    earnings:sorted(slip.earnings),deductions:sorted(slip.deductions)});
+}
+const signingKey=()=>String(process.env.PAYSLIP_SIGNING_KEY||'');
+export const signSlip=(slip,key=signingKey())=>key.length>=32?createHmac('sha256',key).update(signedText(slip)).digest('hex'):null;
+/** valid | changed | unsigned (issued without a signature) | unchecked (this server has no signing key). */
+export function checkSignature(slip,key=signingKey()){
+  if(!slip.signature) return 'unsigned';
+  const expected=signSlip(slip,key);
+  if(!expected) return 'unchecked';
+  const a=Buffer.from(expected,'hex'),b=Buffer.from(String(slip.signature),'hex');
+  return a.length===b.length&&timingSafeEqual(a,b)?'valid':'changed';
+}
+const validPan=value=>{const v=String(value??'').trim().toUpperCase();return /^[A-Z]{5}\d{4}[A-Z]$/.test(v)?v:'';};
+const pdfName=slip=>`Payslip-${slip.employee.code}-${slip.month}.pdf`;
+
+/**
+ * Payroll › Payslip generation › Send to Site HR (owner, 29 Nov 2026): every finalized payslip of a site and month as
+ * a PDF locked by the employee's PAN, to the site's HR Manager (Approval Master › Hierarchy) on the CALIBER HR bot,
+ * to forward to each employee. A payslip whose employee has no valid PAN is not sent and is named in the answer.
+ */
+export const SLIPS_PER_MESSAGE=10;
+async function sendSlips(db,profile,scope,input){
+  const siteId=String(input.site??''), month=String(input.month??'');
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw fail('Choose the payroll month.');
+  const site=(await db.query(`SELECT id,code,name FROM hr_records WHERE kind='sites' AND id::text=$1 AND ($2::text[] IS NULL OR id::text=ANY($2))`,[siteId,scope])).rows[0];
+  if(!site) throw fail('Choose a site of your login.',403);
+  const steps=(await db.query(`SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1`,[site.code])).rows[0]?.data?.steps||[];
+  const siteHr=[...new Set((steps.find(s=>s.label===SITE_HR_LABEL)?.approvers||[]).map(a=>String(a).trim().toLowerCase()).filter(Boolean))];
+  if(!siteHr.length) throw fail(`Set the HR Manager (Site HR) for ${site.name} in Approval Master › Hierarchy first.`,409);
+  const rows=(await db.query(`SELECT p.slip,e.data->'officeData'->>'PAN No.' AS pan FROM hr_payroll_period p JOIN hr_records e ON e.id=p.employee_id
+    WHERE e.kind='employees' AND e.data->>'siteId'=$1 AND p.month=$2 AND p.slip IS NOT NULL ORDER BY e.name,e.code`,[String(site.id),month])).rows;
+  if(!rows.length) throw fail(`No payslip of ${site.name} is finalized for ${monthName(month)}.`,409);
+  const files=[],noPan=[];
+  for(const r of rows){
+    const pan=validPan(r.pan);
+    if(!pan){noPan.push(r.slip.employee.code+' '+r.slip.employee.name);continue;}
+    files.push({name:pdfName(r.slip),mime:'application/pdf',data:payslipPdf(r.slip,{password:pan})});
+  }
+  const parts=Math.ceil(files.length/SLIPS_PER_MESSAGE), batch=Date.now();
+  for(let i=0;i<parts;i++){
+    const chunk=files.slice(i*SLIPS_PER_MESSAGE,(i+1)*SLIPS_PER_MESSAGE);
+    const message=[`🧾 Payslips · ${site.name} · ${monthName(month)}${parts>1?` (part ${i+1} of ${parts})`:''}`,'',
+      `${chunk.length} payslip PDF${chunk.length>1?'s':''} attached. Each opens with that employee's PAN number in capital letters (for example ABCPX1234K).`,
+      'Please forward each PDF to its employee. Do not share the PAN in the same message.',
+      ...(i===0&&noPan.length?['',`Not sent, no valid PAN in the joining record (${noPan.length}): ${noPan.slice(0,20).join(', ')}${noPan.length>20?' …':''}`]:[]),
+      '',`Sent by ${profile.name||profile.actor} from HR Pulse › Payroll.`].join('\n');
+    await queueTelegram(db,`payslips:${site.id}:${month}:${batch}:${i}`,siteHr,message,'mt',null,chunk);
+  }
+  await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'SEND_PAYSLIPS','payroll',$2,$3)",[profile.actor,String(site.id),{month,site:site.name,sent:files.length,noPan:noPan.length,to:siteHr}]);
+  return {site:site.name,month,sent:files.length,parts,to:siteHr,noPan};
+}
+
 /** Payroll › Verify a payslip: the reference and code from the QR; answers the slip's name, month and amounts when they match. */
 async function verifySlip(db,scope,ref,code){
   const match=/^PSL\/(\d{4}-(0[1-9]|1[0-2]))\/(.{1,40})$/.exec(String(ref??'').trim().toUpperCase()), wanted=cleanCode(code);
@@ -132,7 +196,7 @@ async function verifySlip(db,scope,ref,code){
   const slip=rows.map(r=>r.slip).find(s=>slipRef(s.month,s.employee.code).toUpperCase()===match[0]);
   if(!slip) return {valid:false};
   return {valid:true,ref:slipRef(slip.month,slip.employee.code),name:slip.employee.name,code:slip.employee.code,month:slip.month,
-    paidDays:slip.paidDays,gross:slip.gross,net:slip.net,issuedAt:slip.issuedAt??null};
+    paidDays:slip.paidDays,gross:slip.gross,net:slip.net,issuedAt:slip.issuedAt??null,signature:checkSignature(slip)};
 }
 
 const scoped="kind='employees' AND ($1::text[] IS NULL OR data->>'siteId'=ANY($1))";
@@ -142,6 +206,8 @@ export async function payroll(db,profile,method,params,input) {
   const scope=await siteIds(db,profile);
   const employeeId=params.get('employee'), month=params.get('month');
   if(method==='GET'&&params.has('verify')) return verifySlip(db,scope,params.get('verify'),params.get('code'));
+  if(method==='POST'&&input?.action==='sendSlips') return sendSlips(db,profile,scope,input);
+  if(method==='GET'&&params.has('sites')) return (await db.query(`SELECT id,name FROM hr_records WHERE kind='sites' AND ($1::text[] IS NULL OR id::text=ANY($1)) ORDER BY name`,[scope])).rows;
   if(method==='GET'&&!employeeId) {
     return (await db.query(`SELECT id,code,name FROM hr_records WHERE ${scoped}
       AND (status IN ('ACTIVE','APPROVED','INACTIVE') OR EXISTS
@@ -164,6 +230,12 @@ export async function payroll(db,profile,method,params,input) {
   const exit=(await db.query('SELECT month FROM hr_payroll_period WHERE employee_id=$1 AND settlement IS NOT NULL',[employeeId])).rows[0];
   const inputs=period?.inputs??{};
   const preview=structure?calculatePayroll(structure.amounts,inputs,month):null;
+  if(method==='GET'&&params.has('pdf')){
+    if(!period?.slip) throw fail('Finalize this payroll first.',409);
+    const pan=validPan(employee.office?.['PAN No.']);
+    if(!pan) throw fail(`${employee.name} has no valid PAN in the joining record, so the payslip PDF cannot be locked. Add the PAN under Update Existing Employee.`,409);
+    return {name:pdfName(period.slip),data:payslipPdf(period.slip,{password:pan}).toString('base64')};
+  }
   if(method==='GET'){
     // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
     const attendance=period?.slip?null:await readAttendance(db,employee.code,month);
@@ -198,6 +270,8 @@ export async function payroll(db,profile,method,params,input) {
         attendance:await readAttendance(db,employee.code,month),issuedAt:new Date().toISOString(),
         statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
         ref:slipRef(month,employee.code),verifyCode:verificationCode()};
+      const signature=signSlip(slip);
+      if(signature) slip.signature=signature;
     } else if(action==='settlement'){
       if(!period?.slip) throw fail('Finalize the last monthly payroll first.');
       const later=await db.query('SELECT 1 FROM hr_payroll_period WHERE employee_id=$1 AND month>$2 AND slip IS NOT NULL LIMIT 1',[employeeId,month]);
