@@ -1,6 +1,6 @@
 import {render,screen,within} from '@testing-library/react';
 import {it,expect} from 'vitest';
-import Payslip,{rupeesInWords,type PayslipData} from './Payslip';
+import Payslip,{qrText,rupeesInWords,type PayslipData} from './Payslip';
 
 const day=(n:number)=>'2026-11-'+String(n).padStart(2,'0');
 const code=(n:number)=>[1,8,15,22,29].includes(n)?'WO':[11,19].includes(n)?'A':n===30?'':'P';
@@ -46,6 +46,18 @@ it('shows UAN, masked PAN and bank, employer cost and year to date, with the Cal
   expect(screen.getByText('Year to date · Apr 2026 – Nov 2026')).toBeInTheDocument();
   expect(screen.getByText('1,92,800.00')).toBeInTheDocument();
   expect(screen.getByText('8 finalized months of the financial year.')).toBeInTheDocument();
+});
+
+it('prints a verification QR with the reference and code, and none on a slip issued without a code',()=>{
+  const coded={...slip,ref:'PSL/2026-11/CMLL00000',verifyCode:'7KQ2M9XD4P'};
+  const {unmount}=render(<Payslip slip={coded}/>);
+  const qr=screen.getByRole('img',{name:'Verification QR for PSL/2026-11/CMLL00000'});
+  expect(qr.querySelector('path')?.getAttribute('d')).toMatch(/^M\d+ \d+h1v1h-1z/);
+  expect(screen.getByText('7KQ2M-9XD4P')).toBeInTheDocument();
+  expect(qrText(coded)).toBe('Caliber Mining & Logistics Ltd. payslip\nRef PSL/2026-11/CMLL00000\nCMLL00000 · Sample Employee\nNovember 2026 · Net pay ₹22,220.00\nCode 7KQ2M-9XD4P\nVerify: Caliber HR › Payroll › Verify a payslip');
+  unmount();
+  render(<Payslip slip={slip}/>);
+  expect(screen.queryByRole('img',{name:/Verification QR/})).toBeNull();
 });
 
 it('a payslip issued before attendance was kept shows no strip',()=>{

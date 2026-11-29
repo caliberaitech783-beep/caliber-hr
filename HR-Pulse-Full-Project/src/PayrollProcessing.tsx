@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import './payroll.css';
 import {api} from './api';
 import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
-import Payslip,{type Attendance,type PayslipData} from './Payslip';
+import Payslip,{monthName,type Attendance,type PayslipData} from './Payslip';
 
 type Employee={id:string;code:string;name:string};
 type Amounts=Record<string,number>;
@@ -36,6 +36,29 @@ function summaryLines(s:Summary):[string,string][] {
 function Breakdown({summary}:{summary:Summary}){
   return <div className="table-scroll"><table><tbody>{summaryLines(summary).map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table></div>;
 }
+type Verified={valid:boolean;ref?:string;name?:string;code?:string;month?:string;paidDays?:number;gross?:number;net?:number};
+/** Payroll › Verify a payslip: the reference and code printed with the payslip's QR, checked against the issued slip. */
+export function VerifySlip({grant}:{grant:string}){
+  const [ref,setRef]=useState(''),[code,setCode]=useState(''),[result,setResult]=useState<Verified|null>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function check(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();setBusy(true);setError('');setResult(null);
+    try{setResult(await api<Verified>(grant,'payroll?'+new URLSearchParams({verify:ref.trim(),code:code.trim()})));}
+    catch(err){setError((err as Error).message);}finally{setBusy(false);}
+  }
+  return <details className="payroll-verify-box"><summary>Verify a payslip</summary>
+    <p>Enter the reference and code printed beside the payslip's QR (a bank or landlord may read them out).</p>
+    <form className="payroll-verify" onSubmit={check}>
+      <label>Payslip reference<input required value={ref} onChange={e=>setRef(e.target.value)} placeholder="PSL/2026-11/CMLL00000"/></label>
+      <label>Verification code<input required value={code} onChange={e=>setCode(e.target.value)} placeholder="7KQ2M-9XD4P"/></label>
+      <button disabled={busy}>Verify</button>
+    </form>
+    {error&&<p className="error" role="alert">{error}</p>}
+    {result&&(result.valid?<p role="status" className="payroll-verify-result ok">Genuine: {result.ref}, {result.name} ({result.code}), {monthName(result.month!)}, paid days {result.paidDays}, gross {money(result.gross!)}, net pay {money(result.net!)}. Check that these match the paper.</p>
+      :<p role="status" className="payroll-verify-result bad">Not genuine: no payslip issued by Caliber HR has this reference and code.</p>)}
+  </details>;
+}
+
 /** The Final Report's paid days for the month, beside the paid days HR enters. */
 function AttendanceHint({attendance,days}:{attendance:Attendance|null;days:number}){
   if(!attendance) return <p>No Final Report attendance for this employee number in this month.</p>;
@@ -81,6 +104,7 @@ export default function PayrollProcessing({grant}:{grant:string}){
   },[grant,retry]);
   return <section className="data-card"><h2>Payroll Processing</h2>
     <div className="payroll-workflows" role="group" aria-label="Payroll workflows">{workflows.map(x=><button type="button" key={x.id} aria-pressed={tab===x.id} onClick={()=>setTab(x.id)}>{x.name}</button>)}</div>
+    {tab==='slip'&&<VerifySlip grant={grant}/>}
     {error&&<p role="alert" className="error">{error} <button onClick={()=>setRetry(retry+1)}>Retry</button></p>}
     {loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
       <div className="record-form"><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>

@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attendanceDays,calculatePayroll,employerCost,maskAccount,maskPan,payroll,readAttendance,statutoryDetails,yearStart,yearToDate} from './payroll.mjs';
+import {attendanceDays,calculatePayroll,employerCost,maskAccount,maskPan,payroll,readAttendance,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate} from './payroll.mjs';
+
+test('payslip verification: random 10-character code, checked by reference and code within the login sites',async()=>{
+  const codes=new Set(Array.from({length:200},verificationCode));
+  assert.equal(codes.size,200);
+  for(const c of codes) assert.match(c,/^[A-HJKMNP-Z2-9]{10}$/);
+  assert.equal(slipRef('2026-11','CMLL00000'),'PSL/2026-11/CMLL00000');
+  const slip={month:'2026-11',employee:{name:'Sample Employee',code:'CMLL00000'},paidDays:28,gross:24100,net:22220,verifyCode:'7KQ2M9XD4P',issuedAt:'2026-11-29T05:12:00Z'};
+  const asked=[];
+  const db={query:async(sql,params)=>{asked.push({sql,params});return {rows:sql.includes('hr_payroll_period')&&params[2]==='7KQ2M9XD4P'?[{slip}]:[]};}};
+  // A login with no Pulse site limit has every site: siteIds answers null, which the query passes on as $1.
+  const profile={permissions:{hrDesktopAccess:['Payroll Management']}};
+  const verify=(ref,code)=>payroll(db,profile,'GET',new URLSearchParams({verify:ref,code}),{}).catch(e=>({error:e.message}));
+  const ok=await verify('psl/2026-11/cmll00000','7kq2m-9xd4p');
+  assert.deepEqual(ok,{valid:true,ref:'PSL/2026-11/CMLL00000',name:'Sample Employee',code:'CMLL00000',month:'2026-11',paidDays:28,gross:24100,net:22220,issuedAt:'2026-11-29T05:12:00Z'});
+  const q=asked.find(a=>a.sql.includes('hr_payroll_period'));
+  assert.match(q.sql,/data->>'siteId'=ANY\(\$1\)/);
+  assert.deepEqual(q.params.slice(1),['2026-11','7KQ2M9XD4P']);
+  assert.deepEqual(await verify('PSL/2026-11/CMLL00000','7KQ2M9XD4Q'),{valid:false});
+  assert.deepEqual(await verify('PSL/2026-11/CMLL99999','7KQ2M9XD4P'),{valid:false},'the code of another employee does not verify');
+  assert.match((await verify('2026-11','7KQ2M9XD4P')).error,/payslip reference/);
+});
 
 test('payslip statutory details: PAN and account are masked, bank falls back to the Employee Master line',()=>{
   assert.equal(maskPan('abcpx1234k'),'ABCPX****K');

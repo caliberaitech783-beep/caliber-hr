@@ -1,4 +1,5 @@
 import {hrAsset} from './hr-paths';
+import {qrMatrix,qrPath} from './qr';
 
 type Amounts=Record<string,number>;
 export type AttendanceDay={date:string;code:string};
@@ -8,7 +9,20 @@ export type EmployerCost={pf:number;esic:number;gratuity:number;ctc:number};
 export type YearToDate={from:string;to:string;months:number;gross:number;net:number;pf:number;esic:number;pt:number;tds:number};
 export type PayslipData={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number;month:string;
   employee:{name:string;code:string;site?:string;designation?:string;department?:string};rates?:Amounts;hours?:number;attendance?:Attendance|null;issuedAt?:string;
-  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate};
+  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string};
+
+/** 10 characters as two groups of five: 7KQ2M-9XD4P. */
+export const showCode=(code:string)=>code.slice(0,5)+'-'+code.slice(5);
+/** What a phone shows when the payslip's QR is scanned: plain text, so no website is needed to read it. */
+export function qrText(slip:PayslipData){
+  return ['Caliber Mining & Logistics Ltd. payslip','Ref '+slip.ref,slip.employee.code+' · '+slip.employee.name,
+    monthName(slip.month)+' · Net pay ₹'+amount(slip.net),'Code '+showCode(slip.verifyCode||''),'Verify: Caliber HR › Payroll › Verify a payslip'].join('\n');
+}
+function SlipQr({slip}:{slip:PayslipData}){
+  const {modules}=qrMatrix(qrText(slip)),view=modules.length+8;
+  return <svg className="slip-qr" viewBox={`0 0 ${view} ${view}`} role="img" aria-label={'Verification QR for '+slip.ref} shapeRendering="crispEdges">
+    <rect width={view} height={view} fill="#fff"/><path d={qrPath(modules)} fill="#3b1f6b"/></svg>;
+}
 
 const EARN:[string,string][]=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive']];
 const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction']];
@@ -62,7 +76,7 @@ export default function Payslip({slip}:{slip:PayslipData}){
   const absent=att?att.days.filter(d=>d.code==='A'||d.code==='MP').map(d=>Number(d.date.slice(8))):[];
   const earn=EARN.filter(([k])=>k in slip.earnings),deduct=DEDUCT.filter(([k])=>k in slip.deductions);
   const takeHome=slip.gross?Math.round(slip.net/slip.gross*100):0;
-  const ref='PSL/'+slip.month+'/'+e.code;
+  const ref=slip.ref||'PSL/'+slip.month+'/'+e.code;
   return <article className="payslip" aria-label={'Payslip '+e.code+' '+slip.month}>
     <header className="slip-head">
       <div className="slip-brand"><img className="slip-mark" src={hrAsset('employee-letter-logo-mark.png')} alt=""/>
@@ -111,6 +125,10 @@ export default function Payslip({slip}:{slip:PayslipData}){
         <Rows rows={[['Gross',ytd.gross],['PF',ytd.pf],...(ytd.esic?[['ESIC',ytd.esic] as [string,number]]:[]),['Professional tax',ytd.pt],['TDS',ytd.tds]]} total={['Net pay',ytd.net]}/>
         {ytd.months>0&&<p className="slip-note">{ytd.months} finalized month{ytd.months>1?'s':''} of the financial year.</p>}</div>}
     </section>}
-    <footer className="slip-sec slip-foot">Computer-generated payslip; no signature required.<br/>Ref {ref}{slip.issuedAt?' · Issued '+new Date(slip.issuedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''}</footer>
+    <footer className="slip-sec slip-foot">
+      <div>Computer-generated payslip; no signature required.<br/>Ref {ref}{slip.issuedAt?' · Issued '+new Date(slip.issuedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''}
+        {slip.verifyCode&&<><br/>Verification code <b>{showCode(slip.verifyCode)}</b>. Scan the QR; Caliber HR confirms it under Payroll › Verify a payslip.</>}</div>
+      {slip.verifyCode&&slip.ref&&<div className="slip-qr-box"><SlipQr slip={slip}/><small>Scan to verify</small></div>}
+    </footer>
   </article>;
 }

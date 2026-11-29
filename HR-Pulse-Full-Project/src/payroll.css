@@ -79,7 +79,16 @@
 .slip-bar i { display: block; height: 100%; background: var(--cal-green); }
 .slip-extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 .slip-extra table { width: 100%; border-collapse: collapse; margin-top: 4px; }
-.slip-foot { font-size: 11px; color: #77707f; line-height: 1.6; }
+.slip-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 11px; color: #77707f; line-height: 1.6; }
+.slip-foot b { color: var(--cal-deep); letter-spacing: 1px; }
+.slip-qr-box { flex: none; text-align: center; }
+.slip-qr { display: block; width: 112px; height: 112px; border: 1px solid var(--cal-line); border-radius: 6px; }
+.slip-qr-box small { color: var(--cal-purple); margin-top: 3px; }
+.payroll-verify { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 12px 0; }
+.payroll-verify label { display: grid; gap: 4px; font-size: 12px; }
+.payroll-verify-result { margin: 4px 0 12px; padding: 8px 12px; border-radius: 8px; }
+.payroll-verify-result.ok { background: #eaf3de; color: #27500a; }
+.payroll-verify-result.bad { background: #fcebeb; color: #791f1f; }
 @media (max-width: 640px) {
   .slip-kv, .slip-cols, .slip-extra { grid-template-columns: 1fr; }
   .slip-head { flex-wrap: wrap; }

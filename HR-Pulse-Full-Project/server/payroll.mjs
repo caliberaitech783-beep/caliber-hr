@@ -1,3 +1,4 @@
+import {randomInt} from 'node:crypto';
 import {siteIds} from './scope.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
@@ -114,12 +115,33 @@ async function readStatutory(db,employee){
   return statutoryDetails(employee.office,{joiningDate:employee.joining_date},register.length===1?register[0]:{});
 }
 
+/**
+ * The payslip's reference and verification code, printed in its QR. The code is random (10 characters, about 50 bits)
+ * and kept only in the slip, so a slip made or edited outside HR Pulse cannot carry a code Payroll accepts.
+ */
+const CODE_LETTERS='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const slipRef=(month,code)=>'PSL/'+month+'/'+code;
+export const verificationCode=()=>Array.from({length:10},()=>CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join('');
+const cleanCode=value=>String(value??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+/** Payroll › Verify a payslip: the reference and code from the QR; answers the slip's name, month and amounts when they match. */
+async function verifySlip(db,scope,ref,code){
+  const match=/^PSL\/(\d{4}-(0[1-9]|1[0-2]))\/(.{1,40})$/.exec(String(ref??'').trim().toUpperCase()), wanted=cleanCode(code);
+  if(!match||wanted.length!==10) throw fail('Enter the payslip reference (PSL/YYYY-MM/Employee ID) and its 10-character code.');
+  const rows=(await db.query(`SELECT p.slip FROM hr_payroll_period p JOIN hr_records e ON e.id=p.employee_id
+    WHERE e.kind='employees' AND ($1::text[] IS NULL OR e.data->>'siteId'=ANY($1)) AND p.month=$2 AND p.slip->>'verifyCode'=$3`,[scope,match[1],wanted])).rows;
+  const slip=rows.map(r=>r.slip).find(s=>slipRef(s.month,s.employee.code).toUpperCase()===match[0]);
+  if(!slip) return {valid:false};
+  return {valid:true,ref:slipRef(slip.month,slip.employee.code),name:slip.employee.name,code:slip.employee.code,month:slip.month,
+    paidDays:slip.paidDays,gross:slip.gross,net:slip.net,issuedAt:slip.issuedAt??null};
+}
+
 const scoped="kind='employees' AND ($1::text[] IS NULL OR data->>'siteId'=ANY($1))";
 export async function payroll(db,profile,method,params,input) {
   const menus=profile.permissions.hrDesktopAccess||[];
   if(!menus.includes('Payroll Management')) throw fail('Payroll Management is not assigned to your account.',403);
   const scope=await siteIds(db,profile);
   const employeeId=params.get('employee'), month=params.get('month');
+  if(method==='GET'&&params.has('verify')) return verifySlip(db,scope,params.get('verify'),params.get('code'));
   if(method==='GET'&&!employeeId) {
     return (await db.query(`SELECT id,code,name FROM hr_records WHERE ${scoped}
       AND (status IN ('ACTIVE','APPROVED','INACTIVE') OR EXISTS
@@ -174,7 +196,8 @@ export async function payroll(db,profile,method,params,input) {
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
         month,structureMonth:structure.month,rates:{...structure.amounts},hours:inputs.hours??0,
         attendance:await readAttendance(db,employee.code,month),issuedAt:new Date().toISOString(),
-        statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview)};
+        statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
+        ref:slipRef(month,employee.code),verifyCode:verificationCode()};
     } else if(action==='settlement'){
       if(!period?.slip) throw fail('Finalize the last monthly payroll first.');
       const later=await db.query('SELECT 1 FROM hr_payroll_period WHERE employee_id=$1 AND month>$2 AND slip IS NOT NULL LIMIT 1',[employeeId,month]);
