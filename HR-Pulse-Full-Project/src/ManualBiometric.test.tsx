@@ -2,6 +2,9 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import ManualBiometric,{boxLines,dayCard,isDriverOrOperator,type DatDay} from './ManualBiometric';
 import {otherStaffWorkbook} from './manualBiometricExcel';
+import {downloadExcel} from './excelFiles';
+
+vi.mock('./excelFiles',()=>({downloadExcel:vi.fn()}));
 
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
@@ -103,6 +106,9 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  const unknown=screen.getByRole('table',{name:'Unknown ID list'});
  expect(within(unknown).getByText('1001')).toBeTruthy();
  expect(within(unknown).getByText('41')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Download Unknown IDs as Excel'}));
+ await waitFor(()=>expect(vi.mocked(downloadExcel)).toHaveBeenCalledWith('unknown-ids-majri-oc-2026-11-02-to-2026-11-04.xlsx',
+  ['Machine user ID','Punches in these dates','Machines','Why'],[{'Machine user ID':'1001','Punches in these dates':41,Machines:'3 · Main gate',Why:'Not in Employee Master'}]));
  // Every result card drills into the exact employees for one selected date.
  fireEvent.click(screen.getByRole('button',{name:/Absent: less than WH.*1.*Drill down/}));
  const drill=screen.getByRole('table',{name:'Exact employees by date'});

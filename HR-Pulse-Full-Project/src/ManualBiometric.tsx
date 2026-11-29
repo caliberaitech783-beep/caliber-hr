@@ -292,6 +292,14 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    await downloadExcel(`manual-biometric-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
   }finally{setExporting(false);}
  }
+ async function exportUnknownExcel(){
+  if(!data?.unknown.length)return;setExporting(true);
+  try{
+   const columns=['Machine user ID','Punches in these dates','Machines','Why'];
+   const rows=data.unknown.map(item=>({'Machine user ID':item.biometricId,'Punches in these dates':item.punches,Machines:item.machines.join(', '),Why:item.reason}));
+   await downloadExcel(`unknown-ids-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
+  }finally{setExporting(false);}
+ }
  return <div className="dat-attendance">
   <div className="attendance-filters">
    <label>From<input type="date" value={from} max={to||today} onChange={e=>setFrom(e.target.value)}/></label>
@@ -335,7 +343,8 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    </table></div>
    {tip&&<DayCard day={tip.day} wh={tip.wh} anchor={tip.anchor}/>}
    {data.unknown.length>0&&<div className="dat-card dat-unknown" aria-label="Unknown IDs">
-    <h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
+    <div className="dat-unknown-head"><h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
+     <button type="button" aria-label="Download Unknown IDs as Excel" disabled={exporting} onClick={()=>void exportUnknownExcel()}><Download/>{exporting?'Preparing…':'Download as Excel'}</button></div>
     <p className="help-text">These machine user IDs are not in Employee Master (often drivers or operators). Their punches are kept; add them to Employee Master to get a status.</p>
     <div className="attendance-table dat-ids"><table aria-label="Unknown ID list"><thead><tr><th>Machine user ID</th><th>Punches in these dates</th><th>Machines</th><th>Why</th></tr></thead>
      <tbody>{data.unknown.map(u=><tr key={u.biometricId}><td><code>{u.biometricId}</code></td><td>{n(u.punches)}</td><td>{u.machines.join(', ')}</td><td>{u.reason}</td></tr>)}</tbody></table></div>
