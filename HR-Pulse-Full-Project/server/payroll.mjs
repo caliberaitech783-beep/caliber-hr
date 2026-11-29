@@ -70,6 +70,50 @@ export async function readAttendance(db,code,month){
   return attendanceDays(month,rows);
 }
 
+/** PAN ABCPX1234K → ABCPX****K; an account number keeps its last four digits. The full values never leave the server. */
+export const maskPan=value=>{const v=String(value??'').trim().toUpperCase();return /^[A-Z]{5}\d{4}[A-Z]$/.test(v)?v.slice(0,5)+'****'+v.slice(9):v?'Not valid':'';};
+export const maskAccount=value=>{const v=String(value??'').replace(/\s/g,'');return v.length>4?'XXXX'+v.slice(-4):v;};
+/** UAN, PF / ESIC numbers, PAN, bank and joining date for the payslip, from the joining record, else bank from the Employee Master line. */
+export function statutoryDetails(office={},data={},register={}){
+  const text=key=>String(office?.[key]??'').trim();
+  const joining=text('Joining Date *')||text('Joining Date')||String(data?.joiningDate??'').trim();
+  const account=text('New Account No')||text('Bank Account No')||String(register?.accountNo??'').trim();
+  return {uan:text('UAN')||text('UAN No.'),pfNo:text('PF Account No'),esicNo:text('ESIC Account No'),pan:maskPan(text('PAN No.')),
+    bank:text('Bank Name')||String(register?.bankName??'').trim(),account:maskAccount(account),ifsc:(text('IFSC Code')||String(register?.ifscCode??'').trim()).toUpperCase(),
+    joiningDate:/^\d{4}-\d{2}-\d{2}/.test(joining)?joining.slice(0,10):joining};
+}
+/**
+ * What the company pays on top of gross: employer PF matching the employee's PF, employer ESIC 3.25% of gross when the
+ * employee pays ESIC, gratuity 4.81% of earned basic (15/26 of a month's basic a year). Monthly CTC is gross plus these.
+ */
+export const EMPLOYER_ESIC=0.0325, GRATUITY=0.0481;
+export function employerCost(s){
+  const pf=round(s.deductions.pf??0), esic=(s.deductions.esic??0)>0?Math.ceil(s.gross*EMPLOYER_ESIC):0, gratuity=round((s.earnings.basic??0)*GRATUITY);
+  return {pf,esic,gratuity,ctc:round(s.gross+pf+esic+gratuity)};
+}
+/** Financial year (April to March) of a month: '2026-11' → '2026-04'; '2027-02' → '2026-04'. */
+export const yearStart=month=>{const [y,m]=month.split('-').map(Number);return (m>=4?y:y-1)+'-04';};
+/** Year to date: the finalized slips of the financial year before this month, plus this month. */
+export function yearToDate(month,earlier,current){
+  const keys=['gross','net','pf','esic','pt','tds'], ytd=Object.fromEntries(keys.map(k=>[k,0]));
+  const add=s=>{ytd.gross+=s.gross;ytd.net+=s.net;for(const k of ['pf','esic','pt','tds'])ytd[k]+=s.deductions?.[k]??0;};
+  for(const s of earlier) add(s);
+  add(current);
+  for(const k of keys) ytd[k]=round(ytd[k]);
+  return {from:yearStart(month),to:month,months:earlier.length+1,...ytd};
+}
+async function readYearToDate(db,employeeId,month,current){
+  const earlier=(await db.query(`SELECT slip FROM hr_payroll_period WHERE employee_id=$1 AND month>=$2 AND month<$3 AND slip IS NOT NULL ORDER BY month`,
+    [employeeId,yearStart(month),month])).rows.map(r=>r.slip);
+  return yearToDate(month,earlier,current);
+}
+async function readStatutory(db,employee){
+  const number=employeeNumber(employee.code);
+  const register=number?(await db.query(`SELECT data->>'bankName' AS "bankName",data->>'accountNo' AS "accountNo",data->>'ifscCode' AS "ifscCode"
+    FROM hr_employee_master_register WHERE hr_employee_number(data->>'employeeId')=$1 LIMIT 2`,[number])).rows:[];
+  return statutoryDetails(employee.office,{joiningDate:employee.joining_date},register.length===1?register[0]:{});
+}
+
 const scoped="kind='employees' AND ($1::text[] IS NULL OR data->>'siteId'=ANY($1))";
 export async function payroll(db,profile,method,params,input) {
   const menus=profile.permissions.hrDesktopAccess||[];
@@ -84,7 +128,8 @@ export async function payroll(db,profile,method,params,input) {
   if(!employeeId||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')||month<'1900-01') throw fail('Select an employee and payroll month.');
   const employee=(await db.query(`SELECT e.id,e.name,e.code,e.status,coalesce(site.name,'') AS site,
     coalesce(nullif(des.name,''),e.data->>'designation',e.data#>>'{fields,Designation}',e.data#>>'{officeData,Designation}','') AS designation,
-    coalesce(nullif(dep.name,''),e.data->>'department',e.data#>>'{fields,Department}',e.data#>>'{officeData,Department}','') AS department
+    coalesce(nullif(dep.name,''),e.data->>'department',e.data#>>'{fields,Department}',e.data#>>'{officeData,Department}','') AS department,
+    coalesce(e.data->'officeData','{}'::jsonb) AS office,e.data->>'joiningDate' AS joining_date
     FROM hr_records e
     LEFT JOIN hr_records site ON site.id::text=e.data->>'siteId' AND site.kind='sites'
     LEFT JOIN hr_records dep ON dep.id::text=e.data->>'departmentId' AND dep.kind='departments'
@@ -100,7 +145,8 @@ export async function payroll(db,profile,method,params,input) {
   if(method==='GET'){
     // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
     const attendance=period?.slip?null:await readAttendance(db,employee.code,month);
-    return {employee,history,inputs,preview,attendance,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+    const {office,joining_date,...shown}=employee;
+    return {employee:shown,history,inputs,preview,attendance,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   }
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;
@@ -127,7 +173,8 @@ export async function payroll(db,profile,method,params,input) {
       if(preview.net<0) throw fail('Deductions exceed earnings.');
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
         month,structureMonth:structure.month,rates:{...structure.amounts},hours:inputs.hours??0,
-        attendance:await readAttendance(db,employee.code,month),issuedAt:new Date().toISOString()};
+        attendance:await readAttendance(db,employee.code,month),issuedAt:new Date().toISOString(),
+        statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview)};
     } else if(action==='settlement'){
       if(!period?.slip) throw fail('Finalize the last monthly payroll first.');
       const later=await db.query('SELECT 1 FROM hr_payroll_period WHERE employee_id=$1 AND month>$2 AND slip IS NOT NULL LIMIT 1',[employeeId,month]);

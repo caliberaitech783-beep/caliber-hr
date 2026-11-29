@@ -1,8 +1,14 @@
+import {hrAsset} from './hr-paths';
+
 type Amounts=Record<string,number>;
 export type AttendanceDay={date:string;code:string};
 export type Attendance={days:AttendanceDay[];counts:Record<string,number>;paidDays:number;locked:number};
+export type Statutory={uan:string;pfNo:string;esicNo:string;pan:string;bank:string;account:string;ifsc:string;joiningDate:string};
+export type EmployerCost={pf:number;esic:number;gratuity:number;ctc:number};
+export type YearToDate={from:string;to:string;months:number;gross:number;net:number;pf:number;esic:number;pt:number;tds:number};
 export type PayslipData={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number;month:string;
-  employee:{name:string;code:string;site?:string;designation?:string;department?:string};rates?:Amounts;hours?:number;attendance?:Attendance|null;issuedAt?:string};
+  employee:{name:string;code:string;site?:string;designation?:string;department?:string};rates?:Amounts;hours?:number;attendance?:Attendance|null;issuedAt?:string;
+  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate};
 
 const EARN:[string,string][]=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive']];
 const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction']];
@@ -42,21 +48,37 @@ export function AttendanceStrip({attendance}:{attendance:Attendance}){
   </div>;
 }
 
+const short=(month:string)=>MONTHS[Number(month.slice(5))-1].slice(0,3)+' '+month.slice(0,4);
+const dmy=(date:string)=>/^\d{4}-\d{2}-\d{2}$/.test(date)?date.slice(8)+'-'+date.slice(5,7)+'-'+date.slice(0,4):date;
+const or=(value:string|undefined,empty='—')=>value||empty;
+
+function Rows({rows,total}:{rows:[string,number][];total:[string,number]}){
+  return <table><tbody>{rows.map(([label,value])=><tr key={label}><td>{label}</td><td>{amount(value)}</td></tr>)}</tbody>
+    <tfoot><tr><td>{total[0]}</td><td>{amount(total[1])}</td></tr></tfoot></table>;
+}
+
 export default function Payslip({slip}:{slip:PayslipData}){
-  const e=slip.employee,rates=slip.rates||{},att=slip.attendance;
+  const e=slip.employee,rates=slip.rates||{},att=slip.attendance,st=slip.statutory,er=slip.employer,ytd=slip.ytd;
   const absent=att?att.days.filter(d=>d.code==='A'||d.code==='MP').map(d=>Number(d.date.slice(8))):[];
   const earn=EARN.filter(([k])=>k in slip.earnings),deduct=DEDUCT.filter(([k])=>k in slip.deductions);
   const takeHome=slip.gross?Math.round(slip.net/slip.gross*100):0;
   const ref='PSL/'+slip.month+'/'+e.code;
   return <article className="payslip" aria-label={'Payslip '+e.code+' '+slip.month}>
     <header className="slip-head">
-      <div className="slip-brand"><span className="slip-logo">CM</span><div><strong>Caliber Mining &amp; Logistics Ltd.</strong><small>Caliber HR</small></div></div>
+      <div className="slip-brand"><img className="slip-mark" src={hrAsset('employee-letter-logo-mark.png')} alt=""/>
+        <div><img className="slip-word" src={hrAsset('employee-letter-logo-word.png')} alt="Caliber"/><strong>Caliber Mining &amp; Logistics Ltd.</strong></div></div>
       <div className="slip-title"><strong>Payslip · वेतन पर्ची</strong><small>{monthName(slip.month)}</small></div>
     </header>
+    <div className="slip-band" aria-hidden="true"/>
     <section className="slip-sec slip-kv">
       <div><span className="slip-label">Employee</span>{e.name}<small>{e.code}</small></div>
-      <div><span className="slip-label">Designation</span>{e.designation||'—'}<small>{e.department||''}</small></div>
-      <div><span className="slip-label">Site</span>{e.site||'—'}<small>Pay period {monthName(slip.month)}</small></div>
+      <div><span className="slip-label">Designation</span>{or(e.designation)}<small>{[e.department,e.site].filter(Boolean).join(' · ')}</small></div>
+      <div><span className="slip-label">Date of joining</span>{st?or(dmy(st.joiningDate)):'—'}<small>Pay period {monthName(slip.month)}</small></div>
+      {st&&<>
+        <div><span className="slip-label">UAN / PF No.</span>{or(st.uan)}<small>{or(st.pfNo,'PF No. not recorded')}</small></div>
+        <div><span className="slip-label">PAN / ESIC No.</span>{or(st.pan)}<small>{or(st.esicNo,'ESIC No. not recorded')}</small></div>
+        <div><span className="slip-label">Bank</span>{[st.bank,st.account].filter(Boolean).join(' · ')||'—'}<small>{st.ifsc?'IFSC '+st.ifsc:''}</small></div>
+      </>}
     </section>
     <section className="slip-sec">
       <div className="slip-chips">
@@ -82,6 +104,13 @@ export default function Payslip({slip}:{slip:PayslipData}){
       <div className="slip-bar" aria-label={'Take home '+takeHome+'% of gross'}><i style={{width:takeHome+'%'}}/></div>
       <small>Take home {takeHome}% of gross</small>
     </section>
+    {(er||ytd)&&<section className="slip-sec slip-extra">
+      {er&&<div><span className="slip-label">Employer cost (CTC)</span>
+        <Rows rows={[['Gross',slip.gross],['Employer PF',er.pf],...(er.esic?[['Employer ESIC 3.25%',er.esic] as [string,number]]:[]),['Gratuity 4.81%',er.gratuity]]} total={['Monthly CTC',er.ctc]}/></div>}
+      {ytd&&<div><span className="slip-label">Year to date · {short(ytd.from)} – {short(ytd.to)}</span>
+        <Rows rows={[['Gross',ytd.gross],['PF',ytd.pf],...(ytd.esic?[['ESIC',ytd.esic] as [string,number]]:[]),['Professional tax',ytd.pt],['TDS',ytd.tds]]} total={['Net pay',ytd.net]}/>
+        {ytd.months>0&&<p className="slip-note">{ytd.months} finalized month{ytd.months>1?'s':''} of the financial year.</p>}</div>}
+    </section>}
     <footer className="slip-sec slip-foot">Computer-generated payslip; no signature required.<br/>Ref {ref}{slip.issuedAt?' · Issued '+new Date(slip.issuedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''}</footer>
   </article>;
 }

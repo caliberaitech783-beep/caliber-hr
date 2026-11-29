@@ -27,19 +27,26 @@
   background: #522e90;
   color: #fff;
 }
-/* Payslip (MNC layout with the Final Report attendance strip) */
-.payslip { max-width: 760px; margin: 12px 0; background: #fff; color: #1d1b22; border: 1px solid #ddd8e4; border-radius: 12px; overflow: hidden; font-size: 13px; }
+/* Payslip (MNC layout with the Final Report attendance strip), in Caliber colours: purple, magenta, green */
+.payslip { --cal-purple: #522e90; --cal-deep: #3b1f6b; --cal-magenta: #b23a7f; --cal-green: #2f7d32; --cal-tint: #f4eefa; --cal-line: #e4d9ef;
+  max-width: 760px; margin: 12px 0; background: #fff; color: #1d1b22; border: 1px solid var(--cal-line); border-radius: 12px; overflow: hidden; font-size: 13px; }
 .payslip small { display: block; font-size: 11px; color: #77707f; }
-.slip-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; background: #042c53; color: #e6f1fb; }
-.slip-head small { color: #85b7eb; }
+.slip-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; background: #fff; }
 .slip-brand { display: flex; align-items: center; gap: 12px; }
-.slip-logo { width: 40px; height: 40px; border-radius: 8px; background: #e6f1fb; color: #042c53; display: grid; place-items: center; font-weight: 700; }
-.slip-title { text-align: right; }
-.slip-sec { padding: 12px 20px; border-top: 1px solid #ece8f0; }
-.slip-label { display: block; font-size: 11px; color: #6b6474; }
+.slip-mark { width: 52px; height: auto; }
+.slip-word { display: block; width: 150px; height: auto; }
+.slip-brand strong { display: block; margin-top: 2px; font-size: 12px; color: var(--cal-deep); }
+.slip-title { text-align: right; color: var(--cal-purple); }
+.slip-title strong { font-size: 16px; }
+.slip-title small { color: var(--cal-green); }
+.slip-band { height: 5px; background: linear-gradient(90deg, var(--cal-purple), var(--cal-magenta) 70%, var(--cal-green)); }
+.slip-sec { padding: 12px 20px; border-top: 1px solid var(--cal-line); }
+.slip-band + .slip-sec { border-top: 0; }
+.slip-label { display: block; font-size: 11px; color: var(--cal-purple); }
 .slip-kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; }
 .slip-chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-.slip-chips > div { background: #f4f2f6; border-radius: 8px; padding: 8px 10px; }
+.slip-chips > div { background: var(--cal-tint); border-radius: 8px; padding: 8px 10px; }
+.slip-chips b { color: var(--cal-deep); }
 .slip-chips b { display: block; font-size: 16px; }
 .slip-bad { color: #a32d2d; }
 .slip-attendance { margin-top: 12px; }
@@ -59,20 +66,23 @@
 .slip-note.slip-bad { color: #a32d2d; }
 .slip-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 .slip-cols table { width: 100%; border-collapse: collapse; }
-.slip-cols th { font-size: 11px; font-weight: 400; color: #6b6474; text-align: left; padding: 4px 0; }
-.slip-cols td { padding: 5px 0; }
-.slip-cols th:not(:first-child), .slip-cols td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
-.slip-cols tfoot td { border-top: 1px solid #c9c3d1; font-weight: 700; }
+.slip-cols th { font-size: 11px; font-weight: 400; color: var(--cal-purple); text-align: left; padding: 4px 0; }
+.slip-cols td, .slip-extra td { padding: 5px 0; }
+.slip-cols th:not(:first-child), .slip-cols td:not(:first-child), .slip-extra td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.slip-cols tfoot td, .slip-extra tfoot td { border-top: 1px solid var(--cal-purple); font-weight: 700; color: var(--cal-deep); }
 .slip-muted { color: #9a94a3; font-size: 11px; }
-.slip-net { background: #eaf3de; color: #27500a; }
-.slip-net span { font-size: 11px; }
-.slip-net strong { display: block; font-size: 26px; }
-.slip-net small { color: #3b6d11; }
-.slip-bar { height: 8px; margin-top: 8px; border-radius: 4px; background: #fac775; overflow: hidden; max-width: 320px; }
-.slip-bar i { display: block; height: 100%; background: #1d9e75; }
+.slip-net { background: var(--cal-tint); color: var(--cal-deep); border-top: 3px solid var(--cal-purple); }
+.slip-net span { font-size: 11px; color: var(--cal-purple); }
+.slip-net strong { display: block; font-size: 26px; color: var(--cal-purple); }
+.slip-net small { color: var(--cal-green); }
+.slip-bar { height: 8px; margin-top: 8px; border-radius: 4px; background: var(--cal-magenta); overflow: hidden; max-width: 320px; }
+.slip-bar i { display: block; height: 100%; background: var(--cal-green); }
+.slip-extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.slip-extra table { width: 100%; border-collapse: collapse; margin-top: 4px; }
 .slip-foot { font-size: 11px; color: #77707f; line-height: 1.6; }
 @media (max-width: 640px) {
-  .slip-kv, .slip-cols { grid-template-columns: 1fr; }
+  .slip-kv, .slip-cols, .slip-extra { grid-template-columns: 1fr; }
+  .slip-head { flex-wrap: wrap; }
   .slip-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .slip-days { grid-template-columns: repeat(8, minmax(0, 1fr)) !important; }
 }

@@ -30,6 +30,24 @@ it('shows the payslip with the day-wise attendance strip from the Final Report',
   expect(screen.getByText('15,000')).toBeInTheDocument();
 });
 
+it('shows UAN, masked PAN and bank, employer cost and year to date, with the Caliber logo',()=>{
+  render(<Payslip slip={{...slip,
+    statutory:{uan:'101234567845',pfNo:'MH/NAG/0012345/123',esicNo:'',pan:'ABCPX****K',bank:'SBI',account:'XXXX4521',ifsc:'SBIN0001234',joiningDate:'2022-03-12'},
+    employer:{pf:1680,esic:0,gratuity:673.4,ctc:26453.4},
+    ytd:{from:'2026-04',to:'2026-11',months:8,gross:192800,net:177760,pf:13440,esic:0,pt:1600,tds:0}}}/>);
+  expect(screen.getByAltText('Caliber')).toHaveAttribute('src',expect.stringContaining('employee-letter-logo-word.png'));
+  expect(screen.getByText('101234567845')).toBeInTheDocument();
+  expect(screen.getByText('ABCPX****K')).toBeInTheDocument();
+  expect(screen.getByText('SBI · XXXX4521')).toBeInTheDocument();
+  expect(screen.getByText('12-03-2022')).toBeInTheDocument();
+  expect(screen.getByText('ESIC No. not recorded')).toBeInTheDocument();
+  expect(screen.getByText('Monthly CTC').nextSibling).toHaveTextContent('26,453.40');
+  expect(screen.queryByText('Employer ESIC 3.25%')).toBeNull();
+  expect(screen.getByText('Year to date · Apr 2026 – Nov 2026')).toBeInTheDocument();
+  expect(screen.getByText('1,92,800.00')).toBeInTheDocument();
+  expect(screen.getByText('8 finalized months of the financial year.')).toBeInTheDocument();
+});
+
 it('a payslip issued before attendance was kept shows no strip',()=>{
   render(<Payslip slip={{...slip,attendance:undefined}}/>);
   expect(screen.queryByRole('list',{name:'Day-wise attendance'})).toBeNull();

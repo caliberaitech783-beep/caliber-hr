@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attendanceDays,calculatePayroll,payroll,readAttendance} from './payroll.mjs';
+import {attendanceDays,calculatePayroll,employerCost,maskAccount,maskPan,payroll,readAttendance,statutoryDetails,yearStart,yearToDate} from './payroll.mjs';
+
+test('payslip statutory details: PAN and account are masked, bank falls back to the Employee Master line',()=>{
+  assert.equal(maskPan('abcpx1234k'),'ABCPX****K');
+  assert.equal(maskPan('12345'),'Not valid');
+  assert.equal(maskPan(''),'');
+  assert.equal(maskAccount('0012 3456 4521'),'XXXX4521');
+  assert.equal(maskAccount('123'),'123');
+  const office={'UAN':'101234567845','PF Account No':'MH/NAG/0012345/123','PAN No.':'ABCPX1234K','Bank Name':'SBI','Bank Account No':'00123454521','IFSC Code':'sbin0001234','Joining Date *':'2022-03-12'};
+  assert.deepEqual(statutoryDetails(office),{uan:'101234567845',pfNo:'MH/NAG/0012345/123',esicNo:'',pan:'ABCPX****K',bank:'SBI',account:'XXXX4521',ifsc:'SBIN0001234',joiningDate:'2022-03-12'});
+  const s=statutoryDetails({'UAN No.':'1'},{joiningDate:'2023-01-05T00:00:00Z'},{bankName:'HDFC',accountNo:'99887766',ifscCode:'HDFC0000001'});
+  assert.equal(s.uan,'1');assert.equal(s.bank,'HDFC');assert.equal(s.account,'XXXX7766');assert.equal(s.joiningDate,'2023-01-05');
+  assert.equal(JSON.stringify(statutoryDetails(office)).includes('1234K'),false,'the full PAN never leaves the server');
+});
+test('employer cost: matching PF, ESIC 3.25% only when the employee pays ESIC, gratuity 4.81% of earned basic',()=>{
+  const slip={gross:24100,earnings:{basic:14000},deductions:{pf:1680,esic:0}};
+  assert.deepEqual(employerCost(slip),{pf:1680,esic:0,gratuity:673.4,ctc:26453.4});
+  assert.equal(employerCost({...slip,deductions:{pf:1680,esic:106}}).esic,784);
+});
+test('year to date runs April to March and adds this month to the finalized slips before it',()=>{
+  assert.equal(yearStart('2026-11'),'2026-04');
+  assert.equal(yearStart('2027-02'),'2026-04');
+  assert.equal(yearStart('2026-04'),'2026-04');
+  const month=net=>({gross:24100,net,deductions:{pf:1680,pt:200,tds:0,esic:0}});
+  assert.deepEqual(yearToDate('2026-11',[month(22220),month(22220)],month(22220)),{from:'2026-04',to:'2026-11',months:3,gross:72300,net:66660,pf:5040,esic:0,pt:600,tds:0});
+});
 
 test('payslip attendance: one code per day of the month from the Final Report, counted and paid',()=>{
   const rows=[{day:'2026-11-01',status:'WO'},{day:'2026-11-02',status:'P'},{day:'2026-11-03',status:'P*'},{day:'2026-11-04',status:'HD'},
