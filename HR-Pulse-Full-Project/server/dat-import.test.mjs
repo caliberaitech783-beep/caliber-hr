@@ -169,7 +169,7 @@ test('check says what an import would do: the machine, punches already held, and
   assert.equal(before.alreadyHeld, 0);
   assert.equal(before.matchBy, 'Employee ID');
   assert.deepEqual(before.people.map(p => [p.biometricId, p.employeeCode, p.matches]), [['2050', 'CMLL2050', 1], ['9', 'CMLL0009', 2], ['555', '', 0]]);
-  assert.ok(pool.calls.some(sql => /hr_employee_number\(e.data->>'employeeId'\)=hr_employee_number\(x.id\)/.test(sql)));
+  assert.ok(pool.calls.some(sql => /hr_employee_number\(e.data->>'employeeId'\)=ANY\(\$2::text\[\]\)/.test(sql)));
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true}, params({}));
   const after = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 3, from: '2026-11-01', to: '2026-11-03', ids: ['2050']}, params({}));
   assert.equal(after.alreadyHeld, 1);
@@ -177,16 +177,29 @@ test('check says what an import would do: the machine, punches already held, and
   // NCL files carry the A-Form No.
   const ncl = await dat(hr, 'dat/check', 'POST', {site: 'Dudhichua OB East', machineNo: 1, from: '2026-11-01', to: '2026-11-01', ids: ['2050']}, params({}));
   assert.equal(ncl.matchBy, 'A-Form No.');
-  assert.ok(pool.calls.some(sql => /a_form=regexp_replace\(upper\(x.id\)/.test(sql)));
+  assert.ok(pool.calls.some(sql => /f.match_key=x.match_key/.test(sql)));
 });
 
-test('check matches a large DAT user list in bounded Employee Master batches', async () => {
+test('check matches a large DAT user list with one filtered Employee Master scan', async () => {
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
   const ids = Array.from({length: 419}, (_, index) => String(index + 1));
   const checked = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 1,
     from: '2026-11-01', to: '2026-11-25', ids}, params({}));
   assert.equal(checked.people.length, 419);
-  assert.equal(pool.calls.filter(sql => /FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)).length, 5);
+  assert.equal(pool.calls.filter(sql => /FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)).length, 1);
+  assert.ok(pool.calls.some(sql => /=ANY\(\$2::text\[\]\)/.test(sql)));
+});
+
+test('Jayant-style A-Form attendance matches thousands of IDs with one filtered site scan', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const ids = Array.from({length: 2023}, (_, index) => `AF${index + 1}`);
+  const checked = await dat(hr, 'dat/check', 'POST', {site: 'Dudhichua OB East', machineNo: 1,
+    from: '2026-11-01', to: '2026-11-20', ids}, params({}));
+  assert.equal(checked.people.length, 2023);
+  const scans = pool.calls.filter(sql => /FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql));
+  assert.equal(scans.length, 1);
+  assert.match(scans[0], /e.site_id=\$2/);
+  assert.match(scans[0], /=ANY\(\$3::text\[\]\)/);
 });
 
 test('attendance is read for up to 31 days of any active site', async () => {
