@@ -16,12 +16,21 @@ export function otherStaffWorkbook(data:DatRegister){
  const workbook=new ExcelJS.Workbook();
  const sheet=workbook.addWorksheet('Attendance',{views:[{state:'frozen',xSplit:4,ySplit:1}]});
  const fixed=['Sr.','Employee ID','Name','WH'],totals=['P','P short','HD','A','MP','DO','HM','Hours'];
- const headings=[...fixed,...data.dates.map(date=>`${Number(date.slice(8))}\n${WEEKDAY[new Date(date+'T00:00:00Z').getUTCDay()]}`),...totals];
+ // One date is a two-cell card: status / worked hours at left, In / Out (or the MP reason) at right.
+ // Excel cannot draw the page's rounded corners, but the shared fill and outer border keep the same visual grouping.
+ const headings=[...fixed,...data.dates.flatMap(date=>[`${Number(date.slice(8))}\n${WEEKDAY[new Date(date+'T00:00:00Z').getUTCDay()]}`,'']),...totals];
  const header=sheet.addRow(headings);header.height=34;
- header.eachCell((cell,column)=>{
+ fixed.forEach((_,index)=>{
+  const cell=header.getCell(index+1);
   cell.fill=fill('F3F0F7');cell.font={bold:true,color:{argb:'FF5C4D6E'}};cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};
-  const date=data.dates[column-fixed.length-1];if(date&&WEEKDAY[new Date(date+'T00:00:00Z').getUTCDay()]==='Su')cell.font={bold:true,color:{argb:'FFA12626'}};
  });
+ data.dates.forEach((date,index)=>{
+  const first=fixed.length+index*2+1,last=first+1;sheet.mergeCells(1,first,1,last);
+  const cell=header.getCell(first);cell.fill=fill('F3F0F7');cell.font={bold:true,color:{argb:WEEKDAY[new Date(date+'T00:00:00Z').getUTCDay()]==='Su'?'FFA12626':'FF5C4D6E'}};
+  cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};
+ });
+ const totalsStart=fixed.length+data.dates.length*2+1;
+ totals.forEach((_,index)=>{const cell=header.getCell(totalsStart+index);cell.fill=fill('F3F0F7');cell.font={bold:true,color:{argb:'FF5C4D6E'}};cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};});
  data.people.forEach((person,index)=>{
   const byDate=new Map(person.days.map(day=>[day.date,day]));
   const row=sheet.addRow([index+1,`${person.code}\n${person.noPunch?'Exception list, no punch':'ID '+person.biometricId}`,`${person.name}\n${[person.designation,person.department].filter(Boolean).join(' · ')}`,person.workingHours??'Blank']);
@@ -31,23 +40,26 @@ export function otherStaffWorkbook(data:DatRegister){
   row.getCell(3).alignment={vertical:'middle',wrapText:true};row.getCell(3).font={bold:true,color:{argb:'FF29183D'}};
   row.getCell(4).alignment={horizontal:'center',vertical:'middle'};
   data.dates.forEach((date,dateIndex)=>{
-   const day=byDate.get(date),cell=row.getCell(fixed.length+dateIndex+1);cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};
-   if(!day){cell.value='—';return;}
-   const [inn,out]=dayTimes(day),lines=[day.status+(day.marked?' •':'')];
-   if(day.minutes>0&&day.status!=='MP')lines.push(hm(day.minutes));
-   if(day.duties.length||day.status==='MP')lines.push(inn||'—',out||'—');
-   else if(day.exception)lines.push('Exception');
-   cell.value=lines.join('\n');const [background,foreground]=dayStyle(day);cell.fill=fill(background);cell.font={bold:true,color:{argb:'FF'+foreground}};
-   cell.border={top:{style:'thin',color:{argb:'FFFFFFFF'}},bottom:{style:'thin',color:{argb:'FFFFFFFF'}},left:{style:'thin',color:{argb:'FFFFFFFF'}},right:{style:'thin',color:{argb:'FFFFFFFF'}}};
+   const day=byDate.get(date),left=row.getCell(fixed.length+dateIndex*2+1),right=row.getCell(fixed.length+dateIndex*2+2);
+   left.alignment={horizontal:'center',vertical:'middle',wrapText:true};right.alignment={horizontal:'left',vertical:'middle',wrapText:true};
+   if(!day){left.value='—';return;}
+   const [inn,out]=dayTimes(day),status=[day.status+(day.marked?' •':'')];
+   if(day.minutes>0&&day.status!=='MP')status.push(hm(day.minutes));
+   const detail=day.duties.length||day.status==='MP'?[inn||'—',out||'—']:day.exception?['Exception']:[];
+   left.value=status.join('\n');right.value=detail.join('\n');
+   const [background,foreground]=dayStyle(day),colour={argb:'FF'+foreground},edge={style:'thin' as ExcelJS.BorderStyle,color:{argb:'FFB8AFC4'}},join={style:'thin' as ExcelJS.BorderStyle,color:{argb:'FFD8CDE6'}};
+   for(const cell of [left,right])cell.fill=fill(background);
+   left.font={bold:true,color:colour};right.font={color:colour};
+   left.border={top:edge,bottom:edge,left:edge,right:join};right.border={top:edge,bottom:edge,left:join,right:edge};
   });
   const totalValues=[person.totals.P,person.totals.POrange,person.totals.HD,person.totals.A,person.totals.MP,person.totals.DO,person.totals.HM,hm(person.totals.minutes)];
-  totalValues.forEach((value,totalIndex)=>{const cell=row.getCell(fixed.length+data.dates.length+totalIndex+1);cell.value=value;cell.alignment={horizontal:'center',vertical:'middle'};cell.fill=fill('FAF8FC');if(totalIndex===totalValues.length-1)cell.font={bold:true,color:{argb:'FF29183D'}};});
+  totalValues.forEach((value,totalIndex)=>{const cell=row.getCell(totalsStart+totalIndex);cell.value=value;cell.alignment={horizontal:'center',vertical:'middle'};cell.fill=fill('FAF8FC');if(totalIndex===totalValues.length-1)cell.font={bold:true,color:{argb:'FF29183D'}};});
   row.eachCell(cell=>{cell.border={...cell.border,bottom:{style:'thin',color:{argb:'FFD8CDE6'}}};});
  });
  [6,22,34,8].forEach((width,index)=>{sheet.getColumn(index+1).width=width;});
- data.dates.forEach((_,index)=>{sheet.getColumn(fixed.length+index+1).width=18;});
- totals.forEach((_,index)=>{sheet.getColumn(fixed.length+data.dates.length+index+1).width=10;});
- if(sheet.rowCount>1)sheet.autoFilter={from:{row:1,column:1},to:{row:sheet.rowCount,column:headings.length}};
+ data.dates.forEach((_,index)=>{sheet.getColumn(fixed.length+index*2+1).width=7;sheet.getColumn(fixed.length+index*2+2).width=17;});
+ totals.forEach((_,index)=>{sheet.getColumn(totalsStart+index).width=10;});
+ if(sheet.rowCount>1)sheet.autoFilter={from:{row:1,column:1},to:{row:sheet.rowCount,column:fixed.length}};
  sheet.pageSetup={orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};
  return workbook;
 }

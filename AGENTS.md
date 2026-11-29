@@ -24,6 +24,13 @@ Owner, 29 November 2026: at a site with multiple biometric machines, a person's 
 - Keep the machine and machine ID on every punch for audit. Machines from another site are not included.
 - `HR-Pulse-Full-Project/server/attendance-register.mjs` holds the site merge; `server/site-register.test.mjs` checks cross-machine, different-ID IN / OUT.
 
+# Other Staff Excel uses the attendance card layout
+
+Owner, 29 November 2026: the Other Staff Excel attendance report must resemble the attendance boxes on screen, instead of stacking status, hours, In and Out in one centred cell.
+
+- Each date has two cells under one merged date heading: status and worked hours on the left; In / Out or the miss-punch explanation on the right. Both cells share the status colour and an outer border. Excel cannot reproduce the browser's rounded corners.
+- Calculations, status colours, totals and source data are unchanged. `HR-Pulse-Full-Project/src/manualBiometricExcel.ts` builds it; `src/ManualBiometric.test.tsx` checks the layout and a saved/reopened workbook.
+
 # Manual Biometric: working-hours rules, switched on site by site
 
 Set by the owner on 28 November 2026 (plan "Accurate Attendance from Biometric DAT Files", Gauri Pauni OB 2nd, 1 to 20 Nov): the DAT pairing put a day-shift person's evening Out with the next morning's In, so correct days showed A or MP. Chosen: the same rules for every site, switched on one site at a time from HR policy › attendance ("Working-hours rules: Manual Biometric sites switched on"), Gauri Pauni first. A site not on the list, drivers, operators, exempt roles and unlinked IDs keep the old calculation exactly.
