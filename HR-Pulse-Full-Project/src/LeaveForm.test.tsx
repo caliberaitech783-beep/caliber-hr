@@ -18,7 +18,7 @@ it('shows leave fields, calculates days, accepts dictated text reasons and keeps
  fireEvent.click(screen.getByRole('button',{name:'Apply leave'}));
  fireEvent.change(screen.getByLabelText(/Date \(from\)/),{target:{value:'2026-10-26'}});
  fireEvent.change(screen.getByLabelText(/Date \(to\)/),{target:{value:'2026-10-28'}});
- fireEvent.change(screen.getByLabelText(/Employee ID/),{target:{value:'employee'}});
+ fireEvent.change(screen.getByLabelText(/Employee ID/),{target:{value:'E-01'}});fireEvent.keyDown(screen.getByRole('combobox',{name:'Employee ID'}),{key:'Enter'});
  fireEvent.change(screen.getByLabelText('Location'),{target:{value:'site'}});
  expect(screen.getByLabelText('Location')).toHaveValue('site');
  expect(screen.getByLabelText('Name')).toHaveValue('Test Employee');
@@ -53,7 +53,7 @@ it('marks missing leave fields in red instead of saving, and submits once comple
  expect(await screen.findByText('Fill the 6 fields marked in red.')).toBeTruthy();
  expect(screen.getAllByText('Fill this field')).toHaveLength(6);
  expect(posts).toHaveLength(0);
- fireEvent.change(screen.getByLabelText(/Employee ID/),{target:{value:'employee'}});
+ fireEvent.change(screen.getByLabelText(/Employee ID/),{target:{value:'E-01'}});fireEvent.keyDown(screen.getByRole('combobox',{name:'Employee ID'}),{key:'Enter'});
  expect(await screen.findByText('PM Sir')).toBeTruthy();
  await waitFor(()=>expect(screen.getByLabelText('Company')).toHaveValue('company'));
  expect(screen.getByLabelText('Location')).toHaveValue('site');
@@ -78,7 +78,7 @@ it('prefills the Pulse employee and Caliber company while limiting locations to 
  render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:requestFields,autoCode:true,canWrite:true}} notice={()=>{}} actionLabel="Apply leave" pulseIdentity/>);
  await waitFor(()=>expect(screen.getByRole('button',{name:'Apply leave'})).toBeEnabled());
  fireEvent.click(screen.getByRole('button',{name:'Apply leave'}));
- expect(screen.getByLabelText(/Employee ID/)).toHaveValue('employee');
+ expect(screen.getByLabelText(/Employee ID/)).toHaveValue('E-01 · Pulse Employee');
  expect(screen.getByLabelText(/Employee ID/)).toBeDisabled();
  expect(screen.getByLabelText('Name')).toHaveValue('Pulse Employee');
  expect(screen.getByLabelText('Company')).toHaveValue('company');
@@ -100,7 +100,7 @@ for(const [kind,button] of [['outDutyRequests','Add OD form'],['gatePasses','App
  await waitFor(()=>expect(screen.getByRole('button',{name:button})).toBeEnabled());
  fireEvent.click(screen.getByRole('button',{name:button}));
  await waitFor(()=>expect(screen.getByLabelText(/Employee name/)).toHaveValue('Pulse Employee'));
- expect(screen.getByLabelText(/Employee ID/)).toHaveValue('employee');
+ expect(screen.getByLabelText(/Employee ID/)).toHaveValue(kind==='gatePasses'?'employee':'E-01 · Pulse Employee');
  expect(screen.getByLabelText(/Employee ID/)).toBeDisabled();
  expect(screen.getByLabelText('Company')).toHaveValue('company');
  expect(screen.getByLabelText('Company')).toBeDisabled();

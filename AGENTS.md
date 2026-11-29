@@ -1,11 +1,29 @@
+# Employee Master query fixes must survive deployment
+
+Owner, 29 November 2026: Employee Master again showed the generic request error after a later API deployment restored the old query. The earlier live-only repair had not been committed.
+
+- Keep the query fix and its database setup in source control. The register page, count and sites share one read; workbook source details are fetched after pagination. Joined employees are deduplicated through the maintained normalized-number partial index.
+- `server/employee-register-setup.mjs` ensures the immutable visibility predicate and valid index exist on startup, repairs interrupted concurrent builds, and then executes the real Employee Master page query under the normal API timeout. Readiness exposes only its status/timing. The API deployment must verify this readiness check, not just liveness.
+- Predicate semantics changes require rebuilding the associated partial index. Never replace a function used in an index and assume existing index entries have been recalculated.
+- Preserve `server/request-employees.mjs` and its service/scope integration: Leave and OD search the imported register as well as joined employees, retaining employee IDs and site rights without copying employee records.
+
+# Employee ID smart search in Leave and OD
+
+Owner, 29 November 2026: the Employee ID fields in Apply Leave and Apply OD must use smart search and be live.
+
+- Search every employee supplied by the site-scoped lookups by partial ID or name. CMPL / CMLL aliases and zero-padded numbers match the same number. Keep the saved employee UUID; typed text alone is never a selection.
+- Selecting fills the employee details through the existing request preview. Changing site clears an employee from the previous site. Self-service identities remain locked. Show a limited suggestion list while searching the full list.
+- `src/RequestEmployeePicker.tsx`, `src/TransferPicker.tsx`, and the reference fields in `src/Modules.tsx` hold it; `RequestEmployeePicker.test.tsx` and `RequestEmployeeSearchForm.test.tsx` cover large lists, aliases, keyboard selection, site changes and autofill.
+
 # Rectification and Final Report (Other Staff)
 
 Set by the owner on 29 November 2026: Attendance Management › Biometric Attendance has Rectification and Final Report beside Other Staff.
 
 - Rectification: site, dates and the manual attendance Excel; each day of Other Staff (no drivers or operators) is compared with the Excel mark. Only MP in biometric with P in the Excel can be edited, to P with a remark (shown P*). No punch, short hours, half day, device outage: no edit.
-- Lock attendance keeps every person's final status of those days; a locked day cannot be edited, uploaded or calculated again. There is no unlock.
+- Lock attendance keeps every person's final status of those days; a locked day cannot be uploaded or calculated again. There is no unlock; a locked day is changed only through the Directors' OTP below.
+- Edit is locked (owner, 29 Nov 2026): every change (MP → P with a remark, or P* back to MP) needs a Director's OTP, also on a locked day. Only the site's Office HR (Approval Master › Hierarchy, "Office HR — either one") selects the changes by criteria (dates, designation, bio status In/Out missing, change type, locked or not, ID/name; Select all matching, a common remark), ticks the Directors (Mohit, Manish, Rahul Chadda; `SITE_STAFF_DIRECTORS`) and requests ONE OTP for the whole selection. CMLLHRBOT (bot `mt`) sends the Directors every employee ID, name, date, change and remark under that one OTP (split between changes past Telegram's length). The OTP is bound to the stored list: entering it applies exactly that list together and writes `hr_dat_final` for locked days. 15 minutes, five wrong tries, one open request per site (a new request replaces the old OTP). The old `rectification/edit` route is refused. Table `hr_dat_edit_requests`; `src/RectificationOtp.tsx`; audit `RECTIFICATION_OTP_REQUEST` / `RECTIFICATION_OTP_APPLIED`.
 - Final Report: biometric with its corrections; approved leave / comp off / OD, the site's PH and office WO (loadHrCalendar) fill a day biometric does not show as worked. Days not locked are shown as they stand, marked not locked.
-- `HR-Pulse-Full-Project/server/dat-rectification.mjs` (tables hr_dat_manual, hr_dat_corrections, hr_dat_locks, hr_dat_final; never in the start-up purge), `src/Rectification.tsx`, `src/manualAttendanceSheet.ts`; `server/dat-rectification.test.mjs` (run through dat-import.test.mjs) and `src/Rectification.test.tsx` check it.
+- `HR-Pulse-Full-Project/server/dat-rectification.mjs` (tables hr_dat_manual, hr_dat_corrections, hr_dat_edit_requests, hr_dat_locks, hr_dat_final; never in the start-up purge), `src/Rectification.tsx`, `src/manualAttendanceSheet.ts`; `server/dat-rectification.test.mjs` (run through dat-import.test.mjs) and `src/Rectification.test.tsx` check it.
 
 # Final Attendance Roster in HR Pulse: a view, the lock stays in Pulse-II
 
@@ -26,6 +44,21 @@ The owner asked to "remove all things related to DAT file" before a new Biometri
 - The Shift roster tabs Manual Biometric, Other Staff Biometric, M.B-Trip card Mismatch and Comparison (`src/OtherStaffComparison.tsx`, `src/staffSheetCheck.ts`), the day correction form (`src/ManualDayEdit.tsx`) and Saved Manual Biometric Logs.
 - The server routes `punches/import`, `punches/import/check`, `manual-biometric*` (import, read, saved days, corrections), `server/manual-attendance-corrections.mjs`, `server/mis-biometric-punches.mjs`, and the manual read path of `loadRegister` / `loadSiteRegister` (`loadWorkingHoursRules`, A-Form matching).
 - Kept: the tables `hr_manual_biometric_punches`, `hr_manual_biometric_ii_punches`, `hr_manual_biometric_days`, `hr_manual_biometric_ii_days` and `hr_manual_attendance_corrections` with their data (nothing reads them now; drop them only on the owner's word), and the working-hours rule engine below (`pairByKey`, `usualInHours`, the `ruled` branch of `buildRegister`) with its tests, for the new import to use. No live read passes `workingHoursSite` any more, so the policy's "Working-hours rules" sites have no effect until a new import does.
+
+# One attendance duty can use different biometric machines
+
+Owner, 29 November 2026: at a site with multiple biometric machines, a person's IN on one machine and OUT on another are one attendance cycle. The machine user IDs may differ, provided both are linked to the same Employee Master employee.
+
+- Attendance roster reads every machine assigned to the selected site, resolves each `device_serial + biometric_id` link to `employee_id`, and then orders and pairs the combined punches for that employee. Do not group a linked duty by machine or biometric ID.
+- Keep the machine and machine ID on every punch for audit. Machines from another site are not included.
+- `HR-Pulse-Full-Project/server/attendance-register.mjs` holds the site merge; `server/site-register.test.mjs` checks cross-machine, different-ID IN / OUT.
+
+# Other Staff Excel uses the attendance card layout
+
+Owner, 29 November 2026: the Other Staff Excel attendance report must resemble the attendance boxes on screen, instead of stacking status, hours, In and Out in one centred cell.
+
+- Each date has two cells under one merged date heading: status and worked hours on the left; In / Out or the miss-punch explanation on the right. Both cells share the status colour and an outer border. Excel cannot reproduce the browser's rounded corners.
+- Calculations, status colours, totals and source data are unchanged. `HR-Pulse-Full-Project/src/manualBiometricExcel.ts` builds it; `src/ManualBiometric.test.tsx` checks the layout and a saved/reopened workbook.
 
 # Manual Biometric: working-hours rules, switched on site by site
 
@@ -78,7 +111,9 @@ Set by the owner on 28 November 2026: an extra field for working hours for every
 - The save and the import refuse any hours the Working Hour Master does not hold as active ("12", "12 hrs" and the Excel number 12 are taken as 12 hours).
 - Pulse-II's minute copy gets it as `workingHours` (12, or null when not set) and shows it read only. It only records the hours: OT and the Shift Master do not use it, and attendance uses it only on a site switched on for the Manual Biometric working-hours rules (see that section).
 - The all-sites register (Employee Master › Employee Master) shows Working Hours as a column and in its downloads, and Edit employee details there has it as a dropdown. It is kept as `workingHours` on the line, outside the register's own Excel layout.
-- **Update Working Hours from Excel** on that page (a login with every HR site), owner 28 Nov 2026: "update the working hours as per employee id; apart from this don't change anything or remove from the master". It takes the sites' hour-wise workbook (one sheet per site, each laid out differently): the Employee ID column and the hours column are found by what is in them (`server/working-hours-sheet.mjs`), and only the Employee ID, name and hours leave the browser. "8 Hrs Day & Night" is 8 hours. It first shows what will change and saves nothing; **Update** then writes Working Hours of the matched register lines and joined employees, all or none (`POST /api/employee-master-working-hours`, `server/working-hours-import.mjs`). Never let it add, remove or move a line or write another field. Held, with nothing changed: an ID not in Employee Master, an ID on two lines, two different hours for one ID in the file. It goes by Employee ID only (owner, 28 Nov 2026: "Yes, go by ID"): the first version also held a row whose name was not the name on that ID, and held 141 people whose names the sites only spell differently. A name that differs is updated and listed in the preview for information; do not make it hold a row again.
+- **Update Working Hours from Excel**, owner 29 Nov 2026 (replaces the earlier update-only rule): match by Employee ID. Existing IDs with different hours update hours only; the same hours do nothing. New IDs are added to the selected permitted site using the Excel name and work/contact/posting details; an absent status defaults to ACTIVE. Never remove, move or rewrite other fields of an existing employee, including employees missing from the file.
+- CMPL/CMLL aliases and leading zeros identify the same number. Repeated IDs with identical hours are processed once; conflicting hours, duplicate master lines, missing new-person name/site or a reserved/out-of-scope number are held for review. Preview is read-only and shows updates/additions/unchanged/held separately. Apply is transactional, serializes employee-table writes to prevent concurrent duplicate IDs, and is safe to repeat.
+- The sheet reader may send only Employee ID/name/hours and allowlisted work details (department, designation, category, reporting to, contact, email, status); Aadhaar, bank, salary and other columns stay in the workbook. Numeric IDs/hours require an explicit identifying heading. New lines use the normal Employee Master table, audit and change-feed triggers.
 - `HR-Pulse-Full-Project/server/working-hours.mjs` holds the rule; `server/working-hours.test.mjs` with `server/working-hours-import.test.mjs` (run by the API deploy) and `src/WorkingHoursImport.test.tsx` check it.
 
 # Working Hour Master: one list for Corporate / HO and OB / COAL

@@ -20,7 +20,7 @@ test('register requires both HR menus and restricts the rows and details to the 
     assert.match(sql,/hr_employee_master_register/);
     assert.match(sql,/site_id=ANY/);
     assert.deepEqual(sql.includes('WHERE id=$1')?params[1]:params[0],[siteId]);
-    return sql.includes('count(*)')?{rows:[{total:0}]}:{rows:[],rowCount:0};
+    return sql.includes('count(*)')?{rows:[{total:0,rows:[],sites:[]}]}:{rows:[],rowCount:0};
   }});
   const scoped = {actor:'hr-test',permissions:{hrDesktopAccess:menus,site:'WCL-SASTI'}};
   await assert.rejects(service.employeeMasterRegister({permissions:{hrDesktopAccess:['Employee Master']}},new URLSearchParams()),{status:403});
@@ -163,20 +163,20 @@ test('Employee Master lists the employees who joined through HR Pulse with the i
   const imported = {id:'r1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'register',data:{employeeId:'CMLL101',name:'Imported One',sources:[{label:'Sheet',fields:[]}]}};
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
     queries.push({sql,params});
-    if (sql.includes('count(*)')) return {rows:[{total:2}]};
-    if (sql.includes('SELECT DISTINCT site_code')) return {rows:[{site_code:'NAGPUR-CO',site_name:'Nagpur CO',source:'joining'},{site_code:'WCL-MAJRI',site_name:'Majri',source:'joining'},{site_code:'WCL-MAJRI',site_name:'Majri OB',source:'register'}]};
+    if (sql.includes('count(*)')) return {rows:[{total:2,rows:[imported,joiner],sites:[{site_code:'NAGPUR-CO',site_name:'Nagpur CO',source:'joining'},{site_code:'WCL-MAJRI',site_name:'Majri',source:'joining'},{site_code:'WCL-MAJRI',site_name:'Majri OB',source:'register'}]}]};
     return {rows:[imported,joiner]};
   }});
   const result = await service.employeeMasterRegister(admin,new URLSearchParams());
   assert.equal(result.total,2);
   assert.deepEqual(result.rows.map(row=>[row.id,row.employeeId,row.site,row.region,row.source]),[['r1','CMLL101','Majri OB','WCL',undefined],['j1','CMLL22501','Majri OB','WCL','joining']]);
   assert.deepEqual(result.sites,[{code:'WCL-MAJRI',label:'Majri OB'},{code:'NAGPUR-CO',label:'Nagpur CO'}]);
+  assert.equal(queries.length,1,'page, count and site choices share one database read');
   for (const {sql} of queries) {
-    assert.match(sql,/^WITH held AS MATERIALIZED/);
+    assert.match(sql,/^WITH imported AS MATERIALIZED/);
     assert.match(sql,/UNION ALL/);
     // Read from the joining record, never copied: only people whose form is done, and not one an imported line holds.
     assert.match(sql,/e\.kind='employees' AND e\.status IN \('ACTIVE','APPROVED','INACTIVE'\)/);
-    assert.match(sql,/NOT EXISTS \(SELECT 1 FROM held WHERE held\.n=/);
+    assert.match(sql,/NOT EXISTS \(SELECT 1 FROM hr_employee_master_register/);
     assert.doesNotMatch(sql,/Aadhaar|Gross Salary|PAN No/);
     assert.doesNotMatch(sql,/^\s*(INSERT|UPDATE|DELETE)/im);
   }

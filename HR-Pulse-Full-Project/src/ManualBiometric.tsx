@@ -18,6 +18,8 @@ export type DatImportLine={id:string;fileName:string;machineNo:number;machineNam
 export type DatDay={date:string;status:'P'|'HD'|'A'|'MP'|'DO'|'HM';tone:''|'green'|'orange'|'violet';minutes:number;calc:string[];
  /** marked: P by Rule 5a, with an extra or unmatched punch. box: why a day is MP, as the two lines of its box (days locked earlier have none). */
  marked?:boolean;box?:string[];
+ /** wrongKey: P by Rule 5d: two punches of the same key ('In' | 'Out'), the first taken as In (owner, 29 Nov 2026). */
+ wrongKey?:'In'|'Out';
  /** exception: the day is on the Biometric Exception Master: Present, no punch needed. */
  exception?:boolean;
  punches:{at:string;key:string;machine:string;time:string;kind:string}[];duties:{in:string;out:string;minutes:number;inTime:string;outTime:string}[]};
@@ -63,7 +65,7 @@ export function dayCard(day:DatDay,wh:number|null):{title:string;rows:[string,st
  totals.push(['Worked',hm(day.minutes)+' h']);
  if(day.status==='HM'||wh===null){totals.push(['Working hours (WH)','Blank']);return {title,rows,totals,reason:'Hours missing: WH blank in Employee Master'};}
  totals.push(['Working hours (WH)',limit(wh*60)]);
- const extra=day.marked?'. Marked: extra or unmatched punch':'';
+ const extra=day.wrongKey?`. Marked: wrong key (${day.wrongKey} → ${day.wrongKey}), first punch taken as In`:day.marked?'. Marked: extra or unmatched punch':'';
  if(day.status==='P'&&day.tone==='violet'){totals.push(['Over','16:00 h']);return {title,rows,totals,reason:'Present: In → Out more than 16 h'+extra};}
  if(day.status==='P'&&day.tone!=='orange'){totals.push(['Needed for P',limit((wh-1)*60)]);return {title,rows,totals,reason:'Present: worked at least WH − 1 h'+extra};}
  if(day.status==='P'){totals.push(['Needed for P',limit(wh*30+60)]);return {title,rows,totals,reason:`Present, hours short: below ${limit((wh-1)*60)}`+extra};}
@@ -284,10 +286,18 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    if(otherStaff){const {downloadOtherStaffExcel}=await import('./manualBiometricExcel');await downloadOtherStaffExcel(data,site);return;}
    const columns=['Sr. No.','Employee ID','Machine user ID','Name','Designation','Department','WH','Date','Day','Status','In','Out','Hours','Calculation','Punches'];
    const rows=data.people.flatMap((p,i)=>p.days.map(d=>{const [inn,out]=dayTimes(d);return {'Sr. No.':i+1,'Employee ID':p.code,'Machine user ID':p.noPunch?'':p.biometricId,Name:p.name,Designation:p.designation,Department:p.department,
-    WH:p.workingHours??'Blank',Date:show(d.date),Day:WEEKDAY[new Date(d.date+'T00:00:00Z').getUTCDay()],Status:d.status==='HM'?'Hours missing':d.status+(d.tone==='orange'?' (orange: hours short)':d.tone==='violet'?' (violet: over 16 h)':'')+(d.marked?' (marked: extra punch)':'')+(d.exception?' (biometric exception)':''),In:d.duties.length?inn:'',Out:d.duties.length?out:'',
+    WH:p.workingHours??'Blank',Date:show(d.date),Day:WEEKDAY[new Date(d.date+'T00:00:00Z').getUTCDay()],Status:d.status==='HM'?'Hours missing':d.status+(d.tone==='orange'?' (orange: hours short)':d.tone==='violet'?' (violet: over 16 h)':'')+(d.wrongKey?` (marked: wrong key ${d.wrongKey} → ${d.wrongKey})`:d.marked?' (marked: extra punch)':'')+(d.exception?' (biometric exception)':''),In:d.duties.length?inn:'',Out:d.duties.length?out:'',
     Hours:d.minutes?hm(d.minutes):'',Calculation:d.calc.join(' | '),Punches:d.punches.map(x=>`${x.time} ${x.kind} (${x.machine})`).join(', ')};}));
    for(const u of data.unknown)rows.push({'Sr. No.':'','Employee ID':'Unknown ID','Machine user ID':u.biometricId,Name:u.reason,Designation:'',Department:'',WH:'',Date:'',Day:'',Status:'',In:'',Out:'',Hours:'',Calculation:`${u.punches} punches, no status`,Punches:u.machines.join(', ')} as never);
    await downloadExcel(`manual-biometric-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
+  }finally{setExporting(false);}
+ }
+ async function exportUnknownExcel(){
+  if(!data?.unknown.length)return;setExporting(true);
+  try{
+   const columns=['Machine user ID','Punches in these dates','Machines','Why'];
+   const rows=data.unknown.map(item=>({'Machine user ID':item.biometricId,'Punches in these dates':item.punches,Machines:item.machines.join(', '),Why:item.reason}));
+   await downloadExcel(`unknown-ids-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
   }finally{setExporting(false);}
  }
  return <div className="dat-attendance">
@@ -321,7 +331,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
      <td>{p.workingHours??<span className="dat-warn">Blank</span>}</td>
      {p.days.map(d=>{const [inn,out]=boxLines(d),on=open?.person===p.biometricId&&open.date===d.date,timed=times&&(d.duties.length>0||d.status==='MP');
       const showTip=(e:{currentTarget:HTMLElement})=>setTip({person:p.biometricId,day:d,wh:p.workingHours,anchor:e.currentTarget.getBoundingClientRect(),box:e.currentTarget}),hideTip=()=>setTip(null);return <td key={d.date} className="dat-day">
-      <button type="button" className={dayClass(d)+(on?' dat-open':'')+(times?' dat-box':'')+(timed?' dat-timed':'')+(d.marked?' dat-marked':'')} aria-pressed={on} aria-label={`${p.name} ${show(d.date)}: ${d.status==='HM'?'Hours missing':d.status}${d.tone==='orange'?' (hours short)':d.tone==='violet'?' (over 16 hours)':''}${d.marked?' (extra punch)':''}${d.exception?' (biometric exception)':''}`}
+      <button type="button" className={dayClass(d)+(on?' dat-open':'')+(times?' dat-box':'')+(timed?' dat-timed':'')+(d.marked?' dat-marked':'')} aria-pressed={on} aria-label={`${p.name} ${show(d.date)}: ${d.status==='HM'?'Hours missing':d.status}${d.tone==='orange'?' (hours short)':d.tone==='violet'?' (over 16 hours)':''}${d.wrongKey?' (wrong key)':d.marked?' (extra punch)':''}${d.exception?' (biometric exception)':''}`}
        aria-describedby={tip?.person===p.biometricId&&tip.day.date===d.date?'dat-day-tip':undefined} onMouseEnter={showTip} onMouseLeave={hideTip} onFocus={showTip} onBlur={hideTip}
        onClick={()=>{hideTip();setOpen(on?null:{person:p.biometricId,date:d.date});}}>
        <span className="dat-box-code"><b>{dayCode(d)}</b>{times&&d.minutes>0&&d.status!=='MP'&&<small className="dat-hours">{hm(d.minutes)}</small>}</span>
@@ -333,7 +343,8 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    </table></div>
    {tip&&<DayCard day={tip.day} wh={tip.wh} anchor={tip.anchor}/>}
    {data.unknown.length>0&&<div className="dat-card dat-unknown" aria-label="Unknown IDs">
-    <h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
+    <div className="dat-unknown-head"><h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
+     <button type="button" aria-label="Download Unknown IDs as Excel" disabled={exporting} onClick={()=>void exportUnknownExcel()}><Download/>{exporting?'Preparing…':'Download as Excel'}</button></div>
     <p className="help-text">These machine user IDs are not in Employee Master (often drivers or operators). Their punches are kept; add them to Employee Master to get a status.</p>
     <div className="attendance-table dat-ids"><table aria-label="Unknown ID list"><thead><tr><th>Machine user ID</th><th>Punches in these dates</th><th>Machines</th><th>Why</th></tr></thead>
      <tbody>{data.unknown.map(u=><tr key={u.biometricId}><td><code>{u.biometricId}</code></td><td>{n(u.punches)}</td><td>{u.machines.join(', ')}</td><td>{u.reason}</td></tr>)}</tbody></table></div>
@@ -358,12 +369,18 @@ export function DayDetail({person,day,onClose}:{person:DatPerson;day:DatDay;onCl
 
 /** Imported files: who imported which file for which machine, and what it added. */
 export function ImportedFiles({grant,site}:{grant:string;site:string}){
- const [lines,setLines]=useState<DatImportLine[]|null>(null),[problem,setProblem]=useState('');
+ const [lines,setLines]=useState<DatImportLine[]|null>(null),[problem,setProblem]=useState(''),[message,setMessage]=useState(''),[deleting,setDeleting]=useState('');
  useEffect(()=>{let live=true;api<{imports:DatImportLine[]}>(grant,'attendance/dat/imports?'+new URLSearchParams({site})).then(r=>{if(live)setLines(r.imports||[]);}).catch(e=>{if(live){setLines([]);setProblem((e as Error).message);}});return()=>{live=false;};},[grant,site]);
- if(problem)return <p className="error" role="alert">{problem}</p>;
+ async function remove(line:DatImportLine){
+  const confirmation=window.prompt(`Permanently delete ${line.fileName} and the ${n(line.added)} punches first added by it? This cannot be undone. Type DELETE PERMANENTLY to continue.`);
+  if(confirmation!=='DELETE PERMANENTLY')return;
+  setDeleting(line.id);setProblem('');setMessage('');
+  try{const result=await api<{id:string;punches:number}>(grant,`attendance/dat/imports/${line.id}/delete`,'POST',{site,confirmation});setLines(current=>(current||[]).filter(item=>item.id!==result.id));setMessage(`${line.fileName} deleted permanently with ${n(result.punches)} punches.`);}
+  catch(error){setProblem((error as Error).message);}finally{setDeleting('');}
+ }
+ if(problem&&!lines)return <p className="error" role="alert">{problem}</p>;
  if(!lines)return <p className="roster-hint">Loading…</p>;
- if(!lines.length)return <p className="roster-hint">No .DAT file imported for {site} yet.</p>;
- return <div className="attendance-table"><table aria-label="Imported .DAT files"><thead><tr><th>Imported</th><th>By</th><th>File</th><th>Machine</th><th>Dates</th><th>Lines in file</th><th>Lines skipped</th><th>Punches sent</th><th>New</th><th>Already held</th></tr></thead>
+ return <>{problem&&<p className="error" role="alert">{problem}</p>}{message&&<p className="roster-saved" role="status">{message}</p>}{!lines.length?<p className="roster-hint">No .DAT file imported for {site} yet.</p>:<div className="attendance-table"><table aria-label="Imported .DAT files"><thead><tr><th>Imported</th><th>By</th><th>File</th><th>Machine</th><th>Dates</th><th>Lines in file</th><th>Lines skipped</th><th>Punches sent</th><th>New</th><th>Already held</th><th>Delete permanently</th></tr></thead>
   <tbody>{lines.map(l=><tr key={l.id}><td>{when(l.importedAt)}</td><td>{l.importedBy||'—'}</td><td>{l.fileName}{!l.finished&&<small className="register-sub dat-warn">stopped part-way</small>}</td><td>{l.machineNo} · {l.machineName||'—'}</td>
-   <td>{show(l.from)} → {show(l.to)}</td><td>{n(l.fileLines)}</td><td>{n(l.skipped)}</td><td>{n(l.received)}</td><td>{n(l.added)}</td><td>{n(l.received-l.added)}</td></tr>)}</tbody></table></div>;
+   <td>{show(l.from)} → {show(l.to)}</td><td>{n(l.fileLines)}</td><td>{n(l.skipped)}</td><td>{n(l.received)}</td><td>{n(l.added)}</td><td>{n(l.received-l.added)}</td><td><button type="button" className="roster-delete" disabled={Boolean(deleting)} onClick={()=>void remove(l)}><Trash2/>{deleting===l.id?'Deleting…':'Delete permanently'}</button></td></tr>)}</tbody></table></div>}</>;
 }

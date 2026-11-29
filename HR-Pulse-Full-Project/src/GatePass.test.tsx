@@ -50,7 +50,8 @@ it('says why company or site stays blank on the leave form',async()=>{
  render(<Records grant="t" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:requestFields,autoCode:true,canWrite:true}} notice={()=>{}} actionLabel="Apply leave"/>);
  await waitFor(()=>expect(screen.getByRole('button',{name:'Apply leave'})).toBeEnabled());
  fireEvent.click(screen.getByRole('button',{name:'Apply leave'}));
- fireEvent.change(screen.getByLabelText(/Employee ID/),{target:{value:'employee'}});
+ fireEvent.change(screen.getByRole('combobox',{name:'Employee ID'}),{target:{value:'12'}});
+ fireEvent.keyDown(screen.getByRole('combobox',{name:'Employee ID'}),{key:'Enter'});
  expect(await screen.findByText(/has no Company or Site saved in Employee Master/)).toBeTruthy();
 });
 

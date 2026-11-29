@@ -33,7 +33,8 @@ it('opens the full trial workflow directly from the Trial Form menu',async()=>{
  expect(stages).toHaveAttribute('hidden');
  expect(Array.from(stages?.querySelectorAll('.l')??[],label=>label.textContent))
   .toEqual(['Trial pending','Completed','Rejected']);
- expect(screen.getByRole('button',{name:'Upload A/D'})).toBeEnabled();
+ /* The button is locked until the uploader is ready, which a busy build server reaches a moment later. */
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Upload A/D'})).toBeEnabled());
  fireEvent.click(screen.getByRole('button',{name:'Upload A/D'}));
  expect(screen.getByRole('button',{name:'Upload Aadhaar Image'})).toBeInTheDocument();
  expect(screen.getByRole('button',{name:'Upload Front Driving License Image'})).toBeInTheDocument();
@@ -114,8 +115,29 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  const sidebar=screen.getByRole('complementary');
  const smartSearch=within(sidebar).getByLabelText('Smart search navigation');
  expect(within(sidebar).getByRole('button',{name:'VTC Batch Module'})).toBeTruthy();
+ /* The top bar's search button opens its own search box under it: menus and sub menus, opened from the list. */
+ const searchButton=screen.getByRole('button',{name:'Search menus'});
+ expect(searchButton).toHaveAttribute('aria-expanded','false');
+ fireEvent.click(searchButton);
+ const headerSearch=screen.getByLabelText('Search menus and sub menus');
+ await waitFor(()=>expect(document.activeElement).toBe(headerSearch));
+ expect(searchButton).toHaveAttribute('aria-expanded','true');
+ const headerBox=screen.getByRole('dialog',{name:'Search menus'});
+ fireEvent.change(headerSearch,{target:{value:'zzzz'}});
+ expect(within(headerBox).getByText('No matching menu')).toBeTruthy();
+ fireEvent.change(headerSearch,{target:{value:'payroll'}});
+ expect(within(headerBox).queryByRole('button',{name:/Attendance Management/})).toBeNull();
+ fireEvent.click(within(headerBox).getByRole('button',{name:'Payroll Management'}));
+ expect(decodeURIComponent(window.location.hash)).toBe('#Payroll Management');
+ expect(screen.queryByRole('dialog',{name:'Search menus'})).toBeNull();
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Master'}));
+ fireEvent.click(searchButton);
+ fireEvent.keyDown(screen.getByLabelText('Search menus and sub menus'),{key:'Escape'});
+ expect(screen.queryByRole('dialog',{name:'Search menus'})).toBeNull();
+ /* The sidebar's Smart search still works as before: Ctrl+K puts the cursor in it and the box flashes. */
  fireEvent.keyDown(window,{key:'k',ctrlKey:true});
  await waitFor(()=>expect(document.activeElement).toBe(smartSearch));
+ expect(smartSearch.closest('.sidebar-search')).toHaveClass('attention');
  fireEvent.change(smartSearch,{target:{value:'Payroll'}});
  expect(within(sidebar).getByRole('button',{name:'Payroll Management'})).toBeTruthy();
  expect(within(sidebar).queryByRole('button',{name:'Dashboard'})).toBeNull();

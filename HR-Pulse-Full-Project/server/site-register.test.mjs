@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {loadSiteRegister} from './attendance-register.mjs';
 
 // A stand-in database for the queries loadSiteRegister and loadRegister make.
-function fakeDb({machines = [], punches = [], employeeCodes = {}} = {}) {
-  const links = {'SST01|1021': 'emp-1', 'SST02|1021': 'emp-1'}, names = {'SST01|1021': 'RAMESH', 'SST02|77': 'RAMU'};
+function fakeDb({machines = [], punches = [], employeeCodes = {}, links = {'SST01|1021': 'emp-1', 'SST02|1021': 'emp-1'}} = {}) {
+  const names = {'SST01|1021': 'RAMESH', 'SST02|77': 'RAMU'};
   const place = {SST01: 'Main gate', SST02: 'Workshop'};
   const calls = [],parameters=[];
   return {calls,parameters, async query(sql, params = []) {
@@ -70,6 +70,23 @@ test('site roster: everyone who punched on the site machines, In / Out, each pun
   assert.deepEqual([ramu.code, ramu.name, ramu.linked, ramu.site], ['', 'RAMU', false, 'Sasti OC']);
   assert.deepEqual(ramu.machinesUsed, ['Workshop · 77']);
   assert.equal(ramu.days[0].in, '21:55');
+});
+
+test('site roster completes one duty when IN and OUT use different IDs on different machines', async () => {
+  const db = fakeDb({
+    machines,
+    links: {'SST01|1021': 'emp-1', 'SST02|884': 'emp-1'},
+    punches: [
+      {serial: 'SST01', id: '1021', at: '2026-11-02 06:02'},
+      {serial: 'SST02', id: '884', at: '2026-11-02 14:08'}
+    ]
+  });
+  const result = await loadSiteRegister(db, site, '2026-11-02', '2026-11-02', '2026-11-22');
+  assert.equal(result.rows.length, 1, 'both machine identities resolve to one employee row');
+  const employee = result.rows[0], day = employee.days[0];
+  assert.deepEqual([employee.code, day.in, day.out, day.status, day.missPunch], ['CMLL1021', '06:02', '14:08', 'P', false]);
+  assert.deepEqual(employee.machinesUsed.sort(), ['Main gate · 1021', 'Workshop · 884']);
+  assert.deepEqual(day.punches, ['06:02 Main gate', '14:08 Workshop']);
 });
 
 test('site roster with no machine returns the empty list without reading punches', async () => {

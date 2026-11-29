@@ -2,6 +2,9 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import ManualBiometric,{boxLines,dayCard,isDriverOrOperator,type DatDay} from './ManualBiometric';
 import {otherStaffWorkbook} from './manualBiometricExcel';
+import {downloadExcel} from './excelFiles';
+
+vi.mock('./excelFiles',()=>({downloadExcel:vi.fn()}));
 
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
@@ -35,6 +38,7 @@ function server(){
   if(url.endsWith('attendance/dat/lock')){for(const day of body!.days as string[])locked.add(day);return Response.json({locked:(body!.days as string[]).length,days:body!.days});}
   if(url.endsWith('attendance/dat/unlock')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:0,days});}
   if(url.endsWith('attendance/dat/delete-all')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:2001,days});}
+  if(url.includes('attendance/dat/imports/7/delete'))return Response.json({id:'7',punches:1981});
   if(url.includes('attendance/dat/imports'))return Response.json({site:'Majri OC',imports:[{id:'7',fileName:'3_attlog.dat',machineNo:3,machineName:'Main gate',fileLines:2003,skipped:2,received:2001,added:1981,from:'2026-11-02',to:'2026-11-04',importedBy:'stupal',importedAt:'2026-11-28T18:00:00Z',finished:true}]});
   return Response.json({});
  }));
@@ -103,6 +107,9 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  const unknown=screen.getByRole('table',{name:'Unknown ID list'});
  expect(within(unknown).getByText('1001')).toBeTruthy();
  expect(within(unknown).getByText('41')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Download Unknown IDs as Excel'}));
+ await waitFor(()=>expect(vi.mocked(downloadExcel)).toHaveBeenCalledWith('unknown-ids-majri-oc-2026-11-02-to-2026-11-04.xlsx',
+  ['Machine user ID','Punches in these dates','Machines','Why'],[{'Machine user ID':'1001','Punches in these dates':41,Machines:'3 · Main gate',Why:'Not in Employee Master'}]));
  // Every result card drills into the exact employees for one selected date.
  fireEvent.click(screen.getByRole('button',{name:/Absent: less than WH.*1.*Drill down/}));
  const drill=screen.getByRole('table',{name:'Exact employees by date'});
@@ -114,6 +121,11 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  fireEvent.click(screen.getByRole('tab',{name:'Imported files'}));
  const files=await screen.findByRole('table',{name:'Imported .DAT files'});
  expect(within(files).getByText('1,981')).toBeTruthy();
+ vi.spyOn(window,'prompt').mockReturnValue('DELETE PERMANENTLY');
+ fireEvent.click(within(files).getByRole('button',{name:'Delete permanently'}));
+ await screen.findByText('3_attlog.dat deleted permanently with 1,981 punches.');
+ expect(screen.queryByRole('table',{name:'Imported .DAT files'})).toBeNull();
+ expect(calls.find(call=>call.url.includes('attendance/dat/imports/7/delete'))?.body).toEqual({site:'Majri OC',confirmation:'DELETE PERMANENTLY'});
 });
 
 it('locks, unlocks and deletes the selected manual attendance dates with explicit confirmation',async()=>{
@@ -165,16 +177,18 @@ it('Other Staff shows the Manual Biometric attendance without drivers and operat
 
 it('exports Other Staff in the same employee-by-date grid shown on screen',async()=>{
  const workbook=otherStaffWorkbook(register as unknown as import('./ManualBiometric').DatRegister),sheet=workbook.getWorksheet('Attendance')!;
- expect(sheet.getRow(1).values).toEqual([undefined,'Sr.','Employee ID','Name','WH','2\nMo','3\nTu','4\nWe','P','P short','HD','A','MP','DO','HM','Hours']);
+ expect(sheet.getRow(1).values).toEqual([undefined,'Sr.','Employee ID','Name','WH','2\nMo','2\nMo','3\nTu','3\nTu','4\nWe','4\nWe','P','P short','HD','A','MP','DO','HM','Hours']);
+ expect(sheet.getCell('E1').isMerged).toBe(true);expect(sheet.getCell('F1').isMerged).toBe(true);
  expect(sheet.getCell('B2').value).toBe('CMLL1000\nID 1000');
  expect(sheet.getCell('C2').value).toBe('Sunita Devi\nHR Executive · HR');
- expect(sheet.getCell('E2').value).toBe('P\n12:01\n08:01 PM\n3 Nov 08:03 AM');
- expect(sheet.getCell('F2').value).toBe('MP\n09:00 AM In\n—');
- expect(sheet.getCell('G2').value).toBe('DO');
- expect(sheet.getCell('O2').value).toBe('12:02');
+ expect(sheet.getCell('E2').value).toBe('P\n12:01');expect(sheet.getCell('F2').value).toBe('08:01 PM\n3 Nov 08:03 AM');
+ expect(sheet.getCell('G2').value).toBe('MP');expect(sheet.getCell('H2').value).toBe('09:00 AM In\n—');
+ expect(sheet.getCell('I2').value).toBe('DO');expect(sheet.getCell('J2').value).toBe('');
+ expect(sheet.getCell('R2').value).toBe('12:02');
+ expect(sheet.getColumn(5).width).toBe(7);expect(sheet.getColumn(6).width).toBe(17);
  expect(sheet.views[0]).toMatchObject({state:'frozen',xSplit:4,ySplit:1});
  const bytes=await workbook.xlsx.writeBuffer(),ExcelJS=(await import('exceljs')).default,reopened=new ExcelJS.Workbook();
- await reopened.xlsx.load(bytes);expect(reopened.getWorksheet('Attendance')?.getCell('E2').value).toBe('P\n12:01\n08:01 PM\n3 Nov 08:03 AM');
+ await reopened.xlsx.load(bytes);expect(reopened.getWorksheet('Attendance')?.getCell('E2').value).toBe('P\n12:01');expect(reopened.getWorksheet('Attendance')?.getCell('F2').value).toBe('08:01 PM\n3 Nov 08:03 AM');
 });
 
 it('words the hover card of every status from the day and its WH',()=>{
@@ -204,4 +218,11 @@ it('marks a P with an extra punch, and an MP box says what is missing (owner, 29
  const punches=[{time:'06:55 AM',kind:'Out'},{time:'08:19 PM',kind:'In'}];
  expect(boxLines(of({status:'MP',punches,box:['08:19 PM In','No Out after']}))).toEqual(['08:19 PM In','No Out after']);
  expect(boxLines(of({status:'MP',punches}))).toEqual(['06:55 AM Out','08:19 PM In']);
+});
+
+it('says wrong key on a P made from Out → Out (owner, 29 Nov 2026)',()=>{
+ const wrong=dayCard(day('2026-11-03',{status:'P',tone:'green',marked:true,wrongKey:'Out',minutes:711,duties:[{in:'',out:'',inTime:'06:45 AM',outTime:'06:36 PM',minutes:711}],
+  calc:['3 Nov 06:45 AM → 06:36 PM = 11:51 (wrong key: Out → Out, first punch taken as In)','= 11:51, WH 12 → P']}) as unknown as DatDay,12);
+ expect(wrong.rows).toEqual([['In','06:45 AM'],['Out','06:36 PM']]);
+ expect(wrong.reason).toBe('Present: worked at least WH − 1 h. Marked: wrong key (Out → Out), first punch taken as In');
 });

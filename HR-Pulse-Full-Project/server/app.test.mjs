@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApi } from './app.mjs';
 
-async function withApi(query, check) {
-  const server = createApi({ query });
+async function withApi(query, check,options={}) {
+  const server = createApi({ query,...options });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   try { await check(`http://127.0.0.1:${server.address().port}`); }
@@ -22,6 +22,15 @@ test('readiness checks database and allows only the HR frontend origin', async (
     assert.equal(blocked.status, 403);
     assert.equal(queries, 1);
   });
+});
+
+test('readiness includes the startup Employee Master smoke result without rerunning its report',async()=>{
+  let queries=0;
+  const startupChecks={employeeMaster:{status:'ok',durationMs:42}};
+  await withApi(async sql=>{assert.equal(sql,'SELECT 1');queries++;},async url=>{
+    const result=await (await fetch(`${url}/api/ready`)).json();
+    assert.deepEqual(result.checks,startupChecks);assert.equal(queries,1);
+  },{startupChecks});
 });
 test('database failures produce unavailable status without disclosing credentials', async () => {
   await withApi(async () => { throw new Error('secret-connection-string'); }, async url => {

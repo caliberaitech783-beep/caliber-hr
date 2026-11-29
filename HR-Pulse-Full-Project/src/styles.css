@@ -76,6 +76,7 @@
 .header-left button,.header-utilities{flex-shrink:0;white-space:nowrap}
 .header-breadcrumbs,.header-breadcrumbs strong{min-width:0}
 .header-breadcrumbs strong{overflow:hidden;text-overflow:ellipsis}.header-menu{height:38px;gap:8px;border:1px solid #e5d9eb!important;border-radius:9px!important;padding:0 13px!important;font-size:11px}.header-menu svg{width:18px}.header-back{width:36px;height:36px;border-radius:50%!important;background:linear-gradient(145deg,#a548e3,#6f2bc0)!important;box-shadow:0 4px 10px #7b2fc34d;color:#fff!important}.header-back svg{width:18px}.header-breadcrumbs{gap:8px;color:#8e99a8;font-size:11px;white-space:nowrap}.header-breadcrumbs svg{width:12px;transform:rotate(-90deg)}.header-breadcrumbs strong{color:#302a38}.header-signout{height:38px;gap:7px;margin-left:5px;border:1px solid #f1b8c4!important;border-radius:9px!important;padding:0 12px!important;color:#d52e52!important;font-size:11px;font-weight:700}.header-signout svg{width:16px}.workspace-header .header-clock{position:static;transform:none;height:auto;flex:none;margin-inline:auto;gap:11px;z-index:auto;font-variant-numeric:tabular-nums}.workspace-header .header-clock strong,.workspace-header .header-clock span{font-size:25px}.header-utilities{gap:8px}.header-utilities>button{height:38px;min-width:38px;border-radius:20px!important;color:#65718a}.header-utilities>button>svg{width:18px}.header-utilities .day-toggle{min-width:112px;gap:7px;border:1px solid #dce5f2!important;background:#f8fbff!important;padding:0 9px 0 4px!important;font-size:10px}.day-scene{position:relative;width:69px;height:32px;overflow:hidden;border-radius:18px;background:linear-gradient(#69afff 0 68%,#e7f4ff 68%);box-shadow:inset 0 0 0 1px #8bc4ff;flex:none}.day-scene svg{position:absolute;z-index:2;left:5px;top:4px;width:23px!important;height:23px!important;padding:3px;border-radius:50%;background:#ffd633;color:#fff8ad;filter:drop-shadow(0 1px 2px #a97800)}.day-scene i{position:absolute;left:20px;right:-3px;bottom:-6px;height:18px;border-radius:50% 50% 0 0;background:linear-gradient(165deg,#37a850 0 48%,#0d8b44 49%)}.night-mode .workspace-header{background:#211d31!important;color:#f5f1fa!important;border-bottom-color:#332d45!important}.night-mode .header-breadcrumbs strong,.night-mode .header-clock{color:#f5f1fa}.night-mode .day-scene{background:linear-gradient(#514a6a 0 68%,#29253b 68%);box-shadow:inset 0 0 0 1px #6e6688}.night-mode .day-scene svg{background:#ece5ff;color:#786e98;filter:none}.night-mode .day-scene i{background:linear-gradient(165deg,#56506f 0 48%,#39344f 49%)}
+.header-account{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;margin-left:5px}.header-account .header-signout{margin-left:0}.header-account small{display:block;max-width:110px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;color:#71677a;font-size:9px;line-height:1;white-space:nowrap}.night-mode .header-account small{color:#c9c1d4}
 /* Top bar: nothing in it may overlap (owner, 23 Nov 2026: with the side menu open, Sign out sat on top of the clock and date).
    The bar measures its own width, because the menu open, closed or on auto-hide all change it, and gives way in this order
    as it narrows: "Operations ›", a smaller clock, the menu button's words, Sign out's words (the door
@@ -169,3 +170,31 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .update-banner{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:10000;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 18px;border-radius:12px;background:#30223e;color:#fff;font-size:14px;box-shadow:0 12px 30px #1b0f2a55;max-width:calc(100vw - 32px)}
 .update-banner button{border:0;border-radius:8px;padding:7px 14px;font-weight:700;background:linear-gradient(90deg,#522e90,#a3267a);color:#fff}
 .update-banner .update-banner-later{background:transparent;color:#d9cce8;font-weight:500;padding:7px 8px}
+/* Top bar's search, directory and notification buttons answer the pointer, and the Smart search box shows
+   where the cursor went (Workspace.tsx, focusMenuSearch). */
+.header-utilities>button:not(.day-toggle):hover{background:#f1eaf8!important;color:#5b2d91}
+.header-utilities>button:not(.day-toggle):active{background:#e4d6f3!important}
+.header-utilities>button:focus-visible{outline:2px solid #7b2fc3;outline-offset:2px}
+.sidebar-search:focus-within{border-color:#fff;background:#ffffff24}
+.sidebar-search.attention{animation:sidebar-search-attention .6s ease-out 3}
+@keyframes sidebar-search-attention{0%{box-shadow:0 0 0 0 #ffffffd9}100%{box-shadow:0 0 0 10px #fff0}}
+@media(prefers-reduced-motion:reduce){.sidebar-search.attention{animation:none;box-shadow:0 0 0 3px #ffffffb3}}
+/* Search box under the top bar's search button (Workspace.tsx, headerSearch). It hangs below the bar and takes no
+   room in it, so the bar's own layout rules ("Top bar" block) are untouched. */
+.header-search-pop{position:absolute;top:calc(100% + 6px);right:21px;z-index:30;width:min(360px,calc(100vw - 24px));background:#fff;border:1px solid #e3d8ee;border-radius:12px;box-shadow:0 14px 34px #2d1b4a2e;padding:10px;color:#2d2738;white-space:normal}
+.header-search-pop label{display:flex;align-items:center;gap:8px;height:40px;border:1px solid #cfc1e0;border-radius:9px;padding:0 10px;background:#fff}
+.header-search-pop label:focus-within{border-color:#7b2fc3;box-shadow:0 0 0 3px #7b2fc326}
+.header-search-pop label svg{width:16px;flex:none;color:#7b2fc3}
+.header-search-pop input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:13px;color:#2d2738}
+.header-search-pop p{margin:8px 2px 2px;font-size:11.5px;color:#8a7f99}
+.header-search-results{display:grid;gap:2px;margin-top:8px;max-height:min(320px,60vh);overflow:auto}
+.workspace-header .header-search-results button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;height:auto;min-width:0;padding:8px 10px;border-radius:8px!important;text-align:left;font-size:12.5px;color:#2d2738}
+.workspace-header .header-search-results button:hover,.workspace-header .header-search-results button:focus-visible{background:#f1eaf8!important;outline:0}
+.header-search-results strong{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.header-search-results small{color:#8a7f99;font-size:11px;white-space:nowrap}
+@media(max-width:760px){.header-search-pop{left:10px;right:10px;width:auto}}
+.night-mode .header-search-pop{background:#2a2540;border-color:#40385a;color:#f5f1fa;box-shadow:0 14px 34px #00000066}
+.night-mode .header-search-pop label{background:#211d31;border-color:#4a4166}
+.night-mode .header-search-pop input,.night-mode .workspace-header .header-search-results button{color:#f5f1fa}
+.night-mode .workspace-header .header-search-results button:hover,.night-mode .workspace-header .header-search-results button:focus-visible{background:#3a3355!important}
+.night-mode .header-search-pop p,.night-mode .header-search-results small{color:#b9afcc}

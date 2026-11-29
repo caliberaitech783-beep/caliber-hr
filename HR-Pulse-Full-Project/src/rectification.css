@@ -37,3 +37,21 @@
 .final-roster-status p{margin:4px 0;font-size:13px}
 .final-roster-status span{display:inline-flex;align-items:center;gap:5px}
 .final-roster-status svg{width:14px;height:14px}
+/* Change with Directors' OTP (RectificationOtp.tsx): Edit is locked, Office HR selects the changes for one OTP. */
+.rect-otp{margin:14px 0 18px;padding:14px 16px;border:1px solid #d9cde6;border-radius:10px;background:#fbf9fd}
+.rect-otp h3{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:16px;color:#29183d}
+.rect-otp h3 svg,.rect-otp-note svg,.rect-otp-enter p svg,.rect-otp-bar svg,.rect-otp-send svg{width:16px;height:16px}
+.rect-otp-criteria{margin-top:8px}
+.rect-otp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0;font-size:13px;color:#6b5e75}
+.rect-otp-bar button{display:inline-flex;align-items:center;gap:6px}
+.rect-otp-common{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 10px;font-size:13px;color:#6b5e75;font-weight:600}
+.rect-otp-common input{flex:1 1 280px}
+.rect-table tr.rect-otp-on td{background:#eef4f3}
+.rect-table td input[type=checkbox]{width:16px;height:16px}
+.rect-otp-send{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:12px;font-size:13px;font-weight:600;color:#29183d}
+.rect-otp-send label{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.rect-otp-send .rect-lock{margin-left:auto}
+.rect-otp-enter{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding:12px;border:1px dashed #127c78;border-radius:8px;background:#eef4f3}
+.rect-otp-enter p{flex:1 1 100%;display:flex;gap:8px;align-items:flex-start;margin:0;font-size:13px}
+.rect-otp-enter input{width:150px;letter-spacing:4px;font-weight:700}
+.rect-otp-note{display:flex;align-items:center;gap:8px}
