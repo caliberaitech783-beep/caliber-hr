@@ -10,7 +10,8 @@ type Employee={id:string;code:string;name:string};
 type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
-type Slip=Summary&{employee:Pick<Employee,'name'|'code'>;month:string;structureMonth:string};
+type Bank={name?:string;accountNo?:string;ifsc?:string;branch?:string};
+type Slip=Summary&{employee:Pick<Employee,'name'|'code'>&{designation?:string;bank?:Bank};month:string;structureMonth:string};
 type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean;muster?:{siteName:string;approvedBy:string}};version:number;preview:Summary|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
@@ -38,8 +39,16 @@ function summaryLines(s:Summary):[string,string][] {
 function Breakdown({summary}:{summary:Summary}){
   return <div className="table-scroll"><table><tbody>{summaryLines(summary).map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table></div>;
 }
+/* Designation and bank details, as on the payslip PDF; the server sends the account already masked (slipToShow). */
+function employeeLines(s:Slip):[string,string][]{
+  const bank=s.employee.bank||{};
+  return [['Designation',s.employee.designation||'-'],['Bank',[bank.name,bank.branch].filter(Boolean).join(' - ')||'-'],['Account no',bank.accountNo||'-'],['IFSC',bank.ifsc||'-']];
+}
+function EmployeeDetails({slip}:{slip:Slip}){
+  return <div className="table-scroll"><table aria-label="Employee details"><tbody>{employeeLines(slip).map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table></div>;
+}
 function downloadSlip(s:Slip){
-  const text=['CALIBER HR · PAYSLIP',s.month,s.employee.name+' · '+s.employee.code,'',...summaryLines(s).map(line=>line.join('    '))].join('\r\n');
+  const text=['CALIBER HR · PAYSLIP',s.month,s.employee.name+' · '+s.employee.code,...employeeLines(s).map(line=>line.join(': ')),'',...summaryLines(s).map(line=>line.join('    '))].join('\r\n');
   downloadBlob('Payslip-'+s.employee.code+'-'+s.month+'.txt',new Blob([text],{type:'text/plain;charset=utf-8'}));
 }
 
@@ -140,8 +149,8 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='overtime'&&data.preview&&<p>Overtime pay: {money(data.preview.earnings.overtime)}</p>}
       {tab==='days'&&data.preview&&<><h3>{data.slip?'Finalized payroll':'Payroll preview'}</h3><Breakdown summary={data.slip??data.preview}/>
         {!locked&&<div className="form-actions">{!data.inputs.statutoryReviewed&&<p>Review statutory deductions before finalizing.</p>}<button className="primary" disabled={busy||!data.inputs.statutoryReviewed} onClick={()=>{if(window.confirm('Finalize this monthly payroll and issue the payslip?'))void save('finalize');}}>Finalize monthly payroll</button></div>}</>}
-      {tab==='slip'&&(data.slip?<><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><Breakdown summary={data.slip}/>
-        {createPortal(<article className="payroll-print"><h1>Caliber HR · Payslip</h1><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><Breakdown summary={data.slip}/></article>,document.body)}
+      {tab==='slip'&&(data.slip?<><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><EmployeeDetails slip={data.slip}/><Breakdown summary={data.slip}/>
+        {createPortal(<article className="payroll-print"><h1>Caliber HR · Payslip</h1><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><EmployeeDetails slip={data.slip}/><Breakdown summary={data.slip}/></article>,document.body)}
         <div className="form-actions"><button onClick={()=>downloadSlip(data.slip!)}>Download payslip (.txt)</button><button onClick={()=>window.print()}>Print / Save PDF</button></div></>:<p>The payslip will be available when monthly payroll is finalized.</p>)}
       {tab==='settlement'&&data.settlement&&<h3>Settlement balance {money(data.settlement.net)}</h3>}
     </>}

@@ -27,3 +27,26 @@ it('opens all nine payroll workflows and saves overtime against the selected emp
   await screen.findByText('Saved.');
 });
 
+
+it('the one-employee payslip shows designation and bank details on screen, in print and in the .txt', async()=>{
+  const {downloadBlob}=await import('./api');
+  const query=vi.mocked(api);
+  const slip={paidDays:26,days:30,earnings:{basic:26000},deductions:{pf:1800},gross:26000,withheld:1800,net:24200,month:'2026-11',structureMonth:'2026-01',
+    employee:{name:'Employee One',code:'E01',designation:'Shift Incharge',bank:{name:'State Bank of India',accountNo:'XXXXXXX6789',ifsc:'SBIN0001234',branch:'Chandrapur'}}};
+  query.mockImplementation(async(_grant,path)=>path==='payroll'?[{id:'e1',name:'Employee One',code:'E01'}]
+    :{history:[{month:'2026-01',amounts:{basic:30000,hra:0,fixedAllowance:0},reason:''}],inputs:{},version:2,slip,settlement:null,exitMonth:null,preview:slip});
+  render(<PayrollProcessing grant="grant"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Payslip generation'}));
+  const details=await screen.findAllByRole('table',{name:'Employee details'});
+  expect(details).toHaveLength(2);   // the page and the print copy
+  expect(details[0]).toHaveTextContent('Shift Incharge');
+  expect(details[0]).toHaveTextContent('State Bank of India - Chandrapur');
+  expect(details[0]).toHaveTextContent('XXXXXXX6789');
+  expect(details[0]).toHaveTextContent('SBIN0001234');
+  fireEvent.click(screen.getByRole('button',{name:'Download payslip (.txt)'}));
+  const blob=vi.mocked(downloadBlob).mock.calls.at(-1)![1] as Blob;
+  const text=await blob.text();
+  expect(text).toContain('Designation: Shift Incharge');
+  expect(text).toContain('Account no: XXXXXXX6789');
+  expect(text).toContain('IFSC: SBIN0001234');
+});

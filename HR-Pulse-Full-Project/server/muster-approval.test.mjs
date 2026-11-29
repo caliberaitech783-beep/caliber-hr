@@ -252,3 +252,16 @@ test('payslip PDF logo: the Caliber PNGs are read with transparency and drawn on
   // Without logos the PDF has no image at all (the trial PDFs are unchanged).
   assert.doesNotMatch(buildPdf({title: 'T', columns: [{label: 'A', width: 1}], rows: [['x']]}).toString('latin1'), /XObject/);
 });
+
+test('one-employee payslip: designation and bank as kept in the slip, or the current record for an older slip; account masked', async () => {
+  const {slipToShow} = await import('./payroll.mjs');
+  const reads = [];
+  const db = {async query(sql, args) { reads.push(args[0]); return {rows: [{id: 'e1', designation: 'Clerk', bank_name: 'Bank of India', account_no: '555566667777', ifsc: 'BKID0001', branch: ''}]}; }};
+  const base = {month: '2026-11', net: 1};
+  const kept = await slipToShow(db, 'e1', {...base, employee: {name: 'A', code: 'C1', designation: 'Driver Trainer', bank: {name: 'SBI', accountNo: '30123456789', ifsc: 'SBIN0001', branch: 'Majri'}}});
+  assert.deepEqual(kept.employee, {name: 'A', code: 'C1', designation: 'Driver Trainer', bank: {name: 'SBI', accountNo: 'XXXXXXX6789', ifsc: 'SBIN0001', branch: 'Majri'}});
+  assert.deepEqual(reads, []);
+  const older = await slipToShow(db, 'e1', {...base, employee: {name: 'A', code: 'C1'}});
+  assert.deepEqual(older.employee, {name: 'A', code: 'C1', designation: 'Clerk', bank: {name: 'Bank of India', accountNo: 'XXXXXXXX7777', ifsc: 'BKID0001', branch: ''}});
+  assert.deepEqual(reads, [['e1']]);
+});
