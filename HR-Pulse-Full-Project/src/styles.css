@@ -178,3 +178,22 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .sidebar-search.attention{animation:sidebar-search-attention .6s ease-out 3}
 @keyframes sidebar-search-attention{0%{box-shadow:0 0 0 0 #ffffffd9}100%{box-shadow:0 0 0 10px #fff0}}
 @media(prefers-reduced-motion:reduce){.sidebar-search.attention{animation:none;box-shadow:0 0 0 3px #ffffffb3}}
+/* Search box under the top bar's search button (Workspace.tsx, headerSearch). It hangs below the bar and takes no
+   room in it, so the bar's own layout rules ("Top bar" block) are untouched. */
+.header-search-pop{position:absolute;top:calc(100% + 6px);right:21px;z-index:30;width:min(360px,calc(100vw - 24px));background:#fff;border:1px solid #e3d8ee;border-radius:12px;box-shadow:0 14px 34px #2d1b4a2e;padding:10px;color:#2d2738;white-space:normal}
+.header-search-pop label{display:flex;align-items:center;gap:8px;height:40px;border:1px solid #cfc1e0;border-radius:9px;padding:0 10px;background:#fff}
+.header-search-pop label:focus-within{border-color:#7b2fc3;box-shadow:0 0 0 3px #7b2fc326}
+.header-search-pop label svg{width:16px;flex:none;color:#7b2fc3}
+.header-search-pop input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:13px;color:#2d2738}
+.header-search-pop p{margin:8px 2px 2px;font-size:11.5px;color:#8a7f99}
+.header-search-results{display:grid;gap:2px;margin-top:8px;max-height:min(320px,60vh);overflow:auto}
+.workspace-header .header-search-results button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;height:auto;min-width:0;padding:8px 10px;border-radius:8px!important;text-align:left;font-size:12.5px;color:#2d2738}
+.workspace-header .header-search-results button:hover,.workspace-header .header-search-results button:focus-visible{background:#f1eaf8!important;outline:0}
+.header-search-results strong{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.header-search-results small{color:#8a7f99;font-size:11px;white-space:nowrap}
+@media(max-width:760px){.header-search-pop{left:10px;right:10px;width:auto}}
+.night-mode .header-search-pop{background:#2a2540;border-color:#40385a;color:#f5f1fa;box-shadow:0 14px 34px #00000066}
+.night-mode .header-search-pop label{background:#211d31;border-color:#4a4166}
+.night-mode .header-search-pop input,.night-mode .workspace-header .header-search-results button{color:#f5f1fa}
+.night-mode .workspace-header .header-search-results button:hover,.night-mode .workspace-header .header-search-results button:focus-visible{background:#3a3355!important}
+.night-mode .header-search-pop p,.night-mode .header-search-results small{color:#b9afcc}

@@ -42,6 +42,8 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const[autoHide,setAutoHide]=useState(false),[navQuery,setNavQuery]=useState(''),[dayMode,setDayMode]=useState(true);
   const navSearch=useRef<HTMLInputElement>(null);
   const[searchAttention,setSearchAttention]=useState(false);const searchAttentionTimer=useRef<number|undefined>(undefined);
+  const[headerSearch,setHeaderSearch]=useState(false),[headerQuery,setHeaderQuery]=useState('');
+  const headerSearchInput=useRef<HTMLInputElement>(null),headerSearchPop=useRef<HTMLDivElement>(null),headerSearchButton=useRef<HTMLButtonElement>(null);
   const[dashboardTab,setDashboardTab]=useState<DashboardTab>('HR Dashboard');
   const[masterMenu,setMasterMenu]=useState('Shift Master');
   /* Working Hour Master (owner, 28 Nov 2026): the hours every Working Hours field offers come with the configuration. */
@@ -80,8 +82,13 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   useEffect(()=>{const timer=setInterval(()=>void refreshConfig(),60000);return()=>clearInterval(timer);},[session.grant]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),5000);return()=>clearTimeout(timer);},[notice]);
   useEffect(()=>{const change=()=>{try{setPage(decodeURIComponent(window.location.hash.slice(1)));}catch{setPage('');}};window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change);},[]);
-  /* The top bar's search button and Ctrl+K both put the cursor in the sidebar's Smart search box. The box is far from
-     the button, so it flashes for a moment: without that the click looked as if it did nothing. */
+  /* Owner, 29 Nov 2026: the top bar's search button opens its own search box right under it (menus and sub menus);
+     the sidebar's Smart search and Ctrl+K stay as they were. Ctrl+K puts the cursor in the sidebar's box, which
+     flashes for a moment because it is far from where the user was looking. */
+  function closeHeaderSearch(){setHeaderSearch(false);setHeaderQuery('');}
+  useEffect(()=>{if(!headerSearch)return;requestAnimationFrame(()=>headerSearchInput.current?.focus());
+    const outside=(event:PointerEvent)=>{const target=event.target as Node;if(!headerSearchPop.current?.contains(target)&&!headerSearchButton.current?.contains(target))closeHeaderSearch();};
+    document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside);},[headerSearch]);
   function focusMenuSearch(){setCollapsed(false);setSearchAttention(true);window.clearTimeout(searchAttentionTimer.current);searchAttentionTimer.current=window.setTimeout(()=>setSearchAttention(false),1800);requestAnimationFrame(()=>{navSearch.current?.focus();navSearch.current?.select();});}
   useEffect(()=>()=>window.clearTimeout(searchAttentionTimer.current),[]);
   useEffect(()=>{const shortcut=(event:KeyboardEvent)=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();focusMenuSearch();}};window.addEventListener('keydown',shortcut);return()=>window.removeEventListener('keydown',shortcut);},[]);
@@ -93,6 +100,11 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const initials=profile.name?.split(' ').map(x=>x[0]).slice(0,2).join('')||'HR';
   const registerVisible=access.has('Master Configuration')&&access.has('Employee Master');useEffect(()=>{if(employeeMenu==='Employee Master'&&!registerVisible)setEmployeeMenuState('Employee Management');},[registerVisible,employeeMenu]);
   const childrenFor=(name:string):string[]=>pmOnly?(name===PM_APPROVALS_PAGE?[...pmApprovalMenus]:[]):name==='Dashboard'?[...dashboardTabs]:name==='Employee Master'?['Corporate / HO','OB / COAL',...(trialVisible?['Trial Form']:[]),'Employee Management','Leave / OD / Gatepass','Employee Transfer',...(registerVisible?['Employee Master']:[])]:name==='Attendance Management'?attendanceSidebarViews:name==='Payroll Management'?['Salary Scheme','Payroll Processing','Loan and Advances','Expense Claims']:[];
+  function openSubmenu(name:string,item:string){if(name===PM_APPROVALS_PAGE&&pmOnly)setApprovalMenu(item as PmApprovalMenu);else if(name==='Dashboard')setDashboardTab(item as DashboardTab);else if(name==='Employee Master')setEmployeeMenu(item);else if(name==='Attendance Management')setAttendanceMenu(item);else if(name==='Master Configuration')setMasterMenu(item);else setPayrollMenu(item);setNavQuery('');navigate(name);}
+  /* What the top bar's search box offers: every menu and sub menu of this login whose name holds the typed words. */
+  const headerNeedle=headerQuery.trim().toLowerCase();
+  const headerResults=headerNeedle?permitted.flatMap(([name])=>[...(name.toLowerCase().includes(headerNeedle)?[{menu:name,item:''}]:[]),...childrenFor(name).filter(item=>item.toLowerCase().includes(headerNeedle)).map(item=>({menu:name,item}))]).slice(0,12):[];
+  function openHeaderResult(result:{menu:string;item:string}){if(result.item)openSubmenu(result.menu,result.item);else{if(childrenFor(result.menu).length)setExpandedMenu(result.menu);navigate(result.menu);}closeHeaderSearch();}
   const query=navQuery.trim().toLowerCase(),visibleMenus=permitted.filter(([name])=>!query||name.toLowerCase().includes(query)||childrenFor(name).some(item=>item.toLowerCase().includes(query)));
   const currentArea=pmOnly?approvalMenu:page==='Employee Master'?employeeMenu:page==='Attendance Management'?attendanceMenu:page||'Dashboard';
   /* PM logins (owner, 21 Nov 2026): approvals only. Trial approvals, new employees waiting at the Site PM step, transfers waiting at the PM step, and the full inbox. */
@@ -112,7 +124,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      </div>
      <label className={'sidebar-search'+(searchAttention?' attention':'')}><Search/><input ref={navSearch} value={navQuery} onChange={event=>setNavQuery(event.target.value)} placeholder="Smart search…" aria-label="Smart search navigation"/><kbd>Ctrl K</kbd></label>
     </div>
-    <nav>{visibleMenus.map(([name,Icon])=>{const children=childrenFor(name),selected=name===PM_APPROVALS_PAGE&&pmOnly?approvalMenu:name==='Dashboard'?dashboardTab:name==='Employee Master'?employeeMenu:name==='Attendance Management'?attendanceSidebarView(attendanceMenu):name==='Master Configuration'?masterMenu:payrollMenu,showChildren=children.length>0&&(expandedMenu===name||Boolean(query));return <div className="nav-entry" key={name}><button className={page===name?'active':''} title={name} aria-expanded={children.length?showChildren:undefined} aria-controls={children.length?`submenu-${name.replaceAll(' ','-')}`:undefined} onClick={()=>{if(children.length){setExpandedMenu(expandedMenu===name?'':name);setCollapsed(false);}navigate(name);}}><Icon/><span>{name}</span>{children.length>0&&<ChevronDown className={'chev '+(showChildren?'expanded':'')}/>}</button>{showChildren&&<div id={`submenu-${name.replaceAll(' ','-')}`} className={"master-subnav "+(name==="Attendance Management"?"attendance-subnav":"employee-subnav")} aria-label={`${name} submenus`}>{children.filter(item=>!query||item.toLowerCase().includes(query)||name.toLowerCase().includes(query)).map((item,index,shown)=><Fragment key={item}>{name==='Attendance Management'&&attendanceGroup(item)!==attendanceGroup(shown[index-1]||'')&&<span className="subnav-group" role="presentation">{attendanceGroup(item)}</span>}<button className={page===name&&selected===item?'selected':''} aria-pressed={page===name&&selected===item} onClick={()=>{if(name===PM_APPROVALS_PAGE&&pmOnly)setApprovalMenu(item as PmApprovalMenu);else if(name==='Dashboard')setDashboardTab(item as DashboardTab);else if(name==='Employee Master')setEmployeeMenu(item);else if(name==='Attendance Management')setAttendanceMenu(item);else if(name==='Master Configuration')setMasterMenu(item);else setPayrollMenu(item);setNavQuery('');navigate(name);}}>{item}</button></Fragment>)}</div>}</div>;})}{query&&!visibleMenus.length&&<p className="sidebar-no-results">No matching menu</p>}</nav>
+    <nav>{visibleMenus.map(([name,Icon])=>{const children=childrenFor(name),selected=name===PM_APPROVALS_PAGE&&pmOnly?approvalMenu:name==='Dashboard'?dashboardTab:name==='Employee Master'?employeeMenu:name==='Attendance Management'?attendanceSidebarView(attendanceMenu):name==='Master Configuration'?masterMenu:payrollMenu,showChildren=children.length>0&&(expandedMenu===name||Boolean(query));return <div className="nav-entry" key={name}><button className={page===name?'active':''} title={name} aria-expanded={children.length?showChildren:undefined} aria-controls={children.length?`submenu-${name.replaceAll(' ','-')}`:undefined} onClick={()=>{if(children.length){setExpandedMenu(expandedMenu===name?'':name);setCollapsed(false);}navigate(name);}}><Icon/><span>{name}</span>{children.length>0&&<ChevronDown className={'chev '+(showChildren?'expanded':'')}/>}</button>{showChildren&&<div id={`submenu-${name.replaceAll(' ','-')}`} className={"master-subnav "+(name==="Attendance Management"?"attendance-subnav":"employee-subnav")} aria-label={`${name} submenus`}>{children.filter(item=>!query||item.toLowerCase().includes(query)||name.toLowerCase().includes(query)).map((item,index,shown)=><Fragment key={item}>{name==='Attendance Management'&&attendanceGroup(item)!==attendanceGroup(shown[index-1]||'')&&<span className="subnav-group" role="presentation">{attendanceGroup(item)}</span>}<button className={page===name&&selected===item?'selected':''} aria-pressed={page===name&&selected===item} onClick={()=>openSubmenu(name,item)}>{item}</button></Fragment>)}</div>}</div>;})}{query&&!visibleMenus.length&&<p className="sidebar-no-results">No matching menu</p>}</nav>
     <div className="side-user"><div className="avatar">{initials}</div><div><strong>{profile.name}</strong><small>{profile.assignedRole}</small></div><button aria-label="Sign out" onClick={logout}><LogOut/></button></div>
    </aside>
    <main className="main">
@@ -128,9 +140,13 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      <HeaderClock/>
      <div className="header-utilities">
       <button className="day-toggle" type="button" aria-pressed={!dayMode} onClick={()=>setDayMode(value=>!value)}><span className="day-scene" aria-hidden="true">{dayMode?<Sun/>:<Moon/>}<i/></span><span>{dayMode?'Day':'Night'}</span></button>
-      <button type="button" aria-label="Search menus" title="Search menus (Ctrl K)" onClick={focusMenuSearch}><Search/></button>
+      <button ref={headerSearchButton} type="button" aria-label="Search menus" title="Search menus" aria-expanded={headerSearch} aria-controls="header-search-pop" onClick={()=>headerSearch?closeHeaderSearch():setHeaderSearch(true)}><Search/></button>
       <button type="button" aria-label="Open employee directory" onClick={()=>access.has('Employee Directory')?navigate('Employee Directory'):setNotice('Employee Directory access is not assigned.')}><Folder/></button>
       <button type="button" aria-label="Notifications" onClick={()=>setNotice('No new notifications.')}><Bell/></button>
+      {headerSearch&&<div id="header-search-pop" className="header-search-pop" ref={headerSearchPop} role="dialog" aria-label="Search menus">
+       <label><Search/><input ref={headerSearchInput} value={headerQuery} onChange={event=>setHeaderQuery(event.target.value)} placeholder="Search menus…" aria-label="Search menus and sub menus" onKeyDown={event=>{if(event.key==='Escape'){closeHeaderSearch();headerSearchButton.current?.focus();}else if(event.key==='Enter'&&headerResults[0])openHeaderResult(headerResults[0]);}}/></label>
+       {headerNeedle?<div className="header-search-results">{headerResults.length?headerResults.map(result=><button type="button" key={result.menu+'|'+result.item} onClick={()=>openHeaderResult(result)}><strong>{result.item||result.menu}</strong>{result.item&&<small>{result.menu}</small>}</button>):<p>No matching menu</p>}</div>:<p>Type a menu name, such as Payroll. Enter opens the first match.</p>}
+      </div>}
      </div>
      </div>
     </header>
