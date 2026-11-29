@@ -148,6 +148,39 @@ it('selection criteria pick the changes: designation, bio status, select all mat
  expect(within(otpTable).getByText('HD → P')).toBeTruthy();
 });
 
+it("the Directors' OTP list follows the page's Show filter and search",async()=>{
+ const md=(key:string,name:string,designation:string,punches:string[])=>person(key,name,designation,{bio:'MP',kind:'editable',remark:'Missing punch',editable:true,final:'MP',punches});
+ const hd=(key:string,name:string)=>person(key,name,'Site supervisor',{bio:'HD',kind:'editable',remark:'Half day in bio',editable:true,final:'HD',punches:['07:00 AM In','11:00 AM Out']});
+ const list=[md('3001','Tyre A','Tyre helper',['07:48 AM In']),md('3002','Tyre B','Tyre helper',['07:07 PM Out']),hd('3003','Half C'),hd('3004','Half D'),
+  person('3005','Fixed E','Tyre helper',{bio:'MP',kind:'corrected',remark:'Gate duty',editable:true,final:'P*',punches:['07:50 AM In']})];
+ server({list:list as typeof people});
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
+ const otpTable=await screen.findByRole('table',{name:"Changes for Directors' OTP"});
+ fireEvent.click(screen.getByRole('button',{name:'Select all matching'}));
+ expect(screen.getByText('4 matching · 4 selected (4 employees)')).toBeTruthy();
+ // Show: Half day (HD) → only the HD days are listed, and the MP days ticked before are dropped.
+ fireEvent.change(screen.getByLabelText('Show'),{target:{value:'HD'}});
+ await waitFor(()=>expect(screen.getByText('2 matching · 2 selected (2 employees)')).toBeTruthy());
+ expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(2);
+ expect(within(otpTable).getByText('Half C')).toBeTruthy();
+ expect(within(otpTable).queryByText('Tyre A')).toBeNull();
+ expect(screen.getByText('Show: Half day (HD, editable)')).toBeTruthy();
+ // The search box beside Show narrows it too.
+ fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:'half d'}});
+ await waitFor(()=>expect(screen.getByText('1 matching · 1 selected (1 employee)')).toBeTruthy());
+ // Show: Corrected (P*) → the take-back changes are listed.
+ fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:''}});
+ fireEvent.change(screen.getByLabelText('Show'),{target:{value:'corrected'}});
+ await waitFor(()=>expect(within(otpTable).getByText('Correction taken back')).toBeTruthy());
+ expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(1);
+ // Show: MP → only the missing punches.
+ fireEvent.change(screen.getByLabelText('Show'),{target:{value:'MP'}});
+ fireEvent.click(await screen.findByRole('button',{name:'Select all matching'}));
+ await waitFor(()=>expect(screen.getByText('2 matching · 2 selected (2 employees)')).toBeTruthy());
+});
+
 it('a login that is not the site Office HR sees Edit locked and no selection',async()=>{
  server({officeHr:false});
  render(<Rectification grant={grant} view="rectify"/>);

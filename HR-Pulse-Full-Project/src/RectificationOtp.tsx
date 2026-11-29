@@ -22,15 +22,22 @@ export const bioGap=(d:Pick<RectDay,'punches'|'bio'>)=>d.bio==='MP'?'MP · '+pun
 type Row={key:string;p:RectPerson;d:RectDay;to:'P'|'MP'};
 type Choice={remark:string};
 export type ImportedRectification={code:string;date:string;bio:string;reason:string};
+/** The page's Show filter and search (owner, 29 Nov 2026): the OTP list shows and selects only those days. */
+export type RectView={key:string;label:string;corrected:boolean;test:(p:RectPerson,d:RectDay)=>boolean};
 
-export default function RectificationOtp({grant,site,data,saveAllSignal=0,imported,onApplied}:{grant:string;site:string;data:RectData;saveAllSignal?:number;imported?:{id:number;rows:ImportedRectification[]};onApplied:(message:string)=>Promise<void>}){
+export default function RectificationOtp({grant,site,data,saveAllSignal=0,imported,view,onApplied}:{grant:string;site:string;data:RectData;saveAllSignal?:number;imported?:{id:number;rows:ImportedRectification[]};view?:RectView;onApplied:(message:string)=>Promise<void>}){
  const approval=data.approval;
  const rows=useMemo<Row[]>(()=>data.people.filter(p=>p.biometricId).flatMap(p=>p.days.filter(d=>d.editable).map(d=>({key:p.key+'|'+d.date,p,d,to:d.kind==='corrected'?'MP' as const:'P' as const}))),[data]);
  const designations=useMemo(()=>[...new Set(rows.map(r=>r.p.designation).filter(Boolean))].sort(),[rows]);
  const [from,setFrom]=useState(data.from),[to,setTo]=useState(data.to),[designation,setDesignation]=useState(''),[gap,setGap]=useState(''),[change,setChange]=useState('P'),[lock,setLock]=useState('open'),[search,setSearch]=useState('');
  const [picked,setPicked]=useState<Map<string,Choice>>(new Map()),[common,setCommon]=useState(''),[directors,setDirectors]=useState<Set<string>>(()=>new Set((approval?.directors||[]).map(d=>d.username)));
  const [pending,setPending]=useState(approval?.pending||null),[otp,setOtp]=useState(''),[busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[prepared,setPrepared]=useState('');
- const section=useRef<HTMLElement>(null),seenSaveAll=useRef(0);
+ const section=useRef<HTMLElement>(null),seenSaveAll=useRef(0),seenView=useRef(view?.key);
+ const viewRef=useRef(view);viewRef.current=view;
+ // A new Show filter or search: the change type follows it, and a selection outside it is dropped, so what is ticked is what is shown.
+ useEffect(()=>{const v=viewRef.current;if(!v||v.key===seenView.current)return;seenView.current=v.key;setChange(v.corrected?'MP':'P');
+  setPicked(old=>{const next=new Map([...old].filter(([key])=>{const r=rows.find(x=>x.key===key);return r&&v.test(r.p,r.d);}));return next.size===old.size?old:next;});
+ },[view?.key,rows]);
  useEffect(()=>{if(!saveAllSignal||saveAllSignal===seenSaveAll.current)return;seenSaveAll.current=saveAllSignal;
   const editable=rows.filter(r=>r.to==='P');setPicked(new Map(editable.map(r=>[r.key,{remark:''}])));setProblem('');setPrepared(editable.length?'All editable cases are selected. Add a common remark, then request and verify the Directors\' OTP.':'No editable case to save.');
   section.current?.scrollIntoView?.({behavior:'smooth',block:'start'});
@@ -45,7 +52,7 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
   {approval.officeHr.length?` (${approval.officeHr.join(', ')})`:''}.{!approval.officeHr.length&&' Set the Office HR in Approval Master › Rectification OTP first.'}</p>;
 
  const needle=search.trim().toLowerCase();
- const matching=rows.filter(({p,d,to:t})=>d.date>=from&&d.date<=to&&(!designation||p.designation===designation)&&(!gap||bioGap(d)===gap)&&(!change||t===change)
+ const matching=rows.filter(({p,d,to:t})=>(!view||view.test(p,d))&&d.date>=from&&d.date<=to&&(!designation||p.designation===designation)&&(!gap||bioGap(d)===gap)&&(!change||t===change)
   &&(lock===''||(lock==='locked')===d.locked)&&(!needle||[p.code,p.name].some(v=>v?.toLowerCase().includes(needle))));
  const chosen=rows.filter(r=>picked.has(r.key)),employees=new Set(chosen.map(r=>r.p.code)).size;
  const remarkOf=(r:Row)=>(picked.get(r.key)?.remark||'').trim()||common.trim();
@@ -93,6 +100,7 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
   <div className="rect-otp-bar">
    <button type="button" onClick={()=>setPicked(old=>{const next=new Map(old);for(const r of matching)if(!next.has(r.key))next.set(r.key,{remark:''});return next;})} disabled={!matching.length}><CheckCheck/>Select all matching</button>
    <button type="button" onClick={()=>setPicked(new Map())} disabled={!picked.size}><X/>Clear</button>
+   {view&&<span className="help-text">Show: {view.label}</span>}
    <span role="status">{matching.length} matching · {chosen.length} selected ({employees} employee{employees===1?'':'s'})</span>
   </div>
   <label className="rect-otp-common">Common remark for selected<input aria-label="Common remark" maxLength={200} value={common} placeholder="Punch missed, present per site register" onChange={e=>setCommon(e.target.value)}/></label>
