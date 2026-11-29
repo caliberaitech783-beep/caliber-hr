@@ -205,10 +205,36 @@ test('payslips PDF: one page per finalized payslip of the muster, from the store
   assert.match(pdf, /Asha - CMPL1/);
   assert.match(pdf, /Chetan - CMPL3/);
   assert.doesNotMatch(pdf, /Bala/);
+  assert.match(pdf, /\/Im1 Do/);
   assert.deepEqual(audit, [['DOWNLOAD_MUSTER_PAYSLIPS', {site: 'Majri OC', month: '2026-11', payslips: 2}]]);
   const section = payslipSection(slip('Asha', 'CMPL1', 24000), 'Majri OC');
   assert.deepEqual(section.rows.map(r => r[0]), ['Paid days', 'Earnings', 'Basic salary', 'House rent allowance', 'Gross pay', 'Deductions', 'Employee PF', 'Professional tax', 'Total deductions', 'Net pay']);
   assert.deepEqual(section.rows.at(-1), ['Net pay', 'Rs. 24,000.00']);
   periods = periods.map(p => ({...p, slip: null}));
   await assert.rejects(payroll(db, profile, 'GET', params, {}), /No payslip of this muster is finalized yet/);
+});
+
+test('payslip PDF logo: the Caliber PNGs are read with transparency and drawn on every page', async () => {
+  const {readPng, buildPdf} = await import('./pdf.mjs');
+  const {payslipLogos} = await import('./payroll.mjs');
+  const {deflateSync, inflateSync} = await import('node:zlib');
+  const [mark, word] = payslipLogos().map(l => readPng(l.png));
+  assert.deepEqual([mark.width, mark.height, Boolean(mark.alpha)], [92, 66, true]);
+  assert.deepEqual([word.width, word.height], [292, 57]);
+  // A 2 × 2 RGB image: row 1 unfiltered, row 2 "Up" (each byte + the one above).
+  const chunk = (type, body) => { const b = Buffer.alloc(12 + body.length); b.writeUInt32BE(body.length, 0); b.write(type, 4, 'latin1'); body.copy(b, 8); return b; };
+  const ihdr = Buffer.from([0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0]);
+  const raw = Buffer.from([0, 10, 20, 30, 40, 50, 60, 2, 1, 1, 1, 2, 2, 2]);
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  const tiny = readPng(png);
+  assert.deepEqual([...inflateSync(tiny.rgb)], [10, 20, 30, 40, 50, 60, 11, 21, 31, 42, 52, 62]);
+  assert.equal(tiny.alpha, null);
+  assert.throws(() => readPng(Buffer.from('not a png at all, really not one')), /Not a PNG/);
+  const pdf = buildPdf({sections: [1, 2].map(n => ({title: 'P' + n, columns: [{label: 'A', width: 1}], rows: [['x']]})), logos: payslipLogos()}).toString('latin1');
+  assert.match(pdf, /\/Count 2 /);
+  assert.equal((pdf.match(/\/Im1 Do/g) || []).length, 2);
+  assert.equal((pdf.match(/\/Im2 Do/g) || []).length, 2);
+  assert.equal((pdf.match(/\/SMask \d+ 0 R/g) || []).length, 2);
+  // Without logos the PDF has no image at all (the trial PDFs are unchanged).
+  assert.doesNotMatch(buildPdf({title: 'T', columns: [{label: 'A', width: 1}], rows: [['x']]}).toString('latin1'), /XObject/);
 });
