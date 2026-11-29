@@ -223,6 +223,17 @@ test('a corrected day with a short duty is sent as present without its punches, 
  assert.deepEqual(pulseReads(answer).map(d=>[d.date,d.inTime,d.outTime,d.presentByHr]),[['2026-11-03','','',true]]);
 });
 
+// Owner, 29 Nov 2026: a half day, a device outage and "working hours missing" can be made P too, with the Directors' OTP.
+test('a device-outage day HR made P is sent as present, though the person has no punch near it',async()=>{
+ // The machine was down on 10 Nov; the person's last punches are of 3 Nov, outside what is read for 10 Nov.
+ const pool=fakePool({punches:[punch(SASTI,'17817','2026-11-03 08:00:00','0'),punch(SASTI,'17817','2026-11-03 20:00:00','1')],
+  corrections:[{site_id:SASTI.id,site:'Sasti OC',biometric_id:'17817',day:'2026-11-10',remark:'Machine down, register signed',edited_by:"office.hr (Directors' OTP)"}]});
+ const answer=await ask(pool,'2026-11-10','2026-11-10');
+ assert.deepEqual([answer.sites,answer.punches],[['Sasti OC'],[]]);
+ assert.deepEqual(answer.corrections,[[0,'2026-11-10','CMLL17817','P','','','Machine down, register signed',"office.hr (Directors' OTP)"]]);
+ assert.deepEqual(pulseReads(answer).map(d=>[d.caliberCode,d.date,d.presentByHr,d.site]),[['17817','2026-11-10',true,'Sasti OC']]);
+});
+
 test('Biometric Exception Master: a listed day is present with no punch asked, except on HR\'s holiday or leave',async()=>{
  const pool=fakePool({punches:[
    punch(SASTI,'2050','2026-11-01 09:00:00','0'),punch(SASTI,'2050','2026-11-01 18:00:00','1'),   // before the entry starts: as for everybody
