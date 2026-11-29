@@ -369,12 +369,18 @@ export function DayDetail({person,day,onClose}:{person:DatPerson;day:DatDay;onCl
 
 /** Imported files: who imported which file for which machine, and what it added. */
 export function ImportedFiles({grant,site}:{grant:string;site:string}){
- const [lines,setLines]=useState<DatImportLine[]|null>(null),[problem,setProblem]=useState('');
+ const [lines,setLines]=useState<DatImportLine[]|null>(null),[problem,setProblem]=useState(''),[message,setMessage]=useState(''),[deleting,setDeleting]=useState('');
  useEffect(()=>{let live=true;api<{imports:DatImportLine[]}>(grant,'attendance/dat/imports?'+new URLSearchParams({site})).then(r=>{if(live)setLines(r.imports||[]);}).catch(e=>{if(live){setLines([]);setProblem((e as Error).message);}});return()=>{live=false;};},[grant,site]);
- if(problem)return <p className="error" role="alert">{problem}</p>;
+ async function remove(line:DatImportLine){
+  const confirmation=window.prompt(`Permanently delete ${line.fileName} and the ${n(line.added)} punches first added by it? This cannot be undone. Type DELETE PERMANENTLY to continue.`);
+  if(confirmation!=='DELETE PERMANENTLY')return;
+  setDeleting(line.id);setProblem('');setMessage('');
+  try{const result=await api<{id:string;punches:number}>(grant,`attendance/dat/imports/${line.id}/delete`,'POST',{site,confirmation});setLines(current=>(current||[]).filter(item=>item.id!==result.id));setMessage(`${line.fileName} deleted permanently with ${n(result.punches)} punches.`);}
+  catch(error){setProblem((error as Error).message);}finally{setDeleting('');}
+ }
+ if(problem&&!lines)return <p className="error" role="alert">{problem}</p>;
  if(!lines)return <p className="roster-hint">Loading…</p>;
- if(!lines.length)return <p className="roster-hint">No .DAT file imported for {site} yet.</p>;
- return <div className="attendance-table"><table aria-label="Imported .DAT files"><thead><tr><th>Imported</th><th>By</th><th>File</th><th>Machine</th><th>Dates</th><th>Lines in file</th><th>Lines skipped</th><th>Punches sent</th><th>New</th><th>Already held</th></tr></thead>
+ return <>{problem&&<p className="error" role="alert">{problem}</p>}{message&&<p className="roster-saved" role="status">{message}</p>}{!lines.length?<p className="roster-hint">No .DAT file imported for {site} yet.</p>:<div className="attendance-table"><table aria-label="Imported .DAT files"><thead><tr><th>Imported</th><th>By</th><th>File</th><th>Machine</th><th>Dates</th><th>Lines in file</th><th>Lines skipped</th><th>Punches sent</th><th>New</th><th>Already held</th><th>Delete permanently</th></tr></thead>
   <tbody>{lines.map(l=><tr key={l.id}><td>{when(l.importedAt)}</td><td>{l.importedBy||'—'}</td><td>{l.fileName}{!l.finished&&<small className="register-sub dat-warn">stopped part-way</small>}</td><td>{l.machineNo} · {l.machineName||'—'}</td>
-   <td>{show(l.from)} → {show(l.to)}</td><td>{n(l.fileLines)}</td><td>{n(l.skipped)}</td><td>{n(l.received)}</td><td>{n(l.added)}</td><td>{n(l.received-l.added)}</td></tr>)}</tbody></table></div>;
+   <td>{show(l.from)} → {show(l.to)}</td><td>{n(l.fileLines)}</td><td>{n(l.skipped)}</td><td>{n(l.received)}</td><td>{n(l.added)}</td><td>{n(l.received-l.added)}</td><td><button type="button" className="roster-delete" disabled={Boolean(deleting)} onClick={()=>void remove(l)}><Trash2/>{deleting===l.id?'Deleting…':'Delete permanently'}</button></td></tr>)}</tbody></table></div>}</>;
 }

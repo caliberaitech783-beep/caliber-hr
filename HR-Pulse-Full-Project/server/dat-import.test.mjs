@@ -42,6 +42,12 @@ function fakePool() {
     }
     if (/UPDATE hr_dat_imports SET received/.test(sql)) { const i = imports[params[0] - 1]; i.received += params[1]; i.added += params[2]; i.finished = params[5]; return {rows: []}; }
     if (/SELECT received,added,from_day,to_day FROM hr_dat_imports/.test(sql)) return {rows: [imports[params[0] - 1]]};
+    if (/FROM hr_dat_imports i JOIN hr_dat_machines m ON m.machine_key=i.machine_key/.test(sql) && /FOR UPDATE/.test(sql)) {
+      const item=imports.find(row=>row.id===params[0]),machine=item&&machines.get(item.key);
+      return {rows:item&&machine&&machine.site_id===params[1]?[{...item,file_name:item.file,from_day:'2026-11-02',to_day:'2026-11-04',machine_no:machine.machine_no,machine_name:machine.name}]:[]};
+    }
+    if (/WITH removed AS \(DELETE FROM hr_dat_punches WHERE import_id=\$1/.test(sql)) {let n=0;for(const [key,row] of punches)if(row.importId===params[0]){punches.delete(key);n++;}return {rows:[{n}]};}
+    if (/DELETE FROM hr_dat_imports WHERE id=\$1/.test(sql)) {const index=imports.findIndex(row=>row.id===params[0]);if(index>=0)imports.splice(index,1);return {rows:[]};}
     if (/SELECT count\(\*\)::int AS n FROM hr_dat_punches/.test(sql)) return {rows: [{n: [...punches.values()].filter(p => p.key === params[0] && p.at.slice(0, 10) >= params[1] && p.at.slice(0, 10) <= params[2]).length}]};
     if (/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)) return {rows: params[0].map(id => id === '2050' ? {biometric_id: id, employee_id: 'emp-2050', code: 'CMLL2050', name: 'Sunita Devi', designation: 'HR Executive', department: 'HR', working_hours: '9', matches: 1}
       : id === '1431' ? {biometric_id: id, employee_id: 'emp-1431', code: 'CMLL1431', name: 'Madan Manoj', designation: 'Site Supervisor', department: 'Production', working_hours: '12', matches: 1}
@@ -147,6 +153,17 @@ test('manual DAT attendance locks block imports; unlock keeps punches and Delete
   await dat(hr, 'dat/lock', 'POST', {site: 'Majri OC', days: ['2026-11-02']}, params({}));
   const deleted = await dat(hr, 'dat/delete-all', 'POST', {site: 'Majri OC', days: ['2026-11-02'], confirmation: 'DELETE ALL'}, params({}));
   assert.deepEqual(deleted, {days: ['2026-11-02'], locks: 1, punches: 1});assert.equal(pool.punches.size, 0);
+});
+
+test('one imported DAT file can be deleted permanently with its owned punches and an audit entry', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, machineName: 'Main gate', fileName: '3_attlog.dat',
+    rows: [punch('2050', '2026-11-02 07:58:12'), punch('2050', '2026-11-02 20:04:51', '1')], final: true}, params({}));
+  await assert.rejects(dat(hr, 'dat/imports/1/delete', 'POST', {site: 'Majri OC', confirmation: 'DELETE'}, params({})), /DELETE PERMANENTLY/);
+  const removed = await dat(siteHr, 'dat/imports/1/delete', 'POST', {site: 'Majri OC', confirmation: 'DELETE PERMANENTLY'}, params({}));
+  assert.deepEqual(removed, {id: '1', punches: 2});
+  assert.equal(pool.punches.size, 0);assert.equal(pool.imports.length, 0);
+  assert.deepEqual(pool.audit.map(row => row[1]), ['ADD_DAT_MACHINE', 'IMPORT_DAT_FILE', 'DELETE_DAT_IMPORT']);
 });
 
 test('import refuses too many rows and a bad punch, and every authenticated HR login can use any active site', async () => {

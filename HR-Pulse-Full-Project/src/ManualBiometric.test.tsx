@@ -38,6 +38,7 @@ function server(){
   if(url.endsWith('attendance/dat/lock')){for(const day of body!.days as string[])locked.add(day);return Response.json({locked:(body!.days as string[]).length,days:body!.days});}
   if(url.endsWith('attendance/dat/unlock')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:0,days});}
   if(url.endsWith('attendance/dat/delete-all')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:2001,days});}
+  if(url.includes('attendance/dat/imports/7/delete'))return Response.json({id:'7',punches:1981});
   if(url.includes('attendance/dat/imports'))return Response.json({site:'Majri OC',imports:[{id:'7',fileName:'3_attlog.dat',machineNo:3,machineName:'Main gate',fileLines:2003,skipped:2,received:2001,added:1981,from:'2026-11-02',to:'2026-11-04',importedBy:'stupal',importedAt:'2026-11-28T18:00:00Z',finished:true}]});
   return Response.json({});
  }));
@@ -120,6 +121,11 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  fireEvent.click(screen.getByRole('tab',{name:'Imported files'}));
  const files=await screen.findByRole('table',{name:'Imported .DAT files'});
  expect(within(files).getByText('1,981')).toBeTruthy();
+ vi.spyOn(window,'prompt').mockReturnValue('DELETE PERMANENTLY');
+ fireEvent.click(within(files).getByRole('button',{name:'Delete permanently'}));
+ await screen.findByText('3_attlog.dat deleted permanently with 1,981 punches.');
+ expect(screen.queryByRole('table',{name:'Imported .DAT files'})).toBeNull();
+ expect(calls.find(call=>call.url.includes('attendance/dat/imports/7/delete'))?.body).toEqual({site:'Majri OC',confirmation:'DELETE PERMANENTLY'});
 });
 
 it('locks, unlocks and deletes the selected manual attendance dates with explicit confirmation',async()=>{

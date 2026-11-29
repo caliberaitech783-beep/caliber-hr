@@ -11,6 +11,7 @@
    POST attendance/dat/import {site,machineNo,fileName,rows,importId?,fileLines,skipped,final}
                                                            → {importId,received,added}; up to MAX_DAT_ROWS rows per call
    GET  attendance/dat/imports?site=                        → {imports:[…]} newest first
+   POST attendance/dat/imports/:id/delete {site,confirmation} → permanently remove that import and its owned punches
    GET  attendance/dat/locks?site=&from=&to=                → locked manual-attendance days in the range
    POST attendance/dat/lock {site,days}                     → lock server-calculated attendance for those days
    POST attendance/dat/unlock {site,days}                   → remove locks, retaining imported punches
@@ -302,6 +303,31 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
       return {site: site.name, imports: rows.map(r => ({id: String(r.id), fileName: r.file_name, machineNo: Number(r.machine_no), machineName: r.name || '',
         fileLines: r.file_lines, skipped: r.skipped_lines, received: r.received, added: r.added, from: r.from_day || '', to: r.to_day || '',
         importedBy: r.imported_by, importedAt: r.imported_at, finished: r.finished}))};
+    }
+    const deleteImport = /^dat\/imports\/(\d+)\/delete$/.exec(route);
+    if (deleteImport && method === 'POST') {
+      if (input?.confirmation !== 'DELETE PERMANENTLY') fail('Type DELETE PERMANENTLY to remove this imported file.');
+      const id = Number(deleteImport[1]);
+      if (!Number.isSafeInteger(id)) fail('Invalid imported file.');
+      return tx(async db => {
+        const site = await findSite(db, input?.site);
+        const imported = (await db.query(`SELECT i.id,i.file_name,i.from_day,i.to_day,i.received,i.added,m.machine_no,m.name AS machine_name
+          FROM hr_dat_imports i JOIN hr_dat_machines m ON m.machine_key=i.machine_key
+          WHERE i.id=$1 AND i.site_id=$2 FOR UPDATE`, [id, site.id])).rows[0];
+        if (!imported) fail('This imported file no longer exists.', 404);
+        if (imported.from_day && imported.to_day) {
+          const locked = (await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day FROM hr_manual_biometric_days
+            WHERE site=$1 AND day BETWEEN $2::date AND $3::date ORDER BY day`, [site.name, imported.from_day, imported.to_day])).rows.map(row => row.day);
+          if (locked.length) fail(`Attendance is locked for ${locked.join(', ')}. This imported file cannot be deleted.`, 409);
+        }
+        const punches = (await db.query(`WITH removed AS (DELETE FROM ${DAT_PUNCHES} WHERE import_id=$1 RETURNING 1)
+          SELECT count(*)::int AS n FROM removed`, [id])).rows[0]?.n || 0;
+        await db.query('DELETE FROM hr_dat_imports WHERE id=$1', [id]);
+        await audit(db, profile.actor, 'DELETE_DAT_IMPORT', {site: site.name, importId: String(id), fileName: imported.file_name,
+          machineNo: Number(imported.machine_no), machineName: imported.machine_name || '', received: Number(imported.received) || 0,
+          added: Number(imported.added) || 0, punches});
+        return {id: String(id), punches};
+      });
     }
     if (route === 'dat/register' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');
