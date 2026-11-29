@@ -25,6 +25,10 @@ import {createRectification} from './dat-rectification.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
 
 export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
+// Keep Employee Master matching bounded.  A single DAT file can contain thousands of
+// machine user IDs; joining all of them to the JSON-backed register in one statement
+// can exceed the API/database request time even though the file itself is valid.
+export const MATCH_ID_BATCH = 100;
 export const DAT_PUNCHES = 'hr_dat_punches';
 /** NCL's .DAT files (Jayant, Dudhichua) identify a person by A-Form No.; WCL's by the Employee ID number. */
 export const usesAForm = siteName => /^(?:jayant|dudhichua)\b/i.test(String(siteName || '').trim());
@@ -56,21 +60,24 @@ const dayAfter = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_40
 export async function matchIds(db, site, ids) {
   if (!ids.length) return new Map();
   const aForm = usesAForm(site.name);
-  const {rows} = await db.query(aForm
-    ? `WITH f AS (${nclAFormRows('AND e.site_id=$2')}) SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,
+  const byId = new Map();
+  for (let offset = 0; offset < ids.length; offset += MATCH_ID_BATCH) {
+    const batch = ids.slice(offset, offset + MATCH_ID_BATCH);
+    const {rows} = await db.query(aForm
+      ? `WITH f AS (${nclAFormRows('AND e.site_id=$2')}) SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,
         coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,
         count(e.id) OVER (PARTITION BY x.id) AS matches
        FROM unnest($1::text[]) AS x(id) LEFT JOIN f ON f.a_form=regexp_replace(upper(x.id),'[^A-Z0-9]','','g')
        LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`
-    : `SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
+      : `SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
         coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,count(e.id) OVER (PARTITION BY x.id) AS matches
        FROM unnest($1::text[]) AS x(id)
        LEFT JOIN hr_employee_master_register e ON hr_employee_number(e.data->>'employeeId')=hr_employee_number(x.id) AND hr_employee_number(x.id)<>''`,
-    aForm ? [ids, site.id] : [ids]);
-  const byId = new Map();
-  for (const r of rows) if (!byId.has(r.biometric_id)) byId.set(r.biometric_id, {biometricId: r.biometric_id, employeeId: r.employee_id ? String(r.employee_id) : '',
-    employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', workingHours: r.working_hours || '',
-    matches: r.employee_id ? Number(r.matches) || 1 : 0});
+      aForm ? [batch, site.id] : [batch]);
+    for (const r of rows) if (!byId.has(r.biometric_id)) byId.set(r.biometric_id, {biometricId: r.biometric_id, employeeId: r.employee_id ? String(r.employee_id) : '',
+      employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', workingHours: r.working_hours || '',
+      matches: r.employee_id ? Number(r.matches) || 1 : 0});
+  }
   return byId;
 }
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };

@@ -180,6 +180,15 @@ test('check says what an import would do: the machine, punches already held, and
   assert.ok(pool.calls.some(sql => /a_form=regexp_replace\(upper\(x.id\)/.test(sql)));
 });
 
+test('check matches a large DAT user list in bounded Employee Master batches', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const ids = Array.from({length: 419}, (_, index) => String(index + 1));
+  const checked = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 1,
+    from: '2026-11-01', to: '2026-11-25', ids}, params({}));
+  assert.equal(checked.people.length, 419);
+  assert.equal(pool.calls.filter(sql => /FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)).length, 5);
+});
+
 test('attendance is read for up to 31 days of any active site', async () => {
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
   await assert.rejects(dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-10-01', to: '2026-11-28'})), /up to 31 days/);
