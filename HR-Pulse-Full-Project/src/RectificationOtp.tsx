@@ -1,4 +1,4 @@
-import {useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {CheckCheck,KeyRound,Lock,RefreshCw,Send,X} from 'lucide-react';
 import {api} from './api';
 import type {RectData,RectDay,RectPerson} from './Rectification';
@@ -21,13 +21,18 @@ export const bioGap=(d:Pick<RectDay,'punches'|'bio'>)=>d.bio==='MP'?'MP · '+pun
 type Row={key:string;p:RectPerson;d:RectDay;to:'P'|'MP'};
 type Choice={remark:string};
 
-export default function RectificationOtp({grant,site,data,onApplied}:{grant:string;site:string;data:RectData;onApplied:(message:string)=>Promise<void>}){
+export default function RectificationOtp({grant,site,data,saveAllSignal=0,onApplied}:{grant:string;site:string;data:RectData;saveAllSignal?:number;onApplied:(message:string)=>Promise<void>}){
  const approval=data.approval;
  const rows=useMemo<Row[]>(()=>data.people.filter(p=>p.biometricId).flatMap(p=>p.days.filter(d=>d.editable).map(d=>({key:p.key+'|'+d.date,p,d,to:d.kind==='corrected'?'MP' as const:'P' as const}))),[data]);
  const designations=useMemo(()=>[...new Set(rows.map(r=>r.p.designation).filter(Boolean))].sort(),[rows]);
  const [from,setFrom]=useState(data.from),[to,setTo]=useState(data.to),[designation,setDesignation]=useState(''),[gap,setGap]=useState(''),[change,setChange]=useState('P'),[lock,setLock]=useState('open'),[search,setSearch]=useState('');
  const [picked,setPicked]=useState<Map<string,Choice>>(new Map()),[common,setCommon]=useState(''),[directors,setDirectors]=useState<Set<string>>(()=>new Set((approval?.directors||[]).map(d=>d.username)));
- const [pending,setPending]=useState(approval?.pending||null),[otp,setOtp]=useState(''),[busy,setBusy]=useState(''),[problem,setProblem]=useState('');
+ const [pending,setPending]=useState(approval?.pending||null),[otp,setOtp]=useState(''),[busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[prepared,setPrepared]=useState('');
+ const section=useRef<HTMLElement>(null),seenSaveAll=useRef(0);
+ useEffect(()=>{if(!saveAllSignal||saveAllSignal===seenSaveAll.current)return;seenSaveAll.current=saveAllSignal;
+  const editable=rows.filter(r=>r.to==='P');setPicked(new Map(editable.map(r=>[r.key,{remark:''}])));setProblem('');setPrepared(editable.length?'All editable cases are selected. Add a common remark, then request and verify the Directors\' OTP.':'No editable case to save.');
+  section.current?.scrollIntoView?.({behavior:'smooth',block:'start'});
+ },[saveAllSignal,rows]);
  if(!approval)return null;
  if(!approval.canRequest)return <p className="roster-warn rect-otp-note" role="status"><Lock/>Edit is locked. A change needs a Director's OTP, requested by the Office HR of {site}
   {approval.officeHr.length?` (${approval.officeHr.join(', ')})`:''}.{!approval.officeHr.length&&' Set the Office HR in Approval Master › Hierarchy first.'}</p>;
@@ -38,7 +43,7 @@ export default function RectificationOtp({grant,site,data,onApplied}:{grant:stri
  const chosen=rows.filter(r=>picked.has(r.key)),employees=new Set(chosen.map(r=>r.p.code)).size;
  const remarkOf=(r:Row)=>(picked.get(r.key)?.remark||'').trim()||common.trim();
  const toggle=(r:Row,on:boolean)=>setPicked(old=>{const next=new Map(old);if(on)next.set(r.key,next.get(r.key)||{remark:''});else next.delete(r.key);return next;});
- const clear=()=>setProblem('');
+ const clear=()=>{setProblem('');setPrepared('');};
 
  async function request(){
   clear();
@@ -66,7 +71,7 @@ export default function RectificationOtp({grant,site,data,onApplied}:{grant:stri
   }catch(e){setProblem((e as Error).message);}finally{setBusy('');}
  }
 
- return <section className="rect-otp" aria-label="Change with Directors' OTP">
+ return <section ref={section} className="rect-otp" aria-label="Change with Directors' OTP">
   <h3><Lock/>Change with Directors' OTP</h3>
   <p className="help-text">Edit is locked. Select the changes, choose the Directors and request one OTP. The Directors get every employee ID, name, date and remark on CMLLHRBOT; nothing changes until you enter the OTP.</p>
   <div className="attendance-filters rect-otp-criteria">
@@ -108,6 +113,7 @@ export default function RectificationOtp({grant,site,data,onApplied}:{grant:stri
    <input aria-label="Directors' OTP" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/>
    <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void verify()}>{busy==='verify'?'Checking…':'Verify and apply'}</button>
   </div>}
+  {prepared&&<p className="attendance-success" role="status">{prepared}</p>}
   {problem&&<p className="error" role="alert">{problem}</p>}
  </section>;
 }
