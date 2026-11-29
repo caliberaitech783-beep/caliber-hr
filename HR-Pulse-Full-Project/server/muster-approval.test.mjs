@@ -158,10 +158,18 @@ test('bulk finalize: only an approved muster; each line uses its own reviewed de
     if (/AS designation/.test(sql)) return {rows: args[0].map(id => ({id, designation: 'Shift Incharge', bank_name: 'State Bank of India', account_no: '30123456789', ifsc: 'SBIN0001234', branch: 'Chandrapur'}))};
     if (/UPDATE hr_payroll_period SET inputs=\$3,slip=\$4/.test(sql)) { state.updates.push({id: args[0], inputs: args[2], slip: args[3]}); return {rows: []}; }
     if (/INSERT INTO hr_audit/.test(sql)) { state.audit.push(sql.match(/'([A-Z_]+)'/)[1]); return {rows: []}; }
+    // Telegram: each employee's Pulse login, the site's Site HR and Regional HR, and the outbox.
+    if (/pulseUsername/.test(sql)) return {rows: args[0].map(id => ({id, login: id === E1 ? 'asha' : ''}))};
+    if (/SELECT code FROM hr_records WHERE kind='sites'/.test(sql)) return {rows: [{code: 'WCL-MAJRI'}]};
+    if (/joiningHierarchies/.test(sql)) return {rows: [{data: {steps: [{label: 'HR Manager', approvers: ['sitehr', 'payroll']}]}}]};
+    if (/INSERT INTO hr_telegram_outbox/.test(sql)) { state.sent.push({key: args[0], actor: args[1], message: args[2]}); return {rows: []}; }
     throw new Error('unexpected ' + sql);
   }};
+  state.sent = [];
   const profile = {actor: 'payroll', permissions: {hrDesktopAccess: ['Payroll Management']}};
   const list = await payroll(db, profile, 'GET', new URLSearchParams({finalize: '1', site: SITE.id, month: '2026-11'}), {});
+  // Each open line carries its designation and bank for the preview, the account masked.
+  assert.deepEqual([list.open[0].designation, list.open[0].bank], ['Shift Incharge', {name: 'State Bank of India', accountNo: 'XXXXXXX6789', ifsc: 'SBIN0001234', branch: 'Chandrapur'}]);
   assert.deepEqual(list.open.map(o => [o.code, o.preview.gross, o.version]), [['CMPL1', 15000, 2], ['CMPL2', 30000, 5], ['CMPL4', 1000, 1]]);
   assert.deepEqual(list.finalized.map(f => f.code), ['CMPL3']);
   const line = (employeeId, version, pf = 1800, extra = {}) => ({employeeId, version, pf, esic: 0, pt: 200, tds: 0, ...extra});
@@ -174,6 +182,13 @@ test('bulk finalize: only an approved muster; each line uses its own reviewed de
   // The payslip keeps the designation and the account it was paid to.
   assert.deepEqual(state.updates[0].slip.employee, {name: 'A', code: 'CMPL1', designation: 'Shift Incharge', bank: {name: 'State Bank of India', accountNo: '30123456789', ifsc: 'SBIN0001234', branch: 'Chandrapur'}});
   assert.deepEqual(state.audit, ['FINALIZE_MUSTER_PAYSLIPS']);
+  // Telegram: the employee's own message (no bank detail), then one summary to Site HR and Regional HR; never the finalizer.
+  assert.deepEqual(state.sent.map(m => m.actor), ['asha', 'sitehr', 'viratsingh']);
+  assert.match(state.sent[0].message, /PAYSLIP[\s\S]*November 2026[\s\S]*Paid days: 15 \/ 30[\s\S]*Net pay: Rs\. 13,000\.00/);
+  assert.doesNotMatch(state.sent[0].message, /SBIN|6789|Bank/);
+  assert.match(state.sent[1].message, /PAYSLIPS FINALIZED[\s\S]*Majri OC[\s\S]*Payslips: 1 · Total net pay: Rs\. 13,000\.00[\s\S]*Finalized by: payroll/);
+  assert.equal(state.sent[1].key, state.sent[2].key);
+  assert.equal(out.notice, 'Sent on Telegram to 1 of 1 employee and Site HR and Regional HR.');
   // A missing deduction is never finalized.
   const missing = await payroll(db, profile, 'POST', new URLSearchParams(), {action: 'finalize-muster', site: SITE.id, month: '2026-11', lines: [{employeeId: E1, version: 2, pf: 1800, esic: 0, pt: 200}]});
   assert.match(missing.held[0].reason, /valid amount for tds/);
@@ -264,4 +279,21 @@ test('one-employee payslip: designation and bank as kept in the slip, or the cur
   const older = await slipToShow(db, 'e1', {...base, employee: {name: 'A', code: 'C1'}});
   assert.deepEqual(older.employee, {name: 'A', code: 'C1', designation: 'Clerk', bank: {name: 'Bank of India', accountNo: 'XXXXXXXX7777', ifsc: 'BKID0001', branch: ''}});
   assert.deepEqual(reads, [['e1']]);
+});
+
+test('a payslip finalized by hand tells only its employee; an employee without a Pulse login is counted, not told', async () => {
+  const {notifyPayslips} = await import('./payroll.mjs');
+  const sent = [];
+  const db = {async query(sql, args) {
+    if (/pulseUsername/.test(sql)) return {rows: [{id: 'e1', login: 'payroll'}, {id: 'e2', login: ''}]};
+    if (/INSERT INTO hr_telegram_outbox/.test(sql)) { sent.push(args[1]); return {rows: []}; }
+    throw new Error('unexpected ' + sql);
+  }};
+  const slip = {paidDays: 30, days: 30, net: 1000};
+  // e1's login is the person finalizing: never told; e2 has no login.
+  assert.equal(await notifyPayslips(db, 'payroll', {site: null, month: '2026-11', slips: [{employeeId: 'e1', slip}, {employeeId: 'e2', slip}]}),
+    'Sent on Telegram to 0 of 2 employees. 1 employee has no Pulse login to tell.');
+  assert.deepEqual(sent, []);
+  assert.equal(await notifyPayslips(db, 'hrexec', {site: null, month: '2026-11', slips: [{employeeId: 'e1', slip}]}), 'Sent on Telegram to 1 of 1 employee.');
+  assert.deepEqual(sent, ['payroll']);
 });

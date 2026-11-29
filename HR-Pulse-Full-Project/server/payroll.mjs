@@ -2,6 +2,8 @@ import {siteIds} from './scope.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {buildPdf} from './pdf.mjs';
 import {readFileSync} from 'node:fs';
+import {queueTelegram,notSender} from './telegram.mjs';
+import {siteMusterApprovers} from './muster-approval.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 const groups = {
@@ -125,7 +127,39 @@ export async function payroll(db,profile,method,params,input) {
       slip=COALESCE(hr_payroll_period.slip,excluded.slip),settlement=COALESCE(hr_payroll_period.settlement,excluded.settlement)`,[employeeId,month,inputs,slip,settlement]);
   }
   await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'payroll',$3,$4)",[profile.actor,action,employeeId,{month}]);
+  // One payslip finalized by hand: only the employee is told (the HR summary is for a muster's bulk finalize).
+  if(action==='finalize') return {ok:true,notice:await notifyPayslips(db,profile.actor,{site:null,month,slips:[{employeeId,slip:{...preview,month}}]})};
   return {ok:true};
+}
+
+/* Telegram when payslips are finalized (owner, 29 Nov 2026, chose "each employee + Site HR summary"): each employee whose
+   payslip was finalized gets their own message (month, paid days, net pay; no bank or deduction detail) on their Pulse
+   login; Site HR and Regional HR of the site get one summary of a bulk finalize. Never the person who finalized
+   (notification rule of 20 Nov 2026). Queued on the HR bot outbox; an employee without a Pulse login cannot be told. */
+const monthName=month=>new Date(month+'-01T00:00:00Z').toLocaleString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'});
+export function payslipMessage(slip,month){
+  return ['🧾 PAYSLIP', `Month: ${monthName(month)}`, `Paid days: ${slip.paidDays} / ${slip.days}`, `Net pay: ${rupees(slip.net)}`, '', 'Your payslip is finalized. Ask your site HR for a copy.'].join('\n');
+}
+export async function notifyPayslips(db,actor,{site,month,slips}){
+  const me=String(actor||'').toLowerCase(),ids=slips.map(s=>s.employeeId);
+  if(!ids.length)return '';
+  const logins=new Map((await db.query("SELECT id,lower(COALESCE(NULLIF(data->>'pulseUsername',''),data->>'username','')) AS login FROM hr_records WHERE kind='employees' AND id=ANY($1::uuid[])",[ids])).rows.map(r=>[r.id,r.login]));
+  let told=0,noLogin=0;
+  for(const {employeeId,slip} of slips){
+    const login=logins.get(employeeId);
+    if(!login){noLogin++;continue;}
+    if(!notSender(me)(login))continue;   /* your own payslip: you finalized it */
+    await queueTelegram(db,`payslip:${employeeId}:${month}`,[login],payslipMessage(slip,month));told++;
+  }
+  const parts=[`${told} of ${slips.length} employee${slips.length===1?'':'s'}`];
+  if(site){
+    const approvers=await siteMusterApprovers(db,site.id);
+    const hr=[...new Set([...(approvers?.siteHr||[]),...(approvers?.rhr||[])])].filter(notSender(me));
+    const total=slips.reduce((t,s)=>t+s.slip.net,0);
+    if(hr.length){await queueTelegram(db,`payslips:${site.id}:${month}:${Date.now()}`,hr,['🧾 PAYSLIPS FINALIZED',`Site: ${site.name}`,`Month: ${monthName(month)}`,
+      `Payslips: ${slips.length} · Total net pay: ${rupees(total)}`,`Finalized by: ${me}`].join('\n'));parts.push('Site HR and Regional HR');}
+  }
+  return `Sent on Telegram to ${parts.join(' and ')}.${noLogin?` ${noLogin} employee${noLogin===1?' has':'s have'} no Pulse login to tell.`:''}`;
 }
 
 /* Salary from the approved final muster (owner, 29 Nov 2026): once Site HR and RHR approve a site's month
@@ -222,12 +256,16 @@ async function musterPayslips(db,scope,siteId,month){
   const site=await musterSite(db,scope,siteId,month);
   const periods=(await musterPeriods(db,scope,site,month)).rows;
   const structures=await effectiveStructures(db,periods.map(p=>p.employee_id),month);
+  // Designation and bank (account masked) for the payslip preview of each open line.
+  const details=await payslipEmployees(db,periods.filter(p=>!p.slip).map(p=>p.employee_id));
   const open=[],finalized=[];
   for(const p of periods){
     const line={employeeId:p.employee_id,code:p.code,name:p.name};
     if(p.slip){finalized.push({...line,net:p.slip.net});continue;}
     const s=structures.get(p.employee_id);if(!s)continue;
-    open.push({...line,version:p.version,structureMonth:s.month,structure:s.amounts,preview:calculatePayroll(s.amounts,p.inputs,month),
+    const d=details.get(p.employee_id)||{designation:'',bank:{}};
+    open.push({...line,designation:d.designation,bank:{...d.bank,accountNo:maskAccount(d.bank.accountNo)},
+      version:p.version,structureMonth:s.month,structure:s.amounts,preview:calculatePayroll(s.amounts,p.inputs,month),
       statutory:Object.fromEntries(groups.statutory.map(k=>[k,p.inputs[k]??null])),reviewed:Boolean(p.inputs.statutoryReviewed)});
   }
   return {site:site.name,month,open,finalized};
@@ -243,7 +281,7 @@ async function finalizeMuster(db,profile,scope,input){
   const periods=new Map((await musterPeriods(db,scope,site,month,ids)).rows.map(p=>[p.employee_id,p]));
   const structures=await effectiveStructures(db,ids,month);
   const exits=new Map((await db.query('SELECT employee_id,month FROM hr_payroll_period WHERE employee_id=ANY($1::uuid[]) AND settlement IS NOT NULL',[ids])).rows.map(r=>[r.employee_id,r.month]));
-  const details=await payslipEmployees(db,[...periods.keys()]);
+  const details=await payslipEmployees(db,[...periods.keys()]),finalizedSlips=[];
   const done=[],held=[];
   for(const line of lines){
     const p=periods.get(line.employeeId),s=structures.get(line.employeeId),who={employeeId:line.employeeId,code:p?.code||'',name:p?.name||''};
@@ -257,10 +295,11 @@ async function finalizeMuster(db,profile,scope,input){
     if(preview.net<0){held.push({...who,reason:'Deductions exceed earnings.'});continue;}
     const slip={...preview,employee:{name:p.name,code:p.code,...details.get(line.employeeId)},month,structureMonth:s.month};
     await db.query('UPDATE hr_payroll_period SET inputs=$3,slip=$4,version=version+1 WHERE employee_id=$1 AND month=$2 AND slip IS NULL',[line.employeeId,month,inputs,slip]);
-    done.push({...who,net:preview.net});
+    done.push({...who,net:preview.net});finalizedSlips.push({employeeId:line.employeeId,slip});
   }
   await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'FINALIZE_MUSTER_PAYSLIPS','payroll',NULL,$2)",[profile.actor,{site:site.name,month,finalized:done.length,held:held.length}]);
-  return {site:site.name,month,finalized:done,held};
+  const notice=await notifyPayslips(db,profile.actor,{site,month,slips:finalizedSlips});
+  return {site:site.name,month,finalized:done,held,notice};
 }
 
 /* Payslips PDF of an approved muster (owner, 29 Nov 2026): one A4 page per finalized payslip whose paid days came from the

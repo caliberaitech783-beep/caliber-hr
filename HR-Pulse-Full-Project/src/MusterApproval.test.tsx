@@ -81,3 +81,27 @@ it('downloads one PDF of every finalized payslip of a generated muster', async()
   const blob=vi.mocked(downloadBlob).mock.calls[0][1] as Blob;
   expect(blob.type).toBe('application/pdf');
 });
+
+it('Preview shows one payslip as it will be finalized, with the typed deductions; nothing is saved', async()=>{
+  const {default:MusterFinalize}=await import('./MusterFinalize');
+  const open={employeeId:'e1',code:'CMPL1',name:'Asha',designation:'Shift Incharge',bank:{name:'State Bank of India',accountNo:'XXXXXXX6789',ifsc:'SBIN0001234',branch:'Chandrapur'},
+    version:2,structureMonth:'2026-01',structure:{basic:30000,hra:0,fixedAllowance:0},
+    preview:{paidDays:26,days:30,gross:26000,earnings:{basic:26000,hra:0},deductions:{deduction:0}},statutory:{pf:null,esic:null,pt:null,tds:null},reviewed:false};
+  query.mockImplementation(async(_g,path,method)=>method==='POST'?{finalized:[{employeeId:'e1',code:'CMPL1',name:'Asha',net:24000}],held:[],notice:'Sent on Telegram to 1 of 1 employee and Site HR and Regional HR.'}
+    :{site:'Majri OC',month:'2026-11',open:[open],finalized:[]});
+  render(<MusterFinalize grant="g" siteId="s1" month="2026-11"/>);
+  for(const [k,v] of [['PF','1800'],['ESIC','0'],['PT','200']]) fireEvent.change(await screen.findByLabelText(`${k} of Asha`),{target:{value:v}});
+  fireEvent.click(screen.getByRole('button',{name:'Preview'}));
+  const preview=screen.getByRole('dialog',{name:'Payslip preview of Asha'});
+  expect(preview).toHaveTextContent('Preview: not finalized. Some deductions are still empty');   // TDS not typed yet
+  for(const text of ['Caliber Mining and Logistics Ltd','CIN No.: L74999MH2014PLC255811','Shift Incharge','State Bank of India - Chandrapur','XXXXXXX6789','SBIN0001234','26 / 30','Rs. 26,000.00','Rs. 2,000.00','Rs. 24,000.00'])
+    expect(preview).toHaveTextContent(text);
+  fireEvent.change(screen.getByLabelText('TDS of Asha'),{target:{value:'500'}});
+  expect(screen.getByRole('dialog',{name:'Payslip preview of Asha'})).toHaveTextContent('Rs. 23,500.00');
+  expect(screen.getByRole('dialog',{name:'Payslip preview of Asha'})).toHaveTextContent('These are the amounts that Finalize will save.');
+  expect(query).not.toHaveBeenCalledWith('g','payroll','POST',expect.anything());
+  fireEvent.click(screen.getByRole('button',{name:'Close preview'}));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Finalize 1 payslip'}));
+  expect(await screen.findByText(/1 payslip finalized\. Sent on Telegram to 1 of 1 employee and Site HR and Regional HR\./)).toBeInTheDocument();
+});

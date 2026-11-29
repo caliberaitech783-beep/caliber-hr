@@ -104,8 +104,8 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
     if(!data||busy)return;
     setBusy(true);setError('');setNotice('');
     try{
-      await api(grant,path,'POST',{action,...fields,version:data.version,structureMonth:effective?.month??null});
-      setNotice(action==='finalize'?'Payroll finalized. Your payslip is ready.':'Saved.');
+      const out=await api<{notice?:string}>(grant,path,'POST',{action,...fields,version:data.version,structureMonth:effective?.month??null});
+      setNotice(action==='finalize'?'Payroll finalized. Your payslip is ready.'+(out?.notice?' '+out.notice:''):'Saved.');
       reload();
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }

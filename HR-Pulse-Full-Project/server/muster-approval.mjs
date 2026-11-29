@@ -99,6 +99,8 @@ async function approversOf(db, code) {
   const row = (await db.query("SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1 AND status='ACTIVE'", [code])).rows[0];
   return musterApprovers(code, row?.data?.steps || []);
 }
+/** Site HR and Regional HR of a site (null outside every region): the payslip summary goes to them (payroll.mjs). */
+export const siteMusterApprovers = async (db, siteId) => approversOf(db, await siteCode(db, {id: siteId}));
 const readRow = async (db, site, month, lock = false) => (await db.query(`SELECT * FROM hr_muster_approvals WHERE site_id=$1 AND month=$2${lock ? ' FOR UPDATE' : ''}`, [site.id, month])).rows[0];
 const auditMuster = (db, actor, action, detail) => db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'attendance',NULL,$3)", [actor, action, detail]);
 
