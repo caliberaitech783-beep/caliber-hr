@@ -1,4 +1,9 @@
+import {createHmac,randomInt,timingSafeEqual} from 'node:crypto';
 import {siteIds} from './scope.mjs';
+import {payslipPdf} from './payslip-pdf.mjs';
+import {monthName} from './payslip-text.mjs';
+import {SITE_HR_LABEL} from './site-staff-routing.mjs';
+import {queueTelegram} from './telegram.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 const groups = {
@@ -35,19 +40,189 @@ export function calculatePayroll(structure,inputs,month) {
   return {days,paidDays,earnings,deductions,gross,withheld,net:round(gross-withheld)};
 }
 
+/** Final Report codes (dat-rectification finalCode) and what each pays: a half day pays half, absent and unchecked days pay nothing. */
+const PAID={P:1,'P*':1,HD:0.5,L:1,CO:1,OD:1,PH:1,WO:1};
+const GROUP={P:'present','P*':'present',HD:'half',L:'leave',CO:'leave',OD:'od',PH:'ph',WO:'wo',A:'absent',MP:'absent'};
+const employeeNumber=code=>{
+  const v=String(code??'').toUpperCase().replace(/[\s/-]/g,'');
+  return /^(CMPL|CMLL)?\d{1,9}$/.test(v)?v.replace(/^(CMPL|CMLL)/,'').replace(/^0+/,''):'';
+};
+/**
+ * The payslip's day-wise attendance from the locked Final Report (hr_dat_final), one code per day of the month.
+ * A day not locked yet has code ''. rows: [{day:'YYYY-MM-DD',status}], the first row of a day counts.
+ */
+export function attendanceDays(month,rows){
+  const [year,m]=month.split('-').map(Number), count=new Date(Date.UTC(year,m,0)).getUTCDate();
+  const byDay=new Map();
+  for(const r of rows) if(!byDay.has(r.day)) byDay.set(r.day,String(r.status||''));
+  const days=Array.from({length:count},(_,i)=>{const date=month+'-'+String(i+1).padStart(2,'0');return {date,code:byDay.get(date)||''};});
+  const counts={present:0,half:0,leave:0,od:0,ph:0,wo:0,absent:0,check:0,notLocked:0};
+  let paidDays=0;
+  for(const d of days){
+    if(!d.code){counts.notLocked++;continue;}
+    counts[GROUP[d.code]||'check']++;
+    paidDays+=PAID[d.code]||0;
+  }
+  return {days,counts,paidDays,locked:count-counts.notLocked};
+}
+export async function readAttendance(db,code,month){
+  const number=employeeNumber(code);
+  if(!number) return null;
+  const [year,m]=month.split('-').map(Number);
+  const last=month+'-'+String(new Date(Date.UTC(year,m,0)).getUTCDate()).padStart(2,'0');
+  const rows=(await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,status FROM hr_dat_final
+    WHERE day BETWEEN $2::date AND $3::date AND hr_employee_number(employee_code)=$1 ORDER BY day,site_id`,[number,month+'-01',last])).rows;
+  return attendanceDays(month,rows);
+}
+
+/** PAN ABCPX1234K → ABCPX****K; an account number keeps its last four digits. The full values never leave the server. */
+export const maskPan=value=>{const v=String(value??'').trim().toUpperCase();return /^[A-Z]{5}\d{4}[A-Z]$/.test(v)?v.slice(0,5)+'****'+v.slice(9):v?'Not valid':'';};
+export const maskAccount=value=>{const v=String(value??'').replace(/\s/g,'');return v.length>4?'XXXX'+v.slice(-4):v;};
+/** UAN, PF / ESIC numbers, PAN, bank and joining date for the payslip, from the joining record, else bank from the Employee Master line. */
+export function statutoryDetails(office={},data={},register={}){
+  const text=key=>String(office?.[key]??'').trim();
+  const joining=text('Joining Date *')||text('Joining Date')||String(data?.joiningDate??'').trim();
+  const account=text('New Account No')||text('Bank Account No')||String(register?.accountNo??'').trim();
+  return {uan:text('UAN')||text('UAN No.'),pfNo:text('PF Account No'),esicNo:text('ESIC Account No'),pan:maskPan(text('PAN No.')),
+    bank:text('Bank Name')||String(register?.bankName??'').trim(),account:maskAccount(account),ifsc:(text('IFSC Code')||String(register?.ifscCode??'').trim()).toUpperCase(),
+    joiningDate:/^\d{4}-\d{2}-\d{2}/.test(joining)?joining.slice(0,10):joining};
+}
+/**
+ * What the company pays on top of gross: employer PF matching the employee's PF, employer ESIC 3.25% of gross when the
+ * employee pays ESIC, gratuity 4.81% of earned basic (15/26 of a month's basic a year). Monthly CTC is gross plus these.
+ */
+export const EMPLOYER_ESIC=0.0325, GRATUITY=0.0481;
+export function employerCost(s){
+  const pf=round(s.deductions.pf??0), esic=(s.deductions.esic??0)>0?Math.ceil(s.gross*EMPLOYER_ESIC):0, gratuity=round((s.earnings.basic??0)*GRATUITY);
+  return {pf,esic,gratuity,ctc:round(s.gross+pf+esic+gratuity)};
+}
+/** Financial year (April to March) of a month: '2026-11' → '2026-04'; '2027-02' → '2026-04'. */
+export const yearStart=month=>{const [y,m]=month.split('-').map(Number);return (m>=4?y:y-1)+'-04';};
+/** Year to date: the finalized slips of the financial year before this month, plus this month. */
+export function yearToDate(month,earlier,current){
+  const keys=['gross','net','pf','esic','pt','tds'], ytd=Object.fromEntries(keys.map(k=>[k,0]));
+  const add=s=>{ytd.gross+=s.gross;ytd.net+=s.net;for(const k of ['pf','esic','pt','tds'])ytd[k]+=s.deductions?.[k]??0;};
+  for(const s of earlier) add(s);
+  add(current);
+  for(const k of keys) ytd[k]=round(ytd[k]);
+  return {from:yearStart(month),to:month,months:earlier.length+1,...ytd};
+}
+async function readYearToDate(db,employeeId,month,current){
+  const earlier=(await db.query(`SELECT slip FROM hr_payroll_period WHERE employee_id=$1 AND month>=$2 AND month<$3 AND slip IS NOT NULL ORDER BY month`,
+    [employeeId,yearStart(month),month])).rows.map(r=>r.slip);
+  return yearToDate(month,earlier,current);
+}
+async function readStatutory(db,employee){
+  const number=employeeNumber(employee.code);
+  const register=number?(await db.query(`SELECT data->>'bankName' AS "bankName",data->>'accountNo' AS "accountNo",data->>'ifscCode' AS "ifscCode"
+    FROM hr_employee_master_register WHERE hr_employee_number(data->>'employeeId')=$1 LIMIT 2`,[number])).rows:[];
+  return statutoryDetails(employee.office,{joiningDate:employee.joining_date},register.length===1?register[0]:{});
+}
+
+/**
+ * The payslip's reference and verification code, printed in its QR. The code is random (10 characters, about 50 bits)
+ * and kept only in the slip, so a slip made or edited outside HR Pulse cannot carry a code Payroll accepts.
+ */
+const CODE_LETTERS='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const slipRef=(month,code)=>'PSL/'+month+'/'+code;
+export const verificationCode=()=>Array.from({length:10},()=>CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join('');
+const cleanCode=value=>String(value??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+/**
+ * HR Pulse's digital signature of a payslip: HMAC-SHA256 with the server's PAYSLIP_SIGNING_KEY over what the slip pays
+ * and to whom. A slip changed after it was issued (in the database or on paper) no longer matches. Not a Class 3 DSC.
+ */
+const SIGNED=['ref','verifyCode','month','paidDays','days','gross','withheld','net','issuedAt'];
+export function signedText(slip){
+  const sorted=o=>Object.fromEntries(Object.keys(o||{}).sort().map(k=>[k,o[k]]));
+  return JSON.stringify({...Object.fromEntries(SIGNED.map(k=>[k,slip[k]??null])),employee:{code:slip.employee?.code,name:slip.employee?.name},
+    earnings:sorted(slip.earnings),deductions:sorted(slip.deductions)});
+}
+const signingKey=()=>String(process.env.PAYSLIP_SIGNING_KEY||'');
+export const signSlip=(slip,key=signingKey())=>key.length>=32?createHmac('sha256',key).update(signedText(slip)).digest('hex'):null;
+/** valid | changed | unsigned (issued without a signature) | unchecked (this server has no signing key). */
+export function checkSignature(slip,key=signingKey()){
+  if(!slip.signature) return 'unsigned';
+  const expected=signSlip(slip,key);
+  if(!expected) return 'unchecked';
+  const a=Buffer.from(expected,'hex'),b=Buffer.from(String(slip.signature),'hex');
+  return a.length===b.length&&timingSafeEqual(a,b)?'valid':'changed';
+}
+const validPan=value=>{const v=String(value??'').trim().toUpperCase();return /^[A-Z]{5}\d{4}[A-Z]$/.test(v)?v:'';};
+const pdfName=slip=>`Payslip-${slip.employee.code}-${slip.month}.pdf`;
+
+/**
+ * Payroll › Payslip generation › Send to Site HR (owner, 29 Nov 2026): every finalized payslip of a site and month as
+ * a PDF locked by the employee's PAN, to the site's HR Manager (Approval Master › Hierarchy) on the CALIBER HR bot,
+ * to forward to each employee. A payslip whose employee has no valid PAN is not sent and is named in the answer.
+ */
+export const SLIPS_PER_MESSAGE=10;
+async function sendSlips(db,profile,scope,input){
+  const siteId=String(input.site??''), month=String(input.month??'');
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw fail('Choose the payroll month.');
+  const site=(await db.query(`SELECT id,code,name FROM hr_records WHERE kind='sites' AND id::text=$1 AND ($2::text[] IS NULL OR id::text=ANY($2))`,[siteId,scope])).rows[0];
+  if(!site) throw fail('Choose a site of your login.',403);
+  const steps=(await db.query(`SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1`,[site.code])).rows[0]?.data?.steps||[];
+  const siteHr=[...new Set((steps.find(s=>s.label===SITE_HR_LABEL)?.approvers||[]).map(a=>String(a).trim().toLowerCase()).filter(Boolean))];
+  if(!siteHr.length) throw fail(`Set the HR Manager (Site HR) for ${site.name} in Approval Master › Hierarchy first.`,409);
+  const rows=(await db.query(`SELECT p.slip,e.data->'officeData'->>'PAN No.' AS pan FROM hr_payroll_period p JOIN hr_records e ON e.id=p.employee_id
+    WHERE e.kind='employees' AND e.data->>'siteId'=$1 AND p.month=$2 AND p.slip IS NOT NULL ORDER BY e.name,e.code`,[String(site.id),month])).rows;
+  if(!rows.length) throw fail(`No payslip of ${site.name} is finalized for ${monthName(month)}.`,409);
+  const files=[],noPan=[];
+  for(const r of rows){
+    const pan=validPan(r.pan);
+    if(!pan){noPan.push(r.slip.employee.code+' '+r.slip.employee.name);continue;}
+    files.push({name:pdfName(r.slip),mime:'application/pdf',data:payslipPdf(r.slip,{password:pan})});
+  }
+  const parts=Math.ceil(files.length/SLIPS_PER_MESSAGE), batch=Date.now();
+  for(let i=0;i<parts;i++){
+    const chunk=files.slice(i*SLIPS_PER_MESSAGE,(i+1)*SLIPS_PER_MESSAGE);
+    const message=[`🧾 Payslips · ${site.name} · ${monthName(month)}${parts>1?` (part ${i+1} of ${parts})`:''}`,'',
+      `${chunk.length} payslip PDF${chunk.length>1?'s':''} attached. Each opens with that employee's PAN number in capital letters (for example ABCPX1234K).`,
+      'Please forward each PDF to its employee. Do not share the PAN in the same message.',
+      ...(i===0&&noPan.length?['',`Not sent, no valid PAN in the joining record (${noPan.length}): ${noPan.slice(0,20).join(', ')}${noPan.length>20?' …':''}`]:[]),
+      '',`Sent by ${profile.name||profile.actor} from HR Pulse › Payroll.`].join('\n');
+    await queueTelegram(db,`payslips:${site.id}:${month}:${batch}:${i}`,siteHr,message,'mt',null,chunk);
+  }
+  await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'SEND_PAYSLIPS','payroll',$2,$3)",[profile.actor,String(site.id),{month,site:site.name,sent:files.length,noPan:noPan.length,to:siteHr}]);
+  return {site:site.name,month,sent:files.length,parts,to:siteHr,noPan};
+}
+
+/** Payroll › Verify a payslip: the reference and code from the QR; answers the slip's name, month and amounts when they match. */
+async function verifySlip(db,scope,ref,code){
+  const match=/^PSL\/(\d{4}-(0[1-9]|1[0-2]))\/(.{1,40})$/.exec(String(ref??'').trim().toUpperCase()), wanted=cleanCode(code);
+  if(!match||wanted.length!==10) throw fail('Enter the payslip reference (PSL/YYYY-MM/Employee ID) and its 10-character code.');
+  const rows=(await db.query(`SELECT p.slip FROM hr_payroll_period p JOIN hr_records e ON e.id=p.employee_id
+    WHERE e.kind='employees' AND ($1::text[] IS NULL OR e.data->>'siteId'=ANY($1)) AND p.month=$2 AND p.slip->>'verifyCode'=$3`,[scope,match[1],wanted])).rows;
+  const slip=rows.map(r=>r.slip).find(s=>slipRef(s.month,s.employee.code).toUpperCase()===match[0]);
+  if(!slip) return {valid:false};
+  return {valid:true,ref:slipRef(slip.month,slip.employee.code),name:slip.employee.name,code:slip.employee.code,month:slip.month,
+    paidDays:slip.paidDays,gross:slip.gross,net:slip.net,issuedAt:slip.issuedAt??null,signature:checkSignature(slip)};
+}
+
 const scoped="kind='employees' AND ($1::text[] IS NULL OR data->>'siteId'=ANY($1))";
 export async function payroll(db,profile,method,params,input) {
   const menus=profile.permissions.hrDesktopAccess||[];
   if(!menus.includes('Payroll Management')) throw fail('Payroll Management is not assigned to your account.',403);
   const scope=await siteIds(db,profile);
   const employeeId=params.get('employee'), month=params.get('month');
+  if(method==='GET'&&params.has('verify')) return verifySlip(db,scope,params.get('verify'),params.get('code'));
+  if(method==='POST'&&input?.action==='sendSlips') return sendSlips(db,profile,scope,input);
+  if(method==='GET'&&params.has('sites')) return (await db.query(`SELECT id,name FROM hr_records WHERE kind='sites' AND ($1::text[] IS NULL OR id::text=ANY($1)) ORDER BY name`,[scope])).rows;
   if(method==='GET'&&!employeeId) {
     return (await db.query(`SELECT id,code,name FROM hr_records WHERE ${scoped}
       AND (status IN ('ACTIVE','APPROVED','INACTIVE') OR EXISTS
       (SELECT 1 FROM hr_payroll_period WHERE employee_id=hr_records.id)) ORDER BY name,code`,[scope])).rows;
   }
   if(!employeeId||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')||month<'1900-01') throw fail('Select an employee and payroll month.');
-  const employee=(await db.query(`SELECT id,name,code,status FROM hr_records WHERE ${scoped} AND id=$2 ${method==='POST'?'FOR UPDATE':''}`,[scope,employeeId])).rows[0];
+  const employee=(await db.query(`SELECT e.id,e.name,e.code,e.status,coalesce(site.name,'') AS site,
+    coalesce(nullif(des.name,''),e.data->>'designation',e.data#>>'{fields,Designation}',e.data#>>'{officeData,Designation}','') AS designation,
+    coalesce(nullif(dep.name,''),e.data->>'department',e.data#>>'{fields,Department}',e.data#>>'{officeData,Department}','') AS department,
+    coalesce(e.data->'officeData','{}'::jsonb) AS office,e.data->>'joiningDate' AS joining_date
+    FROM hr_records e
+    LEFT JOIN hr_records site ON site.id::text=e.data->>'siteId' AND site.kind='sites'
+    LEFT JOIN hr_records dep ON dep.id::text=e.data->>'departmentId' AND dep.kind='departments'
+    LEFT JOIN hr_records des ON des.id::text=e.data->>'designationId' AND des.kind='designations'
+    WHERE e.kind='employees' AND ($1::text[] IS NULL OR e.data->>'siteId'=ANY($1)) AND e.id=$2 ${method==='POST'?'FOR UPDATE OF e':''}`,[scope,employeeId])).rows[0];
   if(!employee) throw fail('Employee unavailable.',404);
   const history=(await db.query('SELECT month,amounts,reason FROM hr_salary_structure WHERE employee_id=$1 ORDER BY month DESC',[employeeId])).rows;
   const structure=history.find(s=>s.month<=month);
@@ -55,7 +230,18 @@ export async function payroll(db,profile,method,params,input) {
   const exit=(await db.query('SELECT month FROM hr_payroll_period WHERE employee_id=$1 AND settlement IS NOT NULL',[employeeId])).rows[0];
   const inputs=period?.inputs??{};
   const preview=structure?calculatePayroll(structure.amounts,inputs,month):null;
-  if(method==='GET') return {employee,history,inputs,preview,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+  if(method==='GET'&&params.has('pdf')){
+    if(!period?.slip) throw fail('Finalize this payroll first.',409);
+    const pan=validPan(employee.office?.['PAN No.']);
+    if(!pan) throw fail(`${employee.name} has no valid PAN in the joining record, so the payslip PDF cannot be locked. Add the PAN under Update Existing Employee.`,409);
+    return {name:pdfName(period.slip),data:payslipPdf(period.slip,{password:pan}).toString('base64')};
+  }
+  if(method==='GET'){
+    // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
+    const attendance=period?.slip?null:await readAttendance(db,employee.code,month);
+    const {office,joining_date,...shown}=employee;
+    return {employee:shown,history,inputs,preview,attendance,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+  }
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;
   if(input.version!==(period?.version??0)||input.structureMonth!==(structure?.month??null))
@@ -79,7 +265,13 @@ export async function payroll(db,profile,method,params,input) {
     if(action==='finalize'){
       if(!inputs.statutoryReviewed) throw fail('Review and save statutory deductions before finalizing.');
       if(preview.net<0) throw fail('Deductions exceed earnings.');
-      slip={...preview,employee:{name:employee.name,code:employee.code},month,structureMonth:structure.month};
+      slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
+        month,structureMonth:structure.month,rates:{...structure.amounts},hours:inputs.hours??0,
+        attendance:await readAttendance(db,employee.code,month),issuedAt:new Date().toISOString(),
+        statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
+        ref:slipRef(month,employee.code),verifyCode:verificationCode()};
+      const signature=signSlip(slip);
+      if(signature) slip.signature=signature;
     } else if(action==='settlement'){
       if(!period?.slip) throw fail('Finalize the last monthly payroll first.');
       const later=await db.query('SELECT 1 FROM hr_payroll_period WHERE employee_id=$1 AND month>$2 AND slip IS NOT NULL LIMIT 1',[employeeId,month]);

@@ -3,13 +3,14 @@ import {createPortal} from 'react-dom';
 import './payroll.css';
 import {api,downloadBlob} from './api';
 import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
+import Payslip,{monthName,type Attendance,type PayslipData} from './Payslip';
 
 type Employee={id:string;code:string;name:string};
 type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
-type Slip=Summary&{employee:Pick<Employee,'name'|'code'>;month:string;structureMonth:string};
-type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
+type Slip=PayslipData&{structureMonth:string};
+type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
@@ -35,9 +36,69 @@ function summaryLines(s:Summary):[string,string][] {
 function Breakdown({summary}:{summary:Summary}){
   return <div className="table-scroll"><table><tbody>{summaryLines(summary).map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table></div>;
 }
-function downloadSlip(s:Slip){
-  const text=['CALIBER HR · PAYSLIP',s.month,s.employee.name+' · '+s.employee.code,'',...summaryLines(s).map(line=>line.join('    '))].join('\r\n');
-  downloadBlob('Payslip-'+s.employee.code+'-'+s.month+'.txt',new Blob([text],{type:'text/plain;charset=utf-8'}));
+type Verified={valid:boolean;ref?:string;name?:string;code?:string;month?:string;paidDays?:number;gross?:number;net?:number;signature?:'valid'|'changed'|'unsigned'|'unchecked'};
+const SIGNATURE_NOTE:Record<string,string>={valid:'Digital signature checked: nothing on this payslip was changed after it was issued.',
+  changed:'Warning: the digital signature does not match. This payslip was changed after it was issued; tell the payroll head.',
+  unsigned:'This payslip was issued without a digital signature.',unchecked:'The digital signature could not be checked: the server has no signing key.'};
+/** Payroll › Verify a payslip: the reference and code printed with the payslip's QR, checked against the issued slip. */
+export function VerifySlip({grant}:{grant:string}){
+  const [ref,setRef]=useState(''),[code,setCode]=useState(''),[result,setResult]=useState<Verified|null>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function check(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();setBusy(true);setError('');setResult(null);
+    try{setResult(await api<Verified>(grant,'payroll?'+new URLSearchParams({verify:ref.trim(),code:code.trim()})));}
+    catch(err){setError((err as Error).message);}finally{setBusy(false);}
+  }
+  return <details className="payroll-verify-box"><summary>Verify a payslip</summary>
+    <p>Enter the reference and code printed beside the payslip's QR (a bank or landlord may read them out).</p>
+    <form className="payroll-verify" onSubmit={check}>
+      <label>Payslip reference<input required value={ref} onChange={e=>setRef(e.target.value)} placeholder="PSL/2026-11/CMLL00000"/></label>
+      <label>Verification code<input required value={code} onChange={e=>setCode(e.target.value)} placeholder="7KQ2M-9XD4P"/></label>
+      <button disabled={busy}>Verify</button>
+    </form>
+    {error&&<p className="error" role="alert">{error}</p>}
+    {result&&(result.valid?<p role="status" className="payroll-verify-result ok">Genuine: {result.ref}, {result.name} ({result.code}), {monthName(result.month!)}, paid days {result.paidDays}, gross {money(result.gross!)}, net pay {money(result.net!)}. Check that these match the paper.{result.signature&&<><br/>{SIGNATURE_NOTE[result.signature]}</>}</p>
+      :<p role="status" className="payroll-verify-result bad">Not genuine: no payslip issued by Caliber HR has this reference and code.</p>)}
+  </details>;
+}
+
+type Sent={site:string;month:string;sent:number;parts:number;to:string[];noPan:string[]};
+/** Payroll › Send to Site HR: the month's finalized payslips of a site, each PDF locked by the employee's PAN, on Telegram. */
+export function SendSlips({grant,month}:{grant:string;month:string}){
+  const [sites,setSites]=useState<{id:string;name:string}[]>([]),[site,setSite]=useState('');
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<Sent|null>(null);
+  useEffect(()=>{let current=true;api<{id:string;name:string}[]>(grant,'payroll?sites=1').then(rows=>{if(current){const list=Array.isArray(rows)?rows:[];setSites(list);setSite(list[0]?.id||'');}}).catch(e=>{if(current)setError(e.message);});return ()=>{current=false;};},[grant]);
+  async function send(){
+    const name=sites.find(s=>s.id===site)?.name||'this site';
+    if(!window.confirm(`Send every finalized payslip of ${name} for ${monthName(month)} to its Site HR on Telegram? Each PDF opens only with the employee's PAN.`))return;
+    setBusy(true);setError('');setResult(null);
+    try{setResult(await api<Sent>(grant,'payroll','POST',{action:'sendSlips',site,month}));}
+    catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }
+  return <details className="payroll-send"><summary>Send payslips to Site HR on Telegram</summary>
+    <p>Every finalized payslip of the site for {monthName(month)} goes to the site's HR Manager (Approval Master › Hierarchy) on the CALIBER HR bot, ten PDFs per message, to forward to each employee. Each PDF opens only with that employee's PAN.</p>
+    <div className="payroll-verify"><label>Site<select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+      <button className="primary" disabled={busy||!site} onClick={()=>void send()}>Send to Site HR</button></div>
+    {error&&<p className="error" role="alert">{error}</p>}
+    {result&&<p role="status" className="payroll-verify-result ok">Queued {result.sent} payslip{result.sent===1?'':'s'} of {result.site} in {result.parts} Telegram message{result.parts===1?'':'s'} to {result.to.join(', ')}.
+      {result.noPan.length>0&&<> Not sent, no valid PAN ({result.noPan.length}): {result.noPan.join(', ')}.</>}</p>}
+  </details>;
+}
+
+/** Downloads the issued payslip as a PDF locked by the employee's PAN (made on the server, so the PAN never reaches the browser). */
+async function downloadLockedPdf(grant:string,path:string,setError:(s:string)=>void){
+  try{
+    const {name,data}=await api<{name:string;data:string}>(grant,path+'&pdf=1');
+    const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+    downloadBlob(name,new Blob([bytes],{type:'application/pdf'}));
+  }catch(e){setError((e as Error).message);}
+}
+
+/** The Final Report's paid days for the month, beside the paid days HR enters. */
+function AttendanceHint({attendance,days}:{attendance:Attendance|null;days:number}){
+  if(!attendance) return <p>No Final Report attendance for this employee number in this month.</p>;
+  return <p role="note">Final Report: {attendance.paidDays} paid days from {attendance.locked} of {days} locked days
+    {attendance.counts.notLocked?' ('+attendance.counts.notLocked+' not locked yet)':''}. Payroll pays the paid days entered here.</p>;
 }
 
 function StatutoryEstimate({summary,structure,month,onEstimate}:{summary:Summary;structure:Structure;month:string;onEstimate:(amounts:Amounts)=>void}){
@@ -78,6 +139,7 @@ export default function PayrollProcessing({grant}:{grant:string}){
   },[grant,retry]);
   return <section className="data-card"><h2>Payroll Processing</h2>
     <div className="payroll-workflows" role="group" aria-label="Payroll workflows">{workflows.map(x=><button type="button" key={x.id} aria-pressed={tab===x.id} onClick={()=>setTab(x.id)}>{x.name}</button>)}</div>
+    {tab==='slip'&&<><VerifySlip grant={grant}/>{month&&<SendSlips grant={grant} month={month}/>}</>}
     {error&&<p role="alert" className="error">{error} <button onClick={()=>setRetry(retry+1)}>Retry</button></p>}
     {loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
       <div className="record-form"><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
@@ -136,6 +198,7 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='statutory'&&<p>Enter the reviewed employee deductions for {month}. Save zero for any deduction that does not apply.</p>}
       {tab==='statutory'&&canEdit&&effective&&data.preview&&<StatutoryEstimate summary={data.preview} structure={effective} month={month} onEstimate={amounts=>{setEstimate(amounts);setEstimateVersion(n=>n+1);}}/>}
       {tab==='days'&&<p>Monthly salary components are prorated by paid days over the calendar days in this month.</p>}
+      {tab==='days'&&!data.slip&&data.preview&&<AttendanceHint attendance={data.attendance??null} days={data.preview.days}/>}
       {tab==='settlement'&&<p>{data.slip?'Settlement includes final monthly net pay of '+money(data.slip.net)+'. Enter amounts already paid to avoid paying them twice.':'Finalize the employee’s last payroll month to calculate the settlement.'}</p>}
       {tab!=='slip'&&(canEdit||(!isStructure&&effective&&tab!=='settlement')||data.settlement&&tab==='settlement')&&<form key={tab+'-'+data.version+'-'+estimateVersion} onSubmit={submit}>
         <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy}
@@ -146,9 +209,9 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='overtime'&&data.preview&&<p>Overtime pay: {money(data.preview.earnings.overtime)}</p>}
       {tab==='days'&&data.preview&&<><h3>{data.slip?'Finalized payroll':'Payroll preview'}</h3><Breakdown summary={data.slip??data.preview}/>
         {!locked&&<div className="form-actions">{!data.inputs.statutoryReviewed&&<p>Review statutory deductions before finalizing.</p>}<button className="primary" disabled={busy||!data.inputs.statutoryReviewed} onClick={()=>{if(window.confirm('Finalize this monthly payroll and issue the payslip?'))void save('finalize');}}>Finalize monthly payroll</button></div>}</>}
-      {tab==='slip'&&(data.slip?<><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><Breakdown summary={data.slip}/>
-        {createPortal(<article className="payroll-print"><h1>Caliber HR · Payslip</h1><p>{data.slip.employee.name} · {data.slip.employee.code} · {data.slip.month}</p><Breakdown summary={data.slip}/></article>,document.body)}
-        <div className="form-actions"><button onClick={()=>downloadSlip(data.slip!)}>Download payslip (.txt)</button><button onClick={()=>window.print()}>Print / Save PDF</button></div></>:<p>The payslip will be available when monthly payroll is finalized.</p>)}
+      {tab==='slip'&&(data.slip?<><Payslip slip={data.slip}/>
+        {createPortal(<div className="payroll-print"><Payslip slip={data.slip}/></div>,document.body)}
+        <div className="form-actions"><button className="primary" onClick={()=>void downloadLockedPdf(grant,path,setError)}>Download PDF (locked by PAN)</button><button onClick={()=>window.print()}>Print</button></div></>:<p>The payslip will be available when monthly payroll is finalized.</p>)}
       {tab==='settlement'&&data.settlement&&<h3>Settlement balance {money(data.settlement.net)}</h3>}
     </>}
   </>;
