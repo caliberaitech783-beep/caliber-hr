@@ -1,8 +1,11 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {fireEvent,render,screen,within} from '@testing-library/react';
+import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {utils,write} from 'xlsx';
 import Rectification from './Rectification';
 import {parseManualRows} from './manualAttendanceSheet';
+
+const downloadExcel=vi.hoisted(()=>vi.fn(async()=>{}));
+vi.mock('./excelFiles',()=>({excelAccept:'.xlsx,.xls',downloadExcel}));
 
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
@@ -47,6 +50,12 @@ it('uploads the manual Excel, shows the mismatches, edits only the missing punch
  expect(within(table).getByText('MP').className).toContain('rect-orange');
  expect(within(table).getByText('Marked red, no edit')).toBeTruthy();
  expect(within(table).getAllByRole('button').map(b=>b.getAttribute('aria-label'))).toEqual([`Edit Employee B ${shown}`]);
+ fireEvent.click(screen.getByRole('button',{name:'Export Excel'}));
+ expect(downloadExcel).toHaveBeenCalledWith(expect.stringMatching(/^rectification-majri-oc-.*\.xlsx$/),
+  ['Employee ID','Name','Designation','Date','Bio Att','Manual Att','Remark'],[
+   {'Employee ID':'E1002',Name:'Employee B',Designation:'Supervisor',Date:shown,'Bio Att':'MP','Manual Att':'P',Remark:'Missing punch'},
+   {'Employee ID':'E1003',Name:'Employee C',Designation:'Store keeper',Date:shown,'Bio Att':'Missing','Manual Att':'P',Remark:'Marked red, no edit'}]);
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Export Excel'})).toBeEnabled());
  fireEvent.click(within(table).getByRole('button'));
  const save=within(table).getByRole('button',{name:'Save'}) as HTMLButtonElement;
  expect(save.disabled).toBe(true);
