@@ -28,6 +28,14 @@ export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
 export const DAT_PUNCHES = 'hr_dat_punches';
 /** NCL's .DAT files (Jayant, Dudhichua) identify a person by A-Form No.; WCL's by the Employee ID number. */
 export const usesAForm = siteName => /^(?:jayant|dudhichua)\b/i.test(String(siteName || '').trim());
+/** One reporting key for machine IDs that name the same person. WCL uses the employee number (CMPL/CMLL/case/zeros
+    are presentation); NCL uses the case- and separator-insensitive A-Form number. Unknown non-numeric WCL IDs only
+    merge by case, so unrelated machine IDs are never guessed to be one person. Raw punches stay unchanged for audit. */
+export const canonicalDatBiometricId = (value, aForm = false) => {
+  const raw = String(value ?? '').trim();
+  if (aForm) return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return employeeNumber(raw) || raw.toUpperCase();
+};
 // NCL A-Form numbers: kept directly on data, or in sources[].fields as [label,value] by older workbook imports.
 const nclAFormRows = employeeFilter => `
  SELECT e.id AS employee_id,regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g') AS a_form
@@ -317,6 +325,7 @@ async function exceptionSitePeople(db, site, from, to) {
     to the day after the last, so a night duty on the edge of the range pairs (Rule 2) and is counted on its In date only. */
 export async function datRegister(db, site, from, to) {
   const dates = []; for (let d = from; d <= to; d = dayAfter(d, 1)) dates.push(d);
+  const aForm = usesAForm(site.name);
   const machines = (await db.query('SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE site_id=$1 ORDER BY machine_no', [site.id])).rows;
   const label = new Map(machines.map(m => [m.machine_key, m.name ? `${m.machine_no} · ${m.name}` : `Machine ${m.machine_no}`]));
   const keys = machines.map(m => m.machine_key);
@@ -326,16 +335,23 @@ export async function datRegister(db, site, from, to) {
   const machineDays = new Map();
   for (const p of punches) { const set = machineDays.get(p.device_serial) || new Set(); set.add(p.at.slice(0, 10)); machineDays.set(p.device_serial, set); }
   const byId = new Map();
-  for (const p of punches) { const list = byId.get(p.biometric_id) || []; list.push({at: p.at, key: p.punch_type, machine: label.get(p.device_serial) || p.device_serial, device: p.device_serial}); byId.set(p.biometric_id, list); }
+  for (const p of punches) {
+    const matchId = canonicalDatBiometricId(p.biometric_id, aForm), held = byId.get(matchId) || {matchId, biometricId: p.biometric_id, list: [], seen: new Set()};
+    // An alias can repeat the exact same machine punch. It is one physical punch in the report, while both raw rows
+    // remain in hr_dat_punches for audit and imported-file reconciliation.
+    const same = `${p.device_serial}|${p.at}|${p.punch_type}`;
+    if (!held.seen.has(same)) { held.seen.add(same); held.list.push({at: p.at, key: p.punch_type, machine: label.get(p.device_serial) || p.device_serial, device: p.device_serial}); }
+    byId.set(matchId, held);
+  }
   // Only IDs that punched inside the dates are listed (a punch read only for pairing on the edge days does not list anyone).
-  const ids = [...byId].filter(([, list]) => list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to)).map(([id]) => id);
-  const who = await matchIds(db, site, ids);
+  const ids = [...byId.values()].filter(group => group.list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to));
+  const who = await matchIds(db, site, ids.map(group => group.matchId));
   // Biometric Exception Master: a listed day is P with no punch asked (exemptDay), for whoever is on the list in these dates.
   const exceptions = await exceptionRanges(db, from, to);
   const listed = (code, days) => { const ranges = rangesFor(exceptions, code); return ranges.length ? days.map(d => exemptOn(ranges, d.date) ? exemptDay(d) : d) : days; };
   const people = [], unknown = [];
-  for (const id of ids) {
-    const list = byId.get(id), m = who.get(id), inRange = list.filter(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to).length;
+  for (const group of ids) {
+    const {list, biometricId: id, matchId} = group, m = who.get(matchId), inRange = list.filter(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to).length;
     // Rule 8: not in Employee Master (or on two lines of it): listed apart with the punch count, no status.
     if (!m || m.matches !== 1) { unknown.push({biometricId: id, punches: inRange, reason: m?.matches > 1 ? 'On more than one Employee Master line' : 'Not in Employee Master',
       machines: [...new Set(list.map(p => p.machine))]}); continue; }

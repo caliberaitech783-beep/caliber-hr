@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanPunch,createDatImport,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
+import {canonicalDatBiometricId,cleanPunch,createDatImport,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
 import './dat-rectification.test.mjs'; // run here: the API deploy names its test files
 
 const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'}, NCL = {id: '22222222-2222-4222-8222-222222222222', name: 'Dudhichua OB East'};
@@ -44,6 +44,8 @@ function fakePool() {
     if (/SELECT received,added,from_day,to_day FROM hr_dat_imports/.test(sql)) return {rows: [imports[params[0] - 1]]};
     if (/SELECT count\(\*\)::int AS n FROM hr_dat_punches/.test(sql)) return {rows: [{n: [...punches.values()].filter(p => p.key === params[0] && p.at.slice(0, 10) >= params[1] && p.at.slice(0, 10) <= params[2]).length}]};
     if (/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)) return {rows: params[0].map(id => id === '2050' ? {biometric_id: id, employee_id: 'emp-2050', code: 'CMLL2050', name: 'Sunita Devi', designation: 'HR Executive', department: 'HR', working_hours: '9', matches: 1}
+      : id === '1431' ? {biometric_id: id, employee_id: 'emp-1431', code: 'CMLL1431', name: 'Madan Manoj', designation: 'Site Supervisor', department: 'Production', working_hours: '12', matches: 1}
+      : id === 'AF019' ? {biometric_id: id, employee_id: 'emp-af019', code: 'CMLL9019', name: 'NCL Employee', designation: 'Supervisor', department: 'Production', working_hours: '12', matches: 1}
       : id === '3000' ? {biometric_id: id, employee_id: 'emp-3000', code: 'CMLL3000', name: 'Kiran', designation: 'Clerk', department: 'HR', working_hours: '', matches: 1}
       : id === '9' ? {biometric_id: id, employee_id: 'emp-9', code: 'CMLL0009', name: 'A', designation: '', department: '', matches: 2} : {biometric_id: id, employee_id: null, code: null, name: null, designation: '', department: '', matches: 1})};
     if (/SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE site_id/.test(sql)) return {rows: [...machines.values()].filter(m => m.site_id === params[0])};
@@ -79,6 +81,15 @@ test('machine no. and punches are checked again on the server', () => {
   assert.throws(() => cleanPunch(punch("1'; DROP", '2026-11-02 07:58:12'), 0), /machine user ID/);
   for (const key of ['2', '3', '', '1234']) assert.throws(() => cleanPunch({...punch('1', '2026-11-02 07:58:12'), punchType: key}, 0), /key must be 0 or 4 \(In\), 1 or 5 \(Out\)|In\/Out/);
   assert.equal(cleanPunch(punch('1', '2026-11-02 07:58:12', '5'), 0).punchType, '5');
+});
+
+test('the same biometric employee ID has one reporting key at every site', () => {
+  assert.equal(canonicalDatBiometricId('CMPL1431'), '1431');
+  assert.equal(canonicalDatBiometricId('Cmpl1431'), '1431');
+  assert.equal(canonicalDatBiometricId('CMLL001431'), '1431');
+  assert.equal(canonicalDatBiometricId('001431'), '1431');
+  assert.equal(canonicalDatBiometricId('af-019', true), 'AF019');
+  assert.equal(canonicalDatBiometricId('AF019', true), 'AF019');
 });
 
 test('DAT site aliases treat OB and OC as the same mine and optional 2nd wording as presentation', async () => {
@@ -198,6 +209,31 @@ test('attendance by the final rules: duties on the In date, MP, A and DO by mach
   assert.deepEqual([kiran.workingHours, kiran.days[0].status], [null, 'HM']);
   assert.deepEqual(r.unknown, [{biometricId: '555', punches: 2, reason: 'Not in Employee Master', machines: ['3 · Main gate']}]);
   assert.equal(r.people.length, 2);
+});
+
+test('case, prefix and leading-zero variants merge before attendance is rated, producing one employee row', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const rows = [
+    punch('CMPL1431', '2026-11-01 19:45:11', '0'), punch('Cmpl1431', '2026-11-02 07:44:37', '1'),
+    punch('CMLL001431', '2026-11-02 19:45:03', '0'), punch('1431', '2026-11-03 07:47:37', '1'),
+    punch('cmpl1431', '2026-11-03 07:47:37', '1')]; // exact alias duplicate: one physical punch in the report
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, machineName: 'Office', fileName: '3_attlog.dat', rows, final: true}, params({}));
+  const result = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-01', to: '2026-11-03'}));
+  assert.equal(result.people.length, 1);
+  const person = result.people[0];
+  assert.deepEqual([person.code, person.name, person.workingHours], ['CMLL1431', 'Madan Manoj', 12]);
+  assert.deepEqual(person.days.map(day => [day.date, day.status, day.minutes, Boolean(day.marked)]), [
+    ['2026-11-01', 'P', 719, false], ['2026-11-02', 'P', 722, false], ['2026-11-03', 'A', 0, false]]);
+  assert.deepEqual(person.totals, {P: 2, POrange: 0, HD: 0, A: 1, MP: 0, DO: 0, HM: 0, minutes: 1441});
+});
+
+test('NCL A-Form case and separator variants also produce one employee row', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  await dat(hr, 'dat/import', 'POST', {site: 'Dudhichua OB East', machineNo: 1, machineName: 'Gate', fileName: '1_attlog.dat',
+    rows: [punch('af-019', '2026-11-01 20:00:00', '0'), punch('AF019', '2026-11-02 08:00:00', '1')], final: true}, params({}));
+  const result = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Dudhichua OB East', from: '2026-11-01', to: '2026-11-02'}));
+  assert.equal(result.people.length, 1);
+  assert.deepEqual([result.people[0].code, result.people[0].days[0].status, result.people[0].days[0].minutes], ['CMLL9019', 'P', 720]);
 });
 
 test('Biometric Exception Master: a listed day is P without a punch, and a listed employee who never punched is on the sheet', async () => {
