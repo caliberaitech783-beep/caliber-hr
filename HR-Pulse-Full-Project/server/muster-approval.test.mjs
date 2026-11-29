@@ -1,0 +1,88 @@
+// Final muster approval (Site HR → RHR) and salary from the approved muster (owner, 29 Nov 2026). Run through dat-import.test.mjs.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createMusterApproval, musterApprovers, musterPeople, waitingFor} from './muster-approval.mjs';
+import {planMusterSalary} from './payroll.mjs';
+
+const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'};
+
+test('approvers: the site HR Manager, then the fixed Regional HR; the offices use office HR and their HR Manager', () => {
+  assert.deepEqual(musterApprovers('WCL-MAJRI', [{label: 'HR Manager', approvers: [' SiteHR ']}]), {siteHr: ['sitehr'], rhr: ['viratsingh'], rhrName: 'Virat Singh (WCL)'});
+  assert.deepEqual(musterApprovers('NCL-DUDE', []).rhr, ['vinodpinjarkar']);
+  assert.deepEqual(musterApprovers('WCL-MAJRI', []).siteHr, []);
+  assert.deepEqual(musterApprovers('CMLL-HO', []), {siteHr: ['monikawadhai'], rhr: ['viratsingh'], rhrName: 'Chandrapur HO HR Manager'});
+  assert.equal(musterApprovers('XYZ', []), null);
+  // Nobody gives both approvals.
+  assert.deepEqual(waitingFor({status: 'RHR', site_hr_by: 'viratsingh'}, {siteHr: [], rhr: ['viratsingh']}).actors, []);
+  assert.equal(waitingFor({status: 'APPROVED'}, {siteHr: ['a'], rhr: ['b']}), null);
+});
+
+test('muster people: paid days = present (half day ½) + leave + OD + PH + WO; absent, MP, DO and HM are not paid', () => {
+  const rows = ['P', 'P*', 'HD', 'L', 'CO', 'OD', 'PH', 'WO', 'A', 'MP', 'DO', 'HM']
+    .map(status => ({person_key: '1207', employee_code: 'CMPL1207', name: 'Santosh', designation: '', department: '', status}));
+  const [p] = musterPeople(rows);
+  assert.equal(p.paidDays, 2.5 + 2 + 1 + 1 + 1);
+  assert.equal(p.totals.check, 2);
+});
+
+/** A small in-memory database for the muster routes. */
+function fakeDb({locked = 30, hierarchy = [{label: 'HR Manager', approvers: ['sitehr']}]} = {}) {
+  const state = {row: null, audit: []};
+  const final = [{person_key: '1', employee_code: 'CMPL1', name: 'A', designation: '', department: '', status: 'P'}];
+  const db = {state, async query(sql, args = []) {
+    if (/pg_advisory/.test(sql)) return {rows: []};
+    if (/SELECT code FROM hr_records/.test(sql)) return {rows: [{code: 'WCL-MAJRI'}]};
+    if (/joiningHierarchies/.test(sql)) return {rows: [{data: {steps: hierarchy}}]};
+    if (/hr_dat_locks/.test(sql)) return {rows: [{n: locked}]};
+    if (/FROM hr_dat_final/.test(sql)) return {rows: final};
+    if (/SELECT \* FROM hr_muster_approvals/.test(sql)) return {rows: state.row ? [state.row] : []};
+    if (/INSERT INTO hr_muster_approvals/.test(sql)) { state.row = {status: args[2], people: JSON.parse(args[3]), submitted_by: args[4], site_hr_by: args[5]}; return {rows: []}; }
+    if (/SET status='REJECTED'/.test(sql)) { Object.assign(state.row, {status: 'REJECTED', rejected_by: args[2], reason: args[3]}); return {rows: []}; }
+    if (/SET status='RHR'/.test(sql)) { Object.assign(state.row, {status: 'RHR', site_hr_by: args[2]}); return {rows: []}; }
+    if (/SET status='APPROVED'/.test(sql)) { Object.assign(state.row, {status: 'APPROVED', rhr_by: args[2]}); return {rows: []}; }
+    throw new Error('unexpected ' + sql);
+  }};
+  const muster = createMusterApproval(db, {findSite: async () => SITE, tx: fn => fn(db), audit: async (_db, actor, action) => state.audit.push([actor, action])});
+  const call = (actor, route, input) => muster({actor}, route, 'POST', {site: 'Majri OC', month: '2026-11', ...input}, new URLSearchParams());
+  return {state, call, muster};
+}
+
+test('a muster is submitted only when every day of the month is locked, then Site HR and RHR approve in turn', async () => {
+  await assert.rejects(fakeDb({locked: 29}).call('hrexec', 'dat/muster/submit'), /29 of 30 days are locked/);
+  await assert.rejects(fakeDb({hierarchy: []}).call('hrexec', 'dat/muster/submit'), /Set the Site HR/);
+  const {state, call} = fakeDb();
+  assert.deepEqual(await call('hrexec', 'dat/muster/submit'), {status: 'SITE_HR', employees: 1});
+  await assert.rejects(call('hrexec', 'dat/muster/submit'), /already waiting for approval/);
+  await assert.rejects(call('viratsingh', 'dat/muster/decide', {decision: 'approve'}), {status: 403});
+  assert.deepEqual(await call('sitehr', 'dat/muster/decide', {decision: 'approve'}), {status: 'RHR'});
+  await assert.rejects(call('sitehr', 'dat/muster/decide', {decision: 'approve'}), {status: 403});
+  assert.deepEqual(await call('viratsingh', 'dat/muster/decide', {decision: 'approve'}), {status: 'APPROVED'});
+  await assert.rejects(call('viratsingh', 'dat/muster/decide', {decision: 'approve'}), /not waiting/);
+  assert.deepEqual(state.audit.map(a => a[1]), ['SUBMIT_MUSTER', 'APPROVE_MUSTER', 'APPROVE_MUSTER']);
+});
+
+test('Site HR submitting is the Site HR step; a rejection needs a reason and can be submitted again', async () => {
+  const {state, call} = fakeDb();
+  assert.deepEqual(await call('sitehr', 'dat/muster/submit'), {status: 'RHR', employees: 1});
+  await assert.rejects(call('viratsingh', 'dat/muster/decide', {decision: 'reject', reason: ''}), /Write why/);
+  assert.deepEqual(await call('viratsingh', 'dat/muster/decide', {decision: 'reject', reason: 'Check leave of 5 Nov'}), {status: 'REJECTED'});
+  assert.equal(state.row.reason, 'Check leave of 5 Nov');
+  assert.deepEqual(await call('hrexec', 'dat/muster/submit'), {status: 'SITE_HR', employees: 1});
+});
+
+test('salary plan: paid days from the muster; no structure, not in payroll, two holders, settlement and other site are held', () => {
+  const people = [['CMLL0001', 26], ['CMPL2', 30], ['CMPL3', 20], ['CMPL4', 25], ['CMPL5', 31], ['CMPL6', 28], ['CMPL7', 24], ['CMPL8', 22], ['CMPL9', 21]]
+    .map(([code, paidDays]) => ({code, name: code, paidDays}));
+  const employees = [['e1', 'CMPL1'], ['e2', 'CMPL2'], ['e4', 'CMPL4'], ['e5a', 'CMPL5'], ['e5b', 'CMLL5'], ['e6', 'CMPL6'], ['e7', 'CMPL7'], ['e8', 'CMPL8'], ['e9', 'CMPL9']]
+    .map(([id, code]) => ({id, code, name: code}));
+  const plan = planMusterSalary({people, employees, site: SITE, month: '2026-11',
+    structures: new Set(['e1', 'e2', 'e5a', 'e5b', 'e6', 'e7', 'e8', 'e9']),
+    periods: new Map([['e2', {slip: {net: 1}}], ['e7', {inputs: {paidDays: 24, muster: {siteId: SITE.id}}}], ['e8', {inputs: {paidDays: 22, muster: {siteId: 'other', siteName: 'Sasti OC'}}}],
+      ['e9', {inputs: {paidDays: 18, muster: {siteId: SITE.id}}}]]),
+    exits: new Map([['e6', '2026-10']])});
+  assert.deepEqual(plan.generate.map(g => [g.employeeId, g.paidDays]), [['e1', 26], ['e9', 21]]);
+  assert.deepEqual(plan.finalized.map(g => g.employeeId), ['e2']);
+  assert.deepEqual(plan.unchanged.map(g => g.employeeId), ['e7']);
+  assert.deepEqual(plan.held.map(h => [h.code, h.reason.split(':')[0].split(' ').slice(0, 3).join(' ')]), [
+    ['CMPL3', 'Not in Payroll'], ['CMPL4', 'No salary structure'], ['CMPL5', 'Employee ID held'], ['CMPL6', 'Payroll closed by'], ['CMPL8', 'Paid days already']]);
+});

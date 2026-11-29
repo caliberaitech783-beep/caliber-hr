@@ -24,6 +24,15 @@ Set by the owner on 29 November 2026: Attendance Management › Biometric Attend
 - Final Report: biometric with its corrections; approved leave / comp off / OD, the site's PH and office WO (loadHrCalendar) fill a day biometric does not show as worked. Days not locked are shown as they stand, marked not locked.
 - `HR-Pulse-Full-Project/server/dat-rectification.mjs` (tables hr_dat_manual, hr_dat_corrections, hr_dat_locks, hr_dat_final; never in the start-up purge), `src/Rectification.tsx`, `src/manualAttendanceSheet.ts`; `server/dat-rectification.test.mjs` (run through dat-import.test.mjs) and `src/Rectification.test.tsx` check it.
 
+# Final muster approval, then salary generation
+
+Owner, 29 November 2026: "after final muster is approved then salary creation is done"; the muster is approved by "Site HR, then RHR".
+
+- Final Report (Biometric Attendance) has Final muster approval for a site's month. It can be submitted only when every day of the month is locked in Rectification; the submission keeps a snapshot of each person's final codes and totals. Site HR (the site's "HR Manager" in Approval Master › Hierarchy) approves, then the Regional HR of the region (fixed, `site-staff-routing.mjs`; the offices: office HR, then the office's HR Manager). A Site HR who submits has given the Site HR step; nobody gives both approvals. Reject needs a reason and the month can be submitted again; an approved muster is final.
+- Payroll Processing › Salary from approved muster: only for an approved muster, sets each person's paid days = present (HD ½) + leave / comp off + OD + PH + WO (A, MP, DO, HM unpaid), matched by employee number (CMPL / CMLL / leading zeros) to joined employees in the login's sites. Held with the reason, never paid: not in Payroll, a number two employees hold, no salary structure effective in the month, payroll closed by settlement, paid days already from another site's muster. A finalized payslip is never changed. Generating again is safe and picks up people fixed since. New paid days clear the statutory review; PF / ESIC / PT / TDS, overtime, allowances and finalizing stay per employee. Paid days from a muster cannot be typed in Monthly payroll processing.
+- Other Staff only (the Final Report has no drivers or operators). No Telegram message is sent yet; approvers see "Waiting for your approval" on the Final Report.
+- `HR-Pulse-Full-Project/server/muster-approval.mjs` (table `hr_muster_approvals`, never in the start-up purge), `planMusterSalary` / `generateFromMuster` in `server/payroll.mjs`, `src/MusterApproval.tsx`, `src/MusterSalary.tsx`; `server/muster-approval.test.mjs` (run through dat-import.test.mjs) and `src/MusterApproval.test.tsx` check it.
+
 # DAT file import removed (28 Nov 2026)
 
 The owner asked to "remove all things related to DAT file" before a new Biometric Attendance import is built. Removed:

@@ -3,13 +3,14 @@ import {createPortal} from 'react-dom';
 import './payroll.css';
 import {api,downloadBlob} from './api';
 import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
+import MusterSalary from './MusterSalary';
 
 type Employee={id:string;code:string;name:string};
 type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
 type Slip=Summary&{employee:Pick<Employee,'name'|'code'>;month:string;structureMonth:string};
-type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
+type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean;muster?:{siteName:string;approvedBy:string}};version:number;preview:Summary|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
@@ -18,6 +19,7 @@ const labels:Record<string,string>={
 };
 const workflows=[
   {id:'structure',name:'Salary structure',fields:['basic','hra','fixedAllowance']},
+  {id:'muster',name:'Salary from approved muster',fields:[]},
   {id:'days',name:'Monthly payroll processing',fields:['paidDays']},
   {id:'revision',name:'Salary revision',fields:['basic','hra','fixedAllowance']},
   {id:'adjustments',name:'Allowances & deductions',fields:['allowance','deduction']},
@@ -79,7 +81,7 @@ export default function PayrollProcessing({grant}:{grant:string}){
   return <section className="data-card"><h2>Payroll Processing</h2>
     <div className="payroll-workflows" role="group" aria-label="Payroll workflows">{workflows.map(x=><button type="button" key={x.id} aria-pressed={tab===x.id} onClick={()=>setTab(x.id)}>{x.name}</button>)}</div>
     {error&&<p role="alert" className="error">{error} <button onClick={()=>setRetry(retry+1)}>Retry</button></p>}
-    {loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
+    {tab==='muster'?<MusterSalary grant={grant}/>:loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
       <div className="record-form"><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
       <label>Payroll date<input type="date" value={payrollDate} onChange={e=>setPayrollDate(e.target.value)}/></label></div>
       {month&&employee&&<EmployeePeriod key={grant+employee+month} grant={grant} employee={employee} month={month} tab={tab}/>}</>}
@@ -136,12 +138,13 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='statutory'&&<p>Enter the reviewed employee deductions for {month}. Save zero for any deduction that does not apply.</p>}
       {tab==='statutory'&&canEdit&&effective&&data.preview&&<StatutoryEstimate summary={data.preview} structure={effective} month={month} onEstimate={amounts=>{setEstimate(amounts);setEstimateVersion(n=>n+1);}}/>}
       {tab==='days'&&<p>Monthly salary components are prorated by paid days over the calendar days in this month.</p>}
+      {tab==='days'&&data.inputs.muster&&<p>Paid days come from the approved final muster of {data.inputs.muster.siteName} (approved by {data.inputs.muster.approvedBy}) and cannot be typed.</p>}
       {tab==='settlement'&&<p>{data.slip?'Settlement includes final monthly net pay of '+money(data.slip.net)+'. Enter amounts already paid to avoid paying them twice.':'Finalize the employee’s last payroll month to calculate the settlement.'}</p>}
       {tab!=='slip'&&(canEdit||(!isStructure&&effective&&tab!=='settlement')||data.settlement&&tab==='settlement')&&<form key={tab+'-'+data.version+'-'+estimateVersion} onSubmit={submit}>
-        <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy}
+        <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy||(k==='paidDays'&&!!data.inputs.muster)}
           defaultValue={tab==='statutory'&&estimate?estimate[k]:isStructure?effective?.amounts[k]??0:tab==='settlement'?data.settlement?.[k]??0:k==='paidDays'?data.preview?.paidDays:data.inputs[k]??0}/></label>)}
           {tab==='revision'&&<label>Revision reason<input required maxLength={500} name="reason"/></label>}</div>
-        {canEdit&&<div className="form-actions"><button disabled={busy} className="primary">{tab==='settlement'?'Finalize settlement':tab==='statutory'?'Save reviewed deductions':'Save '+flow.name.toLowerCase()}</button></div>}
+        {canEdit&&!(tab==='days'&&data.inputs.muster)&&<div className="form-actions"><button disabled={busy} className="primary">{tab==='settlement'?'Finalize settlement':tab==='statutory'?'Save reviewed deductions':'Save '+flow.name.toLowerCase()}</button></div>}
       </form>}
       {tab==='overtime'&&data.preview&&<p>Overtime pay: {money(data.preview.earnings.overtime)}</p>}
       {tab==='days'&&data.preview&&<><h3>{data.slip?'Finalized payroll':'Payroll preview'}</h3><Breakdown summary={data.slip??data.preview}/>

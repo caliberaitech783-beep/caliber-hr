@@ -23,6 +23,7 @@ import {isIn,isOut,rateDays,totals,exemptDay} from './dat-rules.mjs';
 import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
+import {createMusterApproval} from './muster-approval.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
 
 export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
@@ -175,8 +176,12 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   // Rectification and Final Report (owner, 29 Nov 2026): dat-rectification.mjs.
   const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS});
 
+  // Final muster approval, Site HR → RHR (owner, 29 Nov 2026): muster-approval.mjs.
+  const muster = createMusterApproval(pool, {findSite, tx, audit});
+
   return async function datImport(profile, route, method, input, params) {
     if (route === 'dat/final' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
+    if (route === 'dat/muster' || route.startsWith('dat/muster/')) return muster(profile, route, method, input, params);
     if (route === 'dat/locks' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');
       if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');

@@ -1,4 +1,5 @@
 import {siteIds} from './scope.mjs';
+import {employeeNumber} from './employee-number.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 const groups = {
@@ -46,6 +47,8 @@ export async function payroll(db,profile,method,params,input) {
       AND (status IN ('ACTIVE','APPROVED','INACTIVE') OR EXISTS
       (SELECT 1 FROM hr_payroll_period WHERE employee_id=hr_records.id)) ORDER BY name,code`,[scope])).rows;
   }
+  if(method==='GET'&&params.get('musters')!==null) return approvedMusters(db,scope,month);
+  if(method==='POST'&&input?.action==='muster') return generateFromMuster(db,profile,scope,input);
   if(!employeeId||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')||month<'1900-01') throw fail('Select an employee and payroll month.');
   const employee=(await db.query(`SELECT id,name,code,status FROM hr_records WHERE ${scoped} AND id=$2 ${method==='POST'?'FOR UPDATE':''}`,[scope,employeeId])).rows[0];
   if(!employee) throw fail('Employee unavailable.',404);
@@ -87,6 +90,7 @@ export async function payroll(db,profile,method,params,input) {
       const values=numbers(input,groups.settlement);
       settlement={...values,net:round(period.slip.net+values.leaveEncashment+values.gratuity+values.otherDues-values.recovery-values.alreadyPaid)};
     } else if(action==='days'){
+      if(inputs.muster) throw fail(`Paid days come from the approved muster of ${inputs.muster.siteName} and cannot be typed.`,409);
       calculatePayroll(structure.amounts,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month);
       inputs.paidDays=input.paidDays;
     } else if(['adjustments','overtime','bonus','statutory'].includes(action)){
@@ -101,4 +105,74 @@ export async function payroll(db,profile,method,params,input) {
   }
   await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'payroll',$3,$4)",[profile.actor,action,employeeId,{month}]);
   return {ok:true};
+}
+
+/* Salary from the approved final muster (owner, 29 Nov 2026): once Site HR and RHR approve a site's month
+   (muster-approval.mjs), Payroll sets every muster person's paid days from it, in one go. The muster is the only source
+   of those paid days: "Monthly payroll processing" no longer takes a typed number for them. Nobody is paid without a
+   salary structure: such a person is held with the reason, and generating again after HR sets one picks them up.
+   Overtime, allowances, bonus and PF / ESIC / PT / TDS stay per employee, and so does finalizing the payslip. */
+const MONTH=/^\d{4}-(0[1-9]|1[0-2])$/;
+const monthLength=month=>{const [y,m]=month.split('-').map(Number);return new Date(Date.UTC(y,m,0)).getUTCDate();};
+
+/** What generation does for each person of an approved muster. Pure, for the tests. */
+export function planMusterSalary({people,employees,structures,periods,exits,site,month}){
+  const byNumber=new Map();
+  for(const e of employees){const n=employeeNumber(e.code);if(n)byNumber.set(n,[...(byNumber.get(n)||[]),e]);}
+  const out={generate:[],unchanged:[],held:[],finalized:[]};
+  const days=monthLength(month);
+  for(const p of people){
+    const line={code:p.code,name:p.name,paidDays:p.paidDays};
+    const found=byNumber.get(employeeNumber(p.code))||[];
+    if(!found.length){out.held.push({...line,reason:'Not in Payroll: no joined employee with this Employee ID.'});continue;}
+    if(found.length>1){out.held.push({...line,reason:`Employee ID held by ${found.length} employees: ${found.map(e=>e.code).join(', ')}.`});continue;}
+    const e=found[0],period=periods.get(e.id),exit=exits.get(e.id),employee={...line,employeeId:e.id,code:e.code,name:e.name};
+    if(period?.slip){out.finalized.push(employee);continue;}
+    if(exit&&month>=exit){out.held.push({...employee,reason:`Payroll closed by the ${exit} full and final settlement.`});continue;}
+    if(!structures.has(e.id)){out.held.push({...employee,reason:`No salary structure effective in or before ${month}.`});continue;}
+    if(!(p.paidDays>=0&&p.paidDays<=days*2&&Number.isInteger(p.paidDays*2))){out.held.push({...employee,reason:`Paid days ${p.paidDays} are not valid for ${month}.`});continue;}
+    const from=period?.inputs?.muster;
+    if(from&&from.siteId!==site.id){out.held.push({...employee,reason:`Paid days already set from the approved muster of ${from.siteName}.`});continue;}
+    if(from&&period.inputs.paidDays===p.paidDays){out.unchanged.push(employee);continue;}
+    out.generate.push(employee);
+  }
+  return out;
+}
+
+async function approvedMusters(db,scope,month){
+  if(!MONTH.test(month||''))throw fail('Choose the payroll month.');
+  return (await db.query(`SELECT s.id AS site_id,s.name AS site,a.month,a.status,a.submitted_by,a.site_hr_by,a.rhr_by,a.rhr_at,
+    jsonb_array_length(a.people) AS people,a.generated_by,a.generated_at,a.generated
+    FROM hr_muster_approvals a JOIN hr_records s ON s.id=a.site_id
+    WHERE a.month=$1 AND ($2::text[] IS NULL OR s.id::text=ANY($2)) ORDER BY s.name`,[month,scope])).rows
+    .map(r=>({siteId:r.site_id,site:r.site,month:r.month,status:r.status,submittedBy:r.submitted_by,siteHrBy:r.site_hr_by||'',rhrBy:r.rhr_by||'',approvedAt:r.rhr_at,
+      people:Number(r.people)||0,generatedBy:r.generated_by||'',generatedAt:r.generated_at,generated:r.generated||null}));
+}
+
+async function generateFromMuster(db,profile,scope,input){
+  const month=String(input?.month??''),siteId=String(input?.site??'');
+  if(!MONTH.test(month)||!siteId)throw fail('Choose the site and the payroll month.');
+  if(scope&&!scope.map(String).includes(siteId))throw fail('This site is outside your sites.',403);
+  const row=(await db.query(`SELECT a.*,s.name AS site_name FROM hr_muster_approvals a JOIN hr_records s ON s.id=a.site_id
+    WHERE a.site_id::text=$1 AND a.month=$2 FOR UPDATE OF a`,[siteId,month])).rows[0];
+  if(!row)throw fail('This site has no muster for the month.',404);
+  if(row.status!=='APPROVED')throw fail('Salary is generated only after Site HR and Regional HR approve the final muster.',409);
+  const site={id:row.site_id,name:row.site_name};
+  const employees=(await db.query(`SELECT id,code,name FROM hr_records WHERE ${scoped} AND status IN ('ACTIVE','APPROVED','INACTIVE')`,[scope])).rows;
+  const ids=employees.map(e=>e.id);
+  const structures=new Set((await db.query('SELECT DISTINCT employee_id FROM hr_salary_structure WHERE employee_id=ANY($1::uuid[]) AND month<=$2',[ids,month])).rows.map(r=>r.employee_id));
+  const periods=new Map((await db.query('SELECT employee_id,inputs,slip FROM hr_payroll_period WHERE employee_id=ANY($1::uuid[]) AND month=$2',[ids,month])).rows.map(r=>[r.employee_id,r]));
+  const exits=new Map((await db.query('SELECT employee_id,month FROM hr_payroll_period WHERE employee_id=ANY($1::uuid[]) AND settlement IS NOT NULL',[ids])).rows.map(r=>[r.employee_id,r.month]));
+  const plan=planMusterSalary({people:row.people,employees,structures,periods,exits,site,month});
+  const muster={siteId:site.id,siteName:site.name,approvedBy:row.rhr_by,approvedAt:row.rhr_at};
+  for(const g of plan.generate){
+    // New paid days: statutory deductions are reviewed again before the payslip is finalized.
+    await db.query(`INSERT INTO hr_payroll_period(employee_id,month,inputs) VALUES($1,$2,$3)
+      ON CONFLICT(employee_id,month) DO UPDATE SET inputs=(hr_payroll_period.inputs-'statutoryReviewed')||excluded.inputs,version=hr_payroll_period.version+1
+      WHERE hr_payroll_period.slip IS NULL`,[g.employeeId,month,{paidDays:g.paidDays,muster}]);
+  }
+  const summary={generated:plan.generate.length,unchanged:plan.unchanged.length,held:plan.held.length,finalized:plan.finalized.length};
+  await db.query('UPDATE hr_muster_approvals SET generated_by=$3,generated_at=now(),generated=$4 WHERE site_id=$1 AND month=$2',[site.id,month,profile.actor,summary]);
+  await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'GENERATE_SALARY_FROM_MUSTER','payroll',NULL,$2)",[profile.actor,{site:site.name,month,...summary}]);
+  return {site:site.name,month,...plan};
 }
