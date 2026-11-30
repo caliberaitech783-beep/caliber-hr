@@ -17,6 +17,9 @@
 //  - A date HR corrected to P in Rectification (hr_dat_corrections) goes in corrections as P with HR's remark.
 //  - A date on the Biometric Exception Master goes in corrections as P and its punches are not sent: present, no punch
 //    asked. Not on a date HR Pulse's calendar holds as a holiday, leave or comp off, and never on a date still to come.
+//  - A locked day (Rectification › Lock attendance, hr_dat_final) whose final status is MP or A goes in corrections as A
+//    and its punches are not sent (owner, 30 Nov 2026): HR Pulse locked it as not worked (a single punch with a manual A
+//    or no manual mark), so Pulse-II does not ask HR to decide that single punch again and Roster 2 can be made final.
 //  - Pulse-II pairs punches up to 16 hours apart. A duty it would read otherwise (longer than 16 hours, or one it would
 //    join to a miss punch just before it) is sent in corrections as its In and Out, by "HR Pulse" with the rule as reason.
 //  - The employee code is the Employee Master ID of the machine user ID. NCL machines (Jayant, Dudhichua) hold the A-Form
@@ -45,6 +48,7 @@ const AFTER_OUT_MINUTES=180;
 export const RULE_BY='HR Pulse';
 export const LONG_DUTY_REASON='HR Pulse rule: an In to Out of more than 16 hours is one duty';
 export const OWN_DUTY_REASON='HR Pulse rule: this duty stands by itself, the punch before it is not part of it';
+export const LOCKED_ABSENT_REASON='Locked in HR Pulse as not worked';
 export const EXCEPTION_REASON='Biometric Exception Master: present, no punch needed';
 // HR Pulse's calendar marks on which an exempt employee is not marked present: holiday, leave, comp off.
 const NOT_AT_WORK=new Set(['H','L','CO']);
@@ -76,6 +80,12 @@ export const MIS_DAT_EXCEPTIONS_SQL=`SELECT x.employee_number AS number,x.employ
   to_char(x.from_date,'YYYY-MM-DD') AS from_date,coalesce(to_char(x.to_date,'YYYY-MM-DD'),'') AS to_date,x.added_by
  FROM hr_biometric_exceptions x LEFT JOIN hr_records s ON s.id=x.site_id AND s.kind='sites'
  WHERE x.from_date<=$2::date AND (x.to_date IS NULL OR x.to_date>=$1::date) ORDER BY x.employee_number,x.from_date`;
+
+// The locked days HR Pulse holds as not worked: a single punch (MP) or absent (A) in the kept final status.
+export const MIS_DAT_LOCKED_ABSENT_SQL=`SELECT f.site_id::text AS site_id,f.person_key,to_char(f.day,'YYYY-MM-DD') AS day,f.status,f.manual_mark,l.locked_by
+ FROM hr_dat_final f JOIN hr_dat_locks l ON l.site_id=f.site_id AND l.day=f.day
+ WHERE f.day BETWEEN $1::date AND $2::date AND f.status IN ('MP','A') ORDER BY f.day,f.person_key`;
+const lockedReason=row=>`${LOCKED_ABSENT_REASON}: ${text(row.status)==='MP'?'single punch':'absent'}${text(row.manual_mark)?', manual '+text(row.manual_mark):''}`;
 
 export function readPunchRange({from,to}={}){
  if(!validDay(from)||!validDay(to)||to<from)fail('Give a valid from and to date (YYYY-MM-DD).');
@@ -187,14 +197,14 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
  async function read(from,to){
   // The two lists are read from the day before as well: personFeed works that day out, and nothing of it is sent.
   const eve=dayBefore(from);
-  const [machines,edits,listed]=await Promise.all([pool.query(MIS_DAT_MACHINES_SQL).then(result=>result.rows),optional(MIS_DAT_CORRECTIONS_SQL,[eve,to]),optional(MIS_DAT_EXCEPTIONS_SQL,[eve,to])]);
+  const [machines,edits,listed,lockedRows]=await Promise.all([pool.query(MIS_DAT_MACHINES_SQL).then(result=>result.rows),optional(MIS_DAT_CORRECTIONS_SQL,[eve,to]),optional(MIS_DAT_EXCEPTIONS_SQL,[eve,to]),optional(MIS_DAT_LOCKED_ABSENT_SQL,[from,to])]);
   const exempt=await exemptDays(listed,eve,to);
   const pieces=machines.length?await readPunches(machines.map(machine=>machine.machine_key),from,to):[];
 
   // The punches by site and person. One person can have two machine user IDs at a site and use two machines there
   // (canonicalDatBiometricId, as on the DAT attendance sheet); the same punch under two of them is one punch.
   const sitesById=new Map();
-  const siteOf=(id,name)=>sitesById.get(id)||sitesById.set(id,{id,name:text(name),aForm:usesAForm(name),people:new Map(),edits:new Map()}).get(id);
+  const siteOf=(id,name)=>sitesById.get(id)||sitesById.set(id,{id,name:text(name),aForm:usesAForm(name),people:new Map(),edits:new Map(),off:new Map()}).get(id);
   const machineOf=new Map(machines.map(machine=>[machine.machine_key,machine]));
   for(const rows of pieces)for(const row of rows){
    const machine=machineOf.get(row.device_serial);
@@ -211,6 +221,13 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
    const site=siteOf(edit.site_id,siteLabel(edit)),matchId=canonicalDatBiometricId(edit.biometric_id,site.aForm);
    (site.edits.get(matchId)||site.edits.set(matchId,[]).get(matchId)).push(edit);
   }
+  // The locked days held as not worked, by site and machine user ID. Only a site with a machine has punches to hold back.
+  for(const row of lockedRows){
+   const site=sitesById.get(row.site_id);
+   if(!site)continue;
+   const matchId=canonicalDatBiometricId(row.person_key,site.aForm);
+   (site.off.get(matchId)||site.off.set(matchId,new Map()).get(matchId)).set(row.day,row);
+  }
   // Who each machine user ID is: an NCL site among its own lines (A-Form No.), every other site together (Employee ID).
   const sites=[...sitesById.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
   const wanted=site=>[...new Set([...[...site.people.values()].filter(person=>person.inDates).map(person=>person.matchId),...site.edits.keys()])];
@@ -222,6 +239,17 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
   const siteIndex=name=>{if(!at.has(name)){at.set(name,names.length);names.push(name);}return at.get(name);};
   const punches=[],fixes=new Map(),leftOut=[];
   const fix=(key,row)=>{if(!fixes.has(key))fixes.set(key,row);};
+  // 0. A locked day held as not worked, with a punch of its date: A, before all else (a day locked before the employee
+  //    was put on the exception list keeps what was locked).
+  for(const site of sites)for(const [matchId,days] of site.off){
+   const person=site.people.get(matchId);
+   if(!person?.inDates)continue;
+   const found=site.who.get(matchId),known=found?.matches===1&&employeeNumber(found.employeeCode)?found:null;
+   const code=known?text(known.employeeCode):'',number=known?employeeNumber(known.employeeCode):site.aForm?'':employeeNumber(matchId);
+   if(site.aForm&&!number)continue;
+   for(const [date,row] of days)if(person.list.some(one=>dateOf(one.at)===date))
+    fix((number||person.biometricId)+'|'+date,[site.name,date,code||person.biometricId,'A','','',lockedReason(row),text(row.locked_by)]);
+  }
   // 1. The Biometric Exception Master: present, whatever else the date holds.
   for(const [number,days] of exempt)for(const [date,entry] of days)if(date>=from)fix(number+'|'+date,[entry.site,date,entry.code,'P','','',EXCEPTION_REASON,entry.by]);
   for(const site of sites){
@@ -234,8 +262,8 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
    for(const person of [...site.people.values()].filter(person=>person.inDates).sort((a,b)=>a.matchId.localeCompare(b.matchId,undefined,{numeric:true}))){
     const {code,number,wh}=named(person.matchId);
     if(site.aForm&&!number){missed.ids++;missed.punches+=person.inDates;continue;}
-    const exemptOn=exempt.get(number),edited=new Set((site.edits.get(person.matchId)||[]).map(edit=>edit.day));
-    const made=personFeed({punches:person.list,wh,from,to,exempt:date=>Boolean(exemptOn?.has(date)),corrected:date=>edited.has(date)});
+    const exemptOn=exempt.get(number),off=site.off.get(person.matchId),edited=new Set((site.edits.get(person.matchId)||[]).map(edit=>edit.day));
+    const made=personFeed({punches:person.list,wh,from,to,exempt:date=>Boolean(exemptOn?.has(date)||off?.has(date)),corrected:date=>edited.has(date)});
     for(const punch of made.punches)punches.push([code,person.biometricId,punch.at,site.name,punch.type]);
     person.pins=made.pins.map(pin=>[(number||person.biometricId)+'|'+pin.date,[site.name,pin.date,code||person.biometricId,'',pin.inTime,pin.outTime,pin.reason,RULE_BY]]);
    }

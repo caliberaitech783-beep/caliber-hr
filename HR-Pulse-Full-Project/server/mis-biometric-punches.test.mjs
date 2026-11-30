@@ -2,8 +2,8 @@
 // The people, numbers and punches are made up.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createMisBiometricPunches,readPunchRange,personFeed,MIS_PUNCH_MAX_DAYS,MIS_PUNCH_READ_DAYS,MIS_DAT_MACHINES_SQL,MIS_DAT_PUNCHES_SQL,MIS_DAT_CORRECTIONS_SQL,MIS_DAT_EXCEPTIONS_SQL,
- EXCEPTION_REASON,LONG_DUTY_REASON,OWN_DUTY_REASON,RULE_BY} from './mis-biometric-punches.mjs';
+import {createMisBiometricPunches,readPunchRange,personFeed,MIS_PUNCH_MAX_DAYS,MIS_PUNCH_READ_DAYS,MIS_DAT_MACHINES_SQL,MIS_DAT_PUNCHES_SQL,MIS_DAT_CORRECTIONS_SQL,MIS_DAT_EXCEPTIONS_SQL,MIS_DAT_LOCKED_ABSENT_SQL,
+ EXCEPTION_REASON,LOCKED_ABSENT_REASON,LONG_DUTY_REASON,OWN_DUTY_REASON,RULE_BY} from './mis-biometric-punches.mjs';
 import {createApi} from './app.mjs';
 
 const KEY='k'.repeat(40);
@@ -15,7 +15,7 @@ const MASTER={'17817':line('CMLL17817'),'2050':line('CMLL2050','9'),AF019:line('
 const day=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*86_400_000).toISOString().slice(0,10);
 
 /** A stand-in database: the DAT machines and punches, HR's corrections, the exception list and Employee Master. */
-function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],master=MASTER,missing=[],limitDays=5}={}){
+function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],locked=[],master=MASTER,missing=[],limitDays=5}={}){
  const asked=[];
  const gone=name=>{if(missing.includes(name))throw Object.assign(Error(`relation "${name}" does not exist`),{code:'42P01'});};
  return {asked,async query(sql,params=[]){
@@ -29,6 +29,7 @@ function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exception
   }
   if(sql===MIS_DAT_CORRECTIONS_SQL){gone('hr_dat_corrections');return {rows:corrections.filter(c=>c.day>=params[0]&&c.day<=params[1])};}
   if(sql===MIS_DAT_EXCEPTIONS_SQL){gone('hr_biometric_exceptions');return {rows:exceptions.filter(x=>x.from_date<=params[1]&&(!x.to_date||x.to_date>=params[0]))};}
+  if(sql===MIS_DAT_LOCKED_ABSENT_SQL){gone('hr_dat_final');return {rows:locked.filter(l=>['MP','A'].includes(l.status)&&l.day>=params[0]&&l.day<=params[1])};}
   // matchIds (dat-import.mjs): who each machine user ID is in Employee Master.
   if(/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql))return {rows:params[0].map(id=>master[id]?{biometric_id:id,...master[id]}:{biometric_id:id,employee_id:null,code:null,name:null,designation:'',department:'',working_hours:'',matches:1})};
   throw Error('unexpected query: '+sql.slice(0,80));
@@ -352,10 +353,30 @@ test('a site is named as the Employee Master copy names it, which Pulse-II knows
  for(const sql of [MIS_DAT_MACHINES_SQL,MIS_DAT_CORRECTIONS_SQL,MIS_DAT_EXCEPTIONS_SQL])assert.match(sql,/coalesce\(s\.code,''\) AS site_code/);
 });
 
+// Owner, 30 Nov 2026: Majri OC was locked in HR Pulse while Pulse-II still held 15 single punches "to decide", so
+// Roster 2 could not be made final. A locked day HR Pulse keeps as MP or A is sent as A, and its punches are not.
+test('a locked single punch or absent day goes as A with who locked it, and its punch is not sent',async()=>{
+ const lock=(id,date,status,manual='A')=>({site_id:SASTI.id,person_key:id,day:date,status,manual_mark:manual,locked_by:'anoop'});
+ const pool=fakePool({punches:[
+   punch(SASTI,'17817','2026-11-03 08:10:00','0'),                                                   // single punch, locked MP
+   punch(SASTI,'17817','2026-11-04 08:00:00','0'),punch(SASTI,'17817','2026-11-04 20:00:00','1'),    // a duty, locked P: as before
+   punch(SASTI,'2050','2026-11-03 19:00:00','1'),                                                     // single punch, not locked: as before
+  ],
+  locked:[lock('17817','2026-11-03','MP'),lock('17817','2026-11-04','P','P'),lock('2050','2026-11-04','A'),lock('99','2026-11-03','MP')]});
+ const answer=await ask(pool,'2026-11-03','2026-11-04');
+ assert.deepEqual(answer.punches,[['CMLL2050','2050','2026-11-03 19:00',0,'1'],['CMLL17817','17817','2026-11-04 08:00',0,'0'],['CMLL17817','17817','2026-11-04 20:00',0,'1']]);
+ assert.deepEqual(answer.corrections,[[0,'2026-11-03','CMLL17817','A','','',LOCKED_ABSENT_REASON+': single punch, manual A','anoop']],
+  'an A with no punch of its date (2050 on 4 Nov, an ID with no punch) adds nothing: Pulse-II has no day there anyway');
+ assert.deepEqual(pool.asked.find(a=>a.sql===MIS_DAT_LOCKED_ABSENT_SQL).params,['2026-11-03','2026-11-04']);
+ assert.ok(MIS_DAT_LOCKED_ABSENT_SQL.includes('FROM hr_dat_final f JOIN hr_dat_locks l ON l.site_id=f.site_id AND l.day=f.day')&&MIS_DAT_LOCKED_ABSENT_SQL.includes("f.status IN ('MP','A')"));
+ // What Pulse-II shows: no single punch left on 3 Nov for 17817 (absent), 4 Nov present, 2050's open single punch stays.
+ assert.deepEqual(pulseReads(answer).map(d=>[d.caliberCode,d.date,d.inTime,d.outTime]),[['17817','2026-11-04','08:00','20:00'],['2050','2026-11-03','','19:00']]);
+});
+
 test('a site with no DAT machine, or a database without the two lists, still answers',async()=>{
  const none=await ask(fakePool({machines:[]}),'2026-11-03','2026-11-03');
  assert.deepEqual([none.sites,none.punches,none.corrections,none.leftOut],[[],[],[],[]]);
- const pool=fakePool({punches:[punch(SASTI,'17817','2026-11-03 08:00:00','0'),punch(SASTI,'17817','2026-11-03 20:00:00','1')],missing:['hr_dat_corrections','hr_biometric_exceptions']});
+ const pool=fakePool({punches:[punch(SASTI,'17817','2026-11-03 08:00:00','0'),punch(SASTI,'17817','2026-11-03 20:00:00','1')],missing:['hr_dat_corrections','hr_biometric_exceptions','hr_dat_final']});
  const answer=await ask(pool,'2026-11-03','2026-11-03');
  assert.equal(answer.punches.length,2);assert.deepEqual(answer.corrections,[]);
  assert.match(MIS_DAT_MACHINES_SQL,/FROM hr_dat_machines m[\s\S]*LEFT JOIN hr_records s ON s\.id=m\.site_id AND s\.kind='sites'/);
