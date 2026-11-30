@@ -19,10 +19,15 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, pa
       FROM page_rows p LEFT JOIN hr_employee_master_register r ON p.source='register' AND r.id=p.id
     )
     SELECT (SELECT count(*) FROM matching) AS total,
+      ARRAY(SELECT DISTINCT field->>0 FROM matching m
+        JOIN hr_employee_master_register r ON m.source='register' AND r.id=m.id
+        CROSS JOIN LATERAL jsonb_array_elements(r.data->'sources') AS workbook
+        CROSS JOIN LATERAL jsonb_array_elements(workbook->'fields') AS field
+        WHERE (field->>1) ~ '[^[:space:]]' ORDER BY 1) AS labels,
       COALESCE((SELECT jsonb_agg(to_jsonb(p)-'name' ORDER BY lower(p.name),p.id) FROM page_details p),'[]'::jsonb) AS rows,
       COALESCE((SELECT jsonb_agg(to_jsonb(s)) FROM (
         SELECT DISTINCT site_code,site_name,source FROM visible WHERE site_code<>''
       ) s),'[]'::jsonb) AS sites`, [scope,site,search,pageSize,(page-1)*pageSize]);
-  const {total,rows,sites} = result.rows[0];
-  return [{rows:[{total}]},{rows},{rows:sites}];
+  const {total,rows,sites,labels=[]} = result.rows[0];
+  return [{rows:[{total}]},{rows},{rows:sites},labels];
 }

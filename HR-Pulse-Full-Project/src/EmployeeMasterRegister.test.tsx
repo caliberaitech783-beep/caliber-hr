@@ -90,13 +90,15 @@ it('saves the leaving date, and shows no Remove to a login that may not remove',
   expect(sent).toEqual([{version:4,changes:{leavingDate:'2026-11-20'}}]);
 });
 
-it('prints all matching Employee Master rows without the Bank Details-only columns',async()=>{
+it('shows populated Employee Master fields and prints the full filtered report',async()=>{
   const first = {id:'1',employeeId:'CMLL001',aFormNo:'AF-001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'};
   const last = {id:'51',employeeId:'CMLL051',aFormNo:'AF-051',name:'Later & employee',site:'Sasti OB',bankName:'BOI',ifscCode:'BKID0000001',accountNo:'00456',branch:'Nagpur'};
   const fetchMock = vi.fn(async(url:string)=>{
     const params = new URL(url).searchParams;
     return Response.json(params.has('export') ? {complete:true,rows:[first,last]} : {
-      rows:[first],total:51,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
+      rows:[{...first,salaryScheme:'HPC',skill:'Skilled',sourceValues:{PAYMENTMODE:'BANK'}}],
+      sourceColumns:[{key:'PAYMENTMODE',label:'Payment Mode'}],
+      total:51,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
     });
   });
   vi.stubGlobal('fetch',fetchMock);
@@ -111,7 +113,12 @@ it('prints all matching Employee Master rows without the Bank Details-only colum
   await screen.findByText('First employee');
   expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
   expect(screen.getByText('AF-001')).toBeVisible();
-  for(const heading of ['BANK NAME','IFSC CODE','ACCOUNT NO','BRANCH'])expect(screen.queryByRole('columnheader',{name:heading})).toBeNull();
+  for(const heading of ['SALARY SCHEME','SKILL','BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE']) {
+    expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
+  }
+  for(const value of ['HPC','Skilled','SBI','SBIN0001234','00123','BANK']) {
+    expect(screen.getByRole('cell',{name:value,exact:true})).toBeVisible();
+  }
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
   fireEvent.click(screen.getByRole('button',{name:'Search'}));
