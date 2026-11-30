@@ -14,17 +14,16 @@
 import {keyMatches} from './attendance.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {isEmployeeEntry} from './employee-master-register.mjs';
+import {categorySkill,skillCode} from './salary-classification.mjs';
+export {categorySkill} from './salary-classification.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>String(value??'').trim();
-// The joining form's Skill Category holds the HPC daily rate of the category (src/salaryCalc.ts SKILL_CATEGORIES).
-const SKILL_BY_RATE=Object.freeze({1341:'A',1375:'B',1409:'C',1443:'D'});
 const schemeCode=value=>{
  const key=text(value).toUpperCase().replace(/[^A-Z]/g,'');
  if(key==='HPC'||key==='HPCRATE')return 'HPC';
  return ['NON','NONHPC','FIX','FIXED','FIXEDSALARY','NONHPCFIXEDSALARY'].includes(key)?'FIX':'';
 };
-const skillCode=value=>/^[A-D]$/i.test(text(value))?text(value).toUpperCase():categorySkill(value)||SKILL_BY_RATE[Number(text(value).replace(/[^0-9.]/g,''))]||'';
 const PT_STATES=Object.freeze(['Madhya Pradesh','Maharashtra']);
 
 export function cleanBank({bankName,accountNo,ifsc}={}){
@@ -103,12 +102,6 @@ export function salaryDetails(registerRows,joinedRows){
  }
  const out=[...people.values()].filter(p=>p.accountNo||p.pan||p.uan||p.scheme||p.skill||p.fixedSalary);
  return {people:out.sort((a,b)=>Number(a.number)-Number(b.number)),ambiguous:ambiguous.size,twoSkills:twoSkills.size};
-}
-// Employee Master Category → HPC skill category. Values seen on 30 Nov 2026: SKILLED, SEMI SKILLED, UN SKILLED, UNSKILLED,
-// HIGHLY SKILLED, HIGH SKILLED, SEMI-SKILLED, HPC-SEMI SKILLED, UNSKILED. Anything else (Contract, Workman, Driver…) gives none.
-export function categorySkill(value){
- const key=text(value).toUpperCase().replace(/^HPC[\s-]*/,'').replace(/[^A-Z]/g,'');
- return {SKILLED:'C',SEMISKILLED:'B',UNSKILLED:'A',UNSKILED:'A',HIGHLYSKILLED:'D',HIGHSKILLED:'D'}[key]||'';
 }
 
 const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc,data->>'category' AS category

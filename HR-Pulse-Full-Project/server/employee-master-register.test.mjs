@@ -157,6 +157,28 @@ test('editing a register entry preserves site scope and rejects stale saves',asy
   assert.deepEqual(writes,[[employeeId,'{"employeeId":"CMLL-04","aFormNo":"AF-009","contact":"123"}',siteId,'WCL-SASTI','Sasti OB']]);
 });
 
+test('Majri OB uses saved salary fields, joining data and recognized payroll categories',async()=>{
+  const fromRegister = (id,data,joining_pay)=>({
+    id,data,joining_pay,site_code:'WCL-MAJRI',site_name:'Majri OB',source:'register',
+  });
+  const rows = [
+    fromRegister('1',{category:'SKILLED'}),
+    fromRegister('2',{category:'SEMI SKILLED'},{scheme:'NON',skill:'1443'}),
+    fromRegister('3',{category:'Contract',sources:[{fields:[['Salary Scheme','HPC'],['Skill Category','1341']]}]},{scheme:'NON',skill:'1443'}),
+    fromRegister('4',{category:'Contract'}),
+  ];
+  const service = createEmployeeMasterRegister({query:async(sql,params)=>{
+    assert.equal(params[1],'WCL-MAJRI');
+    assert.match(sql,/e.data->>'siteId'=p.site_id::text/);
+    assert.match(sql,/HAVING count\(\*\)=1/);
+    return {rows:[{total:rows.length,rows,sites:[]}]};
+  }});
+  const result = await service.employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI'}));
+  assert.deepEqual(result.rows.map(({salaryScheme,skill})=>[salaryScheme,skill]),[
+    ['HPC','C – Skilled'],['NON','D – Highly Skilled'],['HPC','A – Unskilled'],['',''],
+  ]);
+});
+
 test('Employee Master lists the employees who joined through HR Pulse with the imported lines, one line per number',async()=>{
   const queries = [];
   const joiner = {id:'j1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'joining',data:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',workingHours:'12 hours',bankName:'SBI'}};

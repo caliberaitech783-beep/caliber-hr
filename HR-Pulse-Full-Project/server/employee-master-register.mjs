@@ -1,4 +1,5 @@
 import {employeeRegisterPage} from './employee-register-page.mjs';
+import {displaySalaryClassification} from './salary-classification.mjs';
 import { randomUUID } from 'node:crypto';
 import { grantedMenus } from './modules.mjs';
 import { siteIds } from './scope.mjs';
@@ -60,8 +61,8 @@ const extraColumnKey = label => {
   return baseLabels.has(key)||bankField(label)||salaryLabels.has(key) ? '' : key;
 };
 
-function employeeSourceFields(data={}) {
-  const salary = {salaryScheme:data.salaryScheme||'',skill:data.skill||''};
+function employeeSourceFields(data={}, joiningPay={}) {
+  const salary = {salaryScheme:data.salaryScheme||data.salaryType||'',skill:data.skill||data.salarySkill||data.skillCategory||''};
   const values = new Map();
   for (const {fields} of data.sources ?? []) for (const [label,rawValue] of fields) {
     const value=rawValue.trim();
@@ -73,7 +74,10 @@ function employeeSourceFields(data={}) {
     if (!values.has(key)) values.set(key,new Set());
     values.get(key).add(value);
   }
-  return {...salary,sourceValues:Object.fromEntries(Array.from(values,([key,entries])=>[key,Array.from(entries).join(' · ')]))};
+  return {
+    ...displaySalaryClassification(salary.salaryScheme||joiningPay?.scheme,salary.skill||joiningPay?.skill,data.category),
+    sourceValues:Object.fromEntries(Array.from(values,([key,entries])=>[key,Array.from(entries).join(' · ')])),
+  };
 }
 
 function employeeSourceColumns(labels) {
@@ -223,7 +227,7 @@ export function createEmployeeMasterRegister(pool) {
         return {complete:true,rows:formatRows(await pool.query(selectRows,values))};
       }
       const [count, listing, sites, labels] = await employeeRegisterPage(pool, {
-        lines,scope,site,search,page,pageSize,
+        lines,scope,site,search,page,pageSize,numberSql,
       });
       // One entry per site: the register's own name of a site first, then a site only joined employees are at.
       const siteList = new Map();
@@ -231,7 +235,10 @@ export function createEmployeeMasterRegister(pool) {
         if (!siteList.has(row.site_code)) siteList.set(row.site_code,{code:row.site_code,label:siteLabel(row)});
       }
       return {
-        rows:formatRows(listing).map((row,index)=>({...row,...employeeSourceFields(listing.rows[index].data)})),
+        rows:formatRows(listing).map((row,index)=>{
+          const {data,joining_pay}=listing.rows[index];
+          return {...row,...employeeSourceFields(data,joining_pay)};
+        }),
         sourceColumns:employeeSourceColumns(labels),
         total:Number(count.rows[0].total), page, pageSize,
         sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null};
