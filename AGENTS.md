@@ -1,3 +1,12 @@
+# Final Attendance Roster and Salary Processing are under Payroll Management
+
+Owner, 30 November 2026: "i need final attendence roaster and salary processing should move from MIS to HR". Asked how, he chose the menu move (not a rebuild in HR Pulse, not HR Pulse's own payroll), and nobody keeps them in Pulse-II's sidebar.
+
+- Payroll Management › **Final Attendance Roster** and **Salary Processing**, after Payroll Processing. A click opens the Pulse-II page (`https://pulse-ll.cmll.in/?page=final-attendance-roster` / `salary-processing`) in a new tab, and the page shows a card with an Open link for when the browser blocks the tab. Inside Pulse-II (HR Pulse at `/hr/`) it opens `/?page=…` in the same window.
+- The pages, their data, rules, OTPs, approvals and bank files stay in Pulse-II (caliber-mis `src/final-roster.jsx`, `src/salary-processing.jsx` and their routes): the roster is built from Pulse-II's trip cards and the Directors' day locks. Pulse-II checks who may open each page; HR Pulse only shows the menu to logins with Payroll Management.
+- Pulse-II keeps `?page=` through its Pulse sign-in (`rememberReturnPage` / `returnAddress` in caliber-mis `src/mis-shared-signin.jsx`). VTC, OD and Leave Master already left Pulse-II's Masters (section below).
+- `src/PulseIIPayrollPages.tsx` holds it; `src/App.test.tsx` (payroll submenus) checks it.
+
 # VTC Module inside Leave / OD / Gatepass / VTC
 
 Owner, 30 November 2026: "i need the VTC Batch Module as rename with VTC Module and shift it ... in Leave / Od/ Gatepass also rename it as Leave/ OD/ Gatepass/ VTC". The same day Pulse-II's VTC Master, OD Master and Leave Master left its Masters menu (Caliber-MIS).
