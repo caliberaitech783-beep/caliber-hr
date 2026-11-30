@@ -13,12 +13,12 @@ it('saves changes for the selected employee and refreshes the register',async()=
     if (options?.method==='PATCH') {
       const input = JSON.parse(String(options.body));
       expect(url).toMatch(/\/employee-master-register\/employee-1$/);
-      expect(input).toEqual({version:4,changes:{name:'After edit'}});
+      expect(input).toEqual({version:4,changes:{aFormNo:'AF-009',name:'After edit'}});
       name = input.changes.name;
       return Response.json({saved:true});
     }
     const sites = [{code:'WCL-SASTI',label:'Sasti OB'}];
-    if (url.endsWith('?edit=1')) return Response.json({name,version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001'}});
+    if (url.endsWith('?edit=1')) return Response.json({name,version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001',aFormNo:'AF-001'}});
     return Response.json({rows:[{id:'employee-1',name,employeeId:'CMLL001',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
   });
   vi.stubGlobal('fetch',fetchMock);
@@ -27,6 +27,9 @@ it('saves changes for the selected employee and refreshes the register',async()=
   const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
   const input = await within(dialog).findByLabelText('Name');
   expect(input).toHaveValue('Before edit');
+  const aFormNo=within(dialog).getByLabelText('A-Form No');
+  expect(aFormNo).toHaveValue('AF-001');
+  fireEvent.change(aFormNo,{target:{value:'AF-009'}});
   fireEvent.change(input,{target:{value:'After edit'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
   expect(await screen.findByText('Employee details saved.')).toBeVisible();
@@ -88,8 +91,8 @@ it('saves the leaving date, and shows no Remove to a login that may not remove',
 });
 
 it('prints all matching Employee Master rows without the Bank Details-only columns',async()=>{
-  const first = {id:'1',employeeId:'CMLL001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'};
-  const last = {id:'51',employeeId:'CMLL051',name:'Later & employee',site:'Sasti OB',bankName:'BOI',ifscCode:'BKID0000001',accountNo:'00456',branch:'Nagpur'};
+  const first = {id:'1',employeeId:'CMLL001',aFormNo:'AF-001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'};
+  const last = {id:'51',employeeId:'CMLL051',aFormNo:'AF-051',name:'Later & employee',site:'Sasti OB',bankName:'BOI',ifscCode:'BKID0000001',accountNo:'00456',branch:'Nagpur'};
   const fetchMock = vi.fn(async(url:string)=>{
     const params = new URL(url).searchParams;
     return Response.json(params.has('export') ? {complete:true,rows:[first,last]} : {
@@ -106,6 +109,8 @@ it('prints all matching Employee Master rows without the Bank Details-only colum
   const open = vi.spyOn(window,'open').mockReturnValue(mockPopup as unknown as Window);
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByText('First employee');
+  expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
+  expect(screen.getByText('AF-001')).toBeVisible();
   for(const heading of ['BANK NAME','IFSC CODE','ACCOUNT NO','BRANCH'])expect(screen.queryByRole('columnheader',{name:heading})).toBeNull();
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
@@ -127,6 +132,7 @@ it('prints all matching Employee Master rows without the Bank Details-only colum
   expect(new URL(url).searchParams.toString()).toBe('site=WCL-SASTI&search=employee&export=1');
   expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('Later &amp; employee'));
   expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('CMLL051'));
+  expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('AF-051'));
   expect(documentWrite).not.toHaveBeenCalledWith(expect.stringContaining('BKID0000001'));
   expect(documentWrite).not.toHaveBeenCalledWith(expect.stringContaining('00456'));
   expect(mockPopup.opener).toBeNull();

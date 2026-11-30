@@ -88,6 +88,18 @@ function DayCard({day,wh,anchor}:{day:DatDay;wh:number|null;anchor:DOMRect}){
  </div>,document.body);
 }
 const matchesStatus=(day:DatDay,key:string)=>key==='dat-p'?day.status==='P'&&day.tone!=='orange'&&day.tone!=='violet':key==='dat-p-violet'?day.status==='P'&&day.tone==='violet':key==='dat-p-orange'?day.status==='P'&&day.tone==='orange':day.status===key.slice(4).toUpperCase();
+export type ExactAttendanceRow={person:DatPerson;day:DatDay};
+/** One final attendance result per Employee Master employee and attendance date. Machine-user aliases must not inflate a result card or its drill-down. */
+export function exactEmployeeDays(people:DatPerson[]):ExactAttendanceRow[]{
+ const seen=new Set<string>(),rows:ExactAttendanceRow[]=[];
+ for(const person of people)for(const day of person.days){
+  const employee=(person.id||person.code||person.biometricId).trim().toUpperCase(),key=employee+'\u0000'+day.date;
+  if(seen.has(key))continue;
+  seen.add(key);rows.push({person,day});
+ }
+ return rows;
+}
+export const exactStatusRows=(people:DatPerson[],key:string)=>exactEmployeeDays(people).filter(row=>matchesStatus(row.day,key));
 
 /** Other Staff tab (owner, 29 Nov 2026): everyone except drivers and operators. Same rule as isDriverOrOperator in
     server/attendance-policy.mjs: "DATA ENTRY OP", "DRIVER TRAINER" and "LATHE OPERATOR" are staff. */
@@ -253,13 +265,14 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  useEffect(()=>{if(initial)void load();},[]); // eslint-disable-line react-hooks/exhaustive-deps
  const needle=search.trim().toLowerCase();
  const people=useMemo(()=>(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.biometricId,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle))),[data,needle]);
+ const employeeDays=useMemo(()=>exactEmployeeDays(people),[people]);
  const picked=open&&data?data.people.find(p=>p.biometricId===open.person):undefined,pickedDay=picked?.days.find(d=>d.date===open!.date);
  const lockedSet=useMemo(()=>new Set(locks.map(item=>item.day)),[locks]),pastDays=data?.dates.filter(day=>day<today)||[],unlockedDays=pastDays.filter(day=>!lockedSet.has(day)),lockedDays=data?.dates.filter(day=>lockedSet.has(day))||[];
- const drillAll=useMemo(()=>!data||!drill?[]:data.people.flatMap(person=>person.days.filter(day=>matchesStatus(day,drill.key)).map(day=>({person,day}))),[data,drill]);
+ const drillAll=useMemo(()=>!drill?[]:employeeDays.filter(row=>matchesStatus(row.day,drill.key)),[employeeDays,drill]);
  const drillDates=useMemo(()=>data&&drill?data.dates.map(date=>({date,count:drillAll.filter(row=>row.day.date===date).length})).filter(item=>item.count):[],[data,drill,drillAll]);
  const drillRows=drill?drillAll.filter(row=>row.day.date===drill.date):[];
- const statusCount=(key:string)=>data?.people.reduce((sum,person)=>sum+person.days.filter(day=>matchesStatus(day,key)).length,0)||0;
- const pickDrill=(key:string)=>{const first=data?.dates.find(date=>data.people.some(person=>person.days.some(day=>day.date===date&&matchesStatus(day,key))));setDrill(first?{key,date:first}:null);};
+ const statusCount=(key:string)=>employeeDays.filter(row=>matchesStatus(row.day,key)).length;
+ const pickDrill=(key:string)=>{const first=data?.dates.find(date=>employeeDays.some(row=>row.day.date===date&&matchesStatus(row.day,key)));setDrill(first?{key,date:first}:null);};
  async function refreshLocks(){if(!data)return;const result=await api<{days:DatLock[]}>(grant,'attendance/dat/locks?'+new URLSearchParams({site,from:data.from,to:data.to}));setLocks(result.days||[]);}
  async function lockAttendance(){
   if(!data||!unlockedDays.length||!window.confirm(`Lock manual attendance for ${unlockedDays.length} date${unlockedDays.length===1?'':'s'}? Imported punches on those dates cannot be changed until an administrator unlocks them.`))return;
@@ -290,6 +303,14 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
     Hours:d.minutes?hm(d.minutes):'',Calculation:d.calc.join(' | '),Punches:d.punches.map(x=>`${x.time} ${x.kind} (${x.machine})`).join(', ')};}));
    for(const u of data.unknown)rows.push({'Sr. No.':'','Employee ID':'Unknown ID','Machine user ID':u.biometricId,Name:u.reason,Designation:'',Department:'',WH:'',Date:'',Day:'',Status:'',In:'',Out:'',Hours:'',Calculation:`${u.punches} punches, no status`,Punches:u.machines.join(', ')} as never);
    await downloadExcel(`manual-biometric-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
+  }finally{setExporting(false);}
+ }
+ async function exportUnknownExcel(){
+  if(!data?.unknown.length)return;setExporting(true);
+  try{
+   const columns=['Machine user ID','Punches in these dates','Machines','Why'];
+   const rows=data.unknown.map(item=>({'Machine user ID':item.biometricId,'Punches in these dates':item.punches,Machines:item.machines.join(', '),Why:item.reason}));
+   await downloadExcel(`unknown-ids-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
   }finally{setExporting(false);}
  }
  return <div className="dat-attendance">
@@ -335,7 +356,8 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    </table></div>
    {tip&&<DayCard day={tip.day} wh={tip.wh} anchor={tip.anchor}/>}
    {data.unknown.length>0&&<div className="dat-card dat-unknown" aria-label="Unknown IDs">
-    <h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
+    <div className="dat-unknown-head"><h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
+     <button type="button" aria-label="Download Unknown IDs as Excel" disabled={exporting} onClick={()=>void exportUnknownExcel()}><Download/>{exporting?'Preparing…':'Download as Excel'}</button></div>
     <p className="help-text">These machine user IDs are not in Employee Master (often drivers or operators). Their punches are kept; add them to Employee Master to get a status.</p>
     <div className="attendance-table dat-ids"><table aria-label="Unknown ID list"><thead><tr><th>Machine user ID</th><th>Punches in these dates</th><th>Machines</th><th>Why</th></tr></thead>
      <tbody>{data.unknown.map(u=><tr key={u.biometricId}><td><code>{u.biometricId}</code></td><td>{n(u.punches)}</td><td>{u.machines.join(', ')}</td><td>{u.reason}</td></tr>)}</tbody></table></div>
@@ -360,12 +382,18 @@ export function DayDetail({person,day,onClose}:{person:DatPerson;day:DatDay;onCl
 
 /** Imported files: who imported which file for which machine, and what it added. */
 export function ImportedFiles({grant,site}:{grant:string;site:string}){
- const [lines,setLines]=useState<DatImportLine[]|null>(null),[problem,setProblem]=useState('');
+ const [lines,setLines]=useState<DatImportLine[]|null>(null),[problem,setProblem]=useState(''),[message,setMessage]=useState(''),[deleting,setDeleting]=useState('');
  useEffect(()=>{let live=true;api<{imports:DatImportLine[]}>(grant,'attendance/dat/imports?'+new URLSearchParams({site})).then(r=>{if(live)setLines(r.imports||[]);}).catch(e=>{if(live){setLines([]);setProblem((e as Error).message);}});return()=>{live=false;};},[grant,site]);
- if(problem)return <p className="error" role="alert">{problem}</p>;
+ async function remove(line:DatImportLine){
+  const confirmation=window.prompt(`Permanently delete ${line.fileName} and the ${n(line.added)} punches first added by it? This cannot be undone. Type DELETE PERMANENTLY to continue.`);
+  if(confirmation!=='DELETE PERMANENTLY')return;
+  setDeleting(line.id);setProblem('');setMessage('');
+  try{const result=await api<{id:string;punches:number}>(grant,`attendance/dat/imports/${line.id}/delete`,'POST',{site,confirmation});setLines(current=>(current||[]).filter(item=>item.id!==result.id));setMessage(`${line.fileName} deleted permanently with ${n(result.punches)} punches.`);}
+  catch(error){setProblem((error as Error).message);}finally{setDeleting('');}
+ }
+ if(problem&&!lines)return <p className="error" role="alert">{problem}</p>;
  if(!lines)return <p className="roster-hint">Loading…</p>;
- if(!lines.length)return <p className="roster-hint">No .DAT file imported for {site} yet.</p>;
- return <div className="attendance-table"><table aria-label="Imported .DAT files"><thead><tr><th>Imported</th><th>By</th><th>File</th><th>Machine</th><th>Dates</th><th>Lines in file</th><th>Lines skipped</th><th>Punches sent</th><th>New</th><th>Already held</th></tr></thead>
+ return <>{problem&&<p className="error" role="alert">{problem}</p>}{message&&<p className="roster-saved" role="status">{message}</p>}{!lines.length?<p className="roster-hint">No .DAT file imported for {site} yet.</p>:<div className="attendance-table"><table aria-label="Imported .DAT files"><thead><tr><th>Imported</th><th>By</th><th>File</th><th>Machine</th><th>Dates</th><th>Lines in file</th><th>Lines skipped</th><th>Punches sent</th><th>New</th><th>Already held</th><th>Delete permanently</th></tr></thead>
   <tbody>{lines.map(l=><tr key={l.id}><td>{when(l.importedAt)}</td><td>{l.importedBy||'—'}</td><td>{l.fileName}{!l.finished&&<small className="register-sub dat-warn">stopped part-way</small>}</td><td>{l.machineNo} · {l.machineName||'—'}</td>
-   <td>{show(l.from)} → {show(l.to)}</td><td>{n(l.fileLines)}</td><td>{n(l.skipped)}</td><td>{n(l.received)}</td><td>{n(l.added)}</td><td>{n(l.received-l.added)}</td></tr>)}</tbody></table></div>;
+   <td>{show(l.from)} → {show(l.to)}</td><td>{n(l.fileLines)}</td><td>{n(l.skipped)}</td><td>{n(l.received)}</td><td>{n(l.added)}</td><td>{n(l.received-l.added)}</td><td><button type="button" className="roster-delete" disabled={Boolean(deleting)} onClick={()=>void remove(l)}><Trash2/>{deleting===l.id?'Deleting…':'Delete permanently'}</button></td></tr>)}</tbody></table></div>}</>;
 }

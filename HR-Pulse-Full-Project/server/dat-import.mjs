@@ -11,6 +11,7 @@
    POST attendance/dat/import {site,machineNo,fileName,rows,importId?,fileLines,skipped,final}
                                                            → {importId,received,added}; up to MAX_DAT_ROWS rows per call
    GET  attendance/dat/imports?site=                        → {imports:[…]} newest first
+   POST attendance/dat/imports/:id/delete {site,confirmation} → permanently remove that import and its owned punches
    GET  attendance/dat/locks?site=&from=&to=                → locked manual-attendance days in the range
    POST attendance/dat/lock {site,days}                     → lock server-calculated attendance for those days
    POST attendance/dat/unlock {site,days}                   → remove locks, retaining imported punches
@@ -22,7 +23,11 @@ import {isIn,isOut,rateDays,totals,exemptDay} from './dat-rules.mjs';
 import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
+import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
+import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
+import {trialSite} from './trial-access.mjs';
+import {RECTIFICATION_OTP_DIRECTORS} from './site-staff-routing.mjs';
 
 export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
 export const DAT_PUNCHES = 'hr_dat_punches';
@@ -36,19 +41,6 @@ export const canonicalDatBiometricId = (value, aForm = false) => {
   if (aForm) return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
   return employeeNumber(raw) || raw.toUpperCase();
 };
-// NCL A-Form numbers: kept directly on data, or in sources[].fields as [label,value] by older workbook imports.
-const nclAFormRows = employeeFilter => `
- SELECT e.id AS employee_id,regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g') AS a_form
- FROM hr_employee_master_register e
- WHERE regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g')<>'' ${employeeFilter}
- UNION
- SELECT e.id AS employee_id,regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g') AS a_form
- FROM hr_employee_master_register e
- CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.data->'sources')='array' THEN e.data->'sources' ELSE '[]'::jsonb END) source
- CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source->'fields')='array' THEN source->'fields' ELSE '[]'::jsonb END) field
- WHERE jsonb_typeof(field)='array'
-  AND regexp_replace(upper(coalesce(field->>0,'')),'[^A-Z0-9]','','g') IN ('AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER')
-  AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')<>'' ${employeeFilter}`;
 const dayAfter = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Who each machine user ID is in Employee Master, with the WORKING HOURS column as written (Rule 7: nothing inferred).
@@ -56,17 +48,41 @@ const dayAfter = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_40
 export async function matchIds(db, site, ids) {
   if (!ids.length) return new Map();
   const aForm = usesAForm(site.name);
+  const keys = [...new Set(ids.map(id => canonicalDatBiometricId(id, aForm)).filter(Boolean))];
+  // Filter Employee Master to the requested keys before joining.  Jayant files can hold thousands of A-Form IDs;
+  // rescanning the site's JSON-backed A-Form fields once per small batch made a 20-day attendance read time out.
+  // This performs one site scan and reuses that result for the complete report.
   const {rows} = await db.query(aForm
-    ? `WITH f AS (${nclAFormRows('AND e.site_id=$2')}) SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,
+    ? `WITH x AS (
+         SELECT id,regexp_replace(upper(id),'[^A-Z0-9]','','g') AS match_key FROM unnest($1::text[]) AS x(id)
+       ), f AS (
+         SELECT e.id AS employee_id,regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g') AS match_key
+         FROM hr_employee_master_register e
+         WHERE e.site_id=$2 AND regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g')=ANY($3::text[])
+         UNION
+         SELECT e.id AS employee_id,regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g') AS match_key
+         FROM hr_employee_master_register e
+         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.data->'sources')='array' THEN e.data->'sources' ELSE '[]'::jsonb END) source
+         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source->'fields')='array' THEN source->'fields' ELSE '[]'::jsonb END) field
+         WHERE e.site_id=$2 AND jsonb_typeof(field)='array'
+          AND regexp_replace(upper(coalesce(field->>0,'')),'[^A-Z0-9]','','g') IN ('AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER')
+          AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')=ANY($3::text[])
+       )
+       SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,
         coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,
         count(e.id) OVER (PARTITION BY x.id) AS matches
-       FROM unnest($1::text[]) AS x(id) LEFT JOIN f ON f.a_form=regexp_replace(upper(x.id),'[^A-Z0-9]','','g')
-       LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`
-    : `SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
+       FROM x LEFT JOIN f ON f.match_key=x.match_key LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`
+    : `WITH x AS (
+         SELECT id,hr_employee_number(id) AS match_key FROM unnest($1::text[]) AS x(id)
+       ), f AS (
+         SELECT e.id AS employee_id,hr_employee_number(e.data->>'employeeId') AS match_key
+         FROM hr_employee_master_register e
+         WHERE hr_employee_number(e.data->>'employeeId')=ANY($2::text[])
+       )
+       SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
         coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,count(e.id) OVER (PARTITION BY x.id) AS matches
-       FROM unnest($1::text[]) AS x(id)
-       LEFT JOIN hr_employee_master_register e ON hr_employee_number(e.data->>'employeeId')=hr_employee_number(x.id) AND hr_employee_number(x.id)<>''`,
-    aForm ? [ids, site.id] : [ids]);
+       FROM x LEFT JOIN f ON f.match_key=x.match_key LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`,
+    aForm ? [ids, site.id, keys] : [ids, keys]);
   const byId = new Map();
   for (const r of rows) if (!byId.has(r.biometric_id)) byId.set(r.biometric_id, {biometricId: r.biometric_id, employeeId: r.employee_id ? String(r.employee_id) : '',
     employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', workingHours: r.working_hours || '',
@@ -161,10 +177,17 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   }
 
   // Rectification and Final Report (owner, 29 Nov 2026): dat-rectification.mjs.
-  const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS});
+  // Edit needs a Director's OTP: the site's Office HR (Approval Master › Hierarchy) asks; the OTP goes on CMLLHRBOT ('mt').
+  const officeHr = async (db, siteName) => (await hierarchyRecipients(db, 'ohr', {site: trialSite(siteName)?.code || siteName})).map(r => r.actor);
+  const notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt');
+  // Approval Master › Rectification OTP: the Office HR and Directors saved per site; unsaved sites fall back to the Hierarchy.
+  const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: RECTIFICATION_OTP_DIRECTORS, canManage});
+  const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
+    otpRoute: otpRoutes.routeFor, notify});
 
   return async function datImport(profile, route, method, input, params) {
     if (route === 'dat/final' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
+    if (route === 'dat/otp-routes') return otpRoutes.api(profile, route, method, input);
     if (route === 'dat/locks' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');
       if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
@@ -291,6 +314,31 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
       return {site: site.name, imports: rows.map(r => ({id: String(r.id), fileName: r.file_name, machineNo: Number(r.machine_no), machineName: r.name || '',
         fileLines: r.file_lines, skipped: r.skipped_lines, received: r.received, added: r.added, from: r.from_day || '', to: r.to_day || '',
         importedBy: r.imported_by, importedAt: r.imported_at, finished: r.finished}))};
+    }
+    const deleteImport = /^dat\/imports\/(\d+)\/delete$/.exec(route);
+    if (deleteImport && method === 'POST') {
+      if (input?.confirmation !== 'DELETE PERMANENTLY') fail('Type DELETE PERMANENTLY to remove this imported file.');
+      const id = Number(deleteImport[1]);
+      if (!Number.isSafeInteger(id)) fail('Invalid imported file.');
+      return tx(async db => {
+        const site = await findSite(db, input?.site);
+        const imported = (await db.query(`SELECT i.id,i.file_name,i.from_day,i.to_day,i.received,i.added,m.machine_no,m.name AS machine_name
+          FROM hr_dat_imports i JOIN hr_dat_machines m ON m.machine_key=i.machine_key
+          WHERE i.id=$1 AND i.site_id=$2 FOR UPDATE`, [id, site.id])).rows[0];
+        if (!imported) fail('This imported file no longer exists.', 404);
+        if (imported.from_day && imported.to_day) {
+          const locked = (await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day FROM hr_manual_biometric_days
+            WHERE site=$1 AND day BETWEEN $2::date AND $3::date ORDER BY day`, [site.name, imported.from_day, imported.to_day])).rows.map(row => row.day);
+          if (locked.length) fail(`Attendance is locked for ${locked.join(', ')}. This imported file cannot be deleted.`, 409);
+        }
+        const punches = (await db.query(`WITH removed AS (DELETE FROM ${DAT_PUNCHES} WHERE import_id=$1 RETURNING 1)
+          SELECT count(*)::int AS n FROM removed`, [id])).rows[0]?.n || 0;
+        await db.query('DELETE FROM hr_dat_imports WHERE id=$1', [id]);
+        await audit(db, profile.actor, 'DELETE_DAT_IMPORT', {site: site.name, importId: String(id), fileName: imported.file_name,
+          machineNo: Number(imported.machine_no), machineName: imported.machine_name || '', received: Number(imported.received) || 0,
+          added: Number(imported.added) || 0, punches});
+        return {id: String(id), punches};
+      });
     }
     if (route === 'dat/register' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');

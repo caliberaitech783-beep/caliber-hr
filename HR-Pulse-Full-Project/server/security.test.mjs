@@ -70,7 +70,7 @@ test('permission denial never executes a database write',async()=>{
  await assert.rejects(createService({connect:async()=>db}).save(profile(['Employee Directory']),'employees',{code:'E',name:'Name'}),e=>e.status===403);assert.equal(writes,0);
 });
 test('lookup endpoints expose only reference types needed by permitted forms, never leave reasons',async()=>{
- let kinds;const service=createService({query:async(sql,values)=>{kinds=values[0];return{rows:[]};}});
+ let kinds;const service=createService({query:async(sql,values)=>{if(sql.includes('r.kind=ANY($1)'))kinds=values[0];return{rows:[]};}});
  await service.lookups(profile(['Dashboard']));assert.deepEqual(kinds,[]);
  await service.lookups(profile(['Holiday & Leave']));assert.ok(kinds.includes('employees'));assert.ok(!kinds.includes('leaveRequests'));
  await service.lookups(profile(['Master Configuration']));assert.ok(!kinds.includes('leaveRequests'));

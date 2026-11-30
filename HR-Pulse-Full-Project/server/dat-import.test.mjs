@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {canonicalDatBiometricId,cleanPunch,createDatImport,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
 import './dat-rectification.test.mjs'; // run here: the API deploy names its test files
+import './dat-otp-routes.test.mjs'; // Approval Master › Rectification OTP
 
 const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'}, NCL = {id: '22222222-2222-4222-8222-222222222222', name: 'Dudhichua OB East'};
 const DHOPTALA = {id: '33333333-3333-4333-8333-333333333333', name: 'Dhoptala OC (2nd)'};
@@ -42,6 +43,12 @@ function fakePool() {
     }
     if (/UPDATE hr_dat_imports SET received/.test(sql)) { const i = imports[params[0] - 1]; i.received += params[1]; i.added += params[2]; i.finished = params[5]; return {rows: []}; }
     if (/SELECT received,added,from_day,to_day FROM hr_dat_imports/.test(sql)) return {rows: [imports[params[0] - 1]]};
+    if (/FROM hr_dat_imports i JOIN hr_dat_machines m ON m.machine_key=i.machine_key/.test(sql) && /FOR UPDATE/.test(sql)) {
+      const item=imports.find(row=>row.id===params[0]),machine=item&&machines.get(item.key);
+      return {rows:item&&machine&&machine.site_id===params[1]?[{...item,file_name:item.file,from_day:'2026-11-02',to_day:'2026-11-04',machine_no:machine.machine_no,machine_name:machine.name}]:[]};
+    }
+    if (/WITH removed AS \(DELETE FROM hr_dat_punches WHERE import_id=\$1/.test(sql)) {let n=0;for(const [key,row] of punches)if(row.importId===params[0]){punches.delete(key);n++;}return {rows:[{n}]};}
+    if (/DELETE FROM hr_dat_imports WHERE id=\$1/.test(sql)) {const index=imports.findIndex(row=>row.id===params[0]);if(index>=0)imports.splice(index,1);return {rows:[]};}
     if (/SELECT count\(\*\)::int AS n FROM hr_dat_punches/.test(sql)) return {rows: [{n: [...punches.values()].filter(p => p.key === params[0] && p.at.slice(0, 10) >= params[1] && p.at.slice(0, 10) <= params[2]).length}]};
     if (/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)) return {rows: params[0].map(id => id === '2050' ? {biometric_id: id, employee_id: 'emp-2050', code: 'CMLL2050', name: 'Sunita Devi', designation: 'HR Executive', department: 'HR', working_hours: '9', matches: 1}
       : id === '1431' ? {biometric_id: id, employee_id: 'emp-1431', code: 'CMLL1431', name: 'Madan Manoj', designation: 'Site Supervisor', department: 'Production', working_hours: '12', matches: 1}
@@ -149,6 +156,17 @@ test('manual DAT attendance locks block imports; unlock keeps punches and Delete
   assert.deepEqual(deleted, {days: ['2026-11-02'], locks: 1, punches: 1});assert.equal(pool.punches.size, 0);
 });
 
+test('one imported DAT file can be deleted permanently with its owned punches and an audit entry', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, machineName: 'Main gate', fileName: '3_attlog.dat',
+    rows: [punch('2050', '2026-11-02 07:58:12'), punch('2050', '2026-11-02 20:04:51', '1')], final: true}, params({}));
+  await assert.rejects(dat(hr, 'dat/imports/1/delete', 'POST', {site: 'Majri OC', confirmation: 'DELETE'}, params({})), /DELETE PERMANENTLY/);
+  const removed = await dat(siteHr, 'dat/imports/1/delete', 'POST', {site: 'Majri OC', confirmation: 'DELETE PERMANENTLY'}, params({}));
+  assert.deepEqual(removed, {id: '1', punches: 2});
+  assert.equal(pool.punches.size, 0);assert.equal(pool.imports.length, 0);
+  assert.deepEqual(pool.audit.map(row => row[1]), ['ADD_DAT_MACHINE', 'IMPORT_DAT_FILE', 'DELETE_DAT_IMPORT']);
+});
+
 test('import refuses too many rows and a bad punch, and every authenticated HR login can use any active site', async () => {
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
   const base = {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', final: true};
@@ -169,7 +187,7 @@ test('check says what an import would do: the machine, punches already held, and
   assert.equal(before.alreadyHeld, 0);
   assert.equal(before.matchBy, 'Employee ID');
   assert.deepEqual(before.people.map(p => [p.biometricId, p.employeeCode, p.matches]), [['2050', 'CMLL2050', 1], ['9', 'CMLL0009', 2], ['555', '', 0]]);
-  assert.ok(pool.calls.some(sql => /hr_employee_number\(e.data->>'employeeId'\)=hr_employee_number\(x.id\)/.test(sql)));
+  assert.ok(pool.calls.some(sql => /hr_employee_number\(e.data->>'employeeId'\)=ANY\(\$2::text\[\]\)/.test(sql)));
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true}, params({}));
   const after = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 3, from: '2026-11-01', to: '2026-11-03', ids: ['2050']}, params({}));
   assert.equal(after.alreadyHeld, 1);
@@ -177,7 +195,29 @@ test('check says what an import would do: the machine, punches already held, and
   // NCL files carry the A-Form No.
   const ncl = await dat(hr, 'dat/check', 'POST', {site: 'Dudhichua OB East', machineNo: 1, from: '2026-11-01', to: '2026-11-01', ids: ['2050']}, params({}));
   assert.equal(ncl.matchBy, 'A-Form No.');
-  assert.ok(pool.calls.some(sql => /a_form=regexp_replace\(upper\(x.id\)/.test(sql)));
+  assert.ok(pool.calls.some(sql => /f.match_key=x.match_key/.test(sql)));
+});
+
+test('check matches a large DAT user list with one filtered Employee Master scan', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const ids = Array.from({length: 419}, (_, index) => String(index + 1));
+  const checked = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 1,
+    from: '2026-11-01', to: '2026-11-25', ids}, params({}));
+  assert.equal(checked.people.length, 419);
+  assert.equal(pool.calls.filter(sql => /FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)).length, 1);
+  assert.ok(pool.calls.some(sql => /=ANY\(\$2::text\[\]\)/.test(sql)));
+});
+
+test('Jayant-style A-Form attendance matches thousands of IDs with one filtered site scan', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const ids = Array.from({length: 2023}, (_, index) => `AF${index + 1}`);
+  const checked = await dat(hr, 'dat/check', 'POST', {site: 'Dudhichua OB East', machineNo: 1,
+    from: '2026-11-01', to: '2026-11-20', ids}, params({}));
+  assert.equal(checked.people.length, 2023);
+  const scans = pool.calls.filter(sql => /FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql));
+  assert.equal(scans.length, 1);
+  assert.match(scans[0], /e.site_id=\$2/);
+  assert.match(scans[0], /=ANY\(\$3::text\[\]\)/);
 });
 
 test('attendance is read for up to 31 days of any active site', async () => {

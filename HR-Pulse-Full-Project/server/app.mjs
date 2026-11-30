@@ -15,7 +15,7 @@ async function body(req,limit=2_000_000) {
   try { const value=JSON.parse(Buffer.concat(chunks).toString()); if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(); return value; }
   catch { throw problem('A valid JSON object is required'); }
 }
-export function createApi({ query, service, authenticate=async()=>null, allowedOrigin='https://hrpulse.cmll.in', readAadhaar=createAadhaarReader(), release='2026-10-22-modules-v1', behindAzure=Boolean(process.env.WEBSITE_SITE_NAME) }) {
+export function createApi({ query, service, authenticate=async()=>null, allowedOrigin='https://hrpulse.cmll.in', readAadhaar=createAadhaarReader(), release='2026-10-22-modules-v1', startupChecks, behindAzure=Boolean(process.env.WEBSITE_SITE_NAME) }) {
   return createServer(async(req,res)=>{
     // Biometric attendance was permanently removed. Old machines receive a terminal response; no data is read.
     if(/^\/iclock\//.test(req.url||'')){
@@ -64,7 +64,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(['/api/health','/api/ready'].includes(path)){
         if(req.method!=='GET'){res.setHeader('Allow','GET');return send(405,{error:'Method not allowed'});}
         if(path==='/api/health')return send(200,{status:'ok',service:'hr-api',release});
-        try{await query('SELECT 1');return send(200,{status:'ready',database:'connected'});}
+        try{await query('SELECT 1');return send(200,{status:'ready',database:'connected',...(startupChecks?{checks:startupChecks}:{})});}
         catch{return send(503,{status:'unavailable',database:'unavailable'});}
       }
       if(path==='/api/telegram/webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req)));
@@ -72,6 +72,11 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(path==='/api/telegram/nagpur-webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),'nagpur'));
       if(path==='/api/telegram/trial-webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),'trial'));
       if(path==='/api/telegram/mt-webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),'mt'));
+      // The trip card batch approval bot (trip-batch-bot.mjs): Telegram calling with a message or a tap.
+      if(path==='/api/telegram/trip-batch-webhook'&&req.method==='POST'){
+        if(!service?.tripBatchWebhook)throw problem('Service unavailable',503);
+        return send(200,await service.tripBatchWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req,200_000)));
+      }
       if(req.method==='POST'){
         const workflowBot=workflowChatIds.find(bot=>path===`/api/telegram/${bot}-webhook`);
         if(workflowBot)return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),workflowBot));
@@ -87,15 +92,24 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(attendanceRoute?.startsWith('bridge/')){
         throw problem('Biometric attendance has been permanently removed',410);
       }
+      // Pulse-II telling that a trip card batch was closed or reopened (trip-batch-bot.mjs): its own key. The approval request goes out on Telegram.
+      if(path==='/api/integrations/mis/trip-batch'){
+        if(!service?.misTripBatch)throw problem('Service unavailable',503);
+        if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
+        return send(200,await service.misTripBatch(req.headers['x-mis-sync-key'],await body(req,16_000)));
+      }
       // A site move made in Pulse-II with an OTP on a card corrects the Employee Master here (mis-site-move.mjs): Pulse-II's own key.
       if(path==='/api/integrations/mis/site-move'){
         if(!service?.misSiteMove)throw problem('Service unavailable',503);
         if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
         return send(200,await service.misSiteMove(req.headers['x-mis-sync-key'],await body(req,16_000)));
       }
-      // Pulse-II reading the site machines' punches for its Attendance Sheet Mismatch (mis-biometric-punches.mjs): its own key, read only.
+      // Pulse-II reading the biometric attendance HR imports from DAT files, for its Final Attendance Roster and its
+      // Attendance Sheet Mismatch (mis-biometric-punches.mjs; owner, 29 Nov 2026: "HR Pulse sends it"): its own key, read only.
       if(path==='/api/integrations/mis/biometric-punches'){
-        throw problem('Biometric attendance has been permanently removed',410);
+        if(!service?.misBiometricPunches)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misBiometricPunches(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
       }
       // Pulse-II keeping the saved trip card days in step (mis-trip-card-days.mjs): its own key. GET lists the saved days
       // without their cards; POST …/changed marks the site-days Pulse-II changed, so the roster reads them again.

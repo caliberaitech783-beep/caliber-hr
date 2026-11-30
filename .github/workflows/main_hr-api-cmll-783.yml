@@ -18,6 +18,18 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hr_query_test
+          POSTGRES_USER: hr_query_test
+          POSTGRES_PASSWORD: disposable-query-test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hr_query_test -d hr_query_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     permissions:
       contents: read
     steps:
@@ -32,15 +44,25 @@ jobs:
           cache-dependency-path: HR-Pulse-Full-Project/server/pnpm-lock.yaml
       - name: Install locked dependencies
         working-directory: HR-Pulse-Full-Project/server
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --ignore-workspace --frozen-lockfile
       - name: Test API
         working-directory: HR-Pulse-Full-Project/server
-        run: node --test app.test.mjs security.test.mjs joining-hierarchy.test.mjs telegram.test.mjs leave-approval.test.mjs request-progress.test.mjs gate-pass.test.mjs request-number.test.mjs attendance-direct.test.mjs attendance-policy.test.mjs attendance-register.test.mjs site-register.test.mjs dat-import.test.mjs dat-rules.test.mjs biometric-exceptions.test.mjs trip-card-store.test.mjs mis-attendance.test.mjs mis-attendance-master.test.mjs office-staff-routing.test.mjs site-staff-approval.test.mjs addition-roster.test.mjs leave-request-bot.test.mjs employee-track.test.mjs trial-read-access.test.mjs trial-batch-picks.test.mjs trial-director-final.test.mjs completed-employees.test.mjs joining-submit-route.test.mjs trial-joining.test.mjs pm-employee-write.test.mjs hr-staff-access.test.mjs leave-only-access.test.mjs mis-employee-sync.test.mjs working-hours.test.mjs employee-master-register.test.mjs trip-calendar.test.mjs
+        run: node --test app.test.mjs security.test.mjs joining-hierarchy.test.mjs telegram.test.mjs leave-approval.test.mjs request-progress.test.mjs gate-pass.test.mjs request-number.test.mjs attendance-direct.test.mjs attendance-policy.test.mjs attendance-register.test.mjs site-register.test.mjs dat-import.test.mjs dat-rules.test.mjs biometric-exceptions.test.mjs trip-card-store.test.mjs mis-attendance.test.mjs mis-attendance-master.test.mjs office-staff-routing.test.mjs site-staff-approval.test.mjs addition-roster.test.mjs leave-request-bot.test.mjs employee-track.test.mjs trial-read-access.test.mjs trial-batch-picks.test.mjs trial-director-final.test.mjs completed-employees.test.mjs joining-submit-route.test.mjs trial-joining.test.mjs pm-employee-write.test.mjs hr-staff-access.test.mjs leave-only-access.test.mjs mis-employee-sync.test.mjs working-hours.test.mjs employee-master-register.test.mjs employee-register-setup.test.mjs request-employees.test.mjs trip-calendar.test.mjs trip-batch-bot.test.mjs payroll.test.mjs
+      - name: Check Employee Master against a fresh database with 10000 employees
+        working-directory: HR-Pulse-Full-Project/server
+        env:
+          HR_QUERY_TEST_DATABASE: 'true'
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGDATABASE: hr_query_test
+          PGUSER: hr_query_test
+          PGPASSWORD: disposable-query-test
+        run: node --test employee-register-postgres.test.mjs
       - name: Prepare deployment package
         working-directory: HR-Pulse-Full-Project/server
         run: |
           rm -rf node_modules
-          pnpm install --frozen-lockfile --prod --node-linker=hoisted
+          pnpm install --ignore-workspace --frozen-lockfile --prod --node-linker=hoisted
           rm -f bootstrap.mjs *.test.mjs
           printf '{"commit":"%s","host":"azure-app-service"}\n' "$GITHUB_SHA" > release.json
       - name: Upload artifact for deployment job
@@ -96,7 +118,9 @@ jobs:
         run: |
           for attempt in $(seq 1 36); do
             if curl -fsS --max-time 8 https://hr-api-cmll-783.azurewebsites.net/api/health |
-              jq -e --arg commit "$GITHUB_SHA" '.status == "ok" and .release == $commit' > /dev/null; then
+              jq -e --arg commit "$GITHUB_SHA" '.status == "ok" and .release == $commit' > /dev/null &&
+              curl -fsS --max-time 8 https://hr-api-cmll-783.azurewebsites.net/api/ready |
+              jq -e '.status == "ready" and .checks.employeeMaster.status == "ok"' > /dev/null; then
               echo "API is serving $GITHUB_SHA"
               exit 0
             fi

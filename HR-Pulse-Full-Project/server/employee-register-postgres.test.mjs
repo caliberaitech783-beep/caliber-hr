@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
+import {createEmployeeMasterRegister} from './employee-master-register.mjs';
+import {createWorkingHoursImport} from './working-hours-import.mjs';
+
+// CI runs this only against its disposable PostgreSQL service, never production.
+test('fresh database migration and 10,000-employee register stay within the API timeout',{
+  skip:process.env.HR_QUERY_TEST_DATABASE!=='true',timeout:90000,
+},async()=>{
+  assert.equal(process.env.PGDATABASE,'hr_query_test');
+  const {default:pg}=await import('pg');
+  const pool=new pg.Pool({max:5,statement_timeout:5000,query_timeout:6000});
+  const admin={permissions:{hrDesktopAccess:['Master Configuration','Employee Master']}};
+  const service=createEmployeeMasterRegister(pool);
+  const siteA='10000000-0000-4000-8000-000000000001',siteB='10000000-0000-4000-8000-000000000002';
+  try {
+    await pool.query(`CREATE TABLE hr_records(id uuid PRIMARY KEY,kind text,code text,name text,data jsonb,status text);
+      CREATE TABLE hr_employee_master_register(id uuid PRIMARY KEY,site_id uuid,site_code text,site_name text,name text,data jsonb)`);
+    await ensureEmployeeRegisterQuery(pool);
+    assert.equal((await verifyEmployeeRegisterQuery(pool)).status,'ok');
+    await pool.query(`INSERT INTO hr_records VALUES
+      ($1,'sites','SITE-A','Site A','{}','ACTIVE'),($2,'sites','SITE-B','Site B','{}','ACTIVE')`,[siteA,siteB]);
+    await pool.query(`INSERT INTO hr_employee_master_register
+      SELECT gen_random_uuid(),CASE WHEN n<=5000 THEN $1::uuid ELSE $2::uuid END,
+        CASE WHEN n<=5000 THEN 'SITE-A' ELSE 'SITE-B' END,
+        CASE WHEN n<=5000 THEN 'Site A' ELSE 'Site B' END,
+        'Employee '||lpad(n::text,5,'0'),
+        jsonb_build_object('employeeId','CMLL'||n,'name','Employee '||lpad(n::text,5,'0'),
+          'department','Workshop','designation','Mechanic','sources',jsonb_build_array(
+            jsonb_build_object('label','Test workbook','fields',jsonb_build_array(jsonb_build_array('Details',repeat('x',2000))))))
+      FROM generate_series(1,10000) n`,[siteA,siteB]);
+    await pool.query(`INSERT INTO hr_records VALUES
+      (gen_random_uuid(),'employees','CMPL00001','Duplicate joining',jsonb_build_object('siteId',$1::text),'ACTIVE'),
+      (gen_random_uuid(),'employees','CMLL20001','New Joiner',jsonb_build_object('siteId',$1::text),'ACTIVE')`,[siteA]);
+    await pool.query('ANALYZE hr_records; ANALYZE hr_employee_master_register');
+    const page=await service.employeeMasterRegister(admin,new URLSearchParams());
+    assert.equal(page.total,10001);assert.equal(page.rows.length,50);assert.equal(page.sites.length,2);
+    const next=await service.employeeMasterRegister(admin,new URLSearchParams('page=2'));
+    assert(!next.rows.some(r=>page.rows.some(p=>p.id===r.id)));
+    const last=await service.employeeMasterRegister(admin,new URLSearchParams('page=201'));
+    assert.equal(last.rows.length,1);assert.equal(last.rows[0].employeeId,'CMLL20001');assert.equal(last.rows[0].source,'joining');
+    const scoped=await service.employeeMasterRegister({...admin,permissions:{...admin.permissions,site:'SITE-A'}},new URLSearchParams());
+    assert.equal(scoped.total,5001);assert.deepEqual(scoped.sites,[{code:'SITE-A',label:'Site A'}]);
+    const search=await service.employeeMasterRegister(admin,new URLSearchParams('search=Employee+01000'));
+    assert.equal(search.total,1);assert.equal(search.rows[0].employeeId,'CMLL1000');
+    const empty=await service.employeeMasterRegister(admin,new URLSearchParams('search=no-such-employee'));
+    assert.equal(empty.total,0);assert.deepEqual(empty.rows,[]);assert.deepEqual(empty.sites,page.sites);
+    const exported=await service.employeeMasterRegister(admin,new URLSearchParams('export=1'));
+    assert.equal(exported.rows.length,10001);
+    const imported=await service.employeeMasterRegister(admin,new URLSearchParams('joined=0'));
+    assert.equal(imported.total,10000);
+    const source=label=>({sources:[{label,fields:[]}]});
+    for(const [site,name,data,visible] of [
+      ['NCL-DUDE','0',{employeeId:'',department:'0',designation:'0',contact:'0',...source('DUDHICHUA EAST OB / SOFTWARE DATA / row 1212')},false],
+      ['NCL-DUDE','Former',source('DUDHICHUA EAST OB / LEFT EMPLOYEE / row 10'),false],
+      ['NCL-DUDE','Mixed',{sources:[{label:'DUDHICHUA EAST OB / LEFT EMPLOYEE / row 10'},{label:'Current workbook'}]},true],
+      ['WCL-GAURI','Joining only',source('GOURI POUNI OB 2ND / Joining Form / row 10'),false],
+      ['WCL-GAURI','Current',{sources:[]},true],
+    ]){
+      const result=await pool.query('SELECT hr_employee_register_visible($1,$2,$3::jsonb) AS visible',[site,name,JSON.stringify(data)]);
+      assert.equal(result.rows[0].visible,visible);
+    }
+    await ensureEmployeeRegisterQuery(pool); // Ordinary restart keeps the index.
+    const checked=await verifyEmployeeRegisterQuery(pool);
+    assert.equal(checked.status,'ok');
+    await pool.query(`ALTER TABLE hr_employee_master_register ADD COLUMN version integer DEFAULT 1,
+      ADD COLUMN import_key text UNIQUE,ADD COLUMN created_by text;
+      CREATE TABLE hr_audit(actor text,action text,kind text,detail jsonb)`);
+    const importer=createWorkingHoursImport(pool);
+    const input={siteCode:'SITE-A',rows:[
+      {employeeId:'CMPL01000',name:'Excel name spelling',hours:12,details:{department:'Must not overwrite'}},
+      {employeeId:'CMLL50001',name:'New Excel Employee',hours:8,details:{department:'Workshop',designation:'Mechanic'}},
+      {employeeId:'CMPL050001',name:'New Excel Employee',hours:'8 hours'},
+    ]};
+    const before=(await pool.query("SELECT data FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL1000'")).rows[0].data;
+    const preview=await importer.importEmployeeWorkingHours(admin,input);
+    assert.equal(preview.added,1);assert.equal(preview.updated,1);assert.equal(preview.duplicates,1);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL50001'")).rows[0].n,0);
+    const applied=await importer.importEmployeeWorkingHours(admin,{...input,apply:true});
+    assert.equal(applied.added,1);assert.equal(applied.updated,1);
+    const updated=(await pool.query("SELECT data FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL1000'")).rows[0].data;
+    assert.deepEqual(updated,{...before,workingHours:'12 hours'});
+    const repeat=await importer.importEmployeeWorkingHours(admin,{...input,apply:true});
+    assert.equal(repeat.added,0);assert.equal(repeat.updated,0);assert.equal(repeat.same,2);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL50001'")).rows[0].n,1);
+    const conflict=await importer.importEmployeeWorkingHours(admin,{siteCode:'SITE-A',apply:true,rows:[
+      {employeeId:'CMLL50002',name:'Conflict',hours:8},{employeeId:'CMPL50002',name:'Conflict',hours:12},
+    ]});
+    assert.equal(conflict.held.twoHours,1);assert.equal(conflict.added,0);
+    await assert.rejects(importer.importEmployeeWorkingHours({...admin,permissions:{...admin.permissions,site:'SITE-B'}},{...input,apply:true}),{status:403});
+    const concurrent={siteCode:'SITE-A',apply:true,rows:[{employeeId:'CMLL50007',name:'Concurrent Import',hours:8}]};
+    const both=await Promise.all([importer.importEmployeeWorkingHours(admin,concurrent),importer.importEmployeeWorkingHours(admin,concurrent)]);
+    assert.equal(both.reduce((n,result)=>n+result.added,0),1);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL50007'")).rows[0].n,1);
+    await pool.query(`CREATE FUNCTION fail_import_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Test audit failure'; END $$;
+      CREATE TRIGGER fail_import_audit BEFORE INSERT ON hr_audit FOR EACH ROW EXECUTE FUNCTION fail_import_audit()`);
+    await assert.rejects(importer.importEmployeeWorkingHours(admin,{siteCode:'SITE-A',apply:true,rows:[
+      {employeeId:'CMLL1000',hours:8},{employeeId:'CMLL50008',name:'Must Roll Back',hours:8},
+    ]}),/Test audit failure/);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL50008'")).rows[0].n,0);
+    assert.equal((await pool.query("SELECT data->>'workingHours' AS hours FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL1000'")).rows[0].hours,'12 hours');
+    console.log('Working Hours Excel: ID updates, additions, duplicate replay, conflicting hours, site rights, concurrent imports and full rollback passed');
+    console.log(`Employee Master: 10,001 employees, full query ${checked.durationMs}ms under the 5s API limit`);
+  } finally {await pool.end();}
+});
