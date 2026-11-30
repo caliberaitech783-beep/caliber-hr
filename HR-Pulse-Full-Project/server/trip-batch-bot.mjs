@@ -32,10 +32,49 @@ const digits = value => String(value ?? '').replace(/\D/g, '').slice(-10);
 const SHARE = {keyboard: [[{text: '📱 Share my mobile number', request_contact: true}]], resize_keyboard: true, one_time_keyboard: true};
 const WELCOME = 'Trip card batch approval – CALIBER.\n\nTap the button below to share your mobile number, so approval requests can reach you.';
 
+/** The setting's text as a list. It is written as JSON, but Azure's Linux App Service can hand a setting to the program
+    with its double quotes taken away (30 Nov 2026: every approver was told "not in the list" although the saved value
+    was right). So it is read three ways: as JSON, as base64 of that JSON, and as the same text with or without quotes. */
+export function parseApproverText(value) {
+  const s = String(value ?? '').trim();
+  if (!s) return {};
+  try { return JSON.parse(s); } catch { /* not plain JSON */ }
+  if (/^[A-Za-z0-9+/=\s]+$/.test(s)) { try { return JSON.parse(Buffer.from(s, 'base64').toString('utf8')); } catch { /* not base64 either */ } }
+  let i = 0;
+  const bad = () => { throw new Error('unreadable'); };
+  const space = () => { while (i < s.length && /\s/.test(s[i])) i++; };
+  const word = stop => { let t = ''; while (i < s.length && !stop.includes(s[i])) t += s[i++]; return t.replace(/\\?["']/g, '').trim(); };
+  const read = () => {
+    space();
+    if (s[i] === '{') {
+      i++; const object = {};
+      for (;;) {
+        space(); if (s[i] === '}') { i++; return object; }
+        const key = word(':,}'); if (s[i] !== ':') bad(); i++;
+        object[key] = read(); space();
+        if (s[i] === ',') i++; else if (s[i] === '}') { i++; return object; } else bad();
+      }
+    }
+    if (s[i] === '[') {
+      i++; const list = [];
+      for (;;) {
+        space(); if (s[i] === ']') { i++; return list; }
+        list.push(read()); space();
+        if (s[i] === ',') i++; else if (s[i] === ']') { i++; return list; } else bad();
+      }
+    }
+    return word(',}]');
+  };
+  const result = read(); space();
+  if (i < s.length || !result || typeof result !== 'object') bad();
+  return result;
+}
+
 /** The approver list from the setting. A site whose name is not one of ours is left out. */
 export function readApprovers(value) {
   let parsed;
-  try { parsed = typeof value === 'string' ? JSON.parse(value || '{}') : value || {}; } catch { return {sites: [], error: 'TRIP_BATCH_APPROVERS is not valid JSON.'}; }
+  try { parsed = typeof value === 'string' ? parseApproverText(value) : value || {}; } catch { return {sites: [], error: 'TRIP_BATCH_APPROVERS could not be read.'}; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {sites: [], error: 'TRIP_BATCH_APPROVERS could not be read.'};
   const person = p => p && typeof p === 'object' && String(p.name || '').trim() && digits(p.phone).length === 10 ? {name: String(p.name).trim().slice(0, 80), phone: digits(p.phone), telegramId: null} : null;
   const sites = [];
   for (const entry of Array.isArray(parsed.sites) ? parsed.sites : []) {
@@ -99,6 +138,8 @@ export function createTripBatchBot(pool, {syncKey = process.env.MIS_SYNC_KEY, to
     const chat = message.chat.id, shared = message.contact;
     if (String(shared.user_id) !== String(message.from.id)) return api.sendMessage(chat, 'Please share your own number with the button, not another contact.', SHARE);
     const phone = digits(shared.phone_number);
+    // No list at all is the set-up's fault, not this person's number: say so, so nobody is sent to check their number.
+    if (!list.sites.length) return api.sendMessage(chat, 'The list of approvers is not set up yet. Your number was not checked. Please tell the HR Pulse administrator.', {remove_keyboard: true});
     if (!list.sites.some(site => STEPS.some((_, i) => approvers(site, i).some(p => p.phone === phone)))) return api.sendMessage(chat, `The mobile number of this Telegram account ends in ${phone.slice(-4)}. It is not in the list of approvers.`, {remove_keyboard: true});
     await pool.query('INSERT INTO hr_trip_batch_links(phone,telegram_id) VALUES($1,$2) ON CONFLICT (phone) DO UPDATE SET telegram_id=EXCLUDED.telegram_id,linked_at=now()', [phone, String(message.from.id)]);
     const current = await config();
@@ -156,6 +197,14 @@ export function createTripBatchBot(pool, {syncKey = process.env.MIS_SYNC_KEY, to
     },
 
     /** For /api/health style checks and the start-up log: which sites are switched on. No names or numbers. */
+    /** For /api/health: is the bot set up and was the approver list read. Counts only: no name, number or setting text. */
+    tripBatchHealth() {
+      let form = 'empty';
+      if (String(approverList ?? '').trim()) { try { JSON.parse(approverList); form = 'json'; } catch { form = list.error ? 'unreadable' : 'repaired'; } }
+      return {bot: ready(), list: form, sites: list.sites.length, sitesComplete: list.sites.filter(site => !missingSteps(site).length).length,
+        people: new Set(list.sites.flatMap(site => STEPS.flatMap((_, i) => approvers(site, i).map(p => p.phone)))).size};
+    },
+
     tripBatchSetup() {
       return {configured: ready(), listError: list.error || '', sites: list.sites.map(site => ({site: site.site, missing: missingSteps(site)}))};
     }
