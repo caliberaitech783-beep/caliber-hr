@@ -85,3 +85,23 @@ test('Employee Master salary fields take priority and partial fields remain usab
   ['2001','FIX','D',42500],['2002','FIX','B',0],
  ]);
 });
+
+test('the feed reads imported salary fields and keeps unclassified gross separate from fixed salary',async()=>{
+ const pool={query:async sql=>{
+  if(!sql.includes('hr_employee_master_register'))return {rows:[]};
+  for(const field of ['salary_scheme','salary_skill','fixed_salary','monthly_gross','sources'])assert.match(sql,new RegExp('AS '+field));
+  assert.doesNotMatch(sql,/coalesce\(data->>'accountNo'/,'rows with only imported payroll fields are eligible');
+  return {rows:[
+   {employee_id:'CMPL2101',category:'Contract',sources:[{fields:[['Monthly Gross Salary','₹27,850']]}]},
+   {employee_id:'CMPL2102',sources:[{fields:[['Salary Scheme Name','Non-HPC'],['Skill Category','B'],['Monthly Gross Salary','31,200']]}]},
+   {employee_id:'CMPL2103',category:'SKILLED',monthly_gross:'30000',fixed_salary:'45000'},
+   {employee_id:'CMPL2104',fixed_salary:'20000'},
+  ]};
+ }};
+ const {people}=await createMisSalaryDetails(pool,{syncKey:KEY}).misSalaryDetails(KEY);
+ assert.deepEqual(people.map(p=>[p.number,p.scheme,p.skill,p.monthlyGross,p.fixedSalary]),[
+  ['2101','','',27850,0],
+  ['2102','FIX','B',31200,31200],
+  ['2103','HPC','C',30000,0],
+ ]);
+});
