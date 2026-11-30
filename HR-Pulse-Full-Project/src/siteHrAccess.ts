@@ -6,9 +6,9 @@ import {pulseTrialSites,siteOnlyLogin,type SiteRight} from './siteRights';
    HR at the Head Office, the Nagpur office or a regional office (Office HR, Regional HR) keeps every menu.
    Owner, 22 Nov 2026 (later): site HR also gets Leave / OD / Gatepass and Employee Transfer. */
 export const SITE_HR_PAGE='Employee Master';
-export const siteHrMenus=['OB / COAL','Trial Form','Leave / OD / Gatepass','Employee Transfer'] as const;
+export const siteHrMenus=['OB / COAL','Trial Form','Leave / OD / Gatepass / VTC','Employee Transfer'] as const;
 /* The Employee Master screens a site HR may open (OB / COAL opens Employee Management). */
-export const siteHrViews:readonly string[]=['Employee Management','Trial Form','Leave / OD / Gatepass','Employee Transfer'];
+export const siteHrViews:readonly string[]=['Employee Management','Trial Form','Leave / OD / Gatepass / VTC','Employee Transfer'];
 
 /* The fixed Regional HR (server/site-staff-routing.mjs) always keeps every menu, whatever their site rights. */
 const REGIONAL_HR_LOGINS=['vinodpinjarkar','viratsingh','cmpl3399','cmpl18114','3399','18114'];
