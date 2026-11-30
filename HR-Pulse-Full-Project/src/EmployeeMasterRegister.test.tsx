@@ -142,15 +142,16 @@ it('shows populated Employee Master fields and prints the full filtered report',
   expect(pdf).not.toContain('(00456)');
 });
 
-it('routes Excel rows using their own sites while another site is selected and rejects unmatched sites before saving',async()=>{
+it('imports with filter: shows the file first, lists lines it cannot place, and sends only the lines shown and ticked',async()=>{
   const {utils,write}=await import('xlsx');
   const sites=[{code:'WCL-GAURI',label:'Gauri Pauni OB 2nd'},{code:'NCL-JAYANT',label:'Jayant OB'}];
   const existing={id:'old',name:'Existing',employeeId:'0001',site:'Jayant OB'};
   const posts: {rows:{siteCode:string;employeeId:string}[]}[]=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
     if(options?.method==='POST'){
-      posts.push(JSON.parse(String(options.body)));
-      return Response.json({inserted:2,alreadyImported:0});
+      const body=JSON.parse(String(options.body));
+      posts.push(body);
+      return Response.json({inserted:body.rows.length,alreadyImported:0});
     }
     if(new URL(url).searchParams.has('export'))return Response.json({complete:true,rows:[existing]});
     return Response.json({rows:[existing],total:1,pageSize:50,sites,canImport:true});
@@ -159,22 +160,43 @@ it('routes Excel rows using their own sites while another site is selected and r
   await screen.findByText('Existing');
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'NCL-JAYANT'}});
   const picker=screen.getByLabelText('Import HR employee data');
-  async function upload(lastSite:string){
-    await waitFor(()=>expect(picker).toBeEnabled());
-    const book=utils.book_new();
-    utils.book_append_sheet(book,utils.aoa_to_sheet([
-      ['Employee ID','Name','Site / Office'],['0001','Existing','Jayant OB'],
-      ['0002','Employee Two','Gauri Pouni'],['0003','Employee Three',lastSite],
-    ]),'Employees');
-    const file=Object.assign(new File([],'employees.xlsx'),{arrayBuffer:async()=>write(book,{type:'array',bookType:'xlsx'})});
-    fireEvent.change(picker,{target:{files:[file]}});
-  }
-  await upload('Unlisted site');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Employees row 4');
+  await waitFor(()=>expect(picker).toBeEnabled());
+  const book=utils.book_new();
+  utils.book_append_sheet(book,utils.aoa_to_sheet([
+    ['Employee ID','Name','Site / Office','Department'],['0001','Existing','Jayant OB','Mining'],
+    ['0002','Employee Two','Gauri Pouni','Mining'],['0003','Employee Three','NCL-JAYANT','Workshop'],
+    ['0004','Employee Four','Unlisted site','Mining'],
+  ]),'Employees');
+  const file=Object.assign(new File([],'employees.xlsx'),{arrayBuffer:async()=>write(book,{type:'array',bookType:'xlsx'})});
+  fireEvent.change(picker,{target:{files:[file]}});
+
+  // Nothing is saved before HR looks at the lines.
+  const dialog=await screen.findByRole('dialog',{name:'Import with filter: Employee Master'});
   expect(posts).toHaveLength(0);
-  await upload('NCL-JAYANT');
-  expect(await screen.findByText('2 entries added. 1 already imported.')).toBeVisible();
-  expect(posts[0].rows.map(({siteCode,employeeId})=>[siteCode,employeeId])).toEqual([['WCL-GAURI','0002'],['NCL-JAYANT','0003']]);
+  expect(within(dialog).getByText('1 line is already in Employee Master and left out.')).toBeVisible();
+  expect(within(dialog).getByText('1 line cannot be imported and is left out')).toBeInTheDocument();
+  expect(within(dialog).getByText('Employees row 5')).toBeInTheDocument();
+  expect(within(dialog).getByRole('cell',{name:'Gauri Pauni OB 2nd'})).toBeVisible();
+  expect(within(dialog).getByRole('button',{name:'Import 2 lines'})).toBeEnabled();
+
+  // Filter: Site / Office is one of Gauri Pauni OB 2nd.
+  fireEvent.click(within(dialog).getByRole('button',{name:'Add filter'}));
+  fireEvent.change(within(dialog).getByRole('combobox',{name:'Column'}),{target:{value:'site'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Choose values…'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:/Gauri Pauni OB 2nd/}));
+  fireEvent.click(screen.getByRole('button',{name:'Done'}));
+  expect(within(dialog).queryByRole('cell',{name:'Employee Three'})).toBeNull();
+  // Unticking and ticking a line again.
+  const line=within(dialog).getByRole('checkbox',{name:'Import 0002 Employee Two'});
+  fireEvent.click(line);
+  expect(within(dialog).getByRole('button',{name:'Import 0 lines'})).toBeDisabled();
+  fireEvent.click(line);
+  fireEvent.click(within(dialog).getByRole('button',{name:'Import 1 line'}));
+
+  expect(await screen.findByText('1 entries added. 1 already imported. 1 left out by the filters. 1 could not be read.')).toBeVisible();
+  expect(screen.queryByRole('dialog',{name:'Import with filter: Employee Master'})).toBeNull();
+  expect(posts).toHaveLength(1);
+  expect(posts[0].rows.map(({siteCode,employeeId})=>[siteCode,employeeId])).toEqual([['WCL-GAURI','0002']]);
 });
 
 it('shows site in Bank Details, imports its Excel form, and lets an all-sites admin delete every employee',async()=>{
@@ -193,6 +215,9 @@ it('shows site in Bank Details, imports its Excel form, and lets an all-sites ad
   ]),'Bank Details');
   const file=Object.assign(new File([],'bank-details.xlsx'),{arrayBuffer:async()=>write(book,{type:'array',bookType:'xlsx'})});
   fireEvent.change(screen.getByLabelText('Import Bank Details Excel'),{target:{files:[file]}});
+  const preview=await screen.findByRole('dialog',{name:'Import with filter: Bank Details'});
+  expect(posts).toHaveLength(0);
+  fireEvent.click(within(preview).getByRole('button',{name:'Import 1 line'}));
   expect(await screen.findByText('1 employee bank detail updated.')).toBeVisible();
   expect(posts).toEqual([{rows:[{employeeId:'CMLL123',aFormNo:'AF-009',name:'Test Employee',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Nagpur'}]}]);
   vi.spyOn(window,'prompt').mockReturnValue('DELETE ALL');

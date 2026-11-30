@@ -1,12 +1,13 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {ArrowDown, ArrowUp, FileSpreadsheet, FileText, Plus, Printer, X} from 'lucide-react';
+import {ArrowDown, ArrowUp, FileSpreadsheet, FileText, Printer, X} from 'lucide-react';
 import {downloadBlob} from '../api';
 import {
-  FILTER_OPS, PAGE_SIZES, activeFilters, addLayout, applySettings, buildReport, describeFilter, distinctValues, filterNeeds,
+  PAGE_SIZES, addLayout, applySettings, buildReport,
   listKey, normalizeSettings, printReport, readLayouts, reportCsv, reportFileName, reportPdf, reportWorkbook,
-  type FilterOp, type PageName, type SpColumn, type SpFilter, type SpLayout, type SpRow, type SpSettings,
+  type PageName, type SpColumn, type SpLayout, type SpRow, type SpSettings,
 } from './smartPrintModel';
 import {layoutsKey, readCurrent, smartPrintAccount, writeCurrent} from './smartPrintStore';
+import FilterEditor from './FilterEditor';
 import '../smart-print.css';
 
 /** Which part the dialog opens on: Actions › Columns / Filter / Sort / Save report… / Saved reports, or Smart Print. */
@@ -47,8 +48,6 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
   const [copies,setCopies]=useState(1);
   const [busy,setBusy]=useState<Run>();
   const [message,setMessage]=useState<{text: string; error?: boolean}>();
-  const [valuesFor,setValuesFor]=useState<number>();
-  const [valueSearch,setValueSearch]=useState('');
   const dialog=useRef<HTMLDivElement>(null);
   const opener=useRef<Element|null>(typeof document!=='undefined'?document.activeElement:null);
 
@@ -87,9 +86,6 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
   const hiddenColumns=columns.filter(column=>!settings.columns.includes(column.key));
   const label=(key: string)=>columns.find(column=>column.key===key)?.label||key;
 
-  function setFilter(index: number, next: Partial<SpFilter>) {
-    change({filters:settings.filters.map((filter,at)=>at===index?{...filter,...next}:filter)});
-  }
   function move(key: string, by: number) {
     const order=[...settings.columns],from=order.indexOf(key),to=from+by;
     if(from<0||to<0||to>=order.length)return;
@@ -134,12 +130,10 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
     finally{setBusy(undefined);}
   }
 
-  const filterValues=valuesFor!==undefined&&settings.filters[valuesFor]&&rows?distinctValues(rows,settings.filters[valuesFor].key):[];
-  const needle=valueSearch.trim().toLowerCase();
   const ready=Boolean(rows)&&!loadError;
   return <div className="modal-backdrop smart-print-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
     <div ref={dialog} className="modal smart-print-table" role="dialog" aria-modal="true" aria-label={`Smart Print: ${title}`} tabIndex={-1}
-      onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();if(valuesFor!==undefined)setValuesFor(undefined);else onClose();}}}>
+      onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();onClose();}}}>
       <header className="stp-head">
         <div><h2>Smart Print</h2><p>{title}{subtitle?` · ${subtitle}`:''}</p></div>
         <button type="button" aria-label="Close Smart Print" onClick={onClose}><X aria-hidden="true"/></button>
@@ -162,28 +156,7 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
           </section>
 
           <section ref={node=>{panels.current.filter=node;panels.current.sort=node;}} className="stp-panel stp-filters" aria-label="Filters">
-            <h3>Filter the lines</h3>
-            <label className="stp-search">Search all columns
-              <input type="search" value={settings.search} placeholder="Words to find, e.g. Majri driver" onChange={event=>change({search:event.target.value})}/>
-            </label>
-            {settings.filters.map((filter,index)=>{
-              const needs=filterNeeds(filter.op);
-              return <div className="stp-filter" key={index} role="group" aria-label={`Filter ${index+1}`}>
-                <select aria-label="Column" value={filter.key} onChange={event=>setFilter(index,{key:event.target.value,values:[]})}>
-                  {columns.map(column=><option key={column.key} value={column.key}>{column.label}</option>)}
-                </select>
-                <select aria-label="Condition" value={filter.op} onChange={event=>setFilter(index,{op:event.target.value as FilterOp})}>
-                  {FILTER_OPS.map(op=><option key={op.value} value={op.value}>{op.label}</option>)}
-                </select>
-                {needs==='text'&&<input aria-label="Value" value={filter.text||''} placeholder={filter.op==='atLeast'||filter.op==='atMost'?'e.g. 1409 or 01-11-2026':'Text'} onChange={event=>setFilter(index,{text:event.target.value})}/>}
-                {needs==='values'&&<button type="button" className="stp-values-button" onClick={()=>{setValuesFor(index);setValueSearch('');}}>
-                  {filter.values?.length?`${filter.values.length} chosen: ${filter.values.slice(0,3).map(value=>value||'(blank)').join(', ')}${filter.values.length>3?'…':''}`:'Choose values…'}
-                </button>}
-                <button type="button" aria-label={`Remove filter on ${label(filter.key)}`} onClick={()=>change({filters:settings.filters.filter((_,at)=>at!==index)})}><X aria-hidden="true"/></button>
-              </div>;
-            })}
-            <div className="stp-row">
-              <button type="button" disabled={!columns.length} onClick={()=>change({filters:[...settings.filters,{key:columns[0].key,op:'is',values:[]}]})}><Plus aria-hidden="true"/>Add filter</button>
+            <FilterEditor columns={columns} rows={rows!} search={settings.search} filters={settings.filters} onChange={change}>
               <label>Sort by
                 <select value={settings.sort?.key||''} onChange={event=>change({sort:event.target.value?{key:event.target.value,dir:settings.sort?.dir||'asc'}:null})}>
                   <option value="">As on the screen</option>
@@ -193,9 +166,7 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
               {settings.sort&&<select aria-label="Sort order" value={settings.sort.dir} onChange={event=>change({sort:{key:settings.sort!.key,dir:event.target.value==='desc'?'desc':'asc'}})}>
                 <option value="asc">Low to high / A–Z</option><option value="desc">High to low / Z–A</option>
               </select>}
-              {(activeFilters(settings.filters).length>0||settings.search)&&<button type="button" onClick={()=>change({filters:[],search:''})}>Clear filters</button>}
-            </div>
-            {activeFilters(settings.filters).length>0&&<p className="stp-summary">{activeFilters(settings.filters).map(filter=>describeFilter(filter,columns)).join(' · ')}</p>}
+            </FilterEditor>
           </section>
 
           <section ref={node=>{panels.current.columns=node;}} className="stp-panel stp-columns" aria-label="Columns to print">
@@ -248,23 +219,6 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
         <button type="button" disabled={!ready||!shown.length||Boolean(busy)} onClick={()=>void run('pdf')}><FileText aria-hidden="true"/>{busy==='pdf'?'Preparing…':'PDF'}</button>
         <button type="button" className="primary" disabled={!ready||!shown.length||Boolean(busy)} onClick={()=>void run('print')}><Printer aria-hidden="true"/>Print</button>
       </footer>
-      {valuesFor!==undefined&&settings.filters[valuesFor]&&<div className="stp-values" role="dialog" aria-label={`Values of ${label(settings.filters[valuesFor].key)}`}>
-        <div className="stp-values-box">
-          <h3>{label(settings.filters[valuesFor].key)}: choose values</h3>
-          <input type="search" aria-label="Find a value" placeholder="Find a value" value={valueSearch} onChange={event=>setValueSearch(event.target.value)} autoFocus/>
-          <div className="stp-row">
-            <button type="button" onClick={()=>setFilter(valuesFor,{values:filterValues.filter(item=>!needle||item.value.toLowerCase().includes(needle)).map(item=>item.value)})}>Tick all{needle?' found':''}</button>
-            <button type="button" onClick={()=>setFilter(valuesFor,{values:[]})}>Untick all</button>
-          </div>
-          <ul>{filterValues.filter(item=>!needle||item.value.toLowerCase().includes(needle)).map(item=>{
-            const chosen=settings.filters[valuesFor].values||[];
-            return <li key={item.value}><label className="stp-check"><input type="checkbox" checked={chosen.includes(item.value)}
-              onChange={event=>setFilter(valuesFor,{values:event.target.checked?[...chosen,item.value]:chosen.filter(value=>value!==item.value)})}/>
-              {item.value||'(blank)'} <small>{item.count.toLocaleString('en-IN')}</small></label></li>;
-          })}</ul>
-          <button type="button" className="primary" onClick={()=>setValuesFor(undefined)}>Done</button>
-        </div>
-      </div>}
     </div>
   </div>;
 }
