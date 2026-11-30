@@ -162,21 +162,23 @@ test('Majri OB uses saved salary fields, joining data and recognized payroll cat
     id,data,joining_pay,site_code:'WCL-MAJRI',site_name:'Majri OB',source:'register',
   });
   const rows = [
-    fromRegister('1',{category:'SKILLED'}),
-    fromRegister('2',{category:'SEMI SKILLED'},{scheme:'NON',skill:'1443'}),
+    fromRegister('1',{category:'SKILLED',monthlyGrossSalary:'25,500',fixedSalary:'27,000'}),
+    fromRegister('2',{category:'SEMI SKILLED'},{scheme:'NON',skill:'1443',monthlyGrossSalary:'32000'}),
     fromRegister('3',{category:'Contract',sources:[{fields:[['Salary Scheme','HPC'],['Skill Category','1341']]}]},{scheme:'NON',skill:'1443'}),
-    fromRegister('4',{category:'Contract'}),
+    fromRegister('4',{category:'Contract',sources:[{fields:[['Monthly Gross Salary','₹28,250.50'],['Fixed Salary','30000']]}]}),
   ];
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
     assert.equal(params[1],'WCL-MAJRI');
     assert.match(sql,/e.data->>'siteId'=p.site_id::text/);
     assert.match(sql,/HAVING count\(\*\)=1/);
-    return {rows:[{total:rows.length,rows,sites:[]}]};
+    return {rows:[{total:rows.length,rows,sites:[],labels:['Monthly Gross Salary','Fixed Salary']}]};
   }});
   const result = await service.employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI'}));
   assert.deepEqual(result.rows.map(({salaryScheme,skill})=>[salaryScheme,skill]),[
     ['HPC','C – Skilled'],['NON','D – Highly Skilled'],['HPC','A – Unskilled'],['',''],
   ]);
+  assert.deepEqual(result.rows.map(({monthlyGrossSalary,fixedSalary})=>[monthlyGrossSalary,fixedSalary]),[[25500,null],[32000,32000],[null,null],[28250.5,null]]);
+  assert.deepEqual(result.sourceColumns,[]);
 });
 
 test('Employee Master fills missing classification using saved payroll values for the page and site',async()=>{
@@ -219,7 +221,7 @@ test('Employee Master lists the employees who joined through HR Pulse with the i
     // Read from the joining record, never copied: only people whose form is done, and not one an imported line holds.
     assert.match(sql,/e\.kind='employees' AND e\.status IN \('ACTIVE','APPROVED','INACTIVE'\)/);
     assert.match(sql,/NOT EXISTS \(SELECT 1 FROM hr_employee_master_register/);
-    assert.doesNotMatch(sql,/Aadhaar|Gross Salary|PAN No/);
+    assert.doesNotMatch(sql,/Aadhaar|PAN No/);
     assert.doesNotMatch(sql,/^\s*(INSERT|UPDATE|DELETE)/im);
   }
   // The register's own Excel import asks for the imported lines only.

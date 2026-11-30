@@ -1,5 +1,5 @@
 import {employeeRegisterPage} from './employee-register-page.mjs';
-import {displaySalaryClassification} from './salary-classification.mjs';
+import {displaySalaryClassification,salarySchemeCode,salaryAmount} from './salary-classification.mjs';
 import {payrollClassification} from './payroll-classification.mjs';
 import { randomUUID } from 'node:crypto';
 import { grantedMenus } from './modules.mjs';
@@ -55,27 +55,41 @@ const salaryLabels = new Map([
   ['SALARYSTRUCTURESCHEME','salaryScheme'], ['SALARYTYPE','salaryScheme'],
   ['SKILL','skill'], ['SKILLS','skill'], ['SKILLCATEGORY','skill'], ['SKILLLEVEL','skill'], ['SKILLTYPE','skill'],
 ]);
+const amountLabels = new Map([
+  ['MONTHLYGROSSSALARY','monthlyGrossSalary'],
+  ['FIXEDSALARY','fixedSalary'], ['NONHPCFIXEDSALARY','fixedSalary'],
+]);
 const baseLabels = new Set([...fields.map(labelKey), ...employeeIdLabels,
   'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS']);
 const extraColumnKey = label => {
   const key=labelKey(label);
-  return baseLabels.has(key)||bankField(label)||salaryLabels.has(key) ? '' : key;
+  return baseLabels.has(key)||bankField(label)||salaryLabels.has(key)||amountLabels.has(key) ? '' : key;
 };
 
 function employeeSourceFields(data={}, joiningPay={}) {
   const salary = {salaryScheme:data.salaryScheme||data.salaryType||'',skill:data.skill||data.salarySkill||data.skillCategory||''};
   const values = new Map();
+  const amounts = {monthlyGrossSalary:new Set(),fixedSalary:new Set()};
   for (const {fields} of data.sources ?? []) for (const [label,rawValue] of fields) {
     const value=rawValue.trim();
     if (!value) continue;
-    const salaryKey=salaryLabels.get(labelKey(label));
+    const labelId=labelKey(label);
+    const salaryKey=salaryLabels.get(labelId);
+    const amountKey=amountLabels.get(labelId);
+    const amount=amountKey&&salaryAmount(value);
+    if(amount) amounts[amountKey].add(amount);
     if (salaryKey && !salary[salaryKey]) salary[salaryKey]=value;
     const key=extraColumnKey(label);
     if (!key) continue;
     if (!values.has(key)) values.set(key,new Set());
     values.get(key).add(value);
   }
+  const importedAmount=key=>amounts[key].size===1?[...amounts[key]][0]:0;
+  const monthlyGrossSalary=salaryAmount(data.monthlyGrossSalary)||importedAmount('monthlyGrossSalary')||salaryAmount(joiningPay?.monthlyGrossSalary);
+  const fixedSalary=salaryAmount(data.fixedSalary)||importedAmount('fixedSalary')||monthlyGrossSalary;
   return {
+    monthlyGrossSalary:monthlyGrossSalary||null,
+    fixedSalary:fixedSalary?Math.round(fixedSalary):null,
     ...displaySalaryClassification(salary.salaryScheme||joiningPay?.scheme,salary.skill||joiningPay?.skill,data.category),
     sourceValues:Object.fromEntries(Array.from(values,([key,entries])=>[key,Array.from(entries).join(' · ')])),
   };
@@ -171,7 +185,7 @@ function parseRow(row, index) {
 const numberSql = value => `(CASE WHEN regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g') ~ '^(CMPL|CMLL)?[0-9]{1,9}$'
   THEN ltrim(regexp_replace(regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g'),'^(CMPL|CMLL)',''),'0') ELSE '' END)`;
 const office = key => `e.data->'officeData'->>'${key}'`;
-const joinedData = `jsonb_build_object(
+const joinedData = (includeGross=false) => `jsonb_build_object(
   'employeeId',e.code,'name',e.name,
   'department',COALESCE(dep.name,${office('Department *')},${office('Department')},''),
   'designation',COALESCE(NULLIF(e.data->>'designationTitle',''),des.name,${office('Designation *')},''),
@@ -183,6 +197,7 @@ const joinedData = `jsonb_build_object(
   'leavingDate',COALESCE(e.data->>'leavingDate',''),
   'salaryScheme',COALESCE(NULLIF(${office('Salary Structure /Scheme')},''),${office('Salary Type')},''),
   'skill',COALESCE(${office('Skill Category')},''),
+  ${includeGross?`'monthlyGrossSalary',${office('Monthly Gross Salary')},`:''}
   'workingHours',COALESCE(${office('Working Hours *')},''),
   'aFormNo',COALESCE(${office('A-Form No.')},''),'bankName',COALESCE(${office('Bank Name')},''),'ifscCode',COALESCE(${office('IFSC Code')},''),
   'accountNo',COALESCE(NULLIF(${office('New Account No')},''),${office('Bank Account No')},''),'branch',COALESCE(${office('Branch Name')},''))`;
@@ -201,7 +216,7 @@ export const registerLines = (withJoined,compact=false) => `WITH imported AS ${c
 ), lines AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
   SELECT id,site_id,site_name,site_code,name,data,'register' AS source FROM imported${withJoined?`
   UNION ALL
-  SELECT e.id,s.id,COALESCE(s.name,''),COALESCE(s.code,''),e.name,${joinedData},'joining' ${joinedFrom} AND ${notOnRegister}`:''})`;
+  SELECT e.id,s.id,COALESCE(s.name,''),COALESCE(s.code,''),e.name,${joinedData(compact)},'joining' ${joinedFrom} AND ${notOnRegister}`:''})`;
 
 export function createEmployeeMasterRegister(pool, {readPayrollClassification=payrollClassification}={}) {
   return {
@@ -220,7 +235,7 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
         WHERE ${filter} ORDER BY lower(name),id`;
       const siteLabel = row => row.source==='joining' ? siteNames[row.site_code] || row.site_name : row.site_name;
       const formatRows = ({rows}) => rows.map(row=>{
-        const {sources:_,...data}=row.data||{};
+        const {sources:_,monthlyGrossSalary:__,fixedSalary:___,...data}=row.data||{};
         return {id:row.id,...data,...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
           ...(row.source==='joining'?{source:'joining'}:{})};
       });
@@ -258,6 +273,7 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
           }
         }));
       }
+      for (const row of rows) if (salarySchemeCode(row.salaryScheme)!=='FIX') row.fixedSalary=null;
       return {
         rows,
         sourceColumns:employeeSourceColumns(labels),
@@ -272,7 +288,7 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
       if (!result.rowCount) {
         // An employee who joined through HR Pulse is listed here from the joining record: the work details are shown,
         // and the record is edited where it is kept (Corporate / HO or OB / COAL › Update Existing Employee).
-        const joined = await pool.query(`SELECT e.name,${joinedData} AS fields ${joinedFrom} AND e.id=$1
+        const joined = await pool.query(`SELECT e.name,${joinedData()} AS fields ${joinedFrom} AND e.id=$1
           AND ($2::uuid[] IS NULL OR s.id=ANY($2))`, [id,scope]);
         if (!joined.rowCount) throw fail('Employee entry not found.', 404);
         if (edit) throw fail('This employee joined through HR Pulse. Edit the details under Corporate / HO or OB / COAL › Update Existing Employee.', 409);
