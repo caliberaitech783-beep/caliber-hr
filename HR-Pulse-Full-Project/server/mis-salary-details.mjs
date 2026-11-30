@@ -14,16 +14,11 @@
 import {keyMatches} from './attendance.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {isEmployeeEntry} from './employee-master-register.mjs';
-import {categorySkill,skillCode} from './salary-classification.mjs';
+import {categorySkill,skillCode,salarySchemeCode,salaryAmount} from './salary-classification.mjs';
 export {categorySkill} from './salary-classification.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>String(value??'').trim();
-const schemeCode=value=>{
- const key=text(value).toUpperCase().replace(/[^A-Z]/g,'');
- if(key==='HPC'||key==='HPCRATE')return 'HPC';
- return ['NON','NONHPC','FIX','FIXED','FIXEDSALARY','NONHPCFIXEDSALARY'].includes(key)?'FIX':'';
-};
 const PT_STATES=Object.freeze(['Madhya Pradesh','Maharashtra']);
 
 export function cleanBank({bankName,accountNo,ifsc}={}){
@@ -34,7 +29,7 @@ export function cleanBank({bankName,accountNo,ifsc}={}){
 /** The salary fields of a joining record's officeData, as Pulse-II's salary master names them; blank when not usable. */
 export function joiningSalary(office={}){
  const get=key=>text(office?.[key]);
- const scheme=schemeCode(get('Salary Type'));
+ const scheme=salarySchemeCode(get('Salary Type'));
  const skill=skillCode(get('Skill Category'));
  const gross=Number(get('Monthly Gross Salary').replace(/[^0-9.]/g,''))||0;
  const pan=get('PAN No.').toUpperCase().replace(/\s+/g,''),uan=(get('UAN')||get('UAN No.')).replace(/\D/g,'');
@@ -55,14 +50,10 @@ function registerSalary(row){
   const candidates=new Set(keys.flatMap(key=>[...(values.get(key)||[])]));
   return candidates.size===1?[...candidates][0]:'';
  };
- const scheme=schemeCode(row.salary_scheme||read('SALARYSCHEME','SALARYSCHEMENAME','SALARYTYPE'));
+ const scheme=salarySchemeCode(row.salary_scheme||read('SALARYSCHEME','SALARYSCHEMENAME','SALARYTYPE'));
  const skill=skillCode(row.salary_skill||read('SKILL','SKILLLEVEL','SKILLTYPE','SKILLCATEGORY','SKILLS'));
- const amount=value=>{
-  const parsed=Number(text(value).replace(/[,₹\s]/g,''));
-  return parsed>0&&parsed<=10000000?parsed:0;
- };
- const monthlyGross=amount(row.monthly_gross||read('MONTHLYGROSSSALARY'));
- const fixed=amount(row.fixed_salary||read('FIXEDSALARY','NONHPCFIXEDSALARY'));
+ const monthlyGross=salaryAmount(row.monthly_gross||read('MONTHLYGROSSSALARY'));
+ const fixed=salaryAmount(row.fixed_salary||read('FIXEDSALARY','NONHPCFIXEDSALARY'));
  return {scheme,skill,monthlyGross,fixedSalary:scheme==='FIX'?Math.round(fixed||monthlyGross):0};
 }
 /** registerRows: [{employee_id,bank_name,account_no,ifsc}]; joinedRows: [{code,office}]. Returns {people,ambiguous}. */

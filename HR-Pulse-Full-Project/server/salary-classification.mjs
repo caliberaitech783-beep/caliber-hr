@@ -22,3 +22,14 @@ export function displaySalaryClassification(scheme, skill, category) {
     skill:skillLabels[code] || savedSkill,
   };
 }
+
+export function salarySchemeCode(value) {
+  const key = text(value).toUpperCase().replace(/[^A-Z]/g, '');
+  if (key === 'HPC' || key === 'HPCRATE') return 'HPC';
+  return ['NON','NONHPC','FIX','FIXED','FIXEDSALARY','NONHPCFIXEDSALARY'].includes(key) ? 'FIX' : '';
+}
+
+export function salaryAmount(value) {
+  const amount = Number(text(value).replace(/[,₹\s]/g, ''));
+  return amount > 0 && amount <= 10000000 ? amount : 0;
+}
