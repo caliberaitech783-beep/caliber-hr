@@ -5,7 +5,7 @@ import ApprovalMaster from './ApprovalMaster';
 
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
-const DIRECTORS=[{name:'Mohit Chadda',username:'mohitchadda'},{name:'Manish Chadda',username:'manishchadda'},{name:'Rahul Chadda',username:'rahulchadda'},{name:'Rohit',username:'rectification:7499796975'},{name:'Anoop',username:'rectification:9925565281'}];
+const DIRECTORS=[{name:'Mohit Chadda',username:'mohitchadda'},{name:'Manish Chadda',username:'manishchadda'},{name:'Rahul Chadda',username:'rahulchadda'},{name:'Rohit Karade',username:'rohitkarade'},{name:'Anoop',username:'anoop'}];
 
 function server(canWrite=true){
  const calls:{url:string;body?:Record<string,unknown>}[]=[];
@@ -34,11 +34,11 @@ it('lists every site, fills the Hierarchy Office HR, and saves Office HR and Dir
  fireEvent.click(within(table).getByLabelText('Manish Chadda for Dhoptala OC'));
  fireEvent.click(within(table).getByRole('button',{name:'Save Dhoptala OC'}));
  expect(await screen.findByText('Dhoptala OC: saved.')).toBeTruthy();
- expect(calls.find(c=>c.body)!.body).toEqual({site:'Dhoptala OC',officeHr:'nikhilbisen, damini',directors:['mohitchadda','rahulchadda','rectification:7499796975','rectification:9925565281']});
+ expect(calls.find(c=>c.body)!.body).toEqual({site:'Dhoptala OC',officeHr:'nikhilbisen, damini',directors:['mohitchadda','rahulchadda','rohitkarade','anoop']});
  expect(await within(table).findByText(/Saved by admin/)).toBeTruthy();
  // At least one Director per site.
  for(const name of ['Mohit','Rahul'])fireEvent.click(within(table).getByLabelText(`${name} Chadda for Dhoptala OC`));
- fireEvent.click(within(table).getByLabelText('Rohit for Dhoptala OC'));
+ fireEvent.click(within(table).getByLabelText('Rohit Karade for Dhoptala OC'));
  fireEvent.click(within(table).getByLabelText('Anoop for Dhoptala OC'));
  fireEvent.click(within(table).getByRole('button',{name:'Save Dhoptala OC'}));
  expect(await screen.findByText('Choose at least one Director for Dhoptala OC.')).toBeTruthy();

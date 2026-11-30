@@ -23,8 +23,8 @@ export const SITE_STAFF_DIRECTORS=[
 // separate from SITE_STAFF_DIRECTORS: they are not part of joining approvals.
 export const RECTIFICATION_OTP_DIRECTORS=[
  ...SITE_STAFF_DIRECTORS,
- {name:'Rohit',username:'rectification:7499796975',phone:'7499796975'},
- {name:'Anoop',username:'rectification:9925565281',phone:'9925565281'},
+ {name:'Rohit Karade',username:'rohitkarade',phone:'7499796975',legacyUsernames:['rectification:7499796975']},
+ {name:'Anoop',username:'anoop',phone:'9925565281',legacyUsernames:['rectification:9925565281']},
 ];
 export const siteStaffRegionalHr=code=>SITE_STAFF_REGIONAL_HR.find(item=>item.sites.includes(code))||null;
 const fixSteps=(steps,regional)=>steps.map(step=>step.label===REGIONAL_HR_LABEL

@@ -25,7 +25,8 @@ export function cleanUsernames(value) {
 export function siteRoute(saved, fallbackOfficeHr, directors) {
   if (saved) {
     const chosen = new Set((saved.directors || []).map(norm));
-    return {officeHr: (saved.office_hr || []).map(norm), directors: directors.filter(d => chosen.has(norm(d.username))), source: 'saved',
+    const selected = director => [director.username, ...(director.legacyUsernames || [])].some(username => chosen.has(norm(username)));
+    return {officeHr: (saved.office_hr || []).map(norm), directors: directors.filter(selected), source: 'saved',
       updatedBy: saved.updated_by || '', updatedAt: saved.updated_at ? new Date(saved.updated_at).toISOString() : ''};
   }
   return {officeHr: [...new Set((fallbackOfficeHr || []).map(norm).filter(Boolean))], directors: [...directors], source: 'hierarchy', updatedBy: '', updatedAt: ''};

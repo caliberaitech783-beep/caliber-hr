@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cleanUsernames, createOtpRoutes, siteRoute} from './dat-otp-routes.mjs';
 
-const DIRECTORS = [{name: 'Mohit Chadda', username: 'mohitchadda'}, {name: 'Manish Chadda', username: 'manishchadda'}, {name: 'Rahul Chadda', username: 'rahulchadda'}, {name: 'Rohit', username: 'rectification:7499796975', phone: '7499796975'}, {name: 'Anoop', username: 'rectification:9925565281', phone: '9925565281'}];
+const DIRECTORS = [{name: 'Mohit Chadda', username: 'mohitchadda'}, {name: 'Manish Chadda', username: 'manishchadda'}, {name: 'Rahul Chadda', username: 'rahulchadda'}, {name: 'Rohit Karade', username: 'rohitkarade', phone: '7499796975', legacyUsernames: ['rectification:7499796975']}, {name: 'Anoop', username: 'anoop', phone: '9925565281', legacyUsernames: ['rectification:9925565281']}];
 
 test('Office HR usernames: comma or space separated, lower case, no duplicates, Pulse characters only', () => {
   assert.deepEqual(cleanUsernames(' SanketDeshkar, damini  damini '), ['sanketdeshkar', 'damini']);
@@ -16,6 +16,7 @@ test('a saved line wins; an unsaved site uses the Hierarchy Office HR and every 
   const saved = siteRoute({office_hr: ['sanketdeshkar', 'damini'], directors: ['mohitchadda'], updated_by: 'admin', updated_at: '2026-11-29T12:00:00Z'}, ['ignored'], DIRECTORS);
   assert.deepEqual([saved.officeHr, saved.directors.map(d => d.name), saved.source], [['sanketdeshkar', 'damini'], ['Mohit Chadda'], 'saved']);
   assert.deepEqual(siteRoute({office_hr: [], directors: ['mohitchadda']}, ['ignored'], DIRECTORS).officeHr, [], 'saved with nobody: nobody, no fallback');
+  assert.deepEqual(siteRoute({office_hr: [], directors: ['rectification:7499796975', 'rectification:9925565281']}, [], DIRECTORS).directors.map(d => d.username), ['rohitkarade', 'anoop'], 'legacy phone identities resolve to the connected Pulse usernames');
 });
 
 function fake() {
