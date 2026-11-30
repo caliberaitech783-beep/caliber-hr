@@ -117,6 +117,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
         return send(200,await service.misSalaryDetails(req.headers['x-mis-sync-key']));
       }
+      // Leave and OD approved in HR Pulse, for Pulse-II's Final Attendance Roster (mis-leave-od.mjs; owner, 1 Dec 2026): its own key, read only.
+      if(path==='/api/integrations/mis/leave-od'){
+        if(!service?.misLeaveOd)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misLeaveOd(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
+      }
       // HR's locked Final Attendance is authoritative for Other Staff in Pulse-II's Final Roster.
       if(path==='/api/integrations/mis/final-attendance'){
         if(!service?.misFinalAttendance)throw problem('Service unavailable',503);

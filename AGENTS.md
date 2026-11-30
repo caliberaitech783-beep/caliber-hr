@@ -9,6 +9,31 @@ Owner, 1 December 2026: "I need the Smart Print everywhere, in every form wherev
 - Imports are unchanged: each page's own Import keeps its checks.
 - `src/smartPrint/smartPrintModel.ts` (rules, PDF, Excel), `TableSmartPrint.tsx` (dialog), `SmartPrintToolbar.tsx`, `SmartPrintEverywhere.tsx`, `src/smart-print.css`; `src/smartPrint/smartPrint.test.tsx` and `src/EmployeeMasterRegister.test.tsx` check it.
 
+# Final Attendance Roster and Salary Processing are under Payroll Management
+
+Owner, 30 November 2026: "i need final attendence roaster and salary processing should move from MIS to HR". Asked how, he chose the menu move (not a rebuild in HR Pulse, not HR Pulse's own payroll), and nobody keeps them in Pulse-II's sidebar.
+
+- Payroll Management › **Final Attendance Roster** and **Salary Processing**, after Payroll Processing. A click opens the Pulse-II page (`https://pulse-ll.cmll.in/?page=final-attendance-roster` / `salary-processing`) in a new tab, and the page shows a card with an Open link for when the browser blocks the tab. Inside Pulse-II (HR Pulse at `/hr/`) it opens `/?page=…` in the same window.
+- The pages, their data, rules, OTPs, approvals and bank files stay in Pulse-II (caliber-mis `src/final-roster.jsx`, `src/salary-processing.jsx` and their routes): the roster is built from Pulse-II's trip cards and the Directors' day locks. Pulse-II checks who may open each page; HR Pulse only shows the menu to logins with Payroll Management.
+- Pulse-II keeps `?page=` through its Pulse sign-in (`rememberReturnPage` / `returnAddress` in caliber-mis `src/mis-shared-signin.jsx`). VTC, OD and Leave Master already left Pulse-II's Masters (section below).
+- `src/PulseIIPayrollPages.tsx` holds it; `src/App.test.tsx` (payroll submenus) checks it.
+
+# VTC Module inside Leave / OD / Gatepass / VTC
+
+Owner, 30 November 2026: "i need the VTC Batch Module as rename with VTC Module and shift it ... in Leave / Od/ Gatepass also rename it as Leave/ OD/ Gatepass/ VTC". The same day Pulse-II's VTC Master, OD Master and Leave Master left its Masters menu (Caliber-MIS).
+
+- The sidebar has no VTC Batch Module any more. Employee Master › **Leave / OD / Gatepass / VTC** (was Leave / OD / Gatepass) has a **VTC Module** tab after the gate pass tabs: the VTC Batch Planner and the Employee VTC Form, as before (`src/VtcModule.tsx`, `public/vtc-batch-module.html`, `public/employee-vtc-form.html`).
+- Only the sub menu was renamed. The Pulse menu that grants the leave forms is still called "Leave / OD / Gatepass" (`server/modules.mjs`, `server/hr-staff-access.mjs`); never rename that permission. A leave-only login gets no VTC tab (`LeaveRequests` `vtc`).
+- A saved "Leave / OD / Gatepass" sub menu and an old `#VTC Batch Module` link open the new page. `src/OutDuty.test.tsx`, `src/VtcModule.test.tsx`, `src/App.test.tsx` and `src/siteHrMenus.test.tsx` check it.
+
+# Pulse-II's Final Attendance Roster reads leave and OD from HR Pulse
+
+Owner, 30 Nov 2026: VTC, leave and OD left Pulse-II's Masters menu (VTC Master, OD Master, Leave Master) and are kept in HR Pulse; 1 Dec 2026, "Yes, do it" to Pulse-II's roster reading the leave and OD approved here.
+
+- `GET /api/integrations/mis/leave-od?from=&to=`, Pulse-II's key (`MIS_SYNC_KEY`, header `X-MIS-Sync-Key`), read only, up to 31 dates. Every APPROVED leave request and OD request of a joined employee touching the dates, by employee number (CMPL / CMLL / leading zeros alike): dates, half day, leave type (its own, else its policy's), paid (Leave Types › Paid Yes / No, else blank), comp off; OD dates. A request with no employee number or broken dates is counted in `leftOut`.
+- The written reason, OD purpose, audio and attachment are never sent.
+- `HR-Pulse-Full-Project/server/mis-leave-od.mjs`; `server/mis-leave-od.test.mjs` (in the API deploy list) checks it. Pulse-II reads it in `server/routes/final-roster.mjs`.
+
 # Pulse-II's salary master builds itself from HR Pulse's masters
 
 Owner, 30 November 2026: "i need not need the excel file to generate and upload ... take the details of every employee from masters and build the salary generation form". The same day he approved sending each employee's bank, PAN, UAN and joining salary details to Pulse-II for its salary master.

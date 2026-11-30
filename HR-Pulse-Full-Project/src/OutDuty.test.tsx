@@ -12,3 +12,13 @@ it('shows OD beside leave for users without approval permission and switches rec
  fireEvent.click(screen.getByRole('button',{name:'Employee Leave Form'}));
  expect(screen.getByText('leaveRequests')).toBeTruthy();
 });
+it('holds the VTC Module as a tab of Leave / OD / Gatepass / VTC, only where asked',()=>{
+ const module={title:'Form',menu:'Employee Master',fields:[],canWrite:true};
+ const {unmount}=render(<LeaveRequests grant="test" module={module} odModule={module} actor="hr" canApprove={false} notice={()=>{}} vtc/>);
+ fireEvent.click(screen.getByRole('button',{name:'VTC Module'}));
+ expect(screen.getByTitle('VTC Module')).toHaveAttribute('src','./vtc-batch-module.html');
+ expect(screen.queryByText('leaveRequests')).toBeNull();
+ unmount();
+ render(<LeaveRequests grant="test" module={module} odModule={module} actor="hr" canApprove={false} notice={()=>{}}/>);
+ expect(screen.queryByRole('button',{name:'VTC Module'})).toBeNull();
+});

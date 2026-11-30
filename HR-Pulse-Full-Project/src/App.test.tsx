@@ -114,7 +114,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  await screen.findByRole('button',{name:'Attendance Management'});
  const sidebar=screen.getByRole('complementary');
  const smartSearch=within(sidebar).getByLabelText('Smart search navigation');
- expect(within(sidebar).getByRole('button',{name:'VTC Batch Module'})).toBeTruthy();
+ expect(within(sidebar).queryByRole('button',{name:'VTC Batch Module'})).toBeNull();
  /* The top bar's search button opens its own search box under it: menus and sub menus, opened from the list. */
  const searchButton=screen.getByRole('button',{name:'Search menus'});
  expect(searchButton).toHaveAttribute('aria-expanded','false');
@@ -153,7 +153,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  expect(document.querySelector('.day-scene')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Notifications'}));
  expect(await screen.findByText('No new notifications.')).toBeTruthy();
- expect(within(sidebar).getByRole('button',{name:'Leave / OD / Gatepass'})).toBeTruthy();
+ expect(within(sidebar).getByRole('button',{name:'Leave / OD / Gatepass / VTC'})).toBeTruthy();
  fireEvent.click(within(sidebar).getByRole('button',{name:'Attendance Management'}));
  expect(screen.getByRole('heading',{name:'Attendance Management'})).toBeTruthy();
  const attendanceMenu=within(sidebar).getByLabelText('Attendance Management submenus');
@@ -175,6 +175,18 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
   fireEvent.click(screen.getByRole('button',{name}));
   expect(screen.getByRole('heading',{name})).toBeTruthy();
  }
+ /* Owner, 30 Nov 2026: Final Attendance Roster and Salary Processing moved from MIS to HR. They run in Pulse-II and open
+    from here: straight from the click, and from the card's link when the browser blocks the new tab. */
+ const opened=vi.spyOn(window,'open').mockReturnValue(null);
+ for(const [name,slug] of [['Final Attendance Roster','final-attendance-roster'],['Salary Processing','salary-processing']]){
+  fireEvent.click(within(sidebar).getByRole('button',{name}));
+  expect(opened).toHaveBeenLastCalledWith(`https://pulse-ll.cmll.in/?page=${slug}`,'_blank','noopener');
+  expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
+  const link=screen.getByRole('link',{name:`Open ${name}`});
+  expect(link).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
+  expect(link).toHaveAttribute('target','_blank');
+ }
+ expect(opened).toHaveBeenCalledTimes(2);
  fireEvent.click(screen.getByRole('button',{name:'Asset Management'}));
  expect(screen.getByRole('heading',{name:'Asset Management',level:1})).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Calendar'}));

@@ -22,6 +22,7 @@ import {createTripBatchBot} from './trip-batch-bot.mjs';
 import {createMisTripCardDays} from './mis-trip-card-days.mjs';
 import {createMisBiometricPunches} from './mis-biometric-punches.mjs';
 import {createMisSalaryDetails} from './mis-salary-details.mjs';
+import {createMisLeaveOd} from './mis-leave-od.mjs';
 import {createReportingManagers} from './reporting-managers.mjs';
 import {createTransferOptions} from './transfer-options.mjs';
 import {validateTrialJoining} from './trial-joining.mjs';
@@ -277,6 +278,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     ...createMisTripCardDays(pool),
     ...createMisBiometricPunches(pool),
     ...createMisSalaryDetails(pool),
+    ...createMisLeaveOd(pool),
     ...createReportingManagers(pool),
     ...createTransferOptions(pool),
     async config(profile) { const scoped=assignedSites(profile)!==null;
