@@ -483,14 +483,16 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
     }
     if (route === 'dat/final' && method === 'GET') {
       const from = params.get('from'), to = params.get('to'); range(from, to);
-      const site = await findSite(pool, params.get('site')), dates = datesOf(from, to);
+      const site = await findSite(pool, params.get('site')), selectedDates = datesOf(from, to);
       const locks = await readLocks(pool, site, from, to), locked = new Set(locks.map(l => l.day));
+      const manual = await readManual(pool, site, from, to), covered = new Set(manual.map(m => m.day));
+      // An unlocked day without a manual mark is pending, not absent. Older locked days remain exactly as locked.
+      const dates = selectedDates.filter(d => covered.has(d) || locked.has(d)), manualMissing = selectedDates.filter(d => !covered.has(d) && !locked.has(d));
       const byKey = new Map();
       const person = p => { let row = byKey.get(p.key); if (!row) { row = {key: p.key, code: p.code, name: p.name, designation: p.designation, department: p.department, cells: new Map()}; byKey.set(p.key, row); } return row; };
       if (locked.size < dates.length) {
-        const manual = await readManual(pool, site, from, to);
         for (const p of build(await readSources(site, from, to, manual), manual, await readEdits(pool, site, from, to), locks))
-          for (const d of p.days) if (!locked.has(d.date)) person(p).cells.set(d.date, {code: finalReportCode(d.final), bio: d.bio, manual: d.manual, minutes: d.minutes, remark: d.remark});
+          for (const d of p.days) if (!locked.has(d.date) && covered.has(d.date)) person(p).cells.set(d.date, {code: finalReportCode(d.final), bio: d.bio, manual: d.manual, minutes: d.minutes, remark: d.remark});
       }
       if (locked.size) for (const r of (await pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark
         FROM hr_dat_final WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows)
@@ -500,7 +502,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         const days = dates.map(date => ({date, ...(cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''})}));
         return {...p, days, totals: finalTotals(days.map(d => d.code))};
       }).sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
-      return {site: site.name, from, to, dates, locks, people};
+      return {site: site.name, from, to, dates, manualMissing, locks, people};
     }
     fail('Not found', 404);
   };

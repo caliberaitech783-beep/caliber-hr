@@ -23,7 +23,7 @@ type LockLine={day:string;by:string;at:string};
 export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];approval?:Approval};
 type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string};
 type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;od:number;ph:number;wo:number;absent:number;check:number}};
-export type FinalData={site:string;from:string;to:string;dates:string[];locks:LockLine[];people:FinalPerson[]};
+export type FinalData={site:string;from:string;to:string;dates:string[];manualMissing:string[];locks:LockLine[];people:FinalPerson[]};
 
 const MAX_DAYS=31,PAGE=300;
 const show=(day:string)=>day.split('-').reverse().join('-');
@@ -187,7 +187,9 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
   {problem&&<p className="error" role="alert">{problem}</p>}
   {ready&&!data&&!problem&&<p className="roster-hint">Reading the final report…</p>}
   {data&&<>
-   {open===0?<p className="attendance-success" role="status">Locked: {show(from)} → {show(to)}, by {data.locks[0].by} · {when(data.locks[0].at)}</p>
+   {data.manualMissing?.length>0&&<p className="roster-warn" role="status"><TriangleAlert/>{n(data.manualMissing.length)} selected day{data.manualMissing.length===1?' is':'s are'} not in the uploaded manual attendance and {data.manualMissing.length===1?'is':'are'} excluded from this Final Report and its totals: {data.manualMissing.slice(0,8).map(show).join(', ')}{data.manualMissing.length>8?` and ${n(data.manualMissing.length-8)} more`:''}.</p>}
+   {data.dates.length===0?<p className="roster-warn" role="status"><TriangleAlert/>No selected date is covered by the uploaded manual attendance yet.</p>
+    :open===0?<p className="attendance-success" role="status">Locked covered dates: {show(data.dates[0])} → {show(data.dates[data.dates.length-1])}, by {data.locks[0].by} · {when(data.locks[0].at)}</p>
     :<p className="roster-warn" role="status"><TriangleAlert/>{locked.size?`${open} of ${data.dates.length} days are`:'These days are'} not locked yet: shown as they stand now, and can still change until “Lock attendance” in Rectification.</p>}
    <div className="attendance-table"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
     <thead><tr><th>Sr. No.</th><th className="dat-fixed">Employee</th>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label])=><th key={label}>{label}</th>)}</tr></thead>

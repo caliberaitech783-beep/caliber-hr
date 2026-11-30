@@ -202,6 +202,16 @@ test('five wrong OTPs close the request', async () => {
   assert.equal(db.s.edits.length, 0);
 });
 
+test('Final Report excludes unlocked dates missing from the manual sheet and from totals', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent);
+  db.s.manual = db.s.manual.filter(r => r.day === D[0]);
+  const out = await api({actor: 'hr', name: 'HR'}, 'dat/final', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  assert.deepEqual(out.dates, [D[0]]);
+  assert.deepEqual(out.manualMissing, [D[1]]);
+  assert.equal(out.people.every(p => p.days.length === 1), true);
+  assert.equal(out.people.find(p => p.code === 'CMPL1207').totals.present, 0, 'the present second day is excluded from totals with its missing manual mark');
+});
+
 test('the site route of Approval Master > Rectification OTP decides who asks and which Directors may get the OTP', async () => {
   const db = fakeDb(), sent = {messages: [], audit: []};
   const api = rect(db, sent, {otpRoute: async () => ({officeHr: ['sanketdeshkar'], directors: [{name: 'Manish Chadda', username: 'manishchadda'}]})});

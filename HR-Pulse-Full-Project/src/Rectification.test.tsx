@@ -33,7 +33,7 @@ function server({officeHr=true,list=people,startLocked=false}:{officeHr?:boolean
   if(url.includes('dat/rectification?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],locks,manualMissing:[],manual:uploaded?{fileName:'manual.xlsx',uploadedBy:'hr',uploadedAt:'2026-11-29T04:00:00Z'}:null,
    approval:{canRequest:officeHr,officeHr:['damini'],directors:DIRECTORS,pending,unlockPending},
    people:uploaded?list.map(p=>({...p,days:p.days.map(d=>({...d,locked,...(corrected&&p.key==='1002'?{kind:'corrected',remark:'Out not pressed',final:'P*'}:{})}))})):[]});
-  if(url.includes('dat/final?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],locks,people:[
+  if(url.includes('dat/final?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],manualMissing:[],locks,people:[
    {key:'1002',code:'E1002',name:'Employee B',designation:'Supervisor',department:'',days:[{date:D,code:'P*',bio:'MP',manual:'P',minutes:0,remark:'Out not pressed'}],totals:{present:1,leave:0,od:0,ph:0,wo:0,absent:0,check:0}},
    {key:'1003',code:'E1003',name:'Employee C',designation:'Store keeper',department:'',days:[{date:D,code:'MP',bio:'MP',manual:'A',minutes:0,remark:''}],totals:{present:0,leave:0,od:0,ph:0,wo:0,absent:1,check:0}}]});
   return Response.json({});
@@ -112,7 +112,7 @@ it("uploads the manual Excel, shows the mismatches, changes the missing punch on
  expect(within(report).queryByText('P*')).toBeNull();
  expect(within(report).queryByText('MP')).toBeNull();
  expect(within(report).queryByText('DO / HM')).toBeNull();
- expect(screen.getByText(/^Locked: /)).toBeTruthy();
+ expect(screen.getByText(/^Locked covered dates: /)).toBeTruthy();
  fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:'Employee C'}});
  expect(within(report).getAllByRole('row').slice(1).map(row=>within(row).getAllByRole('cell')[0].textContent)).toEqual(['1']);
  expect(within(report).queryByText('Employee B')).toBeNull();
