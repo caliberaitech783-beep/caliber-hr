@@ -8,7 +8,7 @@
 //  - bank name, account no. and IFSC from the joined employee's joining record, else from the one Employee Master line of
 //    the number (its Bank Details import);
 //  - PAN and UAN from the joining record;
-//  - scheme, skill category, fixed monthly salary and PT state from the joining record's salary fields.
+//  - Employee Master salary fields, with joining salary and master skill category as fallbacks.
 // A number two Employee Master lines hold with different bank details is left out of the bank (counted in `ambiguous`):
 // Pulse-II would otherwise pay one person into another's account. Values that are not valid are left blank.
 import {keyMatches} from './attendance.mjs';
@@ -19,6 +19,12 @@ const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status
 const text=value=>String(value??'').trim();
 // The joining form's Skill Category holds the HPC daily rate of the category (src/salaryCalc.ts SKILL_CATEGORIES).
 const SKILL_BY_RATE=Object.freeze({1341:'A',1375:'B',1409:'C',1443:'D'});
+const schemeCode=value=>{
+ const key=text(value).toUpperCase().replace(/[^A-Z]/g,'');
+ if(key==='HPC'||key==='HPCRATE')return 'HPC';
+ return ['NON','NONHPC','FIX','FIXED','FIXEDSALARY','NONHPCFIXEDSALARY'].includes(key)?'FIX':'';
+};
+const skillCode=value=>/^[A-D]$/i.test(text(value))?text(value).toUpperCase():categorySkill(value)||SKILL_BY_RATE[Number(text(value).replace(/[^0-9.]/g,''))]||'';
 const PT_STATES=Object.freeze(['Madhya Pradesh','Maharashtra']);
 
 export function cleanBank({bankName,accountNo,ifsc}={}){
@@ -29,20 +35,45 @@ export function cleanBank({bankName,accountNo,ifsc}={}){
 /** The salary fields of a joining record's officeData, as Pulse-II's salary master names them; blank when not usable. */
 export function joiningSalary(office={}){
  const get=key=>text(office?.[key]);
- const type=get('Salary Type').toUpperCase(),scheme=type==='HPC'?'HPC':type==='NON'?'FIX':'';
- const raw=get('Skill Category'),skill=/^[A-D]$/i.test(raw)?raw.toUpperCase():SKILL_BY_RATE[Number(raw.replace(/[^0-9.]/g,''))]||'';
+ const scheme=schemeCode(get('Salary Type'));
+ const skill=skillCode(get('Skill Category'));
  const gross=Number(get('Monthly Gross Salary').replace(/[^0-9.]/g,''))||0;
  const pan=get('PAN No.').toUpperCase().replace(/\s+/g,''),uan=(get('UAN')||get('UAN No.')).replace(/\D/g,'');
  return {scheme,skill,fixedSalary:scheme==='FIX'&&gross>0?Math.round(gross):0,ptState:PT_STATES.includes(get('PT State'))?get('PT State'):'',
   pan:/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)?pan:'',uan:uan.length===12?uan:''};
 }
+function registerSalary(row){
+ const values=new Map();
+ for(const source of Array.isArray(row.sources)?row.sources:[]){
+  for(const pair of Array.isArray(source?.fields)?source.fields:[]){
+   if(!Array.isArray(pair)||!text(pair[1]))continue;
+   const key=text(pair[0]).toUpperCase().replace(/[^A-Z0-9]/g,'');
+   if(!values.has(key))values.set(key,new Set());
+   values.get(key).add(text(pair[1]));
+  }
+ }
+ const read=(...keys)=>{
+  const candidates=new Set(keys.flatMap(key=>[...(values.get(key)||[])]));
+  return candidates.size===1?[...candidates][0]:'';
+ };
+ const scheme=schemeCode(row.salary_scheme||read('SALARYSCHEME','SALARYSCHEMENAME','SALARYTYPE'));
+ const skill=skillCode(row.salary_skill||read('SKILL','SKILLLEVEL','SKILLTYPE','SKILLCATEGORY','SKILLS'));
+ const amount=Number(text(row.fixed_salary||read('FIXEDSALARY','NONHPCFIXEDSALARY','MONTHLYGROSSSALARY')).replace(/[,₹\s]/g,''));
+ return {scheme,skill,fixedSalary:scheme!=='HPC'&&amount>0&&amount<=10000000?Math.round(amount):0};
+}
 /** registerRows: [{employee_id,bank_name,account_no,ifsc}]; joinedRows: [{code,office}]. Returns {people,ambiguous}. */
 export function salaryDetails(registerRows,joinedRows){
  const people=new Map(),bankByNumber=new Map(),ambiguous=new Set();
  const line=number=>{let one=people.get(number);if(!one){one={number,bankName:'',accountNo:'',ifsc:'',pan:'',uan:'',scheme:'',skill:'',fixedSalary:0,ptState:''};people.set(number,one);}return one;};
- const skillByNumber=new Map(),twoSkills=new Set();
+ const skillByNumber=new Map(),twoSkills=new Set(),registerPay=new Map(),conflictingPay=new Set();
  for(const row of registerRows){
   const number=employeeNumber(row.employee_id);if(!number)continue;
+  const pay=registerSalary(row);
+  if(pay.scheme||pay.skill||pay.fixedSalary){
+   const previous=registerPay.get(number)||{};
+   if(Object.keys(pay).some(key=>previous[key]&&pay[key]&&previous[key]!==pay[key]))conflictingPay.add(number);
+   registerPay.set(number,{...previous,...Object.fromEntries(Object.entries(pay).filter(([,value])=>value))});
+  }
   const skill=categorySkill(row.category);
   if(skill){const held=skillByNumber.get(number);if(held&&held!==skill)twoSkills.add(number);else skillByNumber.set(number,skill);}
   const bank=cleanBank({bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc});
@@ -63,7 +94,14 @@ export function salaryDetails(registerRows,joinedRows){
   if(salary.scheme&&salary.skill){one.fixedSalary=salary.fixedSalary;delete one.skillFrom;}
   for(const [key,value] of Object.entries(salary))if(value)one[key]=value;
  }
- const out=[...people.values()].filter(p=>p.accountNo||p.pan||p.uan||p.scheme||p.skill);
+ for(const [number,pay] of registerPay){
+  if(conflictingPay.has(number))continue;
+  const one=line(number);
+  if(pay.scheme&&pay.scheme!==one.scheme)one.fixedSalary=0;
+  Object.assign(one,pay);
+  if(pay.skill)delete one.skillFrom;
+ }
+ const out=[...people.values()].filter(p=>p.accountNo||p.pan||p.uan||p.scheme||p.skill||p.fixedSalary);
  return {people:out.sort((a,b)=>Number(a.number)-Number(b.number)),ambiguous:ambiguous.size,twoSkills:twoSkills.size};
 }
 // Employee Master Category → HPC skill category. Values seen on 30 Nov 2026: SKILLED, SEMI SKILLED, UN SKILLED, UNSKILLED,
