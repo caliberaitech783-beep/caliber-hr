@@ -111,6 +111,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
         return send(200,await service.misBiometricPunches(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
       }
+      // Pulse-II's salary master builds itself from these details (mis-salary-details.mjs; owner, 30 Nov 2026): its own key, read only.
+      if(path==='/api/integrations/mis/salary-details'){
+        if(!service?.misSalaryDetails)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misSalaryDetails(req.headers['x-mis-sync-key']));
+      }
       // HR's locked Final Attendance is authoritative for Other Staff in Pulse-II's Final Roster.
       if(path==='/api/integrations/mis/final-attendance'){
         if(!service?.misFinalAttendance)throw problem('Service unavailable',503);

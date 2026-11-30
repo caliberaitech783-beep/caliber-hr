@@ -1,3 +1,12 @@
+# Pulse-II's salary master builds itself from HR Pulse's masters
+
+Owner, 30 November 2026: "i need not need the excel file to generate and upload ... take the details of every employee from masters and build the salary generation form". The same day he approved sending each employee's bank, PAN, UAN and joining salary details to Pulse-II for its salary master.
+
+- `GET /api/integrations/mis/salary-details`, Pulse-II's key (`MIS_SYNC_KEY`, header `X-MIS-Sync-Key`), read only. One line per employee number (CMPL / CMLL / leading zeros alike): bank name, account no. and IFSC from the joining record, else from the one Employee Master line of the number (Bank Details import); PAN, UAN, scheme (Salary Type HPC → HPC, NON → FIX), skill category (the form stores the HPC rate: 1341 A, 1375 B, 1409 C, 1443 D), fixed monthly salary (Monthly Gross, Non-HPC only) and PT state (Madhya Pradesh / Maharashtra only) from the joining record.
+- A number two Employee Master lines hold with different accounts gets no bank (counted in `ambiguous`), so nobody is paid into another person's account. Invalid account, IFSC, PAN or UAN values are left blank. Standard (office) salary types are not sent: Pulse-II has no such scheme.
+- Count on 30 Nov 2026: 32 joining records (11 with a salary type), so scheme and category come mostly from Pulse-II's Designation Salary Rule; bank details reach about 90% of Employee Master lines.
+- `HR-Pulse-Full-Project/server/mis-salary-details.mjs`; `server/mis-salary-details.test.mjs` (in the API deploy list) checks it. Pulse-II reads it in `server/routes/salary.mjs`.
+
 # Payslip: MNC layout with the day-wise attendance strip
 
 Owner, 29 November 2026: "i need this attendance to be adjusted in Payslip".
@@ -217,7 +226,7 @@ Set by the owner on 23 November 2026: "Pulse HR is now the final authority for e
 
 - Every change of a register line or of a joined employee (Active, Approved or Inactive) gets a running number in `hr_employee_changes`. Two database triggers write it (`HR-Pulse-Full-Project/server/employee-changes-schema.sql`), so no screen, import or later code can change an employee without a line. A trigger never blocks HR's own save, and HR Pulse starts even when the list cannot be made.
 - Pulse-II asks `GET /api/integrations/mis/employee-changes?after=N` (its own key, read only) and gets the numbers that changed, the highest number read, and every line those people have now; no line left means the person was removed. The people changed in the last ten minutes are given again, because a change saved late can carry an earlier number.
-- The copy carries work details only: Employee ID, name, region, site, department, designation, category, status, reporting to, contact, leaving date and working hours. Aadhaar, bank, salary and documents are never sent.
+- The copy carries work details only: Employee ID, name, region, site, department, designation, category, status, reporting to, contact, leaving date and working hours. Aadhaar, bank, salary and documents are never sent in this copy. The one exception is the salary details feed below, for Pulse-II's salary master only.
 - A joining form replaces the register line of the same number only when it is the same person; a form on somebody else's number is sent beside that line, and Pulse-II then changes nobody.
 - `server/mis-employee-sync.mjs` holds the feed; `server/mis-employee-sync.test.mjs` checks it. Do not change an employee by a path that the two triggers do not see (another table), and do not drop `hr_employee_changes`.
 

@@ -1,0 +1,76 @@
+// Pulse-II's salary master builds itself from HR Pulse's masters (owner, 30 Nov 2026: "i need not need the excel file to
+// generate and upload ... take the details of every employee from masters and build the salary generation form").
+// The owner approved the same day sending each employee's bank, PAN, UAN and joining-form salary details to Pulse-II's
+// salary master. That is an exception to the Employee Master copy (mis-employee-sync.mjs), which still carries work
+// details only. Read only, with Pulse-II's key (MIS_SYNC_KEY, header X-MIS-Sync-Key).
+//
+// One line per employee number (CMPL123 = CMLL123 = 123):
+//  - bank name, account no. and IFSC from the joined employee's joining record, else from the one Employee Master line of
+//    the number (its Bank Details import);
+//  - PAN and UAN from the joining record;
+//  - scheme, skill category, fixed monthly salary and PT state from the joining record's salary fields.
+// A number two Employee Master lines hold with different bank details is left out of the bank (counted in `ambiguous`):
+// Pulse-II would otherwise pay one person into another's account. Values that are not valid are left blank.
+import {keyMatches} from './attendance.mjs';
+import {employeeNumber} from './employee-number.mjs';
+import {isEmployeeEntry} from './employee-master-register.mjs';
+
+const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
+const text=value=>String(value??'').trim();
+// The joining form's Skill Category holds the HPC daily rate of the category (src/salaryCalc.ts SKILL_CATEGORIES).
+const SKILL_BY_RATE=Object.freeze({1341:'A',1375:'B',1409:'C',1443:'D'});
+const PT_STATES=Object.freeze(['Madhya Pradesh','Maharashtra']);
+
+export function cleanBank({bankName,accountNo,ifsc}={}){
+ const account=text(accountNo).replace(/[\s']/g,''),code=text(ifsc).toUpperCase().replace(/\s+/g,'');
+ if(!/^[0-9A-Z]{6,20}$/i.test(account)||!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code))return null;
+ return {bankName:text(bankName).slice(0,80),accountNo:account,ifsc:code};
+}
+/** The salary fields of a joining record's officeData, as Pulse-II's salary master names them; blank when not usable. */
+export function joiningSalary(office={}){
+ const get=key=>text(office?.[key]);
+ const type=get('Salary Type').toUpperCase(),scheme=type==='HPC'?'HPC':type==='NON'?'FIX':'';
+ const raw=get('Skill Category'),skill=/^[A-D]$/i.test(raw)?raw.toUpperCase():SKILL_BY_RATE[Number(raw.replace(/[^0-9.]/g,''))]||'';
+ const gross=Number(get('Monthly Gross Salary').replace(/[^0-9.]/g,''))||0;
+ const pan=get('PAN No.').toUpperCase().replace(/\s+/g,''),uan=(get('UAN')||get('UAN No.')).replace(/\D/g,'');
+ return {scheme,skill,fixedSalary:scheme==='FIX'&&gross>0?Math.round(gross):0,ptState:PT_STATES.includes(get('PT State'))?get('PT State'):'',
+  pan:/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)?pan:'',uan:uan.length===12?uan:''};
+}
+/** registerRows: [{employee_id,bank_name,account_no,ifsc}]; joinedRows: [{code,office}]. Returns {people,ambiguous}. */
+export function salaryDetails(registerRows,joinedRows){
+ const people=new Map(),bankByNumber=new Map(),ambiguous=new Set();
+ const line=number=>{let one=people.get(number);if(!one){one={number,bankName:'',accountNo:'',ifsc:'',pan:'',uan:'',scheme:'',skill:'',fixedSalary:0,ptState:''};people.set(number,one);}return one;};
+ for(const row of registerRows){
+  const number=employeeNumber(row.employee_id),bank=cleanBank({bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc});
+  if(!number||!bank)continue;
+  const seen=bankByNumber.get(number);
+  if(seen&&(seen.accountNo!==bank.accountNo||seen.ifsc!==bank.ifsc))ambiguous.add(number);
+  else bankByNumber.set(number,bank);
+ }
+ for(const [number,bank] of bankByNumber)if(!ambiguous.has(number))Object.assign(line(number),bank);
+ for(const row of joinedRows){
+  const number=employeeNumber(row.code);if(!number)continue;
+  const office=row.office||{},bank=cleanBank({bankName:office['Bank Name'],accountNo:text(office['New Account No'])||office['Bank Account No'],ifsc:office['IFSC Code']});
+  const salary=joiningSalary(office),one=line(number);
+  if(bank){Object.assign(one,bank);ambiguous.delete(number);}
+  for(const [key,value] of Object.entries(salary))if(value)one[key]=value;
+ }
+ const out=[...people.values()].filter(p=>p.accountNo||p.pan||p.uan||p.scheme||p.skill);
+ return {people:out.sort((a,b)=>Number(a.number)-Number(b.number)),ambiguous:ambiguous.size};
+}
+
+const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc
+ FROM hr_employee_master_register WHERE ${isEmployeeEntry} AND coalesce(data->>'accountNo','')<>''`;
+const JOINED_SQL=`SELECT code,coalesce(data->'officeData','{}'::jsonb) AS office FROM hr_records
+ WHERE kind='employees' AND status IN ('ACTIVE','APPROVED','INACTIVE')`;
+
+export function createMisSalaryDetails(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
+ return {
+  async misSalaryDetails(key){
+   if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
+   if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
+   const [register,joined]=await Promise.all([pool.query(REGISTER_SQL),pool.query(JOINED_SQL)]);
+   return {generatedAt:new Date().toISOString(),...salaryDetails(register.rows,joined.rows)};
+  },
+ };
+}
