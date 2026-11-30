@@ -28,7 +28,7 @@ it('shows a PM only the approval menus, even with Employee Master assigned and a
  const top=within(nav).getAllByRole('button').filter(b=>b.getAttribute('title')).map(b=>b.getAttribute('title'));
  expect(top).toEqual(['Approval Management']);
  expect(within(nav).getAllByRole('button').filter(b=>!b.getAttribute('title')).map(b=>b.textContent)).toEqual(['Trial Approvals','Employee Verify','Transfer Approvals','All Approvals']);
- for(const hidden of ['Employee Master','Dashboard','Payroll Management','Approval Master','Employee Management','Leave / OD / Gatepass'])expect(within(nav).queryByRole('button',{name:hidden})).toBeNull();
+ for(const hidden of ['Employee Master','Dashboard','Payroll Management','Approval Master','Employee Management','Leave / OD / Gatepass','Leave / OD / Gatepass / VTC','VTC Module'])expect(within(nav).queryByRole('button',{name:hidden})).toBeNull();
  expect(screen.queryByText('Add Temp. Employee')).toBeNull();
  fireEvent.click(within(nav).getByRole('button',{name:'Employee Verify'}));
  expect(await screen.findByRole('heading',{name:'Employee Verify'})).toBeTruthy();

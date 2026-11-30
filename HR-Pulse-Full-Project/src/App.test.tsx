@@ -114,7 +114,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  await screen.findByRole('button',{name:'Attendance Management'});
  const sidebar=screen.getByRole('complementary');
  const smartSearch=within(sidebar).getByLabelText('Smart search navigation');
- expect(within(sidebar).getByRole('button',{name:'VTC Batch Module'})).toBeTruthy();
+ expect(within(sidebar).queryByRole('button',{name:'VTC Batch Module'})).toBeNull();
  /* The top bar's search button opens its own search box under it: menus and sub menus, opened from the list. */
  const searchButton=screen.getByRole('button',{name:'Search menus'});
  expect(searchButton).toHaveAttribute('aria-expanded','false');
@@ -153,7 +153,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  expect(document.querySelector('.day-scene')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Notifications'}));
  expect(await screen.findByText('No new notifications.')).toBeTruthy();
- expect(within(sidebar).getByRole('button',{name:'Leave / OD / Gatepass'})).toBeTruthy();
+ expect(within(sidebar).getByRole('button',{name:'Leave / OD / Gatepass / VTC'})).toBeTruthy();
  fireEvent.click(within(sidebar).getByRole('button',{name:'Attendance Management'}));
  expect(screen.getByRole('heading',{name:'Attendance Management'})).toBeTruthy();
  const attendanceMenu=within(sidebar).getByLabelText('Attendance Management submenus');

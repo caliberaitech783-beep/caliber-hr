@@ -1,3 +1,11 @@
+# VTC Module inside Leave / OD / Gatepass / VTC
+
+Owner, 30 November 2026: "i need the VTC Batch Module as rename with VTC Module and shift it ... in Leave / Od/ Gatepass also rename it as Leave/ OD/ Gatepass/ VTC". The same day Pulse-II's VTC Master, OD Master and Leave Master left its Masters menu (Caliber-MIS).
+
+- The sidebar has no VTC Batch Module any more. Employee Master › **Leave / OD / Gatepass / VTC** (was Leave / OD / Gatepass) has a **VTC Module** tab after the gate pass tabs: the VTC Batch Planner and the Employee VTC Form, as before (`src/VtcModule.tsx`, `public/vtc-batch-module.html`, `public/employee-vtc-form.html`).
+- Only the sub menu was renamed. The Pulse menu that grants the leave forms is still called "Leave / OD / Gatepass" (`server/modules.mjs`, `server/hr-staff-access.mjs`); never rename that permission. A leave-only login gets no VTC tab (`LeaveRequests` `vtc`).
+- A saved "Leave / OD / Gatepass" sub menu and an old `#VTC Batch Module` link open the new page. `src/OutDuty.test.tsx`, `src/VtcModule.test.tsx`, `src/App.test.tsx` and `src/siteHrMenus.test.tsx` check it.
+
 # Pulse-II's salary master builds itself from HR Pulse's masters
 
 Owner, 30 November 2026: "i need not need the excel file to generate and upload ... take the details of every employee from masters and build the salary generation form". The same day he approved sending each employee's bank, PAN, UAN and joining salary details to Pulse-II for its salary master.
