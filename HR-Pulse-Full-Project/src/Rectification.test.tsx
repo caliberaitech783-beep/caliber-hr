@@ -72,8 +72,11 @@ it('uploads the manual Excel, shows the mismatches, edits only the missing punch
  // Final Report keeps the site and dates.
  rerender(<Rectification grant={grant} view="final"/>);
  const report=await screen.findByRole('table',{name:'Final report'});
- expect(within(report).getByText('P*').className).toContain('rect-fixed');
- expect(within(report).getByText('MP').className).toContain('rect-orange');
+ expect(within(report).getByText('P').className).toContain('rect-plain');
+ expect(within(report).getByText('A').className).toContain('rect-red');
+ expect(within(report).queryByText('P*')).toBeNull();
+ expect(within(report).queryByText('MP')).toBeNull();
+ expect(within(report).queryByText('DO / HM')).toBeNull();
  expect(screen.getByText(/^Locked: /)).toBeTruthy();
 });
 

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, cleanManual, compareDay, finalCode, finalTotals, manualKind} from './dat-rectification.mjs';
+import {buildRectification, cleanManual, compareDay, finalCode, finalReportCode, finalTotals, manualKind} from './dat-rectification.mjs';
 
 test('only a missing punch with a manual P can be edited', () => {
   assert.deepEqual(compareDay({status: 'P', punches: 2, mark: 'P'}), {kind: 'ok', remark: '', final: 'P'});
@@ -21,7 +21,8 @@ test('only a missing punch with a manual P can be edited', () => {
 
 test('final code: leave, OD and holiday fill a day biometric does not show as worked', () => {
   assert.deepEqual([['A', 'L'], ['A', 'H'], ['MP', 'OD'], ['P', 'H'], ['P*', 'L'], ['A', '']].map(([c, k]) => finalCode(c, k)), ['L', 'PH', 'OD', 'P', 'P*', 'A']);
-  assert.deepEqual(finalTotals(['P', 'P*', 'HD', 'MP', 'A', 'L', 'OD', 'PH', 'DO', '']), {present: 2.5, leave: 1, od: 1, ph: 1, wo: 0, absent: 2.5, check: 1});
+  assert.deepEqual(['P', 'P*', 'HD', 'MP', 'A', 'DO', 'HM', 'L', 'OD', 'PH', 'WO', ''].map(finalReportCode), ['P', 'P', 'HD', 'A', 'A', 'A', 'A', 'L', 'OD', 'PH', 'WO', '']);
+  assert.deepEqual(finalTotals(['P', 'P*', 'HD', 'MP', 'A', 'L', 'OD', 'PH', 'DO', 'HM', '']), {present: 2.5, leave: 1, od: 1, ph: 1, wo: 0, absent: 4.5, check: 0});
 });
 
 const day = (date, status, punches = 0) => ({date, status, tone: '', minutes: 0, calc: [], punches: Array.from({length: punches}, () => ({time: '09:00 AM', kind: 'In'}))});
