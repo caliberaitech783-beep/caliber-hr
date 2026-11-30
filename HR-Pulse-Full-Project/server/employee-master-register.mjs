@@ -1,5 +1,6 @@
 import {employeeRegisterPage} from './employee-register-page.mjs';
 import {displaySalaryClassification} from './salary-classification.mjs';
+import {payrollClassification} from './payroll-classification.mjs';
 import { randomUUID } from 'node:crypto';
 import { grantedMenus } from './modules.mjs';
 import { siteIds } from './scope.mjs';
@@ -202,9 +203,9 @@ export const registerLines = (withJoined,compact=false) => `WITH imported AS ${c
   UNION ALL
   SELECT e.id,s.id,COALESCE(s.name,''),COALESCE(s.code,''),e.name,${joinedData},'joining' ${joinedFrom} AND ${notOnRegister}`:''})`;
 
-export function createEmployeeMasterRegister(pool) {
+export function createEmployeeMasterRegister(pool, {readPayrollClassification=payrollClassification}={}) {
   return {
-    async employeeMasterRegister(profile, params) {
+    async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
       const page = Math.max(1, Math.min(10000, parseInt(params.get('page') || '1', 10) || 1));
       const search = (params.get('search') || '').trim().slice(0, 150);
@@ -234,11 +235,31 @@ export function createEmployeeMasterRegister(pool) {
       for (const row of [...sites.rows].sort((a,b)=>String(b.source).localeCompare(String(a.source)))) {
         if (!siteList.has(row.site_code)) siteList.set(row.site_code,{code:row.site_code,label:siteLabel(row)});
       }
+      const rows = formatRows(listing).map((row,index)=>{
+        const {data,joining_pay}=listing.rows[index];
+        return {...row,...employeeSourceFields(data,joining_pay)};
+      });
+      if (grant) {
+        const missingBySite = new Map();
+        for (const row of rows) {
+          const number=employeeNumber(row.employeeId);
+          if (!row.site||!number||(row.salaryScheme&&row.skill)) continue;
+          if (!missingBySite.has(row.site)) missingBySite.set(row.site,[]);
+          missingBySite.get(row.site).push({row,number});
+        }
+        await Promise.all(Array.from(missingBySite,async ([site,entries])=>{
+          const payroll=await readPayrollClassification(grant,site,[...new Set(entries.map(entry=>entry.number))]);
+          for (const {row,number} of entries) {
+            const saved=payroll.get(number);
+            if (!saved) continue;
+            const actual=displaySalaryClassification(saved.scheme==='FIX'?'Non-HPC (Fixed Salary)':saved.scheme,saved.skill);
+            row.salaryScheme ||= actual.salaryScheme;
+            row.skill ||= actual.skill;
+          }
+        }));
+      }
       return {
-        rows:formatRows(listing).map((row,index)=>{
-          const {data,joining_pay}=listing.rows[index];
-          return {...row,...employeeSourceFields(data,joining_pay)};
-        }),
+        rows,
         sourceColumns:employeeSourceColumns(labels),
         total:Number(count.rows[0].total), page, pageSize,
         sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null};

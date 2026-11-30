@@ -186,7 +186,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(employeeDocuments&&['GET','POST'].includes(req.method))result=await service.employeeDocuments(profile,url.searchParams,req.method==='POST'?await body(req):undefined);
       else if(employeeMasterRegister&&req.method==='GET')result=employeeMasterRegister[1]
         ?await service.employeeMasterRegisterDetails(profile,employeeMasterRegister[1],url.searchParams.get('edit')==='1')
-        :await service.employeeMasterRegister(profile,url.searchParams);
+        :await service.employeeMasterRegister(profile,url.searchParams,token);
       else if(employeeMasterRegister?.[1]&&req.method==='PATCH')result=await service.updateEmployeeMasterRegister(profile,employeeMasterRegister[1],await body(req,64_000));
       else if(employeeMasterRegister&&!employeeMasterRegister[1]&&req.method==='POST')result=await service.importEmployeeMasterRegister(profile,(await body(req,36_000_000)).rows);
       else if(employeeBankDetails&&req.method==='POST')result=await service.importEmployeeBankDetails(profile,(await body(req,12_000_000)).rows);
