@@ -72,3 +72,16 @@ test('the Employee Master Category gives the HPC skill category (owner, 30 Nov 2
  assert.deepEqual([of('1004'),twoSkills],[undefined,1],'two Employee Master lines of one number with different categories give none');
  assert.deepEqual([of('1005').scheme,of('1005').skill,of('1005').fixedSalary],['FIX','C',30000],'the joining record\'s own salary comes first');
 });
+
+test('Employee Master salary fields take priority and partial fields remain usable',()=>{
+ const register=[
+  {employee_id:'CMPL2001',category:'SKILLED',sources:[{fields:[['Salary Scheme Name','Non-HPC'],['Skill Level','Highly Skilled'],['Fixed Salary','₹42,500']]}]},
+  {employee_id:'CMPL2002',salary_scheme:'NON-HPC',salary_skill:'B'},
+  {employee_id:'CMPL2003',salary_skill:'1399'},
+ ];
+ const joined=[{code:'CMPL2001',office:{'Salary Type':'HPC','Skill Category':'1341'}}];
+ const {people}=salaryDetails(register,joined);
+ assert.deepEqual(people.map(({number,scheme,skill,fixedSalary})=>[number,scheme,skill,fixedSalary]),[
+  ['2001','FIX','D',42500],['2002','FIX','B',0],
+ ]);
+});
