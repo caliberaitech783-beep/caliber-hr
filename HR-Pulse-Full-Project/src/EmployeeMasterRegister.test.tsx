@@ -117,7 +117,7 @@ it('shows populated Employee Master fields and prints the full filtered report',
     expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
   }
   for(const value of ['HPC','Skilled','SBI','SBIN0001234','00123','BANK']) {
-    expect(screen.getByRole('cell',{name:value,exact:true})).toBeVisible();
+    expect(screen.getByRole('cell',{name:value})).toBeVisible();
   }
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
