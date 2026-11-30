@@ -63,7 +63,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
     try {
       if(['/api/health','/api/ready'].includes(path)){
         if(req.method!=='GET'){res.setHeader('Allow','GET');return send(405,{error:'Method not allowed'});}
-        if(path==='/api/health')return send(200,{status:'ok',service:'hr-api',release});
+        if(path==='/api/health')return send(200,{status:'ok',service:'hr-api',release,...(service?.tripBatchHealth?{tripBatch:service.tripBatchHealth()}:{})});
         try{await query('SELECT 1');return send(200,{status:'ready',database:'connected',...(startupChecks?{checks:startupChecks}:{})});}
         catch{return send(503,{status:'unavailable',database:'unavailable'});}
       }

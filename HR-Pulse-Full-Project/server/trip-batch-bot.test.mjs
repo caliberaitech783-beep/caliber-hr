@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createFlow, memoryStore, parseCallback, buttons, requestKey, STEPS} from './trip-batch-flow.mjs';
-import {createTripBatchBot, readApprovers, registerTripBatchWebhook} from './trip-batch-bot.mjs';
+import {createTripBatchBot, parseApproverText, readApprovers, registerTripBatchWebhook} from './trip-batch-bot.mjs';
 
 /* ---------- The rules (trip-batch-flow.mjs) ---------- */
 // Telegram IDs: Site HR 1, Office HR 2, RHR 3, Directors 41 / 42 / 43. A person's chat with the bot has the same ID.
@@ -239,7 +239,7 @@ test('the approver list: sites as Pulse-II writes them, ten-digit numbers, Jayan
   assert.equal(list.sites[0].approvers.rhr[0].phone, '9000000003');
   assert.equal(list.sites[0].approvers.director.length, 2);
   assert.deepEqual(list.sites[1].approvers.officeHr, []);
-  assert.match(readApprovers('{not json').error, /not valid JSON/);
+  assert.match(readApprovers('{not json').error, /could not be read/);
   assert.deepEqual(readApprovers(undefined).sites, []);
 });
 
@@ -329,4 +329,36 @@ test('the webhook is registered at start-up only when the bot is set up; the rou
   assert.match(await read('./service.mjs'), /\.\.\.createTripBatchBot\(pool\)/);
   assert.match(await read('./index.mjs'), /void registerTripBatchWebhook\(\);/);
   assert.match(await read('../../.github/workflows/main_hr-api-cmll-783.yml'), /trip-batch-bot\.test\.mjs/);
+});
+
+// 30 Nov 2026: the list saved in Azure was right, yet every approver was told "not in the list". The setting can reach
+// the program with its double quotes taken away, so it is read with or without them; and a list that cannot be read
+// is said as such, so nobody is sent to check their own number.
+test('the approver list is read with its quotes, without them, escaped, or as base64', () => {
+  const Q = String.fromCharCode(34), B = String.fromCharCode(92), text = JSON.stringify(LIST), want = readApprovers(text);
+  assert.equal(want.sites.length, 2);
+  for (const form of [text.split(Q).join(''), text.split(Q).join(B + Q), text.split(Q).join(String.fromCharCode(39)), Buffer.from(text).toString('base64'), JSON.stringify(LIST, null, 2)])
+    assert.deepEqual(readApprovers(form), want);
+  assert.deepEqual(parseApproverText('{sites:[{site:Sasti,approvers:{director:[{name:Manish Chadda,phone:9000000041}]}}]}'),
+    {sites: [{site: 'Sasti', approvers: {director: [{name: 'Manish Chadda', phone: '9000000041'}]}}]});
+  for (const broken of ['9865656856hdbfhskf', text.slice(0, 200), text.split(Q).join('').slice(0, 150), '{sites:[', 'null'])
+    assert.match(readApprovers(broken).error, /could not be read/, broken.slice(0, 20));
+  assert.deepEqual(parseApproverText(''), {});
+});
+
+test('health says whether the list was read, in counts only; a list that cannot be read is not blamed on the person', async () => {
+  const Q = String.fromCharCode(34), text = JSON.stringify(LIST);
+  assert.deepEqual(bot().service.tripBatchHealth(), {bot: true, list: 'json', sites: 2, sitesComplete: 1, people: 6});
+  assert.deepEqual(bot({approverList: text.split(Q).join('')}).service.tripBatchHealth(), {bot: true, list: 'repaired', sites: 2, sitesComplete: 1, people: 6});
+  assert.deepEqual(bot({approverList: '9865656856hdbfhskf', token: ''}).service.tripBatchHealth(), {bot: false, list: 'unreadable', sites: 0, sitesComplete: 0, people: 0});
+  assert.equal(bot({approverList: ''}).service.tripBatchHealth().list, 'empty');
+  assert.ok(!JSON.stringify(bot().service.tripBatchHealth()).match(/Noriya|9000000001|TOKEN/));
+  const none = bot({approverList: '9865656856hdbfhskf'});
+  await none.share(1, '9000000001');
+  assert.ok(none.sends().at(-1).text.includes('list of approvers is not set up yet. Your number was not checked'));
+  assert.equal(none.links.size, 0);
+  const quoteless = bot({approverList: text.split(Q).join('')});
+  await quoteless.share(1, '9000000001');
+  assert.match(quoteless.sends().find(m => /Linked/.test(m.text)).text, /Site HR – Sasti/);
+  assert.ok((await readFile(new URL('./app.mjs', import.meta.url), 'utf8')).includes('...(service?.tripBatchHealth?{tripBatch:service.tripBatchHealth()}:{})'));
 });
