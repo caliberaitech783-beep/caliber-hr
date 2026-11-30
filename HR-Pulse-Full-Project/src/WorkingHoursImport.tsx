@@ -1,6 +1,9 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {api} from './api';
 import {readWorkingHoursSheets, type WorkingHoursEntry, type WorkingHoursProblem} from '../server/working-hours-sheet.mjs';
+import FilterEditor from './smartPrint/FilterEditor';
+import {applySettings, type SpFilter} from './smartPrint/smartPrintModel';
+import './smart-print.css';
 
 /* Preview the Employee ID-matched hour updates and new employees before saving. */
 type HeldLine = {employeeId:string;name:string;sheet:string;row:number;hours:string;detail:string};
@@ -13,7 +16,14 @@ type Result = {
   nameDiffers?:number;nameDiffersList?:HeldLine[];
 };
 type Sheet = {sheet:string;rows:number;read:number;idColumn?:string;hoursColumn?:string;note?:string};
-type Preview = {siteCode:string;file:string;entries:WorkingHoursEntry[];problems:WorkingHoursProblem[];sheets:Sheet[];result:Result};
+/* Import with filter (owner, 1 Dec 2026: "add import with filter to Update Working Hours too"). `all` is every line of
+   the file; `entries` the lines of the Employee IDs last checked by the server, which Apply sends. A line ticked or
+   left out takes every line of its Employee ID, so two different hours for one ID are still held, never half sent. */
+type Preview = {siteCode:string;file:string;all:WorkingHoursEntry[];entries:WorkingHoursEntry[];problems:WorkingHoursProblem[];sheets:Sheet[];result:Result};
+/** CMPL123 = CMLL123 = 123, as employeeNumber in server/employee-number.mjs; anything else as written. */
+const idKey = (value:string) => {const match=value.trim().toUpperCase().replace(/[\s/-]/g,'').match(/^(?:CMPL|CMLL)?(\d{1,9})$/);return match&&Number(match[1])>0?String(Number(match[1])):value.trim().toUpperCase();};
+const lineColumns = [['employeeId','Employee ID'],['name','Name'],['hours','Working Hours'],['department','Department'],['designation','Designation'],['category','Category'],['status','Status'],['sheet','Sheet']].map(([key,label])=>({key,label}));
+const LINES_SHOWN = 300;
 
 const heldTitles:Record<HeldKey,string> = {
   notFound:'New Employee IDs held for review',
@@ -32,6 +42,9 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [preview,setPreview] = useState<Preview>();
+  const [search,setSearch] = useState('');
+  const [filters,setFilters] = useState<SpFilter[]>([]);
+  const [unticked,setUnticked] = useState<Set<number>>(()=>new Set());
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(()=>{
     const element = dialog.current;
@@ -47,7 +60,8 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
       const sheets = await readWorkingHoursWorkbook(file);
       if (!sheets.entries.length) throw new Error('No Employee ID with working hours was found in this file.');
       const selectedSite=siteCode||(sites.length===1?sites[0].code:'');
-      setPreview({siteCode:selectedSite,file:file.name,...sheets,result:await send(sheets.entries,false,selectedSite)});
+      setSearch('');setFilters([]);setUnticked(new Set());
+      setPreview({siteCode:selectedSite,file:file.name,...sheets,all:sheets.entries,result:await send(sheets.entries,false,selectedSite)});
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to read the working hours file.');
     } finally { setBusy(false); }
@@ -58,7 +72,8 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
     try {
       const result = await send(preview.entries,true,preview.siteCode);
       close();
-      onDone(`Working Hours updated for ${count(result.updated)} employee${result.updated===1?'':'s'}. ${count(result.added||0)} new employee${result.added===1?'':'s'} added. ${count(result.same)} already had the same hours. Existing employees not in the file were kept unchanged.`);
+      const leftOut=new Set(preview.all.map(entry=>idKey(entry.employeeId))).size-new Set(preview.entries.map(entry=>idKey(entry.employeeId))).size;
+      onDone(`Working Hours updated for ${count(result.updated)} employee${result.updated===1?'':'s'}. ${count(result.added||0)} new employee${result.added===1?'':'s'} added. ${count(result.same)} already had the same hours. Existing employees not in the file were kept unchanged.`+(leftOut?` ${count(leftOut)} Employee ID${leftOut===1?' was':'s were'} left out by the filters.`:''));
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to update working hours.');
     } finally { setBusy(false); }
@@ -71,6 +86,21 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
     finally{setBusy(false);}
   }
   function close() { dialog.current?.close?.(); setPreview(undefined); }
+  async function check(){
+    if(!preview||busy)return;
+    setBusy(true);setError('');
+    try {setPreview({...preview,entries:chosenEntries,result:await send(chosenEntries,false,preview.siteCode)});}
+    catch(error){setError(error instanceof Error?error.message:'Unable to check the chosen lines.');}
+    finally{setBusy(false);}
+  }
+
+  const lines = useMemo(()=>(preview?.all||[]).map(entry=>({employeeId:entry.employeeId,name:entry.name,hours:entry.hours,sheet:`${entry.sheet} row ${entry.row}`,...entry.details})),[preview?.all]);
+  const shown = useMemo(()=>applySettings(lines.map((line,index)=>({...line,__line:String(index)})),lineColumns,{columns:[],filters,search,sort:null}).map(line=>Number(line.__line)),[lines,filters,search]);
+  const chosenIds = new Set(shown.filter(index=>!unticked.has(index)).map(index=>idKey(preview!.all[index].employeeId)));
+  const chosenEntries = (preview?.all||[]).filter(entry=>chosenIds.has(idKey(entry.employeeId)));
+  const sameEntries = (a:WorkingHoursEntry[],b:WorkingHoursEntry[]) => a.length===b.length&&a.every((entry,index)=>entry===b[index]);
+  const stale = Boolean(preview)&&!sameEntries(chosenEntries,preview!.entries);
+  const tick = (indexes:number[],on:boolean) => setUnticked(current=>{const next=new Set(current);indexes.forEach(index=>on?next.delete(index):next.add(index));return next;});
 
   const result = preview?.result, heldTotal = result ? Object.values(result.held).reduce((sum,value)=>sum+value,0) : 0;
   return <>
@@ -89,13 +119,34 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
         <button type="button" disabled={busy} onClick={close}>Cancel</button>
       </div>
       <p>{preview.file}: existing Employee IDs update Working Hours only. New IDs are added using the Excel work details and selected site. No existing employee is removed or moved.</p>
+      <section className="stp-panel stp-filters" aria-label="Choose the lines">
+        <FilterEditor columns={lineColumns} rows={lines} search={search} filters={filters} heading="Choose the lines to apply"
+          onChange={next=>{if(next.search!==undefined)setSearch(next.search);if(next.filters)setFilters(next.filters);}}/>
+        <p className="stp-summary">{count(chosenIds.size)} Employee ID{chosenIds.size===1?'':'s'} chosen · {count(shown.length)} of {count(lines.length)} lines shown. A line chosen takes every line of its Employee ID.</p>
+        <div className="stp-row">
+          <button type="button" disabled={busy} onClick={()=>tick(shown,true)}>Tick all shown</button>
+          <button type="button" disabled={busy} onClick={()=>tick(shown,false)}>Untick all shown</button>
+          <button type="button" className="primary" disabled={busy||!stale||!chosenEntries.length} onClick={()=>void check()}>Check chosen lines</button>
+        </div>
+        <div className="stp-preview stp-preview-scroll"><table>
+          <thead><tr><th><span className="sr-only">Apply</span></th>{lineColumns.map(column=><th key={column.key}>{column.label}</th>)}</tr></thead>
+          <tbody>{shown.slice(0,LINES_SHOWN).map(index=><tr key={index}>
+            <td><input type="checkbox" aria-label={`Apply ${lines[index].employeeId} ${lines[index].name}`.trim()} checked={!unticked.has(index)} disabled={busy} onChange={event=>tick([index],event.target.checked)}/></td>
+            {lineColumns.map(column=><td key={column.key}>{(lines[index] as Record<string,string|undefined>)[column.key]}</td>)}
+          </tr>)}
+          {!shown.length&&<tr><td colSpan={lineColumns.length+1}>No lines match the filters.</td></tr>}</tbody>
+        </table></div>
+        {shown.length>LINES_SHOWN&&<p className="stp-summary">The first {count(LINES_SHOWN)} lines are listed; the rest follow Tick all shown / Untick all shown.</p>}
+        {stale&&<p className="stp-note" role="status">The choice changed. Press Check chosen lines to see what will change before applying.</p>}
+      </section>
       <label>Site for new employees<select value={preview.siteCode} disabled={busy} onChange={event=>void changeSite(event.target.value)}>
         <option value="">Select a site to add new employees</option>
         {(result.siteOptions||sites).map(site=><option key={site.code} value={site.code}>{site.label}</option>)}
       </select></label>
       <p>Existing employees keep their names, site and other details. New employees need a name and valid working hours; status defaults to Active when it is not supplied in Excel.</p>
       <dl>
-        <div><dt>Rows read from the file</dt><dd>{count(preview.entries.length)}</dd></div>
+        <div><dt>Rows read from the file</dt><dd>{count(preview.all.length)}</dd></div>
+        <div><dt>Rows chosen and checked</dt><dd>{count(preview.entries.length)}</dd></div>
         <div><dt>Working Hours will be updated</dt><dd><strong>{count(result.updated)}</strong></dd></div>
         <div><dt>New Employee IDs to add</dt><dd><strong>{count(result.added||0)}</strong></dd></div>
         <div><dt>Repeated rows grouped by Employee ID</dt><dd>{count(result.duplicates||0)}</dd></div>
@@ -130,7 +181,7 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
       {error && <p role="alert" className="error">{error}</p>}
       <div className="form-actions">
         <button type="button" disabled={busy} onClick={close}>Cancel</button>
-        <button type="button" className="primary" disabled={busy||!(result.updated+(result.added||0))} onClick={()=>void update()}>
+        <button type="button" className="primary" disabled={busy||stale||!(result.updated+(result.added||0))} onClick={()=>void update()}>
           {busy?'Updating…':`Apply ${count(result.updated)} update${result.updated===1?'':'s'} and ${count(result.added||0)} addition${result.added===1?'':'s'}`}
         </button>
       </div>
