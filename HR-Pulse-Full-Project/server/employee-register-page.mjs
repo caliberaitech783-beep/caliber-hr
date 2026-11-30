@@ -1,6 +1,6 @@
 // Read the page, count and site choices from one snapshot. Materializing lines
 // prevents the expensive workbook-source filters being repeated for each read.
-export async function employeeRegisterPage(pool, {lines, scope, site, search, page, pageSize}) {
+export async function employeeRegisterPage(pool, {lines, scope, site, search, page, pageSize, numberSql}) {
   const result = await pool.query(`${lines},
     visible AS MATERIALIZED (
       SELECT * FROM lines WHERE ($1::uuid[] IS NULL OR site_id=ANY($1))
@@ -10,13 +10,26 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, pa
         AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',data->>'department',data->>'designation')),lower($3))>0)
     ),
     page_rows AS (
-      SELECT id,name,site_name,site_code,data,source FROM matching
+      SELECT id,name,site_id,site_name,site_code,data,source FROM matching
       ORDER BY lower(name),id LIMIT $4 OFFSET $5
     ),
     page_details AS (
       SELECT p.id,p.name,p.site_name,p.site_code,p.source,
-        CASE WHEN p.source='register' THEN r.data ELSE p.data END AS data
+        CASE WHEN p.source='register' THEN r.data ELSE p.data END AS data,
+        pay.data AS joining_pay
       FROM page_rows p LEFT JOIN hr_employee_master_register r ON p.source='register' AND r.id=p.id
+      LEFT JOIN LATERAL (
+        SELECT jsonb_build_object(
+          'scheme',max(COALESCE(NULLIF(e.data->'officeData'->>'Salary Structure /Scheme',''),e.data->'officeData'->>'Salary Type')),
+          'skill',max(e.data->'officeData'->>'Skill Category')
+        ) AS data
+        FROM hr_records e
+        WHERE p.source='register' AND e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE')
+          AND e.data->>'siteId'=p.site_id::text
+          AND ${numberSql('e.code')}=${numberSql("p.data->>'employeeId'")}
+          AND ${numberSql("p.data->>'employeeId'")}<>''
+        HAVING count(*)=1
+      ) pay ON true
     )
     SELECT (SELECT count(*) FROM matching) AS total,
       ARRAY(SELECT DISTINCT field->>0 FROM matching m
