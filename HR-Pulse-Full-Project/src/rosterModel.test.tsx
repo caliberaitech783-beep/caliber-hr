@@ -6,7 +6,7 @@ import {rosterWorkbook} from './attendanceRosterExcel';
 import type {AttendanceRow} from './misAttendanceModel';
 import {DEFAULT_POLICY} from '../server/attendance-policy.mjs';
 
-afterEach(()=>{vi.unstubAllGlobals();});
+afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 const dates=['2026-11-01','2026-11-02','2026-11-03','2026-11-04','2026-11-05'];
 const day=(date:string,status:string,calendar='')=>({date,status,calendar,note:'',in:status==='P'?'08:00':'',out:status==='P'?'17:00':'',workedMinutes:status==='P'?480:null,late:false,early:false,missPunch:status==='MP',gatePassMinutes:0,gatePassDeduction:0,exempt:false});
 const bio:RegisterRow={id:'e1',code:'CMPL101',name:'Ramesh Kumar',siteId:'s1',site:'Gevra',siteType:'Site',department:'Operations',shift:'General',designation:'Dumper operator',exempt:false,shiftStart:'08:00',shiftEnd:'17:00',
@@ -72,6 +72,9 @@ it('does not guess when a legacy trip-card code could identify more than one emp
 });
 
 it('shows Trip Card and Bio Matric lines, the difference count and its days',async()=>{
+ /* The month view opens on the current month; the trip cards are of November 2026. Only Date is faked, so waits still run.
+    It failed from 1 Dec 2026 (00:18 IST) when the month became December. */
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-30T06:00:00Z'));
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{const q=new URL(url,'https://x').searchParams;
   if(url.includes('attendance/mis'))return Response.json({attendanceEquipment:[],attendanceShifts:trips.map(t=>({siteKey:'Gevra',date:t.date,shift:'S1',state:t.verified?'closed':'open',batch:'B1'})),
    otDuties:trips.map(t=>({date:t.date,site:'Gevra',siteKey:'Gevra',shift:'S1',employeeId:'D-77',employeeKey:'k1',employeeName:'Ramesh Kumar',caliberCode:'CMPL101',doors:'DT-12',equipment:'Dumper',category:'Dumper',logBooks:['VLB'],books:'',trips:14})),

@@ -6,6 +6,14 @@ Owner, 30 November 2026: "i need the VTC Batch Module as rename with VTC Module 
 - Only the sub menu was renamed. The Pulse menu that grants the leave forms is still called "Leave / OD / Gatepass" (`server/modules.mjs`, `server/hr-staff-access.mjs`); never rename that permission. A leave-only login gets no VTC tab (`LeaveRequests` `vtc`).
 - A saved "Leave / OD / Gatepass" sub menu and an old `#VTC Batch Module` link open the new page. `src/OutDuty.test.tsx`, `src/VtcModule.test.tsx`, `src/App.test.tsx` and `src/siteHrMenus.test.tsx` check it.
 
+# Pulse-II's Final Attendance Roster reads leave and OD from HR Pulse
+
+Owner, 30 Nov 2026: VTC, leave and OD left Pulse-II's Masters menu (VTC Master, OD Master, Leave Master) and are kept in HR Pulse; 1 Dec 2026, "Yes, do it" to Pulse-II's roster reading the leave and OD approved here.
+
+- `GET /api/integrations/mis/leave-od?from=&to=`, Pulse-II's key (`MIS_SYNC_KEY`, header `X-MIS-Sync-Key`), read only, up to 31 dates. Every APPROVED leave request and OD request of a joined employee touching the dates, by employee number (CMPL / CMLL / leading zeros alike): dates, half day, leave type (its own, else its policy's), paid (Leave Types › Paid Yes / No, else blank), comp off; OD dates. A request with no employee number or broken dates is counted in `leftOut`.
+- The written reason, OD purpose, audio and attachment are never sent.
+- `HR-Pulse-Full-Project/server/mis-leave-od.mjs`; `server/mis-leave-od.test.mjs` (in the API deploy list) checks it. Pulse-II reads it in `server/routes/final-roster.mjs`.
+
 # Pulse-II's salary master builds itself from HR Pulse's masters
 
 Owner, 30 November 2026: "i need not need the excel file to generate and upload ... take the details of every employee from masters and build the salary generation form". The same day he approved sending each employee's bank, PAN, UAN and joining salary details to Pulse-II for its salary master.
