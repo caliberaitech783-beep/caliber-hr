@@ -63,7 +63,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
     try {
       if(['/api/health','/api/ready'].includes(path)){
         if(req.method!=='GET'){res.setHeader('Allow','GET');return send(405,{error:'Method not allowed'});}
-        if(path==='/api/health')return send(200,{status:'ok',service:'hr-api',release});
+        if(path==='/api/health')return send(200,{status:'ok',service:'hr-api',release,...(service?.tripBatchHealth?{tripBatch:service.tripBatchHealth()}:{})});
         try{await query('SELECT 1');return send(200,{status:'ready',database:'connected',...(startupChecks?{checks:startupChecks}:{})});}
         catch{return send(503,{status:'unavailable',database:'unavailable'});}
       }
@@ -110,6 +110,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(!service?.misBiometricPunches)throw problem('Service unavailable',503);
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
         return send(200,await service.misBiometricPunches(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
+      }
+      // HR's locked Final Attendance is authoritative for Other Staff in Pulse-II's Final Roster.
+      if(path==='/api/integrations/mis/final-attendance'){
+        if(!service?.misFinalAttendance)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misFinalAttendance(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
       }
       // Pulse-II keeping the saved trip card days in step (mis-trip-card-days.mjs): its own key. GET lists the saved days
       // without their cards; POST …/changed marks the site-days Pulse-II changed, so the roster reads them again.

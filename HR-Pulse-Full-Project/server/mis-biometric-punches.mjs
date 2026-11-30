@@ -80,6 +80,10 @@ export const MIS_DAT_EXCEPTIONS_SQL=`SELECT x.employee_number AS number,x.employ
   to_char(x.from_date,'YYYY-MM-DD') AS from_date,coalesce(to_char(x.to_date,'YYYY-MM-DD'),'') AS to_date,x.added_by
  FROM hr_biometric_exceptions x LEFT JOIN hr_records s ON s.id=x.site_id AND s.kind='sites'
  WHERE x.from_date<=$2::date AND (x.to_date IS NULL OR x.to_date>=$1::date) ORDER BY x.employee_number,x.from_date`;
+export const MIS_FINAL_ATTENDANCE_SQL=`SELECT f.employee_code,to_char(f.day,'YYYY-MM-DD') AS day,f.status,
+ coalesce(s.name,'') AS site,coalesce(s.code,'') AS site_code
+ FROM hr_dat_final f LEFT JOIN hr_records s ON s.id=f.site_id AND s.kind='sites'
+ WHERE f.day BETWEEN $1::date AND $2::date ORDER BY f.day,f.employee_code`;
 
 // The locked days HR Pulse holds as not worked: a single punch (MP) or absent (A) in the kept final status.
 export const MIS_DAT_LOCKED_ABSENT_SQL=`SELECT f.site_id::text AS site_id,f.person_key,to_char(f.day,'YYYY-MM-DD') AS day,f.status,f.manual_mark,l.locked_by
@@ -295,6 +299,15 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
    run.catch(()=>{if(kept.get(id)?.run===run)kept.delete(id);});
    for(const [other,entry] of kept)if(other!==id&&(entry.until<=now()||kept.size>KEPT_READS))kept.delete(other);
    return run;
+  },
+  async misFinalAttendance(key,query){
+   if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
+   if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
+   const {from,to}=readPunchRange(query);
+   const rows=await optional(MIS_FINAL_ATTENDANCE_SQL,[from,to]);
+   return {generatedAt:new Date().toISOString(),from,to,attendance:rows.map(row=>({
+    employeeCode:text(row.employee_code),date:row.day,status:row.status==='P*'?'P':['MP','DO','HM'].includes(text(row.status))?'A':text(row.status),site:siteLabel(row)
+   }))};
   }
  };
 }

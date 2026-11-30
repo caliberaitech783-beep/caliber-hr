@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, splitMessage, unlockMessage} from './dat-rectification.mjs';
+import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, splitMessage, unlockMessage} from './dat-rectification.mjs';
 
 test('a manual attendance workbook clearly belonging to another site is rejected', () => {
   const counts = [{site_id: 'majri', site_name: 'Majri OC', matches: 518}, {site_id: 'dhoptala', site_name: 'Dhoptala OC (2nd)', matches: 2}];
@@ -33,7 +33,8 @@ test('MP, HD, DO or HM with a manual P can be edited to P*; nothing else', () =>
 
 test('final code: leave, OD and holiday fill a day biometric does not show as worked', () => {
   assert.deepEqual([['A', 'L'], ['A', 'H'], ['MP', 'OD'], ['P', 'H'], ['P*', 'L'], ['A', '']].map(([c, k]) => finalCode(c, k)), ['L', 'PH', 'OD', 'P', 'P*', 'A']);
-  assert.deepEqual(finalTotals(['P', 'P*', 'HD', 'MP', 'A', 'L', 'OD', 'PH', 'DO', '']), {present: 2.5, leave: 1, od: 1, ph: 1, wo: 0, absent: 2.5, check: 1});
+  assert.deepEqual(['P', 'P*', 'HD', 'MP', 'A', 'DO', 'HM', 'L', 'OD', 'PH', 'WO', ''].map(finalReportCode), ['P', 'P', 'HD', 'A', 'A', 'A', 'A', 'L', 'OD', 'PH', 'WO', '']);
+  assert.deepEqual(finalTotals(['P', 'P*', 'HD', 'MP', 'A', 'L', 'OD', 'PH', 'DO', 'HM', '']), {present: 2.5, leave: 1, od: 1, ph: 1, wo: 0, absent: 4.5, check: 0});
 });
 
 const day = (date, status, punches = 0) => ({date, status, tone: '', minutes: 0, calc: [], punches: Array.from({length: punches}, () => ({time: '09:00 AM', kind: 'In'}))});
@@ -199,6 +200,16 @@ test('five wrong OTPs close the request', async () => {
   for (let i = 0; i < 5; i++) await assert.rejects(api(hr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp: notThis(otp)}), /Wrong OTP/);
   await assert.rejects(api(hr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), e => e.status === 429);
   assert.equal(db.s.edits.length, 0);
+});
+
+test('Final Report excludes unlocked dates missing from the manual sheet and from totals', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent);
+  db.s.manual = db.s.manual.filter(r => r.day === D[0]);
+  const out = await api({actor: 'hr', name: 'HR'}, 'dat/final', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  assert.deepEqual(out.dates, [D[0]]);
+  assert.deepEqual(out.manualMissing, [D[1]]);
+  assert.equal(out.people.every(p => p.days.length === 1), true);
+  assert.equal(out.people.find(p => p.code === 'CMPL1207').totals.present, 0, 'the present second day is excluded from totals with its missing manual mark');
 });
 
 test('the site route of Approval Master > Rectification OTP decides who asks and which Directors may get the OTP', async () => {

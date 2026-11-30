@@ -2,7 +2,7 @@
 // The people, numbers and punches are made up.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createMisBiometricPunches,readPunchRange,personFeed,MIS_PUNCH_MAX_DAYS,MIS_PUNCH_READ_DAYS,MIS_DAT_MACHINES_SQL,MIS_DAT_PUNCHES_SQL,MIS_DAT_CORRECTIONS_SQL,MIS_DAT_EXCEPTIONS_SQL,MIS_DAT_LOCKED_ABSENT_SQL,
+import {createMisBiometricPunches,readPunchRange,personFeed,MIS_PUNCH_MAX_DAYS,MIS_PUNCH_READ_DAYS,MIS_DAT_MACHINES_SQL,MIS_DAT_PUNCHES_SQL,MIS_DAT_CORRECTIONS_SQL,MIS_DAT_EXCEPTIONS_SQL,MIS_DAT_LOCKED_ABSENT_SQL,MIS_FINAL_ATTENDANCE_SQL,
  EXCEPTION_REASON,LOCKED_ABSENT_REASON,LONG_DUTY_REASON,OWN_DUTY_REASON,RULE_BY} from './mis-biometric-punches.mjs';
 import {createApi} from './app.mjs';
 
@@ -15,7 +15,7 @@ const MASTER={'17817':line('CMLL17817'),'2050':line('CMLL2050','9'),AF019:line('
 const day=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*86_400_000).toISOString().slice(0,10);
 
 /** A stand-in database: the DAT machines and punches, HR's corrections, the exception list and Employee Master. */
-function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],locked=[],master=MASTER,missing=[],limitDays=5}={}){
+function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],locked=[],finals=[],master=MASTER,missing=[],limitDays=5}={}){
  const asked=[];
  const gone=name=>{if(missing.includes(name))throw Object.assign(Error(`relation "${name}" does not exist`),{code:'42P01'});};
  return {asked,async query(sql,params=[]){
@@ -30,6 +30,7 @@ function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exception
   if(sql===MIS_DAT_CORRECTIONS_SQL){gone('hr_dat_corrections');return {rows:corrections.filter(c=>c.day>=params[0]&&c.day<=params[1])};}
   if(sql===MIS_DAT_EXCEPTIONS_SQL){gone('hr_biometric_exceptions');return {rows:exceptions.filter(x=>x.from_date<=params[1]&&(!x.to_date||x.to_date>=params[0]))};}
   if(sql===MIS_DAT_LOCKED_ABSENT_SQL){gone('hr_dat_final');return {rows:locked.filter(l=>['MP','A'].includes(l.status)&&l.day>=params[0]&&l.day<=params[1])};}
+  if(sql===MIS_FINAL_ATTENDANCE_SQL){gone('hr_dat_final');return {rows:finals.filter(x=>x.day>=params[0]&&x.day<=params[1])};}
   // matchIds (dat-import.mjs): who each machine user ID is in Employee Master.
   if(/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql))return {rows:params[0].map(id=>master[id]?{biometric_id:id,...master[id]}:{biometric_id:id,employee_id:null,code:null,name:null,designation:'',department:'',working_hours:'',matches:1})};
   throw Error('unexpected query: '+sql.slice(0,80));
@@ -102,6 +103,29 @@ test('the address answers Pulse-II again: GET with its key header and the two da
   assert.deepEqual(got,[KEY,{from:'2026-11-01',to:'2026-11-04'}]);
   const post=await fetch(url,{method:'POST',headers:{'X-MIS-Sync-Key':KEY,'Content-Type':'application/json'},body:'{}'});
   assert.equal(post.status,405);assert.equal(post.headers.get('allow'),'GET');
+ }finally{server.close();}
+});
+
+test('the locked Final Attendance is exposed separately with Final Report status codes',async()=>{
+ const pool=fakePool({finals:[
+  {employee_code:'CMPL3417',day:'2026-11-08',status:'P*',site:'Sasti OC',site_code:'SASTI'},
+  {employee_code:'CMPL3417',day:'2026-11-09',status:'MP',site:'Sasti OC',site_code:'SASTI'},
+  {employee_code:'CMPL3418',day:'2026-11-09',status:'HD',site:'Sasti OC',site_code:'SASTI'}]});
+ const answer=await feed(pool).misFinalAttendance(KEY,{from:'2026-11-08',to:'2026-11-09'});
+ assert.deepEqual(answer.attendance,[
+  {employeeCode:'CMPL3417',date:'2026-11-08',status:'P',site:'Sasti OC'},
+  {employeeCode:'CMPL3417',date:'2026-11-09',status:'A',site:'Sasti OC'},
+  {employeeCode:'CMPL3418',date:'2026-11-09',status:'HD',site:'Sasti OC'}]);
+});
+
+test('the Final Attendance address accepts only GET and passes the signed range',async()=>{
+ let got;
+ const server=createApi({query:async()=>({}),service:{misFinalAttendance:async(key,range)=>{got=[key,range];return {attendance:[]};}}}).listen(0);
+ try{
+  const url=`http://127.0.0.1:${server.address().port}/api/integrations/mis/final-attendance?from=2026-11-01&to=2026-11-04`;
+  assert.deepEqual(await (await fetch(url,{headers:{'X-MIS-Sync-Key':KEY}})).json(),{attendance:[]});
+  assert.deepEqual(got,[KEY,{from:'2026-11-01',to:'2026-11-04'}]);
+  const post=await fetch(url,{method:'POST'});assert.equal(post.status,405);assert.equal(post.headers.get('allow'),'GET');
  }finally{server.close();}
 });
 

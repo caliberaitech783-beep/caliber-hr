@@ -13,7 +13,7 @@ const siteHr = {actor: 'site', login: 'site', permissions: {site: 'Sasti OC', ad
 
 /** A stand-in database for the DAT routes: machines, imports and punches held in memory. */
 function fakePool() {
-  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [];
+  const machines = new Map(), masterDevices = [], imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [];
   const query = async (sql, params = []) => {
     calls.push(sql);
     if (/SELECT id FROM hr_records WHERE kind='sites' AND \(lower\(code\)/.test(sql)) return {rows: params[0].includes('sasti oc') ? [{id: 'sasti'}] : []};
@@ -34,6 +34,7 @@ function fakePool() {
     if (/SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE machine_key/.test(sql)) return {rows: machines.has(params[0]) ? [machines.get(params[0])] : []};
     if (/FROM hr_dat_machines d LEFT JOIN hr_dat_punches/.test(sql)) return {rows: [...machines.values()].filter(m => m.site_id === params[0])
       .map(m => ({...m, punches: [...punches.values()].filter(p => p.key === m.machine_key).length}))};
+    if (/FROM hr_attendance_devices/.test(sql)) return {rows: masterDevices.filter(m => m.site_id === params[0])};
     if (/INSERT INTO hr_dat_imports/.test(sql)) { imports.push({id: imports.length + 1, key: params[0], file: params[3], lines: params[4], skipped: params[5], by: params[6], received: 0, added: 0, finished: false}); return {rows: [{id: imports.length}]}; }
     if (/SELECT 1 FROM hr_dat_imports WHERE id=\$1/.test(sql)) { const i = imports[params[0] - 1]; return {rowCount: i && i.key === params[1] && i.by === params[2] && !i.finished ? 1 : 0, rows: []}; }
     if (/INSERT INTO hr_dat_punches/.test(sql)) {
@@ -75,7 +76,7 @@ function fakePool() {
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql);
   };
-  return {machines, imports, punches, locks, audit, calls, exceptions, master, query, async connect() { return {query, release() {}}; }};
+  return {machines, masterDevices, imports, punches, locks, audit, calls, exceptions, master, query, async connect() { return {query, release() {}}; }};
 }
 const punch = (id, at, type = '0') => ({biometricId: id, punchedAt: at, verify: '1', punchType: type});
 const params = values => new URLSearchParams(values);
@@ -135,8 +136,9 @@ test('a file imported in batches: the machine is added, every punch is kept once
   await assert.rejects(dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', importId: '1', rows: [], final: true}, params({})), e => e.status === 409);
   const again = await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true}, params({}));
   assert.equal(again.added, 0);
+  pool.masterDevices.push({serial:'JNP1',site_id:SITE.id,machine_no:'3',name:'Machine Master gate'});
   const machines = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Majri OC'}));
-  assert.deepEqual(machines.machines.map(m => [m.key, m.machineNo, m.name, m.punches]), [[key, 3, 'Main gate', 3]]);
+  assert.deepEqual(machines.machines.map(m => [m.key, m.machineNo, m.name, m.punches]), [[key, 3, 'Machine Master gate', 3]]);
 });
 
 test('manual DAT attendance locks block imports; unlock keeps punches and Delete All removes the selected dates', async () => {

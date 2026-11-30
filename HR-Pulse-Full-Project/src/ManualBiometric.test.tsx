@@ -29,7 +29,9 @@ function server(){
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
   if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
-  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OC',machines:[{key:'s1:1',machineNo:1,name:'Workshop',punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'}]});
+  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OC',machines:[
+   {key:'s1:1',machineNo:1,name:'Workshop',punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'},
+   {key:'s1:3',machineNo:3,name:'Main gate',punches:0,firstPunch:'',lastPunch:''}]});
   if(url.includes('attendance/dat/check'))return Response.json({site:'Majri OC',matchBy:'Employee ID',machine:{key:'s1:3',machineNo:3,name:'',exists:false},alreadyHeld:40,
    people:(body!.ids as string[]).map(id=>id==='1001'?{biometricId:id,employeeCode:'',name:'',designation:'',department:'',matches:0}:{biometricId:id,employeeCode:'CMLL'+id,name:'P '+id,designation:'',department:'',workingHours:id==='1002'?'':'12',matches:1})});
   if(url.endsWith('attendance/dat/import')){const rows=(body!.rows as unknown[]).length;return Response.json({importId:'7',received:rows,added:rows-20});}
@@ -71,6 +73,8 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(within(skipped).getByText('Not a punch line: machine user ID, date, time expected')).toBeTruthy();
  expect(within(read).getByText(/02-11-2026 → 04-11-2026/)).toBeTruthy();
  expect((screen.getByLabelText('Machine no. (Device ID)') as HTMLInputElement).value).toBe('3');
+ expect((screen.getByLabelText('Machine name') as HTMLInputElement).value).toBe('Main gate');
+ expect((screen.getByLabelText('Machine name') as HTMLInputElement).readOnly).toBe(true);
  fireEvent.click(screen.getByRole('button',{name:/Check file/}));
  const check=await screen.findByLabelText('Check result');
  expect(within(check).getByText(/new for Majri OC/)).toBeTruthy();
