@@ -107,8 +107,11 @@ it("uploads the manual Excel, shows the mismatches, changes the missing punch on
  const report=await screen.findByRole('table',{name:'Final report'});
  expect(within(report).getAllByRole('columnheader').slice(0,2).map(cell=>cell.textContent)).toEqual(['Sr. No.','Employee']);
  expect(within(report).getAllByRole('row').slice(1).map(row=>within(row).getAllByRole('cell')[0].textContent)).toEqual(['1','2']);
- expect(within(report).getByText('P*').className).toContain('rect-fixed');
- expect(within(report).getByText('MP').className).toContain('rect-orange');
+ expect(within(report).getByText('P').className).toContain('rect-plain');
+ expect(within(report).getByText('A').className).toContain('rect-red');
+ expect(within(report).queryByText('P*')).toBeNull();
+ expect(within(report).queryByText('MP')).toBeNull();
+ expect(within(report).queryByText('DO / HM')).toBeNull();
  expect(screen.getByText(/^Locked: /)).toBeTruthy();
  fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:'Employee C'}});
  expect(within(report).getAllByRole('row').slice(1).map(row=>within(row).getAllByRole('cell')[0].textContent)).toEqual(['1']);

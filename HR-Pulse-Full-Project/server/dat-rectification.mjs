@@ -77,10 +77,15 @@ export function compareDay({status, punches = 0, mark = '', edit = null}) {
 const CALENDAR = {L: 'L', CO: 'CO', OD: 'OD', H: 'PH', WO: 'WO'};
 export const finalCode = (code, calendar) => ['P', 'P*', 'HD'].includes(code) ? code : CALENDAR[calendar] || code;
 
+/** Final Report keeps the source status in bio_status/manual_mark/remark, but its attendance
+ *  column has only P, HD and A. Approved calendar marks stay distinct for payroll. */
+export const finalReportCode = code => code === 'P*' ? 'P' : ['MP', 'DO', 'HM'].includes(code) ? 'A' : code;
+
 export function finalTotals(codes) {
   const t = {present: 0, leave: 0, od: 0, ph: 0, wo: 0, absent: 0, check: 0};
-  for (const c of codes) {
-    if (c === 'P' || c === 'P*') t.present++;
+  for (const source of codes) {
+    const c = finalReportCode(source);
+    if (c === 'P') t.present++;
     else if (c === 'HD') { t.present += 0.5; t.absent += 0.5; }
     else if (c === 'L' || c === 'CO') t.leave++;
     else if (c === 'OD') t.od++; else if (c === 'PH') t.ph++; else if (c === 'WO') t.wo++;
@@ -485,12 +490,12 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       if (locked.size < dates.length) {
         const manual = await readManual(pool, site, from, to);
         for (const p of build(await readSources(site, from, to, manual), manual, await readEdits(pool, site, from, to), locks))
-          for (const d of p.days) if (!locked.has(d.date)) person(p).cells.set(d.date, {code: d.final, bio: d.bio, manual: d.manual, minutes: d.minutes, remark: d.remark});
+          for (const d of p.days) if (!locked.has(d.date)) person(p).cells.set(d.date, {code: finalReportCode(d.final), bio: d.bio, manual: d.manual, minutes: d.minutes, remark: d.remark});
       }
       if (locked.size) for (const r of (await pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark
         FROM hr_dat_final WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows)
         person({key: r.person_key, code: r.employee_code, name: r.name, designation: r.designation, department: r.department})
-          .cells.set(r.day, {code: r.status, bio: r.bio_status, manual: r.manual_mark, minutes: r.minutes, remark: r.remark});
+          .cells.set(r.day, {code: finalReportCode(r.status), bio: r.bio_status, manual: r.manual_mark, minutes: r.minutes, remark: r.remark});
       const people = [...byKey.values()].map(({cells, ...p}) => {
         const days = dates.map(date => ({date, ...(cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''})}));
         return {...p, days, totals: finalTotals(days.map(d => d.code))};

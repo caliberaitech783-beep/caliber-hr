@@ -38,8 +38,9 @@ const editableBio=(bio:string)=>(d:RectDay)=>d.kind==='editable'&&d.bio===bio;
 const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['editable','All editable',d=>d.editable],
  ['MP','Missing punch (MP, editable)',editableBio('MP')],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],
  ['corrected','Corrected (P*)',d=>d.kind==='corrected']];
-const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',MP:'orange',A:'red',L:'orange',CO:'orange',OD:'fixed',PH:'p',WO:'plain',DO:'grey',HM:'grey'} as Record<string,string>)[code];
-const FINAL_KEY:[string,string][]=[['P','Present'],['P*','Corrected to P (MP, HD, DO or HM in bio, manual P)'],['HD','Half day'],['MP','Missing punch, not corrected'],['A','Absent, no edit'],['L','Leave module'],['CO','Comp off'],['OD','OD form'],['PH','Public holiday'],['WO','Weekly off'],['DO','Device outage'],['HM','Working hours missing']];
+export const finalReportCode=(code:string)=>code==='P*'?'P':['MP','DO','HM'].includes(code)?'A':code;
+const finalClass=(code:string)=>'rect-final rect-'+({P:'plain',HD:'orange',A:'red',L:'orange',CO:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
+const FINAL_KEY:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['L','Leave module'],['CO','Comp off'],['OD','OD form'],['PH','Public holiday'],['WO','Weekly off']];
 
 export default function Rectification({grant,view}:{grant:string;view:'rectify'|'final'}){
  const today=india();
@@ -171,12 +172,12 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  const needle=search.trim().toLowerCase();
  const people=(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle)));
  const locked=new Set(data?.locks.map(l=>l.day)),open=data?data.dates.length-locked.size:0;
- const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['Leave','leave'],['OD','od'],['PH','ph'],['WO','wo'],['Absent','absent'],['DO / HM','check']];
+ const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['Leave','leave'],['OD','od'],['PH','ph'],['WO','wo'],['Absent','absent']];
  async function exportExcel(){
   if(!data)return;
   const head=(d:string)=>show(d)+(locked.has(d)?'':' (not locked)');
   await downloadExcel(`final-report-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,['Sr. No.','Employee ID','Name','Designation','Department',...data.dates.map(head),...TOTALS.map(t=>t[0])],
-   data.people.map((p,i)=>({'Sr. No.':i+1,'Employee ID':p.code,Name:p.name,Designation:p.designation,Department:p.department,...Object.fromEntries(p.days.map(d=>[head(d.date),d.code])),...Object.fromEntries(TOTALS.map(([label,k])=>[label,p.totals[k]]))})));
+   data.people.map((p,i)=>({'Sr. No.':i+1,'Employee ID':p.code,Name:p.name,Designation:p.designation,Department:p.department,...Object.fromEntries(p.days.map(d=>[head(d.date),finalReportCode(d.code)])),...Object.fromEntries(TOTALS.map(([label,k])=>[label,p.totals[k]]))})));
  }
  return <>
   <div className="attendance-filters">{filters}
@@ -191,7 +192,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
    <div className="attendance-table"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
     <thead><tr><th>Sr. No.</th><th className="dat-fixed">Employee</th>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label])=><th key={label}>{label}</th>)}</tr></thead>
     <tbody>{people.length?people.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
-     {p.days.map(d=><td key={d.date}>{d.code?<b className={finalClass(d.code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{d.code}</b>:'—'}</td>)}
+     {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}
      {TOTALS.map(([label,k])=><td key={label} className={'roster-total'+(k==='absent'&&p.totals.absent?' rect-red':'')}>{p.totals[k]}</td>)}</tr>)
      :<tr><td colSpan={data.dates.length+9} className="attendance-empty">{data.people.length?'No employee matches the search.':`No Other Staff attendance for ${site} in these dates.`}</td></tr>}</tbody>
    </table></div>
