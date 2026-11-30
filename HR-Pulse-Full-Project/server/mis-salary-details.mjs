@@ -57,8 +57,13 @@ function registerSalary(row){
  };
  const scheme=schemeCode(row.salary_scheme||read('SALARYSCHEME','SALARYSCHEMENAME','SALARYTYPE'));
  const skill=skillCode(row.salary_skill||read('SKILL','SKILLLEVEL','SKILLTYPE','SKILLCATEGORY','SKILLS'));
- const amount=Number(text(row.fixed_salary||read('FIXEDSALARY','NONHPCFIXEDSALARY','MONTHLYGROSSSALARY')).replace(/[,₹\s]/g,''));
- return {scheme,skill,fixedSalary:scheme!=='HPC'&&amount>0&&amount<=10000000?Math.round(amount):0};
+ const amount=value=>{
+  const parsed=Number(text(value).replace(/[,₹\s]/g,''));
+  return parsed>0&&parsed<=10000000?parsed:0;
+ };
+ const monthlyGross=amount(row.monthly_gross||read('MONTHLYGROSSSALARY'));
+ const fixed=amount(row.fixed_salary||read('FIXEDSALARY','NONHPCFIXEDSALARY'));
+ return {scheme,skill,monthlyGross,fixedSalary:scheme==='FIX'?Math.round(fixed||monthlyGross):0};
 }
 /** registerRows: [{employee_id,bank_name,account_no,ifsc}]; joinedRows: [{code,office}]. Returns {people,ambiguous}. */
 export function salaryDetails(registerRows,joinedRows){
@@ -68,7 +73,7 @@ export function salaryDetails(registerRows,joinedRows){
  for(const row of registerRows){
   const number=employeeNumber(row.employee_id);if(!number)continue;
   const pay=registerSalary(row);
-  if(pay.scheme||pay.skill||pay.fixedSalary){
+  if(pay.scheme||pay.skill||pay.fixedSalary||pay.monthlyGross){
    const previous=registerPay.get(number)||{};
    if(Object.keys(pay).some(key=>previous[key]&&pay[key]&&previous[key]!==pay[key]))conflictingPay.add(number);
    registerPay.set(number,{...previous,...Object.fromEntries(Object.entries(pay).filter(([,value])=>value))});
@@ -100,12 +105,15 @@ export function salaryDetails(registerRows,joinedRows){
   Object.assign(one,pay);
   if(pay.skill)delete one.skillFrom;
  }
- const out=[...people.values()].filter(p=>p.accountNo||p.pan||p.uan||p.scheme||p.skill||p.fixedSalary);
+ for(const person of people.values())if(person.scheme!=='FIX')person.fixedSalary=0;
+ const out=[...people.values()].filter(p=>p.accountNo||p.pan||p.uan||p.scheme||p.skill||p.fixedSalary||p.monthlyGross);
  return {people:out.sort((a,b)=>Number(a.number)-Number(b.number)),ambiguous:ambiguous.size,twoSkills:twoSkills.size};
 }
 
-const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc,data->>'category' AS category
- FROM hr_employee_master_register WHERE ${isEmployeeEntry} AND (coalesce(data->>'accountNo','')<>'' OR coalesce(data->>'category','')<>'')`;
+const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc,data->>'category' AS category,
+ data->>'salaryScheme' AS salary_scheme,data->>'skill' AS salary_skill,
+ data->>'fixedSalary' AS fixed_salary,data->>'monthlyGrossSalary' AS monthly_gross,data->'sources' AS sources
+ FROM hr_employee_master_register WHERE ${isEmployeeEntry}`;
 const JOINED_SQL=`SELECT code,coalesce(data->'officeData','{}'::jsonb) AS office FROM hr_records
  WHERE kind='employees' AND status IN ('ACTIVE','APPROVED','INACTIVE')`;
 
