@@ -1,7 +1,6 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
-import {ChevronDown, Download} from 'lucide-react';
 import {api, downloadBlob} from './api';
-import {assetPrintHtml} from './assetPrint';
+import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import WorkingHoursImport from './WorkingHoursImport';
 import {workingHoursOptions} from '../server/working-hours.mjs';
 
@@ -23,8 +22,6 @@ const employeeTableColumns = [
   ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],
 ] as const;
 const bankReportColumns = [columns[0],aFormColumn,columns[1],columns[3],...bankColumns] as const;
-const formats = [['excel','Excel'], ['pdf','PDF']] as const;
-type ExportFormat = typeof formats[number][0];
 type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours', string> & {id:string;source?:'joining'};
 type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;sourceValues?:Record<string,string>};
 type RegisterColumn = typeof columns[number];
@@ -261,9 +258,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [loading,setLoading] = useState(true);
   const [importing,setImporting] = useState(false);
   const [deletingAll,setDeletingAll] = useState(false);
-  const [exporting,setExporting] = useState<ExportFormat>();
-  const [downloadOpen,setDownloadOpen] = useState(false);
-  const downloadButton = useRef<HTMLButtonElement>(null);
+  const [exporting,setExporting] = useState(false);
   const [error,setError] = useState('');
   const [message,setMessage] = useState('');
 
@@ -328,51 +323,36 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     }
   }
 
-  async function exportEmployees(format:ExportFormat) {
+  /** Every line matching the site and search (the export read), for Print/Export and Smart Print. */
+  async function readAllEmployees() {
+    const params = new URLSearchParams({site,search:query,export:'1'});
+    const {complete,rows} = await api<{complete:boolean;rows:EmployeeRow[]}>(grant,`employee-master-register?${params}`);
+    if (!complete) throw new Error('The full employee list is temporarily unavailable. Try again shortly.');
+    if (!rows.length) throw new Error('No employees match the current selection.');
+    return {columns:printColumns,rows:rows.map(row=>Object.fromEntries(printColumns.map(({key})=>[key,String((row as Record<string,unknown>)[key]??'')])))};
+  }
+
+  /** The register's own Excel layout (Import Excel reads it back). */
+  async function exportEmployees() {
     setError('');
-    const popup = format==='pdf' ? window.open('','_blank') : null;
-    if (format==='pdf' && !popup) {
-      setError('The PDF window was blocked. Allow pop-ups for HR Pulse and try again.');
-      return;
-    }
-    if (popup) {
-      popup.opener = null;
-      popup.document.title = view==='bank'?'Bank Details':'Employee Master';
-      popup.document.body.textContent = 'Preparing employee report…';
-    }
-    setExporting(format);
+    setExporting(true);
     try {
       const params = new URLSearchParams({site,search:query,export:'1'});
       const {complete,rows} = await api<{complete:boolean;rows:Employee[]}>(grant,`employee-master-register?${params}`);
       if (!complete) throw new Error('The full employee export is temporarily unavailable. Try again shortly.');
       if (!rows.length) throw new Error('No employees match the current selection.');
-      if (format==='excel') {
-        const activeColumns=view==='bank'?bankReportColumns:registerColumns;
-        const {regionEmployeeExcel} = await import('./regionEmployeeExcel');
-        const workbook = await regionEmployeeExcel(
-          activeColumns.map(([,header,width])=>({header,width})),
-          rows.map(row=>activeColumns.map(([key])=>row[key] ?? '')),
-          view==='bank'?'Bank Details':'Employee Master Report',
-        );
-        downloadBlob(view==='bank'?'bank-details.xlsx':'hr-employee-master.xlsx',workbook);
-      } else {
-        const records = rows.map((row,index)=>({...row,serial:index+1}));
-        const activeColumns=view==='bank'?bankReportColumns:registerColumns;
-        const activeExportColumns=[{key:'serial',label:'Serial No'},...activeColumns.map(([key,label])=>({key,label:label.toUpperCase()}))];
-        if (popup) {
-          if (popup.closed) throw new Error('The PDF window was closed. Choose PDF from the Export menu again.');
-          popup.document.open();
-          popup.document.write(assetPrintHtml(view==='bank'?'Bank Details':'Employee Master',activeExportColumns,records));
-          popup.document.close();
-          popup.focus();
-          popup.print();
-        }
-      }
+      const activeColumns=view==='bank'?bankReportColumns:registerColumns;
+      const {regionEmployeeExcel} = await import('./regionEmployeeExcel');
+      const workbook = await regionEmployeeExcel(
+        activeColumns.map(([,header,width])=>({header,width})),
+        rows.map(row=>activeColumns.map(([key])=>row[key] ?? '')),
+        view==='bank'?'Bank Details':'Employee Master Report',
+      );
+      downloadBlob(view==='bank'?'bank-details.xlsx':'hr-employee-master.xlsx',workbook);
     } catch (error) {
-      popup?.close();
       setError(error instanceof Error ? error.message : 'Unable to download employee data.');
     } finally {
-      setExporting(undefined);
+      setExporting(false);
     }
   }
 
@@ -402,36 +382,19 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const activeColumns=view==='bank'?bankReportColumns:employeeTableColumns;
   const sourceColumns=view==='employees'?data?.sourceColumns:undefined;
   const canDownload = !loading && !importing && !exporting && Boolean(data?.total);
+  const reportTitle = view==='bank'?'Bank Details':'Employee Master';
+  // Bank details print only from the Bank Details view, as the register's PDF always did.
+  const printColumns = (view==='bank'?bankReportColumns:[...registerColumns,['salaryScheme','Salary Scheme'],['skill','Skill']] as const).map(([key,label])=>({key,label}));
   return <section className="data-card employee-report" aria-labelledby="employee-master-register-title">
     <div className="data-heading">
       <div>
         <h2 id="employee-master-register-title">{view==='bank'?'Bank Details':'Employee Master'}</h2>
         {data && <p>{data.total.toLocaleString('en-IN')} employee entries</p>}
       </div>
-      <div className="employee-export hr-register-download"
-        onBlur={event=>{
-          if (!event.currentTarget.contains(event.relatedTarget)) setDownloadOpen(false);
-        }}
-        onKeyDown={event=>{
-          if (event.key!=='Escape' || !downloadOpen) return;
-          event.preventDefault();
-          setDownloadOpen(false);
-          downloadButton.current?.focus();
-        }}>
-        <button ref={downloadButton} type="button" className="employee-import" disabled={!canDownload}
-          aria-expanded={downloadOpen&&canDownload} aria-controls="hr-register-download-formats"
-          onClick={()=>setDownloadOpen(open=>!open)}>
-          <Download aria-hidden="true"/>{exporting?'Preparing…':'Export'}<ChevronDown aria-hidden="true"/>
-        </button>
-        <div id="hr-register-download-formats" className="employee-export-menu" role="group" aria-label="Download format"
-          hidden={!downloadOpen||!canDownload}>
-          {formats.map(([format,label])=><button type="button" key={format} onClick={()=>{
-            setDownloadOpen(false);
-            downloadButton.current?.focus();
-            void exportEmployees(format);
-          }}>{label}</button>)}
-        </div>
-      </div>
+      {/* Pulse's action buttons (owner, 1 Dec 2026): Actions ▾ and Print/Export ▾ over every line that matches the site
+          and search, not only the page on screen. Download as Excel keeps the register's own layout, which Import Excel reads. */}
+      <SmartPrintToolbar key={view} title={reportTitle} subtitle={[data?.sites.find(entry=>entry.code===site)?.label||'All sites',query&&`Search “${query}”`].filter(Boolean).join(' · ')}
+        list={`employee-master-${view}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}/>
       {data?.canImport && <label className="file-label">Import Excel
         <input aria-label={view==='bank'?'Import Bank Details Excel':'Import HR employee data'} type="file" accept={view==='bank'?'.xlsx,.xls':'.xlsx,.xls,.json'} disabled={importing||loading} onChange={event=>{
           const file = event.target.files?.[0];
@@ -462,7 +425,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     {loading || importing ? <p role="status">{importing?'Importing employee data…':'Loading employees…'}</p>
       : data && (data.rows.length ? <>
       <div className="table-scroll" role="region" aria-label="HR employee list" tabIndex={0}>
-        <table className="employee-report-table">
+        <table className="employee-report-table" data-smart-print="manual">
           <thead><tr>
             <th scope="col">Serial No</th>
             {activeColumns.map(([key,label])=><th key={key} scope="col">{label.toUpperCase()}</th>)}
