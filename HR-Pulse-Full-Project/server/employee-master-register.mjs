@@ -27,8 +27,9 @@ const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value);
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
 const normalizeEmployeeId = value => value.replace(/^CMPL/i,'CMLL');
 const employeeIdLabels = new Set(['EMPLOYEECODE','EMPLOYEEID','EMPID']);
+const labelKey = label => String(label??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const bankField = label => {
-  const key=String(label??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const key=labelKey(label);
   if (['AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER'].includes(key)) return 'aFormNo';
   if (['BANKNAME','NAMEOFBANK'].includes(key)) return 'bankName';
   if (['IFSC','IFSCCODE'].includes(key)) return 'ifscCode';
@@ -45,6 +46,43 @@ export function reportBankDetails(data={}) {
     if (key&&value&&!result[key]) result[key]=value;
   }
   return result;
+}
+
+const salaryLabels = new Map([
+  ['SALARYSCHEME','salaryScheme'], ['SALARYSCHEMENAME','salaryScheme'],
+  ['SALARYSTRUCTURESCHEME','salaryScheme'], ['SALARYTYPE','salaryScheme'],
+  ['SKILL','skill'], ['SKILLS','skill'], ['SKILLCATEGORY','skill'], ['SKILLLEVEL','skill'], ['SKILLTYPE','skill'],
+]);
+const baseLabels = new Set([...fields.map(labelKey), ...employeeIdLabels,
+  'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS']);
+const extraColumnKey = label => {
+  const key=labelKey(label);
+  return baseLabels.has(key)||bankField(label)||salaryLabels.has(key) ? '' : key;
+};
+
+function employeeSourceFields(data={}) {
+  const salary = {salaryScheme:data.salaryScheme||'',skill:data.skill||''};
+  const values = new Map();
+  for (const {fields} of data.sources ?? []) for (const [label,rawValue] of fields) {
+    const value=rawValue.trim();
+    if (!value) continue;
+    const salaryKey=salaryLabels.get(labelKey(label));
+    if (salaryKey && !salary[salaryKey]) salary[salaryKey]=value;
+    const key=extraColumnKey(label);
+    if (!key) continue;
+    if (!values.has(key)) values.set(key,new Set());
+    values.get(key).add(value);
+  }
+  return {...salary,sourceValues:Object.fromEntries(Array.from(values,([key,entries])=>[key,Array.from(entries).join(' · ')]))};
+}
+
+function employeeSourceColumns(labels) {
+  const columns = new Map();
+  for (const label of labels) {
+    const key=extraColumnKey(label);
+    if (key && !columns.has(key)) columns.set(key,label.trim());
+  }
+  return Array.from(columns,([key,label])=>({key,label}));
 }
 
 function parseBankRows(rows) {
@@ -138,6 +176,8 @@ const joinedData = `jsonb_build_object(
   'email',COALESCE(NULLIF(${office('Candidate E-mail *')},''),e.data->>'email',''),
   'status',CASE WHEN e.status='INACTIVE' THEN 'LEFT' ELSE 'ACTIVE' END,
   'leavingDate',COALESCE(e.data->>'leavingDate',''),
+  'salaryScheme',COALESCE(NULLIF(${office('Salary Structure /Scheme')},''),${office('Salary Type')},''),
+  'skill',COALESCE(${office('Skill Category')},''),
   'workingHours',COALESCE(${office('Working Hours *')},''),
   'aFormNo',COALESCE(${office('A-Form No.')},''),'bankName',COALESCE(${office('Bank Name')},''),'ifscCode',COALESCE(${office('IFSC Code')},''),
   'accountNo',COALESCE(NULLIF(${office('New Account No')},''),${office('Bank Account No')},''),'branch',COALESCE(${office('Branch Name')},''))`;
@@ -182,7 +222,7 @@ export function createEmployeeMasterRegister(pool) {
       if (params.get('export') === '1') {
         return {complete:true,rows:formatRows(await pool.query(selectRows,values))};
       }
-      const [count, listing, sites] = await employeeRegisterPage(pool, {
+      const [count, listing, sites, labels] = await employeeRegisterPage(pool, {
         lines,scope,site,search,page,pageSize,
       });
       // One entry per site: the register's own name of a site first, then a site only joined employees are at.
@@ -190,7 +230,10 @@ export function createEmployeeMasterRegister(pool) {
       for (const row of [...sites.rows].sort((a,b)=>String(b.source).localeCompare(String(a.source)))) {
         if (!siteList.has(row.site_code)) siteList.set(row.site_code,{code:row.site_code,label:siteLabel(row)});
       }
-      return {rows:formatRows(listing), total:Number(count.rows[0].total), page, pageSize,
+      return {
+        rows:formatRows(listing).map((row,index)=>({...row,...employeeSourceFields(listing.rows[index].data)})),
+        sourceColumns:employeeSourceColumns(labels),
+        total:Number(count.rows[0].total), page, pageSize,
         sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null};
     },
     async employeeMasterRegisterDetails(profile, id, edit=false) {

@@ -18,10 +18,15 @@ const aFormColumn = ['aFormNo','A-Form No',18] as const;
    also the layout of the register's own Excel import. */
 const workingHoursColumn = ['workingHours','Working Hours',16] as const;
 const registerColumns = [columns[0],aFormColumn,...columns.slice(1),workingHoursColumn] as const;
+const employeeTableColumns = [
+  ...registerColumns,['salaryScheme','Salary Scheme',22],['skill','Skill',18],
+  ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],
+] as const;
 const bankReportColumns = [columns[0],aFormColumn,columns[1],columns[3],...bankColumns] as const;
 const formats = [['excel','Excel'], ['pdf','PDF']] as const;
 type ExportFormat = typeof formats[number][0];
 type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours', string> & {id:string;source?:'joining'};
+type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;sourceValues?:Record<string,string>};
 type RegisterColumn = typeof columns[number];
 type EditableColumn = Exclude<RegisterColumn,readonly ['region'|'site',string,number]>;
 const editableColumns = columns.filter((column):column is EditableColumn=>column[0]!=='region'&&column[0]!=='site');
@@ -44,7 +49,10 @@ type EmployeeDetails = {
   sources:{label:string;fields:[string,string][]}[];
   source?:'joining';
 };
-type Register = {rows:Employee[];total:number;pageSize:number;sites:{code:string;label:string}[];canImport:boolean};
+type Register = {
+  rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[];
+  total:number;pageSize:number;sites:{code:string;label:string}[];canImport:boolean;
+};
 type RegisterView='employees'|'bank';
 const headerKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
 const bankHeaders:Record<string,'employeeId'|'aFormNo'|'name'|'bankName'|'ifscCode'|'accountNo'|'branch'>={employeeid:'employeeId',employeecode:'employeeId',empid:'employeeId',aformno:'aFormNo',aformnumber:'aFormNo',formano:'aFormNo',formanumber:'aFormNo',name:'name',employeename:'name',bankname:'bankName',nameofthebank:'bankName',nameofbank:'bankName',ifsccode:'ifscCode',ifsc:'ifscCode',accountno:'accountNo',accountnumber:'accountNo',bankaccountno:'accountNo',bankaccountnumber:'accountNo',acno:'accountNo',branch:'branch',branchname:'branch',bankbranch:'branch'};
@@ -391,7 +399,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   }
 
   const first = (page-1)*(data?.pageSize ?? 50);
-  const activeColumns=view==='bank'?bankReportColumns:registerColumns;
+  const activeColumns=view==='bank'?bankReportColumns:employeeTableColumns;
+  const sourceColumns=view==='employees'?data?.sourceColumns:undefined;
   const canDownload = !loading && !importing && !exporting && Boolean(data?.total);
   return <section className="data-card employee-report" aria-labelledby="employee-master-register-title">
     <div className="data-heading">
@@ -454,9 +463,15 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       : data && (data.rows.length ? <>
       <div className="table-scroll" role="region" aria-label="HR employee list" tabIndex={0}>
         <table className="employee-report-table">
-          <thead><tr><th scope="col">Serial No</th>{activeColumns.map(([key,label])=><th key={key} scope="col">{label.toUpperCase()}</th>)}{view==='employees'&&<th scope="col">DETAILS</th>}</tr></thead>
+          <thead><tr>
+            <th scope="col">Serial No</th>
+            {activeColumns.map(([key,label])=><th key={key} scope="col">{label.toUpperCase()}</th>)}
+            {sourceColumns?.map(({key,label})=><th key={key} scope="col">{label.toUpperCase()}</th>)}
+            {view==='employees'&&<th scope="col">DETAILS</th>}
+          </tr></thead>
           <tbody>{data.rows.map((row,index)=><tr key={row.id}>
             <td>{first+index+1}</td>{activeColumns.map(([key])=><td key={key}>{row[key]}</td>)}
+            {sourceColumns?.map(({key})=><td key={key}>{row.sourceValues?.[key]}</td>)}
             {view==='employees'&&<td className="row-actions">
               <button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
