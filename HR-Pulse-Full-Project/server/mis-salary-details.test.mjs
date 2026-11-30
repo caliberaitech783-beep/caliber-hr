@@ -1,0 +1,56 @@
+// Owner, 30 Nov 2026: Pulse-II's salary master builds itself from HR Pulse's masters, with no Excel; he approved sending
+// each employee's bank, PAN, UAN and joining salary details for it. The people and numbers below are made up.
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createMisSalaryDetails,salaryDetails,joiningSalary,cleanBank} from './mis-salary-details.mjs';
+import {createApi} from './app.mjs';
+
+const KEY='k'.repeat(40);
+
+test('bank details are taken only when the account and IFSC are valid',()=>{
+ assert.deepEqual(cleanBank({bankName:' SBI ',accountNo:"'3820 0114567",ifsc:'sbin0010455'}),{bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'});
+ for(const bad of [{accountNo:'12',ifsc:'SBIN0010455'},{accountNo:'38200114567',ifsc:'SBIN'},{}])assert.equal(cleanBank(bad),null);
+});
+
+test('the joining form salary fields are read as Pulse-II names them',()=>{
+ assert.deepEqual(joiningSalary({'Salary Type':'HPC','Skill Category':'1409','PT State':'Maharashtra','PAN No.':'abcde1234f','UAN':'1000 9123 4567'}),
+  {scheme:'HPC',skill:'C',fixedSalary:0,ptState:'Maharashtra',pan:'ABCDE1234F',uan:'100091234567'});
+ assert.deepEqual(joiningSalary({'Salary Type':'NON','Skill Category':'1341','Monthly Gross Salary':'28,000'}).fixedSalary,28000);
+ const standard=joiningSalary({'Salary Type':'STDW','Skill Category':'','PT State':'Goa','PAN No.':'ABC'});
+ assert.deepEqual([standard.scheme,standard.skill,standard.ptState,standard.pan],['','','',''],'a standard (office) scheme, Goa and a bad PAN are not sent');
+});
+
+test('one line per employee number: the joining record first, an Employee Master line second, two different accounts not at all',()=>{
+ const register=[
+  {employee_id:'CMPL8812',bank_name:'SBI',account_no:'38200114567',ifsc:'SBIN0010455'},
+  {employee_id:'CMLL8812',bank_name:'SBI',account_no:'38200114567',ifsc:'SBIN0010455'},
+  {employee_id:'CMPL9001',bank_name:'SBI',account_no:'11111111111',ifsc:'SBIN0010455'},
+  {employee_id:'CMPL9001',bank_name:'BOI',account_no:'22222222222',ifsc:'BKID0001234'},
+  {employee_id:'CMPL9002',bank_name:'SBI',account_no:'12',ifsc:'SBIN0010455'},
+ ];
+ const joined=[{code:'CMLL22501',office:{'Salary Type':'HPC','Skill Category':'1375','Bank Name':'PNB','New Account No':'4444444444','IFSC Code':'PUNB0123400','PAN No.':'ABCDE1234F'}}];
+ const {people,ambiguous}=salaryDetails(register,joined);
+ assert.equal(ambiguous,1,'CMPL9001 has two different accounts');
+ assert.deepEqual(people.map(p=>p.number),['8812','22501'],'9001 is left out, 9002 has no valid account');
+ assert.deepEqual(people[0],{number:'8812',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',pan:'',uan:'',scheme:'',skill:'',fixedSalary:0,ptState:''});
+ assert.deepEqual([people[1].scheme,people[1].skill,people[1].accountNo,people[1].pan],['HPC','B','4444444444','ABCDE1234F']);
+});
+
+test('the route answers only Pulse-II\'s key, read only',async()=>{
+ const queries=[];
+ const pool={query:async sql=>{queries.push(sql);return {rows:sql.includes('hr_employee_master_register')?[{employee_id:'CMPL8812',bank_name:'SBI',account_no:'38200114567',ifsc:'SBIN0010455'}]:[]};}};
+ const feed=createMisSalaryDetails(pool,{syncKey:KEY});
+ await assert.rejects(feed.misSalaryDetails('wrong'),{status:401});
+ await assert.rejects(createMisSalaryDetails(pool,{syncKey:''}).misSalaryDetails(KEY),{status:503});
+ const answer=await feed.misSalaryDetails(KEY);
+ assert.deepEqual(answer.people.map(p=>p.number),['8812']);
+ assert.ok(queries.every(sql=>/^\s*SELECT/i.test(sql)),'only reads');
+ const server=createApi({query:async()=>({}),service:{misSalaryDetails:key=>feed.misSalaryDetails(key)}}).listen(0);
+ try{
+  const url=`http://127.0.0.1:${server.address().port}/api/integrations/mis/salary-details`;
+  const ok=await fetch(url,{headers:{'X-MIS-Sync-Key':KEY}});
+  assert.equal(ok.status,200);assert.deepEqual((await ok.json()).people.map(p=>p.number),['8812']);
+  assert.equal((await fetch(url,{headers:{'X-MIS-Sync-Key':'wrong'}})).status,401);
+  assert.equal((await fetch(url,{method:'POST',headers:{'X-MIS-Sync-Key':KEY}})).status,405);
+ }finally{server.close();}
+});
