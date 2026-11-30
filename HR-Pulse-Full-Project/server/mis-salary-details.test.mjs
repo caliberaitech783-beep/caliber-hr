@@ -2,7 +2,7 @@
 // each employee's bank, PAN, UAN and joining salary details for it. The people and numbers below are made up.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createMisSalaryDetails,salaryDetails,joiningSalary,cleanBank} from './mis-salary-details.mjs';
+import {createMisSalaryDetails,salaryDetails,joiningSalary,cleanBank,categorySkill} from './mis-salary-details.mjs';
 import {createApi} from './app.mjs';
 
 const KEY='k'.repeat(40);
@@ -53,4 +53,22 @@ test('the route answers only Pulse-II\'s key, read only',async()=>{
   assert.equal((await fetch(url,{headers:{'X-MIS-Sync-Key':'wrong'}})).status,401);
   assert.equal((await fetch(url,{method:'POST',headers:{'X-MIS-Sync-Key':KEY}})).status,405);
  }finally{server.close();}
+});
+
+test('the Employee Master Category gives the HPC skill category (owner, 30 Nov 2026: "Yes, use HR category")',()=>{
+ assert.deepEqual(['SKILLED','Semi Skilled','UN SKILLED','UNSKILLED','HIGHLY SKILLED','HIGH SKILLED','SEMI-SKILLED','HPC-SEMI SKILLED','UNSKILED','Contract','WORKMAN','DRIVER',''].map(categorySkill),
+  ['C','B','A','A','D','D','B','B','A','','','','']);
+ const register=[
+  {employee_id:'CMPL1001',category:'SKILLED',bank_name:'SBI',account_no:'38200114567',ifsc:'SBIN0010455'},
+  {employee_id:'CMPL1002',category:'SEMI SKILLED'},
+  {employee_id:'CMPL1003',category:'Contract'},
+  {employee_id:'CMPL1004',category:'SKILLED'},{employee_id:'CMLL1004',category:'UN SKILLED'},
+  {employee_id:'CMPL1005',category:'UN SKILLED'},
+ ];
+ const joined=[{code:'CMPL1005',office:{'Salary Type':'NON','Skill Category':'1409','Monthly Gross Salary':'30000'}}];
+ const {people,twoSkills}=salaryDetails(register,joined),of=n=>people.find(p=>p.number===n);
+ assert.deepEqual([of('1001').scheme,of('1001').skill,of('1001').accountNo,of('1002').skill],['HPC','C','38200114567','B']);
+ assert.equal(of('1003'),undefined,'Contract says nothing about pay');
+ assert.deepEqual([of('1004'),twoSkills],[undefined,1],'two Employee Master lines of one number with different categories give none');
+ assert.deepEqual([of('1005').scheme,of('1005').skill,of('1005').fixedSalary],['FIX','C',30000],'the joining record\'s own salary comes first');
 });
