@@ -131,7 +131,7 @@ export default function ManualBiometric({grant,otherStaff=false}:{grant:string;o
 /** Import .DAT: choose the machine and the file, check it, then import. */
 export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(from:string,to:string)=>void}){
  const today=india();
- const [machines,setMachines]=useState<DatMachine[]|null>(null),[machineNo,setMachineNo]=useState('');
+ const [machines,setMachines]=useState<DatMachine[]|null>(null),[machineNo,setMachineNo]=useState(''),[machineName,setMachineName]=useState('');
  const [file,setFile]=useState<DatFile|null>(null),[fileError,setFileError]=useState('');
  const [check,setCheck]=useState<DatCheck|null>(null),[busy,setBusy]=useState(''),[problem,setProblem]=useState('');
  const [progress,setProgress]=useState<{sent:number;added:number;total:number}|null>(null),[done,setDone]=useState<{received:number;added:number}|null>(null);
@@ -162,7 +162,7 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
   let importId:string|null=null,sent=0,added=0;
   try{
    for(let i=0;i<parts.length;i++){
-    const result:{importId:string;received:number;added:number}=await api(grant,'attendance/dat/import','POST',{site,machineNo:Number(machineNo),machineName:known?.name||'',fileName:file.fileName,
+    const result:{importId:string;received:number;added:number}=await api(grant,'attendance/dat/import','POST',{site,machineNo:Number(machineNo),machineName:machineName||known?.name||'',fileName:file.fileName,
      fileLines:file.lines,skipped:file.skipped.length,importId,rows:parts[i],final:i===parts.length-1},90_000);
     importId=result.importId;sent+=result.received;added+=result.added;setProgress({sent,added,total:file.punches.length});
    }
@@ -179,14 +179,14 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
    <h3><FileUp/>Import a machine's .DAT file</h3>
    <p className="help-text">One file per machine: the attlog .DAT downloaded from the machine by USB. A file named like <code>3_attlog.dat</code> fills in machine no. 3. Key 0 or 4 is In, 1 or 5 is Out; every other line is skipped and listed with its reason.</p>
    <div className="attendance-filters dat-fields">
-    <label>Machine no. (Device ID)<select value={machineNo} onChange={e=>{setMachineNo(e.target.value);reset();}}><option value="">{machines===null?'Loading Machine Master…':'Choose machine…'}</option>{(machines||[]).map(m=><option key={m.key} value={m.machineNo}>{m.machineNo}</option>)}</select></label>
-    <label>Machine name<input value={known?.name||''} placeholder="Fetched from Machine Master" readOnly/></label>
+    <label>Machine no. (Device ID)<input list="dat-machines" inputMode="numeric" value={machineNo} placeholder="e.g. 3" onChange={e=>{setMachineNo(e.target.value.replace(/\D/g,'').slice(0,3));reset();}}/></label>
+    <datalist id="dat-machines">{(machines||[]).map(m=><option key={m.key} value={m.machineNo}>{m.name||`Machine ${m.machineNo}`}</option>)}</datalist>
+    <label>Machine name {known?'':'(new machine)'}<input value={machineName||known?.name||''} placeholder="e.g. Main gate" maxLength={80} onChange={e=>setMachineName(e.target.value)}/></label>
     <label>.DAT file<input type="file" accept=".dat,.txt" aria-label=".DAT file" onChange={e=>void pick(e.target.files)}/></label>
-    <button type="button" className="roster-save" disabled={!file||!known||Boolean(busy)} onClick={()=>void runCheck()}>{busy==='check'?<RefreshCw className="spin"/>:<CheckCircle2/>}Check file</button>
+    <button type="button" className="roster-save" disabled={!file||!machineNo||Boolean(busy)} onClick={()=>void runCheck()}>{busy==='check'?<RefreshCw className="spin"/>:<CheckCircle2/>}Check file</button>
    </div>
    {machines&&machines.length>0&&<p className="dat-machines">Machines of {site}: {machines.map(m=><span key={m.key}><b>{m.machineNo}</b> {m.name||'—'} · {n(m.punches)} punches{m.lastPunch?` · last ${show(m.lastPunch.slice(0,10))}`:''}</span>)}</p>}
    {fileError&&<p className="error" role="alert">{fileError}</p>}
-   {machineNo&&machines&&!known&&<p className="error" role="alert">Machine no. {machineNo} is not available for {site} in Machine Master.</p>}
    {mismatch&&<p className="roster-warn" role="alert"><TriangleAlert/>The file name says machine no. {fileSays}, but machine no. {machineNo} is chosen. Check that this is the right machine's file.</p>}
   </div>
 
