@@ -325,6 +325,33 @@ describe('Employee Master tabs',()=>{
    expect(notice).toHaveBeenCalledWith('Employee EMP-02 updated');
   }finally{vi.unstubAllGlobals();}
  });
+ it('imports employees with filter: the file opens in a preview and only the lines shown and ticked are saved',async()=>{
+  const {write,utils:xlsx}=await import('xlsx');
+  const posts:unknown[]=[];
+  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'g'.repeat(43),profile:{permissions:{site:'',adminLevel:'All'}}}));
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+   if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));return Response.json({imported:1});}
+   return Response.json(String(url).endsWith('/lookups')?[{id:'company-1',kind:'companies',code:'CMLL',name:'Caliber Mining and Logistics'}]:{rows:[],total:0,pageSize:50});
+  }));
+  try{
+   const notice=vi.fn();
+   render(<EmployeeLocation grant={'g'.repeat(43)} notice={notice}/>);
+   const row=(code:string,name:string,site:string)=>({id:code,kind:'employees',code,name,data:{officeData:{'Joining Category *':'CORPORATE','Employee Code':code,'Full Name *':name,'Site *':site}} as any,status:'DRAFT',version:1,updated_at:'2026-12-01'});
+   const book=xlsx.book_new();xlsx.book_append_sheet(book,xlsx.aoa_to_sheet(corporateOfficeExportGrid([row('EMP-1','Asha Rao','Nagpur Office'),row('EMP-2','Bharat Sen','Chandrapur HO')] as any)),'Employees');
+   const bytes=write(book,{type:'array',bookType:'xlsx'}) as ArrayBuffer,file=new File([bytes],'office.xlsx');
+   Object.defineProperty(file,'arrayBuffer',{value:async()=>bytes});
+   fireEvent.change(screen.getByLabelText('Import employee file'),{target:{files:[file]}});
+   const preview=await screen.findByRole('dialog',{name:/^Import with filter:/});
+   expect(posts).toHaveLength(0);
+   expect(within(preview).getByRole('cell',{name:'Chandrapur Head Office'})).toBeTruthy();
+   fireEvent.click(within(preview).getByRole('checkbox',{name:'Import EMP-2 Bharat Sen'}));
+   fireEvent.click(within(preview).getByRole('button',{name:'Import 1 line'}));
+   await waitFor(()=>expect(posts).toHaveLength(1));
+   expect((posts[0] as {records:{code:string}[]}).records.map(record=>record.code)).toEqual(['EMP-1']);
+   await waitFor(()=>expect(screen.queryByRole('dialog',{name:/^Import with filter:/})).toBeNull());
+   expect(notice).toHaveBeenCalledWith('1 employee drafts saved · 1 left out by the filters');
+  }finally{vi.unstubAllGlobals();sessionStorage.removeItem('hrPulseSession');}
+ });
  it('shows the requested tabs and the complete joining workflow',async()=>{
   const view=render(<EmployeeLocation/>);
   const labels=['Add Temp. Employee','Rejoining Form','Update Existing Employee','Employee Verify','Completed Form','Reports'];
