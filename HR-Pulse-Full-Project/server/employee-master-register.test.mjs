@@ -179,6 +179,26 @@ test('Majri OB uses saved salary fields, joining data and recognized payroll cat
   ]);
 });
 
+test('Employee Master fills missing classification using saved payroll values for the page and site',async()=>{
+  const rows = [
+    {id:'1',site_name:'Majri OB',site_code:'WCL-MAJRI',data:{employeeId:'CMLL0042',category:'Contract'}},
+    {id:'2',site_name:'Majri OB',site_code:'WCL-MAJRI',data:{employeeId:'CMLL43',category:'Skilled'}},
+    {id:'3',site_name:'Majri OB',site_code:'WCL-MAJRI',data:{employeeId:'CMLL44',category:'Contract'}},
+  ];
+  const service = createEmployeeMasterRegister({query:async()=>({rows:[{total:3,rows,sites:[]}]})},{
+    readPayrollClassification:async(grant,site,numbers)=>{
+      assert.equal(grant,'test-grant');
+      assert.equal(site,'Majri OB');
+      assert.deepEqual(numbers,['42','44']);
+      return new Map([['42',{scheme:'FIX',skill:'B'}]]);
+    },
+  });
+  const result = await service.employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI'}),'test-grant');
+  assert.deepEqual(result.rows.map(({salaryScheme,skill})=>[salaryScheme,skill]),[
+    ['Non-HPC (Fixed Salary)','B – Semi-Skilled'],['HPC','C – Skilled'],['',''],
+  ]);
+});
+
 test('Employee Master lists the employees who joined through HR Pulse with the imported lines, one line per number',async()=>{
   const queries = [];
   const joiner = {id:'j1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'joining',data:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',workingHours:'12 hours',bankName:'SBI'}};
