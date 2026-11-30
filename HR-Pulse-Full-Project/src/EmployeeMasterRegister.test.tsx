@@ -102,13 +102,9 @@ it('shows populated Employee Master fields and prints the full filtered report',
     });
   });
   vi.stubGlobal('fetch',fetchMock);
-  const print = vi.fn();
-  const documentWrite = vi.fn();
-  const mockPopup = {
-    opener:window,closed:false,focus:vi.fn(),print,close:vi.fn(),
-    document:{title:'',body:{textContent:''},open:vi.fn(),write:documentWrite,close:vi.fn()},
-  };
-  const open = vi.spyOn(window,'open').mockReturnValue(mockPopup as unknown as Window);
+  const files: Blob[] = [];
+  vi.spyOn(URL,'createObjectURL').mockImplementation(blob=>{files.push(blob as Blob);return 'blob:pdf';});
+  vi.spyOn(URL,'revokeObjectURL').mockImplementation(()=>undefined);
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByText('First employee');
   expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
@@ -122,27 +118,28 @@ it('shows populated Employee Master fields and prints the full filtered report',
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
   fireEvent.click(screen.getByRole('button',{name:'Search'}));
-  const download = screen.getByRole('button',{name:'Export'});
+  // Pulse's Print/Export menu (owner, 1 Dec 2026), over every line of the site and search.
+  const download = screen.getByRole('button',{name:'Print/Export'});
   await waitFor(()=>expect(download).toBeEnabled());
-  expect(screen.queryByRole('group',{name:'Download format'})).toBeNull();
+  expect(screen.getByRole('button',{name:'Actions'})).toBeEnabled();
   fireEvent.click(download);
-  const formats = screen.getByRole('group',{name:'Download format'});
-  expect(within(formats).getAllByRole('button').map(button=>button.textContent)).toEqual(['Excel','PDF']);
-  fireEvent.keyDown(within(formats).getByRole('button',{name:'PDF'}),{key:'Escape'});
+  const formats = screen.getByRole('menu',{name:'Employee Master export options'});
+  expect(within(formats).getAllByRole('menuitem').map(button=>button.textContent)).toEqual(['Download as PDF','Download as Excel','Smart Print']);
+  fireEvent.keyDown(document,{key:'Escape'});
   expect(download).toHaveFocus();
   expect(download).toHaveAttribute('aria-expanded','false');
   fireEvent.click(download);
-  fireEvent.click(screen.getByRole('button',{name:'PDF'}));
-  expect(open).toHaveBeenCalledOnce();
-  await waitFor(()=>expect(print).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as PDF'}));
+  await waitFor(()=>expect(files).toHaveLength(1));
   const url = fetchMock.mock.calls.at(-1)?.[0] ?? '';
   expect(new URL(url).searchParams.toString()).toBe('site=WCL-SASTI&search=employee&export=1');
-  expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('Later &amp; employee'));
-  expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('CMLL051'));
-  expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('AF-051'));
-  expect(documentWrite).not.toHaveBeenCalledWith(expect.stringContaining('BKID0000001'));
-  expect(documentWrite).not.toHaveBeenCalledWith(expect.stringContaining('00456'));
-  expect(mockPopup.opener).toBeNull();
+  const pdf = new TextDecoder('latin1').decode(await files[0].arrayBuffer());
+  expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+  expect(pdf).toContain('Later & employee');
+  expect(pdf).toContain('CMLL051');
+  expect(pdf).toContain('AF-051');
+  expect(pdf).not.toContain('BKID0000001');
+  expect(pdf).not.toContain('(00456)');
 });
 
 it('routes Excel rows using their own sites while another site is selected and rejects unmatched sites before saving',async()=>{

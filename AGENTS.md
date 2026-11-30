@@ -1,3 +1,14 @@
+# Smart Print and Pulse's action buttons on every list
+
+Owner, 1 December 2026: "I need the Smart Print everywhere, in every form wherever it is needed to print, export and import, with filter", "and also action button as it is pulse.cmll.in".
+
+- Every table shown in the workspace gets Pulse's toolbar just above it: "N of M records", **Actions ▾** (Columns, Filter, Data › Sort / Clear sort, Report › Save report… / Saved reports, Reset table) and **Print/Export ▾** (Download as PDF, Download as Excel, Smart Print). `SmartPrintEverywhere` (mounted once in `Workspace.tsx` on `.content`) finds the tables, so new pages get it without code. Tables in a dialog, with no line or one column are skipped; `data-smart-print="off"` keeps a table out, `data-smart-print="manual"` marks a list that places its own `SmartPrintToolbar`.
+- Smart Print: tick and order the columns (View / Edit button columns and row ticks are never printed), search, column filters (contains, is one of with a value list, blank, at least / at most for numbers and dates), sort, Serial No, page size (A4 / A3 / Legal, portrait or landscape) and copies; then Print (browser print window, headings on every page), PDF (drawn as text, a line never cut between pages, "Page x of y"), Excel (with Excel's filter buttons, frozen headings) or CSV (formula-safe). The title, the page's own filter values and the filters used are printed with who printed it and when.
+- Actions › Filter also hides the lines that do not match on the screen (until Reset table). Columns and sort apply to the outputs only. A list's settings and saved reports are kept per login and per list in this browser (`src/smartPrint/smartPrintStore.ts`).
+- A list the page shows in pages prints only the lines on screen and says so, except where the page reads every line: Employee Master (and Bank Details) reads every line of the chosen site and search. Its Download as Excel keeps the register's own layout, which Import Excel reads back; the Employee Master view never prints bank columns (Bank Details does).
+- Imports are unchanged: each page's own Import keeps its checks.
+- `src/smartPrint/smartPrintModel.ts` (rules, PDF, Excel), `TableSmartPrint.tsx` (dialog), `SmartPrintToolbar.tsx`, `SmartPrintEverywhere.tsx`, `src/smart-print.css`; `src/smartPrint/smartPrint.test.tsx` and `src/EmployeeMasterRegister.test.tsx` check it.
+
 # Pulse-II's salary master builds itself from HR Pulse's masters
 
 Owner, 30 November 2026: "i need not need the excel file to generate and upload ... take the details of every employee from masters and build the salary generation form". The same day he approved sending each employee's bank, PAN, UAN and joining salary details to Pulse-II for its salary master.

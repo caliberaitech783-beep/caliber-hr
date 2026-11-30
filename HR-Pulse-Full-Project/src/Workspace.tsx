@@ -24,6 +24,7 @@ import AdditionApprovalPopup from './AdditionApprovalPopup';
 import EmployeeMasterRegister from './EmployeeMasterRegister';
 import BiometricExceptionMaster from './BiometricExceptionMaster';
 import VtcBatchModule from './VtcBatchModule';
+import SmartPrintEverywhere from './smartPrint/SmartPrintEverywhere';
 import {PM_APPROVALS_PAGE,pmApprovalMenus,isProjectManager,type PmApprovalMenu} from './pmAccess';
 import type {JoiningDraft} from './joiningDrafts';
 import './modules.css';
@@ -41,6 +42,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const[config,setConfig]=useState(initialConfig.modules),[profile,setProfile]=useState(initialConfig.profile),[page,setPage]=useState(()=>decodeURIComponent(window.location.hash.slice(1))),[kind,setKind]=useState('companies'),[group,setGroup]=useState(0),[error,setError]=useState(''),[collapsed,setCollapsed]=useState(()=>window.innerWidth<=760),[notice,setNotice]=useState('');
   const[autoHide,setAutoHide]=useState(false),[navQuery,setNavQuery]=useState(''),[dayMode,setDayMode]=useState(true);
   const navSearch=useRef<HTMLInputElement>(null);
+  const contentRef=useRef<HTMLDivElement>(null);
   const[searchAttention,setSearchAttention]=useState(false);const searchAttentionTimer=useRef<number|undefined>(undefined);
   const[headerSearch,setHeaderSearch]=useState(false),[headerQuery,setHeaderQuery]=useState('');
   const headerSearchInput=useRef<HTMLInputElement>(null),headerSearchPop=useRef<HTMLDivElement>(null),headerSearchButton=useRef<HTMLButtonElement>(null);
@@ -128,6 +130,8 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     <div className="side-user"><div className="avatar">{initials}</div><div><strong>{profile.name}</strong><small>{profile.assignedRole}</small></div><button aria-label="Sign out" onClick={logout}><LogOut/></button></div>
    </aside>
    <main className="main">
+    {/* Smart Print and Pulse's action buttons on every list of every page (owner, 1 Dec 2026). */}
+    <SmartPrintEverywhere root={contentRef} pageName={currentArea}/>
     <header className="workspace-header">
      {/* The bar measures its own width (styles.css, "Top bar"), so this row can drop words or move the clock down instead of overlapping. */}
      <div className="header-row">
@@ -153,7 +157,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      </div>
      </div>
     </header>
-    <div className={'content '+(page==='VTC Batch Module'?'content-vtc':'')}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
+    <div ref={contentRef} className={'content '+(page==='VTC Batch Module'?'content-vtc':'')}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
       <div className="module-tabs" aria-label="Master configuration menus">
         {['Shift Master','Working Hour Master','Holiday & Leave Master','Trial Hierarchy','Biometric Exception Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
       </div>
