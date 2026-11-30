@@ -241,7 +241,18 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
     }
     if (route === 'dat/machines' && method === 'GET') {
       const site = await findSite(pool, params.get('site'));
-      return {site: site.name, machines: (await pool.query(MACHINES, [site.id])).rows.map(machineRow)};
+      const imported = (await pool.query(MACHINES, [site.id])).rows.map(machineRow);
+      const master = (await pool.query(`SELECT serial,machine_no,name FROM hr_attendance_devices
+        WHERE site_id=$1 AND machine_no ~ '^[0-9]{1,3}$' ORDER BY machine_no::int`, [site.id])).rows;
+      const history = new Map(imported.map(machine => [machine.machineNo, machine]));
+      const machines = new Map();
+      for (const row of master) {
+        const machineNo = Number(row.machine_no);
+        const importedMachine = history.get(machineNo);
+        machines.set(machineNo, {key: machineKey(site.id, machineNo), machineNo, name: row.name || '', punches: importedMachine?.punches || 0,
+          firstPunch: importedMachine?.firstPunch || '', lastPunch: importedMachine?.lastPunch || ''});
+      }
+      return {site: site.name, machines: [...machines.values()].sort((a, b) => a.machineNo - b.machineNo)};
     }
     if (route === 'dat/machines' && method === 'POST') {
       const no = machineNumber(input?.machineNo);
