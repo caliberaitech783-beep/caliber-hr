@@ -40,27 +40,41 @@ export function joiningSalary(office={}){
 export function salaryDetails(registerRows,joinedRows){
  const people=new Map(),bankByNumber=new Map(),ambiguous=new Set();
  const line=number=>{let one=people.get(number);if(!one){one={number,bankName:'',accountNo:'',ifsc:'',pan:'',uan:'',scheme:'',skill:'',fixedSalary:0,ptState:''};people.set(number,one);}return one;};
+ const skillByNumber=new Map(),twoSkills=new Set();
  for(const row of registerRows){
-  const number=employeeNumber(row.employee_id),bank=cleanBank({bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc});
-  if(!number||!bank)continue;
+  const number=employeeNumber(row.employee_id);if(!number)continue;
+  const skill=categorySkill(row.category);
+  if(skill){const held=skillByNumber.get(number);if(held&&held!==skill)twoSkills.add(number);else skillByNumber.set(number,skill);}
+  const bank=cleanBank({bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc});
+  if(!bank)continue;
   const seen=bankByNumber.get(number);
   if(seen&&(seen.accountNo!==bank.accountNo||seen.ifsc!==bank.ifsc))ambiguous.add(number);
   else bankByNumber.set(number,bank);
  }
  for(const [number,bank] of bankByNumber)if(!ambiguous.has(number))Object.assign(line(number),bank);
+ // The Employee Master Category as the HPC skill category (owner, 30 Nov 2026: "Yes, use HR category"): HPC Rate with it.
+ for(const [number,skill] of skillByNumber)if(!twoSkills.has(number))Object.assign(line(number),{scheme:'HPC',skill,skillFrom:'category'});
  for(const row of joinedRows){
   const number=employeeNumber(row.code);if(!number)continue;
   const office=row.office||{},bank=cleanBank({bankName:office['Bank Name'],accountNo:text(office['New Account No'])||office['Bank Account No'],ifsc:office['IFSC Code']});
   const salary=joiningSalary(office),one=line(number);
   if(bank){Object.assign(one,bank);ambiguous.delete(number);}
+  // The joining record's own salary comes before the Employee Master category.
+  if(salary.scheme&&salary.skill){one.fixedSalary=salary.fixedSalary;delete one.skillFrom;}
   for(const [key,value] of Object.entries(salary))if(value)one[key]=value;
  }
  const out=[...people.values()].filter(p=>p.accountNo||p.pan||p.uan||p.scheme||p.skill);
- return {people:out.sort((a,b)=>Number(a.number)-Number(b.number)),ambiguous:ambiguous.size};
+ return {people:out.sort((a,b)=>Number(a.number)-Number(b.number)),ambiguous:ambiguous.size,twoSkills:twoSkills.size};
+}
+// Employee Master Category → HPC skill category. Values seen on 30 Nov 2026: SKILLED, SEMI SKILLED, UN SKILLED, UNSKILLED,
+// HIGHLY SKILLED, HIGH SKILLED, SEMI-SKILLED, HPC-SEMI SKILLED, UNSKILED. Anything else (Contract, Workman, Driver…) gives none.
+export function categorySkill(value){
+ const key=text(value).toUpperCase().replace(/^HPC[\s-]*/,'').replace(/[^A-Z]/g,'');
+ return {SKILLED:'C',SEMISKILLED:'B',UNSKILLED:'A',UNSKILED:'A',HIGHLYSKILLED:'D',HIGHSKILLED:'D'}[key]||'';
 }
 
-const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc
- FROM hr_employee_master_register WHERE ${isEmployeeEntry} AND coalesce(data->>'accountNo','')<>''`;
+const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc,data->>'category' AS category
+ FROM hr_employee_master_register WHERE ${isEmployeeEntry} AND (coalesce(data->>'accountNo','')<>'' OR coalesce(data->>'category','')<>'')`;
 const JOINED_SQL=`SELECT code,coalesce(data->'officeData','{}'::jsonb) AS office FROM hr_records
  WHERE kind='employees' AND status IN ('ACTIVE','APPROVED','INACTIVE')`;
 
