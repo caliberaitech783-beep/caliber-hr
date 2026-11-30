@@ -21,6 +21,7 @@ const workingHoursColumn = ['workingHours','Working Hours',16] as const;
 const registerColumns = [columns[0],aFormColumn,...columns.slice(1),workingHoursColumn] as const;
 const employeeTableColumns = [
   ...registerColumns,['salaryScheme','Salary Scheme',22],['skill','Skill',18],
+  ['monthlyGrossSalary','Monthly Gross Salary',22],['fixedSalary','Non-HPC Fixed Salary',23],
   ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],
 ] as const;
 const bankReportColumns = [columns[0],aFormColumn,columns[1],columns[3],...bankColumns] as const;
@@ -30,7 +31,7 @@ const bankImportColumns:SpColumn[] = [columns[0],aFormColumn,columns[1],...bankC
 const leftOut=(filtered:number,problems:number)=>(filtered?` ${filtered.toLocaleString('en-IN')} left out by the filters.`:'')+(problems?` ${problems.toLocaleString('en-IN')} could not be read.`:'');
 type PendingImport = {title:string;fileName:string;columns:SpColumn[];rows:SpRow[];problems:ImportProblem[];notes:string[];send:(indexes:number[])=>Promise<void>};
 type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours', string> & {id:string;source?:'joining'};
-type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;sourceValues?:Record<string,string>};
+type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>};
 type RegisterColumn = typeof columns[number];
 type EditableColumn = Exclude<RegisterColumn,readonly ['region'|'site',string,number]>;
 const editableColumns = columns.filter((column):column is EditableColumn=>column[0]!=='region'&&column[0]!=='site');

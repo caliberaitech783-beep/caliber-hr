@@ -96,7 +96,7 @@ it('shows populated Employee Master fields and prints the full filtered report',
   const fetchMock = vi.fn(async(url:string)=>{
     const params = new URL(url).searchParams;
     return Response.json(params.has('export') ? {complete:true,rows:[first,last]} : {
-      rows:[{...first,salaryScheme:'HPC',skill:'Skilled',sourceValues:{PAYMENTMODE:'BANK'}}],
+      rows:[{...first,salaryScheme:'HPC',skill:'Skilled',monthlyGrossSalary:27850,fixedSalary:null,sourceValues:{PAYMENTMODE:'BANK'}},{...last,salaryScheme:'NON',monthlyGrossSalary:31200,fixedSalary:32000}],
       sourceColumns:[{key:'PAYMENTMODE',label:'Payment Mode'}],
       total:51,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
     });
@@ -109,10 +109,10 @@ it('shows populated Employee Master fields and prints the full filtered report',
   await screen.findByText('First employee');
   expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
   expect(screen.getByText('AF-001')).toBeVisible();
-  for(const heading of ['SALARY SCHEME','SKILL','BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE']) {
+  for(const heading of ['SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY','BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE']) {
     expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
   }
-  for(const value of ['HPC','Skilled','SBI','SBIN0001234','00123','BANK']) {
+  for(const value of ['HPC','Skilled','27850','31200','32000','SBI','SBIN0001234','00123','BANK']) {
     expect(screen.getByRole('cell',{name:value})).toBeVisible();
   }
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});

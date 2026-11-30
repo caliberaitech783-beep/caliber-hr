@@ -21,7 +21,8 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, pa
       LEFT JOIN LATERAL (
         SELECT jsonb_build_object(
           'scheme',max(COALESCE(NULLIF(e.data->'officeData'->>'Salary Structure /Scheme',''),e.data->'officeData'->>'Salary Type')),
-          'skill',max(e.data->'officeData'->>'Skill Category')
+          'skill',max(e.data->'officeData'->>'Skill Category'),
+          'monthlyGrossSalary',max(e.data->'officeData'->>'Monthly Gross Salary')
         ) AS data
         FROM hr_records e
         WHERE p.source='register' AND e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE')
