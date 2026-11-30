@@ -20,6 +20,8 @@ export async function employeeWorkbook(buffer:ArrayBuffer,sites:Site[],columns:r
   const seen = new Set(existing.map(row=>identity(siteKey(row.site),row)));
   let skipped = 0;
   const rows = [];
+  // A line that cannot be placed is listed for the import preview, not imported (owner, 1 Dec 2026: import with filter).
+  const problems:{where:string;name:string;site:string;message:string}[] = [];
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName];
     const grid = utils.sheet_to_json<string[]>(sheet,{header:1,raw:false,defval:'',blankrows:true,range:0});
@@ -37,8 +39,8 @@ export async function employeeWorkbook(buffer:ArrayBuffer,sites:Site[],columns:r
       const where=sheetName+' row '+(index+1);
       const input=siteKey(row.site);
       const matches=input ? sites.filter(site=>[site.code,site.label,site.label.replace(/\s+OB(?:\s+2nd)?$/i,'')].some(value=>siteKey(value)===input)) : [];
-      if(matches.length!==1) throw new Error(where+': enter a recognized, unambiguous Site / Office name or code.');
-      if(!row.name) throw new Error(where+': employee name is required.');
+      if(matches.length!==1){problems.push({where,name:row.name,site:row.site,message:'Enter a recognized, unambiguous Site / Office name or code.'});continue;}
+      if(!row.name){problems.push({where,name:'',site:row.site,message:'Employee name is required.'});continue;}
       const site=matches[0];
       const identifier=identity(siteKey(site.label),row);
       if(seen.has(identifier)){skipped++;continue;}
@@ -48,6 +50,6 @@ export async function employeeWorkbook(buffer:ArrayBuffer,sites:Site[],columns:r
       rows.push({...row,key,siteCode:site.code,sources:[{label:where,fields:columns.filter(([key])=>row[key]).map(([key,label])=>[label,row[key]])}]});
     }
   }
-  if(!rows.length && !skipped) throw new Error('The workbook contains no employee rows.');
-  return {rows,skipped};
+  if(!rows.length && !skipped && !problems.length) throw new Error('The workbook contains no employee rows.');
+  return {rows,skipped,problems};
 }

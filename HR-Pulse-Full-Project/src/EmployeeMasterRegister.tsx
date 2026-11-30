@@ -1,6 +1,8 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {api, downloadBlob} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import ImportPreview,{type ImportProblem} from './smartPrint/ImportPreview';
+import type {SpColumn,SpRow} from './smartPrint/smartPrintModel';
 import WorkingHoursImport from './WorkingHoursImport';
 import {workingHoursOptions} from '../server/working-hours.mjs';
 
@@ -23,6 +25,11 @@ const employeeTableColumns = [
   ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],
 ] as const;
 const bankReportColumns = [columns[0],aFormColumn,columns[1],columns[3],...bankColumns] as const;
+// What the import preview shows of each line of the file.
+const employeeImportColumns:SpColumn[] = [columns[0],aFormColumn,...columns.slice(1).filter(([key])=>key!=='region')].map(([key,label])=>({key,label}));
+const bankImportColumns:SpColumn[] = [columns[0],aFormColumn,columns[1],...bankColumns].map(([key,label])=>({key,label}));
+const leftOut=(filtered:number,problems:number)=>(filtered?` ${filtered.toLocaleString('en-IN')} left out by the filters.`:'')+(problems?` ${problems.toLocaleString('en-IN')} could not be read.`:'');
+type PendingImport = {title:string;fileName:string;columns:SpColumn[];rows:SpRow[];problems:ImportProblem[];notes:string[];send:(indexes:number[])=>Promise<void>};
 type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours', string> & {id:string;source?:'joining'};
 type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>};
 type RegisterColumn = typeof columns[number];
@@ -55,13 +62,13 @@ type RegisterView='employees'|'bank';
 const headerKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
 const bankHeaders:Record<string,'employeeId'|'aFormNo'|'name'|'bankName'|'ifscCode'|'accountNo'|'branch'>={employeeid:'employeeId',employeecode:'employeeId',empid:'employeeId',aformno:'aFormNo',aformnumber:'aFormNo',formano:'aFormNo',formanumber:'aFormNo',name:'name',employeename:'name',bankname:'bankName',nameofthebank:'bankName',nameofbank:'bankName',ifsccode:'ifscCode',ifsc:'ifscCode',accountno:'accountNo',accountnumber:'accountNo',bankaccountno:'accountNo',bankaccountnumber:'accountNo',acno:'accountNo',branch:'branch',branchname:'branch',bankbranch:'branch'};
 async function readBankWorkbook(file:File){
-  const {read,utils}=await import('xlsx'),book=read(await file.arrayBuffer(),{type:'array'}),rows:{employeeId:string;aFormNo:string;name:string;bankName:string;ifscCode:string;accountNo:string;branch:string}[]=[];
+  const {read,utils}=await import('xlsx'),book=read(await file.arrayBuffer(),{type:'array'}),rows:{employeeId:string;aFormNo:string;name:string;bankName:string;ifscCode:string;accountNo:string;branch:string}[]=[],problems:ImportProblem[]=[];
   for(const sheetName of book.SheetNames){const grid=utils.sheet_to_json<string[]>(book.Sheets[sheetName],{header:1,raw:false,defval:'',blankrows:false});if(!grid.length)continue;
     const first=grid.findIndex(row=>row.some(value=>String(value).trim()));if(first<0)continue;const keys=grid[first].map(value=>bankHeaders[headerKey(String(value))]);
     if(!keys.includes('employeeId'))throw new Error(`${sheetName} needs an EMPLOYEE ID column.`);
-    for(let i=first+1;i<grid.length;i++){if(!grid[i].some(value=>String(value).trim()))continue;const row={employeeId:'',aFormNo:'',name:'',bankName:'',ifscCode:'',accountNo:'',branch:''};keys.forEach((key,column)=>{if(key)row[key]=String(grid[i][column]??'').trim();});if(!row.employeeId)throw new Error(`${sheetName} row ${i+1}: Employee ID is required.`);rows.push(row);}
+    for(let i=first+1;i<grid.length;i++){if(!grid[i].some(value=>String(value).trim()))continue;const row={employeeId:'',aFormNo:'',name:'',bankName:'',ifscCode:'',accountNo:'',branch:''};keys.forEach((key,column)=>{if(key)row[key]=String(grid[i][column]??'').trim();});if(!row.employeeId){problems.push({where:`${sheetName} row ${i+1}`,name:row.name,message:'Employee ID is required.'});continue;}rows.push(row);}
   }
-  if(!rows.length)throw new Error('The Bank Details workbook contains no employee rows.');return rows;
+  if(!rows.length&&!problems.length)throw new Error('The Bank Details workbook contains no employee rows.');return {rows,problems};
 }
 
 function useRegisterDialog() {
@@ -258,6 +265,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const dialogButton = useRef<HTMLButtonElement>(null);
   const [loading,setLoading] = useState(true);
   const [importing,setImporting] = useState(false);
+  const [preview,setPreview] = useState<PendingImport>();
   const [deletingAll,setDeletingAll] = useState(false);
   const [exporting,setExporting] = useState(false);
   const [error,setError] = useState('');
@@ -282,6 +290,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     return ()=>{active=false;};
   },[grant,site,query,page,revision]);
 
+  /* Import with filter (owner, 1 Dec 2026): the file is read, then shown in ImportPreview; nothing is saved until HR
+     chooses Import there, and only the lines shown and ticked are sent. */
   async function importData(file:File) {
     setImporting(true);
     setError('');
@@ -289,34 +299,49 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     try {
       if(view==='bank'){
         if(!/\.xlsx?$/i.test(file.name))throw new Error('Choose a Bank Details Excel file.');
-        const rows=await readBankWorkbook(file),result=await api<{updated:number}>(grant,'employee-master-bank-details','POST',{rows});
-        setMessage(`${result.updated.toLocaleString('en-IN')} employee bank detail${result.updated===1?'':'s'} updated.`);setRevision(value=>value+1);return;
+        const {rows,problems}=await readBankWorkbook(file);
+        setPreview({title:'Bank Details',fileName:file.name,columns:bankImportColumns,rows,problems,notes:[],
+          async send(indexes){
+            const result=await api<{updated:number}>(grant,'employee-master-bank-details','POST',{rows:indexes.map(index=>rows[index])});
+            setMessage(`${result.updated.toLocaleString('en-IN')} employee bank detail${result.updated===1?'':'s'} updated.`+leftOut(rows.length-indexes.length,problems.length));
+            setRevision(value=>value+1);
+          }});
+        return;
       }
       let skipped = 0;
-      let payload;
+      let lines:Record<string,unknown>[] = [];
+      let problems:ImportProblem[] = [];
       if (/\.xlsx?$/i.test(file.name)) {
         const {employeeWorkbook} = await import('./employeeWorkbook');
         const existing = await api<{complete:boolean;rows:Employee[]}>(grant,'employee-master-register?export=1&joined=0');
         if (!existing.complete || !data) throw new Error('Could not verify the current register. Please retry.');
         const parsed = await employeeWorkbook(await file.arrayBuffer(),data.sites,columns,existing.rows);
         skipped = parsed.skipped;
-        if (!parsed.rows.length) {
+        problems = parsed.problems;
+        lines = parsed.rows;
+        if (!lines.length && !problems.length) {
           setMessage(`0 entries added. ${skipped.toLocaleString('en-IN')} already imported.`);
           return;
         }
-        payload = {format:'hr-employee-master-v1',rows:parsed.rows};
       } else {
-        payload = JSON.parse(await file.text());
+        const payload = JSON.parse(await file.text());
+        if (payload.format !== 'hr-employee-master-v1' || !Array.isArray(payload.rows) || !payload.rows.length) {
+          throw new Error('Choose a prepared HR employee import file.');
+        }
+        lines = payload.rows;
       }
-      if (payload.format !== 'hr-employee-master-v1' || !Array.isArray(payload.rows) || !payload.rows.length) {
-        throw new Error('Choose a prepared HR employee import file.');
-      }
-      const result = await api<{inserted:number;alreadyImported:number;numberOnAnotherLine?:number}>(grant,'employee-master-register','POST',payload);
-      // One number on one line: a line whose Employee ID another line already holds is not added (server/employee-number.mjs).
-      const held = result.numberOnAnotherLine || 0;
-      setMessage(`${result.inserted.toLocaleString('en-IN')} entries added. ${(result.alreadyImported+skipped).toLocaleString('en-IN')} already imported.`+(held?` ${held.toLocaleString('en-IN')} not added: the Employee ID is already on another line.`:''));
-      setPage(1);
-      setRevision(value=>value+1);
+      const siteLabel=(line:Record<string,unknown>)=>data?.sites.find(entry=>entry.code===line.siteCode)?.label||String(line.site??'');
+      setPreview({title:'Employee Master',fileName:file.name,columns:employeeImportColumns,problems,
+        rows:lines.map(line=>Object.fromEntries(employeeImportColumns.map(({key})=>[key,key==='site'?siteLabel(line):String(line[key]??'')]))),
+        notes:[skipped?`${skipped.toLocaleString('en-IN')} line${skipped===1?' is':'s are'} already in Employee Master and left out.`:''],
+        async send(indexes){
+          const result = await api<{inserted:number;alreadyImported:number;numberOnAnotherLine?:number}>(grant,'employee-master-register','POST',{format:'hr-employee-master-v1',rows:indexes.map(index=>lines[index])});
+          // One number on one line: a line whose Employee ID another line already holds is not added (server/employee-number.mjs).
+          const held = result.numberOnAnotherLine || 0;
+          setMessage(`${result.inserted.toLocaleString('en-IN')} entries added. ${(result.alreadyImported+skipped).toLocaleString('en-IN')} already imported.`+(held?` ${held.toLocaleString('en-IN')} not added: the Employee ID is already on another line.`:'')+leftOut(lines.length-indexes.length,problems.length));
+          setPage(1);
+          setRevision(value=>value+1);
+        }});
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to import employee data.');
     } finally {
@@ -396,7 +421,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
           and search, not only the page on screen. Download as Excel keeps the register's own layout, which Import Excel reads. */}
       <SmartPrintToolbar key={view} title={reportTitle} subtitle={[data?.sites.find(entry=>entry.code===site)?.label||'All sites',query&&`Search “${query}”`].filter(Boolean).join(' · ')}
         list={`employee-master-${view}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}/>
-      {data?.canImport && <label className="file-label">Import Excel
+      {data?.canImport && <label className="file-label" title="Choose a file, then filter and tick the lines to import">Import Excel
         <input aria-label={view==='bank'?'Import Bank Details Excel':'Import HR employee data'} type="file" accept={view==='bank'?'.xlsx,.xls':'.xlsx,.xls,.json'} disabled={importing||loading} onChange={event=>{
           const file = event.target.files?.[0];
           event.target.value = '';
@@ -457,6 +482,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
         <button type="button" disabled={first+data.pageSize>=data.total} onClick={()=>setPage(page+1)}>Next</button>
       </div>
     </> : <p>No employees match the current selection.</p>)}
+    {preview && <ImportPreview title={preview.title} fileName={preview.fileName} columns={preview.columns} rows={preview.rows} problems={preview.problems} notes={preview.notes}
+      onImport={async indexes=>{await preview.send(indexes);setPreview(undefined);}} onClose={()=>setPreview(undefined)}/>}
     {selected?.mode==='view' && <EmployeeDetailsDialog key={selected.employee.id} employee={selected.employee} grant={grant} onClose={closeDetails}/>}
     {selected?.mode==='edit' && <EmployeeEditDialog key={selected.employee.id} employee={selected.employee} grant={grant} onClose={closeDetails}
       onSaved={()=>{
