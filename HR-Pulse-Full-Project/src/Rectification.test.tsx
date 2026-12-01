@@ -61,8 +61,8 @@ it("uploads the manual Excel, shows the mismatches, changes the missing punch on
  expect(within(table).getByText('Missing punch')).toBeTruthy();
  expect(within(table).getByText('MP').className).toContain('rect-orange');
  expect(within(table).queryByText('Marked red, no edit')).toBeNull();
- // Edit is locked: no Edit button, the day is marked for the Directors' OTP.
- expect(within(table).queryAllByRole('button')).toEqual([]);
+ // Edit is locked: no Edit button on any line (the headings only sort), the day is marked for the Directors' OTP.
+ expect(within(table.querySelector('tbody')!).queryAllByRole('button')).toEqual([]);
  expect(within(table).getByText("Directors' OTP")).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Export Excel'}));
  expect(downloadExcel).toHaveBeenCalledWith(expect.stringMatching(/^rectification-majri-oc-.*\.xlsx$/),

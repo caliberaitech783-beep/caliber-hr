@@ -354,7 +354,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     aadhaar.reset();
     $<HTMLFormElement>('#single').reset();
     renderDrivingLicenceClasses([]);
-    renderDrivingLicenceValidDates([]);
+    renderDrivingLicenceValidDates({tr:'',nt:''});
     $$<HTMLInputElement>('#single input[data-aadhaar-locked]').forEach(control => { control.readOnly = false; delete control.dataset.aadhaarLocked; control.title = ''; });
     $$<HTMLInputElement>('#single input[data-driving-licence-locked]').forEach(control => { control.readOnly = false; delete control.dataset.drivingLicenceLocked; control.title = ''; });
     $('#photoBox').innerHTML = 'Upload photo<br><span class="muted">camera or gallery</span>';
@@ -388,9 +388,10 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
       `<tr data-dl-class-row>${dlClassFields.map(field=>`<td><input type="${field==='dateOfIssue'||field==='badgeIssuedDate'?'date':'text'}" data-dl-class="${field}" aria-label="Driving licence class ${index+1} ${field}" value="${esc(row[field])}"></td>`).join('')}</tr>`
     ).join('');
   }
-  function renderDrivingLicenceValidDates(dates:string[]){
-    const values=[dates[0]||'',dates[1]||''],labels=['Valid up to (TR)','Valid up to (NT)'];
-    $('#f_dlvalids').innerHTML=values.map((value,index)=>`<label class="dl-valid"><span>${labels[index]}</span><input type="date" data-dl-valid aria-label="${labels[index]}" value="${esc(value)}"></label>`).join('')
+  /* Owner, 1 Dec 2026: TR and NT are filled from their own labels on the licence, never by order. A UP card printed NT before TR and the issue date landed in TR. */
+  function renderDrivingLicenceValidDates({tr,nt}:{tr:string;nt:string}){
+    const values=[tr,nt],kinds=['TR','NT'];
+    $('#f_dlvalids').innerHTML=values.map((value,index)=>`<label class="dl-valid"><span>Valid up to (${kinds[index]})</span><input type="date" data-dl-valid="${kinds[index]}" aria-label="Valid up to (${kinds[index]})" value="${esc(value)}"></label>`).join('')
       +`<p class="dl-valid-note" id="f_dlvalid_note" role="note" ${values.some(Boolean)?'hidden':''}>Enter at least one valid up to date (TR or NT) from the licence. It is mandatory.</p>`;
     markDrivingLicenceValidity();
   }
@@ -424,7 +425,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     licenceNumber.value=details.licenceNumber;
     renderDrivingLicenceClasses(details.classDetails);
     issueDate.value=details.issueDate;
-    renderDrivingLicenceValidDates(details.validUpto);
+    renderDrivingLicenceValidDates({tr:details.validUptoTR,nt:details.validUptoNT});
     [licenceNumber,issueDate,...$$<HTMLInputElement>('[data-dl-class],[data-dl-valid]')].forEach(lockDrivingLicenceScanned);
     markDrivingLicenceValidity();
     if(!drivingLicenceValidDates().length)toast('The valid up to date was not read from the driving licence. Enter it by hand before submitting.');
@@ -581,7 +582,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if (createCandidates([{
       name:value('#f_name'),father:value('#f_father'),dob:value('#f_dob'),mobile:value('#f_mobile'),aadhaar:digits(value('#f_aadhaar')),
       address:value('#f_address'),photo,post:post(value('input[name="f_post"]:checked')),vehicles,
-      otherVehicle:vehicles.includes('Other')?value('#f_vother'):'',dl:value('#f_dl'),dlClasses,dlIssue:value('#f_dlissue'),dlValid:dlValidDates.join(', '),dlValidDates,
+      otherVehicle:vehicles.includes('Other')?value('#f_vother'):'',dl:value('#f_dl'),dlClasses,dlIssue:value('#f_dlissue'),dlValid:dlValidDates.join(', '),dlValidDates,dlValidTR:value('[data-dl-valid="TR"]'),dlValidNT:value('[data-dl-valid="NT"]'),
       experience:value('#f_exp'),employer:value('#f_prev'),trialDate:value('#f_trial'),referredBy:value('#f_ref'),trialConductedBy:value('#f_conducted'),
       docs:Object.fromEntries(DOCS.map(([key])=>[key,check(value('#d_'+key),value('#dr_'+key))])) as Candidate['docs'],
     }],false)) resetSingle();

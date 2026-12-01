@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {api,type Lookup,type RecordRow} from './api';
 import {Approvals,Overview} from './Modules';
 import {missingJoiningField} from '../server/joining-required.mjs';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 export const dashboardTabs=[
   'Management Dashboard','HR Dashboard','Department-Wise Dashboard','Employee Summary',
@@ -65,6 +66,9 @@ function EmployeeDashboard({grant,tab}:{grant:string;tab:DashboardTab}){
     statusCounts.set(employee.status,(statusCounts.get(employee.status)||0)+1);
   }
   const totals=byDepartment?departmentCounts:statusCounts;
+  /* One-click heading sorting (owner, 30 Nov 2026, sorting audit). The counts open in name order. */
+  const pendingSort=useTableSort(pending,({row,fields},key)=>key==='code'?row.code:key==='name'?row.name:fields.join(', '));
+  const totalSort=useTableSort([...totals].sort(([a],[b])=>a.localeCompare(b)),([name,count],key)=>key==='count'?count:name,{key:'name',direction:'asc'});
 
   return <section className="data-card">
     <div className="data-heading"><div><h2>{tab==='Pending Approvals'?'Pending employee entries':tab}</h2>
@@ -72,11 +76,11 @@ function EmployeeDashboard({grant,tab}:{grant:string;tab:DashboardTab}){
       <button type="button" onClick={()=>setRefresh(value=>value+1)}>Refresh</button>
     </div>
     {error?<p role="alert" className="error">{error}</p>:!employees?<p role="status">Loading employee records…</p>:tab==='Pending Approvals'?
-      pending.length?<div className="table-scroll"><table><thead><tr><th>Employee code</th><th>Employee</th><th>Pending details</th></tr></thead><tbody>
-        {pending.map(({row,fields})=><tr key={row.id}><td>{row.code}</td><td>{row.name}</td><td>{fields.join(', ')}</td></tr>)}
+      pending.length?<div className="table-scroll"><table><thead><tr><SortableHeader label="Employee code" sortKey="code" sort={pendingSort.sort} onSort={pendingSort.onSort}/><SortableHeader label="Employee" sortKey="name" sort={pendingSort.sort} onSort={pendingSort.onSort}/><SortableHeader label="Pending details" sortKey="details" sort={pendingSort.sort} onSort={pendingSort.onSort}/></tr></thead><tbody>
+        {pendingSort.sorted.map(({row,fields})=><tr key={row.id}><td>{row.code}</td><td>{row.name}</td><td>{fields.join(', ')}</td></tr>)}
       </tbody></table></div>:<p>No pending employee details found.</p>:
-      totals.size?<div className="table-scroll"><table><thead><tr><th>{byDepartment?'Department':'Status'}</th><th>Employees</th></tr></thead><tbody>
-        {[...totals].sort(([a],[b])=>a.localeCompare(b)).map(([name,count])=><tr key={name}><td>{name}</td><td>{count}</td></tr>)}
+      totals.size?<div className="table-scroll"><table><thead><tr><SortableHeader label={byDepartment?'Department':'Status'} sortKey="name" sort={totalSort.sort} onSort={totalSort.onSort}/><SortableHeader label="Employees" sortKey="count" sort={totalSort.sort} onSort={totalSort.onSort}/></tr></thead><tbody>
+        {totalSort.sorted.map(([name,count])=><tr key={name}><td>{name}</td><td>{count}</td></tr>)}
       </tbody></table></div>:<p>No employee records found.</p>}
   </section>;
 }

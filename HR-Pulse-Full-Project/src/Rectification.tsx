@@ -9,6 +9,7 @@ import RectificationOtp,{type Approval,type ImportedRectification} from './Recti
 import RectificationUnlock from './RectificationUnlock';
 import {readRectificationExcel,RECTIFICATION_COLUMNS} from './rectificationExcel';
 import ImportPreview from './smartPrint/ImportPreview';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
    Rectification: the manual attendance Excel against Other Staff. MP, HD, DO or HM in biometric with P in the Excel can be
@@ -102,6 +103,10 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const counts=useMemo(()=>Object.fromEntries(FILTERS.map(([id,,test])=>[id,all.filter(r=>test(r.d)).length])),[all]);
  const needle=search.trim().toLowerCase(),test=FILTERS.find(f=>f[0]===filter)![2];
  const rows=useMemo(()=>all.filter(({p,d})=>test(d)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))),[all,test,needle]);
+ /* One-click heading sorting (owner, 30 Nov 2026, sorting audit): display only. The Excel export, Save All and the
+    Directors' OTP panel work on the lines themselves, never on the order shown. */
+ const {sorted,sort,onSort}=useTableSort(rows,({p,d},key)=>key==='code'?p.code:key==='name'?p.name:key==='designation'?p.designation:key==='date'?d.date:key==='bio'?bioLabel(d):key==='manual'?d.manual:d.remark);
+ const head=(label:string,key:string,className?:string)=><SortableHeader className={className} label={label} sortKey={key} sort={sort} onSort={onSort}/>;
  const lockedAll=Boolean(data&&data.locks.length===data.dates.length),anyLocked=Boolean(data?.locks.length);
  const openMissing=all.filter(r=>r.d.kind==='editable'&&!r.d.locked).length;
  async function exportExcel(){
@@ -154,8 +159,8 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} imported={imported}
     view={{key:filter+'|'+needle,label:FILTERS.find(f=>f[0]===filter)![1],corrected:filter==='corrected',test:(p,d)=>test(d)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))}} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
    <div className="attendance-table"><table className="rect-table" aria-label="Bio vs manual attendance">
-    <thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Date</th><th className="rect-centre">Bio Att</th><th className="rect-centre">Manual Att</th><th>Remark</th></tr></thead>
-    <tbody>{rows.length?rows.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
+    <thead><tr>{head('Employee ID','code')}{head('Name','name')}{head('Designation','designation')}{head('Date','date')}{head('Bio Att','bio','rect-centre')}{head('Manual Att','manual','rect-centre')}{head('Remark','remark')}</tr></thead>
+    <tbody>{rows.length?sorted.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
      <td>{p.code}</td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{show(d.date)}</td>
      <td className="rect-centre"><b className={bioClass(d)} title={d.calc.join('\n')}>{bioLabel(d)}</b>{d.punches.length>0&&d.bio!=='P'&&<small className="register-sub">{d.punches.join(', ')}</small>}</td>
      <td className="rect-centre">{d.manual||'—'}</td>
@@ -188,6 +193,8 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  const people=(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle)));
  const locked=new Set(data?.locks.map(l=>l.day)),open=data?data.dates.length-locked.size:0;
  const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['Leave','leave'],['OD','od'],['PH','ph'],['WO','wo'],['Absent','absent']];
+ // The Employee and total columns sort (owner, 30 Nov 2026, sorting audit); the date columns stay plain and the Excel keeps its order.
+ const {sorted,sort,onSort}=useTableSort(people,(p,key)=>key==='name'?p.name:p.totals[key as keyof FinalPerson['totals']]);
  async function exportExcel(){
   if(!data)return;
   const head=(d:string)=>show(d)+(locked.has(d)?'':' (not locked)');
@@ -207,8 +214,8 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
     :open===0?<p className="attendance-success" role="status">Locked covered dates: {show(data.dates[0])} → {show(data.dates[data.dates.length-1])}, by {data.locks[0].by} · {when(data.locks[0].at)}</p>
     :<p className="roster-warn" role="status"><TriangleAlert/>{locked.size?`${open} of ${data.dates.length} days are`:'These days are'} not locked yet: shown as they stand now, and can still change until “Lock attendance” in Rectification.</p>}
    <div className="attendance-table"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
-    <thead><tr><th>Sr. No.</th><th className="dat-fixed">Employee</th>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label])=><th key={label}>{label}</th>)}</tr></thead>
-    <tbody>{people.length?people.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
+    <thead><tr><th>Sr. No.</th><SortableHeader className="dat-fixed" label="Employee" sortKey="name" sort={sort} onSort={onSort}/>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label,k])=><SortableHeader key={label} label={label} sortKey={k} sort={sort} onSort={onSort}/>)}</tr></thead>
+    <tbody>{people.length?sorted.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
      {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}
      {TOTALS.map(([label,k])=><td key={label} className={'roster-total'+(k==='absent'&&p.totals.absent?' rect-red':'')}>{p.totals[k]}</td>)}</tr>)
      :<tr><td colSpan={data.dates.length+9} className="attendance-empty">{data.people.length?'No employee matches the search.':`No Other Staff attendance for ${site} in these dates.`}</td></tr>}</tbody>

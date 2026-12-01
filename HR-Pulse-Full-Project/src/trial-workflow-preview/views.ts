@@ -99,7 +99,9 @@ export function approvalTable(records: Trial[], selected: Set<string>) {
 export const validPhoto = (row: Trial) => /^data:image\/jpeg;base64,[\w+/=]+$/.test(row.photo);
 export function candidateDetails(row: Trial): [string,string][] {
   const dlClasses=(row.dlClasses||[]).map(item=>[item.code,item.issuedBy,item.dateOfIssue&&date(item.dateOfIssue),item.vehicleCategory,item.badgeNumber,item.badgeIssuedDate&&date(item.badgeIssuedDate),item.badgeIssuedBy].filter(Boolean).join(' · ')).join('; ');
-  const dlValidDates=(row.dlValidDates?.length?row.dlValidDates:row.dlValid.split(',')).map(value=>date(value.trim())).filter(Boolean).join('; ');
+  const dlValidDates=row.dlValidTR||row.dlValidNT
+    ?[['TR',row.dlValidTR],['NT',row.dlValidNT]].filter(([,value])=>value).map(([kind,value])=>`${kind}: ${date(value||'')}`).join('; ')
+    :(row.dlValidDates?.length?row.dlValidDates:row.dlValid.split(',')).map(value=>date(value.trim())).filter(Boolean).join('; ');
   return [
     ["Father's name",row.father],['Date of birth',date(row.dob)],['Mobile no.',row.mobile],['Aadhaar no.',row.aadhaar],['Address',row.address],
     ['Post applied for',row.post],['Vehicle / equipment',equipment(row)],['Driving licence no.',row.dl],['Class details',dlClasses],['DL issue date',date(row.dlIssue||'')],['DL valid up to',dlValidDates],

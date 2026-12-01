@@ -4,6 +4,7 @@ import {Download} from 'lucide-react';
 import {api} from './api';
 import AttendanceRoster from './AttendanceRoster';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Registers built from the server day calculation (GET attendance/register),
    which applies Settings › HR policy · attendance to biometric punches. */
@@ -37,6 +38,17 @@ export function siteTotals(rows:RegisterRow[]){
  return [...sites.values()].sort((a,b)=>a.site.localeCompare(b.site));
 }
 
+/* One-click heading sorting (owner, 30 Nov 2026, sorting audit): each column sorts by the value it shows. */
+type DayLine={r:RegisterRow;d:RegisterDay};
+const DAY_COLUMNS:Record<string,string>={Date:'date',Employee:'employee','Site / shift':'site',In:'in',Out:'out',Worked:'worked',Status:'status','Gate pass':'gate',Deduction:'deduction',Late:'late',Early:'early',Note:'note'};
+/** "06:05" → minutes after midnight; "06:05 (+1)" (next morning) → after every time of the day itself; blank → null. */
+const clockMinutes=(time:string)=>{const m=/^(\d{1,2}):(\d{2})/.exec(time||'');return m?Number(m[1])*60+Number(m[2])+(time.includes('+1')?1440:0):null;};
+const daySortValue=({r,d}:DayLine,key:string)=>key==='date'?d.date:key==='employee'?r.name:key==='site'?[r.site,r.shift].filter(Boolean).join(' '):key==='in'?clockMinutes(d.in):key==='out'?clockMinutes(d.out):key==='worked'?d.workedMinutes:
+ key==='status'?STATUS[d.status]||d.status:key==='gate'?d.gatePassMinutes||null:key==='deduction'?d.gatePassDeduction||0:key==='late'?(d.late?'Late':''):key==='early'?(d.early?'Early':''):d.note;
+type SiteLine=ReturnType<typeof siteTotals>[number];
+const SITE_COLUMNS:[keyof SiteLine,string][]=[['site','Site'],['employees','Employees'],['P','Full duty'],['HD','Half duty'],['A','Absent'],['MP','Miss punch'],['leave','Leave / OD'],['off','Holiday / off'],['late','Late'],['early','Early going']];
+const siteSortValue=(line:SiteLine,key:string)=>line[key as keyof SiteLine];
+
 export default function AttendanceRegister({grant,mode}:{grant:string;mode:RegisterMode}){
  const today=india();
  const[month,setMonth]=useState(today.slice(0,7));
@@ -59,6 +71,10 @@ export default function AttendanceRegister({grant,mode}:{grant:string;mode:Regis
  const rows=(current?.rows||[]).filter(r=>(!site||r.site===site)&&(!needle||[r.name,r.code,r.designation].some(v=>v?.toLowerCase().includes(needle))));
  const dates=useMemo(()=>datesBetween(range.from,range.to),[range.from,range.to]);
  const title={month:'Monthly attendance register','week-day':weekly?'Weekly attendance register':'Daily attendance register',site:'Site-wise attendance',miss:'Miss punch',gate:'Gate pass deductions'}[mode];
+ const dayTable=mode==='week-day'&&!weekly||mode==='miss'||mode==='gate';
+ const dayLines:DayLine[]=dayTable?rows.flatMap(r=>r.days.filter(d=>mode==='miss'?d.missPunch:mode==='gate'?d.gatePassMinutes>0:true).map(d=>({r,d}))):[];
+ const daySort=useTableSort(dayLines,daySortValue);
+ const siteSort=useTableSort(mode==='site'?siteTotals(rows):[],siteSortValue);
 
  function exportExcel(){
   {
@@ -85,9 +101,9 @@ export default function AttendanceRegister({grant,mode}:{grant:string;mode:Regis
   </div>
   {error&&<p className="error" role="alert">{error}</p>}
   {roster&&<AttendanceRoster grant={grant} rows={current?.rows||[]} dates={dates} today={today} policy={current?.policy} monthly={mode==='month'} site={site} department={department} search={search} loading={loading} error={error}/>}
-  {(mode==='week-day'&&!weekly||mode==='miss'||mode==='gate')&&<div className="attendance-table"><table>
-   <thead><tr>{['Date','Employee','Site / shift','In','Out','Worked','Status',...(mode==='gate'?['Gate pass','Deduction']:['Late','Early']),'Note'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-   <tbody>{(()=>{const list=rows.flatMap(r=>r.days.filter(d=>mode==='miss'?d.missPunch:mode==='gate'?d.gatePassMinutes>0:true).map(d=>({r,d})));return list.length?list.map(({r,d})=><tr key={r.id+d.date}>
+  {dayTable&&<div className="attendance-table"><table>
+   <thead><tr>{['Date','Employee','Site / shift','In','Out','Worked','Status',...(mode==='gate'?['Gate pass','Deduction']:['Late','Early']),'Note'].map(h=><SortableHeader key={h} label={h} sortKey={DAY_COLUMNS[h]} sort={daySort.sort} onSort={daySort.onSort}/>)}</tr></thead>
+   <tbody>{(()=>{const list=daySort.sorted;return list.length?list.map(({r,d})=><tr key={r.id+d.date}>
     <td>{show(d.date)}</td><td><strong>{r.name}</strong><small> · {r.code}</small></td><td>{r.site}<small className="register-sub">{r.shift}{r.shiftStart?` ${r.shiftStart}–${r.shiftEnd}`:''}</small></td>
     <td>{d.in||'—'}</td><td>{d.out||'—'}</td><td>{hoursText(d.workedMinutes)}</td><td><span className={'register-cell code-'+d.status}>{STATUS[d.status]||d.status}</span></td>
     {mode==='gate'?<><td>{hoursText(d.gatePassMinutes)}</td><td>{d.gatePassDeduction?money(d.gatePassDeduction):'Free'}</td></>:<><td>{d.late?'Late':''}</td><td>{d.early?'Early':''}</td></>}
@@ -95,8 +111,8 @@ export default function AttendanceRegister({grant,mode}:{grant:string;mode:Regis
    </tr>):empty;})()}</tbody>
   </table></div>}
   {mode==='site'&&<div className="attendance-table"><table>
-   <thead><tr>{['Site','Employees','Full duty','Half duty','Absent','Miss punch','Leave / OD','Holiday / off','Late','Early going'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-   <tbody>{siteTotals(rows).length?siteTotals(rows).map(s=><tr key={s.site}><td><strong>{s.site}</strong></td><td>{s.employees}</td><td>{s.P}</td><td>{s.HD}</td><td>{s.A}</td><td>{s.MP}</td><td>{s.leave}</td><td>{s.off}</td><td>{s.late}</td><td>{s.early}</td></tr>):empty}</tbody>
+   <thead><tr>{SITE_COLUMNS.map(([key,h])=><SortableHeader key={h} label={h} sortKey={key} sort={siteSort.sort} onSort={siteSort.onSort}/>)}</tr></thead>
+   <tbody>{siteSort.sorted.length?siteSort.sorted.map(s=><tr key={s.site}><td><strong>{s.site}</strong></td><td>{s.employees}</td><td>{s.P}</td><td>{s.HD}</td><td>{s.A}</td><td>{s.MP}</td><td>{s.leave}</td><td>{s.off}</td><td>{s.late}</td><td>{s.early}</td></tr>):empty}</tbody>
   </table></div>}
  </section>;
 }

@@ -3,6 +3,7 @@ import {Clock3,Plus,RefreshCw} from 'lucide-react';
 import {api,type Module,type RecordRow} from './api';
 import {setWorkingHours} from '../server/working-hours.mjs';
 import './shift-master.css';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Working Hour Master (owner, 28 Nov 2026: "add working hour master and it should be same for both corporate and coal").
    One list of working hours for Corporate / HO and OB / COAL: the joining form, Edit employee details, both Excel
@@ -10,6 +11,10 @@ import './shift-master.css';
    off keeps the hours already saved on employees; they are only no longer offered. */
 type Listing={rows:RecordRow[];total:number};
 const hoursOf=(row:RecordRow)=>Number(row.code);
+const USED_FOR='Corporate / HO and OB / COAL';
+/* One-click heading sorting (owner, 30 Nov 2026, sorting audit): the list opens in hours order; Action stays a plain heading. */
+const HOUR_COLUMNS=[['Hours','hours'],['Shown as','name'],['Used for','usedFor'],['Remarks','remarks'],['Status','status']] as const;
+const hourValue=(row:RecordRow,key:string)=>key==='hours'?hoursOf(row):key==='name'?row.name:key==='usedFor'?USED_FOR:key==='remarks'?String(row.data.remarks||''):row.status==='ACTIVE'?'Active':'Switched off';
 
 export default function WorkingHourMaster({grant,module,onChange}:{grant:string;module?:Module;onChange?:(hours:readonly number[])=>void}){
  const[rows,setRows]=useState<RecordRow[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[reload,setReload]=useState(0),[hours,setHours]=useState(''),[remarks,setRemarks]=useState('');
@@ -34,13 +39,14 @@ export default function WorkingHourMaster({grant,module,onChange}:{grant:string;
  const switchOff=(row:RecordRow)=>run(()=>api(grant,`records/workingHours/${row.id}/deactivate`,'POST',{version:row.version}),`${row.name} switched off. Employees who already have it keep it; it is no longer offered.`);
  const switchOn=(row:RecordRow)=>run(()=>api(grant,`records/workingHours/${row.id}`,'PUT',{code:row.code,remarks:String(row.data.remarks||''),version:row.version}),`${row.name} switched on again.`);
  const active=rows.filter(row=>row.status==='ACTIVE');
+ const {sorted,sort,onSort}=useTableSort(rows,hourValue);
 
  return <section className="shift-master" aria-label="Working Hour Master"><div className="shift-title"><span className="shift-icon"><Clock3/></span><div><small>MASTER CONFIGURATION</small><h1>Working Hour Master</h1><p>One list of working hours for Corporate / HO and OB / COAL. Every Working Hours field offers only these hours.</p></div>
   <button type="button" className="shift-refresh" aria-label="Refresh working hours" disabled={loading||busy} onClick={()=>setReload(x=>x+1)}><RefreshCw size={16}/></button></div>
   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="shift-success" role="status">{message}</p>}
-  <div className="shift-grid"><section className="shift-card"><h2>Working hours · {active.length} active</h2><div className="shift-table-wrap" role="region" aria-label="Working hours" tabIndex={0}><table><thead><tr>{['Hours','Shown as','Used for','Remarks','Status','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
+  <div className="shift-grid"><section className="shift-card"><h2>Working hours · {active.length} active</h2><div className="shift-table-wrap" role="region" aria-label="Working hours" tabIndex={0}><table><thead><tr>{HOUR_COLUMNS.map(([label,key])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={onSort}/>)}<th>Action</th></tr></thead><tbody>
    {loading?<tr><td colSpan={6} className="shift-empty">Loading…</td></tr>:!rows.length?<tr><td colSpan={6} className="shift-empty">No working hours yet. Until one is added, 8, 9, 10, 11 and 12 hours are used.</td></tr>
-    :rows.map(row=><tr key={row.id}><td>{row.code}</td><td>{row.name}</td><td>Corporate / HO and OB / COAL</td><td>{String(row.data.remarks||'')}</td><td>{row.status==='ACTIVE'?'Active':'Switched off'}</td>
+    :sorted.map(row=><tr key={row.id}><td>{row.code}</td><td>{row.name}</td><td>{USED_FOR}</td><td>{String(row.data.remarks||'')}</td><td>{row.status==='ACTIVE'?'Active':'Switched off'}</td>
      <td>{canWrite&&(row.status==='ACTIVE'?<button type="button" className="shift-remove" disabled={busy} onClick={()=>void switchOff(row)}>Switch off</button>:<button type="button" className="shift-remove" disabled={busy} onClick={()=>void switchOn(row)}>Switch on</button>)}</td></tr>)}
   </tbody></table></div><p className="shift-footnote">Switching hours off does not change any employee: those who already have them keep them until HR changes them. Pulse-II gets every employee's hours as before.</p></section>
   <section className="shift-card"><h2>Add working hours</h2>{!canWrite&&<p className="shift-help">Only a head office login (one with every HR site) changes this list. Your account can view it.</p>}

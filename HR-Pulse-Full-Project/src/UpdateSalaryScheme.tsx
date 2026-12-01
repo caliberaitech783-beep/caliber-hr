@@ -3,6 +3,7 @@ import {useRef,useState,type ChangeEvent} from 'react';
 import {Check,Eye,FileText,Plus,Send,Trash2,Upload,X} from 'lucide-react';
 import {MESS_PLANS,type MessRule,type MessSite} from './salaryCalc';
 import {approve,currentMaster,diff,loadProposals,reject,saveProposals,type GrFile,type MasterValues,type Proposal} from './salaryProposals';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 const inr=(n:number)=>'₹'+n.toLocaleString('en-IN');
 const when=(iso:string)=>new Date(iso).toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -21,6 +22,11 @@ export default function UpdateSalaryScheme({actor,canApprove,onApplied}:{actor:s
  const setSite=(i:number,p:Partial<MessSite>)=>setM({...m,sites:m.sites.map((s,j)=>j===i?{...s,...p}:s)});
  const Flag=({k,f}:{k:keyof MasterValues['schemes'];f:keyof MasterValues['schemes']['STD']})=><td><input type="checkbox" checked={m.schemes[k][f]} onChange={e=>setM({...m,schemes:{...m.schemes,[k]:{...m.schemes[k],[f]:e.target.checked}}})}/></td>;
  const pending=list.filter(p=>p.status==='Pending');
+ /* The submitted proposals sort on one click of a heading (owner, 30 Nov 2026, sorting audit): Changes by how many, GR by
+    its file name (none last). The Director's remark is not a sorted column, so typing it never moves a line. The editable
+    grids above stay in their fixed order. */
+ const{sorted,sort,onSort}=useTableSort(list,(p,key)=>key==='id'?p.id:key==='createdAt'?p.createdAt:key==='changes'?p.changes.length:key==='gr'?p.gr?.name||'':p.status);
+ const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
  return <div className="salary-update">
   <div className="salary-update-head"><div><h2>Update New Salary Scheme</h2><p>Edit any value below, attach the wage rate GR, and submit. Nothing takes effect until the Director approves.</p></div>
    <div className="salary-update-actions"><input ref={file} type="file" accept=".pdf,image/*" hidden onChange={pick} aria-label="Upload wage rate GR"/>
@@ -76,8 +82,8 @@ export default function UpdateSalaryScheme({actor,canApprove,onApplied}:{actor:s
   <div className="shift-card salary-sites"><h2>Pending changes in this proposal</h2>{changes.length?<ul className="salary-changes">{changes.map(c=><li key={c}>{c}</li>)}</ul>:<p className="shift-help">No changes yet – values match the live master.</p>}</div>
 
   <div className="shift-card salary-sites"><h2>Director approval – submitted proposals{pending.length?<span className="salary-badge">{pending.length} pending</span>:null}</h2>
-   {list.length?<div className="shift-table-wrap"><table><thead><tr><th>Proposal</th><th>Submitted</th><th>Changes</th><th>GR</th><th>Status</th><th>{canApprove?'Director action':'Decision'}</th></tr></thead><tbody>
-    {list.map(p=><tr key={p.id}><td><b>{p.id}</b><small>by {p.by}{p.note?` · ${p.note}`:''}</small></td><td>{when(p.createdAt)}</td><td><ul className="salary-changes">{p.changes.map(c=><li key={c}>{c}</li>)}</ul></td><td>{p.gr?<button type="button" className="shift-remove salary-btn" onClick={()=>setPreview(p.gr)}><Eye/>Preview</button>:'–'}</td><td><span className={'salary-status '+p.status.toLowerCase()}>{p.status}</span>{p.decidedAt&&<small>{p.decidedBy} · {when(p.decidedAt)}{p.remark?` · ${p.remark}`:''}</small>}</td>
+   {list.length?<div className="shift-table-wrap"><table><thead><tr>{head('Proposal','id')}{head('Submitted','createdAt')}{head('Changes','changes')}{head('GR','gr')}{head('Status','status')}<th>{canApprove?'Director action':'Decision'}</th></tr></thead><tbody>
+    {sorted.map(p=><tr key={p.id}><td><b>{p.id}</b><small>by {p.by}{p.note?` · ${p.note}`:''}</small></td><td>{when(p.createdAt)}</td><td><ul className="salary-changes">{p.changes.map(c=><li key={c}>{c}</li>)}</ul></td><td>{p.gr?<button type="button" className="shift-remove salary-btn" onClick={()=>setPreview(p.gr)}><Eye/>Preview</button>:'–'}</td><td><span className={'salary-status '+p.status.toLowerCase()}>{p.status}</span>{p.decidedAt&&<small>{p.decidedBy} · {when(p.decidedAt)}{p.remark?` · ${p.remark}`:''}</small>}</td>
      <td>{p.status==='Pending'?(canApprove?<div className="salary-decide"><input placeholder="Remark (optional)" value={remark[p.id]||''} onChange={e=>setRemark({...remark,[p.id]:e.target.value})}/><button type="button" className="shift-add salary-save" onClick={()=>decide(p.id,true)}><Check/>Approve</button><button type="button" className="shift-remove salary-btn" onClick={()=>decide(p.id,false)}><X/>Reject</button></div>:<small>Awaiting Director</small>):<small>Closed</small>}</td></tr>)}
    </tbody></table></div>:<p className="shift-help">No proposals submitted yet.</p>}</div>
 
