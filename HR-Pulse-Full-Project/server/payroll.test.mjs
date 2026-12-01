@@ -203,3 +203,30 @@ test('the payroll preview adds the month\'s paid training, and finalizing keeps 
   const done=await payroll(doneDb,payrollAdmin,'GET',new URLSearchParams('employee=e1&month=2026-11'),{});
   assert.equal(done.paidTraining,null);
 });
+
+// Loan and Advances (owner, 1 Dec 2026): the month's instalments are a deduction; finalize records them on the loan.
+test('loan recovery is a deduction of its own, and finalize writes it to the loan and the slip',async()=>{
+  const without=calculatePayroll(salary,{paidDays:30},'2026-11');
+  assert.equal('loanRecovery' in without.deductions,false);
+  const withLoan=calculatePayroll(salary,{paidDays:30},'2026-11',0,10000);
+  assert.equal(withLoan.deductions.loanRecovery,10000);
+  assert.equal(withLoan.net,round2(without.net-10000));
+  const writes=[];
+  const db={query:async(sql,params)=>{
+    if(/FROM hr_records e/.test(sql)) return {rows:[{id:'e1',name:'FITTER ONE',code:'CMLL812',status:'ACTIVE',site:'Majri OB',designation:'FITTER',department:'',office:{},joining_date:'2026-01-01'}]};
+    if(/FROM hr_salary_structure/.test(sql)) return {rows:[{month:'2026-01',amounts:salary,reason:''}]};
+    if(/SELECT \* FROM hr_payroll_period/.test(sql)) return {rows:[{inputs:{statutoryReviewed:true,paidDays:30},version:2,slip:null}]};
+    if(/FROM hr_loans l/.test(sql)) return {rows:[{id:'l1',type:'Loan',purpose:'Medical',amount:120000,startMonth:'2026-07',emi:10000,firstPart:10000,plan:[{from:'2026-07',emi:10000}],foreclosure:null,cancelledAt:null}]};
+    if(/^\s*INSERT|^\s*UPDATE/.test(sql)) writes.push({sql,params});
+    return {rows:[]};
+  }};
+  const shown=await payroll(db,payrollAdmin,'GET',new URLSearchParams('employee=e1&month=2026-11'),{});
+  assert.equal(shown.preview.deductions.loanRecovery,10000);
+  assert.equal(shown.loanRecovery.lines[0].id,'l1');
+  await payroll(db,payrollAdmin,'POST',new URLSearchParams('employee=e1&month=2026-11'),{action:'finalize',version:2,structureMonth:'2026-01'});
+  const slip=writes.find(w=>/hr_payroll_period/.test(w.sql)).params[3];
+  assert.equal(slip.deductions.loanRecovery,10000);
+  assert.equal(slip.loanRecovery.amount,10000);
+  const rec=writes.find(w=>/INSERT INTO hr_loan_recoveries/.test(w.sql));
+  assert.deepEqual([rec.params[1],rec.params[2],rec.params[3],rec.params[4]],['l1','2026-11',10000,'PSL/2026-11/CMLL812']);
+});

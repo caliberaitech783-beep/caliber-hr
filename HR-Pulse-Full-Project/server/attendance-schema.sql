@@ -264,6 +264,28 @@ CREATE TABLE IF NOT EXISTS hr_paid_trainings(
 CREATE INDEX IF NOT EXISTS hr_paid_trainings_person ON hr_paid_trainings(employee_number,from_date,to_date) WHERE cancelled_at IS NULL;
 CREATE INDEX IF NOT EXISTS hr_paid_trainings_site ON hr_paid_trainings(site_id,from_date);
 
+-- Loan and Advances (owner, 1 Dec 2026): Payroll Management › Loan and Advances. One line per loan, advance or salary
+-- advance, by employee number; plan holds the EMI and every EMI change, foreclosure the closing. What is recovered is in
+-- hr_loan_recoveries (payroll finalize writes 'Payroll' lines; HR writes cash / bank / outside lines). Never in the purge.
+CREATE TABLE IF NOT EXISTS hr_loans(
+ id uuid PRIMARY KEY, employee_number text NOT NULL, employee_id text NOT NULL, name text NOT NULL DEFAULT '',
+ site_id uuid, site text NOT NULL DEFAULT '', department text NOT NULL DEFAULT '', designation text NOT NULL DEFAULT '',
+ loan_type text NOT NULL, purpose text NOT NULL DEFAULT '', sanction_date date NOT NULL, issue_date date NOT NULL,
+ amount numeric(12,2) NOT NULL CHECK(amount>0), start_month text NOT NULL, instalments integer NOT NULL,
+ emi numeric(12,2) NOT NULL, first_part numeric(12,2) NOT NULL, plan jsonb NOT NULL DEFAULT '[]', foreclosure jsonb,
+ remarks text NOT NULL DEFAULT '', added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(),
+ cancelled_by text, cancelled_at timestamptz, cancel_reason text
+);
+CREATE INDEX IF NOT EXISTS hr_loans_person ON hr_loans(employee_number) WHERE cancelled_at IS NULL;
+CREATE INDEX IF NOT EXISTS hr_loans_site ON hr_loans(site_id,issue_date);
+CREATE TABLE IF NOT EXISTS hr_loan_recoveries(
+ id uuid PRIMARY KEY, loan_id uuid NOT NULL REFERENCES hr_loans(id), month text NOT NULL, amount numeric(12,2) NOT NULL CHECK(amount>0),
+ source text NOT NULL, ref text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '',
+ added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(), removed_by text, removed_at timestamptz, remove_reason text
+);
+CREATE INDEX IF NOT EXISTS hr_loan_recoveries_loan ON hr_loan_recoveries(loan_id,month) WHERE removed_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS hr_loan_recoveries_payroll ON hr_loan_recoveries(loan_id,month) WHERE source='Payroll' AND removed_at IS NULL;
+
 -- Manual Biometric from .DAT files (owner, 28 Nov 2026): Attendance Management › Biometric Attendance › Manual Biometric.
 -- HR imports one machine's USB attlog .DAT at a time. These tables are deliberately not in the startup purge below.
 -- A site's machines, by the machine no. (Device ID) set on the machine; machine_key is "<site id>:<machine no.>".

@@ -6,15 +6,16 @@ import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
 import Payslip,{monthName,type Attendance,type PaidTraining,type PayslipData} from './Payslip';
 
 type Employee={id:string;code:string;name:string};
+type LoanRecovery={amount:number;lines:{id:string;type:string;purpose:string;amount:number}[]};
 type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
 type Slip=PayslipData&{structureMonth:string};
-type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
+type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;loanRecovery?:LoanRecovery|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
-  overtime:'Overtime pay',bonus:'Bonus',incentive:'Incentive',paidTraining:'Paid training',pf:'Employee PF',esic:'Employee ESIC',pt:'Professional tax',tds:'TDS',
+  overtime:'Overtime pay',bonus:'Bonus',incentive:'Incentive',paidTraining:'Paid training',loanRecovery:'Loan / advance recovery',pf:'Employee PF',esic:'Employee ESIC',pt:'Professional tax',tds:'TDS',
   leaveEncashment:'Leave encashment',gratuity:'Gratuity',otherDues:'Other dues',recovery:'Recovery',alreadyPaid:'Amount already paid',net:'Settlement balance'
 };
 const workflows=[
@@ -41,6 +42,15 @@ function TrainingHint({training}:{training:PaidTraining|null}){
     <p>Paid training this month: {money(training.amount)} for {training.days} day{training.days===1?'':'s'}, added to earnings. Cancel a form in Paid Training Master to take it out before finalizing.</p>
     <div className="table-scroll"><table><thead><tr>{['Training type','From','To','Days','Rate / day','Amount'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
       <tbody>{training.lines.map(l=><tr key={l.id}><td>{l.type}</td><td>{dmy(l.from)}</td><td>{dmy(l.to)}</td><td>{l.days}</td><td>{money(l.rate)}</td><td>{money(l.amount)}</td></tr>)}</tbody></table></div>
+  </div>;
+}
+/** Loan and Advances (owner, 1 Dec 2026): the month's instalments, deducted by the server. */
+function LoanHint({loans}:{loans:LoanRecovery|null}){
+  if(!loans?.lines.length) return null;
+  return <div className="payroll-training" role="region" aria-label="Loan and advance recovery this month">
+    <p>Loan / advance recovery this month: {money(loans.amount)}, deducted from net pay. Change the EMI or foreclose in Payroll Management › Loan and Advances before finalizing.</p>
+    <div className="table-scroll"><table><thead><tr>{['Type','Purpose','This month'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+      <tbody>{loans.lines.map(l=><tr key={l.id}><td>{l.type}</td><td>{l.purpose||'—'}</td><td>{money(l.amount)}</td></tr>)}</tbody></table></div>
   </div>;
 }
 function Breakdown({summary}:{summary:Summary}){
@@ -210,6 +220,7 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='days'&&<p>Monthly salary components are prorated by paid days over the calendar days in this month.</p>}
       {tab==='days'&&!data.slip&&data.preview&&<AttendanceHint attendance={data.attendance??null} days={data.preview.days}/>}
       {tab==='days'&&!data.slip&&<TrainingHint training={data.paidTraining??null}/>}
+      {tab==='days'&&!data.slip&&<LoanHint loans={data.loanRecovery??null}/>}
       {tab==='settlement'&&<p>{data.slip?'Settlement includes final monthly net pay of '+money(data.slip.net)+'. Enter amounts already paid to avoid paying them twice.':'Finalize the employee’s last payroll month to calculate the settlement.'}</p>}
       {tab!=='slip'&&(canEdit||(!isStructure&&effective&&tab!=='settlement')||data.settlement&&tab==='settlement')&&<form key={tab+'-'+data.version+'-'+estimateVersion} onSubmit={submit}>
         <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy}
