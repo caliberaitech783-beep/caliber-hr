@@ -1,0 +1,56 @@
+// Reads an Employee Master update workbook (employee-master-update.mjs). Used by the browser, so it imports nothing of
+// the server. Columns are found by their headings, in the first row that has an Employee ID heading (one of the first
+// ten). Only the columns the update may change are read; Status, Skill, Salary Scheme, Region, Aadhaar, bank and
+// every other column stay in the workbook and are listed as not used.
+const text = value => value === null || value === undefined ? '' : String(value).trim();
+const key = value => text(value).toUpperCase().replace(/[^A-Z0-9]/g,'');
+
+export const UPDATE_FIELDS = Object.freeze([
+  ['name','Name'],['department','Department'],['designation','Designation'],['category','Category'],
+  ['reportingTo','Reporting To'],['contact','Contact'],['email','Email'],['workingHours','Working Hours'],['aFormNo','A-Form No'],
+]);
+const headings = {
+  employeeId:['EMPLOYEEID','EMPLOYEECODE','EMPID','EMPCODE','EMPLOYEENO'],
+  name:['NAME','EMPLOYEENAME','EMPLOYEESNAME','NAMEOFEMPLOYEE','NAMEOFEMPLOYEES','FULLNAME'],
+  department:['DEPARTMENT','DEPT'],
+  designation:['DESIGNATION'],
+  category:['CATEGORY','EMPLOYEECATEGORY'],
+  reportingTo:['REPORTINGTO','REPORTINGMANAGER'],
+  contact:['CONTACT','CONTACTNO','MOBILE','MOBILENO','PHONENO'],
+  email:['EMAIL','EMAILID','WORKEMAIL'],
+  workingHours:['WORKINGHOURS','WHRS'],
+  aFormNo:['AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER'],
+  site:['SITE','SITEOFFICE','SITENAME'],
+};
+
+// sheets: [{name, rows: unknown[][]}] as read from the workbook.
+export function readEmployeeMasterUpdateSheets(sheets) {
+  const entries = [], problems = [], summary = [];
+  for (const sheet of Array.isArray(sheets) ? sheets : []) {
+    const name = text(sheet?.name), rows = Array.isArray(sheet?.rows) ? sheet.rows : [];
+    const headingRow = rows.slice(0,10).findIndex(row=>Array.isArray(row)&&row.some(cell=>headings.employeeId.includes(key(cell))));
+    if (headingRow<0) { summary.push({sheet:name,rows:Math.max(rows.length-1,0),read:0,used:[],ignored:[],note:'No Employee ID heading was found on this sheet. It was left out.'}); continue; }
+    const head = rows[headingRow];
+    const columns = {}, used = [], ignored = [];
+    head.forEach((cell,column)=>{
+      const label = text(cell);
+      if (!label) return;
+      const field = Object.keys(headings).find(field=>headings[field].includes(key(cell)));
+      if (field && columns[field]===undefined) { columns[field]=column; used.push(label); }
+      else ignored.push(label);
+    });
+    if (columns.name===undefined) { summary.push({sheet:name,rows:Math.max(rows.length-headingRow-1,0),read:0,used,ignored,note:'No Name heading was found on this sheet. It was left out.'}); continue; }
+    let read = 0, count = 0;
+    rows.slice(headingRow+1).forEach((cells,index)=>{
+      if (!Array.isArray(cells)||!cells.some(cell=>text(cell))) return;
+      count++;
+      const row = headingRow+index+2, employeeId = text(cells[columns.employeeId]).toUpperCase().replace(/[\s-]+/g,''), person = text(cells[columns.name]);
+      if (!/^(?:CMPL|CMLL)?\d{1,9}$/.test(employeeId)||!Number(employeeId.replace(/\D/g,''))) { problems.push({sheet:name,row,employeeId,name:person,reason:employeeId?'Employee ID not understood':'No Employee ID on this row'}); return; }
+      const values = Object.fromEntries(UPDATE_FIELDS.filter(([field])=>columns[field]!==undefined).map(([field])=>[field,text(cells[columns[field]])]));
+      entries.push({sheet:name,row,employeeId,site:columns.site===undefined?'':text(cells[columns.site]),values});
+      read++;
+    });
+    summary.push({sheet:name,rows:count,read,used,ignored});
+  }
+  return {entries,problems,sheets:summary};
+}

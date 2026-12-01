@@ -1,0 +1,5 @@
+export type UpdateField='name'|'department'|'designation'|'category'|'reportingTo'|'contact'|'email'|'workingHours'|'aFormNo';
+export const UPDATE_FIELDS:readonly (readonly [UpdateField,string])[];
+export type EmployeeMasterUpdateEntry={sheet:string;row:number;employeeId:string;site:string;values:Partial<Record<UpdateField,string>>};
+export type EmployeeMasterUpdateProblem={sheet:string;row:number;employeeId:string;name:string;reason:string};
+export function readEmployeeMasterUpdateSheets(sheets:{name:string;rows:unknown[][]}[]):{entries:EmployeeMasterUpdateEntry[];problems:EmployeeMasterUpdateProblem[];sheets:{sheet:string;rows:number;read:number;used:string[];ignored:string[];note?:string}[]};

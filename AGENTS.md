@@ -1,3 +1,14 @@
+# Update Employee Master from Excel
+
+Owner, 1 December 2026: "I need to update the employee master according to this sheet for Majri OC" (Majri OB's contract sheet, 336 lines), then "Yes, build option 1": an in-app update with a preview, not a one-off database script. Import Excel only adds; this changes existing lines.
+
+- Employee Master › **Update from Excel** (beside Update Working Hours from Excel, same logins). Columns are found by heading (the first row with an Employee ID heading); only Name, Department, Designation, Category, Reporting To, Contact, Email, Working Hours and A-Form No. are read. Status, skill, salary scheme, region and every other column stay in the workbook and are listed as not used.
+- Matched by Employee ID (CMPL = CMLL = leading zeros). A blank cell never overwrites; an unreadable one is skipped with a note (an email without @ such as "24", a contact that is not a 10-digit mobile, hours not in Working Hour Master), and the rest of the line still applies. Case and spacing alone are not a change.
+- Held, nothing changes: another name on the number (`samePerson`), a line at another site than the chosen one or the sheet's Site column (a site move is an Employee Transfer), the number on two lines, one ID twice in the file with different details, a joined employee (edited in Update Existing Employee). A new ID is added to the chosen site (status ACTIVE) only with a name and a number nobody else holds.
+- The chosen site's lines the file does not name are listed and kept exactly as they are: never removed or set LEFT here.
+- The preview (import with filter, unit = Employee ID, **Check chosen lines** before Apply) shows each change old → new. Apply re-reads under the table lock and writes in one transaction: one `UPDATE` audit line per changed line with before / after and the file, one `EXCEL_UPDATE` summary. The change-feed triggers send the lines to Pulse-II as an Edit does.
+- `server/employee-master-update.mjs` (`POST /api/employee-master-update`), `server/employee-master-update-sheet.mjs` (read in the browser), `src/EmployeeMasterUpdateImport.tsx`; `server/employee-master-update.test.mjs` (run through `employee-master-register.test.mjs`) and `src/EmployeeMasterUpdateImport.test.tsx` check it.
+
 # Smart Print and Pulse's action buttons on every list
 
 ## Joining Form and Update Existing Employee stay in sync
