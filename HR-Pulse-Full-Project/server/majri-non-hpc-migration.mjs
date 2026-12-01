@@ -90,7 +90,7 @@ export async function applyMajriNonHpcSalaryMigration(pool) {
 
     await db.query(`INSERT INTO hr_audit(actor,action,kind,detail)
       VALUES('deployment','DATA_MIGRATION','employeeMasterRegister',
-        jsonb_build_object('migration',$1,'requested',$2::int,'updated',$3::int,
+        jsonb_build_object('migration',$1::text,'requested',$2::int,'updated',$3::int,
           'field','salaryScheme','value','NON','site','WCL-MAJRI'))`,
       [MAJRI_NON_HPC_MIGRATION,MAJRI_NON_HPC_EMPLOYEE_NUMBERS.length,changed.rowCount]);
     await db.query('COMMIT');

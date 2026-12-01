@@ -11,4 +11,12 @@ describe('VTC Module options',()=>{
   expect(screen.getByRole('button',{name:'Employee VTC Form'})).toHaveAttribute('aria-pressed','true');
   expect(screen.getByTitle('Employee VTC Form')).toHaveAttribute('src','./employee-vtc-form.html');
  });
+ it('says VTC reaches the roster only as an approved OD of Duty type VTC training, and opens the OD form',()=>{
+  // Owner, 1 Dec 2026: VTC must reach the roster and salary after final approval.
+  let opened=0;
+  render(<VtcModule onApply={()=>{opened++;}}/>);
+  expect(screen.getByText(/Duty type: VTC training/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Apply VTC training (OD form)'}));
+  expect(opened).toBe(1);
+ });
 });

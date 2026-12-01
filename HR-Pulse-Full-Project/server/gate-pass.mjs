@@ -6,6 +6,9 @@ import {odApprovalWorkflow} from './out-duty.mjs';
 const users=v=>String(v||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
 
 export const gatePassTypes=['Personal','Official duty','Medical'];
+// Owner, 1 Dec 2026: "only cut personal gate passes". Official duty and Medical passes are shown, never deducted from pay.
+export const PERSONAL_PASS='Personal';
+export const cutsPay=type=>String(type??'').trim().toLowerCase()===PERSONAL_PASS.toLowerCase();
 
 export function gatePassWorkflow(flow,department=''){
   const hod=odApprovalWorkflow(flow,department).data.steps[0];

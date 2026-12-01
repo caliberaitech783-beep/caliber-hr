@@ -41,6 +41,7 @@ test('Majri Non-HPC migration contains exactly the workbook employees and change
   const result=await applyMajriNonHpcSalaryMigration({connect:async()=>db});
   assert.deepEqual(result,{applied:true,updated:336});
   assert.ok(calls.some(([sql,params])=>String(sql).startsWith('INSERT INTO hr_audit')&&params[0]===MAJRI_NON_HPC_MIGRATION&&params[2]===336));
+  assert.ok(calls.some(([sql])=>String(sql).startsWith('INSERT INTO hr_audit')&&String(sql).includes("'migration',$1::text")));
   assert.equal(calls.at(-2)[0],'COMMIT');
   assert.deepEqual(calls.at(-1),['release']);
 });
@@ -245,7 +246,7 @@ test('Majri OB uses saved salary fields, joining data and recognized payroll cat
   }});
   const result = await service.employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI'}));
   assert.deepEqual(result.rows.map(({salaryScheme,skill})=>[salaryScheme,skill]),[
-    ['HPC','C – Skilled'],['NON','D – Highly Skilled'],['HPC','A – Unskilled'],['',''],
+    ['HPC','C – Skilled'],['NON-HPC','D – Highly Skilled'],['HPC','A – Unskilled'],['',''],
   ]);
   assert.deepEqual(result.rows.map(({monthlyGrossSalary,fixedSalary})=>[monthlyGrossSalary,fixedSalary]),[[25500,null],[32000,32000],[null,null],[28250.5,null]]);
   assert.ok(result.sourceColumns.length>100);
@@ -267,7 +268,7 @@ test('Employee Master fills missing classification using saved payroll values fo
   });
   const result = await service.employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI'}),'test-grant');
   assert.deepEqual(result.rows.map(({salaryScheme,skill})=>[salaryScheme,skill]),[
-    ['Non-HPC (Fixed Salary)','B – Semi-Skilled'],['HPC','C – Skilled'],['',''],
+    ['NON-HPC','B – Semi-Skilled'],['HPC','C – Skilled'],['',''],
   ]);
 });
 

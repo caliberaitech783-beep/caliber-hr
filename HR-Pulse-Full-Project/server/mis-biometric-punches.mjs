@@ -51,7 +51,7 @@ export const OWN_DUTY_REASON='HR Pulse rule: this duty stands by itself, the pun
 export const LOCKED_ABSENT_REASON='Locked in HR Pulse as not worked';
 export const EXCEPTION_REASON='Biometric Exception Master: present, no punch needed';
 // HR Pulse's calendar marks on which an exempt employee is not marked present: holiday, leave, comp off.
-const NOT_AT_WORK=new Set(['H','L','CO']);
+const NOT_AT_WORK=new Set(['H','L','CO','VTC']);
 const DAY=86_400_000;
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>value===null||value===undefined?'':String(value).trim();

@@ -78,7 +78,8 @@ export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecov
 
 /** Final Report codes (dat-rectification finalCode) and what each pays: a half day pays half, absent and unchecked days pay nothing. */
 const PAID={P:1,'P*':1,HD:0.5,L:1,CO:1,OD:1,PH:1,WO:1};
-const GROUP={P:'present','P*':'present',HD:'half',L:'leave',CO:'leave',OD:'od',PH:'ph',WO:'wo',A:'absent',MP:'absent'};
+// VTC: a VTC training day (an approved OD request of duty type VTC training): counted, never paid (vtc-duty.mjs).
+const GROUP={P:'present','P*':'present',HD:'half',L:'leave',CO:'leave',OD:'od',VTC:'vtc',PH:'ph',WO:'wo',A:'absent',MP:'absent'};
 const employeeNumber=code=>{
   const v=String(code??'').toUpperCase().replace(/[\s/-]/g,'');
   return /^(CMPL|CMLL)?\d{1,9}$/.test(v)?v.replace(/^(CMPL|CMLL)/,'').replace(/^0+/,''):'';
@@ -92,7 +93,7 @@ export function attendanceDays(month,rows){
   const byDay=new Map();
   for(const r of rows) if(!byDay.has(r.day)) byDay.set(r.day,String(r.status||''));
   const days=Array.from({length:count},(_,i)=>{const date=month+'-'+String(i+1).padStart(2,'0');return {date,code:byDay.get(date)||''};});
-  const counts={present:0,half:0,leave:0,od:0,ph:0,wo:0,absent:0,check:0,notLocked:0};
+  const counts={present:0,half:0,leave:0,od:0,vtc:0,ph:0,wo:0,absent:0,check:0,notLocked:0};
   let paidDays=0;
   for(const d of days){
     if(!d.code){counts.notLocked++;continue;}

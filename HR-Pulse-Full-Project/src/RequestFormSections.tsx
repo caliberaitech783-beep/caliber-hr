@@ -17,7 +17,7 @@ export const formSections:Record<string,Section[]>={
   ],
   outDutyRequests:[
     {title:'Employee',keys:['employeeId','name','companyId','department','designation','siteId']},
-    {title:'Visit and dates',keys:['outDutyDate','toDate','visitLocation','purpose']},
+    {title:'Visit and dates',keys:['dutyType','outDutyDate','toDate','vtcCentre','visitLocation','purpose']},
     {title:'Authority and signature',keys:['authorityName','authoritySignature','employeeSignature','signatureDate']},
     {title:'Review',keys:[]},
   ],
