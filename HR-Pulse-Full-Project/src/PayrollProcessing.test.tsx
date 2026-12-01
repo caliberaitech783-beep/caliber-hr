@@ -72,3 +72,29 @@ it('sends a site\'s payslips to Site HR after confirming, and names those withou
   expect(query).toHaveBeenCalledWith('grant','payroll','POST',{action:'sendSlips',site:'s2',month:'2026-11'});
 });
 
+
+it('shows the month\'s paid training in the payroll preview and on the payslip',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  const training={amount:2500,days:5,lines:[{id:'t1',type:'New vehicle / equipment',from:'2026-11-25',to:'2026-11-29',days:5,rate:500,amount:2500}]};
+  const preview={days:30,paidDays:30,earnings:{basic:30000,paidTraining:2500},deductions:{},gross:32500,withheld:0,net:32500};
+  query.mockImplementation(async(_grant,path)=>{
+    if(path==='payroll') return [{id:'e1',name:'Driver One',code:'CMLL812'}];
+    return {history:[{month:'2020-01',amounts:{basic:30000,hra:0,fixedAllowance:0},reason:''}],inputs:{},version:1,slip:null,settlement:null,exitMonth:null,preview,paidTraining:training};
+  });
+  render(<PayrollProcessing grant="grant"/>);
+  await screen.findByRole('heading',{name:'Salary structure'});
+  fireEvent.click(screen.getByRole('button',{name:'Monthly payroll processing'}));
+  const hint=await screen.findByRole('region',{name:'Paid training this month'});
+  expect(hint).toHaveTextContent('Paid training this month: ₹2,500.00 for 5 days, added to earnings.');
+  expect(hint).toHaveTextContent('New vehicle / equipment25-11-202629-11-20265₹500.00₹2,500.00');
+  expect(screen.getByRole('rowheader',{name:'Paid training'}).nextSibling).toHaveTextContent('₹2,500.00');
+});
+
+it('prints paid training as an earning with its days on the payslip',async()=>{
+  const {default:Payslip}=await import('./Payslip');
+  render(<Payslip slip={{paidDays:30,days:30,earnings:{basic:30000,paidTraining:2500},deductions:{pf:1800},gross:32500,withheld:1800,net:30700,month:'2026-11',
+    employee:{name:'Driver One',code:'CMLL812'},rates:{basic:30000},paidTraining:{amount:2500,days:5,lines:[]}}}/>);
+  const row=screen.getByText('Paid training').closest('tr')!;
+  expect(row).toHaveTextContent('Paid training5 d');
+});

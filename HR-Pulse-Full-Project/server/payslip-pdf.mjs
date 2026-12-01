@@ -88,9 +88,9 @@ export function payslipContent(slip){
     return yy+18;
   };
   const rates=slip.rates||{};
-  const EARN=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive']].filter(([k])=>k in slip.earnings);
+  const EARN=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']].filter(([k])=>k in slip.earnings);
   const DED=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction']].filter(([k])=>k in slip.deductions);
-  const left=rows(M,y,'Earnings',EARN.map(([k,l])=>[l,slip.earnings[k],k in rates?Number(rates[k]).toLocaleString('en-IN'):k==='overtime'&&slip.hours?slip.hours+' h':'-']),['Gross',slip.gross],true);
+  const left=rows(M,y,'Earnings',EARN.map(([k,l])=>[l,slip.earnings[k],k in rates?Number(rates[k]).toLocaleString('en-IN'):k==='overtime'&&slip.hours?slip.hours+' h':k==='paidTraining'&&slip.paidTraining?.days?slip.paidTraining.days+' d':'-']),['Gross',slip.gross],true);
   const right=rows(M+half+24,y,'Deductions',DED.map(([k,l])=>[l,slip.deductions[k]]),['Total',slip.withheld],false);
   y=Math.max(left,right)+6;
   box(M,y,CW,46,C.tint);box(M,y,CW,2,C.purple);
