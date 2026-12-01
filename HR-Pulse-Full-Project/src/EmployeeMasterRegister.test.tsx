@@ -111,14 +111,20 @@ it('shows populated Employee Master fields and exports every source column for t
   vi.spyOn(URL,'revokeObjectURL').mockImplementation(()=>undefined);
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByText('First employee');
+  const sections=within(screen.getByLabelText('Employee Master detail sections'));
+  expect(sections.getAllByRole('button')).toHaveLength(8);
   expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
   expect(screen.getByText('AF-001')).toBeVisible();
-  for(const heading of ['SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY','BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE']) {
+  fireEvent.click(sections.getByRole('button',{name:/Salary Details/}));
+  for(const heading of ['SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY']) {
     expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
   }
-  for(const value of ['HPC','Skilled','27850','31200','32000','SBI','SBIN0001234','00123','BANK']) {
+  for(const value of ['HPC','Skilled','27850','31200','32000']) {
     expect(screen.getByRole('cell',{name:value})).toBeVisible();
   }
+  fireEvent.click(sections.getByRole('button',{name:/Bank Details/}));
+  for(const heading of ['BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE'])expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
+  for(const value of ['SBI','SBIN0001234','00123','BANK'])expect(screen.getByRole('cell',{name:value})).toBeVisible();
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
   fireEvent.click(screen.getByRole('button',{name:'Search'}));
