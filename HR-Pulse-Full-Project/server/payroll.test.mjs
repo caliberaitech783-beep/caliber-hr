@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attendanceDays,calculatePayroll,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate} from './payroll.mjs';
+import {attendanceDays,calculatePayroll,trainingForMonth,readPaidTraining,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate} from './payroll.mjs';
 
 const KEY='k'.repeat(40);
 const issued={ref:'PSL/2026-11/CMLL00000',verifyCode:'7KQ2M9XD4P',month:'2026-11',paidDays:28,days:30,gross:24100,withheld:1880,net:22220,issuedAt:'2026-11-29T05:12:00Z',
@@ -138,3 +138,66 @@ test('payroll rejects unauthorized menu access before reading employees',async()
   await assert.rejects(payroll(null,{permissions:{hrDesktopAccess:['Employee Directory']}},'GET',new URLSearchParams(),{}),{status:403});
 });
 
+
+// Paid Training Master in payroll (owner, 1 Dec 2026: "add the paid training amount to payroll").
+test('paid training: only the days inside the month are paid, at each form\'s rate',()=>{
+  const t=trainingForMonth('2026-11',[
+    {id:'a',type:'Induction',from:'2026-10-28',to:'2026-11-03',rate:500},     // 3 days in November
+    {id:'b',type:'Refresher',from:'2026-11-29',to:'2026-12-02',rate:333.33},  // 2 days in November
+    {id:'c',type:'Safety',from:'2026-12-01',to:'2026-12-02',rate:500}]);      // none
+  assert.deepEqual(t.lines.map(l=>[l.id,l.from,l.to,l.days,l.amount]),[['a','2026-11-01','2026-11-03',3,1500],['b','2026-11-29','2026-11-30',2,666.66]]);
+  assert.deepEqual([t.amount,t.days],[2166.66,5]);
+  assert.deepEqual(trainingForMonth('2026-11',[]),{amount:0,days:0,lines:[]});
+});
+test('paid training is an earning of its own, and a month without it is exactly as before',()=>{
+  const without=calculatePayroll(salary,{paidDays:30},'2026-11');
+  assert.equal('paidTraining' in without.earnings,false);
+  assert.deepEqual(calculatePayroll(salary,{paidDays:30},'2026-11',0),without);
+  const withTraining=calculatePayroll(salary,{paidDays:30,pf:1800},'2026-11',2166.66);
+  assert.equal(withTraining.earnings.paidTraining,2166.66);
+  assert.equal(withTraining.gross,round2(without.gross+2166.66));
+  assert.equal(withTraining.net,round2(without.gross+2166.66-1800));
+});
+const round2=n=>Math.round(n*100)/100;
+test('paid training is read by employee number, cancelled forms left out, and never fails payroll before the table exists',async()=>{
+  const asked=[];
+  const db={query:async(sql,params)=>{asked.push({sql,params});return {rows:[{id:'a',type:'Induction',from:'2026-11-02',to:'2026-11-06',rate:450}]};}};
+  assert.equal((await readPaidTraining(db,'CMPL0812','2026-11')).amount,2250);
+  assert.deepEqual(asked[0].params,['812','2026-11-01','2026-11-30']);
+  assert.match(asked[0].sql,/FROM hr_paid_trainings WHERE employee_number=\$1 AND cancelled_at IS NULL AND from_date<=\$3::date AND to_date>=\$2::date/);
+  assert.equal((await readPaidTraining(db,'CMLL6665/1A','2026-11')).amount,0);
+  assert.equal(asked.length,1);
+  const missing={query:async()=>{throw Object.assign(new Error('relation does not exist'),{code:'42P01'});}};
+  assert.equal((await readPaidTraining(missing,'CMLL812','2026-11')).amount,0);
+  await assert.rejects(readPaidTraining({query:async()=>{throw new Error('connection lost');}},'CMLL812','2026-11'),/connection lost/);
+});
+function payrollDb({slip=null,inputs={statutoryReviewed:true,paidDays:30}}={}){
+  const writes=[];
+  const db={query:async(sql,params)=>{
+    if(/FROM hr_records e/.test(sql)) return {rows:[{id:'e1',name:'DRIVER ONE',code:'CMLL812',status:'ACTIVE',site:'Majri OB',designation:'TIPPER DRIVER',department:'',office:{},joining_date:'2026-01-01'}]};
+    if(/FROM hr_salary_structure/.test(sql)) return {rows:[{month:'2026-01',amounts:salary,reason:''}]};
+    if(/SELECT \* FROM hr_payroll_period/.test(sql)) return {rows:[{inputs,version:2,slip}]};
+    if(/FROM hr_paid_trainings/.test(sql)) return {rows:[{id:'a',type:'New vehicle / equipment',from:'2026-11-25',to:'2026-11-29',rate:500}]};
+    if(/^\s*INSERT/.test(sql)) writes.push({sql,params});
+    return {rows:[]};
+  }};
+  return {db,writes};
+}
+const payrollAdmin={actor:'payroll-head',permissions:{hrDesktopAccess:['Payroll Management']}};
+test('the payroll preview adds the month\'s paid training, and finalizing keeps it in the slip',async()=>{
+  const {db}=payrollDb();
+  const shown=await payroll(db,payrollAdmin,'GET',new URLSearchParams('employee=e1&month=2026-11'),{});
+  assert.equal(shown.preview.earnings.paidTraining,2500);
+  assert.equal(shown.preview.gross,47500);
+  assert.equal(shown.paidTraining.lines[0].days,5);
+  const {db:finalDb,writes}=payrollDb();
+  await payroll(finalDb,payrollAdmin,'POST',new URLSearchParams('employee=e1&month=2026-11'),{action:'finalize',version:2,structureMonth:'2026-01'});
+  const slip=writes.find(w=>/hr_payroll_period/.test(w.sql)).params[3];
+  assert.equal(slip.earnings.paidTraining,2500);
+  assert.equal(slip.gross,47500);
+  assert.deepEqual([slip.paidTraining.amount,slip.paidTraining.days],[2500,5]);
+  // A finalized month keeps what it was issued with: the master is not read again.
+  const {db:doneDb}=payrollDb({slip:{...slip}});
+  const done=await payroll(doneDb,payrollAdmin,'GET',new URLSearchParams('employee=e1&month=2026-11'),{});
+  assert.equal(done.paidTraining,null);
+});

@@ -25,7 +25,38 @@ function numbers(input,keys) {
 }
 
 const round = n => Math.round((n+Number.EPSILON)*100)/100;
-export function calculatePayroll(structure,inputs,month) {
+/**
+ * Paid Training Master (owner, 1 Dec 2026: "add the paid training amount to payroll"): the active paid trainings of the
+ * employee number that touch the month. A training that runs into another month pays here only its days in this month,
+ * at its rate. rows: [{id,type,from,to,rate}] (dates YYYY-MM-DD). Returns {amount,days,lines}.
+ */
+export function trainingForMonth(month,rows){
+  const [year,m]=month.split('-').map(Number), first=month+'-01', last=month+'-'+String(new Date(Date.UTC(year,m,0)).getUTCDate()).padStart(2,'0');
+  const lines=[];
+  for(const r of rows||[]){
+    const from=r.from>first?r.from:first, to=r.to<last?r.to:last, rate=Number(r.rate);
+    if(to<from||!(rate>0)) continue;
+    const days=Math.round((Date.parse(to)-Date.parse(from))/86_400_000)+1;
+    lines.push({id:r.id,type:r.type,from,to,days,rate,amount:round(days*rate)});
+  }
+  return {amount:round(lines.reduce((a,l)=>a+l.amount,0)),days:lines.reduce((a,l)=>a+l.days,0),lines};
+}
+/** The paid trainings of an employee code in a month. Before the master's table exists (a server not restarted yet), none. */
+export async function readPaidTraining(db,code,month){
+  const number=employeeNumber(code);
+  if(!number) return trainingForMonth(month,[]);
+  const [year,m]=month.split('-').map(Number), last=month+'-'+String(new Date(Date.UTC(year,m,0)).getUTCDate()).padStart(2,'0');
+  try{
+    const {rows}=await db.query(`SELECT id,training_type AS type,to_char(from_date,'YYYY-MM-DD') AS "from",to_char(to_date,'YYYY-MM-DD') AS "to",rate::float8 AS rate
+      FROM hr_paid_trainings WHERE employee_number=$1 AND cancelled_at IS NULL AND from_date<=$3::date AND to_date>=$2::date ORDER BY from_date`,[number,month+'-01',last]);
+    return trainingForMonth(month,rows);
+  }catch(error){
+    if(error?.code==='42P01') return trainingForMonth(month,[]);
+    throw error;
+  }
+}
+
+export function calculatePayroll(structure,inputs,month,paidTraining=0) {
   const [year,m]=month.split('-').map(Number);
   const days=new Date(Date.UTC(year,m,0)).getUTCDate();
   const paidDays=inputs.paidDays??days;
@@ -34,6 +65,8 @@ export function calculatePayroll(structure,inputs,month) {
     throw fail('Paid days must be from 0 to twice the days of the month (a worked public holiday is paid twice), in whole or half days.');
   const earnings=Object.fromEntries(groups.structure.map(k=>[k,round(structure[k]*paidDays/days)]));
   Object.assign(earnings,{allowance:inputs.allowance??0,overtime:round((inputs.hours??0)*(inputs.hourlyRate??0)),bonus:inputs.bonus??0,incentive:inputs.incentive??0});
+  // Paid training is added only when the month has some, so the slips without it look as before.
+  if(paidTraining>0) earnings.paidTraining=round(paidTraining);
   const deductions=Object.fromEntries(['deduction',...groups.statutory].map(k=>[k,inputs[k]??0]));
   const sum=obj=>round(Object.values(obj).reduce((a,b)=>a+b,0));
   const gross=sum(earnings),withheld=sum(deductions);
@@ -229,7 +262,9 @@ export async function payroll(db,profile,method,params,input) {
   const period=(await db.query('SELECT * FROM hr_payroll_period WHERE employee_id=$1 AND month=$2',[employeeId,month])).rows[0];
   const exit=(await db.query('SELECT month FROM hr_payroll_period WHERE employee_id=$1 AND settlement IS NOT NULL',[employeeId])).rows[0];
   const inputs=period?.inputs??{};
-  const preview=structure?calculatePayroll(structure.amounts,inputs,month):null;
+  // A finalized slip keeps the training it was issued with; only an open month reads the master.
+  const training=period?.slip?null:await readPaidTraining(db,employee.code,month);
+  const preview=structure?calculatePayroll(structure.amounts,inputs,month,training?.amount??0):null;
   if(method==='GET'&&params.has('pdf')){
     if(!period?.slip) throw fail('Finalize this payroll first.',409);
     const pan=validPan(employee.office?.['PAN No.']);
@@ -240,7 +275,7 @@ export async function payroll(db,profile,method,params,input) {
     // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
     const attendance=period?.slip?null:await readAttendance(db,employee.code,month);
     const {office,joining_date,...shown}=employee;
-    return {employee:shown,history,inputs,preview,attendance,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+    return {employee:shown,history,inputs,preview,attendance,paidTraining:training,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   }
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;
@@ -267,7 +302,7 @@ export async function payroll(db,profile,method,params,input) {
       if(preview.net<0) throw fail('Deductions exceed earnings.');
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
         month,structureMonth:structure.month,rates:{...structure.amounts},hours:inputs.hours??0,
-        attendance:await readAttendance(db,employee.code,month),issuedAt:new Date().toISOString(),
+        attendance:await readAttendance(db,employee.code,month),...(training?.amount>0?{paidTraining:training}:{}),issuedAt:new Date().toISOString(),
         statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
         ref:slipRef(month,employee.code),verifyCode:verificationCode()};
       const signature=signSlip(slip);
@@ -279,7 +314,7 @@ export async function payroll(db,profile,method,params,input) {
       const values=numbers(input,groups.settlement);
       settlement={...values,net:round(period.slip.net+values.leaveEncashment+values.gratuity+values.otherDues-values.recovery-values.alreadyPaid)};
     } else if(action==='days'){
-      calculatePayroll(structure.amounts,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month);
+      calculatePayroll(structure.amounts,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0);
       inputs.paidDays=input.paidDays;
     } else if(['adjustments','overtime','bonus','statutory'].includes(action)){
       const values=numbers(input,groups[action]);

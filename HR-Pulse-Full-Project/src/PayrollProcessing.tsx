@@ -3,18 +3,18 @@ import {createPortal} from 'react-dom';
 import './payroll.css';
 import {api,downloadBlob} from './api';
 import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
-import Payslip,{monthName,type Attendance,type PayslipData} from './Payslip';
+import Payslip,{monthName,type Attendance,type PaidTraining,type PayslipData} from './Payslip';
 
 type Employee={id:string;code:string;name:string};
 type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
 type Slip=PayslipData&{structureMonth:string};
-type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
+type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
-  overtime:'Overtime pay',bonus:'Bonus',incentive:'Incentive',pf:'Employee PF',esic:'Employee ESIC',pt:'Professional tax',tds:'TDS',
+  overtime:'Overtime pay',bonus:'Bonus',incentive:'Incentive',paidTraining:'Paid training',pf:'Employee PF',esic:'Employee ESIC',pt:'Professional tax',tds:'TDS',
   leaveEncashment:'Leave encashment',gratuity:'Gratuity',otherDues:'Other dues',recovery:'Recovery',alreadyPaid:'Amount already paid',net:'Settlement balance'
 };
 const workflows=[
@@ -32,6 +32,16 @@ const money=(n:number)=>n.toLocaleString('en-IN',{style:'currency',currency:'INR
 function summaryLines(s:Summary):[string,string][] {
   const amounts=(a:Amounts):[string,string][]=>Object.entries(a).map(([k,v])=>[labels[k],money(v)]);
   return [['Paid days',s.paidDays+' / '+s.days],...amounts(s.earnings),['Gross pay',money(s.gross)],...amounts(s.deductions),['Total deductions',money(s.withheld)],['Net pay',money(s.net)]];
+}
+const dmy=(v:string)=>v.slice(8,10)+'-'+v.slice(5,7)+'-'+v.slice(0,4);
+/** Paid Training Master (owner, 1 Dec 2026): the month's paid trainings, added to earnings by the server. */
+function TrainingHint({training}:{training:PaidTraining|null}){
+  if(!training?.lines.length) return <p className="payroll-training">No paid training this month (Master Configuration › Paid Training Master).</p>;
+  return <div className="payroll-training" role="region" aria-label="Paid training this month">
+    <p>Paid training this month: {money(training.amount)} for {training.days} day{training.days===1?'':'s'}, added to earnings. Cancel a form in Paid Training Master to take it out before finalizing.</p>
+    <div className="table-scroll"><table><thead><tr>{['Training type','From','To','Days','Rate / day','Amount'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+      <tbody>{training.lines.map(l=><tr key={l.id}><td>{l.type}</td><td>{dmy(l.from)}</td><td>{dmy(l.to)}</td><td>{l.days}</td><td>{money(l.rate)}</td><td>{money(l.amount)}</td></tr>)}</tbody></table></div>
+  </div>;
 }
 function Breakdown({summary}:{summary:Summary}){
   return <div className="table-scroll"><table><tbody>{summaryLines(summary).map(([label,value])=><tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody></table></div>;
@@ -199,6 +209,7 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='statutory'&&canEdit&&effective&&data.preview&&<StatutoryEstimate summary={data.preview} structure={effective} month={month} onEstimate={amounts=>{setEstimate(amounts);setEstimateVersion(n=>n+1);}}/>}
       {tab==='days'&&<p>Monthly salary components are prorated by paid days over the calendar days in this month.</p>}
       {tab==='days'&&!data.slip&&data.preview&&<AttendanceHint attendance={data.attendance??null} days={data.preview.days}/>}
+      {tab==='days'&&!data.slip&&<TrainingHint training={data.paidTraining??null}/>}
       {tab==='settlement'&&<p>{data.slip?'Settlement includes final monthly net pay of '+money(data.slip.net)+'. Enter amounts already paid to avoid paying them twice.':'Finalize the employee’s last payroll month to calculate the settlement.'}</p>}
       {tab!=='slip'&&(canEdit||(!isStructure&&effective&&tab!=='settlement')||data.settlement&&tab==='settlement')&&<form key={tab+'-'+data.version+'-'+estimateVersion} onSubmit={submit}>
         <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy}

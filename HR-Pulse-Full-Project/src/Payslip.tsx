@@ -10,7 +10,9 @@ export type EmployerCost={pf:number;esic:number;gratuity:number;ctc:number};
 export type YearToDate={from:string;to:string;months:number;gross:number;net:number;pf:number;esic:number;pt:number;tds:number};
 export type PayslipData={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number;month:string;
   employee:{name:string;code:string;site?:string;designation?:string;department?:string};rates?:Amounts;hours?:number;attendance?:Attendance|null;issuedAt?:string;
-  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string;signature?:string};
+  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string;signature?:string;paidTraining?:PaidTraining|null};
+/** The month's paid trainings (Paid Training Master), as the server counted them. */
+export type PaidTraining={amount:number;days:number;lines:{id:string;type:string;from:string;to:string;days:number;rate:number;amount:number}[]};
 
 /** What a phone shows when the payslip's QR is scanned (shared with the PDF). */
 export const qrText=(slip:PayslipData)=>slipQrText(slip);
@@ -20,7 +22,7 @@ function SlipQr({slip}:{slip:PayslipData}){
     <rect width={view} height={view} fill="#fff"/><path d={qrPath(modules)} fill="#3b1f6b"/></svg>;
 }
 
-const EARN:[string,string][]=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive']];
+const EARN:[string,string][]=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']];
 const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction']];
 /** Final Report codes: the tone of each day box and the legend. */
 const TONE:Record<string,string>={P:'p','P*':'p',HD:'hd',L:'leave',CO:'leave',OD:'leave',PH:'off',WO:'off',A:'a',MP:'a'};
@@ -89,7 +91,7 @@ export default function Payslip({slip}:{slip:PayslipData}){
     </section>
     <section className="slip-sec slip-cols">
       <table><thead><tr><th>Earnings · आय</th><th>Rate</th><th>Earned</th></tr></thead>
-        <tbody>{earn.map(([k,label])=><tr key={k}><td>{label}</td><td className="slip-muted">{k in rates?rupees(rates[k]):k==='overtime'&&slip.hours?slip.hours+' h':'—'}</td><td>{amount(slip.earnings[k])}</td></tr>)}</tbody>
+        <tbody>{earn.map(([k,label])=><tr key={k}><td>{label}</td><td className="slip-muted">{k in rates?rupees(rates[k]):k==='overtime'&&slip.hours?slip.hours+' h':k==='paidTraining'&&slip.paidTraining?.days?slip.paidTraining.days+' d':'—'}</td><td>{amount(slip.earnings[k])}</td></tr>)}</tbody>
         <tfoot><tr><td>Gross</td><td/><td>{amount(slip.gross)}</td></tr></tfoot></table>
       <table><thead><tr><th>Deductions · कटौती</th><th>Amount</th></tr></thead>
         <tbody>{deduct.map(([k,label])=><tr key={k}><td>{label}</td><td>{amount(slip.deductions[k])}</td></tr>)}</tbody>

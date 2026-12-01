@@ -67,7 +67,7 @@ export default function PaidTrainingMaster({grant}:{grant:string}){
  const{sorted,sort,onSort}=useTableSort(forms,sortValue);
  return <section className="shift-master" aria-labelledby="paid-training-title">
   <div className="shift-title"><span className="shift-icon"><GraduationCap/></span><div><small>MASTER CONFIGURATION</small><h1 id="paid-training-title">Paid Training Master</h1>
-   <p>The Paid Training form for drivers and operators: who was trained, on what, by whom, the dates and the rate per day. Days and amount are counted by the system.</p></div></div>
+   <p>The Paid Training form for drivers and operators: who was trained, on what, by whom, the dates and the rate per day. Days and amount are counted by the system and added to Payroll Processing of each month the training covers.</p></div></div>
   <div className="shift-site"><span>{loading?'Loading…':`${active.length.toLocaleString('en-IN')} training form${active.length===1?'':'s'} · ${rupees(total)}`}</span>
    <label className="shift-check"><input type="checkbox" checked={showCancelled} onChange={event=>setShowCancelled(event.target.checked)}/> Show cancelled</label>
    <button type="button" className="shift-refresh" aria-label="Refresh the paid training list" disabled={loading||busy} onClick={()=>void load()}><RefreshCw/></button></div>
