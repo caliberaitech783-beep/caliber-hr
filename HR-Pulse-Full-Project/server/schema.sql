@@ -92,3 +92,12 @@ INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALU
  ('7a000000-0000-4000-8000-000000000011','workingHours','11','11 hours','{"code":"11","name":"11 hours","remarks":""}','ACTIVE','system','system'),
  ('7a000000-0000-4000-8000-000000000012','workingHours','12','12 hours','{"code":"12","name":"12 hours","remarks":""}','ACTIVE','system','system')
 ON CONFLICT DO NOTHING;
+-- Mess Master (owner, 1 Dec 2026: "make mess master editable"): the one saved site-wise food (mess) deduction master,
+-- read by every login through /api/config (mess-master.mjs). No line until the first save: the website's starting
+-- master is used until then. Never purge it.
+CREATE TABLE IF NOT EXISTS hr_mess_master(
+ id smallint PRIMARY KEY CHECK (id = 1),
+ sites jsonb NOT NULL, plans jsonb NOT NULL,
+ version integer NOT NULL DEFAULT 1,
+ updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
+);

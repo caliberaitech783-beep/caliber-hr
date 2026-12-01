@@ -1,7 +1,5 @@
-import {siteDisplayName} from './siteNames';
 import {useRef,useState,type ChangeEvent} from 'react';
-import {Check,Eye,FileText,Plus,Send,Trash2,Upload,X} from 'lucide-react';
-import {MESS_PLANS,type MessRule,type MessSite} from './salaryCalc';
+import {Check,Eye,FileText,Send,Upload,X} from 'lucide-react';
 import {approve,currentMaster,diff,loadProposals,reject,saveProposals,type GrFile,type MasterValues,type Proposal} from './salaryProposals';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
@@ -19,7 +17,6 @@ export default function UpdateSalaryScheme({actor,canApprove,onApplied}:{actor:s
   const p:Proposal={id:'SS-'+Date.now().toString(36).toUpperCase(),createdAt:new Date().toISOString(),by:actor||'HR',note,status:'Pending',master:m,gr,changes:changes.length?changes:['Wage rate GR attached – no value changes']};
   const next=[p,...list];saveProposals(next);setList(next);setGr(null);setNote('');setErr('');setMsg(`Proposal ${p.id} submitted to the Director for approval. Values stay unchanged until approved.`);}
  function decide(id:string,ok:boolean){const r=remark[id]||'';const next=ok?approve(list,id,actor||'Director',r):reject(list,id,actor||'Director',r);setList(next);if(ok){setM(currentMaster());onApplied();setMsg(`Proposal ${id} approved – the new salary scheme is now live.`);}else setMsg(`Proposal ${id} rejected.`);}
- const setSite=(i:number,p:Partial<MessSite>)=>setM({...m,sites:m.sites.map((s,j)=>j===i?{...s,...p}:s)});
  const Flag=({k,f}:{k:keyof MasterValues['schemes'];f:keyof MasterValues['schemes']['STD']})=><td><input type="checkbox" checked={m.schemes[k][f]} onChange={e=>setM({...m,schemes:{...m.schemes,[k]:{...m.schemes[k],[f]:e.target.checked}}})}/></td>;
  const pending=list.filter(p=>p.status==='Pending');
  /* The submitted proposals sort on one click of a heading (owner, 30 Nov 2026, sorting audit): Changes by how many, GR by
@@ -64,20 +61,7 @@ export default function UpdateSalaryScheme({actor,canApprove,onApplied}:{actor:s
    </div>
   </div>
 
-  <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><div className="shift-table-wrap"><table><thead><tr><th>Site</th><th>Company</th><th>Category</th><th>Duty / rate type</th><th>Deduction (₹)</th><th>Per</th><th>Food</th><th>Remark</th><th></th></tr></thead><tbody>
-   {m.sites.map((S,si)=>{const rows=S.plans?1:Math.max(S.rules.length,1),head=<><td rowSpan={rows}><input value={siteDisplayName(S.site)} onChange={e=>setSite(si,{site:e.target.value})}/></td><td rowSpan={rows}><input value={S.company} onChange={e=>setSite(si,{company:e.target.value})}/></td></>;
-    if(S.plans)return <tr key={si} className="salary-site-first">{head}<td colSpan={5}><b>Mess plan – worker chooses:</b> {MESS_PLANS.filter(p=>p.t!=='none').map(p=>p.label).join(', ')}</td><td><small>Per day / per month options</small></td><td className="salary-site-actions"><button type="button" className="shift-remove" onClick={()=>setSite(si,{plans:false,rules:[]})}>Use site rules</button><button type="button" className="shift-remove" aria-label="Remove site" onClick={()=>setM({...m,sites:m.sites.filter((_,j)=>j!==si)})}><Trash2/></button></td></tr>;
-    if(!S.rules.length)return <tr key={si} className="salary-site-first">{head}<td colSpan={6}>No rules – no deduction</td><td className="salary-site-actions"><button type="button" className="shift-remove" onClick={()=>setSite(si,{rules:[{category:'Camp',duty:'HPC',rate:205,per:'day',food:'Allowed',remark:'Only for HPC Rate (8 hrs duty)'}]})}>Add rule</button><button type="button" className="shift-remove" aria-label="Remove site" onClick={()=>setM({...m,sites:m.sites.filter((_,j)=>j!==si)})}><Trash2/></button></td></tr>;
-    return S.rules.map((r,ri)=>{const upd=(p:Partial<MessRule>)=>setSite(si,{rules:S.rules.map((x,j)=>j===ri?{...x,...p}:x)});
-     return <tr key={si+'-'+ri} className={ri===0?'salary-site-first':''}>{ri===0&&head}
-      <td><select value={r.category} onChange={e=>upd({category:e.target.value as MessRule['category']})}><option value="Camp">Camp (Non-local)</option><option value="NonCamp">Non-Camp (Local)</option></select></td>
-      <td><select value={r.duty} onChange={e=>upd({duty:e.target.value as MessRule['duty']})}><option value="HPC">HPC Rate (8 hrs duty)</option><option value="Fixed">Fixed Rate (12 hrs duty)</option></select></td>
-      <td><input type="number" step={0.5} placeholder="No deduction" value={r.rate??''} onChange={e=>upd({rate:e.target.value===''?null:+e.target.value})}/></td>
-      <td><select value={r.per} disabled={!r.rate} onChange={e=>upd({per:e.target.value as MessRule['per']})}><option value="day">Per day</option><option value="month">Per month</option></select></td>
-      <td><select value={r.food} onChange={e=>upd({food:e.target.value as MessRule['food']})}><option>Allowed</option><option>Not Allowed</option></select></td>
-      <td><input value={r.remark} onChange={e=>upd({remark:e.target.value})}/></td>
-      <td className="salary-site-actions">{ri===S.rules.length-1&&<button type="button" className="shift-remove" aria-label="Add rule" onClick={()=>setSite(si,{rules:[...S.rules,{category:'Camp',duty:'Fixed',rate:null,per:'day',food:'Allowed',remark:'Fixed Rate (12 hrs duty)'}]})}><Plus/></button>}<button type="button" className="shift-remove" aria-label="Remove rule" onClick={()=>setSite(si,{rules:S.rules.filter((_,j)=>j!==ri)})}><Trash2/></button></td></tr>;});})}
-  </tbody></table></div><div className="salary-site-foot"><button type="button" className="shift-remove salary-btn" onClick={()=>setM({...m,sites:[...m.sites,{site:'',company:'',plans:false,rules:[]}]})}><Plus/>Add site</button><button type="button" className="shift-remove salary-btn" onClick={()=>setM({...m,sites:[...m.sites,{site:'',company:'',plans:true,rules:[]}]})}><Plus/>Add mess-plan site</button></div></div>
+  <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><p className="shift-help">Mess rates are no longer part of a salary scheme proposal. Change them in Master Configuration › Mess Master: they apply to every login as soon as they are saved.</p></div>
 
   <div className="shift-card salary-sites"><h2>Pending changes in this proposal</h2>{changes.length?<ul className="salary-changes">{changes.map(c=><li key={c}>{c}</li>)}</ul>:<p className="shift-help">No changes yet – values match the live master.</p>}</div>
 
