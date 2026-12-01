@@ -198,3 +198,9 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .night-mode .header-search-pop input,.night-mode .workspace-header .header-search-results button{color:#f5f1fa}
 .night-mode .workspace-header .header-search-results button:hover,.night-mode .workspace-header .header-search-results button:focus-visible{background:#3a3355!important}
 .night-mode .header-search-pop p,.night-mode .header-search-results small{color:#b9afcc}
+
+/* Final Attendance Roster / Salary Processing: Pulse-II's page shown inside the workspace (PulseIIPayrollPages.tsx). */
+.pulse-ii-frame-card{display:flex;flex-direction:column;gap:12px;padding:16px}
+.pulse-ii-frame-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pulse-ii-frame-head h2{margin:0}
+.pulse-ii-frame{width:100%;height:calc(100vh - 220px);min-height:560px;border:1px solid var(--line,#e5e7eb);border-radius:12px;background:#fff}
