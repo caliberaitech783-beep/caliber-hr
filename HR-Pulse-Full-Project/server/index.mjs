@@ -33,16 +33,7 @@ const pool = new pg.Pool({
 });
 pool.on('error', () => console.error('HR database pool connection error'));
 await pool.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
-let majriNonHpcCheck;
-try {
-  const migration=await applyMajriNonHpcSalaryMigration(pool);
-  majriNonHpcCheck={status:'ok',...migration};
-  if(migration.applied) console.log(`Majri OB Non-HPC salary migration updated ${migration.updated} employees.`);
-} catch(error) {
-  const message=error instanceof Error?error.message:String(error);
-  console.error('Majri OB Non-HPC salary migration failed:',message);
-  majriNonHpcCheck={status:'error',message:message.slice(0,240)};
-}
+const majriNonHpcCheck={status:'pending'};
 await ensureEmployeeRegisterQuery(pool);
 await pool.query(await readFile(new URL('./asset-schema.sql',import.meta.url),'utf8'));
 await seedAssets(pool);
@@ -74,6 +65,16 @@ const server = createApi({ query: sql => pool.query(sql), service:createService(
   startupChecks:{employeeMaster:employeeMasterCheck,majriNonHpc:majriNonHpcCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
+// This one-time repair is not part of API readiness. Run it only after the listener is available so a
+// slow or unavailable migration can never take HR Pulse offline; its transaction rolls back on error.
+void applyMajriNonHpcSalaryMigration(pool).then(migration=>{
+  Object.assign(majriNonHpcCheck,{status:'ok',...migration});
+  if(migration.applied) console.log(`Majri OB Non-HPC salary migration updated ${migration.updated} employees.`);
+}).catch(error=>{
+  const message=error instanceof Error?error.message:String(error);
+  console.error('Majri OB Non-HPC salary migration failed:',message);
+  Object.assign(majriNonHpcCheck,{status:'error',message:message.slice(0,240)});
+});
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => server.close(async () => { await pool.end(); process.exit(0); }));
 }
