@@ -24,6 +24,13 @@ const register={site:'Majri OC',from:'2026-11-02',to:'2026-11-04',dates:['2026-1
    totals:{P:0,POrange:0,HD:0,A:1,MP:0,DO:1,HM:1,minutes:480}}],
  unknown:[{biometricId:'1001',punches:41,reason:'Not in Employee Master',machines:['3 · Main gate']}]};
 
+// The employee attendance card (owner, 1 Dec 2026): what attendance/dat/person answers.
+const cardDay=(date:string,status:string,extra:object={})=>({date,status,tone:status==='P'?'green':'',minutes:status==='P'?720:0,in:status==='P'?'08:00 AM':'',out:status==='P'?'08:00 PM':'',final:'',...extra});
+const cardMonth=(month:string,label:string,days:ReturnType<typeof cardDay>[],score:number)=>({month,label,from:days[0].date,to:days.at(-1)!.date,monthDays:30,duties:days.filter(d=>d.status==='P').length,full:days.filter(d=>d.status==='P').length,short:0,half:0,absent:days.filter(d=>d.status==='A').length,miss:days.filter(d=>d.status==='MP').length,outage:0,off:0,lapses:1,notFinal:days.filter(d=>!d.final).length,minutes:1440,credit:2,base:2.6,marks:{attendance:46.2,hours:25,punch:12},score,days});
+const personCard={site:'Majri OC',person:{biometricId:'1002',code:'CMLL1002',name:'Kiran',designation:'Clerk',department:'HR',workingHours:12},start:'2026-11-01',today:'2026-12-01',
+ rules:{dutiesAMonth:26,marks:{attendance:60,hours:25,punch:15},punchMarksOff:3},score:77,
+ months:[cardMonth('2026-11','Nov 2026',[cardDay('2026-11-02','P'),cardDay('2026-11-03','MP',{final:'P*'}),cardDay('2026-11-04','A')],83),cardMonth('2026-12','Dec 2026',[cardDay('2026-12-01','P')],100)]};
+
 function server(){
  const calls:{url:string;body?:Record<string,unknown>}[]=[],locked=new Set<string>();
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
@@ -34,6 +41,7 @@ function server(){
    people:(body!.ids as string[]).map(id=>id==='1001'?{biometricId:id,employeeCode:'',name:'',designation:'',department:'',matches:0}:{biometricId:id,employeeCode:'CMLL'+id,name:'P '+id,designation:'',department:'',workingHours:id==='1002'?'':'12',matches:1})});
   if(url.endsWith('attendance/dat/import')){const rows=(body!.rows as unknown[]).length;return Response.json({importId:'7',received:rows,added:rows-20});}
   if(url.includes('attendance/dat/register'))return Response.json(register);
+  if(url.includes('attendance/dat/person'))return Response.json(personCard);
   if(url.includes('attendance/dat/locks'))return Response.json({site:'Majri OC',days:[...locked].map(day=>({day,punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}))});
   if(url.endsWith('attendance/dat/lock')){for(const day of body!.days as string[])locked.add(day);return Response.json({locked:(body!.days as string[]).length,days:body!.days});}
   if(url.endsWith('attendance/dat/unlock')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:0,days});}
@@ -130,6 +138,20 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect((screen.getByLabelText('Drill-down date') as HTMLSelectElement).value).toBe('2026-11-03');
  expect(within(drill).getByText('Kiran')).toBeTruthy();
  expect(within(drill).getByText(/No punch of this person/)).toBeTruthy();
+ // Owner, 1 Dec 2026: a name in the drill-down opens the employee's months since 1 Nov and the rating out of 100.
+ fireEvent.click(within(drill).getByRole('button',{name:'Kiran'}));
+ const card=await screen.findByRole('dialog',{name:'Kiran'});
+ expect(await within(card).findByLabelText('Attendance rating 77 out of 100')).toBeTruthy();
+ expect(calls.some(c=>c.url.includes('attendance/dat/person?site=Majri+OC&id=1002'))).toBe(true);
+ const months=within(card).getByRole('table',{name:'Month-wise attendance'});
+ expect(within(months).getByRole('button',{name:'Dec 2026'}).getAttribute('aria-pressed')).toBe('true');
+ expect(within(card).getByRole('table',{name:'Dec 2026 day by day'})).toBeTruthy();
+ fireEvent.click(within(months).getByRole('button',{name:'Nov 2026'}));
+ const nov=within(card).getByRole('table',{name:'Nov 2026 day by day'});
+ expect(within(nov).getByText('Miss punch')).toBeTruthy();
+ expect(within(nov).getAllByText('Not final')).toHaveLength(2);
+ fireEvent.click(within(card).getByRole('button',{name:'Close'}));
+ expect(screen.queryByRole('dialog')).toBeNull();
  fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:'kiran'}});
  expect(within(grid).queryByText('Sunita Devi')).toBeNull();
  expect(screen.getByRole('button',{name:/Miss punch:.*0.*Drill down/})).toBeTruthy();

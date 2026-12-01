@@ -28,6 +28,7 @@ import {loadHrCalendar} from './attendance-register.mjs';
 import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
 import {trialSite} from './trial-access.mjs';
 import {RECTIFICATION_OTP_DIRECTORS} from './site-staff-routing.mjs';
+import {DUTIES_A_MONTH, MARKS, PUNCH_MARKS_OFF, RATING_START, overallScore, rateMonth, ratingMonths} from './attendance-rating.mjs';
 
 export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
 export const DAT_PUNCHES = 'hr_dat_punches';
@@ -347,8 +348,49 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
       const site = await findSite(pool, params.get('site'));
       return datRegister(pool, site, from, to);
     }
+    if (route === 'dat/person' && method === 'GET') {
+      const site = await findSite(pool, params.get('site'));
+      return datPerson(pool, site, params.get('id'), today());
+    }
     fail('Not found', 404);
   };
+}
+
+/** The employee attendance card (owner, 1 Dec 2026): one person of the site, month by month from RATING_START to today, by
+    the same final rules as the register; a locked Final Report day counts as locked. Rating rules: attendance-rating.mjs. */
+export async function datPerson(db, site, id, today) {
+  const raw = clean(id, 60), aForm = usesAForm(site.name), only = raw && !/^EX-/i.test(raw) ? canonicalDatBiometricId(raw, aForm) : '';
+  if (!only) fail('Choose an employee with a machine user ID.');
+  const months = [];
+  let person = null;
+  for (const m of ratingMonths(RATING_START, today)) {
+    const reg = await datRegister(db, site, m.from, m.to, {only});
+    const p = reg.people.find(x => canonicalDatBiometricId(x.biometricId, aForm) === only) || null;
+    if (p) person = p;
+    const siteDays = new Set(reg.machines.flatMap(x => x.days));
+    // No punch of this person in the month: every date is A (the site's machines have punches) or DO (none).
+    const days = p ? p.days : reg.dates.map(date => ({date, status: siteDays.has(date) ? 'A' : 'DO', tone: '', minutes: 0, calc: [], punches: [], duties: []}));
+    months.push({...m, days, wh: p ? p.workingHours : null});
+  }
+  if (!person) fail('No punch of this machine user ID at this site since 1 Nov 2026.', 404);
+  // Locked Final Report days (after HR's corrections), read once for all months by the person's Employee ID.
+  let locked = [];
+  try {
+    locked = (await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,status FROM hr_dat_final
+      WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date AND employee_code=$4`, [site.id, months[0].from, months.at(-1).to, person.code])).rows;
+  } catch (error) { if (error?.code !== '42P01') throw error; }
+  const finalOf = new Map(locked.map(r => [r.day, r.status]));
+  const out = months.map(({days, wh, ...m}) => {
+    const shown = days.map(d => {
+      const [inn, out] = d.duties?.length ? [d.duties[0].inTime, d.duties.at(-1).outTime] : d.punches?.length ? [d.punches[0].time + ' ' + d.punches[0].kind, ''] : ['', ''];
+      return {date: d.date, status: d.status, tone: d.tone || '', minutes: d.minutes || 0, in: inn, out,
+        ...(d.wrongKey ? {wrongKey: d.wrongKey} : {}), ...(d.exception ? {exception: true} : {}), final: finalOf.get(d.date) || ''};
+    });
+    return {...m, ...rateMonth({days: shown, wh: wh ?? person.workingHours, monthDays: m.monthDays}), days: shown};
+  });
+  return {site: site.name, person: {biometricId: person.biometricId, code: person.code, name: person.name, designation: person.designation,
+    department: person.department, workingHours: person.workingHours}, start: RATING_START, today,
+    rules: {dutiesAMonth: DUTIES_A_MONTH, marks: MARKS, punchMarksOff: PUNCH_MARKS_OFF}, months: out, score: overallScore(out)};
 }
 
 /** The employees of this site on the Biometric Exception Master in these dates, as Employee Master holds them now
@@ -371,17 +413,32 @@ async function exceptionSitePeople(db, site, from, to) {
 
 /** The site's days from the imported punches, by the final rules. The punches are read from the day before the first date
     to the day after the last, so a night duty on the edge of the range pairs (Rule 2) and is counted on its In date only. */
-export async function datRegister(db, site, from, to) {
+export async function datRegister(db, site, from, to, {only = ''} = {}) {
   const dates = []; for (let d = from; d <= to; d = dayAfter(d, 1)) dates.push(d);
   const aForm = usesAForm(site.name);
   const machines = (await db.query('SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE site_id=$1 ORDER BY machine_no', [site.id])).rows;
   const label = new Map(machines.map(m => [m.machine_key, m.name ? `${m.machine_no} · ${m.name}` : `Machine ${m.machine_no}`]));
   const keys = machines.map(m => m.machine_key);
-  const punches = keys.length ? (await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
-     FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 ORDER BY biometric_id,punched_at`, [keys, from, to])).rows : [];
   // Rule 6: the dates on which each machine has any punch at all.
   const machineDays = new Map();
-  for (const p of punches) { const set = machineDays.get(p.device_serial) || new Set(); set.add(p.at.slice(0, 10)); machineDays.set(p.device_serial, set); }
+  let punches = [];
+  if (only && keys.length) {
+    // One person (the employee attendance card, owner 1 Dec 2026): the machine days and the person's own machine IDs are read
+    // as short lists, then only that person's punches, so a month of a large site stays a small read.
+    const days = (await db.query(`SELECT DISTINCT device_serial,to_char(punched_at,'YYYY-MM-DD') AS day FROM ${DAT_PUNCHES}
+      WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2`, [keys, from, to])).rows;
+    for (const r of days) { const set = machineDays.get(r.device_serial) || new Set(); set.add(r.day); machineDays.set(r.device_serial, set); }
+    const raw = (await db.query(`SELECT DISTINCT biometric_id FROM ${DAT_PUNCHES}
+      WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2`, [keys, from, to])).rows;
+    const own = raw.map(r => r.biometric_id).filter(id => canonicalDatBiometricId(id, aForm) === only);
+    if (own.length) punches = (await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
+       FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 AND biometric_id=ANY($4::text[])
+       ORDER BY biometric_id,punched_at`, [keys, from, to, own])).rows;
+  } else if (!only) {
+    punches = keys.length ? (await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
+       FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 ORDER BY biometric_id,punched_at`, [keys, from, to])).rows : [];
+    for (const p of punches) { const set = machineDays.get(p.device_serial) || new Set(); set.add(p.at.slice(0, 10)); machineDays.set(p.device_serial, set); }
+  }
   const byId = new Map();
   for (const p of punches) {
     const matchId = canonicalDatBiometricId(p.biometric_id, aForm), held = byId.get(matchId) || {matchId, biometricId: p.biometric_id, list: [], seen: new Set()};
@@ -412,7 +469,7 @@ export async function datRegister(db, site, from, to) {
   }
   // A listed employee of this site who did not punch in these dates is on the sheet too: P on the listed days, and on the
   // other days A (the site's machines have punches) or DO (none), as Rule 6 says. Their line has no machine user ID.
-  if (exceptions.size) {
+  if (exceptions.size && !only) {
     const have = new Set(people.map(p => employeeNumber(p.code)).filter(Boolean));
     const absent = (await exceptionSitePeople(db, site, from, to)).filter(e => !have.has(e.number));
     const siteDays = new Set(); for (const set of machineDays.values()) for (const d of set) siteDays.add(d);
