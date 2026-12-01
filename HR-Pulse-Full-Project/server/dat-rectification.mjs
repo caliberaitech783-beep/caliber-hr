@@ -75,7 +75,8 @@ export function compareDay({status, punches = 0, mark = '', edit = null}) {
 
 /** HR records (leave, comp off, OD, public holiday, office weekly off) fill a day that biometric does not show as worked. */
 // VTC: an approved OD request of duty type VTC training (vtc-duty.mjs), kept apart from OD and not paid.
-const CALENDAR = {L: 'L', CO: 'CO', OD: 'OD', VTC: 'VTC', H: 'PH', WO: 'WO'};
+// PL: approved leave, paid; L: leave waiting for approval or of an unpaid type, not paid (attendance-register leaveMark).
+const CALENDAR = {PL: 'PL', L: 'L', CO: 'CO', OD: 'OD', VTC: 'VTC', H: 'PH', WO: 'WO'};
 export const finalCode = (code, calendar) => ['P', 'P*', 'HD'].includes(code) ? code : CALENDAR[calendar] || code;
 
 /** Final Report keeps the source status in bio_status/manual_mark/remark, but its attendance
@@ -83,12 +84,13 @@ export const finalCode = (code, calendar) => ['P', 'P*', 'HD'].includes(code) ? 
 export const finalReportCode = code => code === 'P*' ? 'P' : ['MP', 'DO', 'HM'].includes(code) ? 'A' : code;
 
 export function finalTotals(codes) {
-  const t = {present: 0, leave: 0, od: 0, vtc: 0, ph: 0, wo: 0, absent: 0, check: 0};
+  const t = {present: 0, leave: 0, unpaidLeave: 0, od: 0, vtc: 0, ph: 0, wo: 0, absent: 0, check: 0};
   for (const source of codes) {
     const c = finalReportCode(source);
     if (c === 'P') t.present++;
     else if (c === 'HD') { t.present += 0.5; t.absent += 0.5; }
-    else if (c === 'L' || c === 'CO') t.leave++;
+    else if (c === 'PL' || c === 'CO') t.leave++;
+    else if (c === 'L') t.unpaidLeave++;
     else if (c === 'OD') t.od++; else if (c === 'VTC') t.vtc++; else if (c === 'PH') t.ph++; else if (c === 'WO') t.wo++;
     else if (c === 'A' || c === 'MP') t.absent++;
     else if (c === 'DO' || c === 'HM') t.check++;

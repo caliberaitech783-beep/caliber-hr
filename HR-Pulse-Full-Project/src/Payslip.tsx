@@ -25,8 +25,8 @@ function SlipQr({slip}:{slip:PayslipData}){
 const EARN:[string,string][]=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']];
 const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['loanRecovery','Loan / advance recovery']];
 /** Final Report codes: the tone of each day box and the legend. */
-const TONE:Record<string,string>={P:'p','P*':'p',HD:'hd',L:'leave',CO:'leave',OD:'leave',VTC:'off',PH:'off',WO:'off',A:'a',MP:'a'};
-const LEGEND:[string,string,string][]=[['present','p','P present'],['half','hd','HD half day'],['leave','leave','L / CO / OD'],['vtc','off','VTC training (not paid)'],['ph','off','PH holiday'],['wo','off','WO weekly off'],['absent','a','A absent'],['check','check','DO / HM to check'],['notLocked','none','Not locked']];
+const TONE:Record<string,string>={P:'p','P*':'p',HD:'hd',PL:'leave',L:'a',CO:'leave',OD:'leave',VTC:'off',PH:'off',WO:'off',A:'a',MP:'a'};
+const LEGEND:[string,string,string][]=[['present','p','P present'],['half','hd','HD half day'],['leave','leave','PL / CO paid leave'],['unpaidLeave','a','L leave not paid'],['vtc','off','VTC training (not paid)'],['ph','off','PH holiday'],['wo','off','WO weekly off'],['absent','a','A absent'],['check','check','DO / HM to check'],['notLocked','none','Not locked']];
 
 export {monthName,rupeesInWords,showCode};
 const rupees=(n:number)=>n.toLocaleString('en-IN',{maximumFractionDigits:0});

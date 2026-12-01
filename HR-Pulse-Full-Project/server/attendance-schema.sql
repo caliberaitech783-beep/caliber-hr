@@ -431,3 +431,17 @@ TRUNCATE TABLE
  hr_manual_biometric_ii_days,
  hr_manual_attendance_corrections
  RESTART IDENTITY;
+
+-- Leave codes (owner, 1 Dec 2026): PL is approved leave (paid) and L is leave not approved or of an unpaid type (not
+-- paid). Before, every approved leave was locked as L and paid, so the days locked as L before this change are PL. Run
+-- once (hr_schema_marks), never again: an L locked after it is unpaid leave.
+CREATE TABLE IF NOT EXISTS hr_schema_marks(name text PRIMARY KEY, done_at timestamptz NOT NULL DEFAULT now());
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-leave-pl') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-leave-pl'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-leave-pl') THEN
+   UPDATE hr_dat_final SET status='PL' WHERE status='L';
+   INSERT INTO hr_schema_marks(name) VALUES('final-leave-pl');
+  END IF;
+ END IF;
+END $$;

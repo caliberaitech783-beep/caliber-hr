@@ -51,7 +51,17 @@ export const OWN_DUTY_REASON='HR Pulse rule: this duty stands by itself, the pun
 export const LOCKED_ABSENT_REASON='Locked in HR Pulse as not worked';
 export const EXCEPTION_REASON='Biometric Exception Master: present, no punch needed';
 // HR Pulse's calendar marks on which an exempt employee is not marked present: holiday, leave, comp off.
-const NOT_AT_WORK=new Set(['H','L','CO','VTC']);
+const NOT_AT_WORK=new Set(['H','PL','L','CO','VTC']);
+
+/**
+ * A locked Final Report status as Pulse-II reads it (final-attendance feed). Pulse-II's own marks: L is paid leave, LWP
+ * is leave without pay. HR Pulse's PL (approved leave, paid) goes as L and its L (leave not approved or of an unpaid
+ * type; owner, 1 Dec 2026) as LWP, so a Pulse-II that reads only L pays only the approved leave.
+ */
+export const misFinalStatus=value=>{
+ const status=text(value);
+ return status==='P*'?'P':['MP','DO','HM'].includes(status)?'A':status==='PL'?'L':status==='L'?'LWP':status;
+};
 const DAY=86_400_000;
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>value===null||value===undefined?'':String(value).trim();
@@ -306,7 +316,7 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
    const {from,to}=readPunchRange(query);
    const rows=await optional(MIS_FINAL_ATTENDANCE_SQL,[from,to]);
    return {generatedAt:new Date().toISOString(),from,to,attendance:rows.map(row=>({
-    employeeCode:text(row.employee_code),date:row.day,status:row.status==='P*'?'P':['MP','DO','HM'].includes(text(row.status))?'A':text(row.status),site:siteLabel(row)
+    employeeCode:text(row.employee_code),date:row.day,status:misFinalStatus(row.status),site:siteLabel(row)
    }))};
   }
  };

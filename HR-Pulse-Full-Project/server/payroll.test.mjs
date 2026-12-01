@@ -91,14 +91,16 @@ test('year to date runs April to March and adds this month to the finalized slip
 
 test('payslip attendance: one code per day of the month from the Final Report, counted and paid',()=>{
   const rows=[{day:'2026-11-01',status:'WO'},{day:'2026-11-02',status:'P'},{day:'2026-11-03',status:'P*'},{day:'2026-11-04',status:'HD'},
-    {day:'2026-11-05',status:'L'},{day:'2026-11-06',status:'OD'},{day:'2026-11-07',status:'PH'},{day:'2026-11-08',status:'A'},{day:'2026-11-09',status:'MP'},
+    {day:'2026-11-05',status:'PL'},{day:'2026-11-06',status:'OD'},{day:'2026-11-07',status:'PH'},{day:'2026-11-08',status:'A'},{day:'2026-11-09',status:'MP'},
     {day:'2026-11-10',status:'DO'},{day:'2026-11-10',status:'P'}];
   const a=attendanceDays('2026-11',rows);
   assert.equal(a.days.length,30);
   assert.deepEqual(a.days.slice(0,3),[{date:'2026-11-01',code:'WO'},{date:'2026-11-02',code:'P'},{date:'2026-11-03',code:'P*'}]);
   assert.equal(a.days[9].code,'DO','the first row of a day counts');
   assert.equal(a.days[10].code,'','a day not locked has no code');
-  assert.deepEqual(a.counts,{present:2,half:1,leave:1,od:1,vtc:0,ph:1,wo:1,absent:2,check:1,notLocked:20});
+  assert.deepEqual(a.counts,{present:2,half:1,leave:1,unpaidLeave:0,od:1,vtc:0,ph:1,wo:1,absent:2,check:1,notLocked:20});
+  const unpaid=attendanceDays('2026-11',[{day:'2026-11-01',status:'PL'},{day:'2026-11-02',status:'L'}]);
+  assert.deepEqual([unpaid.counts.leave,unpaid.counts.unpaidLeave,unpaid.paidDays],[1,1,1],'PL is paid leave, L (not approved / unpaid type) is not paid');
   const vtc=attendanceDays('2026-11',[{day:'2026-11-01',status:'VTC'},{day:'2026-11-02',status:'OD'}]);
   assert.deepEqual([vtc.counts.vtc,vtc.counts.od,vtc.paidDays],[1,1,1],'a VTC training day is counted and not paid');
   assert.equal(a.paidDays,6.5);

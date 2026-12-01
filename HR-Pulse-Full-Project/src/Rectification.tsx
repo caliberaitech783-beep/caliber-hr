@@ -24,7 +24,7 @@ export type RectPerson={key:string;biometricId:string;code:string;name:string;de
 type LockLine={day:string;by:string;at:string};
 export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];approval?:Approval};
 type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string};
-type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;od:number;vtc?:number;ph:number;wo:number;absent:number;check:number}};
+type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;unpaidLeave?:number;od:number;vtc?:number;ph:number;wo:number;absent:number;check:number}};
 export type FinalData={site:string;from:string;to:string;dates:string[];manualMissing:string[];locks:LockLine[];people:FinalPerson[]};
 
 const MAX_DAYS=31,PAGE=300;
@@ -41,8 +41,8 @@ const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['editable','All editable'
  ['MP','Missing punch (MP, editable)',editableBio('MP')],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],
  ['corrected','Corrected (P*)',d=>d.kind==='corrected']];
 export const finalReportCode=(code:string)=>code==='P*'?'P':['MP','DO','HM'].includes(code)?'A':code;
-const finalClass=(code:string)=>'rect-final rect-'+({P:'plain',HD:'orange',A:'red',L:'orange',CO:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
-const FINAL_KEY:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['L','Leave module'],['CO','Comp off'],['OD','OD form'],['VTC','VTC training (not paid)'],['PH','Public holiday'],['WO','Weekly off']];
+const finalClass=(code:string)=>'rect-final rect-'+({P:'plain',HD:'orange',A:'red',PL:'fixed',L:'red',CO:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
+const FINAL_KEY:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['PL','Paid leave (approved)'],['L','Leave not approved / unpaid type (not paid)'],['CO','Comp off'],['OD','OD form'],['VTC','VTC training (not paid)'],['PH','Public holiday'],['WO','Weekly off']];
 
 export default function Rectification({grant,view}:{grant:string;view:'rectify'|'final'}){
  const today=india();
@@ -192,7 +192,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  const needle=search.trim().toLowerCase();
  const people=(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle)));
  const locked=new Set(data?.locks.map(l=>l.day)),open=data?data.dates.length-locked.size:0;
- const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['Leave','leave'],['OD','od'],['VTC','vtc'],['PH','ph'],['WO','wo'],['Absent','absent']];
+ const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['PL (paid)','leave'],['L (not paid)','unpaidLeave'],['OD','od'],['VTC','vtc'],['PH','ph'],['WO','wo'],['Absent','absent']];
  // The Employee and total columns sort (owner, 30 Nov 2026, sorting audit); the date columns stay plain and the Excel keeps its order.
  const {sorted,sort,onSort}=useTableSort(people,(p,key)=>key==='name'?p.name:p.totals[key as keyof FinalPerson['totals']]);
  async function exportExcel(){

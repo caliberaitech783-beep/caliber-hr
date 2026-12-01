@@ -33,7 +33,7 @@ test('a trip card driver gets approved leave, OD, the site holiday and absent da
   const {rows} = await loadHrCalendar(db, ['CMPL83111'], '2027-01-01', '2027-01-31', '2027-02-01');
   assert.equal(rows.length, 1);
   const marks = Object.fromEntries(rows[0].days.map(d => [d.date.slice(8), d.calendar]));
-  assert.deepEqual([marks['06'], marks['07'], marks['21'], marks['24'], marks['26'], marks['13']], ['L', 'L', 'OD', 'OD', 'H', '']);
+  assert.deepEqual([marks['06'], marks['07'], marks['21'], marks['24'], marks['26'], marks['13']], ['PL', 'PL', 'OD', 'OD', 'H', '']);
   assert.equal(rows[0].designation, 'Driver');
   assert.ok(!('in' in rows[0].days[0]), 'no punches or pay are sent');
 });
@@ -59,5 +59,5 @@ test('an Employee Master line gets its own approved leave and OD (kept against t
     leaves: [{employee_id: 'reg-1', from_date: '2026-11-02', to_date: '2026-11-03', leave_type: ''}],
     ods: [{employee_id: 'reg-1', from_date: '2026-11-05', to_date: '2026-11-05'}]});
   const {rows} = await loadHrCalendar(db, ['CMPL1203'], '2026-11-01', '2026-11-05', '2026-12-01');
-  assert.deepEqual(rows[0].days.map(d => d.calendar), ['', 'L', 'L', '', 'OD']);
+  assert.deepEqual(rows[0].days.map(d => d.calendar), ['', 'PL', 'PL', '', 'OD']);
 });
