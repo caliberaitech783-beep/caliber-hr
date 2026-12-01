@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
-import {Lock,Pencil,Plus,Save,Trash2,UtensilsCrossed,X} from 'lucide-react';
-import {api} from './api';
+import {Download,Lock,Pencil,Plus,Save,Trash2,UtensilsCrossed,X} from 'lucide-react';
+import {api,downloadBlob} from './api';
 import {siteDisplayName} from './siteNames';
 import {DEFAULT_MESS_SITES,MESS_PLANS,applyMessMaster,type MessPlan,type MessRule,type MessSite,type SavedMessMaster} from './salaryCalc';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -103,6 +103,16 @@ export default function MessMaster({grant}:{grant?:string}){
   return()=>{live=false;};},[grant]);
  const canWrite=Boolean(grant&&saved?.canWrite);
  const savedSites=new Set(DEFAULT_MESS_SITES.map(s=>s.site.toLowerCase())),savedPlans=new Set(MESS_PLANS.map(p=>p.id));
+ /* Download Excel (owner, 1 Dec 2026): the master on screen, with the deduction for the paid days (messMasterExcel.ts). */
+ const[downloading,setDownloading]=useState(false);
+ async function downloadExcel(){
+  setDownloading(true);setError('');
+  try{const {messMasterExcel}=await import('./messMasterExcel');
+   const data=await messMasterExcel({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS,updatedBy:saved?.updatedBy,updatedAt:saved?.updatedAt});
+   const day=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+   downloadBlob(`Mess-Master-${day}.xlsx`,new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));}
+  catch(e){setError('The Excel file could not be made: '+(e as Error).message);}finally{setDownloading(false);}
+ }
  async function save(){
   if(!grant||!draft||!saved)return;
   setBusy(true);setError('');setMessage('');
@@ -112,7 +122,8 @@ export default function MessMaster({grant}:{grant?:string}){
  }
  return <section className="shift-master salary-scheme" aria-label="Mess Master">
   <div className="shift-title"><span className="shift-icon"><UtensilsCrossed/></span><div><small>MASTER CONFIGURATION</small><h1>Mess Master</h1><p>Site-wise food (mess) deduction for HPC and Non-HPC salaries. The joining form's Food (Mess) Deduction, Mess Plan and the salary calculation use these lines.</p></div>
-   {canWrite&&!draft&&<button type="button" className="shift-add primary" onClick={()=>{setMessage('');setDraft(copy({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));}}><Pencil size={16}/>Edit</button>}</div>
+   {!draft&&<div className="row-actions"><button type="button" className="shift-add" disabled={downloading} onClick={()=>void downloadExcel()}><Download size={16}/>{downloading?'Preparing…':'Download Excel'}</button>
+    {canWrite&&<button type="button" className="shift-add primary" onClick={()=>{setMessage('');setDraft(copy({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));}}><Pencil size={16}/>Edit</button>}</div>}</div>
   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="shift-success" role="status">{message}</p>}
   {!draft&&<p className="salary-locked"><Lock/>{saved?.updatedAt?`Last changed by ${saved.updatedBy} on ${when(saved.updatedAt)}. `:''}{canWrite?'Press Edit to change a rate; it applies as soon as it is saved.':'Only a head office login (every site) can change the Mess Master.'}</p>}
   {draft?<>
