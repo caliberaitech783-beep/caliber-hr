@@ -98,7 +98,9 @@ test('payslip attendance: one code per day of the month from the Final Report, c
   assert.deepEqual(a.days.slice(0,3),[{date:'2026-11-01',code:'WO'},{date:'2026-11-02',code:'P'},{date:'2026-11-03',code:'P*'}]);
   assert.equal(a.days[9].code,'DO','the first row of a day counts');
   assert.equal(a.days[10].code,'','a day not locked has no code');
-  assert.deepEqual(a.counts,{present:2,half:1,leave:1,od:1,ph:1,wo:1,absent:2,check:1,notLocked:20});
+  assert.deepEqual(a.counts,{present:2,half:1,leave:1,od:1,vtc:0,ph:1,wo:1,absent:2,check:1,notLocked:20});
+  const vtc=attendanceDays('2026-11',[{day:'2026-11-01',status:'VTC'},{day:'2026-11-02',status:'OD'}]);
+  assert.deepEqual([vtc.counts.vtc,vtc.counts.od,vtc.paidDays],[1,1,1],'a VTC training day is counted and not paid');
   assert.equal(a.paidDays,6.5);
   assert.equal(a.locked,10);
   assert.equal(attendanceDays('2028-02',[]).days.length,29);

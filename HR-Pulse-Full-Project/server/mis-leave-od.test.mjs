@@ -15,24 +15,28 @@ test('approved leave and OD go by employee number, with the type, paid and comp 
  assert.deepEqual([feed.leaves[1].paid,feed.leaves[1].halfDay,feed.leaves[2].paid,feed.leaves[2].compOff],['No',true,'',true]);
  assert.deepEqual(feed.ods,[{id:'o1',employeeCode:'CMLL2711',number:'2711',from:'2026-11-05',to:'2026-11-05',site:'Sasti OB'}]);
  assert.ok(!JSON.stringify(feed).includes('reason'));
- assert.deepEqual(feed.leftOut,{leaves:0,ods:0});
+ assert.deepEqual(feed.leftOut,{leaves:0,ods:0,vtc:0,gatePasses:0});
 });
 
 test('a request with no employee number or with broken dates is left out and counted',()=>{
  const feed=leaveOdFeed([leave({number:''}),leave({to_date:'2026-11-01'}),leave({from_date:'03/11/2026'})],[od({number:null})]);
- assert.deepEqual([feed.leaves.length,feed.ods.length,feed.leftOut],[0,0,{leaves:3,ods:1}]);
+ assert.deepEqual([feed.leaves.length,feed.ods.length,feed.leftOut],[0,0,{leaves:3,ods:1,vtc:0,gatePasses:0}]);
 });
 
 test('the route answers only Pulse-II\'s key, reads only, for up to 31 dates',async()=>{
  const queries=[];
- const pool={query:async(sql,params)=>{queries.push([sql,params]);return {rows:sql.includes("'leaveRequests'")?[leave()]:[od()]};}};
+ const pool={query:async(sql,params)=>{queries.push([sql,params]);return {rows:sql.includes("'leaveRequests'")?[leave()]:sql.includes("'outDutyRequests'")?[od()]:[]};}};
  const feed=createMisLeaveOd(pool,{syncKey:KEY});
  await assert.rejects(feed.misLeaveOd('wrong',{from:'2026-11-01',to:'2026-11-30'}),{status:401});
  await assert.rejects(createMisLeaveOd(pool,{syncKey:''}).misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'}),{status:503});
  await assert.rejects(feed.misLeaveOd(KEY,{from:'2026-11-01',to:'2026-12-15'}),{status:400});
  const answer=await feed.misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'});
  assert.deepEqual([answer.from,answer.to,answer.leaves.map(l=>l.number),answer.ods.map(o=>o.number)],['2026-11-01','2026-11-30',['8812'],['2711']]);
- assert.ok(queries.every(([sql,params])=>/^\s*SELECT/i.test(sql)&&/status='APPROVED'/.test(sql)&&params.join()==='2026-11-01,2026-11-30'),'only reads approved requests of the dates');
+ const requests=queries.filter(([sql])=>/kind='(leaveRequests|outDutyRequests|gatePasses)'/.test(sql));
+ assert.equal(requests.length,3);
+ assert.ok(queries.every(([sql])=>/^\s*SELECT/i.test(sql)),'reads only');
+ assert.ok(requests.every(([sql,params])=>/status='APPROVED'/.test(sql)&&params.join()==='2026-11-01,2026-11-30'),'only reads approved requests of the dates');
+ assert.deepEqual(answer.gatePassRule,{freeMinutes:60,hoursPerDay:8},'the Attendance Policy rule goes with the gate passes');
  const server=createApi({query:async()=>({}),service:{misLeaveOd:(key,query)=>feed.misLeaveOd(key,query)}}).listen(0);
  try{
   const url=`http://127.0.0.1:${server.address().port}/api/integrations/mis/leave-od?from=2026-11-01&to=2026-11-30`;
@@ -47,14 +51,35 @@ test('a driver or operator picked from Employee Master (not joined) has their ap
  // Owner, 1 Dec 2026: OD of the Driver / Operator category must reach the Final Attendance Roster. Most drivers are
  // Employee Master lines: the form keeps that line's own id as employeeId, so the feed reads the register as well.
  const queries=[];
- const pool={query:async sql=>{queries.push(sql);return {rows:sql.includes("'leaveRequests'")?[]:[od({id:'o9',employee_code:'CMPL8812',number:'8812',site:'Majri OB'})]};}};
+ const pool={query:async sql=>{queries.push(sql);return {rows:sql.includes("'outDutyRequests'")?[od({id:'o9',employee_code:'CMPL8812',number:'8812',site:'Majri OB'})]:[]};}};
  const answer=await createMisLeaveOd(pool,{syncKey:KEY}).misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'});
  assert.deepEqual(answer.ods.map(o=>[o.id,o.number,o.site]),[['o9','8812','Majri OB']]);
- for(const sql of queries){
+ for(const sql of queries.filter(sql=>/kind='(leaveRequests|outDutyRequests|gatePasses)'/.test(sql))){
   assert.match(sql,/LEFT JOIN hr_records e ON e\.id::text=r\.data->>'employeeId' AND e\.kind='employees'/,'a joined employee is still read first');
   assert.match(sql,/LEFT JOIN hr_employee_master_register m ON e\.id IS NULL AND m\.id::text=r\.data->>'employeeId'/,'else the Employee Master line');
   assert.match(sql,/coalesce\(e\.code,m\.data->>'employeeId'\)/);
   assert.match(sql,/m\.site_id::text/,'the site of the Employee Master line when the request has none');
   assert.doesNotMatch(sql,/\n\s*JOIN hr_records e /,'no inner join that drops Employee Master people');
  }
+});
+
+test('VTC training goes in vtc with its centre, never in ods, so it is never paid as OD',()=>{
+ // Owner, 1 Dec 2026: VTC must reach the roster after final approval; Pulse-II's rule is that a VTC day is not paid.
+ const feed=leaveOdFeed([],[od(),od({id:'v1',vtc:true,vtc_centre:'VTC Nagpur · Dumper',from_date:'2026-11-10',to_date:'2026-11-12'}),od({id:'v2',vtc:true,number:''})]);
+ assert.deepEqual(feed.ods.map(o=>o.id),['o1']);
+ assert.deepEqual(feed.vtc,[{id:'v1',employeeCode:'CMLL2711',number:'2711',from:'2026-11-10',to:'2026-11-12',site:'Sasti OB',centre:'VTC Nagpur · Dumper'}]);
+ assert.deepEqual(feed.leftOut,{leaves:0,ods:0,vtc:1,gatePasses:0});
+});
+
+test('a gate pass back in goes with the times security recorded, else the planned times; no purpose is sent',()=>{
+ const gate=(extra={})=>({id:'g1',employee_code:'CMPL8812',number:'8812',date:'2026-11-04',pass_type:'Personal',out_time:'10:00',return_time:'12:00',history:[],site:'Majri OB',purpose:'bank',...extra});
+ const history=[{stage:1,decision:'APPROVED',at:'2026-11-04T04:00:00Z'},{stage:2,decision:'APPROVED',at:'2026-11-04T04:45:00Z'},{stage:3,decision:'APPROVED',at:'2026-11-04T07:00:00Z'}];
+ const feed=leaveOdFeed([],[],[gate({history}),gate({id:'g2'}),gate({id:'g3',out_time:'12:00',return_time:'11:00'}),gate({id:'g4',number:''}),gate({id:'g5',pass_type:'Official duty'})]);
+ assert.deepEqual(feed.gatePasses,[
+  {id:'g1',employeeCode:'CMPL8812',number:'8812',date:'2026-11-04',type:'Personal',out:'10:15',back:'12:30',minutes:135,actual:true,cut:true,site:'Majri OB'},
+  {id:'g2',employeeCode:'CMPL8812',number:'8812',date:'2026-11-04',type:'Personal',out:'10:00',back:'12:00',minutes:120,actual:false,cut:true,site:'Majri OB'},
+  {id:'g5',employeeCode:'CMPL8812',number:'8812',date:'2026-11-04',type:'Official duty',out:'10:00',back:'12:00',minutes:120,actual:false,cut:false,site:'Majri OB'}],
+  'owner, 1 Dec 2026: only a Personal pass is cut; Official duty and Medical are sent to be shown');
+ assert.equal(feed.leftOut.gatePasses,2,'no time out, or no employee number');
+ assert.ok(!JSON.stringify(feed).includes('bank'));
 });

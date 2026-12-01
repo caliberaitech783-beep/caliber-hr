@@ -92,6 +92,17 @@ Owner, 30 Nov 2026: VTC, leave and OD left Pulse-II's Masters menu (VTC Master, 
 - The written reason, OD purpose, audio and attachment are never sent.
 - `HR-Pulse-Full-Project/server/mis-leave-od.mjs`; `server/mis-leave-od.test.mjs` (in the API deploy list) checks it. Pulse-II reads it in `server/routes/final-roster.mjs`.
 
+# VTC and gate pass reach the roster and salary after final approval
+
+Owner, 1 Dec 2026, asked whether leave, OD, gate pass and VTC reach the roster and salary after final approval, then "Yes, build it". Leave and OD already did; VTC (kept only in the browser) and gate pass (HR Pulse's register only) did not.
+
+- VTC is an OD request of **Duty type: VTC training** (with VTC centre / course) on the OD form, approved on the OD route; it counts only once APPROVED (final step). An OD saved before has no duty type and is On duty. `server/vtc-duty.mjs`. The VTC Module tab says so and opens the OD form; its planner and employee form stay browser-only.
+- Pulse-II's rule (owner, 28 Nov 2026: "vtc not to be counted") applies everywhere: a VTC day is its own mark **VTC**, never OD and never paid. Attendance register / roster (`VTC` status and calendar, `vtc` total, not in paid days), Final Report (`finalCode`, `vtc` total), payslip (`vtc` count, not paid). A day worked stays P; an OD of the same day wins over VTC. An exempt employee on VTC is not sent as present.
+- `GET /api/integrations/mis/leave-od` also sends `vtc` (dates, centre) — never inside `ods`, so a Pulse-II that does not read it cannot pay it as OD — and `gatePasses`: every APPROVED (back in) gate pass of the dates with type, the out / back times security recorded (else planned) and minutes, `cut` (true for a Personal pass only), plus `gatePassRule` (Attendance Policy free minutes, 8 hours a day). The purpose is never sent.
+- Only a **Personal** gate pass is cut (owner, 1 Dec 2026: "only cut personal gate passes"). Official duty and Medical passes are shown, never deducted: HR Pulse's register reads only Personal passes for its gate pass deduction (`PERSONAL_PASS` / `cutsPay` in `server/gate-pass.mjs`), and the Attendance Policy page says so.
+- Pulse-II (caliber-mis `shared/final-roster.mjs`) marks VTC days VTC for drivers and staff, and cuts a Personal gate pass above the free minutes from payable days at minutes ÷ (8 × 60) on a worked day, the same as HR Pulse's gate pass deduction.
+- `server/mis-leave-od.test.mjs`, `attendance-register.test.mjs`, `dat-rectification.test.mjs`, `payroll.test.mjs` and `src/VtcModule.test.tsx` check it.
+
 # Pulse-II's salary master builds itself from HR Pulse's masters
 
 Owner, 30 November 2026: "i need not need the excel file to generate and upload ... take the details of every employee from masters and build the salary generation form". The same day he approved sending each employee's bank, PAN, UAN and joining salary details to Pulse-II for its salary master.

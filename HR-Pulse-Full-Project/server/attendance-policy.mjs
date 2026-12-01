@@ -232,7 +232,7 @@ export function policyRules(policy = DEFAULT_POLICY) {
     ['Late come', `In punch up to ${policy.graceMinutes} min after shift start is on time (for an 08:00 shift, ${clock(policy.graceMinutes)} is on time and ${clock(policy.graceMinutes + 1)} is late).`],
     ['Early going', 'Out punch before shift end is early going. There is no grace.'],
     ['Half duty cut', `Every ${policy.lateEarlyPerHalfCut} late comings or early goings in a month, counted together, cut one half duty (${policy.lateEarlyPerHalfCut * 2} = two). The count starts again each month.`],
-    ['Gate pass', `Up to ${policy.gatePassFreeMinutes} min of gate pass in a day is free. Above that, the full gate pass time is deducted at daily wage ÷ ${GATE_PASS_HOURS_PER_DAY} per hour (wage 800, 2 h 15 m → 225).`],
+    ['Gate pass', `Only a Personal gate pass is deducted; Official duty and Medical are not. Up to ${policy.gatePassFreeMinutes} min of Personal gate pass in a day is free. Above that, the full gate pass time is deducted at daily wage ÷ ${GATE_PASS_HOURS_PER_DAY} per hour (wage 800, 2 h 15 m → 225).`],
     ['Exempt roles', `${policy.exemptRoles.join(', ') || 'None'}: marked present, no late, early or cut. Drivers are not exempt; their attendance comes from the trip card and logbook.`],
     ['Working-hours rules (Manual Biometric)', `${(policy.workingHoursSites || []).length ? 'On for ' + policy.workingHoursSites.join(', ') : 'Not switched on for any site yet'}. ` +
       'For staff other than drivers and operators: the In punch is paired with the next Out punch by the machine\'s In/Out key, at any time of day (at most 16 h), ' +
