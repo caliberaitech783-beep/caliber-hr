@@ -6,7 +6,7 @@ import type {SpColumn,SpRow} from './smartPrint/smartPrintModel';
 import WorkingHoursImport from './WorkingHoursImport';
 import {workingHoursOptions} from '../server/working-hours.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
-import {employeeUpdateSections} from './EmployeeLocation';
+import {employeeUpdateSections} from './employeeUpdateSections';
 
 const columns = [
   ['employeeId','Employee ID',18], ['name','Name',28], ['region','Region',12], ['site','Site / Office',27],
