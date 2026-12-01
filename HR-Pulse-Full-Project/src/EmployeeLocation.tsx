@@ -13,7 +13,7 @@ import {requiredEmployeeDetail} from '../server/joining-required.mjs';
 import {WORKING_HOURS_FIELD,workingHoursOptions,normalizeWorkingHours} from '../server/working-hours.mjs';
 import type {AadhaarDetails} from './geminiOcr';
 import PulseDirectoryReport from './PulseDirectoryReport';
-import SalaryFields from './SalaryFields';
+import SalaryFields,{SALARY_FIELD_NAMES} from './SalaryFields';
 import {clearTrialHandoff,loadTrialHandoff,trialHandoffPhotos,type TrialClearance,type TrialHandoff} from './trialHandoff';
 import {approvalStage} from './trial-workflow-preview/records';
 import {Approvals} from './Modules';
@@ -103,7 +103,7 @@ async function downloadEmployeeExcel(tab:string,rows:RecordRow[],employeeGroup:'
 
  const {utils,writeFile}=await import('xlsx');
  const workbook=utils.book_new();
- if(existing){const group=employeeSheetsFor(employeeGroup).find(item=>item.name===detailType)||employeeSheets[0],grid=[group.columns.map(sheetHeading),...rows.map(row=>group.columns.map(header=>corporateOfficeValue(row,header)))],sheet=utils.aoa_to_sheet(grid);sheet['!cols']=group.columns.map(column=>({wch:Math.min(Math.max(column.length+2,14),38)}));utils.book_append_sheet(workbook,sheet,group.name.slice(0,31));writeFile(workbook,group.name.toLowerCase().replaceAll(/[^a-z0-9]+/g,'-')+'.xlsx');return;}
+ if(existing){const group=employeeSheetsFor(employeeGroup,rows).find(item=>item.name===detailType)||employeeSheets[0],grid=[group.columns.map(sheetHeading),...rows.map(row=>group.columns.map(header=>corporateOfficeValue(row,header)))],sheet=utils.aoa_to_sheet(grid);sheet['!cols']=group.columns.map(column=>({wch:Math.min(Math.max(column.length+2,14),38)}));utils.book_append_sheet(workbook,sheet,group.name.slice(0,31));writeFile(workbook,group.name.toLowerCase().replaceAll(/[^a-z0-9]+/g,'-')+'.xlsx');return;}
  const sheet=utils.aoa_to_sheet([employeeExportColumns]);sheet['!cols']=employeeExportColumns.map(column=>({wch:Math.min(Math.max(column.length+2,14),38)}));utils.book_append_sheet(workbook,sheet,'Employee Form');writeFile(workbook,'employee-master-form.xlsx');
 }
 /* Excel of the joining form as currently filled: one sheet in the employee-form column order, one sheet listing every field. */
@@ -130,7 +130,8 @@ function openEmployeePrintWindow(){
  return popup;
 }
 function printEmployeeSection(detailType:string,rows:RecordRow[]){
- const group=employeeSheets.find(item=>item.name===detailType)||mineComplianceSheet;
+ const extra=detailType==='Additional Joining Fields'?employeeSheetsFor('Corporate / HO',rows).find(item=>item.name===detailType):undefined;
+ const group=employeeSheets.find(item=>item.name===detailType)||extra||mineComplianceSheet;
  const columns=group.columns.map((label,index)=>({key:String(index),label}));
  const data=rows.map(row=>Object.fromEntries(group.columns.map((header,index)=>[String(index),corporateOfficeValue(row,header)])));
  const popup=openEmployeePrintWindow();
@@ -268,8 +269,9 @@ export function matchChecklistDocument(fileName:string,names:string[]){
  return Object.keys(documentKeywords).find(name=>names.includes(name)&&documentKeywords[name].some(hit));
 }
 const employeeSheets=[
- {name:'Joining & Personal Details',columns:['Employee Code','Joining Category *','Full Name *','Father / Spouse Name *','Date of Birth','Gender','Caste/category','Identification mark','BLOOD GROUP','Mobile *','Alternate Mobile','Candidate E-mail *','Aadhaar No. *','PAN No.','UAN','ESIC Applicable','Present Address','Reference Type','Reference Name','Permanent Address','Emergency Contact Name','Emergency Contact Number']},
- {name:'Job & Posting Details',columns:['Employee Code','Site *','Department *','Sub-department *','Designation *','Grade','Employee Category','Reporting To','Joining Date *','Shift *',WORKING_HOURS_FIELD,'Resident','Employment Type','Probation Period','Confirmation Status','Salary Structure /Scheme','Monthly Gross Salary','Mess Deduction','Cost Centre / Project Code']},
+ {name:'Joining & Personal Details',columns:['Employee Code','Joining Category *','A-Form No.','Leave Available','Full Name as per Aadhar','Full Name *','Marital Status','Father / Spouse Name *','Date of Birth','Gender','Caste/category','Identification mark','BLOOD GROUP','Mobile *','Alternate Mobile','Candidate E-mail *','Aadhaar No. *','PAN No.','UAN','ESIC Applicable','Present Address','Reference Type','Reference Name','Permanent Address','Emergency Contact Name','Emergency Contact Number']},
+ {name:'Job & Posting Details',columns:['Employee Code','Site *','Department *','Sub-department *','Designation *','Grade','Employee Category','Reporting To','Joining Date *','Shift *',WORKING_HOURS_FIELD,'Resident','Employment Type','Probation Period','Confirmation Status','Trial Form No.','Trial Result','Cost Centre / Project Code']},
+ {name:'Salary Details',columns:['Employee Code',...SALARY_FIELD_NAMES]},
  {name:'Bank Details',columns:['Employee Code','Bank Name','Bank Account No','New Account No','IFSC Code','Branch Name','Payment Mode']},
  {name:'Educational Details',columns:['Employee Code','Qualification','Board / University','Institute / College','Year of Passing','Percentage / CGPA']},
  {name:'Family Details',columns:['Employee Code','Marital Status','Family Member Name','Relationship','Aadhaar Number','Family Date of Birth','Contact No.','Occupation','Dependent? (Y/N)']},
@@ -277,7 +279,14 @@ const employeeSheets=[
  {name:'Document Checklist',columns:['Employee Code',...documents.map(([name])=>name)]},
 ];
 const mineComplianceSheet={name:'Mine Compliance (OB / COAL where applicable)',columns:['Employee Code','VT Certificate No.','VTC Centre Name','VTC Valid Upto','WUIN No.','A-Form No.','Medical Examination Date','Medical Fitness Valid Upto','Medical Fitness Status','Safety Induction Date','Driving Licence No.','DL Class','DL Issue Date','DL Valid Upto','Operator Competency Certificate','Other Mine Permit / Training']};
-function employeeSheetsFor(employeeGroup:'Corporate / HO'|'OB / COAL'){return employeeGroup==='OB / COAL'?[...employeeSheets.slice(0,2),mineComplianceSheet,...employeeSheets.slice(2)]:employeeSheets;}
+type EmployeeSheet={name:string;columns:readonly string[]};
+function employeeSheetsFor(employeeGroup:'Corporate / HO'|'OB / COAL',rows:RecordRow[]=[]):EmployeeSheet[]{
+ const sheets:EmployeeSheet[]=employeeGroup==='OB / COAL'?[...employeeSheets.slice(0,3),mineComplianceSheet,...employeeSheets.slice(3)]:employeeSheets;
+ const known=new Set(sheets.flatMap(sheet=>sheet.columns));
+ const additional=Array.from(new Set(rows.flatMap(row=>Object.keys(row.data.officeData&&typeof row.data.officeData==='object'?row.data.officeData:{}))))
+  .filter(header=>header&&!known.has(header)).sort((a,b)=>a.localeCompare(b));
+ return additional.length?[...sheets,{name:'Additional Joining Fields',columns:['Employee Code',...additional]}]:sheets;
+}
 const conditionalDocuments=new Set(['Driving licence','Operator competency certificate']);
 function companySiteOptions(company:string,region:string){
  if(companiesWithoutSites.has(company)||company==='Caliber Mining And Logistics Ltd SCR JV'&&region==='NCL')return [];
@@ -293,7 +302,7 @@ const departmentOptions=Object.keys(departmentStructure);
 type FormDefaults={company?:string;region?:string;joiningCategory:string;site:string;siteOptions?:string[];permittedSites?:string[]|null;department:string;subdepartment:string;designation:string};
 
 
-function EmployeeDetailsEditor({row,sheets,initialSection,save,close}:{row:RecordRow;sheets:typeof employeeSheets;initialSection:string;save:(row:RecordRow,changes:Record<string,string>)=>Promise<void>;close:()=>void}){
+function EmployeeDetailsEditor({row,sheets,initialSection,save,close}:{row:RecordRow;sheets:EmployeeSheet[];initialSection:string;save:(row:RecordRow,changes:Record<string,string>)=>Promise<void>;close:()=>void}){
  const editableSheets=sheets.filter(sheet=>sheet.name!=='Document Checklist');
  const [section,setSection]=useState(initialSection),[changes,setChanges]=useState<Record<string,string>>({}),[saving,setSaving]=useState(false),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null);
@@ -333,7 +342,7 @@ function EmployeeDetailsEditor({row,sheets,initialSection,save,close}:{row:Recor
 }
 
 function ExistingEmployees({rows,loading,error,employeeGroup,type,setType,actions,save,page,pageCount,setPage}:{rows:RecordRow[];loading:boolean;error:string;employeeGroup:'Corporate / HO'|'OB / COAL';type:string;setType:(value:string)=>void;actions:ReactNode;save?: (row:RecordRow,changes:Record<string,string>)=>Promise<void>;page:number;pageCount:number;setPage:(page:number)=>void}){
- const sheets=employeeSheetsFor(employeeGroup),group=sheets.find(item=>item.name===type)||sheets[0];
+ const sheets=employeeSheetsFor(employeeGroup,rows),group=sheets.find(item=>item.name===type)||sheets[0];
  const corporate=employeeGroup==='Corporate / HO';
  const [editing,setEditing]=useState<RecordRow|null>(null);
  const[preview,setPreview]=useState<{name:string;url:string;pdf:boolean;missing?:boolean;code?:string}|null>(null),documentColumns=new Set([...documents.map(([name])=>name),...Array.from({length:5},(_,i)=>`Family Aadhaar ${i+1}`),...Array.from({length:5},(_,i)=>`Education Certificate ${i+1}`)]),legacyUpload=useRef<HTMLInputElement>(null);
@@ -724,7 +733,7 @@ export default function EmployeeLocation({title='Employee Master',grant,module,n
   try{
    const extension=file.name.split('.').pop()?.toLowerCase();let rows:Record<string,unknown>[];
    if(!['xlsx','xls'].includes(extension||''))throw new Error('Choose an Excel file (.xlsx or .xls)');
-   const selectedGroup=employeeSheetsFor(employeeGroup).find(group=>group.name===existingType)||employeeSheets[0];
+   const selectedGroup=employeeSheetsFor(employeeGroup,visibleEmployees).find(group=>group.name===existingType)||employeeSheets[0];
    {const {read,utils}=await import('xlsx');const workbook=read(await file.arrayBuffer(),{type:'array'}),sheet=workbook.Sheets[workbook.SheetNames[0]];if(!sheet)throw new Error('The workbook does not contain a worksheet');const selectedSheet=workbook.Sheets[existingType]||sheet;if(tab==='Update Existing Employee'){const grid=utils.sheet_to_json<unknown[]>(selectedSheet,{header:1,defval:''}),headers=(grid[0]||[]).map(value=>String(value).trim());if(headers.length!==selectedGroup.columns.length||headers.some((header,index)=>storedHeading(header)!==selectedGroup.columns[index]))throw new Error(`${existingType}: use the exact exported columns`);rows=utils.sheet_to_json<Record<string,unknown>>(selectedSheet,{defval:''}).map(storedRow).filter(item=>String(item['Employee Code']??'').trim()).map(item=>({...corporateImportRow(item),__section:existingType,__sectionData:item}));}else{const hasSectionSheets=employeeSheets.every(group=>workbook.SheetNames.includes(group.name));if(hasSectionSheets){const merged=new Map<string,Record<string,unknown>>();for(const group of employeeSheets){const section=workbook.Sheets[group.name],grid=utils.sheet_to_json<unknown[]>(section,{header:1,defval:''}),headers=(grid[0]||[]).map(value=>String(value).trim());if(headers.length!==group.columns.length||headers.some((header,index)=>storedHeading(header)!==group.columns[index]))throw new Error(`${group.name}: use the exact exported columns`);for(const item of utils.sheet_to_json<Record<string,unknown>>(section,{defval:''}).map(storedRow)){const code=String(item['Employee Code']??'').trim();if(!code)continue;merged.set(code,{...(merged.get(code)||{}),...item});}}rows=Array.from(merged.values()).map(corporateImportRow);}else{const grid=utils.sheet_to_json<unknown[]>(sheet,{header:1,defval:''});if(!validCorporateOfficeHeaders(grid[0]||[]))throw new Error('Use the six-sheet Corporate / HO employee workbook');rows=utils.sheet_to_json<Record<string,unknown>>(sheet,{defval:''}).map(storedRow).map(corporateImportRow);}}}
    if(!rows.length||rows.length>500)throw new Error('Choose a file with 1–500 employee rows');
    const invalidIndex=rows.findIndex(row=>!row.code||(tab!=='Update Existing Employee'&&!row.name));if(invalidIndex>=0){const row=rows[invalidIndex];throw new Error(`Row ${invalidIndex+2}${row.name?` (${row.name})`:''}: ${!row.code?'Employee Code':'Full Name *'} is required`);}
