@@ -19,6 +19,7 @@ import {createBiometricExceptions} from './biometric-exceptions.mjs';
 import {createMessMaster,loadMessMaster} from './mess-master.mjs';
 import {createPaidTraining} from './paid-training.mjs';
 import {createLoans} from './loans.mjs';
+import {importOutDuty} from './od-import.mjs';
 import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries} from './employee-number.mjs';
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
 import {createMisSiteMove} from './mis-site-move.mjs';
@@ -437,6 +438,12 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         await db.query("UPDATE hr_records SET status='CANCELLED',version=version+1,updated_by=$1,updated_at=now() WHERE id=$2",[profile.actor,id]);
         await audit(db,profile.actor,'CANCEL',kind,id);return {status:'CANCELLED'};
       });
+    },
+    /* OD requests › Import Excel (od-import.mjs): check the lines, or save and submit the chosen ones into the OD route. */
+    async importOutDuty(profile,body){
+      authorize(profile,'outDutyRequests',true);
+      if(profile.permissions?.leaveOnly)throw problem('A leave-only login raises its own OD from Apply OD',403);
+      return importOutDuty({pool,service:this,profile,scope:await siteIds(pool,profile),body});
     },
     async importMasters(profile,kind,records){
       if(!['assets','assetCategories','assetEmployees','assetAllocationLog','assetExitClearances','holidays','leaveTypes','leavePolicies','leavePeriods','leaveAllocations','leaveRequests','leaveEncashments','leaveBlocks'].includes(kind))throw problem('Unsupported import');
