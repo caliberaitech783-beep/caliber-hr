@@ -1,10 +1,6 @@
 import {siteDisplayName} from './siteNames';
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
-
-// Shared with Update Existing Employee. Adding a named Joining Form salary control here makes it available there too.
-export const SALARY_FIELD_NAMES=['Salary Type','Salary Structure /Scheme','Skill Category','Govt Wage Rate (per day)',
- 'Gross Salary (for 26 days)','Monthly Gross Salary','Site / Project','Accommodation Category','Mess Deduction','Mess Plan',
- 'Special Approval (food)','PT State'] as const;
+export {SALARY_FIELD_NAMES} from './employeeUpdateSections';
 import {X} from 'lucide-react';
 import {CFG,MESS_PLANS,PT_STATES,R,SALARY_TYPES,SCH,SKILL_CATEGORIES,compute,fmt,fmt2,foodRule,isStd,loadMessSites,siteInfo,specialRates,type CalcInput,type SalaryType} from './salaryCalc';
 

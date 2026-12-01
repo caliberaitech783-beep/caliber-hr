@@ -36,6 +36,7 @@ it('shows what the hour-wise Excel will change, then updates Working Hours only 
     return Response.json({rows:[{id:'employee-1',name:'FIRST MAN',employeeId:'CMLL1408',site:'Majri OB',workingHours:'12 hours'}],total:1,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:true});
   }));
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Job & Posting Details/}));
   expect(await screen.findByRole('columnheader',{name:'WORKING HOURS'})).toBeInTheDocument();
   expect(screen.getByRole('cell',{name:'12 hours'})).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Update Working Hours from Excel'),{target:{files:[hourWiseFile()]}});
