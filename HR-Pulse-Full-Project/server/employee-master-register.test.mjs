@@ -41,6 +41,7 @@ test('Majri Non-HPC migration contains exactly the workbook employees and change
   const result=await applyMajriNonHpcSalaryMigration({connect:async()=>db});
   assert.deepEqual(result,{applied:true,updated:336});
   assert.ok(calls.some(([sql,params])=>String(sql).startsWith('INSERT INTO hr_audit')&&params[0]===MAJRI_NON_HPC_MIGRATION&&params[2]===336));
+  assert.ok(calls.some(([sql])=>String(sql).startsWith('INSERT INTO hr_audit')&&String(sql).includes("'migration',$1::text")));
   assert.equal(calls.at(-2)[0],'COMMIT');
   assert.deepEqual(calls.at(-1),['release']);
 });
