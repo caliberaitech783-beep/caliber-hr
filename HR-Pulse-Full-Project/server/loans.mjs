@@ -344,6 +344,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         const recovery = live(recs).find(r => r.id === text(input?.recoveryId));
         if (!recovery) throw fail('This recovery is not on the loan any more.', 404);
         if (recovery.source === 'Payroll') throw fail('A recovery made by payroll stays: the payslip is issued with it.', 409);
+        if (recovery.source === 'Pulse-II salary') throw fail('A recovery made by the Pulse-II salary stays while that salary is approved; it is taken back when the salary is opened again in Pulse-II.', 409);
         if (loan.foreclosure?.recoveryId === recovery.id) throw fail('This is the foreclosure payment: cancel the foreclosure instead.', 409);
         const reason = reasonOf(input, 'why the recovery is removed');
         await db.query('UPDATE hr_loan_recoveries SET removed_by=$2,removed_at=now(),remove_reason=$3 WHERE id=$1', [recovery.id, profile.actor, reason]);
