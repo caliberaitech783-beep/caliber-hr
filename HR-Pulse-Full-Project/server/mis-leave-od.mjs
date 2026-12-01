@@ -16,13 +16,15 @@
 //   The centre / course goes with it; the purpose does not.
 // - Gate pass: every gate pass whose security recorded the return (status APPROVED, the last step), in `gatePasses`:
 //   date, pass type, the actual out and back times security recorded (else the planned times) and the minutes. The
-//   purpose is never sent. `gatePassRule` is HR Pulse's Attendance Policy rule: up to freeMinutes a day is free; above
+//   purpose is never sent. `cut` is true for a Personal pass only (owner, 1 Dec 2026: "only cut personal gate passes");
+//   Official duty and Medical passes are sent to be shown, never cut. `gatePassRule` is HR Pulse's Attendance Policy rule: up to freeMinutes a day is free; above
 //   it the FULL time is cut at a day's wage ÷ hoursPerDay per hour (attendance-policy.mjs gatePassDeduction).
 import {keyMatches} from './attendance.mjs';
 import {readPunchRange} from './mis-biometric-punches.mjs';
 import {isCompOff,gatePassTimes,readPolicy} from './attendance-register.mjs';
 import {GATE_PASS_HOURS_PER_DAY} from './attendance-policy.mjs';
 import {vtcSql} from './vtc-duty.mjs';
+import {cutsPay} from './gate-pass.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>String(value??'').trim();
@@ -87,7 +89,7 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[]){
   const times=gatePassTimes({history:row.history,outTime:row.out_time,returnTime:row.return_time});
   if(!text(row.number)||!validDay(row.date)||!times.minutes){leftOut.gatePasses++;continue;}
   gatePasses.push({id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),date:text(row.date),type:text(row.pass_type).slice(0,40),
-   out:times.out,back:times.back,minutes:times.minutes,actual:times.actual,site:text(row.site)});
+   out:times.out,back:times.back,minutes:times.minutes,actual:times.actual,cut:cutsPay(row.pass_type),site:text(row.site)});
  }
  return {leaves,ods,vtc,gatePasses,leftOut};
 }

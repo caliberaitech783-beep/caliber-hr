@@ -74,10 +74,12 @@ test('VTC training goes in vtc with its centre, never in ods, so it is never pai
 test('a gate pass back in goes with the times security recorded, else the planned times; no purpose is sent',()=>{
  const gate=(extra={})=>({id:'g1',employee_code:'CMPL8812',number:'8812',date:'2026-11-04',pass_type:'Personal',out_time:'10:00',return_time:'12:00',history:[],site:'Majri OB',purpose:'bank',...extra});
  const history=[{stage:1,decision:'APPROVED',at:'2026-11-04T04:00:00Z'},{stage:2,decision:'APPROVED',at:'2026-11-04T04:45:00Z'},{stage:3,decision:'APPROVED',at:'2026-11-04T07:00:00Z'}];
- const feed=leaveOdFeed([],[],[gate({history}),gate({id:'g2'}),gate({id:'g3',out_time:'12:00',return_time:'11:00'}),gate({id:'g4',number:''})]);
+ const feed=leaveOdFeed([],[],[gate({history}),gate({id:'g2'}),gate({id:'g3',out_time:'12:00',return_time:'11:00'}),gate({id:'g4',number:''}),gate({id:'g5',pass_type:'Official duty'})]);
  assert.deepEqual(feed.gatePasses,[
-  {id:'g1',employeeCode:'CMPL8812',number:'8812',date:'2026-11-04',type:'Personal',out:'10:15',back:'12:30',minutes:135,actual:true,site:'Majri OB'},
-  {id:'g2',employeeCode:'CMPL8812',number:'8812',date:'2026-11-04',type:'Personal',out:'10:00',back:'12:00',minutes:120,actual:false,site:'Majri OB'}]);
+  {id:'g1',employeeCode:'CMPL8812',number:'8812',date:'2026-11-04',type:'Personal',out:'10:15',back:'12:30',minutes:135,actual:true,cut:true,site:'Majri OB'},
+  {id:'g2',employeeCode:'CMPL8812',number:'8812',date:'2026-11-04',type:'Personal',out:'10:00',back:'12:00',minutes:120,actual:false,cut:true,site:'Majri OB'},
+  {id:'g5',employeeCode:'CMPL8812',number:'8812',date:'2026-11-04',type:'Official duty',out:'10:00',back:'12:00',minutes:120,actual:false,cut:false,site:'Majri OB'}],
+  'owner, 1 Dec 2026: only a Personal pass is cut; Official duty and Medical are sent to be shown');
  assert.equal(feed.leftOut.gatePasses,2,'no time out, or no employee number');
  assert.ok(!JSON.stringify(feed).includes('bank'));
 });

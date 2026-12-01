@@ -325,3 +325,8 @@ test('an approved OD of duty type VTC training is a VTC day: its own mark, not O
   assert.equal(both.status, 'OD', 'an OD of the same day is the OD');
   assert.equal(register({ods: [{employeeId: 'e1', from: '2026-11-02', vtc: true}]}).rows[0].summary.VTC, 1);
 });
+
+test('only a Personal gate pass is read for the deduction (owner, 1 Dec 2026: "only cut personal gate passes")', async () => {
+  const source = (await import('node:fs')).readFileSync(new URL('./attendance-register.mjs', import.meta.url), 'utf8');
+  assert.match(source, /kind='gatePasses' AND r\.status='APPROVED' AND r\.data->>'passType'='\$\{PERSONAL_PASS\}'/);
+});

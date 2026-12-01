@@ -7,6 +7,7 @@ import {DEFAULT_POLICY, validatePolicy, clockMinutes, evaluateDay, isExempt, sum
   workingHoursRuleSite, isDriverOrOperator, workingHoursStatus} from './attendance-policy.mjs';
 import {exceptionRanges, rangesFor, exemptOn} from './biometric-exceptions.mjs';
 import {vtcSql} from './vtc-duty.mjs';
+import {PERSONAL_PASS} from './gate-pass.mjs';
 
 const DAY_MS = 86_400_000;
 // Punches from 2 h before shift start until the same time next day belong to that duty.
@@ -127,7 +128,8 @@ export function pairByKey(punches, usualIn = null) {
  * employees {id,code,name,siteId,site,siteCode,siteType,department,shift,starts,ends,designation,dailyWage,monthlyPay}
  * punches {employeeId, at:'YYYY-MM-DD HH:MM[:SS]'} · holidays {date,siteId,name}
  * leaves {employeeId,from,to,compOff} (compOff: a leave of a comp off leave type, shown as CO)
- * ods {employeeId,from,to,vtc} (vtc: VTC training, shown VTC and never paid as OD) · gatePasses {employeeId,date,minutes}
+ * ods {employeeId,from,to,vtc} (vtc: VTC training, shown VTC and never paid as OD) · gatePasses {employeeId,date,minutes}: Personal
+ *   passes only (owner, 1 Dec 2026: "only cut personal gate passes"; loadRegister reads no other type)
  */
 export function buildRegister({from, to, today, policy = DEFAULT_POLICY, employees = [], punches = [], holidays = [], leaves = [], ods = [], gatePasses = [],
   workingHoursSite = '', offline = []}) {
@@ -367,7 +369,7 @@ export async function loadRegister(db, sites, from, to, today, options = {}) {
      WHERE kind='outDutyRequests' AND status='APPROVED' AND data->>'employeeId'=ANY($1::text[]) AND data->>'outDutyDate'<=$3 AND coalesce(nullif(data->>'toDate',''),data->>'outDutyDate')>=$2`, [ids, from, to]),
     () => db.query(`SELECT r.data->>'employeeId' AS employee_id,r.data->>'passDate' AS date,r.data->>'outTime' AS out_time,r.data->>'returnTime' AS return_time,a.history
      FROM hr_records r LEFT JOIN LATERAL (SELECT history FROM hr_approvals WHERE record_id=r.id ORDER BY created_at DESC LIMIT 1) a ON true
-     WHERE r.kind='gatePasses' AND r.status='APPROVED' AND r.data->>'employeeId'=ANY($1::text[]) AND r.data->>'passDate' BETWEEN $2 AND $3`, [ids, from, to]),
+     WHERE r.kind='gatePasses' AND r.status='APPROVED' AND r.data->>'passType'='${PERSONAL_PASS}' AND r.data->>'employeeId'=ANY($1::text[]) AND r.data->>'passDate' BETWEEN $2 AND $3`, [ids, from, to]),
     () => db.query(`SELECT DISTINCT ON (employee_id) employee_id,amounts FROM hr_salary_structure
      WHERE employee_id=ANY($1::uuid[]) AND month<=$2 ORDER BY employee_id,month DESC`, [ids, to.slice(0, 7)])
   ]);
