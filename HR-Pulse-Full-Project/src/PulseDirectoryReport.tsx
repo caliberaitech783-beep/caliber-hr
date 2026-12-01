@@ -1,6 +1,7 @@
 import {siteDisplayName} from './siteNames';
 import {useEffect,useState} from 'react';
 import {pulse,downloadBlob} from './api';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 type Person={employeeId:string;name:string;category:string;designation:string;department:string;reportingTo:string;contact:string;email:string;status:string;siteId:string;site:string;region:string};
 type Directory={source:string;fetchedAt:string;sites:{id:string;label:string;region:string}[];rows:Person[]};
 const columns:[keyof Person,string,number][]=[
@@ -22,6 +23,9 @@ export default function PulseDirectoryReport({grant,employeeGroup}:{grant?:strin
  const departments=[...new Set(base.map(row=>row.department).filter(Boolean))].sort();
  const designations=[...new Set(base.filter(row=>!department||row.department===department).map(row=>row.designation).filter(Boolean))].sort();
  const rows=base.filter(row=>(!department||row.department===department)&&(!designation||row.designation===designation)&&(!search||[row.employeeId,row.name,row.designation].some(value=>value.toLowerCase().includes(search.toLowerCase()))));
+ /* One-click heading sorting (owner, 30 Nov 2026, sorting audit); Serial No counts the lines as shown. */
+ const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>row[key as keyof Person]);
+ const position=new Map(rows.map((row,index)=>[row,index]));
  async function exportExcel(){
   setExporting(true);
   setError('');
@@ -83,9 +87,9 @@ export default function PulseDirectoryReport({grant,employeeGroup}:{grant?:strin
     <table className="employee-report-table">
      <thead><tr>
       <th scope="col">Serial No</th>
-      {columns.map(([key,label])=><th key={key} scope="col">{label.toUpperCase()}</th>)}
+      {columns.map(([key,label])=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
      </tr></thead>
-     <tbody>{rows.map((row,index)=><tr key={`${row.siteId}-${row.employeeId}-${index}`}>
+     <tbody>{sorted.map((row,index)=><tr key={`${row.siteId}-${row.employeeId}-${position.get(row)}`}>
       <td>{index+1}</td>
       {columns.map(([key])=><td key={key}>{row[key]}</td>)}
      </tr>)}</tbody>

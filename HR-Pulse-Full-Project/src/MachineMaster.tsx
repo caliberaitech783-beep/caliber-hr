@@ -4,6 +4,7 @@ import {api,type Lookup} from './api';
 import {downloadExcel} from './excelFiles';
 import {ALL_SITES,IP_PATTERN,UNASSIGNED,machinesForSite,siteOptions,type Machine} from './BiometricMachines';
 import MachineDeleteDialog from './MachineDeleteDialog';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Machine master (owner, 23 Nov 2026): one record per biometric machine — site, machine no., name, location, serial no.,
    IP address, make and model. The machine no. is the Device ID set on the machine (Menu › Comm. › Device ID). One machine no. per
@@ -15,6 +16,10 @@ const FIELDS:[keyof Draft,string,string][]=[['machineNo','Machine no.','Device I
 const empty=(siteId=''):Draft=>({siteId,machineNo:'',name:'',location:'',serial:'',ipAddress:'',make:'',model:''});
 const draftOf=(m:Machine):Draft=>({siteId:m.siteId||'',machineNo:m.machineNo||'',name:m.name,location:m.location,serial:m.serial,ipAddress:m.ipAddress||'',make:m.make||'',model:m.model||''});
 const byNo=(a:Machine,b:Machine)=>(a.siteName||'~').localeCompare(b.siteName||'~')||(Number(a.machineNo)||999)-(Number(b.machineNo)||999)||a.serial.localeCompare(b.serial);
+/* One-click heading sorting (owner, 30 Nov 2026, sorting audit); the third click goes back to site and machine no. order.
+   The add / edit form sits above the table, so a line never moves while it is typed in. */
+const SORT_COLUMNS:[string,keyof Machine][]=[['Site','siteName'],['Machine no.','machineNo'],['Machine name','name'],['Machine location','location'],['Serial no.','serial'],['IP address','ipAddress'],['Make','make'],['Model','model']];
+const machineSortValue=(m:Machine,key:string)=>m[key as keyof Machine];
 
 export default function MachineMaster({grant,machines,sites,canManage,onSaved,onError}:Props){
  const [site,setSite]=useState(ALL_SITES),[search,setSearch]=useState('');
@@ -22,6 +27,7 @@ export default function MachineMaster({grant,machines,sites,canManage,onSaved,on
  const options=siteOptions(sites,machines);
  const words=search.trim().toLowerCase();
  const rows=machinesForSite(machines,site).filter(m=>!words||[m.siteName,m.machineNo,m.name,m.location,m.serial,m.ipAddress,m.make,m.model].join(' ').toLowerCase().includes(words)).sort(byNo);
+ const {sorted,sort,onSort}=useTableSort(rows,machineSortValue);
 
  async function save(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!form||busy)return;
@@ -70,10 +76,10 @@ export default function MachineMaster({grant,machines,sites,canManage,onSaved,on
   </form>}
 
   <div className="attendance-table"><table aria-label="Machine master">
-   <thead><tr>{['Site','Machine no.','Machine name','Machine location','Serial no.','IP address','Make','Model',...(canManage?['Action']:[])].map(h=><th key={h}>{h}</th>)}</tr></thead>
+   <thead><tr>{SORT_COLUMNS.map(([h,key])=><SortableHeader key={h} label={h} sortKey={key} sort={sort} onSort={onSort}/>)}{canManage&&<th>Action</th>}</tr></thead>
    <tbody>
     {!rows.length&&<tr><td colSpan={canManage?9:8} className="attendance-empty">{words?'No machine matches the search.':site===ALL_SITES?'No machines yet.':'No machines on this site yet.'}{canManage&&!words?' Click Add machine to add one.':''}</td></tr>}
-    {rows.map(m=><tr key={m.serial}>
+    {sorted.map(m=><tr key={m.serial}>
      <td>{m.siteName||<span className="attendance-unlinked">Not assigned</span>}</td>
      <td>{m.machineNo||<span className="attendance-unlinked">—</span>}</td>
      <td>{m.name||'—'}</td><td>{m.location||'—'}</td>

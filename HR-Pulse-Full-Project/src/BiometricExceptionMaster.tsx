@@ -1,6 +1,7 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {Fingerprint,Plus,RefreshCw,Search} from 'lucide-react';
 import {api} from './api';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './shift-master.css';
 
 /* Biometric Exception Master (owner, 28 Nov 2026): employees taken from Employee Master by Employee ID who are exempt
@@ -10,6 +11,9 @@ type Entry={id:string;employeeId:string;name:string;site:string;department:strin
 type Person={employeeId:string;name:string;site:string;department:string;designation:string;status:string;onList:boolean;driver:boolean};
 const dmy=(value:string)=>/^\d{4}-\d{2}-\d{2}/.test(value||'')?`${value.slice(8,10)}-${value.slice(5,7)}-${value.slice(0,4)}`:'';
 const when=(value:string|null)=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+/* One-click heading sorting (owner, 30 Nov 2026, sorting audit). Sr. No. and Actions stay plain; Sr. No. counts in the order shown. */
+const SORT_COLUMNS:Record<string,keyof Entry>={'Employee ID':'employeeId',Name:'name','Site / office':'site',Designation:'designation','Exempt from':'fromDate','Exempt up to':'toDate',Reason:'reason','Added by':'addedBy'};
+const entrySortValue=(entry:Entry,key:string)=>key==='toDate'?(entry.removedAt?entry.toDate:'On the list'):entry[key as keyof Entry];
 
 export default function BiometricExceptionMaster({grant}:{grant:string}){
  const[entries,setEntries]=useState<Entry[]>([]),[today,setToday]=useState(''),[showRemoved,setShowRemoved]=useState(false);
@@ -53,6 +57,7 @@ export default function BiometricExceptionMaster({grant}:{grant:string}){
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  const active=entries.filter(entry=>!entry.removedAt).length;
+ const{sorted,sort,onSort}=useTableSort(entries,entrySortValue);
  return <section className="shift-master" aria-labelledby="biometric-exception-title">
   <div className="shift-title"><span className="shift-icon"><Fingerprint/></span><div><small>MASTER CONFIGURATION</small><h1 id="biometric-exception-title">Biometric Exception Master</h1>
    <p>Employees on this list do not have to punch. The system marks them present on every working day; holidays, approved leave and OD still show. Everyone else follows the biometric process.</p></div></div>
@@ -63,8 +68,10 @@ export default function BiometricExceptionMaster({grant}:{grant:string}){
   <div className="shift-grid">
    <section className="shift-card"><h2>Exception list</h2>
     <div className="table-scroll" role="region" aria-label="Biometric exception list" tabIndex={0}><table>
-     <thead><tr>{['Sr. No.','Employee ID','Name','Site / office','Designation','Exempt from','Exempt up to','Reason','Added by','Actions'].map(heading=><th key={heading} scope="col">{heading}</th>)}</tr></thead>
-     <tbody>{entries.map((entry,index)=><tr key={entry.id}>
+     <thead><tr>{['Sr. No.','Employee ID','Name','Site / office','Designation','Exempt from','Exempt up to','Reason','Added by','Actions'].map(heading=>SORT_COLUMNS[heading]
+      ?<SortableHeader key={heading} scope="col" label={heading} sortKey={SORT_COLUMNS[heading]} sort={sort} onSort={onSort}/>
+      :<th key={heading} scope="col">{heading}</th>)}</tr></thead>
+     <tbody>{sorted.map((entry,index)=><tr key={entry.id}>
       <td>{index+1}</td><td>{entry.employeeId}</td><td>{entry.name}</td><td>{entry.site}</td><td>{entry.designation}</td>
       <td>{dmy(entry.fromDate)}</td><td>{entry.removedAt?dmy(entry.toDate):'On the list'}</td>
       <td>{entry.reason}{entry.removedAt&&<><br/><small>Removed: {entry.removeReason}</small></>}</td>

@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {api} from './api';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Approval Master › Trial Status bot (owner, 20 Nov 2026): replaces the Employee Addition bot tab.
    Vehicle trial forms go out on @CMLLTrialStatusBot one stage at a time, only to that stage's people for the form's site:
@@ -19,6 +20,16 @@ export function deliveryText(d:Delivery|undefined){
  if(d.state==='FORWARD')return `🔗 Link given to forward · valid till ${when(d.at)}`;
  return '⌛ Forwarded link expired – make a new one';
 }
+/** What a person's line shows in one column of a bot's link list, for one-click heading sorting (owner, 30 Nov 2026,
+ * sorting audit): joined people's "—" cells stay at the bottom both ways. */
+export function botLinkValue(p:{actor:string;name?:string;roles:string[];connected:boolean;via:string;status?:string;delivery?:Delivery},key:string,sent:boolean):unknown{
+ if(key==='login')return p.actor;
+ if(key==='name')return p.name||'';
+ if(key==='step')return p.roles.join(' ');
+ if(key==='bot')return p.connected;
+ if(key==='reach')return sent?p.status||'':p.connected?'':botName(p.via)||'No HR bot';
+ return sent||p.connected?'':deliveryText(p.delivery);
+}
 
 export default function TrialStatusBotLinks({grant}:{grant:string}){
  const[data,setData]=useState<Roster|null>(null),[sent,setSent]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[confirming,setConfirming]=useState(false);
@@ -34,6 +45,7 @@ export default function TrialStatusBotLinks({grant}:{grant:string}){
   catch(e){setError((e as Error).message);}finally{setMaking('');}}
  const people=data?.people||[],waiting=people.filter(p=>!p.connected),reachable=waiting.filter(p=>p.via);
  const shown=stage==='All'?people:people.filter(p=>p.roles.some(role=>role.startsWith(stage+' ·')));
+ const {sorted,sort,onSort}=useTableSort(shown,(p,key)=>botLinkValue(p,key,sent));
  const linkCell=(p:Person)=>{
   if(sent)return <>{p.status}{p.url&&<> <input readOnly aria-label={`Connect link for ${p.actor}`} value={p.url} onFocus={e=>e.currentTarget.select()} style={{width:'14em'}}/></>}</>;
   if(p.connected)return '—';
@@ -54,8 +66,8 @@ export default function TrialStatusBotLinks({grant}:{grant:string}){
    :<button className="primary" disabled={busy||data.configured===false} onClick={()=>setConfirming(true)}>Send connect links ({waiting.length})</button>)}
   {data&&!waiting.length&&<p>Everyone on the trial routes is connected.</p>}
   {data&&<div className="module-tabs" aria-label="Show step">{['All',...TRIAL_ROUTE].map(name=><button key={name} type="button" className={stage===name?'selected':''} aria-pressed={stage===name} onClick={()=>setStage(name)}>{name}</button>)}</div>}
-  {data&&<div className="table-scroll" role="region" aria-label="People on the vehicle trial routes" tabIndex={0}><table><thead><tr><th scope="col">Pulse login</th><th scope="col">Step · site</th><th scope="col">Trial Status bot</th><th scope="col">{sent?'Result':'Can reach on'}</th>{!sent&&<th scope="col">Link delivery</th>}</tr></thead>
-   <tbody>{shown.map(p=><tr key={p.actor}><td>{p.actor}</td><td>{p.roles.map(role=><div key={role}>{role}</div>)}</td><td>{p.connected?'✅ Connected':'Not yet'}</td>
+  {data&&<div className="table-scroll" role="region" aria-label="People on the vehicle trial routes" tabIndex={0}><table><thead><tr><SortableHeader scope="col" label="Pulse login" sortKey="login" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Step · site" sortKey="step" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Trial Status bot" sortKey="bot" sort={sort} onSort={onSort}/><SortableHeader scope="col" label={sent?'Result':'Can reach on'} sortKey="reach" sort={sort} onSort={onSort}/>{!sent&&<SortableHeader scope="col" label="Link delivery" sortKey="delivery" sort={sort} onSort={onSort}/>}</tr></thead>
+   <tbody>{sorted.map(p=><tr key={p.actor}><td>{p.actor}</td><td>{p.roles.map(role=><div key={role}>{role}</div>)}</td><td>{p.connected?'✅ Connected':'Not yet'}</td>
     {sent?<td>{linkCell(p)}</td>:<><td>{p.connected?'—':botName(p.via)||'No HR bot'}</td><td>{linkCell(p)}</td></>}</tr>)}</tbody></table></div>}
  </section>;
 }

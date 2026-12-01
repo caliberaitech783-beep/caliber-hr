@@ -4,8 +4,9 @@ import {useState} from 'react';
 import {Eye,IndianRupee,Lock,X} from 'lucide-react';
 import './shift-master.css';
 import './salary-scheme-master.css';
-import {CFG,DEFAULT_MESS_SITES,MESS_PLANS,SCH,SKILL_CATEGORIES} from './salaryCalc';
+import {CFG,DEFAULT_MESS_SITES,MESS_PLANS,SCH,SKILL_CATEGORIES,type MessRule,type MessSite} from './salaryCalc';
 import UpdateSalaryScheme from './UpdateSalaryScheme';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Read-only view of the salary masters. Values are fixed in salaryCalc.ts (from Salary_Scheme_Master.xlsx
    and MESS_DEDUCTION_SITE_WISE.xlsx) and cannot be changed from the app. */
@@ -19,6 +20,25 @@ const pct=(n:number)=>(n*100).toLocaleString('en-IN')+'%';
 const wageRows=()=>SKILL_CATEGORIES.map(c=>({code:c.label.split(' – ')[0],category:c.label.split(' – ')[1],rate:c.value}));
 const slabRows=()=>CFG.slabs.map((s,i)=>({from:s[0],to:CFG.slabs[i+1]?.[0]??null,rate:s[1]}));
 const MONTHS=Array.from({length:12},(_,i)=>{const[y,mo]=FY_START.split('-').map(Number);const d=new Date(y,mo-1+i,1);return {label:d.toLocaleString('en-IN',{month:'short',year:'numeric'}),days:new Date(d.getFullYear(),d.getMonth()+1,0).getDate()};});
+/* Site-wise mess master: one click on a heading sorts it (owner, 30 Nov 2026, sorting audit). A site's lines that stay
+   together after the sort share one Site / Company cell; a rule column can split a site, and each part then shows its
+   site. A site without rules (mess plan, no deduction) has no rule value and stays last on a rule column. The rate slab,
+   wage, month and rule tables keep their fixed order. */
+type MessLine={S:MessSite;r:MessRule|null;key:string};
+const MESS_LINES:MessLine[]=DEFAULT_MESS_SITES.flatMap<MessLine>(S=>S.plans||!S.rules.length?[{S,r:null,key:S.site}]:S.rules.map((r,ri)=>({S,r,key:S.site+ri})));
+const MESS_COLUMNS=[['Site','site'],['Company','company'],['Category','category'],['Duty / rate type','duty'],['Deduction','rate'],['Food','food'],['Remark','remark']] as const;
+const messCategory=(r:MessRule)=>r.category==='Camp'?'Camp (Non-local)':'Non-Camp (Local)',messDuty=(r:MessRule)=>r.duty==='HPC'?'HPC Rate (8 hrs duty)':'Fixed Rate (12 hrs duty)';
+const messValue=({S,r}:MessLine,key:string)=>key==='site'?siteDisplayName(S.site):key==='company'?S.company:!r?'':key==='category'?messCategory(r):key==='duty'?messDuty(r):key==='rate'?r.rate||'':key==='food'?r.food:r.remark;
+function MessSiteTable(){
+ const{sorted,sort,onSort}=useTableSort(MESS_LINES,messValue);
+ return <div className="shift-table-wrap"><table><thead><tr>{MESS_COLUMNS.map(([label,key])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={onSort}/>)}</tr></thead><tbody>
+  {sorted.map((line,i)=>{const {S,r}=line,first=i===0||sorted[i-1].S!==S;let rows=1;if(first)while(sorted[i+rows]?.S===S)rows++;
+   const head=first&&<><td rowSpan={rows}><b>{siteDisplayName(S.site)}</b></td><td rowSpan={rows}>{S.company}</td></>;
+   if(S.plans)return <tr key={line.key} className="salary-site-first">{head}<td colSpan={5}><b>Mess plan – worker chooses:</b> {MESS_PLANS.filter(p=>p.t!=='none').map(p=>p.label).join(', ')}<small>Applies to HPC and Non-HPC, Camp and Non-Camp. Per day = rate × paid days · Per month = fixed amount.</small></td></tr>;
+   if(!r)return <tr key={line.key} className="salary-site-first">{head}<td colSpan={5}>No deduction</td></tr>;
+   return <tr key={line.key} className={first?'salary-site-first':''}>{head}<td>{messCategory(r)}</td><td>{messDuty(r)}</td><td>{r.rate?`₹${r.rate} per ${r.per}`:'No deduction'}</td><td>{r.food}</td><td>{r.remark}</td></tr>;})}
+ </tbody></table></div>;
+}
 const V=({label,value,note}:{label:string;value:string;note?:string})=><div className="salary-kv"><span>{label}</span><b>{value}</b>{note&&<small>{note}</small>}</div>;
 
 export default function SalarySchemeMaster({actor='',canApprove=false}:{actor?:string;canApprove?:boolean}){
@@ -89,12 +109,7 @@ export default function SalarySchemeMaster({actor='',canApprove=false}:{actor?:s
    </div>
   </div>}
 
-  {(tab==='HPC Salary'||tab==='Non-HPC Salary')&&<div className="shift-card salary-sites"><h2>3. Site-wise mess deduction master</h2><div className="shift-table-wrap"><table><thead><tr><th>Site</th><th>Company</th><th>Category</th><th>Duty / rate type</th><th>Deduction</th><th>Food</th><th>Remark</th></tr></thead><tbody>
-   {DEFAULT_MESS_SITES.map(S=>{const rows=S.plans?1:Math.max(S.rules.length,1),head=<><td rowSpan={rows}><b>{siteDisplayName(S.site)}</b></td><td rowSpan={rows}>{S.company}</td></>;
-    if(S.plans)return <tr key={S.site} className="salary-site-first">{head}<td colSpan={5}><b>Mess plan – worker chooses:</b> {MESS_PLANS.filter(p=>p.t!=='none').map(p=>p.label).join(', ')}<small>Applies to HPC and Non-HPC, Camp and Non-Camp. Per day = rate × paid days · Per month = fixed amount.</small></td></tr>;
-    if(!S.rules.length)return <tr key={S.site} className="salary-site-first">{head}<td colSpan={5}>No deduction</td></tr>;
-    return S.rules.map((r,ri)=><tr key={S.site+ri} className={ri===0?'salary-site-first':''}>{ri===0&&head}<td>{r.category==='Camp'?'Camp (Non-local)':'Non-Camp (Local)'}</td><td>{r.duty==='HPC'?'HPC Rate (8 hrs duty)':'Fixed Rate (12 hrs duty)'}</td><td>{r.rate?`₹${r.rate} per ${r.per}`:'No deduction'}</td><td>{r.food}</td><td>{r.remark}</td></tr>);})}
-  </tbody></table></div><p className="shift-footnote">From MESS_DEDUCTION_SITE_WISE. At Sasti OB the ₹100 / ₹70 Fixed-rate rows are individually approved rates offered as "Special Approval (food)" on the joining form. Mess does not apply to Standard schemes.</p></div>}
+  {(tab==='HPC Salary'||tab==='Non-HPC Salary')&&<div className="shift-card salary-sites"><h2>3. Site-wise mess deduction master</h2><MessSiteTable/><p className="shift-footnote">From MESS_DEDUCTION_SITE_WISE. At Sasti OB the ₹100 / ₹70 Fixed-rate rows are individually approved rates offered as "Special Approval (food)" on the joining form. Mess does not apply to Standard schemes.</p></div>}
 
   {tab==='Standard Salary'&&<>
    <div className="module-tabs salary-subtabs" aria-label="Standard salary schemes">{SCHEMES.map((s,i)=><button type="button" key={s.name} className={scheme===i?'selected':''} aria-pressed={scheme===i} onClick={()=>setScheme(i)}>{s.name}</button>)}</div>

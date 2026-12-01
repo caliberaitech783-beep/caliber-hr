@@ -6,6 +6,7 @@ import {downloadExcel} from './excelFiles';
 import {mapMisAttendance, retiredCorrection, type AttendanceRow} from './misAttendanceModel';
 import MisAttendanceChange, {type ChangeTarget} from './MisAttendanceChange';
 import {DEFAULT_POLICY, type AttendancePolicy} from '../server/attendance-policy.mjs';
+import {SortableHeader, useTableSort} from './sorting/SortableHeader';
 import './mis-attendance.css';
 
 
@@ -13,6 +14,14 @@ const startOfRecords = '2026-11-01';
 const dateInIndia = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const displayDate = (date: string) => date.split('-').reverse().join('-');
 const columns = ['Date', 'Employee', 'Type', 'Equipment / vehicle', 'Time', 'Output', 'Hours', 'Status', 'Verification', 'OT'];
+/* One-click heading sorting (owner, 30 Nov 2026, sorting audit). The page holds every duty of the dates chosen, so a
+   sort covers all of them before they are split into pages of 100. Time sorts by the start of the duty; Action stays plain. */
+const sortKeys: Record<string, string> = {'Date': 'date', 'Employee': 'employee', 'Type': 'type', 'Equipment / vehicle': 'equipment', 'Time': 'time', 'Output': 'output',
+  'Hours': 'hours', 'Status': 'status', 'Verification': 'verification', 'OT': 'ot'};
+const dutySortValue = (row: AttendanceRow, key: string) =>
+  key === 'date' ? row.date : key === 'employee' ? row.employeeName : key === 'type' ? row.sources.join(', ') : key === 'equipment' ? row.equipment.join(', ') :
+  key === 'time' ? row.window?.start.slice(-5) : key === 'output' ? row.output : key === 'hours' ? (row.window ? (row.window.endMs - row.window.startMs) / 3_600_000 : null) :
+  key === 'status' ? row.status : key === 'verification' ? row.verification : row.otHours;
 const refreshMs = 30_000;
 export const busyRetryMs = 10_000;
 export const isMisBusy = (message: string) => /^MIS is busy\b|attendance feed is temporarily unavailable/i.test(message);
@@ -109,6 +118,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
     (!needle || [row.employeeName, row.employeeId, row.caliberCode].some(text => text?.toLowerCase().includes(needle))));
   const pending = filtered.filter(row => !row.verified).length;
   const rows = pendingOnly ? filtered.filter(row => !row.verified) : filtered;
+  const {sorted, sort, onSort} = useTableSort(rows, dutySortValue);
   const ot = rows.reduce((hours, row) => hours + (row.otHours ?? 0), 0);
   const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
   const activePage = Math.min(page, lastPage);
@@ -191,9 +201,9 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
       </div>
       <div className="trip-attendance-table" role="region" aria-label="Trip Cards and Logbook attendance table" tabIndex={0}>
         <table>
-          <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}{current?.canEdit && <th scope="col">Action</th>}</tr></thead>
+          <thead><tr>{columns.map(column => <SortableHeader key={column} scope="col" label={column} sortKey={sortKeys[column]} sort={sort} onSort={sortKey => {onSort(sortKey); setPage(0);}}/>)}{current?.canEdit && <th scope="col">Action</th>}</tr></thead>
           <tbody>
-            {rows.slice(pageStart, pageStart + pageSize).map(row => <Fragment key={row.id}><tr>
+            {sorted.slice(pageStart, pageStart + pageSize).map(row => <Fragment key={row.id}><tr>
               <td>{displayDate(row.date)}<small>{row.site} · {row.shift}</small></td>
               <td><strong>{row.employeeName}</strong><small>{[row.employeeId, row.designation].filter(Boolean).join(' · ')}</small></td>
               <td><div className="trip-attendance-sources">{row.sources.map(type => <span key={type} className="trip-attendance-tag">{type}</span>)}</div></td>

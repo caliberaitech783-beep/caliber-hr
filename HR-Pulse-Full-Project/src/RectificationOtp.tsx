@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {CheckCheck,KeyRound,Lock,RefreshCw,Send,X} from 'lucide-react';
 import {api} from './api';
 import type {RectData,RectDay,RectPerson} from './Rectification';
+import {nextSort,NO_SORT,SortableHeader,sortRows,type SortState} from './sorting/SortableHeader';
 
 /* Rectification › Edit is locked (owner, 29 Nov 2026). The site's Office HR picks the changes by criteria, chooses the
    Directors, and one OTP request goes on CMLLHRBOT with every employee ID, name, date and remark. Entering the OTP applies
@@ -32,6 +33,10 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
  const [from,setFrom]=useState(data.from),[to,setTo]=useState(data.to),[designation,setDesignation]=useState(''),[gap,setGap]=useState(''),[change,setChange]=useState('P'),[lock,setLock]=useState('open'),[search,setSearch]=useState('');
  const [picked,setPicked]=useState<Map<string,Choice>>(new Map()),[common,setCommon]=useState(''),[directors,setDirectors]=useState<Set<string>>(()=>new Set((approval?.directors||[]).map(d=>d.username)));
  const [pending,setPending]=useState(approval?.pending||null),[otp,setOtp]=useState(''),[busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[prepared,setPrepared]=useState('');
+ /* One-click heading sorting (owner, 30 Nov 2026, sorting audit): display only. The order is taken when a heading is
+    clicked, so a line being ticked or given a remark never jumps; lines that come later go at the bottom. What is ticked
+    and sent with the OTP is each line's own key, never its place in the list. */
+ const [sort,setSort]=useState<SortState>(NO_SORT),[order,setOrder]=useState<string[]>([]);
  const section=useRef<HTMLElement>(null),seenSaveAll=useRef(0),seenView=useRef(view?.key);
  const viewRef=useRef(view);viewRef.current=view;
  // A new Show filter or search: the change type follows it, and a selection outside it is dropped, so what is ticked is what is shown.
@@ -58,6 +63,12 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
  const remarkOf=(r:Row)=>(picked.get(r.key)?.remark||'').trim()||common.trim();
  const toggle=(r:Row,on:boolean)=>setPicked(old=>{const next=new Map(old);if(on)next.set(r.key,next.get(r.key)||{remark:''});else next.delete(r.key);return next;});
  const clear=()=>{setProblem('');setPrepared('');};
+ const sortValue=(r:Row,key:string)=>key==='code'?r.p.code:key==='name'?r.p.name:key==='designation'?r.p.designation:key==='date'?r.d.date:key==='bio'?(r.d.kind==='corrected'?'P*':r.d.bio)
+  :key==='change'?(r.to==='P'?`${r.d.bio} → P`:`P* → ${r.d.bio}`):r.to==='P'?(picked.get(r.key)?.remark??(r.d.kind==='corrected'?r.d.remark:'')):'Correction taken back';
+ const onSort=(key:string)=>{const next=nextSort(sort,key);setSort(next);setOrder(next.key?sortRows(rows,next,sortValue).map(r=>r.key):[]);};
+ const place=new Map(order.map((key,i)=>[key,i])),at=(r:Row)=>place.get(r.key)??order.length;
+ const listed=order.length?[...matching].sort((a,b)=>at(a)-at(b)):matching;
+ const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
 
  async function request(){
   clear();
@@ -105,8 +116,8 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
   </div>
   <label className="rect-otp-common">Common remark for selected<input aria-label="Common remark" maxLength={200} value={common} placeholder="Punch missed, present per site register" onChange={e=>setCommon(e.target.value)}/></label>
   <div className="attendance-table"><table className="rect-table" aria-label="Changes for Directors' OTP">
-   <thead><tr><th><span className="sr-only">Select</span></th><th>Employee ID</th><th>Name</th><th>Designation</th><th>Date</th><th>Bio</th><th>Change</th><th>Remark</th></tr></thead>
-   <tbody>{matching.length?matching.slice(0,300).map(r=>{const on=picked.has(r.key);return <tr key={r.key} className={on?'rect-otp-on':undefined}>
+   <thead><tr><th><span className="sr-only">Select</span></th>{head('Employee ID','code')}{head('Name','name')}{head('Designation','designation')}{head('Date','date')}{head('Bio','bio')}{head('Change','change')}{head('Remark','remark')}</tr></thead>
+   <tbody>{matching.length?listed.slice(0,300).map(r=>{const on=picked.has(r.key);return <tr key={r.key} className={on?'rect-otp-on':undefined}>
     <td><input type="checkbox" aria-label={`Select ${r.p.name} ${show(r.d.date)}`} checked={on} onChange={e=>toggle(r,e.target.checked)}/></td>
     <td>{r.p.code}</td><td>{r.p.name}</td><td>{r.p.designation||'—'}</td>
     <td>{show(r.d.date)}{r.d.locked&&<span className="rect-locked" title="Locked day"><Lock/>Locked</span>}</td>
