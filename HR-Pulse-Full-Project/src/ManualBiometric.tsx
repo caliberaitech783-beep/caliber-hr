@@ -6,6 +6,7 @@ import {batches,clockWarnings,readDatFile,type DatFile} from './datFile';
 import {downloadExcel} from './excelFiles';
 import './manual-biometric.css';
 import ImportPreview from './smartPrint/ImportPreview';
+import EmployeeAttendanceCard from './EmployeeAttendanceCard';
 
 /* Attendance Management › Biometric Attendance › Manual Biometric (owner, 28 Nov 2026).
    HR imports each machine's USB .DAT file (one machine at a time), checks it before anything is saved, and sees the
@@ -260,6 +261,9 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  const [open,setOpen]=useState<{person:string;date:string}|null>(null),[times,setTimes]=useState(true),[exporting,setExporting]=useState(false);
  const [locks,setLocks]=useState<DatLock[]>([]),[action,setAction]=useState<'lock'|'unlock'|'delete'|''>(''),[message,setMessage]=useState('');
  const [drill,setDrill]=useState<{key:string;date:string}|null>(null);
+ // Employee attendance card (owner, 1 Dec 2026): a click on a name opens the person's months since 1 Nov and the rating.
+ const [card,setCard]=useState<{biometricId:string;name:string}|null>(null);
+ const nameButton=(person:DatPerson)=>person.noPunch?<strong>{person.name}</strong>:<button type="button" className="link-button dat-person-link" title="Open month-wise attendance and rating" onClick={()=>{setTip(null);setCard({biometricId:person.biometricId,name:person.name});}}><strong>{person.name}</strong></button>;
  const [tip,setTip]=useState<{person:string;day:DatDay;wh:number|null;anchor:DOMRect;box:HTMLElement}|null>(null),tipOpen=Boolean(tip);
  useEffect(()=>{
   if(!tipOpen)return;
@@ -352,14 +356,14 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    <div className="dat-key dat-key-drill" aria-label="Attendance result drill-down">{STATUS_KEY.map(([code,label,cls])=><button type="button" key={cls} aria-pressed={drill?.key===cls} onClick={()=>pickDrill(cls)}><b className={'dat-code '+cls}>{code}</b><span>{label}</span><strong>{n(statusCount(cls))}</strong><small>Drill down →</small></button>)}</div>
    {drill&&<section className="dat-drill" aria-label="Date-wise employee drill-down"><div className="dat-detail-head"><h3>{STATUS_KEY.find(item=>item[2]===drill.key)?.[1]} · {n(drillAll.length)} employee-date record{drillAll.length===1?'':'s'}</h3><button type="button" aria-label="Close drill-down" onClick={()=>setDrill(null)}><X/></button></div>
     <label>Date<select aria-label="Drill-down date" value={drill.date} onChange={event=>setDrill({...drill,date:event.target.value})}>{drillDates.map(item=><option key={item.date} value={item.date}>{show(item.date)} · {item.count} employee{item.count===1?'':'s'}</option>)}</select></label>
-    <div className="attendance-table"><table aria-label="Exact employees by date"><thead><tr><th>Sr.</th><th>Date</th><th>Employee ID</th><th>Name</th><th>Department</th><th>Designation</th><th>Machine user ID</th><th>Status</th><th>In</th><th>Out</th><th>Hours</th><th>Exact detail</th></tr></thead><tbody>{drillRows.map(({person,day},index)=>{const [inn,out]=dayTimes(day);return <tr key={person.biometricId+day.date}><td>{index+1}</td><td>{show(day.date)}<small className="register-sub">{WEEKDAY[new Date(day.date+'T00:00:00Z').getUTCDay()]}</small></td><td>{person.code}</td><td><strong>{person.name}</strong></td><td>{person.department||'—'}</td><td>{person.designation||'—'}</td><td>{person.biometricId}</td><td><b className={dayClass(day)}>{dayCode(day)}</b></td><td>{inn||'—'}</td><td>{out||'—'}</td><td>{day.minutes?hm(day.minutes):'—'}</td><td className="dat-drill-detail">{day.calc.join(' · ')||'—'}</td></tr>;})}</tbody></table></div></section>}
+    <div className="attendance-table"><table aria-label="Exact employees by date"><thead><tr><th>Sr.</th><th>Date</th><th>Employee ID</th><th>Name</th><th>Department</th><th>Designation</th><th>Machine user ID</th><th>Status</th><th>In</th><th>Out</th><th>Hours</th><th>Exact detail</th></tr></thead><tbody>{drillRows.map(({person,day},index)=>{const [inn,out]=dayTimes(day);return <tr key={person.biometricId+day.date}><td>{index+1}</td><td>{show(day.date)}<small className="register-sub">{WEEKDAY[new Date(day.date+'T00:00:00Z').getUTCDay()]}</small></td><td>{person.code}</td><td>{nameButton(person)}</td><td>{person.department||'—'}</td><td>{person.designation||'—'}</td><td>{person.biometricId}</td><td><b className={dayClass(day)}>{dayCode(day)}</b></td><td>{inn||'—'}</td><td>{out||'—'}</td><td>{day.minutes?hm(day.minutes):'—'}</td><td className="dat-drill-detail">{day.calc.join(' · ')||'—'}</td></tr>;})}</tbody></table></div></section>}
    <p className="roster-saved" role="status">{n(data.people.length)} employee{data.people.length===1?'':'s'}{otherStaff?' (drivers and operators not included)':<> · {n(data.unknown.length)} unknown ID{data.unknown.length===1?'':'s'}</>} · machines: {data.machines.map(m=>`${m.machineNo}${m.name?' '+m.name:''} (${m.days.length} of ${data.dates.length} days with punches)`).join(', ')||'none imported'}. Press a day for its calculation and original punches.</p>
    <div className="attendance-table"><table className="register-grid dat-grid" aria-label={otherStaff?'Other Staff attendance':'Manual Biometric attendance'}>
     <thead><tr><th className="dat-fixed">Sr.</th><th className="dat-fixed">Employee ID</th><th className="dat-fixed dat-name">Name</th><th>WH</th>
      {data.dates.map(d=><th key={d} className={WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]==='Su'?'roster-sunday':undefined}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}
      <th>P</th><th>P short</th><th>HD</th><th>A</th><th>MP</th><th>DO</th><th>HM</th><th>Hours</th></tr></thead>
     <tbody>{people.length?people.map((p,i)=><Fragment key={p.biometricId}><tr>
-     <td className="dat-fixed">{i+1}</td><td className="dat-fixed">{p.code}<small className="register-sub">{p.noPunch?'Exception list, no punch':'ID '+p.biometricId}</small></td><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.designation,p.department].filter(Boolean).join(' · ')}</small></td>
+     <td className="dat-fixed">{i+1}</td><td className="dat-fixed">{p.code}<small className="register-sub">{p.noPunch?'Exception list, no punch':'ID '+p.biometricId}</small></td><td className="dat-fixed dat-name">{nameButton(p)}<small className="register-sub">{[p.designation,p.department].filter(Boolean).join(' · ')}</small></td>
      <td>{p.workingHours??<span className="dat-warn">Blank</span>}</td>
      {p.days.map(d=>{const [inn,out]=boxLines(d),on=open?.person===p.biometricId&&open.date===d.date,timed=times&&(d.duties.length>0||d.status==='MP');
       const showTip=(e:{currentTarget:HTMLElement})=>setTip({person:p.biometricId,day:d,wh:p.workingHours,anchor:e.currentTarget.getBoundingClientRect(),box:e.currentTarget}),hideTip=()=>setTip(null);return <td key={d.date} className="dat-day">
@@ -374,6 +378,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
     </Fragment>):<tr><td colSpan={data.dates.length+12} className="attendance-empty">{data.people.length?'No employee matches the search.':`No punch of an Employee Master employee imported for ${site} in these dates.`}</td></tr>}</tbody>
    </table></div>
    {tip&&<DayCard day={tip.day} wh={tip.wh} anchor={tip.anchor}/>}
+   {card&&<EmployeeAttendanceCard grant={grant} site={site} biometricId={card.biometricId} name={card.name} onClose={()=>setCard(null)}/>}
    {data.unknown.length>0&&<div className="dat-card dat-unknown" aria-label="Unknown IDs">
     <div className="dat-unknown-head"><h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
      <button type="button" aria-label="Download Unknown IDs as Excel" disabled={exporting} onClick={()=>void exportUnknownExcel()}><Download/>{exporting?'Preparing…':'Download as Excel'}</button></div>
