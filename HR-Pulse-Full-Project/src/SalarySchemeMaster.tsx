@@ -4,7 +4,7 @@ import {Eye,IndianRupee,Lock,X} from 'lucide-react';
 import './shift-master.css';
 import './salary-scheme-master.css';
 import {CFG,SCH,SKILL_CATEGORIES} from './salaryCalc';
-import {MessSiteTable,MESS_FOOTNOTE} from './MessMaster';
+import {MessSiteSmartPrint,MESS_FOOTNOTE} from './MessMaster';
 import UpdateSalaryScheme from './UpdateSalaryScheme';
 
 /* Read-only view of the salary masters. Values are fixed in salaryCalc.ts (from Salary_Scheme_Master.xlsx
@@ -89,7 +89,7 @@ export default function SalarySchemeMaster({actor='',canApprove=false}:{actor?:s
    </div>
   </div>}
 
-  {(tab==='HPC Salary'||tab==='Non-HPC Salary')&&<div className="shift-card salary-sites"><h2>3. Site-wise mess deduction master</h2><MessSiteTable/><p className="shift-footnote">{MESS_FOOTNOTE}</p></div>}
+  {(tab==='HPC Salary'||tab==='Non-HPC Salary')&&<div className="shift-card salary-sites"><h2>3. Site-wise mess deduction master</h2><MessSiteSmartPrint title="Salary Scheme – site-wise mess deduction" subtitle="Payroll Management › Salary Scheme"/><p className="shift-footnote">{MESS_FOOTNOTE}</p></div>}
 
   {tab==='Standard Salary'&&<>
    <div className="module-tabs salary-subtabs" aria-label="Standard salary schemes">{SCHEMES.map((s,i)=><button type="button" key={s.name} className={scheme===i?'selected':''} aria-pressed={scheme===i} onClick={()=>setScheme(i)}>{s.name}</button>)}</div>

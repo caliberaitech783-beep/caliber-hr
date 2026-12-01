@@ -117,6 +117,18 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
         return send(200,await service.misSalaryDetails(req.headers['x-mis-sync-key']));
       }
+      // Loan and advance deductions in Pulse-II's Salary Processing (mis-loan-dues.mjs; owner, 1 Dec 2026): its own key.
+      // GET loan-dues reads the month's dues; POST loan-recoveries records what an approved salary deducted, or takes it back.
+      if(path==='/api/integrations/mis/loan-dues'){
+        if(!service?.misLoanDues)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misLoanDues(req.headers['x-mis-sync-key'],{month:url.searchParams.get('month')}));
+      }
+      if(path==='/api/integrations/mis/loan-recoveries'){
+        if(!service?.misLoanRecoveries)throw problem('Service unavailable',503);
+        if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
+        return send(200,await service.misLoanRecoveries(req.headers['x-mis-sync-key'],await body(req,1_000_000)));
+      }
       // Leave and OD approved in HR Pulse, for Pulse-II's Final Attendance Roster (mis-leave-od.mjs; owner, 1 Dec 2026): its own key, read only.
       if(path==='/api/integrations/mis/leave-od'){
         if(!service?.misLeaveOd)throw problem('Service unavailable',503);
