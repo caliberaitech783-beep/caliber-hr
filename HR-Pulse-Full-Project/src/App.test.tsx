@@ -281,14 +281,18 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
  });
 
 it('restores a saved session with one authenticated configuration request',async()=>{
+ /* This test's own sign-in, and only the requests made with it are counted: a request an earlier test of this file
+    started can finish late on a slow machine and reach this fetch mock with that test's grant (the website deploy of
+    1 Dec 2026, #264, failed on "called 2 times" while every local run passed). */
+ const grant='s'.repeat(43);
  const profile={name:'Saved user',actor:'test',permissions:{application:'HR',hrDesktopAccess:[]}};
- sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
- const request=vi.fn(async()=>Response.json({profile,modules:{}}));
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant,profile}));
+ const request=vi.fn(async(_url:string,_options?:RequestInit)=>Response.json({profile,modules:{}}));
  vi.stubGlobal('fetch',request);
  render(<App/>,{reactStrictMode:true});
  await screen.findByText('No HR menus are assigned. Contact your Pulse administrator.');
- expect(request).toHaveBeenCalledTimes(1);
- expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/api\/config$/),expect.anything());
+ const ours=request.mock.calls.filter(([,options])=>new Headers(options?.headers).get('Authorization')===`Bearer ${grant}`);
+ expect(ours.map(([url])=>url)).toEqual([expect.stringMatching(/\/api\/config$/)]);
 });
 
 it('keeps the saved session and automatically retries configuration during a temporary API outage',async()=>{
