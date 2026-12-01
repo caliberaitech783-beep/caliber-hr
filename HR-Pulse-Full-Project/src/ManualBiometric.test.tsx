@@ -78,6 +78,10 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(within(check).getByText('Working hours blank in Employee Master')).toBeTruthy();
  expect(calls.some(c=>c.url.endsWith('dat/import'))).toBe(false);
  fireEvent.click(within(check).getByRole('button',{name:'Import 2,001 punches'}));
+ // Import with filter: every machine user ID is ticked; nothing is sent until Import.
+ const preview=await screen.findByRole('dialog',{name:'Import with filter: Machine no. 3 · Majri OC'});
+ expect(calls.some(c=>c.url.endsWith('dat/import'))).toBe(false);
+ fireEvent.click(within(preview).getByRole('button',{name:'Import 50 machine user IDs'}));
  await screen.findByText(/Imported 3_attlog.dat/);
  const imports=calls.filter(c=>c.url.endsWith('dat/import'));
  expect(imports.map(c=>[(c.body!.rows as unknown[]).length,c.body!.importId,c.body!.final])).toEqual([[2000,null,false],[1,'7',true]]);
@@ -151,6 +155,24 @@ it('locks, unlocks and deletes the selected manual attendance dates with explici
  expect(calls.filter(call=>call.url.endsWith('dat/lock')).map(call=>call.body)).toEqual(register.dates.map(day=>({site:'Majri OC',days:[day]})));
  expect(calls.find(call=>call.url.endsWith('dat/unlock'))?.body).toMatchObject({site:'Majri OC',days:register.dates});
  expect(calls.find(call=>call.url.endsWith('dat/delete-all'))?.body).toMatchObject({site:'Majri OC',days:register.dates,confirmation:'DELETE ALL'});
+});
+
+it('imports only the machine user IDs chosen in the filter, each with every punch of theirs',async()=>{
+ const calls=server();
+ render(<ManualBiometric grant={grant}/>);
+ await chooseSite();
+ fireEvent.change(screen.getByLabelText('.DAT file'),{target:{files:[datFile()]}});
+ await screen.findByLabelText('File read');
+ fireEvent.click(screen.getByRole('button',{name:/Check file/}));
+ fireEvent.click(await screen.findByRole('button',{name:'Import 2,001 punches'}));
+ const preview=await screen.findByRole('dialog',{name:/Import with filter/});
+ fireEvent.change(within(preview).getByRole('searchbox'),{target:{value:'P 1003'}});
+ expect(within(preview).getByText(/1 to import · 1 of 50 shown/)).toBeTruthy();
+ fireEvent.click(within(preview).getByRole('button',{name:'Import 1 machine user ID'}));
+ expect(await screen.findByText(/49 machine user IDs were left out by the filters/)).toBeTruthy();
+ const rows=calls.filter(c=>c.url.endsWith('dat/import')).flatMap(c=>c.body!.rows as {biometricId:string}[]);
+ expect(rows.length).toBe(lines.filter(line=>line.startsWith('  1003	')).length);
+ expect(new Set(rows.map(row=>row.biometricId))).toEqual(new Set(['1003']));
 });
 
 it('warns when the file name names another machine, and holds the import until the machine clock is confirmed',async()=>{

@@ -5,6 +5,7 @@ import {api,type Lookup} from './api';
 import {batches,clockWarnings,readDatFile,type DatFile} from './datFile';
 import {downloadExcel} from './excelFiles';
 import './manual-biometric.css';
+import ImportPreview from './smartPrint/ImportPreview';
 
 /* Attendance Management › Biometric Attendance › Manual Biometric (owner, 28 Nov 2026).
    HR imports each machine's USB .DAT file (one machine at a time), checks it before anything is saved, and sees the
@@ -128,6 +129,7 @@ export default function ManualBiometric({grant,otherStaff=false}:{grant:string;o
  </section>;
 }
 
+const PERSON_COLUMNS=[['biometricId','Machine user ID'],['employeeCode','Employee ID'],['name','Name'],['designation','Designation'],['department','Department'],['found','Employee Master'],['punches','Punches'],['in','In'],['out','Out'],['first','First date'],['last','Last date']].map(([key,label])=>({key,label}));
 /** Import .DAT: choose the machine and the file, check it, then import. */
 export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(from:string,to:string)=>void}){
  const today=india();
@@ -136,12 +138,16 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
  const [check,setCheck]=useState<DatCheck|null>(null),[busy,setBusy]=useState(''),[problem,setProblem]=useState('');
  const [progress,setProgress]=useState<{sent:number;added:number;total:number}|null>(null),[done,setDone]=useState<{received:number;added:number}|null>(null);
  const [showIds,setShowIds]=useState(false),[showSkipped,setShowSkipped]=useState(false),[clockChecked,setClockChecked]=useState(false);
+ /* Import with filter (owner, 1 Dec 2026: "add import with filter to the DAT attendance files too"). The unit is the machine
+    user ID: a person chosen takes every punch of theirs in the file, so a duty is never cut into a false miss punch or A.
+    A person left out can be imported later from the same file: punches already saved are kept once. */
+ const [choosing,setChoosing]=useState(false),[leftOut,setLeftOut]=useState(0);
  const loadMachines=()=>api<{machines:DatMachine[]}>(grant,'attendance/dat/machines?'+new URLSearchParams({site})).then(r=>setMachines(r.machines||[])).catch(e=>{setMachines([]);setProblem((e as Error).message);});
  useEffect(()=>{void loadMachines();},[grant,site]); // eslint-disable-line react-hooks/exhaustive-deps
  const known=machines?.find(m=>String(m.machineNo)===machineNo);
  const fileSays=file?.machineNo||'',mismatch=Boolean(fileSays&&machineNo&&fileSays!==machineNo);
  const warnings=file?clockWarnings(file.from,file.to,today):[];
- const reset=()=>{setCheck(null);setDone(null);setProgress(null);setProblem('');};
+ const reset=()=>{setCheck(null);setDone(null);setProgress(null);setProblem('');setChoosing(false);setLeftOut(0);};
  async function pick(list:FileList|null){
   reset();setFile(null);setFileError('');setShowIds(false);setShowSkipped(false);setClockChecked(false);
   const chosen=list?.[0];if(!chosen)return;
@@ -155,23 +161,33 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
   catch(e){setProblem((e as Error).message);}
   finally{setBusy('');}
  }
- async function runImport(){
+ async function runImport(ids:Set<string>){
   if(!file||!check)return;
-  const parts=batches(file.punches,BATCH);
-  setBusy('import');setProblem('');setProgress({sent:0,added:0,total:file.punches.length});
+  const punches=file.punches.filter(p=>ids.has(p.biometricId)),parts=batches(punches,BATCH);
+  setLeftOut(file.ids.length-ids.size);
+  setBusy('import');setProblem('');setProgress({sent:0,added:0,total:punches.length});
   let importId:string|null=null,sent=0,added=0;
   try{
    for(let i=0;i<parts.length;i++){
     const result:{importId:string;received:number;added:number}=await api(grant,'attendance/dat/import','POST',{site,machineNo:Number(machineNo),machineName:machineName||known?.name||'',fileName:file.fileName,
      fileLines:file.lines,skipped:file.skipped.length,importId,rows:parts[i],final:i===parts.length-1},90_000);
-    importId=result.importId;sent+=result.received;added+=result.added;setProgress({sent,added,total:file.punches.length});
+    importId=result.importId;sent+=result.received;added+=result.added;setProgress({sent,added,total:punches.length});
    }
    setDone({received:sent,added});void loadMachines();
-  }catch(e){setProblem(`Import stopped after ${n(sent)} of ${n(file.punches.length)} punches: ${(e as Error).message} Import the same file again: punches already saved are kept once.`);}
+  }catch(e){setProblem(`Import stopped after ${n(sent)} of ${n(punches.length)} punches: ${(e as Error).message} Import the same file again: punches already saved are kept once.`);}
   finally{setBusy('');}
  }
  const found=check?.people.filter(p=>p.matches===1).length||0,twice=check?.people.filter(p=>p.matches>1).length||0,missing=check?check.people.length-found-twice:0;
  const noHours=check?.people.filter(p=>p.matches===1&&!p.workingHours).length||0;
+ const personRows=useMemo(()=>{
+  if(!file||!check)return [];
+  const byId=new Map(check.people.map(p=>[p.biometricId,p])),count=new Map<string,{punches:number;in:number;out:number;from:string;to:string}>();
+  for(const p of file.punches){const c=count.get(p.biometricId)||{punches:0,in:0,out:0,from:p.punchedAt,to:p.punchedAt};c.punches++;if(['0','4'].includes(p.punchType))c.in++;else c.out++;
+   if(p.punchedAt<c.from)c.from=p.punchedAt;if(p.punchedAt>c.to)c.to=p.punchedAt;count.set(p.biometricId,c);}
+  return file.ids.map(id=>{const p=byId.get(id),c=count.get(id)!;
+   return {biometricId:id,employeeCode:p?.matches===1?p.employeeCode:'',name:p?.matches===1?p.name:'',designation:p?.matches===1?p.designation:'',department:p?.matches===1?p.department:'',
+    found:!p||p.matches===0?'Not found':p.matches>1?'On two lines':'Found',punches:String(c.punches),in:String(c.in),out:String(c.out),first:show(c.from.slice(0,10)),last:show(c.to.slice(0,10))};});
+ },[file,check]);
  const span=file?Math.round((Date.parse(file.to)-Date.parse(file.from))/86_400_000)+1:0;
  const viewFrom=file?(span>MAX_DAYS?addDays(file.to,-(MAX_DAYS-1)):file.from):'';
  return <div className="dat-import">
@@ -221,13 +237,16 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
    {showIds&&<div className="attendance-table dat-ids"><table aria-label="Machine user IDs"><thead><tr><th>Machine user ID</th><th>Employee ID</th><th>Name</th><th>Designation</th><th>Working hours</th></tr></thead>
     <tbody>{check.people.map(p=><tr key={p.biometricId} className={p.matches===1?'':'dat-unmatched'}><td><code>{p.biometricId}</code></td><td>{p.matches>1?'On two lines':p.employeeCode||'Not found'}</td><td>{p.name||'—'}</td><td>{p.designation||'—'}</td><td>{p.matches===1?p.workingHours||'Blank':'—'}</td></tr>)}</tbody></table></div>}
    <p className="help-text">Unknown IDs are still imported and listed apart in Attendance with their punch count, without a status. Add them to Employee Master and they get a status the next time attendance is shown.</p>
-   {!done&&<div className="dat-actions"><button type="button" className="roster-save" disabled={Boolean(busy)||(warnings.length>0&&!clockChecked)} title={warnings.length>0&&!clockChecked?'Check the machine clock first':undefined} onClick={()=>void runImport()}>{busy==='import'?<RefreshCw className="spin"/>:<Upload/>}{busy==='import'&&progress?`Importing ${n(progress.sent)} of ${n(progress.total)}…`:`Import ${n(file.punches.length)} punches`}</button>
+   {!done&&<div className="dat-actions"><button type="button" className="roster-save" disabled={Boolean(busy)||(warnings.length>0&&!clockChecked)} title={warnings.length>0&&!clockChecked?'Check the machine clock first':undefined} onClick={()=>setChoosing(true)}>{busy==='import'?<RefreshCw className="spin"/>:<Upload/>}{busy==='import'&&progress?`Importing ${n(progress.sent)} of ${n(progress.total)}…`:`Import ${n(file.punches.length)} punches`}</button>
     <button type="button" disabled={Boolean(busy)} onClick={()=>{setCheck(null);}}>Cancel</button></div>}
   </div>}
 
+  {choosing&&file&&check&&<ImportPreview title={`Machine no. ${check.machine.machineNo} · ${site}`} fileName={file.fileName} columns={PERSON_COLUMNS} rows={personRows} unit={['machine user ID','machine user IDs']}
+   notes={['One line per machine user ID. A person chosen takes every punch of theirs in the file, so no duty is cut in half. Anyone left out can be imported later from the same file.',file.skipped.length?`${n(file.skipped.length)} line${file.skipped.length===1?' was':'s were'} skipped when the file was read (see Lines skipped).`:'']}
+   onImport={async indexes=>{setChoosing(false);await runImport(new Set(indexes.map(i=>personRows[i].biometricId)));}} onClose={()=>setChoosing(false)}/>}
   {done&&file&&<div className="dat-card dat-done" role="status">
    <h3><CheckCircle2/>Imported {file.fileName}</h3>
-   <p>{n(done.added)} new punch{done.added===1?'':'es'} saved; {n(done.received-done.added)} {done.received-done.added===1?'was':'were'} already in HR Pulse and kept once. {n(file.skipped.length)} line{file.skipped.length===1?'':'s'} skipped.</p>
+   <p>{n(done.added)} new punch{done.added===1?'':'es'} saved; {n(done.received-done.added)} {done.received-done.added===1?'was':'were'} already in HR Pulse and kept once. {n(file.skipped.length)} line{file.skipped.length===1?'':'s'} skipped.{leftOut>0?` ${n(leftOut)} machine user ID${leftOut===1?' was':'s were'} left out by the filters; import the same file again to add them.`:''}</p>
    <button type="button" className="roster-save" onClick={()=>onView(viewFrom,file.to)}>View attendance {show(viewFrom)} → {show(file.to)}</button>
   </div>}
  </div>;

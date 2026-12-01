@@ -11,7 +11,7 @@ import '../smart-print.css';
 export type ImportProblem = {where: string; name?: string; site?: string; message: string};
 const PREVIEW_ROWS = 300;
 
-export default function ImportPreview({title,fileName,columns,rows,problems=[],notes=[],onImport,onClose}: {
+export default function ImportPreview({title,fileName,columns,rows,problems=[],notes=[],unit=['line','lines'],onImport,onClose}: {
   title: string;
   fileName: string;
   columns: SpColumn[];
@@ -19,6 +19,8 @@ export default function ImportPreview({title,fileName,columns,rows,problems=[],n
   rows: SpRow[];
   problems?: ImportProblem[];
   notes?: string[];
+  /** What one row is, singular and plural ("machine user ID"); lines by default. */
+  unit?: [string, string];
   /** Saves the chosen lines (their positions in `rows`); resolves when saved. */
   onImport: (indexes: number[]) => Promise<void>;
   onClose: () => void;
@@ -84,7 +86,7 @@ export default function ImportPreview({title,fileName,columns,rows,problems=[],n
         <span className="stp-spacer"/>
         <button type="button" disabled={busy} onClick={close}>Cancel</button>
         <button type="button" className="primary" disabled={!chosen.length||busy} onClick={()=>void save()}>
-          <Upload aria-hidden="true"/>{busy?'Importing…':`Import ${chosen.length.toLocaleString('en-IN')} line${chosen.length===1?'':'s'}`}
+          <Upload aria-hidden="true"/>{busy?'Importing…':`Import ${chosen.length.toLocaleString('en-IN')} ${chosen.length===1?unit[0]:unit[1]}`}
         </button>
       </footer>
     </div>
