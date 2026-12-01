@@ -13,7 +13,8 @@ import {requiredEmployeeDetail} from '../server/joining-required.mjs';
 import {WORKING_HOURS_FIELD,workingHoursOptions,normalizeWorkingHours} from '../server/working-hours.mjs';
 import type {AadhaarDetails} from './geminiOcr';
 import PulseDirectoryReport from './PulseDirectoryReport';
-import SalaryFields,{SALARY_FIELD_NAMES} from './SalaryFields';
+import SalaryFields from './SalaryFields';
+import {makeEmployeeUpdateSections} from './employeeUpdateSections';
 import {clearTrialHandoff,loadTrialHandoff,trialHandoffPhotos,type TrialClearance,type TrialHandoff} from './trialHandoff';
 import {approvalStage} from './trial-workflow-preview/records';
 import {Approvals} from './Modules';
@@ -268,16 +269,7 @@ export function matchChecklistDocument(fileName:string,names:string[]){
  const hit=(word:string)=>words.includes(` ${word} `)||tokens.some(token=>{const letters=token.replace(/\d+/g,'');return letters===word||word.length>=6&&token.includes(word)||token.startsWith(word)&&keywordEndings.test(letters.slice(word.length));});
  return Object.keys(documentKeywords).find(name=>names.includes(name)&&documentKeywords[name].some(hit));
 }
-const employeeSheets=[
- {name:'Joining & Personal Details',columns:['Employee Code','Joining Category *','A-Form No.','Leave Available','Full Name as per Aadhar','Full Name *','Marital Status','Father / Spouse Name *','Date of Birth','Gender','Caste/category','Identification mark','BLOOD GROUP','Mobile *','Alternate Mobile','Candidate E-mail *','Aadhaar No. *','PAN No.','UAN','ESIC Applicable','Present Address','Reference Type','Reference Name','Permanent Address','Emergency Contact Name','Emergency Contact Number']},
- {name:'Job & Posting Details',columns:['Employee Code','Site *','Department *','Sub-department *','Designation *','Grade','Employee Category','Reporting To','Joining Date *','Shift *',WORKING_HOURS_FIELD,'Resident','Employment Type','Probation Period','Confirmation Status','Trial Form No.','Trial Result','Cost Centre / Project Code']},
- {name:'Salary Details',columns:['Employee Code',...SALARY_FIELD_NAMES]},
- {name:'Bank Details',columns:['Employee Code','Bank Name','Bank Account No','New Account No','IFSC Code','Branch Name','Payment Mode']},
- {name:'Educational Details',columns:['Employee Code','Qualification','Board / University','Institute / College','Year of Passing','Percentage / CGPA']},
- {name:'Family Details',columns:['Employee Code','Marital Status','Family Member Name','Relationship','Aadhaar Number','Family Date of Birth','Contact No.','Occupation','Dependent? (Y/N)']},
- {name:'Previous Work Experience',columns:['Employee Code','Employer Name','Previous Designation','From Date','To Date','Last Drawn Salary','Reason for Leaving']},
- {name:'Document Checklist',columns:['Employee Code',...documents.map(([name])=>name)]},
-];
+const employeeSheets=makeEmployeeUpdateSections(documents.map(([name])=>name));
 const mineComplianceSheet={name:'Mine Compliance (OB / COAL where applicable)',columns:['Employee Code','VT Certificate No.','VTC Centre Name','VTC Valid Upto','WUIN No.','A-Form No.','Medical Examination Date','Medical Fitness Valid Upto','Medical Fitness Status','Safety Induction Date','Driving Licence No.','DL Class','DL Issue Date','DL Valid Upto','Operator Competency Certificate','Other Mine Permit / Training']};
 type EmployeeSheet={name:string;columns:readonly string[]};
 function employeeSheetsFor(employeeGroup:'Corporate / HO'|'OB / COAL',rows:RecordRow[]=[]):EmployeeSheet[]{

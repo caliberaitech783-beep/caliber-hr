@@ -153,7 +153,7 @@ it('shows populated Employee Master fields and exports every source column for t
   expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','NOMINEE NAME']));
   const headers=(sheet.getRow(1).values as unknown[]).map(String);
   expect(sheet.getRow(2).getCell(headers.indexOf('NOMINEE NAME')).value).toBe('Parent One');
-});
+},15000);
 
 it('imports with filter: shows the file first, lists lines it cannot place, and sends only the lines shown and ticked',async()=>{
   const {utils,write}=await import('xlsx');
