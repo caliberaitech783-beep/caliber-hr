@@ -1,3 +1,11 @@
+# Mess Master in Master Configuration
+
+Owner, 1 December 2026: "create a MESS Master in masters" (with the "3. Site-wise mess deduction master" table of Salary Scheme Master).
+
+- Master Configuration › **Mess Master** (after Working Hour Master) shows the site-wise food (mess) deduction master: site, company, Camp / Non-Camp, HPC (8 hrs) / Fixed (12 hrs), deduction, food, remark, the mess-plan sites (Jayant, Dudhichua: ₹113 / ₹150 per day, ₹500 per month, or no mess) and Sasti OB's special-approval rates. Every heading sorts; Smart Print finds the tables.
+- It is the same master the joining form's Food (Mess) Deduction / Mess Plan and payroll read (`DEFAULT_MESS_SITES` in `src/salaryCalc.ts`), not a second copy. A change is still made in Payroll Management › Salary Scheme › Update New Salary Scheme and applies only when the Director approves; Mess Master shows it from then on. Never add a separate editable mess list.
+- `src/MessMaster.tsx` (also exports `MessSiteTable` for Salary Scheme Master); `src/MessMaster.test.tsx` checks it.
+
 # Update Employee Master from Excel
 
 Owner, 1 December 2026: "I need to update the employee master according to this sheet for Majri OC" (Majri OB's contract sheet, 336 lines), then "Yes, build option 1": an in-app update with a preview, not a one-off database script. Import Excel only adds; this changes existing lines.
