@@ -283,7 +283,7 @@ describe('Employee Master tabs',()=>{
  });
  it('edits the selected employee on a later page and keeps changes after a failed save',async()=>{
   const first={id:'first',code:'EMP-01',name:'First Employee',status:'ACTIVE',version:2,data:{}};
-  const second={id:'second',code:'EMP-02',name:'Second Employee',status:'ACTIVE',version:4,data:{mobile:'9876543210',officeData:{Qualification:'B.Tech'}}};
+  const second={id:'second',code:'EMP-02',name:'Second Employee',status:'ACTIVE',version:4,data:{mobile:'9876543210',officeData:{Qualification:'B.Tech','Full Name as per Aadhar':'Second Employee Aadhaar','Salary Structure /Scheme':'HPC','Future Joining Field':'Future value'}}};
   const saved={...second,version:5,data:{mobile:'9999999999',officeData:{Qualification:'M.Tech','Mobile *':'9999999999'}}};
   const notice=vi.fn();let attempts=0;
   const fetchMock=vi.fn(async(url:string,options?:RequestInit)=>{
@@ -309,6 +309,14 @@ describe('Employee Master tabs',()=>{
    fireEvent.click(edit);
    const editor=within(screen.getByRole('dialog',{name:'Edit employee details'}));
    expect(editor.getByLabelText('Mobile')).toHaveValue('9876543210');
+   expect(editor.getByLabelText('Full Name as per Aadhar')).toHaveValue('Second Employee Aadhaar');
+   expect(editor.getByRole('button',{name:'Salary Details'})).toBeInTheDocument();
+   fireEvent.click(editor.getByRole('button',{name:'Salary Details'}));
+   expect(editor.getByLabelText('Salary Structure /Scheme')).toHaveValue('HPC');
+   expect(editor.getByRole('button',{name:'Additional Joining Fields'})).toBeInTheDocument();
+   fireEvent.click(editor.getByRole('button',{name:'Additional Joining Fields'}));
+   expect(editor.getByLabelText('Future Joining Field')).toHaveValue('Future value');
+   fireEvent.click(editor.getByRole('button',{name:'Joining & Personal Details'}));
    fireEvent.change(editor.getByLabelText('Mobile'),{target:{value:'9999999999'}});
    fireEvent.click(editor.getByRole('button',{name:'Educational Details'}));
    expect(editor.getByLabelText('Qualification')).toHaveValue('B.Tech');
