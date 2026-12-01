@@ -35,7 +35,10 @@ test('a new loan gets amount ÷ instalments, a typed EMI sets the count; a salar
   refused({instalments: 0}, /number of instalments/);
   refused({instalments: 121}, /number of instalments/);
   refused({emi: 130000}, /at most/);
-  refused({type: 'Salary Advance', amount: 15000, months: 3}, /1 month or in 2 months/);
+  refused({type: 'Salary Advance', amount: 15000, months: 0}, /1 month, in 2 months, or in more months/);
+  // More months (owner, 1 Dec 2026, the loan report's advances): an EMI like a loan.
+  const many = checkLoanForm(form({type: 'Salary Advance', amount: 50000, months: 'N', instalments: 10}), TODAY);
+  assert.deepEqual([many.instalments, many.emi, many.firstPart], [10, 5000, 5000]);
   refused({type: 'Salary Advance', amount: 15000, months: 2, firstPart: 15000}, /less than/);
   refused({type: 'Salary Advance', amount: 15000, months: 2}, /first month's part/);
   refused({sanctionDate: '2027-02-01', issueDate: '2027-02-01', startMonth: '2027-02'}, /at most next month/);
@@ -171,7 +174,7 @@ test('EMI change starts after the last recovery, needs a reason, and is kept as 
   assert.deepEqual(JSON.parse(update.params[1]).map(p => [p.from, p.emi]), [['2026-07', 10000], ['2026-12', 5000]]);
   assert.ok(writes(statements).some(s => /hr_audit/.test(s.sql) && s.params[1] === 'EMI_CHANGE'));
   const sa = database({stored: {...stored, type: 'Salary Advance'}});
-  await assert.rejects(service(sa.pool).loanAction(admin, ID, {action: 'emi', from: '2026-12', emi: 5000, reason: 'Employee request'}), /salary advance has no EMI/);
+  await assert.rejects(service(sa.pool).loanAction(admin, ID, {action: 'emi', from: '2026-12', emi: 5000, reason: 'Employee request'}), /1 or 2 months has no EMI/);
 });
 
 test('foreclosure by cash records the pending at once; by salary leaves it to payroll; undo removes the cash line', async () => {

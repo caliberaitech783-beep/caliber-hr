@@ -114,3 +114,40 @@ it('fills the edit form from a saved salary advance split over two months',async
   expect(draftOf({type:'Salary Advance',purpose:'',sanctionDate:'2026-11-25',issueDate:'2026-11-28',amount:15000,startMonth:'2026-12',instalments:2,emi:9000,firstPart:9000,remarks:''}))
     .toMatchObject({months:'2',firstPart:'9000',emi:'',amount:'15000'});
 });
+
+it('a salary advance over more months runs at an EMI like a loan',async()=>{
+  const {newEntryPlan,draftOf,isSplit}=await import('./LoanAdvances');
+  const base={type:'Salary Advance',purpose:'',sanctionDate:'',issueDate:'',amount:'50000',instalments:'10',emi:'',startMonth:'2026-11',months:'N',firstPart:'',remarks:''};
+  expect(newEntryPlan(base).text).toBe('10 instalments of ₹5,000, Nov 2026 to Aug 2027');
+  const saved={type:'Salary Advance',purpose:'',sanctionDate:'2026-10-01',issueDate:'2026-10-01',amount:50000,startMonth:'2026-11',instalments:10,emi:5000,firstPart:5000,remarks:''};
+  expect(isSplit(saved)).toBe(false);
+  expect(draftOf(saved)).toMatchObject({months:'N',instalments:'10',emi:'5000'});
+});
+
+it('imports the loan report: the preview shows the next salary month and amount, and only ticked lines are saved',async()=>{
+  const {utils,write}=await import('xlsx');
+  const sheet=utils.aoa_to_sheet([['Emp ID','Employee Name','Loan Sanction Date','Loan Type Name','Loan Sanction Amount','No Of Installment','AMOUNT PER MONTH','Sep-26','Oct-26','Nov-26'],
+    ['CMPL101','RAVI SHARMA - CMPL101','2026-08-20','SALARY ADVANCE',30000,6,5000,5000,5000,0]]);
+  const book=utils.book_new();utils.book_append_sheet(book,sheet,'ALL REPORT');
+  const file=new File([write(book,{type:'array',bookType:'xlsx'})],'LOAN REPORT.xlsx');
+  const posts:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'&&url.endsWith('/loans/import')){
+      const body=JSON.parse(String(options.body));posts.push(body);
+      if(body.apply) return Response.json({imported:1,amount:30000,recovered:10000});
+      return Response.json({lines:[{line:2,ok:true,employeeCode:'CMLL101',employeeName:'RAVI SHARMA',site:'Majri OB',type:'Salary Advance',amount:30000,emi:5000,instalments:6,
+        startMonth:'2026-09',recovered:10000,pending:20000,nextMonth:'2026-11',nextAmount:5000,endMonth:'2027-02',note:''}]});
+    }
+    return Response.json({loans:[],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:/Import from Excel/}));
+  fireEvent.change(screen.getByLabelText('Choose loan Excel'),{target:{files:[file]}});
+  const preview=await screen.findByRole('dialog',{name:/Import with filter: Loan and Advances/});
+  expect(posts[0].lines).toEqual([expect.objectContaining({employeeId:'CMPL101',type:'SALARY ADVANCE',months:{'2026-09':'5000','2026-10':'5000'}})]);
+  expect(within(preview).getByText('Nov 2026')).toBeInTheDocument();
+  fireEvent.click(within(preview).getByRole('button',{name:/^Import/}));
+  await waitFor(()=>expect(posts).toHaveLength(2));
+  expect(posts[1]).toMatchObject({apply:true,file:'LOAN REPORT.xlsx'});
+  expect(await screen.findByText(/1 loan \/ advance line imported: ₹30,000 sanctioned, ₹10,000 already recovered/)).toBeInTheDocument();
+});
