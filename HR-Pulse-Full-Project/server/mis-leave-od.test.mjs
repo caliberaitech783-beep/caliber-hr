@@ -42,3 +42,19 @@ test('the route answers only Pulse-II\'s key, reads only, for up to 31 dates',as
   assert.equal((await fetch(url,{method:'POST',headers:{'X-MIS-Sync-Key':KEY}})).status,405);
  }finally{server.close();}
 });
+
+test('a driver or operator picked from Employee Master (not joined) has their approved OD and leave sent too',async()=>{
+ // Owner, 1 Dec 2026: OD of the Driver / Operator category must reach the Final Attendance Roster. Most drivers are
+ // Employee Master lines: the form keeps that line's own id as employeeId, so the feed reads the register as well.
+ const queries=[];
+ const pool={query:async sql=>{queries.push(sql);return {rows:sql.includes("'leaveRequests'")?[]:[od({id:'o9',employee_code:'CMPL8812',number:'8812',site:'Majri OB'})]};}};
+ const answer=await createMisLeaveOd(pool,{syncKey:KEY}).misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'});
+ assert.deepEqual(answer.ods.map(o=>[o.id,o.number,o.site]),[['o9','8812','Majri OB']]);
+ for(const sql of queries){
+  assert.match(sql,/LEFT JOIN hr_records e ON e\.id::text=r\.data->>'employeeId' AND e\.kind='employees'/,'a joined employee is still read first');
+  assert.match(sql,/LEFT JOIN hr_employee_master_register m ON e\.id IS NULL AND m\.id::text=r\.data->>'employeeId'/,'else the Employee Master line');
+  assert.match(sql,/coalesce\(e\.code,m\.data->>'employeeId'\)/);
+  assert.match(sql,/m\.site_id::text/,'the site of the Employee Master line when the request has none');
+  assert.doesNotMatch(sql,/\n\s*JOIN hr_records e /,'no inner join that drops Employee Master people');
+ }
+});

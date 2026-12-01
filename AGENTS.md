@@ -8,6 +8,14 @@ Owner, 1 December 2026: "create a new master name Paid Training form for drivers
 - A form is never deleted: Cancel asks a reason and keeps it under "Show cancelled". Audit `ADD` / `CANCEL`, kind `paidTrainings`. It only records the training; payroll does not read it yet.
 - `server/paid-training.mjs` (`/api/paid-trainings`, table `hr_paid_trainings` in `attendance-schema.sql`, never in the purge), `src/PaidTrainingMaster.tsx`; `server/paid-training.test.mjs` (in the API deploy list) and `src/PaidTrainingMaster.test.tsx` check it.
 
+# Mess Master in Master Configuration
+
+Owner, 1 December 2026: "create a MESS Master in masters" (with the "3. Site-wise mess deduction master" table of Salary Scheme Master).
+
+- Master Configuration › **Mess Master** (after Working Hour Master) shows the site-wise food (mess) deduction master: site, company, Camp / Non-Camp, HPC (8 hrs) / Fixed (12 hrs), deduction, food, remark, the mess-plan sites (Jayant, Dudhichua: ₹113 / ₹150 per day, ₹500 per month, or no mess) and Sasti OB's special-approval rates. Every heading sorts; Smart Print finds the tables.
+- It is the same master the joining form's Food (Mess) Deduction / Mess Plan and payroll read (`DEFAULT_MESS_SITES` in `src/salaryCalc.ts`), not a second copy. A change is still made in Payroll Management › Salary Scheme › Update New Salary Scheme and applies only when the Director approves; Mess Master shows it from then on. Never add a separate editable mess list.
+- `src/MessMaster.tsx` (also exports `MessSiteTable` for Salary Scheme Master); `src/MessMaster.test.tsx` checks it.
+
 # Update Employee Master from Excel
 
 Owner, 1 December 2026: "I need to update the employee master according to this sheet for Majri OC" (Majri OB's contract sheet, 336 lines), then "Yes, build option 1": an in-app update with a preview, not a one-off database script. Import Excel only adds; this changes existing lines.
@@ -79,6 +87,7 @@ Owner, 30 November 2026: "i need the VTC Batch Module as rename with VTC Module 
 Owner, 30 Nov 2026: VTC, leave and OD left Pulse-II's Masters menu (VTC Master, OD Master, Leave Master) and are kept in HR Pulse; 1 Dec 2026, "Yes, do it" to Pulse-II's roster reading the leave and OD approved here.
 
 - `GET /api/integrations/mis/leave-od?from=&to=`, Pulse-II's key (`MIS_SYNC_KEY`, header `X-MIS-Sync-Key`), read only, up to 31 dates. Every APPROVED leave request and OD request of a joined employee touching the dates, by employee number (CMPL / CMLL / leading zeros alike): dates, half day, leave type (its own, else its policy's), paid (Leave Types › Paid Yes / No, else blank), comp off; OD dates. A request with no employee number or broken dates is counted in `leftOut`.
+- Driver / Operator too (owner, 1 Dec 2026: "i need the od master working for Driver/ Operator category also ... it should fetch the details in final attendence roaster"): a request whose employee was picked from Employee Master (an imported line, `employeeId` = the register line's id; most drivers and operators) is sent as well, by that line's Employee ID and site. A joined employee is still read first. Pulse-II's Roster 1 marks a driver's locked day with no trip card OD when an approved OD covers it (`driverDay` `hrOd` in caliber-mis `shared/final-roster.mjs`); a day on a trip card stays P, and a day the Directors have not locked stays "?" (its note says the OD is approved).
 - The written reason, OD purpose, audio and attachment are never sent.
 - `HR-Pulse-Full-Project/server/mis-leave-od.mjs`; `server/mis-leave-od.test.mjs` (in the API deploy list) checks it. Pulse-II reads it in `server/routes/final-roster.mjs`.
 
