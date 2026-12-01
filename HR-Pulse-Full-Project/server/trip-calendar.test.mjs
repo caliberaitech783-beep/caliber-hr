@@ -52,3 +52,12 @@ test('a register line without a joined employee still gets the site holiday', as
     ['CMLL83111'], '2027-01-25', '2027-01-27', '2027-02-01');
   assert.deepEqual(rows[0].days.map(d => d.calendar), ['', 'H', '']);
 });
+
+test('an Employee Master line gets its own approved leave and OD (kept against the line id)', async () => {
+  const line = {...driver, source: 'register', id: 'reg-1', code: 'CMPL1203', number: '1203', designation: 'Time Keeper'};
+  const db = fakeDb({people: [line],
+    leaves: [{employee_id: 'reg-1', from_date: '2026-11-02', to_date: '2026-11-03', leave_type: ''}],
+    ods: [{employee_id: 'reg-1', from_date: '2026-11-05', to_date: '2026-11-05'}]});
+  const {rows} = await loadHrCalendar(db, ['CMPL1203'], '2026-11-01', '2026-11-05', '2026-12-01');
+  assert.deepEqual(rows[0].days.map(d => d.calendar), ['', 'L', 'L', '', 'OD']);
+});

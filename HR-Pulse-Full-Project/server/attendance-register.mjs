@@ -470,7 +470,7 @@ export const employeeNumber = value => {
  * HR calendar of trip card people (owner, 28 Nov 2026): the drivers and operators on a site's trip cards who have no
  * biometric line there still get their approved leave / comp off, approved OD, their site's public holidays and the
  * absent days in the roster. `codes`: the employee codes on the trip cards. The person is found by number, a joined
- * employee first (leave and OD are kept against a joined employee), else the Employee Master register line; a number
+ * employee first, else the Employee Master register line (leave and OD are read for either, by its own id); a number
  * that two joined employees, or two register lines, hold is left out. No punches are read: every day is the calendar
  * day (H, L, CO, OD, WO for an office) or A.
  */
@@ -512,7 +512,11 @@ async function calendarRegister(db, numbers, from, to, today, options = {}) {
     if (person) people.push(person);
   }
   if (!people.length) return none;
-  const ids = people.filter(p => p.source === 'joined').map(p => p.id);
+  // Leave and OD of a joined employee are kept against its record, those of an Employee Master line (picked in Apply Leave /
+  // Apply OD, or imported: approved-leave-import.mjs) against the line's own id. Owner, 1 Dec 2026 (Majri OB's approved
+  // leave of Nov-26): before, only joined employees were read, so an Employee Master person's leave never reached the
+  // Final Report and the payslip.
+  const ids = people.map(p => p.id);
   const [holidays, leaves, ods] = await Promise.all([
     db.query(HOLIDAYS, [from, to]),
     ids.length ? db.query(`SELECT r.data->>'employeeId' AS employee_id,r.data->>'fromDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate') AS to_date,

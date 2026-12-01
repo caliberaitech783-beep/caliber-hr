@@ -21,6 +21,7 @@ import {createPaidTraining} from './paid-training.mjs';
 import {createLoans} from './loans.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {importOutDuty} from './od-import.mjs';
+import {importApprovedLeave} from './approved-leave-import.mjs';
 import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries} from './employee-number.mjs';
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
 import {createMisSiteMove} from './mis-site-move.mjs';
@@ -446,6 +447,13 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       authorize(profile,'outDutyRequests',true);
       if(profile.permissions?.leaveOnly)throw problem('A leave-only login raises its own OD from Apply OD',403);
       return importOutDuty({pool,service:this,profile,scope:await siteIds(pool,profile),body});
+    },
+    /* Leave requests › Import approved leave (approved-leave-import.mjs): check the lines, or save the chosen ones as APPROVED
+       leave paid as working days (owner, 1 Dec 2026). Not for a leave-only login, which raises its own leave. */
+    async importApprovedLeave(profile,body){
+      authorize(profile,'leaveRequests',true);
+      if(profile.permissions?.leaveOnly)throw problem('A leave-only login raises its own leave from Apply Leave',403);
+      return importApprovedLeave({pool,transaction,service:this,profile,scope:await siteIds(pool,profile),body});
     },
     async importMasters(profile,kind,records){
       if(!['assets','assetCategories','assetEmployees','assetAllocationLog','assetExitClearances','holidays','leaveTypes','leavePolicies','leavePeriods','leaveAllocations','leaveRequests','leaveEncashments','leaveBlocks'].includes(kind))throw problem('Unsupported import');

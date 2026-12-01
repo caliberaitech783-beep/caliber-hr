@@ -83,3 +83,9 @@ test('a gate pass back in goes with the times security recorded, else the planne
  assert.equal(feed.leftOut.gatePasses,2,'no time out, or no employee number');
  assert.ok(!JSON.stringify(feed).includes('bank'));
 });
+
+test('a leave imported as approved and paid as working is sent paid, asWorking, with a type', () => {
+ const feed=leaveOdFeed([leave({id:'l9',leave_type:'',is_paid:'',as_working:true}),leave({id:'l1'})],[]);
+ assert.deepEqual(feed.leaves[0],{id:'l9',employeeCode:'CMPL8812',number:'8812',from:'2026-11-03',to:'2026-11-05',halfDay:false,type:'Approved leave (paid as working)',paid:'Yes',compOff:false,site:'Majri OB',asWorking:true});
+ assert.ok(!('asWorking' in feed.leaves[1]),'other leave is sent as before');
+});
