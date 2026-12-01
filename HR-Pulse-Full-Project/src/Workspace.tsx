@@ -13,6 +13,7 @@ import TrialForm,{loadSelection,saveSelection,showsTrialForm,type TrialSelection
 import LeaveMaster,{LeaveRequests} from './LeaveMaster';
 import ShiftMaster from './ShiftMaster';
 import WorkingHourMaster from './WorkingHourMaster';
+import MessMaster from './MessMaster';
 import {setWorkingHours} from '../server/working-hours.mjs';
 import AttendanceManagement,{attendanceGroup,attendanceSidebarView,attendanceSidebarViews,attendanceViews} from './AttendanceManagement';
 import {Fragment,useEffect,useRef,useState} from 'react';
@@ -162,10 +163,11 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     </header>
     <div ref={contentRef} className="content">{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
       <div className="module-tabs" aria-label="Master configuration menus">
-        {['Shift Master','Working Hour Master','Holiday & Leave Master','Trial Hierarchy','Biometric Exception Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
+        {['Shift Master','Working Hour Master','Mess Master','Holiday & Leave Master','Trial Hierarchy','Biometric Exception Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
       </div>
       {masterMenu==='Shift Master'?<ShiftMaster grant={session.grant} module={config.shifts}/>
         :masterMenu==='Working Hour Master'?<WorkingHourMaster grant={session.grant} module={config.workingHours} onChange={()=>setWorkingHoursVersion(x=>x+1)}/>
+        :masterMenu==='Mess Master'?<MessMaster/>
         :masterMenu==='Trial Hierarchy'?<HierarchyMaster grant={session.grant}/>
         :masterMenu==='Biometric Exception Master'?<BiometricExceptionMaster grant={session.grant}/>
         :masterMenu==='Holiday & Leave Master'?<LeaveMaster grant={session.grant} config={config} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice}/>
