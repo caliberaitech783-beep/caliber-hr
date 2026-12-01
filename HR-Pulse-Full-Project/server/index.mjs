@@ -33,8 +33,16 @@ const pool = new pg.Pool({
 });
 pool.on('error', () => console.error('HR database pool connection error'));
 await pool.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
-const majriNonHpcMigration=await applyMajriNonHpcSalaryMigration(pool);
-if(majriNonHpcMigration.applied) console.log(`Majri OB Non-HPC salary migration updated ${majriNonHpcMigration.updated} employees.`);
+let majriNonHpcCheck;
+try {
+  const migration=await applyMajriNonHpcSalaryMigration(pool);
+  majriNonHpcCheck={status:'ok',...migration};
+  if(migration.applied) console.log(`Majri OB Non-HPC salary migration updated ${migration.updated} employees.`);
+} catch(error) {
+  const message=error instanceof Error?error.message:String(error);
+  console.error('Majri OB Non-HPC salary migration failed:',message);
+  majriNonHpcCheck={status:'error',message:message.slice(0,240)};
+}
 await ensureEmployeeRegisterQuery(pool);
 await pool.query(await readFile(new URL('./asset-schema.sql',import.meta.url),'utf8'));
 await seedAssets(pool);
@@ -63,7 +71,7 @@ const releaseFile = await readFile(new URL('./release.json',import.meta.url),'ut
   return '{}';
 });
 const server = createApi({ query: sql => pool.query(sql), service:createService(pool), authenticate,
-  startupChecks:{employeeMaster:employeeMasterCheck},
+  startupChecks:{employeeMaster:employeeMasterCheck,majriNonHpc:majriNonHpcCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
 for (const signal of ['SIGTERM', 'SIGINT']) {
