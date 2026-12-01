@@ -5,6 +5,9 @@ import {excelAccept} from './excelFiles';
 import {siteDisplayName} from './siteNames';
 import {DEFAULT_MESS_SITES,MESS_PLANS,applyMessMaster,type MessPlan,type MessRule,type MessSite,type SavedMessMaster} from './salaryCalc';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import {activeFilters,applySettings,listKey,type SpColumn,type SpRow} from './smartPrint/smartPrintModel';
+import {SETTINGS_EVENT,readCurrent} from './smartPrint/smartPrintStore';
 import './shift-master.css';
 import './salary-scheme-master.css';
 
@@ -35,9 +38,10 @@ function MessPlanTable({plans}:{plans:MessPlan[]}){
 }
 const planText=(plans:MessPlan[]=MESS_PLANS)=>plans.filter(p=>p.t!=='none').map(p=>p.label).join(', ');
 
-/* Read at render: the saved master replaces DEFAULT_MESS_SITES in place (applyMessMaster). */
-export function MessSiteTable({sites=DEFAULT_MESS_SITES}:{sites?:MessSite[]}){
- const{sorted,sort,onSort}=useTableSort(messLines(sites),messValue);
+/* Read at render: the saved master replaces DEFAULT_MESS_SITES in place (applyMessMaster). `lines` shows only those
+   lines (Smart Print's filter); a site's Site / Company cell is then made over its lines still shown. */
+export function MessSiteTable({sites=DEFAULT_MESS_SITES,lines}:{sites?:MessSite[];lines?:MessLine[]}){
+ const{sorted,sort,onSort}=useTableSort(lines??messLines(sites),messValue);
  return <div className="shift-table-wrap"><table aria-label="Site-wise mess deduction"><thead><tr>{MESS_COLUMNS.map(([label,key])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={onSort}/>)}</tr></thead><tbody>
   {sorted.map((line,i)=>{const {S,r}=line,first=i===0||sorted[i-1].S!==S;let rows=1;if(first)while(sorted[i+rows]?.S===S)rows++;
    const head=first&&<><td rowSpan={rows}><b>{siteDisplayName(S.site)}</b></td><td rowSpan={rows}>{S.company}</td></>;
@@ -45,6 +49,45 @@ export function MessSiteTable({sites=DEFAULT_MESS_SITES}:{sites?:MessSite[]}){
    if(!r)return <tr key={line.key} className="salary-site-first">{head}<td colSpan={5}>No deduction</td></tr>;
    return <tr key={line.key} className={first?'salary-site-first':''}>{head}<td>{messCategory(r)}</td><td>{messDuty(r)}</td><td>{r.rate?`₹${r.rate} per ${r.per}`:'No deduction'}</td><td>{r.food}</td><td>{r.remark}</td></tr>;})}
  </tbody></table></div>;
+}
+
+/* Smart Print (owner, 1 Dec 2026: "add Smart Print to Mess Master"). The site table merges a site's Site / Company
+   cell over its lines, so the automatic toolbar (SmartPrintEverywhere), which hides lines one by one, would break it
+   when filtering. The table therefore has its own toolbar (data-smart-print="manual"): Smart Print reads one line per
+   rule from the master (site repeated on every line, plus "Applies to salary type" and the deduction for 26 paid
+   days), and Actions › Filter / search redraws the table with only the lines that pass. Columns and sort apply to the
+   outputs; the on-screen order stays the heading sort. Download as Excel there is Download Excel (the layout Import
+   Excel reads). The mess plans table has no merged cells and keeps the automatic toolbar. */
+export const MESS_PRINT_DAYS=26;
+export const MESS_PRINT_COLUMNS:SpColumn[]=[{key:'site',label:'Site'},{key:'company',label:'Company'},{key:'category',label:'Category'},
+ {key:'duty',label:'Duty / rate type'},{key:'applies',label:'Applies to salary type'},{key:'deduction',label:'Deduction'},{key:'food',label:'Food'},
+ {key:'remark',label:'Remark'},{key:'paidDays',label:`Deduction for ${MESS_PRINT_DAYS} paid days`}];
+const MESS_PRINT_LIST=listKey('Site-wise mess deduction',MESS_PRINT_COLUMNS);
+const rupees=(n:number)=>'₹'+n.toLocaleString('en-IN');
+function printRow({S,r}:MessLine,plans:MessPlan[]):SpRow{
+ const base={site:siteDisplayName(S.site),company:S.company};
+ if(S.plans)return {...base,category:'Camp and Non-Camp',duty:'HPC and Non-HPC',applies:'HPC and Non-HPC',deduction:'Mess plan',food:'Allowed',
+  remark:`Mess plan – worker chooses: ${planText(plans)}`,paidDays:'As per plan'};
+ if(!r)return {...base,category:'',duty:'',applies:'All',deduction:'No deduction',food:'',remark:'',paidDays:rupees(0)};
+ const special=r.duty==='Fixed'&&r.rate&&S.rules.filter(x=>x.duty==='Fixed'&&x.rate).length>1;
+ return {...base,category:messCategory(r),duty:messDuty(r),applies:r.duty==='HPC'?'HPC':special?'Non-HPC (special approval)':'Non-HPC',
+  deduction:r.rate?`₹${r.rate} per ${r.per}`:'No deduction',food:r.food,remark:r.remark,
+  paidDays:rupees(!r.rate?0:r.per==='day'?Math.round(r.rate*MESS_PRINT_DAYS):r.rate)};
+}
+function MessSiteSmartPrint({excel}:{excel:()=>Promise<void>}){
+ const[,setVersion]=useState(0);
+ useEffect(()=>{const changed=()=>setVersion(n=>n+1);window.addEventListener(SETTINGS_EVENT,changed);return()=>window.removeEventListener(SETTINGS_EVENT,changed);},[]);
+ const lines=messLines(DEFAULT_MESS_SITES),rows=lines.map(line=>printRow(line,MESS_PLANS));
+ const settings=readCurrent(MESS_PRINT_LIST,MESS_PRINT_COLUMNS);
+ const filtering=Boolean(settings&&(activeFilters(settings.filters).length||settings.search.trim()));
+ const keep=filtering?new Set(applySettings(rows,MESS_PRINT_COLUMNS,{...settings!,sort:null})):null;
+ const shown=keep?lines.filter((_,index)=>keep.has(rows[index])):lines;
+ return <div data-smart-print="manual">
+  <SmartPrintToolbar title="Site-wise mess deduction" subtitle="Master Configuration › Mess Master" list={MESS_PRINT_LIST} columns={MESS_PRINT_COLUMNS}
+   read={()=>({columns:MESS_PRINT_COLUMNS,rows})} count={{shown:shown.length,total:lines.length}} excel={excel}
+   note={`Deduction for ${MESS_PRINT_DAYS} paid days: per day = rate × paid days, per month = fixed amount.`}/>
+  {shown.length?<MessSiteTable lines={shown}/>:<p className="shift-help">No lines match the filters. Actions › Reset table shows every line.</p>}
+ </div>;
 }
 
 export const MESS_FOOTNOTE='At Sasti OB the ₹100 / ₹70 Fixed-rate rows are individually approved rates offered as "Special Approval (food)" on the joining form. Mess does not apply to Standard schemes.';
@@ -152,7 +195,7 @@ export default function MessMaster({grant}:{grant?:string}){
    <MessEditor draft={draft} setDraft={setDraft} savedSites={savedSites} savedPlans={savedPlans}/>
    <div className="salary-site-foot"><button type="button" className="shift-add primary" disabled={busy} onClick={()=>void save()}><Save size={16}/>{busy?'Saving…':'Save Mess Master'}</button><button type="button" className="shift-remove salary-btn" disabled={busy} onClick={()=>{setDraft(null);setImported(null);setError('');}}><X/>Cancel</button></div>
   </>:<>
-   <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><MessSiteTable/><p className="shift-footnote">{MESS_FOOTNOTE}</p></div>
+   <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><MessSiteSmartPrint excel={downloadExcel}/><p className="shift-footnote">{MESS_FOOTNOTE}</p></div>
    <div className="shift-card salary-sites"><h2>Mess plans (mess-plan sites)</h2>
     <MessPlanTable plans={MESS_PLANS}/>
     <p className="shift-footnote">A mess-plan site has no fixed rule: each worker's plan is chosen on the joining form (Mess Plan).</p></div>

@@ -1,4 +1,4 @@
-import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import MessMaster from './MessMaster';
 import App from './App';
@@ -49,7 +49,7 @@ it('a head office login edits a rate and saves it; the joining form and salary t
  expect(screen.queryByRole('button',{name:'Remove plan D113'})).toBeNull();
  expect(screen.queryByRole('spinbutton',{name:'Rate of plan NO'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Save Mess Master'}));
- expect(await screen.findByRole('status')).toHaveTextContent('Mess Master saved');
+ expect(await screen.findByText(/^Mess Master saved/)).toBeVisible();
  const post=calls.find(call=>call.method==='POST')!;
  expect(post.body.version).toBe(0);
  expect(post.body.sites.find((s:any)=>s.site==='Majri OB').rules[0].rate).toBe(215);
@@ -156,7 +156,7 @@ it('Import Excel reads the downloaded layout into the editor with what it change
  expect(posts).toEqual([]);
  expect(foodRule('Majri OB','HPC','Camp','','')?.r).toBe(205);
  fireEvent.click(screen.getByRole('button',{name:'Save Mess Master'}));
- expect(await screen.findByRole('status')).toHaveTextContent('Mess Master saved');
+ expect(await screen.findByText(/^Mess Master saved/)).toBeVisible();
  expect(posts[0].sites.find((s:any)=>s.site==='Majri OB').rules[0].rate).toBe(215);
  expect(screen.queryByRole('region',{name:'Imported from Excel'})).toBeNull();
  expect(foodRule('Majri OB','HPC','Camp','','')?.r).toBe(215);
@@ -172,4 +172,35 @@ it('a site login gets no Import Excel',async()=>{
  render(<MessMaster grant={GRANT}/>);
  await screen.findByRole('button',{name:'Download Excel'});
  expect(screen.queryByRole('button',{name:'Import Excel'})).toBeNull();
+});
+
+it('Smart Print: the site table has its own toolbar; a filter redraws it with each site cell over the lines still shown',async()=>{
+ const {writeCurrent,readCurrent}=await import('./smartPrint/smartPrintStore');
+ const {listKey,defaultSettings}=await import('./smartPrint/smartPrintModel');
+ const {MESS_PRINT_COLUMNS}=await import('./MessMaster');
+ const SmartPrintEverywhere=(await import('./smartPrint/SmartPrintEverywhere')).default;
+ const {useRef}=await import('react');
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json(savedReply({canWrite:false}))));
+ function Page(){const root=useRef<HTMLDivElement>(null);return <div ref={root} className="content"><SmartPrintEverywhere root={root} pageName="Master Configuration"/><MessMaster grant={GRANT}/></div>;}
+ render(<Page/>);
+ await screen.findByRole('button',{name:'Download Excel'});
+ const card=screen.getByRole('heading',{name:'Site-wise mess deduction master'}).closest('.shift-card') as HTMLElement;
+ await waitFor(()=>expect(within(card).getAllByRole('button',{name:/Print\/Export/})).toHaveLength(1));
+ expect(within(card).getByText('20 records')).toBeVisible();
+ // The mess plans table keeps the automatic toolbar.
+ const plansCard=screen.getByRole('heading',{name:'Mess plans (mess-plan sites)'}).closest('.shift-card') as HTMLElement;
+ await waitFor(()=>expect(within(plansCard).getAllByRole('button',{name:/Print\/Export/})).toHaveLength(1));
+
+ const list=listKey('Site-wise mess deduction',MESS_PRINT_COLUMNS);
+ act(()=>writeCurrent(list,{...defaultSettings(MESS_PRINT_COLUMNS),filters:[{key:'category',op:'is',values:['Non-Camp (Local)']}]}));
+ await waitFor(()=>expect(within(card).getByText('4 of 20 records')).toBeVisible());
+ const rows=within(screen.getByRole('table',{name:'Site-wise mess deduction'})).getAllByRole('row').slice(1);
+ expect(rows.map(row=>[...(row as HTMLTableRowElement).cells].map(cell=>cell.textContent))).toEqual([
+  ['Majri OB','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','₹102.5 per day','Allowed','Only for HPC Rate (8 hrs duty)'],
+  ['Dhoptala OB 2nd','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)'],
+  ['Gauri Pauni OB 2nd','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)'],
+  ['Sasti OB','CMPL SCR JV','Non-Camp (Local)','HPC Rate (8 hrs duty)','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)']]);
+ act(()=>writeCurrent(list,null));
+ await waitFor(()=>expect(within(card).getByText('20 records')).toBeVisible());
+ expect(readCurrent(list,MESS_PRINT_COLUMNS)).toBeNull();
 });
