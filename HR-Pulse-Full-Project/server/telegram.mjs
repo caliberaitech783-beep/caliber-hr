@@ -1,4 +1,5 @@
 import {buildPdf} from './pdf.mjs';
+import {SALARY_HOLD_URL} from './salary-hold.mjs';
 import {hierarchyTemplates,currentHierarchy,withOfficeHr,withDriverTrainer} from './joining-hierarchy.mjs';
 import {randomBytes,randomInt,createHash,timingSafeEqual} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
@@ -450,7 +451,8 @@ async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xl
 
 Waiting for the Directors' final approval. If no Director can approve in HRMS or on Telegram (out of station), open HRMS › Trial Status › Approvals and press "Request OTP from Directors".`,trialBot());}
  return {stage,messages,recipients};}
-export function createTelegram(pool){
+/* salaryHoldTap(actor,data,name) → {text,done}: a Director's ✅ Release / ⏸ Keep tap under a held salary (salary-hold.mjs). */
+export function createTelegram(pool,{salaryHoldTap=null}={}){
  const admin=p=>{if(!grantedMenus(p).has('Master Configuration')||assignedSites(p)!==null)fail('Unrestricted Master Configuration access required',403);};
  const tx=async fn=>{const db=await pool.connect();try{await db.query('BEGIN');const result=await fn(db);await db.query('COMMIT');return result;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}};
  return {
@@ -1106,7 +1108,7 @@ export function createTelegram(pool){
   const name=cmllHrEnabled()?'CMLL HR':'MT HR';
   const connectedColumn=mainBotConnectionColumn();
   let callback=null;
-  let menu=null,reply=null,edit=null;
+  let menu=null,reply=null,edit=null,salaryTap=null;
   await tx(async db=>{
    const updates=mt?'hr_telegram_mt_updates':bot==='trial-status'?'hr_telegram_trial_status_updates':bot==='leave-request'?'hr_telegram_leave_request_updates':bot==='employee-track'?'hr_telegram_employee_track_updates':'hr_telegram_updates';
    if(!(await db.query(`INSERT INTO ${updates}(id) VALUES($1) ON CONFLICT DO NOTHING RETURNING id`,[update.update_id])).rowCount)return;
@@ -1115,6 +1117,11 @@ export function createTelegram(pool){
    if(mt&&cb){
     const linked=cb.from?.id&&(await db.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${connectedColumn}`,[String(cb.from.id)])).rowCount;
     if(!linked){callback={bot,id:cb.id,text:'Link your Telegram account in HRMS first.'};return;}
+    /* Salary Hold (owner, 1 Dec 2026): the tap is decided in Pulse-II after this transaction, never while it is open. */
+    if(action.startsWith('sh:')){
+     const actor=(await db.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${connectedColumn}`,[String(cb.from.id)])).rows[0]?.actor||'';
+     salaryTap={actor,data:action,name:[cb.from?.first_name,cb.from?.last_name].filter(Boolean).join(' '),id:cb.id,chat:cb.message?.chat?.id,message:cb.message?.message_id};return;
+    }
     if(action==='mt:trial'||action==='mt:joining'){
      callback={bot,id:cb.id,text:action==='mt:trial'?'Your assigned vehicle trial results and approvals arrive in this chat.':'Your assigned joining requests and approvals arrive in this chat.'};return;
     }
@@ -1213,6 +1220,11 @@ export function createTelegram(pool){
    if(bot==='employee-track')await db.query("DELETE FROM hr_telegram_link_tokens WHERE actor=$1 AND bot='employee-track'",[link.actor]);
    await queueTelegram(db,'linked:'+update.update_id,[link.actor],bot==='employee-track'?EMPLOYEE_TRACK_CONNECTED:bot==='leave-request'?LEAVE_REQUEST_CONNECTED:bot==='trial-status'?TRIAL_STATUS_CONNECTED:bot==='trial'?'Connected. Vehicle trial results from Caliber HR will appear here.':bot==='joining'?'Connected. Joining approval requests from Caliber HR will appear here.':'Your Telegram account is connected to Caliber HR. Leave notifications will appear here.',bot);
   });
+  if(salaryTap){
+   const result=salaryHoldTap?await salaryHoldTap(salaryTap.actor,salaryTap.data,salaryTap.name).catch(()=>({text:'Could not reach Pulse-II. Try again.',done:false})):{text:'Salary Hold is not available.',done:false};
+   await answerCallback('mt',salaryTap.id,result.text);
+   if(result.done)await editTelegramMarkup('mt',salaryTap.chat,salaryTap.message,{inline_keyboard:[[{text:'Open Salary Hold',url:SALARY_HOLD_URL}]]});
+  }
   if(callback)await answerCallback(callback.bot,callback.id,callback.text);
   if(edit)await editTelegramMarkup(edit.bot,edit.chat,edit.message,edit.markup);
   if(reply){try{await sendTelegram(reply.chat,reply.text,reply.bot||'trial-status');}catch{/* the person can tap Start again */}}

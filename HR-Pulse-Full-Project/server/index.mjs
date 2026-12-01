@@ -53,6 +53,9 @@ for(const bot of workflowChatIds)void registerBotWebhook(bot);
 void registerTripBatchWebhook();
 let telegramSending=false;
 const telegramTimer=setInterval(async()=>{if(telegramSending)return;telegramSending=true;try{await deliverTelegram(pool);}catch{console.error('Telegram delivery sweep failed');}finally{telegramSending=false;}},5000);telegramTimer.unref();
+// Salary Hold (salary-hold.mjs): Pulse-II's salary steps told on the CALIBER HR bot, read once a minute.
+const service=createService(pool);let salaryHoldReading=false;
+const salaryHoldTimer=setInterval(async()=>{if(salaryHoldReading)return;salaryHoldReading=true;try{await service.pollSalaryHold();}catch{console.error('Salary Hold feed read failed');}finally{salaryHoldReading=false;}},60_000);salaryHoldTimer.unref();
 const refreshAssetReminders=()=>assetReminders(pool).catch(()=>console.error('Asset reminder refresh failed'));
 await refreshAssetReminders();
 const assetReminderTimer=setInterval(refreshAssetReminders,60*60*1000);assetReminderTimer.unref();
@@ -61,7 +64,7 @@ const releaseFile = await readFile(new URL('./release.json',import.meta.url),'ut
   if(error.code!=='ENOENT')throw error;
   return '{}';
 });
-const server = createApi({ query: sql => pool.query(sql), service:createService(pool), authenticate,
+const server = createApi({ query: sql => pool.query(sql), service, authenticate,
   startupChecks:{employeeMaster:employeeMasterCheck,majriNonHpc:majriNonHpcCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');

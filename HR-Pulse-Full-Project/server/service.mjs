@@ -20,6 +20,7 @@ import {createMessMaster,loadMessMaster} from './mess-master.mjs';
 import {createPaidTraining} from './paid-training.mjs';
 import {createLoans} from './loans.mjs';
 import {createLoanImport} from './loans-import.mjs';
+import {createSalaryHold} from './salary-hold.mjs';
 import {importOutDuty} from './od-import.mjs';
 import {importApprovedLeave} from './approved-leave-import.mjs';
 import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries} from './employee-number.mjs';
@@ -270,8 +271,10 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
           else await queueAdditionStep(db,queueTelegram,{approvalId,record:snapshot,siteName,steps,stage:0,state:'SUBMITTED',requestedBy:profile.actor,assignedOnly:cmllHrEnabled()});}
         return {status:'PENDING'};
   }
-  const telegramBase=createTelegram(pool);
-  return {...telegramBase,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+  /* Payroll Management › Salary Hold (salary-hold.mjs): its API, the bot's ✅ Release taps and the feed timer. */
+  const salaryHold=createSalaryHold(pool);
+  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap});
+  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,pollSalaryHold:salaryHold.pollSalaryHold,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>transaction(db=>payroll(db,profile,method,params,input)),
     ...createDeletion(pool),
     ...createHierarchies(pool),

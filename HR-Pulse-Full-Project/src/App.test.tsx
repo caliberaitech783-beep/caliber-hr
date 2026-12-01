@@ -185,6 +185,8 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
   expect(screen.getByRole('link',{name:'Open in a new tab'})).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
  }
  expect(opened).not.toHaveBeenCalled();
+ /* Salary Hold (owner, 1 Dec 2026) is only for the six named RHR and Director logins. */
+ expect(within(sidebar).queryByRole('button',{name:'Salary Hold'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Asset Management'}));
  expect(screen.getByRole('heading',{name:'Asset Management',level:1})).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Calendar'}));
@@ -201,6 +203,20 @@ it('shows only explicitly assigned desktop privileges',async()=>{
  const sidebar=await screen.findByRole('complementary');
  for(const name of ['Dashboard','Employee Master','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
  for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Master','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
+ window.location.hash='';
+});
+
+it('shows Salary Hold to a named Director who has no other Payroll Management menu',async()=>{
+ const profile={name:'Mohit Chadda',actor:'mohitchadda',permissions:{application:'HR',hrDesktopAccess:['Dashboard']}};
+ window.location.hash='Payroll%20Management';
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(String(url).includes('/salary-hold/sheets')?{sheets:[]}:{profile,modules:{}}));
+ render(<App/>);
+ const sidebar=await screen.findByRole('complementary');
+ expect(within(sidebar).getByRole('button',{name:'Payroll Management'})).toBeTruthy();
+ expect(await within(sidebar).findByRole('button',{name:'Salary Hold'})).toBeTruthy();
+ for(const name of ['Salary Scheme','Payroll Processing','Salary Processing'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
+ expect(await screen.findByRole('heading',{name:'Salary Hold'})).toBeTruthy();
  window.location.hash='';
 });
 

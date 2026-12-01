@@ -1,0 +1,34 @@
+/* Payroll Management › Salary Hold (SalaryHold.tsx): the deck's RHR / Director review sheet. */
+.salary-hold-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.salary-hold-bar label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;min-width:180px}
+.salary-hold-bar label:nth-child(2){min-width:320px;flex:1}
+.salary-hold-stage{padding:9px 12px;border-radius:10px;font-size:13px;margin-bottom:10px;background:#efe9fb;color:#5b3aa6}
+.salary-hold-stage.is-director{background:#fdf3e4;color:#8a5410}
+.salary-hold-stage.is-done{background:#e5f4f2;color:#137a72}
+.salary-hold-kpis{display:flex;flex-wrap:wrap;gap:26px;padding:10px 12px;border-radius:10px;background:#f6f3fa;margin-bottom:10px;font-size:14px}
+.salary-hold-kpis b{margin-left:6px;font-size:16px}
+.salary-hold .held b,.salary-hold-kpis .held b{color:#d98a1c}
+.salary-hold .pass b,.salary-hold-kpis .pass b,.salary-hold-foot b.pass{color:#137a72}
+.salary-hold-foot b.held{color:#d98a1c}
+.salary-hold td.num{text-align:right;white-space:nowrap}
+.salary-hold tr.held td{background:#fdf3e4}
+.salary-hold-total td{font-weight:700;background:#efeaf6}
+.salary-hold-remark{color:#c47a12;font-weight:600}
+.salary-hold-note{display:block;font-size:11px;color:#6f6580;font-weight:400}
+.salary-hold-actions{white-space:nowrap}
+.salary-hold-actions>*+*{margin-left:6px}
+.salary-hold-chip{display:inline-block;background:#e89a2c;color:#fff;border-radius:7px;padding:4px 10px;font-size:12px;font-weight:700}
+.salary-hold .shift-pick.hold{border-color:#e89a2c;color:#b06d10}
+.salary-hold .shift-pick.release{border-color:#137a72;color:#137a72}
+.salary-hold-panel{margin-top:14px;padding:14px;border:1px solid #f0d6ad;border-radius:12px;background:#fffaf2;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.salary-hold-panel h2{flex-basis:100%;margin:0;font-size:15px}
+.salary-hold-panel label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;min-width:260px;flex:1}
+.salary-hold-chips{flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap}
+.salary-hold-chips button{border:0;border-radius:20px;padding:4px 12px;background:#fdf3e4;color:#8a5410;cursor:pointer;font-size:12px}
+.salary-hold-foot{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;margin-top:14px;padding:12px;border-radius:10px;background:#f6f3fa}
+.salary-hold-trail{margin-top:12px;font-size:13px}
+.salary-hold-trail ol{margin:8px 0 0;padding-left:20px;color:#4a4058}
+.salary-hold-trail time{color:#6f6580}
+.night-mode .salary-hold-stage,.night-mode .salary-hold-kpis,.night-mode .salary-hold-foot{background:rgba(255,255,255,.06);color:inherit}
+.night-mode .salary-hold tr.held td,.night-mode .salary-hold-panel{background:rgba(232,154,44,.12)}
+.night-mode .salary-hold-total td{background:rgba(255,255,255,.08)}

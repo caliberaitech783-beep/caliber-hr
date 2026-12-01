@@ -287,6 +287,8 @@ CREATE INDEX IF NOT EXISTS hr_loan_recoveries_loan ON hr_loan_recoveries(loan_id
 CREATE UNIQUE INDEX IF NOT EXISTS hr_loan_recoveries_payroll ON hr_loan_recoveries(loan_id,month) WHERE source='Payroll' AND removed_at IS NULL;
 -- Pulse-II's Salary Processing records what an approved salary deducted (mis-loan-dues.mjs): one line per loan and month.
 CREATE UNIQUE INDEX IF NOT EXISTS hr_loan_recoveries_pulse_ii ON hr_loan_recoveries(loan_id,month) WHERE source='Pulse-II salary' AND removed_at IS NULL;
+-- Salary Hold (owner, 1 Dec 2026): where the CALIBER HR bot is in Pulse-II's salary feed (salary-hold.mjs). One line. Never in the purge.
+CREATE TABLE IF NOT EXISTS hr_salary_hold_feed(id integer PRIMARY KEY,trail_after text,run_after text,updated_at timestamptz NOT NULL DEFAULT now());
 
 -- Manual Biometric from .DAT files (owner, 28 Nov 2026): Attendance Management › Biometric Attendance › Manual Biometric.
 -- HR imports one machine's USB attlog .DAT at a time. These tables are deliberately not in the startup purge below.
