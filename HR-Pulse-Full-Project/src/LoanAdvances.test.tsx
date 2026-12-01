@@ -81,3 +81,36 @@ it('saves a salary advance split over two months for an employee found in Employ
   expect(posts[0]).toEqual({employeeId:'CMLL101',type:'Salary Advance',purpose:'',sanctionDate:'2026-12-01',issueDate:'2026-12-01',amount:15000,startMonth:'2026-12',remarks:'',months:2,firstPart:9000});
   expect(await screen.findByText('Salary Advance of ₹15,000 saved for RAVI SHARMA (CMLL101).')).toBeInTheDocument();
 });
+
+it('edits a saved entry: money fields stay fixed once something is recovered, purpose and remarks change with a reason',async()=>{
+  const posts:Record<string,unknown>[]=[];
+  const recovered={...loan,recoveries:[{id:'r1',month:'2026-07',amount:10000,source:'Payroll',ref:'PSL',note:'',addedBy:'hr',addedAt:'2026-07-31T10:00:00Z',removedBy:'',removedAt:null,removeReason:''}]};
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));return Response.json({edited:true,changed:['purpose']});}
+    return Response.json({loans:[recovered],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  const table=within(await screen.findByRole('region',{name:'Loan and advance list'}));
+  fireEvent.click(await table.findByRole('button',{name:'Open the loan of RAVI SHARMA'}));
+  fireEvent.click(screen.getByRole('button',{name:'Edit'}));
+  const edit=within(screen.getByRole('group',{name:'Edit entry'}));
+  expect(edit.getByLabelText('Amount (₹)')).toHaveValue(120000);
+  expect(edit.getByLabelText('Amount (₹)')).toBeDisabled();
+  expect(edit.getByLabelText('Instalment / EMI (₹)')).toBeDisabled();
+  expect(edit.getByText(/Something is already recovered/)).toBeInTheDocument();
+  fireEvent.change(edit.getByLabelText('Purpose'),{target:{value:'House repair'}});
+  const save=edit.getByRole('button',{name:'Save changes'});
+  expect(save).toBeDisabled();
+  fireEvent.change(edit.getByLabelText('Reason for the edit'),{target:{value:'Purpose corrected'}});
+  fireEvent.click(save);
+  await waitFor(()=>expect(posts).toHaveLength(1));
+  expect(posts[0]).toEqual({action:'edit',type:'Loan',purpose:'House repair',sanctionDate:'2026-06-15',issueDate:'2026-06-20',amount:120000,startMonth:'2026-07',remarks:'',
+    instalments:12,emi:10000,reason:'Purpose corrected'});
+  expect(await screen.findByText('Entry edited.')).toBeInTheDocument();
+});
+
+it('fills the edit form from a saved salary advance split over two months',async()=>{
+  const {draftOf}=await import('./LoanAdvances');
+  expect(draftOf({type:'Salary Advance',purpose:'',sanctionDate:'2026-11-25',issueDate:'2026-11-28',amount:15000,startMonth:'2026-12',instalments:2,emi:9000,firstPart:9000,remarks:''}))
+    .toMatchObject({months:'2',firstPart:'9000',emi:'',amount:'15000'});
+});

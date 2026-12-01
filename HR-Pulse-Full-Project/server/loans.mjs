@@ -271,7 +271,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         throw error;
       } finally { db.release(); }
     },
-    /** {action:'emi'|'foreclose'|'undoForeclose'|'recover'|'removeRecovery'|'cancel', ...} on one loan. */
+    /** {action:'edit'|'emi'|'foreclose'|'undoForeclose'|'recover'|'removeRecovery'|'cancel', ...} on one loan. */
     async loanAction(profile, id, input) {
       const action = text(input?.action);
       if (action === 'emi') return change(profile, id, async (db, loan, recs) => {
@@ -343,6 +343,33 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         const reason = reasonOf(input, 'why the recovery is removed');
         await db.query('UPDATE hr_loan_recoveries SET removed_by=$2,removed_at=now(),remove_reason=$3 WHERE id=$1', [recovery.id, profile.actor, reason]);
         return {action: 'REMOVE_RECOVERY', detail: {month: recovery.month, amount: recovery.amount, source: recovery.source, reason}, result: {removed: true}};
+      });
+      // Edit (owner, 1 Dec 2026: "add edit option for saved loan entries"). Purpose, remarks and the dates always; type,
+      // amount, first month and instalments / EMI / split only while nothing is recovered and no foreclosure is set
+      // (after that the money changes through Change EMI or Foreclose, so a payslip already issued still adds up).
+      if (action === 'edit') return change(profile, id, async (db, loan, recs) => {
+        const reason = reasonOf(input, 'why it is edited');
+        const form = checkLoanForm(input, today());
+        const locked = live(recs).length > 0 || !!loan.foreclosure;
+        const money = form.type !== loan.type || form.amount !== loan.amount || form.startMonth !== loan.startMonth || form.emi !== loan.emi || form.firstPart !== loan.firstPart;
+        if (locked && money) throw fail(live(recs).length
+          ? 'Something is already recovered, so the type, amount, first month and instalments cannot be edited. Use Change EMI or Foreclose.'
+          : 'A foreclosure is set: cancel it before editing the type, amount, first month or instalments.', 409);
+        const first = live(recs).reduce((m, r) => !m || r.month < m ? r.month : m, '');
+        if (first && form.issueDate.slice(0, 7) > first) throw fail(`The issue date cannot be after the first recovery (${first}).`);
+        const before = {type: loan.type, purpose: loan.purpose, sanctionDate: loan.sanctionDate, issueDate: loan.issueDate, amount: loan.amount,
+          startMonth: loan.startMonth, emi: loan.emi, firstPart: loan.firstPart, instalments: loan.instalments, remarks: loan.remarks};
+        const after = {type: form.type, purpose: form.purpose, sanctionDate: form.sanctionDate, issueDate: form.issueDate, amount: form.amount,
+          startMonth: form.startMonth, emi: form.emi, firstPart: form.firstPart, instalments: form.instalments, remarks: form.remarks};
+        const changed = Object.keys(after).filter(k => after[k] !== before[k]);
+        if (!changed.length) throw fail('Nothing was changed.');
+        // A new amount or schedule starts the EMI plan again from the new first month (the old plan stays in the audit).
+        const plan = money ? [{from: form.startMonth, emi: form.emi, reason: 'Edited: ' + reason, by: profile.actor, at: new Date().toISOString()}] : loan.plan;
+        await db.query(`UPDATE hr_loans SET loan_type=$2,purpose=$3,sanction_date=$4::date,issue_date=$5::date,amount=$6,start_month=$7,instalments=$8,emi=$9,
+          first_part=$10,plan=$11,remarks=$12 WHERE id=$1`, [id, form.type, form.purpose, form.sanctionDate, form.issueDate, form.amount, form.startMonth,
+          form.instalments, form.emi, form.firstPart, JSON.stringify(plan), form.remarks]);
+        return {action: 'EDIT', detail: {changed, before: Object.fromEntries(changed.map(k => [k, before[k]])), after: Object.fromEntries(changed.map(k => [k, after[k]])), reason},
+          result: {edited: true, changed}};
       });
       if (action === 'cancel') return change(profile, id, async (db, loan, recs) => {
         if (live(recs).length) throw fail('Something is already recovered on it, so it cannot be cancelled. Foreclose it or record the recovery.', 409);
