@@ -62,7 +62,6 @@ export const MESS_PRINT_DAYS=26;
 export const MESS_PRINT_COLUMNS:SpColumn[]=[{key:'site',label:'Site'},{key:'company',label:'Company'},{key:'category',label:'Category'},
  {key:'duty',label:'Duty / rate type'},{key:'applies',label:'Applies to salary type'},{key:'deduction',label:'Deduction'},{key:'food',label:'Food'},
  {key:'remark',label:'Remark'},{key:'paidDays',label:`Deduction for ${MESS_PRINT_DAYS} paid days`}];
-const MESS_PRINT_LIST=listKey('Site-wise mess deduction',MESS_PRINT_COLUMNS);
 const rupees=(n:number)=>'₹'+n.toLocaleString('en-IN');
 function printRow({S,r}:MessLine,plans:MessPlan[]):SpRow{
  const base={site:siteDisplayName(S.site),company:S.company};
@@ -74,16 +73,20 @@ function printRow({S,r}:MessLine,plans:MessPlan[]):SpRow{
   deduction:r.rate?`₹${r.rate} per ${r.per}`:'No deduction',food:r.food,remark:r.remark,
   paidDays:rupees(!r.rate?0:r.per==='day'?Math.round(r.rate*MESS_PRINT_DAYS):r.rate)};
 }
-function MessSiteSmartPrint({excel}:{excel:()=>Promise<void>}){
+/* Also on Salary Scheme Master's HPC / Non-HPC tabs (owner, 1 Dec 2026: "fix the same filter issue in Salary Scheme
+   Master"). Each page has its own title, so its own filters (the list key is made from the title). Without `excel`
+   the toolbar's Download as Excel is Smart Print's own. */
+export function MessSiteSmartPrint({title='Site-wise mess deduction',subtitle='Master Configuration › Mess Master',excel}:{title?:string;subtitle?:string;excel?:()=>Promise<void>}){
  const[,setVersion]=useState(0);
  useEffect(()=>{const changed=()=>setVersion(n=>n+1);window.addEventListener(SETTINGS_EVENT,changed);return()=>window.removeEventListener(SETTINGS_EVENT,changed);},[]);
+ const list=listKey(title,MESS_PRINT_COLUMNS);
  const lines=messLines(DEFAULT_MESS_SITES),rows=lines.map(line=>printRow(line,MESS_PLANS));
- const settings=readCurrent(MESS_PRINT_LIST,MESS_PRINT_COLUMNS);
+ const settings=readCurrent(list,MESS_PRINT_COLUMNS);
  const filtering=Boolean(settings&&(activeFilters(settings.filters).length||settings.search.trim()));
  const keep=filtering?new Set(applySettings(rows,MESS_PRINT_COLUMNS,{...settings!,sort:null})):null;
  const shown=keep?lines.filter((_,index)=>keep.has(rows[index])):lines;
  return <div data-smart-print="manual">
-  <SmartPrintToolbar title="Site-wise mess deduction" subtitle="Master Configuration › Mess Master" list={MESS_PRINT_LIST} columns={MESS_PRINT_COLUMNS}
+  <SmartPrintToolbar title={title} subtitle={subtitle} list={list} columns={MESS_PRINT_COLUMNS}
    read={()=>({columns:MESS_PRINT_COLUMNS,rows})} count={{shown:shown.length,total:lines.length}} excel={excel}
    note={`Deduction for ${MESS_PRINT_DAYS} paid days: per day = rate × paid days, per month = fixed amount.`}/>
   {shown.length?<MessSiteTable lines={shown}/>:<p className="shift-help">No lines match the filters. Actions › Reset table shows every line.</p>}
