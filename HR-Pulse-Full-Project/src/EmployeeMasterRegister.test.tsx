@@ -115,7 +115,10 @@ it('shows populated Employee Master fields and exports every source column for t
   expect(sections.getAllByRole('button')).toHaveLength(8);
   expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
   expect(screen.getByText('AF-001')).toBeVisible();
+  expect(screen.queryByRole('columnheader',{name:'NOMINEE NAME'})).toBeNull();
   fireEvent.click(sections.getByRole('button',{name:/Salary Details/}));
+  expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toBeVisible();
+  expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
   for(const heading of ['SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY']) {
     expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
   }
@@ -123,8 +126,15 @@ it('shows populated Employee Master fields and exports every source column for t
     expect(screen.getByRole('cell',{name:value})).toBeVisible();
   }
   fireEvent.click(sections.getByRole('button',{name:/Bank Details/}));
+  expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toBeVisible();
+  expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
   for(const heading of ['BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE'])expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
   for(const value of ['SBI','SBIN0001234','00123','BANK'])expect(screen.getByRole('cell',{name:value})).toBeVisible();
+  for(const section of sections.getAllByRole('button').slice(4)){
+    fireEvent.click(section);
+    expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toBeVisible();
+    expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
+  }
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
   fireEvent.click(screen.getByRole('button',{name:'Search'}));
