@@ -16,6 +16,7 @@ import {createEmployeeMasterRegister,isEmployeeEntry} from './employee-master-re
 import {createWorkingHoursImport} from './working-hours-import.mjs';
 import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
 import {createBiometricExceptions} from './biometric-exceptions.mjs';
+import {createMessMaster,loadMessMaster} from './mess-master.mjs';
 import {createPaidTraining} from './paid-training.mjs';
 import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries} from './employee-number.mjs';
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
@@ -275,6 +276,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     ...createWorkingHoursImport(pool),
     ...createEmployeeMasterUpdate(pool),
     ...createBiometricExceptions(pool),
+    ...createMessMaster(pool),
     ...createPaidTraining(pool),
     ...createMisEmployeeSync(pool),
     ...createMisSiteMove(pool),
@@ -289,7 +291,9 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       /* Working Hour Master (working-hours.mjs): the hours every Working Hours field offers. A failed read leaves the
          starting list on the screen; the save still checks the master. */
       const workingHours=await loadWorkingHours(pool).catch(()=>DEFAULT_WORKING_HOURS);
-      return {profile,workingHours,modules:Object.fromEntries(Object.entries(modules).filter(([kind])=>canRead(profile,kind)).map(([kind,config])=>[kind,{...config,fields:config.fields.map(field=>registerRequestKinds.includes(kind)&&field.key==='employeeId'?{...field,reference:'requestEmployees'}:field),canWrite:canWrite(profile,kind)&&(!scoped||Object.hasOwn(managementModules,kind)||[...complianceKinds,'employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','outDutyRequests','gatePasses'].includes(kind))}]))}; },
+      /* Mess Master (mess-master.mjs): the saved food (mess) deduction master, or null to keep the website's starting one. */
+      const messMaster=await loadMessMaster(pool).catch(()=>null);
+      return {profile,workingHours,messMaster,modules:Object.fromEntries(Object.entries(modules).filter(([kind])=>canRead(profile,kind)).map(([kind,config])=>[kind,{...config,fields:config.fields.map(field=>registerRequestKinds.includes(kind)&&field.key==='employeeId'?{...field,reference:'requestEmployees'}:field),canWrite:canWrite(profile,kind)&&(!scoped||Object.hasOwn(managementModules,kind)||[...complianceKinds,'employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','outDutyRequests','gatePasses'].includes(kind))}]))}; },
     async list(profile,kind,params) {
       authorize(profile,kind);
       const page=Math.max(1,Math.min(10000,Number(params.get('page'))||1));

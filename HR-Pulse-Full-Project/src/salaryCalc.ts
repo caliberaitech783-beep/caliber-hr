@@ -39,7 +39,17 @@ export const DEFAULT_MESS_SITES:MessSite[]=[
  {site:'Sasti OB',company:'CMPL SCR JV',plans:false,rules:[HPC_CAMP,HPC_NONCAMP_NO,FIX_CAMP,
   {category:'Camp',duty:'Fixed',rate:100,per:'day',food:'Allowed',remark:'Fixed Rate (12 hrs duty) – special approval'},
   {category:'Camp',duty:'Fixed',rate:70,per:'day',food:'Allowed',remark:'Fixed Rate (12 hrs duty) – special approval'}]}];
-export function loadMessSites():MessSite[]{return DEFAULT_MESS_SITES;}   /* fixed master – not editable from the app */
+export function loadMessSites():MessSite[]{return DEFAULT_MESS_SITES;}
+/* Mess Master (owner, 1 Dec 2026: "make mess master editable"): the saved master comes with the configuration
+   (/api/config `messMaster`, server/mess-master.mjs) and replaces the lists above in place, so every screen that
+   holds them reads it. null (nothing saved yet) puts the starting master back. */
+export type SavedMessMaster={sites:MessSite[];plans:MessPlan[]};
+const copy=<T,>(v:T):T=>JSON.parse(JSON.stringify(v));
+const STARTING_MESS:SavedMessMaster=copy({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS});
+export function applyMessMaster(m:SavedMessMaster|null|undefined){
+ const next=m&&Array.isArray(m.sites)&&Array.isArray(m.plans)?m:STARTING_MESS;
+ DEFAULT_MESS_SITES.splice(0,DEFAULT_MESS_SITES.length,...copy(next.sites));
+ MESS_PLANS.splice(0,MESS_PLANS.length,...copy(next.plans));}
 export const siteNames=(sites:MessSite[]=loadMessSites())=>sites.map(s=>s.site);
 export const siteInfo=(site:string,sites:MessSite[]=loadMessSites())=>sites.find(s=>s.site===site)||null;
 /* Non-HPC at a site: the first Fixed-duty rule is the standard one; any further Fixed rules are individually approved special rates */

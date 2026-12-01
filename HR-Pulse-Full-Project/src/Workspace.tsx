@@ -14,6 +14,7 @@ import LeaveMaster,{LeaveRequests} from './LeaveMaster';
 import ShiftMaster from './ShiftMaster';
 import WorkingHourMaster from './WorkingHourMaster';
 import MessMaster from './MessMaster';
+import {applyMessMaster} from './salaryCalc';
 import {setWorkingHours} from '../server/working-hours.mjs';
 import AttendanceManagement,{attendanceGroup,attendanceSidebarView,attendanceSidebarViews,attendanceViews} from './AttendanceManagement';
 import {Fragment,useEffect,useRef,useState} from 'react';
@@ -55,6 +56,8 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const[masterMenu,setMasterMenu]=useState('Shift Master');
   /* Working Hour Master (owner, 28 Nov 2026): the hours every Working Hours field offers come with the configuration. */
   const[,setWorkingHoursVersion]=useState(()=>{setWorkingHours(initialConfig.workingHours);return 0;});
+  /* Mess Master (owner, 1 Dec 2026): the saved food (mess) deduction master comes with the configuration too. */
+  useState(()=>{applyMessMaster(initialConfig.messMaster);return 0;});
   const[expandedMenu,setExpandedMenu]=useState(()=>isProjectManager(initialConfig.profile)?PM_APPROVALS_PAGE:decodeURIComponent(window.location.hash.slice(1))||'Employee Master');
   const workflow=new URLSearchParams(window.location.search).get('hrWorkflow');
   const[employeeMenu,setEmployeeMenuState]=useState(()=>{
@@ -85,7 +88,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     setEmployeeMenu('Employee Management');
   }
   const pmOnly=isProjectManager(profile);const access=new Set(profile.permissions.hrDesktopAccess||[]);const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>access.has(name))) as readonly (readonly [string,typeof ShieldCheck])[];
-  async function refreshConfig(){const started=performance.now();try{const value=await api<HRConfig>(session.grant,'config');setConfig(value.modules);setProfile(value.profile);setError('');setNotice(`Data loaded. Time taken: ${((performance.now()-started)/1000).toFixed(1)} sec.`);}catch(err){setError((err as Error).message);}}
+  async function refreshConfig(){const started=performance.now();try{const value=await api<HRConfig>(session.grant,'config');applyMessMaster(value.messMaster);setConfig(value.modules);setProfile(value.profile);setError('');setNotice(`Data loaded. Time taken: ${((performance.now()-started)/1000).toFixed(1)} sec.`);}catch(err){setError((err as Error).message);}}
   useEffect(()=>{const timer=setInterval(()=>void refreshConfig(),60000);return()=>clearInterval(timer);},[session.grant]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),5000);return()=>clearTimeout(timer);},[notice]);
   useEffect(()=>{const change=()=>{try{setPage(decodeURIComponent(window.location.hash.slice(1)));}catch{setPage('');}};window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change);},[]);
@@ -168,7 +171,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
       </div>
       {masterMenu==='Shift Master'?<ShiftMaster grant={session.grant} module={config.shifts}/>
         :masterMenu==='Working Hour Master'?<WorkingHourMaster grant={session.grant} module={config.workingHours} onChange={()=>setWorkingHoursVersion(x=>x+1)}/>
-        :masterMenu==='Mess Master'?<MessMaster/>
+        :masterMenu==='Mess Master'?<MessMaster grant={session.grant}/>
         :masterMenu==='Trial Hierarchy'?<HierarchyMaster grant={session.grant}/>
         :masterMenu==='Biometric Exception Master'?<BiometricExceptionMaster grant={session.grant}/>
         :masterMenu==='Paid Training Master'?<PaidTrainingMaster grant={session.grant}/>

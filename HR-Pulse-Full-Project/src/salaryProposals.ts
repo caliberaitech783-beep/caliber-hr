@@ -1,4 +1,4 @@
-import {CFG,DEFAULT_MESS_SITES,SCH,SKILL_CATEGORIES,type MessSite} from './salaryCalc';
+import {CFG,SCH,SKILL_CATEGORIES} from './salaryCalc';
 
 /* A proposal is a full editable copy of the salary scheme master. It only takes effect once the Director approves it. */
 export type SchemeFlags={pf:boolean;esic:boolean;pt:boolean;tds:boolean};
@@ -7,8 +7,9 @@ export type MasterValues={
  days:number;epfRate:number;epfCeil:number;epfFixed:number;
  std:number;rebate:number;cess:number;slabs:{from:number;to:number|null;rate:number}[];
  basicPct:number;hraPct:number;medical:number;esicRate:number;esicLimit:number;
- schemes:{STD:SchemeFlags;STDW:SchemeFlags;WC:SchemeFlags};
- sites:MessSite[]};
+ schemes:{STD:SchemeFlags;STDW:SchemeFlags;WC:SchemeFlags}};
+/* Mess rates left the proposal on 1 Dec 2026: they are kept on the server and changed in Master Configuration › Mess
+   Master (server/mess-master.mjs). A proposal saved before that may still carry 'sites'; it is ignored. */
 export type GrFile={name:string;type:string;size:number;dataUrl:string};
 export type Proposal={id:string;createdAt:string;by:string;note:string;status:'Pending'|'Approved'|'Rejected';master:MasterValues;gr:GrFile|null;decidedAt?:string;decidedBy?:string;remark?:string;changes:string[]};
 
@@ -21,15 +22,14 @@ export function currentMaster():MasterValues{return clone({
  days:CFG.days,epfRate:CFG.epfRate*100,epfCeil:CFG.epfCeil,epfFixed:CFG.epfFixed,
  std:CFG.std,rebate:CFG.rebate,cess:CFG.cess*100,slabs:CFG.slabs.map((s,i)=>({from:s[0],to:CFG.slabs[i+1]?.[0]??null,rate:s[1]*100})),
  basicPct:CFG.basicPct*100,hraPct:CFG.hraPct*100,medical:CFG.medical,esicRate:CFG.esicRate*100,esicLimit:CFG.esicLimit,
- schemes:{STD:flags('STD'),STDW:flags('STDW'),WC:flags('WC')},sites:DEFAULT_MESS_SITES});}
+ schemes:{STD:flags('STD'),STDW:flags('STDW'),WC:flags('WC')}});}
 /* Make an approved master the live one (mutates the shared masters so the joining form and summary use it). */
 export function applyMaster(m:MasterValues){
  SKILL_CATEGORIES.splice(0,SKILL_CATEGORIES.length,...m.wage.map(w=>({value:w.rate,label:`${w.code} – ${w.category}`})));
  CFG.days=m.days;CFG.epfRate=m.epfRate/100;CFG.epfCeil=m.epfCeil;CFG.epfFixed=m.epfFixed;CFG.std=m.std;CFG.rebate=m.rebate;CFG.cess=m.cess/100;
  CFG.slabs.splice(0,CFG.slabs.length,...m.slabs.map(s=>[s.from,s.rate/100] as [number,number]));
  CFG.basicPct=m.basicPct/100;CFG.hraPct=m.hraPct/100;CFG.medical=m.medical;CFG.esicRate=m.esicRate/100;CFG.esicLimit=m.esicLimit;
- (Object.keys(m.schemes) as (keyof MasterValues['schemes'])[]).forEach(k=>{const f=m.schemes[k];Object.assign(SCH[k],{pf:+f.pf,esic:+f.esic,pt:+f.pt,tds:+f.tds});});
- DEFAULT_MESS_SITES.splice(0,DEFAULT_MESS_SITES.length,...clone(m.sites));}
+ (Object.keys(m.schemes) as (keyof MasterValues['schemes'])[]).forEach(k=>{const f=m.schemes[k];Object.assign(SCH[k],{pf:+f.pf,esic:+f.esic,pt:+f.pt,tds:+f.tds});});}
 export function loadActive():{master:MasterValues;proposal:string|null}|null{try{const raw=localStorage.getItem(ACTIVE);return raw?JSON.parse(raw):null;}catch{return null;}}
 export function loadProposals():Proposal[]{try{const raw=localStorage.getItem(PENDING);return raw?JSON.parse(raw):[];}catch{return [];}}
 export function saveProposals(list:Proposal[]){localStorage.setItem(PENDING,JSON.stringify(list));}
@@ -43,8 +43,6 @@ export function diff(a:MasterValues,b:MasterValues):string[]{const out:string[]=
  n('days','Basic days limit');n('epfRate','EPF rate',x=>x+'%');n('epfCeil','EPF Basic ceiling',inr);n('epfFixed','EPF fixed above ceiling',inr);n('std','Standard deduction',inr);n('rebate','Sec 87A rebate limit',inr);n('cess','Cess',x=>x+'%');
  n('basicPct','Basic %',x=>x+'%');n('hraPct','HRA %',x=>x+'%');n('medical','Medical',inr);n('esicRate','ESIC rate',x=>x+'%');n('esicLimit','ESIC Basic limit',inr);
  if(JSON.stringify(a.slabs)!==JSON.stringify(b.slabs))out.push('TDS slabs changed');
- (Object.keys(b.schemes) as (keyof MasterValues['schemes'])[]).forEach(k=>{if(JSON.stringify(a.schemes[k])!==JSON.stringify(b.schemes[k]))out.push(`${k==='STD'?'Standard Salary':k==='STDW'?'Standard Salary (Women)':'Without Compliance'} deduction flags changed`);});
- if(JSON.stringify(a.sites)!==JSON.stringify(b.sites))out.push('Site-wise mess deduction master changed');
- return out;}
+ (Object.keys(b.schemes) as (keyof MasterValues['schemes'])[]).forEach(k=>{if(JSON.stringify(a.schemes[k])!==JSON.stringify(b.schemes[k]))out.push(`${k==='STD'?'Standard Salary':k==='STDW'?'Standard Salary (Women)':'Without Compliance'} deduction flags changed`);}); return out;}
 /* Called once at startup so an approved scheme is live before any form renders. */
 export function restoreApproved(){const a=loadActive();if(a)applyMaster(a.master);}
