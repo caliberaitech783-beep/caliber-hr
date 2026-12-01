@@ -434,8 +434,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     'Salary Details':new Set(['salaryScheme','skill','monthlyGrossSalary','fixedSalary']),
     'Bank Details':new Set(['accountNo','bankName','ifscCode','branch']),
   };
-  const activeColumns=view==='bank'?bankReportColumns:employeeTableColumns.filter(([key])=>sectionFixedKeys[employeeSection]?.has(key));
-  const sectionForSource=(label:string)=>employeeUpdateSections.find(section=>section.columns.some(header=>headerKey(header)===headerKey(label)))?.name||'Joining & Personal Details';
+  const identityKeys=new Set(['employeeId','name']);
+  const activeColumns=view==='bank'?bankReportColumns:employeeTableColumns.filter(([key])=>identityKeys.has(key)||sectionFixedKeys[employeeSection]?.has(key));
+  const sectionForSource=(label:string)=>employeeUpdateSections.find(section=>section.columns.some(header=>headerKey(header)===headerKey(label)))?.name;
+  // Only the fields explicitly present in the matching Update Existing Employee section belong on screen. Legacy and
+  // workbook-only columns remain available in Edit and the complete Excel export, but no longer crowd Personal Details.
   const sourceColumns=view==='employees'?data?.sourceColumns?.filter(column=>sectionForSource(column.label)===employeeSection):undefined;
   const canDownload = !loading && !importing && !exporting && Boolean(data?.total);
   const reportTitle = view==='bank'?'Bank Details':'Employee Master';

@@ -8,6 +8,8 @@ Employee Master reads approved Joining Form / Update Existing Employee data live
 
 Employee Master presents those fields through the same eight-step section navigator exported as `employeeUpdateSections`: Joining & Personal, Job & Posting, Salary, Bank, Educational, Family, Previous Work Experience and Document Checklist. The screen must not fall back to one undifferentiated extra-wide table.
 
+Within that navigator, show only columns explicitly defined for the active Update Existing Employee section; do not put unmatched legacy/workbook headings into Joining & Personal Details. Employee Code and Name are fixed identity columns at the start of every section. Unmatched headings remain available in Edit and the complete Excel export.
+
 ## Every Employee Master column is editable
 
 Owner, 1 December 2026: every column displayed in Employee Master must also appear after **Edit** is clicked. The fixed normalized fields (including classification, salary and bank fields) and every additional imported source-workbook column are populated in the Edit dialog. A correction to an additional column is stored in `data.sourceOverrides`, keyed by the normalized heading; the original `sources[].fields` value is never overwritten, so View details retains the import evidence. The override becomes current on the Employee Master table and in its Excel download. Variant headings with the same normalized key share one edit field. Each edit is validated, site-scoped, version-checked and audited as `source:KEY`. Employees joined through HR Pulse remain edited in Update Existing Employee, where their full record is kept.
