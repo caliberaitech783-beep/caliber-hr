@@ -1,3 +1,13 @@
+# Paid Training Master (drivers and operators)
+
+Owner, 1 December 2026: "create a new master name Paid Training form for drivers and operators".
+
+- Master Configuration › **Paid Training Master** (after Biometric Exception Master), for a login with Master Configuration, inside the login's sites. Find the person in Employee Master by Employee ID or name (CMPL = CMLL = leading zeros), then fill the form: training type (Induction, New vehicle / equipment, Refresher, Safety, Other), vehicle / equipment, trainer, from and to dates, rate per day (₹), remarks.
+- The server counts the days (both dates included, at most 90) and the amount (days × rate, to the paisa); what the browser sends for them is ignored. Start at most 92 days back and 31 ahead; rate more than 0, at most ₹10,000.
+- Only a driver or an operator is taken (`isDriverOrOperator`, the attendance register's rule, so Driver Trainer / Data Entry OP are staff). Refused: a person who has LEFT, an Employee ID on two Employee Master lines, dates overlapping another active training of the same person.
+- A form is never deleted: Cancel asks a reason and keeps it under "Show cancelled". Audit `ADD` / `CANCEL`, kind `paidTrainings`. It only records the training; payroll does not read it yet.
+- `server/paid-training.mjs` (`/api/paid-trainings`, table `hr_paid_trainings` in `attendance-schema.sql`, never in the purge), `src/PaidTrainingMaster.tsx`; `server/paid-training.test.mjs` (in the API deploy list) and `src/PaidTrainingMaster.test.tsx` check it.
+
 # Mess Master in Master Configuration
 
 Owner, 1 December 2026: "create a MESS Master in masters" (with the "3. Site-wise mess deduction master" table of Salary Scheme Master).

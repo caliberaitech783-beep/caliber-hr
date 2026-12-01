@@ -250,6 +250,20 @@ CREATE TABLE IF NOT EXISTS hr_biometric_exceptions(
 CREATE UNIQUE INDEX IF NOT EXISTS hr_biometric_exceptions_active ON hr_biometric_exceptions(employee_number) WHERE removed_at IS NULL;
 CREATE INDEX IF NOT EXISTS hr_biometric_exceptions_dates ON hr_biometric_exceptions(from_date,to_date);
 
+-- Paid Training Master (owner, 1 Dec 2026): one form per paid training of a driver or an operator, by employee number.
+-- days and amount are counted by the server (paid-training.mjs). Cancelling keeps the line. Never put it in the purge.
+CREATE TABLE IF NOT EXISTS hr_paid_trainings(
+ id uuid PRIMARY KEY, employee_number text NOT NULL, employee_id text NOT NULL, name text NOT NULL DEFAULT '',
+ site_id uuid, site text NOT NULL DEFAULT '', department text NOT NULL DEFAULT '', designation text NOT NULL DEFAULT '',
+ training_type text NOT NULL, vehicle text NOT NULL DEFAULT '', trainer text NOT NULL DEFAULT '',
+ from_date date NOT NULL, to_date date NOT NULL, days integer NOT NULL, rate numeric(10,2) NOT NULL, amount numeric(12,2) NOT NULL,
+ remarks text NOT NULL DEFAULT '', added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(),
+ cancelled_by text, cancelled_at timestamptz, cancel_reason text,
+ CHECK (to_date>=from_date)
+);
+CREATE INDEX IF NOT EXISTS hr_paid_trainings_person ON hr_paid_trainings(employee_number,from_date,to_date) WHERE cancelled_at IS NULL;
+CREATE INDEX IF NOT EXISTS hr_paid_trainings_site ON hr_paid_trainings(site_id,from_date);
+
 -- Manual Biometric from .DAT files (owner, 28 Nov 2026): Attendance Management › Biometric Attendance › Manual Biometric.
 -- HR imports one machine's USB attlog .DAT at a time. These tables are deliberately not in the startup purge below.
 -- A site's machines, by the machine no. (Device ID) set on the machine; machine_key is "<site id>:<machine no.>".

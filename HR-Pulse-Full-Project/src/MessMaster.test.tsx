@@ -71,7 +71,7 @@ it('a new site and a new plan can be added and removed again before saving',asyn
  expect(screen.queryByRole('textbox',{name:/Site name/})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Add plan'}));
  const plans=screen.getByRole('table',{name:'Edit mess plans'});
- expect(within(plans).getAllByRole('row').at(-1)?.textContent).toContain('No mess','"No mess" stays last');
+ expect(within(plans).getAllByRole('row').at(-1)?.textContent).toContain('No mess'); // "No mess" stays last
  fireEvent.click(within(plans).getByRole('button',{name:'Remove plan P1'}));
  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
  expect(screen.getByRole('table',{name:'Mess plans'})).toBeVisible();
