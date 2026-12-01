@@ -289,7 +289,7 @@ export default function LoanAdvances({grant}:{grant:string}){
     <thead><tr>{['Month','Amount','By','Receipt / ref','Note','Entered by','Actions'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
     <tbody>{open.recoveries.map(r=><tr key={r.id}><td>{monthText(r.month)}</td><td>{rupees(r.amount)}</td><td>{r.source}</td><td>{r.ref||'—'}</td><td>{r.note||'—'}</td>
      <td>{r.addedBy}<br/><small>{when(r.addedAt)}</small>{r.removedAt&&<><br/><small>Removed by {r.removedBy}: {r.removeReason}</small></>}</td>
-     <td>{r.removedAt?'Removed':r.source==='Payroll'||open.foreclosure?.ref===r.ref&&r.note==='Foreclosure'?'—':<RemoveRecovery busy={busy} onRemove={reason=>void run({action:'removeRecovery',recoveryId:r.id,reason},'Recovery removed.')}/>}</td></tr>)}</tbody>
+     <td>{r.removedAt?'Removed':r.source==='Payroll'||r.source==='Pulse-II salary'||open.foreclosure?.ref===r.ref&&r.note==='Foreclosure'?'—':<RemoveRecovery busy={busy} onRemove={reason=>void run({action:'removeRecovery',recoveryId:r.id,reason},'Recovery removed.')}/>}</td></tr>)}</tbody>
    </table>{!open.recoveries.length&&<p className="shift-help">Nothing recovered yet.</p>}</div>
   </section>}
  </section>;
