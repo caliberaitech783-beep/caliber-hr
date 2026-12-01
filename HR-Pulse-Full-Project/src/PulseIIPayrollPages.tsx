@@ -5,7 +5,10 @@ import {inPulseII} from './hr-paths';
    Both pages are HR's now: they are under Payroll Management here and no longer in Pulse-II's sidebar. They still run
    in Pulse-II (pulse-ll.cmll.in), because the roster is built from Pulse-II's trip cards and the Directors' day locks,
    and the salary sheet, its approvals, OTPs and bank files are kept there. Pulse-II opens a page by its address
-   (?page=…) and keeps it through its Pulse sign-in; each page still checks who may open it. */
+   (?page=…) and keeps it through its Pulse sign-in; each page still checks who may open it.
+   Owner, 1 Dec 2026: "it should be on the same page for process as it was earlier in MIS": the page is shown inside
+   HR Pulse's workspace (a frame), not in a new tab. pulse.cmll.in and pulse-ll.cmll.in are one site (cmll.in), so
+   Pulse-II's sign-in reaches the frame. "Open in a new tab" stays for a browser that will not show it. */
 export const PULSE_II_ORIGIN = 'https://pulse-ll.cmll.in';
 export const pulseIIPayrollPages = {
   'Final Attendance Roster': {
@@ -20,24 +23,31 @@ export const pulseIIPayrollPages = {
 export type PulseIIPayrollPage = keyof typeof pulseIIPayrollPages;
 export const isPulseIIPayrollPage = (name: string): name is PulseIIPayrollPage => Object.hasOwn(pulseIIPayrollPages, name);
 
-/* Inside Pulse-II (HR Pulse at /hr/) the page is in the same app; from hrpulse.cmll.in it opens in a new tab. */
+/* Inside Pulse-II (HR Pulse at /hr/) the page is in the same app and opens in the same window; from pulse.cmll.in it
+   is shown in a frame on the page. */
 export function pulseIIPageUrl(name: PulseIIPayrollPage, embedded = inPulseII) {
   const path = '/?page=' + pulseIIPayrollPages[name].slug;
   return embedded ? path : PULSE_II_ORIGIN + path;
 }
-export const pulseIIPageTarget = (embedded = inPulseII) => (embedded ? '_top' : '_blank');
 
-/* Opened straight from the menu click (a click may open a tab); the card below stays as the way in when the browser
-   blocks it. */
+/* Only inside Pulse-II does the menu click leave HR Pulse (to Pulse-II's own page, same window). */
 export function openPulseIIPage(name: PulseIIPayrollPage, embedded = inPulseII) {
-  try { window.open(pulseIIPageUrl(name, embedded), pulseIIPageTarget(embedded), 'noopener'); } catch { /* the card's button opens it */ }
+  if (!embedded) return;
+  try { window.open(pulseIIPageUrl(name, embedded), '_top'); } catch { /* the card's link opens it */ }
 }
 
 export default function PulseIIPayrollPage({name}: {name: PulseIIPayrollPage}) {
-  return <section className="data-card">
+  const url = pulseIIPageUrl(name);
+  if (inPulseII) return <section className="data-card">
     <h2>{name}</h2>
     <p className="help-text">{pulseIIPayrollPages[name].about}</p>
-    <p className="help-text">This page runs in Pulse-II with the same Pulse sign-in. It shows only the sites your login handles.</p>
-    <a className="primary" href={pulseIIPageUrl(name)} target={pulseIIPageTarget()} rel="noopener noreferrer"><ExternalLink/> Open {name}</a>
+    <a className="primary" href={url} target="_top"><ExternalLink/> Open {name}</a>
+  </section>;
+  return <section className="data-card pulse-ii-frame-card">
+    <div className="pulse-ii-frame-head">
+      <h2>{name}</h2>
+      <a className="secondary" href={url} target="_blank" rel="noopener noreferrer"><ExternalLink/> Open in a new tab</a>
+    </div>
+    <iframe key={name} className="pulse-ii-frame" title={name} src={url} allow="clipboard-write; fullscreen"/>
   </section>;
 }

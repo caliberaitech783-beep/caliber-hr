@@ -175,18 +175,16 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
   fireEvent.click(screen.getByRole('button',{name}));
   expect(screen.getByRole('heading',{name})).toBeTruthy();
  }
- /* Owner, 30 Nov 2026: Final Attendance Roster and Salary Processing moved from MIS to HR. They run in Pulse-II and open
-    from here: straight from the click, and from the card's link when the browser blocks the new tab. */
+ /* Owner, 30 Nov 2026: Final Attendance Roster and Salary Processing moved from MIS to HR. They run in Pulse-II.
+    Owner, 1 Dec 2026: shown on the same page (a frame in the workspace); the click never opens a new tab. */
  const opened=vi.spyOn(window,'open').mockReturnValue(null);
  for(const [name,slug] of [['Final Attendance Roster','final-attendance-roster'],['Salary Processing','salary-processing']]){
   fireEvent.click(within(sidebar).getByRole('button',{name}));
-  expect(opened).toHaveBeenLastCalledWith(`https://pulse-ll.cmll.in/?page=${slug}`,'_blank','noopener');
   expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
-  const link=screen.getByRole('link',{name:`Open ${name}`});
-  expect(link).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
-  expect(link).toHaveAttribute('target','_blank');
+  expect(screen.getByTitle(name)).toHaveAttribute('src',`https://pulse-ll.cmll.in/?page=${slug}`);
+  expect(screen.getByRole('link',{name:'Open in a new tab'})).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
  }
- expect(opened).toHaveBeenCalledTimes(2);
+ expect(opened).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'Asset Management'}));
  expect(screen.getByRole('heading',{name:'Asset Management',level:1})).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Calendar'}));
