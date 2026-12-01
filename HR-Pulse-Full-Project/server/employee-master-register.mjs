@@ -67,6 +67,31 @@ const extraColumnKey = label => {
   return baseLabels.has(key)||bankField(label)||salaryLabels.has(key)||amountLabels.has(key) ? '' : key;
 };
 
+// Employee Master has one stable schema. A search result must not lose columns merely because that employee's
+// workbook/source did not contain them; those values are shown as blank and can still be completed in Edit.
+const employeeMasterSourceLabels = [
+  'WUIN NO','BIOMETRIC PUNCH NO','EMPLOYEE AADHAR NAME',"FATHER'S NAME",'DATE OF BIRTH','GENDER',
+  'PERSONAL MOBILE NO','COMPANY CODE','SITE / OFFICE CODE','SITE / OFFICE NAME','JOINING CATEGORY(OB/SITE/HO/COP)',
+  'STAFF CATEGORY (MANAGEMENT, STAFF, SUPERVISOR, WORKER, DRIVER, OPERATOR, CONTRACTUAL.)',
+  'EMPLOYEE TYPE(PERMANENT/CONTRACTUAL)','DATE OF JOINING','CONFIRMATION STATUS','REPORTS TO EMPLOYEE CODE',
+  'HOLIDAY GROUP','SHIFT CODE','EMPLOYEE CATEGORY','LPC RATE 01-10-26','FIXED GROSS','MONTHLY CTC','ANNUAL CTC',
+  'AADHAR NO','UAN NO','COLUMN 34','ESIC NO','DRIVING LICENCE NO','VTC NO','EMPLOYMENT STATUS','JOINING CATEGORY *',
+  'FULL NAME *','FATHER / SPOUSE NAME *','MOBILE *','AADHAAR NO. *','PAN NO.','PERMANENT ADDRESS','JOINING DATE *',
+  'EMPLOYMENT TYPE','VT CERTIFICATE NO.','PAYMENT MODE','UAN','DATA SOURCE','FORM D','DESIGNATIONS','AGE',
+  'MOBILE NUMBER','EMERGENCY CONTACT NUMBER','QUALIFICATION','MARRIED / UNMARRIED','VILLAGE/ADDRES','POLICE STATION',
+  'DIST','STATE','AADHAR NUMBER','UAN NUMBER','PANCARD NUMBER','VTC NUMBER','VTC DATE FROM','VTC DATE TO',
+  'VTC EXPRED DATE','IME NUMBER','IME DATE','IME EXPIRED DATE','NOMINEE NAME','IDENTIFICATION MARK','LICENCE NUMBER',
+  'LICENCE VALIDITY','REFERENCE NAME','SECTION ABSTRACT','CAMP / LOCAL','EMP STATUS','LEAVE PERIOD','REPORTING DATE',
+  'AUTHORISED/ UNAUTHORISED','CATEGORY OF EMPLOYEE','ACCOMMONDATION TYPE','LOCAL/NON-LOCAL','DUTY HRS.','MEDICAL BOOK',
+  'MEDICAL BATCH','DATE','SOURCE ROW NUMBER','SHORT NAME','FATHER NAME','VTC','VALID UPTO','DOB','DOJ','VILL','CITY',
+  'PINCODE','PS','DUDHICHUA EAST OB','WORKSHOP DUDHICHUA EAST OB','PANCRD','DL NUMBER','EXPIRED','ACCOUNT',
+  'CASTE/CATEGORY','ALTERNATE MOBILE','PRESENT ADDRESS','SHIFT *','RESIDENT','MEDICAL EXAMINATION DATE *','DEF',
+  'DL CLASS DATE','PF ACCOUNT NO','PF DEDUCTION','ESIC ACCOUNT NO','ESIC ESTABLISHMENT CODE','ESIC APPLICABLE',
+  'DL VALID UPTO','BLOOD GROUP','CANDIDATE E-MAIL *','EMERGENCY CONTACT NAME','COLUMN 68','HELPER',
+  'AUTHORIZATION NUMBER','NOC OR LEFT','REMARK','A FORM','NAME OF EMPLOYEE','LAST WORKING DATE','RESIGNATION DATE',
+  'MONTH','RELAY','COLUMN 44',
+];
+
 function employeeSourceFields(data={}, joiningPay={}) {
   const salary = {salaryScheme:data.salaryScheme||data.salaryType||'',skill:data.skill||data.salarySkill||data.skillCategory||''};
   const values = new Map();
@@ -100,7 +125,7 @@ function employeeSourceFields(data={}, joiningPay={}) {
 
 function employeeSourceColumns(labels) {
   const columns = new Map();
-  for (const label of labels) {
+  for (const label of [...employeeMasterSourceLabels,...labels]) {
     const key=extraColumnKey(label);
     if (key && !columns.has(key)) columns.set(key,label.trim());
   }
