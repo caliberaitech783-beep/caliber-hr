@@ -28,7 +28,8 @@ test('Majri Non-HPC migration contains exactly the workbook employees and change
       assert.match(sql,/site_code='WCL-MAJRI'/);
       assert.match(sql,/data->>'salaryScheme'/);
       assert.match(sql,/data->>'salaryType'/);
-      assert.match(sql,/jsonb_array_elements\(COALESCE\(r\.data->'sources'/);
+      assert.match(sql,/jsonb_typeof\(r\.data->'sources'\)='array'/);
+      assert.match(sql,/jsonb_typeof\(source->'fields'\)='array'/);
       assert.match(sql,/NOT EXISTS \(\s*SELECT 1 FROM hr_records e/);
       assert.match(sql,/jsonb_set\(r\.data,'\{salaryScheme\}'/);
       assert.doesNotMatch(sql,/monthlyGrossSalary|fixedSalary|skill/);

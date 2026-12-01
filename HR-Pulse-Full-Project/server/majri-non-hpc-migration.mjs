@@ -56,8 +56,8 @@ export async function applyMajriNonHpcSalaryMigration(pool) {
           AND btrim(COALESCE(r.data->>'salaryType',''))=''
           AND NOT EXISTS (
             SELECT 1
-            FROM jsonb_array_elements(COALESCE(r.data->'sources','[]'::jsonb)) source
-            CROSS JOIN LATERAL jsonb_array_elements(COALESCE(source->'fields','[]'::jsonb)) field
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.data->'sources')='array' THEN r.data->'sources' ELSE '[]'::jsonb END) source
+            CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source->'fields')='array' THEN source->'fields' ELSE '[]'::jsonb END) field
             WHERE regexp_replace(upper(COALESCE(field->>0,'')),'[^A-Z0-9]','','g')=ANY($2::text[])
               AND btrim(COALESCE(field->>1,''))<>''
           )
