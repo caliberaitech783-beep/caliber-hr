@@ -90,12 +90,12 @@ it('saves the leaving date, and shows no Remove to a login that may not remove',
   expect(sent).toEqual([{version:4,changes:{leavingDate:'2026-11-20'}}]);
 });
 
-it('shows populated Employee Master fields and prints the full filtered report',async()=>{
-  const first = {id:'1',employeeId:'CMLL001',aFormNo:'AF-001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'};
+it('shows populated Employee Master fields and exports every source column for the full filtered report',async()=>{
+  const first = {id:'1',employeeId:'CMLL001',aFormNo:'AF-001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti',sourceValues:{PAYMENTMODE:'BANK',NOMINEENAME:'Parent One'}};
   const last = {id:'51',employeeId:'CMLL051',aFormNo:'AF-051',name:'Later & employee',site:'Sasti OB',bankName:'BOI',ifscCode:'BKID0000001',accountNo:'00456',branch:'Nagpur'};
   const fetchMock = vi.fn(async(url:string)=>{
     const params = new URL(url).searchParams;
-    return Response.json(params.has('export') ? {complete:true,rows:[first,last]} : {
+    return Response.json(params.has('export') ? {complete:true,rows:[first,last],sourceColumns:[{key:'PAYMENTMODE',label:'Payment Mode'},{key:'NOMINEENAME',label:'Nominee Name'}]} : {
       rows:[{...first,salaryScheme:'HPC',skill:'Skilled',monthlyGrossSalary:27850,fixedSalary:null,sourceValues:{PAYMENTMODE:'BANK'}},{...last,salaryScheme:'NON',monthlyGrossSalary:31200,fixedSalary:32000}],
       sourceColumns:[{key:'PAYMENTMODE',label:'Payment Mode'}],
       total:51,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
@@ -140,6 +140,15 @@ it('shows populated Employee Master fields and prints the full filtered report',
   expect(pdf).toContain('AF-051');
   expect(pdf).not.toContain('BKID0000001');
   expect(pdf).not.toContain('(00456)');
+  fireEvent.click(download);
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as Excel'}));
+  await waitFor(()=>expect(files).toHaveLength(2),{timeout:5000});
+  const ExcelJS=(await import('exceljs')).default,book=new ExcelJS.Workbook();
+  await book.xlsx.load(await files[1].arrayBuffer());
+  const sheet=book.getWorksheet('Employee Master Report')!;
+  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','NOMINEE NAME']));
+  const headers=(sheet.getRow(1).values as unknown[]).map(String);
+  expect(sheet.getRow(2).getCell(headers.indexOf('NOMINEE NAME')).value).toBe('Parent One');
 });
 
 it('imports with filter: shows the file first, lists lines it cannot place, and sends only the lines shown and ticked',async()=>{

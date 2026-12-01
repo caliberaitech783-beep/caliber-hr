@@ -104,6 +104,8 @@ function employeeSourceColumns(labels) {
   return Array.from(columns,([key,label])=>({key,label}));
 }
 
+const sourceLabels = rows => rows.flatMap(row=>(row.data?.sources??[]).flatMap(source=>(source?.fields??[]).map(([label])=>label)));
+
 function parseBankRows(rows) {
   if (!Array.isArray(rows)||!rows.length||rows.length>10000) throw fail('Import 1–10,000 bank detail rows at a time.');
   const seen=new Set();
@@ -240,7 +242,12 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
           ...(row.source==='joining'?{source:'joining'}:{})};
       });
       if (params.get('export') === '1') {
-        return {complete:true,rows:formatRows(await pool.query(selectRows,values))};
+        const listing=await pool.query(selectRows,values);
+        return {
+          complete:true,
+          rows:formatRows(listing).map((row,index)=>({...row,...employeeSourceFields(listing.rows[index].data,listing.rows[index].joining_pay)})),
+          sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
+        };
       }
       const [count, listing, sites, labels] = await employeeRegisterPage(pool, {
         lines,scope,site,search,page,pageSize,numberSql,

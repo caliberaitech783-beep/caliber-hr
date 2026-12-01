@@ -74,7 +74,7 @@ test('details correct only the employee ID fields copied from the workbook',asyn
   assert.equal(fields[0][1],'CMPL001');
 });
 
-test('export returns the full filtered register within the assigned sites',async()=>{
+test('export returns every normalized and source column for the full filtered register within the assigned sites',async()=>{
   const queries = [];
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
     if ((sql.includes("kind='sites'")&&!sql.startsWith('WITH '))) return {rows:[{id:siteId}]};
@@ -97,6 +97,8 @@ test('export returns the full filtered register within the assigned sites',async
     {bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'},
   );
   assert.equal(result.rows[0].sources,undefined);
+  assert.deepEqual(result.sourceColumns,[{key:'FATHERNAME',label:'Father Name'}]);
+  assert.deepEqual(result.rows[0].sourceValues,{FATHERNAME:'Parent'});
 });
 
 test('report exposes only the requested bank detail fields and accepts their common workbook headings',()=>{

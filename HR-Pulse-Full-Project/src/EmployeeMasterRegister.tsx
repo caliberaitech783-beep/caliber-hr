@@ -365,14 +365,19 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     setExporting(true);
     try {
       const params = new URLSearchParams({site,search:query,export:'1'});
-      const {complete,rows} = await api<{complete:boolean;rows:Employee[]}>(grant,`employee-master-register?${params}`);
+      const {complete,rows,sourceColumns=[]} = await api<{complete:boolean;rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[]}>(grant,`employee-master-register?${params}`);
       if (!complete) throw new Error('The full employee export is temporarily unavailable. Try again shortly.');
       if (!rows.length) throw new Error('No employees match the current selection.');
-      const activeColumns=view==='bank'?bankReportColumns:registerColumns;
+      const activeColumns=view==='bank'
+        ? bankReportColumns.map(([key,header,width])=>({key,header,width}))
+        : [
+          ...employeeTableColumns.map(([key,header,width])=>({key,header,width})),
+          ...sourceColumns.map(({key,label})=>({key:`source:${key}`,header:label,width:Math.min(Math.max(label.length+2,14),38)})),
+        ];
       const {regionEmployeeExcel} = await import('./regionEmployeeExcel');
       const workbook = await regionEmployeeExcel(
-        activeColumns.map(([,header,width])=>({header,width})),
-        rows.map(row=>activeColumns.map(([key])=>row[key] ?? '')),
+        activeColumns.map(({header,width})=>({header,width})),
+        rows.map(row=>activeColumns.map(({key})=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]??'':String((row as Record<string,unknown>)[key]??''))),
         view==='bank'?'Bank Details':'Employee Master Report',
       );
       downloadBlob(view==='bank'?'bank-details.xlsx':'hr-employee-master.xlsx',workbook);
