@@ -17,6 +17,7 @@ import {createWorkingHoursImport} from './working-hours-import.mjs';
 import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
 import {createBiometricExceptions} from './biometric-exceptions.mjs';
 import {createPaidTraining} from './paid-training.mjs';
+import {createLoans} from './loans.mjs';
 import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries} from './employee-number.mjs';
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
 import {createMisSiteMove} from './mis-site-move.mjs';
@@ -276,6 +277,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     ...createEmployeeMasterUpdate(pool),
     ...createBiometricExceptions(pool),
     ...createPaidTraining(pool),
+    ...createLoans(pool),
     ...createMisEmployeeSync(pool),
     ...createMisSiteMove(pool),
     ...createTripBatchBot(pool),

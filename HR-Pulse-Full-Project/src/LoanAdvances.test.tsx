@@ -1,0 +1,83 @@
+import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {afterEach,expect,it,vi} from 'vitest';
+import LoanAdvances,{newEntryPlan} from './LoanAdvances';
+
+afterEach(()=>{
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const ID='60000000-0000-4000-8000-000000000001';
+const schedule={lines:[
+  ...['2026-07','2026-08','2026-09','2026-10','2026-11'].map((month,i)=>({month,amount:10000,status:'Recovered',balance:110000-i*10000,sources:['Payroll']})),
+  ...['2026-12','2027-01','2027-02','2027-03','2027-04','2027-05','2027-06'].map((month,i)=>({month,amount:10000,status:'Due',balance:60000-i*10000}))],
+  recovered:50000,pending:70000,next:{month:'2026-12',amount:10000,status:'Due',balance:60000},status:'Active',endMonth:'2027-06',recoveredCount:5,remainingCount:7,emiNow:10000};
+const loan={id:ID,employeeId:'CMLL101',name:'RAVI SHARMA',site:'Majri OB',department:'',designation:'FITTER',type:'Loan',purpose:'Medical',sanctionDate:'2026-06-15',issueDate:'2026-06-20',
+  amount:120000,startMonth:'2026-07',instalments:12,emi:10000,firstPart:10000,plan:[{from:'2026-07',emi:10000,reason:'Sanctioned',by:'hr',at:'2026-06-20T10:00:00Z'}],foreclosure:null,remarks:'',
+  addedBy:'hr',addedAt:'2026-06-20T10:00:00Z',cancelledBy:'',cancelledAt:null,cancelReason:'',recoveries:[],schedule};
+
+it('shows what a new entry will recover: a salary advance in one month or split over two, a loan by instalments',()=>{
+  const base={type:'Salary Advance',purpose:'',sanctionDate:'',issueDate:'',amount:'15000',instalments:'',emi:'',startMonth:'2026-12',months:'2',firstPart:'9000',remarks:''};
+  expect(newEntryPlan(base).text).toBe('Dec 2026: ₹9,000 · Jan 2027: ₹6,000 (rest)');
+  expect(newEntryPlan({...base,firstPart:'15000'}).error).toMatch(/less than ₹15,000/);
+  expect(newEntryPlan({...base,months:'1'}).text).toBe('Dec 2026: ₹15,000 (whole advance in one month)');
+  expect(newEntryPlan({...base,type:'Loan',amount:'120000',instalments:'12'}).text).toBe('12 instalments of ₹10,000, Dec 2026 to Nov 2027');
+  expect(newEntryPlan({...base,type:'Loan',amount:'100',instalments:'3'}).text).toBe('3 instalments of ₹33.34 (last ₹33.32), Dec 2026 to Feb 2027');
+});
+
+it('opens a loan, changes the EMI for the remaining months and forecloses it',async()=>{
+  const posts:{url:string;body:Record<string,unknown>}[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push({url,body:JSON.parse(String(options.body))});return Response.json({changed:true});}
+    return Response.json({loans:[loan],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  const table=within(await screen.findByRole('region',{name:'Loan and advance list'}));
+  expect(await table.findByText('RAVI SHARMA')).toBeInTheDocument();
+  fireEvent.click(table.getByRole('button',{name:'Open the loan of RAVI SHARMA'}));
+  fireEvent.click(screen.getByRole('button',{name:'Change EMI'}));
+  const emi=within(screen.getByRole('group',{name:'Change EMI'}));
+  expect(emi.getByLabelText('From month')).toHaveValue('2026-12');
+  fireEvent.change(emi.getByLabelText('New EMI (₹)'),{target:{value:'5000'}});
+  expect(emi.getByText('Pending ₹70,000 → 14 instalments of ₹5,000, ending Jan 2028. EMI now ₹10,000.')).toBeInTheDocument();
+  const save=emi.getByRole('button',{name:'Save EMI change'});
+  expect(save).toBeDisabled();
+  fireEvent.change(emi.getByLabelText('Reason'),{target:{value:'Employee request'}});
+  fireEvent.click(save);
+  await waitFor(()=>expect(posts).toHaveLength(1));
+  expect(posts[0]).toEqual({url:expect.stringMatching(new RegExp(`/api/loans/${ID}$`)),body:{action:'emi',from:'2026-12',emi:5000,reason:'Employee request'}});
+  expect(await screen.findByText('EMI changed to ₹5,000 from Dec 2026.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Foreclose'}));
+  const fc=within(screen.getByRole('group',{name:'Foreclose'}));
+  fireEvent.change(fc.getByLabelText('Paid by'),{target:{value:'Bank transfer'}});
+  expect(fc.getByRole('button',{name:'Foreclose loan'})).toBeDisabled();
+  fireEvent.change(fc.getByLabelText('Receipt no. / UTR'),{target:{value:'UTR123'}});
+  fireEvent.click(fc.getByRole('button',{name:'Foreclose loan'}));
+  await waitFor(()=>expect(posts).toHaveLength(2));
+  expect(posts[1].body).toEqual({action:'foreclose',month:'2026-12',mode:'Bank transfer',ref:'UTR123'});
+});
+
+it('saves a salary advance split over two months for an employee found in Employee Master',async()=>{
+  const posts:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){const body=JSON.parse(String(options.body));posts.push(body);return Response.json({id:ID,name:'RAVI SHARMA',employeeId:'CMLL101',type:body.type,amount:body.amount});}
+    if(url.includes('find=')) return Response.json({employees:[{employeeId:'CMLL101',name:'RAVI SHARMA',site:'Majri OB',department:'',designation:'FITTER',status:'ACTIVE'}]});
+    return Response.json({loans:[],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  expect(await screen.findByText(/No loan or advance yet/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:/New entry/}));
+  fireEvent.change(screen.getByLabelText('Employee ID or name'),{target:{value:'CMLL101'}});
+  fireEvent.click(screen.getByRole('button',{name:/Find in Employee Master/}));
+  fireEvent.click(await screen.findByRole('button',{name:'Select RAVI SHARMA (CMLL101)'}));
+  const entry=within(screen.getByRole('form',{name:'Loan or advance form'}));
+  fireEvent.change(entry.getByLabelText('Type'),{target:{value:'Salary Advance'}});
+  fireEvent.change(entry.getByLabelText('Amount (₹)'),{target:{value:'15000'}});
+  fireEvent.change(entry.getByLabelText('Recover in'),{target:{value:'2'}});
+  fireEvent.change(entry.getByLabelText("First month's part (₹)"),{target:{value:'9000'}});
+  expect(screen.getByText('Dec 2026: ₹9,000 · Jan 2027: ₹6,000 (rest)')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:/Save salary advance/}));
+  await waitFor(()=>expect(posts).toHaveLength(1));
+  expect(posts[0]).toEqual({employeeId:'CMLL101',type:'Salary Advance',purpose:'',sanctionDate:'2026-12-01',issueDate:'2026-12-01',amount:15000,startMonth:'2026-12',remarks:'',months:2,firstPart:9000});
+  expect(await screen.findByText('Salary Advance of ₹15,000 saved for RAVI SHARMA (CMLL101).')).toBeInTheDocument();
+});

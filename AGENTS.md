@@ -1,3 +1,14 @@
+# Loan and Advances
+
+Owner, 1 December 2026: "create a form for this" (his HTML Loan, Advances & Salary Advances Tracker): "if salary advance it can be deducted partially in 2 months; in loan case there should be forcloser option and ... he can change the emi for remaining months". Asked, he chose: deduct automatically in HR Pulse's Payroll Processing (not Pulse-II), new EMI with the end month moving, no approval (audit only), salary advance amount typed by HR with no cap.
+
+- Payroll Management › **Loan and Advances** (was an empty landing), for a login with Payroll Management, inside the login's sites. Find the person in Employee Master (CMPL = CMLL = leading zeros; LEFT and an ID on two lines refused), then type, purpose, sanction and issue dates, amount, first deduction month, and: Loan / Advance, instalments and EMI (blank = amount ÷ instalments, the last one what is left); Salary Advance, 1 month or 2 (HR types the first month's part, the rest is the next month).
+- **Change EMI** (Loan / Advance): a new EMI from a month after the last recovery, with a reason; months recovered stay, the pending runs at the new EMI, so the end month moves. Kept in `plan` (every change with who and why).
+- **Foreclose** (Loan / Advance): the whole pending in one month, by salary deduction (payroll takes it) or cash / bank transfer with a receipt / UTR (recorded at once). Cancel foreclosure until payroll has deducted it; a cash / bank one removes its recovery line.
+- **In payroll**: Payroll Processing deducts each loan's due as **Loan / advance recovery** (`deductions.loanRecovery`, only in a month that has some): the month's EMI (or part, or the whole pending from the foreclosure month) less what the month already has, at most the pending. A month payroll did not deduct just moves the end out. Finalize locks the loans, stores `slip.loanRecovery` and writes one 'Payroll' recovery per loan and month (unique). The payslip and its PDF show the line. A payroll recovery is never removed.
+- **Record recovery**: money recovered outside HR Pulse payroll (cash, bank, salary in Pulse-II) by hand, at most the pending; removable with a reason. An entry with nothing recovered can be cancelled with a reason (kept under Show cancelled). Audit kind `loans`: ADD, EMI_CHANGE, FORECLOSE, UNDO_FORECLOSE, RECOVER, REMOVE_RECOVERY, CANCEL.
+- `server/loans.mjs` (`/api/loans`, `/api/loans/:id` with an action; tables `hr_loans`, `hr_loan_recoveries` in `attendance-schema.sql`, never in the purge), `readLoanRecovery` / `recordPayrollRecovery` used by `server/payroll.mjs`, `src/LoanAdvances.tsx`; `server/loans.test.mjs` (in the API deploy list), `server/payroll.test.mjs` and `src/LoanAdvances.test.tsx` check it.
+
 # Paid Training Master (drivers and operators)
 
 Owner, 1 December 2026: "create a new master name Paid Training form for drivers and operators".
