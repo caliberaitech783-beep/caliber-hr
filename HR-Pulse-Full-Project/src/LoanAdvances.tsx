@@ -1,6 +1,8 @@
 import {useEffect,useMemo,useState,type FormEvent} from 'react';
-import {Landmark,Plus,RefreshCw,Search} from 'lucide-react';
+import {Landmark,Plus,RefreshCw,Search,Upload} from 'lucide-react';
 import {api} from './api';
+import LoanImport from './LoanImport';
+import {monthText} from './loanExcel';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './shift-master.css';
 
@@ -18,8 +20,7 @@ type Person={employeeId:string;name:string;site:string;department:string;designa
 type Row=Loan&{emiNow:number;recovered:number;pending:number;nextDue:string;endMonth:string;status:string};
 
 const TYPES=['Loan','Advance','Salary Advance'];
-const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-export const monthText=(ym:string)=>/^\d{4}-\d{2}$/.test(ym||'')?`${MONTHS[Number(ym.slice(5))-1]} ${ym.slice(0,4)}`:'—';
+export {monthText};
 const addMonth=(ym:string,k:number)=>{let[y,m]=ym.split('-').map(Number);m+=k;y+=Math.floor((m-1)/12);m=((m-1)%12+12)%12+1;return `${y}-${String(m).padStart(2,'0')}`;};
 const dmy=(value:string)=>/^\d{4}-\d{2}-\d{2}/.test(value||'')?`${value.slice(8,10)}-${value.slice(5,7)}-${value.slice(0,4)}`:'';
 const when=(value:string|null)=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
@@ -34,7 +35,7 @@ const blank={type:'Loan',purpose:'',sanctionDate:'',issueDate:'',amount:'',insta
 export function newEntryPlan(draft:typeof blank):{text:string;error:string}{
  const amount=Number(draft.amount);
  if(!(amount>0)||!draft.startMonth) return {text:'',error:''};
- if(draft.type==='Salary Advance'){
+ if(draft.type==='Salary Advance'&&draft.months!=='N'){
   if(draft.months==='1') return {text:`${monthText(draft.startMonth)}: ${rupees(amount)} (whole advance in one month)`,error:''};
   const first=Number(draft.firstPart);
   if(!(first>0)||first>=amount) return {text:'',error:`First month's part must be more than ₹0 and less than ${rupees(amount)}.`};
@@ -58,10 +59,11 @@ function EntryFields({draft,set,lockMoney=false}:{draft:Draft;set:(key:keyof Dra
    <label>Issue (disbursement) date<input type="date" required min={draft.sanctionDate||undefined} value={draft.issueDate} onChange={set('issueDate')}/></label>
    <label>Amount (₹)<input type="number" required min={0.01} step={0.01} inputMode="decimal" value={draft.amount} disabled={lockMoney} onChange={set('amount')}/></label>
    <label>First deduction month<input type="month" required value={draft.startMonth} disabled={lockMoney} onChange={set('startMonth')}/></label>
-   {draft.type==='Salary Advance'?<>
-    <label>Recover in<select value={draft.months} disabled={lockMoney} onChange={set('months')}><option value="1">1 month</option><option value="2">2 months</option></select></label>
+   {draft.type==='Salary Advance'&&draft.months!=='N'?<>
+    <label>Recover in<select value={draft.months} disabled={lockMoney} onChange={set('months')}><option value="1">1 month</option><option value="2">2 months</option><option value="N">More months (EMI)</option></select></label>
     {draft.months==='2'&&<label>First month's part (₹)<input type="number" required min={0.01} step={0.01} value={draft.firstPart} disabled={lockMoney} onChange={set('firstPart')}/></label>}
    </>:<>
+    {draft.type==='Salary Advance'&&<label>Recover in<select value={draft.months} disabled={lockMoney} onChange={set('months')}><option value="1">1 month</option><option value="2">2 months</option><option value="N">More months (EMI)</option></select></label>}
     <label>No. of instalments<input type="number" required min={1} max={120} step={1} value={draft.instalments} disabled={lockMoney} onChange={set('instalments')}/></label>
     <label>Instalment / EMI (₹)<input type="number" min={0.01} step={0.01} value={draft.emi} placeholder="auto = amount ÷ instalments" disabled={lockMoney} onChange={set('emi')}/></label>
    </>}
@@ -70,20 +72,24 @@ function EntryFields({draft,set,lockMoney=false}:{draft:Draft;set:(key:keyof Dra
 }
 /** What the server takes for an entry (New entry and Edit). */
 const entryBody=(draft:Draft)=>({type:draft.type,purpose:draft.purpose,sanctionDate:draft.sanctionDate,issueDate:draft.issueDate,amount:Number(draft.amount),
- startMonth:draft.startMonth,remarks:draft.remarks,...(draft.type==='Salary Advance'?{months:Number(draft.months),...(draft.months==='2'?{firstPart:Number(draft.firstPart)}:{})}
-  :{instalments:Number(draft.instalments),emi:draft.emi?Number(draft.emi):''})});
+ startMonth:draft.startMonth,remarks:draft.remarks,...(draft.type==='Salary Advance'&&draft.months!=='N'?{months:Number(draft.months),...(draft.months==='2'?{firstPart:Number(draft.firstPart)}:{})}
+  :{...(draft.type==='Salary Advance'?{months:'N'}:{}),instalments:Number(draft.instalments),emi:draft.emi?Number(draft.emi):''})});
 /** A saved entry as the form shows it. */
-export const draftOf=(loan:{type:string;purpose:string;sanctionDate:string;issueDate:string;amount:number;startMonth:string;instalments:number;emi:number;firstPart:number;remarks:string}):Draft=>({
- type:loan.type,purpose:loan.purpose,sanctionDate:loan.sanctionDate,issueDate:loan.issueDate,amount:String(loan.amount),instalments:String(loan.instalments),
- emi:loan.type==='Salary Advance'?'':String(loan.emi),startMonth:loan.startMonth,months:loan.type==='Salary Advance'&&loan.firstPart<loan.amount?'2':'1',
- firstPart:loan.type==='Salary Advance'&&loan.firstPart<loan.amount?String(loan.firstPart):'',remarks:loan.remarks});
+export const draftOf=(loan:{type:string;purpose:string;sanctionDate:string;issueDate:string;amount:number;startMonth:string;instalments:number;emi:number;firstPart:number;remarks:string}):Draft=>{
+ const split=isSplit(loan);
+ return {type:loan.type,purpose:loan.purpose,sanctionDate:loan.sanctionDate,issueDate:loan.issueDate,amount:String(loan.amount),instalments:String(loan.instalments),
+  emi:split?'':String(loan.emi),startMonth:loan.startMonth,months:loan.type!=='Salary Advance'?'1':!split?'N':loan.firstPart<loan.amount?'2':'1',
+  firstPart:split&&loan.firstPart<loan.amount?String(loan.firstPart):'',remarks:loan.remarks};
+};
+/** A salary advance of 1 or 2 months (a part and the rest); others run at an EMI (server: splitAdvance). */
+export const isSplit=(loan:{type:string;instalments:number})=>loan.type==='Salary Advance'&&Number(loan.instalments||0)<=2;
 type Panel=null|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel';
 export default function LoanAdvances({grant}:{grant:string}){
  const[loans,setLoans]=useState<Loan[]>([]),[today,setToday]=useState(''),[showCancelled,setShowCancelled]=useState(false);
  const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const[typeFilter,setTypeFilter]=useState(''),[statusFilter,setStatusFilter]=useState(''),[query,setQuery]=useState('');
  const[openId,setOpenId]=useState<string|null>(null),[panel,setPanel]=useState<Panel>(null),[act,setAct]=useState<Record<string,string>>({});
- const[adding,setAdding]=useState(false),[find,setFind]=useState(''),[people,setPeople]=useState<Person[]|null>(null),[picked,setPicked]=useState<Person|null>(null);
+ const[importing,setImporting]=useState(false),[adding,setAdding]=useState(false),[find,setFind]=useState(''),[people,setPeople]=useState<Person[]|null>(null),[picked,setPicked]=useState<Person|null>(null);
  const[draft,setDraft]=useState(blank),[editDraft,setEditDraft]=useState(blank);
  const set=(key:keyof typeof blank)=>(event:{target:{value:string}})=>setDraft(current=>({...current,[key]:event.target.value}));
  const setE=(key:keyof Draft)=>(event:{target:{value:string}})=>setEditDraft(current=>({...current,[key]:event.target.value}));
@@ -95,7 +101,7 @@ export default function LoanAdvances({grant}:{grant:string}){
  }
  useEffect(()=>{void load(showCancelled);},[grant,showCancelled]);
  const current=today.slice(0,7);
- const rows:Row[]=useMemo(()=>loans.map(loan=>({...loan,emiNow:loan.type==='Salary Advance'?loan.firstPart:loan.schedule.emiNow,recovered:loan.schedule.recovered,
+ const rows:Row[]=useMemo(()=>loans.map(loan=>({...loan,emiNow:isSplit(loan)?loan.firstPart:loan.schedule.emiNow,recovered:loan.schedule.recovered,
   pending:loan.schedule.pending,nextDue:loan.schedule.next?.month||'',endMonth:loan.schedule.endMonth,status:loan.schedule.status})),[loans]);
  const shown=rows.filter(row=>(!typeFilter||row.type===typeFilter)&&(!statusFilter||row.status===statusFilter)&&
   (!query.trim()||[row.employeeId,row.name,row.site,row.purpose,row.remarks].join(' ').toLowerCase().includes(query.trim().toLowerCase())));
@@ -146,7 +152,7 @@ export default function LoanAdvances({grant}:{grant:string}){
   const n=Math.ceil(round(open.schedule.pending/emi*100)/100-1e-9),last=round(open.schedule.pending-emi*(n-1));
   return `Pending ${rupees(open.schedule.pending)} → ${n} instalment${n===1?'':'s'} of ${rupees(emi)}${last!==emi?` (last ${rupees(last)})`:''}, ending ${monthText(addMonth(act.from||current,n-1))}. EMI now ${rupees(open.schedule.emiNow)}.`;
  };
- const instalmentBased=open&&open.type!=='Salary Advance';
+ const instalmentBased=open&&!isSplit(open);
  const pendingOpen=open&&!open.cancelledAt&&open.schedule.pending>0;
  const moneyLocked=!!open&&(open.recoveries.some(r=>!r.removedAt)||!!open.foreclosure);
  const editPlan=newEntryPlan(editDraft);
@@ -157,8 +163,11 @@ export default function LoanAdvances({grant}:{grant:string}){
   <div className="shift-site"><span>{loading?'Loading…':`${live.length.toLocaleString('en-IN')} active line${live.length===1?'':'s'} · sanctioned ${rupees(sum(r=>r.amount))} · recovered ${rupees(sum(r=>r.recovered))} · pending ${rupees(sum(r=>r.pending))} · due up to ${monthText(current)} ${rupees(dueNow)}`}</span>
    <label className="shift-check"><input type="checkbox" checked={showCancelled} onChange={event=>setShowCancelled(event.target.checked)}/> Show cancelled</label>
    <button type="button" className="shift-refresh" aria-label="Refresh the loan list" disabled={loading||busy} onClick={()=>void load()}><RefreshCw/></button>
-   <button type="button" className="primary" disabled={busy} onClick={()=>{setAdding(a=>!a);setError('');setMessage('');}}><Plus/> New entry</button></div>
+   <button type="button" className="primary" disabled={busy} onClick={()=>{setAdding(a=>!a);setError('');setMessage('');}}><Plus/> New entry</button>
+   <button type="button" disabled={busy} onClick={()=>{setImporting(a=>!a);setError('');setMessage('');}}><Upload/> Import from Excel</button></div>
   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="shift-success" role="status">{message}</p>}
+
+  {importing&&<section className="shift-card" aria-label="Import loans from Excel"><LoanImport grant={grant} notice={setMessage} done={()=>load()}/></section>}
 
   {adding&&<section className="shift-card" aria-label="New loan or advance"><h2>New loan / advance</h2>
    <form onSubmit={search} aria-label="Find employee in Employee Master"><div className="shift-fields">
@@ -200,7 +209,7 @@ export default function LoanAdvances({grant}:{grant:string}){
   {open&&<section className="shift-card" aria-label={`${open.type} of ${open.name}`}>
    <h2>{open.type} · {open.name} ({open.employeeId})</h2>
    <p className="shift-help">{open.site} · {open.designation||'—'}{open.purpose?` · ${open.purpose}`:''}<br/>
-    Sanctioned {dmy(open.sanctionDate)} · issued {dmy(open.issueDate)} · {rupees(open.amount)} · {open.type==='Salary Advance'
+    Sanctioned {dmy(open.sanctionDate)} · issued {dmy(open.issueDate)} · {rupees(open.amount)} · {isSplit(open)
      ?(open.firstPart<open.amount?`recovered over 2 months: ${monthText(open.startMonth)} ${rupees(open.firstPart)}, ${monthText(addMonth(open.startMonth,1))} ${rupees(round(open.amount-open.firstPart))}`:`recovered in ${monthText(open.startMonth)}`)
      :`EMI ${rupees(open.schedule.emiNow)} from ${monthText(open.startMonth)}`}<br/>
     Status <strong>{open.schedule.status}</strong> · recovered {rupees(open.schedule.recovered)} · pending <strong>{rupees(open.schedule.pending)}</strong> · ends {monthText(open.schedule.endMonth)}

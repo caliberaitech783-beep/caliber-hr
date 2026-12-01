@@ -7,7 +7,8 @@
 // - Loan / Advance: amount ÷ instalments (or the EMI HR types) from the first deduction month. Change EMI sets a new EMI
 //   from a month after the last recovery; the pending balance runs at the new EMI, so the end month moves.
 //   Foreclose takes the whole pending in one month: through salary (payroll takes it) or by cash / bank (recorded now).
-// - Salary Advance: recovered in 1 month, or in 2 (HR types the first month's part, the rest is the next month).
+// - Salary Advance: recovered in 1 month, or in 2 (HR types the first month's part, the rest is the next month), or
+//   (owner, 1 Dec 2026, for the loan report's advances of 3 to 26 instalments) in N months at an EMI, like a loan.
 // - Payroll Processing deducts each month's due (`dueForMonth`) as "Loan / advance recovery"; finalize records it here.
 //   HR records recoveries made outside HR Pulse payroll (cash, bank, Pulse-II salary) by hand.
 import {randomUUID} from 'node:crypto';
@@ -29,6 +30,8 @@ export const addMonth = (ym, k) => {
 const money = n => '₹' + Number(n).toLocaleString('en-IN', {maximumFractionDigits: 2});
 
 export const LOAN_TYPES = ['Loan', 'Advance', 'Salary Advance'];
+/** A salary advance of 1 or 2 months is a part and the rest; any other line runs at its EMI. */
+export const splitAdvance = loan => loan.type === 'Salary Advance' && Number(loan.instalments || 0) <= 2;
 export const RECOVERY_MODES = ['Cash', 'Bank transfer', 'Salary outside HR Pulse'];
 export const FORECLOSE_MODES = ['Salary deduction', 'Cash', 'Bank transfer'];
 export const AMOUNT_MAX = 10_000_000, INSTALMENTS_MAX = 120, FIND_LIMIT = 20;
@@ -49,7 +52,7 @@ const planOf = loan => [...(loan.plan?.length ? loan.plan : [{from: loan.startMo
 function target(loan, month) {
   if (month < loan.startMonth && !(loan.foreclosure && month >= loan.foreclosure.month)) return 0;
   if (loan.foreclosure && month >= loan.foreclosure.month) return Infinity;
-  if (loan.type === 'Salary Advance') return month === loan.startMonth ? Number(loan.firstPart) : Infinity;
+  if (splitAdvance(loan)) return month === loan.startMonth ? Number(loan.firstPart) : Infinity;
   return emiAt(loan, month);
 }
 const live = recoveries => (recoveries || []).filter(r => !r.removedAt);
@@ -104,7 +107,7 @@ export function loanSchedule(loan, recoveries, current) {
 }
 
 /** The checked new entry, or an error naming the first thing to correct. */
-export function checkLoanForm(input, today) {
+export function checkLoanForm(input, today, {imported = false} = {}) {
   const type = text(input?.type), purpose = text(input?.purpose), remarks = text(input?.remarks);
   const sanctionDate = text(input?.sanctionDate), issueDate = text(input?.issueDate), startMonth = text(input?.startMonth);
   const amount = Number(input?.amount);
@@ -119,15 +122,17 @@ export function checkLoanForm(input, today) {
   if (sanctionDate.slice(0, 7) > ahead || issueDate.slice(0, 7) > ahead) throw fail('The sanction and issue dates can be at most next month.');
   if (!isMonth(startMonth)) throw fail('Choose the first deduction month.');
   if (startMonth < issueDate.slice(0, 7)) throw fail('The first deduction cannot be before the month of issue.');
-  if (startMonth > addMonth(issueDate.slice(0, 7), 12)) throw fail('The first deduction must be within 12 months of the issue.');
-  if (type === 'Salary Advance') {
+  // An imported old advance may have waited longer than 12 months for its first deduction.
+  if (!imported && startMonth > addMonth(issueDate.slice(0, 7), 12)) throw fail('The first deduction must be within 12 months of the issue.');
+  const manyMonths = type === 'Salary Advance' && (input?.months === 'N' || Number(input?.months) > 2);
+  if (type === 'Salary Advance' && !manyMonths) {
     const months = Number(input?.months ?? 1);
-    if (![1, 2].includes(months)) throw fail('A salary advance is recovered in 1 month or in 2 months.');
+    if (![1, 2].includes(months)) throw fail('A salary advance is recovered in 1 month, in 2 months, or in more months at an EMI.');
     const firstPart = months === 1 ? amount : Number(input?.firstPart);
     if (months === 2 && !(validAmount(firstPart) && firstPart < amount)) throw fail(`Enter the first month's part: more than 0 and less than ${money(amount)}.`);
     return {type, purpose, remarks, sanctionDate, issueDate, startMonth, amount, instalments: months, emi: firstPart, firstPart};
   }
-  const instalments = Number(input?.instalments);
+  const instalments = Number(input?.instalments || (manyMonths && input?.months !== 'N' ? input.months : ''));
   if (!Number.isInteger(instalments) || instalments < 1 || instalments > INSTALMENTS_MAX) throw fail(`Enter the number of instalments (1 to ${INSTALMENTS_MAX}).`);
   const typed = input?.emi === '' || input?.emi === null || input?.emi === undefined ? 0 : Number(input.emi);
   if (typed && !validAmount(typed, amount)) throw fail(`The instalment (EMI) must be more than 0 and at most ${money(amount)}.`);
@@ -275,7 +280,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
     async loanAction(profile, id, input) {
       const action = text(input?.action);
       if (action === 'emi') return change(profile, id, async (db, loan, recs) => {
-        if (loan.type === 'Salary Advance') throw fail('A salary advance has no EMI: it is recovered in 1 or 2 months.');
+        if (splitAdvance(loan)) throw fail('A salary advance of 1 or 2 months has no EMI: edit its months instead.');
         if (loan.foreclosure) throw fail('This loan is set to be foreclosed. Cancel the foreclosure first.', 409);
         const pending = round(loan.amount - recoveredTotal(recs));
         if (pending <= 0) throw fail('Nothing is pending on this loan.', 409);
@@ -291,7 +296,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         return {action: 'EMI_CHANGE', detail: {from, oldEmi: old, emi, pending, months, reason}, result: {changed: true, from, emi, months, endMonth: addMonth(from, months - 1)}};
       });
       if (action === 'foreclose') return change(profile, id, async (db, loan, recs) => {
-        if (loan.type === 'Salary Advance') throw fail('A salary advance is not foreclosed: record the recovery instead.');
+        if (splitAdvance(loan)) throw fail('A salary advance of 1 or 2 months is not foreclosed: record the recovery instead.');
         if (loan.foreclosure) throw fail('This loan is already set to be foreclosed.', 409);
         const pending = round(loan.amount - recoveredTotal(recs));
         if (pending <= 0) throw fail('Nothing is pending on this loan.', 409);
