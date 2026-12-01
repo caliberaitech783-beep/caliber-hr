@@ -131,13 +131,14 @@ it('the workspace takes the saved master from the configuration and opens Mess M
  expect(await within(configuration).findByRole('heading',{name:'Mess Master'})).toBeVisible();
 });
 
-it('Import Excel reads the downloaded layout into the editor with what it changes; Save sends it, Cancel keeps the master',async()=>{
+it('Import Excel opens import with filter, one line per site and plan; the ticked ones fill the editor, Save sends them',async()=>{
  const {Workbook}=await import('exceljs');
  const {messMasterExcel}=await import('./messMasterExcel');
  const workbook=new Workbook();
  await workbook.xlsx.load(await messMasterExcel({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));
  const sheet=workbook.getWorksheet('Mess Master')!;
  for(let r=7;r<=sheet.rowCount;r++)if(sheet.getCell(`A${r}`).value==='Majri OB'){sheet.getCell(`F${r}`).value=215;break;}
+ for(let r=7;r<=sheet.rowCount;r++)if(sheet.getCell(`A${r}`).value==='Sasti OB'){sheet.getCell(`F${r}`).value=230;break;}
  const file=new File([await workbook.xlsx.writeBuffer() as ArrayBuffer],'Mess-Master-2026-12-01.xlsx',{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
  const posts:any[]=[];
  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
@@ -148,9 +149,22 @@ it('Import Excel reads the downloaded layout into the editor with what it change
  await screen.findByRole('button',{name:'Import Excel'});
  const input=screen.getByLabelText('Mess Master Excel file');
  fireEvent.change(input,{target:{files:[file]}});
+ // Import with filter: one line per site (10) and mess plan (3), all ticked; nothing in the editor yet.
+ const dialog=await screen.findByRole('dialog',{name:'Import with filter: Mess Master'});
+ expect(within(dialog).getByText(/Mess-Master-2026-12-01\.xlsx/)).toBeVisible();
+ expect(screen.queryByRole('button',{name:'Save Mess Master'})).toBeNull();
+ const lines=within(dialog).getByRole('region',{name:'Lines to import'});
+ expect(within(lines).getAllByRole('checkbox')).toHaveLength(13);
+ expect(within(lines).getByText('Sasti OB, rule 1: ₹205 per day → ₹230 per day')).toBeVisible();
+ // Leave Sasti out: it stays as it is.
+ fireEvent.click(within(lines).getByRole('checkbox',{name:'Import Site Sasti OB'}));
+ fireEvent.click(within(dialog).getByRole('button',{name:'Import 12 sites and plans'}));
  const note=await screen.findByRole('region',{name:'Imported from Excel'});
+ expect(screen.queryByRole('dialog',{name:'Import with filter: Mess Master'})).toBeNull();
  expect(note).toHaveTextContent('Imported from Mess-Master-2026-12-01.xlsx');
  expect(within(note).getAllByRole('listitem').map(item=>item.textContent)).toEqual(['Majri OB, rule 1: ₹205 per day → ₹215 per day']);
+ expect(note).toHaveTextContent('Not chosen in the import, kept as they are: Sasti OB.');
+ expect((screen.getByRole('spinbutton',{name:'Deduction, Sasti OB rule 1'}) as HTMLInputElement).value).toBe('205');
  expect((screen.getByRole('spinbutton',{name:'Deduction, Majri OB rule 1'}) as HTMLInputElement).value).toBe('215');
  // Nothing is saved or in use until Save.
  expect(posts).toEqual([]);
