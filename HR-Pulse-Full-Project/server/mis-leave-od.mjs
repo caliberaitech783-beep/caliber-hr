@@ -8,9 +8,21 @@
 // Paid: Yes / No, else '') and whether it is a comp off. OD: its dates. The written reason, the purpose, the audio and
 // the attachment are never sent: Pulse-II needs only which days are leave or on duty.
 // A request whose employee has no employee number, or whose dates are not valid, is left out and counted in `leftOut`.
+//
+// VTC and gate pass (owner, 1 Dec 2026: "Yes, build it", asked whether leave, OD, gate pass and VTC reach the roster and
+// salary after final approval):
+// - VTC: an OD request of duty type VTC training (vtc-duty.mjs), approved on the OD route. Sent in `vtc`, never in `ods`,
+//   so a Pulse-II that does not read `vtc` yet cannot pay it as OD (Pulse-II's rule: a VTC day is shown and not paid).
+//   The centre / course goes with it; the purpose does not.
+// - Gate pass: every gate pass whose security recorded the return (status APPROVED, the last step), in `gatePasses`:
+//   date, pass type, the actual out and back times security recorded (else the planned times) and the minutes. The
+//   purpose is never sent. `gatePassRule` is HR Pulse's Attendance Policy rule: up to freeMinutes a day is free; above
+//   it the FULL time is cut at a day's wage ÷ hoursPerDay per hour (attendance-policy.mjs gatePassDeduction).
 import {keyMatches} from './attendance.mjs';
 import {readPunchRange} from './mis-biometric-punches.mjs';
-import {isCompOff} from './attendance-register.mjs';
+import {isCompOff,gatePassTimes,readPolicy} from './attendance-register.mjs';
+import {GATE_PASS_HOURS_PER_DAY} from './attendance-policy.mjs';
+import {vtcSql} from './vtc-duty.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>String(value??'').trim();
@@ -35,18 +47,29 @@ const LEAVES_SQL=`SELECT r.id::text AS id,${CODE_SQL} AS employee_code,hr_employ
  WHERE r.kind='leaveRequests' AND r.status='APPROVED' AND r.data->>'fromDate'<=$2 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate')>=$1
  ORDER BY 4,2`;
 const OD_SQL=`SELECT r.id::text AS id,${CODE_SQL} AS employee_code,hr_employee_number(${CODE_SQL}) AS number,
-  r.data->>'outDutyDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate') AS to_date,coalesce(s.name,'') AS site
+  r.data->>'outDutyDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate') AS to_date,coalesce(s.name,'') AS site,
+  ${vtcSql('r')} AS vtc,coalesce(r.data->>'vtcCentre','') AS vtc_centre
  FROM hr_records r
  ${PERSON_SQL}
  LEFT JOIN hr_records s ON s.id::text=${SITE_SQL} AND s.kind='sites'
  WHERE r.kind='outDutyRequests' AND r.status='APPROVED' AND r.data->>'outDutyDate'<=$2 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate')>=$1
  ORDER BY 4,2`;
 
+const GATE_SQL=`SELECT r.id::text AS id,${CODE_SQL} AS employee_code,hr_employee_number(${CODE_SQL}) AS number,
+  r.data->>'passDate' AS date,coalesce(r.data->>'passType','') AS pass_type,r.data->>'outTime' AS out_time,r.data->>'returnTime' AS return_time,
+  a.history,coalesce(s.name,'') AS site
+ FROM hr_records r
+ ${PERSON_SQL}
+ LEFT JOIN LATERAL (SELECT history FROM hr_approvals WHERE record_id=r.id ORDER BY created_at DESC LIMIT 1) a ON true
+ LEFT JOIN hr_records s ON s.id::text=${SITE_SQL} AND s.kind='sites'
+ WHERE r.kind='gatePasses' AND r.status='APPROVED' AND r.data->>'passDate' BETWEEN $1 AND $2
+ ORDER BY 4,2`;
+
 const paidOf=value=>{const key=text(value).toLowerCase();return key==='yes'?'Yes':key==='no'?'No':'';};
 
-/** The feed from the rows of the two queries: lines with a number and valid dates; the others counted in leftOut. */
-export function leaveOdFeed(leaveRows=[],odRows=[]){
- const leftOut={leaves:0,ods:0},leaves=[],ods=[];
+/** The feed from the rows of the queries: lines with a number and valid dates; the others counted in leftOut. */
+export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[]){
+ const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0},leaves=[],ods=[],vtc=[],gatePasses=[];
  const usable=row=>Boolean(text(row.number))&&validDay(row.from_date)&&validDay(row.to_date)&&text(row.to_date)>=text(row.from_date);
  for(const row of leaveRows){
   if(!usable(row)){leftOut.leaves++;continue;}
@@ -55,10 +78,18 @@ export function leaveOdFeed(leaveRows=[],odRows=[]){
    halfDay:text(row.half_day).toLowerCase()==='yes',type,paid:paidOf(row.is_paid),compOff:isCompOff(type),site:text(row.site)});
  }
  for(const row of odRows){
-  if(!usable(row)){leftOut.ods++;continue;}
-  ods.push({id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),from:text(row.from_date),to:text(row.to_date),site:text(row.site)});
+  const training=row.vtc===true;
+  if(!usable(row)){leftOut[training?'vtc':'ods']++;continue;}
+  const line={id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),from:text(row.from_date),to:text(row.to_date),site:text(row.site)};
+  if(training)vtc.push({...line,centre:text(row.vtc_centre).slice(0,120)});else ods.push(line);
  }
- return {leaves,ods,leftOut};
+ for(const row of gateRows){
+  const times=gatePassTimes({history:row.history,outTime:row.out_time,returnTime:row.return_time});
+  if(!text(row.number)||!validDay(row.date)||!times.minutes){leftOut.gatePasses++;continue;}
+  gatePasses.push({id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),date:text(row.date),type:text(row.pass_type).slice(0,40),
+   out:times.out,back:times.back,minutes:times.minutes,actual:times.actual,site:text(row.site)});
+ }
+ return {leaves,ods,vtc,gatePasses,leftOut};
 }
 
 export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
@@ -67,8 +98,9 @@ export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query);
-   const [leaves,ods]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to])]);
-   return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed(leaves.rows,ods.rows)};
+   const [leaves,ods,gates,{policy}]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),readPolicy(pool)]);
+   return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed(leaves.rows,ods.rows,gates.rows),
+    gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
   },
  };
 }

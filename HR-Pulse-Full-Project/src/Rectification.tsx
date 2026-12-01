@@ -24,7 +24,7 @@ export type RectPerson={key:string;biometricId:string;code:string;name:string;de
 type LockLine={day:string;by:string;at:string};
 export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];approval?:Approval};
 type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string};
-type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;od:number;ph:number;wo:number;absent:number;check:number}};
+type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;od:number;vtc?:number;ph:number;wo:number;absent:number;check:number}};
 export type FinalData={site:string;from:string;to:string;dates:string[];manualMissing:string[];locks:LockLine[];people:FinalPerson[]};
 
 const MAX_DAYS=31,PAGE=300;
@@ -42,7 +42,7 @@ const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['editable','All editable'
  ['corrected','Corrected (P*)',d=>d.kind==='corrected']];
 export const finalReportCode=(code:string)=>code==='P*'?'P':['MP','DO','HM'].includes(code)?'A':code;
 const finalClass=(code:string)=>'rect-final rect-'+({P:'plain',HD:'orange',A:'red',L:'orange',CO:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
-const FINAL_KEY:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['L','Leave module'],['CO','Comp off'],['OD','OD form'],['PH','Public holiday'],['WO','Weekly off']];
+const FINAL_KEY:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['L','Leave module'],['CO','Comp off'],['OD','OD form'],['VTC','VTC training (not paid)'],['PH','Public holiday'],['WO','Weekly off']];
 
 export default function Rectification({grant,view}:{grant:string;view:'rectify'|'final'}){
  const today=india();
@@ -192,7 +192,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  const needle=search.trim().toLowerCase();
  const people=(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle)));
  const locked=new Set(data?.locks.map(l=>l.day)),open=data?data.dates.length-locked.size:0;
- const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['Leave','leave'],['OD','od'],['PH','ph'],['WO','wo'],['Absent','absent']];
+ const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['Leave','leave'],['OD','od'],['VTC','vtc'],['PH','ph'],['WO','wo'],['Absent','absent']];
  // The Employee and total columns sort (owner, 30 Nov 2026, sorting audit); the date columns stay plain and the Excel keeps its order.
  const {sorted,sort,onSort}=useTableSort(people,(p,key)=>key==='name'?p.name:p.totals[key as keyof FinalPerson['totals']]);
  async function exportExcel(){
@@ -217,7 +217,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
     <thead><tr><th>Sr. No.</th><SortableHeader className="dat-fixed" label="Employee" sortKey="name" sort={sort} onSort={onSort}/>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label,k])=><SortableHeader key={label} label={label} sortKey={k} sort={sort} onSort={onSort}/>)}</tr></thead>
     <tbody>{people.length?sorted.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
      {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}
-     {TOTALS.map(([label,k])=><td key={label} className={'roster-total'+(k==='absent'&&p.totals.absent?' rect-red':'')}>{p.totals[k]}</td>)}</tr>)
+     {TOTALS.map(([label,k])=><td key={label} className={'roster-total'+(k==='absent'&&p.totals.absent?' rect-red':'')}>{p.totals[k]??0}</td>)}</tr>)
      :<tr><td colSpan={data.dates.length+9} className="attendance-empty">{data.people.length?'No employee matches the search.':`No Other Staff attendance for ${site} in these dates.`}</td></tr>}</tbody>
    </table></div>
    <div className="dat-key rect-key" aria-label="Final report key">{FINAL_KEY.map(([code,label])=><span key={code}><b className={finalClass(code)}>{code}</b>{label}</span>)}</div>

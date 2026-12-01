@@ -314,3 +314,14 @@ test('Majri check: a wrong-key pair needs at least an hour (CMLL6142, 14 Nov: In
   assert.equal(lone.status, 'MP', 'two Ins 10 minutes apart are not a duty');
   assert.equal(pairByKey([{minute: 454, type: '0'}, {minute: 464, type: '0'}], 7).get(0).complete, false);
 });
+
+test('an approved OD of duty type VTC training is a VTC day: its own mark, not OD, not paid (owner, 1 Dec 2026)', () => {
+  const day = only(register({ods: [{employeeId: 'e1', from: '2026-11-02', to: '2026-11-02', vtc: true}]}));
+  assert.deepEqual([day.status, day.calendar], ['VTC', 'VTC']);
+  assert.match(day.note, /VTC training/);
+  const worked = only(register({ods: [{employeeId: 'e1', from: '2026-11-02', vtc: true}], punches: punches('2026-11-02', '08:00', '17:00')}));
+  assert.equal(worked.status, 'P', 'a day worked stays present');
+  const both = only(register({ods: [{employeeId: 'e1', from: '2026-11-02', vtc: true}, {employeeId: 'e1', from: '2026-11-02'}]}));
+  assert.equal(both.status, 'OD', 'an OD of the same day is the OD');
+  assert.equal(register({ods: [{employeeId: 'e1', from: '2026-11-02', vtc: true}]}).rows[0].summary.VTC, 1);
+});
