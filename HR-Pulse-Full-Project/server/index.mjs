@@ -9,6 +9,7 @@ import { createService } from './service.mjs';
 import { authenticate } from './auth.mjs';
 import { verifyDatabase } from './verify-database.mjs';
 import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
+import {applyMajriNonHpcSalaryMigration} from './majri-non-hpc-migration.mjs';
 
 for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER']) {
   if (!process.env[key]) throw new Error(`Missing required setting: ${key}`);
@@ -32,6 +33,8 @@ const pool = new pg.Pool({
 });
 pool.on('error', () => console.error('HR database pool connection error'));
 await pool.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
+const majriNonHpcMigration=await applyMajriNonHpcSalaryMigration(pool);
+if(majriNonHpcMigration.applied) console.log(`Majri OB Non-HPC salary migration updated ${majriNonHpcMigration.updated} employees.`);
 await ensureEmployeeRegisterQuery(pool);
 await pool.query(await readFile(new URL('./asset-schema.sql',import.meta.url),'utf8'));
 await seedAssets(pool);

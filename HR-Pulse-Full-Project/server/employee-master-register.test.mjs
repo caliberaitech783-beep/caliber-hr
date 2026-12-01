@@ -5,6 +5,7 @@ import {createEmployeeMasterRegister,reportBankDetails} from './employee-master-
 import './employee-number.test.mjs';
 import './employee-master-remove.test.mjs';
 import './employee-master-update.test.mjs';
+import {applyMajriNonHpcSalaryMigration,MAJRI_NON_HPC_EMPLOYEE_NUMBERS,MAJRI_NON_HPC_MIGRATION} from './majri-non-hpc-migration.mjs';
 
 const menus = ['Master Configuration','Employee Master'];
 const admin = {actor:'hr-test',permissions:{hrDesktopAccess:menus}};
@@ -14,6 +15,45 @@ const employee = {
   sources:[{label:'Test workbook',fields:[['Employee Name','Test Employee']]}],
 };
 const siteId = '20000000-0000-4000-8000-000000000008';
+
+test('Majri Non-HPC migration contains exactly the workbook employees and changes only a blank salary scheme',async()=>{
+  assert.equal(MAJRI_NON_HPC_EMPLOYEE_NUMBERS.length,336);
+  assert.equal(new Set(MAJRI_NON_HPC_EMPLOYEE_NUMBERS).size,336);
+  const calls=[];
+  const db={release(){calls.push(['release']);},query:async(sql,params)=>{
+    calls.push([sql,params]);
+    if(sql.startsWith('SELECT 1 FROM hr_audit'))return {rowCount:0,rows:[]};
+    if(sql.includes('WITH targets AS')){
+      assert.deepEqual(params[0],MAJRI_NON_HPC_EMPLOYEE_NUMBERS);
+      assert.match(sql,/site_code='WCL-MAJRI'/);
+      assert.match(sql,/data->>'salaryScheme'/);
+      assert.match(sql,/data->>'salaryType'/);
+      assert.match(sql,/jsonb_array_elements\(COALESCE\(r\.data->'sources'/);
+      assert.match(sql,/NOT EXISTS \(\s*SELECT 1 FROM hr_records e/);
+      assert.match(sql,/jsonb_set\(r\.data,'\{salaryScheme\}'/);
+      assert.doesNotMatch(sql,/monthlyGrossSalary|fixedSalary|skill/);
+      return {rowCount:336,rows:[]};
+    }
+    return {rowCount:1,rows:[]};
+  }};
+  const result=await applyMajriNonHpcSalaryMigration({connect:async()=>db});
+  assert.deepEqual(result,{applied:true,updated:336});
+  assert.ok(calls.some(([sql,params])=>String(sql).startsWith('INSERT INTO hr_audit')&&params[0]===MAJRI_NON_HPC_MIGRATION&&params[2]===336));
+  assert.equal(calls.at(-2)[0],'COMMIT');
+  assert.deepEqual(calls.at(-1),['release']);
+});
+
+test('Majri Non-HPC migration is one-time and leaves an already migrated database unchanged',async()=>{
+  const calls=[];
+  const db={release(){},query:async(sql)=>{
+    calls.push(sql);
+    if(sql.startsWith('SELECT 1 FROM hr_audit'))return {rowCount:1,rows:[{exists:1}]};
+    return {rowCount:1,rows:[]};
+  }};
+  assert.deepEqual(await applyMajriNonHpcSalaryMigration({connect:async()=>db}),{applied:false,updated:0});
+  assert.ok(!calls.some(sql=>sql.includes('WITH targets AS')));
+  assert.equal(calls.at(-1),'COMMIT');
+});
 
 test('register requires both HR menus and restricts the rows and details to the user site', async()=>{
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
