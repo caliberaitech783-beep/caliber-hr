@@ -80,7 +80,7 @@ test('export returns every normalized and source column for the full filtered re
     if ((sql.includes("kind='sites'")&&!sql.startsWith('WITH '))) return {rows:[{id:siteId}]};
     queries.push({sql,params});
     return {rows:Array.from({length:51},(_,index)=>({
-      id:String(index),site_name:'Sasti OB',site_code:'WCL-SASTI',data:{employeeId:`CMLL${index}`,name:'Test Operator',sources:[{label:'Sheet',fields:[['Bank Name','SBI'],['IFSC','SBIN0001234'],['A/C No.','00123'],['Bank Branch','Sasti'],['Father Name','Parent']]}]},
+      id:String(index),site_name:'Sasti OB',site_code:'WCL-SASTI',data:{employeeId:`CMLL${index}`,name:'Test Operator',officeData:{Qualification:'ITI'},sources:[{label:'Sheet',fields:[['Bank Name','SBI'],['IFSC','SBIN0001234'],['A/C No.','00123'],['Bank Branch','Sasti'],['Father Name','Parent']]}]},
     }))};
   }});
   const scoped = {actor:'hr-test',permissions:{hrDesktopAccess:menus,site:'WCL-SASTI'}};
@@ -89,7 +89,9 @@ test('export returns every normalized and source column for the full filtered re
   assert.deepEqual(queries[0].params,[[siteId],'WCL-SASTI','Operator']);
   assert.match(queries[0].sql,/site_id=ANY\(\$1\)/);
   assert.match(queries[0].sql,/\bdata\b/);
-  assert.doesNotMatch(queries[0].sql,/\b(?:LIMIT|OFFSET)\b/i);
+  assert.doesNotMatch(queries[0].sql,/ORDER BY lower\(name\),id LIMIT/i);
+  assert.match(queries[0].sql,/r\.data \|\| COALESCE\(j\.data/);
+  assert.match(queries[0].sql,/WITH live AS MATERIALIZED/);
   assert.equal(result.rows.length,51);
   assert.equal(result.rows.at(-1).region,'WCL');
   assert.deepEqual(
@@ -100,7 +102,7 @@ test('export returns every normalized and source column for the full filtered re
   assert.ok(result.sourceColumns.length>100);
   assert.ok(result.sourceColumns.some(column=>column.key==='FATHERNAME'));
   assert.ok(result.sourceColumns.some(column=>column.key==='NOMINEENAME'));
-  assert.deepEqual(result.rows[0].sourceValues,{FATHERNAME:'Parent'});
+  assert.deepEqual(result.rows[0].sourceValues,{FATHERNAME:'Parent',QUALIFICATION:'ITI'});
 });
 
 test('report exposes only the requested bank detail fields and accepts their common workbook headings',()=>{
@@ -241,7 +243,8 @@ test('Employee Master lists the employees who joined through HR Pulse with the i
   assert.deepEqual(result.sites,[{code:'WCL-MAJRI',label:'Majri OB'},{code:'NAGPUR-CO',label:'Nagpur CO'}]);
   assert.equal(queries.length,1,'page, count and site choices share one database read');
   for (const {sql} of queries) {
-    assert.match(sql,/^WITH imported AS MATERIALIZED/);
+    assert.match(sql,/^WITH live AS MATERIALIZED/);
+    assert.match(sql,/imported AS MATERIALIZED/);
     assert.match(sql,/UNION ALL/);
     // Read from the joining record, never copied: only people whose form is done, and not one an imported line holds.
     assert.match(sql,/e\.kind='employees' AND e\.status IN \('ACTIVE','APPROVED','INACTIVE'\)/);
@@ -249,11 +252,13 @@ test('Employee Master lists the employees who joined through HR Pulse with the i
     assert.doesNotMatch(sql,/Aadhaar|PAN No/);
     assert.doesNotMatch(sql,/^\s*(INSERT|UPDATE|DELETE)/im);
   }
-  // The register's own Excel import asks for the imported lines only.
+  // The register's own Excel import asks for imported lines only, but still reads a matching live employee to overlay
+  // any Update Existing Employee changes instead of exporting a stale copy.
   queries.length = 0;
   await service.employeeMasterRegister(admin,new URLSearchParams({export:'1',joined:'0'}));
   assert.equal(queries.length,1);
-  assert.doesNotMatch(queries[0].sql,/hr_records|UNION ALL/);
+  assert.match(queries[0].sql,/LEFT JOIN live/);
+  assert.doesNotMatch(queries[0].sql,/UNION ALL/);
 });
 
 test('a joined employee is viewed from Employee Master with work details only, and edited where the record is kept',async()=>{

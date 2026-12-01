@@ -4,6 +4,8 @@
 
 Owner, 1 December 2026: every detail saved by the Joining Form must be available under **Update Existing Employee**. Categorized fields use the same section catalogue, salary controls share `SALARY_FIELD_NAMES`, and any newly saved Joining Form key that is not yet categorized appears automatically under **Additional Joining Fields**. Never add a Joining Form field in a way that makes it invisible or uneditable for an existing employee.
 
+Employee Master reads approved Joining Form / Update Existing Employee data live by normalized employee number and site. New approved employees appear automatically; for an imported Employee Master line with the same employee, the live joining values overlay the imported normalized fields and every saved `officeData` key is exposed as an Employee Master source column. Do not create a second copied record that can become stale.
+
 ## Every Employee Master column is editable
 
 Owner, 1 December 2026: every column displayed in Employee Master must also appear after **Edit** is clicked. The fixed normalized fields (including classification, salary and bank fields) and every additional imported source-workbook column are populated in the Edit dialog. A correction to an additional column is stored in `data.sourceOverrides`, keyed by the normalized heading; the original `sources[].fields` value is never overwritten, so View details retains the import evidence. The override becomes current on the Employee Master table and in its Excel download. Variant headings with the same normalized key share one edit field. Each edit is validated, site-scoped, version-checked and audited as `source:KEY`. Employees joined through HR Pulse remain edited in Update Existing Employee, where their full record is kept.

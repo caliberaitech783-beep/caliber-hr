@@ -15,7 +15,7 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, pa
     ),
     page_details AS (
       SELECT p.id,p.name,p.site_name,p.site_code,p.source,
-        CASE WHEN p.source='register' THEN r.data ELSE p.data END AS data,
+        CASE WHEN p.source='register' THEN r.data || p.data ELSE p.data END AS data,
         pay.data AS joining_pay
       FROM page_rows p LEFT JOIN hr_employee_master_register r ON p.source='register' AND r.id=p.id
       LEFT JOIN LATERAL (
@@ -33,11 +33,15 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, pa
       ) pay ON true
     )
     SELECT (SELECT count(*) FROM matching) AS total,
-      ARRAY(SELECT DISTINCT field->>0 FROM matching m
-        JOIN hr_employee_master_register r ON m.source='register' AND r.id=m.id
-        CROSS JOIN LATERAL jsonb_array_elements(r.data->'sources') AS workbook
-        CROSS JOIN LATERAL jsonb_array_elements(workbook->'fields') AS field
-        WHERE (field->>1) ~ '[^[:space:]]' ORDER BY 1) AS labels,
+      ARRAY(SELECT DISTINCT label FROM (
+        SELECT field->>0 AS label FROM matching m
+          JOIN hr_employee_master_register r ON m.source='register' AND r.id=m.id
+          CROSS JOIN LATERAL jsonb_array_elements(r.data->'sources') AS workbook
+          CROSS JOIN LATERAL jsonb_array_elements(workbook->'fields') AS field
+          WHERE (field->>1) ~ '[^[:space:]]'
+        UNION ALL
+        SELECT jsonb_object_keys(COALESCE(m.data->'officeData','{}'::jsonb)) AS label FROM matching m
+      ) employee_labels WHERE label<>'' ORDER BY 1) AS labels,
       COALESCE((SELECT jsonb_agg(to_jsonb(p)-'name' ORDER BY lower(p.name),p.id) FROM page_details p),'[]'::jsonb) AS rows,
       COALESCE((SELECT jsonb_agg(to_jsonb(s)) FROM (
         SELECT DISTINCT site_code,site_name,source FROM visible WHERE site_code<>''
