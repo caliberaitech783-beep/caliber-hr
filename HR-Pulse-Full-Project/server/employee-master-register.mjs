@@ -22,6 +22,7 @@ const siteNames = {
   'WCL-SASTI': 'Sasti OB',
 };
 const fields = ['employeeId','name','department','designation','category','reportingTo','contact','email','status'];
+const additionalEditableFields=['aFormNo','leavingDate','workingHours','salaryScheme','skill','monthlyGrossSalary','fixedSalary','accountNo','bankName','ifscCode','branch'];
 // Why a line is removed (owner, 23 Nov 2026: an employee is deleted only in HR Pulse). A person who has left is not
 // removed: the status is set to LEFT with the leaving date, so the history stays.
 export const REMOVE_REASONS = Object.freeze(['Duplicate line','Wrong entry','Not our employee']);
@@ -87,11 +88,13 @@ function employeeSourceFields(data={}, joiningPay={}) {
   const importedAmount=key=>amounts[key].size===1?[...amounts[key]][0]:0;
   const monthlyGrossSalary=salaryAmount(data.monthlyGrossSalary)||importedAmount('monthlyGrossSalary')||salaryAmount(joiningPay?.monthlyGrossSalary);
   const fixedSalary=salaryAmount(data.fixedSalary)||importedAmount('fixedSalary')||monthlyGrossSalary;
+  const sourceValues=Object.fromEntries(Array.from(values,([key,entries])=>[key,Array.from(entries).join(' · ')]));
+  for (const [key,value] of Object.entries(data.sourceOverrides??{})) if (/^[A-Z0-9]+$/.test(key)&&typeof value==='string') sourceValues[key]=value;
   return {
     monthlyGrossSalary:monthlyGrossSalary||null,
     fixedSalary:fixedSalary?Math.round(fixedSalary):null,
     ...displaySalaryClassification(salary.salaryScheme||joiningPay?.scheme,salary.skill||joiningPay?.skill,data.category),
-    sourceValues:Object.fromEntries(Array.from(values,([key,entries])=>[key,Array.from(entries).join(' · ')])),
+    sourceValues,
   };
 }
 
@@ -141,18 +144,26 @@ function parseChanges(input, allowed) {
       typeof input.changes !== 'object' || Array.isArray(input.changes)) throw fail('Invalid employee changes.');
   const changes = {};
   for (const [key,value] of Object.entries(input.changes)) {
-    if ((!fields.includes(key) && key!=='aFormNo' && key!=='siteCode' && key!=='leavingDate' && key!=='workingHours') || typeof value!=='string' || value.length>1000 || value.includes('\0')) {
+    if ((!fields.includes(key) && !additionalEditableFields.includes(key) && key!=='siteCode') || typeof value!=='string' || value.length>1000 || value.includes('\0')) {
       throw fail('Invalid employee field or value.');
     }
     changes[key] = key==='employeeId' ? normalizeEmployeeId(value.trim()) : value.trim();
   }
-  if (!Object.keys(changes).length) throw fail('Make a change before saving.');
+  const sourceChanges={};
+  if (input.sourceChanges!==undefined) {
+    if (!input.sourceChanges||typeof input.sourceChanges!=='object'||Array.isArray(input.sourceChanges)||Object.keys(input.sourceChanges).length>300) throw fail('Invalid Employee Master source changes.');
+    for (const [key,value] of Object.entries(input.sourceChanges)) {
+      if (!/^[A-Z0-9]{1,200}$/.test(key)||typeof value!=='string'||value.length>6000||value.includes('\0')) throw fail('Invalid Employee Master source field or value.');
+      sourceChanges[key]=value.trim();
+    }
+  }
+  if (!Object.keys(changes).length&&!Object.keys(sourceChanges).length) throw fail('Make a change before saving.');
   if (changes.name==='') throw fail('Name is required.');
   if (changes.siteCode!==undefined && !Object.hasOwn(siteNames,changes.siteCode)) throw fail('Select a valid site.');
   if (changes.leavingDate && !isDate(changes.leavingDate)) throw fail('Leaving date must be a date.');
   // Working Hours of a register line (owner, 28 Nov 2026): one of Working Hour Master's hours, or blank.
   if (changes.workingHours!==undefined) { if (workingHoursProblem(changes.workingHours,allowed)) throw fail(workingHoursProblem(changes.workingHours,allowed)); changes.workingHours = normalizeWorkingHours(changes.workingHours,allowed); }
-  return changes;
+  return {changes,sourceChanges};
 }
 
 function parseRow(row, index) {
@@ -289,7 +300,7 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
     },
     async employeeMasterRegisterDetails(profile, id, edit=false) {
       const scope = await access(pool, profile);
-      const projection = edit ? "name,version,site_code AS \"siteCode\",data-'sources' AS fields" : "name,data->'sources' AS sources, data-'sources' AS fields";
+      const projection = edit ? "name,version,site_code AS \"siteCode\",data AS edit_data" : "name,data->'sources' AS sources, data-'sources' AS fields";
       const result = await pool.query(`SELECT ${projection} FROM hr_employee_master_register
         WHERE id=$1 AND ($2::uuid[] IS NULL OR site_id=ANY($2)) AND ${isEmployeeEntry}`, [id,scope]);
       if (!result.rowCount) {
@@ -305,8 +316,11 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
       const entry = result.rows[0];
       if (edit) {
         const sites = (await availableSites(pool,scope)).map(({code})=>({code,label:siteNames[code]}));
+        const {sources:_,sourceOverrides:__,...fields}=entry.edit_data??{};
+        const sourceColumns=employeeSourceColumns(sourceLabels([{data:entry.edit_data}]));
+        const {sourceValues}=employeeSourceFields(entry.edit_data);
         // Removing a line is for a login with every HR site (head office), like the Excel import.
-        return {...entry,sites,canRemove:scope===null};
+        return {name:entry.name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,sites,canRemove:scope===null};
       }
       return {name:entry.name,fields:entry.fields,sources:entry.sources.map(source=>({
         ...source,
@@ -317,15 +331,17 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
     },
     async updateEmployeeMasterRegister(profile, id, input) {
       const scope = await access(pool, profile);
-      const {siteCode,...changes} = parseChanges(input, await loadWorkingHours(pool));
+      const parsed=parseChanges(input, await loadWorkingHours(pool)),{siteCode,...changes}=parsed.changes,sourceChanges=parsed.sourceChanges;
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
-        const result = await db.query(`SELECT version,site_id,site_code,site_name,name,data->>'employeeId' AS employee_id FROM hr_employee_master_register
+        const result = await db.query(`SELECT version,site_id,site_code,site_name,name,data,data->>'employeeId' AS employee_id FROM hr_employee_master_register
           WHERE id=$1 AND ($2::uuid[] IS NULL OR site_id=ANY($2)) AND ${isEmployeeEntry} FOR UPDATE`, [id,scope]);
         const entry = result.rows[0];
         if (!entry) throw fail('Employee entry not found.',404);
         if (entry.version!==input.version) throw fail('This entry changed while you were editing. Close and reopen it before saving.',409);
+        const allowedSourceKeys=new Set(employeeSourceColumns(sourceLabels([{data:entry.data}])).map(column=>column.key));
+        if (Object.keys(sourceChanges).some(key=>!allowedSourceKeys.has(key))) throw fail('One or more Employee Master columns changed. Close and reopen Edit before saving.',409);
         // One number on one line (employee-number.mjs). Only a changed ID is checked, so a line that already shares its
         // number can still be opened and corrected.
         if (changes.employeeId!==undefined && changes.employeeId!==(entry.employee_id||'')) {
@@ -337,16 +353,18 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
           if (other) throw fail(changes.employeeId+' is already held by '+holderLine(other)+'. One number can be on one line only.',409);
         }
         const moving = siteCode!==undefined && siteCode!==entry.site_code;
-        if (!moving && !Object.keys(changes).length) throw fail('Make a change before saving.');
+        if (!moving && !Object.keys(changes).length&&!Object.keys(sourceChanges).length) throw fail('Make a change before saving.');
         const destination = moving ? (await availableSites(db,scope)).find(site=>site.code===siteCode) : undefined;
         if (moving && !destination) throw fail('The selected site is outside your access or is inactive.',403);
         const site = destination ? {id:destination.id,code:destination.code,name:siteNames[destination.code]} :
           {id:entry.site_id,code:entry.site_code,name:entry.site_name};
+        const patch={...changes};
+        if(Object.keys(sourceChanges).length)patch.sourceOverrides={...(entry.data?.sourceOverrides??{}),...sourceChanges};
         await db.query(`UPDATE hr_employee_master_register
           SET data=data || $2::jsonb, name=COALESCE($2::jsonb->>'name',name),
             site_id=$3,site_code=$4,site_name=$5,version=version+1 WHERE id=$1`,
-          [id,JSON.stringify(changes),site.id,site.code,site.name]);
-        const editedFields = Object.keys(changes);
+          [id,JSON.stringify(patch),site.id,site.code,site.name]);
+        const editedFields = [...Object.keys(changes),...Object.keys(sourceChanges).map(key=>'source:'+key)];
         if (moving) editedFields.push('siteCode');
         await db.query("INSERT INTO hr_audit (actor,action,kind,record_id,detail) VALUES ($1,'UPDATE',$2,$3,$4)",
           [profile.actor,kind,id,{fields:editedFields}]);

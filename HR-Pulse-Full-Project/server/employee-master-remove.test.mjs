@@ -64,7 +64,7 @@ test('the leaving date is saved with an edit, and only a date is taken',async()=
 });
 
 test('the edit form is told whether this login may remove the line',async()=>{
- const entry={name:'SAMPLE',version:3,siteCode:'WCL-SASTI',fields:{employeeId:'CMLL7001',leavingDate:'2026-11-20'}};
+ const entry={name:'SAMPLE',version:3,siteCode:'WCL-SASTI',edit_data:{employeeId:'CMLL7001',leavingDate:'2026-11-20'}};
  const service=sites=>createEmployeeMasterRegister({query:async sql=>sql.includes("kind='sites'")?{rows:sites}:{rowCount:1,rows:[entry]}});
  assert.equal((await service([{id:siteId,code:'WCL-SASTI'}]).employeeMasterRegisterDetails(headOffice,lineId,true)).canRemove,true);
  const scoped=await service([{id:siteId,code:'WCL-SASTI'}]).employeeMasterRegisterDetails(siteHr,lineId,true);

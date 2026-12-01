@@ -7,18 +7,18 @@ afterEach(()=>{
   vi.unstubAllGlobals();
 });
 
-it('saves changes for the selected employee and refreshes the register',async()=>{
+it('shows every displayed source column in Edit, saves overrides, and refreshes the register',async()=>{
   let name = 'Before edit';
   const fetchMock = vi.fn(async(url:string,options?:RequestInit)=>{
     if (options?.method==='PATCH') {
       const input = JSON.parse(String(options.body));
       expect(url).toMatch(/\/employee-master-register\/employee-1$/);
-      expect(input).toEqual({version:4,changes:{aFormNo:'AF-009',name:'After edit'}});
+      expect(input).toEqual({version:4,changes:{aFormNo:'AF-009',name:'After edit'},sourceChanges:{NOMINEENAME:'New Nominee'}});
       name = input.changes.name;
       return Response.json({saved:true});
     }
     const sites = [{code:'WCL-SASTI',label:'Sasti OB'}];
-    if (url.endsWith('?edit=1')) return Response.json({name,version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001',aFormNo:'AF-001'}});
+    if (url.endsWith('?edit=1')) return Response.json({name,version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001',aFormNo:'AF-001',bankName:'SBI'},sourceColumns:[{key:'NOMINEENAME',label:'Nominee Name'}],sourceValues:{NOMINEENAME:'Old Nominee'}});
     return Response.json({rows:[{id:'employee-1',name,employeeId:'CMLL001',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
   });
   vi.stubGlobal('fetch',fetchMock);
@@ -29,8 +29,12 @@ it('saves changes for the selected employee and refreshes the register',async()=
   expect(input).toHaveValue('Before edit');
   const aFormNo=within(dialog).getByLabelText('A-Form No');
   expect(aFormNo).toHaveValue('AF-001');
+  expect(within(dialog).getByLabelText('Bank Name')).toHaveValue('SBI');
+  const nominee=within(dialog).getByLabelText('Nominee Name');
+  expect(nominee).toHaveValue('Old Nominee');
   fireEvent.change(aFormNo,{target:{value:'AF-009'}});
   fireEvent.change(input,{target:{value:'After edit'}});
+  fireEvent.change(nominee,{target:{value:'New Nominee'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
   expect(await screen.findByText('Employee details saved.')).toBeVisible();
   expect(await screen.findByRole('button',{name:'Edit details for After edit'})).toBeVisible();

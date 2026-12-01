@@ -144,7 +144,7 @@ test('editing a register entry preserves site scope and rejects stale saves',asy
   const db = {release(){},query:async(sql,params)=>{
     if (sql.includes('FOR UPDATE')) {
       assert.deepEqual(params,[employeeId,[siteId]]);
-      return {rows:[{version:3,site_id:siteId,site_code:'WCL-SASTI',site_name:'Sasti OB'}]};
+      return {rows:[{version:3,site_id:siteId,site_code:'WCL-SASTI',site_name:'Sasti OB',data:{sources:[{fields:[['Nominee Name','Old Nominee']]}]}}]};
     }
     if (sql.startsWith('SELECT id,code')) return {rows:[{id:siteId,code:'WCL-SASTI'}]};
     if (sql.includes('UPDATE hr_employee_master_register')) writes.push(params);
@@ -155,8 +155,17 @@ test('editing a register entry preserves site scope and rejects stale saves',asy
   await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{siteCode:'NCL-DUDE'}}),{status:403});
   await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{sources:[]}}),{status:400});
   assert.equal(writes.length,0);
-  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{employeeId:'CMPL-04',aFormNo:'AF-009',contact:'123'}}),{saved:true});
-  assert.deepEqual(writes,[[employeeId,'{"employeeId":"CMLL-04","aFormNo":"AF-009","contact":"123"}',siteId,'WCL-SASTI','Sasti OB']]);
+  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{employeeId:'CMPL-04',aFormNo:'AF-009',contact:'123'},sourceChanges:{NOMINEENAME:'New Nominee'}}),{saved:true});
+  assert.deepEqual(writes,[[employeeId,'{"employeeId":"CMLL-04","aFormNo":"AF-009","contact":"123","sourceOverrides":{"NOMINEENAME":"New Nominee"}}',siteId,'WCL-SASTI','Sasti OB']]);
+});
+
+test('Edit returns every source column with its current override while preserving the imported value',async()=>{
+  const data={employeeId:'CMLL123',name:'Test Employee',sources:[{label:'Sheet',fields:[['Nominee Name','Imported Nominee'],['Pancard Number','ABCDE1234F']]}],sourceOverrides:{NOMINEENAME:'Corrected Nominee'}};
+  const service=createEmployeeMasterRegister({query:async(sql)=>sql.startsWith('SELECT id,code')?{rows:[{id:siteId,code:'WCL-SASTI'}]}:{rowCount:1,rows:[{name:'Test Employee',version:2,siteCode:'WCL-SASTI',edit_data:data}]}});
+  const result=await service.employeeMasterRegisterDetails(admin,siteId,true);
+  assert.deepEqual(result.fields,{employeeId:'CMLL123',name:'Test Employee'});
+  assert.deepEqual(result.sourceColumns,[{key:'NOMINEENAME',label:'Nominee Name'},{key:'PANCARDNUMBER',label:'Pancard Number'}]);
+  assert.deepEqual(result.sourceValues,{NOMINEENAME:'Corrected Nominee',PANCARDNUMBER:'ABCDE1234F'});
 });
 
 test('Majri OB uses saved salary fields, joining data and recognized payroll categories',async()=>{

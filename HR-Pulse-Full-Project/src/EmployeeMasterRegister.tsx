@@ -36,14 +36,18 @@ type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSa
 type RegisterColumn = typeof columns[number];
 type EditableColumn = Exclude<RegisterColumn,readonly ['region'|'site',string,number]>;
 const editableColumns = columns.filter((column):column is EditableColumn=>column[0]!=='region'&&column[0]!=='site');
-const employeeEditColumns = [editableColumns[0],aFormColumn,...editableColumns.slice(1)] as const;
+const employeeEditColumns = [editableColumns[0],aFormColumn,...editableColumns.slice(1),
+  ['salaryScheme','Salary Scheme'],['skill','Skill'],['monthlyGrossSalary','Monthly Gross Salary'],['fixedSalary','Non-HPC Fixed Salary'],
+  ['accountNo','Bank Account No'],['bankName','Bank Name'],['ifscCode','IFSC Code'],['branch','Branch']] as const;
 type EditField = typeof employeeEditColumns[number][0] | 'siteCode' | 'leavingDate' | 'workingHours';
-type EditValues = Record<EditField,string>;
+type EditValues = Record<string,string> & Record<EditField,string>;
 type EmployeeEditSnapshot = {
   name:string;
   version:number;
   siteCode:string;
   fields:Partial<EditValues>;
+  sourceColumns?:{key:string;label:string}[];
+  sourceValues?:Record<string,string>;
   sites:{code:string;label:string}[];
   canRemove?:boolean;
 };
@@ -103,11 +107,12 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
       if (!Number.isInteger(result.version) || !Array.isArray(result.sites) || !result.fields) {
         throw new Error('Editing is temporarily unavailable. Try again shortly.');
       }
-      const initial = Object.fromEntries(employeeEditColumns.map(([key])=>[key,result.fields[key] ?? ''])) as EditValues;
+      const initial = Object.fromEntries(employeeEditColumns.map(([key])=>[key,String(result.fields[key] ?? '')])) as EditValues;
       initial.name = result.name;
       initial.siteCode = result.siteCode;
       initial.leavingDate = result.fields.leavingDate ?? '';
       initial.workingHours = result.fields.workingHours ?? '';
+      for(const {key} of result.sourceColumns??[])initial[`source:${key}`]=result.sourceValues?.[key]??'';
       setOriginal(initial);
       setValues(initial);
       setSnapshot(result);
@@ -115,15 +120,17 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
     return ()=>{active=false;};
   },[grant,path]);
 
-  const changes = Object.fromEntries(Object.entries(values ?? {}).filter(([key,value])=>value!==original?.[key as EditField])
-    .map(([key,value])=>[key,value.trim()]));
+  const changed=Object.entries(values??{}).filter(([key,value])=>value!==original?.[key]).map(([key,value])=>[key,value.trim()]);
+  const changes=Object.fromEntries(changed.filter(([key])=>!key.startsWith('source:')));
+  const sourceChanges=Object.fromEntries(changed.filter(([key])=>key.startsWith('source:')).map(([key,value])=>[key.slice(7),value]));
+  const changeCount=Object.keys(changes).length+Object.keys(sourceChanges).length;
   async function save(event:FormEvent) {
     event.preventDefault();
-    if (!snapshot || saving || !Object.keys(changes).length) return;
+    if (!snapshot || saving || !changeCount) return;
     setSaving(true);
     setError('');
     try {
-      await api(grant,path,'PATCH',{version:snapshot.version,changes});
+      await api(grant,path,'PATCH',{version:snapshot.version,changes,...(Object.keys(sourceChanges).length?{sourceChanges}:{})});
       onSaved();
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to save employee details.');
@@ -179,8 +186,16 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
           </select>
         </label>
       </div>
+      {!!snapshot.sourceColumns?.length&&<details open className="hr-register-source-edit">
+        <summary>All additional Employee Master columns ({snapshot.sourceColumns.length})</summary>
+        <p>The imported value is preserved for audit. Saving here makes the corrected value current in Employee Master and its Excel download.</p>
+        <div className="record-form">{snapshot.sourceColumns.map(({key,label})=><label key={key}>{label}
+          <input value={values[`source:${key}`]??''} maxLength={6000} disabled={saving}
+            onChange={event=>setValues({...values,[`source:${key}`]:event.target.value})}/>
+        </label>)}</div>
+      </details>}
       <div className="form-actions">
-        <button type="submit" className="primary" disabled={saving||!values.name.trim()||!Object.keys(changes).length}>
+        <button type="submit" className="primary" disabled={saving||!values.name.trim()||!changeCount}>
           {saving?'Saving…':'Save changes'}
         </button>
       </div>

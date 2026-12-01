@@ -1,5 +1,9 @@
 # Smart Print and Pulse's action buttons on every list
 
+## Every Employee Master column is editable
+
+Owner, 1 December 2026: every column displayed in Employee Master must also appear after **Edit** is clicked. The fixed normalized fields (including classification, salary and bank fields) and every additional imported source-workbook column are populated in the Edit dialog. A correction to an additional column is stored in `data.sourceOverrides`, keyed by the normalized heading; the original `sources[].fields` value is never overwritten, so View details retains the import evidence. The override becomes current on the Employee Master table and in its Excel download. Variant headings with the same normalized key share one edit field. Each edit is validated, site-scoped, version-checked and audited as `source:KEY`. Employees joined through HR Pulse remain edited in Update Existing Employee, where their full record is kept.
+
 Owner, 1 December 2026: "I need the Smart Print everywhere, in every form wherever it is needed to print, export and import, with filter", "and also action button as it is pulse.cmll.in".
 
 - Every table shown in the workspace gets Pulse's toolbar just above it: "N of M records", **Actions ▾** (Columns, Filter, Data › Sort / Clear sort, Report › Save report… / Saved reports, Reset table) and **Print/Export ▾** (Download as PDF, Download as Excel, Smart Print). `SmartPrintEverywhere` (mounted once in `Workspace.tsx` on `.content`) finds the tables, so new pages get it without code. Tables in a dialog, with no line or one column are skipped; `data-smart-print="off"` keeps a table out, `data-smart-print="manual"` marks a list that places its own `SmartPrintToolbar`.
