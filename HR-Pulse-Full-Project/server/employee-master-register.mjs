@@ -260,7 +260,7 @@ export const registerLines = (withJoined,compact=false) => `WITH live AS MATERIA
   SELECT DISTINCT ON (s.id,${numberSql('e.code')}) e.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
     COALESCE(s.code,'') AS site_code,e.name,${numberSql('e.code')} AS employee_number,${joinedData()} AS data
   ${joinedFrom} AND ${numberSql('e.code')}<>''
-  ORDER BY s.id,${numberSql('e.code')},e.updated_at DESC,e.id
+  ORDER BY s.id,${numberSql('e.code')},e.id
 ), imported AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
   SELECT r.id,r.site_id,r.site_name,r.site_code,COALESCE(NULLIF(j.data->>'name',''),r.name) AS name,
     ${compact?"(r.data-'sources')":"r.data"} || COALESCE(j.data,'{}'::jsonb) AS data
