@@ -97,7 +97,9 @@ test('export returns every normalized and source column for the full filtered re
     {bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'},
   );
   assert.equal(result.rows[0].sources,undefined);
-  assert.deepEqual(result.sourceColumns,[{key:'FATHERNAME',label:'Father Name'}]);
+  assert.ok(result.sourceColumns.length>100);
+  assert.ok(result.sourceColumns.some(column=>column.key==='FATHERNAME'));
+  assert.ok(result.sourceColumns.some(column=>column.key==='NOMINEENAME'));
   assert.deepEqual(result.rows[0].sourceValues,{FATHERNAME:'Parent'});
 });
 
@@ -164,8 +166,20 @@ test('Edit returns every source column with its current override while preservin
   const service=createEmployeeMasterRegister({query:async(sql)=>sql.startsWith('SELECT id,code')?{rows:[{id:siteId,code:'WCL-SASTI'}]}:{rowCount:1,rows:[{name:'Test Employee',version:2,siteCode:'WCL-SASTI',edit_data:data}]}});
   const result=await service.employeeMasterRegisterDetails(admin,siteId,true);
   assert.deepEqual(result.fields,{employeeId:'CMLL123',name:'Test Employee'});
-  assert.deepEqual(result.sourceColumns,[{key:'NOMINEENAME',label:'Nominee Name'},{key:'PANCARDNUMBER',label:'Pancard Number'}]);
+  assert.ok(result.sourceColumns.length>100);
+  assert.ok(result.sourceColumns.some(column=>column.key==='NOMINEENAME'));
+  assert.ok(result.sourceColumns.some(column=>column.key==='PANCARDNUMBER'));
   assert.deepEqual(result.sourceValues,{NOMINEENAME:'Corrected Nominee',PANCARDNUMBER:'ABCDE1234F'});
+});
+
+test('Edit returns the complete Employee Master schema even when this employee source has no extra columns',async()=>{
+  const data={employeeId:'CMLL124',name:'Sparse Employee',sources:[{label:'Small Sheet',fields:[['Employee ID','CMLL124']]}]};
+  const service=createEmployeeMasterRegister({query:async(sql)=>sql.startsWith('SELECT id,code')?{rows:[{id:siteId,code:'WCL-SASTI'}]}:{rowCount:1,rows:[{name:'Sparse Employee',version:1,siteCode:'WCL-SASTI',edit_data:data}]}});
+  const result=await service.employeeMasterRegisterDetails(admin,siteId,true);
+  assert.ok(result.sourceColumns.length>100);
+  assert.ok(result.sourceColumns.some(column=>column.key==='NOMINEENAME'));
+  assert.ok(result.sourceColumns.some(column=>column.key==='COLUMN44'));
+  assert.deepEqual(result.sourceValues,{});
 });
 
 test('Majri OB uses saved salary fields, joining data and recognized payroll categories',async()=>{
@@ -189,7 +203,7 @@ test('Majri OB uses saved salary fields, joining data and recognized payroll cat
     ['HPC','C – Skilled'],['NON','D – Highly Skilled'],['HPC','A – Unskilled'],['',''],
   ]);
   assert.deepEqual(result.rows.map(({monthlyGrossSalary,fixedSalary})=>[monthlyGrossSalary,fixedSalary]),[[25500,null],[32000,32000],[null,null],[28250.5,null]]);
-  assert.deepEqual(result.sourceColumns,[]);
+  assert.ok(result.sourceColumns.length>100);
 });
 
 test('Employee Master fills missing classification using saved payroll values for the page and site',async()=>{
