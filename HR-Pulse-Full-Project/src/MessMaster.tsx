@@ -2,6 +2,8 @@ import {useEffect,useRef,useState} from 'react';
 import {Download,Lock,Pencil,Plus,Save,Trash2,Upload,UtensilsCrossed,X} from 'lucide-react';
 import {api,downloadBlob} from './api';
 import {excelAccept} from './excelFiles';
+import ImportPreview from './smartPrint/ImportPreview';
+import type {MessImport} from './messMasterImport';
 import {siteDisplayName} from './siteNames';
 import {DEFAULT_MESS_SITES,MESS_PLANS,applyMessMaster,type MessPlan,type MessRule,type MessSite,type SavedMessMaster} from './salaryCalc';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -93,6 +95,9 @@ export function MessSiteSmartPrint({title='Site-wise mess deduction',subtitle='M
  </div>;
 }
 
+/* Import with filter: one line per site and mess plan of the file (messMasterImport.ts). */
+const IMPORT_COLUMNS:SpColumn[]=[{key:'kind',label:'Type'},{key:'name',label:'Site / plan'},{key:'company',label:'Company'},{key:'rows',label:'Lines in file'},{key:'status',label:'Status'},{key:'changes',label:'Changes'}];
+
 export const MESS_FOOTNOTE='At Sasti OB the ₹100 / ₹70 Fixed-rate rows are individually approved rates offered as "Special Approval (food)" on the joining form. Mess does not apply to Standard schemes.';
 
 type Saved={master:SavedMessMaster|null;version:number;updatedBy:string;updatedAt:string;canWrite:boolean};
@@ -160,9 +165,12 @@ export default function MessMaster({grant}:{grant?:string}){
    downloadBlob(`Mess-Master-${day}.xlsx`,new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));}
   catch(e){setError('The Excel file could not be made: '+(e as Error).message);}finally{setDownloading(false);}
  }
- /* Import Excel (owner, 1 Dec 2026): the Download Excel layout, read into the editor with the list of what it changes.
-    Nothing is saved until Save Mess Master (messMasterImport.ts). */
- const[imported,setImported]=useState<{file:string;changes:string[];kept:string[]}|null>(null),[reading,setReading]=useState(false);
+ /* Import Excel (owner, 1 Dec 2026), then import with filter (owner, 1 Dec 2026: "add import with filter to Mess
+    Master"): the Download Excel layout opens in ImportPreview with one line per site and mess plan of the file (never
+    one rule: unticking a rule would drop it). The sites and plans shown and ticked fill the editor with the list of
+    what they change; the others stay as they are. Nothing is saved until Save Mess Master (messMasterImport.ts). */
+ const[imported,setImported]=useState<{file:string;changes:string[];kept:string[];skipped:string[]}|null>(null),[reading,setReading]=useState(false);
+ const[preview,setPreview]=useState<{file:string;result:MessImport}|null>(null);
  const fileInput=useRef<HTMLInputElement>(null);
  async function importExcel(file:File){
   setError('');setMessage('');
@@ -170,10 +178,17 @@ export default function MessMaster({grant}:{grant?:string}){
   if(file.size>1_500_000){setError('Choose an Excel file smaller than 1.5 MB.');return;}
   setReading(true);
   try{const {readMessMasterExcel}=await import('./messMasterImport');
-   const result=await readMessMasterExcel(await file.arrayBuffer(),{sites:DEFAULT_MESS_SITES,plans:MESS_PLANS});
-   setDraft(result.master);setImported({file:file.name,changes:result.changes,kept:result.kept});}
+   setPreview({file:file.name,result:await readMessMasterExcel(await file.arrayBuffer(),{sites:DEFAULT_MESS_SITES,plans:MESS_PLANS})});}
   catch(e){setError(`${file.name} was not imported: ${(e as Error).message}`);}
   finally{setReading(false);if(fileInput.current)fileInput.current.value='';}
+ }
+ async function importChosen(indexes:number[]){
+  if(!preview)return;
+  const {applyMessImport}=await import('./messMasterImport');
+  const chosen=indexes.map(index=>preview.result.units[index]);
+  const {master,changes}=applyMessImport({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS},chosen);
+  const skipped=preview.result.units.filter(unit=>!chosen.includes(unit)&&unit.changes.length).map(unit=>unit.name);
+  setDraft(master);setImported({file:preview.file,changes,kept:preview.result.kept,skipped});setPreview(null);
  }
  async function save(){
   if(!grant||!draft||!saved)return;
@@ -189,11 +204,18 @@ export default function MessMaster({grant}:{grant?:string}){
      <input ref={fileInput} type="file" accept={excelAccept} hidden aria-label="Mess Master Excel file" onChange={event=>{const file=event.target.files?.[0];if(file)void importExcel(file);}}/>
      <button type="button" className="shift-add primary" onClick={()=>{setMessage('');setImported(null);setDraft(copy({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));}}><Pencil size={16}/>Edit</button></>}</div>}</div>
   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="shift-success" role="status">{message}</p>}
+  {preview&&<ImportPreview title="Mess Master" fileName={preview.file} columns={IMPORT_COLUMNS} unit={['site or plan','sites and plans']}
+   rows={preview.result.units.map(unit=>({kind:unit.kind==='site'?'Site':'Mess plan',name:unit.name,company:unit.company,rows:unit.rows,status:unit.status,changes:unit.changes.join('; ')||'No change'}))}
+   problems={preview.result.problems.map(problem=>({where:problem.where,name:problem.name,message:problem.message}))}
+   notes={[`One line per site and mess plan: a site ticked takes all its lines in the file; a site or plan left out stays exactly as it is. The chosen ones open in Edit with the list of changes; nothing is saved until Save Mess Master.`,
+    preview.result.kept.length?`Not in the file, kept as they are: ${preview.result.kept.join(', ')}.`:'']}
+   onImport={async indexes=>importChosen(indexes)} onClose={()=>setPreview(null)}/>}
   {!draft&&<p className="salary-locked"><Lock/>{saved?.updatedAt?`Last changed by ${saved.updatedBy} on ${when(saved.updatedAt)}. `:''}{canWrite?'Press Edit to change a rate; it applies as soon as it is saved.':'Only a head office login (every site) can change the Mess Master.'}</p>}
   {draft?<>
    {imported&&<div className="shift-card salary-sites" role="region" aria-label="Imported from Excel"><h2>Imported from {imported.file}</h2>
     <p className="shift-help">Nothing is saved yet. Check the lines below, then press Save Mess Master; Cancel leaves the master as it is.</p>
     {imported.changes.length?<><p><b>{imported.changes.length} change{imported.changes.length===1?'':'s'}:</b></p><ul className="salary-changes">{imported.changes.map(change=><li key={change}>{change}</li>)}</ul></>:<p>The file holds the same rates as the master: nothing changes.</p>}
+    {imported.skipped.length>0&&<p className="shift-footnote">Not chosen in the import, kept as they are: {imported.skipped.join(', ')}.</p>}
     {imported.kept.length>0&&<p className="shift-footnote">Not in the file, kept as they are: {imported.kept.join(', ')}.</p>}</div>}
    <MessEditor draft={draft} setDraft={setDraft} savedSites={savedSites} savedPlans={savedPlans}/>
    <div className="salary-site-foot"><button type="button" className="shift-add primary" disabled={busy} onClick={()=>void save()}><Save size={16}/>{busy?'Saving…':'Save Mess Master'}</button><button type="button" className="shift-remove salary-btn" disabled={busy} onClick={()=>{setDraft(null);setImported(null);setError('');}}><X/>Cancel</button></div>
