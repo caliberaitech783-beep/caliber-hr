@@ -32,6 +32,7 @@ test('Majri Non-HPC migration contains exactly the workbook employees and change
       assert.match(sql,/jsonb_typeof\(source->'fields'\)='array'/);
       assert.match(sql,/NOT EXISTS \(\s*SELECT 1 FROM hr_records e/);
       assert.match(sql,/jsonb_set\(r\.data,'\{salaryScheme\}'/);
+      assert.match(sql,/'migration',\$3::text/);
       assert.doesNotMatch(sql,/monthlyGrossSalary|fixedSalary|skill/);
       return {rowCount:336,rows:[]};
     }

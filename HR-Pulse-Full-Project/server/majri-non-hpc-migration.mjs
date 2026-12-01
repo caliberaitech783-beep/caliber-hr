@@ -83,7 +83,7 @@ export async function applyMajriNonHpcSalaryMigration(pool) {
         INSERT INTO hr_audit(actor,action,kind,record_id,detail)
         SELECT 'deployment','SET_SALARY_SCHEME','employeeMasterRegister',id,
           jsonb_build_object('field','salaryScheme','previous','','value','NON',
-            'site','WCL-MAJRI','migration',$3,'employeeId',employee_id,'name',name)
+            'site','WCL-MAJRI','migration',$3::text,'employeeId',employee_id,'name',name)
         FROM updated
         RETURNING record_id`,
       [MAJRI_NON_HPC_EMPLOYEE_NUMBERS,salaryLabels,MAJRI_NON_HPC_MIGRATION]);
