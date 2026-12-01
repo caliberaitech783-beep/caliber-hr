@@ -625,8 +625,15 @@ describe('Employee Master tabs',()=>{
   expect((screen.getByLabelText('Upload Medical fitness certificate') as HTMLInputElement).required).toBe(false);
   expect(screen.getByLabelText('Upload Driving licence')).toBeRequired();
   expect(screen.getByRole('button',{name:'Bulk Upload'})).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Bulk upload documents'),{target:{files:[new File(['a'],'offer.pdf',{type:'application/pdf'}),new File(['b'],'photo.png',{type:'image/png'})]}});
-  expect(screen.getByText('Bulk uploaded documents (2)')).toBeTruthy();
+  // Import with filter: the files open in the preview first; an unticked file is never added.
+  fireEvent.change(screen.getByLabelText('Bulk upload documents'),{target:{files:[new File(['a'],'offer.pdf',{type:'application/pdf'}),new File(['b'],'photo.png',{type:'image/png'}),new File(['c'],'old scan.png',{type:'image/png'})]}});
+  const bulkPreview=screen.getByRole('dialog',{name:'Import with filter: Bulk upload documents'});
+  expect(screen.queryByText(/Bulk uploaded documents \(/)).toBeNull();
+  fireEvent.click(within(bulkPreview).getByRole('checkbox',{name:/^Import old scan\.png/}));
+  await act(async()=>{fireEvent.click(within(bulkPreview).getByRole('button',{name:'Import 2 files'}));});
+  expect(screen.queryByRole('dialog',{name:/Import with filter/})).toBeNull();
+  expect(await screen.findByText('Bulk uploaded documents (2)')).toBeTruthy();
+  expect(screen.queryByText('old scan.png')).toBeNull();
   fireEvent.click(screen.getByText('offer.pdf').closest('tr')!.querySelector<HTMLButtonElement>('button.remove')!);
   expect(screen.getByText('Bulk uploaded documents (1)')).toBeTruthy();expect(screen.getByText('photo.png')).toBeTruthy();expect(screen.queryByText('offer.pdf')).toBeNull();
   expect(screen.getByLabelText('Upload Operator competency certificate')).toBeTruthy();
