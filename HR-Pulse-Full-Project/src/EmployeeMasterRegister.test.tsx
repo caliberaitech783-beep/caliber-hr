@@ -135,7 +135,7 @@ it('shows populated Employee Master fields and exports every source column for t
   fireEvent.click(download);
   fireEvent.click(screen.getByRole('menuitem',{name:'Download as PDF'}));
   await waitFor(()=>expect(files).toHaveLength(1));
-  const url = fetchMock.mock.calls.at(-1)?.[0] ?? '';
+  const url = fetchMock.mock.calls.map(call=>String(call[0])).find(value=>new URL(value).searchParams.has('export')) ?? '';
   expect(new URL(url).searchParams.toString()).toBe('site=WCL-SASTI&search=employee&export=1');
   const pdf = new TextDecoder('latin1').decode(await files[0].arrayBuffer());
   expect(pdf.startsWith('%PDF-1.4')).toBe(true);

@@ -110,6 +110,14 @@ function employeeSourceFields(data={}, joiningPay={}) {
     if (!values.has(key)) values.set(key,new Set());
     values.get(key).add(value);
   }
+  // Approved Joining Form / Update Existing Employee values are live data. Treat every saved office field like an
+  // imported source column so the same details appear in Employee Master and its Excel download.
+  for (const [label,rawValue] of Object.entries(data.officeData??{})) {
+    const value=String(rawValue??'').trim(),key=extraColumnKey(label);
+    if (!value||!key) continue;
+    if (!values.has(key)) values.set(key,new Set());
+    values.get(key).add(value);
+  }
   const importedAmount=key=>amounts[key].size===1?[...amounts[key]][0]:0;
   const monthlyGrossSalary=salaryAmount(data.monthlyGrossSalary)||importedAmount('monthlyGrossSalary')||salaryAmount(joiningPay?.monthlyGrossSalary);
   const fixedSalary=salaryAmount(data.fixedSalary)||importedAmount('fixedSalary')||monthlyGrossSalary;
@@ -132,7 +140,10 @@ function employeeSourceColumns(labels) {
   return Array.from(columns,([key,label])=>({key,label}));
 }
 
-const sourceLabels = rows => rows.flatMap(row=>(row.data?.sources??[]).flatMap(source=>(source?.fields??[]).map(([label])=>label)));
+const sourceLabels = rows => rows.flatMap(row=>[
+  ...(row.data?.sources??[]).flatMap(source=>(source?.fields??[]).map(([label])=>label)),
+  ...Object.keys(row.data?.officeData??{}),
+]);
 
 function parseBankRows(rows) {
   if (!Array.isArray(rows)||!rows.length||rows.length>10000) throw fail('Import 1–10,000 bank detail rows at a time.');
@@ -237,6 +248,7 @@ const joinedData = (includeGross=false) => `jsonb_build_object(
   'skill',COALESCE(${office('Skill Category')},''),
   ${includeGross?`'monthlyGrossSalary',${office('Monthly Gross Salary')},`:''}
   'workingHours',COALESCE(${office('Working Hours *')},''),
+  'officeData',COALESCE(e.data->'officeData','{}'::jsonb),
   'aFormNo',COALESCE(${office('A-Form No.')},''),'bankName',COALESCE(${office('Bank Name')},''),'ifscCode',COALESCE(${office('IFSC Code')},''),
   'accountNo',COALESCE(NULLIF(${office('New Account No')},''),${office('Bank Account No')},''),'branch',COALESCE(${office('Branch Name')},''))`;
 const joinedFrom = `FROM hr_records e
@@ -244,17 +256,24 @@ const joinedFrom = `FROM hr_records e
   LEFT JOIN hr_records dep ON dep.kind='departments' AND dep.id::text=e.data->>'departmentId'
   LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
   WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE')`;
-// At most a few joining employees need this check. Probe the maintained partial
-// index by normalized number instead of normalizing every imported line on every page.
-const notOnRegister = `NOT EXISTS (SELECT 1 FROM hr_employee_master_register
-  WHERE ${isEmployeeEntry} AND ${numberSql("data->>'employeeId'")}=${numberSql('e.code')}
-    AND ${numberSql('e.code')}<>'')`;
-export const registerLines = (withJoined,compact=false) => `WITH imported AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
-  SELECT id,site_id,site_name,site_code,name,${compact?"data-'sources'":"data"} AS data FROM hr_employee_master_register WHERE ${isEmployeeEntry}
+export const registerLines = (withJoined,compact=false) => `WITH live AS MATERIALIZED (
+  SELECT DISTINCT ON (s.id,${numberSql('e.code')}) e.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
+    COALESCE(s.code,'') AS site_code,e.name,${numberSql('e.code')} AS employee_number,${joinedData()} AS data
+  ${joinedFrom} AND ${numberSql('e.code')}<>''
+  ORDER BY s.id,${numberSql('e.code')},e.updated_at DESC,e.id
+), imported AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
+  SELECT r.id,r.site_id,r.site_name,r.site_code,COALESCE(NULLIF(j.data->>'name',''),r.name) AS name,
+    ${compact?"(r.data-'sources')":"r.data"} || COALESCE(j.data,'{}'::jsonb) AS data
+  FROM hr_employee_master_register r
+  LEFT JOIN live j ON j.site_id=r.site_id AND j.employee_number=${numberSql("r.data->>'employeeId'")}
+  WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
 ), lines AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
   SELECT id,site_id,site_name,site_code,name,data,'register' AS source FROM imported${withJoined?`
   UNION ALL
-  SELECT e.id,s.id,COALESCE(s.name,''),COALESCE(s.code,''),e.name,${joinedData(compact)},'joining' ${joinedFrom} AND ${notOnRegister}`:''})`;
+  SELECT j.id,j.site_id,j.site_name,j.site_code,j.name,j.data,'joining' FROM live j
+  WHERE NOT EXISTS (SELECT 1 FROM hr_employee_master_register r
+    WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
+      AND ${numberSql("r.data->>'employeeId'")}=j.employee_number)` :''})`;
 
 export function createEmployeeMasterRegister(pool, {readPayrollClassification=payrollClassification}={}) {
   return {
@@ -273,7 +292,7 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
         WHERE ${filter} ORDER BY lower(name),id`;
       const siteLabel = row => row.source==='joining' ? siteNames[row.site_code] || row.site_name : row.site_name;
       const formatRows = ({rows}) => rows.map(row=>{
-        const {sources:_,monthlyGrossSalary:__,fixedSalary:___,...data}=row.data||{};
+        const {sources:_,officeData:____,monthlyGrossSalary:__,fixedSalary:___,...data}=row.data||{};
         return {id:row.id,...data,...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
           ...(row.source==='joining'?{source:'joining'}:{})};
       });
