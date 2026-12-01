@@ -77,6 +77,22 @@ it('a new site and a new plan can be added and removed again before saving',asyn
  expect(screen.getByRole('table',{name:'Mess plans'})).toBeVisible();
 });
 
+it('Download Excel gives every login the master as an .xlsx file',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json(savedReply({canWrite:false}))));
+ const files:{name:string;type:string}[]=[];
+ vi.spyOn(URL,'createObjectURL').mockImplementation(blob=>{files.push({name:'',type:(blob as Blob).type});return 'blob:mess';});
+ vi.spyOn(URL,'revokeObjectURL').mockImplementation(()=>{});
+ vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){files[files.length-1].name=this.download;});
+ render(<MessMaster grant={GRANT}/>);
+ const button=await screen.findByRole('button',{name:'Download Excel'});
+ expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
+ fireEvent.click(button);
+ await waitFor(()=>expect(files).toHaveLength(1));
+ expect(files[0].name).toMatch(/^Mess-Master-\d{4}-\d{2}-\d{2}\.xlsx$/);
+ expect(files[0].type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Download Excel'})).toBeEnabled());
+});
+
 it('shows the server\'s reason when a save is refused and keeps the edits',async()=>{
  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>options?.method==='POST'
   ?Response.json({error:'Somebody else saved the Mess Master since you opened it. Open it again and make your change.'},{status:409})
