@@ -8,6 +8,7 @@ import './rectification.css';
 import RectificationOtp,{type Approval,type ImportedRectification} from './RectificationOtp';
 import RectificationUnlock from './RectificationUnlock';
 import {readRectificationExcel,RECTIFICATION_COLUMNS} from './rectificationExcel';
+import ImportPreview from './smartPrint/ImportPreview';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
    Rectification: the manual attendance Excel against Other Staff. MP, HD, DO or HM in biometric with P in the Excel can be
@@ -59,6 +60,8 @@ export default function Rectification({grant,view}:{grant:string;view:'rectify'|
    :<Rectify key={key} grant={grant} site={site} from={from} to={to} ready={ready} filters={filters} notes={notes}/>}
  </section>;
 }
+const IMPORT_COLUMNS=[['code','Employee ID'],['name','Name'],['designation','Designation'],['date','Date'],['bio','Bio Att'],['manual','Manual Att'],['reason','Rectification Reason'],['row','Excel row']].map(([key,label])=>({key,label}));
+const errorText=(e:{row:number;id:string;error:string})=>`Row ${e.row}: ${e.id||'missing Employee ID'} — ${e.error}.`;
 type Props={grant:string;site:string;from:string;to:string;ready:boolean;filters:React.ReactNode;notes:React.ReactNode};
 
 function Rectify({grant,site,from,to,ready,filters,notes}:Props){
@@ -66,6 +69,9 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const [filter,setFilter]=useState('editable'),[search,setSearch]=useState(''),[shown,setShown]=useState(PAGE);
  const [confirm,setConfirm]=useState(false),[saveAllSignal,setSaveAllSignal]=useState(0);
  const [imported,setImported]=useState<{id:number;rows:ImportedRectification[]}|undefined>(),[importErrors,setImportErrors]=useState<string[]>([]);
+ /* Import with filter (owner, 1 Dec 2026: "add import with filter to Rectification too"): the valid lines of the Excel open in
+    ImportPreview first; only the lines shown and ticked go to the Directors' OTP panel, which still selects nothing without the OTP. */
+ const [importing,setImporting]=useState<{file:string;valid:ImportedRectification[];shown:Record<string,string>[];errors:{row:number;id:string;error:string}[]}>();
  const input=useRef<HTMLInputElement>(null),rectificationInput=useRef<HTMLInputElement>(null),live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  async function load(){
@@ -107,14 +113,23 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  }
  async function importRectifications(list:FileList|null){const file=list?.[0];if(!file||!data)return;setBusy('import');setProblem('');setMessage('');setImportErrors([]);
   try{const lines=await readRectificationExcel(file),editable=new Map(all.filter(r=>r.d.kind==='editable').map(r=>[`${r.p.code.toUpperCase()}|${r.d.date}`,r]));
-   const valid:ImportedRectification[]=[],errors:string[]=[],seen=new Set<string>();
+   const valid:ImportedRectification[]=[],shownRows:Record<string,string>[]=[],errors:{row:number;id:string;error:string}[]=[],seen=new Set<string>();
    for(const line of lines){const k=`${line.employeeId.toUpperCase()}|${line.date}`,found=editable.get(k);
     let error='';if(!line.date)error='invalid Date';else if(seen.has(k))error='duplicate employee and date';else if(!found)error='case is no longer editable';else if(line.bio!==found.d.bio)error=`Bio Att changed (current ${found.d.bio})`;else if(line.rectified!=='P')error='Rectified must be P';else if(line.reason.trim().length<3)error='Rectification Reason must have at least 3 characters';
-    if(error)errors.push(`Row ${line.row}: ${line.employeeId||'missing Employee ID'} — ${error}.`);else{const current=found!;seen.add(k);valid.push({code:current.p.code,date:current.d.date,bio:current.d.bio,reason:line.reason.trim()});}}
-   setImportErrors(errors);if(valid.length)setImported({id:Date.now(),rows:valid});
-   setMessage(`${file.name}: ${n(valid.length)} valid case${valid.length===1?'':'s'} selected for Directors' OTP${errors.length?`; ${n(errors.length)} invalid row${errors.length===1?'':'s'} not selected`:''}.`);
+    if(error)errors.push({row:line.row,id:line.employeeId,error});else{const current=found!;seen.add(k);valid.push({code:current.p.code,date:current.d.date,bio:current.d.bio,reason:line.reason.trim()});
+     shownRows.push({code:current.p.code,name:current.p.name,designation:current.p.designation||'',date:show(current.d.date),bio:bioLabel(current.d),manual:current.d.manual||'',reason:line.reason.trim(),row:String(line.row)});}}
+   if(valid.length)setImporting({file:file.name,valid,shown:shownRows,errors});else{setImportErrors(errors.map(errorText));setMessage(`${file.name}: no valid case to select; ${n(errors.length)} invalid row${errors.length===1?'':'s'} not selected.`);}
   }catch(e){setProblem((e as Error).message);}finally{setBusy('');if(rectificationInput.current)rectificationInput.current.value='';}}
+ function chooseImported(indexes:number[]){
+  if(!importing)return;const {file,valid,errors}=importing,left=valid.length-indexes.length;
+  setImportErrors(errors.map(errorText));setImported({id:Date.now(),rows:indexes.map(i=>valid[i])});setImporting(undefined);
+  setMessage(`${file}: ${n(indexes.length)} valid case${indexes.length===1?'':'s'} selected for Directors' OTP${errors.length?`; ${n(errors.length)} invalid row${errors.length===1?'':'s'} not selected`:''}${left?`; ${n(left)} left out by the filters`:''}.`);
+ }
  return <>
+  {importing&&<ImportPreview title={`Rectification · ${site}`} fileName={importing.file} columns={IMPORT_COLUMNS} rows={importing.shown}
+   problems={importing.errors.map(e=>({where:`Row ${e.row}`,name:e.id||'missing Employee ID',message:e.error}))}
+   notes={["The lines chosen are selected in the Directors' OTP panel below. Nothing changes until a Director's OTP is entered."]}
+   onImport={async indexes=>chooseImported(indexes)} onClose={()=>setImporting(undefined)}/>}
   <div className="attendance-filters rect-filters">{filters}
    <div className="rect-field"><span>Manual attendance (Excel)</span><button type="button" className="rect-upload" disabled={!ready||Boolean(busy)||anyLocked} title={anyLocked?'These dates have locked attendance':undefined} onClick={()=>input.current?.click()}>
     {busy==='upload'?<RefreshCw className="spin"/>:<Upload/>}{busy==='upload'?'Uploading…':'Upload Excel file'}</button></div>

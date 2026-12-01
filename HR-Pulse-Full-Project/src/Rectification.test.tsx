@@ -71,7 +71,16 @@ it("uploads the manual Excel, shows the mismatches, changes the missing punch on
  await waitFor(()=>expect(screen.getByRole('button',{name:'Export Excel'})).toBeEnabled());
  const otpTable=screen.getByRole('table',{name:"Changes for Directors' OTP"});
  fireEvent.change(screen.getByLabelText('Rectification Excel file'),{target:{files:[rectExcel()]}});
+ // Import with filter: the Excel's lines open in the preview first; nothing is selected until Import.
+ const preview=await screen.findByRole('dialog',{name:'Import with filter: Rectification · Majri OC'});
+ expect(within(preview).getByText(/1 line cannot be imported/)).toBeTruthy();
+ expect(within(otpTable).getByLabelText(`Select Employee B ${shown}`)).not.toBeChecked();
+ fireEvent.change(within(preview).getByRole('searchbox'),{target:{value:'nobody'}});
+ expect(within(preview).getByRole('button',{name:'Import 0 lines'})).toBeDisabled();
+ fireEvent.change(within(preview).getByRole('searchbox'),{target:{value:'employee b'}});
+ fireEvent.click(within(preview).getByRole('button',{name:'Import 1 line'}));
  expect(await screen.findByText(/1 valid case selected for Directors' OTP; 1 invalid row not selected/)).toBeTruthy();
+ expect(screen.queryByRole('dialog',{name:/Import with filter/})).toBeNull();
  expect(screen.getByText(/E9999 — case is no longer editable/)).toBeTruthy();
  await waitFor(()=>expect(within(otpTable).getByLabelText(`Select Employee B ${shown}`)).toBeChecked());
  fireEvent.click(screen.getByRole('button',{name:'Clear'}));
