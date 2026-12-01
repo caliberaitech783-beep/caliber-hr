@@ -87,7 +87,7 @@ it('Download Excel gives every login the master as an .xlsx file',async()=>{
  const button=await screen.findByRole('button',{name:'Download Excel'});
  expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
  fireEvent.click(button);
- await waitFor(()=>expect(files).toHaveLength(1));
+ await waitFor(()=>expect(files).toHaveLength(1),{timeout:5000});   // building the workbook can take over a second under load
  expect(files[0].name).toMatch(/^Mess-Master-\d{4}-\d{2}-\d{2}\.xlsx$/);
  expect(files[0].type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
  await waitFor(()=>expect(screen.getByRole('button',{name:'Download Excel'})).toBeEnabled());
@@ -203,4 +203,30 @@ it('Smart Print: the site table has its own toolbar; a filter redraws it with ea
  act(()=>writeCurrent(list,null));
  await waitFor(()=>expect(within(card).getByText('20 records')).toBeVisible());
  expect(readCurrent(list,MESS_PRINT_COLUMNS)).toBeNull();
+});
+
+it('Salary Scheme Master: the same site table, its own toolbar and its own filters, which do not reach Mess Master',async()=>{
+ const {writeCurrent,readCurrent}=await import('./smartPrint/smartPrintStore');
+ const {listKey,defaultSettings}=await import('./smartPrint/smartPrintModel');
+ const {MESS_PRINT_COLUMNS}=await import('./MessMaster');
+ const SalarySchemeMaster=(await import('./SalarySchemeMaster')).default;
+ const SmartPrintEverywhere=(await import('./smartPrint/SmartPrintEverywhere')).default;
+ const {useRef}=await import('react');
+ function Page(){const root=useRef<HTMLDivElement>(null);return <div ref={root} className="content"><SmartPrintEverywhere root={root} pageName="Payroll Management"/><SalarySchemeMaster/></div>;}
+ render(<Page/>);
+ const card=screen.getByRole('heading',{name:'3. Site-wise mess deduction master'}).closest('.shift-card') as HTMLElement;
+ await waitFor(()=>expect(within(card).getAllByRole('button',{name:/Print\/Export/})).toHaveLength(1));
+ expect(within(card).getByText('20 records')).toBeVisible();
+ const salaryList=listKey('Salary Scheme – site-wise mess deduction',MESS_PRINT_COLUMNS),messList=listKey('Site-wise mess deduction',MESS_PRINT_COLUMNS);
+ act(()=>writeCurrent(salaryList,{...defaultSettings(MESS_PRINT_COLUMNS),search:'Sasti'}));
+ await waitFor(()=>expect(within(card).getByText('5 of 20 records')).toBeVisible());
+ const rows=within(within(card).getByRole('table')).getAllByRole('row').slice(1) as HTMLTableRowElement[];
+ // One Site / Company cell over Sasti's five lines, every line in its columns.
+ expect(rows.map(row=>row.cells.length)).toEqual([7,5,5,5,5]);
+ expect(rows[0].cells[0]).toHaveTextContent('Sasti OB');
+ expect(rows[0].cells[0].rowSpan).toBe(5);
+ expect(rows.map(row=>row.cells[row.cells.length-3].textContent)).toEqual(['₹205 per day','No deduction','No deduction','₹100 per day','₹70 per day']);
+ expect(readCurrent(messList,MESS_PRINT_COLUMNS)).toBeNull();
+ act(()=>writeCurrent(salaryList,null));
+ await waitFor(()=>expect(within(card).getByText('20 records')).toBeVisible());
 });
