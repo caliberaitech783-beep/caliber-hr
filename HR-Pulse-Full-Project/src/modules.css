@@ -192,7 +192,7 @@
 :where(.employee-report, :is(.leave-management, .transfer-management, .asset-workspace, .master-configuration) .data-card, .master-configuration .shift-card) > .table-scroll > table th:first-child { z-index: 3; }
 :where(.employee-report, :is(.leave-management, .transfer-management, .asset-workspace, .master-configuration) .data-card, .master-configuration .shift-card) > .table-scroll > table td:first-child { z-index: 1; }
 .employee-report .employee-report-table :is(th, td):first-child { min-width: 76px; white-space: nowrap; }
-.employee-report .employee-report-table th:is(:nth-child(3), :nth-child(5), :nth-child(7)) { min-width: 140px; }
+.employee-report .employee-report-table thead th,.employee-report .employee-report-table thead th :is(button,span,svg){color:#fff!important;stroke:currentColor}.employee-report .employee-report-table th:is(:nth-child(3), :nth-child(5), :nth-child(7)) { min-width: 140px; }
 .employee-report .employee-report-table th:nth-child(11) { min-width: 180px; }
 .employee-report .employee-report-table td:first-child { text-align: right; }
 .employee-report .employee-report-table td:is(:first-child, :nth-child(2), :nth-child(10)) { font-variant-numeric: tabular-nums; }
