@@ -130,3 +130,46 @@ it('the workspace takes the saved master from the configuration and opens Mess M
  expect(tab).toHaveAttribute('aria-pressed','true');
  expect(await within(configuration).findByRole('heading',{name:'Mess Master'})).toBeVisible();
 });
+
+it('Import Excel reads the downloaded layout into the editor with what it changes; Save sends it, Cancel keeps the master',async()=>{
+ const {Workbook}=await import('exceljs');
+ const {messMasterExcel}=await import('./messMasterExcel');
+ const workbook=new Workbook();
+ await workbook.xlsx.load(await messMasterExcel({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));
+ const sheet=workbook.getWorksheet('Mess Master')!;
+ for(let r=7;r<=sheet.rowCount;r++)if(sheet.getCell(`A${r}`).value==='Majri OB'){sheet.getCell(`F${r}`).value=215;break;}
+ const file=new File([await workbook.xlsx.writeBuffer() as ArrayBuffer],'Mess-Master-2026-12-01.xlsx',{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+ const posts:any[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+  if(options?.method==='POST'){const body=JSON.parse(String(options.body));posts.push(body);return Response.json(savedReply({master:{sites:body.sites,plans:body.plans},version:1,updatedBy:'hrhead',updatedAt:'2026-12-01T12:00:00Z'}));}
+  return Response.json(savedReply());
+ }));
+ render(<MessMaster grant={GRANT}/>);
+ await screen.findByRole('button',{name:'Import Excel'});
+ const input=screen.getByLabelText('Mess Master Excel file');
+ fireEvent.change(input,{target:{files:[file]}});
+ const note=await screen.findByRole('region',{name:'Imported from Excel'});
+ expect(note).toHaveTextContent('Imported from Mess-Master-2026-12-01.xlsx');
+ expect(within(note).getAllByRole('listitem').map(item=>item.textContent)).toEqual(['Majri OB, rule 1: ₹205 per day → ₹215 per day']);
+ expect((screen.getByRole('spinbutton',{name:'Deduction, Majri OB rule 1'}) as HTMLInputElement).value).toBe('215');
+ // Nothing is saved or in use until Save.
+ expect(posts).toEqual([]);
+ expect(foodRule('Majri OB','HPC','Camp','','')?.r).toBe(205);
+ fireEvent.click(screen.getByRole('button',{name:'Save Mess Master'}));
+ expect(await screen.findByRole('status')).toHaveTextContent('Mess Master saved');
+ expect(posts[0].sites.find((s:any)=>s.site==='Majri OB').rules[0].rate).toBe(215);
+ expect(screen.queryByRole('region',{name:'Imported from Excel'})).toBeNull();
+ expect(foodRule('Majri OB','HPC','Camp','','')?.r).toBe(215);
+
+ // A file that cannot be read changes nothing and says why.
+ fireEvent.change(screen.getByLabelText('Mess Master Excel file'),{target:{files:[new File(['x'],'notes.txt')]}});
+ expect(await screen.findByRole('alert')).toHaveTextContent('Choose an Excel file (.xlsx or .xls).');
+ expect(screen.queryByRole('button',{name:'Save Mess Master'})).toBeNull();
+});
+
+it('a site login gets no Import Excel',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json(savedReply({canWrite:false}))));
+ render(<MessMaster grant={GRANT}/>);
+ await screen.findByRole('button',{name:'Download Excel'});
+ expect(screen.queryByRole('button',{name:'Import Excel'})).toBeNull();
+});

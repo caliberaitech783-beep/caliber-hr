@@ -1,6 +1,7 @@
-import {useEffect,useState} from 'react';
-import {Download,Lock,Pencil,Plus,Save,Trash2,UtensilsCrossed,X} from 'lucide-react';
+import {useEffect,useRef,useState} from 'react';
+import {Download,Lock,Pencil,Plus,Save,Trash2,Upload,UtensilsCrossed,X} from 'lucide-react';
 import {api,downloadBlob} from './api';
+import {excelAccept} from './excelFiles';
 import {siteDisplayName} from './siteNames';
 import {DEFAULT_MESS_SITES,MESS_PLANS,applyMessMaster,type MessPlan,type MessRule,type MessSite,type SavedMessMaster} from './salaryCalc';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -113,22 +114,43 @@ export default function MessMaster({grant}:{grant?:string}){
    downloadBlob(`Mess-Master-${day}.xlsx`,new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));}
   catch(e){setError('The Excel file could not be made: '+(e as Error).message);}finally{setDownloading(false);}
  }
+ /* Import Excel (owner, 1 Dec 2026): the Download Excel layout, read into the editor with the list of what it changes.
+    Nothing is saved until Save Mess Master (messMasterImport.ts). */
+ const[imported,setImported]=useState<{file:string;changes:string[];kept:string[]}|null>(null),[reading,setReading]=useState(false);
+ const fileInput=useRef<HTMLInputElement>(null);
+ async function importExcel(file:File){
+  setError('');setMessage('');
+  if(!/\.xlsx?$/i.test(file.name)){setError('Choose an Excel file (.xlsx or .xls).');return;}
+  if(file.size>1_500_000){setError('Choose an Excel file smaller than 1.5 MB.');return;}
+  setReading(true);
+  try{const {readMessMasterExcel}=await import('./messMasterImport');
+   const result=await readMessMasterExcel(await file.arrayBuffer(),{sites:DEFAULT_MESS_SITES,plans:MESS_PLANS});
+   setDraft(result.master);setImported({file:file.name,changes:result.changes,kept:result.kept});}
+  catch(e){setError(`${file.name} was not imported: ${(e as Error).message}`);}
+  finally{setReading(false);if(fileInput.current)fileInput.current.value='';}
+ }
  async function save(){
   if(!grant||!draft||!saved)return;
   setBusy(true);setError('');setMessage('');
   try{const result=await api<Saved>(grant,'mess-master','POST',{...draft,version:saved.version});
-   if(result.master)applyMessMaster(result.master);setSaved(result);setDraft(null);setMessage('Mess Master saved. The new rates apply to every login and new joining forms from now on.');}
+   if(result.master)applyMessMaster(result.master);setSaved(result);setDraft(null);setImported(null);setMessage('Mess Master saved. The new rates apply to every login and new joining forms from now on.');}
   catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  return <section className="shift-master salary-scheme" aria-label="Mess Master">
   <div className="shift-title"><span className="shift-icon"><UtensilsCrossed/></span><div><small>MASTER CONFIGURATION</small><h1>Mess Master</h1><p>Site-wise food (mess) deduction for HPC and Non-HPC salaries. The joining form's Food (Mess) Deduction, Mess Plan and the salary calculation use these lines.</p></div>
    {!draft&&<div className="row-actions"><button type="button" className="shift-add" disabled={downloading} onClick={()=>void downloadExcel()}><Download size={16}/>{downloading?'Preparing…':'Download Excel'}</button>
-    {canWrite&&<button type="button" className="shift-add primary" onClick={()=>{setMessage('');setDraft(copy({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));}}><Pencil size={16}/>Edit</button>}</div>}</div>
+    {canWrite&&<><button type="button" className="shift-add" disabled={reading} onClick={()=>fileInput.current?.click()}><Upload size={16}/>{reading?'Reading…':'Import Excel'}</button>
+     <input ref={fileInput} type="file" accept={excelAccept} hidden aria-label="Mess Master Excel file" onChange={event=>{const file=event.target.files?.[0];if(file)void importExcel(file);}}/>
+     <button type="button" className="shift-add primary" onClick={()=>{setMessage('');setImported(null);setDraft(copy({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));}}><Pencil size={16}/>Edit</button></>}</div>}</div>
   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="shift-success" role="status">{message}</p>}
   {!draft&&<p className="salary-locked"><Lock/>{saved?.updatedAt?`Last changed by ${saved.updatedBy} on ${when(saved.updatedAt)}. `:''}{canWrite?'Press Edit to change a rate; it applies as soon as it is saved.':'Only a head office login (every site) can change the Mess Master.'}</p>}
   {draft?<>
+   {imported&&<div className="shift-card salary-sites" role="region" aria-label="Imported from Excel"><h2>Imported from {imported.file}</h2>
+    <p className="shift-help">Nothing is saved yet. Check the lines below, then press Save Mess Master; Cancel leaves the master as it is.</p>
+    {imported.changes.length?<><p><b>{imported.changes.length} change{imported.changes.length===1?'':'s'}:</b></p><ul className="salary-changes">{imported.changes.map(change=><li key={change}>{change}</li>)}</ul></>:<p>The file holds the same rates as the master: nothing changes.</p>}
+    {imported.kept.length>0&&<p className="shift-footnote">Not in the file, kept as they are: {imported.kept.join(', ')}.</p>}</div>}
    <MessEditor draft={draft} setDraft={setDraft} savedSites={savedSites} savedPlans={savedPlans}/>
-   <div className="salary-site-foot"><button type="button" className="shift-add primary" disabled={busy} onClick={()=>void save()}><Save size={16}/>{busy?'Saving…':'Save Mess Master'}</button><button type="button" className="shift-remove salary-btn" disabled={busy} onClick={()=>{setDraft(null);setError('');}}><X/>Cancel</button></div>
+   <div className="salary-site-foot"><button type="button" className="shift-add primary" disabled={busy} onClick={()=>void save()}><Save size={16}/>{busy?'Saving…':'Save Mess Master'}</button><button type="button" className="shift-remove salary-btn" disabled={busy} onClick={()=>{setDraft(null);setImported(null);setError('');}}><X/>Cancel</button></div>
   </>:<>
    <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><MessSiteTable/><p className="shift-footnote">{MESS_FOOTNOTE}</p></div>
    <div className="shift-card salary-sites"><h2>Mess plans (mess-plan sites)</h2>
