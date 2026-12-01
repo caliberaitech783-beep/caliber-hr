@@ -406,3 +406,8 @@ test('a site with no DAT machine, or a database without the two lists, still ans
  assert.match(MIS_DAT_MACHINES_SQL,/FROM hr_dat_machines m[\s\S]*LEFT JOIN hr_records s ON s\.id=m\.site_id AND s\.kind='sites'/);
  assert.match(MIS_DAT_EXCEPTIONS_SQL,/FROM hr_biometric_exceptions x[\s\S]*x\.from_date<=\$2::date AND \(x\.to_date IS NULL OR x\.to_date>=\$1::date\)/);
 });
+
+test('final attendance goes to Pulse-II in its own marks: PL paid leave as L, unpaid L as LWP', async () => {
+ const {misFinalStatus} = await import('./mis-biometric-punches.mjs');
+ assert.deepEqual(['PL', 'L', 'CO', 'P*', 'MP', 'DO', 'HM', 'P', 'OD', 'VTC', 'PH', 'A'].map(misFinalStatus), ['L', 'LWP', 'CO', 'P', 'A', 'A', 'A', 'P', 'OD', 'VTC', 'PH', 'A']);
+});

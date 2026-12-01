@@ -43,7 +43,7 @@ export function dayCredit(day) {
     if (final === 'HD') return {kind: 'half', credit: 0.5, outage: false, lapse};
     if (final === 'HM') return {kind: 'full', credit: 1, outage: false, lapse};
     if (final === 'MP') return {kind: 'miss', credit: 0, outage: false, lapse};
-    if (['WO', 'PH', 'L', 'CO'].includes(final)) return {kind: 'off', credit: 0, outage: false, lapse};
+    if (['WO', 'PH', 'PL', 'L', 'CO'].includes(final)) return {kind: 'off', credit: 0, outage: false, lapse};
     return {kind: 'absent', credit: 0, outage: false, lapse};
   }
   if (bio === 'DO') return {kind: 'outage', credit: 0, outage: true, lapse};

@@ -34,6 +34,18 @@ const clock = minutes => minutes == null ? '' :
 const between = (date, from, to) => !!from && from <= date && date <= (to || from);
 // A leave whose type is named "Comp Off" / "Compensatory Off" or coded CO shows as CO in the register.
 export const isCompOff = type => /\bcomp(ensatory)?[\s-]*off\b|^\s*c\.?o\.?(\s|$)/i.test(String(type || ''));
+
+/** A leave request row (APPROVED or PENDING, with its type's Paid flag) as the register reads it. */
+export const leaveOf = l => ({employeeId: l.employee_id, from: l.from_date, to: l.to_date, compOff: isCompOff(l.leave_type),
+  approved: l.approved !== false, unpaid: String(l.is_paid || '').trim().toLowerCase() === 'no'});
+
+/**
+ * The day mark of a leave (owner, 1 Dec 2026: "jo bhi leave approve hota hai, wo days as PL ... if PL means paid, if L
+ * not paid"; asked, he chose every approved leave paid, and leave waiting for approval L). PL: approved leave, paid,
+ * whatever the type or balance; CO: an approved comp off (paid); L: a leave waiting for approval, or an approved leave of
+ * a type Leave Types marks Paid: No: not paid. Before 1 Dec 2026 every approved leave was L (paid).
+ */
+export const leaveMark = leave => !leave ? '' : leave.approved === false ? 'L' : leave.compOff ? 'CO' : leave.unpaid ? 'L' : 'PL';
 const daysInMonth = date => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).getUTCDate();
 
 /** A gate pass's time out: the actual gate out / back in that security recorded (India time), else the planned times.
@@ -214,7 +226,7 @@ export function buildRegister({from, to, today, policy = DEFAULT_POLICY, employe
         gatePassMinutes: gate, dailyWage: wage, exempt: listed}, policy);
       const holiday = holidayFor(date);
       const leave = leaves.find(l => l.employeeId === employee.id && between(date, l.from, l.to));
-      const onLeave = !!leave, leaveCode = leave?.compOff ? 'CO' : 'L';
+      const onLeave = !!leave, leaveCode = leaveMark(leave);
       // An approved OD request of duty type VTC training is a VTC day (vtc-duty.mjs): not at work, not paid as OD.
       const od = ods.find(o => o.employeeId === employee.id && between(date, o.from, o.to) && !o.vtc) || ods.find(o => o.employeeId === employee.id && between(date, o.from, o.to));
       const onDuty = !!od, dutyCode = od?.vtc ? 'VTC' : 'OD';
@@ -264,7 +276,7 @@ export function buildRegister({from, to, today, policy = DEFAULT_POLICY, employe
       for (const [key, value] of Object.entries(month)) sum[key] = Math.round(((sum[key] || 0) + value) * 100) / 100;
       return sum;
     }, {});
-    for (const status of ['H', 'L', 'CO', 'OD', 'VTC', 'WO', 'IN', 'DO', 'LF']) total[status] = days.filter(day => day.status === status).length;
+    for (const status of ['H', 'PL', 'L', 'CO', 'OD', 'VTC', 'WO', 'IN', 'DO', 'LF']) total[status] = days.filter(day => day.status === status).length;
     return {
       id: employee.id, code: employee.code, aFormNo: employee.aFormNo || '', name: employee.name, siteId: employee.siteId || '', site: employee.site || '',
       siteType: employee.siteType || '', department: employee.department || '', shift: employee.shift || '', designation: employee.designation || '',
@@ -362,9 +374,10 @@ export async function loadRegister(db, sites, from, to, today, options = {}) {
       AND ($4::text[] IS NULL OR p.device_serial=ANY($4::text[]))`, [ids, from, to, devices]),
     () => options.holidays ? {rows: options.holidays} : db.query(HOLIDAYS, [from, to]),
     () => db.query(`SELECT r.data->>'employeeId' AS employee_id,r.data->>'fromDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate') AS to_date,
-      concat_ws(' ',t.code,t.name) AS leave_type FROM hr_records r
+      concat_ws(' ',t.code,t.name) AS leave_type,r.status='APPROVED' AS approved,coalesce(t.data->>'isPaid','') AS is_paid FROM hr_records r
      LEFT JOIN hr_records t ON t.id::text=r.data->>'leaveTypeId' AND t.kind='leaveTypes'
-     WHERE r.kind='leaveRequests' AND r.status='APPROVED' AND r.data->>'employeeId'=ANY($1::text[]) AND r.data->>'fromDate'<=$3 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate')>=$2`, [ids, from, to]),
+     WHERE r.kind='leaveRequests' AND r.status IN ('APPROVED','PENDING') AND r.data->>'employeeId'=ANY($1::text[]) AND r.data->>'fromDate'<=$3 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate')>=$2
+     ORDER BY r.status='APPROVED' DESC`, [ids, from, to]),
     () => db.query(`SELECT data->>'employeeId' AS employee_id,data->>'outDutyDate' AS from_date,coalesce(nullif(data->>'toDate',''),data->>'outDutyDate') AS to_date,${vtcSql()} AS vtc FROM hr_records
      WHERE kind='outDutyRequests' AND status='APPROVED' AND data->>'employeeId'=ANY($1::text[]) AND data->>'outDutyDate'<=$3 AND coalesce(nullif(data->>'toDate',''),data->>'outDutyDate')>=$2`, [ids, from, to]),
     () => db.query(`SELECT r.data->>'employeeId' AS employee_id,r.data->>'passDate' AS date,r.data->>'outTime' AS out_time,r.data->>'returnTime' AS return_time,a.history
@@ -382,7 +395,7 @@ export async function loadRegister(db, sites, from, to, today, options = {}) {
       dailyWage: Number(e.daily_wage) || 0, monthlyPay: monthly.get(String(e.id)) || 0, exceptions: rangesFor(exceptions, e.code)})),
     punches: punches.rows.map(p => ({employeeId: String(p.employee_id), at: p.at, where: devices ? p.place : '', type: p.type ?? ''})),
     holidays: holidays.rows.map(h => ({date: h.date, siteId: h.site_id, name: h.name})),
-    leaves: leaves.rows.map(l => ({employeeId: l.employee_id, from: l.from_date, to: l.to_date, compOff: isCompOff(l.leave_type)})),
+    leaves: leaves.rows.map(leaveOf),
     ods: ods.rows.map(o => ({employeeId: o.employee_id, from: o.from_date, to: o.to_date, vtc: o.vtc === true})),
     gatePasses: passes.rows.map(p => ({employeeId: p.employee_id, date: p.date,
       minutes: gatePassMinutes({history: p.history, outTime: p.out_time, returnTime: p.return_time})}))
@@ -520,9 +533,10 @@ async function calendarRegister(db, numbers, from, to, today, options = {}) {
   const [holidays, leaves, ods] = await Promise.all([
     db.query(HOLIDAYS, [from, to]),
     ids.length ? db.query(`SELECT r.data->>'employeeId' AS employee_id,r.data->>'fromDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate') AS to_date,
-      concat_ws(' ',t.code,t.name) AS leave_type FROM hr_records r
+      concat_ws(' ',t.code,t.name) AS leave_type,r.status='APPROVED' AS approved,coalesce(t.data->>'isPaid','') AS is_paid FROM hr_records r
      LEFT JOIN hr_records t ON t.id::text=r.data->>'leaveTypeId' AND t.kind='leaveTypes'
-     WHERE r.kind='leaveRequests' AND r.status='APPROVED' AND r.data->>'employeeId'=ANY($1::text[]) AND r.data->>'fromDate'<=$3 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate')>=$2`, [ids, from, to]) : {rows: []},
+     WHERE r.kind='leaveRequests' AND r.status IN ('APPROVED','PENDING') AND r.data->>'employeeId'=ANY($1::text[]) AND r.data->>'fromDate'<=$3 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate')>=$2
+     ORDER BY r.status='APPROVED' DESC`, [ids, from, to]) : {rows: []},
     ids.length ? db.query(`SELECT data->>'employeeId' AS employee_id,data->>'outDutyDate' AS from_date,coalesce(nullif(data->>'toDate',''),data->>'outDutyDate') AS to_date,${vtcSql()} AS vtc FROM hr_records
      WHERE kind='outDutyRequests' AND status='APPROVED' AND data->>'employeeId'=ANY($1::text[]) AND data->>'outDutyDate'<=$3 AND coalesce(nullif(data->>'toDate',''),data->>'outDutyDate')>=$2`, [ids, from, to]) : {rows: []}
   ]);
@@ -530,7 +544,7 @@ async function calendarRegister(db, numbers, from, to, today, options = {}) {
     employees: people.map(p => ({id: p.id, code: p.code || '', name: p.name || '', siteId: p.site_id || '', siteCode: p.site_code || '', site: p.site || '', siteType: p.site_type || '',
       department: p.department || '', designation: p.designation || '', shift: '', exceptions: rangesFor(options.exceptions, p.code)})),
     holidays: holidays.rows.map(h => ({date: h.date, siteId: h.site_id, name: h.name})),
-    leaves: leaves.rows.map(l => ({employeeId: l.employee_id, from: l.from_date, to: l.to_date, compOff: isCompOff(l.leave_type)})),
+    leaves: leaves.rows.map(leaveOf),
     ods: ods.rows.map(o => ({employeeId: o.employee_id, from: o.from_date, to: o.to_date, vtc: o.vtc === true}))});
   return {register, people};
 }

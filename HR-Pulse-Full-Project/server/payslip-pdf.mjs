@@ -15,7 +15,7 @@ const C={purple:[0.322,0.18,0.565],deep:[0.231,0.122,0.42],magenta:[0.698,0.227,
   grey:[0.47,0.44,0.5],text:[0.11,0.106,0.133],white:[1,1,1]};
 const TONE={p:[[0.882,0.961,0.933],[0.031,0.314,0.255]],hd:[[0.98,0.933,0.855],[0.388,0.22,0.024]],leave:[[0.902,0.945,0.984],[0.047,0.267,0.486]],
   off:[[0.945,0.937,0.91],[0.267,0.267,0.255]],a:[[0.988,0.922,0.922],[0.475,0.122,0.122]],check:[[0.933,0.929,0.996],[0.235,0.204,0.537]],none:[[1,1,1],[0.6,0.58,0.64]]};
-const CODE_TONE={P:'p','P*':'p',HD:'hd',L:'leave',CO:'leave',OD:'leave',VTC:'off',PH:'off',WO:'off',A:'a',MP:'a'};
+const CODE_TONE={P:'p','P*':'p',HD:'hd',PL:'leave',L:'a',CO:'leave',OD:'leave',VTC:'off',PH:'off',WO:'off',A:'a',MP:'a'};
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const dmy=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')?d.slice(8)+'-'+d.slice(5,7)+'-'+d.slice(0,4):(d||'');
 
@@ -73,7 +73,7 @@ export function payslipContent(slip){
       text(x+bw/2,yy+9,String(Number(d.date.slice(8))),6.5,{color:ink,align:'center'});text(x+bw/2,yy+18,d.code||'-',6.5,{bold:true,color:ink,align:'center'});
     });
     y+=50;
-    const legend=[['present','P present'],['half','HD half day'],['leave','L / CO / OD'],['vtc','VTC training (not paid)'],['ph','PH holiday'],['wo','WO weekly off'],['absent','A absent'],['check','DO / HM to check'],['notLocked','Not locked']]
+    const legend=[['present','P present'],['half','HD half day'],['leave','PL / CO paid leave'],['unpaidLeave','L leave not paid'],['vtc','VTC training (not paid)'],['ph','PH holiday'],['wo','WO weekly off'],['absent','A absent'],['check','DO / HM to check'],['notLocked','Not locked']]
       .filter(([k])=>att.counts[k]).map(([k,l])=>l+' '+att.counts[k]).join('   ');
     text(M,y+6,legend,7,{color:C.grey});
     const absent=att.days.filter(d=>d.code==='A'||d.code==='MP').map(d=>Number(d.date.slice(8)));

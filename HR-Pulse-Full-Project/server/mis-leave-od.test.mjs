@@ -11,8 +11,10 @@ const od=(extra={})=>({id:'o1',employee_code:'CMLL2711',number:'2711',from_date:
 test('approved leave and OD go by employee number, with the type, paid and comp off; no reason is sent',()=>{
  const feed=leaveOdFeed([leave(),leave({id:'l2',leave_type:'LWP Leave Without Pay',is_paid:'No',half_day:'Yes',from_date:'2026-11-09',to_date:'2026-11-09'}),
   leave({id:'l3',leave_type:'CO Comp Off',is_paid:'Not configured'})],[od()]);
- assert.deepEqual(feed.leaves[0],{id:'l1',employeeCode:'CMPL8812',number:'8812',from:'2026-11-03',to:'2026-11-05',halfDay:false,type:'CL Casual Leave',paid:'Yes',compOff:false,site:'Majri OB'});
- assert.deepEqual([feed.leaves[1].paid,feed.leaves[1].halfDay,feed.leaves[2].paid,feed.leaves[2].compOff],['No',true,'',true]);
+ // Every approved leave is paid without Pulse-II's leave balance (asWorking), except a type marked Paid: No.
+ assert.deepEqual(feed.leaves[0],{id:'l1',employeeCode:'CMPL8812',number:'8812',from:'2026-11-03',to:'2026-11-05',halfDay:false,type:'CL Casual Leave',paid:'Yes',compOff:false,site:'Majri OB',asWorking:true});
+ assert.deepEqual([feed.leaves[1].paid,feed.leaves[1].halfDay,feed.leaves[1].asWorking,feed.leaves[2].paid,feed.leaves[2].compOff],['No',true,undefined,'Yes',true]);
+ assert.deepEqual(feed.pendingLeaves,[]);
  assert.deepEqual(feed.ods,[{id:'o1',employeeCode:'CMLL2711',number:'2711',from:'2026-11-05',to:'2026-11-05',site:'Sasti OB'}]);
  assert.ok(!JSON.stringify(feed).includes('reason'));
  assert.deepEqual(feed.leftOut,{leaves:0,ods:0,vtc:0,gatePasses:0});
@@ -87,5 +89,11 @@ test('a gate pass back in goes with the times security recorded, else the planne
 test('a leave imported as approved and paid as working is sent paid, asWorking, with a type', () => {
  const feed=leaveOdFeed([leave({id:'l9',leave_type:'',is_paid:'',as_working:true}),leave({id:'l1'})],[]);
  assert.deepEqual(feed.leaves[0],{id:'l9',employeeCode:'CMPL8812',number:'8812',from:'2026-11-03',to:'2026-11-05',halfDay:false,type:'Approved leave (paid as working)',paid:'Yes',compOff:false,site:'Majri OB',asWorking:true});
- assert.ok(!('asWorking' in feed.leaves[1]),'other leave is sent as before');
+ assert.equal(feed.leaves[1].asWorking,true,'every approved leave of a paid type is paid outside the balance too (owner, 1 Dec 2026)');
+});
+
+test('a leave waiting for approval goes in pendingLeaves, unpaid, never in leaves',()=>{
+ const feed=leaveOdFeed([leave({id:'p1',approved:false}),leave({id:'a1',approved:true})],[]);
+ assert.deepEqual(feed.leaves.map(l=>l.id),['a1']);
+ assert.deepEqual(feed.pendingLeaves,[{id:'p1',employeeCode:'CMPL8812',number:'8812',from:'2026-11-03',to:'2026-11-05',halfDay:false,type:'CL Casual Leave',paid:'No',compOff:false,site:'Majri OB'}]);
 });

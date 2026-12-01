@@ -44,7 +44,7 @@ test('miss punch, absent, holiday, leave, OD and weekly off', () => {
   assert.equal(only(register({})).status, 'A');
   assert.equal(only(register({holidays: [{date: '2026-11-02', siteId: 'NGP', name: 'Diwali'}]})).status, 'H');
   assert.equal(only(register({holidays: [{date: '2026-11-02', siteId: 'other', name: 'Local'}]})).status, 'A');
-  assert.equal(only(register({leaves: [{employeeId: 'e1', from: '2026-11-01', to: '2026-11-03'}]})).status, 'L');
+  assert.equal(only(register({leaves: [{employeeId: 'e1', from: '2026-11-01', to: '2026-11-03'}]})).status, 'PL');
   assert.equal(only(register({ods: [{employeeId: 'e1', from: '2026-11-02'}], punches: punches('2026-11-02', '08:00')})).status, 'OD');
   const sunday = buildRegister({from: '2026-11-01', to: '2026-11-01', today: '2026-11-20', employees: [staff]});
   assert.equal(sunday.rows[0].days[0].status, 'WO');
@@ -156,8 +156,18 @@ test('roster: comp off leave shows as CO, department is carried on the line', as
     leaves: [{employeeId: 'e1', from: '2026-11-02', to: '2026-11-02', compOff: true}, {employeeId: 'e1', from: '2026-11-03', to: '2026-11-03'}]});
   const row = result.rows[0];
   assert.equal(row.department, 'Accounts');
-  assert.deepEqual(row.days.map(d => d.status), ['CO', 'L', 'A']);
-  assert.deepEqual([row.summary.CO, row.summary.L], [1, 1]);
+  assert.deepEqual(row.days.map(d => d.status), ['CO', 'PL', 'A']);
+  assert.deepEqual([row.summary.CO, row.summary.PL], [1, 1]);
+});
+
+test('leave marks (owner, 1 Dec 2026): approved leave PL (paid), waiting for approval or an unpaid type L (not paid)', async () => {
+  const {leaveMark, leaveOf} = await import('./attendance-register.mjs');
+  const row = l => leaveOf({employee_id: 'e1', from_date: '2026-11-02', to_date: '2026-11-02', leave_type: 'CL Casual', approved: true, is_paid: 'Yes', ...l});
+  assert.deepEqual([row({}), row({is_paid: ''}), row({is_paid: 'No'}), row({approved: false}), row({leave_type: 'CO Comp off'}), row({leave_type: 'CO Comp off', approved: false}), null].map(leaveMark),
+    ['PL', 'PL', 'L', 'L', 'CO', 'L', '']);
+  const result = buildRegister({from: '2026-11-02', to: '2026-11-03', today: '2026-11-20', employees: [staff],
+    leaves: [row({}), {...row({approved: false}), from: '2026-11-03', to: '2026-11-03'}]});
+  assert.deepEqual(result.rows[0].days.map(d => [d.status, d.calendar]), [['PL', 'PL'], ['L', 'L']]);
 });
 
 /* ---------- Working-hours rules for Manual Biometric (owner, 28 Nov 2026) ---------- */

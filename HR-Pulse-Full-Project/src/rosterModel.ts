@@ -48,7 +48,7 @@ export type RosterGroup = {
 };
 
 // VTC: an approved OD request of duty type VTC training (server vtc-duty.mjs): shown, never paid (owner's rule in Pulse-II).
-const CALENDAR = new Set(['WO', 'H', 'L', 'CO', 'OD', 'VTC']);
+const CALENDAR = new Set(['WO', 'H', 'PL', 'L', 'CO', 'OD', 'VTC']);
 // SH (short hours) and HM (working hours missing): working-hours rules, the person came; HR decides the pay.
 const WORKED = new Set(['P', 'HD', 'IN', 'MP', 'SH', 'HM']);
 const RANK: Record<string, number> = {P: 3, HD: 2, A: 1};
@@ -60,7 +60,7 @@ const identityNumber = (value?: string) => {
 const identityName = (value?: string) => normal(value).replace(/[^A-Z0-9]+/g,'');
 const hm = (ms: number) => new Date(ms + 330 * 60_000).toISOString().slice(11, 16);
 const hoursText = (minutes: number | null) => minutes == null ? '' : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} h`;
-const LABEL: Record<string, string> = {P: 'Present', HD: 'Half day', A: 'Absent', WO: 'Weekly off', H: 'Holiday', CO: 'Comp off', L: 'Leave', OD: 'On duty', VTC: 'VTC training (not paid)', MP: 'Miss punch', IN: 'In, no Out yet', '?': 'Trip card not verified yet', '': 'No record'};
+const LABEL: Record<string, string> = {P: 'Present', HD: 'Half day', A: 'Absent', WO: 'Weekly off', H: 'Holiday', CO: 'Comp off', PL: 'Paid leave (approved)', L: 'Leave not approved / unpaid type (not paid)', OD: 'On duty', VTC: 'VTC training (not paid)', MP: 'Miss punch', IN: 'In, no Out yet', '?': 'Trip card not verified yet', '': 'No record'};
 export const codeLabel = (code: string) => LABEL[code] ?? code;
 /** A driver or operator by department or designation (the same test as Other Staff Biometric, which leaves them out). */
 export const isDriverOperator = (group: {department?: string; designation?: string}) => /(driver|operator)/i.test(`${group.department || ''} ${group.designation || ''}`);
@@ -228,8 +228,8 @@ export function applyHolidayRule(codes: Record<string, string>, dates: string[],
   return lost;
 }
 
-export type LineTotals = {totalDays: number; present: number; half: number; absent: number; weeklyOff: number; holiday: number; holidayWorked: number; compOff: number; leave: number; onDuty: number; vtc: number; missPunch: number; lateEarly: number; cuts: number; paidDays: number};
-/** Totals of one roster line. Paid days = present + half day ÷ 2 − half duty cuts ÷ 2 + weekly off + holiday + PH worked + comp off + leave + on duty.
+export type LineTotals = {totalDays: number; present: number; half: number; absent: number; weeklyOff: number; holiday: number; holidayWorked: number; compOff: number; leave: number; unpaidLeave: number; onDuty: number; vtc: number; missPunch: number; lateEarly: number; cuts: number; paidDays: number};
+/** Totals of one roster line. Paid days = present + half day ÷ 2 − half duty cuts ÷ 2 + weekly off + holiday + PH worked + comp off + paid leave (PL) + on duty. Leave not approved or of an unpaid type (L) is counted (unpaidLeave), not paid.
     A VTC training day is counted (vtc) and not paid.
     PH worked: a public holiday on which the person came to work is credited once more, so it is paid twice (PH rule 1). */
 export function lineTotals(codes: Record<string, string>, dates: string[], extra: {lateEarly?: number; cuts?: number; holidays?: string[]} = {}): LineTotals {
@@ -237,7 +237,7 @@ export function lineTotals(codes: Record<string, string>, dates: string[], extra
   const count = (...wanted: string[]) => list.filter(c => wanted.includes(c)).length;
   const holidayWorked = (extra.holidays || []).filter(date => dates.includes(date) && CAME.has(codes[date] || '')).length;
   const t = {totalDays: dates.length, present: count('P', 'IN'), half: count('HD'), absent: count('A'), weeklyOff: count('WO'), holiday: count('H'), holidayWorked, compOff: count('CO'),
-    leave: count('L'), onDuty: count('OD'), vtc: count('VTC'), missPunch: count('MP'), lateEarly: extra.lateEarly || 0, cuts: extra.cuts || 0, paidDays: 0};
+    leave: count('PL'), unpaidLeave: count('L'), onDuty: count('OD'), vtc: count('VTC'), missPunch: count('MP'), lateEarly: extra.lateEarly || 0, cuts: extra.cuts || 0, paidDays: 0};
   t.paidDays = Math.max(0, Math.round((t.present + t.half / 2 - t.cuts / 2 + t.weeklyOff + t.holiday + t.holidayWorked + t.compOff + t.leave + t.onDuty) * 100) / 100);
   return t;
 }

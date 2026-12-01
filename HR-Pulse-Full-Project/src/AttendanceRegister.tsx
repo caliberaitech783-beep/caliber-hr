@@ -9,14 +9,14 @@ import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 /* Registers built from the server day calculation (GET attendance/register),
    which applies Settings › HR policy · attendance to biometric punches. */
 export type RegisterDay={date:string;status:string;calendar?:string;shift?:string;note:string;in:string;out:string;workedMinutes:number|null;late:boolean;early:boolean;missPunch:boolean;gatePassMinutes:number;gatePassDeduction:number;exempt:boolean;punches?:string[]};
-export type RegisterSummary={full:number;half:number;absent:number;missPunch:number;late:number;early:number;lateEarly:number;halfDutyCuts:number;duties:number;gatePassDeduction:number;H:number;L:number;CO?:number;OD:number;WO:number;IN:number};
+export type RegisterSummary={full:number;half:number;absent:number;missPunch:number;late:number;early:number;lateEarly:number;halfDutyCuts:number;duties:number;gatePassDeduction:number;H:number;PL?:number;L:number;CO?:number;OD:number;WO:number;IN:number};
 export type RegisterRow={id:string;code:string;name:string;siteId:string;site:string;siteType:string;department?:string;shift:string;designation:string;exempt:boolean;shiftStart:string;shiftEnd:string;days:RegisterDay[];summary:RegisterSummary;
  /** Site roster only: false for a machine ID not linked to an employee; the machines and IDs the person punched on. */
  linked?:boolean;machinesUsed?:string[]};
 export type Register={from:string;to:string;policy:AttendancePolicy;rows:RegisterRow[]};
 export type RegisterMode='month'|'week-day'|'site'|'miss'|'gate';
 
-export const STATUS:Record<string,string>={P:'Full duty',HD:'Half duty',A:'Absent',MP:'Miss punch',L:'Leave',CO:'Comp off',OD:'On duty',H:'Holiday',WO:'Weekly off',IN:'In (no Out yet)'};
+export const STATUS:Record<string,string>={P:'Full duty',HD:'Half duty',A:'Absent',MP:'Miss punch',PL:'Paid leave (approved)',L:'Leave not approved / unpaid type (not paid)',CO:'Comp off',OD:'On duty',H:'Holiday',WO:'Weekly off',IN:'In (no Out yet)'};
 const india=()=>new Date(Date.now()+330*60_000).toISOString().slice(0,10);
 const addDays=(date:string,days:number)=>new Date(Date.parse(date+'T00:00:00Z')+days*86_400_000).toISOString().slice(0,10);
 export const monthRange=(month:string)=>{const[y,m]=month.split('-').map(Number);return {from:`${month}-01`,to:`${month}-${String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0')}`};};
@@ -32,7 +32,7 @@ export function siteTotals(rows:RegisterRow[]){
  for(const row of rows){
   const s=sites.get(row.site||'No site')||{site:row.site||'No site',employees:0,P:0,HD:0,A:0,MP:0,leave:0,off:0,late:0,early:0};
   s.employees++;
-  for(const d of row.days){if(d.status==='P'||d.status==='IN')s.P++;else if(d.status==='HD')s.HD++;else if(d.status==='A')s.A++;else if(d.status==='MP')s.MP++;else if(d.status==='L'||d.status==='OD')s.leave++;else s.off++;if(d.late)s.late++;if(d.early)s.early++;}
+  for(const d of row.days){if(d.status==='P'||d.status==='IN')s.P++;else if(d.status==='HD')s.HD++;else if(d.status==='A')s.A++;else if(d.status==='MP')s.MP++;else if(d.status==='PL'||d.status==='L'||d.status==='OD')s.leave++;else s.off++;if(d.late)s.late++;if(d.early)s.early++;}
   sites.set(s.site,s);
  }
  return [...sites.values()].sort((a,b)=>a.site.localeCompare(b.site));

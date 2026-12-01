@@ -41,13 +41,13 @@ const SITE_SQL=`coalesce(nullif(r.data->>'siteId',''),e.data->>'siteId',m.site_i
 const LEAVES_SQL=`SELECT r.id::text AS id,${CODE_SQL} AS employee_code,hr_employee_number(${CODE_SQL}) AS number,
   r.data->>'fromDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate') AS to_date,coalesce(r.data->>'halfDay','') AS half_day,
   concat_ws(' ',nullif(t.code,''),nullif(t.name,'')) AS leave_type,coalesce(t.data->>'isPaid','') AS is_paid,coalesce(s.name,'') AS site,
-  coalesce(r.data->>'paidAsWorking','')='Yes' AS as_working
+  coalesce(r.data->>'paidAsWorking','')='Yes' AS as_working,r.status='APPROVED' AS approved
  FROM hr_records r
  ${PERSON_SQL}
  LEFT JOIN hr_records p ON p.id::text=r.data->>'policyId' AND p.kind='leavePolicies'
  LEFT JOIN hr_records t ON t.id::text=coalesce(nullif(r.data->>'leaveTypeId',''),p.data->>'leaveTypeId') AND t.kind='leaveTypes'
  LEFT JOIN hr_records s ON s.id::text=${SITE_SQL} AND s.kind='sites'
- WHERE r.kind='leaveRequests' AND r.status='APPROVED' AND r.data->>'fromDate'<=$2 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate')>=$1
+ WHERE r.kind='leaveRequests' AND r.status IN ('APPROVED','PENDING') AND r.data->>'fromDate'<=$2 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate')>=$1
  ORDER BY 4,2`;
 const OD_SQL=`SELECT r.id::text AS id,${CODE_SQL} AS employee_code,hr_employee_number(${CODE_SQL}) AS number,
   r.data->>'outDutyDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate') AS to_date,coalesce(s.name,'') AS site,
@@ -72,16 +72,21 @@ const paidOf=value=>{const key=text(value).toLowerCase();return key==='yes'?'Yes
 
 /** The feed from the rows of the queries: lines with a number and valid dates; the others counted in leftOut. */
 export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[]){
- const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0},leaves=[],ods=[],vtc=[],gatePasses=[];
+ const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0},leaves=[],pendingLeaves=[],ods=[],vtc=[],gatePasses=[];
  const usable=row=>Boolean(text(row.number))&&validDay(row.from_date)&&validDay(row.to_date)&&text(row.to_date)>=text(row.from_date);
  for(const row of leaveRows){
   if(!usable(row)){leftOut.leaves++;continue;}
   const type=text(row.leave_type).slice(0,80),asWorking=row.as_working===true;
   const line={id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),from:text(row.from_date),to:text(row.to_date),
    halfDay:text(row.half_day).toLowerCase()==='yes',type,paid:paidOf(row.is_paid),compOff:isCompOff(type),site:text(row.site)};
-  // Paid as working (approved-leave-import.mjs, owner 1 Dec 2026: "this are paid leave"): every day is paid, and Pulse-II
-  // pays it as L without its earned leave balance. A Pulse-II that does not read asWorking still sees paid 'Yes'.
-  leaves.push(asWorking?{...line,type:type||'Approved leave (paid as working)',paid:'Yes',asWorking:true}:line);
+  // Waiting for approval (owner, 1 Dec 2026: leave not approved is L, not paid): sent apart in pendingLeaves, never in
+  // leaves, so a Pulse-II that reads only leaves cannot pay it.
+  if(row.approved===false){pendingLeaves.push({...line,type:type||'Leave (waiting for approval)',paid:'No'});continue;}
+  // Every approved leave is paid (owner, 1 Dec 2026: "jo bhi leave approve hota hai, wo days as PL"), whatever the earned
+  // balance, except a type Leave Types marks Paid: No. Pulse-II pays an asWorking leave as L without its leave balance;
+  // the import's leave (approved-leave-import.mjs, "this are paid leave") is always paid.
+  if(line.paid==='No'&&!asWorking){leaves.push(line);continue;}
+  leaves.push({...line,type:type||'Approved leave (paid as working)',paid:'Yes',asWorking:true});
  }
  for(const row of odRows){
   const training=row.vtc===true;
@@ -95,7 +100,7 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[]){
   gatePasses.push({id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),date:text(row.date),type:text(row.pass_type).slice(0,40),
    out:times.out,back:times.back,minutes:times.minutes,actual:times.actual,cut:cutsPay(row.pass_type),site:text(row.site)});
  }
- return {leaves,ods,vtc,gatePasses,leftOut};
+ return {leaves,pendingLeaves,ods,vtc,gatePasses,leftOut};
 }
 
 export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
