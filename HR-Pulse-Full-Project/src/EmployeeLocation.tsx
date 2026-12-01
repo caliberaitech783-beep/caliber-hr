@@ -278,6 +278,8 @@ const employeeSheets=[
  {name:'Previous Work Experience',columns:['Employee Code','Employer Name','Previous Designation','From Date','To Date','Last Drawn Salary','Reason for Leaving']},
  {name:'Document Checklist',columns:['Employee Code',...documents.map(([name])=>name)]},
 ];
+// Employee Master uses these exact eight sections too, so both screens stay visually and structurally aligned.
+export const employeeUpdateSections=employeeSheets.map(({name,columns})=>({name,columns:[...columns]}));
 const mineComplianceSheet={name:'Mine Compliance (OB / COAL where applicable)',columns:['Employee Code','VT Certificate No.','VTC Centre Name','VTC Valid Upto','WUIN No.','A-Form No.','Medical Examination Date','Medical Fitness Valid Upto','Medical Fitness Status','Safety Induction Date','Driving Licence No.','DL Class','DL Issue Date','DL Valid Upto','Operator Competency Certificate','Other Mine Permit / Training']};
 type EmployeeSheet={name:string;columns:readonly string[]};
 function employeeSheetsFor(employeeGroup:'Corporate / HO'|'OB / COAL',rows:RecordRow[]=[]):EmployeeSheet[]{

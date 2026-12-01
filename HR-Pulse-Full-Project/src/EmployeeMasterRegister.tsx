@@ -6,6 +6,7 @@ import type {SpColumn,SpRow} from './smartPrint/smartPrintModel';
 import WorkingHoursImport from './WorkingHoursImport';
 import {workingHoursOptions} from '../server/working-hours.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {employeeUpdateSections} from './EmployeeLocation';
 
 const columns = [
   ['employeeId','Employee ID',18], ['name','Name',28], ['region','Region',12], ['site','Site / Office',27],
@@ -271,6 +272,7 @@ function EmployeeDetailsDialog({employee,grant,onClose}:{employee:Employee;grant
 
 export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [view,setView]=useState<RegisterView>('employees');
+  const [employeeSection,setEmployeeSection]=useState(employeeUpdateSections[0].name);
   const [data,setData] = useState<Register>();
   const [site,setSite] = useState('');
   const [search,setSearch] = useState('');
@@ -426,8 +428,15 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   }
 
   const first = (page-1)*(data?.pageSize ?? 50);
-  const activeColumns=view==='bank'?bankReportColumns:employeeTableColumns;
-  const sourceColumns=view==='employees'?data?.sourceColumns:undefined;
+  const sectionFixedKeys:Record<string,Set<string>>={
+    'Joining & Personal Details':new Set(['employeeId','aFormNo','name','contact','email','status']),
+    'Job & Posting Details':new Set(['region','site','department','designation','category','reportingTo','workingHours']),
+    'Salary Details':new Set(['salaryScheme','skill','monthlyGrossSalary','fixedSalary']),
+    'Bank Details':new Set(['accountNo','bankName','ifscCode','branch']),
+  };
+  const activeColumns=view==='bank'?bankReportColumns:employeeTableColumns.filter(([key])=>sectionFixedKeys[employeeSection]?.has(key));
+  const sectionForSource=(label:string)=>employeeUpdateSections.find(section=>section.columns.some(header=>headerKey(header)===headerKey(label)))?.name||'Joining & Personal Details';
+  const sourceColumns=view==='employees'?data?.sourceColumns?.filter(column=>sectionForSource(column.label)===employeeSection):undefined;
   const canDownload = !loading && !importing && !exporting && Boolean(data?.total);
   const reportTitle = view==='bank'?'Bank Details':'Employee Master';
   // Bank details print only from the Bank Details view, as the register's PDF always did.
@@ -459,6 +468,10 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       <button type="button" className={view==='employees'?'selected':''} aria-pressed={view==='employees'} onClick={()=>{setView('employees');setMessage('');setError('');}}>Employee Master</button>
       <button type="button" className={view==='bank'?'selected':''} aria-pressed={view==='bank'} onClick={()=>{setView('bank');setMessage('');setError('');}}>Bank Details</button>
     </div>
+    {view==='employees'&&<div className="joining-steps" aria-label="Employee Master detail sections" style={{gridTemplateColumns:`repeat(${employeeUpdateSections.length},minmax(0,1fr))`}}>
+      {employeeUpdateSections.map((section,index)=><button type="button" key={section.name} className={employeeSection===section.name?'active':''}
+        aria-pressed={employeeSection===section.name} onClick={()=>setEmployeeSection(section.name)}><i>{index+1}</i><span>{section.name}</span></button>)}
+    </div>}
     {data && <form className="filter-bar" onSubmit={searchEmployees}>
       <label>Site
         <select value={site} onChange={event=>{setPage(1);setSite(event.target.value);}}>
