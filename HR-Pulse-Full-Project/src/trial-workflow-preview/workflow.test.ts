@@ -325,7 +325,7 @@ describe('Trial workflow preview',()=>{
       .mockResolvedValueOnce(Response.json({details:{name:'Different Name',dob:'2000-01-02',licenceNumber:'DL-123',classDetails:[
         {code:'HMV',issuedBy:'MH29',dateOfIssue:'2020-01-02',vehicleCategory:'TR',badgeNumber:'298/PSV/12',badgeIssuedDate:'2021-03-04',badgeIssuedBy:'MH29'},
         {code:'LMV',issuedBy:'MH29',dateOfIssue:'2020-02-03',vehicleCategory:'NT',badgeNumber:'',badgeIssuedDate:'',badgeIssuedBy:''},
-      ],issueDate:'2020-01-02',validUpto:['2037-01-02','2030-01-02']}}));
+      ],issueDate:'2020-01-02',validUptoTR:'2037-01-02',validUptoNT:'2030-01-02',validUpto:['2030-01-02','2037-01-02']}}));
     const {root,el,click,input,getByLabelText,getByRole,change} = setup();
     await waitFor(()=>expect(el('#v-aadhaar').hidden).toBe(false));
     click('[data-tab="hr"]');

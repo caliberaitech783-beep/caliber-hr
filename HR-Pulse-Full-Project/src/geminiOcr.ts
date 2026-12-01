@@ -1,7 +1,7 @@
 import {API,clearSession} from './api';
 export type AadhaarDetails={name:string;dob:string;gender:string;uid:string;address:string;relationName:string};
 export type DrivingLicenceClass={code:string;issuedBy:string;dateOfIssue:string;vehicleCategory:string;badgeNumber:string;badgeIssuedDate:string;badgeIssuedBy:string};
-export type DrivingLicenceDetails={name:string;dob:string;licenceNumber:string;classDetails:DrivingLicenceClass[];issueDate:string;validUpto:string[]};
+export type DrivingLicenceDetails={name:string;dob:string;licenceNumber:string;classDetails:DrivingLicenceClass[];issueDate:string;validUptoTR:string;validUptoNT:string;validUpto:string[]};
 async function prepareImage(file:File):Promise<Blob>{
  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
   if(file.size>1_300_000)throw new Error('Use an Aadhaar PDF smaller than 1.3 MB, or upload clear JPG/PNG images of its pages.');
@@ -35,5 +35,7 @@ export async function readGeminiDrivingLicence(files:[File] | [File,File],grant:
  let response:Response;try{response=await fetch(API+'/api/aadhaar/scan',{method:'POST',headers:{Authorization:'Bearer '+grant,'Content-Type':'application/json'},body:JSON.stringify({document:'drivingLicence',complete:files.length===1,images}),signal:AbortSignal.timeout(60000)});}catch{throw new Error('The driving licence scan could not finish. Check your connection and retry.');}
  const result=await response.json();if(!response.ok)throw new Error(result.error||'The driving licence scan failed. Please retry.');
  const details=result.details;if(!details||typeof details.name!=='string'||typeof details.dob!=='string'||typeof details.licenceNumber!=='string'||!Array.isArray(details.classDetails)||typeof details.issueDate!=='string'||!Array.isArray(details.validUpto))throw new Error('The reader returned an invalid driving licence result. Please retry.');
- return details;
+ // An older server sends only an unlabelled list. Its order does not say which date is TR or NT, so leave both blank for HR to type.
+ const label=(value:unknown)=>typeof value==='string'?value:'';
+ return {...details,validUptoTR:label(details.validUptoTR),validUptoNT:label(details.validUptoNT)};
 }
