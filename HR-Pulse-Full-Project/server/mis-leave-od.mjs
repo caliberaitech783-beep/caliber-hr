@@ -40,7 +40,8 @@ const CODE_SQL=`coalesce(e.code,m.data->>'employeeId')`;
 const SITE_SQL=`coalesce(nullif(r.data->>'siteId',''),e.data->>'siteId',m.site_id::text)`;
 const LEAVES_SQL=`SELECT r.id::text AS id,${CODE_SQL} AS employee_code,hr_employee_number(${CODE_SQL}) AS number,
   r.data->>'fromDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate') AS to_date,coalesce(r.data->>'halfDay','') AS half_day,
-  concat_ws(' ',nullif(t.code,''),nullif(t.name,'')) AS leave_type,coalesce(t.data->>'isPaid','') AS is_paid,coalesce(s.name,'') AS site
+  concat_ws(' ',nullif(t.code,''),nullif(t.name,'')) AS leave_type,coalesce(t.data->>'isPaid','') AS is_paid,coalesce(s.name,'') AS site,
+  coalesce(r.data->>'paidAsWorking','')='Yes' AS as_working
  FROM hr_records r
  ${PERSON_SQL}
  LEFT JOIN hr_records p ON p.id::text=r.data->>'policyId' AND p.kind='leavePolicies'
@@ -75,9 +76,12 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[]){
  const usable=row=>Boolean(text(row.number))&&validDay(row.from_date)&&validDay(row.to_date)&&text(row.to_date)>=text(row.from_date);
  for(const row of leaveRows){
   if(!usable(row)){leftOut.leaves++;continue;}
-  const type=text(row.leave_type).slice(0,80);
-  leaves.push({id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),from:text(row.from_date),to:text(row.to_date),
-   halfDay:text(row.half_day).toLowerCase()==='yes',type,paid:paidOf(row.is_paid),compOff:isCompOff(type),site:text(row.site)});
+  const type=text(row.leave_type).slice(0,80),asWorking=row.as_working===true;
+  const line={id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),from:text(row.from_date),to:text(row.to_date),
+   halfDay:text(row.half_day).toLowerCase()==='yes',type,paid:paidOf(row.is_paid),compOff:isCompOff(type),site:text(row.site)};
+  // Paid as working (approved-leave-import.mjs, owner 1 Dec 2026: "this are paid leave"): every day is paid, and Pulse-II
+  // pays it as L without its earned leave balance. A Pulse-II that does not read asWorking still sees paid 'Yes'.
+  leaves.push(asWorking?{...line,type:type||'Approved leave (paid as working)',paid:'Yes',asWorking:true}:line);
  }
  for(const row of odRows){
   const training=row.vtc===true;
