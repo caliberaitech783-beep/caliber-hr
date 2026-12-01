@@ -48,15 +48,45 @@ export function newEntryPlan(draft:typeof blank):{text:string;error:string}{
  return {text:`${count} instalment${count===1?'':'s'} of ${rupees(emi)}${last!==emi?` (last ${rupees(last)})`:''}, ${monthText(draft.startMonth)} to ${monthText(addMonth(draft.startMonth,count-1))}`,error:''};
 }
 
-type Panel=null|'emi'|'foreclose'|'undo'|'recover'|'cancel';
+type Draft=typeof blank;
+/** The entry's fields, for New entry and Edit. With lockMoney, type, amount, first month and instalments are shown but not changed. */
+function EntryFields({draft,set,lockMoney=false}:{draft:Draft;set:(key:keyof Draft)=>(event:{target:{value:string}})=>void;lockMoney?:boolean}){
+ return <div className="shift-fields">
+   <label>Type<select value={draft.type} disabled={lockMoney} onChange={set('type')}>{TYPES.map(t=><option key={t}>{t}</option>)}</select></label>
+   <label>Purpose<input maxLength={200} value={draft.purpose} placeholder="Medical, marriage, house repair…" onChange={set('purpose')}/></label>
+   <label>Sanction date<input type="date" required value={draft.sanctionDate} onChange={set('sanctionDate')}/></label>
+   <label>Issue (disbursement) date<input type="date" required min={draft.sanctionDate||undefined} value={draft.issueDate} onChange={set('issueDate')}/></label>
+   <label>Amount (₹)<input type="number" required min={0.01} step={0.01} inputMode="decimal" value={draft.amount} disabled={lockMoney} onChange={set('amount')}/></label>
+   <label>First deduction month<input type="month" required value={draft.startMonth} disabled={lockMoney} onChange={set('startMonth')}/></label>
+   {draft.type==='Salary Advance'?<>
+    <label>Recover in<select value={draft.months} disabled={lockMoney} onChange={set('months')}><option value="1">1 month</option><option value="2">2 months</option></select></label>
+    {draft.months==='2'&&<label>First month's part (₹)<input type="number" required min={0.01} step={0.01} value={draft.firstPart} disabled={lockMoney} onChange={set('firstPart')}/></label>}
+   </>:<>
+    <label>No. of instalments<input type="number" required min={1} max={120} step={1} value={draft.instalments} disabled={lockMoney} onChange={set('instalments')}/></label>
+    <label>Instalment / EMI (₹)<input type="number" min={0.01} step={0.01} value={draft.emi} placeholder="auto = amount ÷ instalments" disabled={lockMoney} onChange={set('emi')}/></label>
+   </>}
+   <label>Remarks<input maxLength={500} value={draft.remarks} placeholder="Optional" onChange={set('remarks')}/></label>
+  </div>;
+}
+/** What the server takes for an entry (New entry and Edit). */
+const entryBody=(draft:Draft)=>({type:draft.type,purpose:draft.purpose,sanctionDate:draft.sanctionDate,issueDate:draft.issueDate,amount:Number(draft.amount),
+ startMonth:draft.startMonth,remarks:draft.remarks,...(draft.type==='Salary Advance'?{months:Number(draft.months),...(draft.months==='2'?{firstPart:Number(draft.firstPart)}:{})}
+  :{instalments:Number(draft.instalments),emi:draft.emi?Number(draft.emi):''})});
+/** A saved entry as the form shows it. */
+export const draftOf=(loan:{type:string;purpose:string;sanctionDate:string;issueDate:string;amount:number;startMonth:string;instalments:number;emi:number;firstPart:number;remarks:string}):Draft=>({
+ type:loan.type,purpose:loan.purpose,sanctionDate:loan.sanctionDate,issueDate:loan.issueDate,amount:String(loan.amount),instalments:String(loan.instalments),
+ emi:loan.type==='Salary Advance'?'':String(loan.emi),startMonth:loan.startMonth,months:loan.type==='Salary Advance'&&loan.firstPart<loan.amount?'2':'1',
+ firstPart:loan.type==='Salary Advance'&&loan.firstPart<loan.amount?String(loan.firstPart):'',remarks:loan.remarks});
+type Panel=null|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel';
 export default function LoanAdvances({grant}:{grant:string}){
  const[loans,setLoans]=useState<Loan[]>([]),[today,setToday]=useState(''),[showCancelled,setShowCancelled]=useState(false);
  const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const[typeFilter,setTypeFilter]=useState(''),[statusFilter,setStatusFilter]=useState(''),[query,setQuery]=useState('');
  const[openId,setOpenId]=useState<string|null>(null),[panel,setPanel]=useState<Panel>(null),[act,setAct]=useState<Record<string,string>>({});
  const[adding,setAdding]=useState(false),[find,setFind]=useState(''),[people,setPeople]=useState<Person[]|null>(null),[picked,setPicked]=useState<Person|null>(null);
- const[draft,setDraft]=useState(blank);
+ const[draft,setDraft]=useState(blank),[editDraft,setEditDraft]=useState(blank);
  const set=(key:keyof typeof blank)=>(event:{target:{value:string}})=>setDraft(current=>({...current,[key]:event.target.value}));
+ const setE=(key:keyof Draft)=>(event:{target:{value:string}})=>setEditDraft(current=>({...current,[key]:event.target.value}));
  const setA=(key:string)=>(event:{target:{value:string}})=>setAct(current=>({...current,[key]:event.target.value}));
  async function load(cancelled=showCancelled){
   setLoading(true);
@@ -89,10 +119,7 @@ export default function LoanAdvances({grant}:{grant:string}){
   if(!picked||busy||plan.error)return;
   setBusy(true);setError('');setMessage('');
   try{
-   const sa=draft.type==='Salary Advance';
-   const body={employeeId:picked.employeeId,type:draft.type,purpose:draft.purpose,sanctionDate:draft.sanctionDate,issueDate:draft.issueDate,amount:Number(draft.amount),
-    startMonth:draft.startMonth,remarks:draft.remarks,...(sa?{months:Number(draft.months),...(draft.months==='2'?{firstPart:Number(draft.firstPart)}:{})}
-     :{instalments:Number(draft.instalments),emi:draft.emi?Number(draft.emi):''})};
+   const body={employeeId:picked.employeeId,...entryBody(draft)};
    const result=await api<{id:string;name:string;employeeId:string;type:string;amount:number}>(grant,'loans','POST',body);
    setMessage(`${result.type} of ${rupees(result.amount)} saved for ${result.name} (${result.employeeId}).`);
    setPicked(null);setPeople(null);setFind('');setDraft(blank);setAdding(false);setOpenId(result.id);
@@ -103,6 +130,7 @@ export default function LoanAdvances({grant}:{grant:string}){
   if(!open)return;
   const from=open.schedule.next?.month||current;
   setAct({from,emi:'',month:from,mode:next==='recover'?'Cash':'Salary deduction',ref:'',reason:'',amount:open.schedule.next?String(open.schedule.next.amount):'',note:''});
+  if(next==='edit')setEditDraft(draftOf(open));
   setPanel(next);setError('');setMessage('');
  }
  async function run(body:Record<string,unknown>,done:string){
@@ -120,6 +148,8 @@ export default function LoanAdvances({grant}:{grant:string}){
  };
  const instalmentBased=open&&open.type!=='Salary Advance';
  const pendingOpen=open&&!open.cancelledAt&&open.schedule.pending>0;
+ const moneyLocked=!!open&&(open.recoveries.some(r=>!r.removedAt)||!!open.foreclosure);
+ const editPlan=newEntryPlan(editDraft);
 
  return <section className="shift-master" aria-labelledby="loan-title">
   <div className="shift-title"><span className="shift-icon"><Landmark/></span><div><small>PAYROLL MANAGEMENT</small><h1 id="loan-title">Loan and Advances</h1>
@@ -141,22 +171,7 @@ export default function LoanAdvances({grant}:{grant:string}){
       setDraft(d=>({...d,sanctionDate:d.sanctionDate||today,issueDate:d.issueDate||today,startMonth:d.startMonth||current}));}}>Select</button>}</li>)}</ul>}
    {picked&&<form onSubmit={add} aria-label="Loan or advance form"><fieldset disabled={busy}>
     <p className="shift-help"><strong>{picked.employeeId}</strong> {picked.name}<br/>{picked.site} · {picked.department||'—'} · {picked.designation||'—'}</p>
-    <div className="shift-fields">
-     <label>Type<select value={draft.type} onChange={set('type')}>{TYPES.map(t=><option key={t}>{t}</option>)}</select></label>
-     <label>Purpose<input maxLength={200} value={draft.purpose} placeholder="Medical, marriage, house repair…" onChange={set('purpose')}/></label>
-     <label>Sanction date<input type="date" required value={draft.sanctionDate} onChange={set('sanctionDate')}/></label>
-     <label>Issue (disbursement) date<input type="date" required min={draft.sanctionDate||undefined} value={draft.issueDate} onChange={set('issueDate')}/></label>
-     <label>Amount (₹)<input type="number" required min={0.01} step={0.01} inputMode="decimal" value={draft.amount} onChange={set('amount')}/></label>
-     <label>First deduction month<input type="month" required value={draft.startMonth} onChange={set('startMonth')}/></label>
-     {draft.type==='Salary Advance'?<>
-      <label>Recover in<select value={draft.months} onChange={set('months')}><option value="1">1 month</option><option value="2">2 months</option></select></label>
-      {draft.months==='2'&&<label>First month's part (₹)<input type="number" required min={0.01} step={0.01} value={draft.firstPart} onChange={set('firstPart')}/></label>}
-     </>:<>
-      <label>No. of instalments<input type="number" required min={1} max={120} step={1} value={draft.instalments} onChange={set('instalments')}/></label>
-      <label>Instalment / EMI (₹)<input type="number" min={0.01} step={0.01} value={draft.emi} placeholder="auto = amount ÷ instalments" onChange={set('emi')}/></label>
-     </>}
-     <label>Remarks<input maxLength={500} value={draft.remarks} placeholder="Optional" onChange={set('remarks')}/></label>
-    </div>
+    <EntryFields draft={draft} set={set}/>
     <p className="shift-help" aria-live="polite">{plan.error?<span className="error">{plan.error}</span>:plan.text||'Fill the amount and the first deduction month.'}</p>
     <button className="primary shift-add" disabled={busy||!plan.text||!!plan.error}><Plus/> Save {draft.type.toLowerCase()}</button>
     <button type="button" className="shift-remove shift-other" disabled={busy} onClick={()=>setPicked(null)}>Choose another</button>
@@ -193,11 +208,23 @@ export default function LoanAdvances({grant}:{grant:string}){
     {open.cancelledAt&&<><br/>Cancelled by {open.cancelledBy}, {when(open.cancelledAt)}: {open.cancelReason}</>}
     {open.remarks&&<><br/>Remarks: {open.remarks}</>}</p>
    {!open.cancelledAt&&<div className="shift-fields">
+    <button type="button" disabled={busy} onClick={()=>openPanel('edit')}>Edit</button>
     {instalmentBased&&pendingOpen&&!open.foreclosure&&<button type="button" disabled={busy} onClick={()=>openPanel('emi')}>Change EMI</button>}
     {instalmentBased&&pendingOpen&&!open.foreclosure&&<button type="button" disabled={busy} onClick={()=>openPanel('foreclose')}>Foreclose</button>}
     {open.foreclosure&&<button type="button" disabled={busy} onClick={()=>openPanel('undo')}>Cancel foreclosure</button>}
     {pendingOpen&&<button type="button" disabled={busy} onClick={()=>openPanel('recover')}>Record recovery</button>}
     {!open.recoveries.some(r=>!r.removedAt)&&<button type="button" className="shift-remove" disabled={busy} onClick={()=>openPanel('cancel')}>Cancel entry</button>}
+   </div>}
+   {panel==='edit'&&<div className="shift-confirm" role="group" aria-label="Edit entry">
+    <EntryFields draft={editDraft} set={setE} lockMoney={moneyLocked}/>
+    <p className="shift-help" aria-live="polite">{moneyLocked
+     ?(open.foreclosure?'A foreclosure is set: cancel it to edit the type, amount, first month or instalments. Purpose, dates and remarks can be edited.'
+      :'Something is already recovered: type, amount, first month and instalments stay; use Change EMI or Foreclose for the money. Purpose, dates and remarks can be edited.')
+     :editPlan.error?<span className="error">{editPlan.error}</span>:editPlan.text?editPlan.text+'. Saving starts the EMI plan again from the first month.':''}</p>
+    <label>Reason for the edit<input maxLength={500} value={act.reason} placeholder="Wrong amount typed, purpose corrected" onChange={setA('reason')}/></label>
+    <button type="button" disabled={busy||act.reason.trim().length<5||(!moneyLocked&&(!editPlan.text||!!editPlan.error))}
+     onClick={()=>void run({action:'edit',...entryBody(editDraft),reason:act.reason},'Entry edited.')}>Save changes</button>
+    <button type="button" disabled={busy} onClick={()=>setPanel(null)}>Close</button>
    </div>}
    {panel==='emi'&&<div className="shift-confirm" role="group" aria-label="Change EMI">
     <div className="shift-fields">

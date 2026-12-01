@@ -220,3 +220,44 @@ test('the tables are made at start-up and kept out of the purge', () => {
   assert.match(schema, /CREATE TABLE IF NOT EXISTS hr_loan_recoveries\(/);
   for (const purge of schema.match(/TRUNCATE[^;]*;/gi) || []) assert.doesNotMatch(purge, /hr_loan/);
 });
+
+// Edit (owner, 1 Dec 2026: "add edit option for saved loan entries").
+const saved = (extra = {}) => ({...loan({id: ID}), purpose: 'Medical', sanctionDate: '2026-06-15', remarks: '', instalments: 12, ...extra});
+const asForm = (l, extra = {}) => ({action: 'edit', type: l.type, purpose: l.purpose, sanctionDate: l.sanctionDate, issueDate: l.issueDate, amount: l.amount,
+  startMonth: l.startMonth, instalments: l.instalments, emi: l.emi, remarks: l.remarks, reason: 'Typed wrong', ...extra});
+test('edit before any recovery changes the money and starts the EMI plan again; the audit keeps before and after', async () => {
+  const stored = saved({startMonth: '2026-12', issueDate: '2026-11-28', sanctionDate: '2026-11-25', plan: [{from: '2026-12', emi: 10000}, {from: '2027-03', emi: 5000}]});
+  const {pool, statements} = database({stored});
+  await assert.rejects(service(pool).loanAction(admin, ID, asForm(stored, {reason: ''})), /why it is edited/);
+  await assert.rejects(service(pool).loanAction(admin, ID, asForm(stored)), /Nothing was changed/);
+  const done = await service(pool).loanAction(admin, ID, asForm(stored, {amount: 60000, emi: '', instalments: 6}));
+  assert.deepEqual(done.changed, ['amount', 'instalments']);
+  const update = writes(statements).find(s => /UPDATE hr_loans SET loan_type/.test(s.sql));
+  assert.deepEqual([update.params[5], update.params[7], update.params[8]], [60000, 6, 10000]);
+  assert.deepEqual(JSON.parse(update.params[10]).map(p => [p.from, p.emi]), [['2026-12', 10000]]);
+  const audit = writes(statements).find(s => /hr_audit/.test(s.sql) && s.params[1] === 'EDIT');
+  assert.deepEqual([audit.params[3].before.amount, audit.params[3].after.amount, audit.params[3].reason], [120000, 60000, 'Typed wrong']);
+  // A salary advance can be turned into a 2-month split.
+  const sa = saved({type: 'Salary Advance', amount: 15000, emi: 15000, firstPart: 15000, instalments: 1, startMonth: '2026-12', issueDate: '2026-11-28', sanctionDate: '2026-11-25', plan: []});
+  const s2 = database({stored: sa});
+  const split = await service(s2.pool).loanAction(admin, ID, {...asForm(sa), months: 2, firstPart: 9000});
+  assert.deepEqual(split.changed.sort(), ['emi', 'firstPart', 'instalments']);
+});
+test('after a recovery or with a foreclosure set, only purpose, dates and remarks are edited; the plan is kept', async () => {
+  const stored = saved({plan: [{from: '2026-07', emi: 10000}, {from: '2026-12', emi: 5000}]});
+  const recs = paid(['2026-07', '2026-08']);
+  const {pool, statements} = database({stored, recoveries: recs});
+  await assert.rejects(service(pool).loanAction(admin, ID, asForm(stored, {amount: 100000})), /already recovered[\s\S]*Change EMI or Foreclose/);
+  // A cash recovery in the issue month, before the first deduction: the issue date cannot move past it.
+  const early = saved({startMonth: '2026-09'});
+  const e = database({stored: early, recoveries: [{id: 'c', month: '2026-07', amount: 5000, source: 'Cash', removedAt: null}]});
+  await assert.rejects(service(e.pool).loanAction(admin, ID, asForm(early, {issueDate: '2026-08-02', sanctionDate: '2026-08-01'})), /after the first recovery \(2026-07\)/);
+  const done = await service(pool).loanAction(admin, ID, asForm(stored, {purpose: 'House repair', remarks: 'Per letter 12'}));
+  assert.deepEqual(done.changed, ['purpose', 'remarks']);
+  const update = writes(statements).find(s => /UPDATE hr_loans SET loan_type/.test(s.sql));
+  assert.deepEqual(JSON.parse(update.params[10]).map(p => [p.from, p.emi]), [['2026-07', 10000], ['2026-12', 5000]]);
+  const fc = database({stored: saved({foreclosure: {month: '2026-12', mode: 'Salary deduction', amount: 120000}})});
+  await assert.rejects(service(fc.pool).loanAction(admin, ID, asForm(saved(), {amount: 90000})), /foreclosure is set/);
+  const cancelled = database({stored: saved({cancelledAt: '2026-12-01T00:00:00Z'})});
+  await assert.rejects(service(cancelled.pool).loanAction(admin, ID, asForm(saved(), {purpose: 'X'})), /is cancelled/);
+});
