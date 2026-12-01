@@ -5,6 +5,7 @@ import ImportPreview,{type ImportProblem} from './smartPrint/ImportPreview';
 import type {SpColumn,SpRow} from './smartPrint/smartPrintModel';
 import WorkingHoursImport from './WorkingHoursImport';
 import {workingHoursOptions} from '../server/working-hours.mjs';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 const columns = [
   ['employeeId','Employee ID',18], ['name','Name',28], ['region','Region',12], ['site','Site / Office',27],
@@ -411,6 +412,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const reportTitle = view==='bank'?'Bank Details':'Employee Master';
   // Bank details print only from the Bank Details view, as the register's PDF always did.
   const printColumns = (view==='bank'?bankReportColumns:[...registerColumns,['salaryScheme','Salary Scheme'],['skill','Skill']] as const).map(([key,label])=>({key,label}));
+  /* One-click heading sorting (owner, 30 Nov 2026, sorting audit): the lines of the page on screen only. Download, Smart
+     Print and Import keep the register's own order and layout; Serial No counts the lines as shown. */
+  const {sorted,sort,onSort} = useTableSort(data?.rows ?? [],(row,key)=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]:(row as Record<string,unknown>)[key]);
   return <section className="data-card employee-report" aria-labelledby="employee-master-register-title">
     <div className="data-heading">
       <div>
@@ -454,11 +458,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
         <table className="employee-report-table" data-smart-print="manual">
           <thead><tr>
             <th scope="col">Serial No</th>
-            {activeColumns.map(([key,label])=><th key={key} scope="col">{label.toUpperCase()}</th>)}
-            {sourceColumns?.map(({key,label})=><th key={key} scope="col">{label.toUpperCase()}</th>)}
+            {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
+            {sourceColumns?.map(({key,label})=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={'source:'+key} sort={sort} onSort={onSort}/>)}
             {view==='employees'&&<th scope="col">DETAILS</th>}
           </tr></thead>
-          <tbody>{data.rows.map((row,index)=><tr key={row.id}>
+          <tbody>{sorted.map((row,index)=><tr key={row.id}>
             <td>{first+index+1}</td>{activeColumns.map(([key])=><td key={key}>{row[key]}</td>)}
             {sourceColumns?.map(({key})=><td key={key}>{row.sourceValues?.[key]}</td>)}
             {view==='employees'&&<td className="row-actions">

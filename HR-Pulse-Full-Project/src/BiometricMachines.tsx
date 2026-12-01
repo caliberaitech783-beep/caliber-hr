@@ -3,6 +3,7 @@ import {Pencil,Plus,RefreshCw,RotateCw,Trash2} from 'lucide-react';
 import {api,type Lookup} from './api';
 import BridgePcs,{type BridgePc} from './BridgePcs';
 import MachineDeleteDialog from './MachineDeleteDialog';
+import {NO_SORT,SortableHeader,nextSort,sortRows,type SortState} from './sorting/SortableHeader';
 
 /* Biometric machines register: every ESSL machine on every site, with where it
    stands, its name, serial number, IP address, status, last contact and the logs it has
@@ -44,6 +45,8 @@ export function siteOptions(sites:Lookup[],machines:Machine[]){
  return [...options].map(([id,name])=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name));
 }
 
+const MACHINE_COLUMNS:[string,string][]=[['site','Site'],['location','Machine location'],['name','Machine name'],['serial','Serial no.'],['ip','IP address'],['bridge','Bridge PC'],['status','Status'],['lastContact','Last contact'],['logs','Active logs']];
+
 type Props={grant:string;machines:Machine[];sites:Lookup[];bridgeOnline:boolean;configured:boolean;canManage:boolean;fetching:boolean;bridges?:BridgePc[];
  onFetch:(serial:string)=>void;onSaved:(message:string)=>Promise<void>|void;onError:(message:string)=>void;
  /** Owner, 23 Nov 2026: Refresh next to Edit re-reads the machines' status, last contact and logs from HR Pulse. */
@@ -60,7 +63,16 @@ export default function BiometricMachines({grant,machines,sites,bridgeOnline,con
   catch(e){onError((e as Error).message);}finally{setRefreshing('');}
  }
  const options=siteOptions(sites,machines);
- const rows=machinesForSite(machines,site);
+ // One-click heading sorting (owner, 30 Nov 2026, sorting audit). A machine is edited in its own line and the list is
+ // read again every 15 seconds, so the order is taken when a heading is clicked: a line being edited or a status that
+ // changes does not move; a machine added later goes to the bottom.
+ const [sort,setSort]=useState<SortState>(NO_SORT),[order,setOrder]=useState<string[]>([]);
+ const sortValue=(m:Machine,key:string)=>key==='site'?m.siteName:key==='location'?m.location:key==='name'?m.name:key==='serial'?m.serial:key==='ip'?m.ipAddress:
+  key==='bridge'?m.bridgeName:key==='status'?statusOf(m):key==='lastContact'?m.lastContact:m.logsToday;
+ function sortBy(key:string){const next=nextSort(sort,key);setSort(next);setOrder(sortRows(machines,next,sortValue).map(m=>m.serial));}
+ const place=new Map(order.map((serial,index)=>[serial,index]));
+ const siteRows=machinesForSite(machines,site);
+ const rows=sort.key?[...siteRows].sort((a,b)=>(place.get(a.serial)??order.length)-(place.get(b.serial)??order.length)):siteRows;
  const online=rows.filter(m=>statusOf(m)==='Online').length;
 
  async function save(event:FormEvent<HTMLFormElement>,route:'devices'|'devices/register',serial?:string){
@@ -109,7 +121,7 @@ export default function BiometricMachines({grant,machines,sites,bridgeOnline,con
    <button type="button" disabled={busy} onClick={()=>setAdding(false)}>Cancel</button>
   </form>}
   <div className="attendance-table"><table>
-   <thead><tr>{['Site','Machine location','Machine name','Serial no.','IP address','Bridge PC','Status','Last contact','Active logs','Action'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+   <thead><tr>{MACHINE_COLUMNS.map(([key,x])=><SortableHeader key={x} label={x} sortKey={key} sort={sort} onSort={sortBy}/>)}<th>Action</th></tr></thead>
    <tbody>
     {!rows.length&&<tr><td colSpan={10} className="attendance-empty">{site===ALL_SITES?'No machines yet.':'No machines on this site yet.'}{canManage?' Click Add machine to add one.':''}</td></tr>}
     {rows.map(m=>{

@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {Send,X} from 'lucide-react';
 import {api,savedSession} from './api';
 import './trial-form.css';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 /* Joining approval: when HR clicks Submit Employee on Document Checklist, an approval request with a 6-digit OTP
    goes to the configured approvers on Telegram (leave bot). The employee is saved when HR enters the OTP or the approver taps Approve. */
 export type JoiningApprovalState={status:'APPROVED'|'PENDING'|'REJECTED'|'NONE';approvedBy?:string;approvedAt?:string};
@@ -45,6 +46,8 @@ export function JoiningApproverMaster({grant}:{grant:string}){
  async function load(){try{const r=await api<{approvers:string;enabled:boolean;linked:string[];issues?:Record<string,string>;botUsername:string;configured:boolean;canWrite:boolean}>(grant,'telegram/joining-approvers');setApprovers(r.approvers);setEnabled(r.enabled);setLinked(r.linked);setIssues(r.issues||{});setBot(r.botUsername);setConfigured(r.configured);setCanWrite(r.canWrite);setError('');}catch(e){setError((e as Error).message);}}
  useEffect(()=>{void load();},[grant]);
  const list=approvers.split(',').map(a=>a.trim().toLowerCase()).filter(Boolean);
+ /* One-click heading sorting (owner, 30 Nov 2026, sorting audit); Connect stays a plain heading. */
+ const {sorted,sort,onSort}=useTableSort(list,(a,key)=>key==='telegram'?(linked.includes(a)?'Connected ✓':'Not connected'):a);
  async function connectLink(actor:string){setError('');try{const r=await api<{url:string}>(grant,'telegram/joining-connect','POST',{actor});setLinks(l=>({...l,[actor]:r.url}));}catch(e){setError((e as Error).message);}}
  async function checkBot(){setError('');setDiag('Checking…');try{const d=await api<{tokenSet:boolean;usernameSet:string;secretSet:boolean;me:{ok:boolean;result?:{username:string};description?:string}|null;webhook:{ok:boolean;result?:{url:string;pending_update_count:number;last_error_message?:string}}|null;registered:{ok?:boolean;description?:string}|null;outbox:{actor:string;state:string;attempts:number;last_error:string|null;sent_at:string|null}[]}>(grant,'telegram/joining-status');
   setDiag([`Token set: ${d.tokenSet?'yes':'NO'} · Username set: ${d.usernameSet||'NO'} · Webhook secret set: ${d.secretSet?'yes':'NO'}`,`Bot check (getMe): ${d.me?d.me.ok?'OK – @'+d.me.result?.username:'FAILED – '+d.me.description:'skipped (no token)'}`,`Webhook: ${d.webhook?.ok?(d.webhook.result?.url||'(none)')+' · pending '+d.webhook.result?.pending_update_count+(d.webhook.result?.last_error_message?' · last error: '+d.webhook.result.last_error_message:''):'unknown'}`,`Re-register: ${d.registered?.ok?'OK':d.registered?.description||'—'}`,'Recent joining messages:',...(d.outbox.length?d.outbox.map(o=>`  ${o.actor} – ${o.state}${o.sent_at?' (sent)':''}${o.last_error?' – '+o.last_error:''}`):['  none yet'])].join('\n'));await load();}catch(e){setDiag('');setError((e as Error).message);}}
@@ -60,7 +63,7 @@ export function JoiningApproverMaster({grant}:{grant:string}){
    <button className="primary" disabled={busy||!canWrite}>Save joining approvers</button> <button type="button" disabled={!canWrite} onClick={()=>void checkBot()}>Check bot</button>
   </form>
   {diag&&<pre className="tf-diag">{diag}</pre>}
-  {list.length>0&&<table className="tf-drafts-table"><thead><tr><th>Approver</th><th>Telegram</th><th>Connect</th></tr></thead><tbody>{list.map(a=><tr key={a}><td>{a}</td><td>{linked.includes(a)?'Connected ✓':'Not connected'}{issues[a]?<div className="employee-import-error">{issues[a]}</div>:null}</td><td>{links[a]?<a href={links[a]} target="_blank" rel="noreferrer">Open link / send to {a} → tap Start</a>:<button type="button" disabled={!configured} onClick={()=>void connectLink(a)}>Get connect link</button>}</td></tr>)}</tbody></table>}
+  {list.length>0&&<table className="tf-drafts-table"><thead><tr><SortableHeader label="Approver" sortKey="approver" sort={sort} onSort={onSort}/><SortableHeader label="Telegram" sortKey="telegram" sort={sort} onSort={onSort}/><th>Connect</th></tr></thead><tbody>{sorted.map(a=><tr key={a}><td>{a}</td><td>{linked.includes(a)?'Connected ✓':'Not connected'}{issues[a]?<div className="employee-import-error">{issues[a]}</div>:null}</td><td>{links[a]?<a href={links[a]} target="_blank" rel="noreferrer">Open link / send to {a} → tap Start</a>:<button type="button" disabled={!configured} onClick={()=>void connectLink(a)}>Get connect link</button>}</td></tr>)}</tbody></table>}
   <p className="help-text">Each approver must open the Joining Approval bot once and tap <b>Start</b> (use the connect link above, or search @{bot||'the bot'} in Telegram) – otherwise Telegram does not allow the bot to message them. Approvers already connected for leave are still asked to tap Start on this bot once.{!canWrite&&' Editing needs Approval Management permission.'}</p>
  </section>;
 }
