@@ -19,7 +19,7 @@ it('pops up for Regional HR, approves and passes it to the Directors',async()=>{
  render(<AdditionApprovalPopup grant="g" actor="vinodpinjarkar"/>);
  expect(await screen.findByRole('dialog')).toBeTruthy();
  expect(screen.getByText(/Step 3 of 4:/)).toBeTruthy();
- expect(await screen.findByRole('button',{name:/@NagpurEmployeeAdditionBot/})).toBeTruthy();
+ expect(screen.queryByRole('button',{name:/Get these on Telegram/})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'✅ Approve'}));
  await waitFor(()=>expect(api).toHaveBeenCalledWith('g','approvals/a1/decision','POST',{version:3,decision:'APPROVED',comments:''}));
  expect(await screen.findByText(/sent to Directors \(final\)/)).toBeTruthy();

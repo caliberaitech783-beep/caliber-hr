@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Download,Lock,Pencil,Plus,Save,Trash2,Upload,UtensilsCrossed,X} from 'lucide-react';
+import {ArrowLeftRight,Download,Lock,Pencil,Plus,Save,Trash2,Upload,UtensilsCrossed,X} from 'lucide-react';
 import {api,downloadBlob} from './api';
 import {excelAccept} from './excelFiles';
 import ImportPreview from './smartPrint/ImportPreview';
@@ -147,7 +147,13 @@ function MessEditor({draft,setDraft,savedSites,savedPlans}:{draft:SavedMessMaste
  </>;
 }
 
-export default function MessMaster({grant}:{grant?:string}){
+/* Other Masters (owner, 2 Dec 2026: "create a main tab before administrator setting as -- other masters and make the
+   mess inside it", with an Import / Export tab with smart filter). view 'master' is Other Masters › Mess Master: the
+   tables and Edit. view 'transfer' is Other Masters › Import / Export: Export (the site table with Smart Print's
+   filter, search and Print/Export, the plans, Download Excel of the whole master) and Import Excel with the filter
+   preview, then the list of changes and Save Mess Master. Both views read and save the same master. */
+export default function MessMaster({grant,view='master'}:{grant?:string;view?:'master'|'transfer'}){
+ const transfer=view==='transfer';
  const[saved,setSaved]=useState<Saved|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
  const[draft,setDraft]=useState<SavedMessMaster|null>(null),[busy,setBusy]=useState(false),[,setShown]=useState(0);
  useEffect(()=>{if(!grant)return;let live=true;
@@ -197,28 +203,37 @@ export default function MessMaster({grant}:{grant?:string}){
    if(result.master)applyMessMaster(result.master);setSaved(result);setDraft(null);setImported(null);setMessage('Mess Master saved. The new rates apply to every login and new joining forms from now on.');}
   catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
- return <section className="shift-master salary-scheme" aria-label="Mess Master">
-  <div className="shift-title"><span className="shift-icon"><UtensilsCrossed/></span><div><small>MASTER CONFIGURATION</small><h1>Mess Master</h1><p>Site-wise food (mess) deduction for HPC and Non-HPC salaries. The joining form's Food (Mess) Deduction, Mess Plan and the salary calculation use these lines.</p></div>
-   {!draft&&<div className="row-actions"><button type="button" className="shift-add" disabled={downloading} onClick={()=>void downloadExcel()}><Download size={16}/>{downloading?'Preparing…':'Download Excel'}</button>
-    {canWrite&&<><button type="button" className="shift-add" disabled={reading} onClick={()=>fileInput.current?.click()}><Upload size={16}/>{reading?'Reading…':'Import Excel'}</button>
-     <input ref={fileInput} type="file" accept={excelAccept} hidden aria-label="Mess Master Excel file" onChange={event=>{const file=event.target.files?.[0];if(file)void importExcel(file);}}/>
-     <button type="button" className="shift-add primary" onClick={()=>{setMessage('');setImported(null);setDraft(copy({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));}}><Pencil size={16}/>Edit</button></>}</div>}</div>
+ return <section className="shift-master salary-scheme" aria-label={transfer?'Mess Master Import / Export':'Mess Master'}>
+  <div className="shift-title"><span className="shift-icon">{transfer?<ArrowLeftRight/>:<UtensilsCrossed/>}</span><div><small>OTHER MASTERS</small><h1>{transfer?'Import / Export':'Mess Master'}</h1><p>{transfer
+    ?'Export the Mess Master with Smart Print filters, or import the Download Excel file with the filter preview. Nothing is saved until Save Mess Master.'
+    :"Site-wise food (mess) deduction for HPC and Non-HPC salaries. The joining form's Food (Mess) Deduction, Mess Plan and the salary calculation use these lines."}</p></div>
+   {!draft&&<div className="row-actions">{transfer?<><button type="button" className="shift-add" disabled={downloading} onClick={()=>void downloadExcel()}><Download size={16}/>{downloading?'Preparing…':'Download Excel'}</button>
+    {canWrite&&<><button type="button" className="shift-add primary" disabled={reading} onClick={()=>fileInput.current?.click()}><Upload size={16}/>{reading?'Reading…':'Import Excel'}</button>
+     <input ref={fileInput} type="file" accept={excelAccept} hidden aria-label="Mess Master Excel file" onChange={event=>{const file=event.target.files?.[0];if(file)void importExcel(file);}}/></>}</>
+    :canWrite&&<button type="button" className="shift-add primary" onClick={()=>{setMessage('');setImported(null);setDraft(copy({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));}}><Pencil size={16}/>Edit</button>}</div>}</div>
   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="shift-success" role="status">{message}</p>}
   {preview&&<ImportPreview title="Mess Master" fileName={preview.file} columns={IMPORT_COLUMNS} unit={['site or plan','sites and plans']}
    rows={preview.result.units.map(unit=>({kind:unit.kind==='site'?'Site':'Mess plan',name:unit.name,company:unit.company,rows:unit.rows,status:unit.status,changes:unit.changes.join('; ')||'No change'}))}
    problems={preview.result.problems.map(problem=>({where:problem.where,name:problem.name,message:problem.message}))}
-   notes={[`One line per site and mess plan: a site ticked takes all its lines in the file; a site or plan left out stays exactly as it is. The chosen ones open in Edit with the list of changes; nothing is saved until Save Mess Master.`,
+   notes={[`One line per site and mess plan: a site ticked takes all its lines in the file; a site or plan left out stays exactly as it is. The chosen ones are listed with their changes; nothing is saved until Save Mess Master.`,
     preview.result.kept.length?`Not in the file, kept as they are: ${preview.result.kept.join(', ')}.`:'']}
    onImport={async indexes=>importChosen(indexes)} onClose={()=>setPreview(null)}/>}
-  {!draft&&<p className="salary-locked"><Lock/>{saved?.updatedAt?`Last changed by ${saved.updatedBy} on ${when(saved.updatedAt)}. `:''}{canWrite?'Press Edit to change a rate; it applies as soon as it is saved.':'Only a head office login (every site) can change the Mess Master.'}</p>}
+  {!draft&&<p className="salary-locked"><Lock/>{saved?.updatedAt?`Last changed by ${saved.updatedBy} on ${when(saved.updatedAt)}. `:''}{transfer
+   ?(canWrite?'Import Excel reads the Download Excel file; the sites and plans you tick are saved only when you press Save Mess Master.':'Only a head office login (every site) can import into the Mess Master; every login can export.')
+   :(canWrite?'Press Edit to change a rate; it applies as soon as it is saved. Import and export are under Other Masters › Import / Export.':'Only a head office login (every site) can change the Mess Master.')}</p>}
   {draft?<>
    {imported&&<div className="shift-card salary-sites" role="region" aria-label="Imported from Excel"><h2>Imported from {imported.file}</h2>
-    <p className="shift-help">Nothing is saved yet. Check the lines below, then press Save Mess Master; Cancel leaves the master as it is.</p>
+    <p className="shift-help">Nothing is saved yet. {transfer?'Check the changes below':'Check the lines below'}, then press Save Mess Master; Cancel leaves the master as it is.</p>
     {imported.changes.length?<><p><b>{imported.changes.length} change{imported.changes.length===1?'':'s'}:</b></p><ul className="salary-changes">{imported.changes.map(change=><li key={change}>{change}</li>)}</ul></>:<p>The file holds the same rates as the master: nothing changes.</p>}
     {imported.skipped.length>0&&<p className="shift-footnote">Not chosen in the import, kept as they are: {imported.skipped.join(', ')}.</p>}
     {imported.kept.length>0&&<p className="shift-footnote">Not in the file, kept as they are: {imported.kept.join(', ')}.</p>}</div>}
-   <MessEditor draft={draft} setDraft={setDraft} savedSites={savedSites} savedPlans={savedPlans}/>
+   {!transfer&&<MessEditor draft={draft} setDraft={setDraft} savedSites={savedSites} savedPlans={savedPlans}/>}
    <div className="salary-site-foot"><button type="button" className="shift-add primary" disabled={busy} onClick={()=>void save()}><Save size={16}/>{busy?'Saving…':'Save Mess Master'}</button><button type="button" className="shift-remove salary-btn" disabled={busy} onClick={()=>{setDraft(null);setImported(null);setError('');}}><X/>Cancel</button></div>
+  </>:transfer?<>
+   <div className="shift-card salary-sites" role="region" aria-label="Export"><h2>Export – site-wise mess deduction</h2>
+    <p className="shift-help">Smart filter: Actions › Filter, search and Columns choose the lines; Print/Export › Download as PDF, Download as Excel or Smart Print gives them. Download Excel (above) gives the whole master in the layout Import Excel reads.</p>
+    <MessSiteSmartPrint title="Import / Export – site-wise mess deduction" subtitle="Other Masters › Import / Export" excel={downloadExcel}/><p className="shift-footnote">{MESS_FOOTNOTE}</p></div>
+   <div className="shift-card salary-sites"><h2>Export – mess plans</h2><MessPlanTable plans={MESS_PLANS}/></div>
   </>:<>
    <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><MessSiteSmartPrint excel={downloadExcel}/><p className="shift-footnote">{MESS_FOOTNOTE}</p></div>
    <div className="shift-card salary-sites"><h2>Mess plans (mess-plan sites)</h2>

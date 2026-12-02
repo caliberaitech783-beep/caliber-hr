@@ -6,7 +6,8 @@ import { grantedMenus } from './modules.mjs';
 import { siteIds } from './scope.mjs';
 import {employeeNumber,typedIdProblem,numberHolders,holderLine,samePerson} from './employee-number.mjs';
 import {loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './working-hours.mjs';
-import {accommodationValue,accommodationLabel} from './mess-rule.mjs';
+import {accommodationValue,accommodationLabel,messPlanValue,messPlanLabel} from './mess-rule.mjs';
+import {loadMessMaster} from './mess-master.mjs';
 import {weeklyOffValue} from './weekly-off.mjs';
 
 const kind = 'employeeMasterRegister';
@@ -24,7 +25,7 @@ const siteNames = {
   'WCL-SASTI': 'Sasti OB',
 };
 const fields = ['employeeId','name','department','designation','category','reportingTo','contact','email','status'];
-const additionalEditableFields=['aFormNo','leavingDate','workingHours','accommodation','weeklyOff','salaryScheme','skill','monthlyGrossSalary','fixedSalary','accountNo','bankName','ifscCode','branch'];
+const additionalEditableFields=['aFormNo','leavingDate','workingHours','accommodation','messPlan','weeklyOff','salaryScheme','skill','monthlyGrossSalary','fixedSalary','accountNo','bankName','ifscCode','branch'];
 // Why a line is removed (owner, 23 Nov 2026: an employee is deleted only in HR Pulse). A person who has left is not
 // removed: the status is set to LEFT with the leaving date, so the history stays.
 export const REMOVE_REASONS = Object.freeze(['Duplicate line','Wrong entry','Not our employee']);
@@ -63,7 +64,7 @@ const amountLabels = new Map([
   ['FIXEDSALARY','fixedSalary'], ['NONHPCFIXEDSALARY','fixedSalary'],
 ]);
 const baseLabels = new Set([...fields.map(labelKey), ...employeeIdLabels,
-  'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS','ACCOMMODATIONCATEGORY','CAMPNONCAMP','WEEKLYOFF','WEEKOFF']);
+  'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS','ACCOMMODATIONCATEGORY','CAMPNONCAMP','MESSPLAN','WEEKLYOFF','WEEKOFF']);
 const extraColumnKey = label => {
   const key=labelKey(label);
   return baseLabels.has(key)||bankField(label)||salaryLabels.has(key)||amountLabels.has(key) ? '' : key;
@@ -177,7 +178,7 @@ async function availableSites(db, scope) {
   return result.rows;
 }
 
-function parseChanges(input, allowed) {
+function parseChanges(input, allowed, messMaster=null) {
   if (!Number.isInteger(input.version) || input.version < 1 || !input.changes ||
       typeof input.changes !== 'object' || Array.isArray(input.changes)) throw fail('Invalid employee changes.');
   const changes = {};
@@ -212,6 +213,12 @@ function parseChanges(input, allowed) {
     const value=weeklyOffValue(changes.weeklyOff);
     if (value===null) throw fail('Weekly Off must be a day of the week (Sunday to Saturday) or blank.');
     changes.weeklyOff=value;
+  }
+  // Mess Plan (owner, 2 Dec 2026): a plan of the Mess Master, for the mess-plan sites (Jayant, Dudhichua).
+  if (changes.messPlan!==undefined) {
+    const value=messPlanValue(changes.messPlan,messMaster);
+    if (value===null) throw fail('Mess Plan must be a plan of the Mess Master, or blank.');
+    changes.messPlan=value;
   }
   return {changes,sourceChanges};
 }
@@ -263,6 +270,7 @@ const joinedData = (includeGross=false) => `jsonb_build_object(
   ${includeGross?`'monthlyGrossSalary',${office('Monthly Gross Salary')},`:''}
   'workingHours',COALESCE(${office('Working Hours *')},''),
   'accommodation',COALESCE(${office('Accommodation Category')},''),
+  'messPlan',COALESCE(${office('Mess Plan')},''),
   'officeData',COALESCE(e.data->'officeData','{}'::jsonb),
   'aFormNo',COALESCE(${office('A-Form No.')},''),'bankName',COALESCE(${office('Bank Name')},''),'ifscCode',COALESCE(${office('IFSC Code')},''),
   'accountNo',COALESCE(NULLIF(${office('New Account No')},''),${office('Bank Account No')},''),'branch',COALESCE(${office('Branch Name')},''))`;
@@ -306,13 +314,16 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
       const selectRows = `${lines} SELECT id, site_name, site_code, data, source FROM lines
         WHERE ${filter} ORDER BY lower(name),id`;
       const siteLabel = row => row.source==='joining' ? siteNames[row.site_code] || row.site_name : row.site_name;
+      // The Mess Master names the plans; read only when a line has one.
+      let messMaster = null;
       const formatRows = ({rows}) => rows.map(row=>{
         const {sources:_,officeData:____,monthlyGrossSalary:__,fixedSalary:___,...data}=row.data||{};
-        return {id:row.id,...data,accommodation:accommodationLabel(data.accommodation),...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
+        return {id:row.id,...data,accommodation:accommodationLabel(data.accommodation),messPlan:messPlanLabel(data.messPlan,messMaster),...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
           ...(row.source==='joining'?{source:'joining'}:{})};
       });
       if (params.get('export') === '1') {
         const listing=await pool.query(selectRows,values);
+        if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
         return {
           complete:true,
           rows:formatRows(listing).map((row,index)=>({...row,...employeeSourceFields(listing.rows[index].data,listing.rows[index].joining_pay)})),
@@ -327,6 +338,7 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
       for (const row of [...sites.rows].sort((a,b)=>String(b.source).localeCompare(String(a.source)))) {
         if (!siteList.has(row.site_code)) siteList.set(row.site_code,{code:row.site_code,label:siteLabel(row)});
       }
+      if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
       const rows = formatRows(listing).map((row,index)=>{
         const {data,joining_pay}=listing.rows[index];
         return {...row,...employeeSourceFields(data,joining_pay)};
@@ -390,7 +402,7 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
     },
     async updateEmployeeMasterRegister(profile, id, input) {
       const scope = await access(pool, profile);
-      const parsed=parseChanges(input, await loadWorkingHours(pool)),{siteCode,...changes}=parsed.changes,sourceChanges=parsed.sourceChanges;
+      const parsed=parseChanges(input, await loadWorkingHours(pool), input?.changes?.messPlan ? await loadMessMaster(pool) : null),{siteCode,...changes}=parsed.changes,sourceChanges=parsed.sourceChanges;
       const db = await pool.connect();
       try {
         await db.query('BEGIN');

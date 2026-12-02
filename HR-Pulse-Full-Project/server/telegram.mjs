@@ -263,10 +263,10 @@ export function joiningDeliveryBot(job){
 }
 /* Vehicle trial messages: CALIBER Trial Status bot (@CMLLTrialStatusBot) once its token and username are set; before that the old route. */
 export const trialStatusReady=()=>Boolean(botToken('trial-status')&&botUsername('trial-status'));
-export const trialBot=()=>trialStatusReady()?'trial-status':'trial';
-const trialUsername=()=>trialStatusReady()?botUsername('trial-status'):workflowUsername('trial');
-const trialConfigured=()=>trialStatusReady()||workflowConfigured('trial');
-const trialConnectedSql=()=>trialStatusReady()?'($1::boolean IS NOT NULL AND trial_status_connected)':`(($1::boolean AND ${mainBotConnectionColumn()}) OR trial_connected)`;
+export const trialBot=()=>workflowBot(trialStatusReady()?'trial-status':'trial');
+const trialUsername=()=>botUsername(trialBot());
+const trialConfigured=()=>Boolean(botToken(trialBot()));
+const trialConnectedSql=()=>cmllHrEnabled()?'($1::boolean AND cmll_hr_connected)':trialStatusReady()?'($1::boolean IS NOT NULL AND trial_status_connected)':`(($1::boolean AND ${mainBotConnectionColumn()}) OR trial_connected)`;
 const trialStatusLink=async(db,actor)=>{const token=randomBytes(24).toString('base64url');
  await db.query("DELETE FROM hr_telegram_link_tokens WHERE (actor=$1 AND bot='trial-status') OR expires_at<now()",[actor]);
  await db.query("INSERT INTO hr_telegram_link_tokens(hash,actor,bot,expires_at) VALUES($1,$2,'trial-status',now()+interval '7 days')",[hash(token),actor]);
@@ -274,14 +274,14 @@ const trialStatusLink=async(db,actor)=>{const token=randomBytes(24).toString('ba
 /* New employee messages: CALIBER Employee Track bot once its token and username are set (owner, 21 Nov 2026);
    before that the old Nagpur Employee Addition bot route. */
 export const employeeTrackReady=()=>Boolean(botToken('employee-track')&&botUsername('employee-track'));
-export const additionBot=()=>employeeTrackReady()?'employee-track':'nagpur';
+export const additionBot=()=>workflowBot(employeeTrackReady()?'employee-track':'nagpur');
 const employeeTrackLink=async(db,actor)=>{const token=randomBytes(24).toString('base64url');
  await db.query("DELETE FROM hr_telegram_link_tokens WHERE expires_at<now()");   /* older links of the person keep working until used or 7 days pass */
  await db.query("INSERT INTO hr_telegram_link_tokens(hash,actor,bot,expires_at) VALUES($1,$2,'employee-track',now()+interval '7 days')",[hash(token),actor]);
  return `https://t.me/${botUsername('employee-track')}?start=${token}`;};
 /* Leave messages: CALIBER Leave Request bot (@CMLLLeaveRequestBot) once its token and username are set; before that the old leave route. */
 export const leaveRequestReady=()=>Boolean(botToken('leave-request')&&botUsername('leave-request'));
-export const leaveBot=()=>leaveRequestReady()?'leave-request':'leave';
+export const leaveBot=()=>workflowBot(leaveRequestReady()?'leave-request':'leave');
 /* A new link never cancels the person's older ones (owner, 20 Nov 2026): a link copied to WhatsApp and a link sent later both work
    until one of them is used or 7 days pass. */
 const leaveRequestLink=async(db,actor)=>{const token=randomBytes(24).toString('base64url');
@@ -295,10 +295,9 @@ async function cmllConnectLink(db,actor,minutes=10){
  return {url:`https://t.me/${botUsername('mt')}?start=${token}`,botUsername:botUsername('mt')};
 }
 const workflowUrl=workflow=>hrmsUrl+'?hrWorkflow='+workflow+'#Employee%20Master';
-const workflowChatReady=bot=>Boolean(botUsername(bot)&&botToken(bot)&&botSecret(bot));
 const mtMenu=()=>({inline_keyboard:cmllHrEnabled()?[
- ...workflowChatIds.map(bot=>[{text:workflowChats[bot].title,url:workflowChatReady(bot)?`https://t.me/${botUsername(bot)}?start=menu`:workflowUrl(workflowChats[bot].workflow)}]),
- [{text:'Link in HRMS',url:hrmsUrl+'#Telegram%20Hierarchy'}]
+ ...workflowChatIds.map(bot=>[{text:workflowChats[bot].title,url:workflowUrl(workflowChats[bot].workflow)}]),
+ [{text:'Link in HRMS',url:hrmsUrl+'#Approval%20Master'}]
 ]:[
  [{text:'Leave & Approvals',url:hrmsUrl+'#Employee%20Master'}],
  [{text:'Vehicle Trial Results',callback_data:'mt:trial'}],
@@ -463,6 +462,54 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
    await requireTrialRole(pool,profile,actionRole,input);
   }
   if(!grantedMenus(profile).size)fail('HR access required',403);
+  if(route==='cmll-connections'&&['GET','POST'].includes(method)){
+   if(!grantedMenus(profile).has('Approval Management')||assignedSites(profile)!==null)fail('Unrestricted Approval Management access is required',403);
+   const [saved,flows,trial,rectification,employees,extraTrial]=await Promise.all([
+    pool.query("SELECT code,status,data FROM hr_records WHERE kind='joiningHierarchies'"),
+    pool.query("SELECT s.name,h.data FROM hr_telegram_hierarchies h JOIN hr_records s ON s.id=h.site_id WHERE s.status='ACTIVE'"),
+    hierarchyRecipients(pool,'all'),
+    pool.query("SELECT s.name,r.office_hr,r.directors FROM hr_dat_otp_routes r JOIN hr_records s ON s.id=r.site_id"),
+    pool.query("SELECT lower(COALESCE(NULLIF(e.data->>'pulseUsername',''),e.data->>'username')) AS actor,e.name,s.name AS site FROM hr_records e LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=e.data->>'siteId' WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED')"),
+    trialRecipients(pool)
+   ]);
+   const people=new Map();
+   function add(actor,role){
+    actor=username(actor);
+    if(!/^[-a-z0-9_.@]{1,100}$/.test(actor)&&!/^trial:\d{10}$/.test(actor))return;
+    if(!people.has(actor))people.set(actor,new Set());
+    people.get(actor).add(role);
+   }
+   const joining=employeeTrackRoster({sites:hierarchyTemplates,saved:saved.rows.map(r=>({...r,data:withOfficeHr(withDriverTrainer(currentHierarchy(r.data)))}))});
+   for(const p of joining)for(const role of p.roles)add(p.actor,'Joining · '+role);
+   for(const p of trial)add(p.actor,`Trial · ${p.site} · ${p.role}`);
+   for(const p of leaveRequestRoster({employees:employees.rows,flows:flows.rows}))for(const role of p.roles)add(p.actor,'Leave · '+role);
+   for(const p of extraTrial)add(recipientActor(p),'Trial final result · '+(p.scope||'All sites'));
+   for(const {name,data} of flows.rows){
+    const od=data?.od;
+    if(!od?.enabled)continue;
+    const assignments={'Site HR Manager':od.hrManager,'Regional HR':od.regionalHr,'Gate Security':od.gateSecurity};
+    for(const [role,list] of Object.entries(assignments))for(const actor of telegramUsers(list))add(actor,`OD / Gate Pass · ${name} · ${role}`);
+    for(const [dept,list] of Object.entries(od.hods||{}))for(const actor of telegramUsers(list))add(actor,`OD / Gate Pass · ${name} · HOD (${dept})`);
+   }
+   for(const {name,office_hr,directors} of rectification.rows){
+    for(const actor of telegramUsers(office_hr))add(actor,`Rectification OTP · ${name} · Office HR`);
+    for(const actor of telegramUsers(directors))add(actor,`Rectification OTP · ${name} · Director`);
+   }
+   if(method==='POST'){
+    const actor=username(input?.actor);
+    if(!people.has(actor))fail('Choose a user assigned to an approval route',404);
+    if(!cmllHrEnabled())fail('CMLLHRBOT is not configured',503);
+    return tx(async db=>{
+     const link=await cmllConnectLink(db,actor,7*24*60);
+     await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'CMLLHRBOT_INVITE','telegram',NULL,$2)",[profile.actor,{for:actor}]);
+     return link;
+    });
+   }
+   const accounts=(await pool.query('SELECT actor FROM hr_telegram_accounts WHERE cmll_hr_connected AND actor = ANY($1)',[[...people.keys()]])).rows;
+   const linked=new Set(accounts.map(a=>a.actor));
+   const deliveries=(await pool.query("SELECT id,actor,state,last_error FROM hr_telegram_outbox WHERE bot='mt' ORDER BY id DESC LIMIT 30")).rows;
+   return {configured:cmllHrEnabled(),people:[...people].sort(([a],[b])=>a.localeCompare(b)).map(([actor,roles])=>({actor,roles:[...roles],connected:linked.has(actor)})),deliveries};
+  }
   if(route==='account'&&method==='GET'){
    const account=(await pool.query(`SELECT actor,leave_connected,${mainBotConnectionColumn()} AS mt_hr_enabled FROM hr_telegram_accounts WHERE actor=$1`,[profile.actor])).rows[0];
    return {connected:!!account?.leave_connected,botUsername:botUsername('leave'),configured:!!botToken('leave'),mtConfigured:mtEnabled(),mtConnected:!!account?.mt_hr_enabled,mtName:cmllHrEnabled()?'CMLL HR':'MT HR'};
@@ -1066,12 +1113,15 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
     await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'LINK_PULSE_USERNAME','employees',$2,$3)",[profile.actor,input.employeeId,{pulseUsername:actor}]);return {saved:true};
    });
   }
-  if(route==='od-hierarchies'&&method==='POST'){
-   const od=validateOdHierarchy(input);return tx(async db=>{
+  if(['od-hierarchies','gate-security'].includes(route)&&method==='POST'){
+   return tx(async db=>{
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['telegram-hierarchy:'+input.siteId]);
     if(!(await db.query("SELECT id FROM hr_records WHERE id=$1 AND kind='sites' AND status='ACTIVE'",[input.siteId])).rowCount)fail('Choose an active site');
     const old=(await db.query('SELECT data,version FROM hr_telegram_hierarchies WHERE site_id=$1 FOR UPDATE',[input.siteId])).rows[0];
     if(Number(input.version)!==(old?.version||0))fail('Configuration changed. Reload and try again.',409);
+    const prior=old?.data?.od;
+    if(route==='gate-security'&&!prior?.enabled)fail('Enable the OD route for this location before assigning gate security.',409);
+    const od=validateOdHierarchy(route==='gate-security'?{...prior,gateSecurity:input.gateSecurity}:{...input,gateSecurity:prior?.gateSecurity??input.gateSecurity});
     const data={...(old?.data||{siteHr:'',regionalHr:'',directors:[],enabled:false}),od};
     await db.query('INSERT INTO hr_telegram_hierarchies(site_id,data,updated_by) VALUES($1,$2,$3) ON CONFLICT(site_id) DO UPDATE SET data=$2,version=hr_telegram_hierarchies.version+1,updated_by=$3,updated_at=now()',[input.siteId,data,profile.actor]);
     await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'CONFIGURE_OD_FLOW','sites',$2,$3)",[profile.actor,input.siteId,od]);return {saved:true};

@@ -3,6 +3,9 @@
 const showDate=value=>value?new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date(value)):'Not available';
 const shortRole=step=>String(step?.label||'Approver').replace(/ — .*/, '');
 
+/* OD alone moves to the unified CMLLHRBOT. Other workflows keep selecting their existing bots. */
+export const odDeliveryBot=(cmllHrBotActive,fallback='leave-request')=>cmllHrBotActive?'mt':fallback;
+
 export const odMarkup=(approvalId,stage)=>({inline_keyboard:[[
  {text:'✅ Approve',callback_data:`od:${approvalId}:${stage}:approve`},
  {text:'❌ Reject',callback_data:`od:${approvalId}:${stage}:reject`}

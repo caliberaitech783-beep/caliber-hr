@@ -11,7 +11,8 @@ import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} f
 import {isEmployeeEntry,reportBankDetails} from './employee-master-register.mjs';
 import {UPDATE_FIELDS} from './employee-master-update-sheet.mjs';
 import {hrSiteCode,SITE_NAMES} from './mis-site-move.mjs';
-import {accommodationValue} from './mess-rule.mjs';
+import {accommodationValue,messPlanValue} from './mess-rule.mjs';
+import {loadMessMaster} from './mess-master.mjs';
 import {weeklyOffValue} from './weekly-off.mjs';
 import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
@@ -41,7 +42,7 @@ function parseRows(rows) {
 }
 
 /** What the file would write on a line: {changes, ignored}. Blank cells are skipped, unreadable ones ignored with a note. */
-export function lineChanges(current, values, allowed) {
+export function lineChanges(current, values, allowed, messMaster = null) {
   const changes = [], ignored = [];
   for (const [field,raw] of Object.entries(values)) {
     const value = squash(raw);
@@ -51,6 +52,7 @@ export function lineChanges(current, values, allowed) {
     else if (field==='contact') { next = mobile(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a 10-digit mobile number`); continue; } }
     else if (field==='workingHours') { next = normalizeWorkingHours(value,allowed); if (!next) { ignored.push(`${labels[field]} "${value}" is not ${allowedText(allowed)} (Working Hour Master)`); continue; } }
     else if (field==='accommodation') { next = accommodationValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not Camp (Non-local) or Non-Camp (Local)`); continue; } }
+    else if (field==='messPlan') { next = messPlanValue(value,messMaster); if (!next) { ignored.push(`${labels[field]} "${value}" is not a plan of the Mess Master`); continue; } }
     else if (field==='weeklyOff') { next = weeklyOffValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a day of the week`); continue; } }
     const was = field==='accommodation' ? text(accommodationValue(current[field])) : text(current[field]);
     const unchanged = field==='workingHours' ? workingHoursNumber(was)===workingHoursNumber(next)
@@ -70,7 +72,7 @@ export function createEmployeeMasterUpdate(pool) {
   return {
     async updateEmployeeMasterFromExcel(profile, input) {
       const scope = await access(pool, profile), apply = input?.apply === true, rows = parseRows(input?.rows);
-      const allowed = await loadWorkingHours(pool), file = text(input?.file).slice(0,200);
+      const allowed = await loadWorkingHours(pool), messMaster = await loadMessMaster(pool), file = text(input?.file).slice(0,200);
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
@@ -107,7 +109,7 @@ export function createEmployeeMasterUpdate(pool) {
             if ((joinedBy.get(number)||[]).length) { held.joined.push(line(row,'Joined through HR Pulse: edit under Corporate / HO or OB / COAL › Update Existing Employee.')); continue; }
             const name = squash(row.values.name);
             if (!site || !name || taken.has(Number(number))) { held.notFound.push(line(row,!site?'Choose the site to add new employees.':!name?'A name is needed to add a new employee.':'This number is held outside your sites or reserved by a joining form.')); continue; }
-            const {changes,ignored:notes} = lineChanges({}, row.values, allowed);
+            const {changes,ignored:notes} = lineChanges({}, row.values, allowed, messMaster);
             if (notes.length) ignored.push(line(row,notes.join('; ')));
             const values = Object.fromEntries(changes.map(change=>[change.field,change.to]));
             const employeeId = 'CMLL'+number;
@@ -124,7 +126,7 @@ export function createEmployeeMasterUpdate(pool) {
           if (sheetSite && target.site_code!==sheetSite) { held.otherSite.push(line(row,`The sheet says ${row.site}; Employee Master has ${siteName(target.site_code)}.`)); continue; }
           if (row.values.name && !samePerson(target.name,row.values.name)) { held.otherName.push(line(row,`Employee Master: ${target.name}`)); continue; }
           const current = {...target.data,name:target.name,aFormNo:reportBankDetails({...target.data,sources:target.sources}).aFormNo};
-          const {changes,ignored:notes} = lineChanges(current,row.values,allowed);
+          const {changes,ignored:notes} = lineChanges(current,row.values,allowed,messMaster);
           if (notes.length) ignored.push(line(row,notes.join('; ')));
           if (!changes.length) { unchanged++; continue; }
           updates.push({id:target.id,employeeId:target.employee_id,name:target.name,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes});

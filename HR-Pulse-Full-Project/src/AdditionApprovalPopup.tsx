@@ -3,11 +3,9 @@ import {api} from './api';
 import './addition-popup.css';
 
 /* Owner, 20 Nov 2026: whoever's turn it is on an employee addition (Site HR → PM / HOD → Office HR → Regional HR →
-   Directors) gets this pop-up when they open Caliber HR, can Approve / Reject here, and is offered the
-   @NagpurEmployeeAdditionBot link so the same request reaches them on Telegram with buttons. */
+   Directors) gets this pop-up when they open Caliber HR and can Approve / Reject here. */
 type Step={stage:number;label:string;approvers:string[];otp?:boolean;otpBy?:string[]};
 export type AdditionApproval={id:string;code:string;name:string;kind:string;state:string;stage:number;version:number;approvers:string[];requested_by:string;approval_steps?:Step[];designation?:string;data:Record<string,unknown>};
-type BotState={connected:boolean;configured:boolean;botUsername:string;issue?:string};
 const POLL_MS=120_000;
 export const roleTitle=(label='')=>label==='HR Manager'?'Site HR':label==='Project Manager'?'PM / HOD':/^Office HR/.test(label)?'Office HR':label==='HR Manager — either one'?'Regional HR':label==='Final approval — any one'?'Directors (final)':/^Directors — approve by OTP/.test(label)?'Directors (OTP)':label.replace(/ — .*/,'');
 const stepsOf=(row:AdditionApproval):Step[]=>row.approval_steps?.length?row.approval_steps:row.approvers.map(actor=>({stage:1,label:'Approval',approvers:[actor]}));
@@ -20,7 +18,7 @@ const readSeen=():string[]=>{try{return JSON.parse(sessionStorage.getItem(seenKe
 const writeSeen=(ids:string[])=>{try{sessionStorage.setItem(seenKey,JSON.stringify(ids));}catch{/* private window */}};
 
 export default function AdditionApprovalPopup({grant,actor,onOpenApprovals}:{grant:string;actor:string;onOpenApprovals?:()=>void}){
- const[rows,setRows]=useState<AdditionApproval[]>([]),[open,setOpen]=useState(false),[bot,setBot]=useState<BotState|null>(null);
+ const[rows,setRows]=useState<AdditionApproval[]>([]),[open,setOpen]=useState(false);
  const[otp,setOtp]=useState<Record<string,string>>({});
  const[reason,setReason]=useState<Record<string,string>>({}),[rejecting,setRejecting]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState(''),[done,setDone]=useState('');
  async function load(){
@@ -32,7 +30,6 @@ export default function AdditionApprovalPopup({grant,actor,onOpenApprovals}:{gra
   }catch{/* no Approval Management access: nothing to show */}
  }
  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),POLL_MS);return()=>window.clearInterval(timer);},[grant,actor]);
- useEffect(()=>{if(open&&!bot)void api<BotState>(grant,'telegram/addition-bot').then(setBot).catch(()=>{});},[open]);
  function later(){writeSeen([...new Set([...readSeen(),...rows.map(row=>`${row.id}:${row.stage}`)])]);setOpen(false);}
  async function decide(row:AdditionApproval,decision:'APPROVED'|'REJECTED'){
   const comments=(reason[row.id]||'').trim();
@@ -53,7 +50,6 @@ export default function AdditionApprovalPopup({grant,actor,onOpenApprovals}:{gra
    await load();
   }catch(e){setError((e as Error).message);}finally{setBusy('');}
  }
- async function connect(){try{const r=await api<{url:string}>(grant,'telegram/addition-connect','POST',{});window.open(r.url,'_blank','noopener');}catch(e){setError((e as Error).message);}}
  if(!rows.length&&!done)return null;
  if(!open)return rows.length?<button className="addition-popup-chip" onClick={()=>setOpen(true)}>👤 {rows.length} employee addition{rows.length===1?'':'s'} waiting for you</button>:null;
  return <div className="modal-backdrop"><section className="modal addition-popup" role="dialog" aria-modal="true" aria-labelledby="addition-popup-title">
@@ -76,8 +72,6 @@ export default function AdditionApprovalPopup({grant,actor,onOpenApprovals}:{gra
    </>}
   </article>;})}
   <footer className="addition-popup-footer">
-   {bot?.configured&&!bot.connected&&<button onClick={()=>void connect()}>Get these on Telegram (@{bot.botUsername})</button>}
-   {bot?.connected&&bot.issue&&<small>Telegram: {bot.issue}</small>}
    {onOpenApprovals&&<button onClick={()=>{later();onOpenApprovals();}}>Open full form</button>}
    <button onClick={later}>Later</button>
   </footer>

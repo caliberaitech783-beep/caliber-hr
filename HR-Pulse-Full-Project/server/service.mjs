@@ -54,7 +54,7 @@ import {initiatedSteps} from './site-staff-routing.mjs';
 import {ADDITION_BOT,queueAdditionStep,parseAdditionCallback,additionActor} from './employee-addition-bot.mjs';
 import {webhookSecretValid,botSecret,botToken,cmllHrEnabled,notSender,telegramUsers,additionBot} from './telegram.mjs';
 import {employeeTrackSteps,missingTrackApprovers,otpEnterers,isEmployeeTrack,queueTrackStep,trackOtpMessage,trackMarkup,EMPLOYEE_TRACK_BOT} from './employee-track.mjs';
-import {queueOdStep,odMessage,parseOdCallback} from './od-telegram.mjs';
+import {odDeliveryBot,queueOdStep,odMessage,parseOdCallback} from './od-telegram.mjs';
 export function problem(message,status=400) { return Object.assign(new Error(message),{status}); }
 const uuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value || '');
 const employeeDetailFields={
@@ -265,7 +265,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         const approvalId=randomUUID();
         await db.query('INSERT INTO hr_approvals(id,record_id,approvers,requested_by,record_snapshot,approval_steps) VALUES($1,$2,$3,$4,$5,$6)',[approvalId,id,JSON.stringify(approvers),profile.actor,snapshot,JSON.stringify(steps)]);
         if(telegramFlow)await queueLeaveStep(db,{key:approvalId+':submitted',record,steps,stage:0,siteName:telegramSiteName,sender:profile.actor});
-        else if(kind==='outDutyRequests'&&odFlow)await queueOdStep(db,queueTelegram,{key:approvalId+':od:submitted',approvalId,record,steps,stage:0,siteName:telegramSiteName,sender:profile.actor,bot:leaveBot()});
+        else if(kind==='outDutyRequests'&&odFlow)await queueOdStep(db,queueTelegram,{key:approvalId+':od:submitted',approvalId,record,steps,stage:0,siteName:telegramSiteName,sender:profile.actor,bot:odDeliveryBot(cmllHrEnabled(),leaveBot())});
         await db.query("UPDATE hr_records SET status='PENDING',version=version+1,updated_by=$1,updated_at=now() WHERE id=$2",[profile.actor,id]);
         await audit(db,profile.actor,'SUBMIT',kind,id,{workflowId:workflow.id,stages:steps.length});
         if(kind==='employees'){const siteName=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[siteId||''])).rows[0]?.name||'';
@@ -660,10 +660,10 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         if(odFlow){
           const siteName=approval.record_snapshot.telegramSiteName||'';
           const decision={actor:profile.actor,name:profile.name,at:history.at(-1).at,comments};
-          if(state==='PENDING')await queueOdStep(db,queueTelegram,{key:id+':od:decision:'+approval.version,approvalId:id,record,steps:approvalSteps(approval),stage,siteName,sender:profile.actor,bot:leaveBot(),decision});
+          if(state==='PENDING')await queueOdStep(db,queueTelegram,{key:id+':od:decision:'+approval.version,approvalId:id,record,steps:approvalSteps(approval),stage,siteName,sender:profile.actor,bot:odDeliveryBot(cmllHrEnabled(),leaveBot()),decision});
           else{const employee=await employeeActor(db,record.data.employeeId,approval.requested_by);
            const recipients=[...new Set([employee,approval.requested_by].filter(Boolean).filter(notSender(profile.actor)))];
-           await queueTelegram(db,id+':od:decision:'+approval.version,recipients,odMessage(record,state,{siteName,...decision}),leaveBot());}
+           await queueTelegram(db,id+':od:decision:'+approval.version,recipients,odMessage(record,state,{siteName,...decision}),odDeliveryBot(cmllHrEnabled(),leaveBot()));}
         }else if(flow&&(record.kind==='leaveRequests'||flow.hods)){   /* leave route: HOD → Directors (OTP) → Regional HR; only the next step hears of it, then the employee hears the result */
           const siteName=approval.record_snapshot.telegramSiteName||'';
           const account=(await db.query('SELECT telegram_user_id FROM hr_telegram_accounts WHERE actor=$1',[profile.actor])).rows[0];

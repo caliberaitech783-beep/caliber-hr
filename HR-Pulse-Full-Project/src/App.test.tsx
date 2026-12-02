@@ -275,6 +275,11 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   fireEvent.click(screen.getByRole('button',{name:'OD'}));
   expect(screen.getByRole('heading',{name:'OD Approval Flow'})).toBeTruthy();
   expect(await screen.findByRole('button',{name:'Save OD flow'})).toBeTruthy();
+  expect(screen.queryByLabelText(/Gate Security/i)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Gate Pass'}));
+  expect(await screen.findByLabelText(/Gate Security — Pulse usernames/i)).toBeTruthy();
+  expect(screen.getByRole('button',{name:'CMLLHRBOT'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Trial Status bot'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Trial Hierarchy'}));
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   window.location.hash='';
@@ -336,7 +341,7 @@ it('places both settings sections around reports and opens their module chips',a
  expect(await screen.findByRole('heading',{name:'Access permission'})).toBeVisible();
  const sidebar=within(screen.getByRole('navigation'));
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
- expect(names.slice(-5)).toEqual(['Compliance & Statutory','Reports & MIS','Audit Logs','Administration & Settings','Others']);
+ expect(names.slice(-6)).toEqual(['Compliance & Statutory','Reports & MIS','Audit Logs','Other Masters','Administration & Settings','Others']);
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
  expect(await screen.findByRole('button',{name:'Audit register'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(sidebar.getByRole('button',{name:'Others'}));
