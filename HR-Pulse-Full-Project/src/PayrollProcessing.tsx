@@ -4,6 +4,7 @@ import './payroll.css';
 import {api,downloadBlob} from './api';
 import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
 import Payslip,{monthName,type Attendance,type PaidTraining,type PayslipData,type SalaryHeads} from './Payslip';
+import {OT_PAID} from './otSwitch';
 
 type Employee={id:string;code:string;name:string};
 type LoanRecovery={amount:number;lines:{id:string;type:string;purpose:string;amount:number}[]};
@@ -19,11 +20,12 @@ const labels:Record<string,string>={
   leaveEncashment:'Leave encashment',gratuity:'Gratuity',otherDues:'Other dues',recovery:'Recovery',alreadyPaid:'Amount already paid',net:'Settlement balance'
 };
 const workflows=[
+  // OT is not calculated for now (src/otSwitch.ts): no Overtime calculations tab.
   {id:'structure',name:'Salary structure',fields:['basic','hra','fixedAllowance']},
   {id:'days',name:'Monthly payroll processing',fields:['paidDays']},
   {id:'revision',name:'Salary revision',fields:['basic','hra','fixedAllowance']},
   {id:'adjustments',name:'Allowances & deductions',fields:['allowance','deduction']},
-  {id:'overtime',name:'Overtime calculations',fields:['hours','hourlyRate']},
+  ...(OT_PAID?[{id:'overtime',name:'Overtime calculations',fields:['hours','hourlyRate']}]:[]),
   {id:'bonus',name:'Bonus & incentives',fields:['bonus','incentive']},
   {id:'slip',name:'Payslip generation',fields:[]},
   {id:'statutory',name:'PF / ESIC / PT / TDS',fields:['pf','esic','pt','tds']},

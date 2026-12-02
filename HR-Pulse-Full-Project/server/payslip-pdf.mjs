@@ -60,7 +60,7 @@ export function payslipContent(slip){
   cell(4,'PAN / ESIC No.',st.pan,st.esicNo||'ESIC No. not recorded');
   cell(5,'Bank',[st.bank,st.account].filter(Boolean).join(' - '),st.ifsc?'IFSC '+st.ifsc:'');
   y+=72;hline(M,y,CW);y+=10;
-  const chips=[['Month days',slip.days],['Paid days',slip.paidDays],['LOP',Math.max(0,slip.days-slip.paidDays)],['PH / WO',att?att.counts.ph+att.counts.wo:'-'],['OT hours',slip.hours??'-']];
+  const chips=[['Month days',slip.days],['Paid days',slip.paidDays],['LOP',Math.max(0,slip.days-slip.paidDays)],['PH / WO',att?att.counts.ph+att.counts.wo:'-'],...(slip.hours?[['OT hours',slip.hours]]:[])];
   const cw=(CW-4*6)/5;
   chips.forEach(([label,value],i)=>{const x=M+i*(cw+6);box(x,y,cw,30,C.tint);text(x+7,y+10,label,7,{color:C.purple});text(x+7,y+24,String(value),12,{bold:true,color:C.deep});});
   y+=40;

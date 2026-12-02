@@ -4,7 +4,7 @@ import PayrollProcessing,{SendSlips,VerifySlip} from './PayrollProcessing';
 import {api} from './api';
 
 vi.mock('./api',()=>({api:vi.fn(),downloadBlob:vi.fn()}));
-it('opens all nine payroll workflows and saves overtime against the selected employee and period', async()=>{
+it('opens every payroll workflow; OT is not calculated for now, so there is no Overtime tab', async()=>{
   const query=vi.mocked(api);
   query.mockImplementation(async(_grant,path,method)=>{
     if(path==='payroll') return [{id:'e1',name:'Employee One',code:'E01'}];
@@ -14,16 +14,17 @@ it('opens all nine payroll workflows and saves overtime against the selected emp
   });
   render(<PayrollProcessing grant="grant"/>);
   await screen.findByRole('heading',{name:'Salary structure'});
-  for(const name of ['Monthly payroll processing','Salary revision','Allowances & deductions','Bonus & incentives','Payslip generation','PF / ESIC / PT / TDS','Full & final settlement','Overtime calculations']){
+  for(const name of ['Monthly payroll processing','Salary revision','Allowances & deductions','Bonus & incentives','Payslip generation','PF / ESIC / PT / TDS','Full & final settlement']){
     fireEvent.click(screen.getByRole('button',{name}));
     expect(screen.getByRole('heading',{name})).toBeInTheDocument();
   }
-  fireEvent.change(screen.getByLabelText('Overtime hours'),{target:{value:'2.5'}});
-  fireEvent.change(screen.getByLabelText('Overtime rate per hour (₹)'),{target:{value:'150'}});
-  fireEvent.click(screen.getByRole('button',{name:'Save overtime calculations'}));
-  await waitFor(()=>expect(query).toHaveBeenCalledWith('grant',expect.stringContaining('employee=e1&month='),'POST',{
-    action:'overtime',structureMonth:'2020-01',version:4,hours:2.5,hourlyRate:150
-  }));
+  expect(screen.queryByRole('button',{name:'Overtime calculations'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Allowances & deductions'}));
+  fireEvent.change(screen.getByLabelText('Additional allowance (₹)'),{target:{value:'250'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save allowances & deductions'}));
+  await waitFor(()=>expect(query).toHaveBeenCalledWith('grant',expect.stringContaining('employee=e1&month='),'POST',expect.objectContaining({
+    action:'adjustments',structureMonth:'2020-01',version:4,allowance:250
+  })));
   await screen.findByText('Saved.');
 });
 

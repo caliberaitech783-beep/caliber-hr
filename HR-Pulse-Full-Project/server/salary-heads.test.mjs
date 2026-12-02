@@ -201,7 +201,7 @@ test('payroll: heads replace the structure; per day × paid days, per month by p
     {code: 'UNIFORM', name: 'Uniform', type: 'Deduction', per: 'day', value: 2.5},
   ]};
   const s = calculatePayroll({basic: 20000, hra: 5000, fixedAllowance: 1000}, {paidDays: 26}, '2026-11', 0, 0, null, heads);
-  assert.deepEqual(s.earnings, {basic: 36634, head_FOODALLOWANCE: 3900, head_HRA: 2600, allowance: 0, overtime: 0, bonus: 0, incentive: 0});
+  assert.deepEqual(s.earnings, {basic: 36634, head_FOODALLOWANCE: 3900, head_HRA: 2600, allowance: 0, bonus: 0, incentive: 0});
   assert.equal(s.deductions.head_CANTEEN, 200);
   assert.equal(s.deductions.head_UNIFORM, 65);
   assert.equal(s.gross, 43134);
