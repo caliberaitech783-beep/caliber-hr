@@ -33,7 +33,7 @@ test('MP, HD, DO or HM with a manual P can be edited to P*; nothing else', () =>
 
 test('final code: leave, OD and holiday fill a day biometric does not show as worked', () => {
   assert.deepEqual([['A', 'PL'], ['A', 'H'], ['MP', 'OD'], ['P', 'H'], ['P*', 'PL'], ['A', ''], ['A', 'L']].map(([c, k]) => finalCode(c, k)), ['PL', 'PH', 'OD', 'P', 'P*', 'A', 'L']);
-  assert.deepEqual(['P', 'P*', 'HD', 'MP', 'A', 'DO', 'HM', 'L', 'OD', 'PH', 'WO', ''].map(finalReportCode), ['P', 'P', 'HD', 'A', 'A', 'A', 'A', 'L', 'OD', 'PH', 'WO', '']);
+  assert.deepEqual(['P', 'P*', 'HD', 'MP', 'A', 'DO', 'HM', 'L', 'OD', 'PH', 'WO', ''].map(finalReportCode), ['P', 'P*', 'HD', 'A', 'A', 'A', 'A', 'L', 'OD', 'PH', 'WO', '']);
   assert.deepEqual(finalTotals(['P', 'P*', 'HD', 'MP', 'A', 'PL', 'L', 'OD', 'PH', 'DO', 'HM', '']), {present: 2.5, leave: 1, unpaidLeave: 1, od: 1, vtc: 0, ph: 1, wo: 0, absent: 4.5, check: 0});
   // VTC training (an approved OD request of duty type VTC training): its own mark, never counted as OD (owner, 1 Dec 2026).
   assert.deepEqual([finalCode('A', 'VTC'), finalCode('P', 'VTC'), finalReportCode('VTC')], ['VTC', 'P', 'VTC']);

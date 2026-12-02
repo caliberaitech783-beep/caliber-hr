@@ -81,15 +81,16 @@ const CALENDAR = {PL: 'PL', L: 'L', CO: 'CO', C: 'C', HC: 'HC', OD: 'OD', VTC: '
 // A half day worked on a half day C-off is a full day present.
 export const finalCode = (code, calendar) => calendar === 'HC' && code === 'HD' ? 'P' : ['P', 'P*', 'HD'].includes(code) ? code : CALENDAR[calendar] || code;
 
-/** Final Report keeps the source status in bio_status/manual_mark/remark, but its attendance
- *  column has only P, HD and A. Approved calendar marks stay distinct for payroll. */
-export const finalReportCode = code => code === 'P*' ? 'P' : ['MP', 'DO', 'HM'].includes(code) ? 'A' : code;
+/** Final Report keeps the rectified P* audit marker and the source status in bio_status/manual_mark/remark.
+ *  Approved calendar marks stay distinct for payroll. */
+/** Keep P* visible after locking so the Final Report retains the rectification audit marker. */
+export const finalReportCode = code => ['MP', 'DO', 'HM'].includes(code) ? 'A' : code;
 
 export function finalTotals(codes) {
   const t = {present: 0, leave: 0, unpaidLeave: 0, od: 0, vtc: 0, ph: 0, wo: 0, absent: 0, check: 0};
   for (const source of codes) {
     const c = finalReportCode(source);
-    if (c === 'P') t.present++;
+    if (c === 'P' || c === 'P*') t.present++;
     else if (c === 'HD') { t.present += 0.5; t.absent += 0.5; }
     // C-off taken (comp-off.mjs): counted as present, as the owner asked; HC is half a day C-off, half not worked.
     else if (c === 'C') t.present++;
