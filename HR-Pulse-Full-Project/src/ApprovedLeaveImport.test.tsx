@@ -10,13 +10,16 @@ const sheet=vi.fn();
 vi.mock('./leaveExcel',async original=>({...(await original<typeof import('./leaveExcel')>()),readLeaveSheet:(...args:unknown[])=>sheet(...args)}));
 
 describe('reading a leave sheet',()=>{
-  it("reads the site's leave sheet (Majri OB Nov-26) by its headings and ignores the other columns",()=>{
+  it("reads a site's leave sheet by its headings and retains every supplied Excel field",()=>{
     const lines=leaveSheetLines([
       ['SL. No','FORM A NO','EMPLOYEE ID','D.O.J','EMPLOYEE\'S NAME','FATHER\'S NAME','DESIGNATION','DEPARTMENT','Leave From Date',' to Date','Approved Leave'],
       [1,6,'CMPL1203','2023-12-19','BINOD KUMAR PANDEY','BHULAN PANDEY','TIME KEEPER','MANWAY','2026-11-02','2026-11-11',10],
       ['','','','','','','','','','',''],
     ]);
-    expect(lines).toEqual([{line:2,employeeId:'CMPL1203',employeeName:'BINOD KUMAR PANDEY',site:'',fromDate:'2026-11-02',toDate:'2026-11-11',days:'10',reason:'',department:'MANWAY',designation:'TIME KEEPER'}]);
+    expect(lines).toEqual([{line:2,employeeId:'CMPL1203',employeeName:'BINOD KUMAR PANDEY',company:'',site:'',leaveType:'',period:'',fromDate:'2026-11-02',toDate:'2026-11-11',days:'10',halfDay:'',reason:'',chargeHandedOverTo:'',department:'MANWAY',designation:'TIME KEEPER',fields:{
+      'SL. No':'1','FORM A NO':'6','EMPLOYEE ID':'CMPL1203','D.O.J':'2023-12-19',"EMPLOYEE'S NAME":'BINOD KUMAR PANDEY',"FATHER'S NAME":'BHULAN PANDEY',
+      DESIGNATION:'TIME KEEPER',DEPARTMENT:'MANWAY','Leave From Date':'2026-11-02','to Date':'2026-11-11','Approved Leave':'10',
+    }}]);
     expect(()=>leaveSheetLines([['Name','From date']])).toThrow(/no Employee ID heading/);
     expect(()=>leaveSheetLines([['Employee ID','Name']])).toThrow(/no Leave From Date heading/);
     expect(leaveSheetLines([LEAVE_TEMPLATE_HEADINGS])).toEqual([]);

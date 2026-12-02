@@ -59,6 +59,27 @@ it('refuses leave bulk deletion until a Site / Office is selected',async()=>{
  expect(await screen.findByRole('alert')).toHaveTextContent('Select Site / Office before deleting leave records.');
 });
 
+it('uses only the locked approved importer for leave Excel files at every site',async()=>{
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50}));
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Import Excel'}));
+ expect(await screen.findByRole('heading',{name:'Import locked approved leave — all sites'})).toBeTruthy();
+ expect(screen.queryByRole('heading',{name:'Bulk import'})).toBeNull();
+ expect(screen.getByText(/Missing optional fields are left blank and are never requested after import/)).toBeTruthy();
+});
+
+it('shows a locked imported leave using only the fields supplied by Excel',async()=>{
+ const row={id:'33333333-3333-4333-8333-333333333333',version:1,code:'LR-LOCKED',name:'Approved leave (Excel import)',status:'APPROVED',updated_at:'2026-12-03T00:00:00Z',data:{lockedImport:'Yes',employeeId:'employee-1',importedExcelFields:{'Employee ID':'CMPL1203','Extra column':'kept'}}};
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/lookups')?[]:{rows:[row],total:1,page:1,pageSize:50}));
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[{key:'name',label:'Reason',type:'text',required:true}],canWrite:true}} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'View'}));
+ expect(await screen.findByText('Imported Excel fields (locked)')).toBeTruthy();
+ expect(screen.getByLabelText('Extra column')).toHaveValue('kept');
+ expect(screen.queryByLabelText('Reason')).toBeNull();
+ expect(screen.queryByText('This request will go to:')).toBeNull();
+ expect(screen.queryByRole('button',{name:'Submit for approval'})).toBeNull();
+});
+
 /* Owner, 20 Nov 2026: Employee → HOD → Directors (OTP) → Regional HR (final). */
 const steps=[{stage:1,label:'HOD (concerned) — any one',approvers:['ops.hod']},{stage:2,label:'Directors — approve by OTP, any one',approvers:['mohitchadda','manishchadda'],otp:true},{stage:3,label:'Regional HR — final approval, any one',approvers:['vinodpinjarkar']}];
 const leave={id:'11111111-1111-4111-8111-111111111111',kind:'leaveRequests',code:'LR-1',name:'Family function',state:'PENDING',stage:1,approvers:['ops.hod','mohitchadda','manishchadda','vinodpinjarkar'],approval_steps:steps,telegram_flow:true,requested_by:'ravi.k',version:4,history:[],data:{employeeName:'Ravi Kumar'}};

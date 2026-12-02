@@ -27,7 +27,9 @@ const dayCount = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.
 export function readLeaveLine(line) {
   const fromDate = odDate(line.fromDate), toDate = odDate(line.toDate || line.fromDate);
   const wanted = {employeeCode: text(line.employeeId), employeeName: text(line.employeeName), site: text(line.site), fromDate, toDate,
-    days: text(line.days), reason: text(line.reason).replace(/\s+/g, ' ').slice(0, 300), department: text(line.department), designation: text(line.designation)};
+    days: text(line.days), reason: text(line.reason).replace(/\s+/g, ' ').slice(0, 300), department: text(line.department), designation: text(line.designation),
+    company:text(line.company),leaveType:text(line.leaveType),period:text(line.period),halfDay:text(line.halfDay),chargeHandedOverTo:text(line.chargeHandedOverTo).slice(0,300),
+    excelFields:Object.fromEntries(Object.entries(line.fields&&typeof line.fields==='object'?line.fields:{}).slice(0,100).map(([key,value])=>[text(key).slice(0,120),text(value).slice(0,500)]).filter(([key,value])=>key&&value))};
   if (!wanted.employeeCode) return {wanted, reason: 'No Employee ID'};
   if (typedIdProblem(wanted.employeeCode) || !employeeNumber(wanted.employeeCode)) return {wanted, reason: `Employee ID ${wanted.employeeCode} is not a number`};
   if (!fromDate) return {wanted, reason: text(line.fromDate) ? `From date "${text(line.fromDate)}" is not a date` : 'No From date'};
@@ -71,7 +73,11 @@ export async function placeLeaveLines(db, service, profile, scope, lines) {
       employeeId: id, employeeName: preview.employee.name, empCode: item.person.code, companyId: preview.employee.companyId || '', siteId: preview.employee.siteId,
       department: preview.employee.department || item.wanted.department, designation: preview.employee.designation || item.wanted.designation,
       fromDate: item.wanted.fromDate, toDate: item.wanted.toDate, days: item.wanted.count, halfDay: 'No',
-      name: item.wanted.reason || 'Approved leave (Excel import)', leaveTypeId: '', policyId: '', periodId: '', paidAsWorking: 'Yes',
+      name: item.wanted.reason || 'Approved leave (Excel import)', chargeHandedOverTo:item.wanted.chargeHandedOverTo,
+      leaveTypeId: '', policyId: '', periodId: '', paidAsWorking: 'Yes',lockedImport:'Yes',
+      ...(item.wanted.company?{importedCompany:item.wanted.company}:{}),...(item.wanted.leaveType?{importedLeaveType:item.wanted.leaveType}:{}),
+      ...(item.wanted.period?{importedPeriod:item.wanted.period}:{}),...(item.wanted.halfDay?{importedHalfDay:item.wanted.halfDay}:{}),
+      ...(Object.keys(item.wanted.excelFields).length?{importedExcelFields:item.wanted.excelFields}:{}),
     };
     item.show = {siteName: site?.name || ''};
     taken.push({id, line: item.line, ...dates});

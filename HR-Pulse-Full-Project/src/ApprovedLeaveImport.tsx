@@ -43,8 +43,8 @@ export default function ApprovedLeaveImport({grant,notice,done}:{grant:string;no
     await done();
   }
 
-  return <div className="import-box"><h3>Import approved leave</h3>
-    <p>For a site's approved leave sheet: one line per leave with Employee ID (CMPL, CMLL or the number alone), Leave From Date and To Date; Approved Leave (days) is checked against the dates; Site when the ID is at two sites. Name, company, department, designation and site are taken from Employee Master. Each line is saved as <strong>approved leave, every day paid as a working day</strong> (no approval route, no leave balance used), and shows in the Final Attendance Roster, the Final Report and salary. A day already locked in the Final Report keeps what was locked. Up to 500 lines.</p>
+  return <div className="import-box"><h3>Import locked approved leave — all sites</h3>
+    <p>Upload any site's approved leave sheet. Employee ID and Leave From Date are the only required headings; every supplied Excel field is retained with the locked record. Missing optional fields are left blank and are never requested after import. Employee, company and site are safely resolved from Employee Master. Each line is saved directly as <strong>approved, read-only leave paid as a working day</strong> (no approval form, no leave balance used). Invalid employee IDs, dates, duplicates and overlaps are still held before anything is saved. Up to 500 lines.</p>
     <button type="button" onClick={()=>void downloadExcel('approved-leave-template.xlsx',LEAVE_TEMPLATE_HEADINGS,[])}><Download/>Download template</button>
     <label className="file-label">{busy?'Checking…':'Choose Excel'}<input type="file" aria-label="Choose approved leave Excel" accept={excelAccept} disabled={busy} onChange={event=>{const chosen=event.target.files?.[0];event.target.value='';if(chosen)void choose(chosen);}}/></label>
     {error&&<p className="error" role="alert">{error}</p>}
