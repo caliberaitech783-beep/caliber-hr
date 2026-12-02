@@ -55,14 +55,37 @@ export function accommodationValue(value) {
 export const accommodationLabel = value => ({Camp: 'Camp', NonCamp: 'Non-Camp'})[accommodationValue(value) || ''] || '';
 /**
  * The Mess Master's name of a site as HR Pulse names it (src/SalaryFields MESS_SITE_FOR, Employee Master's site names).
- * Jayant OB is one register site for two master sites (East / West), both mess-plan sites: it has no single name here.
+ * Jayant OB is one register site for two master sites (East / West), both mess-plan sites: it is read as East.
  */
 const MESS_SITE_FOR = {
   'Sasti OB': 'Sasti OB', 'Dhoptala OB': 'Dhoptala OB', 'Dhoptala OB 2nd': 'Dhoptala OB', 'Majri OB': 'Majri OB',
   'Gauri Pauni OB': 'Gouri Pauni OB', 'Gauri Pauni OB 2nd': 'Gouri Pauni OB', 'Jayant OB East': 'Jayant OB East', 'Jayant OB West': 'Jayant OB West',
   'Dudhichua OB East': 'Dhudhichua OB East', 'Dudhichua OB West': 'Dhudhichua OB West',
+  // Employee Master has one Jayant OB for the master's East and West, both mess-plan sites with the same plans.
+  'Jayant OB': 'Jayant OB East',
 };
 export const messSiteName = site => MESS_SITE_FOR[text(site)] || text(site);
+const plansOf = master => (master && Array.isArray(master.sites) && Array.isArray(master.plans) ? master : STARTING_MESS_MASTER).plans;
+const squeeze = value => text(value).toUpperCase().replace(/[^A-Z0-9]/g, '');
+/**
+ * Mess Plan of an Employee Master line (owner, 2 Dec 2026: "add mess plan column in employee master"), stored as the
+ * joining form stores 'Mess Plan': the plan's code on the Mess Master (D113, D150, M500, NO…). Read from the code or the
+ * plan's words ("₹113 per day"). '' for blank, null for a plan the master does not hold.
+ */
+export function messPlanValue(value, master = null) {
+  const key = squeeze(value);
+  if (!key) return '';
+  const plans = plansOf(master);
+  const plan = plans.find(p => squeeze(p.id) === key) || plans.find(p => squeeze(p.label) === key);
+  return plan ? text(plan.id) : null;
+}
+/** How a stored plan is shown: "D113 · ₹113 per day", the code alone when the master no longer holds it, or blank. */
+export function messPlanLabel(value, master = null) {
+  const id = text(value);
+  if (!id) return '';
+  const plan = plansOf(master).find(p => text(p.id) === id);
+  return plan ? `${plan.id} · ${plan.label}` : id;
+}
 const unit = (t, r) => t === 'none' || !(Number(r) > 0) ? {messUnit: 'none', messAmount: 0} : {messUnit: t === 'month' ? 'month' : 'day', messAmount: Number(r)};
 
 /**

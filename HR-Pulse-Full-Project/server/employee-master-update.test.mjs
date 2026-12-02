@@ -138,3 +138,16 @@ test('Camp / Non-Camp is read from the sheet and stored as Camp or NonCamp', () 
   assert.deepEqual(bad.changes,[]);
   assert.match(bad.ignored[0],/Camp \/ Non-Camp "Hostel"/);
 });
+
+// Owner, 2 Dec 2026: "add mess plan column in employee master".
+test('Mess Plan is read from the sheet as a plan code of the Mess Master', () => {
+  const {entries} = readEmployeeMasterUpdateSheets([{name:'Jayant',rows:[['EMPLOYEE ID','NAME','MESS PLAN'],['CMLL101','RAM KUMAR','d150']]}]);
+  assert.equal(entries[0].values.messPlan,'d150');
+  assert.deepEqual(lineChanges({messPlan:''},{messPlan:'d150'},hours).changes.map(change=>[change.field,change.to]),[['messPlan','D150']]);
+  assert.deepEqual(lineChanges({messPlan:'D150'},{messPlan:'₹150 per day'},hours).changes,[]);
+  const saved = {sites:[],plans:[{id:'P1',t:'day',r:90,label:'₹90 per day'}]};
+  assert.deepEqual(lineChanges({},{messPlan:'p1'},hours,saved).changes.map(change=>change.to),['P1'],'the saved master names the plans');
+  const bad = lineChanges({messPlan:'D113'},{messPlan:'Lunch'},hours);
+  assert.deepEqual(bad.changes,[]);
+  assert.match(bad.ignored[0],/Mess Plan "Lunch" is not a plan/);
+});

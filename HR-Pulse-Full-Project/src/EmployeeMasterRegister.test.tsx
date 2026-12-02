@@ -295,3 +295,27 @@ it('shows Camp / Non-Camp as a column and edits it from a choice',async()=>{
   expect(await screen.findByRole('columnheader',{name:'CAMP / NON-CAMP'})).toBeVisible();
   expect(screen.getByText('Non-Camp')).toBeVisible();
 });
+
+// Owner, 2 Dec 2026: "add mess plan column in employee master" (Jayant, Dudhichua).
+it('shows Mess Plan as a column and edits it from the Mess Master plans',async()=>{
+  let saved:unknown;
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (options?.method==='PATCH') { saved = JSON.parse(String(options.body)); return Response.json({saved:true}); }
+    const sites = [{code:'NCL-JAYANT',label:'Jayant OB'}];
+    if (url.endsWith('?edit=1')) return Response.json({name:'Shyam Lal',version:5,siteCode:'NCL-JAYANT',sites,fields:{employeeId:'CMPL9001',messPlan:'D113'},sourceColumns:[],sourceValues:{}});
+    return Response.json({rows:[{id:'employee-1',name:'Shyam Lal',employeeId:'CMPL9001',site:'Jayant OB',messPlan:'D113 · ₹113 per day'}],total:1,pageSize:50,sites,canImport:false});
+  }));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Shyam Lal'}));
+  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
+  const plan = await within(dialog).findByLabelText('Mess Plan (Jayant, Dudhichua)');
+  expect(plan).toHaveValue('D113');
+  expect(within(plan).getByRole('option',{name:'M500 · ₹500 per month (fixed)'})).toBeInTheDocument();
+  fireEvent.change(plan,{target:{value:'M500'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
+  expect(await screen.findByText('Employee details saved.')).toBeVisible();
+  expect(saved).toMatchObject({version:5,changes:{messPlan:'M500'}});
+  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Salary Details/}));
+  expect(await screen.findByRole('columnheader',{name:'MESS PLAN'})).toBeVisible();
+  expect(screen.getByText('D113 · ₹113 per day')).toBeVisible();
+});

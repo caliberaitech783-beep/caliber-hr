@@ -209,6 +209,10 @@ test('editing a register entry preserves site scope and rejects stale saves',asy
   await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{accommodation:'Hostel'}}),{status:400,message:/Non-Camp must be/});
   assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{accommodation:'Non-Camp'}}),{saved:true});
   assert.equal(writes[1][1],'{"accommodation":"NonCamp"}');
+  // Mess Plan (owner, 2 Dec 2026): a plan code of the Mess Master, read from the code or its words.
+  await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{messPlan:'D999'}}),{status:400,message:/Mess Plan must be/});
+  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{messPlan:'₹500 per month (fixed)'}}),{saved:true});
+  assert.equal(writes[2][1],'{"messPlan":"M500"}');
 });
 
 test('Edit returns every source column with its current override while preserving the imported value',async()=>{

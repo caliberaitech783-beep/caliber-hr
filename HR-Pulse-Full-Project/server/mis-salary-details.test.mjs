@@ -166,3 +166,25 @@ test('Employee Master Camp / Non-Camp gives the mess of a person with no joining
  assert.equal(by['8818'].messUnit,undefined,'a joining record decides, and it names no Camp / Non-Camp');
  assert.equal(withMess,3);
 });
+
+// Owner, 2 Dec 2026: "add mess plan column in employee master". A mess-plan site (Jayant, Dudhichua) takes the line's plan.
+test('Employee Master Mess Plan gives the mess at a mess-plan site',()=>{
+ const register=[
+  {employee_id:'CMPL9001',category:'SKILLED',site_name:'Jayant OB',mess_plan:'M500'},
+  {employee_id:'CMPL9002',category:'SKILLED',site_name:'Dudhichua OB East',mess_plan:'D113'},
+  {employee_id:'CMPL9003',category:'SKILLED',site_name:'Dudhichua OB West',mess_plan:'NO'},
+  {employee_id:'CMPL9004',category:'SKILLED',site_name:'Jayant OB',accommodation:'Camp'},
+  {employee_id:'CMPL9005',category:'SKILLED',site_name:'Majri OB',mess_plan:'D150',accommodation:'Camp'},
+  {employee_id:'CMPL9006',category:'SKILLED',site_name:'Jayant OB',mess_plan:'D113'},
+  {employee_id:'CMLL9006',category:'SKILLED',site_name:'Jayant OB',mess_plan:'D150'},
+  {employee_id:'CMPL9007',category:'SKILLED',site_name:'Jayant OB',mess_plan:'D999'},
+ ];
+ const by=Object.fromEntries(salaryDetails(register,[]).people.map(p=>[p.number,p]));
+ assert.deepEqual([by['9001'].messUnit,by['9001'].messAmount],['month',500]);
+ assert.deepEqual([by['9002'].messUnit,by['9002'].messAmount],['day',113]);
+ assert.deepEqual([by['9003'].messUnit,by['9003'].messAmount],['none',0]);
+ assert.equal(by['9004'].messUnit,undefined,'Camp alone at a mess-plan site: no plan, no mess');
+ assert.deepEqual([by['9005'].messUnit,by['9005'].messAmount],['day',205],'a plan at a site with rules is not used: Camp decides');
+ assert.equal(by['9006'].messUnit,undefined,'two lines with different plans: no mess');
+ assert.equal(by['9007'].messUnit,undefined,'a plan the master does not hold: no mess');
+});
