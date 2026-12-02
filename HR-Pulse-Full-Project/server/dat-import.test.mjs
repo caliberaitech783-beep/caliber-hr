@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {canonicalDatBiometricId,cleanPunch,createDatImport,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
+import {canonicalDatBiometricId,cleanPunch,createDatImport,datReadWindows,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
 import './dat-rectification.test.mjs'; // run here: the API deploy names its test files
 import './dat-otp-routes.test.mjs'; // Approval Master › Rectification OTP
 import './attendance-rating.test.mjs'; // the employee attendance card's rating
@@ -66,8 +66,10 @@ function fakePool() {
     if (/FROM hr_dat_final\s+WHERE site_id=\$1 AND day BETWEEN \$2::date AND \$3::date AND employee_code=\$4/.test(sql))
       return {rows: final.filter(r => r.site_id === params[0] && r.day >= params[1] && r.day <= params[2] && r.employee_code === params[3])};
     if (/FROM hr_dat_punches WHERE device_serial=ANY/.test(sql)) {
-      const lo = new Date(Date.parse(params[1]) - 86_400_000).toISOString().slice(0, 10), hi = new Date(Date.parse(params[2]) + 86_400_000).toISOString().slice(0, 10);
-      return {rows: [...punches.values()].filter(p => params[0].includes(p.key) && p.at.slice(0, 10) >= lo && p.at.slice(0, 10) <= hi && (!params[3] || params[3].includes(p.id)))
+      const personRead = Boolean(params[3]);
+      const lo = personRead ? new Date(Date.parse(params[1]) - 86_400_000).toISOString().slice(0, 10) : params[1];
+      const hi = personRead ? new Date(Date.parse(params[2]) + 86_400_000).toISOString().slice(0, 10) : params[2];
+      return {rows: [...punches.values()].filter(p => params[0].includes(p.key) && p.at.slice(0, 10) >= lo && (personRead ? p.at.slice(0, 10) <= hi : p.at.slice(0, 10) < hi) && (!params[3] || params[3].includes(p.id)))
         .sort((a, b) => a.id.localeCompare(b.id) || a.at.localeCompare(b.at)).map(p => ({device_serial: p.key, biometric_id: p.id, at: p.at, punch_type: p.type}))};
     }
     if (/FROM hr_manual_biometric_days WHERE site=\$1 AND day BETWEEN/.test(sql)) return {rows: [...locks.values()].filter(row => row.site === params[0] && row.day >= params[1] && row.day <= params[2])};
@@ -97,6 +99,13 @@ test('machine no. and punches are checked again on the server', () => {
   assert.throws(() => cleanPunch(punch("1'; DROP", '2026-11-02 07:58:12'), 0), /machine user ID/);
   for (const key of ['2', '3', '', '1234']) assert.throws(() => cleanPunch({...punch('1', '2026-11-02 07:58:12'), punchType: key}, 0), /key must be 0 or 4 \(In\), 1 or 5 \(Out\)|In\/Out/);
   assert.equal(cleanPunch(punch('1', '2026-11-02 07:58:12', '5'), 0).punchType, '5');
+});
+
+test('a month of DAT punches is read in bounded windows below the database statement limit', () => {
+  const windows = datReadWindows('2026-11-01', '2026-11-30');
+  assert.deepEqual(windows[0], {from: '2026-10-31', toExclusive: '2026-11-07'});
+  assert.equal(windows.at(-1).toExclusive, '2026-12-02');
+  assert.equal(windows.every(window => (Date.parse(window.toExclusive) - Date.parse(window.from)) / 86_400_000 <= 7), true);
 });
 
 test('the same biometric employee ID has one reporting key at every site', () => {

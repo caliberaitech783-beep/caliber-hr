@@ -30,7 +30,7 @@ import {trialSite} from './trial-access.mjs';
 import {RECTIFICATION_OTP_DIRECTORS} from './site-staff-routing.mjs';
 import {DUTIES_A_MONTH, MARKS, PUNCH_MARKS_OFF, RATING_START, overallScore, rateMonth, ratingMonths} from './attendance-rating.mjs';
 
-export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31;
+export const MAX_DAT_ROWS = 2000, MAX_DAT_IDS = 5000, MAX_DAT_DAYS = 31, DAT_READ_DAYS = 7;
 export const DAT_PUNCHES = 'hr_dat_punches';
 /** NCL's .DAT files (Jayant, Dudhichua) identify a person by A-Form No.; WCL's by the Employee ID number. */
 export const usesAForm = siteName => /^(?:jayant|dudhichua)\b/i.test(String(siteName || '').trim());
@@ -43,6 +43,15 @@ export const canonicalDatBiometricId = (value, aForm = false) => {
   return employeeNumber(raw) || raw.toUpperCase();
 };
 const dayAfter = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+/** Keep every punch query below the database's five-second statement limit on large sites such as Jayant. */
+export function datReadWindows(from, to, days = DAT_READ_DAYS) {
+  const end = dayAfter(to, 2), windows = [];
+  for (let start = dayAfter(from, -1); start < end;) {
+    const next = dayAfter(start, days), toExclusive = next < end ? next : end;
+    windows.push({from: start, toExclusive}); start = toExclusive;
+  }
+  return windows;
+}
 
 /** Who each machine user ID is in Employee Master, with the WORKING HOURS column as written (Rule 7: nothing inferred).
     matches: 0 not found, 1 found, 2+ on more than one line (shown as unknown: the system does not choose). */
@@ -435,8 +444,13 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
        FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 AND biometric_id=ANY($4::text[])
        ORDER BY biometric_id,punched_at`, [keys, from, to, own])).rows;
   } else if (!only) {
-    punches = keys.length ? (await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
-       FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 ORDER BY biometric_id,punched_at`, [keys, from, to])).rows : [];
+    // A whole month of Jayant can contain many thousands of rows. One large ordered statement exceeded PostgreSQL's
+    // five-second statement limit and became the generic HTTP 500 shown to every user. Read bounded date windows and
+    // restore the exact same global order in memory; attendance calculation and returned data remain unchanged.
+    if (keys.length) for (const window of datReadWindows(from, to)) punches.push(...(await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
+       FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date AND punched_at<$3::date
+       ORDER BY biometric_id,punched_at`, [keys, window.from, window.toExclusive])).rows);
+    punches.sort((a, b) => String(a.biometric_id).localeCompare(String(b.biometric_id), undefined, {numeric: true}) || String(a.at).localeCompare(String(b.at)));
     for (const p of punches) { const set = machineDays.get(p.device_serial) || new Set(); set.add(p.at.slice(0, 10)); machineDays.set(p.device_serial, set); }
   }
   const byId = new Map();

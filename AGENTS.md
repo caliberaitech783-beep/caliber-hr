@@ -310,6 +310,7 @@ Set by the owner on 28 November 2026 (plan "Accurate Attendance from Biometric D
   - Usual In hours: every hour at which at least two real In → Out duties began in the last 30 days (day and night turns have two); with none, the most common In hour as before.
   - A wrong-key pair needs at least an hour between the punches, and never takes an In that begins its own In → Out duty. In, a stray In, then an Out at most 16 h after the first In is one duty from the first In (noted as a wrong key).
   - Manual Biometric punches are read to the second and in order, so "the last press counts" is the same in every read and one punch is never used by two days.
+  - Owner, 2 Dec 2026: a full-site DAT register reads punches in bounded seven-day statements, then restores the same biometric-ID / punch-time order in memory (`datReadWindows` in `server/dat-import.mjs`). A single ordered month query at Jayant exceeded PostgreSQL's five-second statement limit and made Other Staff show the generic request error. Keep the bounded reads; they change neither attendance rules nor returned rows.
 - `pairByKey`, `usualInHours` and the `ruled` branch of `buildRegister` in `HR-Pulse-Full-Project/server/attendance-register.mjs`, `workingHoursStatus` / `workingHoursRuleSite` / `isDriverOrOperator` in `server/attendance-policy.mjs`; `server/attendance-register.test.mjs` checks them with Gauri Pauni and Majri OC punches.
 
 # Biometric Exception Master
