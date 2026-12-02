@@ -179,7 +179,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  /* Owner, 30 Nov 2026: Final Attendance Roster and Salary Processing moved from MIS to HR. They run in Pulse-II.
     Owner, 1 Dec 2026: shown on the same page (a frame in the workspace); the click never opens a new tab. */
  const opened=vi.spyOn(window,'open').mockReturnValue(null);
- for(const [name,slug] of [['Final Attendance Roster','final-attendance-roster'],['Other Income & Deductions','salary-adjustments'],['Salary Processing','salary-processing']]){
+ for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard'],['Final Attendance Roster','final-attendance-roster'],['Other Income & Deductions','salary-adjustments'],['Salary Processing','salary-processing']]){
   fireEvent.click(within(sidebar).getByRole('button',{name}));
   expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
   expect(screen.getByTitle(name)).toHaveAttribute('src',`https://pulse-ll.cmll.in/?page=${slug}`);
