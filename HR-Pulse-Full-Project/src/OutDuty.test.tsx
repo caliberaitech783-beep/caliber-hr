@@ -1,7 +1,7 @@
 import {it,expect,vi} from 'vitest';
 import {render,screen,fireEvent} from '@testing-library/react';
 import {LeaveRequests} from './LeaveMaster';
-vi.mock('./Modules',()=>({Records:({kind}:{kind:string})=><div>{kind}</div>,Approvals:()=>null}));
+vi.mock('./Modules',()=>({Records:({kind,filters}:{kind:string;filters?:{key:string;label:string;reference?:string}[]})=><div>{kind}{filters?.map(filter=><span key={filter.key} data-reference={filter.reference}>{filter.label}</span>)}</div>,Approvals:()=>null}));
 it('shows OD beside leave for users without approval permission and switches records',()=>{
  const module={title:'Form',menu:'Employee Master',fields:[],canWrite:true};
  render(<LeaveRequests grant="test" module={module} odModule={module} actor="hr" canApprove={false} notice={()=>{}}/>);
@@ -21,4 +21,9 @@ it('holds the VTC Module as a tab of Leave / OD / Gatepass / VTC, only where ask
  unmount();
  render(<LeaveRequests grant="test" module={module} odModule={module} actor="hr" canApprove={false} notice={()=>{}}/>);
  expect(screen.queryByRole('button',{name:'VTC Module'})).toBeNull();
+});
+it('offers the site-scoped Site / Office lookup on leave requests',()=>{
+ const module={title:'Form',menu:'Employee Master',fields:[],canWrite:true};
+ render(<LeaveRequests grant="test" module={module} actor="hr" canApprove={false} notice={()=>{}}/>);
+ expect(screen.getByText('Site / Office')).toHaveAttribute('data-reference','sites');
 });
