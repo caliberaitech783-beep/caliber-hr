@@ -1,0 +1,16 @@
+/* Salary Head Master (SalaryHeadMaster.tsx). */
+.salary-head-master .module-tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px}
+.salary-head-grid td.num,.salary-head-grid tfoot td{text-align:right;font-variant-numeric:tabular-nums}
+.salary-head-grid tfoot td{font-weight:700}
+.salary-head-grid tfoot td:first-child{text-align:left}
+.salary-head-grid input{min-width:160px}
+.salary-head-grid small.error{display:block;margin:2px 0 0}
+.salary-head-master tr.salary-head-off td{color:#8a7d94;text-decoration:line-through}
+.salary-head-master tr.salary-head-off td:last-child,.salary-head-master tr.salary-head-off td:nth-last-child(2){text-decoration:none}
+.salary-head-import{display:inline-flex;flex-wrap:wrap;gap:8px;margin-left:12px;vertical-align:middle}
+.salary-head-import svg{width:15px;height:15px;vertical-align:-3px}
+.salary-head-file{display:inline-flex;align-items:center;gap:6px;cursor:pointer;border:1px solid #c9b8d6;border-radius:6px;padding:6px 10px;font-weight:600}
+.salary-head-file input{display:none}
+.salary-head-people{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px}
+.salary-head-people button{width:100%;text-align:left}
+.salary-head-people button[aria-pressed="true"]{outline:2px solid #7a2a8c}

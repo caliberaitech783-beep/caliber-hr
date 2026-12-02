@@ -14,6 +14,10 @@
 //    joining record's own: a person with no Camp / Non-Camp or mess plan saved gets no mess ("Send no mess").
 //    A person with no joining record (most drivers) takes it from Employee Master's Camp / Non-Camp and Mess Plan columns
 //    (owner, 2 Dec 2026), the line's site and the scheme sent; nothing when the number's lines differ in any of them.
+//  - the salary heads (salaryHeads [{code,name,type,per,value}], salaryHeadsRule) of an HPC person with a skill category,
+//    from the Salary Head Master (salary-heads.mjs; owner, 2 Dec 2026): their site's set for the category on today's date,
+//    with their own entry over it. The site is the joined employee's, else the one site of the number's Employee Master
+//    lines; nothing when the lines are at two sites, no entry applies, or a formula does not work.
 // A number two Employee Master lines hold with different bank details is left out of the bank (counted in `ambiguous`):
 // Pulse-II would otherwise pay one person into another's account. Values that are not valid are left blank.
 import {keyMatches} from './attendance.mjs';
@@ -22,6 +26,7 @@ import {isEmployeeEntry} from './employee-master-register.mjs';
 import {categorySkill,skillCode,salarySchemeCode,salaryAmount} from './salary-classification.mjs';
 import {messFor,accommodationValue,messSiteName,messPlanValue} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
+import {loadHeads,loadActiveEntries,headsFor} from './salary-heads.mjs';
 export {categorySkill} from './salary-classification.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
@@ -124,20 +129,46 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
  return {people:out.sort((a,b)=>Number(a.number)-Number(b.number)),ambiguous:ambiguous.size,twoSkills:twoSkills.size,withMess:out.filter(p=>p.messUnit).length};
 }
 
-const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc,data->>'category' AS category,
+const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,site_id::text AS site_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc,data->>'category' AS category,
  data->>'salaryScheme' AS salary_scheme,data->>'skill' AS salary_skill,
  data->>'fixedSalary' AS fixed_salary,data->>'monthlyGrossSalary' AS monthly_gross,data->>'accommodation' AS accommodation,data->>'messPlan' AS mess_plan,site_name,data->'sources' AS sources
  FROM hr_employee_master_register WHERE ${isEmployeeEntry}`;
-const JOINED_SQL=`SELECT code,coalesce(data->'officeData','{}'::jsonb) AS office FROM hr_records
+const JOINED_SQL=`SELECT code,data->>'siteId' AS site_id,coalesce(data->'officeData','{}'::jsonb) AS office FROM hr_records
  WHERE kind='employees' AND status IN ('ACTIVE','APPROVED','INACTIVE')`;
+
+/** Salary Head Master: each HPC person's heads on the date (see the top of this file). Changes people in place; returns how many got heads. */
+export function attachSalaryHeads(people,registerRows,joinedRows,heads,entries,date){
+ if(!entries.length)return 0;
+ const site=new Map(),joined=new Map();
+ for(const row of joinedRows){const n=employeeNumber(row.code);if(n&&row.site_id)joined.set(n,String(row.site_id));}
+ for(const row of registerRows){const n=employeeNumber(row.employee_id);if(!n||!row.site_id)continue;const held=site.get(n);site.set(n,held===undefined||held===String(row.site_id)?String(row.site_id):null);}
+ const byCode=new Map(heads.map(h=>[h.code,h]));
+ let count=0;
+ for(const person of people){
+  if(person.scheme!=='HPC'||!person.skill)continue;
+  const siteId=joined.get(person.number)||site.get(person.number);
+  if(!siteId)continue;
+  const found=headsFor(entries,{siteId,skill:person.skill,number:person.number},date);
+  if(!found||Object.keys(found.errors).length)continue;
+  person.salaryHeads=Object.entries(found.values).map(([code,value])=>{const h=byCode.get(code)||{};return {code,name:h.name||code,type:h.type||'Earning',per:h.per||'day',value};})
+   .sort((a,b)=>(byCode.get(a.code)?.order??999)-(byCode.get(b.code)?.order??999));
+  person.salaryHeadsRule=[found.siteEntry&&`${found.siteEntry.site} · category ${person.skill} from ${found.siteEntry.effectiveFrom} (${found.siteEntry.entryNo})`,
+   found.personEntry&&`own entry from ${found.personEntry.effectiveFrom} (${found.personEntry.entryNo})`].filter(Boolean).join(' + ');
+  count++;
+ }
+ return count;
+}
+const indiaDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
 export function createMisSalaryDetails(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
  return {
   async misSalaryDetails(key){
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
-   const [register,joined,messMaster]=await Promise.all([pool.query(REGISTER_SQL),pool.query(JOINED_SQL),loadMessMaster(pool)]);
-   return {generatedAt:new Date().toISOString(),...salaryDetails(register.rows,joined.rows,messMaster)};
+   const [register,joined,messMaster,heads,entries]=await Promise.all([pool.query(REGISTER_SQL),pool.query(JOINED_SQL),loadMessMaster(pool),loadHeads(pool),loadActiveEntries(pool)]);
+   const details=salaryDetails(register.rows,joined.rows,messMaster);
+   const withHeads=attachSalaryHeads(details.people,register.rows,joined.rows,heads,entries,indiaDay());
+   return {generatedAt:new Date().toISOString(),...details,withHeads};
   },
  };
 }
