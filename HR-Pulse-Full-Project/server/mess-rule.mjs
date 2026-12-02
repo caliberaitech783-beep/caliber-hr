@@ -38,6 +38,31 @@ export const STARTING_MESS_MASTER = Object.freeze({
 });
 
 const text = value => String(value ?? '').trim();
+
+/**
+ * Camp / Non-Camp of an Employee Master line (owner, 2 Dec 2026: "add camp/non-camp column in employee master"),
+ * stored as the joining form stores 'Accommodation Category': 'Camp' or 'NonCamp'. Read from what HR types or a sheet
+ * holds: Camp, Non-local → Camp; Non-Camp, Local → NonCamp. '' for blank, null for anything else.
+ */
+export function accommodationValue(value) {
+  const key = text(value).toUpperCase().replace(/[^A-Z]/g, '');
+  if (!key) return '';
+  if (['CAMP', 'NONLOCAL', 'CAMPNONLOCAL'].includes(key)) return 'Camp';
+  if (['NONCAMP', 'LOCAL', 'NONCAMPLOCAL'].includes(key)) return 'NonCamp';
+  return null;
+}
+/** How a stored value is shown: Camp, Non-Camp, or blank. */
+export const accommodationLabel = value => ({Camp: 'Camp', NonCamp: 'Non-Camp'})[accommodationValue(value) || ''] || '';
+/**
+ * The Mess Master's name of a site as HR Pulse names it (src/SalaryFields MESS_SITE_FOR, Employee Master's site names).
+ * Jayant OB is one register site for two master sites (East / West), both mess-plan sites: it has no single name here.
+ */
+const MESS_SITE_FOR = {
+  'Sasti OB': 'Sasti OB', 'Dhoptala OB': 'Dhoptala OB', 'Dhoptala OB 2nd': 'Dhoptala OB', 'Majri OB': 'Majri OB',
+  'Gauri Pauni OB': 'Gouri Pauni OB', 'Gauri Pauni OB 2nd': 'Gouri Pauni OB', 'Jayant OB East': 'Jayant OB East', 'Jayant OB West': 'Jayant OB West',
+  'Dudhichua OB East': 'Dhudhichua OB East', 'Dudhichua OB West': 'Dhudhichua OB West',
+};
+export const messSiteName = site => MESS_SITE_FOR[text(site)] || text(site);
 const unit = (t, r) => t === 'none' || !(Number(r) > 0) ? {messUnit: 'none', messAmount: 0} : {messUnit: t === 'month' ? 'month' : 'day', messAmount: Number(r)};
 
 /**

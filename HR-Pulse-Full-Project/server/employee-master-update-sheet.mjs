@@ -7,7 +7,7 @@ const key = value => text(value).toUpperCase().replace(/[^A-Z0-9]/g,'');
 
 export const UPDATE_FIELDS = Object.freeze([
   ['name','Name'],['department','Department'],['designation','Designation'],['category','Category'],
-  ['reportingTo','Reporting To'],['contact','Contact'],['email','Email'],['workingHours','Working Hours'],['aFormNo','A-Form No'],
+  ['reportingTo','Reporting To'],['contact','Contact'],['email','Email'],['workingHours','Working Hours'],['aFormNo','A-Form No'],['accommodation','Camp / Non-Camp'],
 ]);
 const headings = {
   employeeId:['EMPLOYEEID','EMPLOYEECODE','EMPID','EMPCODE','EMPLOYEENO'],
@@ -19,6 +19,7 @@ const headings = {
   contact:['CONTACT','CONTACTNO','MOBILE','MOBILENO','PHONENO'],
   email:['EMAIL','EMAILID','WORKEMAIL'],
   workingHours:['WORKINGHOURS','WHRS'],
+  accommodation:['CAMPNONCAMP','CAMPORNONCAMP','ACCOMMODATIONCATEGORY','ACCOMMODATIONTYPE','ACCOMMONDATIONTYPE','ACCOMODATIONTYPE','CAMPLOCAL','LOCALNONLOCAL','NONLOCALLOCAL'],
   aFormNo:['AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER'],
   site:['SITE','SITEOFFICE','SITENAME'],
 };

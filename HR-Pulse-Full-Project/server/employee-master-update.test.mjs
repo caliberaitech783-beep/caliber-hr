@@ -124,3 +124,17 @@ test('bad input is refused', async()=>{
   await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{rows:[{employeeId:'CMLL1',values:{}}],siteCode:'NCL-JAYANT'}),/assigned locations/);
   await assert.rejects(service.updateEmployeeMasterFromExcel({actor:'x',permissions:{hrDesktopAccess:['Employee Master']}},{rows:[{employeeId:'CMLL1',values:{}}]}),/access are required/);
 });
+
+// Owner, 2 Dec 2026: "add camp/non-camp column in employee master". The sheet's Camp / Local column is read and stored as
+// the joining form stores it (Camp / NonCamp), so the Mess Master reaches salary.
+test('Camp / Non-Camp is read from the sheet and stored as Camp or NonCamp', () => {
+  const {entries,sheets} = readEmployeeMasterUpdateSheets([{name:'Majri',rows:[['EMPLOYEE ID','NAME','CAMP / LOCAL'],['CMLL101','RAM KUMAR','Local'],['CMLL102','SITA DEVI','Non-local']]}]);
+  assert.deepEqual(entries.map(entry=>entry.values.accommodation),['Local','Non-local']);
+  assert.deepEqual(sheets[0].used,['EMPLOYEE ID','NAME','CAMP / LOCAL']);
+  assert.deepEqual(lineChanges({accommodation:''},{accommodation:'Local'},hours).changes.map(change=>[change.field,change.to]),[['accommodation','NonCamp']]);
+  assert.deepEqual(lineChanges({accommodation:'NonCamp'},{accommodation:'non camp'},hours).changes,[],'the same value written another way is not a change');
+  assert.deepEqual(lineChanges({accommodation:'NonCamp'},{accommodation:'CAMP'},hours).changes.map(change=>[change.from,change.to]),[['NonCamp','Camp']]);
+  const bad = lineChanges({accommodation:'Camp'},{accommodation:'Hostel'},hours);
+  assert.deepEqual(bad.changes,[]);
+  assert.match(bad.ignored[0],/Camp \/ Non-Camp "Hostel"/);
+});
