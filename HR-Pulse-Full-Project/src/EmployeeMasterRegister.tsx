@@ -6,6 +6,7 @@ import type {SpColumn,SpRow} from './smartPrint/smartPrintModel';
 import WorkingHoursImport from './WorkingHoursImport';
 import EmployeeMasterUpdateImport from './EmployeeMasterUpdateImport';
 import {workingHoursOptions} from '../server/working-hours.mjs';
+import {MESS_PLANS} from './salaryCalc';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
 
@@ -23,7 +24,8 @@ const aFormColumn = ['aFormNo','A-Form No',18] as const;
 const workingHoursColumn = ['workingHours','Working Hours',16] as const;
 /* Camp / Non-Camp (owner, 2 Dec 2026): the Mess Master's food deduction in salary is read by it (server/mess-rule.mjs). */
 const accommodationColumn = ['accommodation','Camp / Non-Camp',16] as const;
-const registerColumns = [columns[0],aFormColumn,...columns.slice(1),workingHoursColumn,accommodationColumn] as const;
+const messPlanColumn = ['messPlan','Mess Plan',24] as const;
+const registerColumns = [columns[0],aFormColumn,...columns.slice(1),workingHoursColumn,accommodationColumn,messPlanColumn] as const;
 const employeeTableColumns = [
   ...registerColumns,['salaryScheme','Salary Scheme',22],['skill','Skill',18],
   ['monthlyGrossSalary','Monthly Gross Salary',22],['fixedSalary','Non-HPC Fixed Salary',23],
@@ -35,7 +37,7 @@ const employeeImportColumns:SpColumn[] = [columns[0],aFormColumn,...columns.slic
 const bankImportColumns:SpColumn[] = [columns[0],aFormColumn,columns[1],...bankColumns].map(([key,label])=>({key,label}));
 const leftOut=(filtered:number,problems:number)=>(filtered?` ${filtered.toLocaleString('en-IN')} left out by the filters.`:'')+(problems?` ${problems.toLocaleString('en-IN')} could not be read.`:'');
 type PendingImport = {title:string;fileName:string;columns:SpColumn[];rows:SpRow[];problems:ImportProblem[];notes:string[];send:(indexes:number[])=>Promise<void>};
-type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation', string> & {id:string;source?:'joining'};
+type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan', string> & {id:string;source?:'joining'};
 type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>};
 type RegisterColumn = typeof columns[number];
 type EditableColumn = Exclude<RegisterColumn,readonly ['region'|'site',string,number]>;
@@ -43,7 +45,7 @@ const editableColumns = columns.filter((column):column is EditableColumn=>column
 const employeeEditColumns = [editableColumns[0],aFormColumn,...editableColumns.slice(1),
   ['salaryScheme','Salary Scheme'],['skill','Skill'],['monthlyGrossSalary','Monthly Gross Salary'],['fixedSalary','Non-HPC Fixed Salary'],
   ['accountNo','Bank Account No'],['bankName','Bank Name'],['ifscCode','IFSC Code'],['branch','Branch']] as const;
-type EditField = typeof employeeEditColumns[number][0] | 'siteCode' | 'leavingDate' | 'workingHours' | 'accommodation';
+type EditField = typeof employeeEditColumns[number][0] | 'siteCode' | 'leavingDate' | 'workingHours' | 'accommodation' | 'messPlan';
 type EditValues = Record<string,string> & Record<EditField,string>;
 type EmployeeEditSnapshot = {
   name:string;
@@ -117,6 +119,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
       initial.leavingDate = result.fields.leavingDate ?? '';
       initial.workingHours = result.fields.workingHours ?? '';
       initial.accommodation = result.fields.accommodation ?? '';
+      initial.messPlan = result.fields.messPlan ?? '';
       for(const {key} of result.sourceColumns??[])initial[`source:${key}`]=result.sourceValues?.[key]??'';
       setOriginal(initial);
       setValues(initial);
@@ -185,6 +188,13 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
             <option value="">Not set (no mess)</option>
             <option value="Camp">Camp (Non-local)</option>
             <option value="NonCamp">Non-Camp (Local)</option>
+          </select>
+        </label>
+        <label>Mess Plan (Jayant, Dudhichua)
+          <select value={values.messPlan} disabled={saving} onChange={event=>setValues({...values,messPlan:event.target.value})}>
+            <option value="">Not set (no mess)</option>
+            {values.messPlan && !MESS_PLANS.some(plan=>plan.id===values.messPlan) && <option value={values.messPlan}>{values.messPlan}</option>}
+            {MESS_PLANS.map(plan=><option key={plan.id} value={plan.id}>{plan.id} · {plan.label}</option>)}
           </select>
         </label>
         <label>Leaving date (when Status is LEFT)
@@ -442,7 +452,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const sectionFixedKeys:Record<string,Set<string>>={
     'Joining & Personal Details':new Set(['employeeId','aFormNo','name','contact','email','status']),
     'Job & Posting Details':new Set(['region','site','department','designation','category','reportingTo','workingHours']),
-    'Salary Details':new Set(['salaryScheme','skill','monthlyGrossSalary','fixedSalary','accommodation']),
+    'Salary Details':new Set(['salaryScheme','skill','monthlyGrossSalary','fixedSalary','accommodation','messPlan']),
     'Bank Details':new Set(['accountNo','bankName','ifscCode','branch']),
   };
   const identityKeys=new Set(['employeeId','name']);

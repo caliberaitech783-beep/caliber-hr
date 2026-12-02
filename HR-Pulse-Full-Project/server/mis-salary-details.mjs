@@ -12,16 +12,15 @@
 //  - the mess (messUnit day / month / none, messAmount, messRule) from the Mess Master and the joining record
 //    (mess-rule.mjs; owner, 2 Dec 2026). Only when the joining record names it, and only while the scheme sent is the
 //    joining record's own: a person with no Camp / Non-Camp or mess plan saved gets no mess ("Send no mess").
-//    A person with no joining record (most drivers) takes it from Employee Master's Camp / Non-Camp column (owner, 2 Dec
-//    2026: "add camp/non-camp column in employee master"), the line's site and the scheme sent; nothing when the
-//    number's lines differ in site or Camp / Non-Camp, or the site is a mess-plan site (no plan on Employee Master).
+//    A person with no joining record (most drivers) takes it from Employee Master's Camp / Non-Camp and Mess Plan columns
+//    (owner, 2 Dec 2026), the line's site and the scheme sent; nothing when the number's lines differ in any of them.
 // A number two Employee Master lines hold with different bank details is left out of the bank (counted in `ambiguous`):
 // Pulse-II would otherwise pay one person into another's account. Values that are not valid are left blank.
 import {keyMatches} from './attendance.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {isEmployeeEntry} from './employee-master-register.mjs';
 import {categorySkill,skillCode,salarySchemeCode,salaryAmount} from './salary-classification.mjs';
-import {messFor,accommodationValue,messSiteName} from './mess-rule.mjs';
+import {messFor,accommodationValue,messSiteName,messPlanValue} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 export {categorySkill} from './salary-classification.mjs';
 
@@ -64,7 +63,7 @@ function registerSalary(row){
  const fixed=salaryAmount(row.fixed_salary||read('FIXEDSALARY','NONHPCFIXEDSALARY'));
  return {scheme,skill,monthlyGross,fixedSalary:scheme==='FIX'?Math.round(fixed||monthlyGross):0};
 }
-/** registerRows: [{employee_id,bank_name,account_no,ifsc,accommodation,site_name}]; joinedRows: [{code,office}]; messMaster: the saved Mess Master or null.
+/** registerRows: [{employee_id,bank_name,account_no,ifsc,accommodation,mess_plan,site_name}]; joinedRows: [{code,office}]; messMaster: the saved Mess Master or null.
  *  Returns {people,ambiguous,twoSkills,withMess}. */
 export function salaryDetails(registerRows,joinedRows,messMaster=null){
  const people=new Map(),bankByNumber=new Map(),ambiguous=new Set();
@@ -78,8 +77,8 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
    if(Object.keys(pay).some(key=>previous[key]&&pay[key]&&previous[key]!==pay[key]))conflictingPay.add(number);
    registerPay.set(number,{...previous,...Object.fromEntries(Object.entries(pay).filter(([,value])=>value))});
   }
-  const camp=accommodationValue(row.accommodation);
-  if(camp){const where=JSON.stringify([text(row.site_name),camp]),held=campByNumber.get(number);campByNumber.set(number,held===undefined||held===where?where:null);}
+  const camp=accommodationValue(row.accommodation)||'',plan=messPlanValue(row.mess_plan,messMaster)||'';
+  if(camp||plan){const where=JSON.stringify([text(row.site_name),camp,plan]),held=campByNumber.get(number);campByNumber.set(number,held===undefined||held===where?where:null);}
   const skill=categorySkill(row.category);
   if(skill){const held=skillByNumber.get(number);if(held&&held!==skill)twoSkills.add(number);else skillByNumber.set(number,skill);}
   const bank=cleanBank({bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc});
@@ -112,12 +111,12 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
  }
  for(const person of people.values())if(person.scheme!=='FIX')person.fixedSalary=0;
  // The mess follows the joining record's scheme: when an Employee Master line sends another scheme, no mess is sent.
- // Employee Master's Camp / Non-Camp, for a number with no joining record, on the scheme sent.
+ // Employee Master's Camp / Non-Camp and Mess Plan, for a number with no joining record, on the scheme sent.
  for(const [number,where] of campByNumber){
   const one=people.get(number);
   if(!where||joinedNumbers.has(number)||!one||(one.scheme!=='HPC'&&one.scheme!=='FIX'))continue;
-  const [site,camp]=JSON.parse(where);
-  const mess=messFor({'Salary Type':one.scheme==='HPC'?'HPC':'NON','Site / Project':messSiteName(site),'Accommodation Category':camp},messMaster);
+  const [site,camp,plan]=JSON.parse(where);
+  const mess=messFor({'Salary Type':one.scheme==='HPC'?'HPC':'NON','Site / Project':messSiteName(site),'Accommodation Category':camp,'Mess Plan':plan},messMaster);
   if(mess)Object.assign(one,mess,{messRule:mess.messRule+' · Employee Master'});
  }
  for(const [number,{scheme,mess}] of messByNumber){const one=people.get(number);if(one&&one.scheme===scheme)Object.assign(one,mess);}
@@ -127,7 +126,7 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
 
 const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc,data->>'category' AS category,
  data->>'salaryScheme' AS salary_scheme,data->>'skill' AS salary_skill,
- data->>'fixedSalary' AS fixed_salary,data->>'monthlyGrossSalary' AS monthly_gross,data->>'accommodation' AS accommodation,site_name,data->'sources' AS sources
+ data->>'fixedSalary' AS fixed_salary,data->>'monthlyGrossSalary' AS monthly_gross,data->>'accommodation' AS accommodation,data->>'messPlan' AS mess_plan,site_name,data->'sources' AS sources
  FROM hr_employee_master_register WHERE ${isEmployeeEntry}`;
 const JOINED_SQL=`SELECT code,coalesce(data->'officeData','{}'::jsonb) AS office FROM hr_records
  WHERE kind='employees' AND status IN ('ACTIVE','APPROVED','INACTIVE')`;
