@@ -7,7 +7,7 @@ import {createApi} from './app.mjs';
 const KEY='k'.repeat(40);
 const leave=(extra={})=>({id:'l1',employee_code:'CMPL8812',number:'8812',from_date:'2026-11-03',to_date:'2026-11-05',half_day:'',leave_type:'CL Casual Leave',is_paid:'Yes',site:'Majri OB',...extra});
 const od=(extra={})=>({id:'o1',employee_code:'CMLL2711',number:'2711',from_date:'2026-11-05',to_date:'2026-11-05',site:'Sasti OB',...extra});
-const holiday=(extra={})=>({id:'h1',date:'2026-11-09',name:'Deepawali',site:'Jayant OB',...extra});
+const holiday=(extra={})=>({id:'h1',date:'2026-11-09',name:'Deepawali',site:'Jayant OB',holiday_type:'Paid (PH)',...extra});
 
 test('approved leave and OD go by employee number, with the type, paid and comp off; no reason is sent',()=>{
  const feed=leaveOdFeed([leave(),leave({id:'l2',leave_type:'LWP Leave Without Pay',is_paid:'No',half_day:'Yes',from_date:'2026-11-09',to_date:'2026-11-09'}),
@@ -21,8 +21,8 @@ test('approved leave and OD go by employee number, with the type, paid and comp 
  assert.deepEqual(feed.leftOut,{leaves:0,ods:0,vtc:0,gatePasses:0});
 });
 
-test('active Holiday Master dates are sent with their resolved site for the MIS Driver / Operator roster',()=>{
- const feed=leaveOdFeed([],[],[],[holiday(),holiday({id:'h2',date:'broken'}),holiday({id:'h3',site:''})]);
+test('only active Paid (PH) Holiday Master dates are sent with their resolved site for the MIS Driver / Operator roster',()=>{
+ const feed=leaveOdFeed([],[],[],[holiday(),holiday({id:'h2',date:'broken'}),holiday({id:'h3',site:''}),holiday({id:'h4',holiday_type:'Festival',name:'Festival only'})]);
  assert.deepEqual(feed.holidays,[{id:'h1',date:'2026-11-09',name:'Deepawali',site:'Jayant OB'}]);
 });
 
@@ -45,7 +45,7 @@ test('the route answers only Pulse-II\'s key, reads only, for up to 31 dates',as
  assert.ok(queries.every(([sql])=>/^\s*SELECT/i.test(sql)),'reads only');
  assert.ok(requests.every(([sql,params])=>/status='APPROVED'/.test(sql)&&params.join()==='2026-11-01,2026-11-30'),'only reads approved requests of the dates');
  const holidayQuery=queries.find(([sql])=>/h\.kind='holidays'/.test(sql));
- assert.ok(holidayQuery);assert.match(holidayQuery[0],/h\.status IN \('ACTIVE','APPROVED'\)/);assert.deepEqual(holidayQuery[1],['2026-11-01','2026-11-30']);
+ assert.ok(holidayQuery);assert.match(holidayQuery[0],/h\.status IN \('ACTIVE','APPROVED'\)/);assert.match(holidayQuery[0],/holidayType.*paid \(ph\)/i);assert.deepEqual(holidayQuery[1],['2026-11-01','2026-11-30']);
  assert.deepEqual(answer.gatePassRule,{freeMinutes:60,hoursPerDay:8},'the Attendance Policy rule goes with the gate passes');
  const server=createApi({query:async()=>({}),service:{misLeaveOd:(key,query)=>feed.misLeaveOd(key,query)}}).listen(0);
  try{
