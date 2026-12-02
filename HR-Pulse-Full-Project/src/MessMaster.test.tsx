@@ -83,7 +83,7 @@ it('Download Excel gives every login the master as an .xlsx file',async()=>{
  vi.spyOn(URL,'createObjectURL').mockImplementation(blob=>{files.push({name:'',type:(blob as Blob).type});return 'blob:mess';});
  vi.spyOn(URL,'revokeObjectURL').mockImplementation(()=>{});
  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){files[files.length-1].name=this.download;});
- render(<MessMaster grant={GRANT}/>);
+ render(<MessMaster grant={GRANT} view="transfer"/>);
  const button=await screen.findByRole('button',{name:'Download Excel'});
  expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
  fireEvent.click(button);
@@ -115,8 +115,8 @@ it('a site login reads the saved master and has no Edit',async()=>{
  expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
 });
 
-it('the workspace takes the saved master from the configuration and opens Mess Master',async()=>{
- const profile={name:'HR administrator',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Master Configuration']}};
+it('Other Masters is a main menu just before Administration & Settings, with Mess Master and Import / Export; Master Configuration no longer has Mess Master',async()=>{
+ const profile={name:'HR administrator',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Master Configuration','Administration & Settings']}};
  const sites=JSON.parse(JSON.stringify(DEFAULT_MESS_SITES));sites.find((s:any)=>s.site==='Sasti OB').rules[0].rate=240;
  window.location.hash='Master%20Configuration';
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:GRANT,profile}));
@@ -125,13 +125,33 @@ it('the workspace takes the saved master from the configuration and opens Mess M
  render(<App/>);
  const configuration=await screen.findByRole('region',{name:'Master Configuration'});
  await waitFor(()=>expect(foodRule('Sasti OB','HPC','Camp','','')?.r).toBe(240));
- const tab=within(configuration).getByRole('button',{name:'Mess Master'});
- fireEvent.click(tab);
- expect(tab).toHaveAttribute('aria-pressed','true');
- expect(await within(configuration).findByRole('heading',{name:'Mess Master'})).toBeVisible();
+ expect(within(configuration).queryByRole('button',{name:'Mess Master'})).toBeNull();
+ // The sidebar: Other Masters right before Administration & Settings, with its two sub menus.
+ const sidebar=screen.getByRole('complementary');
+ const mains=within(sidebar).getAllByRole('button').map(button=>button.getAttribute('title')).filter(Boolean);
+ expect(mains.indexOf('Other Masters')).toBe(mains.indexOf('Administration & Settings')-1);
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Other Masters'}));
+ const submenu=await within(sidebar).findByLabelText('Other Masters submenus');
+ expect(within(submenu).getAllByRole('button').map(button=>button.textContent)).toEqual(['Mess Master','Import / Export']);
+ const other=await screen.findByRole('region',{name:'Other Masters'});
+ expect(await within(other).findByRole('heading',{name:'Mess Master'})).toBeVisible();
+ fireEvent.click(within(submenu).getByRole('button',{name:'Import / Export'}));
+ expect(await within(other).findByRole('heading',{name:'Import / Export'})).toBeVisible();
+ expect(within(other).getByRole('button',{name:'Import / Export'})).toHaveAttribute('aria-pressed','true');
+ expect(within(other).getByRole('button',{name:'Download Excel'})).toBeVisible();
 });
 
-it('Import Excel opens import with filter, one line per site and plan; the ticked ones fill the editor, Save sends them',async()=>{
+it('a login without Master Configuration does not see Other Masters',async()=>{
+ const profile={name:'HR clerk',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Administration & Settings']}};
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:GRANT,profile}));
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.endsWith('/config')?{profile,modules:{}}:url.endsWith('/lookups')?[]:{rows:[],total:0})));
+ render(<App/>);
+ const sidebar=await screen.findByRole('complementary');
+ await within(sidebar).findByRole('button',{name:'Administration & Settings'});
+ expect(within(sidebar).queryByRole('button',{name:'Other Masters'})).toBeNull();
+});
+
+it('Import / Export: Import Excel opens import with filter, one line per site and plan; the ticked ones are listed with their changes, Save sends them',async()=>{
  const {Workbook}=await import('exceljs');
  const {messMasterExcel}=await import('./messMasterExcel');
  const workbook=new Workbook();
@@ -145,7 +165,7 @@ it('Import Excel opens import with filter, one line per site and plan; the ticke
   if(options?.method==='POST'){const body=JSON.parse(String(options.body));posts.push(body);return Response.json(savedReply({master:{sites:body.sites,plans:body.plans},version:1,updatedBy:'hrhead',updatedAt:'2026-12-01T12:00:00Z'}));}
   return Response.json(savedReply());
  }));
- render(<MessMaster grant={GRANT}/>);
+ render(<MessMaster grant={GRANT} view="transfer"/>);
  await screen.findByRole('button',{name:'Import Excel'});
  const input=screen.getByLabelText('Mess Master Excel file');
  fireEvent.change(input,{target:{files:[file]}});
@@ -164,14 +184,15 @@ it('Import Excel opens import with filter, one line per site and plan; the ticke
  expect(note).toHaveTextContent('Imported from Mess-Master-2026-12-01.xlsx');
  expect(within(note).getAllByRole('listitem').map(item=>item.textContent)).toEqual(['Majri OB, rule 1: ₹205 per day → ₹215 per day']);
  expect(note).toHaveTextContent('Not chosen in the import, kept as they are: Sasti OB.');
- expect((screen.getByRole('spinbutton',{name:'Deduction, Sasti OB rule 1'}) as HTMLInputElement).value).toBe('205');
- expect((screen.getByRole('spinbutton',{name:'Deduction, Majri OB rule 1'}) as HTMLInputElement).value).toBe('215');
+ // Import / Export lists the changes; the rule editor stays on the Mess Master tab.
+ expect(screen.queryByRole('spinbutton',{name:'Deduction, Majri OB rule 1'})).toBeNull();
  // Nothing is saved or in use until Save.
  expect(posts).toEqual([]);
  expect(foodRule('Majri OB','HPC','Camp','','')?.r).toBe(205);
  fireEvent.click(screen.getByRole('button',{name:'Save Mess Master'}));
  expect(await screen.findByText(/^Mess Master saved/)).toBeVisible();
  expect(posts[0].sites.find((s:any)=>s.site==='Majri OB').rules[0].rate).toBe(215);
+ expect(posts[0].sites.find((s:any)=>s.site==='Sasti OB').rules[0].rate).toBe(205);
  expect(screen.queryByRole('region',{name:'Imported from Excel'})).toBeNull();
  expect(foodRule('Majri OB','HPC','Camp','','')?.r).toBe(215);
 
@@ -183,7 +204,7 @@ it('Import Excel opens import with filter, one line per site and plan; the ticke
 
 it('a site login gets no Import Excel',async()=>{
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(savedReply({canWrite:false}))));
- render(<MessMaster grant={GRANT}/>);
+ render(<MessMaster grant={GRANT} view="transfer"/>);
  await screen.findByRole('button',{name:'Download Excel'});
  expect(screen.queryByRole('button',{name:'Import Excel'})).toBeNull();
 });
@@ -197,7 +218,7 @@ it('Smart Print: the site table has its own toolbar; a filter redraws it with ea
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(savedReply({canWrite:false}))));
  function Page(){const root=useRef<HTMLDivElement>(null);return <div ref={root} className="content"><SmartPrintEverywhere root={root} pageName="Master Configuration"/><MessMaster grant={GRANT}/></div>;}
  render(<Page/>);
- await screen.findByRole('button',{name:'Download Excel'});
+ await screen.findByText(/Only a head office login/);
  const card=screen.getByRole('heading',{name:'Site-wise mess deduction master'}).closest('.shift-card') as HTMLElement;
  await waitFor(()=>expect(within(card).getAllByRole('button',{name:/Print\/Export/})).toHaveLength(1));
  expect(within(card).getByText('20 records')).toBeVisible();
