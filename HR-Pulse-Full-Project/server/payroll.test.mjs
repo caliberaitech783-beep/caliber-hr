@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attendanceDays,calculatePayroll,trainingForMonth,readPaidTraining,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate} from './payroll.mjs';
+import {attendanceDays,calculatePayroll,messForMonth,trainingForMonth,readPaidTraining,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate} from './payroll.mjs';
 
 const KEY='k'.repeat(40);
 const issued={ref:'PSL/2026-11/CMLL00000',verifyCode:'7KQ2M9XD4P',month:'2026-11',paidDays:28,days:30,gross:24100,withheld:1880,net:22220,issuedAt:'2026-11-29T05:12:00Z',
@@ -175,13 +175,14 @@ test('paid training is read by employee number, cancelled forms left out, and ne
   assert.equal((await readPaidTraining(missing,'CMLL812','2026-11')).amount,0);
   await assert.rejects(readPaidTraining({query:async()=>{throw new Error('connection lost');}},'CMLL812','2026-11'),/connection lost/);
 });
-function payrollDb({slip=null,inputs={statutoryReviewed:true,paidDays:30}}={}){
+function payrollDb({slip=null,inputs={statutoryReviewed:true,paidDays:30},office={},messMaster=null}={}){
   const writes=[];
   const db={query:async(sql,params)=>{
-    if(/FROM hr_records e/.test(sql)) return {rows:[{id:'e1',name:'DRIVER ONE',code:'CMLL812',status:'ACTIVE',site:'Majri OB',designation:'TIPPER DRIVER',department:'',office:{},joining_date:'2026-01-01'}]};
+    if(/FROM hr_records e/.test(sql)) return {rows:[{id:'e1',name:'DRIVER ONE',code:'CMLL812',status:'ACTIVE',site:'Majri OB',designation:'TIPPER DRIVER',department:'',office,joining_date:'2026-01-01'}]};
     if(/FROM hr_salary_structure/.test(sql)) return {rows:[{month:'2026-01',amounts:salary,reason:''}]};
     if(/SELECT \* FROM hr_payroll_period/.test(sql)) return {rows:[{inputs,version:2,slip}]};
     if(/FROM hr_paid_trainings/.test(sql)) return {rows:[{id:'a',type:'New vehicle / equipment',from:'2026-11-25',to:'2026-11-29',rate:500}]};
+    if(/FROM hr_mess_master/.test(sql)) return {rows:messMaster?[messMaster]:[]};
     if(/^\s*INSERT/.test(sql)) writes.push({sql,params});
     return {rows:[]};
   }};
@@ -231,4 +232,32 @@ test('loan recovery is a deduction of its own, and finalize writes it to the loa
   assert.equal(slip.loanRecovery.amount,10000);
   const rec=writes.find(w=>/INSERT INTO hr_loan_recoveries/.test(w.sql));
   assert.deepEqual([rec.params[1],rec.params[2],rec.params[3],rec.params[4]],['l1','2026-11',10000,'PSL/2026-11/CMLL812']);
+});
+
+// Owner, 2 Dec 2026: "add mess deduction to HR Pulse payroll processing too", from the Mess Master and the joining record.
+test('food (mess) is worked out from the Mess Master on the paid days, a deduction of its own only when there is some',async()=>{
+  assert.deepEqual([messForMonth({messUnit:'day',messAmount:102.5},27),messForMonth({messUnit:'month',messAmount:500},3),messForMonth({messUnit:'month',messAmount:500},0),
+    messForMonth({messUnit:'none',messAmount:0},30),messForMonth(null,30)],[2768,500,0,0,0]);
+  const without=calculatePayroll(salary,{paidDays:30},'2026-11');
+  assert.equal('mess' in without.deductions,false);
+  assert.deepEqual(calculatePayroll(salary,{paidDays:30},'2026-11',0,0,null),without);
+  const camp={'Salary Type':'HPC','Site / Project':'Majri OB','Accommodation Category':'Camp'};
+  const {db}=payrollDb({office:camp});
+  const shown=await payroll(db,payrollAdmin,'GET',new URLSearchParams('employee=e1&month=2026-11'),{});
+  assert.equal(shown.preview.deductions.mess,6150,'₹205 × 30 paid days');
+  assert.equal(shown.mess.messRule,'Majri OB · Camp · HPC');
+  assert.equal(shown.preview.withheld,6150);
+  // The saved master, not the starting one.
+  const saved={sites:[{site:'Majri OB',company:'CMLL',plans:false,rules:[{category:'Camp',duty:'HPC',rate:220,per:'day',food:'Allowed',remark:''}]}],plans:[{id:'NO',t:'none',r:0}]};
+  assert.equal((await payroll(payrollDb({office:camp,messMaster:saved}).db,payrollAdmin,'GET',new URLSearchParams('employee=e1&month=2026-11'),{})).preview.deductions.mess,6600);
+  // No Camp / Non-Camp saved: no mess ("Send no mess").
+  const none=await payroll(payrollDb({office:{'Salary Type':'HPC','Site / Project':'Majri OB'}}).db,payrollAdmin,'GET',new URLSearchParams('employee=e1&month=2026-11'),{});
+  assert.deepEqual([none.mess,'mess' in none.preview.deductions],[null,false]);
+  // Finalize keeps it in the slip; a finalized month does not read the master again.
+  const {db:finalDb,writes}=payrollDb({office:camp});
+  await payroll(finalDb,payrollAdmin,'POST',new URLSearchParams('employee=e1&month=2026-11'),{action:'finalize',version:2,structureMonth:'2026-01'});
+  const slip=writes.find(w=>/hr_payroll_period/.test(w.sql)).params[3];
+  assert.deepEqual([slip.deductions.mess,slip.mess.messUnit,slip.mess.messAmount],[6150,'day',205]);
+  const done=await payroll(payrollDb({slip:{...slip},office:camp,messMaster:saved}).db,payrollAdmin,'GET',new URLSearchParams('employee=e1&month=2026-11'),{});
+  assert.deepEqual([done.mess,done.slip.deductions.mess],[null,6150]);
 });

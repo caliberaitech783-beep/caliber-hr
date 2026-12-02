@@ -11,11 +11,11 @@ type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
 type Slip=PayslipData&{structureMonth:string};
-type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;loanRecovery?:LoanRecovery|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
+type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;loanRecovery?:LoanRecovery|null;mess?:MessRule|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
-  overtime:'Overtime pay',bonus:'Bonus',incentive:'Incentive',paidTraining:'Paid training',loanRecovery:'Loan / advance recovery',pf:'Employee PF',esic:'Employee ESIC',pt:'Professional tax',tds:'TDS',
+  overtime:'Overtime pay',bonus:'Bonus',incentive:'Incentive',paidTraining:'Paid training',loanRecovery:'Loan / advance recovery',mess:'Food (mess)',pf:'Employee PF',esic:'Employee ESIC',pt:'Professional tax',tds:'TDS',
   leaveEncashment:'Leave encashment',gratuity:'Gratuity',otherDues:'Other dues',recovery:'Recovery',alreadyPaid:'Amount already paid',net:'Settlement balance'
 };
 const workflows=[
@@ -45,6 +45,13 @@ function TrainingHint({training}:{training:PaidTraining|null}){
   </div>;
 }
 /** Loan and Advances (owner, 1 Dec 2026): the month's instalments, deducted by the server. */
+/** Mess Master (owner, 2 Dec 2026): the food (mess) deduction the server reads from the joining record and the master. */
+type MessRule={messUnit:'day'|'month'|'none';messAmount:number;messRule:string};
+function MessHint({mess}:{mess:MessRule|null}){
+  if(!mess) return <p className="payroll-training">No food (mess) deduction: the joining record has no Camp / Non-Camp or mess plan, or the site is not on Master Configuration › Mess Master.</p>;
+  const rate=mess.messUnit==='day'?money(mess.messAmount)+' per paid day':mess.messUnit==='month'?money(mess.messAmount)+' per month':'no deduction';
+  return <p className="payroll-training">Food (mess) from the Mess Master: {rate} ({mess.messRule}).</p>;
+}
 function LoanHint({loans}:{loans:LoanRecovery|null}){
   if(!loans?.lines.length) return null;
   return <div className="payroll-training" role="region" aria-label="Loan and advance recovery this month">
@@ -221,6 +228,7 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='days'&&!data.slip&&data.preview&&<AttendanceHint attendance={data.attendance??null} days={data.preview.days}/>}
       {tab==='days'&&!data.slip&&<TrainingHint training={data.paidTraining??null}/>}
       {tab==='days'&&!data.slip&&<LoanHint loans={data.loanRecovery??null}/>}
+      {tab==='days'&&!data.slip&&<MessHint mess={data.mess??null}/>}
       {tab==='settlement'&&<p>{data.slip?'Settlement includes final monthly net pay of '+money(data.slip.net)+'. Enter amounts already paid to avoid paying them twice.':'Finalize the employee’s last payroll month to calculate the settlement.'}</p>}
       {tab!=='slip'&&(canEdit||(!isStructure&&effective&&tab!=='settlement')||data.settlement&&tab==='settlement')&&<form key={tab+'-'+data.version+'-'+estimateVersion} onSubmit={submit}>
         <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy}

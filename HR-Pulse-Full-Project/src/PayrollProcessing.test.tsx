@@ -98,3 +98,23 @@ it('prints paid training as an earning with its days on the payslip',async()=>{
   const row=screen.getByText('Paid training').closest('tr')!;
   expect(row).toHaveTextContent('Paid training5 d');
 });
+
+// Owner, 2 Dec 2026: "add mess deduction to HR Pulse payroll processing too".
+it('shows the food (mess) deduction from the Mess Master in the preview and on the payslip',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  const preview={days:30,paidDays:30,earnings:{basic:30000},deductions:{mess:6150},gross:30000,withheld:6150,net:23850};
+  query.mockImplementation(async(_grant,path)=>{
+    if(path==='payroll') return [{id:'e1',name:'Driver One',code:'CMLL812'}];
+    return {history:[{month:'2020-01',amounts:{basic:30000,hra:0,fixedAllowance:0},reason:''}],inputs:{},version:1,slip:null,settlement:null,exitMonth:null,preview,
+      mess:{messUnit:'day',messAmount:205,messRule:'Majri OB · Camp · HPC'}};
+  });
+  render(<PayrollProcessing grant="grant"/>);
+  await screen.findByRole('heading',{name:'Salary structure'});
+  fireEvent.click(screen.getByRole('button',{name:'Monthly payroll processing'}));
+  expect(await screen.findByText(/Food \(mess\) from the Mess Master: ₹205\.00 per paid day \(Majri OB · Camp · HPC\)\./)).toBeInTheDocument();
+  expect(screen.getByRole('rowheader',{name:'Food (mess)'}).nextSibling).toHaveTextContent('₹6,150.00');
+  const {default:Payslip}=await import('./Payslip');
+  render(<Payslip slip={{paidDays:30,days:30,earnings:{basic:30000},deductions:{mess:6150},gross:30000,withheld:6150,net:23850,month:'2026-11',employee:{name:'Driver One',code:'CMLL812'}}}/>);
+  expect(screen.getAllByText('Food (mess)').some(cell=>cell.closest('tr')?.textContent?.includes('6,150'))).toBe(true);
+});

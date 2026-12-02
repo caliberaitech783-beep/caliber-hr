@@ -5,6 +5,8 @@ import {monthName} from './payslip-text.mjs';
 import {SITE_HR_LABEL} from './site-staff-routing.mjs';
 import {queueTelegram} from './telegram.mjs';
 import {readLoanRecovery,recordPayrollRecovery} from './loans.mjs';
+import {messFor} from './mess-rule.mjs';
+import {loadMessMaster} from './mess-master.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 const groups = {
@@ -57,7 +59,18 @@ export async function readPaidTraining(db,code,month){
   }
 }
 
-export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecovery=0) {
+/**
+ * Mess Master in payroll (owner, 2 Dec 2026: "add mess deduction to HR Pulse payroll processing too"): the person's mess
+ * rule (mess-rule.mjs messFor: {messUnit,messAmount}) for the month's paid days. Per day = rate × paid days to the rupee
+ * (the joining form's messAmt), per month = the fixed amount when any day is paid, none or no rule = 0.
+ */
+export function messForMonth(mess,paidDays){
+  if(!mess||!(paidDays>0)||!(mess.messAmount>0)) return 0;
+  if(mess.messUnit==='day') return Math.round(mess.messAmount*paidDays);
+  return mess.messUnit==='month'?mess.messAmount:0;
+}
+
+export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecovery=0,mess=null) {
   const [year,m]=month.split('-').map(Number);
   const days=new Date(Date.UTC(year,m,0)).getUTCDate();
   const paidDays=inputs.paidDays??days;
@@ -71,6 +84,9 @@ export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecov
   const deductions=Object.fromEntries(['deduction',...groups.statutory].map(k=>[k,inputs[k]??0]));
   // Loan and Advances (owner, 1 Dec 2026): the month's instalments, only when there are some.
   if(loanRecovery>0) deductions.loanRecovery=round(loanRecovery);
+  // Food (mess) from the Mess Master, only when there is some, so the other slips look as before.
+  const food=messForMonth(mess,paidDays);
+  if(food>0) deductions.mess=round(food);
   const sum=obj=>round(Object.values(obj).reduce((a,b)=>a+b,0));
   const gross=sum(earnings),withheld=sum(deductions);
   return {days,paidDays,earnings,deductions,gross,withheld,net:round(gross-withheld)};
@@ -272,7 +288,9 @@ export async function payroll(db,profile,method,params,input) {
   const training=period?.slip?null:await readPaidTraining(db,employee.code,month);
   // Loan and Advances: the month's due of each loan; finalize locks the loans so the amount cannot change under it.
   const loans=period?.slip?null:await readLoanRecovery(db,employee.code,month,{lock:method==='POST'&&input?.action==='finalize'});
-  const preview=structure?calculatePayroll(structure.amounts,inputs,month,training?.amount??0,loans?.amount??0):null;
+  // Mess Master: the joining record's mess rule on the saved master; a finalized slip keeps what it was issued with.
+  const mess=period?.slip?null:messFor(employee.office,await loadMessMaster(db));
+  const preview=structure?calculatePayroll(structure.amounts,inputs,month,training?.amount??0,loans?.amount??0,mess):null;
   if(method==='GET'&&params.has('pdf')){
     if(!period?.slip) throw fail('Finalize this payroll first.',409);
     const pan=validPan(employee.office?.['PAN No.']);
@@ -283,7 +301,7 @@ export async function payroll(db,profile,method,params,input) {
     // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
     const attendance=period?.slip?null:await readAttendance(db,employee.code,month);
     const {office,joining_date,...shown}=employee;
-    return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+    return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,mess,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   }
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;
@@ -310,7 +328,7 @@ export async function payroll(db,profile,method,params,input) {
       if(preview.net<0) throw fail('Deductions exceed earnings.');
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
         month,structureMonth:structure.month,rates:{...structure.amounts},hours:inputs.hours??0,
-        attendance:await readAttendance(db,employee.code,month),...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),issuedAt:new Date().toISOString(),
+        attendance:await readAttendance(db,employee.code,month),...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
         statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
         ref:slipRef(month,employee.code),verifyCode:verificationCode()};
       const signature=signSlip(slip);
@@ -323,7 +341,7 @@ export async function payroll(db,profile,method,params,input) {
       const values=numbers(input,groups.settlement);
       settlement={...values,net:round(period.slip.net+values.leaveEncashment+values.gratuity+values.otherDues-values.recovery-values.alreadyPaid)};
     } else if(action==='days'){
-      calculatePayroll(structure.amounts,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0);
+      calculatePayroll(structure.amounts,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0,mess);
       inputs.paidDays=input.paidDays;
     } else if(['adjustments','overtime','bonus','statutory'].includes(action)){
       const values=numbers(input,groups[action]);
