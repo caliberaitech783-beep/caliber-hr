@@ -41,8 +41,8 @@ const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['editable','All editable'
  ['MP','Missing punch (MP, editable)',editableBio('MP')],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],
  ['corrected','Corrected (P*)',d=>d.kind==='corrected']];
 export const finalReportCode=(code:string)=>code==='P*'?'P':['MP','DO','HM'].includes(code)?'A':code;
-const finalClass=(code:string)=>'rect-final rect-'+({P:'plain',HD:'orange',A:'red',PL:'fixed',L:'red',CO:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
-const FINAL_KEY:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['PL','Paid leave (approved)'],['L','Leave not approved / unpaid type (not paid)'],['CO','Comp off'],['OD','OD form'],['VTC','VTC training (not paid)'],['PH','Public holiday'],['WO','Weekly off']];
+const finalClass=(code:string)=>'rect-final rect-'+({P:'plain',HD:'orange',A:'red',PL:'fixed',L:'red',CO:'orange',C:'plain',HC:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
+const FINAL_KEY:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['PL','Paid leave (approved)'],['L','Leave not approved / unpaid type (not paid)'],['CO','Comp off'],['C','C-off taken (paid as present)'],['HC','Half day C-off'],['OD','OD form'],['VTC','VTC training (not paid)'],['PH','Public holiday'],['WO','Weekly off']];
 
 export default function Rectification({grant,view}:{grant:string;view:'rectify'|'final'}){
  const today=india();

@@ -95,9 +95,10 @@ export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecov
 /** Final Report codes (dat-rectification finalCode) and what each pays: a half day pays half, absent and unchecked days pay nothing. */
 // PL: approved leave, paid; L: leave not approved or of an unpaid type, not paid (owner, 1 Dec 2026). Locked days that
 // were L before that change were approved leave and are PL now (attendance-schema.sql, final-leave-pl).
-const PAID={P:1,'P*':1,HD:0.5,PL:1,CO:1,OD:1,PH:1,WO:1};
+// C / HC: a C-off taken (comp-off.mjs), paid as present; HC half a day.
+const PAID={P:1,'P*':1,HD:0.5,PL:1,CO:1,C:1,HC:0.5,OD:1,PH:1,WO:1};
 // VTC: a VTC training day (an approved OD request of duty type VTC training): counted, never paid (vtc-duty.mjs).
-const GROUP={P:'present','P*':'present',HD:'half',PL:'leave',L:'unpaidLeave',CO:'leave',OD:'od',VTC:'vtc',PH:'ph',WO:'wo',A:'absent',MP:'absent'};
+const GROUP={P:'present','P*':'present',C:'present',HC:'half',HD:'half',PL:'leave',L:'unpaidLeave',CO:'leave',OD:'od',VTC:'vtc',PH:'ph',WO:'wo',A:'absent',MP:'absent'};
 const employeeNumber=code=>{
   const v=String(code??'').toUpperCase().replace(/[\s/-]/g,'');
   return /^(CMPL|CMLL)?\d{1,9}$/.test(v)?v.replace(/^(CMPL|CMLL)/,'').replace(/^0+/,''):'';

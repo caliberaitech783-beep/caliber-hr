@@ -16,7 +16,7 @@ export type RegisterRow={id:string;code:string;name:string;siteId:string;site:st
 export type Register={from:string;to:string;policy:AttendancePolicy;rows:RegisterRow[]};
 export type RegisterMode='month'|'week-day'|'site'|'miss'|'gate';
 
-export const STATUS:Record<string,string>={P:'Full duty',HD:'Half duty',A:'Absent',MP:'Miss punch',PL:'Paid leave (approved)',L:'Leave not approved / unpaid type (not paid)',CO:'Comp off',OD:'On duty',H:'Holiday',WO:'Weekly off',IN:'In (no Out yet)'};
+export const STATUS:Record<string,string>={P:'Full duty',HD:'Half duty',A:'Absent',MP:'Miss punch',PL:'Paid leave (approved)',L:'Leave not approved / unpaid type (not paid)',CO:'Comp off',C:'C-off taken (paid as present)',HC:'Half day C-off',OD:'On duty',H:'Holiday',WO:'Weekly off',IN:'In (no Out yet)'};
 const india=()=>new Date(Date.now()+330*60_000).toISOString().slice(0,10);
 const addDays=(date:string,days:number)=>new Date(Date.parse(date+'T00:00:00Z')+days*86_400_000).toISOString().slice(0,10);
 export const monthRange=(month:string)=>{const[y,m]=month.split('-').map(Number);return {from:`${month}-01`,to:`${month}-${String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0')}`};};

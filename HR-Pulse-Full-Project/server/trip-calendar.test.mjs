@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {employeeNumber, loadHrCalendar} from './attendance-register.mjs';
 
-const fakeDb = ({people = [], holidays = [], leaves = [], ods = []}) => {
+const fakeDb = ({people = [], holidays = [], leaves = [], ods = [], compOffs = []}) => {
   const asked = [];
   return {asked, query: async (sql, values) => {
     asked.push(sql);
@@ -12,6 +12,7 @@ const fakeDb = ({people = [], holidays = [], leaves = [], ods = []}) => {
     if (sql.includes("kind='holidays'")) return {rows: holidays};
     if (sql.includes("kind='leaveRequests'")) return {rows: leaves};
     if (sql.includes("kind='outDutyRequests'")) return {rows: ods};
+    if (sql.includes('FROM hr_comp_offs')) return {rows: compOffs.filter(c => values[0].includes(c.number))};
     throw new Error('unexpected query ' + sql.slice(0, 60));
   }};
 };
@@ -60,4 +61,21 @@ test('an Employee Master line gets its own approved leave and OD (kept against t
     ods: [{employee_id: 'reg-1', from_date: '2026-11-05', to_date: '2026-11-05'}]});
   const {rows} = await loadHrCalendar(db, ['CMPL1203'], '2026-11-01', '2026-11-05', '2026-12-01');
   assert.deepEqual(rows[0].days.map(d => d.calendar), ['', 'PL', 'PL', '', 'OD']);
+});
+
+// Weekly Off and C-Off (owner, 2 Dec 2026): the person's own weekly off is WO; an approved C-off is C (HC half), paid as present.
+test('a person\'s own weekly off is WO and an approved C-off is C or HC', async () => {
+  const line = {...driver, source: 'register', id: 'reg-9', code: 'CMPL4410', number: '4410', designation: 'Supervisor', weekly_off: 'Wednesday'};
+  const db = fakeDb({people: [line], compOffs: [{number: '4410', date: '2026-11-16', part: 1}, {number: '4410', date: '2026-11-17', part: 0.5}, {number: '99', date: '2026-11-19', part: 1}]});
+  const {rows} = await loadHrCalendar(db, ['CMLL4410'], '2026-11-16', '2026-11-19', '2026-12-01');
+  assert.deepEqual(rows[0].days.map(d => d.calendar), ['C', 'HC', 'WO', '']);
+});
+
+test('an office person with no Weekly Off keeps Sunday; a site person with none has no weekly off', async () => {
+  const office = {...driver, source: 'register', id: 'reg-o', code: 'CMPL5', number: '5', designation: 'Accountant', site_type: 'Office', weekly_off: ''};
+  const site = {...driver, source: 'register', id: 'reg-s', code: 'CMPL6', number: '6', designation: 'Supervisor', site_type: '', weekly_off: ''};
+  const {rows} = await loadHrCalendar(fakeDb({people: [office, site]}), ['5', '6'], '2026-11-29', '2026-11-30', '2026-12-01');
+  const byCode = Object.fromEntries(rows.map(r => [r.code, r.days.map(d => d.calendar)]));
+  assert.deepEqual(byCode.CMPL5, ['WO', '']);
+  assert.deepEqual(byCode.CMPL6, ['', '']);
 });

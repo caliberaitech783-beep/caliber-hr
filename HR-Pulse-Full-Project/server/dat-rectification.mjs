@@ -76,8 +76,10 @@ export function compareDay({status, punches = 0, mark = '', edit = null}) {
 /** HR records (leave, comp off, OD, public holiday, office weekly off) fill a day that biometric does not show as worked. */
 // VTC: an approved OD request of duty type VTC training (vtc-duty.mjs), kept apart from OD and not paid.
 // PL: approved leave, paid; L: leave waiting for approval or of an unpaid type, not paid (attendance-register leaveMark).
-const CALENDAR = {PL: 'PL', L: 'L', CO: 'CO', OD: 'OD', VTC: 'VTC', H: 'PH', WO: 'WO'};
-export const finalCode = (code, calendar) => ['P', 'P*', 'HD'].includes(code) ? code : CALENDAR[calendar] || code;
+// C / HC: an approved C-off (comp-off.mjs), full or half day, paid as present (owner, 2 Dec 2026).
+const CALENDAR = {PL: 'PL', L: 'L', CO: 'CO', C: 'C', HC: 'HC', OD: 'OD', VTC: 'VTC', H: 'PH', WO: 'WO'};
+// A half day worked on a half day C-off is a full day present.
+export const finalCode = (code, calendar) => calendar === 'HC' && code === 'HD' ? 'P' : ['P', 'P*', 'HD'].includes(code) ? code : CALENDAR[calendar] || code;
 
 /** Final Report keeps the source status in bio_status/manual_mark/remark, but its attendance
  *  column has only P, HD and A. Approved calendar marks stay distinct for payroll. */
@@ -89,6 +91,9 @@ export function finalTotals(codes) {
     const c = finalReportCode(source);
     if (c === 'P') t.present++;
     else if (c === 'HD') { t.present += 0.5; t.absent += 0.5; }
+    // C-off taken (comp-off.mjs): counted as present, as the owner asked; HC is half a day C-off, half not worked.
+    else if (c === 'C') t.present++;
+    else if (c === 'HC') { t.present += 0.5; t.absent += 0.5; }
     else if (c === 'PL' || c === 'CO') t.leave++;
     else if (c === 'L') t.unpaidLeave++;
     else if (c === 'OD') t.od++; else if (c === 'VTC') t.vtc++; else if (c === 'PH') t.ph++; else if (c === 'WO') t.wo++;

@@ -445,3 +445,34 @@ DO $$ BEGIN
   END IF;
  END IF;
 END $$;
+
+-- C-Off (comp-off.mjs, owner 2 Dec 2026): one line per C-off form. A weekly off worked earns the C-off (read from the
+-- attendance, never stored); the form takes it on a working day within 60 days. Approved lines are C / HC in the register.
+-- Never part of the purge above.
+CREATE TABLE IF NOT EXISTS hr_comp_offs(
+ id uuid PRIMARY KEY,
+ employee_number text NOT NULL,
+ employee_code text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ site_id uuid,
+ site text NOT NULL DEFAULT '',
+ site_code text NOT NULL DEFAULT '',
+ designation text NOT NULL DEFAULT '',
+ department text NOT NULL DEFAULT '',
+ worked_day date NOT NULL,
+ off_day date NOT NULL,
+ part numeric(2,1) NOT NULL CHECK(part IN (0.5,1)),
+ work_done text NOT NULL,
+ no_overtime boolean NOT NULL DEFAULT true,
+ status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','CANCELLED')),
+ requested_by text NOT NULL,
+ requested_at timestamptz NOT NULL DEFAULT now(),
+ decided_by text,
+ decided_at timestamptz,
+ decision_note text NOT NULL DEFAULT '',
+ CHECK(off_day>worked_day AND off_day<=worked_day+60)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_comp_offs_one_a_day ON hr_comp_offs(employee_number,off_day) WHERE status IN ('PENDING','APPROVED');
+CREATE INDEX IF NOT EXISTS hr_comp_offs_person ON hr_comp_offs(employee_number,worked_day);
+CREATE INDEX IF NOT EXISTS hr_comp_offs_site ON hr_comp_offs(site_id,status,requested_at DESC);
+CREATE INDEX IF NOT EXISTS hr_comp_offs_days ON hr_comp_offs(off_day) WHERE status='APPROVED';
