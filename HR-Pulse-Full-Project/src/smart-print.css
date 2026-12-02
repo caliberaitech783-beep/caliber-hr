@@ -39,6 +39,8 @@
 .stp-foot{display:flex;flex-wrap:wrap;align-items:end;gap:8px;padding:10px 16px;border-top:1px solid #e3d8ef;background:#fcfaff}
 .stp-foot>p{flex-basis:100%;margin:0;font-size:12.5px;color:#17824a}
 .stp-foot>p.error{color:#c2352b}
+.stp-reason{display:flex;flex-direction:column;gap:3px;flex:1 1 260px;font-size:12.5px;color:#4b3a63}
+.stp-reason input{width:100%}
 .stp-foot input[type=number]{width:70px}
 .stp-spacer{flex:1}
 .stp-values{position:absolute;inset:0;background:rgba(255,255,255,.94);display:grid;place-items:center;padding:16px;z-index:2}

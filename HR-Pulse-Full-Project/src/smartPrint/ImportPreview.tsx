@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {Upload, X} from 'lucide-react';
 import FilterEditor from './FilterEditor';
 import {applySettings, type SpColumn, type SpFilter, type SpRow} from './smartPrintModel';
@@ -10,8 +10,12 @@ import '../smart-print.css';
 
 export type ImportProblem = {where: string; name?: string; site?: string; message: string};
 const PREVIEW_ROWS = 300;
+/** The words of the dialog; the import's by default. Another action that picks lines the same way (Cancel approved leave)
+ * passes its own, so its button never says Import. */
+export type PreviewWording = {heading: string; note: string; verb: string; busy: string};
+const IMPORT_WORDING: PreviewWording = {heading: 'Import with filter', note: 'Nothing is saved yet. Filter the lines and untick any you do not want; only the lines shown and ticked are imported.', verb: 'Import', busy: 'Importing…'};
 
-export default function ImportPreview({title,fileName,columns,rows,problems=[],notes=[],unit=['line','lines'],onImport,onClose}: {
+export default function ImportPreview({title,fileName,columns,rows,problems=[],notes=[],unit=['line','lines'],wording=IMPORT_WORDING,footer,onImport,onClose}: {
   title: string;
   fileName: string;
   columns: SpColumn[];
@@ -24,6 +28,9 @@ export default function ImportPreview({title,fileName,columns,rows,problems=[],n
   /** Saves the chosen lines (their positions in `rows`); resolves when saved. */
   onImport: (indexes: number[]) => Promise<void>;
   onClose: () => void;
+  wording?: PreviewWording;
+  /** Shown in the footer before the buttons (a reason box). */
+  footer?: ReactNode;
 }) {
   const [search,setSearch]=useState('');
   const [filters,setFilters]=useState<SpFilter[]>([]);
@@ -47,14 +54,14 @@ export default function ImportPreview({title,fileName,columns,rows,problems=[],n
   }
   const close=()=>{if(!busy)onClose();};
   return <div className="modal-backdrop smart-print-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)close();}}>
-    <div ref={dialog} className="modal smart-print-table" role="dialog" aria-modal="true" aria-label={`Import with filter: ${title}`} tabIndex={-1}
+    <div ref={dialog} className="modal smart-print-table" role="dialog" aria-modal="true" aria-label={`${wording.heading}: ${title}`} tabIndex={-1}
       onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();close();}}}>
       <header className="stp-head">
-        <div><h2>Import with filter</h2><p>{title} · {fileName}</p></div>
+        <div><h2>{wording.heading}</h2><p>{title} · {fileName}</p></div>
         <button type="button" aria-label="Close import" disabled={busy} onClick={close}><X aria-hidden="true"/></button>
       </header>
       <div className="stp-body">
-        <p className="stp-note">Nothing is saved yet. Filter the lines and untick any you do not want; only the lines shown and ticked are imported.</p>
+        <p className="stp-note">{wording.note}</p>
         {notes.filter(Boolean).map(note=><p key={note} className="stp-summary">{note}</p>)}
         {problems.length>0&&<details className="stp-panel stp-problems">
           <summary>{problems.length.toLocaleString('en-IN')} line{problems.length===1?'':'s'} cannot be imported and {problems.length===1?'is':'are'} left out</summary>
@@ -66,7 +73,7 @@ export default function ImportPreview({title,fileName,columns,rows,problems=[],n
             onChange={next=>{if(next.search!==undefined)setSearch(next.search);if(next.filters)setFilters(next.filters);}}/>
         </section>
         <section className="stp-panel stp-preview" aria-label="Lines to import">
-          <h3>Lines <small>{chosen.length.toLocaleString('en-IN')} to import · {shown.length.toLocaleString('en-IN')} of {rows.length.toLocaleString('en-IN')} shown{shown.length>PREVIEW_ROWS?` · first ${PREVIEW_ROWS} listed, the rest follow the ticks above`:''}</small></h3>
+          <h3>Lines <small>{chosen.length.toLocaleString('en-IN')} to {wording.verb.toLowerCase()} · {shown.length.toLocaleString('en-IN')} of {rows.length.toLocaleString('en-IN')} shown{shown.length>PREVIEW_ROWS?` · first ${PREVIEW_ROWS} listed, the rest follow the ticks above`:''}</small></h3>
           <div className="stp-row">
             <button type="button" onClick={()=>tick(shown,true)}>Tick all shown</button>
             <button type="button" onClick={()=>tick(shown,false)}>Untick all shown</button>
@@ -83,10 +90,11 @@ export default function ImportPreview({title,fileName,columns,rows,problems=[],n
       </div>
       <footer className="stp-foot">
         {error&&<p role="alert" className="error">{error}</p>}
+        {footer}
         <span className="stp-spacer"/>
         <button type="button" disabled={busy} onClick={close}>Cancel</button>
         <button type="button" className="primary" disabled={!chosen.length||busy} onClick={()=>void save()}>
-          <Upload aria-hidden="true"/>{busy?'Importing…':`Import ${chosen.length.toLocaleString('en-IN')} ${chosen.length===1?unit[0]:unit[1]}`}
+          <Upload aria-hidden="true"/>{busy?wording.busy:`${wording.verb} ${chosen.length.toLocaleString('en-IN')} ${chosen.length===1?unit[0]:unit[1]}`}
         </button>
       </footer>
     </div>

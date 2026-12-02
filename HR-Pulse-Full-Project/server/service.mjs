@@ -25,6 +25,7 @@ import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
 import {importOutDuty} from './od-import.mjs';
 import {importApprovedLeave} from './approved-leave-import.mjs';
+import {cancelApprovedLeave} from './leave-cancel.mjs';
 import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries} from './employee-number.mjs';
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
 import {createMisSiteMove} from './mis-site-move.mjs';
@@ -463,6 +464,13 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       authorize(profile,'leaveRequests',true);
       if(profile.permissions?.leaveOnly)throw problem('A leave-only login raises its own leave from Apply Leave',403);
       return importApprovedLeave({pool,transaction,service:this,profile,scope:await siteIds(pool,profile),body});
+    },
+    /* Leave requests › Cancel approved leave (leave-cancel.mjs, owner, 2 Dec 2026): list the approved leave of the login's
+       sites, or cancel the chosen ones with a reason. Not for a leave-only login. */
+    async cancelApprovedLeave(profile,body){
+      authorize(profile,'leaveRequests',true);
+      if(profile.permissions?.leaveOnly||isProjectManager(profile))throw problem('This login cannot cancel approved leave',403);
+      return cancelApprovedLeave({pool,transaction,profile,scope:await siteIds(pool,profile),body});
     },
     async importMasters(profile,kind,records){
       if(!['assets','assetCategories','assetEmployees','assetAllocationLog','assetExitClearances','holidays','leaveTypes','leavePolicies','leavePeriods','leaveAllocations','leaveRequests','leaveEncashments','leaveBlocks'].includes(kind))throw problem('Unsupported import');
