@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {importWithDrafts,repairImportDraftRows,resolveImportReferences} from './import-drafts.mjs';
 import {createService} from './service.mjs';
+import {validate} from './modules.mjs';
 const profile={actor:'hr',permissions:{hrDesktopAccess:['Master Configuration','Holiday & Leave']}};
 const kinds=['holidays','leaveTypes','leavePolicies','leavePeriods','leaveAllocations','leaveRequests','leaveEncashments','leaveBlocks'];
 test('all eight tabs preserve unmatched values in isolated drafts',async()=>{for(const kind of kinds){const inserts=[];const db={query:async(sql,args)=>{if(sql.startsWith('INSERT INTO hr_records'))inserts.push(args);return {rows:[],rowCount:0};}};const result=await importWithDrafts(db,profile,kind,[{code:'CSV1',name:'CSV Name',employeeId:'MISSING',allocated:'1.5'}],async()=>{throw Object.assign(Error('Needs setup'),{status:400});});assert.equal(result.drafts,1);assert.equal(inserts[0][4].name,'CSV Name');assert.equal(inserts[0][4].__importDraft,'true');if(kind==='leaveAllocations'){assert.equal(inserts[0][4].employeeId,'MISSING');assert.equal(inserts[0][4].allocated,'1.5');}}});
@@ -15,6 +16,12 @@ test('database startup keeps Paid Leave active as PL for selectors and imports',
  assert.match(schema,/['"]leaveTypes['"],['"]PL['"],['"]Paid Leave['"]/);
  assert.match(schema,/"isPaid":"Yes"/);
  assert.match(schema,/ON CONFLICT\(kind,code\) DO UPDATE SET[\s\S]*?status='ACTIVE'/);
+});
+
+test('Excel leave imports skip a missing reason without weakening manual request validation',async()=>{
+ const resolved=await resolveImportReferences({query:async()=>({rows:[],rowCount:0})},'leaveRequests',{code:'LR1',name:'   '});
+ assert.equal(resolved.name,'Imported leave');
+ assert.throws(()=>validate('leaveRequests',{code:'LR1',name:'',employeeId:'employee',policyId:'policy',fromDate:'2026-11-01',toDate:'2026-11-01'}),/Reason.*required/);
 });
 
 test('leave drafts resolve an active Employee Master register line by normalized Employee ID',async()=>{
