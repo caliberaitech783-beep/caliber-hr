@@ -275,6 +275,11 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   fireEvent.click(screen.getByRole('button',{name:'OD'}));
   expect(screen.getByRole('heading',{name:'OD Approval Flow'})).toBeTruthy();
   expect(await screen.findByRole('button',{name:'Save OD flow'})).toBeTruthy();
+  expect(screen.queryByLabelText(/Gate Security/i)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Gate Pass'}));
+  expect(await screen.findByLabelText(/Gate Security — Pulse usernames/i)).toBeTruthy();
+  expect(screen.getByRole('button',{name:'CMLLHRBOT'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Trial Status bot'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Trial Hierarchy'}));
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   window.location.hash='';

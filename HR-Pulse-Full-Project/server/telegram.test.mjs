@@ -115,7 +115,7 @@ test('leave templates distinguish intermediate approval and include verified dec
  const submitted=leaveMessage(record,'SUBMITTED',{siteName:'Jayant OB'});assert.match(submitted,/🏢 Site Name: Jayant OB/);assert.match(submitted,/Awaiting Site HR/);assert.doesNotMatch(submitted,/Approved By/);
 });
 import {nextApproval} from './joining-hierarchy.mjs';
-import {telegramLeaveFlow} from './telegram.mjs';
+import {telegramLeaveFlow,additionBot,leaveBot,trialBot} from './telegram.mjs';
 test('legacy leave routes require one director before final Regional HR',async()=>{
  for(const code of ['CMLL-CO','CMLL-HO','NCL-JAYANT']){
   const flow=await telegramLeaveFlow({query:async()=>({rows:[{code,data:{siteHr:'hod',regionalHr:'hr',directors:['director'],enabled:true}}]})},'site');
@@ -186,10 +186,14 @@ test('MT HR routes all three notification types only for recipients who linked t
  }
 });
 test('CMLLHRBOT sends Employee Track notifications with its three workflow links',async t=>{
- const settings={TELEGRAM_MT_BOT_TOKEN:'test',TELEGRAM_MT_BOT_USERNAME:'CMLLHRBOT',TELEGRAM_MT_WEBHOOK_SECRET:'test-secret'};
+ const settings={TELEGRAM_MT_BOT_TOKEN:'test',TELEGRAM_MT_BOT_USERNAME:'CMLLHRBOT',TELEGRAM_MT_WEBHOOK_SECRET:'test-secret',
+  TELEGRAM_EMPLOYEE_TRACK_BOT_TOKEN:'old',TELEGRAM_EMPLOYEE_TRACK_BOT_USERNAME:'EmployeeTrackBot',TELEGRAM_EMPLOYEE_TRACK_WEBHOOK_SECRET:'old',
+  TELEGRAM_LEAVE_REQUEST_BOT_TOKEN:'old',TELEGRAM_LEAVE_REQUEST_BOT_USERNAME:'LeaveRequestBot',TELEGRAM_LEAVE_REQUEST_WEBHOOK_SECRET:'old',
+  TELEGRAM_TRIAL_STATUS_BOT_TOKEN:'old',TELEGRAM_TRIAL_STATUS_BOT_USERNAME:'TrialStatusBot',TELEGRAM_TRIAL_STATUS_WEBHOOK_SECRET:'old'};
  const previous=Object.fromEntries(Object.keys(settings).map(key=>[key,process.env[key]]));
  Object.assign(process.env,settings);
  t.after(()=>{for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
+ assert.deepEqual([additionBot(),leaveBot(),trialBot()],['mt','mt','mt']);
  const job={id:1,chat_id:'123',bot:'nagpur',mt_hr_enabled:true,message:'Assigned next step'};
  const db={release(){},async query(sql){return {rows:sql.startsWith('SELECT o.')?[job]:[]};}};
  const send=t.mock.fn();
