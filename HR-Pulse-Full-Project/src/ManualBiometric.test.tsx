@@ -250,8 +250,8 @@ it('words the hover card of every status from the day and its WH',()=>{
  const duty=(inTime:string,outTime:string,minutes:number)=>({in:'',out:'',inTime,outTime,minutes});
  const card=(extra:object,wh:number|null=9)=>dayCard(day('2026-11-03',extra) as unknown as DatDay,wh);
  expect(card({status:'P',tone:'orange',minutes:370,duties:[duty('09:00 AM','03:10 PM',370)]})).toEqual({title:'Tue, 3 Nov',rows:[['In','09:00 AM'],['Out','03:10 PM']],
-  totals:[['Worked','6:10 h'],['Working hours (WH)','9:00 h'],['Needed for P','5:30 h']],reason:'Present, hours short: below 8:00 h'});
- expect(card({status:'HD',minutes:290,duties:[duty('09:00 AM','01:50 PM',290)]})).toMatchObject({totals:[['Worked','4:50 h'],['Working hours (WH)','9:00 h'],['Needed for HD','4:30 h']],reason:'Half day: below 5:30 h'});
+  totals:[['Worked','6:10 h'],['Working hours (WH)','9:00 h'],['Needed for P','4:30 h']],reason:'Present (full day), hours short: below 8:00 h'});
+ expect(card({status:'HD',minutes:290,duties:[duty('09:00 AM','01:50 PM',290)]})).toMatchObject({totals:[['Worked','4:50 h'],['Working hours (WH)','9:00 h'],['Needed for P','4:30 h']],reason:'Half day (saved before half days were removed)'});
  expect(card({status:'A',minutes:60,duties:[duty('09:00 AM','10:00 AM',60)]}).reason).toBe('Absent: worked below 4:30 h');
  expect(card({status:'A'}).reason).toBe('Absent: no punch; the machine has other punches this day');
  expect(card({status:'DO'}).reason).toBe('Device outage: no punch on the machine this day');
@@ -269,7 +269,7 @@ it('marks a P with an extra punch, and an MP box says what is missing (owner, 29
  const duty={in:'',out:'',inTime:'11:49 AM',outTime:'07:55 PM',minutes:486},of=(extra:object)=>day('2026-11-03',extra) as unknown as DatDay;
  const marked=dayCard(of({status:'P',tone:'orange',marked:true,minutes:486,duties:[duty],calc:['3 Nov 11:49 AM → 07:55 PM = 8:06','3 Nov 11:50 AM In → (extra In: first In taken)','= 8:06, WH 12 → P (orange: hours short)']}),12);
  expect(marked.rows).toEqual([['In','11:49 AM'],['Out','07:55 PM'],['11:50 AM In','extra In: first In taken']]);
- expect(marked.reason).toBe('Present, hours short: below 11:00 h. Marked: extra or unmatched punch');
+ expect(marked.reason).toBe('Present (full day), hours short: below 11:00 h. Marked: extra or unmatched punch');
  const punches=[{time:'06:55 AM',kind:'Out'},{time:'08:19 PM',kind:'In'}];
  expect(boxLines(of({status:'MP',punches,box:['08:19 PM In','No Out after']}))).toEqual(['08:19 PM In','No Out after']);
  expect(boxLines(of({status:'MP',punches}))).toEqual(['06:55 AM Out','08:19 PM In']);
