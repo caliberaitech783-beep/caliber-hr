@@ -79,9 +79,11 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
   setBusy('request');
   try{
    const dates=chosen.map(r=>r.d.date).sort();
-   const out=await api<{id:string;expires:string;count:number;employees:number;sentTo:string[]}>(grant,'attendance/dat/rectification/otp','POST',{site,from:dates[0],to:dates.at(-1),
+   // Recheck with the same complete range that produced the visible MP/HD/DO/HM rows. Narrowing this to only the
+   // selected dates can change cross-midnight punch pairing and incorrectly reject a still-editable MP as stale.
+   const out=await api<{id:string;expires:string;count:number;employees:number;sentTo:string[]}>(grant,'attendance/dat/rectification/otp','POST',{site,from:data.from,to:data.to,
     directors:[...directors],changes:chosen.map(r=>({biometricId:r.p.biometricId,date:r.d.date,to:r.to,remark:r.to==='P'?remarkOf(r):''}))},90_000);
-   setPending({id:out.id,from:dates[0],to:dates.at(-1)!,count:out.count,employees:out.employees,directors:out.sentTo,requestedBy:'you',expires:out.expires});setOtp('');
+   setPending({id:out.id,from:data.from,to:data.to,count:out.count,employees:out.employees,directors:out.sentTo,requestedBy:'you',expires:out.expires});setOtp('');
   }catch(e){setProblem((e as Error).message);}finally{setBusy('');}
  }
  async function verify(){

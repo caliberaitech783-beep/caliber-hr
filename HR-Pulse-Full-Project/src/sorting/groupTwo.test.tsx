@@ -109,7 +109,7 @@ it("Rectification sorts its lines by date, blank remarks last; a tick on a sorte
  expect(screen.getByText('3 matching · 1 selected (1 employee)')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Request one OTP'}));
  expect(await screen.findByText(/OTP sent on CMLLHRBOT to Mohit Chadda/)).toBeTruthy();
- expect(calls.find(c=>c.url.endsWith('rectification/otp'))!.body).toEqual({site:'Majri OC',from:D2,to:D2,directors:['mohitchadda'],changes:[{biometricId:'3003',date:D2,to:'P',remark:'Out not pressed'}]});
+ expect(calls.find(c=>c.url.endsWith('rectification/otp'))!.body).toEqual({site:'Majri OC',from:D1,to:D3,directors:['mohitchadda'],changes:[{biometricId:'3003',date:D2,to:'P',remark:'Out not pressed'}]});
 });
 
 it('Shift Master sorts shifts by time of day and grace, the blank grace last both ways',async()=>{
