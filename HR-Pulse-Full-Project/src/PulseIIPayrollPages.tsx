@@ -19,6 +19,10 @@ export const pulseIIPayrollPages = {
     slug: 'salary-processing',
     about: 'Salary master, the salary sheet from the locked roster, RHR review and Director approval with holds, the hold salary ledger and the Finance bank files.',
   },
+  'Other Income & Deductions': {
+    slug: 'salary-adjustments',
+    about: 'Enter optional other income and deductions before calculating salary for the location and payroll month.',
+  },
 } as const;
 export type PulseIIPayrollPage = keyof typeof pulseIIPayrollPages;
 export const isPulseIIPayrollPage = (name: string): name is PulseIIPayrollPage => Object.hasOwn(pulseIIPayrollPages, name);
