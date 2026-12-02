@@ -105,3 +105,37 @@ test('the feed reads imported salary fields and keeps unclassified gross separat
   ['2103','HPC','C',30000,0],
  ]);
 });
+
+// Owner, 2 Dec 2026: the Mess Master in salary; "Send no mess" for a person whose Camp / Non-Camp is not saved.
+test('the mess is worked out from the Mess Master and the joining record, and sent only when the record names it',()=>{
+ const majri={'Salary Type':'HPC','Skill Category':'1375','Site / Project':'Majri OB'};
+ const joined=[
+  {code:'CMLL22501',office:{...majri,'Accommodation Category':'Camp'}},
+  {code:'CMLL22502',office:{...majri,'Accommodation Category':'NonCamp'}},
+  {code:'CMLL22503',office:majri},
+  {code:'CMLL22504',office:{'Salary Type':'HPC','Skill Category':'1341','Site / Project':'Jayant OB East','Mess Plan':'M500'}},
+  {code:'CMLL22505',office:{'Salary Type':'NON','Skill Category':'1341','Monthly Gross Salary':'30000','Site / Project':'Sasti OB','Accommodation Category':'Camp','Special Approval (food)':'SP1'}},
+  {code:'CMLL22506',office:{'Salary Type':'HPC','Skill Category':'1341','Site / Project':'Dhoptala OB','Accommodation Category':'NonCamp'}},
+  {code:'CMLL22507',office:{'Salary Type':'STD','Monthly Gross Salary':'40000','Site / Project':'Majri OB','Accommodation Category':'Camp','PAN No.':'ABCDE1234F'}},
+ ];
+ const register=[{employee_id:'CMPL8812',category:'SKILLED'}];
+ const {people,withMess}=salaryDetails(register,joined);
+ const by=Object.fromEntries(people.map(p=>[p.number,p]));
+ assert.deepEqual([by['22501'].messUnit,by['22501'].messAmount],['day',205]);
+ assert.deepEqual([by['22502'].messUnit,by['22502'].messAmount],['day',102.5]);
+ assert.equal(by['22503'].messUnit,undefined,'no Camp / Non-Camp saved: no mess sent');
+ assert.deepEqual([by['22504'].messUnit,by['22504'].messAmount],['month',500]);
+ assert.deepEqual([by['22505'].messUnit,by['22505'].messAmount],['day',70],'Sasti special approval SP1 = the second Fixed rule with a rate');
+ assert.deepEqual([by['22506'].messUnit,by['22506'].messAmount],['none',0],'Dhoptala local HPC: food not allowed, no deduction');
+ assert.equal(by['22507'].messUnit,undefined,'a standard office scheme has no mess');
+ assert.equal(by['8812'].messUnit,undefined,'an Employee Master line alone has no Camp / Non-Camp: no mess');
+ assert.equal(withMess,5);
+ // The saved master wins over the starting one.
+ const saved={sites:[{site:'Majri OB',company:'CMLL',plans:false,rules:[{category:'Camp',duty:'HPC',rate:220,per:'day',food:'Allowed',remark:''}]}],plans:[{id:'NO',t:'none',r:0}]};
+ const after=salaryDetails([],joined.slice(0,2),saved).people;
+ assert.deepEqual([after[0].messUnit,after[0].messAmount],['day',220]);
+ assert.deepEqual([after[1].messUnit,after[1].messAmount],['none',0],'Majri Non-Camp HPC is not on the saved master: no deduction');
+ // An Employee Master line that sends another scheme takes the mess away.
+ const moved=salaryDetails([{employee_id:'CMLL22501',salaryScheme:'FIX',salary_scheme:'FIX',fixed_salary:'25000'}],joined.slice(0,1)).people[0];
+ assert.equal(moved.scheme,'FIX');assert.equal(moved.messUnit,undefined);
+});
