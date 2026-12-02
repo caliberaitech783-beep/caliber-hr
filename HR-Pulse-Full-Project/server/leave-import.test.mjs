@@ -31,6 +31,16 @@ test('leave draft employee matching refuses inactive and duplicate Employee Mast
  ]),'leaveRequests',{employeeId:'6667'}),/multiple records/);
 });
 
+test('every imported OB location resolves to its active OC site without guessing duplicates',async()=>{
+ const siteId='11111111-1111-4111-8111-111111111111',queries=[];
+ const db={query:async(sql,args=[])=>{queries.push([sql,args]);return {rows:args[0]==='sites'&&args[1]?.includes('gauri pauni oc')?[{id:siteId}]:[],rowCount:0};}};
+ const resolved=await resolveImportReferences(db,'leaveRequests',{siteId:'  GAURI   PAUNI OB  '});
+ assert.equal(resolved.siteId,siteId);
+ assert.deepEqual(queries[0][1][1],['gauri pauni ob','gauri pauni oc']);
+ const duplicateDb={query:async()=>({rows:[{id:'ob-site'},{id:'oc-site'}]})};
+ await assert.rejects(resolveImportReferences(duplicateDb,'leaveRequests',{siteId:'ANY NEW MINE OB'}),/multiple records/);
+});
+
 test('existing imported drafts repair in place while unresolved drafts keep their issue',async()=>{
  const fixed={id:'fixed',data:{__importDraft:'true',__importIssue:'old'}},blocked={id:'blocked',data:{__importDraft:'true',__importIssue:'still blocked'}};
  const rows=await repairImportDraftRows([fixed,blocked],async row=>{if(row.id==='blocked')throw Error('not ready');return {...row,version:2,data:{employeeId:'employee-id'}};});

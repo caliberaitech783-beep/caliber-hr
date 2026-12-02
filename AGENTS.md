@@ -14,6 +14,7 @@ Owner, 3 December 2026: a leave import draft said “Employee ID: no active reco
 - A joined employee continues to win over its same-site register line, preserving its request history. The import is held when the number is absent, LEFT/inactive, or appears at multiple sites; it never guesses.
 - Existing red review drafts can now be opened in View/edit, have the matching employee selected/saved, and then submitted. New imports resolve the register employee immediately.
 - Existing Leave / OD import drafts are also retried automatically when their list is opened. A draft that now resolves and passes normal validation becomes an ordinary draft immediately; a row with another real problem stays in review with its original message.
+- Imported site references treat every standalone `OB` word as the corresponding `OC` site name (for example, `SASTI OB` resolves to active `Sasti OC`, and the rule applies to every location). An exact OB site and its OC alias both being active remains ambiguous and is held for review; the resolver never guesses.
 - `HR-Pulse-Full-Project/server/import-drafts.mjs` holds the resolver; `server/leave-import.test.mjs` checks register-only, normalized, inactive and duplicate IDs.
 
 # Salary Head Master (site-wise HPC salary heads)
