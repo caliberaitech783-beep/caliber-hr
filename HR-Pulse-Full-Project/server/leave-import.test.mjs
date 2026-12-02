@@ -1,10 +1,32 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {importWithDrafts} from './import-drafts.mjs';
+import {importWithDrafts,resolveImportReferences} from './import-drafts.mjs';
 import {createService} from './service.mjs';
-const profile={actor:'hr',permissions:{hrDesktopAccess:['Master Configuration']}};
+const profile={actor:'hr',permissions:{hrDesktopAccess:['Master Configuration','Holiday & Leave']}};
 const kinds=['holidays','leaveTypes','leavePolicies','leavePeriods','leaveAllocations','leaveRequests','leaveEncashments','leaveBlocks'];
 test('all eight tabs preserve unmatched values in isolated drafts',async()=>{for(const kind of kinds){const inserts=[];const db={query:async(sql,args)=>{if(sql.startsWith('INSERT INTO hr_records'))inserts.push(args);return {rows:[],rowCount:0};}};const result=await importWithDrafts(db,profile,kind,[{code:'CSV1',name:'CSV Name',employeeId:'MISSING',allocated:'1.5'}],async()=>{throw Object.assign(Error('Needs setup'),{status:400});});assert.equal(result.drafts,1);assert.equal(inserts[0][4].name,'CSV Name');assert.equal(inserts[0][4].__importDraft,'true');if(kind==='leaveAllocations'){assert.equal(inserts[0][4].employeeId,'MISSING');assert.equal(inserts[0][4].allocated,'1.5');}}});
 test('valid imports use normal validation, database failures are not turned into drafts',async()=>{const queries=[];const db={query:async sql=>{queries.push(sql);return {rows:[],rowCount:0};}};assert.equal((await importWithDrafts(db,profile,'holidays',[{code:'H',name:'H'}],async()=>{})).drafts,0);await assert.rejects(importWithDrafts(db,profile,'holidays',[{code:'H',name:'H'}],async()=>{throw Object.assign(Error('duplicate'),{code:'23505'});}));assert.ok(!queries.some(q=>q.startsWith('INSERT')));});
 test('import drafts cannot be submitted even when they have request-shaped data',async()=>{const db={query:async sql=>({rows:sql.startsWith('SELECT *')?[{data:{__importDraft:'true'},status:'DRAFT',version:1}]:[]}),release(){}};await assert.rejects(createService({connect:async()=>db}).submit(profile,'leaveRequests','11111111-1111-4111-8111-111111111111',1),/Resolve the imported draft/);});
 test('leave import requires write permission before opening a transaction',async()=>{const service=createService({connect:async()=>{throw Error('must not connect');}});await assert.rejects(service.importMasters({permissions:{hrDesktopAccess:[]}},'leaveTypes',[{}]),e=>e.status===403);});
+
+test('leave drafts resolve an active Employee Master register line by normalized Employee ID',async()=>{
+ const registerId='66670000-0000-4000-8000-000000000001',calls=[];
+ const db={query:async(sql,args=[])=>{calls.push([sql,args]);
+  if(sql.includes("kind='employees' AND status IN"))return {rows:[]};
+  if(sql.includes('FROM hr_employee_master_register'))return {rows:[{id:registerId,name:'SUMANT KUMAR',site_id:'site-1',data:{employeeId:'CMPL06667',status:'ACTIVE'}}]};
+  if(sql.includes('WHERE kind=$1'))return {rows:[{id:'policy-1'}],rowCount:1};
+  return {rows:[],rowCount:0};
+ }};
+ const resolved=await resolveImportReferences(db,'leaveRequests',{employeeId:'CMLL6667',policyId:'PL',code:'LR1',name:'Leave',fromDate:'2026-10-31',toDate:'2026-11-03'});
+ assert.equal(resolved.employeeId,registerId);assert.equal(resolved.policyId,'policy-1');
+ assert.ok(calls.some(([sql])=>sql.includes('FROM hr_employee_master_register')),'the complete Employee Master is read');
+});
+
+test('leave draft employee matching refuses inactive and duplicate Employee Master lines',async()=>{
+ const db=rows=>({query:async sql=>sql.includes("kind='employees' AND status IN")?{rows:[]}:sql.includes('FROM hr_employee_master_register')?{rows}:{rows:[],rowCount:0}});
+ await assert.rejects(resolveImportReferences(db([{id:'left',name:'Sumant',site_id:'s1',data:{employeeId:'CMLL6667',status:'LEFT'}}]),'leaveRequests',{employeeId:'CMLL6667'}),/no active record/);
+ await assert.rejects(resolveImportReferences(db([
+  {id:'one',name:'Sumant',site_id:'s1',data:{employeeId:'CMLL6667',status:'ACTIVE'}},
+  {id:'two',name:'Sumant',site_id:'s2',data:{employeeId:'CMPL06667',status:'ACTIVE'}}
+ ]),'leaveRequests',{employeeId:'6667'}),/multiple records/);
+});
