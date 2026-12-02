@@ -88,8 +88,11 @@ export function payslipContent(slip){
     return yy+18;
   };
   const rates=slip.rates||{};
-  const EARN=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']].filter(([k])=>k in slip.earnings);
-  const DED=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['loanRecovery','Loan / advance'],['mess','Food (mess)']].filter(([k])=>k in slip.deductions);
+  // Salary Head Master lines (head_<CODE>) follow the fixed ones, by their names.
+  const withHeads=(list,amounts)=>[...list.filter(([k])=>k in amounts),...Object.keys(amounts).filter(k=>k.startsWith('head_'))
+    .map(k=>[k,slip.salaryHeads?.lines?.find(l=>'head_'+l.code===k)?.name||k.slice(5)])];
+  const EARN=withHeads([['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']],slip.earnings);
+  const DED=withHeads([['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['loanRecovery','Loan / advance'],['mess','Food (mess)']],slip.deductions);
   const left=rows(M,y,'Earnings',EARN.map(([k,l])=>[l,slip.earnings[k],k in rates?Number(rates[k]).toLocaleString('en-IN'):k==='overtime'&&slip.hours?slip.hours+' h':k==='paidTraining'&&slip.paidTraining?.days?slip.paidTraining.days+' d':'-']),['Gross',slip.gross],true);
   const right=rows(M+half+24,y,'Deductions',DED.map(([k,l])=>[l,slip.deductions[k]]),['Total',slip.withheld],false);
   y=Math.max(left,right)+6;

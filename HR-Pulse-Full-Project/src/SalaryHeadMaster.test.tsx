@@ -88,3 +88,16 @@ it('the import sample reads back, by Word for Formula or head name',async()=>{
   expect(read.unused).toEqual(['PF']);
   expect(read.lines[0].heads).toEqual({BASIC:'1375'});
 });
+
+it('the payslip names the Salary Head Master lines and their rates',async()=>{
+  const {default:Payslip}=await import('./Payslip');
+  render(<Payslip slip={{paidDays:26,days:30,month:'2026-11',gross:43134,withheld:265,net:42869,employee:{name:'PRINCE KUMAR',code:'CMPL19451'},
+    earnings:{basic:36634,head_FOODALLOWANCE:3900,allowance:0},deductions:{head_CANTEEN:200,pf:0},rates:{basic:1409,head_FOODALLOWANCE:150},
+    salaryHeads:{rule:'Dudhichua East OB · category C',lines:[{code:'BASIC',name:'Basic',type:'Earning',per:'day',value:1409},{code:'GOVBASIC',name:'Govt Basic',type:'Reference',per:'day',value:1409},
+      {code:'FOODALLOWANCE',name:'Food Allowance',type:'Earning',per:'day',value:150},{code:'CANTEEN',name:'Canteen',type:'Deduction',per:'month',value:200}]}}}/>);
+  const food=screen.getByText('Food Allowance').closest('tr')!;
+  expect(food).toHaveTextContent('150');
+  expect(food).toHaveTextContent('3,900');
+  expect(screen.getByText('Canteen').closest('tr')).toHaveTextContent('200');
+  expect(screen.queryByText('Govt Basic')).toBeNull();
+});

@@ -10,7 +10,14 @@ export type EmployerCost={pf:number;esic:number;gratuity:number;ctc:number};
 export type YearToDate={from:string;to:string;months:number;gross:number;net:number;pf:number;esic:number;pt:number;tds:number};
 export type PayslipData={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number;month:string;
   employee:{name:string;code:string;site?:string;designation?:string;department?:string};rates?:Amounts;hours?:number;attendance?:Attendance|null;issuedAt?:string;
-  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string;signature?:string;paidTraining?:PaidTraining|null};
+  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string;signature?:string;paidTraining?:PaidTraining|null;salaryHeads?:SalaryHeads|null};
+/** Salary Head Master heads the slip was paid by (BASIC is earnings.basic, the others head_<CODE>). */
+export type SalaryHeads={skill?:string;rule:string;lines:{code:string;name:string;type:'Earning'|'Deduction'|'Reference';per:'day'|'month';value:number}[]};
+/** The fixed lines of a slip, then its Salary Head Master lines (head_<CODE>) by their names. */
+export function slipLines(list:[string,string][],amounts:Amounts,heads?:SalaryHeads|null):[string,string][]{
+  const named=(k:string)=>heads?.lines.find(l=>'head_'+l.code===k)?.name||k.slice(5);
+  return [...list.filter(([k])=>k in amounts),...Object.keys(amounts).filter(k=>k.startsWith('head_')).map(k=>[k,named(k)] as [string,string])];
+}
 /** The month's paid trainings (Paid Training Master), as the server counted them. */
 export type PaidTraining={amount:number;days:number;lines:{id:string;type:string;from:string;to:string;days:number;rate:number;amount:number}[]};
 
@@ -58,7 +65,7 @@ function Rows({rows,total}:{rows:[string,number][];total:[string,number]}){
 export default function Payslip({slip}:{slip:PayslipData}){
   const e=slip.employee,rates=slip.rates||{},att=slip.attendance,st=slip.statutory,er=slip.employer,ytd=slip.ytd;
   const absent=att?att.days.filter(d=>d.code==='A'||d.code==='MP').map(d=>Number(d.date.slice(8))):[];
-  const earn=EARN.filter(([k])=>k in slip.earnings),deduct=DEDUCT.filter(([k])=>k in slip.deductions);
+  const earn=slipLines(EARN,slip.earnings,slip.salaryHeads),deduct=slipLines(DEDUCT,slip.deductions,slip.salaryHeads);
   const takeHome=slip.gross?Math.round(slip.net/slip.gross*100):0;
   const ref=slip.ref||'PSL/'+slip.month+'/'+e.code;
   return <article className="payslip" aria-label={'Payslip '+e.code+' '+slip.month}>

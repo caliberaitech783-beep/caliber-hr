@@ -86,11 +86,11 @@ function HeadsTab({grant,config,busy,run,say,onHeads}:TabProps&{onHeads:(heads:S
    <div className="shift-fields">
     <label>Salary head name<input value={draft.name} onChange={set('name')} maxLength={60} required placeholder="House Rent Allowance"/></label>
     <label>Word for Formula<input value={editing||draft.code} onChange={set('code')} disabled={!!editing} maxLength={20} required placeholder="HRA"/></label>
-    <label>Type<select value={draft.type} onChange={set('type')}><option>Earning</option><option>Deduction</option></select></label>
+    <label>Type<select value={draft.type} onChange={set('type')}><option>Earning</option><option>Deduction</option><option value="Reference">Reference (shown, not paid)</option></select></label>
     <label>Per<select value={draft.per} onChange={set('per')}><option value="day">per day</option><option value="month">per month</option></select></label>
     <label>Remark<input value={draft.remark} onChange={set('remark')} maxLength={200}/></label>
    </div>
-   <p className="shift-help">The Word for Formula is how other heads use it in a formula (HRA = BASIC * 5 / 100). It cannot be changed once saved.</p>
+   <p className="shift-help">A Reference head (such as GOVBASIC) is shown and can be used in formulas, but payroll never pays or deducts it. The Word for Formula is how other heads use it in a formula (HRA = BASIC * 5 / 100). It cannot be changed once saved.</p>
    <button type="submit" className="shift-add" disabled={busy}>{editing?'Save head':'Add head'}</button>
    {editing&&<button type="button" disabled={busy} onClick={()=>{setEditing('');setDraft(blankHead);}}>Cancel edit</button>}
   </form>:<p className="shift-help">Only a head office login (every site) adds or changes heads.</p>}

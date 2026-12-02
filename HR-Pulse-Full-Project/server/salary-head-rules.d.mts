@@ -1,5 +1,5 @@
-export type SalaryHead={code:string;name:string;type:'Earning'|'Deduction';per:'day'|'month';order:number;active:boolean;remark?:string};
-export const HEAD_TYPES:readonly ['Earning','Deduction'];
+export type SalaryHead={code:string;name:string;type:'Earning'|'Deduction'|'Reference';per:'day'|'month';order:number;active:boolean;remark?:string};
+export const HEAD_TYPES:readonly ['Earning','Deduction','Reference'];
 export const HEAD_PER:readonly ['day','month'];
 export const SKILLS:readonly {code:string;label:string}[];
 export const FUNCTIONS:readonly string[];

@@ -8,7 +8,8 @@
 //    ROUND(BASIC * 0.0833). Words, numbers, + - * / ( ) and ROUND / MIN / MAX only; nothing else is ever evaluated.
 //  - Site-wise: each site has one set of values per HPC skill category (A–D) from an effective date. A person's own entry
 //    (an exception) changes only the heads it names, over their site's set.
-export const HEAD_TYPES = Object.freeze(['Earning', 'Deduction']);
+// Reference (owner, 2 Dec 2026: GOVBASIC is "reference only"): shown and usable in formulas, never paid or deducted.
+export const HEAD_TYPES = Object.freeze(['Earning', 'Deduction', 'Reference']);
 export const HEAD_PER = Object.freeze(['day', 'month']);
 export const SKILLS = Object.freeze([
   {code: 'A', label: 'A – Unskilled'}, {code: 'B', label: 'B – Semi-Skilled'},
@@ -19,7 +20,7 @@ export const MAX_HEADS = 60, MAX_VALUE = 10_000_000, MAX_FORMULA = 200;
 /** The heads of the old ERP's form, put in once (schema.sql); HR adds the rest. */
 export const STARTING_HEADS = Object.freeze([
   {code: 'BASIC', name: 'Basic', type: 'Earning', per: 'day', order: 1},
-  {code: 'GOVBASIC', name: 'Govt Basic', type: 'Earning', per: 'day', order: 2},
+  {code: 'GOVBASIC', name: 'Govt Basic', type: 'Reference', per: 'day', order: 2},
   {code: 'FOODALLOWANCE', name: 'Food Allowance', type: 'Earning', per: 'day', order: 3},
 ]);
 
@@ -38,7 +39,7 @@ export function cleanHead(input) {
   const code = headCode(input?.code), name = text(input?.name).replace(/\s+/g, ' ');
   if (!code) throw fail('Word for Formula: 2 to 20 capital letters, numbers or _ , starting with a letter (not ROUND, MIN or MAX).');
   if (name.length < 2 || name.length > 60) throw fail('Head name: 2 to 60 letters.');
-  if (!HEAD_TYPES.includes(input?.type)) throw fail('Choose Earning or Deduction.');
+  if (!HEAD_TYPES.includes(input?.type)) throw fail('Choose Earning, Deduction or Reference.');
   if (!HEAD_PER.includes(input?.per)) throw fail('Choose per day or per month.');
   const remark = text(input?.remark);
   if (remark.length > 200) throw fail('Remark: at most 200 letters.');

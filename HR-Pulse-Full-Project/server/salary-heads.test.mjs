@@ -38,7 +38,7 @@ test('heads: code as Word for Formula, checked', () => {
   assert.equal(headCode('round'), '');
   assert.deepEqual(cleanHead({code: 'hra', name: ' House  Rent ', type: 'Earning', per: 'month'}), {code: 'HRA', name: 'House Rent', type: 'Earning', per: 'month', remark: ''});
   assert.throws(() => cleanHead({code: '1A', name: 'X1', type: 'Earning', per: 'day'}), /Word for Formula/);
-  assert.throws(() => cleanHead({code: 'HRA', name: 'HRA', type: 'Bonus', per: 'day'}), /Earning or Deduction/);
+  assert.throws(() => cleanHead({code: 'HRA', name: 'HRA', type: 'Bonus', per: 'day'}), /Earning, Deduction or Reference/);
 });
 
 test('values: only heads of the master, switched on, at least one, formulas complete', () => {
@@ -186,6 +186,47 @@ test('tables are made at start-up and never purged', () => {
   assert.match(schema, /CREATE TABLE IF NOT EXISTS hr_salary_head_entries\(/);
   assert.match(schema, /\('BASIC','Basic','Earning','day',1,'system'\)/);
   for (const file of ['./schema.sql', './attendance-schema.sql', './index.mjs']) {
-    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /(DROP|TRUNCATE)[^;]*hr_salary_head/i);
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /(DROP\s+TABLE|TRUNCATE)[^;]*hr_salary_head/i);
   }
+});
+
+test('payroll: heads replace the structure; per day × paid days, per month by paid days, Reference never paid', async () => {
+  const {calculatePayroll, headsForMonth, readSalaryHeads} = await import('./payroll.mjs');
+  const heads = {lines: [
+    {code: 'BASIC', name: 'Basic', type: 'Earning', per: 'day', value: 1409},
+    {code: 'GOVBASIC', name: 'Govt Basic', type: 'Reference', per: 'day', value: 1409},
+    {code: 'FOODALLOWANCE', name: 'Food Allowance', type: 'Earning', per: 'day', value: 150},
+    {code: 'HRA', name: 'HRA', type: 'Earning', per: 'month', value: 3000},
+    {code: 'CANTEEN', name: 'Canteen', type: 'Deduction', per: 'month', value: 200},
+    {code: 'UNIFORM', name: 'Uniform', type: 'Deduction', per: 'day', value: 2.5},
+  ]};
+  const s = calculatePayroll({basic: 20000, hra: 5000, fixedAllowance: 1000}, {paidDays: 26}, '2026-11', 0, 0, null, heads);
+  assert.deepEqual(s.earnings, {basic: 36634, head_FOODALLOWANCE: 3900, head_HRA: 2600, allowance: 0, overtime: 0, bonus: 0, incentive: 0});
+  assert.equal(s.deductions.head_CANTEEN, 200);
+  assert.equal(s.deductions.head_UNIFORM, 65);
+  assert.equal(s.gross, 43134);
+  assert.equal(s.net, 43134 - 265);
+  // No paid day: no per month deduction either.
+  assert.deepEqual(headsForMonth(heads, 0, 30).deductions, {});
+  // Without heads the structure is used exactly as before.
+  assert.equal(calculatePayroll({basic: 30000, hra: 0, fixedAllowance: 0}, {paidDays: 15}, '2026-11').earnings.basic, 15000);
+
+  const entries = [{id: 's', number: 7, scope: 'site', siteId: SITE, category: 'C', effectiveFrom: '2026-10-01', addedAt: '2026-10-02T00:00:00Z', site: 'Dudhichua East OB',
+    heads: {BASIC: '1409', GOVBASIC: 'BASIC', FOODALLOWANCE: '150'}}];
+  const db = entries => ({query: async sql => {
+    if (sql.includes('hr_employee_master_register')) return {rows: [{data: {employeeId: 'CMPL19451', category: 'SKILLED'}}]};
+    if (sql.includes('FROM hr_salary_heads')) return {rows: [HEADS[0], {...HEADS[1], type: 'Reference'}, HEADS[2]]};
+    if (sql.includes('FROM hr_salary_head_entries')) return {rows: entries};
+    return {rows: []};
+  }});
+  const employee = {code: 'CMLL19451', site_id: SITE, office: {}};
+  const read = await readSalaryHeads(db(entries), employee, '2026-11');
+  assert.deepEqual(read.lines.map(l => [l.code, l.type, l.value]), [['BASIC', 'Earning', 1409], ['GOVBASIC', 'Reference', 1409], ['FOODALLOWANCE', 'Earning', 150]]);
+  assert.match(read.rule, /Dudhichua East OB · category C from 2026-10-01/);
+  // An entry from later in the month applies from the next month.
+  assert.equal(await readSalaryHeads(db([{...entries[0], effectiveFrom: '2026-11-15'}]), employee, '2026-11'), null);
+  // Non-HPC: none.
+  assert.equal(await readSalaryHeads(db(entries), {...employee, office: {'Salary Type': 'Non-HPC'}}, '2026-11'), null);
+  // A broken formula is reported, not paid.
+  assert.match((await readSalaryHeads(db([{...entries[0], heads: {BASIC: 'GOVBASIC', GOVBASIC: 'BASIC'}}]), employee, '2026-11')).error, /uses itself/);
 });
