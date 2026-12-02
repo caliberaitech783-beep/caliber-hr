@@ -101,3 +101,28 @@ CREATE TABLE IF NOT EXISTS hr_mess_master(
  version integer NOT NULL DEFAULT 1,
  updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Salary Head Master (owner, 2 Dec 2026; salary-heads.mjs): the salary heads (HR adds new ones; never deleted, only
+-- switched off), and the entries: site-wise HPC values per skill category from an effective date, and a person's own
+-- values (exceptions). An entry is never changed: cancelled with a reason. Never purge these tables.
+CREATE TABLE IF NOT EXISTS hr_salary_heads(
+ code text PRIMARY KEY, name text NOT NULL, head_type text NOT NULL,
+ per text NOT NULL CHECK (per IN ('day','month')), sort integer NOT NULL, active boolean NOT NULL DEFAULT true,
+ remark text NOT NULL DEFAULT '', created_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ updated_by text, updated_at timestamptz
+);
+INSERT INTO hr_salary_heads(code,name,head_type,per,sort,created_by) VALUES
+ ('BASIC','Basic','Earning','day',1,'system'),('GOVBASIC','Govt Basic','Reference','day',2,'system'),('FOODALLOWANCE','Food Allowance','Earning','day',3,'system')
+ON CONFLICT (code) DO NOTHING;
+-- Reference heads (shown, never paid). GOVBASIC is reference only (owner, 2 Dec 2026), unless HR has changed it since.
+ALTER TABLE hr_salary_heads DROP CONSTRAINT IF EXISTS hr_salary_heads_head_type_check;
+ALTER TABLE hr_salary_heads ADD CONSTRAINT hr_salary_heads_head_type_check CHECK (head_type IN ('Earning','Deduction','Reference'));
+UPDATE hr_salary_heads SET head_type='Reference' WHERE code='GOVBASIC' AND head_type='Earning' AND updated_by IS NULL;
+CREATE TABLE IF NOT EXISTS hr_salary_head_entries(
+ id uuid PRIMARY KEY, entry_no bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
+ scope text NOT NULL CHECK (scope IN ('site','employee')), site_id uuid NOT NULL, site text NOT NULL DEFAULT '',
+ category text NOT NULL DEFAULT '', employee_number text NOT NULL DEFAULT '', employee_id text NOT NULL DEFAULT '', name text NOT NULL DEFAULT '',
+ scheme text NOT NULL DEFAULT 'HPC', effective_from date NOT NULL, arrear_from date, heads jsonb NOT NULL, remark text NOT NULL DEFAULT '',
+ added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(), cancelled_by text, cancelled_at timestamptz, cancel_reason text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_salary_head_site_one ON hr_salary_head_entries(site_id,category,effective_from) WHERE scope='site' AND cancelled_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS hr_salary_head_employee_one ON hr_salary_head_entries(employee_number,effective_from) WHERE scope='employee' AND cancelled_at IS NULL;

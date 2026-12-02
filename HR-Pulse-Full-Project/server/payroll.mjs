@@ -7,6 +7,7 @@ import {queueTelegram} from './telegram.mjs';
 import {readLoanRecovery,recordPayrollRecovery} from './loans.mjs';
 import {messFor} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
+import {loadHeads,loadActiveEntries,headsFor,personSkill} from './salary-heads.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 const groups = {
@@ -70,20 +71,43 @@ export function messForMonth(mess,paidDays){
   return mess.messUnit==='month'?mess.messAmount:0;
 }
 
-export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecovery=0,mess=null) {
+/**
+ * Salary Head Master in payroll (owner, 2 Dec 2026: "add salary heads to HR Pulse payroll processing"; asked, he chose:
+ * GOVBASIC is reference only, the heads replace the salary structure, a per month head goes by paid days). For an HPC
+ * person whose site has values for their skill category on the 1st of the month (their own entry over it), each head:
+ * Earning per day = value × paid days, per month = value × paid days ÷ days of the month; Deduction per day = value ×
+ * paid days, per month = the value when any day is paid; Reference = shown, never paid. BASIC is earnings.basic (PF,
+ * gratuity); the others are head_<CODE>. An entry from later in the month applies from the next month.
+ * heads: {lines:[{code,name,type,per,value}]}. Returns {earnings,deductions}, amounts to the paisa.
+ */
+export const headKey=code=>code==='BASIC'?'basic':'head_'+code;
+export function headsForMonth(heads,paidDays,days){
+  const earnings={},deductions={};
+  for(const line of heads?.lines||[]){
+    const value=Number(line.value)||0;
+    if(line.type==='Earning') earnings[headKey(line.code)]=round(line.per==='day'?value*paidDays:value*paidDays/days);
+    else if(line.type==='Deduction'){const amount=line.per==='day'?value*paidDays:paidDays>0?value:0;if(amount>0)deductions[headKey(line.code)]=round(amount);}
+  }
+  return {earnings,deductions};
+}
+
+export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecovery=0,mess=null,heads=null) {
   const [year,m]=month.split('-').map(Number);
   const days=new Date(Date.UTC(year,m,0)).getUTCDate();
   const paidDays=inputs.paidDays??days;
   // A public holiday worked is paid twice (PH rule, owner 28 Nov 2026), so paid days may pass the month's days, never twice them.
   if(!Number.isFinite(paidDays)||paidDays<0||paidDays>days*2||!Number.isInteger(paidDays*2))
     throw fail('Paid days must be from 0 to twice the days of the month (a worked public holiday is paid twice), in whole or half days.');
-  const earnings=Object.fromEntries(groups.structure.map(k=>[k,round(structure[k]*paidDays/days)]));
+  // The Salary Head Master's heads replace the structure for an HPC person who has them.
+  const fromHeads=heads?.lines?.length?headsForMonth(heads,paidDays,days):null;
+  const earnings=fromHeads?fromHeads.earnings:Object.fromEntries(groups.structure.map(k=>[k,round((structure?.[k]??0)*paidDays/days)]));
   Object.assign(earnings,{allowance:inputs.allowance??0,overtime:round((inputs.hours??0)*(inputs.hourlyRate??0)),bonus:inputs.bonus??0,incentive:inputs.incentive??0});
   // Paid training is added only when the month has some, so the slips without it look as before.
   if(paidTraining>0) earnings.paidTraining=round(paidTraining);
   const deductions=Object.fromEntries(['deduction',...groups.statutory].map(k=>[k,inputs[k]??0]));
   // Loan and Advances (owner, 1 Dec 2026): the month's instalments, only when there are some.
   if(loanRecovery>0) deductions.loanRecovery=round(loanRecovery);
+  if(fromHeads) Object.assign(deductions,fromHeads.deductions);
   // Food (mess) from the Mess Master, only when there is some, so the other slips look as before.
   const food=messForMonth(mess,paidDays);
   if(food>0) deductions.mess=round(food);
@@ -255,6 +279,31 @@ async function verifySlip(db,scope,ref,code){
     paidDays:slip.paidDays,gross:slip.gross,net:slip.net,issuedAt:slip.issuedAt??null,signature:checkSignature(slip)};
 }
 
+/**
+ * The Salary Head Master's heads of a joined employee for a month (on its 1st): only an HPC person with a skill category
+ * (joining record, else their one Employee Master line). null when none apply; {error} when a formula fails, so the
+ * screen says why and the structure is used. Before the tables exist, null.
+ */
+export async function readSalaryHeads(db,employee,month){
+  const number=employeeNumber(employee.code),siteId=String(employee.site_id||'');
+  if(!number||!siteId) return null;
+  const lines=(await db.query(`SELECT data FROM hr_employee_master_register WHERE hr_employee_number(data->>'employeeId')=$1 LIMIT 2`,[number])).rows;
+  const {skill,scheme}=personSkill(lines.length===1?lines[0].data:{},employee.office);
+  if(scheme!=='HPC'||!skill) return null;
+  const [master,entries]=await Promise.all([loadHeads(db),loadActiveEntries(db,{numbers:[number],sites:[siteId]})]);
+  const found=headsFor(entries,{siteId,skill,number},month+'-01');
+  if(!found) return null;
+  const first=Object.entries(found.errors)[0];
+  if(first) return {error:`${first[0]}: ${first[1]}`};
+  const byCode=new Map(master.map(h=>[h.code,h]));
+  const out=Object.entries(found.values).map(([code,value])=>{const h=byCode.get(code)||{};return {code,name:h.name||code,type:h.type||'Earning',per:h.per||'day',value,order:h.order??999};})
+    .sort((a,b)=>a.order-b.order).map(({order,...line})=>line);
+  if(!out.some(line=>line.type==='Earning')) return null;
+  const rule=[found.siteEntry&&`${found.siteEntry.site} · category ${skill} from ${found.siteEntry.effectiveFrom} (${found.siteEntry.entryNo})`,
+    found.personEntry&&`own entry from ${found.personEntry.effectiveFrom} (${found.personEntry.entryNo})`].filter(Boolean).join(' + ');
+  return {skill,rule,lines:out};
+}
+
 const scoped="kind='employees' AND ($1::text[] IS NULL OR data->>'siteId'=ANY($1))";
 export async function payroll(db,profile,method,params,input) {
   const menus=profile.permissions.hrDesktopAccess||[];
@@ -273,7 +322,7 @@ export async function payroll(db,profile,method,params,input) {
   const employee=(await db.query(`SELECT e.id,e.name,e.code,e.status,coalesce(site.name,'') AS site,
     coalesce(nullif(des.name,''),e.data->>'designation',e.data#>>'{fields,Designation}',e.data#>>'{officeData,Designation}','') AS designation,
     coalesce(nullif(dep.name,''),e.data->>'department',e.data#>>'{fields,Department}',e.data#>>'{officeData,Department}','') AS department,
-    coalesce(e.data->'officeData','{}'::jsonb) AS office,e.data->>'joiningDate' AS joining_date
+    coalesce(e.data->'officeData','{}'::jsonb) AS office,e.data->>'joiningDate' AS joining_date,e.data->>'siteId' AS site_id
     FROM hr_records e
     LEFT JOIN hr_records site ON site.id::text=e.data->>'siteId' AND site.kind='sites'
     LEFT JOIN hr_records dep ON dep.id::text=e.data->>'departmentId' AND dep.kind='departments'
@@ -291,7 +340,10 @@ export async function payroll(db,profile,method,params,input) {
   const loans=period?.slip?null:await readLoanRecovery(db,employee.code,month,{lock:method==='POST'&&input?.action==='finalize'});
   // Mess Master: the joining record's mess rule on the saved master; a finalized slip keeps what it was issued with.
   const mess=period?.slip?null:messFor(employee.office,await loadMessMaster(db));
-  const preview=structure?calculatePayroll(structure.amounts,inputs,month,training?.amount??0,loans?.amount??0,mess):null;
+  // Salary Head Master: an HPC person's heads replace the structure; a finalized slip keeps what it was issued with.
+  const headsRead=period?.slip?null:await readSalaryHeads(db,employee,month);
+  const heads=headsRead?.lines?headsRead:null;
+  const preview=structure||heads?calculatePayroll(structure?.amounts??null,inputs,month,training?.amount??0,loans?.amount??0,mess,heads):null;
   if(method==='GET'&&params.has('pdf')){
     if(!period?.slip) throw fail('Finalize this payroll first.',409);
     const pan=validPan(employee.office?.['PAN No.']);
@@ -301,8 +353,8 @@ export async function payroll(db,profile,method,params,input) {
   if(method==='GET'){
     // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
     const attendance=period?.slip?null:await readAttendance(db,employee.code,month);
-    const {office,joining_date,...shown}=employee;
-    return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,mess,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+    const {office,joining_date,site_id,...shown}=employee;
+    return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   }
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;
@@ -322,13 +374,14 @@ export async function payroll(db,profile,method,params,input) {
     await db.query('INSERT INTO hr_salary_structure(employee_id,month,amounts,reason,actor) VALUES($1,$2,$3,$4,$5)',[employeeId,month,amounts,reason,profile.actor]);
     await db.query("UPDATE hr_payroll_period SET inputs=inputs-'statutoryReviewed',version=version+1 WHERE employee_id=$1 AND month >= $2 AND slip IS NULL",[employeeId,month]);
   } else {
-    if(!structure) throw fail('Save an effective salary structure first.');
+    if(!structure&&!heads) throw fail(headsRead?.error?`Salary Head Master: ${headsRead.error}. Correct the site's values or save a salary structure.`:'Save an effective salary structure first.');
     let slip=null,settlement=null;
     if(action==='finalize'){
       if(!inputs.statutoryReviewed) throw fail('Review and save statutory deductions before finalizing.');
       if(preview.net<0) throw fail('Deductions exceed earnings.');
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
-        month,structureMonth:structure.month,rates:{...structure.amounts},hours:inputs.hours??0,
+        month,structureMonth:structure?.month??null,rates:heads?Object.fromEntries(heads.lines.filter(l=>l.type!=='Reference').map(l=>[headKey(l.code),l.value])):{...structure.amounts},hours:inputs.hours??0,
+        ...(heads?{salaryHeads:heads}:{}),
         attendance:await readAttendance(db,employee.code,month),...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
         statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
         ref:slipRef(month,employee.code),verifyCode:verificationCode()};
@@ -342,7 +395,7 @@ export async function payroll(db,profile,method,params,input) {
       const values=numbers(input,groups.settlement);
       settlement={...values,net:round(period.slip.net+values.leaveEncashment+values.gratuity+values.otherDues-values.recovery-values.alreadyPaid)};
     } else if(action==='days'){
-      calculatePayroll(structure.amounts,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0,mess);
+      calculatePayroll(structure?.amounts??null,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0,mess,heads);
       inputs.paidDays=input.paidDays;
     } else if(['adjustments','overtime','bonus','statutory'].includes(action)){
       const values=numbers(input,groups[action]);

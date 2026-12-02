@@ -132,7 +132,7 @@ it('Other Masters is a main menu just before Administration & Settings, with Mes
  expect(mains.indexOf('Other Masters')).toBe(mains.indexOf('Administration & Settings')-1);
  fireEvent.click(within(sidebar).getByRole('button',{name:'Other Masters'}));
  const submenu=await within(sidebar).findByLabelText('Other Masters submenus');
- expect(within(submenu).getAllByRole('button').map(button=>button.textContent)).toEqual(['Mess Master','Import / Export']);
+ expect(within(submenu).getAllByRole('button').map(button=>button.textContent)).toEqual(['Mess Master','Salary Head Master','Import / Export']);
  const other=await screen.findByRole('region',{name:'Other Masters'});
  expect(await within(other).findByRole('heading',{name:'Mess Master'})).toBeVisible();
  fireEvent.click(within(submenu).getByRole('button',{name:'Import / Export'}));
