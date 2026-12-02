@@ -6,6 +6,7 @@ import { grantedMenus } from './modules.mjs';
 import { siteIds } from './scope.mjs';
 import {employeeNumber,typedIdProblem,numberHolders,holderLine,samePerson} from './employee-number.mjs';
 import {loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './working-hours.mjs';
+import {accommodationValue,accommodationLabel} from './mess-rule.mjs';
 
 const kind = 'employeeMasterRegister';
 const pageSize = 50;
@@ -22,7 +23,7 @@ const siteNames = {
   'WCL-SASTI': 'Sasti OB',
 };
 const fields = ['employeeId','name','department','designation','category','reportingTo','contact','email','status'];
-const additionalEditableFields=['aFormNo','leavingDate','workingHours','salaryScheme','skill','monthlyGrossSalary','fixedSalary','accountNo','bankName','ifscCode','branch'];
+const additionalEditableFields=['aFormNo','leavingDate','workingHours','accommodation','salaryScheme','skill','monthlyGrossSalary','fixedSalary','accountNo','bankName','ifscCode','branch'];
 // Why a line is removed (owner, 23 Nov 2026: an employee is deleted only in HR Pulse). A person who has left is not
 // removed: the status is set to LEFT with the leaving date, so the history stays.
 export const REMOVE_REASONS = Object.freeze(['Duplicate line','Wrong entry','Not our employee']);
@@ -61,7 +62,7 @@ const amountLabels = new Map([
   ['FIXEDSALARY','fixedSalary'], ['NONHPCFIXEDSALARY','fixedSalary'],
 ]);
 const baseLabels = new Set([...fields.map(labelKey), ...employeeIdLabels,
-  'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS']);
+  'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS','ACCOMMODATIONCATEGORY','CAMPNONCAMP']);
 const extraColumnKey = label => {
   const key=labelKey(label);
   return baseLabels.has(key)||bankField(label)||salaryLabels.has(key)||amountLabels.has(key) ? '' : key;
@@ -199,6 +200,12 @@ function parseChanges(input, allowed) {
   if (changes.leavingDate && !isDate(changes.leavingDate)) throw fail('Leaving date must be a date.');
   // Working Hours of a register line (owner, 28 Nov 2026): one of Working Hour Master's hours, or blank.
   if (changes.workingHours!==undefined) { if (workingHoursProblem(changes.workingHours,allowed)) throw fail(workingHoursProblem(changes.workingHours,allowed)); changes.workingHours = normalizeWorkingHours(changes.workingHours,allowed); }
+  // Camp / Non-Camp (owner, 2 Dec 2026): decides the Mess Master's food deduction in salary (mess-rule.mjs).
+  if (changes.accommodation!==undefined) {
+    const value=accommodationValue(changes.accommodation);
+    if (value===null) throw fail('Camp / Non-Camp must be Camp, Non-Camp or blank.');
+    changes.accommodation=value;
+  }
   return {changes,sourceChanges};
 }
 
@@ -248,6 +255,7 @@ const joinedData = (includeGross=false) => `jsonb_build_object(
   'skill',COALESCE(${office('Skill Category')},''),
   ${includeGross?`'monthlyGrossSalary',${office('Monthly Gross Salary')},`:''}
   'workingHours',COALESCE(${office('Working Hours *')},''),
+  'accommodation',COALESCE(${office('Accommodation Category')},''),
   'officeData',COALESCE(e.data->'officeData','{}'::jsonb),
   'aFormNo',COALESCE(${office('A-Form No.')},''),'bankName',COALESCE(${office('Bank Name')},''),'ifscCode',COALESCE(${office('IFSC Code')},''),
   'accountNo',COALESCE(NULLIF(${office('New Account No')},''),${office('Bank Account No')},''),'branch',COALESCE(${office('Branch Name')},''))`;
@@ -293,7 +301,7 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
       const siteLabel = row => row.source==='joining' ? siteNames[row.site_code] || row.site_name : row.site_name;
       const formatRows = ({rows}) => rows.map(row=>{
         const {sources:_,officeData:____,monthlyGrossSalary:__,fixedSalary:___,...data}=row.data||{};
-        return {id:row.id,...data,...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
+        return {id:row.id,...data,accommodation:accommodationLabel(data.accommodation),...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
           ...(row.source==='joining'?{source:'joining'}:{})};
       });
       if (params.get('export') === '1') {

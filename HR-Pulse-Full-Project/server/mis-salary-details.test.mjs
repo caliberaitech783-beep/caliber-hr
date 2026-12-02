@@ -139,3 +139,30 @@ test('the mess is worked out from the Mess Master and the joining record, and se
  const moved=salaryDetails([{employee_id:'CMLL22501',salaryScheme:'FIX',salary_scheme:'FIX',fixed_salary:'25000'}],joined.slice(0,1)).people[0];
  assert.equal(moved.scheme,'FIX');assert.equal(moved.messUnit,undefined);
 });
+
+// Owner, 2 Dec 2026: "add camp/non-camp column in employee master". A person with no joining record (most drivers)
+// takes the mess from Employee Master's Camp / Non-Camp, the line's site and the scheme sent.
+test('Employee Master Camp / Non-Camp gives the mess of a person with no joining record',()=>{
+ const register=[
+  {employee_id:'CMPL8812',category:'SKILLED',site_name:'Majri OB',accommodation:'Camp'},
+  {employee_id:'CMPL8813',category:'SKILLED',site_name:'Gauri Pauni OB 2nd',accommodation:'NonCamp'},
+  {employee_id:'CMPL8814',category:'SKILLED',site_name:'Majri OB'},
+  {employee_id:'CMPL8815',category:'SKILLED',site_name:'Jayant OB',accommodation:'Camp'},
+  {employee_id:'CMPL8816',category:'SKILLED',site_name:'Majri OB',accommodation:'Camp'},
+  {employee_id:'CMLL8816',category:'SKILLED',site_name:'Majri OB',accommodation:'NonCamp'},
+  {employee_id:'CMPL8817',salary_scheme:'FIX',fixed_salary:'25000',site_name:'Sasti OB',accommodation:'Camp'},
+  {employee_id:'CMPL8818',category:'SKILLED',site_name:'Majri OB',accommodation:'NonCamp'},
+ ];
+ const joined=[{code:'CMLL8818',office:{'Salary Type':'HPC','Skill Category':'1409','Site / Project':'Majri OB'}}];
+ const {people,withMess}=salaryDetails(register,joined);
+ const by=Object.fromEntries(people.map(p=>[p.number,p]));
+ assert.deepEqual([by['8812'].messUnit,by['8812'].messAmount,by['8812'].messRule],['day',205,'Majri OB · Camp · HPC · Employee Master']);
+ assert.deepEqual([by['8813'].messUnit,by['8813'].messAmount],['none',0],'Gauri Pauni local HPC: food not allowed');
+ assert.equal(by['8814'].messUnit,undefined,'Camp / Non-Camp not set: no mess');
+ assert.equal(by['8815'].messUnit,undefined,'a mess-plan site needs a plan, which Employee Master does not hold');
+ assert.equal(by['8816'].messUnit,undefined,'two lines that differ: no mess');
+ assert.equal(by['8817'].scheme,'FIX');
+ assert.deepEqual([by['8817'].messUnit,by['8817'].messAmount],['none',0],'Sasti Camp Fixed: the rule has no rate');
+ assert.equal(by['8818'].messUnit,undefined,'a joining record decides, and it names no Camp / Non-Camp');
+ assert.equal(withMess,3);
+});

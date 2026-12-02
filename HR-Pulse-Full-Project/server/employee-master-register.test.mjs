@@ -205,6 +205,10 @@ test('editing a register entry preserves site scope and rejects stale saves',asy
   assert.equal(writes.length,0);
   assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{employeeId:'CMPL-04',aFormNo:'AF-009',contact:'123'},sourceChanges:{NOMINEENAME:'New Nominee'}}),{saved:true});
   assert.deepEqual(writes,[[employeeId,'{"employeeId":"CMLL-04","aFormNo":"AF-009","contact":"123","sourceOverrides":{"NOMINEENAME":"New Nominee"}}',siteId,'WCL-SASTI','Sasti OB']]);
+  // Camp / Non-Camp (owner, 2 Dec 2026): stored as the joining form stores it; anything else is refused.
+  await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{accommodation:'Hostel'}}),{status:400,message:/Non-Camp must be/});
+  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{accommodation:'Non-Camp'}}),{saved:true});
+  assert.equal(writes[1][1],'{"accommodation":"NonCamp"}');
 });
 
 test('Edit returns every source column with its current override while preserving the imported value',async()=>{

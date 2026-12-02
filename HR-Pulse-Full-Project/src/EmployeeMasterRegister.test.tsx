@@ -270,3 +270,28 @@ it('lists an employee who joined through HR Pulse: View opens, Edit is where the
   fireEvent.click(screen.getByRole('button',{name:'View details for New Joiner'}));
   expect(await screen.findByText(/Joined through HR Pulse\. The full record is under Corporate \/ HO or OB \/ COAL › Update Existing Employee\./)).toBeInTheDocument();
 });
+
+// Owner, 2 Dec 2026: "add camp/non-camp column in employee master", so the Mess Master reaches the salary of a person
+// with no joining record.
+it('shows Camp / Non-Camp as a column and edits it from a choice',async()=>{
+  let saved:unknown;
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (options?.method==='PATCH') { saved = JSON.parse(String(options.body)); return Response.json({saved:true}); }
+    const sites = [{code:'WCL-MAJRI',label:'Majri OB'}];
+    if (url.endsWith('?edit=1')) return Response.json({name:'Ram Kumar',version:2,siteCode:'WCL-MAJRI',sites,fields:{employeeId:'CMPL8812',accommodation:'NonCamp'},sourceColumns:[],sourceValues:{}});
+    return Response.json({rows:[{id:'employee-1',name:'Ram Kumar',employeeId:'CMPL8812',site:'Majri OB',accommodation:'Non-Camp'}],total:1,pageSize:50,sites,canImport:false});
+  }));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Ram Kumar'}));
+  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
+  const camp = await within(dialog).findByLabelText('Camp / Non-Camp (mess deduction)');
+  expect(camp).toHaveValue('NonCamp');
+  fireEvent.change(camp,{target:{value:'Camp'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
+  expect(await screen.findByText('Employee details saved.')).toBeVisible();
+  expect(saved).toMatchObject({version:2,changes:{accommodation:'Camp'}});
+  const sections = within(screen.getByLabelText('Employee Master detail sections'));
+  fireEvent.click(sections.getByRole('button',{name:/Salary Details/}));
+  expect(await screen.findByRole('columnheader',{name:'CAMP / NON-CAMP'})).toBeVisible();
+  expect(screen.getByText('Non-Camp')).toBeVisible();
+});
