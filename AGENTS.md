@@ -6,6 +6,15 @@ Owner, 2 December 2026: "FOR NOW WE NEED THE OT TO BE NOT CALCULATED ... PROCESS
 - HR Pulse Payroll Processing: `OT_PAID` in `server/payroll.mjs` (and `src/otSwitch.ts` for the screen) is false. The month has no Overtime line (hours saved before are not paid), the overtime action is refused, the Overtime calculations tab is gone and a new payslip has no OT hours box. A slip finalized before keeps its OT. To pay OT again set both switches to true. `server/payroll.test.mjs` and `src/PayrollProcessing.test.tsx` check it.
 - Attendance Management (owner, 2 Dec 2026: "remove OT from the attendance overtime tab too"): with `src/otSwitch.ts` off there is no Overtime regularization tab, and Trip card and logbook / Shift roster show no OT column, OT total or OT in the export. `src/AttendancePolicy.test.tsx` and `src/MisAttendance.test.tsx` check it.
 
+# Imported leave and OD recognize the complete Employee Master
+
+Owner, 3 December 2026: a leave import draft said “Employee ID: no active record matches CMLL6667” although Employee Master showed CMLL6667 / Sumant Kumar as ACTIVE.
+
+- Generic Leave Request and OD import reference resolution searches the same complete Employee Master used by their forms: active joined employees first, then current imported register lines. `CMPL`, `CMLL`, leading zero and plain-number forms are one Employee ID.
+- A joined employee continues to win over its same-site register line, preserving its request history. The import is held when the number is absent, LEFT/inactive, or appears at multiple sites; it never guesses.
+- Existing red review drafts can now be opened in View/edit, have the matching employee selected/saved, and then submitted. New imports resolve the register employee immediately.
+- `HR-Pulse-Full-Project/server/import-drafts.mjs` holds the resolver; `server/leave-import.test.mjs` checks register-only, normalized, inactive and duplicate IDs.
+
 # Salary Head Master (site-wise HPC salary heads)
 
 Owner, 2 December 2026, with the old ERP's "Employee Salary" form (Dudhichua East OB, CMPL19451: BASIC / GOVBASIC 1387 → 1409, FOOD ALLOWANCE 150, salary and arrear effective 01-10-2026): "create this master where user needs to fill the salary heads like mess", asked whether HR must fill it for every HPC employee (answer: no, the values are site-wise per skill category), then "i need it site wise and need to add other heads also...provision for adding new heads".
