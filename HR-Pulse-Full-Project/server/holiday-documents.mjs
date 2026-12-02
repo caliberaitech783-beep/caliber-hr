@@ -4,7 +4,12 @@ import {siteIds} from './scope.mjs';
 const corporateOffice='Corporate Office';
 export const holidayGroups=[
  {name:'NCL',sites:[{name:'DCH-E',aliases:['DCH-E','NCL-DCH E','NCL-DUDE']},{name:'DCH W',aliases:['DCH W','NCL-DCH W','NCL-DUDW']},{name:'Jayant OB',aliases:['Jayant OB','NCL-JAYANT']}]},
- {name:'WCL',sites:[{name:'Sasti',aliases:['Sasti','Sasti OC','WCL-SASTI']},{name:'Majri',aliases:['Majri','Majri OC','WCL-MAJRI']},{name:'Dhoptala',aliases:['Dhoptala','Dhoptala OC','WCL-DHOPTALA']}]},
+ {name:'WCL',sites:[
+  {name:'Sasti',displayName:'Sasti OC',aliases:['Sasti','Sasti OC','Sasti OB','WCL-SASTI']},
+  {name:'Majri',displayName:'Majri OC',aliases:['Majri','Majri OC','Majri OB','WCL-MAJRI']},
+  {name:'Dhoptala',displayName:'Dhoptala OC',aliases:['Dhoptala','Dhoptala OC','Dhoptala OB','Dhoptala OB 2nd','WCL-DHOPTALA']},
+  {name:'Gauri Pauni OC',displayName:'Gauri Pauni OC',aliases:['Gauri Pauni OC','Gauri Pauni OC (2nd)','Gauri Pauni OB','Gauri Pauni OB 2nd','Gauri Pouni OB','Gouri Pauni OB','WCL-GAURI','WCL-GAURI-PAUNI']}
+ ]},
  {name:corporateOffice,sites:[{name:'CHP',aliases:['CHP','CHO','CMLL-HO','Chandrapur HO']},{name:'NGP',aliases:['NGP','CMLL-CO','Nagpur CO']},{name:'KSR',aliases:['KSR']}]}
 ];
 export function holidayAliases(site,group){const groupName=group==='CO/HO'?corporateOffice:group;return holidayGroups.filter(g=>!groupName||g.name===groupName).flatMap(g=>g.sites).filter(s=>!site||s.name===site).flatMap(s=>s.aliases);}
