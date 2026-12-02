@@ -75,3 +75,17 @@ test('lookup endpoints expose only reference types needed by permitted forms, ne
  await service.lookups(profile(['Holiday & Leave']));assert.ok(kinds.includes('employees'));assert.ok(!kinds.includes('leaveRequests'));
  await service.lookups(profile(['Master Configuration']));assert.ok(!kinds.includes('leaveRequests'));
 });
+test('site-filtered leave lists fall back to joined and Employee Master employee sites',async()=>{
+ let countSql='',countValues=[];
+ const db={query:async(sql,values=[])=>{
+  if(sql.startsWith('SELECT count(*)')){countSql=sql;countValues=values;return {rows:[{count:0}]};}
+  if(sql.startsWith('SELECT r.*'))return {rows:[]};
+  return {rows:[]};
+ }};
+ const site='11111111-1111-4111-8111-111111111111';
+ await createService(db).list(profile(['Holiday & Leave']),'leaveRequests',new URLSearchParams({siteId:site}));
+ assert.match(countSql,/NULLIF\(r\.data->>'siteId',''\)/);
+ assert.match(countSql,/e\.kind='employees'.*e\.id::text=r\.data->>'employeeId'/);
+ assert.match(countSql,/hr_employee_master_register request_employee.*request_employee\.id::text=r\.data->>'employeeId'/);
+ assert.ok(countValues.includes(site));
+});
