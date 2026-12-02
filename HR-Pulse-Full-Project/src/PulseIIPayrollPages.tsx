@@ -11,6 +11,12 @@ import {inPulseII} from './hr-paths';
    Pulse-II's sign-in reaches the frame. "Open in a new tab" stays for a browser that will not show it. */
 export const PULSE_II_ORIGIN = 'https://pulse-ll.cmll.in';
 export const pulseIIPayrollPages = {
+  /* Owner, 2 Dec 2026: "a dashboard serial number wise ... in serial number one ... the live status of what is the
+     salary status". One Payroll Dashboard holds every payroll report by Sr No; it reads only. */
+  'Payroll Dashboard': {
+    slug: 'payroll-dashboard',
+    about: 'Where the month\'s salary stands, Sr No wise. Sr 1: one line per site with the days locked and waiting, the roster, the salary sheets and the salary master\'s counts, read live.',
+  },
   'Final Attendance Roster': {
     slug: 'final-attendance-roster',
     about: 'Roster 1 (drivers and operators, from trip cards of Director-locked days) and Roster 2 (other staff, from biometric punches), marked final by HR and locked for salary. Unlock only by a Director with an OTP.',
