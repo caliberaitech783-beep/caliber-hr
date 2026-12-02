@@ -336,7 +336,7 @@ it('places both settings sections around reports and opens their module chips',a
  expect(await screen.findByRole('heading',{name:'Access permission'})).toBeVisible();
  const sidebar=within(screen.getByRole('navigation'));
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
- expect(names.slice(-5)).toEqual(['Compliance & Statutory','Reports & MIS','Audit Logs','Administration & Settings','Others']);
+ expect(names.slice(-6)).toEqual(['Compliance & Statutory','Reports & MIS','Audit Logs','Other Masters','Administration & Settings','Others']);
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
  expect(await screen.findByRole('button',{name:'Audit register'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(sidebar.getByRole('button',{name:'Others'}));
