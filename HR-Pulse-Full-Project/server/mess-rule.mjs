@@ -1,0 +1,70 @@
+// The Mess Master in salary (owner, 2 Dec 2026: "have u applied this in salary?", then "Send no mess" for a person whose
+// Camp / Non-Camp is not saved). Pulse-II's Salary Processing deducts MESS from each person's salary master line (mess unit
+// day / month / none and the amount). HR Pulse works that line out here from the saved Mess Master and the person's
+// joining record, and sends it with the salary details (mis-salary-details.mjs).
+//
+// The rule is the joining form's (src/salaryCalc.ts foodRule), so the salary preview and the salary agree:
+//  - HPC and Non-HPC only (a standard office scheme has no mess); the site is the form's 'Site / Project'.
+//  - A mess-plan site (Jayant, Dudhichua): the person's 'Mess Plan' (D113, D150, M500, NO…).
+//  - Non-HPC with 'Special Approval (food)' (SP1…): that rate per day.
+//  - Otherwise the site's rule of the duty (HPC = HPC, Non-HPC = Fixed) and the 'Accommodation Category' (Camp / NonCamp);
+//    a Fixed duty with no rule of that category takes the site's first Fixed rule. A rule with no rate is no deduction.
+// Nothing is sent (null), so Pulse-II keeps what it has, when the site is not on the master, the scheme is not HPC /
+// Non-HPC, or the plan or the Camp / Non-Camp is not saved. A special approval no longer on the master falls back to the
+// site's rule, as on the form.
+// src/messRule.test.ts checks that STARTING_MESS_MASTER is the website's starting master and that this rule and foodRule agree.
+
+const HPC_CAMP = {category: 'Camp', duty: 'HPC', rate: 205, per: 'day', food: 'Allowed', remark: 'Only for HPC Rate (8 hrs duty)'};
+const FIX_CAMP = {category: 'Camp', duty: 'Fixed', rate: null, per: 'day', food: 'Allowed', remark: 'Fixed Rate (12 hrs duty)'};
+const HPC_NONCAMP_NO = {category: 'NonCamp', duty: 'HPC', rate: null, per: 'day', food: 'Not Allowed', remark: 'Only for HPC Rate (8 hrs duty)'};
+/** The website's starting master (src/salaryCalc.ts DEFAULT_MESS_SITES / MESS_PLANS), used while none is saved. */
+export const STARTING_MESS_MASTER = Object.freeze({
+  sites: [
+    {site: 'Jayant OB East', company: 'CMLL', plans: true, rules: []},
+    {site: 'Jayant OB West', company: 'CMLL', plans: true, rules: []},
+    {site: 'Dhudhichua OB West', company: 'CMLL', plans: true, rules: []},
+    {site: 'Dhudhichua OB East', company: 'CMLL', plans: true, rules: []},
+    {site: 'Nagpur Corporate Office', company: 'CMLL', plans: false, rules: []},
+    {site: 'Chandrapur Head Office', company: 'CMLL', plans: false, rules: []},
+    {site: 'Majri OB', company: 'CMLL', plans: false, rules: [HPC_CAMP, {category: 'NonCamp', duty: 'HPC', rate: 102.5, per: 'day', food: 'Allowed', remark: 'Only for HPC Rate (8 hrs duty)'}, FIX_CAMP]},
+    {site: 'Dhoptala OB', company: 'CMLL', plans: false, rules: [HPC_CAMP, HPC_NONCAMP_NO, FIX_CAMP]},
+    {site: 'Gouri Pauni OB', company: 'CMLL', plans: false, rules: [HPC_CAMP, HPC_NONCAMP_NO, FIX_CAMP]},
+    {site: 'Sasti OB', company: 'CMPL SCR JV', plans: false, rules: [HPC_CAMP, HPC_NONCAMP_NO, FIX_CAMP,
+      {category: 'Camp', duty: 'Fixed', rate: 100, per: 'day', food: 'Allowed', remark: 'Fixed Rate (12 hrs duty) – special approval'},
+      {category: 'Camp', duty: 'Fixed', rate: 70, per: 'day', food: 'Allowed', remark: 'Fixed Rate (12 hrs duty) – special approval'}]},
+  ],
+  plans: [{id: 'D113', t: 'day', r: 113, label: '₹113 per day'}, {id: 'D150', t: 'day', r: 150, label: '₹150 per day'},
+    {id: 'M500', t: 'month', r: 500, label: '₹500 per month (fixed)'}, {id: 'NO', t: 'none', r: 0, label: 'No mess – food not taken'}],
+});
+
+const text = value => String(value ?? '').trim();
+const unit = (t, r) => t === 'none' || !(Number(r) > 0) ? {messUnit: 'none', messAmount: 0} : {messUnit: t === 'month' ? 'month' : 'day', messAmount: Number(r)};
+
+/**
+ * office: the joining record's officeData; master: the saved Mess Master or null (the starting one).
+ * Returns {messUnit:'day'|'month'|'none', messAmount, messRule} or null (nothing to send).
+ */
+export function messFor(office = {}, master = null) {
+  const m = master && Array.isArray(master.sites) && Array.isArray(master.plans) ? master : STARTING_MESS_MASTER;
+  const type = text(office['Salary Type']).toUpperCase();
+  if (type !== 'HPC' && type !== 'NON') return null;
+  const siteName = text(office['Site / Project']);
+  const site = m.sites.find(s => s.site === siteName);
+  if (!site) return null;
+  if (site.plans) {
+    const plan = m.plans.find(p => p.id === text(office['Mess Plan']));
+    return plan ? {...unit(plan.t, plan.r), messRule: `${site.site} · mess plan ${plan.id}`} : null;
+  }
+  const special = text(office['Special Approval (food)']);
+  if (special && type === 'NON') {
+    const rates = site.rules.filter(r => r.duty === 'Fixed' && r.rate);
+    const index = /^SP(\d+)$/.exec(special) ? Number(special.slice(2)) : -1;
+    if (rates[index]) return {...unit('day', rates[index].rate), messRule: `${site.site} · special approval ${special}`};
+  }
+  const category = text(office['Accommodation Category']);
+  if (category !== 'Camp' && category !== 'NonCamp') return null;
+  const duty = type === 'HPC' ? 'HPC' : 'Fixed';
+  const rule = site.rules.find(r => r.duty === duty && r.category === category) || (duty === 'Fixed' ? site.rules.find(r => r.duty === 'Fixed') : undefined);
+  if (!rule) return {messUnit: 'none', messAmount: 0, messRule: `${site.site} · not on the master`};
+  return {...unit(rule.per === 'month' ? 'month' : 'day', rule.rate), messRule: `${site.site} · ${category} · ${duty}`};
+}
