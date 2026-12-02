@@ -30,5 +30,28 @@ export function createDeletion(pool){return {
  for(const r of rows)await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'DELETE',$2,$3,$4)",[profile.actor,kind,r.id,{code:r.code,name:r.name}]);
  await db.query('DELETE FROM hr_records WHERE kind=$1 AND id=ANY($2::uuid[])',[kind,ids]);await db.query('COMMIT');return {deleted:rows.length};
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
+ },
+ async deleteLeavePreview(profile){
+  authorize(profile,'leaveRequests');
+  const rows=(await pool.query("SELECT r.id,r.version FROM hr_records r WHERE r.kind='leaveRequests' AND "+scopeSql('r','$1','$2')+' ORDER BY r.id LIMIT 10001',[await siteIds(pool,profile),profile.actor])).rows;
+  if(rows.length>10000)fail('Delete individual records first; bulk deletion supports 10,000 records');
+  return {records:rows};
+ },
+ async deleteLeaveRecords(profile,input){
+  authorize(profile,'leaveRequests');
+  if(input.confirmation!=='DELETE ALL LEAVE RECORDS')fail('Type DELETE ALL LEAVE RECORDS to confirm',400);
+  const targets=input.records;
+  if(!Array.isArray(targets)||!targets.length||targets.length>10000||targets.some(r=>!r||!/^[0-9a-f-]{36}$/i.test(r.id)||!Number.isInteger(r.version))||new Set(targets.map(r=>r.id)).size!==targets.length)fail('Invalid deletion selection',400);
+  const db=await pool.connect();try{await db.query('BEGIN');await db.query('LOCK TABLE hr_records IN SHARE ROW EXCLUSIVE MODE');const ids=targets.map(r=>r.id);
+   const rows=(await db.query("SELECT r.* FROM hr_records r WHERE r.kind='leaveRequests' AND r.id=ANY($1::uuid[]) AND "+scopeSql('r','$2','$3')+' FOR UPDATE',[ids,await siteIds(db,profile),profile.actor])).rows;
+   if(rows.length!==targets.length)fail('Records changed or are outside your site access. Reload before deleting.');
+   if(rows.some(row=>row.version!==targets.find(target=>target.id===row.id).version))fail('A record changed. Reload before deleting.');
+   const refs=await db.query("SELECT r.code FROM hr_records r WHERE NOT(r.id=ANY($1::uuid[])) AND EXISTS (SELECT 1 FROM jsonb_each_text(r.data) f WHERE f.value=ANY($2::text[])) LIMIT 1",[ids,ids]);
+   if(refs.rowCount)fail('Records are still referenced by '+refs.rows[0].code+'. Nothing was deleted.');
+   for(const row of rows)await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'PURGE_LEAVE','leaveRequests',$2,$3)",[profile.actor,row.id,{code:row.code,name:row.name,status:row.status}]);
+   await db.query('DELETE FROM hr_approvals WHERE record_id=ANY($1::uuid[])',[ids]);
+   await db.query("DELETE FROM hr_records WHERE kind='leaveRequests' AND id=ANY($1::uuid[])",[ids]);
+   await db.query('COMMIT');return {deleted:rows.length};
+  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
  }
 };}

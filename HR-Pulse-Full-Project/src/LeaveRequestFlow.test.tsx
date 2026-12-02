@@ -26,6 +26,24 @@ it('offers single and bulk deletion for leave drafts and confirms the server sel
  await waitFor(()=>expect(deletes).toEqual([{records:[draft]}]));
 });
 
+it('offers a separate all-leave purge with a stronger confirmation phrase',async()=>{
+ const approved={id:'22222222-2222-4222-8222-222222222222',version:2};
+ const calls:{url:string;body:unknown}[]=[];
+ vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+  if(url.endsWith('/all-preview'))return Response.json({records:[approved]});
+  if(url.endsWith('/all-confirm')){calls.push({url,body:JSON.parse(String(init?.body))});return Response.json({deleted:1});}
+  return Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50});
+ });
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Delete all leave records'}));
+ expect(await screen.findByText('all leave records in your site access')).toBeTruthy();
+ const confirm=screen.getByRole('button',{name:'Delete permanently'}) as HTMLButtonElement;
+ expect(confirm.disabled).toBe(true);
+ fireEvent.change(screen.getByLabelText('Type DELETE ALL LEAVE RECORDS to confirm'),{target:{value:'DELETE ALL LEAVE RECORDS'}});
+ fireEvent.click(confirm);
+ await waitFor(()=>expect(calls).toEqual([{url:expect.stringContaining('/all-confirm'),body:{records:[approved],confirmation:'DELETE ALL LEAVE RECORDS'}}]));
+});
+
 /* Owner, 20 Nov 2026: Employee → HOD → Directors (OTP) → Regional HR (final). */
 const steps=[{stage:1,label:'HOD (concerned) — any one',approvers:['ops.hod']},{stage:2,label:'Directors — approve by OTP, any one',approvers:['mohitchadda','manishchadda'],otp:true},{stage:3,label:'Regional HR — final approval, any one',approvers:['vinodpinjarkar']}];
 const leave={id:'11111111-1111-4111-8111-111111111111',kind:'leaveRequests',code:'LR-1',name:'Family function',state:'PENDING',stage:1,approvers:['ops.hod','mohitchadda','manishchadda','vinodpinjarkar'],approval_steps:steps,telegram_flow:true,requested_by:'ravi.k',version:4,history:[],data:{employeeName:'Ravi Kumar'}};

@@ -34,3 +34,29 @@ for(const options of [{status:'PENDING'},{status:'APPROVED'},{status:'REJECTED'}
   assert.ok(!queries.some(query=>query.startsWith('DELETE')));
  });
 }
+
+test('all-leave preview includes every status within the existing site scope',async()=>{
+ const service=createDeletion({async query(sql,values){
+  assert.match(sql,/r\.kind='leaveRequests'/);
+  assert.doesNotMatch(sql,/AND r\.status='DRAFT' AND NOT EXISTS/);
+  assert.match(sql,/scoped_employee/);
+  assert.equal(values[1],leaveUser.actor);
+  return {rows:input.records};
+ }});
+ assert.deepEqual(await service.deleteLeavePreview(leaveUser),input);
+});
+
+test('all-leave purge removes approval history and every selected leave status with audit',async()=>{
+ const queries=[];const db={release(){},async query(sql){queries.push(sql);if(sql.startsWith('SELECT r.*'))return {rows:[{id,version:1,status:'APPROVED',code:'LR-1',name:'Approved leave',data:{siteId:'site'}}]};if(sql.startsWith('SELECT r.code'))return {rowCount:0,rows:[]};return {rows:[],rowCount:0};}};
+ const service=createDeletion({connect:async()=>db});
+ assert.deepEqual(await service.deleteLeaveRecords(leaveUser,{...input,confirmation:'DELETE ALL LEAVE RECORDS'}),{deleted:1});
+ assert.ok(queries.some(sql=>sql.includes("'PURGE_LEAVE'")));
+ assert.ok(queries.some(sql=>sql.startsWith('DELETE FROM hr_approvals')));
+ assert.ok(queries.some(sql=>sql.startsWith("DELETE FROM hr_records WHERE kind='leaveRequests'")));
+ assert.equal(queries.at(-1),'COMMIT');
+});
+
+test('all-leave purge requires the exact destructive confirmation phrase',async()=>{
+ const service=createDeletion({connect:()=>{throw Error('must not connect');}});
+ await assert.rejects(service.deleteLeaveRecords(leaveUser,{...input,confirmation:'DELETE'}),/DELETE ALL LEAVE RECORDS/);
+});
