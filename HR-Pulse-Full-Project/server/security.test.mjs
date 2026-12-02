@@ -90,5 +90,9 @@ test('site-filtered leave lists match direct, joined, register and legacy OB/OC 
  assert.match(countSql,/candidate_site\.id::text=request_site\.value/);
  assert.match(countSql,/selected_site\.code,selected_site\.name/);
  assert.match(countSql,/replace\(.*' ob ',' oc '/);
+ assert.match(countSql,/r\.data->>'site'/);
+ assert.match(countSql,/imported_joined_employee\.code.*hr_employee_number/);
+ assert.match(countSql,/imported_register_employee\.data->>'employeeId'.*hr_employee_number/);
+ assert.match(countSql,/r\.data->>'empCode'/);
  assert.ok(countValues.includes(site));
 });
