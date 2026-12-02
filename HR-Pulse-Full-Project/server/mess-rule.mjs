@@ -64,7 +64,24 @@ const MESS_SITE_FOR = {
   // Employee Master has one Jayant OB for the master's East and West, both mess-plan sites with the same plans.
   'Jayant OB': 'Jayant OB East',
 };
-export const messSiteName = site => MESS_SITE_FOR[text(site)] || text(site);
+/*
+ * Site Master names its mines "… OC" (Majri OC, Gauri Pauni OC (2nd), Dhoptala OC), and an Employee Master line takes
+ * its site name from there. On 2 Dec 2026 Pulse-II's salary master showed MESS "None" for Majri OC: "Majri OC" is not
+ * a Mess Master site, so no rule was found. A name the table above does not hold is read by its mine, as Pulse-II's
+ * site names are read (hrSiteCode in mis-site-move.mjs): Dudhichua East / West, Jayant (West, else East), Dhoptala,
+ * Gauri / Gouri Pauni, Majri, Sasti. Any other name stays as it is (an office, a new site).
+ */
+function mineSite(name) {
+  const s = name.toLowerCase();
+  if (s.includes('dudhichua') || s.includes('dhudhichua')) return s.includes('east') ? 'Dhudhichua OB East' : 'Dhudhichua OB West';
+  if (s.includes('jayant')) return s.includes('west') ? 'Jayant OB West' : 'Jayant OB East';
+  if (s.includes('dhoptala') || s.includes('dhuptala')) return 'Dhoptala OB';
+  if (s.includes('gauri') || s.includes('gouri')) return 'Gouri Pauni OB';
+  if (s.includes('majri')) return 'Majri OB';
+  if (s.includes('sasti')) return 'Sasti OB';
+  return '';
+}
+export const messSiteName = site => MESS_SITE_FOR[text(site)] || mineSite(text(site)) || text(site);
 const plansOf = master => (master && Array.isArray(master.sites) && Array.isArray(master.plans) ? master : STARTING_MESS_MASTER).plans;
 const squeeze = value => text(value).toUpperCase().replace(/[^A-Z0-9]/g, '');
 /**

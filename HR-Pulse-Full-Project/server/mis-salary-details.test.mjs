@@ -167,6 +167,29 @@ test('Employee Master Camp / Non-Camp gives the mess of a person with no joining
  assert.equal(withMess,3);
 });
 
+// 2 Dec 2026: Pulse-II's salary master showed MESS "None" at Majri OC. Site Master names its mines "… OC", and an
+// Employee Master line takes that name; the mess must still find the Mess Master's site.
+test('an Employee Master line under Site Master\'s "… OC" name finds its Mess Master site',()=>{
+ const register=[
+  {employee_id:'CMPL19880',category:'SKILLED',site_name:'Majri OC',accommodation:'Camp'},
+  {employee_id:'CMPL14087',category:'SKILLED',site_name:'MAJRI OC',accommodation:'NonCamp'},
+  {employee_id:'CMPL6468',category:'SKILLED',site_name:'Gauri Pauni OC (2nd)',accommodation:'Camp'},
+  {employee_id:'CMPL21365',category:'SKILLED',site_name:'Dhoptala OC',accommodation:'Camp'},
+  {employee_id:'CMPL9444',category:'SKILLED',site_name:'Dudhichua East OC',mess_plan:'D150'},
+  {employee_id:'CMPL9445',category:'SKILLED',site_name:'Majri OC'},
+  {employee_id:'CMPL9446',category:'SKILLED',site_name:'Nagpur Corporate Office',accommodation:'Camp'},
+ ];
+ const {people}=salaryDetails(register,[]);
+ const by=Object.fromEntries(people.map(p=>[p.number,p]));
+ assert.deepEqual([by['19880'].messUnit,by['19880'].messAmount,by['19880'].messRule],['day',205,'Majri OB · Camp · HPC · Employee Master']);
+ assert.deepEqual([by['14087'].messUnit,by['14087'].messAmount],['day',102.5],'Majri local HPC: ₹102.5 a day');
+ assert.deepEqual([by['6468'].messUnit,by['6468'].messAmount],['day',205]);
+ assert.deepEqual([by['21365'].messUnit,by['21365'].messAmount],['day',205]);
+ assert.deepEqual([by['9444'].messUnit,by['9444'].messAmount],['day',150],'Dudhichua East OC takes its plan');
+ assert.equal(by['9445'].messUnit,undefined,'Camp / Non-Camp still has to be set');
+ assert.deepEqual([by['9446'].messUnit,by['9446'].messAmount],['none',0],'an office is on the master as no deduction');
+});
+
 // Owner, 2 Dec 2026: "add mess plan column in employee master". A mess-plan site (Jayant, Dudhichua) takes the line's plan.
 test('Employee Master Mess Plan gives the mess at a mess-plan site',()=>{
  const register=[
