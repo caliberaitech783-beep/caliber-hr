@@ -16,7 +16,9 @@ export type SalaryHeads={skill?:string;rule:string;lines:{code:string;name:strin
 /** The fixed lines of a slip, then its Salary Head Master lines (head_<CODE>) by their names. */
 export function slipLines(list:[string,string][],amounts:Amounts,heads?:SalaryHeads|null):[string,string][]{
   const named=(k:string)=>heads?.lines.find(l=>'head_'+l.code===k)?.name||k.slice(5);
-  return [...list.filter(([k])=>k in amounts),...Object.keys(amounts).filter(k=>k.startsWith('head_')).map(k=>[k,named(k)] as [string,string])];
+  // OT is not calculated for now (owner, 2 Dec 2026): a slip finalized before it carries overtime 0, which is not shown.
+  // A slip that paid OT keeps the line, so its earnings still add up to the gross.
+  return [...list.filter(([k])=>k in amounts&&(k!=='overtime'||amounts[k]>0)),...Object.keys(amounts).filter(k=>k.startsWith('head_')).map(k=>[k,named(k)] as [string,string])];
 }
 /** The month's paid trainings (Paid Training Master), as the server counted them. */
 export type PaidTraining={amount:number;days:number;lines:{id:string;type:string;from:string;to:string;days:number;rate:number;amount:number}[]};
