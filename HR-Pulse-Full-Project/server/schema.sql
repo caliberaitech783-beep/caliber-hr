@@ -47,6 +47,12 @@ ALTER TABLE hr_telegram_outbox ADD COLUMN IF NOT EXISTS markup jsonb;
 ALTER TABLE hr_telegram_outbox ADD COLUMN IF NOT EXISTS files jsonb;
 CREATE TABLE IF NOT EXISTS hr_telegram_files(id bigserial PRIMARY KEY,event_key text NOT NULL,name text NOT NULL,mime text NOT NULL,caption text,data bytea NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
 
+-- Paid Leave is the canonical type for imported PL rows. Keep this record active so it is available in every
+-- Leave type selector and old import drafts can resolve themselves when the list is opened.
+INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES
+ ('11000000-0000-4000-8000-000000000001','leaveTypes','PL','Paid Leave','{"code":"PL","name":"Paid Leave","description":"Paid Leave","isPaid":"Yes","maxDaysPerPeriod":366,"carryForwardMax":0,"encashable":"No","requiresDocumentAfterDays":0}','ACTIVE','system','system')
+ON CONFLICT(kind,code) DO UPDATE SET name=EXCLUDED.name,data=hr_records.data || EXCLUDED.data,status='ACTIVE',updated_by='system',updated_at=now();
+
 -- Organization masters used by the employee joining form. These inserts are
 -- idempotent so an existing administrator-managed record is never overwritten.
 INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by)

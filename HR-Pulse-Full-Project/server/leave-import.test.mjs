@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {importWithDrafts,repairImportDraftRows,resolveImportReferences} from './import-drafts.mjs';
 import {createService} from './service.mjs';
 const profile={actor:'hr',permissions:{hrDesktopAccess:['Master Configuration','Holiday & Leave']}};
@@ -8,6 +9,13 @@ test('all eight tabs preserve unmatched values in isolated drafts',async()=>{for
 test('valid imports use normal validation, database failures are not turned into drafts',async()=>{const queries=[];const db={query:async sql=>{queries.push(sql);return {rows:[],rowCount:0};}};assert.equal((await importWithDrafts(db,profile,'holidays',[{code:'H',name:'H'}],async()=>{})).drafts,0);await assert.rejects(importWithDrafts(db,profile,'holidays',[{code:'H',name:'H'}],async()=>{throw Object.assign(Error('duplicate'),{code:'23505'});}));assert.ok(!queries.some(q=>q.startsWith('INSERT')));});
 test('import drafts cannot be submitted even when they have request-shaped data',async()=>{const db={query:async sql=>({rows:sql.startsWith('SELECT *')?[{data:{__importDraft:'true'},status:'DRAFT',version:1}]:[]}),release(){}};await assert.rejects(createService({connect:async()=>db}).submit(profile,'leaveRequests','11111111-1111-4111-8111-111111111111',1),/Resolve the imported draft/);});
 test('leave import requires write permission before opening a transaction',async()=>{const service=createService({connect:async()=>{throw Error('must not connect');}});await assert.rejects(service.importMasters({permissions:{hrDesktopAccess:[]}},'leaveTypes',[{}]),e=>e.status===403);});
+
+test('database startup keeps Paid Leave active as PL for selectors and imports',()=>{
+ const schema=readFileSync(new URL('./schema.sql',import.meta.url),'utf8');
+ assert.match(schema,/['"]leaveTypes['"],['"]PL['"],['"]Paid Leave['"]/);
+ assert.match(schema,/"isPaid":"Yes"/);
+ assert.match(schema,/ON CONFLICT\(kind,code\) DO UPDATE SET[\s\S]*?status='ACTIVE'/);
+});
 
 test('leave drafts resolve an active Employee Master register line by normalized Employee ID',async()=>{
  const registerId='66670000-0000-4000-8000-000000000001',calls=[];
