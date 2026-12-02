@@ -1,10 +1,11 @@
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import App from './App';
+import App,{setStartupRetryPause,temporaryStartupError} from './App';
+import {setApiRetryPause} from './api';
 import appSource from './App.tsx?raw';
 import * as joiningDrafts from './joiningDrafts';
 import {DOCS,type Trial} from './trial-workflow-preview/records';
-afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();});
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();setStartupRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));setApiRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));});
 it('hides Administration even when assigned in the Pulse session',async()=>{
  const profile={name:'Test user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Administration']}};
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
@@ -315,6 +316,23 @@ it('keeps the saved session and automatically retries configuration during a tem
  expect(sessionStorage.getItem('hrPulseSession')).not.toBeNull();
  expect(screen.queryByRole('alert')).toBeNull();
  expect(configCalls()).toBe(2);
+});
+
+it('keeps reconnecting after the quick API retries are exhausted and recovers without sign-out',async()=>{
+ setStartupRetryPause(async()=>{});setApiRetryPause(async()=>{});
+ const profile={name:'Saved user',actor:'test',permissions:{application:'HR',hrDesktopAccess:[]}};
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'r'.repeat(43),profile}));
+ let configCalls=0;
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/api/config')&&++configCalls<=3?Promise.reject(new TypeError('network offline')):Response.json({profile,modules:{}})));
+ render(<App/>);
+ await screen.findByText('No HR menus are assigned. Contact your Pulse administrator.');
+ expect(configCalls).toBe(4);expect(sessionStorage.getItem('hrPulseSession')).not.toBeNull();
+});
+
+it('retries only temporary startup failures',()=>{
+ expect(temporaryStartupError('HR Pulse could not be reached. Check the connection and try again.')).toBe(true);
+ expect(temporaryStartupError('Service unavailable')).toBe(true);
+ expect(temporaryStartupError('HR access is not assigned to this account.')).toBe(false);
 });
 
 it('returns to sign-in when the HR API rejects a saved session',async()=>{

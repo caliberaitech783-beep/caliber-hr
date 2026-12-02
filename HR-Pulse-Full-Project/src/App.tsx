@@ -16,6 +16,10 @@ const goToPulse=()=>void pulseSignInUrl(sessionStorage).then(url=>window.locatio
 // Caliber One asked this page load to sign in through Pulse. Used once: when a sign-in kept from before
 // turns out to have ended (Pulse was signed out meanwhile), the page asks Pulse instead of showing the form.
 let startPending=startAsked(ssoPlace())&&Boolean(savedSession()?.grant);
+let startupRetryPause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+/** Tests can remove the production reconnect wait. */
+export const setStartupRetryPause=(pause:typeof startupRetryPause)=>{startupRetryPause=pause;};
+export const temporaryStartupError=(message:string)=>/could not be reached|took too long|temporar|service unavailable|http 50[0234]/i.test(message);
 
 export default function App(){
   const[session,setSession]=useState(savedSession);
@@ -23,6 +27,7 @@ export default function App(){
   const[ssoNotice,setSsoNotice]=useState(()=>sso.kind==='form'&&sso.reason==='noaccess'?'HR access is not assigned to your Pulse account.':'');
   const[config,setConfig]=useState<HRConfig>();
   const[error,setError]=useState('');
+  const[reconnecting,setReconnecting]=useState('');
   const[attempt,setAttempt]=useState(0);
   const pending=useRef<{grant:string;attempt:number;request:Promise<HRConfig>}|undefined>(undefined);
 
@@ -82,8 +87,16 @@ export default function App(){
     pending.current.request.then(value=>{
       if(!active)return;
       if(value.profile?.permissions?.application!=='HR')throw new Error('HR access is not assigned to this account.');
+      setError('');setReconnecting('');
       setConfig(value);
-    }).catch(err=>{if(active)setError(err instanceof Error?err.message:'Unable to load your HR workspace.');});
+    }).catch(async err=>{
+      if(!active)return;
+      const message=err instanceof Error?err.message:'Unable to load your HR workspace.';
+      if(!temporaryStartupError(message)){setReconnecting('');setError(message);return;}
+      setError('');setReconnecting(message);
+      await startupRetryPause(Math.min(5000+attempt*1000,15000));
+      if(active)setAttempt(value=>value+1);
+    });
     return()=>{active=false;};
   },[session,attempt]);
 
@@ -94,7 +107,7 @@ export default function App(){
     markSignedOut(sessionStorage);
     setSession(null);
     setConfig(undefined);
-    setError('');
+    setError('');setReconnecting('');
     if(grant)void pulse('logout',{grant}).catch(()=>{});
   }
 
@@ -102,5 +115,6 @@ export default function App(){
   if(!session?.grant)return leaveOnly?<div className="loading-screen" role="status">Opening your HR workspace…</div>:<HrLogin embedded={embedded} preload={loadWorkspace} notice={ssoNotice} onPulse={ssoAllowed(ssoPlace())?goToPulse:undefined} onLogin={next=>{pending.current=undefined;setError('');setSsoNotice('');setSession(next);}}/>;
   const opening=<div className="loading-screen" role="status">Opening your HR workspace…</div>;
   if(error)return <div className="loading-screen"><p role="alert">{error}</p><button onClick={()=>{setError('');setAttempt(value=>value+1);}}>Retry connection</button> <button onClick={logout}>Sign out</button></div>;
+  if(reconnecting)return <div className="loading-screen" role="status"><p>HR Pulse is temporarily reconnecting…</p><small>{reconnecting}</small><button onClick={()=>{setReconnecting('');setAttempt(value=>value+1);}}>Retry now</button> <button onClick={logout}>Sign out</button></div>;
   return config?<Suspense fallback={opening}><Workspace session={session} initialConfig={config} logout={logout} leaveOnly={leaveOnly}/></Suspense>:opening;
 }
