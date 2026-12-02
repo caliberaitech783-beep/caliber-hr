@@ -158,7 +158,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    {importErrors.length>0&&<div className="roster-warn rect-import-preview" role="alert"><b>{n(importErrors.length)} imported row{importErrors.length===1?'':'s'} need correction:</b><ul>{importErrors.slice(0,10).map(e=><li key={e}>{e}</li>)}</ul>{importErrors.length>10&&<p>And {n(importErrors.length-10)} more. Correct the Excel and import it again.</p>}</div>}
    <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} imported={imported}
     view={{key:filter+'|'+needle,label:FILTERS.find(f=>f[0]===filter)![1],corrected:filter==='corrected',test:(p,d)=>test(d)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))}} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
-   <div className="attendance-table"><table className="rect-table" aria-label="Bio vs manual attendance">
+   <div className="attendance-table freeze-head"><table className="rect-table" aria-label="Bio vs manual attendance">
     <thead><tr>{head('Employee ID','code')}{head('Name','name')}{head('Designation','designation')}{head('Date','date')}{head('Bio Att','bio','rect-centre')}{head('Manual Att','manual','rect-centre')}{head('Remark','remark')}</tr></thead>
     <tbody>{rows.length?sorted.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
      <td>{p.code}</td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{show(d.date)}</td>
@@ -213,7 +213,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
    {data.dates.length===0?<p className="roster-warn" role="status"><TriangleAlert/>No selected date is covered by the uploaded manual attendance yet.</p>
     :open===0?<p className="attendance-success" role="status">Locked covered dates: {show(data.dates[0])} → {show(data.dates[data.dates.length-1])}, by {data.locks[0].by} · {when(data.locks[0].at)}</p>
     :<p className="roster-warn" role="status"><TriangleAlert/>{locked.size?`${open} of ${data.dates.length} days are`:'These days are'} not locked yet: shown as they stand now, and can still change until “Lock attendance” in Rectification.</p>}
-   <div className="attendance-table"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
+   <div className="attendance-table freeze-head"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
     <thead><tr><th>Sr. No.</th><SortableHeader className="dat-fixed" label="Employee" sortKey="name" sort={sort} onSort={onSort}/>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label,k])=><SortableHeader key={label} label={label} sortKey={k} sort={sort} onSort={onSort}/>)}</tr></thead>
     <tbody>{people.length?sorted.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
      {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}
