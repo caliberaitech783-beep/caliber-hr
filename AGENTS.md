@@ -60,6 +60,10 @@ Owner, 1 December 2026: "create a form for this" (his HTML Loan, Advances & Sala
 - `server/loans-import.mjs` (`POST /api/loans/import`), `src/loanExcel.ts`, `src/LoanImport.tsx`; `server/loans-import.test.mjs` (in the API deploy list), `src/loanExcel.test.ts` and `src/LoanAdvances.test.tsx` check the import.
 - `server/loans.mjs` (`/api/loans`, `/api/loans/:id` with an action; tables `hr_loans`, `hr_loan_recoveries` in `attendance-schema.sql`, never in the purge), `readLoanRecovery` / `recordPayrollRecovery` used by `server/payroll.mjs`, `src/LoanAdvances.tsx`; `server/loans.test.mjs` (in the API deploy list), `server/payroll.test.mjs` and `src/LoanAdvances.test.tsx` check it.
 
+# OD approvals on Telegram
+
+Owner, 2 December 2026: Approval Master › **OD** is the OD Telegram routing tab. Office requests go Employee → concerned HOD → Regional HR; site requests are raised by the configured site HR Manager and then go concerned HOD → Regional HR. A new request sends Approve / Reject buttons only to the current approver on the configured Caliber Leave Request bot; approval advances the same HRMS approval, rejection closes it, and the final result goes to the mapped employee and initiator. Telegram validates the linked Pulse username, current stage and stored approval version; pending requests retain the route captured when submitted. Leave and every other Telegram workflow are unchanged. `server/od-telegram.mjs`, `server/service.mjs`, `src/ApprovalMaster.tsx`; `server/od-telegram.test.mjs` and `server/out-duty.test.mjs` check it.
+
 # Paid Training Master (drivers and operators)
 
 Owner, 1 December 2026: "create a new master name Paid Training form for drivers and operators".

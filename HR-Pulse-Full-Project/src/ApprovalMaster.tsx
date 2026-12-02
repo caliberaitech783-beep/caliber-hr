@@ -17,7 +17,7 @@ export default function ApprovalMaster({grant}:{grant:string}){
   {tab==='Trial Hierarchy'&&<HierarchyMaster grant={grant}/>}
   {tab==='Leave'&&<section aria-label="Leave approval hierarchy"><h2>Leave Approval Flow</h2><p className="help-text">One route for every site and office: <b>Employee raises the leave → HOD (concerned) → Directors (approve by OTP) → Regional HR (final approval)</b>. Messages go out on the CALIBER Leave Request bot, only to the next step.</p><TelegramHierarchy grant={grant} leaveOnly/></section>}
   {tab==='Leave Request bot'&&<LeaveRequestBotLinks grant={grant}/>}
-  {tab==='OD'&&<section aria-label="OD approval hierarchy"><h2>OD Approval Flow</h2><p className="help-text">Two routes: <b>Office</b> – Employee initiates → HOD (concerned) → Regional HR. <b>Site</b> – HR Manager (site) initiates → HOD (concerned) → Regional HR.</p><TelegramHierarchy grant={grant} leaveOnly kind="od"/></section>}
+  {tab==='OD'&&<section aria-label="OD approval hierarchy"><h2>OD Telegram Approval Flow</h2><p className="help-text">Two routes: <b>Office</b> – Employee initiates → concerned HOD approves on Telegram → Regional HR gives final approval on Telegram. <b>Site</b> – HR Manager initiates → concerned HOD approves on Telegram → Regional HR gives final approval on Telegram. Only the current approver receives Approve / Reject buttons; HRMS stays synchronized.</p><TelegramHierarchy grant={grant} leaveOnly kind="od"/></section>}
   {tab==='Employee Transfer'&&<TransferFlowMaster grant={grant}/>}
   {tab==='Employee Track bot'&&<EmployeeTrackBotLinks grant={grant}/>}
   {tab==='Trial Status bot'&&<TrialStatusBotLinks grant={grant}/>}

@@ -53,6 +53,7 @@ import {initiatedSteps} from './site-staff-routing.mjs';
 import {ADDITION_BOT,queueAdditionStep,parseAdditionCallback,additionActor} from './employee-addition-bot.mjs';
 import {webhookSecretValid,botSecret,botToken,cmllHrEnabled,notSender,telegramUsers,additionBot} from './telegram.mjs';
 import {employeeTrackSteps,missingTrackApprovers,otpEnterers,isEmployeeTrack,queueTrackStep,trackOtpMessage,trackMarkup,EMPLOYEE_TRACK_BOT} from './employee-track.mjs';
+import {queueOdStep,odMessage,parseOdCallback} from './od-telegram.mjs';
 export function problem(message,status=400) { return Object.assign(new Error(message),{status}); }
 const uuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value || '');
 const employeeDetailFields={
@@ -254,8 +255,8 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         const steps=trackSteps?trackSteps:kind==='employees'&&hierarchy?initiatedSteps(hierarchy.data.steps,profile.actor):hierarchy?hierarchy.data.steps:kind==='leaveRequests'?leaveApprovalSteps(workflow):workflow.data.approvers.split(',').map(actor=>({stage:1,label:'Approval',approvers:[actor]}));
         const approvers=steps.flatMap(s=>s.approvers);
         if(approvers.includes(profile.actor))throw problem('The requester cannot be an approver in their own workflow. Configure another approver.',409);
-        const telegramSiteName=telegramFlow?(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[siteId||''])).rows[0]?.name:null;
-        const snapshot={code:record.code,name:record.name,data:{...record.data},...(telegramFlow?{telegramFlow,telegramSiteName}:{})};
+        const telegramSiteName=(telegramFlow||odFlow)?(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[siteId||''])).rows[0]?.name:null;
+        const snapshot={code:record.code,name:record.name,data:{...record.data},...(telegramFlow?{telegramFlow,telegramSiteName}:{}),...(kind==='outDutyRequests'&&odFlow?{odFlow,telegramSiteName}:{})};
         for(const field of modules[kind].fields.filter(x=>x.type==='reference'))if(record.data[field.key]){
           const ref=(await db.query('SELECT code,name FROM hr_records WHERE id=$1',[record.data[field.key]])).rows[0]||(field.key==='employeeId'&&registerRequestKinds.includes(kind)?await registerRequestEmployee(db,record.data.employeeId):null);
           if(ref)snapshot.data[field.key]=`${ref.code} · ${ref.name}`;
@@ -263,7 +264,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         const approvalId=randomUUID();
         await db.query('INSERT INTO hr_approvals(id,record_id,approvers,requested_by,record_snapshot,approval_steps) VALUES($1,$2,$3,$4,$5,$6)',[approvalId,id,JSON.stringify(approvers),profile.actor,snapshot,JSON.stringify(steps)]);
         if(telegramFlow)await queueLeaveStep(db,{key:approvalId+':submitted',record,steps,stage:0,siteName:telegramSiteName,sender:profile.actor});
-        else if(telegramFlow)await queueTelegram(db,approvalId+':submitted',cmllHrEnabled()?steps[0].approvers.flatMap(telegramUsers).filter(notSender(profile.actor)):telegramFlow.hods?[...steps[0].approvers,telegramFlow.hrManager]:[telegramFlow.siteHr,telegramFlow.regionalHr],leaveMessage(record,'SUBMITTED',{siteName:telegramSiteName,firstRole:telegramFlow.hods?steps[0].label.replace(/ — .*/,''):telegramFlow.firstRole}));
+        else if(kind==='outDutyRequests'&&odFlow)await queueOdStep(db,queueTelegram,{key:approvalId+':od:submitted',approvalId,record,steps,stage:0,siteName:telegramSiteName,sender:profile.actor,bot:leaveBot()});
         await db.query("UPDATE hr_records SET status='PENDING',version=version+1,updated_by=$1,updated_at=now() WHERE id=$2",[profile.actor,id]);
         await audit(db,profile.actor,'SUBMIT',kind,id,{workflowId:workflow.id,stages:steps.length});
         if(kind==='employees'){const siteName=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[siteId||''])).rows[0]?.name||'';
@@ -633,8 +634,9 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         const next=nextApproval(approval,profile.actor,input.decision);
         const record=(await db.query('SELECT * FROM hr_records WHERE id=$1 FOR UPDATE',[approval.record_id])).rows[0];
         if(!trusted)await locationAccess(db,profile,record.kind,record.data,record.id);
-        if(trusted&&(record.kind!=='employees'||Number(input.stage)!==approval.stage))throw problem('This request has already moved on.',409);
+        if(trusted&&(!['employees','outDutyRequests'].includes(record.kind)||Number(input.stage)!==approval.stage))throw problem('This request has already moved on.',409);
         const flow=approval.record_snapshot?.telegramFlow;
+        const odFlow=record.kind==='outDutyRequests'?approval.record_snapshot?.odFlow:null;
         /* Owner, 21 Nov 2026: at the Directors' step a Director may approve directly; the OTP through Regional HR is the backup. */
         let handoverActor='';
         if(flow&&input.decision==='APPROVED'&&next.state==='APPROVED'){
@@ -654,7 +656,14 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
         await db.query('UPDATE hr_approvals SET stage=$1,state=$2,history=$3,version=version+1,updated_at=now() WHERE id=$4',[stage,state,JSON.stringify(history),id]);
         if(state!=='PENDING')await db.query('UPDATE hr_records SET status=$1,version=version+1,updated_by=$2,updated_at=now() WHERE id=$3',[state==='APPROVED'&&['employees','holidays'].includes(record.kind)?'ACTIVE':state,profile.actor,record.id]);
         if(state==='APPROVED'&&record.kind==='employeeTransfers')await applyTransfer(db,record,profile.actor);
-        if(flow&&(record.kind==='leaveRequests'||flow.hods)){   /* leave route: HOD → Directors (OTP) → Regional HR; only the next step hears of it, then the employee hears the result */
+        if(odFlow){
+          const siteName=approval.record_snapshot.telegramSiteName||'';
+          const decision={actor:profile.actor,name:profile.name,at:history.at(-1).at,comments};
+          if(state==='PENDING')await queueOdStep(db,queueTelegram,{key:id+':od:decision:'+approval.version,approvalId:id,record,steps:approvalSteps(approval),stage,siteName,sender:profile.actor,bot:leaveBot(),decision});
+          else{const employee=await employeeActor(db,record.data.employeeId,approval.requested_by);
+           const recipients=[...new Set([employee,approval.requested_by].filter(Boolean).filter(notSender(profile.actor)))];
+           await queueTelegram(db,id+':od:decision:'+approval.version,recipients,odMessage(record,state,{siteName,...decision}),leaveBot());}
+        }else if(flow&&(record.kind==='leaveRequests'||flow.hods)){   /* leave route: HOD → Directors (OTP) → Regional HR; only the next step hears of it, then the employee hears the result */
           const siteName=approval.record_snapshot.telegramSiteName||'';
           const account=(await db.query('SELECT telegram_user_id FROM hr_telegram_accounts WHERE actor=$1',[profile.actor])).rows[0];
           const decision={actor:profile.actor,name:profile.name,telegramId:account?.telegram_user_id,at:history.at(-1).at,comments};
@@ -732,26 +741,28 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     async telegramWebhook(secret,update,bot='leave'){
       const cmllAddition=bot==='mt'&&cmllHrEnabled()&&Boolean(parseAdditionCallback(update?.callback_query?.data));
       const track=bot===EMPLOYEE_TRACK_BOT;
-      if((bot!==ADDITION_BOT&&!cmllAddition&&!track)||!update?.callback_query)return telegramBase.telegramWebhook(secret,update,bot);
+      const odTap=parseOdCallback(update?.callback_query?.data),odCallback=Boolean(odTap)&&['leave','leave-request','mt'].includes(bot);
+      if((bot!==ADDITION_BOT&&!cmllAddition&&!track&&!odCallback)||!update?.callback_query)return telegramBase.telegramWebhook(secret,update,bot);
       if(!webhookSecretValid(secret,botSecret(bot)))throw problem('Unauthorized webhook',403);
       if(!Number.isSafeInteger(update.update_id))throw problem('Invalid update');
-      const updates=cmllAddition?'hr_telegram_mt_updates':track?'hr_telegram_employee_track_updates':'hr_telegram_updates';
+      const updates=(cmllAddition||(odCallback&&bot==='mt'))?'hr_telegram_mt_updates':track?'hr_telegram_employee_track_updates':odCallback&&bot==='leave-request'?'hr_telegram_leave_request_updates':'hr_telegram_updates';
       if(!(await pool.query(`INSERT INTO ${updates}(id) VALUES($1) ON CONFLICT DO NOTHING RETURNING id`,[update.update_id])).rowCount)return {ok:true};
-      const cb=update.callback_query,tap=parseAdditionCallback(cb.data);
+      const cb=update.callback_query,tap=odCallback?odTap:parseAdditionCallback(cb.data);
       const reply=async text=>{const token=botToken(bot);if(!token)return;const call=(method,body)=>fetch(`https://api.telegram.org/bot${token}/${method}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)}).catch(()=>{});
         await call('answerCallbackQuery',{callback_query_id:cb.id,text,show_alert:false});
         if(cb.message?.chat?.id&&cb.message.message_id)await call('editMessageReplyMarkup',{chat_id:cb.message.chat.id,message_id:cb.message.message_id,reply_markup:{inline_keyboard:[]}});};
       if(!tap){await reply('Unknown action');return {ok:true};}
-      const linkedColumn=cmllAddition?'cmll_hr_connected':track?'employee_track_connected':'';
+      const linkedColumn=odCallback?(bot==='mt'?(cmllHrEnabled()?'cmll_hr_connected':'mt_hr_enabled'):bot==='leave-request'?'leave_request_connected':'leave_connected'):cmllAddition?'cmll_hr_connected':track?'employee_track_connected':'';
       const actor=linkedColumn?(await pool.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${linkedColumn}`,[String(cb.from?.id||'')])).rows[0]?.actor:await additionActor(pool,cb.from?.id);
-      if(!actor){await reply(track?'Join with your personal Employee Track link first (ask HR: Approval Master › Employee Track bot).':'Connect your Pulse login to this bot first (Caliber HR › Connect Telegram).');return {ok:true};}
+      if(!actor){await reply(track?'Join with your personal Employee Track link first (ask HR: Approval Master › Employee Track bot).':odCallback?'Connect Telegram from HRMS before approving this OD request.':'Connect your Pulse login to this bot first (Caliber HR › Connect Telegram).');return {ok:true};}
       const approval=(await pool.query('SELECT * FROM hr_approvals WHERE id=$1',[tap.id])).rows[0];
       if(!approval){await reply('This request was not found');return {ok:true};}
       if(approval.state!=='PENDING'||approval.stage!==tap.stage){await reply(`Already handled (${String(approval.state).toLowerCase()})`);return {ok:true};}
+      if(odCallback&&approval.record_snapshot?.odFlow==null){await reply('This is not an OD Telegram approval');return {ok:true};}
       if(!approvalSteps(approval)[approval.stage]?.approvers.includes(actor)||approval.requested_by===actor){await reply('You are not the approver for this step');return {ok:true};}
       try{
         const result=await this.decide({actor,name:actor},tap.id,{decision:tap.approve?'APPROVED':'REJECTED',version:approval.version,stage:tap.stage,comments:tap.approve?'':`Rejected on Telegram by ${actor}`},true);
-        await reply(tap.approve?(result.state==='APPROVED'?'Approved ✅ – employee is now Active':result.otpSentTo?"Approved ✅ – the Directors got the OTP. Ask one of them and enter it in HRMS › Approvals.":'Approved ✅ – sent to the next step'):'Rejected ❌ – sent back to Site HR');
+        await reply(odCallback?(tap.approve?(result.state==='APPROVED'?'OD approved ✅':'Approved ✅ – sent to Regional HR'):'OD rejected ❌'):tap.approve?(result.state==='APPROVED'?'Approved ✅ – employee is now Active':result.otpSentTo?"Approved ✅ – the Directors got the OTP. Ask one of them and enter it in HRMS › Approvals.":'Approved ✅ – sent to the next step'):'Rejected ❌ – sent back to Site HR');
       }catch(error){await reply(error instanceof Error?error.message.slice(0,180):'Could not save the decision');}
       return {ok:true};
     },
