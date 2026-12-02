@@ -640,3 +640,8 @@ Asked for on 29 November 2026 and first tried as a bot on one PC: a trip card ba
 - Two taps at the same moment: only one counts (the request is saved with its version before anyone is told). No pooled connection is held while Telegram is called.
 - Not built: a screen for the approver list, a reminder when a request waits, and "approved from system" (Pulse-II has no such step).
 - `server/trip-batch-flow.mjs` holds the rules, `server/trip-batch-bot.mjs` the database and Telegram; `server/trip-batch-bot.test.mjs` (run by the deploy) checks them.
+
+# HR Holiday Master in Pulse-II Final Attendance
+
+- `GET /api/integrations/mis/leave-od` also sends active or approved Holiday Master dates with their resolved HR site name. A blank Holiday Master site is sent as `All sites`.
+- Pulse-II uses these HR holidays only for Final Attendance Roster 1 (HPC Driver / Operator). A Driver / Operator with trip-card duty on the public holiday remains `P`; without duty the mark is `PH`. Other Staff and all other attendance rules remain unchanged.
