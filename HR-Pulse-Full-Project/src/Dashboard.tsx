@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {ExternalLink} from 'lucide-react';
 import {api,type Lookup,type RecordRow} from './api';
 import {Approvals,Overview} from './Modules';
 import {missingJoiningField} from '../server/joining-required.mjs';
@@ -85,13 +86,16 @@ function EmployeeDashboard({grant,tab}:{grant:string;tab:DashboardTab}){
   </section>;
 }
 
-export default function Dashboard({tab,select,grant,actor,notice,canSeeEmployees,canSeeAttendance,canApprove,onEmployees,showEmployees}:{
+/* onPayrollDashboard (owner, 3 Dec 2026, on this page: "give this link on hr dashbaoord also"): the Payroll Dashboard
+   is a page of Payroll Management; the Dashboard only leads to it. Given only to a login that has that menu entry. */
+export default function Dashboard({tab,select,grant,actor,notice,canSeeEmployees,canSeeAttendance,canApprove,onEmployees,showEmployees,onPayrollDashboard}:{
   tab:DashboardTab;select:(tab:DashboardTab)=>void;grant:string;actor:string;notice:(message:string)=>void;
-  canSeeEmployees:boolean;canSeeAttendance:boolean;canApprove:boolean;onEmployees:()=>void;showEmployees:boolean;
+  canSeeEmployees:boolean;canSeeAttendance:boolean;canApprove:boolean;onEmployees:()=>void;showEmployees:boolean;onPayrollDashboard?:()=>void;
 }){
   return <>
     <div className="module-tabs" role="group" aria-label="Dashboard views">
       {dashboardTabs.map(label=><button key={label} type="button" className={tab===label?'selected':''} aria-pressed={tab===label} onClick={()=>select(label)}>{label}</button>)}
+      {onPayrollDashboard&&<button type="button" className="dashboard-payroll-link" title="Opens the Payroll Dashboard under Payroll Management" onClick={onPayrollDashboard}><ExternalLink aria-hidden="true"/>Payroll Dashboard</button>}
     </div>
     {(tab==='Management Dashboard'||tab==='HR Dashboard')&&<Overview grant={grant} report={tab==='Management Dashboard'} onEmployees={onEmployees} showEmployees={showEmployees}/>}
     {(tab==='Employee Summary'||tab==='Department-Wise Dashboard'||tab==='Pending Approvals')&&(canSeeEmployees?
