@@ -23,7 +23,11 @@ const aFormColumn = ['aFormNo','A-Form No',18] as const;
 const workingHoursColumn = ['workingHours','Working Hours',16] as const;
 /* Camp / Non-Camp (owner, 2 Dec 2026): the Mess Master's food deduction in salary is read by it (server/mess-rule.mjs). */
 const accommodationColumn = ['accommodation','Camp / Non-Camp',16] as const;
-const registerColumns = [columns[0],aFormColumn,...columns.slice(1),workingHoursColumn,accommodationColumn] as const;
+/* Weekly Off (owner, 2 Dec 2026: "weekoff according to the user mentioned in his master. it can be any day"): the
+   attendance marks it WO and a weekly off worked earns a C-off (server/comp-off.mjs). */
+const weeklyOffColumn = ['weeklyOff','Weekly Off',14] as const;
+export const WEEK_DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] as const;
+const registerColumns = [columns[0],aFormColumn,...columns.slice(1),workingHoursColumn,weeklyOffColumn,accommodationColumn] as const;
 const employeeTableColumns = [
   ...registerColumns,['salaryScheme','Salary Scheme',22],['skill','Skill',18],
   ['monthlyGrossSalary','Monthly Gross Salary',22],['fixedSalary','Non-HPC Fixed Salary',23],
@@ -35,7 +39,7 @@ const employeeImportColumns:SpColumn[] = [columns[0],aFormColumn,...columns.slic
 const bankImportColumns:SpColumn[] = [columns[0],aFormColumn,columns[1],...bankColumns].map(([key,label])=>({key,label}));
 const leftOut=(filtered:number,problems:number)=>(filtered?` ${filtered.toLocaleString('en-IN')} left out by the filters.`:'')+(problems?` ${problems.toLocaleString('en-IN')} could not be read.`:'');
 type PendingImport = {title:string;fileName:string;columns:SpColumn[];rows:SpRow[];problems:ImportProblem[];notes:string[];send:(indexes:number[])=>Promise<void>};
-type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation', string> & {id:string;source?:'joining'};
+type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'weeklyOff', string> & {id:string;source?:'joining'};
 type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>};
 type RegisterColumn = typeof columns[number];
 type EditableColumn = Exclude<RegisterColumn,readonly ['region'|'site',string,number]>;
@@ -43,7 +47,7 @@ const editableColumns = columns.filter((column):column is EditableColumn=>column
 const employeeEditColumns = [editableColumns[0],aFormColumn,...editableColumns.slice(1),
   ['salaryScheme','Salary Scheme'],['skill','Skill'],['monthlyGrossSalary','Monthly Gross Salary'],['fixedSalary','Non-HPC Fixed Salary'],
   ['accountNo','Bank Account No'],['bankName','Bank Name'],['ifscCode','IFSC Code'],['branch','Branch']] as const;
-type EditField = typeof employeeEditColumns[number][0] | 'siteCode' | 'leavingDate' | 'workingHours' | 'accommodation';
+type EditField = typeof employeeEditColumns[number][0] | 'siteCode' | 'leavingDate' | 'workingHours' | 'accommodation' | 'weeklyOff';
 type EditValues = Record<string,string> & Record<EditField,string>;
 type EmployeeEditSnapshot = {
   name:string;
@@ -117,6 +121,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
       initial.leavingDate = result.fields.leavingDate ?? '';
       initial.workingHours = result.fields.workingHours ?? '';
       initial.accommodation = result.fields.accommodation ?? '';
+      initial.weeklyOff = result.fields.weeklyOff ?? '';
       for(const {key} of result.sourceColumns??[])initial[`source:${key}`]=result.sourceValues?.[key]??'';
       setOriginal(initial);
       setValues(initial);
@@ -178,6 +183,12 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
             <option value="">Not set</option>
             {!workingHoursOptions().includes(values.workingHours) && values.workingHours && <option value={values.workingHours}>{values.workingHours}</option>}
             {workingHoursOptions().map(option=><option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+        <label>Weekly Off (C-off is earned for working it)
+          <select value={values.weeklyOff} disabled={saving} onChange={event=>setValues({...values,weeklyOff:event.target.value})}>
+            <option value="">Not set (offices: Sunday)</option>
+            {WEEK_DAYS.map(day=><option key={day} value={day}>{day}</option>)}
           </select>
         </label>
         <label>Camp / Non-Camp (mess deduction)
@@ -441,7 +452,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const first = (page-1)*(data?.pageSize ?? 50);
   const sectionFixedKeys:Record<string,Set<string>>={
     'Joining & Personal Details':new Set(['employeeId','aFormNo','name','contact','email','status']),
-    'Job & Posting Details':new Set(['region','site','department','designation','category','reportingTo','workingHours']),
+    'Job & Posting Details':new Set(['region','site','department','designation','category','reportingTo','workingHours','weeklyOff']),
     'Salary Details':new Set(['salaryScheme','skill','monthlyGrossSalary','fixedSalary','accommodation']),
     'Bank Details':new Set(['accountNo','bankName','ifscCode','branch']),
   };

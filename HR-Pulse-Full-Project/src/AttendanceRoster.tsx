@@ -16,7 +16,7 @@ import {NO_SORT,SortableHeader,nextSort,sortRows,useTableSort} from './sorting/S
    The user chooses the site and dates first; each tab fetches only its own source for that site.
    The DAT file import (Manual Biometric, Other Staff Biometric, M.B-Trip card Mismatch) was removed on 28 Nov 2026. */
 export type RosterView='trip'|'bio'|'compare';
-export const ROSTER_CODES:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['WO','Weekly off'],['H','Holiday'],['CO','Comp off'],['PL','Paid leave (approved)'],['L','Leave not approved (not paid)'],['OD','On duty'],['VTC','VTC training (not paid)'],['MP','Miss punch'],['IN','In, no Out yet'],['?','Trip card not verified yet'],
+export const ROSTER_CODES:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['WO','Weekly off'],['H','Holiday'],['CO','Comp off'],['C','C-off taken (paid as present)'],['HC','Half day C-off'],['PL','Paid leave (approved)'],['L','Leave not approved (not paid)'],['OD','On duty'],['VTC','VTC training (not paid)'],['MP','Miss punch'],['IN','In, no Out yet'],['?','Trip card not verified yet'],
  // Working-hours rules (owner, 28 Nov 2026).
  ['SH','Short hours, HR to check'],['HM','Working hours missing'],['DO','Device offline'],['LF','Left']];
 export const ROSTER_TOTALS:[keyof LineTotals,string][]=[['totalDays','Total days'],['present','Present'],['half','Half day'],['absent','Absent'],['weeklyOff','Weekly off'],['holiday','Holiday'],['holidayWorked','PH worked (extra)'],['compOff','Comp off'],['leave','Paid leave (PL)'],['unpaidLeave','Leave not paid (L)'],['onDuty','On duty'],['vtc','VTC (not paid)'],['missPunch','Miss punch'],['lateEarly','Late / early'],['cuts','Half duty cuts'],['paidDays','Paid days']];

@@ -7,6 +7,7 @@ import { siteIds } from './scope.mjs';
 import {employeeNumber,typedIdProblem,numberHolders,holderLine,samePerson} from './employee-number.mjs';
 import {loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './working-hours.mjs';
 import {accommodationValue,accommodationLabel} from './mess-rule.mjs';
+import {weeklyOffValue} from './weekly-off.mjs';
 
 const kind = 'employeeMasterRegister';
 const pageSize = 50;
@@ -23,7 +24,7 @@ const siteNames = {
   'WCL-SASTI': 'Sasti OB',
 };
 const fields = ['employeeId','name','department','designation','category','reportingTo','contact','email','status'];
-const additionalEditableFields=['aFormNo','leavingDate','workingHours','accommodation','salaryScheme','skill','monthlyGrossSalary','fixedSalary','accountNo','bankName','ifscCode','branch'];
+const additionalEditableFields=['aFormNo','leavingDate','workingHours','accommodation','weeklyOff','salaryScheme','skill','monthlyGrossSalary','fixedSalary','accountNo','bankName','ifscCode','branch'];
 // Why a line is removed (owner, 23 Nov 2026: an employee is deleted only in HR Pulse). A person who has left is not
 // removed: the status is set to LEFT with the leaving date, so the history stays.
 export const REMOVE_REASONS = Object.freeze(['Duplicate line','Wrong entry','Not our employee']);
@@ -62,7 +63,7 @@ const amountLabels = new Map([
   ['FIXEDSALARY','fixedSalary'], ['NONHPCFIXEDSALARY','fixedSalary'],
 ]);
 const baseLabels = new Set([...fields.map(labelKey), ...employeeIdLabels,
-  'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS','ACCOMMODATIONCATEGORY','CAMPNONCAMP']);
+  'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS','ACCOMMODATIONCATEGORY','CAMPNONCAMP','WEEKLYOFF','WEEKOFF']);
 const extraColumnKey = label => {
   const key=labelKey(label);
   return baseLabels.has(key)||bankField(label)||salaryLabels.has(key)||amountLabels.has(key) ? '' : key;
@@ -205,6 +206,12 @@ function parseChanges(input, allowed) {
     const value=accommodationValue(changes.accommodation);
     if (value===null) throw fail('Camp / Non-Camp must be Camp, Non-Camp or blank.');
     changes.accommodation=value;
+  }
+  // Weekly Off (owner, 2 Dec 2026): any day of the week, or blank. The register marks it WO and a weekly off worked earns a C-off (comp-off.mjs).
+  if (changes.weeklyOff!==undefined) {
+    const value=weeklyOffValue(changes.weeklyOff);
+    if (value===null) throw fail('Weekly Off must be a day of the week (Sunday to Saturday) or blank.');
+    changes.weeklyOff=value;
   }
   return {changes,sourceChanges};
 }

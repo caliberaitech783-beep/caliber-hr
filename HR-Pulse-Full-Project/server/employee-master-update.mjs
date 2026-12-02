@@ -12,6 +12,7 @@ import {isEmployeeEntry,reportBankDetails} from './employee-master-register.mjs'
 import {UPDATE_FIELDS} from './employee-master-update-sheet.mjs';
 import {hrSiteCode,SITE_NAMES} from './mis-site-move.mjs';
 import {accommodationValue} from './mess-rule.mjs';
+import {weeklyOffValue} from './weekly-off.mjs';
 import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
 
@@ -50,6 +51,7 @@ export function lineChanges(current, values, allowed) {
     else if (field==='contact') { next = mobile(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a 10-digit mobile number`); continue; } }
     else if (field==='workingHours') { next = normalizeWorkingHours(value,allowed); if (!next) { ignored.push(`${labels[field]} "${value}" is not ${allowedText(allowed)} (Working Hour Master)`); continue; } }
     else if (field==='accommodation') { next = accommodationValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not Camp (Non-local) or Non-Camp (Local)`); continue; } }
+    else if (field==='weeklyOff') { next = weeklyOffValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a day of the week`); continue; } }
     const was = field==='accommodation' ? text(accommodationValue(current[field])) : text(current[field]);
     const unchanged = field==='workingHours' ? workingHoursNumber(was)===workingHoursNumber(next)
       : field==='contact' ? (mobile(was)||was)===next : same(was,next);

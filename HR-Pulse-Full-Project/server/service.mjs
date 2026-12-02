@@ -18,6 +18,7 @@ import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
 import {createBiometricExceptions} from './biometric-exceptions.mjs';
 import {createMessMaster,loadMessMaster} from './mess-master.mjs';
 import {createPaidTraining} from './paid-training.mjs';
+import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
@@ -286,7 +287,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
     ...createEmployeeMasterUpdate(pool),
     ...createBiometricExceptions(pool),
     ...createMessMaster(pool),
-    ...createPaidTraining(pool),
+    ...createPaidTraining(pool),...createCompOff(pool),
     ...createLoans(pool),
     ...createLoanImport(pool),
     ...createMisEmployeeSync(pool),
