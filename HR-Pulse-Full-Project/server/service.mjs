@@ -57,6 +57,7 @@ import {ADDITION_BOT,queueAdditionStep,parseAdditionCallback,additionActor} from
 import {webhookSecretValid,botSecret,botToken,cmllHrEnabled,notSender,telegramUsers,additionBot} from './telegram.mjs';
 import {employeeTrackSteps,missingTrackApprovers,otpEnterers,isEmployeeTrack,queueTrackStep,trackOtpMessage,trackMarkup,EMPLOYEE_TRACK_BOT} from './employee-track.mjs';
 import {odDeliveryBot,queueOdStep,odMessage,parseOdCallback} from './od-telegram.mjs';
+import {requestSiteFilterSql} from './request-site-filter.mjs';
 export function problem(message,status=400) { return Object.assign(new Error(message),{status}); }
 const uuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value || '');
 const employeeDetailFields={
@@ -320,8 +321,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       for(const [key,expression] of filters){const value=params.get(key);if(value){values.push(value);filter+=' AND '+expression+'=$'+values.length;}}
       if(params.get('siteId')){
         values.push(params.get('siteId'));const siteParameter='$'+values.length;
-        const normalized=value=>`btrim(replace(' '||regexp_replace(lower(COALESCE(${value},'')),'[^a-z0-9]+',' ','g')||' ',' ob ',' oc '))`;
-        filter+=` AND EXISTS(SELECT 1 FROM hr_records selected_site CROSS JOIN LATERAL unnest(ARRAY[r.data->>'siteId',(SELECT e.data->>'siteId' FROM hr_records e WHERE e.kind='employees' AND e.id::text=r.data->>'employeeId'),(SELECT request_employee.site_id::text FROM hr_employee_master_register request_employee WHERE request_employee.id::text=r.data->>'employeeId')]) request_site(value) LEFT JOIN hr_records candidate_site ON candidate_site.kind='sites' AND candidate_site.id::text=request_site.value WHERE selected_site.kind='sites' AND selected_site.id::text=${siteParameter} AND (request_site.value=ANY(ARRAY[selected_site.id::text,selected_site.code,selected_site.name]) OR lower(request_site.value)=lower(selected_site.code) OR ${normalized('request_site.value')}=${normalized('selected_site.name')} OR lower(candidate_site.code)=lower(selected_site.code) OR ${normalized('candidate_site.name')}=${normalized('selected_site.name')}))`;
+        filter+=' AND '+requestSiteFilterSql('r',siteParameter);
       }
       if(kind==='holidays'&&(params.get('holidaySite')||params.get('holidayGroup'))){values.push(holidayAliases(params.get('holidaySite'),params.get('holidayGroup')).map(x=>x.toLowerCase()));filter+=" AND (lower(r.data->>'siteId')=ANY($"+values.length+") OR EXISTS(SELECT 1 FROM hr_records hs WHERE hs.kind='sites' AND hs.id::text=r.data->>'siteId' AND lower(hs.code)=ANY($"+values.length+")))";}
       if(params.get('fromDate')){values.push(params.get('fromDate'));filter+=" AND COALESCE(r.data->>'toDate',r.data->>'date') >= $"+values.length;}

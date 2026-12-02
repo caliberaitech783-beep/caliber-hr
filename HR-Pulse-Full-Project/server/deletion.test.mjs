@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createDeletion,deletableKinds} from './deletion.mjs';
 const profile={actor:'hr',permissions:{hrDesktopAccess:['Holiday & Leave']}};
 const id='11111111-1111-4111-8111-111111111111';
+const siteId='22222222-2222-4222-8222-222222222222';
 function fixture({status='ACTIVE',version=1,reference=false,approval=false,visible=true}={}){const queries=[];const db={release(){},async query(sql){queries.push(sql);if(sql.startsWith('SELECT r.*'))return {rows:visible?[{id,version,status,code:'H1',name:'Holiday',created_by:'hr',data:{siteId:'site'}}]:[]};if(sql.startsWith('SELECT r.code'))return {rowCount:reference?1:0,rows:reference?[{code:'DEPENDENT'}]:[]};if(sql.startsWith('SELECT 1 FROM hr_approvals'))return {rowCount:approval?1:0};return {rows:[],rowCount:0};}};return {queries,service:createDeletion({connect:async()=>db})};}
 const input={records:[{id,version:1}]};
 test('deletes only selected records and commits with audit',async()=>{const {service,queries}=fixture();assert.deepEqual(await service.deleteRecords(profile,'holidays',input),{deleted:1});assert.ok(queries.some(q=>q.startsWith('INSERT INTO hr_audit')));assert.ok(queries.some(q=>q.startsWith('DELETE FROM hr_records WHERE kind=')));assert.equal(queries.at(-1),'COMMIT');});
@@ -13,7 +14,7 @@ test('employee records support the same guarded bulk-delete workflow',()=>assert
 const leaveUser={actor:'another.user',permissions:{hrDesktopAccess:['Leave / OD / Gatepass'],leaveOnly:true}};
 test('a leave user can delete another requester’s draft within their existing scope',async()=>{
  const {service,queries}=fixture({status:'DRAFT'});
- assert.deepEqual(await service.deleteRecords(leaveUser,'leaveRequests',input),{deleted:1});
+ assert.deepEqual(await service.deleteRecords(leaveUser,'leaveRequests',{...input,siteId}),{deleted:1});
  assert.ok(queries.some(query=>query.startsWith('INSERT INTO hr_audit')));
  assert.equal(queries.at(-1),'COMMIT');
 });
@@ -21,15 +22,17 @@ test('bulk preview selects only in-scope leave drafts with no approval history',
  const service=createDeletion({async query(sql,values){
   assert.match(sql,/r\.status='DRAFT'.*NOT EXISTS.*hr_approvals/);
   assert.match(sql,/scoped_employee/);
+  assert.match(sql,/selected_site\.id::text=\$4/);
   assert.equal(values[0],'leaveRequests');
+  assert.equal(values[3],siteId);
   return {rows:input.records};
  }});
- assert.deepEqual(await service.deletePreview(leaveUser,'leaveRequests'),input);
+ assert.deepEqual(await service.deletePreview(leaveUser,'leaveRequests',{siteId}),input);
 });
 for(const options of [{status:'PENDING'},{status:'APPROVED'},{status:'REJECTED'},{status:'DRAFT',approval:true},{status:'DRAFT',visible:false}]){
  test('leave deletion rolls back when blocked: '+JSON.stringify(options),async()=>{
   const {service,queries}=fixture(options);
-  await assert.rejects(service.deleteRecords(leaveUser,'leaveRequests',input));
+  await assert.rejects(service.deleteRecords(leaveUser,'leaveRequests',{...input,siteId}));
   assert.equal(queries.at(-1),'ROLLBACK');
   assert.ok(!queries.some(query=>query.startsWith('DELETE')));
  });
@@ -40,16 +43,18 @@ test('all-leave preview includes every status within the existing site scope',as
   assert.match(sql,/r\.kind='leaveRequests'/);
   assert.doesNotMatch(sql,/AND r\.status='DRAFT' AND NOT EXISTS/);
   assert.match(sql,/scoped_employee/);
+  assert.match(sql,/selected_site\.id::text=\$3/);
   assert.equal(values[1],leaveUser.actor);
+  assert.equal(values[2],siteId);
   return {rows:input.records};
  }});
- assert.deepEqual(await service.deleteLeavePreview(leaveUser),input);
+ assert.deepEqual(await service.deleteLeavePreview(leaveUser,{siteId}),input);
 });
 
 test('all-leave purge removes approval history and every selected leave status with audit',async()=>{
  const queries=[];const db={release(){},async query(sql){queries.push(sql);if(sql.startsWith('SELECT r.*'))return {rows:[{id,version:1,status:'APPROVED',code:'LR-1',name:'Approved leave',data:{siteId:'site'}}]};if(sql.startsWith('SELECT r.code'))return {rowCount:0,rows:[]};return {rows:[],rowCount:0};}};
  const service=createDeletion({connect:async()=>db});
- assert.deepEqual(await service.deleteLeaveRecords(leaveUser,{...input,confirmation:'DELETE ALL LEAVE RECORDS'}),{deleted:1});
+ assert.deepEqual(await service.deleteLeaveRecords(leaveUser,{...input,siteId,confirmation:'DELETE ALL LEAVE RECORDS'}),{deleted:1});
  assert.ok(queries.some(sql=>sql.includes("'PURGE_LEAVE'")));
  assert.ok(queries.some(sql=>sql.startsWith('DELETE FROM hr_approvals')));
  assert.ok(queries.some(sql=>sql.startsWith("DELETE FROM hr_records WHERE kind='leaveRequests'")));
@@ -59,4 +64,11 @@ test('all-leave purge removes approval history and every selected leave status w
 test('all-leave purge requires the exact destructive confirmation phrase',async()=>{
  const service=createDeletion({connect:()=>{throw Error('must not connect');}});
  await assert.rejects(service.deleteLeaveRecords(leaveUser,{...input,confirmation:'DELETE'}),/DELETE ALL LEAVE RECORDS/);
+});
+test('leave bulk deletion requires an explicit selected site before preview or confirmation',async()=>{
+ const service=createDeletion({connect:()=>{throw Error('must not connect');}});
+ await assert.rejects(service.deletePreview(leaveUser,'leaveRequests',{}),/Select Site \/ Office/);
+ await assert.rejects(service.deleteRecords(leaveUser,'leaveRequests',input),/Select Site \/ Office/);
+ await assert.rejects(service.deleteLeavePreview(leaveUser,{}),/Select Site \/ Office/);
+ await assert.rejects(service.deleteLeaveRecords(leaveUser,{...input,confirmation:'DELETE ALL LEAVE RECORDS'}),/Select Site \/ Office/);
 });
