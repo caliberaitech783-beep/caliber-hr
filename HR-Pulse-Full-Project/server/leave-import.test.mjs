@@ -24,17 +24,28 @@ test('Excel leave imports skip a missing reason without weakening manual request
  assert.throws(()=>validate('leaveRequests',{code:'LR1',name:'',employeeId:'employee',policyId:'policy',fromDate:'2026-11-01',toDate:'2026-11-01'}),/Reason.*required/);
 });
 
-test('leave drafts resolve an active Employee Master register line by normalized Employee ID',async()=>{
- const registerId='66670000-0000-4000-8000-000000000001',calls=[];
+test('leave drafts resolve an active Employee Master register line and derive its site instead of rejecting an unmatched location label',async()=>{
+ const registerId='66670000-0000-4000-8000-000000000001',siteId='77770000-0000-4000-8000-000000000001',calls=[];
  const db={query:async(sql,args=[])=>{calls.push([sql,args]);
   if(sql.includes("kind='employees' AND status IN"))return {rows:[]};
-  if(sql.includes('FROM hr_employee_master_register'))return {rows:[{id:registerId,name:'SUMANT KUMAR',site_id:'site-1',data:{employeeId:'CMPL06667',status:'ACTIVE'}}]};
+  if(sql.includes('FROM hr_employee_master_register'))return {rows:[{id:registerId,name:'SUMANT KUMAR',site_id:siteId,data:{employeeId:'CMPL06667',status:'ACTIVE'}}]};
+  if(args[0]?.includes?.('dhoptala ob 2nd'))return {rows:[],rowCount:0};
   if(sql.includes('WHERE kind=$1'))return {rows:[{id:'policy-1'}],rowCount:1};
   return {rows:[],rowCount:0};
  }};
- const resolved=await resolveImportReferences(db,'leaveRequests',{employeeId:'CMLL6667',policyId:'PL',code:'LR1',name:'Leave',fromDate:'2026-10-31',toDate:'2026-11-03'});
- assert.equal(resolved.employeeId,registerId);assert.equal(resolved.policyId,'policy-1');
+ const resolved=await resolveImportReferences(db,'leaveRequests',{employeeId:'CMLL6667',siteId:'Dhoptala OB 2nd',policyId:'PL',code:'LR1',name:'Leave',fromDate:'2026-10-31',toDate:'2026-11-03'});
+ assert.equal(resolved.employeeId,registerId);assert.equal(resolved.siteId,siteId);assert.equal(resolved.policyId,'policy-1');
  assert.ok(calls.some(([sql])=>sql.includes('FROM hr_employee_master_register')),'the complete Employee Master is read');
+});
+
+test('leave import rejects a location that resolves to a different active site than the employee',async()=>{
+ const db={query:async(sql,args=[])=>{
+  if(sql.includes("kind='employees' AND status IN"))return {rows:[]};
+  if(sql.includes('FROM hr_employee_master_register'))return {rows:[{id:'employee-1',name:'DILIP SINGH',site_id:'site-1',data:{employeeId:'CMLL17845',status:'ACTIVE'}}]};
+  if(args[0]?.includes?.('another site'))return {rows:[{id:'site-2'}],rowCount:1};
+  return {rows:[],rowCount:0};
+ }};
+ await assert.rejects(resolveImportReferences(db,'leaveRequests',{employeeId:'CMLL17845',siteId:'Another Site'}),/does not match the employee's Site \/ Office/);
 });
 
 test('leave draft employee matching refuses inactive and duplicate Employee Master lines',async()=>{

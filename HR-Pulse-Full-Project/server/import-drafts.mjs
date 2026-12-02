@@ -12,13 +12,32 @@ const siteReferenceValues=value=>{const exact=String(value).trim().replace(/\s+/
 async function requestEmployeeReference(db,raw){
  const joined=(await db.query("SELECT id::text AS id,code,name,data->>'siteId' AS site_id FROM hr_records WHERE kind='employees' AND status IN ('ACTIVE','APPROVED')")).rows;
  const people=await requestEmployeeLookups(db,null,joined),number=employeeNumber(raw),folded=String(raw).trim().toLowerCase();
- return people.filter(person=>number?employeeNumber(person.code)===number:[person.code,person.name].some(value=>String(value||'').trim().toLowerCase()===folded));
+ return people.filter(person=>number?employeeNumber(person.code)===number:[person.id,person.code,person.name].some(value=>String(value||'').trim().toLowerCase()===folded));
+}
+
+async function requestEmployeeSite(db,kind,input){
+ if(!registerRequestKinds.has(kind)||!input.employeeId)return null;
+ const rawEmployee=input.employeeId,matches=await requestEmployeeReference(db,rawEmployee);
+ if(matches.length>1)throw Object.assign(new Error('Employee ID: multiple records match '+rawEmployee+'; use the unique code'),{status:400});
+ if(!matches.length)throw Object.assign(new Error('Employee ID: no active record matches '+rawEmployee),{status:400});
+ const employee=matches[0];input.employeeId=employee.id;
+ if(kind!=='leaveRequests'||!employee.site_id)return employee;
+ const rawSite=String(input.siteId||'').trim();
+ if(rawSite&&rawSite!==String(employee.site_id)){
+  const values=siteReferenceValues(rawSite);
+  const sites=await db.query("SELECT id FROM hr_records WHERE kind='sites' AND (lower(code)=ANY($1) OR lower(name)=ANY($1)) AND status IN ('ACTIVE','APPROVED')",[values]);
+  if(sites.rows.length>1)throw Object.assign(new Error('Location: multiple active records match '+rawSite+'; use the unique code'),{status:400});
+  if(sites.rows.length===1&&String(sites.rows[0].id)!==String(employee.site_id))throw Object.assign(new Error("Location: "+rawSite+" does not match the employee's Site / Office"),{status:400});
+ }
+ input.siteId=employee.site_id;
+ return employee;
 }
 
 export async function resolveImportReferences(db,kind,record){const input={...record};
  // Excel leave sheets are allowed to omit the write-up. Supply a neutral system value so the normal request validator
  // can continue, while manually entered leave requests still require the user-facing Reason field.
  if(kind==='leaveRequests'&&!String(input.name||'').trim())input.name='Imported leave';
+ await requestEmployeeSite(db,kind,input);
  for(const f of modules[kind].fields.filter(f=>f.type==='reference'))if(input[f.key]&&!uuid(input[f.key])){const raw=String(input[f.key]).trim(),employee=f.key==='employeeId'&&f.reference==='employees'&&registerRequestKinds.has(kind);const value=kind==='assets'&&f.reference==='sites'?(assetSites[raw.toLowerCase().replace(/\s+/g,' ')]||raw):raw;const site=f.reference==='sites',values=site?siteReferenceValues(value):[];const ref=employee?{rows:await requestEmployeeReference(db,raw)}:site?await db.query("SELECT id FROM hr_records WHERE kind=$1 AND (lower(code)=ANY($2) OR lower(name)=ANY($2)) AND status IN ('ACTIVE','APPROVED')",[f.reference,values]):await db.query("SELECT id FROM hr_records WHERE kind=$1 AND (lower(code)=lower($2) OR lower(name)=lower($2)) AND status IN ('ACTIVE','APPROVED')",[f.reference,value]);ref.rowCount=ref.rows.length;if(ref.rowCount>1)throw Object.assign(new Error(f.label+': multiple records match '+input[f.key]+'; use the unique code'),{status:400});if(!ref.rowCount)throw Object.assign(new Error(f.label+': no active record matches '+input[f.key]),{status:400});input[f.key]=ref.rows[0].id;}return input;}
 
 /** Old import drafts are retried when their list is opened. Successfully validated rows become ordinary drafts;
