@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createDeletion,deletableKinds} from './deletion.mjs';
-const profile={actor:'hr',permissions:{hrDesktopAccess:['Master Configuration']}};
+const profile={actor:'hr',permissions:{hrDesktopAccess:['Holiday & Leave']}};
 const id='11111111-1111-4111-8111-111111111111';
 function fixture({status='ACTIVE',version=1,reference=false,approval=false,visible=true}={}){const queries=[];const db={release(){},async query(sql){queries.push(sql);if(sql.startsWith('SELECT r.*'))return {rows:visible?[{id,version,status,code:'H1',name:'Holiday',created_by:'hr',data:{siteId:'site'}}]:[]};if(sql.startsWith('SELECT r.code'))return {rowCount:reference?1:0,rows:reference?[{code:'DEPENDENT'}]:[]};if(sql.startsWith('SELECT 1 FROM hr_approvals'))return {rowCount:approval?1:0};return {rows:[],rowCount:0};}};return {queries,service:createDeletion({connect:async()=>db})};}
 const input={records:[{id,version:1}]};
@@ -9,3 +9,28 @@ test('deletes only selected records and commits with audit',async()=>{const {ser
 for(const [label,options] of [['stale',{version:2}],['pending',{status:'PENDING'}],['approved',{status:'APPROVED'}],['linked',{reference:true}],['approval history',{approval:true}],['outside scope',{visible:false}]])test('rolls back '+label+' without deleting',async()=>{const {service,queries}=fixture(options);await assert.rejects(service.deleteRecords(profile,'holidays',input));assert.equal(queries.at(-1),'ROLLBACK');assert.ok(!queries.some(q=>q.startsWith('DELETE')));});
 test('rejects unauthorized, unsupported and duplicate selection before transaction',async()=>{const service=createDeletion({connect:()=>{throw Error('must not connect');}});await assert.rejects(service.deleteRecords({permissions:{}},'holidays',input),e=>e.status===403);await assert.rejects(service.deleteRecords(profile,'companies',input),e=>e.status===400);await assert.rejects(service.deleteRecords(profile,'holidays',{records:[...input.records,...input.records]}),e=>e.status===400);});
 test('employee records support the same guarded bulk-delete workflow',()=>assert.ok(deletableKinds.includes('employees')));
+
+const leaveUser={actor:'another.user',permissions:{hrDesktopAccess:['Leave / OD / Gatepass'],leaveOnly:true}};
+test('a leave user can delete another requester’s draft within their existing scope',async()=>{
+ const {service,queries}=fixture({status:'DRAFT'});
+ assert.deepEqual(await service.deleteRecords(leaveUser,'leaveRequests',input),{deleted:1});
+ assert.ok(queries.some(query=>query.startsWith('INSERT INTO hr_audit')));
+ assert.equal(queries.at(-1),'COMMIT');
+});
+test('bulk preview selects only in-scope leave drafts with no approval history',async()=>{
+ const service=createDeletion({async query(sql,values){
+  assert.match(sql,/r\.status='DRAFT'.*NOT EXISTS.*hr_approvals/);
+  assert.match(sql,/scoped_employee/);
+  assert.equal(values[0],'leaveRequests');
+  return {rows:input.records};
+ }});
+ assert.deepEqual(await service.deletePreview(leaveUser,'leaveRequests'),input);
+});
+for(const options of [{status:'PENDING'},{status:'APPROVED'},{status:'REJECTED'},{status:'DRAFT',approval:true},{status:'DRAFT',visible:false}]){
+ test('leave deletion rolls back when blocked: '+JSON.stringify(options),async()=>{
+  const {service,queries}=fixture(options);
+  await assert.rejects(service.deleteRecords(leaveUser,'leaveRequests',input));
+  assert.equal(queries.at(-1),'ROLLBACK');
+  assert.ok(!queries.some(query=>query.startsWith('DELETE')));
+ });
+}

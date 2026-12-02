@@ -1,8 +1,30 @@
 import {it,expect,vi,afterEach} from 'vitest';
 import {render,screen,fireEvent,cleanup,waitFor} from '@testing-library/react';
-import {Approvals} from './Modules';
+import {Approvals,Records} from './Modules';
 import LeaveRequestBotLinks from './LeaveRequestBotLinks';
 afterEach(()=>{vi.unstubAllGlobals();cleanup();});
+
+it('offers single and bulk deletion for leave drafts and confirms the server selection',async()=>{
+ const draft={id:'11111111-1111-4111-8111-111111111111',version:1};
+ const rows=[
+  {...draft,code:'LR-1',name:'Draft leave',status:'DRAFT',data:{}},
+  {id:'22222222-2222-4222-8222-222222222222',version:2,code:'LR-2',name:'Approved leave',status:'APPROVED',data:{}}
+ ];
+ const deletes:unknown[]=[];
+ vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+  if(url.endsWith('/preview'))return Response.json({records:[draft]});
+  if(url.endsWith('/confirm')){deletes.push(JSON.parse(String(init?.body)));return Response.json({deleted:1});}
+  return Response.json(url.endsWith('/lookups')?[]:{rows,total:2,page:1,pageSize:50});
+ });
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} notice={()=>{}}/>);
+ expect(await screen.findAllByRole('button',{name:/^Delete$/})).toHaveLength(1);
+ fireEvent.click(screen.getByRole('button',{name:'Delete all drafts'}));
+ expect(await screen.findByText('all draft leave requests')).toBeTruthy();
+ expect((screen.getByRole('button',{name:'Delete permanently'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.change(screen.getByLabelText('Type DELETE to confirm'),{target:{value:'DELETE'}});
+ fireEvent.click(screen.getByRole('button',{name:'Delete permanently'}));
+ await waitFor(()=>expect(deletes).toEqual([{records:[draft]}]));
+});
 
 /* Owner, 20 Nov 2026: Employee → HOD → Directors (OTP) → Regional HR (final). */
 const steps=[{stage:1,label:'HOD (concerned) — any one',approvers:['ops.hod']},{stage:2,label:'Directors — approve by OTP, any one',approvers:['mohitchadda','manishchadda'],otp:true},{stage:3,label:'Regional HR — final approval, any one',approvers:['vinodpinjarkar']}];
