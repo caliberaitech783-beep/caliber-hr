@@ -4,6 +4,7 @@ Owner, 2 December 2026: "FOR NOW WE NEED THE OT TO BE NOT CALCULATED ... PROCESS
 
 - Pulse-II (caliber-mis PR 694, `shared/ot-switch.mjs` `OT_PAID=false`): the Final Attendance Roster gives no OT days and shows none; Salary Processing pays ex-gratia for PH worked only.
 - HR Pulse Payroll Processing: `OT_PAID` in `server/payroll.mjs` (and `src/otSwitch.ts` for the screen) is false. The month has no Overtime line (hours saved before are not paid), the overtime action is refused, the Overtime calculations tab is gone and a new payslip has no OT hours box. A slip finalized before keeps its OT. To pay OT again set both switches to true. `server/payroll.test.mjs` and `src/PayrollProcessing.test.tsx` check it.
+- Attendance Management (owner, 2 Dec 2026: "remove OT from the attendance overtime tab too"): with `src/otSwitch.ts` off there is no Overtime regularization tab, and Trip card and logbook / Shift roster show no OT column, OT total or OT in the export. `src/AttendancePolicy.test.tsx` and `src/MisAttendance.test.tsx` check it.
 
 # Salary Head Master (site-wise HPC salary heads)
 
