@@ -7,13 +7,15 @@ import {mapMisAttendance, retiredCorrection, type AttendanceRow} from './misAtte
 import MisAttendanceChange, {type ChangeTarget} from './MisAttendanceChange';
 import {DEFAULT_POLICY, type AttendancePolicy} from '../server/attendance-policy.mjs';
 import {SortableHeader, useTableSort} from './sorting/SortableHeader';
+import {OT_PAID} from './otSwitch';
 import './mis-attendance.css';
 
 
 const startOfRecords = '2026-11-01';
 const dateInIndia = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const displayDate = (date: string) => date.split('-').reverse().join('-');
-const columns = ['Date', 'Employee', 'Type', 'Equipment / vehicle', 'Time', 'Output', 'Hours', 'Status', 'Verification', 'OT'];
+// OT is not calculated for now (owner, 2 Dec 2026, src/otSwitch.ts): no OT column, total or export column.
+const columns = ['Date', 'Employee', 'Type', 'Equipment / vehicle', 'Time', 'Output', 'Hours', 'Status', 'Verification', ...(OT_PAID ? ['OT'] : [])];
 /* One-click heading sorting (owner, 30 Nov 2026, sorting audit). The page holds every duty of the dates chosen, so a
    sort covers all of them before they are split into pages of 100. Time sorts by the start of the duty; Action stays plain. */
 const sortKeys: Record<string, string> = {'Date': 'date', 'Employee': 'employee', 'Type': 'type', 'Equipment / vehicle': 'equipment', 'Time': 'time', 'Output': 'output',
@@ -129,7 +131,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
     {key: 'site', label: 'Site'}, {key: 'shift', label: 'Shift'}, {key: 'type', label: 'Type'},
     {key: 'equipment', label: 'Equipment / vehicle'}, {key: 'time', label: 'Time'}, {key: 'output', label: 'Output'},
     {key: 'hours', label: 'Hours'}, {key: 'status', label: 'Status'}, {key: 'verification', label: 'Verification'},
-    {key: 'ot', label: 'OT'}, {key: 'note', label: 'Note'}
+    ...(OT_PAID ? [{key: 'ot', label: 'OT'}] : []), {key: 'note', label: 'Note'}
   ];
   const exportRows = rows.map(row => ({
     date: displayDate(row.date), employee: row.employeeName, code: row.caliberCode || row.employeeId, site: row.site, shift: row.shift,
@@ -157,7 +159,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
       <div className="trip-attendance-header">
         <div>
           <h2 id="trip-card-heading">{shiftManagement ? 'Shift roster' : overtimeOnly ? 'Overtime' : 'Trip cards & driver logbooks'}</h2>
-          <p>MIS is the master of trip card attendance: present or absent, and duty times, are changed in MIS only, with the RHR's OTP, and show here at once. Closed MIS batches verify attendance. Two verified back-to-back 8-hour shifts give 8 hours of OT.{!shiftManagement && !overtimeOnly &&
+          <p>MIS is the master of trip card attendance: present or absent, and duty times, are changed in MIS only, with the RHR's OTP, and show here at once. Closed MIS batches verify attendance.{OT_PAID ? ' Two verified back-to-back 8-hour shifts give 8 hours of OT.' : ''}{!shiftManagement && !overtimeOnly &&
             ' A driver or operator with a punched trip card or logbook is present for the day, whatever the hours: no half day from trip card hours.'}</p>
         </div>
         <div className="trip-attendance-header-actions">
@@ -196,7 +198,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
       <div className="trip-attendance-summary" role="status">
         <span><strong>{rows.length}</strong> duties</span>
         <span><strong>{pending}</strong> pending</span>
-        <span><strong>{ot} h</strong> OT</span>
+        {OT_PAID && <span><strong>{ot} h</strong> OT</span>}
         <span className="trip-attendance-sync">{current ? `Last synced ${current.updated.toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit'})} IST · refreshes every 30 sec` : awaitingResult ? 'Loading MIS attendance…' : ''}</span>
       </div>
       <div className="trip-attendance-table" role="region" aria-label="Trip Cards and Logbook attendance table" tabIndex={0}>
@@ -219,7 +221,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
                 {retiredCorrection(row.correction) && row.correction && <small>{row.correction.status === 'present'
                   ? `Earlier HR-only duty times${row.correction.start ? ` ${row.correction.start}–${row.correction.end}` : ''} are not applied (${row.correction.reason} · ${row.correction.updatedBy}). Use Duty times (OTP) to set them in MIS.`
                   : `Earlier HR-only “${row.correction.status}” is not applied (${row.correction.reason} · ${row.correction.updatedBy}). Use Mark absent to make it in MIS.`}</small>}</td>
-              <td className="trip-attendance-ot" title={row.otNote || undefined}>{row.otHours === null ? '—' : `${row.otHours} h`}{row.otNote && <small>{row.otNote}</small>}</td>
+              {OT_PAID && <td className="trip-attendance-ot" title={row.otNote || undefined}>{row.otHours === null ? '—' : `${row.otHours} h`}{row.otNote && <small>{row.otNote}</small>}</td>}
               {current?.canEdit && <td>{(() => {
                 // Present / absent and duty times are changed in MIS, with the RHR's OTP: never kept only in HR Pulse.
                 const duty = {site: row.site, date: row.date, shift: row.shift, employeeId: row.employeeId, employeeName: row.employeeName};
