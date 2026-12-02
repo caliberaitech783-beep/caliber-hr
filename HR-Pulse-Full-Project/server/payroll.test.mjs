@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {attendanceDays,calculatePayroll,messForMonth,trainingForMonth,readPaidTraining,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate} from './payroll.mjs';
+import {attendanceDays,calculatePayroll,messForMonth,trainingForMonth,readPaidTraining,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate,OT_PAID,setOtPaid} from './payroll.mjs';
 
 const KEY='k'.repeat(40);
 const issued={ref:'PSL/2026-11/CMLL00000',verifyCode:'7KQ2M9XD4P',month:'2026-11',paidDays:28,days:30,gross:24100,withheld:1880,net:22220,issuedAt:'2026-11-29T05:12:00Z',
@@ -120,7 +120,8 @@ test('payslip attendance is read by employee number, CMPL and CMLL alike, and ne
 });
 
 const salary={basic:30000,hra:12000,fixedAllowance:3000};
-test('monthly pay prorates fixed components and applies each adjustment once',()=>{
+test('monthly pay prorates fixed components and applies each adjustment once (with OT on)',t=>{
+  setOtPaid(true);t.after(()=>setOtPaid(false));
   const result=calculatePayroll(salary,{
     paidDays:15,hours:2.5,hourlyRate:123.45,allowance:200,deduction:75,
     bonus:500,incentive:100,pf:1800,esic:50,pt:200,tds:100
@@ -129,6 +130,13 @@ test('monthly pay prorates fixed components and applies each adjustment once',()
   assert.equal(result.gross,23608.63);
   assert.equal(result.withheld,2225);
   assert.equal(result.net,21383.63);
+});
+test('OT is not calculated for now: no Overtime line, hours saved before are not paid',()=>{
+  assert.equal(OT_PAID,false);
+  const result=calculatePayroll(salary,{paidDays:15,hours:2.5,hourlyRate:123.45,allowance:200,bonus:500,incentive:100},'2026-11');
+  assert.deepEqual(result.earnings,{basic:15000,hra:6000,fixedAllowance:1500,allowance:200,bonus:500,incentive:100});
+  assert.equal(result.gross,23300);
+  assert.ok(!('overtime' in result.earnings));
 });
 test('month length, half-days and zero paid days',()=>{
   assert.equal(calculatePayroll(salary,{},'2028-02').paidDays,29);

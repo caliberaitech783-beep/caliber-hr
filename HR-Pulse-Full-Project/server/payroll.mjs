@@ -10,6 +10,12 @@ import {loadMessMaster} from './mess-master.mjs';
 import {loadHeads,loadActiveEntries,headsFor,personSkill} from './salary-heads.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
+// OT is not calculated for now (owner, 2 Dec 2026: "remove OT from HR Pulse payroll processing", after Pulse-II's
+// final roster and salary went without OT). While OT_PAID is false the month has no Overtime line, hours saved before
+// are not paid, the overtime action is refused and a new slip carries no OT hours. A slip finalized before keeps its OT.
+// setOtPaid is for the tests.
+export let OT_PAID=false;
+export const setOtPaid=on=>{OT_PAID=Boolean(on);};
 const groups = {
   structure:['basic','hra','fixedAllowance'],
   adjustments:['allowance','deduction'],
@@ -101,7 +107,7 @@ export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecov
   // The Salary Head Master's heads replace the structure for an HPC person who has them.
   const fromHeads=heads?.lines?.length?headsForMonth(heads,paidDays,days):null;
   const earnings=fromHeads?fromHeads.earnings:Object.fromEntries(groups.structure.map(k=>[k,round((structure?.[k]??0)*paidDays/days)]));
-  Object.assign(earnings,{allowance:inputs.allowance??0,overtime:round((inputs.hours??0)*(inputs.hourlyRate??0)),bonus:inputs.bonus??0,incentive:inputs.incentive??0});
+  Object.assign(earnings,{allowance:inputs.allowance??0,...(OT_PAID?{overtime:round((inputs.hours??0)*(inputs.hourlyRate??0))}:{}),bonus:inputs.bonus??0,incentive:inputs.incentive??0});
   // Paid training is added only when the month has some, so the slips without it look as before.
   if(paidTraining>0) earnings.paidTraining=round(paidTraining);
   const deductions=Object.fromEntries(['deduction',...groups.statutory].map(k=>[k,inputs[k]??0]));
@@ -380,7 +386,7 @@ export async function payroll(db,profile,method,params,input) {
       if(!inputs.statutoryReviewed) throw fail('Review and save statutory deductions before finalizing.');
       if(preview.net<0) throw fail('Deductions exceed earnings.');
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
-        month,structureMonth:structure?.month??null,rates:heads?Object.fromEntries(heads.lines.filter(l=>l.type!=='Reference').map(l=>[headKey(l.code),l.value])):{...structure.amounts},hours:inputs.hours??0,
+        month,structureMonth:structure?.month??null,rates:heads?Object.fromEntries(heads.lines.filter(l=>l.type!=='Reference').map(l=>[headKey(l.code),l.value])):{...structure.amounts},...(OT_PAID?{hours:inputs.hours??0}:{}),
         ...(heads?{salaryHeads:heads}:{}),
         attendance:await readAttendance(db,employee.code,month),...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
         statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
@@ -398,6 +404,7 @@ export async function payroll(db,profile,method,params,input) {
       calculatePayroll(structure?.amounts??null,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0,mess,heads);
       inputs.paidDays=input.paidDays;
     } else if(['adjustments','overtime','bonus','statutory'].includes(action)){
+      if(action==='overtime'&&!OT_PAID) throw fail('OT is not calculated for now.');
       const values=numbers(input,groups[action]);
       if(action==='overtime'&&(values.hours>744 || (values.hours>0 && !values.hourlyRate))) throw fail('Check overtime hours and hourly rate.');
       Object.assign(inputs,values);

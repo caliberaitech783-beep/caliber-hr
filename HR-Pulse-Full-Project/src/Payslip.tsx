@@ -91,7 +91,8 @@ export default function Payslip({slip}:{slip:PayslipData}){
         <div><span className="slip-label">Paid days</span><b>{slip.paidDays}</b></div>
         <div><span className="slip-label">LOP</span><b className={slip.days-slip.paidDays>0?'slip-bad':''}>{Math.max(0,slip.days-slip.paidDays)}</b></div>
         <div><span className="slip-label">PH / WO</span><b>{att?att.counts.ph+att.counts.wo:'—'}</b></div>
-        <div><span className="slip-label">OT hours</span><b>{slip.hours??'—'}</b></div>
+        {/* OT is not calculated for now: a slip without OT hours shows no OT box. */}
+        {slip.hours?<div><span className="slip-label">OT hours</span><b>{slip.hours}</b></div>:null}
       </div>
       {att&&<AttendanceStrip attendance={att}/>}
       {att&&absent.length>0&&<p className="slip-note slip-bad">Absent on {absent.join(', ')} {monthName(slip.month)}.</p>}

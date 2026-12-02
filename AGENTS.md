@@ -1,3 +1,10 @@
+# OT is not calculated for now
+
+Owner, 2 December 2026: "FOR NOW WE NEED THE OT TO BE NOT CALCULATED ... PROCESS THE FINAL MUSTER AND SALARY WITHOUT OT", then "also remove OT from HR Pulse payroll processing".
+
+- Pulse-II (caliber-mis PR 694, `shared/ot-switch.mjs` `OT_PAID=false`): the Final Attendance Roster gives no OT days and shows none; Salary Processing pays ex-gratia for PH worked only.
+- HR Pulse Payroll Processing: `OT_PAID` in `server/payroll.mjs` (and `src/otSwitch.ts` for the screen) is false. The month has no Overtime line (hours saved before are not paid), the overtime action is refused, the Overtime calculations tab is gone and a new payslip has no OT hours box. A slip finalized before keeps its OT. To pay OT again set both switches to true. `server/payroll.test.mjs` and `src/PayrollProcessing.test.tsx` check it.
+
 # Salary Head Master (site-wise HPC salary heads)
 
 Owner, 2 December 2026, with the old ERP's "Employee Salary" form (Dudhichua East OB, CMPL19451: BASIC / GOVBASIC 1387 → 1409, FOOD ALLOWANCE 150, salary and arrear effective 01-10-2026): "create this master where user needs to fill the salary heads like mess", asked whether HR must fill it for every HPC employee (answer: no, the values are site-wise per skill category), then "i need it site wise and need to add other heads also...provision for adding new heads".
