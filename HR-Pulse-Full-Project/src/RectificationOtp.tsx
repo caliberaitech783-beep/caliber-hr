@@ -115,7 +115,7 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
    <span role="status">{matching.length} matching · {chosen.length} selected ({employees} employee{employees===1?'':'s'})</span>
   </div>
   <label className="rect-otp-common">Common remark for selected<input aria-label="Common remark" maxLength={200} value={common} placeholder="Punch missed, present per site register" onChange={e=>setCommon(e.target.value)}/></label>
-  <div className="attendance-table"><table className="rect-table" aria-label="Changes for Directors' OTP">
+  <div className="attendance-table freeze-head"><table className="rect-table" aria-label="Changes for Directors' OTP">
    <thead><tr><th><span className="sr-only">Select</span></th>{head('Employee ID','code')}{head('Name','name')}{head('Designation','designation')}{head('Date','date')}{head('Bio','bio')}{head('Change','change')}{head('Remark','remark')}</tr></thead>
    <tbody>{matching.length?listed.slice(0,300).map(r=>{const on=picked.has(r.key);return <tr key={r.key} className={on?'rect-otp-on':undefined}>
     <td><input type="checkbox" aria-label={`Select ${r.p.name} ${show(r.d.date)}`} checked={on} onChange={e=>toggle(r,e.target.checked)}/></td>
