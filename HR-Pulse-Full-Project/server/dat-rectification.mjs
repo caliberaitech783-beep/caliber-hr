@@ -275,7 +275,9 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   async function readSources(site, from, to, manual) {
     const register = await datRegister(pool, site, from, to);
     const punched = new Set(register.people.map(p => employeeNumber(p.code)).filter(Boolean));
-    const others = [...new Set(manual.map(m => employeeNumber(m.empId)).filter(n => n && !punched.has(n)))];
+    // manual is as read from hr_dat_manual (emp_id). Owner, 3 Dec 2026: reading m.empId here left every Excel line with no
+    // punch out of the HR calendar, so CMLL19648's approved OD of Nov-26 showed A in Rectification and the Final Report.
+    const others = [...new Set(manualRows(manual).map(m => employeeNumber(m.empId)).filter(n => n && !punched.has(n)))];
     // By Employee ID at every site ({name:''} is never an A-Form site).
     const found = await matchIds(pool, {id: site.id, name: ''}, others);
     const master = new Map([...found].filter(([, m]) => m.matches === 1).map(([n, m]) => [n, {code: m.employeeCode, name: m.name, designation: m.designation, department: m.department}]));

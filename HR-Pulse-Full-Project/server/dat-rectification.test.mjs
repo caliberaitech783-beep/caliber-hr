@@ -290,3 +290,17 @@ test('the unlock message names a long range by its ends', () => {
   const days = Array.from({length: 40}, (_, i) => `2026-10-${String((i % 30) + 1).padStart(2, '0')}`);
   assert.match(unlockMessage({site: 'S', days, reason: 'r', otp: '123456', requestedBy: 'x'}), /Locked days: 40 \(01-10-2026 to /);
 });
+
+test('an Excel line with no punch gets its approved OD from the HR calendar (CMLL19648, owner 3 Dec 2026)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, asked = [];
+  db.s.manual.push(...[D[0], D[1]].map(day => ({emp_id: 'CMPL19648', a_form: '', name: 'SARBESWAR PALAI', designation: 'MIS REPORTER', day, mark: 'P',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'})));
+  const api = rect(db, sent, {loadHrCalendar: async (_pool, codes) => {
+    asked.push(...codes);
+    return {rows: [{code: 'CMLL19648', days: [D[0], D[1]].map(date => ({date, calendar: 'OD'}))}]};
+  }});
+  const out = await api({actor: 'hr', name: 'HR'}, 'dat/rectification', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  assert.ok(asked.includes('19648'), 'the Excel-only number is read from the HR calendar');
+  const palai = out.people.find(p => p.key === 'X:CMPL19648');
+  assert.deepEqual(palai.days.map(d => d.final), ['OD', 'OD']);
+});
