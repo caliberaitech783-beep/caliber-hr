@@ -118,8 +118,11 @@ const BULK_STATUS:Record<BulkLine['status'],string>={issued:'Payslip issued',rev
  * Payroll › Bulk payslips (owner, 3 Dec 2026): finalize every ready employee of a site and month in one go (paid days from
  * HR, else the locked Final Report), then download every payslip as PAN-locked PDFs in one ZIP or print them all.
  */
-export function BulkSlips({grant,month}:{grant:string;month:string}){
+export function BulkSlips({grant,month:startMonth}:{grant:string;month:string}){
   const [error,setError]=useState('');
+  // Its own month (owner, 3 Dec 2026: "add a month selector in bulk payslips"); starts on the Payroll date's month and follows it.
+  const [month,setMonth]=useState(startMonth);
+  useEffect(()=>setMonth(startMonth),[startMonth]);
   const {sites,site,setSite,siteName}=useSites(grant,setError);
   const [busy,setBusy]=useState(''),[progress,setProgress]=useState(''),[lines,setLines]=useState<BulkLine[]|null>(null),[zipNote,setZipNote]=useState('');
   const [printing,setPrinting]=useState<PayslipData[]|null>(null);
@@ -163,9 +166,10 @@ export function BulkSlips({grant,month}:{grant:string;month:string}){
   return <details className="payroll-send payroll-bulk" open><summary>Bulk payslips</summary>
     <p>For every employee of the site in {monthName(month)}: paid days are those saved by HR, else the locked Final Report; PF / ESIC / PT / TDS must already be reviewed and saved. Ready employees are finalized and their payslips issued; the rest are listed with the reason.</p>
     <div className="payroll-verify"><label>Site<select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-      <button className="primary" disabled={!!busy||!site} onClick={()=>void generate()}>{busy==='generate'?'Generating…':'Generate payslips'}</button>
-      <button disabled={!!busy||!site} onClick={()=>void downloadZip()}>{busy==='zip'?'Preparing…':'Download all PDFs (ZIP)'}</button>
-      <button disabled={!!busy||!site} onClick={()=>void printAll()}>{busy==='print'?'Preparing…':'Print all'}</button></div>
+      <label>Month<input type="month" value={month} disabled={!!busy} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+      <button className="primary" disabled={!!busy||!site||!month} onClick={()=>void generate()}>{busy==='generate'?'Generating…':'Generate payslips'}</button>
+      <button disabled={!!busy||!site||!month} onClick={()=>void downloadZip()}>{busy==='zip'?'Preparing…':'Download all PDFs (ZIP)'}</button>
+      <button disabled={!!busy||!site||!month} onClick={()=>void printAll()}>{busy==='print'?'Preparing…':'Print all'}</button></div>
     {progress&&<p role="status">{progress}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {zipNote&&<p role="status" className="payroll-verify-result ok">{zipNote}</p>}

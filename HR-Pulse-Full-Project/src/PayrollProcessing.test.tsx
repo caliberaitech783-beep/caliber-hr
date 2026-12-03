@@ -150,3 +150,26 @@ it('generates a site\'s payslips in pages, lists who was not generated, download
   fireEvent.click(screen.getByRole('button',{name:'Print all'}));
   await waitFor(()=>expect(print).toHaveBeenCalled());
 });
+
+it('Bulk payslips has its own month selector, starting on the Payroll date\'s month',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  const posted:unknown[]=[];const read:string[]=[];
+  query.mockImplementation(async(_grant,path,method,body)=>{
+    if(path==='payroll?sites=1')return [{id:'s1',name:'Majri OC'}];
+    if(method==='POST'){posted.push(body);return {site:'Majri OC',month:'2026-10',total:0,done:0,next:null,results:[]};}
+    read.push(String(path));
+    return {name:'Payslips.zip',data:btoa('PK'),count:0,noPan:[]};
+  });
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  render(<BulkSlips grant="grant" month="2026-12"/>);
+  await waitFor(()=>expect(screen.getByLabelText('Site')).toHaveValue('s1'));
+  expect(screen.getByLabelText('Month')).toHaveValue('2026-12');
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-10'}});
+  fireEvent.click(screen.getByRole('button',{name:'Generate payslips'}));
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Majri OC for October 2026'));
+  await waitFor(()=>expect(posted).toEqual([{action:'bulkFinalize',site:'s1',month:'2026-10',offset:0}]));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Download all PDFs (ZIP)'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button',{name:'Download all PDFs (ZIP)'}));
+  await waitFor(()=>expect(read.some(p=>p.includes('bulk=zip')&&p.includes('month=2026-10'))).toBe(true));
+});
