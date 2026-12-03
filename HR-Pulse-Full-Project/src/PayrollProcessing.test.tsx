@@ -63,10 +63,12 @@ it('sends a site\'s payslips to Site HR after confirming, and names those withou
     throw new Error(path);
   });
   vi.spyOn(window,'confirm').mockReturnValue(true);
-  render(<SendSlips grant="grant" month="2026-11"/>);
+  render(<SendSlips grant="grant"/>);
   const site=await screen.findByLabelText('Site');
   await waitFor(()=>expect(site).toHaveValue('s1'));
+  expect(screen.getByLabelText('Month')).toHaveValue(lastMonth());
   fireEvent.change(site,{target:{value:'s2'}});
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-11'}});
   fireEvent.click(screen.getByRole('button',{name:'Send to Site HR'}));
   expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Sasti OB for November 2026'));
   expect(await screen.findByText(/Queued 11 payslips of Sasti OB in 2 Telegram messages to sitehr1\. Not sent, no valid PAN \(1\): CMLL3 Person 3/)).toBeInTheDocument();
