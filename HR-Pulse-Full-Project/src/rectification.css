@@ -2,6 +2,7 @@
 .rectification .rect-upload{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:220px;min-height:38px;border:1px dashed #127c78;border-radius:8px;background:#eef4f3;color:#127c78;font-weight:700;cursor:pointer}
 .rectification .rect-upload:disabled{opacity:.55;cursor:not-allowed}
 .rectification .rect-upload svg,.rectification .rect-lock svg,.rect-locked svg{width:15px;height:15px}
+/* Wrong-file recovery: keep the uploaded-file summary and its delete action together. */
 .rect-manual-file{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .rect-manual-file .roster-saved{flex:1;margin:0}
 .rect-delete-manual{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;font-weight:700;white-space:nowrap}
