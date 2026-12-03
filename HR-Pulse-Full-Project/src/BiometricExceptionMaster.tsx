@@ -15,7 +15,7 @@ const when=(value:string|null)=>value?new Date(value).toLocaleString('en-IN',{ti
 const SORT_COLUMNS:Record<string,keyof Entry>={'Employee ID':'employeeId',Name:'name','Site / office':'site',Designation:'designation','Exempt from':'fromDate','Exempt up to':'toDate',Reason:'reason','Added by':'addedBy'};
 const entrySortValue=(entry:Entry,key:string)=>key==='toDate'?(entry.removedAt||entry.toDate?entry.toDate:'On the list'):entry[key as keyof Entry];
 /* From date and To date (owner, 3 Dec 2026): an entry may end by itself on its To date; blank = until removed. */
-const upTo=(entry:Entry,today:string)=>entry.removedAt?dmy(entry.toDate):entry.toDate?`${dmy(entry.toDate)}${today&&entry.toDate<today?' (ended)':''}`:'On the list';
+const upTo=(entry:Entry,today:string)=>entry.removedAt?(entry.toDate&&entry.toDate<entry.fromDate?'No day (taken back)':dmy(entry.toDate)):entry.toDate?`${dmy(entry.toDate)}${today&&entry.toDate<today?' (ended)':''}`:'On the list';
 const inForce=(entry:Entry,today:string)=>!entry.removedAt&&(!entry.toDate||!today||entry.toDate>=today);
 
 export default function BiometricExceptionMaster({grant}:{grant:string}){

@@ -12,7 +12,7 @@ import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employe
 import {applyMajriNonHpcSalaryMigration} from './majri-non-hpc-migration.mjs';
 import {applyEmployeeStatusCorrection} from './employee-status-correction.mjs';
 import {approveNovemberOd} from './approve-november-od.mjs';
-import {presentOnLockedDays} from './biometric-exceptions.mjs';
+import {presentOnLockedDays,takeBackReplaced,undoLockedDays} from './biometric-exceptions.mjs';
 import {ensureRequestSiteColumn,backfillRequestSites} from './request-site-setup.mjs';
 
 for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER']) {
@@ -47,6 +47,14 @@ await pool.query(await readFile(new URL('./telegram-schema.sql',import.meta.url)
 await pool.query(await readFile(new URL('./attendance-schema.sql',import.meta.url),'utf8'));
 // Biometric Exception Master over locked Final Report days (owner, 3 Dec 2026): listed employees are present there too.
 // Catches up entries added before this rule; never stops the server.
+// The list as shown decides (owner, 3 Dec 2026): removed entries taken back or replaced by a later entry exempt no day,
+// and the locked days only they made present go back to what was locked. Safe to run at every start.
+await takeBackReplaced(pool)
+  .then(async numbers=>{
+    const undone=numbers.length?await undoLockedDays(pool):{restored:0,removed:0};
+    if(numbers.length)console.log(`Biometric exception: replaced entries of ${numbers.length} employees taken back, ${undone.restored} locked days restored, ${undone.removed} taken out.`);
+  })
+  .catch(error=>console.error('Biometric exception take-back failed:',error instanceof Error?error.message:error));
 await presentOnLockedDays(pool)
   .then(r=>{if(r.updated||r.added)console.log(`Biometric exception: ${r.updated} locked days made P, ${r.added} added.`);})
   .catch(error=>console.error('Biometric exception over locked days failed:',error instanceof Error?error.message:error));
