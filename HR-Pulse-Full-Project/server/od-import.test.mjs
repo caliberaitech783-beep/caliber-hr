@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {odDate,odDutyType,readOdLine,placeOdEmployee,importOutDuty} from './od-import.mjs';
+import {odDate,odDutyType,odSiteKey,readOdLine,placeOdEmployee,importOutDuty} from './od-import.mjs';
 
 const MAJRI = '30000000-0000-4000-8000-000000000001', SASTI = '30000000-0000-4000-8000-000000000002';
 const JOINED = '10000000-0000-4000-8000-000000000001', REG = '20000000-0000-4000-8000-000000000001', REG_SASTI = '20000000-0000-4000-8000-000000000002';
@@ -43,6 +43,15 @@ test('the Employee ID is matched as CMPL = CMLL = leading zeros, by site when it
   assert.match(placeOdEmployee(readOdLine(line({site: 'Jayant OB'})).wanted, people, sites).reason, /not one of your sites/);
   assert.match(placeOdEmployee(readOdLine(line({employeeId: '999'})).wanted, people, sites).reason, /not in Employee Master/);
   assert.match(placeOdEmployee(readOdLine(line({site: 'Majri OB', employeeName: 'Suresh Patil'})).wanted, people, sites).reason, /is Ramesh Yadav in Employee Master/);
+});
+
+test('OD import treats every Dhoptala Site Master and Excel alias as the same selected site', () => {
+  const dhoptala = {id: MAJRI, code: 'WCL-DHOPTALA', name: 'Dhoptala OC (2nd)'};
+  const people = [{id: REG, code: 'CMPL101', name: 'Ramesh Yadav', site_id: MAJRI}];
+  for (const alias of ['DHOPTALA OB 2ND', 'Dhoptala OB', 'Dhoptala OC (2nd)', 'WCL-DHOPTALA']) {
+    assert.equal(odSiteKey(alias), 'wcl-dhoptala');
+    assert.equal(placeOdEmployee(readOdLine(line({site: alias})).wanted, people, [dhoptala]).person.id, REG);
+  }
 });
 
 function setup({existing = [], submitFails = false, previewFails = false} = {}) {

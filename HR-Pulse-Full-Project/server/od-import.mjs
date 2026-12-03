@@ -16,6 +16,15 @@ import {OD_DUTY_TYPES} from './vtc-duty.mjs';
 export const OD_IMPORT_LIMIT = 500;
 const text = value => value === null || value === undefined ? '' : String(value).trim();
 const fold = value => text(value).toLowerCase().replace(/[^a-z0-9]/g, '');
+// Excel, Employee Master and Site Master use different labels for the same mines.
+// Keep the selected site's UUID as the security boundary; this key only resolves a
+// typed Excel label against that already-authorized site.
+export const odSiteKey = value => {
+  const key = text(value).toLowerCase().replace(/[()]/g, ' ').replace(/\b(?:ob|oc)\b/g, 'oc').replace(/\s+/g, ' ').trim();
+  if (/^dhoptala oc(?: 2nd)?$/.test(key) || fold(value) === 'wcldhoptala') return 'wcl-dhoptala';
+  if (/^(?:gauri|gouri) pauni oc(?: 2nd)?$/.test(key) || /^wclgauripauni?$/.test(fold(value)) || fold(value) === 'wclgauri') return 'wcl-gauri-pauni';
+  return fold(key);
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 
@@ -68,7 +77,8 @@ export function readOdLine(line) {
 export function placeOdEmployee(wanted, people, sites) {
   let site = null;
   if (wanted.site) {
-    site = sites.find(s => fold(s.name) === fold(wanted.site) || fold(s.code) === fold(wanted.site));
+    const wantedSite = odSiteKey(wanted.site);
+    site = sites.find(s => odSiteKey(s.name) === wantedSite || odSiteKey(s.code) === wantedSite);
     if (!site) return {reason: `Site ${wanted.site} is not one of your sites`};
   }
   const number = employeeNumber(wanted.employeeCode);
