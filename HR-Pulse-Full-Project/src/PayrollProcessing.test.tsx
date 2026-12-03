@@ -34,7 +34,8 @@ it('verifies a payslip by the reference and code beside its QR',async()=>{
   query.mockResolvedValueOnce({valid:true,ref:'PSL/2026-11/CMLL00000',name:'Sample Employee',code:'CMLL00000',month:'2026-11',paidDays:28,gross:24100,net:22220})
     .mockResolvedValueOnce({valid:false});
   render(<VerifySlip grant="grant"/>);
-  fireEvent.change(screen.getByLabelText('Payslip reference'),{target:{value:' PSL/2026-11/CMLL00000 '}});
+  fireEvent.change(screen.getByLabelText('Employee ID or reference'),{target:{value:' PSL/2026-11/CMLL00000 '}});
+  expect(screen.getByLabelText('Month')).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Verification code'),{target:{value:'7KQ2M-9XD4P'}});
   fireEvent.click(screen.getByRole('button',{name:'Verify'}));
   expect(await screen.findByText(/Genuine: PSL\/2026-11\/CMLL00000, Sample Employee \(CMLL00000\), November 2026, paid days 28/)).toBeInTheDocument();
@@ -48,10 +49,24 @@ it('shows whether the digital signature matches',async()=>{
   query.mockReset();
   query.mockResolvedValueOnce({valid:true,ref:'PSL/2026-11/CMLL00000',name:'Sample Employee',code:'CMLL00000',month:'2026-11',paidDays:28,gross:24100,net:22220,signature:'changed'});
   render(<VerifySlip grant="grant"/>);
-  fireEvent.change(screen.getByLabelText('Payslip reference'),{target:{value:'PSL/2026-11/CMLL00000'}});
+  fireEvent.change(screen.getByLabelText('Employee ID or reference'),{target:{value:'PSL/2026-11/CMLL00000'}});
   fireEvent.change(screen.getByLabelText('Verification code'),{target:{value:'7KQ2M9XD4P'}});
   fireEvent.click(screen.getByRole('button',{name:'Verify'}));
   expect(await screen.findByText(/digital signature does not match/)).toBeInTheDocument();
+});
+
+it('verifies by month and Employee ID, the month starting on last month',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  query.mockResolvedValue({valid:false});
+  render(<VerifySlip grant="grant"/>);
+  expect(screen.getByLabelText('Month')).toHaveValue(lastMonth());
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-10'}});
+  fireEvent.change(screen.getByLabelText('Employee ID or reference'),{target:{value:' cmll1234 '}});
+  fireEvent.change(screen.getByLabelText('Verification code'),{target:{value:'7KQ2M9XD4P'}});
+  fireEvent.click(screen.getByRole('button',{name:'Verify'}));
+  await screen.findByText(/Not genuine/);
+  expect(query).toHaveBeenCalledWith('grant','payroll?verify=PSL%2F2026-10%2FCMLL1234&code=7KQ2M9XD4P');
 });
 
 it('sends a site\'s payslips to Site HR after confirming, and names those without a PAN',async()=>{
