@@ -399,17 +399,19 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     }
   }
 
+  const cellValue=(row:EmployeeRow,key:string)=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]??'':String((row as Record<string,unknown>)[key]??'');
   /** Every line matching the site and search (the export read), for Print/Export and Smart Print. */
   async function readAllEmployees() {
     const params = new URLSearchParams({site,search:query,export:'1'});
     const {complete,rows} = await api<{complete:boolean;rows:EmployeeRow[]}>(grant,`employee-master-register?${params}`);
     if (!complete) throw new Error('The full employee list is temporarily unavailable. Try again shortly.');
     if (!rows.length) throw new Error('No employees match the current selection.');
-    return {columns:printColumns,rows:rows.map(row=>Object.fromEntries(printColumns.map(({key})=>[key,String((row as Record<string,unknown>)[key]??'')])))};
+    return {columns:printColumns,rows:rows.map(row=>Object.fromEntries(printColumns.map(({key})=>[key,cellValue(row,key)])))};
   }
 
-  /** The register's own Excel layout (Import Excel reads it back). */
-  async function exportEmployees() {
+  /** The open section's columns (owner, 3 Dec 2026: Salary Details downloads Salary Details, not every section), or with
+      all=true the register's own layout of every column (Import Excel reads it back). */
+  async function exportEmployees(all=false) {
     setError('');
     setExporting(true);
     try {
@@ -417,19 +419,21 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       const {complete,rows,sourceColumns=[]} = await api<{complete:boolean;rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[]}>(grant,`employee-master-register?${params}`);
       if (!complete) throw new Error('The full employee export is temporarily unavailable. Try again shortly.');
       if (!rows.length) throw new Error('No employees match the current selection.');
+      const sourceWidth=(label:string)=>Math.min(Math.max(label.length+2,14),38);
       const activeColumns=view==='bank'
         ? bankReportColumns.map(([key,header,width])=>({key,header,width}))
+        : !all ? sectionExportColumns(sourceColumns.filter(column=>sectionForSource(column.label)===employeeSection)).map(({key,label,width})=>({key,header:label,width:width??sourceWidth(label)}))
         : [
           ...employeeTableColumns.map(([key,header,width])=>({key,header,width})),
-          ...sourceColumns.map(({key,label})=>({key:`source:${key}`,header:label,width:Math.min(Math.max(label.length+2,14),38)})),
+          ...sourceColumns.map(({key,label})=>({key:`source:${key}`,header:label,width:sourceWidth(label)})),
         ];
       const {regionEmployeeExcel} = await import('./regionEmployeeExcel');
       const workbook = await regionEmployeeExcel(
         activeColumns.map(({header,width})=>({header,width})),
-        rows.map(row=>activeColumns.map(({key})=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]??'':String((row as Record<string,unknown>)[key]??''))),
-        view==='bank'?'Bank Details':'Employee Master Report',
+        rows.map(row=>activeColumns.map(({key})=>cellValue(row,key))),
+        view==='bank'?'Bank Details':all?'Employee Master Report':employeeSection,
       );
-      downloadBlob(view==='bank'?'bank-details.xlsx':'hr-employee-master.xlsx',workbook);
+      downloadBlob(view==='bank'?'bank-details.xlsx':all?'hr-employee-master.xlsx':`hr-employee-master-${sectionSlug}.xlsx`,workbook);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to download employee data.');
     } finally {
@@ -473,9 +477,17 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   // workbook-only columns remain available in Edit and the complete Excel export, but no longer crowd Personal Details.
   const sourceColumns=view==='employees'?data?.sourceColumns?.filter(column=>sectionForSource(column.label)===employeeSection):undefined;
   const canDownload = !loading && !importing && !exporting && Boolean(data?.total);
-  const reportTitle = view==='bank'?'Bank Details':'Employee Master';
+  const sectionSlug = employeeSection.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  const reportTitle = view==='bank'?'Bank Details':`Employee Master – ${employeeSection}`;
+  /* Print/Export follows the open section (owner, 3 Dec 2026): Employee ID, Name and Site / Office, then that section's
+     columns as the tab shows them, then its workbook columns. "Download all sections (Excel)" keeps the whole register. */
+  function sectionExportColumns(sectionSources:{key:string;label:string}[]=[]) {
+    const keys=new Set(['employeeId','name','site',...(sectionFixedKeys[employeeSection]??[])]);
+    return [...employeeTableColumns.filter(([key])=>keys.has(key)).map(([key,label,width])=>({key:key as string,label:label as string,width:width as number|undefined})),
+      ...sectionSources.map(({key,label})=>({key:'source:'+key,label,width:undefined as number|undefined}))];
+  }
   // Bank details print only from the Bank Details view, as the register's PDF always did.
-  const printColumns = (view==='bank'?bankReportColumns:[...registerColumns,['salaryScheme','Salary Scheme'],['skill','Skill']] as const).map(([key,label])=>({key,label}));
+  const printColumns = view==='bank'?bankReportColumns.map(([key,label])=>({key,label})):sectionExportColumns(sourceColumns).map(({key,label})=>({key,label}));
   /* One-click heading sorting (owner, 30 Nov 2026, sorting audit): the lines of the page on screen only. Download, Smart
      Print and Import keep the register's own order and layout; Serial No counts the lines as shown. */
   const {sorted,sort,onSort} = useTableSort(data?.rows ?? [],(row,key)=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]:(row as Record<string,unknown>)[key]);
@@ -487,8 +499,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       </div>
       {/* Pulse's action buttons (owner, 1 Dec 2026): Actions ▾ and Print/Export ▾ over every line that matches the site
           and search, not only the page on screen. Download as Excel keeps the register's own layout, which Import Excel reads. */}
-      <SmartPrintToolbar key={view} title={reportTitle} subtitle={[data?.sites.find(entry=>entry.code===site)?.label||'All sites',query&&`Search “${query}”`].filter(Boolean).join(' · ')}
-        list={`employee-master-${view}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}/>
+      <SmartPrintToolbar key={view==='bank'?view:sectionSlug} title={reportTitle} subtitle={[data?.sites.find(entry=>entry.code===site)?.label||'All sites',query&&`Search “${query}”`].filter(Boolean).join(' · ')}
+        list={view==='bank'?'employee-master-bank':`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}
+        moreExcel={view==='employees'?{label:'Download all sections (Excel)',run:()=>exportEmployees(true)}:undefined}/>
       {data?.canImport && <label className="file-label" title="Choose a file, then filter and tick the lines to import">Import Excel
         <input aria-label={view==='bank'?'Import Bank Details Excel':'Import HR employee data'} type="file" accept={view==='bank'?'.xlsx,.xls':'.xlsx,.xls,.json'} disabled={importing||loading} onChange={event=>{
           const file = event.target.files?.[0];
@@ -498,6 +511,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       </label>}
       {view==='employees'&&data?.canImport&&<WorkingHoursImport grant={grant} siteCode={site} sites={data.sites} disabled={importing||loading} onDone={text=>{setError('');setMessage(text);setRevision(value=>value+1);}}/>}
       {view==='employees'&&data?.canImport&&<EmployeeMasterUpdateImport grant={grant} siteCode={site} sites={data.sites} disabled={importing||loading} onDone={text=>{setError('');setMessage(text);setRevision(value=>value+1);}}/>}
+      {/* Import Salary Details (owner, 3 Dec 2026): on the Salary Details tab, reads back that tab's Excel. */}
+      {view==='employees'&&employeeSection==='Salary Details'&&data?.canImport&&<EmployeeMasterUpdateImport section="salary" grant={grant} siteCode={site} sites={data.sites} disabled={importing||loading} onDone={text=>{setError('');setMessage(text);setRevision(value=>value+1);}}/>}
       {view==='bank'&&data?.canImport&&<button type="button" className="danger" disabled={loading||importing||deletingAll} onClick={()=>void deleteAllBankEmployees()}>{deletingAll?'Deleting…':'Delete all'}</button>}
     </div>
     <div className="module-tabs" aria-label="Employee Master reports">
