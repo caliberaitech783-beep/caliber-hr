@@ -280,7 +280,8 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
     const found = await matchIds(pool, {id: site.id, name: ''}, others);
     const master = new Map([...found].filter(([, m]) => m.matches === 1).map(([n, m]) => [n, {code: m.employeeCode, name: m.name, designation: m.designation, department: m.department}]));
     const staff = register.people.filter(p => !isDriverOrOperator(p.designation, p.department)).map(p => p.code);
-    const marks = await loadHrCalendar(pool, [...staff, ...others], from, to, today());
+    // The site being read decides between two records of one number (attendance-register.mjs calendarRegister).
+    const marks = await loadHrCalendar(pool, [...staff, ...others], from, to, today(), {siteId: site.id});
     const calendar = new Map(marks.rows.map(r => [employeeNumber(r.code), new Map(r.days.filter(d => d.calendar).map(d => [d.date, d.calendar]))]));
     return {register, master, calendar, aForm: usesAForm(site.name)};
   }
