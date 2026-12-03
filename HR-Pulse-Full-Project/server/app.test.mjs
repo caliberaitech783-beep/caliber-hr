@@ -63,6 +63,16 @@ test('Aadhaar scan requires authentication before any paid request',async()=>{
  });
 });
 
+test('manual attendance deletion travels through the browser-supported attendance POST route',async()=>{
+ let seen;
+ await withSignedInApi({attendanceApi:async(_profile,route,method,input)=>{seen={route,method,input};return {deleted:4,employees:2,days:2,files:['manual.xlsx']};}},async url=>{
+  const response=await fetch(url+'/api/attendance/dat/rectification/manual/delete',{method:'POST',headers:{...grant,'Content-Type':'application/json'},body:JSON.stringify({site:'Majri OC',from:'2026-11-01',to:'2026-11-02'})});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).deleted,4);
+  assert.deepEqual(seen,{route:'dat/rectification/manual/delete',method:'POST',input:{site:'Majri OC',from:'2026-11-01',to:'2026-11-02'}});
+ });
+});
+
 test('trial employee direct save requires Pulse authentication',async()=>{
  await withApi(()=>{throw Error('must not query');},async url=>{
   assert.equal((await fetch(url+'/api/import/trial-employee',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);

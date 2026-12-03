@@ -22,7 +22,7 @@ function server({officeHr=true,list=people,startLocked=false}:{officeHr?:boolean
   const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
   const locks=locked?[{day:D,by:'hr',at:'2026-11-29T05:00:00Z'}]:[];
   if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
-  if(url.endsWith('rectification/manual')&&method==='DELETE'){uploaded=false;return Response.json({deleted:3,employees:2,days:1,files:['manual.xlsx']});}
+  if(url.endsWith('rectification/manual/delete')&&method==='POST'){uploaded=false;return Response.json({deleted:3,employees:2,days:1,files:['manual.xlsx']});}
   if(url.endsWith('rectification/manual')){uploaded=true;return Response.json({employees:3,days:3,duplicates:[]});}
   if(url.endsWith('rectification/otp')){pending={id:'00000000-0000-0000-0000-000000000001',from:D,to:D,count:(body!.changes as unknown[]).length,employees:1,directors:['Mohit Chadda'],requestedBy:'Damini',expires:'2026-11-29T10:45:00Z'};
    return Response.json({id:pending.id,expires:pending.expires,count:pending.count,employees:1,sentTo:['Mohit Chadda']});}
@@ -57,7 +57,7 @@ it('deletes a wrong manual attendance upload while keeping biometric attendance'
  fireEvent.click(await screen.findByRole('button',{name:'Delete uploaded file'}));
  expect(window.prompt).toHaveBeenCalledWith(expect.stringContaining('Biometric punches and approved rectifications are kept'));
  expect(await screen.findByText(/Manual attendance deleted: 2 employees across 1 day\. Biometric attendance was kept/)).toBeTruthy();
- expect(calls.find(c=>c.url.endsWith('rectification/manual')&&c.method==='DELETE')?.body).toEqual(expect.objectContaining({site:'Majri OC',from:D,to:expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)}));
+ expect(calls.find(c=>c.url.endsWith('rectification/manual/delete')&&c.method==='POST')?.body).toEqual(expect.objectContaining({site:'Majri OC',from:D,to:expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)}));
  expect(await screen.findByText(/Upload the manual attendance Excel of Majri OC/)).toBeTruthy();
  expect(screen.queryByRole('button',{name:'Delete uploaded file'})).toBeNull();
 });

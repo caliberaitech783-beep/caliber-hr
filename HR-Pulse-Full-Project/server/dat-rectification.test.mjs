@@ -167,14 +167,14 @@ const notThis = otp => otp === '111111' ? '222222' : '111111';
 test('a wrong manual attendance upload can be deleted without deleting biometric or rectification data', async () => {
   const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), profile = {actor: 'damini', name: 'Damini'};
   db.s.edits.push({id: '1207', day: D[0], remark: 'Approved correction', by: 'damini'});
-  const done = await api(profile, 'dat/rectification/manual', 'DELETE', {site: 'Majri OC', from: D[0], to: D[1]});
+  const done = await api(profile, 'dat/rectification/manual/delete', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
   assert.deepEqual(done, {deleted: 2, employees: 1, days: 2, files: ['x.xlsx']});
   assert.deepEqual(db.s.manual, []);
   assert.deepEqual(db.s.edits, [{id: '1207', day: D[0], remark: 'Approved correction', by: 'damini'}], 'approved rectifications are preserved');
   assert.deepEqual(sent.audit, [{actor: 'damini', action: 'DELETE_MANUAL_ATTENDANCE', detail: {site: 'Majri OC', from: D[0], to: D[1], files: ['x.xlsx'], employees: 1, days: 2, rows: 2}}]);
 
   const locked = fakeDb(), lockedSent = {messages: [], audit: []}, lockedApi = rect(locked, lockedSent); locked.s.locks.push(D[0]);
-  await assert.rejects(lockedApi(profile, 'dat/rectification/manual', 'DELETE', {site: 'Majri OC', from: D[0], to: D[1]}), /Unlock those dates before deleting/);
+  await assert.rejects(lockedApi(profile, 'dat/rectification/manual/delete', 'POST', {site: 'Majri OC', from: D[0], to: D[1]}), /Unlock those dates before deleting/);
   assert.equal(locked.s.manual.length, 2);
   assert.deepEqual(lockedSent.audit, []);
 });
