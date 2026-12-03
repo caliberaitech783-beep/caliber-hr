@@ -430,3 +430,7 @@ html:has(:is(.asset-workspace, .master-configuration)) { scrollbar-gutter: stabl
 .attendance-module h1{margin:0;font-size:1.35rem}
 .attendance-module iframe{flex:1;width:100%;min-height:calc(100vh - 160px);border:1px solid #e5e7eb;border-radius:12px;background:#fff}
 :where(.employee-report, :is(.leave-management, .transfer-management, .asset-workspace, .master-configuration) .data-card, .master-configuration .shift-card) > .table-scroll > table th, :where(.employee-report, :is(.leave-management, .transfer-management, .asset-workspace, .master-configuration) .data-card, .master-configuration .shift-card) > .table-scroll > table th :is(button, span, svg){color:#fff!important}:where(.employee-report, :is(.leave-management, .transfer-management, .asset-workspace, .master-configuration) .data-card, .master-configuration .shift-card) > .table-scroll > table th svg{stroke:currentColor}
+/* The Payroll Dashboard link on the Dashboard (owner, 3 Dec 2026): a way to another page, so it is outlined, not a tab. */
+.module-tabs button.dashboard-payroll-link{display:inline-flex;align-items:center;gap:6px;border-color:#522e90;color:#522e90;font-weight:700}
+.module-tabs button.dashboard-payroll-link svg{width:14px;height:14px}
+.module-tabs button.dashboard-payroll-link:hover{background:#f3edf9}
