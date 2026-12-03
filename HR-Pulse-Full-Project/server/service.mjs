@@ -23,6 +23,7 @@ import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
+import {createWorkingNow} from './working-now.mjs';
 import {importOutDuty} from './od-import.mjs';
 import {importApprovedLeave} from './approved-leave-import.mjs';
 import {cancelApprovedLeave} from './leave-cancel.mjs';
@@ -279,7 +280,9 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
   /* Payroll Management › Salary Hold (salary-hold.mjs): its API, the bot's ✅ Release taps and the feed timer. */
   const salaryHold=createSalaryHold(pool);
   const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap});
-  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,pollSalaryHold:salaryHold.pollSalaryHold,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+  /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
+  const working=createWorkingNow(pool);
+  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>transaction(db=>payroll(db,profile,method,params,input)),
     ...createDeletion(pool),
     ...createHierarchies(pool),

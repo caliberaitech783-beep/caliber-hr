@@ -2,6 +2,8 @@ import {useEffect,useState} from 'react';
 import {ExternalLink} from 'lucide-react';
 import {api,type Lookup,type RecordRow} from './api';
 import {Approvals,Overview} from './Modules';
+import PulseIIPayrollPage from './PulseIIPayrollPages';
+import WorkingNow from './WorkingNow';
 import {missingJoiningField} from '../server/joining-required.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
@@ -10,6 +12,10 @@ export const dashboardTabs=[
   'Pending Approvals','Alerts & Notifications',
 ] as const;
 export type DashboardTab=typeof dashboardTabs[number];
+/* The Payroll Dashboard is also a view of this page, and the one it opens on (owner, 3 Dec 2026: "make this double
+   size big and bold and open dashboard on this default"). Only for a login that has Payroll Management. */
+export const PAYROLL_DASHBOARD='Payroll Dashboard';
+export type DashboardView=DashboardTab|typeof PAYROLL_DASHBOARD;
 
 type Employee=Omit<RecordRow,'data'>&{data:Record<string,unknown>;office:Record<string,unknown>};
 type EmployeePage={rows:Omit<Employee,'office'>[];total:number;pageSize:number};
@@ -86,17 +92,23 @@ function EmployeeDashboard({grant,tab}:{grant:string;tab:DashboardTab}){
   </section>;
 }
 
-/* onPayrollDashboard (owner, 3 Dec 2026, on this page: "give this link on hr dashbaoord also"): the Payroll Dashboard
-   is a page of Payroll Management; the Dashboard only leads to it. Given only to a login that has that menu entry. */
-export default function Dashboard({tab,select,grant,actor,notice,canSeeEmployees,canSeeAttendance,canApprove,onEmployees,showEmployees,onPayrollDashboard}:{
-  tab:DashboardTab;select:(tab:DashboardTab)=>void;grant:string;actor:string;notice:(message:string)=>void;
-  canSeeEmployees:boolean;canSeeAttendance:boolean;canApprove:boolean;onEmployees:()=>void;showEmployees:boolean;onPayrollDashboard?:()=>void;
+/* payrollView (owner, 3 Dec 2026): the login has Payroll Management, so the Payroll Dashboard is the first, big view
+   of this page and the one it opens on. It is the same Pulse-II page as Payroll Management › Payroll Dashboard, shown
+   in the same frame. onPayrollDashboard is for HR Pulse inside Pulse-II (/hr/), where that page cannot be framed:
+   there the button stays a way to the Payroll Management entry (owner, 3 Dec 2026: "give this link on hr dashbaoord
+   also"). The strip under the views says how many logins are signed in now, site by site (WorkingNow). */
+export default function Dashboard({tab,select,grant,actor,notice,canSeeEmployees,canSeeAttendance,canApprove,onEmployees,showEmployees,payrollView=false,onPayrollDashboard}:{
+  tab:DashboardView;select:(tab:DashboardView)=>void;grant:string;actor:string;notice:(message:string)=>void;
+  canSeeEmployees:boolean;canSeeAttendance:boolean;canApprove:boolean;onEmployees:()=>void;showEmployees:boolean;payrollView?:boolean;onPayrollDashboard?:()=>void;
 }){
   return <>
     <div className="module-tabs" role="group" aria-label="Dashboard views">
+      {payrollView&&<button type="button" className={'dashboard-payroll-link'+(tab===PAYROLL_DASHBOARD?' selected':'')} aria-pressed={tab===PAYROLL_DASHBOARD} onClick={()=>select(PAYROLL_DASHBOARD)}><ExternalLink aria-hidden="true"/>{PAYROLL_DASHBOARD}</button>}
       {dashboardTabs.map(label=><button key={label} type="button" className={tab===label?'selected':''} aria-pressed={tab===label} onClick={()=>select(label)}>{label}</button>)}
-      {onPayrollDashboard&&<button type="button" className="dashboard-payroll-link" title="Opens the Payroll Dashboard under Payroll Management" onClick={onPayrollDashboard}><ExternalLink aria-hidden="true"/>Payroll Dashboard</button>}
+      {!payrollView&&onPayrollDashboard&&<button type="button" className="dashboard-payroll-link" title="Opens the Payroll Dashboard under Payroll Management" onClick={onPayrollDashboard}><ExternalLink aria-hidden="true"/>{PAYROLL_DASHBOARD}</button>}
     </div>
+    <WorkingNow grant={grant}/>
+    {tab===PAYROLL_DASHBOARD&&payrollView&&<PulseIIPayrollPage name="Payroll Dashboard"/>}
     {(tab==='Management Dashboard'||tab==='HR Dashboard')&&<Overview grant={grant} report={tab==='Management Dashboard'} onEmployees={onEmployees} showEmployees={showEmployees}/>}
     {(tab==='Employee Summary'||tab==='Department-Wise Dashboard'||tab==='Pending Approvals')&&(canSeeEmployees?
       <EmployeeDashboard key={grant+tab} grant={grant} tab={tab}/>:<p>Employee record access is required for this view.</p>)}
