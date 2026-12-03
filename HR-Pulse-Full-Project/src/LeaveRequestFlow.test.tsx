@@ -52,11 +52,19 @@ it('offers a separate all-leave purge with a stronger confirmation phrase',async
  await waitFor(()=>expect(calls).toEqual([{url:expect.stringContaining('/all-confirm'),body:{records:[approved],siteId,confirmation:'DELETE ALL LEAVE RECORDS'}}]));
 });
 
-it('refuses leave bulk deletion until a Site / Office is selected',async()=>{
- vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50}));
+it('deletes all accessible drafts when Site / Office is All, including unresolved import drafts',async()=>{
+ const imported={id:'33333333-3333-4333-8333-333333333333',version:1};const calls:unknown[]=[];
+ vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+  if(url.endsWith('/preview'))return Response.json({records:[imported]});
+  if(url.endsWith('/confirm')){calls.push(JSON.parse(String(init?.body)));return Response.json({deleted:1});}
+  return Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50});
+ });
  render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'Delete all leave records'}));
- expect(await screen.findByRole('alert')).toHaveTextContent('Select Site / Office before deleting leave records.');
+ fireEvent.click(await screen.findByRole('button',{name:'Delete all drafts'}));
+ expect(await screen.findByText('all draft leave requests across your accessible sites')).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Type DELETE to confirm'),{target:{value:'DELETE'}});
+ fireEvent.click(screen.getByRole('button',{name:'Delete permanently'}));
+ await waitFor(()=>expect(calls).toEqual([{records:[imported]}]));
 });
 
 it('uses only the locked approved importer for leave Excel files at every site',async()=>{

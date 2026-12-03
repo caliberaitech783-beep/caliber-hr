@@ -10,14 +10,14 @@ const leaveSite=input=>requestSite(input,'leave');
 export function createDeletion(pool){return {
  async deletePreview(profile,kind,input={}){
   authorize(profile,kind);
-  const selectedSite=kind==='leaveRequests'?leaveSite(input):'';
+  const selectedSite=kind==='leaveRequests'&&input?.siteId?leaveSite(input):'';
   const drafts=kind==='leaveRequests'?" AND r.status='DRAFT' AND NOT EXISTS (SELECT 1 FROM hr_approvals a WHERE a.record_id=r.id)":'';
   const siteFilter=selectedSite?' AND '+requestSiteFilterSql('r','$4'):'';
   const rows=(await pool.query('SELECT r.id,r.version FROM hr_records r WHERE r.kind=$1 AND '+scopeSql('r','$2','$3')+drafts+siteFilter+' ORDER BY r.id LIMIT 10001',[kind,await siteIds(pool,profile),profile.actor,...(selectedSite?[selectedSite]:[])])).rows;
   if(rows.length>10000)fail('Delete individual records first; bulk deletion supports 10,000 records');
   return {records:rows};
  },
- async deleteRecords(profile,kind,input){authorize(profile,kind);const selectedSite=kind==='leaveRequests'?leaveSite(input):'';const targets=input.records;if(!Array.isArray(targets)||!targets.length||targets.length>10000||targets.some(r=>!r||!/^[0-9a-f-]{36}$/i.test(r.id)||!Number.isInteger(r.version))||new Set(targets.map(r=>r.id)).size!==targets.length)fail('Invalid deletion selection',400);
+ async deleteRecords(profile,kind,input){authorize(profile,kind);const selectedSite=kind==='leaveRequests'&&input?.siteId?leaveSite(input):'';const targets=input.records;if(!Array.isArray(targets)||!targets.length||targets.length>10000||targets.some(r=>!r||!/^[0-9a-f-]{36}$/i.test(r.id)||!Number.isInteger(r.version))||new Set(targets.map(r=>r.id)).size!==targets.length)fail('Invalid deletion selection',400);
  const db=await pool.connect();try{await db.query('BEGIN');await db.query('LOCK TABLE hr_records IN SHARE ROW EXCLUSIVE MODE');const ids=targets.map(r=>r.id);const siteFilter=selectedSite?' AND '+requestSiteFilterSql('r','$5'):'';const rows=(await db.query('SELECT r.* FROM hr_records r WHERE r.kind=$1 AND r.id=ANY($2::uuid[]) AND '+scopeSql('r','$3','$4')+siteFilter+' FOR UPDATE',[kind,ids,await siteIds(db,profile),profile.actor,...(selectedSite?[selectedSite]:[])])).rows;if(rows.length!==targets.length)fail('Records changed or are outside the selected site. Reload before deleting.');
  for(const row of rows){
   if(row.version!==targets.find(t=>t.id===row.id).version)fail('A record changed. Reload before deleting.');

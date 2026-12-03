@@ -65,10 +65,15 @@ test('all-leave purge requires the exact destructive confirmation phrase',async(
  const service=createDeletion({connect:()=>{throw Error('must not connect');}});
  await assert.rejects(service.deleteLeaveRecords(leaveUser,{...input,confirmation:'DELETE'}),/DELETE ALL LEAVE RECORDS/);
 });
-test('leave bulk deletion requires an explicit selected site before preview or confirmation',async()=>{
+test('leave draft deletion without a selected site covers every draft in the existing login scope',async()=>{
+ const preview=createDeletion({async query(sql,values){assert.match(sql,/r\.status='DRAFT'/);assert.doesNotMatch(sql,/selected_site\.id/);assert.equal(values[0],'leaveRequests');return {rows:input.records};}});
+ assert.deepEqual(await preview.deletePreview(leaveUser,'leaveRequests',{}),input);
+ const {service,queries}=fixture({status:'DRAFT'});
+ assert.deepEqual(await service.deleteRecords(leaveUser,'leaveRequests',input),{deleted:1});
+ assert.equal(queries.at(-1),'COMMIT');
+});
+test('all-status leave purge still requires an explicit selected site',async()=>{
  const service=createDeletion({connect:()=>{throw Error('must not connect');}});
- await assert.rejects(service.deletePreview(leaveUser,'leaveRequests',{}),/Select Site \/ Office/);
- await assert.rejects(service.deleteRecords(leaveUser,'leaveRequests',input),/Select Site \/ Office/);
  await assert.rejects(service.deleteLeavePreview(leaveUser,{}),/Select Site \/ Office/);
  await assert.rejects(service.deleteLeaveRecords(leaveUser,{...input,confirmation:'DELETE ALL LEAVE RECORDS'}),/Select Site \/ Office/);
 });
