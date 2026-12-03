@@ -10,6 +10,7 @@ import { authenticate } from './auth.mjs';
 import { verifyDatabase } from './verify-database.mjs';
 import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
 import {applyMajriNonHpcSalaryMigration} from './majri-non-hpc-migration.mjs';
+import {applyEmployeeStatusCorrection} from './employee-status-correction.mjs';
 
 for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER']) {
   if (!process.env[key]) throw new Error(`Missing required setting: ${key}`);
@@ -33,6 +34,8 @@ const pool = new pg.Pool({
 });
 pool.on('error', () => console.error('HR database pool connection error'));
 await pool.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
+const employeeStatusCorrection=await applyEmployeeStatusCorrection(pool);
+if(employeeStatusCorrection.applied)console.log(`Employee 18535 status correction updated ${employeeStatusCorrection.updated} row.`);
 const majriNonHpcCheck={status:'pending'};
 await ensureEmployeeRegisterQuery(pool);
 await pool.query(await readFile(new URL('./asset-schema.sql',import.meta.url),'utf8'));
@@ -65,7 +68,7 @@ const releaseFile = await readFile(new URL('./release.json',import.meta.url),'ut
   return '{}';
 });
 const server = createApi({ query: sql => pool.query(sql), service, authenticate,
-  startupChecks:{employeeMaster:employeeMasterCheck,majriNonHpc:majriNonHpcCheck},
+  startupChecks:{employeeMaster:employeeMasterCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
 void applyMajriNonHpcSalaryMigration(pool).then(migration=>{
