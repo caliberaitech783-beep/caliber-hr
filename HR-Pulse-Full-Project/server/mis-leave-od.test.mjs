@@ -20,9 +20,14 @@ test('approved leave and OD go by employee number, with the type, paid and comp 
  assert.deepEqual(feed.leftOut,{leaves:0,ods:0,vtc:0,gatePasses:0});
 });
 
-test('Holiday Master dates are not sent to the Final Attendance Roster',()=>{
- const feed=leaveOdFeed([],[],[],[{id:'h1',date:'2026-11-09',name:'Deepawali',site:'Jayant OB',holiday_type:'Paid (PH)'}]);
- assert.deepEqual(feed.holidays,[]);
+test('only Majri Paid (PH) on 8 Nov 2026 is sent to the Final Attendance Roster',()=>{
+ const feed=leaveOdFeed([],[],[],[
+  {id:'majri',date:'2026-11-08',name:'Goverdhan Puja (PH)',site:'Majri OC',holiday_type:'Paid (PH)'},
+  {id:'other-date',date:'2026-11-09',name:'Another PH',site:'Majri OC',holiday_type:'Paid (PH)'},
+  {id:'other-site',date:'2026-11-08',name:'Goverdhan Puja (PH)',site:'Sasti OC',holiday_type:'Paid (PH)'},
+  {id:'festival',date:'2026-11-08',name:'Festival',site:'Majri OC',holiday_type:'Festival'},
+ ]);
+ assert.deepEqual(feed.holidays,[{id:'majri',date:'2026-11-08',name:'Goverdhan Puja (PH)',site:'Majri OC'}]);
 });
 
 test('a request with no employee number or with broken dates is left out and counted',()=>{
@@ -32,18 +37,20 @@ test('a request with no employee number or with broken dates is left out and cou
 
 test('the route answers only Pulse-II\'s key, reads only, for up to 31 dates',async()=>{
  const queries=[];
- const pool={query:async(sql,params)=>{queries.push([sql,params]);return {rows:sql.includes("'leaveRequests'")?[leave()]:sql.includes("'outDutyRequests'")?[od()]:[]};}};
+ const pool={query:async(sql,params)=>{queries.push([sql,params]);return {rows:sql.includes("'leaveRequests'")?[leave()]:sql.includes("'outDutyRequests'")?[od()]:sql.includes("h.kind='holidays'")?[{id:'majri',date:'2026-11-08',name:'Goverdhan Puja (PH)',site:'Majri OC',holiday_type:'Paid (PH)'}]:[]};}};
  const feed=createMisLeaveOd(pool,{syncKey:KEY});
  await assert.rejects(feed.misLeaveOd('wrong',{from:'2026-11-01',to:'2026-11-30'}),{status:401});
  await assert.rejects(createMisLeaveOd(pool,{syncKey:''}).misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'}),{status:503});
  await assert.rejects(feed.misLeaveOd(KEY,{from:'2026-11-01',to:'2026-12-15'}),{status:400});
  const answer=await feed.misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'});
- assert.deepEqual([answer.from,answer.to,answer.leaves.map(l=>l.number),answer.ods.map(o=>o.number),answer.holidays],['2026-11-01','2026-11-30',['8812'],['2711'],[]]);
+ assert.deepEqual([answer.from,answer.to,answer.leaves.map(l=>l.number),answer.ods.map(o=>o.number),answer.holidays.map(h=>[h.date,h.site])],['2026-11-01','2026-11-30',['8812'],['2711'],[['2026-11-08','Majri OC']]]);
  const requests=queries.filter(([sql])=>/kind='(leaveRequests|outDutyRequests|gatePasses)'/.test(sql));
  assert.equal(requests.length,3);
  assert.ok(queries.every(([sql])=>/^\s*SELECT/i.test(sql)),'reads only');
  assert.ok(requests.every(([sql,params])=>/status='APPROVED'/.test(sql)&&params.join()==='2026-11-01,2026-11-30'),'only reads approved requests of the dates');
- assert.equal(queries.some(([sql])=>/kind='holidays'/.test(sql)),false,'Holiday Master is not read for the Final Attendance Roster');
+ const holidayQuery=queries.find(([sql])=>/h\.kind='holidays'/.test(sql));
+ assert.ok(holidayQuery);assert.match(holidayQuery[0],/h\.status IN \('ACTIVE','APPROVED'\)/);assert.match(holidayQuery[0],/2026-11-08/);assert.match(holidayQuery[0],/paid \(ph\)/i);
+ assert.deepEqual(holidayQuery[1],['2026-11-01','2026-11-30']);
  assert.deepEqual(answer.gatePassRule,{freeMinutes:60,hoursPerDay:8},'the Attendance Policy rule goes with the gate passes');
  const server=createApi({query:async()=>({}),service:{misLeaveOd:(key,query)=>feed.misLeaveOd(key,query)}}).listen(0);
  try{
