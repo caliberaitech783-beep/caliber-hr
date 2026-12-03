@@ -51,8 +51,8 @@ await pool.query(await readFile(new URL('./attendance-schema.sql',import.meta.ur
 // and the locked days only they made present go back to what was locked. Safe to run at every start.
 await takeBackReplaced(pool)
   .then(async numbers=>{
-    const undone=numbers.length?await undoLockedDays(pool):{restored:0,removed:0};
-    if(numbers.length)console.log(`Biometric exception: replaced entries of ${numbers.length} employees taken back, ${undone.restored} locked days restored, ${undone.removed} taken out.`);
+    const undone=await undoLockedDays(pool);
+    if(numbers.length||undone.restored||undone.removed)console.log(`Biometric exception: replaced entries of ${numbers.length} employees taken back, ${undone.restored} locked days restored, ${undone.removed} taken out.`);
   })
   .catch(error=>console.error('Biometric exception take-back failed:',error instanceof Error?error.message:error));
 await presentOnLockedDays(pool)

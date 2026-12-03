@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createBiometricExceptions,exceptionRanges,rangesFor,exemptOn,presentOnLockedDays,NOT_WORKED,undoLockedDays,TAKEN_BACK,WAS_PATTERN,LOCKED_REMARK} from './biometric-exceptions.mjs';
+import {createBiometricExceptions,exceptionRanges,rangesFor,exemptOn,presentOnLockedDays,NOT_WORKED,undoLockedDays,TAKEN_BACK,WAS_PATTERN,LOCKED_REMARK,NOT_IN_FORCE} from './biometric-exceptions.mjs';
 import {buildRegister} from './attendance-register.mjs';
 import {evaluateDay} from './attendance-policy.mjs';
 
@@ -73,7 +73,7 @@ function database({lines=[],active=false,entry=null}={}) {
       return {rows:current?[current]:[],rowCount:current?1:0};
     }
     if (sql.includes('FROM hr_biometric_exceptions') && sql.includes('FOR UPDATE')) return {rows:entry?[entry]:[]};
-    if (sql.includes('UPDATE hr_dat_final')) return {rows:[],rowCount:0};
+    if (sql.includes('hr_dat_final')) return {rows:[],rowCount:0};
     return {rows:[],rowCount:1};
   }};
   return {statements,pool:{connect:async()=>db,query:db.query}};
@@ -85,14 +85,14 @@ test('adding takes the employee from Employee Master by Employee ID and keeps wh
   const service = createBiometricExceptions(pool,{today:()=>TODAY});
   const result = await service.addBiometricException(admin,{employeeId:'cmpl 101',fromDate:'2026-11-24',reason:'Works from the stores office'});
   assert.deepEqual({...result,id:''},{added:true,id:'',employeeId:'CMLL101',name:'STORE KEEPER ONE',fromDate:'2026-11-24',toDate:'',lockedDaysPresent:0,lockedDaysUndone:0});
-  const [insert,audit,locked] = writes(statements);
+  const [insert,audit] = writes(statements), locked = writes(statements).find(({sql})=>sql.includes("SET status='P'"));
   assert.match(insert.sql,/INSERT INTO hr_biometric_exceptions\(id,employee_number,employee_id,name,site_id,site,department,designation,from_date,to_date,reason,added_by\)/);
   assert.deepEqual(insert.params.slice(1),['101','CMLL101','STORE KEEPER ONE','30000000-0000-4000-8000-000000000001','Majri OB','STORE','STORE KEEPER','2026-11-24',null,'Works from the stores office','hr-admin']);
   assert.match(audit.sql,/INSERT INTO hr_audit/);
   // Days already locked in the Final Report are made present in the same transaction (none locked here).
   assert.match(locked.sql,/UPDATE hr_dat_final f SET status='P'/);
   assert.equal(locked.params[0],'101');
-  assert.equal(writes(statements).length,3);
+  assert.equal(writes(statements).filter(({sql})=>!sql.includes("hr_dat_final")||sql.includes("SET status='P'")).length,3);
   assert.equal(statements.at(-1).sql,'COMMIT');
   // The date defaults to today.
   const later = database({lines:[line('CMLL101','STORE KEEPER ONE','STORE KEEPER')]});
@@ -236,7 +236,7 @@ test('the list as shown decides: a removed entry met by a new one, or removed th
   assert.deepEqual(take.params,['21808',TAKEN_BACK]);
   assert.match(take.sql,/SET to_date=o\.from_date-1/);
   assert.match(take.sql,/n\.from_date<=o\.to_date AND \(n\.to_date IS NULL OR n\.to_date>=o\.from_date\)/);
-  assert.match(take.sql,/NOT starts_with\(coalesce\(o\.remove_reason,''\),'Exemption period ended'\)/);
+  assert.match(take.sql,/::date AS same_day/);   // also an ended entry closed the day it was added
   // Take back and undo come before the locked days are made present for the new dates.
   const order = ['WITH hit AS','SET status=substring','DELETE FROM hr_dat_final',"SET status='P'"].map(part=>statements.findIndex(({sql})=>sql.includes(part)));
   assert.deepEqual([...order].sort((a,b)=>a-b),order);
@@ -247,7 +247,7 @@ test('the list as shown decides: a removed entry met by a new one, or removed th
   const id = '40000000-0000-4000-8000-000000000001';
   const {pool,statements:seen} = database({entry:{id,employee_number:'21808',employee_id:'CMLL21808',name:'NIJAMUDDEEN',site:'Majri OB',from_date:'2026-11-01',to_date:'',added_day:'2026-12-03'}});
   const removed = await createBiometricExceptions(pool,{today:()=>'2026-12-03'}).removeBiometricException(admin,id,{reason:'Wrong From date'});
-  assert.deepEqual(removed,{removed:true,lastDay:'2026-10-31',takenBack:true,lockedDaysUndone:1});
+  assert.deepEqual(removed,{removed:true,lastDay:'2026-10-31',takenBack:true,lockedDaysUndone:0});
   const update = seen.find(({sql})=>sql.startsWith('UPDATE hr_biometric_exceptions'));
   assert.deepEqual(update.params,[id,'2026-10-31','hr-admin','Wrong From date; '+TAKEN_BACK]);
   assert.ok(seen.some(({sql,params})=>sql.includes('UPDATE hr_dat_final f SET status=substring')&&params[0]==='21808'&&params[2]===WAS_PATTERN));
@@ -261,13 +261,16 @@ test('the list as shown decides: a removed entry met by a new one, or removed th
 test('undoing locked days touches only days no entry covers, and only what the exception wrote', async () => {
   const seen = [];
   const db = {query:async(sql,params)=>{seen.push({sql,params});return {rows:[],rowCount:sql.startsWith('UPDATE')?2:1};}};
-  assert.deepEqual(await undoLockedDays(db,{number:'21808'}),{restored:2,removed:1});
-  const [restore,remove] = seen;
+  assert.deepEqual(await undoLockedDays(db,{number:'21808'}),{restored:4,removed:1});
+  const [restore,remove,relock] = seen;
+  assert.match(relock.sql,/SET status='A',bio_status='',remark=\$3/);
+  assert.match(relock.sql,/f\.status='P' AND f\.remark=\$2 AND f\.bio_status='P'/);
+  assert.deepEqual(relock.params,['21808',LOCKED_REMARK,NOT_IN_FORCE]);
   assert.match(restore.sql,/SET status=substring\(f\.remark from \$3\),remark=''/);
   assert.match(restore.sql,/starts_with\(f\.remark,\$2\|\|' \(was '\)/);
   assert.match(remove.sql,/f\.status='P' AND f\.remark=\$2 AND f\.bio_status=''/);
   for (const {sql} of seen) assert.match(sql,/NOT EXISTS \(SELECT 1 FROM hr_biometric_exceptions x WHERE x\.employee_number=hr_employee_number\(f\.employee_code\)\s+AND x\.from_date<=f\.day AND \(x\.to_date IS NULL OR f\.day<=x\.to_date\)\)/);
-  assert.deepEqual(seen.map(({params})=>params[0]),['21808','21808']);
+  assert.deepEqual(seen.map(({params})=>params[0]),['21808','21808','21808']);
   // At start-up both run for everybody.
   const start = readFileSync(new URL('./index.mjs',import.meta.url),'utf8');
   assert.ok(start.indexOf('await takeBackReplaced(pool)')>0 && start.indexOf('await takeBackReplaced(pool)')<start.indexOf('await presentOnLockedDays(pool)'));
