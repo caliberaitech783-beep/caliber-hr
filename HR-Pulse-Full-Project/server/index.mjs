@@ -11,6 +11,7 @@ import { verifyDatabase } from './verify-database.mjs';
 import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
 import {applyMajriNonHpcSalaryMigration} from './majri-non-hpc-migration.mjs';
 import {applyEmployeeStatusCorrection} from './employee-status-correction.mjs';
+import {approveNovemberOd} from './approve-november-od.mjs';
 
 for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER']) {
   if (!process.env[key]) throw new Error(`Missing required setting: ${key}`);
@@ -79,6 +80,7 @@ void applyMajriNonHpcSalaryMigration(pool).then(migration=>{
   console.error('Majri OB Non-HPC salary migration failed:',message);
   Object.assign(majriNonHpcCheck,{status:'error',message:message.slice(0,240)});
 });
+void approveNovemberOd(pool).then(result=>console.log(`November OD approval: ${result.applied?'approved':'already approved'} ${result.code}.`)).catch(error=>console.error('November OD approval failed:',error instanceof Error?error.message:error));
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => server.close(async () => { await pool.end(); process.exit(0); }));
 }
