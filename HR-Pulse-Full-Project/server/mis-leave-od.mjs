@@ -68,16 +68,6 @@ const GATE_SQL=`SELECT r.id::text AS id,${CODE_SQL} AS employee_code,hr_employee
  WHERE r.kind='gatePasses' AND r.status='APPROVED' AND r.data->>'passDate' BETWEEN $1 AND $2
  ORDER BY 4,2`;
 
-// HR Holiday Master is the source of public holidays for Pulse-II's Driver / Operator roster. The stored siteId is
-// normally the site's UUID; older imported masters may contain the site code or name, so send the resolved name when
-// possible and retain the stored value as a fallback.
-const HOLIDAYS_SQL=`SELECT h.id::text AS id,h.name,h.data->>'date' AS date,h.data->>'holidayType' AS holiday_type,
-  coalesce(nullif(s.name,''),nullif(h.data->>'siteId',''),'All sites') AS site
- FROM hr_records h
- LEFT JOIN hr_records s ON s.kind='sites' AND (s.id::text=h.data->>'siteId' OR lower(s.code)=lower(h.data->>'siteId') OR lower(s.name)=lower(h.data->>'siteId'))
- WHERE h.kind='holidays' AND h.status IN ('ACTIVE','APPROVED') AND lower(trim(coalesce(h.data->>'holidayType','')))='paid (ph)' AND h.data->>'date' BETWEEN $1 AND $2
- ORDER BY 3,2`;
-
 // Approved C-offs (comp-off.mjs, owner 2 Dec 2026): sent as paid leave of type C-Off, paid as working, so Pulse-II pays the day.
 const COMP_OFF_SQL=`SELECT c.id::text AS id,c.employee_code,c.employee_number AS number,to_char(c.off_day,'YYYY-MM-DD') AS from_date,to_char(c.off_day,'YYYY-MM-DD') AS to_date,
   CASE WHEN c.part=0.5 THEN 'yes' ELSE '' END AS half_day,'C-Off (compensatory off)' AS leave_type,'Yes' AS is_paid,c.site,true AS as_working,true AS approved
@@ -87,7 +77,7 @@ const compOffRows=async(pool,from,to)=>{try{return (await pool.query(COMP_OFF_SQ
 const paidOf=value=>{const key=text(value).toLowerCase();return key==='yes'?'Yes':key==='no'?'No':'';};
 
 /** The feed from the rows of the queries: lines with a number and valid dates; the others counted in leftOut. */
-export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[]){
+export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[]){
  const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0},leaves=[],pendingLeaves=[],ods=[],vtc=[],gatePasses=[];
  const usable=row=>Boolean(text(row.number))&&validDay(row.from_date)&&validDay(row.to_date)&&text(row.to_date)>=text(row.from_date);
  for(const row of leaveRows){
@@ -116,8 +106,8 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[]){
   gatePasses.push({id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),date:text(row.date),type:text(row.pass_type).slice(0,40),
    out:times.out,back:times.back,minutes:times.minutes,actual:times.actual,cut:cutsPay(row.pass_type),site:text(row.site)});
  }
- const holidays=holidayRows.filter(row=>text(row.holiday_type).toLowerCase()==='paid (ph)'&&validDay(row.date)&&text(row.site)).map(row=>({id:text(row.id),date:text(row.date),name:text(row.name).slice(0,120),site:text(row.site)}));
- return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,leftOut};
+ // Holiday Master no longer feeds Pulse-II's Final Attendance Roster. Keep the empty property for API compatibility.
+ return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays:[],leftOut};
 }
 
 export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
@@ -126,8 +116,8 @@ export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query);
-   const [leaves,ods,gates,holidays,{policy},compOffs]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(HOLIDAYS_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to)]);
-   return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows),
+   const [leaves,ods,gates,{policy},compOffs]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to)]);
+   return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows),
     gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
   },
  };
