@@ -1,6 +1,7 @@
 import {createHmac,randomInt,timingSafeEqual} from 'node:crypto';
 import {siteIds} from './scope.mjs';
 import {payslipPdf} from './payslip-pdf.mjs';
+import {zipFiles} from './zip.mjs';
 import {monthName} from './payslip-text.mjs';
 import {SITE_HR_LABEL} from './site-staff-routing.mjs';
 import {queueTelegram} from './telegram.mjs';
@@ -310,6 +311,75 @@ export async function readSalaryHeads(db,employee,month){
   return {skill,rule,lines:out};
 }
 
+/**
+ * Bulk payslips (owner, 3 Dec 2026: "i need the bulk pay slip to be generated"): Payslip generation › Bulk payslips.
+ * For a site and month every joined employee goes through the same GET and finalize as one employee does, each in its
+ * own savepoint, so one error is listed and the rest go on. Paid days: what HR saved, else the locked Final Report.
+ * Deductions reviewed on a full month are kept only when the Final Report also gives the full month; otherwise the
+ * Final Report's paid days are saved (which clears the review, as a saved paid days always does) and the employee is
+ * listed to review PF / ESIC / PT / TDS and generate again. Not reviewed: skipped and listed.
+ */
+export const BULK_PAGE=40;
+async function siteInScope(db,scope,siteId){
+  const site=(await db.query(`SELECT id,code,name FROM hr_records WHERE kind='sites' AND id::text=$1 AND ($2::text[] IS NULL OR id::text=ANY($2))`,[String(siteId??''),scope])).rows[0];
+  if(!site) throw fail('Choose a site of your login.',403);
+  return site;
+}
+const validMonth=month=>{if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month??'')))throw fail('Choose the payroll month.');return String(month);};
+export async function bulkOne(db,profile,employee,month,run=payroll){
+  const row={code:employee.code,name:employee.name},params=new URLSearchParams({employee:employee.id,month});
+  const skip=reason=>({...row,status:'skipped',reason});
+  const data=await run(db,profile,'GET',params,{});
+  if(data.slip) return {...row,status:'already'};
+  if(data.exitMonth&&month>=data.exitMonth) return skip('Payroll is closed by the full and final settlement.');
+  if(!data.preview) return skip(data.salaryHeads?.error?`Salary Head Master: ${data.salaryHeads.error}`:'No salary structure for this month.');
+  const structureMonth=data.history.find(s=>s.month<=month)?.month??null;
+  if(data.inputs.paidDays===undefined||data.inputs.paidDays===null){
+    const a=data.attendance;
+    if(!a) return skip('No Final Report attendance for this employee number.');
+    if(a.counts.notLocked) return skip(`Final Report: ${a.counts.notLocked} day${a.counts.notLocked>1?'s':''} not locked yet.`);
+    if(a.paidDays!==data.preview.days){
+      await run(db,profile,'POST',params,{action:'days',paidDays:a.paidDays,version:data.version,structureMonth});
+      return {...row,status:'review',reason:`Paid days set to ${a.paidDays} from the Final Report. Review PF / ESIC / PT / TDS, then generate again.`};
+    }
+  }
+  if(!data.inputs.statutoryReviewed) return skip('PF / ESIC / PT / TDS not reviewed and saved.');
+  if(data.preview.net<0) return skip('Deductions exceed earnings.');
+  await run(db,profile,'POST',params,{action:'finalize',version:data.version,structureMonth});
+  return {...row,status:'issued',paidDays:data.preview.paidDays,net:data.preview.net};
+}
+export async function bulkFinalize(db,profile,scope,input,run=payroll){
+  const month=validMonth(input.month),site=await siteInScope(db,scope,input.site),offset=Math.max(0,Math.floor(Number(input.offset)||0));
+  const people=(await db.query(`SELECT id,code,name FROM hr_records WHERE kind='employees' AND data->>'siteId'=$1 AND status IN ('ACTIVE','APPROVED','INACTIVE') ORDER BY name,code,id`,[String(site.id)])).rows;
+  const page=people.slice(offset,offset+BULK_PAGE),results=[];
+  for(const person of page){
+    await db.query('SAVEPOINT payroll_bulk_one');
+    try{results.push(await bulkOne(db,profile,person,month,run));await db.query('RELEASE SAVEPOINT payroll_bulk_one');}
+    catch(e){await db.query('ROLLBACK TO SAVEPOINT payroll_bulk_one');results.push({code:person.code,name:person.name,status:'skipped',reason:e.status?e.message:'Could not be generated: '+(e.message||'error')});}
+  }
+  const count=s=>results.filter(r=>r.status===s).length;
+  await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'BULK_PAYSLIPS','payroll',$2,$3)",
+    [profile.actor,String(site.id),{month,site:site.name,offset,issued:count('issued'),review:count('review'),skipped:count('skipped'),already:count('already')}]);
+  const done=offset+page.length;
+  return {site:site.name,month,total:people.length,done,next:done<people.length?done:null,results};
+}
+/** The finalized payslips of a site and month, with the PAN of each joining record (only for locking the PDFs). */
+async function siteSlipRows(db,scope,input){
+  const month=validMonth(input.month),site=await siteInScope(db,scope,input.site);
+  const rows=(await db.query(`SELECT p.slip,e.data->'officeData'->>'PAN No.' AS pan FROM hr_payroll_period p JOIN hr_records e ON e.id=p.employee_id
+    WHERE e.kind='employees' AND e.data->>'siteId'=$1 AND p.month=$2 AND p.slip IS NOT NULL ORDER BY e.name,e.code`,[String(site.id),month])).rows;
+  if(!rows.length) throw fail(`No payslip of ${site.name} is finalized for ${monthName(month)}.`,409);
+  return {site,month,rows};
+}
+/** Every finalized payslip of the site and month as PAN-locked PDFs in one ZIP; no valid PAN: left out and named. */
+async function bulkZip(db,scope,input){
+  const {site,month,rows}=await siteSlipRows(db,scope,input);
+  const files=[],noPan=[];
+  for(const r of rows){const pan=validPan(r.pan);if(pan)files.push({name:pdfName(r.slip),data:payslipPdf(r.slip,{password:pan})});else noPan.push(r.slip.employee.code+' '+r.slip.employee.name);}
+  if(!files.length) throw fail(`No employee of ${site.name} with a finalized payslip has a valid PAN, so no PDF can be locked.`,409);
+  return {name:`Payslips-${String(site.name).replace(/[^A-Za-z0-9]+/g,'-')}-${month}.zip`,data:zipFiles(files).toString('base64'),count:files.length,noPan};
+}
+
 const scoped="kind='employees' AND ($1::text[] IS NULL OR data->>'siteId'=ANY($1))";
 export async function payroll(db,profile,method,params,input) {
   const menus=profile.permissions.hrDesktopAccess||[];
@@ -318,6 +388,9 @@ export async function payroll(db,profile,method,params,input) {
   const employeeId=params.get('employee'), month=params.get('month');
   if(method==='GET'&&params.has('verify')) return verifySlip(db,scope,params.get('verify'),params.get('code'));
   if(method==='POST'&&input?.action==='sendSlips') return sendSlips(db,profile,scope,input);
+  if(method==='POST'&&input?.action==='bulkFinalize') return bulkFinalize(db,profile,scope,input);
+  if(method==='GET'&&params.get('bulk')==='zip') return bulkZip(db,scope,{site:params.get('site'),month:params.get('month')});
+  if(method==='GET'&&params.get('bulk')==='slips'){const {site,month,rows}=await siteSlipRows(db,scope,{site:params.get('site'),month:params.get('month')});return {site:site.name,month,slips:rows.map(r=>r.slip)};}
   if(method==='GET'&&params.has('sites')) return (await db.query(`SELECT id,name FROM hr_records WHERE kind='sites' AND ($1::text[] IS NULL OR id::text=ANY($1)) ORDER BY name`,[scope])).rows;
   if(method==='GET'&&!employeeId) {
     return (await db.query(`SELECT id,code,name FROM hr_records WHERE ${scoped}
