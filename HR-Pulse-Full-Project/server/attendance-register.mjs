@@ -576,6 +576,11 @@ async function calendarRegister(db, numbers, from, to, today, options = {}) {
     const joined = found.filter(row => row.number === number && row.source === 'joined' && LIVE_EMPLOYEE.has(String(row.status || 'ACTIVE').toUpperCase()));
     const lines = found.filter(row => row.number === number && row.source === 'register');
     const person = joined.length ? one(joined, options.siteId) : one(lines, options.siteId);
+    options.trace?.decisions.push({number, joinedLive: joined.length, registerLines: lines.length, picked: person ? `${person.source} ${person.id}` : '',
+      reason: person ? (joined.length ? 'live joined employee' : 'Employee Master line') + ((joined.length || lines.length) > 1 ? ', at the site being read' : '')
+        : joined.length > 1 ? `${joined.length} live joined employees share this number, none (or more than one) at the site being read`
+        : lines.length > 1 ? `${lines.length} Employee Master lines share this number, none (or more than one) at the site being read`
+        : 'no live joined employee and no Employee Master line with this number'});
     if (!person) continue;
     people.push(person);
     // Leave or OD may be kept against any record of the person (joined or register line): all count as this person.
@@ -606,5 +611,35 @@ async function calendarRegister(db, numbers, from, to, today, options = {}) {
     holidays: holidays.rows.map(h => ({date: h.date, siteId: h.site_id, name: h.name})),
     leaves: leaves.rows.map(own).map(leaveOf),
     ods: attendanceOds(ods.rows.map(own), people)});
+  if (options.trace) Object.assign(options.trace, {leavesRead: leaves.rows, odsRead: ods.rows, odsUsed: attendanceOds(ods.rows.map(own), people)});
   return {register, people};
+}
+
+/**
+ * Calendar check (owner, 3 Dec 2026: CMLL19648's approved OD showed A and the cause could not be seen from the screens).
+ * Read only. For one employee number: every employee record and Employee Master line that holds it (any status), which
+ * one the HR calendar picks and why, every OD request of the number in the dates (any status), what the calendar read
+ * and the calendar mark of each day, exactly as Rectification and the Final Report compute it.
+ */
+export async function checkHrCalendar(db, code, from, to, today, siteId = '') {
+  const number = employeeNumber(code);
+  if (!number) return {number: '', error: 'Enter an employee number such as CMLL19648.'};
+  const {rows: records} = await db.query(`
+   SELECT 'joined' AS source,e.id::text AS id,e.code,e.name,e.status,e.data->>'siteId' AS site_id,coalesce(s.name,'') AS site,e.updated_at::text AS updated
+   FROM hr_records e LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=e.data->>'siteId'
+   WHERE e.kind='employees' AND hr_employee_number(e.code)=$1
+   UNION ALL
+   SELECT 'register',r.id::text,r.data->>'employeeId',r.name,coalesce(r.data->>'status',''),r.site_id::text,coalesce(r.site_name,''),''
+   FROM hr_employee_master_register r WHERE hr_employee_number(r.data->>'employeeId')=$1`, [number]);
+  const {rows: odRequests} = await db.query(`SELECT r.id::text AS id,r.code,r.status,r.data->>'employeeId' AS employee_id,${OD_EMPLOYEE_NUMBER_SQL} AS employee_number,
+    r.data->>'outDutyDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate') AS to_date,r.data->>'dutyType' AS duty_type
+   FROM hr_records r WHERE r.kind='outDutyRequests' AND (${OD_EMPLOYEE_NUMBER_SQL}=$1 OR r.data->>'employeeId'=ANY($4::text[]) OR r.code ILIKE '%'||$1)
+    AND r.data->>'outDutyDate'<=$3 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate')>=$2 ORDER BY r.data->>'outDutyDate'`,
+  [number, from, to, records.map(r => r.id)]);
+  const trace = {decisions: []};
+  const {register, people} = await calendarRegister(db, [number], from, to, today, {siteId: siteId || undefined, trace});
+  const row = register.rows[0];
+  return {number, from, to, siteId, records, odRequests, decision: trace.decisions[0] || null, picked: people[0]?.id || '',
+    leavesRead: trace.leavesRead || [], odsRead: trace.odsRead || [], odsUsed: trace.odsUsed || [],
+    days: row ? row.days.map(d => ({date: d.date, calendar: d.calendar || '', note: d.note || ''})) : []};
 }

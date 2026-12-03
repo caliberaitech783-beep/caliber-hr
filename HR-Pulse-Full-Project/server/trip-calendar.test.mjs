@@ -1,7 +1,7 @@
 // HR calendar of trip card people with no biometric line (owner, 28 Nov 2026): leave, OD, holidays and absent days.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {employeeNumber, loadHrCalendar} from './attendance-register.mjs';
+import {checkHrCalendar, employeeNumber, loadHrCalendar} from './attendance-register.mjs';
 
 const fakeDb = ({people = [], holidays = [], leaves = [], ods = [], compOffs = []}) => {
   const asked = [];
@@ -108,4 +108,18 @@ test('leave and OD kept against the register line count for the joined employee 
   const {rows} = await loadHrCalendar(fakeDb({people: [joined, palai], leaves: [leave], ods: [{...novOd, to_date: '2026-11-03'}]}),
     ['CMLL19648'], '2026-11-01', '2026-11-05', '2026-12-03');
   assert.deepEqual(marksOf(rows), ['OD', 'OD', 'OD', 'PL', '']);
+});
+
+test('calendar check says which record is picked and why, and lists the OD requests read', async () => {
+  const nagpur = {...palai, id: 'line-nagpur', site_id: 'site-nagpur', site: 'Nagpur Office'};
+  const out = await checkHrCalendar(fakeDb({people: [palai, nagpur], ods: [novOd]}), 'CMLL19648', '2026-11-01', '2026-11-02', '2026-12-03');
+  assert.equal(out.number, '19648');
+  assert.equal(out.records.length, 2);
+  assert.equal(out.decision.picked, '');
+  assert.match(out.decision.reason, /2 Employee Master lines/);
+  assert.deepEqual(out.days, []);
+  const here = await checkHrCalendar(fakeDb({people: [palai, nagpur], ods: [novOd]}), 'CMLL19648', '2026-11-01', '2026-11-02', '2026-12-03', 'site-dhoptala');
+  assert.equal(here.picked, 'line-19648');
+  assert.deepEqual(here.days.map(d => d.calendar), ['OD', 'OD']);
+  assert.equal((await checkHrCalendar(fakeDb({}), 'abc', '2026-11-01', '2026-11-02', '2026-12-03')).number, '');
 });

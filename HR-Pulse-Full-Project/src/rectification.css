@@ -65,3 +65,9 @@
 .rect-otp-ready{background:#e3f3e8;color:#2a8a4f}
 .rect-otp-unset{background:#fdf3e0;color:#c97a12}
 .rect-otp-master button svg{width:14px;height:14px}
+
+/* Final Report › Calendar check (3 Dec 2026). */
+.rect-calendar-check{margin-top:16px;border:1px solid var(--line,#e5e0ee);border-radius:10px;padding:10px 14px}
+.rect-calendar-check summary{cursor:pointer;font-weight:600}
+.rect-check-result{display:grid;gap:8px;margin-top:8px}
+.rect-check-result p{margin:0}

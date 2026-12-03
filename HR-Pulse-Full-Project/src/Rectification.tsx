@@ -233,5 +233,41 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
    </table></div>
    <div className="dat-key rect-key" aria-label="Final report key">{FINAL_KEY.map(([code,label])=><span key={code}><b className={finalClass(code)}>{code}</b>{label}</span>)}</div>
   </>}
+  {ready&&<CalendarCheck grant={grant} site={site} from={from} to={to}/>}
  </>;
+}
+
+type CheckRecord={source:string;id:string;code:string;name:string;status:string;site:string};
+type CheckOd={id:string;code:string;status:string;employee_id:string;employee_number:string|null;from_date:string;to_date:string;duty_type:string|null};
+type CheckData={number:string;error?:string;records:CheckRecord[];odRequests:CheckOd[];decision:{joinedLive:number;registerLines:number;picked:string;reason:string}|null;
+ picked:string;odsRead:unknown[];odsUsed:unknown[];leavesRead:unknown[];days:{date:string;calendar:string}[]};
+/** Calendar check (owner, 3 Dec 2026): why an approved leave or OD does or does not reach Rectification and the Final Report. Read only. */
+function CalendarCheck({grant,site,from,to}:{grant:string;site:string;from:string;to:string}){
+ const [code,setCode]=useState(''),[result,setResult]=useState<CheckData|null>(null),[problem,setProblem]=useState(''),[busy,setBusy]=useState(false);
+ async function run(){
+  setBusy(true);setProblem('');setResult(null);
+  try{setResult(await api<CheckData>(grant,'attendance/calendar-check?'+new URLSearchParams({code:code.trim(),site,from,to}),'GET',undefined,60_000));}
+  catch(e){setProblem((e as Error).message);}finally{setBusy(false);}
+ }
+ const marks=result?.days.reduce<Record<string,number>>((a,d)=>{const k=d.calendar||'none';a[k]=(a[k]||0)+1;return a;},{});
+ return <details className="rect-calendar-check">
+  <summary>Calendar check: why is leave / OD not shown?</summary>
+  <form className="attendance-filters" onSubmit={e=>{e.preventDefault();void run();}}>
+   <label>Employee ID<input value={code} onChange={e=>setCode(e.target.value)} placeholder="CMLL19648" aria-label="Employee ID to check"/></label>
+   <button type="submit" disabled={busy||!code.trim()}><Search/>{busy?'Checking…':'Check'}</button>
+  </form>
+  {problem&&<p className="error" role="alert">{problem}</p>}
+  {result?.error&&<p className="roster-warn" role="status">{result.error}</p>}
+  {result&&!result.error&&<div className="rect-check-result">
+   <p><strong>Decision:</strong> {result.decision?.picked?`picked ${result.decision.picked}`:'person left out'} — {result.decision?.reason||'—'}</p>
+   <p><strong>Calendar marks {show(from)} → {show(to)}:</strong> {marks&&Object.keys(marks).length?Object.entries(marks).map(([k,v])=>`${k} × ${v}`).join(', '):'no days (person left out)'}</p>
+   <p><strong>OD read:</strong> {result.odsRead.length} · <strong>OD used:</strong> {result.odsUsed.length} · <strong>Leave read:</strong> {result.leavesRead.length}</p>
+   <table className="register-grid" aria-label="Records with this number"><thead><tr><th>Record</th><th>ID</th><th>Code</th><th>Name</th><th>Status</th><th>Site</th></tr></thead>
+    <tbody>{result.records.length?result.records.map(r=><tr key={r.source+r.id}><td>{r.source==='joined'?'Employee record':'Employee Master line'}</td><td><small>{r.id}</small></td><td>{r.code}</td><td>{r.name}</td><td>{r.status||'—'}</td><td>{r.site||'—'}</td></tr>)
+     :<tr><td colSpan={6}>No record holds this number.</td></tr>}</tbody></table>
+   <table className="register-grid" aria-label="OD requests of this number"><thead><tr><th>OD request</th><th>Status</th><th>Dates</th><th>Linked to</th><th>Number</th><th>Duty type</th></tr></thead>
+    <tbody>{result.odRequests.length?result.odRequests.map(o=><tr key={o.id}><td>{o.code}</td><td>{o.status}</td><td>{show(o.from_date)} → {show(o.to_date)}</td><td><small>{o.employee_id}</small></td><td>{o.employee_number||'—'}</td><td>{o.duty_type||'—'}</td></tr>)
+     :<tr><td colSpan={6}>No OD request in these dates.</td></tr>}</tbody></table>
+  </div>}
+ </details>;
 }
