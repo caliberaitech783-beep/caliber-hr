@@ -4,20 +4,22 @@
  * (server/approved-leave-import.mjs). */
 
 /** One leave line read from a sheet, as it is sent to the server. */
-export type LeaveSheetLine={line:number;employeeId:string;employeeName:string;site:string;fromDate:string;toDate:string;days:string;reason:string;department:string;designation:string};
+export type LeaveSheetLine={line:number;employeeId:string;employeeName:string;company:string;site:string;leaveType:string;period:string;fromDate:string;toDate:string;days:string;halfDay:string;reason:string;chargeHandedOverTo:string;department:string;designation:string;fields:Record<string,string>};
 
 /** The template's headings: the ones Import approved leave reads. */
-export const LEAVE_TEMPLATE_HEADINGS=['Employee ID','Employee name','Site','Leave From Date','To Date','Approved Leave','Reason','Department','Designation'];
+export const LEAVE_TEMPLATE_HEADINGS=['Employee ID','Employee name','Company','Site','Leave type','Period','Leave From Date','To Date','Approved Leave','Half day','Reason','Charge handed over to','Department','Designation'];
 
 const fold=(value:unknown)=>String(value??'').toLowerCase().replace(/[^a-z0-9]/g,'');
-const HEADINGS:Record<string,keyof Omit<LeaveSheetLine,'line'>>={
+const HEADINGS:Record<string,keyof Omit<LeaveSheetLine,'line'|'fields'>>={
   employeeid:'employeeId',empid:'employeeId',employeecode:'employeeId',empcode:'employeeId',employeeno:'employeeId',
   employeename:'employeeName',employeesname:'employeeName',name:'employeeName',
-  site:'site',sitelocation:'site',
+  company:'company',companyname:'company',site:'site',sitelocation:'site',location:'site',
+  leavetype:'leaveType',type:'leaveType',period:'period',leaveperiod:'period',
   leavefromdate:'fromDate',fromdate:'fromDate',from:'fromDate',leavefrom:'fromDate',
   todate:'toDate',to:'toDate',leavetodate:'toDate',leaveto:'toDate',
   approvedleave:'days',approvedleavedays:'days',days:'days',noofdays:'days',leavedays:'days',
-  reason:'reason',remarks:'reason',remark:'reason',
+  halfday:'halfDay',reason:'reason',remarks:'reason',remark:'reason',
+  chargehandedoverto:'chargeHandedOverTo',handoverto:'chargeHandedOverTo',chargehandover:'chargeHandedOverTo',
   department:'department',designation:'designation',
 };
 
@@ -30,8 +32,9 @@ export function leaveSheetLines(rows:unknown[][]):LeaveSheetLine[]{
   const lines:LeaveSheetLine[]=[];
   rows.slice(head+1).forEach((row,offset)=>{
     if(!row.some(cell=>String(cell??'').trim()))return;
-    const line:LeaveSheetLine={line:head+offset+2,employeeId:'',employeeName:'',site:'',fromDate:'',toDate:'',days:'',reason:'',department:'',designation:''};
+    const line:LeaveSheetLine={line:head+offset+2,employeeId:'',employeeName:'',company:'',site:'',leaveType:'',period:'',fromDate:'',toDate:'',days:'',halfDay:'',reason:'',chargeHandedOverTo:'',department:'',designation:'',fields:{}};
     keys.forEach((key,column)=>{if(key&&!line[key])line[key]=String(row[column]??'').trim();});
+    rows[head].forEach((heading,column)=>{const name=String(heading??'').trim(),value=String(row[column]??'').trim();if(name&&value&&!Object.hasOwn(line.fields,name))line.fields[name]=value;});
     lines.push(line);
   });
   return lines;

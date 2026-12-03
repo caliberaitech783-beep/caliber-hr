@@ -12,7 +12,7 @@ import {createTripCardStore} from './trip-card-store.mjs';
 import {createBiometricDayStore} from './biometric-day-store.mjs';
 import {createBridges,looksLikeSiteKey} from './attendance-bridges.mjs';
 import {createDirectMachines} from './attendance-direct.mjs';
-import {loadHrCalendar,loadRegister,loadSiteRegister,readPolicy,savePolicy} from './attendance-register.mjs';
+import {checkHrCalendar,loadHrCalendar,loadRegister,loadSiteRegister,readPolicy,savePolicy} from './attendance-register.mjs';
 import {recentReads} from './read-times.mjs';
 import {removeMachine} from './machine-delete.mjs';
 import {createDatImport} from './dat-import.mjs';
@@ -181,6 +181,14 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
   permit(profile);
   if(route==='mis'||route.startsWith('mis/'))return misAttendance(profile,grant,route,method,input,params);
   if(route==='trip-cards')return tripCards(profile,method,input,params);
+  // Final Report › Calendar check (owner, 3 Dec 2026): read only, for HR who can edit employees.
+  if(route==='calendar-check'&&method==='GET'){
+   if(!canWrite(profile,'employees'))fail('Only HR who can edit employees can run the calendar check.',403);
+   const {from,to}=validateRange(params);
+   const siteText=String(params.get('site')||'').trim().slice(0,200);
+   const siteId=siteText?(await pool.query("SELECT id::text FROM hr_records WHERE kind='sites' AND (id::text=$1 OR lower(name)=lower($1) OR lower(code)=lower($1)) LIMIT 1",[siteText])).rows[0]?.id||'':'';
+   return checkHrCalendar(pool,String(params.get('code')||'').slice(0,40),from,to,indiaDay(),siteId);
+  }
   if(route.startsWith('dat/'))return datImport(profile,route,method,input,params);
   const retainedRoutes=new Set(['policy','punctuality','register']);
   if(!retainedRoutes.has(route))fail('Biometric attendance has been permanently removed',410);

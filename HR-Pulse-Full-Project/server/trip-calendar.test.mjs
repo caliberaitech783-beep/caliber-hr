@@ -1,7 +1,7 @@
 // HR calendar of trip card people with no biometric line (owner, 28 Nov 2026): leave, OD, holidays and absent days.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {employeeNumber, loadHrCalendar} from './attendance-register.mjs';
+import {checkHrCalendar, employeeNumber, loadHrCalendar} from './attendance-register.mjs';
 
 const fakeDb = ({people = [], holidays = [], leaves = [], ods = [], compOffs = []}) => {
   const asked = [];
@@ -78,4 +78,48 @@ test('an office person with no Weekly Off keeps Sunday; a site person with none 
   const byCode = Object.fromEntries(rows.map(r => [r.code, r.days.map(d => d.calendar)]));
   assert.deepEqual(byCode.CMPL5, ['WO', '']);
   assert.deepEqual(byCode.CMPL6, ['', '']);
+});
+
+// Owner, 3 Dec 2026: CMLL19648's approved OD (01–30 Nov, against his Employee Master line) showed A in the Final Report.
+const palai = {source: 'register', id: 'line-19648', code: 'CMLL19648', name: 'SARBESWAR PALAI', site_id: 'site-dhoptala', site_code: 'DHP', site: 'Dhoptala OB 2nd',
+  site_type: 'Site', designation: 'MIS REPORTER', department: 'MIS', number: '19648', status: 'ACTIVE'};
+const novOd = {employee_id: 'line-19648', employee_number: '19648', from_date: '2026-11-01', to_date: '2026-11-30'};
+const marksOf = rows => rows[0].days.map(d => d.calendar);
+
+test('a draft or rejected joining form does not hide the Employee Master line and its OD', async () => {
+  const draft = {...palai, source: 'joined', id: 'form-1', status: 'DRAFT'}, rejected = {...palai, source: 'joined', id: 'form-2', status: 'REJECTED'};
+  const {rows} = await loadHrCalendar(fakeDb({people: [palai, draft, rejected], ods: [novOd]}), ['CMPL19648'], '2026-11-01', '2026-11-03', '2026-12-03');
+  assert.equal(rows.length, 1);
+  assert.deepEqual(marksOf(rows), ['OD', 'OD', 'OD']);
+});
+
+test('two lines of one number: the one at the site being read is the person', async () => {
+  const nagpur = {...palai, id: 'line-nagpur', site_id: 'site-nagpur', site: 'Nagpur Office'};
+  const db = () => fakeDb({people: [palai, nagpur], ods: [novOd]});
+  assert.deepEqual((await loadHrCalendar(db(), ['19648'], '2026-11-01', '2026-11-02', '2026-12-03')).rows, [], 'no site: still left out');
+  const {rows} = await loadHrCalendar(db(), ['19648'], '2026-11-01', '2026-11-02', '2026-12-03', {siteId: 'site-dhoptala'});
+  assert.equal(rows[0].site, 'Dhoptala OB 2nd');
+  assert.deepEqual(marksOf(rows), ['OD', 'OD']);
+});
+
+test('leave and OD kept against the register line count for the joined employee of the same number', async () => {
+  const joined = {...palai, source: 'joined', id: 'emp-19648', status: 'ACTIVE'};
+  const leave = {employee_id: 'line-19648', from_date: '2026-11-04', to_date: '2026-11-04', leave_type: 'CL Casual leave'};
+  const {rows} = await loadHrCalendar(fakeDb({people: [joined, palai], leaves: [leave], ods: [{...novOd, to_date: '2026-11-03'}]}),
+    ['CMLL19648'], '2026-11-01', '2026-11-05', '2026-12-03');
+  assert.deepEqual(marksOf(rows), ['OD', 'OD', 'OD', 'PL', '']);
+});
+
+test('calendar check says which record is picked and why, and lists the OD requests read', async () => {
+  const nagpur = {...palai, id: 'line-nagpur', site_id: 'site-nagpur', site: 'Nagpur Office'};
+  const out = await checkHrCalendar(fakeDb({people: [palai, nagpur], ods: [novOd]}), 'CMLL19648', '2026-11-01', '2026-11-02', '2026-12-03');
+  assert.equal(out.number, '19648');
+  assert.equal(out.records.length, 2);
+  assert.equal(out.decision.picked, '');
+  assert.match(out.decision.reason, /2 Employee Master lines/);
+  assert.deepEqual(out.days, []);
+  const here = await checkHrCalendar(fakeDb({people: [palai, nagpur], ods: [novOd]}), 'CMLL19648', '2026-11-01', '2026-11-02', '2026-12-03', 'site-dhoptala');
+  assert.equal(here.picked, 'line-19648');
+  assert.deepEqual(here.days.map(d => d.calendar), ['OD', 'OD']);
+  assert.equal((await checkHrCalendar(fakeDb({}), 'abc', '2026-11-01', '2026-11-02', '2026-12-03')).number, '');
 });

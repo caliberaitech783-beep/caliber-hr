@@ -9,7 +9,9 @@ export function categorySkill(value) {
 
 export function skillCode(value) {
   const raw = text(value);
-  return /^[A-D]$/i.test(raw) ? raw.toUpperCase() :
+  // "C – Skilled", as Employee Master shows and downloads it, is read back as C.
+  const shown = raw.match(/^([A-D])\s*[–—-]/i);
+  return /^[A-D]$/i.test(raw) ? raw.toUpperCase() : shown ? shown[1].toUpperCase() :
     categorySkill(raw) || skillByRate[Number(raw.replace(/[^0-9.]/g,''))] || '';
 }
 

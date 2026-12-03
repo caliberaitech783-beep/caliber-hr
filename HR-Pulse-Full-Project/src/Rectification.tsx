@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Download,FileUp,KeyRound,Lock,RefreshCw,Save,Search,TriangleAlert,Upload} from 'lucide-react';
+import {Download,FileUp,KeyRound,Lock,RefreshCw,Save,Search,Trash2,TriangleAlert,Upload} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {downloadExcel,excelAccept} from './excelFiles';
 import {readManualExcel} from './manualAttendanceSheet';
@@ -93,6 +93,15 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
   }catch(e){setProblem((e as Error).message);setBusy('');}
   finally{if(input.current)input.current.value='';}
  }
+ async function removeManual(){
+  if(!data?.manual)return;
+  const typed=window.prompt(`Delete ${data.manual.fileName} and its manual attendance data for ${site} from ${show(from)} to ${show(to)}? Biometric punches and approved rectifications are kept. Type DELETE MANUAL to continue.`);
+  if(typed!=='DELETE MANUAL')return;
+  setBusy('delete-manual');setProblem('');setMessage('');setConfirm(false);
+  try{const removed=await api<{deleted:number;employees:number;days:number}>(grant,'attendance/dat/rectification/manual/delete','POST',{site,from,to},90_000);
+   setMessage(`Manual attendance deleted: ${n(removed.employees)} employees across ${n(removed.days)} day${removed.days===1?'':'s'}. Biometric attendance was kept.`);await load();}
+  catch(e){setProblem((e as Error).message);setBusy('');}
+ }
  async function lock(){
   setBusy('lock');setProblem('');setMessage('');
   try{const done=await api<{locked:string[];employees:number}>(grant,'attendance/dat/rectification/lock','POST',{site,from,to},90_000);
@@ -146,7 +155,9 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
   {ready&&!data&&<p className="roster-hint">{busy?'Reading…':''}</p>}
   {data&&!data.manual&&<p className="roster-hint">Upload the manual attendance Excel of {site} for {show(from)} → {show(to)}. It is compared with Other Staff and the mismatches are shown here.</p>}
   {data?.manual&&<>
-   <p className="roster-saved">Manual attendance: <b>{data.manual.fileName}</b> · uploaded by {data.manual.uploadedBy} · {when(data.manual.uploadedAt)} · {n(data.people.length)} employees (drivers and operators not included)</p>
+   <div className="rect-manual-file"><p className="roster-saved">Manual attendance: <b>{data.manual.fileName}</b> · uploaded by {data.manual.uploadedBy} · {when(data.manual.uploadedAt)} · {n(data.people.length)} employees (drivers and operators not included)</p>
+    <button type="button" className="rect-delete-manual" disabled={Boolean(busy)||anyLocked} title={anyLocked?'Unlock the selected attendance dates before deleting this file':undefined} onClick={()=>void removeManual()}>
+     {busy==='delete-manual'?<RefreshCw className="spin"/>:<Trash2/>}{busy==='delete-manual'?'Deleting…':'Delete uploaded file'}</button></div>
    {data.manualMissing.length>0&&<p className="roster-warn" role="alert"><TriangleAlert/>No manual attendance for {data.manualMissing.slice(0,8).map(show).join(', ')}{data.manualMissing.length>8?` and ${data.manualMissing.length-8} more days`:''}. Upload an Excel with these dates, or choose fewer dates, before locking.</p>}
    <div className="attendance-filters">
     <label>Show<select aria-label="Show" value={filter} onChange={e=>{setFilter(e.target.value);setShown(PAGE);}}>{FILTERS.map(([id,label])=><option key={id} value={id}>{label} ({n(counts[id])})</option>)}</select></label>
@@ -186,9 +197,21 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
 
 function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  const [data,setData]=useState<FinalData|null>(null),[problem,setProblem]=useState(''),[search,setSearch]=useState('');
+ const [reload,setReload]=useState(0),[refreshing,setRefreshing]=useState(false),[refreshed,setRefreshed]=useState('');
  useEffect(()=>{if(!ready)return;let live=true;
   api<FinalData>(grant,'attendance/dat/final?'+new URLSearchParams({site,from,to}),'GET',undefined,90_000).then(r=>{if(live)setData(r);}).catch(e=>{if(live)setProblem((e as Error).message);});
-  return()=>{live=false;};},[]); // eslint-disable-line react-hooks/exhaustive-deps
+  return()=>{live=false;};},[reload]); // eslint-disable-line react-hooks/exhaustive-deps
+ // Refresh locked days (owner, 3 Dec 2026): a locked A takes the approved leave / OD / holiday / weekly off the HR calendar now gives.
+ async function refreshLocked(){
+  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nOnly a locked A changes, and only to an approved leave, OD, VTC, C-off, public holiday or weekly off. Punches, P* corrections and every other locked status stay.`))return;
+  setRefreshing(true);setRefreshed('');setProblem('');
+  try{
+   const r=await api<{updated:number;employees:{code:string;name:string;days:{date:string;to:string}[]}[]}>(grant,'attendance/dat/final/refresh','POST',{site,from,to},120_000);
+   setRefreshed(r.updated?`${n(r.updated)} locked day${r.updated===1?'':'s'} updated: `+r.employees.map(e=>`${e.code} ${e.name} (${[...new Set(e.days.map(d=>d.to))].join('/')} × ${e.days.length})`).join(', ')+'.'
+    :'Nothing to update: every locked A already matches the HR calendar.');
+   setReload(x=>x+1);
+  }catch(e){setProblem((e as Error).message);}finally{setRefreshing(false);}
+ }
  const needle=search.trim().toLowerCase();
  const people=(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle)));
  const locked=new Set(data?.locks.map(l=>l.day)),open=data?data.dates.length-locked.size:0;
@@ -204,8 +227,10 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  return <>
   <div className="attendance-filters">{filters}
    {data&&<label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
-   {data&&<button type="button" disabled={!data.people.length} onClick={()=>void exportExcel()}><Download/>Download Excel</button>}</div>
+   {data&&<button type="button" disabled={!data.people.length} onClick={()=>void exportExcel()}><Download/>Download Excel</button>}
+   {data&&data.locks.length>0&&<button type="button" disabled={refreshing} onClick={()=>void refreshLocked()} title="Bring approved leave, OD and holidays into locked days stored as A"><RefreshCw/>{refreshing?'Refreshing…':'Refresh leave / OD on locked days'}</button>}</div>
   {notes}
+  {refreshed&&<p className="attendance-success" role="status">{refreshed}</p>}
   {problem&&<p className="error" role="alert">{problem}</p>}
   {ready&&!data&&!problem&&<p className="roster-hint">Reading the final report…</p>}
   {data&&<>
@@ -222,5 +247,41 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
    </table></div>
    <div className="dat-key rect-key" aria-label="Final report key">{FINAL_KEY.map(([code,label])=><span key={code}><b className={finalClass(code)}>{code}</b>{label}</span>)}</div>
   </>}
+  {ready&&<CalendarCheck grant={grant} site={site} from={from} to={to}/>}
  </>;
+}
+
+type CheckRecord={source:string;id:string;code:string;name:string;status:string;site:string};
+type CheckOd={id:string;code:string;status:string;employee_id:string;employee_number:string|null;from_date:string;to_date:string;duty_type:string|null};
+type CheckData={number:string;error?:string;records:CheckRecord[];odRequests:CheckOd[];decision:{joinedLive:number;registerLines:number;picked:string;reason:string}|null;
+ picked:string;odsRead:unknown[];odsUsed:unknown[];leavesRead:unknown[];days:{date:string;calendar:string}[]};
+/** Calendar check (owner, 3 Dec 2026): why an approved leave or OD does or does not reach Rectification and the Final Report. Read only. */
+function CalendarCheck({grant,site,from,to}:{grant:string;site:string;from:string;to:string}){
+ const [code,setCode]=useState(''),[result,setResult]=useState<CheckData|null>(null),[problem,setProblem]=useState(''),[busy,setBusy]=useState(false);
+ async function run(){
+  setBusy(true);setProblem('');setResult(null);
+  try{setResult(await api<CheckData>(grant,'attendance/calendar-check?'+new URLSearchParams({code:code.trim(),site,from,to}),'GET',undefined,60_000));}
+  catch(e){setProblem((e as Error).message);}finally{setBusy(false);}
+ }
+ const marks=result?.days.reduce<Record<string,number>>((a,d)=>{const k=d.calendar||'none';a[k]=(a[k]||0)+1;return a;},{});
+ return <details className="rect-calendar-check">
+  <summary>Calendar check: why is leave / OD not shown?</summary>
+  <form className="attendance-filters" onSubmit={e=>{e.preventDefault();void run();}}>
+   <label>Employee ID<input value={code} onChange={e=>setCode(e.target.value)} placeholder="CMLL19648" aria-label="Employee ID to check"/></label>
+   <button type="submit" disabled={busy||!code.trim()}><Search/>{busy?'Checking…':'Check'}</button>
+  </form>
+  {problem&&<p className="error" role="alert">{problem}</p>}
+  {result?.error&&<p className="roster-warn" role="status">{result.error}</p>}
+  {result&&!result.error&&<div className="rect-check-result">
+   <p><strong>Decision:</strong> {result.decision?.picked?`picked ${result.decision.picked}`:'person left out'} — {result.decision?.reason||'—'}</p>
+   <p><strong>Calendar marks {show(from)} → {show(to)}:</strong> {marks&&Object.keys(marks).length?Object.entries(marks).map(([k,v])=>`${k} × ${v}`).join(', '):'no days (person left out)'}</p>
+   <p><strong>OD read:</strong> {result.odsRead.length} · <strong>OD used:</strong> {result.odsUsed.length} · <strong>Leave read:</strong> {result.leavesRead.length}</p>
+   <table className="register-grid" aria-label="Records with this number"><thead><tr><th>Record</th><th>ID</th><th>Code</th><th>Name</th><th>Status</th><th>Site</th></tr></thead>
+    <tbody>{result.records.length?result.records.map(r=><tr key={r.source+r.id}><td>{r.source==='joined'?'Employee record':'Employee Master line'}</td><td><small>{r.id}</small></td><td>{r.code}</td><td>{r.name}</td><td>{r.status||'—'}</td><td>{r.site||'—'}</td></tr>)
+     :<tr><td colSpan={6}>No record holds this number.</td></tr>}</tbody></table>
+   <table className="register-grid" aria-label="OD requests of this number"><thead><tr><th>OD request</th><th>Status</th><th>Dates</th><th>Linked to</th><th>Number</th><th>Duty type</th></tr></thead>
+    <tbody>{result.odRequests.length?result.odRequests.map(o=><tr key={o.id}><td>{o.code}</td><td>{o.status}</td><td>{show(o.from_date)} → {show(o.to_date)}</td><td><small>{o.employee_id}</small></td><td>{o.employee_number||'—'}</td><td>{o.duty_type||'—'}</td></tr>)
+     :<tr><td colSpan={6}>No OD request in these dates.</td></tr>}</tbody></table>
+  </div>}
+ </details>;
 }

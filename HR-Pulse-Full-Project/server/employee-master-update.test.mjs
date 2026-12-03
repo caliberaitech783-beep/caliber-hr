@@ -151,3 +151,45 @@ test('Mess Plan is read from the sheet as a plan code of the Mess Master', () =>
   assert.deepEqual(bad.changes,[]);
   assert.match(bad.ignored[0],/Mess Plan "Lunch" is not a plan/);
 });
+
+// Owner, 3 Dec 2026: "specific import button for specific salary details". The Salary Details tab's Excel, read back.
+test('Import Salary Details reads only the salary columns of the Salary Details download', () => {
+  const {entries,sheets} = readEmployeeMasterUpdateSheets([{name:'Salary Details',rows:[
+    ['SERIAL NO','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY','DESIGNATION'],
+    [1,'CMLL101','RAM KUMAR','Majri OB','Camp','','NON-HPC','C – Skilled','18,500','18500','FITTER'],
+  ]}],'salary');
+  assert.deepEqual(entries[0].values,{name:'RAM KUMAR',salaryScheme:'NON-HPC',skill:'C – Skilled',monthlyGrossSalary:'18,500',fixedSalary:'18500',accommodation:'Camp',messPlan:''});
+  assert.deepEqual(sheets[0].ignored,['SERIAL NO','DESIGNATION']);
+});
+
+test('salary values: shown forms are not a change; bad values are noted, never written', () => {
+  const current = {salaryScheme:'NON-HPC',skill:'C – Skilled',monthlyGrossSalary:18500,fixedSalary:18500};
+  assert.deepEqual(lineChanges(current,{salaryScheme:'Non HPC',skill:'C – Skilled',monthlyGrossSalary:'18,500',fixedSalary:'₹ 18500'},hours).changes,[]);
+  const {changes,ignored} = lineChanges(current,{salaryScheme:'HPC',skill:'D – Highly Skilled',monthlyGrossSalary:'21000',fixedSalary:'abc'},hours);
+  assert.deepEqual(changes.map(change=>[change.field,change.from,change.to]),[['salaryScheme','NON-HPC','HPC'],['skill','C – Skilled','D'],['monthlyGrossSalary','18500','21000']]);
+  assert.match(ignored.join('|'),/Non-HPC Fixed Salary "abc" is not an amount/);
+  assert.match(lineChanges({},{salaryScheme:'Contract',skill:'Driver'},hours).ignored.join('|'),/not HPC or NON-HPC.*not a skill category/);
+});
+
+test('Import Salary Details changes salary fields only, never the name, and adds nobody', async()=>{
+  const {pool,statements} = database();
+  const salaryRows = [
+    {employeeId:'CMLL101',site:'Majri OB',sheet:'Salary Details',row:2,values:{name:'RAM KUMAR',salaryScheme:'NON-HPC',monthlyGrossSalary:'18500',accommodation:'Camp'}},
+    {employeeId:'CMLL102',site:'Majri OB',sheet:'Salary Details',row:3,values:{name:'Sita  Devi',salaryScheme:'HPC',skill:'B'}},
+    {employeeId:'CMLL104',site:'Majri OB',sheet:'Salary Details',row:4,values:{name:'RAMESH YADAV',salaryScheme:'HPC'}},
+    {employeeId:'CMLL106',site:'Majri OB',sheet:'Salary Details',row:5,values:{name:'JOINED MAN',salaryScheme:'HPC'}},
+    {employeeId:'CMLL107',site:'Majri OB',sheet:'Salary Details',row:6,values:{name:'NEW MAN',salaryScheme:'HPC'}},
+  ];
+  const result = await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'salary',rows:salaryRows,siteCode:'WCL-MAJRI',apply:true,file:'salary.xlsx'});
+  assert.deepEqual([result.updated,result.added,result.held.otherName,result.held.joined,result.held.notFound],[2,0,1,1,1]);
+  assert.match(result.lists.notFound[0].detail,/Not in Employee Master/);
+  const update = statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register'));
+  const patches = JSON.parse(update.params[0]);
+  assert.deepEqual(patches.map(item=>item.patch),[{salaryScheme:'NON-HPC',monthlyGrossSalary:'18500',accommodation:'Camp'},{salaryScheme:'HPC',skill:'B'}]);
+  assert.equal(patches[0].detail.source,'Import Salary Details from Excel');
+  assert.equal(statements.some(({sql})=>sql.includes('INSERT INTO hr_employee_master_register')),false);
+  // A salary file cannot send the fields of Update from Excel, and Update from Excel cannot send salary.
+  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'salary',rows:[{employeeId:'CMLL101',values:{designation:'X'}}]}),/invalid value/);
+  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{rows:[{employeeId:'CMLL101',values:{monthlyGrossSalary:'1'}}]}),/invalid value/);
+  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'bank',rows:[{employeeId:'CMLL101',values:{}}]}),/Import Salary Details/);
+});

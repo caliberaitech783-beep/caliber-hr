@@ -138,13 +138,15 @@ it('shows populated Employee Master fields and exports every source column for t
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
   fireEvent.click(screen.getByRole('button',{name:'Search'}));
-  // Pulse's Print/Export menu (owner, 1 Dec 2026), over every line of the site and search.
+  // Pulse's Print/Export menu (owner, 1 Dec 2026), over every line of the site and search; it prints the open section
+  // (owner, 3 Dec 2026), and "Download all sections (Excel)" keeps every column.
+  fireEvent.click(sections.getByRole('button',{name:/Joining & Personal Details/}));
   const download = screen.getByRole('button',{name:'Print/Export'});
   await waitFor(()=>expect(download).toBeEnabled());
   expect(screen.getByRole('button',{name:'Actions'})).toBeEnabled();
   fireEvent.click(download);
-  const formats = screen.getByRole('menu',{name:'Employee Master export options'});
-  expect(within(formats).getAllByRole('menuitem').map(button=>button.textContent)).toEqual(['Download as PDF','Download as Excel','Smart Print']);
+  const formats = screen.getByRole('menu',{name:'Employee Master – Joining & Personal Details export options'});
+  expect(within(formats).getAllByRole('menuitem').map(button=>button.textContent)).toEqual(['Download as PDF','Download as Excel','Download all sections (Excel)','Smart Print']);
   fireEvent.keyDown(document,{key:'Escape'});
   expect(download).toHaveFocus();
   expect(download).toHaveAttribute('aria-expanded','false');
@@ -160,11 +162,21 @@ it('shows populated Employee Master fields and exports every source column for t
   expect(pdf).toContain('AF-051');
   expect(pdf).not.toContain('BKID0000001');
   expect(pdf).not.toContain('(00456)');
-  fireEvent.click(download);
+  const ExcelJS=(await import('exceljs')).default;
+  // Salary Details downloads its own columns only.
+  fireEvent.click(sections.getByRole('button',{name:/Salary Details/}));
+  fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Download as Excel'}));
   await waitFor(()=>expect(files).toHaveLength(2),{timeout:5000});
-  const ExcelJS=(await import('exceljs')).default,book=new ExcelJS.Workbook();
-  await book.xlsx.load(await files[1].arrayBuffer());
+  const salaryBook=new ExcelJS.Workbook();
+  await salaryBook.xlsx.load(await files[1].arrayBuffer());
+  const salarySheet=salaryBook.getWorksheet('Salary Details')!;
+  expect((salarySheet.getRow(1).values as unknown[]).filter(Boolean)).toEqual(['Serial No','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY']);
+  fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download all sections (Excel)'}));
+  await waitFor(()=>expect(files).toHaveLength(3),{timeout:5000});
+  const book=new ExcelJS.Workbook();
+  await book.xlsx.load(await files[2].arrayBuffer());
   const sheet=book.getWorksheet('Employee Master Report')!;
   expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','NOMINEE NAME']));
   const headers=(sheet.getRow(1).values as unknown[]).map(String);

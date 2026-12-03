@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {bulkFinalize,bulkOne,BULK_PAGE} from './payroll.mjs';
+import {zipFiles,crc32} from './zip.mjs';
 import {attendanceDays,calculatePayroll,messForMonth,trainingForMonth,readPaidTraining,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate,OT_PAID,setOtPaid} from './payroll.mjs';
 
 const KEY='k'.repeat(40);
@@ -62,6 +64,13 @@ test('payslip verification: random 10-character code, checked by reference and c
   assert.deepEqual(await verify('PSL/2026-11/CMLL00000','7KQ2M9XD4Q'),{valid:false});
   assert.deepEqual(await verify('PSL/2026-11/CMLL99999','7KQ2M9XD4P'),{valid:false},'the code of another employee does not verify');
   assert.match((await verify('2026-11','7KQ2M9XD4P')).error,/payslip reference/);
+  // Month + Employee ID typed another way (CMPL = CMLL = leading zeros) finds the same slip; another month does not.
+  const numbered={...slip,employee:{name:'Sample Employee',code:'CMLL01234'}};
+  const db2={query:async(sql,params)=>({rows:sql.includes('hr_payroll_period')&&params[1]==='2026-11'&&params[2]==='7KQ2M9XD4P'?[{slip:numbered}]:[]})};
+  const verify2=(ref,code)=>payroll(db2,profile,'GET',new URLSearchParams({verify:ref,code}),{});
+  for(const typed of ['CMLL01234','CMPL1234','1234','cmll 1234']) assert.equal((await verify2('PSL/2026-11/'+typed,'7KQ2M9XD4P')).ref,'PSL/2026-11/CMLL01234',typed);
+  assert.deepEqual(await verify2('PSL/2026-10/CMLL01234','7KQ2M9XD4P'),{valid:false});
+  assert.deepEqual(await verify2('PSL/2026-11/CMLL1235','7KQ2M9XD4P'),{valid:false});
 });
 
 test('payslip statutory details: PAN and account are masked, bank falls back to the Employee Master line',()=>{
@@ -268,4 +277,92 @@ test('food (mess) is worked out from the Mess Master on the paid days, a deducti
   assert.deepEqual([slip.deductions.mess,slip.mess.messUnit,slip.mess.messAmount],[6150,'day',205]);
   const done=await payroll(payrollDb({slip:{...slip},office:camp,messMaster:saved}).db,payrollAdmin,'GET',new URLSearchParams('employee=e1&month=2026-11'),{});
   assert.deepEqual([done.mess,done.slip.deductions.mess],[null,6150]);
+});
+
+/* Bulk payslips (owner, 3 Dec 2026): every employee of a site through the same GET and finalize as one employee. */
+const full=(over={})=>({slip:null,exitMonth:null,version:3,history:[{month:'2026-04'}],inputs:{statutoryReviewed:true},
+  preview:{days:30,paidDays:30,net:22000},attendance:{paidDays:30,counts:{notLocked:0}},...over});
+function runner(byId){
+  const calls=[];
+  const run=async(_db,_p,method,params,input)=>{const id=params.get('employee');calls.push([id,method,input.action??'read',input]);
+    const v=byId[id];if(v instanceof Error)throw v;return method==='GET'?v:{ok:true};};
+  return {run,calls};
+}
+test('bulk payslip: what each employee gets',async()=>{
+  const e=id=>({id,code:'CMLL'+id,name:'Person '+id});
+  const {run,calls}=runner({
+    issued:full(),
+    typed:full({inputs:{paidDays:27,statutoryReviewed:true},attendance:null}),
+    already:full({slip:{}}),
+    closed:full({exitMonth:'2026-10'}),
+    nostructure:full({preview:null}),
+    heads:full({preview:null,salaryHeads:{error:'HPC: formula failed'}}),
+    noattendance:full({attendance:null}),
+    notlocked:full({attendance:{paidDays:20,counts:{notLocked:3}}}),
+    short:full({attendance:{paidDays:28,counts:{notLocked:0}}}),
+    unreviewed:full({inputs:{paidDays:30}}),
+    negative:full({preview:{days:30,paidDays:30,net:-5}}),
+  });
+  const one=id=>bulkOne(null,{},e(id),'2026-11',run);
+  assert.deepEqual(await one('issued'),{code:'CMLLissued',name:'Person issued',status:'issued',paidDays:30,net:22000});
+  assert.equal((await one('typed')).status,'issued','paid days HR saved are kept; no Final Report needed');
+  assert.equal((await one('already')).status,'already');
+  assert.match((await one('closed')).reason,/full and final settlement/);
+  assert.match((await one('nostructure')).reason,/No salary structure/);
+  assert.match((await one('heads')).reason,/Salary Head Master: HPC: formula failed/);
+  assert.match((await one('noattendance')).reason,/No Final Report attendance/);
+  assert.match((await one('notlocked')).reason,/3 days not locked yet/);
+  const short=await one('short');
+  assert.equal(short.status,'review');
+  assert.match(short.reason,/Paid days set to 28 from the Final Report/);
+  assert.match((await one('unreviewed')).reason,/PF \/ ESIC \/ PT \/ TDS not reviewed/);
+  assert.match((await one('negative')).reason,/Deductions exceed earnings/);
+  const posts=calls.filter(c=>c[1]==='POST');
+  assert.deepEqual(posts.map(c=>[c[0],c[2]]),[['issued','finalize'],['typed','finalize'],['short','days']],'only ready employees are finalized; a short month saves its paid days');
+  assert.deepEqual(posts[0][3],{action:'finalize',version:3,structureMonth:'2026-04'});
+  assert.deepEqual(posts[2][3],{action:'days',paidDays:28,version:3,structureMonth:'2026-04'});
+});
+test('bulk payslip: a site in pages, one savepoint per employee, an error is listed and the rest go on',async()=>{
+  const people=Array.from({length:BULK_PAGE+3},(_,i)=>({id:'p'+i,code:'CMLL'+i,name:'P'+String(i).padStart(3,'0')}));
+  const sql=[];
+  const db={query:async(q,params)=>{sql.push(q);
+    if(q.includes("kind='sites'"))return {rows:params[0]==='s1'?[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'}]:[]};
+    if(q.includes("kind='employees'"))return {rows:people};
+    return {rows:[]};}};
+  const byId=Object.fromEntries(people.map(p=>[p.id,full()]));
+  byId.p1=Object.assign(new Error('Payroll changed. Reload the period before saving.'),{status:409});
+  byId.p2=new Error('connection reset');
+  const {run}=runner(byId);
+  const first=await bulkFinalize(db,{actor:'hr'},null,{site:'s1',month:'2026-11',offset:0},run);
+  assert.equal(first.total,BULK_PAGE+3);assert.equal(first.done,BULK_PAGE);assert.equal(first.next,BULK_PAGE);
+  assert.equal(first.results.length,BULK_PAGE);
+  assert.deepEqual(first.results[1],{code:'CMLL1',name:'P001',status:'skipped',reason:'Payroll changed. Reload the period before saving.'});
+  assert.equal(first.results[2].reason,'Could not be generated: connection reset');
+  assert.equal(sql.filter(q=>q==='ROLLBACK TO SAVEPOINT payroll_bulk_one').length,2);
+  assert.equal(sql.filter(q=>q==='SAVEPOINT payroll_bulk_one').length,BULK_PAGE);
+  assert.equal(sql.filter(q=>q.includes("'BULK_PAYSLIPS'")).length,1);
+  const last=await bulkFinalize(db,{actor:'hr'},null,{site:'s1',month:'2026-11',offset:BULK_PAGE},run);
+  assert.equal(last.results.length,3);assert.equal(last.next,null);
+  await assert.rejects(bulkFinalize(db,{actor:'hr'},null,{site:'s2',month:'2026-11'},run),{status:403});
+  await assert.rejects(bulkFinalize(db,{actor:'hr'},null,{site:'s1',month:'2026-13'},run),/payroll month/);
+});
+test('bulk ZIP: PAN-locked PDFs of the site, no valid PAN left out and named',async()=>{
+  assert.equal(crc32(Buffer.from('123456789')).toString(16),'cbf43926');
+  const slip=i=>({ref:'PSL/2026-11/CMLL'+i,verifyCode:'7KQ2M9XD4P',month:'2026-11',days:30,paidDays:30,gross:24100,withheld:1880,net:22220,
+    employee:{code:'CMLL'+i,name:'Person '+i},earnings:{basic:14000},deductions:{pf:1680}});
+  const db={query:async(q,params)=>{
+    if(q.includes("kind='sites'"))return {rows:[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'}]};
+    if(q.includes('FROM hr_payroll_period'))return {rows:[{slip:slip(1),pan:'pqrst5678z'},{slip:slip(2),pan:''},{slip:slip(3),pan:'ABCDE1234F'}]};
+    return {rows:[]};}};
+  const profile={actor:'hr',permissions:{hrDesktopAccess:['Payroll Management']}};
+  const out=await payroll(db,profile,'GET',new URLSearchParams({bulk:'zip',site:'s1',month:'2026-11'}),{});
+  assert.equal(out.name,'Payslips-Majri-OC-2026-11.zip');assert.equal(out.count,2);assert.deepEqual(out.noPan,['CMLL2 Person 2']);
+  const zip=Buffer.from(out.data,'base64');
+  assert.equal(zip.readUInt32LE(0),0x04034b50);
+  assert.ok(zip.includes(Buffer.from('Payslip-CMLL1-2026-11.pdf'))&&zip.includes(Buffer.from('Payslip-CMLL3-2026-11.pdf')));
+  assert.ok(!zip.includes(Buffer.from('22,220.00')),'the PDFs inside are locked');
+  assert.equal(zip.readUInt16LE(zip.length-12),2,'two files in the directory');
+  const slips=await payroll(db,profile,'GET',new URLSearchParams({bulk:'slips',site:'s1',month:'2026-11'}),{});
+  assert.equal(slips.slips.length,3);assert.equal(slips.site,'Majri OC');
+  assert.deepEqual(zipFiles([]).length,22);
 });

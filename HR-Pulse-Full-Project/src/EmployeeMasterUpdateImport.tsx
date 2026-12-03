@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {api} from './api';
-import {readEmployeeMasterUpdateSheets, UPDATE_FIELDS, type EmployeeMasterUpdateEntry, type EmployeeMasterUpdateProblem} from '../server/employee-master-update-sheet.mjs';
+import {readEmployeeMasterUpdateSheets, sectionFields, UPDATE_FIELDS, SALARY_UPDATE_FIELDS, type EmployeeMasterUpdateEntry, type EmployeeMasterUpdateProblem, type UpdateSection} from '../server/employee-master-update-sheet.mjs';
 import FilterEditor from './smartPrint/FilterEditor';
 import {applySettings, type SpFilter} from './smartPrint/smartPrintModel';
 import './smart-print.css';
@@ -8,7 +8,10 @@ import './smart-print.css';
 /* Update Employee Master from Excel (owner, 1 Dec 2026: Majri OB's contract sheet, "Yes, build option 1"). The file's
    lines are matched by Employee ID; the preview shows, per person, each field that would change (old → new), who would
    be added, who is held and why, which cells were not used, and the site's lines the file does not name (kept as they
-   are). Apply sends exactly the lines last checked. Server: server/employee-master-update.mjs. */
+   are). Apply sends exactly the lines last checked. Server: server/employee-master-update.mjs.
+   section="salary" is Import Salary Details (owner, 3 Dec 2026): the Salary Details tab's Excel read back; only Salary
+   Scheme, Skill, Monthly Gross Salary, Non-HPC Fixed Salary, Camp / Non-Camp and Mess Plan change, Name only checks the
+   person, and nobody is added. */
 type Change = {field:string;label:string;from:string;to:string};
 type Held = {employeeId:string;name:string;sheet:string;row:number;detail:string};
 type HeldKey = 'twoValues'|'twoLines'|'otherSite'|'otherName'|'joined'|'notFound';
@@ -24,9 +27,9 @@ type Preview = {siteCode:string;file:string;all:EmployeeMasterUpdateEntry[];entr
 
 /** CMPL123 = CMLL123 = 123, as employeeNumber in server/employee-number.mjs. */
 const idKey = (value:string) => {const match=value.trim().toUpperCase().replace(/[\s/-]/g,'').match(/^(?:CMPL|CMLL)?(\d{1,9})$/);return match&&Number(match[1])>0?String(Number(match[1])):value.trim().toUpperCase();};
-const lineColumns = [{key:'employeeId',label:'Employee ID'},...UPDATE_FIELDS.map(([key,label])=>({key,label})),{key:'site',label:'Site'},{key:'sheet',label:'Sheet'}];
+const lineColumnsFor = (section:UpdateSection) => [{key:'employeeId',label:'Employee ID'},...sectionFields(section).map(([key,label])=>({key,label})),{key:'site',label:'Site'},{key:'sheet',label:'Sheet'}];
 const LINES_SHOWN = 300;
-const fieldLabel = Object.fromEntries(UPDATE_FIELDS) as Record<string,string>;
+const fieldLabel = Object.fromEntries([...UPDATE_FIELDS,...SALARY_UPDATE_FIELDS]) as Record<string,string>;
 const heldTitles:Record<HeldKey,string> = {
   otherName:'Another name on this Employee ID in Employee Master',
   otherSite:'At another site (a site move is an Employee Transfer)',
@@ -38,13 +41,16 @@ const heldTitles:Record<HeldKey,string> = {
 const count = (value:number) => value.toLocaleString('en-IN');
 const plural = (value:number,word:string) => `${count(value)} ${word}${value===1?'':'s'}`;
 
-export async function readEmployeeMasterUpdateWorkbook(file:File) {
+export async function readEmployeeMasterUpdateWorkbook(file:File,section:UpdateSection='') {
   const {read,utils} = await import('xlsx');
   const workbook = read(await file.arrayBuffer(),{type:'array'});
-  return readEmployeeMasterUpdateSheets(workbook.SheetNames.map(name=>({name,rows:utils.sheet_to_json<unknown[]>(workbook.Sheets[name],{header:1,defval:'',raw:false})})));
+  return readEmployeeMasterUpdateSheets(workbook.SheetNames.map(name=>({name,rows:utils.sheet_to_json<unknown[]>(workbook.Sheets[name],{header:1,defval:'',raw:false})})),section);
 }
 
-export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCode='',sites=[]}:{grant:string;disabled?:boolean;onDone:(message:string)=>void;siteCode?:string;sites?:{code:string;label:string}[]}) {
+export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCode='',sites=[],section=''}:{grant:string;disabled?:boolean;onDone:(message:string)=>void;siteCode?:string;sites?:{code:string;label:string}[];section?:UpdateSection}) {
+  const salary = section==='salary';
+  const lineColumns = useMemo(()=>lineColumnsFor(section),[section]);
+  const title = salary?'Import Salary Details from Excel':'Update Employee Master from Excel';
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [preview,setPreview] = useState<Preview>();
@@ -57,13 +63,13 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
     if (!element || !preview) return;
     if (typeof element.showModal==='function' && !element.open) element.showModal(); else element.open = true;
   },[preview]);
-  const send = (entries:EmployeeMasterUpdateEntry[],apply:boolean,site:string,file:string) => api<Result>(grant,'employee-master-update','POST',{apply,siteCode:site,file,rows:entries});
+  const send = (entries:EmployeeMasterUpdateEntry[],apply:boolean,site:string,file:string) => api<Result>(grant,'employee-master-update','POST',{apply,siteCode:site,file,rows:entries,...(salary?{section}:{})});
 
   async function choose(file:File) {
     setBusy(true); setError(''); setPreview(undefined);
     try {
       if (!/\.xlsx?$/i.test(file.name)) throw new Error('Choose an Excel file (.xlsx or .xls).');
-      const sheets = await readEmployeeMasterUpdateWorkbook(file);
+      const sheets = await readEmployeeMasterUpdateWorkbook(file,section);
       if (!sheets.entries.length) throw new Error('No line with an Employee ID and a Name column was found in this file.');
       const site = siteCode||(sites.length===1?sites[0].code:'');
       setSearch(''); setFilters([]); setUnticked(new Set());
@@ -86,7 +92,7 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
     try {
       const result = await send(preview.entries,true,preview.siteCode,preview.file);
       close();
-      onDone(`Employee Master updated: ${plural(result.updated,'employee')} changed, ${plural(result.added,'new employee')} added, ${count(result.same)} already the same.`+
+      onDone((salary?`Salary Details updated: ${plural(result.updated,'employee')} changed, ${count(result.same)} already the same.`:`Employee Master updated: ${plural(result.updated,'employee')} changed, ${plural(result.added,'new employee')} added, ${count(result.same)} already the same.`)+
         ` Nothing changed for ${count(Object.values(result.held).reduce((sum,value)=>sum+value,0))} held.`+(result.notInFile?` ${plural(result.notInFile,'line')} of the site not in the file ${result.notInFile===1?'was':'were'} kept as ${result.notInFile===1?'it is':'they are'}.`:''));
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to update Employee Master.');
@@ -103,8 +109,8 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
   const result = preview?.result, heldTotal = result ? Object.values(result.held).reduce((sum,value)=>sum+value,0) : 0;
   const more = (shownCount:number,total:number) => total>shownCount&&<p>The first {count(result!.listLimit)} are shown.</p>;
   return <>
-    <label className="file-label" title="Match an Excel file by Employee ID and update the details of existing employees">{busy&&!preview?'Reading…':'Update from Excel'}
-      <input aria-label="Update Employee Master from Excel" type="file" accept=".xlsx,.xls" disabled={disabled||busy} onChange={event=>{
+    <label className="file-label" title={salary?'Download Salary Details as Excel, correct it, then choose it here: matched by Employee ID, only the salary columns change':'Match an Excel file by Employee ID and update the details of existing employees'}>{busy&&!preview?'Reading…':salary?'Import Salary Details':'Update from Excel'}
+      <input aria-label={title} type="file" accept=".xlsx,.xls" disabled={disabled||busy} onChange={event=>{
         const file = event.target.files?.[0];
         event.target.value = '';
         if (file) void choose(file);
@@ -114,12 +120,14 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
     {preview && result && <dialog ref={dialog} className="modal hr-register-details" aria-labelledby="employee-master-update-title"
       onCancel={event=>{event.preventDefault();if (!busy) close();}}>
       <div className="modal-heading">
-        <h2 id="employee-master-update-title">Update Employee Master from Excel</h2>
+        <h2 id="employee-master-update-title">{title}</h2>
         <button type="button" disabled={busy} onClick={close}>Cancel</button>
       </div>
-      <p>{preview.file}: each line is matched by Employee ID (CMPL and CMLL are the same number). Name, Department, Designation, Category, Reporting To, Contact, Email, Working Hours and A-Form No. are updated from the file. A blank or unreadable cell never overwrites what is saved. Status, skill, salary and site are never changed here, and no employee is removed.</p>
+      {salary
+        ? <p>{preview.file}: each line is matched by Employee ID (CMPL and CMLL are the same number) and its Name must be the same person. Salary Scheme (HPC / NON-HPC), Skill (A–D), Monthly Gross Salary, Non-HPC Fixed Salary, Camp / Non-Camp and Mess Plan are updated from the file. A blank or unreadable cell never overwrites what is saved (clear a value on Edit). Name, site and every other detail are never changed here, nobody is added and nobody is removed.</p>
+        : <p>{preview.file}: each line is matched by Employee ID (CMPL and CMLL are the same number). Name, Department, Designation, Category, Reporting To, Contact, Email, Working Hours and A-Form No. are updated from the file. A blank or unreadable cell never overwrites what is saved. Status, skill, salary and site are never changed here, and no employee is removed.</p>}
       <label>Site of this file<select value={preview.siteCode} disabled={busy} onChange={event=>void again({siteCode:event.target.value})}>
-        <option value="">Any of my sites (nobody is added)</option>
+        <option value="">{salary?'Any of my sites':'Any of my sites (nobody is added)'}</option>
         {(result.siteOptions.length?result.siteOptions:sites).map(site=><option key={site.code} value={site.code}>{site.label}</option>)}
       </select></label>
       <section className="stp-panel stp-filters" aria-label="Choose the lines">
@@ -146,7 +154,7 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
         <div><dt>Lines read from the file</dt><dd>{count(preview.all.length)}</dd></div>
         <div><dt>Employee IDs checked</dt><dd>{count(result.people)}</dd></div>
         <div><dt>Employees to update</dt><dd><strong>{count(result.updated)}</strong></dd></div>
-        <div><dt>New employees to add</dt><dd><strong>{count(result.added)}</strong></dd></div>
+        {!salary&&<div><dt>New employees to add</dt><dd><strong>{count(result.added)}</strong></dd></div>}
         <div><dt>Already the same</dt><dd>{count(result.same)}</dd></div>
         <div><dt>Held, nothing changes for them</dt><dd>{count(heldTotal)}</dd></div>
         <div><dt>Cells not used (blank never counts)</dt><dd>{count(result.ignored)}</dd></div>
@@ -171,7 +179,7 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
         {more(result.addedList.length,result.added)}
       </details>}
       {(Object.keys(heldTitles) as HeldKey[]).filter(key=>result.held[key]).map(key=><details key={key}>
-        <summary>{heldTitles[key]}: {count(result.held[key])}</summary>
+        <summary>{salary&&key==='notFound'?'Not in Employee Master (nobody is added from a salary file)':heldTitles[key]}: {count(result.held[key])}</summary>
         <ul>{result.lists[key].map((line,index)=><li key={index}>{line.employeeId} {line.name} ({line.sheet} row {line.row}){line.detail?` · ${line.detail}`:''}</li>)}</ul>
         {more(result.lists[key].length,result.held[key])}
       </details>)}
@@ -199,7 +207,7 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
       <div className="form-actions">
         <button type="button" disabled={busy} onClick={close}>Cancel</button>
         <button type="button" className="primary" disabled={busy||stale||!(result.updated+result.added)} onClick={()=>void apply()}>
-          {busy?'Updating…':`Apply ${plural(result.updated,'update')} and ${plural(result.added,'addition')}`}
+          {busy?'Updating…':salary?`Apply ${plural(result.updated,'update')}`:`Apply ${plural(result.updated,'update')} and ${plural(result.added,'addition')}`}
         </button>
       </div>
     </dialog>}

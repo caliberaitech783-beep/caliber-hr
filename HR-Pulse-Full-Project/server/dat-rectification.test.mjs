@@ -97,6 +97,11 @@ test('OTP changes are cleaned: one per employee and day, P needs a remark, dates
   assert.throws(() => cleanChanges([{biometricId: '1', date: D[0], to: 'A', remark: 'abc'}], D[0], D[1]), /changed to P only/);
 });
 
+test('one Directors OTP accepts every selected rectification case without a 500-case cutoff', () => {
+  const selected = Array.from({length: 1603}, (_, i) => ({biometricId: String(i + 1), date: D[i % 2], to: 'P', remark: 'Biometric machine was not working'}));
+  assert.equal(cleanChanges(selected, D[0], D[1]).length, 1603);
+});
+
 test('only a missing punch (to P) or a P* (back to MP) can go into an OTP request', () => {
   const people = buildRectification({register, manual: [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'P')], edits: [], locked: new Set()});
   assert.equal(checkChanges(people, [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}])[0].name, 'Santosh');
@@ -130,6 +135,7 @@ function fakeDb() {
   const query = async (sql, p = []) => {
     if (/pg_advisory/.test(sql)) return {rows: []};
     if (/DELETE FROM hr_dat_locks/.test(sql)) { const gone = s.locks.filter(d => p[1].includes(d)); s.locks = s.locks.filter(d => !p[1].includes(d)); return {rows: gone.map(day => ({day, locked_by: 'hr'}))}; }
+    if (/DELETE FROM hr_dat_manual/.test(sql)) { const gone = s.manual.filter(row => row.day >= p[1] && row.day <= p[2]); s.manual = s.manual.filter(row => row.day < p[1] || row.day > p[2]); return {rows: gone}; }
     if (/FROM hr_dat_manual/.test(sql)) return {rows: s.manual};
     if (/FROM hr_dat_corrections/.test(sql)) return {rows: s.edits.map(e => ({biometric_id: e.id, day: e.day, remark: e.remark, edited_by: e.by}))};
     if (/FROM hr_dat_locks/.test(sql)) return {rows: s.locks.map(day => ({day, locked_by: 'hr', locked_at: '2026-11-29'}))};
@@ -138,6 +144,7 @@ function fakeDb() {
     if (/UPDATE hr_dat_final/.test(sql)) { s.final.push({day: p[1], key: p[2], status: p[3], remark: p[4]}); return {rows: []}; }
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10]}); return {rows: []}; }
+    if (/AS day,person_key,status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
     if (/DELETE FROM hr_dat_final/.test(sql)) { const before = s.final.length; s.final = s.final.filter(f => !p[1].includes(f.day)); return {rows: [], rowCount: before - s.final.length}; }
     if (/attempts=attempts\+1/.test(sql)) { s.requests.find(r => r.id === p[0]).attempts++; return {rows: []}; }
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
@@ -157,6 +164,21 @@ function rect(db, sent, extra = {}) {
 }
 const otpOf = message => message.match(/OTP: (\d{6})/)[1];
 const notThis = otp => otp === '111111' ? '222222' : '111111';
+
+test('a wrong manual attendance upload can be deleted without deleting biometric or rectification data', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), profile = {actor: 'damini', name: 'Damini'};
+  db.s.edits.push({id: '1207', day: D[0], remark: 'Approved correction', by: 'damini'});
+  const done = await api(profile, 'dat/rectification/manual/delete', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.deepEqual(done, {deleted: 2, employees: 1, days: 2, files: ['x.xlsx']});
+  assert.deepEqual(db.s.manual, []);
+  assert.deepEqual(db.s.edits, [{id: '1207', day: D[0], remark: 'Approved correction', by: 'damini'}], 'approved rectifications are preserved');
+  assert.deepEqual(sent.audit, [{actor: 'damini', action: 'DELETE_MANUAL_ATTENDANCE', detail: {site: 'Majri OC', from: D[0], to: D[1], files: ['x.xlsx'], employees: 1, days: 2, rows: 2}}]);
+
+  const locked = fakeDb(), lockedSent = {messages: [], audit: []}, lockedApi = rect(locked, lockedSent); locked.s.locks.push(D[0]);
+  await assert.rejects(lockedApi(profile, 'dat/rectification/manual/delete', 'POST', {site: 'Majri OC', from: D[0], to: D[1]}), /Unlock those dates before deleting/);
+  assert.equal(locked.s.manual.length, 2);
+  assert.deepEqual(lockedSent.audit, []);
+});
 
 test('Edit is locked; only the site Office HR asks, one OTP for the selection, and the OTP applies it, also on a locked day', async () => {
   const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent);
@@ -268,4 +290,40 @@ test("a locked day is opened again only with the Directors' OTP the site's Offic
 test('the unlock message names a long range by its ends', () => {
   const days = Array.from({length: 40}, (_, i) => `2026-10-${String((i % 30) + 1).padStart(2, '0')}`);
   assert.match(unlockMessage({site: 'S', days, reason: 'r', otp: '123456', requestedBy: 'x'}), /Locked days: 40 \(01-10-2026 to /);
+});
+
+test('an Excel line with no punch gets its approved OD from the HR calendar (CMLL19648, owner 3 Dec 2026)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, asked = [];
+  db.s.manual.push(...[D[0], D[1]].map(day => ({emp_id: 'CMPL19648', a_form: '', name: 'SARBESWAR PALAI', designation: 'MIS REPORTER', day, mark: 'P',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'})));
+  const api = rect(db, sent, {loadHrCalendar: async (_pool, codes) => {
+    asked.push(...codes);
+    return {rows: [{code: 'CMLL19648', days: [D[0], D[1]].map(date => ({date, calendar: 'OD'}))}]};
+  }});
+  const out = await api({actor: 'hr', name: 'HR'}, 'dat/rectification', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  assert.ok(asked.includes('19648'), 'the Excel-only number is read from the HR calendar');
+  const palai = out.people.find(p => p.key === 'X:CMPL19648');
+  assert.deepEqual(palai.days.map(d => d.final), ['OD', 'OD']);
+});
+
+test('Refresh locked days turns a locked A into the approved OD, and nothing else (CMLL19648, owner 3 Dec 2026)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual.push(...[D[0], D[1]].map(day => ({emp_id: 'CMPL19648', a_form: '', name: 'SARBESWAR PALAI', designation: 'MIS REPORTER', day, mark: 'P',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'})));
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [D[0], D[1]].flatMap(day => [{day, person_key: 'X:CMPL19648', status: 'A', remark: 'Marked red, no edit'},
+    {day, person_key: register.people[0].biometricId, status: 'P', remark: ''}]);
+  const api = rect(db, sent, {loadHrCalendar: async () => ({rows: [{code: 'CMLL19648', days: [D[0], D[1]].map(date => ({date, calendar: 'OD'}))},
+    {code: register.people[0].code, days: [D[0], D[1]].map(date => ({date, calendar: 'PL'}))}]})});
+  const body = {site: 'Majri OC', from: D[0], to: D[1]};
+  await assert.rejects(api({actor: 'someone', name: 'X'}, 'dat/final/refresh', 'POST', body), /Only the Office HR of Majri OC or an HR administrator/);
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', body);
+  assert.equal(out.updated, 2);
+  assert.deepEqual(out.employees, [{code: 'CMPL19648', name: 'SARBESWAR PALAI', days: [{date: D[0], from: 'A', to: 'OD'}, {date: D[1], from: 'A', to: 'OD'}]}]);
+  assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['X:CMPL19648', D[0], 'OD'], ['X:CMPL19648', D[1], 'OD']], 'the locked P of the punched person stays');
+  assert.match(db.s.final[0].remark, /Marked red, no edit · HR calendar refresh: OD/);
+  assert.equal(sent.audit.at(-1).action, 'REFRESH_LOCKED_ATTENDANCE');
+  // Run again: nothing left to change once stored. With no locked day it says so.
+  db.s.locks = [];
+  await assert.rejects(api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', body), /No locked day/);
 });

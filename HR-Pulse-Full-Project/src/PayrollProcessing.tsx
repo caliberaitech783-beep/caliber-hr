@@ -82,17 +82,23 @@ const SIGNATURE_NOTE:Record<string,string>={valid:'Digital signature checked: no
   unsigned:'This payslip was issued without a digital signature.',unchecked:'The digital signature could not be checked: the server has no signing key.'};
 /** Payroll › Verify a payslip: the reference and code printed with the payslip's QR, checked against the issued slip. */
 export function VerifySlip({grant}:{grant:string}){
+  // Month + Employee ID build the reference (owner, 3 Dec 2026: "add month selector in verify payslip too"); a full
+  // reference typed or pasted in the Employee ID box (PSL/2026-11/CMLL1234) is used as it is.
+  const [month,setMonth]=useState(()=>lastMonth());
   const [ref,setRef]=useState(''),[code,setCode]=useState(''),[result,setResult]=useState<Verified|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const typed=ref.trim(),fullRef=/^PSL\//i.test(typed);
   async function check(e:FormEvent<HTMLFormElement>){
     e.preventDefault();setBusy(true);setError('');setResult(null);
-    try{setResult(await api<Verified>(grant,'payroll?'+new URLSearchParams({verify:ref.trim(),code:code.trim()})));}
+    const verify=fullRef?typed:`PSL/${month}/${typed.toUpperCase()}`;
+    try{setResult(await api<Verified>(grant,'payroll?'+new URLSearchParams({verify,code:code.trim()})));}
     catch(err){setError((err as Error).message);}finally{setBusy(false);}
   }
   return <details className="payroll-verify-box"><summary>Verify a payslip</summary>
-    <p>Enter the reference and code printed beside the payslip's QR (a bank or landlord may read them out).</p>
+    <p>Choose the payslip's month, enter the Employee ID and the code printed beside the payslip's QR (a bank or landlord may read them out). The full reference (PSL/2026-11/CMLL00000) can also be entered in place of the Employee ID.</p>
     <form className="payroll-verify" onSubmit={check}>
-      <label>Payslip reference<input required value={ref} onChange={e=>setRef(e.target.value)} placeholder="PSL/2026-11/CMLL00000"/></label>
+      <label>Month<input type="month" required={!fullRef} disabled={fullRef} value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+      <label>Employee ID or reference<input required value={ref} onChange={e=>setRef(e.target.value)} placeholder="CMLL00000"/></label>
       <label>Verification code<input required value={code} onChange={e=>setCode(e.target.value)} placeholder="7KQ2M-9XD4P"/></label>
       <button disabled={busy}>Verify</button>
     </form>
@@ -102,12 +108,98 @@ export function VerifySlip({grant}:{grant:string}){
   </details>;
 }
 
+type Site={id:string;name:string};
+/** The sites of the login, for the site-wide payslip panels. */
+function useSites(grant:string,setError:(s:string)=>void){
+  const [sites,setSites]=useState<Site[]>([]),[site,setSite]=useState('');
+  useEffect(()=>{let current=true;api<Site[]>(grant,'payroll?sites=1').then(rows=>{if(current){const list=Array.isArray(rows)?rows:[];setSites(list);setSite(list[0]?.id||'');}}).catch(e=>{if(current)setError(e.message);});return ()=>{current=false;};},[grant,setError]);
+  return {sites,site,setSite,siteName:sites.find(s=>s.id===site)?.name||'this site'};
+}
+const base64Blob=(data:string,type:string)=>new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type});
+
+type BulkLine={code:string;name:string;status:'issued'|'review'|'skipped'|'already';reason?:string;paidDays?:number;net?:number};
+type BulkPage={site:string;month:string;total:number;done:number;next:number|null;results:BulkLine[]};
+const BULK_STATUS:Record<BulkLine['status'],string>={issued:'Payslip issued',review:'Review deductions',skipped:'Not generated',already:'Already issued'};
+/**
+ * Payroll › Bulk payslips (owner, 3 Dec 2026): finalize every ready employee of a site and month in one go (paid days from
+ * HR, else the locked Final Report), then download every payslip as PAN-locked PDFs in one ZIP or print them all.
+ */
+/** The month before today's, as YYYY-MM: last month's salary is processed this month. */
+export function lastMonth(today=new Date()){
+  const d=new Date(today.getFullYear(),today.getMonth()-1,1);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+}
+export function BulkSlips({grant}:{grant:string}){
+  const [error,setError]=useState('');
+  // Its own month (owner, 3 Dec 2026: "add a month selector in bulk payslips", then "make month default to last month").
+  const [month,setMonth]=useState(()=>lastMonth());
+  const {sites,site,setSite,siteName}=useSites(grant,setError);
+  const [busy,setBusy]=useState(''),[progress,setProgress]=useState(''),[lines,setLines]=useState<BulkLine[]|null>(null),[zipNote,setZipNote]=useState('');
+  const [printing,setPrinting]=useState<PayslipData[]|null>(null);
+  useEffect(()=>{setLines(null);setZipNote('');},[site,month]);
+  useEffect(()=>{
+    if(!printing)return;
+    const done=()=>setPrinting(null);
+    window.addEventListener('afterprint',done);
+    window.print();
+    return ()=>window.removeEventListener('afterprint',done);
+  },[printing]);
+  async function generate(){
+    if(!window.confirm(`Generate the payslips of ${siteName} for ${monthName(month)}? Every ready employee's payroll is finalized and cannot be changed afterwards.`))return;
+    setBusy('generate');setError('');setLines(null);setZipNote('');
+    const all:BulkLine[]=[];
+    try{
+      for(let offset:number|null=0;offset!==null;){
+        const page:BulkPage=await api<BulkPage>(grant,'payroll','POST',{action:'bulkFinalize',site,month,offset});
+        all.push(...page.results);
+        setProgress(`Checked ${page.done} of ${page.total} employees…`);
+        offset=page.next;
+      }
+    }catch(e){setError((e as Error).message);}
+    finally{setLines(all);setProgress('');setBusy('');}
+  }
+  async function downloadZip(){
+    setBusy('zip');setError('');setZipNote('');
+    try{
+      const r=await api<{name:string;data:string;count:number;noPan:string[]}>(grant,'payroll?'+new URLSearchParams({bulk:'zip',site,month}));
+      downloadBlob(r.name,base64Blob(r.data,'application/zip'));
+      setZipNote(`Downloaded ${r.count} payslip PDF${r.count===1?'':'s'}. Each opens with that employee's PAN in capital letters.${r.noPan.length?` Left out, no valid PAN (${r.noPan.length}): ${r.noPan.join(', ')}.`:''}`);
+    }catch(e){setError((e as Error).message);}finally{setBusy('');}
+  }
+  async function printAll(){
+    setBusy('print');setError('');
+    try{setPrinting((await api<{slips:PayslipData[]}>(grant,'payroll?'+new URLSearchParams({bulk:'slips',site,month}))).slips);}
+    catch(e){setError((e as Error).message);}finally{setBusy('');}
+  }
+  const count=(s:BulkLine['status'])=>lines?.filter(l=>l.status===s).length??0;
+  const open=lines?.filter(l=>l.status==='review'||l.status==='skipped')??[];
+  return <details className="payroll-send payroll-bulk" open><summary>Bulk payslips</summary>
+    <p>For every employee of the site in {monthName(month)}: paid days are those saved by HR, else the locked Final Report; PF / ESIC / PT / TDS must already be reviewed and saved. Ready employees are finalized and their payslips issued; the rest are listed with the reason.</p>
+    <div className="payroll-verify"><label>Site<select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+      <label>Month<input type="month" value={month} disabled={!!busy} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+      <button className="primary" disabled={!!busy||!site||!month} onClick={()=>void generate()}>{busy==='generate'?'Generating…':'Generate payslips'}</button>
+      <button disabled={!!busy||!site||!month} onClick={()=>void downloadZip()}>{busy==='zip'?'Preparing…':'Download all PDFs (ZIP)'}</button>
+      <button disabled={!!busy||!site||!month} onClick={()=>void printAll()}>{busy==='print'?'Preparing…':'Print all'}</button></div>
+    {progress&&<p role="status">{progress}</p>}
+    {error&&<p className="error" role="alert">{error}</p>}
+    {zipNote&&<p role="status" className="payroll-verify-result ok">{zipNote}</p>}
+    {lines&&<>
+      <p role="status" className="payroll-verify-result ok">{siteName}, {monthName(month)}: {count('issued')} payslip{count('issued')===1?'':'s'} issued, {count('already')} already issued, {count('review')} to review, {count('skipped')} not generated.</p>
+      {open.length>0&&<div className="table-scroll"><table><thead><tr><th>Employee ID</th><th>Name</th><th>Status</th><th>Reason</th></tr></thead>
+        <tbody>{open.map(l=><tr key={l.code+l.name}><td>{l.code}</td><td>{l.name}</td><td>{BULK_STATUS[l.status]}</td><td>{l.reason}</td></tr>)}</tbody></table></div>}
+    </>}
+    {printing&&createPortal(<div className="payroll-print payroll-print-bulk">{printing.map(s=><Payslip key={s.ref||s.employee.code} slip={s}/>)}</div>,document.body)}
+  </details>;
+}
+
 type Sent={site:string;month:string;sent:number;parts:number;to:string[];noPan:string[]};
 /** Payroll › Send to Site HR: the month's finalized payslips of a site, each PDF locked by the employee's PAN, on Telegram. */
-export function SendSlips({grant,month}:{grant:string;month:string}){
-  const [sites,setSites]=useState<{id:string;name:string}[]>([]),[site,setSite]=useState('');
+export function SendSlips({grant}:{grant:string}){
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<Sent|null>(null);
-  useEffect(()=>{let current=true;api<{id:string;name:string}[]>(grant,'payroll?sites=1').then(rows=>{if(current){const list=Array.isArray(rows)?rows:[];setSites(list);setSite(list[0]?.id||'');}}).catch(e=>{if(current)setError(e.message);});return ()=>{current=false;};},[grant]);
+  const {sites,site,setSite}=useSites(grant,setError);
+  // Its own month, starting on last month like Bulk payslips (owner, 3 Dec 2026: "add month selector in send payslips too").
+  const [month,setMonth]=useState(()=>lastMonth());
+  useEffect(()=>setResult(null),[site,month]);
   async function send(){
     const name=sites.find(s=>s.id===site)?.name||'this site';
     if(!window.confirm(`Send every finalized payslip of ${name} for ${monthName(month)} to its Site HR on Telegram? Each PDF opens only with the employee's PAN.`))return;
@@ -118,7 +210,8 @@ export function SendSlips({grant,month}:{grant:string;month:string}){
   return <details className="payroll-send"><summary>Send payslips to Site HR on Telegram</summary>
     <p>Every finalized payslip of the site for {monthName(month)} goes to the site's HR Manager (Approval Master › Hierarchy) on the CALIBER HR bot, ten PDFs per message, to forward to each employee. Each PDF opens only with that employee's PAN.</p>
     <div className="payroll-verify"><label>Site<select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-      <button className="primary" disabled={busy||!site} onClick={()=>void send()}>Send to Site HR</button></div>
+      <label>Month<input type="month" value={month} disabled={busy} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+      <button className="primary" disabled={busy||!site||!month} onClick={()=>void send()}>Send to Site HR</button></div>
     {error&&<p className="error" role="alert">{error}</p>}
     {result&&<p role="status" className="payroll-verify-result ok">Queued {result.sent} payslip{result.sent===1?'':'s'} of {result.site} in {result.parts} Telegram message{result.parts===1?'':'s'} to {result.to.join(', ')}.
       {result.noPan.length>0&&<> Not sent, no valid PAN ({result.noPan.length}): {result.noPan.join(', ')}.</>}</p>}
@@ -168,7 +261,10 @@ export default function PayrollProcessing({grant}:{grant:string}){
     const today=new Date();
     return [today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
   });
-  const month=payrollDate.slice(0,7);
+  // Payslip generation shows one employee's payslip of its own month, starting on last month (owner, 3 Dec 2026: "add
+  // month selector in payslip download too"); the other tabs keep the Payroll date.
+  const [slipMonth,setSlipMonth]=useState(()=>lastMonth());
+  const month=tab==='slip'?slipMonth:payrollDate.slice(0,7);
   const [error,setError]=useState(''),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0);
   useEffect(()=>{
     let current=true;
@@ -179,11 +275,12 @@ export default function PayrollProcessing({grant}:{grant:string}){
   },[grant,retry]);
   return <section className="data-card"><h2>Payroll Processing</h2>
     <div className="payroll-workflows" role="group" aria-label="Payroll workflows">{workflows.map(x=><button type="button" key={x.id} aria-pressed={tab===x.id} onClick={()=>setTab(x.id)}>{x.name}</button>)}</div>
-    {tab==='slip'&&<><VerifySlip grant={grant}/>{month&&<SendSlips grant={grant} month={month}/>}</>}
+    {tab==='slip'&&<><BulkSlips grant={grant}/><VerifySlip grant={grant}/><SendSlips grant={grant}/></>}
     {error&&<p role="alert" className="error">{error} <button onClick={()=>setRetry(retry+1)}>Retry</button></p>}
     {loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
       <div className="record-form"><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
-      <label>Payroll date<input type="date" value={payrollDate} onChange={e=>setPayrollDate(e.target.value)}/></label></div>
+      {tab==='slip'?<label>Payslip month<input type="month" value={slipMonth} onChange={e=>{if(e.target.value)setSlipMonth(e.target.value);}}/></label>
+        :<label>Payroll date<input type="date" value={payrollDate} onChange={e=>setPayrollDate(e.target.value)}/></label>}</div>
       {month&&employee&&<EmployeePeriod key={grant+employee+month} grant={grant} employee={employee} month={month} tab={tab}/>}</>}
   </section>;
 }

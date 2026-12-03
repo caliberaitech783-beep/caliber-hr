@@ -16,6 +16,16 @@ import {OD_DUTY_TYPES} from './vtc-duty.mjs';
 export const OD_IMPORT_LIMIT = 500;
 const text = value => value === null || value === undefined ? '' : String(value).trim();
 const fold = value => text(value).toLowerCase().replace(/[^a-z0-9]/g, '');
+// Excel, Employee Master and Site Master use different labels for the same mines.
+// Keep the selected site's UUID as the security boundary; this key only resolves a
+// typed Excel label against that already-authorized site.
+export const odSiteKey = value => {
+  const key = text(value).toLowerCase().replace(/[()]/g, ' ').replace(/\b(?:ob|oc)\b/g, 'oc').replace(/\s+/g, ' ').trim();
+  if (/^dhoptala oc(?: 2nd)?$/.test(key) || fold(value) === 'wcldhoptala') return 'wcl-dhoptala';
+  if (/^(?:gauri|gouri) pauni oc(?: 2nd)?$/.test(key) || /^wclgauripauni?$/.test(fold(value)) || fold(value) === 'wclgauri') return 'wcl-gauri-pauni';
+  return fold(key);
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 
 /** A date as typed in the sheet: 2026-12-01, 01-12-2026, 01/12/2026, 01.12.2026 or 1 Dec 2026. '' when it is not a real date. */
@@ -67,7 +77,8 @@ export function readOdLine(line) {
 export function placeOdEmployee(wanted, people, sites) {
   let site = null;
   if (wanted.site) {
-    site = sites.find(s => fold(s.name) === fold(wanted.site) || fold(s.code) === fold(wanted.site));
+    const wantedSite = odSiteKey(wanted.site);
+    site = sites.find(s => odSiteKey(s.name) === wantedSite || odSiteKey(s.code) === wantedSite);
     if (!site) return {reason: `Site ${wanted.site} is not one of your sites`};
   }
   const number = employeeNumber(wanted.employeeCode);
@@ -136,7 +147,12 @@ const answer = item => item.reason
 export async function importOutDuty({pool, service, profile, scope, body}) {
   const lines = body?.lines;
   if (!Array.isArray(lines) || !lines.length || lines.length > OD_IMPORT_LIMIT) throw Object.assign(new Error(`Import 1–${OD_IMPORT_LIMIT} OD lines`), {status: 400});
-  const placed = await placeOdLines(pool, service, profile, scope, lines);
+  const selectedSite = text(body?.siteId);
+  if (!UUID.test(selectedSite)) throw Object.assign(new Error('Select Site / Office before importing OD requests'), {status: 400});
+  if (scope !== null && !scope.map(String).includes(selectedSite)) throw Object.assign(new Error('The selected site is outside your access'), {status: 403});
+  const allowed = (await pool.query("SELECT 1 FROM hr_records WHERE kind='sites' AND id::text=$1 AND status IN ('ACTIVE','APPROVED')", [selectedSite])).rowCount;
+  if (!allowed) throw Object.assign(new Error('The selected Site / Office is inactive or unavailable'), {status: 400});
+  const placed = await placeOdLines(pool, service, profile, [selectedSite], lines);
   if (body.apply !== true) return {lines: placed.map(answer)};
   const submitted = [], drafts = [], held = [];
   for (const item of placed) {

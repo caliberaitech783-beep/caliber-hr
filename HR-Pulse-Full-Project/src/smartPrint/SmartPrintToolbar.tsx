@@ -24,6 +24,8 @@ export type SmartPrintToolbarProps = {
   note?: string;
   /** The page's own Excel (a layout another screen imports); else the Smart Print Excel. */
   excel?: () => void|Promise<void>;
+  /** One more Excel in the Print/Export menu, e.g. Employee Master's every section when a tab shows one section. */
+  moreExcel?: {label: string; run: () => void|Promise<void>};
   disabled?: boolean;
   children?: ReactNode;
 };
@@ -49,7 +51,7 @@ function useMenu(open: boolean, close: ()=>void, trigger: React.RefObject<HTMLBu
   return position;
 }
 
-export default function SmartPrintToolbar({title,subtitle='',list,columns,read,count,note,excel,disabled,children}: SmartPrintToolbarProps) {
+export default function SmartPrintToolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel,disabled,children}: SmartPrintToolbarProps) {
   const [menu,setMenu]=useState<MenuName>('');
   const [sub,setSub]=useState<'data'|'report'|''>('');
   const [dialog,setDialog]=useState<SmartPrintFocus>();
@@ -70,9 +72,10 @@ export default function SmartPrintToolbar({title,subtitle='',list,columns,read,c
   const filterCount=current?activeFilters(current.filters).length+(current.search.trim()?1:0):0;
 
   const run=(action: ()=>void)=>{close();action();};
-  async function download(kind: 'pdf'|'excel') {
+  async function download(kind: 'pdf'|'excel'|'more') {
     close();setBusy(kind==='pdf'?'Preparing PDF…':'Preparing Excel…');setMessage(undefined);
     try{
+      if(kind==='more'&&moreExcel){await moreExcel.run();return;}
       if(kind==='excel'&&excel){await excel();return;}
       const source=await read();
       const settings=readCurrent(list,source.columns)||defaultSettings(source.columns);
@@ -116,6 +119,7 @@ export default function SmartPrintToolbar({title,subtitle='',list,columns,read,c
       {menu==='export'&&popover(<div className="sp-menu-popover" style={{...exportAt,width:214}} role="menu" aria-label={`${title} export options`}>
         <button type="button" role="menuitem" onClick={()=>void download('pdf')}><Download aria-hidden="true"/><span>Download as PDF</span></button>
         <button type="button" role="menuitem" onClick={()=>void download('excel')}><FileSpreadsheet aria-hidden="true"/><span>Download as Excel</span></button>
+        {moreExcel&&<button type="button" role="menuitem" onClick={()=>void download('more')}><FileSpreadsheet aria-hidden="true"/><span>{moreExcel.label}</span></button>}
         <button type="button" role="menuitem" onClick={()=>run(()=>setDialog('print'))}><Printer aria-hidden="true"/><span>Smart Print</span></button>
       </div>)}
     </div>

@@ -7,6 +7,7 @@ import {createApi} from './app.mjs';
 import './mis-site-move.test.mjs';
 // So is what Pulse-II reads of the DAT attendance (owner, 29 Nov 2026).
 import './mis-biometric-punches.test.mjs';
+import './working-now.test.mjs'; // Dashboard › Working now, with Pulse-II's logins: run here, the API deploy names its test files
 
 const KEY='k'.repeat(40);
 

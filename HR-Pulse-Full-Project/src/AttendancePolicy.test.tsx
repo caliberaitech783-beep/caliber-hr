@@ -11,7 +11,7 @@ const policy={...DEFAULT_POLICY,exemptRoles:[...DEFAULT_POLICY.exemptRoles]};
 it('groups the Attendance Management sub menus as approved',()=>{
  expect(ATTENDANCE_MENU.map(g=>[g.group,[...g.items]])).toEqual([
   ['Attendance fetch',['Trip card and logbook','Biometric Attendance']],
-  ['Attendance regularization',['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday']],
+  ['Attendance regularization',['Late come / early going','OD (on duty)','Miss punch','Gate pass','Weekly off and holiday']],
   ['Shift management',['Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance']],
   ['Settings',['HR policy · attendance']],
  ]);
@@ -102,12 +102,12 @@ it('opens OD and gate pass from the existing leave screens without the leave for
 });
 
 
-it('shows OD, Miss punch, Gate pass, Overtime and Weekly off and holiday as tabs',async()=>{
+it('shows OD, Miss punch, Gate pass and Weekly off and holiday as tabs (OT is not calculated for now: no Overtime tab)',async()=>{
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{const q=new URL(url,'https://x').searchParams;return Response.json(url.includes('register')?{...register,from:q.get('from'),to:q.get('to'),rows:[]}:url.includes('policy')?{policy,version:0,canEdit:false}:url.includes('records/')?{rows:[],total:0}:{});}));
  const onNavigate=vi.fn();
  render(<AttendanceManagement grant={'a'.repeat(43)} view="Miss punch" onNavigate={onNavigate}/>);
  const tabs=screen.getByRole('tablist',{name:'Attendance regularization'});
- expect(within(tabs).getAllByRole('tab').map(t=>t.textContent)).toEqual(['Late come / early going','OD','Miss punch','Gate pass','Overtime','Weekly off and holiday']);
+ expect(within(tabs).getAllByRole('tab').map(t=>t.textContent)).toEqual(['Late come / early going','OD','Miss punch','Gate pass','Weekly off and holiday']);
  expect(within(tabs).getByRole('tab',{name:'Miss punch'}).getAttribute('aria-selected')).toBe('true');
  fireEvent.click(within(tabs).getByRole('tab',{name:'OD'}));
  expect(onNavigate).toHaveBeenCalledWith('OD (on duty)');

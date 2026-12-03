@@ -64,7 +64,7 @@ type Preview={employee:{name:string;companyId:string;siteId:string;department:st
 function usePreview(grant:string,kind:string,employeeId:string,setData:(f:(d:Data)=>Data)=>void,autofill:boolean){
   const[preview,setPreview]=useState<Preview|null>(null),[failure,setFailure]=useState('');
   useEffect(()=>{
-    setFailure('');if(!employeeId){setPreview(null);return;}
+    setFailure('');if(!employeeId||!autofill){setPreview(null);return;}
     let live=true;
     api<Preview>(grant,`request-preview?kind=${kind}&employeeId=${encodeURIComponent(employeeId)}`).then(p=>{
       if(!live||!p?.employee)return;setPreview(p);
@@ -96,7 +96,7 @@ export default function RequestFormSections({grant,kind,fields,data,setData,rend
       {i===0&&writable&&data.employeeId&&(failure||preview?.missing?.length)?<p className="rfs-note" role="status">{failure?`Employee details could not be filled in: ${failure}`:`This employee has no ${preview?.missing?.join(' or ')} saved in Employee Master, so ${preview?.missing?.length===1?'it stays':'they stay'} blank. Choose ${preview?.missing?.length===1?'it':'them'} here, or update the employee record.`}</p>:null}
       {g.fields.length>0&&<div className="record-form">{g.fields.map(f=><div key={f.key} className={'rfs-field'+(missing.has(f.key)?' rfs-missing':'')}>{render(f)}{missing.has(f.key)&&<small className="rfs-error">Fill this field</small>}</div>)}</div>}
       {g.fields.some(f=>problemKeys.includes(f.key))&&dates&&<p className="rfs-error" role="alert">{dates}</p>}
-      {i===last&&<div className="request-route"><span>{kind==='gatePasses'?'This pass will go to:':kind==='employeeTransfers'?'This transfer will go to:':'This request will go to:'}</span>{preview?.route?<ol>{preview.route.map((s,j)=><li key={j}>{s}</li>)}</ol>:<em>{data.employeeId?(preview?.routeNote||'Checking the approval route…'):'Choose the employee to see the approval route.'}</em>}</div>}
+      {i===last&&writable&&<div className="request-route"><span>{kind==='gatePasses'?'This pass will go to:':kind==='employeeTransfers'?'This transfer will go to:':'This request will go to:'}</span>{preview?.route?<ol>{preview.route.map((s,j)=><li key={j}>{s}</li>)}</ol>:<em>{data.employeeId?(preview?.routeNote||'Checking the approval route…'):'Choose the employee to see the approval route.'}</em>}</div>}
     </section>)}
     {missing.size>0&&<p className="rfs-error rfs-summary" role="alert">Fill the {missing.size===1?'field':missing.size+' fields'} marked in red.</p>}
   </div>;

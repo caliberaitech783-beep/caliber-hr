@@ -48,19 +48,20 @@ describe('Import OD requests',()=>{
     sheet.mockResolvedValue(read);
     api.mockResolvedValueOnce({lines:placed}).mockResolvedValueOnce({submitted:1,codes:['OD5/2026'],drafts:[],held:[]});
     const notice=vi.fn(),done=vi.fn();
-    render(<OdImport grant="g" notice={notice} done={done}/>);
+    render(<OdImport grant="g" notice={notice} done={done} siteId="s1" siteName="Majri OC"/>);
+    expect(screen.getByRole('heading',{name:'Bulk import OD requests · Majri OC'})).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:/Download template/}));
     expect(downloadExcel).toHaveBeenCalledWith('od-requests-template.xlsx',OD_TEMPLATE_HEADINGS,[]);
     fireEvent.change(screen.getByLabelText('Choose OD Excel'),{target:{files:[new File(['x'],'od.xlsx')]}});
     const dialog=await screen.findByRole('dialog',{name:'Import with filter: OD requests'});
-    expect(api).toHaveBeenCalledWith('g','od-import','POST',{lines:read},60000);
+    expect(api).toHaveBeenCalledWith('g','od-import','POST',{siteId:'s1',lines:read},60000);
     expect(within(dialog).getByText(/1 line cannot be imported/)).toBeTruthy();
     expect(within(dialog).getByText(/is not in Employee Master/)).toBeTruthy();
     expect(within(dialog).getByText('Ramesh Yadav')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('checkbox',{name:/Import 4 CMLL0500/}));
     fireEvent.click(within(dialog).getByRole('button',{name:'Import 1 OD request'}));
     await waitFor(()=>expect(done).toHaveBeenCalled());
-    expect(api).toHaveBeenLastCalledWith('g','od-import','POST',{apply:true,lines:[read[0]]},300000);
+    expect(api).toHaveBeenLastCalledWith('g','od-import','POST',{apply:true,siteId:'s1',lines:[read[0]]},300000);
     expect(notice).toHaveBeenCalledWith('1 OD request submitted for approval; 1 left out by the filters');
   });
 
@@ -68,7 +69,7 @@ describe('Import OD requests',()=>{
     const {default:OdImport}=await import('./OdImport');
     sheet.mockResolvedValue([read[1]]);
     api.mockResolvedValueOnce({lines:[placed[1]]});
-    render(<OdImport grant="g" notice={()=>{}} done={()=>{}}/>);
+    render(<OdImport grant="g" notice={()=>{}} done={()=>{}} siteId="s1" siteName="Majri OC"/>);
     fireEvent.change(screen.getByLabelText('Choose OD Excel'),{target:{files:[new File(['x'],'od.xlsx')]}});
     expect((await screen.findByRole('alert')).textContent).toMatch(/None of the 1 lines can be imported: Employee ID 999/);
     expect(screen.queryByRole('dialog')).toBeNull();

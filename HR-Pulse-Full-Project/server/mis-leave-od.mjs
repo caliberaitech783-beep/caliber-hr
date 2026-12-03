@@ -68,15 +68,24 @@ const GATE_SQL=`SELECT r.id::text AS id,${CODE_SQL} AS employee_code,hr_employee
  WHERE r.kind='gatePasses' AND r.status='APPROVED' AND r.data->>'passDate' BETWEEN $1 AND $2
  ORDER BY 4,2`;
 
-// HR Holiday Master is the source of public holidays for Pulse-II's Driver / Operator roster. The stored siteId is
-// normally the site's UUID; older imported masters may contain the site code or name, so send the resolved name when
-// possible and retain the stored value as a fallback.
-const HOLIDAYS_SQL=`SELECT h.id::text AS id,h.name,h.data->>'date' AS date,h.data->>'holidayType' AS holiday_type,
-  coalesce(nullif(s.name,''),nullif(h.data->>'siteId',''),'All sites') AS site
- FROM hr_records h
- LEFT JOIN hr_records s ON s.kind='sites' AND (s.id::text=h.data->>'siteId' OR lower(s.code)=lower(h.data->>'siteId') OR lower(s.name)=lower(h.data->>'siteId'))
- WHERE h.kind='holidays' AND h.status IN ('ACTIVE','APPROVED') AND lower(trim(coalesce(h.data->>'holidayType','')))='paid (ph)' AND h.data->>'date' BETWEEN $1 AND $2
- ORDER BY 3,2`;
+// Owner, 3 Dec 2026: Final Attendance Roster receives only these Holiday Master Paid (PH) exceptions. The saved
+// legacy records use the WCL holiday group, so each date is deliberately assigned to the requested roster sites
+// instead of being treated as a holiday for every WCL location.
+const PH_TARGETS=new Map([
+ ['2026-11-08',['Majri OC']],
+ ['2026-11-09',['Gauri Pauni OB 2nd','Sasti OB','Dhoptala OB 2nd']],
+]);
+const TARGETED_PH_SQL=`WITH targets(day,site) AS (VALUES
+  ('2026-11-08','Majri OC'),
+  ('2026-11-09','Gauri Pauni OB 2nd'),('2026-11-09','Sasti OB'),('2026-11-09','Dhoptala OB 2nd')
+ )
+ SELECT concat(h.id::text,'|',t.site) AS id,h.name,t.day AS date,h.data->>'holidayType' AS holiday_type,t.site
+ FROM targets t
+ JOIN LATERAL (SELECT h.id,h.name,h.data,h.updated_at FROM hr_records h
+   WHERE h.kind='holidays' AND h.status IN ('ACTIVE','APPROVED') AND h.data->>'date'=t.day
+     AND lower(trim(coalesce(h.data->>'holidayType','')))='paid (ph)'
+   ORDER BY h.updated_at DESC LIMIT 1) h ON true
+ WHERE t.day BETWEEN $1 AND $2 ORDER BY t.day,t.site`;
 
 // Approved C-offs (comp-off.mjs, owner 2 Dec 2026): sent as paid leave of type C-Off, paid as working, so Pulse-II pays the day.
 const COMP_OFF_SQL=`SELECT c.id::text AS id,c.employee_code,c.employee_number AS number,to_char(c.off_day,'YYYY-MM-DD') AS from_date,to_char(c.off_day,'YYYY-MM-DD') AS to_date,
@@ -116,7 +125,8 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[]){
   gatePasses.push({id:text(row.id),employeeCode:text(row.employee_code),number:text(row.number),date:text(row.date),type:text(row.pass_type).slice(0,40),
    out:times.out,back:times.back,minutes:times.minutes,actual:times.actual,cut:cutsPay(row.pass_type),site:text(row.site)});
  }
- const holidays=holidayRows.filter(row=>text(row.holiday_type).toLowerCase()==='paid (ph)'&&validDay(row.date)&&text(row.site)).map(row=>({id:text(row.id),date:text(row.date),name:text(row.name).slice(0,120),site:text(row.site)}));
+ const holidays=holidayRows.filter(row=>text(row.holiday_type).toLowerCase()==='paid (ph)'&&PH_TARGETS.get(text(row.date))?.includes(text(row.site)))
+  .map(row=>({id:text(row.id),date:text(row.date),name:text(row.name).slice(0,120),site:text(row.site)}));
  return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,leftOut};
 }
 
@@ -126,7 +136,7 @@ export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query);
-   const [leaves,ods,gates,holidays,{policy},compOffs]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(HOLIDAYS_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to)]);
+   const [leaves,ods,gates,holidays,{policy},compOffs]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to)]);
    return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows),
     gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
   },

@@ -5,6 +5,7 @@ import {createEmployeeMasterRegister,reportBankDetails} from './employee-master-
 import './employee-number.test.mjs';
 import './employee-master-remove.test.mjs';
 import './employee-master-update.test.mjs';
+import './employee-status-correction.test.mjs';
 import {applyMajriNonHpcSalaryMigration,MAJRI_NON_HPC_EMPLOYEE_NUMBERS,MAJRI_NON_HPC_MIGRATION} from './majri-non-hpc-migration.mjs';
 
 const menus = ['Master Configuration','Employee Master'];

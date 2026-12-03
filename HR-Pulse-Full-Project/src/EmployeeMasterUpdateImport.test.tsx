@@ -67,3 +67,39 @@ it('previews the changes field by field, lets lines be left out, and applies exa
   expect(posts[2].rows).toEqual(posts[1].rows);
   expect(await screen.findByText(/Employee Master updated: 1 employee changed, 0 new employees added, 0 already the same\./)).toBeInTheDocument();
 },20000);
+
+// Owner, 3 Dec 2026: "specific import button for specific salary details".
+it('shows Import Salary Details on the Salary Details tab only, and sends only the salary columns',async()=>{
+  const posts:{apply:boolean;section?:string;rows:{employeeId:string;values:Record<string,string>}[]}[] = [];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (url.endsWith('/employee-master-update')) {
+      const input = JSON.parse(String(options?.body));
+      posts.push(input);
+      return Response.json({...answer(input.apply,input.rows.length),notInFile:0,notInFileList:[],ignored:0,ignoredList:[],
+        updatedList:[{employeeId:'CMLL17239',name:'AAKASH DWIVEDI',site:'Majri OB',sheet:'Salary Details',row:2,changes:[{field:'monthlyGrossSalary',label:'Monthly Gross Salary',from:'18000',to:'18500'}]}]});
+    }
+    return Response.json({rows:[],total:0,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:true});
+  }));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByLabelText('Update Employee Master from Excel');
+  expect(screen.queryByLabelText('Import Salary Details from Excel')).toBeNull();
+  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Salary Details/}));
+  const workbook = utils.book_new();
+  utils.book_append_sheet(workbook,utils.aoa_to_sheet([
+    ['SERIAL NO','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY','DESIGNATION'],
+    [1,'CMLL17239','AAKASH DWIVEDI','Majri OB','Camp','','NON-HPC','','18500','','TYRE HELPER'],
+  ]),'Salary Details');
+  const bytes = write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer;
+  const file = new File([bytes],'hr-employee-master-salary-details.xlsx');
+  Object.defineProperty(file,'arrayBuffer',{value:async()=>bytes});
+  fireEvent.change(screen.getByLabelText('Import Salary Details from Excel'),{target:{files:[file]}});
+  const dialog = await screen.findByRole('dialog',{name:'Import Salary Details from Excel'},{timeout:10000});
+  expect(posts[0]).toMatchObject({apply:false,section:'salary',siteCode:'WCL-MAJRI'});
+  expect(posts[0].rows[0].values).toEqual({name:'AAKASH DWIVEDI',salaryScheme:'NON-HPC',skill:'',monthlyGrossSalary:'18500',fixedSalary:'',accommodation:'Camp',messPlan:''});
+  expect(dialog).toHaveTextContent('Monthly Gross Salary: 18000 → 18500');
+  expect(dialog).toHaveTextContent('Not used: SERIAL NO, DESIGNATION.');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Apply 1 update'}));
+  await waitFor(()=>expect(posts).toHaveLength(2));
+  expect(posts[1]).toMatchObject({apply:true,section:'salary'});
+  expect(await screen.findByText(/Salary Details updated: 1 employee changed/)).toBeInTheDocument();
+},20000);

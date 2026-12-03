@@ -18,21 +18,25 @@ import Rectification from './Rectification';
 import {LeaveRequests} from './LeaveMaster';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {OT_PAID} from './otSwitch';
 import './attendance.css';
 
 /* Attendance Management main menu: three groups of sub menus plus the policy
    settings. Each item opens the existing screen where one exists. */
-export const ATTENDANCE_MENU=[
+const ALL_ATTENDANCE_MENU=[
  {group:'Attendance fetch',items:['Trip card and logbook','Biometric Attendance']},
  {group:'Attendance regularization',items:['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday']},
  {group:'Shift management',items:['Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance']},
  {group:'Settings',items:['HR policy · attendance']},
 ] as const;
-export type AttendanceView=typeof ATTENDANCE_MENU[number]['items'][number];
+/* OT is not calculated for now (owner, 2 Dec 2026, src/otSwitch.ts): no Overtime tab. */
+const shown=(view:string)=>OT_PAID||view!=='Overtime';
+export const ATTENDANCE_MENU=ALL_ATTENDANCE_MENU.map(g=>({...g,items:g.items.filter(shown)}));
+export type AttendanceView=typeof ALL_ATTENDANCE_MENU[number]['items'][number];
 /** The regularization screens are tabs on one page (owner, 28 Nov 2026). OD, Miss punch, Gate pass, Overtime and
     Weekly off and holiday are not in the sidebar; they open from the tab row of Late come / early going. */
-export const REGULARIZATION_TABS=['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'] as const;
-const TAB_ONLY:readonly string[]=REGULARIZATION_TABS.slice(1);
+export const REGULARIZATION_TABS=(['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'] as const).filter(shown);
+const TAB_ONLY:readonly string[]=[...REGULARIZATION_TABS.slice(1),'Overtime'];
 const TAB_LABEL:Record<string,string>={'OD (on duty)':'OD'};
 export const attendanceViews:string[]=ATTENDANCE_MENU.flatMap(g=>[...g.items]);
 /** The sub menus listed in the sidebar. */
@@ -104,7 +108,7 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
   {current==='OD (on duty)'&&<LeaveRequests grant={grant} focus="od" odModule={config.outDutyRequests} actor={actor} canApprove={canApprove} notice={notice}/>}
   {current==='Miss punch'&&<AttendanceRegister grant={grant} mode="miss"/>}
   {current==='Gate pass'&&<><LeaveRequests grant={grant} focus="gate" gateModule={config.gatePasses} actor={actor} canApprove={canApprove} notice={notice}/><AttendanceRegister grant={grant} mode="gate"/></>}
-  {current==='Overtime'&&<MisAttendance grant={grant} overtimeOnly policy={policy}/>}
+  {current==='Overtime'&&(OT_PAID?<MisAttendance grant={grant} overtimeOnly policy={policy}/>:<p className="help-text">OT is not calculated for now.</p>)}
   {current==='Weekly off and holiday'&&<><p className="help-text">Weekly off: offices take Sunday off; sites run all 7 days on shift rotation. Holidays come from the holiday list of each site below and show as H in the attendance register.</p><HRCalendar grant={grant} config={config}/></>}
   {current==='Shift roster'&&<>
    {shiftModule&&<div className="module-tabs" aria-label="Shift views">

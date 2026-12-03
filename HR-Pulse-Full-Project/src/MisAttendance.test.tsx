@@ -39,7 +39,7 @@ it('counts a duty once across multiple cards, keeps zero-trip duty, and awards O
   expect(rows.find(row => row.shift === 'S3')?.otHours).toBe(0);
 });
 
-it('picks up a newly closed MIS batch and calculates overtime on the next automatic sync', async () => {
+it('picks up a newly closed MIS batch on the next automatic sync (OT is not calculated for now: no OT column)', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
   const fetchMis = vi.fn()
@@ -53,7 +53,8 @@ it('picks up a newly closed MIS batch and calculates overtime on the next automa
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
   expect(fetchMis).toHaveBeenCalledTimes(2);
   expect(within(morningDuty).getByText('Present')).toBeTruthy();
-  expect(within(morningDuty).getAllByText('8 h')).toHaveLength(2);
+  expect(within(morningDuty).getAllByText('8 h')).toHaveLength(1);
+  expect(screen.queryByRole('columnheader', {name: /^OT/})).toBeNull();
 });
 
 it('filters a date range and loads site options even when a site has no duty in that range', async () => {

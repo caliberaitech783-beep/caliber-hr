@@ -397,6 +397,19 @@ test('a locked single punch or absent day goes as A with who locked it, and its 
  assert.deepEqual(pulseReads(answer).map(d=>[d.caliberCode,d.date,d.inTime,d.outTime]),[['17817','2026-11-04','08:00','20:00'],['2050','2026-11-03','','19:00']]);
 });
 
+// Owner, 3 Dec 2026 (Majri OC, 13247): a day locked A that has a duty sends that duty's In and Out on its A, so that
+// Pulse-II's Final Attendance Roster can count an OB staff member who worked more than 1 hour; its punches stay unsent.
+test('a locked A with a duty carries the duty In and Out, a locked MP does not',async()=>{
+ const lock=(id,date,status)=>({site_id:SASTI.id,person_key:id,day:date,status,manual_mark:'',locked_by:'anoop'});
+ const pool=fakePool({punches:[
+   punch(SASTI,'17817','2026-11-02 09:00:00','0'),punch(SASTI,'17817','2026-11-02 11:30:00','1'),
+   punch(SASTI,'17817','2026-11-03 08:10:00','0')],
+  locked:[lock('17817','2026-11-02','A'),lock('17817','2026-11-03','MP')]});
+ const answer=await ask(pool,'2026-11-02','2026-11-03');
+ assert.deepEqual(answer.punches,[]);
+ assert.deepEqual(answer.corrections.map(c=>c.slice(1,6)),[['2026-11-02','CMLL17817','A','09:00','11:30'],['2026-11-03','CMLL17817','A','','']]);
+});
+
 test('a site with no DAT machine, or a database without the two lists, still answers',async()=>{
  const none=await ask(fakePool({machines:[]}),'2026-11-03','2026-11-03');
  assert.deepEqual([none.sites,none.punches,none.corrections,none.leftOut],[[],[],[],[]]);

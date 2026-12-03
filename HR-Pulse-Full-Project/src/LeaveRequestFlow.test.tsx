@@ -5,6 +5,7 @@ import LeaveRequestBotLinks from './LeaveRequestBotLinks';
 afterEach(()=>{vi.unstubAllGlobals();cleanup();});
 
 it('offers single and bulk deletion for leave drafts and confirms the server selection',async()=>{
+ const siteId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
  const draft={id:'11111111-1111-4111-8111-111111111111',version:1};
  const rows=[
   {...draft,code:'LR-1',name:'Draft leave',status:'DRAFT',data:{}},
@@ -14,34 +15,77 @@ it('offers single and bulk deletion for leave drafts and confirms the server sel
  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
   if(url.endsWith('/preview'))return Response.json({records:[draft]});
   if(url.endsWith('/confirm')){deletes.push(JSON.parse(String(init?.body)));return Response.json({deleted:1});}
-  return Response.json(url.endsWith('/lookups')?[]:{rows,total:2,page:1,pageSize:50});
+  return Response.json(url.endsWith('/lookups')?[{id:siteId,kind:'sites',code:'WCL-SASTI',name:'Sasti OC'}]:{rows,total:2,page:1,pageSize:50});
  });
- render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} notice={()=>{}}/>);
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
  expect(await screen.findAllByRole('button',{name:/^Delete$/})).toHaveLength(1);
- fireEvent.click(screen.getByRole('button',{name:'Delete all drafts'}));
- expect(await screen.findByText('all draft leave requests')).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Site / Office'),{target:{value:siteId}});
+ const deleteDrafts=screen.getByRole('button',{name:'Delete all drafts'}) as HTMLButtonElement;
+ await waitFor(()=>expect(deleteDrafts.disabled).toBe(false));
+ fireEvent.click(deleteDrafts);
+ expect(await screen.findByText('all draft leave requests at Sasti OC')).toBeTruthy();
  expect((screen.getByRole('button',{name:'Delete permanently'}) as HTMLButtonElement).disabled).toBe(true);
  fireEvent.change(screen.getByLabelText('Type DELETE to confirm'),{target:{value:'DELETE'}});
  fireEvent.click(screen.getByRole('button',{name:'Delete permanently'}));
- await waitFor(()=>expect(deletes).toEqual([{records:[draft]}]));
+ await waitFor(()=>expect(deletes).toEqual([{records:[draft],siteId}]));
 });
 
 it('offers a separate all-leave purge with a stronger confirmation phrase',async()=>{
+ const siteId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
  const approved={id:'22222222-2222-4222-8222-222222222222',version:2};
  const calls:{url:string;body:unknown}[]=[];
  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
   if(url.endsWith('/all-preview'))return Response.json({records:[approved]});
   if(url.endsWith('/all-confirm')){calls.push({url,body:JSON.parse(String(init?.body))});return Response.json({deleted:1});}
-  return Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50});
+  return Response.json(url.endsWith('/lookups')?[{id:siteId,kind:'sites',code:'WCL-SASTI',name:'Sasti OC'}]:{rows:[],total:0,page:1,pageSize:50});
  });
- render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} notice={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'Delete all leave records'}));
- expect(await screen.findByText('all leave records in your site access')).toBeTruthy();
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
+ fireEvent.change(await screen.findByLabelText('Site / Office'),{target:{value:siteId}});
+ const deleteAll=await screen.findByRole('button',{name:'Delete all leave records'}) as HTMLButtonElement;
+ await waitFor(()=>expect(deleteAll.disabled).toBe(false));
+ fireEvent.click(deleteAll);
+ expect(await screen.findByText('all leave records at Sasti OC')).toBeTruthy();
  const confirm=screen.getByRole('button',{name:'Delete permanently'}) as HTMLButtonElement;
  expect(confirm.disabled).toBe(true);
  fireEvent.change(screen.getByLabelText('Type DELETE ALL LEAVE RECORDS to confirm'),{target:{value:'DELETE ALL LEAVE RECORDS'}});
  fireEvent.click(confirm);
- await waitFor(()=>expect(calls).toEqual([{url:expect.stringContaining('/all-confirm'),body:{records:[approved],confirmation:'DELETE ALL LEAVE RECORDS'}}]));
+ await waitFor(()=>expect(calls).toEqual([{url:expect.stringContaining('/all-confirm'),body:{records:[approved],siteId,confirmation:'DELETE ALL LEAVE RECORDS'}}]));
+});
+
+it('deletes all accessible drafts when Site / Office is All, including unresolved import drafts',async()=>{
+ const imported={id:'33333333-3333-4333-8333-333333333333',version:1};const calls:unknown[]=[];
+ vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+  if(url.endsWith('/preview'))return Response.json({records:[imported]});
+  if(url.endsWith('/confirm')){calls.push(JSON.parse(String(init?.body)));return Response.json({deleted:1});}
+  return Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50});
+ });
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Delete all drafts'}));
+ expect(await screen.findByText('all draft leave requests across your accessible sites')).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Type DELETE to confirm'),{target:{value:'DELETE'}});
+ fireEvent.click(screen.getByRole('button',{name:'Delete permanently'}));
+ await waitFor(()=>expect(calls).toEqual([{records:[imported]}]));
+});
+
+it('uses only the locked approved importer for leave Excel files at every site',async()=>{
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50}));
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Import Excel'}));
+ expect(await screen.findByRole('heading',{name:'Import locked approved leave — all sites'})).toBeTruthy();
+ expect(screen.queryByRole('heading',{name:'Bulk import'})).toBeNull();
+ expect(screen.getByText(/Missing optional fields are left blank and are never requested after import/)).toBeTruthy();
+});
+
+it('shows a locked imported leave using only the fields supplied by Excel',async()=>{
+ const row={id:'33333333-3333-4333-8333-333333333333',version:1,code:'LR-LOCKED',name:'Approved leave (Excel import)',status:'APPROVED',updated_at:'2026-12-03T00:00:00Z',data:{lockedImport:'Yes',employeeId:'employee-1',importedExcelFields:{'Employee ID':'CMPL1203','Extra column':'kept'}}};
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/lookups')?[]:{rows:[row],total:1,page:1,pageSize:50}));
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[{key:'name',label:'Reason',type:'text',required:true}],canWrite:true}} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'View'}));
+ expect(await screen.findByText('Imported Excel fields (locked)')).toBeTruthy();
+ expect(screen.getByLabelText('Extra column')).toHaveValue('kept');
+ expect(screen.queryByLabelText('Reason')).toBeNull();
+ expect(screen.queryByText('This request will go to:')).toBeNull();
+ expect(screen.queryByRole('button',{name:'Submit for approval'})).toBeNull();
 });
 
 /* Owner, 20 Nov 2026: Employee → HOD → Directors (OTP) → Regional HR (final). */
@@ -108,4 +152,21 @@ it('Approval Master › Leave Request bot sends join links to everyone not yet j
  fireEvent.click(screen.getByRole('button',{name:'Yes, send'}));
  expect(await screen.findByLabelText('Join link for new.user')).toBeTruthy();
  expect(posts).toEqual([{}]);
+});
+
+it('clears the leave cards of the previous choice when the chosen site cannot be loaded',async()=>{
+ const {setApiRetryPause}=await import('./api');setApiRetryPause(async()=>{});
+ const siteId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const rows=[{id:'11111111-1111-4111-8111-111111111111',version:1,code:'LR-1',name:'LR-1',status:'APPROVED',data:{employeeName:'Parag earlier leave'}}];
+ vi.stubGlobal('fetch',async(url:string)=>{
+  if(url.endsWith('/lookups'))return Response.json([{id:siteId,kind:'sites',code:'JAYANT',name:'Jayant OB'}]);
+  if(url.includes('siteId='+siteId))return Response.json({error:'Unable to complete the request. Try again.'},{status:500});
+  return Response.json({rows,total:1,page:1,pageSize:50});
+ });
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
+ expect(await screen.findByText(/Parag earlier leave/)).toBeTruthy();
+ await screen.findByRole('option',{name:'Jayant OB'});
+ fireEvent.change(screen.getByLabelText('Site / Office'),{target:{value:siteId}});
+ expect(await screen.findByText('Unable to complete the request. Try again.')).toBeTruthy();
+ expect(screen.queryByText(/Parag earlier leave/)).toBeNull();
 });

@@ -430,3 +430,32 @@ html:has(:is(.asset-workspace, .master-configuration)) { scrollbar-gutter: stabl
 .attendance-module h1{margin:0;font-size:1.35rem}
 .attendance-module iframe{flex:1;width:100%;min-height:calc(100vh - 160px);border:1px solid #e5e7eb;border-radius:12px;background:#fff}
 :where(.employee-report, :is(.leave-management, .transfer-management, .asset-workspace, .master-configuration) .data-card, .master-configuration .shift-card) > .table-scroll > table th, :where(.employee-report, :is(.leave-management, .transfer-management, .asset-workspace, .master-configuration) .data-card, .master-configuration .shift-card) > .table-scroll > table th :is(button, span, svg){color:#fff!important}:where(.employee-report, :is(.leave-management, .transfer-management, .asset-workspace, .master-configuration) .data-card, .master-configuration .shift-card) > .table-scroll > table th svg{stroke:currentColor}
+/* The Payroll Dashboard on the Dashboard (owner, 3 Dec 2026: "make this double size big and bold"): twice the size of
+   a view button (12px / 10px 14px / 14px icon become 24px / 20px 28px / 28px), heavy letters, and filled when it is
+   the view on screen. The other views sit level with its middle. */
+.module-tabs:has(> button.dashboard-payroll-link){align-items:center}
+.module-tabs button.dashboard-payroll-link{display:inline-flex;align-items:center;gap:12px;max-width:100%;border:2px solid #522e90;border-radius:12px;padding:20px 28px;color:#522e90;font-size:24px;font-weight:800;line-height:1.1}
+.module-tabs button.dashboard-payroll-link svg{flex:none;width:28px;height:28px;stroke-width:2.5}
+.module-tabs button.dashboard-payroll-link:hover{background:#f3edf9}
+.module-tabs button.dashboard-payroll-link.selected{background:#522e90;color:#fff}
+@media (max-width:480px){.module-tabs button.dashboard-payroll-link{padding:16px 18px;font-size:20px}}
+/* Working now, the line under the Dashboard's views (owner, 3 Dec 2026: "also show how many users are working on which
+   site"): the total, then one button a site with its count; the names open under it. */
+.working-now{margin:-6px 0 18px;padding:12px 16px;border:1px solid #e4ddea;border-radius:12px;background:#fff}
+.working-now-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.working-now-title{display:inline-flex;align-items:center;gap:6px;color:#522e90;font-size:14px;font-weight:800}
+.working-now-title svg{width:18px;height:18px}
+.working-now-total{margin-right:6px;color:#3b2069;font-size:13px}
+.working-now-total strong{font-size:18px}
+.working-now button.working-now-site{display:inline-flex;align-items:center;gap:8px;border:1px solid #cdbfe0;border-radius:999px;background:#f7f3fb;padding:6px 8px 6px 12px;color:#3b2069;font-size:13px;font-weight:600;cursor:pointer}
+.working-now button.working-now-site strong{min-width:24px;border-radius:999px;background:#522e90;padding:2px 7px;color:#fff;font-size:13px;text-align:center}
+.working-now button.working-now-site.other{border-style:dashed;background:#fff}
+.working-now button.working-now-site:hover,.working-now button.working-now-site.selected{border-color:#522e90;background:#ede4f7}
+.working-now-about,.working-now-note{margin:8px 0 0;color:#687385;font-size:12px;line-height:1.4}
+.working-now-note{margin:-6px 0 18px}
+.working-now-list{margin-top:10px}
+.working-now-list table{width:100%;border-collapse:collapse;font-size:13px}
+.working-now-list th{background:#f3edf9;color:#3b2069;text-align:left}
+.working-now-list th,.working-now-list td{border:1px solid #e4ddea;padding:6px 10px}
+/* The Payroll Dashboard under the taller row of views and the Working now line: the frame keeps to the window. */
+.working-now + .pulse-ii-frame-card .pulse-ii-frame{height:calc(100vh - 330px)}

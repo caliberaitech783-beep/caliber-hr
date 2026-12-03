@@ -2,6 +2,11 @@
 .rectification .rect-upload{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:220px;min-height:38px;border:1px dashed #127c78;border-radius:8px;background:#eef4f3;color:#127c78;font-weight:700;cursor:pointer}
 .rectification .rect-upload:disabled{opacity:.55;cursor:not-allowed}
 .rectification .rect-upload svg,.rectification .rect-lock svg,.rect-locked svg{width:15px;height:15px}
+/* Wrong-file recovery: keep the uploaded-file summary and its delete action together. */
+.rect-manual-file{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.rect-manual-file .roster-saved{flex:1;margin:0}
+.rect-delete-manual{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;font-weight:700;white-space:nowrap}
+.rect-delete-manual svg{width:15px;height:15px}.rect-delete-manual:disabled{opacity:.55;cursor:not-allowed}
 .rect-table .rect-centre{text-align:center}
 .rect-table td:nth-child(-n+1),.rect-table td:nth-child(4){white-space:nowrap}
 .rect-table tr.rect-row-editable td{background:#fdf3e0}
@@ -60,3 +65,9 @@
 .rect-otp-ready{background:#e3f3e8;color:#2a8a4f}
 .rect-otp-unset{background:#fdf3e0;color:#c97a12}
 .rect-otp-master button svg{width:14px;height:14px}
+
+/* Final Report › Calendar check (3 Dec 2026). */
+.rect-calendar-check{margin-top:16px;border:1px solid var(--line,#e5e0ee);border-radius:10px;padding:10px 14px}
+.rect-calendar-check summary{cursor:pointer;font-weight:600}
+.rect-check-result{display:grid;gap:8px;margin-top:8px}
+.rect-check-result p{margin:0}

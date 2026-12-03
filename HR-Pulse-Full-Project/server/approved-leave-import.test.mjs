@@ -19,6 +19,7 @@ test('a line that cannot be read gives its reason; the sheet day count must matc
   assert.match(reason({days: '9'}), /Approved days 9 is not the 10 days/);
   assert.match(reason({toDate: '2027-03-01', days: ''}), /up to 92 days/);
   assert.equal(readLeaveLine(line({toDate: '', days: '1'})).wanted.toDate, '2026-11-02');
+  assert.deepEqual(readLeaveLine(line({leaveType: 'PL', fields: {'Employee ID': 'CMPL1203', Extra: 'kept'}})).wanted.excelFields, {'Employee ID': 'CMPL1203', Extra: 'kept'});
 });
 
 function setup({existing = []} = {}) {
@@ -65,7 +66,7 @@ test('check places Employee Master lines and joined employees and lists the rest
 test('apply saves each line as APPROVED leave paid as working, by the record id, with an audit line', async () => {
   const {db, service, transaction, inserts, audits, locks} = setup();
   const result = await importApprovedLeave({pool: db, transaction, service, profile, scope: null,
-    body: {apply: true, fileName: 'Leave Details Majri OB Nov-26.xlsx', lines: [line(), line({line: 3, employeeId: '500', employeeName: '', days: ''})]}});
+    body: {apply: true, fileName: 'Leave Details Majri OB Nov-26.xlsx', lines: [line({company:'CMLL',leaveType:'PL',period:'Nov 2026',halfDay:'No',chargeHandedOverTo:'A Kumar',fields:{'Employee ID':'CMPL1203','Leave type':'PL',Extra:'kept'}}), line({line: 3, employeeId: '500', employeeName: '', days: ''})]}});
   assert.equal(result.imported, 2);
   assert.deepEqual(locks, ['hr-approved-leave-import']);
   assert.ok(inserts.every(i => i.sql.includes("'APPROVED'")), 'saved approved');
@@ -73,6 +74,12 @@ test('apply saves each line as APPROVED leave paid as working, by the record id,
   assert.equal(first.employeeId, REG);
   assert.equal(first.empCode, 'CMPL1203');
   assert.equal(first.paidAsWorking, 'Yes');
+  assert.equal(first.lockedImport, 'Yes');
+  assert.equal(first.chargeHandedOverTo, 'A Kumar');
+  assert.equal(first.importedCompany, 'CMLL');
+  assert.equal(first.importedLeaveType, 'PL');
+  assert.equal(first.importedPeriod, 'Nov 2026');
+  assert.deepEqual(first.importedExcelFields, {'Employee ID':'CMPL1203','Leave type':'PL',Extra:'kept'});
   assert.equal(first.days, 10);
   assert.equal(first.importedFrom, 'Leave Details Majri OB Nov-26.xlsx');
   assert.equal(first.importedBy, 'sitehr');
