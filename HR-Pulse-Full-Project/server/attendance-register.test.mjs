@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRegister, gatePassMinutes, readPolicy, savePolicy, pairByKey, usualInHours, attendanceOds} from './attendance-register.mjs';
+import {buildRegister, gatePassMinutes, readPolicy, savePolicy, pairByKey, usualInHours, attendanceOds, OD_EMPLOYEE_NUMBER_SQL} from './attendance-register.mjs';
 import {createAttendance} from './attendance.mjs';
 import {DEFAULT_POLICY, validatePolicy, workingHoursStatus, standardHours, workingHoursRuleSite, isDriverOrOperator} from './attendance-policy.mjs';
 
@@ -15,6 +15,9 @@ test('approved OD follows one normalized employee number across CMPL, CMLL and p
     [{employeeId: 'joined', from: '2026-11-01', to: '2026-11-30', vtc: false}]);
   assert.deepEqual(attendanceOds([row], [{id: 'a', code: 'CMLL19648'}, {id: 'b', code: '19648'}]), [], 'ambiguous duplicates are never guessed');
   assert.equal(attendanceOds([{...row, employee_id: 'a'}], [{id: 'a', code: 'CMLL19648'}, {id: 'b', code: '19648'}])[0].employeeId, 'a', 'exact record id wins');
+  assert.match(OD_EMPLOYEE_NUMBER_SQL, /e\.id::text=r\.data->>'employeeId'/, 'joined lookup is correlated to the outer OD request');
+  assert.match(OD_EMPLOYEE_NUMBER_SQL, /m\.id::text=r\.data->>'employeeId'/, 'register lookup is correlated to the outer OD request');
+  assert.match(OD_EMPLOYEE_NUMBER_SQL, /hr_employee_number\(r\.data->>'employeeId'\)/, 'legacy code-valued request ids are normalized too');
 });
 
 test('the server day calculation applies the hours rule with lunch excluded', () => {

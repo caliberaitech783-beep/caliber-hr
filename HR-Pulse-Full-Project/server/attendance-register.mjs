@@ -399,8 +399,8 @@ export async function loadRegister(db, sites, from, to, today, options = {}) {
      LEFT JOIN hr_records t ON t.id::text=r.data->>'leaveTypeId' AND t.kind='leaveTypes'
      WHERE r.kind='leaveRequests' AND r.status IN ('APPROVED','PENDING') AND r.data->>'employeeId'=ANY($1::text[]) AND r.data->>'fromDate'<=$3 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate')>=$2
      ORDER BY r.status='APPROVED' DESC`, [ids, from, to]),
-    () => db.query(`SELECT data->>'employeeId' AS employee_id,${OD_EMPLOYEE_NUMBER_SQL} AS employee_number,data->>'outDutyDate' AS from_date,coalesce(nullif(data->>'toDate',''),data->>'outDutyDate') AS to_date,${vtcSql()} AS vtc FROM hr_records
-     WHERE kind='outDutyRequests' AND status='APPROVED' AND (data->>'employeeId'=ANY($1::text[]) OR ${OD_EMPLOYEE_NUMBER_SQL}=ANY($4::text[])) AND data->>'outDutyDate'<=$3 AND coalesce(nullif(data->>'toDate',''),data->>'outDutyDate')>=$2`, [ids, from, to, employees.map(e => employeeNumber(e.code)).filter(Boolean)]),
+    () => db.query(`SELECT r.data->>'employeeId' AS employee_id,${OD_EMPLOYEE_NUMBER_SQL} AS employee_number,r.data->>'outDutyDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate') AS to_date,${vtcSql()} AS vtc FROM hr_records r
+     WHERE r.kind='outDutyRequests' AND r.status='APPROVED' AND (r.data->>'employeeId'=ANY($1::text[]) OR ${OD_EMPLOYEE_NUMBER_SQL}=ANY($4::text[])) AND r.data->>'outDutyDate'<=$3 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate')>=$2`, [ids, from, to, employees.map(e => employeeNumber(e.code)).filter(Boolean)]),
     () => db.query(`SELECT r.data->>'employeeId' AS employee_id,r.data->>'passDate' AS date,r.data->>'outTime' AS out_time,r.data->>'returnTime' AS return_time,a.history
      FROM hr_records r LEFT JOIN LATERAL (SELECT history FROM hr_approvals WHERE record_id=r.id ORDER BY created_at DESC LIMIT 1) a ON true
      WHERE r.kind='gatePasses' AND r.status='APPROVED' AND r.data->>'passType'='${PERSONAL_PASS}' AND r.data->>'employeeId'=ANY($1::text[]) AND r.data->>'passDate' BETWEEN $2 AND $3`, [ids, from, to]),
@@ -517,9 +517,10 @@ export function attendanceOds(rows, employees) {
   });
 }
 
-const OD_EMPLOYEE_NUMBER_SQL = `coalesce(
- (SELECT hr_employee_number(e.code) FROM hr_records e WHERE e.kind='employees' AND e.id::text=data->>'employeeId'),
- (SELECT hr_employee_number(m.data->>'employeeId') FROM hr_employee_master_register m WHERE m.id::text=data->>'employeeId')
+export const OD_EMPLOYEE_NUMBER_SQL = `coalesce(
+ (SELECT hr_employee_number(e.code) FROM hr_records e WHERE e.kind='employees' AND e.id::text=r.data->>'employeeId'),
+ (SELECT hr_employee_number(m.data->>'employeeId') FROM hr_employee_master_register m WHERE m.id::text=r.data->>'employeeId'),
+ hr_employee_number(r.data->>'employeeId')
 )`;
 
 /**
@@ -582,8 +583,8 @@ async function calendarRegister(db, numbers, from, to, today, options = {}) {
      LEFT JOIN hr_records t ON t.id::text=r.data->>'leaveTypeId' AND t.kind='leaveTypes'
      WHERE r.kind='leaveRequests' AND r.status IN ('APPROVED','PENDING') AND r.data->>'employeeId'=ANY($1::text[]) AND r.data->>'fromDate'<=$3 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'fromDate')>=$2
      ORDER BY r.status='APPROVED' DESC`, [ids, from, to]) : {rows: []},
-    ids.length ? db.query(`SELECT data->>'employeeId' AS employee_id,${OD_EMPLOYEE_NUMBER_SQL} AS employee_number,data->>'outDutyDate' AS from_date,coalesce(nullif(data->>'toDate',''),data->>'outDutyDate') AS to_date,${vtcSql()} AS vtc FROM hr_records
-     WHERE kind='outDutyRequests' AND status='APPROVED' AND (data->>'employeeId'=ANY($1::text[]) OR ${OD_EMPLOYEE_NUMBER_SQL}=ANY($4::text[])) AND data->>'outDutyDate'<=$3 AND coalesce(nullif(data->>'toDate',''),data->>'outDutyDate')>=$2`, [ids, from, to, people.map(p => p.number).filter(Boolean)]) : {rows: []},
+    ids.length ? db.query(`SELECT r.data->>'employeeId' AS employee_id,${OD_EMPLOYEE_NUMBER_SQL} AS employee_number,r.data->>'outDutyDate' AS from_date,coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate') AS to_date,${vtcSql()} AS vtc FROM hr_records r
+     WHERE r.kind='outDutyRequests' AND r.status='APPROVED' AND (r.data->>'employeeId'=ANY($1::text[]) OR ${OD_EMPLOYEE_NUMBER_SQL}=ANY($4::text[])) AND r.data->>'outDutyDate'<=$3 AND coalesce(nullif(r.data->>'toDate',''),r.data->>'outDutyDate')>=$2`, [ids, from, to, people.map(p => p.number).filter(Boolean)]) : {rows: []},
     readCompOffDays(db, people.map(p => p.number), from, to)
   ]);
   const register = buildRegister({from, to, today, policy,
