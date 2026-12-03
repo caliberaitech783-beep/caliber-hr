@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRegister, gatePassMinutes, readPolicy, savePolicy, pairByKey, usualInHours} from './attendance-register.mjs';
+import {buildRegister, gatePassMinutes, readPolicy, savePolicy, pairByKey, usualInHours, attendanceOds} from './attendance-register.mjs';
 import {createAttendance} from './attendance.mjs';
 import {DEFAULT_POLICY, validatePolicy, workingHoursStatus, standardHours, workingHoursRuleSite, isDriverOrOperator} from './attendance-policy.mjs';
 
@@ -8,6 +8,14 @@ const staff = {id: 'e1', code: 'C001', name: 'Ravi', siteId: 's1', siteCode: 'NG
 const punches = (date, ...times) => times.map(time => ({employeeId: 'e1', at: `${date} ${time}`}));
 const register = (extra = {}) => buildRegister({from: '2026-11-02', to: '2026-11-02', today: '2026-11-20', employees: [staff], ...extra});
 const only = result => result.rows[0].days[0];
+
+test('approved OD follows one normalized employee number across CMPL, CMLL and plain-number records', () => {
+  const row = {employee_id: 'import-line', employee_number: 'CMPL019648', from_date: '2026-11-01', to_date: '2026-11-30', vtc: false};
+  assert.deepEqual(attendanceOds([row], [{id: 'joined', code: 'CMLL19648'}]),
+    [{employeeId: 'joined', from: '2026-11-01', to: '2026-11-30', vtc: false}]);
+  assert.deepEqual(attendanceOds([row], [{id: 'a', code: 'CMLL19648'}, {id: 'b', code: '19648'}]), [], 'ambiguous duplicates are never guessed');
+  assert.equal(attendanceOds([{...row, employee_id: 'a'}], [{id: 'a', code: 'CMLL19648'}, {id: 'b', code: '19648'}])[0].employeeId, 'a', 'exact record id wins');
+});
 
 test('the server day calculation applies the hours rule with lunch excluded', () => {
   const cases = [['12:59', 'A'], ['13:00', 'HD'], ['15:59', 'HD'], ['16:00', 'P']];
