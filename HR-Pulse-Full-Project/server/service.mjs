@@ -43,7 +43,7 @@ import {requireTrialRole} from './trial-access.mjs';
 import {isProjectManager,PM_EMPLOYEE_WRITE_ERROR} from './pm-access.mjs';
 import {missingJoiningField, requiredEmployeeDetail, siteProjectMismatch, underageBirthDate} from './joining-required.mjs';
 import {DEFAULT_WORKING_HOURS,WORKING_HOURS_FIELD,loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './working-hours.mjs';
-import {importWithDrafts,repairImportDraftRows,resolveImportReferences} from './import-drafts.mjs';
+import {importWithDrafts,resolveImportReferences,scheduleImportDraftRepair} from './import-drafts.mjs';
 import {createDeletion} from './deletion.mjs';
 import {balance,checkLeave,employeeLeaveKinds,leaveApprovalSteps} from './leave.mjs';
 import {attachProgress,stepLabel} from './request-progress.mjs';
@@ -331,7 +331,7 @@ export function createService(pool,{telegram=createTelegramNotifier()}={}) {
       if(params.get('toDate')){values.push(params.get('toDate'));filter+=" AND COALESCE(r.data->>'fromDate',r.data->>'date') <= $"+values.length;}
       const count=await pool.query(`SELECT count(*) FROM hr_records r WHERE ${filter}`,values);
       const result=await pool.query(`SELECT r.* FROM hr_records r WHERE ${filter} ORDER BY r.updated_at DESC,r.id LIMIT 50 OFFSET $${values.length+1}`,[...values,(page-1)*50]);
-      if(registerRequestKinds.includes(kind))await repairImportDraftRows(result.rows,row=>transaction(db=>save(db,profile,kind,{...row.data,version:row.version},row.id)));
+      if(registerRequestKinds.includes(kind))scheduleImportDraftRepair(result.rows,row=>transaction(db=>save(db,profile,kind,{...row.data,version:row.version},row.id)));
       await attachProgress(pool,kind,result.rows);
       if(kind==='leaveAllocations')for(const row of result.rows)if(row.data.__importDraft!=='true')row.data={...row.data,...await balance(pool,row.data.employeeId,row.data.leaveTypeId,row.data.periodId)};
       const siteOptions=kind==='holidays'?(await pool.query("SELECT DISTINCT r.data->>'siteId' AS value FROM hr_records r WHERE r.kind='holidays' AND COALESCE(r.data->>'siteId','')<>'' AND "+scopeSql('r','$1','$2')+" ORDER BY value",[await siteIds(pool,profile),profile.actor])).rows.map(r=>r.value):undefined;

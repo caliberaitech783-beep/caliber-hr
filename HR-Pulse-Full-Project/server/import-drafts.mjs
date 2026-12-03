@@ -43,6 +43,12 @@ export async function resolveImportReferences(db,kind,record){const input={...re
 /** Old import drafts are retried when their list is opened. Successfully validated rows become ordinary drafts;
  * rows that still need attention keep their original issue and remain editable. */
 export async function repairImportDraftRows(rows,repair){for(const row of rows)if(row.data?.__importDraft==='true')try{Object.assign(row,await repair(row));}catch{}return rows;}
+/** Keep list reads fast: retry imported drafts after the HTTP response path has finished. Copies prevent a successful
+ * background repair from changing the rows currently being serialized for the browser. */
+export function scheduleImportDraftRepair(rows,repair,schedule=setTimeout){
+ const drafts=rows.filter(row=>row.data?.__importDraft==='true').map(row=>({...row,data:{...row.data}}));
+ if(drafts.length)schedule(()=>{void repairImportDraftRows(drafts,repair).catch(()=>{});},0);
+}
 export async function importWithDrafts(db,profile,kind,records,save){let drafts=0;for(const [index,record] of records.entries()){
  if(!record||typeof record!=='object'||Array.isArray(record))throw Object.assign(new Error('Invalid CSV row '+(index+2)),{status:400});
  const raw={};for(const f of modules[kind].fields){if(record[f.key]!==undefined){if(!['string','number','boolean'].includes(typeof record[f.key])||String(record[f.key]).length>2000||f.type==='attachment'&&record[f.key])throw Object.assign(new Error('Invalid import value for '+f.label),{status:400});raw[f.key]=record[f.key];}}

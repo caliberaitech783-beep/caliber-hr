@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {importWithDrafts,repairImportDraftRows,resolveImportReferences} from './import-drafts.mjs';
+import {importWithDrafts,repairImportDraftRows,resolveImportReferences,scheduleImportDraftRepair} from './import-drafts.mjs';
 import {createService} from './service.mjs';
 import {validate} from './modules.mjs';
 const profile={actor:'hr',permissions:{hrDesktopAccess:['Master Configuration','Holiday & Leave']}};
@@ -72,4 +72,12 @@ test('existing imported drafts repair in place while unresolved drafts keep thei
  const rows=await repairImportDraftRows([fixed,blocked],async row=>{if(row.id==='blocked')throw Error('not ready');return {...row,version:2,data:{employeeId:'employee-id'}};});
  assert.deepEqual(rows[0].data,{employeeId:'employee-id'});assert.equal(rows[0].version,2);
  assert.equal(rows[1].data.__importIssue,'still blocked');
+});
+
+test('leave list schedules imported draft repair without delaying or mutating its response rows',async()=>{
+ const source={id:'draft',data:{__importDraft:'true',__importIssue:'old'}},jobs=[];let repaired=false;
+ scheduleImportDraftRepair([source],async row=>{repaired=true;row.data.__importIssue='fixed';return row;},job=>jobs.push(job));
+ assert.equal(repaired,false);assert.equal(source.data.__importIssue,'old');assert.equal(jobs.length,1);
+ await jobs[0]();
+ assert.equal(repaired,true);assert.equal(source.data.__importIssue,'old');
 });
