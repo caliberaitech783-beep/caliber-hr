@@ -12,6 +12,7 @@ import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employe
 import {applyMajriNonHpcSalaryMigration} from './majri-non-hpc-migration.mjs';
 import {applyEmployeeStatusCorrection} from './employee-status-correction.mjs';
 import {approveNovemberOd} from './approve-november-od.mjs';
+import {ensureRequestSiteColumn,backfillRequestSites} from './request-site-setup.mjs';
 
 for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER']) {
   if (!process.env[key]) throw new Error(`Missing required setting: ${key}`);
@@ -47,6 +48,13 @@ await pool.query(await readFile(new URL('./attendance-schema.sql',import.meta.ur
 // made: Pulse-II is then told the list is not ready and reads the whole Employee Master instead.
 await pool.query(await readFile(new URL('./employee-changes-schema.sql',import.meta.url),'utf8'))
   .catch(error=>console.error('Employee change list could not be set up:',error instanceof Error?error.message:error));
+// Site / Office of leave and OD requests (request-site-setup.mjs), after hr_employee_number above. If it cannot be
+// set up, the site filter keeps its full test: slower, never wrong.
+const requestSitesCheck=await ensureRequestSiteColumn(pool).catch(error=>{
+  const message=error instanceof Error?error.message:String(error);
+  console.error('Request site column could not be set up:',message);
+  return {status:'error',message:message.slice(0,240)};
+});
 const employeeMasterCheck=await verifyEmployeeRegisterQuery(pool);
 await seedTelegram(pool);
 void registerTrialWebhook();
@@ -69,7 +77,7 @@ const releaseFile = await readFile(new URL('./release.json',import.meta.url),'ut
   return '{}';
 });
 const server = createApi({ query: sql => pool.query(sql), service, authenticate,
-  startupChecks:{employeeMaster:employeeMasterCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
+  startupChecks:{employeeMaster:employeeMasterCheck,requestSites:requestSitesCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
 void applyMajriNonHpcSalaryMigration(pool).then(migration=>{
@@ -80,6 +88,15 @@ void applyMajriNonHpcSalaryMigration(pool).then(migration=>{
   console.error('Majri OB Non-HPC salary migration failed:',message);
   Object.assign(majriNonHpcCheck,{status:'error',message:message.slice(0,240)});
 });
+// Requests saved before the column (or whose save could not work out a site) are filled in small batches after
+// start, and checked again every 10 minutes; until then they use the full site test.
+let requestSitesFilling=false;
+const fillRequestSites=async()=>{if(requestSitesCheck.status!=='ok'||requestSitesFilling)return;requestSitesFilling=true;
+  try{const filled=await backfillRequestSites(pool);if(filled)console.log(`Request site column filled for ${filled} requests.`);Object.assign(requestSitesCheck,{lastFilled:filled,filledAt:new Date().toISOString()});}
+  catch(error){console.error('Request site fill failed:',error instanceof Error?error.message:error);}
+  finally{requestSitesFilling=false;}};
+void fillRequestSites();
+const requestSitesTimer=setInterval(fillRequestSites,10*60*1000);requestSitesTimer.unref();
 void approveNovemberOd(pool).then(result=>console.log(`November OD approval: ${result.applied?'approved':'already approved'} ${result.code}.`)).catch(error=>console.error('November OD approval failed:',error instanceof Error?error.message:error));
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => server.close(async () => { await pool.end(); process.exit(0); }));

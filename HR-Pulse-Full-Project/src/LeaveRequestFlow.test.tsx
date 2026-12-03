@@ -153,3 +153,20 @@ it('Approval Master › Leave Request bot sends join links to everyone not yet j
  expect(await screen.findByLabelText('Join link for new.user')).toBeTruthy();
  expect(posts).toEqual([{}]);
 });
+
+it('clears the leave cards of the previous choice when the chosen site cannot be loaded',async()=>{
+ const {setApiRetryPause}=await import('./api');setApiRetryPause(async()=>{});
+ const siteId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const rows=[{id:'11111111-1111-4111-8111-111111111111',version:1,code:'LR-1',name:'LR-1',status:'APPROVED',data:{employeeName:'Parag earlier leave'}}];
+ vi.stubGlobal('fetch',async(url:string)=>{
+  if(url.endsWith('/lookups'))return Response.json([{id:siteId,kind:'sites',code:'JAYANT',name:'Jayant OB'}]);
+  if(url.includes('siteId='+siteId))return Response.json({error:'Unable to complete the request. Try again.'},{status:500});
+  return Response.json({rows,total:1,page:1,pageSize:50});
+ });
+ render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
+ expect(await screen.findByText(/Parag earlier leave/)).toBeTruthy();
+ await screen.findByRole('option',{name:'Jayant OB'});
+ fireEvent.change(screen.getByLabelText('Site / Office'),{target:{value:siteId}});
+ expect(await screen.findByText('Unable to complete the request. Try again.')).toBeTruthy();
+ expect(screen.queryByText(/Parag earlier leave/)).toBeNull();
+});
