@@ -10,6 +10,10 @@
 //
 // One entry per employee number while it is active (CMPL123 = CMLL123 = 123). Removing an entry ends the exemption
 // with the day before; the entry is kept, so earlier days stay as they were generated.
+// From date and To date (owner, 3 Dec 2026: "i need from date and to date here and it should work on it"): an entry
+// may be given its last exempt day when it is added (blank = until removed). The register reads to_date, so from the
+// day after it the biometric process applies again by itself. Adding the person again after that day closes the ended
+// entry (kept, "Exemption period ended") and starts a new one.
 // A driver is never taken: a driver's attendance comes from the trip card and logbook (the Attendance Policy's rule).
 import {randomUUID} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
@@ -23,7 +27,8 @@ const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.
 const indiaDay = () => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
 const addDays = (date, days) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10);
 const isDriver = designation => text(designation).toUpperCase().replace(/[^A-Z0-9]+/g, ' ').split(' ').includes('DRIVER');
-export const EXCEPTION_BACK_DAYS = 62, EXCEPTION_AHEAD_DAYS = 31, FIND_LIMIT = 20;
+export const EXCEPTION_BACK_DAYS = 62, EXCEPTION_AHEAD_DAYS = 31, EXCEPTION_MAX_DAYS = 366, FIND_LIMIT = 20;
+const dmy = date => `${date.slice(8, 10)}-${date.slice(5, 7)}-${date.slice(0, 4)}`;
 
 /**
  * Who is exempt in these dates: Map(employee number → [{from,to}]), `to` '' while the entry is active.
@@ -136,6 +141,10 @@ export function createBiometricExceptions(pool, {today = indiaDay} = {}) {
       if (!isDate(fromDate)) throw fail('Choose the date the exemption starts.');
       if (fromDate < addDays(day, -EXCEPTION_BACK_DAYS)) throw fail(`The exemption can start at most ${EXCEPTION_BACK_DAYS} days back.`);
       if (fromDate > addDays(day, EXCEPTION_AHEAD_DAYS)) throw fail(`The exemption can start at most ${EXCEPTION_AHEAD_DAYS} days ahead.`);
+      const toDate = text(input?.toDate);
+      if (toDate && !isDate(toDate)) throw fail('Choose the last day of the exemption, or leave To date blank.');
+      if (toDate && toDate < fromDate) throw fail('To date cannot be before From date.');
+      if (toDate && toDate > addDays(fromDate, EXCEPTION_MAX_DAYS - 1)) throw fail(`The exemption can run at most ${EXCEPTION_MAX_DAYS} days; leave To date blank to keep it until removed.`);
       if (reason.length < 5 || reason.length > 500 || reason.includes('\0')) throw fail('Write why this employee is exempt (5 to 500 letters).');
       const db = await pool.connect();
       try {
@@ -147,26 +156,32 @@ export function createBiometricExceptions(pool, {today = indiaDay} = {}) {
         const employee = person(found[0]);
         if (employee.status === 'LEFT') throw fail(`${employee.name} has left. A person who has left is not put on the exception list.`, 409);
         if (isDriver(employee.designation)) throw fail(`${employee.name} is a driver (${employee.designation}). A driver's attendance comes from the trip card and logbook, so a driver is not exempted here.`, 409);
-        if ((await db.query('SELECT 1 FROM hr_biometric_exceptions WHERE employee_number=$1 AND removed_at IS NULL', [number])).rowCount) {
-          throw fail(`${employee.name} (${employee.employeeId}) is already on the exception list.`, 409);
+        const current = (await db.query(`SELECT id,coalesce(to_char(to_date,'YYYY-MM-DD'),'') AS to_date FROM hr_biometric_exceptions
+          WHERE employee_number=$1 AND removed_at IS NULL FOR UPDATE`, [number])).rows[0];
+        if (current && (!current.to_date || current.to_date >= fromDate || current.to_date >= day)) {
+          throw fail(`${employee.name} (${employee.employeeId}) is already on the exception list${current.to_date ? ` up to ${dmy(current.to_date)}` : ''}.`, 409);
+        }
+        if (current) {
+          // Its period is over: keep it as ended and start the new one.
+          await db.query('UPDATE hr_biometric_exceptions SET removed_by=$2,removed_at=now(),remove_reason=$3 WHERE id=$1', [current.id, profile.actor, `Exemption period ended ${dmy(current.to_date)}`]);
         }
         const id = randomUUID();
-        await db.query(`INSERT INTO hr_biometric_exceptions(id,employee_number,employee_id,name,site_id,site,department,designation,from_date,reason,added_by)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10,$11)`, [id, number, employee.employeeId, employee.name, employee.siteId, employee.site, employee.department, employee.designation, fromDate, reason, profile.actor]);
+        await db.query(`INSERT INTO hr_biometric_exceptions(id,employee_number,employee_id,name,site_id,site,department,designation,from_date,to_date,reason,added_by)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10::date,$11,$12)`, [id, number, employee.employeeId, employee.name, employee.siteId, employee.site, employee.department, employee.designation, fromDate, toDate || null, reason, profile.actor]);
         await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'ADD','biometricExceptions',$2,$3)",
-          [profile.actor, id, {employeeId: employee.employeeId, name: employee.name, site: employee.site, fromDate, reason}]);
+          [profile.actor, id, {employeeId: employee.employeeId, name: employee.name, site: employee.site, fromDate, toDate, reason}]);
         // Days already locked in the Final Report become present too (owner, 3 Dec 2026).
         const locked = await presentOnLockedDays(db, {number, today});
         if (locked.updated || locked.added) await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'LOCKED_PRESENT','biometricExceptions',$2,$3)",
           [profile.actor, id, {employeeId: employee.employeeId, name: employee.name, fromDate, ...locked}]);
         await db.query('COMMIT');
-        return {added: true, id, employeeId: employee.employeeId, name: employee.name, fromDate, lockedDaysPresent: locked.updated + locked.added};
+        return {added: true, id, employeeId: employee.employeeId, name: employee.name, fromDate, toDate, lockedDaysPresent: locked.updated + locked.added};
       } catch (error) {
         await db.query('ROLLBACK').catch(() => {});
         throw error;
       } finally { db.release(); }
     },
-    // The exemption ends with yesterday: from today the employee follows the biometric process again.
+    // The exemption ends with yesterday (or its own To date when that is earlier): from today the employee follows the biometric process again.
     async removeBiometricException(profile, id, input) {
       const scope = await access(pool, profile);
       const reason = text(input?.reason);
@@ -174,10 +189,11 @@ export function createBiometricExceptions(pool, {today = indiaDay} = {}) {
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
-        const entry = (await db.query(`SELECT id,employee_id,name,site,to_char(from_date,'YYYY-MM-DD') AS from_date FROM hr_biometric_exceptions
+        const entry = (await db.query(`SELECT id,employee_id,name,site,to_char(from_date,'YYYY-MM-DD') AS from_date,coalesce(to_char(to_date,'YYYY-MM-DD'),'') AS to_date FROM hr_biometric_exceptions
           WHERE id=$1 AND removed_at IS NULL AND ($2::uuid[] IS NULL OR site_id=ANY($2)) FOR UPDATE`, [id, scope])).rows[0];
         if (!entry) throw fail('This entry is not on the exception list any more.', 404);
-        const lastDay = addDays(today(), -1);
+        // An entry whose own To date has already passed keeps it.
+        const yesterday = addDays(today(), -1), lastDay = entry.to_date && entry.to_date < yesterday ? entry.to_date : yesterday;
         await db.query('UPDATE hr_biometric_exceptions SET to_date=$2::date,removed_by=$3,removed_at=now(),remove_reason=$4 WHERE id=$1', [id, lastDay, profile.actor, reason]);
         await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'REMOVE','biometricExceptions',$2,$3)",
           [profile.actor, id, {employeeId: entry.employee_id, name: entry.name, site: entry.site, fromDate: entry.from_date, lastDay, reason}]);
