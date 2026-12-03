@@ -98,7 +98,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
   const typed=window.prompt(`Delete ${data.manual.fileName} and its manual attendance data for ${site} from ${show(from)} to ${show(to)}? Biometric punches and approved rectifications are kept. Type DELETE MANUAL to continue.`);
   if(typed!=='DELETE MANUAL')return;
   setBusy('delete-manual');setProblem('');setMessage('');setConfirm(false);
-  try{const removed=await api<{deleted:number;employees:number;days:number}>(grant,'attendance/dat/rectification/manual','DELETE',{site,from,to},90_000);
+  try{const removed=await api<{deleted:number;employees:number;days:number}>(grant,'attendance/dat/rectification/manual/delete','POST',{site,from,to},90_000);
    setMessage(`Manual attendance deleted: ${n(removed.employees)} employees across ${n(removed.days)} day${removed.days===1?'':'s'}. Biometric attendance was kept.`);await load();}
   catch(e){setProblem((e as Error).message);setBusy('');}
  }

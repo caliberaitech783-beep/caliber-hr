@@ -6,7 +6,7 @@
 
    GET  attendance/dat/rectification?site=&from=&to=                     → the comparison, person by person, day by day
    POST attendance/dat/rectification/manual {site,from,to,fileName,people} → keeps the Excel marks of those dates (replaces them)
-   DELETE attendance/dat/rectification/manual {site,from,to} → removes only the uploaded manual marks of those dates
+   POST attendance/dat/rectification/manual/delete {site,from,to} → removes only the uploaded manual marks of those dates
    POST attendance/dat/rectification/lock {site,from,to}
    GET  attendance/dat/final?site=&from=&to=                             → the final report: locked days as locked, others as they stand
 
@@ -349,7 +349,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         return {employees, days: rows.length, duplicates};
       });
     }
-    if (route === 'dat/rectification/manual' && method === 'DELETE') {
+    if (route === 'dat/rectification/manual/delete' && method === 'POST') {
       const from = input?.from, to = input?.to; range(from, to);
       return tx(async db => {
         const site = await findSite(db, input?.site); await holdSite(db, site);
