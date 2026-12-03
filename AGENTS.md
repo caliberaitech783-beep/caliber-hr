@@ -8,6 +8,8 @@ Owner, 2 December 2026: "FOR NOW WE NEED THE OT TO BE NOT CALCULATED ... PROCESS
 
 # Imported leave and OD recognize the complete Employee Master
 
+Owner, 3 December 2026: approved OD in attendance also follows the normalized Employee ID. An OD raised against an imported Employee Master line and biometric attendance linked to the joined employee are one person when their IDs differ only by `CMPL` / `CMLL`, leading zeroes or a number-only form. The exact record ID wins; a normalized number shared by multiple attendance employees is left unmatched rather than guessed. `server/attendance-register.test.mjs` covers this for the Final Report and future cases.
+
 Owner, 3 December 2026: a leave import draft said “Employee ID: no active record matches CMLL6667” although Employee Master showed CMLL6667 / Sumant Kumar as ACTIVE.
 
 - Generic Leave Request and OD import reference resolution searches the same complete Employee Master used by their forms: active joined employees first, then current imported register lines. `CMPL`, `CMLL`, leading zero and plain-number forms are one Employee ID.
