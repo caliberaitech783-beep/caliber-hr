@@ -12,6 +12,7 @@ import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employe
 import {applyMajriNonHpcSalaryMigration} from './majri-non-hpc-migration.mjs';
 import {applyEmployeeStatusCorrection} from './employee-status-correction.mjs';
 import {approveNovemberOd} from './approve-november-od.mjs';
+import {presentOnLockedDays} from './biometric-exceptions.mjs';
 
 for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER']) {
   if (!process.env[key]) throw new Error(`Missing required setting: ${key}`);
@@ -43,6 +44,11 @@ await pool.query(await readFile(new URL('./asset-schema.sql',import.meta.url),'u
 await seedAssets(pool);
 await pool.query(await readFile(new URL('./telegram-schema.sql',import.meta.url),'utf8'));
 await pool.query(await readFile(new URL('./attendance-schema.sql',import.meta.url),'utf8'));
+// Biometric Exception Master over locked Final Report days (owner, 3 Dec 2026): listed employees are present there too.
+// Catches up entries added before this rule; never stops the server.
+await presentOnLockedDays(pool)
+  .then(r=>{if(r.updated||r.added)console.log(`Biometric exception: ${r.updated} locked days made P, ${r.added} added.`);})
+  .catch(error=>console.error('Biometric exception over locked days failed:',error instanceof Error?error.message:error));
 // The change list Pulse-II reads every minute (employee-changes-schema.sql). HR Pulse must start even if it cannot be
 // made: Pulse-II is then told the list is not ready and reads the whole Employee Master instead.
 await pool.query(await readFile(new URL('./employee-changes-schema.sql',import.meta.url),'utf8'))

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createBiometricExceptions,exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
+import {createBiometricExceptions,exceptionRanges,rangesFor,exemptOn,presentOnLockedDays,NOT_WORKED} from './biometric-exceptions.mjs';
 import {buildRegister} from './attendance-register.mjs';
 import {evaluateDay} from './attendance-policy.mjs';
 
@@ -70,6 +70,7 @@ function database({lines=[],active=false,entry=null}={}) {
     if (sql.includes('FROM lines')) return {rows:lines};
     if (sql.includes('SELECT 1 FROM hr_biometric_exceptions')) return {rows:[],rowCount:active?1:0};
     if (sql.includes('FROM hr_biometric_exceptions') && sql.includes('FOR UPDATE')) return {rows:entry?[entry]:[]};
+    if (sql.includes('UPDATE hr_dat_final')) return {rows:[],rowCount:0};
     return {rows:[],rowCount:1};
   }};
   return {statements,pool:{connect:async()=>db,query:db.query}};
@@ -80,12 +81,15 @@ test('adding takes the employee from Employee Master by Employee ID and keeps wh
   const {pool,statements} = database({lines:[line('CMLL101','STORE KEEPER ONE','STORE KEEPER')]});
   const service = createBiometricExceptions(pool,{today:()=>TODAY});
   const result = await service.addBiometricException(admin,{employeeId:'cmpl 101',fromDate:'2026-11-24',reason:'Works from the stores office'});
-  assert.deepEqual({...result,id:''},{added:true,id:'',employeeId:'CMLL101',name:'STORE KEEPER ONE',fromDate:'2026-11-24'});
-  const [insert,audit] = writes(statements);
+  assert.deepEqual({...result,id:''},{added:true,id:'',employeeId:'CMLL101',name:'STORE KEEPER ONE',fromDate:'2026-11-24',lockedDaysPresent:0});
+  const [insert,audit,locked] = writes(statements);
   assert.match(insert.sql,/INSERT INTO hr_biometric_exceptions\(id,employee_number,employee_id,name,site_id,site,department,designation,from_date,reason,added_by\)/);
   assert.deepEqual(insert.params.slice(1),['101','CMLL101','STORE KEEPER ONE','30000000-0000-4000-8000-000000000001','Majri OB','STORE','STORE KEEPER','2026-11-24','Works from the stores office','hr-admin']);
   assert.match(audit.sql,/INSERT INTO hr_audit/);
-  assert.equal(writes(statements).length,2);
+  // Days already locked in the Final Report are made present in the same transaction (none locked here).
+  assert.match(locked.sql,/UPDATE hr_dat_final f SET status='P'/);
+  assert.equal(locked.params[0],'101');
+  assert.equal(writes(statements).length,3);
   assert.equal(statements.at(-1).sql,'COMMIT');
   // The date defaults to today.
   const later = database({lines:[line('CMLL101','STORE KEEPER ONE','STORE KEEPER')]});
@@ -143,4 +147,32 @@ test('the table is made at start-up with the attendance schema', () => {
   // The list is a master the owner keeps: no start-up purge may empty it (it was emptied at every start from 28 to 29 Nov 2026).
   for (const purge of schema.match(/TRUNCATE[^;]*;/gi) || []) assert.doesNotMatch(purge,/hr_biometric_exceptions/);
   assert.doesNotMatch(schema,/DELETE\s+FROM\s+hr_biometric_exceptions|DROP\s+TABLE[^;]*hr_biometric_exceptions/i);
+});
+
+test('a listed employee is present on days already locked in the Final Report (owner, 3 Dec 2026)', async () => {
+  const statements = [];
+  const db = {query:async(sql,params)=>{
+    statements.push({sql,params});
+    if (sql.includes('UPDATE hr_dat_final')) return {rows:[],rowCount:4};
+    if (sql.includes('JOIN hr_dat_locks')) return {rows:[
+      {number:'1408',code:'CMLL1408',name:'PM ONE',designation:'PROJECT MANAGER',department:'ADMIN',site_id:'s1',day:'2026-11-02',key:'1408'},
+      {number:'1408',code:'CMLL1408',name:'PM ONE',designation:'PROJECT MANAGER',department:'ADMIN',site_id:'s1',day:'2026-11-03',key:null}]};
+    return {rows:[],rowCount:2};
+  }};
+  const calendar = async (_db,codes,from,to) => { assert.deepEqual([codes,from,to],[['CMLL1408'],'2026-11-02','2026-11-03']);
+    return {rows:[{code:'CMLL1408',days:[{date:'2026-11-03',calendar:'H'}]}]}; };
+  assert.deepEqual(await presentOnLockedDays(db,{number:'1408',today:()=>TODAY,calendar}),{updated:4,added:2});
+  // Only days biometric left not worked turn P; leave, holiday, OD and P* stay as locked.
+  assert.deepEqual(NOT_WORKED,['A','MP','HD','DO','HM']);
+  assert.deepEqual(statements[0].params,['1408','Biometric exception: present, no punch needed',NOT_WORKED]);
+  // A locked day with no line of the person gets one: P, or the day's holiday; the person's own key is kept.
+  const insert = statements.at(-1);
+  assert.match(insert.sql,/INSERT INTO hr_dat_final/);
+  assert.deepEqual(insert.params[1],['2026-11-02','2026-11-03']);
+  assert.deepEqual(insert.params[2],['1408','EX-CMLL1408']);
+  assert.deepEqual(insert.params[7],['P','PH']);
+  // Nothing locked and missing: no calendar read, no insert.
+  const quiet = [];
+  assert.deepEqual(await presentOnLockedDays({query:async(sql)=>{quiet.push(sql);return {rows:[],rowCount:0};}},{calendar:()=>assert.fail('not read')}),{updated:0,added:0});
+  assert.equal(quiet.length,2);
 });

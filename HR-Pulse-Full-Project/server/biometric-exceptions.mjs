@@ -51,6 +51,43 @@ export const rangesFor = (ranges, code) => ranges?.get?.(employeeNumber(code)) |
 /** True when `date` is inside one of the ranges ({from,to}; to '' = still on the list). */
 export const exemptOn = (ranges, date) => (ranges || []).some(range => range.from <= date && (!range.to || date <= range.to));
 
+/** Owner, 3 Dec 2026: "if any user is added in exception master his attendence should fetch as present". Days already
+    locked in Rectification › Final Report (hr_dat_final) are what payroll, comp off and Pulse-II read, so the list must
+    reach them too: a locked day of a listed employee that biometric left not worked (A, MP, HD, DO, HM) becomes P, and a
+    locked day of the employee's site with no line of the employee gets one (P, or the day's holiday / leave / OD / weekly
+    off). Leave, holiday, OD and the like already locked stay. Safe to run again: it changes only what is still not P. */
+export const NOT_WORKED = ['A', 'MP', 'HD', 'DO', 'HM'];
+export const LOCKED_REMARK = 'Biometric exception: present, no punch needed';
+const CALENDAR_FINAL = {PL: 'PL', L: 'L', CO: 'CO', C: 'C', HC: 'HC', OD: 'OD', VTC: 'VTC', H: 'PH', WO: 'WO'};
+export async function presentOnLockedDays(db, {number = null, today = indiaDay, calendar = null} = {}) {
+  const updated = (await db.query(`UPDATE hr_dat_final f SET status='P',remark=$2||' (was '||f.status||')'
+    FROM hr_biometric_exceptions x
+    WHERE hr_employee_number(f.employee_code)=x.employee_number AND f.day>=x.from_date AND (x.to_date IS NULL OR f.day<=x.to_date)
+      AND f.status=ANY($3::text[]) AND ($1::text IS NULL OR x.employee_number=$1)`, [number, LOCKED_REMARK, NOT_WORKED]))?.rowCount || 0;
+  const missing = (await db.query(`SELECT x.employee_number AS number,x.employee_id AS code,x.name,x.designation,x.department,l.site_id::text AS site_id,
+      to_char(l.day,'YYYY-MM-DD') AS day,
+      (SELECT f.person_key FROM hr_dat_final f WHERE f.site_id=l.site_id AND hr_employee_number(f.employee_code)=x.employee_number ORDER BY f.day DESC LIMIT 1) AS key
+    FROM hr_biometric_exceptions x JOIN hr_dat_locks l ON l.site_id=x.site_id AND l.day>=x.from_date AND (x.to_date IS NULL OR l.day<=x.to_date)
+    WHERE ($1::text IS NULL OR x.employee_number=$1)
+      AND NOT EXISTS (SELECT 1 FROM hr_dat_final f WHERE f.site_id=l.site_id AND f.day=l.day AND hr_employee_number(f.employee_code)=x.employee_number)
+    ORDER BY x.employee_number,l.day`, [number]))?.rows || [];
+  if (!missing.length) return {updated, added: 0};
+  const days = missing.map(r => r.day).sort();
+  const read = calendar || (await import('./attendance-register.mjs')).loadHrCalendar;
+  const marks = await read(db, [...new Set(missing.map(r => r.code))], days[0], days.at(-1), today());
+  const held = new Map((marks?.rows || []).flatMap(r => (r.days || []).filter(d => d.calendar).map(d => [employeeNumber(r.code) + '|' + d.date, d.calendar])));
+  const rows = missing.map(r => {
+    const status = CALENDAR_FINAL[held.get(r.number + '|' + r.day)] || 'P';
+    return [r.site_id, r.day, r.key || 'EX-' + r.code, r.code, r.name, r.designation || '', r.department || '', status, status === 'P' ? LOCKED_REMARK : ''];
+  });
+  const col = i => rows.map(r => r[i]);
+  await db.query(`INSERT INTO hr_dat_final(site_id,day,person_key,employee_code,name,designation,department,status,bio_status,remark)
+    SELECT x.s::uuid,x.d::date,x.k,x.c,x.n,x.g,x.t,x.st,'',x.r
+    FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[]) AS x(s,d,k,c,n,g,t,st,r)
+    ON CONFLICT (site_id,day,person_key) DO NOTHING`, [0, 1, 2, 3, 4, 5, 6, 7, 8].map(col));
+  return {updated, added: rows.length};
+}
+
 async function access(db, profile) {
   if (!grantedMenus(profile).has('Master Configuration')) throw fail('Master Configuration access is required.', 403);
   return siteIds(db, profile);
@@ -118,8 +155,12 @@ export function createBiometricExceptions(pool, {today = indiaDay} = {}) {
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10,$11)`, [id, number, employee.employeeId, employee.name, employee.siteId, employee.site, employee.department, employee.designation, fromDate, reason, profile.actor]);
         await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'ADD','biometricExceptions',$2,$3)",
           [profile.actor, id, {employeeId: employee.employeeId, name: employee.name, site: employee.site, fromDate, reason}]);
+        // Days already locked in the Final Report become present too (owner, 3 Dec 2026).
+        const locked = await presentOnLockedDays(db, {number, today});
+        if (locked.updated || locked.added) await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'LOCKED_PRESENT','biometricExceptions',$2,$3)",
+          [profile.actor, id, {employeeId: employee.employeeId, name: employee.name, fromDate, ...locked}]);
         await db.query('COMMIT');
-        return {added: true, id, employeeId: employee.employeeId, name: employee.name, fromDate};
+        return {added: true, id, employeeId: employee.employeeId, name: employee.name, fromDate, lockedDaysPresent: locked.updated + locked.added};
       } catch (error) {
         await db.query('ROLLBACK').catch(() => {});
         throw error;
