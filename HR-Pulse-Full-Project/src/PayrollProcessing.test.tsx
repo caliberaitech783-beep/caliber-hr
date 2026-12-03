@@ -1,7 +1,7 @@
 import {render,screen,fireEvent,waitFor} from '@testing-library/react';
 import {it,expect,vi} from 'vitest';
-import PayrollProcessing,{SendSlips,VerifySlip} from './PayrollProcessing';
-import {api} from './api';
+import PayrollProcessing,{BulkSlips,SendSlips,VerifySlip} from './PayrollProcessing';
+import {api,downloadBlob} from './api';
 
 vi.mock('./api',()=>({api:vi.fn(),downloadBlob:vi.fn()}));
 it('opens every payroll workflow; OT is not calculated for now, so there is no Overtime tab', async()=>{
@@ -118,4 +118,35 @@ it('shows the food (mess) deduction from the Mess Master in the preview and on t
   const {default:Payslip}=await import('./Payslip');
   render(<Payslip slip={{paidDays:30,days:30,earnings:{basic:30000},deductions:{mess:6150},gross:30000,withheld:6150,net:23850,month:'2026-11',employee:{name:'Driver One',code:'CMLL812'}}}/>);
   expect(screen.getAllByText('Food (mess)').some(cell=>cell.closest('tr')?.textContent?.includes('6,150'))).toBe(true);
+});
+
+it('generates a site\'s payslips in pages, lists who was not generated, downloads the ZIP and prints all',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  const posted:unknown[]=[];
+  query.mockImplementation(async(_grant,path,method,body)=>{
+    if(path==='payroll?sites=1')return [{id:'s1',name:'Majri OC'}];
+    if(method==='POST'){posted.push(body);const offset=(body as {offset:number}).offset;
+      return offset===0?{site:'Majri OC',month:'2026-11',total:3,done:2,next:2,results:[{code:'CMLL1',name:'One',status:'issued'},{code:'CMLL2',name:'Two',status:'review',reason:'Paid days set to 28 from the Final Report. Review PF / ESIC / PT / TDS, then generate again.'}]}
+        :{site:'Majri OC',month:'2026-11',total:3,done:3,next:null,results:[{code:'CMLL3',name:'Three',status:'skipped',reason:'No salary structure for this month.'}]};}
+    if(String(path).includes('bulk=zip'))return {name:'Payslips-Majri-OC-2026-11.zip',data:btoa('PK'),count:2,noPan:['CMLL3 Three']};
+    if(String(path).includes('bulk=slips'))return {slips:[]};
+    throw new Error(String(path));
+  });
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  render(<BulkSlips grant="grant" month="2026-11"/>);
+  await waitFor(()=>expect(screen.getByLabelText('Site')).toHaveValue('s1'));
+  fireEvent.click(screen.getByRole('button',{name:'Generate payslips'}));
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Majri OC for November 2026'));
+  expect(await screen.findByText('Majri OC, November 2026: 1 payslip issued, 0 already issued, 1 to review, 1 not generated.')).toBeInTheDocument();
+  expect(posted).toEqual([{action:'bulkFinalize',site:'s1',month:'2026-11',offset:0},{action:'bulkFinalize',site:'s1',month:'2026-11',offset:2}]);
+  expect(screen.getByText('Review deductions')).toBeInTheDocument();
+  expect(screen.getByText('No salary structure for this month.')).toBeInTheDocument();
+  expect(screen.queryByText('One')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Download all PDFs (ZIP)'}));
+  expect(await screen.findByText(/Downloaded 2 payslip PDFs\. .*Left out, no valid PAN \(1\): CMLL3 Three\./)).toBeInTheDocument();
+  expect(downloadBlob).toHaveBeenCalledWith('Payslips-Majri-OC-2026-11.zip',expect.any(Blob));
+  const print=vi.spyOn(window,'print').mockImplementation(()=>{});
+  fireEvent.click(screen.getByRole('button',{name:'Print all'}));
+  await waitFor(()=>expect(print).toHaveBeenCalled());
 });
