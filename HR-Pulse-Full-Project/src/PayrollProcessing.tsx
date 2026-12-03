@@ -261,7 +261,10 @@ export default function PayrollProcessing({grant}:{grant:string}){
     const today=new Date();
     return [today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
   });
-  const month=payrollDate.slice(0,7);
+  // Payslip generation shows one employee's payslip of its own month, starting on last month (owner, 3 Dec 2026: "add
+  // month selector in payslip download too"); the other tabs keep the Payroll date.
+  const [slipMonth,setSlipMonth]=useState(()=>lastMonth());
+  const month=tab==='slip'?slipMonth:payrollDate.slice(0,7);
   const [error,setError]=useState(''),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0);
   useEffect(()=>{
     let current=true;
@@ -276,7 +279,8 @@ export default function PayrollProcessing({grant}:{grant:string}){
     {error&&<p role="alert" className="error">{error} <button onClick={()=>setRetry(retry+1)}>Retry</button></p>}
     {loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
       <div className="record-form"><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
-      <label>Payroll date<input type="date" value={payrollDate} onChange={e=>setPayrollDate(e.target.value)}/></label></div>
+      {tab==='slip'?<label>Payslip month<input type="month" value={slipMonth} onChange={e=>{if(e.target.value)setSlipMonth(e.target.value);}}/></label>
+        :<label>Payroll date<input type="date" value={payrollDate} onChange={e=>setPayrollDate(e.target.value)}/></label>}</div>
       {month&&employee&&<EmployeePeriod key={grant+employee+month} grant={grant} employee={employee} month={month} tab={tab}/>}</>}
   </section>;
 }
