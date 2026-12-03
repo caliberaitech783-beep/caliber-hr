@@ -68,7 +68,10 @@ function database({lines=[],active=false,entry=null}={}) {
   const db = {release(){},query:async(sql,params)=>{
     statements.push({sql,params});
     if (sql.includes('FROM lines')) return {rows:lines};
-    if (sql.includes('SELECT 1 FROM hr_biometric_exceptions')) return {rows:[],rowCount:active?1:0};
+    if (sql.includes('WHERE employee_number=$1 AND removed_at IS NULL')) {
+      const current = active === true ? {id:'old',to_date:''} : active || null;
+      return {rows:current?[current]:[],rowCount:current?1:0};
+    }
     if (sql.includes('FROM hr_biometric_exceptions') && sql.includes('FOR UPDATE')) return {rows:entry?[entry]:[]};
     return {rows:[],rowCount:1};
   }};
@@ -80,16 +83,51 @@ test('adding takes the employee from Employee Master by Employee ID and keeps wh
   const {pool,statements} = database({lines:[line('CMLL101','STORE KEEPER ONE','STORE KEEPER')]});
   const service = createBiometricExceptions(pool,{today:()=>TODAY});
   const result = await service.addBiometricException(admin,{employeeId:'cmpl 101',fromDate:'2026-11-24',reason:'Works from the stores office'});
-  assert.deepEqual({...result,id:''},{added:true,id:'',employeeId:'CMLL101',name:'STORE KEEPER ONE',fromDate:'2026-11-24'});
+  assert.deepEqual({...result,id:''},{added:true,id:'',employeeId:'CMLL101',name:'STORE KEEPER ONE',fromDate:'2026-11-24',toDate:''});
   const [insert,audit] = writes(statements);
-  assert.match(insert.sql,/INSERT INTO hr_biometric_exceptions\(id,employee_number,employee_id,name,site_id,site,department,designation,from_date,reason,added_by\)/);
-  assert.deepEqual(insert.params.slice(1),['101','CMLL101','STORE KEEPER ONE','30000000-0000-4000-8000-000000000001','Majri OB','STORE','STORE KEEPER','2026-11-24','Works from the stores office','hr-admin']);
+  assert.match(insert.sql,/INSERT INTO hr_biometric_exceptions\(id,employee_number,employee_id,name,site_id,site,department,designation,from_date,to_date,reason,added_by\)/);
+  assert.deepEqual(insert.params.slice(1),['101','CMLL101','STORE KEEPER ONE','30000000-0000-4000-8000-000000000001','Majri OB','STORE','STORE KEEPER','2026-11-24',null,'Works from the stores office','hr-admin']);
   assert.match(audit.sql,/INSERT INTO hr_audit/);
   assert.equal(writes(statements).length,2);
   assert.equal(statements.at(-1).sql,'COMMIT');
   // The date defaults to today.
   const later = database({lines:[line('CMLL101','STORE KEEPER ONE','STORE KEEPER')]});
   assert.equal((await createBiometricExceptions(later.pool,{today:()=>TODAY}).addBiometricException(admin,{employeeId:'101',reason:'No machine at this office'})).fromDate,TODAY);
+});
+
+test('From date and To date: the entry keeps its last exempt day and the register stops exempting after it', async () => {
+  const {pool,statements} = database({lines:[line('CMLL101','STORE KEEPER ONE','STORE KEEPER')]});
+  const result = await createBiometricExceptions(pool,{today:()=>TODAY}).addBiometricException(admin,{employeeId:'CMLL101',fromDate:'2026-11-24',toDate:'2026-12-10',reason:'Works from the stores office'});
+  assert.equal(result.toDate,'2026-12-10');
+  const [insert,audit] = writes(statements);
+  assert.deepEqual(insert.params.slice(8,10),['2026-11-24','2026-12-10']);
+  assert.equal(audit.params[2].toDate,'2026-12-10');
+  const ranges = [{from:'2026-11-24',to:'2026-12-10'}];
+  assert.deepEqual(['2026-11-23','2026-11-24','2026-12-10','2026-12-11'].map(date=>exemptOn(ranges,date)),[false,true,true,false]);
+  // Refused: To before From, not a date, more than a year.
+  const add = input => createBiometricExceptions(database({lines:[line('CMLL101','STORE KEEPER ONE','STORE KEEPER')]}).pool,{today:()=>TODAY})
+    .addBiometricException(admin,{employeeId:'CMLL101',fromDate:'2026-11-24',reason:'A real reason',...input});
+  await assert.rejects(add({toDate:'2026-11-23'}),/To date cannot be before From date/);
+  await assert.rejects(add({toDate:'10-12-2026'}),/last day of the exemption/);
+  await assert.rejects(add({toDate:'2027-11-25'}),/at most 366 days/);
+  assert.equal((await add({toDate:'2026-11-24'})).toDate,'2026-11-24');
+});
+
+test('an entry whose To date has passed is closed when the person is added again; one still running is refused', async () => {
+  const one = [line('CMLL101','STORE KEEPER ONE','STORE KEEPER')];
+  const ended = database({lines:one,active:{id:'old',to_date:'2026-11-20'}});
+  await createBiometricExceptions(ended.pool,{today:()=>TODAY}).addBiometricException(admin,{employeeId:'CMLL101',fromDate:'2026-11-25',reason:'Back at the stores office'});
+  const [close,insert] = writes(ended.statements);
+  assert.match(close.sql,/UPDATE hr_biometric_exceptions SET removed_by=\$2,removed_at=now\(\),remove_reason=\$3 WHERE id=\$1/);
+  assert.deepEqual(close.params,['old','hr-admin','Exemption period ended 20-11-2026']);
+  assert.match(insert.sql,/INSERT INTO hr_biometric_exceptions/);
+  const running = database({lines:one,active:{id:'old',to_date:'2026-12-10'}});
+  await assert.rejects(createBiometricExceptions(running.pool,{today:()=>TODAY}).addBiometricException(admin,{employeeId:'CMLL101',fromDate:'2026-12-20',reason:'Another period'}),
+    {status:409,message:/already on the exception list up to 10-12-2026/});
+  // Removing an entry that already ended keeps its own To date.
+  const id = '40000000-0000-4000-8000-000000000001';
+  const gone = database({entry:{id,employee_id:'CMLL101',name:'STORE KEEPER ONE',site:'Majri OB',from_date:'2026-11-01',to_date:'2026-11-10'}});
+  assert.deepEqual(await createBiometricExceptions(gone.pool,{today:()=>TODAY}).removeBiometricException(admin,id,{reason:'Period is over'}),{removed:true,lastDay:'2026-11-10'});
 });
 
 test('what is refused: no Master Configuration, an unknown or doubled ID, a driver, a person who left, a second entry, a bad date or no reason', async () => {
