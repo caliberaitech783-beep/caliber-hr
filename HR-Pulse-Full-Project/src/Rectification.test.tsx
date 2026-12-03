@@ -17,11 +17,12 @@ const people=[person('1001','Employee A','Operator clerk',{}),person('1002','Emp
 
 const DIRECTORS=[{name:'Mohit Chadda',username:'mohitchadda'},{name:'Manish Chadda',username:'manishchadda'},{name:'Rahul Chadda',username:'rahulchadda'}];
 function server({officeHr=true,list=people,startLocked=false}:{officeHr?:boolean;list?:typeof people;startLocked?:boolean}={}){
- const calls:{url:string;body?:Record<string,unknown>}[]=[];let uploaded=startLocked,locked=startLocked,corrected=false,pending:Record<string,unknown>|null=null,unlockPending:Record<string,unknown>|null=null;
+ const calls:{url:string;method?:string;body?:Record<string,unknown>}[]=[];let uploaded=startLocked,locked=startLocked,corrected=false,pending:Record<string,unknown>|null=null,unlockPending:Record<string,unknown>|null=null;
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
-  const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
+  const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
   const locks=locked?[{day:D,by:'hr',at:'2026-11-29T05:00:00Z'}]:[];
   if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
+  if(url.endsWith('rectification/manual')&&method==='DELETE'){uploaded=false;return Response.json({deleted:3,employees:2,days:1,files:['manual.xlsx']});}
   if(url.endsWith('rectification/manual')){uploaded=true;return Response.json({employees:3,days:3,duplicates:[]});}
   if(url.endsWith('rectification/otp')){pending={id:'00000000-0000-0000-0000-000000000001',from:D,to:D,count:(body!.changes as unknown[]).length,employees:1,directors:['Mohit Chadda'],requestedBy:'Damini',expires:'2026-11-29T10:45:00Z'};
    return Response.json({id:pending.id,expires:pending.expires,count:pending.count,employees:1,sentTo:['Mohit Chadda']});}
@@ -47,6 +48,19 @@ const rectExcel=()=>{const book=utils.book_new();utils.book_append_sheet(book,ut
  ['E1002','Employee B','Supervisor',shown,'MP','P','Out punch missed','P','Missing punch'],
  ['E9999','Unknown','Clerk',shown,'MP','P','Wrong employee','P','Missing punch']]),'Data');
  return new File([write(book,{type:'array',bookType:'xlsx'})],'rectifications.xlsx');};
+
+it('deletes a wrong manual attendance upload while keeping biometric attendance',async()=>{
+ const calls=server();vi.stubGlobal('prompt',vi.fn(()=> 'DELETE MANUAL'));
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
+ fireEvent.click(await screen.findByRole('button',{name:'Delete uploaded file'}));
+ expect(window.prompt).toHaveBeenCalledWith(expect.stringContaining('Biometric punches and approved rectifications are kept'));
+ expect(await screen.findByText(/Manual attendance deleted: 2 employees across 1 day\. Biometric attendance was kept/)).toBeTruthy();
+ expect(calls.find(c=>c.url.endsWith('rectification/manual')&&c.method==='DELETE')?.body).toEqual(expect.objectContaining({site:'Majri OC',from:D,to:expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)}));
+ expect(await screen.findByText(/Upload the manual attendance Excel of Majri OC/)).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'Delete uploaded file'})).toBeNull();
+});
 
 it("uploads the manual Excel, shows the mismatches, changes the missing punch only with the Directors' OTP, then locks",async()=>{
  const calls=server(),{rerender}=render(<Rectification grant={grant} view="rectify"/>);

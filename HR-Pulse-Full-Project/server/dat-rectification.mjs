@@ -6,6 +6,7 @@
 
    GET  attendance/dat/rectification?site=&from=&to=                     → the comparison, person by person, day by day
    POST attendance/dat/rectification/manual {site,from,to,fileName,people} → keeps the Excel marks of those dates (replaces them)
+   DELETE attendance/dat/rectification/manual {site,from,to} → removes only the uploaded manual marks of those dates
    POST attendance/dat/rectification/lock {site,from,to}
    GET  attendance/dat/final?site=&from=&to=                             → the final report: locked days as locked, others as they stand
 
@@ -346,6 +347,22 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         const employees = new Set(rows.map(r => r.empId)).size;
         await audit(db, profile.actor, 'UPLOAD_MANUAL_ATTENDANCE', {site: site.name, from, to, fileName, employees, days: rows.length});
         return {employees, days: rows.length, duplicates};
+      });
+    }
+    if (route === 'dat/rectification/manual' && method === 'DELETE') {
+      const from = input?.from, to = input?.to; range(from, to);
+      return tx(async db => {
+        const site = await findSite(db, input?.site); await holdSite(db, site);
+        const locks = await readLocks(db, site, from, to);
+        if (locks.length) fail(`Attendance of ${dmy(locks[0].day)}${locks.length > 1 ? ` and ${locks.length - 1} more day${locks.length > 2 ? 's' : ''}` : ''} is locked. Unlock those dates before deleting the manual attendance file.`, 409);
+        const removed = (await db.query(`DELETE FROM hr_dat_manual WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date
+          RETURNING emp_id,to_char(day,'YYYY-MM-DD') AS day,file_name`, [site.id, from, to])).rows;
+        if (!removed.length) fail('No uploaded manual attendance was found for these dates.', 404);
+        const employees = new Set(removed.map(row => employeeNumber(row.emp_id) || row.emp_id)).size;
+        const days = new Set(removed.map(row => row.day)).size;
+        const files = [...new Set(removed.map(row => row.file_name).filter(Boolean))];
+        await audit(db, profile.actor, 'DELETE_MANUAL_ATTENDANCE', {site: site.name, from, to, files, employees, days, rows: removed.length});
+        return {deleted: removed.length, employees, days, files};
       });
     }
     if (route === 'dat/rectification/edit' && method === 'POST')

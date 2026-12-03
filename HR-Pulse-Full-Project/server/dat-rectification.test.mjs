@@ -135,6 +135,7 @@ function fakeDb() {
   const query = async (sql, p = []) => {
     if (/pg_advisory/.test(sql)) return {rows: []};
     if (/DELETE FROM hr_dat_locks/.test(sql)) { const gone = s.locks.filter(d => p[1].includes(d)); s.locks = s.locks.filter(d => !p[1].includes(d)); return {rows: gone.map(day => ({day, locked_by: 'hr'}))}; }
+    if (/DELETE FROM hr_dat_manual/.test(sql)) { const gone = s.manual.filter(row => row.day >= p[1] && row.day <= p[2]); s.manual = s.manual.filter(row => row.day < p[1] || row.day > p[2]); return {rows: gone}; }
     if (/FROM hr_dat_manual/.test(sql)) return {rows: s.manual};
     if (/FROM hr_dat_corrections/.test(sql)) return {rows: s.edits.map(e => ({biometric_id: e.id, day: e.day, remark: e.remark, edited_by: e.by}))};
     if (/FROM hr_dat_locks/.test(sql)) return {rows: s.locks.map(day => ({day, locked_by: 'hr', locked_at: '2026-11-29'}))};
@@ -162,6 +163,21 @@ function rect(db, sent, extra = {}) {
 }
 const otpOf = message => message.match(/OTP: (\d{6})/)[1];
 const notThis = otp => otp === '111111' ? '222222' : '111111';
+
+test('a wrong manual attendance upload can be deleted without deleting biometric or rectification data', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), profile = {actor: 'damini', name: 'Damini'};
+  db.s.edits.push({id: '1207', day: D[0], remark: 'Approved correction', by: 'damini'});
+  const done = await api(profile, 'dat/rectification/manual', 'DELETE', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.deepEqual(done, {deleted: 2, employees: 1, days: 2, files: ['x.xlsx']});
+  assert.deepEqual(db.s.manual, []);
+  assert.deepEqual(db.s.edits, [{id: '1207', day: D[0], remark: 'Approved correction', by: 'damini'}], 'approved rectifications are preserved');
+  assert.deepEqual(sent.audit, [{actor: 'damini', action: 'DELETE_MANUAL_ATTENDANCE', detail: {site: 'Majri OC', from: D[0], to: D[1], files: ['x.xlsx'], employees: 1, days: 2, rows: 2}}]);
+
+  const locked = fakeDb(), lockedSent = {messages: [], audit: []}, lockedApi = rect(locked, lockedSent); locked.s.locks.push(D[0]);
+  await assert.rejects(lockedApi(profile, 'dat/rectification/manual', 'DELETE', {site: 'Majri OC', from: D[0], to: D[1]}), /Unlock those dates before deleting/);
+  assert.equal(locked.s.manual.length, 2);
+  assert.deepEqual(lockedSent.audit, []);
+});
 
 test('Edit is locked; only the site Office HR asks, one OTP for the selection, and the OTP applies it, also on a locked day', async () => {
   const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent);

@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Download,FileUp,KeyRound,Lock,RefreshCw,Save,Search,TriangleAlert,Upload} from 'lucide-react';
+import {Download,FileUp,KeyRound,Lock,RefreshCw,Save,Search,Trash2,TriangleAlert,Upload} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {downloadExcel,excelAccept} from './excelFiles';
 import {readManualExcel} from './manualAttendanceSheet';
@@ -93,6 +93,15 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
   }catch(e){setProblem((e as Error).message);setBusy('');}
   finally{if(input.current)input.current.value='';}
  }
+ async function removeManual(){
+  if(!data?.manual)return;
+  const typed=window.prompt(`Delete ${data.manual.fileName} and its manual attendance data for ${site} from ${show(from)} to ${show(to)}? Biometric punches and approved rectifications are kept. Type DELETE MANUAL to continue.`);
+  if(typed!=='DELETE MANUAL')return;
+  setBusy('delete-manual');setProblem('');setMessage('');setConfirm(false);
+  try{const removed=await api<{deleted:number;employees:number;days:number}>(grant,'attendance/dat/rectification/manual','DELETE',{site,from,to},90_000);
+   setMessage(`Manual attendance deleted: ${n(removed.employees)} employees across ${n(removed.days)} day${removed.days===1?'':'s'}. Biometric attendance was kept.`);await load();}
+  catch(e){setProblem((e as Error).message);setBusy('');}
+ }
  async function lock(){
   setBusy('lock');setProblem('');setMessage('');
   try{const done=await api<{locked:string[];employees:number}>(grant,'attendance/dat/rectification/lock','POST',{site,from,to},90_000);
@@ -146,7 +155,9 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
   {ready&&!data&&<p className="roster-hint">{busy?'Reading…':''}</p>}
   {data&&!data.manual&&<p className="roster-hint">Upload the manual attendance Excel of {site} for {show(from)} → {show(to)}. It is compared with Other Staff and the mismatches are shown here.</p>}
   {data?.manual&&<>
-   <p className="roster-saved">Manual attendance: <b>{data.manual.fileName}</b> · uploaded by {data.manual.uploadedBy} · {when(data.manual.uploadedAt)} · {n(data.people.length)} employees (drivers and operators not included)</p>
+   <div className="rect-manual-file"><p className="roster-saved">Manual attendance: <b>{data.manual.fileName}</b> · uploaded by {data.manual.uploadedBy} · {when(data.manual.uploadedAt)} · {n(data.people.length)} employees (drivers and operators not included)</p>
+    <button type="button" className="rect-delete-manual" disabled={Boolean(busy)||anyLocked} title={anyLocked?'Unlock the selected attendance dates before deleting this file':undefined} onClick={()=>void removeManual()}>
+     {busy==='delete-manual'?<RefreshCw className="spin"/>:<Trash2/>}{busy==='delete-manual'?'Deleting…':'Delete uploaded file'}</button></div>
    {data.manualMissing.length>0&&<p className="roster-warn" role="alert"><TriangleAlert/>No manual attendance for {data.manualMissing.slice(0,8).map(show).join(', ')}{data.manualMissing.length>8?` and ${data.manualMissing.length-8} more days`:''}. Upload an Excel with these dates, or choose fewer dates, before locking.</p>}
    <div className="attendance-filters">
     <label>Show<select aria-label="Show" value={filter} onChange={e=>{setFilter(e.target.value);setShown(PAGE);}}>{FILTERS.map(([id,label])=><option key={id} value={id}>{label} ({n(counts[id])})</option>)}</select></label>
