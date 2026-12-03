@@ -78,12 +78,21 @@ export async function requestSiteScenario(pool,{volume=0}={}){
 
   if(volume){
     // Production-sized: thousands of employees and leave rows; one site page (count + rows) inside the API limit.
-    await pool.query(`INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by)
-      SELECT gen_random_uuid(),'employees','CMLL'||(800000000+g),'E'||g,jsonb_build_object('siteId',CASE WHEN g%2=0 THEN $1 ELSE $2 END),'ACTIVE','t','t'
-      FROM generate_series(1,$3::int) g`,[sites.jayant,sites.majri,volume]);
-    await pool.query(`INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by)
-      SELECT gen_random_uuid(),'leaveRequests','LV'||g,'LV'||g,jsonb_build_object('empCode','CMLL'||(800000000+g%$1::int+1)),'APPROVED','t','t'
-      FROM generate_series(1,$2::int) g`,[volume,volume*2]);
+    // The test data goes in on its own connection without the 5-second limit: one statement tags thousands of rows,
+    // which HR never does (every save and import is row by row). The timed page below uses the ordinary pool.
+    const loader=await pool.connect();
+    try{
+      await loader.query('SET statement_timeout=0');
+      await loader.query(`INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by)
+        SELECT gen_random_uuid(),'employees','CMLL'||(800000000+g),'E'||g,jsonb_build_object('siteId',CASE WHEN g%2=0 THEN $1 ELSE $2 END),'ACTIVE','t','t'
+        FROM generate_series(1,$3::int) g`,[sites.jayant,sites.majri,volume]);
+      await loader.query('ANALYZE hr_records');
+      await loader.query(`INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by)
+        SELECT gen_random_uuid(),'leaveRequests','LV'||g,'LV'||g,jsonb_build_object('empCode','CMLL'||(800000000+g%$1::int+1)),'APPROVED','t','t'
+        FROM generate_series(1,$2::int) g`,[volume,volume*2]);
+      await loader.query('ANALYZE hr_records');
+      await loader.query('RESET statement_timeout');
+    }finally{loader.release();}
     const started=performance.now();
     const filter="r.kind='leaveRequests' AND "+requestSiteFilterSql('r','$1');
     const {rows:[{count}]}=await pool.query(`SELECT count(*)::int AS count FROM hr_records r WHERE ${filter}`,[sites.jayant]);
