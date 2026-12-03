@@ -9,6 +9,14 @@ export const UPDATE_FIELDS = Object.freeze([
   ['name','Name'],['department','Department'],['designation','Designation'],['category','Category'],
   ['reportingTo','Reporting To'],['contact','Contact'],['email','Email'],['workingHours','Working Hours'],['aFormNo','A-Form No'],['accommodation','Camp / Non-Camp'],['messPlan','Mess Plan'],['weeklyOff','Weekly Off'],
 ]);
+/* Import Salary Details (owner, 3 Dec 2026: "specific import button for specific salary details"): the Salary Details
+   tab's own Excel, read back. Name is read only to check the person; only these fields are changed. */
+export const SALARY_UPDATE_FIELDS = Object.freeze([
+  ['salaryScheme','Salary Scheme'],['skill','Skill'],['monthlyGrossSalary','Monthly Gross Salary'],['fixedSalary','Non-HPC Fixed Salary'],
+  ['accommodation','Camp / Non-Camp'],['messPlan','Mess Plan'],
+]);
+/** The fields a file updates: section '' = Update from Excel, 'salary' = Import Salary Details. */
+export const sectionFields = section => section==='salary' ? [['name','Name'],...SALARY_UPDATE_FIELDS] : UPDATE_FIELDS;
 const headings = {
   employeeId:['EMPLOYEEID','EMPLOYEECODE','EMPID','EMPCODE','EMPLOYEENO'],
   name:['NAME','EMPLOYEENAME','EMPLOYEESNAME','NAMEOFEMPLOYEE','NAMEOFEMPLOYEES','FULLNAME'],
@@ -24,11 +32,16 @@ const headings = {
   weeklyOff:['WEEKLYOFF','WEEKOFF','WEEKLYOFFDAY','WEEKOFFDAY','WODAY','WEEKLYHOLIDAY'],
   aFormNo:['AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER'],
   site:['SITE','SITEOFFICE','SITENAME'],
+  salaryScheme:['SALARYSCHEME','SALARYSCHEMENAME','SALARYSTRUCTURESCHEME','SALARYTYPE'],
+  skill:['SKILL','SKILLS','SKILLCATEGORY','SKILLLEVEL','SKILLTYPE'],
+  monthlyGrossSalary:['MONTHLYGROSSSALARY','GROSSSALARY','MONTHLYGROSS'],
+  fixedSalary:['NONHPCFIXEDSALARY','FIXEDSALARY'],
 };
 
-// sheets: [{name, rows: unknown[][]}] as read from the workbook.
-export function readEmployeeMasterUpdateSheets(sheets) {
-  const entries = [], problems = [], summary = [];
+// sheets: [{name, rows: unknown[][]}] as read from the workbook. section: '' or 'salary' (sectionFields).
+export function readEmployeeMasterUpdateSheets(sheets, section = '') {
+  const entries = [], problems = [], summary = [], fields = sectionFields(section);
+  const wanted = new Set(['employeeId','site',...fields.map(([field])=>field)]);
   for (const sheet of Array.isArray(sheets) ? sheets : []) {
     const name = text(sheet?.name), rows = Array.isArray(sheet?.rows) ? sheet.rows : [];
     const headingRow = rows.slice(0,10).findIndex(row=>Array.isArray(row)&&row.some(cell=>headings.employeeId.includes(key(cell))));
@@ -38,7 +51,7 @@ export function readEmployeeMasterUpdateSheets(sheets) {
     head.forEach((cell,column)=>{
       const label = text(cell);
       if (!label) return;
-      const field = Object.keys(headings).find(field=>headings[field].includes(key(cell)));
+      const field = Object.keys(headings).find(field=>wanted.has(field)&&headings[field].includes(key(cell)));
       if (field && columns[field]===undefined) { columns[field]=column; used.push(label); }
       else ignored.push(label);
     });
@@ -49,7 +62,7 @@ export function readEmployeeMasterUpdateSheets(sheets) {
       count++;
       const row = headingRow+index+2, employeeId = text(cells[columns.employeeId]).toUpperCase().replace(/[\s-]+/g,''), person = text(cells[columns.name]);
       if (!/^(?:CMPL|CMLL)?\d{1,9}$/.test(employeeId)||!Number(employeeId.replace(/\D/g,''))) { problems.push({sheet:name,row,employeeId,name:person,reason:employeeId?'Employee ID not understood':'No Employee ID on this row'}); return; }
-      const values = Object.fromEntries(UPDATE_FIELDS.filter(([field])=>columns[field]!==undefined).map(([field])=>[field,text(cells[columns[field]])]));
+      const values = Object.fromEntries(fields.filter(([field])=>columns[field]!==undefined).map(([field])=>[field,text(cells[columns[field]])]));
       entries.push({sheet:name,row,employeeId,site:columns.site===undefined?'':text(cells[columns.site]),values});
       read++;
     });

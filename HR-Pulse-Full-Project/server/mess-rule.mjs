@@ -93,7 +93,9 @@ export function messPlanValue(value, master = null) {
   const key = squeeze(value);
   if (!key) return '';
   const plans = plansOf(master);
-  const plan = plans.find(p => squeeze(p.id) === key) || plans.find(p => squeeze(p.label) === key);
+  // Also "D113 · ₹113 per day", as Employee Master shows and downloads it (messPlanLabel).
+  const plan = plans.find(p => squeeze(p.id) === key) || plans.find(p => squeeze(p.label) === key)
+    || plans.find(p => squeeze(`${p.id} · ${p.label}`) === key);
   return plan ? text(plan.id) : null;
 }
 /** How a stored plan is shown: "D113 · ₹113 per day", the code alone when the master no longer holds it, or blank. */

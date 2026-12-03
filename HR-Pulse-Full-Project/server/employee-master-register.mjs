@@ -95,7 +95,7 @@ const employeeMasterSourceLabels = [
   'MONTH','RELAY','COLUMN 44',
 ];
 
-function employeeSourceFields(data={}, joiningPay={}) {
+export function employeeSourceFields(data={}, joiningPay={}) {
   const salary = {salaryScheme:data.salaryScheme||data.salaryType||'',skill:data.skill||data.salarySkill||data.skillCategory||''};
   const values = new Map();
   const amounts = {monthlyGrossSalary:new Set(),fixedSalary:new Set()};

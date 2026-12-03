@@ -8,8 +8,9 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {employeeNumber,samePerson,heldNumbers,typedIdProblem} from './employee-number.mjs';
 import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} from './working-hours.mjs';
-import {isEmployeeEntry,reportBankDetails} from './employee-master-register.mjs';
-import {UPDATE_FIELDS} from './employee-master-update-sheet.mjs';
+import {isEmployeeEntry,reportBankDetails,employeeSourceFields} from './employee-master-register.mjs';
+import {UPDATE_FIELDS,SALARY_UPDATE_FIELDS,sectionFields} from './employee-master-update-sheet.mjs';
+import {salaryAmount,salarySchemeCode,skillCode} from './salary-classification.mjs';
 import {hrSiteCode,SITE_NAMES} from './mis-site-move.mjs';
 import {accommodationValue,messPlanValue} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
@@ -19,7 +20,8 @@ import {siteIds} from './scope.mjs';
 
 export const EMPLOYEE_MASTER_UPDATE_LIMIT = 15000;
 const LIST_LIMIT = 2000;
-const labels = Object.fromEntries(UPDATE_FIELDS);
+const labels = Object.fromEntries([...UPDATE_FIELDS,...SALARY_UPDATE_FIELDS]);
+const SECTIONS = new Set(['','salary']);
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
 const text = value => value === null || value === undefined ? '' : String(value).trim();
 const squash = value => text(value).replace(/\s+/g,' ');
@@ -27,7 +29,8 @@ const same = (a,b) => squash(a).toUpperCase()===squash(b).toUpperCase();
 const mobile = value => { let digits=text(value).replace(/\D/g,''); if (digits.length===12&&digits.startsWith('91')) digits=digits.slice(2); if (digits.length===11&&digits.startsWith('0')) digits=digits.slice(1); return /^[6-9]\d{9}$/.test(digits)?digits:''; };
 const isEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
-function parseRows(rows) {
+function parseRows(rows, section = '') {
+  const known = new Set(sectionFields(section).map(([field])=>field));
   if (!Array.isArray(rows) || !rows.length || rows.length > EMPLOYEE_MASTER_UPDATE_LIMIT) throw fail(`Send 1 to ${EMPLOYEE_MASTER_UPDATE_LIMIT.toLocaleString('en-IN')} Employee Master rows at a time.`);
   return rows.map((row,index)=>{
     const bad = () => fail(`Employee Master update row ${index+1}: invalid value.`);
@@ -35,7 +38,7 @@ function parseRows(rows) {
     const employeeId = clean(row?.employeeId,40), number = employeeNumber(employeeId);
     if (!number || typedIdProblem(employeeId)) throw fail(`Employee Master update row ${index+1}: enter a valid Employee ID.`);
     const input = row?.values && typeof row.values==='object' && !Array.isArray(row.values) ? row.values : {};
-    if (Object.keys(input).some(key=>!Object.hasOwn(labels,key))) throw bad();
+    if (Object.keys(input).some(key=>!known.has(key))) throw bad();
     const values = Object.fromEntries(Object.entries(input).map(([key,value])=>[key,clean(value,1000)]));
     return {employeeId,number,values,site:clean(row?.site,120),sheet:clean(row?.sheet,120),row:Number.isInteger(row?.row)?row.row:index+1};
   });
@@ -54,9 +57,17 @@ export function lineChanges(current, values, allowed, messMaster = null) {
     else if (field==='accommodation') { next = accommodationValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not Camp (Non-local) or Non-Camp (Local)`); continue; } }
     else if (field==='messPlan') { next = messPlanValue(value,messMaster); if (!next) { ignored.push(`${labels[field]} "${value}" is not a plan of the Mess Master`); continue; } }
     else if (field==='weeklyOff') { next = weeklyOffValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a day of the week`); continue; } }
+    // Import Salary Details (owner, 3 Dec 2026). Saved as Edit saves them; compared with what Employee Master shows.
+    else if (field==='salaryScheme') { const code = salarySchemeCode(value); if (!code) { ignored.push(`${labels[field]} "${value}" is not HPC or NON-HPC`); continue; } next = code==='FIX'?'NON-HPC':'HPC'; }
+    else if (field==='skill') { next = skillCode(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a skill category A, B, C or D`); continue; } }
+    else if (field==='monthlyGrossSalary'||field==='fixedSalary') { const amount = salaryAmount(value); if (!amount) { ignored.push(`${labels[field]} "${value}" is not an amount in rupees`); continue; } next = String(amount); }
     const was = field==='accommodation' ? text(accommodationValue(current[field])) : text(current[field]);
     const unchanged = field==='workingHours' ? workingHoursNumber(was)===workingHoursNumber(next)
-      : field==='contact' ? (mobile(was)||was)===next : same(was,next);
+      : field==='contact' ? (mobile(was)||was)===next
+      : field==='salaryScheme' ? salarySchemeCode(was)===salarySchemeCode(next)
+      : field==='skill' ? skillCode(was)===next
+      : field==='monthlyGrossSalary'||field==='fixedSalary' ? Math.round(salaryAmount(was))===Math.round(Number(next))
+      : same(was,next);
     if (!unchanged) changes.push({field,label:labels[field],from:was,to:next});
   }
   return {changes,ignored};
@@ -71,7 +82,10 @@ async function access(db, profile) {
 export function createEmployeeMasterUpdate(pool) {
   return {
     async updateEmployeeMasterFromExcel(profile, input) {
-      const scope = await access(pool, profile), apply = input?.apply === true, rows = parseRows(input?.rows);
+      const section = input?.section ?? '';
+      if (!SECTIONS.has(section)) throw fail('Choose Update from Excel or Import Salary Details.');
+      const salary = section==='salary';
+      const scope = await access(pool, profile), apply = input?.apply === true, rows = parseRows(input?.rows, section);
       const allowed = await loadWorkingHours(pool), messMaster = await loadMessMaster(pool), file = text(input?.file).slice(0,200);
       const db = await pool.connect();
       try {
@@ -107,6 +121,8 @@ export function createEmployeeMasterUpdate(pool) {
           const lines = registerBy.get(number) || [];
           if (!lines.length) {
             if ((joinedBy.get(number)||[]).length) { held.joined.push(line(row,'Joined through HR Pulse: edit under Corporate / HO or OB / COAL › Update Existing Employee.')); continue; }
+            // Salary Details change people already in Employee Master; nobody is added from a salary file.
+            if (salary) { held.notFound.push(line(row,'Not in Employee Master. Add the person first (Import Excel or Update from Excel).')); continue; }
             const name = squash(row.values.name);
             if (!site || !name || taken.has(Number(number))) { held.notFound.push(line(row,!site?'Choose the site to add new employees.':!name?'A name is needed to add a new employee.':'This number is held outside your sites or reserved by a joining form.')); continue; }
             const {changes,ignored:notes} = lineChanges({}, row.values, allowed, messMaster);
@@ -125,8 +141,11 @@ export function createEmployeeMasterUpdate(pool) {
           if (site && target.site_code!==site.code) { held.otherSite.push(line(row,`In Employee Master at ${siteName(target.site_code)}. A site move is an Employee Transfer.`)); continue; }
           if (sheetSite && target.site_code!==sheetSite) { held.otherSite.push(line(row,`The sheet says ${row.site}; Employee Master has ${siteName(target.site_code)}.`)); continue; }
           if (row.values.name && !samePerson(target.name,row.values.name)) { held.otherName.push(line(row,`Employee Master: ${target.name}`)); continue; }
-          const current = {...target.data,name:target.name,aFormNo:reportBankDetails({...target.data,sources:target.sources}).aFormNo};
-          const {changes,ignored:notes} = lineChanges(current,row.values,allowed,messMaster);
+          const current = {...target.data,name:target.name,aFormNo:reportBankDetails({...target.data,sources:target.sources}).aFormNo,
+            ...(salary?employeeSourceFields({...target.data,sources:target.sources}):{})};
+          // A salary file's Name only checks the person (above); it is never written.
+          const {name:_name,...salaryValues} = row.values;
+          const {changes,ignored:notes} = lineChanges(current,salary?salaryValues:row.values,allowed,messMaster);
           if (notes.length) ignored.push(line(row,notes.join('; ')));
           if (!changes.length) { unchanged++; continue; }
           updates.push({id:target.id,employeeId:target.employee_id,name:target.name,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes});
@@ -140,7 +159,7 @@ export function createEmployeeMasterUpdate(pool) {
         if (apply) {
           const patches = updates.map(update=>({id:update.id,patch:Object.fromEntries(update.changes.map(change=>[change.field,change.to])),
             detail:{fields:update.changes.map(change=>change.field),before:Object.fromEntries(update.changes.map(change=>[change.field,change.from])),
-              after:Object.fromEntries(update.changes.map(change=>[change.field,change.to])),source:'Update Employee Master from Excel',file,sheet:update.sheet,row:update.row}}));
+              after:Object.fromEntries(update.changes.map(change=>[change.field,change.to])),source:salary?'Import Salary Details from Excel':'Update Employee Master from Excel',file,sheet:update.sheet,row:update.row}}));
           for (let offset = 0; offset < patches.length; offset += 500) {
             const batch = JSON.stringify(patches.slice(offset,offset+500));
             await db.query(`UPDATE hr_employee_master_register r SET data=r.data||e.patch,name=COALESCE(e.patch->>'name',r.name),version=r.version+1
@@ -156,7 +175,7 @@ export function createEmployeeMasterUpdate(pool) {
           }
           if (updates.length || additions.length) {
             await db.query("INSERT INTO hr_audit (actor,action,kind,detail) VALUES ($1,'EXCEL_UPDATE','employeeMasterRegister',$2)",
-              [profile.actor,{file,siteCode:site?.code||'',updated:updates.length,added:additions.length,same:unchanged,
+              [profile.actor,{file,section:salary?'Salary Details':'',siteCode:site?.code||'',updated:updates.length,added:additions.length,same:unchanged,
                 held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),ignoredValues:ignored.length,notInFile:notInFile.length}]);
           }
           await db.query('COMMIT');
