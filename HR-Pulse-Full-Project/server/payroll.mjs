@@ -280,7 +280,10 @@ async function verifySlip(db,scope,ref,code){
   if(!match||wanted.length!==10) throw fail('Enter the payslip reference (PSL/YYYY-MM/Employee ID) and its 10-character code.');
   const rows=(await db.query(`SELECT p.slip FROM hr_payroll_period p JOIN hr_records e ON e.id=p.employee_id
     WHERE e.kind='employees' AND ($1::text[] IS NULL OR e.data->>'siteId'=ANY($1)) AND p.month=$2 AND p.slip->>'verifyCode'=$3`,[scope,match[1],wanted])).rows;
-  const slip=rows.map(r=>r.slip).find(s=>slipRef(s.month,s.employee.code).toUpperCase()===match[0]);
+  // The Employee ID part as the slip prints it, or the same number typed another way (CMPL = CMLL = leading zeros).
+  const typed=employeeNumber(match[3]);
+  const slip=rows.map(r=>r.slip).find(s=>slipRef(s.month,s.employee.code).toUpperCase()===match[0]
+    ||(!!typed&&s.month===match[1]&&employeeNumber(s.employee.code)===typed));
   if(!slip) return {valid:false};
   return {valid:true,ref:slipRef(slip.month,slip.employee.code),name:slip.employee.name,code:slip.employee.code,month:slip.month,
     paidDays:slip.paidDays,gross:slip.gross,net:slip.net,issuedAt:slip.issuedAt??null,signature:checkSignature(slip)};

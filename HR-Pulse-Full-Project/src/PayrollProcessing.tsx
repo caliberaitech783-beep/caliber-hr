@@ -82,17 +82,23 @@ const SIGNATURE_NOTE:Record<string,string>={valid:'Digital signature checked: no
   unsigned:'This payslip was issued without a digital signature.',unchecked:'The digital signature could not be checked: the server has no signing key.'};
 /** Payroll › Verify a payslip: the reference and code printed with the payslip's QR, checked against the issued slip. */
 export function VerifySlip({grant}:{grant:string}){
+  // Month + Employee ID build the reference (owner, 3 Dec 2026: "add month selector in verify payslip too"); a full
+  // reference typed or pasted in the Employee ID box (PSL/2026-11/CMLL1234) is used as it is.
+  const [month,setMonth]=useState(()=>lastMonth());
   const [ref,setRef]=useState(''),[code,setCode]=useState(''),[result,setResult]=useState<Verified|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const typed=ref.trim(),fullRef=/^PSL\//i.test(typed);
   async function check(e:FormEvent<HTMLFormElement>){
     e.preventDefault();setBusy(true);setError('');setResult(null);
-    try{setResult(await api<Verified>(grant,'payroll?'+new URLSearchParams({verify:ref.trim(),code:code.trim()})));}
+    const verify=fullRef?typed:`PSL/${month}/${typed.toUpperCase()}`;
+    try{setResult(await api<Verified>(grant,'payroll?'+new URLSearchParams({verify,code:code.trim()})));}
     catch(err){setError((err as Error).message);}finally{setBusy(false);}
   }
   return <details className="payroll-verify-box"><summary>Verify a payslip</summary>
-    <p>Enter the reference and code printed beside the payslip's QR (a bank or landlord may read them out).</p>
+    <p>Choose the payslip's month, enter the Employee ID and the code printed beside the payslip's QR (a bank or landlord may read them out). The full reference (PSL/2026-11/CMLL00000) can also be entered in place of the Employee ID.</p>
     <form className="payroll-verify" onSubmit={check}>
-      <label>Payslip reference<input required value={ref} onChange={e=>setRef(e.target.value)} placeholder="PSL/2026-11/CMLL00000"/></label>
+      <label>Month<input type="month" required={!fullRef} disabled={fullRef} value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+      <label>Employee ID or reference<input required value={ref} onChange={e=>setRef(e.target.value)} placeholder="CMLL00000"/></label>
       <label>Verification code<input required value={code} onChange={e=>setCode(e.target.value)} placeholder="7KQ2M-9XD4P"/></label>
       <button disabled={busy}>Verify</button>
     </form>

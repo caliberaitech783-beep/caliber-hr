@@ -64,6 +64,13 @@ test('payslip verification: random 10-character code, checked by reference and c
   assert.deepEqual(await verify('PSL/2026-11/CMLL00000','7KQ2M9XD4Q'),{valid:false});
   assert.deepEqual(await verify('PSL/2026-11/CMLL99999','7KQ2M9XD4P'),{valid:false},'the code of another employee does not verify');
   assert.match((await verify('2026-11','7KQ2M9XD4P')).error,/payslip reference/);
+  // Month + Employee ID typed another way (CMPL = CMLL = leading zeros) finds the same slip; another month does not.
+  const numbered={...slip,employee:{name:'Sample Employee',code:'CMLL01234'}};
+  const db2={query:async(sql,params)=>({rows:sql.includes('hr_payroll_period')&&params[1]==='2026-11'&&params[2]==='7KQ2M9XD4P'?[{slip:numbered}]:[]})};
+  const verify2=(ref,code)=>payroll(db2,profile,'GET',new URLSearchParams({verify:ref,code}),{});
+  for(const typed of ['CMLL01234','CMPL1234','1234','cmll 1234']) assert.equal((await verify2('PSL/2026-11/'+typed,'7KQ2M9XD4P')).ref,'PSL/2026-11/CMLL01234',typed);
+  assert.deepEqual(await verify2('PSL/2026-10/CMLL01234','7KQ2M9XD4P'),{valid:false});
+  assert.deepEqual(await verify2('PSL/2026-11/CMLL1235','7KQ2M9XD4P'),{valid:false});
 });
 
 test('payslip statutory details: PAN and account are masked, bank falls back to the Employee Master line',()=>{
