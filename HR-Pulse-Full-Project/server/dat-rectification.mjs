@@ -183,14 +183,13 @@ export function cleanManual(people, from, to) {
   return {rows, duplicates};
 }
 
-export const OTP_MINUTES = 15, OTP_TRIES = 5, MAX_OTP_CHANGES = 500;
+export const OTP_MINUTES = 15, OTP_TRIES = 5;
 const otpHash = (id, otp) => createHash('sha256').update('dat-rect:' + id + ':' + otp).digest('hex');
 const norm = value => String(value ?? '').trim().toLowerCase();
 
 /** The changes as the browser sends them, checked: one per employee and day, P needs a remark. */
 export function cleanChanges(changes, from, to) {
   if (!Array.isArray(changes) || !changes.length) fail('Select at least one change.');
-  if (changes.length > MAX_OTP_CHANGES) fail(`Select up to ${MAX_OTP_CHANGES} changes for one OTP.`);
   const out = new Map();
   for (const c of changes) {
     const biometricId = clean(c?.biometricId, 24), date = String(c?.date || ''), target = c?.to, remark = clean(c?.remark, 200);
