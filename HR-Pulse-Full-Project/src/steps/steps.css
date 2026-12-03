@@ -1,0 +1,30 @@
+/* Step reports: "Step N · …" headings with Back, and lines that open the next step (src/steps/StepSection.tsx). */
+.step-section{margin-top:16px}
+.step-section:first-of-type{margin-top:4px}
+.step-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin:0 0 10px;padding:10px 14px;border-left:4px solid #522e90;border-radius:8px;background:#f7f2fc}
+.step-title{flex:1 1 320px;min-width:0}
+.step-heading h3{margin:0;font-size:16px;line-height:1.3;color:#2e2737}
+.step-heading p{margin:3px 0 0;font-size:12.5px;line-height:1.45;color:#4b3d5c;font-weight:600}
+/* Two class names each: the page's own button look (.data-card button) must not win over these. */
+.step-heading .step-back{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;height:36px;min-height:0;padding:0 14px;border:0;border-radius:999px;background:#522e90;color:#fff;font:inherit;font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer}
+.step-heading .step-back:hover,.step-heading .step-back:focus-visible{background:#3f2272;outline:0}
+.step-heading .step-back:focus-visible{box-shadow:0 0 0 3px #d9c8f3}
+.step-heading .step-back svg{width:16px;height:16px;flex:none}
+/* A line that opens the next step: the whole line takes the press; the name is the button for the keyboard. */
+tr.step-line{cursor:pointer}
+tr.step-line:hover td{background:#faf5ff}
+tr.step-line.step-picked td{background:#efe5fb}
+tr.step-line.step-picked td:first-child{box-shadow:inset 4px 0 0 #522e90}
+.step-section .step-open{display:inline;height:auto;min-height:0;padding:0;border:0;border-radius:0;background:none;color:#522e90;font:inherit;text-align:left;white-space:nowrap;cursor:pointer}
+.step-section tr.step-line:hover .step-open strong{text-decoration:underline}
+.step-section .step-open:focus-visible{outline:2px solid #7c3aed;outline-offset:2px;border-radius:4px}
+.night-mode .step-section .step-open{color:#c4b5fd}
+/* The line of the day that was pressed, inside a later step that lists every day. */
+tr.step-marked td{background:#fff6dc}
+.night-mode .step-heading{background:#2b2540;border-left-color:#a78bfa}
+.night-mode .step-heading h3{color:#f5f1fa}
+.night-mode .step-heading p{color:#cfc5e0}
+.night-mode tr.step-line:hover td{background:#2f2947}
+.night-mode tr.step-line.step-picked td{background:#3a3355}
+.night-mode tr.step-marked td{background:#453a1c}
+@media print{.step-back{display:none!important}}

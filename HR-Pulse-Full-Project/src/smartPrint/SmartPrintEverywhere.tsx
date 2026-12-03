@@ -87,7 +87,9 @@ export default function SmartPrintEverywhere({root,pageName}: {root: RefObject<H
         anchor.className=ANCHOR;
         block.parentElement.insertBefore(anchor,block);
         const title=tableTitle(table,pageName),columns=readTable(table).columns;
-        const entry={id:++ids,table,anchor,title,columns,list:listKey(title,columns),shown:0,total:0};
+        // A step of a step report names its list itself: its title changes with the site or date pressed, its saved columns must not.
+        const named=table.closest('[data-smart-print-list]')?.getAttribute('data-smart-print-list')||title;
+        const entry={id:++ids,table,anchor,title,columns,list:listKey(named,columns),shown:0,total:0};
         known.set(table,{...entry,...filterScreen(entry)});
       }
       publish();

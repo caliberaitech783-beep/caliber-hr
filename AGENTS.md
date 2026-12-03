@@ -696,3 +696,15 @@ Asked for on 29 November 2026 and first tried as a bot on one PC: a trip card ba
 
 - `GET /api/integrations/mis/leave-od` also sends active or approved Holiday Master dates with their resolved HR site name. A blank Holiday Master site is sent as `All sites`.
 - Pulse-II uses these HR holidays only for Final Attendance Roster 1 (HPC Driver / Operator). A Driver / Operator with trip-card duty on the public holiday remains `P`; without duty the mark is `PH`. Other Staff and all other attendance rules remain unchanged.
+
+# Step reports: "Step N" headings with Back
+
+Owner, 3 December 2026 (first built in Pulse-II, PR 706): "give a back button on each such [step heading], wherein if click back on Step 4, then it should guide us to Step 3"; and on where to add more step reports: "HR first and then VLB".
+
+- A step report opens one step under the other: Step 1 is the first list, and pressing a line opens the next step below it. Every step is drawn with `StepSection` (`src/steps/StepSection.tsx`): the heading "Step N · what it shows", one line with the counts and what a press opens, and from Step 2 on **Back to Step N−1**.
+- Back brings the step before to the top of the page, under the top bar, and closes nothing: the step the user came from stays open below (`src/steps/stepBack.ts`, the same rule as Pulse-II's `src/step-heading-back.js`). The button names the step it really goes to. Step 1 has no Back.
+- A line that opens a step is a `tr.step-line` whose name is a `button.step-open`; the open line is marked (`step-picked`). A step opened by a press comes to the top of the page; give its `StepSection` a `key` that changes with the line pressed, so the step and its Smart Print title open afresh for another line.
+- Steps are drawn on the page, never in a dialog, so each step's table gets Smart Print and one-click sorting by itself. `list` on a `StepSection` names the Smart Print list (`data-smart-print-list`), so saved columns and reports do not change with the site or date in the title.
+- A step is counted from what the page has already read wherever that is possible; a press should not ask the server again.
+- Site-wise attendance (Attendance Management › Shift management) is the first step report: Step 1 the sites → Step 2 the dates of the site pressed → Step 3 the people of the date pressed → Step 4 the person pressed, day by day, with the pressed date marked (`SiteSteps` in `src/AttendanceRegister.tsx`). All four steps come from the page's one `attendance/register` read. That read holds In, Out and worked hours of a day, not every punch with its machine, so Step 4 lists days, not single punches.
+- `src/steps/steps.test.tsx` checks the rule and the Site-wise attendance steps.
