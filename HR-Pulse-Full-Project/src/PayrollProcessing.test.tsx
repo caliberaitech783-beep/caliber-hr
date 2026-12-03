@@ -16,7 +16,7 @@ it('opens every payroll workflow; OT is not calculated for now, so there is no O
   await screen.findByRole('heading',{name:'Salary structure'});
   for(const name of ['Monthly payroll processing','Salary revision','Allowances & deductions','Bonus & incentives','Payslip generation','PF / ESIC / PT / TDS','Full & final settlement']){
     fireEvent.click(screen.getByRole('button',{name}));
-    expect(screen.getByRole('heading',{name})).toBeInTheDocument();
+    expect(await screen.findByRole('heading',{name})).toBeInTheDocument();
   }
   expect(screen.queryByRole('button',{name:'Overtime calculations'})).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'Allowances & deductions'}));
@@ -26,6 +26,26 @@ it('opens every payroll workflow; OT is not calculated for now, so there is no O
     action:'adjustments',structureMonth:'2020-01',version:4,allowance:250
   })));
   await screen.findByText('Saved.');
+});
+
+it('Payslip generation has its own Payslip month, starting on last month, for one employee\'s payslip and PDF',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  query.mockImplementation(async(_grant,path)=>{
+    if(path==='payroll') return [{id:'e1',name:'Employee One',code:'E01'}];
+    if(path==='payroll?sites=1') return [];
+    return {history:[],inputs:{},version:1,slip:null,settlement:null,exitMonth:null,preview:null};
+  });
+  render(<PayrollProcessing grant="grant"/>);
+  await screen.findByLabelText('Payroll date');
+  fireEvent.click(screen.getByRole('button',{name:'Payslip generation'}));
+  expect(screen.queryByLabelText('Payroll date')).toBeNull();
+  expect(screen.getByLabelText('Payslip month')).toHaveValue(lastMonth());
+  await waitFor(()=>expect(query).toHaveBeenCalledWith('grant','payroll?employee=e1&month='+lastMonth()));
+  fireEvent.change(screen.getByLabelText('Payslip month'),{target:{value:'2026-10'}});
+  await waitFor(()=>expect(query).toHaveBeenCalledWith('grant','payroll?employee=e1&month=2026-10'));
+  fireEvent.click(screen.getByRole('button',{name:'Salary structure'}));
+  expect(screen.getByLabelText('Payroll date')).toBeInTheDocument();
 });
 
 it('verifies a payslip by the reference and code beside its QR',async()=>{
