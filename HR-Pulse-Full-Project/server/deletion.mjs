@@ -2,10 +2,11 @@ import {canWrite} from './modules.mjs';
 import {assignedSites,siteIds,scopeSql} from './scope.mjs';
 import {balance} from './leave.mjs';
 import {requestSiteFilterSql} from './request-site-filter.mjs';
-export const deletableKinds=['employees','holidays','leaveTypes','leavePolicies','leavePeriods','leaveAllocations','leaveRequests','leaveEncashments','leaveBlocks'];
+export const deletableKinds=['employees','holidays','leaveTypes','leavePolicies','leavePeriods','leaveAllocations','leaveRequests','leaveEncashments','leaveBlocks','outDutyRequests'];
 const fail=(message,status=409)=>{throw Object.assign(new Error(message),{status});};
-function authorize(profile,kind){if(!deletableKinds.includes(kind))fail('Deletion is not supported for this module',400);if(!canWrite(profile,kind))fail('Your permissions do not allow deletion',403);if(assignedSites(profile)!==null&&!['employees','holidays','leaveBlocks','leaveAllocations','leaveRequests','leaveEncashments'].includes(kind))fail('Global masters require access to all sites',403);}
-function leaveSite(input){const siteId=String(input?.siteId||'');if(!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(siteId))fail('Select Site / Office before deleting leave records',400);return siteId;}
+function authorize(profile,kind){if(!deletableKinds.includes(kind))fail('Deletion is not supported for this module',400);if(!canWrite(profile,kind))fail('Your permissions do not allow deletion',403);if(assignedSites(profile)!==null&&!['employees','holidays','leaveBlocks','leaveAllocations','leaveRequests','leaveEncashments','outDutyRequests'].includes(kind))fail('Global masters require access to all sites',403);}
+function requestSite(input,label='request'){const siteId=String(input?.siteId||'');if(!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(siteId))fail(`Select Site / Office before deleting ${label} records`,400);return siteId;}
+const leaveSite=input=>requestSite(input,'leave');
 export function createDeletion(pool){return {
  async deletePreview(profile,kind,input={}){
   authorize(profile,kind);
@@ -57,6 +58,28 @@ export function createDeletion(pool){return {
    for(const row of rows)await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'PURGE_LEAVE','leaveRequests',$2,$3)",[profile.actor,row.id,{code:row.code,name:row.name,status:row.status}]);
    await db.query('DELETE FROM hr_approvals WHERE record_id=ANY($1::uuid[])',[ids]);
    await db.query("DELETE FROM hr_records WHERE kind='leaveRequests' AND id=ANY($1::uuid[])",[ids]);
+   await db.query('COMMIT');return {deleted:rows.length};
+  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
+ },
+ async deleteOdPreview(profile,input={}){
+  authorize(profile,'outDutyRequests');
+  const selectedSite=requestSite(input,'OD');
+  const rows=(await pool.query("SELECT r.id,r.version FROM hr_records r WHERE r.kind='outDutyRequests' AND "+scopeSql('r','$1','$2')+' AND '+requestSiteFilterSql('r','$3')+' ORDER BY r.id LIMIT 10001',[await siteIds(pool,profile),profile.actor,selectedSite])).rows;
+  if(rows.length>10000)fail('Delete individual records first; bulk deletion supports 10,000 records');
+  return {records:rows};
+ },
+ async deleteOdRecords(profile,input){
+  authorize(profile,'outDutyRequests');
+  if(input.confirmation!=='DELETE ALL OD RECORDS')fail('Type DELETE ALL OD RECORDS to confirm',400);
+  const selectedSite=requestSite(input,'OD'),targets=input.records;
+  if(!Array.isArray(targets)||!targets.length||targets.length>10000||targets.some(r=>!r||!/^[0-9a-f-]{36}$/i.test(r.id)||!Number.isInteger(r.version))||new Set(targets.map(r=>r.id)).size!==targets.length)fail('Invalid deletion selection',400);
+  const db=await pool.connect();try{await db.query('BEGIN');await db.query('LOCK TABLE hr_records IN SHARE ROW EXCLUSIVE MODE');const ids=targets.map(r=>r.id);
+   const rows=(await db.query("SELECT r.* FROM hr_records r WHERE r.kind='outDutyRequests' AND r.id=ANY($1::uuid[]) AND "+scopeSql('r','$2','$3')+' AND '+requestSiteFilterSql('r','$4')+' FOR UPDATE',[ids,await siteIds(db,profile),profile.actor,selectedSite])).rows;
+   if(rows.length!==targets.length)fail('OD records changed or are outside the selected site. Reload before deleting.');
+   if(rows.some(row=>row.version!==targets.find(target=>target.id===row.id).version))fail('An OD record changed. Reload before deleting.');
+   for(const row of rows)await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'PURGE_OD','outDutyRequests',$2,$3)",[profile.actor,row.id,{code:row.code,name:row.name,status:row.status,siteId:selectedSite}]);
+   await db.query('DELETE FROM hr_approvals WHERE record_id=ANY($1::uuid[])',[ids]);
+   await db.query("DELETE FROM hr_records WHERE kind='outDutyRequests' AND id=ANY($1::uuid[])",[ids]);
    await db.query('COMMIT');return {deleted:rows.length};
   }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
  }

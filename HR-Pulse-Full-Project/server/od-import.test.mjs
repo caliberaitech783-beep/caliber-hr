@@ -53,7 +53,8 @@ function setup({existing = [], submitFails = false, previewFails = false} = {}) 
       {id: REG, name: 'Ramesh Yadav', site_id: MAJRI, data: {employeeId: 'CMPL101', status: 'ACTIVE'}},
       {id: '20000000-0000-4000-8000-000000000009', name: 'Left Man', site_id: MAJRI, data: {employeeId: 'CMLL300', status: 'LEFT'}},
     ]};
-    if (sql.includes("kind='sites'")) return {rows: sites};
+    if (sql.includes("SELECT 1 FROM hr_records WHERE kind='sites'")) return {rows: [{}], rowCount: 1};
+    if (sql.includes("kind='sites'")) return {rows: params?.[0] ? sites.filter(site => params[0].includes(site.id)) : sites};
     if (sql.includes("kind='outDutyRequests'")) return {rows: existing.filter(row => params[0].includes(row.employee_id))};
     throw new Error('unexpected ' + sql);
   }};
@@ -73,7 +74,7 @@ const profile = {actor: 'sitehr'};
 
 test('check places Employee Master lines and joined employees by their own id and lists the rest', async () => {
   const {pool, service, saved} = setup({existing: [{code: 'OD7/2026', status: 'PENDING', employee_id: JOINED, from_date: '2026-12-03', to_date: '2026-12-04'}]});
-  const result = await importOutDuty({pool, service, profile, scope: [MAJRI], body: {lines: [
+  const result = await importOutDuty({pool, service, profile, scope: [MAJRI], body: {siteId: MAJRI, lines: [
     line({line: 2}),
     line({line: 3, employeeId: 'CMPL500'}),
     line({line: 4, employeeId: 'CMLL300'}),
@@ -92,7 +93,7 @@ test('check places Employee Master lines and joined employees by their own id an
 
 test('apply saves each chosen line with the record id and submits it into the OD route, never approved', async () => {
   const {pool, service, saved, submitted} = setup();
-  const result = await importOutDuty({pool, service, profile, scope: null, body: {apply: true, lines: [line(), line({line: 3, employeeId: '500', dutyType: 'VTC', vtcCentre: 'Nagpur VTC'}), line({line: 4, employeeId: 'x1'})]}});
+  const result = await importOutDuty({pool, service, profile, scope: null, body: {apply: true, siteId: MAJRI, lines: [line(), line({line: 3, employeeId: '500', dutyType: 'VTC', vtcCentre: 'Nagpur VTC'}), line({line: 4, employeeId: 'x1'})]}});
   assert.equal(result.submitted, 2);
   assert.deepEqual(result.codes, ['OD1/2026', 'OD2/2026']);
   assert.deepEqual(result.held, [{line: 4, reason: 'Employee ID x1 is not a number'}]);
@@ -108,11 +109,19 @@ test('apply saves each chosen line with the record id and submits it into the OD
 
 test('a submit the route refuses leaves a draft with the reason; a missing preview holds the line', async () => {
   const refused = setup({submitFails: true});
-  const result = await importOutDuty({pool: refused.pool, service: refused.service, profile, scope: null, body: {apply: true, lines: [line()]}});
+  const result = await importOutDuty({pool: refused.pool, service: refused.service, profile, scope: null, body: {apply: true, siteId: MAJRI, lines: [line()]}});
   assert.equal(result.submitted, 0);
   assert.deepEqual(result.drafts, [{line: 2, code: 'OD1/2026', reason: 'Configure the HOD (concerned)'}]);
   const hidden = setup({previewFails: true});
-  const checked = await importOutDuty({pool: hidden.pool, service: hidden.service, profile, scope: null, body: {lines: [line()]}});
+  const checked = await importOutDuty({pool: hidden.pool, service: hidden.service, profile, scope: null, body: {siteId: MAJRI, lines: [line()]}});
   assert.equal(checked.lines[0].reason, 'Employee not found');
-  await assert.rejects(importOutDuty({pool: hidden.pool, service: hidden.service, profile, scope: null, body: {lines: []}}), /Import 1–500/);
+  await assert.rejects(importOutDuty({pool: hidden.pool, service: hidden.service, profile, scope: null, body: {siteId: MAJRI, lines: []}}), /Import 1–500/);
+});
+
+test('bulk import is restricted to the selected site and refuses missing or inaccessible site scope', async () => {
+  const {pool, service} = setup();
+  const checked = await importOutDuty({pool, service, profile, scope: [MAJRI], body: {siteId: MAJRI, lines: [line({site: 'Sasti OB'})]}});
+  assert.match(checked.lines[0].reason, /not one of your sites/);
+  await assert.rejects(importOutDuty({pool, service, profile, scope: [MAJRI], body: {lines: [line()]}}), /Select Site \/ Office/);
+  await assert.rejects(importOutDuty({pool, service, profile, scope: [MAJRI], body: {siteId: SASTI, lines: [line()]}}), error => error.status === 403);
 });

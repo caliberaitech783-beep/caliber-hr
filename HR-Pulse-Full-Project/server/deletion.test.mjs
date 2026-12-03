@@ -72,3 +72,23 @@ test('leave bulk deletion requires an explicit selected site before preview or c
  await assert.rejects(service.deleteLeavePreview(leaveUser,{}),/Select Site \/ Office/);
  await assert.rejects(service.deleteLeaveRecords(leaveUser,{...input,confirmation:'DELETE ALL LEAVE RECORDS'}),/Select Site \/ Office/);
 });
+
+test('site-wise OD preview and permanent purge include every status but only the selected site',async()=>{
+ const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass']}};
+ const preview=createDeletion({async query(sql,values){assert.match(sql,/r\.kind='outDutyRequests'/);assert.match(sql,/selected_site\.id::text=\$3/);assert.equal(values[2],siteId);return {rows:input.records};}});
+ assert.deepEqual(await preview.deleteOdPreview(odUser,{siteId}),input);
+ const queries=[];const db={release(){},async query(sql){queries.push(sql);if(sql.startsWith('SELECT r.*'))return {rows:[{id,version:1,status:'APPROVED',code:'OD-1',name:'Site OD',data:{siteId}}]};return {rows:[],rowCount:0};}};
+ const service=createDeletion({connect:async()=>db});
+ assert.deepEqual(await service.deleteOdRecords(odUser,{...input,siteId,confirmation:'DELETE ALL OD RECORDS'}),{deleted:1});
+ assert.ok(queries.some(sql=>sql.includes("'PURGE_OD'")));
+ assert.ok(queries.some(sql=>sql.startsWith('DELETE FROM hr_approvals')));
+ assert.ok(queries.some(sql=>sql.startsWith("DELETE FROM hr_records WHERE kind='outDutyRequests'")));
+ assert.equal(queries.at(-1),'COMMIT');
+});
+
+test('site-wise OD purge requires a site and its exact confirmation phrase',async()=>{
+ const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass']}};
+ const service=createDeletion({connect:()=>{throw Error('must not connect');}});
+ await assert.rejects(service.deleteOdPreview(odUser,{}),/Select Site \/ Office/);
+ await assert.rejects(service.deleteOdRecords(odUser,{...input,siteId,confirmation:'DELETE'}),/DELETE ALL OD RECORDS/);
+});
