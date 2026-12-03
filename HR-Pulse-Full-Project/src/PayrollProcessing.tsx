@@ -188,9 +188,12 @@ export function BulkSlips({grant}:{grant:string}){
 
 type Sent={site:string;month:string;sent:number;parts:number;to:string[];noPan:string[]};
 /** Payroll › Send to Site HR: the month's finalized payslips of a site, each PDF locked by the employee's PAN, on Telegram. */
-export function SendSlips({grant,month}:{grant:string;month:string}){
+export function SendSlips({grant}:{grant:string}){
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<Sent|null>(null);
   const {sites,site,setSite}=useSites(grant,setError);
+  // Its own month, starting on last month like Bulk payslips (owner, 3 Dec 2026: "add month selector in send payslips too").
+  const [month,setMonth]=useState(()=>lastMonth());
+  useEffect(()=>setResult(null),[site,month]);
   async function send(){
     const name=sites.find(s=>s.id===site)?.name||'this site';
     if(!window.confirm(`Send every finalized payslip of ${name} for ${monthName(month)} to its Site HR on Telegram? Each PDF opens only with the employee's PAN.`))return;
@@ -201,7 +204,8 @@ export function SendSlips({grant,month}:{grant:string;month:string}){
   return <details className="payroll-send"><summary>Send payslips to Site HR on Telegram</summary>
     <p>Every finalized payslip of the site for {monthName(month)} goes to the site's HR Manager (Approval Master › Hierarchy) on the CALIBER HR bot, ten PDFs per message, to forward to each employee. Each PDF opens only with that employee's PAN.</p>
     <div className="payroll-verify"><label>Site<select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-      <button className="primary" disabled={busy||!site} onClick={()=>void send()}>Send to Site HR</button></div>
+      <label>Month<input type="month" value={month} disabled={busy} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+      <button className="primary" disabled={busy||!site||!month} onClick={()=>void send()}>Send to Site HR</button></div>
     {error&&<p className="error" role="alert">{error}</p>}
     {result&&<p role="status" className="payroll-verify-result ok">Queued {result.sent} payslip{result.sent===1?'':'s'} of {result.site} in {result.parts} Telegram message{result.parts===1?'':'s'} to {result.to.join(', ')}.
       {result.noPan.length>0&&<> Not sent, no valid PAN ({result.noPan.length}): {result.noPan.join(', ')}.</>}</p>}
@@ -262,7 +266,7 @@ export default function PayrollProcessing({grant}:{grant:string}){
   },[grant,retry]);
   return <section className="data-card"><h2>Payroll Processing</h2>
     <div className="payroll-workflows" role="group" aria-label="Payroll workflows">{workflows.map(x=><button type="button" key={x.id} aria-pressed={tab===x.id} onClick={()=>setTab(x.id)}>{x.name}</button>)}</div>
-    {tab==='slip'&&<><BulkSlips grant={grant}/><VerifySlip grant={grant}/>{month&&<SendSlips grant={grant} month={month}/>}</>}
+    {tab==='slip'&&<><BulkSlips grant={grant}/><VerifySlip grant={grant}/><SendSlips grant={grant}/></>}
     {error&&<p role="alert" className="error">{error} <button onClick={()=>setRetry(retry+1)}>Retry</button></p>}
     {loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
       <div className="record-form"><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
