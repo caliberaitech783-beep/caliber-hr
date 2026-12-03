@@ -110,8 +110,14 @@ export async function undoLockedDays(db, {number = null} = {}) {
   const removed = (await db.query(`DELETE FROM hr_dat_final f
     WHERE ($1::text IS NULL OR hr_employee_number(f.employee_code)=$1) AND f.status='P' AND f.remark=$2 AND f.bio_status='' AND ${NOT_COVERED}`,
     [number, LOCKED_REMARK]))?.rowCount || 0;
-  return {restored, removed};
+  // A day locked in Rectification while an entry covered it was saved P with this remark and bio P (dat-rectification.mjs,
+  // bio.exception): with no entry covering it now it is A, as a day with no punch asked and none counted.
+  const relocked = (await db.query(`UPDATE hr_dat_final f SET status='A',bio_status='',remark=$3
+    WHERE ($1::text IS NULL OR hr_employee_number(f.employee_code)=$1) AND f.status='P' AND f.remark=$2 AND f.bio_status='P' AND ${NOT_COVERED}`,
+    [number, LOCKED_REMARK, NOT_IN_FORCE]))?.rowCount || 0;
+  return {restored: restored + relocked, removed};
 }
+export const NOT_IN_FORCE = 'Biometric exception not in force this day: locked as P, now A';
 
 /** Removed entries that exempt no day any more: one removed on the day it was added, and one whose dates meet an entry of
     the same person added after it. Their to_date becomes the day before from_date. Safe to run again. Returns the numbers. */
@@ -123,8 +129,7 @@ export async function takeBackReplaced(db, {number = null} = {}) {
           WHERE n.employee_number=o.employee_number AND n.id<>o.id AND n.added_at>o.added_at AND (n.to_date IS NULL OR n.to_date>=n.from_date)
             AND n.from_date<=o.to_date AND (n.to_date IS NULL OR n.to_date>=o.from_date)
           ORDER BY n.added_at LIMIT 1) AS replaced,
-        (o.removed_at AT TIME ZONE 'Asia/Kolkata')::date=(o.added_at AT TIME ZONE 'Asia/Kolkata')::date
-          AND NOT starts_with(coalesce(o.remove_reason,''),'Exemption period ended') AS same_day
+        (o.removed_at AT TIME ZONE 'Asia/Kolkata')::date=(o.added_at AT TIME ZONE 'Asia/Kolkata')::date AS same_day
       FROM hr_biometric_exceptions o
       WHERE ($1::text IS NULL OR o.employee_number=$1) AND o.removed_at IS NOT NULL AND o.to_date IS NOT NULL AND o.to_date>=o.from_date)
     UPDATE hr_biometric_exceptions o SET to_date=o.from_date-1,
@@ -215,8 +220,8 @@ export function createBiometricExceptions(pool, {today = indiaDay} = {}) {
         // Removed entries of the person whose dates meet the new ones exempt no day any more, and the locked days only
         // they made present go back (owner, 3 Dec 2026: "it should work as per the master defined").
         const replaced = await takeBackReplaced(db, {number});
-        const undone = replaced.length ? await undoLockedDays(db, {number}) : {restored: 0, removed: 0};
-        if (replaced.length) await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'REPLACED','biometricExceptions',$2,$3)",
+        const undone = await undoLockedDays(db, {number});
+        if (replaced.length || undone.restored || undone.removed) await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'REPLACED','biometricExceptions',$2,$3)",
           [profile.actor, id, {employeeId: employee.employeeId, name: employee.name, fromDate, toDate, ...undone}]);
         // Days already locked in the Final Report become present too (owner, 3 Dec 2026).
         const locked = await presentOnLockedDays(db, {number, today});
