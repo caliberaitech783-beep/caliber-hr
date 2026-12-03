@@ -107,7 +107,9 @@ export function Records({columns,filters,actionLabel,grant,kind,module,readOnly=
     setError('');
   }catch(e){setError((e as Error).message);}finally{setLoading(false);}}
 
-  useEffect(()=>{let canceled=false;setLoading(true);const request=kind==='leaveRequests'?api<Listing>(grant,recordPath).then(result=>[result,null] as const):Promise.all([api<Listing>(grant,recordPath),api<Lookup[]>(grant,'lookups')]);request.then(([result,refs])=>{if(!canceled){setList(result);if(refs)setLookups(displayLookups(refs));setError('');}}).catch(e=>{if(!canceled)setError(e.message);}).finally(()=>{if(!canceled)setLoading(false);});return()=>{canceled=true;};},[grant,kind,page,search,status,extraQuery]);
+  useEffect(()=>{let canceled=false;setLoading(true);const request=kind==='leaveRequests'?api<Listing>(grant,recordPath).then(result=>[result,null] as const):Promise.all([api<Listing>(grant,recordPath),api<Lookup[]>(grant,'lookups')]);request.then(([result,refs])=>{if(!canceled){setList(result);if(refs)setLookups(displayLookups(refs));setError('');}}).catch(e=>{if(!canceled){setError(e.message);setList(current=>({...current,rows:[],total:0}));}}).finally(()=>{if(!canceled)setLoading(false);});return()=>{canceled=true;};},[grant,kind,page,search,status,extraQuery]);
+  // (catch above) This load runs when the site, type, dates, search or page change. If it fails, the rows on screen
+  // belong to the previous choice, so they are cleared: the error never sits above another site's records.
   // Leave records are the primary result. A transient optional lookup refresh must not replace a successful list with
   // the generic request banner; keep the already loaded site/type options and retry when this workspace is reopened.
   useEffect(()=>{if(kind!=='leaveRequests')return;let canceled=false;api<Lookup[]>(grant,'lookups').then(refs=>{if(!canceled)setLookups(displayLookups(refs));}).catch(()=>{});return()=>{canceled=true;};},[grant,kind]);

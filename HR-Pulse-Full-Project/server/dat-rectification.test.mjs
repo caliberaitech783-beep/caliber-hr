@@ -97,6 +97,11 @@ test('OTP changes are cleaned: one per employee and day, P needs a remark, dates
   assert.throws(() => cleanChanges([{biometricId: '1', date: D[0], to: 'A', remark: 'abc'}], D[0], D[1]), /changed to P only/);
 });
 
+test('one Directors OTP accepts every selected rectification case without a 500-case cutoff', () => {
+  const selected = Array.from({length: 1603}, (_, i) => ({biometricId: String(i + 1), date: D[i % 2], to: 'P', remark: 'Biometric machine was not working'}));
+  assert.equal(cleanChanges(selected, D[0], D[1]).length, 1603);
+});
+
 test('only a missing punch (to P) or a P* (back to MP) can go into an OTP request', () => {
   const people = buildRectification({register, manual: [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'P')], edits: [], locked: new Set()});
   assert.equal(checkChanges(people, [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}])[0].name, 'Santosh');
