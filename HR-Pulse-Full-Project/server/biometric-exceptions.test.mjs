@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createBiometricExceptions,exceptionRanges,rangesFor,exemptOn,presentOnLockedDays,NOT_WORKED} from './biometric-exceptions.mjs';
+import {createBiometricExceptions,exceptionRanges,rangesFor,exemptOn,presentOnLockedDays,NOT_WORKED,undoLockedDays,TAKEN_BACK,WAS_PATTERN,LOCKED_REMARK} from './biometric-exceptions.mjs';
 import {buildRegister} from './attendance-register.mjs';
 import {evaluateDay} from './attendance-policy.mjs';
 
@@ -84,7 +84,7 @@ test('adding takes the employee from Employee Master by Employee ID and keeps wh
   const {pool,statements} = database({lines:[line('CMLL101','STORE KEEPER ONE','STORE KEEPER')]});
   const service = createBiometricExceptions(pool,{today:()=>TODAY});
   const result = await service.addBiometricException(admin,{employeeId:'cmpl 101',fromDate:'2026-11-24',reason:'Works from the stores office'});
-  assert.deepEqual({...result,id:''},{added:true,id:'',employeeId:'CMLL101',name:'STORE KEEPER ONE',fromDate:'2026-11-24',toDate:'',lockedDaysPresent:0});
+  assert.deepEqual({...result,id:''},{added:true,id:'',employeeId:'CMLL101',name:'STORE KEEPER ONE',fromDate:'2026-11-24',toDate:'',lockedDaysPresent:0,lockedDaysUndone:0});
   const [insert,audit,locked] = writes(statements);
   assert.match(insert.sql,/INSERT INTO hr_biometric_exceptions\(id,employee_number,employee_id,name,site_id,site,department,designation,from_date,to_date,reason,added_by\)/);
   assert.deepEqual(insert.params.slice(1),['101','CMLL101','STORE KEEPER ONE','30000000-0000-4000-8000-000000000001','Majri OB','STORE','STORE KEEPER','2026-11-24',null,'Works from the stores office','hr-admin']);
@@ -213,4 +213,62 @@ test('a listed employee is present on days already locked in the Final Report (o
   const quiet = [];
   assert.deepEqual(await presentOnLockedDays({query:async(sql)=>{quiet.push(sql);return {rows:[],rowCount:0};}},{calendar:()=>assert.fail('not read')}),{updated:0,added:0});
   assert.equal(quiet.length,2);
+});
+
+test('the list as shown decides: a removed entry met by a new one, or removed the day it was added, exempts no day (owner, 3 Dec 2026)', async () => {
+  // 21808 was put on the list from 01-11-2026, removed, and put on again for 11-11-2026 to 30-11-2026: the roster showed him
+  // present from 01-11. Adding him again now takes back the removed entry and the locked days it alone made present.
+  const statements = [];
+  const db = {release(){},query:async(sql,params)=>{
+    statements.push({sql,params});
+    if (sql.includes('FROM lines')) return {rows:[line('CMLL21808','NIJAMUDDEEN','AUTO ELECTRICIAN')]};
+    if (sql.includes('WHERE employee_number=$1 AND removed_at IS NULL')) return {rows:[]};
+    if (/^\s*WITH hit AS/.test(sql)) return {rows:[{number:'21808'}]};
+    if (sql.includes('UPDATE hr_dat_final f SET status=substring')) return {rows:[],rowCount:9};
+    if (sql.includes('DELETE FROM hr_dat_final')) return {rows:[],rowCount:1};
+    if (sql.includes('UPDATE hr_dat_final')) return {rows:[],rowCount:0};
+    return {rows:[],rowCount:1};
+  }};
+  const result = await createBiometricExceptions({connect:async()=>db,query:db.query},{today:()=>'2026-12-03'})
+    .addBiometricException(admin,{employeeId:'CMLL21808',fromDate:'2026-11-11',toDate:'2026-11-30',reason:'NO PUNCH'});
+  assert.equal(result.lockedDaysUndone,10);
+  const take = statements.find(({sql})=>/^\s*WITH hit AS/.test(sql));
+  assert.deepEqual(take.params,['21808',TAKEN_BACK]);
+  assert.match(take.sql,/SET to_date=o\.from_date-1/);
+  assert.match(take.sql,/n\.from_date<=o\.to_date AND \(n\.to_date IS NULL OR n\.to_date>=o\.from_date\)/);
+  assert.match(take.sql,/NOT starts_with\(coalesce\(o\.remove_reason,''\),'Exemption period ended'\)/);
+  // Take back and undo come before the locked days are made present for the new dates.
+  const order = ['WITH hit AS','SET status=substring','DELETE FROM hr_dat_final',"SET status='P'"].map(part=>statements.findIndex(({sql})=>sql.includes(part)));
+  assert.deepEqual([...order].sort((a,b)=>a-b),order);
+  assert.ok(statements.some(({sql,params})=>sql.includes("'REPLACED'")&&params[2].restored===9&&params[2].removed===1));
+  assert.equal(statements.at(-1).sql,'COMMIT');
+
+  // Removed on the day it was added: taken back whole, and its locked days go back.
+  const id = '40000000-0000-4000-8000-000000000001';
+  const {pool,statements:seen} = database({entry:{id,employee_number:'21808',employee_id:'CMLL21808',name:'NIJAMUDDEEN',site:'Majri OB',from_date:'2026-11-01',to_date:'',added_day:'2026-12-03'}});
+  const removed = await createBiometricExceptions(pool,{today:()=>'2026-12-03'}).removeBiometricException(admin,id,{reason:'Wrong From date'});
+  assert.deepEqual(removed,{removed:true,lastDay:'2026-10-31',takenBack:true,lockedDaysUndone:1});
+  const update = seen.find(({sql})=>sql.startsWith('UPDATE hr_biometric_exceptions'));
+  assert.deepEqual(update.params,[id,'2026-10-31','hr-admin','Wrong From date; '+TAKEN_BACK]);
+  assert.ok(seen.some(({sql,params})=>sql.includes('UPDATE hr_dat_final f SET status=substring')&&params[0]==='21808'&&params[2]===WAS_PATTERN));
+  assert.equal(new RegExp(WAS_PATTERN).exec(LOCKED_REMARK+' (was MP)')[1],'MP');
+  // Removed on a later day: ends with yesterday as before, nothing taken back.
+  const later = database({entry:{id,employee_number:'21808',employee_id:'CMLL21808',name:'NIJAMUDDEEN',site:'Majri OB',from_date:'2026-11-01',to_date:'',added_day:'2026-12-01'}});
+  assert.deepEqual(await createBiometricExceptions(later.pool,{today:()=>'2026-12-03'}).removeBiometricException(admin,id,{reason:'Back on site duty'}),{removed:true,lastDay:'2026-12-02'});
+  assert.equal(later.statements.some(({sql})=>sql.includes('hr_dat_final')),false);
+});
+
+test('undoing locked days touches only days no entry covers, and only what the exception wrote', async () => {
+  const seen = [];
+  const db = {query:async(sql,params)=>{seen.push({sql,params});return {rows:[],rowCount:sql.startsWith('UPDATE')?2:1};}};
+  assert.deepEqual(await undoLockedDays(db,{number:'21808'}),{restored:2,removed:1});
+  const [restore,remove] = seen;
+  assert.match(restore.sql,/SET status=substring\(f\.remark from \$3\),remark=''/);
+  assert.match(restore.sql,/starts_with\(f\.remark,\$2\|\|' \(was '\)/);
+  assert.match(remove.sql,/f\.status='P' AND f\.remark=\$2 AND f\.bio_status=''/);
+  for (const {sql} of seen) assert.match(sql,/NOT EXISTS \(SELECT 1 FROM hr_biometric_exceptions x WHERE x\.employee_number=hr_employee_number\(f\.employee_code\)\s+AND x\.from_date<=f\.day AND \(x\.to_date IS NULL OR f\.day<=x\.to_date\)\)/);
+  assert.deepEqual(seen.map(({params})=>params[0]),['21808','21808']);
+  // At start-up both run for everybody.
+  const start = readFileSync(new URL('./index.mjs',import.meta.url),'utf8');
+  assert.ok(start.indexOf('await takeBackReplaced(pool)')>0 && start.indexOf('await takeBackReplaced(pool)')<start.indexOf('await presentOnLockedDays(pool)'));
 });
