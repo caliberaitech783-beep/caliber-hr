@@ -118,11 +118,15 @@ const BULK_STATUS:Record<BulkLine['status'],string>={issued:'Payslip issued',rev
  * Payroll › Bulk payslips (owner, 3 Dec 2026): finalize every ready employee of a site and month in one go (paid days from
  * HR, else the locked Final Report), then download every payslip as PAN-locked PDFs in one ZIP or print them all.
  */
-export function BulkSlips({grant,month:startMonth}:{grant:string;month:string}){
+/** The month before today's, as YYYY-MM: last month's salary is processed this month. */
+export function lastMonth(today=new Date()){
+  const d=new Date(today.getFullYear(),today.getMonth()-1,1);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+}
+export function BulkSlips({grant}:{grant:string}){
   const [error,setError]=useState('');
-  // Its own month (owner, 3 Dec 2026: "add a month selector in bulk payslips"); starts on the Payroll date's month and follows it.
-  const [month,setMonth]=useState(startMonth);
-  useEffect(()=>setMonth(startMonth),[startMonth]);
+  // Its own month (owner, 3 Dec 2026: "add a month selector in bulk payslips", then "make month default to last month").
+  const [month,setMonth]=useState(()=>lastMonth());
   const {sites,site,setSite,siteName}=useSites(grant,setError);
   const [busy,setBusy]=useState(''),[progress,setProgress]=useState(''),[lines,setLines]=useState<BulkLine[]|null>(null),[zipNote,setZipNote]=useState('');
   const [printing,setPrinting]=useState<PayslipData[]|null>(null);
@@ -258,7 +262,7 @@ export default function PayrollProcessing({grant}:{grant:string}){
   },[grant,retry]);
   return <section className="data-card"><h2>Payroll Processing</h2>
     <div className="payroll-workflows" role="group" aria-label="Payroll workflows">{workflows.map(x=><button type="button" key={x.id} aria-pressed={tab===x.id} onClick={()=>setTab(x.id)}>{x.name}</button>)}</div>
-    {tab==='slip'&&<>{month&&<BulkSlips grant={grant} month={month}/>}<VerifySlip grant={grant}/>{month&&<SendSlips grant={grant} month={month}/>}</>}
+    {tab==='slip'&&<><BulkSlips grant={grant}/><VerifySlip grant={grant}/>{month&&<SendSlips grant={grant} month={month}/>}</>}
     {error&&<p role="alert" className="error">{error} <button onClick={()=>setRetry(retry+1)}>Retry</button></p>}
     {loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
       <div className="record-form"><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>

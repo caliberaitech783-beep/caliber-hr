@@ -1,6 +1,6 @@
 import {render,screen,fireEvent,waitFor} from '@testing-library/react';
 import {it,expect,vi} from 'vitest';
-import PayrollProcessing,{BulkSlips,SendSlips,VerifySlip} from './PayrollProcessing';
+import PayrollProcessing,{BulkSlips,SendSlips,VerifySlip,lastMonth} from './PayrollProcessing';
 import {api,downloadBlob} from './api';
 
 vi.mock('./api',()=>({api:vi.fn(),downloadBlob:vi.fn()}));
@@ -134,8 +134,9 @@ it('generates a site\'s payslips in pages, lists who was not generated, download
     throw new Error(String(path));
   });
   vi.spyOn(window,'confirm').mockReturnValue(true);
-  render(<BulkSlips grant="grant" month="2026-11"/>);
+  render(<BulkSlips grant="grant"/>);
   await waitFor(()=>expect(screen.getByLabelText('Site')).toHaveValue('s1'));
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-11'}});
   fireEvent.click(screen.getByRole('button',{name:'Generate payslips'}));
   expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Majri OC for November 2026'));
   expect(await screen.findByText('Majri OC, November 2026: 1 payslip issued, 0 already issued, 1 to review, 1 not generated.')).toBeInTheDocument();
@@ -151,7 +152,13 @@ it('generates a site\'s payslips in pages, lists who was not generated, download
   await waitFor(()=>expect(print).toHaveBeenCalled());
 });
 
-it('Bulk payslips has its own month selector, starting on the Payroll date\'s month',async()=>{
+it('last month is the month before today, across the year end',()=>{
+  expect(lastMonth(new Date(2026,11,3))).toBe('2026-11');
+  expect(lastMonth(new Date(2027,0,31))).toBe('2026-12');
+  expect(lastMonth(new Date(2026,2,31))).toBe('2026-02');
+});
+
+it('Bulk payslips has its own month selector, starting on last month',async()=>{
   const query=vi.mocked(api);
   query.mockReset();
   const posted:unknown[]=[];const read:string[]=[];
@@ -162,9 +169,9 @@ it('Bulk payslips has its own month selector, starting on the Payroll date\'s mo
     return {name:'Payslips.zip',data:btoa('PK'),count:0,noPan:[]};
   });
   vi.spyOn(window,'confirm').mockReturnValue(true);
-  render(<BulkSlips grant="grant" month="2026-12"/>);
+  render(<BulkSlips grant="grant"/>);
   await waitFor(()=>expect(screen.getByLabelText('Site')).toHaveValue('s1'));
-  expect(screen.getByLabelText('Month')).toHaveValue('2026-12');
+  expect(screen.getByLabelText('Month')).toHaveValue(lastMonth());
   fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-10'}});
   fireEvent.click(screen.getByRole('button',{name:'Generate payslips'}));
   expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Majri OC for October 2026'));
