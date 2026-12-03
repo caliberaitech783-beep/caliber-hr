@@ -1,10 +1,11 @@
 import {downloadExcel} from './excelFiles';
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useState,type ReactNode} from 'react';
 import {Download} from 'lucide-react';
 import {api} from './api';
 import AttendanceRoster from './AttendanceRoster';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
-import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {SortableHeader,useTableSort,type SortState} from './sorting/SortableHeader';
+import {StepSection} from './steps/StepSection';
 
 /* Registers built from the server day calculation (GET attendance/register),
    which applies Settings › HR policy · attendance to biometric punches. */
@@ -49,6 +50,88 @@ type SiteLine=ReturnType<typeof siteTotals>[number];
 const SITE_COLUMNS:[keyof SiteLine,string][]=[['site','Site'],['employees','Employees'],['P','Full duty'],['HD','Half duty'],['A','Absent'],['MP','Miss punch'],['leave','Leave / OD'],['off','Holiday / off'],['late','Late'],['early','Early going']];
 const siteSortValue=(line:SiteLine,key:string)=>line[key as keyof SiteLine];
 
+/* Site-wise attendance is a step report (owner, 3 Dec 2026: step-wise reports in HR Pulse as in Pulse-II, "HR first"):
+   Step 1 the sites → Step 2 the dates of the site pressed → Step 3 the people of the date pressed → Step 4 the person
+   pressed, day by day. Every step is counted from the one register read of the page: a press asks the server nothing. */
+const siteOf=(row:RegisterRow)=>row.site||'No site';
+const NO_ROWS:RegisterRow[]=[];
+export type DateLine=SiteLine&{date:string};
+/** One line per date for the people of one site: the counts of the site line, for that day alone. */
+export function dateTotals(rows:RegisterRow[],dates:string[]):DateLine[]{
+ return dates.map(date=>{
+  const onDay=rows.filter(r=>r.days.some(d=>d.date===date)).map(r=>({...r,days:r.days.filter(d=>d.date===date)}));
+  return {...(siteTotals(onDay)[0]||{site:'',employees:0,P:0,HD:0,A:0,MP:0,leave:0,off:0,late:0,early:0}),date};
+ });
+}
+/** Monday first, so a week reads in its own order when the Day column is sorted. */
+const weekdayOrder=(date:string)=>(new Date(date+'T00:00:00Z').getUTCDay()+6)%7;
+const weekday=(date:string)=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(date+'T00:00:00Z').getUTCDay()];
+const DATE_COLUMNS:[string,string][]=[['date','Date'],['day','Day'],...SITE_COLUMNS.slice(1).map(([key,h])=>[key,h] as [string,string])];
+const dateSortValue=(line:DateLine,key:string)=>key==='day'?weekdayOrder(line.date):line[key as keyof DateLine];
+const PEOPLE_COLUMNS:[string,string][]=[['employee','Employee'],['shift','Shift'],['in','In'],['out','Out'],['worked','Worked'],['status','Status'],['late','Late'],['early','Early'],['note','Note']];
+const peopleSortValue=(line:DayLine,key:string)=>key==='shift'?[line.r.shift,line.r.shiftStart].filter(Boolean).join(' '):daySortValue(line,key);
+const PERSON_COLUMNS:[string,string][]=[['date','Date'],['day','Day'],['in','In'],['out','Out'],['worked','Worked'],['status','Status'],['late','Late'],['early','Early'],['gate','Gate pass'],['note','Note']];
+const personSortValue=(d:RegisterDay,key:string)=>key==='date'?d.date:key==='day'?weekdayOrder(d.date):key==='in'?clockMinutes(d.in):key==='out'?clockMinutes(d.out):key==='worked'?d.workedMinutes:
+ key==='status'?STATUS[d.status]||d.status:key==='gate'?d.gatePassMinutes||null:key==='late'?(d.late?'Late':''):key==='early'?(d.early?'Early':''):key==='punches'?(d.punches||[]).join(' '):d.note;
+const many=(count:number,one:string,more=one+'s')=>`${count} ${count===1?one:more}`;
+const statusCell=(d:RegisterDay)=><span className={'register-cell code-'+d.status}>{STATUS[d.status]||d.status}</span>;
+
+function SiteSteps({rows,dates,from,to,empty}:{rows:RegisterRow[];dates:string[];from:string;to:string;empty:ReactNode}){
+ /* What is open. A press counts up, so a step opens afresh (and comes to the top) even when the same line is pressed again. */
+ const[open,setOpen]=useState({site:'',date:'',person:'',sitePress:0,datePress:0,personPress:0});
+ const totals=useMemo(()=>siteTotals(rows),[rows]);
+ const site=totals.some(s=>s.site===open.site)?open.site:'';
+ const people=useMemo(()=>site?rows.filter(r=>siteOf(r)===site):NO_ROWS,[rows,site]);
+ const dateLines=useMemo(()=>site?dateTotals(people,dates):[],[site,people,dates]);
+ const date=site&&dates.includes(open.date)?open.date:'';
+ const dayLines=useMemo(()=>date?people.flatMap(r=>r.days.filter(d=>d.date===date).map(d=>({r,d}))):[],[people,date]);
+ const person=date?people.find(r=>r.id===open.person):undefined;
+ const dayTotal=dateLines.find(line=>line.date===date);
+ const siteSort=useTableSort(totals,siteSortValue),dateSort=useTableSort(dateLines,dateSortValue),peopleSort=useTableSort(dayLines,peopleSortValue),personSort=useTableSort(person?.days||[],personSortValue);
+ const range=from===to?show(from):`${show(from)} to ${show(to)}`;
+ const punches=Boolean(person?.days.some(d=>d.punches?.length));
+ const head=(columns:[string,string][],sort:{sort:SortState;onSort:(key:string)=>void})=><thead><tr>{columns.map(([key,h])=><SortableHeader key={h} label={h} sortKey={key} sort={sort.sort} onSort={sort.onSort}/>)}</tr></thead>;
+ const counts=(s:SiteLine)=><><td>{s.employees}</td><td>{s.P}</td><td>{s.HD}</td><td>{s.A}</td><td>{s.MP}</td><td>{s.leave}</td><td>{s.off}</td><td>{s.late}</td><td>{s.early}</td></>;
+ return <>
+  <StepSection step={1} title={`Sites · ${range}`} list="Site-wise attendance · sites" note={totals.length?`${many(totals.length,'site')}, ${many(rows.length,'employee')}. Press a site for its dates.`:undefined}>
+   <div className="attendance-table"><table>
+    {head(SITE_COLUMNS,siteSort)}
+    <tbody>{siteSort.sorted.length?siteSort.sorted.map(s=><tr key={s.site} className={'step-line'+(s.site===site?' step-picked':'')} onClick={()=>setOpen(o=>({...o,site:s.site,date:'',person:'',sitePress:o.sitePress+1}))}>
+     <td><button type="button" className="step-open" aria-pressed={s.site===site} aria-label={`Open the dates of ${s.site}`}><strong>{s.site}</strong></button></td>{counts(s)}</tr>):empty}</tbody>
+   </table></div>
+  </StepSection>
+  {site&&<StepSection key={site+'|'+open.sitePress} step={2} title={`${site} · Dates · ${range}`} list="Site-wise attendance · dates"
+    note={`${many(people.length,'employee')} of ${site} over ${many(dates.length,'day')}. Press a date for the people of that day.`}>
+   <div className="attendance-table"><table>
+    {head(DATE_COLUMNS,dateSort)}
+    <tbody>{dateSort.sorted.map(line=><tr key={line.date} className={'step-line'+(line.date===date?' step-picked':'')} onClick={()=>setOpen(o=>({...o,date:line.date,person:'',datePress:o.datePress+1}))}>
+     <td><button type="button" className="step-open" aria-pressed={line.date===date} aria-label={`Open the people of ${show(line.date)}`}><strong>{show(line.date)}</strong></button></td><td>{weekday(line.date)}</td>{counts(line)}</tr>)}</tbody>
+   </table></div>
+  </StepSection>}
+  {date&&<StepSection key={date+'|'+open.datePress} step={3} title={`${site} · ${show(date)} · People`} list="Site-wise attendance · people"
+    note={`${many(dayLines.length,'person','people')}${dayTotal?`: ${dayTotal.P} full duty, ${dayTotal.HD} half duty, ${dayTotal.A} absent, ${dayTotal.MP} miss punch, ${dayTotal.leave} leave / OD, ${dayTotal.off} holiday / off`:''}. Press a person for the day-by-day record.`}>
+   <div className="attendance-table"><table>
+    {head(PEOPLE_COLUMNS,peopleSort)}
+    <tbody>{peopleSort.sorted.length?peopleSort.sorted.map(({r,d})=><tr key={r.id} className={'step-line'+(r.id===person?.id?' step-picked':'')} onClick={()=>setOpen(o=>({...o,person:r.id,personPress:o.personPress+1}))}>
+     <td><button type="button" className="step-open" aria-pressed={r.id===person?.id} aria-label={`Open the days of ${r.name}`}><strong>{r.name}</strong><small> · {r.code}</small></button></td>
+     <td>{r.shift||'—'}<small className="register-sub">{r.shiftStart?`${r.shiftStart}–${r.shiftEnd}`:''}</small></td>
+     <td>{d.in||'—'}</td><td>{d.out||'—'}</td><td>{hoursText(d.workedMinutes)}</td><td>{statusCell(d)}</td><td>{d.late?'Late':''}</td><td>{d.early?'Early':''}</td><td>{d.note}</td>
+    </tr>):<tr><td colSpan={PEOPLE_COLUMNS.length} className="attendance-empty">Nobody of {site} has a record on {show(date)}.</td></tr>}</tbody>
+   </table></div>
+  </StepSection>}
+  {person&&<StepSection key={person.id+'|'+open.personPress} step={4} title={`${person.name} (${person.code}) · ${range} · Day by day`} list="Site-wise attendance · person days"
+    note={`${[person.designation,person.shift&&`${person.shift}${person.shiftStart?` ${person.shiftStart}–${person.shiftEnd}`:''}`].filter(Boolean).join(' · ')||site}. In, Out and worked hours of each chosen date${from===to?'':`; ${show(date)} is the day you pressed`}.`}>
+   <div className="attendance-table"><table>
+    {head(punches?[...PERSON_COLUMNS,['punches','Punches']]:PERSON_COLUMNS,personSort)}
+    <tbody>{personSort.sorted.map(d=><tr key={d.date} className={d.date===date&&from!==to?'step-marked':undefined}>
+     <td>{show(d.date)}</td><td>{weekday(d.date)}</td><td>{d.in||'—'}</td><td>{d.out||'—'}</td><td>{hoursText(d.workedMinutes)}</td><td>{statusCell(d)}</td><td>{d.late?'Late':''}</td><td>{d.early?'Early':''}</td>
+     <td>{d.gatePassMinutes?hoursText(d.gatePassMinutes):'—'}</td><td>{d.note}</td>{punches&&<td>{(d.punches||[]).join(' · ')||'—'}</td>}
+    </tr>)}</tbody>
+   </table></div>
+  </StepSection>}
+ </>;
+}
+
 export default function AttendanceRegister({grant,mode}:{grant:string;mode:RegisterMode}){
  const today=india();
  const[month,setMonth]=useState(today.slice(0,7));
@@ -74,7 +157,6 @@ export default function AttendanceRegister({grant,mode}:{grant:string;mode:Regis
  const dayTable=mode==='week-day'&&!weekly||mode==='miss'||mode==='gate';
  const dayLines:DayLine[]=dayTable?rows.flatMap(r=>r.days.filter(d=>mode==='miss'?d.missPunch:mode==='gate'?d.gatePassMinutes>0:true).map(d=>({r,d}))):[];
  const daySort=useTableSort(dayLines,daySortValue);
- const siteSort=useTableSort(mode==='site'?siteTotals(rows):[],siteSortValue);
 
  function exportExcel(){
   {
@@ -110,9 +192,6 @@ export default function AttendanceRegister({grant,mode}:{grant:string;mode:Regis
     <td>{d.note}</td>
    </tr>):empty;})()}</tbody>
   </table></div>}
-  {mode==='site'&&<div className="attendance-table"><table>
-   <thead><tr>{SITE_COLUMNS.map(([key,h])=><SortableHeader key={h} label={h} sortKey={key} sort={siteSort.sort} onSort={siteSort.onSort}/>)}</tr></thead>
-   <tbody>{siteSort.sorted.length?siteSort.sorted.map(s=><tr key={s.site}><td><strong>{s.site}</strong></td><td>{s.employees}</td><td>{s.P}</td><td>{s.HD}</td><td>{s.A}</td><td>{s.MP}</td><td>{s.leave}</td><td>{s.off}</td><td>{s.late}</td><td>{s.early}</td></tr>):empty}</tbody>
-  </table></div>}
+  {mode==='site'&&<SiteSteps key={range.from+'|'+range.to} rows={current?.rows||NO_ROWS} dates={dates} from={range.from} to={range.to} empty={empty}/>}
  </section>;
 }
