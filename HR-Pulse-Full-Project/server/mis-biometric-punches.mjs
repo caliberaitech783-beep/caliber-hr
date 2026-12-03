@@ -18,7 +18,8 @@
 //  - A date on the Biometric Exception Master goes in corrections as P and its punches are not sent: present, no punch
 //    asked. Not on a date HR Pulse's calendar holds as a holiday, leave or comp off, and never on a date still to come.
 //  - A locked day (Rectification › Lock attendance, hr_dat_final) whose final status is MP or A goes in corrections as A
-//    and its punches are not sent (owner, 30 Nov 2026): HR Pulse locked it as not worked (a single punch with a manual A
+//    and its punches are not sent (owner, 30 Nov 2026); a locked A that has a duty carries that duty's In and Out
+//    (owner, 3 Dec 2026), which Pulse-II reads only for its OB staff 1-hour rule: HR Pulse locked it as not worked (a single punch with a manual A
 //    or no manual mark), so Pulse-II does not ask HR to decide that single punch again and Roster 2 can be made final.
 //  - Pulse-II pairs punches up to 16 hours apart. A duty it would read otherwise (longer than 16 hours, or one it would
 //    join to a miss punch just before it) is sent in corrections as its In and Out, by "HR Pulse" with the rule as reason.
@@ -261,8 +262,13 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
    const found=site.who.get(matchId),known=found?.matches===1&&employeeNumber(found.employeeCode)?found:null;
    const code=known?text(known.employeeCode):'',number=known?employeeNumber(known.employeeCode):site.aForm?'':employeeNumber(matchId);
    if(site.aForm&&!number)continue;
-   for(const [date,row] of days)if(person.list.some(one=>dateOf(one.at)===date))
-    fix((number||person.biometricId)+'|'+date,[site.name,date,code||person.biometricId,'A','','',lockedReason(row),text(row.locked_by)]);
+   // A day locked A that still has a duty (In and Out) carries its In and Out (owner, 3 Dec 2026: OB staff who worked more
+   // than 1 hour are present in Pulse-II's Final Attendance Roster). Pulse-II keeps it a day not worked everywhere else.
+   const duties=[...days.values()].some(row=>text(row.status)==='A')?pairPunches(person.list,known?workingHoursNumber(known.workingHours):null).duties:[];
+   for(const [date,row] of days)if(person.list.some(one=>dateOf(one.at)===date)){
+    const duty=text(row.status)==='A'?duties.filter(one=>one.date===date).reduce((most,next)=>!most||next.minutes>most.minutes?next:most,null):null;
+    fix((number||person.biometricId)+'|'+date,[site.name,date,code||person.biometricId,'A',duty?clock(duty.in.at):'',duty?clock(duty.out.at):'',lockedReason(row),text(row.locked_by)]);
+   }
   }
   // 1. The Biometric Exception Master: present, whatever else the date holds.
   for(const [number,days] of exempt)for(const [date,entry] of days)if(date>=from)fix(number+'|'+date,[entry.site,date,entry.code,'P','','',EXCEPTION_REASON,entry.by]);
