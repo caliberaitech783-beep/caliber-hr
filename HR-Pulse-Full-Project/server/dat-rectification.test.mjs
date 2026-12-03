@@ -144,6 +144,7 @@ function fakeDb() {
     if (/UPDATE hr_dat_final/.test(sql)) { s.final.push({day: p[1], key: p[2], status: p[3], remark: p[4]}); return {rows: []}; }
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10]}); return {rows: []}; }
+    if (/AS day,person_key,status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
     if (/DELETE FROM hr_dat_final/.test(sql)) { const before = s.final.length; s.final = s.final.filter(f => !p[1].includes(f.day)); return {rows: [], rowCount: before - s.final.length}; }
     if (/attempts=attempts\+1/.test(sql)) { s.requests.find(r => r.id === p[0]).attempts++; return {rows: []}; }
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
@@ -303,4 +304,26 @@ test('an Excel line with no punch gets its approved OD from the HR calendar (CML
   assert.ok(asked.includes('19648'), 'the Excel-only number is read from the HR calendar');
   const palai = out.people.find(p => p.key === 'X:CMPL19648');
   assert.deepEqual(palai.days.map(d => d.final), ['OD', 'OD']);
+});
+
+test('Refresh locked days turns a locked A into the approved OD, and nothing else (CMLL19648, owner 3 Dec 2026)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual.push(...[D[0], D[1]].map(day => ({emp_id: 'CMPL19648', a_form: '', name: 'SARBESWAR PALAI', designation: 'MIS REPORTER', day, mark: 'P',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'})));
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [D[0], D[1]].flatMap(day => [{day, person_key: 'X:CMPL19648', status: 'A', remark: 'Marked red, no edit'},
+    {day, person_key: register.people[0].biometricId, status: 'P', remark: ''}]);
+  const api = rect(db, sent, {loadHrCalendar: async () => ({rows: [{code: 'CMLL19648', days: [D[0], D[1]].map(date => ({date, calendar: 'OD'}))},
+    {code: register.people[0].code, days: [D[0], D[1]].map(date => ({date, calendar: 'PL'}))}]})});
+  const body = {site: 'Majri OC', from: D[0], to: D[1]};
+  await assert.rejects(api({actor: 'someone', name: 'X'}, 'dat/final/refresh', 'POST', body), /Only the Office HR of Majri OC or an HR administrator/);
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', body);
+  assert.equal(out.updated, 2);
+  assert.deepEqual(out.employees, [{code: 'CMPL19648', name: 'SARBESWAR PALAI', days: [{date: D[0], from: 'A', to: 'OD'}, {date: D[1], from: 'A', to: 'OD'}]}]);
+  assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['X:CMPL19648', D[0], 'OD'], ['X:CMPL19648', D[1], 'OD']], 'the locked P of the punched person stays');
+  assert.match(db.s.final[0].remark, /Marked red, no edit · HR calendar refresh: OD/);
+  assert.equal(sent.audit.at(-1).action, 'REFRESH_LOCKED_ATTENDANCE');
+  // Run again: nothing left to change once stored. With no locked day it says so.
+  db.s.locks = [];
+  await assert.rejects(api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', body), /No locked day/);
 });

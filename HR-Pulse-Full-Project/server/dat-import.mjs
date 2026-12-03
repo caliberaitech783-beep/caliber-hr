@@ -193,10 +193,10 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   // Approval Master › Rectification OTP: the Office HR and Directors saved per site; unsaved sites fall back to the Hierarchy.
   const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: RECTIFICATION_OTP_DIRECTORS, canManage});
   const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
-    otpRoute: otpRoutes.routeFor, notify});
+    otpRoute: otpRoutes.routeFor, notify, canManage});
 
   return async function datImport(profile, route, method, input, params) {
-    if (route === 'dat/final' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
+    if (route === 'dat/final' || route === 'dat/final/refresh' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
     if (route === 'dat/otp-routes') return otpRoutes.api(profile, route, method, input);
     if (route === 'dat/locks' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');

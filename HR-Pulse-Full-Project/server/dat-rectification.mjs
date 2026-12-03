@@ -79,6 +79,8 @@ export function compareDay({status, punches = 0, mark = '', edit = null}) {
 // PL: approved leave, paid; L: leave waiting for approval or of an unpaid type, not paid (attendance-register leaveMark).
 // C / HC: an approved C-off (comp-off.mjs), full or half day, paid as present (owner, 2 Dec 2026).
 const CALENDAR = {PL: 'PL', L: 'L', CO: 'CO', C: 'C', HC: 'HC', OD: 'OD', VTC: 'VTC', H: 'PH', WO: 'WO'};
+// The final statuses that come from HR records, not from punches (Final Report › Refresh locked days).
+const HR_MARKS = new Set(Object.values(CALENDAR));
 // A half day worked on a half day C-off is a full day present.
 export const finalCode = (code, calendar) => calendar === 'HC' && code === 'HD' ? 'P' : ['P', 'P*', 'HD'].includes(code) ? code : CALENDAR[calendar] || code;
 
@@ -244,7 +246,7 @@ export function splitMessage(text, max = 3900) {
     otpRoute(db, site) → {officeHr, directors} of the site (Approval Master › Rectification OTP, dat-otp-routes.mjs);
     without it officeHr(db, siteName) and directors [{name,username}]; notify(db, key, usernames, message) → CMLLHRBOT. */
 export function createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays,
-  officeHr = async () => [], directors = [], otpRoute = null, notify = async () => {}}) {
+  officeHr = async () => [], directors = [], otpRoute = null, notify = async () => {}, canManage = () => false}) {
   const routeOf = otpRoute || (async (db, site) => ({officeHr: await officeHr(db, site.name), directors}));
   const range = (from, to) => {
     if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
@@ -507,6 +509,42 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
             rows.map(r => r.d.final), rows.map(r => r.d.bio), rows.map(r => r.d.manual), rows.map(r => r.d.minutes), rows.map(r => r.d.remark)]);
         await audit(db, profile.actor, 'LOCK_ATTENDANCE', {site: site.name, from, to, days: days.length, employees: people.length});
         return {locked: days, employees: people.length};
+      });
+    }
+    // Refresh leave / OD / holidays on locked days (owner, 3 Dec 2026: CMLL19648's approved OD of Nov-26 was locked as A
+    // because Excel-only people were never read from the HR calendar). Only a locked A changes, and only to what the HR
+    // calendar now gives for the day (approved leave, OD, VTC, C-off, public holiday, weekly off); punches, P*
+    // corrections and every other locked status stay. The site's Office HR or an HR administrator runs it; no OTP,
+    // since it writes what "Lock attendance" itself would have kept.
+    if (route === 'dat/final/refresh' && method === 'POST') {
+      const from = input?.from, to = input?.to; range(from, to);
+      const site = await findSite(pool, input?.site);
+      if (!canManage(profile)) {
+        const office = (await routeOf(pool, site)).officeHr.map(norm);
+        if (!office.includes(norm(profile.actor))) fail(`Only the Office HR of ${site.name} or an HR administrator can refresh locked days.`, 403);
+      }
+      const manual = await readManual(pool, site, from, to);
+      const sources = await readSources(site, from, to, manual);
+      return tx(async db => {
+        await holdSite(db, site);
+        const locks = await readLocks(db, site, from, to), locked = new Set(locks.map(l => l.day));
+        if (!locked.size) fail('No locked day in these dates: the Final Report already shows them as they stand.', 409);
+        const kept = new Map((await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,status,remark FROM hr_dat_final
+          WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows.map(r => [r.person_key + '|' + r.day, r]));
+        const people = build(sources, await readManual(db, site, from, to), await readEdits(db, site, from, to), locks);
+        const changes = [];
+        for (const p of people) for (const d of p.days) {
+          const row = kept.get(p.key + '|' + d.date);
+          if (!locked.has(d.date) || !row || finalReportCode(row.status) !== 'A' || !HR_MARKS.has(d.final)) continue;
+          changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: d.final,
+            remark: [row.remark, `HR calendar refresh: ${d.final}`].filter(Boolean).join(' · ').slice(0, 300)});
+        }
+        for (const c of changes) await db.query('UPDATE hr_dat_final SET status=$4,remark=$5 WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, c.date, c.key, c.to, c.remark]);
+        const employees = [...new Map(changes.map(c => [c.key, c])).values()].map(c => ({code: c.code, name: c.name,
+          days: changes.filter(x => x.key === c.key).map(x => ({date: x.date, from: x.from, to: x.to}))}));
+        if (changes.length) await audit(db, profile.actor, 'REFRESH_LOCKED_ATTENDANCE', {site: site.name, from, to, days: changes.length,
+          employees: employees.map(e => ({code: e.code, days: e.days.length, to: [...new Set(e.days.map(d => d.to))].join('/')}))});
+        return {updated: changes.length, employees};
       });
     }
     if (route === 'dat/final' && method === 'GET') {
