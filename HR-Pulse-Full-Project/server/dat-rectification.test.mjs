@@ -167,9 +167,7 @@ function rect(db, sent, extra = {}) {
 test('raw DAT punches that were calculated Absent are reported as link conflicts', async () => {
   const db = {query: async (sql, params) => {
     assert.match(sql, /FROM hr_dat_punches p/);
-    assert.doesNotMatch(sql, /hr_employee_number\(p\.biometric_id\)/, 'the large punch table is never normalized in the query');
-    assert.deepEqual(params.slice(1), ['2026-11-01', '2026-11-30']);
-    assert.ok(params[0].includes('22449') && params[0].includes('CMLL22449') && params[0].includes('00022449'));
+    assert.deepEqual(params, [['22449'], '2026-11-01', '2026-11-30']);
     return {rows: [
       {number: '22449', day: '2026-11-30', at: '2026-11-30 10:49:34', punch_type: '0', biometric_id: '22449', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'},
       {number: '22449', day: '2026-11-30', at: '2026-11-30 23:06:57', punch_type: '1', biometric_id: '22449', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'}

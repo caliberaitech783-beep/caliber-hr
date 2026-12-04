@@ -120,30 +120,23 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
     if (number) wanted.set(`${number}|${row.day}`, row);
   }
   if (!wanted.size) return [];
+  const numbers = [...new Set([...wanted.keys()].map(key => key.split('|')[0]))];
+  const raw = (await db.query(`SELECT hr_employee_number(p.biometric_id) AS number,
+      to_char(p.punched_at,'YYYY-MM-DD') AS day,to_char(p.punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,
+      p.punch_type,p.biometric_id,p.device_serial,
+      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name
+    FROM hr_dat_punches p LEFT JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE hr_employee_number(p.biometric_id)=ANY($1::text[])
+      AND p.punched_at>=$2::date AND p.punched_at<$3::date+1
+    ORDER BY p.biometric_id,p.punched_at`, [numbers, from, to])).rows;
   const final = new Map();
   for (const person of people) {
     const number = employeeNumber(person.code);
     if (number) for (const day of person.days || []) final.set(`${number}|${day.date}`, finalReportCode(day.final));
   }
-  // Query only people that are about to be shown/locked as A. The old query normalized every punch from every
-  // machine in the complete month and exceeded PostgreSQL's five-second statement limit on large WCL sites.
-  // WCL machine IDs are normally the number alone; legacy prefix/leading-zero variants are included as exact indexed
-  // values so normalization is done on a few candidates, never on the entire punch table.
-  const absentNumbers = [...new Set([...wanted.keys()].filter(key => final.get(key) === 'A').map(key => key.split('|')[0]))];
-  if (!absentNumbers.length) return [];
-  const rawIds = [...new Set(absentNumbers.flatMap(number => {
-    const padded = Array.from({length: 7}, (_, zeros) => '0'.repeat(zeros) + number);
-    return padded.flatMap(value => [value, `CMPL${value}`, `CMLL${value}`, `cmpl${value}`, `cmll${value}`]);
-  }))];
-  const raw = (await db.query(`SELECT to_char(p.punched_at,'YYYY-MM-DD') AS day,
-      to_char(p.punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,p.punch_type,p.biometric_id,p.device_serial,
-      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name
-    FROM hr_dat_punches p LEFT JOIN hr_dat_machines m ON m.machine_key=p.device_serial
-    WHERE p.biometric_id=ANY($1::text[]) AND p.punched_at>=$2::date AND p.punched_at<$3::date+1
-    ORDER BY p.biometric_id,p.punched_at`, [rawIds, from, to])).rows;
   const grouped = new Map();
   for (const punch of raw) {
-    const key = `${employeeNumber(punch.biometric_id)}|${punch.day}`, sheet = wanted.get(key);
+    const key = `${punch.number}|${punch.day}`, sheet = wanted.get(key);
     if (!sheet || final.get(key) !== 'A') continue;
     const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), raw: [], wrongSite: false};
     held.biometricIds.add(String(punch.biometric_id || ''));
