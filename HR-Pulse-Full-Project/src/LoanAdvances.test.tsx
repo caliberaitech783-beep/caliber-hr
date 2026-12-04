@@ -172,5 +172,5 @@ it('imports the loan report: the preview shows the next salary month and amount,
   fireEvent.click(within(preview).getByRole('button',{name:/^Import/}));
   await waitFor(()=>expect(posts).toHaveLength(2));
   expect(posts[1]).toMatchObject({apply:true,file:'LOAN REPORT.xlsx'});
-  expect(await screen.findByText(/1 loan \/ advance line imported: ₹30,000 sanctioned, ₹10,000 already recovered/)).toBeInTheDocument();
+  expect(await screen.findByText(/1 new loan \/ advance line imported, 0 saved lines overwritten from the sheet: ₹30,000 sanctioned, ₹10,000 already recovered/)).toBeInTheDocument();
 });
