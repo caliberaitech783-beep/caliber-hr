@@ -367,3 +367,10 @@ test('bulk ZIP: PAN-locked PDFs of the site, no valid PAN left out and named',as
   assert.equal(slips.slips.length,3);assert.equal(slips.site,'Majri OC');
   assert.deepEqual(zipFiles([]).length,22);
 });
+
+test('SITE_STAFF: a public holiday is counted on the payslip and never paid (owner, 4 Dec 2026)',()=>{
+  const rows=[{day:'2026-12-01',status:'P'},{day:'2026-12-02',status:'PH'},{day:'2026-12-03',status:'P'}];
+  const non=attendanceDays('2026-12',rows),site=attendanceDays('2026-12',rows,{phPaid:false});
+  assert.deepEqual([non.paidDays,non.counts.ph,non.phPaid],[3,1,undefined],'Non-HPC and the rest: PH is a paid day');
+  assert.deepEqual([site.paidDays,site.counts.ph,site.phPaid],[2,1,false],'SITE_STAFF: PH counted, not paid');
+});

@@ -21,14 +21,21 @@ export function displaySalaryClassification(scheme, skill, category) {
   const code = savedSkill ? skillCode(savedSkill) : categoryCode;
   const schemeCode = salarySchemeCode(scheme);
   return {
-    salaryScheme:schemeCode === 'FIX' ? 'NON-HPC' : schemeCode === 'HPC' ? 'HPC' : text(scheme) || (categoryCode ? 'HPC' : ''),
+    salaryScheme:isSiteStaffScheme(scheme) ? SITE_STAFF : schemeCode === 'FIX' ? 'NON-HPC' : schemeCode === 'HPC' ? 'HPC' : text(scheme) || (categoryCode ? 'HPC' : ''),
     skill:skillLabels[code] || savedSkill,
   };
 }
 
+// SITE_STAFF (owner, 4 Dec 2026: "as similar to NON-HPC salary ... the PH (public holiday) should not be calculated"; asked,
+// he chose "PH not paid at all"): a Non-HPC fixed salary in every way (Pulse-II scheme FIX), except that a public holiday
+// is never paid: not as a paid day when not worked, and no ex-gratia when worked.
+export const SITE_STAFF = 'SITE_STAFF';
+export const isSiteStaffScheme = value => text(value).toUpperCase().replace(/[^A-Z]/g, '').startsWith('SITESTAFF');
+
 export function salarySchemeCode(value) {
   const key = text(value).toUpperCase().replace(/[^A-Z]/g, '');
   if (key === 'HPC' || key === 'HPCRATE') return 'HPC';
+  if (key.startsWith('SITESTAFF')) return 'FIX';
   return ['NON','NONHPC','FIX','FIXED','FIXEDSALARY','NONHPCFIXEDSALARY'].includes(key) ? 'FIX' : '';
 }
 
