@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, splitMessage, unlockMessage} from './dat-rectification.mjs';
+import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, punchLinkConflicts, splitMessage, unlockMessage} from './dat-rectification.mjs';
 
 test('a manual attendance workbook clearly belonging to another site is rejected', () => {
   const counts = [{site_id: 'majri', site_name: 'Majri OC', matches: 518}, {site_id: 'dhoptala', site_name: 'Dhoptala OC (2nd)', matches: 2}];
@@ -137,6 +137,7 @@ function fakeDb() {
     if (/DELETE FROM hr_dat_locks/.test(sql)) { const gone = s.locks.filter(d => p[1].includes(d)); s.locks = s.locks.filter(d => !p[1].includes(d)); return {rows: gone.map(day => ({day, locked_by: 'hr'}))}; }
     if (/DELETE FROM hr_dat_manual/.test(sql)) { const gone = s.manual.filter(row => row.day >= p[1] && row.day <= p[2]); s.manual = s.manual.filter(row => row.day < p[1] || row.day > p[2]); return {rows: gone}; }
     if (/FROM hr_dat_manual/.test(sql)) return {rows: s.manual};
+    if (/FROM hr_dat_punches p/.test(sql)) return {rows: []};
     if (/FROM hr_dat_corrections/.test(sql)) return {rows: s.edits.map(e => ({biometric_id: e.id, day: e.day, remark: e.remark, edited_by: e.by}))};
     if (/FROM hr_dat_locks/.test(sql)) return {rows: s.locks.map(day => ({day, locked_by: 'hr', locked_at: '2026-11-29'}))};
     if (/INSERT INTO hr_dat_corrections/.test(sql)) { s.edits = s.edits.filter(e => !(e.id === p[1] && e.day === p[2])); s.edits.push({id: p[1], day: p[2], remark: p[3], by: p[4]}); return {rows: []}; }
@@ -162,6 +163,34 @@ function rect(db, sent, extra = {}) {
     directors: [{name: 'Mohit Chadda', username: 'mohitchadda'}, {name: 'Manish Chadda', username: 'manishchadda'}, {name: 'Rahul Chadda', username: 'rahulchadda'}],
     notify: async (_db, key, to, message) => sent.messages.push({key, to, message})});
 }
+
+test('raw DAT punches that were calculated Absent are reported as link conflicts', async () => {
+  const db = {query: async (sql, params) => {
+    assert.match(sql, /FROM hr_dat_punches p/);
+    assert.deepEqual(params, [['22449'], '2026-11-01', '2026-11-30']);
+    return {rows: [
+      {number: '22449', day: '2026-11-30', biometric_id: '22449', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'},
+      {number: '22449', day: '2026-11-30', biometric_id: '22449', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'}
+    ]};
+  }};
+  const conflicts = await punchLinkConflicts(db, {id: 'dhoptala', name: 'Dhoptala OB 2nd'}, '2026-11-01', '2026-11-30',
+    [{emp_id: 'CMLL22449', name: 'Employee 22449', day: '2026-11-30'}],
+    [{code: 'CMLL22449', days: [{date: '2026-11-30', final: 'A'}]}]);
+  assert.deepEqual(conflicts, [{employeeId: 'CMLL22449', name: 'Employee 22449', date: '2026-11-30', biometricIds: ['22449'], machines: ['General'], wrongSite: true}]);
+  assert.deepEqual(await punchLinkConflicts(db, {id: 'ncl', name: 'Dudhichua OB East'}, '2026-11-01', '2026-11-30', [], []), []);
+});
+
+test('Lock attendance refuses an A when the employee has raw DAT punches', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, profile = {actor: 'damini', name: 'Damini'}, original = db.pool.query;
+  db.pool.query = async (sql, p = []) => /FROM hr_dat_punches p/.test(sql)
+    ? {rows: [{number: '1207', day: D[0], biometric_id: '1207', device_serial: 'wrong', machine_site_id: 'other-site', machine_name: 'Wrong site machine'}]}
+    : original(sql, p);
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: []})});
+  await assert.rejects(api(profile, 'dat/rectification/lock', 'POST', {site: 'Majri OC', from: D[0], to: D[1]}),
+    e => e.status === 409 && /raw DAT punches but is calculated Absent/.test(e.message));
+  assert.deepEqual(db.s.locks, []);
+  assert.deepEqual(sent.audit, []);
+});
 const otpOf = message => message.match(/OTP: (\d{6})/)[1];
 const notThis = otp => otp === '111111' ? '222222' : '111111';
 

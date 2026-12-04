@@ -107,6 +107,44 @@ export function finalTotals(codes) {
   return t;
 }
 
+/** Do not silently turn a raw DAT punch into A because its machine/site or Employee Master link failed.
+ * The manual sheet supplies the employee identity; this check is deliberately limited to WCL employee-number
+ * machines. NCL A-Form numbers are site-local and cannot safely be searched across other sites. */
+export async function punchLinkConflicts(db, site, from, to, manual, people) {
+  if (/^(?:jayant|dudhichua)\b/i.test(String(site?.name || '').trim())) return [];
+  const wanted = new Map();
+  for (const source of manual || []) {
+    const row = {empId: source.emp_id ?? source.empId, name: source.name || '', day: source.day};
+    const number = employeeNumber(row.empId);
+    if (number) wanted.set(`${number}|${row.day}`, row);
+  }
+  if (!wanted.size) return [];
+  const numbers = [...new Set([...wanted.keys()].map(key => key.split('|')[0]))];
+  const raw = (await db.query(`SELECT hr_employee_number(p.biometric_id) AS number,
+      to_char(p.punched_at,'YYYY-MM-DD') AS day,p.biometric_id,p.device_serial,
+      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name
+    FROM hr_dat_punches p LEFT JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE hr_employee_number(p.biometric_id)=ANY($1::text[])
+      AND p.punched_at>=$2::date AND p.punched_at<$3::date+1
+    ORDER BY p.biometric_id,p.punched_at`, [numbers, from, to])).rows;
+  const final = new Map();
+  for (const person of people) {
+    const number = employeeNumber(person.code);
+    if (number) for (const day of person.days || []) final.set(`${number}|${day.date}`, finalReportCode(day.final));
+  }
+  const grouped = new Map();
+  for (const punch of raw) {
+    const key = `${punch.number}|${punch.day}`, sheet = wanted.get(key);
+    if (!sheet || final.get(key) !== 'A') continue;
+    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), wrongSite: false};
+    held.biometricIds.add(String(punch.biometric_id || ''));
+    held.machines.add(String(punch.machine_name || punch.device_serial || 'Unknown machine'));
+    if (!punch.machine_site_id || punch.machine_site_id !== String(site.id)) held.wrongSite = true;
+    grouped.set(key, held);
+  }
+  return [...grouped.values()].map(item => ({...item, biometricIds: [...item.biometricIds], machines: [...item.machines]}));
+}
+
 /**
  * Other Staff (register, from datRegister) against the Excel marks.
  * manual: [{empId,aForm,name,designation,day,mark}]; edits: [{biometricId,day,remark,by,at}]; locked: Set of days;
@@ -289,6 +327,10 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
     const calendar = new Map(marks.rows.map(r => [employeeNumber(r.code), new Map(r.days.filter(d => d.calendar).map(d => [d.date, d.calendar]))]));
     return {register, master, calendar, aForm: usesAForm(site.name)};
   }
+  const validationOf = async (db, site, from, to, manual, people) => {
+    const conflicts = await punchLinkConflicts(db, site, from, to, manual, people);
+    return {conflicts, safeToLock: conflicts.length === 0};
+  };
   const build = (sources, manual, edits, locks) => buildRectification({...sources, manual: manualRows(manual), edits, locked: new Set(locks.map(l => l.day))});
 
   /** Who may ask for the Directors' OTP of this site, and the open request of the site. */
@@ -332,9 +374,11 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const [manual, edits, locks] = [await readManual(pool, site, from, to), await readEdits(pool, site, from, to), await readLocks(pool, site, from, to)];
       const last = manual.reduce((a, b) => !a || new Date(b.uploaded_at) > new Date(a.uploaded_at) ? b : a, null);
       const dates = datesOf(from, to), filled = new Set(manual.map(m => m.day));
+      const sources = last ? await readSources(site, from, to, manual) : null;
+      const people = sources ? build(sources, manual, edits, locks) : [];
       return {site: site.name, from, to, dates, locks, manualMissing: dates.filter(d => !filled.has(d)),
         manual: last ? {fileName: last.file_name, uploadedBy: last.uploaded_by, uploadedAt: last.uploaded_at} : null,
-        people: last ? build(await readSources(site, from, to, manual), manual, edits, locks) : [],
+        people, validation: sources ? await validationOf(pool, site, from, to, manual, people) : {conflicts: [], safeToLock: true},
         approval: await approvalOf(pool, site, profile)};
     }
     if (route === 'dat/rectification/manual' && method === 'POST') {
@@ -493,6 +537,12 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const filled = new Set(before.map(m => m.day)), missing = datesOf(from, to).filter(d => !filled.has(d));
       if (missing.length) fail(`Upload the manual attendance of ${missing.map(dmy).slice(0, 5).join(', ')}${missing.length > 5 ? ' …' : ''} first.`, 409);
       const sources = await readSources(site, from, to, before);
+      const preview = build(sources, before, await readEdits(pool, site, from, to), await readLocks(pool, site, from, to));
+      const validation = await validationOf(pool, site, from, to, before, preview);
+      if (!validation.safeToLock) {
+        const sample = validation.conflicts.slice(0, 5).map(c => `${c.employeeId} on ${dmy(c.date)}`).join(', ');
+        fail(`Attendance cannot be locked: ${validation.conflicts.length} employee-date record${validation.conflicts.length === 1 ? '' : 's'} ${validation.conflicts.length === 1 ? 'has' : 'have'} raw DAT punches but is calculated Absent (${sample}${validation.conflicts.length > 5 ? ' …' : ''}). Correct the Employee Master or machine/site mapping, then show attendance again.`, 409);
+      }
       return tx(async db => {
         await holdSite(db, site);
         const manual = await readManual(db, site, from, to);
