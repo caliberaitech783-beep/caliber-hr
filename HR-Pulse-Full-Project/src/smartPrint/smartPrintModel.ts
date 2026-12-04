@@ -430,6 +430,30 @@ function grid(rows: HTMLTableRowElement[], heading: boolean) {
   return out;
 }
 export type ReadTable = {columns: SpColumn[]; rows: SpRow[]; hidden: number; elements: HTMLTableRowElement[]};
+/** A compact screen cell may expand into separate Smart Print / Excel columns. The heading names the exported
+ * columns as JSON in `data-smart-print-columns`; each body cell supplies their values in
+ * `data-smart-print-values`. The table on screen is unchanged. */
+function expandCells(columns: SpColumn[], rows: SpRow[], elements: HTMLTableRowElement[], headRows: HTMLTableRowElement[]) {
+  const definitions=new Map<number,string[]>();
+  for(const row of headRows)for(const cell of row.cells){
+    const raw=cell.getAttribute('data-smart-print-columns');
+    if(!raw)continue;
+    try{const labels=JSON.parse(raw);if(Array.isArray(labels)&&labels.length&&labels.every(label=>typeof label==='string'&&label.trim()))definitions.set(cell.cellIndex,labels.map(label=>label.trim()));}catch{/* Invalid optional metadata leaves the screen column as it is. */}
+  }
+  if(!definitions.size)return {columns,rows};
+  const expanded:SpColumn[]=[];
+  for(const column of columns){
+    const index=Number(column.key.slice(1)),labels=definitions.get(index);
+    if(labels)labels.forEach((label,part)=>expanded.push({key:`${column.key}_${part}`,label}));
+    else expanded.push(column);
+  }
+  return {columns:expanded,rows:rows.map((row,rowIndex)=>Object.fromEntries(expanded.map(column=>{
+    const match=/^(c\d+)_(\d+)$/.exec(column.key);
+    if(!match)return [column.key,row[column.key]??''];
+    const index=Number(match[1].slice(1)),part=Number(match[2]),raw=elements[rowIndex]?.cells[index]?.getAttribute('data-smart-print-values');
+    try{const values=raw?JSON.parse(raw):[];return [column.key,Array.isArray(values)?clean(values[part]):''];}catch{return [column.key,''];}
+  })))};
+}
 /** Reads what a table shows: headings (several heading lines are joined, "12 Nov · In"), every line, the values of
  * inputs and selects. Columns that hold only buttons (View / Edit) or a row tick are left out. */
 export function readTable(table: HTMLTableElement): ReadTable {
@@ -461,7 +485,8 @@ export function readTable(table: HTMLTableElement): ReadTable {
   const rows=body.filter((_,index)=>used_[index]).map(line=>Object.fromEntries(kept.map(column=>{
     const cell=line[Number(column.key.slice(1))];return [column.key,cell&&!cell.action?cell.text:''];
   })));
-  return {columns:kept,rows,hidden:columns.length-kept.length,elements};
+  const expanded=expandCells(kept,rows,elements,headRows);
+  return {columns:expanded.columns,rows:expanded.rows,hidden:columns.length-kept.length,elements};
 }
 /** The title of a table: the nearest heading above it inside its section, else the page name. */
 export function tableTitle(table: Element, fallback = '') {

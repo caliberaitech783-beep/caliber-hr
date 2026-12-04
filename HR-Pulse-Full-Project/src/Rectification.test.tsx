@@ -3,6 +3,7 @@ import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {utils,write} from 'xlsx';
 import Rectification from './Rectification';
 import {parseManualRows} from './manualAttendanceSheet';
+import {readTable} from './smartPrint/smartPrintModel';
 
 const downloadExcel=vi.hoisted(()=>vi.fn(async()=>{}));
 vi.mock('./excelFiles',()=>({excelAccept:'.xlsx,.xls',downloadExcel}));
@@ -129,6 +130,9 @@ it("uploads the manual Excel, shows the mismatches, changes the missing punch on
  rerender(<Rectification grant={grant} view="final"/>);
  const report=await screen.findByRole('table',{name:'Final report'});
  expect(within(report).getAllByRole('columnheader').slice(0,2).map(cell=>cell.textContent)).toEqual(['Sr. No.','Employee']);
+ const exportTable=readTable(report as HTMLTableElement);
+ expect(exportTable.columns.slice(0,4).map(column=>column.label)).toEqual(['Sr. No.','Employee ID','Employee Name','Designation']);
+ expect(exportTable.rows[0]).toEqual(expect.objectContaining({c0:'1',c1_0:'E1002',c1_1:'Employee B',c1_2:'Supervisor'}));
  expect(within(report).getAllByRole('row').slice(1).map(row=>within(row).getAllByRole('cell')[0].textContent)).toEqual(['1','2']);
  expect(within(report).getByText('A').className).toContain('rect-red');
  expect(within(report).getByText('P*').className).toContain('rect-fixed');
