@@ -24,7 +24,6 @@
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {isDriverOrOperator} from './attendance-policy.mjs';
 import {employeeNumber} from './employee-number.mjs';
-import {isIn, isOut} from './dat-rules.mjs';
 
 export const MAX_MANUAL_PEOPLE = 3000;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
@@ -122,8 +121,7 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
   if (!wanted.size) return [];
   const numbers = [...new Set([...wanted.keys()].map(key => key.split('|')[0]))];
   const raw = (await db.query(`SELECT hr_employee_number(p.biometric_id) AS number,
-      to_char(p.punched_at,'YYYY-MM-DD') AS day,to_char(p.punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,
-      p.punch_type,p.biometric_id,p.device_serial,
+      to_char(p.punched_at,'YYYY-MM-DD') AS day,p.biometric_id,p.device_serial,
       coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name
     FROM hr_dat_punches p LEFT JOIN hr_dat_machines m ON m.machine_key=p.device_serial
     WHERE hr_employee_number(p.biometric_id)=ANY($1::text[])
@@ -138,18 +136,13 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
   for (const punch of raw) {
     const key = `${punch.number}|${punch.day}`, sheet = wanted.get(key);
     if (!sheet || final.get(key) !== 'A') continue;
-    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), raw: [], wrongSite: false};
+    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), wrongSite: false};
     held.biometricIds.add(String(punch.biometric_id || ''));
     held.machines.add(String(punch.machine_name || punch.device_serial || 'Unknown machine'));
-    held.raw.push({at: String(punch.at || ''), key: String(punch.punch_type ?? '')});
     if (!punch.machine_site_id || punch.machine_site_id !== String(site.id)) held.wrongSite = true;
     grouped.set(key, held);
   }
-  return [...grouped.values()].map(item => {
-    const ordered = item.raw.sort((a, b) => a.at.localeCompare(b.at));
-    const paired = ordered.some((p, index) => isIn(p.key) && ordered.slice(index + 1).some(next => isOut(next.key)));
-    return {...item, biometricIds: [...item.biometricIds], machines: [...item.machines], paired, raw: ordered};
-  });
+  return [...grouped.values()].map(item => ({...item, biometricIds: [...item.biometricIds], machines: [...item.machines]}));
 }
 
 /**
@@ -572,11 +565,10 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         return {locked: days, employees: people.length};
       });
     }
-    // Refresh leave / OD / holidays and valid raw punches on locked days (owner, 3 Dec 2026: CMLL19648's approved OD of Nov-26 was locked as A
+    // Refresh leave / OD / holidays and OUT-only punches on locked days (owner, 3 Dec 2026: CMLL19648's approved OD of Nov-26 was locked as A
     // because Excel-only people were never read from the HR calendar). Only a locked A changes, and only to what the HR
     // calendar now gives for the day (approved leave, OD, VTC, C-off, public holiday, weekly off), or to P when the raw
-    // biometric day has only OUT punches and no IN, or a uniquely resolved employee has a valid raw IN followed by OUT
-    // that was missed by an old machine/site link. Normal duties, unmatched IN punches, P* corrections and every other
+    // biometric day has only OUT punches and no IN. Normal duties, unmatched IN punches, P* corrections and every other
     // locked status stay. The site's Office HR or an HR administrator runs it; no OTP, since it writes what "Lock
     // attendance" itself would have kept under the standing rules.
     if (route === 'dat/final/refresh' && method === 'POST') {
@@ -592,10 +584,8 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         await holdSite(db, site);
         const locks = await readLocks(db, site, from, to), locked = new Set(locks.map(l => l.day));
         if (!locked.size) fail('No locked day in these dates: the Final Report already shows them as they stand.', 409);
-        const keptRows = (await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,employee_code,name,status,remark FROM hr_dat_final
-          WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows;
-        const kept = new Map(keptRows.map(r => [r.person_key + '|' + r.day, r]));
-        const keptByNumber = new Map(keptRows.map(r => [employeeNumber(r.employee_code) + '|' + r.day, r]));
+        const kept = new Map((await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,status,remark FROM hr_dat_final
+          WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows.map(r => [r.person_key + '|' + r.day, r]));
         const people = build(sources, await readManual(db, site, from, to), await readEdits(db, site, from, to), locks);
         const changes = [];
         for (const p of people) for (const d of p.days) {
@@ -605,17 +595,6 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
           const reason = d.outOnly ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
           changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: target,
             remark: [row.remark, `${reason} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});
-        }
-        // Older locks can contain A even though the raw DAT has a normal IN + OUT pair that was excluded by a stale
-        // machine/site link. Repair only a unique Employee Master identity and never overwrite another refresh result.
-        const conflicts = await punchLinkConflicts(db, site, from, to, manual, people);
-        const identities = await matchIds(db, {id: site.id, name: ''}, [...new Set(conflicts.filter(c => c.paired).map(c => c.employeeId))]);
-        const changed = new Set(changes.map(c => c.key + '|' + c.date));
-        for (const conflict of conflicts) {
-          const identity = identities.get(conflict.employeeId), row = keptByNumber.get(employeeNumber(conflict.employeeId) + '|' + conflict.date);
-          if (!conflict.paired || !identity || identity.matches !== 1 || !row || finalReportCode(row.status) !== 'A' || changed.has(row.person_key + '|' + conflict.date)) continue;
-          changes.push({key: row.person_key, code: row.employee_code, name: row.name, date: conflict.date, from: row.status, to: 'P',
-            remark: [row.remark, `Raw DAT IN/OUT pair restored (${conflict.raw.map(p => p.at.slice(11) + ' ' + (isIn(p.key) ? 'In' : 'Out')).join(', ')})`].filter(Boolean).join(' · ').slice(0, 300)});
         }
         for (const c of changes) await db.query('UPDATE hr_dat_final SET status=$4,remark=$5 WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, c.date, c.key, c.to, c.remark]);
         const employees = [...new Map(changes.map(c => [c.key, c])).values()].map(c => ({code: c.code, name: c.name,

@@ -145,7 +145,7 @@ function fakeDb() {
     if (/UPDATE hr_dat_final/.test(sql)) { s.final.push({day: p[1], key: p[2], status: p[3], remark: p[4]}); return {rows: []}; }
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10]}); return {rows: []}; }
-    if (/AS day,person_key,(?:employee_code,name,)?status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
+    if (/AS day,person_key,status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
     if (/DELETE FROM hr_dat_final/.test(sql)) { const before = s.final.length; s.final = s.final.filter(f => !p[1].includes(f.day)); return {rows: [], rowCount: before - s.final.length}; }
     if (/attempts=attempts\+1/.test(sql)) { s.requests.find(r => r.id === p[0]).attempts++; return {rows: []}; }
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
@@ -169,15 +169,14 @@ test('raw DAT punches that were calculated Absent are reported as link conflicts
     assert.match(sql, /FROM hr_dat_punches p/);
     assert.deepEqual(params, [['22449'], '2026-11-01', '2026-11-30']);
     return {rows: [
-      {number: '22449', day: '2026-11-30', at: '2026-11-30 10:49:34', punch_type: '0', biometric_id: '22449', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'},
-      {number: '22449', day: '2026-11-30', at: '2026-11-30 23:06:57', punch_type: '1', biometric_id: '22449', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'}
+      {number: '22449', day: '2026-11-30', biometric_id: '22449', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'},
+      {number: '22449', day: '2026-11-30', biometric_id: '22449', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'}
     ]};
   }};
   const conflicts = await punchLinkConflicts(db, {id: 'dhoptala', name: 'Dhoptala OB 2nd'}, '2026-11-01', '2026-11-30',
     [{emp_id: 'CMLL22449', name: 'Employee 22449', day: '2026-11-30'}],
     [{code: 'CMLL22449', days: [{date: '2026-11-30', final: 'A'}]}]);
-  assert.deepEqual(conflicts, [{employeeId: 'CMLL22449', name: 'Employee 22449', date: '2026-11-30', biometricIds: ['22449'], machines: ['General'],
-    raw: [{at: '2026-11-30 10:49:34', key: '0'}, {at: '2026-11-30 23:06:57', key: '1'}], wrongSite: true, paired: true}]);
+  assert.deepEqual(conflicts, [{employeeId: 'CMLL22449', name: 'Employee 22449', date: '2026-11-30', biometricIds: ['22449'], machines: ['General'], wrongSite: true}]);
   assert.deepEqual(await punchLinkConflicts(db, {id: 'ncl', name: 'Dudhichua OB East'}, '2026-11-01', '2026-11-30', [], []), []);
 });
 
@@ -376,23 +375,4 @@ test('Refresh locked days turns every OUT-only A into P, but not an unmatched IN
   assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['1207', D[0], 'P']]);
   assert.match(db.s.final[0].remark, /Unmatched OUT punch counted present \(was A\)/);
   assert.equal(sent.audit.at(-1).action, 'REFRESH_LOCKED_ATTENDANCE');
-});
-
-test('Refresh locked days restores a uniquely matched raw IN and OUT pair missed by the old site link', async () => {
-  const db = fakeDb(), sent = {messages: [], audit: []}, original = db.pool.query;
-  db.s.locks = [D[0]];
-  db.s.kept = [{day: D[0], person_key: 'X:CMLL1207', employee_code: 'CMLL1207', name: 'Santosh', status: 'A', remark: 'Old mapping missed punches'}];
-  db.pool.query = async (sql, p = []) => /FROM hr_dat_punches p/.test(sql) ? {rows: [
-    {number: '1207', day: D[0], at: `${D[0]} 10:49:34`, punch_type: '0', biometric_id: '1207', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'},
-    {number: '1207', day: D[0], at: `${D[0]} 23:06:57`, punch_type: '1', biometric_id: '1207', device_serial: 'CEXJ230861482', machine_site_id: 'other-site', machine_name: 'General'}
-  ]} : original(sql, p);
-  const api = rect(db, sent, {
-    datRegister: async () => ({...register, people: []}),
-    matchIds: async (_pool, _site, ids) => new Map(ids.map(id => [id, {matches: 1, employeeCode: 'CMLL1207', name: 'Santosh', designation: 'Helper', department: 'General'}]))
-  });
-  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
-  assert.equal(out.updated, 1);
-  assert.deepEqual(out.employees, [{code: 'CMLL1207', name: 'Santosh', days: [{date: D[0], from: 'A', to: 'P'}]}]);
-  assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['X:CMLL1207', D[0], 'P']]);
-  assert.match(db.s.final[0].remark, /Raw DAT IN\/OUT pair restored \(10:49:34 In, 23:06:57 Out\)/);
 });
