@@ -448,6 +448,52 @@ DO $$ BEGIN
  END IF;
 END $$;
 
+-- Owner, 3 Dec 2026: an unmatched OUT punch is Present at every site. New DAT calculations apply this in
+-- dat-rules.mjs. Correct the already locked Final Report rows once as well; bio_status='MP' limits this to rows whose
+-- biometric result was a miss punch, and the raw OUT proves which side of the missing pair was present. The original
+-- biometric status remains in bio_status for audit, while the remark records why the locked final status changed.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-unmatched-out-present'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present') THEN
+   UPDATE hr_dat_final f SET status='P',remark=concat_ws(' · ',nullif(f.remark,''),'Unmatched OUT punch counted present (was '||f.status||')')
+   WHERE f.status IN ('A','MP') AND f.bio_status='MP' AND EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('1','5')
+   ) AND NOT EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('0','4')
+   );
+   INSERT INTO hr_schema_marks(name) VALUES('final-unmatched-out-present');
+  END IF;
+ END IF;
+END $$;
+
+-- Owner, 4 Dec 2026: the first unmatched-OUT backfill above required bio_status='MP'. Some older locked A rows had
+-- stale or blank bio_status even though the raw DAT held only OUT punches, so they were missed. Repair every such row
+-- from the raw punch evidence itself, at every site, once. Repeated OUT presses still count as one OUT-only day; any IN
+-- punch prevents the repair. The refresh action in dat-rectification.mjs applies the same rule after startup.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present-v2') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-unmatched-out-present-v2'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present-v2') THEN
+   UPDATE hr_dat_final f SET status='P',remark=concat_ws(' · ',nullif(f.remark,''),'Unmatched OUT punch counted present (was '||f.status||')')
+   WHERE f.status IN ('A','MP') AND EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('1','5')
+   ) AND NOT EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('0','4')
+   );
+   INSERT INTO hr_schema_marks(name) VALUES('final-unmatched-out-present-v2');
+  END IF;
+ END IF;
+END $$;
+
 -- C-Off (comp-off.mjs, owner 2 Dec 2026): one line per C-off form. A weekly off worked earns the C-off (read from the
 -- attendance, never stored); the form takes it on a working day within 60 days. Approved lines are C / HC in the register.
 -- Never part of the purge above.

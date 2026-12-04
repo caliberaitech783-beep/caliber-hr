@@ -23,7 +23,7 @@
 import {keyMatches} from './attendance.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {isEmployeeEntry} from './employee-master-register.mjs';
-import {categorySkill,skillCode,salarySchemeCode,salaryAmount} from './salary-classification.mjs';
+import {categorySkill,skillCode,salarySchemeCode,salaryAmount,isSiteStaffScheme} from './salary-classification.mjs';
 import {messFor,accommodationValue,messSiteName,messPlanValue} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {loadHeads,loadActiveEntries,headsFor} from './salary-heads.mjs';
@@ -41,11 +41,11 @@ export function cleanBank({bankName,accountNo,ifsc}={}){
 /** The salary fields of a joining record's officeData, as Pulse-II's salary master names them; blank when not usable. */
 export function joiningSalary(office={}){
  const get=key=>text(office?.[key]);
- const scheme=salarySchemeCode(get('Salary Type'));
+ const scheme=salarySchemeCode(get('Salary Type')),siteStaff=isSiteStaffScheme(get('Salary Type'));
  const skill=skillCode(get('Skill Category'));
  const gross=Number(get('Monthly Gross Salary').replace(/[^0-9.]/g,''))||0;
  const pan=get('PAN No.').toUpperCase().replace(/\s+/g,''),uan=(get('UAN')||get('UAN No.')).replace(/\D/g,'');
- return {scheme,skill,fixedSalary:scheme==='FIX'&&gross>0?Math.round(gross):0,ptState:PT_STATES.includes(get('PT State'))?get('PT State'):'',
+ return {scheme,...(siteStaff?{siteStaff}:{}),skill,fixedSalary:scheme==='FIX'&&gross>0?Math.round(gross):0,ptState:PT_STATES.includes(get('PT State'))?get('PT State'):'',
   pan:/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)?pan:'',uan:uan.length===12?uan:''};
 }
 function registerSalary(row){
@@ -62,11 +62,11 @@ function registerSalary(row){
   const candidates=new Set(keys.flatMap(key=>[...(values.get(key)||[])]));
   return candidates.size===1?[...candidates][0]:'';
  };
- const scheme=salarySchemeCode(row.salary_scheme||read('SALARYSCHEME','SALARYSCHEMENAME','SALARYTYPE'));
+ const schemeText=row.salary_scheme||read('SALARYSCHEME','SALARYSCHEMENAME','SALARYTYPE'),scheme=salarySchemeCode(schemeText),siteStaff=scheme?(isSiteStaffScheme(schemeText)?'yes':'no'):'';
  const skill=skillCode(row.salary_skill||read('SKILL','SKILLLEVEL','SKILLTYPE','SKILLCATEGORY','SKILLS'));
  const monthlyGross=salaryAmount(row.monthly_gross||read('MONTHLYGROSSSALARY'));
  const fixed=salaryAmount(row.fixed_salary||read('FIXEDSALARY','NONHPCFIXEDSALARY'));
- return {scheme,skill,monthlyGross,fixedSalary:scheme==='FIX'?Math.round(fixed||monthlyGross):0};
+ return {scheme,siteStaff,skill,monthlyGross,fixedSalary:scheme==='FIX'?Math.round(fixed||monthlyGross):0};
 }
 /** registerRows: [{employee_id,bank_name,account_no,ifsc,accommodation,mess_plan,site_name}]; joinedRows: [{code,office}]; messMaster: the saved Mess Master or null.
  *  Returns {people,ambiguous,twoSkills,withMess}. */
@@ -103,6 +103,7 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
   if(bank){Object.assign(one,bank);ambiguous.delete(number);}
   // The joining record's own salary comes before the Employee Master category.
   if(salary.scheme&&salary.skill){one.fixedSalary=salary.fixedSalary;delete one.skillFrom;}
+  if(salary.scheme)one.siteStaff=Boolean(salary.siteStaff);
   for(const [key,value] of Object.entries(salary))if(value)one[key]=value;
   const mess=salary.scheme?messFor(office,messMaster):null;
   if(mess)messByNumber.set(number,{scheme:salary.scheme,mess});else messByNumber.delete(number);
@@ -111,10 +112,18 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
   if(conflictingPay.has(number))continue;
   const one=line(number);
   if(pay.scheme&&pay.scheme!==one.scheme)one.fixedSalary=0;
-  Object.assign(one,pay);
+  // siteStaff 'yes' / 'no': two lines of the number with SITE_STAFF and NON-HPC are a conflict like any other.
+  const {siteStaff,...given}=pay;
+  Object.assign(one,given);
+  if(siteStaff)one.siteStaff=siteStaff==='yes';
   if(pay.skill)delete one.skillFrom;
  }
- for(const person of people.values())if(person.scheme!=='FIX')person.fixedSalary=0;
+ for(const person of people.values()){
+  if(person.scheme!=='FIX')person.fixedSalary=0;
+  // SITE_STAFF: Pulse-II pays it as Non-HPC (FIX) with no public holiday (caliber-mis salaryLine phPaid).
+  if(person.siteStaff&&person.scheme==='FIX')Object.assign(person,{salaryScheme:'SITE_STAFF',phPaid:false});
+  delete person.siteStaff;
+ }
  // The mess follows the joining record's scheme: when an Employee Master line sends another scheme, no mess is sent.
  // Employee Master's Camp / Non-Camp and Mess Plan, for a number with no joining record, on the scheme sent.
  for(const [number,where] of campByNumber){

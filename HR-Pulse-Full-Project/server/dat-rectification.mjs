@@ -168,6 +168,10 @@ export function buildRectification({register, manual, edits, locked, master = ne
   const used = new Set(), people = [];
   const dayRow = (date, bio, line, number, edit, punched = true) => {
     const mark = line?.marks.get(date) || '', isLocked = locked.has(date), held = calendar.get(number)?.get(date) || '';
+    // Owner, 3 Dec 2026: one or several unmatched OUT punches, with no IN punch, are P at every site. Keep this
+    // evidence on the comparison row so Final Report's locked-day refresh can repair old A / MP rows without
+    // unlocking them. A normal In→Out duty and an unmatched IN are deliberately not marked outOnly.
+    const outOnly = bio.status === 'P' && bio.punches.length > 0 && bio.punches.every(p => p.kind === 'Out');
     // Biometric Exception Master: the day is Present with no punch asked, so it is never a mismatch and never edited.
     // The holiday, leave, comp off, OD or weekly off of the day still shows in the final status.
     if (bio.exception) return {date, bio: 'P', tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
@@ -175,7 +179,7 @@ export function buildRectification({register, manual, edits, locked, master = ne
     let result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
     // A change is kept by biometric ID: an Excel line with no punch in these dates has none, so it cannot be changed.
     if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
-    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
+    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly,
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
@@ -561,11 +565,12 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         return {locked: days, employees: people.length};
       });
     }
-    // Refresh leave / OD / holidays on locked days (owner, 3 Dec 2026: CMLL19648's approved OD of Nov-26 was locked as A
+    // Refresh leave / OD / holidays and OUT-only punches on locked days (owner, 3 Dec 2026: CMLL19648's approved OD of Nov-26 was locked as A
     // because Excel-only people were never read from the HR calendar). Only a locked A changes, and only to what the HR
-    // calendar now gives for the day (approved leave, OD, VTC, C-off, public holiday, weekly off); punches, P*
-    // corrections and every other locked status stay. The site's Office HR or an HR administrator runs it; no OTP,
-    // since it writes what "Lock attendance" itself would have kept.
+    // calendar now gives for the day (approved leave, OD, VTC, C-off, public holiday, weekly off), or to P when the raw
+    // biometric day has only OUT punches and no IN. Normal duties, unmatched IN punches, P* corrections and every other
+    // locked status stay. The site's Office HR or an HR administrator runs it; no OTP, since it writes what "Lock
+    // attendance" itself would have kept under the standing rules.
     if (route === 'dat/final/refresh' && method === 'POST') {
       const from = input?.from, to = input?.to; range(from, to);
       const site = await findSite(pool, input?.site);
@@ -585,9 +590,11 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         const changes = [];
         for (const p of people) for (const d of p.days) {
           const row = kept.get(p.key + '|' + d.date);
-          if (!locked.has(d.date) || !row || finalReportCode(row.status) !== 'A' || !HR_MARKS.has(d.final)) continue;
-          changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: d.final,
-            remark: [row.remark, `HR calendar refresh: ${d.final}`].filter(Boolean).join(' · ').slice(0, 300)});
+          const target = d.outOnly ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
+          if (!locked.has(d.date) || !row || finalReportCode(row.status) !== 'A' || !target) continue;
+          const reason = d.outOnly ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
+          changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: target,
+            remark: [row.remark, `${reason} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});
         }
         for (const c of changes) await db.query('UPDATE hr_dat_final SET status=$4,remark=$5 WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, c.date, c.key, c.to, c.remark]);
         const employees = [...new Map(changes.map(c => [c.key, c])).values()].map(c => ({code: c.code, name: c.name,

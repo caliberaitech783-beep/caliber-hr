@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createMisSalaryDetails,salaryDetails,joiningSalary,cleanBank,categorySkill} from './mis-salary-details.mjs';
 import {createApi} from './app.mjs';
+import {salarySchemeCode} from './salary-classification.mjs';
 
 const KEY='k'.repeat(40);
 
@@ -210,4 +211,17 @@ test('Employee Master Mess Plan gives the mess at a mess-plan site',()=>{
  assert.deepEqual([by['9005'].messUnit,by['9005'].messAmount],['day',205],'a plan at a site with rules is not used: Camp decides');
  assert.equal(by['9006'].messUnit,undefined,'two lines with different plans: no mess');
  assert.equal(by['9007'].messUnit,undefined,'a plan the master does not hold: no mess');
+});
+
+test('SITE_STAFF goes to Pulse-II as Non-HPC (FIX) with no public holiday paid',()=>{
+ const joined=[{code:'CMPL3001',office:{'Salary Type':'SITE_STAFF','Skill Category':'1409','Monthly Gross Salary':'31000'}},
+  {code:'CMPL3002',office:{'Salary Type':'NON','Skill Category':'1409','Monthly Gross Salary':'31000'}}];
+ const register=[{employee_id:'CMPL3003',salary_scheme:'SITE_STAFF',monthly_gross:'25000'},
+  {employee_id:'CMPL3004',salary_scheme:'SITE_STAFF',monthly_gross:'25000'},{employee_id:'CMLL3004',salary_scheme:'NON-HPC',monthly_gross:'25000'}];
+ const {people}=salaryDetails(register,joined),of=n=>people.find(p=>p.number===n);
+ assert.deepEqual([of('3001').scheme,of('3001').fixedSalary,of('3001').salaryScheme,of('3001').phPaid],['FIX',31000,'SITE_STAFF',false]);
+ assert.deepEqual([of('3002').scheme,of('3002').phPaid,'siteStaff' in of('3002')],['FIX',undefined,false],'Non-HPC keeps the public holiday');
+ assert.deepEqual([of('3003').scheme,of('3003').fixedSalary,of('3003').phPaid],['FIX',25000,false],'an Employee Master line with Salary Scheme SITE_STAFF');
+ assert.equal(of('3004'),undefined,'SITE_STAFF and NON-HPC on two lines of one number: nothing sent');
+ assert.deepEqual([salarySchemeCode('SITE_STAFF'),salarySchemeCode('Site Staff (Non-HPC, PH not paid)')],['FIX','FIX']);
 });

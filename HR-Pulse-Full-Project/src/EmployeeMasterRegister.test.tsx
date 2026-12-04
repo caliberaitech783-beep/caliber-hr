@@ -298,6 +298,14 @@ it('shows Camp / Non-Camp as a column and edits it from a choice',async()=>{
   const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
   const camp = await within(dialog).findByLabelText('Camp / Non-Camp (mess deduction)');
   expect(camp).toHaveValue('NonCamp');
+  // Owner, 4 Dec 2026: Majri is not a mess-plan site; its ₹102.5 is the Non-Camp HPC rule.
+  expect(within(dialog).queryByLabelText(/Mess Plan/)).toBeNull();
+  const hint = within(dialog).getByRole('status',{name:'Mess deduction'});
+  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:'HPC'}});
+  expect(hint).toHaveTextContent('Mess deduction: ₹102.5 per day (Majri OB · NonCamp · HPC)');
+  fireEvent.change(camp,{target:{value:''}});
+  expect(hint).toHaveTextContent('Choose Camp / Non-Camp: at Majri OB (HPC) Camp ₹205 per day, Non-Camp ₹102.5 per day.');
+  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:''}});
   fireEvent.change(camp,{target:{value:'Camp'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
   expect(await screen.findByText('Employee details saved.')).toBeVisible();
@@ -320,8 +328,14 @@ it('shows Mess Plan as a column and edits it from the Mess Master plans',async()
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Edit details for Shyam Lal'}));
   const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
-  const plan = await within(dialog).findByLabelText('Mess Plan (Jayant, Dudhichua)');
+  const plan = await within(dialog).findByLabelText('Mess Plan');
   expect(plan).toHaveValue('D113');
+  // Jayant is a mess-plan site: no Camp / Non-Camp box while it is blank.
+  expect(within(dialog).queryByLabelText(/Camp \/ Non-Camp/)).toBeNull();
+  expect(within(dialog).getByRole('status',{name:'Mess deduction'})).toHaveTextContent('Set Salary Scheme to HPC or NON-HPC');
+  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:'HPC'}});
+  expect(within(dialog).getByRole('status',{name:'Mess deduction'})).toHaveTextContent('Mess deduction: ₹113 per day (Jayant OB East · mess plan D113)');
+  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:''}});
   expect(within(plan).getByRole('option',{name:'M500 · ₹500 per month (fixed)'})).toBeInTheDocument();
   fireEvent.change(plan,{target:{value:'M500'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));

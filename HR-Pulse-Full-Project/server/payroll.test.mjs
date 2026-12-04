@@ -64,6 +64,13 @@ test('payslip verification: random 10-character code, checked by reference and c
   assert.deepEqual(await verify('PSL/2026-11/CMLL00000','7KQ2M9XD4Q'),{valid:false});
   assert.deepEqual(await verify('PSL/2026-11/CMLL99999','7KQ2M9XD4P'),{valid:false},'the code of another employee does not verify');
   assert.match((await verify('2026-11','7KQ2M9XD4P')).error,/payslip reference/);
+  // Month + Employee ID typed another way (CMPL = CMLL = leading zeros) finds the same slip; another month does not.
+  const numbered={...slip,employee:{name:'Sample Employee',code:'CMLL01234'}};
+  const db2={query:async(sql,params)=>({rows:sql.includes('hr_payroll_period')&&params[1]==='2026-11'&&params[2]==='7KQ2M9XD4P'?[{slip:numbered}]:[]})};
+  const verify2=(ref,code)=>payroll(db2,profile,'GET',new URLSearchParams({verify:ref,code}),{});
+  for(const typed of ['CMLL01234','CMPL1234','1234','cmll 1234']) assert.equal((await verify2('PSL/2026-11/'+typed,'7KQ2M9XD4P')).ref,'PSL/2026-11/CMLL01234',typed);
+  assert.deepEqual(await verify2('PSL/2026-10/CMLL01234','7KQ2M9XD4P'),{valid:false});
+  assert.deepEqual(await verify2('PSL/2026-11/CMLL1235','7KQ2M9XD4P'),{valid:false});
 });
 
 test('payslip statutory details: PAN and account are masked, bank falls back to the Employee Master line',()=>{
@@ -247,7 +254,8 @@ test('loan recovery is a deduction of its own, and finalize writes it to the loa
 // Owner, 2 Dec 2026: "add mess deduction to HR Pulse payroll processing too", from the Mess Master and the joining record.
 test('food (mess) is worked out from the Mess Master on the paid days, a deduction of its own only when there is some',async()=>{
   assert.deepEqual([messForMonth({messUnit:'day',messAmount:102.5},27),messForMonth({messUnit:'month',messAmount:500},3),messForMonth({messUnit:'month',messAmount:500},0),
-    messForMonth({messUnit:'none',messAmount:0},30),messForMonth(null,30)],[2768,500,0,0,0]);
+    messForMonth({messUnit:'none',messAmount:0},30),messForMonth(null,30)],[2767.5,500,0,0,0]);
+  assert.equal(messForMonth({messUnit:'day',messAmount:102.5},1),102.5,'owner, 4 Dec 2026: 102.50 stays 102.50, never 103');
   const without=calculatePayroll(salary,{paidDays:30},'2026-11');
   assert.equal('mess' in without.deductions,false);
   assert.deepEqual(calculatePayroll(salary,{paidDays:30},'2026-11',0,0,null),without);
@@ -358,4 +366,11 @@ test('bulk ZIP: PAN-locked PDFs of the site, no valid PAN left out and named',as
   const slips=await payroll(db,profile,'GET',new URLSearchParams({bulk:'slips',site:'s1',month:'2026-11'}),{});
   assert.equal(slips.slips.length,3);assert.equal(slips.site,'Majri OC');
   assert.deepEqual(zipFiles([]).length,22);
+});
+
+test('SITE_STAFF: a public holiday is counted on the payslip and never paid (owner, 4 Dec 2026)',()=>{
+  const rows=[{day:'2026-12-01',status:'P'},{day:'2026-12-02',status:'PH'},{day:'2026-12-03',status:'P'}];
+  const non=attendanceDays('2026-12',rows),site=attendanceDays('2026-12',rows,{phPaid:false});
+  assert.deepEqual([non.paidDays,non.counts.ph,non.phPaid],[3,1,undefined],'Non-HPC and the rest: PH is a paid day');
+  assert.deepEqual([site.paidDays,site.counts.ph,site.phPaid],[2,1,false],'SITE_STAFF: PH counted, not paid');
 });

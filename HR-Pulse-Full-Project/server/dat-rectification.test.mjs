@@ -356,3 +356,23 @@ test('Refresh locked days turns a locked A into the approved OD, and nothing els
   db.s.locks = [];
   await assert.rejects(api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', body), /No locked day/);
 });
+
+test('Refresh locked days turns every OUT-only A into P, but not an unmatched IN (all-site rule)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [
+    {day: D[0], person_key: '1207', status: 'A', remark: 'Old locked result with stale biometric status'},
+    {day: D[1], person_key: '1207', status: 'A', remark: 'Single IN remains absent while locked'}
+  ];
+  const outOnlyRegister = {...register, people: [{...register.people[0], days: [
+    {...day(D[0], 'P'), punches: [{time: '06:46 PM', kind: 'Out'}, {time: '06:46 PM', kind: 'Out'}], calc: ['Unmatched OUT punch counts as present at every site → P']},
+    {...day(D[1], 'MP'), punches: [{time: '08:00 AM', kind: 'In'}], calc: ['→ MP']}
+  ]}]};
+  const api = rect(db, sent, {datRegister: async () => outOnlyRegister});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.equal(out.updated, 1);
+  assert.deepEqual(out.employees, [{code: 'CMPL1207', name: 'Santosh', days: [{date: D[0], from: 'A', to: 'P'}]}]);
+  assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['1207', D[0], 'P']]);
+  assert.match(db.s.final[0].remark, /Unmatched OUT punch counted present \(was A\)/);
+  assert.equal(sent.audit.at(-1).action, 'REFRESH_LOCKED_ATTENDANCE');
+});

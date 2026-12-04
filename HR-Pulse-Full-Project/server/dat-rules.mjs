@@ -9,7 +9,8 @@
            intermediate punch stays visible as an extra, but does not change the duty.
    Rule 3  hours = Out − In in whole minutes (seconds dropped, never rounded up); duties of one date are added.
    Rule 4  status, top down: ≥ WH − 1 h → P (green); ≥ WH/2 + 1 h → P (orange); ≥ WH/2 → HD; else A (hours shown).
-   Rule 5  no pair → MP: only In, only Out, or Out more than 16:00 after the In. MP is on the date of the punch left alone.
+   Rule 5  no pair: only In stays MP. An unmatched Out is P at every site (owner, 3 Dec 2026). An In whose Out is
+           more than 24:00 later stays MP. The result is on the date of the punch left alone.
    Rule 5a (owner, 29 Nov 2026) a date with a duty and an extra or unmatched punch is P when its hours reach the P limit
            of Rule 4 (WH/2 + 1 h: orange; WH − 1 h: green), and is marked; below the limit it stays MP for HR.
    Rule 5b (owner, 29 Nov 2026) when the only extra punches are the same key pressed again (Rule 2), the day is rated
@@ -167,10 +168,13 @@ export function rateDays({punches, dates, wh, machineDays}) {
     const extra = dayDuties.flatMap(d => d.extra);
     const lines = [...dayDuties.map(dutyText), ...extra.map(p => `${punchText(p)} → (extra ${isIn(p.key) ? 'In: first In taken' : 'Out: last Out taken'})`),
       ...dayAlone.map(a => `${punchText(a.punch)} → (${a.reason})`)];
-    // Rule 5: punches of this date, none of them a duty → MP. box: the two short lines of the day box.
+    // Rule 5 (owner, 3 Dec 2026): an unmatched Out, with no duty of this date, is Present at every site. An unmatched
+    // In remains MP. box: the two short lines of a day that still needs review.
     if (dayAlone.length && !dayDuties.length) {
       const [a] = dayAlone, p = base.punches.find(x => x.at === a.punch.at && x.key === a.punch.key);
       const short = /less than 1:00/.test(a.reason) ? 'No Out after 1 h' : /more than/.test(a.reason) ? 'Over 16 h' : isIn(a.punch.key) ? 'No Out after' : isOut(a.punch.key) ? 'No In before' : 'Unknown key';
+      if (dayAlone.every(one => isOut(one.punch.key))) return {...base, status: 'P', tone: 'green', marked: true,
+        calc: [...lines, 'Unmatched OUT punch counts as present at every site → P']};
       return {...base, status: 'MP', tone: '', box: [`${p.time} ${p.kind}`.trim(), short + (dayAlone.length > 1 ? ` +${dayAlone.length - 1}` : '')], calc: [...lines, '→ MP']};
     }
     if (dayDuties.length) {

@@ -113,7 +113,8 @@ const unit = (t, r) => t === 'none' || !(Number(r) > 0) ? {messUnit: 'none', mes
  */
 export function messFor(office = {}, master = null) {
   const m = master && Array.isArray(master.sites) && Array.isArray(master.plans) ? master : STARTING_MESS_MASTER;
-  const type = text(office['Salary Type']).toUpperCase();
+  // SITE_STAFF is Non-HPC for the mess (it differs only in the public holiday).
+  const type = text(office['Salary Type']).toUpperCase().replace(/^SITE_STAFF$/, 'NON');
   if (type !== 'HPC' && type !== 'NON') return null;
   const siteName = text(office['Site / Project']);
   const site = m.sites.find(s => s.site === siteName);

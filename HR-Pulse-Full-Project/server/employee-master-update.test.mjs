@@ -168,7 +168,7 @@ test('salary values: shown forms are not a change; bad values are noted, never w
   const {changes,ignored} = lineChanges(current,{salaryScheme:'HPC',skill:'D – Highly Skilled',monthlyGrossSalary:'21000',fixedSalary:'abc'},hours);
   assert.deepEqual(changes.map(change=>[change.field,change.from,change.to]),[['salaryScheme','NON-HPC','HPC'],['skill','C – Skilled','D'],['monthlyGrossSalary','18500','21000']]);
   assert.match(ignored.join('|'),/Non-HPC Fixed Salary "abc" is not an amount/);
-  assert.match(lineChanges({},{salaryScheme:'Contract',skill:'Driver'},hours).ignored.join('|'),/not HPC or NON-HPC.*not a skill category/);
+  assert.match(lineChanges({},{salaryScheme:'Contract',skill:'Driver'},hours).ignored.join('|'),/not HPC, NON-HPC or SITE_STAFF.*not a skill category/);
 });
 
 test('Import Salary Details changes salary fields only, never the name, and adds nobody', async()=>{
@@ -192,4 +192,9 @@ test('Import Salary Details changes salary fields only, never the name, and adds
   await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'salary',rows:[{employeeId:'CMLL101',values:{designation:'X'}}]}),/invalid value/);
   await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{rows:[{employeeId:'CMLL101',values:{monthlyGrossSalary:'1'}}]}),/invalid value/);
   await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'bank',rows:[{employeeId:'CMLL101',values:{}}]}),/Import Salary Details/);
+});
+
+test('Import Salary Details takes SITE_STAFF as its own Salary Scheme',()=>{
+  const {changes}=lineChanges({salaryScheme:'NON-HPC'},{salaryScheme:'site staff'},hours);
+  assert.deepEqual(changes.map(change=>[change.field,change.from,change.to]),[['salaryScheme','NON-HPC','SITE_STAFF']]);
 });

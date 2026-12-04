@@ -16,7 +16,7 @@ it('opens every payroll workflow; OT is not calculated for now, so there is no O
   await screen.findByRole('heading',{name:'Salary structure'});
   for(const name of ['Monthly payroll processing','Salary revision','Allowances & deductions','Bonus & incentives','Payslip generation','PF / ESIC / PT / TDS','Full & final settlement']){
     fireEvent.click(screen.getByRole('button',{name}));
-    expect(screen.getByRole('heading',{name})).toBeInTheDocument();
+    expect(await screen.findByRole('heading',{name})).toBeInTheDocument();
   }
   expect(screen.queryByRole('button',{name:'Overtime calculations'})).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'Allowances & deductions'}));
@@ -28,13 +28,34 @@ it('opens every payroll workflow; OT is not calculated for now, so there is no O
   await screen.findByText('Saved.');
 });
 
+it('Payslip generation has its own Payslip month, starting on last month, for one employee\'s payslip and PDF',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  query.mockImplementation(async(_grant,path)=>{
+    if(path==='payroll') return [{id:'e1',name:'Employee One',code:'E01'}];
+    if(path==='payroll?sites=1') return [];
+    return {history:[],inputs:{},version:1,slip:null,settlement:null,exitMonth:null,preview:null};
+  });
+  render(<PayrollProcessing grant="grant"/>);
+  await screen.findByLabelText('Payroll date');
+  fireEvent.click(screen.getByRole('button',{name:'Payslip generation'}));
+  expect(screen.queryByLabelText('Payroll date')).toBeNull();
+  expect(screen.getByLabelText('Payslip month')).toHaveValue(lastMonth());
+  await waitFor(()=>expect(query).toHaveBeenCalledWith('grant','payroll?employee=e1&month='+lastMonth()));
+  fireEvent.change(screen.getByLabelText('Payslip month'),{target:{value:'2026-10'}});
+  await waitFor(()=>expect(query).toHaveBeenCalledWith('grant','payroll?employee=e1&month=2026-10'));
+  fireEvent.click(screen.getByRole('button',{name:'Salary structure'}));
+  expect(screen.getByLabelText('Payroll date')).toBeInTheDocument();
+});
+
 it('verifies a payslip by the reference and code beside its QR',async()=>{
   const query=vi.mocked(api);
   query.mockReset();
   query.mockResolvedValueOnce({valid:true,ref:'PSL/2026-11/CMLL00000',name:'Sample Employee',code:'CMLL00000',month:'2026-11',paidDays:28,gross:24100,net:22220})
     .mockResolvedValueOnce({valid:false});
   render(<VerifySlip grant="grant"/>);
-  fireEvent.change(screen.getByLabelText('Payslip reference'),{target:{value:' PSL/2026-11/CMLL00000 '}});
+  fireEvent.change(screen.getByLabelText('Employee ID or reference'),{target:{value:' PSL/2026-11/CMLL00000 '}});
+  expect(screen.getByLabelText('Month')).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Verification code'),{target:{value:'7KQ2M-9XD4P'}});
   fireEvent.click(screen.getByRole('button',{name:'Verify'}));
   expect(await screen.findByText(/Genuine: PSL\/2026-11\/CMLL00000, Sample Employee \(CMLL00000\), November 2026, paid days 28/)).toBeInTheDocument();
@@ -48,10 +69,24 @@ it('shows whether the digital signature matches',async()=>{
   query.mockReset();
   query.mockResolvedValueOnce({valid:true,ref:'PSL/2026-11/CMLL00000',name:'Sample Employee',code:'CMLL00000',month:'2026-11',paidDays:28,gross:24100,net:22220,signature:'changed'});
   render(<VerifySlip grant="grant"/>);
-  fireEvent.change(screen.getByLabelText('Payslip reference'),{target:{value:'PSL/2026-11/CMLL00000'}});
+  fireEvent.change(screen.getByLabelText('Employee ID or reference'),{target:{value:'PSL/2026-11/CMLL00000'}});
   fireEvent.change(screen.getByLabelText('Verification code'),{target:{value:'7KQ2M9XD4P'}});
   fireEvent.click(screen.getByRole('button',{name:'Verify'}));
   expect(await screen.findByText(/digital signature does not match/)).toBeInTheDocument();
+});
+
+it('verifies by month and Employee ID, the month starting on last month',async()=>{
+  const query=vi.mocked(api);
+  query.mockReset();
+  query.mockResolvedValue({valid:false});
+  render(<VerifySlip grant="grant"/>);
+  expect(screen.getByLabelText('Month')).toHaveValue(lastMonth());
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-10'}});
+  fireEvent.change(screen.getByLabelText('Employee ID or reference'),{target:{value:' cmll1234 '}});
+  fireEvent.change(screen.getByLabelText('Verification code'),{target:{value:'7KQ2M9XD4P'}});
+  fireEvent.click(screen.getByRole('button',{name:'Verify'}));
+  await screen.findByText(/Not genuine/);
+  expect(query).toHaveBeenCalledWith('grant','payroll?verify=PSL%2F2026-10%2FCMLL1234&code=7KQ2M9XD4P');
 });
 
 it('sends a site\'s payslips to Site HR after confirming, and names those without a PAN',async()=>{
@@ -63,10 +98,12 @@ it('sends a site\'s payslips to Site HR after confirming, and names those withou
     throw new Error(path);
   });
   vi.spyOn(window,'confirm').mockReturnValue(true);
-  render(<SendSlips grant="grant" month="2026-11"/>);
+  render(<SendSlips grant="grant"/>);
   const site=await screen.findByLabelText('Site');
   await waitFor(()=>expect(site).toHaveValue('s1'));
+  expect(screen.getByLabelText('Month')).toHaveValue(lastMonth());
   fireEvent.change(site,{target:{value:'s2'}});
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-11'}});
   fireEvent.click(screen.getByRole('button',{name:'Send to Site HR'}));
   expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Sasti OB for November 2026'));
   expect(await screen.findByText(/Queued 11 payslips of Sasti OB in 2 Telegram messages to sitehr1\. Not sent, no valid PAN \(1\): CMLL3 Person 3/)).toBeInTheDocument();

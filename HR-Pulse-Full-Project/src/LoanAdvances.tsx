@@ -17,7 +17,7 @@ type Loan={id:string;employeeId:string;name:string;site:string;department:string
  amount:number;startMonth:string;instalments:number;emi:number;firstPart:number;plan:Plan[];foreclosure:Foreclosure|null;remarks:string;addedBy:string;addedAt:string;
  cancelledBy:string;cancelledAt:string|null;cancelReason:string;recoveries:Recovery[];schedule:Schedule};
 type Person={employeeId:string;name:string;site:string;department:string;designation:string;status:string};
-type Row=Loan&{emiNow:number;recovered:number;pending:number;nextDue:string;endMonth:string;status:string};
+type Row=Loan&{emiNow:number;recovered:number;pending:number;nextDue:string;endMonth:string;status:string;monthAmount:number};
 
 const TYPES=['Loan','Advance','Salary Advance'];
 export {monthText};
@@ -27,7 +27,9 @@ const when=(value:string|null)=>value?new Date(value).toLocaleString('en-IN',{ti
 const rupees=(value:number)=>'₹'+Number(value||0).toLocaleString('en-IN',{minimumFractionDigits:0,maximumFractionDigits:2});
 const round=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;
 const SORT_COLUMNS:Record<string,keyof Row>={Type:'type','Employee ID':'employeeId',Name:'name','Site / office':'site',Purpose:'purpose','Issue date':'issueDate',
- Amount:'amount','EMI now':'emiNow',Recovered:'recovered',Pending:'pending','Next due':'nextDue','Ends':'endMonth',Status:'status'};
+ Amount:'amount','EMI now':'emiNow',Recovered:'recovered',Pending:'pending','Next due':'nextDue','Ends':'endMonth',Status:'status','Month deduction':'monthAmount'};
+/** The schedule line of a month with something to deduct or deducted (Due, Foreclosure or Recovered), if any. */
+const lineOf=(loan:Loan,month:string)=>month?loan.schedule.lines.find(l=>l.month===month&&l.amount>0)??null:null;
 const sortValue=(row:Row,key:string)=>row[key as keyof Row] as string|number;
 const blank={type:'Loan',purpose:'',sanctionDate:'',issueDate:'',amount:'',instalments:'',emi:'',startMonth:'',months:'1',firstPart:'',remarks:''};
 
@@ -88,6 +90,9 @@ export default function LoanAdvances({grant}:{grant:string}){
  const[loans,setLoans]=useState<Loan[]>([]),[today,setToday]=useState(''),[showCancelled,setShowCancelled]=useState(false);
  const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const[typeFilter,setTypeFilter]=useState(''),[statusFilter,setStatusFilter]=useState(''),[query,setQuery]=useState('');
+ // Month (owner, 3 Dec 2026: "add month selector in loan and advances too"): blank lists every line; a month lists the
+ // lines with a deduction in it and shows that month's amount.
+ const[monthFilter,setMonthFilter]=useState('');
  const[openId,setOpenId]=useState<string|null>(null),[panel,setPanel]=useState<Panel>(null),[act,setAct]=useState<Record<string,string>>({});
  const[importing,setImporting]=useState(false),[adding,setAdding]=useState(false),[find,setFind]=useState(''),[people,setPeople]=useState<Person[]|null>(null),[picked,setPicked]=useState<Person|null>(null);
  const[draft,setDraft]=useState(blank),[editDraft,setEditDraft]=useState(blank);
@@ -102,8 +107,9 @@ export default function LoanAdvances({grant}:{grant:string}){
  useEffect(()=>{void load(showCancelled);},[grant,showCancelled]);
  const current=today.slice(0,7);
  const rows:Row[]=useMemo(()=>loans.map(loan=>({...loan,emiNow:isSplit(loan)?loan.firstPart:loan.schedule.emiNow,recovered:loan.schedule.recovered,
-  pending:loan.schedule.pending,nextDue:loan.schedule.next?.month||'',endMonth:loan.schedule.endMonth,status:loan.schedule.status})),[loans]);
- const shown=rows.filter(row=>(!typeFilter||row.type===typeFilter)&&(!statusFilter||row.status===statusFilter)&&
+  pending:loan.schedule.pending,nextDue:loan.schedule.next?.month||'',endMonth:loan.schedule.endMonth,status:loan.schedule.status,
+  monthAmount:lineOf(loan,monthFilter)?.amount??0})),[loans,monthFilter]);
+ const shown=rows.filter(row=>(!typeFilter||row.type===typeFilter)&&(!statusFilter||row.status===statusFilter)&&(!monthFilter||!!lineOf(row,monthFilter))&&
   (!query.trim()||[row.employeeId,row.name,row.site,row.purpose,row.remarks].join(' ').toLowerCase().includes(query.trim().toLowerCase())));
  const{sorted,sort,onSort}=useTableSort(shown,sortValue);
  const live=shown.filter(row=>!row.cancelledAt);
@@ -160,7 +166,7 @@ export default function LoanAdvances({grant}:{grant:string}){
  return <section className="shift-master" aria-labelledby="loan-title">
   <div className="shift-title"><span className="shift-icon"><Landmark/></span><div><small>PAYROLL MANAGEMENT</small><h1 id="loan-title">Loan and Advances</h1>
    <p>Loans, advances and salary advances of Employee Master. Payroll Processing deducts each month's instalment by itself; a loan can be foreclosed or its EMI changed for the remaining months, and a salary advance is recovered in one month or split over two.</p></div></div>
-  <div className="shift-site"><span>{loading?'Loading…':`${live.length.toLocaleString('en-IN')} active line${live.length===1?'':'s'} · sanctioned ${rupees(sum(r=>r.amount))} · recovered ${rupees(sum(r=>r.recovered))} · pending ${rupees(sum(r=>r.pending))} · due up to ${monthText(current)} ${rupees(dueNow)}`}</span>
+  <div className="shift-site"><span>{loading?'Loading…':`${live.length.toLocaleString('en-IN')} active line${live.length===1?'':'s'} · sanctioned ${rupees(sum(r=>r.amount))} · recovered ${rupees(sum(r=>r.recovered))} · pending ${rupees(sum(r=>r.pending))} · ${monthFilter?`deduction in ${monthText(monthFilter)} ${rupees(sum(r=>r.monthAmount))}`:`due up to ${monthText(current)} ${rupees(dueNow)}`}`}</span>
    <label className="shift-check"><input type="checkbox" checked={showCancelled} onChange={event=>setShowCancelled(event.target.checked)}/> Show cancelled</label>
    <button type="button" className="shift-refresh" aria-label="Refresh the loan list" disabled={loading||busy} onClick={()=>void load()}><RefreshCw/></button>
    <button type="button" className="primary" disabled={busy} onClick={()=>{setAdding(a=>!a);setError('');setMessage('');}}><Plus/> New entry</button>
@@ -190,20 +196,24 @@ export default function LoanAdvances({grant}:{grant:string}){
   <section className="shift-card"><h2>Loans and advances</h2>
    <div className="shift-fields">
     <label>Type<select value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}><option value="">All types</option>{TYPES.map(t=><option key={t}>{t}</option>)}</select></label>
+    <label>Month<input type="month" value={monthFilter} onChange={e=>setMonthFilter(e.target.value)}/></label>
+    {monthFilter&&<button type="button" className="shift-pick" onClick={()=>setMonthFilter('')}>All months</button>}
     <label>Status<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All status</option>{['Not started','Active','Closed','Foreclosed','Cancelled'].map(s=><option key={s}>{s}</option>)}</select></label>
     <label>Search<input value={query} placeholder="Employee ID, name, site, purpose" onChange={e=>setQuery(e.target.value)}/></label>
    </div>
    <div className="table-scroll" role="region" aria-label="Loan and advance list" tabIndex={0}><table>
-    <thead><tr>{['Sr. No.','Type','Employee ID','Name','Site / office','Purpose','Issue date','Amount','EMI now','Recovered','Pending','Next due','Ends','Status','Actions'].map(heading=>SORT_COLUMNS[heading]
+    <thead><tr>{['Sr. No.','Type','Employee ID','Name','Site / office','Purpose','Issue date','Amount','EMI now',...(monthFilter?['Month deduction']:[]),'Recovered','Pending','Next due','Ends','Status','Actions'].map(heading=>SORT_COLUMNS[heading]
      ?<SortableHeader key={heading} scope="col" label={heading} sortKey={SORT_COLUMNS[heading]} sort={sort} onSort={onSort}/>
      :<th key={heading} scope="col">{heading}</th>)}</tr></thead>
     <tbody>{sorted.map((row,index)=><tr key={row.id}>
      <td>{index+1}</td><td>{row.type}</td><td>{row.employeeId}</td><td>{row.name}</td><td>{row.site}</td><td>{row.purpose||'—'}</td><td>{dmy(row.issueDate)}</td>
-     <td>{rupees(row.amount)}</td><td>{rupees(row.emiNow)}</td><td>{rupees(row.recovered)} ({row.schedule.recoveredCount})</td><td><strong>{rupees(row.pending)}</strong></td>
+     <td>{rupees(row.amount)}</td><td>{rupees(row.emiNow)}</td>
+     {monthFilter&&<td>{(()=>{const line=lineOf(row,monthFilter);return line?`${rupees(line.amount)} · ${line.status}`:'—';})()}</td>}
+     <td>{rupees(row.recovered)} ({row.schedule.recoveredCount})</td><td><strong>{rupees(row.pending)}</strong></td>
      <td>{row.schedule.next?`${monthText(row.nextDue)} · ${rupees(row.schedule.next.amount)}`:'—'}</td><td>{monthText(row.endMonth)}</td><td>{row.status}</td>
      <td><button type="button" className="shift-pick" aria-label={`Open the ${row.type.toLowerCase()} of ${row.name}`} onClick={()=>{setOpenId(row.id===openId?null:row.id);setPanel(null);}}>{row.id===openId?'Close':'Open'}</button></td>
     </tr>)}</tbody>
-   </table>{!loading&&!sorted.length&&<p className="shift-help">{loans.length?'No line matches the filters.':'No loan or advance yet. Press New entry to add one.'}</p>}</div>
+   </table>{!loading&&!sorted.length&&<p className="shift-help">{loans.length?(monthFilter?`No loan or advance has a deduction in ${monthText(monthFilter)} with these filters.`:'No line matches the filters.'):'No loan or advance yet. Press New entry to add one.'}</p>}</div>
   </section>
 
   {open&&<section className="shift-card" aria-label={`${open.type} of ${open.name}`}>

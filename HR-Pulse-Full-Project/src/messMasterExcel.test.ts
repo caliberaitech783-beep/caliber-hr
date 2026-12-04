@@ -21,7 +21,7 @@ it('writes every site-wise line and mess plan with the deduction for the paid da
  const majri=rows.filter(row=>row.getCell(1).value==='Majri OB');
  expect(majri.map(row=>row.getCell(6).value)).toEqual([205,102.5,null]);
  const camp=formula(majri[0].getCell(10).value);
- expect(camp.formula).toBe(`IF(F${majri[0].number}="",0,IF(G${majri[0].number}="day",ROUND(F${majri[0].number}*$B$2,0),F${majri[0].number}))`);
+ expect(camp.formula).toBe(`IF(F${majri[0].number}="",0,IF(G${majri[0].number}="day",ROUND(F${majri[0].number}*$B$2,2),F${majri[0].number}))`);
  expect(camp.result).toBe(5330);
  expect(formula(majri[1].getCell(10).value).result).toBe(2665);
  const sasti=rows.filter(row=>row.getCell(1).value==='Sasti OB');
@@ -35,7 +35,7 @@ it('writes every site-wise line and mess plan with the deduction for the paid da
  const plans=workbook.getWorksheet('Mess Plans')!;
  const planRows=[5,6,7,8].map(r=>plans.getRow(r));
  expect(planRows.map(row=>row.getCell(1).value)).toEqual(['D113','D150','M500','NO']);
- expect(formula(planRows[0].getCell(6).value).formula).toBe(`IF(C5="",0,IF(D5="day",ROUND(C5*'Mess Master'!$B$2,0),C5))`);
+ expect(formula(planRows[0].getCell(6).value).formula).toBe(`IF(C5="",0,IF(D5="day",ROUND(C5*'Mess Master'!$B$2,2),C5))`);
  expect(planRows.slice(0,3).map(row=>formula(row.getCell(6).value).result)).toEqual([2938,3900,500]);
 });
 

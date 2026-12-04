@@ -25,6 +25,29 @@ it('shows what a new entry will recover: a salary advance in one month or split 
   expect(newEntryPlan({...base,type:'Loan',amount:'100',instalments:'3'}).text).toBe('3 instalments of ₹33.34 (last ₹33.32), Dec 2026 to Feb 2027');
 });
 
+it('a month lists only the lines deducted in it, with that month\'s amount and total; All months shows every line again',async()=>{
+  const later={...loan,id:'60000000-0000-4000-8000-000000000002',name:'ASHA DEVI',employeeId:'CMLL202',startMonth:'2027-01',
+    schedule:{...schedule,lines:[{month:'2027-01',amount:5000,status:'Due',balance:5000}],recovered:0,pending:5000,next:{month:'2027-01',amount:5000,status:'Due',balance:5000}}};
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({loans:[loan,later],today:'2026-12-01'})));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  const table=within(await screen.findByRole('region',{name:'Loan and advance list'}));
+  expect(await table.findByText('ASHA DEVI')).toBeInTheDocument();
+  expect(screen.getByLabelText('Month')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-11'}});
+  expect(table.queryByText('ASHA DEVI')).toBeNull();
+  expect(table.getByText('RAVI SHARMA')).toBeInTheDocument();
+  expect(table.getByText('₹10,000 · Recovered')).toBeInTheDocument();
+  expect(screen.getByText(/deduction in Nov 2026 ₹10,000/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2027-01'}});
+  expect(table.getByText('₹5,000 · Due')).toBeInTheDocument();
+  expect(screen.getByText(/deduction in Jan 2027 ₹15,000/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2028-01'}});
+  expect(screen.getByText('No loan or advance has a deduction in Jan 2028 with these filters.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'All months'}));
+  expect(table.getByText('ASHA DEVI')).toBeInTheDocument();
+  expect(table.queryByRole('columnheader',{name:/Month deduction/})).toBeNull();
+});
+
 it('opens a loan, changes the EMI for the remaining months and forecloses it',async()=>{
   const posts:{url:string;body:Record<string,unknown>}[]=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
@@ -149,5 +172,5 @@ it('imports the loan report: the preview shows the next salary month and amount,
   fireEvent.click(within(preview).getByRole('button',{name:/^Import/}));
   await waitFor(()=>expect(posts).toHaveLength(2));
   expect(posts[1]).toMatchObject({apply:true,file:'LOAN REPORT.xlsx'});
-  expect(await screen.findByText(/1 loan \/ advance line imported: ₹30,000 sanctioned, ₹10,000 already recovered/)).toBeInTheDocument();
+  expect(await screen.findByText(/1 new loan \/ advance line imported, 0 saved lines overwritten from the sheet: ₹30,000 sanctioned, ₹10,000 already recovered/)).toBeInTheDocument();
 });

@@ -9,6 +9,7 @@ import {readLoanRecovery,recordPayrollRecovery} from './loans.mjs';
 import {messFor} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {loadHeads,loadActiveEntries,headsFor,personSkill} from './salary-heads.mjs';
+import {isSiteStaffScheme} from './salary-classification.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 // OT is not calculated for now (owner, 2 Dec 2026: "remove OT from HR Pulse payroll processing", after Pulse-II's
@@ -69,12 +70,12 @@ export async function readPaidTraining(db,code,month){
 
 /**
  * Mess Master in payroll (owner, 2 Dec 2026: "add mess deduction to HR Pulse payroll processing too"): the person's mess
- * rule (mess-rule.mjs messFor: {messUnit,messAmount}) for the month's paid days. Per day = rate × paid days to the rupee
+ * rule (mess-rule.mjs messFor: {messUnit,messAmount}) for the month's paid days. Per day = rate × paid days to the paisa (₹102.50 stays ₹102.50)
  * (the joining form's messAmt), per month = the fixed amount when any day is paid, none or no rule = 0.
  */
 export function messForMonth(mess,paidDays){
   if(!mess||!(paidDays>0)||!(mess.messAmount>0)) return 0;
-  if(mess.messUnit==='day') return Math.round(mess.messAmount*paidDays);
+  if(mess.messUnit==='day') return round(mess.messAmount*paidDays);
   return mess.messUnit==='month'?mess.messAmount:0;
 }
 
@@ -138,7 +139,8 @@ const employeeNumber=code=>{
  * The payslip's day-wise attendance from the locked Final Report (hr_dat_final), one code per day of the month.
  * A day not locked yet has code ''. rows: [{day:'YYYY-MM-DD',status}], the first row of a day counts.
  */
-export function attendanceDays(month,rows){
+// phPaid false: the SITE_STAFF salary scheme (owner, 4 Dec 2026, "PH not paid at all"): a public holiday (PH) is counted, never paid.
+export function attendanceDays(month,rows,{phPaid=true}={}){
   const [year,m]=month.split('-').map(Number), count=new Date(Date.UTC(year,m,0)).getUTCDate();
   const byDay=new Map();
   for(const r of rows) if(!byDay.has(r.day)) byDay.set(r.day,String(r.status||''));
@@ -148,18 +150,18 @@ export function attendanceDays(month,rows){
   for(const d of days){
     if(!d.code){counts.notLocked++;continue;}
     counts[GROUP[d.code]||'check']++;
-    paidDays+=PAID[d.code]||0;
+    paidDays+=d.code==='PH'&&!phPaid?0:PAID[d.code]||0;
   }
-  return {days,counts,paidDays,locked:count-counts.notLocked};
+  return {days,counts,paidDays,locked:count-counts.notLocked,...(phPaid?{}:{phPaid:false})};
 }
-export async function readAttendance(db,code,month){
+export async function readAttendance(db,code,month,options={}){
   const number=employeeNumber(code);
   if(!number) return null;
   const [year,m]=month.split('-').map(Number);
   const last=month+'-'+String(new Date(Date.UTC(year,m,0)).getUTCDate()).padStart(2,'0');
   const rows=(await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,status FROM hr_dat_final
     WHERE day BETWEEN $2::date AND $3::date AND hr_employee_number(employee_code)=$1 ORDER BY day,site_id`,[number,month+'-01',last])).rows;
-  return attendanceDays(month,rows);
+  return attendanceDays(month,rows,options);
 }
 
 /** PAN ABCPX1234K → ABCPX****K; an account number keeps its last four digits. The full values never leave the server. */
@@ -280,7 +282,10 @@ async function verifySlip(db,scope,ref,code){
   if(!match||wanted.length!==10) throw fail('Enter the payslip reference (PSL/YYYY-MM/Employee ID) and its 10-character code.');
   const rows=(await db.query(`SELECT p.slip FROM hr_payroll_period p JOIN hr_records e ON e.id=p.employee_id
     WHERE e.kind='employees' AND ($1::text[] IS NULL OR e.data->>'siteId'=ANY($1)) AND p.month=$2 AND p.slip->>'verifyCode'=$3`,[scope,match[1],wanted])).rows;
-  const slip=rows.map(r=>r.slip).find(s=>slipRef(s.month,s.employee.code).toUpperCase()===match[0]);
+  // The Employee ID part as the slip prints it, or the same number typed another way (CMPL = CMLL = leading zeros).
+  const typed=employeeNumber(match[3]);
+  const slip=rows.map(r=>r.slip).find(s=>slipRef(s.month,s.employee.code).toUpperCase()===match[0]
+    ||(!!typed&&s.month===match[1]&&employeeNumber(s.employee.code)===typed));
   if(!slip) return {valid:false};
   return {valid:true,ref:slipRef(slip.month,slip.employee.code),name:slip.employee.name,code:slip.employee.code,month:slip.month,
     paidDays:slip.paidDays,gross:slip.gross,net:slip.net,issuedAt:slip.issuedAt??null,signature:checkSignature(slip)};
@@ -431,7 +436,7 @@ export async function payroll(db,profile,method,params,input) {
   }
   if(method==='GET'){
     // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
-    const attendance=period?.slip?null:await readAttendance(db,employee.code,month);
+    const attendance=period?.slip?null:await readAttendance(db,employee.code,month,{phPaid:!isSiteStaffScheme(employee.office?.['Salary Type'])});
     const {office,joining_date,site_id,...shown}=employee;
     return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   }
@@ -461,7 +466,7 @@ export async function payroll(db,profile,method,params,input) {
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
         month,structureMonth:structure?.month??null,rates:heads?Object.fromEntries(heads.lines.filter(l=>l.type!=='Reference').map(l=>[headKey(l.code),l.value])):{...structure.amounts},...(OT_PAID?{hours:inputs.hours??0}:{}),
         ...(heads?{salaryHeads:heads}:{}),
-        attendance:await readAttendance(db,employee.code,month),...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
+        attendance:await readAttendance(db,employee.code,month,{phPaid:!isSiteStaffScheme(employee.office?.['Salary Type'])}),...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
         statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
         ref:slipRef(month,employee.code),verifyCode:verificationCode()};
       const signature=signSlip(slip);
