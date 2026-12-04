@@ -596,10 +596,14 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         for (const p of people) for (const d of p.days) {
           const row = kept.get(p.key + '|' + d.date);
           if (!locked.has(d.date) || !row) continue;
-          // Manual A wins (owner, 4 Dec 2026): a locked P that this refresh made from an OUT-only day goes back to A
-          // when the manual sheet says A. Only rows carrying that refresh's own remark are touched.
-          if (d.manualAWins && row.status === 'P' && /Unmatched OUT punch counted present \(was A\)/.test(row.remark || '')) {
-            changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: 'P', to: 'A',
+          // Manual A wins (owner, 4 Dec 2026): a locked P made by the OUT-only rule goes back to A when the manual sheet
+          // says A (approved leave / OD of the day still shows). Rows are known by the remark that rule wrote: this refresh
+          // or the one-time startup backfills in attendance-schema.sql. Those backfills read raw punches by calendar date,
+          // so an OUT that closes the night duty of the day before also got P there (CMLL20241, 11 Nov 2026, bio A):
+          // d.outOnly is not required here.
+          if (manualKind(d.manual) === 'absent' && row.status === 'P' && /Unmatched OUT punch counted present \(was [A-Z]+\)/.test(row.remark || '')) {
+            const back = HR_MARKS.has(d.final) ? d.final : 'A';
+            changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: 'P', to: back,
               remark: [row.remark, 'Manual A wins over unmatched OUT punch (was P)'].join(' · ').slice(-300)});
             continue;
           }

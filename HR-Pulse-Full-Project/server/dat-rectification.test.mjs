@@ -416,3 +416,20 @@ test('Refresh locked days puts back A where an OUT-only P was refreshed over a m
   assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['1207', D[0], 'A']]);
   assert.match(db.s.final[0].remark, /Manual A wins over unmatched OUT punch \(was P\)$/);
 });
+
+test('Refresh puts back A on a startup-backfill P even when the rules engine does not call the day OUT-only (CMLL20241, 11 Nov)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual = [D[0], D[1]].map(d => ({emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'SHIFT INCHARGE', day: d, mark: d === D[0] ? 'A' : 'P',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'}));
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [
+    // The OUT closed the night duty of the day before: the engine gives A, the startup SQL had made it P.
+    {day: D[0], person_key: '1207', status: 'P', remark: 'Bio A, manual A · Unmatched OUT punch counted present (was A)'},
+    // Manual P: a backfilled P stays.
+    {day: D[1], person_key: '1207', status: 'P', remark: 'Unmatched OUT punch counted present (was MP)'}
+  ];
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [day(D[0], 'A'), day(D[1], 'MP', 1)]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'P', to: 'A'}]);
+  assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['1207', D[0], 'A']]);
+});
