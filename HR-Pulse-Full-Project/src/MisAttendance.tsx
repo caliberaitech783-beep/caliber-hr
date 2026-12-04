@@ -159,7 +159,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
       <div className="trip-attendance-header">
         <div>
           <h2 id="trip-card-heading">{shiftManagement ? 'Shift roster' : overtimeOnly ? 'Overtime' : 'Trip cards & driver logbooks'}</h2>
-          <p>MIS is the master of trip card attendance: present or absent, and duty times, are changed in MIS only, with the RHR's OTP, and show here at once. Closed MIS batches verify attendance.{OT_PAID ? ' Two verified back-to-back 8-hour shifts give 8 hours of OT.' : ''}{!shiftManagement && !overtimeOnly &&
+          <p>MIS is the master of trip card attendance: present or absent, and duty times, are changed in MIS only, with an OTP, and show here at once. Absent to Present (Mark present, or taking back a Mark absent) needs Mohit Chadda's OTP, valid 60 minutes; Mark absent and duty times need the RHR's OTP, valid 10 minutes. Closed MIS batches verify attendance.{OT_PAID ? ' Two verified back-to-back 8-hour shifts give 8 hours of OT.' : ''}{!shiftManagement && !overtimeOnly &&
             ' A driver or operator with a punched trip card or logbook is present for the day, whatever the hours: no half day from trip card hours.'}</p>
         </div>
         <div className="trip-attendance-header-actions">
