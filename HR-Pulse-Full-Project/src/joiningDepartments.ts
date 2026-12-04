@@ -26,3 +26,53 @@ export const departmentStructure:Record<string,{subdepartments:string[];designat
 export function joiningDesignations(department: string): string[] {
  return department ? departmentStructure[department]?.designations || [] : [...new Set(Object.values(departmentStructure).flatMap(value => value.designations))];
 }
+
+/* OB / COAL department master (owner, 4 Dec 2026, "DEPARTMENT MASTER.xlsx": "we are adding new data", "do not change
+   anything old / existing"). Added for OB / COAL only; Corporate / HO keeps departmentStructure as it is. Names are kept
+   as the Excel writes them. The Excel has no sub-departments, so a department that is new here gets the one
+   sub-department "General"; a department that already exists keeps its own sub-departments and designations and only
+   gains the designations it did not have.
+   Owner, 4 Dec 2026: "Don't do duplicate entries". A department of the Excel that is an old department under a shorter
+   name (obCoalSameDepartment) is that old department: no second ADMIN beside Administration. */
+export const OB_COAL_GENERAL_SUBDEPARTMENT = 'General';
+export const obCoalDepartmentMaster: Record<string, string[]> = {
+ ACCOUNTS: ['ACCOUNTANT'],
+ ADMIN: ['CAMP SUPERVISOR', 'MESS INCHARGE', 'MESS SUPERVISOR', 'CAMP HELPER', 'LAUNDRYMAN', 'OFFICE EXECUTIVE'],
+ DRIVER: ['BUS DRIVER', 'LMV DRIVER', 'DIESEL TANKER DRIVER', 'SERVICE VAN DRIVER', 'WATER TANKER DRIVER', 'SHIFT VAN DRIVER', 'TIPPER DRIVER'],
+ ELECTRICIAN: ['AUTO ELECTRICIAN', 'ASST. ELECTRICIAN', 'AC ELECTRICIAN', 'SENIOR HELPER', 'ELECTRICIAN HELPER'],
+ HR: ['MANAGER', 'ASST. EXECUTIVE', 'DATA ENTRY OPERATOR', 'EXECUTIVE', 'SR. EXECUTIVE', 'SR. MANAGER', 'ASST MANAGER'],
+ HSD: ['DATA ENTRY OPERATOR', 'DIESEL HELPER', 'DIESEL SUPERVISOR', 'HSD SUPERVISOR', 'SITE INCHARGE'],
+ MAINTENANCE: ['DATA ENTRY OPERATOR', 'MIS EXECUTIVE', 'WELDER', 'WELDING HELPER', 'LATHE OPERATOR'],
+ 'MAINTENANCE HEMM': ['ASST MECHANIC DOZER', 'ASST MECHANIC PC', 'DATA ENTRY OPERATOR', 'DOZER HELPER', 'DRILL HELPER', 'DRILL MECHANIC', 'DRILL SUPERVISOR', 'HEMM SUPERVISOR', 'MAINTENANCE MANAGER', 'MECHANIC DOZER', 'MECHANIC PC', 'PC HELPER', 'SR HELPER DOZER', 'SR. MECHANIC PC', 'SR. PC HELPER'],
+ 'MAINTENANCE TIPPER': ['CLS MECHANIC', 'ASST MECHANIC PATTA', 'ASST MECHANIC TIPPER', 'ASST TYRE FITTER', 'ASST. MECHANIC', 'CLS HELPER', 'DATA ENTRY OPERATOR', 'DENTER', 'LMV MECHANIC', 'MAINTENANCE INCHARGE', 'MAINTENANCE MANAGER', 'MAINTENANCE SUPERVISOR', 'MECHANIC', 'MECHANIC TIPPER', 'PATTA MECHANIC', 'SR. HELPER', 'SR. MECHANIC', 'TIPPER HELPER', 'TYRE FITTER', 'TYRE HELPER', 'TYRE SUPERVISOR', 'WASHING HELPER', 'TYRE INCHARGE', 'WASHING SUPERVISOR'],
+ MANWAY: ['TIME KEEPER', 'MANWAY INCHARGE', 'MANWAY SUPERVISOR', 'EXECUTIVE'],
+ MIS: ['ASST. EXECUTIVE', 'MIS EXECUTIVE', 'MIS MANAGER', 'DATA ENTRY OPERATOR'],
+ OPERATOR: ['DOZER OPERATOR', 'DRILL OPERATOR', 'EXCAVATOR OPERATOR', 'GRADER OPERATOR', 'HYDRA OPERATOR', 'LOADER OPERATOR'],
+ PRODUCTION: ['BLASTING HELPER', 'BLASTING SUPERVISOR', 'DRIVER TRAINER', 'DUMP SUPERVISOR', 'JHANDIMAN', 'PRODUCTION MANAGER', 'PRODUCTION INCHARGE', 'SENIOR SURVEYOR', 'SURVEYOR', 'SHIFT INCHARGE', 'SITE SUPERVISOR', 'SURVEY HELPER'],
+ 'PROJECT HEAD': ['PROJECT MANAGER'],
+ STORE: ['DATA ENTRY OPERATOR', 'ASSISTANT EXECUTIVE', 'STORE EXECUTIVE', 'STORE HELPER', 'STORE INCHARGE', 'STORE MANAGER', 'STORE SUPERVISOR'],
+};
+
+export const obCoalSameDepartment: Record<string, string> = {ADMIN: 'Administration', HR: 'Human Resources', ELECTRICIAN: 'Electrical'};
+
+/* "Asst. Tyre Fitter" = "ASST TYRE FITTER" = "asst  tyre fitter": one name, so nothing is listed twice. */
+const sameName = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+export type EmployeeGroup = 'Corporate / HO' | 'OB / COAL';
+type DepartmentStructure = typeof departmentStructure;
+
+function buildObCoalStructure(): DepartmentStructure {
+ const result: DepartmentStructure = Object.fromEntries(Object.entries(departmentStructure).map(([name, value]) => [name, {subdepartments: [...value.subdepartments], designations: [...value.designations]}]));
+ for (const [name, added] of Object.entries(obCoalDepartmentMaster)) {
+  const known = obCoalSameDepartment[name] || name, existing = Object.keys(result).find(key => sameName(key) === sameName(known));
+  const entry = existing ? result[existing] : (result[name] = {subdepartments: [OB_COAL_GENERAL_SUBDEPARTMENT], designations: []});
+  for (const designation of added) if (!entry.designations.some(value => sameName(value) === sameName(designation))) entry.designations.push(designation);
+ }
+ return result;
+}
+const obCoalStructure = buildObCoalStructure();
+
+/** The departments of an employee group: Corporate / HO as before; OB / COAL with the owner's department master added. */
+export function departmentStructureFor(group?: EmployeeGroup): DepartmentStructure {
+ return group === 'OB / COAL' ? obCoalStructure : departmentStructure;
+}

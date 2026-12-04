@@ -1,3 +1,14 @@
+# OB / COAL department master
+
+Owner, 4 December 2026, with "DEPARTMENT MASTER.xlsx" (15 departments, 109 designations): "In the Employee Master - just for the OB / COAL we have to add new department and designation", "do not change anything old / existing data. We are adding new data."
+
+- OB / COAL offers the old departments and the Excel's; Corporate / HO is unchanged. `departmentStructureFor(group)` in `HR-Pulse-Full-Project/src/joiningDepartments.ts` gives the list of a group; `obCoalDepartmentMaster` holds the Excel as written (capital letters).
+- Five departments are new: MAINTENANCE HEMM, MAINTENANCE TIPPER, MANWAY, MIS, PROJECT HEAD. The Excel has no sub-departments and the joining form asks for one, so each new department has the one sub-department "General".
+- Owner, 4 Dec 2026: "Don't do duplicate entries". The Excel's ADMIN, HR and ELECTRICIAN are the old Administration, Human Resources and Electrical (`obCoalSameDepartment`): their designations are added there and no second department is listed. Never list a department twice under a short and a long name.
+- The others existed (Accounts, Driver, HSD, Maintenance, Operator, Production, Store and the three above): they keep their sub-departments and designations and gain only the designations they did not have. Names are compared without capitals, dots and spaces, so LMV DRIVER is not added beside LMV Driver, and ASST TYRE FITTER / ASST. TYRE FITTER is one.
+- Used by the top bar and the joining form of Employee Management (`src/EmployeeLocation.tsx`) and by the Trial Form's Driver / Operator designations (`src/TrialForm.tsx`). A top-bar choice the other group does not offer is cleared when the group changes. The Rejoining Form, Update Existing Employee and Approval Master still read the old shared list; a saved OB / COAL value shows there as "(existing)".
+- Never remove or rename an old department or designation for this. `src/joiningDepartments.test.ts` checks it.
+
 # OT is not calculated for now
 
 Owner, 2 December 2026: "FOR NOW WE NEED THE OT TO BE NOT CALCULATED ... PROCESS THE FINAL MUSTER AND SALARY WITHOUT OT", then "also remove OT from HR Pulse payroll processing".

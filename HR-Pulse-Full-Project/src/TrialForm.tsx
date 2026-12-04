@@ -9,7 +9,7 @@ import './trial-form.css';
 import {prepareTrialJoining,saveTrialHandoff,type TrialChecklistDocuments,type TrialHandoff} from './trialHandoff';
 import type {JoiningDraft} from './joiningDrafts';
 import type {Trial} from './trial-workflow-preview/records';
-import {departmentStructure} from './joiningDepartments';
+import {departmentStructureFor} from './joiningDepartments';
 import {pulseTrialSites,trialSitesByRegion} from './siteRights';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 export {pulseTrialSites};
@@ -68,7 +68,7 @@ export default function TrialForm({selection,onPassed,owner: draftOwner,legacyOw
  const allowedSites=pulseSites===null?(trialSitesByRegion[region]||[]):pulseSites.filter(item=>item.region===region).map(item=>item.site);
  const site=lockedSite?.site||(allowedSites.includes(scope.site)?scope.site:'');
  const {company, department, subdepartment, designation, employeeGroup} = scope;
- const departmentOptions=trialDepartments.includes(department)?departmentStructure[department]:undefined;
+ const departmentOptions=trialDepartments.includes(department)?departmentStructureFor(employeeGroup)[department]:undefined;
  const siteOptions=allowedSites;
  const update=(change:Partial<TrialSelection>)=>{const next={...scope,...change};setScope(next);saveSelection(next);};
  async function join(rows: Trial[],documents:TrialChecklistDocuments) {
