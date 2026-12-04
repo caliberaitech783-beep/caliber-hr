@@ -10,7 +10,7 @@ type Employee={id:string;code:string;name:string};
 type LoanRecovery={amount:number;lines:{id:string;type:string;purpose:string;amount:number}[]};
 type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
-type Summary={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
+type Summary={paidDays:number;days:number;messDays?:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
 type Slip=PayslipData&{structureMonth:string};
 type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;loanRecovery?:LoanRecovery|null;mess?:MessRule|null;salaryHeads?:(SalaryHeads&{error?:undefined})|{error:string;lines?:undefined}|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
@@ -60,10 +60,11 @@ function SalaryHeadsHint({heads}:{heads:Period['salaryHeads']}){
 /** Loan and Advances (owner, 1 Dec 2026): the month's instalments, deducted by the server. */
 /** Mess Master (owner, 2 Dec 2026): the food (mess) deduction the server reads from the joining record and the master. */
 type MessRule={messUnit:'day'|'month'|'none';messAmount:number;messRule:string};
-function MessHint({mess}:{mess:MessRule|null}){
+function MessHint({mess,messDays}:{mess:MessRule|null;messDays?:number}){
   if(!mess) return <p className="payroll-training">No food (mess) deduction: the joining record has no Camp / Non-Camp or mess plan, or the site is not on Master Configuration › Mess Master.</p>;
   const rate=mess.messUnit==='day'?money(mess.messAmount)+' per paid day':mess.messUnit==='month'?money(mess.messAmount)+' per month':'no deduction';
-  return <p className="payroll-training">Food (mess) from the Mess Master: {rate} ({mess.messRule}).</p>;
+  // Owner, 4 Dec 2026: mess is taken on a public holiday only when it is worked, and once (server/payroll.mjs messForMonth).
+  return <p className="payroll-training">Food (mess) from the Mess Master: {rate} ({mess.messRule}). A public holiday takes mess only when worked, and once{messDays!==undefined?`: mess on ${messDays} day${messDays===1?'':'s'}`:''}.</p>;
 }
 function LoanHint({loans}:{loans:LoanRecovery|null}){
   if(!loans?.lines.length) return null;
@@ -341,7 +342,7 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='days'&&!data.slip&&data.preview&&<AttendanceHint attendance={data.attendance??null} days={data.preview.days}/>}
       {tab==='days'&&!data.slip&&<TrainingHint training={data.paidTraining??null}/>}
       {tab==='days'&&!data.slip&&<LoanHint loans={data.loanRecovery??null}/>}
-      {tab==='days'&&!data.slip&&<MessHint mess={data.mess??null}/>}
+      {tab==='days'&&!data.slip&&<MessHint mess={data.mess??null} messDays={data.preview?.messDays}/>}
       {tab==='days'&&!data.slip&&<SalaryHeadsHint heads={data.salaryHeads??null}/>}
       {tab==='settlement'&&<p>{data.slip?'Settlement includes final monthly net pay of '+money(data.slip.net)+'. Enter amounts already paid to avoid paying them twice.':'Finalize the employee’s last payroll month to calculate the settlement.'}</p>}
       {tab!=='slip'&&(canEdit||(!isStructure&&paidBy&&tab!=='settlement')||data.settlement&&tab==='settlement')&&<form key={tab+'-'+data.version+'-'+estimateVersion} onSubmit={submit}>

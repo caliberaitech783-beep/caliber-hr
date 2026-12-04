@@ -368,6 +368,28 @@ test('bulk ZIP: PAN-locked PDFs of the site, no valid PAN left out and named',as
   assert.deepEqual(zipFiles([]).length,22);
 });
 
+// Owner, 4 Dec 2026, with his table (7 Nov, 8 Nov PH, 9 Nov → SAL) and "if any user works on PH day, his mess should be
+// deducted": the salary of the three days as the table, and mess on the days worked only, a PH worked once.
+test('PH and mess: the owner table 7 / 8 (PH) / 9 Nov table, mess only on the days worked (owner, 4 Dec 2026)',()=>{
+  const day=(d,v)=>v==='PH'?{day:'2026-11-0'+d,status:'PH'}:v==='Y'?{day:'2026-11-0'+d,status:'P',holiday:d===8}:{day:'2026-11-0'+d,status:'A'};
+  const table=[['Y','PH','Y',3,2],['Y','PH','N',2,1],['N','PH','Y',2,1],['N','Y','Y',3,2],['N','Y','N',2,1],['Y','Y','Y',4,3],['N','PH','N',0,0]];
+  const mess={messUnit:'day',messAmount:205};
+  for(const [a,b,c,sal,food] of table){
+    const att=attendanceDays('2026-11',[day(7,a),day(8,b),day(9,c)],{phRule:true});
+    assert.equal(att.paidDays,sal,[a,b,c].join(' ')+' → '+sal+' SAL');
+    assert.equal(messForMonth(mess,att.paidDays,att.messPhOff),205*food,[a,b,c].join(' ')+': mess for '+food+' day(s)');
+  }
+  // HPC and the rest: a PH not worked is paid once, no mess; a PH worked is locked P, mess once.
+  const hpc=attendanceDays('2026-11',[day(7,'Y'),day(8,'PH'),day(9,'Y')]);
+  assert.deepEqual([hpc.paidDays,hpc.messPhOff,messForMonth(mess,hpc.paidDays,hpc.messPhOff)],[3,1,410]);
+  // SITE_STAFF: the PH is not paid, so nothing to take off.
+  const site=attendanceDays('2026-11',[day(7,'Y'),day(8,'PH'),day(9,'Y')],{phPaid:false});
+  assert.deepEqual([site.paidDays,site.messPhOff],[2,0]);
+  const slip=calculatePayroll(salary,{paidDays:3},'2026-11',0,0,mess,null,1);
+  assert.deepEqual([slip.deductions.mess,slip.messDays],[410,2]);
+  assert.equal(messForMonth(mess,1,3),0,'never below nothing');
+});
+
 test('SITE_STAFF: a public holiday is counted on the payslip and never paid (owner, 4 Dec 2026)',()=>{
   const rows=[{day:'2026-12-01',status:'P'},{day:'2026-12-02',status:'PH'},{day:'2026-12-03',status:'P'}];
   const non=attendanceDays('2026-12',rows),site=attendanceDays('2026-12',rows,{phPaid:false});

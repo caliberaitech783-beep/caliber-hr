@@ -73,9 +73,13 @@ export async function readPaidTraining(db,code,month){
  * rule (mess-rule.mjs messFor: {messUnit,messAmount}) for the month's paid days. Per day = rate × paid days to the paisa (₹102.50 stays ₹102.50)
  * (the joining form's messAmt), per month = the fixed amount when any day is paid, none or no rule = 0.
  */
-export function messForMonth(mess,paidDays){
-  if(!mess||!(paidDays>0)||!(mess.messAmount>0)) return 0;
-  if(mess.messUnit==='day') return round(mess.messAmount*paidDays);
+// PH and mess (owner, 4 Dec 2026: "if any user works on PH day, his mess should be deducted"): the food is for the days
+// worked, so a public holiday takes mess only when worked, and once. phOff = the paid days of the month that are PH credit
+// with no food (attendanceDays messPhOff): a PH not worked but paid, and the extra day of a Non-HPC PH worked (paid 2).
+export function messForMonth(mess,paidDays,phOff=0){
+  const days=Math.max(0,(Number(paidDays)||0)-(Number(phOff)||0));
+  if(!mess||!(days>0)||!(mess.messAmount>0)) return 0;
+  if(mess.messUnit==='day') return round(mess.messAmount*days);
   return mess.messUnit==='month'?mess.messAmount:0;
 }
 
@@ -99,7 +103,7 @@ export function headsForMonth(heads,paidDays,days){
   return {earnings,deductions};
 }
 
-export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecovery=0,mess=null,heads=null) {
+export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecovery=0,mess=null,heads=null,messPhOff=0) {
   const [year,m]=month.split('-').map(Number);
   const days=new Date(Date.UTC(year,m,0)).getUTCDate();
   const paidDays=inputs.paidDays??days;
@@ -117,11 +121,11 @@ export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecov
   if(loanRecovery>0) deductions.loanRecovery=round(loanRecovery);
   if(fromHeads) Object.assign(deductions,fromHeads.deductions);
   // Food (mess) from the Mess Master, only when there is some, so the other slips look as before.
-  const food=messForMonth(mess,paidDays);
+  const food=messForMonth(mess,paidDays,messPhOff);
   if(food>0) deductions.mess=round(food);
   const sum=obj=>round(Object.values(obj).reduce((a,b)=>a+b,0));
   const gross=sum(earnings),withheld=sum(deductions);
-  return {days,paidDays,earnings,deductions,gross,withheld,net:round(gross-withheld)};
+  return {days,paidDays,earnings,deductions,gross,withheld,net:round(gross-withheld),...(food>0&&messPhOff>0?{messDays:Math.max(0,paidDays-messPhOff)}:{})};
 }
 
 /** Final Report codes (dat-rectification finalCode) and what each pays: a half day pays half, absent and unchecked days pay nothing. */
@@ -178,19 +182,20 @@ export function attendanceDays(month,rows,{phPaid=true,phRule=false}={}){
     }
     return null;
   };
-  let paidDays=0;
+  let paidDays=0,messPhOff=0;
   days.forEach((d,i)=>{
     if(!d.code){counts.notLocked++;return;}
     counts[GROUP[d.code]||'check']++;
-    if(rule&&workedPh(d)){rule.worked++;d.ph='worked';paidDays+=2;return;}
+    if(rule&&workedPh(d)){rule.worked++;d.ph='worked';paidDays+=2;messPhOff+=1;return;}
     if(rule&&d.code==='PH'){
       const at=before.length+i,side=[neighbour(at,-1),neighbour(at,1)].find(n=>n&&present(n));
-      if(side){rule.paid++;d.ph='paid';d.phBy=side.date;paidDays+=1;}else{rule.notPaid++;d.ph='notPaid';}
+      if(side){rule.paid++;d.ph='paid';d.phBy=side.date;paidDays+=1;messPhOff+=1;}else{rule.notPaid++;d.ph='notPaid';}
       return;
     }
+    if(d.code==='PH'&&phPaid) messPhOff+=1;
     paidDays+=d.code==='PH'&&!phPaid?0:PAID[d.code]||0;
   });
-  return {days,counts,paidDays,locked:count-counts.notLocked,...(phPaid?{}:{phPaid:false}),...(rule?{phRule:rule}:{})};
+  return {days,counts,paidDays,messPhOff,locked:count-counts.notLocked,...(phPaid?{}:{phPaid:false}),...(rule?{phRule:rule}:{})};
 }
 export async function readAttendance(db,code,month,options={}){
   const number=employeeNumber(code);
@@ -480,7 +485,11 @@ export async function payroll(db,profile,method,params,input) {
   // Salary Head Master: an HPC person's heads replace the structure; a finalized slip keeps what it was issued with.
   const headsRead=period?.slip?null:await readSalaryHeads(db,employee,month);
   const heads=headsRead?.lines?headsRead:null;
-  const preview=structure||heads?calculatePayroll(structure?.amounts??null,inputs,month,training?.amount??0,loans?.amount??0,mess,heads):null;
+  // The Final Report of an open month (a finalized slip keeps the attendance it was issued with): the paid days hint, the
+  // payslip strip and the PH days that take no mess.
+  const attendance=period?.slip||params.has('pdf')?null:await readAttendance(db,employee.code,month,attendanceOptions(employee.office));
+  const messPhOff=attendance?.messPhOff??0;
+  const preview=structure||heads?calculatePayroll(structure?.amounts??null,inputs,month,training?.amount??0,loans?.amount??0,mess,heads,messPhOff):null;
   if(method==='GET'&&params.has('pdf')){
     if(!period?.slip) throw fail('Finalize this payroll first.',409);
     const pan=validPan(employee.office?.['PAN No.']);
@@ -488,8 +497,6 @@ export async function payroll(db,profile,method,params,input) {
     return {name:pdfName(period.slip),data:payslipPdf(period.slip,{password:pan}).toString('base64')};
   }
   if(method==='GET'){
-    // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
-    const attendance=period?.slip?null:await readAttendance(db,employee.code,month,attendanceOptions(employee.office));
     const {office,joining_date,site_id,...shown}=employee;
     return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   }
@@ -519,7 +526,7 @@ export async function payroll(db,profile,method,params,input) {
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
         month,structureMonth:structure?.month??null,rates:heads?Object.fromEntries(heads.lines.filter(l=>l.type!=='Reference').map(l=>[headKey(l.code),l.value])):{...structure.amounts},...(OT_PAID?{hours:inputs.hours??0}:{}),
         ...(heads?{salaryHeads:heads}:{}),
-        attendance:await readAttendance(db,employee.code,month,attendanceOptions(employee.office)),...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
+        attendance,...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
         statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
         ref:slipRef(month,employee.code),verifyCode:verificationCode()};
       const signature=signSlip(slip);
@@ -532,7 +539,7 @@ export async function payroll(db,profile,method,params,input) {
       const values=numbers(input,groups.settlement);
       settlement={...values,net:round(period.slip.net+values.leaveEncashment+values.gratuity+values.otherDues-values.recovery-values.alreadyPaid)};
     } else if(action==='days'){
-      calculatePayroll(structure?.amounts??null,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0,mess,heads);
+      calculatePayroll(structure?.amounts??null,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0,mess,heads,messPhOff);
       inputs.paidDays=input.paidDays;
     } else if(['adjustments','overtime','bonus','statutory'].includes(action)){
       if(action==='overtime'&&!OT_PAID) throw fail('OT is not calculated for now.');
