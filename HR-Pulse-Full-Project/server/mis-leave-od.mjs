@@ -93,11 +93,24 @@ const COMP_OFF_SQL=`SELECT c.id::text AS id,c.employee_code,c.employee_number AS
  FROM hr_comp_offs c WHERE c.status='APPROVED' AND c.off_day BETWEEN $1::date AND $2::date ORDER BY 4,2`;
 const compOffRows=async(pool,from,to)=>{try{return (await pool.query(COMP_OFF_SQL,[from,to])).rows;}catch(error){if(error?.code==='42P01')return [];throw error;}};
 
+// Joining dates (owner, 4 Dec 2026, to Pulse-II: "IF A PERSON JOINS ON 9TH NOV THEN ALSO THE SYSTEM IS CONSIDERING PH, WHICH
+// IT SHOULD NOT, SINCE HIS FIRST DAY OF WORKING IS 9TH NOT 8TH. PLZ MAKE A HARD RULE FOR THIS"): every joined employee whose
+// Joining Date is after the first date asked, by employee number, with the employee's site, in `joinings`. Pulse-II's
+// Final Attendance Roster does not pay a public holiday before the person's first working day. Only joined employees
+// (the joining form's Joining Date) are read: an Employee Master line imported from a site's workbook holds its joining
+// date as the workbook's free text.
+const JOININGS_SQL=`SELECT e.code AS employee_code,hr_employee_number(e.code) AS number,left(j.day,10) AS joining_date,coalesce(s.name,'') AS site
+ FROM hr_records e
+ CROSS JOIN LATERAL (SELECT coalesce(nullif(e.data->>'joiningDate',''),nullif(e.data->'officeData'->>'Joining Date *',''),e.data->'officeData'->>'Joining Date','') AS day) j
+ LEFT JOIN hr_records s ON s.id::text=e.data->>'siteId' AND s.kind='sites'
+ WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE') AND j.day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND left(j.day,10)>$1
+ ORDER BY 3,2`;
+
 const paidOf=value=>{const key=text(value).toLowerCase();return key==='yes'?'Yes':key==='no'?'No':'';};
 
 /** The feed from the rows of the queries: lines with a number and valid dates; the others counted in leftOut. */
-export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[]){
- const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0},leaves=[],pendingLeaves=[],ods=[],vtc=[],gatePasses=[];
+export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[],joiningRows=[]){
+ const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0,joinings:0},leaves=[],pendingLeaves=[],ods=[],vtc=[],gatePasses=[],joinings=[];
  const usable=row=>Boolean(text(row.number))&&validDay(row.from_date)&&validDay(row.to_date)&&text(row.to_date)>=text(row.from_date);
  for(const row of leaveRows){
   if(!usable(row)){leftOut.leaves++;continue;}
@@ -127,7 +140,11 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[]){
  }
  const holidays=holidayRows.filter(row=>text(row.holiday_type).toLowerCase()==='paid (ph)'&&PH_TARGETS.get(text(row.date))?.includes(text(row.site)))
   .map(row=>({id:text(row.id),date:text(row.date),name:text(row.name).slice(0,120),site:text(row.site)}));
- return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,leftOut};
+ for(const row of joiningRows){
+  if(!text(row.number)||!validDay(row.joining_date)){leftOut.joinings++;continue;}
+  joinings.push({employeeCode:text(row.employee_code),number:text(row.number),date:text(row.joining_date),site:text(row.site)});
+ }
+ return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,joinings,leftOut};
 }
 
 export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
@@ -136,8 +153,8 @@ export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query);
-   const [leaves,ods,gates,holidays,{policy},compOffs]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to)]);
-   return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows),
+   const [leaves,ods,gates,holidays,{policy},compOffs,joined]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to),pool.query(JOININGS_SQL,[from])]);
+   return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows,joined.rows),
     gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
   },
  };
