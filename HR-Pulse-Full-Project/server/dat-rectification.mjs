@@ -81,6 +81,8 @@ export function compareDay({status, punches = 0, mark = '', edit = null}) {
 const CALENDAR = {PL: 'PL', L: 'L', CO: 'CO', C: 'C', HC: 'HC', OD: 'OD', VTC: 'VTC', H: 'PH', WO: 'WO'};
 // The final statuses that come from HR records, not from punches (Final Report › Refresh locked days).
 const HR_MARKS = new Set(Object.values(CALENDAR));
+// Working hours missing (HM) counts as P on dates up to and including this day (owner, 4 Dec 2026).
+export const HM_PRESENT_UNTIL = '2026-11-30';
 // A half day worked on a half day C-off is a full day present.
 export const finalCode = (code, calendar) => calendar === 'HC' && code === 'HD' ? 'P' : ['P', 'P*', 'HD'].includes(code) ? code : CALENDAR[calendar] || code;
 
@@ -182,9 +184,14 @@ export function buildRectification({register, manual, edits, locked, master = ne
     // does not say A; with a manual A the day is A. manualAWins also tells the lock check this A is deliberate.
     const manualAWins = outOnly && manualKind(mark) === 'absent';
     if (manualAWins) result = {kind: 'mismatch', remark: 'Only unmatched OUT punch in bio, manual A wins', final: 'A'};
+    // Owner, 4 Dec 2026: "till 30 Nov make HM to P". A punched day whose working hours are blank in Employee Master is P
+    // up to HM_PRESENT_UNTIL, with no OTP; a manual A still wins (same as the OUT-only rule). Later dates stay HM.
+    // A day already corrected to P* through the OTP keeps its P* audit mark.
+    const hmPresent = bio.status === 'HM' && date <= HM_PRESENT_UNTIL && manualKind(mark) !== 'absent' && result.kind !== 'corrected';
+    if (hmPresent) result = {kind: 'ok', remark: 'Working hours missing in Employee Master, counted present up to 30 Nov 2026', final: 'P'};
     // A change is kept by biometric ID: an Excel line with no punch in these dates has none, so it cannot be changed.
     if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
-    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins,
+    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent,
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
@@ -607,9 +614,11 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
               remark: [row.remark, 'Manual A wins over unmatched OUT punch (was P)'].join(' · ').slice(-300)});
             continue;
           }
-          const target = d.outOnly && !d.manualAWins ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
+          // HM up to 30 Nov is P (owner, 4 Dec 2026): a locked HM (shown as A) of such a day becomes P.
+          const target = (d.outOnly && !d.manualAWins) || d.hmPresent ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
           if (finalReportCode(row.status) !== 'A' || !target) continue;
-          const reason = d.outOnly && !d.manualAWins ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
+          const reason = d.hmPresent ? 'Working hours missing counted present up to 30 Nov'
+            : d.outOnly && !d.manualAWins ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
           changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: target,
             remark: [row.remark, `${reason} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});
         }

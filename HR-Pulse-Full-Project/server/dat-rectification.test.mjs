@@ -417,6 +417,30 @@ test('Refresh locked days puts back A where an OUT-only P was refreshed over a m
   assert.match(db.s.final[0].remark, /Manual A wins over unmatched OUT punch \(was P\)$/);
 });
 
+test('HM is P up to 30 Nov 2026 unless the manual sheet says A; from 1 Dec it stays HM (owner, 4 Dec 2026)', () => {
+  const N = ['2026-11-29', '2026-11-30', '2026-12-01'];
+  const reg = {dates: N, machines: [{days: N}], people: [{...register.people[0], days: N.map(d => day(d, 'HM', 2))}]};
+  const rate = marks => buildRectification({register: reg, manual: N.map((d, i) => mark('CMLL1207', d, marks[i])), edits: [], locked: new Set()})[0].days;
+  assert.deepEqual(rate(['P', 'P', 'P']).map(d => [d.final, d.hmPresent, d.editable]), [['P', true, false], ['P', true, false], ['HM', false, true]]);
+  assert.deepEqual(rate(['A', '', 'A']).map(d => d.final), ['HM', 'P', 'HM'], 'manual A wins; no manual mark is P');
+  assert.match(rate(['P', 'P', 'P'])[0].remark, /counted present up to 30 Nov 2026/);
+  // A day already corrected to P* keeps P*.
+  const fixed = buildRectification({register: reg, manual: N.map(d => mark('CMLL1207', d, 'P')), edits: [{biometricId: '1207', day: N[0], remark: 'ok', by: 'hr'}], locked: new Set()})[0].days[0];
+  assert.equal(fixed.final, 'P*');
+});
+
+test('Refresh turns a locked HM (shown A) of November into P, not one with a manual A', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual = [D[0], D[1]].map(d => ({emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'SHIFT INCHARGE', day: d, mark: d === D[0] ? 'P' : 'A',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'}));
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [D[0], D[1]].map(d => ({day: d, person_key: '1207', status: 'HM', remark: 'Working hours missing'}));
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [day(D[0], 'HM', 2), day(D[1], 'HM', 2)]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'HM', to: 'P'}]);
+  assert.match(db.s.final[0].remark, /Working hours missing counted present up to 30 Nov \(was HM\)/);
+});
+
 test('Refresh puts back A on a startup-backfill P even when the rules engine does not call the day OUT-only (CMLL20241, 11 Nov)', async () => {
   const db = fakeDb(), sent = {messages: [], audit: []};
   db.s.manual = [D[0], D[1]].map(d => ({emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'SHIFT INCHARGE', day: d, mark: d === D[0] ? 'A' : 'P',
