@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createEmployeeMasterRegister,reportBankDetails} from './employee-master-register.mjs';
+import {createEmployeeMasterRegister,reportBankDetails,employeeSourceFields,joiningDateText} from './employee-master-register.mjs';
 import {displaySalaryClassification} from './salary-classification.mjs';
 // "One employee number, one person" is checked with the register: this file is on the list the deploy runs.
 import './employee-number.test.mjs';
@@ -21,6 +21,23 @@ const employee = {
   sources:[{label:'Test workbook',fields:[['Employee Name','Test Employee']]}],
 };
 const siteId = '20000000-0000-4000-8000-000000000008';
+
+test('Employee Master has one Joining Date column from every spelling of it',()=>{
+  assert.equal(joiningDateText('2019-05-01'),'01-05-2019');
+  assert.equal(joiningDateText('1/5/2019'),'01-05-2019');
+  assert.equal(joiningDateText('01.05.2019'),'01-05-2019');
+  assert.equal(joiningDateText('1-May-2019'),'01-05-2019');
+  assert.equal(joiningDateText('5/1/19'),'5/1/19');
+  assert.equal(joiningDateText('31-02-2019'),'31-02-2019');
+  const fields=rows=>({sources:[{label:'Workbook',fields:rows}]});
+  assert.deepEqual(employeeSourceFields(fields([['DATE OF JOINING','2019-05-01'],['DOJ','01/05/2019']])).sourceValues,{JOININGDATE:'01-05-2019'});
+  assert.deepEqual(employeeSourceFields(fields([['DOJ','01/05/2019'],['Joining Date *','02-05-2019']])).sourceValues,{JOININGDATE:'01-05-2019 · 02-05-2019'});
+  // The joining form's date is live and wins.
+  assert.deepEqual(employeeSourceFields({...fields([['DOJ','01/05/2019']]),officeData:{'Joining Date *':'2026-11-20'}}).sourceValues,{JOININGDATE:'20-11-2026'});
+  assert.deepEqual(employeeSourceFields({joiningDate:'2026-11-21'}).sourceValues,{JOININGDATE:'21-11-2026'});
+  // An Edit saved under the old column key still applies.
+  assert.deepEqual(employeeSourceFields({...fields([['DOJ','01/05/2019']]),sourceOverrides:{DATEOFJOINING:'03-05-2019'}}).sourceValues,{JOININGDATE:'03-05-2019'});
+});
 
 test('Majri Non-HPC migration contains exactly the workbook employees and changes only a blank salary scheme',async()=>{
   assert.equal(MAJRI_NON_HPC_EMPLOYEE_NUMBERS.length,336);

@@ -1,3 +1,11 @@
+# Employee Master: one Joining Date column
+
+Owner, 4 December 2026: "I NEED THE JOINING DATE FOR ALL EMPLOYEE MASTER IN EXCEL FILE". The workbooks wrote it as DATE OF JOINING, DOJ or JOINING DATE *, three half-empty columns; the joined employees' date was not shown at all.
+
+- They are one column, **JOINING DATE \***, key `JOININGDATE` (`extraColumnKey`, `joiningDateKeys` in `server/employee-master-register.mjs`), in Job & Posting Details, so that tab's Download as Excel / Smart Print and "Download all sections (Excel)" carry it for every line.
+- A joined employee's joining form date (`officeData['Joining Date *']`, else `data.joiningDate`, sent by `joinedData`) wins over the workbooks'. Dates are written DD-MM-YYYY when they read without guessing (`joiningDateText`: 2019-05-01, 01/05/2019, 01.05.2019, 1-May-2019); anything else (5/1/19) is shown as written. Different dates of one line are joined with ` · `.
+- An Edit saved before under DATEOFJOINING / DOJ still applies under the one column. `server/employee-master-register.test.mjs` checks it.
+
 # OB / COAL department master
 
 Owner, 4 December 2026, with "DEPARTMENT MASTER.xlsx" (15 departments, 109 designations): "In the Employee Master - just for the OB / COAL we have to add new department and designation", "do not change anything old / existing data. We are adding new data."
