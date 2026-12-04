@@ -475,7 +475,7 @@ describe('Employee Master tabs',()=>{
   const salaryType=salary.getByLabelText(/^Salary Type/);
   expect(salary.getByLabelText(/^PT State/)).toBeTruthy();
   expect(salary.queryByLabelText('Bank Name')).toBeNull();
-  expect(within(salaryType).queryAllByRole('option').map(option=>option.textContent)).toEqual(['Select','HPC Rate (Govt daily wage)','Non-HPC (Fixed monthly salary)','Standard Salary (Corporate / Head Office)','Standard Salary (Women)','Without Compliance']);
+  expect(within(salaryType).queryAllByRole('option').map(option=>option.textContent)).toEqual(['Select','HPC Rate (Govt daily wage)','Non-HPC (Fixed monthly salary)','SITE_STAFF (Non-HPC, PH not paid)','Standard Salary (Corporate / Head Office)','Standard Salary (Women)','Without Compliance']);
   fireEvent.change(salaryType,{target:{value:'HPC'}});
   fireEvent.change(screen.getByLabelText(/^Skill Category/),{target:{value:'1341'}});
   expect((screen.getByLabelText(/^Govt Wage Rate/) as HTMLInputElement).value).toBe('₹1,341 / day');

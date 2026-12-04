@@ -10,7 +10,7 @@ import {employeeNumber,samePerson,heldNumbers,typedIdProblem} from './employee-n
 import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} from './working-hours.mjs';
 import {isEmployeeEntry,reportBankDetails,employeeSourceFields} from './employee-master-register.mjs';
 import {UPDATE_FIELDS,SALARY_UPDATE_FIELDS,sectionFields} from './employee-master-update-sheet.mjs';
-import {salaryAmount,salarySchemeCode,skillCode} from './salary-classification.mjs';
+import {salaryAmount,salarySchemeCode,skillCode,isSiteStaffScheme,SITE_STAFF} from './salary-classification.mjs';
 import {hrSiteCode,SITE_NAMES} from './mis-site-move.mjs';
 import {accommodationValue,messPlanValue} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
@@ -58,13 +58,13 @@ export function lineChanges(current, values, allowed, messMaster = null) {
     else if (field==='messPlan') { next = messPlanValue(value,messMaster); if (!next) { ignored.push(`${labels[field]} "${value}" is not a plan of the Mess Master`); continue; } }
     else if (field==='weeklyOff') { next = weeklyOffValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a day of the week`); continue; } }
     // Import Salary Details (owner, 3 Dec 2026). Saved as Edit saves them; compared with what Employee Master shows.
-    else if (field==='salaryScheme') { const code = salarySchemeCode(value); if (!code) { ignored.push(`${labels[field]} "${value}" is not HPC or NON-HPC`); continue; } next = code==='FIX'?'NON-HPC':'HPC'; }
+    else if (field==='salaryScheme') { const code = salarySchemeCode(value); if (!code) { ignored.push(`${labels[field]} "${value}" is not HPC, NON-HPC or SITE_STAFF`); continue; } next = isSiteStaffScheme(value)?SITE_STAFF:code==='FIX'?'NON-HPC':'HPC'; }
     else if (field==='skill') { next = skillCode(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a skill category A, B, C or D`); continue; } }
     else if (field==='monthlyGrossSalary'||field==='fixedSalary') { const amount = salaryAmount(value); if (!amount) { ignored.push(`${labels[field]} "${value}" is not an amount in rupees`); continue; } next = String(amount); }
     const was = field==='accommodation' ? text(accommodationValue(current[field])) : text(current[field]);
     const unchanged = field==='workingHours' ? workingHoursNumber(was)===workingHoursNumber(next)
       : field==='contact' ? (mobile(was)||was)===next
-      : field==='salaryScheme' ? salarySchemeCode(was)===salarySchemeCode(next)
+      : field==='salaryScheme' ? salarySchemeCode(was)===salarySchemeCode(next)&&isSiteStaffScheme(was)===isSiteStaffScheme(next)
       : field==='skill' ? skillCode(was)===next
       : field==='monthlyGrossSalary'||field==='fixedSalary' ? Math.round(salaryAmount(was))===Math.round(Number(next))
       : same(was,next);

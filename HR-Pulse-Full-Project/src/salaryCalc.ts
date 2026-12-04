@@ -1,8 +1,9 @@
 /* Salary masters and calculation – ported from the Employment Details salary spec.
    In production these settings come from HPC_Master / NonHPC_Master / Standard_Master. */
-export type SalaryType=''|'HPC'|'NON'|'STD'|'STDW'|'WC';
+export type SalaryType=''|'HPC'|'NON'|'SITE_STAFF'|'STD'|'STDW'|'WC';
 export const SALARY_TYPES:{value:SalaryType;label:string}[]=[
  {value:'HPC',label:'HPC Rate (Govt daily wage)'},{value:'NON',label:'Non-HPC (Fixed monthly salary)'},
+ {value:'SITE_STAFF',label:'SITE_STAFF (Non-HPC, PH not paid)'},
  {value:'STD',label:'Standard Salary (Corporate / Head Office)'},{value:'STDW',label:'Standard Salary (Women)'},{value:'WC',label:'Without Compliance'}];
 export const SKILL_CATEGORIES=[{value:1341,label:'A – Unskilled'},{value:1375,label:'B – Semi-Skilled'},{value:1409,label:'C – Skilled'},{value:1443,label:'D – Highly Skilled'}];
 export const PT_STATES=['Madhya Pradesh','Maharashtra','Odisha','Delhi','Haryana','Uttar Pradesh','Rajasthan','Uttarakhand','Himachal Pradesh','Jammu & Kashmir','Chandigarh','Goa','Arunachal Pradesh','Chhattisgarh'];
@@ -65,13 +66,18 @@ export const R2=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;   // to the 
 export const fmtP=(n:number)=>Number.isInteger(R2(n))?fmt(n):(n<0?'− ₹':'₹')+Math.abs(R2(n)).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 export const fmt2=(n:number)=>'₹'+n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 export const isStd=(t:string)=>t in SCH;
+/* SITE_STAFF (owner, 4 Dec 2026: "as similar to NON-HPC salary ... the PH (public holiday) should not be calculated"; asked,
+   he chose "PH not paid at all"): Non-HPC in every rule, but a public holiday is never paid: not as a paid day when not
+   worked (Payroll: server/payroll.mjs attendanceDays phPaid) and no PH ex-gratia when worked. */
+export const isSiteStaff=(t:string)=>t==='SITE_STAFF';
+export const isFixed=(t:string)=>t==='NON'||isSiteStaff(t);   /* Non-HPC fixed monthly salary, with or without PH */
 export function annTax(ti:number){if(ti<=CFG.rebate)return 0;let t=0;CFG.slabs.forEach((s,i)=>{const nx=CFG.slabs[i+1];if(ti>s[0])t+=(Math.min(ti,nx?nx[0]:ti)-s[0])*s[1];});return Math.min(t,ti-CFG.rebate)*(1+CFG.cess);}
 export function ptKey(state:string,t:string){return state==='Maharashtra'?(t==='STDW'?'Maharashtra – Women':'Maharashtra – Men'):state;}
 export function pt(g:number,key:string,month:number){const rows=CFG.PT[key];if(!rows||!g)return 0;const s=rows.find(x=>g>=x[0]&&g<=x[1]);if(!s)return 0;return s[4]&&month===s[4]?(s[3] as number):s[2];}
 export function foodRule(site:string,t:string,acc:string,spId:string,planId:string,sites:MessSite[]=loadMessSites()):FoodRule|null{const S=siteInfo(site,sites);if(!S||isStd(t)||!t)return null;
  if(S.plans){const p=MESS_PLANS.find(x=>x.id===planId);return p?{t:p.t,r:p.r,id:p.id,label:p.label,food:p.t==='none'?'Not taken':'Allowed',rem:`Mess plan – ${p.t==='day'?'per day × paid days':p.t==='month'?'fixed per month':'no deduction'}`}
    :{t:'none',r:0,food:'–',rem:'Select a mess plan',label:'Select mess plan (per day / per month)'};}
- if(spId&&t==='NON'){const p=specialRates(site,sites).find(x=>x.id===spId);if(p)return {t:'day',r:p.r,id:p.id,food:'Allowed',rem:p.rem,label:`₹${p.r} per day – special approval`};}
+ if(spId&&isFixed(t)){const p=specialRates(site,sites).find(x=>x.id===spId);if(p)return {t:'day',r:p.r,id:p.id,food:'Allowed',rem:p.rem,label:`₹${p.r} per day – special approval`};}
  const duty=t==='HPC'?'HPC':'Fixed',r=S.rules.find(x=>x.duty===duty&&x.category===acc)||(duty==='Fixed'?S.rules.find(x=>x.duty==='Fixed'):undefined);
  if(!r)return {t:'none',r:0,food:'Allowed',rem:'Not defined in site master – no deduction',label:'No deduction'};
  const tt=r.rate?(r.per==='month'?'month':'day'):'none';
@@ -86,10 +92,10 @@ export type CalcResult=Record<string,number>&{k?:{pf:number;esic:number;pt:numbe
 export function compute(t:string,o:CalcInput):CalcResult{
  const x:Record<string,number>={};let k:{pf:number;esic:number;pt:number;tds:number;name?:string}={pf:1,esic:0,pt:1,tds:1};
  if(t==='HPC'){x.perday=o.r;x.earn=R(o.r*o.pd);x.basic=R(o.r*Math.min(o.pd,CFG.days));x.oa=x.earn-x.basic;}
- else if(t==='NON'){x.exact=o.sal/o.md;x.perday=R(x.exact);x.earn=R(x.perday*o.pd);x.unit=o.r?x.earn/o.r:0;x.bdays=Math.min(Math.floor(x.unit),CFG.days);x.basic=o.r*x.bdays;x.oa=x.earn-x.basic;}   /* Basic on whole unit days only; decimal part → Other Allowance */
+ else if(isFixed(t)){x.exact=o.sal/o.md;x.perday=R(x.exact);x.earn=R(x.perday*o.pd);x.unit=o.r?x.earn/o.r:0;x.bdays=Math.min(Math.floor(x.unit),CFG.days);x.basic=o.r*x.bdays;x.oa=x.earn-x.basic;}   /* Basic on whole unit days only; decimal part → Other Allowance */
  else{k=SCH[t];x.eg=R(o.sal*o.pd/o.md);x.basic=R(x.eg*CFG.basicPct);x.hra=R(x.basic*CFG.hraPct);x.med=R(CFG.medical*o.pd/o.md);x.spl=x.eg-x.basic-x.hra-x.med;x.earn=x.eg;x.perday=0;}
  x.gross=x.earn+(o.oi||0);
- x.exot=isStd(t)?0:R(x.perday*(o.ot||0));x.exph=isStd(t)?0:R(x.perday*(o.ph||0));x.ex=x.exot+x.exph;
+ x.exot=isStd(t)?0:R(x.perday*(o.ot||0));x.exph=isStd(t)||isSiteStaff(t)?0:R(x.perday*(o.ph||0));x.ex=x.exot+x.exph;
  const key=ptKey(o.state,t);
  x.pf=k.pf?epf(x.basic):0;
  x.fullBasic=isStd(t)?R(o.sal*CFG.basicPct):0;   /* ESIC eligibility on full-month Basic, not earned Basic */
