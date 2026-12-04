@@ -156,6 +156,21 @@ test('already locked unmatched OUT rows are changed to P once for every site', (
   assert.doesNotMatch(migration, /site_id\s*=\s*['"][0-9a-f-]+/i, 'no site is singled out');
 });
 
+test('the v2 locked OUT-only backfill repairs stale biometric statuses at every site', () => {
+  const schema = readFileSync(new URL('./attendance-schema.sql', import.meta.url), 'utf8');
+  const start = schema.indexOf("name='final-unmatched-out-present-v2'");
+  assert.ok(start > 0, 'the second one-time schema mark is present');
+  const migration = schema.slice(start, schema.indexOf('END $$;', start) + 7);
+  assert.match(migration, /UPDATE hr_dat_final f SET status='P'/);
+  assert.match(migration, /f\.status IN \('A','MP'\) AND EXISTS/);
+  assert.doesNotMatch(migration, /bio_status='MP'/, 'raw OUT-only evidence is sufficient even when old bio_status is stale or blank');
+  assert.match(migration, /m\.site_id=f\.site_id/);
+  assert.match(migration, /p\.biometric_id=f\.person_key/);
+  assert.match(migration, /p\.punch_type IN \('1','5'\)/);
+  assert.match(migration, /NOT EXISTS[\s\S]*p\.punch_type IN \('0','4'\)/);
+  assert.doesNotMatch(migration, /site_id\s*=\s*['"][0-9a-f-]+/i, 'no site is singled out');
+});
+
 test('case 8 (owner, 29 Nov 2026): an Out 17 hours after the In is P in violet on the In date', () => {
   const dates = ['2026-11-01', '2026-11-02'];
   const days = day([p('2026-11-01 08:00', IN), p('2026-11-02 01:00', OUT)], {dates});

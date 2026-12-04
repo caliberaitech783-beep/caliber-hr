@@ -297,10 +297,12 @@ Owner, 29 November 2026: "i need this attendance to be adjusted in Payslip".
 # Pulse-II reads the DAT attendance from HR Pulse
 
 Owner, 3 December 2026: an unmatched OUT punch is Present (`P`) at every site and for every date. An unmatched IN
-punch still needs review (`MP`). `rateDays` in `server/dat-rules.mjs` applies the rule to new and unlocked attendance;
-the one-time `final-unmatched-out-present` schema mark changes already locked `hr_dat_final` A / MP rows to P only
-when their saved biometric status is MP and their raw punch for that date is an OUT. The original biometric status and
-an audit remark remain on the locked row. Do not restore the old rule that treated an OUT-only day as absent.
+punch still needs review (`MP`). `rateDays` in `server/dat-rules.mjs` applies the rule to new and unlocked attendance.
+The first one-time `final-unmatched-out-present` schema mark required the saved biometric status to be MP; older rows
+with stale or blank status were missed. The 4 Dec `final-unmatched-out-present-v2` mark repairs every locked A / MP row
+whose raw punches contain OUT but no IN, at every site, and Final Report's **Refresh leave / OD / punches on locked
+days** applies the same repair without unlocking. Repeated OUT presses count; any IN prevents it. The original biometric
+status and an audit remark remain on the locked row. Do not restore the old rule that treated an OUT-only day as absent.
 
 Owner, 29 November 2026, asked how other staff attendance should reach Pulse-II's Final Attendance Roster: "HR Pulse sends it". HR imports the DAT file once, in HR Pulse; Pulse-II reads the result. There is no second upload in Pulse-II.
 
