@@ -130,7 +130,8 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
   const final = new Map();
   for (const person of people) {
     const number = employeeNumber(person.code);
-    if (number) for (const day of person.days || []) final.set(`${number}|${day.date}`, finalReportCode(day.final));
+    // A manual A that wins over an OUT-only day is A on purpose, not a broken punch link (owner, 4 Dec 2026).
+    if (number) for (const day of person.days || []) if (!day.manualAWins) final.set(`${number}|${day.date}`, finalReportCode(day.final));
   }
   const grouped = new Map();
   for (const punch of raw) {
@@ -177,9 +178,13 @@ export function buildRectification({register, manual, edits, locked, master = ne
     if (bio.exception) return {date, bio: 'P', tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
       kind: 'ok', remark: 'Biometric exception: present, no punch needed', editable: false, locked: isLocked, correctedBy: '', exception: true, final: CALENDAR[held] || 'P'};
     let result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
+    // Owner, 4 Dec 2026: "manual A should win". An OUT-only day is P by the all-site rule only when the manual sheet
+    // does not say A; with a manual A the day is A. manualAWins also tells the lock check this A is deliberate.
+    const manualAWins = outOnly && manualKind(mark) === 'absent';
+    if (manualAWins) result = {kind: 'mismatch', remark: 'Only unmatched OUT punch in bio, manual A wins', final: 'A'};
     // A change is kept by biometric ID: an Excel line with no punch in these dates has none, so it cannot be changed.
     if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
-    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly,
+    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins,
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
@@ -590,9 +595,17 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         const changes = [];
         for (const p of people) for (const d of p.days) {
           const row = kept.get(p.key + '|' + d.date);
-          const target = d.outOnly ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
-          if (!locked.has(d.date) || !row || finalReportCode(row.status) !== 'A' || !target) continue;
-          const reason = d.outOnly ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
+          if (!locked.has(d.date) || !row) continue;
+          // Manual A wins (owner, 4 Dec 2026): a locked P that this refresh made from an OUT-only day goes back to A
+          // when the manual sheet says A. Only rows carrying that refresh's own remark are touched.
+          if (d.manualAWins && row.status === 'P' && /Unmatched OUT punch counted present \(was A\)/.test(row.remark || '')) {
+            changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: 'P', to: 'A',
+              remark: [row.remark, 'Manual A wins over unmatched OUT punch (was P)'].join(' · ').slice(-300)});
+            continue;
+          }
+          const target = d.outOnly && !d.manualAWins ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
+          if (finalReportCode(row.status) !== 'A' || !target) continue;
+          const reason = d.outOnly && !d.manualAWins ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
           changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: target,
             remark: [row.remark, `${reason} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});
         }

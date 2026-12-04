@@ -206,7 +206,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  // Refresh locked days: a locked A takes the approved leave / OD / holiday / weekly off the HR calendar now gives,
  // and an OUT-only biometric day becomes P under the all-site single-punch rule.
  async function refreshLocked(){
-  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nA locked A changes only for approved leave / OD / VTC / C-off / public holiday / weekly off, or when the biometric day has OUT punch(es) but no IN punch. OUT-only becomes P. An IN-only punch, normal duty, P* correction and every other locked status stay.`))return;
+  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nA locked A changes only for approved leave / OD / VTC / C-off / public holiday / weekly off, or when the biometric day has OUT punch(es) but no IN punch. OUT-only becomes P, unless the manual sheet says A: then manual A wins, and an OUT-only P refreshed earlier goes back to A. An IN-only punch, normal duty, P* correction and every other locked status stay.`))return;
   setRefreshing(true);setRefreshed('');setProblem('');
   try{
    const r=await api<{updated:number;employees:{code:string;name:string;days:{date:string;to:string}[]}[]}>(grant,'attendance/dat/final/refresh','POST',{site,from,to},120_000);
