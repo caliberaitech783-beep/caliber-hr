@@ -9,13 +9,17 @@
      card:    an earlier change from HR Pulse is taken back ("as the trip card says").
    Duty times (owner, 28 Nov 2026: "Yes, send to MIS"): a present duty's times are set in Pulse-II the same way.
      times:      the duty's start and end (an end before the start is the next day);
-     card-times: the corrected times are taken back; the duty is again on the Shift Master times. */
+     card-times: the corrected times are taken back; the duty is again on the Shift Master times.
+   Absent to Present (owner, 4 Dec 2026: "A to P only with Mohit Chadda OTP", valid 60 minutes): Mark present, and taking
+   back a Mark absent, send the OTP to Mohit Chadda only; Pulse-II decides it, this screen says it. Every other change stays
+   with the RHR, 10 minutes. Mark present and Mark absent take a reason of the owner's two lists and a remark. */
 import {useState} from 'react';
 import {api} from './api';
+import {CHANGE_REASONS, CHANGE_REMARK_MAX} from './attendanceChangeReasons';
 
 export type ChangeMark = 'present' | 'absent' | 'card' | 'times' | 'card-times';
 export type ChangeTarget = {site: string; date: string; shift: string; employeeId: string; employeeName?: string; mark: ChangeMark; start?: string; end?: string};
-type Asked = {id: string; sentTo?: string[]; employeeId: string; employeeName?: string; site: string; date: string; shift: string; mark: ChangeMark; start?: string; end?: string};
+type Asked = {id: string; sentTo?: string[]; expiresAt?: string; employeeId: string; employeeName?: string; site: string; date: string; shift: string; mark: ChangeMark; start?: string; end?: string};
 export const CHANGE_SHIFTS = ['S1', 'S2', 'S3', 'D', 'N'];
 export const CHANGE_REASON_MIN = 10;
 const WORD: Record<ChangeMark, string> = {present: 'present', absent: 'absent', card: 'as the trip card says', times: 'duty times', 'card-times': 'Shift Master times'};
@@ -27,6 +31,12 @@ const EFFECT: Record<ChangeMark, string> = {
   'card-times': 'The corrected duty times will be taken back in MIS; the duty is again on the Shift Master times.'
 };
 const show = (date: string) => date.split('-').reverse().join('-');
+// Who gives the OTP. Pulse-II sends an Absent to Present change to Mohit Chadda for 60 minutes and everything else to the
+// RHR for 10. Mark present is always Absent to Present; a take-back is one when its OTP lasts longer than the RHR's.
+export const OWNER_OTP = {name: 'Mohit Chadda', minutes: 60};
+const RHR_OTP = {name: 'RHR', minutes: 10};
+export const otpOf = (mark: ChangeMark, expiresAt?: string, now = Date.now()) =>
+  mark === 'present' || (mark === 'card' && Boolean(expiresAt) && Date.parse(expiresAt as string) - now > 15 * 60000) ? OWNER_OTP : RHR_OTP;
 const asking = (c: {mark: ChangeMark; start?: string; end?: string}) => c.mark === 'times' ? `duty times ${c.start}–${c.end}` :
   c.mark === 'card-times' ? 'take back the corrected duty times' : `mark ${WORD[c.mark]}`;
 const doneText = (c: Asked) => c.mark === 'times' ? `The duty times of ${c.employeeName || c.employeeId} are now ${c.start}–${c.end} in MIS` :
@@ -50,15 +60,17 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
     if (busy) return;
     const fields = new FormData(event.currentTarget);
     const text = (name: string) => String(fields.get(name) || '').trim();
+    const listed = mark === 'present' || mark === 'absent';
+    if (listed && !CHANGE_REASONS[mark].includes(text('listReason'))) { setError('Choose the reason from the list.'); return; }
     const body = {
       site: target?.site || text('site'), date: target?.date || text('date'), shift: target?.shift || text('shift'),
-      employeeId: target?.employeeId || text('employeeId'), mark, reason: text('reason'),
+      employeeId: target?.employeeId || text('employeeId'), mark, reason: listed ? `${text('listReason')} Remark: ${text('reason')}` : text('reason'),
       ...(mark === 'times' ? {start: text('start'), end: text('end')} : {})
     };
     if (mark === 'times' && (!/^\d{2}:\d{2}$/.test(body.start || '') || !/^\d{2}:\d{2}$/.test(body.end || '') || body.start === body.end)) {
       setError('Enter both duty times, under 24 hours apart.'); return;
     }
-    if (body.reason.length < CHANGE_REASON_MIN) { setError(`Write why this attendance is changed (at least ${CHANGE_REASON_MIN} letters).`); return; }
+    if (text('reason').length < CHANGE_REASON_MIN) { setError(listed ? `Write the remark (at least ${CHANGE_REASON_MIN} letters). It is kept for audit.` : `Write why this attendance is changed (at least ${CHANGE_REASON_MIN} letters).`); return; }
     setBusy(true); setError('');
     try {
       const result = await api<Asked>(grant, 'attendance/mis/change', 'POST', body);
@@ -86,12 +98,13 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
     finally { setBusy(false); }
   }
 
-  if (asked) return <form className="trip-attendance-editor" onSubmit={confirm} aria-label="Enter the OTP from RHR">
+  const from = otpOf(asked?.mark || mark, asked?.expiresAt), owner = from === OWNER_OTP;
+  if (asked) return <form className="trip-attendance-editor" onSubmit={confirm} aria-label={`Enter the OTP from ${from.name}`}>
     <p className="trip-attendance-change-note" role="status">
-      OTP sent to RHR{asked.sentTo?.length ? ` (${asked.sentTo.join(', ')})` : ''} on Telegram for {asked.employeeName || asked.employeeId} · {asked.site} · {show(asked.date)} · {asked.shift}: {asking(asked)}.
-      It is valid for 10 minutes. Nothing changes until the OTP is entered.
+      OTP sent to {owner ? `${from.name} only` : from.name}{asked.sentTo?.length ? ` (${asked.sentTo.join(', ')})` : ''} on Telegram for {asked.employeeName || asked.employeeId} · {asked.site} · {show(asked.date)} · {asked.shift}: {asking(asked)}.
+      It is valid for {from.minutes} minutes. Nothing changes until the OTP is entered.
     </p>
-    <label>OTP from RHR<input name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required autoFocus/></label>
+    <label>OTP from {from.name}<input name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required autoFocus/></label>
     <button type="submit" disabled={busy}>{busy ? 'Checking…' : 'Confirm with OTP'}</button>
     <button type="button" disabled={busy} onClick={again}>Send OTP again</button>
     <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
@@ -115,10 +128,16 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
         {CHANGE_SHIFTS.map(code => <option key={code}>{code}</option>)}
       </select></label>
     </>}
-    <label className="trip-attendance-reason">Reason<input name="reason" maxLength={500} required minLength={CHANGE_REASON_MIN} placeholder="Why this attendance is changed"/></label>
-    <button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send OTP to RHR'}</button>
+    {(mark === 'present' || mark === 'absent') ? <>
+      <label className="trip-attendance-reason">Reason<select name="listReason" required defaultValue="">
+        <option value="" disabled>Choose the reason</option>
+        {CHANGE_REASONS[mark].map((reason, index) => <option key={reason} value={reason}>{index + 1}. {reason}</option>)}
+      </select></label>
+      <label className="trip-attendance-reason">Remark<input name="reason" maxLength={CHANGE_REMARK_MAX} required minLength={CHANGE_REASON_MIN} placeholder="Who verified it, and what happened"/></label>
+    </> : <label className="trip-attendance-reason">Reason<input name="reason" maxLength={500} required minLength={CHANGE_REASON_MIN} placeholder="Why this attendance is changed"/></label>}
+    <button type="submit" disabled={busy}>{busy ? 'Sending…' : `Send OTP to ${from.name}`}</button>
     <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
-    <p className="trip-attendance-change-note">{EFFECT[mark]} The change is made in MIS, after the RHR's OTP; HR Pulse keeps no attendance of its own.</p>
+    <p className="trip-attendance-change-note">{EFFECT[mark]} The change is made in MIS, after {owner ? `${from.name}'s OTP (sent only to ${from.name}, valid ${from.minutes} minutes)` : "the RHR's OTP"}; HR Pulse keeps no attendance of its own.{mark === 'card' && ' Taking back a Mark absent makes the person Present again: that OTP goes to Mohit Chadda only, for 60 minutes.'}</p>
     {error && <p role="alert">{error}</p>}
   </form>;
 }
