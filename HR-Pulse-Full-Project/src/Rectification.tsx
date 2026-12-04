@@ -204,14 +204,14 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
   api<FinalData>(grant,'attendance/dat/final?'+new URLSearchParams({site,from,to}),'GET',undefined,90_000).then(r=>{if(live)setData(r);}).catch(e=>{if(live)setProblem((e as Error).message);});
   return()=>{live=false;};},[reload]); // eslint-disable-line react-hooks/exhaustive-deps
  // Refresh locked days: a locked A takes the approved leave / OD / holiday / weekly off the HR calendar now gives,
- // and an OUT-only biometric day becomes P under the all-site single-punch rule.
+ // and an OUT-only day or a uniquely matched valid raw IN + OUT pair becomes P.
  async function refreshLocked(){
-  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nA locked A changes only for approved leave / OD / VTC / C-off / public holiday / weekly off, or when the biometric day has OUT punch(es) but no IN punch. OUT-only becomes P. An IN-only punch, normal duty, P* correction and every other locked status stay.`))return;
+  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nA locked A changes only for approved leave / OD / VTC / C-off / public holiday / weekly off, an OUT-only biometric day, or a uniquely matched valid raw IN + OUT pair. An IN-only punch, ambiguous employee, P* correction and every other locked status stay.`))return;
   setRefreshing(true);setRefreshed('');setProblem('');
   try{
    const r=await api<{updated:number;employees:{code:string;name:string;days:{date:string;to:string}[]}[]}>(grant,'attendance/dat/final/refresh','POST',{site,from,to},120_000);
    setRefreshed(r.updated?`${n(r.updated)} locked day${r.updated===1?'':'s'} updated: `+r.employees.map(e=>`${e.code} ${e.name} (${[...new Set(e.days.map(d=>d.to))].join('/')} × ${e.days.length})`).join(', ')+'.'
-    :'Nothing to update: every locked A already matches the HR calendar and the OUT-only punch rule.');
+    :'Nothing to update: every locked A already matches the HR calendar and valid raw-punch rules.');
    setReload(x=>x+1);
   }catch(e){setProblem((e as Error).message);}finally{setRefreshing(false);}
  }
@@ -231,7 +231,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
   <div className="attendance-filters">{filters}
    {data&&<label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
    {data&&<button type="button" disabled={!data.people.length} onClick={()=>void exportExcel()}><Download/>Download Excel</button>}
-   {data&&data.locks.length>0&&<button type="button" disabled={refreshing} onClick={()=>void refreshLocked()} title="Bring approved leave, OD, holidays and OUT-only punches into locked days stored as A"><RefreshCw/>{refreshing?'Refreshing…':'Refresh leave / OD / punches on locked days'}</button>}</div>
+   {data&&data.locks.length>0&&<button type="button" disabled={refreshing} onClick={()=>void refreshLocked()} title="Bring approved leave, OD, holidays and valid raw punches into locked days stored as A"><RefreshCw/>{refreshing?'Refreshing…':'Refresh leave / OD / punches on locked days'}</button>}</div>
   {notes}
   {refreshed&&<p className="attendance-success" role="status">{refreshed}</p>}
   {problem&&<p className="error" role="alert">{problem}</p>}
