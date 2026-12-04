@@ -335,6 +335,7 @@ CREATE TABLE IF NOT EXISTS hr_dat_punches(
 CREATE INDEX IF NOT EXISTS hr_dat_punches_device_time_id ON hr_dat_punches(device_serial,punched_at,biometric_id);
 -- Rectification validates that a person is never locked Absent while their raw punch exists on another/unassigned machine.
 CREATE INDEX IF NOT EXISTS hr_dat_punches_time_id ON hr_dat_punches(punched_at,biometric_id);
+CREATE INDEX IF NOT EXISTS hr_dat_punches_id_time ON hr_dat_punches(biometric_id,punched_at);
 
 -- Rectification and Final Report (dat-rectification.mjs, owner 29 Nov 2026). Never part of the purge below.
 -- The manual attendance Excel: one mark per employee and day.
