@@ -73,7 +73,7 @@ function printRow({S,r}:MessLine,plans:MessPlan[]):SpRow{
  const special=r.duty==='Fixed'&&r.rate&&S.rules.filter(x=>x.duty==='Fixed'&&x.rate).length>1;
  return {...base,category:messCategory(r),duty:messDuty(r),applies:r.duty==='HPC'?'HPC':special?'Non-HPC (special approval)':'Non-HPC',
   deduction:r.rate?`₹${r.rate} per ${r.per}`:'No deduction',food:r.food,remark:r.remark,
-  paidDays:rupees(!r.rate?0:r.per==='day'?Math.round(r.rate*MESS_PRINT_DAYS):r.rate)};
+  paidDays:rupees(!r.rate?0:r.per==='day'?Math.round(r.rate*MESS_PRINT_DAYS*100)/100:r.rate)};
 }
 /* Also on Salary Scheme Master's HPC / Non-HPC tabs (owner, 1 Dec 2026: "fix the same filter issue in Salary Scheme
    Master"). Each page has its own title, so its own filters (the list key is made from the title). Without `excel`

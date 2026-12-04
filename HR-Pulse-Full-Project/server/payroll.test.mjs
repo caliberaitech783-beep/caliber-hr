@@ -254,7 +254,8 @@ test('loan recovery is a deduction of its own, and finalize writes it to the loa
 // Owner, 2 Dec 2026: "add mess deduction to HR Pulse payroll processing too", from the Mess Master and the joining record.
 test('food (mess) is worked out from the Mess Master on the paid days, a deduction of its own only when there is some',async()=>{
   assert.deepEqual([messForMonth({messUnit:'day',messAmount:102.5},27),messForMonth({messUnit:'month',messAmount:500},3),messForMonth({messUnit:'month',messAmount:500},0),
-    messForMonth({messUnit:'none',messAmount:0},30),messForMonth(null,30)],[2768,500,0,0,0]);
+    messForMonth({messUnit:'none',messAmount:0},30),messForMonth(null,30)],[2767.5,500,0,0,0]);
+  assert.equal(messForMonth({messUnit:'day',messAmount:102.5},1),102.5,'owner, 4 Dec 2026: 102.50 stays 102.50, never 103');
   const without=calculatePayroll(salary,{paidDays:30},'2026-11');
   assert.equal('mess' in without.deductions,false);
   assert.deepEqual(calculatePayroll(salary,{paidDays:30},'2026-11',0,0,null),without);
