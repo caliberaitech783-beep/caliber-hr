@@ -68,7 +68,8 @@ const baseLabels = new Set([...fields.map(labelKey), ...employeeIdLabels,
 // One Joining Date column (owner, 4 Dec 2026: "I need the joining date for all Employee Master in Excel file"). The
 // workbooks write it DATE OF JOINING, DOJ or JOINING DATE *, which were three half-empty columns; they are one now.
 export const JOINING_DATE_KEY = 'JOININGDATE';
-const joiningDateKeys = new Set(['JOININGDATE','DATEOFJOINING','DOJ','JOINDATE','DATEJOINING','DATEOFJOIN','JOININGDT']);
+export const JOINING_DATE_KEYS = Object.freeze(['JOININGDATE','DATEOFJOINING','DOJ','JOINDATE','DATEJOINING','DATEOFJOIN','JOININGDT']);
+const joiningDateKeys = new Set(JOINING_DATE_KEYS);
 const extraColumnKey = label => {
   const key=labelKey(label);
   if (joiningDateKeys.has(key)) return JOINING_DATE_KEY;
@@ -92,6 +93,24 @@ export function joiningDateText(value) {
   const month=match&&MONTHS[match[2].slice(0,3).toUpperCase()];
   if (month) return out(match[1],month,match[3]);
   return text;
+}
+
+/** DD-MM-YYYY (joiningDateText) as YYYY-MM-DD; anything else is no date (''). */
+export function joiningDateIso(value) {
+  const match=joiningDateText(value).match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : '';
+}
+/** The joining date of an Employee Master line as Employee Master shows it (employeeSourceFields), for the Pulse-II feed:
+    an Edit (sourceOverrides) first, then the joining form's or the Excel update's date (data.joiningDate), then the
+    workbooks' DATE OF JOINING / DOJ. {date:'YYYY-MM-DD'|'', unclear}: unclear = something is written but it is not one
+    date read without guessing (two different dates, or 5/1/19). */
+export function registerJoiningDate({uploaded='',office='',overrides={},written=[]}={}) {
+  let shown;
+  for (const [key,value] of Object.entries(overrides&&typeof overrides==='object'?overrides:{})) if (joiningDateKeys.has(key)&&typeof value==='string') shown=value;
+  if (shown===undefined) shown=joiningDateText(office||uploaded);
+  if (!shown) shown=[...new Set((Array.isArray(written)?written:[]).map(value=>joiningDateText(value)).filter(Boolean))].join(' · ');
+  const date=joiningDateIso(shown);
+  return {date,unclear:Boolean(String(shown).trim())&&!date};
 }
 
 // Employee Master has one stable schema. A search result must not lose columns merely because that employee's

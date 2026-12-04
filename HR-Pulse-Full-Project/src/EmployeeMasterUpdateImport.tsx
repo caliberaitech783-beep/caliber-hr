@@ -44,7 +44,8 @@ const plural = (value:number,word:string) => `${count(value)} ${word}${value===1
 export async function readEmployeeMasterUpdateWorkbook(file:File,section:UpdateSection='') {
   const {read,utils} = await import('xlsx');
   const workbook = read(await file.arrayBuffer(),{type:'array'});
-  return readEmployeeMasterUpdateSheets(workbook.SheetNames.map(name=>({name,rows:utils.sheet_to_json<unknown[]>(workbook.Sheets[name],{header:1,defval:'',raw:false})})),section);
+  return readEmployeeMasterUpdateSheets(workbook.SheetNames.map(name=>({name,rows:utils.sheet_to_json<unknown[]>(workbook.Sheets[name],{header:1,defval:'',raw:false}),
+    rawRows:utils.sheet_to_json<unknown[]>(workbook.Sheets[name],{header:1,defval:'',raw:true})})),section);
 }
 
 export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCode='',sites=[],section=''}:{grant:string;disabled?:boolean;onDone:(message:string)=>void;siteCode?:string;sites?:{code:string;label:string}[];section?:UpdateSection}) {

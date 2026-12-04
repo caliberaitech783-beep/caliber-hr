@@ -767,3 +767,11 @@ Owner, 3 December 2026 (first built in Pulse-II, PR 706): "give a back button on
 - A step is counted from what the page has already read wherever that is possible; a press should not ask the server again.
 - Site-wise attendance (Attendance Management › Shift management) is the first step report: Step 1 the sites → Step 2 the dates of the site pressed → Step 3 the people of the date pressed → Step 4 the person pressed, day by day, with the pressed date marked (`SiteSteps` in `src/AttendanceRegister.tsx`). All four steps come from the page's one `attendance/register` read. That read holds In, Out and worked hours of a day, not every punch with its machine, so Step 4 lists days, not single punches.
 - `src/steps/steps.test.tsx` checks the rule and the Site-wise attendance steps.
+
+# Joining dates: uploaded in HR Pulse, fetched by Pulse-II
+
+Owner, 4 December 2026: "since the employee master is in HR, we will upload there and then MIS will autofetch it from HR".
+
+- **Upload:** Employee Master › Update from Excel reads a **Joining Date** column (headings Joining Date, JOINING DATE *, Date of Joining, DOJ; `server/employee-master-update-sheet.mjs`). A date cell is read from Excel's day number (`rawRows`), so 11/9/26 is never guessed; text is taken only when it reads without guessing (`joiningDateIso`), and never a date after today. It is saved as DD-MM-YYYY in `data.joiningDate` and replaces an earlier Edit of the joining date (`sourceOverrides`). People who joined through the joining form are held, as before: their date is the form's.
+- **Feed:** `/api/mis/leave-od` (`server/mis-leave-od.mjs`) sends, besides the joining form dates, the joining date of every Employee Master line as Employee Master shows it (`registerJoiningDate`: an Edit, else the uploaded date, else the workbooks' DATE OF JOINING / DOJ), when it is one date read without guessing. After the first date asked: in `joinings` (`source: 'Employee Master'`). On or before it: the number goes in `joinedEarlier`. The joining form wins for a number that has both. The lines are read at most once in five minutes (`REGISTER_JOININGS_MS`), so an upload reaches Pulse-II within five minutes.
+- `server/joining-date-upload.test.mjs` checks it.
