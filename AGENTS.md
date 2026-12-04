@@ -33,6 +33,7 @@ Owner, 4 December 2026: "I need the PH should be applied for non-hpc category". 
 
 - A joined employee whose Salary Type is NON (Non-HPC, not SITE_STAFF) gets the Final Report's paid days with `attendanceDays(month, rows, {phRule:true})` (`nonHpcPhRule`, `attendanceOptions` in `server/payroll.mjs`): a PH worked (P, P* or HD on a Holiday Master day of the Final Report line's site) is 2 paid days; a PH not worked is paid only when the nearest day before or after (passing over PH and WO; the 10 days before the month are read) is P, P*, HD, HC, C, CO, PL, OD or a PH worked; else not paid. A day not locked is not present.
 - HPC, Standard and every other scheme keep a PH paid once; SITE_STAFF keeps no PH paid. The Days tab names the PH worked / paid / not paid; the slip stores `attendance.phRule`. `server/payroll.test.mjs` checks it.
+- **Mess on a PH** (owner, 4 Dec 2026, with his 7 / 8 (PH) / 9 Nov table and "if any user works on PH day, his mess should be deducted"; site rates as in his Salary Scheme mess Excel, which is the Mess Master as saved): a per day mess is taken on the paid days less the PH credit that has no food (`attendanceDays` `messPhOff`, `messForMonth(mess, paidDays, phOff)`): a PH not worked but paid takes no mess; a PH worked takes mess once (a Non-HPC PH worked is paid 2, mess 1). Every scheme. The Days tab says the mess days. Pulse-II's Salary Processing still takes mess on its payable days (caliber-mis not changed).
 
 # Imported leave and OD recognize the complete Employee Master
 
