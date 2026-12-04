@@ -3,8 +3,9 @@ import {qrMatrix,qrPath} from './qr';
 import {amount,monthName,rupeesInWords,showCode,slipQrText} from '../server/payslip-text.mjs';
 
 type Amounts=Record<string,number>;
-export type AttendanceDay={date:string;code:string};
-export type Attendance={days:AttendanceDay[];counts:Record<string,number>;paidDays:number;locked:number};
+export type AttendanceDay={date:string;code:string;ph?:'worked'|'paid'|'notPaid';phBy?:string};
+/** phRule: the Non-HPC public holiday rule (server/payroll.mjs attendanceDays). */
+export type Attendance={days:AttendanceDay[];counts:Record<string,number>;paidDays:number;locked:number;phPaid?:boolean;phRule?:{worked:number;paid:number;notPaid:number}};
 export type Statutory={uan:string;pfNo:string;esicNo:string;pan:string;bank:string;account:string;ifsc:string;joiningDate:string};
 export type EmployerCost={pf:number;esic:number;gratuity:number;ctc:number};
 export type YearToDate={from:string;to:string;months:number;gross:number;net:number;pf:number;esic:number;pt:number;tds:number};
