@@ -60,6 +60,9 @@ export const SCH:Record<string,{name:string;pf:number;esic:number;pt:number;tds:
 /* helpers */
 export const R=(n:number)=>Math.round(n);   // nearest rupee: paise below 50 down, 50 and above up
 export const fmt=(n:number)=>(n<0?'− ₹':'₹')+Math.abs(R(n)).toLocaleString('en-IN');
+export const R2=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;   // to the paisa: a mess rate of ₹102.50 stays ₹102.50 (owner, 4 Dec 2026)
+/** Rupees, with paise only when the amount has some (a mess deduction of ₹102.50 shows ₹102.50, not ₹103). */
+export const fmtP=(n:number)=>Number.isInteger(R2(n))?fmt(n):(n<0?'− ₹':'₹')+Math.abs(R2(n)).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 export const fmt2=(n:number)=>'₹'+n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 export const isStd=(t:string)=>t in SCH;
 export function annTax(ti:number){if(ti<=CFG.rebate)return 0;let t=0;CFG.slabs.forEach((s,i)=>{const nx=CFG.slabs[i+1];if(ti>s[0])t+=(Math.min(ti,nx?nx[0]:ti)-s[0])*s[1];});return Math.min(t,ti-CFG.rebate)*(1+CFG.cess);}
@@ -73,7 +76,7 @@ export function foodRule(site:string,t:string,acc:string,spId:string,planId:stri
  if(!r)return {t:'none',r:0,food:'Allowed',rem:'Not defined in site master – no deduction',label:'No deduction'};
  const tt=r.rate?(r.per==='month'?'month':'day'):'none';
  return {t:tt,r:r.rate||0,food:r.food,rem:r.remark,label:tt==='day'?`₹${r.rate} per day`:tt==='month'?`₹${r.rate} per month (fixed)`:(r.food==='Not Allowed'?'No deduction – food not allowed':'No deduction')};}
-export function messAmt(f:FoodRule|null,pd:number){if(!f)return 0;return f.t==='day'?R(f.r*pd):f.t==='month'?f.r:0;}
+export function messAmt(f:FoodRule|null,pd:number){if(!f)return 0;return f.t==='day'?R2(f.r*pd):f.t==='month'?f.r:0;}
 export function epf(b:number){return !b?0:(b<=CFG.epfCeil?R(b*CFG.epfRate):CFG.epfFixed);}
 export function expGross(t:string,o:{r:number;sal:number}){return t==='HPC'?o.r*CFG.days:o.sal;}
 
@@ -101,5 +104,5 @@ export function compute(t:string,o:CalcInput):CalcResult{
  else{ /* preview / drill-down: other 11 months assumed at full salary, spread over 12 */
   x.annual=x.gross+x.ex+exp*11;x.ti=Math.max(0,x.annual-CFG.std);x.atax=annTax(x.ti);x.tds=k.tds?R(x.atax/12):0;}
  x.od=o.od||0;
- x.ded=x.pf+x.esic+x.pt+x.mess+x.tds+x.od;x.net=x.gross-x.ded;x.pay=x.net+x.ex;
+ x.ded=R2(x.pf+x.esic+x.pt+x.mess+x.tds+x.od);x.net=R2(x.gross-x.ded);x.pay=R2(x.net+x.ex);
  return Object.assign(x,{k:isStd(t)?SCH[t]:undefined,food,ptKey:key}) as CalcResult;}

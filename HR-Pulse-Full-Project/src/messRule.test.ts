@@ -2,7 +2,7 @@
 // and its starting master the website's (owner, 2 Dec 2026: the Mess Master in salary).
 import {describe,expect,it} from 'vitest';
 import {STARTING_MESS_MASTER,messFor} from '../server/mess-rule.mjs';
-import {DEFAULT_MESS_SITES,MESS_PLANS,foodRule,specialRates} from './salaryCalc';
+import {DEFAULT_MESS_SITES,MESS_PLANS,fmtP,foodRule,messAmt,specialRates} from './salaryCalc';
 
 describe('mess rule in salary',()=>{
  it('starts from the website master',()=>{
@@ -27,4 +27,15 @@ describe('mess rule in salary',()=>{
   expect(messFor({'Salary Type':'STD','Site / Project':'Majri OB','Accommodation Category':'Camp'},null)).toBeNull();
   expect(messFor({'Salary Type':'HPC','Site / Project':'Somewhere','Accommodation Category':'Camp'},null)).toBeNull();
  });
+});
+
+// Owner, 4 Dec 2026: "my mess amount is 102.50 ... dont make it roundup to 103".
+describe('mess deduction keeps its paise',()=>{
+  it('₹102.50 a day stays ₹102.50, and × paid days is to the paisa',()=>{
+    const rule={t:'day' as const,r:102.5,food:'Allowed',rem:'',label:''};
+    expect(messAmt(rule,1)).toBe(102.5);
+    expect(messAmt(rule,27)).toBe(2767.5);
+    expect(fmtP(102.5)).toBe('₹102.50');
+    expect(fmtP(2665)).toBe('₹2,665');
+  });
 });

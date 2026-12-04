@@ -2,11 +2,11 @@ import {siteDisplayName} from './siteNames';
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 export {SALARY_FIELD_NAMES} from './employeeUpdateSections';
 import {X} from 'lucide-react';
-import {CFG,MESS_PLANS,PT_STATES,R,SALARY_TYPES,SCH,SKILL_CATEGORIES,compute,fmt,fmt2,foodRule,isStd,loadMessSites,siteInfo,specialRates,type CalcInput,type SalaryType} from './salaryCalc';
+import {CFG,MESS_PLANS,PT_STATES,R,SALARY_TYPES,SCH,SKILL_CATEGORIES,compute,fmt,fmt2,fmtP,foodRule,isStd,loadMessSites,siteInfo,specialRates,type CalcInput,type SalaryType} from './salaryCalc';
 
 type Row=[string,number,string?,string?];
 const row=(l:string,v:number,sub='',cls=''):Row=>[l,v,sub,cls];
-function Rows({rows}:{rows:Row[]}){return <tbody>{rows.map(([l,v,sub,cls],i)=><tr key={i} className={cls}><td>{l}{sub&&<small>{sub}</small>}</td><td className="r">{fmt(v)}</td></tr>)}</tbody>}
+function Rows({rows}:{rows:Row[]}){return <tbody>{rows.map(([l,v,sub,cls],i)=><tr key={i} className={cls}><td>{l}{sub&&<small>{sub}</small>}</td><td className="r">{fmtP(v)}</td></tr>)}</tbody>}
 
 function F({label,required,hint,children,id,hidden}:{label:string;required?:boolean;hint?:ReactNode;children:ReactNode;id:string;hidden?:boolean}){
  return <label className="joining-field salary-field" htmlFor={id} hidden={hidden}><span>{label}{required&&<b> *</b>}</span>{children}{hint&&<small className="salary-hint">{hint}</small>}</label>}
@@ -47,7 +47,7 @@ export default function SalaryFields({enforce=true,defaults={}}:{enforce?:boolea
  const fr=foodRule(site,stype,acc,hasSp?sp:'',hasPlan?plan:'',sites),typeLabel=SALARY_TYPES.find(x=>x.value===stype)?.label||'',catLabel=SKILL_CATEGORIES.find(x=>String(x.value)===cat)?.label||'';
  const base:CalcInput={r,sal,md:31,pd:26,month:10,oi:0,ot:0,ph:0,od:0,site,acc,sp,plan,state};
  let preview:ReactNode=null;
- if(stype==='HPC'&&r){const x=compute(stype,base);preview=<><span><b>HPC Rate</b> · 26 days</span><span>Basic <b>{fmt(x.basic)}</b></span><span>EPF <b>{fmt(x.pf)}</b></span><span>Food <b>{fmt(x.mess)}</b></span></>;}
+ if(stype==='HPC'&&r){const x=compute(stype,base);preview=<><span><b>HPC Rate</b> · 26 days</span><span>Basic <b>{fmt(x.basic)}</b></span><span>EPF <b>{fmt(x.pf)}</b></span><span>Food <b>{fmtP(x.mess)}</b></span></>;}
  else if(stype==='NON'&&r&&sal){const x=compute(stype,base);preview=<><span><b>Non-HPC</b> · 26 of 31 days</span><span>Per day <b>{fmt(x.perday)}</b></span><span>Earnings <b>{fmt(x.earn)}</b> = {x.unit.toFixed(2)} unit days</span><span>Basic <b>{fmt(x.basic)}</b> + OA <b>{fmt(x.oa)}</b></span></>;}
  else if(st&&sal){const x=compute(stype,{...base,pd:31});preview=<><span><b>{SCH[stype].name}</b> · full month</span><span>Basic <b>{fmt(x.basic)}</b></span><span>HRA <b>{fmt(x.hra)}</b></span><span>Medical <b>{fmt(x.med)}</b></span><span>Special <b>{fmt(x.spl)}</b></span><span>PF <b>{fmt(x.pf)}</b> · ESIC <b>{fmt(x.esic)}</b></span></>;}
  const canOpen=!!stype&&(st||!!cat)&&(stype==='HPC'||!!sal);
@@ -110,7 +110,7 @@ function SalarySummary({stype:t,r,sal,site,acc,sp,plan,state,catLabel,onClose}:S
  /* day-wise drill-down: Non-HPC and Standard schemes (not HPC) */
  const DWM=dwm??md,H=non?['Paid days','Earnings','Unit days','A – Basic','B – Other allow.','EPF','Food','PT','TDS','Total ded.','Net']:['Paid days','Earned gross','A – Basic','B – HRA','C – Medical','D – Special','PF','ESIC','PT','TDS','Total ded.','Net'];
  const drill:{cells:string[];cur:boolean;lim:boolean}[]=[];if(!hpc){let lim=false;for(let d=1;d<=DWM;d++){const z=compute(t,{...o,md:DWM,pd:d,oi:0,ot:0,ph:0,od:0,month:0,ytd:null});
-  const cells=non?[String(d),fmt(z.earn),z.unit.toFixed(2),fmt(z.basic),fmt(z.oa),fmt(z.pf),fmt(z.mess),fmt(z.pt),fmt(z.tds),fmt(z.ded),fmt(z.net)]:[String(d),fmt(z.eg),fmt(z.basic),fmt(z.hra),fmt(z.med),fmt(z.spl),fmt(z.pf),fmt(z.esic),fmt(z.pt),fmt(z.tds),fmt(z.ded),fmt(z.net)];
+  const cells=non?[String(d),fmt(z.earn),z.unit.toFixed(2),fmt(z.basic),fmt(z.oa),fmt(z.pf),fmtP(z.mess),fmt(z.pt),fmt(z.tds),fmtP(z.ded),fmtP(z.net)]:[String(d),fmt(z.eg),fmt(z.basic),fmt(z.hra),fmt(z.med),fmt(z.spl),fmt(z.pf),fmt(z.esic),fmt(z.pt),fmt(z.tds),fmtP(z.ded),fmtP(z.net)];
   const isLim=non&&z.unit>26&&!lim;if(isLim)lim=true;drill.push({cells,cur:d===pd&&DWM===md,lim:isLim});}}
  useEffect(()=>{document.querySelector('.salary-dwt tr.cur')?.scrollIntoView({block:'center'});},[DWM,pd,md]);
  const dwsub=non?` · per-day ${fmt2(sal/DWM)} → ${fmt(R(sal/DWM))} (${fmt(sal)} ÷ ${DWM})`:st?` · ${SCH[t].name} · ${fmt(sal)} ÷ ${DWM} days`:'';
@@ -150,8 +150,8 @@ function SalarySummary({stype:t,r,sal,site,acc,sp,plan,state,catLabel,onClose}:S
     {tOn&&<table style={{marginTop:14}}><thead><tr><th>TDS working (new regime)</th><th className="r">₹</th></tr></thead><Rows rows={TW}/></table>}
     {!st&&<table style={{marginTop:14}}><thead><tr><th>Ex-gratia</th><th className="r">₹</th></tr></thead><Rows rows={TX}/></table>}</div>
   </div>
-  <div className="salary-tot"><div><span>Gross</span><b>{fmt(x.gross)}</b></div><div><span>Total deductions</span><b>{fmt(x.ded)}</b></div><div><span>Net amount</span><b>{fmt(x.net)}</b></div><div className="pay"><span>Total payable</span><b>{fmt(x.pay)}</b></div></div>
+  <div className="salary-tot"><div><span>Gross</span><b>{fmt(x.gross)}</b></div><div><span>Total deductions</span><b>{fmtP(x.ded)}</b></div><div><span>Net amount</span><b>{fmtP(x.net)}</b></div><div className="pay"><span>Total payable</span><b>{fmtP(x.pay)}</b></div></div>
   {!hpc&&<div className="salary-dw"><div className="salary-dwh"><div><b>Day-wise drill-down</b><small>{dwsub}</small></div><div className="salary-tb">{[28,29,30,31].map(d=><button type="button" key={d} className={d===DWM?'on':''} onClick={()=>setDwm(d)}>{d} days</button>)}</div></div>
    <div className="salary-dwt"><table><thead><tr>{H.map((h,i)=><th key={h} className={i?'r':''}>{h}</th>)}</tr></thead><tbody>{drill.map((d,i)=><tr key={i} className={(d.cur?'cur ':'')+(d.lim?'lim':'')}>{d.cells.map((c,j)=><td key={j} className={j?'r':''}>{j===d.cells.length-1?<b>{c}</b>:c}</td>)}</tr>)}</tbody></table></div></div>}
-  <div className="salary-note">Estimate for the month shown. All amounts rounded to the nearest rupee (paise below 50 → down, 50 and above → up). PT: state-wise PT Master on monthly gross (Maharashtra ₹300 in February; MP same amount every month). Food (mess) deduction is site-wise and applies to HPC and Non-HPC only. HPC paid days = P + Leave; Standard = P + Week off + Leave; Non-HPC = paid days. Drill-down uses normal monthly PT and assumes the other 11 months at full salary for TDS. TDS: new regime, year-to-date method (Sec 192) – nil up to ₹12 lakh taxable.</div>
+  <div className="salary-note">Estimate for the month shown. All amounts rounded to the nearest rupee (paise below 50 → down, 50 and above → up), except the food (mess) deduction, kept to the paisa (₹102.50 a day stays ₹102.50). PT: state-wise PT Master on monthly gross (Maharashtra ₹300 in February; MP same amount every month). Food (mess) deduction is site-wise and applies to HPC and Non-HPC only. HPC paid days = P + Leave; Standard = P + Week off + Leave; Non-HPC = paid days. Drill-down uses normal monthly PT and assumes the other 11 months at full salary for TDS. TDS: new regime, year-to-date method (Sec 192) – nil up to ₹12 lakh taxable.</div>
  </div></div>}

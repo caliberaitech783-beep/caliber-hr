@@ -69,12 +69,12 @@ export async function readPaidTraining(db,code,month){
 
 /**
  * Mess Master in payroll (owner, 2 Dec 2026: "add mess deduction to HR Pulse payroll processing too"): the person's mess
- * rule (mess-rule.mjs messFor: {messUnit,messAmount}) for the month's paid days. Per day = rate × paid days to the rupee
+ * rule (mess-rule.mjs messFor: {messUnit,messAmount}) for the month's paid days. Per day = rate × paid days to the paisa (₹102.50 stays ₹102.50)
  * (the joining form's messAmt), per month = the fixed amount when any day is paid, none or no rule = 0.
  */
 export function messForMonth(mess,paidDays){
   if(!mess||!(paidDays>0)||!(mess.messAmount>0)) return 0;
-  if(mess.messUnit==='day') return Math.round(mess.messAmount*paidDays);
+  if(mess.messUnit==='day') return round(mess.messAmount*paidDays);
   return mess.messUnit==='month'?mess.messAmount:0;
 }
 
