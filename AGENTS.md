@@ -65,6 +65,8 @@ Owner, 2 December 2026, with the old ERP's "Employee Salary" form (Dudhichua Eas
 
 Owner, 2 December 2026: Holiday Master's WCL Site selector displays **Sasti OC, Majri OC, Dhoptala OC, Gauri Pauni OC**. The first three keep their earlier internal filter values (`Sasti`, `Majri`, `Dhoptala`) so existing holidays and uploaded documents remain available; only their visible names change. Gauri Pauni is a new selectable holiday site and recognizes its Site Master code/name variants (`WCL-GAURI`, `WCL-GAURI-PAUNI`, OB/OC spellings). `server/holiday-documents.mjs` supplies `displayName`; `src/HolidaySites.tsx` renders it. `server/holiday-sites.test.mjs` and `src/HolidaySites.test.tsx` check the four labels and preserved value.
 
+Owner, 4 December 2026: Each uploaded Holiday document has its own **Delete** button for users with Holiday & Leave write access. Confirmation is required; deletion is restricted to the selected document and selected site, and writes a `holidayDocuments` / `DELETE` audit entry. Read-only users keep View / download only.
+
 # C-Off (Compensatory Off) and Weekly Off
 
 Owner, 2 December 2026, with "Compensatory Off (C-Off) Request Form – Site Staff": C-off for Head Office, Regional Office and OB staff, in Leave / OD / Gatepass, roster character C, earned by working the weekly off, taken on another working day within 60 days (then it lapses), the day taken counts as present. After a clickable preview he chose: weekly off "according to the user mentioned in his master. it can be any day"; the employee fills the form and Site HR or Office HR approves; a weekly off not worked is WO (paid); C-offs only for weekly offs (not public holidays); forms in advance only.

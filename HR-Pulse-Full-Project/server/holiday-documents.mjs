@@ -34,6 +34,13 @@ export function createHolidayDocuments(pool){
  return {
  async holidayDocuments(profile,params,input){
  const site=params.get('site');await access(profile,site,!!input);
+ if(input?.action==='delete'){
+  const id=String(params.get('id')||'');if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))fail('Document not found',404);
+  const db=await pool.connect();try{await db.query('BEGIN');const row=(await db.query("SELECT name FROM hr_records WHERE kind='holidayDocuments' AND id=$1::uuid AND data->>'siteId'=$2 FOR UPDATE",[id,site])).rows[0];if(!row)fail('Document not found',404);
+   await db.query("DELETE FROM hr_records WHERE kind='holidayDocuments' AND id=$1::uuid AND data->>'siteId'=$2",[id,site]);
+   await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'DELETE','holidayDocuments',$2,$3)",[profile.actor,id,{site,name:row.name}]);await db.query('COMMIT');return {deleted:true,id,name:row.name};
+  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
+ }
  if(input){const data={...validateDocument(input),siteId:site};const id=randomUUID();const db=await pool.connect();try{await db.query('BEGIN');await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1::uuid,'holidayDocuments',$1::text,$2,$3,'ACTIVE',$4,$4)",[id,data.name,data,profile.actor]);await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'UPLOAD','holidayDocuments',$2,$3)",[profile.actor,id,{site,name:data.name}]);await db.query('COMMIT');}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}return {id};}
  const id=params.get('id');if(id){const row=(await pool.query("SELECT data FROM hr_records WHERE kind='holidayDocuments' AND id::text=$1 AND data->>'siteId'=$2",[id,site])).rows[0];if(!row)fail('Document not found',404);return row.data;}
  return (await pool.query("SELECT id,name,updated_at,data->>'mime' AS mime,data->>'size' AS size FROM hr_records WHERE kind='holidayDocuments' AND data->>'siteId'=$1 ORDER BY updated_at DESC",[site])).rows;
