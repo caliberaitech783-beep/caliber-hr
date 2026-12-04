@@ -7,7 +7,7 @@ const key = value => text(value).toUpperCase().replace(/[^A-Z0-9]/g,'');
 
 export const UPDATE_FIELDS = Object.freeze([
   ['name','Name'],['department','Department'],['designation','Designation'],['category','Category'],
-  ['reportingTo','Reporting To'],['contact','Contact'],['email','Email'],['workingHours','Working Hours'],['aFormNo','A-Form No'],['accommodation','Camp / Non-Camp'],['messPlan','Mess Plan'],['weeklyOff','Weekly Off'],
+  ['reportingTo','Reporting To'],['contact','Contact'],['email','Email'],['workingHours','Working Hours'],['aFormNo','A-Form No'],['accommodation','Camp / Non-Camp'],['messPlan','Mess Plan'],['weeklyOff','Weekly Off'],['joiningDate','Joining Date'],
 ]);
 /* Import Salary Details (owner, 3 Dec 2026: "specific import button for specific salary details"): the Salary Details
    tab's own Excel, read back. Name is read only to check the person; only these fields are changed. */
@@ -31,6 +31,7 @@ const headings = {
   messPlan:['MESSPLAN','MESSPLANCODE','MESSPLANNAME'],
   weeklyOff:['WEEKLYOFF','WEEKOFF','WEEKLYOFFDAY','WEEKOFFDAY','WODAY','WEEKLYHOLIDAY'],
   aFormNo:['AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER'],
+  joiningDate:['JOININGDATE','DATEOFJOINING','DOJ','JOINDATE','DATEJOINING','DATEOFJOIN','JOININGDT'],
   site:['SITE','SITEOFFICE','SITENAME'],
   salaryScheme:['SALARYSCHEME','SALARYSCHEMENAME','SALARYSTRUCTURESCHEME','SALARYTYPE'],
   skill:['SKILL','SKILLS','SKILLCATEGORY','SKILLLEVEL','SKILLTYPE'],
@@ -38,12 +39,20 @@ const headings = {
   fixedSalary:['NONHPCFIXEDSALARY','FIXEDSALARY'],
 };
 
-// sheets: [{name, rows: unknown[][]}] as read from the workbook. section: '' or 'salary' (sectionFields).
+// A Joining Date cell (owner, 4 Dec 2026: joining dates are uploaded in HR Pulse; Pulse-II fetches them). Excel keeps a
+// date as a day number and shows it in the cell's own format, which may be 11/9/26. When the cell holds a day number
+// (rawRows, the sheet read unformatted) the date is taken from it, as DD-MM-YYYY, so it is never guessed.
+const dayNumberDate = value => {
+  if (typeof value!=='number'||!Number.isFinite(value)||value<18264||value>73415) return '';
+  const at = new Date(Date.UTC(1899,11,30)+Math.floor(value)*86400000);
+  return `${String(at.getUTCDate()).padStart(2,'0')}-${String(at.getUTCMonth()+1).padStart(2,'0')}-${at.getUTCFullYear()}`;
+};
+// sheets: [{name, rows: unknown[][], rawRows?: unknown[][]}] as read from the workbook. section: '' or 'salary' (sectionFields).
 export function readEmployeeMasterUpdateSheets(sheets, section = '') {
   const entries = [], problems = [], summary = [], fields = sectionFields(section);
   const wanted = new Set(['employeeId','site',...fields.map(([field])=>field)]);
   for (const sheet of Array.isArray(sheets) ? sheets : []) {
-    const name = text(sheet?.name), rows = Array.isArray(sheet?.rows) ? sheet.rows : [];
+    const name = text(sheet?.name), rows = Array.isArray(sheet?.rows) ? sheet.rows : [], rawRows = Array.isArray(sheet?.rawRows) ? sheet.rawRows : [];
     const headingRow = rows.slice(0,10).findIndex(row=>Array.isArray(row)&&row.some(cell=>headings.employeeId.includes(key(cell))));
     if (headingRow<0) { summary.push({sheet:name,rows:Math.max(rows.length-1,0),read:0,used:[],ignored:[],note:'No Employee ID heading was found on this sheet. It was left out.'}); continue; }
     const head = rows[headingRow];
@@ -62,7 +71,9 @@ export function readEmployeeMasterUpdateSheets(sheets, section = '') {
       count++;
       const row = headingRow+index+2, employeeId = text(cells[columns.employeeId]).toUpperCase().replace(/[\s-]+/g,''), person = text(cells[columns.name]);
       if (!/^(?:CMPL|CMLL)?\d{1,9}$/.test(employeeId)||!Number(employeeId.replace(/\D/g,''))) { problems.push({sheet:name,row,employeeId,name:person,reason:employeeId?'Employee ID not understood':'No Employee ID on this row'}); return; }
-      const values = Object.fromEntries(fields.filter(([field])=>columns[field]!==undefined).map(([field])=>[field,text(cells[columns[field]])]));
+      const rawCells = rawRows[headingRow+1+index];
+      const values = Object.fromEntries(fields.filter(([field])=>columns[field]!==undefined).map(([field])=>[field,
+        (field==='joiningDate'&&Array.isArray(rawCells)&&dayNumberDate(rawCells[columns[field]]))||text(cells[columns[field]])]));
       entries.push({sheet:name,row,employeeId,site:columns.site===undefined?'':text(cells[columns.site]),values});
       read++;
     });

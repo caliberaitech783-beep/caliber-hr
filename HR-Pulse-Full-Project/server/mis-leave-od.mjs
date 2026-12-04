@@ -25,6 +25,7 @@ import {isCompOff,gatePassTimes,readPolicy} from './attendance-register.mjs';
 import {GATE_PASS_HOURS_PER_DAY} from './attendance-policy.mjs';
 import {vtcSql} from './vtc-duty.mjs';
 import {cutsPay} from './gate-pass.mjs';
+import {registerJoiningDate,JOINING_DATE_KEYS} from './employee-master-register.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>String(value??'').trim();
@@ -96,9 +97,13 @@ const compOffRows=async(pool,from,to)=>{try{return (await pool.query(COMP_OFF_SQ
 // Joining dates (owner, 4 Dec 2026, to Pulse-II: "IF A PERSON JOINS ON 9TH NOV THEN ALSO THE SYSTEM IS CONSIDERING PH, WHICH
 // IT SHOULD NOT, SINCE HIS FIRST DAY OF WORKING IS 9TH NOT 8TH. PLZ MAKE A HARD RULE FOR THIS"): every joined employee whose
 // Joining Date is after the first date asked, by employee number, with the employee's site, in `joinings`. Pulse-II's
-// Final Attendance Roster does not pay a public holiday before the person's first working day. Only joined employees
-// (the joining form's Joining Date) are read: an Employee Master line imported from a site's workbook holds its joining
-// date as the workbook's free text.
+// Final Attendance Roster does not pay a public holiday before the person's first working day.
+// Owner, later the same day: "since the employee master is in HR, we will upload there and then MIS will autofetch it
+// from HR". So the joining date of every Employee Master line is sent too (REGISTER_JOININGS_SQL): the date Employee
+// Master shows (an Edit, else the Excel update's Joining Date, else the workbooks' DATE OF JOINING / DOJ), when it is one
+// date read without guessing (registerJoiningDate). The joining form's date wins for a number that has both. A line whose
+// date is on or before the first date asked goes in `joinedEarlier` (numbers only), so Pulse-II knows HR holds an earlier
+// date and does not fall back to its own older ERP copy. The lines are read at most once in REGISTER_JOININGS_MS.
 const JOININGS_SQL=`SELECT e.code AS employee_code,hr_employee_number(e.code) AS number,left(j.day,10) AS joining_date,coalesce(s.name,'') AS site
  FROM hr_records e
  CROSS JOIN LATERAL (SELECT coalesce(nullif(e.data->>'joiningDate',''),nullif(e.data->'officeData'->>'Joining Date *',''),e.data->'officeData'->>'Joining Date','') AS day) j
@@ -106,11 +111,37 @@ const JOININGS_SQL=`SELECT e.code AS employee_code,hr_employee_number(e.code) AS
  WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE') AND j.day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND left(j.day,10)>$1
  ORDER BY 3,2`;
 
+export const REGISTER_JOININGS_MS=5*60*1000;
+const REGISTER_JOININGS_SQL=`SELECT m.data->>'employeeId' AS employee_code,hr_employee_number(m.data->>'employeeId') AS number,coalesce(s.name,m.site_name,'') AS site,
+  coalesce(m.data->>'joiningDate','') AS uploaded,coalesce(m.data->'officeData'->>'Joining Date *','') AS office,m.data->'sourceOverrides' AS overrides,
+  (SELECT jsonb_agg(DISTINCT f->>1) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.data->'sources')='array' THEN m.data->'sources' ELSE '[]'::jsonb END) src
+    CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(src->'fields')='array' THEN src->'fields' ELSE '[]'::jsonb END) f
+    WHERE upper(regexp_replace(coalesce(f->>0,''),'[^A-Za-z0-9]','','g'))=ANY($1::text[]) AND btrim(coalesce(f->>1,''))<>'') AS written
+ FROM hr_employee_master_register m LEFT JOIN hr_records s ON s.id=m.site_id AND s.kind='sites'
+ WHERE hr_employee_register_visible(m.site_code,m.name,m.data)`;
+/** Employee Master lines as joining dates: {list:[{employeeCode,number,date,site}], unclear}. One date per number; a number
+    on two lines with two different dates is left out (unclear). */
+export function registerJoinings(rows=[]){
+ const byNumber=new Map();let unclear=0;
+ for(const row of rows){
+  const number=text(row.number);if(!number)continue;
+  const {date,unclear:odd}=registerJoiningDate({uploaded:row.uploaded,office:row.office,overrides:row.overrides,written:row.written});
+  if(odd)unclear++;
+  if(!date)continue;
+  const held=byNumber.get(number);
+  if(held&&held.date!==date){held.clash=true;continue;}
+  if(!held)byNumber.set(number,{employeeCode:text(row.employee_code),number,date,site:text(row.site)});
+ }
+ const list=[];
+ for(const line of byNumber.values()){if(line.clash){unclear++;continue;}list.push(line);}
+ return {list,unclear};
+}
+
 const paidOf=value=>{const key=text(value).toLowerCase();return key==='yes'?'Yes':key==='no'?'No':'';};
 
 /** The feed from the rows of the queries: lines with a number and valid dates; the others counted in leftOut. */
-export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[],joiningRows=[]){
- const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0,joinings:0},leaves=[],pendingLeaves=[],ods=[],vtc=[],gatePasses=[],joinings=[];
+export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[],joiningRows=[],register={list:[],unclear:0},from=''){
+ const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0,joinings:0},leaves=[],pendingLeaves=[],ods=[],vtc=[],gatePasses=[],joinings=[],joinedEarlier=[];
  const usable=row=>Boolean(text(row.number))&&validDay(row.from_date)&&validDay(row.to_date)&&text(row.to_date)>=text(row.from_date);
  for(const row of leaveRows){
   if(!usable(row)){leftOut.leaves++;continue;}
@@ -144,17 +175,33 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[],jo
   if(!text(row.number)||!validDay(row.joining_date)){leftOut.joinings++;continue;}
   joinings.push({employeeCode:text(row.employee_code),number:text(row.number),date:text(row.joining_date),site:text(row.site)});
  }
- return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,joinings,leftOut};
+ // Employee Master lines: after the first date asked in joinings, on or before it in joinedEarlier. The joining form wins.
+ const formNumbers=new Set(joinings.map(j=>j.number));
+ leftOut.joinings+=register.unclear||0;
+ for(const line of register.list||[]){
+  if(formNumbers.has(line.number))continue;
+  if(!from||line.date>from)joinings.push({...line,source:'Employee Master'});else joinedEarlier.push(line.number);
+ }
+ joinings.sort((a,b)=>a.date.localeCompare(b.date)||a.number.localeCompare(b.number,undefined,{numeric:true}));
+ return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,joinings,joinedEarlier,leftOut};
 }
 
-export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
+export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY,now=()=>Date.now()}={}){
+ let kept=null;
+ // Employee Master's joining dates, read at most once in REGISTER_JOININGS_MS: every line's workbook columns are searched.
+ const registerLines=async()=>{
+  if(kept&&now()-kept.at<REGISTER_JOININGS_MS)return kept.value;
+  const value=registerJoinings((await pool.query(REGISTER_JOININGS_SQL,[JOINING_DATE_KEYS])).rows);
+  kept={at:now(),value};return value;
+ };
  return {
   async misLeaveOd(key,query){
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query);
    const [leaves,ods,gates,holidays,{policy},compOffs,joined]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to),pool.query(JOININGS_SQL,[from])]);
-   return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows,joined.rows),
+   const register=await registerLines();
+   return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows,joined.rows,register,from),
     gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
   },
  };
