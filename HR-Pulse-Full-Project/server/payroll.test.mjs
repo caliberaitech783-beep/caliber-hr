@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {bulkFinalize,bulkOne,BULK_PAGE} from './payroll.mjs';
 import {zipFiles,crc32} from './zip.mjs';
-import {attendanceDays,calculatePayroll,messForMonth,trainingForMonth,readPaidTraining,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate,OT_PAID,setOtPaid} from './payroll.mjs';
+import {attendanceDays,nonHpcPhRule,calculatePayroll,messForMonth,trainingForMonth,readPaidTraining,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate,OT_PAID,setOtPaid} from './payroll.mjs';
 
 const KEY='k'.repeat(40);
 const issued={ref:'PSL/2026-11/CMLL00000',verifyCode:'7KQ2M9XD4P',month:'2026-11',paidDays:28,days:30,gross:24100,withheld:1880,net:22220,issuedAt:'2026-11-29T05:12:00Z',
@@ -373,4 +373,33 @@ test('SITE_STAFF: a public holiday is counted on the payslip and never paid (own
   const non=attendanceDays('2026-12',rows),site=attendanceDays('2026-12',rows,{phPaid:false});
   assert.deepEqual([non.paidDays,non.counts.ph,non.phPaid],[3,1,undefined],'Non-HPC and the rest: PH is a paid day');
   assert.deepEqual([site.paidDays,site.counts.ph,site.phPaid],[2,1,false],'SITE_STAFF: PH counted, not paid');
+});
+
+test('Non-HPC: Pulse-II PH rule — worked paid twice, paid when present beside it, not paid when absent both sides (owner, 4 Dec 2026)',async()=>{
+  const rows=[
+    {day:'2026-11-30',status:'P'},                                   // month before: present
+    {day:'2026-12-01',status:'PH'},                                  // looks back to 30 Nov → paid
+    {day:'2026-12-02',status:'A'},
+    {day:'2026-12-03',status:'PH'},{day:'2026-12-04',status:'WO'},   // A before; after passes WO and PH to A → not paid
+    {day:'2026-12-05',status:'PH'},{day:'2026-12-06',status:'A'},
+    {day:'2026-12-07',status:'P',holiday:true},                      // PH worked → 2
+    {day:'2026-12-08',status:'A'},{day:'2026-12-09',status:'PH'},{day:'2026-12-10',status:'PL'}, // paid leave after → paid
+    {day:'2026-12-11',status:'P',holiday:false}];
+  const a=attendanceDays('2026-12',rows,{phRule:true});
+  assert.deepEqual(a.phRule,{worked:1,paid:2,notPaid:2});
+  assert.deepEqual(a.days.filter(d=>d.ph).map(d=>[d.date.slice(8),d.ph]),[['01','paid'],['03','notPaid'],['05','notPaid'],['07','worked'],['09','paid']]);
+  assert.equal(a.days[0].phBy,'2026-11-30');
+  assert.equal(a.days.length,31,'the month before is read, not listed');
+  assert.equal(a.paidDays,1+1+2+1+1+1,'PH 1 + WO + worked PH 2 + PH 9 + PL + P');
+  const plain=attendanceDays('2026-12',rows);
+  assert.equal(plain.phRule,undefined,'other schemes: every PH paid once');
+  assert.equal(plain.paidDays,4+1+1+1+1,'4 PH + WO + P + PL + P');
+  assert.equal(attendanceDays('2026-12',rows,{phRule:true,phPaid:false}).phRule,undefined,'SITE_STAFF wins: no PH paid');
+  assert.deepEqual(attendanceDays('2026-12',[{day:'2026-12-31',status:'PH'}],{phRule:true}).phRule,{worked:0,paid:0,notPaid:1},'nothing locked beside it: not paid');
+  assert.equal(nonHpcPhRule('NON'),true);assert.equal(nonHpcPhRule('NON-HPC'),true);
+  assert.equal(nonHpcPhRule('SITE_STAFF'),false);assert.equal(nonHpcPhRule('HPC'),false);assert.equal(nonHpcPhRule('STD'),false);
+  const asked=[];
+  const db={query:async(sql,params)=>{asked.push({sql,params});return {rows};}};
+  assert.deepEqual((await readAttendance(db,'CMPL812','2026-12',{phRule:true})).phRule,{worked:1,paid:2,notPaid:2});
+  assert.match(asked[0].sql,/\$2::date-10/);assert.match(asked[0].sql,/kind='holidays'/);
 });

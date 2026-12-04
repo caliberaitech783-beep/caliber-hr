@@ -231,7 +231,8 @@ async function downloadLockedPdf(grant:string,path:string,setError:(s:string)=>v
 function AttendanceHint({attendance,days}:{attendance:Attendance|null;days:number}){
   if(!attendance) return <p>No Final Report attendance for this employee number in this month.</p>;
   return <p role="note">Final Report: {attendance.paidDays} paid days from {attendance.locked} of {days} locked days
-    {attendance.counts.notLocked?' ('+attendance.counts.notLocked+' not locked yet)':''}. Payroll pays the paid days entered here.</p>;
+    {attendance.counts.notLocked?' ('+attendance.counts.notLocked+' not locked yet)':''}. Payroll pays the paid days entered here.
+    {attendance.phRule&&<> Non-HPC public holiday rule: {attendance.phRule.worked} PH worked (paid twice), {attendance.phRule.paid} PH paid (present the day before or after), {attendance.phRule.notPaid} PH not paid (not present on either side).</>}</p>;
 }
 
 function StatutoryEstimate({summary,structure,month,onEstimate}:{summary:Summary;structure:Structure;month:string;onEstimate:(amounts:Amounts)=>void}){

@@ -16,6 +16,13 @@ Owner, 4 December 2026: "create a new salary scheme as (SITE_STAFF), which will 
 - Pulse-II: the salary-details feed sends such a person with scheme `FIX`, `salaryScheme: 'SITE_STAFF'` and `phPaid: false` (joining record, else the Employee Master lines; SITE_STAFF and NON-HPC on two lines of one number is a conflict and sends no pay). Pulse-II's Salary Processing (caliber-mis `salaryLine` `phPaid`) then takes the roster's PH-P days out of the payable days and pays no PH ex-gratia; the line's scheme shows "Site Staff (Non-HPC, no PH)".
 - `src/siteStaffSalary.test.ts`, `server/payroll.test.mjs`, `server/mis-salary-details.test.mjs`, `server/employee-master-update.test.mjs` and caliber-mis `test/salary.test.mjs` check it.
 
+# Non-HPC: Pulse-II's public holiday rule in HR Pulse payroll
+
+Owner, 4 December 2026: "I need the PH should be applied for non-hpc category". Asked where, he chose HR Pulse Payroll Processing with Pulse-II's rule (caliber-mis `creditHolidays`; Pulse-II already applies it to every FIX line).
+
+- A joined employee whose Salary Type is NON (Non-HPC, not SITE_STAFF) gets the Final Report's paid days with `attendanceDays(month, rows, {phRule:true})` (`nonHpcPhRule`, `attendanceOptions` in `server/payroll.mjs`): a PH worked (P, P* or HD on a Holiday Master day of the Final Report line's site) is 2 paid days; a PH not worked is paid only when the nearest day before or after (passing over PH and WO; the 10 days before the month are read) is P, P*, HD, HC, C, CO, PL, OD or a PH worked; else not paid. A day not locked is not present.
+- HPC, Standard and every other scheme keep a PH paid once; SITE_STAFF keeps no PH paid. The Days tab names the PH worked / paid / not paid; the slip stores `attendance.phRule`. `server/payroll.test.mjs` checks it.
+
 # Imported leave and OD recognize the complete Employee Master
 
 Owner, 3 December 2026: approved OD in attendance also follows the normalized Employee ID. An OD raised against an imported Employee Master line and biometric attendance linked to the joined employee are one person when their IDs differ only by `CMPL` / `CMLL`, leading zeroes or a number-only form. The OD query must correlate both employee lookups to the outer request (`r.data->>'employeeId'`), not the lookup table's own `data`; legacy requests that stored the Employee ID itself instead of a record UUID are normalized directly. The exact record ID wins; a normalized number shared by multiple attendance employees is left unmatched rather than guessed. `server/attendance-register.test.mjs` covers this for the Final Report and future cases.

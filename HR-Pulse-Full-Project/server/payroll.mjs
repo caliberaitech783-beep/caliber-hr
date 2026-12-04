@@ -140,29 +140,82 @@ const employeeNumber=code=>{
  * A day not locked yet has code ''. rows: [{day:'YYYY-MM-DD',status}], the first row of a day counts.
  */
 // phPaid false: the SITE_STAFF salary scheme (owner, 4 Dec 2026, "PH not paid at all"): a public holiday (PH) is counted, never paid.
-export function attendanceDays(month,rows,{phPaid=true}={}){
+// phRule true: the Non-HPC salary scheme (Salary Type NON; owner, 4 Dec 2026: "I need the PH should be applied for non-hpc
+// category"; asked, he chose Pulse-II's rule, caliber-mis shared/final-roster.mjs creditHolidays):
+//   worked on the PH (P, P* or HD on a day of the Holiday Master, row.holiday) → the day worked and the PH: 2 paid days;
+//   PH not worked, present on the day before OR the day after → the PH is paid (1 day);
+//   PH not worked and not present on either side → not paid.
+// Holidays and weekly offs next to it are passed over to the nearest other day; a PH at the start of the month looks into
+// the month before (rows before the month, readAttendance reads 10 days back). Present for this rule: P, P*, HD, HC, C,
+// CO, PL, OD and a PH worked; A, MP, L, VTC and a day not locked are not. Every other scheme keeps a PH paid once.
+const AROUND_PRESENT=new Set(['P','P*','HD','HC','C','CO','PL','OD']);
+const WORKED=new Set(['P','P*','HD']);
+export function attendanceDays(month,rows,{phPaid=true,phRule=false}={}){
   const [year,m]=month.split('-').map(Number), count=new Date(Date.UTC(year,m,0)).getUTCDate();
+  const first=month+'-01';
   const byDay=new Map();
-  for(const r of rows) if(!byDay.has(r.day)) byDay.set(r.day,String(r.status||''));
-  const days=Array.from({length:count},(_,i)=>{const date=month+'-'+String(i+1).padStart(2,'0');return {date,code:byDay.get(date)||''};});
+  for(const r of rows) if(!byDay.has(r.day)) byDay.set(r.day,{code:String(r.status||''),holiday:r.holiday===true});
+  const days=Array.from({length:count},(_,i)=>{const date=month+'-'+String(i+1).padStart(2,'0');return {date,code:byDay.get(date)?.code||''};});
   const counts={present:0,half:0,leave:0,unpaidLeave:0,od:0,vtc:0,ph:0,wo:0,absent:0,check:0,notLocked:0};
-  let paidDays=0;
-  for(const d of days){
-    if(!d.code){counts.notLocked++;continue;}
-    counts[GROUP[d.code]||'check']++;
-    paidDays+=d.code==='PH'&&!phPaid?0:PAID[d.code]||0;
+  const rule=phRule&&phPaid?{worked:0,paid:0,notPaid:0}:null;
+  // The days to look at around a PH: the month before (as read), then the month; a date missing from the read is not locked.
+  const before=[];
+  if(rule){
+    const earliest=[...byDay.keys()].filter(day=>day<first).sort()[0];
+    for(let at=earliest?new Date(earliest+'T00:00:00Z'):null;at&&at.toISOString().slice(0,10)<first;at.setUTCDate(at.getUTCDate()+1)){
+      const date=at.toISOString().slice(0,10);before.push({date,code:byDay.get(date)?.code||''});
+    }
   }
-  return {days,counts,paidDays,locked:count-counts.notLocked,...(phPaid?{}:{phPaid:false})};
+  const line=[...before,...days];
+  const workedPh=d=>WORKED.has(d.code)&&byDay.get(d.date)?.holiday===true;
+  const present=d=>AROUND_PRESENT.has(d.code)||workedPh(d);
+  // The nearest day on that side that is not a PH not worked or a weekly off; a day not locked is not present.
+  const neighbour=(index,step)=>{
+    for(let i=index+step;i>=0&&i<line.length;i+=step){
+      const d=line[i];
+      if(d.code==='PH'||d.code==='WO') continue;
+      return d;
+    }
+    return null;
+  };
+  let paidDays=0;
+  days.forEach((d,i)=>{
+    if(!d.code){counts.notLocked++;return;}
+    counts[GROUP[d.code]||'check']++;
+    if(rule&&workedPh(d)){rule.worked++;d.ph='worked';paidDays+=2;return;}
+    if(rule&&d.code==='PH'){
+      const at=before.length+i,side=[neighbour(at,-1),neighbour(at,1)].find(n=>n&&present(n));
+      if(side){rule.paid++;d.ph='paid';d.phBy=side.date;paidDays+=1;}else{rule.notPaid++;d.ph='notPaid';}
+      return;
+    }
+    paidDays+=d.code==='PH'&&!phPaid?0:PAID[d.code]||0;
+  });
+  return {days,counts,paidDays,locked:count-counts.notLocked,...(phPaid?{}:{phPaid:false}),...(rule?{phRule:rule}:{})};
 }
 export async function readAttendance(db,code,month,options={}){
   const number=employeeNumber(code);
   if(!number) return null;
   const [year,m]=month.split('-').map(Number);
   const last=month+'-'+String(new Date(Date.UTC(year,m,0)).getUTCDate()).padStart(2,'0');
-  const rows=(await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,status FROM hr_dat_final
-    WHERE day BETWEEN $2::date AND $3::date AND hr_employee_number(employee_code)=$1 ORDER BY day,site_id`,[number,month+'-01',last])).rows;
+  if(!options.phRule){
+    const rows=(await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,status FROM hr_dat_final
+      WHERE day BETWEEN $2::date AND $3::date AND hr_employee_number(employee_code)=$1 ORDER BY day,site_id`,[number,month+'-01',last])).rows;
+    return attendanceDays(month,rows,options);
+  }
+  // Non-HPC PH rule: 10 days before the month too (a PH at its start looks back), and whether the day is a public
+  // holiday of the Final Report line's site in the Holiday Master (site id, code or name; a blank site is every site),
+  // so a PH worked (locked as P) is known.
+  const rows=(await db.query(`SELECT to_char(f.day,'YYYY-MM-DD') AS day,f.status,
+      EXISTS(SELECT 1 FROM hr_records h WHERE h.kind='holidays' AND h.status IN ('ACTIVE','APPROVED') AND h.data->>'date'=to_char(f.day,'YYYY-MM-DD')
+        AND coalesce(h.data->>'siteId','') IN ('',f.site_id::text,coalesce(s.code,''),coalesce(s.name,''))) AS holiday
+    FROM hr_dat_final f LEFT JOIN hr_records s ON s.kind='sites' AND s.id=f.site_id
+    WHERE f.day BETWEEN $2::date-10 AND $3::date AND hr_employee_number(f.employee_code)=$1 ORDER BY f.day,f.site_id`,[number,month+'-01',last])).rows;
   return attendanceDays(month,rows,options);
 }
+/** Salary Type NON (Non-HPC), not SITE_STAFF: the PH rule of attendanceDays applies. */
+const NON_HPC=new Set(['NON','NONHPC']);
+export const nonHpcPhRule=type=>NON_HPC.has(String(type??'').toUpperCase().replace(/[^A-Z]/g,''));
+const attendanceOptions=office=>({phPaid:!isSiteStaffScheme(office?.['Salary Type']),phRule:nonHpcPhRule(office?.['Salary Type'])});
 
 /** PAN ABCPX1234K → ABCPX****K; an account number keeps its last four digits. The full values never leave the server. */
 export const maskPan=value=>{const v=String(value??'').trim().toUpperCase();return /^[A-Z]{5}\d{4}[A-Z]$/.test(v)?v.slice(0,5)+'****'+v.slice(9):v?'Not valid':'';};
@@ -436,7 +489,7 @@ export async function payroll(db,profile,method,params,input) {
   }
   if(method==='GET'){
     // A finalized slip keeps the attendance it was issued with; the live read is only for the preview and the paid days hint.
-    const attendance=period?.slip?null:await readAttendance(db,employee.code,month,{phPaid:!isSiteStaffScheme(employee.office?.['Salary Type'])});
+    const attendance=period?.slip?null:await readAttendance(db,employee.code,month,attendanceOptions(employee.office));
     const {office,joining_date,site_id,...shown}=employee;
     return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   }
@@ -466,7 +519,7 @@ export async function payroll(db,profile,method,params,input) {
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
         month,structureMonth:structure?.month??null,rates:heads?Object.fromEntries(heads.lines.filter(l=>l.type!=='Reference').map(l=>[headKey(l.code),l.value])):{...structure.amounts},...(OT_PAID?{hours:inputs.hours??0}:{}),
         ...(heads?{salaryHeads:heads}:{}),
-        attendance:await readAttendance(db,employee.code,month,{phPaid:!isSiteStaffScheme(employee.office?.['Salary Type'])}),...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
+        attendance:await readAttendance(db,employee.code,month,attendanceOptions(employee.office)),...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
         statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
         ref:slipRef(month,employee.code),verifyCode:verificationCode()};
       const signature=signSlip(slip);
