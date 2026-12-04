@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createEmployeeMasterRegister,reportBankDetails} from './employee-master-register.mjs';
+import {displaySalaryClassification} from './salary-classification.mjs';
 // "One employee number, one person" is checked with the register: this file is on the list the deploy runs.
 import './employee-number.test.mjs';
 import './employee-master-remove.test.mjs';
@@ -10,6 +11,10 @@ import {applyMajriNonHpcSalaryMigration,MAJRI_NON_HPC_EMPLOYEE_NUMBERS,MAJRI_NON
 
 const menus = ['Master Configuration','Employee Master'];
 const admin = {actor:'hr-test',permissions:{hrDesktopAccess:menus}};
+
+test('Employee Master displays old SITE_STAFF spellings as Site Staff',()=>{
+  for(const value of ['SITE_STAFF','Site_Staff','Site Staff']) assert.equal(displaySalaryClassification(value,'C').salaryScheme,'Site Staff');
+});
 const employee = {
   key:'a'.repeat(64),siteCode:'WCL-SASTI',name:'Test Employee',employeeId:'E123',
   department:'',designation:'',category:'',reportingTo:'',contact:'',email:'',status:'',

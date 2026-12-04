@@ -21,7 +21,7 @@ export function displaySalaryClassification(scheme, skill, category) {
   const code = savedSkill ? skillCode(savedSkill) : categoryCode;
   const schemeCode = salarySchemeCode(scheme);
   return {
-    salaryScheme:isSiteStaffScheme(scheme) ? SITE_STAFF : schemeCode === 'FIX' ? 'NON-HPC' : schemeCode === 'HPC' ? 'HPC' : text(scheme) || (categoryCode ? 'HPC' : ''),
+    salaryScheme:isSiteStaffScheme(scheme) ? 'Site Staff' : schemeCode === 'FIX' ? 'NON-HPC' : schemeCode === 'HPC' ? 'HPC' : text(scheme) || (categoryCode ? 'HPC' : ''),
     skill:skillLabels[code] || savedSkill,
   };
 }
