@@ -3,14 +3,17 @@
 // (CMPL123 = CMLL123 = 123). An existing line takes the file's work details; a blank or unreadable cell never
 // overwrites what is there ("24" in an email column is not an email). Status, skill, salary, site and every other
 // column are never changed here: a site move is an Employee Transfer, a person who left is set LEFT on Edit.
+// Joining Date (owner, 4 Dec 2026: "since the employee master is in HR, we will upload there and then MIS will autofetch
+// it from HR"): a date read without guessing, not after today, saved as DD-MM-YYYY in data.joiningDate. It replaces an
+// earlier Edit of the joining date, and Pulse-II's leave-od feed sends it (mis-leave-od.mjs).
 // Preview writes nothing; apply re-reads everything under a table lock and writes in one transaction, one audit line per
 // changed line (before and after). The change-feed triggers send every line to Pulse-II as an Edit does.
 import {randomUUID,createHash} from 'node:crypto';
 import {employeeNumber,samePerson,heldNumbers,typedIdProblem} from './employee-number.mjs';
 import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} from './working-hours.mjs';
-import {isEmployeeEntry,reportBankDetails,employeeSourceFields} from './employee-master-register.mjs';
+import {isEmployeeEntry,reportBankDetails,employeeSourceFields,joiningDateText,joiningDateIso,JOINING_DATE_KEY,JOINING_DATE_KEYS} from './employee-master-register.mjs';
 import {UPDATE_FIELDS,SALARY_UPDATE_FIELDS,sectionFields} from './employee-master-update-sheet.mjs';
-import {salaryAmount,salarySchemeCode,skillCode} from './salary-classification.mjs';
+import {salaryAmount,salarySchemeCode,skillCode,isSiteStaffScheme,SITE_STAFF} from './salary-classification.mjs';
 import {hrSiteCode,SITE_NAMES} from './mis-site-move.mjs';
 import {accommodationValue,messPlanValue} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
@@ -28,6 +31,7 @@ const squash = value => text(value).replace(/\s+/g,' ');
 const same = (a,b) => squash(a).toUpperCase()===squash(b).toUpperCase();
 const mobile = value => { let digits=text(value).replace(/\D/g,''); if (digits.length===12&&digits.startsWith('91')) digits=digits.slice(2); if (digits.length===11&&digits.startsWith('0')) digits=digits.slice(1); return /^[6-9]\d{9}$/.test(digits)?digits:''; };
 const isEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const todayIst = () => new Date(Date.now()+330*60000).toISOString().slice(0,10);
 
 function parseRows(rows, section = '') {
   const known = new Set(sectionFields(section).map(([field])=>field));
@@ -57,16 +61,23 @@ export function lineChanges(current, values, allowed, messMaster = null) {
     else if (field==='accommodation') { next = accommodationValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not Camp (Non-local) or Non-Camp (Local)`); continue; } }
     else if (field==='messPlan') { next = messPlanValue(value,messMaster); if (!next) { ignored.push(`${labels[field]} "${value}" is not a plan of the Mess Master`); continue; } }
     else if (field==='weeklyOff') { next = weeklyOffValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a day of the week`); continue; } }
+    else if (field==='joiningDate') {
+      const iso = joiningDateIso(value);
+      if (!iso) { ignored.push(`${labels[field]} "${value}" is not a date read without guessing (write it DD-MM-YYYY, such as 09-11-2026)`); continue; }
+      if (iso > todayIst()) { ignored.push(`${labels[field]} "${value}" is after today`); continue; }
+      next = joiningDateText(value);
+    }
     // Import Salary Details (owner, 3 Dec 2026). Saved as Edit saves them; compared with what Employee Master shows.
-    else if (field==='salaryScheme') { const code = salarySchemeCode(value); if (!code) { ignored.push(`${labels[field]} "${value}" is not HPC or NON-HPC`); continue; } next = code==='FIX'?'NON-HPC':'HPC'; }
+    else if (field==='salaryScheme') { const code = salarySchemeCode(value); if (!code) { ignored.push(`${labels[field]} "${value}" is not HPC, NON-HPC or SITE_STAFF`); continue; } next = isSiteStaffScheme(value)?SITE_STAFF:code==='FIX'?'NON-HPC':'HPC'; }
     else if (field==='skill') { next = skillCode(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a skill category A, B, C or D`); continue; } }
     else if (field==='monthlyGrossSalary'||field==='fixedSalary') { const amount = salaryAmount(value); if (!amount) { ignored.push(`${labels[field]} "${value}" is not an amount in rupees`); continue; } next = String(amount); }
     const was = field==='accommodation' ? text(accommodationValue(current[field])) : text(current[field]);
     const unchanged = field==='workingHours' ? workingHoursNumber(was)===workingHoursNumber(next)
       : field==='contact' ? (mobile(was)||was)===next
-      : field==='salaryScheme' ? salarySchemeCode(was)===salarySchemeCode(next)
+      : field==='salaryScheme' ? salarySchemeCode(was)===salarySchemeCode(next)&&isSiteStaffScheme(was)===isSiteStaffScheme(next)
       : field==='skill' ? skillCode(was)===next
       : field==='monthlyGrossSalary'||field==='fixedSalary' ? Math.round(salaryAmount(was))===Math.round(Number(next))
+      : field==='joiningDate' ? joiningDateText(was)===next
       : same(was,next);
     if (!unchanged) changes.push({field,label:labels[field],from:was,to:next});
   }
@@ -142,7 +153,8 @@ export function createEmployeeMasterUpdate(pool) {
           if (sheetSite && target.site_code!==sheetSite) { held.otherSite.push(line(row,`The sheet says ${row.site}; Employee Master has ${siteName(target.site_code)}.`)); continue; }
           if (row.values.name && !samePerson(target.name,row.values.name)) { held.otherName.push(line(row,`Employee Master: ${target.name}`)); continue; }
           const current = {...target.data,name:target.name,aFormNo:reportBankDetails({...target.data,sources:target.sources}).aFormNo,
-            ...(salary?employeeSourceFields({...target.data,sources:target.sources}):{})};
+            ...(salary?employeeSourceFields({...target.data,sources:target.sources}):{}),
+            ...(row.values.joiningDate?{joiningDate:employeeSourceFields({...target.data,sources:target.sources}).sourceValues[JOINING_DATE_KEY]||''}:{})};
           // A salary file's Name only checks the person (above); it is never written.
           const {name:_name,...salaryValues} = row.values;
           const {changes,ignored:notes} = lineChanges(current,salary?salaryValues:row.values,allowed,messMaster);
@@ -164,6 +176,9 @@ export function createEmployeeMasterUpdate(pool) {
             const batch = JSON.stringify(patches.slice(offset,offset+500));
             await db.query(`UPDATE hr_employee_master_register r SET data=r.data||e.patch,name=COALESCE(e.patch->>'name',r.name),version=r.version+1
               FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,patch jsonb) WHERE r.id=e.id`,[batch]);
+            // The file's Joining Date replaces an Edit of the joining date saved earlier (sourceOverrides), which would otherwise still show.
+            if (patches.slice(offset,offset+500).some(item=>item.patch.joiningDate)) await db.query(`UPDATE hr_employee_master_register r SET data=jsonb_set(r.data,'{sourceOverrides}',(r.data->'sourceOverrides')-$2::text[])
+              FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,patch jsonb) WHERE r.id=e.id AND e.patch ? 'joiningDate' AND jsonb_typeof(r.data->'sourceOverrides')='object'`,[batch,JOINING_DATE_KEYS]);
             await db.query(`INSERT INTO hr_audit (actor,action,kind,record_id,detail) SELECT $2,'UPDATE','employeeMasterRegister',e.id,e.detail
               FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,detail jsonb)`,[batch,profile.actor]);
           }

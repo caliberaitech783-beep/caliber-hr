@@ -81,6 +81,10 @@ export function compareDay({status, punches = 0, mark = '', edit = null}) {
 const CALENDAR = {PL: 'PL', L: 'L', CO: 'CO', C: 'C', HC: 'HC', OD: 'OD', VTC: 'VTC', H: 'PH', WO: 'WO'};
 // The final statuses that come from HR records, not from punches (Final Report › Refresh locked days).
 const HR_MARKS = new Set(Object.values(CALENDAR));
+// Working hours missing (HM) counts as P on dates up to and including this day (owner, 4 Dec 2026).
+export const HM_PRESENT_UNTIL = '2026-11-30';
+// What a single-punch day of 1–30 Nov 2026 says in Rectification and the Final Report (owner's hard rule, 5 Dec 2026).
+export const SINGLE_PUNCH_REMARK = 'Single punch counted present (hard rule for 1–30 Nov 2026)';
 // A half day worked on a half day C-off is a full day present.
 export const finalCode = (code, calendar) => calendar === 'HC' && code === 'HD' ? 'P' : ['P', 'P*', 'HD'].includes(code) ? code : CALENDAR[calendar] || code;
 
@@ -107,6 +111,45 @@ export function finalTotals(codes) {
   return t;
 }
 
+/** Do not silently turn a raw DAT punch into A because its machine/site or Employee Master link failed.
+ * The manual sheet supplies the employee identity; this check is deliberately limited to WCL employee-number
+ * machines. NCL A-Form numbers are site-local and cannot safely be searched across other sites. */
+export async function punchLinkConflicts(db, site, from, to, manual, people) {
+  if (/^(?:jayant|dudhichua)\b/i.test(String(site?.name || '').trim())) return [];
+  const wanted = new Map();
+  for (const source of manual || []) {
+    const row = {empId: source.emp_id ?? source.empId, name: source.name || '', day: source.day};
+    const number = employeeNumber(row.empId);
+    if (number) wanted.set(`${number}|${row.day}`, row);
+  }
+  if (!wanted.size) return [];
+  const numbers = [...new Set([...wanted.keys()].map(key => key.split('|')[0]))];
+  const raw = (await db.query(`SELECT hr_employee_number(p.biometric_id) AS number,
+      to_char(p.punched_at,'YYYY-MM-DD') AS day,p.biometric_id,p.device_serial,
+      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name
+    FROM hr_dat_punches p LEFT JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE hr_employee_number(p.biometric_id)=ANY($1::text[])
+      AND p.punched_at>=$2::date AND p.punched_at<$3::date+1
+    ORDER BY p.biometric_id,p.punched_at`, [numbers, from, to])).rows;
+  const final = new Map();
+  for (const person of people) {
+    const number = employeeNumber(person.code);
+    // A manual A that wins over an OUT-only day is A on purpose, not a broken punch link (owner, 4 Dec 2026).
+    if (number) for (const day of person.days || []) if (!day.manualAWins) final.set(`${number}|${day.date}`, finalReportCode(day.final));
+  }
+  const grouped = new Map();
+  for (const punch of raw) {
+    const key = `${punch.number}|${punch.day}`, sheet = wanted.get(key);
+    if (!sheet || final.get(key) !== 'A') continue;
+    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), wrongSite: false};
+    held.biometricIds.add(String(punch.biometric_id || ''));
+    held.machines.add(String(punch.machine_name || punch.device_serial || 'Unknown machine'));
+    if (!punch.machine_site_id || punch.machine_site_id !== String(site.id)) held.wrongSite = true;
+    grouped.set(key, held);
+  }
+  return [...grouped.values()].map(item => ({...item, biometricIds: [...item.biometricIds], machines: [...item.machines]}));
+}
+
 /**
  * Other Staff (register, from datRegister) against the Excel marks.
  * manual: [{empId,aForm,name,designation,day,mark}]; edits: [{biometricId,day,remark,by,at}]; locked: Set of days;
@@ -130,14 +173,32 @@ export function buildRectification({register, manual, edits, locked, master = ne
   const used = new Set(), people = [];
   const dayRow = (date, bio, line, number, edit, punched = true) => {
     const mark = line?.marks.get(date) || '', isLocked = locked.has(date), held = calendar.get(number)?.get(date) || '';
+    // Owner, 3 Dec 2026: one or several unmatched OUT punches, with no IN punch, are P at every site. Keep this
+    // evidence on the comparison row so Final Report's locked-day refresh can repair old A / MP rows without
+    // unlocking them. A normal In→Out duty and an unmatched IN are deliberately not marked outOnly.
+    const outOnly = bio.status === 'P' && bio.punches.length > 0 && bio.punches.every(p => p.kind === 'Out');
     // Biometric Exception Master: the day is Present with no punch asked, so it is never a mismatch and never edited.
     // The holiday, leave, comp off, OD or weekly off of the day still shows in the final status.
     if (bio.exception) return {date, bio: 'P', tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
       kind: 'ok', remark: 'Biometric exception: present, no punch needed', editable: false, locked: isLocked, correctedBy: '', exception: true, final: CALENDAR[held] || 'P'};
     let result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
+    // Owner, 4 Dec 2026: "manual A should win". An OUT-only day is P by the all-site rule only when the manual sheet
+    // does not say A; with a manual A the day is A. manualAWins also tells the lock check this A is deliberate.
+    // Hard rule (owner, 5 Dec 2026): a single punch of 1–30 Nov 2026 is P, a full paid day (dat-rules.mjs singlePunchDay).
+    // The manual sheet does not take it away, so manual A does not win on such a day. A day corrected to P* through
+    // the OTP before this rule keeps its P* audit mark.
+    const singlePunch = bio.status === 'P' && Boolean(bio.singlePunch);
+    const manualAWins = outOnly && !singlePunch && manualKind(mark) === 'absent';
+    if (manualAWins) result = {kind: 'mismatch', remark: 'Only unmatched OUT punch in bio, manual A wins', final: 'A'};
+    if (singlePunch) result = edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'ok', remark: SINGLE_PUNCH_REMARK, final: 'P'};
+    // Owner, 4 Dec 2026: "till 30 Nov make HM to P". A punched day whose working hours are blank in Employee Master is P
+    // up to HM_PRESENT_UNTIL, with no OTP; a manual A still wins (same as the OUT-only rule). Later dates stay HM.
+    // A day already corrected to P* through the OTP keeps its P* audit mark.
+    const hmPresent = bio.status === 'HM' && date <= HM_PRESENT_UNTIL && manualKind(mark) !== 'absent' && result.kind !== 'corrected';
+    if (hmPresent) result = {kind: 'ok', remark: 'Working hours missing in Employee Master, counted present up to 30 Nov 2026', final: 'P'};
     // A change is kept by biometric ID: an Excel line with no punch in these dates has none, so it cannot be changed.
     if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
-    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
+    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch,
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
@@ -289,6 +350,10 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
     const calendar = new Map(marks.rows.map(r => [employeeNumber(r.code), new Map(r.days.filter(d => d.calendar).map(d => [d.date, d.calendar]))]));
     return {register, master, calendar, aForm: usesAForm(site.name)};
   }
+  const validationOf = async (db, site, from, to, manual, people) => {
+    const conflicts = await punchLinkConflicts(db, site, from, to, manual, people);
+    return {conflicts, safeToLock: conflicts.length === 0};
+  };
   const build = (sources, manual, edits, locks) => buildRectification({...sources, manual: manualRows(manual), edits, locked: new Set(locks.map(l => l.day))});
 
   /** Who may ask for the Directors' OTP of this site, and the open request of the site. */
@@ -332,9 +397,11 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const [manual, edits, locks] = [await readManual(pool, site, from, to), await readEdits(pool, site, from, to), await readLocks(pool, site, from, to)];
       const last = manual.reduce((a, b) => !a || new Date(b.uploaded_at) > new Date(a.uploaded_at) ? b : a, null);
       const dates = datesOf(from, to), filled = new Set(manual.map(m => m.day));
+      const sources = last ? await readSources(site, from, to, manual) : null;
+      const people = sources ? build(sources, manual, edits, locks) : [];
       return {site: site.name, from, to, dates, locks, manualMissing: dates.filter(d => !filled.has(d)),
         manual: last ? {fileName: last.file_name, uploadedBy: last.uploaded_by, uploadedAt: last.uploaded_at} : null,
-        people: last ? build(await readSources(site, from, to, manual), manual, edits, locks) : [],
+        people, validation: sources ? await validationOf(pool, site, from, to, manual, people) : {conflicts: [], safeToLock: true},
         approval: await approvalOf(pool, site, profile)};
     }
     if (route === 'dat/rectification/manual' && method === 'POST') {
@@ -493,6 +560,12 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const filled = new Set(before.map(m => m.day)), missing = datesOf(from, to).filter(d => !filled.has(d));
       if (missing.length) fail(`Upload the manual attendance of ${missing.map(dmy).slice(0, 5).join(', ')}${missing.length > 5 ? ' …' : ''} first.`, 409);
       const sources = await readSources(site, from, to, before);
+      const preview = build(sources, before, await readEdits(pool, site, from, to), await readLocks(pool, site, from, to));
+      const validation = await validationOf(pool, site, from, to, before, preview);
+      if (!validation.safeToLock) {
+        const sample = validation.conflicts.slice(0, 5).map(c => `${c.employeeId} on ${dmy(c.date)}`).join(', ');
+        fail(`Attendance cannot be locked: ${validation.conflicts.length} employee-date record${validation.conflicts.length === 1 ? '' : 's'} ${validation.conflicts.length === 1 ? 'has' : 'have'} raw DAT punches but is calculated Absent (${sample}${validation.conflicts.length > 5 ? ' …' : ''}). Correct the Employee Master or machine/site mapping, then show attendance again.`, 409);
+      }
       return tx(async db => {
         await holdSite(db, site);
         const manual = await readManual(db, site, from, to);
@@ -511,11 +584,12 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         return {locked: days, employees: people.length};
       });
     }
-    // Refresh leave / OD / holidays on locked days (owner, 3 Dec 2026: CMLL19648's approved OD of Nov-26 was locked as A
+    // Refresh leave / OD / holidays and OUT-only punches on locked days (owner, 3 Dec 2026: CMLL19648's approved OD of Nov-26 was locked as A
     // because Excel-only people were never read from the HR calendar). Only a locked A changes, and only to what the HR
-    // calendar now gives for the day (approved leave, OD, VTC, C-off, public holiday, weekly off); punches, P*
-    // corrections and every other locked status stay. The site's Office HR or an HR administrator runs it; no OTP,
-    // since it writes what "Lock attendance" itself would have kept.
+    // calendar now gives for the day (approved leave, OD, VTC, C-off, public holiday, weekly off), or to P when the raw
+    // biometric day has only OUT punches and no IN. Normal duties, unmatched IN punches, P* corrections and every other
+    // locked status stay. The site's Office HR or an HR administrator runs it; no OTP, since it writes what "Lock
+    // attendance" itself would have kept under the standing rules.
     if (route === 'dat/final/refresh' && method === 'POST') {
       const from = input?.from, to = input?.to; range(from, to);
       const site = await findSite(pool, input?.site);
@@ -535,9 +609,26 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         const changes = [];
         for (const p of people) for (const d of p.days) {
           const row = kept.get(p.key + '|' + d.date);
-          if (!locked.has(d.date) || !row || finalReportCode(row.status) !== 'A' || !HR_MARKS.has(d.final)) continue;
-          changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: d.final,
-            remark: [row.remark, `HR calendar refresh: ${d.final}`].filter(Boolean).join(' · ').slice(0, 300)});
+          if (!locked.has(d.date) || !row) continue;
+          // Manual A wins (owner, 4 Dec 2026): a locked P made by the OUT-only rule goes back to A when the manual sheet
+          // says A (approved leave / OD of the day still shows). Rows are known by the remark that rule wrote: this refresh
+          // or the one-time startup backfills in attendance-schema.sql. Those backfills read raw punches by calendar date,
+          // so an OUT that closes the night duty of the day before also got P there (CMLL20241, 11 Nov 2026, bio A):
+          // d.outOnly is not required here.
+          if (!d.singlePunch && manualKind(d.manual) === 'absent' && row.status === 'P' && /Unmatched OUT punch counted present \(was [A-Z]+\)/.test(row.remark || '')) {
+            const back = HR_MARKS.has(d.final) ? d.final : 'A';
+            changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: 'P', to: back,
+              remark: [row.remark, 'Manual A wins over unmatched OUT punch (was P)'].join(' · ').slice(-300)});
+            continue;
+          }
+          // HM up to 30 Nov is P (owner, 4 Dec 2026): a locked HM (shown as A) of such a day becomes P.
+          // A single punch of 1–30 Nov 2026 is P (owner's hard rule, 5 Dec 2026): a locked MP or A of such a day becomes P.
+          const target = (d.outOnly && !d.manualAWins) || d.hmPresent || d.singlePunch ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
+          if (finalReportCode(row.status) !== 'A' || !target) continue;
+          const reason = d.singlePunch ? SINGLE_PUNCH_REMARK : d.hmPresent ? 'Working hours missing counted present up to 30 Nov'
+            : d.outOnly && !d.manualAWins ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
+          changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: target,
+            remark: [row.remark, `${reason} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});
         }
         for (const c of changes) await db.query('UPDATE hr_dat_final SET status=$4,remark=$5 WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, c.date, c.key, c.to, c.remark]);
         const employees = [...new Map(changes.map(c => [c.key, c])).values()].map(c => ({code: c.code, name: c.name,

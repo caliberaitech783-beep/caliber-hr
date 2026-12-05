@@ -36,7 +36,7 @@ export function missingJoiningField(office = {}, {workingHours = true} = {}) {
     required.push('Skill Category');
     required.push(messPlanSites.has(office['Site / Project'])?'Mess Plan':'Accommodation Category');
   }
-  if(standard||salaryType==='NON')required.push('Monthly Gross Salary');
+  if(standard||salaryType==='NON'||salaryType==='SITE_STAFF')required.push('Monthly Gross Salary');
   return required.find(label=>!filled(office[label]));
 }
 

@@ -22,7 +22,8 @@ type Kind='ok'|'editable'|'corrected'|'none'|'mismatch';
 export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;final:string};
 export type RectPerson={key:string;biometricId:string;code:string;name:string;designation:string;department:string;inExcel:boolean;days:RectDay[]};
 type LockLine={day:string;by:string;at:string};
-export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];approval?:Approval};
+type PunchConflict={employeeId:string;name:string;date:string;biometricIds:string[];machines:string[];wrongSite:boolean};
+export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];validation?:{safeToLock:boolean;conflicts:PunchConflict[]};approval?:Approval};
 type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string};
 type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;unpaidLeave?:number;od:number;vtc?:number;ph:number;wo:number;absent:number;check:number}};
 export type FinalData={site:string;from:string;to:string;dates:string[];manualMissing:string[];locks:LockLine[];people:FinalPerson[]};
@@ -187,7 +188,8 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    <div className="rect-foot"><p><b>Attendance roster:</b> final attendance follows Bio Att, including corrections, once locked.</p>
     {lockedAll?<span className="rect-locked"><Lock/>Locked by {data.locks[0].by} · {when(data.locks[0].at)}</span>
      :<span className="rect-actions"><button type="button" className="rect-save-all" disabled={Boolean(busy)||!openMissing||!data.approval?.canRequest} title="Select every editable case below for one Directors' OTP" onClick={()=>setSaveAllSignal(n=>n+1)}><Save/>Save All</button>
-      <button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button></span>}</div>
+      <button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length||data.validation?.safeToLock===false} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button></span>}</div>
+   {data.validation?.conflicts.length?<p className="roster-warn" role="alert"><TriangleAlert/><b>Lock stopped:</b> {n(data.validation.conflicts.length)} employee-date record{data.validation.conflicts.length===1?' has':'s have'} raw DAT punches but is calculated Absent. Correct the Employee Master or machine/site mapping, then show attendance again. {data.validation.conflicts.slice(0,5).map(c=>`${c.employeeId} (${show(c.date)})`).join(', ')}{data.validation.conflicts.length>5?' …':''}</p>:null}
    {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be uploaded again, and a change needs a Director's OTP.{openMissing>0&&` ${n(openMissing)} editable day${openMissing===1?' is':'s are'} not corrected and will stay as in bio (MP, HD, DO or HM).`}</p>
     <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void lock()}>{busy==='lock'?'Locking…':'Yes, lock attendance'}</button><button type="button" disabled={Boolean(busy)} onClick={()=>setConfirm(false)}>Cancel</button></div>}
    <RectificationUnlock key={'unlock-'+(data.approval?.unlockPending?.id||'none')+'-'+data.locks.length} grant={grant} site={site} from={from} to={to} data={data} onUnlocked={async text=>{setMessage(text);await load();}}/>
@@ -201,14 +203,15 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  useEffect(()=>{if(!ready)return;let live=true;
   api<FinalData>(grant,'attendance/dat/final?'+new URLSearchParams({site,from,to}),'GET',undefined,90_000).then(r=>{if(live)setData(r);}).catch(e=>{if(live)setProblem((e as Error).message);});
   return()=>{live=false;};},[reload]); // eslint-disable-line react-hooks/exhaustive-deps
- // Refresh locked days (owner, 3 Dec 2026): a locked A takes the approved leave / OD / holiday / weekly off the HR calendar now gives.
+ // Refresh locked days: a locked A takes the approved leave / OD / holiday / weekly off the HR calendar now gives,
+ // and an OUT-only biometric day becomes P under the all-site single-punch rule.
  async function refreshLocked(){
-  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nOnly a locked A changes, and only to an approved leave, OD, VTC, C-off, public holiday or weekly off. Punches, P* corrections and every other locked status stay.`))return;
+  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nA locked A changes only for approved leave / OD / VTC / C-off / public holiday / weekly off, or when the biometric day has OUT punch(es) but no IN punch. OUT-only becomes P, unless the manual sheet says A: then manual A wins, and an OUT-only P refreshed earlier goes back to A. Working hours missing (HM) up to 30 Nov 2026 becomes P, unless the manual sheet says A. An IN-only punch, normal duty, P* correction and every other locked status stay.`))return;
   setRefreshing(true);setRefreshed('');setProblem('');
   try{
    const r=await api<{updated:number;employees:{code:string;name:string;days:{date:string;to:string}[]}[]}>(grant,'attendance/dat/final/refresh','POST',{site,from,to},120_000);
    setRefreshed(r.updated?`${n(r.updated)} locked day${r.updated===1?'':'s'} updated: `+r.employees.map(e=>`${e.code} ${e.name} (${[...new Set(e.days.map(d=>d.to))].join('/')} × ${e.days.length})`).join(', ')+'.'
-    :'Nothing to update: every locked A already matches the HR calendar.');
+    :'Nothing to update: every locked A already matches the HR calendar and the OUT-only punch rule.');
    setReload(x=>x+1);
   }catch(e){setProblem((e as Error).message);}finally{setRefreshing(false);}
  }
@@ -228,7 +231,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
   <div className="attendance-filters">{filters}
    {data&&<label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
    {data&&<button type="button" disabled={!data.people.length} onClick={()=>void exportExcel()}><Download/>Download Excel</button>}
-   {data&&data.locks.length>0&&<button type="button" disabled={refreshing} onClick={()=>void refreshLocked()} title="Bring approved leave, OD and holidays into locked days stored as A"><RefreshCw/>{refreshing?'Refreshing…':'Refresh leave / OD on locked days'}</button>}</div>
+   {data&&data.locks.length>0&&<button type="button" disabled={refreshing} onClick={()=>void refreshLocked()} title="Bring approved leave, OD, holidays and OUT-only punches into locked days stored as A"><RefreshCw/>{refreshing?'Refreshing…':'Refresh leave / OD / punches on locked days'}</button>}</div>
   {notes}
   {refreshed&&<p className="attendance-success" role="status">{refreshed}</p>}
   {problem&&<p className="error" role="alert">{problem}</p>}
@@ -239,8 +242,8 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
     :open===0?<p className="attendance-success" role="status">Locked covered dates: {show(data.dates[0])} → {show(data.dates[data.dates.length-1])}, by {data.locks[0].by} · {when(data.locks[0].at)}</p>
     :<p className="roster-warn" role="status"><TriangleAlert/>{locked.size?`${open} of ${data.dates.length} days are`:'These days are'} not locked yet: shown as they stand now, and can still change until “Lock attendance” in Rectification.</p>}
    <div className="attendance-table freeze-head"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
-    <thead><tr><th>Sr. No.</th><SortableHeader className="dat-fixed" label="Employee" sortKey="name" sort={sort} onSort={onSort}/>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label,k])=><SortableHeader key={label} label={label} sortKey={k} sort={sort} onSort={onSort}/>)}</tr></thead>
-    <tbody>{people.length?sorted.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
+    <thead><tr><th>Sr. No.</th><SortableHeader className="dat-fixed" label="Employee" sortKey="name" sort={sort} onSort={onSort} data-smart-print-columns={JSON.stringify(['Employee ID','Employee Name','Designation'])}/>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label,k])=><SortableHeader key={label} label={label} sortKey={k} sort={sort} onSort={onSort}/>)}</tr></thead>
+    <tbody>{people.length?sorted.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name" data-smart-print-values={JSON.stringify([p.code,p.name,p.designation])}><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
      {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}
      {TOTALS.map(([label,k])=><td key={label} className={'roster-total'+(k==='absent'&&p.totals.absent?' rect-red':'')}>{p.totals[k]??0}</td>)}</tr>)
      :<tr><td colSpan={data.dates.length+9} className="attendance-empty">{data.people.length?'No employee matches the search.':`No Other Staff attendance for ${site} in these dates.`}</td></tr>}</tbody>

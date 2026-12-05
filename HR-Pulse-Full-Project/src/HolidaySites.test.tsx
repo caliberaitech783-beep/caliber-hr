@@ -13,3 +13,18 @@ it('shows the four requested WCL OC site names while preserving existing filter 
  await waitFor(()=>expect(within(list).getAllByRole('option').map(option=>option.textContent)).toEqual(['All sites','Sasti OC','Majri OC','Dhoptala OC','Gauri Pauni OC']));
  fireEvent.change(list,{target:{value:'Sasti'}});expect(select).toHaveBeenCalledWith('WCL','Sasti');
 });
+
+it('deletes only the selected uploaded holiday document after confirmation',async()=>{
+ const fetchMock=vi.fn()
+  .mockResolvedValueOnce(Response.json([{name:'WCL',sites:[{name:'Sasti',displayName:'Sasti OC',aliases:[]}]}]))
+  .mockResolvedValueOnce(Response.json([{id:'doc-1',name:'first.pdf'},{id:'doc-2',name:'keep.pdf'}]))
+  .mockResolvedValueOnce(Response.json({deleted:true,id:'doc-1',name:'first.pdf'}))
+  .mockResolvedValueOnce(Response.json([{id:'doc-2',name:'keep.pdf'}]));
+ vi.stubGlobal('fetch',fetchMock);vi.stubGlobal('confirm',vi.fn(()=>true));
+ render(<HolidaySites grant="g" writable group="WCL" site="Sasti" select={vi.fn()}/>);
+ await screen.findByText('first.pdf');fireEvent.click(screen.getAllByRole('button',{name:'Delete'})[0]);
+ await waitFor(()=>expect(screen.queryByText('first.pdf')).not.toBeInTheDocument());
+ expect(screen.getByText('keep.pdf')).toBeInTheDocument();
+ const [,request]=fetchMock.mock.calls[2];expect(request.method).toBe('POST');expect(JSON.parse(request.body)).toEqual({action:'delete'});
+ expect(fetchMock.mock.calls[2][0]).toContain('holiday-documents?site=Sasti&id=doc-1');
+});

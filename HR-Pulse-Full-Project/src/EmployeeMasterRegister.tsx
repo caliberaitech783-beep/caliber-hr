@@ -6,7 +6,9 @@ import type {SpColumn,SpRow} from './smartPrint/smartPrintModel';
 import WorkingHoursImport from './WorkingHoursImport';
 import EmployeeMasterUpdateImport from './EmployeeMasterUpdateImport';
 import {workingHoursOptions} from '../server/working-hours.mjs';
-import {MESS_PLANS} from './salaryCalc';
+import {DEFAULT_MESS_SITES,MESS_PLANS} from './salaryCalc';
+import {messFor,messSiteName} from '../server/mess-rule.mjs';
+import {categorySkill,salarySchemeCode} from '../server/salary-classification.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
 
@@ -97,6 +99,29 @@ function useRegisterDialog() {
   return dialog;
 }
 
+/* Mess in Edit employee details (owner, 4 Dec 2026, on a Majri line: "why it is showing mess plan (jayant, dudhichua) …
+   i am not getting mess plan 102.5"). A Mess Plan is used only at a mess-plan site (Jayant, Dudhichua); every other site
+   takes its rule by Camp / Non-Camp and the salary scheme (Majri Non-Camp HPC = ₹102.5 a day). The dialog offers the box
+   the line's site uses and says what the salary-details feed will deduct, with the server's own rule (messFor). */
+const rateText=(rate:number|null,per:string)=>rate?`₹${rate} per ${per==='month'?'month (fixed)':'day'}`:'no deduction';
+export function messSiteOf(siteLabel:string){const name=messSiteName(siteLabel);return DEFAULT_MESS_SITES.find(site=>site.site===name)||null;}
+export function messHint(siteLabel:string,values:{salaryScheme?:string;category?:string;accommodation?:string;messPlan?:string}){
+  const site=messSiteOf(siteLabel);
+  if(!site)return `${siteLabel||'This site'} is not on the Mess Master: no mess deduction.`;
+  const scheme=salarySchemeCode(values.salaryScheme)||(!values.salaryScheme?.trim()&&categorySkill(values.category)?'HPC':'');
+  if(!scheme)return `Set Salary Scheme to HPC or NON-HPC: ${site.site} deducts mess only for those.`;
+  if(site.plans&&!values.messPlan)return `Choose a Mess Plan: ${site.site} deducts mess by plan.`;
+  const duty=scheme==='HPC'?'HPC':'Fixed';
+  if(!site.plans&&!values.accommodation){
+    const rates=(['Camp','NonCamp'] as const).map(category=>{const rule=site.rules.find(r=>r.duty===duty&&r.category===category)||(duty==='Fixed'?site.rules.find(r=>r.duty==='Fixed'):undefined);
+      return `${category==='Camp'?'Camp':'Non-Camp'} ${rule?rateText(rule.rate,rule.per):'no deduction'}`;});
+    return `Choose Camp / Non-Camp: at ${site.site} (${scheme==='HPC'?'HPC':'NON-HPC'}) ${rates.join(', ')}.`;
+  }
+  const mess=messFor({'Salary Type':scheme==='HPC'?'HPC':'NON','Site / Project':site.site,'Accommodation Category':values.accommodation,'Mess Plan':values.messPlan},{sites:DEFAULT_MESS_SITES,plans:MESS_PLANS});
+  if(!mess)return `This Mess Plan is no longer on the Mess Master: no mess deduction.`;
+  return mess.messUnit==='none'?`No mess deduction (${mess.messRule}).`:`Mess deduction: ${rateText(mess.messAmount,mess.messUnit)} (${mess.messRule}).`;
+}
+
 function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
   employee:Employee;grant:string;onClose:()=>void;onSaved:()=>void;onRemoved:()=>void;
 }) {
@@ -137,6 +162,8 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
   const changes=Object.fromEntries(changed.filter(([key])=>!key.startsWith('source:')));
   const sourceChanges=Object.fromEntries(changed.filter(([key])=>key.startsWith('source:')).map(([key,value])=>[key.slice(7),value]));
   const changeCount=Object.keys(changes).length+Object.keys(sourceChanges).length;
+  const siteLabel=snapshot?.sites.find(site=>site.code===values?.siteCode)?.label??employee.site;
+  const planSite=!!messSiteOf(siteLabel)?.plans;
   async function save(event:FormEvent) {
     event.preventDefault();
     if (!snapshot || saving || !changeCount) return;
@@ -194,20 +221,21 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
             {WEEK_DAYS.map(day=><option key={day} value={day}>{day}</option>)}
           </select>
         </label>
-        <label>Camp / Non-Camp (mess deduction)
+        {(!planSite||values.accommodation)&&<label>Camp / Non-Camp (mess deduction){planSite&&' – not used at this site'}
           <select value={values.accommodation} disabled={saving} onChange={event=>setValues({...values,accommodation:event.target.value})}>
             <option value="">Not set (no mess)</option>
             <option value="Camp">Camp (Non-local)</option>
             <option value="NonCamp">Non-Camp (Local)</option>
           </select>
-        </label>
-        <label>Mess Plan (Jayant, Dudhichua)
+        </label>}
+        {(planSite||values.messPlan)&&<label>Mess Plan{!planSite&&' – not used at this site'}
           <select value={values.messPlan} disabled={saving} onChange={event=>setValues({...values,messPlan:event.target.value})}>
             <option value="">Not set (no mess)</option>
             {values.messPlan && !MESS_PLANS.some(plan=>plan.id===values.messPlan) && <option value={values.messPlan}>{values.messPlan}</option>}
             {MESS_PLANS.map(plan=><option key={plan.id} value={plan.id}>{plan.id} · {plan.label}</option>)}
           </select>
-        </label>
+        </label>}
+        <p className="hint" role="status" aria-label="Mess deduction">{messHint(siteLabel,values)}</p>
         <label>Leaving date (when Status is LEFT)
           <input type="date" value={values.leavingDate} disabled={saving} onChange={event=>setValues({...values,leavingDate:event.target.value})}/>
         </label>

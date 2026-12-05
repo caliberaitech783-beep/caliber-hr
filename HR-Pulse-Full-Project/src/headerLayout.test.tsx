@@ -1,4 +1,4 @@
-import {render,screen} from '@testing-library/react';
+import {fireEvent,render,screen} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import App from './App';
 
@@ -20,11 +20,16 @@ it('keeps the top bar in one measured row: page name and Sign out, clock, then t
  expect(row).toBeTruthy();
  expect([...row!.children].map(child=>child.className)).toEqual(['header-left','header-clock','header-utilities']);
  const left=row!.querySelector('.header-left')!;
- expect([...left.children].map(child=>child.className)).toEqual(['header-menu','header-back','header-breadcrumbs','header-account']);
+ // Owner, 5 Dec 2026: no Hide menu button in the top bar; Show menu is there only while the side menu is closed.
+ expect([...left.children].map(child=>child.className)).toEqual(['header-back','header-breadcrumbs','header-account']);
+ expect(screen.queryByTitle('Hide menu')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Hide sidebar'}));
+ expect(left.querySelector('.header-menu')!.getAttribute('title')).toBe('Show menu');
+ fireEvent.click(left.querySelector('.header-menu')!);
+ expect(left.querySelector('.header-menu')).toBeNull();
  // Icon-only states still say what the button does, and a shortened page name shows in full on hover.
  expect(left.querySelector('.header-signout')!.getAttribute('title')).toBe('Sign out');
  expect(left.querySelector('.header-account small')!.textContent).toBe('majri.hr');
- expect(left.querySelector('.header-menu')!.getAttribute('title')).toMatch(/^(Hide|Show) menu$/);
  const name=left.querySelector('.header-breadcrumbs strong')!;
  expect(name.textContent).toBeTruthy();
  expect(name.getAttribute('title')).toBe(name.textContent);

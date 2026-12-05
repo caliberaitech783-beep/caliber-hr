@@ -65,10 +65,53 @@ const amountLabels = new Map([
 ]);
 const baseLabels = new Set([...fields.map(labelKey), ...employeeIdLabels,
   'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS','ACCOMMODATIONCATEGORY','CAMPNONCAMP','MESSPLAN','WEEKLYOFF','WEEKOFF']);
+// One Joining Date column (owner, 4 Dec 2026: "I need the joining date for all Employee Master in Excel file"). The
+// workbooks write it DATE OF JOINING, DOJ or JOINING DATE *, which were three half-empty columns; they are one now.
+export const JOINING_DATE_KEY = 'JOININGDATE';
+export const JOINING_DATE_KEYS = Object.freeze(['JOININGDATE','DATEOFJOINING','DOJ','JOINDATE','DATEJOINING','DATEOFJOIN','JOININGDT']);
+const joiningDateKeys = new Set(JOINING_DATE_KEYS);
 const extraColumnKey = label => {
   const key=labelKey(label);
+  if (joiningDateKeys.has(key)) return JOINING_DATE_KEY;
   return baseLabels.has(key)||bankField(label)||salaryLabels.has(key)||amountLabels.has(key) ? '' : key;
 };
+const MONTHS = {JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,SEPT:9,OCT:10,NOV:11,DEC:12};
+/** A joining date as DD-MM-YYYY when it can be read without guessing; else as written. */
+export function joiningDateText(value) {
+  const text=String(value??'').trim();
+  const out=(d,m,y)=>{
+    const day=Number(d),month=Number(m),year=Number(y);
+    const date=new Date(Date.UTC(year,month-1,day));
+    if (year<1950||year>2100||date.getUTCMonth()!==month-1||date.getUTCDate()!==day) return text;
+    return `${String(day).padStart(2,'0')}-${String(month).padStart(2,'0')}-${year}`;
+  };
+  let match=text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/);
+  if (match) return out(match[3],match[2],match[1]);
+  match=text.match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/);
+  if (match) return out(match[1],match[2],match[3]);
+  match=text.match(/^(\d{1,2})[-./ ]([A-Za-z]{3,9})[-./ ,]*(\d{4})$/);
+  const month=match&&MONTHS[match[2].slice(0,3).toUpperCase()];
+  if (month) return out(match[1],month,match[3]);
+  return text;
+}
+
+/** DD-MM-YYYY (joiningDateText) as YYYY-MM-DD; anything else is no date (''). */
+export function joiningDateIso(value) {
+  const match=joiningDateText(value).match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : '';
+}
+/** The joining date of an Employee Master line as Employee Master shows it (employeeSourceFields), for the Pulse-II feed:
+    an Edit (sourceOverrides) first, then the joining form's or the Excel update's date (data.joiningDate), then the
+    workbooks' DATE OF JOINING / DOJ. {date:'YYYY-MM-DD'|'', unclear}: unclear = something is written but it is not one
+    date read without guessing (two different dates, or 5/1/19). */
+export function registerJoiningDate({uploaded='',office='',overrides={},written=[]}={}) {
+  let shown;
+  for (const [key,value] of Object.entries(overrides&&typeof overrides==='object'?overrides:{})) if (joiningDateKeys.has(key)&&typeof value==='string') shown=value;
+  if (shown===undefined) shown=joiningDateText(office||uploaded);
+  if (!shown) shown=[...new Set((Array.isArray(written)?written:[]).map(value=>joiningDateText(value)).filter(Boolean))].join(' · ');
+  const date=joiningDateIso(shown);
+  return {date,unclear:Boolean(String(shown).trim())&&!date};
+}
 
 // Employee Master has one stable schema. A search result must not lose columns merely because that employee's
 // workbook/source did not contain them; those values are shown as blank and can still be completed in Edit.
@@ -121,11 +164,17 @@ export function employeeSourceFields(data={}, joiningPay={}) {
     if (!values.has(key)) values.set(key,new Set());
     values.get(key).add(value);
   }
+  // The joining form's date is live and wins over the workbooks' (DATE OF JOINING, DOJ…); dates read alike are one.
+  const formJoining=joiningDateText(data.officeData?.['Joining Date *']||data.joiningDate);
+  if (formJoining) values.set(JOINING_DATE_KEY,new Set([formJoining]));
+  else if (values.has(JOINING_DATE_KEY)) values.set(JOINING_DATE_KEY,new Set([...values.get(JOINING_DATE_KEY)].map(joiningDateText)));
   const importedAmount=key=>amounts[key].size===1?[...amounts[key]][0]:0;
   const monthlyGrossSalary=salaryAmount(data.monthlyGrossSalary)||importedAmount('monthlyGrossSalary')||salaryAmount(joiningPay?.monthlyGrossSalary);
   const fixedSalary=salaryAmount(data.fixedSalary)||importedAmount('fixedSalary')||monthlyGrossSalary;
   const sourceValues=Object.fromEntries(Array.from(values,([key,entries])=>[key,Array.from(entries).join(' · ')]));
-  for (const [key,value] of Object.entries(data.sourceOverrides??{})) if (/^[A-Z0-9]+$/.test(key)&&typeof value==='string') sourceValues[key]=value;
+  // An Edit saved before the joining date columns were one (DATEOFJOINING, DOJ) still counts, under the one column.
+  for (const [key,value] of Object.entries(data.sourceOverrides??{})) if (/^[A-Z0-9]+$/.test(key)&&typeof value==='string')
+    sourceValues[joiningDateKeys.has(key)?JOINING_DATE_KEY:key]=value;
   return {
     monthlyGrossSalary:monthlyGrossSalary||null,
     fixedSalary:fixedSalary?Math.round(fixedSalary):null,
@@ -138,7 +187,8 @@ function employeeSourceColumns(labels) {
   const columns = new Map();
   for (const label of [...employeeMasterSourceLabels,...labels]) {
     const key=extraColumnKey(label);
-    if (key && !columns.has(key)) columns.set(key,label.trim());
+    // Named as Update Existing Employee names it, so it sits in Job & Posting Details.
+    if (key && !columns.has(key)) columns.set(key,key===JOINING_DATE_KEY?'JOINING DATE *':label.trim());
   }
   return Array.from(columns,([key,label])=>({key,label}));
 }
@@ -265,6 +315,7 @@ const joinedData = (includeGross=false) => `jsonb_build_object(
   'email',COALESCE(NULLIF(${office('Candidate E-mail *')},''),e.data->>'email',''),
   'status',CASE WHEN e.status='INACTIVE' THEN 'LEFT' ELSE 'ACTIVE' END,
   'leavingDate',COALESCE(e.data->>'leavingDate',''),
+  'joiningDate',COALESCE(NULLIF(${office('Joining Date *')},''),e.data->>'joiningDate',''),
   'salaryScheme',COALESCE(NULLIF(${office('Salary Structure /Scheme')},''),${office('Salary Type')},''),
   'skill',COALESCE(${office('Skill Category')},''),
   ${includeGross?`'monthlyGrossSalary',${office('Monthly Gross Salary')},`:''}

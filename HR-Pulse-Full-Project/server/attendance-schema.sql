@@ -333,6 +333,8 @@ CREATE TABLE IF NOT EXISTS hr_dat_punches(
  UNIQUE(device_serial,biometric_id,punched_at)
 );
 CREATE INDEX IF NOT EXISTS hr_dat_punches_device_time_id ON hr_dat_punches(device_serial,punched_at,biometric_id);
+-- Rectification validates that a person is never locked Absent while their raw punch exists on another/unassigned machine.
+CREATE INDEX IF NOT EXISTS hr_dat_punches_time_id ON hr_dat_punches(punched_at,biometric_id);
 
 -- Rectification and Final Report (dat-rectification.mjs, owner 29 Nov 2026). Never part of the purge below.
 -- The manual attendance Excel: one mark per employee and day.
@@ -465,6 +467,51 @@ DO $$ BEGIN
       AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('0','4')
    );
    INSERT INTO hr_schema_marks(name) VALUES('final-unmatched-out-present');
+  END IF;
+ END IF;
+END $$;
+
+-- Owner, 4 Dec 2026: the first unmatched-OUT backfill above required bio_status='MP'. Some older locked A rows had
+-- stale or blank bio_status even though the raw DAT held only OUT punches, so they were missed. Repair every such row
+-- from the raw punch evidence itself, at every site, once. Repeated OUT presses still count as one OUT-only day; any IN
+-- punch prevents the repair. The refresh action in dat-rectification.mjs applies the same rule after startup.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present-v2') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-unmatched-out-present-v2'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present-v2') THEN
+   UPDATE hr_dat_final f SET status='P',remark=concat_ws(' · ',nullif(f.remark,''),'Unmatched OUT punch counted present (was '||f.status||')')
+   WHERE f.status IN ('A','MP') AND EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('1','5')
+   ) AND NOT EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('0','4')
+   );
+   INSERT INTO hr_schema_marks(name) VALUES('final-unmatched-out-present-v2');
+  END IF;
+ END IF;
+END $$;
+
+-- Owner, 5 Dec 2026 (hard rule, "Single-Punch Attendance and Salary Treatment"): a single punch on a date of
+-- November 2026 is Present, a full paid day. New calculations apply it in dat-rules.mjs (singlePunchDay). Correct the
+-- locked Final Report rows of November once: a row the biometric rules had rated MP whose raw punches of that date are
+-- one press (every punch within 5 minutes). bio_status keeps MP and the remark says why, so the change stays traceable.
+-- A locked day this does not reach (stale bio_status, a manual A that won over a single OUT, a second machine ID) is
+-- repaired by Final Report › Refresh locked days, which applies the same rule from the full calculation.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-single-punch-present-nov-2026') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-single-punch-present-nov-2026'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-single-punch-present-nov-2026') THEN
+   UPDATE hr_dat_final f SET status='P',remark=concat_ws(' · ',nullif(f.remark,''),'Single punch counted present (hard rule for 1–30 Nov 2026) (was '||f.status||')')
+   WHERE f.day BETWEEN DATE '2026-11-01' AND DATE '2026-11-30' AND f.status IN ('A','MP') AND f.bio_status='MP' AND coalesce((
+    SELECT count(*)>0 AND max(p.punched_at)-min(p.punched_at)<=interval '5 minutes'
+    FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1
+   ),false);
+   INSERT INTO hr_schema_marks(name) VALUES('final-single-punch-present-nov-2026');
   END IF;
  END IF;
 END $$;

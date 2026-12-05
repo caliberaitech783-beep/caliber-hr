@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {clock,hm,pairPunches,rateDays,rateMinutes,totals,exemptDay,EXCEPTION_NOTE} from './dat-rules.mjs';
+import {clock,hm,pairPunches,rateDays,rateMinutes,totals,exemptDay,EXCEPTION_NOTE,singlePunchDay,SINGLE_PUNCH_NOTE} from './dat-rules.mjs';
 
 // Test cases of "Attendance from DAT: Final Rules" (28 Nov 2026), WH = 9 unless written otherwise.
 const IN = '0', OUT = '1';
@@ -102,8 +102,9 @@ test('a complete duty plus an unmatched punch: P; a clean day is not marked', ()
 });
 
 test('a night In whose Out next morning is missing stays MP and says so', () => {
-  const dates = ['2026-11-01', '2026-11-02'];
-  const d = day([p('2026-11-01 20:10', IN), p('2026-11-02 06:55', OUT), p('2026-11-02 20:19', IN)], {dates, wh: 12});
+  // December dates: in November 2026 this lone In is P by the single-punch hard rule (tested below).
+  const dates = ['2026-12-01', '2026-12-02'];
+  const d = day([p('2026-12-01 20:10', IN), p('2026-12-02 06:55', OUT), p('2026-12-02 20:19', IN)], {dates, wh: 12});
   assert.deepEqual(d.map(x => x.status), ['P', 'MP']);
   assert.deepEqual(d[1].box, ['08:19 PM In', 'No Out after']);
 });
@@ -113,7 +114,7 @@ test('an In is never stretched past 16:00, and a forgotten Out does not swallow 
   const wrongKey = day([p('2026-11-01 08:00', IN), p('2026-11-01 18:00', IN), p('2026-11-02 08:00', IN), p('2026-11-02 18:00', OUT)], {dates});
   // Rule 5d (29 Nov 2026): 08:00 AM In, 06:00 PM In on 1 Nov is a wrong-key duty (10:00) → P marked; it was MP before.
   assert.deepEqual(wrongKey.map(x => [x.status, !!x.marked]), [['P', true], ['P', false]]);
-  const shifts = day([p('2026-11-01 22:00', IN), p('2026-11-02 06:00', IN), p('2026-11-02 14:00', OUT)], {dates, wh: 8});
+  const shifts = day([p('2026-12-01 22:00', IN), p('2026-12-02 06:00', IN), p('2026-12-02 14:00', OUT)], {dates: ['2026-12-01', '2026-12-02'], wh: 8});
   assert.deepEqual(shifts.map(x => [x.status, hm(x.minutes)]), [['MP', '0:00'], ['P', '8:00']]);
   const night = day([p('2026-11-01 20:00', IN), p('2026-11-02 06:55', IN), p('2026-11-02 06:56', OUT)], {dates, wh: 12});
   assert.deepEqual([night[0].status, hm(night[0].minutes)], ['P', '10:56']);
@@ -129,17 +130,66 @@ test('WH blank with an extra punch is still Hours missing', () => {
 });
 
 test('case 7: an In with no Out → MP', () => {
-  const d = one([p('2026-11-01 08:00', IN)]);
-  assert.deepEqual([d.status, d.calc], ['MP', ['1 Nov 08:00 AM In → (no Out after it)', '→ MP']]);
+  const d = one([p('2026-12-01 08:00', IN)], {date: '2026-12-01'});
+  assert.deepEqual([d.status, d.calc], ['MP', ['1 Dec 08:00 AM In → (no Out after it)', '→ MP']]);
 });
 
-test('owner 3 Dec 2026: an unmatched OUT is P at every site and on later dates; an unmatched IN stays MP', () => {
+test('owner 3 Dec 2026: an unmatched OUT is P at every site and on later dates; an unmatched IN stays MP outside November 2026', () => {
   for (const date of ['2026-11-13', '2026-12-03', '2027-01-01']) {
     const out = one([p(`${date} 18:46`, OUT)], {date});
     assert.deepEqual([out.status, out.tone, out.marked], ['P', 'green', true]);
     assert.equal(out.calc.at(-1), 'Unmatched OUT punch counts as present at every site → P');
-    assert.equal(one([p(`${date} 08:00`, IN)], {date}).status, 'MP');
+    assert.equal(out.singlePunch, date === '2026-11-13' ? true : undefined, 'a single OUT of November also carries the hard rule');
+    assert.equal(one([p(`${date} 08:00`, IN)], {date}).status, date === '2026-11-13' ? 'P' : 'MP');
   }
+});
+
+test('hard rule, owner 5 Dec 2026: a single punch on a date of November 2026 is P, whatever its time', () => {
+  for (const [date, time] of [['2026-11-01', '00:05'], ['2026-11-13', '08:00'], ['2026-11-30', '23:55']]) {
+    const d = one([p(`${date} ${time}`, IN)], {date});
+    assert.deepEqual([d.status, d.tone, d.marked, d.singlePunch, d.minutes], ['P', 'green', true, true, 0]);
+    assert.equal(d.calc.at(-1), SINGLE_PUNCH_NOTE);
+    assert.equal(d.punches.length, 1, 'the original punch stays on the day');
+    assert.equal('box' in d, false);
+  }
+  // Outside the rule's dates nothing changes.
+  for (const date of ['2026-10-31', '2026-12-01']) assert.equal(one([p(`${date} 08:00`, IN)], {date}).status, 'MP');
+  // The same press recorded again within 5 minutes is one punch; punches further apart are not a single punch.
+  assert.equal(one([p('2026-11-05 07:24:10', IN), p('2026-11-05 07:24:40', IN)], {date: '2026-11-05'}).status, 'P');
+  assert.equal(one([p('2026-11-05 08:00', IN), p('2026-11-05 08:40', IN)], {date: '2026-11-05'}).status, 'MP');
+  // A punch with a key that is neither In nor Out is still one punch.
+  assert.equal(one([p('2026-11-05 08:00', '9')], {date: '2026-11-05'}).status, 'P');
+  // The Out that closes the night duty of the day before is not a punch of its own date: that date stays A.
+  const night = day([p('2026-11-05 20:00', IN), p('2026-11-06 08:00', OUT)], {dates: ['2026-11-05', '2026-11-06'], wh: 12});
+  assert.deepEqual(night.map(x => [x.status, x.singlePunch]), [['P', undefined], ['A', undefined]]);
+  // A night In with its Out missing, after the Out of the night before: one punch without a duty → P.
+  const lone = day([p('2026-11-05 20:10', IN), p('2026-11-06 06:55', OUT), p('2026-11-06 20:19', IN)], {dates: ['2026-11-05', '2026-11-06'], wh: 12});
+  assert.deepEqual(lone.map(x => x.status), ['P', 'P']);
+  assert.equal(lone[1].singlePunch, true);
+  // A date with a duty keeps its own rating: short hours with an extra punch stay MP; the old half-day band is
+  // P orange by Rule 4 (no half day, owner 3 Dec 2026), not the single-punch rule.
+  assert.equal(one([p('2026-11-05 06:45', OUT), p('2026-11-05 08:00', IN), p('2026-11-05 12:00', OUT)], {date: '2026-11-05'}).status, 'MP');
+  const halfBand = one([p('2026-11-05 08:00', IN), p('2026-11-05 13:00', OUT)], {date: '2026-11-05'});
+  assert.deepEqual([halfBand.status, halfBand.tone, halfBand.singlePunch], ['P', 'orange', undefined]);
+  // No punch at all stays A.
+  assert.equal(one([], {date: '2026-11-05'}).status, 'A');
+  assert.equal(singlePunchDay('2026-11-30', [{at: '2026-11-30 09:00:00'}]), true);
+  assert.equal(singlePunchDay('2026-12-01', [{at: '2026-12-01 09:00:00'}]), false);
+  assert.equal(singlePunchDay('2026-11-30', []), false);
+});
+
+test('the locked single-punch days of November 2026 are changed to P once', () => {
+  const schema = readFileSync(new URL('./attendance-schema.sql', import.meta.url), 'utf8');
+  const start = schema.indexOf("name='final-single-punch-present-nov-2026'");
+  assert.ok(start > 0, 'the one-time schema mark is present');
+  const migration = schema.slice(start, schema.indexOf('END $$;', start) + 7);
+  assert.match(migration, /UPDATE hr_dat_final f SET status='P'/);
+  assert.match(migration, /f\.day BETWEEN DATE '2026-11-01' AND DATE '2026-11-30'/);
+  assert.match(migration, /f\.status IN \('A','MP'\) AND f\.bio_status='MP'/);
+  assert.match(migration, /max\(p\.punched_at\)-min\(p\.punched_at\)<=interval '5 minutes'/);
+  assert.match(migration, /m\.site_id=f\.site_id/);
+  assert.match(migration, /Single punch counted present/);
+  assert.doesNotMatch(migration, /site_id\s*=\s*['"][0-9a-f-]+/i, 'no site is singled out');
 });
 
 test('already locked unmatched OUT rows are changed to P once for every site', () => {
@@ -149,6 +199,21 @@ test('already locked unmatched OUT rows are changed to P once for every site', (
   const migration = schema.slice(start, schema.indexOf('END $$;', start) + 7);
   assert.match(migration, /UPDATE hr_dat_final f SET status='P'/);
   assert.match(migration, /f\.status IN \('A','MP'\) AND f\.bio_status='MP'/);
+  assert.match(migration, /m\.site_id=f\.site_id/);
+  assert.match(migration, /p\.biometric_id=f\.person_key/);
+  assert.match(migration, /p\.punch_type IN \('1','5'\)/);
+  assert.match(migration, /NOT EXISTS[\s\S]*p\.punch_type IN \('0','4'\)/);
+  assert.doesNotMatch(migration, /site_id\s*=\s*['"][0-9a-f-]+/i, 'no site is singled out');
+});
+
+test('the v2 locked OUT-only backfill repairs stale biometric statuses at every site', () => {
+  const schema = readFileSync(new URL('./attendance-schema.sql', import.meta.url), 'utf8');
+  const start = schema.indexOf("name='final-unmatched-out-present-v2'");
+  assert.ok(start > 0, 'the second one-time schema mark is present');
+  const migration = schema.slice(start, schema.indexOf('END $$;', start) + 7);
+  assert.match(migration, /UPDATE hr_dat_final f SET status='P'/);
+  assert.match(migration, /f\.status IN \('A','MP'\) AND EXISTS/);
+  assert.doesNotMatch(migration, /bio_status='MP'/, 'raw OUT-only evidence is sufficient even when old bio_status is stale or blank');
   assert.match(migration, /m\.site_id=f\.site_id/);
   assert.match(migration, /p\.biometric_id=f\.person_key/);
   assert.match(migration, /p\.punch_type IN \('1','5'\)/);
@@ -175,7 +240,10 @@ test('more than 16:00 up to 24:00 is violet P; more than 24:00 stays MP', () => 
   assert.deepEqual([at('2026-11-02 07:01:00').status, at('2026-11-02 07:01:00').tone], ['P', 'violet'], '306: 23:48');
   assert.deepEqual([at('2026-11-02 07:13:00').status, at('2026-11-02 07:13:00').tone], ['P', 'violet'], 'exactly 24:00');
   const late = day([p('2026-11-01 07:13:00', IN), p('2026-11-02 07:13:01', OUT)], {dates, wh: 12});
-  assert.deepEqual(late.map(d => d.status), ['MP', 'P']);
+  // The In left alone on 1 Nov 2026 is P by the single-punch hard rule; the same punches in December stay MP.
+  assert.deepEqual(late.map(d => d.status), ['P', 'P']);
+  const dec = day([p('2026-12-01 07:13:00', IN), p('2026-12-02 07:13:01', OUT)], {dates: ['2026-12-01', '2026-12-02'], wh: 12});
+  assert.deepEqual(dec.map(d => d.status), ['MP', 'P']);
   assert.match(late[0].calc[0], /more than 24:00/);
   assert.equal(one([p('2026-11-01 04:15', IN), p('2026-11-01 21:06', OUT)], {wh: null}).status, 'HM', 'WH blank stays Hours missing');
 });
@@ -219,13 +287,14 @@ test('Rule 10: AM/PM is always shown', () => {
 test('totals count orange P apart and add the minutes', () => {
   const days = day([p('2026-11-01 08:00', IN), p('2026-11-01 17:00', OUT), p('2026-11-02 08:00', IN), p('2026-11-02 14:00', OUT), p('2026-11-03 08:00', IN)],
     {dates: ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04'], machineDays: new Set(['2026-11-01', '2026-11-02', '2026-11-03'])});
-  assert.deepEqual(totals(days), {P: 1, POrange: 1, HD: 0, A: 0, MP: 1, DO: 1, HM: 0, minutes: 900});
+  // 3 Nov 2026 is a single punch: P by the hard rule of 5 Dec 2026 (it was MP).
+  assert.deepEqual(totals(days), {P: 2, POrange: 1, HD: 0, A: 0, MP: 0, DO: 1, HM: 0, minutes: 900});
 });
 
 test('Biometric Exception Master: a listed day is P whatever the punches say, and keeps its punches and calculation', () => {
   const [absent] = rateDays({punches: [], dates: ['2026-11-01'], wh: 9, machineDays: new Set(['2026-11-01'])});
   const [outage] = rateDays({punches: [], dates: ['2026-11-01'], wh: 9, machineDays: new Set()});
-  const [miss] = rateDays({punches: [{at: '2026-11-01 09:00:00', key: '0'}], dates: ['2026-11-01'], wh: 9, machineDays: new Set(['2026-11-01'])});
+  const [miss] = rateDays({punches: [{at: '2026-12-01 09:00:00', key: '0'}], dates: ['2026-12-01'], wh: 9, machineDays: new Set(['2026-12-01'])});
   const [noHours] = rateDays({punches: [{at: '2026-11-01 09:00:00', key: '0'}, {at: '2026-11-01 12:00:00', key: '1'}], dates: ['2026-11-01'], wh: null, machineDays: new Set(['2026-11-01'])});
   assert.deepEqual([absent.status, outage.status, miss.status, noHours.status], ['A', 'DO', 'MP', 'HM']);
   for (const day of [absent, outage, miss, noHours]) {
@@ -252,8 +321,8 @@ test('Rule 5d (owner, 29 Nov 2026): wrong key Out → Out or In → In is a duty
 });
 
 test('Rule 5d time fallback: under one hour and one punch stay MP; longer repeated keys are rated normally', () => {
-  assert.equal(one([p('2026-11-01 07:24:10', IN), p('2026-11-01 07:24:40', IN)], {wh: 12}).status, 'MP');
-  assert.equal(one([p('2026-11-01 19:17', IN)], {wh: 12}).status, 'MP');
+  assert.equal(one([p('2026-12-01 07:24:10', IN), p('2026-12-01 07:24:40', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');
+  assert.equal(one([p('2026-12-01 19:17', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');
   assert.equal(one([p('2026-11-01 08:00', OUT), p('2026-11-01 14:59', OUT)], {wh: 12}).status, 'P', '6:59 is a full day: half day removed');
   assert.equal(one([p('2026-11-01 08:00', OUT), p('2026-11-01 15:00', OUT)], {wh: 12}).status, 'P', 'exactly 7:00');
   const dates = ['2026-11-01', '2026-11-02'];

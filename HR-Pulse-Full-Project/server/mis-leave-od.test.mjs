@@ -17,7 +17,7 @@ test('approved leave and OD go by employee number, with the type, paid and comp 
  assert.deepEqual(feed.pendingLeaves,[]);
  assert.deepEqual(feed.ods,[{id:'o1',employeeCode:'CMLL2711',number:'2711',from:'2026-11-05',to:'2026-11-05',site:'Sasti OB'}]);
  assert.ok(!JSON.stringify(feed).includes('reason'));
- assert.deepEqual(feed.leftOut,{leaves:0,ods:0,vtc:0,gatePasses:0});
+ assert.deepEqual(feed.leftOut,{leaves:0,ods:0,vtc:0,gatePasses:0,joinings:0});
 });
 
 test('only the requested site-wise Paid (PH) dates are sent to the Final Attendance Roster',()=>{
@@ -37,7 +37,7 @@ test('only the requested site-wise Paid (PH) dates are sent to the Final Attenda
 
 test('a request with no employee number or with broken dates is left out and counted',()=>{
  const feed=leaveOdFeed([leave({number:''}),leave({to_date:'2026-11-01'}),leave({from_date:'03/11/2026'})],[od({number:null})]);
- assert.deepEqual([feed.leaves.length,feed.ods.length,feed.leftOut],[0,0,{leaves:3,ods:1,vtc:0,gatePasses:0}]);
+ assert.deepEqual([feed.leaves.length,feed.ods.length,feed.leftOut],[0,0,{leaves:3,ods:1,vtc:0,gatePasses:0,joinings:0}]);
 });
 
 test('the route answers only Pulse-II\'s key, reads only, for up to 31 dates',async()=>{
@@ -96,7 +96,7 @@ test('VTC training goes in vtc with its centre, never in ods, so it is never pai
  const feed=leaveOdFeed([],[od(),od({id:'v1',vtc:true,vtc_centre:'VTC Nagpur · Dumper',from_date:'2026-11-10',to_date:'2026-11-12'}),od({id:'v2',vtc:true,number:''})]);
  assert.deepEqual(feed.ods.map(o=>o.id),['o1']);
  assert.deepEqual(feed.vtc,[{id:'v1',employeeCode:'CMLL2711',number:'2711',from:'2026-11-10',to:'2026-11-12',site:'Sasti OB',centre:'VTC Nagpur · Dumper'}]);
- assert.deepEqual(feed.leftOut,{leaves:0,ods:0,vtc:1,gatePasses:0});
+ assert.deepEqual(feed.leftOut,{leaves:0,ods:0,vtc:1,gatePasses:0,joinings:0});
 });
 
 test('a gate pass back in goes with the times security recorded, else the planned times; no purpose is sent',()=>{
@@ -122,4 +122,19 @@ test('a leave waiting for approval goes in pendingLeaves, unpaid, never in leave
  const feed=leaveOdFeed([leave({id:'p1',approved:false}),leave({id:'a1',approved:true})],[]);
  assert.deepEqual(feed.leaves.map(l=>l.id),['a1']);
  assert.deepEqual(feed.pendingLeaves,[{id:'p1',employeeCode:'CMPL8812',number:'8812',from:'2026-11-03',to:'2026-11-05',halfDay:false,type:'CL Casual Leave',paid:'No',compOff:false,site:'Majri OB'}]);
+});
+
+test('joining dates (owner, 4 Dec 2026): joined employees after the first date asked go in joinings, by number, with the site',async()=>{
+ const feed=leaveOdFeed([],[],[],[],[{employee_code:'CMPL21365',number:'21365',joining_date:'2026-11-09',site:'Majri OB'},
+  {employee_code:'CMPL9',number:'',joining_date:'2026-11-09',site:'Majri OB'},{employee_code:'CMPL7',number:'7',joining_date:'09/11/2026',site:'Majri OB'}]);
+ assert.deepEqual(feed.joinings,[{employeeCode:'CMPL21365',number:'21365',date:'2026-11-09',site:'Majri OB'}]);
+ assert.equal(feed.leftOut.joinings,2,'no employee number, or a joining date that is not YYYY-MM-DD');
+ const queries=[];
+ const pool={query:async(sql,params)=>{queries.push([sql,params]);return {rows:sql.includes('AS joining_date')?[{employee_code:'CMPL21365',number:'21365',joining_date:'2026-11-09',site:'Majri OB'}]:[]};}};
+ const answer=await createMisLeaveOd(pool,{syncKey:KEY}).misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'});
+ assert.deepEqual(answer.joinings.map(j=>[j.number,j.date]),[['21365','2026-11-09']]);
+ const joined=queries.find(([sql])=>sql.includes('AS joining_date'));
+ assert.ok(joined);assert.equal(joined[1],undefined,'every joining date is read: the earlier ones go out with their real date (owner, 5 Dec 2026)');
+ assert.match(joined[0],/^\s*SELECT\b/);assert.match(joined[0],/e\.kind='employees' AND e\.status IN \('ACTIVE','APPROVED','INACTIVE'\)/);
+ assert.match(joined[0],/'joiningDate'/);assert.match(joined[0],/'Joining Date \*'/);
 });
