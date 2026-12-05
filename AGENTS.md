@@ -33,6 +33,18 @@ Owner, 5 December 2026: "If a user does ... A and B shift together, it becomes r
 - HR Pulse's own Payroll Processing reads the biometric Final Report (one code a day) and has no shifts, so it is not where a driver's or operator's trip-card days are paid. Nothing in HR Pulse may pay a red or orange day other than as in the photo. Reports (OT colours, OT hours) may show it differently.
 - What stays off below is HR Pulse's own hours-based OT for other staff, and the OT columns of its attendance screens.
 
+# Single punch in November 2026 is Present (hard rule, 5 Dec 2026)
+
+Owner, 5 December 2026, with the note "Single-Punch Attendance and Salary Treatment" (exactly one biometric punch on a day is Present, a full payable day whatever the punch time, no late or half-day cut; days marked MP are Present when attendance and salary are recalculated; no punch and several punches keep the existing rules): "for November month, we have to follow the attached file rule. Make a hard rule and allow the payment to be made." The salaries locked for November are being unlocked by his team and processed again.
+
+- Dates **1 to 30 November 2026** only (`SINGLE_PUNCH_FROM` / `SINGLE_PUNCH_TO` in `server/dat-rules.mjs`). Other months keep Rule 5 (a lone In is MP, a lone Out is P) until the owner extends the dates. Never narrow or remove this for November.
+- `singlePunchDay` / `rateDays`: a date with no duty whose punches left alone are one press is **P** (green, `singlePunch: true`, last calculation line "Single punch counts as present (hard rule for 1–30 Nov 2026) → P"). The punch stays on the day. The same press recorded again within 5 minutes is one punch (`SINGLE_PRESS_SECONDS`). Not a single punch: the Out that closes the night duty of the day before (that date stays A), punches further apart with no duty (MP), a date with a duty (rated by its hours, Rule 5a MP included), no punch (A / DO).
+- Rectification and Final Report (`dayRow` in `server/dat-rectification.mjs`): such a day is P with the remark "Single punch counted present (hard rule for 1–30 Nov 2026)", never put up for an OTP. **Manual A does not win on it** (the 4 Dec "manual A wins" rule still holds for several OUT punches with no IN). A day already corrected to P* keeps P*.
+- Locked days: the one-time `final-single-punch-present-nov-2026` mark in `attendance-schema.sql` makes locked November rows P where the biometric status was MP and the raw punches of the date are one press; `bio_status` keeps MP and the remark says "(was MP)". Final Report › **Refresh leave / OD / punches on locked days** applies the same rule from the full calculation for rows that mark does not reach (stale biometric status, a single OUT put back to A by a manual A, a second machine ID). Payroll, the payslip strip and Pulse-II's final-attendance feed read those rows as P.
+- Pulse-II's punch feed (`mis-biometric-punches.mjs`) is unchanged: an unlocked single punch still goes as one punch, as an unmatched OUT does. Lock the days for Pulse-II to read P.
+- A single punch on the person's weekly off is P and so earns a C-off, as any P there does (not asked otherwise).
+- `server/dat-rules.test.mjs`, `dat-import.test.mjs` and `dat-rectification.test.mjs` check it.
+
 # OT is not calculated for now (HR Pulse's own screens, 2 Dec 2026)
 
 Owner, 2 December 2026: "FOR NOW WE NEED THE OT TO BE NOT CALCULATED ... PROCESS THE FINAL MUSTER AND SALARY WITHOUT OT", then "also remove OT from HR Pulse payroll processing". For Pulse-II this was replaced on 5 Dec 2026 (section above).

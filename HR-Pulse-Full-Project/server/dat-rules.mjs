@@ -11,6 +11,7 @@
    Rule 4  status, top down: ≥ WH − 1 h → P (green); ≥ WH/2 + 1 h → P (orange); ≥ WH/2 → HD; else A (hours shown).
    Rule 5  no pair: only In stays MP. An unmatched Out is P at every site (owner, 3 Dec 2026). An In whose Out is
            more than 24:00 later stays MP. The result is on the date of the punch left alone.
+           Hard rule (owner, 5 Dec 2026): on 1–30 Nov 2026 a single punch with no duty of the date is P (singlePunchDay).
    Rule 5a (owner, 29 Nov 2026) a date with a duty and an extra or unmatched punch is P when its hours reach the P limit
            of Rule 4 (WH/2 + 1 h: orange; WH − 1 h: green), and is marked; below the limit it stays MP for HR.
    Rule 5b (owner, 29 Nov 2026) when the only extra punches are the same key pressed again (Rule 2), the day is rated
@@ -32,6 +33,21 @@ export const MAX_DUTY_MINUTES = 16 * 60;
 export const MAX_LONG_DUTY_MINUTES = 24 * 60;
 /** A punch before this distance from the first punch is another In, never the final Out. */
 export const MIN_OUT_MINUTES = 60;
+/* Hard rule (owner, 5 Dec 2026, "Single-Punch Attendance and Salary Treatment"; "for November month ... make a hard
+   rule and allow the payment"): a date of November 2026 whose only punch is a single one, with no duty of that date,
+   is Present: a full paid day whatever the punch time, with no late or half-day cut, and a manual A does not take it
+   away. The punch stays on the day with its calculation line. One press is one punch: the same press recorded again
+   within SINGLE_PRESS_SECONDS counts once. A date with a duty, or with punches further apart, keeps the rules below.
+   Other months keep Rule 5 until the owner extends the dates. */
+export const SINGLE_PUNCH_FROM = '2026-11-01', SINGLE_PUNCH_TO = '2026-11-30';
+export const SINGLE_PRESS_SECONDS = 5 * 60;
+export const SINGLE_PUNCH_NOTE = 'Single punch counts as present (hard rule for 1–30 Nov 2026) → P';
+/** The punches left without a duty on a date are one press, and the date is inside the rule's dates. */
+export function singlePunchDay(date, punches) {
+  if (date < SINGLE_PUNCH_FROM || date > SINGLE_PUNCH_TO || !punches.length) return false;
+  const times = punches.map(p => Date.parse(p.at.replace(' ', 'T') + 'Z') / 1000);
+  return Math.max(...times) - Math.min(...times) <= SINGLE_PRESS_SECONDS;
+}
 export const isIn = key => key === '0' || key === '4';
 export const isOut = key => key === '1' || key === '5';
 
@@ -173,8 +189,11 @@ export function rateDays({punches, dates, wh, machineDays}) {
     if (dayAlone.length && !dayDuties.length) {
       const [a] = dayAlone, p = base.punches.find(x => x.at === a.punch.at && x.key === a.punch.key);
       const short = /less than 1:00/.test(a.reason) ? 'No Out after 1 h' : /more than/.test(a.reason) ? 'Over 16 h' : isIn(a.punch.key) ? 'No Out after' : isOut(a.punch.key) ? 'No In before' : 'Unknown key';
-      if (dayAlone.every(one => isOut(one.punch.key))) return {...base, status: 'P', tone: 'green', marked: true,
+      const single = singlePunchDay(date, dayAlone.map(one => one.punch));
+      if (dayAlone.every(one => isOut(one.punch.key))) return {...base, status: 'P', tone: 'green', marked: true, ...(single ? {singlePunch: true} : {}),
         calc: [...lines, 'Unmatched OUT punch counts as present at every site → P']};
+      // Hard rule (owner, 5 Dec 2026): a single punch of 1–30 Nov 2026 is Present, a full paid day, whatever its time.
+      if (single) return {...base, status: 'P', tone: 'green', marked: true, singlePunch: true, calc: [...lines, SINGLE_PUNCH_NOTE]};
       return {...base, status: 'MP', tone: '', box: [`${p.time} ${p.kind}`.trim(), short + (dayAlone.length > 1 ? ` +${dayAlone.length - 1}` : '')], calc: [...lines, '→ MP']};
     }
     if (dayDuties.length) {
