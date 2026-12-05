@@ -714,6 +714,12 @@ Owner, 5 December 2026, as Regional HR on "Employee addition — your approval (
 - A message sent before this was built has no kept message id: its buttons stay until tapped, and the tap answers "already decided".
 - Never send a second OTP message for an employee without closing the first, and never leave an OTP box filled after its OTP stops working.
 - `server/employee-track.test.mjs` and `src/AdditionApprovalPopup.test.tsx` check it.
+- **Vehicle trial form too** (owner, 5 Dec 2026: "fix the same in the trial form's Directors' OTP too"). HRMS › Trial Status, Office HR's "Request OTP from Directors":
+  - The box: a refused OTP is emptied from it (Resend already drew it empty), and the browser is told not to fill it (`autocomplete="off"`, a name of its own per batch; `otpPanel` in `src/trial-workflow-preview/views.ts`, `mount.ts`).
+  - Resend OTP closes the older OTP messages of that request in the Directors' chat ("♻️ This OTP no longer works …", keys `trial-otp:<request>:<resend>`).
+  - Once a trial step is decided — the OTP entered, a tap on the CALIBER Trial Status bot, or Approve / Reject in HRMS — every message that carries that approval's buttons (`ta:<group code>` in the markup: the approval message and each OTP message, of every Director) loses its buttons and its OTP line and says who decided, with the candidates ("✅ Approved by … – names. Cleared to join.", "❌ Rejected by …"; `trialClosedNote`, `closeTrialGroups` in `server/telegram.mjs`). This is by the group, so the PM, Office HR and Regional HR trial steps get it too. The group keeps `decision`, `decidedBy`, `decidedAt`.
+  - Always after the commit and never waited for. A long batch message Telegram sent in parts only loses its buttons. A message sent before 5 Dec 2026 has no kept message id: its buttons stay until tapped ("Already handled").
+  - `server/trial-status-bot.test.mjs` and `src/trial-workflow-preview/otpPanel.test.ts` check it; the emptying after a refused OTP has no screen test.
 
 # Batch trial approvals: Yes / No per candidate on Telegram
 

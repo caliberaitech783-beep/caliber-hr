@@ -1009,6 +1009,9 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
       notifySent(group.reviewer==='pm'?'Office HR':'everyone on the site hierarchy (cleared to join)',out.telegram);
     } catch (error) {
       button.disabled=false;
+      /* Owner, 5 Dec 2026: an OTP that was refused is taken out of the box, never left standing there. */
+      const box=line.querySelector<HTMLInputElement>('[data-otp-code]');
+      if (box) {box.value='';box.focus();}
       toast(error instanceof Error?error.message:'Could not check the OTP. Try again.');
     }
   },{signal:effects.signal});
