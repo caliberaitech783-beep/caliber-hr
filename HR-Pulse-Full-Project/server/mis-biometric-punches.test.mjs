@@ -238,16 +238,33 @@ test('a miss punch is sent as its one punch, also when the key was pressed twice
  assert.deepEqual(pulseReads(answer).map(d=>[d.date,d.inTime,d.outTime]),[['2026-11-03','08:10',''],['2026-11-04','','19:55']]);
 });
 
-test('two miss punches on neighbouring dates stay two miss punches: Pulse-II is not given a pair it would join',()=>{
+test('two miss punches on neighbouring dates stay two miss punches before 1 Nov 2026: Pulse-II is not given a pair it would join',()=>{
  // Three Outs and no In, more than 24 hours from the first to the last: a miss punch on each date for HR.
+ const outs=[{at:'2026-10-02 19:43:00',key:'1'},{at:'2026-10-03 08:09:00',key:'1'},{at:'2026-10-03 19:57:00',key:'1'}];
+ const made=personFeed({punches:outs,wh:12,from:'2026-10-02',to:'2026-10-03'});
+ // 08:09 is within 16 hours of 19:43, so Pulse-II would read the two as a night duty: the later Out of 3 Oct is sent.
+ assert.deepEqual(made,{punches:[{at:'2026-10-02 19:43',type:'1'},{at:'2026-10-03 19:57',type:'1'}],pins:[]});
+ assert.deepEqual(pulseReads({sites:['Sasti OC'],punches:made.punches.map(p=>['CMLL17817','17817',p.at,0,p.type]),corrections:[]}).map(d=>[d.date,d.inTime,d.outTime]),
+  [['2026-10-02','','19:43'],['2026-10-03','','19:57']]);
+ // With no other punch on the date, the one that would be joined is not sent: 2 Oct stays a miss punch for HR to decide.
+ assert.deepEqual(personFeed({punches:[...outs.slice(0,2),{at:'2026-10-04 19:57:00',key:'1'}],wh:12,from:'2026-10-02',to:'2026-10-03'}).punches,[{at:'2026-10-02 19:43',type:'1'}]);
+});
+
+test('Rule 11 (owner, 5 Dec 2026): from 1 Nov Pulse-II gets the first punch → the last punch of the day as In and Out',()=>{
+ // 3 Nov 08:09 and 07:57 PM, both pressed Out: the first and last punch of the date, sent as In and Out.
  const outs=[{at:'2026-11-02 19:43:00',key:'1'},{at:'2026-11-03 08:09:00',key:'1'},{at:'2026-11-03 19:57:00',key:'1'}];
  const made=personFeed({punches:outs,wh:12,from:'2026-11-02',to:'2026-11-03'});
- // 08:09 is within 16 hours of 19:43, so Pulse-II would read the two as a night duty: the later Out of 3 Nov is sent.
- assert.deepEqual(made,{punches:[{at:'2026-11-02 19:43',type:'1'},{at:'2026-11-03 19:57',type:'1'}],pins:[]});
+ assert.deepEqual(made,{punches:[{at:'2026-11-02 19:43',type:'1'},{at:'2026-11-03 08:09',type:'0'},{at:'2026-11-03 19:57',type:'1'}],pins:[]});
  assert.deepEqual(pulseReads({sites:['Sasti OC'],punches:made.punches.map(p=>['CMLL17817','17817',p.at,0,p.type]),corrections:[]}).map(d=>[d.date,d.inTime,d.outTime]),
-  [['2026-11-02','','19:43'],['2026-11-03','','19:57']]);
- // With no other punch on the date, the one that would be joined is not sent: 2 Nov stays a miss punch for HR to decide.
+  [['2026-11-02','','19:43'],['2026-11-03','08:09','19:57']]);
+ // A date with one punch is unchanged: 3 Nov 08:09 alone would be joined to 2 Nov by Pulse-II and is not sent.
  assert.deepEqual(personFeed({punches:[...outs.slice(0,2),{at:'2026-11-04 19:57:00',key:'1'}],wh:12,from:'2026-11-02',to:'2026-11-03'}).punches,[{at:'2026-11-02 19:43',type:'1'}]);
+ // The owner's Excel: Shyam 10 AM In, 1 PM out for work, 3 PM back, 8 PM Out → Pulse-II gets 10:00 → 20:00 only.
+ const shyam=[{at:'2026-11-05 10:00:00',key:'0'},{at:'2026-11-05 13:00:00',key:'1'},{at:'2026-11-05 15:00:00',key:'0'},{at:'2026-11-05 20:00:00',key:'1'}];
+ assert.deepEqual(personFeed({punches:shyam,wh:9,from:'2026-11-05',to:'2026-11-05'}).punches,[{at:'2026-11-05 10:00',type:'0'},{at:'2026-11-05 20:00',type:'1'}]);
+ // CMLL18165, 2 Nov 2026: 07:11 pressed Out on arrival, 13:20 In, 19:14 Out → 07:11 → 19:14 (it was 13:20 → 19:14).
+ const live=[{at:'2026-11-02 07:11:00',key:'1'},{at:'2026-11-02 13:20:00',key:'0'},{at:'2026-11-02 19:14:00',key:'1'}];
+ assert.deepEqual(personFeed({punches:live,wh:12,from:'2026-11-02',to:'2026-11-02'}).punches,[{at:'2026-11-02 07:11',type:'0'},{at:'2026-11-02 19:14',type:'1'}]);
 });
 
 test('a day HR corrected to P in Rectification goes along and stands as present',async()=>{
