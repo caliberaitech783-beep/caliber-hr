@@ -1030,8 +1030,11 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
    const site=String(input.site||'').slice(0,80),company=String(input.company||'').slice(0,120),department=String(input.department||'').slice(0,80),heading=String(input.heading||'').slice(0,120);
    const given=new Map((Array.isArray(input.rows)?input.rows:[]).slice(0,100).map(r=>[String(r.formNo||'').slice(0,40),{fields:cleanFields(r.fields),attachments:cleanAttachments(r.attachments)}]));
    for(const result of results){const row=given.get(result.formNo);if(!row)fail(`Missing trial files for ${result.formNo}`);requireTrialUploads(row.attachments);}
-   await tx(async db=>{const stored=(await db.query("SELECT id,code,data FROM hr_records WHERE kind='trialForms' AND status='ACTIVE' AND data->>'batchId'=$1 FOR UPDATE",[batchId])).rows;
-    const rows=[...stored];for(const [formNo,g] of given)if(!stored.some(r=>r.code===formNo))rows.push({id:null,code:formNo,data:{formNo,heading,site,company,department,batchId,fields:g.fields,attachments:g.attachments,stage:'PART1',status:'Sent to driver trainer'}});
+   // Look up selected candidates by their unique form numbers, even across batches.
+   const formNos=results.map(result=>result.formNo);
+   if(formNos.some(formNo=>!formNo)||new Set(formNos).size!==formNos.length)fail('Provide a unique form number for every result');
+   await tx(async db=>{const stored=(await db.query("SELECT id,code,data FROM hr_records WHERE kind='trialForms' AND code=ANY($1::text[]) FOR UPDATE",[formNos])).rows;
+    const rows=results.map(({formNo})=>{const g=given.get(formNo);return stored.find(row=>row.code===formNo)||{id:null,code:formNo,data:{formNo,heading,site,company,department,batchId,fields:g.fields,attachments:g.attachments,stage:'PART1',status:'Sent to driver trainer'}};});
     if(!rows.length)fail('Batch not found',404);
     const closed=(await db.query("SELECT code,data FROM hr_records WHERE kind='trialForms' AND (code = ANY($1) OR data->>'batchId'=$2)",[[...new Set([...given.keys(),...results.map(r=>r.formNo)])],batchId])).rows.filter(r=>directorDecided(r.data)).map(r=>r.code);
     if(closed.length)fail(`${DIRECTOR_FINAL_MESSAGE} (${closed.join(', ')})`,409);

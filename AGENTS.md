@@ -63,6 +63,21 @@ Owner, 4 December 2026: "create a new salary scheme as (SITE_STAFF), which will 
 - Pulse-II: the salary-details feed sends such a person with scheme `FIX`, `salaryScheme: 'SITE_STAFF'` and `phPaid: false` (joining record, else the Employee Master lines; SITE_STAFF and NON-HPC on two lines of one number is a conflict and sends no pay). Pulse-II's Salary Processing (caliber-mis `salaryLine` `phPaid`) then takes the roster's PH-P days out of the payable days and pays no PH ex-gratia; the line's scheme shows "Site Staff (Non-HPC, no PH)".
 - `src/siteStaffSalary.test.ts`, `server/payroll.test.mjs`, `server/mis-salary-details.test.mjs`, `server/employee-master-update.test.mjs` and caliber-mis `test/salary.test.mjs` check it.
 
+# Public holiday: the final rule (hard rule, 5 Dec 2026)
+
+Owner, 5 December 2026, after HR's note "NON HPC" read Majri OC's November roster as 1 + 1 + 1: "we are giving you the final verdict ... one of the employee comes on 8th for duty, he will be paid normal duty one salary, and since it is a public holiday, he will be paid another 1 day extra ... if a person is absent on the PH day ... he will not be paid for the normal duty, but he has to be paid for the PH". Then: "ph working doesn't attract pf ... this is a saving to the company".
+
+| On the public holiday | Working days | PH day | Paid |
+|---|---|---|---|
+| Came for duty | 1 | 1 | 2 days, never 3 |
+| Absent, paid (present the day before or after) | 0 | 1 | 1 day |
+| Absent on both sides, or before the first working day | 0 | 0 | 0 |
+
+- This is what Pulse-II and HR Pulse already paid; only the columns changed. Pulse-II's Final Attendance Roster and Salary Processing show **Working days** (never a holiday not worked), **PH day** (every paid PH, worked or not) and **Total days** = the two added (caliber-mis `dayTotals`, its AGENTS.md has the same section). HR Pulse's Payroll Processing › Days says the same split for a Non-HPC person (`phSplit` in `src/PayrollProcessing.tsx`). SITE_STAFF keeps no PH.
+- **PF**: the extra day for working on a PH attracts no PF. In Pulse-II it is ex-gratia, outside gross and the PF wage (tested there). In HR Pulse PF is typed by HR, so the Days tab tells HR to leave that day out of the PF wage. The holiday pay itself keeps PF: the owner was told that leaving it out is a question for his PF consultant and has not ruled on it. Never remove PF from it without his word.
+- Checked on 5 Dec 2026 against HR's manual sheets of Majri (319 staff, 762 drivers / operators): the manual sheets gave no PH to anyone (PH column 0); the roster had no line counting a PH three times. A total that differs from a manual sheet by 1 on a PH is the manual sheet's missing PH.
+- `src/PayrollProcessing.test.tsx` and caliber-mis `test/final-roster-ph-day.test.mjs` check it.
+
 # Non-HPC: Pulse-II's public holiday rule in HR Pulse payroll
 
 Owner, 4 December 2026: "I need the PH should be applied for non-hpc category". Asked where, he chose HR Pulse Payroll Processing with Pulse-II's rule (caliber-mis `creditHolidays`; Pulse-II already applies it to every FIX line).
