@@ -26,7 +26,7 @@ it('keeps the top bar in one measured row: page name and Sign out, clock, then t
  fireEvent.click(screen.getByRole('button',{name:'Hide sidebar'}));
  expect(left.querySelector('.header-menu')).toBeNull();
  expect(screen.queryByText(/^(Hide|Show) menu$/)).toBeNull();
- // A menu hidden completely (auto-hide, a phone) comes back from the grip on the left edge.
+ // A menu hidden completely (auto-hide, a phone) comes back from the left edge of the screen; nothing is drawn there (no grip).
  expect(document.querySelector('.app')!.className).toContain('collapsed');
  fireEvent.click(screen.getByRole('button',{name:'Open side menu'}));
  expect(document.querySelector('.app')!.className).not.toContain('collapsed');
