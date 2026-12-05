@@ -17,11 +17,27 @@ Owner, 4 December 2026, with "DEPARTMENT MASTER.xlsx" (15 departments, 109 desig
 - Used by the top bar and the joining form of Employee Management (`src/EmployeeLocation.tsx`) and by the Trial Form's Driver / Operator designations (`src/TrialForm.tsx`). A top-bar choice the other group does not offer is cleared when the group changes. The Rejoining Form, Update Existing Employee and Approval Master still read the old shared list; a saved OB / COAL value shows there as "(existing)".
 - Never remove or rename an old department or designation for this. `src/joiningDepartments.test.ts` checks it.
 
-# OT is not calculated for now
+# OT pay: both shifts of a red or orange day are paid (hard rule, 5 Dec 2026)
 
-Owner, 2 December 2026: "FOR NOW WE NEED THE OT TO BE NOT CALCULATED ... PROCESS THE FINAL MUSTER AND SALARY WITHOUT OT", then "also remove OT from HR Pulse payroll processing".
+Owner, 5 December 2026: "If a user does ... A and B shift together, it becomes red. If he does A and C shift, it becomes orange ... he has to be paid for both the shifts ... his daily salary is 1,000 rupees ... 1,000 for the A shift and 1,000 for the B", then "this rule will be final for everything in HR and MIS. And reporting part, red and orange, can be different, but the payment part will be as per the attached photo only. Please make a hard rule". His photo:
 
-- Pulse-II (caliber-mis PR 694, `shared/ot-switch.mjs` `OT_PAID=false`): the Final Attendance Roster gives no OT days and shows none; Salary Processing pays ex-gratia for PH worked only.
+| Shifts in one day | Colour | Days paid |
+|---|---|---|
+| A + B | red | 2 |
+| B + C | red | 2 |
+| A + C | orange | 2 |
+| A + B + C | | 3 |
+| C, then A the next day | red | 2 (two separate dates) |
+
+- Drivers and operators are paid only by Pulse-II's Final Attendance Roster and Salary Processing (shown here under Payroll Management): caliber-mis PR 752 made `OT_PAID` in `shared/ot-switch.mjs` a constant `true`. A date with two working shifts is P + 1 OT day, three is P + 2, and each OT day is paid at the person's own day rate. A VLB shift with 0 trips or an ELB / LMV shift with 0 hours gives no OT; a 12-hour Day / Night card over an A / B / C card is the same work.
+- HR Pulse's own Payroll Processing reads the biometric Final Report (one code a day) and has no shifts, so it is not where a driver's or operator's trip-card days are paid. Nothing in HR Pulse may pay a red or orange day other than as in the photo. Reports (OT colours, OT hours) may show it differently.
+- What stays off below is HR Pulse's own hours-based OT for other staff, and the OT columns of its attendance screens.
+
+# OT is not calculated for now (HR Pulse's own screens, 2 Dec 2026)
+
+Owner, 2 December 2026: "FOR NOW WE NEED THE OT TO BE NOT CALCULATED ... PROCESS THE FINAL MUSTER AND SALARY WITHOUT OT", then "also remove OT from HR Pulse payroll processing". For Pulse-II this was replaced on 5 Dec 2026 (section above).
+
+- Pulse-II: replaced. Until 5 Dec 2026 (caliber-mis PR 694, `OT_PAID=false`) the Final Attendance Roster gave no OT days; since caliber-mis PR 752 it pays both shifts.
 - HR Pulse Payroll Processing: `OT_PAID` in `server/payroll.mjs` (and `src/otSwitch.ts` for the screen) is false. The month has no Overtime line (hours saved before are not paid), the overtime action is refused, the Overtime calculations tab is gone and a new payslip has no OT hours box. A slip finalized before keeps its OT. To pay OT again set both switches to true. `server/payroll.test.mjs` and `src/PayrollProcessing.test.tsx` check it.
 - Attendance Management (owner, 2 Dec 2026: "remove OT from the attendance overtime tab too"): with `src/otSwitch.ts` off there is no Overtime regularization tab, and Trip card and logbook / Shift roster show no OT column, OT total or OT in the export. `src/AttendancePolicy.test.tsx` and `src/MisAttendance.test.tsx` check it.
 
