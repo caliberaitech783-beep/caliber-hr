@@ -43,7 +43,9 @@ export async function resolveImportReferences(db,kind,record,cache){const input=
  // Excel leave sheets are allowed to omit the write-up. Supply a neutral system value so the normal request validator
  // can continue, while manually entered leave requests still require the user-facing Reason field.
  if(kind==='leaveRequests'&&!String(input.name||'').trim())input.name='Imported leave';
- await requestEmployeeSite(db,kind,input,cache);
+ const person=await requestEmployeeSite(db,kind,input,cache);
+ // A balance sheet may leave Name (the description) blank: the employee's own ID and name describe the row.
+ if(kind==='leaveAllocations'&&person&&!String(input.name||'').trim())input.name=`${person.code} · ${person.name}`.slice(0,300);
  for(const f of modules[kind].fields.filter(f=>f.type==='reference'))if(input[f.key]&&!uuid(input[f.key])){const raw=String(input[f.key]).trim(),employee=f.key==='employeeId'&&f.reference==='employees'&&registerKinds.has(kind);const value=kind==='assets'&&f.reference==='sites'?(assetSites[raw.toLowerCase().replace(/\s+/g,' ')]||raw):raw;const site=f.reference==='sites',values=site?siteReferenceValues(value):[];const ref=employee?{rows:await requestEmployeeReference(db,raw,cache)}:site?await db.query("SELECT id FROM hr_records WHERE kind=$1 AND (lower(code)=ANY($2) OR lower(name)=ANY($2)) AND status IN ('ACTIVE','APPROVED')",[f.reference,values]):await db.query("SELECT id FROM hr_records WHERE kind=$1 AND (lower(code)=lower($2) OR lower(name)=lower($2)) AND status IN ('ACTIVE','APPROVED')",[f.reference,value]);ref.rowCount=ref.rows.length;if(ref.rowCount>1)throw Object.assign(new Error(f.label+': multiple records match '+input[f.key]+'; use the unique code'),{status:400});if(!ref.rowCount)throw Object.assign(new Error(f.label+': no active record matches '+input[f.key]),{status:400});input[f.key]=ref.rows[0].id;}return input;}
 
 /** Old import drafts are retried when their list is opened. Successfully validated rows become ordinary drafts;

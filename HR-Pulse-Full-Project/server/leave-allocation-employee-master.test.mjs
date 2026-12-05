@@ -82,6 +82,13 @@ test('Excel upload: the Employee column is matched by number against the Employe
  assert.equal(resolved.siteId,undefined,'a balance carries no site of its own');
 });
 
+test('Excel upload: a blank Name is filled with the employee\'s ID and name; a typed Name is kept',async()=>{
+ const row={code:'A1',employeeId:'6667',leaveTypeId:'PL',periodId:'LP-2026',allocated:'15'};
+ assert.equal((await resolveImportReferences(database(),'leaveAllocations',{...row,name:'  '})).name,'CMPL06667 · STAFF ONE');
+ assert.equal((await resolveImportReferences(database(),'leaveAllocations',row)).name,'CMPL06667 · STAFF ONE');
+ assert.equal((await resolveImportReferences(database(),'leaveAllocations',{...row,name:'PL balance as on 1 Nov 2026'})).name,'PL balance as on 1 Nov 2026');
+});
+
 test('Excel upload: every row is saved, and the Employee Master is read once for the whole sheet',async()=>{
  const db=database({lines:[line(),line({id:secondLine,name:'STAFF TWO',data:{employeeId:'CMLL18726',status:'ACTIVE'}})]}),saved=[];
  const rows=[{name:'PL balance',employeeId:'6667',leaveTypeId:'PL',periodId:'LP-2026',allocated:15},{name:'PL balance',employeeId:'CMPL18726',leaveTypeId:'PL',periodId:'LP-2026',allocated:12},{name:'PL balance',employeeId:'CMLL 6667',leaveTypeId:'PL',periodId:'LP-2026',allocated:3}];
