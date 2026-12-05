@@ -1,4 +1,4 @@
-import {requestEmployeeLookups,registerRequestEmployee} from './request-employees.mjs';
+import {requestEmployeeLookups,registerRequestEmployee,registerEmployeeKinds} from './request-employees.mjs';
 const registerRequestKinds=['leaveRequests','outDutyRequests'];
 import {managementModules} from './management-modules.mjs';
 import {createTelegram,telegramLeaveFlow,odSiteFlow,telegramSteps,queueTelegram,leaveMessage,employeeActor,queueLeaveStep,leaveBot} from './telegram.mjs';
@@ -117,7 +117,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     if(kind==='employeeTransfers'&&!data.employeeId)site=data.fromSiteId;
     else if(['assetEmployees','assetAllocationLog','assetExitClearances','employeeTransfers','outDutyRequests','gatePasses'].includes(kind)||employeeLeaveKinds.includes(kind))site=(await db.query("SELECT data->>'siteId' AS site FROM hr_records WHERE id=$1 AND kind='employees'",[data.employeeId])).rows[0]?.site;
     if(!Object.hasOwn(managementModules,kind)&&![...complianceKinds,'calendarEvents','assetEmployees','assetAllocationLog','assetExitClearances','assets','employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','employeeTransfers','outDutyRequests','gatePasses'].includes(kind))throw problem('Global master changes require an account without a site restriction',403);
-    if(!site&&registerRequestKinds.includes(kind))site=(await registerRequestEmployee(db,data.employeeId))?.data.siteId;
+    if(!site&&registerEmployeeKinds.includes(kind))site=(await registerRequestEmployee(db,data.employeeId))?.data.siteId;
     if(!ids.includes(site))throw problem('This record is outside your assigned Pulse site',403);
   }
   async function references(db,kind,data,id) {
@@ -127,7 +127,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if (!uuid(data[field.key])) throw problem(`${field.label}: choose an existing record`);
       if (data[field.key]===id) throw problem('A record cannot refer to itself');
       const found=await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind=$2 AND status IN ('ACTIVE','APPROVED')"+(kind==='leaveRequests'&&field.key==='employeeId'?' FOR UPDATE':field.reference==='leavePeriods'?' FOR SHARE':''),[data[field.key],field.reference]);
-      if(!found.rowCount && field.key==='employeeId' && registerRequestKinds.includes(kind)) {
+      if(!found.rowCount && field.key==='employeeId' && registerEmployeeKinds.includes(kind)) {
         const employee=await registerRequestEmployee(db,data.employeeId,{lock:true});
         if(employee?.status==='ACTIVE'){found.rows=[employee];found.rowCount=1;}
       }
@@ -319,7 +319,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       const workingHours=await loadWorkingHours(pool).catch(()=>DEFAULT_WORKING_HOURS);
       /* Mess Master (mess-master.mjs): the saved food (mess) deduction master, or null to keep the website's starting one. */
       const messMaster=await loadMessMaster(pool).catch(()=>null);
-      return {profile,workingHours,messMaster,modules:Object.fromEntries(Object.entries(modules).filter(([kind])=>canRead(profile,kind)).map(([kind,config])=>[kind,{...config,fields:config.fields.map(field=>registerRequestKinds.includes(kind)&&field.key==='employeeId'?{...field,reference:'requestEmployees'}:field),canWrite:canWrite(profile,kind)&&(!scoped||Object.hasOwn(managementModules,kind)||[...complianceKinds,'employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','outDutyRequests','gatePasses'].includes(kind))}]))}; },
+      return {profile,workingHours,messMaster,modules:Object.fromEntries(Object.entries(modules).filter(([kind])=>canRead(profile,kind)).map(([kind,config])=>[kind,{...config,fields:config.fields.map(field=>registerEmployeeKinds.includes(kind)&&field.key==='employeeId'?{...field,reference:'requestEmployees'}:field),canWrite:canWrite(profile,kind)&&(!scoped||Object.hasOwn(managementModules,kind)||[...complianceKinds,'employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','outDutyRequests','gatePasses'].includes(kind))}]))}; },
     async list(profile,kind,params) {
       authorize(profile,kind);
       const page=Math.max(1,Math.min(10000,Number(params.get('page'))||1));
@@ -384,7 +384,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if(grantedMenus(profile).has('Approval Management')&&!kinds.includes('employees'))kinds.push('employees');
       if(canRead(profile,'outDutyRequests')||canRead(profile,'gatePasses')||canRead(profile,'employeeTransfers'))for(const kind of ['departments','designations','sites'])if(!kinds.includes(kind))kinds.push(kind);
       const result=await pool.query("SELECT r.id,r.kind,r.code,r.name,CASE WHEN r.kind='designations' THEN r.data->>'departmentId' END AS department_id,CASE WHEN r.kind='employees' THEN r.data->>'siteId' END AS site_id,r.data->>'actor' AS actor FROM hr_records r WHERE r.kind=ANY($1) AND r.status IN ('ACTIVE','APPROVED') AND "+scopeSql('r','$2')+" ORDER BY r.name LIMIT 10000",[kinds,await siteIds(pool,profile)]);
-      if(registerRequestKinds.some(kind=>canRead(profile,kind))){
+      if(registerEmployeeKinds.some(kind=>canRead(profile,kind))){
         result.rows.push(...await requestEmployeeLookups(pool,await siteIds(pool,profile),result.rows.filter(row=>row.kind==='employees')));
       }
       if(profile.permissions?.leaveOnly){
