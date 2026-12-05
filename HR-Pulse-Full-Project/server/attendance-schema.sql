@@ -494,6 +494,28 @@ DO $$ BEGIN
  END IF;
 END $$;
 
+-- Owner, 5 Dec 2026 (hard rule, "Single-Punch Attendance and Salary Treatment"): a single punch on a date of
+-- November 2026 is Present, a full paid day. New calculations apply it in dat-rules.mjs (singlePunchDay). Correct the
+-- locked Final Report rows of November once: a row the biometric rules had rated MP whose raw punches of that date are
+-- one press (every punch within 5 minutes). bio_status keeps MP and the remark says why, so the change stays traceable.
+-- A locked day this does not reach (stale bio_status, a manual A that won over a single OUT, a second machine ID) is
+-- repaired by Final Report › Refresh locked days, which applies the same rule from the full calculation.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-single-punch-present-nov-2026') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-single-punch-present-nov-2026'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-single-punch-present-nov-2026') THEN
+   UPDATE hr_dat_final f SET status='P',remark=concat_ws(' · ',nullif(f.remark,''),'Single punch counted present (hard rule for 1–30 Nov 2026) (was '||f.status||')')
+   WHERE f.day BETWEEN DATE '2026-11-01' AND DATE '2026-11-30' AND f.status IN ('A','MP') AND f.bio_status='MP' AND coalesce((
+    SELECT count(*)>0 AND max(p.punched_at)-min(p.punched_at)<=interval '5 minutes'
+    FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1
+   ),false);
+   INSERT INTO hr_schema_marks(name) VALUES('final-single-punch-present-nov-2026');
+  END IF;
+ END IF;
+END $$;
+
 -- C-Off (comp-off.mjs, owner 2 Dec 2026): one line per C-off form. A weekly off worked earns the C-off (read from the
 -- attendance, never stored); the form takes it on a working day within 60 days. Approved lines are C / HC in the register.
 -- Never part of the purge above.

@@ -251,7 +251,7 @@ test('attendance by the final rules: duties on the In date, MP, A and DO by mach
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
   const rows = [
     punch('2050', '2026-11-01 20:01:37', '0'), punch('2050', '2026-11-02 08:03:00', '1'),   // night duty: 1 Nov, 12:01
-    punch('2050', '2026-11-03 09:00:00', '0'),                                              // In, no Out: 3 Nov MP
+    punch('2050', '2026-11-03 09:00:00', '0'),                                              // In, no Out: a single punch of Nov 2026 is P (hard rule, 5 Dec 2026)
     punch('3000', '2026-11-01 09:00:00', '0'), punch('3000', '2026-11-01 17:00:00', '1'),   // WH blank: Hours missing
     punch('555', '2026-11-01 08:00:00', '0'), punch('555', '2026-11-03 18:00:00', '1'),     // not in Employee Master
     punch('2050', '2026-10-31 07:00:00', '0')];                                             // the day before: read, not listed
@@ -259,10 +259,11 @@ test('attendance by the final rules: duties on the In date, MP, A and DO by mach
   const r = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-01', to: '2026-11-04'}));
   assert.deepEqual(r.machines, [{key: `${SITE.id}:3`, machineNo: 3, name: 'Main gate', days: ['2026-11-01', '2026-11-02', '2026-11-03']}]);
   const sunita = r.people.find(p => p.code === 'CMLL2050');
-  assert.deepEqual(sunita.days.map(d => [d.date, d.status, d.tone]), [['2026-11-01', 'P', 'green'], ['2026-11-02', 'A', ''], ['2026-11-03', 'MP', ''], ['2026-11-04', 'DO', '']]);
+  assert.deepEqual(sunita.days.map(d => [d.date, d.status, d.tone]), [['2026-11-01', 'P', 'green'], ['2026-11-02', 'A', ''], ['2026-11-03', 'P', 'green'], ['2026-11-04', 'DO', '']]);
+  assert.deepEqual([sunita.days[2].singlePunch, sunita.days[2].calc.at(-1)], [true, 'Single punch counts as present (hard rule for 1–30 Nov 2026) → P']);
   assert.deepEqual(sunita.days[0].calc, ['1 Nov 08:01 PM → 2 Nov 08:03 AM = 12:01', '= 12:01, WH 9 → P']);
   assert.deepEqual(sunita.days[0].punches.map(p => [p.time, p.kind, p.machine]), [['08:01 PM', 'In', '3 · Main gate']]);
-  assert.deepEqual(sunita.totals, {P: 1, POrange: 0, HD: 0, A: 1, MP: 1, DO: 1, HM: 0, minutes: 721});
+  assert.deepEqual(sunita.totals, {P: 2, POrange: 0, HD: 0, A: 1, MP: 0, DO: 1, HM: 0, minutes: 721});
   const kiran = r.people.find(p => p.code === 'CMLL3000');
   assert.deepEqual([kiran.workingHours, kiran.days[0].status], [null, 'HM']);
   assert.deepEqual(r.unknown, [{biometricId: '555', punches: 2, reason: 'Not in Employee Master', machines: ['3 · Main gate']}]);
@@ -297,12 +298,12 @@ test('NCL A-Form case and separator variants also produce one employee row', asy
 test('Biometric Exception Master: a listed day is P without a punch, and a listed employee who never punched is on the sheet', async () => {
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
   const rows = [punch('2050', '2026-11-01 09:00:00', '0'), punch('2050', '2026-11-01 18:30:00', '1'),   // 1 Nov worked: P by the rules
-    punch('2050', '2026-11-03 09:00:00', '0'),                                                          // 3 Nov In only: MP by the rules
+    punch('2050', '2026-11-03 09:00:00', '0'),                                                          // 3 Nov In only: P by the single-punch rule of Nov 2026
     punch('3000', '2026-11-02 09:00:00', '0'), punch('3000', '2026-11-02 17:00:00', '1')];              // not listed: unchanged
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows, final: true}, params({}));
   const query = params({site: 'Majri OC', from: '2026-11-01', to: '2026-11-04'});
   const before = await dat(hr, 'dat/register', 'GET', {}, query);
-  assert.deepEqual(before.people.find(p => p.code === 'CMLL2050').days.map(d => d.status), ['P', 'A', 'MP', 'DO']);
+  assert.deepEqual(before.people.find(p => p.code === 'CMLL2050').days.map(d => d.status), ['P', 'A', 'P', 'DO']);
   // Sunita is on the list from 2 Nov, and was taken off with 3 Nov as the last day; Ravi (no punch) is on it from 3 Nov.
   pool.exceptions.push({number: '2050', site_id: SITE.id, from_date: '2026-11-02', to_date: '2026-11-03'}, {number: '4100', site_id: SITE.id, from_date: '2026-11-03', to_date: ''},
     {number: '4200', site_id: NCL.id, from_date: '2026-11-01', to_date: ''}, {number: '4300', site_id: SITE.id, from_date: '2026-11-01', to_date: ''});
@@ -326,7 +327,7 @@ test('employee attendance card: one person month by month since 1 Nov, locked Fi
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-12-02'});
   const rows = [
     punch('CMPL1431', '2026-11-02 08:00:00', '0'), punch('CMPL1431', '2026-11-02 20:00:00', '1'),   // 12:00 of WH 12: P
-    punch('1431', '2026-11-03 08:00:00', '0'),                                                       // In only: MP (an alias ID)
+    punch('1431', '2026-11-03 08:00:00', '0'), punch('1431', '2026-11-03 08:40:00', '0'),            // two Ins 40 min apart, no Out: MP (an alias ID); one In alone would be P in Nov 2026
     punch('2050', '2026-11-04 09:00:00', '0'), punch('2050', '2026-11-04 18:00:00', '1'),            // someone else: machine has punches
     punch('CMPL1431', '2026-12-01 08:00:00', '0'), punch('CMPL1431', '2026-12-01 20:00:00', '1')];
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows, final: true}, params({}));
