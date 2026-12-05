@@ -89,7 +89,8 @@ export function payslipContent(slip){
   };
   const rates=slip.rates||{};
   // Salary Head Master lines (head_<CODE>) follow the fixed ones, by their names.
-  const withHeads=(list,amounts)=>[...list.filter(([k])=>k in amounts),...Object.keys(amounts).filter(k=>k.startsWith('head_'))
+  // OT is not calculated for now: an Overtime line of 0 (slips finalized before) is not printed; a paid one stays.
+  const withHeads=(list,amounts)=>[...list.filter(([k])=>k in amounts&&(k!=='overtime'||amounts[k]>0)),...Object.keys(amounts).filter(k=>k.startsWith('head_'))
     .map(k=>[k,slip.salaryHeads?.lines?.find(l=>'head_'+l.code===k)?.name||k.slice(5)])];
   const EARN=withHeads([['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']],slip.earnings);
   const DED=withHeads([['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['loanRecovery','Loan / advance'],['mess','Food (mess)']],slip.deductions);
