@@ -555,3 +555,13 @@ test('Refresh leaves a P* correction and a single In (MP) as they were locked; t
   const [lone] = buildRectification({register: {...register, people: [{...register.people[0], days: [{...outOnlyDay(D[0]), duties: []}]}]}, manual: [mark('CMLL1207', D[0], 'A')], edits: [], locked: new Set()});
   assert.deepEqual([lone.days[0].final, lone.days[0].manualAWins], ['A', true]);
 });
+
+test('only In punches of November 2026 (owner, 5 Dec 2026): P with its own remark, never an OTP case, manual A does not win', () => {
+  const inOnly = date => ({...day(date, 'P'), singlePunch: true, inOnly: true, punches: [{time: '08:00 AM', kind: 'In'}, {time: '08:40 AM', kind: 'In'}],
+    calc: ['Only In punches on the day count as present (hard rule for 1–30 Nov 2026) → P']});
+  const reg = {dates: D, machines: [{days: D}], people: [{...register.people[0], days: [inOnly(D[0]), singleDay(D[1])]}]};
+  const [p] = buildRectification({register: reg, manual: [mark('CMLL1207', D[0], 'A'), mark('CMLL1207', D[1], 'A')], edits: [], locked: new Set()});
+  assert.deepEqual(p.days.map(d => [d.final, d.kind, d.editable, d.inOnly]), [['P', 'ok', false, true], ['P', 'ok', false, false]]);
+  assert.equal(p.days[0].remark, 'Only In punches counted present (hard rule for 1–30 Nov 2026)');
+  assert.equal(p.days[1].remark, 'Single punch counted present (hard rule for 1–30 Nov 2026)');
+});

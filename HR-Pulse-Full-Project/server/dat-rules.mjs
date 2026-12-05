@@ -51,6 +51,13 @@ export const FIRST_LAST_NOTE = 'hard rule from 1 Nov 2026: first In → last Out
 export const SINGLE_PUNCH_FROM = '2026-11-01', SINGLE_PUNCH_TO = '2026-11-30';
 export const SINGLE_PRESS_SECONDS = 5 * 60;
 export const SINGLE_PUNCH_NOTE = 'Single punch counts as present (hard rule for 1–30 Nov 2026) → P';
+/* Hard rule (owner, 5 Dec 2026, on Ram's two In punches of 14 Nov: "his one single punch is present then why he is getting
+   absent"): a person with two punches on a date never gets less than a person with one. On 1–30 Nov 2026 a date with
+   no duty whose punches are all In is Present however many they are and however far apart (all Out already is, Rule 5),
+   and punches left without a duty are not joined across midnight into one duty of more than 16:00, which used up the
+   next date's punches and left it A: each date is then judged by its own punches. */
+export const IN_ONLY_NOTE = 'Only In punches on the day count as present (hard rule for 1–30 Nov 2026) → P';
+const singlePunchDate = date => date >= SINGLE_PUNCH_FROM && date <= SINGLE_PUNCH_TO;
 /** The punches left without a duty on a date are one press, and the date is inside the rule's dates. */
 export function singlePunchDay(date, punches) {
   if (date < SINGLE_PUNCH_FROM || date > SINGLE_PUNCH_TO || !punches.length) return false;
@@ -181,6 +188,8 @@ function oneHourDuties(list, duties, alone) {
     const first = run[0].punch, last = run.at(-1).punch, elapsed = seconds(last.at) - seconds(first.at);
     const minutes = Math.floor(elapsed / 60);
     if (elapsed < MIN_OUT_MINUTES * 60 || elapsed > MAX_LONG_DUTY_MINUTES * 60) continue;
+    // Hard rule (owner, 5 Dec 2026): in November 2026 such punches of two dates more than 16:00 apart stay with their own dates.
+    if (singlePunchDate(first.at.slice(0, 10)) && last.at.slice(0, 10) !== first.at.slice(0, 10) && elapsed > MAX_DUTY_MINUTES * 60) continue;
     const sameKey = (isIn(first.key) && isIn(last.key)) || (isOut(first.key) && isOut(last.key));
     duties.push({date: first.at.slice(0, 10), in: first, out: last, minutes, extra: run.slice(1, -1).map(r => r.punch),
       ...(sameKey ? {wrongKey: isIn(first.key) ? 'In' : 'Out'} : {}), ...(minutes > MAX_DUTY_MINUTES ? {long: true} : {})});
@@ -235,6 +244,9 @@ export function rateDays({punches, dates, wh, machineDays}) {
         calc: [...lines, 'Unmatched OUT punch counts as present at every site → P']};
       // Hard rule (owner, 5 Dec 2026): a single punch of 1–30 Nov 2026 is Present, a full paid day, whatever its time.
       if (single) return {...base, status: 'P', tone: 'green', marked: true, singlePunch: true, calc: [...lines, SINGLE_PUNCH_NOTE]};
+      // Hard rule (owner, 5 Dec 2026): only In punches on a date of 1–30 Nov 2026, however many and however far apart, is Present.
+      if (singlePunchDate(date) && dayAlone.every(one => isIn(one.punch.key))) return {...base, status: 'P', tone: 'green', marked: true, singlePunch: true, inOnly: true,
+        calc: [...lines, IN_ONLY_NOTE]};
       return {...base, status: 'MP', tone: '', box: [`${p.time} ${p.kind}`.trim(), short + (dayAlone.length > 1 ? ` +${dayAlone.length - 1}` : '')], calc: [...lines, '→ MP']};
     }
     if (dayDuties.length) {

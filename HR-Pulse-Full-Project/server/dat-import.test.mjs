@@ -327,7 +327,7 @@ test('employee attendance card: one person month by month since 1 Nov, locked Fi
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-12-02'});
   const rows = [
     punch('CMPL1431', '2026-11-02 08:00:00', '0'), punch('CMPL1431', '2026-11-02 20:00:00', '1'),   // 12:00 of WH 12: P
-    punch('1431', '2026-11-03 08:00:00', '0'), punch('1431', '2026-11-03 08:40:00', '0'),            // two Ins 40 min apart, no Out: MP (an alias ID); one In alone would be P in Nov 2026
+    punch('1431', '2026-11-03 08:00:00', '0'), punch('1431', '2026-11-03 08:40:00', '1'),            // In and Out 40 min apart: MP (an alias ID); one In, or only Ins, would be P in Nov 2026
     punch('2050', '2026-11-04 09:00:00', '0'), punch('2050', '2026-11-04 18:00:00', '1'),            // someone else: machine has punches
     punch('CMPL1431', '2026-12-01 08:00:00', '0'), punch('CMPL1431', '2026-12-01 20:00:00', '1')];
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows, final: true}, params({}));
