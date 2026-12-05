@@ -78,6 +78,18 @@ Owner, 5 December 2026, after HR's note "NON HPC" read Majri OC's November roste
 - Checked on 5 Dec 2026 against HR's manual sheets of Majri (319 staff, 762 drivers / operators): the manual sheets gave no PH to anyone (PH column 0); the roster had no line counting a PH three times. A total that differs from a manual sheet by 1 on a PH is the manual sheet's missing PH.
 - `src/PayrollProcessing.test.tsx` and caliber-mis `test/final-roster-ph-day.test.mjs` check it.
 
+# A public holiday inside paid leave is PL (hard rule, 5 Dec 2026)
+
+Owner, 5 December 2026, on "PL 1 to 10 with the PH on the 8th": "in this scenario it should not be in PH in any case ... the PH day should be calculated in user PL day. it means that -- all 10 days should be calculated in PL of user, no PH should be consider in this case."
+
+- `buildRegister` (`server/attendance-register.mjs`): a holiday of the person's site on a date inside an **approved paid leave** (mark PL) is **PL**, calendar and status, note "<holiday> inside paid leave: counted as PL". The first and last day of the leave count as inside. So the Final Report, Rectification, the Biometric Exception lock fill, the trip card calendar and payroll all read PL for it.
+- Not changed: a holiday inside leave waiting for approval, of an unpaid type (both L) or a comp off (CO) stays H / PH. Worked on the holiday (P from punches) stays P, a PH worked.
+- Final Report › **Refresh leave / OD / punches on locked days** turns a locked PH of such a day into PL (remark "Public holiday inside paid leave counted as PL (was PH)"). No OTP.
+- The leave request already counts calendar days with holidays (`leave.mjs`, `days`), so PL 1–10 is 10 days on the request and now 10 PL days in attendance.
+- What follows from it, by the existing rules: the day is paid as PL for every salary type (Site Staff and Pulse-II's No-PH list included, where a PH was not paid); it takes mess like any PL day (a PH not worked took none); it counts in Pulse-II's 10 PL days a month (`FINAL_ROSTER_PL_MONTH_MAX`), so PL 1–11 with a PH inside is 11 PL and the 11th is A.
+- Pulse-II does the same in its Final Attendance Roster (caliber-mis `holidayInLeave` in `shared/final-roster.mjs`), so a PH that HR Pulse locked before this rule is PL there too.
+- `server/attendance-register.test.mjs` and `server/dat-rectification.test.mjs` check it. Never let a holiday win over approved paid leave again without the owner's word.
+
 # Non-HPC: Pulse-II's public holiday rule in HR Pulse payroll
 
 Owner, 4 December 2026: "I need the PH should be applied for non-hpc category". Asked where, he chose HR Pulse Payroll Processing with Pulse-II's rule (caliber-mis `creditHolidays`; Pulse-II already applies it to every FIX line).

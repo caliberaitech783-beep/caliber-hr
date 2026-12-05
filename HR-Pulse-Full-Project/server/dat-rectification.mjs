@@ -591,7 +591,8 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
     // because Excel-only people were never read from the HR calendar). Only a locked A changes, and only to what the HR
     // calendar now gives for the day (approved leave, OD, VTC, C-off, public holiday, weekly off), or to P when the raw
     // biometric day has only OUT punches and no IN. A locked A, MP or HD that is P by the first In → last Out hard rule
-    // (owner, 5 Dec 2026, from 1 Nov 2026) becomes P. Other normal duties, unmatched IN punches, P* corrections and every other
+    // (owner, 5 Dec 2026, from 1 Nov 2026) becomes P. A locked PH inside an approved paid leave becomes PL (owner's hard rule,
+    // 5 Dec 2026: a public holiday inside PL is PL). Other normal duties, unmatched IN punches, P* corrections and every other
     // locked status stay. The site's Office HR or an HR administrator runs it; no OTP, since it writes what "Lock
     // attendance" itself would have kept under the standing rules.
     if (route === 'dat/final/refresh' && method === 'POST') {
@@ -630,6 +631,14 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
           const firstLast = d.firstLast && d.final === 'P' && (finalReportCode(row.status) === 'A' || row.status === 'HD');
           // HM up to 30 Nov is P (owner, 4 Dec 2026): a locked HM (shown as A) of such a day becomes P.
           // A single punch of 1–30 Nov 2026 is P (owner's hard rule, 5 Dec 2026): a locked MP or A of such a day becomes P.
+          // A public holiday inside an approved paid leave is PL (owner's hard rule, 5 Dec 2026): a locked PH of such a day
+          // becomes PL. A PH worked (locked P) stays.
+          const holidayInLeave = row.status === 'PH' && d.final === 'PL';
+          if (holidayInLeave) {
+            changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: 'PH', to: 'PL',
+              remark: [row.remark, 'Public holiday inside paid leave counted as PL (was PH)'].filter(Boolean).join(' · ').slice(0, 300)});
+            continue;
+          }
           const target = firstLast || (d.outOnly && !d.manualAWins) || d.hmPresent || d.singlePunch ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
           if (!firstLast && (finalReportCode(row.status) !== 'A' || !target)) continue;
           const reason = firstLast ? 'First In → last Out counted present, hard rule from 1 Nov 2026'

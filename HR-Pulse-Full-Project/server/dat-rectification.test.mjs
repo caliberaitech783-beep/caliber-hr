@@ -357,6 +357,25 @@ test('Refresh locked days turns a locked A into the approved OD, and nothing els
   await assert.rejects(api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', body), /No locked day/);
 });
 
+test('a public holiday inside approved paid leave is PL in Rectification, and Refresh turns a locked PH of it into PL (owner, 5 Dec 2026)', async () => {
+  // Rectification: the HR calendar gives PL for the holiday inside the leave (attendance-register.mjs), so the final is PL.
+  const noPunch = {...register, people: [{...register.people[0], days: [day(D[0], 'A'), day(D[1], 'A')]}]};
+  const [p] = buildRectification({register: noPunch, manual: [], edits: [], locked: new Set(), calendar: new Map([['1207', new Map([[D[0], 'PL'], [D[1], 'H']])]])});
+  assert.deepEqual(p.days.map(d => d.final), ['PL', 'PH'], 'a holiday outside the leave stays PH');
+  // A day locked as PH before the rule: Refresh makes it PL; a PH outside the leave stays.
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [{day: D[0], person_key: '1207', status: 'PH', remark: 'Diwali'}, {day: D[1], person_key: '1207', status: 'PH', remark: 'Diwali'}];
+  const api = rect(db, sent, {datRegister: async () => noPunch,
+    loadHrCalendar: async () => ({rows: [{code: 'CMPL1207', days: [{date: D[0], calendar: 'PL'}, {date: D[1], calendar: 'H'}]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.equal(out.updated, 1);
+  assert.deepEqual(out.employees, [{code: 'CMPL1207', name: 'Santosh', days: [{date: D[0], from: 'PH', to: 'PL'}]}]);
+  assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['1207', D[0], 'PL']]);
+  assert.equal(db.s.final[0].remark, 'Diwali · Public holiday inside paid leave counted as PL (was PH)');
+  assert.equal(sent.audit.at(-1).action, 'REFRESH_LOCKED_ATTENDANCE');
+});
+
 test('Refresh locked days turns every OUT-only A into P, but not an unmatched IN (all-site rule)', async () => {
   const db = fakeDb(), sent = {messages: [], audit: []};
   db.s.locks = [D[0], D[1]];
