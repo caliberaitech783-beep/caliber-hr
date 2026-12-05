@@ -63,13 +63,41 @@ Owner, 4 December 2026: "create a new salary scheme as (SITE_STAFF), which will 
 - Pulse-II: the salary-details feed sends such a person with scheme `FIX`, `salaryScheme: 'SITE_STAFF'` and `phPaid: false` (joining record, else the Employee Master lines; SITE_STAFF and NON-HPC on two lines of one number is a conflict and sends no pay). Pulse-II's Salary Processing (caliber-mis `salaryLine` `phPaid`) then takes the roster's PH-P days out of the payable days and pays no PH ex-gratia; the line's scheme shows "Site Staff (Non-HPC, no PH)".
 - `src/siteStaffSalary.test.ts`, `server/payroll.test.mjs`, `server/mis-salary-details.test.mjs`, `server/employee-master-update.test.mjs` and caliber-mis `test/salary.test.mjs` check it.
 
+# Public holiday: the final rule (hard rule, 5 Dec 2026)
+
+Owner, 5 December 2026, after HR's note "NON HPC" read Majri OC's November roster as 1 + 1 + 1: "we are giving you the final verdict ... one of the employee comes on 8th for duty, he will be paid normal duty one salary, and since it is a public holiday, he will be paid another 1 day extra ... if a person is absent on the PH day ... he will not be paid for the normal duty, but he has to be paid for the PH". Then: "ph working doesn't attract pf ... this is a saving to the company".
+
+| On the public holiday | Working days | PH day | Paid |
+|---|---|---|---|
+| Came for duty | 1 | 1 | 2 days, never 3 |
+| Absent, paid (present the day before or after) | 0 | 1 | 1 day |
+| Absent on both sides, or before the first working day | 0 | 0 | 0 |
+
+- This is what Pulse-II and HR Pulse already paid; only the columns changed. Pulse-II's Final Attendance Roster and Salary Processing show **Working days** (never a holiday not worked), **PH day** (every paid PH, worked or not) and **Total days** = the two added (caliber-mis `dayTotals`, its AGENTS.md has the same section). HR Pulse's Payroll Processing › Days says the same split for a Non-HPC person (`phSplit` in `src/PayrollProcessing.tsx`). SITE_STAFF keeps no PH.
+- **PF**: the extra day for working on a PH attracts no PF. In Pulse-II it is ex-gratia, outside gross and the PF wage (tested there). In HR Pulse PF is typed by HR, so the Days tab tells HR to leave that day out of the PF wage. The holiday pay itself keeps PF: the owner was told that leaving it out is a question for his PF consultant and has not ruled on it. Never remove PF from it without his word.
+- Checked on 5 Dec 2026 against HR's manual sheets of Majri (319 staff, 762 drivers / operators): the manual sheets gave no PH to anyone (PH column 0); the roster had no line counting a PH three times. A total that differs from a manual sheet by 1 on a PH is the manual sheet's missing PH.
+- `src/PayrollProcessing.test.tsx` and caliber-mis `test/final-roster-ph-day.test.mjs` check it.
+
+# A public holiday inside paid leave is PL (hard rule, 5 Dec 2026)
+
+Owner, 5 December 2026, on "PL 1 to 10 with the PH on the 8th": "in this scenario it should not be in PH in any case ... the PH day should be calculated in user PL day. it means that -- all 10 days should be calculated in PL of user, no PH should be consider in this case."
+
+- `buildRegister` (`server/attendance-register.mjs`): a holiday of the person's site on a date inside an **approved paid leave** (mark PL) is **PL**, calendar and status, note "<holiday> inside paid leave: counted as PL". The first and last day of the leave count as inside. So the Final Report, Rectification, the Biometric Exception lock fill, the trip card calendar and payroll all read PL for it.
+- Not changed: a holiday inside leave waiting for approval, of an unpaid type (both L) or a comp off (CO) stays H / PH. Worked on the holiday (P from punches) stays P, a PH worked.
+- Final Report › **Refresh leave / OD / punches on locked days** turns a locked PH of such a day into PL (remark "Public holiday inside paid leave counted as PL (was PH)"). No OTP.
+- The leave request already counts calendar days with holidays (`leave.mjs`, `days`), so PL 1–10 is 10 days on the request and now 10 PL days in attendance.
+- What follows from it, by the existing rules: the day is paid as PL for every salary type (Site Staff and Pulse-II's No-PH list included, where a PH was not paid); it takes mess like any PL day (a PH not worked took none).
+- **Not in the 10 PL days a month** (owner, 5 Dec 2026, later the same day: "no, dont count it", then "Yes, as recommended"; caliber-mis PR 758, commit 12625c0): in Pulse-II the holiday turned PL is not counted in `FINAL_ROSTER_PL_MONTH_MAX` and does not use the leave balance. PL 1–11 with a PH on the 8th is 11 PL, nothing A (10 leave days + the holiday); PL 1–12 is 11 PL and the 12th is A. Paid days are the same as when the holiday showed PH: only its letter changes. A person with no PL balance left gets A on the holiday. Never count the holiday in the 10 again without the owner's word.
+- Pulse-II does the same in its Final Attendance Roster (caliber-mis `holidayInLeave` in `shared/final-roster.mjs`), so a PH that HR Pulse locked before this rule is PL there too.
+- `server/attendance-register.test.mjs` and `server/dat-rectification.test.mjs` check it. Never let a holiday win over approved paid leave again without the owner's word.
+
 # Non-HPC: Pulse-II's public holiday rule in HR Pulse payroll
 
 Owner, 4 December 2026: "I need the PH should be applied for non-hpc category". Asked where, he chose HR Pulse Payroll Processing with Pulse-II's rule (caliber-mis `creditHolidays`; Pulse-II already applies it to every FIX line).
 
 - A joined employee whose Salary Type is NON (Non-HPC, not SITE_STAFF) gets the Final Report's paid days with `attendanceDays(month, rows, {phRule:true})` (`nonHpcPhRule`, `attendanceOptions` in `server/payroll.mjs`): a PH worked (P, P* or HD on a Holiday Master day of the Final Report line's site) is 2 paid days; a PH not worked is paid only when the nearest day before or after (passing over PH and WO; the 10 days before the month are read) is P, P*, HD, HC, C, CO, PL, OD or a PH worked; else not paid. A day not locked is not present.
 - HPC, Standard and every other scheme keep a PH paid once; SITE_STAFF keeps no PH paid. The Days tab names the PH worked / paid / not paid; the slip stores `attendance.phRule`. `server/payroll.test.mjs` checks it.
-- **Mess on a PH** (owner, 4 Dec 2026, with his 7 / 8 (PH) / 9 Nov table and "if any user works on PH day, his mess should be deducted"; site rates as in his Salary Scheme mess Excel, which is the Mess Master as saved): a per day mess is taken on the paid days less the PH credit that has no food (`attendanceDays` `messPhOff`, `messForMonth(mess, paidDays, phOff)`): a PH not worked but paid takes no mess; a PH worked takes mess once (a Non-HPC PH worked is paid 2, mess 1). Every scheme. The Days tab says the mess days. Pulse-II's Salary Processing still takes mess on its payable days (caliber-mis not changed).
+- **Mess on a PH** (owner, 4 Dec 2026, with his 7 / 8 (PH) / 9 Nov table and "if any user works on PH day, his mess should be deducted"; site rates as in his Salary Scheme mess Excel, which is the Mess Master as saved): a per day mess is taken on the paid days less the PH credit that has no food (`attendanceDays` `messPhOff`, `messForMonth(mess, paidDays, phOff)`): a PH not worked but paid takes no mess; a PH worked takes mess once (a Non-HPC PH worked is paid 2, mess 1). Every scheme. The Days tab says the mess days. Pulse-II's Salary Processing has the same rule since caliber-mis PR 735 (live 4 Dec 2026): mess on the payable days less the PH-P days (`salaryLine` `messDays` in caliber-mis `shared/salary-calc.mjs`); a PH-W is one payable day there (its second day is ex-gratia), so it takes mess once; Site Staff's PH-P is already out of the payable days. A sheet or slip finalized before the fix keeps the mess it was issued with.
 
 # Imported leave and OD recognize the complete Employee Master
 
@@ -316,6 +344,7 @@ Owner, 30 Nov 2026: VTC, leave and OD left Pulse-II's Masters menu (VTC Master, 
 - Driver / Operator too (owner, 1 Dec 2026: "i need the od master working for Driver/ Operator category also ... it should fetch the details in final attendence roaster"): a request whose employee was picked from Employee Master (an imported line, `employeeId` = the register line's id; most drivers and operators) is sent as well, by that line's Employee ID and site. A joined employee is still read first. Pulse-II's Roster 1 marks a driver's locked day with no trip card OD when an approved OD covers it (`driverDay` `hrOd` in caliber-mis `shared/final-roster.mjs`); a day on a trip card stays P, and a day the Directors have not locked stays "?" (its note says the OD is approved).
 - The written reason, OD purpose, audio and attachment are never sent.
 - `HR-Pulse-Full-Project/server/mis-leave-od.mjs`; `server/mis-leave-od.test.mjs` (in the API deploy list) checks it. Pulse-II reads it in `server/routes/final-roster.mjs`.
+- **PL balance** (owner, 5 Dec 2026, to Pulse-II: "if he has 15 paid leaves, he is allowed to take complete 15. And if he goes to 17 leaves, then his payment will go for 2 absent"; asked, he chose the balance kept here in **Leave Allocation**, the 10-PL-a-month limit kept until HR has loaded the balances). The feed also sends `plBalances`: every ACTIVE Leave Allocation that is not an upload draft, of leave type **PL or EL** (`PL_BALANCE_TYPES`), of the leave period holding the first date asked, by employee number: `{employeeCode, number, allocated, type, period}`. `allocated` is the balance as HR entered it (the balance on the first day of the first month Pulse-II's rule is on); Pulse-II counts the days paid from it month by month, so HR enters it once per leave year and does not lower it as leave is taken. Pulse-II uses it **from December 2026** (owner, 5 Dec 2026: "it should check user balance leave ... if leave is not balance than it should consider as A", then "from December"; caliber-mis PR 762; its Azure setting `FINAL_ROSTER_PL_BALANCE_FROM` moves the month or switches it off): other staff are paid leave up to the balance, then A, and **a person with no line here gets A for every paid leave day** (and for a holiday inside it). November 2026 keeps the 10 PL days a month. If this feed cannot be read, Pulse-II makes nobody A for a missing balance. On 5 Dec 2026 no person had a real allocation: the 98 lines are upload drafts whose CMPL codes matched no employee, so **HR must load every staff member's PL balance in Leave Allocation before December salary**.
 
 # VTC and gate pass reach the roster and salary after final approval
 
@@ -360,6 +389,43 @@ Owner, 29 November 2026: "i need this attendance to be adjusted in Payslip".
   - `server/payroll.test.mjs` (bulk decisions, pages and savepoints, ZIP) and `src/PayrollProcessing.test.tsx` check it.
 - Employer cost: employer PF equal to the employee's PF, employer ESIC 3.25% of gross only when the employee pays ESIC, gratuity 4.81% of earned basic; monthly CTC is gross plus these. Year to date runs April to March: finalized slips of the financial year before the month, plus the month.
 - `attendanceDays` / `readAttendance` in `HR-Pulse-Full-Project/server/payroll.mjs` and `src/Payslip.tsx` hold it; `server/payroll.test.mjs` and `src/Payslip.test.tsx` check it.
+
+# First In → last Out is Present: hard rule from 1 Nov 2026 (DAT attendance)
+
+Owner, 5 Dec 2026, with the Excel "IN AND OUT MULTIPLE TIMES A DAY" (Shyam: 10 AM In, 1 PM out for work, 3 PM back,
+8 PM Out = paid 10 AM → 8 PM; Munna: 10 AM, 1, 3, 5, 6 PM, 9 PM = paid 10 AM → 9 PM): "make this rule from 1st of
+November, very hard rule ... the first in and [last] out, if it works for 8 hours, 10 hours, 12 hours is not issue. Mark
+him as present." He will unlock November again; a mismatch left after that is made Present with Mohit Chadda's OTP
+(Pulse-II Final Attendance Roster, Absent → Present correction, live since 4 Dec 2026).
+
+Why: Rule 2/3 paired punches by machine key and added the In → Out pieces, so the time out for work was cut (Shyam
+8 h, not 10 h), and an arrival pressed as Out (59% of November's out-and-back days at the 7 DAT sites) was dropped:
+only the afternoon piece counted, so the day was HD, MP or A, and Pulse-II got the afternoon In (CMLL18165, 2 Nov:
+real 07:11 → 19:14, sent 13:20 → 19:14). November had 208 such days (A 58, MP 83, HD 67), 169 people; 19 were locked A
+"Short hours in bio, no edit" at Majri OC, Dudhichua OB East and Gauri Pauni OB.
+
+- `server/dat-rules.mjs` Rule 11 (`FIRST_LAST_FROM = '2026-11-01'`, `firstLastDays` in `pairPunches`): on every date
+  from 1 Nov the punches of the date that are not part of a duty running past midnight become one duty, the first punch
+  → the last punch, any keys, when they are at least 1:00 apart (`firstLast: true`); the punches in between stay
+  visible as "in between: out and back, not cut". A date already one duty from its first to its last punch is unchanged.
+- `rateDays`: from 1 Nov a date with a duty is P whatever the hours: green from WH − 1 h, else orange (hours short).
+  No HD, no A by hours, no Rule 5a MP. The day carries `firstLast: true` when the rule made it. Unchanged: punches
+  less than 1:00 apart (and more than one press) stay MP; WH blank stays HM (owner, 4 Dec 2026: HM is P only up to 30
+  Nov, in Rectification); night duties, the 16 h / 24 h limits, unmatched OUT = P, the Biometric Exception Master.
+- Together with the single-punch rule of the same day (section near the top, `singlePunchDay`): a date of 1–30 Nov 2026
+  with one press (punches within 5 minutes) and no duty is P by that rule (`singlePunch: true`); punches 1:00 or more
+  apart are a Rule 11 duty (`firstLast`); punches more than 5 minutes and less than 1:00 apart with no duty stay MP.
+  Both rules write P in Final Report › Refresh; Rule 11 wins the remark when both apply. Merged 5 Dec 2026 (PR 320).
+- `personFeed` (`server/mis-biometric-punches.mjs`) sends the merged duty: Pulse-II gets the first In and the last Out.
+- Rectification: a day whose Outs make a duty of their own (Out → Out 1:00 or more apart) is not `outOnly`, so a manual
+  A does not beat it; a single unmatched OUT with a manual A is still A. Final Report › **Refresh leave / OD / punches on
+  locked days** turns a locked A, MP or HD that is now P by this rule into P (remark "First In → last Out counted
+  present, hard rule from 1 Nov 2026 (was …)"), without unlocking; P* corrections and other locked statuses stay.
+- Dates before 1 Nov 2026 keep the rules before (`dat-rules.test.mjs` tests them on October dates). The bridge-PC
+  register (`server/attendance-register.mjs`, `pairByKey`) is not the salary path and is not changed.
+- Do not bring back adding the In → Out pieces, HD or A by hours, or MP for an extra punch on dates from 1 Nov 2026.
+  `server/dat-rules.test.mjs`, `mis-biometric-punches.test.mjs`, `dat-rectification.test.mjs` and
+  `src/ManualBiometric.test.tsx` check it.
 
 # Pulse-II reads the DAT attendance from HR Pulse
 
@@ -739,7 +805,7 @@ Set by the owner on 22 November 2026 (latest), while the HRMS is still being bui
 Set by the owner on 23 November 2026: with the side menu open, Sign out sat on top of the clock and date.
 
 - The top bar (`workspace-header` in `HR-Pulse-Full-Project/src/Workspace.tsx`) measures its own width, because the side menu open, closed or on auto-hide all change it, and gives way in this order as it narrows: "Operations ›", a smaller clock, the menu button's words, Sign out's words (the door stays), then the clock moves to a second line. A long page name ends in "…" and shows in full on hover.
-- Owner, 5 Dec 2026: "remove hide menu from here". The top bar has no Hide menu button; the side menu's own Hide sidebar closes it. **Show menu** is in the top bar only while the side menu is closed, because on auto-hide and on a phone nothing else brings it back. `src/headerLayout.test.tsx` checks it.
+- Owner, 5 Dec 2026: "remove hide menu from here", then "remove show menu also". The top bar has no Hide menu or Show menu button. The side menu's own Hide sidebar closes it; closed on a PC it stays as the icon strip with its own button. Where the closed menu leaves nothing on screen (auto-hide, or a phone) the left edge of the screen itself (`menu-edge`, 12 px, nothing drawn) brings it back, on the pointer touching the edge or a tap on it. Owner, 5 Dec 2026: "remove the purple grip also", so nothing is shown there; never remove the edge itself without another way back. `src/headerLayout.test.tsx` checks it.
 - Sign out, the clock and date, the page name and the Day / Night, search, directory and notification buttons never sit on top of each other and never run off the right edge, at any window width.
 - The rules are the "Top bar" block in `HR-Pulse-Full-Project/src/styles.css` (`@container hr-header`); the widths there are the bar's own inner width, not the window's. Keep the `header-row` wrapper: the bar cannot restyle itself from its own width without it.
 - After any change to the top bar, check every window width from 320 to 1920 px with the menu open and closed (a long and a short page name, Day and Night) in a browser. `src/headerLayout.test.tsx` keeps the `header-row` structure but cannot measure layout.

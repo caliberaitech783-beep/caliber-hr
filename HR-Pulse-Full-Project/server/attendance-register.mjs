@@ -241,13 +241,19 @@ export function buildRegister({from, to, today, policy = DEFAULT_POLICY, employe
       let status = result.status, note = '';
       // Weekly off (owner, 2 Dec 2026): the person's own day in Employee Master, else Sunday at an office.
       const weeklyOff = offDay != null && new Date(number * DAY_MS).getUTCDay() === offDay;
+      // Hard rule (owner, 5 Dec 2026): a public holiday inside an approved paid leave (PL) is a PL day, never a PH ("it
+      // should not be in PH in any case ... all 10 days should be calculated in PL of user"). PL 1–10 with the PH on the 8th
+      // is 10 PL days. A holiday inside leave waiting for approval, an unpaid type or a comp off stays H.
+      const holidayInLeave = !!holiday && leaveCode === 'PL';
+      const asHoliday = !!holiday && !holidayInLeave;
       // The HR calendar for the day (whatever the punches say): the roster's trip card line shows it too.
-      const calendar = holiday ? 'H' : onLeave ? leaveCode : compCode ? compCode : onDuty ? dutyCode : weeklyOff ? 'WO' : '';
+      const calendar = asHoliday ? 'H' : onLeave ? leaveCode : compCode ? compCode : onDuty ? dutyCode : weeklyOff ? 'WO' : '';
       const left = ruled && !!employee.leavingDate && date > employee.leavingDate;
       if (!times.length) {
-        status = holiday ? 'H' : onLeave ? leaveCode : compCode ? compCode : onDuty ? dutyCode : weeklyOff ? 'WO' : exempt ? 'P' :
+        status = asHoliday ? 'H' : onLeave ? leaveCode : compCode ? compCode : onDuty ? dutyCode : weeklyOff ? 'WO' : exempt ? 'P' :
           left ? 'LF' : ruled && offlineDays.has(employee.id + '|' + date) ? 'DO' : 'A';
-        if (holiday) note = holiday.name || 'Holiday';
+        if (holidayInLeave) note = `${holiday.name || 'Holiday'} inside paid leave: counted as PL`;
+        else if (holiday) note = holiday.name || 'Holiday';
         else if (compCode && status === compCode) note = compCode === 'C' ? 'C-off taken: paid as present' : 'Half day C-off: half paid as present';
         else if (status === 'VTC') note = 'VTC training (approved): not counted for pay';
         else if (status === 'P' && listed) note = 'Biometric exception: marked present, no punch needed';
@@ -257,6 +263,7 @@ export function buildRegister({from, to, today, policy = DEFAULT_POLICY, employe
         status = 'P'; note = 'Half day worked + half day C-off';
       } else if (status !== 'P' && (onLeave || onDuty || compCode)) {
         status = onDuty ? dutyCode : onLeave ? leaveCode : compCode;
+        if (holidayInLeave && status === 'PL') note = `${holiday.name || 'Holiday'} inside paid leave: counted as PL`;
       } else if (holiday) note = `Worked on ${holiday.name || 'holiday'}`;
       if (status === 'MP' && number === now && (!ruled || inMinute != null)) {
         status = 'IN';

@@ -133,7 +133,7 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  await waitFor(()=>expect(vi.mocked(downloadExcel)).toHaveBeenCalledWith('unknown-ids-majri-oc-2026-11-02-to-2026-11-04.xlsx',
   ['Machine user ID','Punches in these dates','Machines','Why'],[{'Machine user ID':'1001','Punches in these dates':41,Machines:'3 · Main gate',Why:'Not in Employee Master'}]));
  // Every result card drills into the exact employees for one selected date.
- fireEvent.click(screen.getByRole('button',{name:/Absent: less than WH.*1.*Drill down/}));
+ fireEvent.click(screen.getByRole('button',{name:/Absent: no punch while the machine has punches.*1.*Drill down/}));
  const drill=screen.getByRole('table',{name:'Exact employees by date'});
  expect((screen.getByLabelText('Drill-down date') as HTMLSelectElement).value).toBe('2026-11-03');
  expect(within(drill).getByText('Kiran')).toBeTruthy();
@@ -258,6 +258,16 @@ it('words the hover card of every status from the day and its WH',()=>{
  expect(card({status:'HM',minutes:480,duties:[duty('09:00 AM','05:00 PM',480)]},null)).toMatchObject({totals:[['Worked','8:00 h'],['Working hours (WH)','Blank']],reason:'Hours missing: WH blank in Employee Master'});
  expect(card({status:'P',tone:'green',minutes:510,duties:[duty('06:00 AM','10:00 AM',240),duty('12:00 PM','04:30 PM',270)]}).rows).toEqual([['06:00 AM → 10:00 AM','4:00 h'],['12:00 PM → 04:30 PM','4:30 h']]);
  expect(card({status:'MP',minutes:240,duties:[duty('06:00 AM','10:00 AM',240)],calc:['3 Nov 06:00 AM → 10:00 AM = 4:00','3 Nov 08:03 PM Out → (no In before it)','→ MP']}).rows).toEqual([['06:00 AM → 10:00 AM','4:00 h'],['08:03 PM Out','no In before it']]);
+});
+
+it('words a P made by first In → last Out from 1 Nov 2026 with no "Needed for P" (owner, 5 Dec 2026)',()=>{
+ const duty={in:'',out:'',inTime:'08:00 AM',outTime:'12:00 PM',minutes:240},of=(extra:object)=>day('2026-11-03',extra) as unknown as DatDay;
+ const short=dayCard(of({status:'P',tone:'orange',firstLast:true,minutes:240,duties:[duty],calc:[]}),9);
+ expect(short).toMatchObject({totals:[['Worked','4:00 h'],['Working hours (WH)','9:00 h']],reason:'Present: first In → last Out of the day (hard rule from 1 Nov 2026), hours short: below 8:00 h'});
+ const shyam=dayCard(of({status:'P',tone:'green',firstLast:true,marked:true,minutes:600,duties:[{...duty,outTime:'08:00 PM',minutes:600}],
+  calc:['3 Nov 10:00 AM → 08:00 PM = 10:00 (first punch → last punch of the day)','3 Nov 01:00 PM Out → (in between: out and back, not cut)','3 Nov 03:00 PM In → (in between: out and back, not cut)','= 10:00, WH 9 → P']}),9);
+ expect(shyam.rows).toEqual([['In','08:00 AM'],['Out','08:00 PM'],['01:00 PM Out','in between: out and back, not cut'],['03:00 PM In','in between: out and back, not cut']]);
+ expect(shyam.reason).toBe('Present: worked at least WH − 1 h, first In → last Out of the day. Marked: out and back in between, not cut');
 });
 
 it('shows a P of more than 16 hours in violet (owner, 29 Nov 2026)',()=>{
