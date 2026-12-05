@@ -20,13 +20,17 @@ it('keeps the top bar in one measured row: page name and Sign out, clock, then t
  expect(row).toBeTruthy();
  expect([...row!.children].map(child=>child.className)).toEqual(['header-left','header-clock','header-utilities']);
  const left=row!.querySelector('.header-left')!;
- // Owner, 5 Dec 2026: no Hide menu button in the top bar; Show menu is there only while the side menu is closed.
+ // Owner, 5 Dec 2026: no Hide menu and no Show menu button in the top bar, with the side menu open or closed.
  expect([...left.children].map(child=>child.className)).toEqual(['header-back','header-breadcrumbs','header-account']);
- expect(screen.queryByTitle('Hide menu')).toBeNull();
+ expect(document.querySelector('.menu-edge')).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Hide sidebar'}));
- expect(left.querySelector('.header-menu')!.getAttribute('title')).toBe('Show menu');
- fireEvent.click(left.querySelector('.header-menu')!);
  expect(left.querySelector('.header-menu')).toBeNull();
+ expect(screen.queryByText(/^(Hide|Show) menu$/)).toBeNull();
+ // A menu hidden completely (auto-hide, a phone) comes back from the grip on the left edge.
+ expect(document.querySelector('.app')!.className).toContain('collapsed');
+ fireEvent.click(screen.getByRole('button',{name:'Open side menu'}));
+ expect(document.querySelector('.app')!.className).not.toContain('collapsed');
+ expect(document.querySelector('.menu-edge')).toBeNull();
  // Icon-only states still say what the button does, and a shortened page name shows in full on hover.
  expect(left.querySelector('.header-signout')!.getAttribute('title')).toBe('Sign out');
  expect(left.querySelector('.header-account small')!.textContent).toBe('majri.hr');
