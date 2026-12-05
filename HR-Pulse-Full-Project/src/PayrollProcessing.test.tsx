@@ -1,6 +1,6 @@
 import {render,screen,fireEvent,waitFor} from '@testing-library/react';
 import {it,expect,vi} from 'vitest';
-import PayrollProcessing,{BulkSlips,SendSlips,VerifySlip,lastMonth} from './PayrollProcessing';
+import PayrollProcessing,{BulkSlips,SendSlips,VerifySlip,lastMonth,phSplit} from './PayrollProcessing';
 import {api,downloadBlob} from './api';
 
 vi.mock('./api',()=>({api:vi.fn(),downloadBlob:vi.fn()}));
@@ -216,4 +216,11 @@ it('Bulk payslips has its own month selector, starting on last month',async()=>{
   await waitFor(()=>expect(screen.getByRole('button',{name:'Download all PDFs (ZIP)'})).toBeEnabled());
   fireEvent.click(screen.getByRole('button',{name:'Download all PDFs (ZIP)'}));
   await waitFor(()=>expect(read.some(p=>p.includes('bulk=zip')&&p.includes('month=2026-10'))).toBe(true));
+});
+
+// Final PH rule (owner, 5 Dec 2026): worked on the PH = 1 working day + 1 PH day (2, never 3); absent but paid = 1 PH day.
+it('splits the Non-HPC paid days into working days and PH days',()=>{
+  expect(phSplit(27,{worked:1,paid:0})).toBe('Working days 26 + PH days 1 = 27 paid days.');
+  expect(phSplit(26,{worked:0,paid:1})).toBe('Working days 25 + PH days 1 = 26 paid days.');
+  expect(phSplit(11,{worked:0,paid:0})).toBe('Working days 11 + PH days 0 = 11 paid days.');
 });

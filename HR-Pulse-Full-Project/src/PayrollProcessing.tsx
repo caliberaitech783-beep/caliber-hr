@@ -233,7 +233,18 @@ function AttendanceHint({attendance,days}:{attendance:Attendance|null;days:numbe
   if(!attendance) return <p>No Final Report attendance for this employee number in this month.</p>;
   return <p role="note">Final Report: {attendance.paidDays} paid days from {attendance.locked} of {days} locked days
     {attendance.counts.notLocked?' ('+attendance.counts.notLocked+' not locked yet)':''}. Payroll pays the paid days entered here.
-    {attendance.phRule&&<> Non-HPC public holiday rule: {attendance.phRule.worked} PH worked (paid twice), {attendance.phRule.paid} PH paid (present the day before or after), {attendance.phRule.notPaid} PH not paid (not present on either side).</>}</p>;
+    {attendance.phRule&&<> Non-HPC public holiday rule: {attendance.phRule.worked} PH worked (paid twice), {attendance.phRule.paid} PH paid (present the day before or after), {attendance.phRule.notPaid} PH not paid (not present on either side).
+      {' '}{phSplit(attendance.paidDays,attendance.phRule)} The extra day for a PH worked attracts no PF: leave it out of the PF wage when entering PF.</>}</p>;
+}
+
+/**
+ * Final PH rule (owner, 5 Dec 2026): worked on the PH = 1 working day + 1 PH day (2, never 3); a PH not worked but paid =
+ * 1 PH day and no working day. The paid days hold a PH worked twice and a PH paid once, so working days = paid days less
+ * every PH day. The same split as Pulse-II's Final Attendance Roster (caliber-mis dayTotals).
+ */
+export function phSplit(paidDays:number,rule:{worked:number;paid:number}){
+  const ph=rule.worked+rule.paid, working=Math.max(0,Math.round((paidDays-ph)*100)/100);
+  return `Working days ${working} + PH days ${ph} = ${paidDays} paid days.`;
 }
 
 function StatutoryEstimate({summary,structure,month,onEstimate}:{summary:Summary;structure:Structure;month:string;onEstimate:(amounts:Amounts)=>void}){
