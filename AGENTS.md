@@ -376,6 +376,43 @@ Owner, 29 November 2026: "i need this attendance to be adjusted in Payslip".
 - Employer cost: employer PF equal to the employee's PF, employer ESIC 3.25% of gross only when the employee pays ESIC, gratuity 4.81% of earned basic; monthly CTC is gross plus these. Year to date runs April to March: finalized slips of the financial year before the month, plus the month.
 - `attendanceDays` / `readAttendance` in `HR-Pulse-Full-Project/server/payroll.mjs` and `src/Payslip.tsx` hold it; `server/payroll.test.mjs` and `src/Payslip.test.tsx` check it.
 
+# First In → last Out is Present: hard rule from 1 Nov 2026 (DAT attendance)
+
+Owner, 5 Dec 2026, with the Excel "IN AND OUT MULTIPLE TIMES A DAY" (Shyam: 10 AM In, 1 PM out for work, 3 PM back,
+8 PM Out = paid 10 AM → 8 PM; Munna: 10 AM, 1, 3, 5, 6 PM, 9 PM = paid 10 AM → 9 PM): "make this rule from 1st of
+November, very hard rule ... the first in and [last] out, if it works for 8 hours, 10 hours, 12 hours is not issue. Mark
+him as present." He will unlock November again; a mismatch left after that is made Present with Mohit Chadda's OTP
+(Pulse-II Final Attendance Roster, Absent → Present correction, live since 4 Dec 2026).
+
+Why: Rule 2/3 paired punches by machine key and added the In → Out pieces, so the time out for work was cut (Shyam
+8 h, not 10 h), and an arrival pressed as Out (59% of November's out-and-back days at the 7 DAT sites) was dropped:
+only the afternoon piece counted, so the day was HD, MP or A, and Pulse-II got the afternoon In (CMLL18165, 2 Nov:
+real 07:11 → 19:14, sent 13:20 → 19:14). November had 208 such days (A 58, MP 83, HD 67), 169 people; 19 were locked A
+"Short hours in bio, no edit" at Majri OC, Dudhichua OB East and Gauri Pauni OB.
+
+- `server/dat-rules.mjs` Rule 11 (`FIRST_LAST_FROM = '2026-11-01'`, `firstLastDays` in `pairPunches`): on every date
+  from 1 Nov the punches of the date that are not part of a duty running past midnight become one duty, the first punch
+  → the last punch, any keys, when they are at least 1:00 apart (`firstLast: true`); the punches in between stay
+  visible as "in between: out and back, not cut". A date already one duty from its first to its last punch is unchanged.
+- `rateDays`: from 1 Nov a date with a duty is P whatever the hours: green from WH − 1 h, else orange (hours short).
+  No HD, no A by hours, no Rule 5a MP. The day carries `firstLast: true` when the rule made it. Unchanged: punches
+  less than 1:00 apart (and more than one press) stay MP; WH blank stays HM (owner, 4 Dec 2026: HM is P only up to 30
+  Nov, in Rectification); night duties, the 16 h / 24 h limits, unmatched OUT = P, the Biometric Exception Master.
+- Together with the single-punch rule of the same day (section near the top, `singlePunchDay`): a date of 1–30 Nov 2026
+  with one press (punches within 5 minutes) and no duty is P by that rule (`singlePunch: true`); punches 1:00 or more
+  apart are a Rule 11 duty (`firstLast`); punches more than 5 minutes and less than 1:00 apart with no duty stay MP.
+  Both rules write P in Final Report › Refresh; Rule 11 wins the remark when both apply. Merged 5 Dec 2026 (PR 320).
+- `personFeed` (`server/mis-biometric-punches.mjs`) sends the merged duty: Pulse-II gets the first In and the last Out.
+- Rectification: a day whose Outs make a duty of their own (Out → Out 1:00 or more apart) is not `outOnly`, so a manual
+  A does not beat it; a single unmatched OUT with a manual A is still A. Final Report › **Refresh leave / OD / punches on
+  locked days** turns a locked A, MP or HD that is now P by this rule into P (remark "First In → last Out counted
+  present, hard rule from 1 Nov 2026 (was …)"), without unlocking; P* corrections and other locked statuses stay.
+- Dates before 1 Nov 2026 keep the rules before (`dat-rules.test.mjs` tests them on October dates). The bridge-PC
+  register (`server/attendance-register.mjs`, `pairByKey`) is not the salary path and is not changed.
+- Do not bring back adding the In → Out pieces, HD or A by hours, or MP for an extra punch on dates from 1 Nov 2026.
+  `server/dat-rules.test.mjs`, `mis-biometric-punches.test.mjs`, `dat-rectification.test.mjs` and
+  `src/ManualBiometric.test.tsx` check it.
+
 # Pulse-II reads the DAT attendance from HR Pulse
 
 Owner, 3 December 2026: an unmatched OUT punch is Present (`P`) at every site and for every date. An unmatched IN
