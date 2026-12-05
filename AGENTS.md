@@ -63,6 +63,21 @@ Owner, 4 December 2026: "create a new salary scheme as (SITE_STAFF), which will 
 - Pulse-II: the salary-details feed sends such a person with scheme `FIX`, `salaryScheme: 'SITE_STAFF'` and `phPaid: false` (joining record, else the Employee Master lines; SITE_STAFF and NON-HPC on two lines of one number is a conflict and sends no pay). Pulse-II's Salary Processing (caliber-mis `salaryLine` `phPaid`) then takes the roster's PH-P days out of the payable days and pays no PH ex-gratia; the line's scheme shows "Site Staff (Non-HPC, no PH)".
 - `src/siteStaffSalary.test.ts`, `server/payroll.test.mjs`, `server/mis-salary-details.test.mjs`, `server/employee-master-update.test.mjs` and caliber-mis `test/salary.test.mjs` check it.
 
+# Public holiday: the final rule (hard rule, 5 Dec 2026)
+
+Owner, 5 December 2026, after HR's note "NON HPC" read Majri OC's November roster as 1 + 1 + 1: "we are giving you the final verdict ... one of the employee comes on 8th for duty, he will be paid normal duty one salary, and since it is a public holiday, he will be paid another 1 day extra ... if a person is absent on the PH day ... he will not be paid for the normal duty, but he has to be paid for the PH". Then: "ph working doesn't attract pf ... this is a saving to the company".
+
+| On the public holiday | Working days | PH day | Paid |
+|---|---|---|---|
+| Came for duty | 1 | 1 | 2 days, never 3 |
+| Absent, paid (present the day before or after) | 0 | 1 | 1 day |
+| Absent on both sides, or before the first working day | 0 | 0 | 0 |
+
+- This is what Pulse-II and HR Pulse already paid; only the columns changed. Pulse-II's Final Attendance Roster and Salary Processing show **Working days** (never a holiday not worked), **PH day** (every paid PH, worked or not) and **Total days** = the two added (caliber-mis `dayTotals`, its AGENTS.md has the same section). HR Pulse's Payroll Processing › Days says the same split for a Non-HPC person (`phSplit` in `src/PayrollProcessing.tsx`). SITE_STAFF keeps no PH.
+- **PF**: the extra day for working on a PH attracts no PF. In Pulse-II it is ex-gratia, outside gross and the PF wage (tested there). In HR Pulse PF is typed by HR, so the Days tab tells HR to leave that day out of the PF wage. The holiday pay itself keeps PF: the owner was told that leaving it out is a question for his PF consultant and has not ruled on it. Never remove PF from it without his word.
+- Checked on 5 Dec 2026 against HR's manual sheets of Majri (319 staff, 762 drivers / operators): the manual sheets gave no PH to anyone (PH column 0); the roster had no line counting a PH three times. A total that differs from a manual sheet by 1 on a PH is the manual sheet's missing PH.
+- `src/PayrollProcessing.test.tsx` and caliber-mis `test/final-roster-ph-day.test.mjs` check it.
+
 # Non-HPC: Pulse-II's public holiday rule in HR Pulse payroll
 
 Owner, 4 December 2026: "I need the PH should be applied for non-hpc category". Asked where, he chose HR Pulse Payroll Processing with Pulse-II's rule (caliber-mis `creditHolidays`; Pulse-II already applies it to every FIX line).
@@ -368,6 +383,43 @@ Owner, 29 November 2026: "i need this attendance to be adjusted in Payslip".
   - `server/payroll.test.mjs` (bulk decisions, pages and savepoints, ZIP) and `src/PayrollProcessing.test.tsx` check it.
 - Employer cost: employer PF equal to the employee's PF, employer ESIC 3.25% of gross only when the employee pays ESIC, gratuity 4.81% of earned basic; monthly CTC is gross plus these. Year to date runs April to March: finalized slips of the financial year before the month, plus the month.
 - `attendanceDays` / `readAttendance` in `HR-Pulse-Full-Project/server/payroll.mjs` and `src/Payslip.tsx` hold it; `server/payroll.test.mjs` and `src/Payslip.test.tsx` check it.
+
+# First In → last Out is Present: hard rule from 1 Nov 2026 (DAT attendance)
+
+Owner, 5 Dec 2026, with the Excel "IN AND OUT MULTIPLE TIMES A DAY" (Shyam: 10 AM In, 1 PM out for work, 3 PM back,
+8 PM Out = paid 10 AM → 8 PM; Munna: 10 AM, 1, 3, 5, 6 PM, 9 PM = paid 10 AM → 9 PM): "make this rule from 1st of
+November, very hard rule ... the first in and [last] out, if it works for 8 hours, 10 hours, 12 hours is not issue. Mark
+him as present." He will unlock November again; a mismatch left after that is made Present with Mohit Chadda's OTP
+(Pulse-II Final Attendance Roster, Absent → Present correction, live since 4 Dec 2026).
+
+Why: Rule 2/3 paired punches by machine key and added the In → Out pieces, so the time out for work was cut (Shyam
+8 h, not 10 h), and an arrival pressed as Out (59% of November's out-and-back days at the 7 DAT sites) was dropped:
+only the afternoon piece counted, so the day was HD, MP or A, and Pulse-II got the afternoon In (CMLL18165, 2 Nov:
+real 07:11 → 19:14, sent 13:20 → 19:14). November had 208 such days (A 58, MP 83, HD 67), 169 people; 19 were locked A
+"Short hours in bio, no edit" at Majri OC, Dudhichua OB East and Gauri Pauni OB.
+
+- `server/dat-rules.mjs` Rule 11 (`FIRST_LAST_FROM = '2026-11-01'`, `firstLastDays` in `pairPunches`): on every date
+  from 1 Nov the punches of the date that are not part of a duty running past midnight become one duty, the first punch
+  → the last punch, any keys, when they are at least 1:00 apart (`firstLast: true`); the punches in between stay
+  visible as "in between: out and back, not cut". A date already one duty from its first to its last punch is unchanged.
+- `rateDays`: from 1 Nov a date with a duty is P whatever the hours: green from WH − 1 h, else orange (hours short).
+  No HD, no A by hours, no Rule 5a MP. The day carries `firstLast: true` when the rule made it. Unchanged: punches
+  less than 1:00 apart (and more than one press) stay MP; WH blank stays HM (owner, 4 Dec 2026: HM is P only up to 30
+  Nov, in Rectification); night duties, the 16 h / 24 h limits, unmatched OUT = P, the Biometric Exception Master.
+- Together with the single-punch rule of the same day (section near the top, `singlePunchDay`): a date of 1–30 Nov 2026
+  with one press (punches within 5 minutes) and no duty is P by that rule (`singlePunch: true`); punches 1:00 or more
+  apart are a Rule 11 duty (`firstLast`); punches more than 5 minutes and less than 1:00 apart with no duty stay MP.
+  Both rules write P in Final Report › Refresh; Rule 11 wins the remark when both apply. Merged 5 Dec 2026 (PR 320).
+- `personFeed` (`server/mis-biometric-punches.mjs`) sends the merged duty: Pulse-II gets the first In and the last Out.
+- Rectification: a day whose Outs make a duty of their own (Out → Out 1:00 or more apart) is not `outOnly`, so a manual
+  A does not beat it; a single unmatched OUT with a manual A is still A. Final Report › **Refresh leave / OD / punches on
+  locked days** turns a locked A, MP or HD that is now P by this rule into P (remark "First In → last Out counted
+  present, hard rule from 1 Nov 2026 (was …)"), without unlocking; P* corrections and other locked statuses stay.
+- Dates before 1 Nov 2026 keep the rules before (`dat-rules.test.mjs` tests them on October dates). The bridge-PC
+  register (`server/attendance-register.mjs`, `pairByKey`) is not the salary path and is not changed.
+- Do not bring back adding the In → Out pieces, HD or A by hours, or MP for an extra punch on dates from 1 Nov 2026.
+  `server/dat-rules.test.mjs`, `mis-biometric-punches.test.mjs`, `dat-rectification.test.mjs` and
+  `src/ManualBiometric.test.tsx` check it.
 
 # Pulse-II reads the DAT attendance from HR Pulse
 
