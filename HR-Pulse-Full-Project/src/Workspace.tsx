@@ -154,6 +154,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     <nav>{visibleMenus.map(([name,Icon])=>{const children=childrenFor(name),selected=name===PM_APPROVALS_PAGE&&pmOnly?approvalMenu:name==='Dashboard'?dashboardView:name==='Employee Master'?employeeMenu:name==='Attendance Management'?attendanceSidebarView(attendanceMenu):name==='Master Configuration'?masterMenu:name===OTHER_MASTERS?otherMenu:payrollMenu,showChildren=children.length>0&&(expandedMenu===name||Boolean(query));return <div className="nav-entry" key={name}><button className={page===name?'active':''} title={name} aria-expanded={children.length?showChildren:undefined} aria-controls={children.length?`submenu-${name.replaceAll(' ','-')}`:undefined} onClick={()=>{if(children.length){setExpandedMenu(expandedMenu===name?'':name);setCollapsed(false);}navigate(name);}}><Icon/><span>{name}</span>{children.length>0&&<ChevronDown className={'chev '+(showChildren?'expanded':'')}/>}</button>{showChildren&&<div id={`submenu-${name.replaceAll(' ','-')}`} className={"master-subnav "+(name==="Attendance Management"?"attendance-subnav":"employee-subnav")} aria-label={`${name} submenus`}>{children.filter(item=>!query||item.toLowerCase().includes(query)||name.toLowerCase().includes(query)).map((item,index,shown)=><Fragment key={item}>{name==='Attendance Management'&&attendanceGroup(item)!==attendanceGroup(shown[index-1]||'')&&<span className="subnav-group" role="presentation">{attendanceGroup(item)}</span>}<button className={page===name&&selected===item?'selected':''} aria-pressed={page===name&&selected===item} onClick={()=>openSubmenu(name,item)}>{item}</button></Fragment>)}</div>}</div>;})}{query&&!visibleMenus.length&&<p className="sidebar-no-results">No matching menu</p>}</nav>
     <div className="side-user"><div className="avatar">{initials}</div><div><strong>{profile.name}</strong><small>{profile.assignedRole}</small></div><button aria-label="Sign out" onClick={logout}><LogOut/></button></div>
    </aside>
+   {collapsed&&<button type="button" className="menu-edge" aria-label="Open side menu" title="Open side menu" onMouseEnter={()=>{if(autoHide)setCollapsed(false);}} onClick={()=>setCollapsed(false)}/>}
    <main className="main">
     {/* Smart Print and Pulse's action buttons on every list of every page (owner, 1 Dec 2026). */}
     <SmartPrintEverywhere root={contentRef} pageName={currentArea}/>
@@ -161,8 +162,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      {/* The bar measures its own width (styles.css, "Top bar"), so this row can drop words or move the clock down instead of overlapping. */}
      <div className="header-row">
      <div className="header-left">
-      {/* Owner, 5 Dec 2026: no Hide menu button here (the side menu has Hide sidebar). Show menu stays while the menu is closed: on auto-hide and on a phone nothing else brings it back. */}
-      {collapsed&&<button className="header-menu" aria-label="Show menu" title="Show menu" onClick={()=>setCollapsed(false)}><Menu/><span>Show menu</span></button>}
+      {/* Owner, 5 Dec 2026: no Hide menu / Show menu button in the top bar. A menu hidden completely (auto-hide, or a phone) comes back from the grip on the left edge (menu-edge). */}
       <button className="header-back" aria-label="Go back" onClick={()=>window.history.back()}><ArrowLeft/></button>
       <div className="header-breadcrumbs"><span>Operations</span><ChevronDown/><strong title={currentArea}>{currentArea}</strong></div>
       <div className="header-account">
