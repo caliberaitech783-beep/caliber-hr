@@ -21,6 +21,8 @@
    Rule 5d (owner, 29 Nov 2026) time fallback: consecutive punches left alone after key pairing use the first punch
            as In and the last punch as Out when they are at least 1:00 and at most 24:00 apart (night shifts too).
            This covers repeated/wrong keys and any number of duplicate punches; WH still decides P/HD/A/HM.
+           A run over several dates (the same key pressed every day) is split by date: first → last of each date;
+           across midnight only when the evening date and the next date each have one such punch.
    Rule 6  no punch of the person that day: A when the machine has other punches that day, DO when it has none.
    Rule 7  WH only from Employee Master; blank → "Hours missing" (HM), never inferred.
    Rule 8  an ID not in Employee Master goes to the Unknown ID list with its punch count, without a status.
@@ -176,15 +178,31 @@ function oneHourDuties(list, duties, alone) {
     if (!valid) { runs.push([]); continue; }
     if (run?.length && at.get(a.punch) === at.get(run.at(-1).punch) + 1) run.push(a); else runs.push([a]);
   }
-  for (const run of runs) {
-    if (run.length < 2) continue;
-    const first = run[0].punch, last = run.at(-1).punch, elapsed = seconds(last.at) - seconds(first.at);
+  const pair = piece => {
+    const first = piece[0].punch, last = piece.at(-1).punch, elapsed = seconds(last.at) - seconds(first.at);
     const minutes = Math.floor(elapsed / 60);
-    if (elapsed < MIN_OUT_MINUTES * 60 || elapsed > MAX_LONG_DUTY_MINUTES * 60) continue;
+    if (elapsed < MIN_OUT_MINUTES * 60 || elapsed > MAX_LONG_DUTY_MINUTES * 60) return;
     const sameKey = (isIn(first.key) && isIn(last.key)) || (isOut(first.key) && isOut(last.key));
-    duties.push({date: first.at.slice(0, 10), in: first, out: last, minutes, extra: run.slice(1, -1).map(r => r.punch),
+    duties.push({date: first.at.slice(0, 10), in: first, out: last, minutes, extra: piece.slice(1, -1).map(r => r.punch),
       ...(sameKey ? {wrongKey: isIn(first.key) ? 'In' : 'Out'} : {}), ...(minutes > MAX_DUTY_MINUTES ? {long: true} : {})});
-    run.forEach(r => alone.splice(alone.indexOf(r), 1));
+    piece.forEach(r => alone.splice(alone.indexOf(r), 1));
+  };
+  const nextDay = date => new Date(Date.parse(date + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10);
+  for (const run of runs) {
+    // Owner, 29 Nov 2026: a person who presses the same key every day makes one long run over many days. Split it by
+    // date: a date with two or more of these punches is first → last of that date. A night duty across midnight is
+    // joined only when the evening date and the next morning's date each have this one punch alone.
+    const byDate = [];
+    for (const r of run) { const last = byDate.at(-1); if (last && last[0].date === r.date) last.push(r); else byDate.push([r]); }
+    for (let n = 0; n < byDate.length; n++) {
+      const piece = byDate[n], next = byDate[n + 1];
+      if (piece.length > 1) pair(piece);
+      else if (next && next.length === 1 && next[0].date === nextDay(piece[0].date)) {
+        const before = alone.length;
+        pair([piece[0], next[0]]);
+        if (alone.length < before) n += 1;
+      }
+    }
   }
   duties.sort((x, y) => x.in.at.localeCompare(y.in.at));
 }

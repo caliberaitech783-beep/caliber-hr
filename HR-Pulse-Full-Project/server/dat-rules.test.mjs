@@ -422,3 +422,30 @@ test('Rule 5d night shift: 07:00 PM In → next day 07:05 AM In is a duty of the
   const out = day([p('2026-11-01 19:10', OUT), p('2026-11-02 07:00', OUT)], {dates, wh: 12})[0];
   assert.deepEqual([out.status, hm(out.minutes)], ['P', '11:50']);
 });
+
+test('17901 (owner, 29 Nov 2026): Out pressed every day is split by date; each date is first → last', () => {
+  const dates = ['2026-11-01', '2026-11-02', '2026-11-03'];
+  const punches = [p('2026-10-31 06:30', OUT), p('2026-10-31 19:50', OUT),
+    p('2026-11-01 06:35', OUT), p('2026-11-01 19:48', OUT), p('2026-11-02 06:40', OUT), p('2026-11-02 19:30', OUT),
+    p('2026-11-03 06:38', OUT), p('2026-11-03 19:41', OUT), p('2026-11-04 06:31', OUT)];
+  const days = day(punches, {dates, wh: 12});
+  assert.deepEqual(days.map(d => [d.status, d.wrongKey, hm(d.minutes)]), [['P', 'Out', '13:13'], ['P', 'Out', '12:50'], ['P', 'Out', '13:03']]);
+  assert.equal(days[0].calc[0], '1 Nov 06:35 AM → 07:48 PM = 13:13 (wrong key: Out → Out, first punch taken as In)');
+});
+
+test('wrong key across midnight: joined only when each date has that one punch alone', () => {
+  const dates = ['2026-11-01', '2026-11-02'];
+  const [night, morning] = day([p('2026-11-01 19:00', IN), p('2026-11-02 07:05', IN)], {dates, wh: 12});
+  assert.deepEqual([night.status, night.wrongKey, hm(night.minutes), morning.status], ['P', 'In', '12:05', 'A']);
+  // 2 Nov also has its own evening punch: 2 Nov pairs 07:05 AM → 07:10 PM, and 1 Nov stays MP.
+  const [first, second] = day([p('2026-11-01 19:00', IN), p('2026-11-02 07:05', IN), p('2026-11-02 19:10', IN)], {dates, wh: 12});
+  assert.deepEqual([first.status, second.status, hm(second.minutes)], ['MP', 'P', '12:05']);
+});
+
+test('a night worker who presses In every day: each date pairs morning → evening (one P a day, marked wrong key)', () => {
+  const dates = ['2026-11-02', '2026-11-03'];
+  const punches = [p('2026-11-01 19:00', IN), p('2026-11-02 07:00', IN), p('2026-11-02 19:00', IN), p('2026-11-03 07:00', IN),
+    p('2026-11-03 19:00', IN), p('2026-11-04 07:00', IN)];
+  assert.deepEqual(day(punches, {dates, wh: 12}).map(d => [d.status, d.marked, d.wrongKey, d.duties[0].inTime, d.duties[0].outTime]),
+    [['P', true, 'In', '07:00 AM', '07:00 PM'], ['P', true, 'In', '07:00 AM', '07:00 PM']]);
+});
