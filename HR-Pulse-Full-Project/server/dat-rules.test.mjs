@@ -360,12 +360,38 @@ test('17901 (owner, 29 Nov 2026): Out pressed every day is split by date; each d
 });
 
 test('wrong key across midnight: joined only when each date has that one punch alone', () => {
-  const dates = ['2026-11-01', '2026-11-02'];
-  const [night, morning] = day([p('2026-11-01 19:00', IN), p('2026-11-02 07:05', IN)], {dates, wh: 12});
+  // December: outside the November single-punch rule, so a lone In stays MP.
+  const dates = ['2026-12-01', '2026-12-02'];
+  const [night, morning] = day([p('2026-12-01 19:00', IN), p('2026-12-02 07:05', IN)], {dates, wh: 12});
   assert.deepEqual([night.status, night.wrongKey, hm(night.minutes), morning.status], ['P', 'In', '12:05', 'A']);
-  // 2 Nov also has its own evening punch: 2 Nov pairs 07:05 AM → 07:10 PM, and 1 Nov stays MP.
-  const [first, second] = day([p('2026-11-01 19:00', IN), p('2026-11-02 07:05', IN), p('2026-11-02 19:10', IN)], {dates, wh: 12});
+  // 2 Dec also has its own evening punch: 2 Dec pairs 07:05 AM → 07:10 PM, and 1 Dec stays MP.
+  const [first, second] = day([p('2026-12-01 19:00', IN), p('2026-12-02 07:05', IN), p('2026-12-02 19:10', IN)], {dates, wh: 12});
   assert.deepEqual([first.status, second.status, hm(second.minutes)], ['MP', 'P', '12:05']);
+});
+
+test('wrong key across midnight: the same key pressed again within 1:00 is still one punch', () => {
+  const dates = ['2026-12-01', '2026-12-02'];
+  const [night, morning] = day([p('2026-12-01 19:00:00', IN), p('2026-12-01 19:00:03', IN),
+    p('2026-12-02 07:05:00', IN), p('2026-12-02 07:05:02', IN)], {dates, wh: 12});
+  assert.deepEqual([night.status, night.wrongKey, hm(night.minutes), morning.status], ['P', 'In', '12:05', 'A']);
+});
+
+test('CMLL20949 (ID 1267, 13–15 Nov 2026): a lone Out of 13 Nov does not take 14 Nov, which pairs In → In', () => {
+  const dates = ['2026-11-13', '2026-11-14', '2026-11-15'];
+  const punches = [...['18:39:10', '18:39:12', '18:39:14', '18:39:15'].map(t => p('2026-11-13 ' + t, OUT)),
+    ...['05:48:20', '05:48:22', '05:48:23', '18:38:25', '18:38:27'].map(t => p('2026-11-14 ' + t, IN)),
+    p('2026-11-15 05:39:27', IN), p('2026-11-15 05:39:28', IN), p('2026-11-15 20:04:20', OUT), p('2026-11-15 20:04:22', OUT)];
+  const days = day(punches, {dates, wh: 12});
+  assert.deepEqual(days.map(d => [d.status, hm(d.minutes)]), [['P', '0:00'], ['P', '12:50'], ['P', '14:24']]);
+  assert.equal(days[1].wrongKey, 'In');
+  assert.equal(days[1].calc[0], '14 Nov 05:48 AM → 06:38 PM = 12:50 (wrong key: In → In, first punch taken as In)');
+});
+
+test('a date with two lone Outs 2:07 apart is not a short duty: it stays an unmatched Out (P), as before', () => {
+  const dates = ['2026-12-19', '2026-12-20', '2026-12-21'];
+  const punches = [p('2026-12-19 07:12', IN), p('2026-12-19 17:43', OUT), p('2026-12-20 16:08', OUT), p('2026-12-20 18:15', OUT),
+    p('2026-12-21 07:09', IN), p('2026-12-21 18:08', IN)];
+  assert.deepEqual(day(punches, {dates, wh: 12}).map(d => [d.status, hm(d.minutes)]), [['P', '10:31'], ['P', '0:00'], ['P', '10:59']]);
 });
 
 test('a night worker who presses In every day: each date pairs morning → evening (one P a day, marked wrong key)', () => {

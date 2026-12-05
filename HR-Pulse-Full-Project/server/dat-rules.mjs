@@ -21,8 +21,8 @@
    Rule 5d (owner, 29 Nov 2026) time fallback: consecutive punches left alone after key pairing use the first punch
            as In and the last punch as Out when they are at least 1:00 and at most 24:00 apart (night shifts too).
            This covers repeated/wrong keys and any number of duplicate punches; WH still decides P/HD/A/HM.
-           A run over several dates (the same key pressed every day) is split by date: first → last of each date;
-           across midnight only when the evening date and the next date each have one such punch.
+           A date whose own lone punches are 1:00 or more apart and reach the P limit is a duty of that date
+           (first → last) and is never joined with another date's punches; the run's other punches stay alone.
    Rule 6  no punch of the person that day: A when the machine has other punches that day, DO when it has none.
    Rule 7  WH only from Employee Master; blank → "Hours missing" (HM), never inferred.
    Rule 8  an ID not in Employee Master goes to the Unknown ID list with its punch count, without a status.
@@ -113,7 +113,7 @@ export function pairPunches(punches, wh = null) {
     duties.push({date: ins[first].at.slice(0, 10), in: ins[first], out: outs[end], minutes: minutesFrom(ins[first]), extra: [...ins.slice(first + 1), ...outs.slice(0, end)]});
     outs.slice(end + 1).forEach(p => leave(p, 'no In before it'));
   }
-  oneHourDuties(list, duties, alone);
+  oneHourDuties(list, duties, alone, wh);
   return {duties, alone};
 }
 
@@ -123,7 +123,7 @@ export const pLimitMinutes = wh => Math.ceil(Math.min(wh * 30 + 60, (wh - 1) * 6
 /** Rule 5d: an Out inside the first hour is not an Out. Return such short duties to the unpaired list, then use the
     first and last punches of every consecutive unpaired run when they are 1:00–24:00 apart. Raw keys and all middle
     punches remain available in the report; only the attendance interpretation changes. */
-function oneHourDuties(list, duties, alone) {
+function oneHourDuties(list, duties, alone, wh = null) {
   const at = new Map(list.map((p, n) => [p, n]));
   for (const duty of [...duties]) {
     if (duty.minutes >= MIN_OUT_MINUTES) continue;
@@ -149,22 +149,21 @@ function oneHourDuties(list, duties, alone) {
       ...(sameKey ? {wrongKey: isIn(first.key) ? 'In' : 'Out'} : {}), ...(minutes > MAX_DUTY_MINUTES ? {long: true} : {})});
     piece.forEach(r => alone.splice(alone.indexOf(r), 1));
   };
-  const nextDay = date => new Date(Date.parse(date + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10);
   for (const run of runs) {
-    // Owner, 29 Nov 2026: a person who presses the same key every day makes one long run over many days. Split it by
-    // date: a date with two or more of these punches is first → last of that date. A night duty across midnight is
-    // joined only when the evening date and the next morning's date each have this one punch alone.
+    // Owner, 29 Nov 2026 / 5 Dec 2026: a date whose own lone punches are 1:00 or more apart is a duty of that date,
+    // first → last. Such a date is never taken into a run with another date: neither the same key pressed every day
+    // (17901: Out 06:35 AM and 07:48 PM daily) nor a lone punch of the evening before (CMLL20949: 13 Nov 06:39 PM Out,
+    // 14 Nov 05:48 AM In → 06:38 PM In; 14 Nov was A). The other dates of that run keep their lone punches.
+    // A run with no such date is paired first → last as before (a night duty pressed with one key).
+    // Such a date is paired only when its hours make it P (WH known): a short one (Out 04:08 PM, Out 06:15 PM) keeps its
+    // lone punches, so it stays as rated today (unmatched Out → P, lone In → MP) and never drops to A or HD.
     const byDate = [];
     for (const r of run) { const last = byDate.at(-1); if (last && last[0].date === r.date) last.push(r); else byDate.push([r]); }
-    for (let n = 0; n < byDate.length; n++) {
-      const piece = byDate[n], next = byDate[n + 1];
-      if (piece.length > 1) pair(piece);
-      else if (next && next.length === 1 && next[0].date === nextDay(piece[0].date)) {
-        const before = alone.length;
-        pair([piece[0], next[0]]);
-        if (alone.length < before) n += 1;
-      }
-    }
+    const span = piece => seconds(piece.at(-1).punch.at) - seconds(piece[0].punch.at);
+    const ownDuty = piece => span(piece) >= MIN_OUT_MINUTES * 60;
+    const reachesP = piece => !(Number.isFinite(wh) && wh > 0) || rateMinutes(Math.floor(span(piece) / 60), wh).status === 'P';
+    if (byDate.length > 1 && byDate.some(ownDuty)) byDate.filter(piece => ownDuty(piece) && reachesP(piece)).forEach(pair);
+    else if (run.length > 1) pair(run);
   }
   duties.sort((x, y) => x.in.at.localeCompare(y.in.at));
 }
