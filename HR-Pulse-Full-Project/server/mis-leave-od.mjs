@@ -137,6 +137,35 @@ export function registerJoinings(rows=[]){
  return {list,unclear};
 }
 
+// PL balance (owner, 5 Dec 2026, to Pulse-II: "if he has 15 paid leaves, he is allowed to take complete 15. And if he goes
+// to 17 leaves, then his payment will go for 2 absent"; asked, he chose the balance HR keeps here, in Leave Allocation).
+// Every ACTIVE allocation (not an upload draft) of a paid leave type PL or EL, of the leave period that holds the first
+// date asked, by employee number, in `plBalances`: {employeeCode, number, allocated, type, period}. `allocated` is the
+// balance as HR entered it; Pulse-II counts the days paid from it month by month (its PL balance rule, off until HR has
+// loaded the balances). An allocation whose person has no employee number is counted in leftOut.plBalances.
+export const PL_BALANCE_TYPES=Object.freeze(['PL','EL']);
+const PL_BALANCE_SQL=`SELECT a.id::text AS id,coalesce(e.code,m.data->>'employeeId') AS employee_code,hr_employee_number(coalesce(e.code,m.data->>'employeeId')) AS number,
+  a.data->>'allocated' AS allocated,concat_ws(' ',nullif(coalesce(nullif(t.code,''),t.data->>'code'),''),nullif(t.name,'')) AS leave_type,coalesce(nullif(p.name,''),p.data->>'name','') AS period
+ FROM hr_records a
+ LEFT JOIN hr_records e ON e.id::text=a.data->>'employeeId' AND e.kind='employees'
+ LEFT JOIN hr_employee_master_register m ON e.id IS NULL AND m.id::text=a.data->>'employeeId'
+ JOIN hr_records t ON t.id::text=a.data->>'leaveTypeId' AND t.kind='leaveTypes'
+ JOIN hr_records p ON p.id::text=a.data->>'periodId' AND p.kind='leavePeriods'
+ WHERE a.kind='leaveAllocations' AND a.status='ACTIVE' AND coalesce(a.data->>'__importDraft','')<>'true'
+  AND upper(coalesce(nullif(t.code,''),t.data->>'code',''))=ANY($2::text[])
+  AND p.data->>'fromDate'<=$1 AND p.data->>'toDate'>=$1
+ ORDER BY 3`;
+/** Leave Allocation rows → {list:[{employeeCode,number,allocated,type,period}], leftOut}. */
+export function plBalanceLines(rows=[]){
+ const list=[];let leftOut=0;
+ for(const row of rows){
+  const allocated=Number(row.allocated);
+  if(!text(row.number)||!Number.isFinite(allocated)||allocated<0){leftOut++;continue;}
+  list.push({employeeCode:text(row.employee_code),number:text(row.number),allocated,type:text(row.leave_type).slice(0,60),period:text(row.period).slice(0,60)});
+ }
+ return {list,leftOut};
+}
+
 const paidOf=value=>{const key=text(value).toLowerCase();return key==='yes'?'Yes':key==='no'?'No':'';};
 
 /** The feed from the rows of the queries: lines with a number and valid dates; the others counted in leftOut. */
@@ -205,9 +234,10 @@ export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY,now=()=>
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query);
-   const [leaves,ods,gates,holidays,{policy},compOffs,joined]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to),pool.query(JOININGS_SQL)]);
+   const [leaves,ods,gates,holidays,{policy},compOffs,joined,balances]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to),pool.query(JOININGS_SQL),pool.query(PL_BALANCE_SQL,[from,[...PL_BALANCE_TYPES]])]);
    const register=await registerLines();
-   return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows,joined.rows,register,from),
+   const feed=leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows,joined.rows,register,from),pl=plBalanceLines(balances.rows);
+   return {generatedAt:new Date().toISOString(),from,to,...feed,plBalances:pl.list,leftOut:{...feed.leftOut,plBalances:pl.leftOut},
     gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
   },
  };
