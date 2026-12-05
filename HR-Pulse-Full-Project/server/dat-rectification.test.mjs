@@ -457,3 +457,41 @@ test('Refresh puts back A on a startup-backfill P even when the rules engine doe
   assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'P', to: 'A'}]);
   assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['1207', D[0], 'A']]);
 });
+
+// Hard rule (owner, 5 Dec 2026): a day P by first In → last Out (dat-rules.mjs Rule 11) carries firstLast.
+const firstLastDay = date => ({...day(date, 'P', 3), tone: 'orange', firstLast: true, calc: ['1 Nov 07:11 AM → 07:14 PM = 12:03 (first punch → last punch of the day)']});
+
+test('Refresh locked days turns a locked A or HD that is P by first In → last Out into P (hard rule, owner 5 Dec 2026)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual = [D[0], D[1]].map(d => ({emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'SHIFT INCHARGE', day: d, mark: d === D[0] ? 'A' : 'P',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'}));
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [
+    {day: D[0], person_key: '1207', status: 'A', remark: 'Short hours in bio, no edit'},
+    {day: D[1], person_key: '1207', status: 'HD', remark: 'Half day in bio, manual P, no edit'}
+  ];
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [firstLastDay(D[0]), firstLastDay(D[1])]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.equal(out.updated, 2);
+  assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'A', to: 'P'}, {date: D[1], from: 'HD', to: 'P'}], 'a normal duty with In and Out is P even with a manual A');
+  assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['1207', D[0], 'P'], ['1207', D[1], 'P']]);
+  assert.match(db.s.final[0].remark, /^Short hours in bio, no edit · First In → last Out counted present, hard rule from 1 Nov 2026 \(was A\)$/);
+});
+
+test('Refresh leaves a P* correction and a single In (MP) as they were locked; two Outs 12 h apart are a duty, P over a manual A', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual = [D[0], D[1]].map(d => ({emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'SHIFT INCHARGE', day: d, mark: 'A',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'}));
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [{day: D[0], person_key: '1207', status: 'P*', remark: 'Out not pressed'}, {day: D[1], person_key: '1207', status: 'MP', remark: 'Missing punch, manual A, no edit'}];
+  const refresh = days => rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days}]})})({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.equal((await refresh([firstLastDay(D[0]), day(D[1], 'MP', 1)])).updated, 0);
+  // 07:11 AM Out, 07:14 PM Out: a duty (first punch → last punch), not an unmatched OUT, so the manual A does not win.
+  const twoOuts = {...firstLastDay(D[1]), punches: [{time: '07:11 AM', kind: 'Out'}, {time: '07:14 PM', kind: 'Out'}], duties: [{inTime: '07:11 AM', outTime: '07:14 PM'}]};
+  const out = await refresh([firstLastDay(D[0]), twoOuts]);
+  assert.deepEqual(out.employees[0].days, [{date: D[1], from: 'MP', to: 'P'}]);
+  assert.deepEqual(db.s.final.map(f => [f.day, f.status]), [[D[1], 'P']], 'only the MP row is written; the P* row is not touched');
+  // A single unmatched OUT with a manual A is still A (owner, 4 Dec 2026).
+  const [lone] = buildRectification({register: {...register, people: [{...register.people[0], days: [{...outOnlyDay(D[0]), duties: []}]}]}, manual: [mark('CMLL1207', D[0], 'A')], edits: [], locked: new Set()});
+  assert.deepEqual([lone.days[0].final, lone.days[0].manualAWins], ['A', true]);
+});
