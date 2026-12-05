@@ -417,6 +417,47 @@ test('Refresh locked days puts back A where an OUT-only P was refreshed over a m
   assert.match(db.s.final[0].remark, /Manual A wins over unmatched OUT punch \(was P\)$/);
 });
 
+// Hard rule (owner, 5 Dec 2026): a single punch of 1–30 Nov 2026 is P; dat-rules.mjs marks such a day singlePunch.
+const singleDay = (date, kind = 'In') => ({...day(date, 'P'), singlePunch: true, punches: [{time: '08:00 AM', kind}],
+  calc: [kind === 'Out' ? 'Unmatched OUT punch counts as present at every site → P' : 'Single punch counts as present (hard rule for 1–30 Nov 2026) → P']});
+
+test('a single punch of November 2026 is P whatever the manual sheet says, and is not put up for an OTP', () => {
+  const reg = {dates: D, machines: [{days: D}], people: [{...register.people[0], days: [singleDay(D[0]), singleDay(D[1], 'Out')]}]};
+  for (const marks of [['A', 'A'], ['P', 'P'], ['', '']]) {
+    const [p] = buildRectification({register: reg, manual: marks.map((m, i) => mark('CMLL1207', D[i], m)).filter(m => m.mark), edits: [], locked: new Set()});
+    assert.deepEqual(p.days.map(d => [d.final, d.kind, d.editable, d.singlePunch, d.manualAWins]), [['P', 'ok', false, true, false], ['P', 'ok', false, true, false]], marks.join());
+    assert.equal(p.days[0].remark, 'Single punch counted present (hard rule for 1–30 Nov 2026)');
+  }
+  // A day corrected to P* through the Directors' OTP before the rule keeps its P* audit mark.
+  const [c] = buildRectification({register: reg, manual: [mark('CMLL1207', D[0], 'P')], edits: [{biometricId: '1207', day: D[0], remark: 'Out not pressed', by: 'hr'}], locked: new Set()});
+  assert.deepEqual([c.days[0].final, c.days[0].kind, c.days[0].correctedBy], ['P*', 'corrected', 'hr']);
+  // Approved leave of the day does not replace a day present.
+  const [l] = buildRectification({register: reg, manual: [], edits: [], locked: new Set(), calendar: new Map([['1207', new Map([[D[0], 'PL']])]])});
+  assert.equal(l.days[0].final, 'P');
+});
+
+test('Refresh locked days makes a locked single-punch MP or A of November 2026 P, also over a manual A', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual = [D[0], D[1]].map(d => ({emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'SHIFT INCHARGE', day: d, mark: 'A',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'}));
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [
+    {day: D[0], person_key: '1207', status: 'MP', remark: 'Missing punch, manual A, no edit'},
+    // A single OUT that the refresh of 4 Dec put back to A because the manual sheet said A.
+    {day: D[1], person_key: '1207', status: 'A', remark: 'Unmatched OUT punch counted present (was A) · Manual A wins over unmatched OUT punch (was P)'}
+  ];
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [singleDay(D[0]), singleDay(D[1], 'Out')]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.equal(out.updated, 2);
+  assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'MP', to: 'P'}, {date: D[1], from: 'A', to: 'P'}]);
+  assert.deepEqual(db.s.final.map(f => f.status), ['P', 'P']);
+  assert.match(db.s.final[0].remark, /Single punch counted present \(hard rule for 1–30 Nov 2026\) \(was MP\)$/);
+  // A second run changes nothing: a locked P made by the rule is not taken back by the manual A.
+  db.s.kept = db.s.final.map(f => ({day: f.day, person_key: f.key, status: f.status, remark: f.remark}));
+  const again = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.equal(again.updated, 0);
+});
+
 test('HM is P up to 30 Nov 2026 unless the manual sheet says A; from 1 Dec it stays HM (owner, 4 Dec 2026)', () => {
   const N = ['2026-11-29', '2026-11-30', '2026-12-01'];
   const reg = {dates: N, machines: [{days: N}], people: [{...register.people[0], days: N.map(d => day(d, 'HM', 2))}]};
