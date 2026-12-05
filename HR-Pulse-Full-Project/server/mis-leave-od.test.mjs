@@ -134,7 +134,7 @@ test('joining dates (owner, 4 Dec 2026): joined employees after the first date a
  const answer=await createMisLeaveOd(pool,{syncKey:KEY}).misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'});
  assert.deepEqual(answer.joinings.map(j=>[j.number,j.date]),[['21365','2026-11-09']]);
  const joined=queries.find(([sql])=>sql.includes('AS joining_date'));
- assert.ok(joined);assert.deepEqual(joined[1],['2026-11-01'],'only joining dates after the first date asked');
+ assert.ok(joined);assert.equal(joined[1],undefined,'every joining date is read: the earlier ones go out with their real date (owner, 5 Dec 2026)');
  assert.match(joined[0],/^\s*SELECT\b/);assert.match(joined[0],/e\.kind='employees' AND e\.status IN \('ACTIVE','APPROVED','INACTIVE'\)/);
  assert.match(joined[0],/'joiningDate'/);assert.match(joined[0],/'Joining Date \*'/);
 });

@@ -104,6 +104,10 @@ test('the feed sends Employee Master joining dates: after the first date asked i
   assert.deepEqual(feed.joinings,[{employeeCode:'CMLL101',number:'101',date:'2026-11-09',site:'Majri OB',source:'Employee Master'},
     {employeeCode:'CMPL21365',number:'21365',date:'2026-11-12',site:'Majri OB'}],'the joining form wins for a number that has both');
   assert.deepEqual(feed.joinedEarlier,['102']);
+  assert.deepEqual(feed.joinedEarlierDates,[{number:'102',date:'2019-05-01',site:'Majri OB'}],'the real date is sent, not only the number');
+  const old=leaveOdFeed([],[],[],[],[{employee_code:'CMPL7',number:'7',joining_date:'2023-03-14',site:'Sasti OB'},...form],register,'2026-11-01');
+  assert.deepEqual(old.joinedEarlierDates,[{number:'7',date:'2023-03-14',site:'Sasti OB'},{number:'102',date:'2019-05-01',site:'Majri OB'}],'a joining form dated before the month is sent with its date too');
+  assert.deepEqual(old.joinings.map(j=>j.number),['101','21365']);
   assert.equal(feed.leftOut.joinings,2);
 
   let clock=1000,reads=0;

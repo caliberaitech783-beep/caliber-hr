@@ -108,7 +108,7 @@ const JOININGS_SQL=`SELECT e.code AS employee_code,hr_employee_number(e.code) AS
  FROM hr_records e
  CROSS JOIN LATERAL (SELECT coalesce(nullif(e.data->>'joiningDate',''),nullif(e.data->'officeData'->>'Joining Date *',''),e.data->'officeData'->>'Joining Date','') AS day) j
  LEFT JOIN hr_records s ON s.id::text=e.data->>'siteId' AND s.kind='sites'
- WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE') AND j.day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND left(j.day,10)>$1
+ WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE') AND j.day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
  ORDER BY 3,2`;
 
 export const REGISTER_JOININGS_MS=5*60*1000;
@@ -141,7 +141,7 @@ const paidOf=value=>{const key=text(value).toLowerCase();return key==='yes'?'Yes
 
 /** The feed from the rows of the queries: lines with a number and valid dates; the others counted in leftOut. */
 export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[],joiningRows=[],register={list:[],unclear:0},from=''){
- const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0,joinings:0},leaves=[],pendingLeaves=[],ods=[],vtc=[],gatePasses=[],joinings=[],joinedEarlier=[];
+ const leftOut={leaves:0,ods:0,vtc:0,gatePasses:0,joinings:0},leaves=[],pendingLeaves=[],ods=[],vtc=[],gatePasses=[],joinings=[],joinedEarlier=[],joinedEarlierDates=[];
  const usable=row=>Boolean(text(row.number))&&validDay(row.from_date)&&validDay(row.to_date)&&text(row.to_date)>=text(row.from_date);
  for(const row of leaveRows){
   if(!usable(row)){leftOut.leaves++;continue;}
@@ -171,19 +171,25 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[],jo
  }
  const holidays=holidayRows.filter(row=>text(row.holiday_type).toLowerCase()==='paid (ph)'&&PH_TARGETS.get(text(row.date))?.includes(text(row.site)))
   .map(row=>({id:text(row.id),date:text(row.date),name:text(row.name).slice(0,120),site:text(row.site)}));
+ // Owner, 5 Dec 2026 (hard rule): "Joining date will only be taken from HR Pulse". Every joining date HR Pulse holds is
+ // sent with its real date: after the first date asked in `joinings`, on or before it in `joinedEarlierDates`
+ // ({number,date,site}); `joinedEarlier` (numbers only) stays for a Pulse-II that does not read the dates yet.
+ const formNumbers=new Set();
+ const earlier=line=>{joinedEarlier.push(line.number);joinedEarlierDates.push({number:line.number,date:line.date,site:line.site});};
  for(const row of joiningRows){
   if(!text(row.number)||!validDay(row.joining_date)){leftOut.joinings++;continue;}
-  joinings.push({employeeCode:text(row.employee_code),number:text(row.number),date:text(row.joining_date),site:text(row.site)});
+  const line={employeeCode:text(row.employee_code),number:text(row.number),date:text(row.joining_date),site:text(row.site)};
+  formNumbers.add(line.number);
+  if(!from||line.date>from)joinings.push(line);else earlier(line);
  }
  // Employee Master lines: after the first date asked in joinings, on or before it in joinedEarlier. The joining form wins.
- const formNumbers=new Set(joinings.map(j=>j.number));
  leftOut.joinings+=register.unclear||0;
  for(const line of register.list||[]){
   if(formNumbers.has(line.number))continue;
-  if(!from||line.date>from)joinings.push({...line,source:'Employee Master'});else joinedEarlier.push(line.number);
+  if(!from||line.date>from)joinings.push({...line,source:'Employee Master'});else earlier(line);
  }
  joinings.sort((a,b)=>a.date.localeCompare(b.date)||a.number.localeCompare(b.number,undefined,{numeric:true}));
- return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,joinings,joinedEarlier,leftOut};
+ return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,joinings,joinedEarlier,joinedEarlierDates,leftOut};
 }
 
 export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY,now=()=>Date.now()}={}){
@@ -199,7 +205,7 @@ export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY,now=()=>
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query);
-   const [leaves,ods,gates,holidays,{policy},compOffs,joined]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to),pool.query(JOININGS_SQL,[from])]);
+   const [leaves,ods,gates,holidays,{policy},compOffs,joined]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to),pool.query(JOININGS_SQL)]);
    const register=await registerLines();
    return {generatedAt:new Date().toISOString(),from,to,...leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows,joined.rows,register,from),
     gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
