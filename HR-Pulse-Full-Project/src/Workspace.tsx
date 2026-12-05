@@ -161,7 +161,8 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      {/* The bar measures its own width (styles.css, "Top bar"), so this row can drop words or move the clock down instead of overlapping. */}
      <div className="header-row">
      <div className="header-left">
-      <button className="header-menu" aria-label={collapsed?'Show menu':'Hide menu'} title={collapsed?'Show menu':'Hide menu'} onClick={()=>setCollapsed(!collapsed)}><Menu/><span>{collapsed?'Show menu':'Hide menu'}</span></button>
+      {/* Owner, 5 Dec 2026: no Hide menu button here (the side menu has Hide sidebar). Show menu stays while the menu is closed: on auto-hide and on a phone nothing else brings it back. */}
+      {collapsed&&<button className="header-menu" aria-label="Show menu" title="Show menu" onClick={()=>setCollapsed(false)}><Menu/><span>Show menu</span></button>}
       <button className="header-back" aria-label="Go back" onClick={()=>window.history.back()}><ArrowLeft/></button>
       <div className="header-breadcrumbs"><span>Operations</span><ChevronDown/><strong title={currentArea}>{currentArea}</strong></div>
       <div className="header-account">
