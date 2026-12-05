@@ -79,6 +79,17 @@ Owner, 5 December 2026, after HR's note "NON HPC" read Majri OC's November roste
 - Checked on 5 Dec 2026 against HR's manual sheets of Majri (319 staff, 762 drivers / operators): the manual sheets gave no PH to anyone (PH column 0); the roster had no line counting a PH three times. A total that differs from a manual sheet by 1 on a PH is the manual sheet's missing PH.
 - `src/PayrollProcessing.test.tsx` and caliber-mis `test/final-roster-ph-day.test.mjs` check it.
 
+# Approved leave is never lost to a doubled Employee Master line (hard rule, 5 Dec 2026)
+
+Set by the owner on 5 December 2026 ("my team is saying it is not done ... plz put a hard rule"), after Gauri Pauni OB's November 2026 Final Report was checked against the site's own sheet: CMLL18726's leave of 1-10 Nov was approved in HR Pulse, yet all ten days were locked as A.
+
+- Cause: two Employee Master lines held his number at the same site (the second a junk line with the designation typed into the name and no status). `calendarRegister` in `HR-Pulse-Full-Project/server/attendance-register.mjs` picks one record per number; with two at the site it picked nobody, so he got no leave, OD or holiday calendar at all.
+- Rule: Employee Master lines of one number, at one site, under one name (the first line of the name, whatever its case, spacing and punctuation) are one person entered twice. The fullest line is the person (weekly off, then designation, then the older line), and leave or OD kept against either line counts. The calendar check on the Rectification screen says "the fullest of the Employee Master lines that hold this number at one site under one name".
+- Not changed: lines of one number at different sites, or under different names, stay undecided (two people on one number are still left out and shown by the calendar check), and so do two live joined employees of one number.
+- Days already locked change only through Final Report › **Refresh leave / OD / punches on locked days**. Pulse-II does not wait for that: from 5 Dec 2026 its roster turns a locked A into PL when a whole-day approved paid leave of HR Pulse covers the day (`leaveBeatsLockedA` in `shared/final-roster.mjs`; the 10 PL days a month and the PL balance still apply).
+- The same check found that the other 85 A days of that sheet (18 people) have no approved leave in HR Pulse on those dates: 79 are leave beyond the 10 days uploaded for the person, 6 were never uploaded. No rule pays a leave day that HR Pulse does not hold as approved leave.
+- `server/trip-calendar.test.mjs` checks it. Never drop a person's calendar again because the same person is on two lines; remove the extra line in Employee Master when one is found.
+
 # A public holiday inside paid leave is PL (hard rule, 5 Dec 2026)
 
 Owner, 5 December 2026, on "PL 1 to 10 with the PH on the 8th": "in this scenario it should not be in PH in any case ... the PH day should be calculated in user PL day. it means that -- all 10 days should be calculated in PL of user, no PH should be consider in this case."
