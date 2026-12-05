@@ -637,6 +637,18 @@ Set by the owner on 21 November 2026. It replaces the joining routes of 20 Novem
 - Forms already in progress keep the route they were submitted with.
 - `HR-Pulse-Full-Project/server/employee-track.mjs` holds the route; `server/employee-track.test.mjs` checks it.
 
+## Directors' OTP: the box and the Telegram buttons (5 Dec 2026)
+
+Owner, 5 December 2026, as Regional HR on "Employee addition — your approval (4)": "Sometimes when I enter the OTP, it prints the wrong OTP", and after "Directors' OTP accepted, employee is now Active" the Directors' message on CMLLHRBOT still showed ✅ Approve / ❌ Reject.
+
+- **Why the box held a wrong number.** The box of an employee kept whatever was typed for that employee until the page was reloaded: Resend OTP, a refused OTP and closing the pop-up never emptied it. And every Resend left the older OTP messages in the Directors' chat looking live, so an old OTP could be read out. The boxes were already kept apart by the form's id, not by their place in the list.
+- **The box** (`src/AdditionApprovalPopup.tsx`, and the Approvals form in `src/Modules.tsx`, which leave shares): it holds only what was typed for that employee, and is emptied on Resend OTP, on a refused or accepted OTP, when the form leaves the list and when the pop-up is closed. The browser is told not to fill it (`autoComplete="off"`, a name of its own per form). Under it: "Enter only the OTP of the newest Telegram message for <name> (<code>)". An error names the employee.
+- **Telegram** (`closeTelegramMessages` in `server/telegram.mjs`, called from `service.mjs` after the commit, never waited for): the delivery keeps where each message went (`hr_telegram_outbox.sent_chat`, `sent_message`, `sent_bot`). Once the Directors' step is decided — the OTP entered by Regional HR, a Director's tap, or a decision in HRMS — every Director's OTP message of that employee loses Approve / Reject (Open Caliber HR stays), loses its OTP line and says the result: "✅ Approved by the Directors' OTP, entered by <Regional HR> … The employee is now Active", "✅ Approved by <Director>" or "❌ Rejected by <Director>". **Resend OTP** closes the older OTP messages the same way ("♻️ This OTP no longer works: a new OTP was sent …"); only the newest stays open. A message not delivered yet is not sent any more (`state` CANCELLED). Leave's Directors' OTP messages are closed the same way; no route changed.
+- A tap on a button of a decided step changes nothing and answers who decided ("Already approved: Directors' OTP entered by …", `alreadyDecided`).
+- A message sent before this was built has no kept message id: its buttons stay until tapped, and the tap answers "already decided".
+- Never send a second OTP message for an employee without closing the first, and never leave an OTP box filled after its OTP stops working.
+- `server/employee-track.test.mjs` and `src/AdditionApprovalPopup.test.tsx` check it.
+
 # Batch trial approvals: Yes / No per candidate on Telegram
 
 Set by the owner on 21 November 2026.

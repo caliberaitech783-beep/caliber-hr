@@ -19,18 +19,23 @@ const writeSeen=(ids:string[])=>{try{sessionStorage.setItem(seenKey,JSON.stringi
 
 export default function AdditionApprovalPopup({grant,actor,onOpenApprovals}:{grant:string;actor:string;onOpenApprovals?:()=>void}){
  const[rows,setRows]=useState<AdditionApproval[]>([]),[open,setOpen]=useState(false);
+ /* Owner, 5 Dec 2026 ("it prints the wrong OTP"): a box holds only what was typed for that employee (kept by the form's id),
+    and is emptied when a new OTP is sent, when the OTP is refused or accepted, when the form leaves the list and when the
+    pop-up is closed. A number typed for an older OTP must never be left standing in the box. */
  const[otp,setOtp]=useState<Record<string,string>>({});
+ const clearOtp=(id:string)=>setOtp(o=>{if(!(id in o))return o;const rest={...o};delete rest[id];return rest;});
  const[reason,setReason]=useState<Record<string,string>>({}),[rejecting,setRejecting]=useState(''),[busy,setBusy]=useState(''),[error,setError]=useState(''),[done,setDone]=useState('');
  async function load(){
   if(!actor)return;
   try{
    const all=await api<AdditionApproval[]>(grant,'approvals');
    const mine=all.filter(row=>myTurn(row,actor));setRows(mine);
+   setOtp(o=>{const kept=Object.fromEntries(Object.entries(o).filter(([id])=>mine.some(row=>row.id===id&&otpTurn(row,actor))));return Object.keys(kept).length===Object.keys(o).length?o:kept;});
    const seen=readSeen();if(mine.some(row=>!seen.includes(`${row.id}:${row.stage}`)))setOpen(true);
   }catch{/* no Approval Management access: nothing to show */}
  }
  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),POLL_MS);return()=>window.clearInterval(timer);},[grant,actor]);
- function later(){writeSeen([...new Set([...readSeen(),...rows.map(row=>`${row.id}:${row.stage}`)])]);setOpen(false);}
+ function later(){writeSeen([...new Set([...readSeen(),...rows.map(row=>`${row.id}:${row.stage}`)])]);setOtp({});setOpen(false);}
  async function decide(row:AdditionApproval,decision:'APPROVED'|'REJECTED'){
   const comments=(reason[row.id]||'').trim();
   if(decision==='REJECTED'&&!comments){setRejecting(row.id);setError('Write the reason for rejecting, then press Reject again.');return;}
@@ -46,9 +51,10 @@ export default function AdditionApprovalPopup({grant,actor,onOpenApprovals}:{gra
   setBusy(row.id);setError('');
   try{
    if(verify){await api(grant,`approvals/${row.id}/otp-verify`,'POST',{otp:otp[row.id]||''});setDone(`${row.name}: Directors' OTP accepted, employee is now Active.`);}
-   else{const r=await api<{sentTo:string[]}>(grant,`approvals/${row.id}/otp`,'POST',{});setDone(`${row.name}: new OTP sent to the Directors (${r.sentTo.join(' / ')||'none linked'}).`);}
+   else{const r=await api<{sentTo:string[]}>(grant,`approvals/${row.id}/otp`,'POST',{});setDone(`${row.name}: new OTP sent to the Directors (${r.sentTo.join(' / ')||'none linked'}). The earlier OTP no longer works.`);}
+   clearOtp(row.id);
    await load();
-  }catch(e){setError((e as Error).message);}finally{setBusy('');}
+  }catch(e){clearOtp(row.id);setError(`${row.name}: ${(e as Error).message}`);}finally{setBusy('');}
  }
  if(!rows.length&&!done)return null;
  if(!open)return rows.length?<button className="addition-popup-chip" onClick={()=>setOpen(true)}>👤 {rows.length} employee addition{rows.length===1?'':'s'} waiting for you</button>:null;
@@ -63,8 +69,9 @@ export default function AdditionApprovalPopup({grant,actor,onOpenApprovals}:{gra
    <ol className="addition-route" aria-label="Approval route">{steps.map((step,index)=><li key={index} className={index<row.stage?'done':index===row.stage?'current':''}>{roleTitle(step.label)}</li>)}</ol>
    {otpTurn(row,actor)?<>
     <p className="addition-popup-step">Step {row.stage+1} of {steps.length}: <b>Directors</b> — a Director can approve directly. If none can (out of station), ask one for the OTP sent to them on Telegram and enter it: the employee becomes Active.</p>
-    <div className="addition-popup-actions"><label>OTP from a Director<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp[row.id]||''} onChange={e=>{const v=e.target.value.replace(/\D/g,'');setOtp(o=>({...o,[row.id]:v}));}}/></label>
+    <div className="addition-popup-actions"><label>OTP from a Director<input inputMode="numeric" autoComplete="off" name={`director-otp-${row.id}`} aria-describedby={`otp-for-${row.id}`} maxLength={6} value={otp[row.id]||''} onChange={e=>{const v=e.target.value.replace(/\D/g,'');setOtp(o=>({...o,[row.id]:v}));}}/></label>
      <button className="primary" disabled={!!busy||(otp[row.id]||'').length!==6} onClick={()=>void sendOtp(row,true)}>{busy===row.id?'Checking…':'Enter OTP'}</button><button disabled={!!busy} onClick={()=>void sendOtp(row,false)}>Resend OTP</button></div>
+    <p className="addition-popup-step" id={`otp-for-${row.id}`}>Enter only the OTP of the newest Telegram message for <b>{row.name} ({row.code})</b>.</p>
    </>:<>
    <p className="addition-popup-step">Step {row.stage+1} of {steps.length}: <b>{roleTitle(steps[row.stage]?.label)}</b> (you){row.stage+1===steps.length?' — final approval makes the employee Active':steps[row.stage+1]?.otp?" — your approval sends the Directors Approve / Reject with a backup OTP":steps[row.stage]?.otp?' — approve to make the employee Active':''}</p>
    {rejecting===row.id&&<label>Reason for rejecting<textarea value={reason[row.id]||''} maxLength={2000} onChange={e=>setReason(r=>({...r,[row.id]:e.target.value}))}/></label>}

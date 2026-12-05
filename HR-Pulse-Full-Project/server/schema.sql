@@ -45,6 +45,12 @@ ALTER TABLE hr_approvals ADD COLUMN IF NOT EXISTS approval_steps jsonb;
 ALTER TABLE hr_telegram_outbox ADD COLUMN IF NOT EXISTS bot text NOT NULL DEFAULT 'leave';
 ALTER TABLE hr_telegram_outbox ADD COLUMN IF NOT EXISTS markup jsonb;
 ALTER TABLE hr_telegram_outbox ADD COLUMN IF NOT EXISTS files jsonb;
+-- Owner, 5 Dec 2026: where a message was delivered (chat, Telegram message id, bot), so its Approve / Reject buttons can be
+-- removed and its result written once the step is decided; closed_at marks a message already closed.
+ALTER TABLE hr_telegram_outbox ADD COLUMN IF NOT EXISTS sent_chat text;
+ALTER TABLE hr_telegram_outbox ADD COLUMN IF NOT EXISTS sent_message bigint;
+ALTER TABLE hr_telegram_outbox ADD COLUMN IF NOT EXISTS sent_bot text;
+ALTER TABLE hr_telegram_outbox ADD COLUMN IF NOT EXISTS closed_at timestamptz;
 CREATE TABLE IF NOT EXISTS hr_telegram_files(id bigserial PRIMARY KEY,event_key text NOT NULL,name text NOT NULL,mime text NOT NULL,caption text,data bytea NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
 
 -- Paid Leave is the canonical type for imported PL rows. Keep this record active so it is available in every

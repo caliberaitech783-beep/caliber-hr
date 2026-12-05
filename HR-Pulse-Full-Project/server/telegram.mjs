@@ -407,6 +407,31 @@ async function openApprovalGroup(db,{role,formNos,names=[],target,batchId,actor}
  return trialGroupMarkup(code,formNos,cleanNames);}
 async function editTelegramMarkup(bot,chatId,messageId,markup){const token=botToken(bot);if(!token||!chatId||!messageId)return;
  try{await fetch(`https://api.telegram.org/bot${token}/editMessageReplyMarkup`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message_id:messageId,reply_markup:markup||{inline_keyboard:[]}}),signal:AbortSignal.timeout(8000)});}catch{/* best effort */}}
+/* Owner, 5 Dec 2026: "after the OTP is accepted the Approve / Reject buttons stay". A delivered message is remembered
+   (sent_chat, sent_message, sent_bot), so the messages of a decided step can be closed: the buttons that act are removed
+   (a link button such as Open Caliber HR stays), the OTP line is taken out and the result is written under the details.
+   A message not delivered yet is not sent any more. Each message is closed once (closed_at). Messages sent before this
+   was built have no message id: their buttons stay until tapped, and a tap answers "already decided". */
+export function closedOtpText(message,note){
+ const lines=String(message||'').split('\n'),at=lines.findIndex(line=>/^OTP: /.test(line)),kept=at<0?lines:lines.slice(0,at);
+ while(kept.length&&!kept.at(-1).trim())kept.pop();
+ return [...kept,'',note].join('\n');
+}
+async function editTelegramText(bot,chatId,messageId,text,markup){const token=botToken(bot);if(!token||!chatId||!messageId)return;
+ try{await fetch(`https://api.telegram.org/bot${token}/editMessageText`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message_id:messageId,text,reply_markup:markup||{inline_keyboard:[]}}),signal:AbortSignal.timeout(8000)});}catch{/* best effort: a tap on the old button is still refused */}}
+/* like: the event keys to close (SQL LIKE); except: one key to leave open (the new OTP of a Resend); note: the result line.
+   Never call this inside a transaction: it calls Telegram. */
+export async function closeTelegramMessages(pool,{like,except='',note},edit=editTelegramText){
+ const rows=(await pool.query("UPDATE hr_telegram_outbox SET closed_at=now(),state=CASE WHEN state='PENDING' THEN 'CANCELLED' ELSE state END,last_error=CASE WHEN state='PENDING' THEN NULL ELSE last_error END WHERE event_key LIKE $1 AND event_key<>$2 AND closed_at IS NULL RETURNING actor,message,markup,sent_chat,sent_message,sent_bot",[like,except])).rows;
+ let edited=0;
+ for(const row of rows){
+  if(!row.sent_chat||!row.sent_message)continue;
+  const links=(row.markup?.inline_keyboard||[]).map(line=>line.filter(button=>button?.url)).filter(line=>line.length);
+  const markup=row.markup?{inline_keyboard:links}:row.sent_bot==='mt'?mtMenu():row.sent_bot==='leave'?{inline_keyboard:[[{text:'Open HRMS',url:'https://hrpulse.cmll.in/#Employee%20Master'}]]}:{inline_keyboard:[]};
+  await edit(row.sent_bot,row.sent_chat,row.sent_message,closedOtpText(row.message,note),markup);edited++;
+ }
+ return {closed:rows.length,edited};
+}
 const historyEntry=(role,approved,by,at,note)=>({role,action:approved?'Approved':'Rejected',by,at,note});
 /* Advance one stage for a set of forms: save, notify the next stage (with Approve/Decline buttons + Trial_Form.pdf), or broadcast the final joining approval. */
 async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xlsx,actor,profile,authorizeAs}){
@@ -1289,11 +1314,13 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
 const telegramError=result=>Object.assign(new Error('Telegram delivery failed'),{code:result.error_code===401?'BAD_TOKEN':result.error_code===403||/chat not found/i.test(result.description||'')?'NOT_STARTED':'FAILED',description:result.description});
 async function sendTelegram(chat,text,bot='leave',markup=null,files=[]){
  const token=botToken(bot);if(!token)throw Object.assign(new Error('Bot not configured'),{code:'NO_BOT'});
+ let messageId=null;   /* Telegram's id of the (last) text message, kept by deliverTelegram so the message can be closed later */
  for(const part of splitTelegram(text)){const response=await fetch(`https://api.telegram.org/bot${token}/sendMessage`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chat,text:part,...(markup?{reply_markup:markup}:bot==='leave'?{reply_markup:{inline_keyboard:[[{text:'Open HRMS',url:'https://hrpulse.cmll.in/#Employee%20Master'}]]}}:{})}),signal:AbortSignal.timeout(10000)});
-  const result=await response.json();if(!result.ok)throw telegramError(result);}
+  const result=await response.json();if(!result.ok)throw telegramError(result);messageId=result.result?.message_id??messageId;}
  for(const f of files){const form=new FormData();form.append('chat_id',String(chat));if(f.caption)form.append('caption',String(f.caption).slice(0,1000));form.append('document',new Blob([f.data],{type:f.mime||'application/octet-stream'}),f.name||'file');
   const response=await fetch(`https://api.telegram.org/bot${token}/sendDocument`,{method:'POST',body:form,signal:AbortSignal.timeout(60000)});
   const result=await response.json();if(!result.ok)throw telegramError(result);}
+ return messageId;
 }
 /* Each 5-second sweep looks at up to DELIVERY_SCAN due messages and sends at most DELIVERY_SENDS of them.
    Messages for people who have not linked a bot are only pushed back 5 minutes (no network call), so a long list of
@@ -1313,7 +1340,7 @@ export async function deliverTelegram(pool,send=sendTelegram){
    if(!job.chat_id||(cmllHrEnabled()&&bot!=='mt'&&!botToken(bot))){await db.query("UPDATE hr_telegram_outbox SET next_attempt=now()+interval '5 minutes',last_error='Recipient has not connected Telegram' WHERE id=$1",[job.id]);continue;}
    if(sends>=DELIVERY_SENDS)continue;   /* stays due: the next sweep sends it */
    sends++;
-   try{const files=job.files?.length?(await db.query('SELECT name,mime,data,caption FROM hr_telegram_files WHERE id = ANY($1) ORDER BY id',[job.files])).rows:[];await send(job.chat_id,job.message,bot,job.markup||(bot==='mt'?mtMenu():null),files);await db.query("UPDATE hr_telegram_outbox SET state='SENT',sent_at=now(),last_error=NULL WHERE id=$1",[job.id]);}
+   try{const files=job.files?.length?(await db.query('SELECT name,mime,data,caption FROM hr_telegram_files WHERE id = ANY($1) ORDER BY id',[job.files])).rows:[];const sentId=await send(job.chat_id,job.message,bot,job.markup||(bot==='mt'?mtMenu():null),files);await db.query("UPDATE hr_telegram_outbox SET state='SENT',sent_at=now(),last_error=NULL,sent_chat=$2,sent_message=$3,sent_bot=$4 WHERE id=$1",[job.id,String(job.chat_id),Number.isSafeInteger(sentId)?sentId:null,bot]);}
    catch(error){const reason=error?.code==='NO_BOT'?`${botLabel(bot)} is not configured on the server`:error?.code==='BAD_TOKEN'?`${botSettings[bot]||botSettings.leave}_BOT_TOKEN is wrong – Telegram rejected it`:error?.code==='NOT_STARTED'?`Recipient must open @${botUsername(bot)||bot+' bot'} and tap Start`:`Delivery failed${error?.description?': '+error.description:'; recipient may have blocked the bot'}`;
     await db.query("UPDATE hr_telegram_outbox SET attempts=attempts+1,state=CASE WHEN attempts>=9 THEN 'FAILED' ELSE 'PENDING' END,next_attempt=now()+interval '5 minutes',last_error=$2 WHERE id=$1",[job.id,reason]);}
   }
