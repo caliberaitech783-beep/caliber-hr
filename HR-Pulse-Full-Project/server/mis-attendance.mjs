@@ -208,6 +208,34 @@ export function createMisAttendance(pool, {fetchMis = fetch, readLimit} = {}) {
     }
   }
 
+  // Biometric Attendance › Final Attendance Roster (owner, 29 Nov 2026, "Option A (sirf view)"): Roster 1, drivers and
+  // operators, exactly as Pulse-II's Final Attendance Roster has it (trip cards of the days the Directors locked, live or as
+  // locked for salary). Marking final and the salary lock stay in Pulse-II. It is a report read, so it takes a place
+  // under the MIS busy limit and waits in its line.
+  async function finalRoster(profile, grant, params) {
+    const site = String(params.get('site') || '').trim(), month = String(params.get('month') || '');
+    if (!site) fail('Select a site first.');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < FIRST_DATE.slice(0, 7)) fail('Choose a month from November 2026.');
+    const scope = await siteIds(pool, profile);
+    if (scope !== null && !(await pool.query("SELECT 1 FROM hr_records WHERE kind='sites' AND status='ACTIVE' AND id=ANY($1::uuid[]) AND lower(name)=lower($2)", [scope, site])).rowCount) {
+      fail('This site is not in your HR sites.', 403);
+    }
+    const url = new URL('/api/integrations/hr/final-roster', ORIGIN);
+    url.search = new URLSearchParams({site, month});
+    let answer;
+    try {
+      answer = await limited(url, {headers: {Authorization: 'Bearer ' + grant, Accept: 'application/json'}, redirect: 'error', signal: AbortSignal.timeout(60_000)});
+    } catch (error) {
+      if (error?.misBusy) throw error;
+      fail('Pulse-II did not answer. Try again.', 503);
+    }
+    const {response, result} = answer;
+    if (response.status === 404 && !result?.error) fail('Pulse-II does not give its Final Attendance Roster to HR Pulse yet. It will after its next release.', 503);
+    if (!response.ok) fail(result?.error || 'Pulse-II could not give its Final Attendance Roster.', response.status >= 500 ? 503 : response.status);
+    if (!result || !Array.isArray(result.people) || !Array.isArray(result.days)) fail('Pulse-II returned an incomplete Final Attendance Roster.', 502);
+    return result;
+  }
+
   async function api(profile, grant, route, method, input, params) {
     if (route === 'mis' && method === 'GET') {
       const selectedSite = String(params.get('site') || '').trim();
@@ -223,6 +251,7 @@ export function createMisAttendance(pool, {fetchMis = fetch, readLimit} = {}) {
       return {...report, corrections: rows.map(publicCorrection), sites: siteRows.rows.map(row => row.name), canEdit: true};
     }
     if (route === 'mis/days' && method === 'GET') return days(grant, params.get('from'), params.get('to'));
+    if (route === 'mis/final-roster' && method === 'GET') return finalRoster(profile, grant, params);
     if (route === 'mis/change' && method === 'POST') {
       const {site, date, shift, employeeId, mark, reason, start, end} = input || {};
       // mark times {start,end} / card-times: a present duty's times, set in Pulse-II with the same OTP (28 Nov 2026).
