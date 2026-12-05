@@ -33,31 +33,23 @@ export const pulseIIPayrollPages = {
 export type PulseIIPayrollPage = keyof typeof pulseIIPayrollPages;
 export const isPulseIIPayrollPage = (name: string): name is PulseIIPayrollPage => Object.hasOwn(pulseIIPayrollPages, name);
 
-/* Inside Pulse-II (HR Pulse at /hr/) the page is in the same app and opens in the same window; from pulse.cmll.in it
-   is shown in a frame on the page. */
+/* Owner, 3 Dec 2026: "mujhe ye dono menu yahi khulna chahiye ... naya window pulse-ii me nahi jana chahiye". The page is
+   always shown in the frame on this page, also inside Pulse-II (HR Pulse at /hr/), where it is the same site. The frame
+   is named PULSE_II_FRAME: in a frame of that name Pulse-II shows the page alone, without its sidebar, top bar or menu
+   (caliber-mis src/hr-embed.mjs), so the work never moves into Pulse-II. */
+export const PULSE_II_FRAME = 'caliber-hr-pulse';
 export function pulseIIPageUrl(name: PulseIIPayrollPage, embedded = inPulseII) {
   const path = '/?page=' + pulseIIPayrollPages[name].slug;
   return embedded ? path : PULSE_II_ORIGIN + path;
 }
 
-/* Only inside Pulse-II does the menu click leave HR Pulse (to Pulse-II's own page, same window). */
-export function openPulseIIPage(name: PulseIIPayrollPage, embedded = inPulseII) {
-  if (!embedded) return;
-  try { window.open(pulseIIPageUrl(name, embedded), '_top'); } catch { /* the card's link opens it */ }
-}
-
 export default function PulseIIPayrollPage({name}: {name: PulseIIPayrollPage}) {
   const url = pulseIIPageUrl(name);
-  if (inPulseII) return <section className="data-card">
-    <h2>{name}</h2>
-    <p className="help-text">{pulseIIPayrollPages[name].about}</p>
-    <a className="primary" href={url} target="_top"><ExternalLink/> Open {name}</a>
-  </section>;
   return <section className="data-card pulse-ii-frame-card">
     <div className="pulse-ii-frame-head">
       <h2>{name}</h2>
       <a className="secondary" href={url} target="_blank" rel="noopener noreferrer"><ExternalLink/> Open in a new tab</a>
     </div>
-    <iframe key={name} className="pulse-ii-frame" title={name} src={url} allow="clipboard-write; fullscreen"/>
+    <iframe key={name} name={PULSE_II_FRAME} className="pulse-ii-frame" title={name} src={url} allow="clipboard-write; fullscreen"/>
   </section>;
 }
