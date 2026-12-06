@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {employeeNumber,typedIdProblem,nextEmployeeNumber,samePerson,heldNumbers,numberHolders,otherPersonWithNumber,holderLine,NUMBER_FLOOR,NUMBER_CEILING,inSeries} from './employee-number.mjs';
+import {employeeNumber,typedIdProblem,nextEmployeeNumber,samePerson,heldNumbers,numberHolders,otherPersonWithNumber,holderLine,NUMBER_FLOOR,NUMBER_CEILING,inSeries,formsWithCode,onlyClosedForms,codeTakenMessage} from './employee-number.mjs';
 import {createEmployeeMasterRegister,isEmployeeEntry} from './employee-master-register.mjs';
 import {employeeNumber as feedNumber} from './mis-employee-sync.mjs';
 
@@ -61,6 +61,7 @@ const store=({register=[],records=[]}={})=>{
   if(sql.includes("UNION ALL SELECT code AS id,kind AS source"))return {rows:[...register.map(row=>({id:row.employeeId,source:'register'})),...records.filter(row=>['employees','employeeCodes'].includes(row.kind)).map(row=>({id:row.code,source:row.kind}))]};
   if(sql.includes('FROM hr_employee_master_register')&&sql.includes('~ $1')){const pattern=new RegExp(params[0]);return {rows:register.filter(row=>pattern.test(clean(row.employeeId))&&row.id!==params[1]).map(row=>({id:row.id,name:row.name,site:row.site,code:row.employeeId}))};}
   if(sql.includes("r.kind='employees'")&&sql.includes('~ $1')){const pattern=new RegExp(params[0]);return {rows:records.filter(row=>row.kind==='employees'&&!['REJECTED','CANCELLED'].includes(row.status)&&pattern.test(clean(row.code))&&row.id!==params[1]).map(row=>({id:row.id,name:row.name,code:row.code,site:row.site||null}))};}
+  if(sql.includes("r.kind='employees' AND r.code=$1"))return {rows:records.filter(row=>row.kind==='employees'&&row.code===params[0]&&row.id!==params[1]).map(row=>({id:row.id,name:row.name,code:row.code,status:row.status,created_by:row.createdBy,created_at:row.createdAt}))};
   throw new Error('unexpected query: '+sql.slice(0,80));
  }};
 };
@@ -148,4 +149,32 @@ test('the service asks the register too when it gives a number or saves a joinin
  assert.ok(service.includes('const {held,issued}=await heldNumbers(db,isEmployeeEntry);next=nextEmployeeNumber(held,issued);'));
  assert.ok(service.includes("if(kind==='employees'&&(!existing||employeeNumber(existing.code)!==employeeNumber(data.code))){"));
  assert.ok(service.includes("await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['employee-code:'+(ours?'CMLL':prefix)]);"),'CMLL and CMPL share one count');
+});
+
+test('a number on a rejected or cancelled form only is given up; a live form keeps it and is named',async()=>{
+ const db=store({records:[
+  {id:'a',kind:'employees',code:'CMLL22601',name:'Bansbahor Kewat',status:'REJECTED',createdBy:'site.hr',createdAt:'2026-12-02T06:00:00Z'},
+  {id:'b',kind:'employees',code:'CMLL22602',name:'Old Man',status:'CANCELLED'},
+  {id:'c',kind:'employees',code:'CMLL22602',name:'Old Man',status:'REJECTED'},
+  {id:'d',kind:'employees',code:'CMLL22603',name:'Draft Man',status:'DRAFT',createdBy:'site.hr',createdAt:'2026-12-05T06:00:00Z'},
+  {id:'e',kind:'employees',code:'CMLL22604',name:'Mixed',status:'REJECTED'},
+  {id:'f',kind:'employees',code:'CMLL22604',name:'Mixed',status:'PENDING'},
+ ]});
+ assert.equal(onlyClosedForms(await formsWithCode(db,'CMLL22601')),true);
+ assert.equal(onlyClosedForms(await formsWithCode(db,'CMLL22602')),true);
+ assert.equal(onlyClosedForms(await formsWithCode(db,'CMLL22603')),false);
+ assert.equal(onlyClosedForms(await formsWithCode(db,'CMLL22604')),false,'a live form keeps the number');
+ assert.equal(onlyClosedForms(await formsWithCode(db,'CMLL22699')),false,'an unused reservation is kept');
+ assert.deepEqual(await formsWithCode(db,'CMLL22603','d'),[],'a form never blocks itself');
+ assert.deepEqual(await formsWithCode(db,''),[]);
+ const [rejected]=await formsWithCode(db,'CMLL22601'),[draft]=await formsWithCode(db,'CMLL22603');
+ assert.equal(codeTakenMessage('CMLL22601',rejected),'Employee number CMLL22601 was used on a rejected form for Bansbahor Kewat (by site.hr on 02-12-2026). Reload the page, clear Employee Code in Joining & Personal Details and open that step again to get a new number.');
+ assert.equal(codeTakenMessage('CMLL22603',draft),'Employee number CMLL22603 is already on a saved draft for Draft Man (by site.hr on 05-12-2026). Open that record instead of adding the person again.');
+ assert.match(codeTakenMessage('CMLL1',{}),/^Employee number CMLL1 is already on a joining form for another person\./);
+});
+
+test('the service gives up a number held only by closed forms and names the form that holds a code',()=>{
+ const service=readFileSync(new URL('./service.mjs',import.meta.url),'utf8');
+ assert.ok(service.includes('const stale=(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);'));
+ assert.ok(service.includes('if(holder)throw problem(codeTakenMessage(data.code,holder),409);'));
 });

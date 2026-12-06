@@ -45,6 +45,7 @@ test('a passed trial creates an active employee once without creating an approva
    return {rows:[]};
   }
   if (sql.startsWith('SELECT kind,code,status FROM hr_records')) return {rows:[]}; // Working Hour Master (working-hours.mjs)
+  if (sql.includes("r.kind='employees' AND r.code=$1")) return {rows:[]}; // no form holds the code yet (employee-number.mjs)
   assert.fail('Unexpected query: '+sql);
  }};
  const service=createService({connect:async()=>db});

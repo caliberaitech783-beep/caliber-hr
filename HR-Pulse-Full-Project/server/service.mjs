@@ -27,7 +27,7 @@ import {createWorkingNow} from './working-now.mjs';
 import {importOutDuty} from './od-import.mjs';
 import {importApprovedLeave} from './approved-leave-import.mjs';
 import {cancelApprovedLeave} from './leave-cancel.mjs';
-import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries} from './employee-number.mjs';
+import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries,formsWithCode,onlyClosedForms,codeTakenMessage} from './employee-number.mjs';
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
 import {createMisSiteMove} from './mis-site-move.mjs';
 import {createTripBatchBot} from './trip-batch-bot.mjs';
@@ -188,6 +188,11 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     if(kind==='employees'&&(!existing||employeeNumber(existing.code)!==employeeNumber(data.code))){
       const other=await otherPersonWithNumber(db,{code:data.code,name:data.name,registerFilter:isEmployeeEntry,exceptRecordId:id});
       if(other)throw problem('Employee number '+data.code+' already belongs to '+holderLine(other)+'. Use the number HR Pulse gives for a new employee.',409);
+    }
+    /* The exact code is unique for every status: say which form holds it instead of a bare duplicate-key error. */
+    if(kind==='employees'&&(!existing||existing.code!==data.code)){
+      const [holder]=await formsWithCode(db,data.code,id);
+      if(holder)throw problem(codeTakenMessage(data.code,holder),409);
     }
     const status=['employeeTransfers','outDutyRequests','gatePasses'].includes(kind)?'DRAFT':kind==='holidays'?'PENDING':['employees','leaveRequests','leaveEncashments','outDutyRequests'].includes(kind)?'DRAFT':'ACTIVE';
     let result;
@@ -740,8 +745,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         if(aadhaar.length===12){const held=(await db.query("SELECT code FROM hr_records WHERE kind='employeeCodes' AND data->>'aadhaar'=$1 AND code LIKE $2",[aadhaar,prefix+'%'])).rows[0];
           if(held){
             /* A number reserved under the old counting (may be a working employee's) or outside the five-digit series,
-               and not yet used by a form, is given up. */
-            const stale=ours&&!inSeries(employeeNumber(held.code))&&!(await db.query("SELECT 1 FROM hr_records WHERE kind='employees' AND code=$1",[held.code])).rowCount;
+               and not yet used by a form, is given up. So is one whose every form was rejected or cancelled: that form
+               keeps the code (it is unique), so a new form under it could never be saved. */
+            const forms=await formsWithCode(db,held.code);
+            const stale=(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);
             if(!stale)return {code:held.code,prefix,reused:true};
             await db.query("DELETE FROM hr_records WHERE kind='employeeCodes' AND code=$1",[held.code]);
           }
