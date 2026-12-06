@@ -7,6 +7,7 @@ import {downloadExcel} from './excelFiles';
 import './manual-biometric.css';
 import ImportPreview from './smartPrint/ImportPreview';
 import EmployeeAttendanceCard from './EmployeeAttendanceCard';
+import DatIdLink from './DatIdLink';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Attendance Management › Biometric Attendance › Manual Biometric (owner, 28 Nov 2026).
@@ -33,7 +34,7 @@ export type DatPerson={id:string;biometricId:string;code:string;name:string;desi
  /** noPunch: on the Biometric Exception Master with no punch in these dates (biometricId is then "EX-" + Employee ID). */
  noPunch?:boolean};
 export type DatRegister={site:string;from:string;to:string;dates:string[];machines:{key:string;machineNo:number;name:string;days:string[]}[];people:DatPerson[];
- unknown:{biometricId:string;punches:number;reason:string;machines:string[]}[]};
+ unknown:{biometricId:string;punches:number;reason:string;machines:string[];lines?:number}[]};
 export type DatLock={day:string;punches:number;people:number;savedBy:string;savedAt:string};
 
 export const BATCH=2000,MAX_DAYS=31;
@@ -277,12 +278,14 @@ function MachineUsers({people}:{people:DatCheck['people']}){
  return <div className="attendance-table dat-ids"><table aria-label="Machine user IDs"><thead><tr>{head('Machine user ID','biometricId')}{head('Employee ID','employeeCode')}{head('Name','name')}{head('Designation','designation')}{head('Working hours','workingHours')}</tr></thead>
   <tbody>{sorted.map(p=><tr key={p.biometricId} className={p.matches===1?'':'dat-unmatched'}><td><code>{p.biometricId}</code></td><td>{p.matches>1?'On two lines':p.employeeCode||'Not found'}</td><td>{p.name||'—'}</td><td>{p.designation||'—'}</td><td>{p.matches===1?p.workingHours||'Blank':'—'}</td></tr>)}</tbody></table></div>;
 }
-/** Unknown IDs: machine user IDs not in Employee Master, with their punch count. */
-function UnknownIdTable({unknown}:{unknown:DatRegister['unknown']}){
+/** Unknown IDs: machine user IDs not in Employee Master, with their punch count. An ID on more than one Employee Master
+    line can be linked to one of them with a Director's OTP (owner, 6 Dec 2026: DatIdLink.tsx). */
+function UnknownIdTable({unknown,onLink}:{unknown:DatRegister['unknown'];onLink?:(biometricId:string)=>void}){
  const {sorted,sort,onSort}=useTableSort(unknown,(u,key)=>key==='machines'?u.machines.join(', '):key==='punches'?u.punches:key==='reason'?u.reason:u.biometricId);
  const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
- return <div className="attendance-table dat-ids"><table aria-label="Unknown ID list"><thead><tr>{head('Machine user ID','biometricId')}{head('Punches in these dates','punches')}{head('Machines','machines')}{head('Why','reason')}</tr></thead>
-  <tbody>{sorted.map(u=><tr key={u.biometricId}><td><code>{u.biometricId}</code></td><td>{n(u.punches)}</td><td>{u.machines.join(', ')}</td><td>{u.reason}</td></tr>)}</tbody></table></div>;
+ return <div className="attendance-table dat-ids"><table aria-label="Unknown ID list"><thead><tr>{head('Machine user ID','biometricId')}{head('Punches in these dates','punches')}{head('Machines','machines')}{head('Why','reason')}{onLink&&<th>Action</th>}</tr></thead>
+  <tbody>{sorted.map(u=><tr key={u.biometricId}><td><code>{u.biometricId}</code></td><td>{n(u.punches)}</td><td>{u.machines.join(', ')}</td><td>{u.reason}</td>
+   {onLink&&<td>{(u.lines||0)>1?<button type="button" className="link-button" onClick={()=>onLink(u.biometricId)}>Link to employee</button>:'—'}</td>}</tr>)}</tbody></table></div>;
 }
 const GRID_TOTALS:[string,keyof DatTotals][]=[['P','P'],['P short','POrange'],['HD','HD'],['A','A'],['MP','MP'],['DO','DO'],['HM','HM'],['Hours','minutes']];
 
@@ -292,7 +295,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  const [from,setFrom]=useState(initial?.from||today.slice(0,8)+'01'),[to,setTo]=useState(initial?.to||today);
  const [data,setData]=useState<DatRegister|null>(null),[loading,setLoading]=useState(false),[problem,setProblem]=useState(''),[search,setSearch]=useState('');
  const [open,setOpen]=useState<{person:string;date:string}|null>(null),[times,setTimes]=useState(true),[exporting,setExporting]=useState(false);
- const [locks,setLocks]=useState<DatLock[]>([]),[action,setAction]=useState<'lock'|'unlock'|'delete'|''>(''),[message,setMessage]=useState('');
+ const [locks,setLocks]=useState<DatLock[]>([]),[action,setAction]=useState<'lock'|'unlock'|'delete'|''>(''),[message,setMessage]=useState(''),[linking,setLinking]=useState('');
  const [drill,setDrill]=useState<{key:string;date:string}|null>(null);
  // Employee attendance card (owner, 1 Dec 2026): a click on a name opens the person's months since 1 Nov and the rating.
  const [card,setCard]=useState<{biometricId:string;name:string}|null>(null);
@@ -419,8 +422,10 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    {data.unknown.length>0&&<div className="dat-card dat-unknown" aria-label="Unknown IDs">
     <div className="dat-unknown-head"><h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
      <button type="button" aria-label="Download Unknown IDs as Excel" disabled={exporting} onClick={()=>void exportUnknownExcel()}><Download/>{exporting?'Preparing…':'Download as Excel'}</button></div>
-    <p className="help-text">These machine user IDs are not in Employee Master (often drivers or operators). Their punches are kept; add them to Employee Master to get a status.</p>
-    <UnknownIdTable unknown={data.unknown}/>
+    <p className="help-text">These machine user IDs are not in Employee Master (often drivers or operators), or are on more than one Employee Master line. Their punches are kept; add them to Employee Master to get a status, or press Link to employee for an ID on more than one line.</p>
+    <UnknownIdTable unknown={data.unknown} onLink={id=>setLinking(id)}/>
+    {linking&&<DatIdLink key={linking} grant={grant} site={site} biometricId={linking} onClose={()=>setLinking('')}
+     onLinked={async text=>{setLinking('');await load();setMessage(text);}}/>}
    </div>}
    <p className="help-text">Calculated by the DAT final rules: In key (0/4) followed by Out key (1/5) within 16:00 is one duty, counted on the In date; a key pressed again takes the first In and the last Out. Hours are whole minutes, never rounded up, and the duties of one date are added. A date with a duty and an extra or unmatched punch is P, with a dot on its box, when its hours reach the P limit (WH ÷ 2 + 1 h); below it, or with only In or only Out, it is MP for HR to correct. Times are shown with AM/PM; an Out after midnight shows its date.</p>
   </>}

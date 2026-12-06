@@ -14,9 +14,31 @@ export type SpSettings = {
   filters: SpFilter[];
   search: string;
   sort: SpSort|null;
+  /** Custom sort (owner, 6 Dec 2026): the second and third column, for the lines the first leaves equal. */
+  then?: SpSort[];
   serial: boolean;            // print a Serial No column first
   page: PageName;
+  /** Text size of the print and the PDF: normal, big or extra big. The columns still fit the page width. */
+  font?: FontName;
 };
+export const FONT_SIZES = [
+  {name:'normal',label:'Normal',scale:1},
+  {name:'big',label:'Big',scale:1.25},
+  {name:'extra',label:'Extra big',scale:1.5},
+] as const;
+export type FontName = typeof FONT_SIZES[number]['name'];
+export const fontScale = (name?: string) => FONT_SIZES.find(font=>font.name===name)?.scale ?? 1;
+/** The columns of a sort in order: the first, then up to two more; a column once. */
+export function sortList(settings: {sort?: SpSort|null; then?: SpSort[]}, keys?: ReadonlySet<string>): SpSort[] {
+  if(!settings.sort)return [];
+  const seen=new Set<string>(),out: SpSort[]=[];
+  for(const level of [settings.sort,...(Array.isArray(settings.then)?settings.then:[])]){
+    if(!level||!level.key||seen.has(level.key)||(keys&&!keys.has(level.key)))continue;
+    seen.add(level.key);out.push({key:level.key,dir:level.dir==='desc'?'desc':'asc'});
+    if(out.length===3)break;
+  }
+  return out;
+}
 export type SpLayout = {number: number; name: string; settings: SpSettings};
 
 export const FILTER_OPS: readonly {value: FilterOp; label: string; needs: 'text'|'values'|'none'}[] = [
@@ -88,7 +110,7 @@ export function matchesFilter(row: SpRow, filter: SpFilter) {
   }
 }
 /** Rows that pass the search (every word, any visible column) and every column filter, sorted. */
-export function applySettings(rows: readonly SpRow[], columns: readonly SpColumn[], settings: Pick<SpSettings,'filters'|'search'|'sort'|'columns'>) {
+export function applySettings(rows: readonly SpRow[], columns: readonly SpColumn[], settings: Pick<SpSettings,'filters'|'search'|'sort'|'columns'|'then'>) {
   const words=clean(settings.search).toLowerCase().split(' ').filter(Boolean);
   const searchKeys=columns.map(column=>column.key);
   const kept=rows.filter(row=>{
@@ -100,8 +122,14 @@ export function applySettings(rows: readonly SpRow[], columns: readonly SpColumn
   });
   const sort=settings.sort;
   if(sort&&columns.some(column=>column.key===sort.key)){
-    const sign=sort.dir==='desc'?-1:1;
-    return kept.map((row,index)=>({row,index})).sort((a,b)=>sign*compareValues(a.row[sort.key]??'',b.row[sort.key]??'')||a.index-b.index).map(item=>item.row);
+    const levels=sortList(settings,new Set(columns.map(column=>column.key)));
+    return kept.map((row,index)=>({row,index})).sort((a,b)=>{
+      for(const level of levels){
+        const result=(level.dir==='desc'?-1:1)*compareValues(a.row[level.key]??'',b.row[level.key]??'');
+        if(result)return result;
+      }
+      return a.index-b.index;
+    }).map(item=>item.row);
   }
   return kept;
 }
@@ -123,10 +151,10 @@ export const activeFilters = (filters: readonly SpFilter[]) => filters.filter(fi
   const needs=filterNeeds(filter.op);
   return needs==='none'||(needs==='values'?Boolean(filter.values?.length):Boolean(clean(filter.text)));
 });
-export function filterSummary(settings: Pick<SpSettings,'filters'|'search'|'sort'>, columns: readonly SpColumn[]) {
+export function filterSummary(settings: Pick<SpSettings,'filters'|'search'|'sort'|'then'>, columns: readonly SpColumn[]) {
   const parts=[...(clean(settings.search)?[`Search “${clean(settings.search)}”`]:[]),...activeFilters(settings.filters).map(filter=>describeFilter(filter,columns))];
   const sort=settings.sort&&columns.find(column=>column.key===settings.sort!.key);
-  if(sort)parts.push(`Sorted by ${sort.label} ${settings.sort!.dir==='desc'?'(high to low / Z–A)':'(low to high / A–Z)'}`);
+  if(sort)parts.push(sortList(settings,new Set(columns.map(column=>column.key))).map((level,index)=>`${index?'then':'Sorted by'} ${columns.find(column=>column.key===level.key)!.label} ${level.dir==='desc'?'(high to low / Z–A)':'(low to high / A–Z)'}`).join(', '));
   return parts.join(' · ');
 }
 
@@ -138,10 +166,13 @@ export function normalizeSettings(value: unknown, columns: readonly SpColumn[]):
   const filters=Array.isArray(input.filters)?input.filters.filter(filter=>filter&&keys.has(filter.key)&&FILTER_OPS.some(op=>op.value===filter.op))
     .map(filter=>({key:filter.key,op:filter.op,text:clean(filter.text).slice(0,200),values:Array.isArray(filter.values)?filter.values.map(clean).slice(0,500):[]})):[];
   const sort=input.sort&&keys.has(input.sort.key)?{key:input.sort.key,dir:input.sort.dir==='desc'?'desc' as const:'asc' as const}:null;
+  const then=sort?sortList({sort,then:input.then},keys).slice(1):[];
+  const font=FONT_SIZES.find(size=>size.name===input.font)?.name;
   return {
     columns:chosen.length||Array.isArray(input.columns)?chosen:base.columns,
-    filters,search:clean(input.search).slice(0,200),sort,serial:input.serial!==false,
+    filters,search:clean(input.search).slice(0,200),sort,...(then.length?{then}:{}),serial:input.serial!==false,
     page:PAGE_SIZES.some(page=>page.name===input.page)?input.page as PageName:base.page,
+    ...(font&&font!=='normal'?{font}:{}),
   };
 }
 export const layoutKey = (account: string, list: string) => `hr:table-smart-print:${account.toLowerCase()}:${list}`;
@@ -169,7 +200,7 @@ export function listKey(title: string, columns: readonly SpColumn[]) {
 /* ---------- the report every output is made from ---------- */
 export type Report = {
   title: string; subtitle: string; filters: string; printedBy: string; printedAt: string;
-  columns: SpColumn[]; rows: string[][]; total: number; page: PageName;
+  columns: SpColumn[]; rows: string[][]; total: number; page: PageName; font?: FontName;
 };
 export const printedStamp = (at = new Date()) => at.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-');
 export function buildReport(input: {title: string; subtitle?: string; columns: readonly SpColumn[]; rows: readonly SpRow[]; settings: SpSettings; printedBy?: string; printedAt?: string}): Report {
@@ -178,7 +209,7 @@ export function buildReport(input: {title: string; subtitle?: string; columns: r
   const columns=input.settings.serial?[{key:'__serial',label:'Serial No'},...chosen]:chosen;
   return {
     title:clean(input.title)||'Report',subtitle:clean(input.subtitle),filters:filterSummary(input.settings,input.columns),
-    printedBy:clean(input.printedBy),printedAt:input.printedAt||printedStamp(),columns,total:input.rows.length,page:input.settings.page,
+    printedBy:clean(input.printedBy),printedAt:input.printedAt||printedStamp(),columns,total:input.rows.length,page:input.settings.page,...(input.settings.font&&input.settings.font!=='normal'?{font:input.settings.font}:{}),
     rows:kept.map((row,index)=>[...(input.settings.serial?[String(index+1)]:[]),...chosen.map(column=>clean(row[column.key]))]),
   };
 }
@@ -189,10 +220,11 @@ const countLine = (report: Report) => `${report.rows.length.toLocaleString('en-I
 /* ---------- print (the browser's print window) ---------- */
 const esc = (value: unknown) => String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
 /** Smaller letters as the list gets wider, so it fits the page width. */
-export const fontPx = (columns: number, page: PageName) => {
+export const fontPx = (columns: number, page: PageName, font?: string) => {
   const wide=pageSize(page).widthMm/210;
   const per=columns/wide;
-  return per<=6?11:per<=9?10:per<=13?9:per<=18?8:7;
+  // Big and Extra big (6 Dec 2026) enlarge the text; the table keeps the page width and the text wraps.
+  return (per<=6?11:per<=9?10:per<=13?9:per<=18?8:7)*fontScale(font);
 };
 export function printHtml(report: Report, copies = 1) {
   const size=report.page.toLowerCase();
@@ -202,7 +234,7 @@ export function printHtml(report: Report, copies = 1) {
   const sheets=Array.from({length:Math.max(1,Math.min(99,Math.trunc(copies)||1))},()=>sheet).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(report.title)}</title><style>
 @page{size:${size};margin:10mm}
-*{box-sizing:border-box}body{margin:0;font-family:"DM Sans",Arial,sans-serif;font-size:${fontPx(report.columns.length,report.page)}px;color:#28143f}
+*{box-sizing:border-box}body{margin:0;font-family:"DM Sans",Arial,sans-serif;font-size:${fontPx(report.columns.length,report.page,report.font)}px;color:#28143f}
 .sheet+.sheet{break-before:page}
 header{display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid #6a2db8;padding-bottom:6px;margin-bottom:6px}
 h1{margin:0;font-size:16px}header p{margin:2px 0 0;color:#6e6279}.co{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#6a2db8;font-weight:700}
@@ -308,7 +340,7 @@ export function columnWidths(report: Report, size: number, available: number) {
 }
 export function reportPdf(report: Report) {
   const mm=72/25.4,page=pageSize(report.page),W=page.widthMm*mm,H=page.heightMm*mm,margin=10*mm;
-  const size=Math.max(6,fontPx(report.columns.length,report.page)*.75),lineH=size*1.25,pad=3;
+  const size=Math.max(6,fontPx(report.columns.length,report.page,report.font)*.75),lineH=size*1.25,pad=3;
   const widths=columnWidths(report,size,W-2*margin);
   const headCells=report.columns.map((column,index)=>wrapText(column.label,widths[index]-2*pad,size,true,3));
   const headH=Math.max(...headCells.map(lines=>lines.length))*lineH+2*pad;
@@ -389,7 +421,8 @@ function nodeText(node: Node): string {
   if(!(node instanceof Element))return '';
   const tag=node.tagName;
   if(tag==='SVG'||tag==='svg'||tag==='SCRIPT'||tag==='STYLE'||node.getAttribute('aria-hidden')==='true'&&!node.textContent?.trim())return '';
-  if(node.classList.contains('smart-print-anchor'))return '';
+  // The sort marks of a heading (its place 1, 2, 3 and the + that adds it to the sort) are never part of its name.
+  if(node.classList.contains('smart-print-anchor')||node.classList.contains('sort-then')||node.classList.contains('sort-level'))return '';
   if(tag==='INPUT'){const input=node as HTMLInputElement;return input.type==='checkbox'||input.type==='radio'?(input.checked?'Yes':''):input.type==='hidden'||input.type==='file'?'':input.value;}
   if(tag==='SELECT'){const select=node as HTMLSelectElement;return select.selectedOptions[0]?.textContent||'';}
   if(tag==='TEXTAREA')return (node as HTMLTextAreaElement).value;

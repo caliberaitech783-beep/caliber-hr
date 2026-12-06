@@ -93,11 +93,45 @@ export async function matchIds(db, site, ids) {
         coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,count(e.id) OVER (PARTITION BY x.id) AS matches
        FROM x LEFT JOIN f ON f.match_key=x.match_key LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`,
     aForm ? [ids, site.id, keys] : [ids, keys]);
+  const lines = new Map();
+  for (const r of rows) lines.set(r.biometric_id, [...(lines.get(r.biometric_id) || []), r]);
+  // Owner, 6 Dec 2026: an ID on more than one Employee Master line can be linked to one of them for this site with a
+  // Director's OTP (hr_dat_id_links, dat-rectification.mjs …/link). The link counts only while its line is still one of
+  // the ID's lines; otherwise the ID is undecided again, as before.
+  const linked = new Map(), keyOf = id => canonicalDatBiometricId(id, aForm);
+  const twice = [...lines].filter(([, list]) => list.length > 1 && list[0].employee_id).map(([id]) => keyOf(id));
+  if (site?.id && twice.length) for (const r of (await db.query('SELECT match_key,register_id FROM hr_dat_id_links WHERE site_id=$1 AND match_key=ANY($2::text[])',
+    [site.id, [...new Set(twice)]])).rows) linked.set(r.match_key, String(r.register_id));
   const byId = new Map();
-  for (const r of rows) if (!byId.has(r.biometric_id)) byId.set(r.biometric_id, {biometricId: r.biometric_id, employeeId: r.employee_id ? String(r.employee_id) : '',
-    employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', workingHours: r.working_hours || '',
-    matches: r.employee_id ? Number(r.matches) || 1 : 0});
+  for (const [id, list] of lines) {
+    const chosen = list.length > 1 ? list.find(r => r.employee_id && String(r.employee_id) === linked.get(keyOf(id))) : undefined, r = chosen || list[0];
+    byId.set(id, {biometricId: id, employeeId: r.employee_id ? String(r.employee_id) : '',
+      employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', workingHours: r.working_hours || '',
+      matches: r.employee_id ? (chosen ? 1 : Number(r.matches) || 1) : 0, ...(chosen ? {linked: true} : {})});
+  }
   return byId;
+}
+
+/** Every Employee Master line that a machine user ID matches, the way matchIds compares it (for the Link to employee choice). */
+export async function idCandidates(db, site, id) {
+  const aForm = usesAForm(site.name), key = canonicalDatBiometricId(id, aForm);
+  if (!key) return {key: '', lines: []};
+  const {rows} = await db.query(aForm
+    ? `SELECT DISTINCT e.id,e.site_name,e.name,e.data->>'employeeId' AS code,coalesce(e.data->>'designation','') AS designation,
+        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,coalesce(e.data->>'status','') AS status
+       FROM hr_employee_master_register e
+       LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.data->'sources')='array' THEN e.data->'sources' ELSE '[]'::jsonb END) source ON true
+       LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source->'fields')='array' THEN source->'fields' ELSE '[]'::jsonb END) field ON true
+       WHERE e.site_id=$1 AND (regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g')=$2
+        OR (jsonb_typeof(field)='array' AND regexp_replace(upper(coalesce(field->>0,'')),'[^A-Z0-9]','','g') IN ('AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER')
+         AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')=$2))
+       ORDER BY e.site_name,e.name`
+    : `SELECT e.id,e.site_name,e.name,e.data->>'employeeId' AS code,coalesce(e.data->>'designation','') AS designation,
+        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,coalesce(e.data->>'status','') AS status
+       FROM hr_employee_master_register e WHERE hr_employee_number(e.data->>'employeeId')=$1 ORDER BY e.site_name,e.name`,
+    aForm ? [site.id, key] : [key]);
+  return {key, lines: rows.map(r => ({registerId: String(r.id), code: r.code || '', name: r.name || '', site: r.site_name || '', designation: r.designation,
+    department: r.department, workingHours: r.working_hours, status: r.status}))};
 }
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const DAY = /^\d{4}-\d{2}-\d{2}$/, STAMP = /^(\d{4}-\d{2}-\d{2}) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
@@ -192,7 +226,7 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   const notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt');
   // Approval Master › Rectification OTP: the Office HR and Directors saved per site; unsaved sites fall back to the Hierarchy.
   const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: RECTIFICATION_OTP_DIRECTORS, canManage});
-  const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
+  const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, idCandidates, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
     otpRoute: otpRoutes.routeFor, notify, canManage});
 
   return async function datImport(profile, route, method, input, params) {
@@ -420,6 +454,18 @@ async function exceptionSitePeople(db, site, from, to) {
     department: r.department || '', wh: workingHoursNumber(r.working_hours)}));
 }
 
+/** Rule 6 (owner, 6 Dec 2026): a day without a punch is A or DO by the person's main machine, the one with most of
+    their punches in the dates. A stray punch on another machine (Deepak Kumar, A-Form 738, Dudhichua West OB: one
+    punch on 374 on 13 Nov, then daily on 527, which has no log for 1–12 Nov) no longer turns 527's outage into A.
+    Machines tied for most punches are all used, so a tie decides as before (A when any of them has punches). */
+export function mainMachines(list, from, to) {
+  const count = new Map();
+  for (const p of list) if (p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to) count.set(p.device, (count.get(p.device) || 0) + 1);
+  if (!count.size) for (const p of list) count.set(p.device, (count.get(p.device) || 0) + 1);
+  const most = Math.max(0, ...count.values());
+  return [...count].filter(([, n]) => n === most).map(([key]) => key);
+}
+
 /** The site's days from the imported punches, by the final rules. The punches are read from the day before the first date
     to the day after the last, so a night duty on the edge of the range pairs (Rule 2) and is counted on its In date only. */
 export async function datRegister(db, site, from, to, {only = ''} = {}) {
@@ -472,10 +518,10 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
   for (const group of ids) {
     const {list, biometricId: id, matchId} = group, m = who.get(matchId), inRange = list.filter(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to).length;
     // Rule 8: not in Employee Master (or on two lines of it): listed apart with the punch count, no status.
-    if (!m || m.matches !== 1) { unknown.push({biometricId: id, punches: inRange, reason: m?.matches > 1 ? 'On more than one Employee Master line' : 'Not in Employee Master',
+    if (!m || m.matches !== 1) { unknown.push({biometricId: id, punches: inRange, lines: m?.matches || 0, reason: m?.matches > 1 ? 'On more than one Employee Master line' : 'Not in Employee Master',
       machines: [...new Set(list.map(p => p.machine))]}); continue; }
-    const used = new Set(list.map(p => p.device)), days = new Set();
-    for (const key of used) for (const d of machineDays.get(key) || []) days.add(d);
+    const days = new Set();
+    for (const key of mainMachines(list, from, to)) for (const d of machineDays.get(key) || []) days.add(d);
     const wh = workingHoursNumber(m.workingHours);
     const rated = listed(m.employeeCode, rateDays({punches: list, dates, wh, machineDays: days}));
     people.push({id: m.employeeId, biometricId: id, code: m.employeeCode, name: m.name, designation: m.designation, department: m.department,

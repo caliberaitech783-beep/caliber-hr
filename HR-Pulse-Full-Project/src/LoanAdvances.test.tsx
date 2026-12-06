@@ -174,3 +174,65 @@ it('imports the loan report: the preview shows the next salary month and amount,
   expect(posts[1]).toMatchObject({apply:true,file:'LOAN REPORT.xlsx'});
   expect(await screen.findByText(/1 new loan \/ advance line imported, 0 saved lines overwritten from the sheet: ₹30,000 sanctioned, ₹10,000 already recovered/)).toBeInTheDocument();
 });
+
+it('starts EMI for the chosen row from the final column',async()=>{
+  const fresh={...loan,schedule:{...schedule,recovered:0,status:'Not started'}};
+  let started=false;const posts:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));started=true;return Response.json({started:true});}
+    return Response.json({loans:[{...fresh,plan:started?[{...loan.plan[0],startedAt:'saved'}]:loan.plan}],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  const button=await screen.findByRole('button',{name:'Start EMI deductions for RAVI SHARMA (CMLL101)'});
+  expect(button.closest('td')).toBe(button.closest('tr')?.lastElementChild);
+  fireEvent.click(button);
+  const panel=within(screen.getByRole('group',{name:'Start EMI deductions'}));
+  fireEvent.change(panel.getByLabelText('First deduction month'),{target:{value:'2026-12'}});
+  fireEvent.click(panel.getByRole('button',{name:'Start EMI deductions'}));
+  await waitFor(()=>expect(posts).toEqual([{action:'start',month:'2026-12'}]));
+  expect(await screen.findByText('Started')).toBeInTheDocument();
+});
+
+it('opens a visible edit dialog for the chosen row even when another loan is open',async()=>{
+  const second={...loan,id:'60000000-0000-4000-8000-000000000002',name:'ASHA DEVI',employeeId:'CMLL202',purpose:'Education'};
+  const posts:{url:string;body:Record<string,unknown>}[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push({url,body:JSON.parse(String(options.body))});return Response.json({edited:true});}
+    return Response.json({loans:[loan,second,{...loan,id:'cancelled',name:'CANCELLED PERSON',cancelledAt:'2026-12-01'}],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open the loan of RAVI SHARMA'}));
+  const button=screen.getByRole('button',{name:'Edit the loan of ASHA DEVI (CMLL202)'});
+  expect(button.closest('td')).toBe(button.closest('tr')?.lastElementChild);
+  expect(screen.queryByRole('button',{name:/Edit the loan of CANCELLED PERSON/})).toBeNull();
+  fireEvent.click(button);
+  const dialog=screen.getByRole('dialog',{name:'Edit loan of ASHA DEVI (CMLL202)'});
+  expect(dialog).toHaveAttribute('open');
+  const panel=within(within(dialog).getByRole('group',{name:'Edit entry'}));
+  expect(panel.getByLabelText('Purpose')).toHaveValue('Education');
+  fireEvent.change(panel.getByLabelText('Purpose'),{target:{value:'House repair'}});
+  fireEvent.change(panel.getByLabelText('Reason for the edit'),{target:{value:'Purpose corrected'}});
+  fireEvent.click(panel.getByRole('button',{name:'Save changes'}));
+  await waitFor(()=>expect(posts).toHaveLength(1));
+  expect(posts[0]).toMatchObject({url:expect.stringContaining('/loans/'+second.id),body:{action:'edit',purpose:'House repair',reason:'Purpose corrected'}});
+});
+
+it('closes the edit dialog without saving and keeps server errors visible inside it',async()=>{
+  let posts=0;
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts++;return Response.json({error:'Saved entry changed. Refresh and try again.'},{status:409});}
+    return Response.json({loans:[loan],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  const edit=await screen.findByRole('button',{name:'Edit the loan of RAVI SHARMA (CMLL101)'});
+  fireEvent.click(edit);
+  const name='Edit loan of RAVI SHARMA (CMLL101)';
+  fireEvent.click(within(screen.getByRole('dialog',{name})).getByRole('button',{name:'Close'}));
+  expect(screen.queryByRole('dialog',{name})).toBeNull();
+  expect(posts).toBe(0);
+  fireEvent.click(edit);
+  const dialog=within(screen.getByRole('dialog',{name}));
+  fireEvent.change(dialog.getByLabelText('Reason for the edit'),{target:{value:'Purpose corrected'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Saved entry changed. Refresh and try again.');
+});

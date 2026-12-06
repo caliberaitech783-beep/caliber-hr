@@ -49,7 +49,8 @@ it('Manual Biometric grid: WH low to high with the blank WH last both ways, Sr. 
  expect(column(grid,0)).toEqual(['1','2','3']);
  sortBy(grid,'A');
  expect(names()).toEqual(['Asha','Chetan','Bina']);
- expect(within(grid.querySelector('thead')!).getAllByRole('button').map(button=>button.textContent)).toEqual(['Employee ID','Name','WH','P','P short','HD','A','MP','DO','HM','Hours']);
+ // The + of a custom sort (6 Dec 2026) sits beside a heading and is not a heading itself.
+ expect([...grid.querySelectorAll('thead button.sort-header')].map(button=>button.querySelector('span')!.textContent)).toEqual(['Employee ID','Name','WH','P','P short','HD','A','MP','DO','HM','Hours']);
 });
 
 it('Imported .DAT files sort by the import date and by counts, and go back on the third click',async()=>{

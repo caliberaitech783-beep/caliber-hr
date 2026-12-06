@@ -23,7 +23,8 @@
    Rule 5d (owner, 29 Nov 2026) time fallback: consecutive punches left alone after key pairing use the first punch
            as In and the last punch as Out when they are at least 1:00 and at most 24:00 apart (night shifts too).
            This covers repeated/wrong keys and any number of duplicate punches; WH still decides P/A/HM.
-   Rule 6  no punch of the person that day: A when the machine has other punches that day, DO when it has none.
+   Rule 6  no punch of the person that day: A when their main machine (most of their punches in the dates) has other
+           punches that day, DO when it has none (owner, 6 Dec 2026; mainMachines in dat-import.mjs).
    Rule 7  WH only from Employee Master; blank → "Hours missing" (HM), never inferred.
    Rule 8  an ID not in Employee Master goes to the Unknown ID list with its punch count, without a status.
    Rule 9  every day shows its calculation, e.g. "1 Nov 08:01 PM → 2 Nov 08:03 AM = 12:02 h, WH 12 → P".
@@ -219,7 +220,7 @@ const punchText = p => `${dayLabel(p.at.slice(0, 10))} ${clock(p.at)} ${isIn(p.k
 
 /**
  * One person's days. dates: the report's dates; wh: Employee Master working hours (null when blank);
- * machineDays: Set of 'YYYY-MM-DD' on which a machine the person used has any punch (Rule 6).
+ * machineDays: Set of 'YYYY-MM-DD' on which the person's main machine has any punch (Rule 6).
  * The punches should start a day before the first date and end a day after the last, so a night duty pairs.
  */
 export function rateDays({punches, dates, wh, machineDays}) {
