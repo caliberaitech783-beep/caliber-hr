@@ -1,3 +1,14 @@
+# Custom sort (first, then, then) and text size in Smart Print (6 December 2026)
+
+Owner, 6 December 2026: "give me sorting option wherein I can [choose] those which I want [first], which I want second ... customize sorting, customize your print, a3 page big font, fit to page ... for complete website mis 2 and hr both", then "Do it in both pulse 2 and hr both ... merge it and make it live". Pulse-II has the same (caliber-mis `src/sort-rows.mjs`, `src/smart-print.mjs`).
+
+- **On the screen.** A sort may carry `then`: a second and third column for the lines the first leaves equal (`SortState`, `sortLevels`, `addSortLevel`, `sortRows` in `src/sorting/sortRows.ts`; three at most). Once a column is sorted, every other heading of a table that uses `useTableSort` shows a small **+** ("Then sort by …"; Shift + click does the same); the columns of the sort carry 1, 2, 3, and a second or third column has its own arrow: one click turns it round, the next takes it out. A plain click on a heading goes back to one column, as before. A table that keeps its own sort state shows no + (its `onSort` is not marked `multi`). The + and the numbers are the build's way; the owner did not rule on the look.
+- The marks are never printed and Smart Print never reads them as part of a heading (`nodeText` skips `.sort-then` and `.sort-level`): a heading's name is the key of the list's saved settings, so it must not change with the sort.
+- **Smart Print.** Sort by, **Then by**, **Then by** (`then` on `SpSettings`, `sortList`, `applySettings`, `filterSummary` in `src/smartPrint/smartPrintModel.ts`); the print, PDF, Excel and CSV follow it and the filter line says "Sorted by Site …, then Date …". Clear sort and a click on a preview heading go back to one column. Saved reports keep it; a column the list no longer has is dropped.
+- **Text size**: Normal, Big (1.25×), Extra big (1.5×) beside Page (`font` on `SpSettings`, `FONT_SIZES`, `fontPx`), for the print window and the PDF. The table keeps the page width, so a bigger text wraps and the report takes more pages. Excel keeps its own size. The page choice is unchanged (A4, A3, Legal; A3 landscape is there to pick).
+- `then` and `font` are left off the settings when not used, so settings saved before read the same.
+- `src/sorting/customSort.test.tsx` checks it.
+
 # HELPER designation in both employee groups (6 December 2026)
 
 Owner: "add HELPER in all sub departments of these six departments for both Corporate / HO and OB / COAL and deploy". The six are Maintenance, HSD, Mechanical, Store, Maintenance HEMM and Maintenance Tipper.

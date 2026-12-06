@@ -7,3 +7,11 @@ th>button.sort-header,thead th button.sort-header{border:0;border-radius:0;min-h
 .sort-header:hover svg,.sort-header:focus-visible svg,.sort-header.active svg{color:#2458d3;opacity:1}
 .sort-header:focus-visible{outline:2px solid rgba(49,95,211,.35);outline-offset:3px;border-radius:2px}
 @media print{.sort-header svg{display:none}}
+/* Custom sort (owner, 6 Dec 2026): a heading in a sort of two or three columns carries its place; "+" on another
+ * heading sorts by it next. Neither is printed, and Smart Print never reads them as part of the heading. */
+.sort-level{display:inline-grid;place-items:center;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:#2458d3;color:#fff;font-size:10px;font-weight:700;line-height:1;letter-spacing:0}
+th:has(>.sort-then){white-space:nowrap}
+th:has(>.sort-then)>button.sort-header{width:auto;vertical-align:middle}
+th>button.sort-then,thead th button.sort-then{display:inline-grid;place-items:center;width:17px;height:17px;min-height:0;margin:0 0 0 5px;padding:0;border:1px solid #b9c6dd;border-radius:9px;background:#fff;color:#2458d3;font:700 12px/1 Arial,sans-serif;letter-spacing:0;vertical-align:middle;cursor:pointer;box-shadow:none;opacity:.75}
+th>button.sort-then:hover,th>button.sort-then:focus-visible,th>button.sort-then.on{opacity:1;border-color:#2458d3;background:#e8effd;outline:none}
+@media print{.sort-then,.sort-level{display:none!important}}
