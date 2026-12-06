@@ -191,7 +191,7 @@ export function createLoanImport(pool, {today = indiaDay} = {}) {
       for (const row of rows) people.set(row.number, [...(people.get(row.number) || []), row]);
       const loans = await db.query(`SELECT l.id,l.employee_number,l.site_id,l.loan_type AS type,l.amount::float8 AS amount,to_char(l.sanction_date,'YYYY-MM-DD') AS "sanctionDate",
         to_char(l.issue_date,'YYYY-MM-DD') AS "issueDate",l.start_month AS "startMonth",l.instalments,l.emi::float8 AS emi,l.first_part::float8 AS "firstPart",
-        l.plan,l.foreclosure FROM hr_loans l WHERE l.cancelled_at IS NULL AND l.employee_number=ANY($1::text[]) ORDER BY l.added_at,l.id${lock ? ' FOR UPDATE' : ''}`, [numbers]);
+        l.plan,l.foreclosure,l.skips FROM hr_loans l WHERE l.cancelled_at IS NULL AND l.employee_number=ANY($1::text[]) ORDER BY l.added_at,l.id${lock ? ' FOR UPDATE' : ''}`, [numbers]);
       for (const l of loans.rows) saved.set(l.employee_number, [...(saved.get(l.employee_number) || []), l]);
       if (loans.rows.length) {
         const found = await db.query(`SELECT id,loan_id AS "loanId",month,amount::float8 AS amount,source FROM hr_loan_recoveries

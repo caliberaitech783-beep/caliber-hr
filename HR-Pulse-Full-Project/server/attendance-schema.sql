@@ -276,6 +276,15 @@ CREATE TABLE IF NOT EXISTS hr_loans(
  remarks text NOT NULL DEFAULT '', added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(),
  cancelled_by text, cancelled_at timestamptz, cancel_reason text
 );
+-- Loan skip (6 Dec 2026): months the Directors allowed by OTP to deduct nothing ([{month,reason,requestId,by,approvedBy,at,removedAt?}]),
+-- and the OTP requests. Never in the purge.
+ALTER TABLE hr_loans ADD COLUMN IF NOT EXISTS skips jsonb NOT NULL DEFAULT '[]';
+CREATE TABLE IF NOT EXISTS hr_loan_skip_requests(
+ id uuid PRIMARY KEY, loan_id uuid NOT NULL REFERENCES hr_loans(id), months jsonb NOT NULL, reason text NOT NULL,
+ otp_hash text, expires_at timestamptz NOT NULL, attempts integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING',
+ requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', approved_by text, approved_at timestamptz, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hr_loan_skip_requests_open ON hr_loan_skip_requests(loan_id) WHERE status='PENDING';
 CREATE INDEX IF NOT EXISTS hr_loans_person ON hr_loans(employee_number) WHERE cancelled_at IS NULL;
 CREATE INDEX IF NOT EXISTS hr_loans_site ON hr_loans(site_id,issue_date);
 CREATE TABLE IF NOT EXISTS hr_loan_recoveries(
