@@ -1,3 +1,12 @@
+# Rule 6 by the person's main machine: DO when that machine has no log (6 December 2026)
+
+Owner, 6 December 2026, on Dudhichua West OB, November: machine JNP2251900527 has no log for 1–12 Nov (its file starts 13 Nov 08:04), yet its staff were A on those days, not DO, so Rectification could not change them to P. Deepak Kumar (CMLL14110, A-Form 738) punched once on JNP2254000374 at 07:47 on 13 Nov, before 527 started, then daily on 527. Rule 6 looked at every machine a person used, and 374 had punches on 1–12 Nov, so every no-punch day was A. 46 of the site's 48 staff on 527 were caught by this. The owner chose "DO when the machine with most of the person's punches had no punches that day".
+
+- `mainMachines(list, from, to)` in `server/dat-import.mjs`: the machine with most of the person's punches in the dates (all punches read if none fall in the dates). `datRegister` gives `rateDays` only that machine's days, so a no-punch day is A when the main machine has other punches and DO when it has none. Machines tied for most punches are all used (a tie decides as before: A when any of them has punches).
+- A day with the person's own punch on any machine is rated from those punches as before. Rectification is unchanged: DO with a manual P is put up for the Directors' OTP (DO → P*).
+- Locked days do not change: unlock them (Director OTP) and show attendance again for the new status to show.
+- `server/dat-import.test.mjs` checks it with 738's pattern (one punch on a working machine, then daily on a machine with no earlier log).
+
 # Unknown IDs › Link to employee with a Director's OTP (6 December 2026)
 
 Owner, 6 December 2026, after Gauri Pauni OB 2nd's November Final Report showed CMLL16242, CMLL16047, CMLL17065 and CMLL18726 A on every day although the .DAT files hold their punches: "give there option to make the specific ID present with the director OTP". Their machine user IDs were Unknown IDs, "On more than one Employee Master line": `matchIds` compares the number across every site (CMPL = CMLL = leading zeros) and does not choose between two lines, so the punches reached nobody and the manual Excel's line was A.
