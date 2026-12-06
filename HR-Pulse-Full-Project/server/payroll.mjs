@@ -10,13 +10,15 @@ import {messFor} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {loadHeads,loadActiveEntries,headsFor,personSkill} from './salary-heads.mjs';
 import {isSiteStaffScheme} from './salary-classification.mjs';
+import {approvedOtOfMonth} from './ot-changes.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
-// OT is not calculated for now (owner, 2 Dec 2026: "remove OT from HR Pulse payroll processing", after Pulse-II's
-// final roster and salary went without OT). While OT_PAID is false the month has no Overtime line, hours saved before
-// are not paid, the overtime action is refused and a new slip carries no OT hours. A slip finalized before keeps its OT.
+// OT is paid again (owner, 6 Dec 2026, with the OT edit per day / per duty: "poora chalu, payroll bhi"). From 2 Dec to
+// 6 Dec it was off ("remove OT from HR Pulse payroll processing"). While OT_PAID is false the month has no Overtime line,
+// hours saved before are not paid, the overtime action is refused and a new slip carries no OT hours. A slip finalized
+// before keeps its OT. Payroll › Overtime shows the RHR-approved OT changes of the month beside the hours (approvedOt).
 // setOtPaid is for the tests.
-export let OT_PAID=false;
+export let OT_PAID=true;
 export const setOtPaid=on=>{OT_PAID=Boolean(on);};
 const groups = {
   structure:['basic','hra','fixedAllowance'],
@@ -498,7 +500,8 @@ export async function payroll(db,profile,method,params,input) {
   }
   if(method==='GET'){
     const {office,joining_date,site_id,...shown}=employee;
-    return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+    const approvedOt=OT_PAID?await approvedOtOfMonth(db,employee.code,month):null;
+    return {employee:shown,history,inputs,preview,attendance,approvedOt,paidTraining:training,loanRecovery:loans,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   }
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;

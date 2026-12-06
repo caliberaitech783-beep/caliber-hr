@@ -74,3 +74,16 @@
 .trip-attendance-export-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:20;min-width:220px;padding:8px;background:#fff;border:1px solid #e4dcef;border-radius:12px;box-shadow:0 14px 35px rgba(40,25,65,.16)}
 .trip-attendance-export-menu button{display:flex;width:100%;align-items:center;gap:12px;padding:12px;border:0;background:transparent;text-align:left;color:#283650;border-radius:8px}
 .trip-attendance-export-menu button:hover{background:#f7f2fb}
+
+/* OT changes (owner, 6 Dec 2026): Change OT per duty, the staff OT form and the RHR's list. */
+.trip-attendance-ot .trip-attendance-edit { margin-top: 4px; }
+.trip-attendance-ot .ot-pending { color: #b45309; }
+.ot-change-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 10px 0; }
+.ot-change-form > strong { flex-basis: 100%; }
+.ot-change-form > span { flex-basis: 100%; font-size: 0.9em; opacity: 0.8; }
+.ot-change-form label { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
+.ot-change-form p[role="alert"] { flex-basis: 100%; color: #b91c1c; margin: 0; }
+.ot-change-actions { display: flex; gap: 8px; }
+.ot-changes { margin-bottom: 16px; }
+.ot-changes h2 small { margin-left: 8px; font-size: 0.6em; color: #b45309; }
+.ot-reject { display: inline-flex; gap: 6px; margin-top: 6px; }

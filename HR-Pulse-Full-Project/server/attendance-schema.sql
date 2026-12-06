@@ -562,3 +562,34 @@ CREATE UNIQUE INDEX IF NOT EXISTS hr_comp_offs_one_a_day ON hr_comp_offs(employe
 CREATE INDEX IF NOT EXISTS hr_comp_offs_person ON hr_comp_offs(employee_number,worked_day);
 CREATE INDEX IF NOT EXISTS hr_comp_offs_site ON hr_comp_offs(site_id,status,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_comp_offs_days ON hr_comp_offs(off_day) WHERE status='APPROVED';
+
+-- OT edit per day / per duty (ot-changes.mjs, owner 6 Dec 2026): Site HR raises an OT change of one trip card duty (TRIP,
+-- duty_id = HR Pulse's duty key) or one biometric staff day (STAFF), the RHR approves it. The latest APPROVED line of a
+-- duty is its OT; an older approved line becomes REPLACED. Never part of the purge above.
+CREATE TABLE IF NOT EXISTS hr_ot_changes(
+ id uuid PRIMARY KEY,
+ kind text NOT NULL CHECK(kind IN ('TRIP','STAFF')),
+ duty_id text NOT NULL,
+ site_id uuid,
+ site text NOT NULL DEFAULT '',
+ site_code text NOT NULL DEFAULT '',
+ day date NOT NULL,
+ shift text NOT NULL DEFAULT '',
+ employee_number text NOT NULL,
+ employee_code text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ designation text NOT NULL DEFAULT '',
+ computed_hours numeric(4,1),
+ hours numeric(4,1) NOT NULL CHECK(hours>=0 AND hours<=16),
+ attendance text NOT NULL DEFAULT '',
+ reason text NOT NULL,
+ status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','CANCELLED','REPLACED')),
+ requested_by text NOT NULL,
+ requested_at timestamptz NOT NULL DEFAULT now(),
+ decided_by text,
+ decided_at timestamptz,
+ decision_note text NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_ot_changes_one_waiting ON hr_ot_changes(duty_id) WHERE status='PENDING';
+CREATE INDEX IF NOT EXISTS hr_ot_changes_site ON hr_ot_changes(site_id,day,status);
+CREATE INDEX IF NOT EXISTS hr_ot_changes_person ON hr_ot_changes(employee_number,day) WHERE status='APPROVED';

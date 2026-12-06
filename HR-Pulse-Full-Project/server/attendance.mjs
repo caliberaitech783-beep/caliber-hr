@@ -9,6 +9,7 @@ import {assignedSites,siteAccessMessage,siteIds} from './scope.mjs';
 import {grantedMenus,canWrite} from './modules.mjs';
 import {createMisAttendance} from './mis-attendance.mjs';
 import {createTripCardStore} from './trip-card-store.mjs';
+import {createOtChanges} from './ot-changes.mjs';
 import {createBiometricDayStore} from './biometric-day-store.mjs';
 import {createBridges,looksLikeSiteKey} from './attendance-bridges.mjs';
 import {createDirectMachines} from './attendance-direct.mjs';
@@ -114,6 +115,7 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
  const misAttendance=createMisAttendance(pool);
  const bridges=createBridges(pool);
  const tripCards=createTripCardStore(pool);
+ const otChanges=createOtChanges(pool,{today:indiaDay});
  const attendanceAdmin=profile=>assignedSites(profile)===null&&canWrite(profile,'employees');
  // Manual Biometric from .DAT files (dat-import.mjs, owner 28 Nov 2026).
  const datImport=createDatImport(pool,{today:indiaDay,canManage:attendanceAdmin});
@@ -178,6 +180,8 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
  }
 
  async function api(profile,route,method,input,params,grant){
+  // OT changes (owner, 6 Dec 2026): the RHR approves them even without the Attendance Management menu; ot-changes.mjs checks who.
+  if(route==='ot')return otChanges(profile,method,input,params);
   permit(profile);
   if(route==='mis'||route.startsWith('mis/'))return misAttendance(profile,grant,route,method,input,params);
   if(route==='trip-cards')return tripCards(profile,method,input,params);
