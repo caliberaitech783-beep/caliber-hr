@@ -454,6 +454,18 @@ async function exceptionSitePeople(db, site, from, to) {
     department: r.department || '', wh: workingHoursNumber(r.working_hours)}));
 }
 
+/** Rule 6 (owner, 6 Dec 2026): a day without a punch is A or DO by the person's main machine, the one with most of
+    their punches in the dates. A stray punch on another machine (Deepak Kumar, A-Form 738, Dudhichua West OB: one
+    punch on 374 on 13 Nov, then daily on 527, which has no log for 1–12 Nov) no longer turns 527's outage into A.
+    Machines tied for most punches are all used, so a tie decides as before (A when any of them has punches). */
+export function mainMachines(list, from, to) {
+  const count = new Map();
+  for (const p of list) if (p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to) count.set(p.device, (count.get(p.device) || 0) + 1);
+  if (!count.size) for (const p of list) count.set(p.device, (count.get(p.device) || 0) + 1);
+  const most = Math.max(0, ...count.values());
+  return [...count].filter(([, n]) => n === most).map(([key]) => key);
+}
+
 /** The site's days from the imported punches, by the final rules. The punches are read from the day before the first date
     to the day after the last, so a night duty on the edge of the range pairs (Rule 2) and is counted on its In date only. */
 export async function datRegister(db, site, from, to, {only = ''} = {}) {
@@ -508,8 +520,8 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
     // Rule 8: not in Employee Master (or on two lines of it): listed apart with the punch count, no status.
     if (!m || m.matches !== 1) { unknown.push({biometricId: id, punches: inRange, lines: m?.matches || 0, reason: m?.matches > 1 ? 'On more than one Employee Master line' : 'Not in Employee Master',
       machines: [...new Set(list.map(p => p.machine))]}); continue; }
-    const used = new Set(list.map(p => p.device)), days = new Set();
-    for (const key of used) for (const d of machineDays.get(key) || []) days.add(d);
+    const days = new Set();
+    for (const key of mainMachines(list, from, to)) for (const d of machineDays.get(key) || []) days.add(d);
     const wh = workingHoursNumber(m.workingHours);
     const rated = listed(m.employeeCode, rateDays({punches: list, dates, wh, machineDays: days}));
     people.push({id: m.employeeId, biometricId: id, code: m.employeeCode, name: m.name, designation: m.designation, department: m.department,
