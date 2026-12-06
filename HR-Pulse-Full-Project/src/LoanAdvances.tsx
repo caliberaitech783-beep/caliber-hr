@@ -96,10 +96,10 @@ export default function LoanAdvances({grant}:{grant:string}){
  const[openId,setOpenId]=useState<string|null>(null),[panel,setPanel]=useState<Panel>(null),[act,setAct]=useState<Record<string,string>>({});
  const[importing,setImporting]=useState(false),[adding,setAdding]=useState(false),[find,setFind]=useState(''),[people,setPeople]=useState<Person[]|null>(null),[picked,setPicked]=useState<Person|null>(null);
  const[draft,setDraft]=useState(blank),[editDraft,setEditDraft]=useState(blank);
- const editDialog=useRef<HTMLDialogElement>(null);
+ const actionDialog=useRef<HTMLDialogElement>(null);
  useEffect(()=>{
-  if(panel!=='edit')return;
-  const dialog=editDialog.current;
+  if(panel!=='edit'&&panel!=='start')return;
+  const dialog=actionDialog.current;
   if(!dialog)return;
   if(typeof dialog.showModal==='function'&&!dialog.open)dialog.showModal();
   else dialog.open=true;
@@ -150,7 +150,7 @@ export default function LoanAdvances({grant}:{grant:string}){
   if(!selected)return;
   setOpenId(selected.id);
   const from=selected.schedule.next?.month||current;
-  setAct({from,emi:'',month:from,mode:next==='recover'?'Cash':'Salary deduction',ref:'',reason:'',amount:selected.schedule.next?String(selected.schedule.next.amount):'',note:''});
+  setAct({from,emi:'',month:next==='start'?selected.startMonth:from,mode:next==='recover'?'Cash':'Salary deduction',ref:'',reason:'',amount:selected.schedule.next?String(selected.schedule.next.amount):'',note:''});
   if(next==='edit')setEditDraft(draftOf(selected));
   setPanel(next);setError('');setMessage('');
  }
@@ -221,7 +221,7 @@ export default function LoanAdvances({grant}:{grant:string}){
      <td>{rupees(row.recovered)} ({row.schedule.recoveredCount})</td><td><strong>{rupees(row.pending)}</strong></td>
      <td>{row.schedule.next?`${monthText(row.nextDue)} · ${rupees(row.schedule.next.amount)}`:'—'}</td><td>{monthText(row.endMonth)}</td><td>{row.status}</td>
      <td className="loan-action-cell"><button type="button" className="shift-pick" aria-label={`Open the ${row.type.toLowerCase()} of ${row.name}`} onClick={()=>{setOpenId(row.id===openId?null:row.id);setPanel(null);}}>{row.id===openId?'Close':'Open'}</button></td>
-     <td className="loan-action-cell"><div className="loan-row-actions">{row.cancelledAt||row.pending<=0?'—':row.recovered>0||row.plan.some(p=>p.startedAt)?<span>Started</span>:row.foreclosure?'—':<button type="button" className="primary" disabled={busy} aria-label={`Start EMI deductions for ${row.name} (${row.employeeId})`} onClick={()=>{setOpenId(row.id);setAct(a=>({...a,month:row.startMonth}));setPanel('start');setError('');setMessage('');}}>Start</button>} {!row.cancelledAt&&<button type="button" className="shift-pick" disabled={busy} aria-label={`Edit the ${row.type.toLowerCase()} of ${row.name} (${row.employeeId})`} onClick={()=>openPanel('edit',row)}>Edit</button>}</div></td>
+     <td className="loan-action-cell"><div className="loan-row-actions">{row.cancelledAt||row.pending<=0?'—':row.recovered>0||row.plan.some(p=>p.startedAt)?<span>Started</span>:row.foreclosure?'—':<button type="button" className="primary" disabled={busy} aria-label={`Start EMI deductions for ${row.name} (${row.employeeId})`} onClick={()=>openPanel('start',row)}>Start</button>} {!row.cancelledAt&&<button type="button" className="shift-pick" disabled={busy} aria-label={`Edit the ${row.type.toLowerCase()} of ${row.name} (${row.employeeId})`} onClick={()=>openPanel('edit',row)}>Edit</button>}</div></td>
     </tr>)}</tbody>
    </table>{!loading&&!sorted.length&&<p className="shift-help">{loans.length?(monthFilter?`No loan or advance has a deduction in ${monthText(monthFilter)} with these filters.`:'No line matches the filters.'):'No loan or advance yet. Press New entry to add one.'}</p>}</div>
   </section>
@@ -244,13 +244,16 @@ export default function LoanAdvances({grant}:{grant:string}){
     {pendingOpen&&<button type="button" disabled={busy} onClick={()=>openPanel('recover')}>Record recovery</button>}
     {!open.recoveries.some(r=>!r.removedAt)&&<button type="button" className="shift-remove" disabled={busy} onClick={()=>openPanel('cancel')}>Cancel entry</button>}
    </div>}
-   {panel==='start'&&<div className="shift-confirm" role="group" aria-label="Start EMI deductions">
+   {panel==='start'&&<dialog ref={actionDialog} className="loan-edit-dialog" aria-label={`Start EMI deductions for ${open.name} (${open.employeeId})`} onCancel={event=>{event.preventDefault();if(!busy)setPanel(null);}}>
+    <h2>Start EMI deductions · {open.name} ({open.employeeId})</h2>
+    {error&&<p className="error" role="alert">{error}</p>}
+    <div className="shift-confirm" role="group" aria-label="Start EMI deductions">
     <label>First deduction month<input type="month" min={open.issueDate.slice(0,7)} value={act.month} onChange={setA('month')}/></label>
     <p className="shift-help">Use this entry's instalment plan from {monthText(act.month)}. Recovery is recorded when salary is finalized.</p>
     <button type="button" disabled={busy||!act.month||act.month<open.issueDate.slice(0,7)} onClick={()=>void run({action:'start',month:act.month},`EMI deductions started from ${monthText(act.month)}.`)}>Start EMI deductions</button>
     <button type="button" disabled={busy} onClick={()=>setPanel(null)}>Close</button>
-   </div>}
-   {panel==='edit'&&<dialog ref={editDialog} className="loan-edit-dialog" aria-label={`Edit ${open.type.toLowerCase()} of ${open.name} (${open.employeeId})`} onCancel={event=>{event.preventDefault();if(!busy)setPanel(null);}}>
+   </div></dialog>}
+   {panel==='edit'&&<dialog ref={actionDialog} className="loan-edit-dialog" aria-label={`Edit ${open.type.toLowerCase()} of ${open.name} (${open.employeeId})`} onCancel={event=>{event.preventDefault();if(!busy)setPanel(null);}}>
     <h2>Edit {open.type.toLowerCase()} · {open.name} ({open.employeeId})</h2>
     {error&&<p className="error" role="alert">{error}</p>}
     <div className="shift-confirm" role="group" aria-label="Edit entry">
