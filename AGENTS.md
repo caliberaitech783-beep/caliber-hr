@@ -1,3 +1,11 @@
+# Unknown IDs › Link to employee with a Director's OTP (6 December 2026)
+
+Owner, 6 December 2026, after Gauri Pauni OB 2nd's November Final Report showed CMLL16242, CMLL16047, CMLL17065 and CMLL18726 A on every day although the .DAT files hold their punches: "give there option to make the specific ID present with the director OTP". Their machine user IDs were Unknown IDs, "On more than one Employee Master line": `matchIds` compares the number across every site (CMPL = CMLL = leading zeros) and does not choose between two lines, so the punches reached nobody and the manual Excel's line was A.
+
+- Manual Biometric › Unknown IDs: an ID on more than one line has **Link to employee** (`src/DatIdLink.tsx`). It lists every Employee Master line of the number (`idCandidates` in `server/dat-import.mjs`, the same comparison as `matchIds`); the site's Office HR (Approval Master › Rectification OTP) or an HR administrator picks one and requests the OTP; the site's Directors get it on CMLLHRBOT (`linkMessage`), and the OTP saves the link (`hr_dat_id_links`, one per site and number; routes `attendance/dat/rectification/link`, `…/link/otp`, `…/link/verify` in `server/dat-rectification.mjs`; requests are `hr_dat_edit_requests` with action LINK, one open per site and number).
+- After the link, `matchIds` takes that line for that site's machines, so the punches are calculated by the DAT rules and reach Rectification and the Final Report. No status is typed: a day without a punch stays as it was. Locked days do not change. Another site's machines are not linked, and a link whose line is no longer one of the number's lines is not used (the ID is undecided again).
+- Audit: DAT_ID_LINK_OTP_REQUEST and DAT_ID_LINKED. `server/dat-id-links.test.mjs` and `src/DatIdLink.test.tsx` check it.
+
 # Custom sort (first, then, then) and text size in Smart Print (6 December 2026)
 
 Owner, 6 December 2026: "give me sorting option wherein I can [choose] those which I want [first], which I want second ... customize sorting, customize your print, a3 page big font, fit to page ... for complete website mis 2 and hr both", then "Do it in both pulse 2 and hr both ... merge it and make it live". Pulse-II has the same (caliber-mis `src/sort-rows.mjs`, `src/smart-print.mjs`).
