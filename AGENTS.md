@@ -946,3 +946,10 @@ Owner, 4 December 2026: "since the employee master is in HR, we will upload ther
 - **Feed:** `/api/mis/leave-od` (`server/mis-leave-od.mjs`) sends, besides the joining form dates, the joining date of every Employee Master line as Employee Master shows it (`registerJoiningDate`: an Edit, else the uploaded date, else the workbooks' DATE OF JOINING / DOJ), when it is one date read without guessing. After the first date asked: in `joinings` (`source: 'Employee Master'`). On or before it: the number goes in `joinedEarlier`. The joining form wins for a number that has both. The lines are read at most once in five minutes (`REGISTER_JOININGS_MS`), so an upload reaches Pulse-II within five minutes.
 - `server/joining-date-upload.test.mjs` checks it.
 - **Hard rule (owner, 5 December 2026): "Joining date will only be taken from HR Pulse".** Pulse-II showed 01-11-26 for everyone who joined on or before 1 Nov, because the feed sent only their numbers. The feed now sends every date it holds with the real date: on or before the first date asked in `joinedEarlierDates` (`{number,date,site}`, joining form dates included), after it in `joinings`. `joinedEarlier` (numbers only) stays for an older Pulse-II. Never send a stand-in date, and never drop a date HR Pulse holds.
+# Leave Allocation site filter must use stored site tags (6 December 2026)
+
+The Site / Office filter was first added to Leave Allocation, but allocations were omitted from the `request_site_ids` trigger and backfill. Every filtered page therefore ran the full employee/site matching query for every allocation twice (count and rows), exceeded the database's five-second statement limit, and showed “Unable to complete the request.”
+
+- `requestKinds` and the `hr_request_sites` trigger in `server/request-site-setup.mjs` include `leaveAllocations`. Startup upgrades the older trigger and backfills existing allocations in small batches.
+- Keep allocations on the stored `request_site_ids` path. Do not make their page fall back to a full-table per-row site lookup.
+- `server/request-site-filter.test.mjs` and `server/request-site-postgres.test.mjs` check the trigger and backfill.
