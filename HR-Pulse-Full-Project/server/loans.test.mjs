@@ -372,3 +372,22 @@ test('a skip not yet passed can be deducted again with a reason; a passed one st
   await assert.rejects(service(past.pool).loanAction(admin, ID, {action: 'undoSkip', month: '2026-10', reason: 'Employee asked'}), /has passed/);
   await assert.rejects(service(un.pool).loanAction(admin, ID, {action: 'undoSkip', month: '2027-05', reason: 'Employee asked'}), /not skipped/);
 });
+
+test('Start saves the first deduction month and audit without recording a recovery', async () => {
+  const stored = loan({id: ID});
+  const {pool, statements} = database({stored});
+  assert.deepEqual(await service(pool).loanAction(admin, ID, {action:'start',month:'2026-12'}), {started:true,month:'2026-12'});
+  const update = writes(statements).find(s => /UPDATE hr_loans SET start_month/.test(s.sql));
+  assert.equal(update.params[1], '2026-12');
+  const plan = JSON.parse(update.params[2]);
+  assert.ok(plan[0].startedAt);
+  const started = {...stored,startMonth:update.params[1],plan};
+  assert.equal(dueForMonth(started, [], '2026-11'), 0);
+  assert.equal(dueForMonth(started, [], '2026-12'), 10000);
+  assert.equal(loanSchedule(started, [], '2026-12').status, 'Active');
+  assert.ok(writes(statements).some(s => /hr_audit/.test(s.sql) && s.params[1] === 'START_EMI'));
+  assert.equal(writes(statements).some(s => /INSERT INTO hr_loan_recoveries/.test(s.sql)), false);
+  await assert.rejects(service(pool).loanAction(admin, ID, {action:'start',month:'2026-05'}), /issue month/);
+  await assert.rejects(service(database({stored,recoveries:paid(['2026-07'])}).pool).loanAction(admin, ID, {action:'start',month:'2026-12'}), /already started/);
+  await assert.rejects(service(database({stored:{...stored,plan:[{startedAt:'saved'}]}}).pool).loanAction(admin, ID, {action:'start',month:'2026-12'}), /already started/);
+});

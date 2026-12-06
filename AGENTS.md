@@ -1,3 +1,31 @@
+# Rule 6 by the person's main machine: DO when that machine has no log (6 December 2026)
+
+Owner, 6 December 2026, on Dudhichua West OB, November: machine JNP2251900527 has no log for 1–12 Nov (its file starts 13 Nov 08:04), yet its staff were A on those days, not DO, so Rectification could not change them to P. Deepak Kumar (CMLL14110, A-Form 738) punched once on JNP2254000374 at 07:47 on 13 Nov, before 527 started, then daily on 527. Rule 6 looked at every machine a person used, and 374 had punches on 1–12 Nov, so every no-punch day was A. 46 of the site's 48 staff on 527 were caught by this. The owner chose "DO when the machine with most of the person's punches had no punches that day".
+
+- `mainMachines(list, from, to)` in `server/dat-import.mjs`: the machine with most of the person's punches in the dates (all punches read if none fall in the dates). `datRegister` gives `rateDays` only that machine's days, so a no-punch day is A when the main machine has other punches and DO when it has none. Machines tied for most punches are all used (a tie decides as before: A when any of them has punches).
+- A day with the person's own punch on any machine is rated from those punches as before. Rectification is unchanged: DO with a manual P is put up for the Directors' OTP (DO → P*).
+- Locked days do not change: unlock them (Director OTP) and show attendance again for the new status to show.
+- `server/dat-import.test.mjs` checks it with 738's pattern (one punch on a working machine, then daily on a machine with no earlier log).
+
+# Unknown IDs › Link to employee with a Director's OTP (6 December 2026)
+
+Owner, 6 December 2026, after Gauri Pauni OB 2nd's November Final Report showed CMLL16242, CMLL16047, CMLL17065 and CMLL18726 A on every day although the .DAT files hold their punches: "give there option to make the specific ID present with the director OTP". Their machine user IDs were Unknown IDs, "On more than one Employee Master line": `matchIds` compares the number across every site (CMPL = CMLL = leading zeros) and does not choose between two lines, so the punches reached nobody and the manual Excel's line was A.
+
+- Manual Biometric › Unknown IDs: an ID on more than one line has **Link to employee** (`src/DatIdLink.tsx`). It lists every Employee Master line of the number (`idCandidates` in `server/dat-import.mjs`, the same comparison as `matchIds`); the site's Office HR (Approval Master › Rectification OTP) or an HR administrator picks one and requests the OTP; the site's Directors get it on CMLLHRBOT (`linkMessage`), and the OTP saves the link (`hr_dat_id_links`, one per site and number; routes `attendance/dat/rectification/link`, `…/link/otp`, `…/link/verify` in `server/dat-rectification.mjs`; requests are `hr_dat_edit_requests` with action LINK, one open per site and number).
+- After the link, `matchIds` takes that line for that site's machines, so the punches are calculated by the DAT rules and reach Rectification and the Final Report. No status is typed: a day without a punch stays as it was. Locked days do not change. Another site's machines are not linked, and a link whose line is no longer one of the number's lines is not used (the ID is undecided again).
+- Audit: DAT_ID_LINK_OTP_REQUEST and DAT_ID_LINKED. `server/dat-id-links.test.mjs` and `src/DatIdLink.test.tsx` check it.
+
+# Custom sort (first, then, then) and text size in Smart Print (6 December 2026)
+
+Owner, 6 December 2026: "give me sorting option wherein I can [choose] those which I want [first], which I want second ... customize sorting, customize your print, a3 page big font, fit to page ... for complete website mis 2 and hr both", then "Do it in both pulse 2 and hr both ... merge it and make it live". Pulse-II has the same (caliber-mis `src/sort-rows.mjs`, `src/smart-print.mjs`).
+
+- **On the screen.** A sort may carry `then`: a second and third column for the lines the first leaves equal (`SortState`, `sortLevels`, `addSortLevel`, `sortRows` in `src/sorting/sortRows.ts`; three at most). Once a column is sorted, every other heading of a table that uses `useTableSort` shows a small **+** ("Then sort by …"; Shift + click does the same); the columns of the sort carry 1, 2, 3, and a second or third column has its own arrow: one click turns it round, the next takes it out. A plain click on a heading goes back to one column, as before. A table that keeps its own sort state shows no + (its `onSort` is not marked `multi`). The + and the numbers are the build's way; the owner did not rule on the look.
+- The marks are never printed and Smart Print never reads them as part of a heading (`nodeText` skips `.sort-then` and `.sort-level`): a heading's name is the key of the list's saved settings, so it must not change with the sort.
+- **Smart Print.** Sort by, **Then by**, **Then by** (`then` on `SpSettings`, `sortList`, `applySettings`, `filterSummary` in `src/smartPrint/smartPrintModel.ts`); the print, PDF, Excel and CSV follow it and the filter line says "Sorted by Site …, then Date …". Clear sort and a click on a preview heading go back to one column. Saved reports keep it; a column the list no longer has is dropped.
+- **Text size**: Normal, Big (1.25×), Extra big (1.5×) beside Page (`font` on `SpSettings`, `FONT_SIZES`, `fontPx`), for the print window and the PDF. The table keeps the page width, so a bigger text wraps and the report takes more pages. Excel keeps its own size. The page choice is unchanged (A4, A3, Legal; A3 landscape is there to pick).
+- `then` and `font` are left off the settings when not used, so settings saved before read the same.
+- `src/sorting/customSort.test.tsx` checks it.
+
 # HELPER designation in both employee groups (6 December 2026)
 
 Owner: "add HELPER in all sub departments of these six departments for both Corporate / HO and OB / COAL and deploy". The six are Maintenance, HSD, Mechanical, Store, Maintenance HEMM and Maintenance Tipper.

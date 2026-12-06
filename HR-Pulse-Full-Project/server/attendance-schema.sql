@@ -391,6 +391,22 @@ CREATE TABLE IF NOT EXISTS hr_dat_edit_requests(
 CREATE INDEX IF NOT EXISTS hr_dat_edit_requests_site ON hr_dat_edit_requests(site_id,status,requested_at DESC);
 -- CHANGES: the selected MP/HD/DO/HM → P changes. UNLOCK: open locked days again (owner, 29 Nov 2026), changes = {days, reason}.
 ALTER TABLE hr_dat_edit_requests ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT 'CHANGES';
+-- LINK (owner, 6 Dec 2026): changes = {biometricId,key,registerId,code,name,employeeSite,candidates}.
+-- A machine user ID that is on more than one Employee Master line, linked to one of those lines with a Director's OTP
+-- (dat-rectification.mjs …/link). Keyed by the site and the ID as matchIds compares it; used only while that line is
+-- still one of the ID's Employee Master lines.
+CREATE TABLE IF NOT EXISTS hr_dat_id_links(
+ site_id uuid NOT NULL,
+ match_key text NOT NULL,
+ biometric_id text NOT NULL,
+ register_id uuid NOT NULL,
+ employee_code text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ request_id uuid,
+ linked_by text NOT NULL,
+ linked_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(site_id,match_key)
+);
 -- Approval Master › Rectification OTP (dat-otp-routes.mjs): who requests the OTP for a site and which Directors get it.
 CREATE TABLE IF NOT EXISTS hr_dat_otp_routes(
  site_id uuid PRIMARY KEY,
