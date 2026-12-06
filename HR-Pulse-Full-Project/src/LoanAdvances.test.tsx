@@ -193,7 +193,7 @@ it('starts EMI for the chosen row from the final column',async()=>{
   expect(await screen.findByText('Started')).toBeInTheDocument();
 });
 
-it('edits the chosen row directly beside Start even when another loan is open',async()=>{
+it('opens a visible edit dialog for the chosen row even when another loan is open',async()=>{
   const second={...loan,id:'60000000-0000-4000-8000-000000000002',name:'ASHA DEVI',employeeId:'CMLL202',purpose:'Education'};
   const posts:{url:string;body:Record<string,unknown>}[]=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
@@ -206,11 +206,33 @@ it('edits the chosen row directly beside Start even when another loan is open',a
   expect(button.closest('td')).toBe(button.closest('tr')?.lastElementChild);
   expect(screen.queryByRole('button',{name:/Edit the loan of CANCELLED PERSON/})).toBeNull();
   fireEvent.click(button);
-  const panel=within(screen.getByRole('group',{name:'Edit entry'}));
+  const dialog=screen.getByRole('dialog',{name:'Edit loan of ASHA DEVI (CMLL202)'});
+  expect(dialog).toHaveAttribute('open');
+  const panel=within(within(dialog).getByRole('group',{name:'Edit entry'}));
   expect(panel.getByLabelText('Purpose')).toHaveValue('Education');
   fireEvent.change(panel.getByLabelText('Purpose'),{target:{value:'House repair'}});
   fireEvent.change(panel.getByLabelText('Reason for the edit'),{target:{value:'Purpose corrected'}});
   fireEvent.click(panel.getByRole('button',{name:'Save changes'}));
   await waitFor(()=>expect(posts).toHaveLength(1));
   expect(posts[0]).toMatchObject({url:expect.stringContaining('/loans/'+second.id),body:{action:'edit',purpose:'House repair',reason:'Purpose corrected'}});
+});
+
+it('closes the edit dialog without saving and keeps server errors visible inside it',async()=>{
+  let posts=0;
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts++;return Response.json({error:'Saved entry changed. Refresh and try again.'},{status:409});}
+    return Response.json({loans:[loan],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  const edit=await screen.findByRole('button',{name:'Edit the loan of RAVI SHARMA (CMLL101)'});
+  fireEvent.click(edit);
+  const name='Edit loan of RAVI SHARMA (CMLL101)';
+  fireEvent.click(within(screen.getByRole('dialog',{name})).getByRole('button',{name:'Close'}));
+  expect(screen.queryByRole('dialog',{name})).toBeNull();
+  expect(posts).toBe(0);
+  fireEvent.click(edit);
+  const dialog=within(screen.getByRole('dialog',{name}));
+  fireEvent.change(dialog.getByLabelText('Reason for the edit'),{target:{value:'Purpose corrected'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Saved entry changed. Refresh and try again.');
 });
