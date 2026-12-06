@@ -250,6 +250,46 @@ CREATE TABLE IF NOT EXISTS hr_biometric_exceptions(
 CREATE UNIQUE INDEX IF NOT EXISTS hr_biometric_exceptions_active ON hr_biometric_exceptions(employee_number) WHERE removed_at IS NULL;
 CREATE INDEX IF NOT EXISTS hr_biometric_exceptions_dates ON hr_biometric_exceptions(from_date,to_date);
 
+-- Paid Training Master (owner, 1 Dec 2026): one form per paid training of a driver or an operator, by employee number.
+-- days and amount are counted by the server (paid-training.mjs). Cancelling keeps the line. Never put it in the purge.
+CREATE TABLE IF NOT EXISTS hr_paid_trainings(
+ id uuid PRIMARY KEY, employee_number text NOT NULL, employee_id text NOT NULL, name text NOT NULL DEFAULT '',
+ site_id uuid, site text NOT NULL DEFAULT '', department text NOT NULL DEFAULT '', designation text NOT NULL DEFAULT '',
+ training_type text NOT NULL, vehicle text NOT NULL DEFAULT '', trainer text NOT NULL DEFAULT '',
+ from_date date NOT NULL, to_date date NOT NULL, days integer NOT NULL, rate numeric(10,2) NOT NULL, amount numeric(12,2) NOT NULL,
+ remarks text NOT NULL DEFAULT '', added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(),
+ cancelled_by text, cancelled_at timestamptz, cancel_reason text,
+ CHECK (to_date>=from_date)
+);
+CREATE INDEX IF NOT EXISTS hr_paid_trainings_person ON hr_paid_trainings(employee_number,from_date,to_date) WHERE cancelled_at IS NULL;
+CREATE INDEX IF NOT EXISTS hr_paid_trainings_site ON hr_paid_trainings(site_id,from_date);
+
+-- Loan and Advances (owner, 1 Dec 2026): Payroll Management › Loan and Advances. One line per loan, advance or salary
+-- advance, by employee number; plan holds the EMI and every EMI change, foreclosure the closing. What is recovered is in
+-- hr_loan_recoveries (payroll finalize writes 'Payroll' lines; HR writes cash / bank / outside lines). Never in the purge.
+CREATE TABLE IF NOT EXISTS hr_loans(
+ id uuid PRIMARY KEY, employee_number text NOT NULL, employee_id text NOT NULL, name text NOT NULL DEFAULT '',
+ site_id uuid, site text NOT NULL DEFAULT '', department text NOT NULL DEFAULT '', designation text NOT NULL DEFAULT '',
+ loan_type text NOT NULL, purpose text NOT NULL DEFAULT '', sanction_date date NOT NULL, issue_date date NOT NULL,
+ amount numeric(12,2) NOT NULL CHECK(amount>0), start_month text NOT NULL, instalments integer NOT NULL,
+ emi numeric(12,2) NOT NULL, first_part numeric(12,2) NOT NULL, plan jsonb NOT NULL DEFAULT '[]', foreclosure jsonb,
+ remarks text NOT NULL DEFAULT '', added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(),
+ cancelled_by text, cancelled_at timestamptz, cancel_reason text
+);
+CREATE INDEX IF NOT EXISTS hr_loans_person ON hr_loans(employee_number) WHERE cancelled_at IS NULL;
+CREATE INDEX IF NOT EXISTS hr_loans_site ON hr_loans(site_id,issue_date);
+CREATE TABLE IF NOT EXISTS hr_loan_recoveries(
+ id uuid PRIMARY KEY, loan_id uuid NOT NULL REFERENCES hr_loans(id), month text NOT NULL, amount numeric(12,2) NOT NULL CHECK(amount>0),
+ source text NOT NULL, ref text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '',
+ added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(), removed_by text, removed_at timestamptz, remove_reason text
+);
+CREATE INDEX IF NOT EXISTS hr_loan_recoveries_loan ON hr_loan_recoveries(loan_id,month) WHERE removed_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS hr_loan_recoveries_payroll ON hr_loan_recoveries(loan_id,month) WHERE source='Payroll' AND removed_at IS NULL;
+-- Pulse-II's Salary Processing records what an approved salary deducted (mis-loan-dues.mjs): one line per loan and month.
+CREATE UNIQUE INDEX IF NOT EXISTS hr_loan_recoveries_pulse_ii ON hr_loan_recoveries(loan_id,month) WHERE source='Pulse-II salary' AND removed_at IS NULL;
+-- Salary Hold (owner, 1 Dec 2026): where the CALIBER HR bot is in Pulse-II's salary feed (salary-hold.mjs). One line. Never in the purge.
+CREATE TABLE IF NOT EXISTS hr_salary_hold_feed(id integer PRIMARY KEY,trail_after text,run_after text,updated_at timestamptz NOT NULL DEFAULT now());
+
 -- Manual Biometric from .DAT files (owner, 28 Nov 2026): Attendance Management › Biometric Attendance › Manual Biometric.
 -- HR imports one machine's USB attlog .DAT at a time. These tables are deliberately not in the startup purge below.
 -- A site's machines, by the machine no. (Device ID) set on the machine; machine_key is "<site id>:<machine no.>".
@@ -293,6 +333,8 @@ CREATE TABLE IF NOT EXISTS hr_dat_punches(
  UNIQUE(device_serial,biometric_id,punched_at)
 );
 CREATE INDEX IF NOT EXISTS hr_dat_punches_device_time_id ON hr_dat_punches(device_serial,punched_at,biometric_id);
+-- Rectification validates that a person is never locked Absent while their raw punch exists on another/unassigned machine.
+CREATE INDEX IF NOT EXISTS hr_dat_punches_time_id ON hr_dat_punches(punched_at,biometric_id);
 
 -- Rectification and Final Report (dat-rectification.mjs, owner 29 Nov 2026). Never part of the purge below.
 -- The manual attendance Excel: one mark per employee and day.
@@ -338,6 +380,16 @@ CREATE TABLE IF NOT EXISTS hr_dat_edit_requests(
  approved_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS hr_dat_edit_requests_site ON hr_dat_edit_requests(site_id,status,requested_at DESC);
+-- CHANGES: the selected MP/HD/DO/HM → P changes. UNLOCK: open locked days again (owner, 29 Nov 2026), changes = {days, reason}.
+ALTER TABLE hr_dat_edit_requests ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT 'CHANGES';
+-- Approval Master › Rectification OTP (dat-otp-routes.mjs): who requests the OTP for a site and which Directors get it.
+CREATE TABLE IF NOT EXISTS hr_dat_otp_routes(
+ site_id uuid PRIMARY KEY,
+ office_hr jsonb NOT NULL DEFAULT '[]',
+ directors jsonb NOT NULL DEFAULT '[]',
+ updated_by text NOT NULL,
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
 -- The locked days of a site, and the final status of every person on them.
 CREATE TABLE IF NOT EXISTS hr_dat_locks(
  site_id uuid NOT NULL,
@@ -381,3 +433,116 @@ TRUNCATE TABLE
  hr_manual_biometric_ii_days,
  hr_manual_attendance_corrections
  RESTART IDENTITY;
+
+-- Leave codes (owner, 1 Dec 2026): PL is approved leave (paid) and L is leave not approved or of an unpaid type (not
+-- paid). Before, every approved leave was locked as L and paid, so the days locked as L before this change are PL. Run
+-- once (hr_schema_marks), never again: an L locked after it is unpaid leave.
+CREATE TABLE IF NOT EXISTS hr_schema_marks(name text PRIMARY KEY, done_at timestamptz NOT NULL DEFAULT now());
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-leave-pl') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-leave-pl'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-leave-pl') THEN
+   UPDATE hr_dat_final SET status='PL' WHERE status='L';
+   INSERT INTO hr_schema_marks(name) VALUES('final-leave-pl');
+  END IF;
+ END IF;
+END $$;
+
+-- Owner, 3 Dec 2026: an unmatched OUT punch is Present at every site. New DAT calculations apply this in
+-- dat-rules.mjs. Correct the already locked Final Report rows once as well; bio_status='MP' limits this to rows whose
+-- biometric result was a miss punch, and the raw OUT proves which side of the missing pair was present. The original
+-- biometric status remains in bio_status for audit, while the remark records why the locked final status changed.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-unmatched-out-present'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present') THEN
+   UPDATE hr_dat_final f SET status='P',remark=concat_ws(' · ',nullif(f.remark,''),'Unmatched OUT punch counted present (was '||f.status||')')
+   WHERE f.status IN ('A','MP') AND f.bio_status='MP' AND EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('1','5')
+   ) AND NOT EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('0','4')
+   );
+   INSERT INTO hr_schema_marks(name) VALUES('final-unmatched-out-present');
+  END IF;
+ END IF;
+END $$;
+
+-- Owner, 4 Dec 2026: the first unmatched-OUT backfill above required bio_status='MP'. Some older locked A rows had
+-- stale or blank bio_status even though the raw DAT held only OUT punches, so they were missed. Repair every such row
+-- from the raw punch evidence itself, at every site, once. Repeated OUT presses still count as one OUT-only day; any IN
+-- punch prevents the repair. The refresh action in dat-rectification.mjs applies the same rule after startup.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present-v2') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-unmatched-out-present-v2'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-unmatched-out-present-v2') THEN
+   UPDATE hr_dat_final f SET status='P',remark=concat_ws(' · ',nullif(f.remark,''),'Unmatched OUT punch counted present (was '||f.status||')')
+   WHERE f.status IN ('A','MP') AND EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('1','5')
+   ) AND NOT EXISTS (
+    SELECT 1 FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1 AND p.punch_type IN ('0','4')
+   );
+   INSERT INTO hr_schema_marks(name) VALUES('final-unmatched-out-present-v2');
+  END IF;
+ END IF;
+END $$;
+
+-- Owner, 5 Dec 2026 (hard rule, "Single-Punch Attendance and Salary Treatment"): a single punch on a date of
+-- November 2026 is Present, a full paid day. New calculations apply it in dat-rules.mjs (singlePunchDay). Correct the
+-- locked Final Report rows of November once: a row the biometric rules had rated MP whose raw punches of that date are
+-- one press (every punch within 5 minutes). bio_status keeps MP and the remark says why, so the change stays traceable.
+-- A locked day this does not reach (stale bio_status, a manual A that won over a single OUT, a second machine ID) is
+-- repaired by Final Report › Refresh locked days, which applies the same rule from the full calculation.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-single-punch-present-nov-2026') THEN
+  PERFORM pg_advisory_xact_lock(hashtext('hr-final-single-punch-present-nov-2026'));
+  IF NOT EXISTS (SELECT 1 FROM hr_schema_marks WHERE name='final-single-punch-present-nov-2026') THEN
+   UPDATE hr_dat_final f SET status='P',remark=concat_ws(' · ',nullif(f.remark,''),'Single punch counted present (hard rule for 1–30 Nov 2026) (was '||f.status||')')
+   WHERE f.day BETWEEN DATE '2026-11-01' AND DATE '2026-11-30' AND f.status IN ('A','MP') AND f.bio_status='MP' AND coalesce((
+    SELECT count(*)>0 AND max(p.punched_at)-min(p.punched_at)<=interval '5 minutes'
+    FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial
+    WHERE m.site_id=f.site_id AND p.biometric_id=f.person_key
+      AND p.punched_at>=f.day AND p.punched_at<f.day+1
+   ),false);
+   INSERT INTO hr_schema_marks(name) VALUES('final-single-punch-present-nov-2026');
+  END IF;
+ END IF;
+END $$;
+
+-- C-Off (comp-off.mjs, owner 2 Dec 2026): one line per C-off form. A weekly off worked earns the C-off (read from the
+-- attendance, never stored); the form takes it on a working day within 60 days. Approved lines are C / HC in the register.
+-- Never part of the purge above.
+CREATE TABLE IF NOT EXISTS hr_comp_offs(
+ id uuid PRIMARY KEY,
+ employee_number text NOT NULL,
+ employee_code text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ site_id uuid,
+ site text NOT NULL DEFAULT '',
+ site_code text NOT NULL DEFAULT '',
+ designation text NOT NULL DEFAULT '',
+ department text NOT NULL DEFAULT '',
+ worked_day date NOT NULL,
+ off_day date NOT NULL,
+ part numeric(2,1) NOT NULL CHECK(part IN (0.5,1)),
+ work_done text NOT NULL,
+ no_overtime boolean NOT NULL DEFAULT true,
+ status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','CANCELLED')),
+ requested_by text NOT NULL,
+ requested_at timestamptz NOT NULL DEFAULT now(),
+ decided_by text,
+ decided_at timestamptz,
+ decision_note text NOT NULL DEFAULT '',
+ CHECK(off_day>worked_day AND off_day<=worked_day+60)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_comp_offs_one_a_day ON hr_comp_offs(employee_number,off_day) WHERE status IN ('PENDING','APPROVED');
+CREATE INDEX IF NOT EXISTS hr_comp_offs_person ON hr_comp_offs(employee_number,worked_day);
+CREATE INDEX IF NOT EXISTS hr_comp_offs_site ON hr_comp_offs(site_id,status,requested_at DESC);
+CREATE INDEX IF NOT EXISTS hr_comp_offs_days ON hr_comp_offs(off_day) WHERE status='APPROVED';

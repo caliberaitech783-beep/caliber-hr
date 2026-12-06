@@ -1,5 +1,7 @@
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
+import {CHANGE_REASONS} from './attendanceChangeReasons';
+import {otpOf, OWNER_OTP} from './MisAttendanceChange';
 import MisAttendance from './MisAttendance';
 import {mapMisAttendance} from './misAttendanceModel';
 
@@ -39,7 +41,7 @@ it('counts a duty once across multiple cards, keeps zero-trip duty, and awards O
   expect(rows.find(row => row.shift === 'S3')?.otHours).toBe(0);
 });
 
-it('picks up a newly closed MIS batch and calculates overtime on the next automatic sync', async () => {
+it('picks up a newly closed MIS batch on the next automatic sync (OT is not calculated for now: no OT column)', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
   const fetchMis = vi.fn()
@@ -53,7 +55,8 @@ it('picks up a newly closed MIS batch and calculates overtime on the next automa
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
   expect(fetchMis).toHaveBeenCalledTimes(2);
   expect(within(morningDuty).getByText('Present')).toBeTruthy();
-  expect(within(morningDuty).getAllByText('8 h')).toHaveLength(2);
+  expect(within(morningDuty).getAllByText('8 h')).toHaveLength(1);
+  expect(screen.queryByRole('columnheader', {name: /^OT/})).toBeNull();
 });
 
 it('filters a date range and loads site options even when a site has no duty in that range', async () => {
@@ -179,11 +182,12 @@ it('marks a duty absent in MIS with the OTP from RHR, then shows what MIS says',
   fireEvent.click(screen.getByRole('button', {name: 'Mark absent Demo Operator, 2026-11-16, S1'}));
   const form = screen.getByRole('form', {name: 'Mark Demo Operator absent'});
   expect(within(form).getByText(/trip card stays in MIS with its trips/)).toBeTruthy();
-  fireEvent.change(within(form).getByLabelText('Reason'), {target: {value: 'Card filled for the wrong day'}});
+  fireEvent.change(within(form).getByLabelText('Reason'), {target: {value: CHANGE_REASONS.absent[3]}});
+  fireEvent.change(within(form).getByLabelText('Remark'), {target: {value: 'Card filled for the wrong day'}});
   fireEvent.click(within(form).getByRole('button', {name: 'Send OTP to RHR'}));
   await act(async () => {});
   expect(request.mock.calls[1][0]).toMatch(/attendance\/mis\/change$/);
-  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({site, date: morning.date, shift: 'S1', employeeId: morning.employeeId, mark: 'absent', reason: 'Card filled for the wrong day'});
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({site, date: morning.date, shift: 'S1', employeeId: morning.employeeId, mark: 'absent', reason: `${CHANGE_REASONS.absent[3]} Remark: Card filled for the wrong day`});
   const otp = screen.getByRole('form', {name: 'Enter the OTP from RHR'});
   expect(within(otp).getByText(/OTP sent to RHR \(rhr\.ncl\) on Telegram .* Nothing changes until the OTP is entered/)).toBeTruthy();
   fireEvent.change(within(otp).getByLabelText('OTP from RHR'), {target: {value: '123456'}});
@@ -228,14 +232,35 @@ it('asks who, where, when and why to mark a person with no card present in MIS',
   fireEvent.change(within(form).getByLabelText('Employee ID'), {target: {value: 'CMLL77'}});
   fireEvent.change(within(form).getByLabelText('Site'), {target: {value: site}});
   fireEvent.change(within(form).getByLabelText('Shift'), {target: {value: 'S2'}});
-  fireEvent.change(within(form).getByLabelText('Reason'), {target: {value: 'short'}});
-  fireEvent.click(within(form).getByRole('button', {name: 'Send OTP to RHR'}));
+  expect(within(form).getByText(/after Mohit Chadda's OTP \(sent only to Mohit Chadda, valid 60 minutes\)/)).toBeTruthy();
+  fireEvent.change(within(form).getByLabelText('Remark'), {target: {value: 'Punched, card not made'}});
+  fireEvent.click(within(form).getByRole('button', {name: 'Send OTP to Mohit Chadda'}));
+  await act(async () => {});
+  expect(request).toHaveBeenCalledTimes(1);
+  // No reason chosen: the browser holds the form (the list is required); nothing is sent.
+  fireEvent.change(within(form).getByLabelText('Reason'), {target: {value: CHANGE_REASONS.present[0]}});
+  fireEvent.change(within(form).getByLabelText('Remark'), {target: {value: 'short'}});
+  fireEvent.click(within(form).getByRole('button', {name: 'Send OTP to Mohit Chadda'}));
   await act(async () => {});
   expect(request).toHaveBeenCalledTimes(1);
   expect(within(form).getByRole('alert').textContent).toMatch(/at least 10 letters/);
-  fireEvent.change(within(form).getByLabelText('Reason'), {target: {value: 'Punched, card not made'}});
-  fireEvent.click(within(form).getByRole('button', {name: 'Send OTP to RHR'}));
+  fireEvent.change(within(form).getByLabelText('Remark'), {target: {value: 'Punched, card not made'}});
+  fireEvent.click(within(form).getByRole('button', {name: 'Send OTP to Mohit Chadda'}));
   await act(async () => {});
-  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({site, date: '2026-11-16', shift: 'S2', employeeId: 'CMLL77', mark: 'present', reason: 'Punched, card not made'});
-  expect(screen.getByRole('form', {name: 'Enter the OTP from RHR'})).toBeTruthy();
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({site, date: '2026-11-16', shift: 'S2', employeeId: 'CMLL77', mark: 'present', reason: `${CHANGE_REASONS.present[0]} Remark: Punched, card not made`});
+  const otp = screen.getByRole('form', {name: 'Enter the OTP from Mohit Chadda'});
+  expect(within(otp).getByText(/OTP sent to Mohit Chadda only .* valid for 60 minutes/)).toBeTruthy();
+  expect(within(otp).getByLabelText('OTP from Mohit Chadda')).toBeTruthy();
+});
+
+// Owner, 4 Dec 2026: Absent to Present only with Mohit Chadda's OTP, valid 60 minutes; Pulse-II decides who gets it.
+it('says who gives the OTP: Mohit Chadda for Absent to Present, the RHR for everything else', () => {
+  const now = Date.parse('2026-12-04T10:00:00Z');
+  expect(otpOf('present', undefined, now)).toBe(OWNER_OTP);
+  expect(otpOf('card', '2026-12-04T11:00:00Z', now)).toBe(OWNER_OTP);
+  expect(otpOf('card', '2026-12-04T10:10:00Z', now).name).toBe('RHR');
+  expect(otpOf('card', undefined, now).name).toBe('RHR');
+  for (const mark of ['absent', 'times', 'card-times'] as const) expect(otpOf(mark, '2026-12-04T11:00:00Z', now)).toMatchObject({name: 'RHR', minutes: 10});
+  expect(CHANGE_REASONS.absent).toHaveLength(6);
+  expect(CHANGE_REASONS.present).toHaveLength(6);
 });

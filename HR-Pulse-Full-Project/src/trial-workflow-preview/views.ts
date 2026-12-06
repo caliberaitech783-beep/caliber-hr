@@ -99,7 +99,9 @@ export function approvalTable(records: Trial[], selected: Set<string>) {
 export const validPhoto = (row: Trial) => /^data:image\/jpeg;base64,[\w+/=]+$/.test(row.photo);
 export function candidateDetails(row: Trial): [string,string][] {
   const dlClasses=(row.dlClasses||[]).map(item=>[item.code,item.issuedBy,item.dateOfIssue&&date(item.dateOfIssue),item.vehicleCategory,item.badgeNumber,item.badgeIssuedDate&&date(item.badgeIssuedDate),item.badgeIssuedBy].filter(Boolean).join(' · ')).join('; ');
-  const dlValidDates=(row.dlValidDates?.length?row.dlValidDates:row.dlValid.split(',')).map(value=>date(value.trim())).filter(Boolean).join('; ');
+  const dlValidDates=row.dlValidTR||row.dlValidNT
+    ?[['TR',row.dlValidTR],['NT',row.dlValidNT]].filter(([,value])=>value).map(([kind,value])=>`${kind}: ${date(value||'')}`).join('; ')
+    :(row.dlValidDates?.length?row.dlValidDates:row.dlValid.split(',')).map(value=>date(value.trim())).filter(Boolean).join('; ');
   return [
     ["Father's name",row.father],['Date of birth',date(row.dob)],['Mobile no.',row.mobile],['Aadhaar no.',row.aadhaar],['Address',row.address],
     ['Post applied for',row.post],['Vehicle / equipment',equipment(row)],['Driving licence no.',row.dl],['Class details',dlClasses],['DL issue date',date(row.dlIssue||'')],['DL valid up to',dlValidDates],
@@ -157,7 +159,7 @@ export function otpPanel(groups: OtpGroup[]) {
     ${table(['Approval of','Candidates','OTP'],groups.map(g=>`<tr data-otp="${esc(g.key)}"><td><b>${g.reviewer==='pm'?'PM':'Directors (final)'}</b></td>
       <td>${g.rows.map(r=>`${candidateLink(r)} <span class="mono muted small">${esc(r.formNo)}</span>`).join('<br>')}</td>
       <td>${g.expires
-        ? `<span class="otp-entry"><input data-otp-code inputmode="numeric" maxlength="6" autocomplete="one-time-code" aria-label="OTP from ${who(g)} for ${esc(g.rows.map(r=>r.name).join(', '))}" placeholder="6-digit OTP">
+        ? `<span class="otp-entry"><input data-otp-code name="trial-otp-${esc(g.key)}" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="OTP from ${who(g)} for ${esc(g.rows.map(r=>r.name).join(', '))}" placeholder="6-digit OTP">
            <button type="button" class="btn ok sm" data-otp-verify ${g.busy?'disabled':''}>Verify</button>
            <button type="button" class="btn sm" data-otp-request ${g.busy?'disabled':''}>Resend OTP</button>
            ${g.note?`<span class="small otp-warn" role="status">Not delivered yet – ${esc(g.note)} Valid till ${esc(indiaTime(new Date(g.expires)))}.</span>`:`<span class="muted small">Sent to ${who(g)} · valid till ${esc(indiaTime(new Date(g.expires)))}</span>`}</span>`

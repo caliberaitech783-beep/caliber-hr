@@ -24,7 +24,7 @@ it('rule 1: present on the PH is paid twice, whatever the days around it', () =>
 it('rule 2: absent on the PH, present the day before or the day after: PH paid', () => {
   expect(rule('P', 'H', 'A').totals).toMatchObject({holiday: 1, paidDays: 2});
   expect(rule('A', 'H', 'P').totals, 'present on Day 3 only').toMatchObject({holiday: 1, paidDays: 2});
-  expect(rule('L', 'H', 'A').codes[PH], 'leave beside the PH is not an absence').toBe('H');
+  expect(rule('PL', 'H', 'A').codes[PH], 'leave beside the PH is not an absence').toBe('H');
   expect(rule('OD', 'H', 'A').codes[PH]).toBe('H');
 });
 
@@ -47,7 +47,7 @@ it('skips weekly offs and other holidays to find the day before / after; an unkn
 
 // Anoop Paul (83111), driver, January 2027: leave 6–7, OD 21–24, Republic Day 26, trip cards on the other days.
 const days = Array.from({length: 31}, (_, i) => `2027-01-${String(i + 1).padStart(2, '0')}`);
-const calendarOf = (date: string) => ['2027-01-06', '2027-01-07'].includes(date) ? 'L' : date >= '2027-01-21' && date <= '2027-01-24' ? 'OD' : date === PH ? 'H' : '';
+const calendarOf = (date: string) => ['2027-01-06', '2027-01-07'].includes(date) ? 'PL' : date >= '2027-01-21' && date <= '2027-01-24' ? 'OD' : date === PH ? 'H' : '';
 const register = (worked: (date: string) => boolean): RegisterRow => ({id: 'e83111', code: 'CMLL83111', name: 'Anoop Paul', siteId: 's1', site: 'Majri OC', siteType: 'Site', department: 'Operations', shift: '',
   designation: 'Driver', exempt: false, shiftStart: '', shiftEnd: '',
   days: days.map(date => {const calendar = calendarOf(date), status = worked(date) ? 'P' : calendar || 'A';
@@ -59,7 +59,7 @@ const card = (date: string): AttendanceRow => ({id: date, date, site: 'Majri OC'
 it('January roster: leave, OD and Republic Day reach the trip card line and the paid days', () => {
   const worked = (date: string) => !calendarOf(date) && date !== '2027-01-13';
   const [group] = buildRoster([register(() => false)], days.filter(worked).map(card), days, '2027-02-01', DEFAULT_POLICY);
-  expect(['2027-01-06', '2027-01-07', '2027-01-21', '2027-01-24', PH, '2027-01-13'].map(d => group.tripCodes[d])).toEqual(['L', 'L', 'OD', 'OD', 'H', 'A']);
+  expect(['2027-01-06', '2027-01-07', '2027-01-21', '2027-01-24', PH, '2027-01-13'].map(d => group.tripCodes[d])).toEqual(['PL', 'PL', 'OD', 'OD', 'H', 'A']);
   expect(lineTotals(group.tripCodes, days, {holidays: group.holidays})).toMatchObject({present: 23, leave: 2, onDuty: 4, holiday: 1, holidayWorked: 0, absent: 1, paidDays: 30});
 });
 
@@ -91,7 +91,7 @@ it('no biometric line: leave, OD, Republic Day and absent days come from the HR 
   const worked = (date: string) => !calendarOf(date) && date !== '2027-01-13';
   const [group] = buildRoster([], days.filter(worked).map(card), days, '2027-02-01', DEFAULT_POLICY, undefined, undefined, [hrCalendar('CMPL83111')]);
   expect(group.bio).toBeUndefined();
-  expect(['2027-01-06', '2027-01-21', PH, '2027-01-13'].map(d => group.tripCodes[d])).toEqual(['L', 'OD', 'H', 'A']);
+  expect(['2027-01-06', '2027-01-21', PH, '2027-01-13'].map(d => group.tripCodes[d])).toEqual(['PL', 'OD', 'H', 'A']);
   expect(lineTotals(group.tripCodes, days, {holidays: group.holidays})).toMatchObject({present: 23, leave: 2, onDuty: 4, holiday: 1, absent: 1, paidDays: 30});
   expect(group.mismatches.map(m => m.date), 'leave, OD, holiday and A are not "no biometric record"').not.toContain('2027-01-06');
   expect(group.mismatches.every(m => m.trip === 'P')).toBe(true);

@@ -1,5 +1,10 @@
 const inactive = new Set(['LEFT','INACTIVE','RESIGNED','TERMINATED','RETIRED','DELETED']);
 export const isCurrentRequestEmployee = data => !inactive.has(String(data?.status||'').trim().toUpperCase());
+// The kinds whose Employee may be an Employee Master line as well as a joining record. Leave Allocation joined them on
+// 6 Dec 2026: Pulse-II pays leave only from the PL balance kept in Leave Allocation (owner: "no balance = absent"),
+// and nearly every employee exists only as an Employee Master line, so a balance could be entered for almost nobody
+// (60 joining records against 10,985 Employee Master lines; all 98 lines HR uploaded on 20 Nov stayed drafts).
+export const registerEmployeeKinds = Object.freeze(['leaveRequests','outDutyRequests','leaveAllocations']);
 const number = value => {
   const clean=String(value||'').toUpperCase().replace(/[\s/-]/g,'');
   return /^(CMPL|CMLL)?[0-9]{1,9}$/.test(clean) ? clean.replace(/^(CMPL|CMLL)/,'').replace(/^0+/,'') : clean;

@@ -1,9 +1,14 @@
 import {employeeRegisterPage} from './employee-register-page.mjs';
+import {displaySalaryClassification,salarySchemeCode,salaryAmount} from './salary-classification.mjs';
+import {payrollClassification} from './payroll-classification.mjs';
 import { randomUUID } from 'node:crypto';
 import { grantedMenus } from './modules.mjs';
 import { siteIds } from './scope.mjs';
 import {employeeNumber,typedIdProblem,numberHolders,holderLine,samePerson} from './employee-number.mjs';
 import {loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './working-hours.mjs';
+import {accommodationValue,accommodationLabel,messPlanValue,messPlanLabel} from './mess-rule.mjs';
+import {loadMessMaster} from './mess-master.mjs';
+import {weeklyOffValue} from './weekly-off.mjs';
 
 const kind = 'employeeMasterRegister';
 const pageSize = 50;
@@ -20,6 +25,7 @@ const siteNames = {
   'WCL-SASTI': 'Sasti OB',
 };
 const fields = ['employeeId','name','department','designation','category','reportingTo','contact','email','status'];
+const additionalEditableFields=['aFormNo','leavingDate','workingHours','accommodation','messPlan','weeklyOff','salaryScheme','skill','monthlyGrossSalary','fixedSalary','accountNo','bankName','ifscCode','branch'];
 // Why a line is removed (owner, 23 Nov 2026: an employee is deleted only in HR Pulse). A person who has left is not
 // removed: the status is set to LEFT with the leaving date, so the history stays.
 export const REMOVE_REASONS = Object.freeze(['Duplicate line','Wrong entry','Not our employee']);
@@ -27,8 +33,9 @@ const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value);
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
 const normalizeEmployeeId = value => value.replace(/^CMPL/i,'CMLL');
 const employeeIdLabels = new Set(['EMPLOYEECODE','EMPLOYEEID','EMPID']);
+const labelKey = label => String(label??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const bankField = label => {
-  const key=String(label??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const key=labelKey(label);
   if (['AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER'].includes(key)) return 'aFormNo';
   if (['BANKNAME','NAMEOFBANK'].includes(key)) return 'bankName';
   if (['IFSC','IFSCCODE'].includes(key)) return 'ifscCode';
@@ -46,6 +53,150 @@ export function reportBankDetails(data={}) {
   }
   return result;
 }
+
+const salaryLabels = new Map([
+  ['SALARYSCHEME','salaryScheme'], ['SALARYSCHEMENAME','salaryScheme'],
+  ['SALARYSTRUCTURESCHEME','salaryScheme'], ['SALARYTYPE','salaryScheme'],
+  ['SKILL','skill'], ['SKILLS','skill'], ['SKILLCATEGORY','skill'], ['SKILLLEVEL','skill'], ['SKILLTYPE','skill'],
+]);
+const amountLabels = new Map([
+  ['MONTHLYGROSSSALARY','monthlyGrossSalary'],
+  ['FIXEDSALARY','fixedSalary'], ['NONHPCFIXEDSALARY','fixedSalary'],
+]);
+const baseLabels = new Set([...fields.map(labelKey), ...employeeIdLabels,
+  'EMPLOYEENAME','REGION','SITE','SITEOFFICE','WORKINGHOURS','ACCOMMODATIONCATEGORY','CAMPNONCAMP','MESSPLAN','WEEKLYOFF','WEEKOFF']);
+// One Joining Date column (owner, 4 Dec 2026: "I need the joining date for all Employee Master in Excel file"). The
+// workbooks write it DATE OF JOINING, DOJ or JOINING DATE *, which were three half-empty columns; they are one now.
+export const JOINING_DATE_KEY = 'JOININGDATE';
+export const JOINING_DATE_KEYS = Object.freeze(['JOININGDATE','DATEOFJOINING','DOJ','JOINDATE','DATEJOINING','DATEOFJOIN','JOININGDT']);
+const joiningDateKeys = new Set(JOINING_DATE_KEYS);
+const extraColumnKey = label => {
+  const key=labelKey(label);
+  if (joiningDateKeys.has(key)) return JOINING_DATE_KEY;
+  return baseLabels.has(key)||bankField(label)||salaryLabels.has(key)||amountLabels.has(key) ? '' : key;
+};
+const MONTHS = {JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,SEPT:9,OCT:10,NOV:11,DEC:12};
+/** A joining date as DD-MM-YYYY when it can be read without guessing; else as written. */
+export function joiningDateText(value) {
+  const text=String(value??'').trim();
+  const out=(d,m,y)=>{
+    const day=Number(d),month=Number(m),year=Number(y);
+    const date=new Date(Date.UTC(year,month-1,day));
+    if (year<1950||year>2100||date.getUTCMonth()!==month-1||date.getUTCDate()!==day) return text;
+    return `${String(day).padStart(2,'0')}-${String(month).padStart(2,'0')}-${year}`;
+  };
+  let match=text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/);
+  if (match) return out(match[3],match[2],match[1]);
+  match=text.match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/);
+  if (match) return out(match[1],match[2],match[3]);
+  match=text.match(/^(\d{1,2})[-./ ]([A-Za-z]{3,9})[-./ ,]*(\d{4})$/);
+  const month=match&&MONTHS[match[2].slice(0,3).toUpperCase()];
+  if (month) return out(match[1],month,match[3]);
+  return text;
+}
+
+/** DD-MM-YYYY (joiningDateText) as YYYY-MM-DD; anything else is no date (''). */
+export function joiningDateIso(value) {
+  const match=joiningDateText(value).match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : '';
+}
+/** The joining date of an Employee Master line as Employee Master shows it (employeeSourceFields), for the Pulse-II feed:
+    an Edit (sourceOverrides) first, then the joining form's or the Excel update's date (data.joiningDate), then the
+    workbooks' DATE OF JOINING / DOJ. {date:'YYYY-MM-DD'|'', unclear}: unclear = something is written but it is not one
+    date read without guessing (two different dates, or 5/1/19). */
+export function registerJoiningDate({uploaded='',office='',overrides={},written=[]}={}) {
+  let shown;
+  for (const [key,value] of Object.entries(overrides&&typeof overrides==='object'?overrides:{})) if (joiningDateKeys.has(key)&&typeof value==='string') shown=value;
+  if (shown===undefined) shown=joiningDateText(office||uploaded);
+  if (!shown) shown=[...new Set((Array.isArray(written)?written:[]).map(value=>joiningDateText(value)).filter(Boolean))].join(' · ');
+  const date=joiningDateIso(shown);
+  return {date,unclear:Boolean(String(shown).trim())&&!date};
+}
+
+// Employee Master has one stable schema. A search result must not lose columns merely because that employee's
+// workbook/source did not contain them; those values are shown as blank and can still be completed in Edit.
+const employeeMasterSourceLabels = [
+  'WUIN NO','BIOMETRIC PUNCH NO','EMPLOYEE AADHAR NAME',"FATHER'S NAME",'DATE OF BIRTH','GENDER',
+  'PERSONAL MOBILE NO','COMPANY CODE','SITE / OFFICE CODE','SITE / OFFICE NAME','JOINING CATEGORY(OB/SITE/HO/COP)',
+  'STAFF CATEGORY (MANAGEMENT, STAFF, SUPERVISOR, WORKER, DRIVER, OPERATOR, CONTRACTUAL.)',
+  'EMPLOYEE TYPE(PERMANENT/CONTRACTUAL)','DATE OF JOINING','CONFIRMATION STATUS','REPORTS TO EMPLOYEE CODE',
+  'HOLIDAY GROUP','SHIFT CODE','EMPLOYEE CATEGORY','LPC RATE 01-10-26','FIXED GROSS','MONTHLY CTC','ANNUAL CTC',
+  'AADHAR NO','UAN NO','COLUMN 34','ESIC NO','DRIVING LICENCE NO','VTC NO','EMPLOYMENT STATUS','JOINING CATEGORY *',
+  'FULL NAME *','FATHER / SPOUSE NAME *','MOBILE *','AADHAAR NO. *','PAN NO.','PERMANENT ADDRESS','JOINING DATE *',
+  'EMPLOYMENT TYPE','VT CERTIFICATE NO.','PAYMENT MODE','UAN','DATA SOURCE','FORM D','DESIGNATIONS','AGE',
+  'MOBILE NUMBER','EMERGENCY CONTACT NUMBER','QUALIFICATION','MARRIED / UNMARRIED','VILLAGE/ADDRES','POLICE STATION',
+  'DIST','STATE','AADHAR NUMBER','UAN NUMBER','PANCARD NUMBER','VTC NUMBER','VTC DATE FROM','VTC DATE TO',
+  'VTC EXPRED DATE','IME NUMBER','IME DATE','IME EXPIRED DATE','NOMINEE NAME','IDENTIFICATION MARK','LICENCE NUMBER',
+  'LICENCE VALIDITY','REFERENCE NAME','SECTION ABSTRACT','CAMP / LOCAL','EMP STATUS','LEAVE PERIOD','REPORTING DATE',
+  'AUTHORISED/ UNAUTHORISED','CATEGORY OF EMPLOYEE','ACCOMMONDATION TYPE','LOCAL/NON-LOCAL','DUTY HRS.','MEDICAL BOOK',
+  'MEDICAL BATCH','DATE','SOURCE ROW NUMBER','SHORT NAME','FATHER NAME','VTC','VALID UPTO','DOB','DOJ','VILL','CITY',
+  'PINCODE','PS','DUDHICHUA EAST OB','WORKSHOP DUDHICHUA EAST OB','PANCRD','DL NUMBER','EXPIRED','ACCOUNT',
+  'CASTE/CATEGORY','ALTERNATE MOBILE','PRESENT ADDRESS','SHIFT *','RESIDENT','MEDICAL EXAMINATION DATE *','DEF',
+  'DL CLASS DATE','PF ACCOUNT NO','PF DEDUCTION','ESIC ACCOUNT NO','ESIC ESTABLISHMENT CODE','ESIC APPLICABLE',
+  'DL VALID UPTO','BLOOD GROUP','CANDIDATE E-MAIL *','EMERGENCY CONTACT NAME','COLUMN 68','HELPER',
+  'AUTHORIZATION NUMBER','NOC OR LEFT','REMARK','A FORM','NAME OF EMPLOYEE','LAST WORKING DATE','RESIGNATION DATE',
+  'MONTH','RELAY','COLUMN 44',
+];
+
+export function employeeSourceFields(data={}, joiningPay={}) {
+  const salary = {salaryScheme:data.salaryScheme||data.salaryType||'',skill:data.skill||data.salarySkill||data.skillCategory||''};
+  const values = new Map();
+  const amounts = {monthlyGrossSalary:new Set(),fixedSalary:new Set()};
+  for (const {fields} of data.sources ?? []) for (const [label,rawValue] of fields) {
+    const value=rawValue.trim();
+    if (!value) continue;
+    const labelId=labelKey(label);
+    const salaryKey=salaryLabels.get(labelId);
+    const amountKey=amountLabels.get(labelId);
+    const amount=amountKey&&salaryAmount(value);
+    if(amount) amounts[amountKey].add(amount);
+    if (salaryKey && !salary[salaryKey]) salary[salaryKey]=value;
+    const key=extraColumnKey(label);
+    if (!key) continue;
+    if (!values.has(key)) values.set(key,new Set());
+    values.get(key).add(value);
+  }
+  // Approved Joining Form / Update Existing Employee values are live data. Treat every saved office field like an
+  // imported source column so the same details appear in Employee Master and its Excel download.
+  for (const [label,rawValue] of Object.entries(data.officeData??{})) {
+    const value=String(rawValue??'').trim(),key=extraColumnKey(label);
+    if (!value||!key) continue;
+    if (!values.has(key)) values.set(key,new Set());
+    values.get(key).add(value);
+  }
+  // The joining form's date is live and wins over the workbooks' (DATE OF JOINING, DOJ…); dates read alike are one.
+  const formJoining=joiningDateText(data.officeData?.['Joining Date *']||data.joiningDate);
+  if (formJoining) values.set(JOINING_DATE_KEY,new Set([formJoining]));
+  else if (values.has(JOINING_DATE_KEY)) values.set(JOINING_DATE_KEY,new Set([...values.get(JOINING_DATE_KEY)].map(joiningDateText)));
+  const importedAmount=key=>amounts[key].size===1?[...amounts[key]][0]:0;
+  const monthlyGrossSalary=salaryAmount(data.monthlyGrossSalary)||importedAmount('monthlyGrossSalary')||salaryAmount(joiningPay?.monthlyGrossSalary);
+  const fixedSalary=salaryAmount(data.fixedSalary)||importedAmount('fixedSalary')||monthlyGrossSalary;
+  const sourceValues=Object.fromEntries(Array.from(values,([key,entries])=>[key,Array.from(entries).join(' · ')]));
+  // An Edit saved before the joining date columns were one (DATEOFJOINING, DOJ) still counts, under the one column.
+  for (const [key,value] of Object.entries(data.sourceOverrides??{})) if (/^[A-Z0-9]+$/.test(key)&&typeof value==='string')
+    sourceValues[joiningDateKeys.has(key)?JOINING_DATE_KEY:key]=value;
+  return {
+    monthlyGrossSalary:monthlyGrossSalary||null,
+    fixedSalary:fixedSalary?Math.round(fixedSalary):null,
+    ...displaySalaryClassification(salary.salaryScheme||joiningPay?.scheme,salary.skill||joiningPay?.skill,data.category),
+    sourceValues,
+  };
+}
+
+function employeeSourceColumns(labels) {
+  const columns = new Map();
+  for (const label of [...employeeMasterSourceLabels,...labels]) {
+    const key=extraColumnKey(label);
+    // Named as Update Existing Employee names it, so it sits in Job & Posting Details.
+    if (key && !columns.has(key)) columns.set(key,key===JOINING_DATE_KEY?'JOINING DATE *':label.trim());
+  }
+  return Array.from(columns,([key,label])=>({key,label}));
+}
+
+const sourceLabels = rows => rows.flatMap(row=>[
+  ...(row.data?.sources??[]).flatMap(source=>(source?.fields??[]).map(([label])=>label)),
+  ...Object.keys(row.data?.officeData??{}),
+]);
 
 function parseBankRows(rows) {
   if (!Array.isArray(rows)||!rows.length||rows.length>10000) throw fail('Import 1–10,000 bank detail rows at a time.');
@@ -77,23 +228,49 @@ async function availableSites(db, scope) {
   return result.rows;
 }
 
-function parseChanges(input, allowed) {
+function parseChanges(input, allowed, messMaster=null) {
   if (!Number.isInteger(input.version) || input.version < 1 || !input.changes ||
       typeof input.changes !== 'object' || Array.isArray(input.changes)) throw fail('Invalid employee changes.');
   const changes = {};
   for (const [key,value] of Object.entries(input.changes)) {
-    if ((!fields.includes(key) && key!=='siteCode' && key!=='leavingDate' && key!=='workingHours') || typeof value!=='string' || value.length>1000 || value.includes('\0')) {
+    if ((!fields.includes(key) && !additionalEditableFields.includes(key) && key!=='siteCode') || typeof value!=='string' || value.length>1000 || value.includes('\0')) {
       throw fail('Invalid employee field or value.');
     }
     changes[key] = key==='employeeId' ? normalizeEmployeeId(value.trim()) : value.trim();
   }
-  if (!Object.keys(changes).length) throw fail('Make a change before saving.');
+  const sourceChanges={};
+  if (input.sourceChanges!==undefined) {
+    if (!input.sourceChanges||typeof input.sourceChanges!=='object'||Array.isArray(input.sourceChanges)||Object.keys(input.sourceChanges).length>300) throw fail('Invalid Employee Master source changes.');
+    for (const [key,value] of Object.entries(input.sourceChanges)) {
+      if (!/^[A-Z0-9]{1,200}$/.test(key)||typeof value!=='string'||value.length>6000||value.includes('\0')) throw fail('Invalid Employee Master source field or value.');
+      sourceChanges[key]=value.trim();
+    }
+  }
+  if (!Object.keys(changes).length&&!Object.keys(sourceChanges).length) throw fail('Make a change before saving.');
   if (changes.name==='') throw fail('Name is required.');
   if (changes.siteCode!==undefined && !Object.hasOwn(siteNames,changes.siteCode)) throw fail('Select a valid site.');
   if (changes.leavingDate && !isDate(changes.leavingDate)) throw fail('Leaving date must be a date.');
   // Working Hours of a register line (owner, 28 Nov 2026): one of Working Hour Master's hours, or blank.
   if (changes.workingHours!==undefined) { if (workingHoursProblem(changes.workingHours,allowed)) throw fail(workingHoursProblem(changes.workingHours,allowed)); changes.workingHours = normalizeWorkingHours(changes.workingHours,allowed); }
-  return changes;
+  // Camp / Non-Camp (owner, 2 Dec 2026): decides the Mess Master's food deduction in salary (mess-rule.mjs).
+  if (changes.accommodation!==undefined) {
+    const value=accommodationValue(changes.accommodation);
+    if (value===null) throw fail('Camp / Non-Camp must be Camp, Non-Camp or blank.');
+    changes.accommodation=value;
+  }
+  // Weekly Off (owner, 2 Dec 2026): any day of the week, or blank. The register marks it WO and a weekly off worked earns a C-off (comp-off.mjs).
+  if (changes.weeklyOff!==undefined) {
+    const value=weeklyOffValue(changes.weeklyOff);
+    if (value===null) throw fail('Weekly Off must be a day of the week (Sunday to Saturday) or blank.');
+    changes.weeklyOff=value;
+  }
+  // Mess Plan (owner, 2 Dec 2026): a plan of the Mess Master, for the mess-plan sites (Jayant, Dudhichua).
+  if (changes.messPlan!==undefined) {
+    const value=messPlanValue(changes.messPlan,messMaster);
+    if (value===null) throw fail('Mess Plan must be a plan of the Mess Master, or blank.');
+    changes.messPlan=value;
+  }
+  return {changes,sourceChanges};
 }
 
 function parseRow(row, index) {
@@ -128,7 +305,7 @@ function parseRow(row, index) {
 const numberSql = value => `(CASE WHEN regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g') ~ '^(CMPL|CMLL)?[0-9]{1,9}$'
   THEN ltrim(regexp_replace(regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g'),'^(CMPL|CMLL)',''),'0') ELSE '' END)`;
 const office = key => `e.data->'officeData'->>'${key}'`;
-const joinedData = `jsonb_build_object(
+const joinedData = (includeGross=false) => `jsonb_build_object(
   'employeeId',e.code,'name',e.name,
   'department',COALESCE(dep.name,${office('Department *')},${office('Department')},''),
   'designation',COALESCE(NULLIF(e.data->>'designationTitle',''),des.name,${office('Designation *')},''),
@@ -138,7 +315,14 @@ const joinedData = `jsonb_build_object(
   'email',COALESCE(NULLIF(${office('Candidate E-mail *')},''),e.data->>'email',''),
   'status',CASE WHEN e.status='INACTIVE' THEN 'LEFT' ELSE 'ACTIVE' END,
   'leavingDate',COALESCE(e.data->>'leavingDate',''),
+  'joiningDate',COALESCE(NULLIF(${office('Joining Date *')},''),e.data->>'joiningDate',''),
+  'salaryScheme',COALESCE(NULLIF(${office('Salary Structure /Scheme')},''),${office('Salary Type')},''),
+  'skill',COALESCE(${office('Skill Category')},''),
+  ${includeGross?`'monthlyGrossSalary',${office('Monthly Gross Salary')},`:''}
   'workingHours',COALESCE(${office('Working Hours *')},''),
+  'accommodation',COALESCE(${office('Accommodation Category')},''),
+  'messPlan',COALESCE(${office('Mess Plan')},''),
+  'officeData',COALESCE(e.data->'officeData','{}'::jsonb),
   'aFormNo',COALESCE(${office('A-Form No.')},''),'bankName',COALESCE(${office('Bank Name')},''),'ifscCode',COALESCE(${office('IFSC Code')},''),
   'accountNo',COALESCE(NULLIF(${office('New Account No')},''),${office('Bank Account No')},''),'branch',COALESCE(${office('Branch Name')},''))`;
 const joinedFrom = `FROM hr_records e
@@ -146,21 +330,28 @@ const joinedFrom = `FROM hr_records e
   LEFT JOIN hr_records dep ON dep.kind='departments' AND dep.id::text=e.data->>'departmentId'
   LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
   WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE')`;
-// At most a few joining employees need this check. Probe the maintained partial
-// index by normalized number instead of normalizing every imported line on every page.
-const notOnRegister = `NOT EXISTS (SELECT 1 FROM hr_employee_master_register
-  WHERE ${isEmployeeEntry} AND ${numberSql("data->>'employeeId'")}=${numberSql('e.code')}
-    AND ${numberSql('e.code')}<>'')`;
-export const registerLines = (withJoined,compact=false) => `WITH imported AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
-  SELECT id,site_id,site_name,site_code,name,${compact?"data-'sources'":"data"} AS data FROM hr_employee_master_register WHERE ${isEmployeeEntry}
+export const registerLines = (withJoined,compact=false) => `WITH live AS MATERIALIZED (
+  SELECT DISTINCT ON (s.id,${numberSql('e.code')}) e.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
+    COALESCE(s.code,'') AS site_code,e.name,${numberSql('e.code')} AS employee_number,${joinedData()} AS data
+  ${joinedFrom} AND ${numberSql('e.code')}<>''
+  ORDER BY s.id,${numberSql('e.code')},e.id
+), imported AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
+  SELECT r.id,r.site_id,r.site_name,r.site_code,COALESCE(NULLIF(j.data->>'name',''),r.name) AS name,
+    ${compact?"(r.data-'sources')":"r.data"} || COALESCE(j.data,'{}'::jsonb) AS data
+  FROM hr_employee_master_register r
+  LEFT JOIN live j ON j.site_id=r.site_id AND j.employee_number=${numberSql("r.data->>'employeeId'")}
+  WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
 ), lines AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
   SELECT id,site_id,site_name,site_code,name,data,'register' AS source FROM imported${withJoined?`
   UNION ALL
-  SELECT e.id,s.id,COALESCE(s.name,''),COALESCE(s.code,''),e.name,${joinedData},'joining' ${joinedFrom} AND ${notOnRegister}`:''})`;
+  SELECT j.id,j.site_id,j.site_name,j.site_code,j.name,j.data,'joining' FROM live j
+  WHERE NOT EXISTS (SELECT 1 FROM hr_employee_master_register r
+    WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
+      AND ${numberSql("r.data->>'employeeId'")}=j.employee_number)` :''})`;
 
-export function createEmployeeMasterRegister(pool) {
+export function createEmployeeMasterRegister(pool, {readPayrollClassification=payrollClassification}={}) {
   return {
-    async employeeMasterRegister(profile, params) {
+    async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
       const page = Math.max(1, Math.min(10000, parseInt(params.get('page') || '1', 10) || 1));
       const search = (params.get('search') || '').trim().slice(0, 150);
@@ -174,34 +365,70 @@ export function createEmployeeMasterRegister(pool) {
       const selectRows = `${lines} SELECT id, site_name, site_code, data, source FROM lines
         WHERE ${filter} ORDER BY lower(name),id`;
       const siteLabel = row => row.source==='joining' ? siteNames[row.site_code] || row.site_name : row.site_name;
+      // The Mess Master names the plans; read only when a line has one.
+      let messMaster = null;
       const formatRows = ({rows}) => rows.map(row=>{
-        const {sources:_,...data}=row.data||{};
-        return {id:row.id,...data,...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
+        const {sources:_,officeData:____,monthlyGrossSalary:__,fixedSalary:___,...data}=row.data||{};
+        return {id:row.id,...data,accommodation:accommodationLabel(data.accommodation),messPlan:messPlanLabel(data.messPlan,messMaster),...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
           ...(row.source==='joining'?{source:'joining'}:{})};
       });
       if (params.get('export') === '1') {
-        return {complete:true,rows:formatRows(await pool.query(selectRows,values))};
+        const listing=await pool.query(selectRows,values);
+        if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
+        return {
+          complete:true,
+          rows:formatRows(listing).map((row,index)=>({...row,...employeeSourceFields(listing.rows[index].data,listing.rows[index].joining_pay)})),
+          sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
+        };
       }
-      const [count, listing, sites] = await employeeRegisterPage(pool, {
-        lines,scope,site,search,page,pageSize,
+      const [count, listing, sites, labels] = await employeeRegisterPage(pool, {
+        lines,scope,site,search,page,pageSize,numberSql,
       });
       // One entry per site: the register's own name of a site first, then a site only joined employees are at.
       const siteList = new Map();
       for (const row of [...sites.rows].sort((a,b)=>String(b.source).localeCompare(String(a.source)))) {
         if (!siteList.has(row.site_code)) siteList.set(row.site_code,{code:row.site_code,label:siteLabel(row)});
       }
-      return {rows:formatRows(listing), total:Number(count.rows[0].total), page, pageSize,
+      if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
+      const rows = formatRows(listing).map((row,index)=>{
+        const {data,joining_pay}=listing.rows[index];
+        return {...row,...employeeSourceFields(data,joining_pay)};
+      });
+      if (grant) {
+        const missingBySite = new Map();
+        for (const row of rows) {
+          const number=employeeNumber(row.employeeId);
+          if (!row.site||!number||(row.salaryScheme&&row.skill)) continue;
+          if (!missingBySite.has(row.site)) missingBySite.set(row.site,[]);
+          missingBySite.get(row.site).push({row,number});
+        }
+        await Promise.all(Array.from(missingBySite,async ([site,entries])=>{
+          const payroll=await readPayrollClassification(grant,site,[...new Set(entries.map(entry=>entry.number))]);
+          for (const {row,number} of entries) {
+            const saved=payroll.get(number);
+            if (!saved) continue;
+            const actual=displaySalaryClassification(saved.scheme==='FIX'?'Non-HPC (Fixed Salary)':saved.scheme,saved.skill);
+            row.salaryScheme ||= actual.salaryScheme;
+            row.skill ||= actual.skill;
+          }
+        }));
+      }
+      for (const row of rows) if (salarySchemeCode(row.salaryScheme)!=='FIX') row.fixedSalary=null;
+      return {
+        rows,
+        sourceColumns:employeeSourceColumns(labels),
+        total:Number(count.rows[0].total), page, pageSize,
         sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null};
     },
     async employeeMasterRegisterDetails(profile, id, edit=false) {
       const scope = await access(pool, profile);
-      const projection = edit ? "name,version,site_code AS \"siteCode\",data-'sources' AS fields" : "name,data->'sources' AS sources, data-'sources' AS fields";
+      const projection = edit ? "name,version,site_code AS \"siteCode\",data AS edit_data" : "name,data->'sources' AS sources, data-'sources' AS fields";
       const result = await pool.query(`SELECT ${projection} FROM hr_employee_master_register
         WHERE id=$1 AND ($2::uuid[] IS NULL OR site_id=ANY($2)) AND ${isEmployeeEntry}`, [id,scope]);
       if (!result.rowCount) {
         // An employee who joined through HR Pulse is listed here from the joining record: the work details are shown,
         // and the record is edited where it is kept (Corporate / HO or OB / COAL › Update Existing Employee).
-        const joined = await pool.query(`SELECT e.name,${joinedData} AS fields ${joinedFrom} AND e.id=$1
+        const joined = await pool.query(`SELECT e.name,${joinedData()} AS fields ${joinedFrom} AND e.id=$1
           AND ($2::uuid[] IS NULL OR s.id=ANY($2))`, [id,scope]);
         if (!joined.rowCount) throw fail('Employee entry not found.', 404);
         if (edit) throw fail('This employee joined through HR Pulse. Edit the details under Corporate / HO or OB / COAL › Update Existing Employee.', 409);
@@ -211,8 +438,11 @@ export function createEmployeeMasterRegister(pool) {
       const entry = result.rows[0];
       if (edit) {
         const sites = (await availableSites(pool,scope)).map(({code})=>({code,label:siteNames[code]}));
+        const {sources:_,sourceOverrides:__,...fields}=entry.edit_data??{};
+        const sourceColumns=employeeSourceColumns(sourceLabels([{data:entry.edit_data}]));
+        const {sourceValues}=employeeSourceFields(entry.edit_data);
         // Removing a line is for a login with every HR site (head office), like the Excel import.
-        return {...entry,sites,canRemove:scope===null};
+        return {name:entry.name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,sites,canRemove:scope===null};
       }
       return {name:entry.name,fields:entry.fields,sources:entry.sources.map(source=>({
         ...source,
@@ -223,15 +453,17 @@ export function createEmployeeMasterRegister(pool) {
     },
     async updateEmployeeMasterRegister(profile, id, input) {
       const scope = await access(pool, profile);
-      const {siteCode,...changes} = parseChanges(input, await loadWorkingHours(pool));
+      const parsed=parseChanges(input, await loadWorkingHours(pool), input?.changes?.messPlan ? await loadMessMaster(pool) : null),{siteCode,...changes}=parsed.changes,sourceChanges=parsed.sourceChanges;
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
-        const result = await db.query(`SELECT version,site_id,site_code,site_name,name,data->>'employeeId' AS employee_id FROM hr_employee_master_register
+        const result = await db.query(`SELECT version,site_id,site_code,site_name,name,data,data->>'employeeId' AS employee_id FROM hr_employee_master_register
           WHERE id=$1 AND ($2::uuid[] IS NULL OR site_id=ANY($2)) AND ${isEmployeeEntry} FOR UPDATE`, [id,scope]);
         const entry = result.rows[0];
         if (!entry) throw fail('Employee entry not found.',404);
         if (entry.version!==input.version) throw fail('This entry changed while you were editing. Close and reopen it before saving.',409);
+        const allowedSourceKeys=new Set(employeeSourceColumns(sourceLabels([{data:entry.data}])).map(column=>column.key));
+        if (Object.keys(sourceChanges).some(key=>!allowedSourceKeys.has(key))) throw fail('One or more Employee Master columns changed. Close and reopen Edit before saving.',409);
         // One number on one line (employee-number.mjs). Only a changed ID is checked, so a line that already shares its
         // number can still be opened and corrected.
         if (changes.employeeId!==undefined && changes.employeeId!==(entry.employee_id||'')) {
@@ -243,16 +475,18 @@ export function createEmployeeMasterRegister(pool) {
           if (other) throw fail(changes.employeeId+' is already held by '+holderLine(other)+'. One number can be on one line only.',409);
         }
         const moving = siteCode!==undefined && siteCode!==entry.site_code;
-        if (!moving && !Object.keys(changes).length) throw fail('Make a change before saving.');
+        if (!moving && !Object.keys(changes).length&&!Object.keys(sourceChanges).length) throw fail('Make a change before saving.');
         const destination = moving ? (await availableSites(db,scope)).find(site=>site.code===siteCode) : undefined;
         if (moving && !destination) throw fail('The selected site is outside your access or is inactive.',403);
         const site = destination ? {id:destination.id,code:destination.code,name:siteNames[destination.code]} :
           {id:entry.site_id,code:entry.site_code,name:entry.site_name};
+        const patch={...changes};
+        if(Object.keys(sourceChanges).length)patch.sourceOverrides={...(entry.data?.sourceOverrides??{}),...sourceChanges};
         await db.query(`UPDATE hr_employee_master_register
           SET data=data || $2::jsonb, name=COALESCE($2::jsonb->>'name',name),
             site_id=$3,site_code=$4,site_name=$5,version=version+1 WHERE id=$1`,
-          [id,JSON.stringify(changes),site.id,site.code,site.name]);
-        const editedFields = Object.keys(changes);
+          [id,JSON.stringify(patch),site.id,site.code,site.name]);
+        const editedFields = [...Object.keys(changes),...Object.keys(sourceChanges).map(key=>'source:'+key)];
         if (moving) editedFields.push('siteCode');
         await db.query("INSERT INTO hr_audit (actor,action,kind,record_id,detail) VALUES ($1,'UPDATE',$2,$3,$4)",
           [profile.actor,kind,id,{fields:editedFields}]);

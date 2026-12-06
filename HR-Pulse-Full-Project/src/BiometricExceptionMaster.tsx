@@ -1,6 +1,7 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {Fingerprint,Plus,RefreshCw,Search} from 'lucide-react';
 import {api} from './api';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './shift-master.css';
 
 /* Biometric Exception Master (owner, 28 Nov 2026): employees taken from Employee Master by Employee ID who are exempt
@@ -10,12 +11,18 @@ type Entry={id:string;employeeId:string;name:string;site:string;department:strin
 type Person={employeeId:string;name:string;site:string;department:string;designation:string;status:string;onList:boolean;driver:boolean};
 const dmy=(value:string)=>/^\d{4}-\d{2}-\d{2}/.test(value||'')?`${value.slice(8,10)}-${value.slice(5,7)}-${value.slice(0,4)}`:'';
 const when=(value:string|null)=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+/* One-click heading sorting (owner, 30 Nov 2026, sorting audit). Sr. No. and Actions stay plain; Sr. No. counts in the order shown. */
+const SORT_COLUMNS:Record<string,keyof Entry>={'Employee ID':'employeeId',Name:'name','Site / office':'site',Designation:'designation','Exempt from':'fromDate','Exempt up to':'toDate',Reason:'reason','Added by':'addedBy'};
+const entrySortValue=(entry:Entry,key:string)=>key==='toDate'?(entry.removedAt||entry.toDate?entry.toDate:'On the list'):entry[key as keyof Entry];
+/* From date and To date (owner, 3 Dec 2026): an entry may end by itself on its To date; blank = until removed. */
+const upTo=(entry:Entry,today:string)=>entry.removedAt?(entry.toDate&&entry.toDate<entry.fromDate?'No day (taken back)':dmy(entry.toDate)):entry.toDate?`${dmy(entry.toDate)}${today&&entry.toDate<today?' (ended)':''}`:'On the list';
+const inForce=(entry:Entry,today:string)=>!entry.removedAt&&(!entry.toDate||!today||entry.toDate>=today);
 
 export default function BiometricExceptionMaster({grant}:{grant:string}){
  const[entries,setEntries]=useState<Entry[]>([]),[today,setToday]=useState(''),[showRemoved,setShowRemoved]=useState(false);
  const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const[find,setFind]=useState(''),[people,setPeople]=useState<Person[]|null>(null),[picked,setPicked]=useState<Person|null>(null);
- const[fromDate,setFromDate]=useState(''),[reason,setReason]=useState('');
+ const[fromDate,setFromDate]=useState(''),[toDate,setToDate]=useState(''),[reason,setReason]=useState('');
  const[removing,setRemoving]=useState<Entry|null>(null),[removeReason,setRemoveReason]=useState('');
  async function load(removed=showRemoved){
   setLoading(true);setError('');
@@ -36,9 +43,10 @@ export default function BiometricExceptionMaster({grant}:{grant:string}){
   if(!picked||busy)return;
   setBusy(true);setError('');setMessage('');
   try{
-   const result=await api<{name:string;employeeId:string;fromDate:string}>(grant,'biometric-exceptions','POST',{employeeId:picked.employeeId,fromDate,reason});
-   setMessage(`${result.name} (${result.employeeId}) is exempt from biometric punching from ${dmy(result.fromDate)}. Attendance will be marked present by the system.`);
-   setPicked(null);setPeople(null);setFind('');setReason('');
+   const result=await api<{name:string;employeeId:string;fromDate:string;toDate?:string}>(grant,'biometric-exceptions','POST',{employeeId:picked.employeeId,fromDate,toDate,reason});
+   const until=result.toDate?` to ${dmy(result.toDate)}`:'';
+   setMessage(`${result.name} (${result.employeeId}) is exempt from biometric punching from ${dmy(result.fromDate)}${until}. Attendance will be marked present by the system${result.toDate?'; after that day biometric punching applies again':''}.`);
+   setPicked(null);setPeople(null);setFind('');setReason('');setToDate('');
    await load();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
@@ -52,7 +60,8 @@ export default function BiometricExceptionMaster({grant}:{grant:string}){
    await load();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
- const active=entries.filter(entry=>!entry.removedAt).length;
+ const active=entries.filter(entry=>inForce(entry,today)).length;
+ const{sorted,sort,onSort}=useTableSort(entries,entrySortValue);
  return <section className="shift-master" aria-labelledby="biometric-exception-title">
   <div className="shift-title"><span className="shift-icon"><Fingerprint/></span><div><small>MASTER CONFIGURATION</small><h1 id="biometric-exception-title">Biometric Exception Master</h1>
    <p>Employees on this list do not have to punch. The system marks them present on every working day; holidays, approved leave and OD still show. Everyone else follows the biometric process.</p></div></div>
@@ -63,10 +72,12 @@ export default function BiometricExceptionMaster({grant}:{grant:string}){
   <div className="shift-grid">
    <section className="shift-card"><h2>Exception list</h2>
     <div className="table-scroll" role="region" aria-label="Biometric exception list" tabIndex={0}><table>
-     <thead><tr>{['Sr. No.','Employee ID','Name','Site / office','Designation','Exempt from','Exempt up to','Reason','Added by','Actions'].map(heading=><th key={heading} scope="col">{heading}</th>)}</tr></thead>
-     <tbody>{entries.map((entry,index)=><tr key={entry.id}>
+     <thead><tr>{['Sr. No.','Employee ID','Name','Site / office','Designation','Exempt from','Exempt up to','Reason','Added by','Actions'].map(heading=>SORT_COLUMNS[heading]
+      ?<SortableHeader key={heading} scope="col" label={heading} sortKey={SORT_COLUMNS[heading]} sort={sort} onSort={onSort}/>
+      :<th key={heading} scope="col">{heading}</th>)}</tr></thead>
+     <tbody>{sorted.map((entry,index)=><tr key={entry.id}>
       <td>{index+1}</td><td>{entry.employeeId}</td><td>{entry.name}</td><td>{entry.site}</td><td>{entry.designation}</td>
-      <td>{dmy(entry.fromDate)}</td><td>{entry.removedAt?dmy(entry.toDate):'On the list'}</td>
+      <td>{dmy(entry.fromDate)}</td><td>{upTo(entry,today)}</td>
       <td>{entry.reason}{entry.removedAt&&<><br/><small>Removed: {entry.removeReason}</small></>}</td>
       <td>{entry.addedBy}<br/><small>{when(entry.addedAt)}</small>{entry.removedAt&&<><br/><small>Removed by {entry.removedBy}, {when(entry.removedAt)}</small></>}</td>
       <td>{entry.removedAt?'Removed':<button type="button" className="shift-remove" disabled={busy} aria-label={`Remove ${entry.name} from the exception list`} onClick={()=>{setRemoving(entry);setRemoveReason('');setMessage('');setError('');}}>Remove</button>}</td>
@@ -93,11 +104,13 @@ export default function BiometricExceptionMaster({grant}:{grant:string}){
     {picked&&<form onSubmit={add} aria-label="Add to the exception list"><fieldset disabled={busy}>
      <p className="shift-help"><strong>{picked.employeeId}</strong> {picked.name}<br/>{picked.site} · {picked.department||'—'} · {picked.designation||'—'}</p>
      <div className="shift-fields">
-      <label>Exempt from<input type="date" required value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label>
+      <label>From date<input type="date" required value={fromDate} onChange={event=>{setFromDate(event.target.value);if(toDate&&event.target.value>toDate)setToDate('');}}/></label>
+      <label>To date<input type="date" value={toDate} min={fromDate||undefined} onChange={event=>setToDate(event.target.value)}/></label>
       <label>Reason<input required minLength={5} maxLength={500} value={reason} placeholder="Why this employee does not punch" onChange={event=>setReason(event.target.value)}/></label>
      </div>
-     <button className="primary shift-add" disabled={busy||reason.trim().length<5||!fromDate}><Plus/> Add to exception list</button>
+     <button className="primary shift-add" disabled={busy||reason.trim().length<5||!fromDate||Boolean(toDate&&toDate<fromDate)}><Plus/> Add to exception list</button>
      <button type="button" className="shift-remove shift-other" disabled={busy} onClick={()=>setPicked(null)}>Choose another</button>
+     <p className="shift-help">Leave To date blank to keep the employee on the list until removed. After the To date the biometric process applies again by itself.</p>
     </fieldset></form>}
     <p className="shift-help">A driver is not taken: a driver's attendance comes from the trip card and logbook. A biometric day that was already saved keeps its saved sheet until it is saved again.</p>
    </section>

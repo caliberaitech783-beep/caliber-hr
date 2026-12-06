@@ -7,18 +7,18 @@ afterEach(()=>{
   vi.unstubAllGlobals();
 });
 
-it('saves changes for the selected employee and refreshes the register',async()=>{
+it('shows every displayed source column in Edit, saves overrides, and refreshes the register',async()=>{
   let name = 'Before edit';
   const fetchMock = vi.fn(async(url:string,options?:RequestInit)=>{
     if (options?.method==='PATCH') {
       const input = JSON.parse(String(options.body));
       expect(url).toMatch(/\/employee-master-register\/employee-1$/);
-      expect(input).toEqual({version:4,changes:{name:'After edit'}});
+      expect(input).toEqual({version:4,changes:{aFormNo:'AF-009',name:'After edit'},sourceChanges:{NOMINEENAME:'New Nominee'}});
       name = input.changes.name;
       return Response.json({saved:true});
     }
     const sites = [{code:'WCL-SASTI',label:'Sasti OB'}];
-    if (url.endsWith('?edit=1')) return Response.json({name,version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001'}});
+    if (url.endsWith('?edit=1')) return Response.json({name,version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001',aFormNo:'AF-001',bankName:'SBI'},sourceColumns:[{key:'NOMINEENAME',label:'Nominee Name'}],sourceValues:{NOMINEENAME:'Old Nominee'}});
     return Response.json({rows:[{id:'employee-1',name,employeeId:'CMLL001',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
   });
   vi.stubGlobal('fetch',fetchMock);
@@ -27,7 +27,14 @@ it('saves changes for the selected employee and refreshes the register',async()=
   const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
   const input = await within(dialog).findByLabelText('Name');
   expect(input).toHaveValue('Before edit');
+  const aFormNo=within(dialog).getByLabelText('A-Form No');
+  expect(aFormNo).toHaveValue('AF-001');
+  expect(within(dialog).getByLabelText('Bank Name')).toHaveValue('SBI');
+  const nominee=within(dialog).getByLabelText('Nominee Name');
+  expect(nominee).toHaveValue('Old Nominee');
+  fireEvent.change(aFormNo,{target:{value:'AF-009'}});
   fireEvent.change(input,{target:{value:'After edit'}});
+  fireEvent.change(nominee,{target:{value:'New Nominee'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
   expect(await screen.findByText('Employee details saved.')).toBeVisible();
   expect(await screen.findByRole('button',{name:'Edit details for After edit'})).toBeVisible();
@@ -87,60 +94,105 @@ it('saves the leaving date, and shows no Remove to a login that may not remove',
   expect(sent).toEqual([{version:4,changes:{leavingDate:'2026-11-20'}}]);
 });
 
-it('prints all matching Employee Master rows without the Bank Details-only columns',async()=>{
-  const first = {id:'1',employeeId:'CMLL001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'};
-  const last = {id:'51',employeeId:'CMLL051',name:'Later & employee',site:'Sasti OB',bankName:'BOI',ifscCode:'BKID0000001',accountNo:'00456',branch:'Nagpur'};
+it('shows populated Employee Master fields and exports every source column for the full filtered report',async()=>{
+  const first = {id:'1',employeeId:'CMLL001',aFormNo:'AF-001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti',sourceValues:{PAYMENTMODE:'BANK',NOMINEENAME:'Parent One'}};
+  const last = {id:'51',employeeId:'CMLL051',aFormNo:'AF-051',name:'Later & employee',site:'Sasti OB',bankName:'BOI',ifscCode:'BKID0000001',accountNo:'00456',branch:'Nagpur'};
   const fetchMock = vi.fn(async(url:string)=>{
     const params = new URL(url).searchParams;
-    return Response.json(params.has('export') ? {complete:true,rows:[first,last]} : {
-      rows:[first],total:51,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
+    return Response.json(params.has('export') ? {complete:true,rows:[first,last],sourceColumns:[{key:'PAYMENTMODE',label:'Payment Mode'},{key:'NOMINEENAME',label:'Nominee Name'}]} : {
+      rows:[{...first,salaryScheme:'HPC',skill:'Skilled',monthlyGrossSalary:27850,fixedSalary:null,sourceValues:{PAYMENTMODE:'BANK'}},{...last,salaryScheme:'NON',monthlyGrossSalary:31200,fixedSalary:32000}],
+      sourceColumns:[{key:'PAYMENTMODE',label:'Payment Mode'}],
+      total:51,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
     });
   });
   vi.stubGlobal('fetch',fetchMock);
-  const print = vi.fn();
-  const documentWrite = vi.fn();
-  const mockPopup = {
-    opener:window,closed:false,focus:vi.fn(),print,close:vi.fn(),
-    document:{title:'',body:{textContent:''},open:vi.fn(),write:documentWrite,close:vi.fn()},
-  };
-  const open = vi.spyOn(window,'open').mockReturnValue(mockPopup as unknown as Window);
+  const files: Blob[] = [];
+  vi.spyOn(URL,'createObjectURL').mockImplementation(blob=>{files.push(blob as Blob);return 'blob:pdf';});
+  vi.spyOn(URL,'revokeObjectURL').mockImplementation(()=>undefined);
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByText('First employee');
-  for(const heading of ['BANK NAME','IFSC CODE','ACCOUNT NO','BRANCH'])expect(screen.queryByRole('columnheader',{name:heading})).toBeNull();
+  const sections=within(screen.getByLabelText('Employee Master detail sections'));
+  expect(sections.getAllByRole('button')).toHaveLength(8);
+  expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
+  expect(screen.getByText('AF-001')).toBeVisible();
+  expect(screen.queryByRole('columnheader',{name:'NOMINEE NAME'})).toBeNull();
+  fireEvent.click(sections.getByRole('button',{name:/Salary Details/}));
+  expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toBeVisible();
+  expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
+  for(const heading of ['SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY']) {
+    expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
+  }
+  for(const value of ['HPC','Skilled','27850','31200','32000']) {
+    expect(screen.getByRole('cell',{name:value})).toBeVisible();
+  }
+  fireEvent.click(sections.getByRole('button',{name:/Bank Details/}));
+  expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toBeVisible();
+  expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
+  for(const heading of ['BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE'])expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
+  for(const value of ['SBI','SBIN0001234','00123','BANK'])expect(screen.getByRole('cell',{name:value})).toBeVisible();
+  for(const section of sections.getAllByRole('button').slice(4)){
+    fireEvent.click(section);
+    expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toBeVisible();
+    expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
+  }
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
   fireEvent.click(screen.getByRole('button',{name:'Search'}));
-  const download = screen.getByRole('button',{name:'Export'});
+  // Pulse's Print/Export menu (owner, 1 Dec 2026), over every line of the site and search; it prints the open section
+  // (owner, 3 Dec 2026), and "Download all sections (Excel)" keeps every column.
+  fireEvent.click(sections.getByRole('button',{name:/Joining & Personal Details/}));
+  const download = screen.getByRole('button',{name:'Print/Export'});
   await waitFor(()=>expect(download).toBeEnabled());
-  expect(screen.queryByRole('group',{name:'Download format'})).toBeNull();
+  expect(screen.getByRole('button',{name:'Actions'})).toBeEnabled();
   fireEvent.click(download);
-  const formats = screen.getByRole('group',{name:'Download format'});
-  expect(within(formats).getAllByRole('button').map(button=>button.textContent)).toEqual(['Excel','PDF']);
-  fireEvent.keyDown(within(formats).getByRole('button',{name:'PDF'}),{key:'Escape'});
+  const formats = screen.getByRole('menu',{name:'Employee Master – Joining & Personal Details export options'});
+  expect(within(formats).getAllByRole('menuitem').map(button=>button.textContent)).toEqual(['Download as PDF','Download as Excel','Download all sections (Excel)','Smart Print']);
+  fireEvent.keyDown(document,{key:'Escape'});
   expect(download).toHaveFocus();
   expect(download).toHaveAttribute('aria-expanded','false');
   fireEvent.click(download);
-  fireEvent.click(screen.getByRole('button',{name:'PDF'}));
-  expect(open).toHaveBeenCalledOnce();
-  await waitFor(()=>expect(print).toHaveBeenCalledOnce());
-  const url = fetchMock.mock.calls.at(-1)?.[0] ?? '';
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as PDF'}));
+  await waitFor(()=>expect(files).toHaveLength(1));
+  const url = fetchMock.mock.calls.map(call=>String(call[0])).find(value=>new URL(value).searchParams.has('export')) ?? '';
   expect(new URL(url).searchParams.toString()).toBe('site=WCL-SASTI&search=employee&export=1');
-  expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('Later &amp; employee'));
-  expect(documentWrite).toHaveBeenCalledWith(expect.stringContaining('CMLL051'));
-  expect(documentWrite).not.toHaveBeenCalledWith(expect.stringContaining('BKID0000001'));
-  expect(documentWrite).not.toHaveBeenCalledWith(expect.stringContaining('00456'));
-  expect(mockPopup.opener).toBeNull();
-});
+  const pdf = new TextDecoder('latin1').decode(await files[0].arrayBuffer());
+  expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+  expect(pdf).toContain('Later & employee');
+  expect(pdf).toContain('CMLL051');
+  expect(pdf).toContain('AF-051');
+  expect(pdf).not.toContain('BKID0000001');
+  expect(pdf).not.toContain('(00456)');
+  const ExcelJS=(await import('exceljs')).default;
+  // Salary Details downloads its own columns only.
+  fireEvent.click(sections.getByRole('button',{name:/Salary Details/}));
+  fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as Excel'}));
+  await waitFor(()=>expect(files).toHaveLength(2),{timeout:5000});
+  const salaryBook=new ExcelJS.Workbook();
+  await salaryBook.xlsx.load(await files[1].arrayBuffer());
+  const salarySheet=salaryBook.getWorksheet('Salary Details')!;
+  expect((salarySheet.getRow(1).values as unknown[]).filter(Boolean)).toEqual(['Serial No','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY']);
+  fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download all sections (Excel)'}));
+  await waitFor(()=>expect(files).toHaveLength(3),{timeout:5000});
+  const book=new ExcelJS.Workbook();
+  await book.xlsx.load(await files[2].arrayBuffer());
+  const sheet=book.getWorksheet('Employee Master Report')!;
+  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','NOMINEE NAME']));
+  const headers=(sheet.getRow(1).values as unknown[]).map(String);
+  expect(sheet.getRow(2).getCell(headers.indexOf('NOMINEE NAME')).value).toBe('Parent One');
+},15000);
 
-it('routes Excel rows using their own sites while another site is selected and rejects unmatched sites before saving',async()=>{
+it('imports with filter: shows the file first, lists lines it cannot place, and sends only the lines shown and ticked',async()=>{
   const {utils,write}=await import('xlsx');
   const sites=[{code:'WCL-GAURI',label:'Gauri Pauni OB 2nd'},{code:'NCL-JAYANT',label:'Jayant OB'}];
   const existing={id:'old',name:'Existing',employeeId:'0001',site:'Jayant OB'};
   const posts: {rows:{siteCode:string;employeeId:string}[]}[]=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
     if(options?.method==='POST'){
-      posts.push(JSON.parse(String(options.body)));
-      return Response.json({inserted:2,alreadyImported:0});
+      const body=JSON.parse(String(options.body));
+      posts.push(body);
+      return Response.json({inserted:body.rows.length,alreadyImported:0});
     }
     if(new URL(url).searchParams.has('export'))return Response.json({complete:true,rows:[existing]});
     return Response.json({rows:[existing],total:1,pageSize:50,sites,canImport:true});
@@ -149,22 +201,43 @@ it('routes Excel rows using their own sites while another site is selected and r
   await screen.findByText('Existing');
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'NCL-JAYANT'}});
   const picker=screen.getByLabelText('Import HR employee data');
-  async function upload(lastSite:string){
-    await waitFor(()=>expect(picker).toBeEnabled());
-    const book=utils.book_new();
-    utils.book_append_sheet(book,utils.aoa_to_sheet([
-      ['Employee ID','Name','Site / Office'],['0001','Existing','Jayant OB'],
-      ['0002','Employee Two','Gauri Pouni'],['0003','Employee Three',lastSite],
-    ]),'Employees');
-    const file=Object.assign(new File([],'employees.xlsx'),{arrayBuffer:async()=>write(book,{type:'array',bookType:'xlsx'})});
-    fireEvent.change(picker,{target:{files:[file]}});
-  }
-  await upload('Unlisted site');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Employees row 4');
+  await waitFor(()=>expect(picker).toBeEnabled());
+  const book=utils.book_new();
+  utils.book_append_sheet(book,utils.aoa_to_sheet([
+    ['Employee ID','Name','Site / Office','Department'],['0001','Existing','Jayant OB','Mining'],
+    ['0002','Employee Two','Gauri Pouni','Mining'],['0003','Employee Three','NCL-JAYANT','Workshop'],
+    ['0004','Employee Four','Unlisted site','Mining'],
+  ]),'Employees');
+  const file=Object.assign(new File([],'employees.xlsx'),{arrayBuffer:async()=>write(book,{type:'array',bookType:'xlsx'})});
+  fireEvent.change(picker,{target:{files:[file]}});
+
+  // Nothing is saved before HR looks at the lines.
+  const dialog=await screen.findByRole('dialog',{name:'Import with filter: Employee Master'});
   expect(posts).toHaveLength(0);
-  await upload('NCL-JAYANT');
-  expect(await screen.findByText('2 entries added. 1 already imported.')).toBeVisible();
-  expect(posts[0].rows.map(({siteCode,employeeId})=>[siteCode,employeeId])).toEqual([['WCL-GAURI','0002'],['NCL-JAYANT','0003']]);
+  expect(within(dialog).getByText('1 line is already in Employee Master and left out.')).toBeVisible();
+  expect(within(dialog).getByText('1 line cannot be imported and is left out')).toBeInTheDocument();
+  expect(within(dialog).getByText('Employees row 5')).toBeInTheDocument();
+  expect(within(dialog).getByRole('cell',{name:'Gauri Pauni OB 2nd'})).toBeVisible();
+  expect(within(dialog).getByRole('button',{name:'Import 2 lines'})).toBeEnabled();
+
+  // Filter: Site / Office is one of Gauri Pauni OB 2nd.
+  fireEvent.click(within(dialog).getByRole('button',{name:'Add filter'}));
+  fireEvent.change(within(dialog).getByRole('combobox',{name:'Column'}),{target:{value:'site'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Choose values…'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:/Gauri Pauni OB 2nd/}));
+  fireEvent.click(screen.getByRole('button',{name:'Done'}));
+  expect(within(dialog).queryByRole('cell',{name:'Employee Three'})).toBeNull();
+  // Unticking and ticking a line again.
+  const line=within(dialog).getByRole('checkbox',{name:'Import 0002 Employee Two'});
+  fireEvent.click(line);
+  expect(within(dialog).getByRole('button',{name:'Import 0 lines'})).toBeDisabled();
+  fireEvent.click(line);
+  fireEvent.click(within(dialog).getByRole('button',{name:'Import 1 line'}));
+
+  expect(await screen.findByText('1 entries added. 1 already imported. 1 left out by the filters. 1 could not be read.')).toBeVisible();
+  expect(screen.queryByRole('dialog',{name:'Import with filter: Employee Master'})).toBeNull();
+  expect(posts).toHaveLength(1);
+  expect(posts[0].rows.map(({siteCode,employeeId})=>[siteCode,employeeId])).toEqual([['WCL-GAURI','0002']]);
 });
 
 it('shows site in Bank Details, imports its Excel form, and lets an all-sites admin delete every employee',async()=>{
@@ -183,6 +256,9 @@ it('shows site in Bank Details, imports its Excel form, and lets an all-sites ad
   ]),'Bank Details');
   const file=Object.assign(new File([],'bank-details.xlsx'),{arrayBuffer:async()=>write(book,{type:'array',bookType:'xlsx'})});
   fireEvent.change(screen.getByLabelText('Import Bank Details Excel'),{target:{files:[file]}});
+  const preview=await screen.findByRole('dialog',{name:'Import with filter: Bank Details'});
+  expect(posts).toHaveLength(0);
+  fireEvent.click(within(preview).getByRole('button',{name:'Import 1 line'}));
   expect(await screen.findByText('1 employee bank detail updated.')).toBeVisible();
   expect(posts).toEqual([{rows:[{employeeId:'CMLL123',aFormNo:'AF-009',name:'Test Employee',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Nagpur'}]}]);
   vi.spyOn(window,'prompt').mockReturnValue('DELETE ALL');
@@ -205,4 +281,67 @@ it('lists an employee who joined through HR Pulse: View opens, Edit is where the
   expect(screen.getByText('Joining form')).toHaveAttribute('title',expect.stringContaining('Update Existing Employee'));
   fireEvent.click(screen.getByRole('button',{name:'View details for New Joiner'}));
   expect(await screen.findByText(/Joined through HR Pulse\. The full record is under Corporate \/ HO or OB \/ COAL › Update Existing Employee\./)).toBeInTheDocument();
+});
+
+// Owner, 2 Dec 2026: "add camp/non-camp column in employee master", so the Mess Master reaches the salary of a person
+// with no joining record.
+it('shows Camp / Non-Camp as a column and edits it from a choice',async()=>{
+  let saved:unknown;
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (options?.method==='PATCH') { saved = JSON.parse(String(options.body)); return Response.json({saved:true}); }
+    const sites = [{code:'WCL-MAJRI',label:'Majri OB'}];
+    if (url.endsWith('?edit=1')) return Response.json({name:'Ram Kumar',version:2,siteCode:'WCL-MAJRI',sites,fields:{employeeId:'CMPL8812',accommodation:'NonCamp'},sourceColumns:[],sourceValues:{}});
+    return Response.json({rows:[{id:'employee-1',name:'Ram Kumar',employeeId:'CMPL8812',site:'Majri OB',accommodation:'Non-Camp'}],total:1,pageSize:50,sites,canImport:false});
+  }));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Ram Kumar'}));
+  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
+  const camp = await within(dialog).findByLabelText('Camp / Non-Camp (mess deduction)');
+  expect(camp).toHaveValue('NonCamp');
+  // Owner, 4 Dec 2026: Majri is not a mess-plan site; its ₹102.5 is the Non-Camp HPC rule.
+  expect(within(dialog).queryByLabelText(/Mess Plan/)).toBeNull();
+  const hint = within(dialog).getByRole('status',{name:'Mess deduction'});
+  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:'HPC'}});
+  expect(hint).toHaveTextContent('Mess deduction: ₹102.5 per day (Majri OB · NonCamp · HPC)');
+  fireEvent.change(camp,{target:{value:''}});
+  expect(hint).toHaveTextContent('Choose Camp / Non-Camp: at Majri OB (HPC) Camp ₹205 per day, Non-Camp ₹102.5 per day.');
+  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:''}});
+  fireEvent.change(camp,{target:{value:'Camp'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
+  expect(await screen.findByText('Employee details saved.')).toBeVisible();
+  expect(saved).toMatchObject({version:2,changes:{accommodation:'Camp'}});
+  const sections = within(screen.getByLabelText('Employee Master detail sections'));
+  fireEvent.click(sections.getByRole('button',{name:/Salary Details/}));
+  expect(await screen.findByRole('columnheader',{name:'CAMP / NON-CAMP'})).toBeVisible();
+  expect(screen.getByText('Non-Camp')).toBeVisible();
+});
+
+// Owner, 2 Dec 2026: "add mess plan column in employee master" (Jayant, Dudhichua).
+it('shows Mess Plan as a column and edits it from the Mess Master plans',async()=>{
+  let saved:unknown;
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (options?.method==='PATCH') { saved = JSON.parse(String(options.body)); return Response.json({saved:true}); }
+    const sites = [{code:'NCL-JAYANT',label:'Jayant OB'}];
+    if (url.endsWith('?edit=1')) return Response.json({name:'Shyam Lal',version:5,siteCode:'NCL-JAYANT',sites,fields:{employeeId:'CMPL9001',messPlan:'D113'},sourceColumns:[],sourceValues:{}});
+    return Response.json({rows:[{id:'employee-1',name:'Shyam Lal',employeeId:'CMPL9001',site:'Jayant OB',messPlan:'D113 · ₹113 per day'}],total:1,pageSize:50,sites,canImport:false});
+  }));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Shyam Lal'}));
+  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
+  const plan = await within(dialog).findByLabelText('Mess Plan');
+  expect(plan).toHaveValue('D113');
+  // Jayant is a mess-plan site: no Camp / Non-Camp box while it is blank.
+  expect(within(dialog).queryByLabelText(/Camp \/ Non-Camp/)).toBeNull();
+  expect(within(dialog).getByRole('status',{name:'Mess deduction'})).toHaveTextContent('Set Salary Scheme to HPC or NON-HPC');
+  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:'HPC'}});
+  expect(within(dialog).getByRole('status',{name:'Mess deduction'})).toHaveTextContent('Mess deduction: ₹113 per day (Jayant OB East · mess plan D113)');
+  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:''}});
+  expect(within(plan).getByRole('option',{name:'M500 · ₹500 per month (fixed)'})).toBeInTheDocument();
+  fireEvent.change(plan,{target:{value:'M500'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
+  expect(await screen.findByText('Employee details saved.')).toBeVisible();
+  expect(saved).toMatchObject({version:5,changes:{messPlan:'M500'}});
+  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Salary Details/}));
+  expect(await screen.findByRole('columnheader',{name:'MESS PLAN'})).toBeVisible();
+  expect(screen.getByText('D113 · ₹113 per day')).toBeVisible();
 });

@@ -2,9 +2,14 @@
 .rectification .rect-upload{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:220px;min-height:38px;border:1px dashed #127c78;border-radius:8px;background:#eef4f3;color:#127c78;font-weight:700;cursor:pointer}
 .rectification .rect-upload:disabled{opacity:.55;cursor:not-allowed}
 .rectification .rect-upload svg,.rectification .rect-lock svg,.rect-locked svg{width:15px;height:15px}
+/* Wrong-file recovery: keep the uploaded-file summary and its delete action together. */
+.rect-manual-file{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.rect-manual-file .roster-saved{flex:1;margin:0}
+.rect-delete-manual{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;font-weight:700;white-space:nowrap}
+.rect-delete-manual svg{width:15px;height:15px}.rect-delete-manual:disabled{opacity:.55;cursor:not-allowed}
 .rect-table .rect-centre{text-align:center}
 .rect-table td:nth-child(-n+1),.rect-table td:nth-child(4){white-space:nowrap}
-.rect-table tr.rect-row-missing td{background:#fdf3e0}
+.rect-table tr.rect-row-editable td{background:#fdf3e0}
 .rect-table tr.rect-row-none td{background:#f9e3e5}
 .rect-table tr.rect-row-corrected td{background:#eaf5f4}
 .rect-table tr.rect-row-mismatch td{background:#faf7fd}
@@ -22,6 +27,10 @@
 .rect-card-red{border-color:#c9485b}.rect-card-red h4{color:#c0394f}
 .rect-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .rect-foot p{margin:0}
+.rect-actions{display:inline-flex;align-items:center;gap:10px}
+.rectification .rect-save-all{display:inline-flex;align-items:center;gap:8px;padding:10px 22px;border:1px solid #127c78;border-radius:8px;background:#fff;color:#127c78;font-weight:700;cursor:pointer}
+.rectification .rect-save-all:disabled{opacity:.5;cursor:not-allowed}.rectification .rect-save-all svg{width:15px;height:15px}
+.rect-import-preview{margin:10px 0}.rect-import-preview ul{margin:8px 0;padding-left:22px}.rect-import-preview li{margin:3px 0}
 .rectification .rect-lock{display:inline-flex;align-items:center;gap:8px;padding:11px 26px;border:0;border-radius:8px;background:#127c78;color:#fff;font-weight:700;cursor:pointer}
 .rectification .rect-lock:disabled{opacity:.5;cursor:not-allowed}
 .rect-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
@@ -55,3 +64,17 @@
 .rect-otp-enter p{flex:1 1 100%;display:flex;gap:8px;align-items:flex-start;margin:0;font-size:13px}
 .rect-otp-enter input{width:150px;letter-spacing:4px;font-weight:700}
 .rect-otp-note{display:flex;align-items:center;gap:8px}
+
+/* Approval Master › Rectification OTP (RectificationOtpMaster.tsx). */
+.rect-otp-master td input:not([type=checkbox]){width:100%;min-width:200px}
+.rect-otp-director{display:inline-flex;align-items:center;gap:4px;margin-right:10px;font-size:13px}
+.rect-otp-ready,.rect-otp-unset{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.rect-otp-ready{background:#e3f3e8;color:#2a8a4f}
+.rect-otp-unset{background:#fdf3e0;color:#c97a12}
+.rect-otp-master button svg{width:14px;height:14px}
+
+/* Final Report › Calendar check (3 Dec 2026). */
+.rect-calendar-check{margin-top:16px;border:1px solid var(--line,#e5e0ee);border-radius:10px;padding:10px 14px}
+.rect-calendar-check summary{cursor:pointer;font-weight:600}
+.rect-check-result{display:grid;gap:8px;margin-top:8px}
+.rect-check-result p{margin:0}

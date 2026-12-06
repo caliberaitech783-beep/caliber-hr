@@ -93,6 +93,24 @@ export const trackMarkup=(approvalId,stage,otp=false)=>({inline_keyboard:[
   :[{text:'✅ Approve',callback_data:`ea:${approvalId}:${stage}:a`},{text:'❌ Reject',callback_data:`ea:${approvalId}:${stage}:r`}],
  [{text:'Open Caliber HR',url:HR_URL}]]});
 
+/* Owner, 5 Dec 2026: once the Directors' step is decided (OTP entered, a Director's tap, or in HRMS), every Director's OTP
+   message loses its Approve / Reject buttons and says the result; a Resend does the same to the older OTP messages, so an
+   old OTP is never read out. The messages of one approval share this key prefix in hr_telegram_outbox (leave too). */
+export const otpKeyPrefix=(kind,approvalId)=>`${kind==='employees'?'employee-otp':'leave-otp'}:${approvalId}:`;
+export const otpReplacedNote=at=>`♻️ This OTP no longer works: a new OTP was sent on ${clean(at)}. Use the newest message.`;
+export function otpClosedNote({approved,by,viaOtp=false,active=false,at}){
+ const who=viaOtp?`the Directors' OTP, entered by ${clean(by)} (Regional HR)`:clean(by);
+ return `${approved?'✅ Approved':'❌ Rejected'} by ${who} on ${clean(at)}.${approved&&active?' The employee is now Active.':''} Nothing more to do here.`;
+}
+/* The answer to a tap on a button of a step that is already decided: it says who decided, and changes nothing. */
+export function alreadyDecided(approval){
+ const last=(approval?.history||[]).at(-1),state=String(approval?.state||'');
+ if(state==='PENDING')return 'Already handled: this step is done and the form has moved on. Nothing was changed.';
+ if(!['APPROVED','REJECTED'].includes(state)||!last)return `Already closed (${state.toLowerCase()||'not open'}). Nothing was changed.`;
+ const text=last.actor==='directors-otp'?`Already approved: ${clean(last.comments)}.`:`Already ${state==='REJECTED'?'rejected':'approved'} by ${clean(last.actor)}.`;
+ return `${text} Nothing was changed.`.slice(0,190);
+}
+
 /* Queues the next step's message (inside the caller's transaction). The OTP step's message is sent by the OTP issuer. */
 export async function queueTrackStep(db,queue,bot,{approvalId,record,siteName,steps,stage,state,requestedBy,sender,actor,comments,decidedAt,key}){
  const notSender=list=>users(list).filter(person=>person!==sender);

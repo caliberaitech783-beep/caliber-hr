@@ -63,7 +63,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
     try {
       if(['/api/health','/api/ready'].includes(path)){
         if(req.method!=='GET'){res.setHeader('Allow','GET');return send(405,{error:'Method not allowed'});}
-        if(path==='/api/health')return send(200,{status:'ok',service:'hr-api',release});
+        if(path==='/api/health')return send(200,{status:'ok',service:'hr-api',release,...(service?.tripBatchHealth?{tripBatch:service.tripBatchHealth()}:{})});
         try{await query('SELECT 1');return send(200,{status:'ready',database:'connected',...(startupChecks?{checks:startupChecks}:{})});}
         catch{return send(503,{status:'unavailable',database:'unavailable'});}
       }
@@ -72,6 +72,11 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(path==='/api/telegram/nagpur-webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),'nagpur'));
       if(path==='/api/telegram/trial-webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),'trial'));
       if(path==='/api/telegram/mt-webhook'&&req.method==='POST')return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),'mt'));
+      // The trip card batch approval bot (trip-batch-bot.mjs): Telegram calling with a message or a tap.
+      if(path==='/api/telegram/trip-batch-webhook'&&req.method==='POST'){
+        if(!service?.tripBatchWebhook)throw problem('Service unavailable',503);
+        return send(200,await service.tripBatchWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req,200_000)));
+      }
       if(req.method==='POST'){
         const workflowBot=workflowChatIds.find(bot=>path===`/api/telegram/${bot}-webhook`);
         if(workflowBot)return send(200,await service.telegramWebhook(req.headers['x-telegram-bot-api-secret-token'],await body(req),workflowBot));
@@ -87,15 +92,54 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(attendanceRoute?.startsWith('bridge/')){
         throw problem('Biometric attendance has been permanently removed',410);
       }
+      // Pulse-II telling that a trip card batch was closed or reopened (trip-batch-bot.mjs): its own key. The approval request goes out on Telegram.
+      if(path==='/api/integrations/mis/trip-batch'){
+        if(!service?.misTripBatch)throw problem('Service unavailable',503);
+        if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
+        return send(200,await service.misTripBatch(req.headers['x-mis-sync-key'],await body(req,16_000)));
+      }
       // A site move made in Pulse-II with an OTP on a card corrects the Employee Master here (mis-site-move.mjs): Pulse-II's own key.
       if(path==='/api/integrations/mis/site-move'){
         if(!service?.misSiteMove)throw problem('Service unavailable',503);
         if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
         return send(200,await service.misSiteMove(req.headers['x-mis-sync-key'],await body(req,16_000)));
       }
-      // Pulse-II reading the site machines' punches for its Attendance Sheet Mismatch (mis-biometric-punches.mjs): its own key, read only.
+      // Pulse-II reading the biometric attendance HR imports from DAT files, for its Final Attendance Roster and its
+      // Attendance Sheet Mismatch (mis-biometric-punches.mjs; owner, 29 Nov 2026: "HR Pulse sends it"): its own key, read only.
       if(path==='/api/integrations/mis/biometric-punches'){
-        throw problem('Biometric attendance has been permanently removed',410);
+        if(!service?.misBiometricPunches)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misBiometricPunches(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
+      }
+      // Pulse-II's salary master builds itself from these details (mis-salary-details.mjs; owner, 30 Nov 2026): its own key, read only.
+      if(path==='/api/integrations/mis/salary-details'){
+        if(!service?.misSalaryDetails)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misSalaryDetails(req.headers['x-mis-sync-key']));
+      }
+      // Loan and advance deductions in Pulse-II's Salary Processing (mis-loan-dues.mjs; owner, 1 Dec 2026): its own key.
+      // GET loan-dues reads the month's dues; POST loan-recoveries records what an approved salary deducted, or takes it back.
+      if(path==='/api/integrations/mis/loan-dues'){
+        if(!service?.misLoanDues)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misLoanDues(req.headers['x-mis-sync-key'],{month:url.searchParams.get('month')}));
+      }
+      if(path==='/api/integrations/mis/loan-recoveries'){
+        if(!service?.misLoanRecoveries)throw problem('Service unavailable',503);
+        if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
+        return send(200,await service.misLoanRecoveries(req.headers['x-mis-sync-key'],await body(req,1_000_000)));
+      }
+      // Leave and OD approved in HR Pulse, for Pulse-II's Final Attendance Roster (mis-leave-od.mjs; owner, 1 Dec 2026): its own key, read only.
+      if(path==='/api/integrations/mis/leave-od'){
+        if(!service?.misLeaveOd)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misLeaveOd(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
+      }
+      // HR's locked Final Attendance is authoritative for Other Staff in Pulse-II's Final Roster.
+      if(path==='/api/integrations/mis/final-attendance'){
+        if(!service?.misFinalAttendance)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misFinalAttendance(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
       }
       // Pulse-II keeping the saved trip card days in step (mis-trip-card-days.mjs): its own key. GET lists the saved days
       // without their cards; POST …/changed marks the site-days Pulse-II changed, so the roster reads them again.
@@ -120,22 +164,36 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const employeeBankDetails=path==='/api/employee-master-bank-details';
       const employeeBankDetailsDeleteAll=path==='/api/employee-master-bank-details/delete-all';
       const employeeWorkingHours=path==='/api/employee-master-working-hours';
+      const employeeMasterUpdate=path==='/api/employee-master-update';
       const biometricExceptions=path==='/api/biometric-exceptions';
+      const messMaster=path==='/api/mess-master';
+      const salaryHeads=path==='/api/salary-heads';
       const biometricExceptionRemove=path.match(/^\/api\/biometric-exceptions\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/remove$/i);
+      const paidTrainings=path==='/api/paid-trainings';
+      // Leave / OD / Gatepass / VTC › C-Off (comp-off.mjs): forms, credits and approvals.
+      const compOff=path==='/api/comp-off';
+      const loans=path==='/api/loans';
+      const loanImport=path==='/api/loans/import';
+      // Payroll Management › Salary Hold (salary-hold.mjs): the six named logins only, checked again by the service.
+      const salaryHoldRoute=path.match(/^\/api\/salary-hold\/(sheets|review|hold|unhold|pass|approve|otp|otp-verify)$/);
+      const loanAction=path.match(/^\/api\/loans\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
+      const paidTrainingCancel=path.match(/^\/api\/paid-trainings\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/cancel$/i);
       // Remove a line of Employee Master (a POST: the browser is not allowed to send DELETE to this API).
       const registerRemove=path.match(/^\/api\/employee-master-register\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/remove$/i);
-      const deletion=path.match(/^\/api\/deletion\/([a-zA-Z]+)\/(preview|confirm)$/);
+      const deletion=path.match(/^\/api\/deletion\/([a-zA-Z]+)\/(preview|confirm|all-preview|all-confirm)$/);
       const record=path.match(/^\/api\/records\/([a-zA-Z]+)(?:\/([a-fA-F0-9-]+))?(?:\/(submit|deactivate|cancel))?$/);
       const masterImport=path.match(/^\/api\/import\/(assets|assetCategories|assetEmployees|assetAllocationLog|assetExitClearances|holidays|leaveTypes|leavePolicies|leavePeriods|leaveAllocations|leaveRequests|leaveEncashments|leaveBlocks)$/);
       const decision=path.match(/^\/api\/approvals\/([a-fA-F0-9-]+)\/decision$/);
       const completedEmployeeDelete=path.match(/^\/api\/approvals\/completed-employees\/([a-fA-F0-9-]+)\/permanent-delete$/);
       const leaveOtp=path.match(/^\/api\/approvals\/([a-fA-F0-9-]+)\/(otp|otp-verify)$/);
-      const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions'};
-      if(path!=='/api/payroll'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!biometricExceptions&&!biometricExceptionRemove&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!simple[path]&&!['/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
+      if(path!=='/api/payroll'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!loans&&!loanAction&&!salaryHoldRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const profile=token&&await authenticate(token);
       if(!profile)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
       by=String(profile.actor||'').slice(0,80);
+      // Dashboard › Working now (working-now.mjs): this login is signed in now. Never waited for, never a reason to fail.
+      service?.noteWorking?.(profile);
       if(path==='/api/aadhaar/scan'){
         if(req.method!=='POST')throw problem('Method not allowed',405);
         return send(200,await readAadhaar(profile,await body(req)));
@@ -160,17 +218,31 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(employeeDocuments&&['GET','POST'].includes(req.method))result=await service.employeeDocuments(profile,url.searchParams,req.method==='POST'?await body(req):undefined);
       else if(employeeMasterRegister&&req.method==='GET')result=employeeMasterRegister[1]
         ?await service.employeeMasterRegisterDetails(profile,employeeMasterRegister[1],url.searchParams.get('edit')==='1')
-        :await service.employeeMasterRegister(profile,url.searchParams);
+        :await service.employeeMasterRegister(profile,url.searchParams,token);
       else if(employeeMasterRegister?.[1]&&req.method==='PATCH')result=await service.updateEmployeeMasterRegister(profile,employeeMasterRegister[1],await body(req,64_000));
       else if(employeeMasterRegister&&!employeeMasterRegister[1]&&req.method==='POST')result=await service.importEmployeeMasterRegister(profile,(await body(req,36_000_000)).rows);
       else if(employeeBankDetails&&req.method==='POST')result=await service.importEmployeeBankDetails(profile,(await body(req,12_000_000)).rows);
+      else if(messMaster&&req.method==='GET')result=await service.messMaster(profile);
+      else if(messMaster&&req.method==='POST')result=await service.saveMessMaster(profile,await body(req,200_000));
+      else if(salaryHeads&&req.method==='GET')result=await service.salaryHeads(profile,url.searchParams);
+      else if(salaryHeads&&req.method==='POST')result=await service.saveSalaryHeads(profile,await body(req,1_000_000));
       else if(biometricExceptions&&req.method==='GET')result=await service.biometricExceptions(profile,url.searchParams);
       else if(biometricExceptions&&req.method==='POST')result=await service.addBiometricException(profile,await body(req,8_000));
       else if(biometricExceptionRemove&&req.method==='POST')result=await service.removeBiometricException(profile,biometricExceptionRemove[1],await body(req,8_000));
+      else if(compOff&&['GET','POST'].includes(req.method))result=await service.compOffApi(profile,req.method,url.searchParams,req.method==='POST'?await body(req,8_000):{});
+      else if(paidTrainings&&req.method==='GET')result=await service.paidTrainings(profile,url.searchParams);
+      else if(paidTrainings&&req.method==='POST')result=await service.addPaidTraining(profile,await body(req,8_000));
+      else if(paidTrainingCancel&&req.method==='POST')result=await service.cancelPaidTraining(profile,paidTrainingCancel[1],await body(req,8_000));
+      else if(loans&&req.method==='GET')result=await service.loans(profile,url.searchParams);
+      else if(loans&&req.method==='POST')result=await service.addLoan(profile,await body(req,8_000));
+      else if(loanImport&&req.method==='POST')result=await service.importLoans(profile,await body(req,2_000_000));
+      else if(salaryHoldRoute&&['GET','POST'].includes(req.method))result=await service.salaryHoldApi(profile,salaryHoldRoute[1],req.method,url.searchParams,req.method==='POST'?await body(req,16_000):{});
+      else if(loanAction&&req.method==='POST')result=await service.loanAction(profile,loanAction[1],await body(req,8_000));
       else if(employeeWorkingHours&&req.method==='POST')result=await service.importEmployeeWorkingHours(profile,await body(req,6_000_000));
+      else if(employeeMasterUpdate&&req.method==='POST')result=await service.updateEmployeeMasterFromExcel(profile,await body(req,12_000_000));
       else if(employeeBankDetailsDeleteAll&&req.method==='POST')result=await service.deleteAllEmployeeMasterBankDetails(profile,await body(req,8_000));
       else if(registerRemove&&req.method==='POST')result=await service.removeEmployeeMasterRegister(profile,registerRemove[1],await body(req,8_000));
-      else if(deletion&&req.method==='POST')result=deletion[2]==='preview'?await service.deletePreview(profile,deletion[1]):await service.deleteRecords(profile,deletion[1],await body(req));
+      else if(deletion&&req.method==='POST'){const input=await body(req);result=deletion[2]==='preview'?await service.deletePreview(profile,deletion[1],input):deletion[2]==='confirm'?await service.deleteRecords(profile,deletion[1],input):deletion[2]==='all-preview'&&deletion[1]==='leaveRequests'?await service.deleteLeavePreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveRequests'?await service.deleteLeaveRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='outDutyRequests'?await service.deleteOdPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='outDutyRequests'?await service.deleteOdRecords(profile,input):problem('Not found',404);}
       else if(path==='/api/hierarchies'&&req.method==='POST')result=await service.saveHierarchy(profile,await body(req));
       else if(path==='/api/transfer-flows'&&req.method==='POST')result=await service.saveTransferFlow(profile,await body(req));
       else if(path==='/api/request-preview'&&req.method==='GET')result=await service.requestPreview(profile,url.searchParams);
@@ -189,6 +261,9 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(decision&&req.method==='POST')result=await service.decide(profile,decision[1],await body(req));
       else if(leaveOtp&&req.method==='POST')result=await service.leaveOtp(profile,leaveOtp[1],await body(req),leaveOtp[2]==='otp-verify');
       else if(masterImport&&req.method==='POST')result=await service.importMasters(profile,masterImport[1],(await body(req)).records);
+      else if(path==='/api/od-import'&&req.method==='POST')result=await service.importOutDuty(profile,await body(req,1_000_000));
+      else if(path==='/api/leave-import'&&req.method==='POST')result=await service.importApprovedLeave(profile,await body(req,1_000_000));
+      else if(path==='/api/leave-cancel'&&req.method==='POST')result=await service.cancelApprovedLeave(profile,await body(req,1_000_000));
       else if(path==='/api/import/employees'&&req.method==='POST'){const input=await body(req);result=await service.importEmployees(profile,input.records,input.submitForApproval===true);}
       else if(path==='/api/import/trial-employee'&&req.method==='POST'){const input=await body(req);result=await service.saveTrialEmployee(profile,input);}
       else throw problem('Method not allowed',405);

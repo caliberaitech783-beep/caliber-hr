@@ -36,6 +36,7 @@ it('shows what the hour-wise Excel will change, then updates Working Hours only 
     return Response.json({rows:[{id:'employee-1',name:'FIRST MAN',employeeId:'CMLL1408',site:'Majri OB',workingHours:'12 hours'}],total:1,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:true});
   }));
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Job & Posting Details/}));
   expect(await screen.findByRole('columnheader',{name:'WORKING HOURS'})).toBeInTheDocument();
   expect(screen.getByRole('cell',{name:'12 hours'})).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Update Working Hours from Excel'),{target:{files:[hourWiseFile()]}});
@@ -81,3 +82,45 @@ it('previews additions after choosing a site and enables apply when no existing 
   expect(posts.at(-1)?.siteCode).toBe('WCL-MAJRI');expect(posts.at(-1)?.apply).toBe(true);
   expect(posts.at(-1)?.rows).toEqual(posts[0].rows);
 });
+
+it('imports working hours with filter: only the chosen Employee IDs are checked and applied, each with all its lines',async()=>{
+  const posts:{apply:boolean;rows:{employeeId:string;sheet:string}[]}[] = [];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (url.endsWith('/employee-master-working-hours')) {
+      const input = JSON.parse(String(options?.body));
+      posts.push(input);
+      return Response.json({applied:input.apply,rows:input.rows.length,people:input.rows.length,updated:input.rows.length,same:0,registerLines:1,joinedEmployees:0,
+        held:{notFound:0,twoLines:0,twoHours:0},listLimit:300,lists:{notFound:[],twoLines:[],twoHours:[]}});
+    }
+    return Response.json({rows:[],total:0,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:true});
+  }));
+  const workbook = utils.book_new();
+  utils.book_append_sheet(workbook,utils.aoa_to_sheet([['EMPLOYEE ID',"EMPLOYEE'S NAME",'Shift Time'],
+    ['CMPL1408','FIRST MAN','12 hrs'],['CMPL1203','SECOND MAN','8 hrs']]),'MAJRI OB');
+  utils.book_append_sheet(workbook,utils.aoa_to_sheet([['EMPLOYEE ID','NAME','Shift Hours'],
+    ['CMLL1408','FIRST MAN','12 hrs'],['CMLL20287','THIRD MAN','11 hrs']]),'GOURI POUNI OB');
+  const bytes = write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer;
+  const file = Object.assign(new File([bytes],'hours.xlsx'),{arrayBuffer:async()=>bytes});
+  const done = vi.fn();
+  render(<WorkingHoursImport grant={'a'.repeat(43)} siteCode="WCL-MAJRI" onDone={done}/>);
+  fireEvent.change(screen.getByLabelText('Update Working Hours from Excel'),{target:{files:[file]}});
+  const dialog = await screen.findByRole('dialog',{name:'Update Working Hours'},{timeout:10000});
+  expect(posts).toHaveLength(1);
+  expect(within(dialog).getByText(/3 Employee IDs chosen · 4 of 4 lines shown/)).toBeInTheDocument();
+
+  // Search the Majri sheet: its two IDs are chosen, and CMLL1408 on the Gouri sheet comes with CMPL1408.
+  fireEvent.change(within(dialog).getByRole('searchbox'),{target:{value:'majri'}});
+  expect(within(dialog).getByText(/2 Employee IDs chosen · 2 of 4 lines shown/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('button',{name:/^Apply \d+ updates?/})).toBeDisabled();
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'Apply CMPL1203 SECOND MAN'}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'Check chosen lines'}));
+  await waitFor(()=>expect(posts).toHaveLength(2));
+  expect(posts[1]).toMatchObject({apply:false});
+  expect(posts[1].rows.map(row=>`${row.sheet} ${row.employeeId}`)).toEqual(['MAJRI OB CMPL1408','GOURI POUNI OB CMLL1408']);
+
+  fireEvent.click(await within(dialog).findByRole('button',{name:'Apply 2 updates and 0 additions'}));
+  await waitFor(()=>expect(posts).toHaveLength(3));
+  expect(posts[2].apply).toBe(true);
+  expect(posts[2].rows).toEqual(posts[1].rows);
+  await waitFor(()=>expect(done).toHaveBeenCalledWith(expect.stringContaining('2 Employee IDs were left out by the filters.')));
+},20000);

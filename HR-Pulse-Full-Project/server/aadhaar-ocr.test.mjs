@@ -41,11 +41,20 @@ test('reads both driving licence sides and preserves every class and validity da
  const details={name:'Sample Candidate',dob:'2000-01-02',licenceNumber:'DL-123',classDetails:[
   {code:'HMV',issuedBy:'MH29',dateOfIssue:'2020-01-02',vehicleCategory:'TR',badgeNumber:'298/PSV/12',badgeIssuedDate:'2021-03-04',badgeIssuedBy:'MH29'},
   {code:'LMV',issuedBy:'MH29',dateOfIssue:'2020-02-03',vehicleCategory:'NT',badgeNumber:'',badgeIssuedDate:'',badgeIssuedBy:''},
- ],issueDate:'2020-01-02',validUpto:['2027-01-02','2030-01-02','2027-01-02']};
- const read=createAadhaarReader({apiKey:'test',fetchImpl:async(url,options)=>{const body=JSON.parse(options.body);assert.equal(body.contents[0].parts.length,2);return new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(details)}]}}]}));}});
+ ],issueDate:'2020-01-02',validUptoTR:'2027-01-02',validUptoNT:'2030-01-02'};
+ const read=createAadhaarReader({apiKey:'test',fetchImpl:async(url,options)=>{const body=JSON.parse(options.body);assert.equal(body.contents[0].parts.length,2);assert.match(JSON.stringify(body),/Validity \(TR\)/);return new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(details)}]}}]}));}});
  const result=await read(profile,{document:'drivingLicence',images:[input,input]});
  assert.deepEqual(result.details,{...details,validUpto:['2027-01-02','2030-01-02']});
  assert.deepEqual(cleanDrivingLicenceResult(details).classDetails,details.classDetails);
+});
+test('keeps TR and NT validity apart and drops a validity date that is not after the issue date',()=>{
+ // UP licence: Issue Date 31-10-2026, Validity (NT) 09-04-2034, Validity (TR) 08-11-2031. The issue date was once read as TR.
+ const base={name:'Sample',dob:'1995-08-12',licenceNumber:'UP35 1',classDetails:[],issueDate:'2026-10-31'};
+ assert.deepEqual(cleanDrivingLicenceResult({...base,validUptoTR:'2031-11-08',validUptoNT:'2034-04-09'}),{...base,validUptoTR:'2031-11-08',validUptoNT:'2034-04-09',validUpto:['2031-11-08','2034-04-09']});
+ const misread=cleanDrivingLicenceResult({...base,validUptoTR:'2026-10-31',validUptoNT:'2034-04-09'});
+ assert.equal(misread.validUptoTR,'');assert.equal(misread.validUptoNT,'2034-04-09');assert.deepEqual(misread.validUpto,['2034-04-09']);
+ assert.equal(cleanDrivingLicenceResult({...base,validUptoTR:'1995-08-12',issueDate:'',validUptoNT:'not a date'}).validUptoTR,'');
+ assert.equal(cleanDrivingLicenceResult({...base,validUpto:['2031-11-08']}).validUptoTR,'');
 });
 test('rejects truncated or invalid model output',async()=>{
  const read=createAadhaarReader({apiKey:'test',fetchImpl:async()=>new Response(JSON.stringify({candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'{}'}]}}]}))});

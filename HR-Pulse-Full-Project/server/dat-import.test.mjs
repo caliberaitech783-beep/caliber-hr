@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {canonicalDatBiometricId,cleanPunch,createDatImport,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
+import {canonicalDatBiometricId,cleanPunch,createDatImport,datReadWindows,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
 import './dat-rectification.test.mjs'; // run here: the API deploy names its test files
+import './dat-otp-routes.test.mjs'; // Approval Master › Rectification OTP
+import './attendance-rating.test.mjs'; // the employee attendance card's rating
 
 const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'}, NCL = {id: '22222222-2222-4222-8222-222222222222', name: 'Dudhichua OB East'};
 const DHOPTALA = {id: '33333333-3333-4333-8333-333333333333', name: 'Dhoptala OC (2nd)'};
@@ -12,7 +14,7 @@ const siteHr = {actor: 'site', login: 'site', permissions: {site: 'Sasti OC', ad
 
 /** A stand-in database for the DAT routes: machines, imports and punches held in memory. */
 function fakePool() {
-  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [];
+  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [], final = [];
   const query = async (sql, params = []) => {
     calls.push(sql);
     if (/SELECT id FROM hr_records WHERE kind='sites' AND \(lower\(code\)/.test(sql)) return {rows: params[0].includes('sasti oc') ? [{id: 'sasti'}] : []};
@@ -55,9 +57,19 @@ function fakePool() {
       : id === '3000' ? {biometric_id: id, employee_id: 'emp-3000', code: 'CMLL3000', name: 'Kiran', designation: 'Clerk', department: 'HR', working_hours: '', matches: 1}
       : id === '9' ? {biometric_id: id, employee_id: 'emp-9', code: 'CMLL0009', name: 'A', designation: '', department: '', matches: 2} : {biometric_id: id, employee_id: null, code: null, name: null, designation: '', department: '', matches: 1})};
     if (/SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE site_id/.test(sql)) return {rows: [...machines.values()].filter(m => m.site_id === params[0])};
+    // The employee attendance card reads the machine days and the machine IDs first, then one person's punches ($4).
+    const near = p => p.at.slice(0, 10) >= new Date(Date.parse(params[1]) - 86_400_000).toISOString().slice(0, 10) && p.at.slice(0, 10) <= new Date(Date.parse(params[2]) + 86_400_000).toISOString().slice(0, 10);
+    if (/SELECT DISTINCT device_serial,to_char\(punched_at,'YYYY-MM-DD'\) AS day FROM hr_dat_punches/.test(sql))
+      return {rows: [...new Set([...punches.values()].filter(p => params[0].includes(p.key) && near(p)).map(p => p.key + '|' + p.at.slice(0, 10)))].map(k => ({device_serial: k.split('|')[0], day: k.split('|')[1]}))};
+    if (/SELECT DISTINCT biometric_id FROM hr_dat_punches/.test(sql))
+      return {rows: [...new Set([...punches.values()].filter(p => params[0].includes(p.key) && near(p)).map(p => p.id))].map(id => ({biometric_id: id}))};
+    if (/FROM hr_dat_final\s+WHERE site_id=\$1 AND day BETWEEN \$2::date AND \$3::date AND employee_code=\$4/.test(sql))
+      return {rows: final.filter(r => r.site_id === params[0] && r.day >= params[1] && r.day <= params[2] && r.employee_code === params[3])};
     if (/FROM hr_dat_punches WHERE device_serial=ANY/.test(sql)) {
-      const lo = new Date(Date.parse(params[1]) - 86_400_000).toISOString().slice(0, 10), hi = new Date(Date.parse(params[2]) + 86_400_000).toISOString().slice(0, 10);
-      return {rows: [...punches.values()].filter(p => params[0].includes(p.key) && p.at.slice(0, 10) >= lo && p.at.slice(0, 10) <= hi)
+      const personRead = Boolean(params[3]);
+      const lo = personRead ? new Date(Date.parse(params[1]) - 86_400_000).toISOString().slice(0, 10) : params[1];
+      const hi = personRead ? new Date(Date.parse(params[2]) + 86_400_000).toISOString().slice(0, 10) : params[2];
+      return {rows: [...punches.values()].filter(p => params[0].includes(p.key) && p.at.slice(0, 10) >= lo && (personRead ? p.at.slice(0, 10) <= hi : p.at.slice(0, 10) < hi) && (!params[3] || params[3].includes(p.id)))
         .sort((a, b) => a.id.localeCompare(b.id) || a.at.localeCompare(b.at)).map(p => ({device_serial: p.key, biometric_id: p.id, at: p.at, punch_type: p.type}))};
     }
     if (/FROM hr_manual_biometric_days WHERE site=\$1 AND day BETWEEN/.test(sql)) return {rows: [...locks.values()].filter(row => row.site === params[0] && row.day >= params[1] && row.day <= params[2])};
@@ -74,7 +86,7 @@ function fakePool() {
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql);
   };
-  return {machines, imports, punches, locks, audit, calls, exceptions, master, query, async connect() { return {query, release() {}}; }};
+  return {machines, imports, punches, locks, audit, calls, exceptions, master, final, query, async connect() { return {query, release() {}}; }};
 }
 const punch = (id, at, type = '0') => ({biometricId: id, punchedAt: at, verify: '1', punchType: type});
 const params = values => new URLSearchParams(values);
@@ -87,6 +99,13 @@ test('machine no. and punches are checked again on the server', () => {
   assert.throws(() => cleanPunch(punch("1'; DROP", '2026-11-02 07:58:12'), 0), /machine user ID/);
   for (const key of ['2', '3', '', '1234']) assert.throws(() => cleanPunch({...punch('1', '2026-11-02 07:58:12'), punchType: key}, 0), /key must be 0 or 4 \(In\), 1 or 5 \(Out\)|In\/Out/);
   assert.equal(cleanPunch(punch('1', '2026-11-02 07:58:12', '5'), 0).punchType, '5');
+});
+
+test('a month of DAT punches is read in bounded windows below the database statement limit', () => {
+  const windows = datReadWindows('2026-11-01', '2026-11-30');
+  assert.deepEqual(windows[0], {from: '2026-10-31', toExclusive: '2026-11-07'});
+  assert.equal(windows.at(-1).toExclusive, '2026-12-02');
+  assert.equal(windows.every(window => (Date.parse(window.toExclusive) - Date.parse(window.from)) / 86_400_000 <= 7), true);
 });
 
 test('the same biometric employee ID has one reporting key at every site', () => {
@@ -232,7 +251,7 @@ test('attendance by the final rules: duties on the In date, MP, A and DO by mach
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
   const rows = [
     punch('2050', '2026-11-01 20:01:37', '0'), punch('2050', '2026-11-02 08:03:00', '1'),   // night duty: 1 Nov, 12:01
-    punch('2050', '2026-11-03 09:00:00', '0'),                                              // In, no Out: 3 Nov MP
+    punch('2050', '2026-11-03 09:00:00', '0'),                                              // In, no Out: a single punch of Nov 2026 is P (hard rule, 5 Dec 2026)
     punch('3000', '2026-11-01 09:00:00', '0'), punch('3000', '2026-11-01 17:00:00', '1'),   // WH blank: Hours missing
     punch('555', '2026-11-01 08:00:00', '0'), punch('555', '2026-11-03 18:00:00', '1'),     // not in Employee Master
     punch('2050', '2026-10-31 07:00:00', '0')];                                             // the day before: read, not listed
@@ -240,10 +259,11 @@ test('attendance by the final rules: duties on the In date, MP, A and DO by mach
   const r = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-01', to: '2026-11-04'}));
   assert.deepEqual(r.machines, [{key: `${SITE.id}:3`, machineNo: 3, name: 'Main gate', days: ['2026-11-01', '2026-11-02', '2026-11-03']}]);
   const sunita = r.people.find(p => p.code === 'CMLL2050');
-  assert.deepEqual(sunita.days.map(d => [d.date, d.status, d.tone]), [['2026-11-01', 'P', 'green'], ['2026-11-02', 'A', ''], ['2026-11-03', 'MP', ''], ['2026-11-04', 'DO', '']]);
+  assert.deepEqual(sunita.days.map(d => [d.date, d.status, d.tone]), [['2026-11-01', 'P', 'green'], ['2026-11-02', 'A', ''], ['2026-11-03', 'P', 'green'], ['2026-11-04', 'DO', '']]);
+  assert.deepEqual([sunita.days[2].singlePunch, sunita.days[2].calc.at(-1)], [true, 'Single punch counts as present (hard rule for 1–30 Nov 2026) → P']);
   assert.deepEqual(sunita.days[0].calc, ['1 Nov 08:01 PM → 2 Nov 08:03 AM = 12:01', '= 12:01, WH 9 → P']);
   assert.deepEqual(sunita.days[0].punches.map(p => [p.time, p.kind, p.machine]), [['08:01 PM', 'In', '3 · Main gate']]);
-  assert.deepEqual(sunita.totals, {P: 1, POrange: 0, HD: 0, A: 1, MP: 1, DO: 1, HM: 0, minutes: 721});
+  assert.deepEqual(sunita.totals, {P: 2, POrange: 0, HD: 0, A: 1, MP: 0, DO: 1, HM: 0, minutes: 721});
   const kiran = r.people.find(p => p.code === 'CMLL3000');
   assert.deepEqual([kiran.workingHours, kiran.days[0].status], [null, 'HM']);
   assert.deepEqual(r.unknown, [{biometricId: '555', punches: 2, reason: 'Not in Employee Master', machines: ['3 · Main gate']}]);
@@ -278,12 +298,12 @@ test('NCL A-Form case and separator variants also produce one employee row', asy
 test('Biometric Exception Master: a listed day is P without a punch, and a listed employee who never punched is on the sheet', async () => {
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
   const rows = [punch('2050', '2026-11-01 09:00:00', '0'), punch('2050', '2026-11-01 18:30:00', '1'),   // 1 Nov worked: P by the rules
-    punch('2050', '2026-11-03 09:00:00', '0'),                                                          // 3 Nov In only: MP by the rules
+    punch('2050', '2026-11-03 09:00:00', '0'),                                                          // 3 Nov In only: P by the single-punch rule of Nov 2026
     punch('3000', '2026-11-02 09:00:00', '0'), punch('3000', '2026-11-02 17:00:00', '1')];              // not listed: unchanged
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows, final: true}, params({}));
   const query = params({site: 'Majri OC', from: '2026-11-01', to: '2026-11-04'});
   const before = await dat(hr, 'dat/register', 'GET', {}, query);
-  assert.deepEqual(before.people.find(p => p.code === 'CMLL2050').days.map(d => d.status), ['P', 'A', 'MP', 'DO']);
+  assert.deepEqual(before.people.find(p => p.code === 'CMLL2050').days.map(d => d.status), ['P', 'A', 'P', 'DO']);
   // Sunita is on the list from 2 Nov, and was taken off with 3 Nov as the last day; Ravi (no punch) is on it from 3 Nov.
   pool.exceptions.push({number: '2050', site_id: SITE.id, from_date: '2026-11-02', to_date: '2026-11-03'}, {number: '4100', site_id: SITE.id, from_date: '2026-11-03', to_date: ''},
     {number: '4200', site_id: NCL.id, from_date: '2026-11-01', to_date: ''}, {number: '4300', site_id: SITE.id, from_date: '2026-11-01', to_date: ''});
@@ -301,4 +321,27 @@ test('Biometric Exception Master: a listed day is P without a punch, and a liste
   assert.deepEqual(ravi.days.map(d => [d.status, Boolean(d.exception)]), [['A', false], ['A', false], ['P', true], ['P', true]]);
   assert.deepEqual(r.people.find(p => p.code === 'CMLL3000').days.map(d => d.status), before.people.find(p => p.code === 'CMLL3000').days.map(d => d.status), 'not on the list: as before');
   assert.deepEqual(r.people.map(p => p.code).sort(), ['CMLL2050', 'CMLL3000', 'CMLL4100'], 'another site and a person on two lines are not added');
+});
+
+test('employee attendance card: one person month by month since 1 Nov, locked Final Report days, a rating out of 100', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-12-02'});
+  const rows = [
+    punch('CMPL1431', '2026-11-02 08:00:00', '0'), punch('CMPL1431', '2026-11-02 20:00:00', '1'),   // 12:00 of WH 12: P
+    punch('1431', '2026-11-03 08:00:00', '0'), punch('1431', '2026-11-03 08:40:00', '1'),            // In and Out 40 min apart: MP (an alias ID); one In, or only Ins, would be P in Nov 2026
+    punch('2050', '2026-11-04 09:00:00', '0'), punch('2050', '2026-11-04 18:00:00', '1'),            // someone else: machine has punches
+    punch('CMPL1431', '2026-12-01 08:00:00', '0'), punch('CMPL1431', '2026-12-01 20:00:00', '1')];
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows, final: true}, params({}));
+  pool.final.push({site_id: SITE.id, day: '2026-11-03', employee_code: 'CMLL1431', status: 'P*'});   // HR corrected the miss punch
+  pool.calls.length = 0;
+  const r = await dat(hr, 'dat/person', 'GET', {}, params({site: 'Majri OC', id: 'CMPL1431'}));
+  assert.deepEqual([r.person.code, r.person.name, r.person.workingHours, r.start], ['CMLL1431', 'Madan Manoj', 12, '2026-11-01']);
+  assert.deepEqual(r.months.map(m => [m.label, m.from, m.to, m.days.length]), [['Nov 2026', '2026-11-01', '2026-11-30', 30], ['Dec 2026', '2026-12-01', '2026-12-02', 2]]);
+  const nov = r.months[0];
+  assert.deepEqual(nov.days.slice(0, 4).map(d => [d.date, d.status, d.final]), [['2026-11-01', 'DO', ''], ['2026-11-02', 'P', ''], ['2026-11-03', 'MP', 'P*'], ['2026-11-04', 'A', '']]);
+  assert.deepEqual([nov.full, nov.absent, nov.outage, nov.lapses, nov.duties], [2, 1, 27, 1, 2]);
+  assert.deepEqual(nov.days[1].in ? [nov.days[1].in, nov.days[1].out] : null, ['08:00 AM', '08:00 PM']);
+  assert.equal(typeof r.score, 'number');
+  assert.ok(pool.calls.every(sql => !/ORDER BY biometric_id,punched_at`?$/.test(sql) || /biometric_id=ANY\(\$4/.test(sql)), 'only the person\'s punches are read');
+  await assert.rejects(dat(hr, 'dat/person', 'GET', {}, params({site: 'Majri OC', id: 'EX-CMLL4100'})), /machine user ID/);
+  await assert.rejects(dat(hr, 'dat/person', 'GET', {}, params({site: 'Majri OC', id: '7777'})), /No punch of this machine user ID/);
 });

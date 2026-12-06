@@ -47,7 +47,7 @@ jobs:
         run: pnpm install --ignore-workspace --frozen-lockfile
       - name: Test API
         working-directory: HR-Pulse-Full-Project/server
-        run: node --test app.test.mjs security.test.mjs joining-hierarchy.test.mjs telegram.test.mjs leave-approval.test.mjs request-progress.test.mjs gate-pass.test.mjs request-number.test.mjs attendance-direct.test.mjs attendance-policy.test.mjs attendance-register.test.mjs site-register.test.mjs dat-import.test.mjs dat-rules.test.mjs biometric-exceptions.test.mjs trip-card-store.test.mjs mis-attendance.test.mjs mis-attendance-master.test.mjs office-staff-routing.test.mjs site-staff-approval.test.mjs addition-roster.test.mjs leave-request-bot.test.mjs employee-track.test.mjs trial-read-access.test.mjs trial-batch-picks.test.mjs trial-director-final.test.mjs completed-employees.test.mjs joining-submit-route.test.mjs trial-joining.test.mjs pm-employee-write.test.mjs hr-staff-access.test.mjs leave-only-access.test.mjs mis-employee-sync.test.mjs working-hours.test.mjs employee-master-register.test.mjs employee-register-setup.test.mjs request-employees.test.mjs trip-calendar.test.mjs
+        run: node --test auth.test.mjs app.test.mjs security.test.mjs joining-hierarchy.test.mjs telegram.test.mjs trial-batch-result.test.mjs leave-approval.test.mjs leave-import.test.mjs od-telegram.test.mjs out-duty.test.mjs request-progress.test.mjs gate-pass.test.mjs request-number.test.mjs attendance-direct.test.mjs attendance-policy.test.mjs attendance-register.test.mjs site-register.test.mjs dat-import.test.mjs dat-rules.test.mjs biometric-exceptions.test.mjs paid-training.test.mjs loans.test.mjs loans-import.test.mjs mis-loan-dues.test.mjs trip-card-store.test.mjs mis-attendance.test.mjs mis-attendance-master.test.mjs office-staff-routing.test.mjs site-staff-approval.test.mjs addition-roster.test.mjs leave-request-bot.test.mjs employee-track.test.mjs trial-read-access.test.mjs trial-batch-picks.test.mjs trial-director-final.test.mjs completed-employees.test.mjs joining-submit-route.test.mjs trial-joining.test.mjs pm-employee-write.test.mjs hr-staff-access.test.mjs leave-only-access.test.mjs mis-employee-sync.test.mjs mis-salary-details.test.mjs mis-leave-od.test.mjs od-import.test.mjs approved-leave-import.test.mjs leave-cancel.test.mjs working-hours.test.mjs employee-master-register.test.mjs employee-register-setup.test.mjs request-employees.test.mjs trip-calendar.test.mjs trip-batch-bot.test.mjs payroll.test.mjs salary-hold.test.mjs comp-off.test.mjs salary-heads.test.mjs request-site-filter.test.mjs
       - name: Check Employee Master against a fresh database with 10000 employees
         working-directory: HR-Pulse-Full-Project/server
         env:
@@ -57,7 +57,7 @@ jobs:
           PGDATABASE: hr_query_test
           PGUSER: hr_query_test
           PGPASSWORD: disposable-query-test
-        run: node --test employee-register-postgres.test.mjs
+        run: node --test --test-concurrency=1 employee-register-postgres.test.mjs request-site-postgres.test.mjs
       - name: Prepare deployment package
         working-directory: HR-Pulse-Full-Project/server
         run: |

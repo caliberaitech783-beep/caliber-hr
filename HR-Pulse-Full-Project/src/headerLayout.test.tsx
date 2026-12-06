@@ -1,4 +1,4 @@
-import {render,screen} from '@testing-library/react';
+import {fireEvent,render,screen} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import App from './App';
 
@@ -20,11 +20,20 @@ it('keeps the top bar in one measured row: page name and Sign out, clock, then t
  expect(row).toBeTruthy();
  expect([...row!.children].map(child=>child.className)).toEqual(['header-left','header-clock','header-utilities']);
  const left=row!.querySelector('.header-left')!;
- expect([...left.children].map(child=>child.className)).toEqual(['header-menu','header-back','header-breadcrumbs','header-account']);
+ // Owner, 5 Dec 2026: no Hide menu and no Show menu button in the top bar, with the side menu open or closed.
+ expect([...left.children].map(child=>child.className)).toEqual(['header-back','header-breadcrumbs','header-account']);
+ expect(document.querySelector('.menu-edge')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Hide sidebar'}));
+ expect(left.querySelector('.header-menu')).toBeNull();
+ expect(screen.queryByText(/^(Hide|Show) menu$/)).toBeNull();
+ // A menu hidden completely (auto-hide, a phone) comes back from the left edge of the screen; nothing is drawn there (no grip).
+ expect(document.querySelector('.app')!.className).toContain('collapsed');
+ fireEvent.click(screen.getByRole('button',{name:'Open side menu'}));
+ expect(document.querySelector('.app')!.className).not.toContain('collapsed');
+ expect(document.querySelector('.menu-edge')).toBeNull();
  // Icon-only states still say what the button does, and a shortened page name shows in full on hover.
  expect(left.querySelector('.header-signout')!.getAttribute('title')).toBe('Sign out');
  expect(left.querySelector('.header-account small')!.textContent).toBe('majri.hr');
- expect(left.querySelector('.header-menu')!.getAttribute('title')).toMatch(/^(Hide|Show) menu$/);
  const name=left.querySelector('.header-breadcrumbs strong')!;
  expect(name.textContent).toBeTruthy();
  expect(name.getAttribute('title')).toBe(name.textContent);

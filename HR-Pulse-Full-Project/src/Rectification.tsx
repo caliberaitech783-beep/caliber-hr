@@ -1,26 +1,32 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Download,KeyRound,Lock,RefreshCw,Search,TriangleAlert,Upload} from 'lucide-react';
+import {Download,FileUp,KeyRound,Lock,RefreshCw,Save,Search,Trash2,TriangleAlert,Upload} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {downloadExcel,excelAccept} from './excelFiles';
 import {readManualExcel} from './manualAttendanceSheet';
 import './manual-biometric.css';
 import './rectification.css';
-import RectificationOtp,{type Approval} from './RectificationOtp';
+import RectificationOtp,{type Approval,type ImportedRectification} from './RectificationOtp';
+import RectificationUnlock from './RectificationUnlock';
+import {readRectificationExcel,RECTIFICATION_COLUMNS} from './rectificationExcel';
+import ImportPreview from './smartPrint/ImportPreview';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
-   Rectification: the manual attendance Excel against Other Staff. Only MP in biometric with P in the Excel can be edited.
+   Rectification: the manual attendance Excel against Other Staff. MP, HD, DO or HM in biometric with P in the Excel can be
+   changed to P* (owner, 29 Nov 2026; the Excel has only P and A).
    Final Report: one status per person and day, following biometric with its corrections; fixed once locked.
    Edit is locked: a change needs a Director's OTP, requested by the site's Office HR (RectificationOtp.tsx).
    The rules are in server/dat-rectification.mjs. One component for both tabs, so the site and dates stay chosen. */
 
-type Kind='ok'|'missing'|'corrected'|'none'|'mismatch';
+type Kind='ok'|'editable'|'corrected'|'none'|'mismatch';
 export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;final:string};
 export type RectPerson={key:string;biometricId:string;code:string;name:string;designation:string;department:string;inExcel:boolean;days:RectDay[]};
 type LockLine={day:string;by:string;at:string};
-export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];approval?:Approval};
+type PunchConflict={employeeId:string;name:string;date:string;biometricIds:string[];machines:string[];wrongSite:boolean};
+export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];validation?:{safeToLock:boolean;conflicts:PunchConflict[]};approval?:Approval};
 type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string};
-type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;od:number;ph:number;wo:number;absent:number;check:number}};
-export type FinalData={site:string;from:string;to:string;dates:string[];locks:LockLine[];people:FinalPerson[]};
+type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;unpaidLeave?:number;od:number;vtc?:number;ph:number;wo:number;absent:number;check:number}};
+export type FinalData={site:string;from:string;to:string;dates:string[];manualMissing:string[];locks:LockLine[];people:FinalPerson[]};
 
 const MAX_DAYS=31,PAGE=300;
 const show=(day:string)=>day.split('-').reverse().join('-');
@@ -31,10 +37,13 @@ const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
 /** Bio Att as the page shows it: a missing punch is an orange MP (owner, 29 Nov 2026), no punch is "Missing" in red. */
 export const bioLabel=(d:Pick<RectDay,'bio'|'kind'|'punches'>)=>d.kind==='corrected'?'P*':d.kind==='none'&&d.bio==='A'?'Missing':d.bio;
 const bioClass=(d:RectDay)=>'rect-bio rect-'+(d.kind==='corrected'?'fixed':d.bio==='P'?'p':d.bio==='MP'||d.bio==='HD'||d.bio==='HM'?'orange':'red');
-const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['mismatch','All mismatches',d=>d.kind!=='ok'],['missing','Missing punch (editable)',d=>d.kind==='missing'],['corrected','Corrected',d=>d.kind==='corrected'],
- ['none','No punch in bio',d=>d.kind==='none'],['other','Other mismatch',d=>d.kind==='mismatch'],['ok','Same in both',d=>d.kind==='ok'],['all','All days',()=>true]];
-const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',MP:'orange',A:'red',L:'orange',CO:'orange',OD:'fixed',PH:'p',WO:'plain',DO:'grey',HM:'grey'} as Record<string,string>)[code];
-const FINAL_KEY:[string,string][]=[['P','Present'],['P*','Missing punch corrected'],['HD','Half day'],['MP','Missing punch, not corrected'],['A','Absent, no edit'],['L','Leave module'],['CO','Comp off'],['OD','OD form'],['PH','Public holiday'],['WO','Weekly off'],['DO','Device outage'],['HM','Working hours missing']];
+const editableBio=(bio:string)=>(d:RectDay)=>d.kind==='editable'&&d.bio===bio;
+const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['editable','All editable',d=>d.editable],
+ ['MP','Missing punch (MP, editable)',editableBio('MP')],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],
+ ['corrected','Corrected (P*)',d=>d.kind==='corrected']];
+export const finalReportCode=(code:string)=>['MP','DO','HM'].includes(code)?'A':code;
+const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',A:'red',PL:'fixed',L:'red',CO:'orange',C:'plain',HC:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
+const FINAL_KEY:[string,string][]=[['P','Present'],['P*','Present after rectification'],['HD','Half day'],['A','Absent'],['PL','Paid leave (approved)'],['L','Leave not approved / unpaid type (not paid)'],['CO','Comp off'],['C','C-off taken (paid as present)'],['HC','Half day C-off'],['OD','OD form'],['VTC','VTC training (not paid)'],['PH','Public holiday'],['WO','Weekly off']];
 
 export default function Rectification({grant,view}:{grant:string;view:'rectify'|'final'}){
  const today=india();
@@ -53,13 +62,19 @@ export default function Rectification({grant,view}:{grant:string;view:'rectify'|
    :<Rectify key={key} grant={grant} site={site} from={from} to={to} ready={ready} filters={filters} notes={notes}/>}
  </section>;
 }
+const IMPORT_COLUMNS=[['code','Employee ID'],['name','Name'],['designation','Designation'],['date','Date'],['bio','Bio Att'],['manual','Manual Att'],['reason','Rectification Reason'],['row','Excel row']].map(([key,label])=>({key,label}));
+const errorText=(e:{row:number;id:string;error:string})=>`Row ${e.row}: ${e.id||'missing Employee ID'} — ${e.error}.`;
 type Props={grant:string;site:string;from:string;to:string;ready:boolean;filters:React.ReactNode;notes:React.ReactNode};
 
 function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const [data,setData]=useState<RectData|null>(null),[busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[message,setMessage]=useState('');
- const [filter,setFilter]=useState('mismatch'),[search,setSearch]=useState(''),[shown,setShown]=useState(PAGE);
- const [confirm,setConfirm]=useState(false);
- const input=useRef<HTMLInputElement>(null),live=useRef(true);
+ const [filter,setFilter]=useState('editable'),[search,setSearch]=useState(''),[shown,setShown]=useState(PAGE);
+ const [confirm,setConfirm]=useState(false),[saveAllSignal,setSaveAllSignal]=useState(0);
+ const [imported,setImported]=useState<{id:number;rows:ImportedRectification[]}|undefined>(),[importErrors,setImportErrors]=useState<string[]>([]);
+ /* Import with filter (owner, 1 Dec 2026: "add import with filter to Rectification too"): the valid lines of the Excel open in
+    ImportPreview first; only the lines shown and ticked go to the Directors' OTP panel, which still selects nothing without the OTP. */
+ const [importing,setImporting]=useState<{file:string;valid:ImportedRectification[];shown:Record<string,string>[];errors:{row:number;id:string;error:string}[]}>();
+ const input=useRef<HTMLInputElement>(null),rectificationInput=useRef<HTMLInputElement>(null),live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  async function load(){
   setBusy(b=>b||'load');
@@ -79,6 +94,15 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
   }catch(e){setProblem((e as Error).message);setBusy('');}
   finally{if(input.current)input.current.value='';}
  }
+ async function removeManual(){
+  if(!data?.manual)return;
+  const typed=window.prompt(`Delete ${data.manual.fileName} and its manual attendance data for ${site} from ${show(from)} to ${show(to)}? Biometric punches and approved rectifications are kept. Type DELETE MANUAL to continue.`);
+  if(typed!=='DELETE MANUAL')return;
+  setBusy('delete-manual');setProblem('');setMessage('');setConfirm(false);
+  try{const removed=await api<{deleted:number;employees:number;days:number}>(grant,'attendance/dat/rectification/manual/delete','POST',{site,from,to},90_000);
+   setMessage(`Manual attendance deleted: ${n(removed.employees)} employees across ${n(removed.days)} day${removed.days===1?'':'s'}. Biometric attendance was kept.`);await load();}
+  catch(e){setProblem((e as Error).message);setBusy('');}
+ }
  async function lock(){
   setBusy('lock');setProblem('');setMessage('');
   try{const done=await api<{locked:string[];employees:number}>(grant,'attendance/dat/rectification/lock','POST',{site,from,to},90_000);
@@ -89,16 +113,38 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const counts=useMemo(()=>Object.fromEntries(FILTERS.map(([id,,test])=>[id,all.filter(r=>test(r.d)).length])),[all]);
  const needle=search.trim().toLowerCase(),test=FILTERS.find(f=>f[0]===filter)![2];
  const rows=useMemo(()=>all.filter(({p,d})=>test(d)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))),[all,test,needle]);
+ /* One-click heading sorting (owner, 30 Nov 2026, sorting audit): display only. The Excel export, Save All and the
+    Directors' OTP panel work on the lines themselves, never on the order shown. */
+ const {sorted,sort,onSort}=useTableSort(rows,({p,d},key)=>key==='code'?p.code:key==='name'?p.name:key==='designation'?p.designation:key==='date'?d.date:key==='bio'?bioLabel(d):key==='manual'?d.manual:d.remark);
+ const head=(label:string,key:string,className?:string)=><SortableHeader className={className} label={label} sortKey={key} sort={sort} onSort={onSort}/>;
  const lockedAll=Boolean(data&&data.locks.length===data.dates.length),anyLocked=Boolean(data?.locks.length);
- const openMissing=all.filter(r=>r.d.kind==='missing'&&!r.d.locked).length;
+ const openMissing=all.filter(r=>r.d.kind==='editable'&&!r.d.locked).length;
  async function exportExcel(){
   setBusy('export');setProblem('');
   try{await downloadExcel(`rectification-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,
-   ['Employee ID','Name','Designation','Date','Bio Att','Manual Att','Remark'],rows.map(({p,d})=>({
-    'Employee ID':p.code,Name:p.name,Designation:p.designation||'—',Date:show(d.date),'Bio Att':bioLabel(d),'Manual Att':d.manual||'—',Remark:d.remark||'—'})));}
+   RECTIFICATION_COLUMNS,rows.map(({p,d})=>({
+    'Employee ID':p.code,Name:p.name,Designation:p.designation||'—',Date:show(d.date),'Bio Att':bioLabel(d),Rectified:'','Rectification Reason':'','Manual Att':d.manual||'—',Remark:d.remark||'—'})));}
   catch(e){setProblem((e as Error).message);}finally{setBusy('');}
  }
+ async function importRectifications(list:FileList|null){const file=list?.[0];if(!file||!data)return;setBusy('import');setProblem('');setMessage('');setImportErrors([]);
+  try{const lines=await readRectificationExcel(file),editable=new Map(all.filter(r=>r.d.kind==='editable').map(r=>[`${r.p.code.toUpperCase()}|${r.d.date}`,r]));
+   const valid:ImportedRectification[]=[],shownRows:Record<string,string>[]=[],errors:{row:number;id:string;error:string}[]=[],seen=new Set<string>();
+   for(const line of lines){const k=`${line.employeeId.toUpperCase()}|${line.date}`,found=editable.get(k);
+    let error='';if(!line.date)error='invalid Date';else if(seen.has(k))error='duplicate employee and date';else if(!found)error='case is no longer editable';else if(line.bio!==found.d.bio)error=`Bio Att changed (current ${found.d.bio})`;else if(line.rectified!=='P')error='Rectified must be P';else if(line.reason.trim().length<3)error='Rectification Reason must have at least 3 characters';
+    if(error)errors.push({row:line.row,id:line.employeeId,error});else{const current=found!;seen.add(k);valid.push({code:current.p.code,date:current.d.date,bio:current.d.bio,reason:line.reason.trim()});
+     shownRows.push({code:current.p.code,name:current.p.name,designation:current.p.designation||'',date:show(current.d.date),bio:bioLabel(current.d),manual:current.d.manual||'',reason:line.reason.trim(),row:String(line.row)});}}
+   if(valid.length)setImporting({file:file.name,valid,shown:shownRows,errors});else{setImportErrors(errors.map(errorText));setMessage(`${file.name}: no valid case to select; ${n(errors.length)} invalid row${errors.length===1?'':'s'} not selected.`);}
+  }catch(e){setProblem((e as Error).message);}finally{setBusy('');if(rectificationInput.current)rectificationInput.current.value='';}}
+ function chooseImported(indexes:number[]){
+  if(!importing)return;const {file,valid,errors}=importing,left=valid.length-indexes.length;
+  setImportErrors(errors.map(errorText));setImported({id:Date.now(),rows:indexes.map(i=>valid[i])});setImporting(undefined);
+  setMessage(`${file}: ${n(indexes.length)} valid case${indexes.length===1?'':'s'} selected for Directors' OTP${errors.length?`; ${n(errors.length)} invalid row${errors.length===1?'':'s'} not selected`:''}${left?`; ${n(left)} left out by the filters`:''}.`);
+ }
  return <>
+  {importing&&<ImportPreview title={`Rectification · ${site}`} fileName={importing.file} columns={IMPORT_COLUMNS} rows={importing.shown}
+   problems={importing.errors.map(e=>({where:`Row ${e.row}`,name:e.id||'missing Employee ID',message:e.error}))}
+   notes={["The lines chosen are selected in the Directors' OTP panel below. Nothing changes until a Director's OTP is entered."]}
+   onImport={async indexes=>chooseImported(indexes)} onClose={()=>setImporting(undefined)}/>}
   <div className="attendance-filters rect-filters">{filters}
    <div className="rect-field"><span>Manual attendance (Excel)</span><button type="button" className="rect-upload" disabled={!ready||Boolean(busy)||anyLocked} title={anyLocked?'These dates have locked attendance':undefined} onClick={()=>input.current?.click()}>
     {busy==='upload'?<RefreshCw className="spin"/>:<Upload/>}{busy==='upload'?'Uploading…':'Upload Excel file'}</button></div>
@@ -110,17 +156,23 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
   {ready&&!data&&<p className="roster-hint">{busy?'Reading…':''}</p>}
   {data&&!data.manual&&<p className="roster-hint">Upload the manual attendance Excel of {site} for {show(from)} → {show(to)}. It is compared with Other Staff and the mismatches are shown here.</p>}
   {data?.manual&&<>
-   <p className="roster-saved">Manual attendance: <b>{data.manual.fileName}</b> · uploaded by {data.manual.uploadedBy} · {when(data.manual.uploadedAt)} · {n(data.people.length)} employees (drivers and operators not included)</p>
+   <div className="rect-manual-file"><p className="roster-saved">Manual attendance: <b>{data.manual.fileName}</b> · uploaded by {data.manual.uploadedBy} · {when(data.manual.uploadedAt)} · {n(data.people.length)} employees (drivers and operators not included)</p>
+    <button type="button" className="rect-delete-manual" disabled={Boolean(busy)||anyLocked} title={anyLocked?'Unlock the selected attendance dates before deleting this file':undefined} onClick={()=>void removeManual()}>
+     {busy==='delete-manual'?<RefreshCw className="spin"/>:<Trash2/>}{busy==='delete-manual'?'Deleting…':'Delete uploaded file'}</button></div>
    {data.manualMissing.length>0&&<p className="roster-warn" role="alert"><TriangleAlert/>No manual attendance for {data.manualMissing.slice(0,8).map(show).join(', ')}{data.manualMissing.length>8?` and ${data.manualMissing.length-8} more days`:''}. Upload an Excel with these dates, or choose fewer dates, before locking.</p>}
    <div className="attendance-filters">
     <label>Show<select aria-label="Show" value={filter} onChange={e=>{setFilter(e.target.value);setShown(PAGE);}}>{FILTERS.map(([id,label])=><option key={id} value={id}>{label} ({n(counts[id])})</option>)}</select></label>
     <label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>{setSearch(e.target.value);setShown(PAGE);}}/></label>
     <button type="button" disabled={!rows.length||Boolean(busy)} onClick={()=>void exportExcel()}><Download/>{busy==='export'?'Preparing…':'Export Excel'}</button>
+    <button type="button" disabled={Boolean(busy)||!data.approval?.canRequest} onClick={()=>rectificationInput.current?.click()}><FileUp/>{busy==='import'?'Reading…':'Import Rectification Excel'}</button>
+    <input ref={rectificationInput} type="file" hidden accept={excelAccept} aria-label="Rectification Excel file" onChange={e=>void importRectifications(e.target.files)}/>
    </div>
-   <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} onApplied={async text=>{setMessage(text);await load();}}/>
-   <div className="attendance-table"><table className="rect-table" aria-label="Bio vs manual attendance">
-    <thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Date</th><th className="rect-centre">Bio Att</th><th className="rect-centre">Manual Att</th><th>Remark</th></tr></thead>
-    <tbody>{rows.length?rows.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
+   {importErrors.length>0&&<div className="roster-warn rect-import-preview" role="alert"><b>{n(importErrors.length)} imported row{importErrors.length===1?'':'s'} need correction:</b><ul>{importErrors.slice(0,10).map(e=><li key={e}>{e}</li>)}</ul>{importErrors.length>10&&<p>And {n(importErrors.length-10)} more. Correct the Excel and import it again.</p>}</div>}
+   <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} imported={imported}
+    view={{key:filter+'|'+needle,label:FILTERS.find(f=>f[0]===filter)![1],corrected:filter==='corrected',test:(p,d)=>test(d)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))}} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
+   <div className="attendance-table freeze-head"><table className="rect-table" aria-label="Bio vs manual attendance">
+    <thead><tr>{head('Employee ID','code')}{head('Name','name')}{head('Designation','designation')}{head('Date','date')}{head('Bio Att','bio','rect-centre')}{head('Manual Att','manual','rect-centre')}{head('Remark','remark')}</tr></thead>
+    <tbody>{rows.length?sorted.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
      <td>{p.code}</td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{show(d.date)}</td>
      <td className="rect-centre"><b className={bioClass(d)} title={d.calc.join('\n')}>{bioLabel(d)}</b>{d.punches.length>0&&d.bio!=='P'&&<small className="register-sub">{d.punches.join(', ')}</small>}</td>
      <td className="rect-centre">{d.manual||'—'}</td>
@@ -131,51 +183,109 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    {rows.length>shown&&<p className="help-text">{n(shown)} of {n(rows.length)} lines shown. <button type="button" className="link-button" onClick={()=>setShown(shown+PAGE)}>Show more</button></p>}
    <div className="rect-cards">
     <div className="rect-card rect-card-p"><h4>Present in both</h4><p>Bio IN and OUT plus manual P: marked P.</p></div>
-    <div className="rect-card rect-card-orange"><h4>Missing punch in bio</h4><p>IN or OUT missing: Bio Att shows MP in orange, remark “Missing punch”, changed to P only with a Director's OTP.</p></div>
-    <div className="rect-card rect-card-red"><h4>No punch in bio</h4><p>Bio missing, manual P: marked red, no edit option.</p></div>
+    <div className="rect-card rect-card-orange"><h4>MP, HD, DO or HM in bio</h4><p>Missing punch, half day, device outage or working hours missing, with manual P: changed to P* only with a Director's OTP. With manual A: no edit.</p></div>
    </div>
    <div className="rect-foot"><p><b>Attendance roster:</b> final attendance follows Bio Att, including corrections, once locked.</p>
     {lockedAll?<span className="rect-locked"><Lock/>Locked by {data.locks[0].by} · {when(data.locks[0].at)}</span>
-     :<button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button>}</div>
-   {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be uploaded again, and a change needs a Director's OTP.{openMissing>0&&` ${n(openMissing)} missing punch${openMissing===1?' is':'es are'} not corrected and will stay MP.`}</p>
+     :<span className="rect-actions"><button type="button" className="rect-save-all" disabled={Boolean(busy)||!openMissing||!data.approval?.canRequest} title="Select every editable case below for one Directors' OTP" onClick={()=>setSaveAllSignal(n=>n+1)}><Save/>Save All</button>
+      <button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length||data.validation?.safeToLock===false} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button></span>}</div>
+   {data.validation?.conflicts.length?<p className="roster-warn" role="alert"><TriangleAlert/><b>Lock stopped:</b> {n(data.validation.conflicts.length)} employee-date record{data.validation.conflicts.length===1?' has':'s have'} raw DAT punches but is calculated Absent. Correct the Employee Master or machine/site mapping, then show attendance again. {data.validation.conflicts.slice(0,5).map(c=>`${c.employeeId} (${show(c.date)})`).join(', ')}{data.validation.conflicts.length>5?' …':''}</p>:null}
+   {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be uploaded again, and a change needs a Director's OTP.{openMissing>0&&` ${n(openMissing)} editable day${openMissing===1?' is':'s are'} not corrected and will stay as in bio (MP, HD, DO or HM).`}</p>
     <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void lock()}>{busy==='lock'?'Locking…':'Yes, lock attendance'}</button><button type="button" disabled={Boolean(busy)} onClick={()=>setConfirm(false)}>Cancel</button></div>}
+   <RectificationUnlock key={'unlock-'+(data.approval?.unlockPending?.id||'none')+'-'+data.locks.length} grant={grant} site={site} from={from} to={to} data={data} onUnlocked={async text=>{setMessage(text);await load();}}/>
   </>}
  </>;
 }
 
 function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  const [data,setData]=useState<FinalData|null>(null),[problem,setProblem]=useState(''),[search,setSearch]=useState('');
+ const [reload,setReload]=useState(0),[refreshing,setRefreshing]=useState(false),[refreshed,setRefreshed]=useState('');
  useEffect(()=>{if(!ready)return;let live=true;
   api<FinalData>(grant,'attendance/dat/final?'+new URLSearchParams({site,from,to}),'GET',undefined,90_000).then(r=>{if(live)setData(r);}).catch(e=>{if(live)setProblem((e as Error).message);});
-  return()=>{live=false;};},[]); // eslint-disable-line react-hooks/exhaustive-deps
+  return()=>{live=false;};},[reload]); // eslint-disable-line react-hooks/exhaustive-deps
+ // Refresh locked days: a locked A takes the approved leave / OD / holiday / weekly off the HR calendar now gives,
+ // and an OUT-only biometric day becomes P under the all-site single-punch rule. From 1 Nov 2026 a locked A, MP or HD
+ // whose biometric day is P by the first In → last Out hard rule (owner, 5 Dec 2026) becomes P.
+ async function refreshLocked(){
+  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nFrom 1 Nov 2026 a locked A, MP or HD becomes P when the biometric day is P by the hard rule: first In → last Out of the day, whatever the hours. Otherwise a locked A changes only for approved leave / OD / VTC / C-off / public holiday / weekly off, or when the biometric day has OUT punch(es) but no IN punch. OUT-only becomes P, unless the manual sheet says A: then manual A wins, and an OUT-only P refreshed earlier goes back to A. Working hours missing (HM) up to 30 Nov 2026 becomes P, unless the manual sheet says A. A locked PH inside approved paid leave becomes PL (hard rule: a public holiday inside PL is PL). An IN-only punch, P* correction and every other locked status stay.`))return;
+  setRefreshing(true);setRefreshed('');setProblem('');
+  try{
+   const r=await api<{updated:number;employees:{code:string;name:string;days:{date:string;to:string}[]}[]}>(grant,'attendance/dat/final/refresh','POST',{site,from,to},120_000);
+   setRefreshed(r.updated?`${n(r.updated)} locked day${r.updated===1?'':'s'} updated: `+r.employees.map(e=>`${e.code} ${e.name} (${[...new Set(e.days.map(d=>d.to))].join('/')} × ${e.days.length})`).join(', ')+'.'
+    :'Nothing to update: every locked day already matches the HR calendar, the OUT-only punch rule and the first In → last Out rule.');
+   setReload(x=>x+1);
+  }catch(e){setProblem((e as Error).message);}finally{setRefreshing(false);}
+ }
  const needle=search.trim().toLowerCase();
  const people=(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle)));
  const locked=new Set(data?.locks.map(l=>l.day)),open=data?data.dates.length-locked.size:0;
- const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['Leave','leave'],['OD','od'],['PH','ph'],['WO','wo'],['Absent','absent'],['DO / HM','check']];
+ const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['PL (paid)','leave'],['L (not paid)','unpaidLeave'],['OD','od'],['VTC','vtc'],['PH','ph'],['WO','wo'],['Absent','absent']];
+ // The Employee and total columns sort (owner, 30 Nov 2026, sorting audit); the date columns stay plain and the Excel keeps its order.
+ const {sorted,sort,onSort}=useTableSort(people,(p,key)=>key==='name'?p.name:p.totals[key as keyof FinalPerson['totals']]);
  async function exportExcel(){
   if(!data)return;
   const head=(d:string)=>show(d)+(locked.has(d)?'':' (not locked)');
   await downloadExcel(`final-report-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,['Sr. No.','Employee ID','Name','Designation','Department',...data.dates.map(head),...TOTALS.map(t=>t[0])],
-   data.people.map((p,i)=>({'Sr. No.':i+1,'Employee ID':p.code,Name:p.name,Designation:p.designation,Department:p.department,...Object.fromEntries(p.days.map(d=>[head(d.date),d.code])),...Object.fromEntries(TOTALS.map(([label,k])=>[label,p.totals[k]]))})));
+   data.people.map((p,i)=>({'Sr. No.':i+1,'Employee ID':p.code,Name:p.name,Designation:p.designation,Department:p.department,...Object.fromEntries(p.days.map(d=>[head(d.date),finalReportCode(d.code)])),...Object.fromEntries(TOTALS.map(([label,k])=>[label,p.totals[k]]))})));
  }
  return <>
   <div className="attendance-filters">{filters}
    {data&&<label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
-   {data&&<button type="button" disabled={!data.people.length} onClick={()=>void exportExcel()}><Download/>Download Excel</button>}</div>
+   {data&&<button type="button" disabled={!data.people.length} onClick={()=>void exportExcel()}><Download/>Download Excel</button>}
+   {data&&data.locks.length>0&&<button type="button" disabled={refreshing} onClick={()=>void refreshLocked()} title="Bring approved leave, OD, holidays, OUT-only punches and first In → last Out days (from 1 Nov 2026) into locked days"><RefreshCw/>{refreshing?'Refreshing…':'Refresh leave / OD / punches on locked days'}</button>}</div>
   {notes}
+  {refreshed&&<p className="attendance-success" role="status">{refreshed}</p>}
   {problem&&<p className="error" role="alert">{problem}</p>}
   {ready&&!data&&!problem&&<p className="roster-hint">Reading the final report…</p>}
   {data&&<>
-   {open===0?<p className="attendance-success" role="status">Locked: {show(from)} → {show(to)}, by {data.locks[0].by} · {when(data.locks[0].at)}</p>
+   {data.manualMissing?.length>0&&<p className="roster-warn" role="status"><TriangleAlert/>{n(data.manualMissing.length)} selected day{data.manualMissing.length===1?' is':'s are'} not in the uploaded manual attendance and {data.manualMissing.length===1?'is':'are'} excluded from this Final Report and its totals: {data.manualMissing.slice(0,8).map(show).join(', ')}{data.manualMissing.length>8?` and ${n(data.manualMissing.length-8)} more`:''}.</p>}
+   {data.dates.length===0?<p className="roster-warn" role="status"><TriangleAlert/>No selected date is covered by the uploaded manual attendance yet.</p>
+    :open===0?<p className="attendance-success" role="status">Locked covered dates: {show(data.dates[0])} → {show(data.dates[data.dates.length-1])}, by {data.locks[0].by} · {when(data.locks[0].at)}</p>
     :<p className="roster-warn" role="status"><TriangleAlert/>{locked.size?`${open} of ${data.dates.length} days are`:'These days are'} not locked yet: shown as they stand now, and can still change until “Lock attendance” in Rectification.</p>}
-   <div className="attendance-table"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
-    <thead><tr><th className="dat-fixed">Employee</th>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label])=><th key={label}>{label}</th>)}</tr></thead>
-    <tbody>{people.length?people.map(p=><tr key={p.key}><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
-     {p.days.map(d=><td key={d.date}>{d.code?<b className={finalClass(d.code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{d.code}</b>:'—'}</td>)}
-     {TOTALS.map(([label,k])=><td key={label} className={'roster-total'+(k==='absent'&&p.totals.absent?' rect-red':'')}>{p.totals[k]}</td>)}</tr>)
-     :<tr><td colSpan={data.dates.length+8} className="attendance-empty">{data.people.length?'No employee matches the search.':`No Other Staff attendance for ${site} in these dates.`}</td></tr>}</tbody>
+   <div className="attendance-table freeze-head"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
+    <thead><tr><th>Sr. No.</th><SortableHeader className="dat-fixed" label="Employee" sortKey="name" sort={sort} onSort={onSort} data-smart-print-columns={JSON.stringify(['Employee ID','Employee Name','Designation'])}/>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label,k])=><SortableHeader key={label} label={label} sortKey={k} sort={sort} onSort={onSort}/>)}</tr></thead>
+    <tbody>{people.length?sorted.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name" data-smart-print-values={JSON.stringify([p.code,p.name,p.designation])}><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
+     {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}
+     {TOTALS.map(([label,k])=><td key={label} className={'roster-total'+(k==='absent'&&p.totals.absent?' rect-red':'')}>{p.totals[k]??0}</td>)}</tr>)
+     :<tr><td colSpan={data.dates.length+9} className="attendance-empty">{data.people.length?'No employee matches the search.':`No Other Staff attendance for ${site} in these dates.`}</td></tr>}</tbody>
    </table></div>
    <div className="dat-key rect-key" aria-label="Final report key">{FINAL_KEY.map(([code,label])=><span key={code}><b className={finalClass(code)}>{code}</b>{label}</span>)}</div>
   </>}
+  {ready&&<CalendarCheck grant={grant} site={site} from={from} to={to}/>}
  </>;
+}
+
+type CheckRecord={source:string;id:string;code:string;name:string;status:string;site:string};
+type CheckOd={id:string;code:string;status:string;employee_id:string;employee_number:string|null;from_date:string;to_date:string;duty_type:string|null};
+type CheckData={number:string;error?:string;records:CheckRecord[];odRequests:CheckOd[];decision:{joinedLive:number;registerLines:number;picked:string;reason:string}|null;
+ picked:string;odsRead:unknown[];odsUsed:unknown[];leavesRead:unknown[];days:{date:string;calendar:string}[]};
+/** Calendar check (owner, 3 Dec 2026): why an approved leave or OD does or does not reach Rectification and the Final Report. Read only. */
+function CalendarCheck({grant,site,from,to}:{grant:string;site:string;from:string;to:string}){
+ const [code,setCode]=useState(''),[result,setResult]=useState<CheckData|null>(null),[problem,setProblem]=useState(''),[busy,setBusy]=useState(false);
+ async function run(){
+  setBusy(true);setProblem('');setResult(null);
+  try{setResult(await api<CheckData>(grant,'attendance/calendar-check?'+new URLSearchParams({code:code.trim(),site,from,to}),'GET',undefined,60_000));}
+  catch(e){setProblem((e as Error).message);}finally{setBusy(false);}
+ }
+ const marks=result?.days.reduce<Record<string,number>>((a,d)=>{const k=d.calendar||'none';a[k]=(a[k]||0)+1;return a;},{});
+ return <details className="rect-calendar-check">
+  <summary>Calendar check: why is leave / OD not shown?</summary>
+  <form className="attendance-filters" onSubmit={e=>{e.preventDefault();void run();}}>
+   <label>Employee ID<input value={code} onChange={e=>setCode(e.target.value)} placeholder="CMLL19648" aria-label="Employee ID to check"/></label>
+   <button type="submit" disabled={busy||!code.trim()}><Search/>{busy?'Checking…':'Check'}</button>
+  </form>
+  {problem&&<p className="error" role="alert">{problem}</p>}
+  {result?.error&&<p className="roster-warn" role="status">{result.error}</p>}
+  {result&&!result.error&&<div className="rect-check-result">
+   <p><strong>Decision:</strong> {result.decision?.picked?`picked ${result.decision.picked}`:'person left out'} — {result.decision?.reason||'—'}</p>
+   <p><strong>Calendar marks {show(from)} → {show(to)}:</strong> {marks&&Object.keys(marks).length?Object.entries(marks).map(([k,v])=>`${k} × ${v}`).join(', '):'no days (person left out)'}</p>
+   <p><strong>OD read:</strong> {result.odsRead.length} · <strong>OD used:</strong> {result.odsUsed.length} · <strong>Leave read:</strong> {result.leavesRead.length}</p>
+   <table className="register-grid" aria-label="Records with this number"><thead><tr><th>Record</th><th>ID</th><th>Code</th><th>Name</th><th>Status</th><th>Site</th></tr></thead>
+    <tbody>{result.records.length?result.records.map(r=><tr key={r.source+r.id}><td>{r.source==='joined'?'Employee record':'Employee Master line'}</td><td><small>{r.id}</small></td><td>{r.code}</td><td>{r.name}</td><td>{r.status||'—'}</td><td>{r.site||'—'}</td></tr>)
+     :<tr><td colSpan={6}>No record holds this number.</td></tr>}</tbody></table>
+   <table className="register-grid" aria-label="OD requests of this number"><thead><tr><th>OD request</th><th>Status</th><th>Dates</th><th>Linked to</th><th>Number</th><th>Duty type</th></tr></thead>
+    <tbody>{result.odRequests.length?result.odRequests.map(o=><tr key={o.id}><td>{o.code}</td><td>{o.status}</td><td>{show(o.from_date)} → {show(o.to_date)}</td><td><small>{o.employee_id}</small></td><td>{o.employee_number||'—'}</td><td>{o.duty_type||'—'}</td></tr>)
+     :<tr><td colSpan={6}>No OD request in these dates.</td></tr>}</tbody></table>
+  </div>}
+ </details>;
 }

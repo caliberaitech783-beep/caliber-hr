@@ -58,6 +58,7 @@ span.register-cell{display:inline-block;padding:3px 8px}
 .code-CO{background:#e1f5ee;color:#085041}
 .code-L{background:#fbeaf0;color:#72243e}
 .code-OD{background:#e6f1fb;color:#0c447c}
+.code-VTC{background:#fdf1dc;color:#7a4a00}
 .code-MP{background:#faece7;color:#712b13}
 /* Working-hours rules (Manual Biometric of a switched-on site) */
 .code-SH{background:#fdf3d6;color:#7a4b00;outline:1px dashed #c08a1a}
@@ -233,3 +234,8 @@ span.register-cell{display:inline-block;padding:3px 8px}
 .biometric-machines .machine-checked{display:block;margin-top:4px;font-size:11px;color:#8a7f96;white-space:nowrap}
 .biometric-machines .machine-actions .spinning{animation:machine-refresh-spin .8s linear infinite}
 @keyframes machine-refresh-spin{to{transform:rotate(360deg)}}
+/* Frozen heading row (owner, 2 Dec 2026): Other Staff, Rectification and Final Report. The box scrolls both ways, so the heading sticks to its top while the people scroll. */
+.attendance-table.freeze-head{max-height:max(320px,calc(100vh - 220px));overflow:auto}
+.freeze-head thead th{position:sticky;top:0;z-index:2;background:#faf7fc;box-shadow:inset 0 -1px 0 #e8def3}
+.freeze-head thead th:first-child{z-index:3}
+.freeze-head thead th.rect-open-day{background:#fff5e8}

@@ -1,10 +1,11 @@
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import App from './App';
+import App,{setStartupRetryPause,temporaryStartupError} from './App';
+import {setApiRetryPause} from './api';
 import appSource from './App.tsx?raw';
 import * as joiningDrafts from './joiningDrafts';
 import {DOCS,type Trial} from './trial-workflow-preview/records';
-afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();});
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();setStartupRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));setApiRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));});
 it('hides Administration even when assigned in the Pulse session',async()=>{
  const profile={name:'Test user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Administration']}};
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
@@ -114,7 +115,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  await screen.findByRole('button',{name:'Attendance Management'});
  const sidebar=screen.getByRole('complementary');
  const smartSearch=within(sidebar).getByLabelText('Smart search navigation');
- expect(within(sidebar).getByRole('button',{name:'VTC Batch Module'})).toBeTruthy();
+ expect(within(sidebar).queryByRole('button',{name:'VTC Batch Module'})).toBeNull();
  /* The top bar's search button opens its own search box under it: menus and sub menus, opened from the list. */
  const searchButton=screen.getByRole('button',{name:'Search menus'});
  expect(searchButton).toHaveAttribute('aria-expanded','false');
@@ -153,7 +154,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  expect(document.querySelector('.day-scene')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Notifications'}));
  expect(await screen.findByText('No new notifications.')).toBeTruthy();
- expect(within(sidebar).getByRole('button',{name:'Leave / OD / Gatepass'})).toBeTruthy();
+ expect(within(sidebar).getByRole('button',{name:'Leave / OD / Gatepass / VTC'})).toBeTruthy();
  fireEvent.click(within(sidebar).getByRole('button',{name:'Attendance Management'}));
  expect(screen.getByRole('heading',{name:'Attendance Management'})).toBeTruthy();
  const attendanceMenu=within(sidebar).getByLabelText('Attendance Management submenus');
@@ -175,6 +176,18 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
   fireEvent.click(screen.getByRole('button',{name}));
   expect(screen.getByRole('heading',{name})).toBeTruthy();
  }
+ /* Owner, 30 Nov 2026: Final Attendance Roster and Salary Processing moved from MIS to HR. They run in Pulse-II.
+    Owner, 1 Dec 2026: shown on the same page (a frame in the workspace); the click never opens a new tab. */
+ const opened=vi.spyOn(window,'open').mockReturnValue(null);
+ for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard'],['Final Attendance Roster','final-attendance-roster'],['Other Income & Deductions','salary-adjustments'],['Salary Processing','salary-processing']]){
+  fireEvent.click(within(sidebar).getByRole('button',{name}));
+  expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
+  expect(screen.getByTitle(name)).toHaveAttribute('src',`https://pulse-ll.cmll.in/?page=${slug}`);
+  expect(screen.getByRole('link',{name:'Open in a new tab'})).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
+ }
+ expect(opened).not.toHaveBeenCalled();
+ /* Salary Hold (owner, 1 Dec 2026) is only for the six named RHR and Director logins. */
+ expect(within(sidebar).queryByRole('button',{name:'Salary Hold'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Asset Management'}));
  expect(screen.getByRole('heading',{name:'Asset Management',level:1})).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Calendar'}));
@@ -191,6 +204,20 @@ it('shows only explicitly assigned desktop privileges',async()=>{
  const sidebar=await screen.findByRole('complementary');
  for(const name of ['Dashboard','Employee Master','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
  for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Master','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
+ window.location.hash='';
+});
+
+it('shows Salary Hold to a named Director who has no other Payroll Management menu',async()=>{
+ const profile={name:'Mohit Chadda',actor:'mohitchadda',permissions:{application:'HR',hrDesktopAccess:['Dashboard']}};
+ window.location.hash='Payroll%20Management';
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(String(url).includes('/salary-hold/sheets')?{sheets:[]}:{profile,modules:{}}));
+ render(<App/>);
+ const sidebar=await screen.findByRole('complementary');
+ expect(within(sidebar).getByRole('button',{name:'Payroll Management'})).toBeTruthy();
+ expect(await within(sidebar).findByRole('button',{name:'Salary Hold'})).toBeTruthy();
+ for(const name of ['Salary Scheme','Payroll Processing','Salary Processing'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
+ expect(await screen.findByRole('heading',{name:'Salary Hold'})).toBeTruthy();
  window.location.hash='';
 });
 
@@ -249,20 +276,29 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   fireEvent.click(screen.getByRole('button',{name:'OD'}));
   expect(screen.getByRole('heading',{name:'OD Approval Flow'})).toBeTruthy();
   expect(await screen.findByRole('button',{name:'Save OD flow'})).toBeTruthy();
+  expect(screen.queryByLabelText(/Gate Security/i)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Gate Pass'}));
+  expect(await screen.findByLabelText(/Gate Security — Pulse usernames/i)).toBeTruthy();
+  expect(screen.getByRole('button',{name:'CMLLHRBOT'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Trial Status bot'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Trial Hierarchy'}));
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   window.location.hash='';
  });
 
 it('restores a saved session with one authenticated configuration request',async()=>{
+ /* This test's own sign-in, and only the requests made with it are counted: a request an earlier test of this file
+    started can finish late on a slow machine and reach this fetch mock with that test's grant (the website deploy of
+    1 Dec 2026, #264, failed on "called 2 times" while every local run passed). */
+ const grant='s'.repeat(43);
  const profile={name:'Saved user',actor:'test',permissions:{application:'HR',hrDesktopAccess:[]}};
- sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
- const request=vi.fn(async()=>Response.json({profile,modules:{}}));
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant,profile}));
+ const request=vi.fn(async(_url:string,_options?:RequestInit)=>Response.json({profile,modules:{}}));
  vi.stubGlobal('fetch',request);
  render(<App/>,{reactStrictMode:true});
  await screen.findByText('No HR menus are assigned. Contact your Pulse administrator.');
- expect(request).toHaveBeenCalledTimes(1);
- expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/api\/config$/),expect.anything());
+ const ours=request.mock.calls.filter(([,options])=>new Headers(options?.headers).get('Authorization')===`Bearer ${grant}`);
+ expect(ours.map(([url])=>url)).toEqual([expect.stringMatching(/\/api\/config$/)]);
 });
 
 it('keeps the saved session and automatically retries configuration during a temporary API outage',async()=>{
@@ -280,6 +316,23 @@ it('keeps the saved session and automatically retries configuration during a tem
  expect(sessionStorage.getItem('hrPulseSession')).not.toBeNull();
  expect(screen.queryByRole('alert')).toBeNull();
  expect(configCalls()).toBe(2);
+});
+
+it('keeps reconnecting after the quick API retries are exhausted and recovers without sign-out',async()=>{
+ setStartupRetryPause(async()=>{});setApiRetryPause(async()=>{});
+ const profile={name:'Saved user',actor:'test',permissions:{application:'HR',hrDesktopAccess:[]}};
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'r'.repeat(43),profile}));
+ let configCalls=0;
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/api/config')&&++configCalls<=3?Promise.reject(new TypeError('network offline')):Response.json({profile,modules:{}})));
+ render(<App/>);
+ await screen.findByText('No HR menus are assigned. Contact your Pulse administrator.');
+ expect(configCalls).toBe(4);expect(sessionStorage.getItem('hrPulseSession')).not.toBeNull();
+});
+
+it('retries only temporary startup failures',()=>{
+ expect(temporaryStartupError('HR Pulse could not be reached. Check the connection and try again.')).toBe(true);
+ expect(temporaryStartupError('Service unavailable')).toBe(true);
+ expect(temporaryStartupError('HR access is not assigned to this account.')).toBe(false);
 });
 
 it('returns to sign-in when the HR API rejects a saved session',async()=>{
@@ -306,7 +359,7 @@ it('places both settings sections around reports and opens their module chips',a
  expect(await screen.findByRole('heading',{name:'Access permission'})).toBeVisible();
  const sidebar=within(screen.getByRole('navigation'));
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
- expect(names.slice(-5)).toEqual(['Compliance & Statutory','Reports & MIS','Audit Logs','Administration & Settings','Others']);
+ expect(names.slice(-6)).toEqual(['Compliance & Statutory','Reports & MIS','Audit Logs','Other Masters','Administration & Settings','Others']);
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
  expect(await screen.findByRole('button',{name:'Audit register'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(sidebar.getByRole('button',{name:'Others'}));

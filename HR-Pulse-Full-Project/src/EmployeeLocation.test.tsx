@@ -63,6 +63,21 @@ describe('Corporate / HO import headers',()=>{
   expect(resolveCorporateReferences([{}],[{id:'old-company',kind:'companies',code:'OLD',name:'Old company'},{id:'company-1',kind:'companies',code:'CMLL',name:'Caliber Mining and Logistics'}])[0]).toMatchObject({companyId:'company-1'});
   expect(()=>resolveCorporateReferences([{}],[])).toThrow(/Caliber Mining And Logistics Ltd Company master/);
  });
+ it('matches current company labels, legacy names and codes without mixing companies',()=>{
+  const companies=[
+   {id:'caliber',kind:'companies',code:'CMPL',name:'CALIBER MINING AND LOGISTICS LIMITED'},
+   {id:'jv',kind:'companies',code:'CMPLSCRJV',name:'CMPL SCR JOINT VENTURE'},
+   {id:'chadda',kind:'companies',code:'CHADDA',name:'CHADDA TRADING CO.'},
+   {id:'ksr',kind:'companies',code:'KSR',name:'KSR FREIGHT CARRIERS'},
+  ];
+  for(const selected of ['Caliber Mining And Logistics Ltd','CALIBER MINING AND LOGISTICS LIMITED','Caliber Mining & Logistics','CMLL','CMPL'])expect(resolveCorporateReferences([{}],companies,selected)[0].companyId).toBe('caliber');
+  for(const selected of ['Caliber Mining And Logistics Ltd SCR JV','CMPL SCR JOINT VENTURE','CMPL-SCR-JV'])expect(resolveCorporateReferences([{}],companies,selected)[0].companyId).toBe('jv');
+  expect(resolveCorporateReferences([{}],companies,'CHADDA TRADING COMPANY')[0].companyId).toBe('chadda');
+  expect(resolveCorporateReferences([{}],companies,' ksr freight carriers ')[0].companyId).toBe('ksr');
+  expect(resolveCorporateReferences([{}],companies)[0].companyId).toBe('caliber');
+  expect(()=>resolveCorporateReferences([{}],companies,'Unknown company')).toThrow(/active Company master/);
+  expect(()=>resolveCorporateReferences([{}],[...companies,{...companies[0],id:'duplicate'}],'CMLL')).toThrow(/active Company master/);
+ });
  it('normalizes spreadsheet employment categories for the API',()=>{
   expect(normalizeEmploymentCategory('PERMANENT')).toBe('Permanent');
   expect(normalizeEmploymentCategory('TEMPORARY')).toBe('Contract');
@@ -283,7 +298,7 @@ describe('Employee Master tabs',()=>{
  });
  it('edits the selected employee on a later page and keeps changes after a failed save',async()=>{
   const first={id:'first',code:'EMP-01',name:'First Employee',status:'ACTIVE',version:2,data:{}};
-  const second={id:'second',code:'EMP-02',name:'Second Employee',status:'ACTIVE',version:4,data:{mobile:'9876543210',officeData:{Qualification:'B.Tech'}}};
+  const second={id:'second',code:'EMP-02',name:'Second Employee',status:'ACTIVE',version:4,data:{mobile:'9876543210',officeData:{Qualification:'B.Tech','Full Name as per Aadhar':'Second Employee Aadhaar','Salary Structure /Scheme':'HPC','Future Joining Field':'Future value'}}};
   const saved={...second,version:5,data:{mobile:'9999999999',officeData:{Qualification:'M.Tech','Mobile *':'9999999999'}}};
   const notice=vi.fn();let attempts=0;
   const fetchMock=vi.fn(async(url:string,options?:RequestInit)=>{
@@ -309,6 +324,14 @@ describe('Employee Master tabs',()=>{
    fireEvent.click(edit);
    const editor=within(screen.getByRole('dialog',{name:'Edit employee details'}));
    expect(editor.getByLabelText('Mobile')).toHaveValue('9876543210');
+   expect(editor.getByLabelText('Full Name as per Aadhar')).toHaveValue('Second Employee Aadhaar');
+   expect(editor.getByRole('button',{name:'Salary Details'})).toBeInTheDocument();
+   fireEvent.click(editor.getByRole('button',{name:'Salary Details'}));
+   expect(editor.getByLabelText('Salary Structure /Scheme')).toHaveValue('HPC');
+   expect(editor.getByRole('button',{name:'Additional Joining Fields'})).toBeInTheDocument();
+   fireEvent.click(editor.getByRole('button',{name:'Additional Joining Fields'}));
+   expect(editor.getByLabelText('Future Joining Field')).toHaveValue('Future value');
+   fireEvent.click(editor.getByRole('button',{name:'Joining & Personal Details'}));
    fireEvent.change(editor.getByLabelText('Mobile'),{target:{value:'9999999999'}});
    fireEvent.click(editor.getByRole('button',{name:'Educational Details'}));
    expect(editor.getByLabelText('Qualification')).toHaveValue('B.Tech');
@@ -324,6 +347,33 @@ describe('Employee Master tabs',()=>{
    expect(screen.getByText('9999999999')).toBeInTheDocument();
    expect(notice).toHaveBeenCalledWith('Employee EMP-02 updated');
   }finally{vi.unstubAllGlobals();}
+ });
+ it('imports employees with filter: the file opens in a preview and only the lines shown and ticked are saved',async()=>{
+  const {write,utils:xlsx}=await import('xlsx');
+  const posts:unknown[]=[];
+  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'g'.repeat(43),profile:{permissions:{site:'',adminLevel:'All'}}}));
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+   if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));return Response.json({imported:1});}
+   return Response.json(String(url).endsWith('/lookups')?[{id:'company-1',kind:'companies',code:'CMLL',name:'Caliber Mining and Logistics'}]:{rows:[],total:0,pageSize:50});
+  }));
+  try{
+   const notice=vi.fn();
+   render(<EmployeeLocation grant={'g'.repeat(43)} notice={notice}/>);
+   const row=(code:string,name:string,site:string)=>({id:code,kind:'employees',code,name,data:{officeData:{'Joining Category *':'CORPORATE','Employee Code':code,'Full Name *':name,'Site *':site}} as any,status:'DRAFT',version:1,updated_at:'2026-12-01'});
+   const book=xlsx.book_new();xlsx.book_append_sheet(book,xlsx.aoa_to_sheet(corporateOfficeExportGrid([row('EMP-1','Asha Rao','Nagpur Office'),row('EMP-2','Bharat Sen','Chandrapur HO')] as any)),'Employees');
+   const bytes=write(book,{type:'array',bookType:'xlsx'}) as ArrayBuffer,file=new File([bytes],'office.xlsx');
+   Object.defineProperty(file,'arrayBuffer',{value:async()=>bytes});
+   fireEvent.change(screen.getByLabelText('Import employee file'),{target:{files:[file]}});
+   const preview=await screen.findByRole('dialog',{name:/^Import with filter:/});
+   expect(posts).toHaveLength(0);
+   expect(within(preview).getByRole('cell',{name:'Chandrapur Head Office'})).toBeTruthy();
+   fireEvent.click(within(preview).getByRole('checkbox',{name:'Import EMP-2 Bharat Sen'}));
+   fireEvent.click(within(preview).getByRole('button',{name:'Import 1 line'}));
+   await waitFor(()=>expect(posts).toHaveLength(1));
+   expect((posts[0] as {records:{code:string}[]}).records.map(record=>record.code)).toEqual(['EMP-1']);
+   await waitFor(()=>expect(screen.queryByRole('dialog',{name:/^Import with filter:/})).toBeNull());
+   expect(notice).toHaveBeenCalledWith('1 employee drafts saved · 1 left out by the filters');
+  }finally{vi.unstubAllGlobals();sessionStorage.removeItem('hrPulseSession');}
  });
  it('shows the requested tabs and the complete joining workflow',async()=>{
   const view=render(<EmployeeLocation/>);
@@ -440,7 +490,7 @@ describe('Employee Master tabs',()=>{
   const salaryType=salary.getByLabelText(/^Salary Type/);
   expect(salary.getByLabelText(/^PT State/)).toBeTruthy();
   expect(salary.queryByLabelText('Bank Name')).toBeNull();
-  expect(within(salaryType).queryAllByRole('option').map(option=>option.textContent)).toEqual(['Select','HPC Rate (Govt daily wage)','Non-HPC (Fixed monthly salary)','Standard Salary (Corporate / Head Office)','Standard Salary (Women)','Without Compliance']);
+  expect(within(salaryType).queryAllByRole('option').map(option=>option.textContent)).toEqual(['Select','HPC Rate (Govt daily wage)','Non-HPC (Fixed monthly salary)','SITE_STAFF (Non-HPC, PH not paid)','Standard Salary (Corporate / Head Office)','Standard Salary (Women)','Without Compliance']);
   fireEvent.change(salaryType,{target:{value:'HPC'}});
   fireEvent.change(screen.getByLabelText(/^Skill Category/),{target:{value:'1341'}});
   expect((screen.getByLabelText(/^Govt Wage Rate/) as HTMLInputElement).value).toBe('₹1,341 / day');
@@ -598,8 +648,15 @@ describe('Employee Master tabs',()=>{
   expect((screen.getByLabelText('Upload Medical fitness certificate') as HTMLInputElement).required).toBe(false);
   expect(screen.getByLabelText('Upload Driving licence')).toBeRequired();
   expect(screen.getByRole('button',{name:'Bulk Upload'})).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Bulk upload documents'),{target:{files:[new File(['a'],'offer.pdf',{type:'application/pdf'}),new File(['b'],'photo.png',{type:'image/png'})]}});
-  expect(screen.getByText('Bulk uploaded documents (2)')).toBeTruthy();
+  // Import with filter: the files open in the preview first; an unticked file is never added.
+  fireEvent.change(screen.getByLabelText('Bulk upload documents'),{target:{files:[new File(['a'],'offer.pdf',{type:'application/pdf'}),new File(['b'],'photo.png',{type:'image/png'}),new File(['c'],'old scan.png',{type:'image/png'})]}});
+  const bulkPreview=screen.getByRole('dialog',{name:'Import with filter: Bulk upload documents'});
+  expect(screen.queryByText(/Bulk uploaded documents \(/)).toBeNull();
+  fireEvent.click(within(bulkPreview).getByRole('checkbox',{name:/^Import old scan\.png/}));
+  await act(async()=>{fireEvent.click(within(bulkPreview).getByRole('button',{name:'Import 2 files'}));});
+  expect(screen.queryByRole('dialog',{name:/Import with filter/})).toBeNull();
+  expect(await screen.findByText('Bulk uploaded documents (2)')).toBeTruthy();
+  expect(screen.queryByText('old scan.png')).toBeNull();
   fireEvent.click(screen.getByText('offer.pdf').closest('tr')!.querySelector<HTMLButtonElement>('button.remove')!);
   expect(screen.getByText('Bulk uploaded documents (1)')).toBeTruthy();expect(screen.getByText('photo.png')).toBeTruthy();expect(screen.queryByText('offer.pdf')).toBeNull();
   expect(screen.getByLabelText('Upload Operator competency certificate')).toBeTruthy();

@@ -2,6 +2,7 @@ import {EmployeeAssets} from './EmployeeAssets';
 import {useEffect,useState} from 'react';
 import {api,type Module} from './api';
 import LegacyAssetManagement from './LegacyAssetManagement';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './assetManagement.css';
 type Field={key:string;label:string;type:string;required?:boolean;options?:string[]};
 type Category={id:string;name:string;prefix:string;data:{group:string;rate:number;method:string;serialMandatory:boolean;fields:Field[]}};
@@ -14,6 +15,26 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).forma
 const actions:Record<string,string[]>={Available:['Issue','Send for repair','Mark lost','Dispose'],Assigned:['Return','Transfer','Mark lost'],'Under Repair':['Repair done','Mark lost','Dispose'],Lost:['Found','Dispose'],Disposed:[]};
 function Input({label,value,change,type='text',required=false,options}:{label:string;value:any;change:(v:any)=>void;type?:string;required?:boolean;options?:{value:string;label:string}[]}){return <label className="asset-field">{label}{required?' *':''}{options?<select value={value??''} required={required} onChange={e=>change(e.target.value)}><option value="">Select…</option>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>:<input type={type} required={required} min={type==='number'?0:undefined} step={type==='number'?'any':undefined} value={value??''} onChange={e=>change(e.target.value)}/>}</label>;}
 const opts=(values:string[])=>values.map(value=>({value,label:value}));
+/* One asset list (register, overdue returns, expiring warranties, movement history) whose headings sort it on one click
+   (owner, 30 Nov 2026, sorting audit); Actions stays a plain heading. */
+const assetHeadings=[['tag','Tag / name'],['category','Category'],['location','Location'],['employee','Employee'],['status','Status'],['bookValue','Book value']] as const;
+function AssetTable({items,label,locationName,open}:{items:Asset[];label:string;locationName:(a:Asset)=>string|undefined;open:(a:Asset)=>void}){
+ const {sorted,sort,onSort}=useTableSort(items,(a,key)=>key==='tag'?a.tag:key==='category'?a.category:key==='location'?locationName(a):key==='employee'?a.employee:key==='status'?a.status:a.bookValue);
+ return <>
+   <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
+     <table className="asset-register-table">
+       <thead><tr>{assetHeadings.map(([key,heading])=><SortableHeader key={heading} scope="col" label={heading} sortKey={key} sort={sort} onSort={onSort}/>)}<th scope="col" className="row-action-heading">Actions</th></tr></thead>
+       <tbody>{sorted.map(a=><tr key={a.id}>
+         <td><strong>{a.tag}</strong><br/>{a.data.name}</td><td>{a.category}</td>
+         <td>{locationName(a)}</td><td>{a.employee||'—'}</td>
+         <td><span className="asset-state">{a.status}</span></td><td className="asset-amount">{money(a.bookValue)}</td>
+         <td className="row-actions"><button onClick={()=>open(a)}>View</button></td>
+       </tr>)}</tbody>
+     </table>
+   </div>
+   {!items.length&&<p className="empty">No assets found.</p>}
+ </>;
+}
 export default function AssetManagement({grant,config,notice}:{grant:string;config:Record<string,Module>;notice:(s:string)=>void}){
  const [boot,setBoot]=useState<Bootstrap|null>(null),[rows,setRows]=useState<Asset[]>([]),[tab,setTab]=useState('Dashboard'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[search,setSearch]=useState(''),[status,setStatus]=useState(''),[category,setCategory]=useState(''),[location,setLocation]=useState(''),[dialog,setDialog]=useState(''),[form,setForm]=useState<Record<string,any>>({}),[detail,setDetail]=useState<any>(null),[employee,setEmployee]=useState(''),[reminders,setReminders]=useState<any[]>([]);
  async function refresh(){setError('');try{const [b,r,m]=await Promise.all([api<Bootstrap>(grant,'asset-management/bootstrap'),api<Asset[]>(grant,'asset-management/register'),api<any[]>(grant,'asset-management/reminders')]);setBoot(b);setRows(r);setReminders(m);}catch(e){setError((e as Error).message);}}
@@ -28,20 +49,7 @@ export default function AssetManagement({grant,config,notice}:{grant:string;conf
  async function open(a:Asset){setError('');try{setDetail(await api(grant,'asset-management/detail/'+a.id));setDialog('Detail');setForm({});}catch(e){setError((e as Error).message);}}
  async function save(path:string,data:any){setBusy(true);setError('');try{await api(grant,'asset-management/'+path,'POST',data);setDialog('');notice('Saved successfully');await refresh();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  async function exportExcel(){try{const XLSX=await import('xlsx');const workbook=XLSX.utils.book_new();const data=filtered.map(a=>({'Asset tag':a.tag,Name:a.data.name,Category:a.category,'Make / model':a.data.makeModel,Serial:a.serial,Location:boot?.locations.find(l=>l.id===a.site_id)?.name,Condition:a.data.condition,'Purchase date':day(a.data.purchaseDate),'Purchase cost (INR)':a.data.purchaseCost,'Book value (INR)':a.bookValue,Vendor:a.data.vendor,Invoice:a.data.invoice,'Warranty expiry':day(a.data.warrantyExpiry),Status:a.status,Employee:a.employee||'','Expected return':day(a.data.expectedReturn),'Custom fields':JSON.stringify(a.data.custom||{})}));XLSX.utils.book_append_sheet(workbook,XLSX.utils.json_to_sheet(data.length?data:[{'Asset tag':'',Name:'',Category:''}]),'Assets');XLSX.writeFile(workbook,'asset-register.xlsx');}catch(error){setError((error as Error).message);}}
- const table=(items:Asset[],label:string)=><>
-   <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
-     <table className="asset-register-table">
-       <thead><tr>{['Tag / name','Category','Location','Employee','Status','Book value','Actions'].map(heading=><th key={heading} scope="col" className={heading==='Actions'?'row-action-heading':undefined}>{heading}</th>)}</tr></thead>
-       <tbody>{items.map(a=><tr key={a.id}>
-         <td><strong>{a.tag}</strong><br/>{a.data.name}</td><td>{a.category}</td>
-         <td>{boot?.locations.find(l=>l.id===a.site_id)?.name}</td><td>{a.employee||'—'}</td>
-         <td><span className="asset-state">{a.status}</span></td><td className="asset-amount">{money(a.bookValue)}</td>
-         <td className="row-actions"><button onClick={()=>void open(a)}>View</button></td>
-       </tr>)}</tbody>
-     </table>
-   </div>
-   {!items.length&&<p className="empty">No assets found.</p>}
- </>;
+ const table=(items:Asset[],label:string)=><AssetTable items={items} label={label} locationName={a=>boot?.locations.find(l=>l.id===a.site_id)?.name} open={a=>void open(a)}/>;
  const field=(key:string,label:string,type='text',required=false,options?:{value:string;label:string}[])=><Input key={key} label={label} value={form[key]} change={v=>setForm({...form,[key]:v})} type={type} required={required} options={options}/>;
  return <div className="asset-workspace"><div className="module-tabs" aria-label="Asset management tabs">{['Dashboard','Asset Register','Category Master','Employees','Allocation Log','Exit Clearance','Lookups',...(boot?.role==='Admin'?['Settings']:[]),...(write?['Legacy imports']:[])].map(t=><button type="button" key={t} className={tab===t?'selected':''} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>{error&&<p className="error" role="alert">{error}</p>}{!boot?<button onClick={()=>void refresh()}>Retry loading assets</button>:<>
  {tab==='Dashboard'&&<><div className="asset-kpis">{[['Total assets',rows.length],['Available',rows.filter(a=>a.status==='Available').length],['Assigned',rows.filter(a=>a.status==='Assigned').length],['Under repair',rows.filter(a=>a.status==='Under Repair').length],['Book value',money(rows.reduce((s,a)=>s+a.bookValue,0))]].map(([title,value])=><section className="data-card" key={title}><small>{title}</small><h2>{value}</h2></section>)}</div><section className="data-card"><h2>Overdue returns · {overdue.length}</h2>{table(overdue,'Overdue returns')}</section><section className="data-card"><h2>Warranties expiring in 30 days · {warranties.length}</h2>{table(warranties,'Expiring warranties')}</section><section className="data-card"><h2>Daily reminders</h2><p>Updated daily in this inbox. No email delivery is configured.</p>{reminders.map((r,i)=><p key={i}>{r.data.tag} · {r.kind} · {day(r.data.date)}</p>)}{!reminders.length&&<p>No reminders today.</p>}</section><section className="data-card"><h2>Pending exit clearances</h2>{exits.filter(e=>pending(e).length).map(e=><p key={e.id}>{e.name} · {pending(e).length} pending</p>)}{!exits.some(e=>pending(e).length)&&<p>No pending exit clearances.</p>}</section><section className="data-card"><h2>Category summary</h2>{boot.categories.map(c=><p key={c.id}>{c.name} · {rows.filter(a=>a.category_id===c.id).length} assets · {money(rows.filter(a=>a.category_id===c.id).reduce((s,a)=>s+a.bookValue,0))}</p>)}</section></>}

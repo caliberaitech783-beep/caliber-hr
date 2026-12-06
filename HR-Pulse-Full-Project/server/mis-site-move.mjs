@@ -22,7 +22,8 @@ export const SITE_MOVE_SCHEMA=`CREATE TABLE IF NOT EXISTS hr_mis_site_moves (
  received_at timestamptz NOT NULL DEFAULT now())`;
 export const SITE_MOVE_REASON='Moved in Pulse-II with OTP on a card';
 export const SITE_MOVE_SOURCE='Pulse-II OTP';
-const SITE_NAMES={'NCL-DUDE':'Dudhichua OB East','NCL-DUDW':'Dudhichua OB West','NCL-JAYANT':'Jayant OB','WCL-DHOPTALA':'Dhoptala OB 2nd','WCL-GAURI':'Gauri Pauni OB 2nd','WCL-MAJRI':'Majri OB','WCL-SASTI':'Sasti OB'};
+// A mine as the Employee Master copy names it for Pulse-II, by its Site Master code (mis-biometric-punches.mjs names it so too).
+export const SITE_NAMES={'NCL-DUDE':'Dudhichua OB East','NCL-DUDW':'Dudhichua OB West','NCL-JAYANT':'Jayant OB','WCL-DHOPTALA':'Dhoptala OB 2nd','WCL-GAURI':'Gauri Pauni OB 2nd','WCL-MAJRI':'Majri OB','WCL-SASTI':'Sasti OB'};
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>value===null||value===undefined?'':String(value).trim();

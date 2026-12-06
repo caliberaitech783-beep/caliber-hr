@@ -89,3 +89,14 @@
 .dat-grid .dat-day>button.dat-marked::after{content:'';position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#534ab7}
 /* Rule 5c: In → Out more than 16 h (up to 24 h) is P in violet. */
 .dat-code.dat-p-violet,.dat-day>button.dat-p-violet{background:#f1e2fb;color:#5c1a7d;border-color:#d4a6ee}
+/* Employee attendance card (owner, 1 Dec 2026): a click on a name in Manual Biometric or Other Staff. */
+.dat-person-link{font-size:inherit;text-decoration:none;color:#3f1f8f;text-align:left}.dat-person-link:hover strong,.dat-person-link:focus-visible strong{text-decoration:underline}
+.modal.emp-card{width:min(1240px,100%);max-height:94vh;padding:20px 22px}
+.emp-card-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:8px}.emp-card-head>div:first-child{flex:1;min-width:0}.emp-card-head h2{margin:0;font:700 20px Manrope,sans-serif;color:#18122b}.emp-card-head p{margin:4px 0 0;font-size:13px;color:#665b76}
+.emp-card-close{border:0;background:none;cursor:pointer;padding:4px}.emp-card-close svg{width:20px;height:20px}
+.emp-score{display:grid;grid-template-columns:auto auto;align-items:baseline;column-gap:4px;padding:8px 14px;border-radius:12px;border:1px solid}.emp-score b{font-size:30px;line-height:1}.emp-score small{font-size:13px}.emp-score span{grid-column:1/-1;font-size:11px;font-weight:600}
+.emp-score-good{background:#eaf3de;color:#27500a;border-color:#c0dd97}.emp-score-mid{background:#faeeda;color:#633806;border-color:#fac775}.emp-score-low{background:#fcebeb;color:#791f1f;border-color:#f7c1c1}.emp-score-none{background:#f1efe8;color:#5f5e5a;border-color:#dcd8cc}
+.emp-score-chip{display:inline-block;min-width:34px;padding:2px 6px;border-radius:6px;border:1px solid;text-align:center}
+.emp-card-rule{margin:0 0 10px}.emp-card .attendance-table{overflow-x:auto}.emp-card table{width:100%;border-collapse:collapse;font-size:13px}.emp-card th,.emp-card td{padding:6px 8px;border-bottom:1px solid #eee7f3;white-space:nowrap;text-align:center;vertical-align:middle}.emp-card th:first-child,.emp-card td:first-child{text-align:left}
+.emp-card thead th,.emp-card tfoot th{background:#f6f1fb;font-weight:700}.emp-card-months tr.selected td{background:#fbf8ff}.emp-card-months .link-button{font-size:13px;font-weight:700}.emp-card .register-sub{display:block;font-size:11px;color:#8a8099}
+.emp-card-days{margin-top:14px}.emp-card-days h3{margin:0 0 8px;font-size:15px}.emp-card-days td:nth-child(2){text-align:left}

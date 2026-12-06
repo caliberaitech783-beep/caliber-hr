@@ -58,12 +58,12 @@ export async function queueAdditionStep(db,queue,{approvalId,record,siteName,ste
  const assigned=people=>assignedOnly?people.flatMap(person=>String(person).split(',')).map(person=>person.trim().toLowerCase()).filter(person=>person&&person!==sender&&person!==requestedBy):people;
  const actorRole=stage>0?roleTitle(steps[Math.min(stage,steps.length)-1]?.label):'';
  if(state==='SUBMITTED'){
-  await queue(db,`${key}:ask`,assigned(steps[0]?.approvers||[]),additionApprovalMessage({record,siteName,steps,stage:0,requestedBy}),ADDITION_BOT,additionMarkup(approvalId,0));
+  await queue(db,`${key}:ask`,assigned(steps[0]?.approvers||[]),additionApprovalMessage({record,siteName,steps,stage:0,requestedBy}),assignedOnly?'mt':ADDITION_BOT,additionMarkup(approvalId,0));
   if(!assignedOnly)await queue(db,`${key}:info`,[requestedBy],additionSubmittedMessage({record,siteName,steps}),ADDITION_BOT);
   return;
  }
  if(state==='PENDING'){
-  await queue(db,`${key}:ask`,assigned(steps[stage]?.approvers||[]),additionApprovalMessage({record,siteName,steps,stage,requestedBy,previousApprover:actor,previousRole:actorRole}),ADDITION_BOT,additionMarkup(approvalId,stage));
+  await queue(db,`${key}:ask`,assigned(steps[stage]?.approvers||[]),additionApprovalMessage({record,siteName,steps,stage,requestedBy,previousApprover:actor,previousRole:actorRole}),assignedOnly?'mt':ADDITION_BOT,additionMarkup(approvalId,stage));
   if(!assignedOnly)await queue(db,`${key}:info`,[requestedBy],additionProgressMessage({record,siteName,steps,stage,actor,actorRole}),ADDITION_BOT);
   return;
  }

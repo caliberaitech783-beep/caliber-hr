@@ -1,0 +1,20 @@
+export type SalaryHead={code:string;name:string;type:'Earning'|'Deduction'|'Reference';per:'day'|'month';order:number;active:boolean;remark?:string};
+export const HEAD_TYPES:readonly ['Earning','Deduction','Reference'];
+export const HEAD_PER:readonly ['day','month'];
+export const SKILLS:readonly {code:string;label:string}[];
+export const FUNCTIONS:readonly string[];
+export const MAX_HEADS:number,MAX_VALUE:number,MAX_FORMULA:number;
+export const STARTING_HEADS:readonly SalaryHead[];
+export function headCode(value:unknown):string;
+export function cleanHead(input:unknown):{code:string;name:string;type:string;per:string;remark:string};
+export function parseFormula(source:string):unknown;
+export function formulaWords(tree:unknown):Set<string>;
+export function readValue(value:unknown,where?:string):{amount:number}|{formula:string;words:string[]}|null;
+export function evaluateHeads(values:Record<string,string>):{values:Record<string,number>;errors:Record<string,string>};
+export function cleanHeadValues(input:Record<string,unknown>,heads:SalaryHead[],options?:{allowOff?:string[]}):Record<string,string>;
+export function checkComplete(values:Record<string,string>):void;
+export function entryOn<T extends {effectiveFrom:string}>(entries:T[],date:string):T|null;
+export function personHeads(siteEntries:{effectiveFrom:string;heads:Record<string,string>}[],personEntries:{effectiveFrom:string;heads:Record<string,string>}[],date:string):
+ {values:Record<string,number>;errors:Record<string,string>;from:Record<string,'site'|'employee'>}|null;
+export function financialYear(date:string):string;
+export function entryNo(number:number,addedAt:string):string;

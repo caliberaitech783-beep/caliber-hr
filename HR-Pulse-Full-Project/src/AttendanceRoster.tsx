@@ -1,11 +1,12 @@
 import {Fragment,useEffect,useMemo,useRef,useState,type Dispatch,type SetStateAction} from 'react';
-import {ArrowDown,ArrowUp,ChevronDown,Download,Filter,Lock,Printer,RefreshCw,Save,Search,X} from 'lucide-react';
+import {ArrowDown,ArrowUp,ArrowUpDown,ChevronDown,Download,Filter,Lock,Printer,RefreshCw,Save,Search,X} from 'lucide-react';
 import {api,type Lookup} from './api';
 import type {AttendanceRow} from './misAttendanceModel';
-import {buildRoster,cardSummary,codeLabel,lineTotals,type HrCalendarRow,type LineTotals,type RosterGroup} from './rosterModel';
+import {buildRoster,cardSummary,codeLabel,lineTotals,type HrCalendarRow,type LineTotals,type Mismatch,type RosterGroup} from './rosterModel';
 import {FIRST_TRIP_DATE,fetchTripCalendar,streamBiometric,joinBiometricDays,checkSavedTripCards,type BioDayUpdate,fetchFromMachines,type SiteRegister,type SiteMachine,fetchTripCards,readSavedTripCards,saveTripCards,readSavedBiometric,saveBiometricDays,streamTripCards,tripDays,type DayState,type DayUpdate,type SavedInfo} from './rosterData';
 import type {Register,RegisterRow} from './AttendanceRegister';
 import {DEFAULT_POLICY,type AttendancePolicy} from '../server/attendance-policy.mjs';
+import {NO_SORT,SortableHeader,nextSort,sortRows,useTableSort} from './sorting/SortableHeader';
 
 /* Attendance roster (owner, 22 Nov 2026). Three views of the same roster format, built in rosterModel.ts:
    - Trip card (VLB · ELB · LMV): one line per employee from MIS trip cards, job cards and vehicle log books;
@@ -15,10 +16,10 @@ import {DEFAULT_POLICY,type AttendancePolicy} from '../server/attendance-policy.
    The user chooses the site and dates first; each tab fetches only its own source for that site.
    The DAT file import (Manual Biometric, Other Staff Biometric, M.B-Trip card Mismatch) was removed on 28 Nov 2026. */
 export type RosterView='trip'|'bio'|'compare';
-export const ROSTER_CODES:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['WO','Weekly off'],['H','Holiday'],['CO','Comp off'],['L','Leave'],['OD','On duty'],['MP','Miss punch'],['IN','In, no Out yet'],['?','Trip card not verified yet'],
+export const ROSTER_CODES:[string,string][]=[['P','Present'],['HD','Half day'],['A','Absent'],['WO','Weekly off'],['H','Holiday'],['CO','Comp off'],['C','C-off taken (paid as present)'],['HC','Half day C-off'],['PL','Paid leave (approved)'],['L','Leave not approved (not paid)'],['OD','On duty'],['VTC','VTC training (not paid)'],['MP','Miss punch'],['IN','In, no Out yet'],['?','Trip card not verified yet'],
  // Working-hours rules (owner, 28 Nov 2026).
  ['SH','Short hours, HR to check'],['HM','Working hours missing'],['DO','Device offline'],['LF','Left']];
-export const ROSTER_TOTALS:[keyof LineTotals,string][]=[['totalDays','Total days'],['present','Present'],['half','Half day'],['absent','Absent'],['weeklyOff','Weekly off'],['holiday','Holiday'],['holidayWorked','PH worked (extra)'],['compOff','Comp off'],['leave','Leave'],['onDuty','On duty'],['missPunch','Miss punch'],['lateEarly','Late / early'],['cuts','Half duty cuts'],['paidDays','Paid days']];
+export const ROSTER_TOTALS:[keyof LineTotals,string][]=[['totalDays','Total days'],['present','Present'],['half','Half day'],['absent','Absent'],['weeklyOff','Weekly off'],['holiday','Holiday'],['holidayWorked','PH worked (extra)'],['compOff','Comp off'],['leave','Paid leave (PL)'],['unpaidLeave','Leave not paid (L)'],['onDuty','On duty'],['vtc','VTC (not paid)'],['missPunch','Miss punch'],['lateEarly','Late / early'],['cuts','Half duty cuts'],['paidDays','Paid days']];
 export const DIFF_HEADING='Diff. of Trip Card and Bio-matric';
 export const VIEW_TABS:[RosterView,string][]=[['trip','Trip card (VLB · ELB · LMV)'],['bio','Biometric'],['compare','Trip card vs Biometric']];
 const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
@@ -62,7 +63,23 @@ function ColumnFilter({filters,setFilters,sort,setSort,keyName,label,values}:{fi
 }
 const groupColumnValue=(g:RosterGroup,key:string,index:number,dates:string[],view:RosterView)=>key==='sr'?String(index+1):key==='code'?(g.linked?g.code:'Not linked'):key==='name'?g.name:key==='site'?g.site:key==='department'?g.department:key==='designation'?g.designation:key==='machine'?g.machines.join(' · '):key==='source'?'Trip Card Bio Matric':key==='cards'?cardSummary(g,dates):key==='hours'?workedHours(g):key==='gate'?money(g.bio?.summary.gatePassDeduction||0):key==='diff'?diffText(g,true):key.startsWith('date:')?`${g.tripCodes[key.slice(5)]||''} ${g.bioCodes[key.slice(5)]||''}`.trim():key.startsWith('total:')?[...(view==='trip'||view==='compare'?[tripTotals(g,dates)]:[]),...(view!=='trip'?[bioTotals(g,dates)]:[])].map(total=>String(total[key.slice(6) as keyof LineTotals]??'')).join(' '):'';
 const columnValues=(groups:RosterGroup[],key:string,dates:string[],view:RosterView)=>[...new Set(groups.map((group,index)=>groupColumnValue(group,key,index,dates,view)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
-const sortGroups=(groups:RosterGroup[],sort:ColumnSort,dates:string[],view:RosterView)=>!sort?groups:[...groups].sort((a,b)=>{const source=groups;const compared=groupColumnValue(a,sort.key,source.indexOf(a),dates,view).localeCompare(groupColumnValue(b,sort.key,source.indexOf(b),dates,view),undefined,{numeric:true});return sort.direction==='asc'?compared:-compared;});
+/* Smart sorting (owner, 30 Nov 2026, sorting audit): ₹, hours, counts and IDs sort as numbers; a blank or — stays last.
+   Worked hours sort by the minutes behind the h:mm shown. */
+const groupSortValue=(g:RosterGroup,key:string,index:number,dates:string[],view:RosterView)=>key==='sr'?index:key==='hours'?(g.bio?.days||[]).reduce((s,d)=>s+(d.workedMinutes||0),0)||null:groupColumnValue(g,key,index,dates,view);
+const sortGroups=(groups:RosterGroup[],sort:ColumnSort,dates:string[],view:RosterView)=>{if(!sort)return groups;const place=new Map(groups.map((g,i)=>[g,i]));return sortRows(groups,sort,(g,key)=>groupSortValue(g,key,place.get(g)??0,dates,view));};
+/** The heading's name as a one-click sort (low to high, high to low, then the order the roster opened in); the filter
+    button beside it keeps its own sort and filter. Shares the roster's one sort with the filter's sort buttons. */
+function RosterSortButton({keyName,label,sort,setSort}:{keyName:string;label:string;sort:ColumnSort;setSort:Dispatch<SetStateAction<ColumnSort>>}){
+ const active=sort?.key===keyName,Icon=active?(sort!.direction==='asc'?ArrowUp:ArrowDown):ArrowUpDown;
+ return <button type="button" className={'sort-header'+(active?' active':'')} title={`Sort by ${label}`}
+  onClick={()=>setSort(current=>{const next=nextSort(current||NO_SORT,current?.key===keyName&&current.direction==='desc'?'':keyName);return next.key?next:null;})}><span>{label}</span><Icon aria-hidden="true"/></button>;
+}
+const DRILL_COLUMNS:[keyof Mismatch|'day',string][]=[['date','Date'],['day','Day'],['trip','Trip Card'],['tripDetail','Trip card details'],['bio','Bio Matric'],['bioDetail','Biometric details'],['reason','Difference']];
+/** A difference day: Day sorts Monday to Sunday; the other columns by what they show. */
+const mismatchSortValue=(m:Mismatch,key:string)=>key==='day'?(new Date(m.date+'T00:00:00Z').getUTCDay()+6)%7:m[key as keyof Mismatch];
+const MACHINE_COLUMNS:[string,string][]=[['location','Machine location'],['name','Machine name'],['serial','Serial no.'],['ip','IP address'],['bridge','Bridge PC'],['status','Status'],['lastPunch','Last punch'],['punches','Punches in these dates']];
+const machineSortValue=(m:SiteMachine,key:string)=>key==='location'?m.location:key==='name'?m.name:key==='serial'?m.serial:key==='ip'?m.ipAddress:key==='bridge'?m.bridgeName:key==='status'?(m.online?'Online':'Not online'):key==='lastPunch'?m.lastPunch:m.punches;
+const ariaSort=(sort:ColumnSort,keyName:string)=>sort?.key===keyName?(sort.direction==='asc'?'ascending' as const:'descending' as const):'none' as const;
 const groupMatches=(g:RosterGroup,filters:ColumnFilters,dates:string[],view:RosterView,index:number)=>{
  if(!contains(index+1,filterNeedle(filters,'sr'))||!contains(g.linked?g.code:'Not linked',filterNeedle(filters,'code'))||!contains(g.name,filterNeedle(filters,'name'))||!contains(g.site,filterNeedle(filters,'site'))||!contains(g.department,filterNeedle(filters,'department'))||!contains(g.designation,filterNeedle(filters,'designation'))||!contains(g.machines.join(' '),filterNeedle(filters,'machine')))return false;
  if(!contains('Trip Card Bio Matric',filterNeedle(filters,'source'))||!contains(cardSummary(g,dates),filterNeedle(filters,'cards'))||!contains(workedHours(g),filterNeedle(filters,'hours'))||!contains(diffText(g,true),filterNeedle(filters,'diff')))return false;
@@ -91,7 +108,10 @@ export function RosterTable({groups,dates,view,trip,bio,monthly,from,to,loading=
  const compare=view==='compare',tripsLoaded=trip.rows!==null,tripRunning=trip.status==='loading';
  const all=viewGroups(groups,view),shown=sortGroups(all.filter((g,i)=>(!compare||!onlyDiff||g.mismatches.length>0)&&groupMatches(g,filters,dates,view,i)),sort,dates,view);
  const filterInput=(_filters:ColumnFilters,_setter:Dispatch<SetStateAction<ColumnFilters>>,key:string,label:string)=><ColumnFilter filters={filters} setFilters={setFilters} sort={sort} setSort={setSort} keyName={key} label={label} values={columnValues(all,key,dates,view)}/>;
+ // One-click heading sort (owner, 30 Nov 2026): Sr. No., Source and the date columns keep only their filter.
+ const sortable=(key:string,label:string)=><RosterSortButton keyName={key} label={label} sort={sort} setSort={setSort}/>;
  const openGroup=compare?shown.find(g=>g.key===open):undefined;
+ const drillSort=useTableSort(openGroup?.mismatches||[],mismatchSortValue);
  const openKey=openGroup?.key||'';
  useEffect(()=>{if(openKey)drill.current?.scrollIntoView?.({block:'nearest',behavior:'smooth'});},[openKey]);
  const diffCount=shown.filter(g=>g.mismatches.length).length;
@@ -110,7 +130,7 @@ export function RosterTable({groups,dates,view,trip,bio,monthly,from,to,loading=
   const popup=window.open('','_blank');if(!popup){window.alert('The print window was blocked. Allow pop-ups for this site, then try Print/Export again.');return;}
   const title=`Attendance roster · ${show(from)} to ${show(to)} · ${VIEW_TABS.find(([key])=>key===view)?.[1]||''}`;
   popup.document.open();popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
-   @page{size:A3 landscape;margin:8mm}body{font:10px Arial;color:#18122b}button{padding:8px 14px;margin-bottom:10px}h1{font-size:18px;margin:0 0 4px}p{margin:0 0 12px;color:#665b76}table{border-collapse:collapse;width:100%;font-size:8px}th,td{border:1px solid #cfc5db;padding:3px;text-align:center;vertical-align:middle;white-space:nowrap}th{background:#f2eaf8}td:nth-child(-n+6),th:nth-child(-n+6){text-align:left}.register-sub,small{display:block;font-size:7px}.register-cell{display:inline-block;min-width:18px;padding:2px;border-radius:4px}.code-P{background:#eaf3de}.code-HD{background:#fff0d5}.code-A{background:#fde5e3}.code-WO{background:#eeece5}.code-H{background:#ebe8ff}.code-L{background:#fde8ef}.code-OD{background:#e6f1ff}.code-MP{background:#ffe8dc}.roster-day-mark,.roster-diff-open{display:none}@media print{button{display:none}thead{display:table-header-group}tr{break-inside:avoid}}
+   @page{size:A3 landscape;margin:8mm}body{font:10px Arial;color:#18122b}button{padding:8px 14px;margin-bottom:10px}h1{font-size:18px;margin:0 0 4px}p{margin:0 0 12px;color:#665b76}table{border-collapse:collapse;width:100%;font-size:8px}th,td{border:1px solid #cfc5db;padding:3px;text-align:center;vertical-align:middle;white-space:nowrap}th{background:#f2eaf8}td:nth-child(-n+6),th:nth-child(-n+6){text-align:left}.register-sub,small{display:block;font-size:7px}.register-cell{display:inline-block;min-width:18px;padding:2px;border-radius:4px}.code-P{background:#eaf3de}.code-HD{background:#fff0d5}.code-A{background:#fde5e3}.code-WO{background:#eeece5}.code-H{background:#ebe8ff}.code-L{background:#fde8ef}.code-OD{background:#e6f1ff}.code-MP{background:#ffe8dc}.roster-day-mark,.roster-diff-open{display:none}.sort-header{all:unset}.sort-header svg{display:none}@media print{button:not(.sort-header){display:none}thead{display:table-header-group}tr{break-inside:avoid}}
   </style></head><body><button onclick="window.print()">Print / Save as PDF</button><h1>${title}</h1><p>${shown.length} employee${shown.length===1?'':'s'} · generated ${new Date().toLocaleString('en-IN')}</p>${table.outerHTML}</body></html>`);
   popup.document.close();popup.focus();setExportOpen(false);
  }
@@ -162,11 +182,11 @@ export function RosterTable({groups,dates,view,trip,bio,monthly,from,to,loading=
    </div>
   </div>
   <div className="attendance-table"><table ref={rosterTable} className={'register-grid roster-grid'+(compare?'':' roster-nosrc')} aria-label="Attendance roster">
-   <thead><tr>{compare&&<th className="roster-fixed roster-src"><span className="roster-heading">Source{filterInput(filters,setFilters,'source','Source')}</span></th>}<th className={'roster-fixed roster-sr'+(compare?'':' roster-first')}><span className="roster-heading">Sr. No.{filterInput(filters,setFilters,'sr','Sr. No.')}</span></th><th className="roster-fixed roster-id"><span className="roster-heading">Employee ID{filterInput(filters,setFilters,'code','Employee ID')}</span></th><th className="roster-fixed roster-name"><span className="roster-heading">Name{filterInput(filters,setFilters,'name','Name')}</span></th><th className="roster-text"><span className="roster-heading">Site{filterInput(filters,setFilters,'site','Site')}</span></th><th className="roster-text"><span className="roster-heading">Department{filterInput(filters,setFilters,'department','Department')}</span></th><th className="roster-text"><span className="roster-heading">Designation{filterInput(filters,setFilters,'designation','Designation')}</span></th>{machineCol&&<th className="roster-text roster-machine"><span className="roster-heading">Machine · ID{filterInput(filters,setFilters,'machine','Machine ID')}</span></th>}
+   <thead><tr>{compare&&<th className="roster-fixed roster-src"><span className="roster-heading">Source{filterInput(filters,setFilters,'source','Source')}</span></th>}<th className={'roster-fixed roster-sr'+(compare?'':' roster-first')}><span className="roster-heading">Sr. No.{filterInput(filters,setFilters,'sr','Sr. No.')}</span></th><th className="roster-fixed roster-id" aria-sort={ariaSort(sort,'code')}><span className="roster-heading">{sortable('code','Employee ID')}{filterInput(filters,setFilters,'code','Employee ID')}</span></th><th className="roster-fixed roster-name" aria-sort={ariaSort(sort,'name')}><span className="roster-heading">{sortable('name','Name')}{filterInput(filters,setFilters,'name','Name')}</span></th><th className="roster-text" aria-sort={ariaSort(sort,'site')}><span className="roster-heading">{sortable('site','Site')}{filterInput(filters,setFilters,'site','Site')}</span></th><th className="roster-text" aria-sort={ariaSort(sort,'department')}><span className="roster-heading">{sortable('department','Department')}{filterInput(filters,setFilters,'department','Department')}</span></th><th className="roster-text" aria-sort={ariaSort(sort,'designation')}><span className="roster-heading">{sortable('designation','Designation')}{filterInput(filters,setFilters,'designation','Designation')}</span></th>{machineCol&&<th className="roster-text roster-machine" aria-sort={ariaSort(sort,'machine')}><span className="roster-heading">{sortable('machine','Machine · ID')}{filterInput(filters,setFilters,'machine','Machine ID')}</span></th>}
     {dates.map(d=>{const onBio=biometricView,state=onBio?bio?.days[d]:trip.days?.[d],label=state?(onBio?BIO_DAY_STATE:DAY_STATE)[state]:'',why=onBio?bio?.errors[d]:trip.errors?.[d];
      return <th key={d} title={show(d)+(state==='done'&&(onBio?bio?.saved:trip.saved)?.[d]?' · Saved copy':'')+(state?' · '+label+(onBio&&state==='done'?` · ${(bio?.counts[d]||0).toLocaleString('en-IN')} punches`:'')+(state==='failed'&&why?': '+why:''):'')} className={[weekday(d)==='Su'?'roster-sunday':'',state&&state!=='done'?'roster-day-'+state:''].filter(Boolean).join(' ')||undefined}><span className="roster-heading">{Number(d.slice(8))}<small className="register-sub">{weekday(d)}</small>{state&&state!=='done'&&<i className="roster-day-mark" aria-label={label}/>} {filterInput(filters,setFilters,'date:'+d,show(d))}</span></th>;})}
-    {ROSTER_TOTALS.map(([key,label])=><th key={key} className={'roster-total'+(key==='paidDays'?' roster-paid':'')}><span className="roster-heading">{label}{filterInput(filters,setFilters,'total:'+key,label)}</span></th>)}{monthly&&<th className="roster-total"><span className="roster-heading">Gate pass{filterInput(filters,setFilters,'gate','Gate pass')}</span></th>}{hoursCol&&<th className="roster-total"><span className="roster-heading">Worked hours{filterInput(filters,setFilters,'hours','Worked hours')}</span></th>}
-    {view==='trip'&&<th className="roster-text roster-cards"><span className="roster-heading">Cards (days){filterInput(filters,setFilters,'cards','Cards')}</span></th>}{compare&&<th className="roster-diff"><span className="roster-heading">{DIFF_HEADING}{filterInput(filters,setFilters,'diff',DIFF_HEADING)}</span></th>}</tr></thead>
+    {ROSTER_TOTALS.map(([key,label])=><th key={key} className={'roster-total'+(key==='paidDays'?' roster-paid':'')} aria-sort={ariaSort(sort,'total:'+key)}><span className="roster-heading">{sortable('total:'+key,label)}{filterInput(filters,setFilters,'total:'+key,label)}</span></th>)}{monthly&&<th className="roster-total" aria-sort={ariaSort(sort,'gate')}><span className="roster-heading">{sortable('gate','Gate pass')}{filterInput(filters,setFilters,'gate','Gate pass')}</span></th>}{hoursCol&&<th className="roster-total" aria-sort={ariaSort(sort,'hours')}><span className="roster-heading">{sortable('hours','Worked hours')}{filterInput(filters,setFilters,'hours','Worked hours')}</span></th>}
+    {view==='trip'&&<th className="roster-text roster-cards" aria-sort={ariaSort(sort,'cards')}><span className="roster-heading">{sortable('cards','Cards (days)')}{filterInput(filters,setFilters,'cards','Cards')}</span></th>}{compare&&<th className="roster-diff" aria-sort={ariaSort(sort,'diff')}><span className="roster-heading">{sortable('diff',DIFF_HEADING)}{filterInput(filters,setFilters,'diff',DIFF_HEADING)}</span></th>}</tr></thead>
    <tbody>{shown.length?shown.map((g,i)=>{const picked=g.key===open,diff=diffText(g,tripsLoaded),rows=lines.length;return <Fragment key={g.key}>
     {lines.map((line,j)=><tr key={line} className={(line==='trip'?'roster-trip':'roster-bio')+(rows===1?' roster-single':'')+(picked?' roster-picked':'')+(g.linked?'':' roster-unlinked')}>
      {compare&&<th scope="row" className="roster-fixed roster-src">{line==='trip'?'Trip Card':'Bio Matric'}</th>}
@@ -182,8 +202,8 @@ export function RosterTable({groups,dates,view,trip,bio,monthly,from,to,loading=
   {openGroup&&<div ref={drill} className="roster-drill">
    <h3>Step 1 · {openGroup.name} ({openGroup.code}) · days where trip card and biometric differ</h3>
    <div className="attendance-table"><table aria-label={'Differences for '+openGroup.name}>
-    <thead><tr>{['Date','Day','Trip Card','Trip card details','Bio Matric','Biometric details','Difference'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-    <tbody>{openGroup.mismatches.map(m=><tr key={m.date}><td>{show(m.date)}</td><td>{weekday(m.date)}</td>
+    <thead><tr>{DRILL_COLUMNS.map(([key,h])=><SortableHeader key={h} label={h} sortKey={key} sort={drillSort.sort} onSort={drillSort.onSort}/>)}</tr></thead>
+    <tbody>{drillSort.sorted.map(m=><tr key={m.date}><td>{show(m.date)}</td><td>{weekday(m.date)}</td>
      <td><span className={'register-cell roster-code '+codeClass(m.trip)}>{m.trip||'—'}</span></td><td className="roster-detail">{m.tripDetail}</td>
      <td><span className={'register-cell roster-code '+codeClass(m.bio)}>{m.bio||'—'}</span></td><td className="roster-detail">{m.bioDetail}</td><td className="roster-reason">{m.reason}</td></tr>)}</tbody>
    </table></div>
@@ -215,6 +235,7 @@ export default function AttendanceRoster({grant,rows,dates,today,policy=DEFAULT_
 /** The chosen site's machines (Biometric machines › site): status, last punch, punches in these dates, and the bridge fetch. */
 function MachinesPanel({site,machines,pull,onPull,onManage}:{site:string;machines:SiteMachine[];pull:{running:boolean;message:string;error:string}|null;onPull:()=>void;onManage?:()=>void}){
  const stamp=(at:string)=>at?at.slice(8,10)+'-'+at.slice(5,7)+' '+at.slice(11,16):'—';
+ const machineSort=useTableSort(machines,machineSortValue);
  if(!machines.length)return <div className="roster-machines roster-machines-empty" role="status"><b>No biometric machine is added for {site} yet.</b> Add the site’s machines with their serial numbers in Biometric machines; the roster then reads every punch from them.
   {onManage&&<button type="button" className="roster-save" onClick={onManage}>Add machine</button>}</div>;
  const online=machines.filter(m=>m.online).length;
@@ -223,8 +244,8 @@ function MachinesPanel({site,machines,pull,onPull,onManage}:{site:string;machine
    <button type="button" className="roster-save" disabled={pull?.running} onClick={onPull}><RefreshCw className={pull?.running?'spin':''}/>{pull?.running?'Fetching…':'Fetch from these machines'}</button>
    {onManage&&<button type="button" onClick={onManage}>Manage machines</button>}</div>
   {pull&&(pull.message||pull.error)&&<p className={pull.error?'roster-warn':'roster-saved'} role="status">{pull.message}{pull.error?' '+pull.error:''}</p>}
-  <div className="attendance-table"><table aria-label="Site machines"><thead><tr>{['Machine location','Machine name','Serial no.','IP address','Bridge PC','Status','Last punch','Punches in these dates'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-   <tbody>{machines.map(m=><tr key={m.serial}><td>{m.location||'—'}</td><td>{m.name||'—'}</td><td><code>{m.serial}</code></td><td><code>{m.ipAddress||'—'}</code></td><td>{m.bridgeName||'No bridge PC yet'}</td>
+  <div className="attendance-table"><table aria-label="Site machines"><thead><tr>{MACHINE_COLUMNS.map(([key,h])=><SortableHeader key={h} label={h} sortKey={key} sort={machineSort.sort} onSort={machineSort.onSort}/>)}</tr></thead>
+   <tbody>{machineSort.sorted.map(m=><tr key={m.serial}><td>{m.location||'—'}</td><td>{m.name||'—'}</td><td><code>{m.serial}</code></td><td><code>{m.ipAddress||'—'}</code></td><td>{m.bridgeName||'No bridge PC yet'}</td>
     <td><span className={m.online?'roster-online':'roster-offline'}>{m.online?'Online':'Not online'}</span></td><td>{stamp(m.lastPunch)}</td><td>{m.punches.toLocaleString('en-IN')}</td></tr>)}</tbody></table></div>
  </div>;
 }

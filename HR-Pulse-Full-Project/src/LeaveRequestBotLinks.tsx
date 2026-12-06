@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api} from './api';
-import {deliveryText,botName} from './TrialStatusBotLinks';
+import {deliveryText,botName,botLinkValue} from './TrialStatusBotLinks';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Approval Master › Leave Request bot (owner, 20 Nov 2026). Leave goes out on @CMLLLeaveRequestBot, one step at a time:
    Employee raises it → HOD (concerned) → Directors (OTP) → Regional HR (final). Every employee with a Pulse login and every
@@ -24,6 +25,7 @@ export default function LeaveRequestBotLinks({grant}:{grant:string}){
  const people=data?.people||[],waiting=people.filter(p=>!p.connected),reachable=waiting.filter(p=>p.via);
  const term=search.trim().toLowerCase();
  const shown=people.filter(p=>(stage==='All'||p.roles.some(role=>role.startsWith(stage+' ·')))&&(!term||p.actor.includes(term)||String(p.name||'').toLowerCase().includes(term)||p.roles.join(' ').toLowerCase().includes(term)));
+ const {sorted,sort,onSort}=useTableSort(shown,(p,key)=>botLinkValue(p,key,sent));
  const linkCell=(p:Person)=>{
   if(sent)return <>{p.status}{p.url&&<> <input readOnly aria-label={`Join link for ${p.actor}`} value={p.url} onFocus={e=>e.currentTarget.select()} style={{width:'14em'}}/></>}</>;
   if(p.connected)return '—';
@@ -45,8 +47,8 @@ export default function LeaveRequestBotLinks({grant}:{grant:string}){
   {data&&!waiting.length&&<p>Everyone has joined the Leave Request bot.</p>}
   {data&&<div className="module-tabs" aria-label="Show step">{['All',...LEAVE_ROUTE].map(name=><button key={name} type="button" className={stage===name?'selected':''} aria-pressed={stage===name} onClick={()=>setStage(name)}>{name}</button>)}</div>}
   {data&&<label>Search<input type="search" value={search} placeholder="Login, name or site" onChange={e=>setSearch(e.target.value)}/></label>}
-  {data&&<div className="table-scroll" role="region" aria-label="People on the leave route" tabIndex={0}><table><thead><tr><th scope="col">Pulse login</th><th scope="col">Name</th><th scope="col">Step · site</th><th scope="col">Leave Request bot</th><th scope="col">{sent?'Result':'Can reach on'}</th>{!sent&&<th scope="col">Link delivery</th>}</tr></thead>
-   <tbody>{shown.map(p=><tr key={p.actor}><td>{p.actor}</td><td>{p.name||'—'}</td><td>{p.roles.map(role=><div key={role}>{role}</div>)}</td><td>{p.connected?'✅ Joined':'Not yet'}</td>
+  {data&&<div className="table-scroll" role="region" aria-label="People on the leave route" tabIndex={0}><table><thead><tr><SortableHeader scope="col" label="Pulse login" sortKey="login" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Name" sortKey="name" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Step · site" sortKey="step" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Leave Request bot" sortKey="bot" sort={sort} onSort={onSort}/><SortableHeader scope="col" label={sent?'Result':'Can reach on'} sortKey="reach" sort={sort} onSort={onSort}/>{!sent&&<SortableHeader scope="col" label="Link delivery" sortKey="delivery" sort={sort} onSort={onSort}/>}</tr></thead>
+   <tbody>{sorted.map(p=><tr key={p.actor}><td>{p.actor}</td><td>{p.name||'—'}</td><td>{p.roles.map(role=><div key={role}>{role}</div>)}</td><td>{p.connected?'✅ Joined':'Not yet'}</td>
     {sent?<td>{linkCell(p)}</td>:<><td>{p.connected?'—':botName(p.via)||'No HR bot'}</td><td>{linkCell(p)}</td></>}</tr>)}</tbody></table></div>}
  </section>;
 }

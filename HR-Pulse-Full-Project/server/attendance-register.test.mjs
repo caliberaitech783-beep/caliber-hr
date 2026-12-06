@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRegister, gatePassMinutes, readPolicy, savePolicy, pairByKey, usualInHours} from './attendance-register.mjs';
+import {buildRegister, gatePassMinutes, readPolicy, savePolicy, pairByKey, usualInHours, attendanceOds, OD_EMPLOYEE_NUMBER_SQL} from './attendance-register.mjs';
 import {createAttendance} from './attendance.mjs';
 import {DEFAULT_POLICY, validatePolicy, workingHoursStatus, standardHours, workingHoursRuleSite, isDriverOrOperator} from './attendance-policy.mjs';
 
@@ -8,6 +8,17 @@ const staff = {id: 'e1', code: 'C001', name: 'Ravi', siteId: 's1', siteCode: 'NG
 const punches = (date, ...times) => times.map(time => ({employeeId: 'e1', at: `${date} ${time}`}));
 const register = (extra = {}) => buildRegister({from: '2026-11-02', to: '2026-11-02', today: '2026-11-20', employees: [staff], ...extra});
 const only = result => result.rows[0].days[0];
+
+test('approved OD follows one normalized employee number across CMPL, CMLL and plain-number records', () => {
+  const row = {employee_id: 'import-line', employee_number: 'CMPL019648', from_date: '2026-11-01', to_date: '2026-11-30', vtc: false};
+  assert.deepEqual(attendanceOds([row], [{id: 'joined', code: 'CMLL19648'}]),
+    [{employeeId: 'joined', from: '2026-11-01', to: '2026-11-30', vtc: false}]);
+  assert.deepEqual(attendanceOds([row], [{id: 'a', code: 'CMLL19648'}, {id: 'b', code: '19648'}]), [], 'ambiguous duplicates are never guessed');
+  assert.equal(attendanceOds([{...row, employee_id: 'a'}], [{id: 'a', code: 'CMLL19648'}, {id: 'b', code: '19648'}])[0].employeeId, 'a', 'exact record id wins');
+  assert.match(OD_EMPLOYEE_NUMBER_SQL, /e\.id::text=r\.data->>'employeeId'/, 'joined lookup is correlated to the outer OD request');
+  assert.match(OD_EMPLOYEE_NUMBER_SQL, /m\.id::text=r\.data->>'employeeId'/, 'register lookup is correlated to the outer OD request');
+  assert.match(OD_EMPLOYEE_NUMBER_SQL, /hr_employee_number\(r\.data->>'employeeId'\)/, 'legacy code-valued request ids are normalized too');
+});
 
 test('the server day calculation applies the hours rule with lunch excluded', () => {
   const cases = [['12:59', 'A'], ['13:00', 'HD'], ['15:59', 'HD'], ['16:00', 'P']];
@@ -38,13 +49,35 @@ test('third and sixth late / early in a month cut half duties; the next month st
   assert.deepEqual([twoMonths.rows[0].months['2026-10'].halfDutyCuts, twoMonths.rows[0].months['2026-11'].halfDutyCuts], [0, 0]);
 });
 
+test('hard rule (owner, 5 Dec 2026): a public holiday inside approved paid leave is PL, never PH', () => {
+  // PL 1–10 Nov with the site's PH on the 8th: all 10 days PL, the 8th included (calendar and status).
+  const leave = {employeeId: 'e1', from: '2026-11-01', to: '2026-11-10'}, holidays = [{date: '2026-11-08', siteId: 'NGP', name: 'Diwali'}];
+  const spell = buildRegister({from: '2026-11-01', to: '2026-11-10', today: '2026-11-20', employees: [{...staff, siteType: 'Site'}], leaves: [leave], holidays});
+  assert.deepEqual(spell.rows[0].days.map(d => d.status), Array(10).fill('PL'));
+  const eighth = spell.rows[0].days.find(d => d.date === '2026-11-08');
+  assert.deepEqual([eighth.status, eighth.calendar, eighth.note], ['PL', 'PL', 'Diwali inside paid leave: counted as PL']);
+  // The holiday on the first or last day of the leave is inside it too.
+  const day = (extra = {}) => only(register({holidays: [{date: '2026-11-02', siteId: 'NGP', name: 'Diwali'}], ...extra}));
+  assert.deepEqual([['2026-11-01', '2026-11-02'], ['2026-11-02', '2026-11-04']].map(([from, to]) => day({leaves: [{employeeId: 'e1', from, to}]}).status), ['PL', 'PL']);
+  // Only approved paid leave: waiting for approval, an unpaid type or a comp off leaves the holiday H.
+  for (const other of [{approved: false}, {unpaid: true}, {compOff: true}]) {
+    const d = day({leaves: [{employeeId: 'e1', from: '2026-11-01', to: '2026-11-03', ...other}]});
+    assert.deepEqual([d.status, d.calendar], ['H', 'H'], JSON.stringify(other));
+  }
+  // Worked on the holiday inside the leave: the day worked stays P.
+  const worked = day({leaves: [leave], punches: punches('2026-11-02', '08:00', '17:00')});
+  assert.deepEqual([worked.status, worked.calendar], ['P', 'PL']);
+  // A miss punch on it is the leave day (PL), as on any other day of the leave.
+  assert.equal(day({leaves: [leave], punches: punches('2026-11-02', '08:00')}).status, 'PL');
+});
+
 test('miss punch, absent, holiday, leave, OD and weekly off', () => {
   assert.equal(only(register({punches: punches('2026-11-02', '08:00')})).status, 'MP');
   assert.equal(only(register({punches: punches('2026-11-02', '08:00', '08:03')})).status, 'MP');
   assert.equal(only(register({})).status, 'A');
   assert.equal(only(register({holidays: [{date: '2026-11-02', siteId: 'NGP', name: 'Diwali'}]})).status, 'H');
   assert.equal(only(register({holidays: [{date: '2026-11-02', siteId: 'other', name: 'Local'}]})).status, 'A');
-  assert.equal(only(register({leaves: [{employeeId: 'e1', from: '2026-11-01', to: '2026-11-03'}]})).status, 'L');
+  assert.equal(only(register({leaves: [{employeeId: 'e1', from: '2026-11-01', to: '2026-11-03'}]})).status, 'PL');
   assert.equal(only(register({ods: [{employeeId: 'e1', from: '2026-11-02'}], punches: punches('2026-11-02', '08:00')})).status, 'OD');
   const sunday = buildRegister({from: '2026-11-01', to: '2026-11-01', today: '2026-11-20', employees: [staff]});
   assert.equal(sunday.rows[0].days[0].status, 'WO');
@@ -156,8 +189,18 @@ test('roster: comp off leave shows as CO, department is carried on the line', as
     leaves: [{employeeId: 'e1', from: '2026-11-02', to: '2026-11-02', compOff: true}, {employeeId: 'e1', from: '2026-11-03', to: '2026-11-03'}]});
   const row = result.rows[0];
   assert.equal(row.department, 'Accounts');
-  assert.deepEqual(row.days.map(d => d.status), ['CO', 'L', 'A']);
-  assert.deepEqual([row.summary.CO, row.summary.L], [1, 1]);
+  assert.deepEqual(row.days.map(d => d.status), ['CO', 'PL', 'A']);
+  assert.deepEqual([row.summary.CO, row.summary.PL], [1, 1]);
+});
+
+test('leave marks (owner, 1 Dec 2026): approved leave PL (paid), waiting for approval or an unpaid type L (not paid)', async () => {
+  const {leaveMark, leaveOf} = await import('./attendance-register.mjs');
+  const row = l => leaveOf({employee_id: 'e1', from_date: '2026-11-02', to_date: '2026-11-02', leave_type: 'CL Casual', approved: true, is_paid: 'Yes', ...l});
+  assert.deepEqual([row({}), row({is_paid: ''}), row({is_paid: 'No'}), row({approved: false}), row({leave_type: 'CO Comp off'}), row({leave_type: 'CO Comp off', approved: false}), null].map(leaveMark),
+    ['PL', 'PL', 'L', 'L', 'CO', 'L', '']);
+  const result = buildRegister({from: '2026-11-02', to: '2026-11-03', today: '2026-11-20', employees: [staff],
+    leaves: [row({}), {...row({approved: false}), from: '2026-11-03', to: '2026-11-03'}]});
+  assert.deepEqual(result.rows[0].days.map(d => [d.status, d.calendar]), [['PL', 'PL'], ['L', 'L']]);
 });
 
 /* ---------- Working-hours rules for Manual Biometric (owner, 28 Nov 2026) ---------- */
@@ -313,4 +356,20 @@ test('Majri check: a wrong-key pair needs at least an hour (CMLL6142, 14 Nov: In
   const lone = byDate(majri(person, [['2026-11-14 07:34:15', '0'], ['2026-11-14 07:44:08', '0']], '2026-11-14', '2026-11-14'))['14'];
   assert.equal(lone.status, 'MP', 'two Ins 10 minutes apart are not a duty');
   assert.equal(pairByKey([{minute: 454, type: '0'}, {minute: 464, type: '0'}], 7).get(0).complete, false);
+});
+
+test('an approved OD of duty type VTC training is a VTC day: its own mark, not OD, not paid (owner, 1 Dec 2026)', () => {
+  const day = only(register({ods: [{employeeId: 'e1', from: '2026-11-02', to: '2026-11-02', vtc: true}]}));
+  assert.deepEqual([day.status, day.calendar], ['VTC', 'VTC']);
+  assert.match(day.note, /VTC training/);
+  const worked = only(register({ods: [{employeeId: 'e1', from: '2026-11-02', vtc: true}], punches: punches('2026-11-02', '08:00', '17:00')}));
+  assert.equal(worked.status, 'P', 'a day worked stays present');
+  const both = only(register({ods: [{employeeId: 'e1', from: '2026-11-02', vtc: true}, {employeeId: 'e1', from: '2026-11-02'}]}));
+  assert.equal(both.status, 'OD', 'an OD of the same day is the OD');
+  assert.equal(register({ods: [{employeeId: 'e1', from: '2026-11-02', vtc: true}]}).rows[0].summary.VTC, 1);
+});
+
+test('only a Personal gate pass is read for the deduction (owner, 1 Dec 2026: "only cut personal gate passes")', async () => {
+  const source = (await import('node:fs')).readFileSync(new URL('./attendance-register.mjs', import.meta.url), 'utf8');
+  assert.match(source, /kind='gatePasses' AND r\.status='APPROVED' AND r\.data->>'passType'='\$\{PERSONAL_PASS\}'/);
 });

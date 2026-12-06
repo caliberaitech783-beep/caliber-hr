@@ -5,6 +5,9 @@ import {api,type Lookup} from './api';
 import {batches,clockWarnings,readDatFile,type DatFile} from './datFile';
 import {downloadExcel} from './excelFiles';
 import './manual-biometric.css';
+import ImportPreview from './smartPrint/ImportPreview';
+import EmployeeAttendanceCard from './EmployeeAttendanceCard';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Attendance Management › Biometric Attendance › Manual Biometric (owner, 28 Nov 2026).
    HR imports each machine's USB .DAT file (one machine at a time), checks it before anything is saved, and sees the
@@ -22,6 +25,8 @@ export type DatDay={date:string;status:'P'|'HD'|'A'|'MP'|'DO'|'HM';tone:''|'gree
  wrongKey?:'In'|'Out';
  /** exception: the day is on the Biometric Exception Master: Present, no punch needed. */
  exception?:boolean;
+ /** firstLast: P by the hard rule (owner, 5 Dec 2026, from 1 Nov 2026): first In → last Out of the day, whatever the hours. */
+ firstLast?:boolean;
  punches:{at:string;key:string;machine:string;time:string;kind:string}[];duties:{in:string;out:string;minutes:number;inTime:string;outTime:string}[]};
 export type DatTotals={P:number;POrange:number;HD:number;A:number;MP:number;DO:number;HM:number;minutes:number};
 export type DatPerson={id:string;biometricId:string;code:string;name:string;designation:string;department:string;workingHours:number|null;machines:string[];days:DatDay[];totals:DatTotals;
@@ -46,10 +51,14 @@ export const dayCode=(d:Pick<DatDay,'status'>)=>d.status==='HM'?'HM':d.status;
 const dayClass=(d:Pick<DatDay,'status'|'tone'>)=>'dat-code dat-'+(d.status==='P'?(d.tone==='orange'?'p-orange':d.tone==='violet'?'p-violet':'p'):d.status.toLowerCase());
 /** The In and Out of a day for its box: first In and last Out of its duties (AM/PM, the Out with its date after midnight). */
 export const dayTimes=(d:DatDay)=>d.status==='MP'?[d.punches[0]?d.punches[0].time+' '+d.punches[0].kind:'',d.punches.length>1?d.punches[d.punches.length-1].time+' '+d.punches[d.punches.length-1].kind:'']:d.duties.length?[d.duties[0].inTime,d.duties[d.duties.length-1].outTime]:d.punches.length?[d.punches[0].time+' '+d.punches[0].kind,'']:['',''];
+/** The In and Out dayTimes shows, as their punch timestamps, so the In / Out columns sort in time order (an Out after midnight last). */
+const dayAt=(d:DatDay):[string,string]=>d.status==='MP'?[d.punches[0]?.at||'',d.punches.length>1?d.punches[d.punches.length-1].at:'']:d.duties.length?[d.duties[0].in,d.duties[d.duties.length-1].out]:d.punches.length?[d.punches[0].at,'']:['',''];
 /** The two lines of a day box. An MP box says what is missing, never two punches that look like a pair. */
 export const boxLines=(d:DatDay)=>d.status==='MP'&&d.box?.length?d.box:dayTimes(d);
-export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more','dat-p'],['P','Present, hours short: WH ÷ 2 + 1 h or more','dat-p-orange'],['P','Present: In → Out more than 16 h (up to 24 h)','dat-p-violet'],['HD','Half day: WH ÷ 2 or more','dat-hd'],
- ['A','Absent: less than WH ÷ 2 (hours shown), or no punch while the machine has punches','dat-a'],['MP','Miss punch: only In, only Out, or hours below the P limit with an extra punch; HR corrects it','dat-mp'],['DO','Device outage: no punch on the machine that day','dat-do'],['HM','Hours missing: WH blank in Employee Master','dat-hm']];
+// From 1 Nov 2026 (owner, 5 Dec 2026, hard rule) the day is its first In → last Out, P whatever the hours: HD, and A
+// or MP by hours, are only for dates before it.
+export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more, first In → last Out of the day','dat-p'],['P','Present, hours short: any In and Out of the day from 1 Nov 2026 (before: WH ÷ 2 + 1 h or more)','dat-p-orange'],['P','Present: In → Out more than 16 h (up to 24 h)','dat-p-violet'],['HD','Half day: WH ÷ 2 or more (dates before 1 Nov 2026)','dat-hd'],
+ ['A','Absent: no punch while the machine has punches (before 1 Nov 2026 also less than WH ÷ 2)','dat-a'],['MP','Miss punch: only In, or punches less than 1 h apart (before 1 Nov 2026 also hours below the P limit with an extra punch); HR corrects it','dat-mp'],['DO','Device outage: no punch on the machine that day','dat-do'],['HM','Hours missing: WH blank in Employee Master','dat-hm']];
 const MONTH=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],WEEKDAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 /** The hover card of a day box: its rows and the reason in words. Only re-words what the server calculated (Rule 4 limits from WH). */
 export function dayCard(day:DatDay,wh:number|null):{title:string;rows:[string,string][];totals:[string,string][];reason:string}{
@@ -65,9 +74,11 @@ export function dayCard(day:DatDay,wh:number|null):{title:string;rows:[string,st
  totals.push(['Worked',hm(day.minutes)+' h']);
  if(day.status==='HM'||wh===null){totals.push(['Working hours (WH)','Blank']);return {title,rows,totals,reason:'Hours missing: WH blank in Employee Master'};}
  totals.push(['Working hours (WH)',limit(wh*60)]);
- const extra=day.wrongKey?`. Marked: wrong key (${day.wrongKey} → ${day.wrongKey}), first punch taken as In`:day.marked?'. Marked: extra or unmatched punch':'';
+ const extra=day.wrongKey?`. Marked: wrong key (${day.wrongKey} → ${day.wrongKey}), first punch taken as In`:day.marked&&day.firstLast?'. Marked: out and back in between, not cut':day.marked?'. Marked: extra or unmatched punch':'';
  if(day.status==='P'&&day.tone==='violet'){totals.push(['Over','16:00 h']);return {title,rows,totals,reason:'Present: In → Out more than 16 h'+extra};}
- if(day.status==='P'&&day.tone!=='orange'){totals.push(['Needed for P',limit((wh-1)*60)]);return {title,rows,totals,reason:'Present: worked at least WH − 1 h'+extra};}
+ if(day.status==='P'&&day.tone!=='orange'){totals.push(['Needed for P',limit((wh-1)*60)]);return {title,rows,totals,reason:'Present: worked at least WH − 1 h'+(day.firstLast?', first In → last Out of the day':'')+extra};}
+ // Hard rule (owner, 5 Dec 2026): from 1 Nov 2026 an In and an Out make the day P whatever the hours; no "Needed for P".
+ if(day.status==='P'&&day.firstLast)return {title,rows,totals,reason:`Present: first In → last Out of the day (hard rule from 1 Nov 2026), hours short: below ${limit((wh-1)*60)}`+extra};
  if(day.status==='P'){totals.push(['Needed for P',limit(wh*30+60)]);return {title,rows,totals,reason:`Present, hours short: below ${limit((wh-1)*60)}`+extra};}
  totals.push(['Needed for HD',limit(wh*30)]);
  return {title,rows,totals,reason:day.status==='HD'?`Half day: below ${limit(wh*30+60)}`:`Absent: worked below ${limit(wh*30)}`};
@@ -88,6 +99,18 @@ function DayCard({day,wh,anchor}:{day:DatDay;wh:number|null;anchor:DOMRect}){
  </div>,document.body);
 }
 const matchesStatus=(day:DatDay,key:string)=>key==='dat-p'?day.status==='P'&&day.tone!=='orange'&&day.tone!=='violet':key==='dat-p-violet'?day.status==='P'&&day.tone==='violet':key==='dat-p-orange'?day.status==='P'&&day.tone==='orange':day.status===key.slice(4).toUpperCase();
+export type ExactAttendanceRow={person:DatPerson;day:DatDay};
+/** One final attendance result per Employee Master employee and attendance date. Machine-user aliases must not inflate a result card or its drill-down. */
+export function exactEmployeeDays(people:DatPerson[]):ExactAttendanceRow[]{
+ const seen=new Set<string>(),rows:ExactAttendanceRow[]=[];
+ for(const person of people)for(const day of person.days){
+  const employee=(person.id||person.code||person.biometricId).trim().toUpperCase(),key=employee+'\u0000'+day.date;
+  if(seen.has(key))continue;
+  seen.add(key);rows.push({person,day});
+ }
+ return rows;
+}
+export const exactStatusRows=(people:DatPerson[],key:string)=>exactEmployeeDays(people).filter(row=>matchesStatus(row.day,key));
 
 /** Other Staff tab (owner, 29 Nov 2026): everyone except drivers and operators. Same rule as isDriverOrOperator in
     server/attendance-policy.mjs: "DATA ENTRY OP", "DRIVER TRAINER" and "LATHE OPERATOR" are staff. */
@@ -116,6 +139,7 @@ export default function ManualBiometric({grant,otherStaff=false}:{grant:string;o
  </section>;
 }
 
+const PERSON_COLUMNS=[['biometricId','Machine user ID'],['employeeCode','Employee ID'],['name','Name'],['designation','Designation'],['department','Department'],['found','Employee Master'],['punches','Punches'],['in','In'],['out','Out'],['first','First date'],['last','Last date']].map(([key,label])=>({key,label}));
 /** Import .DAT: choose the machine and the file, check it, then import. */
 export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(from:string,to:string)=>void}){
  const today=india();
@@ -124,12 +148,16 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
  const [check,setCheck]=useState<DatCheck|null>(null),[busy,setBusy]=useState(''),[problem,setProblem]=useState('');
  const [progress,setProgress]=useState<{sent:number;added:number;total:number}|null>(null),[done,setDone]=useState<{received:number;added:number}|null>(null);
  const [showIds,setShowIds]=useState(false),[showSkipped,setShowSkipped]=useState(false),[clockChecked,setClockChecked]=useState(false);
+ /* Import with filter (owner, 1 Dec 2026: "add import with filter to the DAT attendance files too"). The unit is the machine
+    user ID: a person chosen takes every punch of theirs in the file, so a duty is never cut into a false miss punch or A.
+    A person left out can be imported later from the same file: punches already saved are kept once. */
+ const [choosing,setChoosing]=useState(false),[leftOut,setLeftOut]=useState(0);
  const loadMachines=()=>api<{machines:DatMachine[]}>(grant,'attendance/dat/machines?'+new URLSearchParams({site})).then(r=>setMachines(r.machines||[])).catch(e=>{setMachines([]);setProblem((e as Error).message);});
  useEffect(()=>{void loadMachines();},[grant,site]); // eslint-disable-line react-hooks/exhaustive-deps
  const known=machines?.find(m=>String(m.machineNo)===machineNo);
  const fileSays=file?.machineNo||'',mismatch=Boolean(fileSays&&machineNo&&fileSays!==machineNo);
  const warnings=file?clockWarnings(file.from,file.to,today):[];
- const reset=()=>{setCheck(null);setDone(null);setProgress(null);setProblem('');};
+ const reset=()=>{setCheck(null);setDone(null);setProgress(null);setProblem('');setChoosing(false);setLeftOut(0);};
  async function pick(list:FileList|null){
   reset();setFile(null);setFileError('');setShowIds(false);setShowSkipped(false);setClockChecked(false);
   const chosen=list?.[0];if(!chosen)return;
@@ -143,23 +171,33 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
   catch(e){setProblem((e as Error).message);}
   finally{setBusy('');}
  }
- async function runImport(){
+ async function runImport(ids:Set<string>){
   if(!file||!check)return;
-  const parts=batches(file.punches,BATCH);
-  setBusy('import');setProblem('');setProgress({sent:0,added:0,total:file.punches.length});
+  const punches=file.punches.filter(p=>ids.has(p.biometricId)),parts=batches(punches,BATCH);
+  setLeftOut(file.ids.length-ids.size);
+  setBusy('import');setProblem('');setProgress({sent:0,added:0,total:punches.length});
   let importId:string|null=null,sent=0,added=0;
   try{
    for(let i=0;i<parts.length;i++){
     const result:{importId:string;received:number;added:number}=await api(grant,'attendance/dat/import','POST',{site,machineNo:Number(machineNo),machineName:machineName||known?.name||'',fileName:file.fileName,
      fileLines:file.lines,skipped:file.skipped.length,importId,rows:parts[i],final:i===parts.length-1},90_000);
-    importId=result.importId;sent+=result.received;added+=result.added;setProgress({sent,added,total:file.punches.length});
+    importId=result.importId;sent+=result.received;added+=result.added;setProgress({sent,added,total:punches.length});
    }
    setDone({received:sent,added});void loadMachines();
-  }catch(e){setProblem(`Import stopped after ${n(sent)} of ${n(file.punches.length)} punches: ${(e as Error).message} Import the same file again: punches already saved are kept once.`);}
+  }catch(e){setProblem(`Import stopped after ${n(sent)} of ${n(punches.length)} punches: ${(e as Error).message} Import the same file again: punches already saved are kept once.`);}
   finally{setBusy('');}
  }
  const found=check?.people.filter(p=>p.matches===1).length||0,twice=check?.people.filter(p=>p.matches>1).length||0,missing=check?check.people.length-found-twice:0;
  const noHours=check?.people.filter(p=>p.matches===1&&!p.workingHours).length||0;
+ const personRows=useMemo(()=>{
+  if(!file||!check)return [];
+  const byId=new Map(check.people.map(p=>[p.biometricId,p])),count=new Map<string,{punches:number;in:number;out:number;from:string;to:string}>();
+  for(const p of file.punches){const c=count.get(p.biometricId)||{punches:0,in:0,out:0,from:p.punchedAt,to:p.punchedAt};c.punches++;if(['0','4'].includes(p.punchType))c.in++;else c.out++;
+   if(p.punchedAt<c.from)c.from=p.punchedAt;if(p.punchedAt>c.to)c.to=p.punchedAt;count.set(p.biometricId,c);}
+  return file.ids.map(id=>{const p=byId.get(id),c=count.get(id)!;
+   return {biometricId:id,employeeCode:p?.matches===1?p.employeeCode:'',name:p?.matches===1?p.name:'',designation:p?.matches===1?p.designation:'',department:p?.matches===1?p.department:'',
+    found:!p||p.matches===0?'Not found':p.matches>1?'On two lines':'Found',punches:String(c.punches),in:String(c.in),out:String(c.out),first:show(c.from.slice(0,10)),last:show(c.to.slice(0,10))};});
+ },[file,check]);
  const span=file?Math.round((Date.parse(file.to)-Date.parse(file.from))/86_400_000)+1:0;
  const viewFrom=file?(span>MAX_DAYS?addDays(file.to,-(MAX_DAYS-1)):file.from):'';
  return <div className="dat-import">
@@ -189,8 +227,7 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
     <div><dt>Machine user IDs</dt><dd>{n(file.ids.length)}</dd></div>
     {file.repeats>0&&<div><dt>Same line twice in the file</dt><dd>{n(file.repeats)} <small>one punch, kept once</small></dd></div>}
    </dl>
-   {showSkipped&&<div className="attendance-table dat-ids"><table aria-label="Lines skipped"><thead><tr><th>Line</th><th>Text</th><th>Reason</th></tr></thead>
-    <tbody>{file.skipped.slice(0,500).map(s=><tr key={s.line}><td>{s.line}</td><td><code>{s.text}</code></td><td>{s.reason}</td></tr>)}</tbody></table>{file.skipped.length>500&&<p className="help-text">First 500 of {n(file.skipped.length)} lines shown.</p>}</div>}
+   {showSkipped&&<SkippedLines skipped={file.skipped}/>}
    {warnings.length>0&&<div className="roster-warn dat-clock" role="alert"><TriangleAlert/><b>Check the machine's clock before importing.</b> {warnings.join(' ')} If the machine's date or time is wrong, do not import this file.
     <label><input type="checkbox" checked={clockChecked} onChange={e=>setClockChecked(e.target.checked)}/> The machine's clock is right; these dates are correct.</label></div>}
   </div>}
@@ -206,20 +243,48 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
     <div className={missing+twice?'dat-warn':''}><dt>Unknown IDs (not found / on two lines)</dt><dd>{n(missing)} / {n(twice)} <button type="button" className="link-button" onClick={()=>setShowIds(v=>!v)}>{showIds?'hide':'show'} IDs</button></dd></div>
     {noHours>0&&<div className="dat-warn"><dt>Working hours blank in Employee Master</dt><dd>{n(noHours)} <small>shown as Hours missing</small></dd></div>}
    </dl>
-   {showIds&&<div className="attendance-table dat-ids"><table aria-label="Machine user IDs"><thead><tr><th>Machine user ID</th><th>Employee ID</th><th>Name</th><th>Designation</th><th>Working hours</th></tr></thead>
-    <tbody>{check.people.map(p=><tr key={p.biometricId} className={p.matches===1?'':'dat-unmatched'}><td><code>{p.biometricId}</code></td><td>{p.matches>1?'On two lines':p.employeeCode||'Not found'}</td><td>{p.name||'—'}</td><td>{p.designation||'—'}</td><td>{p.matches===1?p.workingHours||'Blank':'—'}</td></tr>)}</tbody></table></div>}
+   {showIds&&<MachineUsers people={check.people}/>}
    <p className="help-text">Unknown IDs are still imported and listed apart in Attendance with their punch count, without a status. Add them to Employee Master and they get a status the next time attendance is shown.</p>
-   {!done&&<div className="dat-actions"><button type="button" className="roster-save" disabled={Boolean(busy)||(warnings.length>0&&!clockChecked)} title={warnings.length>0&&!clockChecked?'Check the machine clock first':undefined} onClick={()=>void runImport()}>{busy==='import'?<RefreshCw className="spin"/>:<Upload/>}{busy==='import'&&progress?`Importing ${n(progress.sent)} of ${n(progress.total)}…`:`Import ${n(file.punches.length)} punches`}</button>
+   {!done&&<div className="dat-actions"><button type="button" className="roster-save" disabled={Boolean(busy)||(warnings.length>0&&!clockChecked)} title={warnings.length>0&&!clockChecked?'Check the machine clock first':undefined} onClick={()=>setChoosing(true)}>{busy==='import'?<RefreshCw className="spin"/>:<Upload/>}{busy==='import'&&progress?`Importing ${n(progress.sent)} of ${n(progress.total)}…`:`Import ${n(file.punches.length)} punches`}</button>
     <button type="button" disabled={Boolean(busy)} onClick={()=>{setCheck(null);}}>Cancel</button></div>}
   </div>}
 
+  {choosing&&file&&check&&<ImportPreview title={`Machine no. ${check.machine.machineNo} · ${site}`} fileName={file.fileName} columns={PERSON_COLUMNS} rows={personRows} unit={['machine user ID','machine user IDs']}
+   notes={['One line per machine user ID. A person chosen takes every punch of theirs in the file, so no duty is cut in half. Anyone left out can be imported later from the same file.',file.skipped.length?`${n(file.skipped.length)} line${file.skipped.length===1?' was':'s were'} skipped when the file was read (see Lines skipped).`:'']}
+   onImport={async indexes=>{setChoosing(false);await runImport(new Set(indexes.map(i=>personRows[i].biometricId)));}} onClose={()=>setChoosing(false)}/>}
   {done&&file&&<div className="dat-card dat-done" role="status">
    <h3><CheckCircle2/>Imported {file.fileName}</h3>
-   <p>{n(done.added)} new punch{done.added===1?'':'es'} saved; {n(done.received-done.added)} {done.received-done.added===1?'was':'were'} already in HR Pulse and kept once. {n(file.skipped.length)} line{file.skipped.length===1?'':'s'} skipped.</p>
+   <p>{n(done.added)} new punch{done.added===1?'':'es'} saved; {n(done.received-done.added)} {done.received-done.added===1?'was':'were'} already in HR Pulse and kept once. {n(file.skipped.length)} line{file.skipped.length===1?'':'s'} skipped.{leftOut>0?` ${n(leftOut)} machine user ID${leftOut===1?' was':'s were'} left out by the filters; import the same file again to add them.`:''}</p>
    <button type="button" className="roster-save" onClick={()=>onView(viewFrom,file.to)}>View attendance {show(viewFrom)} → {show(file.to)}</button>
   </div>}
  </div>;
 }
+
+/* One-click heading sorting (owner, 30 Nov 2026, sorting audit): every list here sorts on its headings; Sr. keeps counting
+   1..n in the order shown, date columns of the grid and action columns stay plain. Display only: the export and the
+   import keep their own order. */
+/** The lines skipped when the file was read: sorted as a whole, the first 500 shown. */
+function SkippedLines({skipped}:{skipped:DatFile['skipped']}){
+ const {sorted,sort,onSort}=useTableSort(skipped,(s,key)=>key==='line'?s.line:key==='text'?s.text:s.reason);
+ const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
+ return <div className="attendance-table dat-ids"><table aria-label="Lines skipped"><thead><tr>{head('Line','line')}{head('Text','text')}{head('Reason','reason')}</tr></thead>
+  <tbody>{sorted.slice(0,500).map(s=><tr key={s.line}><td>{s.line}</td><td><code>{s.text}</code></td><td>{s.reason}</td></tr>)}</tbody></table>{skipped.length>500&&<p className="help-text">First 500 of {n(skipped.length)} lines shown.</p>}</div>;
+}
+/** The check's machine user IDs. An ID not found or on two lines has no Employee ID or hours, so it stays last. */
+function MachineUsers({people}:{people:DatCheck['people']}){
+ const {sorted,sort,onSort}=useTableSort(people,(p,key)=>key==='biometricId'?p.biometricId:key==='employeeCode'?(p.matches===1?p.employeeCode:''):key==='name'?p.name:key==='designation'?p.designation:p.matches===1?p.workingHours||'':'');
+ const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
+ return <div className="attendance-table dat-ids"><table aria-label="Machine user IDs"><thead><tr>{head('Machine user ID','biometricId')}{head('Employee ID','employeeCode')}{head('Name','name')}{head('Designation','designation')}{head('Working hours','workingHours')}</tr></thead>
+  <tbody>{sorted.map(p=><tr key={p.biometricId} className={p.matches===1?'':'dat-unmatched'}><td><code>{p.biometricId}</code></td><td>{p.matches>1?'On two lines':p.employeeCode||'Not found'}</td><td>{p.name||'—'}</td><td>{p.designation||'—'}</td><td>{p.matches===1?p.workingHours||'Blank':'—'}</td></tr>)}</tbody></table></div>;
+}
+/** Unknown IDs: machine user IDs not in Employee Master, with their punch count. */
+function UnknownIdTable({unknown}:{unknown:DatRegister['unknown']}){
+ const {sorted,sort,onSort}=useTableSort(unknown,(u,key)=>key==='machines'?u.machines.join(', '):key==='punches'?u.punches:key==='reason'?u.reason:u.biometricId);
+ const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
+ return <div className="attendance-table dat-ids"><table aria-label="Unknown ID list"><thead><tr>{head('Machine user ID','biometricId')}{head('Punches in these dates','punches')}{head('Machines','machines')}{head('Why','reason')}</tr></thead>
+  <tbody>{sorted.map(u=><tr key={u.biometricId}><td><code>{u.biometricId}</code></td><td>{n(u.punches)}</td><td>{u.machines.join(', ')}</td><td>{u.reason}</td></tr>)}</tbody></table></div>;
+}
+const GRID_TOTALS:[string,keyof DatTotals][]=[['P','P'],['P short','POrange'],['HD','HD'],['A','A'],['MP','MP'],['DO','DO'],['HM','HM'],['Hours','minutes']];
 
 /** Attendance: every person's days by the final rules, with each day's calculation and original punches. */
 export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:string;site:string;initial:{from:string;to:string}|null;otherStaff?:boolean}){
@@ -229,6 +294,9 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  const [open,setOpen]=useState<{person:string;date:string}|null>(null),[times,setTimes]=useState(true),[exporting,setExporting]=useState(false);
  const [locks,setLocks]=useState<DatLock[]>([]),[action,setAction]=useState<'lock'|'unlock'|'delete'|''>(''),[message,setMessage]=useState('');
  const [drill,setDrill]=useState<{key:string;date:string}|null>(null);
+ // Employee attendance card (owner, 1 Dec 2026): a click on a name opens the person's months since 1 Nov and the rating.
+ const [card,setCard]=useState<{biometricId:string;name:string}|null>(null);
+ const nameButton=(person:DatPerson)=>person.noPunch?<strong>{person.name}</strong>:<button type="button" className="link-button dat-person-link" title="Open month-wise attendance and rating" onClick={()=>{setTip(null);setCard({biometricId:person.biometricId,name:person.name});}}><strong>{person.name}</strong></button>;
  const [tip,setTip]=useState<{person:string;day:DatDay;wh:number|null;anchor:DOMRect;box:HTMLElement}|null>(null),tipOpen=Boolean(tip);
  useEffect(()=>{
   if(!tipOpen)return;
@@ -253,13 +321,18 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  useEffect(()=>{if(initial)void load();},[]); // eslint-disable-line react-hooks/exhaustive-deps
  const needle=search.trim().toLowerCase();
  const people=useMemo(()=>(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.biometricId,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle))),[data,needle]);
+ const employeeDays=useMemo(()=>exactEmployeeDays(people),[people]);
  const picked=open&&data?data.people.find(p=>p.biometricId===open.person):undefined,pickedDay=picked?.days.find(d=>d.date===open!.date);
  const lockedSet=useMemo(()=>new Set(locks.map(item=>item.day)),[locks]),pastDays=data?.dates.filter(day=>day<today)||[],unlockedDays=pastDays.filter(day=>!lockedSet.has(day)),lockedDays=data?.dates.filter(day=>lockedSet.has(day))||[];
- const drillAll=useMemo(()=>!data||!drill?[]:data.people.flatMap(person=>person.days.filter(day=>matchesStatus(day,drill.key)).map(day=>({person,day}))),[data,drill]);
+ const drillAll=useMemo(()=>!drill?[]:employeeDays.filter(row=>matchesStatus(row.day,drill.key)),[employeeDays,drill]);
  const drillDates=useMemo(()=>data&&drill?data.dates.map(date=>({date,count:drillAll.filter(row=>row.day.date===date).length})).filter(item=>item.count):[],[data,drill,drillAll]);
  const drillRows=drill?drillAll.filter(row=>row.day.date===drill.date):[];
- const statusCount=(key:string)=>data?.people.reduce((sum,person)=>sum+person.days.filter(day=>matchesStatus(day,key)).length,0)||0;
- const pickDrill=(key:string)=>{const first=data?.dates.find(date=>data.people.some(person=>person.days.some(day=>day.date===date&&matchesStatus(day,key))));setDrill(first?{key,date:first}:null);};
+ const drillSort=useTableSort(drillRows,({person,day},key)=>key==='date'?day.date:key==='code'?person.code:key==='name'?person.name:key==='department'?person.department:key==='designation'?person.designation
+  :key==='biometricId'?person.biometricId:key==='status'?dayCode(day):key==='in'?dayAt(day)[0]:key==='out'?dayAt(day)[1]:key==='hours'?day.minutes||'':day.calc.join(' · '));
+ const gridSort=useTableSort(people,(p,key)=>key==='code'?p.code:key==='name'?p.name:key==='wh'?p.workingHours:p.totals[key as keyof DatTotals]);
+ const drillHead=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={drillSort.sort} onSort={drillSort.onSort}/>;
+ const statusCount=(key:string)=>employeeDays.filter(row=>matchesStatus(row.day,key)).length;
+ const pickDrill=(key:string)=>{const first=data?.dates.find(date=>employeeDays.some(row=>row.day.date===date&&matchesStatus(row.day,key)));setDrill(first?{key,date:first}:null);};
  async function refreshLocks(){if(!data)return;const result=await api<{days:DatLock[]}>(grant,'attendance/dat/locks?'+new URLSearchParams({site,from:data.from,to:data.to}));setLocks(result.days||[]);}
  async function lockAttendance(){
   if(!data||!unlockedDays.length||!window.confirm(`Lock manual attendance for ${unlockedDays.length} date${unlockedDays.length===1?'':'s'}? Imported punches on those dates cannot be changed until an administrator unlocks them.`))return;
@@ -320,14 +393,14 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    <div className="dat-key dat-key-drill" aria-label="Attendance result drill-down">{STATUS_KEY.map(([code,label,cls])=><button type="button" key={cls} aria-pressed={drill?.key===cls} onClick={()=>pickDrill(cls)}><b className={'dat-code '+cls}>{code}</b><span>{label}</span><strong>{n(statusCount(cls))}</strong><small>Drill down →</small></button>)}</div>
    {drill&&<section className="dat-drill" aria-label="Date-wise employee drill-down"><div className="dat-detail-head"><h3>{STATUS_KEY.find(item=>item[2]===drill.key)?.[1]} · {n(drillAll.length)} employee-date record{drillAll.length===1?'':'s'}</h3><button type="button" aria-label="Close drill-down" onClick={()=>setDrill(null)}><X/></button></div>
     <label>Date<select aria-label="Drill-down date" value={drill.date} onChange={event=>setDrill({...drill,date:event.target.value})}>{drillDates.map(item=><option key={item.date} value={item.date}>{show(item.date)} · {item.count} employee{item.count===1?'':'s'}</option>)}</select></label>
-    <div className="attendance-table"><table aria-label="Exact employees by date"><thead><tr><th>Sr.</th><th>Date</th><th>Employee ID</th><th>Name</th><th>Department</th><th>Designation</th><th>Machine user ID</th><th>Status</th><th>In</th><th>Out</th><th>Hours</th><th>Exact detail</th></tr></thead><tbody>{drillRows.map(({person,day},index)=>{const [inn,out]=dayTimes(day);return <tr key={person.biometricId+day.date}><td>{index+1}</td><td>{show(day.date)}<small className="register-sub">{WEEKDAY[new Date(day.date+'T00:00:00Z').getUTCDay()]}</small></td><td>{person.code}</td><td><strong>{person.name}</strong></td><td>{person.department||'—'}</td><td>{person.designation||'—'}</td><td>{person.biometricId}</td><td><b className={dayClass(day)}>{dayCode(day)}</b></td><td>{inn||'—'}</td><td>{out||'—'}</td><td>{day.minutes?hm(day.minutes):'—'}</td><td className="dat-drill-detail">{day.calc.join(' · ')||'—'}</td></tr>;})}</tbody></table></div></section>}
+    <div className="attendance-table"><table aria-label="Exact employees by date"><thead><tr><th>Sr.</th>{drillHead('Date','date')}{drillHead('Employee ID','code')}{drillHead('Name','name')}{drillHead('Department','department')}{drillHead('Designation','designation')}{drillHead('Machine user ID','biometricId')}{drillHead('Status','status')}{drillHead('In','in')}{drillHead('Out','out')}{drillHead('Hours','hours')}{drillHead('Exact detail','calc')}</tr></thead><tbody>{drillSort.sorted.map(({person,day},index)=>{const [inn,out]=dayTimes(day);return <tr key={person.biometricId+day.date}><td>{index+1}</td><td>{show(day.date)}<small className="register-sub">{WEEKDAY[new Date(day.date+'T00:00:00Z').getUTCDay()]}</small></td><td>{person.code}</td><td>{nameButton(person)}</td><td>{person.department||'—'}</td><td>{person.designation||'—'}</td><td>{person.biometricId}</td><td><b className={dayClass(day)}>{dayCode(day)}</b></td><td>{inn||'—'}</td><td>{out||'—'}</td><td>{day.minutes?hm(day.minutes):'—'}</td><td className="dat-drill-detail">{day.calc.join(' · ')||'—'}</td></tr>;})}</tbody></table></div></section>}
    <p className="roster-saved" role="status">{n(data.people.length)} employee{data.people.length===1?'':'s'}{otherStaff?' (drivers and operators not included)':<> · {n(data.unknown.length)} unknown ID{data.unknown.length===1?'':'s'}</>} · machines: {data.machines.map(m=>`${m.machineNo}${m.name?' '+m.name:''} (${m.days.length} of ${data.dates.length} days with punches)`).join(', ')||'none imported'}. Press a day for its calculation and original punches.</p>
-   <div className="attendance-table"><table className="register-grid dat-grid" aria-label={otherStaff?'Other Staff attendance':'Manual Biometric attendance'}>
-    <thead><tr><th className="dat-fixed">Sr.</th><th className="dat-fixed">Employee ID</th><th className="dat-fixed dat-name">Name</th><th>WH</th>
+   <div className="attendance-table freeze-head"><table className="register-grid dat-grid" aria-label={otherStaff?'Other Staff attendance':'Manual Biometric attendance'}>
+    <thead><tr><th className="dat-fixed">Sr.</th><SortableHeader className="dat-fixed" label="Employee ID" sortKey="code" sort={gridSort.sort} onSort={gridSort.onSort}/><SortableHeader className="dat-fixed dat-name" label="Name" sortKey="name" sort={gridSort.sort} onSort={gridSort.onSort}/><SortableHeader label="WH" sortKey="wh" sort={gridSort.sort} onSort={gridSort.onSort}/>
      {data.dates.map(d=><th key={d} className={WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]==='Su'?'roster-sunday':undefined}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}
-     <th>P</th><th>P short</th><th>HD</th><th>A</th><th>MP</th><th>DO</th><th>HM</th><th>Hours</th></tr></thead>
-    <tbody>{people.length?people.map((p,i)=><Fragment key={p.biometricId}><tr>
-     <td className="dat-fixed">{i+1}</td><td className="dat-fixed">{p.code}<small className="register-sub">{p.noPunch?'Exception list, no punch':'ID '+p.biometricId}</small></td><td className="dat-fixed dat-name"><strong>{p.name}</strong><small className="register-sub">{[p.designation,p.department].filter(Boolean).join(' · ')}</small></td>
+     {GRID_TOTALS.map(([label,key])=><SortableHeader key={key} label={label} sortKey={key} sort={gridSort.sort} onSort={gridSort.onSort}/>)}</tr></thead>
+    <tbody>{people.length?gridSort.sorted.map((p,i)=><Fragment key={p.biometricId}><tr>
+     <td className="dat-fixed">{i+1}</td><td className="dat-fixed">{p.code}<small className="register-sub">{p.noPunch?'Exception list, no punch':'ID '+p.biometricId}</small></td><td className="dat-fixed dat-name">{nameButton(p)}<small className="register-sub">{[p.designation,p.department].filter(Boolean).join(' · ')}</small></td>
      <td>{p.workingHours??<span className="dat-warn">Blank</span>}</td>
      {p.days.map(d=>{const [inn,out]=boxLines(d),on=open?.person===p.biometricId&&open.date===d.date,timed=times&&(d.duties.length>0||d.status==='MP');
       const showTip=(e:{currentTarget:HTMLElement})=>setTip({person:p.biometricId,day:d,wh:p.workingHours,anchor:e.currentTarget.getBoundingClientRect(),box:e.currentTarget}),hideTip=()=>setTip(null);return <td key={d.date} className="dat-day">
@@ -342,12 +415,12 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
     </Fragment>):<tr><td colSpan={data.dates.length+12} className="attendance-empty">{data.people.length?'No employee matches the search.':`No punch of an Employee Master employee imported for ${site} in these dates.`}</td></tr>}</tbody>
    </table></div>
    {tip&&<DayCard day={tip.day} wh={tip.wh} anchor={tip.anchor}/>}
+   {card&&<EmployeeAttendanceCard grant={grant} site={site} biometricId={card.biometricId} name={card.name} onClose={()=>setCard(null)}/>}
    {data.unknown.length>0&&<div className="dat-card dat-unknown" aria-label="Unknown IDs">
     <div className="dat-unknown-head"><h3>Unknown IDs · {n(data.unknown.length)} <small>no status (Rule 8)</small></h3>
      <button type="button" aria-label="Download Unknown IDs as Excel" disabled={exporting} onClick={()=>void exportUnknownExcel()}><Download/>{exporting?'Preparing…':'Download as Excel'}</button></div>
     <p className="help-text">These machine user IDs are not in Employee Master (often drivers or operators). Their punches are kept; add them to Employee Master to get a status.</p>
-    <div className="attendance-table dat-ids"><table aria-label="Unknown ID list"><thead><tr><th>Machine user ID</th><th>Punches in these dates</th><th>Machines</th><th>Why</th></tr></thead>
-     <tbody>{data.unknown.map(u=><tr key={u.biometricId}><td><code>{u.biometricId}</code></td><td>{n(u.punches)}</td><td>{u.machines.join(', ')}</td><td>{u.reason}</td></tr>)}</tbody></table></div>
+    <UnknownIdTable unknown={data.unknown}/>
    </div>}
    <p className="help-text">Calculated by the DAT final rules: In key (0/4) followed by Out key (1/5) within 16:00 is one duty, counted on the In date; a key pressed again takes the first In and the last Out. Hours are whole minutes, never rounded up, and the duties of one date are added. A date with a duty and an extra or unmatched punch is P, with a dot on its box, when its hours reach the P limit (WH ÷ 2 + 1 h); below it, or with only In or only Out, it is MP for HR to correct. Times are shown with AM/PM; an Out after midnight shows its date.</p>
   </>}
@@ -378,9 +451,11 @@ export function ImportedFiles({grant,site}:{grant:string;site:string}){
   try{const result=await api<{id:string;punches:number}>(grant,`attendance/dat/imports/${line.id}/delete`,'POST',{site,confirmation});setLines(current=>(current||[]).filter(item=>item.id!==result.id));setMessage(`${line.fileName} deleted permanently with ${n(result.punches)} punches.`);}
   catch(error){setProblem((error as Error).message);}finally{setDeleting('');}
  }
+ const {sorted,sort,onSort}=useTableSort(lines||[],(l,key)=>key==='held'?l.received-l.added:l[key as keyof DatImportLine]);
+ const head=(label:string,key:keyof DatImportLine|'held')=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
  if(problem&&!lines)return <p className="error" role="alert">{problem}</p>;
  if(!lines)return <p className="roster-hint">Loading…</p>;
- return <>{problem&&<p className="error" role="alert">{problem}</p>}{message&&<p className="roster-saved" role="status">{message}</p>}{!lines.length?<p className="roster-hint">No .DAT file imported for {site} yet.</p>:<div className="attendance-table"><table aria-label="Imported .DAT files"><thead><tr><th>Imported</th><th>By</th><th>File</th><th>Machine</th><th>Dates</th><th>Lines in file</th><th>Lines skipped</th><th>Punches sent</th><th>New</th><th>Already held</th><th>Delete permanently</th></tr></thead>
-  <tbody>{lines.map(l=><tr key={l.id}><td>{when(l.importedAt)}</td><td>{l.importedBy||'—'}</td><td>{l.fileName}{!l.finished&&<small className="register-sub dat-warn">stopped part-way</small>}</td><td>{l.machineNo} · {l.machineName||'—'}</td>
+ return <>{problem&&<p className="error" role="alert">{problem}</p>}{message&&<p className="roster-saved" role="status">{message}</p>}{!lines.length?<p className="roster-hint">No .DAT file imported for {site} yet.</p>:<div className="attendance-table"><table aria-label="Imported .DAT files"><thead><tr>{head('Imported','importedAt')}{head('By','importedBy')}{head('File','fileName')}{head('Machine','machineNo')}{head('Dates','from')}{head('Lines in file','fileLines')}{head('Lines skipped','skipped')}{head('Punches sent','received')}{head('New','added')}{head('Already held','held')}<th>Delete permanently</th></tr></thead>
+  <tbody>{sorted.map(l=><tr key={l.id}><td>{when(l.importedAt)}</td><td>{l.importedBy||'—'}</td><td>{l.fileName}{!l.finished&&<small className="register-sub dat-warn">stopped part-way</small>}</td><td>{l.machineNo} · {l.machineName||'—'}</td>
    <td>{show(l.from)} → {show(l.to)}</td><td>{n(l.fileLines)}</td><td>{n(l.skipped)}</td><td>{n(l.received)}</td><td>{n(l.added)}</td><td>{n(l.received-l.added)}</td><td><button type="button" className="roster-delete" disabled={Boolean(deleting)} onClick={()=>void remove(l)}><Trash2/>{deleting===l.id?'Deleting…':'Delete permanently'}</button></td></tr>)}</tbody></table></div>}</>;
 }

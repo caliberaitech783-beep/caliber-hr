@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {WORKING_HOURS_FIELD,WORKING_HOURS_OPTIONS,DEFAULT_WORKING_HOURS,allowedText,loadWorkingHours,masterLine,normalizeWorkingHours,setWorkingHours,sheetWorkingHours,workingHoursNumber,workingHoursOptions,workingHoursProblem} from './working-hours.mjs';
 import {validate,modules,canWrite} from './modules.mjs';
 import {readFileSync} from 'node:fs';
+import './mess-master.test.mjs'; // Master Configuration › Mess Master: run here, the API deploy names its test files
 import './working-hours-import.test.mjs';
 import {missingJoiningField} from './joining-required.mjs';
 import {mergeEmployees,JOINED_SQL,REGISTER_SQL} from './mis-employee-sync.mjs';

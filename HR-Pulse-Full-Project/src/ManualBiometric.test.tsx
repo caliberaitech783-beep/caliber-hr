@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import ManualBiometric,{boxLines,dayCard,isDriverOrOperator,type DatDay} from './ManualBiometric';
+import ManualBiometric,{boxLines,dayCard,exactEmployeeDays,exactStatusRows,isDriverOrOperator,type DatDay,type DatPerson} from './ManualBiometric';
 import {otherStaffWorkbook} from './manualBiometricExcel';
 import {downloadExcel} from './excelFiles';
 
@@ -24,6 +24,13 @@ const register={site:'Majri OC',from:'2026-11-02',to:'2026-11-04',dates:['2026-1
    totals:{P:0,POrange:0,HD:0,A:1,MP:0,DO:1,HM:1,minutes:480}}],
  unknown:[{biometricId:'1001',punches:41,reason:'Not in Employee Master',machines:['3 · Main gate']}]};
 
+// The employee attendance card (owner, 1 Dec 2026): what attendance/dat/person answers.
+const cardDay=(date:string,status:string,extra:object={})=>({date,status,tone:status==='P'?'green':'',minutes:status==='P'?720:0,in:status==='P'?'08:00 AM':'',out:status==='P'?'08:00 PM':'',final:'',...extra});
+const cardMonth=(month:string,label:string,days:ReturnType<typeof cardDay>[],score:number)=>({month,label,from:days[0].date,to:days.at(-1)!.date,monthDays:30,duties:days.filter(d=>d.status==='P').length,full:days.filter(d=>d.status==='P').length,short:0,half:0,absent:days.filter(d=>d.status==='A').length,miss:days.filter(d=>d.status==='MP').length,outage:0,off:0,lapses:1,notFinal:days.filter(d=>!d.final).length,minutes:1440,credit:2,base:2.6,marks:{attendance:46.2,hours:25,punch:12},score,days});
+const personCard={site:'Majri OC',person:{biometricId:'1002',code:'CMLL1002',name:'Kiran',designation:'Clerk',department:'HR',workingHours:12},start:'2026-11-01',today:'2026-12-01',
+ rules:{dutiesAMonth:26,marks:{attendance:60,hours:25,punch:15},punchMarksOff:3},score:77,
+ months:[cardMonth('2026-11','Nov 2026',[cardDay('2026-11-02','P'),cardDay('2026-11-03','MP',{final:'P*'}),cardDay('2026-11-04','A')],83),cardMonth('2026-12','Dec 2026',[cardDay('2026-12-01','P')],100)]};
+
 function server(){
  const calls:{url:string;body?:Record<string,unknown>}[]=[],locked=new Set<string>();
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
@@ -34,6 +41,7 @@ function server(){
    people:(body!.ids as string[]).map(id=>id==='1001'?{biometricId:id,employeeCode:'',name:'',designation:'',department:'',matches:0}:{biometricId:id,employeeCode:'CMLL'+id,name:'P '+id,designation:'',department:'',workingHours:id==='1002'?'':'12',matches:1})});
   if(url.endsWith('attendance/dat/import')){const rows=(body!.rows as unknown[]).length;return Response.json({importId:'7',received:rows,added:rows-20});}
   if(url.includes('attendance/dat/register'))return Response.json(register);
+  if(url.includes('attendance/dat/person'))return Response.json(personCard);
   if(url.includes('attendance/dat/locks'))return Response.json({site:'Majri OC',days:[...locked].map(day=>({day,punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}))});
   if(url.endsWith('attendance/dat/lock')){for(const day of body!.days as string[])locked.add(day);return Response.json({locked:(body!.days as string[]).length,days:body!.days});}
   if(url.endsWith('attendance/dat/unlock')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:0,days});}
@@ -45,6 +53,16 @@ function server(){
  return calls;
 }
 async function chooseSite(){fireEvent.change(await screen.findByRole('combobox'),{target:{value:'Majri OC'}});expect(await screen.findByText(/Machines of Majri OC/)).toBeTruthy();}
+
+it('uses one employee-date result for the exact MP and HD card and drill-down counts',()=>{
+ const result=(date:string,status:DatDay['status']):DatDay=>({date,status,tone:'',minutes:0,calc:[],punches:[],duties:[]});
+ const mp=result('2026-11-03','MP'),hd=result('2026-11-04','HD');
+ const person=(id:string,biometricId:string,days:DatDay[])=>({...register.people[0],id,biometricId,days}) as DatPerson;
+ const people=[person('employee-1','101',[mp]),person('employee-1','CMLL101',[mp]),person('employee-2','102',[hd]),person('employee-2','CMLL102',[hd])];
+ expect(exactEmployeeDays(people)).toHaveLength(2);
+ expect(exactStatusRows(people,'dat-mp')).toHaveLength(1);
+ expect(exactStatusRows(people,'dat-hd')).toHaveLength(1);
+});
 
 it('checks a .DAT file before saving anything, imports it in batches and shows the attendance by the final rules',async()=>{
  const calls=server();
@@ -68,6 +86,10 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(within(check).getByText('Working hours blank in Employee Master')).toBeTruthy();
  expect(calls.some(c=>c.url.endsWith('dat/import'))).toBe(false);
  fireEvent.click(within(check).getByRole('button',{name:'Import 2,001 punches'}));
+ // Import with filter: every machine user ID is ticked; nothing is sent until Import.
+ const preview=await screen.findByRole('dialog',{name:'Import with filter: Machine no. 3 · Majri OC'});
+ expect(calls.some(c=>c.url.endsWith('dat/import'))).toBe(false);
+ fireEvent.click(within(preview).getByRole('button',{name:'Import 50 machine user IDs'}));
  await screen.findByText(/Imported 3_attlog.dat/);
  const imports=calls.filter(c=>c.url.endsWith('dat/import'));
  expect(imports.map(c=>[(c.body!.rows as unknown[]).length,c.body!.importId,c.body!.final])).toEqual([[2000,null,false],[1,'7',true]]);
@@ -111,13 +133,28 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  await waitFor(()=>expect(vi.mocked(downloadExcel)).toHaveBeenCalledWith('unknown-ids-majri-oc-2026-11-02-to-2026-11-04.xlsx',
   ['Machine user ID','Punches in these dates','Machines','Why'],[{'Machine user ID':'1001','Punches in these dates':41,Machines:'3 · Main gate',Why:'Not in Employee Master'}]));
  // Every result card drills into the exact employees for one selected date.
- fireEvent.click(screen.getByRole('button',{name:/Absent: less than WH.*1.*Drill down/}));
+ fireEvent.click(screen.getByRole('button',{name:/Absent: no punch while the machine has punches.*1.*Drill down/}));
  const drill=screen.getByRole('table',{name:'Exact employees by date'});
  expect((screen.getByLabelText('Drill-down date') as HTMLSelectElement).value).toBe('2026-11-03');
  expect(within(drill).getByText('Kiran')).toBeTruthy();
  expect(within(drill).getByText(/No punch of this person/)).toBeTruthy();
+ // Owner, 1 Dec 2026: a name in the drill-down opens the employee's months since 1 Nov and the rating out of 100.
+ fireEvent.click(within(drill).getByRole('button',{name:'Kiran'}));
+ const card=await screen.findByRole('dialog',{name:'Kiran'});
+ expect(await within(card).findByLabelText('Attendance rating 77 out of 100')).toBeTruthy();
+ expect(calls.some(c=>c.url.includes('attendance/dat/person?site=Majri+OC&id=1002'))).toBe(true);
+ const months=within(card).getByRole('table',{name:'Month-wise attendance'});
+ expect(within(months).getByRole('button',{name:'Dec 2026'}).getAttribute('aria-pressed')).toBe('true');
+ expect(within(card).getByRole('table',{name:'Dec 2026 day by day'})).toBeTruthy();
+ fireEvent.click(within(months).getByRole('button',{name:'Nov 2026'}));
+ const nov=within(card).getByRole('table',{name:'Nov 2026 day by day'});
+ expect(within(nov).getByText('Miss punch')).toBeTruthy();
+ expect(within(nov).getAllByText('Not final')).toHaveLength(2);
+ fireEvent.click(within(card).getByRole('button',{name:'Close'}));
+ expect(screen.queryByRole('dialog')).toBeNull();
  fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:'kiran'}});
  expect(within(grid).queryByText('Sunita Devi')).toBeNull();
+ expect(screen.getByRole('button',{name:/Miss punch:.*0.*Drill down/})).toBeTruthy();
  fireEvent.click(screen.getByRole('tab',{name:'Imported files'}));
  const files=await screen.findByRole('table',{name:'Imported .DAT files'});
  expect(within(files).getByText('1,981')).toBeTruthy();
@@ -140,6 +177,24 @@ it('locks, unlocks and deletes the selected manual attendance dates with explici
  expect(calls.filter(call=>call.url.endsWith('dat/lock')).map(call=>call.body)).toEqual(register.dates.map(day=>({site:'Majri OC',days:[day]})));
  expect(calls.find(call=>call.url.endsWith('dat/unlock'))?.body).toMatchObject({site:'Majri OC',days:register.dates});
  expect(calls.find(call=>call.url.endsWith('dat/delete-all'))?.body).toMatchObject({site:'Majri OC',days:register.dates,confirmation:'DELETE ALL'});
+});
+
+it('imports only the machine user IDs chosen in the filter, each with every punch of theirs',async()=>{
+ const calls=server();
+ render(<ManualBiometric grant={grant}/>);
+ await chooseSite();
+ fireEvent.change(screen.getByLabelText('.DAT file'),{target:{files:[datFile()]}});
+ await screen.findByLabelText('File read');
+ fireEvent.click(screen.getByRole('button',{name:/Check file/}));
+ fireEvent.click(await screen.findByRole('button',{name:'Import 2,001 punches'}));
+ const preview=await screen.findByRole('dialog',{name:/Import with filter/});
+ fireEvent.change(within(preview).getByRole('searchbox'),{target:{value:'P 1003'}});
+ expect(within(preview).getByText(/1 to import · 1 of 50 shown/)).toBeTruthy();
+ fireEvent.click(within(preview).getByRole('button',{name:'Import 1 machine user ID'}));
+ expect(await screen.findByText(/49 machine user IDs were left out by the filters/)).toBeTruthy();
+ const rows=calls.filter(c=>c.url.endsWith('dat/import')).flatMap(c=>c.body!.rows as {biometricId:string}[]);
+ expect(rows.length).toBe(lines.filter(line=>line.startsWith('  1003	')).length);
+ expect(new Set(rows.map(row=>row.biometricId))).toEqual(new Set(['1003']));
 });
 
 it('warns when the file name names another machine, and holds the import until the machine clock is confirmed',async()=>{
@@ -203,6 +258,16 @@ it('words the hover card of every status from the day and its WH',()=>{
  expect(card({status:'HM',minutes:480,duties:[duty('09:00 AM','05:00 PM',480)]},null)).toMatchObject({totals:[['Worked','8:00 h'],['Working hours (WH)','Blank']],reason:'Hours missing: WH blank in Employee Master'});
  expect(card({status:'P',tone:'green',minutes:510,duties:[duty('06:00 AM','10:00 AM',240),duty('12:00 PM','04:30 PM',270)]}).rows).toEqual([['06:00 AM → 10:00 AM','4:00 h'],['12:00 PM → 04:30 PM','4:30 h']]);
  expect(card({status:'MP',minutes:240,duties:[duty('06:00 AM','10:00 AM',240)],calc:['3 Nov 06:00 AM → 10:00 AM = 4:00','3 Nov 08:03 PM Out → (no In before it)','→ MP']}).rows).toEqual([['06:00 AM → 10:00 AM','4:00 h'],['08:03 PM Out','no In before it']]);
+});
+
+it('words a P made by first In → last Out from 1 Nov 2026 with no "Needed for P" (owner, 5 Dec 2026)',()=>{
+ const duty={in:'',out:'',inTime:'08:00 AM',outTime:'12:00 PM',minutes:240},of=(extra:object)=>day('2026-11-03',extra) as unknown as DatDay;
+ const short=dayCard(of({status:'P',tone:'orange',firstLast:true,minutes:240,duties:[duty],calc:[]}),9);
+ expect(short).toMatchObject({totals:[['Worked','4:00 h'],['Working hours (WH)','9:00 h']],reason:'Present: first In → last Out of the day (hard rule from 1 Nov 2026), hours short: below 8:00 h'});
+ const shyam=dayCard(of({status:'P',tone:'green',firstLast:true,marked:true,minutes:600,duties:[{...duty,outTime:'08:00 PM',minutes:600}],
+  calc:['3 Nov 10:00 AM → 08:00 PM = 10:00 (first punch → last punch of the day)','3 Nov 01:00 PM Out → (in between: out and back, not cut)','3 Nov 03:00 PM In → (in between: out and back, not cut)','= 10:00, WH 9 → P']}),9);
+ expect(shyam.rows).toEqual([['In','08:00 AM'],['Out','08:00 PM'],['01:00 PM Out','in between: out and back, not cut'],['03:00 PM In','in between: out and back, not cut']]);
+ expect(shyam.reason).toBe('Present: worked at least WH − 1 h, first In → last Out of the day. Marked: out and back in between, not cut');
 });
 
 it('shows a P of more than 16 hours in violet (owner, 29 Nov 2026)',()=>{

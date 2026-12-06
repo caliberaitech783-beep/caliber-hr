@@ -1,18 +1,85 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createEmployeeMasterRegister,reportBankDetails} from './employee-master-register.mjs';
+import {createEmployeeMasterRegister,reportBankDetails,employeeSourceFields,joiningDateText} from './employee-master-register.mjs';
+import {displaySalaryClassification} from './salary-classification.mjs';
 // "One employee number, one person" is checked with the register: this file is on the list the deploy runs.
 import './employee-number.test.mjs';
 import './employee-master-remove.test.mjs';
+import './employee-master-update.test.mjs';
+import './employee-status-correction.test.mjs';
+import {applyMajriNonHpcSalaryMigration,MAJRI_NON_HPC_EMPLOYEE_NUMBERS,MAJRI_NON_HPC_MIGRATION} from './majri-non-hpc-migration.mjs';
 
 const menus = ['Master Configuration','Employee Master'];
 const admin = {actor:'hr-test',permissions:{hrDesktopAccess:menus}};
+
+test('Employee Master displays old SITE_STAFF spellings as Site Staff',()=>{
+  for(const value of ['SITE_STAFF','Site_Staff','Site Staff']) assert.equal(displaySalaryClassification(value,'C').salaryScheme,'Site Staff');
+});
 const employee = {
   key:'a'.repeat(64),siteCode:'WCL-SASTI',name:'Test Employee',employeeId:'E123',
   department:'',designation:'',category:'',reportingTo:'',contact:'',email:'',status:'',
   sources:[{label:'Test workbook',fields:[['Employee Name','Test Employee']]}],
 };
 const siteId = '20000000-0000-4000-8000-000000000008';
+
+test('Employee Master has one Joining Date column from every spelling of it',()=>{
+  assert.equal(joiningDateText('2019-05-01'),'01-05-2019');
+  assert.equal(joiningDateText('1/5/2019'),'01-05-2019');
+  assert.equal(joiningDateText('01.05.2019'),'01-05-2019');
+  assert.equal(joiningDateText('1-May-2019'),'01-05-2019');
+  assert.equal(joiningDateText('5/1/19'),'5/1/19');
+  assert.equal(joiningDateText('31-02-2019'),'31-02-2019');
+  const fields=rows=>({sources:[{label:'Workbook',fields:rows}]});
+  assert.deepEqual(employeeSourceFields(fields([['DATE OF JOINING','2019-05-01'],['DOJ','01/05/2019']])).sourceValues,{JOININGDATE:'01-05-2019'});
+  assert.deepEqual(employeeSourceFields(fields([['DOJ','01/05/2019'],['Joining Date *','02-05-2019']])).sourceValues,{JOININGDATE:'01-05-2019 · 02-05-2019'});
+  // The joining form's date is live and wins.
+  assert.deepEqual(employeeSourceFields({...fields([['DOJ','01/05/2019']]),officeData:{'Joining Date *':'2026-11-20'}}).sourceValues,{JOININGDATE:'20-11-2026'});
+  assert.deepEqual(employeeSourceFields({joiningDate:'2026-11-21'}).sourceValues,{JOININGDATE:'21-11-2026'});
+  // An Edit saved under the old column key still applies.
+  assert.deepEqual(employeeSourceFields({...fields([['DOJ','01/05/2019']]),sourceOverrides:{DATEOFJOINING:'03-05-2019'}}).sourceValues,{JOININGDATE:'03-05-2019'});
+});
+
+test('Majri Non-HPC migration contains exactly the workbook employees and changes only a blank salary scheme',async()=>{
+  assert.equal(MAJRI_NON_HPC_EMPLOYEE_NUMBERS.length,336);
+  assert.equal(new Set(MAJRI_NON_HPC_EMPLOYEE_NUMBERS).size,336);
+  const calls=[];
+  const db={release(){calls.push(['release']);},query:async(sql,params)=>{
+    calls.push([sql,params]);
+    if(sql.startsWith('SELECT 1 FROM hr_audit'))return {rowCount:0,rows:[]};
+    if(sql.includes('WITH targets AS')){
+      assert.deepEqual(params[0],MAJRI_NON_HPC_EMPLOYEE_NUMBERS);
+      assert.match(sql,/site_code='WCL-MAJRI'/);
+      assert.match(sql,/data->>'salaryScheme'/);
+      assert.match(sql,/data->>'salaryType'/);
+      assert.match(sql,/jsonb_typeof\(r\.data->'sources'\)='array'/);
+      assert.match(sql,/jsonb_typeof\(source->'fields'\)='array'/);
+      assert.match(sql,/NOT EXISTS \(\s*SELECT 1 FROM hr_records e/);
+      assert.match(sql,/jsonb_set\(r\.data,'\{salaryScheme\}'/);
+      assert.match(sql,/'migration',\$3::text/);
+      assert.doesNotMatch(sql,/monthlyGrossSalary|fixedSalary|skill/);
+      return {rowCount:336,rows:[]};
+    }
+    return {rowCount:1,rows:[]};
+  }};
+  const result=await applyMajriNonHpcSalaryMigration({connect:async()=>db});
+  assert.deepEqual(result,{applied:true,updated:336});
+  assert.ok(calls.some(([sql,params])=>String(sql).startsWith('INSERT INTO hr_audit')&&params[0]===MAJRI_NON_HPC_MIGRATION&&params[2]===336));
+  assert.ok(calls.some(([sql])=>String(sql).startsWith('INSERT INTO hr_audit')&&String(sql).includes("'migration',$1::text")));
+  assert.equal(calls.at(-2)[0],'COMMIT');
+  assert.deepEqual(calls.at(-1),['release']);
+});
+
+test('Majri Non-HPC migration is one-time and leaves an already migrated database unchanged',async()=>{
+  const calls=[];
+  const db={release(){},query:async(sql)=>{
+    calls.push(sql);
+    if(sql.startsWith('SELECT 1 FROM hr_audit'))return {rowCount:1,rows:[{exists:1}]};
+    return {rowCount:1,rows:[]};
+  }};
+  assert.deepEqual(await applyMajriNonHpcSalaryMigration({connect:async()=>db}),{applied:false,updated:0});
+  assert.ok(!calls.some(sql=>sql.includes('WITH targets AS')));
+  assert.equal(calls.at(-1),'COMMIT');
+});
 
 test('register requires both HR menus and restricts the rows and details to the user site', async()=>{
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
@@ -74,13 +141,13 @@ test('details correct only the employee ID fields copied from the workbook',asyn
   assert.equal(fields[0][1],'CMPL001');
 });
 
-test('export returns the full filtered register within the assigned sites',async()=>{
+test('export returns every normalized and source column for the full filtered register within the assigned sites',async()=>{
   const queries = [];
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
     if ((sql.includes("kind='sites'")&&!sql.startsWith('WITH '))) return {rows:[{id:siteId}]};
     queries.push({sql,params});
     return {rows:Array.from({length:51},(_,index)=>({
-      id:String(index),site_name:'Sasti OB',site_code:'WCL-SASTI',data:{employeeId:`CMLL${index}`,name:'Test Operator',sources:[{label:'Sheet',fields:[['Bank Name','SBI'],['IFSC','SBIN0001234'],['A/C No.','00123'],['Bank Branch','Sasti'],['Father Name','Parent']]}]},
+      id:String(index),site_name:'Sasti OB',site_code:'WCL-SASTI',data:{employeeId:`CMLL${index}`,name:'Test Operator',officeData:{Qualification:'ITI'},sources:[{label:'Sheet',fields:[['Bank Name','SBI'],['IFSC','SBIN0001234'],['A/C No.','00123'],['Bank Branch','Sasti'],['Father Name','Parent']]}]},
     }))};
   }});
   const scoped = {actor:'hr-test',permissions:{hrDesktopAccess:menus,site:'WCL-SASTI'}};
@@ -89,7 +156,9 @@ test('export returns the full filtered register within the assigned sites',async
   assert.deepEqual(queries[0].params,[[siteId],'WCL-SASTI','Operator']);
   assert.match(queries[0].sql,/site_id=ANY\(\$1\)/);
   assert.match(queries[0].sql,/\bdata\b/);
-  assert.doesNotMatch(queries[0].sql,/\b(?:LIMIT|OFFSET)\b/i);
+  assert.doesNotMatch(queries[0].sql,/ORDER BY lower\(name\),id LIMIT/i);
+  assert.match(queries[0].sql,/r\.data \|\| COALESCE\(j\.data/);
+  assert.match(queries[0].sql,/WITH live AS MATERIALIZED/);
   assert.equal(result.rows.length,51);
   assert.equal(result.rows.at(-1).region,'WCL');
   assert.deepEqual(
@@ -97,6 +166,10 @@ test('export returns the full filtered register within the assigned sites',async
     {bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti'},
   );
   assert.equal(result.rows[0].sources,undefined);
+  assert.ok(result.sourceColumns.length>100);
+  assert.ok(result.sourceColumns.some(column=>column.key==='FATHERNAME'));
+  assert.ok(result.sourceColumns.some(column=>column.key==='NOMINEENAME'));
+  assert.deepEqual(result.rows[0].sourceValues,{FATHERNAME:'Parent',QUALIFICATION:'ITI'});
 });
 
 test('report exposes only the requested bank detail fields and accepts their common workbook headings',()=>{
@@ -142,7 +215,7 @@ test('editing a register entry preserves site scope and rejects stale saves',asy
   const db = {release(){},query:async(sql,params)=>{
     if (sql.includes('FOR UPDATE')) {
       assert.deepEqual(params,[employeeId,[siteId]]);
-      return {rows:[{version:3,site_id:siteId,site_code:'WCL-SASTI',site_name:'Sasti OB'}]};
+      return {rows:[{version:3,site_id:siteId,site_code:'WCL-SASTI',site_name:'Sasti OB',data:{sources:[{fields:[['Nominee Name','Old Nominee']]}]}}]};
     }
     if (sql.startsWith('SELECT id,code')) return {rows:[{id:siteId,code:'WCL-SASTI'}]};
     if (sql.includes('UPDATE hr_employee_master_register')) writes.push(params);
@@ -153,8 +226,81 @@ test('editing a register entry preserves site scope and rejects stale saves',asy
   await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{siteCode:'NCL-DUDE'}}),{status:403});
   await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{sources:[]}}),{status:400});
   assert.equal(writes.length,0);
-  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{employeeId:'CMPL-04',contact:'123'}}),{saved:true});
-  assert.deepEqual(writes,[[employeeId,'{"employeeId":"CMLL-04","contact":"123"}',siteId,'WCL-SASTI','Sasti OB']]);
+  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{employeeId:'CMPL-04',aFormNo:'AF-009',contact:'123'},sourceChanges:{NOMINEENAME:'New Nominee'}}),{saved:true});
+  assert.deepEqual(writes,[[employeeId,'{"employeeId":"CMLL-04","aFormNo":"AF-009","contact":"123","sourceOverrides":{"NOMINEENAME":"New Nominee"}}',siteId,'WCL-SASTI','Sasti OB']]);
+  // Camp / Non-Camp (owner, 2 Dec 2026): stored as the joining form stores it; anything else is refused.
+  await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{accommodation:'Hostel'}}),{status:400,message:/Non-Camp must be/});
+  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{accommodation:'Non-Camp'}}),{saved:true});
+  assert.equal(writes[1][1],'{"accommodation":"NonCamp"}');
+  // Mess Plan (owner, 2 Dec 2026): a plan code of the Mess Master, read from the code or its words.
+  await assert.rejects(service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{messPlan:'D999'}}),{status:400,message:/Mess Plan must be/});
+  assert.deepEqual(await service.updateEmployeeMasterRegister(scoped,employeeId,{version:3,changes:{messPlan:'₹500 per month (fixed)'}}),{saved:true});
+  assert.equal(writes[2][1],'{"messPlan":"M500"}');
+});
+
+test('Edit returns every source column with its current override while preserving the imported value',async()=>{
+  const data={employeeId:'CMLL123',name:'Test Employee',sources:[{label:'Sheet',fields:[['Nominee Name','Imported Nominee'],['Pancard Number','ABCDE1234F']]}],sourceOverrides:{NOMINEENAME:'Corrected Nominee'}};
+  const service=createEmployeeMasterRegister({query:async(sql)=>sql.startsWith('SELECT id,code')?{rows:[{id:siteId,code:'WCL-SASTI'}]}:{rowCount:1,rows:[{name:'Test Employee',version:2,siteCode:'WCL-SASTI',edit_data:data}]}});
+  const result=await service.employeeMasterRegisterDetails(admin,siteId,true);
+  assert.deepEqual(result.fields,{employeeId:'CMLL123',name:'Test Employee'});
+  assert.ok(result.sourceColumns.length>100);
+  assert.ok(result.sourceColumns.some(column=>column.key==='NOMINEENAME'));
+  assert.ok(result.sourceColumns.some(column=>column.key==='PANCARDNUMBER'));
+  assert.deepEqual(result.sourceValues,{NOMINEENAME:'Corrected Nominee',PANCARDNUMBER:'ABCDE1234F'});
+});
+
+test('Edit returns the complete Employee Master schema even when this employee source has no extra columns',async()=>{
+  const data={employeeId:'CMLL124',name:'Sparse Employee',sources:[{label:'Small Sheet',fields:[['Employee ID','CMLL124']]}]};
+  const service=createEmployeeMasterRegister({query:async(sql)=>sql.startsWith('SELECT id,code')?{rows:[{id:siteId,code:'WCL-SASTI'}]}:{rowCount:1,rows:[{name:'Sparse Employee',version:1,siteCode:'WCL-SASTI',edit_data:data}]}});
+  const result=await service.employeeMasterRegisterDetails(admin,siteId,true);
+  assert.ok(result.sourceColumns.length>100);
+  assert.ok(result.sourceColumns.some(column=>column.key==='NOMINEENAME'));
+  assert.ok(result.sourceColumns.some(column=>column.key==='COLUMN44'));
+  assert.deepEqual(result.sourceValues,{});
+});
+
+test('Majri OB uses saved salary fields, joining data and recognized payroll categories',async()=>{
+  const fromRegister = (id,data,joining_pay)=>({
+    id,data,joining_pay,site_code:'WCL-MAJRI',site_name:'Majri OB',source:'register',
+  });
+  const rows = [
+    fromRegister('1',{category:'SKILLED',monthlyGrossSalary:'25,500',fixedSalary:'27,000'}),
+    fromRegister('2',{category:'SEMI SKILLED'},{scheme:'NON',skill:'1443',monthlyGrossSalary:'32000'}),
+    fromRegister('3',{category:'Contract',sources:[{fields:[['Salary Scheme','HPC'],['Skill Category','1341']]}]},{scheme:'NON',skill:'1443'}),
+    fromRegister('4',{category:'Contract',sources:[{fields:[['Monthly Gross Salary','₹28,250.50'],['Fixed Salary','30000']]}]}),
+  ];
+  const service = createEmployeeMasterRegister({query:async(sql,params)=>{
+    assert.equal(params[1],'WCL-MAJRI');
+    assert.match(sql,/e.data->>'siteId'=p.site_id::text/);
+    assert.match(sql,/HAVING count\(\*\)=1/);
+    return {rows:[{total:rows.length,rows,sites:[],labels:['Monthly Gross Salary','Fixed Salary']}]};
+  }});
+  const result = await service.employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI'}));
+  assert.deepEqual(result.rows.map(({salaryScheme,skill})=>[salaryScheme,skill]),[
+    ['HPC','C – Skilled'],['NON-HPC','D – Highly Skilled'],['HPC','A – Unskilled'],['',''],
+  ]);
+  assert.deepEqual(result.rows.map(({monthlyGrossSalary,fixedSalary})=>[monthlyGrossSalary,fixedSalary]),[[25500,null],[32000,32000],[null,null],[28250.5,null]]);
+  assert.ok(result.sourceColumns.length>100);
+});
+
+test('Employee Master fills missing classification using saved payroll values for the page and site',async()=>{
+  const rows = [
+    {id:'1',site_name:'Majri OB',site_code:'WCL-MAJRI',data:{employeeId:'CMLL0042',category:'Contract'}},
+    {id:'2',site_name:'Majri OB',site_code:'WCL-MAJRI',data:{employeeId:'CMLL43',category:'Skilled'}},
+    {id:'3',site_name:'Majri OB',site_code:'WCL-MAJRI',data:{employeeId:'CMLL44',category:'Contract'}},
+  ];
+  const service = createEmployeeMasterRegister({query:async()=>({rows:[{total:3,rows,sites:[]}]})},{
+    readPayrollClassification:async(grant,site,numbers)=>{
+      assert.equal(grant,'test-grant');
+      assert.equal(site,'Majri OB');
+      assert.deepEqual(numbers,['42','44']);
+      return new Map([['42',{scheme:'FIX',skill:'B'}]]);
+    },
+  });
+  const result = await service.employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI'}),'test-grant');
+  assert.deepEqual(result.rows.map(({salaryScheme,skill})=>[salaryScheme,skill]),[
+    ['NON-HPC','B – Semi-Skilled'],['HPC','C – Skilled'],['',''],
+  ]);
 });
 
 test('Employee Master lists the employees who joined through HR Pulse with the imported lines, one line per number',async()=>{
@@ -172,19 +318,22 @@ test('Employee Master lists the employees who joined through HR Pulse with the i
   assert.deepEqual(result.sites,[{code:'WCL-MAJRI',label:'Majri OB'},{code:'NAGPUR-CO',label:'Nagpur CO'}]);
   assert.equal(queries.length,1,'page, count and site choices share one database read');
   for (const {sql} of queries) {
-    assert.match(sql,/^WITH imported AS MATERIALIZED/);
+    assert.match(sql,/^WITH live AS MATERIALIZED/);
+    assert.match(sql,/imported AS MATERIALIZED/);
     assert.match(sql,/UNION ALL/);
     // Read from the joining record, never copied: only people whose form is done, and not one an imported line holds.
     assert.match(sql,/e\.kind='employees' AND e\.status IN \('ACTIVE','APPROVED','INACTIVE'\)/);
     assert.match(sql,/NOT EXISTS \(SELECT 1 FROM hr_employee_master_register/);
-    assert.doesNotMatch(sql,/Aadhaar|Gross Salary|PAN No/);
+    assert.doesNotMatch(sql,/Aadhaar|PAN No/);
     assert.doesNotMatch(sql,/^\s*(INSERT|UPDATE|DELETE)/im);
   }
-  // The register's own Excel import asks for the imported lines only.
+  // The register's own Excel import asks for imported lines only, but still reads a matching live employee to overlay
+  // any Update Existing Employee changes instead of exporting a stale copy.
   queries.length = 0;
   await service.employeeMasterRegister(admin,new URLSearchParams({export:'1',joined:'0'}));
   assert.equal(queries.length,1);
-  assert.doesNotMatch(queries[0].sql,/hr_records|UNION ALL/);
+  assert.match(queries[0].sql,/LEFT JOIN live/);
+  assert.doesNotMatch(queries[0].sql,/UNION ALL/);
 });
 
 test('a joined employee is viewed from Employee Master with work details only, and edited where the record is kept',async()=>{

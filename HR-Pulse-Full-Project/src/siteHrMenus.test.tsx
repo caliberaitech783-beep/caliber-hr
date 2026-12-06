@@ -6,11 +6,11 @@ import App from './App';
    Corporate / HO included. The server gives every HR login every menu (server/hr-staff-access.mjs). Only PM logins keep their approvals-only menu. */
 afterEach(()=>{vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();window.location.hash='';});
 const menus=['Dashboard','Employee Master','Attendance Management','Payroll Management','Master Configuration','Approval Master','Reports & MIS'];
-const employeeMasterMenus=['Corporate / HO','OB / COAL','Trial Form','Employee Management','Leave / OD / Gatepass','Employee Transfer'];
+const employeeMasterMenus=['Corporate / HO','OB / COAL','Trial Form','Employee Management','Leave / OD / Gatepass / VTC','Employee Transfer'];
 const siteHr={name:'Majri HR',actor:'majrihr',assignedRole:'HR Executive',permissions:{application:'HR',adminLevel:'Site',site:'WCL-MAJRI',hrDesktopAccess:menus}};
 const majri=[{region:'WCL',site:'Majri OB'}];
 
-async function sidebar(profile:typeof siteHr,scope:unknown,savedMenu='Leave / OD / Gatepass'){
+async function sidebar(profile:typeof siteHr,scope:unknown,savedMenu='Leave / OD / Gatepass / VTC'){
  window.location.hash='Employee%20Master';
  localStorage.setItem('hrPulse.employeeMenu',savedMenu);
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));

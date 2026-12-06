@@ -1,0 +1,200 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createEmployeeMasterUpdate,lineChanges} from './employee-master-update.mjs';
+import {readEmployeeMasterUpdateSheets} from './employee-master-update-sheet.mjs';
+
+const admin = {actor:'hr-test',permissions:{hrDesktopAccess:['Master Configuration','Employee Master']}};
+const hours = [8,9,10,11,12];
+
+test('the update workbook: columns by heading; Status, Skill and Salary Scheme are not read', () => {
+  // The layout of Majri OB's "502 Contract Employees" sheet (1 Dec 2026): a blank heading over the CMPL copy of the ID,
+  // "24" where the email and status were never filled.
+  const {entries,problems,sheets} = readEmployeeMasterUpdateSheets([{name:'Majri OB Contract',rows:[
+    ['Serial No','EMPLOYEE ID','','A-FORM NO','NAME','REGION','SITE / OFFICE','DEPARTMENT','DESIGNATION','CATEGORY','REPORTING TO','CONTACT','EMAIL','STATUS','WORKING HOURS','SALARY SCHEME','SKILL'],
+    [1,'CMLL17239','CMPL17239',2351,'AAKASH DWIVEDI','WCL','Majri OB','MAINTENANCE/TIPPER','TYRE HELPER','Contract','Sappa Lovaraju',8770329416,24,24,'12 hours','Non-HPC Salary',''],
+    [2,'','','','NOBODY','WCL','Majri OB','','','','','','','','','',''],
+    [],
+  ]}]);
+  assert.deepEqual(entries,[{sheet:'Majri OB Contract',row:2,employeeId:'CMLL17239',site:'Majri OB',values:{
+    name:'AAKASH DWIVEDI',department:'MAINTENANCE/TIPPER',designation:'TYRE HELPER',category:'Contract',reportingTo:'Sappa Lovaraju',
+    contact:'8770329416',email:'24',workingHours:'12 hours',aFormNo:'2351'}}]);
+  assert.deepEqual(problems.map(line=>[line.row,line.reason]),[[3,'No Employee ID on this row']]);
+  assert.deepEqual(sheets[0].ignored,['Serial No','REGION','STATUS','SALARY SCHEME','SKILL']);
+  assert.match(readEmployeeMasterUpdateSheets([{name:'Notes',rows:[['Remark'],['x']]}]).sheets[0].note,/No Employee ID heading/);
+});
+
+test('a blank or unreadable cell never overwrites; case and spacing are not a change', () => {
+  const {changes,ignored} = lineChanges(
+    {name:'Aakash  Dwivedi',department:'maintenance/tipper',designation:'HELPER',contact:'+91 87703 29416',email:'old@x.in',workingHours:'12 hours',aFormNo:''},
+    {name:'AAKASH DWIVEDI',department:'MAINTENANCE/TIPPER',designation:'TYRE HELPER',contact:'24',email:'24',workingHours:'7 hours',aFormNo:'2351',category:''},hours);
+  assert.deepEqual(changes.map(change=>[change.field,change.from,change.to]),[['designation','HELPER','TYRE HELPER'],['aFormNo','','2351']]);
+  assert.equal(ignored.length,3);
+  assert.match(ignored.join('|'),/Contact "24".*Email "24".*Working Hours "7 hours"/);
+  assert.deepEqual(lineChanges({contact:'8770329416'},{contact:'08770329416',email:'a.b@gmail.com'},hours).changes.map(change=>change.field),['email']);
+});
+
+const line = (id,employeeId,name,site,data={},sources=[]) => ({id,name,site_code:site,employee_id:employeeId,data:{employeeId,name,...data},sources});
+const register = [
+  line('10000000-0000-4000-8000-000000000001','CMLL101','RAM KUMAR','WCL-MAJRI',{designation:'HELPER',workingHours:'12 hours'},[{label:'x',fields:[['A FORM NO','55']]}]),
+  line('10000000-0000-4000-8000-000000000002','CMLL102','SITA DEVI','WCL-MAJRI',{designation:'CLERK'}),
+  line('10000000-0000-4000-8000-000000000003','CMLL103','AT SASTI','WCL-SASTI'),
+  line('10000000-0000-4000-8000-000000000004','CMLL104','ANOTHER PERSON','WCL-MAJRI'),
+  line('10000000-0000-4000-8000-000000000005','CMLL105','TWIN ONE','WCL-MAJRI'),
+  line('10000000-0000-4000-8000-000000000006','CMPL105','TWIN TWO','WCL-MAJRI'),
+  line('10000000-0000-4000-8000-000000000007','CMLL108','NOT IN FILE','WCL-MAJRI',{status:'ACTIVE'}),
+];
+const joined = [{id:'20000000-0000-4000-8000-000000000001',name:'JOINED MAN',employee_id:'CMLL106'}];
+const sites = [{id:'30000000-0000-4000-8000-000000000001',code:'WCL-MAJRI',name:'Majri OC'},{id:'30000000-0000-4000-8000-000000000002',code:'WCL-SASTI',name:'Sasti'}];
+function database() {
+  const statements = [];
+  const db = {release(){},query:async(sql,params)=>{
+    statements.push({sql,params});
+    if (sql.includes("FROM hr_records WHERE kind='sites'")) return {rows:sites};
+    if (sql.startsWith("SELECT data->>'employeeId' AS id")) return {rows:[...register.map(r=>({id:r.employee_id,source:'register'})),...joined.map(r=>({id:r.employee_id,source:'employees'})),{id:'CMLL109',source:'employeeCodes'}]};
+    if (sql.includes('FROM hr_employee_master_register WHERE')) return {rows:register};
+    if (sql.includes("FROM hr_records e WHERE e.kind='employees'")) return {rows:joined};
+    return {rows:[],rowCount:1};
+  }};
+  return {statements,pool:{connect:async()=>db,query:async()=>({rows:[]})}};
+}
+const rows = [
+  {employeeId:'CMPL101',site:'Majri OB',sheet:'S',row:2,values:{name:'RAM KUMAR',designation:'TYRE HELPER',aFormNo:'55',workingHours:'9 hours',email:'24'}},
+  {employeeId:'CMLL102',site:'Majri OB',sheet:'S',row:3,values:{name:'SITA DEVI',designation:'clerk'}},
+  {employeeId:'CMLL103',site:'Majri OB',sheet:'S',row:4,values:{name:'AT SASTI',designation:'X'}},
+  {employeeId:'CMLL104',site:'Majri OB',sheet:'S',row:5,values:{name:'RAMESH YADAV',designation:'X'}},
+  {employeeId:'CMLL105',site:'Majri OB',sheet:'S',row:6,values:{name:'TWIN ONE'}},
+  {employeeId:'CMLL106',site:'Majri OB',sheet:'S',row:7,values:{name:'JOINED MAN'}},
+  {employeeId:'CMLL107',site:'Majri OB',sheet:'S',row:8,values:{name:'NEW MAN',department:'HSD',workingHours:'12 hours'}},
+  {employeeId:'CMLL107',site:'Majri OB',sheet:'S',row:9,values:{name:'New  Man',department:'hsd',workingHours:'12 hours'}},
+  {employeeId:'CMLL109',site:'Majri OB',sheet:'S',row:10,values:{name:'RESERVED'}},
+  {employeeId:'CMLL110',site:'Majri OB',sheet:'S',row:11,values:{name:'TWO A'}},
+  {employeeId:'CMPL110',site:'Majri OB',sheet:'S',row:12,values:{name:'TWO B'}},
+  {employeeId:'CMLL111',site:'Sasti OB',sheet:'S',row:13,values:{name:'WRONG SHEET SITE'}},
+];
+
+test('the preview matches by Employee ID, holds what it cannot place and writes nothing', async()=>{
+  const {pool,statements} = database();
+  const result = await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{rows,siteCode:'WCL-MAJRI'});
+  assert.equal(result.applied,false);
+  assert.deepEqual([result.rows,result.people,result.duplicates,result.updated,result.added,result.same],[12,10,2,1,1,1]);
+  assert.deepEqual(result.updatedList[0].changes.map(change=>[change.field,change.from,change.to]),[['designation','HELPER','TYRE HELPER'],['workingHours','12 hours','9 hours']]);
+  assert.deepEqual(result.held,{twoValues:1,twoLines:1,otherSite:2,otherName:1,joined:1,notFound:1});
+  assert.equal(result.lists.otherName[0].detail,'Employee Master: ANOTHER PERSON');
+  assert.match(result.lists.otherSite.map(item=>item.detail).join('|'),/at Sasti OB.*Employee Transfer.*sheet says Sasti OB/);
+  assert.equal(result.lists.twoValues[0].employeeId,'CMLL110');
+  assert.match(result.lists.notFound[0].detail,/reserved/);
+  assert.deepEqual(result.addedList,[{employeeId:'CMLL107',name:'NEW MAN',site:'Majri OB',department:'HSD',designation:''}]);
+  assert.match(result.ignoredList[0].detail,/Email "24"/);
+  assert.deepEqual(result.notInFileList,[{employeeId:'CMLL108',name:'NOT IN FILE',status:'ACTIVE'}]);
+  assert.equal(statements.some(({sql})=>/^\s*(UPDATE|INSERT|DELETE|LOCK)/i.test(sql)),false);
+  assert.equal(statements.at(-1).sql,'ROLLBACK');
+});
+
+test('apply writes the changed fields only, one audit line per line with before and after, in one transaction', async()=>{
+  const {pool,statements} = database();
+  const result = await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{rows,siteCode:'WCL-MAJRI',apply:true,file:'Majri.xlsx'});
+  assert.equal(result.applied,true);
+  assert(statements.some(({sql})=>sql.startsWith('LOCK TABLE')));
+  const update = statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register'));
+  const [patch] = JSON.parse(update.params[0]);
+  assert.deepEqual(patch.patch,{designation:'TYRE HELPER',workingHours:'9 hours'});
+  assert.deepEqual(patch.detail.before,{designation:'HELPER',workingHours:'12 hours'});
+  assert.equal(patch.detail.file,'Majri.xlsx');
+  assert(statements.some(({sql})=>sql.includes("SELECT $2,'UPDATE','employeeMasterRegister'")));
+  const insert = statements.find(({sql})=>sql.includes('INSERT INTO hr_employee_master_register'));
+  const [added] = JSON.parse(insert.params[0]);
+  assert.deepEqual([added.data.employeeId,added.data.status,added.data.department,added.site_code],['CMLL107','ACTIVE','HSD','WCL-MAJRI']);
+  assert(statements.some(({sql})=>sql.includes("'EXCEL_UPDATE'")));
+  assert.equal(statements.at(-1).sql,'COMMIT');
+});
+
+test('no site chosen: existing lines anywhere in the login\'s sites update, nobody is added', async()=>{
+  const {pool} = database();
+  const result = await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{rows:rows.slice(0,3).concat(rows[6])});
+  // CMLL103 is at Sasti in Employee Master while the sheet says Majri: held, never moved.
+  assert.deepEqual([result.updated,result.same,result.added,result.held.notFound,result.held.otherSite,result.notInFile],[1,1,0,1,1,0]);
+});
+
+test('bad input is refused', async()=>{
+  const {pool} = database();
+  const service = createEmployeeMasterUpdate(pool);
+  await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{rows:[]}),/1 to 15,000/);
+  await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{rows:[{employeeId:'CMLL6665/1',values:{}}]}),/valid Employee ID/);
+  await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{rows:[{employeeId:'CMLL1',values:{status:'LEFT'}}]}),/invalid value/);
+  await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{rows:[{employeeId:'CMLL1',values:{}}],siteCode:'NCL-JAYANT'}),/assigned locations/);
+  await assert.rejects(service.updateEmployeeMasterFromExcel({actor:'x',permissions:{hrDesktopAccess:['Employee Master']}},{rows:[{employeeId:'CMLL1',values:{}}]}),/access are required/);
+});
+
+// Owner, 2 Dec 2026: "add camp/non-camp column in employee master". The sheet's Camp / Local column is read and stored as
+// the joining form stores it (Camp / NonCamp), so the Mess Master reaches salary.
+test('Camp / Non-Camp is read from the sheet and stored as Camp or NonCamp', () => {
+  const {entries,sheets} = readEmployeeMasterUpdateSheets([{name:'Majri',rows:[['EMPLOYEE ID','NAME','CAMP / LOCAL'],['CMLL101','RAM KUMAR','Local'],['CMLL102','SITA DEVI','Non-local']]}]);
+  assert.deepEqual(entries.map(entry=>entry.values.accommodation),['Local','Non-local']);
+  assert.deepEqual(sheets[0].used,['EMPLOYEE ID','NAME','CAMP / LOCAL']);
+  assert.deepEqual(lineChanges({accommodation:''},{accommodation:'Local'},hours).changes.map(change=>[change.field,change.to]),[['accommodation','NonCamp']]);
+  assert.deepEqual(lineChanges({accommodation:'NonCamp'},{accommodation:'non camp'},hours).changes,[],'the same value written another way is not a change');
+  assert.deepEqual(lineChanges({accommodation:'NonCamp'},{accommodation:'CAMP'},hours).changes.map(change=>[change.from,change.to]),[['NonCamp','Camp']]);
+  const bad = lineChanges({accommodation:'Camp'},{accommodation:'Hostel'},hours);
+  assert.deepEqual(bad.changes,[]);
+  assert.match(bad.ignored[0],/Camp \/ Non-Camp "Hostel"/);
+});
+
+// Owner, 2 Dec 2026: "add mess plan column in employee master".
+test('Mess Plan is read from the sheet as a plan code of the Mess Master', () => {
+  const {entries} = readEmployeeMasterUpdateSheets([{name:'Jayant',rows:[['EMPLOYEE ID','NAME','MESS PLAN'],['CMLL101','RAM KUMAR','d150']]}]);
+  assert.equal(entries[0].values.messPlan,'d150');
+  assert.deepEqual(lineChanges({messPlan:''},{messPlan:'d150'},hours).changes.map(change=>[change.field,change.to]),[['messPlan','D150']]);
+  assert.deepEqual(lineChanges({messPlan:'D150'},{messPlan:'₹150 per day'},hours).changes,[]);
+  const saved = {sites:[],plans:[{id:'P1',t:'day',r:90,label:'₹90 per day'}]};
+  assert.deepEqual(lineChanges({},{messPlan:'p1'},hours,saved).changes.map(change=>change.to),['P1'],'the saved master names the plans');
+  const bad = lineChanges({messPlan:'D113'},{messPlan:'Lunch'},hours);
+  assert.deepEqual(bad.changes,[]);
+  assert.match(bad.ignored[0],/Mess Plan "Lunch" is not a plan/);
+});
+
+// Owner, 3 Dec 2026: "specific import button for specific salary details". The Salary Details tab's Excel, read back.
+test('Import Salary Details reads only the salary columns of the Salary Details download', () => {
+  const {entries,sheets} = readEmployeeMasterUpdateSheets([{name:'Salary Details',rows:[
+    ['SERIAL NO','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY','DESIGNATION'],
+    [1,'CMLL101','RAM KUMAR','Majri OB','Camp','','NON-HPC','C – Skilled','18,500','18500','FITTER'],
+  ]}],'salary');
+  assert.deepEqual(entries[0].values,{name:'RAM KUMAR',salaryScheme:'NON-HPC',skill:'C – Skilled',monthlyGrossSalary:'18,500',fixedSalary:'18500',accommodation:'Camp',messPlan:''});
+  assert.deepEqual(sheets[0].ignored,['SERIAL NO','DESIGNATION']);
+});
+
+test('salary values: shown forms are not a change; bad values are noted, never written', () => {
+  const current = {salaryScheme:'NON-HPC',skill:'C – Skilled',monthlyGrossSalary:18500,fixedSalary:18500};
+  assert.deepEqual(lineChanges(current,{salaryScheme:'Non HPC',skill:'C – Skilled',monthlyGrossSalary:'18,500',fixedSalary:'₹ 18500'},hours).changes,[]);
+  const {changes,ignored} = lineChanges(current,{salaryScheme:'HPC',skill:'D – Highly Skilled',monthlyGrossSalary:'21000',fixedSalary:'abc'},hours);
+  assert.deepEqual(changes.map(change=>[change.field,change.from,change.to]),[['salaryScheme','NON-HPC','HPC'],['skill','C – Skilled','D'],['monthlyGrossSalary','18500','21000']]);
+  assert.match(ignored.join('|'),/Non-HPC Fixed Salary "abc" is not an amount/);
+  assert.match(lineChanges({},{salaryScheme:'Contract',skill:'Driver'},hours).ignored.join('|'),/not HPC, NON-HPC or SITE_STAFF.*not a skill category/);
+});
+
+test('Import Salary Details changes salary fields only, never the name, and adds nobody', async()=>{
+  const {pool,statements} = database();
+  const salaryRows = [
+    {employeeId:'CMLL101',site:'Majri OB',sheet:'Salary Details',row:2,values:{name:'RAM KUMAR',salaryScheme:'NON-HPC',monthlyGrossSalary:'18500',accommodation:'Camp'}},
+    {employeeId:'CMLL102',site:'Majri OB',sheet:'Salary Details',row:3,values:{name:'Sita  Devi',salaryScheme:'HPC',skill:'B'}},
+    {employeeId:'CMLL104',site:'Majri OB',sheet:'Salary Details',row:4,values:{name:'RAMESH YADAV',salaryScheme:'HPC'}},
+    {employeeId:'CMLL106',site:'Majri OB',sheet:'Salary Details',row:5,values:{name:'JOINED MAN',salaryScheme:'HPC'}},
+    {employeeId:'CMLL107',site:'Majri OB',sheet:'Salary Details',row:6,values:{name:'NEW MAN',salaryScheme:'HPC'}},
+  ];
+  const result = await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'salary',rows:salaryRows,siteCode:'WCL-MAJRI',apply:true,file:'salary.xlsx'});
+  assert.deepEqual([result.updated,result.added,result.held.otherName,result.held.joined,result.held.notFound],[2,0,1,1,1]);
+  assert.match(result.lists.notFound[0].detail,/Not in Employee Master/);
+  const update = statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register'));
+  const patches = JSON.parse(update.params[0]);
+  assert.deepEqual(patches.map(item=>item.patch),[{salaryScheme:'NON-HPC',monthlyGrossSalary:'18500',accommodation:'Camp'},{salaryScheme:'HPC',skill:'B'}]);
+  assert.equal(patches[0].detail.source,'Import Salary Details from Excel');
+  assert.equal(statements.some(({sql})=>sql.includes('INSERT INTO hr_employee_master_register')),false);
+  // A salary file cannot send the fields of Update from Excel, and Update from Excel cannot send salary.
+  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'salary',rows:[{employeeId:'CMLL101',values:{designation:'X'}}]}),/invalid value/);
+  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{rows:[{employeeId:'CMLL101',values:{monthlyGrossSalary:'1'}}]}),/invalid value/);
+  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'bank',rows:[{employeeId:'CMLL101',values:{}}]}),/Import Salary Details/);
+});
+
+test('Import Salary Details takes SITE_STAFF as its own Salary Scheme',()=>{
+  const {changes}=lineChanges({salaryScheme:'NON-HPC'},{salaryScheme:'site staff'},hours);
+  assert.deepEqual(changes.map(change=>[change.field,change.from,change.to]),[['salaryScheme','NON-HPC','SITE_STAFF']]);
+});

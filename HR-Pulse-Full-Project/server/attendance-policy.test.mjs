@@ -146,4 +146,5 @@ test('policy page wording follows the settings', () => {
   assert.match(rules['Day status'], /Under 4 hrs = Absent · 4 hrs to under 7 hrs = Half duty · 7 hrs or more = Full duty/);
   assert.match(Object.fromEntries(policyRules({...DEFAULT_POLICY, graceMinutes: 10}))['Late come'], /08:11 is late/);
   assert.match(rules['Trip card / logbook'], /punched trip card or logbook \(VLB, ELB, LMV\) is Present for the day, whatever the hours/);
+  assert.match(rules['Gate pass'], /Only a Personal gate pass is deducted; Official duty and Medical are not/);
 });

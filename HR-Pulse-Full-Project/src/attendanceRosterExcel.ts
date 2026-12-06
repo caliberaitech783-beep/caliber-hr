@@ -7,7 +7,7 @@ import {DIFF_HEADING,ROSTER_TOTALS,bioTotals,diffText,tripTotals,weekday,type Ro
    per employee the lines of the tab that was open: Trip card (with the VLB / ELB / LMV days), Biometric, or both with
    the difference count merged over the two lines and a "Differences" sheet listing every day that differs. */
 export const CODE_COLOURS:Record<string,[string,string]>={P:['EAF3DE','27500A'],HD:['FAEEDA','633806'],A:['FCEBEB','791F1F'],WO:['F1EFE8','444441'],H:['EEEDFE','3C3489'],
- CO:['E1F5EE','085041'],L:['FBEAF0','72243E'],OD:['E6F1FB','0C447C'],MP:['FAECE7','712B13'],IN:['E1F5EE','085041'],'?':['F1EFE8','5F5E5A']};
+ CO:['E1F5EE','085041'],C:['E1F5EE','085041'],HC:['FAEEDA','633806'],PL:['FBEAF0','72243E'],L:['FCEBEB','A32D2D'],OD:['E6F1FB','0C447C'],MP:['FAECE7','712B13'],IN:['E1F5EE','085041'],'?':['F1EFE8','5F5E5A']};
 const fill=(argb:string):ExcelJS.Fill=>({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+argb}});
 const show=(date:string)=>date.split('-').reverse().join('-');
 const TITLE:Record<RosterView,string>={trip:'Trip card (VLB · ELB · LMV)',bio:'Biometric',compare:'Trip Card against Bio Matric'};

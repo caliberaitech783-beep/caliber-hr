@@ -1,15 +1,15 @@
 import {hrAsset} from './hr-paths';
-import {siteDisplayName} from './siteNames';
 import {useState} from 'react';
 import {Eye,IndianRupee,Lock,X} from 'lucide-react';
 import './shift-master.css';
 import './salary-scheme-master.css';
-import {CFG,DEFAULT_MESS_SITES,MESS_PLANS,SCH,SKILL_CATEGORIES} from './salaryCalc';
+import {CFG,SCH,SKILL_CATEGORIES} from './salaryCalc';
+import {MessSiteSmartPrint,MESS_FOOTNOTE} from './MessMaster';
 import UpdateSalaryScheme from './UpdateSalaryScheme';
 
 /* Read-only view of the salary masters. Values are fixed in salaryCalc.ts (from Salary_Scheme_Master.xlsx
    and MESS_DEDUCTION_SITE_WISE.xlsx) and cannot be changed from the app. */
-const TABS=['HPC Salary','Non-HPC Salary','Standard Salary','Update New Salary Scheme'] as const;
+const TABS=['HPC Salary','Non-HPC Salary','Site Staff Salary','Standard Salary','Update New Salary Scheme'] as const;
 const schemeRows=()=>[{name:'Standard Salary (Corporate / Head Office)',pf:!!SCH.STD.pf,esic:!!SCH.STD.esic,pt:SCH.STD.pt?'As per state':'None',tds:!!SCH.STD.tds,remark:'Corporate / head office'},
  {name:'Standard Salary (Women)',pf:!!SCH.STDW.pf,esic:!!SCH.STDW.esic,pt:SCH.STDW.pt?'Women slab where the state has one':'None',tds:!!SCH.STDW.tds,remark:'Women PT slab picked automatically (e.g. Maharashtra – Women)'},
  {name:'Without Compliance',pf:!!SCH.WC.pf,esic:!!SCH.WC.esic,pt:SCH.WC.pt?'As per state':'None',tds:!!SCH.WC.tds,remark:'Salary paid without statutory deductions'}];
@@ -89,12 +89,25 @@ export default function SalarySchemeMaster({actor='',canApprove=false}:{actor?:s
    </div>
   </div>}
 
-  {(tab==='HPC Salary'||tab==='Non-HPC Salary')&&<div className="shift-card salary-sites"><h2>3. Site-wise mess deduction master</h2><div className="shift-table-wrap"><table><thead><tr><th>Site</th><th>Company</th><th>Category</th><th>Duty / rate type</th><th>Deduction</th><th>Food</th><th>Remark</th></tr></thead><tbody>
-   {DEFAULT_MESS_SITES.map(S=>{const rows=S.plans?1:Math.max(S.rules.length,1),head=<><td rowSpan={rows}><b>{siteDisplayName(S.site)}</b></td><td rowSpan={rows}>{S.company}</td></>;
-    if(S.plans)return <tr key={S.site} className="salary-site-first">{head}<td colSpan={5}><b>Mess plan – worker chooses:</b> {MESS_PLANS.filter(p=>p.t!=='none').map(p=>p.label).join(', ')}<small>Applies to HPC and Non-HPC, Camp and Non-Camp. Per day = rate × paid days · Per month = fixed amount.</small></td></tr>;
-    if(!S.rules.length)return <tr key={S.site} className="salary-site-first">{head}<td colSpan={5}>No deduction</td></tr>;
-    return S.rules.map((r,ri)=><tr key={S.site+ri} className={ri===0?'salary-site-first':''}>{ri===0&&head}<td>{r.category==='Camp'?'Camp (Non-local)':'Non-Camp (Local)'}</td><td>{r.duty==='HPC'?'HPC Rate (8 hrs duty)':'Fixed Rate (12 hrs duty)'}</td><td>{r.rate?`₹${r.rate} per ${r.per}`:'No deduction'}</td><td>{r.food}</td><td>{r.remark}</td></tr>);})}
-  </tbody></table></div><p className="shift-footnote">From MESS_DEDUCTION_SITE_WISE. At Sasti OB the ₹100 / ₹70 Fixed-rate rows are individually approved rates offered as "Special Approval (food)" on the joining form. Mess does not apply to Standard schemes.</p></div>}
+  {tab==='Site Staff Salary'&&<div className="shift-grid">
+   <div>
+    <div className="shift-card"><h2>1. SITE_STAFF scheme rules</h2><div className="shift-table-wrap"><table><thead><tr><th>Rule</th><th>Value</th><th>Note</th></tr></thead><tbody>
+     <tr><td>Salary Type</td><td>SITE_STAFF</td><td>Joining form Salary Type, or Employee Master Salary Scheme</td></tr>
+     <tr><td>Salary, Basic, Other Allowance</td><td>Same as Non-HPC</td><td>Fixed monthly salary ÷ month days × paid days; Basic on the Govt rate of the category, up to {CFG.days} unit days</td></tr>
+     <tr><td>Public holiday not worked (PH)</td><td>Not paid</td><td>Not a paid day: left out of the paid days</td></tr>
+     <tr><td>Public holiday worked</td><td>Paid as the day worked</td><td>No PH ex-gratia</td></tr>
+     <tr><td>Deductions</td><td>Same as Non-HPC</td><td>EPF, ESIC nil, PT, Mess (Non-HPC rule), TDS</td></tr>
+    </tbody></table></div></div>
+   </div>
+   <div>
+    <div className="shift-card"><h2>Calculation flow – SITE_STAFF</h2><ol className="salary-flow">
+     <li><b>Paid days</b> = the Final Report's paid days, without any public holiday (PH)</li><li><b>Per-day salary</b> = Fixed monthly salary ÷ Month days</li><li><b>Salary earnings</b> = Per-day salary × Paid days</li><li><b>Gross</b> = Salary earnings + Other income</li>
+     <li><b>A – Basic</b> = Govt wage rate × MIN(Unit days, {CFG.days}) · <b>B – Other Allowance</b> = Salary earnings − Basic</li>
+     <li><b>Deductions</b> as Non-HPC</li><li><b>Net</b> = Gross − deductions · <b>Ex-gratia</b> = no PH (OT as Non-HPC, while OT is paid) · <b>Payable</b> = Net + Ex-gratia</li></ol></div>
+   </div>
+  </div>}
+
+  {(tab==='HPC Salary'||tab==='Non-HPC Salary'||tab==='Site Staff Salary')&&<div className="shift-card salary-sites"><h2>3. Site-wise mess deduction master</h2><MessSiteSmartPrint title="Salary Scheme – site-wise mess deduction" subtitle="Payroll Management › Salary Scheme"/><p className="shift-footnote">{MESS_FOOTNOTE}</p></div>}
 
   {tab==='Standard Salary'&&<>
    <div className="module-tabs salary-subtabs" aria-label="Standard salary schemes">{SCHEMES.map((s,i)=><button type="button" key={s.name} className={scheme===i?'selected':''} aria-pressed={scheme===i} onClick={()=>setScheme(i)}>{s.name}</button>)}</div>

@@ -18,21 +18,26 @@ import Rectification from './Rectification';
 import FinalAttendanceRoster from './FinalAttendanceRoster';
 import {LeaveRequests} from './LeaveMaster';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {OT_PAID} from './otSwitch';
 import './attendance.css';
 
 /* Attendance Management main menu: three groups of sub menus plus the policy
    settings. Each item opens the existing screen where one exists. */
-export const ATTENDANCE_MENU=[
+const ALL_ATTENDANCE_MENU=[
  {group:'Attendance fetch',items:['Trip card and logbook','Biometric Attendance']},
  {group:'Attendance regularization',items:['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday']},
  {group:'Shift management',items:['Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance']},
  {group:'Settings',items:['HR policy · attendance']},
 ] as const;
-export type AttendanceView=typeof ATTENDANCE_MENU[number]['items'][number];
+/* OT is not calculated for now (owner, 2 Dec 2026, src/otSwitch.ts): no Overtime tab. */
+const shown=(view:string)=>OT_PAID||view!=='Overtime';
+export const ATTENDANCE_MENU=ALL_ATTENDANCE_MENU.map(g=>({...g,items:g.items.filter(shown)}));
+export type AttendanceView=typeof ALL_ATTENDANCE_MENU[number]['items'][number];
 /** The regularization screens are tabs on one page (owner, 28 Nov 2026). OD, Miss punch, Gate pass, Overtime and
     Weekly off and holiday are not in the sidebar; they open from the tab row of Late come / early going. */
-export const REGULARIZATION_TABS=['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'] as const;
-const TAB_ONLY:readonly string[]=REGULARIZATION_TABS.slice(1);
+export const REGULARIZATION_TABS=(['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'] as const).filter(shown);
+const TAB_ONLY:readonly string[]=[...REGULARIZATION_TABS.slice(1),'Overtime'];
 const TAB_LABEL:Record<string,string>={'OD (on duty)':'OD'};
 export const attendanceViews:string[]=ATTENDANCE_MENU.flatMap(g=>[...g.items]);
 /** The sub menus listed in the sidebar. */
@@ -69,6 +74,11 @@ export function fetchMessage(request:FetchRequest){
  return `Fetch complete. ${added} new punch${added===1?'':'es'} added${received>added?` (${received-added} already saved)`:''}.`;
 }
 export const employeeLabel=(punch:Pick<Punch,'employeeCode'|'employeeName'|'machineName'>)=>punch.employeeName?`${punch.employeeCode} · ${punch.employeeName}`:punch.machineName?`Not linked (${punch.machineName})`:'Not linked';
+/* One-click heading sorting (owner, 30 Nov 2026, sorting audit): each column sorts by the value it shows. */
+const PUNCH_COLUMNS:[string,string][]=[['employee','Employee'],['machineId','Machine ID'],['date','Date'],['time','Time'],['verify','Verified by'],['punchType','Punch type'],['site','Site / machine']];
+const punchSortValue=(p:Punch,key:string)=>key==='employee'?employeeLabel(p):key==='machineId'?p.biometricId:key==='date'?p.date:key==='time'?p.time:key==='verify'?verifyLabel(p.verify):key==='punchType'?punchTypeLabel(p.punchType):p.siteName||p.deviceName||p.deviceSerial;
+const UNLINKED_COLUMNS:[string,string][]=[['machineId','Machine ID'],['machineName','Name on machine'],['site','Site / machine'],['punches','Punches'],['lastPunch','Last punch']];
+const unlinkedSortValue=(row:Unlinked,key:string)=>key==='machineId'?row.biometricId:key==='machineName'?row.machineName:key==='site'?row.siteName||row.deviceSerial:key==='punches'?Number(row.punches):row.lastPunch;
 
 const POLL_MS=2000,MAX_POLLS=60;
 const wait=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -99,7 +109,7 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
   {current==='OD (on duty)'&&<LeaveRequests grant={grant} focus="od" odModule={config.outDutyRequests} actor={actor} canApprove={canApprove} notice={notice}/>}
   {current==='Miss punch'&&<AttendanceRegister grant={grant} mode="miss"/>}
   {current==='Gate pass'&&<><LeaveRequests grant={grant} focus="gate" gateModule={config.gatePasses} actor={actor} canApprove={canApprove} notice={notice}/><AttendanceRegister grant={grant} mode="gate"/></>}
-  {current==='Overtime'&&<MisAttendance grant={grant} overtimeOnly policy={policy}/>}
+  {current==='Overtime'&&(OT_PAID?<MisAttendance grant={grant} overtimeOnly policy={policy}/>:<p className="help-text">OT is not calculated for now.</p>)}
   {current==='Weekly off and holiday'&&<><p className="help-text">Weekly off: offices take Sunday off; sites run all 7 days on shift rotation. Holidays come from the holiday list of each site below and show as H in the attendance register.</p><HRCalendar grant={grant} config={config}/></>}
   {current==='Shift roster'&&<>
    {shiftModule&&<div className="module-tabs" aria-label="Shift views">
@@ -191,6 +201,8 @@ function BiometricIntegration({grant,policy,onNavigate}:{grant:string;policy?:At
 
  const employees=lookups.filter(x=>x.kind==='employees'),sites=lookups.filter(x=>x.kind==='sites');
  const rows=punches?.rows||[];
+ // The punches the server sent (up to its limit; see "Showing the latest …"): sorted on screen only.
+ const punchSort=useTableSort(rows,punchSortValue),unlinkedSort=useTableSort(unlinked,unlinkedSortValue);
  const direct=Number(status?.directMachines)||0;
  const bridge=!status?'':direct&&!status.bridgeOnline?`${direct} machine${direct===1?'':'s'} direct to HR Pulse`:!status.configured?'Bridge not set up':status.bridgeOnline?'Bridge PC online':status.bridgeLastSeen?`Bridge PC offline · last seen ${new Date(status.bridgeLastSeen).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})}`:'Bridge PC has not connected yet';
 
@@ -231,10 +243,10 @@ function BiometricIntegration({grant,policy,onNavigate}:{grant:string;policy?:At
    </div>
    {punches?.truncated&&<p className="help-text">Showing the latest {rows.length} punches. Choose a shorter date range to see the rest.</p>}
    <div className="attendance-table"><table>
-    <thead><tr>{['Employee','Machine ID','Date','Time','Verified by','Punch type','Site / machine'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+    <thead><tr>{PUNCH_COLUMNS.map(([key,x])=><SortableHeader key={x} label={x} sortKey={key} sort={punchSort.sort} onSort={punchSort.onSort}/>)}</tr></thead>
     <tbody>
      {!loading&&!rows.length&&<tr><td colSpan={7} className="attendance-empty">No punches for these dates. Click Fetch attendance to get the latest from the machine.</td></tr>}
-     {rows.map(p=><tr key={p.id}>
+     {punchSort.sorted.map(p=><tr key={p.id}>
       <td className={p.employeeName?'':'attendance-unlinked'}>{employeeLabel(p)}</td><td>{p.biometricId}</td><td>{displayDate(p.date)}</td><td>{p.time}</td>
       <td>{verifyLabel(p.verify)}</td><td>{punchTypeLabel(p.punchType)}</td><td>{p.siteName||p.deviceName||p.deviceSerial}</td>
      </tr>)}
@@ -246,8 +258,8 @@ function BiometricIntegration({grant,policy,onNavigate}:{grant:string;policy?:At
    <h2>Machine IDs not linked to an employee</h2>
    <p>Each person has a user ID on the machine. Link it to their employee record once and their punches will show their name.</p>
    <div className="attendance-table"><table>
-    <thead><tr>{['Machine ID','Name on machine','Site / machine','Punches','Last punch',...(status?.canLink?['Employee','']:[])].map((x,i)=><th key={i}>{x}</th>)}</tr></thead>
-    <tbody>{unlinked.map(row=>{const key=row.deviceSerial+'|'+row.biometricId;return <tr key={key}>
+    <thead><tr>{UNLINKED_COLUMNS.map(([key,x],i)=><SortableHeader key={i} label={x} sortKey={key} sort={unlinkedSort.sort} onSort={unlinkedSort.onSort}/>)}{(status?.canLink?['Employee','']:[]).map((x,i)=><th key={UNLINKED_COLUMNS.length+i}>{x}</th>)}</tr></thead>
+    <tbody>{unlinkedSort.sorted.map(row=>{const key=row.deviceSerial+'|'+row.biometricId;return <tr key={key}>
      <td>{row.biometricId}</td><td>{row.machineName||'—'}</td><td>{row.siteName||row.deviceSerial}</td><td>{row.punches}</td><td>{row.lastPunch}</td>
      {status?.canLink&&<><td><select aria-label={`Employee for machine ID ${row.biometricId}`} value={choice[key]||''} disabled={busy} onChange={e=>setChoice(old=>({...old,[key]:e.target.value}))}><option value="">Choose employee…</option>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></td>
      <td><button disabled={busy||!choice[key]} onClick={()=>void link(row)}>Link</button></td></>}
