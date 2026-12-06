@@ -174,3 +174,21 @@ it('imports the loan report: the preview shows the next salary month and amount,
   expect(posts[1]).toMatchObject({apply:true,file:'LOAN REPORT.xlsx'});
   expect(await screen.findByText(/1 new loan \/ advance line imported, 0 saved lines overwritten from the sheet: ₹30,000 sanctioned, ₹10,000 already recovered/)).toBeInTheDocument();
 });
+
+it('starts EMI for the chosen row from the final column',async()=>{
+  const fresh={...loan,schedule:{...schedule,recovered:0,status:'Not started'}};
+  let started=false;const posts:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));started=true;return Response.json({started:true});}
+    return Response.json({loans:[{...fresh,plan:started?[{...loan.plan[0],startedAt:'saved'}]:loan.plan}],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  const button=await screen.findByRole('button',{name:'Start EMI deductions for RAVI SHARMA (CMLL101)'});
+  expect(button.closest('td')).toBe(button.closest('tr')?.lastElementChild);
+  fireEvent.click(button);
+  const panel=within(screen.getByRole('group',{name:'Start EMI deductions'}));
+  fireEvent.change(panel.getByLabelText('First deduction month'),{target:{value:'2026-12'}});
+  fireEvent.click(panel.getByRole('button',{name:'Start EMI deductions'}));
+  await waitFor(()=>expect(posts).toEqual([{action:'start',month:'2026-12'}]));
+  expect(await screen.findByText('Started')).toBeInTheDocument();
+});

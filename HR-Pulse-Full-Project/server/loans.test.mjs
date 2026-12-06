@@ -264,3 +264,22 @@ test('after a recovery or with a foreclosure set, only purpose, dates and remark
   const cancelled = database({stored: saved({cancelledAt: '2026-12-01T00:00:00Z'})});
   await assert.rejects(service(cancelled.pool).loanAction(admin, ID, asForm(saved(), {purpose: 'X'})), /is cancelled/);
 });
+
+test('Start saves the first deduction month and audit without recording a recovery', async () => {
+  const stored = loan({id: ID});
+  const {pool, statements} = database({stored});
+  assert.deepEqual(await service(pool).loanAction(admin, ID, {action:'start',month:'2026-12'}), {started:true,month:'2026-12'});
+  const update = writes(statements).find(s => /UPDATE hr_loans SET start_month/.test(s.sql));
+  assert.equal(update.params[1], '2026-12');
+  const plan = JSON.parse(update.params[2]);
+  assert.ok(plan[0].startedAt);
+  const started = {...stored,startMonth:update.params[1],plan};
+  assert.equal(dueForMonth(started, [], '2026-11'), 0);
+  assert.equal(dueForMonth(started, [], '2026-12'), 10000);
+  assert.equal(loanSchedule(started, [], '2026-12').status, 'Active');
+  assert.ok(writes(statements).some(s => /hr_audit/.test(s.sql) && s.params[1] === 'START_EMI'));
+  assert.equal(writes(statements).some(s => /INSERT INTO hr_loan_recoveries/.test(s.sql)), false);
+  await assert.rejects(service(pool).loanAction(admin, ID, {action:'start',month:'2026-05'}), /issue month/);
+  await assert.rejects(service(database({stored,recoveries:paid(['2026-07'])}).pool).loanAction(admin, ID, {action:'start',month:'2026-12'}), /already started/);
+  await assert.rejects(service(database({stored:{...stored,plan:[{startedAt:'saved'}]}}).pool).loanAction(admin, ID, {action:'start',month:'2026-12'}), /already started/);
+});

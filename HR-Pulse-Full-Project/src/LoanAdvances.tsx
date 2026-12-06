@@ -11,7 +11,7 @@ import './shift-master.css';
 type Line={month:string;amount:number;status:'Recovered'|'Not recovered'|'Due'|'Foreclosure';balance:number;sources?:string[]};
 type Schedule={lines:Line[];recovered:number;pending:number;next:Line|null;status:string;endMonth:string;recoveredCount:number;remainingCount:number;emiNow:number};
 type Recovery={id:string;month:string;amount:number;source:string;ref:string;note:string;addedBy:string;addedAt:string;removedBy:string;removedAt:string|null;removeReason:string};
-type Plan={from:string;emi:number;reason:string;by:string;at:string};
+type Plan={startedAt?:string;from:string;emi:number;reason:string;by:string;at:string};
 type Foreclosure={month:string;mode:string;ref:string;amount:number;by:string;at:string};
 type Loan={id:string;employeeId:string;name:string;site:string;department:string;designation:string;type:string;purpose:string;sanctionDate:string;issueDate:string;
  amount:number;startMonth:string;instalments:number;emi:number;firstPart:number;plan:Plan[];foreclosure:Foreclosure|null;remarks:string;addedBy:string;addedAt:string;
@@ -85,7 +85,7 @@ export const draftOf=(loan:{type:string;purpose:string;sanctionDate:string;issue
 };
 /** A salary advance of 1 or 2 months (a part and the rest); others run at an EMI (server: splitAdvance). */
 export const isSplit=(loan:{type:string;instalments:number})=>loan.type==='Salary Advance'&&Number(loan.instalments||0)<=2;
-type Panel=null|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel';
+type Panel=null|'start'|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel';
 export default function LoanAdvances({grant}:{grant:string}){
  const[loans,setLoans]=useState<Loan[]>([]),[today,setToday]=useState(''),[showCancelled,setShowCancelled]=useState(false);
  const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
@@ -202,7 +202,7 @@ export default function LoanAdvances({grant}:{grant:string}){
     <label>Search<input value={query} placeholder="Employee ID, name, site, purpose" onChange={e=>setQuery(e.target.value)}/></label>
    </div>
    <div className="table-scroll" role="region" aria-label="Loan and advance list" tabIndex={0}><table>
-    <thead><tr>{['Sr. No.','Type','Employee ID','Name','Site / office','Purpose','Issue date','Amount','EMI now',...(monthFilter?['Month deduction']:[]),'Recovered','Pending','Next due','Ends','Status','Actions'].map(heading=>SORT_COLUMNS[heading]
+    <thead><tr>{['Sr. No.','Type','Employee ID','Name','Site / office','Purpose','Issue date','Amount','EMI now',...(monthFilter?['Month deduction']:[]),'Recovered','Pending','Next due','Ends','Status','Actions','Start EMI'].map(heading=>SORT_COLUMNS[heading]
      ?<SortableHeader key={heading} scope="col" label={heading} sortKey={SORT_COLUMNS[heading]} sort={sort} onSort={onSort}/>
      :<th key={heading} scope="col">{heading}</th>)}</tr></thead>
     <tbody>{sorted.map((row,index)=><tr key={row.id}>
@@ -212,6 +212,7 @@ export default function LoanAdvances({grant}:{grant:string}){
      <td>{rupees(row.recovered)} ({row.schedule.recoveredCount})</td><td><strong>{rupees(row.pending)}</strong></td>
      <td>{row.schedule.next?`${monthText(row.nextDue)} · ${rupees(row.schedule.next.amount)}`:'—'}</td><td>{monthText(row.endMonth)}</td><td>{row.status}</td>
      <td><button type="button" className="shift-pick" aria-label={`Open the ${row.type.toLowerCase()} of ${row.name}`} onClick={()=>{setOpenId(row.id===openId?null:row.id);setPanel(null);}}>{row.id===openId?'Close':'Open'}</button></td>
+     <td>{row.cancelledAt||row.pending<=0?'—':row.recovered>0||row.plan.some(p=>p.startedAt)?<span>Started</span>:row.foreclosure?'—':<button type="button" className="primary" disabled={busy} aria-label={`Start EMI deductions for ${row.name} (${row.employeeId})`} onClick={()=>{setOpenId(row.id);setAct(a=>({...a,month:row.startMonth}));setPanel('start');setError('');setMessage('');}}>Start</button>}</td>
     </tr>)}</tbody>
    </table>{!loading&&!sorted.length&&<p className="shift-help">{loans.length?(monthFilter?`No loan or advance has a deduction in ${monthText(monthFilter)} with these filters.`:'No line matches the filters.'):'No loan or advance yet. Press New entry to add one.'}</p>}</div>
   </section>
@@ -233,6 +234,12 @@ export default function LoanAdvances({grant}:{grant:string}){
     {open.foreclosure&&<button type="button" disabled={busy} onClick={()=>openPanel('undo')}>Cancel foreclosure</button>}
     {pendingOpen&&<button type="button" disabled={busy} onClick={()=>openPanel('recover')}>Record recovery</button>}
     {!open.recoveries.some(r=>!r.removedAt)&&<button type="button" className="shift-remove" disabled={busy} onClick={()=>openPanel('cancel')}>Cancel entry</button>}
+   </div>}
+   {panel==='start'&&<div className="shift-confirm" role="group" aria-label="Start EMI deductions">
+    <label>First deduction month<input type="month" min={open.issueDate.slice(0,7)} value={act.month} onChange={setA('month')}/></label>
+    <p className="shift-help">Use this entry's instalment plan from {monthText(act.month)}. Recovery is recorded when salary is finalized.</p>
+    <button type="button" disabled={busy||!act.month||act.month<open.issueDate.slice(0,7)} onClick={()=>void run({action:'start',month:act.month},`EMI deductions started from ${monthText(act.month)}.`)}>Start EMI deductions</button>
+    <button type="button" disabled={busy} onClick={()=>setPanel(null)}>Close</button>
    </div>}
    {panel==='edit'&&<div className="shift-confirm" role="group" aria-label="Edit entry">
     <EntryFields draft={editDraft} set={setE} lockMoney={moneyLocked}/>
