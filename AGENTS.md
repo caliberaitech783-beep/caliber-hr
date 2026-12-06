@@ -79,6 +79,16 @@ Owner, 5 December 2026, after HR's note "NON HPC" read Majri OC's November roste
 - Checked on 5 Dec 2026 against HR's manual sheets of Majri (319 staff, 762 drivers / operators): the manual sheets gave no PH to anyone (PH column 0); the roster had no line counting a PH three times. A total that differs from a manual sheet by 1 on a PH is the manual sheet's missing PH.
 - `src/PayrollProcessing.test.tsx` and caliber-mis `test/final-roster-ph-day.test.mjs` check it.
 
+# Leave Allocation takes anyone in the Employee Master (6 Dec 2026)
+
+Owner, 6 December 2026, to Pulse-II: "YES NO BALANCE= ABSENT ... MAKE IT VERY SIMPLE IF A PERSON HAS 15 LEAVE BALANCE AND HE USES 12 THEN NO ABSENT TO HIM AND POST 12 BEING USED, 3 WILL BE BALANCE". From November 2026 Pulse-II pays other staff's leave only from the PL balance kept in **Leave Allocation** here; a person with no balance gets A for every leave day.
+
+- Found the same night: a Leave Allocation could be saved or uploaded only for a joining record (60 of them), never for an Employee Master line (10,985 of them). All 98 lines HR uploaded on 20 Nov 2026 stayed drafts ("Employee: no active record matches"), so nobody had a balance.
+- Rule: Leave Allocation takes the same people as the Leave form: joining records first, then every current Employee Master line (`registerEmployeeKinds` in `HR-Pulse-Full-Project/server/request-employees.mjs`). The form searches by Employee ID or name. The Excel upload matches the Employee column by number (CMLL6667 = CMPL06667 = 6667) and reads the Employee Master once for the whole sheet. A site's HR saves and sees the balances of the own site's people only (`scopeSql`).
+- Unchanged: a person who left is refused. A number nobody holds, or one two sites hold, stays a draft that says why. An uploaded draft never becomes a balance by itself: Leave Allocation drafts are not retried when the list is opened (a balance changes pay), so HR opens the draft and saves it, or uploads the sheet again.
+- What HR enters for Pulse-II: leave type **PL** (EL is capped at 18 days a period), the leave period that holds the first date of the roster month (**LP-2026** for November and December 2026; LP-2027 and its balances are needed before the January 2027 rosters), and Allocated = the PL balance as on 1 November 2026. The 98 lines of 20 Nov cannot be repaired as they are: their Period column says "Jan-26 to Nov-26" or "Mar-25 to Dec-25", which is no leave period, and their type is EL.
+- `server/leave-allocation-employee-master.test.mjs` and `src/LeaveAllocationEmployee.test.tsx` check it.
+
 # Approved leave is never lost to a doubled Employee Master line (hard rule, 5 Dec 2026)
 
 Set by the owner on 5 December 2026 ("my team is saying it is not done ... plz put a hard rule"), after Gauri Pauni OB's November 2026 Final Report was checked against the site's own sheet: CMLL18726's leave of 1-10 Nov was approved in HR Pulse, yet all ten days were locked as A.
