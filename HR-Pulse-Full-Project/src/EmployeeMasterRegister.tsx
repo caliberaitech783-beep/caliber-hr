@@ -7,7 +7,7 @@ import WorkingHoursImport from './WorkingHoursImport';
 import EmployeeMasterUpdateImport from './EmployeeMasterUpdateImport';
 import {workingHoursOptions} from '../server/working-hours.mjs';
 import {DEFAULT_MESS_SITES,MESS_PLANS} from './salaryCalc';
-import {messFor,messSiteName} from '../server/mess-rule.mjs';
+import {messFor,messSiteMatch,messSiteName} from '../server/mess-rule.mjs';
 import {categorySkill,salarySchemeCode} from '../server/salary-classification.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
@@ -104,7 +104,8 @@ function useRegisterDialog() {
    takes its rule by Camp / Non-Camp and the salary scheme (Majri Non-Camp HPC = ₹102.5 a day). The dialog offers the box
    the line's site uses and says what the salary-details feed will deduct, with the server's own rule (messFor). */
 const rateText=(rate:number|null,per:string)=>rate?`₹${rate} per ${per==='month'?'month (fixed)':'day'}`:'no deduction';
-export function messSiteOf(siteLabel:string){const name=messSiteName(siteLabel);return DEFAULT_MESS_SITES.find(site=>site.site===name)||null;}
+/* The Mess Master site of the line's site, also under another name of the same mine ("DUDHICHUA OB"; server messSiteMatch). */
+export function messSiteOf(siteLabel:string){const name=messSiteMatch(messSiteName(siteLabel),DEFAULT_MESS_SITES.map(site=>site.site));return DEFAULT_MESS_SITES.find(site=>site.site===name)||null;}
 export function messHint(siteLabel:string,values:{salaryScheme?:string;category?:string;accommodation?:string;messPlan?:string}){
   const site=messSiteOf(siteLabel);
   if(!site)return `${siteLabel||'This site'} is not on the Mess Master: no mess deduction.`;

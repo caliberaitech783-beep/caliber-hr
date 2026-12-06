@@ -6,3 +6,5 @@ export function messSiteName(site:unknown):string;
 export function messPlanValue(value:unknown,master?:unknown):string|null;
 export function messPlanLabel(value:unknown,master?:unknown):string;
 export function messFor(office?:Record<string,unknown>,master?:unknown):{messUnit:MessUnit;messAmount:number;messRule:string}|null;
+export function messSiteCandidates(name:unknown,names?:readonly unknown[]):string[];
+export function messSiteMatch(name:unknown,names?:readonly unknown[]):string;

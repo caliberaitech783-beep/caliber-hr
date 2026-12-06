@@ -1,5 +1,6 @@
 /* Salary masters and calculation – ported from the Employment Details salary spec.
    In production these settings come from HPC_Master / NonHPC_Master / Standard_Master. */
+import {messSiteMatch} from '../server/mess-rule.mjs';
 export type SalaryType=''|'HPC'|'NON'|'SITE_STAFF'|'STD'|'STDW'|'WC';
 export const SALARY_TYPES:{value:SalaryType;label:string}[]=[
  {value:'HPC',label:'HPC Rate (Govt daily wage)'},{value:'NON',label:'Non-HPC (Fixed monthly salary)'},
@@ -52,7 +53,9 @@ export function applyMessMaster(m:SavedMessMaster|null|undefined){
  DEFAULT_MESS_SITES.splice(0,DEFAULT_MESS_SITES.length,...copy(next.sites));
  MESS_PLANS.splice(0,MESS_PLANS.length,...copy(next.plans));}
 export const siteNames=(sites:MessSite[]=loadMessSites())=>sites.map(s=>s.site);
-export const siteInfo=(site:string,sites:MessSite[]=loadMessSites())=>sites.find(s=>s.site===site)||null;
+/* The site's Mess Master line, also under another name of the same mine (owner, 6 Dec 2026: a form's "Dhudhichua OB East"
+   finds the master's "DUDHICHUA OB"; server/mess-rule.mjs messSiteMatch, as the salary feed). */
+export const siteInfo=(site:string,sites:MessSite[]=loadMessSites())=>{const name=messSiteMatch(site,sites.map(s=>s.site));return sites.find(s=>s.site===name)||null;};
 /* Non-HPC at a site: the first Fixed-duty rule is the standard one; any further Fixed rules are individually approved special rates */
 export const specialRates=(site:string,sites:MessSite[]=loadMessSites())=>{const S=siteInfo(site,sites);if(!S)return [];return S.rules.filter(r=>r.duty==='Fixed'&&r.rate).map((r,i)=>({id:`SP${i}`,r:r.rate as number,rem:r.remark}));};
 export const SCH:Record<string,{name:string;pf:number;esic:number;pt:number;tds:number}>={

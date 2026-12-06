@@ -1,4 +1,5 @@
 import {siteDisplayName} from './siteNames';
+import {messSiteCandidates} from '../server/mess-rule.mjs';
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 export {SALARY_FIELD_NAMES} from './employeeUpdateSections';
 import {X} from 'lucide-react';
@@ -17,15 +18,18 @@ export type SalaryDefaults={employeeGroup?:'Corporate / HO'|'OB / COAL';company?
 const MESS_SITE_FOR:Record<string,string>={'Sasti OB':'Sasti OB','Dhoptala OB':'Dhoptala OB','Majri OB':'Majri OB','Gauri Pauni OB':'Gouri Pauni OB','Jayant OB East':'Jayant OB East','Jayant OB West':'Jayant OB West','Dudhichua OB East':'Dhudhichua OB East','Dudhichua OB West':'Dhudhichua OB West','Dudichua OB East':'Dhudhichua OB East','Dudichua OB West':'Dhudhichua OB West','Nagpur CO':'Nagpur Corporate Office','Nagpur Office':'Nagpur Corporate Office','Nagpur Corporate Office':'Nagpur Corporate Office','Chandrapur HO':'Chandrapur Head Office','Chandrapur Head Office':'Chandrapur Head Office','Head Office, Chandrapur':'Chandrapur Head Office'};
 /* Owner, 21 Nov 2026: Site / Project offers only the site picked at the top of the form; before one is picked,
    only the sites in the login's site rights (permittedSites null = every site). */
+/* Owner, 6 Dec 2026: a Mess Master site saved under another name of the same mine ("DUDHICHUA OB" for Dudhichua OB East
+   and West) is offered too (server/mess-rule.mjs messSiteCandidates); before, the list was empty for those sites. */
+const messSitesOf=(site:string,all:string[])=>messSiteCandidates(MESS_SITE_FOR[site]||site,all);
 export function siteProjectChoices(all:string[],d:SalaryDefaults){
- if(d.site)return all.filter(site=>site===MESS_SITE_FOR[d.site||'']);
+ if(d.site){const mine=messSitesOf(d.site,all);return all.filter(site=>mine.includes(site));}
  if(!d.permittedSites)return all;
- const allowed=new Set(d.permittedSites.map(site=>MESS_SITE_FOR[site]).filter(Boolean));
+ const allowed=new Set(d.permittedSites.flatMap(site=>messSitesOf(site,all)));
  return all.filter(site=>allowed.has(site));
 }
-export function salaryAutoFill(d:SalaryDefaults,gender:string,resident:string){
+export function salaryAutoFill(d:SalaryDefaults,gender:string,resident:string,sites:string[]=loadMessSites().map(s=>s.site)){
  const corporate=d.employeeGroup==='Corporate / HO';
- return {'Salary Type':corporate?(/^f/i.test(gender)?'STDW':'STD'):'HPC','Site / Project':MESS_SITE_FOR[d.site||'']||'','PT State':'',
+ return {'Salary Type':corporate?(/^f/i.test(gender)?'STDW':'STD'):'HPC','Site / Project':d.site?messSitesOf(d.site,sites)[0]||'':'','PT State':'',
   'Accommodation Category':/local$/i.test(resident)&&!/non-local/i.test(resident)?'NonCamp':resident?'Camp':''};}
 export default function SalaryFields({enforce=true,defaults={}}:{enforce?:boolean;defaults?:SalaryDefaults}){
  /* DOM-driven on purpose: the joining form restores and persists field values directly on the inputs,
