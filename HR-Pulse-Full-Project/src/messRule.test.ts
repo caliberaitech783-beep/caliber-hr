@@ -60,6 +60,16 @@ describe('a Mess Master site under another name of the same mine',()=>{
   expect(messFor({'Salary Type':'HPC','Site / Project':'Dhudhichua OB East','Mess Plan':'D113','Accommodation Category':'Camp'},both)).toMatchObject({messUnit:'day',messAmount:113});
   expect(messFor({'Salary Type':'HPC','Site / Project':'Dhudhichua OB East','Accommodation Category':'Camp'},both)).toMatchObject({messUnit:'day',messAmount:150});
  });
+ // Owner, 6 Dec 2026: "rename DUDHICHUA OB to DUDHICHUA OB WEST in mess master", beside the saved DUDHICHUA EAST OB.
+ it('after the rename: West finds DUDHICHUA OB WEST in any capitals, East finds DUDHICHUA EAST OB',()=>{
+  const west={...DUDHICHUA,site:'DUDHICHUA OB WEST'},east={...DUDHICHUA,site:'DUDHICHUA EAST OB',rules:[rule('Camp','HPC',205,'day')]};
+  const renamed={sites:[...STARTING_MESS_MASTER.sites.filter(s=>!/dhudhichua/i.test(s.site)),west,east],plans:STARTING_MESS_MASTER.plans};
+  for(const name of ['Dudhichua OB West','DUDHICHUA OB WEST','Dhudhichua OB West',messSiteName('Dudhichua OB West')])
+   expect(messFor({'Salary Type':'HPC','Site / Project':name,'Accommodation Category':'Camp'},renamed),name).toMatchObject({messUnit:'day',messAmount:150,messRule:'DUDHICHUA OB WEST · Camp · HPC'});
+  for(const name of ['Dudhichua OB East','Dhudhichua OB East'])
+   expect(messFor({'Salary Type':'HPC','Site / Project':name,'Accommodation Category':'Camp'},renamed),name).toMatchObject({messAmount:205});
+  expect(siteProjectChoices(renamed.sites.map(s=>s.site),{site:'Dudhichua OB West'})).toEqual(['DUDHICHUA OB WEST']);
+ });
  it('never takes the other side, another mine, or a site that is nowhere on the master',()=>{
   expect(messSiteCandidates('Jayant OB East',['Jayant OB West','DUDHICHUA OB'])).toEqual([]);
   expect(messSiteCandidates('Jayant OB',['Jayant OB West','Jayant OB East'])).toEqual(['Jayant OB West','Jayant OB East']);
