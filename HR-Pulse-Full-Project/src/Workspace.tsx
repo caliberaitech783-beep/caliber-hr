@@ -9,7 +9,7 @@ import HierarchyMaster from './HierarchyMaster';
 import SalarySchemeMaster from './SalarySchemeMaster';
 import SettingsRegisters from './SettingsRegisters';
 import PayrollProcessing from './PayrollProcessing';
-import PulseIIPayrollPage,{isPulseIIPayrollPage,openPulseIIPage} from './PulseIIPayrollPages';
+import PulseIIPayrollPage,{isPulseIIPayrollPage} from './PulseIIPayrollPages';
 import TrialForm,{loadSelection,saveSelection,showsTrialForm,type TrialSelection} from './TrialForm';
 import LeaveMaster,{LeaveRequests} from './LeaveMaster';
 import ShiftMaster from './ShiftMaster';
@@ -127,7 +127,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const initials=profile.name?.split(' ').map(x=>x[0]).slice(0,2).join('')||'HR';
   const registerVisible=access.has('Master Configuration')&&access.has('Employee Master');useEffect(()=>{if(employeeMenu==='Employee Master'&&!registerVisible)setEmployeeMenuState('Employee Management');},[registerVisible,employeeMenu]);
   const childrenFor=(name:string):string[]=>pmOnly?(name===PM_APPROVALS_PAGE?[...pmApprovalMenus]:[]):name==='Dashboard'?[...(payrollOnDashboard?[PAYROLL_DASHBOARD]:[]),...dashboardTabs]:name==='Employee Master'?['Corporate / HO','OB / COAL',...(trialVisible?['Trial Form']:[]),'Employee Management',LEAVE_VTC_MENU,'Employee Transfer',...(registerVisible?['Employee Master']:[])]:name==='Attendance Management'?attendanceSidebarViews:name===OTHER_MASTERS?[...otherMastersMenus]:name==='Payroll Management'?(payrollAccess?['Payroll Dashboard','Salary Scheme','Payroll Processing','Final Attendance Roster','Other Income & Deductions','Salary Processing',...(salaryHoldLogin?['Salary Hold']:[]),'Loan and Advances','Expense Claims']:['Salary Hold']):[];
-  function openSubmenu(name:string,item:string){if(name===PM_APPROVALS_PAGE&&pmOnly)setApprovalMenu(item as PmApprovalMenu);else if(name==='Dashboard')setDashboardTab(item as DashboardView);else if(name==='Employee Master')setEmployeeMenu(item);else if(name==='Attendance Management')setAttendanceMenu(item);else if(name==='Master Configuration')setMasterMenu(item);else if(name===OTHER_MASTERS)setOtherMenu(item as OtherMastersMenu);else{setPayrollMenu(item);if(isPulseIIPayrollPage(item))openPulseIIPage(item);}setNavQuery('');navigate(name);}
+  function openSubmenu(name:string,item:string){if(name===PM_APPROVALS_PAGE&&pmOnly)setApprovalMenu(item as PmApprovalMenu);else if(name==='Dashboard')setDashboardTab(item as DashboardView);else if(name==='Employee Master')setEmployeeMenu(item);else if(name==='Attendance Management')setAttendanceMenu(item);else if(name==='Master Configuration')setMasterMenu(item);else if(name===OTHER_MASTERS)setOtherMenu(item as OtherMastersMenu);else{setPayrollMenu(item);}setNavQuery('');navigate(name);}
   /* What the top bar's search box offers: every menu and sub menu of this login whose name holds the typed words. */
   const headerNeedle=headerQuery.trim().toLowerCase();
   const headerResults=headerNeedle?permitted.flatMap(([name])=>[...(name.toLowerCase().includes(headerNeedle)?[{menu:name,item:''}]:[]),...childrenFor(name).filter(item=>item.toLowerCase().includes(headerNeedle)).map(item=>({menu:name,item}))]).slice(0,12):[];

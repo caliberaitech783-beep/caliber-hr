@@ -183,6 +183,8 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
   fireEvent.click(within(sidebar).getByRole('button',{name}));
   expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
   expect(screen.getByTitle(name)).toHaveAttribute('src',`https://pulse-ll.cmll.in/?page=${slug}`);
+  /* Owner, 3 Dec 2026: the page only, never Pulse-II's menus. Pulse-II hides them in a frame of this name. */
+  expect(screen.getByTitle(name)).toHaveAttribute('name','caliber-hr-pulse');
   expect(screen.getByRole('link',{name:'Open in a new tab'})).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
  }
  expect(opened).not.toHaveBeenCalled();
