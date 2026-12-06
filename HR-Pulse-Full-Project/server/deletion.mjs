@@ -82,5 +82,27 @@ export function createDeletion(pool){return {
    await db.query("DELETE FROM hr_records WHERE kind='outDutyRequests' AND id=ANY($1::uuid[])",[ids]);
    await db.query('COMMIT');return {deleted:rows.length};
   }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
+ },
+ async deleteAllocationPreview(profile,input={}){
+  authorize(profile,'leaveAllocations');
+  const selectedSite=requestSite(input,'leave allocation');
+  const rows=(await pool.query("SELECT r.id,r.version FROM hr_records r WHERE r.kind='leaveAllocations' AND "+scopeSql('r','$1','$2')+' AND '+requestSiteFilterSql('r','$3')+' ORDER BY r.id LIMIT 10001',[await siteIds(pool,profile),profile.actor,selectedSite])).rows;
+  if(rows.length>10000)fail('Delete individual records first; bulk deletion supports 10,000 records');
+  return {records:rows};
+ },
+ async deleteAllocationRecords(profile,input){
+  authorize(profile,'leaveAllocations');
+  if(input.confirmation!=='DELETE ALL SITE ALLOCATIONS')fail('Type DELETE ALL SITE ALLOCATIONS to confirm',400);
+  const selectedSite=requestSite(input,'leave allocation'),targets=input.records;
+  if(!Array.isArray(targets)||!targets.length||targets.length>10000||targets.some(r=>!r||!/^[0-9a-f-]{36}$/i.test(r.id)||!Number.isInteger(r.version))||new Set(targets.map(r=>r.id)).size!==targets.length)fail('Invalid deletion selection',400);
+  const db=await pool.connect();try{await db.query('BEGIN');await db.query('LOCK TABLE hr_records IN SHARE ROW EXCLUSIVE MODE');const ids=targets.map(r=>r.id);
+   const rows=(await db.query("SELECT r.* FROM hr_records r WHERE r.kind='leaveAllocations' AND r.id=ANY($1::uuid[]) AND "+scopeSql('r','$2','$3')+' AND '+requestSiteFilterSql('r','$4')+' FOR UPDATE',[ids,await siteIds(db,profile),profile.actor,selectedSite])).rows;
+   if(rows.length!==targets.length)fail('Leave allocations changed or are outside the selected site. Reload before deleting.');
+   if(rows.some(row=>row.version!==targets.find(target=>target.id===row.id).version))fail('A leave allocation changed. Reload before deleting.');
+   for(const row of rows)await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'PURGE_SITE_ALLOCATIONS','leaveAllocations',$2,$3)",[profile.actor,row.id,{code:row.code,name:row.name,status:row.status,siteId:selectedSite}]);
+   await db.query('DELETE FROM hr_approvals WHERE record_id=ANY($1::uuid[])',[ids]);
+   await db.query("DELETE FROM hr_records WHERE kind='leaveAllocations' AND id=ANY($1::uuid[])",[ids]);
+   await db.query('COMMIT');return {deleted:rows.length};
+  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
  }
 };}

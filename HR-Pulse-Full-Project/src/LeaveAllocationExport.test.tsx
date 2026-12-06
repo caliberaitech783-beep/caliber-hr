@@ -18,6 +18,28 @@ it('filters leave allocations by Site / Office',async()=>{
  fireEvent.change(site,{target:{value:'site-1'}});
  await waitFor(()=>expect(vi.mocked(api).mock.calls.some(([,path])=>path.startsWith('records/leaveAllocations?')&&new URLSearchParams(path.split('?')[1]).get('siteId')==='site-1')).toBe(true));
 });
+it('permanently deletes allocations only for the selected site after typed confirmation',async()=>{
+ const refs=[{id:'11111111-1111-4111-8111-111111111111',kind:'sites',code:'DHO',name:'Dhoptala OB 2nd'}];
+ const records=[{id:'22222222-2222-4222-8222-222222222222',version:1}];
+ const notice=vi.fn();
+ vi.mocked(api).mockImplementation(async(_grant,path,method,input)=>{
+  if(path==='lookups')return refs as never;
+  if(path==='deletion/leaveAllocations/all-preview'){expect(input).toEqual({siteId:refs[0].id});return {records} as never;}
+  if(path==='deletion/leaveAllocations/all-confirm'){expect(method).toBe('POST');expect(input).toEqual({records,siteId:refs[0].id,confirmation:'DELETE ALL SITE ALLOCATIONS'});return {deleted:1} as never;}
+  return {rows:[],total:0,page:1,pageSize:50} as never;
+ });
+ render(<LeaveMaster grant="test" config={{leaveAllocations:module}} actor="hr" canApprove={false} notice={notice}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Leave Allocation'}));
+ const remove=await screen.findByRole('button',{name:'Delete site allocations'});
+ expect(remove).toBeDisabled();
+ fireEvent.change(screen.getByRole('combobox',{name:'Site / Office'}),{target:{value:refs[0].id}});
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Delete site allocations'})).toBeEnabled());
+ fireEvent.click(screen.getByRole('button',{name:'Delete site allocations'}));
+ await screen.findByRole('heading',{name:'Delete 1 records?'});
+ fireEvent.change(screen.getByLabelText('Type DELETE ALL SITE ALLOCATIONS to confirm'),{target:{value:'DELETE ALL SITE ALLOCATIONS'}});
+ fireEvent.click(screen.getByRole('button',{name:'Delete permanently'}));
+ await waitFor(()=>expect(notice).toHaveBeenCalledWith('1 records deleted'));
+});
 it.each([0,2])('exports the visible allocation columns with %i records',async count=>{
  const refs=[{id:'employee',kind:'employees',code:'E001',name:'Sample Employee'},{id:'type',kind:'leaveTypes',code:'SL',name:'Sick Leave'},{id:'period',kind:'leavePeriods',code:'2026',name:'LEAVE YEAR 2026'}];
  vi.mocked(api).mockImplementation(async(_grant,path)=>{

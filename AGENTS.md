@@ -953,3 +953,7 @@ The Site / Office filter was first added to Leave Allocation, but allocations we
 - `requestKinds` and the `hr_request_sites` trigger in `server/request-site-setup.mjs` include `leaveAllocations`. Startup upgrades the older trigger and backfills existing allocations in small batches.
 - Keep allocations on the stored `request_site_ids` path. Do not make their page fall back to a full-table per-row site lookup.
 - `server/request-site-filter.test.mjs` and `server/request-site-postgres.test.mjs` check the trigger and backfill.
+
+# Leave Allocation permanent deletion is site-wise (6 December 2026)
+
+Owner: “site wise delete button so that that should be deleted permanently site wise.” Leave Allocation shows **Delete site allocations** only after Site / Office is selected. The preview and confirmation are recalculated on the server under the login's site scope; the user must type `DELETE ALL SITE ALLOCATIONS`. The transaction deletes every allocation of that site, leaves every other site untouched, removes any allocation approval rows, and retains a `PURGE_SITE_ALLOCATIONS` audit entry for every removed allocation. `server/deletion.test.mjs` and `src/LeaveAllocationExport.test.tsx` check it.

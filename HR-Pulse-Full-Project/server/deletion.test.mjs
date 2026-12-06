@@ -97,3 +97,20 @@ test('site-wise OD purge requires a site and its exact confirmation phrase',asyn
  await assert.rejects(service.deleteOdPreview(odUser,{}),/Select Site \/ Office/);
  await assert.rejects(service.deleteOdRecords(odUser,{...input,siteId,confirmation:'DELETE'}),/DELETE ALL OD RECORDS/);
 });
+
+test('site-wise allocation preview and permanent purge remove only the selected site',async()=>{
+ const preview=createDeletion({async query(sql,values){assert.match(sql,/r\.kind='leaveAllocations'/);assert.match(sql,/selected_site\.id::text=\$3/);assert.equal(values[2],siteId);return {rows:input.records};}});
+ assert.deepEqual(await preview.deleteAllocationPreview(profile,{siteId}),input);
+ const queries=[];const db={release(){},async query(sql){queries.push(sql);if(sql.startsWith('SELECT r.*'))return {rows:[{id,version:1,status:'ACTIVE',code:'ALLOC-1',name:'Site allocation',data:{employeeId:'employee'}}]};return {rows:[],rowCount:0};}};
+ const service=createDeletion({connect:async()=>db});
+ assert.deepEqual(await service.deleteAllocationRecords(profile,{...input,siteId,confirmation:'DELETE ALL SITE ALLOCATIONS'}),{deleted:1});
+ assert.ok(queries.some(sql=>sql.includes("'PURGE_SITE_ALLOCATIONS'")));
+ assert.ok(queries.some(sql=>sql.startsWith("DELETE FROM hr_records WHERE kind='leaveAllocations'")));
+ assert.equal(queries.at(-1),'COMMIT');
+});
+
+test('site-wise allocation purge requires a site and its exact confirmation phrase',async()=>{
+ const service=createDeletion({connect:()=>{throw Error('must not connect');}});
+ await assert.rejects(service.deleteAllocationPreview(profile,{}),/Select Site \/ Office/);
+ await assert.rejects(service.deleteAllocationRecords(profile,{...input,siteId,confirmation:'DELETE'}),/DELETE ALL SITE ALLOCATIONS/);
+});
