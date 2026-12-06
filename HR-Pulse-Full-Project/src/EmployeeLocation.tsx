@@ -3,7 +3,7 @@ import ImportPreview from './smartPrint/ImportPreview';
 import FormInput,{AgeDisplay,isBirthDateField} from './BirthDateInput';
 import {MINIMUM_EMPLOYEE_AGE} from './age';
 import {siteDisplayName,siteFieldValue} from './siteNames';
-import {companyNames} from './companyNames';
+import {companyNames,companyDisplayName} from './companyNames';
 import {assetPrintHtml} from './assetPrint';
 import {departmentStructureFor} from './joiningDepartments';
 import {readPaddlePasses} from './paddleOcr';
@@ -81,9 +81,10 @@ export function joiningOfficeData(values:Record<string,string>){
 }
 const corporateReferences={siteId:'sites',departmentId:'departments',designationId:'designations',gradeId:'grades',shiftId:'shifts'} as const;
 export function resolveCorporateReferences(rows:Record<string,unknown>[],lookups:Lookup[],selectedCompany?:string){
- const companies=lookups.filter(item=>item.kind==='companies'),cmll=companies.filter(item=>item.code.trim().toLowerCase()==='cmll');
- const selected=selectedCompany?.trim().toLowerCase();
- const matches=selected==='caliber mining and logistics ltd'&&cmll.length===1?cmll:selected?companies.filter(item=>[item.name,item.code].some(value=>value.trim().toLowerCase()===selected)):[];
+ const companyKey=(name:string,code='')=>companyDisplayName(name.trim(),code.trim()).toLowerCase().replace(/&/g,'and').replace(/\bltd\b/g,'limited').replace(/[^a-z0-9]/g,'');
+ const companies=lookups.filter(item=>item.kind==='companies'),cmll=companies.filter(item=>companyKey(item.name,item.code)===companyKey('CMLL'));
+ const selected=selectedCompany?companyKey(selectedCompany):'';
+ const matches=selected?companies.filter(item=>companyKey(item.name,item.code)===selected||companyKey(item.code)===selected):[];
  const company=selectedCompany?matches.length===1?matches[0]:null:cmll.length===1?cmll[0]:companies.length===1?companies[0]:null;
  if(!company)throw new Error(selectedCompany?'Select a company with an active Company master record.':'Configure the Caliber Mining And Logistics Ltd Company master before importing the Corporate / HO workbook');
  return rows.map(row=>{const resolved:Record<string,unknown>={...row,companyId:company.id};for(const [field,kind] of Object.entries(corporateReferences)){const value=String(row[field]??'').trim().toLowerCase();if(!value){resolved[field]='';continue;}const siteAliases:Record<string,string>={'dudichua ob east':'ncl-dude','dudhichua ob east':'ncl-dude','dudichua ob west':'ncl-dudw','dudhichua ob west':'ncl-dudw','jayant ob':'ncl-jayant','jayant ob east':'ncl-jayant','jayant ob west':'ncl-jayant'};const matches=lookups.filter(item=>item.kind===kind&&[item.code,item.name].some(candidate=>candidate.trim().toLowerCase()===value||field==='siteId'&&(siteDisplayName(candidate).toLowerCase()===siteDisplayName(value).toLowerCase()||candidate.trim().toLowerCase()===siteAliases[value])));resolved[field]=matches.length===1?matches[0].id:'';}return resolved;});
