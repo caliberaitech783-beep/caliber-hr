@@ -2,9 +2,9 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {ArrowDown, ArrowUp, FileSpreadsheet, FileText, Printer, X} from 'lucide-react';
 import {downloadBlob} from '../api';
 import {
-  PAGE_SIZES, addLayout, applySettings, buildReport,
+  FONT_SIZES, PAGE_SIZES, addLayout, applySettings, buildReport,
   listKey, normalizeSettings, printReport, readLayouts, reportCsv, reportFileName, reportPdf, reportWorkbook,
-  type PageName, type SpColumn, type SpLayout, type SpRow, type SpSettings,
+  type FontName, type PageName, type SpColumn, type SpLayout, type SpRow, type SpSettings, type SpSort,
 } from './smartPrintModel';
 import {layoutsKey, readCurrent, smartPrintAccount, writeCurrent} from './smartPrintStore';
 import FilterEditor from './FilterEditor';
@@ -158,7 +158,7 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
           <section ref={node=>{panels.current.filter=node;panels.current.sort=node;}} className="stp-panel stp-filters" aria-label="Filters">
             <FilterEditor columns={columns} rows={rows!} search={settings.search} filters={settings.filters} onChange={change}>
               <label>Sort by
-                <select value={settings.sort?.key||''} onChange={event=>change({sort:event.target.value?{key:event.target.value,dir:settings.sort?.dir||'asc'}:null})}>
+                <select value={settings.sort?.key||''} onChange={event=>change(event.target.value?{sort:{key:event.target.value,dir:settings.sort?.dir||'asc'},then:(settings.then||[]).filter(level=>level.key!==event.target.value)}:{sort:null,then:[]})}>
                   <option value="">As on the screen</option>
                   {columns.map(column=><option key={column.key} value={column.key}>{column.label}</option>)}
                 </select>
@@ -166,6 +166,22 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
               {settings.sort&&<select aria-label="Sort order" value={settings.sort.dir} onChange={event=>change({sort:{key:settings.sort!.key,dir:event.target.value==='desc'?'desc':'asc'}})}>
                 <option value="asc">Low to high / A–Z</option><option value="desc">High to low / Z–A</option>
               </select>}
+              {/* Owner, 6 Dec 2026: custom sort, first by one column, then by a second and a third. */}
+              {settings.sort&&[0,1].filter(at=>at<=(settings.then||[]).length).map(at=>{
+                const then=settings.then||[],level=then[at],taken=new Set([settings.sort!.key,...then.filter((_,index)=>index!==at).map(item=>item.key)]);
+                const put=(next: SpSort|null)=>change({then:next?[...then.slice(0,at),next,...then.slice(at+1)]:then.filter((_,index)=>index!==at)});
+                return <span key={at} className="stp-then">
+                  <label>Then by
+                    <select aria-label={at?'Third sort column':'Second sort column'} value={level?.key||''} onChange={event=>put(event.target.value?{key:event.target.value,dir:level?.dir||'asc'}:null)}>
+                      <option value="">—</option>
+                      {columns.filter(column=>!taken.has(column.key)).map(column=><option key={column.key} value={column.key}>{column.label}</option>)}
+                    </select>
+                  </label>
+                  {level&&<select aria-label={at?'Third sort order':'Second sort order'} value={level.dir} onChange={event=>put({key:level.key,dir:event.target.value==='desc'?'desc':'asc'})}>
+                    <option value="asc">Low to high / A–Z</option><option value="desc">High to low / Z–A</option>
+                  </select>}
+                </span>;
+              })}
             </FilterEditor>
           </section>
 
@@ -194,7 +210,7 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
             <h3>Preview <small>{kept.length.toLocaleString('en-IN')} of {rows!.length.toLocaleString('en-IN')} lines{kept.length>PREVIEW_ROWS?` · first ${PREVIEW_ROWS} shown, every line is printed`:''}</small></h3>
             {shown.length?<div className="stp-preview-scroll"><table>
               <thead><tr>{settings.serial&&<th>Serial No</th>}{shown.map(column=><th key={column.key}>
-                <button type="button" title="Sort by this column" onClick={()=>change({sort:{key:column.key,dir:settings.sort?.key===column.key&&settings.sort.dir==='asc'?'desc':'asc'}})}>
+                <button type="button" title="Sort by this column" onClick={()=>change({sort:{key:column.key,dir:settings.sort?.key===column.key&&settings.sort.dir==='asc'?'desc':'asc'},then:(settings.then||[]).filter(level=>level.key!==column.key)})}>
                   {column.label}{settings.sort?.key===column.key?(settings.sort.dir==='asc'?' ▲':' ▼'):''}
                 </button>
               </th>)}</tr></thead>
@@ -209,6 +225,11 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
         <label>Page
           <select value={settings.page} onChange={event=>change({page:event.target.value as PageName})}>
             {PAGE_SIZES.map(page=><option key={page.name} value={page.name}>{page.name}</option>)}
+          </select>
+        </label>
+        <label>Text size
+          <select value={settings.font||'normal'} onChange={event=>change({font:event.target.value as FontName})}>
+            {FONT_SIZES.map(font=><option key={font.name} value={font.name}>{font.label}</option>)}
           </select>
         </label>
         <label>Copies<input type="number" min={1} max={99} value={copies} onChange={event=>setCopies(Math.min(99,Math.max(1,Math.trunc(Number(event.target.value))||1)))}/></label>

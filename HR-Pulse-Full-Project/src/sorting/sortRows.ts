@@ -5,7 +5,10 @@
  * "—", "-" or N/A stays at the bottom in both directions. */
 
 export type SortDirection = 'asc' | 'desc';
-export type SortState = {key: string; direction: SortDirection};
+export type SortLevel = {key: string; direction: SortDirection};
+/** `then` (owner, 6 Dec 2026, custom sort): the second and third column, which order the lines the first leaves equal. */
+export type SortState = SortLevel & {then?: SortLevel[]};
+export const SORT_LEVEL_MAX = 3;
 export const NO_SORT: SortState = {key: '', direction: 'asc'};
 
 export const sortCollator = new Intl.Collator('en', {numeric: true, sensitivity: 'base'});
@@ -98,9 +101,50 @@ export function nextSort(current: SortState = NO_SORT, key: string, initial: Sor
   return opening.key === key ? {key, direction: 'asc'} : opening;
 }
 
+/** The columns of a sort in order: the first, then its `then`; a column once, three at most. */
+export function sortLevels(sort: SortState | null | undefined): SortLevel[] {
+  if (!sort?.key) return [];
+  const seen = new Set<string>(), levels: SortLevel[] = [];
+  for (const level of [sort, ...(Array.isArray(sort.then) ? sort.then : [])]) {
+    const key = String(level?.key || '');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    levels.push({key, direction: level.direction === 'desc' ? 'desc' : 'asc'});
+    if (levels.length === SORT_LEVEL_MAX) break;
+  }
+  return levels;
+}
+const fromLevels = (levels: SortLevel[]): SortState => !levels.length ? NO_SORT : levels.length === 1 ? levels[0] : {...levels[0], then: levels.slice(1)};
+
+/** "Then sort by this column" (the + on a heading, or Shift + click): a column not in the sort is added after the
+ * others; one already in it turns round, and a second or third column turned round twice leaves the sort. */
+export function addSortLevel(current: SortState = NO_SORT, key: string): SortState {
+  const levels = sortLevels(current);
+  if (!key) return fromLevels(levels);
+  const at = levels.findIndex(level => level.key === key);
+  if (at < 0) return fromLevels(levels.length < SORT_LEVEL_MAX ? [...levels, {key, direction: 'asc'}] : [...levels.slice(0, -1), {key, direction: 'asc'}]);
+  if (levels[at].direction === 'asc') return fromLevels(levels.map((level, index) => index === at ? {key, direction: 'desc' as const} : level));
+  return fromLevels(at === 0 ? levels.map((level, index) => index === 0 ? {key, direction: 'asc' as const} : level) : levels.filter((_, index) => index !== at));
+}
+
 /** Rows in the order of a sort; the rows themselves are never changed. Equal values keep the order they came in. */
 export function sortRows<T>(rows: readonly T[], sort: SortState, valueOf: (row: T, key: string) => unknown): T[] {
   if (!sort.key) return [...rows];
+  const levels = sortLevels(sort);
+  if (levels.length > 1) return rows.map((row, index) => ({row, index, cells: levels.map(level => { const raw = valueOf(row, level.key); return {empty: emptySortValue(raw), value: comparableValue(raw)}; })}))
+    .sort((left, right) => {
+      for (let at = 0; at < levels.length; at++) {
+        const a = left.cells[at], b = right.cells[at];
+        let result: number;
+        if (a.empty || b.empty) result = a.empty === b.empty ? 0 : a.empty ? 1 : -1;
+        else {
+          result = typeof a.value === 'number' && typeof b.value === 'number' ? a.value - b.value : sortCollator.compare(String(a.value), String(b.value));
+          if (levels[at].direction === 'desc') result = -result;
+        }
+        if (result) return result;
+      }
+      return left.index - right.index;
+    }).map(({row}) => row);
   return rows.map((row, index) => {
     const raw = valueOf(row, sort.key);
     return {row, index, empty: emptySortValue(raw), value: comparableValue(raw)};
