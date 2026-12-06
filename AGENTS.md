@@ -957,3 +957,9 @@ The Site / Office filter was first added to Leave Allocation, but allocations we
 # Leave Allocation permanent deletion is site-wise (6 December 2026)
 
 Owner: “site wise delete button so that that should be deleted permanently site wise.” Leave Allocation shows **Delete site allocations** only after Site / Office is selected. The preview and confirmation are recalculated on the server under the login's site scope; the user must type `DELETE ALL SITE ALLOCATIONS`. The transaction deletes every allocation of that site, leaves every other site untouched, removes any allocation approval rows, and retains a `PURGE_SITE_ALLOCATIONS` audit entry for every removed allocation. `server/deletion.test.mjs` and `src/LeaveAllocationExport.test.tsx` check it.
+
+# Leave allocation employee selection (6 December 2026)
+
+- In Add leave allocation, the first field is `Employee ID`, sourced only from the Employee Master employees belonging to the Site / Office selected on the allocation page.
+- `Employee` is the next field and is read-only. It is populated from the selected Employee ID; the server always saves the authoritative Employee Master name instead of accepting a typed or stale name.
+- The Allocate action remains disabled until a Site / Office is selected.

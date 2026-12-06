@@ -142,6 +142,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     if (linked.employeeId && linked.policyId && linked.employeeId.data.companyId!==linked.policyId.data.companyId) throw problem('Leave policy must belong to the employee company');
     if(registerRequestKinds.includes(kind)&&linked.employeeId&&data.siteId&&data.siteId!==linked.employeeId.data.siteId)throw problem('Site must match the selected employee');
     if(registerRequestKinds.includes(kind)&&linked.employeeId&&!data.siteId)data.siteId=linked.employeeId.data.siteId;
+    if(kind==='leaveAllocations'&&linked.employeeId)data.name=linked.employeeId.name;
     if(kind==='leaveRequests'&&linked.employeeId){
       const employee=linked.employeeId;
       if(data.companyId&&data.companyId!==employee.data.companyId)throw problem('Company must match the selected employee');
