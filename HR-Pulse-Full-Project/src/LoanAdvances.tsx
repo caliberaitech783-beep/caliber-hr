@@ -138,11 +138,12 @@ export default function LoanAdvances({grant}:{grant:string}){
    await load();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
- function openPanel(next:Panel){
-  if(!open)return;
-  const from=open.schedule.next?.month||current;
-  setAct({from,emi:'',month:from,mode:next==='recover'?'Cash':'Salary deduction',ref:'',reason:'',amount:open.schedule.next?String(open.schedule.next.amount):'',note:''});
-  if(next==='edit')setEditDraft(draftOf(open));
+ function openPanel(next:Panel,selected:Loan|null=open){
+  if(!selected)return;
+  setOpenId(selected.id);
+  const from=selected.schedule.next?.month||current;
+  setAct({from,emi:'',month:from,mode:next==='recover'?'Cash':'Salary deduction',ref:'',reason:'',amount:selected.schedule.next?String(selected.schedule.next.amount):'',note:''});
+  if(next==='edit')setEditDraft(draftOf(selected));
   setPanel(next);setError('');setMessage('');
  }
  async function run(body:Record<string,unknown>,done:string){
@@ -202,7 +203,7 @@ export default function LoanAdvances({grant}:{grant:string}){
     <label>Search<input value={query} placeholder="Employee ID, name, site, purpose" onChange={e=>setQuery(e.target.value)}/></label>
    </div>
    <div className="table-scroll" role="region" aria-label="Loan and advance list" tabIndex={0}><table>
-    <thead><tr>{['Sr. No.','Type','Employee ID','Name','Site / office','Purpose','Issue date','Amount','EMI now',...(monthFilter?['Month deduction']:[]),'Recovered','Pending','Next due','Ends','Status','Actions','Start EMI'].map(heading=>SORT_COLUMNS[heading]
+    <thead><tr>{['Sr. No.','Type','Employee ID','Name','Site / office','Purpose','Issue date','Amount','EMI now',...(monthFilter?['Month deduction']:[]),'Recovered','Pending','Next due','Ends','Status','Actions','Start / Edit'].map(heading=>SORT_COLUMNS[heading]
      ?<SortableHeader key={heading} scope="col" label={heading} sortKey={SORT_COLUMNS[heading]} sort={sort} onSort={onSort}/>
      :<th key={heading} scope="col">{heading}</th>)}</tr></thead>
     <tbody>{sorted.map((row,index)=><tr key={row.id}>
@@ -212,7 +213,7 @@ export default function LoanAdvances({grant}:{grant:string}){
      <td>{rupees(row.recovered)} ({row.schedule.recoveredCount})</td><td><strong>{rupees(row.pending)}</strong></td>
      <td>{row.schedule.next?`${monthText(row.nextDue)} · ${rupees(row.schedule.next.amount)}`:'—'}</td><td>{monthText(row.endMonth)}</td><td>{row.status}</td>
      <td><button type="button" className="shift-pick" aria-label={`Open the ${row.type.toLowerCase()} of ${row.name}`} onClick={()=>{setOpenId(row.id===openId?null:row.id);setPanel(null);}}>{row.id===openId?'Close':'Open'}</button></td>
-     <td>{row.cancelledAt||row.pending<=0?'—':row.recovered>0||row.plan.some(p=>p.startedAt)?<span>Started</span>:row.foreclosure?'—':<button type="button" className="primary" disabled={busy} aria-label={`Start EMI deductions for ${row.name} (${row.employeeId})`} onClick={()=>{setOpenId(row.id);setAct(a=>({...a,month:row.startMonth}));setPanel('start');setError('');setMessage('');}}>Start</button>}</td>
+     <td>{row.cancelledAt||row.pending<=0?'—':row.recovered>0||row.plan.some(p=>p.startedAt)?<span>Started</span>:row.foreclosure?'—':<button type="button" className="primary" disabled={busy} aria-label={`Start EMI deductions for ${row.name} (${row.employeeId})`} onClick={()=>{setOpenId(row.id);setAct(a=>({...a,month:row.startMonth}));setPanel('start');setError('');setMessage('');}}>Start</button>} {!row.cancelledAt&&<button type="button" className="shift-pick" disabled={busy} aria-label={`Edit the ${row.type.toLowerCase()} of ${row.name} (${row.employeeId})`} onClick={()=>openPanel('edit',row)}>Edit</button>}</td>
     </tr>)}</tbody>
    </table>{!loading&&!sorted.length&&<p className="shift-help">{loans.length?(monthFilter?`No loan or advance has a deduction in ${monthText(monthFilter)} with these filters.`:'No line matches the filters.'):'No loan or advance yet. Press New entry to add one.'}</p>}</div>
   </section>

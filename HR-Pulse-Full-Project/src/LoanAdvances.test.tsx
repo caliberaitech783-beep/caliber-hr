@@ -192,3 +192,25 @@ it('starts EMI for the chosen row from the final column',async()=>{
   await waitFor(()=>expect(posts).toEqual([{action:'start',month:'2026-12'}]));
   expect(await screen.findByText('Started')).toBeInTheDocument();
 });
+
+it('edits the chosen row directly beside Start even when another loan is open',async()=>{
+  const second={...loan,id:'60000000-0000-4000-8000-000000000002',name:'ASHA DEVI',employeeId:'CMLL202',purpose:'Education'};
+  const posts:{url:string;body:Record<string,unknown>}[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push({url,body:JSON.parse(String(options.body))});return Response.json({edited:true});}
+    return Response.json({loans:[loan,second,{...loan,id:'cancelled',name:'CANCELLED PERSON',cancelledAt:'2026-12-01'}],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open the loan of RAVI SHARMA'}));
+  const button=screen.getByRole('button',{name:'Edit the loan of ASHA DEVI (CMLL202)'});
+  expect(button.closest('td')).toBe(button.closest('tr')?.lastElementChild);
+  expect(screen.queryByRole('button',{name:/Edit the loan of CANCELLED PERSON/})).toBeNull();
+  fireEvent.click(button);
+  const panel=within(screen.getByRole('group',{name:'Edit entry'}));
+  expect(panel.getByLabelText('Purpose')).toHaveValue('Education');
+  fireEvent.change(panel.getByLabelText('Purpose'),{target:{value:'House repair'}});
+  fireEvent.change(panel.getByLabelText('Reason for the edit'),{target:{value:'Purpose corrected'}});
+  fireEvent.click(panel.getByRole('button',{name:'Save changes'}));
+  await waitFor(()=>expect(posts).toHaveLength(1));
+  expect(posts[0]).toMatchObject({url:expect.stringContaining('/loans/'+second.id),body:{action:'edit',purpose:'House repair',reason:'Purpose corrected'}});
+});
