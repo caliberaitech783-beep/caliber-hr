@@ -134,3 +134,19 @@ test('bulk import is restricted to the selected site and refuses missing or inac
   await assert.rejects(importOutDuty({pool, service, profile, scope: [MAJRI], body: {lines: [line()]}}), /Select Site \/ Office/);
   await assert.rejects(importOutDuty({pool, service, profile, scope: [MAJRI], body: {siteId: SASTI, lines: [line()]}}), error => error.status === 403);
 });
+
+test('duplicate Gauri site aliases resolve by employee posting, independently of site order', () => {
+  const ob={id:MAJRI,code:'WCL-GAURI',name:'Gauri Pauni OB'};
+  const oc={id:SASTI,code:'WCL-GAURI-PAUNI',name:'Gauri Pauni OC'};
+  const person={id:REG,code:'CMLL19216',name:'Deepak Kumar Tiwari',site_id:MAJRI};
+  for(const ordered of [[oc,ob],[ob,oc]])for(const alias of ['Gouri Pouni OB 2nd','Gouri Pauni OB 2nd','Gauri Pauni OB 2nd']) {
+    assert.equal(placeOdEmployee({site:alias,employeeCode:'CMPL019216'},[person],ordered).person.id,REG);
+  }
+  const elsewhere={...person,id:REG_SASTI,site_id:SASTI};
+  assert.equal(placeOdEmployee({site:'WCL-GAURI',employeeCode:person.code},[person,elsewhere],[oc,ob]).person.id,REG);
+  assert.equal(placeOdEmployee({site:'Gauri Pauni OC',employeeCode:person.code},[person,elsewhere],[ob,oc]).person.id,REG_SASTI);
+  assert.match(placeOdEmployee({site:oc.name,employeeCode:person.code},[person],[ob,oc]).reason,/not in Employee Master at Gauri Pauni OC/);
+  assert.match(placeOdEmployee({site:'Gouri Pauni OB 2nd',employeeCode:person.code},[person,elsewhere],[ob,oc]).reason,/exact Site name or code/);
+  assert.match(placeOdEmployee({site:'Gouri Pauni OB 2nd',employeeCode:person.code},[person],[oc]).reason,/not in Employee Master/);
+  assert.match(placeOdEmployee({site:'WCL-GAURI',employeeCode:person.code},[person],[oc]).reason,/not in Employee Master/);
+});

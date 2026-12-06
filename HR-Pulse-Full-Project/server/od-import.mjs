@@ -22,7 +22,7 @@ const fold = value => text(value).toLowerCase().replace(/[^a-z0-9]/g, '');
 export const odSiteKey = value => {
   const key = text(value).toLowerCase().replace(/[()]/g, ' ').replace(/\b(?:ob|oc)\b/g, 'oc').replace(/\s+/g, ' ').trim();
   if (/^dhoptala oc(?: 2nd)?$/.test(key) || fold(value) === 'wcldhoptala') return 'wcl-dhoptala';
-  if (/^(?:gauri|gouri) pauni oc(?: 2nd)?$/.test(key) || /^wclgauripauni?$/.test(fold(value)) || fold(value) === 'wclgauri') return 'wcl-gauri-pauni';
+  if (/^(?:gauri|gouri) (?:pauni|pouni) oc(?: 2nd)?$/.test(key) || /^wclgauripauni?$/.test(fold(value)) || fold(value) === 'wclgauri') return 'wcl-gauri-pauni';
   return fold(key);
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
@@ -75,18 +75,23 @@ export function readOdLine(line) {
 
 /** The person a line names among `people` ({id,code,name,site_id}), in `sites` ({id,code,name}) the login may use. */
 export function placeOdEmployee(wanted, people, sites) {
-  let site = null;
+  let candidates = sites;
   if (wanted.site) {
+    // An explicit name/code wins. Only use aliases when the typed label is not exact.
+    const exact = sites.filter(s => fold(s.name) === fold(wanted.site) || fold(s.code) === fold(wanted.site));
     const wantedSite = odSiteKey(wanted.site);
-    site = sites.find(s => odSiteKey(s.name) === wantedSite || odSiteKey(s.code) === wantedSite);
-    if (!site) return {reason: `Site ${wanted.site} is not one of your sites`};
+    candidates = exact.length ? exact : sites.filter(s => odSiteKey(s.name) === wantedSite || odSiteKey(s.code) === wantedSite);
+    if (!candidates.length) return {reason: `Site ${wanted.site} is not one of your sites`};
   }
   const number = employeeNumber(wanted.employeeCode);
-  const found = people.filter(p => employeeNumber(p.code) === number && (!site || String(p.site_id) === String(site.id)));
-  if (!found.length) return {reason: `Employee ID ${wanted.employeeCode} is not in Employee Master${site ? ' at ' + site.name : ' in your sites'} (or has left)`};
+  const allowed = new Set(candidates.map(s => String(s.id)));
+  // Duplicate site aliases are resolved by the employee's actual authorized posting,
+  // never Site Master's row order. Multiple employee matches remain ambiguous.
+  const found = people.filter(p => employeeNumber(p.code) === number && allowed.has(String(p.site_id)));
+  if (!found.length) return {reason: `Employee ID ${wanted.employeeCode} is not in Employee Master${wanted.site ? ' at ' + candidates.map(s => s.name).join(' / ') : ' in your sites'} (or has left)`};
   if (found.length > 1) {
-    const where = found.map(p => sites.find(s => String(s.id) === String(p.site_id))?.name || 'another site').join(', ');
-    return {reason: `Employee ID ${wanted.employeeCode} is on ${found.length} lines (${where}): fill the Site column`};
+    const where = found.map(p => {const site=sites.find(s => String(s.id) === String(p.site_id));return site ? `${site.name}${wanted.site&&site.code?' ['+site.code+']':''}` : 'another site';}).join(', ');
+    return {reason: `Employee ID ${wanted.employeeCode} is on ${found.length} lines (${where}): ${wanted.site?'fill the exact Site name or code':'fill the Site column'}`};
   }
   const person = found[0];
   if (wanted.employeeName && !samePerson(wanted.employeeName, person.name)) return {reason: `Employee ID ${wanted.employeeCode} is ${person.name} in Employee Master, not ${wanted.employeeName}`};
