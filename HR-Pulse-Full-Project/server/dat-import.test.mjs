@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {canonicalDatBiometricId,cleanPunch,createDatImport,datReadWindows,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
 import './dat-rectification.test.mjs'; // run here: the API deploy names its test files
 import './dat-otp-routes.test.mjs'; // Approval Master › Rectification OTP
+import './dat-id-links.test.mjs'; // Unknown IDs › Link to employee with a Director's OTP
 import './attendance-rating.test.mjs'; // the employee attendance card's rating
 
 const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'}, NCL = {id: '22222222-2222-4222-8222-222222222222', name: 'Dudhichua OB East'};
@@ -266,7 +267,7 @@ test('attendance by the final rules: duties on the In date, MP, A and DO by mach
   assert.deepEqual(sunita.totals, {P: 2, POrange: 0, HD: 0, A: 1, MP: 0, DO: 1, HM: 0, minutes: 721});
   const kiran = r.people.find(p => p.code === 'CMLL3000');
   assert.deepEqual([kiran.workingHours, kiran.days[0].status], [null, 'HM']);
-  assert.deepEqual(r.unknown, [{biometricId: '555', punches: 2, reason: 'Not in Employee Master', machines: ['3 · Main gate']}]);
+  assert.deepEqual(r.unknown, [{biometricId: '555', punches: 2, lines: 0, reason: 'Not in Employee Master', machines: ['3 · Main gate']}]);
   assert.equal(r.people.length, 2);
 });
 
