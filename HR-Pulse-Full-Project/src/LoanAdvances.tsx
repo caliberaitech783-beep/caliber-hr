@@ -8,14 +8,17 @@ import './shift-master.css';
 
 /* Payroll Management › Loan and Advances (owner, 1 Dec 2026). Loans, advances and salary advances of Employee Master;
    the server keeps the schedule (server/loans.mjs) and Payroll Processing deducts each month's due. */
-type Line={month:string;amount:number;status:'Recovered'|'Not recovered'|'Due'|'Foreclosure';balance:number;sources?:string[]};
+type Line={month:string;amount:number;status:'Recovered'|'Not recovered'|'Due'|'Foreclosure'|'Skipped';balance:number;sources?:string[]};
+/** A month the Directors allowed by OTP to deduct nothing (loan skip, 6 Dec 2026). */
+type Skip={month:string;reason:string;by:string;approvedBy:string;at:string;removedAt?:string;removedBy?:string;removeReason?:string};
+type SkipRequest={id:string;months:string[];reason:string;requestedBy:string;requestedName:string;expiresAt:string};
 type Schedule={lines:Line[];recovered:number;pending:number;next:Line|null;status:string;endMonth:string;recoveredCount:number;remainingCount:number;emiNow:number};
 type Recovery={id:string;month:string;amount:number;source:string;ref:string;note:string;addedBy:string;addedAt:string;removedBy:string;removedAt:string|null;removeReason:string};
 type Plan={startedAt?:string;from:string;emi:number;reason:string;by:string;at:string};
 type Foreclosure={month:string;mode:string;ref:string;amount:number;by:string;at:string};
 type Loan={id:string;employeeId:string;name:string;site:string;department:string;designation:string;type:string;purpose:string;sanctionDate:string;issueDate:string;
  amount:number;startMonth:string;instalments:number;emi:number;firstPart:number;plan:Plan[];foreclosure:Foreclosure|null;remarks:string;addedBy:string;addedAt:string;
- cancelledBy:string;cancelledAt:string|null;cancelReason:string;recoveries:Recovery[];schedule:Schedule};
+ cancelledBy:string;cancelledAt:string|null;cancelReason:string;recoveries:Recovery[];schedule:Schedule;skips?:Skip[];skipRequest?:SkipRequest|null};
 type Person={employeeId:string;name:string;site:string;department:string;designation:string;status:string};
 type Row=Loan&{emiNow:number;recovered:number;pending:number;nextDue:string;endMonth:string;status:string;monthAmount:number};
 
@@ -85,7 +88,9 @@ export const draftOf=(loan:{type:string;purpose:string;sanctionDate:string;issue
 };
 /** A salary advance of 1 or 2 months (a part and the rest); others run at an EMI (server: splitAdvance). */
 export const isSplit=(loan:{type:string;instalments:number})=>loan.type==='Salary Advance'&&Number(loan.instalments||0)<=2;
-type Panel=null|'start'|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel';
+type Panel=null|'start'|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel'|'skip';
+/** The months a skip can be asked for: the schedule's Due months from last month, at most six ahead (server: checkSkip). */
+export const skipChoices=(lines:Line[],current:string)=>lines.filter(l=>l.status==='Due'&&l.amount>0&&l.month>=addMonth(current,-1)&&l.month<=addMonth(current,6)).map(l=>l.month);
 export default function LoanAdvances({grant}:{grant:string}){
  const[loans,setLoans]=useState<Loan[]>([]),[today,setToday]=useState(''),[showCancelled,setShowCancelled]=useState(false);
  const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
@@ -159,6 +164,26 @@ export default function LoanAdvances({grant}:{grant:string}){
   setBusy(true);setError('');setMessage('');
   try{await api(grant,`loans/${open.id}`,'POST',body);setMessage(done);setPanel(null);await load();}
   catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
+ // Loan skip (6 Dec 2026): 1 or 2 months deduct nothing after a Director's OTP.
+ const[skipPick,setSkipPick]=useState<string[]>([]),[skipOtp,setSkipOtp]=useState('');
+ async function askSkip(){
+  if(!open||busy)return;
+  setBusy(true);setError('');setMessage('');
+  try{
+   const r=await api<{months:string[];endAfter:string;directors:string[]}>(grant,`loans/${open.id}`,'POST',{action:'skipOtp',months:skipPick,reason:act.reason});
+   setMessage(`OTP sent to the Directors (${r.directors.join(', ')}) on CMLLHRBOT to skip ${r.months.map(monthText).join(', ')}. Enter it below within 15 minutes.`);
+   setPanel(null);setSkipPick([]);setSkipOtp('');await load();
+  }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
+ async function enterSkipOtp(requestId:string){
+  if(!open||busy)return;
+  setBusy(true);setError('');setMessage('');
+  try{
+   const r=await api<{months:string[];endMonth:string}>(grant,`loans/${open.id}`,'POST',{action:'skipVerify',requestId,otp:skipOtp});
+   setMessage(`Directors' OTP accepted: nothing is deducted in ${r.months.map(monthText).join(', ')}. The loan now ends ${monthText(r.endMonth)}.`);
+   await load();
+  }catch(e){setError((e as Error).message);}finally{setSkipOtp('');setBusy(false);}
  }
  const emiPreview=()=>{
   if(!open)return '';
@@ -241,6 +266,7 @@ export default function LoanAdvances({grant}:{grant:string}){
     {instalmentBased&&pendingOpen&&!open.foreclosure&&<button type="button" disabled={busy} onClick={()=>openPanel('emi')}>Change EMI</button>}
     {instalmentBased&&pendingOpen&&!open.foreclosure&&<button type="button" disabled={busy} onClick={()=>openPanel('foreclose')}>Foreclose</button>}
     {open.foreclosure&&<button type="button" disabled={busy} onClick={()=>openPanel('undo')}>Cancel foreclosure</button>}
+    {pendingOpen&&!open.foreclosure&&skipChoices(open.schedule.lines,current).length>0&&<button type="button" disabled={busy} onClick={()=>{openPanel('skip');setSkipPick([]);}}>Skip deduction (Directors' OTP)</button>}
     {pendingOpen&&<button type="button" disabled={busy} onClick={()=>openPanel('recover')}>Record recovery</button>}
     {!open.recoveries.some(r=>!r.removedAt)&&<button type="button" className="shift-remove" disabled={busy} onClick={()=>openPanel('cancel')}>Cancel entry</button>}
    </div>}
@@ -292,6 +318,20 @@ export default function LoanAdvances({grant}:{grant:string}){
     <button type="button" disabled={busy||act.reason.trim().length<5} onClick={()=>void run({action:'undoForeclose',reason:act.reason},'Foreclosure cancelled; the EMI schedule applies again.')}>Cancel foreclosure</button>
     <button type="button" disabled={busy} onClick={()=>setPanel(null)}>Close</button>
    </div>}
+   {panel==='skip'&&<div className="shift-confirm" role="group" aria-label="Skip deduction">
+    <p className="shift-help">Choose 1 or 2 months in which nothing is deducted. The pending stays and the loan ends later. The Directors get an OTP on CMLLHRBOT; the skip applies only when you enter it.</p>
+    <div className="shift-fields">{skipChoices(open.schedule.lines,current).map(month=><label key={month} className="shift-check">
+     <input type="checkbox" checked={skipPick.includes(month)} disabled={!skipPick.includes(month)&&skipPick.length>=2}
+      onChange={e=>setSkipPick(p=>e.target.checked?[...p,month].sort():p.filter(m=>m!==month))}/> {monthText(month)} · {rupees(open.schedule.lines.find(l=>l.month===month)?.amount||0)}</label>)}</div>
+    <label>Reason<input maxLength={500} value={act.reason} placeholder="Medical emergency, family need" onChange={setA('reason')}/></label>
+    <button type="button" disabled={busy||!skipPick.length||act.reason.trim().length<5} onClick={()=>void askSkip()}>Request OTP from Directors</button>
+    <button type="button" disabled={busy} onClick={()=>setPanel(null)}>Close</button>
+   </div>}
+   {open.skipRequest&&<div className="shift-confirm" role="group" aria-label="Enter the Directors' OTP for the skip">
+    <p className="shift-help">Skip of {open.skipRequest.months.map(monthText).join(', ')} is waiting for the Directors' OTP, asked by {open.skipRequest.requestedName||open.skipRequest.requestedBy} (valid until {when(open.skipRequest.expiresAt)}). Only that login can enter it. Reason: {open.skipRequest.reason}</p>
+    <label>Directors' OTP<input inputMode="numeric" autoComplete="off" name={`loan-skip-otp-${open.skipRequest.id}`} maxLength={6} value={skipOtp} onChange={e=>setSkipOtp(e.target.value.replace(/\D/g,''))}/></label>
+    <button type="button" disabled={busy||skipOtp.length!==6} onClick={()=>void enterSkipOtp(open.skipRequest!.id)}>Apply skip</button>
+   </div>}
    {panel==='recover'&&<div className="shift-confirm" role="group" aria-label="Record recovery">
     <div className="shift-fields">
      <label>Month<input type="month" value={act.month} onChange={setA('month')}/></label>
@@ -315,6 +355,8 @@ export default function LoanAdvances({grant}:{grant:string}){
     <tbody>{open.schedule.lines.map((line,i)=><tr key={line.month+line.status}><td>{i+1}</td><td>{monthText(line.month)}</td><td>{line.amount?rupees(line.amount):'—'}</td><td>{rupees(line.balance)}</td>
      <td>{line.status}{line.sources?.length?` (${line.sources.join(', ')})`:''}</td></tr>)}</tbody>
    </table></div>
+   {!!open.skips?.length&&<><h3>Skipped months (Directors' OTP)</h3><ul className="shift-help">{open.skips.map(s=><li key={s.month+s.at}>{monthText(s.month)} · {s.reason} · asked by {s.by}, {when(s.at)}
+    {s.removedAt?<> · deducted again ({s.removedBy}: {s.removeReason})</>:s.month>=addMonth(current,-1)&&!open.recoveries.some(r=>!r.removedAt&&r.month>=s.month)&&<UndoSkip busy={busy} month={s.month} onUndo={reason=>void run({action:'undoSkip',month:s.month,reason},`${monthText(s.month)} will be deducted again.`)}/>}</li>)}</ul></>}
    {open.plan.length>1&&<><h3>EMI changes</h3><ul className="shift-help">{open.plan.slice(1).map(p=><li key={p.at}>{rupees(p.emi)} from {monthText(p.from)} · {p.reason} · {p.by}, {when(p.at)}</li>)}</ul></>}
    <h3>Recoveries</h3>
    <div className="table-scroll" role="region" aria-label="Recoveries"><table data-smart-print="off">
@@ -325,6 +367,13 @@ export default function LoanAdvances({grant}:{grant:string}){
    </table>{!open.recoveries.length&&<p className="shift-help">Nothing recovered yet.</p>}</div>
   </section>}
  </section>;
+}
+
+function UndoSkip({busy,month,onUndo}:{busy:boolean;month:string;onUndo:(reason:string)=>void}){
+ const[asking,setAsking]=useState(false),[reason,setReason]=useState('');
+ if(!asking) return <> <button type="button" className="shift-remove" disabled={busy} onClick={()=>setAsking(true)}>Deduct again</button></>;
+ return <span> <input aria-label={`Why ${monthText(month)} is deducted again`} maxLength={500} value={reason} placeholder="Why" onChange={e=>setReason(e.target.value)}/>
+  <button type="button" disabled={busy||reason.trim().length<5} onClick={()=>onUndo(reason)}>Deduct again</button><button type="button" onClick={()=>setAsking(false)}>Keep skip</button></span>;
 }
 
 function RemoveRecovery({busy,onRemove}:{busy:boolean;onRemove:(reason:string)=>void}){

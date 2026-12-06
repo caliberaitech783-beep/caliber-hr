@@ -1,6 +1,6 @@
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import LoanAdvances,{newEntryPlan} from './LoanAdvances';
+import LoanAdvances,{newEntryPlan,skipChoices} from './LoanAdvances';
 
 afterEach(()=>{
   vi.restoreAllMocks();
@@ -173,6 +173,40 @@ it('imports the loan report: the preview shows the next salary month and amount,
   await waitFor(()=>expect(posts).toHaveLength(2));
   expect(posts[1]).toMatchObject({apply:true,file:'LOAN REPORT.xlsx'});
   expect(await screen.findByText(/1 new loan \/ advance line imported, 0 saved lines overwritten from the sheet: ₹30,000 sanctioned, ₹10,000 already recovered/)).toBeInTheDocument();
+});
+
+// Loan skip (6 Dec 2026): 1 or 2 months deduct nothing after a Director's OTP.
+it('offers the months to skip, asks the Directors\' OTP with a reason, then applies it with the OTP',async()=>{
+  expect(skipChoices(schedule.lines as never,'2026-12')).toEqual(['2026-12','2027-01','2027-02','2027-03','2027-04','2027-05','2027-06']);
+  const posts:Record<string,unknown>[]=[];
+  let asked=false;
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){const body=JSON.parse(String(options.body));posts.push(body);
+      if(body.action==='skipOtp'){asked=true;return Response.json({requested:true,requestId:'r1',months:body.months,endAfter:'2027-08',directors:['Mohit Chadda','Manish Chadda','Rahul Chadda']});}
+      return Response.json({skipped:true,months:['2026-12','2027-01'],endMonth:'2027-08'});}
+    return Response.json({loans:[{...loan,skipRequest:asked?{id:'r1',months:['2026-12','2027-01'],reason:'Medical emergency',requestedBy:'hr',requestedName:'HR One',expiresAt:'2026-12-01T10:15:00Z'}:null}],today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  const table=within(await screen.findByRole('region',{name:'Loan and advance list'}));
+  fireEvent.click(await table.findByRole('button',{name:'Open the loan of RAVI SHARMA'}));
+  fireEvent.click(screen.getByRole('button',{name:"Skip deduction (Directors' OTP)"}));
+  const panel=within(screen.getByRole('group',{name:'Skip deduction'}));
+  fireEvent.click(panel.getByLabelText(/Dec 2026/));
+  fireEvent.click(panel.getByLabelText(/Jan 2027/));
+  expect(panel.getByLabelText(/Feb 2027/)).toBeDisabled();
+  expect(panel.getByRole('button',{name:'Request OTP from Directors'})).toBeDisabled();
+  fireEvent.change(panel.getByLabelText('Reason'),{target:{value:'Medical emergency'}});
+  fireEvent.click(panel.getByRole('button',{name:'Request OTP from Directors'}));
+  await waitFor(()=>expect(posts).toHaveLength(1));
+  expect(posts[0]).toEqual({action:'skipOtp',months:['2026-12','2027-01'],reason:'Medical emergency'});
+  const otp=within(await screen.findByRole('group',{name:"Enter the Directors' OTP for the skip"}));
+  expect(otp.getByText(/asked by HR One/)).toBeInTheDocument();
+  fireEvent.change(otp.getByLabelText("Directors' OTP"),{target:{value:'12a3456'}});
+  expect(otp.getByLabelText("Directors' OTP")).toHaveValue('123456');
+  fireEvent.click(otp.getByRole('button',{name:'Apply skip'}));
+  await waitFor(()=>expect(posts).toHaveLength(2));
+  expect(posts[1]).toEqual({action:'skipVerify',requestId:'r1',otp:'123456'});
+  expect(await screen.findByText(/nothing is deducted in Dec 2026, Jan 2027\. The loan now ends Aug 2027/)).toBeInTheDocument();
 });
 
 it('starts EMI for the chosen row from the final column',async()=>{
