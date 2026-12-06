@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {employeeNumber,typedIdProblem,nextEmployeeNumber,samePerson,heldNumbers,numberHolders,otherPersonWithNumber,holderLine,NUMBER_FLOOR,NUMBER_CEILING,inSeries,formsWithCode,onlyClosedForms,codeTakenMessage} from './employee-number.mjs';
+import {employeeNumber,typedIdProblem,nextEmployeeNumber,samePerson,heldNumbers,numberHolders,otherPersonWithNumber,holderLine,NUMBER_FLOOR,NUMBER_CEILING,inSeries,formsWithCode,onlyClosedForms,codeTakenMessage,ownUnsentDraft} from './employee-number.mjs';
 import {createEmployeeMasterRegister,isEmployeeEntry} from './employee-master-register.mjs';
 import {employeeNumber as feedNumber} from './mis-employee-sync.mjs';
 
@@ -177,4 +177,20 @@ test('the service gives up a number held only by closed forms and names the form
  const service=readFileSync(new URL('./service.mjs',import.meta.url),'utf8');
  assert.ok(service.includes('const stale=(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);'));
  assert.ok(service.includes('if(holder)throw problem(codeTakenMessage(data.code,holder),409);'));
+});
+
+test('a complete form takes over only the same person\'s unsent draft',async()=>{
+ const draft={id:'d',name:'Bansbahor Kewat',code:'CMLL22608',status:'DRAFT',version:1,trial_joining_id:null};
+ assert.equal(ownUnsentDraft([draft],'BANSBAHOR KEWAT'),draft);
+ assert.equal(ownUnsentDraft([draft],'Bansbahor'),draft,'a short form of the name is the same person');
+ assert.equal(ownUnsentDraft([draft],'Ramesh Kumar'),null,'never somebody else\'s draft');
+ for(const status of ['PENDING','ACTIVE','APPROVED','REJECTED','CANCELLED'])assert.equal(ownUnsentDraft([{...draft,status}],'Bansbahor Kewat'),null,status);
+ assert.equal(ownUnsentDraft([{...draft,trial_joining_id:'t1'}],'Bansbahor Kewat'),null,'a form joined from a trial stays');
+ assert.equal(ownUnsentDraft([],'Bansbahor Kewat'),null);
+ assert.equal(ownUnsentDraft([draft,{...draft,id:'e'}],'Bansbahor Kewat'),null);
+ const db=store({records:[{id:'d',kind:'employees',code:'CMLL22608',name:'Bansbahor Kewat',status:'DRAFT'}]});
+ assert.equal((await formsWithCode(db,'CMLL22608'))[0].id,'d');
+ const service=readFileSync(new URL('./service.mjs',import.meta.url),'utf8');
+ assert.ok(service.includes("const draft=(submitForApproval||trialClearance)&&input.code?ownUnsentDraft(await formsWithCode(db,input.code),input.name):null;"));
+ assert.ok(service.includes("await save(db,profile,'employees',{...input,version:draft.version},draft.id)"));
 });

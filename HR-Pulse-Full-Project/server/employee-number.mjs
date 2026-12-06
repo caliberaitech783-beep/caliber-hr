@@ -102,12 +102,19 @@ export const CLOSED_FORM=Object.freeze(['REJECTED','CANCELLED']);
 export async function formsWithCode(db,code,exceptRecordId=''){
  const value=text(code);
  if(!value)return [];
- return (await db.query(`SELECT r.id::text AS id,r.name,r.code,r.status,r.created_by,r.created_at
+ return (await db.query(`SELECT r.id::text AS id,r.name,r.code,r.status,r.version,r.created_by,r.created_at,r.data->>'trialJoiningId' AS trial_joining_id
   FROM hr_records r WHERE r.kind='employees' AND r.code=$1 AND r.id::text<>$2 ORDER BY r.created_at`,[value,String(exceptRecordId||'')])).rows||[];
 }
 // A number reserved for an Aadhaar is given up when every joining form that used it was rejected or cancelled:
 // the person gets a fresh number instead of one that can never be saved again.
 export const onlyClosedForms=forms=>forms.length>0&&forms.every(form=>CLOSED_FORM.includes(text(form.status).toUpperCase()));
+// The person's own joining form that was saved but never sent for approval (no screen lists it). A complete form
+// for the same person takes it over instead of failing on its number (owner, 6 Dec 2026: Bansbahor Kewat, CMLL22608).
+// Never a form awaiting approval, approved, joined from a trial, or for somebody else.
+export const ownUnsentDraft=(forms,name)=>{
+ const form=forms.length===1?forms[0]:null;
+ return form&&text(form.status).toUpperCase()==='DRAFT'&&!text(form.trial_joining_id)&&samePerson(form.name,name)?form:null;
+};
 const day=value=>{const d=value?new Date(value):null;return d&&!Number.isNaN(d.getTime())?d.toISOString().slice(0,10).split('-').reverse().join('-'):'';};
 const statusWord={DRAFT:'saved draft',PENDING:'form awaiting approval',ACTIVE:'joined employee',APPROVED:'approved form',REJECTED:'rejected form',CANCELLED:'cancelled form'};
 export function codeTakenMessage(code,form){
