@@ -42,7 +42,11 @@ it.each([0,2])('exports the visible allocation columns with %i records',async co
   expect(rows[1].Name).toBe('Allocation 2');
   expect(rows[0]['Last updated']).toBe(new Date('2026-11-20T10:00:00Z').toLocaleString('en-IN'));
  }
- fireEvent.click(screen.getByRole('button',{name:'Import Excel'}));
- fireEvent.click(screen.getByRole('button',{name:'Download template'}));
- expect(vi.mocked(downloadExcel).mock.calls[1]).toEqual(['leaveAllocations-template.xlsx',headers,[]]);
+ const template=screen.getByRole('button',{name:'Download Template'});
+ const importer=screen.getByRole('button',{name:'Import Excel'});
+ expect(template.compareDocumentPosition(importer)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ fireEvent.click(template);
+ expect(vi.mocked(downloadExcel).mock.calls[1]).toEqual(['leaveAllocations-template.xlsx',['Employee','Name','Leave type','Allocated','Period'],[]]);
+ fireEvent.click(importer);
+ expect(screen.getByText(/Import uses Employee, Name, Leave type, Allocated and Period/)).toBeInTheDocument();
 });
