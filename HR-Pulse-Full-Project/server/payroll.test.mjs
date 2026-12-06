@@ -129,8 +129,9 @@ test('payslip attendance is read by employee number, CMPL and CMLL alike, and ne
 });
 
 const salary={basic:30000,hra:12000,fixedAllowance:3000};
-test('monthly pay prorates fixed components and applies each adjustment once (with OT on)',t=>{
-  setOtPaid(true);t.after(()=>setOtPaid(false));
+test('OT is paid again (owner, 6 Dec 2026)',()=>assert.equal(OT_PAID,true));
+test('monthly pay prorates fixed components and applies each adjustment once (with OT on)',()=>{
+  assert.equal(OT_PAID,true);
   const result=calculatePayroll(salary,{
     paidDays:15,hours:2.5,hourlyRate:123.45,allowance:200,deduction:75,
     bonus:500,incentive:100,pf:1800,esic:50,pt:200,tds:100
@@ -140,8 +141,8 @@ test('monthly pay prorates fixed components and applies each adjustment once (wi
   assert.equal(result.withheld,2225);
   assert.equal(result.net,21383.63);
 });
-test('OT is not calculated for now: no Overtime line, hours saved before are not paid',()=>{
-  assert.equal(OT_PAID,false);
+test('with OT switched off: no Overtime line, hours saved before are not paid',t=>{
+  setOtPaid(false);t.after(()=>setOtPaid(true));
   const result=calculatePayroll(salary,{paidDays:15,hours:2.5,hourlyRate:123.45,allowance:200,bonus:500,incentive:100},'2026-11');
   assert.deepEqual(result.earnings,{basic:15000,hra:6000,fixedAllowance:1500,allowance:200,bonus:500,incentive:100});
   assert.equal(result.gross,23300);

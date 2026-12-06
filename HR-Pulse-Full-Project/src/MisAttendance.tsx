@@ -8,6 +8,7 @@ import MisAttendanceChange, {type ChangeTarget} from './MisAttendanceChange';
 import {DEFAULT_POLICY, type AttendancePolicy} from '../server/attendance-policy.mjs';
 import {SortableHeader, useTableSort} from './sorting/SortableHeader';
 import {OT_PAID} from './otSwitch';
+import {OtDutyForm, withOtChanges, type OtList} from './OtChanges';
 import './mis-attendance.css';
 
 
@@ -31,7 +32,7 @@ export const isMisBusy = (message: string) => /^MIS is busy\b|attendance feed is
 export const busyText = (message: string) => isMisBusy(message) ? 'MIS is busy. Asking again every 10 seconds by itself…' : message;
 const pageSize = 100;
 
-export default function MisAttendance({grant, shiftManagement=false, overtimeOnly=false, policy=DEFAULT_POLICY}: {grant: string; shiftManagement?: boolean; overtimeOnly?: boolean; policy?: AttendancePolicy}) {
+export default function MisAttendance({grant, shiftManagement=false, overtimeOnly=false, policy=DEFAULT_POLICY, otRefresh=0}: {grant: string; shiftManagement?: boolean; overtimeOnly?: boolean; policy?: AttendancePolicy; otRefresh?: number}) {
   const today = dateInIndia();
   const latest = today < startOfRecords ? startOfRecords : today;
   const [fromDate, setFromDate] = useState(latest);
@@ -51,6 +52,8 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
   // its own (owner, 27 and 28 Nov 2026). rowId '': Mark present, for a person with no card. key: which form of the row is open.
   const [changing, setChanging] = useState<{rowId: string; key: string; target?: ChangeTarget}>();
   const range = `${fromDate}:${toDate}`;
+  // OT changes of the dates (owner, 6 Dec 2026): an RHR-approved change is the OT of its duty; Site HR raises one per duty.
+  const [otList, setOtList] = useState<OtList & {range: string}>();
   const valid = fromDate >= startOfRecords && toDate <= latest && fromDate <= toDate && Date.parse(toDate) - Date.parse(fromDate) <= 30 * 86_400_000;
   const error = failure?.range === range ? failure.message : '';
 
@@ -108,9 +111,17 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
     };
   }, [fromDate, toDate, range, valid, refresh, grant]);
 
+  useEffect(() => {
+    if (!OT_PAID || !valid || shiftManagement) return;
+    let live = true;
+    api<OtList>(grant, 'attendance/ot?' + new URLSearchParams({from: fromDate, to: toDate})).then(list => { if (live) setOtList({...list, range}); }).catch(() => {});
+    return () => { live = false; };
+  }, [fromDate, toDate, range, valid, refresh, otRefresh, grant, shiftManagement]);
+
   const current = result?.range === range ? result : undefined;
+  const otNow = otList?.range === range ? otList : undefined;
   const awaitingResult = valid && !current && (!error || isMisBusy(error));
-  const all = current?.rows || [];
+  const all = withOtChanges(current?.rows || [], otNow?.changes || []);
   const sites = [...new Set([...(current?.sites || []), ...all.map(row => row.site)].filter(Boolean))].sort();
   const activeSite = sites.includes(site) ? site : '';
   const needle = search.trim().toLowerCase();
@@ -159,7 +170,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
       <div className="trip-attendance-header">
         <div>
           <h2 id="trip-card-heading">{shiftManagement ? 'Shift roster' : overtimeOnly ? 'Overtime' : 'Trip cards & driver logbooks'}</h2>
-          <p>MIS is the master of trip card attendance: present or absent, and duty times, are changed in MIS only, with an OTP, and show here at once. Absent to Present (Mark present, or taking back a Mark absent) needs Mohit Chadda's OTP, valid 60 minutes; Mark absent and duty times need the RHR's OTP, valid 10 minutes. Closed MIS batches verify attendance.{OT_PAID ? ' Two verified back-to-back 8-hour shifts give 8 hours of OT.' : ''}{!shiftManagement && !overtimeOnly &&
+          <p>MIS is the master of trip card attendance: present or absent, and duty times, are changed in MIS only, with an OTP, and show here at once. Absent to Present (Mark present, or taking back a Mark absent) needs Mohit Chadda's OTP, valid 60 minutes; Mark absent and duty times need the RHR's OTP, valid 10 minutes. Closed MIS batches verify attendance.{OT_PAID ? ' Two verified back-to-back 8-hour shifts give 8 hours of OT; Site HR can change the OT of a duty (Change OT), and the RHR approves it.' : ''}{!shiftManagement && !overtimeOnly &&
             ' A driver or operator with a punched trip card or logbook is present for the day, whatever the hours: no half day from trip card hours.'}</p>
         </div>
         <div className="trip-attendance-header-actions">
@@ -221,7 +232,10 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
                 {retiredCorrection(row.correction) && row.correction && <small>{row.correction.status === 'present'
                   ? `Earlier HR-only duty times${row.correction.start ? ` ${row.correction.start}–${row.correction.end}` : ''} are not applied (${row.correction.reason} · ${row.correction.updatedBy}). Use Duty times (OTP) to set them in MIS.`
                   : `Earlier HR-only “${row.correction.status}” is not applied (${row.correction.reason} · ${row.correction.updatedBy}). Use Mark absent to make it in MIS.`}</small>}</td>
-              {OT_PAID && <td className="trip-attendance-ot" title={row.otNote || undefined}>{row.otHours === null ? '—' : `${row.otHours} h`}{row.otNote && <small>{row.otNote}</small>}</td>}
+              {OT_PAID && <td className="trip-attendance-ot" title={row.otNote || undefined}>{row.otHours === null ? '—' : `${row.otHours} h`}{row.otNote && <small>{row.otNote}</small>}
+                {row.otPending && <small className="ot-pending">Change to {row.otPending.hours} h waiting for RHR</small>}
+                {otNow?.canRequest && !row.otPending && row.status !== 'Absent' && <button type="button" className="trip-attendance-edit" aria-expanded={changing?.rowId === row.id && changing.key === 'ot'}
+                  aria-label={`Change OT of ${row.employeeName}, ${row.date}, ${row.shift}`} onClick={() => {setSaved(''); setChanging(changing?.rowId === row.id && changing.key === 'ot' ? undefined : {rowId: row.id, key: 'ot'});}}>Change OT</button>}</td>}
               {current?.canEdit && <td>{(() => {
                 // Present / absent and duty times are changed in MIS, with the RHR's OTP: never kept only in HR Pulse.
                 const duty = {site: row.site, date: row.date, shift: row.shift, employeeId: row.employeeId, employeeName: row.employeeName};
@@ -242,7 +256,8 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
               })()}</td>}
             </tr>
             {changing?.rowId === row.id && <tr><td colSpan={columns.length + 1}>
-              <MisAttendanceChange key={changing.key} grant={grant} target={changing.target} latest={latest} onDone={changed} onCancel={() => setChanging(undefined)}/>
+              {changing.key === 'ot' ? <OtDutyForm grant={grant} row={row} onDone={changed} onCancel={() => setChanging(undefined)}/>
+                : <MisAttendanceChange key={changing.key} grant={grant} target={changing.target} latest={latest} onDone={changed} onCancel={() => setChanging(undefined)}/>}
             </td></tr>}
             </Fragment>)}
             {!rows.length && <tr><td className="trip-attendance-empty" colSpan={columns.length + Number(Boolean(current?.canEdit))}>

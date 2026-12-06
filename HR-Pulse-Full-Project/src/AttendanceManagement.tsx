@@ -19,6 +19,7 @@ import {LeaveRequests} from './LeaveMaster';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {OT_PAID} from './otSwitch';
+import OtChangesPanel from './OtChanges';
 import './attendance.css';
 
 /* Attendance Management main menu: three groups of sub menus plus the policy
@@ -89,6 +90,7 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
  const policy=policyState?.policy;
  const [shiftView,setShiftView]=useState<'duties'|'settings'>('duties');
  const [biometricTab,setBiometricTab]=useState<'manual'|'staff'|'rectify'|'final'>('manual');
+ const [otRefresh,setOtRefresh]=useState(0);
  const [picked,setPicked]=useState(view);
  useEffect(()=>setPicked(view),[view]);
  const current=(attendanceViews.includes(picked)?picked:'Trip card and logbook') as AttendanceView;
@@ -108,7 +110,7 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
   {current==='OD (on duty)'&&<LeaveRequests grant={grant} focus="od" odModule={config.outDutyRequests} actor={actor} canApprove={canApprove} notice={notice}/>}
   {current==='Miss punch'&&<AttendanceRegister grant={grant} mode="miss"/>}
   {current==='Gate pass'&&<><LeaveRequests grant={grant} focus="gate" gateModule={config.gatePasses} actor={actor} canApprove={canApprove} notice={notice}/><AttendanceRegister grant={grant} mode="gate"/></>}
-  {current==='Overtime'&&(OT_PAID?<MisAttendance grant={grant} overtimeOnly policy={policy}/>:<p className="help-text">OT is not calculated for now.</p>)}
+  {current==='Overtime'&&(OT_PAID?<><OtChangesPanel grant={grant} onChanged={()=>setOtRefresh(n=>n+1)}/><MisAttendance grant={grant} overtimeOnly policy={policy} otRefresh={otRefresh}/></>:<p className="help-text">OT is not calculated for now.</p>)}
   {current==='Weekly off and holiday'&&<><p className="help-text">Weekly off: offices take Sunday off; sites run all 7 days on shift rotation. Holidays come from the holiday list of each site below and show as H in the attendance register.</p><HRCalendar grant={grant} config={config}/></>}
   {current==='Shift roster'&&<>
    {shiftModule&&<div className="module-tabs" aria-label="Shift views">

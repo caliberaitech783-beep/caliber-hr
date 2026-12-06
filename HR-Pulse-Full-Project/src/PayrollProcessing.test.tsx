@@ -4,21 +4,23 @@ import PayrollProcessing,{BulkSlips,SendSlips,VerifySlip,lastMonth,phSplit} from
 import {api,downloadBlob} from './api';
 
 vi.mock('./api',()=>({api:vi.fn(),downloadBlob:vi.fn()}));
-it('opens every payroll workflow; OT is not calculated for now, so there is no Overtime tab', async()=>{
+it('opens every payroll workflow, Overtime calculations included (OT is paid again, 6 Dec 2026)', async()=>{
   const query=vi.mocked(api);
   query.mockImplementation(async(_grant,path,method)=>{
     if(path==='payroll') return [{id:'e1',name:'Employee One',code:'E01'}];
     if(method==='POST') return {ok:true};
-    return {history:[{month:'2020-01',amounts:{basic:30000,hra:0,fixedAllowance:0},reason:''}],inputs:{},version:4,slip:null,settlement:null,exitMonth:null,
+    return {history:[{month:'2020-01',amounts:{basic:30000,hra:0,fixedAllowance:0},reason:''}],inputs:{},version:4,slip:null,settlement:null,exitMonth:null,approvedOt:{hours:4,days:[{kind:'TRIP',day:'2026-11-04',shift:'S2',site:'Jayant OB',hours:4,computedHours:0,reason:'Breakdown recovery',approvedBy:'vinodpinjarkar'}]},
       preview:{days:30,paidDays:30,earnings:{basic:30000,overtime:0},deductions:{},gross:30000,withheld:0,net:30000}};
   });
   render(<PayrollProcessing grant="grant"/>);
   await screen.findByRole('heading',{name:'Salary structure'});
-  for(const name of ['Monthly payroll processing','Salary revision','Allowances & deductions','Bonus & incentives','Payslip generation','PF / ESIC / PT / TDS','Full & final settlement']){
+  for(const name of ['Monthly payroll processing','Overtime calculations','Salary revision','Allowances & deductions','Bonus & incentives','Payslip generation','PF / ESIC / PT / TDS','Full & final settlement']){
     fireEvent.click(screen.getByRole('button',{name}));
     expect(await screen.findByRole('heading',{name})).toBeInTheDocument();
   }
-  expect(screen.queryByRole('button',{name:'Overtime calculations'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Overtime calculations'}));
+  expect(await screen.findByText(/OT changes approved by the RHR for this month/)).toBeInTheDocument();
+  expect(screen.getByText(/Breakdown recovery \(vinodpinjarkar\)/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'Allowances & deductions'}));
   fireEvent.change(screen.getByLabelText('Additional allowance (₹)'),{target:{value:'250'}});
   fireEvent.click(screen.getByRole('button',{name:'Save allowances & deductions'}));

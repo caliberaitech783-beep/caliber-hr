@@ -12,7 +12,7 @@ type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;messDays?:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
 type Slip=PayslipData&{structureMonth:string};
-type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;loanRecovery?:LoanRecovery|null;mess?:MessRule|null;salaryHeads?:(SalaryHeads&{error?:undefined})|{error:string;lines?:undefined}|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
+type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;loanRecovery?:LoanRecovery|null;mess?:MessRule|null;salaryHeads?:(SalaryHeads&{error?:undefined})|{error:string;lines?:undefined}|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null;approvedOt?:{hours:number;days:{kind:string;day:string;shift:string;site:string;hours:number;computedHours:number|null;reason:string;approvedBy:string}[]}|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
@@ -363,6 +363,8 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
         {canEdit&&<div className="form-actions"><button disabled={busy} className="primary">{tab==='settlement'?'Finalize settlement':tab==='statutory'?'Save reviewed deductions':'Save '+flow.name.toLowerCase()}</button></div>}
       </form>}
       {tab==='overtime'&&data.preview&&<p>Overtime pay: {money(data.preview.earnings.overtime)}</p>}
+      {tab==='overtime'&&data.approvedOt&&<div className="help-text"><p>OT changes approved by the RHR for this month: <b>{data.approvedOt.hours} h</b>{data.approvedOt.days.length?'':' (none)'}. Trip card OT not changed by HR is in Attendance Management › Overtime.</p>
+        {data.approvedOt.days.length>0&&<ul>{data.approvedOt.days.map(d=><li key={d.kind+d.day+d.shift}>{d.day.split('-').reverse().join('-')}{d.shift?` · ${d.shift}`:''} · {d.kind==='TRIP'?'Trip card':'Staff'} · {d.computedHours===null?'—':d.computedHours+' h'} → {d.hours} h · {d.reason} ({d.approvedBy})</li>)}</ul>}</div>}
       {tab==='days'&&data.preview&&<><h3>{data.slip?'Finalized payroll':'Payroll preview'}</h3><Breakdown summary={data.slip??data.preview} heads={data.slip?data.slip.salaryHeads:heads}/>
         {!locked&&<div className="form-actions">{!data.inputs.statutoryReviewed&&<p>Review statutory deductions before finalizing.</p>}<button className="primary" disabled={busy||!data.inputs.statutoryReviewed} onClick={()=>{if(window.confirm('Finalize this monthly payroll and issue the payslip?'))void save('finalize');}}>Finalize monthly payroll</button></div>}</>}
       {tab==='slip'&&(data.slip?<><Payslip slip={data.slip}/>

@@ -26,6 +26,11 @@ const report = (morningState: string) => ({
   ot: [], details: [], exceptions: []
 });
 
+/** OT changes (owner, 6 Dec 2026) are read beside MIS: answered here with none, and not counted as MIS calls. */
+const otList = {actor: 'sitehr', canRequest: true, canApprove: false, changes: [] as unknown[]};
+const misOnly = (mis: (url: string, init?: RequestInit) => unknown) => vi.fn((url: string, init?: RequestInit) =>
+  /\/api\/attendance\/ot(?:\?|$)/.test(String(url)) ? Promise.resolve({ok: true, json: async () => otList}) : mis(url, init));
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -41,13 +46,13 @@ it('counts a duty once across multiple cards, keeps zero-trip duty, and awards O
   expect(rows.find(row => row.shift === 'S3')?.otHours).toBe(0);
 });
 
-it('picks up a newly closed MIS batch on the next automatic sync (OT is not calculated for now: no OT column)', async () => {
+it('picks up a newly closed MIS batch on the next automatic sync, with the OT column', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
   const fetchMis = vi.fn()
     .mockResolvedValueOnce({ok: true, json: async () => report('vlb')})
     .mockResolvedValueOnce({ok: true, json: async () => report('closed')});
-  vi.stubGlobal('fetch', fetchMis);
+  vi.stubGlobal('fetch', misOnly(fetchMis));
   render(<MisAttendance grant="test"/>);
   await act(async () => {});
   const morningDuty = screen.getByRole('row', {name: /S1 Demo Operator/});
@@ -55,15 +60,15 @@ it('picks up a newly closed MIS batch on the next automatic sync (OT is not calc
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
   expect(fetchMis).toHaveBeenCalledTimes(2);
   expect(within(morningDuty).getByText('Present')).toBeTruthy();
-  expect(within(morningDuty).getAllByText('8 h')).toHaveLength(1);
-  expect(screen.queryByRole('columnheader', {name: /^OT/})).toBeNull();
+  expect(within(morningDuty).getAllByText('8 h')).toHaveLength(2); // Hours and OT
+  expect(screen.getByRole('columnheader', {name: /^OT/})).toBeTruthy();
 });
 
 it('filters a date range and loads site options even when a site has no duty in that range', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
   const request = vi.fn().mockResolvedValue({ok: true, json: async () => ({...report('closed'), sites: ['Jayant OB', 'Sasti OB']})});
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', misOnly(request));
   render(<MisAttendance grant="test"/>);
   await act(async () => {});
   expect(request.mock.calls[0][0]).toMatch(/from=2026-11-16&to=2026-11-16$/);
@@ -102,7 +107,7 @@ it('sets a duty\'s times in MIS with the OTP from RHR, then shows the times MIS 
     .mockResolvedValueOnce({ok: true, json: async () => asked})
     .mockResolvedValueOnce({ok: true, json: async () => ({...asked, status: 'used'})})
     .mockResolvedValueOnce({ok: true, json: async () => after});
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', misOnly(request));
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
   render(<MisAttendance grant="test"/>);
@@ -174,7 +179,7 @@ it('marks a duty absent in MIS with the OTP from RHR, then shows what MIS says',
     .mockResolvedValueOnce({ok: true, json: async () => asked})
     .mockResolvedValueOnce({ok: true, json: async () => ({...asked, status: 'used'})})
     .mockResolvedValueOnce({ok: true, json: async () => after});
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', misOnly(request));
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
   render(<MisAttendance grant="test"/>);
@@ -222,7 +227,7 @@ it('asks who, where, when and why to mark a person with no card present in MIS',
   const original = {...report('closed'), canEdit: true, sites: [site]};
   const asked = {id: '22222222-2222-4222-8222-222222222222', status: 'sent', sentTo: ['rhr.ncl'], site, date: '2026-11-16', shift: 'S2', employeeId: 'CMLL77', employeeName: 'New Person', mark: 'present'};
   const request = vi.fn().mockResolvedValueOnce({ok: true, json: async () => original}).mockResolvedValueOnce({ok: true, json: async () => asked});
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', misOnly(request));
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
   render(<MisAttendance grant="test"/>);
@@ -263,4 +268,35 @@ it('says who gives the OTP: Mohit Chadda for Absent to Present, the RHR for ever
   for (const mark of ['absent', 'times', 'card-times'] as const) expect(otpOf(mark, '2026-12-04T11:00:00Z', now)).toMatchObject({name: 'RHR', minutes: 10});
   expect(CHANGE_REASONS.absent).toHaveLength(6);
   expect(CHANGE_REASONS.present).toHaveLength(6);
+});
+
+it('shows an RHR-approved OT change as the OT of its duty, and Site HR sends a new change of a duty to the RHR', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
+  const rows = mapMisAttendance(report('closed'));
+  const standby = rows.find(row => row.employeeId === 'DEMO-2')!;
+  const operator = rows.find(row => row.employeeId === 'DEMO-1' && row.shift === 'S1')!;
+  const approved = {id: 'a', kind: 'TRIP', dutyId: standby.id, site, day: standby.date, shift: 'S1', employeeId: 'DEMO-2', name: 'Standby Driver', designation: '',
+    computedHours: 0, hours: 3.5, attendance: '', reason: 'Loading after shift', status: 'APPROVED', requestedBy: 'sitehr', requestedAt: '', decidedBy: 'vinodpinjarkar',
+    decidedAt: '', decisionNote: '', mine: true};
+  const sent: unknown[] = [];
+  const request = vi.fn((url: string, init?: RequestInit) => {
+    if (/\/api\/attendance\/ot$/.test(url) && init?.method === 'POST') { sent.push(JSON.parse(String(init.body))); return Promise.resolve({ok: true, json: async () => ({requested: true, sentTo: 'Sent to the RHR on Telegram.'})}); }
+    if (/\/api\/attendance\/ot\?/.test(url)) return Promise.resolve({ok: true, json: async () => ({...otList, changes: [approved]})});
+    return Promise.resolve({ok: true, json: async () => report('closed')});
+  });
+  vi.stubGlobal('fetch', request);
+  render(<MisAttendance grant="test"/>);
+  await act(async () => {});
+  const standbyRow = screen.getByRole('row', {name: /Standby Driver/});
+  expect(within(standbyRow).getByText('3.5 h')).toBeTruthy();
+  expect(within(standbyRow).getByText(/RHR approved \(vinodpinjarkar\)/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: `Change OT of Demo Operator, ${operator.date}, S1`}));
+  const form = screen.getByRole('form', {name: `Change OT of Demo Operator, ${operator.date}, S1`});
+  fireEvent.change(within(form).getByLabelText('New OT hours'), {target: {value: '4'}});
+  fireEvent.change(within(form).getByLabelText('Reason'), {target: {value: 'Breakdown recovery after shift'}});
+  await act(async () => { fireEvent.submit(form); });
+  expect(sent).toEqual([expect.objectContaining({action: 'request', kind: 'TRIP', dutyId: operator.id, day: operator.date, shift: 'S1', employeeId: 'DEMO-1',
+    computedHours: 8, hours: 4, reason: 'Breakdown recovery after shift'})]);
+  expect(screen.getByText(/sent for RHR approval/)).toBeTruthy();
 });
