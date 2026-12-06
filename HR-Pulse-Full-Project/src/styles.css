@@ -204,3 +204,10 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .pulse-ii-frame-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .pulse-ii-frame-head h2{margin:0}
 .pulse-ii-frame{width:100%;height:calc(100vh - 220px);min-height:560px;border:1px solid var(--line,#e5e7eb);border-radius:12px;background:#fff}
+
+/* Owner, 5 Dec 2026: no Hide menu / Show menu button in the top bar, and no purple grip. Where the closed side menu leaves
+   nothing on screen (auto-hide on a PC, or a phone), the left edge of the screen itself brings it back: the pointer
+   touching the edge, or a tap on it. Nothing is drawn. */
+.menu-edge{display:none;position:fixed;left:0;top:0;bottom:0;width:12px;padding:0;border:0;border-radius:0;background:transparent;opacity:0;cursor:pointer;z-index:6}
+.auto-hide.collapsed .menu-edge{display:block}
+@media(max-width:760px){.collapsed .menu-edge{display:block}}

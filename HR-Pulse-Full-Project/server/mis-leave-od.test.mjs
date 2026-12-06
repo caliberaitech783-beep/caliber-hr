@@ -1,7 +1,7 @@
 // Owner, 1 Dec 2026: Pulse-II's Final Attendance Roster reads the leave and OD approved in HR Pulse. Made-up people.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createMisLeaveOd,leaveOdFeed} from './mis-leave-od.mjs';
+import {createMisLeaveOd,leaveOdFeed,plBalanceLines,PL_BALANCE_TYPES} from './mis-leave-od.mjs';
 import {createApi} from './app.mjs';
 
 const KEY='k'.repeat(40);
@@ -137,4 +137,24 @@ test('joining dates (owner, 4 Dec 2026): joined employees after the first date a
  assert.ok(joined);assert.equal(joined[1],undefined,'every joining date is read: the earlier ones go out with their real date (owner, 5 Dec 2026)');
  assert.match(joined[0],/^\s*SELECT\b/);assert.match(joined[0],/e\.kind='employees' AND e\.status IN \('ACTIVE','APPROVED','INACTIVE'\)/);
  assert.match(joined[0],/'joiningDate'/);assert.match(joined[0],/'Joining Date \*'/);
+});
+
+// Owner, 5 Dec 2026: the PL balance HR keeps in Leave Allocation goes to Pulse-II ("if he has 15 paid leaves, he is allowed
+// to take complete 15 ... if he goes to 17 leaves ... 2 absent").
+test('the PL balance of Leave Allocation goes to Pulse-II by employee number',async()=>{
+ const rows=[{employee_code:'CMLL5449',number:'5449',allocated:'15',leave_type:'PL Paid Leave',period:'LEAVE YEAR 2026'},
+  {employee_code:'CMPL77',number:'',allocated:'10',leave_type:'EL Earned Leave (EL)',period:'LEAVE YEAR 2026'},
+  {employee_code:'CMLL9',number:'9',allocated:'x',leave_type:'PL Paid Leave',period:'LEAVE YEAR 2026'}];
+ assert.deepEqual(plBalanceLines(rows),{list:[{employeeCode:'CMLL5449',number:'5449',allocated:15,type:'PL Paid Leave',period:'LEAVE YEAR 2026'}],leftOut:2});
+ const queries=[];
+ const pool={query:async(sql,params)=>{queries.push([sql,params]);return {rows:sql.includes("a.kind='leaveAllocations'")?[rows[0]]:[]};}};
+ const answer=await createMisLeaveOd(pool,{syncKey:KEY}).misLeaveOd(KEY,{from:'2026-12-01',to:'2026-12-31'});
+ assert.deepEqual(answer.plBalances,[{employeeCode:'CMLL5449',number:'5449',allocated:15,type:'PL Paid Leave',period:'LEAVE YEAR 2026'}]);
+ assert.equal(answer.leftOut.plBalances,0);
+ const [sql,params]=queries.find(([q])=>q.includes("a.kind='leaveAllocations'"));
+ assert.ok(/^\s*SELECT /.test(sql),'reads only');
+ assert.ok(sql.includes("a.status='ACTIVE' AND coalesce(a.data->>'__importDraft','')<>'true'"),'an upload draft is not a balance');
+ assert.ok(sql.includes("p.data->>'fromDate'<=$1 AND p.data->>'toDate'>=$1"),'the leave period that holds the first date asked');
+ assert.deepEqual(params,['2026-12-01',['PL','EL']]);
+ assert.deepEqual([...PL_BALANCE_TYPES],['PL','EL']);
 });

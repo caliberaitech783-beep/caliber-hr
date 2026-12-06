@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {clock,hm,pairPunches,rateDays,rateMinutes,totals,exemptDay,EXCEPTION_NOTE,FIRST_LAST_FROM,FIRST_LAST_NOTE,singlePunchDay,SINGLE_PUNCH_NOTE} from './dat-rules.mjs';
+import {clock,hm,pairPunches,rateDays,rateMinutes,totals,exemptDay,EXCEPTION_NOTE,FIRST_LAST_FROM,FIRST_LAST_NOTE,singlePunchDay,SINGLE_PUNCH_NOTE,IN_ONLY_NOTE} from './dat-rules.mjs';
 
 // Test cases of "Attendance from DAT: Final Rules" (28 Nov 2026), WH = 9 unless written otherwise.
 // Rule 11 (owner, 5 Dec 2026) changes dates from 1 Nov 2026: a test of the rules before it uses October dates (oct).
@@ -180,7 +180,7 @@ test('hard rule, owner 5 Dec 2026: a single punch on a date of November 2026 is 
   for (const date of ['2026-10-31', '2026-12-01']) assert.equal(one([p(`${date} 08:00`, IN)], {date}).status, 'MP');
   // The same press recorded again within 5 minutes is one punch; punches further apart are not a single punch.
   assert.equal(one([p('2026-11-05 07:24:10', IN), p('2026-11-05 07:24:40', IN)], {date: '2026-11-05'}).status, 'P');
-  assert.equal(one([p('2026-11-05 08:00', IN), p('2026-11-05 08:40', IN)], {date: '2026-11-05'}).status, 'MP');
+  assert.equal(one([p('2026-11-05 08:00', IN), p('2026-11-05 08:40', OUT)], {date: '2026-11-05'}).status, 'MP', 'an In and an Out 40 minutes apart: neither one press nor a duty');
   // A punch with a key that is neither In nor Out is still one punch.
   assert.equal(one([p('2026-11-05 08:00', '9')], {date: '2026-11-05'}).status, 'P');
   // The Out that closes the night duty of the day before is not a punch of its own date: that date stays A.
@@ -421,4 +421,32 @@ test('Rule 5d night shift: 07:00 PM In → next day 07:05 AM In is a duty of the
   assert.equal(second.status, 'A', 'the second punch is used: nothing alone on 2 Nov');
   const out = day([p('2026-11-01 19:10', OUT), p('2026-11-02 07:00', OUT)], {dates, wh: 12})[0];
   assert.deepEqual([out.status, hm(out.minutes)], ['P', '11:50']);
+});
+
+test('hard rule, owner 5 Dec 2026 (Ram, 14 Nov): two In punches never get less than one; each November date is judged by its own punches', () => {
+  // Only In punches with no duty, more than 5 minutes and less than 1:00 apart: P, not MP.
+  const close = one([p('2026-11-05 08:00', IN), p('2026-11-05 08:40', IN)], {date: '2026-11-05'});
+  assert.deepEqual([close.status, close.tone, close.marked, close.singlePunch, close.inOnly], ['P', 'green', true, true, true]);
+  assert.equal(close.calc.at(-1), IN_ONLY_NOTE);
+  assert.equal(close.punches.length, 2, 'both punches stay on the day');
+  // Outside November 2026 the same punches stay MP.
+  for (const date of ['2026-10-05', '2026-12-05']) assert.equal(one([p(`${date} 08:00`, IN), p(`${date} 08:40`, IN)], {date}).status, 'MP');
+  // Ram: In 05:48:20 and In 18:38:25 on the 14th alone → 12:50, P.
+  const ram = [p('2026-11-14 05:48:20', IN), p('2026-11-14 18:38:25', IN)];
+  const alone = one(ram, {date: '2026-11-14', wh: 12});
+  assert.deepEqual([alone.status, hm(alone.minutes)], ['P', '12:50']);
+  // With the In of the evening before (first → last 23:58): no long duty of the 13th uses up the 14th any more.
+  const dates = ['2026-11-13', '2026-11-14'];
+  const chain = day([p('2026-11-13 18:40:00', IN), ...ram], {dates, wh: 12});
+  assert.deepEqual(chain.map(x => [x.status, hm(x.minutes)]), [['P', '0:00'], ['P', '12:50']]);
+  assert.equal(chain[0].singlePunch, true);
+  // In December the same chain is still one long duty of the first date and the second date is A.
+  const dec = day([p('2026-12-13 18:40:00', IN), p('2026-12-14 05:48:20', IN), p('2026-12-14 18:38:25', IN)], {dates: ['2026-12-13', '2026-12-14'], wh: 12});
+  assert.deepEqual(dec.map(x => [x.status, x.tone]), [['P', 'violet'], ['A', '']]);
+  // A night duty of 16:00 or less with the In key at both ends stays one duty of its first date (tested above too).
+  const night = day([p('2026-11-13 19:00', IN), p('2026-11-14 07:05', IN)], {dates, wh: 12});
+  assert.deepEqual(night.map(x => x.status), ['P', 'A']);
+  // A proper In → Out night duty still keeps its closing Out: the next date stays A.
+  const proper = day([p('2026-11-13 20:00', IN), p('2026-11-14 08:00', OUT)], {dates, wh: 12});
+  assert.deepEqual(proper.map(x => x.status), ['P', 'A']);
 });

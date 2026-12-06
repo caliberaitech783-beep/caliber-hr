@@ -357,6 +357,25 @@ test('Refresh locked days turns a locked A into the approved OD, and nothing els
   await assert.rejects(api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', body), /No locked day/);
 });
 
+test('a public holiday inside approved paid leave is PL in Rectification, and Refresh turns a locked PH of it into PL (owner, 5 Dec 2026)', async () => {
+  // Rectification: the HR calendar gives PL for the holiday inside the leave (attendance-register.mjs), so the final is PL.
+  const noPunch = {...register, people: [{...register.people[0], days: [day(D[0], 'A'), day(D[1], 'A')]}]};
+  const [p] = buildRectification({register: noPunch, manual: [], edits: [], locked: new Set(), calendar: new Map([['1207', new Map([[D[0], 'PL'], [D[1], 'H']])]])});
+  assert.deepEqual(p.days.map(d => d.final), ['PL', 'PH'], 'a holiday outside the leave stays PH');
+  // A day locked as PH before the rule: Refresh makes it PL; a PH outside the leave stays.
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [{day: D[0], person_key: '1207', status: 'PH', remark: 'Diwali'}, {day: D[1], person_key: '1207', status: 'PH', remark: 'Diwali'}];
+  const api = rect(db, sent, {datRegister: async () => noPunch,
+    loadHrCalendar: async () => ({rows: [{code: 'CMPL1207', days: [{date: D[0], calendar: 'PL'}, {date: D[1], calendar: 'H'}]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.equal(out.updated, 1);
+  assert.deepEqual(out.employees, [{code: 'CMPL1207', name: 'Santosh', days: [{date: D[0], from: 'PH', to: 'PL'}]}]);
+  assert.deepEqual(db.s.final.map(f => [f.key, f.day, f.status]), [['1207', D[0], 'PL']]);
+  assert.equal(db.s.final[0].remark, 'Diwali · Public holiday inside paid leave counted as PL (was PH)');
+  assert.equal(sent.audit.at(-1).action, 'REFRESH_LOCKED_ATTENDANCE');
+});
+
 test('Refresh locked days turns every OUT-only A into P, but not an unmatched IN (all-site rule)', async () => {
   const db = fakeDb(), sent = {messages: [], audit: []};
   db.s.locks = [D[0], D[1]];
@@ -535,4 +554,14 @@ test('Refresh leaves a P* correction and a single In (MP) as they were locked; t
   // A single unmatched OUT with a manual A is still A (owner, 4 Dec 2026).
   const [lone] = buildRectification({register: {...register, people: [{...register.people[0], days: [{...outOnlyDay(D[0]), duties: []}]}]}, manual: [mark('CMLL1207', D[0], 'A')], edits: [], locked: new Set()});
   assert.deepEqual([lone.days[0].final, lone.days[0].manualAWins], ['A', true]);
+});
+
+test('only In punches of November 2026 (owner, 5 Dec 2026): P with its own remark, never an OTP case, manual A does not win', () => {
+  const inOnly = date => ({...day(date, 'P'), singlePunch: true, inOnly: true, punches: [{time: '08:00 AM', kind: 'In'}, {time: '08:40 AM', kind: 'In'}],
+    calc: ['Only In punches on the day count as present (hard rule for 1–30 Nov 2026) → P']});
+  const reg = {dates: D, machines: [{days: D}], people: [{...register.people[0], days: [inOnly(D[0]), singleDay(D[1])]}]};
+  const [p] = buildRectification({register: reg, manual: [mark('CMLL1207', D[0], 'A'), mark('CMLL1207', D[1], 'A')], edits: [], locked: new Set()});
+  assert.deepEqual(p.days.map(d => [d.final, d.kind, d.editable, d.inOnly]), [['P', 'ok', false, true], ['P', 'ok', false, false]]);
+  assert.equal(p.days[0].remark, 'Only In punches counted present (hard rule for 1–30 Nov 2026)');
+  assert.equal(p.days[1].remark, 'Single punch counted present (hard rule for 1–30 Nov 2026)');
 });

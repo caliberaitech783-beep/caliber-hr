@@ -63,6 +63,21 @@ describe('Corporate / HO import headers',()=>{
   expect(resolveCorporateReferences([{}],[{id:'old-company',kind:'companies',code:'OLD',name:'Old company'},{id:'company-1',kind:'companies',code:'CMLL',name:'Caliber Mining and Logistics'}])[0]).toMatchObject({companyId:'company-1'});
   expect(()=>resolveCorporateReferences([{}],[])).toThrow(/Caliber Mining And Logistics Ltd Company master/);
  });
+ it('matches current company labels, legacy names and codes without mixing companies',()=>{
+  const companies=[
+   {id:'caliber',kind:'companies',code:'CMPL',name:'CALIBER MINING AND LOGISTICS LIMITED'},
+   {id:'jv',kind:'companies',code:'CMPLSCRJV',name:'CMPL SCR JOINT VENTURE'},
+   {id:'chadda',kind:'companies',code:'CHADDA',name:'CHADDA TRADING CO.'},
+   {id:'ksr',kind:'companies',code:'KSR',name:'KSR FREIGHT CARRIERS'},
+  ];
+  for(const selected of ['Caliber Mining And Logistics Ltd','CALIBER MINING AND LOGISTICS LIMITED','Caliber Mining & Logistics','CMLL','CMPL'])expect(resolveCorporateReferences([{}],companies,selected)[0].companyId).toBe('caliber');
+  for(const selected of ['Caliber Mining And Logistics Ltd SCR JV','CMPL SCR JOINT VENTURE','CMPL-SCR-JV'])expect(resolveCorporateReferences([{}],companies,selected)[0].companyId).toBe('jv');
+  expect(resolveCorporateReferences([{}],companies,'CHADDA TRADING COMPANY')[0].companyId).toBe('chadda');
+  expect(resolveCorporateReferences([{}],companies,' ksr freight carriers ')[0].companyId).toBe('ksr');
+  expect(resolveCorporateReferences([{}],companies)[0].companyId).toBe('caliber');
+  expect(()=>resolveCorporateReferences([{}],companies,'Unknown company')).toThrow(/active Company master/);
+  expect(()=>resolveCorporateReferences([{}],[...companies,{...companies[0],id:'duplicate'}],'CMLL')).toThrow(/active Company master/);
+ });
  it('normalizes spreadsheet employment categories for the API',()=>{
   expect(normalizeEmploymentCategory('PERMANENT')).toBe('Permanent');
   expect(normalizeEmploymentCategory('TEMPORARY')).toBe('Contract');

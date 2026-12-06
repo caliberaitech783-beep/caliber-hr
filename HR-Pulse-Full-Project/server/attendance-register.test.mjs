@@ -49,6 +49,28 @@ test('third and sixth late / early in a month cut half duties; the next month st
   assert.deepEqual([twoMonths.rows[0].months['2026-10'].halfDutyCuts, twoMonths.rows[0].months['2026-11'].halfDutyCuts], [0, 0]);
 });
 
+test('hard rule (owner, 5 Dec 2026): a public holiday inside approved paid leave is PL, never PH', () => {
+  // PL 1–10 Nov with the site's PH on the 8th: all 10 days PL, the 8th included (calendar and status).
+  const leave = {employeeId: 'e1', from: '2026-11-01', to: '2026-11-10'}, holidays = [{date: '2026-11-08', siteId: 'NGP', name: 'Diwali'}];
+  const spell = buildRegister({from: '2026-11-01', to: '2026-11-10', today: '2026-11-20', employees: [{...staff, siteType: 'Site'}], leaves: [leave], holidays});
+  assert.deepEqual(spell.rows[0].days.map(d => d.status), Array(10).fill('PL'));
+  const eighth = spell.rows[0].days.find(d => d.date === '2026-11-08');
+  assert.deepEqual([eighth.status, eighth.calendar, eighth.note], ['PL', 'PL', 'Diwali inside paid leave: counted as PL']);
+  // The holiday on the first or last day of the leave is inside it too.
+  const day = (extra = {}) => only(register({holidays: [{date: '2026-11-02', siteId: 'NGP', name: 'Diwali'}], ...extra}));
+  assert.deepEqual([['2026-11-01', '2026-11-02'], ['2026-11-02', '2026-11-04']].map(([from, to]) => day({leaves: [{employeeId: 'e1', from, to}]}).status), ['PL', 'PL']);
+  // Only approved paid leave: waiting for approval, an unpaid type or a comp off leaves the holiday H.
+  for (const other of [{approved: false}, {unpaid: true}, {compOff: true}]) {
+    const d = day({leaves: [{employeeId: 'e1', from: '2026-11-01', to: '2026-11-03', ...other}]});
+    assert.deepEqual([d.status, d.calendar], ['H', 'H'], JSON.stringify(other));
+  }
+  // Worked on the holiday inside the leave: the day worked stays P.
+  const worked = day({leaves: [leave], punches: punches('2026-11-02', '08:00', '17:00')});
+  assert.deepEqual([worked.status, worked.calendar], ['P', 'PL']);
+  // A miss punch on it is the leave day (PL), as on any other day of the leave.
+  assert.equal(day({leaves: [leave], punches: punches('2026-11-02', '08:00')}).status, 'PL');
+});
+
 test('miss punch, absent, holiday, leave, OD and weekly off', () => {
   assert.equal(only(register({punches: punches('2026-11-02', '08:00')})).status, 'MP');
   assert.equal(only(register({punches: punches('2026-11-02', '08:00', '08:03')})).status, 'MP');

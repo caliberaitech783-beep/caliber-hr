@@ -241,13 +241,19 @@ export function buildRegister({from, to, today, policy = DEFAULT_POLICY, employe
       let status = result.status, note = '';
       // Weekly off (owner, 2 Dec 2026): the person's own day in Employee Master, else Sunday at an office.
       const weeklyOff = offDay != null && new Date(number * DAY_MS).getUTCDay() === offDay;
+      // Hard rule (owner, 5 Dec 2026): a public holiday inside an approved paid leave (PL) is a PL day, never a PH ("it
+      // should not be in PH in any case ... all 10 days should be calculated in PL of user"). PL 1–10 with the PH on the 8th
+      // is 10 PL days. A holiday inside leave waiting for approval, an unpaid type or a comp off stays H.
+      const holidayInLeave = !!holiday && leaveCode === 'PL';
+      const asHoliday = !!holiday && !holidayInLeave;
       // The HR calendar for the day (whatever the punches say): the roster's trip card line shows it too.
-      const calendar = holiday ? 'H' : onLeave ? leaveCode : compCode ? compCode : onDuty ? dutyCode : weeklyOff ? 'WO' : '';
+      const calendar = asHoliday ? 'H' : onLeave ? leaveCode : compCode ? compCode : onDuty ? dutyCode : weeklyOff ? 'WO' : '';
       const left = ruled && !!employee.leavingDate && date > employee.leavingDate;
       if (!times.length) {
-        status = holiday ? 'H' : onLeave ? leaveCode : compCode ? compCode : onDuty ? dutyCode : weeklyOff ? 'WO' : exempt ? 'P' :
+        status = asHoliday ? 'H' : onLeave ? leaveCode : compCode ? compCode : onDuty ? dutyCode : weeklyOff ? 'WO' : exempt ? 'P' :
           left ? 'LF' : ruled && offlineDays.has(employee.id + '|' + date) ? 'DO' : 'A';
-        if (holiday) note = holiday.name || 'Holiday';
+        if (holidayInLeave) note = `${holiday.name || 'Holiday'} inside paid leave: counted as PL`;
+        else if (holiday) note = holiday.name || 'Holiday';
         else if (compCode && status === compCode) note = compCode === 'C' ? 'C-off taken: paid as present' : 'Half day C-off: half paid as present';
         else if (status === 'VTC') note = 'VTC training (approved): not counted for pay';
         else if (status === 'P' && listed) note = 'Biometric exception: marked present, no punch needed';
@@ -257,6 +263,7 @@ export function buildRegister({from, to, today, policy = DEFAULT_POLICY, employe
         status = 'P'; note = 'Half day worked + half day C-off';
       } else if (status !== 'P' && (onLeave || onDuty || compCode)) {
         status = onDuty ? dutyCode : onLeave ? leaveCode : compCode;
+        if (holidayInLeave && status === 'PL') note = `${holiday.name || 'Holiday'} inside paid leave: counted as PL`;
       } else if (holiday) note = `Worked on ${holiday.name || 'holiday'}`;
       if (status === 'MP' && number === now && (!ruled || inMinute != null)) {
         status = 'IN';
@@ -572,12 +579,29 @@ async function calendarRegister(db, numbers, from, to, today, options = {}) {
   const people = [], aliasOf = new Map();
   const one = (rows, siteId) => rows.length === 1 ? rows[0] : siteId && rows.filter(row => String(row.site_id || '') === String(siteId)).length === 1
     ? rows.find(row => String(row.site_id || '') === String(siteId)) : null;
+  // Owner, 5 Dec 2026 ("plz put a hard rule", Gauri Pauni OB's November Final Report: CMLL18726's approved leave of
+  // 1-10 Nov was locked as ten A): two Employee Master lines held his number at the same site (the second a junk line with
+  // the designation typed into the name), so nobody was picked and he got no leave, OD or holiday at all. Employee Master
+  // lines of one number, at one site, under one name (the first line of the name, whatever its case and spacing) are one
+  // person entered twice: when every line of the number at the site being read (every line, when no site is given) is
+  // such a copy, the fullest of them is the person (weekly off, then designation, then the older line). Lines at
+  // different sites, or under different names, stay undecided as before; so do two live joined employees of one number.
+  const nameKey = row => String(row.name || '').split(/[\r\n]/)[0].toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  const sameLine = (rows, siteId) => {
+    const at = siteId ? rows.filter(row => String(row.site_id || '') === String(siteId)) : rows;
+    if (at.length < 2 || !String(at[0].site_id || '') || !nameKey(at[0])) return null;
+    if (at.some(row => String(row.site_id || '') !== String(at[0].site_id) || nameKey(row) !== nameKey(at[0]))) return null;
+    const full = row => Number(Boolean(String(row.weekly_off || '').trim())) * 2 + Number(Boolean(String(row.designation || '').trim()));
+    return [...at].sort((a, b) => full(b) - full(a) || String(a.id).localeCompare(String(b.id), 'en', {numeric: true}))[0];
+  };
   for (const number of numbers) {
     const joined = found.filter(row => row.number === number && row.source === 'joined' && LIVE_EMPLOYEE.has(String(row.status || 'ACTIVE').toUpperCase()));
     const lines = found.filter(row => row.number === number && row.source === 'register');
-    const person = joined.length ? one(joined, options.siteId) : one(lines, options.siteId);
+    const single = joined.length ? one(joined, options.siteId) : one(lines, options.siteId);
+    const person = single || (joined.length ? null : sameLine(lines, options.siteId)), duplicate = Boolean(person) && !single;
     options.trace?.decisions.push({number, joinedLive: joined.length, registerLines: lines.length, picked: person ? `${person.source} ${person.id}` : '',
-      reason: person ? (joined.length ? 'live joined employee' : 'Employee Master line') + ((joined.length || lines.length) > 1 ? ', at the site being read' : '')
+      reason: person ? (joined.length ? 'live joined employee' : 'Employee Master line') + (duplicate ? ', the fullest of the Employee Master lines that hold this number at one site under one name'
+        : (joined.length || lines.length) > 1 ? ', at the site being read' : '')
         : joined.length > 1 ? `${joined.length} live joined employees share this number, none (or more than one) at the site being read`
         : lines.length > 1 ? `${lines.length} Employee Master lines share this number, none (or more than one) at the site being read`
         : 'no live joined employee and no Employee Master line with this number'});

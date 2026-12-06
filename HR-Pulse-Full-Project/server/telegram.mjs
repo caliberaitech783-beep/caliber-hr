@@ -10,7 +10,7 @@ import {additionRoster,connectInviteMessage} from './addition-roster.mjs';
 import {withTrialRouting} from './trial-routing.mjs';
 import {trialAccess,requireTrialRole,canReadTrial,trialSite,assignedTrialSites} from './trial-access.mjs';
 import {trialStatusRoster,trialStatusInvite,TRIAL_STATUS_CONNECTED,TRIAL_STATUS_WELCOME} from './trial-status-bot.mjs';
-import {employeeTrackRoster,employeeTrackInvite,EMPLOYEE_TRACK_CONNECTED,EMPLOYEE_TRACK_ALREADY,EMPLOYEE_TRACK_WELCOME} from './employee-track.mjs';
+import {employeeTrackRoster,employeeTrackInvite,EMPLOYEE_TRACK_CONNECTED,EMPLOYEE_TRACK_ALREADY,EMPLOYEE_TRACK_WELCOME,otpReplacedNote} from './employee-track.mjs';
 import {leaveSteps,leaveRequestRoster,leaveRequestInvite,leaveOtpNeededMessage,LEAVE_REQUEST_CONNECTED,LEAVE_REQUEST_ALREADY,LEAVE_REQUEST_WELCOME} from './leave-request-bot.mjs';
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -407,9 +407,44 @@ async function openApprovalGroup(db,{role,formNos,names=[],target,batchId,actor}
  return trialGroupMarkup(code,formNos,cleanNames);}
 async function editTelegramMarkup(bot,chatId,messageId,markup){const token=botToken(bot);if(!token||!chatId||!messageId)return;
  try{await fetch(`https://api.telegram.org/bot${token}/editMessageReplyMarkup`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message_id:messageId,reply_markup:markup||{inline_keyboard:[]}}),signal:AbortSignal.timeout(8000)});}catch{/* best effort */}}
+/* Owner, 5 Dec 2026: "after the OTP is accepted the Approve / Reject buttons stay". A delivered message is remembered
+   (sent_chat, sent_message, sent_bot), so the messages of a decided step can be closed: the buttons that act are removed
+   (a link button such as Open Caliber HR stays), the OTP line is taken out and the result is written under the details.
+   A message not delivered yet is not sent any more. Each message is closed once (closed_at). Messages sent before this
+   was built have no message id: their buttons stay until tapped, and a tap answers "already decided". */
+export function closedOtpText(message,note){
+ /* the OTP line and the line under it (what to do with the OTP) go; lines after them (the trial message's Site) stay */
+ const lines=String(message||'').split('\n'),at=lines.findIndex(line=>/^OTP: /.test(line)),kept=at<0?lines:[...lines.slice(0,at),...lines.slice(at+2)];
+ while(kept.length&&!kept.at(-1).trim())kept.pop();
+ return [...kept,'',note].join('\n');
+}
+/* Owner, 5 Dec 2026 ("fix the same in the trial form's Directors' OTP too"): the result line of a decided trial step. */
+export function trialClosedNote({approved=[],declined=[],by,at,final=false}){
+ const who=String(by||'').trim()||'—',when=fmtDateTime(at)||'—',list=names=>names.map(name=>String(name||'').trim()||'-').join(', ');
+ return [approved.length?`✅ Approved by ${who} on ${when} – ${list(approved)}.${final?' Cleared to join.':''}`:'',
+  declined.length?`❌ Rejected by ${who} on ${when} – ${list(declined)}.`:'','Nothing more to do here.'].filter(Boolean).join('\n');
+}
+async function editTelegramText(bot,chatId,messageId,text,markup){const token=botToken(bot);if(!token||!chatId||!messageId)return;
+ /* a message that was sent in parts (a very long batch) cannot be rewritten as one: only its last part loses the buttons */
+ if(splitTelegram(text).length>1)return editTelegramMarkup(bot,chatId,messageId,markup);
+ try{await fetch(`https://api.telegram.org/bot${token}/editMessageText`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message_id:messageId,text,reply_markup:markup||{inline_keyboard:[]}}),signal:AbortSignal.timeout(8000)});}catch{/* best effort: a tap on the old button is still refused */}}
+/* like: the event keys to close (SQL LIKE); except: one key to leave open (the new OTP of a Resend); note: the result line.
+   Never call this inside a transaction: it calls Telegram. */
+export async function closeTelegramMessages(pool,{like='%',except='',markupLike='',note},edit=editTelegramText){
+ /* markupLike: only messages whose buttons hold this text (a trial approval's code, "%ta:TA-…:%"), whatever their key */
+ const rows=(await pool.query(`UPDATE hr_telegram_outbox SET closed_at=now(),state=CASE WHEN state='PENDING' THEN 'CANCELLED' ELSE state END,last_error=CASE WHEN state='PENDING' THEN NULL ELSE last_error END WHERE ${markupLike?'markup IS NOT NULL AND markup::text LIKE $3 AND ':''}event_key LIKE $1 AND event_key<>$2 AND closed_at IS NULL RETURNING actor,message,markup,sent_chat,sent_message,sent_bot`,markupLike?[like,except,markupLike]:[like,except])).rows;
+ let edited=0;
+ for(const row of rows){
+  if(!row.sent_chat||!row.sent_message)continue;
+  const links=(row.markup?.inline_keyboard||[]).map(line=>line.filter(button=>button?.url)).filter(line=>line.length);
+  const markup=row.markup?{inline_keyboard:links}:row.sent_bot==='mt'?mtMenu():row.sent_bot==='leave'?{inline_keyboard:[[{text:'Open HRMS',url:'https://hrpulse.cmll.in/#Employee%20Master'}]]}:{inline_keyboard:[]};
+  await edit(row.sent_bot,row.sent_chat,row.sent_message,closedOtpText(row.message,note),markup);edited++;
+ }
+ return {closed:rows.length,edited};
+}
 const historyEntry=(role,approved,by,at,note)=>({role,action:approved?'Approved':'Rejected',by,at,note});
 /* Advance one stage for a set of forms: save, notify the next stage (with Approve/Decline buttons + Trial_Form.pdf), or broadcast the final joining approval. */
-async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xlsx,actor,profile,authorizeAs}){
+async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xlsx,actor,profile,authorizeAs,closing}){
  const authorizationProfile=profile||{actor,permissions:{}};
  const stage=!decision.approved?'reject':reviewer==='pm'?'ohr':reviewer==='ohr'?'rhr':reviewer==='rhr'?'director':'final';
  const stageStatus=!decision.approved?`Rejected by ${ROLE_TITLE[reviewer]}`:stage==='final'?'Cleared to join':NEXT_STATUS[reviewer];
@@ -432,7 +467,11 @@ async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xl
   await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TRIAL_APPROVAL','trialForms',$2,$3)",[actor,id,{formNo:r.formNo,reviewer,approved:decision.approved,via:decision.via||'web'}]);
   Object.assign(r,{site:data.site,company:data.company,department:data.department,trialBy:data.trialBy,attachments:data.attachments,status:stageStatus,fields:data.fields,history:data.history,docs:data.docs});}
  /* the reviewer's own pending group is closed whichever way the decision came in */
- await db.query("UPDATE hr_records SET status='CLOSED',updated_at=now() WHERE kind='trialApprovals' AND status='PENDING' AND data->>'role'=$1 AND data->'formNos' ?| $2::text[]",[reviewer,rows.map(r=>r.formNo)]);
+ /* Owner, 5 Dec 2026: the group remembers who decided (a later tap is answered with it), and its codes are handed back in
+    `closing`, so that after the commit every Telegram message carrying its buttons is closed with the result. */
+ const names=rows.map(r=>r.fields?.['Name of candidate']||r.formNo);
+ const closedGroups=(await db.query("UPDATE hr_records SET status='CLOSED',data=data||$3::jsonb,updated_at=now() WHERE kind='trialApprovals' AND status='PENDING' AND data->>'role'=$1 AND data->'formNos' ?| $2::text[] RETURNING code",[reviewer,rows.map(r=>r.formNo),JSON.stringify({decision:decision.approved?'approved':'declined',decidedBy:decision.by,decidedAt:decision.at})])).rows||[];
+ if(closing&&closedGroups.length)closing.push({codes:closedGroups.map(g=>g.code).filter(Boolean),note:trialClosedNote({[decision.approved?'approved':'declined']:names,by:decision.by,at:decision.at,final:stage==='final'})});
  if(!recipients.length)return {stage,messages,recipients};
  const markup=stage==='reject'||stage==='final'?null:await openApprovalGroup(db,{role:stage,formNos:rows.map(r=>r.formNo),names:rows.map(r=>r.fields?.['Name of candidate']),target,batchId,actor});
  /* Only the form PDF travels with the message – photos / uploaded images are not sent as separate files. */
@@ -451,7 +490,10 @@ async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xl
 Waiting for the Directors' final approval. If no Director can approve in HRMS or on Telegram (out of station), open HRMS › Trial Status › Approvals and press "Request OTP from Directors".`,trialBot());}
  return {stage,messages,recipients};}
 /* salaryHoldTap(actor,data,name) → {text,done}: a Director's ✅ Release / ⏸ Keep tap under a held salary (salary-hold.mjs). */
-export function createTelegram(pool,{salaryHoldTap=null}={}){
+export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTelegramMessages}={}){
+ /* Closing sent Telegram messages happens after the commit and is never waited for (it calls Telegram). */
+ const closeLater=input=>{void Promise.resolve().then(()=>closeMessages(pool,input)).catch(error=>console.error('Closing Telegram messages failed',error instanceof Error?error.message:error));};
+ const closeTrialGroups=closing=>{for(const item of closing||[])for(const code of item.codes||[])closeLater({markupLike:`%ta:${code}:%`,note:item.note});};
  const admin=p=>{if(!grantedMenus(p).has('Master Configuration')||assignedSites(p)!==null)fail('Unrestricted Master Configuration access required',403);};
  const tx=async fn=>{const db=await pool.connect();try{await db.query('BEGIN');const result=await fn(db);await db.query('COMMIT');return result;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}};
  return {
@@ -914,6 +956,7 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
    const code='TO-'+hash(reviewer+':'+formNos.join(',')).slice(0,12).toUpperCase(),name=String(profile.name||profile.actor);
    if(route==='trial-otp'){
     const otp=String(randomInt(100000,1000000)),expires=new Date(Date.now()+TRIAL_OTP_MINUTES*60000).toISOString();
+    let resends=0;
     const recipients=await tx(async db=>{
      const forms=(await db.query("SELECT code,data FROM hr_records WHERE kind='trialForms' AND code = ANY($1) FOR UPDATE",[formNos])).rows;
      if(forms.length!==formNos.length)fail('A trial form was not found',404);
@@ -930,12 +973,15 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
      const open=(await db.query("SELECT code,data FROM hr_records WHERE kind='trialApprovals' AND status='PENDING' AND data->>'role'=$1 AND data->'formNos' @> $2::jsonb AND $2::jsonb @> data->'formNos'",[reviewer,JSON.stringify(formNos)])).rows[0];
      const names=formNos.map(no=>forms.find(f=>f.code===no)?.data?.fields?.['Name of candidate']||'');
      const markup=open?trialGroupMarkup(open.code,open.data?.formNos||formNos,open.data?.names||names):await openApprovalGroup(db,{role:reviewer,formNos,names,target,batchId:forms[0].data?.batchId||'',actor:profile.actor});
+     resends=data.resends;
      await queueTelegram(db,`trial-otp:${code}:${data.resends}`,to,trialOtpMessage({reviewer,forms:forms.map(f=>({...f.data,formNo:f.code})),otp,requestedBy:name,site:target.site}),trialBot(),markup);
      await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TRIAL_OTP_REQUEST','trialForms',NULL,$2)",[profile.actor,{reviewer,formNos}]);
      return to;});
+    /* Resend: the older OTP messages of these forms are closed, so an old OTP is not read out; the newest stays open */
+    if(resends)closeLater({like:`trial-otp:${code}:%`,except:`trial-otp:${code}:${resends}`,note:otpReplacedNote(fmtDateTime(new Date().toISOString()))});
     return {status:'PENDING',expires,sentTo:recipients,telegram:{...(await recipientIssues(pool,recipients)),message:''}};
    }
-   const otp=String(input.otp||'').replace(/\D/g,'');
+   const otp=String(input.otp||'').replace(/\D/g,''),closing=[];
    const out=await tx(async db=>{
     const row=(await db.query("SELECT data FROM hr_records WHERE kind='trialOtps' AND code=$1 FOR UPDATE",[code])).rows[0];
     if(!row)fail('Request the OTP first.',404);
@@ -950,10 +996,13 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
     const stored=(await db.query("SELECT code,data FROM hr_records WHERE kind='trialForms' AND code = ANY($1)",[d.formNos])).rows;
     const rows=stored.map(r=>({formNo:r.code,fields:r.data.fields||{},attachments:r.data.attachments||[],history:[],docs:r.data.docs||{},site:r.data.site,company:r.data.company,department:r.data.department,batchId:r.data.batchId||'',trialBy:r.data.trialBy||''}));
     const by=`${ROLE_TITLE[reviewer]} (OTP entered by ${name})`;
-    const stage=await applyTrialStage(pool,db,{rows,reviewer,decision:{approved:true,note:'Approved by OTP',at,by,via:'otp'},target,batchId:rows[0]?.batchId||'',xlsx:'',actor:'otp:'+profile.actor,profile,authorizeAs:'ohr'});
+    const stage=await applyTrialStage(pool,db,{rows,reviewer,decision:{approved:true,note:'Approved by OTP',at,by,via:'otp'},target,batchId:rows[0]?.batchId||'',xlsx:'',actor:'otp:'+profile.actor,profile,authorizeAs:'ohr',closing});
     await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TRIAL_OTP_APPROVED','trialForms',NULL,$2)",[profile.actor,{reviewer,formNos:d.formNos}]);
     return {stage,at,by,rows};});
    if(out.wrong!==undefined)fail(`Wrong OTP (${out.wrong} attempt${out.wrong===1?'':'s'} left).`,400);
+   /* accepted: every Director's message of these forms (the approval and each OTP) loses its buttons and says the result */
+   closeTrialGroups(closing);
+   closeLater({like:`trial-otp:${code}:%`,note:trialClosedNote({approved:out.rows.map(r=>r.fields?.['Name of candidate']||r.formNo),by:out.by,at:out.at,final:out.stage.stage==='final'})});
    return {approved:true,at:out.at,by:out.by,stage:out.stage.stage,rows:out.rows.map(r=>({formNo:r.formNo,history:r.history})),telegram:{...(await recipientIssues(pool,out.stage.recipients)),message:out.stage.messages.join('\n\n———\n\n')}};
   }
   /* ---- Approval stages: PM → Office HR → Regional HR → Directors; final → joining approved to all ---- */
@@ -966,7 +1015,9 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
    const rows=(Array.isArray(input.rows)?input.rows:[]).slice(0,100).map(r=>{const formNo=String(r.formNo||'').slice(0,40);if(!formNo)fail('Form number is required');return {formNo,fields:cleanFields(r.fields),attachments:cleanAttachments(r.attachments),history:(Array.isArray(r.history)?r.history:[]).slice(0,40).map(h=>({role:String(h.role||'').slice(0,20),action:String(h.action||'').slice(0,80),by:String(h.by||'').slice(0,80),at:String(h.at||'').slice(0,40),note:String(h.note||'').slice(0,300)})),docs:Object.fromEntries(Object.entries(r.docs&&typeof r.docs==='object'?r.docs:{}).slice(0,10).map(([k,v])=>[String(k).slice(0,20),String(v??'').slice(0,10)])),site:target.site,company:target.company,department:String(input.department||'').slice(0,80),batchId,trialBy:String(r.trialBy||'').slice(0,80)};});
    if(!rows.length)fail('No forms to notify');
    const xlsx=input.xlsx?String(input.xlsx).replace(/^data:[^,]*,/,'').slice(0,8*1024*1024):'';
-   const out=await tx(db=>applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xlsx,actor:profile.actor,profile}));
+   const closing=[];
+   const out=await tx(db=>applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xlsx,actor:profile.actor,profile,closing}));
+   closeTrialGroups(closing);
    return {saved:true,stage:out.stage,telegram:{...(await recipientIssues(pool,out.recipients)),message:out.messages.join('\n\n———\n\n')}};
   }
   if(route==='trial-review-queue'&&method==='POST'){
@@ -1162,6 +1213,7 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
   const connectedColumn=mainBotConnectionColumn();
   let callback=null;
   let menu=null,reply=null,edit=null,salaryTap=null;
+  const trialClosing=[];   /* trial approvals decided by this tap: their Telegram messages are closed after the commit */
   await tx(async db=>{
    const updates=mt?'hr_telegram_mt_updates':bot==='trial-status'?'hr_telegram_trial_status_updates':bot==='leave-request'?'hr_telegram_leave_request_updates':bot==='employee-track'?'hr_telegram_employee_track_updates':'hr_telegram_updates';
    if(!(await db.query(`INSERT INTO ${updates}(id) VALUES($1) ON CONFLICT DO NOTHING RETURNING id`,[update.update_id])).rowCount)return;
@@ -1215,8 +1267,11 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
     const yesOf=r=>p.kind==='all'?p.approved:mine[r.code]!=='d';
     const toRow=(r,approved)=>({formNo:r.code,fields:r.data.fields||{},attachments:r.data.attachments||[],history:[...(r.data.history||[]),historyEntry(role,approved,name,at,approved?'Approved via Telegram':'Declined via Telegram')],docs:r.data.docs||{},site:r.data.site,company:r.data.company,department:r.data.department,batchId:r.data.batchId||'',trialBy:r.data.trialBy||''});
     const yes=stored.filter(yesOf).map(r=>toRow(r,true)),no=stored.filter(r=>!yesOf(r)).map(r=>toRow(r,false));
-    if(no.length)await applyTrialStage(pool,db,{rows:no,reviewer:role,decision:{approved:false,note:'Declined via Telegram',at,by:name,via:'telegram'},target,batchId:g.batchId||'',xlsx:'',actor});
-    if(yes.length)await applyTrialStage(pool,db,{rows:yes,reviewer:role,decision:{approved:true,note:'',at,by:name,via:'telegram'},target,batchId:g.batchId||'',xlsx:'',actor});
+    if(no.length)await applyTrialStage(pool,db,{rows:no,reviewer:role,decision:{approved:false,note:'Declined via Telegram',at,by:name,via:'telegram'},target,batchId:g.batchId||'',xlsx:'',actor,closing:trialClosing});
+    if(yes.length)await applyTrialStage(pool,db,{rows:yes,reviewer:role,decision:{approved:true,note:'',at,by:name,via:'telegram'},target,batchId:g.batchId||'',xlsx:'',actor,closing:trialClosing});
+    /* one result line for the whole tap: who was approved and who was declined; this approval's own code is always closed */
+    const tapNote=trialClosedNote({approved:yes.map(r=>r.fields['Name of candidate']||r.formNo),declined:no.map(r=>r.fields['Name of candidate']||r.formNo),by:name,at,final:NEXT_ROLE[role]==='done'});
+    const tapCodes=[...new Set([p.code,...trialClosing.flatMap(item=>item.codes)])];trialClosing.length=0;trialClosing.push({codes:tapCodes,note:tapNote});
     const decision=!no.length?'approved':!yes.length?'declined':'partly approved';
     await db.query("UPDATE hr_records SET status='CLOSED',data=$2,updated_at=now() WHERE id=$1",[group.id,{...g,decision,decidedBy:name,decidedAt:at,approvedFormNos:yes.map(r=>r.formNo),declinedFormNos:no.map(r=>r.formNo)}]);
     const list=rs=>rs.map(r=>r.fields['Name of candidate']||r.formNo).join(', ');
@@ -1280,6 +1335,7 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
   }
   if(callback)await answerCallback(callback.bot,callback.id,callback.text);
   if(edit)await editTelegramMarkup(edit.bot,edit.chat,edit.message,edit.markup);
+  closeTrialGroups(trialClosing);
   if(reply){try{await sendTelegram(reply.chat,reply.text,reply.bot||'trial-status');}catch{/* the person can tap Start again */}}
   if(menu){
    try{await sendTelegram(menu.chat,menu.text,'mt',mtMenu());}
@@ -1292,11 +1348,13 @@ export function createTelegram(pool,{salaryHoldTap=null}={}){
 const telegramError=result=>Object.assign(new Error('Telegram delivery failed'),{code:result.error_code===401?'BAD_TOKEN':result.error_code===403||/chat not found/i.test(result.description||'')?'NOT_STARTED':'FAILED',description:result.description});
 async function sendTelegram(chat,text,bot='leave',markup=null,files=[]){
  const token=botToken(bot);if(!token)throw Object.assign(new Error('Bot not configured'),{code:'NO_BOT'});
+ let messageId=null;   /* Telegram's id of the (last) text message, kept by deliverTelegram so the message can be closed later */
  for(const part of splitTelegram(text)){const response=await fetch(`https://api.telegram.org/bot${token}/sendMessage`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chat,text:part,...(markup?{reply_markup:markup}:bot==='leave'?{reply_markup:{inline_keyboard:[[{text:'Open HRMS',url:'https://hrpulse.cmll.in/#Employee%20Master'}]]}}:{})}),signal:AbortSignal.timeout(10000)});
-  const result=await response.json();if(!result.ok)throw telegramError(result);}
+  const result=await response.json();if(!result.ok)throw telegramError(result);messageId=result.result?.message_id??messageId;}
  for(const f of files){const form=new FormData();form.append('chat_id',String(chat));if(f.caption)form.append('caption',String(f.caption).slice(0,1000));form.append('document',new Blob([f.data],{type:f.mime||'application/octet-stream'}),f.name||'file');
   const response=await fetch(`https://api.telegram.org/bot${token}/sendDocument`,{method:'POST',body:form,signal:AbortSignal.timeout(60000)});
   const result=await response.json();if(!result.ok)throw telegramError(result);}
+ return messageId;
 }
 /* Each 5-second sweep looks at up to DELIVERY_SCAN due messages and sends at most DELIVERY_SENDS of them.
    Messages for people who have not linked a bot are only pushed back 5 minutes (no network call), so a long list of
@@ -1316,7 +1374,7 @@ export async function deliverTelegram(pool,send=sendTelegram){
    if(!job.chat_id||(cmllHrEnabled()&&bot!=='mt'&&!botToken(bot))){await db.query("UPDATE hr_telegram_outbox SET next_attempt=now()+interval '5 minutes',last_error='Recipient has not connected Telegram' WHERE id=$1",[job.id]);continue;}
    if(sends>=DELIVERY_SENDS)continue;   /* stays due: the next sweep sends it */
    sends++;
-   try{const files=job.files?.length?(await db.query('SELECT name,mime,data,caption FROM hr_telegram_files WHERE id = ANY($1) ORDER BY id',[job.files])).rows:[];await send(job.chat_id,job.message,bot,job.markup||(bot==='mt'?mtMenu():null),files);await db.query("UPDATE hr_telegram_outbox SET state='SENT',sent_at=now(),last_error=NULL WHERE id=$1",[job.id]);}
+   try{const files=job.files?.length?(await db.query('SELECT name,mime,data,caption FROM hr_telegram_files WHERE id = ANY($1) ORDER BY id',[job.files])).rows:[];const sentId=await send(job.chat_id,job.message,bot,job.markup||(bot==='mt'?mtMenu():null),files);await db.query("UPDATE hr_telegram_outbox SET state='SENT',sent_at=now(),last_error=NULL,sent_chat=$2,sent_message=$3,sent_bot=$4 WHERE id=$1",[job.id,String(job.chat_id),Number.isSafeInteger(sentId)?sentId:null,bot]);}
    catch(error){const reason=error?.code==='NO_BOT'?`${botLabel(bot)} is not configured on the server`:error?.code==='BAD_TOKEN'?`${botSettings[bot]||botSettings.leave}_BOT_TOKEN is wrong – Telegram rejected it`:error?.code==='NOT_STARTED'?`Recipient must open @${botUsername(bot)||bot+' bot'} and tap Start`:`Delivery failed${error?.description?': '+error.description:'; recipient may have blocked the bot'}`;
     await db.query("UPDATE hr_telegram_outbox SET attempts=attempts+1,state=CASE WHEN attempts>=9 THEN 'FAILED' ELSE 'PENDING' END,next_attempt=now()+interval '5 minutes',last_error=$2 WHERE id=$1",[job.id,reason]);}
   }

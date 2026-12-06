@@ -85,6 +85,8 @@ const HR_MARKS = new Set(Object.values(CALENDAR));
 export const HM_PRESENT_UNTIL = '2026-11-30';
 // What a single-punch day of 1–30 Nov 2026 says in Rectification and the Final Report (owner's hard rule, 5 Dec 2026).
 export const SINGLE_PUNCH_REMARK = 'Single punch counted present (hard rule for 1–30 Nov 2026)';
+/** Owner, 5 Dec 2026: only In punches on a November 2026 date, however many, are Present too (dat-rules.mjs IN_ONLY_NOTE). */
+export const IN_ONLY_REMARK = 'Only In punches counted present (hard rule for 1–30 Nov 2026)';
 // A half day worked on a half day C-off is a full day present.
 export const finalCode = (code, calendar) => calendar === 'HC' && code === 'HD' ? 'P' : ['P', 'P*', 'HD'].includes(code) ? code : CALENDAR[calendar] || code;
 
@@ -191,7 +193,7 @@ export function buildRectification({register, manual, edits, locked, master = ne
     const singlePunch = bio.status === 'P' && Boolean(bio.singlePunch);
     const manualAWins = outOnly && !singlePunch && manualKind(mark) === 'absent';
     if (manualAWins) result = {kind: 'mismatch', remark: 'Only unmatched OUT punch in bio, manual A wins', final: 'A'};
-    if (singlePunch) result = edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'ok', remark: SINGLE_PUNCH_REMARK, final: 'P'};
+    if (singlePunch) result = edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'ok', remark: bio.inOnly ? IN_ONLY_REMARK : SINGLE_PUNCH_REMARK, final: 'P'};
     // Owner, 4 Dec 2026: "till 30 Nov make HM to P". A punched day whose working hours are blank in Employee Master is P
     // up to HM_PRESENT_UNTIL, with no OTP; a manual A still wins (same as the OUT-only rule). Later dates stay HM.
     // A day already corrected to P* through the OTP keeps its P* audit mark.
@@ -201,7 +203,7 @@ export function buildRectification({register, manual, edits, locked, master = ne
     if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
     // firstLast: P by the hard rule of 5 Dec 2026 (first In → last Out of the day, from 1 Nov 2026; dat-rules.mjs Rule 11).
     return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch,
-      firstLast: Boolean(bio.firstLast),
+      firstLast: Boolean(bio.firstLast), inOnly: singlePunch && Boolean(bio.inOnly),
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
@@ -591,7 +593,8 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
     // because Excel-only people were never read from the HR calendar). Only a locked A changes, and only to what the HR
     // calendar now gives for the day (approved leave, OD, VTC, C-off, public holiday, weekly off), or to P when the raw
     // biometric day has only OUT punches and no IN. A locked A, MP or HD that is P by the first In → last Out hard rule
-    // (owner, 5 Dec 2026, from 1 Nov 2026) becomes P. Other normal duties, unmatched IN punches, P* corrections and every other
+    // (owner, 5 Dec 2026, from 1 Nov 2026) becomes P. A locked PH inside an approved paid leave becomes PL (owner's hard rule,
+    // 5 Dec 2026: a public holiday inside PL is PL). Other normal duties, unmatched IN punches, P* corrections and every other
     // locked status stay. The site's Office HR or an HR administrator runs it; no OTP, since it writes what "Lock
     // attendance" itself would have kept under the standing rules.
     if (route === 'dat/final/refresh' && method === 'POST') {
@@ -630,10 +633,18 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
           const firstLast = d.firstLast && d.final === 'P' && (finalReportCode(row.status) === 'A' || row.status === 'HD');
           // HM up to 30 Nov is P (owner, 4 Dec 2026): a locked HM (shown as A) of such a day becomes P.
           // A single punch of 1–30 Nov 2026 is P (owner's hard rule, 5 Dec 2026): a locked MP or A of such a day becomes P.
+          // A public holiday inside an approved paid leave is PL (owner's hard rule, 5 Dec 2026): a locked PH of such a day
+          // becomes PL. A PH worked (locked P) stays.
+          const holidayInLeave = row.status === 'PH' && d.final === 'PL';
+          if (holidayInLeave) {
+            changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: 'PH', to: 'PL',
+              remark: [row.remark, 'Public holiday inside paid leave counted as PL (was PH)'].filter(Boolean).join(' · ').slice(0, 300)});
+            continue;
+          }
           const target = firstLast || (d.outOnly && !d.manualAWins) || d.hmPresent || d.singlePunch ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
           if (!firstLast && (finalReportCode(row.status) !== 'A' || !target)) continue;
           const reason = firstLast ? 'First In → last Out counted present, hard rule from 1 Nov 2026'
-            : d.singlePunch ? SINGLE_PUNCH_REMARK : d.hmPresent ? 'Working hours missing counted present up to 30 Nov'
+            : d.inOnly ? IN_ONLY_REMARK : d.singlePunch ? SINGLE_PUNCH_REMARK : d.hmPresent ? 'Working hours missing counted present up to 30 Nov'
             : d.outOnly && !d.manualAWins ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
           changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: target,
             remark: [row.remark, `${reason} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});

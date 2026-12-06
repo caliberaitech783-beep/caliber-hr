@@ -8,12 +8,12 @@ const find=(structure:typeof departmentStructure,name:string)=>structure[Object.
 describe('OB / COAL department master',()=>{
  const obCoal=departmentStructureFor('OB / COAL');
 
- it('leaves Corporate / HO exactly as it was',()=>{
+ it('keeps Corporate / HO departments with the shared HELPER additions',()=>{
   expect(departmentStructureFor('Corporate / HO')).toBe(departmentStructure);
   expect(departmentStructureFor()).toBe(departmentStructure);
-  expect(Object.keys(departmentStructure)).toHaveLength(22);
+  expect(Object.keys(departmentStructure)).toHaveLength(24);
   expect(departmentStructure.MANWAY).toBeUndefined();
-  expect(departmentStructure.Store.designations).toEqual(['Manager','Officer','Storekeeper','Inventory Executive']);
+  expect(departmentStructure.Store.designations).toEqual(['Manager','Officer','Storekeeper','Inventory Executive','HELPER']);
  });
 
  it('keeps every old department, sub-department and designation in OB / COAL, in the same order',()=>{
@@ -21,7 +21,7 @@ describe('OB / COAL department master',()=>{
    expect(obCoal[name].subdepartments).toEqual(old.subdepartments);
    expect(obCoal[name].designations.slice(0,old.designations.length)).toEqual(old.designations);
   }
-  expect(Object.keys(obCoal).slice(0,22)).toEqual(Object.keys(departmentStructure));
+  expect(Object.keys(obCoal).slice(0,Object.keys(departmentStructure).length)).toEqual(Object.keys(departmentStructure));
  });
 
  it('offers every department and designation of the Excel in OB / COAL',()=>{
@@ -33,9 +33,9 @@ describe('OB / COAL department master',()=>{
   }
  });
 
- it('adds the five new departments with the one sub-department General',()=>{
+ it('adds the OB / COAL-only departments with the one sub-department General',()=>{
   const added=Object.keys(obCoal).filter(name=>!departmentStructure[name]);
-  expect(added).toEqual(['MAINTENANCE HEMM','MAINTENANCE TIPPER','MANWAY','MIS','PROJECT HEAD']);
+  expect(added).toEqual(['MANWAY','MIS','PROJECT HEAD']);
   for(const name of added)expect(obCoal[name].subdepartments).toEqual([OB_COAL_GENERAL_SUBDEPARTMENT]);
   expect(obCoal.MANWAY.designations).toEqual(['TIME KEEPER','MANWAY INCHARGE','MANWAY SUPERVISOR','EXECUTIVE']);
  });
@@ -56,4 +56,13 @@ describe('OB / COAL department master',()=>{
   for(const [name,entry] of Object.entries(obCoal))expect(new Set(entry.designations.map(same)).size,name).toBe(entry.designations.length);
   expect(obCoal['MAINTENANCE TIPPER'].designations.filter(value=>same(value)==='asst tyre fitter')).toHaveLength(1);
  });
+});
+
+for(const group of ['Corporate / HO','OB / COAL'] as const)it(`offers HELPER once for all sub-departments of the six requested departments in ${group}`,()=>{
+ const structure=departmentStructureFor(group);
+ for(const department of ['Maintenance','HSD','Mechanical','Store','MAINTENANCE HEMM','MAINTENANCE TIPPER']){
+  const entry=structure[department];
+  expect(entry.subdepartments.length,department).toBeGreaterThan(0);
+  expect(entry.designations.filter(value=>same(value)==='helper'),department).toEqual(['HELPER']);
+ }
 });
