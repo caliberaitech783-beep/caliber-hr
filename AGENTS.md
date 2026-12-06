@@ -170,6 +170,14 @@ Owner, 3 December 2026: a leave import draft said “Employee ID: no active reco
 - `PL` is the canonical active leave type: code `PL`, name `Paid Leave`, Paid `Yes`. Database startup creates or reactivates it, so selectors show `PL · Paid Leave`, Excel values remain `PL`, and existing imported drafts resolve it on their automatic retry.
 - `HR-Pulse-Full-Project/server/import-drafts.mjs` holds the resolver; `server/leave-import.test.mjs` checks register-only, normalized, inactive and duplicate IDs.
 
+# Biometric (DAT) attendance has no half day
+
+Owner, 3 December 2026: "remove the half day and less time -- consider it as full day". Asked, he chose: an HD day becomes **P (full day present)**, and only the HD band changes.
+
+- `rateMinutes` in `server/dat-rules.mjs` (Rule 4): ≥ WH − 1 h → P (green); ≥ WH/2 → P (orange, hours short); else A. The old HD band (WH/2 up to WH/2 + 1 h) is now P orange, and the P limit of Rule 5a (`pLimitMinutes`) is WH/2. Biometric never gives HD, so Manual Biometric, Other Staff, Rectification, the Final Report and Pulse-II's punches feed get no new HD.
+- A day already locked as HD in the Final Report, or a finalized payslip, keeps what was locked; the HD code is still understood everywhere for them. Below WH/2 stays A.
+- `server/dat-rules.test.mjs` and `src/ManualBiometric.test.tsx` check it.
+
 # Salary Head Master (site-wise HPC salary heads)
 
 Owner, 2 December 2026, with the old ERP's "Employee Salary" form (Dudhichua East OB, CMPL19451: BASIC / GOVBASIC 1387 → 1409, FOOD ALLOWANCE 150, salary and arrear effective 01-10-2026): "create this master where user needs to fill the salary heads like mess", asked whether HR must fill it for every HPC employee (answer: no, the values are site-wise per skill category), then "i need it site wise and need to add other heads also...provision for adding new heads".

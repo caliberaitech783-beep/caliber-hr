@@ -8,19 +8,21 @@
            the machine key is repeated or wrong, the first punch is In and the last punch after 1:00 is Out. Every
            intermediate punch stays visible as an extra, but does not change the duty.
    Rule 3  hours = Out − In in whole minutes (seconds dropped, never rounded up); duties of one date are added.
-   Rule 4  status, top down: ≥ WH − 1 h → P (green); ≥ WH/2 + 1 h → P (orange); ≥ WH/2 → HD; else A (hours shown).
+   Rule 4  status, top down: ≥ WH − 1 h → P (green); ≥ WH/2 → P (orange: hours short); else A (hours shown).
+           No half day (owner, 3 Dec 2026: "remove the half day ... consider it as full day"): the old HD band
+           (WH/2 up to WH/2 + 1 h) is a full day P (orange). Biometric never gives HD.
    Rule 5  no pair: only In stays MP. An unmatched Out is P at every site (owner, 3 Dec 2026). An In whose Out is
            more than 24:00 later stays MP. The result is on the date of the punch left alone.
            Hard rule (owner, 5 Dec 2026): on 1–30 Nov 2026 a single punch with no duty of the date is P (singlePunchDay).
    Rule 5a (owner, 29 Nov 2026) a date with a duty and an extra or unmatched punch is P when its hours reach the P limit
-           of Rule 4 (WH/2 + 1 h: orange; WH − 1 h: green), and is marked; below the limit it stays MP for HR.
+           of Rule 4 (WH/2: orange; WH − 1 h: green), and is marked; below the limit it stays MP for HR.
    Rule 5b (owner, 29 Nov 2026) when the only extra punches are the same key pressed again (Rule 2), the day is rated
-           by Rule 4 as usual (P, HD or A) and marked: a double press never makes a day MP.
+           by Rule 4 as usual (P or A) and marked: a double press never makes a day MP.
    Rule 5c (owner, 29 Nov 2026) an In → Out of more than 16:00 and at most 24:00 is a duty and the date is P (violet).
            More than 24:00 apart stays MP.
    Rule 5d (owner, 29 Nov 2026) time fallback: consecutive punches left alone after key pairing use the first punch
            as In and the last punch as Out when they are at least 1:00 and at most 24:00 apart (night shifts too).
-           This covers repeated/wrong keys and any number of duplicate punches; WH still decides P/HD/A/HM.
+           This covers repeated/wrong keys and any number of duplicate punches; WH still decides P/A/HM.
    Rule 6  no punch of the person that day: A when their main machine (most of their punches in the dates) has other
            punches that day, DO when it has none (owner, 6 Dec 2026; mainMachines in dat-import.mjs).
    Rule 7  WH only from Employee Master; blank → "Hours missing" (HM), never inferred.
@@ -161,8 +163,8 @@ function firstLastDays(list, duties, alone) {
   if (changed) duties.sort((x, y) => x.in.at.localeCompare(y.in.at));
 }
 
-/** The fewest minutes that make a date P by Rule 4 (orange from WH/2 + 1 h, never above WH − 1 h). */
-export const pLimitMinutes = wh => Math.ceil(Math.min(wh * 30 + 60, (wh - 1) * 60));
+/** The fewest minutes that make a date P by Rule 4 (orange from WH/2, never above WH − 1 h). */
+export const pLimitMinutes = wh => Math.ceil(Math.min(wh * 30, (wh - 1) * 60));
 
 /** Rule 5d: an Out inside the first hour is not an Out. Return such short duties to the unpaired list, then use the
     first and last punches of every consecutive unpaired run when they are 1:00–24:00 apart. Raw keys and all middle
@@ -202,8 +204,7 @@ function oneHourDuties(list, duties, alone) {
 /** Rule 4: the status for these minutes against WH hours. tone: 'green' | 'orange' | '' (normal). */
 export function rateMinutes(minutes, wh) {
   if (minutes >= (wh - 1) * 60) return {status: 'P', tone: 'green'};
-  if (minutes >= wh * 30 + 60) return {status: 'P', tone: 'orange'};
-  if (minutes >= wh * 30) return {status: 'HD', tone: ''};
+  if (minutes >= wh * 30) return {status: 'P', tone: 'orange'};
   return {status: 'A', tone: ''};
 }
 
