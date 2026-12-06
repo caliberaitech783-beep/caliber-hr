@@ -1,12 +1,12 @@
 export const departmentStructure:Record<string,{subdepartments:string[];designations:string[]}>= {
  Production:{subdepartments:['Operations','Plant Operations','Output Monitoring'],designations:['Manager','Engineer','Supervisor','Executive']},
- Maintenance:{subdepartments:['Preventive Maintenance','Breakdown Maintenance'],designations:['Manager','Engineer','Supervisor','Technician']},
- HSD:{subdepartments:['Fuel Management','Fuel Dispensing','Fuel Reconciliation'],designations:['Manager','Fuel Supervisor','Fuel Operator','Fuel Attendant']},
+ Maintenance:{subdepartments:['Preventive Maintenance','Breakdown Maintenance'],designations:['Manager','Engineer','Supervisor','Technician','HELPER']},
+ HSD:{subdepartments:['Fuel Management','Fuel Dispensing','Fuel Reconciliation'],designations:['Manager','Fuel Supervisor','Fuel Operator','Fuel Attendant','HELPER']},
  Procurement:{subdepartments:['Purchase','Vendor Management','Material Sourcing'],designations:['Manager','Officer','Executive']},
  'Human Resources':{subdepartments:['Recruitment','Payroll','HR Operations','Training'],designations:['Manager','Executive','Officer','Recruiter']},
  Administration:{subdepartments:['Office Administration','Facilities','Housekeeping'],designations:['Manager','Officer','Executive','Office Assistant']},
  EHS:{subdepartments:['Environment','Health','Safety','Statutory Compliance'],designations:['EHS Manager','Safety Officer','Safety Supervisor','Environmental Officer']},
- Mechanical:{subdepartments:['Mechanical Workshop','Equipment Maintenance'],designations:['Manager','Engineer','Fitter','Mechanic']},
+ Mechanical:{subdepartments:['Mechanical Workshop','Equipment Maintenance'],designations:['Manager','Engineer','Fitter','Mechanic','HELPER']},
  Logistics:{subdepartments:['Transportation','Fleet Operations','Dispatch'],designations:['Manager','Transport Officer','Fleet Supervisor','Dispatcher']},
  Billing:{subdepartments:['Client Billing','Vendor Billing','Invoice Processing'],designations:['Manager','Executive','Officer']},
  Management:{subdepartments:['Operations Management','Site Management','Corporate Management'],designations:['CMD','Managing Director','General Manager','Deputy General Manager','VP(MINING)','Site In-Charge','Company secretary','INTERN']},
@@ -16,19 +16,23 @@ export const departmentStructure:Record<string,{subdepartments:string[];designat
  'RTO & Insurance':{subdepartments:['Vehicle Registration','Permit','Insurance Claims'],designations:['RTO Executive','Insurance Executive','Compliance Officer']},
  Banking:{subdepartments:['Salary Accounts','Bank Reconciliation','CSP Coordination'],designations:['Coordinator','Executive','Bank Reconciliation Executive']},
  Finance:{subdepartments:['Budgeting','Financial Planning','Treasury'],designations:['Manager','Executive','Financial Analyst']},
- Store:{subdepartments:['Inventory','Material Receipt','Material Issue'],designations:['Manager','Officer','Storekeeper','Inventory Executive']},
+ Store:{subdepartments:['Inventory','Material Receipt','Material Issue'],designations:['Manager','Officer','Storekeeper','Inventory Executive','HELPER']},
  Electrical:{subdepartments:['Electrical Maintenance','Power Systems','Equipment Electricals'],designations:['Manager','Engineer','Electrician','Supervisor']},
  Tender:{subdepartments:['Tender Preparation','Bid Management','Contract Documentation'],designations:['Manager','Executive','Bid Coordinator','Contract Executive']},
  Driver:{subdepartments:['Heavy Vehicles','Light Vehicles','Passenger Transport','Service Vehicles'],designations:['Volvo Driver','Eicher Driver','LMV Driver','Tipper Driver','Service Van Driver','Bus Driver','Water tanker driver']},
  Operator:{subdepartments:['Heavy Earth Moving Machinery (HEMM)','Drilling','Loading & Hauling'],designations:['Loader Operator','Dumper Operator','Grader Operator','Drill Operator','Excavator Operator']},
+ 'MAINTENANCE HEMM':{subdepartments:['General'],designations:['HELPER']},
+ 'MAINTENANCE TIPPER':{subdepartments:['General'],designations:['HELPER']},
 };
 
 export function joiningDesignations(department: string): string[] {
  return department ? departmentStructure[department]?.designations || [] : [...new Set(Object.values(departmentStructure).flatMap(value => value.designations))];
 }
 
-/* OB / COAL department master (owner, 4 Dec 2026, "DEPARTMENT MASTER.xlsx": "we are adding new data", "do not change
-   anything old / existing"). Added for OB / COAL only; Corporate / HO keeps departmentStructure as it is. Names are kept
+/* Owner, 6 Dec 2026: HELPER is shared by Maintenance, HSD, Mechanical, Store, Maintenance HEMM and Maintenance Tipper
+   in both employee groups. HEMM and Tipper share their existing General sub-department.
+   OB / COAL department master (owner, 4 Dec 2026, "DEPARTMENT MASTER.xlsx": "we are adding new data", "do not change
+   anything old / existing"). Its remaining additions are for OB / COAL only. Names are kept
    as the Excel writes them. The Excel has no sub-departments, so a department that is new here gets the one
    sub-department "General"; a department that already exists keeps its own sub-departments and designations and only
    gains the designations it did not have.
@@ -72,7 +76,7 @@ function buildObCoalStructure(): DepartmentStructure {
 }
 const obCoalStructure = buildObCoalStructure();
 
-/** The departments of an employee group: Corporate / HO as before; OB / COAL with the owner's department master added. */
+/** Shared departments, including HELPER in six departments; OB / COAL also includes its department master additions. */
 export function departmentStructureFor(group?: EmployeeGroup): DepartmentStructure {
  return group === 'OB / COAL' ? obCoalStructure : departmentStructure;
 }

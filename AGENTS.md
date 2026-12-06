@@ -1,3 +1,10 @@
+# HELPER designation in both employee groups (6 December 2026)
+
+Owner: "add HELPER in all sub departments of these six departments for both Corporate / HO and OB / COAL and deploy". The six are Maintenance, HSD, Mechanical, Store, Maintenance HEMM and Maintenance Tipper.
+
+- `src/joiningDepartments.ts`: append the exact designation `HELPER` to the six shared departments. HEMM and Tipper are now shared with Corporate / HO too, with their existing one sub-department General. Every sub-department uses its department's designation list. Keep all earlier designations, including WELDING HELPER, and do not duplicate HELPER.
+- This extends the older OB / COAL-only rule below only for these requested additions. `src/joiningDepartments.test.ts` checks both groups.
+
 # Employee Master: one Joining Date column
 
 Owner, 4 December 2026: "I NEED THE JOINING DATE FOR ALL EMPLOYEE MASTER IN EXCEL FILE". The workbooks wrote it as DATE OF JOINING, DOJ or JOINING DATE *, three half-empty columns; the joined employees' date was not shown at all.
