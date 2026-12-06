@@ -9,6 +9,15 @@ afterEach(()=>vi.resetAllMocks());
 const fields=[['code','text'],['name','text'],['employeeId','reference'],['leaveTypeId','reference'],['periodId','reference'],['allocated','number']].map(([key,type])=>({key,label:key,type}));
 const module:Module={title:'Leave Allocation',menu:'Master Configuration',canWrite:true,fields};
 const headers=['Employee','Name','Leave type','Allocated','Used','Pending','Balance','Period','Status','Last updated'];
+it('filters leave allocations by Site / Office',async()=>{
+ const refs=[{id:'site-1',kind:'sites',code:'S1',name:'Sasti OC'}];
+ vi.mocked(api).mockImplementation(async(_grant,path)=>path==='lookups'?refs as never:{rows:[],total:0,page:1,pageSize:50} as never);
+ render(<LeaveMaster grant="test" config={{leaveAllocations:module}} actor="hr" canApprove={false} notice={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Leave Allocation'}));
+ const site=await screen.findByRole('combobox',{name:'Site / Office'});
+ fireEvent.change(site,{target:{value:'site-1'}});
+ await waitFor(()=>expect(vi.mocked(api).mock.calls.some(([,path])=>path.startsWith('records/leaveAllocations?')&&new URLSearchParams(path.split('?')[1]).get('siteId')==='site-1')).toBe(true));
+});
 it.each([0,2])('exports the visible allocation columns with %i records',async count=>{
  const refs=[{id:'employee',kind:'employees',code:'E001',name:'Sample Employee'},{id:'type',kind:'leaveTypes',code:'SL',name:'Sick Leave'},{id:'period',kind:'leavePeriods',code:'2026',name:'LEAVE YEAR 2026'}];
  vi.mocked(api).mockImplementation(async(_grant,path)=>{
