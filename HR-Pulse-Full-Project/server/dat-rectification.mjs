@@ -134,7 +134,8 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
   const numbers = [...new Set([...wanted.keys()].map(key => key.split('|')[0]))];
   const raw = (await db.query(`SELECT hr_employee_number(p.biometric_id) AS number,
       to_char(p.punched_at,'YYYY-MM-DD') AS day,p.biometric_id,p.device_serial,
-      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name
+      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name,
+      coalesce((SELECT s.name FROM hr_records s WHERE s.kind='sites' AND s.id::text=m.site_id::text LIMIT 1),'') AS machine_site_name
     FROM hr_dat_punches p LEFT JOIN hr_dat_machines m ON m.machine_key=p.device_serial
     WHERE hr_employee_number(p.biometric_id)=ANY($1::text[])
       AND p.punched_at>=$2::date AND p.punched_at<$3::date+1
@@ -149,13 +150,22 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
   for (const punch of raw) {
     const key = `${punch.number}|${punch.day}`, sheet = wanted.get(key);
     if (!sheet || final.get(key) !== 'A') continue;
-    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), wrongSite: false};
+    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), wrongSite: false,
+      noSite: false, otherSites: new Set(), thisSite: false};
     held.biometricIds.add(String(punch.biometric_id || ''));
     held.machines.add(String(punch.machine_name || punch.device_serial || 'Unknown machine'));
-    if (!punch.machine_site_id || punch.machine_site_id !== String(site.id)) held.wrongSite = true;
+    if (!punch.machine_site_id) {held.wrongSite = true; held.noSite = true;}
+    else if (punch.machine_site_id !== String(site.id)) {held.wrongSite = true; held.otherSites.add(String(punch.machine_site_name || 'another site'));}
+    else held.thisSite = true;
     grouped.set(key, held);
   }
-  return [...grouped.values()].map(item => ({...item, biometricIds: [...item.biometricIds], machines: [...item.machines]}));
+  // Why it is held, in words HR can act on (owner, 7 Dec 2026: the list of every held line, not five).
+  const reasonOf = item => [
+    item.thisSite && `Punched on this site's machine but calculated A: check Manual Biometric › Unknown IDs for machine ID ${[...item.biometricIds].join(', ')}`,
+    item.otherSites.size && `Punched on a machine of ${[...item.otherSites].join(', ')}: check the machine's site in Biometric machines, or the employee's site`,
+    item.noSite && 'Punched on a machine with no site: set its site in Biometric machines'].filter(Boolean).join('; ');
+  return [...grouped.values()].map(({noSite, otherSites, thisSite, ...item}) => ({...item, biometricIds: [...item.biometricIds], machines: [...item.machines],
+    reason: reasonOf({noSite, otherSites, thisSite, biometricIds: item.biometricIds})}));
 }
 
 /**
