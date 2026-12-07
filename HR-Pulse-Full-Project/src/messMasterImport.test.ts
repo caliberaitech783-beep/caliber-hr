@@ -15,11 +15,11 @@ async function downloaded(change:(master:Worksheet,plans:Worksheet)=>void=()=>{}
 }
 const rowOf=(sheet:Worksheet,site:string,n=1)=>{let seen=0;for(let r=7;r<=sheet.rowCount;r++)if(sheet.getCell(`A${r}`).value===site&&++seen===n)return r;throw new Error('no row '+site);};
 const edited=()=>downloaded((master,plans)=>{
- master.getCell(`F${rowOf(master,'Majri OB')}`).value=215;
- master.getCell(`F${rowOf(master,'Sasti OB',5)}`).value='₹75';
- const dho=rowOf(master,'Dhoptala OB 2nd',2);master.getCell(`F${dho}`).value=50;master.getCell(`G${dho}`).value='day';master.getCell(`H${dho}`).value='Allowed';
- master.getCell(`I${rowOf(master,'Gauri Pauni OB 2nd')}`).value='HPC camp food';
- master.getRow(master.rowCount+1).values=['Bhatadi OB','CMLL','Camp (Non-local)','HPC Rate (8 hrs duty)','HPC',190,'day','Allowed','New site'];
+ master.getCell(`G${rowOf(master,'Majri OB')}`).value=215;
+ master.getCell(`G${rowOf(master,'Sasti OB',5)}`).value='₹75';
+ const dho=rowOf(master,'Dhoptala OB 2nd',2);master.getCell(`G${dho}`).value=50;master.getCell(`H${dho}`).value='day';master.getCell(`I${dho}`).value='Allowed';
+ master.getCell(`J${rowOf(master,'Gauri Pauni OB 2nd')}`).value='HPC camp food';
+ master.getRow(master.rowCount+1).values=['Bhatadi OB','CMLL','Camp (Non-local)','HPC Rate (8 hrs duty)','All designations','HPC',190,'day','Allowed','New site'];
  plans.getCell('C6').value=160;
  plans.getRow(9).values=['D120','₹120 per day',120,'day','Rate × paid days'];
 });
@@ -85,10 +85,10 @@ it('a site the file leaves out is kept; a removed line of a named site is its ch
 it('a line that cannot be read holds back only its site or plan, with the row and reason',async()=>{
  const data=await downloaded((master,plans)=>{
   master.getCell(`C${rowOf(master,'Majri OB',2)}`).value='Hostel';
-  master.getCell(`F${rowOf(master,'Sasti OB')}`).value='two hundred';
-  master.getRow(master.rowCount+1).values=['Jayant OB East','CMLL','Camp (Non-local)','HPC Rate (8 hrs duty)','HPC',100,'day','Allowed','x'];
-  master.getRow(master.rowCount+1).values=['Bhatadi OB','','Camp (Non-local)','HPC Rate (8 hrs duty)','HPC',100,'day','Allowed','x'];
-  master.getCell(`F${rowOf(master,'Gauri Pauni OB 2nd')}`).value=210;
+  master.getCell(`G${rowOf(master,'Sasti OB')}`).value='two hundred';
+  master.getRow(master.rowCount+1).values=['Jayant OB East','CMLL','Camp (Non-local)','HPC Rate (8 hrs duty)','All designations','HPC',100,'day','Allowed','x'];
+  master.getRow(master.rowCount+1).values=['Bhatadi OB','','Camp (Non-local)','HPC Rate (8 hrs duty)','All designations','HPC',100,'day','Allowed','x'];
+  master.getCell(`G${rowOf(master,'Gauri Pauni OB 2nd')}`).value=210;
   plans.getCell('C6').value='';
  });
  const result=await readMessMasterExcel(data,current());

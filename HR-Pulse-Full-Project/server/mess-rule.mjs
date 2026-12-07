@@ -7,7 +7,7 @@
 //  - HPC and Non-HPC only (a standard office scheme has no mess); the site is the form's 'Site / Project'.
 //  - A mess-plan site (Jayant, Dudhichua): the person's 'Mess Plan' (D113, D150, M500, NO…).
 //  - Non-HPC with 'Special Approval (food)' (SP1…): that rate per day.
-//  - Otherwise the site's rule of the duty (HPC = HPC, Non-HPC = Fixed) and the 'Accommodation Category' (Camp / NonCamp);
+//  - Otherwise the site's rule of the duty (HPC = HPC, Non-HPC = Fixed), designation and 'Accommodation Category' (Camp / NonCamp);
 //    a Fixed duty with no rule of that category takes the site's first Fixed rule. A rule with no rate is no deduction.
 // Nothing is sent (null), so Pulse-II keeps what it has, when the site is not on the master, the scheme is not HPC /
 // Non-HPC, or the plan or the Camp / Non-Camp is not saved. A special approval no longer on the master falls back to the
@@ -171,7 +171,12 @@ function siteMess(site, m, office, type) {
   if (category !== 'Camp' && category !== 'NonCamp') return null;
   const duty = type === 'HPC' ? 'HPC' : 'Fixed';
   const rules = site.rules || [];
-  const rule = rules.find(r => r.duty === duty && r.category === category) || (duty === 'Fixed' ? rules.find(r => r.duty === 'Fixed') : undefined);
+  const designation = text(office['Designation *'] || office.Designation);
+  const designationKey = value => text(value).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const applies = rule => !rule.designation || text(rule.designation).split(',').some(value => designationKey(value) === designationKey(designation));
+  const specific = rule => Boolean(text(rule.designation)) && applies(rule), general = rule => !text(rule.designation);
+  const exact = rules.filter(r => r.duty === duty && r.category === category), fallback = duty === 'Fixed' ? rules.filter(r => r.duty === 'Fixed') : [];
+  const rule = exact.find(specific) || exact.find(general) || fallback.find(specific) || fallback.find(general);
   if (!rule) return {messUnit: 'none', messAmount: 0, messRule: `${site.site} · not on the master`};
-  return {...unit(rule.per === 'month' ? 'month' : 'day', rule.rate), messRule: `${site.site} · ${category} · ${duty}`};
+  return {...unit(rule.per === 'month' ? 'month' : 'day', rule.rate), messRule: `${site.site} · ${category} · ${duty}${rule.designation ? ` · ${rule.designation}` : ''}`};
 }

@@ -46,9 +46,9 @@ export default function SalaryFields({enforce=true,defaults={}}:{enforce?:boolea
  const siteChoices=siteProjectChoices(sites.map(k=>k.site),defaults),siteChoicesKey=siteChoices.join('|');
  /* A site outside the choices (another site picked at the top, or a restored draft) is cleared before auto-fill. */
  useEffect(()=>{const el=box.current?.querySelector<HTMLSelectElement>('select[name="Site / Project"]');if(el&&el.value&&!siteChoices.includes(el.value)){el.value='';el.dataset.auto='';}autoFill();sync();},[defaults.employeeGroup,defaults.company,defaults.region,defaults.site,siteChoicesKey]);
- const stype=read('Salary Type') as SalaryType,cat=read('Skill Category'),gn=read('Monthly Gross Salary'),site=read('Site / Project'),acc=read('Accommodation Category')||'Camp',plan=read('Mess Plan'),sp=read('Special Approval (food)'),state=read('PT State');
+ const stype=read('Salary Type') as SalaryType,cat=read('Skill Category'),gn=read('Monthly Gross Salary'),site=read('Site / Project'),acc=read('Accommodation Category')||'Camp',plan=read('Mess Plan'),sp=read('Special Approval (food)'),state=read('PT State'),designation=read('Designation *')||read('Designation');
  const st=isStd(stype),r=+cat||0,sal=+String(gn).replace(/[^0-9]/g,'')||0,S=siteInfo(site,sites),hasPlan=!st&&!!stype&&!!S?.plans,sp0=specialRates(site,sites),hasSp=!st&&isFixed(stype)&&sp0.length>1;
- const fr=foodRule(site,stype,acc,hasSp?sp:'',hasPlan?plan:'',sites),typeLabel=SALARY_TYPES.find(x=>x.value===stype)?.label||'',catLabel=SKILL_CATEGORIES.find(x=>String(x.value)===cat)?.label||'';
+ const fr=foodRule(site,stype,acc,hasSp?sp:'',hasPlan?plan:'',sites,designation),typeLabel=SALARY_TYPES.find(x=>x.value===stype)?.label||'',catLabel=SKILL_CATEGORIES.find(x=>String(x.value)===cat)?.label||'';
  const base:CalcInput={r,sal,md:31,pd:26,month:10,oi:0,ot:0,ph:0,od:0,site,acc,sp,plan,state};
  let preview:ReactNode=null;
  if(stype==='HPC'&&r){const x=compute(stype,base);preview=<><span><b>HPC Rate</b> · 26 days</span><span>Basic <b>{fmt(x.basic)}</b></span><span>EPF <b>{fmt(x.pf)}</b></span><span>Food <b>{fmtP(x.mess)}</b></span></>;}

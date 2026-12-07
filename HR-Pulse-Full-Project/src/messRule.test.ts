@@ -41,6 +41,21 @@ describe('mess deduction keeps its paise',()=>{
   });
 });
 
+describe('designation-specific mess deduction',()=>{
+  const master={sites:[{site:'DUDHICHUA EAST OB',company:'CMLL',plans:false,rules:[
+    {category:'NonCamp',duty:'Fixed',rate:500,per:'month',food:'Allowed',remark:''},
+    {category:'NonCamp',duty:'Fixed',designation:'Drill Helper, Drill Operator',rate:113,per:'day',food:'Allowed',remark:''},
+  ]}],plans:STARTING_MESS_MASTER.plans} as any;
+  it('uses ₹113/day for Drill Helper and Drill Operator, and ₹500/month for other designations',()=>{
+    const office=(designation:string)=>({'Salary Type':'NON','Site / Project':'Dudhichua OB East','Accommodation Category':'NonCamp','Designation *':designation});
+    expect(messFor(office('DRILL HELPER'),master)).toMatchObject({messUnit:'day',messAmount:113});
+    expect(messFor(office('Drill Operator'),master)).toMatchObject({messUnit:'day',messAmount:113});
+    expect(messFor(office('Electrician'),master)).toMatchObject({messUnit:'month',messAmount:500});
+    expect(foodRule('Dudhichua OB East','NON','NonCamp','','',master.sites,'Drill Helper')).toMatchObject({t:'day',r:113});
+    expect(messAmt(foodRule('Dudhichua OB East','NON','NonCamp','','',master.sites,'Drill Operator'),27)).toBe(3051);
+  });
+});
+
 // Owner, 6 Dec 2026: the Mess Master holds Dudhichua as "DUDHICHUA OB" (Camp / Non-Camp rules), while the joining form and
 // Employee Master name it "Dhudhichua OB East" / "Dudhichua OB West": FOOD (MESS) was ₹0 because no site matched.
 describe('a Mess Master site under another name of the same mine',()=>{

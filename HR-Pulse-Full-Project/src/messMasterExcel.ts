@@ -34,39 +34,39 @@ export async function messMasterExcel({sites,plans,updatedBy='',updatedAt='',tod
  const changed=updatedAt?` Last changed by ${updatedBy||'HR'} on ${new Date(updatedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}.`:'';
 
  const master=workbook.addWorksheet('Mess Master',{views:[{state:'frozen',ySplit:6}]});
- master.columns=[24,14,18,22,24,14,12,12,40,20].map(width=>({width}));
+ master.columns=[24,14,18,22,26,24,14,12,12,40,20].map(width=>({width}));
  title(master,'Site-wise Mess (Food) Deduction Master');
  master.getCell('A2').value='Paid days in the month';master.getCell('A2').font=bold;
  const days=master.getCell('B2');days.value=MESS_EXCEL_PAID_DAYS;days.fill=solid('FFFFFF00');days.font={...bold,color:{argb:'FF0000FF'}};days.border=borders;
  master.getCell('C2').value='← change the paid days (yellow cell); the last column recalculates.';master.getCell('C2').font={...font,italic:true};
- master.mergeCells('A3:J3');
+ master.mergeCells('A3:K3');
  master.getCell('A3').value='How it is deducted from salary: per day = rate × paid days (to the paisa: ₹102.50 stays ₹102.50) · per month = fixed amount · blank rate = no deduction. HPC rules apply to HPC salary, Fixed-rate rules to Non-HPC salary. No mess deduction for Standard salary schemes.';
  master.getCell('A3').font=font;master.getCell('A3').alignment={wrapText:true};master.getRow(3).height=28;
- master.mergeCells('A4:J4');
+ master.mergeCells('A4:K4');
  master.getCell('A4').value=`Source: HR Pulse › Master Configuration › Mess Master, downloaded ${asOf}.${changed}`;
  master.getCell('A4').font={...font,italic:true,color:{argb:'FF595959'}};
  const top=6;
- header(master,top,['Site','Company','Category','Duty / rate type','Applies to salary type','Deduction (₹)','Per','Food','Remark','Deduction for the paid days (₹)']);
+ header(master,top,['Site','Company','Category','Duty / rate type','Designation','Applies to salary type','Deduction (₹)','Per','Food','Remark','Deduction for the paid days (₹)']);
  let row=top+1;
  const planText=plans.filter(plan=>plan.t!=='none').map(plan=>plan.label).join(', ');
  for(const site of sites){
   const name=siteDisplayName(site.site);
-  if(site.plans){master.getRow(row).values=[name,site.company,'Camp and Non-Camp','HPC and Non-HPC','HPC and Non-HPC',null,'Mess plan','Allowed',`Mess plan – worker chooses: ${planText} (see sheet "Mess Plans")`,'See Mess Plans'];row++;continue;}
-  if(!site.rules.length){master.getRow(row).values=[name,site.company,'–','–','All',null,'–','–','No deduction',0];master.getCell(`J${row}`).numFmt=RUPEE;row++;continue;}
+  if(site.plans){master.getRow(row).values=[name,site.company,'Camp and Non-Camp','HPC and Non-HPC','All designations','HPC and Non-HPC',null,'Mess plan','Allowed',`Mess plan – worker chooses: ${planText} (see sheet "Mess Plans")`,'See Mess Plans'];row++;continue;}
+  if(!site.rules.length){master.getRow(row).values=[name,site.company,'–','–','All designations','All',null,'–','–','No deduction',0];master.getCell(`K${row}`).numFmt=RUPEE;row++;continue;}
   const fixedRated=site.rules.filter(rule=>rule.duty==='Fixed'&&rule.rate);
   for(const rule of site.rules){
    const special=rule.duty==='Fixed'&&rule.rate&&fixedRated.length>1;
-   master.getRow(row).values=[name,site.company,rule.category==='Camp'?'Camp (Non-local)':'Non-Camp (Local)',rule.duty==='HPC'?'HPC Rate (8 hrs duty)':'Fixed Rate (12 hrs duty)',
+   master.getRow(row).values=[name,site.company,rule.category==='Camp'?'Camp (Non-local)':'Non-Camp (Local)',rule.duty==='HPC'?'HPC Rate (8 hrs duty)':'Fixed Rate (12 hrs duty)',rule.designation||'All designations',
     rule.duty==='HPC'?'HPC':special?'Non-HPC (special approval)':'Non-HPC',rule.rate,rule.rate?rule.per:'–',rule.food,rule.remark];
-   master.getCell(`F${row}`).numFmt=RUPEE;master.getCell(`F${row}`).font=input;
-   master.getCell(`J${row}`).value={formula:`IF(F${row}="",0,IF(G${row}="day",ROUND(F${row}*$B$2,2),F${row}))`,result:amountFor(rule.rate,rule.per)};
-   master.getCell(`J${row}`).numFmt=RUPEE;
+   master.getCell(`G${row}`).numFmt=RUPEE;master.getCell(`G${row}`).font=input;
+   master.getCell(`K${row}`).value={formula:`IF(G${row}="",0,IF(H${row}="day",ROUND(G${row}*$B$2,2),G${row}))`,result:amountFor(rule.rate,rule.per)};
+   master.getCell(`K${row}`).numFmt=RUPEE;
    row++;
   }
  }
  const last=row-1;
- grid(master,top+1,last,10);
- master.autoFilter={from:`A${top}`,to:`J${last}`};
+ grid(master,top+1,last,11);
+ master.autoFilter={from:`A${top}`,to:`K${last}`};
  master.getCell(`A${last+2}`).value='Special approval lines are individually approved rates, chosen per worker as "Special Approval (food)" on the joining form.';
  master.getCell(`A${last+2}`).font={...font,italic:true};
 

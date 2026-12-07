@@ -90,6 +90,7 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
  const joiningGross=(siteId,number)=>{const rows=joinedAtSite.get(`${siteId}|${number}`)||[];return rows.length===1?text(rows[0].office?.['Monthly Gross Salary']):'';};
  for(const row of registerRows){
   const number=employeeNumber(row.employee_id);if(!number)continue;
+  if(text(row.designation))line(number).designation=text(row.designation);
   const pay=registerSalary(row,joiningGross(row.site_id,number));
   if(pay.scheme||pay.skill||pay.fixedSalary||pay.monthlyGross){
    const previous=registerPay.get(number)||{};
@@ -144,7 +145,7 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
   const one=people.get(number);
   if(!where||joinedNumbers.has(number)||!one||(one.scheme!=='HPC'&&one.scheme!=='FIX'))continue;
   const [site,camp,plan]=JSON.parse(where);
-  const mess=messFor({'Salary Type':one.scheme==='HPC'?'HPC':'NON','Site / Project':messSiteName(site),'Accommodation Category':camp,'Mess Plan':plan},messMaster);
+  const mess=messFor({'Salary Type':one.scheme==='HPC'?'HPC':'NON','Site / Project':messSiteName(site),'Accommodation Category':camp,'Mess Plan':plan,'Designation *':one.designation||''},messMaster);
   if(mess)Object.assign(one,mess,{messRule:mess.messRule+' · Employee Master'});
  }
  for(const [number,{scheme,mess}] of messByNumber){const one=people.get(number);if(one&&one.scheme===scheme)Object.assign(one,mess);}
@@ -154,7 +155,7 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
 
 const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,site_id::text AS site_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc,data->>'category' AS category,
  data->>'salaryScheme' AS salary_scheme,data->>'skill' AS salary_skill,
- data->>'fixedSalary' AS fixed_salary,data->>'monthlyGrossSalary' AS monthly_gross,data->>'accommodation' AS accommodation,data->>'messPlan' AS mess_plan,site_name,data->'sources' AS sources
+ data->>'fixedSalary' AS fixed_salary,data->>'monthlyGrossSalary' AS monthly_gross,data->>'designation' AS designation,data->>'accommodation' AS accommodation,data->>'messPlan' AS mess_plan,site_name,data->'sources' AS sources
  FROM hr_employee_master_register WHERE ${isEmployeeEntry}`;
 const JOINED_SQL=`SELECT code,data->>'siteId' AS site_id,coalesce(data->'officeData','{}'::jsonb) AS office FROM hr_records
  WHERE kind='employees' AND status IN ('ACTIVE','APPROVED','INACTIVE')`;

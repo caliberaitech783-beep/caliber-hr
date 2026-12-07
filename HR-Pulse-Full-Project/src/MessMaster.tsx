@@ -24,10 +24,10 @@ import './salary-scheme-master.css';
    rules (mess plan, no deduction) has no rule value and stays last on a rule column. The edit tables keep their order. */
 type MessLine={S:MessSite;r:MessRule|null;key:string};
 const messLines=(sites:MessSite[])=>sites.flatMap<MessLine>(S=>S.plans||!S.rules.length?[{S,r:null,key:S.site}]:S.rules.map((r,ri)=>({S,r,key:S.site+ri})));
-const MESS_COLUMNS=[['Site','site'],['Company','company'],['Category','category'],['Duty / rate type','duty'],['Deduction','rate'],['Food','food'],['Remark','remark']] as const;
+const MESS_COLUMNS=[['Site','site'],['Company','company'],['Category','category'],['Duty / rate type','duty'],['Designation','designation'],['Deduction','rate'],['Food','food'],['Remark','remark']] as const;
 export const messCategory=(r:MessRule)=>r.category==='Camp'?'Camp (Non-local)':'Non-Camp (Local)';
 export const messDuty=(r:MessRule)=>r.duty==='HPC'?'HPC Rate (8 hrs duty)':'Fixed Rate (12 hrs duty)';
-const messValue=({S,r}:MessLine,key:string)=>key==='site'?siteDisplayName(S.site):key==='company'?S.company:!r?'':key==='category'?messCategory(r):key==='duty'?messDuty(r):key==='rate'?r.rate||'':key==='food'?r.food:r.remark;
+const messValue=({S,r}:MessLine,key:string)=>key==='site'?siteDisplayName(S.site):key==='company'?S.company:!r?'':key==='category'?messCategory(r):key==='duty'?messDuty(r):key==='designation'?r.designation||'All designations':key==='rate'?r.rate||'':key==='food'?r.food:r.remark;
 const planDeduction=(p:MessPlan)=>p.t==='none'?'No deduction':`₹${p.r} per ${p.t}`,planHow=(p:MessPlan)=>p.t==='day'?'Rate × paid days':p.t==='month'?'Fixed amount each month':'Food not taken';
 const planValue=(p:MessPlan,key:string)=>key==='plan'?p.label:key==='rate'?(p.t==='none'?'':p.r):planHow(p);
 /* Same label as the server gives a saved plan (planLabel in server/mess-master.mjs). */
@@ -47,9 +47,9 @@ export function MessSiteTable({sites=DEFAULT_MESS_SITES,lines}:{sites?:MessSite[
  return <div className="shift-table-wrap"><table aria-label="Site-wise mess deduction"><thead><tr>{MESS_COLUMNS.map(([label,key])=><SortableHeader key={key} label={label} sortKey={key} sort={sort} onSort={onSort}/>)}</tr></thead><tbody>
   {sorted.map((line,i)=>{const {S,r}=line,first=i===0||sorted[i-1].S!==S;let rows=1;if(first)while(sorted[i+rows]?.S===S)rows++;
    const head=first&&<><td rowSpan={rows}><b>{siteDisplayName(S.site)}</b></td><td rowSpan={rows}>{S.company}</td></>;
-   if(S.plans)return <tr key={line.key} className="salary-site-first">{head}<td colSpan={5}><b>Mess plan – worker chooses:</b> {planText()}<small>Applies to HPC and Non-HPC, Camp and Non-Camp. Per day = rate × paid days · Per month = fixed amount.</small></td></tr>;
-   if(!r)return <tr key={line.key} className="salary-site-first">{head}<td colSpan={5}>No deduction</td></tr>;
-   return <tr key={line.key} className={first?'salary-site-first':''}>{head}<td>{messCategory(r)}</td><td>{messDuty(r)}</td><td>{r.rate?`₹${r.rate} per ${r.per}`:'No deduction'}</td><td>{r.food}</td><td>{r.remark}</td></tr>;})}
+   if(S.plans)return <tr key={line.key} className="salary-site-first">{head}<td colSpan={6}><b>Mess plan – worker chooses:</b> {planText()}<small>Applies to HPC and Non-HPC, Camp and Non-Camp. Per day = rate × paid days · Per month = fixed amount.</small></td></tr>;
+   if(!r)return <tr key={line.key} className="salary-site-first">{head}<td colSpan={6}>No deduction</td></tr>;
+   return <tr key={line.key} className={first?'salary-site-first':''}>{head}<td>{messCategory(r)}</td><td>{messDuty(r)}</td><td>{r.designation||'All designations'}</td><td>{r.rate?`₹${r.rate} per ${r.per}`:'No deduction'}</td><td>{r.food}</td><td>{r.remark}</td></tr>;})}
  </tbody></table></div>;
 }
 
@@ -102,7 +102,7 @@ export const MESS_FOOTNOTE='At Sasti OB the ₹100 / ₹70 Fixed-rate rows are i
 
 type Saved={master:SavedMessMaster|null;version:number;updatedBy:string;updatedAt:string;canWrite:boolean};
 const copy=<T,>(v:T):T=>JSON.parse(JSON.stringify(v));
-const NEW_RULE:MessRule={category:'Camp',duty:'HPC',rate:null,per:'day',food:'Allowed',remark:''};
+const NEW_RULE:MessRule={category:'Camp',duty:'HPC',designation:'',rate:null,per:'day',food:'Allowed',remark:''};
 const when=(value:string)=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
 const amount=(value:string)=>value.trim()===''?null:Number(value);
 
@@ -114,7 +114,7 @@ function MessEditor({draft,setDraft,savedSites,savedPlans}:{draft:SavedMessMaste
  const setPlan=(i:number,p:Partial<MessPlan>)=>setDraft({...draft,plans:draft.plans.map((x,j)=>{if(j!==i)return x;const next={...x,...p};return {...next,label:planLabel(next)};})});
  const nextPlanId=()=>{let n=1;while(draft.plans.some(p=>p.id==='P'+n))n++;return 'P'+n;};
  return <>
-  <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><div className="shift-table-wrap"><table aria-label="Edit site-wise mess deduction" data-smart-print="off"><thead><tr><th>Site</th><th>Company</th><th>Category</th><th>Duty / rate type</th><th>Deduction (₹)</th><th>Per</th><th>Food</th><th>Remark</th><th>Actions</th></tr></thead><tbody>
+  <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><div className="shift-table-wrap"><table aria-label="Edit site-wise mess deduction" data-smart-print="off"><thead><tr><th>Site</th><th>Company</th><th>Category</th><th>Duty / rate type</th><th>Designation</th><th>Deduction (₹)</th><th>Per</th><th>Food</th><th>Remark</th><th>Actions</th></tr></thead><tbody>
    {draft.sites.map((S,si)=>{const kept=savedSites.has(S.site.toLowerCase()),label=siteDisplayName(S.site)||`site ${si+1}`;
     const rows=S.plans?1:Math.max(S.rules.length,1);
     const head=<><td rowSpan={rows}>{kept?<b title="A saved site keeps its name: joining forms store the site by name.">{siteDisplayName(S.site)}</b>:<input aria-label={`Site name, line ${si+1}`} value={S.site} placeholder="Site name" onChange={e=>setSite(si,{site:e.target.value})}/>}
@@ -122,12 +122,13 @@ function MessEditor({draft,setDraft,savedSites,savedPlans}:{draft:SavedMessMaste
      <td rowSpan={rows}><input aria-label={`Company of ${label}`} value={S.company} onChange={e=>setSite(si,{company:e.target.value})}/></td></>;
     const siteActions=<><button type="button" className="shift-remove" aria-label={`Add rule to ${label}`} onClick={()=>setSite(si,{rules:[...S.rules,{...NEW_RULE}]})}><Plus/></button>
      <button type="button" className="shift-remove" aria-label={`Remove site ${label}`} onClick={()=>{if(!kept||window.confirm(`Remove ${label} from the Mess Master? Employees of this site will get no mess deduction.`))setDraft({...draft,sites:draft.sites.filter((_,j)=>j!==si)});}}><Trash2/></button></>;
-    if(S.plans)return <tr key={si} className="salary-site-first">{head}<td colSpan={6}><b>Mess plan – worker chooses:</b> {planText(draft.plans)}</td><td className="salary-site-actions"><button type="button" className="shift-remove" aria-label={`Remove site ${label}`} onClick={()=>{if(!kept||window.confirm(`Remove ${label} from the Mess Master? Employees of this site will get no mess deduction.`))setDraft({...draft,sites:draft.sites.filter((_,j)=>j!==si)});}}><Trash2/></button></td></tr>;
-    if(!S.rules.length)return <tr key={si} className="salary-site-first">{head}<td colSpan={6}>No rules – no deduction</td><td className="salary-site-actions">{siteActions}</td></tr>;
+    if(S.plans)return <tr key={si} className="salary-site-first">{head}<td colSpan={7}><b>Mess plan – worker chooses:</b> {planText(draft.plans)}</td><td className="salary-site-actions"><button type="button" className="shift-remove" aria-label={`Remove site ${label}`} onClick={()=>{if(!kept||window.confirm(`Remove ${label} from the Mess Master? Employees of this site will get no mess deduction.`))setDraft({...draft,sites:draft.sites.filter((_,j)=>j!==si)});}}><Trash2/></button></td></tr>;
+    if(!S.rules.length)return <tr key={si} className="salary-site-first">{head}<td colSpan={7}>No rules – no deduction</td><td className="salary-site-actions">{siteActions}</td></tr>;
     return S.rules.map((r,ri)=>{const at=`${label} rule ${ri+1}`;
      return <tr key={si+'-'+ri} className={ri===0?'salary-site-first':''}>{ri===0&&head}
       <td><select aria-label={`Category, ${at}`} value={r.category} onChange={e=>setRule(si,ri,{category:e.target.value as MessRule['category']})}><option value="Camp">Camp (Non-local)</option><option value="NonCamp">Non-Camp (Local)</option></select></td>
       <td><select aria-label={`Duty, ${at}`} value={r.duty} onChange={e=>setRule(si,ri,{duty:e.target.value as MessRule['duty']})}><option value="HPC">HPC Rate (8 hrs duty)</option><option value="Fixed">Fixed Rate (12 hrs duty)</option></select></td>
+      <td><input aria-label={`Designation, ${at}`} value={r.designation||''} placeholder="All designations" onChange={e=>setRule(si,ri,{designation:e.target.value})}/><small>Comma-separated</small></td>
       <td><input aria-label={`Deduction, ${at}`} type="number" min={0} step={0.5} placeholder="No deduction" value={r.rate??''} onChange={e=>setRule(si,ri,{rate:amount(e.target.value)})}/></td>
       <td><select aria-label={`Per, ${at}`} value={r.per} disabled={!r.rate} onChange={e=>setRule(si,ri,{per:e.target.value as MessRule['per']})}><option value="day">Per day</option><option value="month">Per month</option></select></td>
       <td><select aria-label={`Food, ${at}`} value={r.food} onChange={e=>setRule(si,ri,{food:e.target.value as MessRule['food']})}><option>Allowed</option><option>Not Allowed</option></select></td>
@@ -135,7 +136,7 @@ function MessEditor({draft,setDraft,savedSites,savedPlans}:{draft:SavedMessMaste
       <td className="salary-site-actions">{ri===0&&siteActions}<button type="button" className="shift-remove" aria-label={`Remove ${at}`} onClick={()=>setSite(si,{rules:S.rules.filter((_,j)=>j!==ri)})}><X/></button></td></tr>;});})}
   </tbody></table></div>
   <div className="salary-site-foot"><button type="button" className="shift-remove salary-btn" onClick={()=>setDraft({...draft,sites:[...draft.sites,{site:'',company:'CMLL',plans:false,rules:[{...NEW_RULE}]}]})}><Plus/>Add site</button></div>
-  <p className="shift-footnote">Blank deduction = no deduction. {MESS_FOOTNOTE} Keep their number: they are saved on the joining forms by their place in the list.</p></div>
+  <p className="shift-footnote">Blank designation = all designations. A matching designation rule wins before the general rule. Blank deduction = no deduction. {MESS_FOOTNOTE} Keep their number: they are saved on the joining forms by their place in the list.</p></div>
 
   <div className="shift-card salary-sites"><h2>Mess plans (mess-plan sites)</h2><div className="shift-table-wrap"><table aria-label="Edit mess plans" data-smart-print="off"><thead><tr><th>Plan</th><th>Deduction (₹)</th><th>Per</th><th>Actions</th></tr></thead><tbody>
    {draft.plans.map((p,i)=><tr key={p.id}><td>{p.label}<small> · code {p.id}</small></td>
