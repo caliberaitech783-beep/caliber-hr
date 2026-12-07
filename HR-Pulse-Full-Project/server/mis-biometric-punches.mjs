@@ -169,23 +169,33 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
  // A database started before one of the two lists existed sends none of it.
  const optional=(sql,params)=>pool.query(sql,params).then(result=>result.rows,error=>{if(error?.code==='42P01')return [];throw error;});
 
- /** Who is present without a punch on which date: Map(employee number → Map(date → {site,code,by})). */
+ /** Who is present without a punch on which date: days, Map(employee number → Map(date → {site,code,by})); held,
+     Map(employee number → Set of dates): the listed public holidays, whose punches are not sent. */
  async function exemptDays(listed,from,to){
   const day=today(),last=to<day?to:day,out=new Map();
-  if(!listed.length||last<from)return out;
+  if(!listed.length||last<from)return {days:out,held:new Map()};
   const marks=await calendar(pool,[...new Set(listed.map(entry=>text(entry.employee_id)).filter(Boolean))],from,to,day);
-  const away=new Set();
-  for(const person of marks?.rows||[])for(const mark of person.days||[])if(NOT_AT_WORK.has(mark.calendar))away.add(employeeNumber(person.code)+'|'+mark.date);
+  const away=new Set(),holiday=new Set(),held=new Map();
+  for(const person of marks?.rows||[])for(const mark of person.days||[]){
+   const key=employeeNumber(person.code)+'|'+mark.date;
+   if(NOT_AT_WORK.has(mark.calendar))away.add(key);
+   if(mark.calendar==='H')holiday.add(key);
+  }
   for(const entry of listed){
    const number=text(entry.number)||employeeNumber(entry.employee_id),until=entry.to_date&&entry.to_date<last?entry.to_date:last;
    if(!number)continue;
    for(let date=entry.from_date>from?entry.from_date:from;date<=until;date=dayAfter(date)){
+    // Owner, 7 Dec 2026, for everyone on the list: "if the user works in PH day no additional pay is given ... in his
+    // roster it should show PH-P". So the punches of a listed public holiday are not sent either: sent, Pulse-II made
+    // the day PH-W (the working day and the PH, 2 days). With nothing sent it is a PH not worked: PH-P by the days
+    // around it (listed days are P), or as the person's scheme pays a PH (Site Staff: none).
+    if(holiday.has(number+'|'+date))(held.get(number)||held.set(number,new Set()).get(number)).add(date);
     if(away.has(number+'|'+date))continue;
     const days=out.get(number)||out.set(number,new Map()).get(number);
     if(!days.has(date))days.set(date,{site:siteLabel(entry),code:text(entry.employee_id)||'CMLL'+number,by:text(entry.added_by)});
    }
   }
-  return out;
+  return {days:out,held};
  }
 
  /** The punches of the machines, EDGE_DAYS either side of the dates, a few days in a statement and one statement at a
@@ -213,7 +223,7 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
   // The two lists are read from the day before as well: personFeed works that day out, and nothing of it is sent.
   const eve=dayBefore(from);
   const [machines,edits,listed,lockedRows]=await Promise.all([pool.query(MIS_DAT_MACHINES_SQL).then(result=>result.rows),optional(MIS_DAT_CORRECTIONS_SQL,[eve,to]),optional(MIS_DAT_EXCEPTIONS_SQL,[eve,to]),optional(MIS_DAT_LOCKED_ABSENT_SQL,[from,to])]);
-  const exempt=await exemptDays(listed,eve,to);
+  const {days:exempt,held:holidayHeld}=await exemptDays(listed,eve,to);
   const pieces=machines.length?await readPunches(machines.map(machine=>machine.machine_key),from,to):[];
 
   // The punches by site and person. One person can have two machine user IDs at a site and use two machines there
@@ -283,7 +293,7 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
     const {code,number,wh}=named(person.matchId);
     if(site.aForm&&!number){missed.ids++;missed.punches+=person.inDates;continue;}
     const exemptOn=exempt.get(number),off=site.off.get(person.matchId),edited=new Set((site.edits.get(person.matchId)||[]).map(edit=>edit.day));
-    const made=personFeed({punches:person.list,wh,from,to,exempt:date=>Boolean(exemptOn?.has(date)||off?.has(date)),corrected:date=>edited.has(date)});
+    const made=personFeed({punches:person.list,wh,from,to,exempt:date=>Boolean(exemptOn?.has(date)||off?.has(date)||holidayHeld.get(number)?.has(date)),corrected:date=>edited.has(date)});
     for(const punch of made.punches)punches.push([code,person.biometricId,punch.at,site.name,punch.type]);
     person.pins=made.pins.map(pin=>[(number||person.biometricId)+'|'+pin.date,[site.name,pin.date,code||person.biometricId,'',pin.inTime,pin.outTime,pin.reason,RULE_BY]]);
    }

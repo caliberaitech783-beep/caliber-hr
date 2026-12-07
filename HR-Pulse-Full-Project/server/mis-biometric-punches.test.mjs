@@ -321,6 +321,20 @@ test('Biometric Exception Master: a listed day is present with no punch asked, e
  assert.deepEqual(early.corrections.map(c=>[c[1],c[2]]),[['2026-11-02','CMLL2050']]);
 });
 
+test('Biometric Exception Master: a public holiday worked sends nothing, so Pulse-II shows PH-P, not PH-W (owner, 7 Dec 2026)',async()=>{
+ const punches=[
+  punch(SASTI,'2050','2026-11-07 09:00:00','0'),punch(SASTI,'2050','2026-11-07 18:00:00','1'),   // before the entry: sent as for everybody
+  punch(SASTI,'2050','2026-11-08 09:00:00','0'),punch(SASTI,'2050','2026-11-08 18:00:00','1'),   // listed, worked the PH: held back
+  punch(SASTI,'2050','2026-11-09 09:00:00','0'),punch(SASTI,'2050','2026-11-09 18:00:00','1')];  // listed working day: present, no punch sent
+ const pool=fakePool({punches,exceptions:[{number:'2050',employee_id:'CMLL2050',site_id:SASTI.id,site:'Sasti OC',from_date:'2026-11-08',to_date:'',added_by:'hr.head'}]});
+ const calendar=async()=>({rows:[{code:'CMLL2050',days:[{date:'2026-11-07',calendar:'H'},{date:'2026-11-08',calendar:'H'},{date:'2026-11-09',calendar:''}]}]});
+ const answer=await ask(pool,'2026-11-07','2026-11-09',{calendar});
+ assert.deepEqual(answer.punches.map(p=>p[2]),['2026-11-07 09:00','2026-11-07 18:00']);
+ assert.deepEqual(answer.corrections,[[0,'2026-11-09','CMLL2050','P','','',EXCEPTION_REASON,'hr.head']]);
+ // Pulse-II reads nothing for the 8th: a PH not worked, which its roster pays as PH-P by the P of the 9th.
+ assert.deepEqual(pulseReads(answer).map(d=>d.date),['2026-11-07','2026-11-09']);
+});
+
 test('NCL machines hold the A-Form No.: the Employee ID is sent, and an ID Employee Master cannot name is left out',async()=>{
  const pool=fakePool({machines:[machine(SASTI),machine(JAYANT)],punches:[
   punch(JAYANT,'AF019','2026-11-03 06:00:00','0'),punch(JAYANT,'AF019','2026-11-03 14:02:00','1'),
