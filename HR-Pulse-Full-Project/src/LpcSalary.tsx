@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {FileSpreadsheet,RefreshCw,X} from 'lucide-react';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import LpcConvert from './LpcConvert';
 import './shift-master.css';
 import './lpc-salary.css';
 
@@ -19,7 +20,7 @@ type HpcPerson={number:string;code:string;name:string;designation:string;scheme:
   basicDays:number;extraDays:number;slipBasic:number;basic:number;otherAllowance:number;otherEarnings:number;gross:number;net:number;heads:Head[];problems:string[]};
 type Result={site:string;month:string;hpc:HpcPerson[];nonHpc:Person[];others:{notSet:number;open:number};rates:{from:string;rates:Record<string,number>};lpcDaysMax:number};
 type Site={id:string;name:string};
-type Tab='nonHpc'|'hpc'|'rates';
+type Tab='convFix'|'convHpc'|'nonHpc'|'hpc'|'rates';
 
 const rupees=(n:number)=>'₹'+Math.round(n).toLocaleString('en-IN');
 const lastMonth=()=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');};
@@ -93,7 +94,7 @@ export default function LpcSalary({grant}:{grant:string}){
   const [site,setSite]=useState('');
   const [month,setMonth]=useState(lastMonth);
   const [data,setData]=useState<Result|null>(null);
-  const [tab,setTab]=useState<Tab>('nonHpc');
+  const [tab,setTab]=useState<Tab>('convFix');
   const [open,setOpen]=useState<Person|HpcPerson|null>(null);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
@@ -114,19 +115,21 @@ export default function LpcSalary({grant}:{grant:string}){
 
   return <section className="shift-master lpc" aria-labelledby="lpc-title">
     <div className="shift-title"><span className="shift-icon"><FileSpreadsheet/></span><div><small>PAYROLL MANAGEMENT</small><h1 id="lpc-title">LPC Salary</h1>
-      <p>The salary as made: payslips finalized in Payroll Processing, HPC and Non-HPC apart. Non-HPC: gross ÷ the category's wage rate; the whole days (at most 26) × rate are A-Basic, the rest is B-Other allowance, EPF on A-Basic. HPC: basic days at most 26, the days above 26 go from the basic to Other allowance. The payslips, gross and net are not changed.</p></div></div>
+      <p>Convert Non-HPC / HPC → LPC: one click turns the salary sheet saved in Pulse-II Salary Processing into the LPC salary and its conversion slips. The other two lists read the payslips finalized in HR Pulse's Payroll Processing. Non-HPC: gross ÷ the category's wage rate; the whole days (at most 26) × rate are A-Basic, the rest is B-Other allowance, EPF on A-Basic. HPC: basic days at most 26, the days above 26 go from the basic to Other allowance. The payslips, gross and net are not changed.</p></div></div>
     <div className="shift-site">
       <label>Site<select value={site} onChange={e=>setSite(e.target.value)}><option value="">Choose a site</option>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       <label>Month<input type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
       <button type="button" className="shift-refresh" aria-label="Read again" disabled={loading||!site} onClick={()=>void load()}><RefreshCw/></button>
       <span>{loading?'Loading…':data?summary:site?'':'Choose a site.'}</span>
     </div>
-    {error&&<p className="error" role="alert">{error}</p>}
+    {error&&!tab.startsWith('conv')&&<p className="error" role="alert">{error}</p>}
+    <div className="lpc-tabs" role="tablist" aria-label="LPC Salary">
+      {([['convFix','Convert Non-HPC → LPC'],['convHpc','Convert HPC → LPC'],['nonHpc',`Non-HPC LPC (${data?.nonHpc.length??0})`],['hpc',`HPC LPC (${data?.hpc.length??0})`],['rates','Wage rates']] as const).map(([id,name])=>
+        <button key={id} type="button" role="tab" aria-selected={tab===id} onClick={()=>setTab(id)}>{name}</button>)}
+    </div>
+    {tab==='convFix'&&<LpcConvert key="FIX" grant={grant} site={site} month={month} scheme="FIX"/>}
+    {tab==='convHpc'&&<LpcConvert key="HPC" grant={grant} site={site} month={month} scheme="HPC"/>}
     {data&&<>
-      <div className="lpc-tabs" role="tablist" aria-label="LPC Salary">
-        {([['nonHpc',`Non-HPC LPC (${data.nonHpc.length})`],['hpc',`HPC LPC (${data.hpc.length})`],['rates','Wage rates']] as const).map(([id,name])=>
-          <button key={id} type="button" role="tab" aria-selected={tab===id} onClick={()=>setTab(id)}>{name}</button>)}
-      </div>
       {tab==='nonHpc'&&<LpcList key="nonHpc" people={data.nonHpc} list="lpc-salary-non-hpc" label="Non-HPC" month={data.month} onOpen={setOpen}/>}
       {tab==='hpc'&&<HpcList people={data.hpc} month={data.month} onOpen={setOpen}/>}
       {tab==='nonHpc'&&<p className="lpc-note">* EPF fixed at ₹3,000 once A-Basic is above ₹25,000. EPF on A-Basic is shown beside the PF of the payslip; gross, PF and net are as on the finalized payslip and are not changed. Click an Employee ID for the LPC sheet.</p>}
