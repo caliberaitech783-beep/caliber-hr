@@ -5,8 +5,8 @@ import {api} from './api';
 
 vi.mock('./api',()=>({api:vi.fn()}));
 const line=(extra:object)=>({number:'101',code:'CMLL101',name:'Ramesh Yadav',designation:'Fitter',scheme:'Non-HPC',skill:'C',rateFrom:'HPC rate of category C',
-  monthDays:30,paidDays:30,gross:30000,net:26400,rate:1409,unitDays:21.29,lpcDays:21,basic:29589,incentive:411,pfWage:29589,pfFixed:true,epf:3000,problems:[],
-  heads:[{sn:1,head:'TOTAL DAYS',value:30},{sn:2,head:'LPC DAYS',value:21},{sn:3,head:'EARNED BASIC',value:29589},{sn:4,head:'PERFORMANCE INCENTIVE',value:411}],...extra});
+  monthDays:30,paidDays:30,gross:30000,net:26400,rate:1409,unitDays:21.29,lpcDays:21,basic:29589,incentive:411,pfWage:29589,pfFixed:true,epf:3000,slipPf:1800,problems:[],
+  heads:[{sn:1,head:'TOTAL DAYS',value:30},{sn:2,head:'LPC DAYS',value:21},{sn:3,head:'A-BASIC',value:29589},{sn:4,head:'B-OTHER ALLOWANCE',value:411},{sn:5,head:'PF (payslip)',value:1800}],...extra});
 const hpc={number:'102',code:'CMLL102',name:'Suresh Kumar',designation:'Driver',scheme:'HPC',skill:'C',monthDays:30,paidDays:30,basicDays:26,extraDays:4,slipBasic:42270,
   basic:36634,otherAllowance:5636,otherEarnings:4500,gross:46770,net:41700,problems:[],heads:[{sn:1,head:'BASIC DAYS (max 26)',value:26},{sn:2,head:'OTHER ALLOWANCE',value:5636}]};
 
@@ -20,7 +20,10 @@ it('shows the Non-HPC and HPC LPC of the finalized payslips apart, and the LPC s
   render(<LpcSalary grant="g"/>);
   const row=(await screen.findByRole('button',{name:'CMLL101'})).closest('tr')!;
   const cells=[...row.querySelectorAll('td')].map(td=>td.textContent);
-  for(const text of ['₹30,000','21.29','21','₹29,589','₹411','₹3,000 *','₹26,400'])expect(cells).toContain(text);
+  for(const text of ['₹30,000','21.29','21','₹29,589','₹411','₹3,000 *','₹1,800','₹26,400'])expect(cells).toContain(text);
+  const headings=screen.getAllByRole('columnheader').map(th=>th.textContent??'');
+  for(const name of ['A-Basic','B-Other allowance','EPF on A-Basic','PF (payslip)'])expect(headings.some(h=>h.startsWith(name))).toBe(true);
+  expect(screen.queryByText(/Performance incentive/i)).not.toBeInTheDocument();
   expect(screen.getByText(/1 Non-HPC · 1 HPC · Majri OC · November 2026 · 2 not finalized yet · 1 with no salary type/)).toBeInTheDocument();
   expect(screen.queryByRole('button',{name:'CMLL102'})).not.toBeInTheDocument();
 
@@ -38,7 +41,8 @@ it('shows the Non-HPC and HPC LPC of the finalized payslips apart, and the LPC s
   fireEvent.click(screen.getByRole('tab',{name:'Non-HPC LPC (1)'}));
   fireEvent.click(screen.getByRole('button',{name:'CMLL101'}));
   const sheet=screen.getByRole('dialog',{name:/Ramesh Yadav/});
-  expect(within(sheet).getByText('PERFORMANCE INCENTIVE')).toBeInTheDocument();
+  expect(within(sheet).getByText('B-OTHER ALLOWANCE')).toBeInTheDocument();
+  expect(within(sheet).getByText('₹1,800')).toBeInTheDocument();
   expect(within(sheet).getByText('₹29,589')).toBeInTheDocument();
   fireEvent.click(within(sheet).getByRole('button',{name:'Close'}));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

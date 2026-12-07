@@ -6,9 +6,13 @@
 // Processing. So this page reads the FINALIZED payslips of the site and month and shows the LPC split of each, in two
 // lists, HPC and Non-HPC (Site Staff with Non-HPC). It changes nothing: the payslips, gross and net stay as issued, and
 // Payroll Processing does not split the salary itself.
-// Non-HPC (slipLpc):
-//   LPC days = gross ÷ wage rate, whole days, never more than the paid days or 26
-//   EARNED BASIC = rate × LPC days; PERFORMANCE INCENTIVE = gross − EARNED BASIC; EPF 12% of it, ₹3,000 above ₹25,000
+// Non-HPC (slipLpc; owner's note of 7 Dec 2026: "Divide salary earning by wage rate, Ex. 30000 / 1409 = 21.29. Here LPC
+// days will be before decimal like 21 and after decimal it will go into B-Other allowance. If the days surpass 26 then it
+// will consider 26 as A-Basic and remaining in B-Other allowance. Further, all the EPF calculation will be on A-Basic";
+// "change Performance incentive name to B-Other Allowance"; "no attendance should be changed or salary should be changed"):
+//   LPC days = gross ÷ wage rate, the whole days, at most 26
+//   A-BASIC = rate × LPC days; B-OTHER ALLOWANCE = gross − A-BASIC; EPF 12% of A-BASIC, ₹3,000 above ₹25,000
+//   shown beside the PF and net of the payslip, which stay as issued
 //   Wage rate: the site's GOVBASIC of the category in the Salary Head Master on the 1st of the month, else the HPC rate
 //   of the category (LPC_RATES).
 // HPC (slipHpc; owner's note of 7 Dec 2026: "Basic days – max 26 or keep as it is. If days increase [beyond] 26 then
@@ -29,9 +33,11 @@ export * from "./lpc-rule.mjs";
 /** The LPC line of one finalized payslip. rate: the wage rate a day (0 = no category, no split). */
 export function slipLpc(slip,rate){
   const gross=money(slip?.gross),paidDays=Math.max(0,Number(slip?.paidDays)||0);
-  // At or above the rate a day, every paid day is an LPC day (at most 26); below it, gross ÷ rate (lpcSplit).
-  const split=lpcSplit({earning:gross,perDay:paidDays>0?gross/paidDays:0,rate,paidDays});
-  return {monthDays:Number(slip?.days)||0,paidDays,gross,net:money(slip?.net),rate:rate||0,...split};
+  const base={monthDays:Number(slip?.days)||0,paidDays,gross,net:money(slip?.net),slipPf:money(slip?.deductions?.pf),rate:rate||0};
+  if(!(rate>0)) return {...base,...lpcSplit({earning:gross,rate:0})};
+  const unitDays=Math.round(gross/rate*100)/100,lpcDays=Math.min(LPC_DAYS_MAX,Math.trunc(gross/rate));
+  const basic=Math.min(gross,money(rate*lpcDays)),epfOn=lpcSplit({earning:basic,rate:0});
+  return {...base,unitDays,lpcDays,basic,incentive:gross-basic,pfWage:basic,pfFixed:epfOn.pfFixed,epf:epfOn.epf};
 }
 
 /** The HPC split of one finalized payslip: the basic up to 26 days, the days above them as Other allowance. */
@@ -49,8 +55,8 @@ const hpcHeads=line=>[['TOTAL DAYS',line.monthDays],['PAID DAYS',line.paidDays],
 /** The sheet of one person, in the ERP's words. */
 export function slipHeads(line){
   return [['TOTAL DAYS',line.monthDays],['PAID DAYS',line.paidDays],['GROSS EARNING (payslip)',line.gross],['GOVBASIC',line.rate],
-    ['CALCULATEPAIDDAYS',line.unitDays===null?line.lpcDays??'':Math.trunc(line.unitDays)],['LPC DAYS',line.lpcDays??''],
-    ['EARNED BASIC',line.basic],['PERFORMANCE INCENTIVE',line.incentive],['EPF (on earned basic)',line.epf],['NET PAY (payslip)',line.net]]
+    ['GROSS ÷ WAGE RATE',line.unitDays??''],['LPC DAYS',line.lpcDays??''],
+    ['A-BASIC',line.basic],['B-OTHER ALLOWANCE',line.incentive],['EPF (on A-Basic)',line.epf],['PF (payslip)',line.slipPf],['NET PAY (payslip)',line.net]]
     .map(([head,value],i)=>({sn:i+1,head,value}));
 }
 

@@ -56,11 +56,14 @@ test('lpcSplit never gives a basic above the earned salary', () => {
   assert.ok(s.basic <= 1000 && s.incentive >= 0);
 });
 
-test('a finalized payslip: gross ÷ rate, never more than the paid days or 26; gross and net as issued', () => {
-  const nonHpc = slipLpc({days: 30, paidDays: 30, gross: 30000, net: 26400}, 1409);
-  assert.deepEqual([nonHpc.lpcDays, nonHpc.basic, nonHpc.incentive, nonHpc.epf, nonHpc.gross, nonHpc.net], [21, 29589, 411, 3000, 30000, 26400]);
-  const high = slipLpc({days: 30, paidDays: 26, gross: 40534, net: 38000}, 1409); // ₹1,559 a day, above the rate
-  assert.deepEqual([high.unitDays, high.lpcDays, high.basic, high.incentive], [null, 26, 36634, 3900]);
+test('Non-HPC (the owner note): gross ÷ rate, the whole days are A-Basic (at most 26), the rest B-Other allowance, EPF on A-Basic; payslip as issued', () => {
+  const nonHpc = slipLpc({days: 30, paidDays: 30, gross: 30000, net: 26400, deductions: {pf: 1800}}, 1409);
+  assert.deepEqual([nonHpc.unitDays, nonHpc.lpcDays, nonHpc.basic, nonHpc.incentive, nonHpc.epf, nonHpc.slipPf, nonHpc.gross, nonHpc.net],
+    [21.29, 21, 29589, 411, 3000, 1800, 30000, 26400]);
+  const small = slipLpc({days: 30, paidDays: 30, gross: 18500}, 1354); // the ERP sheet: 13.66 → 13
+  assert.deepEqual([small.lpcDays, small.basic, small.incentive, small.epf], [13, 17602, 898, 2112]);
+  const high = slipLpc({days: 30, paidDays: 26, gross: 40534, net: 38000}, 1409); // 28.77 days: 26 is A-Basic
+  assert.deepEqual([high.unitDays, high.lpcDays, high.basic, high.incentive], [28.77, 26, 36634, 3900]);
   const capped = slipLpc({days: 31, paidDays: 31, gross: 60000}, 1409);
   assert.equal(capped.lpcDays, LPC_DAYS_MAX);
   const none = slipLpc({days: 30, paidDays: 30, gross: 30000}, 0);
