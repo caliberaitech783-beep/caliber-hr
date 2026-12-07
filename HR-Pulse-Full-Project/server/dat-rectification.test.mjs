@@ -151,6 +151,7 @@ function fakeDb() {
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
     if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).slice(-1)};
     if (/FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === p[0])};
+    if (/requested_at>now..-make_interval/.test(sql)) return {rows: s.justAsked ? [{}] : []};
     throw new Error('Unexpected query: ' + sql);
   };
   return {s, pool: {query}};
@@ -581,4 +582,14 @@ test('only In punches of November 2026 (owner, 5 Dec 2026): P with its own remar
   assert.deepEqual(p.days.map(d => [d.final, d.kind, d.editable, d.inOnly]), [['P', 'ok', false, true], ['P', 'ok', false, false]]);
   assert.equal(p.days[0].remark, 'Only In punches counted present (hard rule for 1–30 Nov 2026)');
   assert.equal(p.days[1].remark, 'Single punch counted present (hard rule for 1–30 Nov 2026)');
+});
+
+// 7 Dec 2026: one OTP request a minute for the same person, site and kind of request, as every Pulse-II OTP.
+test('a second OTP request within a minute is refused, and nothing is sent', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), hr = {actor: 'damini', name: 'Damini'};
+  const body = {site: 'Majri OC', from: D[0], to: D[1], directors: ['manishchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}]};
+  await api(hr, 'dat/rectification/otp', 'POST', body);
+  db.s.justAsked = true;
+  await assert.rejects(api(hr, 'dat/rectification/otp', 'POST', body), e => e.status === 429 && /less than a minute ago/.test(e.message));
+  assert.equal(sent.messages.length, 1);
 });

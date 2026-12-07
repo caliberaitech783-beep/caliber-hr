@@ -58,11 +58,18 @@ it('a Director releases a hold with the OTP from the CALIBER HR bot and approves
  fireEvent.click(await table.findByRole('button',{name:'Release the salary of Sunil Pawar'}));
  const form=within(await screen.findByRole('form',{name:'Release the salary of Sunil Pawar'}));
  expect(screen.getByRole('status')).toHaveTextContent('OTP sent on the CALIBER HR bot to mohitchadda, manishchadda, rahulchadda');
+ // 7 Dec 2026: the box says till when the OTP is valid and what the release pays, and can send the OTP again.
+ expect(form.getByText(/valid 10 minutes, till /)).toBeTruthy();
+ expect(form.getByRole('note')).toHaveTextContent('If released: ₹27,540 goes for payment · held for: Attendance query');
+ expect(form.getByRole('button',{name:'Send the OTP again'})).toBeTruthy();
  fireEvent.change(form.getByLabelText('OTP *'),{target:{value:'49a3817'}});
  expect(form.getByLabelText('OTP *')).toHaveValue('493817');
  fireEvent.click(form.getByRole('button',{name:/Release/}));
  await waitFor(()=>expect(posts.map(p=>p.path)).toEqual(['salary-hold/otp','salary-hold/otp-verify']));
  expect(posts[1].body).toMatchObject({id:'0f0e',otp:'493817'});
+ // The box leaves at once and the result stands where it was.
+ expect(await screen.findByText(/Sunil Pawar's salary is released: ₹27,540 goes for payment with the rest./)).toBeTruthy();
+ expect(screen.queryByRole('form',{name:'Release the salary of Sunil Pawar'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:/Approve 1/}));
  await waitFor(()=>expect(posts[2].path).toBe('salary-hold/approve'));
 });
