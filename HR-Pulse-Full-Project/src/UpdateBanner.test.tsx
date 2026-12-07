@@ -14,7 +14,12 @@ it('offers a reload only after the live release changes',async()=>{
  expect(screen.queryByRole('status')).toBeNull();
  commit='bbb';
  await act(async()=>{await vi.advanceTimersByTimeAsync(1100);});
- expect(screen.getByRole('status')).toHaveTextContent('A new version of HR Pulse is ready.');
+ expect(screen.getByRole('status')).toHaveTextContent('Update available. Reload now to get the update, or keep working: it will load the next time you sign in.');
+ // Owner, 7 Dec 2026: Reload now asks first; No keeps the page and the notice.
+ const ask=vi.fn(()=>false);vi.stubGlobal('confirm',ask);
+ fireEvent.click(screen.getByRole('button',{name:'Reload now'}));
+ expect(ask).toHaveBeenCalledWith('Unsaved entries on this page will be lost. Reload now?');
+ expect(screen.getByRole('status')).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Later'}));
  expect(screen.queryByRole('status')).toBeNull();
 });
