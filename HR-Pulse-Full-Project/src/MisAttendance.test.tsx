@@ -1,7 +1,7 @@
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {CHANGE_REASONS} from './attendanceChangeReasons';
-import {otpOf, OWNER_OTP} from './MisAttendanceChange';
+import {otpOf, OWNER_OTP, moneyText} from './MisAttendanceChange';
 import MisAttendance from './MisAttendance';
 import {mapMisAttendance} from './misAttendanceModel';
 
@@ -251,6 +251,13 @@ it('asks who, where, when and why to mark a person with no card present in MIS',
   const otp = screen.getByRole('form', {name: 'Enter the OTP from Mohit Chadda'});
   expect(within(otp).getByText(/OTP sent to Mohit Chadda only .* valid for 60 minutes/)).toBeTruthy();
   expect(within(otp).getByLabelText('OTP from Mohit Chadda')).toBeTruthy();
+});
+
+// Owner, 7 Dec 2026: the one who decides sees the scheme and the tentative profit or loss of the day, from Pulse-II.
+it('says the scheme and the tentative profit or loss Pulse-II worked out', () => {
+  expect(moneyText()).toBe('');
+  expect(moneyText({side: 'loss', scheme: 'HPC', rate: 1341})).toBe('HPC · Tentative loss to the company if passed: ₹1,341 for 1 day (PF, OT and ex-gratia not counted)');
+  expect(moneyText({side: 'profit', scheme: 'Scheme not set', rate: 0})).toBe('Scheme not set · no salary line in MIS, so no amount');
 });
 
 // Owner, 4 Dec 2026: Absent to Present only with Mohit Chadda's OTP, valid 60 minutes; Pulse-II decides who gets it.

@@ -981,3 +981,13 @@ Owner: “site wise delete button so that that should be deleted permanently sit
 - In Add leave allocation, the first field is `Employee ID`, sourced only from the Employee Master employees belonging to the Site / Office selected on the allocation page.
 - `Employee` is the next field and is read-only. It is populated from the selected Employee ID; the server always saves the authoritative Employee Master name instead of accepting a typed or stale name.
 - The Allocate action remains disabled until a Site / Office is selected.
+
+# OTP boxes: send again, valid till, the result in place, and the tentative profit or loss
+
+Owner, 7 December 2026, after the same was done in Pulse-II: "Now do the same for HR Pulse". His words there: "the resend option should be there", an OTP box that "is taking the OTP but not moving ahead" is a bug, and "everybody will see the loss or profit on their screen ... the person who is taking the decision should know whether it to take the decision or not".
+
+- **Salary Hold › release a held salary** (`src/SalaryHold.tsx`): the box says till when the OTP is valid, what the release pays ("If released: ₹… goes for payment", with the hold remark), and has **Send the OTP again** (Pulse-II makes a new OTP for the same hold, once a minute; the earlier one stops). Once the OTP is taken the box leaves at once and the result stands where it was, while the sheet is read again; a wrong OTP is said inside the box.
+- **Trip card attendance change** (`src/MisAttendanceChange.tsx`): the OTP box says the clock time the OTP is valid till, and, when Pulse-II sends it (`money` on the answer of `attendance/mis/change`), the person's scheme and the tentative profit (made Absent) or loss (made Present) of the day: one day at the person's own rate from Pulse-II's salary master; PF, OT and ex-gratia are not counted. Shown to every login that can ask for the change. A Pulse-II that sends no `money` shows nothing. Send OTP again says the earlier OTP no longer works.
+- **One OTP request a minute** for the same person, site and kind of request on HR Pulse's own OTPs (rectification changes, unlock, link a biometric ID: `askedJustNow` in `server/dat-rectification.mjs`, 429 "An OTP was sent less than a minute ago"). Asking again after a minute replaces the earlier OTP as before.
+- Not done: a cancel button for a waiting request; the leave Directors' OTP and the new-employee OTP were left as they are (both have Resend OTP).
+- `src/SalaryHold.test.tsx`, `src/MisAttendance.test.tsx` and `server/dat-rectification.test.mjs` check it.

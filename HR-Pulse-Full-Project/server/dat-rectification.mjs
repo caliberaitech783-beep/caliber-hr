@@ -33,6 +33,13 @@ import {employeeNumber} from './employee-number.mjs';
 
 export const MAX_MANUAL_PEOPLE = 3000;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
+// One OTP request a minute for the same person, site and kind of request (7 Dec 2026, as every Pulse-II OTP): the button cannot
+// flood the Directors' Telegram. Asking again after a minute replaces the earlier OTP, as before.
+export const OTP_ASK_GAP_SECONDS = 60;
+const askedJustNow = async (db, site, action, actor) => {
+  const {rows} = await db.query(`SELECT 1 FROM hr_dat_edit_requests WHERE site_id=$1 AND action=$2 AND requested_by=$3 AND requested_at>now()-make_interval(secs=>$4) LIMIT 1`, [site.id, action, actor, OTP_ASK_GAP_SECONDS]);
+  if (rows.length) fail('An OTP was sent less than a minute ago. Wait a minute, then ask again.', 429);
+};
 const clean = (value, max = 80) => String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const plain = value => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const dmy = day => day.split('-').reverse().join('-');
@@ -459,6 +466,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       if (!picked.length) fail('Choose at least one Director.');
       const found = await linkLines(pool, site, biometricId), line = found.lines.find(l => l.registerId === registerId);
       if (!line) fail('Choose the Employee Master line this ID belongs to.');
+      await askedJustNow(pool, site, 'LINK', profile.actor);
       const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000), day = today();
       const changes = {biometricId, key: found.key, registerId, code: line.code, name: line.name, employeeSite: line.site, candidates: found.lines.length};
@@ -559,6 +567,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const manual = await readManual(pool, site, from, to);
       const sources = await readSources(site, from, to, manual);
       const rows = checkChanges(build(sources, manual, await readEdits(pool, site, from, to), await readLocks(pool, site, from, to)), changes);
+      await askedJustNow(pool, site, 'CHANGES', profile.actor);
       const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       await tx(async db => {
@@ -622,6 +631,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const route = await officeHrOnly(pool, site, profile);
       const picked = route.directors.filter(d => chosen.includes(norm(d.username)));
       if (!picked.length) fail('Choose at least one Director.');
+      await askedJustNow(pool, site, 'UNLOCK', profile.actor);
       const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       const days = await tx(async db => {
