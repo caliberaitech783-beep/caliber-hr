@@ -98,6 +98,14 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
+  // Cancel this request: Pulse-II stops the OTP at once, then the box closes. If Pulse-II cannot be reached the box stays and says why.
+  async function cancelAsked() {
+    if (busy || !asked) return;
+    setBusy(true); setError('');
+    try { await api<Asked>(grant, 'attendance/mis/change/cancel', 'POST', {id: asked.id}); onCancel(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
   async function again() {
     if (busy || !sent) return;
     setBusy(true); setError('');
@@ -117,7 +125,7 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
     <label>OTP from {from.name}<input name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required autoFocus/></label>
     <button type="submit" disabled={busy}>{busy ? 'Checking…' : 'Confirm with OTP'}</button>
     <button type="button" disabled={busy} onClick={again}>Send OTP again</button>
-    <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+    <button type="button" disabled={busy} onClick={() => void cancelAsked()}>Cancel this request</button>
     {error && <p role="alert">{error}</p>}
   </form>;
 

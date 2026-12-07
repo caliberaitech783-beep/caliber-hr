@@ -91,6 +91,11 @@ export function SalaryHold({grant,actor}:{grant:string;actor:string}){
   catch(err){setError((err as Error).message);}
   finally{setBusy(false);}
  }
+ // Cancel this request: Pulse-II stops the OTP at once and the salary stays on hold. If Pulse-II cannot be reached the box stays and says why.
+ async function cancelOtp(){if(!otp||busy)return;const who=otp;setBusy(true);setError('');
+  try{await api<Record<string,unknown>>(grant,'salary-hold/otp-cancel','POST',{id:who.id});setOtp(null);setCode('');setMessage(`The OTP request for ${who.name} was cancelled. The OTP no longer works; the salary stays on hold.`);}
+  catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
  async function verify(event:FormEvent){event.preventDefault();if(!otp||busy)return;const who=otp;
   setBusy(true);setError('');setMessage('');
   try{await api<Record<string,unknown>>(grant,'salary-hold/otp-verify','POST',{...body(),id:who.id,otp:code});
@@ -158,7 +163,7 @@ export function SalaryHold({grant,actor}:{grant:string;actor:string}){
     <label>OTP *<input value={code} inputMode="numeric" maxLength={6} autoFocus onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/></label>
     <button className="primary" disabled={busy||code.length!==6}><ShieldCheck/> Release</button>
     <button type="button" disabled={busy} onClick={()=>void askRelease(otp.line,true)}>Send the OTP again</button>
-    <button type="button" className="shift-remove" onClick={()=>setOtp(null)}>Cancel</button>
+    <button type="button" className="shift-remove" disabled={busy} onClick={()=>void cancelOtp()}>Cancel this request</button>
     {error&&<p role="alert" className="shift-help">{error}</p>}
    </form>}
    {released&&!otp&&<p className="salary-hold-panel" role="status"><b>{released}</b> The sheet is being read again; nothing more needs to be done.</p>}
