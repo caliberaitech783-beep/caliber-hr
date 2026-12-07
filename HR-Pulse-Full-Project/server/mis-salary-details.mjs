@@ -145,6 +145,16 @@ const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,site_id::text AS s
 const JOINED_SQL=`SELECT code,data->>'siteId' AS site_id,coalesce(data->'officeData','{}'::jsonb) AS office FROM hr_records
  WHERE kind='employees' AND status IN ('ACTIVE','APPROVED','INACTIVE')`;
 
+/**
+ * Payroll Management › LPC Salary (lpc-salary.mjs): the salary details (scheme, skill, fixed salary, Site Staff) of the
+ * employee numbers asked, by the same rules as the feed. Returns a Map number → person.
+ */
+export async function salaryPeople(db,numbers){
+ const [register,joined]=await Promise.all([db.query(REGISTER_SQL+` AND hr_employee_number(data->>'employeeId')=ANY($1)`,[numbers]),
+  db.query(JOINED_SQL+` AND hr_employee_number(code)=ANY($1)`,[numbers])]);
+ return new Map(salaryDetails(register.rows,joined.rows).people.map(p=>[p.number,p]));
+}
+
 /** Salary Head Master: each HPC person's heads on the date (see the top of this file). Changes people in place; returns how many got heads. */
 export function attachSalaryHeads(people,registerRows,joinedRows,heads,entries,date){
  if(!entries.length)return 0;
