@@ -9,6 +9,8 @@ test('Non-HPC: the owner\'s note, ₹30,000 ÷ ₹1,409 = 21.29: A-Basic ₹29,5
   const line=convertNonHpc({...asMade,payableDays:30,monthDays:30,fixedSalary:30000,earning:30000,gross:30000,deductions:5075,net:24925,toPay:24925},1409);
   assert.deepEqual([line.unitDays,line.lpcDays,line.basic,line.otherAllowance,line.epf,line.pfFixed],[21.29,21,29589,411,3000,true]);
   assert.deepEqual([line.gross,line.sheetEpf,line.sheetDeductions,line.sheetNet,line.sheetToPay],[30000,1800,5075,24925,24925],'the sheet\'s own figures are kept beside');
+  const days=convertNonHpc({...asMade,payableDays:30,earning:30000,gross:30000,deductions:5075,net:24925,otDays:0,phWorkedDays:1,totalDays:31,exGratia:1000,toPay:25925},1409);
+  assert.deepEqual([days.otDays,days.phWorkedDays,days.totalDays,days.exGratia,days.toPay],[0,1,31,1000,24725],'after net as on the sheet; total pay = net (EPF on A-Basic) + ex-gratia');
   assert.deepEqual([line.epf,line.pt,line.mess,line.deductions,line.net,line.toPay],[3000,200,3075,6275,23725,23725],'EPF on A-Basic overwrites the sheet\'s EPF; deductions, net and to pay follow it');
 });
 
