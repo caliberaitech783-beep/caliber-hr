@@ -148,6 +148,7 @@ function fakeDb() {
     if (/AS day,person_key,status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
     if (/DELETE FROM hr_dat_final/.test(sql)) { const before = s.final.length; s.final = s.final.filter(f => !p[1].includes(f.day)); return {rows: [], rowCount: before - s.final.length}; }
     if (/attempts=attempts\+1/.test(sql)) { s.requests.find(r => r.id === p[0]).attempts++; return {rows: []}; }
+    if (/SET status='CANCELLED'/.test(sql)) { const r = s.requests.find(q => q.id === p[0] && q.status === 'PENDING'); if (!r) return {rows: []}; Object.assign(r, {status: 'CANCELLED', otp_hash: null}); return {rows: [{action: r.action}]}; }
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
     if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).slice(-1)};
     if (/FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === p[0])};
@@ -225,6 +226,18 @@ test('a wrong manual attendance upload can be deleted without deleting biometric
   await assert.rejects(lockedApi(profile, 'dat/rectification/manual/delete', 'POST', {site: 'Majri OC', from: D[0], to: D[1]}), /Unlock those dates before deleting/);
   assert.equal(locked.s.manual.length, 2);
   assert.deepEqual(lockedSent.audit, []);
+});
+
+test('a waiting OTP request is cancelled by the Office HR: the OTP stops working at once and nothing changes', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent);
+  const officeHr = {actor: 'damini', name: 'Damini'}, other = {actor: 'sitehr', name: 'Site HR'};
+  const asked = await api(officeHr, 'dat/rectification/otp', 'POST', {site: 'Majri OC', from: D[0], to: D[1], directors: ['mohitchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'Out punch missed'}]});
+  const otp = otpOf(sent.messages[0].message);
+  await assert.rejects(api(other, 'dat/rectification/cancel', 'POST', {site: 'Majri OC', id: asked.id}), e => e.status === 403);
+  assert.deepEqual(await api(officeHr, 'dat/rectification/cancel', 'POST', {site: 'Majri OC', id: asked.id}), {cancelled: true});
+  await assert.rejects(api(officeHr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), e => e.status === 409 && /was cancelled/.test(e.message));
+  await assert.rejects(api(officeHr, 'dat/rectification/cancel', 'POST', {site: 'Majri OC', id: asked.id}), e => e.status === 409 && /no longer waiting/.test(e.message));
+  assert.equal(db.s.edits.length, 0);
 });
 
 test('Edit is locked; only the site Office HR asks, one OTP for the selection, and the OTP applies it, also on a locked day', async () => {

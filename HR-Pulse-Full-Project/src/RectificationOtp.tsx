@@ -86,6 +86,13 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
    setPending({id:out.id,from:data.from,to:data.to,count:out.count,employees:out.employees,directors:out.sentTo,requestedBy:'you',expires:out.expires});setOtp('');
   }catch(e){setProblem((e as Error).message);}finally{setBusy('');}
  }
+ // Cancel this request: the OTP stops working at once and the box leaves (owner, 7 Dec 2026).
+ async function cancel(){
+  if(!pending)return;
+  setBusy('cancel');setProblem('');
+  try{await api(grant,'attendance/dat/rectification/cancel','POST',{site,id:pending.id});setPending(null);setOtp('');}
+  catch(e){setProblem((e as Error).message);}finally{setBusy('');}
+ }
  async function verify(){
   clear();
   if(!pending)return;
@@ -140,6 +147,7 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
     The OTP makes exactly these changes; a selection changed after this needs a new OTP.</p>
    <input aria-label="Directors' OTP" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/>
    <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void verify()}>{busy==='verify'?'Checking…':'Verify and apply'}</button>
+   <button type="button" disabled={Boolean(busy)} onClick={()=>void cancel()}>{busy==='cancel'?'Cancelling…':'Cancel this request'}</button>
   </div>}
   {prepared&&<p className="attendance-success" role="status">{prepared}</p>}
   {problem&&<p className="error" role="alert">{problem}</p>}

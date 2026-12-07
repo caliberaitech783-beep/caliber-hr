@@ -46,3 +46,16 @@ it('a login that may not link sees the lines and who can', async()=>{
  expect(screen.queryByRole('button',{name:'Request link OTP'})).toBeNull();
  expect((screen.getAllByRole('radio')[0] as HTMLInputElement).disabled).toBe(true);
 });
+
+it('Cancel this request stops the waiting OTP and takes the OTP box away', async()=>{
+ const calls=server();
+ render(<DatIdLink grant={grant} site="Gauri Pauni OB 2nd" biometricId="16242" onClose={()=>{}} onLinked={async()=>{}}/>);
+ await screen.findByRole('table',{name:'Employee Master lines of 16242'});
+ fireEvent.click(screen.getByRole('radio',{name:'Link to CMLL16242 ANKIT KUMAR PATEL at Gauri Pauni OB 2nd'}));
+ fireEvent.click(screen.getByRole('button',{name:'Request link OTP'}));
+ await screen.findByRole('group',{name:"Enter the Directors' link OTP"});
+ fireEvent.click(screen.getByRole('button',{name:'Cancel this request'}));
+ await waitFor(()=>expect(screen.queryByRole('group',{name:"Enter the Directors' link OTP"})).toBeNull());
+ expect(calls.find(c=>c.url.includes('dat/rectification/cancel'))!.body).toEqual({site:'Gauri Pauni OB 2nd',id:'11111111-2222-4333-8444-555555555555'});
+ expect(screen.getByRole('button',{name:'Request link OTP'})).toBeTruthy();
+});
