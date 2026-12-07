@@ -11,6 +11,16 @@ for(const [label,options] of [['stale',{version:2}],['pending',{status:'PENDING'
 test('rejects unauthorized, unsupported and duplicate selection before transaction',async()=>{const service=createDeletion({connect:()=>{throw Error('must not connect');}});await assert.rejects(service.deleteRecords({permissions:{}},'holidays',input),e=>e.status===403);await assert.rejects(service.deleteRecords(profile,'companies',input),e=>e.status===400);await assert.rejects(service.deleteRecords(profile,'holidays',{records:[...input.records,...input.records]}),e=>e.status===400);});
 test('employee records support the same guarded bulk-delete workflow',()=>assert.ok(deletableKinds.includes('employees')));
 
+for(const status of ['PENDING','APPROVED'])test(`a single ${status.toLowerCase()} OD can be permanently deleted with its approval history`,async()=>{
+ const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass']}};
+ const {service,queries}=fixture({status,approval:true});
+ assert.deepEqual(await service.deleteRecords(odUser,'outDutyRequests',input),{deleted:1});
+ assert.ok(queries.some(query=>query.startsWith('DELETE FROM hr_approvals')));
+ assert.ok(queries.some(query=>query.startsWith('INSERT INTO hr_audit')));
+ assert.ok(queries.some(query=>query.startsWith('DELETE FROM hr_records WHERE kind=')));
+ assert.equal(queries.at(-1),'COMMIT');
+});
+
 const leaveUser={actor:'another.user',permissions:{hrDesktopAccess:['Leave / OD / Gatepass'],leaveOnly:true}};
 test('a leave user can delete another requester’s draft within their existing scope',async()=>{
  const {service,queries}=fixture({status:'DRAFT'});
