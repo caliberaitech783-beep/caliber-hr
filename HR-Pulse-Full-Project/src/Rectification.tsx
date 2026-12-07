@@ -22,7 +22,7 @@ type Kind='ok'|'editable'|'corrected'|'none'|'mismatch';
 export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;final:string};
 export type RectPerson={key:string;biometricId:string;code:string;name:string;designation:string;department:string;inExcel:boolean;days:RectDay[]};
 type LockLine={day:string;by:string;at:string};
-type PunchConflict={employeeId:string;name:string;date:string;biometricIds:string[];machines:string[];wrongSite:boolean};
+type PunchConflict={employeeId:string;name:string;date:string;biometricIds:string[];machines:string[];wrongSite:boolean;reason?:string};
 export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];validation?:{safeToLock:boolean;conflicts:PunchConflict[]};approval?:Approval};
 type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string};
 type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;unpaidLeave?:number;od:number;vtc?:number;ph:number;wo:number;absent:number;check:number}};
@@ -189,12 +189,34 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
     {lockedAll?<span className="rect-locked"><Lock/>Locked by {data.locks[0].by} · {when(data.locks[0].at)}</span>
      :<span className="rect-actions"><button type="button" className="rect-save-all" disabled={Boolean(busy)||!openMissing||!data.approval?.canRequest} title="Select every editable case below for one Directors' OTP" onClick={()=>setSaveAllSignal(n=>n+1)}><Save/>Save All</button>
       <button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length||data.validation?.safeToLock===false} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button></span>}</div>
-   {data.validation?.conflicts.length?<p className="roster-warn" role="alert"><TriangleAlert/><b>Lock stopped:</b> {n(data.validation.conflicts.length)} employee-date record{data.validation.conflicts.length===1?' has':'s have'} raw DAT punches but is calculated Absent. Correct the Employee Master or machine/site mapping, then show attendance again. {data.validation.conflicts.slice(0,5).map(c=>`${c.employeeId} (${show(c.date)})`).join(', ')}{data.validation.conflicts.length>5?' …':''}</p>:null}
+   {data.validation?.conflicts.length?<LockConflicts site={site} from={from} to={to} conflicts={data.validation.conflicts}/>:null}
    {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be uploaded again, and a change needs a Director's OTP.{openMissing>0&&` ${n(openMissing)} editable day${openMissing===1?' is':'s are'} not corrected and will stay as in bio (MP, HD, DO or HM).`}</p>
     <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void lock()}>{busy==='lock'?'Locking…':'Yes, lock attendance'}</button><button type="button" disabled={Boolean(busy)} onClick={()=>setConfirm(false)}>Cancel</button></div>}
    <RectificationUnlock key={'unlock-'+(data.approval?.unlockPending?.id||'none')+'-'+data.locks.length} grant={grant} site={site} from={from} to={to} data={data} onUnlocked={async text=>{setMessage(text);await load();}}/>
   </>}
  </>;
+}
+
+/** Every line that stops the lock (owner, 7 Dec 2026: "list banao"), with the machine and why, and an Excel of it. */
+function LockConflicts({site,from,to,conflicts}:{site:string;from:string;to:string;conflicts:PunchConflict[]}){
+ const reasonOf=(c:PunchConflict)=>c.reason||(c.wrongSite?'Punched on a machine of another site or with no site':"Punched on this site's machine but calculated A: check Manual Biometric › Unknown IDs");
+ const {sorted,sort,onSort}=useTableSort(conflicts,(c,key)=>key==='code'?c.employeeId:key==='name'?c.name:key==='date'?c.date:key==='id'?c.biometricIds.join(', '):key==='machine'?c.machines.join(', '):reasonOf(c));
+ const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
+ const [problem,setProblem]=useState('');
+ async function download(){setProblem('');
+  try{await downloadExcel(`lock-stopped-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,['Sr No','Employee ID','Name','Date','Machine user ID','Machine','Reason'],
+   sorted.map((c,i)=>({'Sr No':i+1,'Employee ID':c.employeeId,Name:c.name,Date:show(c.date),'Machine user ID':c.biometricIds.join(', '),Machine:c.machines.join(', '),Reason:reasonOf(c)})));}
+  catch(e){setProblem((e as Error).message);}
+ }
+ return <div className="rect-conflicts">
+  <p className="roster-warn" role="alert"><TriangleAlert/><b>Lock stopped:</b> {n(conflicts.length)} employee-date record{conflicts.length===1?' has':'s have'} raw DAT punches but {conflicts.length===1?'is':'are'} calculated Absent. Correct each line below (Employee Master, Manual Biometric › Unknown IDs or the machine's site), then show attendance again.</p>
+  <div className="rect-conflicts-bar"><b>Lines that stop the lock</b><button type="button" onClick={()=>void download()}><Download/>Download Excel</button></div>
+  {problem&&<p className="form-error" role="alert">{problem}</p>}
+  <div className="attendance-table freeze-head rect-conflicts-table"><table className="rect-table" aria-label="Lines that stop the lock">
+   <thead><tr><th>Sr No</th>{head('Employee ID','code')}{head('Name','name')}{head('Date','date')}{head('Machine user ID','id')}{head('Machine','machine')}{head('Reason','reason')}</tr></thead>
+   <tbody>{sorted.map((c,i)=><tr key={c.employeeId+'|'+c.date}><td>{i+1}</td><td>{c.employeeId}</td><td>{c.name||'—'}</td><td>{show(c.date)}</td><td>{c.biometricIds.join(', ')||'—'}</td><td>{c.machines.join(', ')||'—'}</td><td>{reasonOf(c)}</td></tr>)}</tbody>
+  </table></div>
+ </div>;
 }
 
 function FinalReport({grant,site,from,to,ready,filters,notes}:Props){

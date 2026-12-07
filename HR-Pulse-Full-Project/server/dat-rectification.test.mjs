@@ -176,8 +176,25 @@ test('raw DAT punches that were calculated Absent are reported as link conflicts
   const conflicts = await punchLinkConflicts(db, {id: 'dhoptala', name: 'Dhoptala OB 2nd'}, '2026-11-01', '2026-11-30',
     [{emp_id: 'CMLL22449', name: 'Employee 22449', day: '2026-11-30'}],
     [{code: 'CMLL22449', days: [{date: '2026-11-30', final: 'A'}]}]);
-  assert.deepEqual(conflicts, [{employeeId: 'CMLL22449', name: 'Employee 22449', date: '2026-11-30', biometricIds: ['22449'], machines: ['General'], wrongSite: true}]);
+  assert.deepEqual(conflicts, [{employeeId: 'CMLL22449', name: 'Employee 22449', date: '2026-11-30', biometricIds: ['22449'], machines: ['General'], wrongSite: true,
+    reason: "Punched on a machine of another site: check the machine's site in Biometric machines, or the employee's site"}]);
   assert.deepEqual(await punchLinkConflicts(db, {id: 'ncl', name: 'Dudhichua OB East'}, '2026-11-01', '2026-11-30', [], []), []);
+});
+
+test('each held line says why: this site (Unknown IDs), another site by name, or a machine with no site', async () => {
+  const db = {query: async () => ({rows: [
+    {number: '1137', day: '2026-11-23', biometric_id: '1137', device_serial: 'M1', machine_site_id: 'majri', machine_name: 'Majri gate', machine_site_name: 'Majri OC'},
+    {number: '1139', day: '2026-11-13', biometric_id: '01139', device_serial: 'S1', machine_site_id: 'sasti', machine_name: 'Sasti gate', machine_site_name: 'Sasti OC'},
+    {number: '1139', day: '2026-11-14', biometric_id: '1139', device_serial: 'X1', machine_site_id: '', machine_name: '', machine_site_name: ''}]})};
+  const manual = [{emp_id: 'CMLL1137', name: 'A', day: '2026-11-23'}, {emp_id: 'CMLL1139', name: 'B', day: '2026-11-13'}, {emp_id: 'CMLL1139', name: 'B', day: '2026-11-14'}];
+  const people = [{code: 'CMLL1137', days: [{date: '2026-11-23', final: 'A'}]}, {code: 'CMLL1139', days: [{date: '2026-11-13', final: 'A'}, {date: '2026-11-14', final: 'A'}]}];
+  const [mine, other, none] = await punchLinkConflicts(db, {id: 'majri', name: 'Majri OC'}, '2026-11-01', '2026-11-30', manual, people);
+  assert.equal(mine.wrongSite, false);
+  assert.match(mine.reason, /this site's machine.*Unknown IDs for machine ID 1137/);
+  assert.equal(other.wrongSite, true);
+  assert.match(other.reason, /machine of Sasti OC/);
+  assert.deepEqual(none.machines, ['X1']);
+  assert.match(none.reason, /machine with no site/);
 });
 
 test('Lock attendance refuses an A when the employee has raw DAT punches', async () => {
