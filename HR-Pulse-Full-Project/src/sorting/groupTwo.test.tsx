@@ -143,8 +143,8 @@ it('the site-wise mess master sorts by deduction; lines of one site that stay to
  expect(rows.slice(0,7).map(deduction)).toEqual(['₹70 per day','₹100 per day','₹102.5 per day','₹205 per day','₹205 per day','₹205 per day','₹205 per day']);
  // Sasti's ₹70 and ₹100 lines sit together: one Site cell over two lines; Majri's ₹102.5 starts its own.
  expect((within(rows[0]).getAllByRole('cell')[0] as HTMLTableCellElement).rowSpan).toBe(2);
- expect(within(rows[1]).getAllByRole('cell')).toHaveLength(5);
- expect(within(rows[2]).getAllByRole('cell')).toHaveLength(7);
+ expect(within(rows[1]).getAllByRole('cell')).toHaveLength(6);
+ expect(within(rows[2]).getAllByRole('cell')).toHaveLength(8);
  // No deduction and the mess-plan sites have no rate: last, both ways.
  expect(rated()).toEqual([0,1,2,3,4,5,6]);
  sortBy(table,'Deduction');
