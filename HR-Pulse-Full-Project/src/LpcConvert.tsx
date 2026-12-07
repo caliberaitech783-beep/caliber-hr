@@ -12,8 +12,15 @@ import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 export type ConvertScheme='FIX'|'HPC';
 type Person={number:string;code:string;name:string;designation:string;schemeLabel:string;skill:string;rateFrom?:string;
   monthDays:number;paidDays:number;fixedSalary?:number;earning:number;rate:number;unitDays?:number|null;lpcDays?:number|null;basicDays?:number;extraDays?:number;
-  basic:number;otherAllowance:number;pfFixed?:boolean;epf?:number;earnedOtherIncome:number;otherIncome:number;arrear:number;gross:number;sheetEpf:number;esic:number;pt:number;
-  mess:number;tds:number;salaryAdvance:number;loanAdvance:number;otherDeduction:number;deductions:number;net:number;exGratia:number;toPay:number;problems:string[]};
+  basic:number;otherAllowance:number;pfFixed?:boolean;epf:number;earnedOtherIncome:number;otherIncome:number;arrear:number;gross:number;sheetEpf:number;esic:number;pt:number;
+  mess:number;tds:number;salaryAdvance:number;loanAdvance:number;otherDeduction:number;deductions:number;net:number;exGratia:number;toPay:number;
+  sheetDeductions?:number;sheetNet?:number;sheetToPay?:number;problems:string[]};
+type Money='epf'|'esic'|'pt'|'mess'|'tds'|'salaryAdvance'|'loanAdvance'|'otherDeduction';
+/* The deduction heads, one column each (owner, 7 Dec 2026: "Kindly bifurcate Deduction head as EPF, ESIC, Professional
+   Tax, Food (mess), TDS (new regime), Salary advance, Loan advance, Other deduction, Total deductions"). For Non-HPC the
+   EPF is the EPF on A-Basic ("over write EPF Amount ... employee wise"); the server works total deductions and net from it. */
+export const DEDUCTIONS:[Money,string][]=[['epf','EPF'],['esic','ESIC'],['pt','Professional Tax'],['mess','Food (mess)'],['tds','TDS (new regime)'],
+  ['salaryAdvance','Salary advance'],['loanAdvance','Loan advance'],['otherDeduction','Other deduction']];
 type Result={site:string;misSite:string;month:string;scheme:ConvertScheme;schemeLabel:string;run:{calcNo:string;stage:string;savedBy?:string;savedAt?:string}|null;people:Person[]};
 
 const rupees=(n:number)=>'₹'+Math.round(Number(n)||0).toLocaleString('en-IN');
@@ -50,7 +57,7 @@ function Bar({parts,total}:{parts:[string,string,number][];total:number}){
 export function ConvertSlip({p,result}:{p:Person;result:Result}){
   const hpc=result.scheme==='HPC',other=otherOf(p);
   const row=(label:string,value:string,note?:string,cls?:string)=><tr className={cls}><td>{label}{note&&<small>{note}</small>}</td><td className="n">{value}</td></tr>;
-  const deductions:[string,number][]=[['EPF (salary sheet)',p.sheetEpf],['ESIC',p.esic],['Professional tax',p.pt],['Mess',p.mess],['TDS',p.tds],['Salary advance',p.salaryAdvance],['Loan advance',p.loanAdvance],['Other deduction',p.otherDeduction]];
+  const epfChanged=!hpc&&p.epf!==p.sheetEpf;
   return <article className="lpcs" aria-label={`LPC conversion slip of ${p.name}`}>
     <div className="lpcs-head"><div><small>Caliber · Payroll Management</small><h2>LPC conversion slip · {hpc?'HPC':'Non-HPC'}</h2></div>
       <div><small>Salary month</small><b>{monthLabel(result.month)}</b><small>{result.site}{result.run?.calcNo?` · ${result.run.calcNo}`:''}</small></div></div>
@@ -86,14 +93,16 @@ export function ConvertSlip({p,result}:{p:Person;result:Result}){
     </tbody></table>
     <Bar parts={[['a','A-Basic',p.basic],['b','B-Other allowance',p.otherAllowance],['o','Other columns',other]]} total={p.gross}/></section>
     <div className="lpcs-ok"><span>A-Basic + B-Other allowance{other>0?' + other columns':''} = {rupees(p.basic+p.otherAllowance+other)}</span><span className="tick">{p.basic+p.otherAllowance+other===p.gross?`= Gross ${rupees(p.gross)} ✓`:`Gross ${rupees(p.gross)}`}</span></div>
-    <section className="lpcs-sec"><h3>3 · Deductions and pay (as on the salary sheet)</h3><table><tbody>
-      {deductions.filter(([,v])=>v>0).map(([label,v])=><tr key={label}><td>{label}</td><td className="n">{rupees(v)}</td></tr>)}
-      {row('Total deduction',rupees(p.deductions),undefined,'key')}
-      {row('Net pay',rupees(p.net),undefined,'key')}
+    <section className="lpcs-sec"><h3>3 · Deductions and pay</h3><table><tbody>
+      {DEDUCTIONS.map(([key,label])=>key==='epf'
+        ?row('EPF',rupees(p.epf),hpc?'as on the salary sheet':epfChanged?`on A-Basic · salary sheet ${rupees(p.sheetEpf)}`:'on A-Basic',hpc?undefined:'a')
+        :p[key]>0?<tr key={key}><td>{label}</td><td className="n">{rupees(p[key])}</td></tr>:null)}
+      {row('Total deductions',rupees(p.deductions),epfChanged&&p.sheetDeductions!=null?`salary sheet ${rupees(p.sheetDeductions)}`:undefined,'key')}
+      {row('Net pay',rupees(p.net),epfChanged&&p.sheetNet!=null?`salary sheet ${rupees(p.sheetNet)}`:undefined,'key')}
       {p.exGratia>0&&row('Ex-gratia',rupees(p.exGratia))}
-      {row('To pay',rupees(p.toPay),undefined,'key')}
+      {row('To pay',rupees(p.toPay),epfChanged&&p.sheetToPay!=null?`salary sheet ${rupees(p.sheetToPay)}`:undefined,'key')}
     </tbody></table></section>
-    <p className="lpcs-foot">From the salary sheet saved in Pulse-II Salary Processing{result.run?.calcNo?` (${result.run.calcNo})`:''}. Gross, deductions, net and to pay are exactly as made{hpc?'':'; EPF is shown on A-Basic beside the sheet\'s EPF'}. Nothing in the salary or the attendance is changed.</p>
+    <p className="lpcs-foot">From the salary sheet saved in Pulse-II Salary Processing{result.run?.calcNo?` (${result.run.calcNo})`:''}. {hpc?'Deductions, net and to pay are exactly as made.':'EPF is worked on A-Basic and replaces the sheet\'s EPF; total deductions, net and to pay follow it. Every other deduction is as made.'} The salary sheet in Pulse-II and the attendance are not changed.</p>
   </article>;
 }
 
@@ -135,8 +144,8 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
   const valueOf=(p:Person,key:string)=>key==='employee'?p.code:key==='other'?otherOf(p):(p as unknown as Record<string,unknown>)[key];
   const {sorted,sort,onSort}=useTableSort(people,valueOf);
   const total=useMemo(()=>{const sum=(f:(p:Person)=>number)=>people.reduce((a,p)=>a+(Number(f(p))||0),0);
-    return {earning:sum(p=>p.earning),basic:sum(p=>p.basic),otherAllowance:sum(p=>p.otherAllowance),other:sum(otherOf),gross:sum(p=>p.gross),epf:sum(p=>p.epf||0),
-      sheetEpf:sum(p=>p.sheetEpf),deductions:sum(p=>p.deductions),net:sum(p=>p.net),toPay:sum(p=>p.toPay)};},[people]);
+    return {earning:sum(p=>p.earning),basic:sum(p=>p.basic),otherAllowance:sum(p=>p.otherAllowance),other:sum(otherOf),gross:sum(p=>p.gross),
+      ...Object.fromEntries(DEDUCTIONS.map(([key])=>[key,sum(p=>p[key])])) as Record<Money,number>,deductions:sum(p=>p.deductions),net:sum(p=>p.net),toPay:sum(p=>p.toPay)};},[people]);
   const head=(key:string,text:string,numeric=true)=><SortableHeader key={key} label={text} sortKey={key} sort={sort} onSort={onSort} scope="col" className={numeric?'n':undefined}/>;
   const withProblems=people.filter(p=>p.problems.length);
   const hpc=scheme==='HPC';
@@ -158,7 +167,9 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
         <div><small>A-Basic</small><b>{rupees(total.basic)}</b></div>
         <div><small>B-Other allowance</small><b>{rupees(total.otherAllowance)}</b></div>
         <div><small>Gross (as made)</small><b>{rupees(total.gross)}</b></div>
-        <div><small>To pay (as made)</small><b>{rupees(total.toPay)}</b></div>
+        <div><small>{hpc?'EPF (as made)':'EPF on A-Basic'}</small><b>{rupees(total.epf)}</b></div>
+        <div><small>Total deductions</small><b>{rupees(total.deductions)}</b></div>
+        <div><small>Net pay</small><b>{rupees(total.net)}</b></div>
       </div>
       {withProblems.length>0&&<p className="lpc-warn">{withProblems.length} line{withProblems.length>1?'s':''} to check: {withProblems.slice(0,6).map(p=>`${p.code} (${p.problems.join('; ')})`).join(' · ')}{withProblems.length>6?' …':''}</p>}
       <div className="table-scroll"><table className="lpc-table" data-smart-print-list={hpc?'lpc-convert-hpc':'lpc-convert-non-hpc'} aria-label={`${label} LPC salary`}>
@@ -166,20 +177,21 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
           {hpc?<>{head('basicDays','Basic days (max 26)')}{head('extraDays','Days above 26')}{head('earning','Earned wages')}</>
             :<>{head('earning','Earned salary')}{head('unitDays','Earned ÷ rate')}{head('lpcDays','LPC days')}</>}
           {head('basic','A-Basic')}{head('otherAllowance','B-Other allowance')}{head('other','Other columns')}{head('gross','Gross')}
-          {!hpc&&head('epf','EPF on A-Basic')}{head('sheetEpf','EPF (sheet)')}{head('deductions','Deductions')}{head('net','Net pay')}{head('toPay','To pay')}</tr></thead>
+          {DEDUCTIONS.map(([key,text])=>head(key,text))}{head('deductions','Total deductions')}{head('net','Net pay')}{head('toPay','To pay')}</tr></thead>
         <tbody>{sorted.map(p=><tr key={p.number||p.code} className={p.problems.length?'lpc-problem':undefined}>
           <td><button type="button" className="lpc-link" onClick={()=>setOpen(p)}>{p.code}</button></td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{p.skill||'—'}</td>
           <td className="n">{p.rate?rupees(p.rate):'—'}</td><td className="n">{days(p.paidDays)}</td>
           {hpc?<><td className="n">{days(p.basicDays||0)}</td><td className="n">{p.extraDays?days(p.extraDays):'—'}</td><td className="n">{rupees(p.earning)}</td></>
             :<><td className="n">{rupees(p.earning)}</td><td className="n">{p.unitDays==null?'—':days(p.unitDays)}</td><td className="n">{p.lpcDays??'—'}</td></>}
           <td className="n">{rupees(p.basic)}</td><td className="n">{p.otherAllowance?rupees(p.otherAllowance):'—'}</td><td className="n">{otherOf(p)?rupees(otherOf(p)):'—'}</td><td className="n">{rupees(p.gross)}</td>
-          {!hpc&&<td className="n">{rupees(p.epf||0)}{p.pfFixed?' *':''}</td>}<td className="n">{rupees(p.sheetEpf)}</td><td className="n">{rupees(p.deductions)}</td><td className="n">{rupees(p.net)}</td><td className="n">{rupees(p.toPay)}</td></tr>)}</tbody>
+          {DEDUCTIONS.map(([key])=><td key={key} className="n" title={key==='epf'&&!hpc&&p.epf!==p.sheetEpf?`Salary sheet EPF ${rupees(p.sheetEpf)}`:undefined}>{key==='epf'?rupees(p.epf)+(!hpc&&p.pfFixed?' *':''):p[key]?rupees(p[key]):'—'}</td>)}
+          <td className="n">{rupees(p.deductions)}</td><td className="n">{rupees(p.net)}</td><td className="n">{rupees(p.toPay)}</td></tr>)}</tbody>
         {people.length>0&&<tfoot><tr><td>Total</td><td colSpan={5}/>{hpc?<><td colSpan={2}/><td className="n">{rupees(total.earning)}</td></>:<><td className="n">{rupees(total.earning)}</td><td colSpan={2}/></>}
           <td className="n">{rupees(total.basic)}</td><td className="n">{rupees(total.otherAllowance)}</td><td className="n">{rupees(total.other)}</td><td className="n">{rupees(total.gross)}</td>
-          {!hpc&&<td className="n">{rupees(total.epf)}</td>}<td className="n">{rupees(total.sheetEpf)}</td><td className="n">{rupees(total.deductions)}</td><td className="n">{rupees(total.net)}</td><td className="n">{rupees(total.toPay)}</td></tr></tfoot>}
+          {DEDUCTIONS.map(([key])=><td key={key} className="n">{rupees(total[key])}</td>)}<td className="n">{rupees(total.deductions)}</td><td className="n">{rupees(total.net)}</td><td className="n">{rupees(total.toPay)}</td></tr></tfoot>}
       </table></div>
       <p className="lpc-note">{hpc?'Basic days are the paid days, at most 26. When the paid days are 26 + x, the earned wages split: A-Basic for 26 days, B-Other allowance for the x days. Every other column stays as on the salary sheet.'
-        :'Earned salary ÷ wage rate: the whole days, at most 26, × rate are A-Basic; the decimal and any days above 26 are B-Other allowance. * EPF fixed at ₹3,000 once A-Basic is above ₹25,000. EPF on A-Basic is shown beside the sheet\'s EPF; deductions, net and to pay are as made.'} Click an Employee ID for the conversion slip.</p>
+        :'Earned salary ÷ wage rate: the whole days, at most 26, × rate are A-Basic; the decimal and any days above 26 are B-Other allowance. * EPF fixed at ₹3,000 once A-Basic is above ₹25,000. EPF is worked on A-Basic and replaces the sheet\'s EPF (the sheet\'s EPF shows when you point at it); total deductions, net and to pay follow it. Every other deduction is as made. The salary sheet in Pulse-II is not changed.'} Click an Employee ID for the conversion slip.</p>
       {printAll&&<div ref={hidden} hidden>{people.map(p=><ConvertSlip key={p.number||p.code} p={p} result={result}/>)}</div>}
     </>}
     {open&&result&&<div className="lpc-overlay" role="dialog" aria-modal="true" aria-label={`Conversion slip of ${open.name}`} onClick={e=>{if(e.target===e.currentTarget)setOpen(null);}}>
