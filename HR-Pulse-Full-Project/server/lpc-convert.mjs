@@ -9,7 +9,9 @@
 //
 // Non-HPC (owner's handwritten note, 7 Dec 2026): earned salary ÷ wage rate (30000 ÷ 1409 = 21.29); the whole days, at
 //   most 26, × rate = A-BASIC; the decimal and any days above 26 = B-OTHER ALLOWANCE; EPF on A-Basic (12%, ₹3,000 above
-//   ₹25,000). Other income, arrear, deductions and net stay as on the sheet; EPF on A-Basic is shown beside the sheet's.
+//   ₹25,000). That EPF is the LPC salary's EPF (owner, 7 Dec 2026: "over write EPF Amount ... employee wise"), so its total
+//   deductions, net and to pay follow it; every other deduction, other income and arrear stay as on the sheet. Pulse-II's
+//   sheet itself is not changed.
 //   Wage rate: the site's GOVBASIC in Salary Head Master on the 1st of the month (the person's own entry over it), else
 //   the HPC rate of the skill category. Skill: Pulse-II's line, else the joining record / the one Employee Master line.
 // HPC (owner's note): basic days = paid days, at most 26; x = the days above 26. A-BASIC = rate × basic days, B-OTHER
@@ -31,23 +33,32 @@ export const CONVERT_SCHEMES=Object.freeze({HPC:'HPC',FIX:'Non-HPC'});
 /** The columns of the sheet that stay as made: other earnings, deductions and the pay. */
 const asMade=line=>({earnedOtherIncome:money(line.earnedOtherIncome),otherIncome:money(line.otherIncome),arrear:money(line.arrear),gross:money(line.gross),
   sheetEpf:money(line.epf),esic:money(line.esic),pt:money(line.pt),mess:round2(line.mess),tds:money(line.tds),salaryAdvance:money(line.salaryAdvance),
-  loanAdvance:money(line.loanAdvance),otherDeduction:money(line.otherDeduction),deductions:round2(line.deductions),net:round2(line.net),exGratia:money(line.exGratia),toPay:round2(line.toPay)});
+  loanAdvance:money(line.loanAdvance),otherDeduction:money(line.otherDeduction),deductions:round2(line.deductions),net:round2(line.net),exGratia:money(line.exGratia),toPay:round2(line.toPay),
+  sheetDeductions:round2(line.deductions),sheetNet:round2(line.net),sheetToPay:round2(line.toPay)});
 
 /** One Non-HPC line of the saved sheet, converted. rate: the wage rate a day (0 = no category, no split). */
 export function convertNonHpc(line,rate){
   const earning=money(line.earning),paidDays=num(line.payableDays),base={monthDays:num(line.monthDays),paidDays,fixedSalary:money(line.fixedSalary),earning,rate:rate||0,...asMade(line)};
-  if(!(rate>0))return {...base,unitDays:null,lpcDays:null,basic:earning,otherAllowance:0,...pfOn(earning),problems:['No skill category (A–D): no LPC split']};
+  if(!(rate>0))return {...base,unitDays:null,lpcDays:null,basic:earning,otherAllowance:0,epf:base.sheetEpf,pfFixed:false,problems:['No skill category (A–D): no LPC split, EPF as on the sheet']};
   const unitDays=round2(earning/rate),lpcDays=Math.min(LPC_DAYS_MAX,Math.trunc(earning/rate));
   const basic=Math.min(earning,money(rate*lpcDays));
-  return {...base,unitDays,lpcDays,basic,otherAllowance:earning-basic,...pfOn(basic),problems:[]};
+  return withEpf({...base,unitDays,lpcDays,basic,otherAllowance:earning-basic,problems:[]},pfOn(basic));
 }
+// Owner, 7 Dec 2026: "for Non HPC – LPC, make Calculation on EPF on A-Basic and over write EPF Amount in actual sheet
+// employee wise". In the LPC salary the EPF is the EPF on A-Basic; total deductions, net and to pay follow it. The sheet's
+// own EPF, deductions, net and to pay are kept beside (sheetEpf, sheetDeductions, sheetNet, sheetToPay).
+const withEpf=(line,{epf,pfFixed})=>{
+  const deductions=round2(line.sheetDeductions-line.sheetEpf+epf),net=round2(line.gross-deductions);
+  return {...line,epf,pfFixed,deductions,net,toPay:round2(net+line.exGratia)};
+};
 
 /** One HPC line of the saved sheet, converted: the earned wages split at 26 days. */
 export function convertHpc(line){
   const earning=money(line.earning),paidDays=num(line.payableDays),rate=num(line.rate);
   const basicDays=Math.min(paidDays,LPC_DAYS_MAX),extraDays=round2(paidDays-basicDays);
   const basic=rate>0?Math.min(earning,money(rate*basicDays)):paidDays>0?money(earning*basicDays/paidDays):earning;
-  return {monthDays:num(line.monthDays),paidDays,rate,earning,basicDays,extraDays,basic,otherAllowance:earning-basic,...asMade(line),
+  const made=asMade(line);
+  return {monthDays:num(line.monthDays),paidDays,rate,earning,basicDays,extraDays,basic,otherAllowance:earning-basic,...made,epf:made.sheetEpf,
     problems:rate>0?[]:['No HPC wage rate on the sheet: split by days']};
 }
 

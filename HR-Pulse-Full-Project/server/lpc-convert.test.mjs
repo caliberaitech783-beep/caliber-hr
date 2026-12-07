@@ -8,7 +8,8 @@ const asMade={earnedOtherIncome:0,otherIncome:0,arrear:0,epf:1800,esic:0,pt:200,
 test('Non-HPC: the owner\'s note, ₹30,000 ÷ ₹1,409 = 21.29: A-Basic ₹29,589, B-Other allowance ₹411, EPF ₹3,000 on A-Basic', () => {
   const line=convertNonHpc({...asMade,payableDays:30,monthDays:30,fixedSalary:30000,earning:30000,gross:30000,deductions:5075,net:24925,toPay:24925},1409);
   assert.deepEqual([line.unitDays,line.lpcDays,line.basic,line.otherAllowance,line.epf,line.pfFixed],[21.29,21,29589,411,3000,true]);
-  assert.deepEqual([line.gross,line.sheetEpf,line.deductions,line.net,line.toPay],[30000,1800,5075,24925,24925],'the sheet\'s columns stay as made');
+  assert.deepEqual([line.gross,line.sheetEpf,line.sheetDeductions,line.sheetNet,line.sheetToPay],[30000,1800,5075,24925,24925],'the sheet\'s own figures are kept beside');
+  assert.deepEqual([line.epf,line.pt,line.mess,line.deductions,line.net,line.toPay],[3000,200,3075,6275,23725,23725],'EPF on A-Basic overwrites the sheet\'s EPF; deductions, net and to pay follow it');
 });
 
 test('Non-HPC: the ERP sheet ₹18,500 at ₹1,354 is 13 days, ₹17,602 + ₹898, EPF ₹2,112; above 26 days the rest is B', () => {
@@ -18,7 +19,7 @@ test('Non-HPC: the ERP sheet ₹18,500 at ₹1,354 is 13 days, ₹17,602 + ₹89
   const high=convertNonHpc({...asMade,payableDays:30,monthDays:30,earning:50000,gross:50000},1409);
   assert.deepEqual([high.unitDays,high.lpcDays,high.basic,high.otherAllowance,high.epf],[35.49,26,36634,13366,3000]);
   const none=convertNonHpc({...asMade,payableDays:30,earning:20000,gross:20000},0);
-  assert.deepEqual([none.lpcDays,none.basic,none.otherAllowance,none.problems.length],[null,20000,0,1]);
+  assert.deepEqual([none.lpcDays,none.basic,none.otherAllowance,none.epf,none.problems.length],[null,20000,0,1800,1]);
 });
 
 test('HPC: basic days at most 26, the days above split off as B-Other allowance; 26 days or fewer stay as they are', () => {
@@ -40,8 +41,8 @@ test('Generate: reads the saved Pulse-II sheet with the key, converts it, and wr
   },release(){}};
   const pool={connect:async()=>db};
   const lines={
-    FIX:[{...asMade,employeeId:'CMPL101',number:'101',name:'A',skill:'C',rate:1409,payableDays:30,monthDays:30,earning:30000,gross:30000,net:25000,toPay:25000},
-      {...asMade,employeeId:'CMPL102',number:'102',name:'B',skill:'',rate:0,payableDays:30,monthDays:30,earning:18500,gross:18500,net:16000,toPay:16000}],
+    FIX:[{...asMade,employeeId:'CMPL101',number:'101',name:'A',skill:'C',rate:1409,payableDays:30,monthDays:30,earning:30000,gross:30000,deductions:5000,net:25000,toPay:25000},
+      {...asMade,employeeId:'CMPL102',number:'102',name:'B',skill:'',rate:0,payableDays:30,monthDays:30,earning:18500,gross:18500,deductions:2500,net:16000,toPay:16000}],
     HPC:[{...asMade,employeeId:'CMPL201',number:'201',name:'C',skill:'C',rate:1409,payableDays:30,monthDays:30,earning:42270,gross:42270,net:40000,toPay:40000}]};
   const request=async(url,init)=>{
     asked.push([url.pathname,Object.fromEntries(url.searchParams),init.headers['X-HR-Pulse-Key']]);
@@ -53,7 +54,7 @@ test('Generate: reads the saved Pulse-II sheet with the key, converts it, and wr
   assert.deepEqual(asked[0],['/api/integrations/hr/salary-hold/lpc',{site:'Majri OB',month:'2026-11',scheme:'FIX'},'shared-key'],'Site Master code → Pulse-II\'s site name');
   assert.equal(fix.run.calcNo,'SC-0010');
   assert.deepEqual(fix.people.map(p=>[p.code,p.skill,p.rate,p.lpcDays,p.basic,p.otherAllowance,p.net]),
-    [['CMPL101','C',1409,21,29589,411,25000],['CMPL102','C',1409,13,18317,183,16000]],'no skill on the sheet: the joining record\'s category');
+    [['CMPL101','C',1409,21,29589,411,23800],['CMPL102','C',1409,13,18317,183,15602]],'no skill on the sheet: the joining record\'s category');
   const hpc=await lpcConvert(PAYROLL,new URLSearchParams({site:'site-1',month:'2026-11',convert:'HPC'}));
   assert.deepEqual(hpc.people.map(p=>[p.code,p.basic,p.otherAllowance,p.gross]),[['CMPL201',36634,5636,42270]]);
   assert.deepEqual(writes,[]);
