@@ -7,6 +7,7 @@ import {odApprovalWorkflow} from './out-duty.mjs';
 import {createTransferFlows,transferWorkflow,applyTransfer} from './employee-transfer-flow.mjs';
 import {createAssets} from './assets.mjs';
 import {payroll} from './payroll.mjs';
+import {lpcSalary} from './lpc-salary.mjs';
 import {createAttendance} from './attendance.mjs';
 import {officeStaffHierarchy} from './office-staff-routing.mjs';
 import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator} from './joining-hierarchy.mjs';
@@ -290,6 +291,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const working=createWorkingNow(pool);
   return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>transaction(db=>payroll(db,profile,method,params,input)),
+    /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
+    lpcSalary:(profile,params)=>transaction(db=>lpcSalary(db,profile,params)),
     ...createDeletion(pool),
     ...createHierarchies(pool),
     ...createTransferFlows(pool),

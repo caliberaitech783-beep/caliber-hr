@@ -11,7 +11,9 @@ export type EmployerCost={pf:number;esic:number;gratuity:number;ctc:number};
 export type YearToDate={from:string;to:string;months:number;gross:number;net:number;pf:number;esic:number;pt:number;tds:number};
 export type PayslipData={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number;month:string;
   employee:{name:string;code:string;site?:string;designation?:string;department?:string};rates?:Amounts;hours?:number;attendance?:Attendance|null;issuedAt?:string;
-  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string;signature?:string;paidTraining?:PaidTraining|null;salaryHeads?:SalaryHeads|null};
+  statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string;signature?:string;paidTraining?:PaidTraining|null;salaryHeads?:SalaryHeads|null;lpc?:Lpc};
+/** LPC (owner, 6 Dec 2026): Basic is the EARNED BASIC (LPC days × wage rate), the rest Performance incentive. */
+export type Lpc={rate:number;skill:string;rateFrom?:string;earned:number;unitDays:number|null;lpcDays:number;basic:number;incentive:number;epf:number;pfFixed:boolean};
 /** Salary Head Master heads the slip was paid by (BASIC is earnings.basic, the others head_<CODE>). */
 export type SalaryHeads={skill?:string;rule:string;lines:{code:string;name:string;type:'Earning'|'Deduction'|'Reference';per:'day'|'month';value:number}[]};
 /** The fixed lines of a slip, then its Salary Head Master lines (head_<CODE>) by their names. */
@@ -30,7 +32,7 @@ function SlipQr({slip}:{slip:PayslipData}){
     <rect width={view} height={view} fill="#fff"/><path d={qrPath(modules)} fill="#3b1f6b"/></svg>;
 }
 
-const EARN:[string,string][]=[['basic','Basic'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']];
+const EARN:[string,string][]=[['basic','Basic'],['performanceIncentive','Performance incentive'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']];
 const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['loanRecovery','Loan / advance recovery'],['mess','Food (mess)']];
 /** Final Report codes: the tone of each day box and the legend. */
 const TONE:Record<string,string>={P:'p','P*':'p',HD:'hd',PL:'leave',L:'a',CO:'leave',C:'p',HC:'hd',OD:'leave',VTC:'off',PH:'off',WO:'off',A:'a',MP:'a'};
@@ -66,7 +68,8 @@ function Rows({rows,total}:{rows:[string,number][];total:[string,number]}){
 export default function Payslip({slip}:{slip:PayslipData}){
   const e=slip.employee,rates=slip.rates||{},att=slip.attendance,st=slip.statutory,er=slip.employer,ytd=slip.ytd;
   const absent=att?att.days.filter(d=>d.code==='A'||d.code==='MP').map(d=>Number(d.date.slice(8))):[];
-  const earn=slipLines(EARN,slip.earnings,slip.salaryHeads),deduct=slipLines(DEDUCT,slip.deductions,slip.salaryHeads);
+  const lpc=slip.lpc;
+  const earn=slipLines(EARN,slip.earnings,slip.salaryHeads).map(([k,l]):[string,string]=>[k,lpc&&k==='basic'?'Earned basic (LPC)':l]),deduct=slipLines(DEDUCT,slip.deductions,slip.salaryHeads);
   const takeHome=slip.gross?Math.round(slip.net/slip.gross*100):0;
   const ref=slip.ref||'PSL/'+slip.month+'/'+e.code;
   return <article className="payslip" aria-label={'Payslip '+e.code+' '+slip.month}>
@@ -100,7 +103,7 @@ export default function Payslip({slip}:{slip:PayslipData}){
     </section>
     <section className="slip-sec slip-cols">
       <table><thead><tr><th>Earnings · आय</th><th>Rate</th><th>Earned</th></tr></thead>
-        <tbody>{earn.map(([k,label])=><tr key={k}><td>{label}</td><td className="slip-muted">{k in rates?rupees(rates[k]):k==='overtime'&&slip.hours?slip.hours+' h':k==='paidTraining'&&slip.paidTraining?.days?slip.paidTraining.days+' d':'—'}</td><td>{amount(slip.earnings[k])}</td></tr>)}</tbody>
+        <tbody>{earn.map(([k,label])=><tr key={k}><td>{label}</td><td className="slip-muted">{lpc&&k==='basic'?lpc.lpcDays+' d × '+rupees(lpc.rate):lpc&&k==='performanceIncentive'?'—':k in rates?rupees(rates[k]):k==='overtime'&&slip.hours?slip.hours+' h':k==='paidTraining'&&slip.paidTraining?.days?slip.paidTraining.days+' d':'—'}</td><td>{amount(slip.earnings[k])}</td></tr>)}</tbody>
         <tfoot><tr><td>Gross</td><td/><td>{amount(slip.gross)}</td></tr></tfoot></table>
       <table><thead><tr><th>Deductions · कटौती</th><th>Amount</th></tr></thead>
         <tbody>{deduct.map(([k,label])=><tr key={k}><td>{label}</td><td>{amount(slip.deductions[k])}</td></tr>)}</tbody>
