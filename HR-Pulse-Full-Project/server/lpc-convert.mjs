@@ -36,6 +36,10 @@ const asMade=line=>({earnedOtherIncome:money(line.earnedOtherIncome),otherIncome
   loanAdvance:money(line.loanAdvance),otherDeduction:money(line.otherDeduction),deductions:round2(line.deductions),net:round2(line.net),
   // After net, as on the salary sheet (owner, 7 Dec 2026): OT days, PH worked (ex-gratia days), total days, ex-gratia, total pay.
   otDays:round2(line.otDays),phWorkedDays:round2(line.phWorkedDays),totalDays:round2(line.totalDays),exGratia:money(line.exGratia),toPay:round2(line.toPay),
+  // A PH not worked but paid (PH-P) is ex-gratia, never salary (owner, 7 Dec 2026, Pulse-II PR 783: "agar PH-P (not worked)
+  // hai to salary me nahi sirf egrashia me jana chhiye dono ke liye", then "apply the same for LPC salary for both"). Pulse-II's
+  // sheet has it out of earning and gross and inside ex-gratia; phPaidDays is null on a line saved before (Re-run salary).
+  phPaidDays:line.phPaidDays==null?null:round2(line.phPaidDays),
   sheetDeductions:round2(line.deductions),sheetNet:round2(line.net),sheetToPay:round2(line.toPay)});
 
 /** One Non-HPC line of the saved sheet, converted. rate: the wage rate a day (0 = no category, no split). */
@@ -94,7 +98,9 @@ export function createLpcConvert(pool,{request=fetch,key=()=>process.env.MIS_SYN
     if(!site)throw fail('Choose a site of your login.',403);
     const sheet=await sheetOf(SITE_NAMES[site.code]||site.name,month,scheme);
     const lines=Array.isArray(sheet.lines)?sheet.lines:[];
-    const head={site:site.name,misSite:sheet.site||'',month,scheme,schemeLabel:CONVERT_SCHEMES[scheme],run:sheet.run||null,lpcDaysMax:LPC_DAYS_MAX};
+    // phRuleMissing: lines saved before Pulse-II paid PH-P as ex-gratia; their earning and gross still hold the PH-P days.
+    const head={site:site.name,misSite:sheet.site||'',month,scheme,schemeLabel:CONVERT_SCHEMES[scheme],run:sheet.run||null,lpcDaysMax:LPC_DAYS_MAX,
+      phRuleMissing:lines.filter(line=>line.phPaidDays==null).length};
     if(scheme==='HPC')return {...head,people:lines.map(line=>({...who(line),skill:String(line.skill||''),...convertHpc(line)}))};
     // Non-HPC: the wage rate of each person, read after Pulse-II answered.
     const numbers=lines.map(line=>employeeNumber(line.number||line.employeeId)).filter(Boolean);

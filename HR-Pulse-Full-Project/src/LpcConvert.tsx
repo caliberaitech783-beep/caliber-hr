@@ -13,7 +13,7 @@ export type ConvertScheme='FIX'|'HPC';
 type Person={number:string;code:string;name:string;designation:string;schemeLabel:string;skill:string;rateFrom?:string;
   monthDays:number;paidDays:number;fixedSalary?:number;earning:number;rate:number;unitDays?:number|null;lpcDays?:number|null;basicDays?:number;extraDays?:number;
   basic:number;otherAllowance:number;pfFixed?:boolean;epf:number;earnedOtherIncome:number;otherIncome:number;arrear:number;gross:number;sheetEpf:number;esic:number;pt:number;
-  mess:number;tds:number;salaryAdvance:number;loanAdvance:number;otherDeduction:number;deductions:number;net:number;otDays?:number;phWorkedDays?:number;totalDays?:number;exGratia:number;toPay:number;
+  mess:number;tds:number;salaryAdvance:number;loanAdvance:number;otherDeduction:number;deductions:number;net:number;otDays?:number;phWorkedDays?:number;phPaidDays?:number|null;totalDays?:number;exGratia:number;toPay:number;
   sheetDeductions?:number;sheetNet?:number;sheetToPay?:number;problems:string[]};
 type Money='epf'|'esic'|'pt'|'mess'|'tds'|'salaryAdvance'|'loanAdvance'|'otherDeduction';
 /* The deduction heads, one column each (owner, 7 Dec 2026: "Kindly bifurcate Deduction head as EPF, ESIC, Professional
@@ -21,7 +21,9 @@ type Money='epf'|'esic'|'pt'|'mess'|'tds'|'salaryAdvance'|'loanAdvance'|'otherDe
    EPF is the EPF on A-Basic ("over write EPF Amount ... employee wise"); the server works total deductions and net from it. */
 export const DEDUCTIONS:[Money,string][]=[['epf','EPF'],['esic','ESIC'],['pt','Professional Tax'],['mess','Food (mess)'],['tds','TDS (new regime)'],
   ['salaryAdvance','Salary advance'],['loanAdvance','Loan advance'],['otherDeduction','Other deduction']];
-type Result={site:string;misSite:string;month:string;scheme:ConvertScheme;schemeLabel:string;run:{calcNo:string;stage:string;savedBy?:string;savedAt?:string}|null;people:Person[]};
+/* phRuleMissing: lines Pulse-II saved before a PH not worked but paid (PH-P) went to ex-gratia (owner, 7 Dec 2026, Pulse-II
+   PR 783, "apply the same for LPC salary for both"): their salary still holds the PH-P; Re-run salary in Pulse-II moves it. */
+type Result={site:string;misSite:string;month:string;scheme:ConvertScheme;schemeLabel:string;run:{calcNo:string;stage:string;savedBy?:string;savedAt?:string}|null;people:Person[];phRuleMissing?:number};
 
 const rupees=(n:number)=>'₹'+Math.round(Number(n)||0).toLocaleString('en-IN');
 const days=(n:number)=>(Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:2});
@@ -101,6 +103,7 @@ export function ConvertSlip({p,result}:{p:Person;result:Result}){
       {row('Net pay',rupees(p.net),epfChanged&&p.sheetNet!=null?`salary sheet ${rupees(p.sheetNet)}`:undefined,'key')}
       {row('OT days',days(p.otDays||0))}
       {row('PH worked (ex-gratia days)',days(p.phWorkedDays||0))}
+      {row('PH not worked (ex-gratia days)',p.phPaidDays==null?'—':days(p.phPaidDays),p.phPaidDays==null?'sheet saved before: Re-run salary in Pulse-II':'not in the salary, paid as ex-gratia')}
       {row('Total days',days(p.totalDays||0))}
       {row('Ex-gratia',rupees(p.exGratia))}
       {row('Total pay',rupees(p.toPay),epfChanged&&p.sheetToPay!=null?`salary sheet ${rupees(p.sheetToPay)}`:undefined,'key')}
@@ -149,7 +152,7 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
   const total=useMemo(()=>{const sum=(f:(p:Person)=>number)=>people.reduce((a,p)=>a+(Number(f(p))||0),0);
     return {earning:sum(p=>p.earning),basic:sum(p=>p.basic),otherAllowance:sum(p=>p.otherAllowance),other:sum(otherOf),gross:sum(p=>p.gross),
       ...Object.fromEntries(DEDUCTIONS.map(([key])=>[key,sum(p=>p[key])])) as Record<Money,number>,deductions:sum(p=>p.deductions),net:sum(p=>p.net),
-      otDays:sum(p=>p.otDays||0),phWorkedDays:sum(p=>p.phWorkedDays||0),totalDays:sum(p=>p.totalDays||0),exGratia:sum(p=>p.exGratia),toPay:sum(p=>p.toPay)};},[people]);
+      otDays:sum(p=>p.otDays||0),phWorkedDays:sum(p=>p.phWorkedDays||0),phPaidDays:sum(p=>p.phPaidDays||0),totalDays:sum(p=>p.totalDays||0),exGratia:sum(p=>p.exGratia),toPay:sum(p=>p.toPay)};},[people]);
   const head=(key:string,text:string,numeric=true)=><SortableHeader key={key} label={text} sortKey={key} sort={sort} onSort={onSort} scope="col" className={numeric?'n':undefined}/>;
   const withProblems=people.filter(p=>p.problems.length);
   const hpc=scheme==='HPC';
@@ -175,6 +178,7 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
         <div><small>Total deductions</small><b>{rupees(total.deductions)}</b></div>
         <div><small>Net pay</small><b>{rupees(total.net)}</b></div>
       </div>
+      {(result.phRuleMissing||0)>0&&<p className="lpc-warn" role="status">{result.phRuleMissing===people.length?'This salary sheet was':`${result.phRuleMissing} line${result.phRuleMissing===1?' was':'s were'}`} saved in Pulse-II before a PH not worked but paid (PH-P) moved from the salary to ex-gratia: {result.phRuleMissing===people.length?'its':'their'} earned salary, A-Basic and gross still hold the PH-P. Re-run salary (OTP) in Pulse-II Salary Processing, then Generate again.</p>}
       {withProblems.length>0&&<p className="lpc-warn">{withProblems.length} line{withProblems.length>1?'s':''} to check: {withProblems.slice(0,6).map(p=>`${p.code} (${p.problems.join('; ')})`).join(' · ')}{withProblems.length>6?' …':''}</p>}
       <div className="table-scroll"><table className="lpc-table" data-smart-print-list={hpc?'lpc-convert-hpc':'lpc-convert-non-hpc'} aria-label={`${label} LPC salary`}>
         <thead><tr>{head('employee','Employee',false)}{head('name','Name',false)}{head('designation','Designation',false)}{head('skill','Category',false)}{head('rate','Wage rate')}{head('paidDays','Paid days')}
@@ -182,7 +186,7 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
             :<>{head('earning','Earned salary')}{head('unitDays','Earned ÷ rate')}{head('lpcDays','LPC days')}</>}
           {head('basic','A-Basic')}{head('otherAllowance','B-Other allowance')}{head('other','Other columns')}{head('gross','Gross')}
           {DEDUCTIONS.map(([key,text])=>head(key,text))}{head('deductions','Total deductions')}{head('net','Net pay')}
-          {head('otDays','OT days')}{head('phWorkedDays','PH worked (ex-gratia days)')}{head('totalDays','Total days')}{head('exGratia','Ex-gratia')}{head('toPay','Total pay')}</tr></thead>
+          {head('otDays','OT days')}{head('phWorkedDays','PH worked (ex-gratia days)')}{head('phPaidDays','PH not worked (ex-gratia days)')}{head('totalDays','Total days')}{head('exGratia','Ex-gratia')}{head('toPay','Total pay')}</tr></thead>
         <tbody>{sorted.map(p=><tr key={p.number||p.code} className={p.problems.length?'lpc-problem':undefined}>
           <td><button type="button" className="lpc-link" onClick={()=>setOpen(p)}>{p.code}</button></td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{p.skill||'—'}</td>
           <td className="n">{p.rate?rupees(p.rate):'—'}</td><td className="n">{days(p.paidDays)}</td>
@@ -191,12 +195,12 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
           <td className="n">{rupees(p.basic)}</td><td className="n">{p.otherAllowance?rupees(p.otherAllowance):'—'}</td><td className="n">{otherOf(p)?rupees(otherOf(p)):'—'}</td><td className="n">{rupees(p.gross)}</td>
           {DEDUCTIONS.map(([key])=><td key={key} className="n" title={key==='epf'&&!hpc&&p.epf!==p.sheetEpf?`Salary sheet EPF ${rupees(p.sheetEpf)}`:undefined}>{key==='epf'?rupees(p.epf)+(!hpc&&p.pfFixed?' *':''):p[key]?rupees(p[key]):'—'}</td>)}
           <td className="n">{rupees(p.deductions)}</td><td className="n">{rupees(p.net)}</td>
-          <td className="n">{p.otDays?days(p.otDays):'—'}</td><td className="n">{p.phWorkedDays?days(p.phWorkedDays):'—'}</td><td className="n">{days(p.totalDays||0)}</td>
+          <td className="n">{p.otDays?days(p.otDays):'—'}</td><td className="n">{p.phWorkedDays?days(p.phWorkedDays):'—'}</td><td className="n">{p.phPaidDays?days(p.phPaidDays):'—'}</td><td className="n">{days(p.totalDays||0)}</td>
           <td className="n">{p.exGratia?rupees(p.exGratia):'—'}</td><td className="n">{rupees(p.toPay)}</td></tr>)}</tbody>
         {people.length>0&&<tfoot><tr><td>Total</td><td colSpan={5}/>{hpc?<><td colSpan={2}/><td className="n">{rupees(total.earning)}</td></>:<><td className="n">{rupees(total.earning)}</td><td colSpan={2}/></>}
           <td className="n">{rupees(total.basic)}</td><td className="n">{rupees(total.otherAllowance)}</td><td className="n">{rupees(total.other)}</td><td className="n">{rupees(total.gross)}</td>
           {DEDUCTIONS.map(([key])=><td key={key} className="n">{rupees(total[key])}</td>)}<td className="n">{rupees(total.deductions)}</td><td className="n">{rupees(total.net)}</td>
-          <td className="n">{days(total.otDays)}</td><td className="n">{days(total.phWorkedDays)}</td><td className="n">{days(total.totalDays)}</td><td className="n">{rupees(total.exGratia)}</td><td className="n">{rupees(total.toPay)}</td></tr></tfoot>}
+          <td className="n">{days(total.otDays)}</td><td className="n">{days(total.phWorkedDays)}</td><td className="n">{days(total.phPaidDays)}</td><td className="n">{days(total.totalDays)}</td><td className="n">{rupees(total.exGratia)}</td><td className="n">{rupees(total.toPay)}</td></tr></tfoot>}
       </table></div>
       <p className="lpc-note">{hpc?'Basic days are the paid days, at most 26. When the paid days are 26 + x, the earned wages split: A-Basic for 26 days, B-Other allowance for the x days. Every other column stays as on the salary sheet.'
         :'Earned salary ÷ wage rate: the whole days, at most 26, × rate are A-Basic; the decimal and any days above 26 are B-Other allowance. * EPF fixed at ₹3,000 once A-Basic is above ₹25,000. EPF is worked on A-Basic and replaces the sheet\'s EPF (the sheet\'s EPF shows when you point at it); total deductions, net and to pay follow it. Every other deduction is as made. The salary sheet in Pulse-II is not changed.'} Click an Employee ID for the conversion slip.</p>

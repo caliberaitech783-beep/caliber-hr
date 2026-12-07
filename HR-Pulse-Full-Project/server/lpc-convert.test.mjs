@@ -71,3 +71,22 @@ test('Generate: reads the saved Pulse-II sheet with the key, converts it, and wr
   const notYet=createLpcConvert(pool,{request:async()=>({ok:false,status:404,json:async()=>({error:'Not found'})}),key:()=>'k'});
   await assert.rejects(notYet.lpcConvert(PAYROLL,new URLSearchParams({site:'site-1',month:'2026-11',convert:'HPC'})),/does not give the salary sheet/);
 });
+
+test('PH not worked but paid (PH-P) is ex-gratia in the LPC salary too, HPC and Non-HPC (owner, 7 Dec 2026)', async () => {
+  // November, 29 days P + 1 PH-P, as Pulse-II's Salary Processing saves it since PR 783: 29 days of salary, PH-P in ex-gratia.
+  const fix={...asMade,rate:1409,payableDays:29,monthDays:30,fixedSalary:30000,earning:29000,gross:29000,epf:3000,pt:200,mess:0,deductions:3200,net:25800,
+    otDays:0,phWorkedDays:0,phPaidDays:1,totalDays:30,exGratia:1000,toPay:26800};
+  const non=convertNonHpc(fix,1409);
+  assert.deepEqual([non.paidDays,non.lpcDays,non.basic,non.otherAllowance,non.gross,non.epf,non.phPaidDays,non.exGratia,non.toPay],[29,20,28180,820,29000,3000,1,1000,26800],
+    '29,000 ÷ 1,409 = 20.58: the PH-P is not in A-Basic or B; it is in ex-gratia');
+  const hpcLine={...asMade,rate:1409,payableDays:29,monthDays:30,earning:40861,gross:40861,epf:3000,pt:200,mess:0,deductions:3200,net:37661,
+    otDays:0,phWorkedDays:0,phPaidDays:1,totalDays:30,exGratia:1409,toPay:39070};
+  const hpc=convertHpc(hpcLine);
+  assert.deepEqual([hpc.basicDays,hpc.extraDays,hpc.basic,hpc.otherAllowance,hpc.phPaidDays,hpc.exGratia,hpc.toPay],[26,3,36634,4227,1,1409,39070]);
+  // A line saved before the rule carries no phPaidDays: shown as such, and the sheet is named to be re-run.
+  assert.equal(convertNonHpc({...fix,phPaidDays:undefined},1409).phPaidDays,null);
+  const db={query:async(sql)=>/kind='sites'/.test(sql)?{rows:[{id:'site-1',code:'WCL-MAJRI',name:'Majri OC'}]}:{rows:[]},release(){}};
+  const request=async()=>({ok:true,status:200,json:async()=>({site:'Majri OB',run:{calcNo:'SC-0010',stage:'Saved'},lines:[{...fix,number:'101'},{...fix,number:'102',phPaidDays:undefined}]})});
+  const sheet=await createLpcConvert({connect:async()=>db},{request,key:()=>'k'}).lpcConvert(PAYROLL,new URLSearchParams({site:'site-1',month:'2026-11',convert:'FIX'}));
+  assert.equal(sheet.phRuleMissing,1);
+});
