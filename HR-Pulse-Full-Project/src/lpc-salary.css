@@ -32,3 +32,16 @@
 .lpc-sheet .lpc-warn{border-bottom:1px solid #f0dcb4;border-radius:8px;margin-bottom:12px}
 .lpc-close{position:absolute;top:14px;right:14px;border:1px solid #ded4e9;background:white;border-radius:8px;padding:6px;color:#66379a;cursor:pointer;display:grid;place-items:center}
 @media(max-width:520px){.lpc-sheet{padding:16px}.lpc-kpis b{font-size:17px}}
+/* Convert Non-HPC / HPC → LPC (LpcConvert.tsx). The slip itself is styled by SLIP_CSS there (also used in the print window). */
+.lpc-generate{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:white;border:1px solid #e4daee;border-radius:0 12px 0 0;padding:14px;color:#7d7890;font-size:13px}
+.lpc-go{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:10px;background:linear-gradient(90deg,#5b2a86,#c2187a);color:white;font:inherit;font-size:15px;font-weight:600;padding:11px 18px;min-height:44px;cursor:pointer}
+.lpc-go svg{width:18px;height:18px}.lpc-go:disabled{opacity:.55;cursor:default}
+.lpc-runline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;padding:10px 14px;background:#faf7fc;border:1px solid #e4daee;border-top:0;font-size:13px;color:#4c3f5a}
+.lpc-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.lpc-actions button,.lpc-slip-tools>button:first-child{display:inline-flex;align-items:center;gap:6px;border:1px solid #ded4e9;background:white;color:#5f338e;border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:36px}
+.lpc-actions svg,.lpc-slip-tools svg{width:16px;height:16px}
+.lpc-convert .lpc-kpis{border-radius:0;border-top:0}
+.lpc-convert .lpc-empty{border:1px solid #e4daee;border-top:0}
+.lpc-slipbox{width:min(760px,100%);background:#f4f1f7}
+.lpc-slip-tools{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.lpc-slip-tools .lpc-close{position:static}

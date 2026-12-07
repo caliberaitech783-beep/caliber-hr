@@ -8,6 +8,7 @@ import {createTransferFlows,transferWorkflow,applyTransfer} from './employee-tra
 import {createAssets} from './assets.mjs';
 import {payroll} from './payroll.mjs';
 import {lpcSalary} from './lpc-salary.mjs';
+import {createLpcConvert} from './lpc-convert.mjs';
 import {createAttendance} from './attendance.mjs';
 import {officeStaffHierarchy} from './office-staff-routing.mjs';
 import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator} from './joining-hierarchy.mjs';
@@ -295,10 +296,12 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap});
   /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
   const working=createWorkingNow(pool);
+  /* Payroll Management › LPC Salary › Convert (lpc-convert.mjs): the saved Pulse-II sheet, read only; no connection is held while Pulse-II is asked. */
+  const lpcConvert=createLpcConvert(pool).lpcConvert;
   return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
-    lpcSalary:(profile,params)=>transaction(db=>lpcSalary(db,profile,params)),
+    lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
     ...createDeletion(pool),
     ...createHierarchies(pool),
     ...createTransferFlows(pool),

@@ -18,6 +18,7 @@ it('shows the Non-HPC and HPC LPC of the finalized payslips apart, and the LPC s
     throw new Error('unexpected '+path);
   });
   render(<LpcSalary grant="g"/>);
+  fireEvent.click(await screen.findByRole('tab',{name:'Non-HPC LPC (1)'}));
   const row=(await screen.findByRole('button',{name:'CMLL101'})).closest('tr')!;
   const cells=[...row.querySelectorAll('td')].map(td=>td.textContent);
   for(const text of ['₹30,000','21.29','21','₹29,589','₹411','₹3,000 *','₹1,800','₹26,400'])expect(cells).toContain(text);
