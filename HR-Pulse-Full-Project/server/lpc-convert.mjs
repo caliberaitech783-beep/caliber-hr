@@ -33,7 +33,9 @@ export const CONVERT_SCHEMES=Object.freeze({HPC:'HPC',FIX:'Non-HPC'});
 /** The columns of the sheet that stay as made: other earnings, deductions and the pay. */
 const asMade=line=>({earnedOtherIncome:money(line.earnedOtherIncome),otherIncome:money(line.otherIncome),arrear:money(line.arrear),gross:money(line.gross),
   sheetEpf:money(line.epf),esic:money(line.esic),pt:money(line.pt),mess:round2(line.mess),tds:money(line.tds),salaryAdvance:money(line.salaryAdvance),
-  loanAdvance:money(line.loanAdvance),otherDeduction:money(line.otherDeduction),deductions:round2(line.deductions),net:round2(line.net),exGratia:money(line.exGratia),toPay:round2(line.toPay),
+  loanAdvance:money(line.loanAdvance),otherDeduction:money(line.otherDeduction),deductions:round2(line.deductions),net:round2(line.net),
+  // After net, as on the salary sheet (owner, 7 Dec 2026): OT days, PH worked (ex-gratia days), total days, ex-gratia, total pay.
+  otDays:round2(line.otDays),phWorkedDays:round2(line.phWorkedDays),totalDays:round2(line.totalDays),exGratia:money(line.exGratia),toPay:round2(line.toPay),
   sheetDeductions:round2(line.deductions),sheetNet:round2(line.net),sheetToPay:round2(line.toPay)});
 
 /** One Non-HPC line of the saved sheet, converted. rate: the wage rate a day (0 = no category, no split). */

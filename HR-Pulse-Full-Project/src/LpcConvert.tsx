@@ -13,7 +13,7 @@ export type ConvertScheme='FIX'|'HPC';
 type Person={number:string;code:string;name:string;designation:string;schemeLabel:string;skill:string;rateFrom?:string;
   monthDays:number;paidDays:number;fixedSalary?:number;earning:number;rate:number;unitDays?:number|null;lpcDays?:number|null;basicDays?:number;extraDays?:number;
   basic:number;otherAllowance:number;pfFixed?:boolean;epf:number;earnedOtherIncome:number;otherIncome:number;arrear:number;gross:number;sheetEpf:number;esic:number;pt:number;
-  mess:number;tds:number;salaryAdvance:number;loanAdvance:number;otherDeduction:number;deductions:number;net:number;exGratia:number;toPay:number;
+  mess:number;tds:number;salaryAdvance:number;loanAdvance:number;otherDeduction:number;deductions:number;net:number;otDays?:number;phWorkedDays?:number;totalDays?:number;exGratia:number;toPay:number;
   sheetDeductions?:number;sheetNet?:number;sheetToPay?:number;problems:string[]};
 type Money='epf'|'esic'|'pt'|'mess'|'tds'|'salaryAdvance'|'loanAdvance'|'otherDeduction';
 /* The deduction heads, one column each (owner, 7 Dec 2026: "Kindly bifurcate Deduction head as EPF, ESIC, Professional
@@ -99,8 +99,11 @@ export function ConvertSlip({p,result}:{p:Person;result:Result}){
         :p[key]>0?<tr key={key}><td>{label}</td><td className="n">{rupees(p[key])}</td></tr>:null)}
       {row('Total deductions',rupees(p.deductions),epfChanged&&p.sheetDeductions!=null?`salary sheet ${rupees(p.sheetDeductions)}`:undefined,'key')}
       {row('Net pay',rupees(p.net),epfChanged&&p.sheetNet!=null?`salary sheet ${rupees(p.sheetNet)}`:undefined,'key')}
-      {p.exGratia>0&&row('Ex-gratia',rupees(p.exGratia))}
-      {row('To pay',rupees(p.toPay),epfChanged&&p.sheetToPay!=null?`salary sheet ${rupees(p.sheetToPay)}`:undefined,'key')}
+      {row('OT days',days(p.otDays||0))}
+      {row('PH worked (ex-gratia days)',days(p.phWorkedDays||0))}
+      {row('Total days',days(p.totalDays||0))}
+      {row('Ex-gratia',rupees(p.exGratia))}
+      {row('Total pay',rupees(p.toPay),epfChanged&&p.sheetToPay!=null?`salary sheet ${rupees(p.sheetToPay)}`:undefined,'key')}
     </tbody></table></section>
     <p className="lpcs-foot">From the salary sheet saved in Pulse-II Salary Processing{result.run?.calcNo?` (${result.run.calcNo})`:''}. {hpc?'Deductions, net and to pay are exactly as made.':'EPF is worked on A-Basic and replaces the sheet\'s EPF; total deductions, net and to pay follow it. Every other deduction is as made.'} The salary sheet in Pulse-II and the attendance are not changed.</p>
   </article>;
@@ -145,7 +148,8 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
   const {sorted,sort,onSort}=useTableSort(people,valueOf);
   const total=useMemo(()=>{const sum=(f:(p:Person)=>number)=>people.reduce((a,p)=>a+(Number(f(p))||0),0);
     return {earning:sum(p=>p.earning),basic:sum(p=>p.basic),otherAllowance:sum(p=>p.otherAllowance),other:sum(otherOf),gross:sum(p=>p.gross),
-      ...Object.fromEntries(DEDUCTIONS.map(([key])=>[key,sum(p=>p[key])])) as Record<Money,number>,deductions:sum(p=>p.deductions),net:sum(p=>p.net),toPay:sum(p=>p.toPay)};},[people]);
+      ...Object.fromEntries(DEDUCTIONS.map(([key])=>[key,sum(p=>p[key])])) as Record<Money,number>,deductions:sum(p=>p.deductions),net:sum(p=>p.net),
+      otDays:sum(p=>p.otDays||0),phWorkedDays:sum(p=>p.phWorkedDays||0),totalDays:sum(p=>p.totalDays||0),exGratia:sum(p=>p.exGratia),toPay:sum(p=>p.toPay)};},[people]);
   const head=(key:string,text:string,numeric=true)=><SortableHeader key={key} label={text} sortKey={key} sort={sort} onSort={onSort} scope="col" className={numeric?'n':undefined}/>;
   const withProblems=people.filter(p=>p.problems.length);
   const hpc=scheme==='HPC';
@@ -177,7 +181,8 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
           {hpc?<>{head('basicDays','Basic days (max 26)')}{head('extraDays','Days above 26')}{head('earning','Earned wages')}</>
             :<>{head('earning','Earned salary')}{head('unitDays','Earned ÷ rate')}{head('lpcDays','LPC days')}</>}
           {head('basic','A-Basic')}{head('otherAllowance','B-Other allowance')}{head('other','Other columns')}{head('gross','Gross')}
-          {DEDUCTIONS.map(([key,text])=>head(key,text))}{head('deductions','Total deductions')}{head('net','Net pay')}{head('toPay','To pay')}</tr></thead>
+          {DEDUCTIONS.map(([key,text])=>head(key,text))}{head('deductions','Total deductions')}{head('net','Net pay')}
+          {head('otDays','OT days')}{head('phWorkedDays','PH worked (ex-gratia days)')}{head('totalDays','Total days')}{head('exGratia','Ex-gratia')}{head('toPay','Total pay')}</tr></thead>
         <tbody>{sorted.map(p=><tr key={p.number||p.code} className={p.problems.length?'lpc-problem':undefined}>
           <td><button type="button" className="lpc-link" onClick={()=>setOpen(p)}>{p.code}</button></td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{p.skill||'—'}</td>
           <td className="n">{p.rate?rupees(p.rate):'—'}</td><td className="n">{days(p.paidDays)}</td>
@@ -185,10 +190,13 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
             :<><td className="n">{rupees(p.earning)}</td><td className="n">{p.unitDays==null?'—':days(p.unitDays)}</td><td className="n">{p.lpcDays??'—'}</td></>}
           <td className="n">{rupees(p.basic)}</td><td className="n">{p.otherAllowance?rupees(p.otherAllowance):'—'}</td><td className="n">{otherOf(p)?rupees(otherOf(p)):'—'}</td><td className="n">{rupees(p.gross)}</td>
           {DEDUCTIONS.map(([key])=><td key={key} className="n" title={key==='epf'&&!hpc&&p.epf!==p.sheetEpf?`Salary sheet EPF ${rupees(p.sheetEpf)}`:undefined}>{key==='epf'?rupees(p.epf)+(!hpc&&p.pfFixed?' *':''):p[key]?rupees(p[key]):'—'}</td>)}
-          <td className="n">{rupees(p.deductions)}</td><td className="n">{rupees(p.net)}</td><td className="n">{rupees(p.toPay)}</td></tr>)}</tbody>
+          <td className="n">{rupees(p.deductions)}</td><td className="n">{rupees(p.net)}</td>
+          <td className="n">{p.otDays?days(p.otDays):'—'}</td><td className="n">{p.phWorkedDays?days(p.phWorkedDays):'—'}</td><td className="n">{days(p.totalDays||0)}</td>
+          <td className="n">{p.exGratia?rupees(p.exGratia):'—'}</td><td className="n">{rupees(p.toPay)}</td></tr>)}</tbody>
         {people.length>0&&<tfoot><tr><td>Total</td><td colSpan={5}/>{hpc?<><td colSpan={2}/><td className="n">{rupees(total.earning)}</td></>:<><td className="n">{rupees(total.earning)}</td><td colSpan={2}/></>}
           <td className="n">{rupees(total.basic)}</td><td className="n">{rupees(total.otherAllowance)}</td><td className="n">{rupees(total.other)}</td><td className="n">{rupees(total.gross)}</td>
-          {DEDUCTIONS.map(([key])=><td key={key} className="n">{rupees(total[key])}</td>)}<td className="n">{rupees(total.deductions)}</td><td className="n">{rupees(total.net)}</td><td className="n">{rupees(total.toPay)}</td></tr></tfoot>}
+          {DEDUCTIONS.map(([key])=><td key={key} className="n">{rupees(total[key])}</td>)}<td className="n">{rupees(total.deductions)}</td><td className="n">{rupees(total.net)}</td>
+          <td className="n">{days(total.otDays)}</td><td className="n">{days(total.phWorkedDays)}</td><td className="n">{days(total.totalDays)}</td><td className="n">{rupees(total.exGratia)}</td><td className="n">{rupees(total.toPay)}</td></tr></tfoot>}
       </table></div>
       <p className="lpc-note">{hpc?'Basic days are the paid days, at most 26. When the paid days are 26 + x, the earned wages split: A-Basic for 26 days, B-Other allowance for the x days. Every other column stays as on the salary sheet.'
         :'Earned salary ÷ wage rate: the whole days, at most 26, × rate are A-Basic; the decimal and any days above 26 are B-Other allowance. * EPF fixed at ₹3,000 once A-Basic is above ₹25,000. EPF is worked on A-Basic and replaces the sheet\'s EPF (the sheet\'s EPF shows when you point at it); total deductions, net and to pay follow it. Every other deduction is as made. The salary sheet in Pulse-II is not changed.'} Click an Employee ID for the conversion slip.</p>
