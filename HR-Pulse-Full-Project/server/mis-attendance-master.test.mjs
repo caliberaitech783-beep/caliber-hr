@@ -128,3 +128,11 @@ test('a saved day keeps the signature Pulse-II gave for it', async () => {
   assert.equal(daySignature('gauri pauni ob 2nd:ab12,none'), 'gauri pauni ob 2nd:ab12,none');
   assert.equal(daySignature('x'.repeat(401)), '');
 });
+
+test('Cancel this request goes to Pulse-II with the id only, and is written to the audit log', async () => {
+  const asked = {id: '11111111-1111-4111-8111-111111111111', status: 'cancelled', cancelled: true};
+  const {api, sent, queries} = setup(() => Response.json(asked));
+  assert.deepEqual(await api(hr, grant, 'mis/change/cancel', 'POST', {id: asked.id, otp: '123456'}, new URLSearchParams()), asked);
+  assert.deepEqual([sent[0].path, sent[0].method, sent[0].body], ['/api/integrations/hr/attendance/change/cancel', 'POST', {id: asked.id}]);
+  assert.deepEqual(queries.map(q => q[1][1]), ['MIS_ATTENDANCE_CHANGE_CANCELLED']);
+});
