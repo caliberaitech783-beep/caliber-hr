@@ -22,7 +22,7 @@ export function createDeletion(pool){return {
  for(const row of rows){
   if(row.version!==targets.find(t=>t.id===row.id).version)fail('A record changed. Reload before deleting.');
   if(kind==='leaveRequests'&&row.status!=='DRAFT')fail('Only draft leave requests can be deleted.');
-  if(['PENDING','APPROVED'].includes(row.status))fail('Pending or approved records cannot be deleted. Resolve the request first.');
+  if(kind!=='outDutyRequests'&&['PENDING','APPROVED'].includes(row.status))fail('Pending or approved records cannot be deleted. Resolve the request first.');
   if(!(row.data.__importDraft==='true'&&row.created_by===profile.actor)&&assignedSites(profile)!==null&&['holidays','leaveBlocks'].includes(kind)&&!row.data.siteId)fail('Global records require access to all sites',403);
   if(kind==='leaveEncashments'&&row.created_by!==profile.actor)fail('Only the requester can delete this request',403);
   if(kind==='leaveAllocations'&&row.data.__importDraft!=='true'){
@@ -31,8 +31,9 @@ export function createDeletion(pool){return {
   }
  }
  const refs=await db.query("SELECT r.code FROM hr_records r WHERE NOT(r.id=ANY($1::uuid[])) AND EXISTS (SELECT 1 FROM jsonb_each_text(r.data) f WHERE f.value=ANY($2::text[])) LIMIT 1",[ids,ids]);if(refs.rowCount)fail('Records are still referenced by '+refs.rows[0].code+'. Nothing was deleted.');
- if((await db.query('SELECT 1 FROM hr_approvals WHERE record_id=ANY($1::uuid[]) LIMIT 1',[ids])).rowCount)fail('Records with approval history cannot be deleted');
- for(const r of rows)await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'DELETE',$2,$3,$4)",[profile.actor,kind,r.id,{code:r.code,name:r.name}]);
+ if(kind!=='outDutyRequests'&&(await db.query('SELECT 1 FROM hr_approvals WHERE record_id=ANY($1::uuid[]) LIMIT 1',[ids])).rowCount)fail('Records with approval history cannot be deleted');
+ if(kind==='outDutyRequests')await db.query('DELETE FROM hr_approvals WHERE record_id=ANY($1::uuid[])',[ids]);
+ for(const r of rows)await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,$3,$4,$5)",[profile.actor,kind==='outDutyRequests'?'PURGE_OD':'DELETE',kind,r.id,{code:r.code,name:r.name,status:r.status,...(kind==='outDutyRequests'?{singleRecord:true}:{})}]);
  await db.query('DELETE FROM hr_records WHERE kind=$1 AND id=ANY($2::uuid[])',[kind,ids]);await db.query('COMMIT');return {deleted:rows.length};
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
  },
