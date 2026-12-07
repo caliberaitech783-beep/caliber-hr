@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {lpcLine,lpcSplit,lpcRate,lpcHeads,lpcSalary,LPC_DAYS_MAX} from './lpc-salary.mjs';
-import {calculatePayroll} from './payroll.mjs';
+import {lpcLine,lpcSplit,lpcRate,lpcHeads,lpcSalary,slipLpc,slipHpc,LPC_DAYS_MAX} from './lpc-salary.mjs';
 
 test('the owner\'s example: ₹30,000 at ₹1,409 is 21 LPC days and ₹411 ex-gratia', () => {
   const line = lpcLine({fixedSalary: 30000, rate: 1409, month: '2026-11', payableDays: 30});
@@ -57,38 +56,53 @@ test('lpcSplit never gives a basic above the earned salary', () => {
   assert.ok(s.basic <= 1000 && s.incentive >= 0);
 });
 
-test('Payroll Processing: a Non-HPC structure is split into EARNED BASIC and Performance incentive, gross unchanged', () => {
-  const structure = {basic: 20000, hra: 6000, fixedAllowance: 4000};
-  const plain = calculatePayroll(structure, {paidDays: 30}, '2026-11');
-  const split = calculatePayroll(structure, {paidDays: 30}, '2026-11', 0, 0, null, null, 0, {rate: 1409, skill: 'C'});
-  assert.equal(split.gross, plain.gross);
-  assert.deepEqual(split.earnings.basic, 29589);
-  assert.deepEqual(split.earnings.performanceIncentive, 411);
-  assert.equal(split.earnings.hra, undefined);
-  assert.deepEqual([split.lpc.lpcDays, split.lpc.rate, split.lpc.epf], [21, 1409, 3000]);
-  assert.equal(plain.lpc, undefined, 'without the LPC rule the slip is as before');
+test('a finalized payslip: gross ÷ rate, never more than the paid days or 26; gross and net as issued', () => {
+  const nonHpc = slipLpc({days: 30, paidDays: 30, gross: 30000, net: 26400}, 1409);
+  assert.deepEqual([nonHpc.lpcDays, nonHpc.basic, nonHpc.incentive, nonHpc.epf, nonHpc.gross, nonHpc.net], [21, 29589, 411, 3000, 30000, 26400]);
+  const high = slipLpc({days: 30, paidDays: 26, gross: 40534, net: 38000}, 1409); // ₹1,559 a day, above the rate
+  assert.deepEqual([high.unitDays, high.lpcDays, high.basic, high.incentive], [null, 26, 36634, 3900]);
+  const capped = slipLpc({days: 31, paidDays: 31, gross: 60000}, 1409);
+  assert.equal(capped.lpcDays, LPC_DAYS_MAX);
+  const none = slipLpc({days: 30, paidDays: 30, gross: 30000}, 0);
+  assert.deepEqual([none.lpcDays, none.basic, none.incentive], [null, 30000, 0]);
+});
+
+test('HPC (the owner note): basic days at most 26, the days above them split off the basic as Other allowance; the rest as on the payslip', () => {
+  // 30 paid days at BASIC ₹1,409 and FOOD ALLOWANCE ₹150 a day: 26 + 4.
+  const over = slipHpc({days: 30, paidDays: 30, earnings: {basic: 42270, head_FOODALLOWANCE: 4500}, gross: 46770, net: 41700});
+  assert.deepEqual([over.basicDays, over.extraDays, over.slipBasic, over.basic, over.otherAllowance, over.otherEarnings, over.gross, over.net],
+    [26, 4, 42270, 36634, 5636, 4500, 46770, 41700]);
+  assert.equal(over.basic + over.otherAllowance + over.otherEarnings, over.gross);
+  // 26 days or fewer: kept as it is.
+  const within = slipHpc({days: 30, paidDays: 24.5, earnings: {basic: 34521}, gross: 34521, net: 30000});
+  assert.deepEqual([within.basicDays, within.extraDays, within.basic, within.otherAllowance], [24.5, 0, 34521, 0]);
 });
 
 const PAYROLL = {actor: 'hr', permissions: {hrDesktopAccess: ['Payroll Management']}};
-test('the page: a Non-HPC person of the site with the locked Final Report; HPC and unset left out and counted', async () => {
-  const days = Array.from({length: 30}, (_, i) => '2026-11-' + String(i + 1).padStart(2, '0'));
-  const row = (code, day, status) => ({day, status, employee_code: code, name: 'N' + code, designation: 'Fitter', holiday: false});
-  const final = [...days.map(d => row('CMLL101', d, d === '2026-11-05' ? 'A' : 'P')), ...days.map(d => row('CMLL102', d, 'P')), ...days.map(d => row('CMLL103', d, 'P'))];
+test('the page reads the finalized payslips of the site and month, HPC and Non-HPC apart, and changes nothing', async () => {
+  const slip = (code, gross, paidDays, extra = {}) => ({employee: {code, name: 'N' + code, designation: 'Fitter'}, days: 30, paidDays, gross, net: gross - 1000, ...extra});
+  const writes = [];
   const db = {query: async (sql, args) => {
+    if (!/^\s*SELECT/i.test(sql)) writes.push(sql);
     if (/FROM hr_records WHERE kind='sites'/.test(sql)) return {rows: [{id: 'site-1', code: 'WCL-MAJ', name: 'Majri OC'}]};
-    if (/FROM hr_dat_final/.test(sql)) return {rows: final};
-    if (/FROM hr_employee_master_register/.test(sql)) return {rows: [
-      {employee_id: 'CMLL101', site_id: 'site-1', salary_scheme: 'NON-HPC', salary_skill: 'C', fixed_salary: '30000'},
-      {employee_id: 'CMLL102', site_id: 'site-1', salary_scheme: 'HPC', salary_skill: 'B'}]};
-    if (/kind='employees'/.test(sql)) return {rows: []};
+    if (/p\.slip IS NOT NULL/.test(sql)) { assert.deepEqual(args, ['site-1', '2026-11']); return {rows: [
+      {code: 'CMLL101', name: 'N101', slip: slip('CMLL101', 30000, 30), office: {'Salary Type': 'NON', 'Skill Category': '1409'}},
+      {code: 'CMLL102', name: 'N102', slip: slip('CMLL102', 46770, 30, {earnings: {basic: 42270, head_FOODALLOWANCE: 4500}}), office: {'Salary Type': 'HPC'}},
+      {code: 'CMLL103', name: 'N103', slip: slip('CMLL103', 18000, 30), office: {'Salary Type': 'SITE_STAFF'}},
+      {code: 'CMLL104', name: 'N104', slip: slip('CMLL104', 25000, 30), office: {}}]}; }
+    if (/p\.slip IS NULL/.test(sql)) return {rows: [{n: 2}]};
+    if (/FROM hr_employee_master_register/.test(sql)) return {rows: [{number: '103', data: {skill: 'A'}}]};
     if (/hr_salary_head_entries/.test(sql)) return {rows: []};
     throw new Error('unexpected ' + sql);
   }};
   const out = await lpcSalary(db, PAYROLL, new URLSearchParams({site: 'site-1', month: '2026-11'}));
-  assert.deepEqual(out.others, {hpc: 1, notSet: 1});
-  assert.equal(out.people.length, 1);
-  const p = out.people[0];
-  assert.deepEqual([p.code, p.scheme, p.skill, p.rate, p.payableDays, p.earning, p.lpcDays, p.basic, p.incentive], ['CMLL101', 'Non-HPC', 'C', 1409, 29, 29000, 20, 28180, 820]);
-  assert.equal(p.days[4], 'A');
+  assert.deepEqual(writes, []);
+  assert.deepEqual(out.others, {notSet: 1, open: 2});
+  assert.deepEqual(out.hpc.map(p => [p.code, p.scheme, p.basicDays, p.extraDays, p.basic, p.otherAllowance, p.otherEarnings, p.gross]),
+    [['CMLL102', 'HPC', 26, 4, 36634, 5636, 4500, 46770]]);
+  assert.equal(out.hpc[0].heads.find(h => h.head === 'OTHER ALLOWANCE').value, 5636);
+  assert.deepEqual(out.nonHpc.map(p => [p.code, p.scheme, p.skill, p.rate, p.lpcDays, p.basic, p.incentive, p.gross]),
+    [['CMLL101', 'Non-HPC', 'C', 1409, 21, 29589, 411, 30000], ['CMLL103', 'Site Staff', 'A', 1341, 13, 17433, 567, 18000]]);
+  assert.equal(out.nonHpc[0].heads.find(h => h.head === 'LPC DAYS').value, 21);
   await assert.rejects(lpcSalary(db, {actor: 'x', permissions: {hrDesktopAccess: []}}, new URLSearchParams({site: 'site-1', month: '2026-11'})), /Payroll Management/);
 });

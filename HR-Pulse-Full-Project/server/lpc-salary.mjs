@@ -1,39 +1,63 @@
-// Payroll Management › LPC Salary (owner, 6 December 2026, with the old ERP's salary screen of a Majri OB Non-HPC
-// employee: BASIC 18,500, GOVBASIC 1,354, CALCULATEPAIDDAYS / LPC DAYS 13, EARNED BASIC 17,602, PERFOMANCE INCENTIVE
-// 898). "gross salary 30000 ... As per LPC 30000 / wage rate (1409) category wise = 21.29 ... 21 days ka salary banta
-// hai aur .29 exgratia me jata hai". After a clickable preview he chose: Non-HPC and Site Staff only; LPC days never
-// more than 26; PF on the EARNED BASIC as Pulse-II already takes it; a page of its own in HR Pulse, and the split in
-// HR Pulse's Payroll Processing too.
-//
-// The rule is Pulse-II's (caliber-mis shared/salary-calc.mjs salaryLine, owner 28 Nov 2026), so both show one figure:
-//   earned salary  = fixed monthly salary ÷ month days × paid days (to the rupee)
-//   below the rate (salary a day < wage rate): LPC days = earned ÷ wage rate, whole days, at most 26
-//   at or above it: LPC days = paid days, at most 26
-//   EARNED BASIC (LPC wage) = wage rate × LPC days; PERFORMANCE INCENTIVE (ex-gratia) = earned − EARNED BASIC
-//   EPF 12% of EARNED BASIC, ₹3,000 once it is above ₹25,000. Gross and net do not change: the same money is split.
-// The wage rate is the site's GOVBASIC of the person's skill category in the Salary Head Master on the 1st of the
-// month, else the HPC rate of the category (LPC_RATES, the same table as Pulse-II's HPC_RATES). No skill category: no
-// LPC (the whole earned salary is basic) and the line says so.
-import {LPC_RATES,LPC_DAYS_MAX,employeeNumber,monthDaysOf,lpcRate,lpcLine,lpcHeads} from "./lpc-rule.mjs";
+// Payroll Management › LPC Salary.
+// 6 Dec 2026 (owner, with the old ERP's salary screen): LPC days = salary ÷ the category's wage rate, whole days, at most
+// 26; EARNED BASIC = rate × LPC days; the rest is PERFORMANCE INCENTIVE; EPF on the EARNED BASIC.
+// 7 Dec 2026 (owner): "ye sab karte waqt kuch bhi alag mat karna ... mera salary ban gaya hai ... HPC and NON-HPC salary
+// jo bana hai us ke liye 2 alag LPC salary define karna hai". Asked, he chose: the salary made in HR Pulse's Payroll
+// Processing. So this page reads the FINALIZED payslips of the site and month and shows the LPC split of each, in two
+// lists, HPC and Non-HPC (Site Staff with Non-HPC). It changes nothing: the payslips, gross and net stay as issued, and
+// Payroll Processing does not split the salary itself.
+// Non-HPC (slipLpc):
+//   LPC days = gross ÷ wage rate, whole days, never more than the paid days or 26
+//   EARNED BASIC = rate × LPC days; PERFORMANCE INCENTIVE = gross − EARNED BASIC; EPF 12% of it, ₹3,000 above ₹25,000
+//   Wage rate: the site's GOVBASIC of the category in the Salary Head Master on the 1st of the month, else the HPC rate
+//   of the category (LPC_RATES).
+// HPC (slipHpc; owner's note of 7 Dec 2026: "Basic days – max 26 or keep as it is. If days increase [beyond] 26 then
+// split day by 26 + x = total days. On this basis Basic will be also split in two parts: A Basic, B other allowance.
+// All the remaining column will stay in there place as in salary."):
+//   basic days = paid days, at most 26; x = the paid days above 26
+//   the payslip's basic is split by days: Basic = basic × basic days ÷ paid days, Other allowance = the rest
+//   every other earning and deduction, gross and net stay as on the payslip
+import {LPC_RATES,LPC_DAYS_MAX,employeeNumber,lpcRate,lpcSplit} from "./lpc-rule.mjs";
 import {siteIds} from './scope.mjs';
-import {attendanceDays} from './payroll.mjs';
-import {salaryPeople} from './mis-salary-details.mjs';
 import {loadActiveEntries,headsFor} from './salary-heads.mjs';
+import {isSiteStaffScheme,salarySchemeCode,skillCode,categorySkill} from './salary-classification.mjs';
 
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+const money=n=>Math.round(Number(n)||0);
 export * from "./lpc-rule.mjs";
 
-/** The GOVBASIC of the site and skill in the Salary Head Master on a date (the person's own entry over it), or 0. */
-const govBasic=(entries,siteId,skill,number,date)=>{
-  if(!skill) return 0;
-  const found=headsFor(entries,{siteId,skill,number},date);
-  const value=Number(found?.values?.GOVBASIC);
-  return found&&!found.errors?.GOVBASIC&&value>0?value:0;
-};
+/** The LPC line of one finalized payslip. rate: the wage rate a day (0 = no category, no split). */
+export function slipLpc(slip,rate){
+  const gross=money(slip?.gross),paidDays=Math.max(0,Number(slip?.paidDays)||0);
+  // At or above the rate a day, every paid day is an LPC day (at most 26); below it, gross ÷ rate (lpcSplit).
+  const split=lpcSplit({earning:gross,perDay:paidDays>0?gross/paidDays:0,rate,paidDays});
+  return {monthDays:Number(slip?.days)||0,paidDays,gross,net:money(slip?.net),rate:rate||0,...split};
+}
+
+/** The HPC split of one finalized payslip: the basic up to 26 days, the days above them as Other allowance. */
+export function slipHpc(slip){
+  const gross=money(slip?.gross),paidDays=Math.max(0,Number(slip?.paidDays)||0),slipBasic=money(slip?.earnings?.basic);
+  const basicDays=Math.min(paidDays,LPC_DAYS_MAX),extraDays=Math.round((paidDays-basicDays)*100)/100;
+  const basic=paidDays>0?money(slipBasic*basicDays/paidDays):slipBasic;
+  return {monthDays:Number(slip?.days)||0,paidDays,basicDays,extraDays,slipBasic,basic,otherAllowance:slipBasic-basic,
+    otherEarnings:gross-slipBasic,gross,net:money(slip?.net)};
+}
+const hpcHeads=line=>[['TOTAL DAYS',line.monthDays],['PAID DAYS',line.paidDays],['BASIC DAYS (max 26)',line.basicDays],['DAYS ABOVE 26',line.extraDays],
+  ['BASIC (payslip)',line.slipBasic],['BASIC',line.basic],['OTHER ALLOWANCE',line.otherAllowance],['OTHER EARNINGS (as on payslip)',line.otherEarnings],
+  ['GROSS EARNING (payslip)',line.gross],['NET PAY (payslip)',line.net]].map(([head,value],i)=>({sn:i+1,head,value}));
+
+/** The sheet of one person, in the ERP's words. */
+export function slipHeads(line){
+  return [['TOTAL DAYS',line.monthDays],['PAID DAYS',line.paidDays],['GROSS EARNING (payslip)',line.gross],['GOVBASIC',line.rate],
+    ['CALCULATEPAIDDAYS',line.unitDays===null?line.lpcDays??'':Math.trunc(line.unitDays)],['LPC DAYS',line.lpcDays??''],
+    ['EARNED BASIC',line.basic],['PERFORMANCE INCENTIVE',line.incentive],['EPF (on earned basic)',line.epf],['NET PAY (payslip)',line.net]]
+    .map(([head,value],i)=>({sn:i+1,head,value}));
+}
+
 
 /**
- * GET /api/lpc-salary?site=&month=YYYY-MM (Payroll Management): the locked Final Report of the site and month, day by
- * day, and the LPC line of each Non-HPC / Site Staff person on it. Read only.
+ * GET /api/lpc-salary?site=&month=YYYY-MM (Payroll Management): the LPC split of every payslip of the site and month
+ * finalized in Payroll Processing, HPC and Non-HPC apart. Read only.
  */
 export async function lpcSalary(db,profile,params){
   if(!(profile.permissions?.hrDesktopAccess||[]).includes('Payroll Management')) throw fail('Payroll Management is not assigned to your account.',403);
@@ -42,42 +66,35 @@ export async function lpcSalary(db,profile,params){
   const scope=await siteIds(db,profile);
   const site=(await db.query(`SELECT id,code,name FROM hr_records WHERE kind='sites' AND id::text=$1 AND ($2::text[] IS NULL OR id::text=ANY($2))`,[String(params.get('site')??''),scope])).rows[0];
   if(!site) throw fail('Choose a site of your login.',403);
-  const monthDays=monthDaysOf(month),first=month+'-01',last=month+'-'+String(monthDays).padStart(2,'0');
-  // As payroll's readAttendance with the PH rule: 10 days before the month (a PH at its start looks back) and whether the
-  // day is a public holiday of the site in the Holiday Master.
-  const rows=(await db.query(`SELECT to_char(f.day,'YYYY-MM-DD') AS day,f.status,f.employee_code,f.name,f.designation,
-      EXISTS(SELECT 1 FROM hr_records h WHERE h.kind='holidays' AND h.status IN ('ACTIVE','APPROVED') AND h.data->>'date'=to_char(f.day,'YYYY-MM-DD')
-        AND coalesce(h.data->>'siteId','') IN ('',$1::text,$4::text,$5::text)) AS holiday
-    FROM hr_dat_final f WHERE f.site_id::text=$1 AND f.day BETWEEN $2::date-10 AND $3::date ORDER BY f.day`,[String(site.id),first,last,site.code||'',site.name||''])).rows;
-  const byNumber=new Map();
+  const rows=(await db.query(`SELECT p.slip,e.code,e.name,e.data->'officeData' AS office FROM hr_payroll_period p JOIN hr_records e ON e.id=p.employee_id
+    WHERE e.kind='employees' AND e.data->>'siteId'=$1 AND p.month=$2 AND p.slip IS NOT NULL ORDER BY e.name,e.code`,[String(site.id),month])).rows;
+  const open=Number((await db.query(`SELECT count(*)::int AS n FROM hr_payroll_period p JOIN hr_records e ON e.id=p.employee_id
+    WHERE e.kind='employees' AND e.data->>'siteId'=$1 AND p.month=$2 AND p.slip IS NULL`,[String(site.id),month])).rows[0]?.n)||0;
+  const numbers=rows.map(r=>employeeNumber(r.code)).filter(Boolean);
+  // The skill of a person with none on the joining record: their one Employee Master line.
+  const register=new Map();
+  if(numbers.length) for(const r of (await db.query(`SELECT hr_employee_number(data->>'employeeId') AS number,data FROM hr_employee_master_register
+      WHERE hr_employee_number(data->>'employeeId')=ANY($1::text[])`,[numbers])).rows){const list=register.get(r.number)||[];list.push(r.data);register.set(r.number,list);}
+  const entries=numbers.length?await loadActiveEntries(db,{numbers,sites:[String(site.id)]}):[];
+  const hpc=[],nonHpc=[],others={notSet:0,open};
   for(const r of rows){
-    const number=employeeNumber(r.employee_code);if(!number) continue;
-    let one=byNumber.get(number);
-    if(!one){one={number,code:r.employee_code,name:'',designation:'',rows:[]};byNumber.set(number,one);}
-    one.rows.push({day:r.day,status:r.status,holiday:r.holiday===true});
-    if(r.day>=first){one.code=r.employee_code;one.name=r.name||one.name;one.designation=r.designation||one.designation;}
-  }
-  const inMonth=[...byNumber.values()].filter(p=>p.rows.some(r=>r.day>=first));
-  const numbers=inMonth.map(p=>p.number);
-  const [pay,entries]=numbers.length?await Promise.all([salaryPeople(db,numbers),loadActiveEntries(db,{numbers,sites:[String(site.id)]})]):[new Map(),[]];
-  const people=[],others={hpc:0,notSet:0};
-  for(const p of inMonth){
-    const salary=pay.get(p.number)||{};
-    if(salary.scheme==='HPC'){others.hpc++;continue;}
-    if(salary.scheme!=='FIX'){others.notSet++;continue;}
-    const siteStaff=salary.salaryScheme==='SITE_STAFF';
-    // Non-HPC: the PH rule (Pulse-II's creditHolidays); Site Staff: a PH is not paid.
-    const attendance=attendanceDays(month,p.rows,siteStaff?{phPaid:false}:{phRule:true});
-    const phWorked=attendance.phRule?.worked||0;
-    const skill=salary.skill||'',master=govBasic(entries,String(site.id),skill,p.number,first);
+    const office=r.office||{},scheme=salarySchemeCode(office['Salary Type']);
+    if(scheme!=='HPC'&&scheme!=='FIX'){others.notSet++;continue;}
+    const number=employeeNumber(r.code),lines=register.get(number)||[];
+    const skill=skillCode(String(office['Skill Category']??''))||(lines.length===1?skillCode(String(lines[0]?.skill??''))||categorySkill(lines[0]?.category):'');
+    const who={number,code:r.slip?.employee?.code||r.code,name:r.slip?.employee?.name||r.name,designation:r.slip?.employee?.designation||'',skill};
+    if(scheme==='HPC'){
+      const line=slipHpc(r.slip);
+      hpc.push({...who,scheme:'HPC',...line,heads:hpcHeads(line),problems:line.slipBasic>0?[]:['No basic on the payslip']});
+      continue;
+    }
+    const found=skill?headsFor(entries,{siteId:String(site.id),skill,number},month+'-01'):null;
+    const master=Number(found?.values?.GOVBASIC)>0&&!found.errors?.GOVBASIC?Number(found.values.GOVBASIC):0;
     const rate=master||lpcRate(skill,month);
-    const line=lpcLine({fixedSalary:salary.fixedSalary,rate,month,payableDays:attendance.paidDays-phWorked,phWorked});
-    const problems=[!(salary.fixedSalary>0)&&'No fixed monthly salary in Employee Master or the joining form',
-      !skill&&'No skill category (A–D): no LPC split',attendance.counts.notLocked>0&&`${attendance.counts.notLocked} day${attendance.counts.notLocked>1?'s':''} not locked in the Final Report`].filter(Boolean);
-    people.push({number:p.number,code:p.code,name:p.name,designation:p.designation,scheme:siteStaff?'Site Staff':'Non-HPC',skill,
-      rateFrom:master?'Salary Head Master GOVBASIC':skill?'HPC rate of the category':'',days:attendance.days.map(d=>d.code),counts:attendance.counts,
-      paidDays:attendance.paidDays,...line,heads:lpcHeads(line,attendance.counts),problems});
+    const line=slipLpc(r.slip,rate);
+    nonHpc.push({...who,scheme:isSiteStaffScheme(office['Salary Type'])?'Site Staff':'Non-HPC',
+      rateFrom:master?'Salary Head Master GOVBASIC':skill?'HPC rate of category '+skill:'',
+      ...line,heads:slipHeads(line),problems:rate>0?[]:['No skill category (A–D): no LPC split']});
   }
-  people.sort((a,b)=>a.name.localeCompare(b.name)||a.code.localeCompare(b.code));
-  return {site:site.name,month,monthDays,people,others,rates:LPC_RATES.at(-1),lpcDaysMax:LPC_DAYS_MAX};
+  return {site:site.name,month,hpc,nonHpc,others,rates:LPC_RATES.at(-1),lpcDaysMax:LPC_DAYS_MAX};
 }

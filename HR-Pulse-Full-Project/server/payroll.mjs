@@ -9,8 +9,7 @@ import {readLoanRecovery,recordPayrollRecovery} from './loans.mjs';
 import {messFor} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {loadHeads,loadActiveEntries,headsFor,personSkill} from './salary-heads.mjs';
-import {isSiteStaffScheme,salarySchemeCode,skillCode,categorySkill} from './salary-classification.mjs';
-import {lpcSplit,lpcRate} from './lpc-rule.mjs';
+import {isSiteStaffScheme} from './salary-classification.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 // OT is not calculated for now (owner, 2 Dec 2026: "remove OT from HR Pulse payroll processing", after Pulse-II's
@@ -104,7 +103,7 @@ export function headsForMonth(heads,paidDays,days){
   return {earnings,deductions};
 }
 
-export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecovery=0,mess=null,heads=null,messPhOff=0,lpc=null) {
+export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecovery=0,mess=null,heads=null,messPhOff=0) {
   const [year,m]=month.split('-').map(Number);
   const days=new Date(Date.UTC(year,m,0)).getUTCDate();
   const paidDays=inputs.paidDays??days;
@@ -113,16 +112,7 @@ export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecov
     throw fail('Paid days must be from 0 to twice the days of the month (a worked public holiday is paid twice), in whole or half days.');
   // The Salary Head Master's heads replace the structure for an HPC person who has them.
   const fromHeads=heads?.lines?.length?headsForMonth(heads,paidDays,days):null;
-  let earnings=fromHeads?fromHeads.earnings:Object.fromEntries(groups.structure.map(k=>[k,round((structure?.[k]??0)*paidDays/days)]));
-  // LPC (owner, 6 Dec 2026; lpc-rule.mjs): a Non-HPC / Site Staff person with a skill category gets the structure's
-  // earned salary as EARNED BASIC (wage rate × LPC days, at most 26) and Performance incentive (the rest). Gross does not change.
-  let lpcOut=null;
-  if(!fromHeads&&lpc?.rate>0){
-    const monthly=groups.structure.reduce((a,k)=>a+(structure?.[k]??0),0),earned=Math.round(Object.values(earnings).reduce((a,b)=>a+b,0));
-    const split=lpcSplit({earning:earned,perDay:monthly/days,rate:lpc.rate,paidDays});
-    earnings={basic:split.basic,...(split.incentive>0?{performanceIncentive:split.incentive}:{})};
-    lpcOut={rate:lpc.rate,skill:lpc.skill,rateFrom:lpc.rateFrom||'',earned,unitDays:split.unitDays,lpcDays:split.lpcDays,basic:split.basic,incentive:split.incentive,epf:split.epf,pfFixed:split.pfFixed};
-  }
+  const earnings=fromHeads?fromHeads.earnings:Object.fromEntries(groups.structure.map(k=>[k,round((structure?.[k]??0)*paidDays/days)]));
   Object.assign(earnings,{allowance:inputs.allowance??0,...(OT_PAID?{overtime:round((inputs.hours??0)*(inputs.hourlyRate??0))}:{}),bonus:inputs.bonus??0,incentive:inputs.incentive??0});
   // Paid training is added only when the month has some, so the slips without it look as before.
   if(paidTraining>0) earnings.paidTraining=round(paidTraining);
@@ -135,7 +125,7 @@ export function calculatePayroll(structure,inputs,month,paidTraining=0,loanRecov
   if(food>0) deductions.mess=round(food);
   const sum=obj=>round(Object.values(obj).reduce((a,b)=>a+b,0));
   const gross=sum(earnings),withheld=sum(deductions);
-  return {days,paidDays,earnings,deductions,gross,withheld,net:round(gross-withheld),...(food>0&&messPhOff>0?{messDays:Math.max(0,paidDays-messPhOff)}:{}),...(lpcOut?{lpc:lpcOut}:{})};
+  return {days,paidDays,earnings,deductions,gross,withheld,net:round(gross-withheld),...(food>0&&messPhOff>0?{messDays:Math.max(0,paidDays-messPhOff)}:{})};
 }
 
 /** Final Report codes (dat-rectification finalCode) and what each pays: a half day pays half, absent and unchecked days pay nothing. */
@@ -385,28 +375,6 @@ export async function readSalaryHeads(db,employee,month){
 }
 
 /**
- * LPC in Payroll Processing (owner, 6 Dec 2026): a joined employee whose Salary Type is Non-HPC or SITE_STAFF and who
- * has a skill category (joining record, else their one Employee Master line). The wage rate is the site's GOVBASIC of
- * the category in the Salary Head Master on the 1st of the month, else the HPC rate of the category. null when none.
- */
-export async function readLpc(db,employee,month){
-  if(salarySchemeCode(employee.office?.['Salary Type'])!=='FIX') return null;
-  const number=employeeNumber(employee.code);
-  let skill=skillCode(String(employee.office?.['Skill Category']??''));
-  if(!skill&&number){
-    const lines=(await db.query(`SELECT data FROM hr_employee_master_register WHERE hr_employee_number(data->>'employeeId')=$1 LIMIT 2`,[number])).rows;
-    if(lines.length===1) skill=skillCode(String(lines[0].data?.skill??''))||categorySkill(lines[0].data?.category);
-  }
-  if(!skill) return null;
-  const siteId=String(employee.site_id||'');
-  const found=siteId&&number?headsFor(await loadActiveEntries(db,{numbers:[number],sites:[siteId]}),{siteId,skill,number},month+'-01'):null;
-  const master=Number(found?.values?.GOVBASIC);
-  if(master>0&&!found.errors?.GOVBASIC) return {rate:master,skill,rateFrom:'Salary Head Master GOVBASIC'};
-  const rate=lpcRate(skill,month);
-  return rate>0?{rate,skill,rateFrom:'HPC rate of category '+skill}:null;
-}
-
-/**
  * Bulk payslips (owner, 3 Dec 2026: "i need the bulk pay slip to be generated"): Payslip generation › Bulk payslips.
  * For a site and month every joined employee goes through the same GET and finalize as one employee does, each in its
  * own savepoint, so one error is listed and the rest go on. Paid days: what HR saved, else the locked Final Report.
@@ -517,13 +485,11 @@ export async function payroll(db,profile,method,params,input) {
   // Salary Head Master: an HPC person's heads replace the structure; a finalized slip keeps what it was issued with.
   const headsRead=period?.slip?null:await readSalaryHeads(db,employee,month);
   const heads=headsRead?.lines?headsRead:null;
-  // LPC: a Non-HPC / Site Staff person's earned salary split into EARNED BASIC and Performance incentive.
-  const lpc=period?.slip||heads?null:await readLpc(db,employee,month);
   // The Final Report of an open month (a finalized slip keeps the attendance it was issued with): the paid days hint, the
   // payslip strip and the PH days that take no mess.
   const attendance=period?.slip||params.has('pdf')?null:await readAttendance(db,employee.code,month,attendanceOptions(employee.office));
   const messPhOff=attendance?.messPhOff??0;
-  const preview=structure||heads?calculatePayroll(structure?.amounts??null,inputs,month,training?.amount??0,loans?.amount??0,mess,heads,messPhOff,lpc):null;
+  const preview=structure||heads?calculatePayroll(structure?.amounts??null,inputs,month,training?.amount??0,loans?.amount??0,mess,heads,messPhOff):null;
   if(method==='GET'&&params.has('pdf')){
     if(!period?.slip) throw fail('Finalize this payroll first.',409);
     const pan=validPan(employee.office?.['PAN No.']);
@@ -532,7 +498,7 @@ export async function payroll(db,profile,method,params,input) {
   }
   if(method==='GET'){
     const {office,joining_date,site_id,...shown}=employee;
-    return {employee:shown,history,inputs,preview,attendance,lpc,paidTraining:training,loanRecovery:loans,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+    return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
   }
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;
@@ -559,7 +525,7 @@ export async function payroll(db,profile,method,params,input) {
       if(preview.net<0) throw fail('Deductions exceed earnings.');
       slip={...preview,employee:{name:employee.name,code:employee.code,site:employee.site,designation:employee.designation,department:employee.department},
         month,structureMonth:structure?.month??null,rates:heads?Object.fromEntries(heads.lines.filter(l=>l.type!=='Reference').map(l=>[headKey(l.code),l.value])):{...structure.amounts},...(OT_PAID?{hours:inputs.hours??0}:{}),
-        ...(heads?{salaryHeads:heads}:{}),...(preview.lpc?{lpc:preview.lpc}:{}),
+        ...(heads?{salaryHeads:heads}:{}),
         attendance,...(training?.amount>0?{paidTraining:training}:{}),...(loans?.amount>0?{loanRecovery:loans}:{}),...(preview.deductions.mess>0?{mess}:{}),issuedAt:new Date().toISOString(),
         statutory:await readStatutory(db,employee),employer:employerCost(preview),ytd:await readYearToDate(db,employeeId,month,preview),
         ref:slipRef(month,employee.code),verifyCode:verificationCode()};
@@ -573,7 +539,7 @@ export async function payroll(db,profile,method,params,input) {
       const values=numbers(input,groups.settlement);
       settlement={...values,net:round(period.slip.net+values.leaveEncashment+values.gratuity+values.otherDues-values.recovery-values.alreadyPaid)};
     } else if(action==='days'){
-      calculatePayroll(structure?.amounts??null,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0,mess,heads,messPhOff,lpc);
+      calculatePayroll(structure?.amounts??null,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0,mess,heads,messPhOff);
       inputs.paidDays=input.paidDays;
     } else if(['adjustments','overtime','bonus','statutory'].includes(action)){
       if(action==='overtime'&&!OT_PAID) throw fail('OT is not calculated for now.');
