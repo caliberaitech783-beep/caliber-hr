@@ -115,8 +115,10 @@ export function createLpcConvert(pool,{request=fetch,key=()=>process.env.MIS_SYN
       const number=employeeNumber(line.number||line.employeeId),skill=skillCode(String(line.skill??''))||skills.get(number)||'';
       const found=skill?headsFor(entries,{siteId:String(site.id),skill,number},month+'-01'):null;
       const master=Number(found?.values?.GOVBASIC)>0&&!found.errors?.GOVBASIC?Number(found.values.GOVBASIC):0;
-      const rate=master||num(line.rate)||lpcRate(skill,month);
-      return {...who(line),skill,rateFrom:master?'Salary Head Master GOVBASIC':rate?'HPC rate of category '+skill:'',...convertNonHpc(line,rate)};
+      // The sheet's own rate first: since 7 Dec 2026 Pulse-II works Non-HPC out by the LPC rule on it, so the LPC sheet
+      // is the salary sheet line for line. A sheet saved before (rate 0) falls back to GOVBASIC, then the HPC rate.
+      const sheetRate=num(line.rate),rate=sheetRate||master||lpcRate(skill,month);
+      return {...who(line),skill,rateFrom:sheetRate?'Salary Processing (Pulse-II)':master?'Salary Head Master GOVBASIC':rate?'HPC rate of category '+skill:'',...convertNonHpc(line,rate)};
     })};
   }
   return {lpcConvert};

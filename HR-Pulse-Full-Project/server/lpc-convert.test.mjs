@@ -44,7 +44,9 @@ test('Generate: reads the saved Pulse-II sheet with the key, converts it, and wr
   const pool={connect:async()=>db};
   const lines={
     FIX:[{...asMade,employeeId:'CMPL101',number:'101',name:'A',skill:'C',rate:1409,payableDays:30,monthDays:30,earning:30000,gross:30000,deductions:5000,net:25000,toPay:25000},
-      {...asMade,employeeId:'CMPL102',number:'102',name:'B',skill:'',rate:0,payableDays:30,monthDays:30,earning:18500,gross:18500,deductions:2500,net:16000,toPay:16000}],
+      {...asMade,employeeId:'CMPL102',number:'102',name:'B',skill:'',rate:0,payableDays:30,monthDays:30,earning:18500,gross:18500,deductions:2500,net:16000,toPay:16000},
+      // Worked out by Pulse-II's LPC rule since 7 Dec 2026 (CMPL3482): rate 1,375 (B), A-Basic 2,750, PF 330. Category C here would be 1,409.
+      {...asMade,employeeId:'CMPL3482',number:'3482',name:'Abhay',skill:'B',rate:1375,payableDays:3,monthDays:30,earning:3083,gross:3083,epf:330,pt:0,mess:0,deductions:330,net:2753,toPay:2753}],
     HPC:[{...asMade,employeeId:'CMPL201',number:'201',name:'C',skill:'C',rate:1409,payableDays:30,monthDays:30,earning:42270,gross:42270,net:40000,toPay:40000}]};
   const request=async(url,init)=>{
     asked.push([url.pathname,Object.fromEntries(url.searchParams),init.headers['X-HR-Pulse-Key']]);
@@ -56,7 +58,10 @@ test('Generate: reads the saved Pulse-II sheet with the key, converts it, and wr
   assert.deepEqual(asked[0],['/api/integrations/hr/salary-hold/lpc',{site:'Majri OB',month:'2026-11',scheme:'FIX'},'shared-key'],'Site Master code → Pulse-II\'s site name');
   assert.equal(fix.run.calcNo,'SC-0010');
   assert.deepEqual(fix.people.map(p=>[p.code,p.skill,p.rate,p.lpcDays,p.basic,p.otherAllowance,p.net]),
-    [['CMPL101','C',1409,21,29589,411,23800],['CMPL102','C',1409,13,18317,183,15602]],'no skill on the sheet: the joining record\'s category');
+    [['CMPL101','C',1409,21,29589,411,23800],['CMPL102','C',1409,13,18317,183,15602],['CMPL3482','B',1375,2,2750,333,2753]],'no skill on the sheet: the joining record\'s category');
+  assert.deepEqual(fix.people.map(p=>p.rateFrom),['Salary Processing (Pulse-II)','HPC rate of category C','Salary Processing (Pulse-II)'],'the sheet\'s own rate first');
+  const abhay=fix.people[2];
+  assert.deepEqual([abhay.epf,abhay.sheetEpf,abhay.net,abhay.sheetNet],[330,330,2753,2753],'the LPC sheet is the salary sheet line for line');
   const hpc=await lpcConvert(PAYROLL,new URLSearchParams({site:'site-1',month:'2026-11',convert:'HPC'}));
   assert.deepEqual(hpc.people.map(p=>[p.code,p.basic,p.otherAllowance,p.gross]),[['CMPL201',36634,5636,42270]]);
   assert.deepEqual(writes,[]);
