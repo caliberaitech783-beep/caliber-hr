@@ -410,6 +410,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   async function checkOtp(db, req, id, otp, action) {
     if (!req || req.action !== action) fail('Request the OTP first.', 404);
     if (req.status === 'APPROVED') fail(action === 'UNLOCK' ? 'These days were already unlocked with this OTP.' : action === 'LINK' ? 'This ID was already linked with this OTP.' : 'These changes were already made with this OTP.', 409);
+    if (req.status === 'CANCELLED') fail('This request was cancelled. Request a new OTP.', 409);
     if (req.status === 'REPLACED') fail('A newer OTP was requested for this site. Use the newest OTP.', 409);
     if (new Date(req.expires_at) < new Date()) fail('OTP expired. Request a new OTP.', 410);
     if (req.attempts >= OTP_TRIES) fail('Too many wrong attempts. Request a new OTP.', 429);
@@ -670,6 +671,17 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       });
       if (out.wrong !== undefined) fail(`Wrong OTP (${out.wrong} attempt${out.wrong === 1 ? '' : 's'} left).`, 400);
       return out;
+    }
+    // Cancel a waiting OTP request (changes, unlock or link): the OTP stops working at once. Office HR of the site, as for asking.
+    if (route === 'dat/rectification/cancel' && method === 'POST') {
+      const id = String(input?.id || '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Request the OTP first.');
+      const site = await findSite(pool, input?.site);
+      await officeHrOnly(pool, site, profile);
+      const gone = (await pool.query(`UPDATE hr_dat_edit_requests SET status='CANCELLED',otp_hash=NULL WHERE id=$1 AND site_id=$2 AND status='PENDING' RETURNING action`, [id, site.id])).rows[0];
+      if (!gone) fail('This request is no longer waiting: it was used, replaced or cancelled already.', 409);
+      await audit(pool, profile.actor, 'CANCEL_OTP_REQUEST', {site: site.name, id, action: gone.action || 'CHANGES'});
+      return {cancelled: true};
     }
     if (route === 'dat/rectification/lock' && method === 'POST') {
       const from = input?.from, to = input?.to; range(from, to);
