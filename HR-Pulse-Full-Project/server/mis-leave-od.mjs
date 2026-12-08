@@ -20,7 +20,8 @@
 //   Official duty and Medical passes are sent to be shown, never cut. `gatePassRule` is HR Pulse's Attendance Policy rule: up to freeMinutes a day is free; above
 //   it the FULL time is cut at a day's wage ÷ hoursPerDay per hour (attendance-policy.mjs gatePassDeduction).
 import {keyMatches} from './attendance.mjs';
-import {readPunchRange} from './mis-biometric-punches.mjs';
+import {readPunchRange,MIS_DAT_EXCEPTIONS_SQL} from './mis-biometric-punches.mjs';
+import {employeeNumber} from './employee-number.mjs';
 import {isCompOff,gatePassTimes,readPolicy} from './attendance-register.mjs';
 import {GATE_PASS_HOURS_PER_DAY} from './attendance-policy.mjs';
 import {vtcSql} from './vtc-duty.mjs';
@@ -221,6 +222,15 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[],jo
  return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,joinings,joinedEarlier,joinedEarlierDates,leftOut};
 }
 
+/** The Biometric Exception Master entries touching the dates (owner, 7 Dec 2026: "make PH not applicable for exception
+    users ... no extra for worked or not worked ... it should show PH in roster"; Site Staff: "Pay nothing"). Pulse-II's
+    roster shows such a person's public holiday as PH and pays it as a PH-P (1 day, never the PH-W 2; Site Staff none).
+    [{number, employeeCode, from, to ('' = until removed), site}]. */
+export function exceptionLines(rows){
+ return (rows||[]).map(row=>({number:text(row.number)||employeeNumber(row.employee_id),employeeCode:text(row.employee_id),from:text(row.from_date),to:text(row.to_date),site:text(row.site)}))
+  .filter(line=>line.number&&validDay(line.from)&&(!line.to||validDay(line.to)));
+}
+
 export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY,now=()=>Date.now()}={}){
  let kept=null;
  // Employee Master's joining dates, read at most once in REGISTER_JOININGS_MS: every line's workbook columns are searched.
@@ -236,8 +246,10 @@ export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY,now=()=>
    const {from,to}=readPunchRange(query);
    const [leaves,ods,gates,holidays,{policy},compOffs,joined,balances]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to),pool.query(JOININGS_SQL),pool.query(PL_BALANCE_SQL,[from,[...PL_BALANCE_TYPES]])]);
    const register=await registerLines();
+   // A database started before the exception list existed sends none.
+   const exceptions=await pool.query(MIS_DAT_EXCEPTIONS_SQL,[from,to]).then(result=>result.rows||[],error=>{if(error?.code==='42P01')return [];throw error;});
    const feed=leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows,joined.rows,register,from),pl=plBalanceLines(balances.rows);
-   return {generatedAt:new Date().toISOString(),from,to,...feed,plBalances:pl.list,leftOut:{...feed.leftOut,plBalances:pl.leftOut},
+   return {generatedAt:new Date().toISOString(),from,to,...feed,plBalances:pl.list,biometricExceptions:exceptionLines(exceptions),leftOut:{...feed.leftOut,plBalances:pl.leftOut},
     gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
   },
  };

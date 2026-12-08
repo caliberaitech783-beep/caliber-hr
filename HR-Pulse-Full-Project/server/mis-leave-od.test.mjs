@@ -158,3 +158,17 @@ test('the PL balance of Leave Allocation goes to Pulse-II by employee number',as
  assert.deepEqual(params,['2026-12-01',['PL','EL']]);
  assert.deepEqual([...PL_BALANCE_TYPES],['PL','EL']);
 });
+
+test('the Biometric Exception Master goes to Pulse-II, so its roster shows a listed public holiday as PH (owner, 7 Dec 2026)',async()=>{
+ const rows=[{number:'2050',employee_id:'CMLL2050',site:'Sasti OC',from_date:'2026-11-02',to_date:'',added_by:'hr.head'},
+  {number:'',employee_id:'CMPL4100',site:'Majri OC',from_date:'2026-11-05',to_date:'2026-11-20',added_by:'hr.head'},
+  {number:'',employee_id:'KSR9',site:'Majri OC',from_date:'2026-11-05',to_date:'',added_by:'hr.head'}];
+ const pool={query:async sql=>({rows:sql.includes('FROM hr_biometric_exceptions')?rows:[]})};
+ const answer=await createMisLeaveOd(pool,{syncKey:KEY}).misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'});
+ assert.deepEqual(answer.biometricExceptions,[{number:'2050',employeeCode:'CMLL2050',from:'2026-11-02',to:'',site:'Sasti OC'},
+  {number:'4100',employeeCode:'CMPL4100',from:'2026-11-05',to:'2026-11-20',site:'Majri OC'}]);
+ assert.ok(!JSON.stringify(answer.biometricExceptions).includes('hr.head'),'who added it is not sent');
+ // A database without the list yet sends none.
+ const old={query:async sql=>{if(sql.includes('FROM hr_biometric_exceptions'))throw Object.assign(Error('no table'),{code:'42P01'});return {rows:[]};}};
+ assert.deepEqual((await createMisLeaveOd(old,{syncKey:KEY}).misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'})).biometricExceptions,[]);
+});
