@@ -32,6 +32,7 @@ import {keyMatches} from './attendance.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
 import {pairPunches,isIn,isOut,MAX_DUTY_MINUTES} from './dat-rules.mjs';
 import {matchIds,usesAForm,canonicalDatBiometricId,DAT_PUNCHES} from './dat-import.mjs';
+import {readDeputations,deputationOn} from './dat-deputation.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {workingHoursNumber} from './working-hours.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
@@ -221,11 +222,21 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
   const sitesById=new Map();
   const siteOf=(id,name)=>sitesById.get(id)||sitesById.set(id,{id,name:text(name),aForm:usesAForm(name),people:new Map(),edits:new Map(),off:new Map()}).get(id);
   const machineOf=new Map(machines.map(machine=>[machine.machine_key,machine]));
+  // Working at another site (owner, 8 Dec 2026, dat-deputation.mjs): a punch of a deputed machine ID on the work site's
+  // machines, on a date of the entry, is sent under the home site, as the person of the home site. No entry: as before.
+  const deputations=pieces.length?await readDeputations(pool,dayShift(from,-EDGE_DAYS),dayShift(to,EDGE_DAYS)):[];
+  const deputedKeys=new Map();
   for(const rows of pieces)for(const row of rows){
    const machine=machineOf.get(row.device_serial);
    if(!machine)continue;
-   const site=siteOf(machine.site_id,siteLabel(machine)),matchId=canonicalDatBiometricId(row.biometric_id,site.aForm);
-   const person=site.people.get(matchId)||site.people.set(matchId,{matchId,biometricId:text(row.biometric_id),list:[],seen:new Set(),inDates:0}).get(matchId);
+   let site=siteOf(machine.site_id,siteLabel(machine)),matchId=canonicalDatBiometricId(row.biometric_id,site.aForm),biometricId=text(row.biometric_id);
+   const away=deputations.length?deputationOn(deputations.filter(d=>d.workSiteId===text(machine.site_id)),matchId,dateOf(row.at)):null;
+   if(away){
+    site=siteOf(away.homeSiteId,siteLabel({site:away.homeSite,site_code:away.homeCode}));
+    matchId=canonicalDatBiometricId(away.code,site.aForm)||'DEP:'+away.registerId;biometricId=away.code;
+    (deputedKeys.get(site.id)||deputedKeys.set(site.id,new Map()).get(site.id)).set(matchId,away);
+   }
+   const person=site.people.get(matchId)||site.people.set(matchId,{matchId,biometricId,list:[],seen:new Set(),inDates:0}).get(matchId);
    const same=row.device_serial+'|'+row.at+'|'+row.punch_type;
    if(person.seen.has(same))continue;
    person.seen.add(same);person.list.push({at:row.at,key:text(row.punch_type)});
@@ -249,6 +260,11 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
   const plainIds=[...new Set(sites.filter(site=>!site.aForm).flatMap(wanted))];
   const plain=plainIds.length?await matchIds(pool,{id:'',name:''},plainIds):new Map();
   for(const site of sites)site.who=!site.aForm?plain:wanted(site).length?await matchIds(pool,{id:site.id,name:site.name},wanted(site)):new Map();
+  // The deputed person is the Employee Master line the entry names (its own copy of the map: plain is shared by sites).
+  for(const site of sites)if(deputedKeys.has(site.id)){
+   site.who=new Map(site.who);
+   for(const [key,d] of deputedKeys.get(site.id))site.who.set(key,{biometricId:d.code,employeeId:d.registerId,employeeCode:d.code,name:d.name,workingHours:d.workingHours,matches:1});
+  }
 
   const names=[],at=new Map();
   const siteIndex=name=>{if(!at.has(name)){at.set(name,names.length);names.push(name);}return at.get(name);};
