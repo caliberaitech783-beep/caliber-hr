@@ -168,8 +168,8 @@ test('a number on a rejected or cancelled form only is given up; a live form kee
  assert.deepEqual(await formsWithCode(db,'CMLL22603','d'),[],'a form never blocks itself');
  assert.deepEqual(await formsWithCode(db,''),[]);
  const [rejected]=await formsWithCode(db,'CMLL22601'),[draft]=await formsWithCode(db,'CMLL22603');
- assert.equal(codeTakenMessage('CMLL22601',rejected),'Employee number CMLL22601 was used on a rejected form for Bansbahor Kewat (by site.hr on 02-12-2026). Reload the page, clear Employee Code in Joining & Personal Details and open that step again to get a new number.');
- assert.equal(codeTakenMessage('CMLL22603',draft),'Employee number CMLL22603 is already on a saved draft for Draft Man (by site.hr on 05-12-2026). Open that record instead of adding the person again.');
+ assert.equal(codeTakenMessage('CMLL22601',rejected),'Employee number CMLL22601 was used on a rejected form for Bansbahor Kewat (by site.hr on 02-12-2026, 11:30). Reload the page, clear Employee Code in Joining & Personal Details and open that step again to get a new number.');
+ assert.equal(codeTakenMessage('CMLL22603',draft),'Employee number CMLL22603 is already on a saved draft for Draft Man (by site.hr on 05-12-2026, 11:30). Open that record instead of adding the person again.');
  assert.match(codeTakenMessage('CMLL1',{}),/^Employee number CMLL1 is already on a joining form for another person\./);
 });
 
