@@ -24,6 +24,7 @@ import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
 import {createOtpRoutes} from './dat-otp-routes.mjs';
+import {createDeputation,readDeputations,deputationOn} from './dat-deputation.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
 import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
 import {trialSite} from './trial-access.mjs';
@@ -228,10 +229,13 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: RECTIFICATION_OTP_DIRECTORS, canManage});
   const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, idCandidates, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
     otpRoute: otpRoutes.routeFor, notify, canManage});
+  // Working at another site (owner, 8 Dec 2026): dat-deputation.mjs.
+  const deputation = createDeputation(pool, {findSite, tx, audit, notify, routeOf: otpRoutes.routeFor, idCandidates, usesAForm, canonical: canonicalDatBiometricId, canManage, today});
 
   return async function datImport(profile, route, method, input, params) {
     if (route === 'dat/final' || route === 'dat/final/refresh' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
     if (route === 'dat/otp-routes') return otpRoutes.api(profile, route, method, input);
+    if (route === 'dat/deputation' || route.startsWith('dat/deputation/')) return deputation(profile, route, method, input, params);
     if (route === 'dat/locks' && method === 'GET') {
       const from = params.get('from'), to = params.get('to');
       if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
@@ -499,6 +503,43 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
     punches.sort((a, b) => String(a.biometric_id).localeCompare(String(b.biometric_id), undefined, {numeric: true}) || String(a.at).localeCompare(String(b.at)));
     for (const p of punches) { const set = machineDays.get(p.device_serial) || new Set(); set.add(p.at.slice(0, 10)); machineDays.set(p.device_serial, set); }
   }
+  // Working at another site (owner, 8 Dec 2026, dat-deputation.mjs). With no entry in force on these dates nothing below
+  // changes. A punch of a deputed machine ID on this site's machines, on a date of the entry, belongs to the home site:
+  // it is left out here (the machine still counts as working that day, Rule 6). And a person of this site working at
+  // another site gets the punches of his machine ID there, on the dates of the entry, as his own.
+  const deputations = await readDeputations(db, dayAfter(from, -1), dayAfter(to, 1));
+  const away = deputations.filter(d => d.workSiteId === String(site.id)), coming = deputations.filter(d => d.homeSiteId === String(site.id));
+  const deputedOut = new Map(away.map(d => [d.id, {code: d.code, name: d.name, homeSite: d.homeSite, machineId: d.machineId, from: d.from, to: d.to, punches: 0}]));
+  if (away.length) punches = punches.filter(p => {
+    const day = p.at.slice(0, 10), d = deputationOn(away, canonicalDatBiometricId(p.biometric_id, aForm), day);
+    if (d && day >= from && day <= to) deputedOut.get(d.id).punches++;
+    return !d;
+  });
+  const incoming = new Map(), otherMachineDays = new Map();
+  for (const workSiteId of [...new Set(coming.map(d => d.workSiteId))]) {
+    const list = coming.filter(d => d.workSiteId === workSiteId), workSite = list[0].workSite, workAForm = usesAForm(workSite);
+    const theirs = (await db.query('SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE site_id=$1 ORDER BY machine_no', [workSiteId])).rows;
+    if (!theirs.length) continue;
+    const theirKeys = theirs.map(m => m.machine_key);
+    const theirLabel = new Map(theirs.map(m => [m.machine_key, `${workSite} · ${m.name ? `${m.machine_no} · ${m.name}` : `Machine ${m.machine_no}`}`]));
+    const raw = (await db.query(`SELECT DISTINCT biometric_id FROM ${DAT_PUNCHES}
+      WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2`, [theirKeys, from, to])).rows;
+    const ownIds = raw.map(r => r.biometric_id).filter(id => list.some(d => d.matchKey === canonicalDatBiometricId(id, workAForm)));
+    if (!ownIds.length) continue;
+    const rows = (await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
+       FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 AND biometric_id=ANY($4::text[])
+       ORDER BY biometric_id,punched_at`, [theirKeys, from, to, ownIds])).rows;
+    for (const p of rows) {
+      const d = deputationOn(list, canonicalDatBiometricId(p.biometric_id, workAForm), p.at.slice(0, 10));
+      if (!d) continue;
+      const held = incoming.get(d.id) || incoming.set(d.id, {d, list: []}).get(d.id);
+      held.list.push({at: p.at, key: p.punch_type, machine: theirLabel.get(p.device_serial) || p.device_serial, device: p.device_serial, otherSite: workSite});
+    }
+    // Rule 6 on the work site's machines, for these people only (the site's own machine days stay as they are).
+    const days = (await db.query(`SELECT DISTINCT device_serial,to_char(punched_at,'YYYY-MM-DD') AS day FROM ${DAT_PUNCHES}
+      WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2`, [theirKeys, from, to])).rows;
+    for (const r of days) { const set = otherMachineDays.get(r.device_serial) || new Set(); set.add(r.day); otherMachineDays.set(r.device_serial, set); }
+  }
   const byId = new Map();
   for (const p of punches) {
     const matchId = canonicalDatBiometricId(p.biometric_id, aForm), held = byId.get(matchId) || {matchId, biometricId: p.biometric_id, list: [], seen: new Set()};
@@ -511,6 +552,32 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
   // Only IDs that punched inside the dates are listed (a punch read only for pairing on the edge days does not list anyone).
   const ids = [...byId.values()].filter(group => group.list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to));
   const who = await matchIds(db, site, ids.map(group => group.matchId));
+  // Working at another site: the punches brought from the work site join the person's own line here (found by the
+  // Employee Master line, never by the machine ID, which belongs to the work site). A person with no punch here gets a
+  // line of his own, keyed by his Employee ID. On the employee attendance card (only) they join only the person read.
+  const deputedTo = new Map();
+  const inDates = list => list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to);
+  for (const {d, list} of incoming.values()) {
+    const isHim = key => { const m = who.get(key); return m?.matches === 1 && m.employeeId === d.registerId; };
+    let group = ids.find(g => isHim(g.matchId));
+    if (!group) {
+      if (only || !inDates(list)) continue;
+      let key = canonicalDatBiometricId(d.code, aForm);
+      // The key is someone else's here (or unknown): keep him apart rather than mix two people.
+      if (!key || (who.has(key) && !isHim(key))) key = 'DEP:' + d.registerId;
+      group = byId.get(key) || {matchId: key, biometricId: d.code, list: [], seen: new Set()};
+      byId.set(key, group);
+      if (!ids.includes(group)) ids.push(group);
+      who.set(key, {biometricId: group.biometricId, employeeId: d.registerId, employeeCode: d.code, name: d.name, designation: d.designation, department: d.department,
+        workingHours: d.workingHours, matches: 1});
+    }
+    for (const p of list) {
+      const same = `${p.device}|${p.at}|${p.key}`;
+      if (!group.seen.has(same)) { group.seen.add(same); group.list.push(p); }
+    }
+    group.list.sort((a, b) => a.at.localeCompare(b.at));
+    (deputedTo.get(d.registerId) || deputedTo.set(d.registerId, []).get(d.registerId)).push({site: d.workSite, machineId: d.machineId, from: d.from, to: d.to});
+  }
   // Biometric Exception Master: a listed day is P with no punch asked (exemptDay), for whoever is on the list in these dates.
   const exceptions = await exceptionRanges(db, from, to);
   const listed = (code, days) => { const ranges = rangesFor(exceptions, code); return ranges.length ? days.map(d => exemptOn(ranges, d.date) ? exemptDay(d) : d) : days; };
@@ -520,12 +587,20 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
     // Rule 8: not in Employee Master (or on two lines of it): listed apart with the punch count, no status.
     if (!m || m.matches !== 1) { unknown.push({biometricId: id, punches: inRange, lines: m?.matches || 0, reason: m?.matches > 1 ? 'On more than one Employee Master line' : 'Not in Employee Master',
       machines: [...new Set(list.map(p => p.machine))]}); continue; }
-    const days = new Set();
-    for (const key of mainMachines(list, from, to)) for (const d of machineDays.get(key) || []) days.add(d);
+    const days = new Set(), deputed = deputedTo.get(m.employeeId);
+    if (!deputed) for (const key of mainMachines(list, from, to)) for (const d of machineDays.get(key) || []) days.add(d);
+    else {
+      // Rule 6 for a person working at another site: on the dates of the entry by his main machine there, on the other
+      // dates by his main machine here (any machine of this site when he has no punch here).
+      const inEntry = day => deputed.some(e => e.from <= day && day <= e.to);
+      const there = list.filter(p => p.otherSite), here = list.filter(p => !p.otherSite);
+      for (const key of there.length ? mainMachines(there, from, to) : []) for (const d of otherMachineDays.get(key) || []) if (inEntry(d)) days.add(d);
+      for (const key of here.length ? mainMachines(here, from, to) : keys) for (const d of machineDays.get(key) || []) if (!inEntry(d)) days.add(d);
+    }
     const wh = workingHoursNumber(m.workingHours);
     const rated = listed(m.employeeCode, rateDays({punches: list, dates, wh, machineDays: days}));
     people.push({id: m.employeeId, biometricId: id, code: m.employeeCode, name: m.name, designation: m.designation, department: m.department,
-      workingHours: wh, machines: [...new Set(list.map(p => p.machine))], days: rated, totals: totals(rated)});
+      workingHours: wh, machines: [...new Set(list.map(p => p.machine))], days: rated, totals: totals(rated), ...(deputed ? {deputed} : {})});
   }
   // A listed employee of this site who did not punch in these dates is on the sheet too: P on the listed days, and on the
   // other days A (the site's machines have punches) or DO (none), as Rule 6 says. Their line has no machine user ID.
@@ -542,5 +617,6 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
   people.sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
   unknown.sort((a, b) => a.biometricId.localeCompare(b.biometricId, undefined, {numeric: true}));
   return {site: site.name, from, to, dates, machines: machines.map(m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '',
-    days: [...(machineDays.get(m.machine_key) || [])].filter(d => d >= from && d <= to).sort()})), people, unknown};
+    days: [...(machineDays.get(m.machine_key) || [])].filter(d => d >= from && d <= to).sort()})), people, unknown,
+    ...(deputedOut.size ? {deputedOut: [...deputedOut.values()].sort((a, b) => a.code.localeCompare(b.code))} : {})};
 }
