@@ -207,11 +207,14 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(path==='/api/employee-code/next'){if(req.method!=='POST')throw problem('Method not allowed',405);return send(200,await service.nextEmployeeCode(profile,await body(req)));}
       if(path==='/api/letters/email'){
         if(req.method!=='POST')throw problem('Method not allowed',405);
+        /* Security audit, 8 Dec 2026, finding 7: only a login that issues letters may send one from the company mail. */
+        service.letterSender(profile);
         const letter=await body(req,12_000_000),to=String(letter.to||'').trim();
         if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))throw problem('A valid candidate e-mail is required');
         if(typeof letter.pdfBase64!=='string'||!letter.pdfBase64||!/^[A-Za-z0-9+/=\r\n]+$/.test(letter.pdfBase64))throw problem('Letter PDF is required');
         const name=String(letter.fileName||'letter.pdf').replace(/[^A-Za-z0-9._-]/g,'_');
         await sendMail({to,subject:String(letter.subject||'Letter from Caliber Mining And Logistics Ltd').slice(0,200),text:String(letter.text||'').slice(0,5000),attachment:{name,type:'application/pdf',base64:letter.pdfBase64}});
+        await service.letterSent(profile,{to,fileName:name,code:String(letter.code||'').slice(0,60),kind:String(letter.kind||'').slice(0,40)});
         return send(200,{ok:true,to});
       }
       if(!service)throw problem('Service unavailable',503);

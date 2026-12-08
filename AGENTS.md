@@ -1,3 +1,14 @@
+# Employee logins act only on their own requests (security audit findings 5, 7, 8, 14, 8 December 2026)
+
+Security audit of 8 December 2026, second release. Owner, 8 December 2026: "Let me know once it is done."
+
+- `selfOnly(profile)` (`server/modules.mjs`; `comp-off.mjs` re-exports it) is the one test for an employee login: Pulse's `leaveOnly` mark, or the Leave / OD / Gatepass menu alone. Every HR login has the other menus too (`withAllHrMenus`), so it is never `selfOnly`.
+- Finding 5 (`server/deletion.mjs`): an employee login is refused on Delete all for leave and OD (`hrOnly`), and in a single delete removes only requests it raised itself that are not pending or approved (`ownOnly`). HR logins keep Delete all exactly as before, approved requests included: who among HR may use it is still the owner's decision.
+- Finding 8 (`server/service.mjs`, `ownRequest`): an employee login saves and submits only leave, OD and gate pass requests it raised itself (`created_by`), and cannot move one to another employee.
+- Finding 14: `employee-code/next` needs write access to employee forms.
+- Finding 7: `/api/letters/email` needs the Employee Master or Employee Onboarding menu and is never open to an employee login (`letterSender`); 30 letters an hour per login (kept in memory, so it restarts with the server); each letter writes audit `EMAIL_LETTER`. The address still comes from the browser.
+- Tests: `server/security-audit.test.mjs`, one per finding, each sending the request the audit describes. `server/deletion.test.mjs` now uses HR logins; both files run in the deployment.
+
 # A connect link never replaces a linked Telegram (security audit finding 1, 8 December 2026)
 
 Security audit of 8 December 2026 (`HR-Pulse-Security-Audit-2026-12-08.docx`), finding 1, critical: `telegram/trial-connect` and `telegram/joining-connect` make a connect link for any Pulse username (only the Approval Management menu is checked, which every HR login has), and opening a link overwrote the Telegram saved for that login. Any HR login could so take over a Director's OTPs and Approve buttons. Owner, 8 December 2026: "Plz go ahead".
