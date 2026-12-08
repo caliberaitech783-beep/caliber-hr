@@ -38,6 +38,7 @@ import {createMisBiometricPunches} from './mis-biometric-punches.mjs';
 import {createMisSalaryDetails} from './mis-salary-details.mjs';
 import {createMisLoans} from './mis-loan-dues.mjs';
 import {createMisLeaveOd} from './mis-leave-od.mjs';
+import {createMisDeputations} from './mis-deputations.mjs';
 import {createReportingManagers} from './reporting-managers.mjs';
 import {createTransferOptions} from './transfer-options.mjs';
 import {validateTrialJoining} from './trial-joining.mjs';
@@ -323,6 +324,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createMisSalaryDetails(pool),
     ...createMisLoans(pool),
     ...createMisLeaveOd(pool),
+    ...createMisDeputations(pool),
     ...createReportingManagers(pool),
     ...createTransferOptions(pool),
     async config(profile) { const scoped=assignedSites(profile)!==null;

@@ -250,3 +250,22 @@ test('the message the Directors get', () => {
   assert.match(text, /On these dates his punches on Jayant OB's machines count at Dudhichua OB East, not at Jayant OB\./);
   assert.match(text, /OTP: 123456 \(valid 15 min\)/);
 });
+
+test('Pulse-II feed of the entries (step C): key checked, Pulse-II site names, an entry whose line left the home site is not sent', async () => {
+  const {createMisDeputations} = await import('./mis-deputations.mjs');
+  const key = 'k'.repeat(40);
+  const row = (id, line_site_id) => ({id, register_id: 'r' + id, employee_code: 'CMLL12345', name: 'RAM', home_site_id: 'home', work_site_id: 'work', machine_id: '738', match_key: '738',
+    from_date: '2026-11-01', to_date: '2026-11-10', home_site: 'Dudhichua East OC', home_code: 'NCL-DUDE', work_site: 'Jayant OC', work_code: 'NCL-JAYANT',
+    line_site_id, line_code: 'CMLL12345', line_name: 'RAM', designation: '', department: '', working_hours: ''});
+  const asked = [];
+  const pool = {query: async (sql, params) => { assert.equal(sql, DEPUTATIONS_SQL); asked.push(params); return {rows: [row('1', 'home'), row('2', 'elsewhere')]}; }};
+  const feed = createMisDeputations(pool, {syncKey: key, today: () => '2026-12-08'});
+  await assert.rejects(feed.misDeputations('wrong'), /Invalid Pulse-II sync key/);
+  await assert.rejects(createMisDeputations(pool, {syncKey: ''}).misDeputations(key), /not configured/);
+  const out = await feed.misDeputations(key);
+  assert.deepEqual(asked, [['2026-09-07', '2027-03-10']]);
+  assert.deepEqual(out.deputations, [{id: '1', number: '12345', employeeCode: 'CMLL12345', name: 'RAM', homeSite: 'Dudhichua OB East', workSite: 'Jayant OB', from: '2026-11-01', to: '2026-11-10'}]);
+  // No table yet (before the schema ran): an empty list, so Pulse-II does what it did before.
+  const none = createMisDeputations({query: async () => { throw Object.assign(new Error('missing'), {code: '42P01'}); }}, {syncKey: key});
+  assert.deepEqual((await none.misDeputations(key)).deputations, []);
+});

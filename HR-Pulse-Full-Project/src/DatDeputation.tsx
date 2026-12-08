@@ -63,7 +63,7 @@ export default function DatDeputation({grant}:{grant:string}){
    const out=await api<{kind:string;code:string;name:string;workSite:string;from?:string;to?:string;endDate?:string;cancelled?:boolean}>(grant,'attendance/dat/deputation/verify','POST',{site,id:p.id,otp},90_000);
    setOtps(o=>({...o,[p.id]:''}));await load(site);
    if(out.kind==='add'){setLine(null);setEmployeeId('');setMachineId('');setReason('');setCheck(null);}
-   setDone(out.kind==='add'?`Saved: ${out.code} ${out.name} works at ${out.workSite} from ${dmy(out.from||'')} to ${dmy(out.to||'')}. His punches there count at ${site} on those dates. Locked days do not change.`
+   setDone(out.kind==='add'?`Saved: ${out.code} ${out.name} works at ${out.workSite} from ${dmy(out.from||'')} to ${dmy(out.to||'')}. His punches there count at ${site} on those dates. Days already locked: press Final Report › Refresh leave / OD / punches on locked days at ${site} and at ${out.workSite}.`
     :out.cancelled?`Cancelled: ${out.code} ${out.name} no longer works at ${out.workSite} on any date.`:`Ended: ${out.code} ${out.name} works at ${out.workSite} up to ${dmy(out.endDate||'')}.`);
   }catch(e){setOtps(o=>({...o,[p.id]:''}));throw e;}
  });
@@ -73,7 +73,7 @@ export default function DatDeputation({grant}:{grant:string}){
  const head=(key:string,label:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
  return <section className="data-card manual-biometric rectification" aria-label="Working at another site">
   <h2><Shuffle/>Working at another site</h2>
-  <p className="help-text">For an employee who works and punches at another site's machines for some days. On the dates saved here, his punches there count at his own site (Other Staff, Rectification, Final Report, salary and Pulse-II), and the other site leaves them out. Saved and ended only with a Director's OTP. Locked days do not change.</p>
+  <p className="help-text">For an employee who works and punches at another site's machines for some days. On the dates saved here, his punches there count at his own site (Other Staff, Rectification, Final Report, salary and Pulse-II), and the other site leaves them out. Saved and ended only with a Director's OTP. Days already locked change only when Final Report › Refresh leave / OD / punches on locked days is pressed at both sites.</p>
   <div className="roster-filters"><label>His own site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select site'}</option>{(sites||[]).map(s=><option key={s} value={s}>{s}</option>)}</select></label>
    {site&&<button type="button" disabled={Boolean(busy)} onClick={()=>void load(site)}><RefreshCw className={busy==='load'?'spin':undefined}/>Show again</button>}</div>
   {!site&&<p className="roster-hint">Select the employee's own site first.</p>}

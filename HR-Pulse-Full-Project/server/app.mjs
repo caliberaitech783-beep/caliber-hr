@@ -135,6 +135,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
         return send(200,await service.misLeaveOd(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
       }
+      // Working at another site (dat-deputation.mjs; owner, 8 Dec 2026): the entries in force, for Pulse-II's trip cards and roster.
+      if(path==='/api/integrations/mis/deputations'){
+        if(!service?.misDeputations)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misDeputations(req.headers['x-mis-sync-key']));
+      }
       // HR's locked Final Attendance is authoritative for Other Staff in Pulse-II's Final Roster.
       if(path==='/api/integrations/mis/final-attendance'){
         if(!service?.misFinalAttendance)throw problem('Service unavailable',503);
