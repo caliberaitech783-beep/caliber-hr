@@ -11,6 +11,16 @@ for(const [label,options] of [['stale',{version:2}],['pending',{status:'PENDING'
 test('rejects unauthorized, unsupported and duplicate selection before transaction',async()=>{const service=createDeletion({connect:()=>{throw Error('must not connect');}});await assert.rejects(service.deleteRecords({permissions:{}},'holidays',input),e=>e.status===403);await assert.rejects(service.deleteRecords(profile,'companies',input),e=>e.status===400);await assert.rejects(service.deleteRecords(profile,'holidays',{records:[...input.records,...input.records]}),e=>e.status===400);});
 test('employee records support the same guarded bulk-delete workflow',()=>assert.ok(deletableKinds.includes('employees')));
 
+for(const status of ['PENDING','APPROVED'])test(`a single ${status.toLowerCase()} OD can be permanently deleted with its approval history`,async()=>{
+ const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass']}};
+ const {service,queries}=fixture({status,approval:true});
+ assert.deepEqual(await service.deleteRecords(odUser,'outDutyRequests',input),{deleted:1});
+ assert.ok(queries.some(query=>query.startsWith('DELETE FROM hr_approvals')));
+ assert.ok(queries.some(query=>query.startsWith('INSERT INTO hr_audit')));
+ assert.ok(queries.some(query=>query.startsWith('DELETE FROM hr_records WHERE kind=')));
+ assert.equal(queries.at(-1),'COMMIT');
+});
+
 const leaveUser={actor:'another.user',permissions:{hrDesktopAccess:['Leave / OD / Gatepass'],leaveOnly:true}};
 test('a leave user can delete another requester’s draft within their existing scope',async()=>{
  const {service,queries}=fixture({status:'DRAFT'});
@@ -96,4 +106,21 @@ test('site-wise OD purge requires a site and its exact confirmation phrase',asyn
  const service=createDeletion({connect:()=>{throw Error('must not connect');}});
  await assert.rejects(service.deleteOdPreview(odUser,{}),/Select Site \/ Office/);
  await assert.rejects(service.deleteOdRecords(odUser,{...input,siteId,confirmation:'DELETE'}),/DELETE ALL OD RECORDS/);
+});
+
+test('site-wise allocation preview and permanent purge remove only the selected site',async()=>{
+ const preview=createDeletion({async query(sql,values){assert.match(sql,/r\.kind='leaveAllocations'/);assert.match(sql,/selected_site\.id::text=\$3/);assert.equal(values[2],siteId);return {rows:input.records};}});
+ assert.deepEqual(await preview.deleteAllocationPreview(profile,{siteId}),input);
+ const queries=[];const db={release(){},async query(sql){queries.push(sql);if(sql.startsWith('SELECT r.*'))return {rows:[{id,version:1,status:'ACTIVE',code:'ALLOC-1',name:'Site allocation',data:{employeeId:'employee'}}]};return {rows:[],rowCount:0};}};
+ const service=createDeletion({connect:async()=>db});
+ assert.deepEqual(await service.deleteAllocationRecords(profile,{...input,siteId,confirmation:'DELETE ALL SITE ALLOCATIONS'}),{deleted:1});
+ assert.ok(queries.some(sql=>sql.includes("'PURGE_SITE_ALLOCATIONS'")));
+ assert.ok(queries.some(sql=>sql.startsWith("DELETE FROM hr_records WHERE kind='leaveAllocations'")));
+ assert.equal(queries.at(-1),'COMMIT');
+});
+
+test('site-wise allocation purge requires a site and its exact confirmation phrase',async()=>{
+ const service=createDeletion({connect:()=>{throw Error('must not connect');}});
+ await assert.rejects(service.deleteAllocationPreview(profile,{}),/Select Site \/ Office/);
+ await assert.rejects(service.deleteAllocationRecords(profile,{...input,siteId,confirmation:'DELETE'}),/DELETE ALL SITE ALLOCATIONS/);
 });

@@ -4,11 +4,12 @@ import {setRequestSiteColumnReady} from './request-site-filter.mjs';
 // Site / Office of leave and OD requests (request-site-schema.sql). The column, the trigger that fills it and an
 // index on joined employees' numbers are made once, on a dedicated connection with a longer limit, like the
 // Employee Master query (employee-register-setup.mjs); the API keeps its 5-second limit.
-export const requestKinds=['leaveRequests','outDutyRequests'];
-const lockName='hr-request-site-ids-v1';
+export const requestKinds=['leaveRequests','outDutyRequests','leaveAllocations'];
+const lockName='hr-request-site-ids-v2';
 const readinessSql=`SELECT
   EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='hr_records' AND column_name='request_site_ids') AS column_ready,
-  EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='hr_request_sites' AND tgrelid=to_regclass('hr_records') AND NOT tgisinternal) AS trigger_ready,
+  EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='hr_request_sites' AND tgrelid=to_regclass('hr_records') AND NOT tgisinternal
+    AND pg_get_triggerdef(oid) LIKE '%leaveAllocations%') AS trigger_ready,
   EXISTS(SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('hr_records_employee_number') AND indisvalid AND indisready) AS index_ready`;
 
 /** Returns {status:'ok'} once requests can be filtered by the column; any failure leaves the full filter in use. */
@@ -26,8 +27,11 @@ export async function ensureRequestSiteColumn(pool,{log=console}={}) {
     let {rows:[state]}=await query(readinessSql);
     // Adding a column with no default only changes the table's description; lock_timeout stops it waiting on a busy table.
     if(!state.column_ready)await query('ALTER TABLE hr_records ADD COLUMN IF NOT EXISTS request_site_ids uuid[]');
-    if(!state.trigger_ready)await query(`CREATE TRIGGER hr_request_sites BEFORE INSERT OR UPDATE ON hr_records FOR EACH ROW
-      WHEN (NEW.kind IN ('leaveRequests','outDutyRequests')) EXECUTE FUNCTION hr_tag_request_sites()`);
+    if(!state.trigger_ready){
+      await query('DROP TRIGGER IF EXISTS hr_request_sites ON hr_records');
+      await query(`CREATE TRIGGER hr_request_sites BEFORE INSERT OR UPDATE ON hr_records FOR EACH ROW
+        WHEN (NEW.kind IN ('leaveRequests','outDutyRequests','leaveAllocations')) EXECUTE FUNCTION hr_tag_request_sites()`);
+    }
     if(!state.index_ready){
       // Finding a request's employee by number. Built without blocking saves; an interrupted build is dropped first.
       // Without it the column still works, only each save and the catch-up are slower.

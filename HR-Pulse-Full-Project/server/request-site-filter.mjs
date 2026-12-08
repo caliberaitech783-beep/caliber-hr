@@ -1,5 +1,5 @@
-// Match a request to the selected Site Master row through every site identity kept by old and new records.
-// Requests carry their sites in request_site_ids, worked out when they are saved (request-site-schema.sql), so a site
+// Match a request or allocation to the selected Site Master row through every site identity kept by old and new records.
+// Records carry their sites in request_site_ids, worked out when they are saved (request-site-schema.sql), so a site
 // choice is one quick check per row. A row whose sites are not worked out yet (NULL) gets the full test below, which
 // follows the same rules; so does every row until the column is in place (request-site-setup.mjs).
 let requestSiteColumnReady=false;

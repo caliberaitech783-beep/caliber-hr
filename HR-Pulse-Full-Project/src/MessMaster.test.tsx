@@ -14,7 +14,7 @@ it('shows the site-wise mess deduction master with every site, rule and the mess
  expect(screen.getByRole('heading',{name:'Mess Master'})).toBeVisible();
  const table=siteTable();
  expect(within(table).getAllByRole('columnheader').map(cell=>cell.textContent?.replace(/[↕↑↓▲▼]/g,'').trim()))
-  .toEqual(['Site','Company','Category','Duty / rate type','Deduction','Food','Remark']);
+  .toEqual(['Site','Company','Category','Duty / rate type','Designation','Deduction','Food','Remark']);
  // 4 mess-plan sites + 2 offices + Majri, Dhoptala, Gauri Pauni (3 rules each) + Sasti (5 rules) = 20 lines, as in the owner's sheet.
  expect(within(table).getAllByRole('row')).toHaveLength(21);
  const text=table.textContent||'';
@@ -157,8 +157,8 @@ it('Import / Export: Import Excel opens import with filter, one line per site an
  const workbook=new Workbook();
  await workbook.xlsx.load(await messMasterExcel({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS}));
  const sheet=workbook.getWorksheet('Mess Master')!;
- for(let r=7;r<=sheet.rowCount;r++)if(sheet.getCell(`A${r}`).value==='Majri OB'){sheet.getCell(`F${r}`).value=215;break;}
- for(let r=7;r<=sheet.rowCount;r++)if(sheet.getCell(`A${r}`).value==='Sasti OB'){sheet.getCell(`F${r}`).value=230;break;}
+ for(let r=7;r<=sheet.rowCount;r++)if(sheet.getCell(`A${r}`).value==='Majri OB'){sheet.getCell(`G${r}`).value=215;break;}
+ for(let r=7;r<=sheet.rowCount;r++)if(sheet.getCell(`A${r}`).value==='Sasti OB'){sheet.getCell(`G${r}`).value=230;break;}
  const file=new File([await workbook.xlsx.writeBuffer() as ArrayBuffer],'Mess-Master-2026-12-01.xlsx',{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
  const posts:any[]=[];
  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
@@ -231,10 +231,10 @@ it('Smart Print: the site table has its own toolbar; a filter redraws it with ea
  await waitFor(()=>expect(within(card).getByText('4 of 20 records')).toBeVisible());
  const rows=within(screen.getByRole('table',{name:'Site-wise mess deduction'})).getAllByRole('row').slice(1);
  expect(rows.map(row=>[...(row as HTMLTableRowElement).cells].map(cell=>cell.textContent))).toEqual([
-  ['Majri OB','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','₹102.5 per day','Allowed','Only for HPC Rate (8 hrs duty)'],
-  ['Dhoptala OB 2nd','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)'],
-  ['Gauri Pauni OB 2nd','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)'],
-  ['Sasti OB','CMPL SCR JV','Non-Camp (Local)','HPC Rate (8 hrs duty)','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)']]);
+  ['Majri OB','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','All designations','₹102.5 per day','Allowed','Only for HPC Rate (8 hrs duty)'],
+  ['Dhoptala OB 2nd','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','All designations','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)'],
+  ['Gauri Pauni OB 2nd','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','All designations','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)'],
+  ['Sasti OB','CMPL SCR JV','Non-Camp (Local)','HPC Rate (8 hrs duty)','All designations','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)']]);
  act(()=>writeCurrent(list,null));
  await waitFor(()=>expect(within(card).getByText('20 records')).toBeVisible());
  expect(readCurrent(list,MESS_PRINT_COLUMNS)).toBeNull();
@@ -257,7 +257,7 @@ it('Salary Scheme Master: the same site table, its own toolbar and its own filte
  await waitFor(()=>expect(within(card).getByText('5 of 20 records')).toBeVisible());
  const rows=within(within(card).getByRole('table')).getAllByRole('row').slice(1) as HTMLTableRowElement[];
  // One Site / Company cell over Sasti's five lines, every line in its columns.
- expect(rows.map(row=>row.cells.length)).toEqual([7,5,5,5,5]);
+ expect(rows.map(row=>row.cells.length)).toEqual([8,6,6,6,6]);
  expect(rows[0].cells[0]).toHaveTextContent('Sasti OB');
  expect(rows[0].cells[0].rowSpan).toBe(5);
  expect(rows.map(row=>row.cells[row.cells.length-3].textContent)).toEqual(['₹205 per day','No deduction','No deduction','₹100 per day','₹70 per day']);

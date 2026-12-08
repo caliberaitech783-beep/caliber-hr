@@ -175,7 +175,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const loans=path==='/api/loans';
       const loanImport=path==='/api/loans/import';
       // Payroll Management › Salary Hold (salary-hold.mjs): the six named logins only, checked again by the service.
-      const salaryHoldRoute=path.match(/^\/api\/salary-hold\/(sheets|review|hold|unhold|pass|approve|otp|otp-verify)$/);
+      const salaryHoldRoute=path.match(/^\/api\/salary-hold\/(sheets|review|hold|unhold|pass|approve|otp|otp-verify|otp-cancel)$/);
       const loanAction=path.match(/^\/api\/loans\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
       const paidTrainingCancel=path.match(/^\/api\/paid-trainings\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/cancel$/i);
       // Remove a line of Employee Master (a POST: the browser is not allowed to send DELETE to this API).
@@ -187,7 +187,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const completedEmployeeDelete=path.match(/^\/api\/approvals\/completed-employees\/([a-fA-F0-9-]+)\/permanent-delete$/);
       const leaveOtp=path.match(/^\/api\/approvals\/([a-fA-F0-9-]+)\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!loans&&!loanAction&&!salaryHoldRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!loans&&!loanAction&&!salaryHoldRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const profile=token&&await authenticate(token);
       if(!profile)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -210,6 +210,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       }
       if(!service)throw problem('Service unavailable',503);
       let result;
+      // Payroll Management › LPC Salary (lpc-salary.mjs, owner 6 Dec 2026): read only.
+      if(path==='/api/lpc-salary'){if(req.method!=='GET')throw problem('Method not allowed',405);return send(200,await service.lpcSalary(profile,url.searchParams));}
       if(path==='/api/payroll'&&['GET','POST'].includes(req.method))result=await service.payroll(profile,req.method,url.searchParams,req.method==='POST'?await body(req):{});
       else if(telegramRoute&&['GET','POST'].includes(req.method))result=await service.telegramApi(profile,telegramRoute,req.method,req.method==='POST'?await body(req,12_000_000):{});
       else if(attendanceRoute&&['GET','POST'].includes(req.method))result=await service.attendanceApi(profile,attendanceRoute,req.method,req.method==='POST'?await body(req):{},url.searchParams,token);
@@ -242,7 +244,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(employeeMasterUpdate&&req.method==='POST')result=await service.updateEmployeeMasterFromExcel(profile,await body(req,12_000_000));
       else if(employeeBankDetailsDeleteAll&&req.method==='POST')result=await service.deleteAllEmployeeMasterBankDetails(profile,await body(req,8_000));
       else if(registerRemove&&req.method==='POST')result=await service.removeEmployeeMasterRegister(profile,registerRemove[1],await body(req,8_000));
-      else if(deletion&&req.method==='POST'){const input=await body(req);result=deletion[2]==='preview'?await service.deletePreview(profile,deletion[1],input):deletion[2]==='confirm'?await service.deleteRecords(profile,deletion[1],input):deletion[2]==='all-preview'&&deletion[1]==='leaveRequests'?await service.deleteLeavePreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveRequests'?await service.deleteLeaveRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='outDutyRequests'?await service.deleteOdPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='outDutyRequests'?await service.deleteOdRecords(profile,input):problem('Not found',404);}
+      else if(deletion&&req.method==='POST'){const input=await body(req);result=deletion[2]==='preview'?await service.deletePreview(profile,deletion[1],input):deletion[2]==='confirm'?await service.deleteRecords(profile,deletion[1],input):deletion[2]==='all-preview'&&deletion[1]==='leaveRequests'?await service.deleteLeavePreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveRequests'?await service.deleteLeaveRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='outDutyRequests'?await service.deleteOdPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='outDutyRequests'?await service.deleteOdRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='leaveAllocations'?await service.deleteAllocationPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveAllocations'?await service.deleteAllocationRecords(profile,input):problem('Not found',404);}
       else if(path==='/api/hierarchies'&&req.method==='POST')result=await service.saveHierarchy(profile,await body(req));
       else if(path==='/api/transfer-flows'&&req.method==='POST')result=await service.saveTransferFlow(profile,await body(req));
       else if(path==='/api/request-preview'&&req.method==='GET')result=await service.requestPreview(profile,url.searchParams);

@@ -7,6 +7,8 @@ import {odApprovalWorkflow} from './out-duty.mjs';
 import {createTransferFlows,transferWorkflow,applyTransfer} from './employee-transfer-flow.mjs';
 import {createAssets} from './assets.mjs';
 import {payroll} from './payroll.mjs';
+import {lpcSalary} from './lpc-salary.mjs';
+import {createLpcConvert} from './lpc-convert.mjs';
 import {createAttendance} from './attendance.mjs';
 import {officeStaffHierarchy} from './office-staff-routing.mjs';
 import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator} from './joining-hierarchy.mjs';
@@ -27,7 +29,7 @@ import {createWorkingNow} from './working-now.mjs';
 import {importOutDuty} from './od-import.mjs';
 import {importApprovedLeave} from './approved-leave-import.mjs';
 import {cancelApprovedLeave} from './leave-cancel.mjs';
-import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries} from './employee-number.mjs';
+import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries,formsWithCode,onlyClosedForms,codeTakenMessage,ownUnsentDraft} from './employee-number.mjs';
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
 import {createMisSiteMove} from './mis-site-move.mjs';
 import {createTripBatchBot} from './trip-batch-bot.mjs';
@@ -142,6 +144,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     if (linked.employeeId && linked.policyId && linked.employeeId.data.companyId!==linked.policyId.data.companyId) throw problem('Leave policy must belong to the employee company');
     if(registerRequestKinds.includes(kind)&&linked.employeeId&&data.siteId&&data.siteId!==linked.employeeId.data.siteId)throw problem('Site must match the selected employee');
     if(registerRequestKinds.includes(kind)&&linked.employeeId&&!data.siteId)data.siteId=linked.employeeId.data.siteId;
+    if(kind==='leaveAllocations'&&linked.employeeId)data.name=linked.employeeId.name;
     if(kind==='leaveRequests'&&linked.employeeId){
       const employee=linked.employeeId;
       if(data.companyId&&data.companyId!==employee.data.companyId)throw problem('Company must match the selected employee');
@@ -188,6 +191,11 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     if(kind==='employees'&&(!existing||employeeNumber(existing.code)!==employeeNumber(data.code))){
       const other=await otherPersonWithNumber(db,{code:data.code,name:data.name,registerFilter:isEmployeeEntry,exceptRecordId:id});
       if(other)throw problem('Employee number '+data.code+' already belongs to '+holderLine(other)+'. Use the number HR Pulse gives for a new employee.',409);
+    }
+    /* The exact code is unique for every status: say which form holds it instead of a bare duplicate-key error. */
+    if(kind==='employees'&&(!existing||existing.code!==data.code)){
+      const [holder]=await formsWithCode(db,data.code,id);
+      if(holder)throw problem(codeTakenMessage(data.code,holder),409);
     }
     const status=['employeeTransfers','outDutyRequests','gatePasses'].includes(kind)?'DRAFT':kind==='holidays'?'PENDING':['employees','leaveRequests','leaveEncashments','outDutyRequests'].includes(kind)?'DRAFT':'ACTIVE';
     let result;
@@ -288,8 +296,12 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap});
   /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
   const working=createWorkingNow(pool);
+  /* Payroll Management › LPC Salary › Convert (lpc-convert.mjs): the saved Pulse-II sheet, read only; no connection is held while Pulse-II is asked. */
+  const lpcConvert=createLpcConvert(pool).lpcConvert;
   return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>transaction(db=>payroll(db,profile,method,params,input)),
+    /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
+    lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
     ...createDeletion(pool),
     ...createHierarchies(pool),
     ...createTransferFlows(pool),
@@ -554,7 +566,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
             }
           }
           try {
-            const saved=await save(db,profile,'employees',input);
+            /* A complete joining form takes over the same person's unsent draft under this number (employee-number.mjs). */
+            const draft=(submitForApproval||trialClearance)&&input.code?ownUnsentDraft(await formsWithCode(db,input.code),input.name):null;
+            const saved=draft?await save(db,profile,'employees',{...input,version:draft.version},draft.id):await save(db,profile,'employees',input);
             if (trialClearance) {
               await db.query("UPDATE hr_records SET status='ACTIVE',data=data||jsonb_build_object('officeData',$1::jsonb,'trialJoiningId',$2::text) WHERE id=$3",[JSON.stringify(officeData),trialClearance.id,saved.id]);
               const link={...trialClearance,employeeId:saved.id,employeeCode:saved.code,siteId:saved.data.siteId};
@@ -740,8 +754,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         if(aadhaar.length===12){const held=(await db.query("SELECT code FROM hr_records WHERE kind='employeeCodes' AND data->>'aadhaar'=$1 AND code LIKE $2",[aadhaar,prefix+'%'])).rows[0];
           if(held){
             /* A number reserved under the old counting (may be a working employee's) or outside the five-digit series,
-               and not yet used by a form, is given up. */
-            const stale=ours&&!inSeries(employeeNumber(held.code))&&!(await db.query("SELECT 1 FROM hr_records WHERE kind='employees' AND code=$1",[held.code])).rowCount;
+               and not yet used by a form, is given up. So is one whose every form was rejected or cancelled: that form
+               keeps the code (it is unique), so a new form under it could never be saved. */
+            const forms=await formsWithCode(db,held.code);
+            const stale=(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);
             if(!stale)return {code:held.code,prefix,reused:true};
             await db.query("DELETE FROM hr_records WHERE kind='employeeCodes' AND code=$1",[held.code]);
           }

@@ -21,13 +21,14 @@ export type MessImport={units:MessImportUnit[];problems:MessImportProblem[];kept
 type Cell=string|number|boolean|Date|null|undefined;
 const text=(value:Cell)=>value===null||value===undefined?'':String(value).trim().replace(/\s+/g,' ');
 const key=(value:Cell)=>text(value).toLowerCase().replace(/[^a-z0-9]/g,'');
+const designation=(value:Cell)=>/^(all designations?|all)$/i.test(text(value))?'':text(value);
 const fail=(message:string)=>{throw new Error(message);};
 const copy=<T,>(v:T):T=>JSON.parse(JSON.stringify(v));
 const inr=(n:number|null)=>n===null?'no deduction':`₹${n}`;
-const ruleText=(r:MessRule)=>`${r.category==='Camp'?'Camp':'Non-Camp'} ${r.duty==='HPC'?'HPC':'Fixed'}: ${r.rate?`₹${r.rate} per ${r.per}`:'no deduction'}${r.food==='Not Allowed'?' (food not allowed)':''}`;
+const ruleText=(r:MessRule)=>`${r.category==='Camp'?'Camp':'Non-Camp'} ${r.duty==='HPC'?'HPC':'Fixed'}${r.designation?` for ${r.designation}`:''}: ${r.rate?`₹${r.rate} per ${r.per}`:'no deduction'}${r.food==='Not Allowed'?' (food not allowed)':''}`;
 const planLabel=(t:'day'|'month',r:number)=>`₹${r} per ${t}${t==='month'?' (fixed)':''}`;
 
-const HEADINGS={site:['site','siteproject'],company:['company'],category:['category','accommodationcategory'],duty:['dutyratetype','duty','ratetype'],
+const HEADINGS={site:['site','siteproject'],company:['company'],category:['category','accommodationcategory'],duty:['dutyratetype','duty','ratetype'],designation:['designation','designations'],
  rate:['deduction','deduction₹','deductionrs','rate','rate₹'],per:['per'],food:['food'],remark:['remark','remarks']} as const;
 const PLAN_HEADINGS={code:['plancode','code'],rate:['rate','rate₹','raters'],per:['per']} as const;
 
@@ -106,7 +107,7 @@ export async function readMessMasterExcel(data:ArrayBuffer,current:SavedMessMast
   const row=rows[r]||[],name=text(get(row,'site'));
   if(!name)continue;
   // A note under the table (text in the first column only) is not a site line.
-  if((['company','category','duty','rate','per','food','remark'] as const).every(column=>text(get(row,column))===''))continue;
+   if((['company','category','duty','designation','rate','per','food','remark'] as const).every(column=>text(get(row,column))===''))continue;
   const saved=byName.get(key(name));
   const siteKey=(saved?saved.site:name).toLowerCase();
   let entry=found.get(siteKey);
@@ -120,7 +121,8 @@ export async function readMessMasterExcel(data:ArrayBuffer,current:SavedMessMast
    if(perCell==='messplan'||/^mess plan/i.test(remark)&&cat.startsWith('campandnoncamp')){entry.plans=true;continue;}
    if(cat===''&&key(get(row,'duty'))==='')continue;   // an office line: no deduction, no rule
    const rate=amount(get(row,'rate'),where);
-   entry.rules.push({category:category(get(row,'category'),where),duty:duty(get(row,'duty'),where),rate,per:rate===null?'day':per(get(row,'per'),where),food:food(get(row,'food'),where),remark});
+   const forDesignation=designation(get(row,'designation'));
+   entry.rules.push({category:category(get(row,'category'),where),duty:duty(get(row,'duty'),where),...(forDesignation?{designation:forDesignation}:{}),rate,per:rate===null?'day':per(get(row,'per'),where),food:food(get(row,'food'),where),remark});
   }catch(error){entry.problem=(error as Error).message;}
  }
  if(!order.length)fail(`Sheet "${sheetName}" has no site lines.`);

@@ -101,7 +101,7 @@ export default function SmartPrintToolbar({title,subtitle='',list,columns,read,c
         <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub==='data'} onClick={()=>setSub(sub==='data'?'':'data')}><ArrowUpDown aria-hidden="true"/><span>Data</span><ChevronRight aria-hidden="true"/></button>
         {sub==='data'&&<div className="sp-submenu" role="menu" aria-label="Data">
           <button type="button" role="menuitem" onClick={()=>run(()=>setDialog('sort'))}><ArrowUpDown aria-hidden="true"/><span>Sort</span></button>
-          <button type="button" role="menuitem" disabled={!current?.sort} onClick={()=>run(()=>{if(current)writeCurrent(list,{...current,sort:null});})}><X aria-hidden="true"/><span>Clear sort</span></button>
+          <button type="button" role="menuitem" disabled={!current?.sort} onClick={()=>run(()=>{if(current)writeCurrent(list,{...current,sort:null,then:[]});})}><X aria-hidden="true"/><span>Clear sort</span></button>
         </div>}
         <div className="sp-menu-divider"/>
         <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub==='report'} onClick={()=>setSub(sub==='report'?'':'report')}><Save aria-hidden="true"/><span>Report</span><ChevronRight aria-hidden="true"/></button>

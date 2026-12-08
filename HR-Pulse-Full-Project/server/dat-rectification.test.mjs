@@ -148,9 +148,11 @@ function fakeDb() {
     if (/AS day,person_key,status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
     if (/DELETE FROM hr_dat_final/.test(sql)) { const before = s.final.length; s.final = s.final.filter(f => !p[1].includes(f.day)); return {rows: [], rowCount: before - s.final.length}; }
     if (/attempts=attempts\+1/.test(sql)) { s.requests.find(r => r.id === p[0]).attempts++; return {rows: []}; }
+    if (/SET status='CANCELLED'/.test(sql)) { const r = s.requests.find(q => q.id === p[0] && q.status === 'PENDING'); if (!r) return {rows: []}; Object.assign(r, {status: 'CANCELLED', otp_hash: null}); return {rows: [{action: r.action}]}; }
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
     if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).slice(-1)};
     if (/FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === p[0])};
+    if (/requested_at>now..-make_interval/.test(sql)) return {rows: s.justAsked ? [{}] : []};
     throw new Error('Unexpected query: ' + sql);
   };
   return {s, pool: {query}};
@@ -176,8 +178,25 @@ test('raw DAT punches that were calculated Absent are reported as link conflicts
   const conflicts = await punchLinkConflicts(db, {id: 'dhoptala', name: 'Dhoptala OB 2nd'}, '2026-11-01', '2026-11-30',
     [{emp_id: 'CMLL22449', name: 'Employee 22449', day: '2026-11-30'}],
     [{code: 'CMLL22449', days: [{date: '2026-11-30', final: 'A'}]}]);
-  assert.deepEqual(conflicts, [{employeeId: 'CMLL22449', name: 'Employee 22449', date: '2026-11-30', biometricIds: ['22449'], machines: ['General'], wrongSite: true}]);
+  assert.deepEqual(conflicts, [{employeeId: 'CMLL22449', name: 'Employee 22449', date: '2026-11-30', biometricIds: ['22449'], machines: ['General'], wrongSite: true,
+    reason: "Punched on a machine of another site: check the machine's site in Biometric machines, or the employee's site"}]);
   assert.deepEqual(await punchLinkConflicts(db, {id: 'ncl', name: 'Dudhichua OB East'}, '2026-11-01', '2026-11-30', [], []), []);
+});
+
+test('each held line says why: this site (Unknown IDs), another site by name, or a machine with no site', async () => {
+  const db = {query: async () => ({rows: [
+    {number: '1137', day: '2026-11-23', biometric_id: '1137', device_serial: 'M1', machine_site_id: 'majri', machine_name: 'Majri gate', machine_site_name: 'Majri OC'},
+    {number: '1139', day: '2026-11-13', biometric_id: '01139', device_serial: 'S1', machine_site_id: 'sasti', machine_name: 'Sasti gate', machine_site_name: 'Sasti OC'},
+    {number: '1139', day: '2026-11-14', biometric_id: '1139', device_serial: 'X1', machine_site_id: '', machine_name: '', machine_site_name: ''}]})};
+  const manual = [{emp_id: 'CMLL1137', name: 'A', day: '2026-11-23'}, {emp_id: 'CMLL1139', name: 'B', day: '2026-11-13'}, {emp_id: 'CMLL1139', name: 'B', day: '2026-11-14'}];
+  const people = [{code: 'CMLL1137', days: [{date: '2026-11-23', final: 'A'}]}, {code: 'CMLL1139', days: [{date: '2026-11-13', final: 'A'}, {date: '2026-11-14', final: 'A'}]}];
+  const [mine, other, none] = await punchLinkConflicts(db, {id: 'majri', name: 'Majri OC'}, '2026-11-01', '2026-11-30', manual, people);
+  assert.equal(mine.wrongSite, false);
+  assert.match(mine.reason, /this site's machine.*Unknown IDs for machine ID 1137/);
+  assert.equal(other.wrongSite, true);
+  assert.match(other.reason, /machine of Sasti OC/);
+  assert.deepEqual(none.machines, ['X1']);
+  assert.match(none.reason, /machine with no site/);
 });
 
 test('Lock attendance refuses an A when the employee has raw DAT punches', async () => {
@@ -207,6 +226,18 @@ test('a wrong manual attendance upload can be deleted without deleting biometric
   await assert.rejects(lockedApi(profile, 'dat/rectification/manual/delete', 'POST', {site: 'Majri OC', from: D[0], to: D[1]}), /Unlock those dates before deleting/);
   assert.equal(locked.s.manual.length, 2);
   assert.deepEqual(lockedSent.audit, []);
+});
+
+test('a waiting OTP request is cancelled by the Office HR: the OTP stops working at once and nothing changes', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent);
+  const officeHr = {actor: 'damini', name: 'Damini'}, other = {actor: 'sitehr', name: 'Site HR'};
+  const asked = await api(officeHr, 'dat/rectification/otp', 'POST', {site: 'Majri OC', from: D[0], to: D[1], directors: ['mohitchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'Out punch missed'}]});
+  const otp = otpOf(sent.messages[0].message);
+  await assert.rejects(api(other, 'dat/rectification/cancel', 'POST', {site: 'Majri OC', id: asked.id}), e => e.status === 403);
+  assert.deepEqual(await api(officeHr, 'dat/rectification/cancel', 'POST', {site: 'Majri OC', id: asked.id}), {cancelled: true});
+  await assert.rejects(api(officeHr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), e => e.status === 409 && /was cancelled/.test(e.message));
+  await assert.rejects(api(officeHr, 'dat/rectification/cancel', 'POST', {site: 'Majri OC', id: asked.id}), e => e.status === 409 && /no longer waiting/.test(e.message));
+  assert.equal(db.s.edits.length, 0);
 });
 
 test('Edit is locked; only the site Office HR asks, one OTP for the selection, and the OTP applies it, also on a locked day', async () => {
@@ -564,4 +595,14 @@ test('only In punches of November 2026 (owner, 5 Dec 2026): P with its own remar
   assert.deepEqual(p.days.map(d => [d.final, d.kind, d.editable, d.inOnly]), [['P', 'ok', false, true], ['P', 'ok', false, false]]);
   assert.equal(p.days[0].remark, 'Only In punches counted present (hard rule for 1–30 Nov 2026)');
   assert.equal(p.days[1].remark, 'Single punch counted present (hard rule for 1–30 Nov 2026)');
+});
+
+// 7 Dec 2026: one OTP request a minute for the same person, site and kind of request, as every Pulse-II OTP.
+test('a second OTP request within a minute is refused, and nothing is sent', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), hr = {actor: 'damini', name: 'Damini'};
+  const body = {site: 'Majri OC', from: D[0], to: D[1], directors: ['manishchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}]};
+  await api(hr, 'dat/rectification/otp', 'POST', body);
+  db.s.justAsked = true;
+  await assert.rejects(api(hr, 'dat/rectification/otp', 'POST', body), e => e.status === 429 && /less than a minute ago/.test(e.message));
+  assert.equal(sent.messages.length, 1);
 });

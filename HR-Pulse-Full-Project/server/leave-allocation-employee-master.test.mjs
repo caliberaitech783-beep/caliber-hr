@@ -47,13 +47,14 @@ test('a PL balance is saved for a person who is only an Employee Master line',as
  assert.equal(row.kind,'leaveAllocations');
  assert.equal(row.status,'ACTIVE');
  assert.equal(row.data.employeeId,lineId);
+ assert.equal(row.data.name,'STAFF ONE');
  assert.equal(row.data.allocated,15);
  assert.ok(db.calls.some(([sql])=>sql.includes('FROM hr_employee_master_register r')&&sql.includes('FOR UPDATE OF r')),'the line is found and held while the balance is saved');
 });
 
 test('a person who left, or an id nobody holds, is still refused',async()=>{
- await assert.rejects(createService(database({lines:[line({data:{employeeId:'CMPL06667',status:'LEFT'}})]})).save(allSites,'leaveAllocations',balance),/Employee is not active/);
- await assert.rejects(createService(database({lines:[]})).save(allSites,'leaveAllocations',balance),/Employee is not active/);
+ await assert.rejects(createService(database({lines:[line({data:{employeeId:'CMPL06667',status:'LEFT'}})]})).save(allSites,'leaveAllocations',balance),/Employee ID is not active/);
+ await assert.rejects(createService(database({lines:[]})).save(allSites,'leaveAllocations',balance),/Employee ID is not active/);
 });
 
 test('a site HR saves balances for the people of the own site only',async()=>{

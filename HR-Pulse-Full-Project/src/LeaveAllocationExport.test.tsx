@@ -9,6 +9,37 @@ afterEach(()=>vi.resetAllMocks());
 const fields=[['code','text'],['name','text'],['employeeId','reference'],['leaveTypeId','reference'],['periodId','reference'],['allocated','number']].map(([key,type])=>({key,label:key,type}));
 const module:Module={title:'Leave Allocation',menu:'Master Configuration',canWrite:true,fields};
 const headers=['Employee','Name','Leave type','Allocated','Used','Pending','Balance','Period','Status','Last updated'];
+it('filters leave allocations by Site / Office',async()=>{
+ const refs=[{id:'site-1',kind:'sites',code:'S1',name:'Sasti OC'}];
+ vi.mocked(api).mockImplementation(async(_grant,path)=>path==='lookups'?refs as never:{rows:[],total:0,page:1,pageSize:50} as never);
+ render(<LeaveMaster grant="test" config={{leaveAllocations:module}} actor="hr" canApprove={false} notice={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Leave Allocation'}));
+ const site=await screen.findByRole('combobox',{name:'Site / Office'});
+ fireEvent.change(site,{target:{value:'site-1'}});
+ await waitFor(()=>expect(vi.mocked(api).mock.calls.some(([,path])=>path.startsWith('records/leaveAllocations?')&&new URLSearchParams(path.split('?')[1]).get('siteId')==='site-1')).toBe(true));
+});
+it('permanently deletes allocations only for the selected site after typed confirmation',async()=>{
+ const refs=[{id:'11111111-1111-4111-8111-111111111111',kind:'sites',code:'DHO',name:'Dhoptala OB 2nd'}];
+ const records=[{id:'22222222-2222-4222-8222-222222222222',version:1}];
+ const notice=vi.fn();
+ vi.mocked(api).mockImplementation(async(_grant,path,method,input)=>{
+  if(path==='lookups')return refs as never;
+  if(path==='deletion/leaveAllocations/all-preview'){expect(input).toEqual({siteId:refs[0].id});return {records} as never;}
+  if(path==='deletion/leaveAllocations/all-confirm'){expect(method).toBe('POST');expect(input).toEqual({records,siteId:refs[0].id,confirmation:'DELETE ALL SITE ALLOCATIONS'});return {deleted:1} as never;}
+  return {rows:[],total:0,page:1,pageSize:50} as never;
+ });
+ render(<LeaveMaster grant="test" config={{leaveAllocations:module}} actor="hr" canApprove={false} notice={notice}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Leave Allocation'}));
+ const remove=await screen.findByRole('button',{name:'Delete site allocations'});
+ expect(remove).toBeDisabled();
+ fireEvent.change(screen.getByRole('combobox',{name:'Site / Office'}),{target:{value:refs[0].id}});
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Delete site allocations'})).toBeEnabled());
+ fireEvent.click(screen.getByRole('button',{name:'Delete site allocations'}));
+ await screen.findByRole('heading',{name:'Delete 1 records?'});
+ fireEvent.change(screen.getByLabelText('Type DELETE ALL SITE ALLOCATIONS to confirm'),{target:{value:'DELETE ALL SITE ALLOCATIONS'}});
+ fireEvent.click(screen.getByRole('button',{name:'Delete permanently'}));
+ await waitFor(()=>expect(notice).toHaveBeenCalledWith('1 records deleted'));
+});
 it.each([0,2])('exports the visible allocation columns with %i records',async count=>{
  const refs=[{id:'employee',kind:'employees',code:'E001',name:'Sample Employee'},{id:'type',kind:'leaveTypes',code:'SL',name:'Sick Leave'},{id:'period',kind:'leavePeriods',code:'2026',name:'LEAVE YEAR 2026'}];
  vi.mocked(api).mockImplementation(async(_grant,path)=>{
@@ -33,7 +64,11 @@ it.each([0,2])('exports the visible allocation columns with %i records',async co
   expect(rows[1].Name).toBe('Allocation 2');
   expect(rows[0]['Last updated']).toBe(new Date('2026-11-20T10:00:00Z').toLocaleString('en-IN'));
  }
- fireEvent.click(screen.getByRole('button',{name:'Import Excel'}));
- fireEvent.click(screen.getByRole('button',{name:'Download template'}));
- expect(vi.mocked(downloadExcel).mock.calls[1]).toEqual(['leaveAllocations-template.xlsx',headers,[]]);
+ const template=screen.getByRole('button',{name:'Download Template'});
+ const importer=screen.getByRole('button',{name:'Import Excel'});
+ expect(template.compareDocumentPosition(importer)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ fireEvent.click(template);
+ expect(vi.mocked(downloadExcel).mock.calls[1]).toEqual(['leaveAllocations-template.xlsx',['Employee','Name','Leave type','Allocated','Period'],[]]);
+ fireEvent.click(importer);
+ expect(screen.getByText(/Import uses Employee, Name, Leave type, Allocated and Period/)).toBeInTheDocument();
 });

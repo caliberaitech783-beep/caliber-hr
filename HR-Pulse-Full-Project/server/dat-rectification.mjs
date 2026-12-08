@@ -20,13 +20,26 @@
    Unlock (owner, 29 Nov 2026): a locked day opens again only with a Director's OTP, asked by the same Office HR with a reason.
    Its lock and kept final status are removed; the corrections stay. One open unlock request per site, apart from the changes request.
    POST attendance/dat/rectification/unlock/otp {site,from,to,reason,directors:[username]}
-   POST attendance/dat/rectification/unlock/verify {site,id,otp}          → removes the locks of the requested days */
+   POST attendance/dat/rectification/unlock/verify {site,id,otp}          → removes the locks of the requested days
+
+   Link to employee (owner, 6 Dec 2026): a machine user ID on more than one Employee Master line (Unknown IDs) is linked
+   to one of them for the site with a Director's OTP (hr_dat_id_links; matchIds in dat-import.mjs uses it).
+   GET  attendance/dat/rectification/link?site=&id=                       → the ID's Employee Master lines, its link, open request
+   POST attendance/dat/rectification/link/otp {site,biometricId,registerId,directors:[username]}
+   POST attendance/dat/rectification/link/verify {site,id,otp}            → saves the link */
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {isDriverOrOperator} from './attendance-policy.mjs';
 import {employeeNumber} from './employee-number.mjs';
 
 export const MAX_MANUAL_PEOPLE = 3000;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
+// One OTP request a minute for the same person, site and kind of request (7 Dec 2026, as every Pulse-II OTP): the button cannot
+// flood the Directors' Telegram. Asking again after a minute replaces the earlier OTP, as before.
+export const OTP_ASK_GAP_SECONDS = 60;
+const askedJustNow = async (db, site, action, actor) => {
+  const {rows} = await db.query(`SELECT 1 FROM hr_dat_edit_requests WHERE site_id=$1 AND action=$2 AND requested_by=$3 AND requested_at>now()-make_interval(secs=>$4) LIMIT 1`, [site.id, action, actor, OTP_ASK_GAP_SECONDS]);
+  if (rows.length) fail('An OTP was sent less than a minute ago. Wait a minute, then ask again.', 429);
+};
 const clean = (value, max = 80) => String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const plain = value => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const dmy = day => day.split('-').reverse().join('-');
@@ -128,7 +141,8 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
   const numbers = [...new Set([...wanted.keys()].map(key => key.split('|')[0]))];
   const raw = (await db.query(`SELECT hr_employee_number(p.biometric_id) AS number,
       to_char(p.punched_at,'YYYY-MM-DD') AS day,p.biometric_id,p.device_serial,
-      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name
+      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name,
+      coalesce((SELECT s.name FROM hr_records s WHERE s.kind='sites' AND s.id::text=m.site_id::text LIMIT 1),'') AS machine_site_name
     FROM hr_dat_punches p LEFT JOIN hr_dat_machines m ON m.machine_key=p.device_serial
     WHERE hr_employee_number(p.biometric_id)=ANY($1::text[])
       AND p.punched_at>=$2::date AND p.punched_at<$3::date+1
@@ -143,13 +157,22 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
   for (const punch of raw) {
     const key = `${punch.number}|${punch.day}`, sheet = wanted.get(key);
     if (!sheet || final.get(key) !== 'A') continue;
-    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), wrongSite: false};
+    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), wrongSite: false,
+      noSite: false, otherSites: new Set(), thisSite: false};
     held.biometricIds.add(String(punch.biometric_id || ''));
     held.machines.add(String(punch.machine_name || punch.device_serial || 'Unknown machine'));
-    if (!punch.machine_site_id || punch.machine_site_id !== String(site.id)) held.wrongSite = true;
+    if (!punch.machine_site_id) {held.wrongSite = true; held.noSite = true;}
+    else if (punch.machine_site_id !== String(site.id)) {held.wrongSite = true; held.otherSites.add(String(punch.machine_site_name || 'another site'));}
+    else held.thisSite = true;
     grouped.set(key, held);
   }
-  return [...grouped.values()].map(item => ({...item, biometricIds: [...item.biometricIds], machines: [...item.machines]}));
+  // Why it is held, in words HR can act on (owner, 7 Dec 2026: the list of every held line, not five).
+  const reasonOf = item => [
+    item.thisSite && `Punched on this site's machine but calculated A: check Manual Biometric › Unknown IDs for machine ID ${[...item.biometricIds].join(', ')}`,
+    item.otherSites.size && `Punched on a machine of ${[...item.otherSites].join(', ')}: check the machine's site in Biometric machines, or the employee's site`,
+    item.noSite && 'Punched on a machine with no site: set its site in Biometric machines'].filter(Boolean).join('; ');
+  return [...grouped.values()].map(({noSite, otherSites, thisSite, ...item}) => ({...item, biometricIds: [...item.biometricIds], machines: [...item.machines],
+    reason: reasonOf({noSite, otherSites, thisSite, biometricIds: item.biometricIds})}));
 }
 
 /**
@@ -298,6 +321,15 @@ export function unlockMessage({site, days, reason, lockedBy = [], otp, requested
     `OTP: ${otp} (valid ${minutes} min)`, `Tell this OTP to ${requestedBy} only if these days may be opened again. Once open, the manual attendance can be uploaded again and the days locked again.`].join('\n');
 }
 
+/** The CMLLHRBOT message for linking a machine user ID to one of its Employee Master lines (owner, 6 Dec 2026). */
+export function linkMessage({site, biometricId, lines, chosen, otp, requestedBy, minutes = OTP_MINUTES}) {
+  const line = l => `${l.code || '—'} ${l.name || '—'} · ${l.site || '—'}${l.designation ? ` · ${l.designation}` : ''}`;
+  return ['🔗 OTP TO LINK A BIOMETRIC ID', '', `Site: ${site}`, `Machine user ID: ${biometricId}`, `Requested by: ${requestedBy}`, '',
+    `This ID is on ${lines.length} Employee Master lines:`, ...lines.map((l, i) => `${i + 1}. ${line(l)}${l.registerId === chosen.registerId ? '  ← link to this' : ''}`), '',
+    `After the OTP, every punch of ID ${biometricId} on ${site}'s machines counts as ${chosen.code} ${chosen.name}. Locked days do not change.`, '',
+    `OTP: ${otp} (valid ${minutes} min)`, `Tell this OTP to ${requestedBy} only if ${chosen.code} ${chosen.name} is the person who punches with this ID.`].join('\n');
+}
+
 /** Telegram takes 4096 characters a message: split at line breaks, never inside a change. */
 export function splitMessage(text, max = 3900) {
   const parts = []; let cur = '';
@@ -312,6 +344,7 @@ export function splitMessage(text, max = 3900) {
     otpRoute(db, site) → {officeHr, directors} of the site (Approval Master › Rectification OTP, dat-otp-routes.mjs);
     without it officeHr(db, siteName) and directors [{name,username}]; notify(db, key, usernames, message) → CMLLHRBOT. */
 export function createRectification(pool, {findSite, validDay, datRegister, matchIds, usesAForm, tx, audit, loadHrCalendar, today, maxDays,
+  idCandidates = async () => ({key: '', lines: []}),
   officeHr = async () => [], directors = [], otpRoute = null, notify = async () => {}, canManage = () => false}) {
   const routeOf = otpRoute || (async (db, site) => ({officeHr: await officeHr(db, site.name), directors}));
   const range = (from, to) => {
@@ -376,7 +409,8 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   /** The checks every OTP entry shares: not used, not replaced, not expired, not too many tries; a wrong OTP counts a try. */
   async function checkOtp(db, req, id, otp, action) {
     if (!req || req.action !== action) fail('Request the OTP first.', 404);
-    if (req.status === 'APPROVED') fail(action === 'UNLOCK' ? 'These days were already unlocked with this OTP.' : 'These changes were already made with this OTP.', 409);
+    if (req.status === 'APPROVED') fail(action === 'UNLOCK' ? 'These days were already unlocked with this OTP.' : action === 'LINK' ? 'This ID was already linked with this OTP.' : 'These changes were already made with this OTP.', 409);
+    if (req.status === 'CANCELLED') fail('This request was cancelled. Request a new OTP.', 409);
     if (req.status === 'REPLACED') fail('A newer OTP was requested for this site. Use the newest OTP.', 409);
     if (new Date(req.expires_at) < new Date()) fail('OTP expired. Request a new OTP.', 410);
     if (req.attempts >= OTP_TRIES) fail('Too many wrong attempts. Request a new OTP.', 429);
@@ -395,7 +429,85 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
     return route;
   }
 
+  // Link to employee (owner, 6 Dec 2026): a machine user ID on more than one Employee Master line is linked to one of them
+  // for this site with a Director's OTP. The site's Office HR or an HR administrator asks; the Directors of the site's
+  // Rectification OTP route get it. The punches then count for that line by the same DAT rules: no status is typed.
+  const machineId = value => { const id = clean(value, 24); if (!/^[A-Za-z0-9_.-]{1,24}$/.test(id)) fail('Choose a machine user ID.'); return id; };
+  async function linkRoute(db, site, profile) {
+    const route = await routeOf(db, site), office = route.officeHr.map(norm);
+    if (!office.includes(norm(profile.actor)) && !canManage(profile)) fail(`Only the Office HR of ${site.name} or an HR administrator can link a biometric ID.`, 403);
+    return route;
+  }
+  async function linkLines(db, site, biometricId) {
+    const found = await idCandidates(db, site, biometricId);
+    if (found.lines.length < 2) fail(found.lines.length ? `ID ${biometricId} is on one Employee Master line already: it needs no link.` : `ID ${biometricId} is not in Employee Master. Add the employee first.`, 409);
+    return found;
+  }
+  const readLink = async (db, site, key) => (await db.query(`SELECT biometric_id,register_id,employee_code,name,linked_by,linked_at FROM hr_dat_id_links
+    WHERE site_id=$1 AND match_key=$2`, [site.id, key])).rows[0];
+  const openLink = async (db, site, key) => (await db.query(`SELECT id,changes,directors,requested_by,requested_name,expires_at FROM hr_dat_edit_requests
+    WHERE site_id=$1 AND status='PENDING' AND action='LINK' AND changes->>'key'=$2 AND expires_at>now() ORDER BY requested_at DESC LIMIT 1`, [site.id, key])).rows[0];
+
   return async function rectification(profile, route, method, input, params) {
+    if (route === 'dat/rectification/link' && method === 'GET') {
+      const site = await findSite(pool, params.get('site')), biometricId = machineId(params.get('id'));
+      const found = await idCandidates(pool, site, biometricId), route = await routeOf(pool, site), office = [...new Set(route.officeHr.map(norm).filter(Boolean))];
+      const link = found.key ? await readLink(pool, site, found.key) : null, open = found.key ? await openLink(pool, site, found.key) : null;
+      return {site: site.name, biometricId, key: found.key, lines: found.lines,
+        link: link ? {registerId: String(link.register_id), code: link.employee_code, name: link.name, by: link.linked_by, at: link.linked_at} : null,
+        approval: {canRequest: office.includes(norm(profile.actor)) || canManage(profile), officeHr: office, directors: route.directors.map(d => ({name: d.name, username: d.username})),
+          pending: open ? {id: open.id, registerId: open.changes.registerId, code: open.changes.code, name: open.changes.name, directors: open.directors,
+            requestedBy: open.requested_name || open.requested_by, expires: new Date(open.expires_at).toISOString()} : null}};
+    }
+    if (route === 'dat/rectification/link/otp' && method === 'POST') {
+      const site = await findSite(pool, input?.site), biometricId = machineId(input?.biometricId), registerId = String(input?.registerId || '');
+      const route = await linkRoute(pool, site, profile);
+      const chosen = [...new Set((Array.isArray(input?.directors) ? input.directors : []).map(norm))];
+      const picked = route.directors.filter(d => chosen.includes(norm(d.username)));
+      if (!picked.length) fail('Choose at least one Director.');
+      const found = await linkLines(pool, site, biometricId), line = found.lines.find(l => l.registerId === registerId);
+      if (!line) fail('Choose the Employee Master line this ID belongs to.');
+      await askedJustNow(pool, site, 'LINK', profile.actor);
+      const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
+      const expires = new Date(Date.now() + OTP_MINUTES * 60_000), day = today();
+      const changes = {biometricId, key: found.key, registerId, code: line.code, name: line.name, employeeSite: line.site, candidates: found.lines.length};
+      await tx(async db => {
+        await holdSite(db, site);
+        // One open link request per ID and site: a new one replaces it, whose OTP stops working. Other IDs are not touched.
+        await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED' WHERE site_id=$1 AND status='PENDING' AND action='LINK' AND changes->>'key'=$2`, [site.id, found.key]);
+        await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
+          VALUES($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11)`, [id, site.id, day, day, JSON.stringify(changes), JSON.stringify(picked.map(d => d.name)), otpHash(id, otp), expires.toISOString(), profile.actor, requestedBy, 'LINK']);
+        await notify(db, `dat-link-otp:${id}`, picked.map(d => d.username), linkMessage({site: site.name, biometricId, lines: found.lines, chosen: line, otp, requestedBy}));
+        await audit(db, profile.actor, 'DAT_ID_LINK_OTP_REQUEST', {site: site.name, id, biometricId, code: line.code, name: line.name, employeeSite: line.site,
+          lines: found.lines.map(l => l.code + ' ' + l.site), directors: picked.map(d => d.name)});
+      });
+      return {id, expires: expires.toISOString(), sentTo: picked.map(d => d.name), code: line.code, name: line.name};
+    }
+    if (route === 'dat/rectification/link/verify' && method === 'POST') {
+      const id = String(input?.id || ''), otp = String(input?.otp || '').replace(/\D/g, '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Request the OTP first.');
+      const site = await findSite(pool, input?.site);
+      await linkRoute(pool, site, profile);
+      const out = await tx(async db => {
+        await holdSite(db, site);
+        const req = (await db.query(`SELECT * FROM hr_dat_edit_requests WHERE id=$1 FOR UPDATE`, [id])).rows[0];
+        const wrong = await checkOtp(db, req && req.site_id === site.id ? req : null, id, otp, 'LINK');
+        if (wrong !== null) return {wrong};
+        const asked = req.changes, found = await linkLines(db, site, asked.biometricId), line = found.lines.find(l => l.registerId === asked.registerId);
+        if (!line || found.key !== asked.key) fail(`The Employee Master line of ${asked.code} ${asked.name} changed after the OTP was requested. Request a new OTP.`, 409);
+        const before = await readLink(db, site, found.key);
+        await db.query(`INSERT INTO hr_dat_id_links(site_id,match_key,biometric_id,register_id,employee_code,name,request_id,linked_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+          ON CONFLICT(site_id,match_key) DO UPDATE SET biometric_id=EXCLUDED.biometric_id,register_id=EXCLUDED.register_id,employee_code=EXCLUDED.employee_code,
+           name=EXCLUDED.name,request_id=EXCLUDED.request_id,linked_by=EXCLUDED.linked_by,linked_at=now()`,
+          [site.id, found.key, asked.biometricId, line.registerId, line.code, line.name, id, `${profile.actor} (Directors' OTP)`]);
+        await db.query(`UPDATE hr_dat_edit_requests SET status='APPROVED',otp_hash=NULL,approved_by=$2,approved_at=now() WHERE id=$1`, [id, profile.actor]);
+        await audit(db, profile.actor, 'DAT_ID_LINKED', {site: site.name, id, biometricId: asked.biometricId, code: line.code, name: line.name, employeeSite: line.site,
+          directors: req.directors, before: before ? {code: before.employee_code, name: before.name} : null});
+        return {biometricId: asked.biometricId, code: line.code, name: line.name};
+      });
+      if (out.wrong !== undefined) fail(`Wrong OTP (${out.wrong} attempt${out.wrong === 1 ? '' : 's'} left).`, 400);
+      return out;
+    }
     if (route === 'dat/rectification' && method === 'GET') {
       const from = params.get('from'), to = params.get('to'); range(from, to);
       const site = await findSite(pool, params.get('site'));
@@ -456,6 +568,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const manual = await readManual(pool, site, from, to);
       const sources = await readSources(site, from, to, manual);
       const rows = checkChanges(build(sources, manual, await readEdits(pool, site, from, to), await readLocks(pool, site, from, to)), changes);
+      await askedJustNow(pool, site, 'CHANGES', profile.actor);
       const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       await tx(async db => {
@@ -519,6 +632,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const route = await officeHrOnly(pool, site, profile);
       const picked = route.directors.filter(d => chosen.includes(norm(d.username)));
       if (!picked.length) fail('Choose at least one Director.');
+      await askedJustNow(pool, site, 'UNLOCK', profile.actor);
       const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       const days = await tx(async db => {
@@ -557,6 +671,17 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       });
       if (out.wrong !== undefined) fail(`Wrong OTP (${out.wrong} attempt${out.wrong === 1 ? '' : 's'} left).`, 400);
       return out;
+    }
+    // Cancel a waiting OTP request (changes, unlock or link): the OTP stops working at once. Office HR of the site, as for asking.
+    if (route === 'dat/rectification/cancel' && method === 'POST') {
+      const id = String(input?.id || '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Request the OTP first.');
+      const site = await findSite(pool, input?.site);
+      await officeHrOnly(pool, site, profile);
+      const gone = (await pool.query(`UPDATE hr_dat_edit_requests SET status='CANCELLED',otp_hash=NULL WHERE id=$1 AND site_id=$2 AND status='PENDING' RETURNING action`, [id, site.id])).rows[0];
+      if (!gone) fail('This request is no longer waiting: it was used, replaced or cancelled already.', 409);
+      await audit(pool, profile.actor, 'CANCEL_OTP_REQUEST', {site: site.name, id, action: gone.action || 'CHANGES'});
+      return {cancelled: true};
     }
     if (route === 'dat/rectification/lock' && method === 'POST') {
       const from = input?.from, to = input?.to; range(from, to);

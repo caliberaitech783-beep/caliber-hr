@@ -1,8 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {canonicalDatBiometricId,cleanPunch,createDatImport,datReadWindows,datSiteKey,machineNumber,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
+import {canonicalDatBiometricId,cleanPunch,createDatImport,datReadWindows,datSiteKey,machineNumber,mainMachines,MAX_DAT_ROWS,resolveDatSite} from './dat-import.mjs';
 import './dat-rectification.test.mjs'; // run here: the API deploy names its test files
 import './dat-otp-routes.test.mjs'; // Approval Master › Rectification OTP
+import './dat-id-links.test.mjs'; // Unknown IDs › Link to employee with a Director's OTP
+import './dat-deputation.test.mjs'; // Working at another site with a Director's OTP
 import './attendance-rating.test.mjs'; // the employee attendance card's rating
 
 const SITE = {id: '11111111-1111-4111-8111-111111111111', name: 'Majri OC'}, NCL = {id: '22222222-2222-4222-8222-222222222222', name: 'Dudhichua OB East'};
@@ -14,7 +16,7 @@ const siteHr = {actor: 'site', login: 'site', permissions: {site: 'Sasti OC', ad
 
 /** A stand-in database for the DAT routes: machines, imports and punches held in memory. */
 function fakePool() {
-  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [], final = [];
+  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [], final = [], deputations = [];
   const query = async (sql, params = []) => {
     calls.push(sql);
     if (/SELECT id FROM hr_records WHERE kind='sites' AND \(lower\(code\)/.test(sql)) return {rows: params[0].includes('sasti oc') ? [{id: 'sasti'}] : []};
@@ -82,11 +84,13 @@ function fakePool() {
     if (/INSERT INTO hr_manual_biometric_days/.test(sql)) { const key=`${params[0]}|${params[1]}`;if(locks.has(key))return {rowCount:0,rows:[]};locks.set(key,{site:params[0],day:params[1],punches:params[3],people:params[4],saved_by:params[5],saved_at:'now'});return {rowCount:1,rows:[]}; }
     if (/WITH removed AS \(DELETE FROM hr_manual_biometric_days/.test(sql)) { let removed=0;for(const day of params[1])if(locks.delete(`${params[0]}|${day}`))removed++;return {rows:[{locks:removed,punches:0}]}; }
     if (/WITH removed_locks AS/.test(sql)) { let removed=0;for(const day of params[1])if(locks.delete(`${params[0]}|${day}`))removed++;const siteKeys=new Set([...machines.values()].filter(machine=>machine.site_id===params[2]).map(machine=>machine.machine_key));let deleted=0;for(const [key,punch] of punches)if(siteKeys.has(punch.key)&&params[1].includes(punch.at.slice(0,10))){punches.delete(key);deleted++;}return {rows:[{locks:removed,punches:deleted}]}; }
+    // Working at another site (dat-deputation.mjs): deputations [{…DEPUTATIONS_SQL row}], none unless a test adds some.
+    if (/FROM hr_dat_deputations d\s+LEFT JOIN hr_records h/.test(sql)) return {rows: deputations.filter(d => d.from_date <= params[1] && d.to_date >= params[0])};
     if (/INSERT INTO hr_audit/.test(sql)) { audit.push(params); return {rows: []}; }
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql);
   };
-  return {machines, imports, punches, locks, audit, calls, exceptions, master, final, query, async connect() { return {query, release() {}}; }};
+  return {machines, imports, punches, locks, audit, calls, exceptions, master, final, deputations, query, async connect() { return {query, release() {}}; }};
 }
 const punch = (id, at, type = '0') => ({biometricId: id, punchedAt: at, verify: '1', punchType: type});
 const params = values => new URLSearchParams(values);
@@ -266,8 +270,30 @@ test('attendance by the final rules: duties on the In date, MP, A and DO by mach
   assert.deepEqual(sunita.totals, {P: 2, POrange: 0, HD: 0, A: 1, MP: 0, DO: 1, HM: 0, minutes: 721});
   const kiran = r.people.find(p => p.code === 'CMLL3000');
   assert.deepEqual([kiran.workingHours, kiran.days[0].status], [null, 'HM']);
-  assert.deepEqual(r.unknown, [{biometricId: '555', punches: 2, reason: 'Not in Employee Master', machines: ['3 · Main gate']}]);
+  assert.deepEqual(r.unknown, [{biometricId: '555', punches: 2, lines: 0, reason: 'Not in Employee Master', machines: ['3 · Main gate']}]);
   assert.equal(r.people.length, 2);
+});
+
+test('Rule 6 by main machine: one stray punch on a working machine does not turn the main machine outage into A', async () => {
+  // Dudhichua West OB, A-Form 738 (owner, 6 Dec 2026): one punch on machine 374 on 13 Nov, then daily on 527, whose log starts on 13 Nov.
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const other = ['11', '12', '13', '14', '15'].flatMap(d => [punch('1431', `2026-11-${d} 07:00:00`, '0'), punch('1431', `2026-11-${d} 19:00:00`, '1')]);
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 374, machineName: 'Gate', fileName: '374_attlog.dat', rows: [...other, punch('2050', '2026-11-13 07:47:00', '0'), punch('2050', '2026-11-13 18:14:00', '1')], final: true}, params({}));
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 527, machineName: 'Pit', fileName: '527_attlog.dat',
+    rows: ['14', '15'].flatMap(d => [punch('2050', `2026-11-${d} 07:40:00`, '0'), punch('2050', `2026-11-${d} 18:30:00`, '1')]), final: true}, params({}));
+  const r = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-11', to: '2026-11-15'}));
+  const deepak = r.people.find(p => p.code === 'CMLL2050');
+  assert.deepEqual(deepak.days.map(d => [d.date, d.status]), [['2026-11-11', 'DO'], ['2026-11-12', 'DO'], ['2026-11-13', 'P'], ['2026-11-14', 'P'], ['2026-11-15', 'P']]);
+  // The other employee's machine 374 kept working: his days stay P, and a day he missed there would be A.
+  assert.deepEqual(r.people.find(p => p.code === 'CMLL1431').days.map(d => d.status), ['P', 'P', 'P', 'P', 'P']);
+});
+
+test('mainMachines: most punches in the dates wins, a tie keeps every tied machine', () => {
+  const at = (device, day) => ({device, at: `2026-11-${day} 08:00:00`});
+  assert.deepEqual(mainMachines([at('A', '13'), at('B', '14'), at('B', '15')], '2026-11-01', '2026-11-30'), ['B']);
+  assert.deepEqual(mainMachines([at('A', '13'), at('B', '14')], '2026-11-01', '2026-11-30'), ['A', 'B']);
+  assert.deepEqual(mainMachines([at('A', '10'), at('A', '10'), at('B', '14')], '2026-11-12', '2026-11-30'), ['B']);
+  assert.deepEqual(mainMachines([at('A', '10')], '2026-11-12', '2026-11-30'), ['A']);
 });
 
 test('case, prefix and leading-zero variants merge before attendance is rated, producing one employee row', async () => {

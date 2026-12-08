@@ -49,7 +49,8 @@ it('Manual Biometric grid: WH low to high with the blank WH last both ways, Sr. 
  expect(column(grid,0)).toEqual(['1','2','3']);
  sortBy(grid,'A');
  expect(names()).toEqual(['Asha','Chetan','Bina']);
- expect(within(grid.querySelector('thead')!).getAllByRole('button').map(button=>button.textContent)).toEqual(['Employee ID','Name','WH','P','P short','HD','A','MP','DO','HM','Hours']);
+ // The + of a custom sort (6 Dec 2026) sits beside a heading and is not a heading itself.
+ expect([...grid.querySelectorAll('thead button.sort-header')].map(button=>button.querySelector('span')!.textContent)).toEqual(['Employee ID','Name','WH','P','P short','HD','A','MP','DO','HM','Hours']);
 });
 
 it('Imported .DAT files sort by the import date and by counts, and go back on the third click',async()=>{
@@ -142,8 +143,8 @@ it('the site-wise mess master sorts by deduction; lines of one site that stay to
  expect(rows.slice(0,7).map(deduction)).toEqual(['₹70 per day','₹100 per day','₹102.5 per day','₹205 per day','₹205 per day','₹205 per day','₹205 per day']);
  // Sasti's ₹70 and ₹100 lines sit together: one Site cell over two lines; Majri's ₹102.5 starts its own.
  expect((within(rows[0]).getAllByRole('cell')[0] as HTMLTableCellElement).rowSpan).toBe(2);
- expect(within(rows[1]).getAllByRole('cell')).toHaveLength(5);
- expect(within(rows[2]).getAllByRole('cell')).toHaveLength(7);
+ expect(within(rows[1]).getAllByRole('cell')).toHaveLength(6);
+ expect(within(rows[2]).getAllByRole('cell')).toHaveLength(8);
  // No deduction and the mess-plan sites have no rate: last, both ways.
  expect(rated()).toEqual([0,1,2,3,4,5,6]);
  sortBy(table,'Deduction');

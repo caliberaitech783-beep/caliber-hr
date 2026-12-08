@@ -382,6 +382,48 @@ CREATE TABLE IF NOT EXISTS hr_dat_edit_requests(
 CREATE INDEX IF NOT EXISTS hr_dat_edit_requests_site ON hr_dat_edit_requests(site_id,status,requested_at DESC);
 -- CHANGES: the selected MP/HD/DO/HM → P changes. UNLOCK: open locked days again (owner, 29 Nov 2026), changes = {days, reason}.
 ALTER TABLE hr_dat_edit_requests ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT 'CHANGES';
+-- LINK (owner, 6 Dec 2026): changes = {biometricId,key,registerId,code,name,employeeSite,candidates}.
+-- A machine user ID that is on more than one Employee Master line, linked to one of those lines with a Director's OTP
+-- (dat-rectification.mjs …/link). Keyed by the site and the ID as matchIds compares it; used only while that line is
+-- still one of the ID's Employee Master lines.
+CREATE TABLE IF NOT EXISTS hr_dat_id_links(
+ site_id uuid NOT NULL,
+ match_key text NOT NULL,
+ biometric_id text NOT NULL,
+ register_id uuid NOT NULL,
+ employee_code text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ request_id uuid,
+ linked_by text NOT NULL,
+ linked_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(site_id,match_key)
+);
+-- Working at another site (owner, 8 Dec 2026; dat-deputation.mjs): an employee of one site (home) who works and punches
+-- at another site's machines for some dates. On those dates the punches of machine_id (as match_key, compared the way the
+-- work site's machines compare IDs) on the work site's machines count at the home site only. Saved with a Director's OTP
+-- (hr_dat_edit_requests action DEPUTE / DEPUTE_END). Never removed: an entry ended early keeps its row; one ended before
+-- it began is CANCELLED. Never in the start-up purge.
+CREATE TABLE IF NOT EXISTS hr_dat_deputations(
+ id uuid PRIMARY KEY,
+ register_id uuid NOT NULL,
+ employee_code text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ home_site_id uuid NOT NULL,
+ work_site_id uuid NOT NULL,
+ machine_id text NOT NULL,
+ match_key text NOT NULL,
+ from_date date NOT NULL,
+ to_date date NOT NULL,
+ reason text NOT NULL DEFAULT '',
+ status text NOT NULL DEFAULT 'ACTIVE',
+ request_id uuid,
+ added_by text NOT NULL,
+ added_at timestamptz NOT NULL DEFAULT now(),
+ ended_by text,
+ ended_at timestamptz,
+ end_reason text
+);
+CREATE INDEX IF NOT EXISTS hr_dat_deputations_dates ON hr_dat_deputations(status,from_date,to_date);
 -- Approval Master › Rectification OTP (dat-otp-routes.mjs): who requests the OTP for a site and which Directors get it.
 CREATE TABLE IF NOT EXISTS hr_dat_otp_routes(
  site_id uuid PRIMARY KEY,

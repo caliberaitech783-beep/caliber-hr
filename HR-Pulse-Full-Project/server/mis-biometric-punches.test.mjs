@@ -2,6 +2,7 @@
 // The people, numbers and punches are made up.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {DEPUTATIONS_SQL} from './dat-deputation.mjs';
 import {createMisBiometricPunches,readPunchRange,personFeed,MIS_PUNCH_MAX_DAYS,MIS_PUNCH_READ_DAYS,MIS_DAT_MACHINES_SQL,MIS_DAT_PUNCHES_SQL,MIS_DAT_CORRECTIONS_SQL,MIS_DAT_EXCEPTIONS_SQL,MIS_DAT_LOCKED_ABSENT_SQL,MIS_FINAL_ATTENDANCE_SQL,
  EXCEPTION_REASON,LOCKED_ABSENT_REASON,LONG_DUTY_REASON,OWN_DUTY_REASON,RULE_BY} from './mis-biometric-punches.mjs';
 import {createApi} from './app.mjs';
@@ -15,7 +16,7 @@ const MASTER={'17817':line('CMLL17817'),'2050':line('CMLL2050','9'),AF019:line('
 const day=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*86_400_000).toISOString().slice(0,10);
 
 /** A stand-in database: the DAT machines and punches, HR's corrections, the exception list and Employee Master. */
-function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],locked=[],finals=[],master=MASTER,missing=[],limitDays=5}={}){
+function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],locked=[],finals=[],master=MASTER,missing=[],limitDays=5,deputations=[]}={}){
  const asked=[];
  const gone=name=>{if(missing.includes(name))throw Object.assign(Error(`relation "${name}" does not exist`),{code:'42P01'});};
  return {asked,async query(sql,params=[]){
@@ -29,6 +30,8 @@ function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exception
   }
   if(sql===MIS_DAT_CORRECTIONS_SQL){gone('hr_dat_corrections');return {rows:corrections.filter(c=>c.day>=params[0]&&c.day<=params[1])};}
   if(sql===MIS_DAT_EXCEPTIONS_SQL){gone('hr_biometric_exceptions');return {rows:exceptions.filter(x=>x.from_date<=params[1]&&(!x.to_date||x.to_date>=params[0]))};}
+  // Working at another site (dat-deputation.mjs): none unless a test gives some.
+  if(sql===DEPUTATIONS_SQL){gone('hr_dat_deputations');return {rows:deputations.filter(d=>d.from_date<=params[1]&&d.to_date>=params[0])};}
   if(sql===MIS_DAT_LOCKED_ABSENT_SQL){gone('hr_dat_final');return {rows:locked.filter(l=>['MP','A'].includes(l.status)&&l.day>=params[0]&&l.day<=params[1])};}
   if(sql===MIS_FINAL_ATTENDANCE_SQL){gone('hr_dat_final');return {rows:finals.filter(x=>x.day>=params[0]&&x.day<=params[1])};}
   // matchIds (dat-import.mjs): who each machine user ID is in Employee Master.

@@ -15,7 +15,7 @@ const cols:Record<string,string[][]>={
  holidays:[['name','Name'],['day','DAY'],['date','date'],['siteId','siteId'],['holidayType','holidayType']],
 };
 const filters:Record<string,{key:string;label:string;reference?:string;type?:string}[]>={
- leaveAllocations:[{key:'departmentId',label:'Department',reference:'departments'},{key:'leaveTypeId',label:'Leave type',reference:'leaveTypes'},{key:'periodId',label:'Period',reference:'leavePeriods'}],
+ leaveAllocations:[{key:'siteId',label:'Site / Office',reference:'sites'},{key:'departmentId',label:'Department',reference:'departments'},{key:'leaveTypeId',label:'Leave type',reference:'leaveTypes'},{key:'periodId',label:'Period',reference:'leavePeriods'}],
  leaveRequests:[{key:'siteId',label:'Site / Office',reference:'sites'},{key:'leaveTypeId',label:'Leave type',reference:'leaveTypes'},{key:'fromDate',label:'From',type:'date'},{key:'toDate',label:'To',type:'date'}],
  outDutyRequests:[{key:'siteId',label:'Site / Office',reference:'sites'}],
  holidays:[{key:'year',label:'Year',type:'number'}],

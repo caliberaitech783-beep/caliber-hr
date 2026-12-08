@@ -51,7 +51,7 @@ export default function AdditionApprovalPopup({grant,actor,onOpenApprovals}:{gra
   setBusy(row.id);setError('');
   try{
    if(verify){await api(grant,`approvals/${row.id}/otp-verify`,'POST',{otp:otp[row.id]||''});setDone(`${row.name}: Directors' OTP accepted, employee is now Active.`);}
-   else{const r=await api<{sentTo:string[]}>(grant,`approvals/${row.id}/otp`,'POST',{});setDone(`${row.name}: new OTP sent to the Directors (${r.sentTo.join(' / ')||'none linked'}). The earlier OTP no longer works.`);}
+   else{const r=await api<{sentTo:string[];expires?:string}>(grant,`approvals/${row.id}/otp`,'POST',{});setDone(`${row.name}: new OTP sent to the Directors (${r.sentTo.join(' / ')||'none linked'}). The earlier OTP no longer works.${r.expires?` The new OTP is valid till ${new Date(r.expires).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})} IST.`:''}`);}
    clearOtp(row.id);
    await load();
   }catch(e){clearOtp(row.id);setError(`${row.name}: ${(e as Error).message}`);}finally{setBusy('');}

@@ -94,3 +94,33 @@ export async function otherPersonWithNumber(db,{code,name,registerFilter,exceptR
  if(!number)return null;
  return (await numberHolders(db,number,{registerFilter,exceptRecordId})).find(holder=>!samePerson(holder.name,name))||null;
 }
+
+// The exact code is unique on hr_records (kind,code), whatever the form's status. numberHolders skips a rejected
+// or cancelled form and the person's own form, so a new form could pass every check above and still fail on save
+// with a bare "employee number already exists" (6 Dec 2026: Bansbahor Kewat, Gauri Pauni OB 2nd, could not join).
+export const CLOSED_FORM=Object.freeze(['REJECTED','CANCELLED']);
+export async function formsWithCode(db,code,exceptRecordId=''){
+ const value=text(code);
+ if(!value)return [];
+ return (await db.query(`SELECT r.id::text AS id,r.name,r.code,r.status,r.version,r.created_by,r.created_at,r.data->>'trialJoiningId' AS trial_joining_id
+  FROM hr_records r WHERE r.kind='employees' AND r.code=$1 AND r.id::text<>$2 ORDER BY r.created_at`,[value,String(exceptRecordId||'')])).rows||[];
+}
+// A number reserved for an Aadhaar is given up when every joining form that used it was rejected or cancelled:
+// the person gets a fresh number instead of one that can never be saved again.
+export const onlyClosedForms=forms=>forms.length>0&&forms.every(form=>CLOSED_FORM.includes(text(form.status).toUpperCase()));
+// The person's own joining form that was saved but never sent for approval (no screen lists it). A complete form
+// for the same person takes it over instead of failing on its number (owner, 6 Dec 2026: Bansbahor Kewat, CMLL22608).
+// Never a form awaiting approval, approved, joined from a trial, or for somebody else.
+export const ownUnsentDraft=(forms,name)=>{
+ const form=forms.length===1?forms[0]:null;
+ return form&&text(form.status).toUpperCase()==='DRAFT'&&!text(form.trial_joining_id)&&samePerson(form.name,name)?form:null;
+};
+const day=value=>{const d=value?new Date(value):null;return d&&!Number.isNaN(d.getTime())?d.toISOString().slice(0,10).split('-').reverse().join('-'):'';};
+const statusWord={DRAFT:'saved draft',PENDING:'form awaiting approval',ACTIVE:'joined employee',APPROVED:'approved form',REJECTED:'rejected form',CANCELLED:'cancelled form'};
+export function codeTakenMessage(code,form){
+ const status=text(form?.status).toUpperCase(),who=text(form?.name)||'another person';
+ const by=[text(form?.created_by)&&'by '+text(form.created_by),day(form?.created_at)&&'on '+day(form.created_at)].filter(Boolean).join(' ');
+ const what=`${statusWord[status]||'joining form'} for ${who}${by?' ('+by+')':''}`;
+ if(CLOSED_FORM.includes(status))return `Employee number ${code} was used on a ${what}. Reload the page, clear Employee Code in Joining & Personal Details and open that step again to get a new number.`;
+ return `Employee number ${code} is already on a ${what}. Open that record instead of adding the person again.`;
+}

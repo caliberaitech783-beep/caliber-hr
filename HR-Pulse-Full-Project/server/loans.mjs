@@ -100,7 +100,7 @@ export function loanSchedule(loan, recoveries, current) {
   let left = amount;
   for (const line of lines) { left = round(left - line.amount); line.balance = Math.max(0, left); }
   const next = lines.find(l => l.status === 'Due' || l.status === 'Foreclosure') || null;
-  const status = loan.cancelledAt ? 'Cancelled' : pending <= 0 ? (loan.foreclosure ? 'Foreclosed' : 'Closed') : recovered > 0 ? 'Active' : 'Not started';
+  const status = loan.cancelledAt ? 'Cancelled' : pending <= 0 ? (loan.foreclosure ? 'Foreclosed' : 'Closed') : recovered > 0 || loan.plan?.some(p => p.startedAt) ? 'Active' : 'Not started';
   const recoveredCount = months.length;
   return {lines, recovered, pending, next, status, endMonth: lines.length ? lines[lines.length - 1].month : loan.startMonth,
     recoveredCount, remainingCount: lines.filter(l => l.status === 'Due' || l.status === 'Foreclosure').length, emiNow: emiAt(loan, from)};
@@ -279,6 +279,16 @@ export function createLoans(pool, {today = indiaDay} = {}) {
     /** {action:'edit'|'emi'|'foreclose'|'undoForeclose'|'recover'|'removeRecovery'|'cancel', ...} on one loan. */
     async loanAction(profile, id, input) {
       const action = text(input?.action);
+      if (action === 'start') return change(profile, id, async (db, loan, recs) => {
+        if (recoveredTotal(recs) > 0 || loan.plan?.some(p => p.startedAt)) throw fail('EMI deductions have already started.', 409);
+        if (loan.foreclosure) throw fail('Cancel the foreclosure before starting EMI deductions.', 409);
+        const month = text(input?.month);
+        if (!isMonth(month) || month < loan.issueDate.slice(0, 7)) throw fail('Choose a first deduction month on or after the issue month.');
+        const at = new Date().toISOString();
+        const plan = [{from: month, emi: Number(loan.emi), reason: 'EMI started', by: profile.actor, at, startedAt: at}];
+        await db.query('UPDATE hr_loans SET start_month=$2,plan=$3 WHERE id=$1', [id, month, JSON.stringify(plan)]);
+        return {action: 'START_EMI', detail: {previousMonth: loan.startMonth, month, previousPlan: loan.plan}, result: {started: true, month}};
+      });
       if (action === 'emi') return change(profile, id, async (db, loan, recs) => {
         if (splitAdvance(loan)) throw fail('A salary advance of 1 or 2 months has no EMI: edit its months instead.');
         if (loan.foreclosure) throw fail('This loan is set to be foreclosed. Cancel the foreclosure first.', 409);

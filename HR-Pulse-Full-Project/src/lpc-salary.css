@@ -1,0 +1,47 @@
+/* Payroll Management › LPC Salary (LpcSalary.tsx). */
+.lpc .shift-site label{display:flex;align-items:center;gap:8px}
+.lpc .shift-site input[type=month]{width:auto}
+.lpc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:0}
+.lpc-tabs button{border:1px solid #e4daee;border-bottom:0;background:#faf7fc;color:#7a698b;border-radius:10px 10px 0 0;padding:10px 16px;font:inherit;cursor:pointer;min-height:42px}
+.lpc-tabs button[aria-selected=true]{background:white;color:#5f338e;font-weight:600}
+.lpc-tabs+*{margin-top:0}
+.lpc .table-scroll{overflow-x:auto;background:white;border:1px solid #e4daee;border-radius:0 12px 12px 12px}
+.lpc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;background:white;border:1px solid #e4daee;border-bottom:0;border-radius:0 12px 0 0;padding:14px}
+.lpc-kpis+*{border-radius:0}
+.lpc-kpis div{border:1px solid #eee7f3;border-radius:9px;padding:10px 12px}
+.lpc-kpis small{display:block;color:#7d7890;font-size:12px}.lpc-kpis b{font-size:20px;font-variant-numeric:tabular-nums;color:#30263c}
+.lpc-table,.lpc-roster{width:100%;border-collapse:collapse;font-size:13px}
+.lpc-table :is(th,td),.lpc-roster :is(th,td){padding:8px;border-bottom:1px solid #eee7f3;text-align:left;white-space:nowrap}
+.lpc-table th,.lpc-roster th{font-size:12px;color:#7a698b;font-weight:600;background:#faf7fc}
+.lpc :is(th,td).n{text-align:right;font-variant-numeric:tabular-nums}
+.lpc-table tfoot td{font-weight:700;border-top:2px solid #e4daee}
+.lpc-table tr.lpc-problem td{background:#fff8e8}
+.lpc-table tr.lpc-key td{background:#f4edf9;font-weight:600}
+.lpc-roster .lpc-day{padding:6px 0;width:32px;min-width:32px;text-align:center;font-size:11px;font-weight:600}
+.lpc-roster td.p{background:#e1f5ee;color:#085041}.lpc-roster td.hd{background:#faeeda;color:#633806}.lpc-roster td.leave{background:#e6f1fb;color:#0c447c}
+.lpc-roster td.off{background:#f1efe8;color:#444441}.lpc-roster td.a{background:#fcebeb;color:#791f1f}.lpc-roster td.check{background:#fff4c8;color:#5c4400}.lpc-roster td.none{color:#b0a8bb}
+.lpc-roster .lpc-stick{position:sticky;left:0;background:white;z-index:1;min-width:200px}
+.lpc-roster thead .lpc-stick{background:#faf7fc}
+.lpc-link{border:0;background:none;padding:0;color:#5f338e;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.lpc-note{font-size:12px;color:#897b95;margin:10px 0 0;line-height:1.6}
+.lpc-warn{margin:0;padding:10px 14px;background:#fff4e0;color:#6b4300;font-size:13px;border:1px solid #f0dcb4;border-bottom:0}
+.lpc-empty{padding:16px;background:white;color:#8b7a96;margin:0}
+.lpc-overlay{position:fixed;inset:0;background:#25143780;display:flex;align-items:flex-start;justify-content:center;padding:5vh 16px;overflow:auto;z-index:50}
+.lpc-sheet{position:relative;background:white;border-radius:14px;padding:22px;width:min(680px,100%);box-shadow:0 18px 60px #25143740;color:#30263c}
+.lpc-sheet h2{margin:0 36px 4px 0;font-size:20px}.lpc-sheet p{margin:0 0 12px;color:#7d7890;font-size:13px}
+.lpc-sheet .lpc-warn{border-bottom:1px solid #f0dcb4;border-radius:8px;margin-bottom:12px}
+.lpc-close{position:absolute;top:14px;right:14px;border:1px solid #ded4e9;background:white;border-radius:8px;padding:6px;color:#66379a;cursor:pointer;display:grid;place-items:center}
+@media(max-width:520px){.lpc-sheet{padding:16px}.lpc-kpis b{font-size:17px}}
+/* Convert Non-HPC / HPC → LPC (LpcConvert.tsx). The slip itself is styled by SLIP_CSS there (also used in the print window). */
+.lpc-generate{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:white;border:1px solid #e4daee;border-radius:0 12px 0 0;padding:14px;color:#7d7890;font-size:13px}
+.lpc-go{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:10px;background:linear-gradient(90deg,#5b2a86,#c2187a);color:white;font:inherit;font-size:15px;font-weight:600;padding:11px 18px;min-height:44px;cursor:pointer}
+.lpc-go svg{width:18px;height:18px}.lpc-go:disabled{opacity:.55;cursor:default}
+.lpc-runline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;padding:10px 14px;background:#faf7fc;border:1px solid #e4daee;border-top:0;font-size:13px;color:#4c3f5a}
+.lpc-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.lpc-actions button,.lpc-slip-tools>button:first-child{display:inline-flex;align-items:center;gap:6px;border:1px solid #ded4e9;background:white;color:#5f338e;border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:36px}
+.lpc-actions svg,.lpc-slip-tools svg{width:16px;height:16px}
+.lpc-convert .lpc-kpis{border-radius:0;border-top:0}
+.lpc-convert .lpc-empty{border:1px solid #e4daee;border-top:0}
+.lpc-slipbox{width:min(760px,100%);background:#f4f1f7}
+.lpc-slip-tools{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.lpc-slip-tools .lpc-close{position:static}

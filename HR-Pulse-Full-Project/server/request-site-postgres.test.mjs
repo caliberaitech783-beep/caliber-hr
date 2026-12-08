@@ -45,6 +45,7 @@ export async function requestSiteScenario(pool,{volume=0}={}){
     ['L8-no-site',{reason:'x'}],
   ];
   for(const [i,[code,data]] of leaves.entries())await record(pool,{n:100+i,kind:'leaveRequests',code,data,status:'APPROVED'});
+  await record(pool,{n:190,kind:'leaveAllocations',code:'A1-register-line',data:{employeeId:id(20)},status:'ACTIVE'});
   const expected={
     [sites.jayant]:['L1-joined-employee','L3-site-name-oc-ob'],
     [sites.majri]:['L2-register-number','L4-site-id','L5-site-code-lower','L6-register-line-id'],
@@ -57,20 +58,23 @@ export async function requestSiteScenario(pool,{volume=0}={}){
   assert.equal(setup.status,'ok');
   // Column in place, rows not filled yet: every row still answers through the full test.
   for(const [site,codes] of Object.entries(expected))assert.deepEqual(await leavesAt(pool,site),codes,'before fill '+site);
-  assert.equal(await backfillRequestSites(pool,{batch:3}),leaves.length);
+  assert.equal(await backfillRequestSites(pool,{batch:3}),leaves.length+1);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_records WHERE kind='leaveRequests' AND request_site_ids IS NULL")).rows[0].n,0);
+  assert.deepEqual(await storedSites(pool,'A1-register-line'),[sites.majri]);
   for(const [site,codes] of Object.entries(expected))assert.deepEqual(await leavesAt(pool,site),codes,'stored '+site);
   assert.equal(await backfillRequestSites(pool),0);
 
   // New and changed requests are tagged by the trigger; a status change keeps the stored sites.
   await record(pool,{n:200,kind:'leaveRequests',code:'L9-new',data:{employeeId:id(10)},status:'DRAFT'});
-  const stored=async code=>(await pool.query('SELECT request_site_ids::text[] AS s FROM hr_records WHERE code=$1',[code])).rows[0].s;
+  const stored=code=>storedSites(pool,code);
   assert.deepEqual(await stored('L9-new'),[sites.jayant]);
   await pool.query("UPDATE hr_records SET data=$1 WHERE code='L9-new'",[JSON.stringify({siteId:sites.majri})]);
   assert.deepEqual(await stored('L9-new'),[sites.majri]);
   await pool.query("UPDATE hr_records SET request_site_ids=NULL WHERE code='L9-new'");
   await pool.query("UPDATE hr_records SET status='APPROVED' WHERE code='L9-new'");
   assert.deepEqual(await stored('L9-new'),[sites.majri],'a row left without sites is filled on its next save');
+  await record(pool,{n:201,kind:'leaveAllocations',code:'A2-new',data:{employeeId:id(10)},status:'ACTIVE'});
+  assert.deepEqual(await stored('A2-new'),[sites.jayant]);
   // Other kinds are not tagged.
   assert.equal(await stored('CMLL17987'),null);
   // A second start changes nothing.
@@ -118,3 +122,5 @@ test('leave/OD requests keep their sites and a site page stays within the API ti
   const pool=new pg.Pool({max:5,statement_timeout:5000,query_timeout:6000,options:'-c search_path=request_site_test'});
   try{await requestSiteScenario(pool,{volume:9000});}finally{await pool.end();}
 });
+
+const storedSites=async(pool,code)=>(await pool.query('SELECT request_site_ids::text[] AS s FROM hr_records WHERE code=$1',[code])).rows[0].s;
