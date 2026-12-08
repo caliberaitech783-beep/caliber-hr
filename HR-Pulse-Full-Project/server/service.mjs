@@ -96,6 +96,23 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   function ownRequest(profile,kind,record){
     if(selfOnly(profile)&&selfRequestKinds.includes(kind)&&record.created_by!==profile.actor)throw problem('You can change only the requests you raised yourself',403);
   }
+  /* Security audit, 8 Dec 2026, finding 4: the Leave menu lets an employee login read the employees list (the request forms
+     need a name), and the list gave every colleague's whole record: Aadhaar, PAN, bank account and salary. An employee login
+     now reads only its own employee line, with only the plain fields of the form, and only its own leave, OD and gate pass
+     requests: the ones it raised, and the ones HR raised for it. Its own line is found the way a new request finds it
+     (save, below): the Pulse name or the mapped Pulse username, and one Employee Master line of that name. */
+  const ownLineSql=(alias,name,login)=>`((${name}<>'' AND lower(trim(${alias}.name))=lower(trim(${name}))) OR (${login}<>'' AND lower(trim(COALESCE(${alias}.data->>'actor','')))=lower(trim(${login}))))`;
+  const selfLogin=profile=>String(profile.actor||profile.login||profile.username||'');
+  async function ownEmployeeIds(profile){
+    const scope=await siteIds(pool,profile),name=String(profile.name||'');
+    const own=(await pool.query("SELECT r.id::text AS id FROM hr_records r WHERE r.kind='employees' AND "+ownLineSql('r','$1','$2')+" AND "+scopeSql('r','$3'),[name,selfLogin(profile),scope])).rows.map(row=>row.id);
+    if(!own.length&&name.trim()){
+      const lines=(await pool.query("SELECT id::text AS id FROM hr_employee_master_register WHERE hr_employee_register_visible(site_code,name,data) AND ($1::uuid[] IS NULL OR site_id=ANY($1)) AND lower(btrim(name))=lower(btrim($2)) LIMIT 2",[scope,name])).rows;
+      if(lines.length===1)own.push(lines[0].id);
+    }
+    return own;
+  }
+  const employeeFormKeys=new Set(modules.employees.fields.map(field=>field.key));
   function authorize(profile,kind,write=false) {
     if (!modules[kind]) throw problem('Module not found',404);
     if (write&&kind==='employees'&&isProjectManager(profile)) throw problem(PM_EMPLOYEE_WRITE_ERROR,403);
@@ -348,8 +365,11 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       authorize(profile,kind);
       const page=Math.max(1,Math.min(10000,Number(params.get('page'))||1));
       const search=(params.get('search')||'').slice(0,150);const status=params.get('status')||'';
-      let filter="r.kind=$1 AND ($2='' OR r.code ILIKE '%'||$2||'%' OR r.name ILIKE '%'||$2||'%' OR ($1='employees' AND COALESCE(r.data->'officeData'->>'Aadhaar No. *',r.data->'officeData'->>'Aadhaar No.','') ILIKE '%'||$2||'%')) AND ($3='' OR r.status=$3) AND "+scopeSql('r','$4','$5');
+      const self=selfOnly(profile);   /* an employee login: its own line and its own requests only, and no search by Aadhaar (audit finding 4) */
+      let filter="r.kind=$1 AND ($2='' OR r.code ILIKE '%'||$2||'%' OR r.name ILIKE '%'||$2||'%'"+(self?'':" OR ($1='employees' AND COALESCE(r.data->'officeData'->>'Aadhaar No. *',r.data->'officeData'->>'Aadhaar No.','') ILIKE '%'||$2||'%')")+") AND ($3='' OR r.status=$3) AND "+scopeSql('r','$4','$5');
       const values=[kind,search,status,await siteIds(pool,profile),profile.actor];
+      if(self&&kind==='employees'){values.push(String(profile.name||''),selfLogin(profile));filter+=' AND '+ownLineSql('r','$'+(values.length-1),'$'+values.length);}
+      if(self&&selfRequestKinds.includes(kind)){values.push(await ownEmployeeIds(profile));filter+=" AND (r.created_by=$5 OR r.data->>'employeeId'=ANY($"+values.length+"::text[]))";}
       const filters=[['leaveTypeId',"r.data->>'leaveTypeId'"],['periodId',"r.data->>'periodId'"],['year',"left(r.data->>'date',4)"],['departmentId',"COALESCE(r.data->>'departmentId',(SELECT e.data->>'departmentId' FROM hr_records e WHERE e.id::text=r.data->>'employeeId'))"]];
       for(const [key,expression] of filters){const value=params.get(key);if(value){values.push(value);filter+=' AND '+expression+'=$'+values.length;}}
       if(params.get('siteId')){
@@ -361,6 +381,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if(params.get('toDate')){values.push(params.get('toDate'));filter+=" AND COALESCE(r.data->>'fromDate',r.data->>'date') <= $"+values.length;}
       const count=await pool.query(`SELECT count(*) FROM hr_records r WHERE ${filter}`,values);
       const result=await pool.query(`SELECT r.* FROM hr_records r WHERE ${filter} ORDER BY r.updated_at DESC,r.id LIMIT 50 OFFSET $${values.length+1}`,[...values,(page-1)*50]);
+      if(self&&kind==='employees')for(const row of result.rows)row.data=Object.fromEntries(Object.entries(row.data||{}).filter(([key])=>employeeFormKeys.has(key)));
       if(registerRequestKinds.includes(kind))scheduleImportDraftRepair(result.rows,row=>transaction(db=>save(db,profile,kind,{...row.data,version:row.version},row.id)));
       await attachProgress(pool,kind,result.rows);
       if(kind==='leaveAllocations')for(const row of result.rows)if(row.data.__importDraft!=='true')row.data={...row.data,...await balance(pool,row.data.employeeId,row.data.leaveTypeId,row.data.periodId)};

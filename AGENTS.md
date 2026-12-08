@@ -1,3 +1,14 @@
+# An employee login reads only its own line and its own requests (security audit finding 4, 8 December 2026)
+
+Security audit of 8 December 2026, finding 4 (high). Owner, 8 December 2026: "Pl start finding 4". The Leave menu lets an employee login read the `employees` list because the request forms need a name; the list returned every colleague's whole record (`officeData`: Aadhaar, PAN, bank account, salary) and searched by Aadhaar. The same right opened colleagues' uploaded documents and their leave, OD and gate pass requests.
+
+- For `selfOnly(profile)` only (`server/service.mjs`, `list`): the `employees` list holds the login's own line, with only the plain fields of the Employees form (`employeeFormKeys`; never `officeData`), and the search no longer matches Aadhaar. The leave, OD and gate pass lists hold only its own requests: the ones it raised (`created_by`) and the ones raised for it (`ownEmployeeIds`).
+- Its own line is found exactly as a new request already finds it (`save`): the Pulse name, or the Pulse username mapped in Telegram Hierarchy › Employee account mapping (`data.actor`), and failing both, the one Employee Master line of that name. Two employees with the same name at one site still see each other's line and requests; the cure is the username mapping, not a looser rule.
+- `server/employee-documents.mjs`: an employee login opens only its own documents.
+- HR logins read everything as before, the whole record and the Aadhaar search included. Masking Aadhaar and PAN for HR is finding 9 and waits for the owner.
+- Not changed: `lookups` and `request-preview`, which give names, departments and designations, not identity numbers.
+- Tests: `server/self-service-postgres.test.mjs`, on a real PostgreSQL in the deployment (its own schema `self_service_test`).
+
 # Employee logins act only on their own requests (security audit findings 5, 7, 8, 14, 8 December 2026)
 
 Security audit of 8 December 2026, second release. Owner, 8 December 2026: "Let me know once it is done."
