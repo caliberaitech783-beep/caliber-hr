@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {addMonth,checkLoanForm,createLoans,dueForMonth,emiAt,loanSchedule,readLoanRecovery,recordPayrollRecovery} from './loans.mjs';
+import {addMonth,checkLoanForm,checkSkip,createLoans,dueForMonth,emiAt,loanSchedule,readLoanRecovery,recordPayrollRecovery,skipOtpHash} from './loans.mjs';
 
 const TODAY = '2026-12-01';
 const loan = (extra = {}) => ({id: 'l1', type: 'Loan', amount: 120000, startMonth: '2026-07', emi: 10000, firstPart: 10000, plan: [{from: '2026-07', emi: 10000}],
@@ -221,6 +221,8 @@ test('the tables are made at start-up and kept out of the purge', () => {
   const schema = readFileSync(new URL('./attendance-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /CREATE TABLE IF NOT EXISTS hr_loans\(/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS hr_loan_recoveries\(/);
+  assert.match(schema, /ALTER TABLE hr_loans ADD COLUMN IF NOT EXISTS skips jsonb/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS hr_loan_skip_requests\(/);
   for (const purge of schema.match(/TRUNCATE[^;]*;/gi) || []) assert.doesNotMatch(purge, /hr_loan/);
 });
 
@@ -263,6 +265,112 @@ test('after a recovery or with a foreclosure set, only purpose, dates and remark
   await assert.rejects(service(fc.pool).loanAction(admin, ID, asForm(saved(), {amount: 90000})), /foreclosure is set/);
   const cancelled = database({stored: saved({cancelledAt: '2026-12-01T00:00:00Z'})});
   await assert.rejects(service(cancelled.pool).loanAction(admin, ID, asForm(saved(), {purpose: 'X'})), /is cancelled/);
+});
+
+// Loan skip (6 Dec 2026): "if any loan is going on and the user needs to not deduct the loan for coming month or 2 than it
+// should be done after director's OTP".
+const fiveMonths = () => paid(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11']);
+test('a skipped month deducts nothing and the end moves out; a removed skip and a foreclosure deduct', () => {
+  const recs = fiveMonths();
+  const skipped = loan({skips: [{month: '2026-12'}, {month: '2027-01'}, {month: '2027-03', removedAt: '2026-12-02T00:00:00Z'}]});
+  assert.deepEqual(['2026-12', '2027-01', '2027-02', '2027-03'].map(m => dueForMonth(skipped, recs, m)), [0, 0, 10000, 10000]);
+  const s = loanSchedule(skipped, recs, '2026-12');
+  assert.deepEqual(s.lines.filter(l => l.status === 'Skipped').map(l => l.month), ['2026-12', '2027-01']);
+  assert.equal(s.next.month, '2027-02');
+  assert.equal(loanSchedule(loan(), recs, '2026-12').endMonth, '2027-06');
+  assert.equal(s.endMonth, '2027-08');
+  assert.equal(s.lines[s.lines.length - 1].balance, 0);
+  assert.equal(dueForMonth({...skipped, foreclosure: {month: '2026-12'}}, recs, '2026-12'), 70000, 'a foreclosure is never skipped');
+  // A salary advance of 2 months whose first month is skipped starts the month after.
+  const sa = loan({type: 'Salary Advance', amount: 15000, startMonth: '2026-12', firstPart: 9000, instalments: 2, plan: [], skips: [{month: '2026-12'}]});
+  assert.deepEqual([dueForMonth(sa, [], '2026-12'), dueForMonth(sa, [], '2027-01'), dueForMonth(sa, paid(['2027-01'], 9000), '2027-02')], [0, 9000, 6000]);
+  assert.deepEqual(loanSchedule(sa, [], '2026-12').lines.map(l => [l.month, l.amount, l.status]), [['2026-12', 0, 'Skipped'], ['2027-01', 9000, 'Due'], ['2027-02', 6000, 'Due']]);
+});
+
+test('a skip is 1 or 2 months still to come that have a deduction, from last month to six months ahead', () => {
+  const recs = fiveMonths();
+  assert.throws(() => checkSkip(loan(), recs, [], '2026-12'), /1 or 2 months/);
+  assert.throws(() => checkSkip(loan(), recs, ['2026-12', '2027-01', '2027-02'], '2026-12'), /1 or 2 months/);
+  assert.throws(() => checkSkip(loan(), recs, ['2026-11'], '2026-12'), /already recovered/);
+  assert.throws(() => checkSkip(loan(), recs, ['2027-07'], '2026-12'), /2026-11 to 2027-06 only/);
+  assert.throws(() => checkSkip(loan({amount: 80000}), recs, ['2027-04'], '2026-12'), /Nothing is due in 2027-04/);
+  assert.throws(() => checkSkip(loan({skips: [{month: '2026-12'}]}), recs, ['2026-12'], '2026-12'), /already skipped/);
+  assert.throws(() => checkSkip(loan({foreclosure: {month: '2027-01'}}), recs, ['2026-12'], '2026-12'), /foreclosed/);
+  // Last month is still open (its payroll is run this month).
+  assert.deepEqual(checkSkip(loan(), recs.slice(0, 4), ['2026-11'], '2026-12').months, ['2026-11']);
+  const ok = checkSkip(loan(), recs, ['2027-01', '2026-12'], '2026-12');
+  assert.deepEqual([ok.months, ok.pending, ok.endBefore, ok.endAfter], [['2026-12', '2027-01'], 70000, '2027-06', '2027-08']);
+});
+
+test("skip OTP: sent to the three Directors on CMLLHRBOT, kept only as a hash, replaces an open one, audited", async () => {
+  const stored = loan({id: ID, employeeId: 'CMLL101', name: 'RAVI', site: 'Majri OB'});
+  const {pool, statements} = database({stored, recoveries: fiveMonths()});
+  const sent = [];
+  const svc = createLoans(pool, {today: () => TODAY, otpCode: () => '123456', notify: async (_db, key, to, message) => sent.push({key, to, message})});
+  await assert.rejects(svc.loanAction(admin, ID, {action: 'skipOtp', months: ['2026-12'], reason: ''}), /why the deduction is skipped/);
+  const r = await svc.loanAction(admin, ID, {action: 'skipOtp', months: ['2026-12', '2027-01'], reason: 'Medical emergency'});
+  assert.deepEqual([r.months, r.endAfter], [['2026-12', '2027-01'], '2027-08']);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].to, ['mohitchadda', 'manishchadda', 'rahulchadda']);
+  assert.match(sent[0].message, /CMLL101 RAVI \(Majri OB\)/);
+  assert.match(sent[0].message, /OTP: 123456 \(valid 15 min\)/);
+  assert.match(sent[0].message, /Reason: Medical emergency/);
+  const insert = writes(statements).find(s => /INSERT INTO hr_loan_skip_requests/.test(s.sql));
+  assert.equal(insert.params[4], skipOtpHash(r.requestId, '123456'));
+  assert.ok(!insert.params.includes('123456'), 'the OTP itself is never stored');
+  const order = writes(statements).map(s => s.sql);
+  assert.ok(order.findIndex(s => /SET status='REPLACED'/.test(s)) < order.findIndex(s => /INSERT INTO hr_loan_skip_requests/.test(s)));
+  assert.ok(writes(statements).some(s => /hr_audit/.test(s.sql) && s.params[1] === 'SKIP_OTP_REQUEST'));
+});
+
+const RID = '70000000-0000-4000-8000-000000000001';
+const skipRequest = (extra = {}) => ({id: RID, months: ['2026-12'], reason: 'Medical emergency', otp_hash: skipOtpHash(RID, '123456'),
+  expires_at: new Date(Date.now() + 60_000).toISOString(), attempts: 0, status: 'PENDING', requested_by: admin.actor, ...extra});
+function skipDb(request, stored = loan({id: ID}), recoveries = fiveMonths()) {
+  const statements = [];
+  const db = {release() {}, query: async (sql, params) => {
+    statements.push({sql, params});
+    if (sql.includes('FROM hr_loan_skip_requests WHERE id')) return {rows: request ? [request] : []};
+    if (sql.includes('FROM hr_loans l') && sql.includes('FOR UPDATE')) return {rows: [stored]};
+    if (sql.includes('FROM hr_loan_recoveries')) return {rows: recoveries.map(r => ({...r, loanId: stored.id}))};
+    return {rows: [], rowCount: 1};
+  }};
+  return {statements, pool: {connect: async () => db, query: db.query}};
+}
+const enter = (pool, otp = '123456') => service(pool).loanAction(admin, ID, {action: 'skipVerify', requestId: RID, otp});
+
+test('skip OTP entry: a wrong OTP counts a try; only the asking login, in time, with the newest OTP; the right one applies it', async () => {
+  const wrong = skipDb(skipRequest());
+  await assert.rejects(enter(wrong.pool, '111111'), /Wrong OTP \(4 attempts left\)/);
+  assert.ok(wrong.statements.some(s => /SET attempts=attempts\+1/.test(s.sql)));
+  assert.ok(wrong.statements.some(s => s.sql === 'COMMIT'), 'the wrong try is kept');
+  assert.equal(wrong.statements.some(s => /UPDATE hr_loans SET skips/.test(s.sql)), false);
+  await assert.rejects(enter(skipDb(skipRequest({requested_by: 'someone.else'})).pool), /Only the login that requested/);
+  await assert.rejects(enter(skipDb(skipRequest({expires_at: '2026-01-01T00:00:00Z'})).pool), /expired/);
+  await assert.rejects(enter(skipDb(skipRequest({status: 'REPLACED'})).pool), /newer OTP/);
+  await assert.rejects(enter(skipDb(skipRequest({attempts: 5})).pool), /Too many wrong attempts/);
+  await assert.rejects(enter(skipDb(null).pool), /Request the OTP first/);
+  // The loan changed after the OTP was asked: December was recovered, so it can no longer be skipped.
+  await assert.rejects(enter(skipDb(skipRequest(), loan({id: ID}), paid(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'])).pool), /already recovered/);
+  const ok = skipDb(skipRequest());
+  const done = await enter(ok.pool);
+  assert.deepEqual([done.months, done.endMonth], [['2026-12'], '2027-07']);
+  const update = ok.statements.find(s => /UPDATE hr_loans SET skips/.test(s.sql));
+  assert.deepEqual(JSON.parse(update.params[1]).map(s => [s.month, s.reason, s.approvedBy]), [['2026-12', 'Medical emergency', "Directors' OTP"]]);
+  assert.ok(ok.statements.some(s => /SET status='APPROVED',otp_hash=NULL/.test(s.sql)));
+  assert.ok(ok.statements.some(s => /hr_audit/.test(s.sql) && /SKIP_MONTHS/.test(s.sql)));
+});
+
+test('a skip not yet passed can be deducted again with a reason; a passed one stays', async () => {
+  const un = database({stored: loan({id: ID, skips: [{month: '2027-01', reason: 'Medical', by: 'a', at: 't'}]}), recoveries: fiveMonths()});
+  await assert.rejects(service(un.pool).loanAction(admin, ID, {action: 'undoSkip', month: '2027-01', reason: ''}), /deducted again/);
+  await service(un.pool).loanAction(admin, ID, {action: 'undoSkip', month: '2027-01', reason: 'Employee asked'});
+  const update = writes(un.statements).find(s => /UPDATE hr_loans SET skips/.test(s.sql));
+  assert.ok(JSON.parse(update.params[1])[0].removedAt);
+  assert.ok(writes(un.statements).some(s => /hr_audit/.test(s.sql) && s.params[1] === 'UNDO_SKIP'));
+  const past = database({stored: loan({id: ID, skips: [{month: '2026-10'}]}), recoveries: paid(['2026-07', '2026-08', '2026-09'])});
+  await assert.rejects(service(past.pool).loanAction(admin, ID, {action: 'undoSkip', month: '2026-10', reason: 'Employee asked'}), /has passed/);
+  await assert.rejects(service(un.pool).loanAction(admin, ID, {action: 'undoSkip', month: '2027-05', reason: 'Employee asked'}), /not skipped/);
 });
 
 test('Start saves the first deduction month and audit without recording a recovery', async () => {

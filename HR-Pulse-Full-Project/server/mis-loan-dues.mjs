@@ -1,6 +1,7 @@
 // Loan and advance deductions in Pulse-II's Salary Processing (owner, 1 Dec 2026: "add loan deduction to Pulse-II salary
 // processing"). Asked, the owner chose: Pulse-II fills its Salary advance / Loan advance boxes from HR Pulse (read only for
-// a person with a loan here), the full due every month (no skipping there), and HR Pulse counts it recovered when the
+// a person with a loan here), the full due every month (no skipping there; a month the Directors allowed to skip by OTP
+// in Loan and Advances is due 0 here, 6 Dec 2026), and HR Pulse counts it recovered when the
 // Director approves the salary (a held salary when it is released; reopening the approved sheet takes it back).
 // Pulse-II's own key (MIS_SYNC_KEY, header X-MIS-Sync-Key).
 //
@@ -20,7 +21,7 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 const text = (value, max = 200) => String(value ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, max);
 const isMonth = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value || '') && value >= '2000-01';
 const LOAN_COLUMNS = `l.id,l.employee_number AS number,l.employee_id AS "employeeId",l.name,l.loan_type AS type,l.purpose,l.amount::float8 AS amount,
-  l.start_month AS "startMonth",l.instalments,l.emi::float8 AS emi,l.first_part::float8 AS "firstPart",l.plan,l.foreclosure,l.cancelled_at AS "cancelledAt"`;
+  l.start_month AS "startMonth",l.instalments,l.emi::float8 AS emi,l.first_part::float8 AS "firstPart",l.plan,l.foreclosure,l.skips,l.cancelled_at AS "cancelledAt"`;
 const RECOVERY_COLUMNS = `id,loan_id AS "loanId",month,amount::float8 AS amount,source,ref,removed_at AS "removedAt"`;
 
 /** The dues of a month from loans and their recoveries; Pulse-II's own lines of that month are left out of the reckoning. */
