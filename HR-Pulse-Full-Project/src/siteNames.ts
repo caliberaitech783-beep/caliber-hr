@@ -1,6 +1,7 @@
 // Display aliases only: site IDs, codes and stored joining/salary values stay unchanged.
 const normalize=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
 const aliases:Record<string,string[]>={
+ 'Jayant OB':['Jayant OB East','NCL-JAYANT'],
  'Dhoptala OB 2nd':['Dhoptala','Dhoptala OB','Dhoptala OC','Dhoptala OB2','Dhoptala OB 2','Dhoptala OC (2nd)','WCL-DHOPTALA'],
  'Gauri Pauni OB 2nd':['Gauri Pauni OB','Gauri Pauni OC','Gauri Pauni OB2','Gauri Pauni OB 2','Gauri Pauni OC (2nd)','Gauri Pouni OB','Gouri Pauni OB','WCL-GAURI','WCL-GAURI-PAUNI'],
  'Lalpeth OB':['Hindustan Lalpeth OC','Hindustan Lalpeth OB','Lalpeth OC','WCL-LALPETH'],

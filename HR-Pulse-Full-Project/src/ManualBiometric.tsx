@@ -44,6 +44,8 @@ const TABS=[['import','Import .DAT'],['attendance','Attendance'],['files','Impor
 type Tab=typeof TABS[number][0];
 const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
 const show=(day:string)=>day?day.split('-').reverse().join('-'):'—';
+// A punch with its time (owner, 8 Dec 2026): '2026-12-01T08:15:00' → '01-12-2026 08:15'.
+const showPunch=(at:string)=>at?[show(at.slice(0,10)),at.slice(11,16)].filter(Boolean).join(' '):'—';
 const india=()=>new Date(Date.now()+330*60_000).toISOString().slice(0,10);
 const addDays=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86_400_000).toISOString().slice(0,10);
 const n=(value:number)=>value.toLocaleString('en-IN');
@@ -142,7 +144,7 @@ export default function ManualBiometric({grant,otherStaff=false}:{grant:string;o
  </section>;
 }
 
-const PERSON_COLUMNS=[['biometricId','Machine user ID'],['employeeCode','Employee ID'],['name','Name'],['designation','Designation'],['department','Department'],['found','Employee Master'],['punches','Punches'],['in','In'],['out','Out'],['first','First date'],['last','Last date']].map(([key,label])=>({key,label}));
+const PERSON_COLUMNS=[['biometricId','Machine user ID'],['employeeCode','Employee ID'],['name','Name'],['designation','Designation'],['department','Department'],['found','Employee Master'],['punches','Punches'],['in','In'],['out','Out'],['first','First punch'],['last','Last punch']].map(([key,label])=>({key,label}));
 /** Import .DAT: choose the machine and the file, check it, then import. */
 export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(from:string,to:string)=>void}){
  const today=india();
@@ -199,7 +201,7 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
    if(p.punchedAt<c.from)c.from=p.punchedAt;if(p.punchedAt>c.to)c.to=p.punchedAt;count.set(p.biometricId,c);}
   return file.ids.map(id=>{const p=byId.get(id),c=count.get(id)!;
    return {biometricId:id,employeeCode:p?.matches===1?p.employeeCode:'',name:p?.matches===1?p.name:'',designation:p?.matches===1?p.designation:'',department:p?.matches===1?p.department:'',
-    found:!p||p.matches===0?'Not found':p.matches>1?'On two lines':'Found',punches:String(c.punches),in:String(c.in),out:String(c.out),first:show(c.from.slice(0,10)),last:show(c.to.slice(0,10))};});
+    found:!p||p.matches===0?'Not found':p.matches>1?'On two lines':'Found',punches:String(c.punches),in:String(c.in),out:String(c.out),first:showPunch(c.from),last:showPunch(c.to)};});
  },[file,check]);
  const span=file?Math.round((Date.parse(file.to)-Date.parse(file.from))/86_400_000)+1:0;
  const viewFrom=file?(span>MAX_DAYS?addDays(file.to,-(MAX_DAYS-1)):file.from):'';
@@ -214,7 +216,7 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
     <label>.DAT file<input type="file" accept=".dat,.txt" aria-label=".DAT file" onChange={e=>void pick(e.target.files)}/></label>
     <button type="button" className="roster-save" disabled={!file||!machineNo||Boolean(busy)} onClick={()=>void runCheck()}>{busy==='check'?<RefreshCw className="spin"/>:<CheckCircle2/>}Check file</button>
    </div>
-   {machines&&machines.length>0&&<p className="dat-machines">Machines of {site}: {machines.map(m=><span key={m.key}><b>{m.machineNo}</b> {m.name||'—'} · {n(m.punches)} punches{m.lastPunch?` · last ${show(m.lastPunch.slice(0,10))}`:''}</span>)}</p>}
+   {machines&&machines.length>0&&<p className="dat-machines">Machines of {site}: {machines.map(m=><span key={m.key}><b>{m.machineNo}</b> {m.name||'—'} · {n(m.punches)} punches{m.lastPunch?` · last ${showPunch(m.lastPunch)}`:''}</span>)}</p>}
    {fileError&&<p className="error" role="alert">{fileError}</p>}
    {mismatch&&<p className="roster-warn" role="alert"><TriangleAlert/>The file name says machine no. {fileSays}, but machine no. {machineNo} is chosen. Check that this is the right machine's file.</p>}
   </div>

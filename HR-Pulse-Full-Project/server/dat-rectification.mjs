@@ -238,7 +238,7 @@ export function buildRectification({register, manual, edits, locked, master = ne
     if (line) used.add(line.empId);
     if (isDriverOrOperator(p.designation, p.department)) continue;
     people.push({key: p.biometricId, biometricId: p.biometricId, code: p.code, name: p.name, designation: p.designation, department: p.department, inExcel: Boolean(line),
-      days: p.days.map(d => dayRow(d.date, d, line, number, editOf.get(p.biometricId + '|' + d.date)))});
+      days: p.days.map(d => dayRow(d.date, d, line, number, editOf.get(p.biometricId + '|' + d.date))), ...(p.deputed ? {deputed: p.deputed} : {})});
   }
   // In the Excel with no punch in these dates: listed with biometric missing (device outage when no machine of the site has a punch).
   for (const line of lines.values()) {
@@ -735,7 +735,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         await holdSite(db, site);
         const locks = await readLocks(db, site, from, to), locked = new Set(locks.map(l => l.day));
         if (!locked.size) fail('No locked day in these dates: the Final Report already shows them as they stand.', 409);
-        const kept = new Map((await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,status,remark FROM hr_dat_final
+        const kept = new Map((await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,employee_code,status,remark FROM hr_dat_final
           WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows.map(r => [r.person_key + '|' + r.day, r]));
         const people = build(sources, await readManual(db, site, from, to), await readEdits(db, site, from, to), locks);
         const changes = [];
@@ -774,7 +774,46 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
           changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: target,
             remark: [row.remark, `${reason} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});
         }
-        for (const c of changes) await db.query('UPDATE hr_dat_final SET status=$4,remark=$5 WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, c.date, c.key, c.to, c.remark]);
+        // Working at another site (owner, 8 Dec 2026, step D): on a locked day of an entry the person's punches at the work
+        // site now count here. Home site: a locked A-like day (A, MP, DO, HM) or HD that his punches there make P / HD becomes
+        // that; a person with no locked line of the day gets one. Work site: his own locked line of such a day is taken out
+        // (his punches are counted at home). A P* (Directors' OTP), leave, OD or holiday line is never touched, and nobody
+        // else's line changes. With no entry nothing here runs.
+        const done = new Set(changes.map(c => c.key + '|' + c.date)), inserts = [], removals = [];
+        const rowOfNumber = new Map();
+        for (const r of kept.values()) { const n = employeeNumber(r.employee_code); if (n) rowOfNumber.set(n + '|' + r.day, r); }
+        for (const p of people) if (p.deputed) for (const d of p.days) {
+          const entry = p.deputed.find(e => e.from <= d.date && d.date <= e.to);
+          if (!entry || !locked.has(d.date) || !['P', 'HD'].includes(d.final)) continue;
+          const note = `Working at ${entry.site}: punches there counted`;
+          const row = kept.get(p.key + '|' + d.date) || rowOfNumber.get(employeeNumber(p.code) + '|' + d.date);
+          if (!row) {
+            inserts.push({p, d, remark: [d.remark, note].filter(Boolean).join(' · ').slice(0, 300)});
+            changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: '', to: d.final, insert: true});
+            continue;
+          }
+          if (done.has(row.person_key + '|' + d.date)) continue;
+          if (!(finalReportCode(row.status) === 'A' || (row.status === 'HD' && d.final === 'P'))) continue;
+          done.add(row.person_key + '|' + d.date);
+          changes.push({key: row.person_key, code: p.code, name: p.name, date: d.date, from: row.status, to: d.final,
+            remark: [row.remark, `${note} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});
+        }
+        for (const away of sources.register.deputedOut || []) {
+          const number = employeeNumber(away.code);
+          if (number) for (const r of kept.values()) {
+            if (employeeNumber(r.employee_code) !== number || r.day < away.from || r.day > away.to || !locked.has(r.day)) continue;
+            if (!['P', 'HD', 'MP', 'A', 'DO', 'HM'].includes(r.status)) continue;
+            removals.push(r);
+            changes.push({key: r.person_key, code: away.code, name: away.name, date: r.day, from: r.status, to: `moved to ${away.homeSite}`, remove: true});
+          }
+        }
+        for (const c of changes) if (!c.insert && !c.remove) await db.query('UPDATE hr_dat_final SET status=$4,remark=$5 WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, c.date, c.key, c.to, c.remark]);
+        for (const r of removals) await db.query('DELETE FROM hr_dat_final WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, r.day, r.person_key]);
+        if (inserts.length) await db.query(`INSERT INTO hr_dat_final(site_id,day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark)
+          SELECT $1,x.d::date,x.k,x.c,x.n,x.g,x.t,x.s,x.b,x.m,x.i,x.r
+          FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[],$11::int[],$12::text[]) AS x(d,k,c,n,g,t,s,b,m,i,r)`,
+          [site.id, inserts.map(r => r.d.date), inserts.map(r => r.p.key), inserts.map(r => r.p.code), inserts.map(r => r.p.name), inserts.map(r => r.p.designation), inserts.map(r => r.p.department),
+            inserts.map(r => r.d.final), inserts.map(r => r.d.bio), inserts.map(r => r.d.manual), inserts.map(r => r.d.minutes), inserts.map(r => r.remark)]);
         const employees = [...new Map(changes.map(c => [c.key, c])).values()].map(c => ({code: c.code, name: c.name,
           days: changes.filter(x => x.key === c.key).map(x => ({date: x.date, from: x.from, to: x.to}))}));
         if (changes.length) await audit(db, profile.actor, 'REFRESH_LOCKED_ATTENDANCE', {site: site.name, from, to, days: changes.length,

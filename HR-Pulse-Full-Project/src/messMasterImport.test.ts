@@ -28,7 +28,7 @@ it('the downloaded file reads back as one unchanged unit per site and plan',asyn
  const result=await readMessMasterExcel(await downloaded(),current());
  expect(result.problems).toEqual([]);
  expect(result.kept).toEqual([]);
- expect(result.units.filter(unit=>unit.kind==='site').map(unit=>unit.name)).toEqual(current().sites.map(site=>site.site==='Dhoptala OB'?'Dhoptala OB 2nd':site.site==='Gouri Pauni OB'?'Gauri Pauni OB 2nd':site.site.replace('Dhudhichua','Dudhichua')));
+ expect(result.units.filter(unit=>unit.kind==='site').map(unit=>unit.name)).toEqual(current().sites.map(site=>site.site==='Jayant OB East'?'Jayant OB':site.site==='Dhoptala OB'?'Dhoptala OB 2nd':site.site==='Gouri Pauni OB'?'Gauri Pauni OB 2nd':site.site.replace('Dhudhichua','Dudhichua')));
  expect(result.units.filter(unit=>unit.kind==='plan').map(unit=>unit.name)).toEqual(['Mess plan D113','Mess plan D150','Mess plan M500']);
  expect(new Set(result.units.map(unit=>unit.status))).toEqual(new Set(['Same']));
  expect(result.units.find(unit=>unit.name==='Sasti OB')?.rows).toBe('Rows 22–26');
@@ -94,7 +94,7 @@ it('a line that cannot be read holds back only its site or plan, with the row an
  const result=await readMessMasterExcel(data,current());
  // In the order the sites first appear in the file; Jayant's two lines are apart.
  expect(result.problems).toEqual([
-  {where:expect.stringMatching(/^Rows 7, \d+$/),name:'Jayant OB East',message:'A mess-plan site has no other rules: keep one "Mess plan" line, or only rule lines. The site is kept as it is.'},
+  {where:expect.stringMatching(/^Rows 7, \d+$/),name:'Jayant OB',message:'A mess-plan site has no other rules: keep one "Mess plan" line, or only rule lines. The site is kept as it is.'},
   {where:'Rows 13–15',name:'Majri OB',message:'Row 14: Category "Hostel" must be Camp (Non-local) or Non-Camp (Local). The site is kept as it is.'},
   {where:'Rows 22–26',name:'Sasti OB',message:'Row 22: the deduction "two hundred" is not a rupee amount. The site is kept as it is.'},
   {where:expect.stringMatching(/^Row \d+$/),name:'Bhatadi OB',message:'A new site needs its company. The site is kept as it is.'},
@@ -102,7 +102,7 @@ it('a line that cannot be read holds back only its site or plan, with the row an
  ]);
  // The rest can still be imported.
  expect(result.units.find(unit=>unit.name==='Gauri Pauni OB 2nd')?.changes).toEqual(['Gauri Pauni OB 2nd, rule 1: ₹205 per day → ₹210 per day']);
- expect(result.units.some(unit=>['Majri OB','Sasti OB','Bhatadi OB','Jayant OB East','Mess plan D150'].includes(unit.name))).toBe(false);
+ expect(result.units.some(unit=>['Majri OB','Sasti OB','Bhatadi OB','Jayant OB','Mess plan D150'].includes(unit.name))).toBe(false);
 });
 
 it('a file without the headings is refused as a whole',async()=>{

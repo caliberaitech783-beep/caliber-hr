@@ -145,7 +145,9 @@ function fakeDb() {
     if (/UPDATE hr_dat_final/.test(sql)) { s.final.push({day: p[1], key: p[2], status: p[3], remark: p[4]}); return {rows: []}; }
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10]}); return {rows: []}; }
-    if (/AS day,person_key,status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
+    if (/AS day,person_key,(employee_code,)?status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
+    if (/INSERT INTO hr_dat_final/.test(sql)) { p[1].forEach((d, i) => s.final.push({day: d, key: p[2][i], code: p[3][i], status: p[7][i], remark: p[11][i], inserted: true})); return {rows: []}; }
+    if (/DELETE FROM hr_dat_final WHERE .*person_key=/.test(sql)) { (s.removed ||= []).push([p[1], p[2]]); return {rows: [], rowCount: 1}; }
     if (/DELETE FROM hr_dat_final/.test(sql)) { const before = s.final.length; s.final = s.final.filter(f => !p[1].includes(f.day)); return {rows: [], rowCount: before - s.final.length}; }
     if (/attempts=attempts\+1/.test(sql)) { s.requests.find(r => r.id === p[0]).attempts++; return {rows: []}; }
     if (/SET status='CANCELLED'/.test(sql)) { const r = s.requests.find(q => q.id === p[0] && q.status === 'PENDING'); if (!r) return {rows: []}; Object.assign(r, {status: 'CANCELLED', otp_hash: null}); return {rows: [{action: r.action}]}; }
@@ -605,4 +607,35 @@ test('a second OTP request within a minute is refused, and nothing is sent', asy
   db.s.justAsked = true;
   await assert.rejects(api(hr, 'dat/rectification/otp', 'POST', body), e => e.status === 429 && /less than a minute ago/.test(e.message));
   assert.equal(sent.messages.length, 1);
+});
+
+test('working at another site (step D): Refresh makes a locked A of the entry dates P at home, adds a missing line, and takes the line out at the work site', async () => {
+  const entry = [{site: 'Jayant OB', machineId: '738', from: D[0], to: D[0]}];
+  const home = {...register, people: [
+    {biometricId: '1207', code: 'CMPL1207', name: 'Santosh', designation: 'CLERK', department: 'MINING', deputed: entry, days: [day(D[0], 'P', 2), day(D[1], 'P', 2)]},
+    {biometricId: '9', code: 'CMPL9', name: 'Ravi', designation: 'CLERK', department: 'MINING', deputed: entry, days: [day(D[0], 'P', 2), day(D[1], 'A')]}]};
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [{day: D[0], person_key: 'X:CMLL1207', employee_code: 'CMLL1207', status: 'A', remark: 'No punch'},
+    {day: D[1], person_key: 'X:CMLL1207', employee_code: 'CMLL1207', status: 'A', remark: 'No punch'}];
+  const api = rect(db, sent, {datRegister: async () => home});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.equal(out.updated, 2);
+  // Only the date of the entry changes; the line is found by the employee number, whatever its key.
+  assert.deepEqual(db.s.final.filter(f => !f.inserted).map(f => [f.key, f.day, f.status]), [['X:CMLL1207', D[0], 'P']]);
+  assert.equal(db.s.final[0].remark, 'No punch · Working at Jayant OB: punches there counted (was A)');
+  assert.deepEqual(db.s.final.filter(f => f.inserted).map(f => [f.key, f.code, f.day, f.status]), [['9', 'CMPL9', D[0], 'P']]);
+  assert.match(db.s.final.find(f => f.inserted).remark, /Working at Jayant OB: punches there counted/);
+
+  // Work site: the deputed person's own locked line of the entry date is taken out; another date, another person and a leave stay.
+  const work = fakeDb(), sentW = {messages: [], audit: []};
+  work.s.locks = [D[0], D[1]];
+  work.s.kept = [{day: D[0], person_key: '77', employee_code: 'CMPL77', status: 'P', remark: ''},
+    {day: D[1], person_key: '77', employee_code: 'CMPL77', status: 'P', remark: ''},
+    {day: D[0], person_key: '88', employee_code: 'CMPL88', status: 'A', remark: ''}];
+  const away = {...register, people: [], deputedOut: [{code: 'CMPL77', name: 'Mohan', homeSite: 'Sasti OC', machineId: '77', from: D[0], to: D[0], punches: 2}]};
+  const outW = await rect(work, sentW, {datRegister: async () => away})({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.deepEqual(work.s.removed, [[D[0], '77']]);
+  assert.deepEqual(outW.employees, [{code: 'CMPL77', name: 'Mohan', days: [{date: D[0], from: 'P', to: 'moved to Sasti OC'}]}]);
+  assert.deepEqual(work.s.final, []);
 });
