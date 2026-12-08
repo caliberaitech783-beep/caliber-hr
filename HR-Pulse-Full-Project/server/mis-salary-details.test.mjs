@@ -37,6 +37,18 @@ test('one line per employee number: the joining record first, an Employee Master
  assert.deepEqual([people[1].scheme,people[1].skill,people[1].accountNo,people[1].pan],['HPC','B','4444444444','ABCDE1234F']);
 });
 
+test('bank details kept only in the imported workbook columns are sent, as Bank Details shows them (8 Dec 2026)',()=>{
+ const register=[
+  {employee_id:'CMLL90001',sources:[{fields:[['NAME','MADE UP'],['BANK NAME','TEST BANK'],['IFSC CODE','TEST0000001'],['ACCOUNT NO','1234567890']]}]},
+  {employee_id:'CMLL90002',bank_name:'SBI',account_no:'11122233344',ifsc:'SBIN0000001',sources:[{fields:[['IFSC','BKID0001234'],['A/C NO','99999999']]}]},
+ ];
+ const {people}=salaryDetails(register,[]);
+ assert.deepEqual(people.map(p=>[p.number,p.bankName,p.accountNo,p.ifsc]),[
+  ['90001','TEST BANK','1234567890','TEST0000001'],
+  ['90002','SBI','11122233344','SBIN0000001'],
+ ],'the workbook columns fill a blank bank; the line\'s own fields win');
+});
+
 test('the route answers only Pulse-II\'s key, read only',async()=>{
  const queries=[];
  const pool={query:async sql=>{queries.push(sql);return {rows:sql.includes('hr_employee_master_register')?[{employee_id:'CMPL8812',bank_name:'SBI',account_no:'38200114567',ifsc:'SBIN0010455'}]:[]};}};
