@@ -124,7 +124,7 @@ export function approvalSigns(row: Trial): ApprovalSign[] {
       ||(key==='trainer'&&out&&row.result?{role:'trainer',action:'Trial result: '+row.result,by:out.trainer,at:out.at}:undefined);
     const cls=!entry?'wait':entry.action==='Rejected'||key==='trainer'&&row.result==='FAIL'?'no':'ok';
     const action=entry ? key==='trainer'?row.result:entry.action : row.stage===key?'Pending':'–';
-    return {key,label,cls,action:action||'',by:entry?.by||'',on:entry?.at?date(indiaDay(new Date(entry.at))):''};
+    return {key,label,cls,action:action||'',by:entry?.by||'',on:entry?.at?dateTime(entry.at):''};
   });
 }
 export function approvalNotes(row: Trial): [string,string][] {

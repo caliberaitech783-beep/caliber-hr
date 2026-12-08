@@ -1,3 +1,18 @@
+# An action shows its date and time, in India time (8 December 2026)
+
+Owner, 8 December 2026, on the JOINING APPROVED message ("PM Sir – 07-12-2026"): "there is no time written in it", then "yes fix it". Wherever HR Pulse says when somebody did something, it shows the time with the date.
+
+- **Vehicle trial messages and PDFs** (`server/telegram.mjs`): `approvedOn` gives `dd-mm-yyyy, HH:MM`. So "Approved by PM Sir / Office HR / Regional HR" in the stage messages, the "Approved by:" block of JOINING APPROVED and BULK JOINING APPROVED, and the "Approved by …" rows of the Trial joining form and Joining approval PDFs carry the time.
+- **India day**: `fmtDate` shows a saved moment on its India day (before, the server's day: an approval between 00:00 and 05:30 IST showed the day before beside the IST time). A typed date or date-time with no zone (Trial date & time) keeps its own day. `newBatchId` takes the India day too.
+- **Employee number already on a form** (`server/employee-number.mjs`): "(by USER on dd-mm-yyyy, HH:MM)", India time.
+- **Vehicle Trial Form › Approvals** (`approvalSigns` in `src/trial-workflow-preview/views.ts`): date and time on the screen, in Smart Print / PDF and in the Excel (column "Date and time").
+- **Previous trial record found** (`src/TrialAadhaarHistory.tsx`): "PASS recorded on 07 Dec 2026, 14:05". "Passed on <trial date>" stays a date.
+- **Mess Master Excel** (`src/messMasterExcel.ts`): "downloaded 01 Dec 2026, 11:30 am".
+- **Manual Biometric** (`src/ManualBiometric.tsx`): the file check columns are "First punch" / "Last punch" with the time, and "Machines of <site>" shows "last dd-mm-yyyy HH:MM".
+- **VTC / IME form** (`public/employee-vtc-form.html`): "As on dd-mm-yyyy HH:MM" on the summary print and the backup's time in the restore question. The C-OFF adjustment history of `public/attendance-module.html` shows the time.
+- Calendar dates stay dates: trial date, joining date, attendance, leave and period dates.
+- `server/telegram.test.mjs`, `server/employee-number.test.mjs`, `src/trial-workflow-preview/approvalStamp.test.ts`, `src/TrialAadhaarHistory.test.tsx` and `src/messMasterExcel.test.ts` check it.
+
 # Working at another site: punches go to the person's own site (8 December 2026)
 
 Owner, 8 December 2026: "if any user id from dudhichua east ob ... goes to work in jayant ob and he does punch there...i need that punches or trip card shifting to his location", then, after the step plan, "yes start a & b but dont change any thing else...it should not effect other thing", then "yes build c & d now dont change any thing else". Steps A and B (HR Pulse, biometric) went live on 8 Dec 2026; C (trip cards, Pulse-II) and D (locked days) are built.

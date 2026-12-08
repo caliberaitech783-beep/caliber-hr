@@ -12,7 +12,7 @@ it('writes every site-wise line and mess plan with the deduction for the paid da
  const workbook=await open(await messMasterExcel({sites:DEFAULT_MESS_SITES,plans:MESS_PLANS,today:new Date('2026-12-01T06:00:00Z')}));
  const master=workbook.getWorksheet('Mess Master')!;
  expect(master.getCell('B2').value).toBe(26);
- expect(String(master.getCell('A4').value)).toContain('downloaded 01 Dec 2026');
+ expect(String(master.getCell('A4').value)).toMatch(/downloaded 01 Dec 2026, 11:30 am\./i);
  expect(master.getRow(6).values).toEqual([undefined,'Site','Company','Category','Duty / rate type','Designation','Applies to salary type','Deduction (₹)','Per','Food','Remark','Deduction for the paid days (₹)']);
  const rows=Array.from({length:20},(_,i)=>master.getRow(7+i));
  expect(master.getCell('A27').value).toBeNull();

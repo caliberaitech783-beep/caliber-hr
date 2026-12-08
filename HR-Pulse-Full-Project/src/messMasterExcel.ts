@@ -30,7 +30,7 @@ export async function messMasterExcel({sites,plans,updatedBy='',updatedAt='',tod
  const workbook=new ExcelJS.Workbook();
  workbook.creator='HR Pulse';
  workbook.calcProperties={fullCalcOnLoad:true};
- const asOf=today.toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'});
+ const asOf=today.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
  const changed=updatedAt?` Last changed by ${updatedBy||'HR'} on ${new Date(updatedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}.`:'';
 
  const master=workbook.addWorksheet('Mess Master',{views:[{state:'frozen',ySplit:6}]});

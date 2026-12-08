@@ -1740,7 +1740,7 @@ function coffEdit(id){if(!R().edit){toast('Only HR Head, Head Office HR and Corp
    <div class="fld"><label>Days</label><input id="caDays" type="number" min="1" max="10" step="1" value="1"></div>
    <div class="fld"><label>Reason</label><select class="sel" id="caWhy"><option>Worked on weekly off / holiday — not captured</option><option>Correction of wrong entry</option><option>Expired (60 days)</option><option>Approved by management</option></select></div>
    <div class="fld"><label>Remarks</label><input id="caRem" placeholder="Optional"></div>
-   ${hist.length?`<div class="sec">History</div><div class="note">${hist.map(h=>`${h.days>0?'+':''}${h.days} · ${h.why}${h.rem?' ('+esc(h.rem)+')':''} — ${h.by}, ${h.ts.toLocaleDateString('en-IN')}`).join('<br>')}</div>`:''}
+   ${hist.length?`<div class="sec">History</div><div class="note">${hist.map(h=>`${h.days>0?'+':''}${h.days} · ${h.why}${h.rem?' ('+esc(h.rem)+')':''} — ${h.by}, ${h.ts.toLocaleString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}`).join('<br>')}</div>`:''}
    <div class="toolbar" style="justify-content:flex-end;margin-top:14px"><button class="btn" onclick="closeOtp()">Cancel</button><button class="btn pri" onclick="coffSave('${id}')">Save</button></div>`;
   $('otpModal').classList.add('open')}
 function coffSave(id){const n=Math.max(1,Math.min(10,parseInt($('caDays').value)||0))*(+$('caType').value);const e=EMP[id];const bal=leaveBal(e).coff.bal;

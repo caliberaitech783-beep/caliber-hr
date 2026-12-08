@@ -115,7 +115,8 @@ export const ownUnsentDraft=(forms,name)=>{
  const form=forms.length===1?forms[0]:null;
  return form&&text(form.status).toUpperCase()==='DRAFT'&&!text(form.trial_joining_id)&&samePerson(form.name,name)?form:null;
 };
-const day=value=>{const d=value?new Date(value):null;return d&&!Number.isNaN(d.getTime())?d.toISOString().slice(0,10).split('-').reverse().join('-'):'';};
+// When the form was made: India date and time (owner, 8 Dec 2026: an action shows its time, not the date alone).
+const day=value=>{const d=value?new Date(value):null;return d&&!Number.isNaN(d.getTime())?d.toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}).split('-').reverse().join('-')+', '+d.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}):'';};
 const statusWord={DRAFT:'saved draft',PENDING:'form awaiting approval',ACTIVE:'joined employee',APPROVED:'approved form',REJECTED:'rejected form',CANCELLED:'cancelled form'};
 export function codeTakenMessage(code,form){
  const status=text(form?.status).toUpperCase(),who=text(form?.name)||'another person';
