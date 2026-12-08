@@ -321,6 +321,10 @@ Owner, 1 December 2026: "create a new master name Paid Training form for drivers
 - **In payroll** (owner, 1 Dec 2026: "add the paid training amount to payroll"; asked which payroll, the owner chose HR Pulse's Payroll only, not Pulse-II's Salary Processing): Payroll Management › Payroll Processing reads the active forms of the employee number (CMPL = CMLL = leading zeros) that touch the month and adds **Paid training** as an earning: each form's days inside the month × its rate, so a training running into the next month is split by days. Monthly payroll processing lists the forms; the payslip and its PDF show the line with its days. Only in a month that has some (`earnings.paidTraining`), so other slips are unchanged. It is in gross, so it counts toward net, ESIC, employer cost and year to date. Finalize stores it in the slip (`slip.paidTraining`, signed with the earnings): a finalized month never reads the master again, and cancelling a form after that changes nothing. Only joined employees reach this payroll; drivers paid in Pulse-II do not get it there. `trainingForMonth` / `readPaidTraining` in `server/payroll.mjs`; `server/payroll.test.mjs` and `src/PayrollProcessing.test.tsx` check it.
 - `server/paid-training.mjs` (`/api/paid-trainings`, table `hr_paid_trainings` in `attendance-schema.sql`, never in the purge), `src/PaidTrainingMaster.tsx`; `server/paid-training.test.mjs` (in the API deploy list) and `src/PaidTrainingMaster.test.tsx` check it.
 
+# Site display names
+
+- Owner, 8 Dec 2026: show the stored/canonical `Jayant OB East` site as **Jayant OB** everywhere through `siteDisplayName`; keep the stored value and `NCL-JAYANT` code unchanged so existing employee, trial, approval, salary and mess records continue to match. `Jayant OB West` remains a separate name.
+
 # Mess Master, under Other Masters
 
 Owner, 1 December 2026: "create a MESS Master in masters" (with the "3. Site-wise mess deduction master" table of Salary Scheme Master).
