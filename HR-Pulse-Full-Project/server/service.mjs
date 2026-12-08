@@ -53,7 +53,7 @@ import {attachProgress,stepLabel} from './request-progress.mjs';
 import {gatePassWorkflow} from './gate-pass.mjs';
 import {nextRequestCode} from './request-number.mjs';
 import { randomUUID,randomInt,createHash } from 'node:crypto';
-import { complianceKinds, modules, grantedMenus, canRead, canWrite, validate } from './modules.mjs';
+import { complianceKinds, modules, grantedMenus, canRead, canWrite, validate, selfOnly } from './modules.mjs';
 import {assignedSites,siteIds,scopeSql} from './scope.mjs';
 import {createTelegramNotifier} from './telegram-notifications.mjs';
 import {initiatedSteps} from './site-staff-routing.mjs';
@@ -88,6 +88,13 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     try { await db.query('BEGIN'); const result=await fn(db,effect=>afterCommit.push(effect)); await db.query('COMMIT');for(const effect of afterCommit)try{await effect();}catch(error){console.error('Post-commit notification failed',error instanceof Error?error.message:error);}return result; }
     catch(error) { await db.query('ROLLBACK'); throw error; }
     finally { db.release(); }
+  }
+  /* Security audit, 8 Dec 2026, finding 8: an employee login (selfOnly) changes and submits only the requests it raised
+     itself. Before this, only the site was checked, so a colleague's draft or rejected request could be changed and sent. */
+  const lettersSent=new Map();
+  const selfRequestKinds=['leaveRequests','outDutyRequests','gatePasses'];
+  function ownRequest(profile,kind,record){
+    if(selfOnly(profile)&&selfRequestKinds.includes(kind)&&record.created_by!==profile.actor)throw problem('You can change only the requests you raised yourself',403);
   }
   function authorize(profile,kind,write=false) {
     if (!modules[kind]) throw problem('Module not found',404);
@@ -174,6 +181,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if(['leaveRequests','leaveEncashments','outDutyRequests','gatePasses'].includes(kind)&&['APPROVED','CANCELLED','INACTIVE'].includes(existing.status))throw problem('Finalized requests cannot be edited',409);
       if(kind==='leaveAllocations'&&existing.data.__importDraft!=='true'&&['employeeId','leaveTypeId','periodId'].some(key=>existing.data[key]!==input[key]))throw problem('Allocation employee, type and period cannot be changed. Create another allocation instead.',409);
       if(existing.status==='PENDING')throw problem('A record awaiting approval cannot be edited',409);
+      ownRequest(profile,kind,existing);
+      if(selfOnly(profile)&&selfRequestKinds.includes(kind)&&input.employeeId&&input.employeeId!==existing.data.employeeId)throw problem('You can raise a request only for yourself',403);
       if(!(existing.data.__importDraft==='true'&&existing.created_by===profile.actor))await locationAccess(db,profile,kind,existing.data,id);
     }
     if(existing?.data.__importDraft==='true')input=await resolveImportReferences(db,kind,input);
@@ -250,6 +259,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         const record=(await db.query('SELECT * FROM hr_records WHERE id=$1 AND kind=$2 FOR UPDATE',[id,kind])).rows[0];
         if(!record)throw problem('Record not found',404);
         if(record.data.__importDraft==='true')throw problem('Resolve the imported draft and save it before submitting',409);
+        ownRequest(profile,kind,record);
         if(record.version!==Number(version)||!['DRAFT','REJECTED'].includes(record.status))throw problem('Reload the record; only drafts or rejected records can be submitted',409);
         await locationAccess(db,profile,kind,record.data,id);
         await references(db,kind,record.data,id);
@@ -744,7 +754,21 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     /* Next employee code for a company. The same Aadhaar always gets the same code, and two HR users scanning at the same
        time never get the same code. For CMLL / CMPL the number is the first one nobody holds above the old numbering
        (employee-number.mjs): the Employee Master register counts too, so a new joiner never gets a working employee's number. */
+    /* Security audit, 8 Dec 2026, finding 7: /api/letters/email sends a PDF from the company mail. Only a login that issues
+       letters (Employee Master or Employee Onboarding, never an employee login) may send, at most 30 an hour, each on record. */
+    letterSender(profile){
+      const granted=grantedMenus(profile);
+      if(selfOnly(profile)||!(granted.has('Employee Master')||granted.has('Employee Onboarding')))throw problem('Only HR logins with Employee Master or Employee Onboarding can e-mail letters',403);
+      const now=Date.now(),sent=(lettersSent.get(profile.actor)||[]).filter(at=>now-at<3600000);
+      if(sent.length>=30)throw problem('30 letters were e-mailed from this login in the last hour. Try again later.',429);
+      lettersSent.set(profile.actor,[...sent,now]);
+    },
+    async letterSent(profile,detail){
+      await pool.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'EMAIL_LETTER','employees',NULL,$2)",[profile.actor,detail]);
+    },
     async nextEmployeeCode(profile,input){
+      /* Security audit, 8 Dec 2026, finding 14: only a login that may write employee forms reserves a number or asks which number an Aadhaar holds. */
+      authorize(profile,'employees',true);
       const aadhaar=String(input?.aadhaar||'').replace(/\D/g,'').slice(-12);
       const companyKey=String(input?.company||'').trim().toLowerCase();
       const companies=(await pool.query("SELECT code,name FROM hr_records WHERE kind='companies' AND status='ACTIVE'")).rows;
