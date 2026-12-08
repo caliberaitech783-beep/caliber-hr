@@ -29,7 +29,7 @@ it('writes every site-wise line and mess plan with the deduction for the paid da
  expect(sasti.slice(3).map(row=>formula(row.getCell(11).value).result)).toEqual([2600,1820]);
  const office=rows.find(row=>row.getCell(1).value==='Nagpur Corporate Office')!;
  expect([office.getCell(10).value,office.getCell(11).value]).toEqual(['No deduction',0]);
- const jayant=rows.find(row=>row.getCell(1).value==='Jayant OB East')!;
+ const jayant=rows.find(row=>row.getCell(1).value==='Jayant OB')!;
  expect(String(jayant.getCell(10).value)).toContain('₹113 per day, ₹150 per day, ₹500 per month (fixed)');
 
  const plans=workbook.getWorksheet('Mess Plans')!;

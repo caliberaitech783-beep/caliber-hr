@@ -8,6 +8,7 @@ import * as trialResultFiles from './trialResultFiles';
 import * as telegramSend from './telegramSend';
 import {reviewTrial} from './reviewQueue';
 import type {Trial} from './records';
+import {siteDisplayName} from '../siteNames';
 
 vi.mock('./optimizeDrivingVideo',()=>({optimizeDrivingVideo:vi.fn(async(file:File)=>({file,format:{label:'WebM/AV1'}}))}));
 vi.mock('./telegramSend',async()=>({...await vi.importActual<typeof import('./telegramSend')>('./telegramSend'),fetchReviewQueue:vi.fn(async()=>[])}));
@@ -414,7 +415,7 @@ describe('Trial workflow preview',()=>{
     expect(el('.aadhaar-history-result')).toHaveClass(match.className);
     expect(popup).toHaveTextContent(match.result);
     expect(popup).toHaveTextContent(match.equipment);
-    expect(popup).toHaveTextContent(match.site);
+    expect(popup).toHaveTextContent(siteDisplayName(match.site));
     expect(popup).not.toHaveTextContent(uid);
     if(match.failureReason)expect(popup).toHaveTextContent(match.failureReason);
     else expect(popup).not.toHaveTextContent('Reason');
