@@ -71,6 +71,9 @@ test('a release OTP goes on the CALIBER HR bot to the named Directors with butto
  assert.match(queued[0].text,/Mohit Chadda asks to release the salary of Anita Wankhede \(CMPL2602\)[^]*To pay ₹27,540[^]*Hold remark: Attendance query \(held by Vinod Pinjarkar, RHR\)[^]*OTP: 493817/);
  await hold.salaryHoldApi(mohit,'otp-verify','POST',P,{id:'0f0e',otp:'49 38-17x'});
  assert.deepEqual(mis.calls.at(-1).body,{id:'0f0e',otp:'493817'});
+ // Cancel this request: only the id goes to Pulse-II, which stops the OTP.
+ await hold.salaryHoldApi(mohit,'otp-cancel','POST',P,{id:'0f0e',otp:'493817',site:'x'});
+ assert.deepEqual([mis.calls.at(-1).path,mis.calls.at(-1).body],['otp/cancel',{id:'0f0e'}]);
 });
 
 test('a tap on ✅ Release: Directors only; Pulse-II decides; the buttons are spent unless Pulse-II was not reached',async()=>{
@@ -130,7 +133,7 @@ test('the texts and who is told, step by step',()=>{
 test('wired: the route, the webhook tap, the service, the timer and the table outside the purge',()=>{
  const app=readFileSync(new URL('./app.mjs',import.meta.url),'utf8'),telegram=readFileSync(new URL('./telegram.mjs',import.meta.url),'utf8');
  const service=readFileSync(new URL('./service.mjs',import.meta.url),'utf8'),index=readFileSync(new URL('./index.mjs',import.meta.url),'utf8'),schema=readFileSync(new URL('./attendance-schema.sql',import.meta.url),'utf8');
- assert.match(app,/\\\/api\\\/salary-hold\\\/\(sheets\|review\|hold\|unhold\|pass\|approve\|otp\|otp-verify\)\$/);
+ assert.match(app,/\\\/api\\\/salary-hold\\\/\(sheets\|review\|hold\|unhold\|pass\|approve\|otp\|otp-verify\|otp-cancel\)\$/);
  assert.match(app,/!salaryHoldRoute&&/);
  assert.match(telegram,/action\.startsWith\('sh:'\)/);
  assert.match(service,/createTelegram\(pool,\{salaryHoldTap:salaryHold\.salaryHoldTap\}\)/);

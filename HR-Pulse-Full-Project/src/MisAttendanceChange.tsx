@@ -19,7 +19,8 @@ import {CHANGE_REASONS, CHANGE_REMARK_MAX} from './attendanceChangeReasons';
 
 export type ChangeMark = 'present' | 'absent' | 'card' | 'times' | 'card-times';
 export type ChangeTarget = {site: string; date: string; shift: string; employeeId: string; employeeName?: string; mark: ChangeMark; start?: string; end?: string};
-type Asked = {id: string; sentTo?: string[]; expiresAt?: string; employeeId: string; employeeName?: string; site: string; date: string; shift: string; mark: ChangeMark; start?: string; end?: string};
+type Money = {side: 'loss' | 'profit'; scheme: string; rate: number};
+type Asked = {id: string; sentTo?: string[]; expiresAt?: string; money?: Money; employeeId: string; employeeName?: string; site: string; date: string; shift: string; mark: ChangeMark; start?: string; end?: string};
 export const CHANGE_SHIFTS = ['S1', 'S2', 'S3', 'D', 'N'];
 export const CHANGE_REASON_MIN = 10;
 const WORD: Record<ChangeMark, string> = {present: 'present', absent: 'absent', card: 'as the trip card says', times: 'duty times', 'card-times': 'Shift Master times'};
@@ -31,6 +32,12 @@ const EFFECT: Record<ChangeMark, string> = {
   'card-times': 'The corrected duty times will be taken back in MIS; the duty is again on the Shift Master times.'
 };
 const show = (date: string) => date.split('-').reverse().join('-');
+const clock = (value?: string) => value ? new Date(value).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}) : '';
+// The scheme and the tentative profit or loss of the day, as Pulse-II worked it out from the salary master (owner, 7 Dec 2026:
+// "the person who is taking the decision should know"). One day at the person's own rate; PF, OT and ex-gratia are not counted.
+export const moneyText = (money?: Money) => !money ? '' : `${money.scheme}${money.rate > 0
+  ? ` · Tentative ${money.side} to the company if passed: ₹${Math.round(money.rate).toLocaleString('en-IN')} for 1 day (PF, OT and ex-gratia not counted)`
+  : ' · no salary line in MIS, so no amount'}`;
 // Who gives the OTP. Pulse-II sends an Absent to Present change to Mohit Chadda for 60 minutes and everything else to the
 // RHR for 10. Mark present is always Absent to Present; a take-back is one when its OTP lasts longer than the RHR's.
 export const OWNER_OTP = {name: 'Mohit Chadda', minutes: 60};
@@ -53,6 +60,7 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState<Record<string, unknown>>();
+  const [note, setNote] = useState('');
   const mark: ChangeMark = target?.mark || 'present';
 
   async function ask(event: React.FormEvent<HTMLFormElement>) {
@@ -90,10 +98,18 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
+  // Cancel this request: Pulse-II stops the OTP at once, then the box closes. If Pulse-II cannot be reached the box stays and says why.
+  async function cancelAsked() {
+    if (busy || !asked) return;
+    setBusy(true); setError('');
+    try { await api<Asked>(grant, 'attendance/mis/change/cancel', 'POST', {id: asked.id}); onCancel(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
   async function again() {
     if (busy || !sent) return;
     setBusy(true); setError('');
-    try { setAsked(await api<Asked>(grant, 'attendance/mis/change', 'POST', sent)); }
+    try { setAsked(await api<Asked>(grant, 'attendance/mis/change', 'POST', sent)); setNote('A new OTP was sent. The earlier OTP no longer works; enter the new one.'); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -102,12 +118,14 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
   if (asked) return <form className="trip-attendance-editor" onSubmit={confirm} aria-label={`Enter the OTP from ${from.name}`}>
     <p className="trip-attendance-change-note" role="status">
       OTP sent to {owner ? `${from.name} only` : from.name}{asked.sentTo?.length ? ` (${asked.sentTo.join(', ')})` : ''} on Telegram for {asked.employeeName || asked.employeeId} · {asked.site} · {show(asked.date)} · {asked.shift}: {asking(asked)}.
-      It is valid for {from.minutes} minutes. Nothing changes until the OTP is entered.
+      It is valid for {from.minutes} minutes{asked.expiresAt ? `, till ${clock(asked.expiresAt)} IST` : ''}. Nothing changes until the OTP is entered.
     </p>
+    {asked.money && <p className="trip-attendance-change-note" role="note"><b>{moneyText(asked.money)}</b></p>}
+    {note && <p className="trip-attendance-change-note" role="status">{note}</p>}
     <label>OTP from {from.name}<input name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required autoFocus/></label>
     <button type="submit" disabled={busy}>{busy ? 'Checking…' : 'Confirm with OTP'}</button>
     <button type="button" disabled={busy} onClick={again}>Send OTP again</button>
-    <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+    <button type="button" disabled={busy} onClick={() => void cancelAsked()}>Cancel this request</button>
     {error && <p role="alert">{error}</p>}
   </form>;
 

@@ -37,6 +37,13 @@ export default function DatIdLink({grant,site,biometricId,onClose,onLinked}:{gra
    setPending({id:out.id,registerId:chosen,code:out.code,name:out.name,directors:out.sentTo,requestedBy:'you',expires:out.expires});setOtp('');}
   catch(e){setProblem((e as Error).message);}finally{setBusy('');}
  }
+ // Cancel this request: the OTP stops working at once and the box leaves (owner, 7 Dec 2026).
+ async function cancel(){
+  if(!pending)return;
+  setBusy('cancel');setProblem('');
+  try{await api(grant,'attendance/dat/rectification/cancel','POST',{site,id:pending.id});setPending(null);setOtp('');}
+  catch(e){setProblem((e as Error).message);}finally{setBusy('');}
+ }
  async function verify(){
   setProblem('');
   if(!pending)return;
@@ -68,6 +75,7 @@ export default function DatIdLink({grant,site,biometricId,onClose,onLinked}:{gra
      <p><KeyRound/>Link OTP sent on CMLLHRBOT to {pending.directors.join(', ')} for <b>{biometricId} → {pending.code} {pending.name}</b>, valid till {time(pending.expires)}.</p>
      <input aria-label="Directors' link OTP" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/>
      <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void verify()}>{busy==='verify'?'Checking…':'Verify and link'}</button>
+   <button type="button" disabled={Boolean(busy)} onClick={()=>void cancel()}>{busy==='cancel'?'Cancelling…':'Cancel this request'}</button>
     </div>}
    </>}
   </>}

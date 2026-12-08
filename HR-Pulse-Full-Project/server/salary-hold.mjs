@@ -108,6 +108,8 @@ export function createSalaryHold(pool,{request=fetch,key=()=>process.env.MIS_SYN
    // The OTP itself never goes to the browser.
    return {request:answer.request,sentTo:directors};
   }
+  // Cancel a waiting release OTP: Pulse-II stops it at once; the salary stays on hold (owner, 7 Dec 2026).
+  if(route==='otp-cancel')return mis('POST','otp/cancel',{user,body:{id:String(input?.id||'')}});
   if(route==='otp-verify')return mis('POST','otp/verify',{user,body:{id:String(input?.id||''),otp:String(input?.otp||'').replace(/\D/g,'').slice(0,6)}});
   throw fail('Not found',404);
  }

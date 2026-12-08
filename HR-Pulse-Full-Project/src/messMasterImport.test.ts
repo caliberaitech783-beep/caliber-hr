@@ -15,11 +15,11 @@ async function downloaded(change:(master:Worksheet,plans:Worksheet)=>void=()=>{}
 }
 const rowOf=(sheet:Worksheet,site:string,n=1)=>{let seen=0;for(let r=7;r<=sheet.rowCount;r++)if(sheet.getCell(`A${r}`).value===site&&++seen===n)return r;throw new Error('no row '+site);};
 const edited=()=>downloaded((master,plans)=>{
- master.getCell(`F${rowOf(master,'Majri OB')}`).value=215;
- master.getCell(`F${rowOf(master,'Sasti OB',5)}`).value='₹75';
- const dho=rowOf(master,'Dhoptala OB 2nd',2);master.getCell(`F${dho}`).value=50;master.getCell(`G${dho}`).value='day';master.getCell(`H${dho}`).value='Allowed';
- master.getCell(`I${rowOf(master,'Gauri Pauni OB 2nd')}`).value='HPC camp food';
- master.getRow(master.rowCount+1).values=['Bhatadi OB','CMLL','Camp (Non-local)','HPC Rate (8 hrs duty)','HPC',190,'day','Allowed','New site'];
+ master.getCell(`G${rowOf(master,'Majri OB')}`).value=215;
+ master.getCell(`G${rowOf(master,'Sasti OB',5)}`).value='₹75';
+ const dho=rowOf(master,'Dhoptala OB 2nd',2);master.getCell(`G${dho}`).value=50;master.getCell(`H${dho}`).value='day';master.getCell(`I${dho}`).value='Allowed';
+ master.getCell(`J${rowOf(master,'Gauri Pauni OB 2nd')}`).value='HPC camp food';
+ master.getRow(master.rowCount+1).values=['Bhatadi OB','CMLL','Camp (Non-local)','HPC Rate (8 hrs duty)','All designations','HPC',190,'day','Allowed','New site'];
  plans.getCell('C6').value=160;
  plans.getRow(9).values=['D120','₹120 per day',120,'day','Rate × paid days'];
 });
@@ -28,7 +28,7 @@ it('the downloaded file reads back as one unchanged unit per site and plan',asyn
  const result=await readMessMasterExcel(await downloaded(),current());
  expect(result.problems).toEqual([]);
  expect(result.kept).toEqual([]);
- expect(result.units.filter(unit=>unit.kind==='site').map(unit=>unit.name)).toEqual(current().sites.map(site=>site.site==='Dhoptala OB'?'Dhoptala OB 2nd':site.site==='Gouri Pauni OB'?'Gauri Pauni OB 2nd':site.site.replace('Dhudhichua','Dudhichua')));
+ expect(result.units.filter(unit=>unit.kind==='site').map(unit=>unit.name)).toEqual(current().sites.map(site=>site.site==='Jayant OB East'?'Jayant OB':site.site==='Dhoptala OB'?'Dhoptala OB 2nd':site.site==='Gouri Pauni OB'?'Gauri Pauni OB 2nd':site.site.replace('Dhudhichua','Dudhichua')));
  expect(result.units.filter(unit=>unit.kind==='plan').map(unit=>unit.name)).toEqual(['Mess plan D113','Mess plan D150','Mess plan M500']);
  expect(new Set(result.units.map(unit=>unit.status))).toEqual(new Set(['Same']));
  expect(result.units.find(unit=>unit.name==='Sasti OB')?.rows).toBe('Rows 22–26');
@@ -85,16 +85,16 @@ it('a site the file leaves out is kept; a removed line of a named site is its ch
 it('a line that cannot be read holds back only its site or plan, with the row and reason',async()=>{
  const data=await downloaded((master,plans)=>{
   master.getCell(`C${rowOf(master,'Majri OB',2)}`).value='Hostel';
-  master.getCell(`F${rowOf(master,'Sasti OB')}`).value='two hundred';
-  master.getRow(master.rowCount+1).values=['Jayant OB East','CMLL','Camp (Non-local)','HPC Rate (8 hrs duty)','HPC',100,'day','Allowed','x'];
-  master.getRow(master.rowCount+1).values=['Bhatadi OB','','Camp (Non-local)','HPC Rate (8 hrs duty)','HPC',100,'day','Allowed','x'];
-  master.getCell(`F${rowOf(master,'Gauri Pauni OB 2nd')}`).value=210;
+  master.getCell(`G${rowOf(master,'Sasti OB')}`).value='two hundred';
+  master.getRow(master.rowCount+1).values=['Jayant OB East','CMLL','Camp (Non-local)','HPC Rate (8 hrs duty)','All designations','HPC',100,'day','Allowed','x'];
+  master.getRow(master.rowCount+1).values=['Bhatadi OB','','Camp (Non-local)','HPC Rate (8 hrs duty)','All designations','HPC',100,'day','Allowed','x'];
+  master.getCell(`G${rowOf(master,'Gauri Pauni OB 2nd')}`).value=210;
   plans.getCell('C6').value='';
  });
  const result=await readMessMasterExcel(data,current());
  // In the order the sites first appear in the file; Jayant's two lines are apart.
  expect(result.problems).toEqual([
-  {where:expect.stringMatching(/^Rows 7, \d+$/),name:'Jayant OB East',message:'A mess-plan site has no other rules: keep one "Mess plan" line, or only rule lines. The site is kept as it is.'},
+  {where:expect.stringMatching(/^Rows 7, \d+$/),name:'Jayant OB',message:'A mess-plan site has no other rules: keep one "Mess plan" line, or only rule lines. The site is kept as it is.'},
   {where:'Rows 13–15',name:'Majri OB',message:'Row 14: Category "Hostel" must be Camp (Non-local) or Non-Camp (Local). The site is kept as it is.'},
   {where:'Rows 22–26',name:'Sasti OB',message:'Row 22: the deduction "two hundred" is not a rupee amount. The site is kept as it is.'},
   {where:expect.stringMatching(/^Row \d+$/),name:'Bhatadi OB',message:'A new site needs its company. The site is kept as it is.'},
@@ -102,7 +102,7 @@ it('a line that cannot be read holds back only its site or plan, with the row an
  ]);
  // The rest can still be imported.
  expect(result.units.find(unit=>unit.name==='Gauri Pauni OB 2nd')?.changes).toEqual(['Gauri Pauni OB 2nd, rule 1: ₹205 per day → ₹210 per day']);
- expect(result.units.some(unit=>['Majri OB','Sasti OB','Bhatadi OB','Jayant OB East','Mess plan D150'].includes(unit.name))).toBe(false);
+ expect(result.units.some(unit=>['Majri OB','Sasti OB','Bhatadi OB','Jayant OB','Mess plan D150'].includes(unit.name))).toBe(false);
 });
 
 it('a file without the headings is refused as a whole',async()=>{

@@ -26,6 +26,16 @@ const fail = (message, status = 400) => Object.assign(new Error(message), {statu
 const text = (value, max) => String(value ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
 export const MAX_SITES = 60, MAX_RULES = 20, MAX_PLANS = 20, MAX_RATE = 10000;
 const CATEGORIES = ['Camp', 'NonCamp'], DUTIES = ['HPC', 'Fixed'], FOOD = ['Allowed', 'Not Allowed'];
+const designation = value => text(value, 200).split(',').map(part => text(part, 80)).filter(Boolean).filter((part, i, all) => all.findIndex(other => other.toLowerCase() === part.toLowerCase()) === i).join(', ');
+const addOwnerDesignationRule = master => {
+  if (!master?.sites) return master;
+  return {...master, sites: master.sites.map(site => {
+    const name = text(site.site, 100).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const rules = (site.rules || []).map(rule => !rule.designation && /(dudhichua|dhudhichua)/.test(name) && name.includes('east') && rule.category === 'NonCamp' && rule.duty === 'Fixed' && Number(rule.rate) === 113 && rule.per === 'day'
+      ? {...rule, designation: 'Drill Helper, Drill Operator'} : rule);
+    return {...site, rules};
+  })};
+};
 
 /** The label the forms show for a plan ('₹113 per day', '₹500 per month (fixed)', 'No mess – food not taken'). */
 export const planLabel = plan => plan.t === 'none' ? 'No mess – food not taken' : `₹${plan.r} per ${plan.t}${plan.t === 'month' ? ' (fixed)' : ''}`;
@@ -58,7 +68,7 @@ export function cleanMessMaster(input) {
       const at = `${where}, rule ${j + 1}`, value = rate(r?.rate, at);
       return {category: oneOf(r?.category, CATEGORIES, at, 'Camp / Non-Camp category'), duty: oneOf(r?.duty, DUTIES, at, 'duty / rate type'),
         rate: value, per: value === null ? 'day' : oneOf(r?.per, ['day', 'month'], at, 'per day / per month'),
-        food: oneOf(r?.food, FOOD, at, 'food'), remark: text(r?.remark, 200)};
+        designation: designation(r?.designation), food: oneOf(r?.food, FOOD, at, 'food'), remark: text(r?.remark, 200)};
     });
     return {site, company, plans, rules};
   });
@@ -77,7 +87,7 @@ export function cleanMessMaster(input) {
   });
   if (!ids.has('NO')) throw fail('Keep the plan "No mess – food not taken" (NO).');
   if (sites.some(s => s.plans) && plans.length < 2) throw fail('A mess-plan site needs at least one plan with a rate.');
-  return {sites, plans};
+  return addOwnerDesignationRule({sites, plans});
 }
 
 /** Special approval rates of a site: Fixed-rate rules with a rate, in order (salaryCalc specialRates). */
@@ -103,14 +113,14 @@ export const canManageMessMaster = profile => {
   try { return assignedSites(profile) === null; } catch { return false; }
 };
 
-const shape = row => row ? {master: {sites: row.sites, plans: row.plans}, version: Number(row.version), updatedBy: row.updated_by || '',
+const shape = row => row ? {master: addOwnerDesignationRule({sites: row.sites, plans: row.plans}), version: Number(row.version), updatedBy: row.updated_by || '',
   updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : ''} : {master: null, version: 0, updatedBy: '', updatedAt: ''};
 
 /** The saved master for /api/config, or null (nothing saved yet, or the table not made yet). */
 export async function loadMessMaster(db) {
   try {
     const row = (await db.query('SELECT sites,plans FROM hr_mess_master WHERE id=1')).rows[0];
-    return row ? {sites: row.sites, plans: row.plans} : null;
+    return row ? addOwnerDesignationRule({sites: row.sites, plans: row.plans}) : null;
   } catch (error) {
     if (error?.code === '42P01') return null;
     throw error;

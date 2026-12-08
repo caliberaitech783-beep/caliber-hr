@@ -67,6 +67,7 @@ function linkDb() {
     if (/FROM hr_dat_id_links/.test(sql)) return {rows: s.links.filter(l => l.site_id === p[0] && l.match_key === p[1])};
     if (/INSERT INTO hr_dat_id_links/.test(sql)) { s.links = s.links.filter(l => !(l.site_id === p[0] && l.match_key === p[1]));
       s.links.push({site_id: p[0], match_key: p[1], biometric_id: p[2], register_id: p[3], employee_code: p[4], name: p[5], request_id: p[6], linked_by: p[7]}); return {rows: []}; }
+    if (/requested_at>now..-make_interval/.test(sql)) return {rows: s.justAsked ? [{}] : []};
     throw new Error('Unexpected query: ' + sql);
   };
   return {s, pool: {query}};

@@ -67,6 +67,22 @@ it('deletes all accessible drafts when Site / Office is All, including unresolve
  await waitFor(()=>expect(calls).toEqual([{records:[imported]}]));
 });
 
+it('permanently deletes one approved OD after the explicit confirmation',async()=>{
+ const approved={id:'44444444-4444-4444-8444-444444444444',version:3,code:'OD0123/29-11-2026/CMLL19841',name:'VINAY KUMAR SINGH',status:'APPROVED',updated_at:'2026-12-07T07:43:00Z',data:{outDutyDate:'2026-11-29',toDate:'2026-11-29'}};
+ const calls:unknown[]=[];
+ vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+  if(url.endsWith('/preview'))return Response.json({records:[{id:approved.id,version:approved.version}]});
+  if(url.endsWith('/confirm')){calls.push(JSON.parse(String(init?.body)));return Response.json({deleted:1});}
+  return Response.json(url.endsWith('/lookups')?[]:{rows:[approved],total:1,page:1,pageSize:50});
+ });
+ render(<Records grant="test" kind="outDutyRequests" module={{title:'Out Duty Form',menu:'Leave / OD / Gatepass',fields:[],canWrite:true}} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Delete'}));
+ expect(await screen.findByText(/permanently deletes only this OD record and removes its approval history/i)).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Type DELETE to confirm'),{target:{value:'DELETE'}});
+ fireEvent.click(screen.getByRole('button',{name:'Delete permanently'}));
+ await waitFor(()=>expect(calls).toEqual([{records:[{id:approved.id,version:approved.version}]}]));
+});
+
 it('uses only the locked approved importer for leave Excel files at every site',async()=>{
  vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50}));
  render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);

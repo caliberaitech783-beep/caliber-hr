@@ -35,6 +35,7 @@ export function JoiningApprovalGate({draftId,info,onApproved,onClose}:{draftId:s
   <div className="ja-otp"><label>OTP<input ref={otpRef} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} defaultValue="" placeholder="6-digit OTP" onInput={e=>{const el=e.currentTarget;el.value=el.value.replace(/\D/g,'').slice(0,6);}} onKeyDown={e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();void verify();}}}/></label>
    <button type="button" className="next" disabled={busy||expired} onClick={()=>void verify()}>Verify OTP</button>
    <button type="button" disabled={busy} onClick={()=>void request(true)}>Resend OTP</button></div>}
+  {!expired&&!rejected&&status?.expires&&<p className="help-text" role="note">The OTP is valid till {new Date(status.expires).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})} IST. Resend OTP sends a new one; the earlier OTP then no longer works.</p>}
   {expired&&!rejected&&<p className="employee-import-error">OTP expired – click Resend OTP.</p>}
   {error&&<p className="employee-import-error" role="alert">{error}</p>}{note&&<p className="employee-import-status">{note}</p>}
   <p className="help-text">Waiting for approval… the employee is submitted automatically when the OTP is verified or the approver taps Approve.</p>

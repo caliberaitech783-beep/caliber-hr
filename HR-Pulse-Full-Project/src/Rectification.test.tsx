@@ -17,7 +17,7 @@ const people=[person('1001','Employee A','Operator clerk',{}),person('1002','Emp
  person('1003','Employee C','Store keeper',{bio:'A',kind:'none',remark:'Marked red, no edit',final:'A'})];
 
 const DIRECTORS=[{name:'Mohit Chadda',username:'mohitchadda'},{name:'Manish Chadda',username:'manishchadda'},{name:'Rahul Chadda',username:'rahulchadda'}];
-function server({officeHr=true,list=people,startLocked=false}:{officeHr?:boolean;list?:typeof people;startLocked?:boolean}={}){
+function server({officeHr=true,list=people,startLocked=false,conflicts=[]}:{officeHr?:boolean;list?:typeof people;startLocked?:boolean;conflicts?:Record<string,unknown>[]}={}){
  const calls:{url:string;method?:string;body?:Record<string,unknown>}[]=[];let uploaded=startLocked,locked=startLocked,corrected=false,pending:Record<string,unknown>|null=null,unlockPending:Record<string,unknown>|null=null;
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
@@ -33,7 +33,7 @@ function server({officeHr=true,list=people,startLocked=false}:{officeHr?:boolean
   if(url.endsWith('unlock/verify')){if(body!.otp!=='654321')return Response.json({error:'Wrong OTP (4 attempts left).'},{status:400});locked=false;unlockPending=null;return Response.json({unlocked:[D]});}
   if(url.endsWith('rectification/lock')){locked=true;return Response.json({locked:[D],employees:3});}
   if(url.includes('dat/rectification?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],locks,manualMissing:[],manual:uploaded?{fileName:'manual.xlsx',uploadedBy:'hr',uploadedAt:'2026-11-29T04:00:00Z'}:null,
-   approval:{canRequest:officeHr,officeHr:['damini'],directors:DIRECTORS,pending,unlockPending},
+   approval:{canRequest:officeHr,officeHr:['damini'],directors:DIRECTORS,pending,unlockPending},validation:{safeToLock:!conflicts.length,conflicts},
    people:uploaded?list.map(p=>({...p,days:p.days.map(d=>({...d,locked,...(corrected&&p.key==='1002'?{kind:'corrected',remark:'Out not pressed',final:'P*'}:{})}))})):[]});
   if(url.includes('dat/final?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],manualMissing:[],locks,people:[
    {key:'1002',code:'E1002',name:'Employee B',designation:'Supervisor',department:'',days:[{date:D,code:'P*',bio:'MP',manual:'P',minutes:0,remark:'Out not pressed'}],totals:{present:1,leave:0,od:0,ph:0,wo:0,absent:0,check:0}},
@@ -49,6 +49,28 @@ const rectExcel=()=>{const book=utils.book_new();utils.book_append_sheet(book,ut
  ['E1002','Employee B','Supervisor',shown,'MP','P','Out punch missed','P','Missing punch'],
  ['E9999','Unknown','Clerk',shown,'MP','P','Wrong employee','P','Missing punch']]),'Data');
  return new File([write(book,{type:'array',bookType:'xlsx'})],'rectifications.xlsx');};
+
+it('lists every line that stops the lock, with the machine and why, and downloads it',async()=>{
+ const conflicts=Array.from({length:7},(_,i)=>({employeeId:'CMLL113'+i,name:'Employee '+i,date:D,biometricIds:['113'+i],machines:['Majri gate'],wrongSite:i>0,
+  reason:i?"Punched on a machine of Sasti OC: check the machine's site in Biometric machines, or the employee's site":"Punched on this site's machine but calculated A: check Manual Biometric › Unknown IDs for machine ID 1130"}));
+ server({conflicts});downloadExcel.mockClear();
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
+ const table=await screen.findByRole('table',{name:'Lines that stop the lock'});
+ expect(within(table).getAllByRole('row')).toHaveLength(8);
+ expect(within(table).getByText('CMLL1136')).toBeTruthy();
+ expect(within(table).getByText(/Unknown IDs for machine ID 1130/)).toBeTruthy();
+ expect(within(table).getAllByText(/machine of Sasti OC/)).toHaveLength(6);
+ expect((screen.getByRole('button',{name:'Lock attendance'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.click(screen.getAllByRole('button',{name:'Download Excel'}).at(-1)!);
+ await waitFor(()=>expect(downloadExcel).toHaveBeenCalled());
+ const [name,columns,rows]=downloadExcel.mock.calls.at(-1) as unknown as [string,string[],Record<string,unknown>[]];
+ expect(name).toMatch(/^lock-stopped-majri-oc-/);
+ expect(columns).toEqual(['Sr No','Employee ID','Name','Date','Machine user ID','Machine','Reason']);
+ expect(rows).toHaveLength(7);
+ expect(rows[0]).toEqual(expect.objectContaining({'Sr No':1,'Employee ID':'CMLL1130','Machine user ID':'1130',Machine:'Majri gate'}));
+});
 
 it('deletes a wrong manual attendance upload while keeping biometric attendance',async()=>{
  const calls=server();vi.stubGlobal('prompt',vi.fn(()=> 'DELETE MANUAL'));

@@ -211,7 +211,7 @@ export async function formWorkbook(row: Trial, sections: readonly SectionId[], p
   }
   if(on('approvals')){
     heading('Approvals');
-    sheet.addRow(['Step','Status','By','Date']).font={bold:true};
+    sheet.addRow(['Step','Status','By','Date and time']).font={bold:true};
     for(const sign of approvalSigns(row))sheet.addRow([sign.label,sign.action,sign.by,sign.on]);
   }
   if(on('notes')&&approvalNotes(row).length){

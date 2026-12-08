@@ -22,7 +22,7 @@
 // Pulse-II would otherwise pay one person into another's account. Values that are not valid are left blank.
 import {keyMatches} from './attendance.mjs';
 import {employeeNumber} from './employee-number.mjs';
-import {isEmployeeEntry} from './employee-master-register.mjs';
+import {isEmployeeEntry,employeeSourceFields} from './employee-master-register.mjs';
 import {categorySkill,skillCode,salarySchemeCode,salaryAmount,isSiteStaffScheme} from './salary-classification.mjs';
 import {messFor,accommodationValue,messSiteName,messPlanValue} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
@@ -48,7 +48,12 @@ export function joiningSalary(office={}){
  return {scheme,...(siteStaff?{siteStaff}:{}),skill,fixedSalary:scheme==='FIX'&&gross>0?Math.round(gross):0,ptState:PT_STATES.includes(get('PT State'))?get('PT State'):'',
   pan:/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)?pan:'',uan:uan.length===12?uan:''};
 }
-function registerSalary(row){
+// The workbook columns as text pairs, the way Employee Master reads them.
+const sourceFields=sources=>(Array.isArray(sources)?sources:[]).map(source=>({fields:(Array.isArray(source?.fields)?source.fields:[])
+ .filter(Array.isArray).map(([label,value])=>[text(label),text(value)])}));
+// joiningGross: the Monthly Gross Salary of the one joining record of the line's number at the line's site, as the
+// Employee Master screen takes it (employee-register-page.mjs).
+function registerSalary(row,joiningGross=''){
  const values=new Map();
  for(const source of Array.isArray(row.sources)?row.sources:[]){
   for(const pair of Array.isArray(source?.fields)?source.fields:[]){
@@ -64,8 +69,11 @@ function registerSalary(row){
  };
  const schemeText=row.salary_scheme||read('SALARYSCHEME','SALARYSCHEMENAME','SALARYTYPE'),scheme=salarySchemeCode(schemeText),siteStaff=scheme?(isSiteStaffScheme(schemeText)?'yes':'no'):'';
  const skill=skillCode(row.salary_skill||read('SKILL','SKILLLEVEL','SKILLTYPE','SKILLCATEGORY','SKILLS'));
- const monthlyGross=salaryAmount(row.monthly_gross||read('MONTHLYGROSSSALARY'));
- const fixed=salaryAmount(row.fixed_salary||read('FIXEDSALARY','NONHPCFIXEDSALARY'));
+ // The amounts exactly as the Employee Master screen shows them (owner, 7 Dec 2026: CMPL16498 showed Non-HPC Fixed
+ // Salary 18000 there while Pulse-II was sent none): the saved field, else the one imported amount (18000 and 18,000
+ // are one), else the Monthly Gross Salary, which falls back to the joining record's.
+ const shown=employeeSourceFields({fixedSalary:row.fixed_salary,monthlyGrossSalary:row.monthly_gross,sources:sourceFields(row.sources)},{monthlyGrossSalary:joiningGross});
+ const monthlyGross=Number(shown.monthlyGrossSalary)||0,fixed=Number(shown.fixedSalary)||0;
  return {scheme,siteStaff,skill,monthlyGross,fixedSalary:scheme==='FIX'?Math.round(fixed||monthlyGross):0};
 }
 /** registerRows: [{employee_id,bank_name,account_no,ifsc,accommodation,mess_plan,site_name}]; joinedRows: [{code,office}]; messMaster: the saved Mess Master or null.
@@ -74,9 +82,16 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
  const people=new Map(),bankByNumber=new Map(),ambiguous=new Set();
  const line=number=>{let one=people.get(number);if(!one){one={number,bankName:'',accountNo:'',ifsc:'',pan:'',uan:'',scheme:'',skill:'',fixedSalary:0,ptState:''};people.set(number,one);}return one;};
  const skillByNumber=new Map(),twoSkills=new Set(),registerPay=new Map(),conflictingPay=new Set(),messByNumber=new Map(),campByNumber=new Map(),joinedNumbers=new Set();
+ const joinedAtSite=new Map();
+ for(const row of joinedRows){
+  const number=employeeNumber(row.code);if(!number||!row.site_id)continue;
+  const key=`${row.site_id}|${number}`;joinedAtSite.set(key,[...(joinedAtSite.get(key)||[]),row]);
+ }
+ const joiningGross=(siteId,number)=>{const rows=joinedAtSite.get(`${siteId}|${number}`)||[];return rows.length===1?text(rows[0].office?.['Monthly Gross Salary']):'';};
  for(const row of registerRows){
   const number=employeeNumber(row.employee_id);if(!number)continue;
-  const pay=registerSalary(row);
+  if(text(row.designation))line(number).designation=text(row.designation);
+  const pay=registerSalary(row,joiningGross(row.site_id,number));
   if(pay.scheme||pay.skill||pay.fixedSalary||pay.monthlyGross){
    const previous=registerPay.get(number)||{};
    if(Object.keys(pay).some(key=>previous[key]&&pay[key]&&previous[key]!==pay[key]))conflictingPay.add(number);
@@ -130,7 +145,7 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
   const one=people.get(number);
   if(!where||joinedNumbers.has(number)||!one||(one.scheme!=='HPC'&&one.scheme!=='FIX'))continue;
   const [site,camp,plan]=JSON.parse(where);
-  const mess=messFor({'Salary Type':one.scheme==='HPC'?'HPC':'NON','Site / Project':messSiteName(site),'Accommodation Category':camp,'Mess Plan':plan},messMaster);
+  const mess=messFor({'Salary Type':one.scheme==='HPC'?'HPC':'NON','Site / Project':messSiteName(site),'Accommodation Category':camp,'Mess Plan':plan,'Designation *':one.designation||''},messMaster);
   if(mess)Object.assign(one,mess,{messRule:mess.messRule+' · Employee Master'});
  }
  for(const [number,{scheme,mess}] of messByNumber){const one=people.get(number);if(one&&one.scheme===scheme)Object.assign(one,mess);}
@@ -140,7 +155,7 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
 
 const REGISTER_SQL=`SELECT data->>'employeeId' AS employee_id,site_id::text AS site_id,data->>'bankName' AS bank_name,data->>'accountNo' AS account_no,data->>'ifscCode' AS ifsc,data->>'category' AS category,
  data->>'salaryScheme' AS salary_scheme,data->>'skill' AS salary_skill,
- data->>'fixedSalary' AS fixed_salary,data->>'monthlyGrossSalary' AS monthly_gross,data->>'accommodation' AS accommodation,data->>'messPlan' AS mess_plan,site_name,data->'sources' AS sources
+ data->>'fixedSalary' AS fixed_salary,data->>'monthlyGrossSalary' AS monthly_gross,data->>'designation' AS designation,data->>'accommodation' AS accommodation,data->>'messPlan' AS mess_plan,site_name,data->'sources' AS sources
  FROM hr_employee_master_register WHERE ${isEmployeeEntry}`;
 const JOINED_SQL=`SELECT code,data->>'siteId' AS site_id,coalesce(data->'officeData','{}'::jsonb) AS office FROM hr_records
  WHERE kind='employees' AND status IN ('ACTIVE','APPROVED','INACTIVE')`;

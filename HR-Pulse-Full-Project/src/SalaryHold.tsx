@@ -23,7 +23,7 @@ type Review={site:string;month:string;monthLabel:string;scheme:string;schemeLabe
  rows?:Line[];summary?:Summary;trail:Step[];stale?:string;sentBack?:{by:string;role:string;remark:string;to:string}|null;
  can?:{hold:boolean;pass:boolean;approve:boolean;release:boolean};requests?:{id:string;number:string;name:string;expiresAt:string;requestedBy:string}[]};
 type Sheet={site:string;scheme:string;schemeLabel:string;calcNo:string;status:string;stage:string;employees:number;toPay:number;onHold:number};
-type Otp={id:string;number:string;name:string;sentTo:string[]};
+type Otp={id:string;number:string;name:string;sentTo:string[];line:Line;expiresAt:string};
 
 const rupees=(value:number)=>'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
 const when=(value:string)=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
@@ -46,6 +46,8 @@ export function SalaryHold({grant,actor}:{grant:string;actor:string}){
  const[error,setError]=useState(''),[message,setMessage]=useState('');
  const[holding,setHolding]=useState<Line|null>(null),[remark,setRemark]=useState('');
  const[otp,setOtp]=useState<Otp|null>(null),[code,setCode]=useState('');
+ // The OTP was taken: the box leaves at once and the result stands where it was, while the sheet is read again (7 Dec 2026).
+ const[released,setReleased]=useState('');
  const sheet=sheets.find(s=>sheetKey(s)===chosen)||null;
 
  async function loadSheets(keep=chosen){
@@ -64,7 +66,7 @@ export function SalaryHold({grant,actor}:{grant:string;actor:string}){
   finally{setLoading(false);}
  }
  useEffect(()=>{if(role)void loadSheets('');},[month]);
- useEffect(()=>{setOtp(null);setHolding(null);if(role)void loadReview();},[chosen,month]);
+ useEffect(()=>{setOtp(null);setReleased('');setHolding(null);if(role)void loadReview();},[chosen,month]);
 
  const rows=review?.rows||[];
  const shown=useMemo(()=>{const needle=query.trim().toLowerCase();return needle?rows.filter(r=>(r.employeeId+' '+r.name+' '+(r.hold?.remark||'')).toLowerCase().includes(needle)):rows;},[rows,query]);
@@ -80,16 +82,28 @@ export function SalaryHold({grant,actor}:{grant:string;actor:string}){
  }
  function hold(event:FormEvent){event.preventDefault();if(!holding)return;const line=holding;
   void act('hold',{number:line.number,remark},()=>`${line.name}'s salary is on hold: ${remark.trim()}.`).then(()=>{setHolding(null);setRemark('');});}
- async function askRelease(line:Line){
-  setBusy(true);setError('');setMessage('');
-  try{const result=await api<{request:{id:string;number:string;name:string};sentTo:string[]}>(grant,'salary-hold/otp','POST',{...body(),number:line.number});
-   setOtp({id:result.request.id,number:line.number,name:line.name,sentTo:result.sentTo});setCode('');
-   setMessage(`OTP sent on the CALIBER HR bot to ${result.sentTo.join(', ')}. Type it here, or a Director taps ✅ Release in Telegram.`);}
+ // again: "Send the OTP again" (owner, 7 Dec 2026: "sometimes OTP doesn't come"). Pulse-II makes a new OTP for the same hold, once a minute.
+ async function askRelease(line:Line,again=false){
+  setBusy(true);setError('');setMessage('');setReleased('');
+  try{const result=await api<{request:{id:string;number:string;name:string;expiresAt?:string};sentTo:string[]}>(grant,'salary-hold/otp','POST',{...body(),number:line.number});
+   setOtp({id:result.request.id,number:line.number,name:line.name,sentTo:result.sentTo,line,expiresAt:result.request.expiresAt||new Date(Date.now()+10*60000).toISOString()});setCode('');
+   setMessage(again?`A new OTP was sent on the CALIBER HR bot to ${result.sentTo.join(', ')}. The earlier OTP no longer works.`:`OTP sent on the CALIBER HR bot to ${result.sentTo.join(', ')}. Type it here, or a Director taps ✅ Release in Telegram.`);}
   catch(err){setError((err as Error).message);}
   finally{setBusy(false);}
  }
- function verify(event:FormEvent){event.preventDefault();if(!otp)return;const who=otp;
-  void act('otp-verify',{id:who.id,otp:code},()=>`${who.name}'s salary is released.`).then(()=>setOtp(null));}
+ // Cancel this request: Pulse-II stops the OTP at once and the salary stays on hold. If Pulse-II cannot be reached the box stays and says why.
+ async function cancelOtp(){if(!otp||busy)return;const who=otp;setBusy(true);setError('');
+  try{await api<Record<string,unknown>>(grant,'salary-hold/otp-cancel','POST',{id:who.id});setOtp(null);setCode('');setMessage(`The OTP request for ${who.name} was cancelled. The OTP no longer works; the salary stays on hold.`);}
+  catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
+ async function verify(event:FormEvent){event.preventDefault();if(!otp||busy)return;const who=otp;
+  setBusy(true);setError('');setMessage('');
+  try{await api<Record<string,unknown>>(grant,'salary-hold/otp-verify','POST',{...body(),id:who.id,otp:code});
+   setOtp(null);setCode('');setReleased(`${who.name}'s salary is released: ${rupees(who.line.toPay)} goes for payment with the rest.`);
+   setBusy(false);await loadReview();void loadSheets(chosen);}
+  catch(err){setError((err as Error).message);}
+  finally{setBusy(false);}
+ }
  function pass(){if(!review?.summary)return;const s=review.summary;
   if(!window.confirm(`Save and pass ${s.passing} salaries (${rupees(s.passAmount)}) to the Directors? ${s.onHold} stay on hold; only a Director can release them.`))return;
   void act('pass',{},()=>`Passed to the Directors: ${s.passing} salaries. They are told on the CALIBER HR bot.`);}
@@ -144,11 +158,15 @@ export function SalaryHold({grant,actor}:{grant:string;actor:string}){
    </form>}
    {otp&&<form className="salary-hold-panel" onSubmit={verify} aria-label={`Release the salary of ${otp.name}`}>
     <h2>Release held salary: {otp.name}</h2>
-    <p className="shift-help">The OTP went to {otp.sentTo.join(', ')} on the CALIBER HR bot (valid 10 minutes). A Director can also tap ✅ Release under the message.</p>
+    <p className="shift-help">The OTP went to {otp.sentTo.join(', ')} on the CALIBER HR bot (valid 10 minutes, till {when(otp.expiresAt)}). A Director can also tap ✅ Release under the message.</p>
+    <p className="shift-help" role="note"><b>If released: {rupees(otp.line.toPay)} goes for payment</b>{otp.line.hold?.remark?` · held for: ${otp.line.hold.remark}`:''}.</p>
     <label>OTP *<input value={code} inputMode="numeric" maxLength={6} autoFocus onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/></label>
     <button className="primary" disabled={busy||code.length!==6}><ShieldCheck/> Release</button>
-    <button type="button" className="shift-remove" onClick={()=>setOtp(null)}>Cancel</button>
+    <button type="button" disabled={busy} onClick={()=>void askRelease(otp.line,true)}>Send the OTP again</button>
+    <button type="button" className="shift-remove" disabled={busy} onClick={()=>void cancelOtp()}>Cancel this request</button>
+    {error&&<p role="alert" className="shift-help">{error}</p>}
    </form>}
+   {released&&!otp&&<p className="salary-hold-panel" role="status"><b>{released}</b> The sheet is being read again; nothing more needs to be done.</p>}
    <div className="salary-hold-foot"><span><b>Summary</b> Reviewed {summary.employees} · On hold <b className="held">{summary.onHold} · {rupees(summary.holdAmount)}</b> · Passing <b className="pass">{summary.passing} · {rupees(summary.passAmount)}</b></span>
     {role==='RHR'?<button type="button" className="primary" disabled={busy||!can?.pass||!!review.stale} onClick={pass}><Send/> Save and pass {summary.passing}</button>
      :<button type="button" className="primary" disabled={busy||!can?.approve||!!review.stale} onClick={approve}><ShieldCheck/> Approve {summary.passing}</button>}</div>

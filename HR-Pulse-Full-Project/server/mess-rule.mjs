@@ -7,7 +7,7 @@
 //  - HPC and Non-HPC only (a standard office scheme has no mess); the site is the form's 'Site / Project'.
 //  - A mess-plan site (Jayant, Dudhichua): the person's 'Mess Plan' (D113, D150, M500, NO…).
 //  - Non-HPC with 'Special Approval (food)' (SP1…): that rate per day.
-//  - Otherwise the site's rule of the duty (HPC = HPC, Non-HPC = Fixed) and the 'Accommodation Category' (Camp / NonCamp);
+//  - Otherwise the site's rule of the duty (HPC = HPC, Non-HPC = Fixed), designation and 'Accommodation Category' (Camp / NonCamp);
 //    a Fixed duty with no rule of that category takes the site's first Fixed rule. A rule with no rate is no deduction.
 // Nothing is sent (null), so Pulse-II keeps what it has, when the site is not on the master, the scheme is not HPC /
 // Non-HPC, or the plan or the Camp / Non-Camp is not saved. A special approval no longer on the master falls back to the
@@ -82,6 +82,36 @@ function mineSite(name) {
   return '';
 }
 export const messSiteName = site => MESS_SITE_FOR[text(site)] || mineSite(text(site)) || text(site);
+
+/*
+ * The Mess Master sites a name stands for, best first (owner, 6 Dec 2026: Dudhichua staff had FOOD (MESS) ₹0 because the
+ * Mess Master saves the site as "DUDHICHUA OB", while the joining form and Employee Master name it "Dhudhichua OB East" /
+ * "Dudhichua OB West"; an exact name match found nothing, so no mess was sent). Order: the exact name; the same name in
+ * other capitals or spacing; then the master's sites of the same mine: the same side (East / West), then a site with no
+ * side (one site for the whole mine). A name with no side ("Jayant OB") takes any site of its mine. The other side is never
+ * taken, and a name of no known mine matches only by name.
+ */
+const MINES = [[/dh?udh?ichua/, 'dudhichua'], [/jayant/, 'jayant'], [/dh[ou]ptala/, 'dhoptala'], [/g(au|ou)ri/, 'gauri'], [/majri/, 'majri'], [/sasti/, 'sasti']];
+const mineOf = name => (MINES.find(([pattern]) => pattern.test(text(name).toLowerCase())) || [])[1] || '';
+const sideOf = name => /\beast\b/i.test(text(name)) ? 'east' : /\bwest\b/i.test(text(name)) ? 'west' : '';
+const loose = name => text(name).toLowerCase().replace(/\s+/g, ' ');
+export function messSiteCandidates(name, names = []) {
+  const want = text(name), list = (Array.isArray(names) ? names : []).map(text).filter(Boolean);
+  if (!want) return [];
+  const out = [], add = n => { if (n && !out.includes(n)) out.push(n); };
+  add(list.find(n => n === want));
+  add(list.find(n => loose(n) === loose(want)));
+  const mine = mineOf(want);
+  if (mine) {
+    const same = list.filter(n => mineOf(n) === mine), side = sideOf(want);
+    same.filter(n => sideOf(n) === side).forEach(add);
+    same.filter(n => !sideOf(n)).forEach(add);
+    if (!side) same.forEach(add);
+  }
+  return out;
+}
+/** The one Mess Master site a name stands for (the best of messSiteCandidates), or ''. */
+export const messSiteMatch = (name, names = []) => messSiteCandidates(name, names)[0] || '';
 const plansOf = master => (master && Array.isArray(master.sites) && Array.isArray(master.plans) ? master : STARTING_MESS_MASTER).plans;
 const squeeze = value => text(value).toUpperCase().replace(/[^A-Z0-9]/g, '');
 /**
@@ -116,8 +146,16 @@ export function messFor(office = {}, master = null) {
   // SITE_STAFF is Non-HPC for the mess (it differs only in the public holiday).
   const type = text(office['Salary Type']).toUpperCase().replace(/^SITE_STAFF$/, 'NON');
   if (type !== 'HPC' && type !== 'NON') return null;
-  const siteName = text(office['Site / Project']);
-  const site = m.sites.find(s => s.site === siteName);
+  // Every Mess Master site the form's site stands for, best first; the first that gives a mess decides (messSiteCandidates).
+  // So "Dhudhichua OB East" on a form finds the master's "DUDHICHUA OB", and a mess-plan site where the person has no plan
+  // saved gives way to a rule site of the same mine.
+  for (const name of messSiteCandidates(office['Site / Project'], m.sites.map(s => s.site))) {
+    const mess = siteMess(m.sites.find(s => text(s.site) === name), m, office, type);
+    if (mess) return mess;
+  }
+  return null;
+}
+function siteMess(site, m, office, type) {
   if (!site) return null;
   if (site.plans) {
     const plan = m.plans.find(p => p.id === text(office['Mess Plan']));
@@ -125,14 +163,20 @@ export function messFor(office = {}, master = null) {
   }
   const special = text(office['Special Approval (food)']);
   if (special && type === 'NON') {
-    const rates = site.rules.filter(r => r.duty === 'Fixed' && r.rate);
+    const rates = (site.rules || []).filter(r => r.duty === 'Fixed' && r.rate);
     const index = /^SP(\d+)$/.exec(special) ? Number(special.slice(2)) : -1;
     if (rates[index]) return {...unit('day', rates[index].rate), messRule: `${site.site} · special approval ${special}`};
   }
   const category = text(office['Accommodation Category']);
   if (category !== 'Camp' && category !== 'NonCamp') return null;
   const duty = type === 'HPC' ? 'HPC' : 'Fixed';
-  const rule = site.rules.find(r => r.duty === duty && r.category === category) || (duty === 'Fixed' ? site.rules.find(r => r.duty === 'Fixed') : undefined);
+  const rules = site.rules || [];
+  const designation = text(office['Designation *'] || office.Designation);
+  const designationKey = value => text(value).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const applies = rule => !rule.designation || text(rule.designation).split(',').some(value => designationKey(value) === designationKey(designation));
+  const specific = rule => Boolean(text(rule.designation)) && applies(rule), general = rule => !text(rule.designation);
+  const exact = rules.filter(r => r.duty === duty && r.category === category), fallback = duty === 'Fixed' ? rules.filter(r => r.duty === 'Fixed') : [];
+  const rule = exact.find(specific) || exact.find(general) || fallback.find(specific) || fallback.find(general);
   if (!rule) return {messUnit: 'none', messAmount: 0, messRule: `${site.site} · not on the master`};
-  return {...unit(rule.per === 'month' ? 'month' : 'day', rule.rate), messRule: `${site.site} · ${category} · ${duty}`};
+  return {...unit(rule.per === 'month' ? 'month' : 'day', rule.rate), messRule: `${site.site} · ${category} · ${duty}${rule.designation ? ` · ${rule.designation}` : ''}`};
 }

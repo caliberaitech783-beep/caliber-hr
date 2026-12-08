@@ -260,6 +260,7 @@ body{background:linear-gradient(180deg,#fbf7fb 0,#fff 360px);padding:0 18px 28px
   const pad=n=>String(n).padStart(2,'0');
   const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
   const show=s=>{ if(!s) return ''; const [y,m,d]=s.split('-'); return d+'-'+m+'-'+y; };
+  const savedAt=v=>{ const d=new Date(v); return isNaN(d)?String(v||'').slice(0,10):show(iso(d))+' '+pad(d.getHours())+':'+pad(d.getMinutes()); };
   const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const clean=s=>String(s||'').trim().toUpperCase().replace(/[^A-Z0-9_-]/g,'');
   const LS={get(k,d){ try{ return JSON.parse(localStorage.getItem(k))||d; }catch(e){ return d; } },
@@ -525,7 +526,7 @@ body{background:linear-gradient(180deg,#fbf7fb 0,#fff 360px);padding:0 18px 28px
     const r=new FileReader(); r.onload=async()=>{
       let d; try{ d=JSON.parse(r.result); }catch(err){ msg('saveMsg','warn','This is not a valid backup file.'); return; }
       if(!d||d.app!=='vtc-ime-form'||!d.ls){ msg('saveMsg','warn','This is not a VTC / IME backup file.'); return; }
-      if(!confirm('Restore will replace all data in this browser with the backup from '+(d.saved||'').slice(0,10)+'. Continue?')) return;
+      if(!confirm('Restore will replace all data in this browser with the backup from '+savedAt(d.saved)+'. Continue?')) return;
       for(const k in d.ls) LS.set(k,d.ls[k]);
       try{ for(const k in (d.files||{})) await fPut(k,d.files[k]); }catch(err){}
       resetForm(true); renderReg(); renderSum(); msg('saveMsg','ok','Backup restored: '+(d.ls.vi_forms||[]).length+' forms.');
@@ -621,7 +622,7 @@ body{background:linear-gradient(180deg,#fbf7fb 0,#fff 360px);padding:0 18px 28px
   });
   $('printSumBtn').addEventListener('click',()=>{
     const list=sumRows(); let i=0;
-    printTable('Employee Summary – VTC / IME','As on '+show(iso(new Date()))+' · '+list.length+' employees',
+    printTable('Employee Summary – VTC / IME','As on '+show(iso(new Date()))+' '+pad(new Date().getHours())+':'+pad(new Date().getMinutes())+' · '+list.length+' employees',
       ['S.No.','Emp. code','Name','Designation','VTC period','VTC result','VTC cert.','IME date','IME result','IME cert.'],
       list.map(m=>[++i,m.emp.code,m.emp.name,m.emp.designation,
         m.vtc?show(m.vtc.vtc.from)+' to '+show(m.vtc.vtc.to):'',m.vtc?m.vtc.vtc.result:'',m.vtc?(m.vtc.hasVtcCert?'Uploaded':'Pending'):'',

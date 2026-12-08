@@ -1,5 +1,6 @@
 /* Salary masters and calculation – ported from the Employment Details salary spec.
    In production these settings come from HPC_Master / NonHPC_Master / Standard_Master. */
+import {messSiteMatch} from '../server/mess-rule.mjs';
 export type SalaryType=''|'HPC'|'NON'|'SITE_STAFF'|'STD'|'STDW'|'WC';
 export const SALARY_TYPES:{value:SalaryType;label:string}[]=[
  {value:'HPC',label:'HPC Rate (Govt daily wage)'},{value:'NON',label:'Non-HPC (Fixed monthly salary)'},
@@ -20,7 +21,7 @@ export const CFG={days:26,epfRate:.12,epfCeil:25000,epfFixed:3000,std:75000,reba
 
 /* Site-wise FOOD (mess) DEDUCTION MASTER – from MESS_DEDUCTION_SITE_WISE.xlsx. HPC and Non-HPC only. */
 export type FoodRule={t:'day'|'month'|'none';r:number;food:string;rem:string;label?:string;id?:string;by?:string;workers?:number};
-export type MessRule={category:'Camp'|'NonCamp';duty:'HPC'|'Fixed';rate:number|null;per:'day'|'month';food:'Allowed'|'Not Allowed';remark:string};
+export type MessRule={category:'Camp'|'NonCamp';duty:'HPC'|'Fixed';designation?:string;rate:number|null;per:'day'|'month';food:'Allowed'|'Not Allowed';remark:string};
 export type MessPlan={id:string;t:'day'|'month'|'none';r:number;label:string};
 export type MessSite={site:string;company:string;plans:boolean;rules:MessRule[]};
 export const MESS_PLANS:MessPlan[]=[{id:'D113',t:'day',r:113,label:'₹113 per day'},{id:'D150',t:'day',r:150,label:'₹150 per day'},{id:'M500',t:'month',r:500,label:'₹500 per month (fixed)'},{id:'NO',t:'none',r:0,label:'No mess – food not taken'}];
@@ -52,7 +53,9 @@ export function applyMessMaster(m:SavedMessMaster|null|undefined){
  DEFAULT_MESS_SITES.splice(0,DEFAULT_MESS_SITES.length,...copy(next.sites));
  MESS_PLANS.splice(0,MESS_PLANS.length,...copy(next.plans));}
 export const siteNames=(sites:MessSite[]=loadMessSites())=>sites.map(s=>s.site);
-export const siteInfo=(site:string,sites:MessSite[]=loadMessSites())=>sites.find(s=>s.site===site)||null;
+/* The site's Mess Master line, also under another name of the same mine (owner, 6 Dec 2026: a form's "Dhudhichua OB East"
+   finds the master's "DUDHICHUA OB"; server/mess-rule.mjs messSiteMatch, as the salary feed). */
+export const siteInfo=(site:string,sites:MessSite[]=loadMessSites())=>{const name=messSiteMatch(site,sites.map(s=>s.site));return sites.find(s=>s.site===name)||null;};
 /* Non-HPC at a site: the first Fixed-duty rule is the standard one; any further Fixed rules are individually approved special rates */
 export const specialRates=(site:string,sites:MessSite[]=loadMessSites())=>{const S=siteInfo(site,sites);if(!S)return [];return S.rules.filter(r=>r.duty==='Fixed'&&r.rate).map((r,i)=>({id:`SP${i}`,r:r.rate as number,rem:r.remark}));};
 export const SCH:Record<string,{name:string;pf:number;esic:number;pt:number;tds:number}>={
@@ -74,11 +77,15 @@ export const isFixed=(t:string)=>t==='NON'||isSiteStaff(t);   /* Non-HPC fixed m
 export function annTax(ti:number){if(ti<=CFG.rebate)return 0;let t=0;CFG.slabs.forEach((s,i)=>{const nx=CFG.slabs[i+1];if(ti>s[0])t+=(Math.min(ti,nx?nx[0]:ti)-s[0])*s[1];});return Math.min(t,ti-CFG.rebate)*(1+CFG.cess);}
 export function ptKey(state:string,t:string){return state==='Maharashtra'?(t==='STDW'?'Maharashtra – Women':'Maharashtra – Men'):state;}
 export function pt(g:number,key:string,month:number){const rows=CFG.PT[key];if(!rows||!g)return 0;const s=rows.find(x=>g>=x[0]&&g<=x[1]);if(!s)return 0;return s[4]&&month===s[4]?(s[3] as number):s[2];}
-export function foodRule(site:string,t:string,acc:string,spId:string,planId:string,sites:MessSite[]=loadMessSites()):FoodRule|null{const S=siteInfo(site,sites);if(!S||isStd(t)||!t)return null;
+const designationKey=(value:string)=>value.trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
+const appliesToDesignation=(rule:MessRule,designation:string)=>!rule.designation||rule.designation.split(',').some(value=>designationKey(value)===designationKey(designation));
+export function foodRule(site:string,t:string,acc:string,spId:string,planId:string,sites:MessSite[]=loadMessSites(),designation=''):FoodRule|null{const S=siteInfo(site,sites);if(!S||isStd(t)||!t)return null;
  if(S.plans){const p=MESS_PLANS.find(x=>x.id===planId);return p?{t:p.t,r:p.r,id:p.id,label:p.label,food:p.t==='none'?'Not taken':'Allowed',rem:`Mess plan – ${p.t==='day'?'per day × paid days':p.t==='month'?'fixed per month':'no deduction'}`}
    :{t:'none',r:0,food:'–',rem:'Select a mess plan',label:'Select mess plan (per day / per month)'};}
  if(spId&&isFixed(t)){const p=specialRates(site,sites).find(x=>x.id===spId);if(p)return {t:'day',r:p.r,id:p.id,food:'Allowed',rem:p.rem,label:`₹${p.r} per day – special approval`};}
- const duty=t==='HPC'?'HPC':'Fixed',r=S.rules.find(x=>x.duty===duty&&x.category===acc)||(duty==='Fixed'?S.rules.find(x=>x.duty==='Fixed'):undefined);
+ const duty=t==='HPC'?'HPC':'Fixed',specific=(x:MessRule)=>Boolean(x.designation)&&appliesToDesignation(x,designation),general=(x:MessRule)=>!x.designation;
+ const exact=S.rules.filter(x=>x.duty===duty&&x.category===acc),fallback=duty==='Fixed'?S.rules.filter(x=>x.duty==='Fixed'):[];
+ const r=exact.find(specific)||exact.find(general)||fallback.find(specific)||fallback.find(general);
  if(!r)return {t:'none',r:0,food:'Allowed',rem:'Not defined in site master – no deduction',label:'No deduction'};
  const tt=r.rate?(r.per==='month'?'month':'day'):'none';
  return {t:tt,r:r.rate||0,food:r.food,rem:r.remark,label:tt==='day'?`₹${r.rate} per day`:tt==='month'?`₹${r.rate} per month (fixed)`:(r.food==='Not Allowed'?'No deduction – food not allowed':'No deduction')};}

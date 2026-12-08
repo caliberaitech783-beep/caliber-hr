@@ -96,3 +96,23 @@ test('apply saves nothing when a chosen line can no longer be placed; the line c
   assert.deepEqual(result.held.map(h => h.line), [2]);
   await assert.rejects(importApprovedLeave({pool: db, transaction, service, profile, scope: null, body: {lines: []}}), /Import 1–500/);
 });
+
+test('approved leave uses the employee posting when Gauri OB and OC share an alias', async () => {
+  const OC='30000000-0000-4000-8000-000000000002';
+  const {db,service,transaction,inserts}=setup();
+  const original=db.query.bind(db);
+  db.query=async(sql,params)=>{
+    if(sql.includes("kind='sites'"))return {rows:[{id:OC,code:'WCL-GAURI-PAUNI',name:'Gauri Pauni OC'},{id:MAJRI,code:'WCL-GAURI',name:'Gauri Pauni OB'}]};
+    return original(sql,params);
+  };
+  for(const site of ['Gouri Pouni OB 2nd','Gouri Pauni OB 2nd']) {
+    const result=await importApprovedLeave({pool:db,transaction,service,profile,scope:[MAJRI,OC],body:{apply:true,lines:[line({site})]}});
+    assert.equal(result.imported,1);
+    assert.deepEqual(result.held,[]);
+    const saved=inserts.at(-1).params[3];
+    assert.equal(saved.employeeId,REG);
+    assert.equal(saved.siteId,MAJRI);
+    assert.equal(saved.lockedImport,'Yes');
+    assert.equal(saved.paidAsWorking,'Yes');
+  }
+});

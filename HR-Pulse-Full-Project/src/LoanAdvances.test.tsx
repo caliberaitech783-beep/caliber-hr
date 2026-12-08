@@ -186,7 +186,9 @@ it('starts EMI for the chosen row from the final column',async()=>{
   const button=await screen.findByRole('button',{name:'Start EMI deductions for RAVI SHARMA (CMLL101)'});
   expect(button.closest('td')).toBe(button.closest('tr')?.lastElementChild);
   fireEvent.click(button);
-  const panel=within(screen.getByRole('group',{name:'Start EMI deductions'}));
+  const dialog=screen.getByRole('dialog',{name:'Start EMI deductions for RAVI SHARMA (CMLL101)'});
+  expect(dialog).toHaveAttribute('open');
+  const panel=within(within(dialog).getByRole('group',{name:'Start EMI deductions'}));
   fireEvent.change(panel.getByLabelText('First deduction month'),{target:{value:'2026-12'}});
   fireEvent.click(panel.getByRole('button',{name:'Start EMI deductions'}));
   await waitFor(()=>expect(posts).toEqual([{action:'start',month:'2026-12'}]));
@@ -235,4 +237,30 @@ it('closes the edit dialog without saving and keeps server errors visible inside
   fireEvent.change(dialog.getByLabelText('Reason for the edit'),{target:{value:'Purpose corrected'}});
   fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
   expect(await dialog.findByRole('alert')).toHaveTextContent('Saved entry changed. Refresh and try again.');
+});
+
+it('starts the selected row in a dialog above a long list and can cancel or retry a failed save',async()=>{
+  const rows=Array.from({length:25},(_,i)=>({...loan,id:'loan-'+i,name:'Employee '+i,employeeId:'CMLL'+(100+i),startMonth:'2026-12',schedule:{...schedule,recovered:0,status:'Not started'}}));
+  const posts:{url:string;body:Record<string,unknown>}[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push({url,body:JSON.parse(String(options.body))});return Response.json({error:'Unable to start this entry. Refresh and try again.'},{status:409});}
+    return Response.json({loans:rows,today:'2026-12-01'});
+  }));
+  render(<LoanAdvances grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open the loan of Employee 0'}));
+  const start=screen.getByRole('button',{name:'Start EMI deductions for Employee 24 (CMLL124)'});
+  fireEvent.click(start);
+  const name='Start EMI deductions for Employee 24 (CMLL124)';
+  let dialog=within(screen.getByRole('dialog',{name}));
+  expect(dialog.getByLabelText('First deduction month')).toHaveValue('2026-12');
+  fireEvent.click(dialog.getByRole('button',{name:'Close'}));
+  expect(screen.queryByRole('dialog',{name})).toBeNull();
+  expect(posts).toHaveLength(0);
+  fireEvent.click(start);
+  dialog=within(screen.getByRole('dialog',{name}));
+  fireEvent.change(dialog.getByLabelText('First deduction month'),{target:{value:'2027-01'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Start EMI deductions'}));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Unable to start this entry. Refresh and try again.');
+  expect(posts).toEqual([{url:expect.stringContaining('/loans/loan-24'),body:{action:'start',month:'2027-01'}}]);
+  expect(dialog.getByRole('button',{name:'Start EMI deductions'})).toBeEnabled();
 });

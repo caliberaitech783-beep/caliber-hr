@@ -71,3 +71,8 @@
 .rect-calendar-check summary{cursor:pointer;font-weight:600}
 .rect-check-result{display:grid;gap:8px;margin-top:8px}
 .rect-check-result p{margin:0}
+.rect-conflicts{margin:12px 0}
+.rect-conflicts-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0 6px}
+.rect-conflicts-bar button{display:inline-flex;align-items:center;gap:6px}
+.rect-conflicts-bar svg{width:16px;height:16px}
+.rect-conflicts-table{max-height:420px;overflow:auto}

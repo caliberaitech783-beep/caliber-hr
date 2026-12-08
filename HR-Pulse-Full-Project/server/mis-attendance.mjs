@@ -229,6 +229,8 @@ export function createMisAttendance(pool, {fetchMis = fetch, readLimit} = {}) {
       const times = mark === 'times' ? {start: String(start || ''), end: String(end || '')} : {};
       return change(profile, grant, 'change', {site, date, shift, employeeId, mark, reason, ...times}, 'ASK_MIS_ATTENDANCE_CHANGE');
     }
+    // Cancel a waiting request: Pulse-II stops its OTP at once (owner, 7 Dec 2026). Nothing was changed before the OTP.
+    if (route === 'mis/change/cancel' && method === 'POST') return change(profile, grant, 'change/cancel', {id: input?.id}, 'MIS_ATTENDANCE_CHANGE_CANCELLED');
     if (route === 'mis/change/verify' && method === 'POST') {
       const done = await change(profile, grant, 'change/verify', {id: input?.id, otp: input?.otp}, 'MIS_ATTENDANCE_CHANGED');
       // The next read of every site must come from Pulse-II, not from the 30 second copy.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {requestSiteFilterSql,setRequestSiteColumnReady} from './request-site-filter.mjs';
+import {requestKinds} from './request-site-setup.mjs';
 
 test('site filter uses stored request sites once the column is ready, with the full test only for rows without them',()=>{
   setRequestSiteColumnReady(false);
@@ -24,4 +25,8 @@ test('an employee reference without a number never matches by number',()=>{
 test('site filter refuses unsafe aliases and parameters',()=>{
   assert.throws(()=>requestSiteFilterSql('r;drop','$1'));
   assert.throws(()=>requestSiteFilterSql('r','1'));
+});
+
+test('precomputes sites for leave allocations as well as leave and OD requests',()=>{
+  assert.deepEqual(requestKinds,['leaveRequests','outDutyRequests','leaveAllocations']);
 });

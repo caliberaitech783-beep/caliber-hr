@@ -4,7 +4,8 @@ export type TrialCheck={aadhaar:string;complete:boolean;pending:boolean;blocked:
 export type TrialMatch={formNo:string;result:'PASS'|'FAIL';site:string;trialDate:string;savedAt:string;post?:string;failureReason?:string;equipment?:string};
 function resultDate(match:TrialMatch){
  const format=(value:string)=>{if(!value)return '';const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'});};
- const trial=format(match.trialDate),saved=format(match.savedAt);
+ const stamp=(value:string)=>{const date=value?new Date(value):null;return date&&!Number.isNaN(date.getTime())?format(value)+', '+date.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}):'';};
+ const trial=format(match.trialDate),saved=stamp(match.savedAt);
  return trial?`${match.result==='PASS'?'Passed':'Failed'} on ${trial}`:saved?`${match.result} recorded on ${saved} (trial date unavailable)`:'Trial date unavailable';
 }
 export default function TrialAadhaarHistory({form,currentFormNo,onCheck}:{form:RefObject<HTMLFormElement|null>;currentFormNo:string;onCheck?:(state:TrialCheck)=>void}){

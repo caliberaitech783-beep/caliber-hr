@@ -1,4 +1,4 @@
--- Site / Office of leave and OD requests, worked out once when a request is saved (3 Dec 2026).
+-- Site / Office of leave, OD and allocation records, worked out once when a record is saved.
 -- Choosing a site on Leave Request used to test every request against four site sources and every employee of
 -- the site, for each page, twice (count + page). With the imported leave this went past the 5-second database
 -- limit and the page showed "Unable to complete the request". Each request now carries request_site_ids: every

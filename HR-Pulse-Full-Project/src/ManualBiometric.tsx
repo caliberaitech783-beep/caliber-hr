@@ -34,7 +34,9 @@ export type DatPerson={id:string;biometricId:string;code:string;name:string;desi
  /** noPunch: on the Biometric Exception Master with no punch in these dates (biometricId is then "EX-" + Employee ID). */
  noPunch?:boolean};
 export type DatRegister={site:string;from:string;to:string;dates:string[];machines:{key:string;machineNo:number;name:string;days:string[]}[];people:DatPerson[];
- unknown:{biometricId:string;punches:number;reason:string;machines:string[];lines?:number}[]};
+ unknown:{biometricId:string;punches:number;reason:string;machines:string[];lines?:number}[];
+ // Working at another site (dat-deputation.mjs): people of other sites whose punches on this site's machines count at their own site.
+ deputedOut?:{code:string;name:string;homeSite:string;machineId:string;from:string;to:string;punches:number}[]};
 export type DatLock={day:string;punches:number;people:number;savedBy:string;savedAt:string};
 
 export const BATCH=2000,MAX_DAYS=31;
@@ -42,6 +44,8 @@ const TABS=[['import','Import .DAT'],['attendance','Attendance'],['files','Impor
 type Tab=typeof TABS[number][0];
 const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
 const show=(day:string)=>day?day.split('-').reverse().join('-'):'—';
+// A punch with its time (owner, 8 Dec 2026): '2026-12-01T08:15:00' → '01-12-2026 08:15'.
+const showPunch=(at:string)=>at?[show(at.slice(0,10)),at.slice(11,16)].filter(Boolean).join(' '):'—';
 const india=()=>new Date(Date.now()+330*60_000).toISOString().slice(0,10);
 const addDays=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86_400_000).toISOString().slice(0,10);
 const n=(value:number)=>value.toLocaleString('en-IN');
@@ -140,7 +144,7 @@ export default function ManualBiometric({grant,otherStaff=false}:{grant:string;o
  </section>;
 }
 
-const PERSON_COLUMNS=[['biometricId','Machine user ID'],['employeeCode','Employee ID'],['name','Name'],['designation','Designation'],['department','Department'],['found','Employee Master'],['punches','Punches'],['in','In'],['out','Out'],['first','First date'],['last','Last date']].map(([key,label])=>({key,label}));
+const PERSON_COLUMNS=[['biometricId','Machine user ID'],['employeeCode','Employee ID'],['name','Name'],['designation','Designation'],['department','Department'],['found','Employee Master'],['punches','Punches'],['in','In'],['out','Out'],['first','First punch'],['last','Last punch']].map(([key,label])=>({key,label}));
 /** Import .DAT: choose the machine and the file, check it, then import. */
 export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(from:string,to:string)=>void}){
  const today=india();
@@ -197,7 +201,7 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
    if(p.punchedAt<c.from)c.from=p.punchedAt;if(p.punchedAt>c.to)c.to=p.punchedAt;count.set(p.biometricId,c);}
   return file.ids.map(id=>{const p=byId.get(id),c=count.get(id)!;
    return {biometricId:id,employeeCode:p?.matches===1?p.employeeCode:'',name:p?.matches===1?p.name:'',designation:p?.matches===1?p.designation:'',department:p?.matches===1?p.department:'',
-    found:!p||p.matches===0?'Not found':p.matches>1?'On two lines':'Found',punches:String(c.punches),in:String(c.in),out:String(c.out),first:show(c.from.slice(0,10)),last:show(c.to.slice(0,10))};});
+    found:!p||p.matches===0?'Not found':p.matches>1?'On two lines':'Found',punches:String(c.punches),in:String(c.in),out:String(c.out),first:showPunch(c.from),last:showPunch(c.to)};});
  },[file,check]);
  const span=file?Math.round((Date.parse(file.to)-Date.parse(file.from))/86_400_000)+1:0;
  const viewFrom=file?(span>MAX_DAYS?addDays(file.to,-(MAX_DAYS-1)):file.from):'';
@@ -212,7 +216,7 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
     <label>.DAT file<input type="file" accept=".dat,.txt" aria-label=".DAT file" onChange={e=>void pick(e.target.files)}/></label>
     <button type="button" className="roster-save" disabled={!file||!machineNo||Boolean(busy)} onClick={()=>void runCheck()}>{busy==='check'?<RefreshCw className="spin"/>:<CheckCircle2/>}Check file</button>
    </div>
-   {machines&&machines.length>0&&<p className="dat-machines">Machines of {site}: {machines.map(m=><span key={m.key}><b>{m.machineNo}</b> {m.name||'—'} · {n(m.punches)} punches{m.lastPunch?` · last ${show(m.lastPunch.slice(0,10))}`:''}</span>)}</p>}
+   {machines&&machines.length>0&&<p className="dat-machines">Machines of {site}: {machines.map(m=><span key={m.key}><b>{m.machineNo}</b> {m.name||'—'} · {n(m.punches)} punches{m.lastPunch?` · last ${showPunch(m.lastPunch)}`:''}</span>)}</p>}
    {fileError&&<p className="error" role="alert">{fileError}</p>}
    {mismatch&&<p className="roster-warn" role="alert"><TriangleAlert/>The file name says machine no. {fileSays}, but machine no. {machineNo} is chosen. Check that this is the right machine's file.</p>}
   </div>
@@ -398,6 +402,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
     <label>Date<select aria-label="Drill-down date" value={drill.date} onChange={event=>setDrill({...drill,date:event.target.value})}>{drillDates.map(item=><option key={item.date} value={item.date}>{show(item.date)} · {item.count} employee{item.count===1?'':'s'}</option>)}</select></label>
     <div className="attendance-table"><table aria-label="Exact employees by date"><thead><tr><th>Sr.</th>{drillHead('Date','date')}{drillHead('Employee ID','code')}{drillHead('Name','name')}{drillHead('Department','department')}{drillHead('Designation','designation')}{drillHead('Machine user ID','biometricId')}{drillHead('Status','status')}{drillHead('In','in')}{drillHead('Out','out')}{drillHead('Hours','hours')}{drillHead('Exact detail','calc')}</tr></thead><tbody>{drillSort.sorted.map(({person,day},index)=>{const [inn,out]=dayTimes(day);return <tr key={person.biometricId+day.date}><td>{index+1}</td><td>{show(day.date)}<small className="register-sub">{WEEKDAY[new Date(day.date+'T00:00:00Z').getUTCDay()]}</small></td><td>{person.code}</td><td>{nameButton(person)}</td><td>{person.department||'—'}</td><td>{person.designation||'—'}</td><td>{person.biometricId}</td><td><b className={dayClass(day)}>{dayCode(day)}</b></td><td>{inn||'—'}</td><td>{out||'—'}</td><td>{day.minutes?hm(day.minutes):'—'}</td><td className="dat-drill-detail">{day.calc.join(' · ')||'—'}</td></tr>;})}</tbody></table></div></section>}
    <p className="roster-saved" role="status">{n(data.people.length)} employee{data.people.length===1?'':'s'}{otherStaff?' (drivers and operators not included)':<> · {n(data.unknown.length)} unknown ID{data.unknown.length===1?'':'s'}</>} · machines: {data.machines.map(m=>`${m.machineNo}${m.name?' '+m.name:''} (${m.days.length} of ${data.dates.length} days with punches)`).join(', ')||'none imported'}. Press a day for its calculation and original punches.</p>
+   {(data.deputedOut?.length||0)>0&&<p className="roster-hint" role="status" aria-label="Working from another site">Working from another site (their punches here count at their own site): {data.deputedOut!.map(d=>`${d.code} ${d.name} of ${d.homeSite}, machine ID ${d.machineId}, ${d.from.split('-').reverse().join('-')} to ${d.to.split('-').reverse().join('-')} (${d.punches} punch${d.punches===1?'':'es'})`).join('; ')}.</p>}
    <div className="attendance-table freeze-head"><table className="register-grid dat-grid" aria-label={otherStaff?'Other Staff attendance':'Manual Biometric attendance'}>
     <thead><tr><th className="dat-fixed">Sr.</th><SortableHeader className="dat-fixed" label="Employee ID" sortKey="code" sort={gridSort.sort} onSort={gridSort.onSort}/><SortableHeader className="dat-fixed dat-name" label="Name" sortKey="name" sort={gridSort.sort} onSort={gridSort.onSort}/><SortableHeader label="WH" sortKey="wh" sort={gridSort.sort} onSort={gridSort.onSort}/>
      {data.dates.map(d=><th key={d} className={WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]==='Su'?'roster-sunday':undefined}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}

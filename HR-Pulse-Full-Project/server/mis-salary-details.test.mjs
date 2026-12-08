@@ -87,6 +87,28 @@ test('Employee Master salary fields take priority and partial fields remain usab
  ]);
 });
 
+// Owner, 7 Dec 2026: Employee Master showed a Non-HPC Fixed Salary of 18000 while Pulse-II was sent none and said
+// "Missing: Fixed Salary (Non-HPC)". Pulse-II is sent the amount the Employee Master screen shows.
+test('the fixed salary sent is the one Employee Master shows',()=>{
+ const register=[
+  {employee_id:'CMPL3101',site_id:'s1',salary_scheme:'NON-HPC',sources:[{fields:[['Fixed Salary','18000']]},{fields:[['Non-HPC Fixed Salary','18,000']]}]},
+  {employee_id:'CMPL3102',site_id:'s1',salary_scheme:'NON-HPC'},
+  {employee_id:'CMPL3103',site_id:'s1',salary_scheme:'NON-HPC'},
+  {employee_id:'CMPL3104',site_id:'s1',salary_scheme:'NON-HPC',sources:[{fields:[['Fixed Salary','18000']]},{fields:[['Fixed Salary','19000']]}]},
+  {employee_id:'CMPL3105',site_id:'s1',salary_scheme:'NON-HPC',fixed_salary:'21000',monthly_gross:'18000'},
+ ];
+ const joined=[
+  {code:'CMLL3102',site_id:'s1',office:{'Salary Type':'HPC','Skill Category':'1375','Monthly Gross Salary':'18000'}},
+  {code:'CMLL3103',site_id:'s2',office:{'Salary Type':'HPC','Skill Category':'1375','Monthly Gross Salary':'18000'}},
+ ];
+ const {people}=salaryDetails(register,joined),of=n=>people.find(p=>p.number===n);
+ assert.deepEqual([of('3101').scheme,of('3101').fixedSalary],['FIX',18000],'18000 and 18,000 are one amount');
+ assert.deepEqual([of('3102').scheme,of('3102').fixedSalary],['FIX',18000],'the joining record at the same site gives the gross');
+ assert.equal(of('3103').fixedSalary,0,'a joining record at another site is not this line\'s');
+ assert.equal(of('3104').fixedSalary,0,'two different imported amounts give none');
+ assert.equal(of('3105').fixedSalary,21000,'the saved Fixed Salary comes first');
+});
+
 test('the feed reads imported salary fields and keeps unclassified gross separate from fixed salary',async()=>{
  const pool={query:async sql=>{
   if(!sql.includes('hr_employee_master_register'))return {rows:[]};

@@ -33,6 +33,13 @@ import {employeeNumber} from './employee-number.mjs';
 
 export const MAX_MANUAL_PEOPLE = 3000;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
+// One OTP request a minute for the same person, site and kind of request (7 Dec 2026, as every Pulse-II OTP): the button cannot
+// flood the Directors' Telegram. Asking again after a minute replaces the earlier OTP, as before.
+export const OTP_ASK_GAP_SECONDS = 60;
+const askedJustNow = async (db, site, action, actor) => {
+  const {rows} = await db.query(`SELECT 1 FROM hr_dat_edit_requests WHERE site_id=$1 AND action=$2 AND requested_by=$3 AND requested_at>now()-make_interval(secs=>$4) LIMIT 1`, [site.id, action, actor, OTP_ASK_GAP_SECONDS]);
+  if (rows.length) fail('An OTP was sent less than a minute ago. Wait a minute, then ask again.', 429);
+};
 const clean = (value, max = 80) => String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const plain = value => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const dmy = day => day.split('-').reverse().join('-');
@@ -134,7 +141,8 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
   const numbers = [...new Set([...wanted.keys()].map(key => key.split('|')[0]))];
   const raw = (await db.query(`SELECT hr_employee_number(p.biometric_id) AS number,
       to_char(p.punched_at,'YYYY-MM-DD') AS day,p.biometric_id,p.device_serial,
-      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name
+      coalesce(m.site_id::text,'') AS machine_site_id,coalesce(m.name,'') AS machine_name,
+      coalesce((SELECT s.name FROM hr_records s WHERE s.kind='sites' AND s.id::text=m.site_id::text LIMIT 1),'') AS machine_site_name
     FROM hr_dat_punches p LEFT JOIN hr_dat_machines m ON m.machine_key=p.device_serial
     WHERE hr_employee_number(p.biometric_id)=ANY($1::text[])
       AND p.punched_at>=$2::date AND p.punched_at<$3::date+1
@@ -149,13 +157,22 @@ export async function punchLinkConflicts(db, site, from, to, manual, people) {
   for (const punch of raw) {
     const key = `${punch.number}|${punch.day}`, sheet = wanted.get(key);
     if (!sheet || final.get(key) !== 'A') continue;
-    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), wrongSite: false};
+    const held = grouped.get(key) || {employeeId: sheet.empId, name: sheet.name, date: punch.day, biometricIds: new Set(), machines: new Set(), wrongSite: false,
+      noSite: false, otherSites: new Set(), thisSite: false};
     held.biometricIds.add(String(punch.biometric_id || ''));
     held.machines.add(String(punch.machine_name || punch.device_serial || 'Unknown machine'));
-    if (!punch.machine_site_id || punch.machine_site_id !== String(site.id)) held.wrongSite = true;
+    if (!punch.machine_site_id) {held.wrongSite = true; held.noSite = true;}
+    else if (punch.machine_site_id !== String(site.id)) {held.wrongSite = true; held.otherSites.add(String(punch.machine_site_name || 'another site'));}
+    else held.thisSite = true;
     grouped.set(key, held);
   }
-  return [...grouped.values()].map(item => ({...item, biometricIds: [...item.biometricIds], machines: [...item.machines]}));
+  // Why it is held, in words HR can act on (owner, 7 Dec 2026: the list of every held line, not five).
+  const reasonOf = item => [
+    item.thisSite && `Punched on this site's machine but calculated A: check Manual Biometric › Unknown IDs for machine ID ${[...item.biometricIds].join(', ')}`,
+    item.otherSites.size && `Punched on a machine of ${[...item.otherSites].join(', ')}: check the machine's site in Biometric machines, or the employee's site`,
+    item.noSite && 'Punched on a machine with no site: set its site in Biometric machines'].filter(Boolean).join('; ');
+  return [...grouped.values()].map(({noSite, otherSites, thisSite, ...item}) => ({...item, biometricIds: [...item.biometricIds], machines: [...item.machines],
+    reason: reasonOf({noSite, otherSites, thisSite, biometricIds: item.biometricIds})}));
 }
 
 /**
@@ -221,7 +238,7 @@ export function buildRectification({register, manual, edits, locked, master = ne
     if (line) used.add(line.empId);
     if (isDriverOrOperator(p.designation, p.department)) continue;
     people.push({key: p.biometricId, biometricId: p.biometricId, code: p.code, name: p.name, designation: p.designation, department: p.department, inExcel: Boolean(line),
-      days: p.days.map(d => dayRow(d.date, d, line, number, editOf.get(p.biometricId + '|' + d.date)))});
+      days: p.days.map(d => dayRow(d.date, d, line, number, editOf.get(p.biometricId + '|' + d.date))), ...(p.deputed ? {deputed: p.deputed} : {})});
   }
   // In the Excel with no punch in these dates: listed with biometric missing (device outage when no machine of the site has a punch).
   for (const line of lines.values()) {
@@ -393,6 +410,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   async function checkOtp(db, req, id, otp, action) {
     if (!req || req.action !== action) fail('Request the OTP first.', 404);
     if (req.status === 'APPROVED') fail(action === 'UNLOCK' ? 'These days were already unlocked with this OTP.' : action === 'LINK' ? 'This ID was already linked with this OTP.' : 'These changes were already made with this OTP.', 409);
+    if (req.status === 'CANCELLED') fail('This request was cancelled. Request a new OTP.', 409);
     if (req.status === 'REPLACED') fail('A newer OTP was requested for this site. Use the newest OTP.', 409);
     if (new Date(req.expires_at) < new Date()) fail('OTP expired. Request a new OTP.', 410);
     if (req.attempts >= OTP_TRIES) fail('Too many wrong attempts. Request a new OTP.', 429);
@@ -449,6 +467,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       if (!picked.length) fail('Choose at least one Director.');
       const found = await linkLines(pool, site, biometricId), line = found.lines.find(l => l.registerId === registerId);
       if (!line) fail('Choose the Employee Master line this ID belongs to.');
+      await askedJustNow(pool, site, 'LINK', profile.actor);
       const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000), day = today();
       const changes = {biometricId, key: found.key, registerId, code: line.code, name: line.name, employeeSite: line.site, candidates: found.lines.length};
@@ -549,6 +568,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const manual = await readManual(pool, site, from, to);
       const sources = await readSources(site, from, to, manual);
       const rows = checkChanges(build(sources, manual, await readEdits(pool, site, from, to), await readLocks(pool, site, from, to)), changes);
+      await askedJustNow(pool, site, 'CHANGES', profile.actor);
       const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       await tx(async db => {
@@ -612,6 +632,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const route = await officeHrOnly(pool, site, profile);
       const picked = route.directors.filter(d => chosen.includes(norm(d.username)));
       if (!picked.length) fail('Choose at least one Director.');
+      await askedJustNow(pool, site, 'UNLOCK', profile.actor);
       const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       const days = await tx(async db => {
@@ -650,6 +671,17 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       });
       if (out.wrong !== undefined) fail(`Wrong OTP (${out.wrong} attempt${out.wrong === 1 ? '' : 's'} left).`, 400);
       return out;
+    }
+    // Cancel a waiting OTP request (changes, unlock or link): the OTP stops working at once. Office HR of the site, as for asking.
+    if (route === 'dat/rectification/cancel' && method === 'POST') {
+      const id = String(input?.id || '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Request the OTP first.');
+      const site = await findSite(pool, input?.site);
+      await officeHrOnly(pool, site, profile);
+      const gone = (await pool.query(`UPDATE hr_dat_edit_requests SET status='CANCELLED',otp_hash=NULL WHERE id=$1 AND site_id=$2 AND status='PENDING' RETURNING action`, [id, site.id])).rows[0];
+      if (!gone) fail('This request is no longer waiting: it was used, replaced or cancelled already.', 409);
+      await audit(pool, profile.actor, 'CANCEL_OTP_REQUEST', {site: site.name, id, action: gone.action || 'CHANGES'});
+      return {cancelled: true};
     }
     if (route === 'dat/rectification/lock' && method === 'POST') {
       const from = input?.from, to = input?.to; range(from, to);
@@ -703,7 +735,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         await holdSite(db, site);
         const locks = await readLocks(db, site, from, to), locked = new Set(locks.map(l => l.day));
         if (!locked.size) fail('No locked day in these dates: the Final Report already shows them as they stand.', 409);
-        const kept = new Map((await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,status,remark FROM hr_dat_final
+        const kept = new Map((await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,employee_code,status,remark FROM hr_dat_final
           WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows.map(r => [r.person_key + '|' + r.day, r]));
         const people = build(sources, await readManual(db, site, from, to), await readEdits(db, site, from, to), locks);
         const changes = [];
@@ -742,7 +774,46 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
           changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: target,
             remark: [row.remark, `${reason} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});
         }
-        for (const c of changes) await db.query('UPDATE hr_dat_final SET status=$4,remark=$5 WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, c.date, c.key, c.to, c.remark]);
+        // Working at another site (owner, 8 Dec 2026, step D): on a locked day of an entry the person's punches at the work
+        // site now count here. Home site: a locked A-like day (A, MP, DO, HM) or HD that his punches there make P / HD becomes
+        // that; a person with no locked line of the day gets one. Work site: his own locked line of such a day is taken out
+        // (his punches are counted at home). A P* (Directors' OTP), leave, OD or holiday line is never touched, and nobody
+        // else's line changes. With no entry nothing here runs.
+        const done = new Set(changes.map(c => c.key + '|' + c.date)), inserts = [], removals = [];
+        const rowOfNumber = new Map();
+        for (const r of kept.values()) { const n = employeeNumber(r.employee_code); if (n) rowOfNumber.set(n + '|' + r.day, r); }
+        for (const p of people) if (p.deputed) for (const d of p.days) {
+          const entry = p.deputed.find(e => e.from <= d.date && d.date <= e.to);
+          if (!entry || !locked.has(d.date) || !['P', 'HD'].includes(d.final)) continue;
+          const note = `Working at ${entry.site}: punches there counted`;
+          const row = kept.get(p.key + '|' + d.date) || rowOfNumber.get(employeeNumber(p.code) + '|' + d.date);
+          if (!row) {
+            inserts.push({p, d, remark: [d.remark, note].filter(Boolean).join(' · ').slice(0, 300)});
+            changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: '', to: d.final, insert: true});
+            continue;
+          }
+          if (done.has(row.person_key + '|' + d.date)) continue;
+          if (!(finalReportCode(row.status) === 'A' || (row.status === 'HD' && d.final === 'P'))) continue;
+          done.add(row.person_key + '|' + d.date);
+          changes.push({key: row.person_key, code: p.code, name: p.name, date: d.date, from: row.status, to: d.final,
+            remark: [row.remark, `${note} (was ${row.status})`].filter(Boolean).join(' · ').slice(0, 300)});
+        }
+        for (const away of sources.register.deputedOut || []) {
+          const number = employeeNumber(away.code);
+          if (number) for (const r of kept.values()) {
+            if (employeeNumber(r.employee_code) !== number || r.day < away.from || r.day > away.to || !locked.has(r.day)) continue;
+            if (!['P', 'HD', 'MP', 'A', 'DO', 'HM'].includes(r.status)) continue;
+            removals.push(r);
+            changes.push({key: r.person_key, code: away.code, name: away.name, date: r.day, from: r.status, to: `moved to ${away.homeSite}`, remove: true});
+          }
+        }
+        for (const c of changes) if (!c.insert && !c.remove) await db.query('UPDATE hr_dat_final SET status=$4,remark=$5 WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, c.date, c.key, c.to, c.remark]);
+        for (const r of removals) await db.query('DELETE FROM hr_dat_final WHERE site_id=$1 AND day=$2::date AND person_key=$3', [site.id, r.day, r.person_key]);
+        if (inserts.length) await db.query(`INSERT INTO hr_dat_final(site_id,day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark)
+          SELECT $1,x.d::date,x.k,x.c,x.n,x.g,x.t,x.s,x.b,x.m,x.i,x.r
+          FROM unnest($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[],$11::int[],$12::text[]) AS x(d,k,c,n,g,t,s,b,m,i,r)`,
+          [site.id, inserts.map(r => r.d.date), inserts.map(r => r.p.key), inserts.map(r => r.p.code), inserts.map(r => r.p.name), inserts.map(r => r.p.designation), inserts.map(r => r.p.department),
+            inserts.map(r => r.d.final), inserts.map(r => r.d.bio), inserts.map(r => r.d.manual), inserts.map(r => r.d.minutes), inserts.map(r => r.remark)]);
         const employees = [...new Map(changes.map(c => [c.key, c])).values()].map(c => ({code: c.code, name: c.name,
           days: changes.filter(x => x.key === c.key).map(x => ({date: x.date, from: x.from, to: x.to}))}));
         if (changes.length) await audit(db, profile.actor, 'REFRESH_LOCKED_ATTENDANCE', {site: site.name, from, to, days: changes.length,
