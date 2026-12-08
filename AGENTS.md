@@ -1,3 +1,11 @@
+# Pulse-II's salary sheet gets the bank details Bank Details shows (8 December 2026)
+
+Owner, 8 December 2026, with Pulse-II's Step 2 salary sheet of Dhoptala OB 2nd (IFSC code, Account no., Bank name all "—") beside Employee Master › Bank Details showing every account: "why in my report i am not getting bank details ... fix it and resolve".
+
+- Cause: Bank Details (`reportBankDetails` in `server/employee-master-register.mjs`) reads the line's own fields and, where they are blank, the imported workbook columns (Bank Name, IFSC Code, Account No…). The salary-details feed to Pulse-II (`server/mis-salary-details.mjs`) read only the line's own fields, so a site whose bank is only in the workbook columns sent no bank.
+- Rule: the feed takes each Employee Master line's bank through `reportBankDetails`, exactly as Bank Details shows it, then the same checks as before (valid account and IFSC, two different accounts on one number = none, a joining record first). Never read the bank for Pulse-II another way than Bank Details shows it.
+- Pulse-II takes it into its salary master within its keep time; a salary sheet already saved keeps the lines it was saved with until it is worked out and saved again. `server/mis-salary-details.test.mjs` checks it.
+
 # An action shows its date and time, in India time (8 December 2026)
 
 Owner, 8 December 2026, on the JOINING APPROVED message ("PM Sir – 07-12-2026"): "there is no time written in it", then "yes fix it". Wherever HR Pulse says when somebody did something, it shows the time with the date.
