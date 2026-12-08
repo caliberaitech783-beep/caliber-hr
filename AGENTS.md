@@ -1,3 +1,13 @@
+# A connect link never replaces a linked Telegram (security audit finding 1, 8 December 2026)
+
+Security audit of 8 December 2026 (`HR-Pulse-Security-Audit-2026-12-08.docx`), finding 1, critical: `telegram/trial-connect` and `telegram/joining-connect` make a connect link for any Pulse username (only the Approval Management menu is checked, which every HR login has), and opening a link overwrote the Telegram saved for that login. Any HR login could so take over a Director's OTPs and Approve buttons. Owner, 8 December 2026: "Plz go ahead".
+
+- Hard rule: opening a link never changes the Telegram a login already has. In `telegramWebhook` (`server/telegram.mjs`), after the link is read, the login's saved `telegram_user_id` is compared with the opener. Different: nothing is written, audit `TELEGRAM_LINK_REFUSED` (actor `telegram:<id>`), the real holder gets a warning on the bot, the opener is told why. Same Telegram, or no Telegram yet: connects as before, audit `TELEGRAM_LINKED` (`first` says whether it was new). Never weaken this to "replace when the link is new"; who made the link proves nothing.
+- A link made for another login writes audit `TELEGRAM_LINK_MADE` (`linkMadeFor`; `joining-connect`, `trial-connect`). Making the link is not refused: a person already on one bot must still be able to join another bot with the same Telegram.
+- Moving to a new Telegram: the person uses Disconnect my account (`telegram/disconnect`), or an administrator (unrestricted Master Configuration, `admin`) uses Telegram Hierarchy › Disconnect a login's Telegram (`telegram/disconnect-login`). Both write audit `TELEGRAM_DISCONNECTED`. Then a new link.
+- Tests: `server/telegram.test.mjs` (the three tests marked audit finding 1).
+- Not done yet from the audit: findings 2 to 15. Findings 2, 3, 9 and Delete all (5) wait for the owner's decisions.
+
 # Pulse-II's salary sheet gets the bank details Bank Details shows (8 December 2026)
 
 Owner, 8 December 2026, with Pulse-II's Step 2 salary sheet of Dhoptala OB 2nd (IFSC code, Account no., Bank name all "—") beside Employee Master › Bank Details showing every account: "why in my report i am not getting bank details ... fix it and resolve".
