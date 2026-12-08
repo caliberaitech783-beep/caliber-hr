@@ -290,6 +290,10 @@ const leaveRequestLink=async(db,actor)=>{const token=randomBytes(24).toString('b
  await db.query("DELETE FROM hr_telegram_link_tokens WHERE expires_at<now()");
  await db.query("INSERT INTO hr_telegram_link_tokens(hash,actor,bot,expires_at) VALUES($1,$2,'leave-request',now()+interval '7 days')",[hash(token),actor]);
  return `https://t.me/${botUsername('leave-request')}?start=${token}`;};
+/* Security audit, 8 Dec 2026, finding 1 (see the link-opening guard in telegramWebhook). */
+const LINK_REFUSED='This HRMS login is already connected to another Telegram account, so this link was not used. The person must first open HRMS › Telegram Hierarchy › Disconnect my account, or ask the HR administrator to disconnect it, and then open a new link.';
+const LINK_REFUSED_WARNING='⚠️ Someone opened a connect link for your Caliber HR login from another Telegram account. It was refused and nothing changed. If this was not you, tell the HR administrator.';
+const linkMadeFor=(db,profile,login,bot)=>login===profile.actor?null:db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINK_MADE','telegram',NULL,$2)",[profile.actor,{login,bot}]);
 const trialSiteNames=()=>hierarchyTemplates.filter(t=>!t.code.startsWith('CMLL-')).map(t=>t.name);
 async function cmllConnectLink(db,actor,minutes=10){
  const token=randomBytes(24).toString('base64url');
@@ -841,6 +845,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    if(!workflowConfigured('joining')||!workflowUsername('joining'))fail('Joining Approval bot is not configured on the server',503);
    const pulse=String(input.actor||profile.actor).trim().toLowerCase();if(!/^[-a-z0-9_.@]{1,100}$/.test(pulse))fail('Enter a Pulse username');
    if(pulse!==profile.actor&&!grantedMenus(profile).has('Approval Management'))fail('Approval Management permission required',403);
+   await linkMadeFor(pool,profile,pulse,'joining');
    if(cmllHrEnabled())return cmllConnectLink(pool,pulse,7*24*60);
    const token=randomBytes(24).toString('base64url');
    await tx(async db=>{await db.query("DELETE FROM hr_telegram_link_tokens WHERE (actor=$1 AND bot='joining') OR expires_at<now()",[pulse]);await db.query("INSERT INTO hr_telegram_link_tokens(hash,actor,bot,expires_at) VALUES($1,$2,'joining',now()+interval '7 days')",[hash(token),pulse]);});
@@ -850,6 +855,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    if(!grantedMenus(profile).has('Approval Management'))fail('Approval Management permission required',403);
    if(!trialConfigured()||!trialUsername())fail('Trial Status bot is not configured on the server',503);
    const phone=String(input.phone||'').replace(/\D/g,'').slice(-10),pulse=String(input.actor||'').trim().toLowerCase();if(!/^[-a-z0-9_.@]{1,100}$/.test(pulse)&&phone.length!==10)fail('Enter a Pulse username or a 10-digit mobile number');
+   await linkMadeFor(pool,profile,pulse||'trial:'+phone,trialBot());
    if(trialStatusReady())return tx(async db=>({url:await trialStatusLink(db,pulse||'trial:'+phone),botUsername:botUsername('trial-status')}));
    if(cmllHrEnabled())return cmllConnectLink(pool,pulse||'trial:'+phone,7*24*60);
    const actor=pulse||'trial:'+phone,token=randomBytes(24).toString('base64url');
@@ -1141,9 +1147,20 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
   }
   if(route==='disconnect'&&method==='POST'){await tx(async db=>{
    await db.query('DELETE FROM hr_telegram_link_tokens WHERE actor=$1',[profile.actor]);
-   await db.query('DELETE FROM hr_telegram_accounts WHERE actor=$1',[profile.actor]);
+   const gone=await db.query('DELETE FROM hr_telegram_accounts WHERE actor=$1',[profile.actor]);
+   if(gone.rowCount)await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_DISCONNECTED','telegram',NULL,$2)",[profile.actor,{login:profile.actor}]);
   });return {disconnected:true};}
   admin(profile);
+  if(route==='disconnect-login'&&method==='POST'){   /* a person with a new Telegram and no way to disconnect themselves: the administrator does it, on record */
+   const login=String(input.actor||'').trim().toLowerCase();if(!login||login.length>120)fail('Choose the login to disconnect');
+   return tx(async db=>{
+    await db.query('DELETE FROM hr_telegram_link_tokens WHERE actor=$1',[login]);
+    const gone=await db.query('DELETE FROM hr_telegram_accounts WHERE actor=$1',[login]);
+    if(!gone.rowCount)fail('This login has no Telegram connected.',404);
+    await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_DISCONNECTED','telegram',NULL,$2)",[profile.actor,{login}]);
+    return {disconnected:true,login};
+   });
+  }
   if(route==='hierarchies'&&method==='GET'){
    const sites=(await pool.query("SELECT s.id,s.code,s.name,h.data,h.version FROM hr_records s LEFT JOIN hr_telegram_hierarchies h ON h.site_id=s.id WHERE s.kind='sites' AND s.status='ACTIVE' ORDER BY s.name")).rows;
    const accounts=(await pool.query('SELECT actor,linked_at FROM hr_telegram_accounts ORDER BY actor')).rows;
@@ -1317,6 +1334,16 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    if(!link||link.bot!==bot){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:`This link has expired or was already used. Ask HR for a new ${workflowName} link.`,bot};if(mt)menu={chat:msg.chat.id,text:'This link has expired or was already used. Request a new link in HRMS.'};return;}
    const taken=(await db.query('SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 OR chat_id=$1',[String(msg.from.id)])).rows[0];
    if(taken&&taken.actor!==link.actor){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:'This Telegram account is already linked to another HRMS login.',bot};if(mt)menu={chat:msg.chat.id,text:'This Telegram account is already linked to another HRMS account.'};return;}
+   /* Security audit, 8 Dec 2026, finding 1: a link never replaces the Telegram a login already has. Before this, any HR login
+      could make a link for a Director's username and, by opening it, take over the Director's OTPs and Approve buttons.
+      To move to another Telegram the person disconnects first (Disconnect my account), or an administrator does it for them. */
+   const held=(await db.query('SELECT telegram_user_id AS held_id FROM hr_telegram_accounts WHERE actor=$1 FOR UPDATE',[link.actor])).rows[0]?.held_id;
+   if(held&&String(held)!==String(msg.from.id)){
+    await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINK_REFUSED','telegram',NULL,$2)",['telegram:'+msg.from.id,{login:link.actor,bot}]);
+    await queueTelegram(db,'link-refused:'+update.update_id,[link.actor],LINK_REFUSED_WARNING,bot);
+    if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:LINK_REFUSED,bot};if(mt)menu={chat:msg.chat.id,text:LINK_REFUSED};return;
+   }
+   await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINKED','telegram',NULL,$2)",[link.actor,{bot,telegram:String(msg.from.id),first:!held}]);
    if(mt){
     await db.query(`INSERT INTO hr_telegram_accounts(actor,chat_id,telegram_user_id,leave_connected,${connectedColumn}) VALUES($1,$2,$2,false,true) ON CONFLICT(actor) DO UPDATE SET chat_id=$2,telegram_user_id=$2,linked_at=now(),${connectedColumn}=true`,[link.actor,String(msg.from.id)]);
     await db.query("UPDATE hr_telegram_outbox SET next_attempt=now(),state='PENDING',attempts=0,last_error=NULL WHERE actor=$1 AND (bot IN ('leave','trial','joining','mt') OR ($2 AND bot='nagpur')) AND state IN ('PENDING','FAILED')",[link.actor,cmllHrEnabled()]);
