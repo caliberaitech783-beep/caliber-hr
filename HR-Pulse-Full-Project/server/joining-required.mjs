@@ -67,7 +67,8 @@ export function underageBirthDate(value, asOf = todayInIndia(), minYears = MINIM
 const siteKey = value => {
   const key = String(value||'').toLowerCase().replace(/\b2nd\b/g,'').replace(/[^a-z0-9]+/g,'')
     .replace(/^dh?u?d?h?ichua/,'dudhichua').replace(/^gouri/,'gauri');
-  return {nagpurco:'nagpurcorporateoffice',nagpuroffice:'nagpurcorporateoffice',chandrapurho:'chandrapurheadoffice',headofficechandrapur:'chandrapurheadoffice'}[key]||key;
+  // Jayant OB is the legacy/display name for East, including restored drafts. West stays distinct.
+  return {jayantob:'jayantobeast',nagpurco:'nagpurcorporateoffice',nagpuroffice:'nagpurcorporateoffice',chandrapurho:'chandrapurheadoffice',headofficechandrapur:'chandrapurheadoffice'}[key]||key;
 };
 export function siteProjectMismatch(office = {}) {
   const site = String(office['Site *']||'').trim(), project = String(office['Site / Project']||'').trim();
