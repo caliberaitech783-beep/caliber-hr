@@ -759,10 +759,11 @@ export default function EmployeeLocation({title='Employee Master',grant,module,n
    return;
   }
   const result=await api<{imported:number;submitted:number}>(grant,'import/employees','POST',{records,submitForApproval:true});
+  if(result.imported!==records.length||result.submitted!==records.length)throw new Error('Employee joining was not submitted for approval. Refresh the page and submit again; if it repeats, check the selected site’s Office Staff hierarchy in Approval Master.');
   return ()=>{
   setActiveDraft(undefined);setCreateKey(key=>key+1);
-  setEmployeesVersion(version=>version+1);setTab(result.submitted?'Employee Verify':'Update Existing Employee');
-  notice?.(result.submitted?'Employee submitted for joining approval. Editing is locked.':'Employee saved as draft. Assign and enable the site hierarchy before submitting for approval.');
+  setEmployeesVersion(version=>version+1);setTab('Employee Verify');
+  notice?.('Employee submitted for joining approval. Editing is locked.');
   };
  }
  function finishTrialJoining(){
