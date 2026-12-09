@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {hierarchyTemplates,validateHierarchy,nextApproval,approvalSteps,createHierarchies,withDriverTrainer,employeeHierarchy,isDriverOperator} from './joining-hierarchy.mjs';
+import {hierarchyTemplates,validateHierarchy,nextApproval,approvalSteps,createHierarchies,withDriverTrainer,employeeHierarchy,isDriverOperator,joiningSiteReference} from './joining-hierarchy.mjs';
 const configured=()=>({...hierarchyTemplates[0],enabled:true,steps:hierarchyTemplates[0].steps.map((s,i)=>({...s,approvers:i===3?['office-one','office-two']:i===4?['hr-one','hr-two']:i===5?['cmd','director','vp']:['site-'+i]}))});
 test('unassigned hierarchies can be saved only as disabled',()=>{assert.equal(validateHierarchy({...hierarchyTemplates[0],enabled:false}).enabled,false);assert.throws(()=>validateHierarchy({...hierarchyTemplates[0],enabled:true}),/Assign/);assert.equal(validateHierarchy(configured()).steps.length,6);});
 test('helpers use the Office Staff joining hierarchy, not Driver and Operator',()=>{assert.equal(isDriverOperator('TIPPER HELPER'),false);assert.equal(isDriverOperator('HELPER'),false);assert.equal(isDriverOperator('TIPPER DRIVER'),true);assert.equal(isDriverOperator('LATHE OPERATOR'),true);});
@@ -50,6 +50,15 @@ test('NCL and WCL add Driver Trainer before Project Manager; Nagpur does not',()
  for(const t of hierarchyTemplates)assert.deepEqual(t.steps.slice(1,3).map(s=>s.label),["NCL","WCL"].includes(t.group)?['Driver Trainer','Project Manager']:t.steps.slice(1,3).map(s=>s.label));
  assert.deepEqual(hierarchyTemplates.filter(t=>t.group==='WCL').map(t=>t.name),['Sasti OB','Dhoptala OB','Gauri Pauni OB','Majri OB','Hindustan Lalpeth OC']);
  assert.ok(!hierarchyTemplates.find(t=>t.code==='CMLL-CO').steps.some(s=>s.label==='Driver Trainer'));
+});
+test('joining display names resolve to the Site Master code used by Approval Master',()=>{
+ assert.equal(joiningSiteReference('Sasti OB'),'WCL-SASTI');
+ assert.equal(joiningSiteReference('Sasti OC'),'WCL-SASTI');
+ assert.equal(joiningSiteReference('Majri OC'),'WCL-MAJRI');
+ assert.equal(joiningSiteReference('Dhoptala OB 2nd'),'WCL-DHOPTALA');
+ assert.equal(joiningSiteReference('Gouri Pauni OB 2nd'),'WCL-GAURI');
+ assert.equal(joiningSiteReference('Dudhichua East OB'),'NCL-DUDE');
+ assert.equal(joiningSiteReference('not configured'),'not configured');
 });
 test('saved NCL hierarchies show an empty Driver Trainer step before Project Manager',()=>{
  const saved={code:'NCL-JAYANT',group:'NCL',steps:[{stage:1,label:'HR Manager',approvers:['a']},{stage:1,label:'Project Manager',approvers:['b']},{stage:2,label:'HR Manager — either one',approvers:['c']},{stage:2,label:'Final approval — any one',approvers:['d']}]};

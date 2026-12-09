@@ -12,7 +12,7 @@ import {lpcSalary} from './lpc-salary.mjs';
 import {createLpcConvert} from './lpc-convert.mjs';
 import {createAttendance} from './attendance.mjs';
 import {officeStaffHierarchy} from './office-staff-routing.mjs';
-import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator} from './joining-hierarchy.mjs';
+import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator,joiningSiteReference} from './joining-hierarchy.mjs';
 import {createHolidayDocuments,holidayAliases} from './holiday-documents.mjs';
 import {createEmployeeDocuments} from './employee-documents.mjs';
 import {createEmployeeMasterRegister,isEmployeeEntry} from './employee-master-register.mjs';
@@ -597,6 +597,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
             if(companies.rowCount!==1)throw problem(`Row ${count+1}: configure exactly one active company before importing the Corporate / HO format`);
             input.companyId=companies.rows[0].id;
           }
+          if(officeData&&!uuid(input.siteId))input.siteId=joiningSiteReference(input.siteId||officeData['Site *']||officeData.Site);
           for(const field of modules.employees.fields.filter(x=>x.type==='reference')){
             if(input[field.key]&&!uuid(input[field.key])){
               const found=await db.query("SELECT id FROM hr_records WHERE kind=$1 AND (code=$2 OR ($3 AND lower(name)=lower($2))) AND status IN ('ACTIVE','APPROVED') LIMIT 2",[field.reference,String(input[field.key]).trim(),Boolean(officeData)]);

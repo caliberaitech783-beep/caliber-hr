@@ -25,6 +25,7 @@ function fixture({siteCode,hierarchyActive=false,steps=obSteps}){
  const db={release(){},async query(sql,params=[]){
   if(/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)||sql.includes('pg_advisory'))return {rows:[],rowCount:0};
   if(sql.startsWith('INSERT INTO hr_records')&&params[1]==='employees'){saved={id:params[0],kind:'employees',code:params[2],name:params[3],data:params[4],status:params[5],version:1};return {rows:[saved],rowCount:1};}
+  if(sql.startsWith('SELECT id FROM hr_records WHERE kind=$1')&&params[0]==='sites'&&params[1]===siteCode)return {rows:[{id:siteId}],rowCount:1};
   if(saved&&sql.startsWith('SELECT * FROM hr_records WHERE id=$1')&&params[0]===saved.id)return {rows:[saved],rowCount:1};
   if(sql.startsWith('SELECT * FROM hr_records WHERE id=$1 AND kind=$2'))return {rows:[{id:params[0],kind:params[1],code:params[1]==='sites'?siteCode:'C1',name:'Ref',status:'ACTIVE',data:{}}],rowCount:1};
   if(sql.startsWith('INSERT INTO hr_approvals')){approvals.push({sql,params});return {rows:[{id:params[0]}],rowCount:1};}
@@ -46,6 +47,14 @@ test('OB / COAL site: Submit Employee goes Site PM → Office HR → Regional HR
   assert.equal(approvals.length,1,'one approval request is created');
   assert.deepEqual(routeOf(approvals[0]),['site.pm','office.hr',regional,'mohitchadda,manishchadda,rahulchadda'],siteCode);
  }
+});
+
+test('completed Sasti joining recovers its selected site from office data and uses the enabled Office Staff hierarchy',async()=>{
+ const {service,approvals}=fixture({siteCode:'WCL-SASTI',hierarchyActive:true});
+ const selectedByName={...employee,siteId:'',__officeData:{...officeData,'Site *':'Sasti OB','Site / Project':'Sasti OB','Accommodation Category':'Camp','Mess Plan':'NO'}};
+ assert.deepEqual(await service.importEmployees(profile,[selectedByName],true),{imported:1,submitted:1,status:'PENDING'});
+ assert.equal(approvals.length,1);
+ assert.deepEqual(routeOf(approvals[0]),['site.pm','office.hr','viratsingh','mohitchadda,manishchadda,rahulchadda']);
 });
 
 test('OB / COAL site without Site PM or Office HR: a clear message, never a silent draft',async()=>{
