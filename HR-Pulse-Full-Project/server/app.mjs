@@ -130,6 +130,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
         return send(200,await service.misIncrementArrears(req.headers['x-mis-sync-key'],{month:url.searchParams.get('month')}));
       }
+      // POST: Pulse-II takes (claim) or gives back (release) the arrears its salary sheet pays, so each is paid once.
+      if(path==='/api/integrations/mis/increment-arrears/claim'){
+        if(!service?.misIncrementArrearClaim)throw problem('Service unavailable',503);
+        if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
+        return send(200,await service.misIncrementArrearClaim(req.headers['x-mis-sync-key'],await body(req,1_000_000)));
+      }
       if(path==='/api/integrations/mis/loan-recoveries'){
         if(!service?.misLoanRecoveries)throw problem('Service unavailable',503);
         if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}

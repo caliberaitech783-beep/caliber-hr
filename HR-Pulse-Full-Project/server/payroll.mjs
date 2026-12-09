@@ -6,7 +6,7 @@ import {monthName} from './payslip-text.mjs';
 import {SITE_HR_LABEL} from './site-staff-routing.mjs';
 import {queueTelegram} from './telegram.mjs';
 import {readLoanRecovery,recordPayrollRecovery} from './loans.mjs';
-import {readIncrementArrear} from './salary-increments.mjs';
+import {readIncrementArrear,recordPayrollArrear} from './salary-increments.mjs';
 import {messFor} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {loadHeads,loadActiveEntries,headsFor,personSkill} from './salary-heads.mjs';
@@ -484,7 +484,7 @@ export async function payroll(db,profile,method,params,input) {
   // Loan and Advances: the month's due of each loan; finalize locks the loans so the amount cannot change under it.
   const loans=period?.slip?null:await readLoanRecovery(db,employee.code,month,{lock:method==='POST'&&input?.action==='finalize'});
   // Salary Increment: the approved arrears of the month; a finalized slip keeps what it was issued with.
-  const arrears=period?.slip?null:await readIncrementArrear(db,employee.code,month);
+  const arrears=period?.slip?null:await readIncrementArrear(db,employee.code,month,{lock:method==='POST'&&input?.action==='finalize'});
   // Mess Master: the joining record's mess rule on the saved master; a finalized slip keeps what it was issued with.
   const mess=period?.slip?null:messFor(employee.office,await loadMessMaster(db));
   // Salary Head Master: an HPC person's heads replace the structure; a finalized slip keeps what it was issued with.
@@ -537,6 +537,8 @@ export async function payroll(db,profile,method,params,input) {
       const signature=signSlip(slip);
       if(signature) slip.signature=signature;
       await recordPayrollRecovery(db,loans,month,slip.ref,profile.actor);
+      // The increment arrears on this payslip are paid here: Pulse-II's salary sheet no longer gets them.
+      await recordPayrollArrear(db,arrears,slip.ref);
     } else if(action==='settlement'){
       if(!period?.slip) throw fail('Finalize the last monthly payroll first.');
       const later=await db.query('SELECT 1 FROM hr_payroll_period WHERE employee_id=$1 AND month>$2 AND slip IS NOT NULL LIMIT 1',[employeeId,month]);
