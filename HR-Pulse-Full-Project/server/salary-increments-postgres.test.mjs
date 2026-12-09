@@ -53,11 +53,11 @@ export async function incrementScenario(pool) {
   assert.equal(saved.employees, 2);
   await assert.rejects(service.salaryIncrementAction(P('sitehr'), {...form, action: 'save'}), /Already has an increment/);
 
-  const rhrList = await service.salaryIncrements(P('viratsing'), new URLSearchParams('view=approval'));
+  const rhrList = await service.salaryIncrements(P('viratsingh'), new URLSearchParams('view=approval'));
   assert.equal(rhrList.role, 'RHR');
   assert.equal(rhrList.increments.length, 2);
   const ids = rhrList.increments.map(r => r.id);
-  assert.equal((await service.salaryIncrementAction(P('viratsing'), {action: 'approve', ids})).status, 'DIRECTOR');
+  assert.equal((await service.salaryIncrementAction(P('viratsingh'), {action: 'approve', ids})).status, 'DIRECTOR');
   const done = await service.salaryIncrementAction(P('mohitchadda'), {action: 'approve', ids});
   assert.equal(done.status, 'APPROVED');
   assert.equal(done.applied, 2);

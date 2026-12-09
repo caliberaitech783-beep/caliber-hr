@@ -117,11 +117,11 @@ test('salary increment route: only RHR and Directors approve; an RHR never passe
   const service = createSalaryIncrements(pool, {today: () => today});
   await assert.rejects(service.salaryIncrementAction({...PAYROLL, actor: 'sitehr'}, {action: 'approve', ids}), /Only the RHR and the Directors/);
   await assert.rejects(service.salaryIncrementAction({...PAYROLL, actor: 'mohitchadda'}, {action: 'approve', ids}), /not waiting for Director/);
-  const own = fakePool([line({createdBy: 'viratsing'})]);
-  await assert.rejects(createSalaryIncrements(own.pool, {today: () => today}).salaryIncrementAction({...PAYROLL, actor: 'viratsing'}, {action: 'approve', ids}), /another RHR/);
-  await assert.rejects(service.salaryIncrementAction({...PAYROLL, actor: 'viratsing'}, {action: 'reject', ids, remark: 'no'}), /why it is rejected/);
-  await assert.rejects(service.salaryIncrementAction({permissions: {hrDesktopAccess: []}, actor: 'viratsing'}, {action: 'approve', ids}), /Payroll Management/);
-  const passed = await service.salaryIncrementAction({...PAYROLL, actor: 'viratsing'}, {action: 'approve', ids});
+  const own = fakePool([line({createdBy: 'viratsingh'})]);
+  await assert.rejects(createSalaryIncrements(own.pool, {today: () => today}).salaryIncrementAction({...PAYROLL, actor: 'viratsingh'}, {action: 'approve', ids}), /another RHR/);
+  await assert.rejects(service.salaryIncrementAction({...PAYROLL, actor: 'viratsingh'}, {action: 'reject', ids, remark: 'no'}), /why it is rejected/);
+  await assert.rejects(service.salaryIncrementAction({permissions: {hrDesktopAccess: []}, actor: 'viratsingh'}, {action: 'approve', ids}), /Payroll Management/);
+  const passed = await service.salaryIncrementAction({...PAYROLL, actor: 'viratsingh'}, {action: 'approve', ids});
   assert.equal(passed.status, 'DIRECTOR');
 });
 
