@@ -24,9 +24,9 @@ const vinod={actor:'VinodPinjarkar',name:'Vinod Pinjarkar'},mohit={actor:'mohitc
 const P=new URLSearchParams;
 
 test('the six named logins and their roles',()=>{
- assert.deepEqual(SALARY_HOLD_RHR,['vinodpinjarkar','viratsing','rohitkarade']);
+ assert.deepEqual(SALARY_HOLD_RHR,['vinodpinjarkar','viratsingh','rohitkarade']);
  assert.deepEqual(SALARY_HOLD_DIRECTORS,['mohitchadda','manishchadda','rahulchadda']);
- assert.deepEqual(['VINODPINJARKAR','viratsing','rohitkarade','mohitchadda','ManishChadda','rahulchadda','someone',''].map(salaryHoldRole),['RHR','RHR','RHR','Director','Director','Director','','']);
+ assert.deepEqual(['VINODPINJARKAR','viratsingh','rohitkarade','mohitchadda','ManishChadda','rahulchadda','someone',''].map(salaryHoldRole),['RHR','RHR','RHR','Director','Director','Director','','']);
  assert.deepEqual(parseSalaryHoldTap('sh:r:42'),{release:true,holdId:42});
  assert.deepEqual(parseSalaryHoldTap('sh:k:7'),{release:false,holdId:7});
  for(const bad of ['sh:r:','sh:x:1','sh:r:1;drop','ta:x'])assert.equal(parseSalaryHoldTap(bad),null,bad);
@@ -105,12 +105,12 @@ test('the feed: Office HR saves → RHR; RHR passes → Directors with a decisio
  assert.deepEqual(await hold.pollSalaryHold(),{told:6});
  assert.deepEqual([mis.calls[1].url.searchParams.get('trailAfter'),mis.calls[1].url.searchParams.get('runAfter'),feed.trail_after,feed.run_after],['30','8','34','9']);
  assert.deepEqual(queued.map(q=>[q.key,q.to.join(','),q.bot]),[
-  ['salary-hold:save:9','vinodpinjarkar,viratsing,rohitkarade','mt'],
+  ['salary-hold:save:9','vinodpinjarkar,viratsingh,rohitkarade','mt'],
   ['salary-hold:step:31','mohitchadda,manishchadda,rahulchadda','mt'],
   ['salary-hold:decide:31:12','mohitchadda,manishchadda,rahulchadda','mt'],
   ['salary-hold:decide:31:13','mohitchadda,manishchadda,rahulchadda','mt'],
-  ['salary-hold:step:32','vinodpinjarkar,viratsing,rohitkarade,mohitchadda,manishchadda,rahulchadda','mt'],
-  ['salary-hold:step:34','vinodpinjarkar,viratsing,rohitkarade,mohitchadda,manishchadda,rahulchadda','mt']]);
+  ['salary-hold:step:32','vinodpinjarkar,viratsingh,rohitkarade,mohitchadda,manishchadda,rahulchadda','mt'],
+  ['salary-hold:step:34','vinodpinjarkar,viratsingh,rohitkarade,mohitchadda,manishchadda,rahulchadda','mt']]);
  assert.deepEqual(queued[2].markup.inline_keyboard[0].map(b=>b.callback_data),['sh:r:12','sh:k:12']);
  assert.match(queued[0].text,/READY FOR RHR REVIEW\nMajri OB · November 2026 · SC-1\nSaved by Office HR: Site HR\n112 employees · To pay ₹39,16,560/);
  assert.match(queued[1].text,/Passing 109 · ₹38,42,610\nOn hold 2 · ₹50,320/);
@@ -122,7 +122,7 @@ test('the feed: Office HR saves → RHR; RHR passes → Directors with a decisio
 test('the texts and who is told, step by step',()=>{
  assert.equal(stepNotice({action:'held',role:'RHR'}),null,'an RHR hold is told when the sheet is passed');
  assert.deepEqual(stepNotice({action:'held',role:'Director',site:'S',month:'2026-11',calcNo:'C',name:'A',employeeId:'CMPL1',remark:'KYC pending',by:'Mohit Chadda',details:{toPay:100}}).to,[...SALARY_HOLD_RHR]);
- assert.deepEqual(stepNotice({action:'sent-back',byLogin:'mohitchadda',site:'S',month:'m',calcNo:'C',by:'Mohit',role:'Director',remark:'r',details:{to:'RHR'}}).to,['vinodpinjarkar','viratsing','rohitkarade','manishchadda','rahulchadda']);
+ assert.deepEqual(stepNotice({action:'sent-back',byLogin:'mohitchadda',site:'S',month:'m',calcNo:'C',by:'Mohit',role:'Director',remark:'r',details:{to:'RHR'}}).to,['vinodpinjarkar','viratsingh','rohitkarade','manishchadda','rahulchadda']);
  assert.deepEqual(stepNotice({action:'reopened',site:'S',month:'m',calcNo:'C',remark:'r'}).to,[...SALARY_HOLD_DIRECTORS]);
  assert.equal(stepNotice({action:'release-asked'}),null);
  assert.match(savedText({site:'S',month:'2026-11',calcNo:'C',by:'X',employees:1,toPay:1}),/Save and pass/);

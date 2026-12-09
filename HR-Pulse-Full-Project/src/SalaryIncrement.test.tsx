@@ -21,7 +21,7 @@ beforeEach(()=>{posts=[];vi.mocked(api).mockImplementation(async(_g,path,method,
  throw new Error('unexpected '+path);});});
 
 it('works out the increment on the server, shows the lines and sends it to RHR',async()=>{
- render(<SalaryIncrement grant="g" actor="viratsing"/>);
+ render(<SalaryIncrement grant="g" actor="viratsingh"/>);
  expect(await screen.findByDisplayValue('RHR')).toBeInTheDocument();
  for(const tab of ['Increment','Approval','Register','Employee Details','Summary','Increment History','Rule Book'])expect(screen.getByRole('tab',{name:tab})).toBeInTheDocument();
  expect(screen.getByText(/only after Director approval/)).toBeInTheDocument();
@@ -40,7 +40,7 @@ it('works out the increment on the server, shows the lines and sends it to RHR',
 });
 
 it('lets the RHR approve the ticked lines',async()=>{
- render(<SalaryIncrement grant="g" actor="viratsing"/>);
+ render(<SalaryIncrement grant="g" actor="viratsingh"/>);
  fireEvent.click(screen.getByRole('tab',{name:'Approval'}));
  fireEvent.click(await screen.findByRole('checkbox',{name:'Pick Sumant Kumar'}));
  fireEvent.click(screen.getByRole('button',{name:/^Approve/}));
