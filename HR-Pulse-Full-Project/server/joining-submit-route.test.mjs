@@ -85,3 +85,17 @@ test('Jayant legacy and restored draft site names match East in both directions,
  assert.equal(siteProjectMismatch({'Site *':'Jayant OB West','Site / Project':'JAYANT OB WEST'}),'');
  assert.match(siteProjectMismatch({'Site *':'Jayant OB East','Site / Project':'Majri OB'}),/must be the selected site/);
 });
+
+test('Dudhichua East joining accepts reversed OB word order in saved drafts without matching West',()=>{
+ const east=['Dudhichua OB East','DUDHICHUA EAST OB','Dhudhichua East OB','Dudichua OB East','  dudhichua east ob  '];
+ for(const site of east)for(const project of east){
+  const office={'Site *':site,'Site / Project':project};
+  assert.equal(siteProjectMismatch(office),'');
+  assert.deepEqual(office,{'Site *':site,'Site / Project':project});
+ }
+ for(const site of east)for(const west of ['Dudhichua OB West','DUDHICHUA WEST OB','Dhudhichua OB West']){
+  assert.match(siteProjectMismatch({'Site *':site,'Site / Project':west}),/must be the selected site/);
+  assert.match(siteProjectMismatch({'Site *':west,'Site / Project':site}),/must be the selected site/);
+ }
+ assert.match(siteProjectMismatch({'Site *':'Dudhichua OB East','Site / Project':'Jayant OB East'}),/must be the selected site/);
+});
