@@ -1,0 +1,60 @@
+# Render Blueprint: a separate TEST copy of HR Pulse (website + API + its own empty database).
+# The live HR Pulse stays on Azure (hrpulse.cmll.in, hr-api-cmll-783, database "hr"); nothing here reaches it.
+# No Telegram bot tokens are set, so the live bots keep answering on Azure.
+# Free plans: the API sleeps after 15 minutes without requests, and Render deletes a free database after 30 days.
+# Steps: HR-Pulse-Full-Project/deployment/render/README.md
+
+databases:
+  - name: hr-pulse-test-db
+    plan: free
+    databaseName: hr
+    user: hr_pulse
+
+services:
+  - type: web
+    name: hr-pulse-test-api
+    runtime: node
+    plan: free
+    rootDir: HR-Pulse-Full-Project/server
+    buildCommand: >-
+      npx --yes pnpm@10 install --ignore-workspace --frozen-lockfile --prod &&
+      rm -f bootstrap.mjs &&
+      printf '{"commit":"%s","host":"render"}\n' "$RENDER_GIT_COMMIT" > release.json
+    startCommand: node index.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: PGHOST
+        fromDatabase: {name: hr-pulse-test-db, property: host}
+      - key: PGPORT
+        fromDatabase: {name: hr-pulse-test-db, property: port}
+      - key: PGDATABASE
+        fromDatabase: {name: hr-pulse-test-db, property: database}
+      - key: PGUSER
+        fromDatabase: {name: hr-pulse-test-db, property: user}
+      - key: PGPASSWORD
+        fromDatabase: {name: hr-pulse-test-db, property: password}
+      # Internal connection on Render's private network, which does not use TLS.
+      - key: PGSSL
+        value: disable
+      # The website's address, e.g. https://hr-pulse-test-web.onrender.com (filled in after the first deploy).
+      - key: FRONTEND_ORIGIN
+        sync: false
+
+  - type: web
+    name: hr-pulse-test-web
+    runtime: static
+    rootDir: HR-Pulse-Full-Project
+    buildCommand: npx --yes pnpm@10 install --frozen-lockfile && npx --yes pnpm@10 build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # The API's address, e.g. https://hr-pulse-test-api.onrender.com (filled in after the first deploy).
+      - key: VITE_HR_API_ORIGIN
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

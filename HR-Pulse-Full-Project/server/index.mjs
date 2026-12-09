@@ -28,7 +28,9 @@ const pool = new pg.Pool({
     const token = await credential.getToken('https://ossrdbms-aad.database.windows.net/.default');
     return token.token;
   }),
-  ssl: { rejectUnauthorized: true },
+  // PGSSL=disable only for a database on the host's private network (Render's internal connection, render.yaml).
+  // Azure leaves it unset: TLS with certificate validation, as always.
+  ssl: process.env.PGSSL === 'disable' ? false : { rejectUnauthorized: true },
   max: 5,
   connectionTimeoutMillis: 5000,
   idleTimeoutMillis: 30000,
