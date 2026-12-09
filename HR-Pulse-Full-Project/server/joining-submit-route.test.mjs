@@ -69,3 +69,19 @@ test('a site outside every region still needs an enabled saved hierarchy',async(
  assert.deepEqual(await service.importEmployees(profile,[employee],true),{imported:1,submitted:0,status:'DRAFT'});
  assert.equal(approvals.length,0);
 });
+
+import {siteProjectMismatch} from './joining-required.mjs';
+test('Jayant legacy and restored draft site names match East in both directions, never West',()=>{
+ const east=['Jayant OB','Jayant OB East','JAYANT OB','  jayant ob east  '];
+ for(const site of east)for(const project of east){
+  const draft={'Site *':site,'Site / Project':project};
+  assert.equal(siteProjectMismatch(draft),'');
+  assert.deepEqual(draft,{'Site *':site,'Site / Project':project},'validation preserves saved draft fields');
+ }
+ for(const alias of east){
+  assert.match(siteProjectMismatch({'Site *':alias,'Site / Project':'Jayant OB West'}),/must be the selected site/);
+  assert.match(siteProjectMismatch({'Site *':'Jayant OB West','Site / Project':alias}),/must be the selected site/);
+ }
+ assert.equal(siteProjectMismatch({'Site *':'Jayant OB West','Site / Project':'JAYANT OB WEST'}),'');
+ assert.match(siteProjectMismatch({'Site *':'Jayant OB East','Site / Project':'Majri OB'}),/must be the selected site/);
+});
