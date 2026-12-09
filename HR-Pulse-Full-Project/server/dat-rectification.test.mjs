@@ -154,7 +154,7 @@ function fakeDb() {
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
     if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).slice(-1)};
     if (/FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === p[0])};
-    if (/requested_at>now..-make_interval/.test(sql)) return {rows: s.justAsked ? [{}] : []};
+    if (/requested_at>now..-make_interval/.test(sql)) return {rows: (s.justAsked === 'race' ? (s.asks = (s.asks || 0) + 1) > 1 : s.justAsked) ? [{}] : []};
     throw new Error('Unexpected query: ' + sql);
   };
   return {s, pool: {query}};
@@ -607,6 +607,15 @@ test('a second OTP request within a minute is refused, and nothing is sent', asy
   db.s.justAsked = true;
   await assert.rejects(api(hr, 'dat/rectification/otp', 'POST', body), e => e.status === 429 && /less than a minute ago/.test(e.message));
   assert.equal(sent.messages.length, 1);
+});
+
+// Security audit, 8 Dec 2026, finding 15: two presses at the same moment both passed the check made before the site's lock.
+test('two OTP requests at the same moment: the second is refused under the site\'s lock, and nothing more is sent', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), hr = {actor: 'damini', name: 'Damini'};
+  const body = {site: 'Majri OC', from: D[0], to: D[1], directors: ['manishchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}]};
+  db.s.justAsked = 'race';   /* the first check (before the lock) finds nothing; the check under the lock finds the other press */
+  await assert.rejects(api(hr, 'dat/rectification/otp', 'POST', body), e => e.status === 429 && /less than a minute ago/.test(e.message));
+  assert.equal(sent.messages.length, 0);
 });
 
 test('working at another site (step D): Refresh makes a locked A of the entry dates P at home, adds a missing line, and takes the line out at the work site', async () => {

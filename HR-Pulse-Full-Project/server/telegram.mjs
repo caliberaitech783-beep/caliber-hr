@@ -3,6 +3,7 @@ import {SALARY_HOLD_URL} from './salary-hold.mjs';
 import {hierarchyTemplates,currentHierarchy,withOfficeHr,withDriverTrainer} from './joining-hierarchy.mjs';
 import {randomBytes,randomInt,createHash,timingSafeEqual} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
+import {beforeNewOtp,beforeOtpCheck,wrongSoFar} from './otp-limits.mjs';
 import {assignedSites} from './scope.mjs';
 import {trialHistoryWithSteps,trialReviewStage,trialStepNames,directorDecided,DIRECTOR_FINAL_MESSAGE,DIRECTOR_REJECTED_MESSAGE} from './trial-review.mjs';
 import {nagpurRecipients} from './employee-addition-bot.mjs';
@@ -591,7 +592,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    const code='JA-'+hash(id).slice(0,12).toUpperCase();
    const existing=(await pool.query("SELECT data FROM hr_records WHERE kind='joiningApprovals' AND code=$1",[code])).rows[0]?.data;
    if(existing&&existing.status==='APPROVED')return {required:true,status:'APPROVED',approvedBy:existing.approvedBy,approvedAt:existing.approvedAt,candidate:existing.candidate};
-   const otp=String(Math.floor(100000+Math.random()*900000)),expires=new Date(Date.now()+JOINING_OTP_MINUTES*60000).toISOString();
+   const otp=String(randomInt(100000,1000000)),expires=new Date(Date.now()+JOINING_OTP_MINUTES*60000).toISOString();
    const data={status:'PENDING',draftId:id,candidate:String(input.candidate||'').trim().slice(0,120),post:String(input.post||'').trim().slice(0,80),site:String(input.site||'').trim().slice(0,80),company:String(input.company||'').trim().slice(0,80),submittedBy:profile.actor,requestedAt:new Date().toISOString(),otpHash:hash(code+':'+otp),expires,attempts:0,approvers:cfg.approvers,resends:(existing?.resends||0)+(existing?1:0)};
    await tx(async db=>{await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'joiningApprovals',$1,$2,$3,'PENDING',$4,$4) ON CONFLICT(kind,code) DO UPDATE SET data=$3,name=$2,status='PENDING',updated_by=$4,updated_at=now()",[code,data.candidate||code,data,profile.actor]);
     await queueTelegram(db,`joining:${code}:${data.resends}`,cfg.approvers,joiningApprovalMessage(data,otp),'joining',joiningMarkup(code));});
@@ -606,17 +607,20 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    return {required:true,status:d.status,approvedBy:d.approvedBy||'',approvedAt:d.approvedAt||'',expires:d.expires,expired:d.status==='PENDING'&&new Date(d.expires)<new Date(),issues:issues.map(i=>`${i.actor}: ${i.last_error}`)};
   }
   if(route==='joining-approval/verify'&&method==='POST'){
+   /* Security audit, 8 Dec 2026, finding 13: this older joining OTP is switched off (joiningApprovers). While it is off, an
+      OTP left from before cannot be entered either. A wrong try is now kept: it used to be undone with the failed request. */
+   if(!(await joiningApprovers(pool)).enabled)fail('Joining approval by OTP is switched off.',410);
    const code='JA-'+hash(String(input.draftId||'')).slice(0,12).toUpperCase(),otp=String(input.otp||'').replace(/\D/g,'');
    return tx(async db=>{const row=(await db.query("SELECT data FROM hr_records WHERE kind='joiningApprovals' AND code=$1 FOR UPDATE",[code])).rows[0];if(!row)fail('No approval request found – click Save & Continue again.',404);
     const d=row.data;if(d.status==='APPROVED')return {status:'APPROVED',approvedBy:d.approvedBy,approvedAt:d.approvedAt};
     if(d.status==='REJECTED')fail(`Rejected by ${d.approvedBy||'approver'}.`,409);
     if(new Date(d.expires)<new Date())fail('OTP expired – click Resend OTP.',410);
     if((d.attempts||0)>=JOINING_OTP_ATTEMPTS)fail('Too many wrong attempts – click Resend OTP.',429);
-    if(otp.length!==6||hash(code+':'+otp)!==d.otpHash){d.attempts=(d.attempts||0)+1;await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='joiningApprovals' AND code=$1",[code,d]);fail(`Wrong OTP (${JOINING_OTP_ATTEMPTS-d.attempts} attempt${JOINING_OTP_ATTEMPTS-d.attempts===1?'':'s'} left).`,400);}
+    if(otp.length!==6||hash(code+':'+otp)!==d.otpHash){d.attempts=(d.attempts||0)+1;await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='joiningApprovals' AND code=$1",[code,d]);return {wrongLeft:JOINING_OTP_ATTEMPTS-d.attempts};}
     Object.assign(d,{status:'APPROVED',approvedBy:'OTP entered by '+profile.actor,approvedAt:new Date().toISOString(),otpHash:null});
     await db.query("UPDATE hr_records SET data=$2,status='APPROVED',updated_at=now() WHERE kind='joiningApprovals' AND code=$1",[code,d]);
     await queueTelegram(db,`joining:${code}:done`,d.approvers||[],`✅ Joining of ${d.candidate||'candidate'} approved – OTP entered by ${profile.actor}.`,'joining');
-    return {status:'APPROVED',approvedBy:d.approvedBy,approvedAt:d.approvedAt};});
+    return {status:'APPROVED',approvedBy:d.approvedBy,approvedAt:d.approvedAt};}).then(out=>{if(out.wrongLeft!==undefined)fail(`Wrong OTP (${out.wrongLeft} attempt${out.wrongLeft===1?'':'s'} left).`,400);return out;});
   }
   /* ---- Trial form (Driver & Operator): save + Telegram result to configured recipients ---- */
   if(route==='trial-status'&&method==='GET'){   /* diagnostics for the Vehicle Trial Result bot */
@@ -972,8 +976,10 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
       if(trialSite(f.data?.site)?.code!==trialSite(target.site)?.code)fail('The trial form belongs to another site.',403);
       if(f.data?.fields?.Result!=='PASS'||trialReviewStage(f.data.history,f.data.resultAt)!==reviewer)fail(`${f.code} is not waiting for ${ROLE_TITLE[reviewer]}.`,409);
      }
-     const old=(await db.query("SELECT data FROM hr_records WHERE kind='trialOtps' AND code=$1",[code])).rows[0]?.data;
-     const data={status:'PENDING',reviewer,formNos,target,otpHash:hash(code+':'+otp),expires,attempts:0,requestedBy:profile.actor,requestedByName:name,requestedAt:new Date().toISOString(),resends:(old?.resends||0)+(old?1:0)};
+     const old=(await db.query("SELECT data FROM hr_records WHERE kind='trialOtps' AND code=$1 FOR UPDATE",[code])).rows[0]?.data;
+     /* one Resend a minute, and the wrong tries are carried into the new OTP (otp-limits.mjs, audit finding 6) */
+     const wrongTotal=beforeNewOtp(old,old?.status==='PENDING');
+     const data={status:'PENDING',reviewer,formNos,target,otpHash:hash(code+':'+otp),expires,attempts:0,wrongTotal,requestedBy:profile.actor,requestedByName:name,requestedAt:new Date().toISOString(),resends:(old?.resends||0)+(old?1:0)};
      await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialOtps',$1,$2,$3,'PENDING',$4,$4) ON CONFLICT(kind,code) DO UPDATE SET data=$3,name=$2,status='PENDING',updated_by=$4,updated_at=now()",[code,`${ROLE_TITLE[reviewer]} OTP – ${formNos[0]}`,data,profile.actor]);
      const to=[...new Set((await hierarchyRecipients(db,ROLE_STEP[reviewer],target)).map(recipientActor))];
      if(!to.length)fail(`No ${ROLE_TITLE[reviewer]} is set for this site in Trial Hierarchy.`,409);
@@ -995,9 +1001,10 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     if(!row)fail('Request the OTP first.',404);
     const d=row.data;
     if(d.status==='APPROVED')fail('These forms were already approved with this OTP.',409);
+    beforeOtpCheck(d);
     if(new Date(d.expires)<new Date())fail('OTP expired – press Resend OTP.',410);
     if((d.attempts||0)>=TRIAL_OTP_ATTEMPTS)fail('Too many wrong attempts – press Resend OTP.',429);
-    if(otp.length!==6||hash(code+':'+otp)!==d.otpHash){d.attempts=(d.attempts||0)+1;await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='trialOtps' AND code=$1",[code,d]);return {wrong:TRIAL_OTP_ATTEMPTS-d.attempts};}
+    if(otp.length!==6||hash(code+':'+otp)!==d.otpHash){d.attempts=(d.attempts||0)+1;d.wrongTotal=wrongSoFar(d)+1;await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='trialOtps' AND code=$1",[code,d]);return {wrong:TRIAL_OTP_ATTEMPTS-d.attempts};}
     const at=new Date().toISOString();
     Object.assign(d,{status:'APPROVED',otpHash:null,approvedAt:at,enteredBy:profile.actor});
     await db.query("UPDATE hr_records SET data=$2,status='APPROVED',updated_at=now() WHERE kind='trialOtps' AND code=$1",[code,d]);
