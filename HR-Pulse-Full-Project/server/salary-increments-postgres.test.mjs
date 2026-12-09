@@ -69,26 +69,35 @@ export async function incrementScenario(pool) {
   assert.deepEqual(feed.arrears.map(a => [a.number, a.amount]), [['6667', 1800], ['7001', 1080]]);
 
   // Paid once (owner, 9 Dec 2026): Pulse-II's sheet takes 7001's arrear, HR Pulse's payslip 6667's; the other then leaves it out.
-  const KEY = 'k'.repeat(40);
-  await assert.rejects(service.misIncrementArrearClaim('wrong'.repeat(9), {action: 'claim', calcNo: 'SC-0001', month: '2026-12', numbers: ['7001']}), e => e.status === 401);
-  assert.deepEqual(await service.misIncrementArrearClaim(KEY, {action: 'claim', calcNo: 'SC-0001', month: '2026-12', numbers: ['CMPL7001']}),
-    {month: '2026-12', calcNo: 'SC-0001', taken: {7001: 1080}, refused: []});
+  const KEY = 'k'.repeat(40), idOf = number => feed.arrears.find(a => a.number === number).id;
+  const claim = (calcNo, ids) => service.misIncrementArrearClaim(KEY, {action: 'claim', calcNo, month: '2026-12', ids});
+  await assert.rejects(service.misIncrementArrearClaim('wrong'.repeat(9), {action: 'claim', calcNo: 'SC-0001', month: '2026-12', ids: [idOf('7001')]}), e => e.status === 401);
+  await assert.rejects(claim('SC-0001', ['7001']), e => e.status === 400);
+  assert.deepEqual(await claim('Majri OC 2026-12 FIX', [idOf('7001')]), {month: '2026-12', calcNo: 'Majri OC 2026-12 FIX', taken: [idOf('7001')], refused: []});
+  assert.deepEqual((await claim('Majri OC 2026-12 FIX', [idOf('7001')])).taken, [idOf('7001')]);
   assert.equal((await readIncrementArrear(pool, 'CMLL7001', '2026-12')).amount, 0);
+  // Another sheet cannot take a line one sheet holds.
+  assert.equal((await claim('Majri OC 2026-12 HPC', [idOf('7001')])).refused[0].reason, 'taken by Pulse-II sheet Majri OC 2026-12 FIX');
   const slipArrear = await readIncrementArrear(pool, 'CMLL6667', '2026-12');
   await recordPayrollArrear(pool, slipArrear, 'PSL/2026-12/CMLL6667');
   await recordPayrollArrear(pool, slipArrear, 'PSL/2026-12/CMLL6667');
-  assert.deepEqual((await service.misIncrementArrears(KEY, {month: '2026-12'})).arrears.map(a => [a.number, a.calcNo]), [['7001', 'SC-0001']]);
-  assert.deepEqual(await service.misIncrementArrearClaim(KEY, {action: 'claim', calcNo: 'SC-0002', month: '2026-12', numbers: ['6667']}),
-    {month: '2026-12', calcNo: 'SC-0002', taken: {}, refused: ['6667']});
-  // A Pulse-II sheet deleted gives its arrears back; HR Pulse may then pay them, unless Pulse-II takes them again first.
-  assert.equal((await service.misIncrementArrearClaim(KEY, {action: 'release', calcNo: 'SC-0001', month: '2026-12'})).released, 1);
+  assert.deepEqual((await service.misIncrementArrears(KEY, {month: '2026-12'})).arrears.map(a => [a.number, a.calcNo]), [['7001', 'Majri OC 2026-12 FIX']]);
+  // All or none: one line paid in HR Pulse refuses the claim, and the other line is not taken either.
+  await service.misIncrementArrearClaim(KEY, {action: 'release', calcNo: 'Majri OC 2026-12 FIX', month: '2026-12', keep: []});
+  const both = await claim('Majri OC 2026-12 FIX', [idOf('6667'), idOf('7001')]);
+  assert.deepEqual([both.taken, both.refused.map(r => [r.number, r.reason])], [[], [['6667', 'paid in HR Pulse payslip PSL/2026-12/CMLL6667']]]);
+  assert.equal((await readIncrementArrear(pool, 'CMLL7001', '2026-12')).amount, 1080);
+  // A save keeps only the lines on the sheet; a person dropped from it is free again.
+  await claim('Majri OC 2026-12 FIX', [idOf('7001')]);
+  assert.equal((await service.misIncrementArrearClaim(KEY, {action: 'release', calcNo: 'Majri OC 2026-12 FIX', month: '2026-12', keep: [idOf('7001')]})).released, 0);
+  assert.equal((await service.misIncrementArrearClaim(KEY, {action: 'release', calcNo: 'Majri OC 2026-12 FIX', month: '2026-12', ids: [idOf('7001')]})).released, 1);
   const open = await readIncrementArrear(pool, 'CMLL7001', '2026-12');
   assert.equal(open.amount, 1080);
-  await service.misIncrementArrearClaim(KEY, {action: 'claim', calcNo: 'SC-0003', month: '2026-12', numbers: ['7001']});
+  await claim('Majri OC 2026-12 FIX', [idOf('7001')]);
   await assert.rejects(recordPayrollArrear(pool, open, 'PSL/2026-12/CMLL7001'), e => e.status === 409 && /Pulse-II salary sheet/.test(e.message));
   const paidList = await service.salaryIncrements(P('sitehr'), new URLSearchParams('view=register'));
   assert.deepEqual(paidList.increments.filter(r => r.arrearAmount).map(r => [r.employeeNumber, r.paidIn, r.paidRef]).sort(),
-    [['6667', 'HR', 'PSL/2026-12/CMLL6667'], ['7001', 'MIS', 'SC-0003']]);
+    [['6667', 'HR', 'PSL/2026-12/CMLL6667'], ['7001', 'MIS', 'Majri OC 2026-12 FIX']]);
 
   // HPC: ₹30 a day on BASIC becomes the person's own Salary Head Master entry from the effective date.
   const hpc = await service.salaryIncrementAction(P('sitehr'), {employee: 'CMLL7003', salaryType: 'HPC', incType: 'amount', value: 30, effectiveDate: '2027-01-01', action: 'save'});

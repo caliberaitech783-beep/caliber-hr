@@ -476,39 +476,51 @@ export function createSalaryIncrements(pool, {today = indiaDay, syncKey = proces
     },
 
     /**
-     * Pulse-II takes the arrears its salary sheet pays (its own key), so they are paid once: claim on saving the sheet,
-     * release when the sheet is deleted. {action:'claim'|'release', calcNo, month, numbers:[...]}.
-     * claim: every approved arrear of those numbers in the month not paid in an HR Pulse payslip becomes paid_in MIS
-     * (calcNo); the answer gives, by number, the amount taken and the numbers already paid in HR Pulse (`refused`).
-     * release: the month's arrears that calcNo took are free again (for those numbers, or all of them).
+     * Pulse-II takes the arrear lines its salary sheet pays (its own key), so each is paid once. calcNo: the sheet's place
+     * (site, month, scheme), the same for every save of it. ids: the lines, as the feed gave them.
+     * claim {ids}: all or none. A line not approved for the month, paid in an HR Pulse payslip, or taken by another sheet
+     *   is refused and nothing is taken (`refused` names them); a line this sheet already holds is kept.
+     * release {ids}: those lines of this sheet are free again. release {keep}: every line of this sheet but those is free
+     *   again (after a save: people no longer on it; a deleted sheet: keep []).
      */
     async misIncrementArrearClaim(key, input = {}) {
       if (typeof syncKey !== 'string' || syncKey.length < 32) throw fail('The Pulse-II sync is not configured in HR', 503);
       if (!keyMatches(syncKey, key)) throw fail('Invalid Pulse-II sync key', 401);
       const month = text(input.month, 7), calcNo = text(input.calcNo, 40), action = text(input.action, 10);
       if (!isMonth(month)) throw fail('Give the month as YYYY-MM.');
-      if (!calcNo) throw fail('Give the salary calculation number.');
+      if (!calcNo) throw fail('Give the salary sheet reference.');
       if (!['claim', 'release'].includes(action)) throw fail('Unknown action.');
-      const numbers = [...new Set((Array.isArray(input.numbers) ? input.numbers : []).map(employeeNumber).filter(Boolean))].slice(0, 20000);
-      if (action === 'claim' && !numbers.length) return {month, calcNo, taken: {}, refused: []};
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const list = value => Array.isArray(value) ? [...new Set(value.map(v => text(v, 36).toLowerCase()))] : null;
+      const ids = list(input.ids), keep = list(input.keep);
+      for (const set of [ids, keep]) if (set && (set.length > 20000 || set.some(id => !uuid.test(id)))) throw fail('Give the arrear lines by their id.');
+      if (action === 'claim' && !ids) throw fail('Give the arrear lines to take.');
+      if (action === 'release' && !ids === !keep) throw fail('Give either the lines to free (ids) or the lines to keep (keep).');
+      if (action === 'claim' && !ids.length) return {month, calcNo, taken: [], refused: []};
+      if (action === 'release' && ids && !ids.length) return {month, calcNo, released: 0};
       return transaction(async db => {
         if (action === 'release') {
           const {rows} = await db.query(`UPDATE hr_salary_increments SET paid_in=NULL,paid_ref=NULL,paid_at=NULL
-            WHERE paid_in='MIS' AND paid_ref=$1 AND arrear_month=$2 AND ($3::text[] IS NULL OR employee_number=ANY($3)) RETURNING id`,
-            [calcNo, month, numbers.length ? numbers : null]);
+            WHERE paid_in='MIS' AND paid_ref=$1 AND arrear_month=$2 AND ($3::uuid[] IS NULL OR id=ANY($3)) AND ($4::uuid[] IS NULL OR NOT id=ANY($4)) RETURNING id`,
+            [calcNo, month, ids, keep]);
           if (rows.length) await audit(db, 'pulse-ii', 'ARREAR_RELEASED', rows[0].id, {calcNo, month, lines: rows.length});
           return {month, calcNo, released: rows.length};
         }
-        const {rows} = await db.query(`SELECT id,employee_number AS number,arrear_amount::float8 AS amount,paid_in AS "paidIn",paid_ref AS "paidRef"
-          FROM hr_salary_increments WHERE status='APPROVED' AND arrear_month=$1 AND arrear_amount>0 AND employee_number=ANY($2) ORDER BY id FOR UPDATE`, [month, numbers]);
-        const take = rows.filter(r => r.paidIn !== 'HR'), refused = [...new Set(rows.filter(r => r.paidIn === 'HR').map(r => r.number))];
-        if (take.length) {
-          await db.query("UPDATE hr_salary_increments SET paid_in='MIS',paid_ref=$2,paid_at=now() WHERE id=ANY($1::uuid[])", [take.map(r => r.id), calcNo]);
-          await audit(db, 'pulse-ii', 'ARREAR_CLAIMED', take[0].id, {calcNo, month, lines: take.length});
-        }
-        const taken = {};
-        for (const r of take) taken[r.number] = round((taken[r.number] || 0) + r.amount);
-        return {month, calcNo, taken, refused};
+        const {rows} = await db.query(`SELECT id,employee_number AS number,status,arrear_month AS "arrearMonth",arrear_amount::float8 AS amount,paid_in AS "paidIn",paid_ref AS "paidRef"
+          FROM hr_salary_increments WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [ids]);
+        const found = new Map(rows.map(r => [r.id, r]));
+        const why = id => {
+          const r = found.get(id);
+          if (!r || r.status !== 'APPROVED' || r.arrearMonth !== month || !(r.amount > 0)) return 'not an approved arrear of the month';
+          if (r.paidIn === 'HR') return `paid in HR Pulse payslip ${r.paidRef}`;
+          if (r.paidIn === 'MIS' && r.paidRef !== calcNo) return `taken by Pulse-II sheet ${r.paidRef}`;
+          return '';
+        };
+        const refused = ids.map(id => ({id, number: found.get(id)?.number || '', reason: why(id)})).filter(r => r.reason);
+        if (refused.length) return {month, calcNo, taken: [], refused};
+        await db.query("UPDATE hr_salary_increments SET paid_in='MIS',paid_ref=$2,paid_at=coalesce(paid_at,now()) WHERE id=ANY($1::uuid[])", [ids, calcNo]);
+        await audit(db, 'pulse-ii', 'ARREAR_CLAIMED', ids[0], {calcNo, month, lines: ids.length});
+        return {month, calcNo, taken: ids, refused: []};
       });
     },
 
@@ -518,7 +530,7 @@ export function createSalaryIncrements(pool, {today = indiaDay, syncKey = proces
       if (!keyMatches(syncKey, key)) throw fail('Invalid Pulse-II sync key', 401);
       if (!isMonth(text(month, 7))) throw fail('Give the month as YYYY-MM.');
       try {
-        const {rows} = await pool.query(`SELECT employee_number AS number,employee_id AS "employeeId",name,site,salary_type AS "salaryType",request_no AS "requestNo",created_at AS "createdAt",
+        const {rows} = await pool.query(`SELECT id,employee_number AS number,employee_id AS "employeeId",name,site,salary_type AS "salaryType",request_no AS "requestNo",created_at AS "createdAt",
           arrear_amount::float8 AS amount,pf_arrear::float8 AS pf,esi_arrear::float8 AS esi,coalesce(to_char(arrear_from,'YYYY-MM-DD'),'') AS "arrearFrom",effective_month AS "effectiveMonth",
           old_amount::float8 AS "oldAmount",new_amount::float8 AS "newAmount",unit,coalesce(paid_ref,'') AS "calcNo" FROM hr_salary_increments
           WHERE status='APPROVED' AND arrear_month=$1 AND arrear_amount>0 AND paid_in IS DISTINCT FROM 'HR' ORDER BY employee_number`, [month]);
