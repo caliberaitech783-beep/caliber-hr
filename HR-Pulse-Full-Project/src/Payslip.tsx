@@ -32,7 +32,7 @@ function SlipQr({slip}:{slip:PayslipData}){
     <rect width={view} height={view} fill="#fff"/><path d={qrPath(modules)} fill="#3b1f6b"/></svg>;
 }
 
-const EARN:[string,string][]=[['basic','Basic'],['performanceIncentive','Performance incentive'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']];
+const EARN:[string,string][]=[['basic','Basic'],['performanceIncentive','Performance incentive'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training'],['incrementArrear','Increment arrear']];
 const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['loanRecovery','Loan / advance recovery'],['mess','Food (mess)']];
 /** Final Report codes: the tone of each day box and the legend. */
 const TONE:Record<string,string>={P:'p','P*':'p',HD:'hd',PL:'leave',L:'a',CO:'leave',C:'p',HC:'hd',OD:'leave',VTC:'off',PH:'off',WO:'off',A:'a',MP:'a'};

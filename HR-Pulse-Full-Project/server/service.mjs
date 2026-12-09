@@ -25,6 +25,7 @@ import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
+import {createSalaryIncrements} from './salary-increments.mjs';
 import {createWorkingNow} from './working-now.mjs';
 import {importOutDuty} from './od-import.mjs';
 import {importApprovedLeave} from './approved-leave-import.mjs';
@@ -342,6 +343,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createSalaryHeads(pool),
     ...createPaidTraining(pool),...createCompOff(pool),
     ...createLoans(pool),
+    /* Payroll Management › Salary Increment (salary-increments.mjs, owner 9 Dec 2026). */
+    ...createSalaryIncrements(pool),
     ...createLoanImport(pool),
     ...createMisEmployeeSync(pool),
     ...createMisSiteMove(pool),

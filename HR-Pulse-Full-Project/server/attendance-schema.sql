@@ -289,6 +289,23 @@ CREATE UNIQUE INDEX IF NOT EXISTS hr_loan_recoveries_payroll ON hr_loan_recoveri
 CREATE UNIQUE INDEX IF NOT EXISTS hr_loan_recoveries_pulse_ii ON hr_loan_recoveries(loan_id,month) WHERE source='Pulse-II salary' AND removed_at IS NULL;
 -- Salary Hold (owner, 1 Dec 2026): where the CALIBER HR bot is in Pulse-II's salary feed (salary-hold.mjs). One line. Never in the purge.
 CREATE TABLE IF NOT EXISTS hr_salary_hold_feed(id integer PRIMARY KEY,trail_after text,run_after text,updated_at timestamptz NOT NULL DEFAULT now());
+-- Salary Increment (owner, 9 Dec 2026; salary-increments.mjs): one line per employee of a request (INC/26-27/000001),
+-- Office HR → RHR → Director; the Director's approval applies it. Never in the purge.
+CREATE SEQUENCE IF NOT EXISTS hr_salary_increment_no;
+CREATE TABLE IF NOT EXISTS hr_salary_increments(
+ id uuid PRIMARY KEY, request_id uuid NOT NULL, request_no bigint NOT NULL, employee_number text NOT NULL, employee_id text NOT NULL,
+ name text NOT NULL DEFAULT '', site_id uuid, site text NOT NULL DEFAULT '', designation text NOT NULL DEFAULT '', skill text NOT NULL DEFAULT '',
+ salary_type text NOT NULL, inc_type text NOT NULL, inc_value numeric(12,2) NOT NULL, unit text NOT NULL,
+ old_amount numeric(12,2) NOT NULL, new_amount numeric(12,2) NOT NULL, effective_date date NOT NULL, effective_month text NOT NULL,
+ arrear_from date, arrear_month text, arrear_amount numeric(12,2) NOT NULL DEFAULT 0, arrear_typed boolean NOT NULL DEFAULT false,
+ arrear_lines jsonb NOT NULL DEFAULT '[]', pf_arrear numeric(12,2) NOT NULL DEFAULT 0, esi_arrear numeric(12,2) NOT NULL DEFAULT 0,
+ esi_note text NOT NULL DEFAULT '', remark text NOT NULL DEFAULT '', status text NOT NULL, trail jsonb NOT NULL DEFAULT '[]',
+ created_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), applied_at timestamptz, applied jsonb, version integer NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS hr_salary_increments_request ON hr_salary_increments(request_id);
+CREATE INDEX IF NOT EXISTS hr_salary_increments_person ON hr_salary_increments(employee_number,status);
+CREATE INDEX IF NOT EXISTS hr_salary_increments_site ON hr_salary_increments(site_id,status,created_at);
+CREATE INDEX IF NOT EXISTS hr_salary_increments_due ON hr_salary_increments(effective_date) WHERE status='APPROVED' AND applied_at IS NULL;
 
 -- Manual Biometric from .DAT files (owner, 28 Nov 2026): Attendance Management › Biometric Attendance › Manual Biometric.
 -- HR imports one machine's USB attlog .DAT at a time. These tables are deliberately not in the startup purge below.

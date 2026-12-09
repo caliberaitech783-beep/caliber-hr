@@ -1,0 +1,52 @@
+import {render,screen,fireEvent,waitFor,within} from '@testing-library/react';
+import {it,expect,vi,beforeEach} from 'vitest';
+import SalaryIncrement from './SalaryIncrement';
+import {api} from './api';
+
+vi.mock('./api',()=>({api:vi.fn()}));
+const line=(extra:object)=>({employeeNumber:'6667',employeeId:'CMLL6667',name:'Sumant Kumar',site:'Majri OC',designation:'Clerk',skill:'',scheme:'NON',unit:'month',
+ oldAmount:30000,newAmount:30900,increase:900,increaseMonth:900,arrearAmount:1800,arrearWorked:1800,pfArrear:216,esiArrear:0,esiNote:'',ok:true,...extra});
+const saved={id:'11111111-1111-1111-1111-111111111111',requestId:'r1',no:'INC/26-27/000001',employeeNumber:'6667',employeeId:'CMLL6667',name:'Sumant Kumar',site:'Majri OC',designation:'Clerk',
+ skill:'',salaryType:'NON',incType:'percent',incValue:3,unit:'month',oldAmount:30000,newAmount:30900,effectiveDate:'2026-12-01',effectiveMonth:'2026-12',arrearFrom:'2026-10-01',
+ arrearMonth:'2026-12',arrearAmount:1800,arrearTyped:false,pfArrear:216,esiArrear:0,esiNote:'',remark:'Annual increment 2026',status:'RHR',statusText:'Waiting for RHR',step:'RHR',
+ trail:[],createdBy:'sitehr',createdAt:'2026-12-09T05:00:00Z',appliedAt:null,applied:null};
+let posts:{path:string;body:Record<string,unknown>}[]=[];
+beforeEach(()=>{posts=[];vi.mocked(api).mockImplementation(async(_g,path,method,body)=>{
+ if(path==='payroll?sites=1')return [{id:'s1',name:'Majri OC'}];
+ if(path==='salary-increments?view=approval')return {role:'RHR',increments:[saved]};
+ if(path==='salary-increments'&&method==='POST'){const b=body as Record<string,unknown>;posts.push({path,body:b});
+  if(b.action==='preview')return {lines:[line({}),line({employeeNumber:'7002',employeeId:'CMLL7002',name:'Hari Ram',ok:false,reason:'Salary type is HPC (Daily rate) in Employee Master'})],totals:{employees:1,increaseMonth:900,arrear:1800,pf:216,esi:0}};
+  if(b.action==='approve')return {ok:true,status:'DIRECTOR',count:1,applied:0};
+  return {saved:true,no:'INC/26-27/000002',employees:1,status:'RHR'};}
+ throw new Error('unexpected '+path);});});
+
+it('works out the increment on the server, shows the lines and sends it to RHR',async()=>{
+ render(<SalaryIncrement grant="g" actor="viratsing"/>);
+ expect(await screen.findByDisplayValue('RHR')).toBeInTheDocument();
+ for(const tab of ['Increment','Approval','Register','Employee Details','Summary','Increment History','Rule Book'])expect(screen.getByRole('tab',{name:tab})).toBeInTheDocument();
+ expect(screen.getByText(/only after Director approval/)).toBeInTheDocument();
+ expect(screen.getByText('Enter an Employee ID, or select the Site / Project to see employees.')).toBeInTheDocument();
+ fireEvent.change(await screen.findByLabelText(/Site \/ Project/),{target:{value:'s1'}});
+ fireEvent.change(screen.getByLabelText(/^Increment \(/),{target:{value:'3'}});
+ fireEvent.change(screen.getByLabelText(/Arrear from/),{target:{value:'2026-10-01'}});
+ const row=(await screen.findByText('CMLL6667',{},{timeout:3000})).closest('tr')!;
+ for(const t of ['₹30,000','₹30,900','₹900','₹216'])expect(within(row).getAllByText(t).length).toBeGreaterThan(0);
+ expect(screen.getByText(/Salary type is HPC/)).toBeInTheDocument();
+ expect(screen.getByText(/1 employee · increase ₹900 a month · arrears ₹1,800/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Save & submit to RHR'}));
+ expect(await screen.findByText(/INC\/26-27\/000002: 1 employee sent to RHR/)).toBeInTheDocument();
+ const save=posts.find(p=>p.body.action==='save')!.body;
+ expect(save).toMatchObject({site:'s1',salaryType:'NON',incType:'percent',value:'3',arrearFrom:'2026-10-01',draft:false});
+});
+
+it('lets the RHR approve the ticked lines',async()=>{
+ render(<SalaryIncrement grant="g" actor="viratsing"/>);
+ fireEvent.click(screen.getByRole('tab',{name:'Approval'}));
+ fireEvent.click(await screen.findByRole('checkbox',{name:'Pick Sumant Kumar'}));
+ fireEvent.click(screen.getByRole('button',{name:/^Approve/}));
+ await waitFor(()=>expect(posts.some(p=>p.body.action==='approve')).toBe(true));
+ expect(posts.find(p=>p.body.action==='approve')!.body.ids).toEqual([saved.id]);
+ expect(await screen.findByText(/passed to the Directors/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('tab',{name:'Rule Book'}));
+ expect(screen.getByText(/What the Director's approval changes/)).toBeInTheDocument();
+});
