@@ -7,6 +7,13 @@ vi.mock('./api',async original=>({...await original<typeof import('./api')>(),sa
 import EmployeeLocation from './EmployeeLocation';
 afterEach(cleanup);
 
+it('has no successful completed-form path that reports a draft save',async()=>{
+ const source=await import('./EmployeeLocation.tsx?raw').then(module=>module.default as string);
+ expect(source).not.toContain('Employee saved as draft. Assign and enable the site hierarchy before submitting for approval.');
+ expect(source).toContain('result.submitted!==records.length');
+ expect(source).toContain('Employee submitted for joining approval. Editing is locked.');
+});
+
 for(const uploadFails of [false,true])it(`preserves all six-step entries and documents after ${uploadFails?'document upload':'employee save'} fails`,async()=>{
  requests.uploadFails=uploadFails; requests.failUpload=true; requests.api.mockClear();
  requests.api.mockImplementation(async(_grant:string,path:string)=>{
