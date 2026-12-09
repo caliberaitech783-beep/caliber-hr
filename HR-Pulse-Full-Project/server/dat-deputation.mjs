@@ -151,6 +151,10 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
     if (rows.length) fail('An OTP was sent less than a minute ago. Wait a minute, then ask again.', 429);
   }
   async function saveRequest(db, {site, action, changes, picked, profile, message, key}) {
+    /* Security audit, 8 Dec 2026, finding 15: the one-a-minute check ran before this transaction, so two presses at the same
+       moment both passed. One asker at a time here, and the check again. */
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['hr_dat_depute_ask:' + profile.actor]);
+    await askedJustNow(db, site, action, profile.actor);
     const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
     const expires = new Date(Date.now() + DEPUTE_OTP_MINUTES * 60_000), day = today();
     // One open request per employee: a new one replaces the old, whose OTP stops working.

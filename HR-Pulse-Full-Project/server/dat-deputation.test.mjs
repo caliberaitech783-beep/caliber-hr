@@ -159,7 +159,7 @@ function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id]} = {}) {
     if (/SELECT count\(\*\)::int AS n FROM hr_dat_machines/.test(sql)) return {rows: [{n: machinesAt.includes(q[0]) ? 1 : 0}]};
     if (/FROM hr_dat_deputations WHERE status='ACTIVE' AND from_date<=\$2::date/.test(sql))
       return {rows: s.entries.filter(e => e.status === 'ACTIVE' && e.from_date <= q[1] && e.to_date >= q[0] && (e.register_id === q[2] || (e.work_site_id === q[3] && e.match_key === q[4])) && e.id !== q[5])};
-    if (/requested_at>now\(\)-make_interval/.test(sql)) return {rows: s.justAsked ? [{}] : []};
+    if (/requested_at>now\(\)-make_interval/.test(sql)) return {rows: (s.justAsked === 'race' ? (s.asks = (s.asks || 0) + 1) > 1 : s.justAsked) ? [{}] : []};
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.site_id === q[0] && r.status === 'PENDING' && r.changes.registerId === q[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: q[0], site_id: q[1], changes: JSON.parse(q[4]), directors: JSON.parse(q[5]), otp_hash: q[6], expires_at: q[7], attempts: 0, status: 'PENDING', action: q[10]}); return {rows: []}; }
     if (/SELECT \* FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === q[0])};
@@ -202,6 +202,14 @@ test('the entry is saved only with the Directors\' OTP, asked by the home site\'
   await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)}), /already used/);
   // A second entry of the same person, or the same machine ID at Jayant, on overlapping dates is refused.
   await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, from: '2026-12-08', to: '2026-12-12'}), /already working at another site from 03-12-2026 to 10-12-2026/);
+});
+
+// Security audit, 8 Dec 2026, finding 15: two presses at the same moment both passed the check made before the transaction.
+test('two OTP requests at the same moment: the second is refused inside the transaction, and nothing is sent', async () => {
+  const {api, s} = flowDb();
+  s.justAsked = 'race';
+  await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', ask), e => e.status === 429 && /less than a minute ago/.test(e.message));
+  assert.equal(s.sent.length, 0); assert.equal(s.requests.length, 0);
 });
 
 test('what is refused before an OTP is sent', async () => {

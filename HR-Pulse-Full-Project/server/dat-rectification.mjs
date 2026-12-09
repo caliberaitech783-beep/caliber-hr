@@ -473,6 +473,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const changes = {biometricId, key: found.key, registerId, code: line.code, name: line.name, employeeSite: line.site, candidates: found.lines.length};
       await tx(async db => {
         await holdSite(db, site);
+        await askedJustNow(db, site, 'LINK', profile.actor);   /* again under the site's lock: two presses at the same moment (audit finding 15) */
         // One open link request per ID and site: a new one replaces it, whose OTP stops working. Other IDs are not touched.
         await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED' WHERE site_id=$1 AND status='PENDING' AND action='LINK' AND changes->>'key'=$2`, [site.id, found.key]);
         await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
@@ -573,6 +574,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       await tx(async db => {
         await holdSite(db, site);
+        await askedJustNow(db, site, 'CHANGES', profile.actor);   /* again under the site's lock: two presses at the same moment (audit finding 15) */
         // One open request per site: a new request replaces the earlier one, whose OTP stops working.
         await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED' WHERE site_id=$1 AND status='PENDING' AND action=$2`, [site.id, 'CHANGES']);
         await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
@@ -637,6 +639,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       const days = await tx(async db => {
         await holdSite(db, site);
+        await askedJustNow(db, site, 'UNLOCK', profile.actor);   /* again under the site's lock: two presses at the same moment (audit finding 15) */
         const locks = await readLocks(db, site, from, to);
         if (!locks.length) fail('None of these dates is locked.', 409);
         const days = locks.map(l => l.day), lockedBy = [...new Set(locks.map(l => l.by))];

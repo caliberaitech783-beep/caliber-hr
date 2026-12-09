@@ -3,6 +3,7 @@ const registerRequestKinds=['leaveRequests','outDutyRequests'];
 import {managementModules} from './management-modules.mjs';
 import {createTelegram,telegramLeaveFlow,odSiteFlow,telegramSteps,queueTelegram,leaveMessage,employeeActor,queueLeaveStep,leaveBot} from './telegram.mjs';
 import {leaveOtpMessage,LEAVE_OTP_MINUTES,LEAVE_OTP_ATTEMPTS} from './leave-request-bot.mjs';
+import {beforeNewOtp,beforeOtpCheck,wrongSoFar} from './otp-limits.mjs';
 import {odApprovalWorkflow} from './out-duty.mjs';
 import {createTransferFlows,transferWorkflow,applyTransfer} from './employee-transfer-flow.mjs';
 import {createAssets} from './assets.mjs';
@@ -259,10 +260,12 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       closes the older OTP messages. Telegram is called after the commit and never waited for by the request. */
    const istNow=()=>new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
    const closeOtpMessages=input=>{void Promise.resolve().then(()=>closeMessages(pool,input)).catch(error=>console.error('Closing Telegram OTP messages failed',error instanceof Error?error.message:error));};
-   async function issueDirectorsOtp(db,{approval,record,steps,stage,requester,siteName},afterCommit){
+   async function issueDirectorsOtp(db,{approval,record,steps,stage,requester,siteName,resend=false},afterCommit){
         const code=otpCode(approval.id),old=(await db.query("SELECT data FROM hr_records WHERE kind='leaveOtps' AND code=$1 FOR UPDATE",[code])).rows[0]?.data;
+        /* one Resend a minute, and the wrong tries of this step are carried into the new OTP (otp-limits.mjs, audit finding 6) */
+        const wrongTotal=beforeNewOtp(old,resend&&old?.status==='PENDING'&&old.stage===stage);   /* the first OTP of a step, sent when the step opens, is not a Resend */
         const otp=String(randomInt(100000,1000000)),expires=new Date(Date.now()+LEAVE_OTP_MINUTES*60000).toISOString(),resends=old?(old.resends||0)+1:0;
-        const data={status:'PENDING',approvalId:approval.id,stage,otpHash:otpHash(approval.id,otp),expires,attempts:0,requestedBy:requester.actor,requestedAt:new Date().toISOString(),resends};
+        const data={status:'PENDING',approvalId:approval.id,stage,otpHash:otpHash(approval.id,otp),expires,attempts:0,wrongTotal,requestedBy:requester.actor,requestedAt:new Date().toISOString(),resends};
         await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'leaveOtps',$1,$2,$3,'PENDING',$4,$4) ON CONFLICT(kind,code) DO UPDATE SET data=$3,name=$2,status='PENDING',updated_by=$4,updated_at=now()",[code,"Directors' OTP – "+record.code,data,requester.actor]);
         const to=steps[stage].approvers.filter(notSender(requester.actor));
         const prefix=otpKeyPrefix(record.kind,approval.id),key=prefix+resends;
@@ -674,14 +677,15 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         await locationAccess(db,profile,record.kind,record.data,record.id);
         const old=(await db.query("SELECT data FROM hr_records WHERE kind='leaveOtps' AND code=$1 FOR UPDATE",[code])).rows[0]?.data;
         const siteName=await siteNameOf(db,approval,record);
-        if(!verify)return issueDirectorsOtp(db,{approval,record,steps,stage:approval.stage,requester:profile,siteName},afterCommit);
+        if(!verify)return issueDirectorsOtp(db,{approval,record,steps,stage:approval.stage,requester:profile,siteName,resend:true},afterCommit);
         const otp=String(input.otp||'').replace(/\D/g,'');
         if(!old||old.stage!==approval.stage)throw problem('Request the OTP from the Directors first.',404);
+        beforeOtpCheck(old);
         if(new Date(old.expires)<new Date())throw problem('OTP expired – press Resend OTP.',410);
         if((old.attempts||0)>=LEAVE_OTP_ATTEMPTS)throw problem('Too many wrong attempts – press Resend OTP.',429);
         if(otp.length!==6||otpHash(id,otp)!==old.otpHash){
           const attempts=(old.attempts||0)+1;
-          await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='leaveOtps' AND code=$1",[code,{...old,attempts}]);
+          await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='leaveOtps' AND code=$1",[code,{...old,attempts,wrongTotal:wrongSoFar(old)+1}]);
           return {wrong:LEAVE_OTP_ATTEMPTS-attempts};
         }
         const at=new Date().toISOString();
