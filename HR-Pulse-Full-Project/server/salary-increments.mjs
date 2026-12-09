@@ -180,23 +180,39 @@ const COLUMNS = `i.id,i.request_id AS "requestId",i.request_no AS "requestNo",i.
   i.old_amount::float8 AS "oldAmount",i.new_amount::float8 AS "newAmount",to_char(i.effective_date,'YYYY-MM-DD') AS "effectiveDate",i.effective_month AS "effectiveMonth",
   coalesce(to_char(i.arrear_from,'YYYY-MM-DD'),'') AS "arrearFrom",coalesce(i.arrear_month,'') AS "arrearMonth",i.arrear_amount::float8 AS "arrearAmount",
   i.arrear_typed AS "arrearTyped",i.pf_arrear::float8 AS "pfArrear",i.esi_arrear::float8 AS "esiArrear",i.esi_note AS "esiNote",i.remark,i.status,i.trail,
-  i.created_by AS "createdBy",i.created_at AS "createdAt",i.applied_at AS "appliedAt",i.applied,i.version`;
+  i.created_by AS "createdBy",i.created_at AS "createdAt",i.applied_at AS "appliedAt",i.applied,i.version,
+  coalesce(i.paid_in,'') AS "paidIn",coalesce(i.paid_ref,'') AS "paidRef"`;
 const shape = row => ({...row, no: requestNo(row.requestNo, row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt)),
   statusText: STATUS[row.status] || row.status, step: stepOf(row.status)});
 
-/** HR Pulse payroll: the approved arrears of the employee number paid in the month (none before the table exists). */
-export async function readIncrementArrear(db, code, month) {
+export const PAID_IN = Object.freeze({HR: 'HR', MIS: 'MIS'});
+export const PAID_IN_TEXT = Object.freeze({HR: 'HR Pulse payslip', MIS: 'Pulse-II salary sheet'});
+
+/** HR Pulse payroll: the approved arrears of the employee number paid in the month, except those a Pulse-II salary sheet
+ *  has taken (paid_in MIS); none before the table exists. {lock} locks the lines for finalize. */
+export async function readIncrementArrear(db, code, month, {lock = false} = {}) {
   const number = employeeNumber(code), none = {amount: 0, lines: []};
   if (!number) return none;
   try {
     const {rows} = await db.query(`SELECT id,request_no AS "requestNo",created_at AS "createdAt",arrear_amount::float8 AS amount,coalesce(to_char(arrear_from,'YYYY-MM-DD'),'') AS "arrearFrom",effective_month AS "effectiveMonth"
-      FROM hr_salary_increments WHERE employee_number=$1 AND status='APPROVED' AND arrear_month=$2 AND arrear_amount>0 ORDER BY created_at`, [number, month]);
+      FROM hr_salary_increments WHERE employee_number=$1 AND status='APPROVED' AND arrear_month=$2 AND arrear_amount>0 AND paid_in IS DISTINCT FROM 'MIS'
+      ORDER BY created_at${lock ? ' FOR UPDATE' : ''}`, [number, month]);
     const lines = rows.map(r => ({id: r.id, no: requestNo(r.requestNo, r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt)), amount: r.amount, from: r.arrearFrom, to: addMonth(r.effectiveMonth, -1)}));
     return {amount: round(lines.reduce((s, l) => s + l.amount, 0)), lines};
   } catch (error) {
     if (error?.code === '42P01') return none;
     throw error;
   }
+}
+
+/** Finalize: the arrears on the payslip are paid in HR Pulse; Pulse-II then no longer gets them. A line Pulse-II took
+ *  meanwhile refuses the finalize (the payslip would pay it a second time). */
+export async function recordPayrollArrear(db, arrears, ref) {
+  const ids = (arrears?.lines || []).map(line => line.id);
+  if (!ids.length) return;
+  const {rows} = await db.query(`UPDATE hr_salary_increments SET paid_in='HR',paid_ref=$2,paid_at=now()
+    WHERE id=ANY($1::uuid[]) AND status='APPROVED' AND (paid_in IS NULL OR (paid_in='HR' AND paid_ref=$2)) RETURNING id`, [ids, ref]);
+  if (rows.length !== ids.length) throw fail('An increment arrear of this payslip was just taken by a Pulse-II salary sheet. Reload the payroll and finalize again.', 409);
 }
 
 function access(profile) {
@@ -459,7 +475,44 @@ export function createSalaryIncrements(pool, {today = indiaDay, syncKey = proces
       });
     },
 
-    /** Pulse-II: the approved arrears paid in a month, by employee number (its own key). */
+    /**
+     * Pulse-II takes the arrears its salary sheet pays (its own key), so they are paid once: claim on saving the sheet,
+     * release when the sheet is deleted. {action:'claim'|'release', calcNo, month, numbers:[...]}.
+     * claim: every approved arrear of those numbers in the month not paid in an HR Pulse payslip becomes paid_in MIS
+     * (calcNo); the answer gives, by number, the amount taken and the numbers already paid in HR Pulse (`refused`).
+     * release: the month's arrears that calcNo took are free again (for those numbers, or all of them).
+     */
+    async misIncrementArrearClaim(key, input = {}) {
+      if (typeof syncKey !== 'string' || syncKey.length < 32) throw fail('The Pulse-II sync is not configured in HR', 503);
+      if (!keyMatches(syncKey, key)) throw fail('Invalid Pulse-II sync key', 401);
+      const month = text(input.month, 7), calcNo = text(input.calcNo, 40), action = text(input.action, 10);
+      if (!isMonth(month)) throw fail('Give the month as YYYY-MM.');
+      if (!calcNo) throw fail('Give the salary calculation number.');
+      if (!['claim', 'release'].includes(action)) throw fail('Unknown action.');
+      const numbers = [...new Set((Array.isArray(input.numbers) ? input.numbers : []).map(employeeNumber).filter(Boolean))].slice(0, 20000);
+      if (action === 'claim' && !numbers.length) return {month, calcNo, taken: {}, refused: []};
+      return transaction(async db => {
+        if (action === 'release') {
+          const {rows} = await db.query(`UPDATE hr_salary_increments SET paid_in=NULL,paid_ref=NULL,paid_at=NULL
+            WHERE paid_in='MIS' AND paid_ref=$1 AND arrear_month=$2 AND ($3::text[] IS NULL OR employee_number=ANY($3)) RETURNING id`,
+            [calcNo, month, numbers.length ? numbers : null]);
+          if (rows.length) await audit(db, 'pulse-ii', 'ARREAR_RELEASED', rows[0].id, {calcNo, month, lines: rows.length});
+          return {month, calcNo, released: rows.length};
+        }
+        const {rows} = await db.query(`SELECT id,employee_number AS number,arrear_amount::float8 AS amount,paid_in AS "paidIn",paid_ref AS "paidRef"
+          FROM hr_salary_increments WHERE status='APPROVED' AND arrear_month=$1 AND arrear_amount>0 AND employee_number=ANY($2) ORDER BY id FOR UPDATE`, [month, numbers]);
+        const take = rows.filter(r => r.paidIn !== 'HR'), refused = [...new Set(rows.filter(r => r.paidIn === 'HR').map(r => r.number))];
+        if (take.length) {
+          await db.query("UPDATE hr_salary_increments SET paid_in='MIS',paid_ref=$2,paid_at=now() WHERE id=ANY($1::uuid[])", [take.map(r => r.id), calcNo]);
+          await audit(db, 'pulse-ii', 'ARREAR_CLAIMED', take[0].id, {calcNo, month, lines: take.length});
+        }
+        const taken = {};
+        for (const r of take) taken[r.number] = round((taken[r.number] || 0) + r.amount);
+        return {month, calcNo, taken, refused};
+      });
+    },
+
+    /** Pulse-II: the approved arrears paid in a month, by employee number (its own key); not those an HR Pulse payslip paid. */
     async misIncrementArrears(key, {month} = {}) {
       if (typeof syncKey !== 'string' || syncKey.length < 32) throw fail('The Pulse-II sync is not configured in HR', 503);
       if (!keyMatches(syncKey, key)) throw fail('Invalid Pulse-II sync key', 401);
@@ -467,7 +520,8 @@ export function createSalaryIncrements(pool, {today = indiaDay, syncKey = proces
       try {
         const {rows} = await pool.query(`SELECT employee_number AS number,employee_id AS "employeeId",name,site,salary_type AS "salaryType",request_no AS "requestNo",created_at AS "createdAt",
           arrear_amount::float8 AS amount,pf_arrear::float8 AS pf,esi_arrear::float8 AS esi,coalesce(to_char(arrear_from,'YYYY-MM-DD'),'') AS "arrearFrom",effective_month AS "effectiveMonth",
-          old_amount::float8 AS "oldAmount",new_amount::float8 AS "newAmount",unit FROM hr_salary_increments WHERE status='APPROVED' AND arrear_month=$1 AND arrear_amount>0 ORDER BY employee_number`, [month]);
+          old_amount::float8 AS "oldAmount",new_amount::float8 AS "newAmount",unit,coalesce(paid_ref,'') AS "calcNo" FROM hr_salary_increments
+          WHERE status='APPROVED' AND arrear_month=$1 AND arrear_amount>0 AND paid_in IS DISTINCT FROM 'HR' ORDER BY employee_number`, [month]);
         return {month, generatedAt: new Date().toISOString(), arrears: rows.map(({requestNo: n, createdAt, ...r}) => ({...r, no: requestNo(n, createdAt instanceof Date ? createdAt.toISOString() : String(createdAt))}))};
       } catch (error) {
         if (error?.code === '42P01') return {month, generatedAt: new Date().toISOString(), arrears: []};

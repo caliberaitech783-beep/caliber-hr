@@ -16,7 +16,7 @@ type Totals={employees:number;increaseMonth:number;arrear:number;pf:number;esi:n
 type Step={by:string;role:string;action:string;remark:string;at:string};
 export type Increment={id:string;requestId:string;no:string;employeeNumber:string;employeeId:string;name:string;site:string;designation:string;skill:string;salaryType:string;
  incType:string;incValue:number;unit:'day'|'month';oldAmount:number;newAmount:number;effectiveDate:string;effectiveMonth:string;arrearFrom:string;arrearMonth:string;
- arrearAmount:number;arrearTyped:boolean;pfArrear:number;esiArrear:number;esiNote:string;remark:string;status:string;statusText:string;step:string;trail:Step[];
+ arrearAmount:number;arrearTyped:boolean;pfArrear:number;esiArrear:number;esiNote:string;remark:string;paidIn?:string;paidRef?:string;status:string;statusText:string;step:string;trail:Step[];
  createdBy:string;createdAt:string;appliedAt:string|null;applied:Record<string,unknown>|null};
 type Person={employeeId:string;name:string;site:string;designation:string;department:string;status:string;salaryType:string;skill:string;current:number};
 type Tab='inc'|'approval'|'register'|'employee'|'summary'|'history'|'rules';
@@ -177,7 +177,7 @@ function LineTable({rows,picked,onPick}:{rows:Increment[];picked?:Set<string>;on
   <tbody>{sorted.map(r=><tr key={r.id}>{onPick&&<td><input type="checkbox" aria-label={`Pick ${r.name}`} checked={picked?.has(r.id)??false} onChange={()=>onPick(r.id)}/></td>}
    <td>{r.no}</td><td>{r.employeeId}</td><td>{r.name}</td><td>{r.site}</td><td>{typeName(r.salaryType)}</td>
    <td className="n">{per(r.oldAmount,r.unit)}</td><td className="n">{per(r.newAmount,r.unit)}</td><td>{dmy(r.effectiveDate)}</td>
-   <td className="n">{r.arrearAmount?rupees(r.arrearAmount):'—'}{r.arrearAmount?<small> {monthText(r.arrearMonth)}</small>:null}</td><td className="n">{rupees(r.pfArrear)}</td><td className="n">{rupees(r.esiArrear)}</td>
+   <td className="n">{r.arrearAmount?rupees(r.arrearAmount):'—'}{r.arrearAmount?<small> {monthText(r.arrearMonth)}</small>:null}{r.paidIn?<small className="inc-paid"> · paid in {r.paidIn==='HR'?'HR Pulse payslip':'Pulse-II salary sheet'} {r.paidRef}</small>:null}</td><td className="n">{rupees(r.pfArrear)}</td><td className="n">{rupees(r.esiArrear)}</td>
    <td title={r.trail.map(t=>`${when(t.at)} ${t.action} – ${t.by}${t.remark?': '+t.remark:''}`).join('\n')}>{r.statusText}</td>
    <td>{r.appliedAt?when(r.appliedAt):r.status==='APPROVED'?`From ${dmy(r.effectiveDate)}`:'—'}</td></tr>)}</tbody></table>;
 }
@@ -269,7 +269,7 @@ function RuleBook(){
   <ul>
    <li>HPC: a new Employee Salary entry in Salary Head Master with the new BASIC from the effective date, read by Payroll Processing and Pulse-II.</li>
    <li>Non-HPC / Site Staff: on the effective date the Employee Master monthly gross (and the joining record's) becomes the new gross, which Pulse-II's salary master reads; an HR Pulse salary structure is revised by the same ratio from the effective month.</li>
-   <li>Arrears: added to HR Pulse's Payroll Processing as "Increment arrear" in the arrear pay month, and given to Pulse-II for that month.</li>
+   <li>Arrears: paid once, in HR Pulse's Payroll Processing as "Increment arrear" or in Pulse-II's salary sheet of the arrear pay month, whichever takes it first: a finalized HR Pulse payslip, or a Pulse-II sheet saved by Office HR. The other then leaves it out. The Register says where it was paid.</li>
    <li>A payslip or salary sheet already finalized is never changed.</li>
   </ul>
  </div>;

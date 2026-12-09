@@ -306,6 +306,10 @@ CREATE INDEX IF NOT EXISTS hr_salary_increments_request ON hr_salary_increments(
 CREATE INDEX IF NOT EXISTS hr_salary_increments_person ON hr_salary_increments(employee_number,status);
 CREATE INDEX IF NOT EXISTS hr_salary_increments_site ON hr_salary_increments(site_id,status,created_at);
 CREATE INDEX IF NOT EXISTS hr_salary_increments_due ON hr_salary_increments(effective_date) WHERE status='APPROVED' AND applied_at IS NULL;
+-- Where an approved arrear is paid (owner, 9 Dec 2026: no double payment): 'HR' = a finalized HR Pulse payslip (paid_ref = its
+-- reference), 'MIS' = a salary sheet saved in Pulse-II (paid_ref = its calculation number). Blank = not paid yet. The first claim wins.
+ALTER TABLE hr_salary_increments ADD COLUMN IF NOT EXISTS paid_in text, ADD COLUMN IF NOT EXISTS paid_ref text, ADD COLUMN IF NOT EXISTS paid_at timestamptz;
+CREATE INDEX IF NOT EXISTS hr_salary_increments_arrear ON hr_salary_increments(arrear_month,employee_number) WHERE status='APPROVED' AND arrear_amount>0;
 
 -- Manual Biometric from .DAT files (owner, 28 Nov 2026): Attendance Management › Biometric Attendance › Manual Biometric.
 -- HR imports one machine's USB attlog .DAT at a time. These tables are deliberately not in the startup purge below.

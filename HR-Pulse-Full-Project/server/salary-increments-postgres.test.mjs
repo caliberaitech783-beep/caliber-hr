@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {createSalaryIncrements, readIncrementArrear} from './salary-increments.mjs';
+import {createSalaryIncrements, readIncrementArrear, recordPayrollArrear} from './salary-increments.mjs';
 
 /* Salary Increment (owner, 9 Dec 2026) on a real PostgreSQL (CI's disposable service, never production): Office HR saves
    a site's Non-HPC increment with arrears, RHR and a Director approve it, and the Employee Master gross, the HR Pulse
@@ -30,7 +30,7 @@ export async function incrementScenario(pool) {
   await pool.query(register.slice(0, register.indexOf('CREATE INDEX CONCURRENTLY')));
   const attendance = await readFile(new URL('./attendance-schema.sql', import.meta.url), 'utf8');
   const start = attendance.indexOf('CREATE SEQUENCE IF NOT EXISTS hr_salary_increment_no');
-  await pool.query(attendance.slice(start, attendance.indexOf('\n', attendance.indexOf('hr_salary_increments_due')) + 1));
+  await pool.query(attendance.slice(start, attendance.indexOf('\n', attendance.indexOf('hr_salary_increments_arrear')) + 1));
 
   await pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1,'sites','WCL-MAJRI','Majri OC','{}','ACTIVE','t','t')", [id(1)]);
   const line = (n, name, data) => pool.query(`INSERT INTO hr_employee_master_register(id,import_key,site_id,site_code,site_name,name,data,created_by)
@@ -67,6 +67,28 @@ export async function incrementScenario(pool) {
   assert.deepEqual((await readIncrementArrear(pool, 'CMLL6667', '2027-01')).amount, 0);
   const feed = await service.misIncrementArrears('k'.repeat(40), {month: '2026-12'});
   assert.deepEqual(feed.arrears.map(a => [a.number, a.amount]), [['6667', 1800], ['7001', 1080]]);
+
+  // Paid once (owner, 9 Dec 2026): Pulse-II's sheet takes 7001's arrear, HR Pulse's payslip 6667's; the other then leaves it out.
+  const KEY = 'k'.repeat(40);
+  await assert.rejects(service.misIncrementArrearClaim('wrong'.repeat(9), {action: 'claim', calcNo: 'SC-0001', month: '2026-12', numbers: ['7001']}), e => e.status === 401);
+  assert.deepEqual(await service.misIncrementArrearClaim(KEY, {action: 'claim', calcNo: 'SC-0001', month: '2026-12', numbers: ['CMPL7001']}),
+    {month: '2026-12', calcNo: 'SC-0001', taken: {7001: 1080}, refused: []});
+  assert.equal((await readIncrementArrear(pool, 'CMLL7001', '2026-12')).amount, 0);
+  const slipArrear = await readIncrementArrear(pool, 'CMLL6667', '2026-12');
+  await recordPayrollArrear(pool, slipArrear, 'PSL/2026-12/CMLL6667');
+  await recordPayrollArrear(pool, slipArrear, 'PSL/2026-12/CMLL6667');
+  assert.deepEqual((await service.misIncrementArrears(KEY, {month: '2026-12'})).arrears.map(a => [a.number, a.calcNo]), [['7001', 'SC-0001']]);
+  assert.deepEqual(await service.misIncrementArrearClaim(KEY, {action: 'claim', calcNo: 'SC-0002', month: '2026-12', numbers: ['6667']}),
+    {month: '2026-12', calcNo: 'SC-0002', taken: {}, refused: ['6667']});
+  // A Pulse-II sheet deleted gives its arrears back; HR Pulse may then pay them, unless Pulse-II takes them again first.
+  assert.equal((await service.misIncrementArrearClaim(KEY, {action: 'release', calcNo: 'SC-0001', month: '2026-12'})).released, 1);
+  const open = await readIncrementArrear(pool, 'CMLL7001', '2026-12');
+  assert.equal(open.amount, 1080);
+  await service.misIncrementArrearClaim(KEY, {action: 'claim', calcNo: 'SC-0003', month: '2026-12', numbers: ['7001']});
+  await assert.rejects(recordPayrollArrear(pool, open, 'PSL/2026-12/CMLL7001'), e => e.status === 409 && /Pulse-II salary sheet/.test(e.message));
+  const paidList = await service.salaryIncrements(P('sitehr'), new URLSearchParams('view=register'));
+  assert.deepEqual(paidList.increments.filter(r => r.arrearAmount).map(r => [r.employeeNumber, r.paidIn, r.paidRef]).sort(),
+    [['6667', 'HR', 'PSL/2026-12/CMLL6667'], ['7001', 'MIS', 'SC-0003']]);
 
   // HPC: ₹30 a day on BASIC becomes the person's own Salary Head Master entry from the effective date.
   const hpc = await service.salaryIncrementAction(P('sitehr'), {employee: 'CMLL7003', salaryType: 'HPC', incType: 'amount', value: 30, effectiveDate: '2027-01-01', action: 'save'});
