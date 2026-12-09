@@ -64,9 +64,9 @@ test('the offices (started by their office HR) still go into approval without a 
  }
 });
 
-test('a site outside every region still needs an enabled saved hierarchy',async()=>{
+test('a completed employee submission outside every configured route returns an error instead of a silent draft',async()=>{
  const {service,approvals}=fixture({siteCode:'OTHER-SITE'});
- assert.deepEqual(await service.importEmployees(profile,[employee],true),{imported:1,submitted:0,status:'DRAFT'});
+ await assert.rejects(service.importEmployees(profile,[employee],true),/Configure an active approval-matrix rule/);
  assert.equal(approvals.length,0);
 });
 

@@ -616,11 +616,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
             } else {
               if(officeData)await db.query("UPDATE hr_records SET data=data||jsonb_build_object('officeData',$1::jsonb) WHERE id=$2",[JSON.stringify(officeData),saved.id]);
               if(submitForApproval){
-                /* Owner, 21 Nov 2026: Submit Employee goes into approval whenever the site has a route: the new employee
-                   route (region sites and the two offices need no saved hierarchy) or an enabled saved hierarchy. */
-                const siteCode=(await db.query("SELECT code FROM hr_records WHERE kind='sites' AND id::text=$1",[saved.data.siteId||''])).rows[0]?.code;
-                const routed=!!siteCode&&(!!employeeTrackSteps({code:siteCode,requester:profile.actor})||!!(await db.query("SELECT 1 FROM hr_records WHERE kind='joiningHierarchies' AND status='ACTIVE' AND code=$1",[siteCode])).rowCount);
-                if(routed){await submitRecord(db,profile,'employees',saved.id,saved.version,afterCommit);submitted++;}
+                /* A completed joining form is a submission, never a silent draft. Run the same route resolution and
+                   validation used by Submit so a configured Office Staff hierarchy is used and a bad setup returns
+                   its exact error instead of reporting a successful draft save. */
+                await submitRecord(db,profile,'employees',saved.id,saved.version,afterCommit);submitted++;
               }
             }
           } catch(error){throw problem(`Row ${count+1}: ${error.code==='23505'?'employee number already exists':error.status?error.message:'unable to save this row'}`,error.status||400);}

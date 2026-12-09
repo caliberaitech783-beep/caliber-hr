@@ -38,7 +38,9 @@ const fail=(m,status=400)=>{throw Object.assign(new Error(m),{status});};
 /* Two hierarchies per site: Driver & Operator (all steps, incl. Driver Trainer) and Office staff (same steps without Driver Trainer).
    officeSteps are stored separately so office staff can have different approvers; when never saved they mirror the driver steps. */
 export const officeStepsOf=steps=>(steps||[]).filter(s=>s.label!=='Driver Trainer');
-export const isDriverOperator=text=>/driver|operator|helper|khalasi|cleaner/i.test(String(text||''));
+/* HELPER is general/office staff. Some helper designations contain words such as
+   "TIPPER HELPER", but that must not put them on the Driver & Operator route. */
+export const isDriverOperator=text=>/driver|operator|khalasi|cleaner/i.test(String(text||''));
 export function validateHierarchy(input){
  const template=hierarchyTemplates.find(t=>t.code===input.code);if(!template)fail('Choose a supported joining site');
  if(!Array.isArray(input.steps)||input.steps.length!==template.steps.length)fail('Keep all required approval steps');
