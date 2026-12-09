@@ -32,3 +32,10 @@
 .night-mode .salary-hold-stage,.night-mode .salary-hold-kpis,.night-mode .salary-hold-foot{background:rgba(255,255,255,.06);color:inherit}
 .night-mode .salary-hold tr.held td,.night-mode .salary-hold-panel{background:rgba(232,154,44,.12)}
 .night-mode .salary-hold-total td{background:rgba(255,255,255,.08)}
+/* The Hold / Release buttons stay on screen however wide the sheet (owner, 9 Dec 2026: "salary hold option is not
+   visible": on a laptop the Action column was past the right edge of the table). */
+.salary-hold .table-scroll th:last-child,.salary-hold .table-scroll td:last-child{position:sticky;right:0;z-index:1;background:#fff;box-shadow:-6px 0 8px -6px rgba(40,20,70,.25)}
+.salary-hold .table-scroll th:last-child{background:#f8f5fb}
+.salary-hold tr.held td:last-child{background:#fdf3e4}
+.salary-hold .salary-hold-total td:last-child{background:#efeaf6}
+.night-mode .salary-hold .table-scroll th:last-child,.night-mode .salary-hold .table-scroll td:last-child{background:#211d31}
