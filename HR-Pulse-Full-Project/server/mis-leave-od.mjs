@@ -21,6 +21,7 @@
 //   it the FULL time is cut at a day's wage ÷ hoursPerDay per hour (attendance-policy.mjs gatePassDeduction).
 import {keyMatches} from './attendance.mjs';
 import {readPunchRange} from './mis-biometric-punches.mjs';
+import {integrationRead} from './integration-read.mjs';
 import {isCompOff,gatePassTimes,readPolicy} from './attendance-register.mjs';
 import {GATE_PASS_HOURS_PER_DAY} from './attendance-policy.mjs';
 import {vtcSql} from './vtc-duty.mjs';
@@ -112,6 +113,7 @@ const JOININGS_SQL=`SELECT e.code AS employee_code,hr_employee_number(e.code) AS
  ORDER BY 3,2`;
 
 export const REGISTER_JOININGS_MS=5*60*1000;
+export const MIS_LEAVE_OD_KEEP_MS=60_000;
 const REGISTER_JOININGS_SQL=`SELECT m.data->>'employeeId' AS employee_code,hr_employee_number(m.data->>'employeeId') AS number,coalesce(s.name,m.site_name,'') AS site,
   coalesce(m.data->>'joiningDate','') AS uploaded,coalesce(m.data->'officeData'->>'Joining Date *','') AS office,m.data->'sourceOverrides' AS overrides,
   (SELECT jsonb_agg(DISTINCT f->>1) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.data->'sources')='array' THEN m.data->'sources' ELSE '[]'::jsonb END) src
@@ -221,24 +223,34 @@ export function leaveOdFeed(leaveRows=[],odRows=[],gateRows=[],holidayRows=[],jo
  return {leaves,pendingLeaves,ods,vtc,gatePasses,holidays,joinings,joinedEarlier,joinedEarlierDates,leftOut};
 }
 
-export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY,now=()=>Date.now()}={}){
- let kept=null;
+export function createMisLeaveOd(pool,{syncKey=process.env.MIS_SYNC_KEY,now=()=>Date.now(),keepMs=MIS_LEAVE_OD_KEEP_MS}={}){
+ let registerKept=null;
+ const feedKept=new Map();
  // Employee Master's joining dates, read at most once in REGISTER_JOININGS_MS: every line's workbook columns are searched.
- const registerLines=async()=>{
-  if(kept&&now()-kept.at<REGISTER_JOININGS_MS)return kept.value;
-  const value=registerJoinings((await pool.query(REGISTER_JOININGS_SQL,[JOINING_DATE_KEYS])).rows);
-  kept={at:now(),value};return value;
+ const registerLines=async db=>{
+  if(registerKept&&now()-registerKept.at<REGISTER_JOININGS_MS)return registerKept.value;
+  const value=registerJoinings((await db.query(REGISTER_JOININGS_SQL,[JOINING_DATE_KEYS])).rows);
+  registerKept={at:now(),value};return value;
  };
+ const read=async(from,to)=>integrationRead(pool,async db=>{
+  const [leaves,ods,gates,holidays,{policy},compOffs,joined,balances]=await Promise.all([db.query(LEAVES_SQL,[from,to]),db.query(OD_SQL,[from,to]),db.query(GATE_SQL,[from,to]),db.query(TARGETED_PH_SQL,[from,to]),readPolicy(db),compOffRows(db,from,to),db.query(JOININGS_SQL),db.query(PL_BALANCE_SQL,[from,[...PL_BALANCE_TYPES]])]);
+  const register=await registerLines(db);
+  const feed=leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows,joined.rows,register,from),pl=plBalanceLines(balances.rows);
+  return {generatedAt:new Date().toISOString(),from,to,...feed,plBalances:pl.list,leftOut:{...feed.leftOut,plBalances:pl.leftOut},
+   gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
+ });
  return {
   async misLeaveOd(key,query){
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query);
-   const [leaves,ods,gates,holidays,{policy},compOffs,joined,balances]=await Promise.all([pool.query(LEAVES_SQL,[from,to]),pool.query(OD_SQL,[from,to]),pool.query(GATE_SQL,[from,to]),pool.query(TARGETED_PH_SQL,[from,to]),readPolicy(pool),compOffRows(pool,from,to),pool.query(JOININGS_SQL),pool.query(PL_BALANCE_SQL,[from,[...PL_BALANCE_TYPES]])]);
-   const register=await registerLines();
-   const feed=leaveOdFeed([...leaves.rows,...compOffs],ods.rows,gates.rows,holidays.rows,joined.rows,register,from),pl=plBalanceLines(balances.rows);
-   return {generatedAt:new Date().toISOString(),from,to,...feed,plBalances:pl.list,leftOut:{...feed.leftOut,plBalances:pl.leftOut},
-    gatePassRule:{freeMinutes:policy.gatePassFreeMinutes,hoursPerDay:GATE_PASS_HOURS_PER_DAY}};
+   const id=from+'|'+to,held=feedKept.get(id);
+   if(held&&held.until>now())return held.run;
+   const run=read(from,to);
+   feedKept.set(id,{run,until:now()+keepMs});
+   run.catch(()=>{if(feedKept.get(id)?.run===run)feedKept.delete(id);});
+   for(const [other,entry] of feedKept)if(other!==id&&(entry.until<=now()||feedKept.size>4))feedKept.delete(other);
+   return run;
   },
  };
 }
