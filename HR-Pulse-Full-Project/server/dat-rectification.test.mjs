@@ -1,6 +1,27 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, punchLinkConflicts, splitMessage, unlockMessage} from './dat-rectification.mjs';
+import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, punchLinkConflicts, rectificationRead, splitMessage, unlockMessage} from './dat-rectification.mjs';
+
+test('a large Rectification read gets its own bounded database timeout and always releases the connection', async () => {
+  const calls = [];
+  const client = {query: async config => { calls.push(config); return {rows: []}; }, release: () => calls.push('release')};
+  const result = await rectificationRead({connect: async () => client}, async db => {
+    await db.query('SELECT $1::int AS n', [7]);
+    return 'ok';
+  });
+  assert.equal(result, 'ok');
+  assert.deepEqual(calls.slice(0, 4).map(call => call.text), ['BEGIN READ ONLY', "SET LOCAL statement_timeout = '85000ms'", 'SELECT $1::int AS n', 'COMMIT']);
+  assert.deepEqual(calls[2].values, [7]);
+  assert.ok(calls.slice(0, 4).every(call => call.query_timeout === 85_000));
+  assert.equal(calls.at(-1), 'release');
+});
+
+test('a failed Rectification read rolls back and releases its connection', async () => {
+  const calls = [];
+  const client = {query: async config => { calls.push(config.text); return {rows: []}; }, release: () => calls.push('release')};
+  await assert.rejects(rectificationRead({connect: async () => client}, async () => { throw new Error('failed read'); }), /failed read/);
+  assert.deepEqual(calls, ['BEGIN READ ONLY', "SET LOCAL statement_timeout = '85000ms'", 'ROLLBACK', 'release']);
+});
 
 test('a manual attendance workbook clearly belonging to another site is rejected', () => {
   const counts = [{site_id: 'majri', site_name: 'Majri OC', matches: 518}, {site_id: 'dhoptala', site_name: 'Dhoptala OC (2nd)', matches: 2}];
