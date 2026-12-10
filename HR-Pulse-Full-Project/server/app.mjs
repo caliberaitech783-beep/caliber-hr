@@ -299,6 +299,9 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(error.code==='23505')return send(409,{error:'This code already exists. Use a unique code.'});
       if(error.code==='22P02')return send(400,{error:'Invalid value'});
       const status=Number.isInteger(error.status)?error.status:500;
+      // Without this a failed request left no trace on the server. The address is logged without its query: a search
+      // there can hold a name.
+      if(status===500)console.error('Request failed:',req.method,String(req.url).split('?')[0],error.code??'',String(error.message??error).slice(0,200));
       return send(status,{error:status===500?'Unable to complete the request. Try again.':error.message});
     }
   });
