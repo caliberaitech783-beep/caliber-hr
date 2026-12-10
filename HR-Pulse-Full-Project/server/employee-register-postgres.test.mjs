@@ -42,6 +42,8 @@ test('fresh database migration and 10,000-employee register stay within the API 
     assert.equal(last.rows.length,1);assert.equal(last.rows[0].employeeId,'CMLL20001');assert.equal(last.rows[0].source,'joining');
     const scoped=await service.employeeMasterRegister({...admin,permissions:{...admin.permissions,site:'SITE-A'}},new URLSearchParams());
     assert.equal(scoped.total,5001);assert.deepEqual(scoped.sites,[{code:'SITE-A',label:'Site A'}]);
+    // Column names come from every line the login sees, whatever is searched.
+    for(const result of [page,scoped])assert(result.sourceColumns.some(column=>column.key==='DETAILS'));
     const search=await service.employeeMasterRegister(admin,new URLSearchParams('search=Employee+01000'));
     assert.equal(search.total,1);assert.equal(search.rows[0].employeeId,'CMLL1000');
     const empty=await service.employeeMasterRegister(admin,new URLSearchParams('search=no-such-employee'));

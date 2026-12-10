@@ -1,4 +1,4 @@
-import {employeeRegisterPage} from './employee-register-page.mjs';
+import {employeeRegisterPage,employeeRegisterLabels} from './employee-register-page.mjs';
 import {displaySalaryClassification,salarySchemeCode,salaryAmount} from './salary-classification.mjs';
 import {payrollClassification} from './payroll-classification.mjs';
 import { randomUUID } from 'node:crypto';
@@ -381,9 +381,11 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
           sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
         };
       }
-      const [count, listing, sites, labels] = await employeeRegisterPage(pool, {
+      const [count, listing, sites] = await employeeRegisterPage(pool, {
         lines,scope,site,search,page,pageSize,numberSql,
       });
+      // Every employee of the login's sites, joined ones too, whatever is searched or filtered.
+      const labels = await employeeRegisterLabels(pool, {lines:registerLines(true,true),scope});
       // One entry per site: the register's own name of a site first, then a site only joined employees are at.
       const siteList = new Map();
       for (const row of [...sites.rows].sort((a,b)=>String(b.source).localeCompare(String(a.source)))) {
@@ -416,7 +418,8 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
       for (const row of rows) if (salarySchemeCode(row.salaryScheme)!=='FIX') row.fixedSalary=null;
       return {
         rows,
-        sourceColumns:employeeSourceColumns(labels),
+        // The page's own names too, so a column just imported shows before the kept names are read again.
+        sourceColumns:employeeSourceColumns([...labels,...sourceLabels(listing.rows)]),
         total:Number(count.rows[0].total), page, pageSize,
         sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null};
     },
