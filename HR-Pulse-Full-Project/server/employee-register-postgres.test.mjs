@@ -15,7 +15,7 @@ test('fresh database migration and 10,000-employee register stay within the API 
   const service=createEmployeeMasterRegister(pool);
   const siteA='10000000-0000-4000-8000-000000000001',siteB='10000000-0000-4000-8000-000000000002';
   try {
-    await pool.query(`CREATE TABLE hr_records(id uuid PRIMARY KEY,kind text,code text,name text,data jsonb,status text);
+    await pool.query(`CREATE TABLE hr_records(id uuid PRIMARY KEY,kind text,code text,name text,data jsonb,status text,updated_at timestamptz NOT NULL DEFAULT now());
       CREATE TABLE hr_employee_master_register(id uuid PRIMARY KEY,site_id uuid,site_code text,site_name text,name text,data jsonb)`);
     await ensureEmployeeRegisterQuery(pool);
     assert.equal((await verifyEmployeeRegisterQuery(pool)).status,'ok');
@@ -52,6 +52,17 @@ test('fresh database migration and 10,000-employee register stay within the API 
     assert.equal(exported.rows.length,10001);
     const imported=await service.employeeMasterRegister(admin,new URLSearchParams('joined=0'));
     assert.equal(imported.total,10000);
+    // A candidate whose trial was passed is listed on this page only, until the trial gets a joining form.
+    await pool.query(`INSERT INTO hr_records VALUES(gen_random_uuid(),'trialForms','TF-1','Trial Candidate',
+      '{"employeeCode":"CMLL30001","siteCode":"SITE-A","fields":{"Result":"PASS"}}','ACTIVE')`);
+    const find=(extra='')=>service.employeeMasterRegister(admin,new URLSearchParams('search=Trial+Candidate'+extra));
+    const trial=await find();
+    assert.equal(trial.total,1);assert.equal(trial.rows[0].source,'trial');assert.equal(trial.rows[0].employeeId,'CMLL30001');
+    assert.equal(trial.rows[0].status,'Trial – under approval');assert.equal(trial.rows[0].site,'Site A');
+    assert.equal((await find('&joined=0')).total,0);
+    await pool.query("INSERT INTO hr_records VALUES(gen_random_uuid(),'trialJoinings','TJ-1','TF-1','{}','ACTIVE')");
+    assert.equal((await find()).total,0);
+    await pool.query("DELETE FROM hr_records WHERE kind IN ('trialForms','trialJoinings')");
     const source=label=>({sources:[{label,fields:[]}]});
     for(const [site,name,data,visible] of [
       ['NCL-DUDE','0',{employeeId:'',department:'0',designation:'0',contact:'0',...source('DUDHICHUA EAST OB / SOFTWARE DATA / row 1212')},false],
