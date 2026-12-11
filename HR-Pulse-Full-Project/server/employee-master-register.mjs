@@ -330,7 +330,32 @@ const joinedFrom = `FROM hr_records e
   LEFT JOIN hr_records dep ON dep.kind='departments' AND dep.id::text=e.data->>'departmentId'
   LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
   WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE')`;
-export const registerLines = (withJoined,compact=false) => `WITH live AS MATERIALIZED (
+// A candidate whose vehicle trial the Driver Trainer passed (owner, 11 Dec 2026): listed with the number reserved
+// for them, read from the trial form, until they join or are rejected. Only the Employee Master page asks for these
+// lines: payroll, loans, leave, mess and the copy to Pulse-II never see them.
+const trialField = key => `t.data->'fields'->>'${key}'`;
+const trialPost = `COALESCE(NULLIF(${trialField('If PASS – recommended for')},''),${trialField('Post applied for')},t.data->>'department','')`;
+const trialData = `jsonb_build_object(
+  'employeeId',t.data->>'employeeCode','name',t.name,'department',${trialPost},'designation','','category',${trialPost},
+  'reportingTo','','contact',COALESCE(${trialField('Mobile no.')},''),'email','',
+  'status',CASE WHEN t.data->>'stage'='CLEARED' THEN 'Trial – cleared, joining pending' ELSE 'Trial – under approval' END,
+  'accommodation','','messPlan','')`;
+const trialLines = `
+  UNION ALL
+  SELECT * FROM (
+    SELECT DISTINCT ON (${numberSql("t.data->>'employeeCode'")}) t.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
+      COALESCE(s.code,'') AS site_code,t.name,${trialData} AS data,'trial'::text AS source
+    FROM hr_records t
+    LEFT JOIN hr_records s ON s.kind='sites' AND s.code=t.data->>'siteCode'
+    WHERE t.kind='trialForms' AND t.status='ACTIVE' AND t.data->'fields'->>'Result'='PASS' AND ${numberSql("t.data->>'employeeCode'")}<>''
+      AND NOT EXISTS (SELECT 1 FROM hr_records j WHERE j.kind='trialJoinings' AND j.name=t.code)
+      -- Each list of numbers is built once, not once per candidate: the page has only 5 seconds.
+      AND ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT employee_number FROM live)
+      AND ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT ${numberSql("r.data->>'employeeId'")}
+        FROM hr_employee_master_register r WHERE hr_employee_register_visible(r.site_code,r.name,r.data))
+    ORDER BY ${numberSql("t.data->>'employeeCode'")},t.updated_at DESC
+  ) trial`;
+export const registerLines = (withJoined,compact=false,withTrials=false) => `WITH live AS MATERIALIZED (
   SELECT DISTINCT ON (s.id,${numberSql('e.code')}) e.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
     COALESCE(s.code,'') AS site_code,e.name,${numberSql('e.code')} AS employee_number,${joinedData()} AS data
   ${joinedFrom} AND ${numberSql('e.code')}<>''
@@ -347,7 +372,7 @@ export const registerLines = (withJoined,compact=false) => `WITH live AS MATERIA
   SELECT j.id,j.site_id,j.site_name,j.site_code,j.name,j.data,'joining' FROM live j
   WHERE NOT EXISTS (SELECT 1 FROM hr_employee_master_register r
     WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
-      AND ${numberSql("r.data->>'employeeId'")}=j.employee_number)` :''})`;
+      AND ${numberSql("r.data->>'employeeId'")}=j.employee_number)` :''}${withTrials?trialLines:''})`;
 
 export function createEmployeeMasterRegister(pool, {readPayrollClassification=payrollClassification}={}) {
   return {
@@ -358,19 +383,19 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
       const site = params.get('site') || '';
       const values = [scope, site, search];
       // joined=0: the imported lines only. The register's own Excel import asks this way, to see what it already holds.
-      const lines = registerLines(params.get('joined') !== '0',params.get('export') !== '1');
+      const lines = registerLines(params.get('joined') !== '0',params.get('export') !== '1',params.get('joined') !== '0');
       const filter = `($1::uuid[] IS NULL OR site_id=ANY($1))
         AND ($2='' OR site_code=$2)
         AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',data->>'department',data->>'designation')),lower($3))>0)`;
       const selectRows = `${lines} SELECT id, site_name, site_code, data, source FROM lines
         WHERE ${filter} ORDER BY lower(name),id`;
-      const siteLabel = row => row.source==='joining' ? siteNames[row.site_code] || row.site_name : row.site_name;
+      const siteLabel = row => row.source!=='register' ? siteNames[row.site_code] || row.site_name : row.site_name;
       // The Mess Master names the plans; read only when a line has one.
       let messMaster = null;
       const formatRows = ({rows}) => rows.map(row=>{
         const {sources:_,officeData:____,monthlyGrossSalary:__,fixedSalary:___,...data}=row.data||{};
         return {id:row.id,...data,accommodation:accommodationLabel(data.accommodation),messPlan:messPlanLabel(data.messPlan,messMaster),...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
-          ...(row.source==='joining'?{source:'joining'}:{})};
+          ...(row.source!=='register'?{source:row.source}:{})};
       });
       if (params.get('export') === '1') {
         const listing=await pool.query(selectRows,values);
@@ -388,7 +413,8 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
       const labels = await employeeRegisterLabels(pool, {lines:registerLines(true,true),scope});
       // One entry per site: the register's own name of a site first, then a site only joined employees are at.
       const siteList = new Map();
-      for (const row of [...sites.rows].sort((a,b)=>String(b.source).localeCompare(String(a.source)))) {
+      const rank = {register:0,joining:1,trial:2};
+      for (const row of [...sites.rows].sort((a,b)=>rank[a.source]-rank[b.source])) {
         if (!siteList.has(row.site_code)) siteList.set(row.site_code,{code:row.site_code,label:siteLabel(row)});
       }
       if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
@@ -558,6 +584,11 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
         for (const row of (await db.query("SELECT import_key,data->>'employeeId' AS id FROM hr_employee_master_register WHERE "+isEmployeeEntry)).rows || []) {
           const number = employeeNumber(row.id);
           if (number) (present.get(number) || present.set(number,new Set()).get(number)).add(row.import_key);
+        }
+        // A passed trial candidate's number is theirs until they join or are rejected: no register line takes it.
+        for (const row of (await db.query("SELECT data->>'employeeCode' AS id FROM hr_records WHERE kind='trialForms' AND status='ACTIVE' AND COALESCE(data->>'employeeCode','')<>''")).rows || []) {
+          const number = employeeNumber(row.id);
+          if (number && !present.has(number)) present.set(number,new Set());
         }
         const kept = [], notAdded = [], inFile = new Set();
         for (const entry of entries) {

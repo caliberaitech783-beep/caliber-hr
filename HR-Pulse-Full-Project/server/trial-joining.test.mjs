@@ -32,6 +32,7 @@ test('a passed trial creates an active employee once without creating an approva
  const db={release(){},async query(sql,params){
   if(sql.includes("kind='joiningHierarchies'"))return {rows:[{code:'NCL-JAYANT',data:{group:'NCL',steps:[{label:'HR Manager',approvers:['hr']}]}}]};
   if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)||sql.includes('pg_advisory_xact_lock')||sql.includes('INSERT INTO hr_audit')) return {rows:[]};
+  if (sql.includes("data->>'employeeCode'")) return {rows:[]}; // no number was given at the trial (trial-employee-id.mjs)
   if (sql.includes("WHERE t.kind='trialJoinings'")) return {rows:linked?[linked]:[]};
   if (sql.startsWith('SELECT * FROM hr_records')) return {rows:[{id,kind:'companies',data:{}}],rowCount:1};
   if (sql.startsWith('INSERT INTO hr_records')&&params[1]==='employees') {
