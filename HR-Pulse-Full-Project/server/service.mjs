@@ -1,3 +1,4 @@
+import {resolveLegacyJoiningCompany} from './joining-company.mjs';
 import {requestEmployeeLookups,registerRequestEmployee,registerEmployeeKinds} from './request-employees.mjs';
 const registerRequestKinds=['leaveRequests','outDutyRequests'];
 import {managementModules} from './management-modules.mjs';
@@ -605,6 +606,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
               input[field.key]=found.rows[0].id;
             }
           }
+          if(submitForApproval&&!trialClearance)await resolveLegacyJoiningCompany(db,input,officeData);
           try {
             /* A complete joining form takes over the same person's unsent draft under this number (employee-number.mjs). */
             const draft=(submitForApproval||trialClearance)&&input.code?ownUnsentDraft(await formsWithCode(db,input.code),input.name):null;
