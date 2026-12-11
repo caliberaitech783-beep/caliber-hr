@@ -32,7 +32,7 @@ import {createWorkingNow} from './working-now.mjs';
 import {importOutDuty} from './od-import.mjs';
 import {importApprovedLeave} from './approved-leave-import.mjs';
 import {cancelApprovedLeave} from './leave-cancel.mjs';
-import {employeeNumber,heldNumbers,nextEmployeeNumber,otherPersonWithNumber,holderLine,OUR_PREFIXES,inSeries,formsWithCode,onlyClosedForms,codeTakenMessage,ownUnsentDraft} from './employee-number.mjs';
+import {employeeNumber,otherPersonWithNumber,holderLine,formsWithCode,onlyClosedForms,codeTakenMessage,ownUnsentDraft} from './employee-number.mjs';
 import {createMisEmployeeSync} from './mis-employee-sync.mjs';
 import {createMisSiteMove} from './mis-site-move.mjs';
 import {createTripBatchBot} from './trip-batch-bot.mjs';
@@ -45,6 +45,8 @@ import {createMisDeputations} from './mis-deputations.mjs';
 import {createReportingManagers} from './reporting-managers.mjs';
 import {createTransferOptions} from './transfer-options.mjs';
 import {validateTrialJoining} from './trial-joining.mjs';
+import {reserveEmployeeCode} from './employee-code.mjs';
+import {checkTrialEmployeeId} from './trial-employee-id.mjs';
 import {requireTrialRole} from './trial-access.mjs';
 import {isProjectManager,PM_EMPLOYEE_WRITE_ERROR} from './pm-access.mjs';
 import {missingJoiningField, requiredEmployeeDetail, siteProjectMismatch, underageBirthDate} from './joining-required.mjs';
@@ -581,6 +583,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
             if(underage)throw problem('Row '+(count+1)+': '+underage);
           }
           if(trialClearance)await requireTrialRole(db,profile,'hr',trialClearance);
+          if(trialClearance)await checkTrialEmployeeId(db,trialClearance.formNo,input.code);
           if (trialClearance) {
             await locationAccess(db,profile,'employees',input);
             await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['trial-joining:'+trialClearance.id]);
@@ -800,32 +803,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       /* Security audit, 8 Dec 2026, finding 14: only a login that may write employee forms reserves a number or asks which number an Aadhaar holds. */
       authorize(profile,'employees',true);
       const aadhaar=String(input?.aadhaar||'').replace(/\D/g,'').slice(-12);
-      const companyKey=String(input?.company||'').trim().toLowerCase();
-      const companies=(await pool.query("SELECT code,name FROM hr_records WHERE kind='companies' AND status='ACTIVE'")).rows;
-      const company=companies.find(c=>c.code.toLowerCase()===companyKey||c.name.toLowerCase()===companyKey)||companies.find(c=>c.code.toLowerCase()==='cmll')||companies[0];
-      const prefix=(String(input?.prefix||company?.code||'CMLL').replace(/[^A-Za-z]/g,'').toUpperCase().slice(0,6))||'CMLL';
-      return transaction(async db=>{
-        const ours=OUR_PREFIXES.includes(prefix);
-        await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['employee-code:'+(ours?'CMLL':prefix)]);
-        if(aadhaar.length===12){const held=(await db.query("SELECT code FROM hr_records WHERE kind='employeeCodes' AND data->>'aadhaar'=$1 AND code LIKE $2",[aadhaar,prefix+'%'])).rows[0];
-          if(held){
-            /* A number reserved under the old counting (may be a working employee's) or outside the five-digit series,
-               and not yet used by a form, is given up. So is one whose every form was rejected or cancelled: that form
-               keeps the code (it is unique), so a new form under it could never be saved. */
-            const forms=await formsWithCode(db,held.code);
-            const stale=(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);
-            if(!stale)return {code:held.code,prefix,reused:true};
-            await db.query("DELETE FROM hr_records WHERE kind='employeeCodes' AND code=$1",[held.code]);
-          }
-        }
-        await db.query("DELETE FROM hr_records r WHERE r.kind='employeeCodes' AND r.created_at<now()-interval '7 days' AND NOT EXISTS(SELECT 1 FROM hr_records e WHERE e.kind='employees' AND e.code=r.code)");
-        let next;
-        if(ours){const {held,issued}=await heldNumbers(db,isEmployeeEntry);next=nextEmployeeNumber(held,issued);}
-        else{const used=(await db.query("SELECT code FROM hr_records WHERE kind IN ('employees','employeeCodes') AND code ~ $1",['^'+prefix+'[0-9]+$'])).rows.map(r=>Number(r.code.slice(prefix.length))).filter(n=>Number.isFinite(n));next=(used.length?Math.max(...used):0)+1;}
-        const code=prefix+String(next).padStart(3,'0');
-        await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'employeeCodes',$1,$2,$3,'ACTIVE',$4,$4) ON CONFLICT(kind,code) DO NOTHING",[code,'Reserved employee code',{aadhaar,company:company?.code||'',reservedBy:profile.actor,reservedAt:new Date().toISOString()},profile.actor]);
-        return {code,prefix,reused:false};
-      });
+      return transaction(db=>reserveEmployeeCode(db,{aadhaar,company:input?.company,prefix:input?.prefix,actor:profile.actor}));
     },
     async summary(profile) {
       if(!['Dashboard','Reports & MIS'].some(x=>grantedMenus(profile).has(x)))throw problem('Dashboard or Reports permission required',403);
