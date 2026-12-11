@@ -1,3 +1,15 @@
+# Trial PASS gives the Employee ID
+
+Owner, 11 December 2026: "whenever trial form gets submitted and its accepted by the driver trainer that time its employee id should fetch in HR employee master". Asked, he chose option B: listed in Employee Master as **Trial – under approval**, not an employee yet.
+
+- The Driver Trainer's PASS (`trial-result`, `trial-batch-result`, `trial-forms`) reserves the number (`server/trial-employee-id.mjs`; the reservation itself is `server/employee-code.mjs`, shared with the joining form) and keeps it on the trial form (`employeeCode`, `siteCode`). With two or more trainers that is when all say Yes.
+- One Aadhaar, one number. It is never released by age (other reservations still are after 7 days) and stays theirs after a rejection. The register's Excel import does not give it to a new line.
+- Employee Master › Employee Master lists them, read from the trial form, never copied (`registerLines` `withTrials`): status "Trial – under approval", then "Trial – cleared, joining pending"; no View / Edit. The line goes when they are rejected, and gives way to the employee line when they join. **Pulse-II, attendance, payroll, loans, mess and every other lookup never see them**; never pass `withTrials` there.
+- The joining form of that trial must keep the same number.
+- Aadhaar is now compulsory on the trial form (single and bulk). A form sent before this with no Aadhaar can still be passed and gets no number. Candidates passed before this change get none until their joining form.
+- This is the one exception to "a form still waiting for approval is not listed" below.
+- `server/trial-employee-id.test.mjs` (in the API deploy list) checks it.
+
 # OTP resend limit, same-moment OTP requests, calendar check by site (security audit findings 6, 10, 13, 15, 9 December 2026)
 
 Security audit of 8 December 2026, third release. Owner, 9 December 2026, to "Shall I start the first release (6, 10, 13, 15) now?": "Start".

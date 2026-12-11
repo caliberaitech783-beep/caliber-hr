@@ -43,7 +43,7 @@ const employeeImportColumns:SpColumn[] = [columns[0],aFormColumn,...columns.slic
 const bankImportColumns:SpColumn[] = [columns[0],aFormColumn,columns[1],...bankColumns].map(([key,label])=>({key,label}));
 const leftOut=(filtered:number,problems:number)=>(filtered?` ${filtered.toLocaleString('en-IN')} left out by the filters.`:'')+(problems?` ${problems.toLocaleString('en-IN')} could not be read.`:'');
 type PendingImport = {title:string;fileName:string;columns:SpColumn[];rows:SpRow[];problems:ImportProblem[];notes:string[];send:(indexes:number[])=>Promise<void>};
-type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff', string> & {id:string;source?:'joining'};
+type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff', string> & {id:string;source?:'joining'|'trial'};
 type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>};
 type RegisterColumn = typeof columns[number];
 type EditableColumn = Exclude<RegisterColumn,readonly ['region'|'site',string,number]>;
@@ -579,12 +579,14 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
             <td>{first+index+1}</td>{activeColumns.map(([key])=><td key={key}>{row[key]}</td>)}
             {sourceColumns?.map(({key})=><td key={key}>{row.sourceValues?.[key]}</td>)}
             {view==='employees'&&<td className="row-actions">
-              <button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
+              {row.source!=='trial'&&<button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'view'});
-              }}>View</button>
+              }}>View</button>}
               {/* An employee who joined through HR Pulse is listed from the joining record and is edited there. */}
-              {row.source==='joining'
+              {row.source==='trial'
+                ? <span className="employee-table-empty-value" title="Passed the vehicle trial. See HRMS › Trial Status.">Trial form</span>
+                : row.source==='joining'
                 ? <span className="employee-table-empty-value" title="Joined through HR Pulse. Edit under Corporate / HO or OB / COAL › Update Existing Employee.">Joining form</span>
                 : <button type="button" aria-label={`Edit details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
