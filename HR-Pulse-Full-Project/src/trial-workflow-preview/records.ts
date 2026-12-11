@@ -99,7 +99,7 @@ export const directorDecided = (row: Pick<Trial,'history'>) => row.history.some(
 export function candidateProblem(candidate: Candidate, records: Trial[]) {
   if (!candidate.name) return 'Enter the candidate name.';
   if (!/^\d{10}$/.test(candidate.mobile)) return 'Mobile number must be 10 digits.';
-  if (candidate.aadhaar && !/^\d{12}$/.test(candidate.aadhaar)) return 'Enter a 12-digit Aadhaar number or leave it blank.';
+  if (!/^\d{12}$/.test(candidate.aadhaar)) return 'Enter the 12-digit Aadhaar number.';
   if (candidate.aadhaar && records.some(row => row.aadhaar === candidate.aadhaar && directorDecided(row) && row.stage === 'rejected'))
     return 'The Directors rejected this candidate. A new trial cannot be sent for approval.';
   if (candidate.aadhaar && records.some(row => row.aadhaar === candidate.aadhaar && row.stage !== 'rejected' && row.result !== 'FAIL'))

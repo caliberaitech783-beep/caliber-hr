@@ -4,7 +4,7 @@ import {createTelegram,sameTrialSubmission,nextFreeTrialNumber} from './telegram
 import {trialRoleLabels} from './trial-access.mjs';
 
 const hierarchy={code:'NCL-DUDE',data:{group:'NCL',steps:Object.values(trialRoleLabels).map(label=>({label,approvers:['ankit']}))}};
-const fields=(name,mobile='1234567894')=>({'Name of candidate':name,'Mobile no.':mobile});
+const fields=(name,mobile='1234567894')=>({'Name of candidate':name,'Mobile no.':mobile,'Aadhaar no.':'234567890123'});
 
 test('a resend of the same Part 1 form keeps its number; another form holding it does not',()=>{
  const saved={site:'Dudhichua OB East',stage:'PART1',clientId:'a',fields:fields('Vishal')};

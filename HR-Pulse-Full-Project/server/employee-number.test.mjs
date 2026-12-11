@@ -146,9 +146,10 @@ test('the register import does not add a second line for a number that is alread
 
 test('the service asks the register too when it gives a number or saves a joining form',()=>{
  const service=readFileSync(new URL('./service.mjs',import.meta.url),'utf8');
- assert.ok(service.includes('const {held,issued}=await heldNumbers(db,isEmployeeEntry);next=nextEmployeeNumber(held,issued);'));
+ const reserve=readFileSync(new URL('./employee-code.mjs',import.meta.url),'utf8');
+ assert.ok(reserve.includes('const {held,issued}=await heldNumbers(db,isEmployeeEntry);next=nextEmployeeNumber(held,issued);'));
  assert.ok(service.includes("if(kind==='employees'&&(!existing||employeeNumber(existing.code)!==employeeNumber(data.code))){"));
- assert.ok(service.includes("await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['employee-code:'+(ours?'CMLL':prefix)]);"),'CMLL and CMPL share one count');
+ assert.ok(reserve.includes("await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['employee-code:'+(ours?'CMLL':prefix)]);"),'CMLL and CMPL share one count');
 });
 
 test('a number on a rejected or cancelled form only is given up; a live form keeps it and is named',async()=>{
@@ -175,7 +176,7 @@ test('a number on a rejected or cancelled form only is given up; a live form kee
 
 test('the service gives up a number held only by closed forms and names the form that holds a code',()=>{
  const service=readFileSync(new URL('./service.mjs',import.meta.url),'utf8');
- assert.ok(service.includes('const stale=(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);'));
+ assert.ok(readFileSync(new URL('./employee-code.mjs',import.meta.url),'utf8').includes('const stale=(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);'));
  assert.ok(service.includes('if(holder)throw problem(codeTakenMessage(data.code,holder),409);'));
 });
 
