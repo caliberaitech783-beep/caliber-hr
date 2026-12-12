@@ -1,0 +1,110 @@
+/* Payroll Management › Salary Processing and Other Income & Deductions as HR Pulse's own pages (src/pulse-salary).
+   .pps wraps both. The first part is the look of HR Pulse's own page and of the report tables; the second dresses the
+   screen copied from Pulse-II (./mis, its own class names) in the same look. */
+.pps{--pps-ink:#24182f;--pps-muted:#6f6580;--pps-line:#ece7f3;--pps-bar:#2f1d52;--pps-pur:#5b3aa6;--pps-pur2:#efe9fb;--pps-amb:#e89a2c;--pps-amb2:#fdf3e4;--pps-teal:#137a72;--pps-teal2:#e5f4f2;--pps-red:#c2334d;--pps-red2:#fbe9ed;color:var(--pps-ink);font-size:14px}
+.pps-head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;margin-bottom:14px}
+.pps-head h2{margin:0 0 2px;font-size:24px}.pps-head p{margin:0;color:var(--pps-muted)}
+.pps-card{background:#fff;border:1px solid var(--pps-line);border-radius:14px;margin:0 0 16px;padding:0 16px 16px;overflow:hidden}
+.pps-card>h3,.pps-card-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 -16px 14px;padding:11px 16px;background:var(--pps-bar);color:#fff;font-size:15px}
+.pps-card-top>h3{display:flex;align-items:center;margin:0 auto 0 0;font-size:15px;color:#fff}
+.pps-card-top input[type=search]{width:230px;max-width:100%;margin:0;padding:6px 10px;border-radius:8px;border:0}
+.pps .pps-card-top button{padding:6px 12px;font-size:12.5px;background:#fff}
+.pps-no,.pps-step-no{display:inline-grid;place-items:center;flex:none;width:26px;height:26px;margin-right:10px;border-radius:50%;background:#fff;color:var(--pps-bar);font-weight:800;font-size:13px}
+.pps-step-no.pps-red{background:#e2457a;color:#fff}.pps-step-no.pps-orange{background:var(--pps-amb);color:#fff}.pps-step-no.pps-green{background:#1e9e6a;color:#fff}
+.pps-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.pps-grid-entry{grid-template-columns:1fr 1.4fr 1fr 1fr 2fr}
+.pps-grid label,.pps-confirm label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--pps-muted)}
+.pps-grid small{font-weight:400}
+.pps-grid :is(input,select),.pps-confirm input{width:100%;padding:9px 10px;border:1px solid #d9d1e6;border-radius:8px;font:inherit;color:var(--pps-ink);background:#fff}
+.pps-grid input[readonly]{background:#f6f3fa;color:var(--pps-muted)}
+.pps-card fieldset{border:0;margin:0;padding:0;min-width:0}
+.pps-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pps-row button svg,.pps-card-top button svg{width:15px;height:15px;vertical-align:-2px}
+.pps button.pps-danger{border-color:var(--pps-red);color:var(--pps-red)}
+.pps-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.pps-kpi{background:#fff;border:1px solid var(--pps-line);border-left:4px solid var(--pps-pur);border-radius:12px;padding:11px 14px;min-width:0}
+.pps-kpi span{display:block;color:var(--pps-muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}.pps-kpi b{display:block;margin-top:2px;font-size:21px}
+.pps-kpi.is-income{border-left-color:var(--pps-teal)}.pps-kpi.is-income b{color:var(--pps-teal)}
+.pps-kpi.is-deduction{border-left-color:var(--pps-red)}.pps-kpi.is-deduction b{color:var(--pps-red)}
+.pps-kpi.is-sheet{border-left-color:var(--pps-amb)}.pps-kpi.is-sheet b{font-size:13.5px;margin-top:7px}
+.pps-note{color:var(--pps-muted);font-size:13px;margin:0 0 10px}
+.pps-ok,.pps-warn,.pps-error{padding:9px 12px;border-radius:8px;margin:0 0 12px;font-weight:600}
+.pps-ok{background:var(--pps-teal2);color:var(--pps-teal)}.pps-warn{background:var(--pps-amb2);color:#8a5410}.pps-error{background:var(--pps-red2);color:var(--pps-red)}
+.pps-preview{margin-top:12px}.pps-preview .pps-row{margin-top:10px}
+.pps-confirm{border:1px solid var(--pps-line);border-radius:10px;padding:12px;margin:0 0 12px;background:#faf8fc}
+.pps-confirm.is-danger{border-color:var(--pps-red);background:var(--pps-red2)}.pps-confirm p{margin:0 0 10px}.pps-confirm label{margin-bottom:10px;max-width:420px}
+.pps-scroll{overflow:auto;max-height:64vh;border:1px solid var(--pps-line);border-radius:12px;background:#fff}
+.pps-scroll table{width:100%;border-collapse:collapse}
+.pps-scroll :is(th,td){padding:9px 12px;text-align:left;border-bottom:1px solid var(--pps-line);white-space:nowrap;vertical-align:top}
+.pps-scroll th{position:sticky;top:0;z-index:1;background:#f6f3fa;color:var(--pps-muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}
+.pps-scroll :is(th,td).is-num{text-align:right}
+.pps-scroll td small,.pps-scroll td .cr-sub{display:block;font-size:11px;color:var(--pps-muted);font-weight:400}
+.pps-scroll td.is-income{color:var(--pps-teal);font-weight:600}.pps-scroll td.is-deduction{color:var(--pps-red);font-weight:600}
+.pps-scroll tr:is(.is-total,.tt-total) td{background:#efeaf6;font-weight:700;position:sticky;bottom:0}
+.pps-scroll tr.is-problem td{background:var(--pps-red2)}.pps-scroll tr.is-problem td:last-child{color:var(--pps-red);font-weight:600}
+.pps-scroll tr.is-click{cursor:pointer}.pps-scroll tr.is-click:hover td{background:#f6f1fd}.pps-scroll tr.report-row-picked td{background:var(--pps-pur2)}
+.pps-scroll :is(th,td).pps-sr{text-align:center;width:1%}.pps-scroll td.pps-empty{color:var(--pps-muted);white-space:normal}
+.pps-serial{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 5px;border-radius:999px;font-size:12px;font-weight:800;color:#fff}
+.pps-serial.pps-red{background:#e2457a}.pps-serial.pps-orange{background:var(--pps-amb)}.pps-serial.pps-green{background:#1e9e6a}
+/* A report step (PulseReportSection) */
+.pps-step{background:#fff;border:1px solid var(--pps-line);border-radius:14px;margin:16px 0;overflow:hidden}
+.pps-step>header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:11px 16px;background:var(--pps-bar);color:#fff}
+.pps-step>header>div:not(.pps-step-actions){flex:1;min-width:220px}
+.pps-step h3{margin:0;font-size:15px;color:#fff}.pps-step>header p{margin:2px 0 0;font-size:12px;color:#d9cfee;font-weight:400}
+.pps-step-actions{display:flex;gap:8px}.pps-menu{position:relative}
+.pps .pps-pill{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border:0;border-radius:8px;background:#fff;color:var(--pps-pur);font-size:12.5px;font-weight:700;cursor:pointer}
+.pps-pill svg{width:15px;height:15px}
+.pps-menu ul{position:absolute;right:0;top:calc(100% + 4px);z-index:20;margin:0;padding:6px;list-style:none;background:#fff;border:1px solid #d5d8e4;border-radius:10px;box-shadow:0 8px 24px #0000001f;min-width:200px;max-height:320px;overflow:auto}
+.pps .pps-menu li button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--pps-ink);padding:7px 10px;border-radius:6px;cursor:pointer;font-weight:500}
+.pps .pps-menu li button:hover{background:#f2ebf8}
+.pps-step .pps-scroll{border:0;border-radius:0}
+@media(max-width:900px){.pps-grid,.pps-grid-entry,.pps-kpis{grid-template-columns:1fr 1fr}}
+
+/* The screen copied from Pulse-II, in HR Pulse's look */
+.pps .salary-processing{--line:var(--pps-line);--muted:var(--pps-muted);--ink:var(--pps-ink);--panel:#fff}
+.pps .salary-processing .cr-head{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:flex-end;margin-bottom:14px}
+.pps .salary-processing .cr-head h1{margin:0 0 4px;font-size:24px}.pps .salary-processing .cr-head p{margin:0;max-width:820px;color:var(--pps-muted);font-size:13px}
+.pps .salary-processing .am-head-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.pps .salary-processing :is(.am-head-tools,.am-grid,.am-actions,.am-form) label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--pps-muted)}
+.pps .salary-processing :is(input,select,textarea):not([type=checkbox]):not([type=radio]){padding:8px 10px;border:1px solid #d9d1e6;border-radius:8px;font:inherit;color:var(--pps-ink);background:#fff}
+.pps .salary-processing input[readonly]{background:#f6f3fa;color:var(--pps-muted)}
+.pps .salary-processing button{border:1px solid #cbbfe0;border-radius:8px;padding:8px 14px;background:#fff;color:var(--pps-pur);font:inherit;font-weight:600;cursor:pointer}
+.pps .salary-processing button:disabled{opacity:.45;cursor:not-allowed}
+.pps .salary-processing button:is(.cr-run,[type=submit]){background:var(--pps-bar);border-color:var(--pps-bar);color:#fff}
+.pps .salary-processing [role=tablist]{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.pps .salary-processing [role=tablist] button{border-radius:20px;padding:7px 14px;border-color:#d8cdf0}
+.pps .salary-processing .am-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:10px 0}
+.pps .salary-processing .am-form{background:#fff;border:1px solid var(--pps-line);border-radius:14px;padding:14px 16px;margin:0 0 16px}
+.pps .salary-processing .am-form h2{margin:0 0 10px;font-size:16px}.pps .salary-processing .am-form h3{margin:0 0 8px;font-size:14px}
+.pps .salary-processing .am-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:12px}
+.pps .salary-processing .am-grid :is(input,select){width:100%}
+.pps .salary-processing :is(.am-note,.cr-note,.cr-progress){color:var(--pps-muted);font-size:13px;margin:8px 0}
+.pps .salary-processing .am-notice{padding:9px 12px;border-radius:8px;margin:0 0 12px;background:var(--pps-teal2);color:var(--pps-teal);font-weight:600}
+.pps .salary-processing .cr-error{padding:9px 12px;border-radius:8px;margin:0 0 12px;background:var(--pps-red2);color:var(--pps-red);font-weight:600}
+.pps .salary-processing :is(p,ul).cr-refused{padding:9px 12px;border-radius:8px;margin:0 0 12px;background:var(--pps-amb2);color:#8a5410;font-weight:600}
+.pps .salary-processing ul.cr-refused{list-style:none}.pps .salary-processing ul.cr-refused button{border:0;background:none;padding:4px 0;color:#8a5410;text-align:left}
+.pps .salary-processing .cr-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:0 0 14px}
+.pps .salary-processing .cr-summary>span{display:block;background:#fff;border:1px solid var(--pps-line);border-left:4px solid var(--pps-pur);border-radius:12px;padding:10px 14px;color:var(--pps-muted);font-size:12.5px}
+.pps .salary-processing .cr-summary>span strong{display:block;font-size:19px;color:var(--pps-ink)}
+.pps .salary-processing .fr-state{display:inline-block;padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700;background:#f1eef5;color:var(--pps-muted)}
+.pps .salary-processing .fr-state.fr-locked{background:var(--pps-teal2);color:var(--pps-teal)}.pps .salary-processing .fr-state.fr-open{background:var(--pps-amb2);color:#8a5410}
+.pps .salary-processing .cr-summary>span.fr-state{border-radius:12px;font-size:13px;display:flex;align-items:center}
+.pps .salary-processing .cr-sub{display:block;font-size:11px;color:var(--pps-muted);font-weight:400}
+.pps .salary-processing .sp-schemes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:0 0 14px;align-items:stretch}
+.pps .salary-processing .sp-schemes-label{grid-column:1/-1;font-size:12px;font-weight:700;color:var(--pps-muted);text-transform:uppercase;letter-spacing:.04em}
+.pps .salary-processing button.sp-scheme{display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;border:1px solid var(--pps-line);border-left:5px solid #cbbfe0;border-radius:12px;padding:11px 14px;background:#fff;color:var(--pps-ink)}
+.pps .salary-processing button.sp-scheme strong{font-size:15px}.pps .salary-processing .sp-scheme-state{font-size:12px;color:var(--pps-muted);font-weight:400}
+.pps .salary-processing button.sp-scheme:is(.sp-ready,.sp-ok){border-left-color:#1e9e6a}.pps .salary-processing button.sp-scheme.sp-saved{border-left-color:var(--pps-pur)}
+.pps .salary-processing button.sp-scheme.sp-blocked{border-left-color:var(--pps-amb)}.pps .salary-processing button.sp-scheme.sp-excluded{border-left-color:var(--pps-red)}
+.pps .salary-processing button.sp-scheme.sp-scheme-on{outline:2px solid var(--pps-pur);background:var(--pps-pur2)}
+.pps .salary-processing .cr-record-table{overflow:auto;border:1px solid var(--pps-line);border-radius:12px;background:#fff;margin:0 0 16px}
+.pps .salary-processing .cr-record-table table{width:100%;border-collapse:collapse}
+.pps .salary-processing .cr-record-table :is(th,td){padding:8px 12px;border-bottom:1px solid var(--pps-line);text-align:left}
+.pps .salary-processing .cr-record-table th{background:#f6f3fa;color:var(--pps-muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}
+.pps .salary-processing .cr-record-table tr.tt-total td{background:#efeaf6;font-weight:700}
+.pps .salary-processing .am-grid label>button{align-self:flex-start;margin-top:18px}
+/* Other Income & Deductions: its own buttons */
+.pps-oid button{display:inline-flex;gap:6px;align-items:center;border:1px solid #cbbfe0;border-radius:8px;padding:8px 14px;background:#fff;color:var(--pps-pur);font:inherit;font-weight:600;cursor:pointer}
+.pps-oid button.primary{background:var(--pps-bar);border-color:var(--pps-bar);color:#fff;padding:9px 24px}
+.pps-oid button:disabled{opacity:.45;cursor:not-allowed}
+.pps-oid .pps-scroll td .pps-row button{padding:4px 10px;font-size:12px}

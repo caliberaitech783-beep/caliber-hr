@@ -18,7 +18,7 @@ import OtherMasters,{otherMastersMenus,type OtherMastersMenu} from './OtherMaste
 import {applyMessMaster} from './salaryCalc';
 import {setWorkingHours} from '../server/working-hours.mjs';
 import AttendanceManagement,{attendanceGroup,attendanceSidebarView,attendanceSidebarViews,attendanceViews} from './AttendanceManagement';
-import {Fragment,useEffect,useRef,useState} from 'react';
+import {Fragment,useEffect,useRef,useState,lazy,Suspense} from 'react';
 import {Library,ArrowLeft,Banknote,Bell,Boxes,CalendarDays,ChevronDown,Clock,FileBarChart,Folder,LayoutDashboard,LogOut,Menu,Moon,PanelLeftClose,Search,Settings,ShieldCheck,Sun,UserPlus,Users,X} from 'lucide-react';
 import {api,savedSession,type Session,type HRConfig} from './api';
 import Logo from './Logo';
@@ -33,6 +33,12 @@ import LpcSalary from './LpcSalary';
 import SalaryIncrement from './SalaryIncrement';
 import SalaryHold,{salaryHoldRole} from './SalaryHold';
 import FinalRosterView from './FinalRosterView';
+/* Owner, 12 Dec 2026: these two are HR Pulse's own pages (src/pulse-salary), no longer Pulse-II's pages in a frame. */
+const HR_OWN_PAYROLL_PAGES:string[]=['Salary Processing','Other Income & Deductions'];
+// Loaded only when opened: Salary Processing brings the whole screen copied from Pulse-II with it.
+const SalaryProcessingPage=lazy(()=>import('./pulse-salary/SalaryProcessingPage'));
+const OtherIncomeDeductions=lazy(()=>import('./pulse-salary/OtherIncomeDeductions'));
+const pageLoading=<p role="status">Opening the page…</p>;
 import SmartPrintEverywhere from './smartPrint/SmartPrintEverywhere';
 import {PM_APPROVALS_PAGE,pmApprovalMenus,isProjectManager,type PmApprovalMenu} from './pmAccess';
 import type {JoiningDraft} from './joiningDrafts';
@@ -189,7 +195,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      </div>
      </div>
     </header>
-    <div ref={contentRef} className={`content${page==='Approval Master'?' approval-page':''}${page==='Payroll Management'&&isPulseIIPayrollPage(payrollMenu)?' payroll-frame-page':''}`}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
+    <div ref={contentRef} className={`content${page==='Approval Master'?' approval-page':''}${page==='Payroll Management'&&isPulseIIPayrollPage(payrollMenu)&&(inPulseII||!HR_OWN_PAYROLL_PAGES.includes(payrollMenu))?' payroll-frame-page':''}`}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
       <div className="module-tabs" aria-label="Master configuration menus">
         {['Shift Master','Working Hour Master','Holiday & Leave Master','Trial Hierarchy','Biometric Exception Master','Paid Training Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
       </div>
@@ -223,7 +229,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     {page==='Dashboard'&&<Dashboard tab={dashboardView} select={setDashboardTab} grant={session.grant} actor={profile.actor||''} notice={setNotice} canSeeEmployees={Boolean(config.employees)} canSeeAttendance={access.has('Employee Master')} canApprove={access.has('Approval Management')} onEmployees={()=>navigate('Employee Directory')} showEmployees={access.has('Employee Directory')} payrollView={payrollOnDashboard} onPayrollDashboard={payrollAccess&&inPulseII?()=>{setExpandedMenu('Payroll Management');openSubmenu('Payroll Management','Payroll Dashboard');}:undefined}/>}
     {page==='Reports & MIS'&&<Overview grant={session.grant} report onEmployees={()=>navigate('Employee Directory')} showEmployees={access.has('Employee Directory')}/>}
     {page==='Master Configuration'&&<><div className="module-tabs master-groups">{masterGroups.map((g,i)=>g.kinds.some(k=>config[k])&&<button key={g.name} className={group===i?'selected':''} onClick={()=>{setGroup(i);setKind(g.kinds.find(k=>config[k])||'');}}>{g.name}</button>)}</div><div className="module-tabs">{groups.map(k=><button key={k} className={kind===k?'selected':''} onClick={()=>setKind(k)}>{config[k].title}</button>)}</div></>}
-    {page==='Payroll Management'&&<>{(payrollMenu==='Salary Hold'||!payrollAccess)?<SalaryHold grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Scheme'?<SalarySchemeMaster actor={profile.actor||''} canApprove={access.has('Approval Management')}/>:payrollMenu==='Payroll Processing'?<PayrollProcessing grant={session.grant}/>:payrollMenu==='Loan and Advances'?<LoanAdvances grant={session.grant}/>:payrollMenu==='LPC Salary'?<LpcSalary grant={session.grant}/>:payrollMenu==='Final Attendance Roster'&&!inPulseII?<FinalRosterView grant={session.grant}/>:payrollMenu==='Salary Increment'?<SalaryIncrement grant={session.grant} actor={profile.actor||''}/>:isPulseIIPayrollPage(payrollMenu)?<PulseIIPayrollPage name={payrollMenu}/>:<ModuleLanding title={payrollMenu}/>}</>}
+    {page==='Payroll Management'&&<>{(payrollMenu==='Salary Hold'||!payrollAccess)?<SalaryHold grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Scheme'?<SalarySchemeMaster actor={profile.actor||''} canApprove={access.has('Approval Management')}/>:payrollMenu==='Payroll Processing'?<PayrollProcessing grant={session.grant}/>:payrollMenu==='Loan and Advances'?<LoanAdvances grant={session.grant}/>:payrollMenu==='LPC Salary'?<LpcSalary grant={session.grant}/>:payrollMenu==='Final Attendance Roster'&&!inPulseII?<FinalRosterView grant={session.grant}/>:payrollMenu==='Salary Increment'?<SalaryIncrement grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Processing'&&!inPulseII?<Suspense fallback={pageLoading}><SalaryProcessingPage grant={session.grant}/></Suspense>:payrollMenu==='Other Income & Deductions'&&!inPulseII?<Suspense fallback={pageLoading}><OtherIncomeDeductions grant={session.grant} onOpenSalary={()=>setPayrollMenu('Salary Processing')}/></Suspense>:isPulseIIPayrollPage(payrollMenu)?<PulseIIPayrollPage name={payrollMenu}/>:<ModuleLanding title={payrollMenu}/>}</>}
     {page==='Asset Management'&&<AssetManagement grant={session.grant} config={config} notice={setNotice}/>}
     {page==='Calendar'&&<HRCalendar grant={session.grant} config={config}/>}
     {page==='Holiday & Leave'&&<><p className="help-text">Leave entitlement uses calendar days, including weekends and holidays. Split requests at the calendar-year boundary.</p><div className="module-tabs">{['leaveRequests','holidays','leavePolicies'].filter(k=>config[k]).map(k=><button key={k} className={kind===k?'selected':''} onClick={()=>setKind(k)}>{config[k].title}</button>)}</div></>}
