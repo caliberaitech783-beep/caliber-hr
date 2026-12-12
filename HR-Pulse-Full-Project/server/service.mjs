@@ -27,6 +27,7 @@ import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
+import {createFinalRosterView} from './final-roster-view.mjs';
 import {createSalaryIncrements} from './salary-increments.mjs';
 import {createWorkingNow} from './working-now.mjs';
 import {importOutDuty} from './od-import.mjs';
@@ -334,7 +335,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const working=createWorkingNow(pool);
   /* Payroll Management › LPC Salary › Convert (lpc-convert.mjs): the saved Pulse-II sheet, read only; no connection is held while Pulse-II is asked. */
   const lpcConvert=createLpcConvert(pool).lpcConvert;
-  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),

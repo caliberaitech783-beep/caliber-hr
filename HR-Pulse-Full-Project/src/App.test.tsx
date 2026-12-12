@@ -179,12 +179,18 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  /* Owner, 30 Nov 2026: Final Attendance Roster and Salary Processing moved from MIS to HR. They run in Pulse-II.
     Owner, 1 Dec 2026: shown on the same page (a frame in the workspace); the click never opens a new tab. */
  const opened=vi.spyOn(window,'open').mockReturnValue(null);
- for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard'],['Final Attendance Roster','final-attendance-roster'],['Other Income & Deductions','salary-adjustments'],['Salary Processing','salary-processing']]){
+ for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard'],['Other Income & Deductions','salary-adjustments'],['Salary Processing','salary-processing']]){
   fireEvent.click(within(sidebar).getByRole('button',{name}));
   expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
   expect(screen.getByTitle(name)).toHaveAttribute('src',`https://pulse-ll.cmll.in/?page=${slug}`);
   expect(screen.getByRole('link',{name:'Open in a new tab'})).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
  }
+/* Owner, 12 Dec 2026: Final Attendance Roster is HR Pulse's own page; Pulse-II's is framed only to make changes. */
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Final Attendance Roster'}));
+ expect(screen.getByRole('heading',{name:'Final Attendance Roster',level:2})).toBeTruthy();
+ expect(screen.queryByTitle('Final Attendance Roster')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Make changes'}));
+ expect(screen.getByTitle('Final Attendance Roster')).toHaveAttribute('src','https://pulse-ll.cmll.in/?page=final-attendance-roster');
  expect(opened).not.toHaveBeenCalled();
  /* Salary Hold (owner, 1 Dec 2026) is only for the six named RHR and Director logins. */
  expect(within(sidebar).queryByRole('button',{name:'Salary Hold'})).toBeNull();
