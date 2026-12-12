@@ -198,7 +198,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // Payroll Management › Salary Hold (salary-hold.mjs): the six named logins only, checked again by the service.
       const salaryHoldRoute=path.match(/^\/api\/salary-hold\/(sheets|review|hold|unhold|pass|approve|otp|otp-verify|otp-cancel)$/);
       // Payroll Management › Final Attendance Roster, view only (final-roster-view.mjs): Pulse-II decides who sees what.
-      const finalRosterRoute=path.match(/^\/api\/final-roster\/(sites|site)$/);
+      const finalRosterRoute=path.match(/^\/api\/final-roster\/(sites|site|final|lock|unlock|unlock\/verify)$/);
       // Payroll Management › Salary Processing and Other Income & Deductions (pulse-salary.mjs): Pulse-II's own salary routes, as the person.
       const pulseSalaryRoute=path.match(PULSE_SALARY_ROUTE);
       const loanAction=path.match(/^\/api\/loans\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
@@ -269,7 +269,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(salaryIncrements&&req.method==='POST')result=await service.salaryIncrementAction(profile,await body(req,400_000));
       else if(loanImport&&req.method==='POST')result=await service.importLoans(profile,await body(req,2_000_000));
       else if(salaryHoldRoute&&['GET','POST'].includes(req.method))result=await service.salaryHoldApi(profile,salaryHoldRoute[1],req.method,url.searchParams,req.method==='POST'?await body(req,16_000):{});
-      else if(finalRosterRoute&&req.method==='GET')result=await service.finalRosterApi(profile,finalRosterRoute[1],url.searchParams);
+      else if(finalRosterRoute&&['GET','POST'].includes(req.method))result=await service.finalRosterApi(profile,finalRosterRoute[1],url.searchParams,req.method,req.method==='POST'?await body(req,8_000):{});
       else if(pulseSalaryRoute&&PULSE_SALARY_METHODS.includes(req.method))result=await service.pulseSalaryApi(profile,pulseSalaryRoute[1],req.method,url.searchParams,req.method==='GET'?undefined:await body(req,4_000_000));
       else if(loanAction&&req.method==='POST')result=await service.loanAction(profile,loanAction[1],await body(req,8_000));
       else if(employeeWorkingHours&&req.method==='POST')result=await service.importEmployeeWorkingHours(profile,await body(req,6_000_000));
