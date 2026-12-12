@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import ManualBiometric,{boxLines,dayCard,exactEmployeeDays,exactStatusRows,isDriverOrOperator,type DatDay,type DatPerson} from './ManualBiometric';
 import {otherStaffWorkbook} from './manualBiometricExcel';
 import {downloadExcel} from './excelFiles';
@@ -36,8 +36,9 @@ function server(){
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
   if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
-  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OC',machines:[{key:'s1:1',machineNo:1,name:'Workshop',punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'}]});
-  if(url.includes('attendance/dat/check'))return Response.json({site:'Majri OC',matchBy:'Employee ID',machine:{key:'s1:3',machineNo:3,name:'',exists:false},alreadyHeld:40,
+  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OC',machines:[{key:'s1:1',machineNo:1,name:'Workshop',location:'Shed',active:true,punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'},{key:'s1:3',machineNo:3,name:'Main gate',location:'',active:true,punches:0,firstPunch:'',lastPunch:''},
+   {key:'s1:5',machineNo:5,name:'Old office',location:'',active:false,punches:40,firstPunch:'',lastPunch:'2026-10-14 18:00'}]});
+  if(url.includes('attendance/dat/check'))return Response.json({site:'Majri OC',matchBy:'Employee ID',machine:{key:'s1:3',machineNo:3,name:'Main gate',exists:true,active:true},alreadyHeld:40,
    people:(body!.ids as string[]).map(id=>id==='1001'?{biometricId:id,employeeCode:'',name:'',designation:'',department:'',matches:0}:{biometricId:id,employeeCode:'CMLL'+id,name:'P '+id,designation:'',department:'',workingHours:id==='1002'?'':'12',matches:1})});
   if(url.endsWith('attendance/dat/import')){const rows=(body!.rows as unknown[]).length;return Response.json({importId:'7',received:rows,added:rows-20});}
   if(url.includes('attendance/dat/register'))return Response.json(register);
@@ -78,10 +79,13 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(within(skipped).getByText('Key 3 is neither In (0, 4) nor Out (1, 5)')).toBeTruthy();
  expect(within(skipped).getByText('Not a punch line: machine user ID, date, time expected')).toBeTruthy();
  expect(within(read).getByText(/02-11-2026 → 04-11-2026/)).toBeTruthy();
- expect((screen.getByLabelText('Machine no. (Device ID)') as HTMLInputElement).value).toBe('3');
+ // Machine-wise import (owner, 12 Dec 2026): the file name 3_attlog.dat chooses machine no. 3 of Machine Master; an Inactive machine takes no file.
+ await waitFor(()=>expect(screen.getByRole('radio',{name:'Machine no. 3 Main gate'}).getAttribute('aria-checked')).toBe('true'));
+ expect(within(screen.getByRole('radio',{name:'Machine no. 3 Main gate'})).getByText('Never imported')).toBeTruthy();
+ expect((screen.getByRole('radio',{name:'Machine no. 5 Old office'}) as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(screen.getByRole('button',{name:/Check file/}));
  const check=await screen.findByLabelText('Check result');
- expect(within(check).getByText(/new for Majri OC/)).toBeTruthy();
+ expect(within(check).getByText(/No\. 3 · Main gate/)).toBeTruthy();
  expect(within(check).getByText('49 of 50')).toBeTruthy();
  expect(within(check).getByText('Working hours blank in Employee Master')).toBeTruthy();
  expect(calls.some(c=>c.url.endsWith('dat/import'))).toBe(false);
@@ -185,6 +189,7 @@ it('imports only the machine user IDs chosen in the filter, each with every punc
  await chooseSite();
  fireEvent.change(screen.getByLabelText('.DAT file'),{target:{files:[datFile()]}});
  await screen.findByLabelText('File read');
+ await waitFor(()=>expect((screen.getByRole('button',{name:/Check file/}) as HTMLButtonElement).disabled).toBe(false));
  fireEvent.click(screen.getByRole('button',{name:/Check file/}));
  fireEvent.click(await screen.findByRole('button',{name:'Import 2,001 punches'}));
  const preview=await screen.findByRole('dialog',{name:/Import with filter/});
@@ -201,7 +206,7 @@ it('warns when the file name names another machine, and holds the import until t
  server();
  render(<ManualBiometric grant={grant}/>);
  await chooseSite();
- fireEvent.change(screen.getByLabelText('Machine no. (Device ID)'),{target:{value:'1'}});
+ fireEvent.click(screen.getByRole('radio',{name:'Machine no. 1 Workshop'}));
  fireEvent.change(screen.getByLabelText('.DAT file'),{target:{files:[datFile('  1000\t2031-01-05 08:00:00\t1\t0\t0\t0')]}});
  expect(await screen.findByText(/file name says machine no. 3, but machine no. 1 is chosen/)).toBeTruthy();
  expect(screen.getByText(/Check the machine's clock before importing/)).toBeTruthy();
@@ -210,6 +215,24 @@ it('warns when the file name names another machine, and holds the import until t
  expect((importButton as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(screen.getByLabelText(/The machine's clock is right/));
  await waitFor(()=>expect((importButton as HTMLButtonElement).disabled).toBe(false));
+});
+
+it('takes a file only for a machine of Machine Master, and opens on the machine Machine Master sent (owner, 12 Dec 2026)',async()=>{
+ const calls=server(),openMaster=vi.fn();
+ render(<ManualBiometric grant={grant} jump={{site:'Majri OC',machineNo:1}} onMachineMaster={openMaster}/>);
+ // Machine Master › Import .DAT: the site and the machine are already chosen.
+ await waitFor(()=>expect(screen.getByRole('radio',{name:'Machine no. 1 Workshop'}).getAttribute('aria-checked')).toBe('true'));
+ expect(screen.getByLabelText(/\.DAT file/).closest('label')!.textContent).toContain('of machine no. 1 · Workshop');
+ cleanup();
+ render(<ManualBiometric grant={grant} onMachineMaster={openMaster}/>);
+ await chooseSite();
+ // 9_attlog.dat: machine no. 9 is not in Machine Master, so no machine is chosen and nothing can be checked or sent.
+ fireEvent.change(screen.getByLabelText('.DAT file'),{target:{files:[new File([lines.join('\r\n')],'9_attlog.dat')]}});
+ const warning=await screen.findByText(/file name says machine no. 9, which is not an Active machine of Majri OC in Machine Master/);
+ expect((screen.getByRole('button',{name:/Check file/}) as HTMLButtonElement).disabled).toBe(true);
+ expect(calls.some(c=>c.url.includes('dat/check')||c.url.endsWith('dat/import'))).toBe(false);
+ fireEvent.click(within(warning).getByRole('button',{name:'Open Machine Master'}));
+ expect(openMaster).toHaveBeenCalled();
 });
 
 it('Other Staff shows the Manual Biometric attendance without drivers and operators',async()=>{

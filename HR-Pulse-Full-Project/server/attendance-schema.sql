@@ -323,6 +323,11 @@ CREATE TABLE IF NOT EXISTS hr_dat_machines(
  created_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(site_id,machine_no)
 );
+-- Machine Master (owner, 12 Dec 2026): where the machine stands, its serial no. and model, and Active/Inactive. Import .DAT takes
+-- a file only for an Active machine of this list; a machine with punches is made Inactive, never deleted.
+ALTER TABLE hr_dat_machines ADD COLUMN IF NOT EXISTS location text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS serial_no text NOT NULL DEFAULT '',
+ ADD COLUMN IF NOT EXISTS model text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true,
+ ADD COLUMN IF NOT EXISTS updated_by text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS updated_at timestamptz;
 -- One line per imported file: who imported which file for which machine, its dates and counts.
 CREATE TABLE IF NOT EXISTS hr_dat_imports(
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
