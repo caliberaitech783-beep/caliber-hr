@@ -1,3 +1,12 @@
+# Payslips from Salary Processing, for every employee on the sheet (12 December 2026)
+
+Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: add imported Employee Master employees ("Yes, add them"). Asked, he chose the **Salary Processing sheet** as the figures, available **as soon as the sheet is saved**.
+
+- Payslip generation › **Payslips from Salary Processing** (`SheetSlips`): site and month, every line of the saved HPC and Non-HPC sheets (drivers and operators too), view, print, PDF / ZIP locked by PAN. `GET /api/payroll?sheet=slips|pdf|zip` (`server/sheet-payslips.mjs`), the same Pulse-II feed as LPC Salary › Convert.
+- The figures are the sheet's own; nothing is worked out or stored. A sheet the Directors have not approved prints **Provisional**. No QR, verification code or signature. A salary on hold still shows its pay (the feed carries no holds).
+- Not built: Send to Site HR on Telegram for these payslips. Bulk payslips (calculated here, joined employees) is unchanged.
+- `server/sheet-payslips.test.mjs` (in the API deploy list) and `src/SheetSlips.test.tsx` check it.
+
 # A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
 
 Owner, 12 December 2026: after the Driver Trainer passes, "the temporary id should fetch in MIS for (VLB, ELB, LMV, DLB)"; to the options put to him, "build option B". This replaces "never send to Pulse-II" of 11 December for Pulse-II's employee copy only. HR Pulse's payroll, attendance, loans, mess and other lookups still never see them.
