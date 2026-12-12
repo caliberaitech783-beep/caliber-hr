@@ -3,6 +3,7 @@ import {RefreshCw,Search} from 'lucide-react';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './comp-off.css';
+import './leaveRequestList.css';
 
 /* C-Off (Compensatory Off), owner 2 Dec 2026: a tab of Employee Master › Leave / OD / Gatepass / VTC. A weekly off worked
    (the person's own day in Employee Master) earns a C-off; it is taken on a working day within 60 days, else it lapses.
@@ -56,7 +57,7 @@ export default function CompOff({grant,notice}:{grant:string;notice?:(s:string)=
   {loading&&!view&&!queue&&<p role="status">Loading C-off…</p>}
   {(queue||(view&&!view.self))?<FindEmployee grant={grant} disabled={busy} onPick={id=>{setEmployee(id);setMessage('');void load(id);if(!queue)void loadQueue();}} picked={view?.person}
    onClear={()=>{setEmployee('');setView(null);void load('');}}/>:null}
-  {view&&<PersonView view={view} busy={busy} onApply={form=>act({action:'apply',employeeId:view.person.employeeId,...form},'C-off form saved.')}
+  {view&&<PersonView view={view} busy={busy} error={error} onApply={form=>act({action:'apply',employeeId:view.person.employeeId,...form},'C-off form saved.')}
    onCancel={form=>act({action:'cancel',id:form.id,reason:form.status==='APPROVED'?prompt('Why is the approved C-off cancelled?'):''},'C-off cancelled. The C-off is back in the balance.')}/>}
   {queue&&!self&&<QueueView queue={queue} busy={busy} onDecide={(form,action,reason)=>act({action,id:form.id,reason},action==='approve'?`Approved: ${form.name} takes C-off on ${dmy(form.offDay)}.`:action==='reject'?`Rejected. The C-off of ${dmy(form.workedDay)} is back with ${form.name}.`:'C-off cancelled.')}
    onOpen={id=>{setEmployee(id);void load(id);}}/>}
@@ -81,12 +82,13 @@ function FindEmployee({grant,disabled,onPick,picked,onClear}:{grant:string;disab
  </div>;
 }
 
-function PersonView({view,busy,onApply,onCancel}:{view:View;busy:boolean;onApply:(form:{workedDay:string;offDay:string;part:number;workDone:string;noOvertime:boolean})=>Promise<void>;onCancel:(form:Form)=>void}){
+function PersonView({view,busy,error,onApply,onCancel}:{view:View;busy:boolean;error:string;onApply:(form:{workedDay:string;offDay:string;part:number;workDone:string;noOvertime:boolean})=>Promise<void>;onCancel:(form:Form)=>void}){
  const{person,credits,forms,totals,today}=view;
  const open=credits.filter(c=>c.state==='available'&&c.left>0&&c.expires>=today);
- const[workedDay,setWorkedDay]=useState(''),[offDay,setOffDay]=useState(''),[part,setPart]=useState(1),[workDone,setWorkDone]=useState(''),[noOvertime,setNoOvertime]=useState(false),[problem,setProblem]=useState('');
- useEffect(()=>{setWorkedDay(open[0]?.worked||'');setOffDay('');setPart(1);setWorkDone('');setNoOvertime(false);setProblem('');},[view]);// eslint-disable-line react-hooks/exhaustive-deps
+ const[workedDay,setWorkedDay]=useState(''),[offDay,setOffDay]=useState(''),[part,setPart]=useState(1),[workDone,setWorkDone]=useState(''),[noOvertime,setNoOvertime]=useState(false),[problem,setProblem]=useState(''),[applying,setApplying]=useState(false);
+ useEffect(()=>{setApplying(false);setWorkedDay(open[0]?.worked||'');setOffDay('');setPart(1);setWorkDone('');setNoOvertime(false);setProblem('');},[view]);// eslint-disable-line react-hooks/exhaustive-deps
  const credit=open.find(c=>c.worked===workedDay);
+ const apply=(day?:string)=>{if(day)setWorkedDay(day);setProblem('');setApplying(true);};
  function submit(event:FormEvent){event.preventDefault();
   const why=!credit?'Choose the weekly off you worked.':workDone.trim().length<5?'Write the work done on the weekly off (5 letters at least).':!offDay?'Choose the C-off date.'
    :offDay<today?'The C-off date cannot be before today.':offDay>credit.expires?`This C-off lapses after ${dmy(credit.expires)}. Choose a date on or before it.`
@@ -98,25 +100,27 @@ function PersonView({view,busy,onApply,onCancel}:{view:View;busy:boolean;onApply
  const formSort=useTableSort(forms,(f,key)=>f[key as keyof Form]);
  return <>
   <div className="comp-off-person"><strong>{person.name}</strong> · {person.employeeId} · {person.designation||'—'} · {person.site} · Weekly off: <b>{person.weeklyOffDay||'not set'}</b>
-   {person.weeklyOff===''&&person.office&&person.weekday===0&&<small> (office: Sunday)</small>} · Approver: {person.approver}</div>
+   {person.weeklyOff===''&&person.office&&person.weekday===0&&<small> (office: Sunday)</small>} · Approver: {person.approver}
+   <button type="button" className="primary comp-off-apply" disabled={busy||!open.length} title={open.length?undefined:'No C-off available'} onClick={()=>apply()}>Apply C-Off</button></div>
   {view.notice&&<p className="comp-off-notice" role="note">{view.notice}</p>}
-  <div className="comp-off-grid">
-   <div className="comp-off-card">
-    <div className="comp-off-kpis">{([['Available',totals.available,'ok'],['Waiting approval',totals.waiting,'pending'],['Taken',totals.taken,''],['Lapsed (60 days)',totals.lapsed,'lapsed']] as const).map(([label,value,tone])=>
-     <div key={label} className={`comp-off-kpi ${tone}`}><b>{half(value)}</b><span>{label}</span></div>)}</div>
+  <div className="comp-off-kpis">{([['Available',totals.available,'ok'],['Waiting approval',totals.waiting,'pending'],['Taken',totals.taken,''],['Lapsed (60 days)',totals.lapsed,'lapsed']] as const).map(([label,value,tone])=>
+   <div key={label} className={`comp-off-kpi ${tone}`}><b>{half(value)}</b><span>{label}</span></div>)}</div>
+  <div className="comp-off-card">
     <h3>C-offs earned (last 90 days)</h3>
-    <div className="table-scroll" role="region" aria-label="C-offs earned" tabIndex={0}><table>
+    <div className="leave-table-wrap" role="region" aria-label="C-offs earned" tabIndex={0}><table className="leave-table">
      <thead><tr><SortableHeader scope="col" label="Weekly off worked" sortKey="worked" sort={credSort.sort} onSort={credSort.onSort}/><SortableHeader scope="col" label="Attendance" sortKey="source" sort={credSort.sort} onSort={credSort.onSort}/>
       <SortableHeader scope="col" label="Earned" sortKey="days" sort={credSort.sort} onSort={credSort.onSort}/><SortableHeader scope="col" label="Left" sortKey="left" sort={credSort.sort} onSort={credSort.onSort}/>
-      <SortableHeader scope="col" label="Take by" sortKey="expires" sort={credSort.sort} onSort={credSort.onSort}/><SortableHeader scope="col" label="Status" sortKey="state" sort={credSort.sort} onSort={credSort.onSort}/></tr></thead>
+      <SortableHeader scope="col" label="Take by" sortKey="expires" sort={credSort.sort} onSort={credSort.onSort}/><SortableHeader scope="col" label="Status" sortKey="state" sort={credSort.sort} onSort={credSort.onSort}/><th scope="col" className="row-action-heading">Action</th></tr></thead>
      <tbody>{credSort.sorted.map(c=>{const daysLeft=Math.round((Date.parse(c.expires)-Date.parse(today))/DAY);return <tr key={c.worked}>
       <td>{nice(c.worked)}</td><td>{c.source}</td><td>{half(c.days)}</td><td>{half(c.left)}</td><td>{nice(c.expires)}</td>
       <td><span className={`comp-off-tag ${STATE[c.state][1]}`}>{c.state==='lapsed'?`Lapsed ${dmy(c.expires)}`:STATE[c.state][0]}</span>
-       {c.state==='available'&&daysLeft<=7&&<span className="comp-off-tag pending">{daysLeft} day{daysLeft===1?'':'s'} left</span>}</td></tr>;})}</tbody>
+       {c.state==='available'&&daysLeft<=7&&<span className="comp-off-tag pending">{daysLeft} day{daysLeft===1?'':'s'} left</span>}</td>
+      <td><div className="leave-actions">{open.includes(c)&&<button type="button" disabled={busy} aria-label={`Apply the C-off of ${dmy(c.worked)}`} onClick={()=>apply(c.worked)}>Apply</button>}</div></td></tr>;})}</tbody>
     </table>{!credits.length&&<p className="comp-off-help">No weekly off worked in the last 90 days.</p>}</div>
-   </div>
-   <form className="comp-off-card comp-off-form" onSubmit={submit} aria-label="Apply C-Off"><fieldset disabled={busy||!open.length}>
-    <h3>Apply C-Off</h3>
+  </div>
+  {applying&&<div className="modal-backdrop"><section className="modal comp-off-modal" role="dialog" aria-modal="true" aria-label="Apply C-Off">
+   <form className="comp-off-form" onSubmit={submit} aria-label="Apply C-Off"><fieldset disabled={busy||!open.length}>
+    <h2>Apply C-Off</h2>
     <div className="comp-off-fields">
      <label>Employee name<input readOnly value={person.name}/></label>
      <label>Employee ID / Designation<input readOnly value={`${person.employeeId} · ${person.designation||'—'}`}/></label>
@@ -131,14 +135,14 @@ function PersonView({view,busy,onApply,onCancel}:{view:View;busy:boolean;onApply
       <label><input type="radio" name="comp-off-part" checked={part===0.5} onChange={()=>setPart(0.5)}/> Half day</label></fieldset>
     </div>
     <label className="comp-off-confirm"><input type="checkbox" checked={noOvertime} onChange={e=>setNoOvertime(e.target.checked)}/> I confirm I worked on the above date and have not claimed overtime for it.</label>
-    {problem&&<p className="error" role="alert">{problem}</p>}
-    <button className="primary">{busy?'Saving…':`Submit to ${person.approver}`}</button>
+    {(problem||error)&&<p className="error" role="alert">{problem||error}</p>}
+    <div className="form-actions"><button type="button" onClick={()=>setApplying(false)}>Cancel</button><button className="primary">{busy?'Saving…':`Submit to ${person.approver}`}</button></div>
     <p className="comp-off-help">Route: Employee → {person.approver}{person.office?'':` (${person.site})`} → approved: C on the roster, paid as present.</p>
    </fieldset></form>
-  </div>
-  <CompOffCalendar view={view}/>
+  </section></div>}
+  <details className="comp-off-fold"><summary>Calendar</summary><CompOffCalendar view={view}/></details>
   <div className="comp-off-card"><h3>C-off forms</h3>
-   <div className="table-scroll" role="region" aria-label="C-off forms" tabIndex={0}><table>
+   <div className="leave-table-wrap" role="region" aria-label="C-off forms" tabIndex={0}><table className="leave-table">
     <thead><tr><SortableHeader scope="col" label="C-off date" sortKey="offDay" sort={formSort.sort} onSort={formSort.onSort}/><SortableHeader scope="col" label="Days" sortKey="part" sort={formSort.sort} onSort={formSort.onSort}/>
      <SortableHeader scope="col" label="Weekly off worked" sortKey="workedDay" sort={formSort.sort} onSort={formSort.onSort}/><SortableHeader scope="col" label="Work done" sortKey="workDone" sort={formSort.sort} onSort={formSort.onSort}/>
      <SortableHeader scope="col" label="Status" sortKey="status" sort={formSort.sort} onSort={formSort.onSort}/><SortableHeader scope="col" label="Raised by" sortKey="requestedBy" sort={formSort.sort} onSort={formSort.onSort}/><th scope="col">Actions</th></tr></thead>
@@ -178,13 +182,12 @@ function QueueView({queue,busy,onDecide,onOpen}:{queue:Queue;busy:boolean;onDeci
  const head=(label:string,key:string)=><SortableHeader scope="col" label={label} sortKey={key} sort={sort} onSort={onSort}/>;
  return <div className="comp-off-card"><div className="comp-off-queue-head"><h3>C-off forms of your sites</h3>
   <label>Show<select value={status} onChange={e=>setStatus(e.target.value as 'PENDING'|'ALL')}><option value="PENDING">Waiting for approval</option><option value="ALL">All</option></select></label></div>
+  <dl className="leave-counts" aria-label="C-off forms by status">{(['PENDING','APPROVED','REJECTED','CANCELLED'] as const).map(value=><div key={value}><dt>{value==='PENDING'?'Waiting approval':value[0]+value.slice(1).toLowerCase()}</dt><dd>{queue.forms.filter(f=>f.status===value).length}</dd></div>)}</dl>
   {!queue.canApprove&&<p className="comp-off-help">Only Site HR or Office HR approves C-off forms.</p>}
-  <div className="table-scroll" role="region" aria-label="C-off approvals" tabIndex={0}><table>
-   <thead><tr>{head('Employee ID','employeeId')}{head('Name','name')}{head('Site','site')}{head('Designation','designation')}{head('Weekly off worked','workedDay')}
-    {head('C-off date','offDay')}{head('Days','part')}{head('Work done','workDone')}{head('Status','status')}{head('Raised by','requestedBy')}<th scope="col">Actions</th></tr></thead>
-   <tbody>{sorted.map(f=><tr key={f.id}><td>{f.employeeId}</td><td>{f.name}</td><td>{f.site}</td><td>{f.designation||'—'}</td><td>{nice(f.workedDay)}</td><td>{nice(f.offDay)}</td>
-    <td>{f.part===0.5?'Half':'Full'}</td><td>{f.workDone}</td><td><span className={`comp-off-tag ${STATUS[f.status]}`}>{f.status[0]+f.status.slice(1).toLowerCase()}</span>{f.decisionNote&&<><br/><small>{f.decisionNote}</small></>}</td>
-    <td>{f.requestedBy}</td>
+  <div className="leave-table-wrap" role="region" aria-label="C-off approvals" tabIndex={0}><table className="leave-table">
+   <thead><tr>{head('Employee','name')}{head('Weekly off worked','workedDay')}{head('C-off date','offDay')}{head('Days','part')}{head('Work done','workDone')}{head('Status','status')}<th scope="col">Actions</th></tr></thead>
+   <tbody>{sorted.map(f=><tr key={f.id}><td><b>{f.name}</b><small>{[f.employeeId,f.site,f.designation].filter(Boolean).join(' · ')}</small></td><td>{nice(f.workedDay)}</td><td>{nice(f.offDay)}</td>
+    <td>{f.part===0.5?'Half':'Full'}</td><td>{f.workDone}</td><td><span className={`comp-off-tag ${STATUS[f.status]}`}>{f.status[0]+f.status.slice(1).toLowerCase()}</span><small>Raised by {f.requestedBy}</small>{f.decisionNote&&<small>{f.decisionNote}</small>}</td>
     <td className="comp-off-actions">{f.status==='PENDING'&&queue.canApprove&&!f.mine&&<><button type="button" className="primary" disabled={busy} aria-label={`Approve the C-off of ${f.name}`} onClick={()=>onDecide(f,'approve','')}>Approve</button>
      <button type="button" disabled={busy} aria-label={`Reject the C-off of ${f.name}`} onClick={()=>{setRejecting(f);setReason('');}}>Reject</button></>}
      {f.status==='PENDING'&&f.mine&&<small>Raised by you: another HR approves</small>}
