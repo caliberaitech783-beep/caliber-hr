@@ -1,4 +1,5 @@
 import {buildPdf} from './pdf.mjs';
+import {trialJoiningStatuses} from './trial-joining-status.mjs';
 import {SALARY_HOLD_URL} from './salary-hold.mjs';
 import {hierarchyTemplates,currentHierarchy,withOfficeHr,withDriverTrainer} from './joining-hierarchy.mjs';
 import {randomBytes,randomInt,createHash,timingSafeEqual} from 'node:crypto';
@@ -959,7 +960,8 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    const formNo=String(input.formNo||'').trim().slice(0,40),scope=assignedSites(profile);const row=(await pool.query(`SELECT data FROM hr_records t WHERE kind='trialForms' AND status='ACTIVE' AND code=$1
     AND ($2::text[] IS NULL OR lower(t.data->>'site')=ANY($2) OR EXISTS(SELECT 1 FROM hr_records s WHERE s.kind='sites' AND (lower(s.code)=ANY($2) OR lower(s.name)=ANY($2) OR s.id::text=ANY($2)) AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site'))))`,[formNo,scope])).rows[0];if(!row)fail('Trial form not found',404);
    if(!canReadTrial(await trialAccess(pool,profile,row.data),row.data))fail('This trial is not assigned to you.',403);
-   return {data:row.data};
+   const joined=(await trialJoiningStatuses(pool,[formNo])).get(formNo);
+   return {data:input.joiningStatusOnly===true?{joined:joined||null}:{...row.data,joined:joined||null}};
   }
   /* ---- Directors: Office HR requests the OTP on the Trial Status bot and enters it here ---- */
   if((route==='trial-otp'||route==='trial-otp-verify')&&method==='POST'){
@@ -1051,7 +1053,8 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
       AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site'))))
     ORDER BY updated_at DESC LIMIT 300`,[[template.code,template.name,...(trialSiteAliases[template.code]||[])].map(norm),scope])).rows;
    const readable=rows.filter(({data})=>canReadTrial(access,data)),names=await trialStepNames(pool,readable.map(r=>r.data));
-   return {rows:readable.map(({id,data})=>{const {attachments,...record}=data;return {...record,history:trialHistoryWithSteps(data,names),id};})};
+   const joined=await trialJoiningStatuses(pool,readable.map(({data})=>data.formNo));
+   return {rows:readable.map(({id,data})=>{const {attachments,...record}=data;return {...record,joined:joined.get(data.formNo)||null,history:trialHistoryWithSteps(data,names),id};})};
   }
   /* ---- Browser sync: decisions taken on Telegram since the browser last looked ---- */
   if(route==='trial-sync'&&method==='POST'){

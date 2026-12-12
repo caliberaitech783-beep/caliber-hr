@@ -1,6 +1,17 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createService} from './service.mjs';
+import {trialJoiningStatuses} from './trial-joining-status.mjs';
+
+test('joining status matches persisted form numbers across browser and server trial IDs',async()=>{
+ const result=await trialJoiningStatuses({query:async(sql,args)=>{
+  assert.deepEqual(args,[['TF/2026-27/0001']]);
+  assert.match(sql,/kind='trialJoinings'/);
+  return {rows:[{name:'TF/2026-27/0001',data:{formNo:'TF/2026-27/0001',employeeCode:'EMP-1',employeeId:'employee-id'}}]};
+ }},['TF/2026-27/0001']);
+ assert.deepEqual(result.get('TF/2026-27/0001'),{employeeCode:'EMP-1',employeeId:'employee-id'});
+ assert.equal((await trialJoiningStatuses({query(){assert.fail('No query for empty queue');}},[])).size,0);
+});
 
 const profile={actor:'hr',permissions:{hrDesktopAccess:['Employee Master']}};
 const id='00000000-0000-4000-8000-000000000001';
