@@ -25,6 +25,7 @@ import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
 import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {createDeputation,readDeputations,deputationOn} from './dat-deputation.mjs';
+import {createMachineMaster} from './dat-machine-master.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
 import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
 import {trialSite} from './trial-access.mjs';
@@ -205,18 +206,26 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
     if (!days.length || days.length > MAX_DAT_DAYS || days.some(day => !validDay(day))) fail(`Choose 1–${MAX_DAT_DAYS} valid dates.`);
     return days;
   };
-  const machineRow = m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '', punches: Number(m.punches) || 0,
+  const machineRow = m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '', location: m.location || '', active: m.active !== false, punches: Number(m.punches) || 0,
     firstPunch: m.first_punch || '', lastPunch: m.last_punch || ''});
-  const MACHINES = `SELECT d.machine_key,d.machine_no,d.name,count(p.id)::int AS punches,
+  const MACHINES = `SELECT d.machine_key,d.machine_no,d.name,d.location,d.active,count(p.id)::int AS punches,
       to_char(min(p.punched_at),'YYYY-MM-DD HH24:MI') AS first_punch,to_char(max(p.punched_at),'YYYY-MM-DD HH24:MI') AS last_punch
      FROM hr_dat_machines d LEFT JOIN ${DAT_PUNCHES} p ON p.device_serial=d.machine_key
-     WHERE d.site_id=$1 GROUP BY d.machine_key,d.machine_no,d.name ORDER BY d.machine_no`;
-  /** The machine, added the first time a file of it is imported; a name typed later renames it. */
+     WHERE d.site_id=$1 AND d.deleted_at IS NULL GROUP BY d.machine_key,d.machine_no,d.name,d.location,d.active ORDER BY d.machine_no`;
+  /** Machine Master (owner, 12 Dec 2026): a file is imported only for an Active machine of the site's Machine Master. */
+  async function masterMachine(db, site, no) {
+    const row = (await db.query('SELECT machine_key,machine_no,name,active FROM hr_dat_machines WHERE machine_key=$1 AND deleted_at IS NULL', [machineKey(site.id, no)])).rows[0];
+    if (!row) fail(`Machine no. ${no} is not in Machine Master for ${site.name}. Add it in Machine Master first.`, 409);
+    if (row.active === false) fail(`Machine no. ${no} is Inactive in Machine Master, so it takes no new file. Make it Active first.`, 409);
+    return row;
+  }
+  /** The older quick add by machine no. and name (POST dat/machines); a name typed later renames it. */
   async function ensureMachine(db, site, no, name, actor) {
     const key = machineKey(site.id, no), typed = clean(name);
     const row = (await db.query(`INSERT INTO hr_dat_machines(machine_key,site_id,machine_no,name,created_by) VALUES($1,$2,$3,$4,$5)
-      ON CONFLICT(machine_key) DO UPDATE SET name=CASE WHEN $4<>'' THEN $4 ELSE hr_dat_machines.name END
+      ON CONFLICT(machine_key) DO UPDATE SET name=CASE WHEN $4<>'' THEN $4 ELSE hr_dat_machines.name END WHERE hr_dat_machines.deleted_at IS NULL
       RETURNING machine_key,machine_no,name,(xmax=0) AS added`, [key, site.id, no, typed, actor])).rows[0];
+    if (!row) fail(`Machine no. ${no} was deleted from Machine Master for ${site.name}. Use another machine no.`, 409);
     if (row.added) await audit(db, actor, 'ADD_DAT_MACHINE', {site: site.name, machineNo: no, name: typed});
     return row;
   }
@@ -232,7 +241,11 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   // Working at another site (owner, 8 Dec 2026): dat-deputation.mjs.
   const deputation = createDeputation(pool, {findSite, tx, audit, notify, routeOf: otpRoutes.routeFor, idCandidates, usesAForm, canonical: canonicalDatBiometricId, canManage, today});
 
+  // Machine Master (owner, 12 Dec 2026): dat-machine-master.mjs.
+  const machineMaster = createMachineMaster(pool, {findSite, machineNumber, machineKey, tx, audit});
+
   return async function datImport(profile, route, method, input, params) {
+    if (route === 'dat/machine-master' || route.startsWith('dat/machine-master/')) return machineMaster(profile, route, method, input, params);
     if (route === 'dat/final' || route === 'dat/final/refresh' || route.startsWith('dat/rectification')) return rectification(profile, route, method, input, params);
     if (route === 'dat/otp-routes') return otpRoutes.api(profile, route, method, input);
     if (route === 'dat/deputation' || route.startsWith('dat/deputation/')) return deputation(profile, route, method, input, params);
@@ -305,11 +318,11 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
       if (!Array.isArray(ids) || ids.length > MAX_DAT_IDS) fail(`A file can hold up to ${MAX_DAT_IDS} machine user IDs.`);
       const site = await findSite(pool, input?.site), key = machineKey(site.id, no);
       const wanted = [...new Set(ids.map(id => String(id ?? '').trim()))].filter(id => ID.test(id));
-      const machine = (await pool.query('SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE machine_key=$1', [key])).rows[0];
+      const machine = (await pool.query('SELECT machine_key,machine_no,name,active FROM hr_dat_machines WHERE machine_key=$1 AND deleted_at IS NULL', [key])).rows[0];
       const held = (await pool.query(`SELECT count(*)::int AS n FROM ${DAT_PUNCHES} WHERE device_serial=$1 AND punched_at>=$2::date AND punched_at<$3::date+1`, [key, from, to])).rows[0]?.n || 0;
       const byId = await matchIds(pool, site, wanted), aForm = usesAForm(site.name);
       return {site: site.name, matchBy: aForm ? 'A-Form No.' : 'Employee ID',
-        machine: machine ? {key, machineNo: no, name: machine.name || '', exists: true} : {key, machineNo: no, name: '', exists: false},
+        machine: machine ? {key, machineNo: no, name: machine.name || '', exists: true, active: machine.active !== false} : {key, machineNo: no, name: '', exists: false, active: false},
         alreadyHeld: held, people: wanted.map(id => { const m = byId.get(id); return m ? {biometricId: id, employeeCode: m.employeeCode, name: m.name, designation: m.designation, department: m.department, workingHours: m.workingHours, matches: m.matches}
           : {biometricId: id, employeeCode: '', name: '', designation: '', department: '', workingHours: '', matches: 0}; })};
     }
@@ -331,7 +344,7 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
         }
         let id = importId;
         if (id === null) {
-          await ensureMachine(db, site, no, input?.machineName, profile.actor);
+          await masterMachine(db, site, no);
           id = (await db.query(`INSERT INTO hr_dat_imports(machine_key,site_id,site_name,file_name,file_lines,skipped_lines,imported_by)
             VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [key, site.id, site.name, fileName, Math.max(0, Number(input?.fileLines) || 0), Math.max(0, Number(input?.skipped) || 0), profile.actor])).rows[0].id;
         } else {

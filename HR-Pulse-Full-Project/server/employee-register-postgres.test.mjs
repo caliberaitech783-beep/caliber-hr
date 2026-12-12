@@ -50,6 +50,13 @@ test('fresh database migration and 10,000-employee register stay within the API 
     assert.equal(empty.total,0);assert.deepEqual(empty.rows,[]);assert.deepEqual(empty.sites,page.sites);
     const exported=await service.employeeMasterRegister(admin,new URLSearchParams('export=1'));
     assert.equal(exported.rows.length,10001);
+    // What Import Excel asks before reading a file: the same lines as the full read, their identity fields only.
+    const identity=await service.employeeMasterRegister(admin,new URLSearchParams('export=1&joined=0&identity=1'));
+    assert.equal(identity.rows.length,10000);
+    const one=identity.rows.find(row=>row.employeeId==='CMLL1000');
+    assert.deepEqual(one,{name:'Employee 01000',employeeId:'CMLL1000',department:'Workshop',designation:'Mechanic',category:'',reportingTo:'',contact:'',email:'',status:'',site:'Site A'});
+    const whole=(await service.employeeMasterRegister(admin,new URLSearchParams('export=1&joined=0'))).rows.find(row=>row.employeeId==='CMLL1000');
+    for(const key of ['name','employeeId','department','designation','site'])assert.equal(one[key],whole[key]);
     const imported=await service.employeeMasterRegister(admin,new URLSearchParams('joined=0'));
     assert.equal(imported.total,10000);
     // A candidate whose trial was passed is listed on this page only, until the trial gets a joining form.

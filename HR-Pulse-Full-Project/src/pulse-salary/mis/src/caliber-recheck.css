@@ -1,0 +1,169 @@
+/* Caliber ID Re-check (src/caliber-recheck.jsx). The step tables take their look from report-step-style.css. */
+/* Day and night: text and lines take the theme colours (--ink, --muted, --line); a box with its own background names its own text colour. */
+.caliber-recheck{padding:16px;min-width:0;color:var(--ink,#17233c)}
+.caliber-recheck .cr-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:12px}
+.caliber-recheck .cr-head h1{margin:0 0 6px;font-size:22px}
+.caliber-recheck .cr-head p{margin:0;max-width:820px;color:var(--muted,#71809d);font-size:13px;line-height:1.5}
+.caliber-recheck .cr-period{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.caliber-recheck .cr-period label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700}
+.caliber-recheck .cr-period input{padding:6px 8px}
+.caliber-recheck .cr-progress,.caliber-recheck .cr-notice,.caliber-recheck .cr-error{margin:8px 0;padding:8px 12px;border-radius:8px;font-size:13px}
+.caliber-recheck .cr-progress{background:#f3eefb;color:#3f2a66}
+.caliber-recheck .cr-notice{background:#eaf7f0;color:#14532d;border:1px solid #b9e2cc}
+.caliber-recheck .cr-error{background:#fff1f2;color:#991b1b;border:1px solid #f3c1c6}
+.caliber-recheck .cr-refused{margin:8px 0;padding:8px 12px 8px 28px;border:1px solid #f3d9a6;border-radius:8px;background:#fff9ec;color:#5b4a1f;font-size:13px}
+.caliber-recheck .cr-summary{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.caliber-recheck .cr-summary span{padding:6px 10px;border:1px solid var(--line,#e5e9f1);border-radius:8px;background:color-mix(in srgb,var(--ink,#17233c) 5%,transparent);font-size:13px}
+.caliber-recheck .cr-summary .cr-reason{background:transparent}
+.caliber-recheck .cr-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.caliber-recheck .cr-run{border:1px solid #92400e;background:#92400e;color:#fff;font-weight:700}
+.caliber-recheck .cr-run:disabled{opacity:.5}
+.caliber-recheck .cr-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border:1px solid #d9c9a3;border-radius:8px;background:#fff9ec;color:#5b4a1f;font-size:13px}
+.caliber-recheck .cr-sub{display:block;margin-top:2px;opacity:.85;font-size:12px;font-weight:400;line-height:1.4;white-space:normal}
+.caliber-recheck tr.cr-picked>td{background:color-mix(in srgb,#1f7a4d 14%,transparent)}
+.caliber-recheck .cr-right{min-width:220px}
+.caliber-recheck .cr-view-card{min-width:132px;padding:7px 10px;border:1px solid #5b2ca0;border-radius:6px;background:#fff;color:#5b2ca0;font-weight:700;cursor:pointer;white-space:nowrap}
+.caliber-recheck .cr-view-card:hover,.caliber-recheck .cr-view-card:focus-visible{background:#f3eefb;outline:2px solid #5b2ca0;outline-offset:1px}
+.caliber-recheck .cr-card-unavailable{color:var(--muted,#71809d);font-size:12px;white-space:nowrap}
+.caliber-recheck .cr-card-preview{position:fixed;z-index:10000;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(15,23,42,.78)}
+.caliber-recheck .cr-card-preview-panel{display:flex;flex-direction:column;width:min(1100px,96vw);height:min(900px,94vh);overflow:hidden;border:1px solid var(--line,#e5e9f1);border-radius:12px;background:var(--surface,#fff);box-shadow:0 24px 70px rgba(0,0,0,.35)}
+.caliber-recheck .cr-card-preview-panel>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line,#e5e9f1)}
+.caliber-recheck .cr-card-preview-panel h2,.caliber-recheck .cr-card-preview-panel p{margin:0}.caliber-recheck .cr-card-preview-panel p{margin-top:2px;color:var(--muted,#71809d);font-size:12px}
+.caliber-recheck .cr-card-preview-close{padding:2px 10px;border:0;background:transparent;color:var(--ink,#17233c);font-size:30px;line-height:1;cursor:pointer}
+.caliber-recheck .cr-card-preview-panel>nav{display:flex;flex-wrap:wrap;gap:8px;padding:8px 16px;border-bottom:1px solid var(--line,#e5e9f1)}
+.caliber-recheck .cr-card-preview-panel>nav button,.caliber-recheck .cr-card-preview-panel>nav a{padding:6px 10px;border:1px solid var(--line,#c9c2d6);border-radius:6px;background:var(--surface,#fff);color:var(--ink,#17233c);font:600 12px/1.35 inherit;text-decoration:none;cursor:pointer}
+.caliber-recheck .cr-card-preview-image{flex:1;display:grid;place-items:center;overflow:auto;padding:24px;background:#202633}
+.caliber-recheck .cr-card-preview-image img{display:block;max-width:90%;max-height:90%;transform-origin:center;transition:transform .15s ease;box-shadow:0 3px 18px rgba(0,0,0,.45)}
+.caliber-recheck .cr-card-preview-image p{color:#fff;font-size:14px}
+.caliber-recheck .cr-chosen{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:0 0 6px;font-size:13px}
+.caliber-recheck .cr-chosen small{opacity:.85}
+.caliber-recheck .cr-chosen .cr-note{flex:1 1 100%;padding:2px 6px;border-radius:4px;background:#fff1f2;color:#991b1b;opacity:1}
+.caliber-recheck .cr-chosen button{padding:2px 8px;font-size:12px}
+.caliber-recheck .cr-said{display:block;margin:0 0 6px;padding:2px 6px;border-radius:4px;background:#eaf7f0;color:#14532d;font-size:12px;line-height:1.4;white-space:normal}
+.caliber-recheck .cr-said-bad{background:#fff1f2;color:#991b1b}
+/* The red outcome badge (Skipped, Failed) of the salary re-run at night, as the green and amber badges beside it (final-roster.css). */
+:root[data-theme="dark"] .caliber-recheck .fr-state.cr-said-bad{background:#4a1616;color:#ffd0d0}
+/* "This card is right": the button under the Fetch box, the named Yes it asks for, and the line said above Step 3. */
+.caliber-recheck .cr-keep{display:block;width:100%;margin-top:6px;padding:6px 8px;border:1px solid #1f7a4d;border-radius:6px;background:#fff;color:#14532d;font-weight:700;cursor:pointer}
+.caliber-recheck .cr-keep:hover,.caliber-recheck .cr-keep:focus-visible{background:#eaf7f0;outline:2px solid #1f7a4d;outline-offset:1px}
+.caliber-recheck .cr-keep-ask{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;padding:8px;border:1px solid #b9e2cc;border-radius:6px;background:#eaf7f0}
+.caliber-recheck .cr-keep-ask small{flex:1 1 100%;color:#14532d;font-size:12px;line-height:1.4;white-space:normal}
+.caliber-recheck .cr-keep-ask button{padding:6px 8px}
+.caliber-recheck .cr-keep-yes{flex:1 1 60%;border:1px solid #1f7a4d;border-radius:6px;background:#1f7a4d;color:#fff;font-weight:700;cursor:pointer;white-space:normal;text-align:left}
+.caliber-recheck .cr-keep-yes:disabled{opacity:.55;cursor:default}
+.caliber-recheck .cr-kept{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.caliber-recheck .cr-kept button{padding:2px 12px;font-size:12px}
+/* The number box on its own line, Fetch and Submit side by side under it: the same at every column width. */
+.caliber-recheck .employee-id-lookup>div:first-child{flex-wrap:wrap}
+.caliber-recheck .employee-id-lookup>div:first-child>input{flex:1 1 100%}
+.caliber-recheck .employee-id-lookup>div:first-child>button{flex:1 1 0;padding:6px 8px;white-space:nowrap}
+.caliber-recheck .employee-id-submit{border:1px solid #1f7a4d;border-radius:6px;background:#1f7a4d;color:#fff;font-weight:700;cursor:pointer}
+.caliber-recheck .employee-id-submit:hover:not(:disabled),.caliber-recheck .employee-id-submit:focus-visible{background:#17603c;outline:2px solid #1f7a4d;outline-offset:1px}
+.caliber-recheck .employee-id-submit:disabled{opacity:.55;cursor:default}
+/* Refresh for an ID HR settles (owner, 23 Nov 2026: "ID not found. Please contact your HR team", with a Refresh): HR Pulse
+   is asked for that number now. Blue, apart from the green Submit and the grey Fetch. */
+.caliber-recheck .employee-id-refresh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:6px}
+.caliber-recheck .employee-id-refresh-button{padding:6px 16px;border:1px solid #1d4ed8;border-radius:6px;background:#1d4ed8;color:#fff;font-weight:700;cursor:pointer}
+.caliber-recheck .employee-id-refresh-button:hover:not(:disabled),.caliber-recheck .employee-id-refresh-button:focus-visible{background:#1e40af;outline:2px solid #1d4ed8;outline-offset:1px}
+.caliber-recheck .employee-id-refresh-button:disabled{opacity:.55;cursor:default}
+.caliber-recheck .employee-id-refresh small{flex:1 1 160px;font-size:12px;line-height:1.4;opacity:.85;white-space:normal}
+.caliber-recheck .employee-id-lookup small.employee-id-found{padding:2px 6px;border-radius:4px;background:#eaf7f0;color:#14532d}
+.caliber-recheck .employee-id-lookup input{min-width:0;flex:1 1 120px;padding:6px 8px}
+.caliber-recheck .employee-id-lookup small{display:block;margin-top:4px;font-size:12px;line-height:1.4;white-space:normal}
+.caliber-recheck .employee-id-lookup small[role=alert]{padding:2px 6px;border-radius:4px;background:#fff1f2;color:#991b1b!important}
+/* The Fetch box's own actions, as on a scanned card (src/bulk-card-scanning.css). */
+.caliber-recheck .employee-id-confirm{display:block;margin-top:6px;padding:6px 10px;border:1px solid #1f7a4d;border-radius:6px;background:#eaf7f0;color:#14532d;font:600 12px/1.35 inherit;text-align:left;cursor:pointer;max-width:100%}
+.caliber-recheck .employee-site-move{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;padding:8px;border:1px solid #d9c9a3;border-radius:6px;background:#fff9ec}
+.caliber-recheck .employee-site-move small{flex:1 1 100%;color:#5b4a1f;font-size:11px;line-height:1.4;font-weight:400}
+.caliber-recheck .employee-site-move input{flex:1 1 110px;min-width:0}
+.caliber-recheck .employee-id-correct,.caliber-recheck .employee-id-move{padding:6px 10px;border-radius:6px;font:600 12px/1.35 inherit;cursor:pointer}
+.caliber-recheck .employee-id-correct{border:1px solid #1f7a4d;background:#eaf7f0;color:#14532d}
+.caliber-recheck .employee-id-move{border:1px solid #92400e;background:#fff;color:#92400e}
+.caliber-recheck .employee-id-resend{padding:4px 8px;border:1px solid #c9c2d6;border-radius:6px;background:#fff;color:#4b3a63;font:500 11px/1.35 inherit;cursor:pointer}
+.caliber-recheck .cr-record{margin:16px 0;padding:12px 16px;border:1px solid var(--line,#e5e9f1);border-radius:10px;background:color-mix(in srgb,var(--ink,#17233c) 3%,transparent)}
+.caliber-recheck .cr-record summary{cursor:pointer;font-weight:700}
+.caliber-recheck .cr-record p{margin:8px 0;color:var(--muted,#71809d);font-size:13px}
+.caliber-recheck .cr-record-table{overflow-x:auto;margin-top:8px}
+.caliber-recheck .cr-record table{border-collapse:collapse;width:100%;font-size:13px}
+.caliber-recheck .cr-record th,.caliber-recheck .cr-record td{padding:6px 8px;border-bottom:1px solid var(--line,#e5e9f1);text-align:left;vertical-align:top}
+.caliber-recheck .cr-record th{font-size:11px;text-transform:uppercase;color:var(--muted,#71809d);white-space:nowrap}
+/* Save shift (owner, 24 Nov 2026): the shift box on a card that names no shift. */
+.caliber-recheck .cr-shift{display:flex;gap:6px;align-items:stretch;margin:4px 0}
+.caliber-recheck .cr-shift select{flex:1 1 40%;min-height:38px;border:1px solid #c9ced6;border-radius:6px;padding:0 8px}
+/* On the dashboard, in Sr 1 under the last 6, 12 and 24 hours (owner, 24 Nov 2026): one line with the name, when the
+   figures were read, Refresh and the way to the full page; the steps below it are the page's own. */
+.caliber-recheck.cr-embedded{padding:0 22px}
+.caliber-recheck .cr-compact{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px}
+.caliber-recheck .cr-compact h2{margin:0 auto 0 0;font-size:20px;line-height:1.3}
+.caliber-recheck .cr-compact .cr-asof{color:var(--muted,#71809d);font-size:13px}
+.caliber-recheck .cr-compact button{padding:6px 12px;border:1px solid #c7b5dd;border-radius:9px;background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:650;cursor:pointer}
+.caliber-recheck .cr-compact button:disabled{opacity:.55;cursor:default}
+.caliber-recheck .cr-compact .cr-open-page{border-color:#56309a;background:#56309a;color:#fff}
+.caliber-recheck .cr-compact button:focus-visible{outline:2px solid #56309a;outline-offset:2px}
+@media(max-width:700px){.caliber-recheck.cr-embedded{padding:0 4px}}
+
+/* Caliber Punch Re-check: each figure of Step 1 opens its own list (owner, 24 Nov 2026). */
+.caliber-recheck .cr-figure{border:0;background:none;padding:2px 6px;border-radius:6px;font:inherit;font-weight:700;color:#6d28d9;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.caliber-recheck .cr-figure:hover,.caliber-recheck .cr-figure:focus-visible{background:#ede9fe}
+.caliber-recheck .cr-figure-picked{background:#ede9fe;outline:2px solid #7c3aed}
+
+/* Caliber Punch Re-check: the Trip cards / Bio-punch switch (owner, 24 Nov 2026). */
+.caliber-recheck .cr-views{display:flex;gap:8px;margin:0 0 12px}
+.caliber-recheck .cr-views button{border:1px solid #c4b5fd;background:#fff;color:#5b21b6;border-radius:999px;padding:6px 14px;font:inherit;font-weight:600;cursor:pointer}
+.caliber-recheck .cr-views button[aria-current="page"]{background:#6d28d9;border-color:#6d28d9;color:#fff}
+
+/* FORM A box does not match (owner, 30 Nov 2026): the Fetch box's pop-up, shown over the page. */
+.employee-id-aform-dialog{box-sizing:border-box;position:fixed;inset:0;z-index:2000;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:16px;border:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center}
+.employee-id-aform-box{box-sizing:border-box;width:min(520px,100%);background:#fff;color:#1d2433;border-radius:10px;border-top:5px solid #b42318;box-shadow:0 18px 50px rgba(0,0,0,.35);padding:18px 20px;text-align:left}
+.employee-id-aform-box h3{margin:0 0 8px;font-size:18px;color:#7a1d14}
+.employee-id-aform-box p{margin:0 0 10px;font-size:15px;line-height:1.45}
+.employee-id-aform-box p[role=alert]{font-weight:600;color:#7a1d14;background:#fdf2f1;border:1px solid #f0b4ae;border-radius:6px;padding:8px 10px}
+.employee-id-aform-note{color:#5b6476}
+.employee-id-aform-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.employee-id-aform-dialog .employee-id-aform-actions button{padding:8px 12px;border-radius:6px;font:600 14px/1.3 inherit;cursor:pointer}
+.employee-id-aform-dialog .employee-id-aform-yes{border:1px solid #1f7a4d;background:#eaf7f0;color:#14532d}
+.employee-id-aform-dialog .employee-id-aform-actions .employee-id-correct{border:1px solid #b9c0cc;background:#fff;color:#1d2433}
+.employee-id-aform-actions button:disabled{opacity:.55;cursor:default}
+/* Salary Processing › Designation Salary Rule (owner, 30 Nov 2026) */
+.sp-rules table{border-collapse:collapse;width:100%;font-size:13px}
+.sp-rules th,.sp-rules td{padding:6px 8px;border-bottom:1px solid var(--line,#e5e9f1);text-align:left;white-space:nowrap}
+.sp-rules th{font-weight:600}
+/* Salary Processing › salary scheme (owner, 1 Dec 2026): HPC, Non-HPC (Fixed), Scheme not set */
+.sp-schemes{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:10px 0}
+.sp-schemes-label{align-self:center;font-weight:700;margin-right:4px}
+.caliber-recheck .sp-scheme{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:180px;padding:8px 12px;border:1px solid #b9c0cc;border-radius:8px;background:#fff;color:#1d2433;text-align:left;cursor:pointer}
+.caliber-recheck .sp-scheme .cr-sub{font-weight:400}
+.caliber-recheck .sp-scheme-on{border:2px solid #92400e;background:#fff7ed;color:#7c2d12}
+/* Salary scheme readiness (owner, 1 Dec 2026): ready, blocked, saved; Scheme not set is never processed */
+.caliber-recheck .sp-scheme-state{font-size:12px;font-weight:600}
+.caliber-recheck .sp-ready{border-color:#1f7a4d;background:#eaf7f0}.caliber-recheck .sp-ready .sp-scheme-state{color:#14532d}
+.caliber-recheck .sp-blocked{border-color:#b45309;background:#fffbeb}.caliber-recheck .sp-blocked .sp-scheme-state{color:#92400e}
+.caliber-recheck .sp-saved{border-color:#1d4ed8;background:#eff6ff}.caliber-recheck .sp-saved .sp-scheme-state{color:#1e3a8a}
+.caliber-recheck .sp-empty .sp-scheme-state{color:#6b7280}
+.caliber-recheck .sp-excluded{border-color:#b91c1c;background:#fef2f2;color:#7f1d1d}.caliber-recheck .sp-excluded .sp-scheme-state{color:#b91c1c}
+.caliber-recheck .sp-scheme-on{box-shadow:0 0 0 3px rgba(146,64,14,.35)}
+.sp-excluded-note{border:1px solid #b91c1c;background:#fef2f2;color:#7f1d1d;border-radius:8px;padding:10px 12px}
+/* Machine Roster: category transfer (src/machine-roster.jsx, src/category-transfer.jsx). */
+.caliber-recheck .ct-panes,.caliber-recheck .ct-bar,.ct-dialog .ct-choices,.ct-dialog .ct-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.caliber-recheck .ct-panes{margin:12px 0}
+/* The buttons of the approved screens: white with a purple edge; the main one purple to pink. */
+.caliber-recheck .ct-btn,.ct-dialog .ct-btn,.caliber-recheck .ct-panes button{padding:7px 14px;border:1px solid #d5c2e1;border-radius:7px;background:#fff;color:#522e90;font:inherit;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer}
+.caliber-recheck .ct-btn.ct-small{padding:4px 10px;font-size:12px}
+.caliber-recheck .ct-btn:hover:not(:disabled),.ct-dialog .ct-btn:hover:not(:disabled),.caliber-recheck .ct-panes button:hover{border-color:#522e90}
+.caliber-recheck .ct-btn:focus-visible,.ct-dialog .ct-btn:focus-visible,.caliber-recheck .ct-panes button:focus-visible{outline:2px solid #522e90;outline-offset:2px}
+.caliber-recheck .ct-btn.ct-run,.ct-dialog .ct-btn.ct-run,.caliber-recheck .ct-panes button[aria-selected="true"],.ct-dialog .ct-btn[aria-pressed="true"]{border-color:#522e90;background:linear-gradient(125deg,#522e90,#b72d6e);color:#fff;font-weight:700}
+.caliber-recheck .ct-btn:disabled,.ct-dialog .ct-btn:disabled{opacity:.5;cursor:default}
+.caliber-recheck .ct-bar{margin:8px 0 12px;padding:8px 12px;border:1px solid #d5c2e1;border-radius:9px;background:#f5effb;color:#2b2233;font-size:13px}
+.caliber-recheck .ct-bar strong{color:#522e90}
+.caliber-recheck .ct-where{color:#6b5f73}
+.caliber-recheck .ct-gap{flex:1}
+.ct-overlay{position:fixed;z-index:10000;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.7)}
+.ct-dialog{width:min(560px,96vw);max-height:92vh;overflow:auto;padding:16px 18px;border:1px solid var(--line,#e5e9f1);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#17233c);box-shadow:0 24px 70px rgba(0,0,0,.35);font-size:13px}
+.ct-dialog h2{margin:0 0 10px;font-size:18px}
+.ct-dialog ul{max-height:150px;overflow:auto;margin:0 0 10px;padding-left:20px}
+.ct-dialog label{display:flex;flex-direction:column;gap:4px;margin:10px 0 0;font-weight:700}
+.ct-dialog select,.ct-dialog input,.ct-dialog textarea{padding:7px 9px;font:inherit;font-weight:400}
+.ct-dialog .ct-otp{font-size:22px;letter-spacing:8px;text-align:center}
+.ct-dialog .ct-actions{justify-content:flex-end;margin-top:14px}
+.ct-dialog .ct-error{margin:10px 0 0;padding:8px 12px;border:1px solid #f3c1c6;border-radius:8px;background:#fff1f2;color:#991b1b}
+.ct-dialog .ct-sent{margin:0;padding:8px 12px;border:1px solid #b9e2cc;border-radius:8px;background:#eaf7f0;color:#14532d}

@@ -5,7 +5,6 @@ import ApprovalMaster from './ApprovalMaster';
 import TelegramHierarchy from './TelegramHierarchy';
 import HRCalendar from './HRCalendar';
 import AssetManagement from './AssetManagement';
-import HierarchyMaster from './HierarchyMaster';
 import SalarySchemeMaster from './SalarySchemeMaster';
 import SettingsRegisters from './SettingsRegisters';
 import PayrollProcessing from './PayrollProcessing';
@@ -18,10 +17,11 @@ import OtherMasters,{otherMastersMenus,type OtherMastersMenu} from './OtherMaste
 import {applyMessMaster} from './salaryCalc';
 import {setWorkingHours} from '../server/working-hours.mjs';
 import AttendanceManagement,{attendanceGroup,attendanceSidebarView,attendanceSidebarViews,attendanceViews} from './AttendanceManagement';
-import {Fragment,useEffect,useRef,useState} from 'react';
-import {Library,ArrowLeft,Banknote,Bell,Boxes,CalendarDays,ChevronDown,Clock,FileBarChart,Folder,LayoutDashboard,LogOut,Menu,Moon,PanelLeftClose,Search,Settings,ShieldCheck,Sun,UserPlus,Users,X} from 'lucide-react';
+import {useEffect,useRef,useState,lazy,Suspense} from 'react';
+import {Library,BadgeCheck,Contact,History,Send,SlidersHorizontal,ArrowLeft,Banknote,Bell,Boxes,CalendarDays,ChevronDown,Clock,FileBarChart,Folder,LayoutDashboard,LogOut,Moon,Search,Settings,ShieldCheck,Sun,UserPlus,Users,X} from 'lucide-react';
 import {api,savedSession,type Session,type HRConfig} from './api';
 import Logo from './Logo';
+import Sidebar from './Sidebar';
 import {Records,Approvals,Overview,Audit,AccessAdministration} from './Modules';
 import EmployeeLocation from './EmployeeLocation';
 import AdditionApprovalPopup from './AdditionApprovalPopup';
@@ -34,6 +34,12 @@ import LpcSalary from './LpcSalary';
 import SalaryIncrement from './SalaryIncrement';
 import SalaryHold,{salaryHoldRole} from './SalaryHold';
 import FinalRosterView from './FinalRosterView';
+/* Owner, 12 Dec 2026: these two are HR Pulse's own pages (src/pulse-salary), no longer Pulse-II's pages in a frame. */
+const HR_OWN_PAYROLL_PAGES:string[]=['Salary Processing','Other Income & Deductions'];
+// Loaded only when opened: Salary Processing brings the whole screen copied from Pulse-II with it.
+const SalaryProcessingPage=lazy(()=>import('./pulse-salary/SalaryProcessingPage'));
+const OtherIncomeDeductions=lazy(()=>import('./pulse-salary/OtherIncomeDeductions'));
+const pageLoading=<p role="status">Opening the page…</p>;
 import SmartPrintEverywhere from './smartPrint/SmartPrintEverywhere';
 import {PM_APPROVALS_PAGE,pmApprovalMenus,isProjectManager,type PmApprovalMenu} from './pmAccess';
 import type {JoiningDraft} from './joiningDrafts';
@@ -45,7 +51,23 @@ const LEAVE_VTC_MENU='Leave / OD / Gatepass / VTC';
 /* Owner, 2 Dec 2026: "create a main tab before administrator setting as -- other masters and make the mess inside it",
    with an Import / Export tab with smart filter. Shown to logins with Master Configuration (the Mess Master routes check it). */
 const OTHER_MASTERS='Other Masters';
-const navItems=[['Dashboard',LayoutDashboard],['Employee Master',Users],['Attendance Management',Clock],['Payroll Management',Banknote],['Approval Master',ShieldCheck],['Telegram Hierarchy',Settings],['Asset Management',Boxes],['Calendar',CalendarDays],['Master Configuration',Settings],...managementSections,['Employee Onboarding',UserPlus],['Employee Directory',Users],['Compliance & Statutory',ShieldCheck],['Reports & MIS',FileBarChart],['Audit Logs',FileBarChart],[OTHER_MASTERS,Library],['Administration & Settings',Settings],['Others',Folder]] as const;
+/* The side menu, in the order it is listed (owner, 12 Dec 2026: sidebar rebuilt, menus sorted under group names).
+   Other Masters stays right before Administration & Settings (owner, 2 Dec 2026). */
+const navItems=[['Dashboard',LayoutDashboard],
+  ['Employee Master',Users],['Employee Onboarding',UserPlus],['Employee Directory',Contact],...managementSections,
+  ['Attendance Management',Clock],['Payroll Management',Banknote],['Calendar',CalendarDays],
+  ['Approval Master',ShieldCheck],['Telegram Hierarchy',Send],
+  ['Master Configuration',SlidersHorizontal],['Asset Management',Boxes],[OTHER_MASTERS,Library],['Administration & Settings',Settings],
+  ['Reports & MIS',FileBarChart],['Compliance & Statutory',BadgeCheck],['Audit Logs',History],
+  ['Others',Folder]] as const;
+/* The group name each menu is listed under in the side menu. Dashboard and a PM login's approvals page have none. */
+const navGroups:Record<string,string>={
+  'Employee Master':'People','Employee Onboarding':'People','Employee Directory':'People',...Object.fromEntries(managementSections.map(([name])=>[name,'People'])),
+  'Attendance Management':'Time and pay','Payroll Management':'Time and pay','Calendar':'Time and pay',
+  'Approval Master':'Approvals','Telegram Hierarchy':'Approvals',
+  'Master Configuration':'Setup','Asset Management':'Setup',[OTHER_MASTERS]:'Setup','Administration & Settings':'Setup',
+  'Reports & MIS':'Reports','Compliance & Statutory':'Reports','Audit Logs':'Reports',
+  'Others':'More'};
 const menuLabel=(name:string)=>name==='Employee Master'?'Employee Management':name==='Approval Master'?'Approval Hierarchy':name;
 const submenuLabel=(parent:string,name:string)=>parent==='Employee Master'&&name==='Employee Management'?'Add New Employee':name;
 const masterGroups=[{name:'B1 · Company & sites',kinds:['companies','clients','regions','sites']},{name:'B2 · Organization',kinds:['departments','grades','designations']},{name:'B3 · Approval workflows',kinds:['workflows']},{name:'B4 · New employee',kinds:['employees']},{name:'B5 · Staff import',kinds:['employees']},{name:'B6 · Shifts',kinds:['shifts']},{name:'B7 · Holiday & leave',kinds:['holidays','leavePolicies','leaveRequests']},{name:'B8 · Approval matrix',kinds:['approvalRules']}];
@@ -139,7 +161,6 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const headerNeedle=headerQuery.trim().toLowerCase();
   const headerResults=headerNeedle?permitted.flatMap(([name])=>[...(name.toLowerCase().includes(headerNeedle)?[{menu:name,item:''}]:[]),...childrenFor(name).filter(item=>item.toLowerCase().includes(headerNeedle)).map(item=>({menu:name,item}))]).slice(0,12):[];
   function openHeaderResult(result:{menu:string;item:string}){if(result.item)openSubmenu(result.menu,result.item);else{if(childrenFor(result.menu).length)setExpandedMenu(result.menu);navigate(result.menu);}closeHeaderSearch();}
-  const query=navQuery.trim().toLowerCase(),visibleMenus=permitted.filter(([name])=>!query||menuLabel(name).toLowerCase().includes(query)||childrenFor(name).some(item=>submenuLabel(name,item).toLowerCase().includes(query)));
   const currentArea=pmOnly?approvalMenu:page==='Employee Master'?employeeMenu:page==='Attendance Management'?attendanceMenu:menuLabel(page||'Dashboard');
   /* PM logins (owner, 21 Nov 2026): approvals only. Trial approvals, new employees waiting at the Site PM step, transfers waiting at the PM step, and the full inbox. */
   const actor=profile.actor||'';
@@ -149,18 +170,12 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     :<Approvals key="all" grant={session.grant} actor={actor} notice={setNotice}/>;
   if(leaveOnly)return <main className="pulse-leave-workspace"><LeaveRequests grant={session.grant} module={config.leaveRequests} odModule={config.outDutyRequests} gateModule={config.gatePasses} actor={profile.actor||''} canApprove={false} notice={setNotice}/>{notice&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main>;
   return <div className={'app '+(collapsed?'collapsed ':'')+(autoHide?'auto-hide ':'')+(dayMode?'':'night-mode')}>
-   <aside>
-    <div className="side-head"><Logo/><button aria-label="Toggle navigation" onClick={()=>setCollapsed(!collapsed)}><Menu/></button></div>
-    <div className="sidebar-tools" aria-label="Sidebar controls">
-     <div className="sidebar-tool-row">
-      <button type="button" onClick={()=>setCollapsed(true)}><PanelLeftClose/>Hide sidebar</button>
-      <button type="button" role="switch" aria-checked={autoHide} onClick={()=>setAutoHide(value=>{const next=!value;if(next)setCollapsed(true);return next;})}><span className={'sidebar-switch '+(autoHide?'on':'')}><i/></span>Auto-hide {autoHide?'On':'Off'}</button>
-     </div>
-     <label className={'sidebar-search'+(searchAttention?' attention':'')}><Search/><input ref={navSearch} value={navQuery} onChange={event=>setNavQuery(event.target.value)} placeholder="Smart search…" aria-label="Smart search navigation"/><kbd>Ctrl K</kbd></label>
-    </div>
-    <nav>{visibleMenus.map(([name,Icon])=>{const children=childrenFor(name),selected=name===PM_APPROVALS_PAGE&&pmOnly?approvalMenu:name==='Dashboard'?dashboardView:name==='Employee Master'?employeeMenu:name==='Attendance Management'?attendanceSidebarView(attendanceMenu):name==='Master Configuration'?masterMenu:name===OTHER_MASTERS?otherMenu:payrollMenu,showChildren=children.length>0&&(expandedMenu===name||Boolean(query));const shownChildren=children.filter(item=>!query||submenuLabel(name,item).toLowerCase().includes(query)||menuLabel(name).toLowerCase().includes(query));return <div className="nav-entry" key={name}><button className={page===name?'active':''} title={menuLabel(name)} aria-expanded={children.length?showChildren:undefined} aria-controls={children.length?`submenu-${name.replaceAll(' ','-')}`:undefined} onClick={()=>{if(children.length){setExpandedMenu(expandedMenu===name?'':name);setCollapsed(false);}navigate(name);}}><Icon/><span>{menuLabel(name)}</span>{children.length>0&&<ChevronDown className={'chev '+(showChildren?'expanded':'')}/>}</button>{showChildren&&<div id={`submenu-${name.replaceAll(' ','-')}`} className={"master-subnav "+(name==="Attendance Management"?"attendance-subnav":"employee-subnav")} aria-label={`${menuLabel(name)} submenus`}>{name==='Attendance Management'?[...new Set(shownChildren.map(attendanceGroup))].map(group=>{const items=shownChildren.filter(item=>attendanceGroup(item)===group),open=Boolean(query)||expandedAttendanceGroup===group;return <div className="attendance-subnav-group" key={group}><button type="button" className={'attendance-group-button '+(attendanceGroup(selected)===group?'selected':'')} aria-expanded={open} onClick={()=>setExpandedAttendanceGroup(open&&!query?'':group)}><span>{group}</span><ChevronDown className={'chev '+(open?'expanded':'')}/></button>{open&&<div className="attendance-group-items" aria-label={`${group} options`}>{items.map(item=><button key={item} className={page===name&&selected===item?'selected':''} aria-pressed={page===name&&selected===item} onClick={()=>openSubmenu(name,item)}>{submenuLabel(name,item)}</button>)}</div>}</div>}):shownChildren.map(item=><button key={item} className={page===name&&selected===item?'selected':''} aria-pressed={page===name&&selected===item} onClick={()=>openSubmenu(name,item)}>{submenuLabel(name,item)}</button>)}</div>}</div>;})}{query&&!visibleMenus.length&&<p className="sidebar-no-results">No matching menu</p>}</nav>
+   <Sidebar menus={permitted} page={page} groupOf={name=>navGroups[name]||''} childrenFor={childrenFor} selectedFor={name=>name===PM_APPROVALS_PAGE&&pmOnly?approvalMenu:name==='Dashboard'?dashboardView:name==='Employee Master'?employeeMenu:name==='Attendance Management'?attendanceSidebarView(attendanceMenu):name==='Master Configuration'?masterMenu:name===OTHER_MASTERS?otherMenu:payrollMenu} menuLabel={menuLabel} submenuLabel={submenuLabel} employeeGroup={employeeGroup}
+    expandedMenu={expandedMenu} setExpandedMenu={setExpandedMenu} expandedAttendanceGroup={expandedAttendanceGroup} setExpandedAttendanceGroup={setExpandedAttendanceGroup}
+    collapsed={collapsed} setCollapsed={setCollapsed} autoHide={autoHide} setAutoHide={setAutoHide} navQuery={navQuery} setNavQuery={setNavQuery} navSearch={navSearch} searchAttention={searchAttention} focusMenuSearch={focusMenuSearch}
+    navigate={navigate} openSubmenu={openSubmenu}>
     <div className="side-user"><div className="avatar">{initials}</div><div><strong>{profile.name}</strong><small>{profile.assignedRole}</small></div><button aria-label="Sign out" onClick={logout}><LogOut/></button></div>
-   </aside>
+   </Sidebar>
    {collapsed&&<button type="button" className="menu-edge" aria-label="Open side menu" title="Open side menu" onMouseEnter={()=>{if(autoHide)setCollapsed(false);}} onTouchStart={()=>setCollapsed(false)} onClick={()=>setCollapsed(false)}/>}
    <main className="main">
     {/* Smart Print and Pulse's action buttons on every list of every page (owner, 1 Dec 2026). */}
@@ -190,14 +205,13 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      </div>
      </div>
     </header>
-    <div ref={contentRef} className={`content${page==='Approval Master'?' approval-page':''}${page==='Payroll Management'&&isPulseIIPayrollPage(payrollMenu)?' payroll-frame-page':''}`}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
+    <div ref={contentRef} className={`content${page==='Approval Master'?' approval-page':''}${page==='Payroll Management'&&isPulseIIPayrollPage(payrollMenu)&&(inPulseII||!HR_OWN_PAYROLL_PAGES.includes(payrollMenu))?' payroll-frame-page':''}`}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
       <div className="module-tabs" aria-label="Master configuration menus">
-        {['Shift Master','Working Hour Master','Holiday & Leave Master','Trial Hierarchy','Biometric Exception Master','Paid Training Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
+        {['Shift Master','Working Hour Master','Holiday & Leave Master','Biometric Exception Master','Paid Training Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
       </div>
       {masterMenu==='Shift Master'?<ShiftMaster grant={session.grant} module={config.shifts}/>
         :masterMenu==='Working Hour Master'?<WorkingHourMaster grant={session.grant} module={config.workingHours} onChange={()=>setWorkingHoursVersion(x=>x+1)}/>
         
-        :masterMenu==='Trial Hierarchy'?<HierarchyMaster grant={session.grant}/>
         :masterMenu==='Biometric Exception Master'?<BiometricExceptionMaster grant={session.grant}/>
         :masterMenu==='Paid Training Master'?<PaidTrainingMaster grant={session.grant}/>
         :masterMenu==='Holiday & Leave Master'?<LeaveMaster grant={session.grant} config={config} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice}/>
@@ -224,7 +238,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     {page==='Dashboard'&&<Dashboard tab={dashboardView} select={setDashboardTab} grant={session.grant} actor={profile.actor||''} notice={setNotice} canSeeEmployees={Boolean(config.employees)} canSeeAttendance={access.has('Employee Master')} canApprove={access.has('Approval Management')} onEmployees={()=>navigate('Employee Directory')} showEmployees={access.has('Employee Directory')} payrollView={payrollOnDashboard} onPayrollDashboard={payrollAccess&&inPulseII?()=>{setExpandedMenu('Payroll Management');openSubmenu('Payroll Management','Payroll Dashboard');}:undefined}/>}
     {page==='Reports & MIS'&&<Overview grant={session.grant} report onEmployees={()=>navigate('Employee Directory')} showEmployees={access.has('Employee Directory')}/>}
     {page==='Master Configuration'&&<><div className="module-tabs master-groups">{masterGroups.map((g,i)=>g.kinds.some(k=>config[k])&&<button key={g.name} className={group===i?'selected':''} onClick={()=>{setGroup(i);setKind(g.kinds.find(k=>config[k])||'');}}>{g.name}</button>)}</div><div className="module-tabs">{groups.map(k=><button key={k} className={kind===k?'selected':''} onClick={()=>setKind(k)}>{config[k].title}</button>)}</div></>}
-    {page==='Payroll Management'&&<>{(payrollMenu==='Salary Hold'||!payrollAccess)?<SalaryHold grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Scheme'?<SalarySchemeMaster actor={profile.actor||''} canApprove={access.has('Approval Management')}/>:payrollMenu==='Payroll Processing'?<PayrollProcessing grant={session.grant}/>:payrollMenu==='Loan and Advances'?<LoanAdvances grant={session.grant}/>:payrollMenu==='LPC Salary'?<LpcSalary grant={session.grant}/>:payrollMenu==='Final Attendance Roster'&&!inPulseII?<FinalRosterView grant={session.grant}/>:payrollMenu==='Salary Increment'?<SalaryIncrement grant={session.grant} actor={profile.actor||''}/>:isPulseIIPayrollPage(payrollMenu)?<PulseIIPayrollPage name={payrollMenu}/>:<ModuleLanding title={payrollMenu}/>}</>}
+    {page==='Payroll Management'&&<>{(payrollMenu==='Salary Hold'||!payrollAccess)?<SalaryHold grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Scheme'?<SalarySchemeMaster actor={profile.actor||''} canApprove={access.has('Approval Management')}/>:payrollMenu==='Payroll Processing'?<PayrollProcessing grant={session.grant}/>:payrollMenu==='Loan and Advances'?<LoanAdvances grant={session.grant}/>:payrollMenu==='LPC Salary'?<LpcSalary grant={session.grant}/>:payrollMenu==='Final Attendance Roster'&&!inPulseII?<FinalRosterView grant={session.grant}/>:payrollMenu==='Salary Increment'?<SalaryIncrement grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Processing'&&!inPulseII?<Suspense fallback={pageLoading}><SalaryProcessingPage grant={session.grant}/></Suspense>:payrollMenu==='Other Income & Deductions'&&!inPulseII?<Suspense fallback={pageLoading}><OtherIncomeDeductions grant={session.grant} onOpenSalary={()=>setPayrollMenu('Salary Processing')}/></Suspense>:isPulseIIPayrollPage(payrollMenu)?<PulseIIPayrollPage name={payrollMenu}/>:<ModuleLanding title={payrollMenu}/>}</>}
     {page==='Asset Management'&&<AssetManagement grant={session.grant} config={config} notice={setNotice}/>}
     {page==='Calendar'&&<HRCalendar grant={session.grant} config={config}/>}
     {page==='Holiday & Leave'&&<><p className="help-text">Leave entitlement uses calendar days, including weekends and holidays. Split requests at the calendar-year boundary.</p><div className="module-tabs">{['leaveRequests','holidays','leavePolicies'].filter(k=>config[k]).map(k=><button key={k} className={kind===k?'selected':''} onClick={()=>setKind(k)}>{config[k].title}</button>)}</div></>}

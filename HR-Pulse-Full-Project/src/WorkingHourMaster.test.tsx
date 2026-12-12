@@ -21,12 +21,13 @@ it('lists one set of hours for Corporate / HO and OB / COAL, adds, switches off 
     return Response.json({rows,total:rows.length});
   }));
   render(<WorkingHourMaster grant={'a'.repeat(43)} module={module}/>);
-  const table=await screen.findByRole('region',{name:'Working hours'});
-  await waitFor(()=>expect(within(table).getAllByRole('row')).toHaveLength(4));
-  expect(within(table).getAllByRole('row').slice(1).map(row=>row.textContent)).toEqual([
-    expect.stringContaining('8 hoursCorporate / HO and OB / COALActive'),
-    expect.stringContaining('10 hoursCorporate / HO and OB / COALSwitched off'),
-    expect.stringContaining('12 hoursCorporate / HO and OB / COALActive')]);
+  const table=await screen.findByRole('list',{name:'Working hours'});
+  const tiles=()=>within(table).getAllByRole('listitem').slice(0,-1);
+  await waitFor(()=>expect(tiles()).toHaveLength(3));
+  expect(tiles().map(row=>row.textContent)).toEqual([
+    expect.stringContaining('8 hoursOfferedCorporate / HO and OB / COAL'),
+    expect.stringContaining('10 hoursSwitched offCorporate / HO and OB / COAL'),
+    expect.stringContaining('12 hoursOfferedCorporate / HO and OB / COAL')]);
   // The forms read the master's active hours.
   expect(workingHoursOptions()).toEqual(['8 hours','12 hours']);
 
@@ -47,8 +48,8 @@ it('lists one set of hours for Corporate / HO and OB / COAL, adds, switches off 
   expect(calls.find(call=>call.method==='PUT')?.body).toEqual({code:'10',remarks:'',version:3});
   await waitFor(()=>expect(workingHoursOptions()).toEqual(['7 hours','8 hours','10 hours','12 hours']));
 
-  const eight=within(table).getAllByRole('row').find(row=>row.textContent?.startsWith('8'))!;
-  fireEvent.click(within(eight).getByRole('button',{name:'Switch off'}));
+  const eight=tiles().find(row=>row.textContent?.startsWith('8'))!;
+  fireEvent.click(within(eight).getByRole('switch',{name:'Switch off 8 hours'}));
   expect(await screen.findByText(/8 hours switched off\. Employees who already have it keep it/)).toBeInTheDocument();
   await waitFor(()=>expect(workingHoursOptions()).toEqual(['7 hours','10 hours','12 hours']));
 });
@@ -57,7 +58,8 @@ it('a login that cannot change masters only views the list',async()=>{
   vi.stubGlobal('fetch',vi.fn(async()=>Response.json({rows:[line('a','12')],total:1})));
   render(<WorkingHourMaster grant={'a'.repeat(43)} module={{...module,canWrite:false}}/>);
   expect(await screen.findByText(/Only a head office login/)).toBeInTheDocument();
-  await waitFor(()=>expect(screen.getByRole('cell',{name:'12 hours'})).toBeInTheDocument());
-  expect(screen.queryByRole('button',{name:'Switch off'})).toBeNull();
+  await waitFor(()=>expect(screen.getByText('12 hours')).toBeInTheDocument());
+  expect(screen.queryByRole('switch')).toBeNull();
+  expect(screen.queryByRole('button',{name:/Edit remark/})).toBeNull();
   expect(screen.getByRole('button',{name:'Add hours'})).toBeDisabled();
 });

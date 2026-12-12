@@ -26,6 +26,7 @@ it('finds an employee in Employee Master, adds them to the exception list and ta
   }));
   render(<BiometricExceptionMaster grant={'a'.repeat(43)}/>);
   expect(await screen.findByText('No employee is on the exception list. Everyone follows the biometric process.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Add employee'}));
   fireEvent.change(screen.getByLabelText('Employee ID or name'),{target:{value:'one'}});
   fireEvent.click(screen.getByRole('button',{name:/Find in Employee Master/}));
   const found = await screen.findByRole('list',{name:'Employees found'});
@@ -71,8 +72,15 @@ it('sends the To date, shows it as Exempt up to, and counts an entry whose To da
   render(<BiometricExceptionMaster grant={'a'.repeat(43)}/>);
   const table=within(await screen.findByRole('region',{name:'Biometric exception list'}));
   expect(await table.findByText('10-12-2026')).toBeInTheDocument();
-  expect(table.getByText('20-11-2026 (ended)')).toBeInTheDocument();
+  expect(table.queryByText('20-11-2026')).toBeNull();
   expect(screen.getByText('1 employee on the list')).toBeInTheDocument();
+  // An entry whose To date has passed is under Ended, with its status on the line.
+  fireEvent.click(screen.getByRole('button',{name:'Ended · 1'}));
+  expect(table.getByText('20-11-2026')).toBeInTheDocument();
+  expect(table.getByText('Ended')).toBeInTheDocument();
+  expect(table.queryByText('10-12-2026')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'On the list · 1'}));
+  fireEvent.click(screen.getByRole('button',{name:'Add employee'}));
   fireEvent.change(screen.getByLabelText('Employee ID or name'),{target:{value:'three'}});
   fireEvent.click(screen.getByRole('button',{name:/Find in Employee Master/}));
   fireEvent.click(await screen.findByRole('button',{name:'Select THREE (CMLL103)'}));

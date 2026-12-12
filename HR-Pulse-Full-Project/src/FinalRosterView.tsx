@@ -3,11 +3,12 @@ import {useEffect,useRef,useState} from 'react';
 import {api} from './api';
 import RosterStepTable,{type Column} from './RosterStepTable';
 import PulseIIPayrollPage from './PulseIIPayrollPages';
+import RosterLockPanel,{type RosterState,type UnlockRequest} from './RosterLockPanel';
 import './final-roster.css';
 
-/* Payroll Management › Final Attendance Roster, view only (owner, 12 Dec 2026). HR Pulse's own page: the roster as
-   Pulse-II works it out and keeps it (server/final-roster-view.mjs). Nothing is changed from here; decisions, final
-   marks, the lock and the PH Master stay on Pulse-II's page, which "Make changes" shows. */
+/* Payroll Management › Final Attendance Roster (owner, 12 Dec 2026). HR Pulse's own page: the roster as Pulse-II works
+   it out and keeps it (server/final-roster-view.mjs). Final marks, the lock and the unlock are done here (RosterLockPanel);
+   decisions, OT and the PH Master stay on Pulse-II's page, which "Make changes" shows. */
 
 type Day={mark?:string;note?:string;ot?:number;inTime?:string;outTime?:string};
 type Person={number:string;employeeId:string;name:string;designation?:string;category:string;joinedOn?:string;joinedFrom?:string;gatePassCut?:number;days:Record<string,Day>;
@@ -15,7 +16,7 @@ type Person={number:string;employeeId:string;name:string;designation?:string;cat
 type Mark={mark:string;show?:string;label:string};
 type Final={name?:string;by?:string}|null;
 type Site={site:string;siteKey:string;roster1:Final;roster2:Final;lockedAt:string|null;lockedBy:string;summary:{people?:number;payableDays?:number;otDays?:number}|null};
-type Roster={days:string[];people:Person[];marks:Mark[];categoryLabel:Record<string,string>;locked:boolean;lockedBy?:string;lockedAt?:string;closesOn?:string;
+type Roster={days:string[];people:Person[];marks:Mark[];categoryLabel:Record<string,string>;locked:boolean;lockedBy?:string;lockedAt?:string;closesOn?:string;state?:RosterState;refusals?:{roster1?:string;roster2?:string;lock?:string};directors?:string[];unlockRequest?:UnlockRequest|null;
  summary:{drivers:number;staff:number;missPunch:number;pendingDays:number};holidays?:{date:string;name:string}[];waiting?:unknown[];
  biometric?:{machineAsked?:boolean;machineRead?:boolean};hrLeave?:{read?:boolean}};
 
@@ -40,7 +41,7 @@ export const dayFigures=(p:Person)=>({working:Math.max(0,round2(payable(p)-phPai
 export default function FinalRosterView({grant}:{grant:string}){
  const [month,setMonth]=useState(thisMonth);
  const [sites,setSites]=useState<Site[]|null>(null),[site,setSite]=useState(''),[roster,setRoster]=useState<Roster|null>(null),[person,setPerson]=useState('');
- const [reading,setReading]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[category,setCategory]=useState(''),[changing,setChanging]=useState(false);
+ const [reading,setReading]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[source,setSource]=useState<'driver'|'staff'>('driver'),[changing,setChanging]=useState(false),[notice,setNotice]=useState('');
  const listRun=useRef(0),siteRun=useRef(0);
 
  async function loadSites(){
@@ -63,7 +64,7 @@ export default function FinalRosterView({grant}:{grant:string}){
   <PulseIIPayrollPage name="Final Attendance Roster"/>
  </>;
 
- const people=(roster?.people||[]).filter(p=>(!category||p.category===category)&&(!query||(p.employeeId+' '+p.name+' '+(p.designation||'')).toLowerCase().includes(query.toLowerCase())));
+ const people=(roster?.people||[]).filter(p=>p.category===source&&(!query||(p.employeeId+' '+p.name+' '+(p.designation||'')).toLowerCase().includes(query.toLowerCase())));
  const chosen=roster?.people.find(p=>p.number===person);
  const show=(mark?:string)=>roster?.marks.find(m=>m.mark===mark)?.show||mark||'';
  const meaning=(mark?:string)=>roster?.marks.find(m=>m.mark===mark)?.label||'';
@@ -83,11 +84,12 @@ export default function FinalRosterView({grant}:{grant:string}){
  const idColumns:Column<Person>[]=[{key:'id',label:'Emp. ID',value:p=>p.employeeId},
   {key:'name',label:'Employee',value:p=>p.name,render:p=><><button type="button" className="hfr-link">{p.name}</button><small>{p.designation}</small></>},
   {key:'category',label:'Category',value:label}];
+ const card=source==='driver';
  const rosterColumns:Column<Person>[]=[...idColumns,
   {key:'joined',label:'Joined',value:p=>p.joinedOn||'',render:p=>fullDate(p.joinedOn)},
   {key:'from',label:'Joining date from',value:p=>p.joinedOn?JOINED[p.joinedFrom||'']||'':''},
   ...(roster?.days||[]).map(date=>({key:'d'+date,label:date.slice(8)+(holidays.has(date)?' PH':''),value:(p:Person)=>show(p.days[date]?.mark),render:(p:Person)=><Cell day={p.days[date]}/>})),
-  ...dayColumns,{key:'open',label:'Open',num:true,value:p=>p.openIssues||''}];
+  ...dayColumns.filter(c=>card||c.key!=='ot'),...(card?[]:[{key:'open',label:'Open',num:true,value:(p:Person)=>p.openIssues||''}])];
  const salaryMarks=(roster?.marks||[]).filter(m=>m.mark!=='?');
  const salaryColumns:Column<Person>[]=[...idColumns,
   ...salaryMarks.map(m=>({key:'m'+m.mark,label:m.show||m.mark,num:true,value:(p:Person)=>p.counts?.[m.mark]||0})),
@@ -99,7 +101,7 @@ export default function FinalRosterView({grant}:{grant:string}){
  return <section className="data-card hfr">
   <div className="hfr-head">
    <div><h2>Final Attendance Roster</h2>
-    <p className="help-text">The attendance salary is paid on. View only: worked out and kept in Pulse-II. Changes are made with “Make changes”.</p></div>
+    <p className="help-text">The attendance salary is paid on, worked out and kept in Pulse-II. Single punches, OT and the PH Master are changed with “Make changes”.</p></div>
    <div className="hfr-tools">
     <label>Roster month<input type="month" min={FIRST_MONTH} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
     <button type="button" className="secondary" disabled={reading} onClick={()=>{void loadSites();void loadSite(site);}}><RefreshCw/> Refresh</button>
@@ -110,25 +112,32 @@ export default function FinalRosterView({grant}:{grant:string}){
 
   <RosterStepTable title={`Step 1 · Sites · ${monthName(month)}`} about="One line per site: whether HR marked each roster final and whether the salary roster is locked. Press a site for its roster."
    label="Sites" fileName={`Final Attendance Roster sites ${month}`} columns={siteColumns} rows={sites||[]} rowKey={s=>s.site} picked={site} empty={sites?'No site to show.':'Reading…'}
-   onPick={s=>{setSite(s.site);setQuery('');void loadSite(s.site);}}/>
+   onPick={s=>{setNotice('');setSite(s.site);setQuery('');void loadSite(s.site);}}/>
 
+  {notice&&<p className="hfr-chips" role="status"><span className="is-locked">{notice}</span></p>}
   {reading&&<p role="status">Reading the roster of {site}…</p>}
   {roster&&<>
    {roster.closesOn&&<p className="hfr-warn">This month's roster closes on {shortDate(roster.closesOn)} and holds the days up to that date only.</p>}
    {!roster.locked&&roster.biometric?.machineAsked&&!roster.biometric.machineRead&&<p className="hfr-error" role="alert">The machine punches could not be read just now, so other staff may show absent. Press Refresh.</p>}
    {!roster.locked&&roster.hrLeave&&!roster.hrLeave.read&&<p className="hfr-error" role="alert">The approved leave and OD could not be read just now, so staff on leave or OD may show absent. Press Refresh.</p>}
-   <p className="hfr-summary">
+   <p className="hfr-chips">
     <span><b>{roster.summary.drivers}</b> drivers / operators</span><span><b>{roster.summary.staff}</b> other staff</span>
+    <span><b>{sum(p=>dayFigures(p).working)}</b> working days</span><span className="is-ph"><b>{sum(p=>dayFigures(p).ph)}</b> PH days</span>
+    <span><b>{sum(p=>dayFigures(p).total)}</b> total days (working + PH)</span><span><b>{sum(p=>p.otDays||0)}</b> OT days</span>
     <span><b>{roster.summary.pendingDays}</b> days not locked by the Directors</span><span><b>{roster.summary.missPunch}</b> single punches to decide</span>
-    <span>{roster.locked?`Locked for salary by ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Live: not locked yet'}</span>
-    {roster.locked&&Boolean(roster.waiting?.length)&&<span><b>{roster.waiting!.length}</b> fixes waiting for the salary re-run</span>}
+    <span className={roster.locked?'is-locked':''}>{roster.locked?`Locked for salary by ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Live: not locked yet'}</span>
    </p>
+   <RosterLockPanel key={site+month} grant={grant} site={site} month={month} state={roster.state||{}} refusals={roster.refusals} locked={roster.locked} lockedBy={roster.lockedBy} lockedAt={roster.lockedAt} directors={roster.directors} unlockRequest={roster.unlockRequest}
+    onChanged={message=>{setNotice(message);void loadSites();void loadSite(site);}}/>
 
-   <RosterStepTable title={`Step 2 · ${site} · person × date · ${monthName(month)}`} about="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day."
+   <div className="hfr-sources" role="tablist" aria-label="Attendance source">
+    {([['driver','Trip card attendance','Drivers / operators · VLB, ELB and LMV cards',roster.summary.drivers],['staff','Biometric attendance','Other staff · machine punches',roster.summary.staff]] as const).map(([key,title,about,count])=>
+     <button type="button" role="tab" key={key} aria-selected={source===key} onClick={()=>{setSource(key);setPerson('');}}><b>{title}</b><small>{about}</small><em>{count}</em></button>)}
+   </div>
+   <RosterStepTable title={`Step 2 · ${site} · ${card?'Trip card':'Biometric'} attendance · ${monthName(month)}`} about={card?'Drivers and operators, from the trip cards of the days the Directors locked. Press a line for the rule behind each day.':'Other staff, from the biometric punches. Press a line for the In and Out of each day.'}
     label="Person by date" fileName={`Final Attendance Roster ${site} ${month}`} columns={rosterColumns} rows={people} rowKey={p=>p.number} picked={person} onPick={p=>setPerson(p.number)} empty="No one to show.">
     <div className="hfr-tools">
      <label>Search<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="ID, name or designation"/></label>
-     <label>Category<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">All</option>{Object.entries(roster.categoryLabel).map(([key,text])=><option key={key} value={key}>{text}</option>)}</select></label>
     </div>
     <p className="hfr-legend">{roster.marks.map(m=><span key={m.mark}><span className={markClass(m.mark)}>{show(m.mark)}</span> {m.label}</span>)}</p>
    </RosterStepTable>
@@ -137,7 +146,7 @@ export default function FinalRosterView({grant}:{grant:string}){
     label="Days of the person" fileName={`Final Attendance Roster ${chosen.employeeId} ${month}`} rowKey={r=>r.date} empty="No day of the month has arrived."
     rows={Object.entries(chosen.days).filter(([,day])=>day.mark).map(([date,day])=>({date,...day}))}
     columns={[{key:'date',label:'Date',value:r=>r.date,render:r=>shortDate(r.date)},{key:'mark',label:'Mark',value:r=>show(r.mark),render:r=><Cell day={r}/>},
-     {key:'meaning',label:'Meaning',value:r=>meaning(r.mark)},{key:'note',label:'Where it comes from',value:r=>r.note||''}]}/>}
+     {key:'meaning',label:'Meaning',value:r=>meaning(r.mark)},...(chosen.category==='staff'?[{key:'in',label:'In',value:(r:Day&{date:string})=>r.inTime||''},{key:'out',label:'Out',value:(r:Day&{date:string})=>r.outTime||''}]:[]),{key:'note',label:'Where it comes from',value:r=>r.note||''}]}/>}
    <RosterStepTable title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} about={roster.locked?'Locked: payroll reads exactly these figures.':'A preview: payroll reads these figures only after the roster is locked for salary.'}
     label="Salary roster" fileName={`Final Attendance Roster salary ${site} ${month}`} columns={salaryColumns} rows={roster.people} total={totalLine} rowKey={p=>p.number} empty="No one at this site in the month."/>
   </>}

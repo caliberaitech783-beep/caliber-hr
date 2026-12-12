@@ -1,12 +1,52 @@
 # A trial person is known by the TF form number until joining (12 December 2026)
 
-Owner, 12 December 2026: after the Driver Trainer passes, no new Employee ID until the Directors approve and Site HR fills the joining form. Until then MIS shows the TF form number and takes trips on it; at joining the TF number merges into the new ID, keeping the trips. **This replaces "Trial PASS gives the Employee ID" (11 December) and the "goes to Pulse-II as TRIAL" note below** where they differ.
+Owner, 12 December 2026: after the Driver Trainer passes, no new Employee ID until the Directors approve and Site HR fills the joining form. Until then MIS shows the TF form number and takes trips on it; at joining the TF number merges into the new ID, keeping the trips. **This replaces "Trial PASS gives the Employee ID" (11 December), the "goes to Pulse-II as TRIAL" note and the "Director-approved trial candidate" rule below** (owner, asked again after that one went live: "1, TF wala live karo").
 
 - PASS reserves nothing (`keepTrialEmployeeId`). A form that already got a number keeps it and works as before.
 - Employee Master lists the trial line under the form number. The feed to Pulse-II sends it only to `trials=tf`; an older Pulse-II gets no trial line.
 - Pulse-II counts a form number as 9 + year + serial (TF/2026-27/014 = 926000014): `trialKey` and `hr_trial_key`; keep them alike with Pulse-II's `shared/trial-id.mjs`.
 - The joined employee's line carries `trialId`, so Pulse-II renames its record instead of adding a second one.
 - Site HR gets a popup (`src/TrialJoiningPopup.tsx`, `telegram/trial-joining-pending`) for candidates the Directors cleared and not yet joined.
+
+# Four Master Configuration tabs rebuilt (12 December 2026)
+
+Owner, 12 December 2026, with a picture of the Working Hour Master, Holiday & Leave Master, Biometric Exception Master and Paid Training Master tabs: "REBUILD ALL THIS 4 TABS", then, after the clickable preview (`docs/Master-Configuration-Tabs-Preview.html`), "Yes, build all four".
+
+- Only the screens changed. The saved fields, the server routes and checks, who may change what, and every message of a save are as before.
+- Shared pieces: `src/MasterParts.tsx` (side panel, pill filter, `dmy`, `dayGap`) and `src/master-page.css` (`mp-*`).
+- **Working Hour Master** (`src/WorkingHourMaster.tsx`): a tile per hours with an on / off switch; **Edit remark** on hours that are on (a PUT on switched-off hours would switch them on, so they have none); an Add tile. View-only logins see the tiles without the switch, Edit or Add.
+- **Biometric Exception Master** (`src/BiometricExceptionMaster.tsx`): filters On the list / Ending soon (To date within 7 days) / Ended / Removed / All, a search, and a Status column; Add and Remove open a side panel. Sr. No. and Actions stay plain, the other headings sort (sorting audit, 30 Nov 2026).
+- **Paid Training Master** (`src/PaidTrainingMaster.tsx`): totals on top, Month and Site filters, search, Active / With cancelled; with a month chosen the days and amount are the part inside that month (as Payroll Processing takes them). New form and Cancel open a side panel.
+- **Holiday & Leave Master** (`src/LeaveMaster.tsx`, `src/LeaveMasterLists.tsx`, `src/leave-master.css`): first tab is **Overview** (request counts, one balance bar of saved allocations, next holidays, a flag for allocation drafts, also as a count on the Leave Allocation tab). Leave types are cards, holidays are listed by month, periods and blocked dates show what is current, allocations show a used / pending bar and "Needs review" for an import draft. Each tab is still the shared `Records` page (toolbar, filters, Excel import / export, form, delete, pages): `Records` took a `renderList` prop that draws the lines in place of the plain table. The record form opens as a side panel on this page.
+- `src/MasterTabsRebuild.test.tsx` and the four screens' own tests check it.
+
+# Trip card and logbook rebuilt, with each person's batch (12 December 2026)
+
+Owner: "rebuild this page also remove all the unwanted text", then "i want to see batch name also in which batch his attendence is there". `src/MisAttendance.tsx`: status tiles (Duties, Present, Pending, Absent) filter the list, one Print/Export over every chosen duty, and a **Batch** column.
+
+- Do not put long explanations back on the page; the OTP forms say who gives the OTP.
+- The batch is that of the person's own card numbers (`GET attendance/mis/batches`, from Pulse-II `/api/integrations/hr/attendance/batches`), never the shift's batch name: a shift can have several. A duty with no card shows a dash.
+
+# Side menu rebuilt (12 December 2026)
+
+Owner, 12 December 2026, on the side menu: "i also want to rebuild this", then, after the clickable preview, "Yes, build it" and "Yes, make it live".
+
+- The side menu is `src/Sidebar.tsx`; `src/Workspace.tsx` keeps what a login may see and gives it the order (`navItems`) and the group name of each menu (`navGroups`): People, Time and pay, Approvals, Setup, Reports, then Others. Dashboard has no group name. A new menu needs a line in both.
+- Other Masters stays right before Administration & Settings (owner, 2 December 2026).
+- **Hide sidebar** and **Auto-hide** are two small buttons beside the logo. Hidden, the menu is a strip of icons with **Show sidebar**; its search icon opens the menu with the cursor in Smart search. With Auto-hide on the menu goes away fully, comes back from the left edge of the screen, and now leaves again when the pointer leaves it (not while the cursor is in Smart search).
+- Every sub menu is the same indented list. Corporate / HO and OB / COAL sit side by side on top of the Employee Management list, the one in use marked. Attendance Management keeps its groups as a second level.
+- Unchanged: the menus and sub menus, their names, who sees them, Ctrl+K, the top bar's search, the phone drawer, and the width (260px open, 74px as icons), so the top bar's measuring is untouched. The name and Sign out stay in the top bar only.
+- The styles are the last block of `src/styles.css`; the panel's colours stay in `public/caliber-theme.css`. `src/Sidebar.test.tsx` checks it.
+
+# Shift Master rebuilt; Trial Hierarchy only under Approval Master (12 December 2026)
+
+Owner, 12 December 2026, on Master Configuration: "remove trial hierarchy from master configuration ... and now i want to rebuild this tab", then, after the clickable preview, "build it as shown in the preview".
+
+- Master Configuration has no Trial Hierarchy tab (`src/Workspace.tsx`). The screen is unchanged under Approval Master › Trial Hierarchy.
+- Shift Master (`src/ShiftMaster.tsx`, `src/shift-master-page.css`): the table takes the full width; **Add shift** and **Edit** open a side panel (Edit is `PUT records/shifts/:id` with the version; the code is fixed once saved); the blueprint timings are a suggestion box with **Use these timings** (saved with grace 30, half day 4, full day 8, OT after 8), never rows of the table; a 24-hour line marks the hours no shift covers; **Copy from another site** adds the other site's shifts whose code this site does not have; **All sites** lists every site, those without a shift first.
+- Night shift is no longer typed: an end before the start is saved as Night `Yes`. Weekly off is a list (None, Sunday … Saturday); an older typed value is kept as a choice. An overlap with another shift of the site is warned, not refused.
+- Unchanged: the saved fields, the server checks, view-only logins (no Add, Edit, Remove, Use or Copy) and Remove (history kept). Attendance and payroll do not read these thresholds.
+- `src/ShiftMaster.test.tsx` and `src/sorting/groupTwo.test.tsx` check it.
 
 # Payslips from Salary Processing, for every employee on the sheet (12 December 2026)
 
@@ -25,6 +65,10 @@ Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process
 - Employee Management › Rejoining Form is the joining form (`JoiningForm` with `rejoin`) with one more step, **Previous Service** (`src/RejoinStep.tsx`), after Upload Aadhaar. The old one-page form is gone, with its Director call date / decision: the Directors decide in the approval route.
 - The previous joining record (found by Aadhaar or old Employee ID) fills personal, contact, ID, bank, licence, family and work experience. Posting, joining date, **salary**, education and documents are entered again. Old service is saved as `Rejoin - …` fields.
 - Submit goes through the same approval as a new joining. The number is new (`employee-code/next` with `rejoin`); the old record is not changed or marked LEFT.
+
+# A Director-approved trial candidate goes to Pulse-II with the Employee ID (12 December 2026)
+
+**Replaced the same evening.** Told that it was the opposite of the TF rule, the owner chose "1, TF wala live karo": the rule "A trial person is known by the TF form number until joining" at the top is the one in force. Trial lines go from PASS, under the form number, only to `trials=tf`.
 
 # A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
 
@@ -738,6 +782,7 @@ Owner, 29 November 2026: Employee Master again showed the generic request error 
 - `server/employee-register-setup.mjs` ensures the immutable visibility predicate and valid index exist on startup, repairs interrupted concurrent builds, and then executes the real Employee Master page query under the normal API timeout. Readiness exposes only its status/timing. The API deployment must verify this readiness check, not just liveness.
 - Predicate semantics changes require rebuilding the associated partial index. Never replace a function used in an index and assume existing index entries have been recalculated.
 - 10 December 2026: the page failed with "Unable to complete the request" while the database was busy, because every page also unpacked every saved field of every line to list the column names. The names are now their own read (`employeeRegisterLabels` in `server/employee-register-page.mjs`), over every line the login sees, kept ten minutes; never put them back in the page query. A status 500 is written to the server log (`Request failed: …`, without the query string).
+- 12 December 2026: Import Excel on Employee Master showed "Unable to complete the request" as soon as a file was chosen, because it first read every saved field of all 9,527 lines (`export=1&joined=0`) in one statement to see which lines are already there. It now asks `export=1&joined=0&identity=1`: only the fields `identity` in `src/employeeWorkbook.ts` compares (`IDENTITY_FIELDS` in `server/employee-master-register.mjs`). When `identity` compares another field, add it to `IDENTITY_FIELDS` too. Never go back to the whole read for this check.
 - Preserve `server/request-employees.mjs` and its service/scope integration: Leave and OD search the imported register as well as joined employees, retaining employee IDs and site rights without copying employee records.
 
 # Employee ID smart search in Leave and OD
@@ -1107,6 +1152,8 @@ Set by the owner on 23 November 2026: every saved machine in Attendance Manageme
 - Delete (HR administrators without a site restriction) opens a window with the machine's details; Delete machine removes it at once. Cancel deletes nothing. No Telegram message, no OTP, no approver setting (MACHINE_DELETE_APPROVERS is no longer read).
 - Deleting removes the machine and cancels its open fetches. Punches already received, names on the machine and employee links stay. Every delete goes into the audit log (DELETE_ATTENDANCE_DEVICE).
 - `HR-Pulse-Full-Project/server/machine-delete.mjs` and `src/MachineDeleteDialog.tsx` hold it. `server/machine-delete.test.mjs` and `src/BiometricMachines.test.tsx` check it. Do not add an approval back unless the owner asks.
+
+Owner, 12 December 2026: Machine Master (the `.DAT` machine list) also shows Delete on every machine, including a machine with punches or imported files. Delete removes it from the visible Machine Master and prevents another `.DAT` import, but preserves its machine row, punches and imported-file audit so historical attendance does not change. No approval or OTP is added. `src/DatMachineMaster.tsx`, `server/dat-machine-master.mjs`, `server/attendance-schema.sql`, `src/DatMachineMaster.test.tsx` and the Machine Master cases in `server/dat-import.test.mjs` hold it.
 
 # Trip card attendance has one master: Pulse-II
 

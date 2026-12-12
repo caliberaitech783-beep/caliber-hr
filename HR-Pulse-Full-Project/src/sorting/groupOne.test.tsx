@@ -29,14 +29,14 @@ it('Biometric Exception Master: Exempt from sorts by date, Sr. No. keeps countin
  render(<BiometricExceptionMaster grant={grant}/>);
  await screen.findByText('ONE');
  const table=screen.getByRole('table');
- expect(sortable(table)).toEqual(['Employee ID','Name','Site / office','Designation','Exempt from','Exempt up to','Reason','Added by']);
+ expect(sortable(table)).toEqual(['Employee ID','Name','Site / office','Exempt from','Exempt up to','Status','Reason','Added by']);
  expect(within(within(table).getByRole('columnheader',{name:'Sr. No.'})).queryByRole('button')).toBeNull();
  expect(within(within(table).getByRole('columnheader',{name:'Actions'})).queryByRole('button')).toBeNull();
  sortBy(table,'Exempt from');
- expect(column(table,5)).toEqual(['05-10-2026','03-11-2026','20-11-2026']);
+ expect(column(table,4)).toEqual(['05-10-2026','03-11-2026','20-11-2026']);
  expect(column(table,0)).toEqual(['1','2','3']);
  sortBy(table,'Exempt from');
- expect(column(table,5)).toEqual(['20-11-2026','03-11-2026','05-10-2026']);
+ expect(column(table,4)).toEqual(['20-11-2026','03-11-2026','05-10-2026']);
  sortBy(table,'Exempt from');
  expect(column(table,1)).toEqual(['CMLL20','CMLL3','CMLL100']);
  sortBy(table,'Employee ID');
