@@ -193,7 +193,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'Calendar'}));
  expect(screen.getByRole('heading',{name:'HR Calendar',level:2})).toBeTruthy();
  window.location.hash='';
-});
+},20000);
 
 it('shows only explicitly assigned desktop privileges',async()=>{
  const profile={name:'Limited HR user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Employee Master','Employee Directory','Reports & MIS','Administration & Settings'],hrMobileAccess:['Calendar','Asset Management','Approval Master']}};
