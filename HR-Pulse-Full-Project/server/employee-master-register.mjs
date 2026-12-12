@@ -9,6 +9,7 @@ import {loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './work
 import {accommodationValue,accommodationLabel,messPlanValue,messPlanLabel} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {weeklyOffValue} from './weekly-off.mjs';
+import {PERSONAL_LABELS,POSTING_LABELS,PAY_LABELS,BANK_LABELS} from './employee-master-update-sheet.mjs';
 
 const kind = 'employeeMasterRegister';
 const pageSize = 50;
@@ -185,7 +186,8 @@ export function employeeSourceFields(data={}, joiningPay={}) {
 
 function employeeSourceColumns(labels) {
   const columns = new Map();
-  for (const label of [...employeeMasterSourceLabels,...labels]) {
+  // The tabs' own columns are always there, so a value uploaded for one has somewhere to show.
+  for (const label of [...employeeMasterSourceLabels,...labels,...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS,...BANK_LABELS]) {
     const key=extraColumnKey(label);
     // Named as Update Existing Employee names it, so it sits in Job & Posting Details.
     if (key && !columns.has(key)) columns.set(key,key===JOINING_DATE_KEY?'JOINING DATE *':label.trim());

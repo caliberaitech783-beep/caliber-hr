@@ -1,3 +1,12 @@
+# One Excel file updates all four Employee Master tabs
+
+Requested 12 December 2026: "while uploading everything at once, all tabs need to be updated at once ... if somebody wants to update only their bank details, then it can be done separately."
+
+- Employee Master › **Update from Excel** now reads the columns of Joining & Personal, Job & Posting, Salary and Bank Details (this replaces "only work details, never salary or bank" below). Columns are matched by the headings "Download all sections (Excel)" uses. Workbook columns are saved in `data.sourceOverrides`, as Edit saves them.
+- Blank cells never overwrite; a value sent back as saved is no change; bad account, IFSC, Aadhaar, PAN or date of birth values are skipped with a note. Status, Region and Site are never changed; joined employees are still held.
+- Bank Details tab › **Import Bank Details** changes only the bank columns and adds nobody.
+- The columns are listed in `server/employee-master-update-sheet.mjs` (`PERSONAL_LABELS`, `POSTING_LABELS`, `PAY_LABELS`, `BANK_LABELS`); keep them as `src/employeeUpdateSections.ts` names them. `server/employee-master-update.test.mjs` and `src/EmployeeMasterUpdateImport.test.tsx` check it.
+
 # CMPL SCR Joint Venture works in WCL only
 
 Requested 12 December 2026.
