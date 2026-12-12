@@ -142,6 +142,28 @@ test('details correct only the employee ID fields copied from the workbook',asyn
   assert.equal(fields[0][1],'CMPL001');
 });
 
+test('Import Excel reads only the fields a line is told apart by, never every saved field of every line',async()=>{
+  // Owner, 12 Dec 2026: choosing a file showed "Unable to complete the request"; the whole register was read first.
+  const queries = [];
+  const service = createEmployeeMasterRegister({query:async(sql,params)=>{
+    queries.push({sql,params});
+    return {rows:[
+      {site_name:'Sasti OB',site_code:'WCL-SASTI',source:'register',name:'Test Operator',employeeId:'CMLL7',department:'Mining',designation:null,category:null,reportingTo:null,contact:'9000000000',email:null,status:'ACTIVE'},
+    ]};
+  }});
+  const result = await service.employeeMasterRegister(admin,new URLSearchParams({export:'1',joined:'0',identity:'1'}));
+  assert.equal(queries.length,1);
+  const select = queries[0].sql.slice(queries[0].sql.lastIndexOf(') SELECT '));
+  assert.match(select,/jsonb_to_record\(l\.data\)/);
+  // The saved fields themselves are not sent: no data column, no sources.
+  assert.doesNotMatch(select,/SELECT[^]*\bl\.data\b[^]*FROM \(/);
+  assert.match(queries[0].sql,/LEFT JOIN live/);
+  assert.doesNotMatch(queries[0].sql,/UNION ALL/);
+  assert.deepEqual(result,{complete:true,rows:[
+    {name:'Test Operator',employeeId:'CMLL7',department:'Mining',designation:'',category:'',reportingTo:'',contact:'9000000000',email:'',status:'ACTIVE',site:'Sasti OB'},
+  ]});
+});
+
 test('export returns every normalized and source column for the full filtered register within the assigned sites',async()=>{
   const queries = [];
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{

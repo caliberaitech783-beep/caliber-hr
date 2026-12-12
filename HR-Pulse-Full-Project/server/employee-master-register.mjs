@@ -376,7 +376,10 @@ export const registerLines = (withJoined,compact=false,withTrials=false) => `WIT
     WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
       AND ${numberSql("r.data->>'employeeId'")}=j.employee_number)` :''}${withTrials?trialLines:''})`;
 
-export function createEmployeeMasterRegister(pool, {readPayrollClassification=payrollClassification}={}) {
+// The fields the register's own Import Excel tells one line from another by (identity in src/employeeWorkbook.ts).
+const IDENTITY_FIELDS = ['employeeId','name','department','designation','category','reportingTo','contact','email','status'];
+
+export function createEmployeeMasterRegister(pool,{readPayrollClassification=payrollClassification}={}) {
   return {
     async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
@@ -399,6 +402,19 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
         return {id:row.id,...data,accommodation:accommodationLabel(data.accommodation),messPlan:messPlanLabel(data.messPlan,messMaster),...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
           ...(row.source!=='register'?{source:row.source}:{})};
       });
+      /* identity=1: only what the register's own Import Excel compares a file's line with (identity in
+         src/employeeWorkbook.ts). Owner, 12 Dec 2026: choosing a file showed "Unable to complete the request", because
+         the import first read every saved field of every line (9,527 of them) in one statement, past the pool's
+         5 seconds. Each line's data is unpacked once (jsonb_to_record) and only these fields leave the database. */
+      if (params.get('export') === '1' && params.get('identity') === '1') {
+        const listing=await pool.query(`${lines} SELECT l.site_name, l.site_code, l.source, COALESCE(d.name,l.name) AS name,
+            d."employeeId", d.department, d.designation, d.category, d."reportingTo", d.contact, d.email, d.status
+          FROM (SELECT * FROM lines WHERE ${filter}) l,
+            LATERAL jsonb_to_record(l.data) AS d(${IDENTITY_FIELDS.map(key=>`"${key}" text`).join(',')})`,values);
+        return {complete:true,rows:listing.rows.map(({site_name,site_code,source,...row})=>({
+          ...Object.fromEntries(Object.entries(row).map(([key,value])=>[key,value??''])),site:siteLabel({site_name,site_code,source}),
+        }))};
+      }
       if (params.get('export') === '1') {
         const listing=await pool.query(selectRows,values);
         if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
