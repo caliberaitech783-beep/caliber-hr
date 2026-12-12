@@ -1,5 +1,10 @@
-export type UpdateField='name'|'department'|'designation'|'category'|'reportingTo'|'contact'|'email'|'workingHours'|'aFormNo'|'accommodation'|'messPlan'|'weeklyOff'|'joiningDate'|'salaryScheme'|'skill'|'monthlyGrossSalary'|'fixedSalary';
-export type UpdateSection=''|'salary';
+export type UpdateField='name'|'department'|'designation'|'category'|'reportingTo'|'contact'|'email'|'workingHours'|'aFormNo'|'accommodation'|'messPlan'|'weeklyOff'|'joiningDate'|'salaryScheme'|'skill'|'monthlyGrossSalary'|'fixedSalary'|'accountNo'|'bankName'|'ifscCode'|'branch'|`source:${string}`;
+export type UpdateSection=''|'salary'|'bank';
+export const PERSONAL_LABELS:readonly string[];
+export const POSTING_LABELS:readonly string[];
+export const PAY_LABELS:readonly string[];
+export const BANK_LABELS:readonly string[];
+export const BANK_UPDATE_FIELDS:readonly (readonly [UpdateField,string])[];
 export const UPDATE_FIELDS:readonly (readonly [UpdateField,string])[];
 export const SALARY_UPDATE_FIELDS:readonly (readonly [UpdateField,string])[];
 export function sectionFields(section?:UpdateSection):readonly (readonly [UpdateField,string])[];

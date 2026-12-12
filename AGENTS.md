@@ -12,6 +12,73 @@ Owner's list of 12 December 2026 (pasted twice, the second wording: Office HR se
 - **Trial files**: the trial form window loads the Driver Trainer's result file and video from `telegram/trial-form` (who may read is unchanged, so the site PM sees them); over 4 MB is refused, not cut.
 - **After joining**: Download joining form (PDF) and Edit Employee Master, also on Completed Form. A form waiting for approval still cannot be edited.
 - Tests: `server/dashboard-alerts.test.mjs`, `server/aadhaar-lookup.test.mjs`, `src/DashboardAlerts.test.tsx`, `src/JoiningFormDone.test.tsx`, `src/trial-workflow-preview/trialFiles.test.ts`.
+# Payslips from Salary Processing, for every employee on the sheet (12 December 2026)
+
+Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: add imported Employee Master employees ("Yes, add them"). Asked, he chose the **Salary Processing sheet** as the figures, available **as soon as the sheet is saved**.
+
+- Payslip generation › **Payslips from Salary Processing** (`SheetSlips`): site and month, every line of the saved HPC and Non-HPC sheets (drivers and operators too), view, print, PDF / ZIP locked by PAN. `GET /api/payroll?sheet=slips|pdf|zip` (`server/sheet-payslips.mjs`), the same Pulse-II feed as LPC Salary › Convert.
+- The figures are the sheet's own; nothing is worked out or stored. A sheet the Directors have not approved prints **Provisional**. No QR, verification code or signature. A salary on hold still shows its pay (the feed carries no holds).
+- Not built: Send to Site HR on Telegram for these payslips. Bulk payslips (calculated here, joined employees) is unchanged.
+- `server/sheet-payslips.test.mjs` (in the API deploy list) and `src/SheetSlips.test.tsx` check it.
+
+# Rejoining is filled step by step like a new joining
+
+Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process for new joining step by step". Asked: same approvals as joining, and a new Employee ID.
+
+- Employee Management › Rejoining Form is the joining form (`JoiningForm` with `rejoin`) with one more step, **Previous Service** (`src/RejoinStep.tsx`), after Upload Aadhaar. The old one-page form is gone, with its Director call date / decision: the Directors decide in the approval route.
+- The previous joining record (found by Aadhaar or old Employee ID) fills personal, contact, ID, bank, licence, family and work experience. Posting, joining date, **salary**, education and documents are entered again. Old service is saved as `Rejoin - …` fields.
+- Submit goes through the same approval as a new joining. The number is new (`employee-code/next` with `rejoin`); the old record is not changed or marked LEFT.
+
+# A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
+
+**Switched off the same day** (`TRIAL_FEED=false` in `mis-employee-sync.mjs`): no trial line is sent to Pulse-II. The owner then said the Driver Trainer's PASS must not give a permanent ID: MIS should show the TF form number, and the permanent ID comes after the Directors approve and Site HR fills the joining form, with the TF trips moved to it. That design is not built. Do not switch the feed on as it is.
+
+Owner, 12 December 2026: after the Driver Trainer passes, "the temporary id should fetch in MIS for (VLB, ELB, LMV, DLB)"; to the options put to him, "build option B". This replaces "never send to Pulse-II" of 11 December for Pulse-II's employee copy only. HR Pulse's payroll, attendance, loans, mess and other lookups still never see them.
+
+- The ID is the one reserved at PASS (`trial-employee-id.mjs`), so cards stay with the person when they join. No separate temporary series.
+- `employees` and `employee-changes` send trial lines only when asked with `trials=1` (an older Pulse-II would take them for employees), so the two can be released in either order. Status `TRIAL` until the Directors approve, blank when cleared, gone when rejected. A register or joining line of the number wins (`mis-employee-sync.mjs`; the change trigger covers `trialForms`).
+- Pulse-II marks the designation "(TRIAL)", offers them on cards, and holds their salary when the Director approves a sheet.
+- Not decided by the owner: a time limit on a pending trial, and VT / medical before a trial person is put on a card.
+- Trial form numbers are `TF/2026-27/XXX` (three digits at least, then 1000). The server continues the series (`trial-next-number`) and gives the next number when another candidate already holds one; 003 and 0003 are one number.
+# Rejoining Form: 3 months before a person can rejoin
+
+Requested 12 December 2026; asked which rule, chosen "Eligible only after 3 months".
+
+- Employee Management › Rejoining Form: a new joining date earlier than 3 months after the previous exit date cannot be saved; the form says from which date. From 3 months no Director approval is needed for the gap (before, a gap over 3 months needed it). Absconded or Terminated still need the Director.
+- Screen rule only (`src/RejoinStep.tsx`); `src/RejoiningSteps.test.tsx` checks it.
+
+# One Excel file updates all four Employee Master tabs
+
+Requested 12 December 2026: "while uploading everything at once, all tabs need to be updated at once ... if somebody wants to update only their bank details, then it can be done separately."
+
+- Employee Master › **Update from Excel** now reads the columns of Joining & Personal, Job & Posting, Salary and Bank Details (this replaces "only work details, never salary or bank" below). Columns are matched by the headings "Download all sections (Excel)" uses. Workbook columns are saved in `data.sourceOverrides`, as Edit saves them.
+- Blank cells never overwrite; a value sent back as saved is no change; bad account, IFSC, Aadhaar, PAN or date of birth values are skipped with a note. Status, Region and Site are never changed; joined employees are still held.
+- Bank Details tab › **Import Bank Details** changes only the bank columns and adds nobody.
+- The columns are listed in `server/employee-master-update-sheet.mjs` (`PERSONAL_LABELS`, `POSTING_LABELS`, `PAY_LABELS`, `BANK_LABELS`); keep them as `src/employeeUpdateSections.ts` names them. `server/employee-master-update.test.mjs` and `src/EmployeeMasterUpdateImport.test.tsx` check it.
+
+# CMPL SCR Joint Venture works in WCL only
+
+Requested 12 December 2026.
+
+- Under OB / COAL the Region list offers only WCL for CMPL SCR Joint Venture: top bar, joining form and Trial Form (`companyRegions` in `src/siteRights.ts`). Corporate / HO regions (the two offices) are unchanged.
+- `src/EmployeeLocation.test.tsx` checks it.
+
+# OD, Gate Pass, approvals, C-Off and VTC screens in the same style as Leave
+
+Owner, 12 December 2026, after a preview: "Yes, build it".
+
+- OD Request and Gate Pass use the Leave list (`src/LeaveRequestList.tsx`, `kind`): counts, one line per request, Submit selected; OD also Delete selected (drafts) and Delete site OD records under **More**. Gate passes are not deletable. Both always have Site, From, To and This month.
+- Leave, OD and gate pass approvals: `src/ApprovalList.tsx`. **Approve selected / Reject selected** (leave and OD only) send one decision per ticked line; lines at an OTP step or the leave flow's last step (charge handed over) and all gate passes are opened one at a time. The HRMS approval inbox, employee and transfer approvals are unchanged.
+- C-Off: Apply C-Off is a popup, the calendar folds away, the approval list has one column per employee and counts. Request popups (Leave, OD, gate pass) are unchanged.
+
+# Approval Master: site list with status, compact screens
+
+Owner, 12 December 2026, after a preview of the page: "Yes, build it", "Yes, make it live".
+
+- Trial Hierarchy, Leave, OD and Gate Pass: every site with its saved status on the left, counts on top that filter the list, the chosen site on the right (`src/SitePicker.tsx`). Master Configuration › Trial Hierarchy is the same screen.
+- Employee Transfer is one table with a Save per location; CMLLHRBOT, Rectification OTP and Trial Form are compact tables with search.
+- Leave and OD: account mapping, Telegram disconnect and deliveries are folded under one section at the bottom. The Telegram Hierarchy page keeps its old layout.
+- Screen only: no API, approval-route or saving change.
 
 # Leave Request page: counts, one line per request, bulk submit and delete
 
@@ -21,6 +88,7 @@ Owner, 12 December 2026, after a preview of the page: "Yes, build it".
 - Counts on top (Draft, one per approval step, Approved, Rejected, Cancelled) follow the site, search, type and dates, not the status filter (`server/leave-counts.mjs`; a failure hides the counts, never the list).
 - Ticked lines: Submit selected sends them one by one and names the ones refused; Delete selected deletes only ticked drafts, after typing DELETE.
 - Cancel approved leave, Delete all drafts and Delete all leave records are under **More**. **This month** fills From and To.
+- The tabs above the page are grouped by kind of request, form beside approvals (`src/LeaveTabs.tsx`; owner the same day: "rebuild this also proper").
 - Tests: `server/leave-counts.test.mjs`, `src/LeaveRequestList.test.tsx`.
 
 

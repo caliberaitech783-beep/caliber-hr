@@ -1,22 +1,44 @@
 // Reads an Employee Master update workbook (employee-master-update.mjs). Used by the browser, so it imports nothing of
 // the server. Columns are found by their headings, in the first row that has an Employee ID heading (one of the first
-// ten). Only the columns the update may change are read; Status, Skill, Salary Scheme, Region, Aadhaar, bank and
-// every other column stay in the workbook and are listed as not used.
+// ten). Only the columns the update may change are read; Status, Region and every column that is on none of the four
+// tabs stay in the workbook and are listed as not used.
 const text = value => value === null || value === undefined ? '' : String(value).trim();
 const key = value => text(value).toUpperCase().replace(/[^A-Z0-9]/g,'');
 
-export const UPDATE_FIELDS = Object.freeze([
+// Columns of the Employee Master tabs that are kept as the workbook wrote them (field "source:KEY"). The labels are
+// those of Update Existing Employee (src/employeeUpdateSections.ts); the test keeps the two lists alike.
+const sourceFields = labels => labels.map(label=>['source:'+key(label),label]);
+export const PERSONAL_LABELS = Object.freeze(['Joining Category *','Leave Available','Full Name as per Aadhar','Full Name *','Marital Status',
+  'Father / Spouse Name *','Date of Birth','Gender','Caste/category','Identification mark','BLOOD GROUP','Mobile *','Alternate Mobile',
+  'Candidate E-mail *','Aadhaar No. *','PAN No.','UAN','ESIC Applicable','Present Address','Reference Type','Reference Name',
+  'Permanent Address','Emergency Contact Name','Emergency Contact Number']);
+export const POSTING_LABELS = Object.freeze(['Grade','Employee Category','Shift *','Resident','Employment Type','Probation Period',
+  'Confirmation Status','Trial Form No.','Trial Result','Cost Centre / Project Code']);
+export const PAY_LABELS = Object.freeze(['Govt Wage Rate (per day)','Gross Salary (for 26 days)','Site / Project','Mess Deduction',
+  'Special Approval (food)','PT State']);
+export const BANK_LABELS = Object.freeze(['New Account No','Payment Mode']);
+
+const JOB_FIELDS = [
   ['name','Name'],['department','Department'],['designation','Designation'],['category','Category'],
   ['reportingTo','Reporting To'],['contact','Contact'],['email','Email'],['workingHours','Working Hours'],['aFormNo','A-Form No'],['accommodation','Camp / Non-Camp'],['messPlan','Mess Plan'],['weeklyOff','Weekly Off'],['joiningDate','Joining Date'],
-]);
+];
 /* Import Salary Details (owner, 3 Dec 2026: "specific import button for specific salary details"): the Salary Details
    tab's own Excel, read back. Name is read only to check the person; only these fields are changed. */
 export const SALARY_UPDATE_FIELDS = Object.freeze([
   ['salaryScheme','Salary Scheme'],['skill','Skill'],['monthlyGrossSalary','Monthly Gross Salary'],['fixedSalary','Non-HPC Fixed Salary'],
   ['accommodation','Camp / Non-Camp'],['messPlan','Mess Plan'],
 ]);
-/** The fields a file updates: section '' = Update from Excel, 'salary' = Import Salary Details. */
-export const sectionFields = section => section==='salary' ? [['name','Name'],...SALARY_UPDATE_FIELDS] : UPDATE_FIELDS;
+/* Import Bank Details on the Bank Details tab: only the bank columns, for somebody who changes nothing else. */
+export const BANK_UPDATE_FIELDS = Object.freeze([
+  ['accountNo','Bank Account No'],['bankName','Bank Name'],['ifscCode','IFSC Code'],['branch','Branch'],...sourceFields(BANK_LABELS),
+]);
+/* Update from Excel (owner, 12 Dec 2026: "while uploading everything at once, all tabs need to be updated at once"):
+   Joining & Personal, Job & Posting, Salary and Bank Details. */
+export const UPDATE_FIELDS = Object.freeze([...new Map([...JOB_FIELDS,...SALARY_UPDATE_FIELDS,...BANK_UPDATE_FIELDS,
+  ...sourceFields([...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS])]).entries()]);
+/** The fields a file updates: '' = Update from Excel, 'salary' = Import Salary Details, 'bank' = Import Bank Details. */
+export const sectionFields = section => section==='salary' ? [['name','Name'],...SALARY_UPDATE_FIELDS]
+  : section==='bank' ? [['name','Name'],...BANK_UPDATE_FIELDS] : UPDATE_FIELDS;
 const headings = {
   employeeId:['EMPLOYEEID','EMPLOYEECODE','EMPID','EMPCODE','EMPLOYEENO'],
   name:['NAME','EMPLOYEENAME','EMPLOYEESNAME','NAMEOFEMPLOYEE','NAMEOFEMPLOYEES','FULLNAME'],
@@ -37,6 +59,20 @@ const headings = {
   skill:['SKILL','SKILLS','SKILLCATEGORY','SKILLLEVEL','SKILLTYPE'],
   monthlyGrossSalary:['MONTHLYGROSSSALARY','GROSSSALARY','MONTHLYGROSS'],
   fixedSalary:['NONHPCFIXEDSALARY','FIXEDSALARY'],
+  accountNo:['BANKACCOUNTNO','ACCOUNTNO','ACCOUNTNUMBER','ACNO','ACNUMBER','BANKACNO','BANKACCOUNTNUMBER'],
+  bankName:['BANKNAME','NAMEOFBANK','NAMEOFTHEBANK'],
+  ifscCode:['IFSCCODE','IFSC'],
+  branch:['BRANCH','BRANCHNAME','BANKBRANCH'],
+};
+// After the fixed columns, so a heading both could take ("Mobile *", "Full Name *") goes to the fixed field first.
+for (const [field] of UPDATE_FIELDS) if (field.startsWith('source:')) headings[field]=[field.slice(7)];
+
+// Long numbers: Excel shows an account or Aadhaar number typed as a number as 4.83402E+11, so the number itself is read.
+const longNumbers = new Set(['accountNo','contact',...['New Account No','Aadhaar No. *','UAN','Mobile *','Alternate Mobile','Emergency Contact Number'].map(label=>'source:'+key(label))]);
+const cellText = (field,shown,raw) => {
+  if ((field==='joiningDate'||field==='source:DATEOFBIRTH')&&dayNumberDate(raw)) return dayNumberDate(raw);
+  if (longNumbers.has(field)&&!/^\d+$/.test(text(shown))&&Number.isSafeInteger(raw)) return String(raw);
+  return text(shown);
 };
 
 // A Joining Date cell (owner, 4 Dec 2026: joining dates are uploaded in HR Pulse; Pulse-II fetches them). Excel keeps a
@@ -47,7 +83,7 @@ const dayNumberDate = value => {
   const at = new Date(Date.UTC(1899,11,30)+Math.floor(value)*86400000);
   return `${String(at.getUTCDate()).padStart(2,'0')}-${String(at.getUTCMonth()+1).padStart(2,'0')}-${at.getUTCFullYear()}`;
 };
-// sheets: [{name, rows: unknown[][], rawRows?: unknown[][]}] as read from the workbook. section: '' or 'salary' (sectionFields).
+// sheets: [{name, rows: unknown[][], rawRows?: unknown[][]}] as read from the workbook. section: '', 'salary' or 'bank'.
 export function readEmployeeMasterUpdateSheets(sheets, section = '') {
   const entries = [], problems = [], summary = [], fields = sectionFields(section);
   const wanted = new Set(['employeeId','site',...fields.map(([field])=>field)]);
@@ -60,8 +96,8 @@ export function readEmployeeMasterUpdateSheets(sheets, section = '') {
     head.forEach((cell,column)=>{
       const label = text(cell);
       if (!label) return;
-      const field = Object.keys(headings).find(field=>wanted.has(field)&&headings[field].includes(key(cell)));
-      if (field && columns[field]===undefined) { columns[field]=column; used.push(label); }
+      const field = Object.keys(headings).find(field=>wanted.has(field)&&columns[field]===undefined&&headings[field].includes(key(cell)));
+      if (field) { columns[field]=column; used.push(label); }
       else ignored.push(label);
     });
     if (columns.name===undefined) { summary.push({sheet:name,rows:Math.max(rows.length-headingRow-1,0),read:0,used,ignored,note:'No Name heading was found on this sheet. It was left out.'}); continue; }
@@ -72,8 +108,10 @@ export function readEmployeeMasterUpdateSheets(sheets, section = '') {
       const row = headingRow+index+2, employeeId = text(cells[columns.employeeId]).toUpperCase().replace(/[\s-]+/g,''), person = text(cells[columns.name]);
       if (!/^(?:CMPL|CMLL)?\d{1,9}$/.test(employeeId)||!Number(employeeId.replace(/\D/g,''))) { problems.push({sheet:name,row,employeeId,name:person,reason:employeeId?'Employee ID not understood':'No Employee ID on this row'}); return; }
       const rawCells = rawRows[headingRow+1+index];
+      // A blank cell of the many tab columns is not sent: it never overwrites, and the file stays small.
       const values = Object.fromEntries(fields.filter(([field])=>columns[field]!==undefined).map(([field])=>[field,
-        (field==='joiningDate'&&Array.isArray(rawCells)&&dayNumberDate(rawCells[columns[field]]))||text(cells[columns[field]])]));
+        cellText(field,cells[columns[field]],Array.isArray(rawCells)?rawCells[columns[field]]:undefined)])
+        .filter(([field,value])=>value||!(field.startsWith('source:')||!section&&['accountNo','bankName','ifscCode','branch','salaryScheme','skill','monthlyGrossSalary','fixedSalary'].includes(field))));
       entries.push({sheet:name,row,employeeId,site:columns.site===undefined?'':text(cells[columns.site]),values});
       read++;
     });

@@ -14,6 +14,7 @@ import {createAssets} from './assets.mjs';
 import {payroll} from './payroll.mjs';
 import {lpcSalary} from './lpc-salary.mjs';
 import {createLpcConvert} from './lpc-convert.mjs';
+import {createSheetPayslips} from './sheet-payslips.mjs';
 import {createAttendance} from './attendance.mjs';
 import {officeStaffHierarchy} from './office-staff-routing.mjs';
 import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator,joiningSiteReference} from './joining-hierarchy.mjs';
@@ -30,6 +31,7 @@ import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
+import {createFinalRosterView} from './final-roster-view.mjs';
 import {createSalaryIncrements} from './salary-increments.mjs';
 import {createWorkingNow} from './working-now.mjs';
 import {importOutDuty} from './od-import.mjs';
@@ -210,6 +212,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       ownRequest(profile,kind,existing);
       if(selfOnly(profile)&&selfRequestKinds.includes(kind)&&input.employeeId&&input.employeeId!==existing.data.employeeId)throw problem('You can raise a request only for yourself',403);
       if(!(existing.data.__importDraft==='true'&&existing.created_by===profile.actor))await locationAccess(db,profile,kind,existing.data,id);
+      /* This save writes a draft holding only the form's own fields: an approved employee would stop being ACTIVE and lose
+         the joining record. Their edits go through updateEmployeeDetails. */
+      if(kind==='employees'&&['ACTIVE','APPROVED'].includes(existing.status))throw problem('An approved employee is edited in Update Existing Employee. Reload the page and try again.',409);
     }
     if(existing?.data.__importDraft==='true')input=await resolveImportReferences(db,kind,input);
     if(kind==='outDutyRequests'){
@@ -337,8 +342,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const working=createWorkingNow(pool);
   /* Payroll Management › LPC Salary › Convert (lpc-convert.mjs): the saved Pulse-II sheet, read only; no connection is held while Pulse-II is asked. */
   const lpcConvert=createLpcConvert(pool).lpcConvert;
-  return {...createDashboardJoinings(pool),...createDocumentAlerts(pool),...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
-    payroll:(profile,method,params,input)=>transaction(db=>payroll(db,profile,method,params,input)),
+  /* Payslip generation › Payslips from Salary Processing (sheet-payslips.mjs): the saved Pulse-II sheets, read only. */
+  const sheetPayslips=createSheetPayslips(pool).sheetPayslips;
+  return {...createDashboardJoinings(pool),...createDocumentAlerts(pool),...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+    payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
     ...createDeletion(pool),
@@ -390,8 +397,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         filter+=' AND '+requestSiteFilterSql('r',siteParameter);
       }
       if(kind==='holidays'&&(params.get('holidaySite')||params.get('holidayGroup'))){values.push(holidayAliases(params.get('holidaySite'),params.get('holidayGroup')).map(x=>x.toLowerCase()));filter+=" AND (lower(r.data->>'siteId')=ANY($"+values.length+") OR EXISTS(SELECT 1 FROM hr_records hs WHERE hs.kind='sites' AND hs.id::text=r.data->>'siteId' AND lower(hs.code)=ANY($"+values.length+")))";}
-      if(params.get('fromDate')){values.push(params.get('fromDate'));filter+=" AND COALESCE(r.data->>'toDate',r.data->>'date') >= $"+values.length;}
-      if(params.get('toDate')){values.push(params.get('toDate'));filter+=" AND COALESCE(r.data->>'fromDate',r.data->>'date') <= $"+values.length;}
+      if(params.get('fromDate')){values.push(params.get('fromDate'));filter+=" AND COALESCE(r.data->>'toDate',r.data->>'date',r.data->>'outDutyDate',r.data->>'passDate') >= $"+values.length;}
+      if(params.get('toDate')){values.push(params.get('toDate'));filter+=" AND COALESCE(r.data->>'fromDate',r.data->>'date',r.data->>'outDutyDate',r.data->>'passDate') <= $"+values.length;}
       const count=await pool.query(`SELECT count(*) FROM hr_records r WHERE ${filter}`,values);
       const result=await pool.query(`SELECT r.* FROM hr_records r WHERE ${filter} ORDER BY r.updated_at DESC,r.id LIMIT 50 OFFSET $${values.length+1}`,[...values,(page-1)*50]);
       if(self&&kind==='employees')for(const row of result.rows)row.data=Object.fromEntries(Object.entries(row.data||{}).filter(([key])=>employeeFormKeys.has(key)));
@@ -400,7 +407,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if(kind==='leaveAllocations')for(const row of result.rows)if(row.data.__importDraft!=='true')row.data={...row.data,...await balance(pool,row.data.employeeId,row.data.leaveTypeId,row.data.periodId)};
       const siteOptions=kind==='holidays'?(await pool.query("SELECT DISTINCT r.data->>'siteId' AS value FROM hr_records r WHERE r.kind='holidays' AND COALESCE(r.data->>'siteId','')<>'' AND "+scopeSql('r','$1','$2')+" ORDER BY value",[await siteIds(pool,profile),profile.actor])).rows.map(r=>r.value):undefined;
       /* The counts are an extra: a failure there never hides the list. */
-      const counts=kind==='leaveRequests'?await leaveCounts(pool,filter,values).catch(error=>{console.error('Leave counts failed',error.message);return undefined;}):undefined;
+      const counts=['leaveRequests','outDutyRequests','gatePasses'].includes(kind)?await leaveCounts(pool,filter,values).catch(error=>{console.error('Leave counts failed',error.message);return undefined;}):undefined;
       return {rows:result.rows,total:Number(count.rows[0].count),page,pageSize:50,siteOptions,counts};
     },
     /* Read-only: the employee details a leave / OD form fills in, and the approval route it would take. Nothing is saved. */
@@ -809,7 +816,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       /* Security audit, 8 Dec 2026, finding 14: only a login that may write employee forms reserves a number or asks which number an Aadhaar holds. */
       authorize(profile,'employees',true);
       const aadhaar=String(input?.aadhaar||'').replace(/\D/g,'').slice(-12);
-      return transaction(db=>reserveEmployeeCode(db,{aadhaar,company:input?.company,prefix:input?.prefix,actor:profile.actor}));
+      return transaction(db=>reserveEmployeeCode(db,{aadhaar,company:input?.company,prefix:input?.prefix,rejoin:input?.rejoin===true,actor:profile.actor}));
     },
     async summary(profile) {
       if(!['Dashboard','Reports & MIS'].some(x=>grantedMenus(profile).has(x)))throw problem('Dashboard or Reports permission required',403);

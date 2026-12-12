@@ -110,9 +110,11 @@ test('the route needs no Pulse sign-in, only GET, and passes the key header and 
  try{
   const base=`http://127.0.0.1:${server.address().port}/api/integrations/mis/`;
   const ok=await fetch(base+'employees',{headers:{'X-MIS-Sync-Key':KEY}});
-  assert.equal(ok.status,200);assert.deepEqual(got,[KEY,'employees',{after:null}]);
+  assert.equal(ok.status,200);assert.deepEqual(got,[KEY,'employees',{after:null,trials:null}]);
   assert.equal((await fetch(base+'employee-changes?after=120',{headers:{'X-MIS-Sync-Key':KEY}})).status,200);
-  assert.deepEqual(got,[KEY,'employee-changes',{after:'120'}]);
+  assert.deepEqual(got,[KEY,'employee-changes',{after:'120',trials:null}]);
+  await fetch(base+'employee-changes?after=1&trials=1',{headers:{'X-MIS-Sync-Key':KEY}});
+  assert.deepEqual(got,[KEY,'employee-changes',{after:'1',trials:'1'}]);
   assert.equal((await fetch(base+'transfers',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,405);
   assert.equal((await fetch(base+'employee-changes',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,405);
   assert.equal((await fetch(base+'people')).status,404);
@@ -125,4 +127,17 @@ test('the change list is written by the database and HR Pulse starts even if it 
  assert.equal(/DROP\s+(TABLE|TRIGGER)/i.test(schema),false,'a start-up never drops anything');
  const index=readFileSync(new URL('./index.mjs',import.meta.url),'utf8');
  assert.match(index,/employee-changes-schema\.sql',import\.meta\.url\),'utf8'\)\)\s*\.catch\(/);
+});
+
+test('a trial candidate is sent only to a Pulse-II that asks, and never beside an employee line',async()=>{
+ const trial=(employeeId,stage)=>({employeeId,name:'Trial Man',siteCode:'WCL-SASTI',site:'Sasti OC',post:'Driver',stage,contact:''});
+ const pool={query:async sql=>({rows:sql.includes("kind='trialForms'")?[trial('CMLL22501','RESULT'),trial('CMLL22502','CLEARED'),trial('CMLL100','RESULT')]
+  :sql.includes('hr_employee_master_register')?[{employeeId:'CMPL100',name:'Old Hand'}]:[]})};
+ const off=createMisEmployeeSync(pool,{syncKey:KEY});
+ assert.deepEqual((await off.misEmployeeSync(KEY,'employees',{trials:'1'})).employees.map(row=>row.employeeId),['CMPL100'],'switched off: no trial line even when asked');
+ const sync=createMisEmployeeSync(pool,{syncKey:KEY,trialFeed:true});
+ assert.equal((await sync.misEmployeeSync(KEY,'employees')).employees.length,1);
+ const {employees}=await sync.misEmployeeSync(KEY,'employees',{trials:'1'});
+ assert.deepEqual(employees.map(row=>[row.employeeId,row.status,row.site,row.designation,row.source]),[
+  ['CMPL100','','','','HR register'],['CMLL22501','TRIAL','Sasti OB','Driver','HR trial'],['CMLL22502','','Sasti OB','Driver','HR trial']]);
 });

@@ -8,16 +8,18 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 const lookups=[{id:'employee',kind:'employees',code:'CMLL00012',name:'Apurva Kopulwar'},{id:'site',kind:'sites',code:'CMLL-HO',name:'Nagpur HO'}];
 const gateModule={title:'Gate Pass',menu:'Employee Master',fields:modules.gatePasses.fields,autoCode:true,canWrite:true};
 
-it('draws gate passes as cards with the gate out time on the step bar',async()=>{
+it('lists a gate pass on one line, with the gate out time on its step bar',async()=>{
  const row={id:'r1',kind:'gatePasses',code:'GP-7',name:'Apurva Kopulwar',status:'PENDING',version:2,updated_at:'2026-11-20T07:00:00Z',data:{employeeId:'employee',name:'Apurva Kopulwar',passDate:'2026-11-20',outTime:'13:00',returnTime:'15:00',passType:'Personal'},progress:{state:'PENDING',stage:2,steps:[{label:'HOD',at:'2026-11-20T07:20:00Z'},{label:'Gate out',at:'2026-11-20T07:34:00Z'},{label:'Back in'}]}};
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>new Response(JSON.stringify(url.endsWith('/lookups')?lookups:{rows:[row],total:1,page:1,pageSize:50}))));
  render(<Records grant="t" kind="gatePasses" module={gateModule} notice={()=>{}} actionLabel="Apply gate pass"/>);
- expect(await screen.findByText('Pending · step 4 of 4')).toBeTruthy();
+ expect(await screen.findByText('Outside')).toBeTruthy();
+ expect(screen.getByText(/^Left at \d\d:\d\d$/)).toBeTruthy();
  expect(screen.getByRole('heading',{name:'Gate Pass'})).toBeTruthy();
- expect(screen.getByText(/Out 13:00 → back 15:00/)).toBeTruthy();
+ expect(screen.getByText('13:00 → 15:00')).toBeTruthy();
+ expect(screen.queryByText('Gate out')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Outside'}));
  expect(screen.getByText('Gate out')).toBeTruthy();expect(screen.getByText('Back in')).toBeTruthy();
  expect(screen.getAllByText(/20 Nov/).length).toBeGreaterThan(0);
- expect(screen.queryByRole('table')).toBeNull();
  expect(screen.getByRole('button',{name:'Cancel request'})).toBeTruthy();
 });
 
@@ -55,7 +57,7 @@ it('says why company or site stays blank on the leave form',async()=>{
  expect(await screen.findByText(/has no Company or Site saved in Employee Master/)).toBeTruthy();
 });
 
-it('shows gate pass approvals as cards, with the passes waiting for me first',async()=>{
+it('lists gate pass approvals with the passes waiting for me first, none of them bulk',async()=>{
  const {Approvals}=await import('./Modules');
  const steps=[{stage:1,label:'HOD (concerned) — any one',approvers:['hod.one']},{stage:2,label:'Gate out — security records the out time',approvers:['gate.one']},{stage:3,label:'Back in — security records the return time',approvers:['gate.one']}];
  const base={kind:'gatePasses',approvers:['hod.one','gate.one'],requested_by:'clerk',version:1,approval_steps:steps};
@@ -66,13 +68,12 @@ it('shows gate pass approvals as cards, with the passes waiting for me first',as
  vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify(rows))));
  render(<Approvals grant="t" actor="gate.one" notice={()=>{}} kind="gatePasses"/>);
  const mine=await screen.findByRole('button',{name:'Record gate out'});
- expect(screen.queryByRole('table')).toBeNull();
- const cards=screen.getAllByRole('article');
- expect(cards[0]).toHaveTextContent('GP No.0002/20-11-2026/CMLL0006');
- expect(cards[0]).toHaveClass('request-card-mine');
- expect(cards[1]).toHaveTextContent('Waiting for hod.one');
- expect(cards[1]).toHaveTextContent('Bank work');
- expect(screen.getAllByText('Pending · step 3 of 4').length).toBe(1);
+ const lines=screen.getAllByRole('row').slice(1);
+ expect(lines[0]).toHaveTextContent('GP No.0002/20-11-2026/CMLL0006');
+ expect(lines[0]).toHaveTextContent('Waiting for you');
+ expect(lines[1]).toHaveTextContent('Waiting for hod.one');
+ expect(lines[1]).toHaveTextContent('Bank work');
+ expect(screen.queryByRole('checkbox')).toBeNull();
  fireEvent.click(mine);
  expect(await screen.findByRole('dialog')).toHaveTextContent('GP No.0002/20-11-2026/CMLL0006');
 });

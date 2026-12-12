@@ -10,7 +10,7 @@ import {prepareTrialJoining,saveTrialHandoff,type TrialChecklistDocuments,type T
 import type {JoiningDraft} from './joiningDrafts';
 import type {Trial} from './trial-workflow-preview/records';
 import {departmentStructureFor} from './joiningDepartments';
-import {pulseTrialSites,trialSitesByRegion} from './siteRights';
+import {companyRegions,pulseTrialSites,trialSitesByRegion} from './siteRights';
 import {siteDisplayName} from './siteNames';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 export {pulseTrialSites};
@@ -36,7 +36,9 @@ export function loadSelection():TrialSelection{try{return {...emptySelection,...
 export function saveSelection(selection:TrialSelection){try{localStorage.setItem(SELECTION_KEY,JSON.stringify(selection));}catch{/* storage unavailable */}}
 export const showsTrialForm=(selection:TrialSelection)=>selection.employeeGroup==='OB / COAL';
 function fiscalYear(){const d=new Date(),start=d.getMonth()<3?d.getFullYear()-1:d.getFullYear();return `${start}-${String(start+1).slice(-2)}`;}
-function nextFormNo(){let n=0;try{n=Number(localStorage.getItem(COUNTER_KEY)||0)+1;localStorage.setItem(COUNTER_KEY,String(n));}catch{n=Date.now()%10000;}return `TF/${fiscalYear()}/${String(n).padStart(4,'0')}`;}
+function nextFormNo(){let n=0;try{n=Number(localStorage.getItem(COUNTER_KEY)||0)+1;localStorage.setItem(COUNTER_KEY,String(n));}catch{n=Date.now()%10000;}return `TF/${fiscalYear()}/${String(n).padStart(3,'0')}`;}
+/* The server's next number, moved past the numbers this browser's drafts already hold (a draft is kept by its number). */
+function seriesNumber(next:string){const at=next.lastIndexOf('/')+1,prefix=next.slice(0,at),used=listTrialDrafts().filter(d=>d.formNo.startsWith(prefix)).map(d=>Number(d.formNo.slice(at))||0);return prefix+String(Math.max(Number(next.slice(at))||1,...used.map(n=>n+1))).padStart(3,'0');}
 const digits=(v:string,max:number)=>v.replace(/\D/g,'').slice(0,max);
 
 /* Stable row helpers – declared at module scope so React keeps the uncontrolled inputs mounted across re-renders. */
@@ -63,8 +65,8 @@ export default function TrialForm({selection,onPassed,owner: draftOwner,legacyOw
  useEffect(()=>setScope(selection),[selection]);
  useEffect(()=>{if(!session?.grant)return;let active=true;void api<{admin:boolean;sites:{region:string;site:string}[]}>(session.grant,'telegram/trial-scope').then(result=>{if(active)setResolvedSites(result.admin?null:result.sites);}).catch(()=>{if(active)setResolvedSites(undefined);});return()=>{active=false;};},[session?.grant]);
  const pulseSites=resolvedSites===undefined?pulseTrialSites(profile?.permissions?.site,profile?.permissions?.adminLevel):resolvedSites;
- const allowedRegions=pulseSites===null?trialRegions:[...new Set(pulseSites.map(item=>item.region))];
- const lockedSite=pulseSites?.length===1?pulseSites[0]:undefined;
+ const allowedRegions=companyRegions(scope.company,pulseSites===null?trialRegions:[...new Set(pulseSites.map(item=>item.region))]);
+ const lockedSite=pulseSites?.length===1&&allowedRegions.includes(pulseSites[0].region)?pulseSites[0]:undefined;
  const region=lockedSite?.region||(allowedRegions.includes(scope.region)?scope.region:'');
  const allowedSites=pulseSites===null?(trialSitesByRegion[region]||[]):pulseSites.filter(item=>item.region===region).map(item=>item.site);
  const site=lockedSite?.site||(allowedSites.includes(scope.site)?scope.site:'');
@@ -84,7 +86,7 @@ export default function TrialForm({selection,onPassed,owner: draftOwner,legacyOw
 export function CurrentTrialForm({selection,onPassed}:{selection:TrialSelection;onPassed?:(handoff:TrialHandoff)=>void;canManage?:boolean}){
  const form=useRef<HTMLFormElement>(null),[step,setStep]=useState(0),[photo,setPhoto]=useState<File|undefined>(),[photo2,setPhoto2]=useState<File|undefined>(),[formNo]=useState(()=>{try{return localStorage.getItem(DRAFT_KEY+'.no')||sessionStorage.getItem(DRAFT_KEY+'.no')||'';}catch{return '';}}),[saved,setSaved]=useState(''),[error,setError]=useState(''),[candidatePhoto,setCandidatePhoto]=useState<string>(''),[dobValue,setDobValue]=useState(''),photoInput=useRef<HTMLInputElement>(null),pendingHandoff=useRef<TrialHandoff|null>(null),copyRef=useRef<(()=>void)|null>(null),[popup,setPopup]=useState<{result:string;message:string;connected:string[];recipients:number;bot?:string;configured?:boolean;issues?:string[]}|null>(null),[saving,setSaving]=useState(false);
  const[trialCheck,setTrialCheck]=useState<TrialCheck>({aadhaar:'',complete:false,pending:false,blocked:false,error:false}),historyRef=useRef(trialCheck);historyRef.current=trialCheck;
- const no=useRef(formNo);if(!no.current){no.current=nextFormNo();try{localStorage.setItem(DRAFT_KEY+'.no',no.current);}catch{/* ignore */}}
+ const no=useRef(formNo),fresh=useRef(!formNo),[,renumbered]=useState('');if(!no.current){no.current=nextFormNo();try{localStorage.setItem(DRAFT_KEY+'.no',no.current);}catch{/* ignore */}}
  const heading=`${companyShort[selection.company]||selection.company||'CMLL'}  –  ${(selection.site||'SITE').toUpperCase()}`;
  /* After the Aadhaar is read into the hidden joining-style fields, copy them into the trial form and open it. */
  /* Autosave: every change is kept in this browser (per form no.) so a refresh, notification or navigation does not lose the form. */
@@ -98,6 +100,8 @@ export function CurrentTrialForm({selection,onPassed}:{selection:TrialSelection;
   if(saved)applySnapshot(saved);
   const onChange=()=>persist();f.addEventListener('input',onChange);f.addEventListener('change',onChange);return()=>{f.removeEventListener('input',onChange);f.removeEventListener('change',onChange);};},[]);
  useEffect(()=>{persist();},[step,candidatePhoto]);
+ /* A new form continues the series of the server; the browser's own number stays only while the server cannot be asked. */
+ useEffect(()=>{const grant=savedSession()?.grant,shown=no.current;if(!grant||!fresh.current)return;Promise.resolve(api<{formNo?:string}>(grant,'telegram/trial-next-number')).then(out=>{if(!out?.formNo||no.current!==shown)return;no.current=seriesNumber(out.formNo);try{localStorage.setItem(DRAFT_KEY+'.no',no.current);}catch{/* ignore */}renumbered(no.current);persist();}).catch(()=>{});},[]);
  useEffect(()=>{const f=form.current;if(!f)return;const copy=()=>{const v=(n:string)=>(f.elements.namedItem(n) as HTMLInputElement|null)?.value||'';const set=(n:string,val:string)=>{const el=f.elements.namedItem(n) as HTMLInputElement|null;if(el&&!el.value&&val){el.value=val;if(/birth|aadhaar/i.test(n))el.dispatchEvent(new Event('input',{bubbles:true}));}};
   set('Name of candidate',v('Full Name as per Aadhaar')||v('Full Name'));set("Father's name",v('Father / Spouse Name'));const dob=v('Date of Birth');if(dob)set('Date of birth / Age',dob.split('-').reverse().join('/'));set('Aadhaar no.',digits(v('Aadhaar No.'),12));set('Address',v('Permanent Address'));
   };
@@ -120,7 +124,7 @@ export function CurrentTrialForm({selection,onPassed}:{selection:TrialSelection;
 
   const grant=savedSession()?.grant;if(!grant){setError('Sign in again to save the trial form.');return;}
   setSaving(true);let tg:{result:string;message:string;connected:string[];recipients:number;bot?:string;configured?:boolean;issues?:string[]}|null=null;
-  try{const out=await api<{result:string;telegram:{recipients:number;connected:string[];message:string;bot?:string;configured?:boolean;issues?:string[]}}>(grant,'telegram/trial-forms','POST',{formNo:no.current,heading,site:selection.site,region:selection.region,group:selection.employeeGroup,company:selection.company,department:selection.department,fields:data});tg={result:out.result,...out.telegram};try{const list=JSON.parse(localStorage.getItem(DRAFT_KEY)||'[]');list.unshift(record);localStorage.setItem(DRAFT_KEY,JSON.stringify(list.slice(0,200)));}catch{/* ignore */}localStorage.removeItem(AUTOSAVE);setPopup(tg);removeTrialDrafts([no.current]);}
+  try{const out=await api<{result:string;formNo?:string;telegram:{recipients:number;connected:string[];message:string;bot?:string;configured?:boolean;issues?:string[]}}>(grant,'telegram/trial-forms','POST',{formNo:no.current,heading,site:selection.site,region:selection.region,group:selection.employeeGroup,company:selection.company,department:selection.department,fields:data});tg={result:out.result,...out.telegram};if(out.formNo&&out.formNo!==no.current){removeTrialDrafts([no.current]);no.current=out.formNo;record.formNo=out.formNo;}try{const list=JSON.parse(localStorage.getItem(DRAFT_KEY)||'[]');list.unshift(record);localStorage.setItem(DRAFT_KEY,JSON.stringify(list.slice(0,200)));}catch{/* ignore */}localStorage.removeItem(AUTOSAVE);setPopup(tg);removeTrialDrafts([no.current]);}
   catch(e){setError((e as Error).message);setSaving(false);return;}
   finally{setSaving(false);}
   if(data['Result']==='PASS'){const v=(n:string)=>(f.elements.namedItem(n) as HTMLInputElement|null)?.value||'',dobRaw=v('Date of Birth'),post=data['If PASS – recommended for']||data['Post applied for']||selection.department;
@@ -210,6 +214,7 @@ export function TrialRecipients({stage='result'}:{stage?:'part1'|'result'}){
  const keyOf=(r:Recipient)=>r.actor||r.phone;
  /* One-click heading sorting of the hierarchy list (owner, 30 Nov 2026, sorting audit); the manual list below is typed
     into and keeps its order. */
+ const[find,setFind]=useState('');
  const autoSort=useTableSort(auto,(r,key)=>key==='site'?r.site:key==='role'?r.role:key==='actor'?r.actor:r.connected?'Connected':'Not connected');
  const[diag,setDiag]=useState('');
  const[scopeOptions,setScopeOptions]=useState<string[]>([]);
@@ -220,12 +225,12 @@ export function TrialRecipients({stage='result'}:{stage?:'part1'|'result'}){
  return <div className="joining-card tf-recipients"><h3><Send/> {stage==='part1'?'Legacy Part 1 list (the assigned Driver Trainer receives Part 1)':'Also told when a candidate is cleared to join'}</h3>
   <p className="help-text">Telegram delivery{bot?` via @${bot}`:''}. Manage approval connections under Approval Master › CMLLHRBOT.{!configured&&' Telegram setup is pending.'}</p>
   {err&&<p className="employee-import-error" role="alert">{err}</p>}{msg&&<p className="shift-success" role="status">{msg}</p>}
-  <p className="help-text"><b>Sites / groups:</b> comma-separated site names and groups (region such as NCL / WCL, company, or employee group). A message for a site goes only to people whose list names that site or its group; leave blank for every site. Example: the Jayant driver trainer gets <i>Jayant OB East, Jayant OB West</i>; the NCL Regional HR gets <i>NCL</i>.</p>
   <div className="tf-auto"><h4>From Approval Master › Hierarchy › Driver &amp; Operator</h4>
    <p className="help-text">{stage==='part1'?'Each site\'s Driver Trainer step.':'Stage by stage: trial result → Project Manager; PM approved → Office HR; Office HR approved → HR Manager — either one (Regional HR); Regional HR approved → Final approval (Directors); Directors approved → everyone in the chain + Site HR.'} These people receive the message for their own site only. The manual list below is for extra people.</p>
-   {auto.length?<table className="tf-recipient-table"><thead><tr><SortableHeader label="Site" sortKey="site" sort={autoSort.sort} onSort={autoSort.onSort}/><SortableHeader label="Role" sortKey="role" sort={autoSort.sort} onSort={autoSort.onSort}/><SortableHeader label="Pulse username" sortKey="actor" sort={autoSort.sort} onSort={autoSort.onSort}/><SortableHeader label="Status" sortKey="status" sort={autoSort.sort} onSort={autoSort.onSort}/><th></th></tr></thead><tbody>{autoSort.sorted.map(r=><tr key={r.site+'|'+r.actor+auto.indexOf(r)}><td>{r.site}</td><td>{r.role}</td><td>{r.actor}</td><td>{r.connected?<span className="salary-status approved">Connected</span>:<span className="salary-status pending">Not connected</span>}{r.issue&&<small style={{display:'block',color:'#9a5a00',marginTop:4}}>{r.issue}</small>}{links['h:'+r.actor]&&<div className="tf-link"><input readOnly value={links['h:'+r.actor]} onFocus={e=>e.currentTarget.select()}/><a href={`https://t.me/share/url?url=${encodeURIComponent(links['h:'+r.actor])}&text=${encodeURIComponent('Open this link and tap Start to receive vehicle trial messages from Caliber HR')}`} target="_blank" rel="noreferrer">Share on Telegram</a></div>}</td><td className="salary-site-actions"><button type="button" className="shift-remove" onClick={()=>void connect('h:'+r.actor,{name:r.actor||'',phone:'',actor:r.actor})}>{links['h:'+r.actor]?'New link':'Connect link'}</button></td></tr>)}</tbody></table>:<p className="help-text">No usernames assigned yet in Approval Master › Hierarchy for these steps.</p>}
+   {auto.length?<><input type="search" className="am-search" aria-label="Find a recipient" placeholder="Find site, role or username…" value={find} onChange={e=>setFind(e.target.value)}/><div className="am-table-wrap"><table className="tf-recipient-table"><thead><tr><SortableHeader label="Site" sortKey="site" sort={autoSort.sort} onSort={autoSort.onSort}/><SortableHeader label="Role" sortKey="role" sort={autoSort.sort} onSort={autoSort.onSort}/><SortableHeader label="Pulse username" sortKey="actor" sort={autoSort.sort} onSort={autoSort.onSort}/><SortableHeader label="Status" sortKey="status" sort={autoSort.sort} onSort={autoSort.onSort}/><th></th></tr></thead><tbody>{autoSort.sorted.filter(r=>[r.site,r.role,r.actor||''].some(v=>String(v).toLowerCase().includes(find.trim().toLowerCase()))).map(r=><tr key={r.site+'|'+r.actor+auto.indexOf(r)}><td>{r.site}</td><td>{r.role}</td><td>{r.actor}</td><td>{r.connected?<span className="salary-status approved">Connected</span>:<span className="salary-status pending">Not connected</span>}{r.issue&&<small style={{display:'block',color:'#9a5a00',marginTop:4}}>{r.issue}</small>}{links['h:'+r.actor]&&<div className="tf-link"><input readOnly value={links['h:'+r.actor]} onFocus={e=>e.currentTarget.select()}/><a href={`https://t.me/share/url?url=${encodeURIComponent(links['h:'+r.actor])}&text=${encodeURIComponent('Open this link and tap Start to receive vehicle trial messages from Caliber HR')}`} target="_blank" rel="noreferrer">Share on Telegram</a></div>}</td><td className="salary-site-actions"><button type="button" className="shift-remove" onClick={()=>void connect('h:'+r.actor,{name:r.actor||'',phone:'',actor:r.actor})}>{links['h:'+r.actor]?'New link':'Connect link'}</button></td></tr>)}</tbody></table></div></>:<p className="help-text">No usernames assigned yet in Approval Master › Hierarchy for these steps.</p>}
   </div>
-  <h4>Extra people (manual)</h4>
+  <details className="am-more"><summary>Extra people (manual){list.length?` · ${list.length}`:''}</summary>
+  <p className="help-text"><b>Sites / groups:</b> comma-separated site names and groups (region such as NCL / WCL, company, or employee group). A message for a site goes only to people whose list names that site or its group; leave blank for every site.</p>
   <datalist id="tf-scope-options">{scopeOptions.map(o=><option key={o} value={o}/>)}</datalist>
   <table className="tf-recipient-table"><thead><tr><th>Name</th><th>Pulse username (if they already use the leave bot)</th><th>Mobile (Telegram number)</th><th>Sites / groups (blank = all)</th><th>Status</th><th></th></tr></thead><tbody>
    {list.map((r,i)=><tr key={i}><td><input value={r.name} onChange={e=>setList(list.map((x,j)=>j===i?{...x,name:e.target.value}:x))} placeholder="Name"/></td><td><input value={r.actor||''} onChange={e=>setList(list.map((x,j)=>j===i?{...x,actor:e.target.value.toLowerCase()}:x))} placeholder="e.g. apurvakopulwar"/></td><td><input value={r.phone} inputMode="numeric" maxLength={10} onChange={e=>setList(list.map((x,j)=>j===i?{...x,phone:e.target.value.replace(/\D/g,'').slice(0,10)}:x))}/></td><td><input value={r.scope||''} list="tf-scope-options" onChange={e=>setList(list.map((x,j)=>j===i?{...x,scope:e.target.value}:x))} placeholder="e.g. Jayant OB East, NCL"/></td>
@@ -233,5 +238,5 @@ export function TrialRecipients({stage='result'}:{stage?:'part1'|'result'}){
     <td className="salary-site-actions">{(r.actor||r.phone.length===10)&&<button type="button" className="shift-remove" onClick={()=>void connect(keyOf(r),r)}>{links[keyOf(r)]?'New link':'Connect link'}</button>}<button type="button" className="shift-remove" aria-label="Remove recipient" onClick={()=>void save(list.filter((_,j)=>j!==i))}><X/></button></td></tr>)}
    {!list.length&&<tr><td colSpan={6} className="shift-empty">No recipients yet</td></tr>}
   </tbody></table>
-  {diag&&<pre className="tf-diag">{diag}</pre>}<div className="salary-site-foot"><button type="button" className="shift-remove salary-btn" onClick={()=>setList([...list,{phone:'',name:''}])}>+ Add person</button><button type="button" className="shift-remove salary-btn" onClick={()=>void checkBot()}>Check bot</button><button type="button" className="shift-add salary-save" onClick={()=>void save(list)}>Save recipients</button>{bot?<small>Bot: @{bot}</small>:<small>Trial bot not configured on server</small>}</div>
+  {diag&&<pre className="tf-diag">{diag}</pre>}<div className="salary-site-foot"><button type="button" className="shift-remove salary-btn" onClick={()=>setList([...list,{phone:'',name:''}])}>+ Add person</button><button type="button" className="shift-remove salary-btn" onClick={()=>void checkBot()}>Check bot</button><button type="button" className="shift-add salary-save" onClick={()=>void save(list)}>Save recipients</button>{bot?<small>Bot: @{bot}</small>:<small>Trial bot not configured on server</small>}</div></details>
  </div>;}

@@ -11,6 +11,7 @@ export type EmployerCost={pf:number;esic:number;gratuity:number;ctc:number};
 export type YearToDate={from:string;to:string;months:number;gross:number;net:number;pf:number;esic:number;pt:number;tds:number};
 export type PayslipData={paidDays:number;days:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number;month:string;
   employee:{name:string;code:string;site?:string;designation?:string;department?:string};rates?:Amounts;hours?:number;attendance?:Attendance|null;issuedAt?:string;
+  sheet?:{calcNo:string;scheme:string;stage:string;approved:boolean};
   statutory?:Statutory;employer?:EmployerCost;ytd?:YearToDate;ref?:string;verifyCode?:string;signature?:string;paidTraining?:PaidTraining|null;salaryHeads?:SalaryHeads|null;lpc?:Lpc};
 /** LPC (owner, 6 Dec 2026): Basic is the EARNED BASIC (LPC days × wage rate), the rest Performance incentive. */
 export type Lpc={rate:number;skill:string;rateFrom?:string;earned:number;unitDays:number|null;lpcDays:number;basic:number;incentive:number;epf:number;pfFixed:boolean};
@@ -32,8 +33,8 @@ function SlipQr({slip}:{slip:PayslipData}){
     <rect width={view} height={view} fill="#fff"/><path d={qrPath(modules)} fill="#3b1f6b"/></svg>;
 }
 
-const EARN:[string,string][]=[['basic','Basic'],['performanceIncentive','Performance incentive'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training'],['incrementArrear','Increment arrear']];
-const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['loanRecovery','Loan / advance recovery'],['mess','Food (mess)']];
+const EARN:[string,string][]=[['basic','Basic'],['performanceIncentive','Performance incentive'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training'],['incrementArrear','Increment arrear'],['otherAllowance','B-Other allowance'],['otherIncome','Other income'],['arrear','Arrear'],['exGratia','Ex-gratia']];
+const DEDUCT:[string,string][]=[['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['salaryAdvance','Salary advance'],['loanRecovery','Loan / advance recovery'],['mess','Food (mess)']];
 /** Final Report codes: the tone of each day box and the legend. */
 const TONE:Record<string,string>={P:'p','P*':'p',HD:'hd',PL:'leave',L:'a',CO:'leave',C:'p',HC:'hd',OD:'leave',VTC:'off',PH:'off',WO:'off',A:'a',MP:'a'};
 const LEGEND:[string,string,string][]=[['present','p','P present'],['half','hd','HD half day'],['leave','leave','PL / CO paid leave'],['unpaidLeave','a','L leave not paid'],['vtc','off','VTC training (not paid)'],['ph','off','PH holiday'],['wo','off','WO weekly off'],['absent','a','A absent'],['check','check','DO / HM to check'],['notLocked','none','Not locked']];
@@ -122,7 +123,9 @@ export default function Payslip({slip}:{slip:PayslipData}){
         {ytd.months>0&&<p className="slip-note">{ytd.months} finalized month{ytd.months>1?'s':''} of the financial year.</p>}</div>}
     </section>}
     <footer className="slip-sec slip-foot">
-      <div>Computer-generated payslip; no signature required.<br/>Ref {ref}{slip.issuedAt?' · Issued '+new Date(slip.issuedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''}
+      <div>{slip.sheet&&!slip.sheet.approved&&<><strong className="slip-bad">Provisional: the salary sheet is not approved by the Directors yet, so these figures can change.</strong><br/></>}
+        {slip.sheet&&<>From salary sheet {slip.sheet.calcNo} of Salary Processing ({slip.sheet.stage}).<br/></>}
+        Computer-generated payslip; no signature required.<br/>Ref {ref}{slip.issuedAt?' · Issued '+new Date(slip.issuedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):''}
         {slip.verifyCode&&<><br/>Verification code <b>{showCode(slip.verifyCode)}</b>. Scan the QR; Caliber HR confirms it under Payroll › Verify a payslip.</>}
         {slip.signature&&<><br/><span className="slip-signed">Digitally signed by Caliber HR (HR Pulse) · signature {slip.signature.slice(0,16).toUpperCase()}</span></>}</div>
       {slip.verifyCode&&slip.ref&&<div className="slip-qr-box"><SlipQr slip={slip}/><small>Scan to verify</small></div>}
