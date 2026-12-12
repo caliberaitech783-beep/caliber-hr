@@ -1,3 +1,14 @@
+# Leave Request page: counts, one line per request, bulk submit and delete
+
+Owner, 12 December 2026, after a preview of the page: "Yes, build it".
+
+- Leave Request only (`src/LeaveRequestList.tsx`): a line per request instead of cards; the approval step bar opens from the status. OD and Gate Pass keep their cards.
+- Counts on top (Draft, one per approval step, Approved, Rejected, Cancelled) follow the site, search, type and dates, not the status filter (`server/leave-counts.mjs`; a failure hides the counts, never the list).
+- Ticked lines: Submit selected sends them one by one and names the ones refused; Delete selected deletes only ticked drafts, after typing DELETE.
+- Cancel approved leave, Delete all drafts and Delete all leave records are under **More**. **This month** fills From and To.
+- Tests: `server/leave-counts.test.mjs`, `src/LeaveRequestList.test.tsx`.
+
+
 # Trial PASS gives the Employee ID
 
 Owner, 11 December 2026: "whenever trial form gets submitted and its accepted by the driver trainer that time its employee id should fetch in HR employee master". Asked, he chose option B: listed in Employee Master as **Trial – under approval**, not an employee yet.

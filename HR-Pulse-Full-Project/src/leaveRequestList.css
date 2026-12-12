@@ -1,0 +1,23 @@
+.leave-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:0 0 14px}
+.leave-counts div{background:#f7f3fa;border-radius:10px;padding:8px 12px}
+.leave-counts dt{font-size:12px;color:#687385}
+.leave-counts dd{margin:0;font-size:21px;font-weight:700;color:#30223e}
+.leave-more{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;flex-basis:100%}
+.leave-more[hidden]{display:none}
+.leave-management .filter-bar .leave-month{min-height:40px}
+.leave-month[aria-pressed="true"]{background:#f0e8fa;color:#522e90;border-color:#b9a5dc}
+.leave-bulk{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#f0e8fa;color:#522e90;border-radius:8px;padding:8px 12px;margin:0 0 10px;font-size:13px}
+.leave-bulk>span:last-child{display:flex;gap:6px;flex-wrap:wrap}
+.leave-table-wrap{overflow-x:auto;border:1px solid #e4ddea;border-radius:10px}
+.leave-table{width:100%;border-collapse:collapse;font-size:13px}
+.leave-table th,.leave-table td{text-align:left;padding:8px 10px;border-top:1px solid #eee8f2;vertical-align:middle}
+.leave-table thead th{border-top:0;background:#f7f3fa;font-size:12px}
+.leave-table small{display:block;color:#687385;font-size:12px;margin-top:2px}
+.leave-table .leave-tick{width:28px}
+.leave-table .request-progress-summary{margin:0}
+.leave-table button.leave-status{border:0;background:none;padding:0;min-height:0;cursor:pointer}
+.leave-actions{display:flex;justify-content:flex-end;gap:5px;white-space:nowrap}
+.leave-actions button{margin:0!important}
+.leave-actions button svg{width:15px;height:15px}
+.leave-steps .rp-steps{max-width:640px}
+.data-card .leave-more button.danger{color:#b5294a;border-color:#efbdc8}

@@ -55,6 +55,7 @@ import {importWithDrafts,resolveImportReferences,scheduleImportDraftRepair} from
 import {createDeletion} from './deletion.mjs';
 import {balance,checkLeave,employeeLeaveKinds,leaveApprovalSteps} from './leave.mjs';
 import {attachProgress,stepLabel} from './request-progress.mjs';
+import {leaveCounts} from './leave-counts.mjs';
 import {gatePassWorkflow} from './gate-pass.mjs';
 import {nextRequestCode} from './request-number.mjs';
 import { randomUUID,randomInt,createHash } from 'node:crypto';
@@ -395,7 +396,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       await attachProgress(pool,kind,result.rows);
       if(kind==='leaveAllocations')for(const row of result.rows)if(row.data.__importDraft!=='true')row.data={...row.data,...await balance(pool,row.data.employeeId,row.data.leaveTypeId,row.data.periodId)};
       const siteOptions=kind==='holidays'?(await pool.query("SELECT DISTINCT r.data->>'siteId' AS value FROM hr_records r WHERE r.kind='holidays' AND COALESCE(r.data->>'siteId','')<>'' AND "+scopeSql('r','$1','$2')+" ORDER BY value",[await siteIds(pool,profile),profile.actor])).rows.map(r=>r.value):undefined;
-      return {rows:result.rows,total:Number(count.rows[0].count),page,pageSize:50,siteOptions};
+      /* The counts are an extra: a failure there never hides the list. */
+      const counts=kind==='leaveRequests'?await leaveCounts(pool,filter,values).catch(error=>{console.error('Leave counts failed',error.message);return undefined;}):undefined;
+      return {rows:result.rows,total:Number(count.rows[0].count),page,pageSize:50,siteOptions,counts};
     },
     /* Read-only: the employee details a leave / OD form fills in, and the approval route it would take. Nothing is saved. */
     async requestPreview(profile,params) {
