@@ -21,6 +21,13 @@ CREATE OR REPLACE FUNCTION hr_employee_number(value text) RETURNS text LANGUAGE 
   ELSE '' END
 $fn$;
 
+-- A trial form number as Pulse-II counts it (trialKey in mis-employee-sync.mjs): TF/2026-27/014 is 926000014.
+CREATE OR REPLACE FUNCTION hr_trial_key(value text) RETURNS text LANGUAGE sql IMMUTABLE AS $fn$
+ SELECT CASE WHEN upper(btrim(coalesce(value,''))) ~ '^TF/[0-9]{4}-[0-9]{2}/[0-9]{1,6}$'
+  THEN '9' || substr(split_part(btrim(value),'/',2),3,2) || lpad((split_part(btrim(value),'/',3)::int)::text,6,'0')
+  ELSE '' END
+$fn$;
+
 -- WCL manual-biometric matching uses the numeric part of Employee ID. Keep that lookup indexed for every site/user.
 CREATE INDEX IF NOT EXISTS hr_employee_master_register_employee_number
  ON hr_employee_master_register(hr_employee_number(data->>'employeeId'))
@@ -48,9 +55,14 @@ DECLARE old_n text := ''; new_n text := ''; served text[] := ARRAY['ACTIVE','APP
 BEGIN
  IF TG_OP <> 'INSERT' AND OLD.kind = 'employees' AND OLD.status = ANY(served) THEN old_n := hr_employee_number(OLD.code); END IF;
  IF TG_OP <> 'DELETE' AND NEW.kind = 'employees' AND NEW.status = ANY(served) THEN new_n := hr_employee_number(NEW.code); END IF;
- -- A trial form holding an Employee ID (owner, 12 Dec 2026): Pulse-II is told of the PASS, the approval and a rejection.
- IF TG_OP <> 'INSERT' AND OLD.kind = 'trialForms' THEN old_n := hr_employee_number(OLD.data->>'employeeCode'); END IF;
- IF TG_OP <> 'DELETE' AND NEW.kind = 'trialForms' THEN new_n := hr_employee_number(NEW.data->>'employeeCode'); END IF;
+ -- A passed trial form (owner, 12 Dec 2026): Pulse-II is told of the PASS, the approval and a rejection, under the
+ -- form number (or the Employee ID an older form holds). Joining names both: the form number gives way to the ID.
+ IF TG_OP <> 'INSERT' AND OLD.kind = 'trialForms' AND OLD.data->'fields'->>'Result' = 'PASS' THEN
+  old_n := COALESCE(NULLIF(hr_employee_number(OLD.data->>'employeeCode'),''),hr_trial_key(OLD.code)); END IF;
+ IF TG_OP <> 'DELETE' AND NEW.kind = 'trialForms' AND NEW.data->'fields'->>'Result' = 'PASS' THEN
+  new_n := COALESCE(NULLIF(hr_employee_number(NEW.data->>'employeeCode'),''),hr_trial_key(NEW.code)); END IF;
+ IF TG_OP = 'INSERT' AND NEW.kind = 'trialJoinings' THEN
+  old_n := hr_trial_key(NEW.name); new_n := hr_employee_number(NEW.data->>'employeeCode'); END IF;
  IF old_n = '' AND new_n = '' THEN RETURN NULL; END IF;
  IF TG_OP = 'UPDATE' AND old_n = new_n AND OLD.name IS NOT DISTINCT FROM NEW.name AND OLD.status IS NOT DISTINCT FROM NEW.status
     AND OLD.data IS NOT DISTINCT FROM NEW.data THEN RETURN NULL; END IF;

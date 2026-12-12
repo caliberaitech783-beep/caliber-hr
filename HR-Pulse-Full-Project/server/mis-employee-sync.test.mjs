@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {createMisEmployeeSync,mergeEmployees,employeeNumber,employeeChanges,CHANGE_BATCH,RECENT_LIMIT,CHANGES_SQL,RECENT_SQL,REGISTER_FOR_SQL,JOINED_FOR_SQL} from './mis-employee-sync.mjs';
+import {createMisEmployeeSync,mergeEmployees,employeeNumber,employeeChanges,CHANGE_BATCH,RECENT_LIMIT,CHANGES_SQL,RECENT_SQL,REGISTER_FOR_SQL,JOINED_FOR_SQL,trialKey} from './mis-employee-sync.mjs';
 import {createApi} from './app.mjs';
 // The way back (a site move made in Pulse-II) is checked with the copy: this file is on the list the deploy runs.
 import './mis-site-move.test.mjs';
@@ -131,13 +131,19 @@ test('the change list is written by the database and HR Pulse starts even if it 
 
 test('a trial candidate is sent only to a Pulse-II that asks, and never beside an employee line',async()=>{
  const trial=(employeeId,stage)=>({employeeId,name:'Trial Man',siteCode:'WCL-SASTI',site:'Sasti OC',post:'Driver',stage,contact:''});
- const pool={query:async sql=>({rows:sql.includes("kind='trialForms'")?[trial('CMLL22501','RESULT'),trial('CMLL22502','CLEARED'),trial('CMLL100','RESULT')]
+ const pool={query:async sql=>({rows:sql.includes('AS stage')?[trial('TF/2026-27/014','RESULT'),trial('CMLL22502','CLEARED'),trial('CMLL100','RESULT')]
   :sql.includes('hr_employee_master_register')?[{employeeId:'CMPL100',name:'Old Hand'}]:[]})};
- const off=createMisEmployeeSync(pool,{syncKey:KEY});
- assert.deepEqual((await off.misEmployeeSync(KEY,'employees',{trials:'1'})).employees.map(row=>row.employeeId),['CMPL100'],'switched off: no trial line even when asked');
- const sync=createMisEmployeeSync(pool,{syncKey:KEY,trialFeed:true});
+ const sync=createMisEmployeeSync(pool,{syncKey:KEY});
  assert.equal((await sync.misEmployeeSync(KEY,'employees')).employees.length,1);
- const {employees}=await sync.misEmployeeSync(KEY,'employees',{trials:'1'});
+ assert.equal((await sync.misEmployeeSync(KEY,'employees',{trials:'1'})).employees.length,1,'a Pulse-II that cannot read a form number gets none');
+ const {employees}=await sync.misEmployeeSync(KEY,'employees',{trials:'tf'});
  assert.deepEqual(employees.map(row=>[row.employeeId,row.status,row.site,row.designation,row.source]),[
-  ['CMPL100','','','','HR register'],['CMLL22501','TRIAL','Sasti OB','Driver','HR trial'],['CMLL22502','','Sasti OB','Driver','HR trial']]);
+  ['CMPL100','','','','HR register'],['TF/2026-27/014','TRIAL','Sasti OB','Driver','HR trial'],['CMLL22502','','Sasti OB','Driver','HR trial']]);
+});
+
+test('a trial form number is counted as its own nine-digit number, and a joiner names the form',async()=>{
+ assert.equal(trialKey('TF/2026-27/014'),'926000014');assert.equal(trialKey('tf/2026-27/0014'),'926000014');assert.equal(trialKey('CMLL14'),'');
+ const pool={query:async sql=>({rows:sql.includes('AS "trialId"')&&!sql.includes('AS stage')&&sql.includes("kind='employees'")?[{employeeId:'CMLL22600',name:'Trial Man',trialId:'TF/2026-27/014'}]:[]})};
+ const {employees}=await createMisEmployeeSync(pool,{syncKey:KEY}).misEmployeeSync(KEY,'employees',{trials:'tf'});
+ assert.deepEqual(employees.map(row=>[row.employeeId,row.trialId]),[['CMLL22600','TF/2026-27/014']]);
 });

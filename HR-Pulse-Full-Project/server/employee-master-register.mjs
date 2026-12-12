@@ -337,25 +337,27 @@ const joinedFrom = `FROM hr_records e
 // lines: payroll, loans, leave, mess and the copy to Pulse-II never see them.
 const trialField = key => `t.data->'fields'->>'${key}'`;
 const trialPost = `COALESCE(NULLIF(${trialField('If PASS – recommended for')},''),${trialField('Post applied for')},t.data->>'department','')`;
+// The trial form number stands for the Employee ID until the person joins (an older form may hold a number).
+const trialId = `COALESCE(NULLIF(t.data->>'employeeCode',''),t.code)`;
 const trialData = `jsonb_build_object(
-  'employeeId',t.data->>'employeeCode','name',t.name,'department',${trialPost},'designation','','category',${trialPost},
+  'employeeId',${trialId},'name',t.name,'department',${trialPost},'designation','','category',${trialPost},
   'reportingTo','','contact',COALESCE(${trialField('Mobile no.')},''),'email','',
   'status',CASE WHEN t.data->>'stage'='CLEARED' THEN 'Trial – cleared, joining pending' ELSE 'Trial – under approval' END,
   'accommodation','','messPlan','')`;
 const trialLines = `
   UNION ALL
   SELECT * FROM (
-    SELECT DISTINCT ON (${numberSql("t.data->>'employeeCode'")}) t.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
+    SELECT DISTINCT ON (${trialId}) t.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
       COALESCE(s.code,'') AS site_code,t.name,${trialData} AS data,'trial'::text AS source
     FROM hr_records t
     LEFT JOIN hr_records s ON s.kind='sites' AND s.code=t.data->>'siteCode'
-    WHERE t.kind='trialForms' AND t.status='ACTIVE' AND t.data->'fields'->>'Result'='PASS' AND ${numberSql("t.data->>'employeeCode'")}<>''
+    WHERE t.kind='trialForms' AND t.status='ACTIVE' AND t.data->'fields'->>'Result'='PASS'
       AND NOT EXISTS (SELECT 1 FROM hr_records j WHERE j.kind='trialJoinings' AND j.name=t.code)
       -- Each list of numbers is built once, not once per candidate: the page has only 5 seconds.
-      AND ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT employee_number FROM live)
-      AND ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT ${numberSql("r.data->>'employeeId'")}
-        FROM hr_employee_master_register r WHERE hr_employee_register_visible(r.site_code,r.name,r.data))
-    ORDER BY ${numberSql("t.data->>'employeeCode'")},t.updated_at DESC
+      AND (${numberSql("t.data->>'employeeCode'")}='' OR ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT employee_number FROM live))
+      AND (${numberSql("t.data->>'employeeCode'")}='' OR ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT ${numberSql("r.data->>'employeeId'")}
+        FROM hr_employee_master_register r WHERE hr_employee_register_visible(r.site_code,r.name,r.data)))
+    ORDER BY ${trialId},t.updated_at DESC
   ) trial`;
 export const registerLines = (withJoined,compact=false,withTrials=false) => `WITH live AS MATERIALIZED (
   SELECT DISTINCT ON (s.id,${numberSql('e.code')}) e.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,

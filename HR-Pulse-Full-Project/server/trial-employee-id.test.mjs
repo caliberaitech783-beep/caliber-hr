@@ -1,44 +1,28 @@
-// Owner, 11 Dec 2026: a Driver Trainer's PASS gives the candidate their Employee ID and lists them in Employee Master
-// as "Trial – under approval"; Pulse-II, payroll and the other lookups do not see them.
+// Owner, 12 Dec 2026: a Driver Trainer's PASS gives no permanent Employee ID. The candidate is listed in Employee Master
+// under the trial form number; payroll and the other lookups do not see them. A form given a number earlier keeps it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {giveTrialEmployeeId,checkTrialEmployeeId} from './trial-employee-id.mjs';
+import {keepTrialEmployeeId,checkTrialEmployeeId} from './trial-employee-id.mjs';
 import {registerLines} from './employee-master-register.mjs';
 
-// The numbers in hr_records, and nothing else.
-function store(){
- const codes=[];
- return {codes,async query(sql,params=[]){
-  if(sql.includes("kind='companies'"))return {rows:[{code:'CMLL',name:'Caliber'}]};
-  if(sql.includes('pg_advisory_xact_lock'))return {rows:[]};
-  if(sql.startsWith("SELECT code FROM hr_records WHERE kind='employeeCodes'"))return {rows:codes.filter(c=>c.data.aadhaar===params[0])};
-  if(sql.startsWith('UPDATE hr_records SET data=data||')){codes.find(c=>c.code===params[0]).data.trialFormNo=params[1];return {rows:[]};}
-  if(sql.startsWith("DELETE FROM hr_records r WHERE r.kind='employeeCodes'")){assert.match(sql,/trialFormNo/,'a trial number is never released by age');return {rows:[]};}
-  if(sql.startsWith("SELECT data->>'employeeId' AS id"))return {rows:codes.map(c=>({id:c.code,source:'employeeCodes'}))};
-  if(sql.startsWith('INSERT INTO hr_records')){codes.push({code:params[0],data:params[2]});return {rows:[]};}
-  if(sql.startsWith('SELECT')&&sql.includes("kind='employees'"))return {rows:[]};
-  assert.fail('Unexpected query: '+sql);
- }};
-}
+const saved=code=>({query:async sql=>{assert.match(sql,/^SELECT data->>'employeeCode'/,'nothing is reserved');return {rows:code?[{code}]:[]};}});
 const record=(result,aadhaar='2345 6789 0123',formNo='TF/2026-27/0001')=>({formNo,site:'Sasti OB',company:'CMLL',
  fields:{Result:result,'Name of candidate':'Ramesh Kumar','Aadhaar no.':aadhaar}});
 
-test('a PASS gives one number to one Aadhaar and keeps it for the trial',async()=>{
- const db=store(),first=record('PASS');
- assert.equal(await giveTrialEmployeeId(db,first,'trainer'),'CMLL22501');
- assert.equal(first.employeeCode,'CMLL22501');
- assert.equal(first.siteCode,'WCL-SASTI');
- assert.equal(db.codes[0].data.trialFormNo,'TF/2026-27/0001');
- assert.equal(await giveTrialEmployeeId(db,record('PASS'),'trainer'),'CMLL22501');
- assert.equal(await giveTrialEmployeeId(db,record('PASS','345678901234','TF/2026-27/0002'),'trainer'),'CMLL22502');
+test('a PASS gives no Employee ID, whatever the browser sends',async()=>{
+ const passed={...record('PASS'),employeeCode:'CMLL99999'};
+ assert.equal(await keepTrialEmployeeId(saved(),passed),'');
+ assert.equal(passed.employeeCode,undefined);
+ assert.equal(passed.siteCode,'WCL-SASTI');
 });
 
-test('a FAIL, or a form with no Aadhaar, gets no number',async()=>{
- const db={query:()=>assert.fail('nothing is read or reserved')};
+test('a form given a number before the rule keeps it, and a FAIL has none',async()=>{
+ const old=record('PASS');
+ assert.equal(await keepTrialEmployeeId(saved('CMLL22501'),old),'CMLL22501');
+ assert.equal(old.employeeCode,'CMLL22501');
  const failed={...record('FAIL'),employeeCode:'CMLL22501',siteCode:'WCL-SASTI'};
- assert.equal(await giveTrialEmployeeId(db,failed,'trainer'),'');
+ assert.equal(await keepTrialEmployeeId(saved('CMLL22501'),failed),'');
  assert.equal(failed.employeeCode,undefined);
- assert.equal(await giveTrialEmployeeId(db,record('PASS',''),'trainer'),'');
 });
 
 test('the joining form keeps the number the trial was given',async()=>{

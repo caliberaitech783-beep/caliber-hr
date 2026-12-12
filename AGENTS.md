@@ -1,3 +1,13 @@
+# A trial person is known by the TF form number until joining (12 December 2026)
+
+Owner, 12 December 2026: after the Driver Trainer passes, no new Employee ID until the Directors approve and Site HR fills the joining form. Until then MIS shows the TF form number and takes trips on it; at joining the TF number merges into the new ID, keeping the trips. **This replaces "Trial PASS gives the Employee ID" (11 December) and the "goes to Pulse-II as TRIAL" note below** where they differ.
+
+- PASS reserves nothing (`keepTrialEmployeeId`). A form that already got a number keeps it and works as before.
+- Employee Master lists the trial line under the form number. The feed to Pulse-II sends it only to `trials=tf`; an older Pulse-II gets no trial line.
+- Pulse-II counts a form number as 9 + year + serial (TF/2026-27/014 = 926000014): `trialKey` and `hr_trial_key`; keep them alike with Pulse-II's `shared/trial-id.mjs`.
+- The joined employee's line carries `trialId`, so Pulse-II renames its record instead of adding a second one.
+- Site HR gets a popup (`src/TrialJoiningPopup.tsx`, `telegram/trial-joining-pending`) for candidates the Directors cleared and not yet joined.
+
 # Payslips from Salary Processing, for every employee on the sheet (12 December 2026)
 
 Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: add imported Employee Master employees ("Yes, add them"). Asked, he chose the **Salary Processing sheet** as the figures, available **as soon as the sheet is saved**.
