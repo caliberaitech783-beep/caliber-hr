@@ -8,6 +8,7 @@
 // tab then shows only that scheme's people, and HPC and Non-HPC are each saved, reviewed, approved and paid on their own.
 // Scheme not set lists the people with no scheme, to give them one. PF and TDS stay one report for the location.
 // Rule: shared/salary-calc.mjs; routes: server/routes/salary.mjs.
+import {idLabel} from '../shared/trial-id.mjs';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {pulseFetch,readXlsxFile} from '../../bridge';
 import {SCHEMES,SCHEME_LABEL,fixedScheme,RUN_SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,ORIGIN_LABEL,salaryHeads,readMasterSheet,readBankSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
@@ -391,7 +392,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
    const sheet=readMasterSheet((await readXlsxFile(chosen)).map(row=>row.map(cell=>cell===null||cell===undefined?'':cell)));
    if(!sheet.count){setError('The Excel has no employee line.');return;}
    const here=new Map(everyone.map(p=>[String(p.number),p]));
-   const preview=[...sheet.goodLines.map(line=>{const person=here.get(String(line.number)),record={...line,employeeId:'CMPL'+line.number,name:person?.name||''};
+   const preview=[...sheet.goodLines.map(line=>{const person=here.get(String(line.number)),record={...line,employeeId:idLabel('CMPL',line.number),name:person?.name||''};
      return person?{row:line.line,record,status:person.master?'existing':'new',reason:''}:{row:line.line,record,status:'problem',reason:`Not a person of ${site.site} in Employee Master`};}),
     ...sheet.problems.map(p=>({row:p.line,record:{employeeId:p.employeeId},status:'problem',reason:p.problem}))].sort((a,b)=>a.row-b.row);
    setImporting({name:chosen.name,preview});setImportSelected(defaultImportSelection(preview,{tickExisting:true}));
@@ -519,7 +520,7 @@ function Adjustments({ask,site,month,scheme,people:everyone,ReportSection,onChan
   return()=>{live=false};},[]);
  const people=ofScheme(everyone||[],scheme),mine=new Set(people.map(p=>String(p.number)));
  const entries=all&&everyone?(scheme==='ALL'?all:all.filter(e=>mine.has(String(e.number)))):null;
- const columns=[{key:'number',label:'Emp. ID',value:r=>'CMPL'+r.number},{key:'name',label:'Name',value:r=>r.name},money('otherIncome','Other income'),money('otherDeduction','Other deduction'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),
+ const columns=[{key:'number',label:'Emp. ID',value:r=>idLabel('CMPL',r.number)},{key:'name',label:'Name',value:r=>r.name},money('otherIncome','Other income'),money('otherDeduction','Other deduction'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),
   {key:'remark',label:'Remark',value:r=>r.remark},{key:'by',label:'Entered by',value:r=>r.by},{key:'at',label:'Entered on',value:r=>stamp(r.at)}];
  const set=key=>event=>setForm({...form,[key]:event.target.value});
  // A person with a loan in HR Pulse › Loan and Advances: the two boxes show HR Pulse's amounts and are not typed here (owner, 1 Dec 2026).

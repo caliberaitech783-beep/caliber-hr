@@ -25,6 +25,7 @@ import Sidebar from './Sidebar';
 import {Records,Approvals,Overview,Audit,AccessAdministration} from './Modules';
 import EmployeeLocation from './EmployeeLocation';
 import AdditionApprovalPopup from './AdditionApprovalPopup';
+import TrialJoiningPopup from './TrialJoiningPopup';
 import EmployeeMasterRegister from './EmployeeMasterRegister';
 import BiometricExceptionMaster from './BiometricExceptionMaster';
 import PaidTrainingMaster from './PaidTrainingMaster';
@@ -247,7 +248,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
       <SettingsRegisters key={page} page={page} grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
     {page==='Audit Logs'&&<Audit grant={session.grant}/>}
     {page==='Administration'&&<AccessAdministration grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
-    </>}</>}</>}</div>{access.has('Approval Management')&&<AdditionApprovalPopup grant={session.grant} actor={profile.actor||''} onOpenApprovals={()=>{if(pmOnly)setApprovalMenu('Employee Verify');navigate('Approval Management');}}/>}{notice&&(page!=='Master Configuration'||masterMenu==='Holiday & Leave Master')&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main></div>;
+    </>}</>}</>}</div>{!pmOnly&&access.has('Employee Master')&&<TrialJoiningPopup grant={session.grant} onOpen={()=>{setEmployeeMenu('Trial Form');navigate('Employee Master');}}/>}{access.has('Approval Management')&&<AdditionApprovalPopup grant={session.grant} actor={profile.actor||''} onOpenApprovals={()=>{if(pmOnly)setApprovalMenu('Employee Verify');navigate('Approval Management');}}/>}{notice&&(page!=='Master Configuration'||masterMenu==='Holiday & Leave Master')&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main></div>;
 }
 
 function ModuleLanding({title}:{title:string}){return <section className="data-card"><h2>{title}</h2><div className="empty"><h3>Module setup pending</h3><p>This menu is ready. The management workflow is not yet configured.</p></div></section>;}

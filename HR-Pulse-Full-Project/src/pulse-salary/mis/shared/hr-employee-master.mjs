@@ -15,6 +15,7 @@
 //  - nothing is deleted.
 // A file with a line that cannot be placed (no usable ID, a number on two lines, a site that is not one
 // of ours, no name) is refused as a whole, with the lines listed.
+import {idLabel,trialKey} from './trial-id.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {REGION_DATA} from './region-scope.mjs';
 import {DUMMY_EMPLOYEE_IDS} from './dummy-employee-ids.mjs';
@@ -54,6 +55,8 @@ const DUMMY_NUMBERS=new Set(DUMMY_EMPLOYEE_IDS.map(row=>row.id.replace(/\D/g,'')
 
 // The number of an Employee ID or Caliber ID: CMPL123, CMLL123 and 123 are one person.
 export function employeeNumber(value){
+ const trial=trialKey(text(value));
+ if(trial)return trial;
  const match=text(value).toUpperCase().replace(/[\s/-]/g,'').match(/^(?:CMPL|CMLL)?(\d{1,9})$/);
  return match&&Number(match[1])>0?String(Number(match[1])):'';
 }
@@ -91,7 +94,7 @@ export function readHrMasterSheet(rows,{leaveOut=false}={}){
  for(const [number,lines] of byNumber){
   if(lines.length<2)continue;
   const where=[...new Set(lines.map(line=>line.site))].join(' and ');
-  for(const line of lines)problems.push({line:line.line,employeeId:line.employeeId,name:line.name,site:line.site,problem:`CMLL${number} is on ${lines.length} lines (${where}). Keep it on one line.`});
+  for(const line of lines)problems.push({line:line.line,employeeId:line.employeeId,name:line.name,site:line.site,problem:`${idLabel('CMLL',number)} is on ${lines.length} lines (${where}). Keep it on one line.`});
  }
  problems.sort((a,b)=>a.line-b.line);
  const bad=new Set(problems.map(problem=>problem.line)),leftAsIs=[...new Set(problems.map(problem=>employeeNumber(problem.employeeId)).filter(Boolean))];
@@ -101,7 +104,7 @@ export function readHrMasterSheet(rows,{leaveOut=false}={}){
 const same=(a,b)=>String(a??'')===String(b??'');
 const siteOf=record=>text(record.site||record.currentLocation||record.location);
 const working=record=>!/^(resigned|left)$/i.test(text(record.status));
-const person=(row,number)=>({id:String(row.id),employeeId:text(row.record_data.caliberId||row.record_data.employeeId)||'CMPL'+number,name:text(row.record_data.name||row.record_data.employee),site:siteOf(row.record_data),designation:text(row.record_data.currentDesignationName||row.record_data.designationName),status:text(row.record_data.status)});
+const person=(row,number)=>({id:String(row.id),employeeId:text(row.record_data.caliberId||row.record_data.employeeId)||idLabel('CMPL',number),name:text(row.record_data.name||row.record_data.employee),site:siteOf(row.record_data),designation:text(row.record_data.currentDesignationName||row.record_data.designationName),status:text(row.record_data.status)});
 
 // The fields of an Employee master line the plan reads. The server reads only these (HR_MASTER_EXISTING_FIELDS),
 // so a plan never pulls the whole master (about 44 MB) into memory.
@@ -116,7 +119,7 @@ export function markTrial(details,status,saved={}){
  else if(saved.hrTrial===true){details.hrTrial=false;details.currentDesignationName=designation;}
  return details;
 }
-export const HR_MASTER_EXISTING_FIELDS=['hrTrial','caliberId','employeeId','caliberCode','name','employee','site','currentLocation','location','currentDepartmentName','currentDesignationName','designationName','status','resignationAcceptenceDate','hrCategory','hrRegion','hrSite','hrStatus','hrListed','hrLeft','siteLockedAt'];
+export const HR_MASTER_EXISTING_FIELDS=['hrTrial','trialId','caliberId','employeeId','caliberCode','name','employee','site','currentLocation','location','currentDepartmentName','currentDesignationName','designationName','status','resignationAcceptenceDate','hrCategory','hrRegion','hrSite','hrStatus','hrListed','hrLeft','siteLockedAt'];
 
 // Works out every change without writing. `existing` is every Employee master line ({id, master_name, record_data}).
 // The result holds, for each person on HR's list, only the fields that change (`patch`), the new people
@@ -144,8 +147,8 @@ export function planHrMaster(existing,records,{applySites=true,now=new Date().to
   if(record.designation)hr.currentDesignationName=record.designation;
   markTrial(hr,record.status,prev?.record_data);
   if(!prev){
-   const id='CMPL'+record.number;
-   inserts.push({caliberId:id,employeeId:id,caliberCode:'CMLL'+record.number,currentDepartmentName:'',currentDesignationName:'',...hr,currentLocation:record.siteName,site:record.siteName,source:'HR master',hrImportedAt:now,hrImportFile:fileName,employeeMasterRevision:1});
+   const id=idLabel('CMPL',record.number);
+   inserts.push({caliberId:id,employeeId:id,caliberCode:idLabel('CMLL',record.number),currentDepartmentName:'',currentDesignationName:'',...hr,currentLocation:record.siteName,site:record.siteName,source:'HR master',hrImportedAt:now,hrImportFile:fileName,employeeMasterRevision:1});
    counts.added++;lists.added.push({employeeId:id,name:record.name,site:record.siteName,designation:record.designation,status:record.status});
    continue;
   }

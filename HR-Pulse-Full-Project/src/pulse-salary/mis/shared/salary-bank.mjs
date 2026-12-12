@@ -14,6 +14,7 @@
 // waits in the hold salary ledger.
 //
 // Pure rules; the tables and routes are server/routes/salary-bank.mjs, the screen src/salary-bank.jsx.
+import {idLabel} from './trial-id.mjs';
 import {monthLabel} from './final-roster.mjs';
 import {SERIAL_COLUMN_KEY,SERIAL_COLUMN_LABEL} from './serial-column.mjs';
 import {ALL_SITES,normalScope,scopeOptions} from './attendance-approval.mjs';
@@ -41,7 +42,7 @@ export const maskIfsc=value=>{const code=text(value,20).toUpperCase();return cod
 // What the bank pays one person: To pay = net payment + ex-gratia (his ruling), in whole rupees.
 export const payAmount=line=>Math.round(Number(line?.toPay)||0);
 // One line of a bank file. bank: where the account comes from (the saved sheet's line, or the salary master at a release).
-export const paymentOf=(line,bank=line)=>({number:String(line.number),employeeId:line.employeeId||'CMPL'+line.number,name:text(line.name,120),amount:payAmount(line),
+export const paymentOf=(line,bank=line)=>({number:String(line.number),employeeId:line.employeeId||idLabel('CMPL',line.number),name:text(line.name,120),amount:payAmount(line),
  accountNo:text(bank?.accountNo,40),ifsc:text(bank?.ifsc,20).toUpperCase(),bankName:text(bank?.bankName,80)});
 const sum=rows=>rows.reduce((total,row)=>total+(Number(row.amount)||0),0);
 
@@ -84,7 +85,7 @@ export function ledgerSheet(lines,holds,released=[]){
  const lineOf=new Map((lines||[]).map(line=>[String(line.number),line]));
  const rows=(holds||[]).map(hold=>{
   const line=lineOf.get(String(hold.number))||{};
-  return {number:String(hold.number),employeeId:line.employeeId||'CMPL'+hold.number,name:line.name||hold.name||'',designation:line.designation||'',gross:Number(line.gross)||0,deductions:Number(line.deductions)||0,net:Number(line.net)||0,
+  return {number:String(hold.number),employeeId:line.employeeId||idLabel('CMPL',hold.number),name:line.name||hold.name||'',designation:line.designation||'',gross:Number(line.gross)||0,deductions:Number(line.deductions)||0,net:Number(line.net)||0,
    exGratia:Number(line.exGratia)||0,toPay:payAmount(line),hold};
  });
  const amount=list=>list.reduce((total,row)=>total+(Number(row.toPay??row.amount)||0),0);

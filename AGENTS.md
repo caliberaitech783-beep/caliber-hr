@@ -1,3 +1,13 @@
+# A trial person is known by the TF form number until joining (12 December 2026)
+
+Owner, 12 December 2026: after the Driver Trainer passes, no new Employee ID until the Directors approve and Site HR fills the joining form. Until then MIS shows the TF form number and takes trips on it; at joining the TF number merges into the new ID, keeping the trips. **This replaces "Trial PASS gives the Employee ID" (11 December), the "goes to Pulse-II as TRIAL" note and the "Director-approved trial candidate" rule below** (owner, asked again after that one went live: "1, TF wala live karo").
+
+- PASS reserves nothing (`keepTrialEmployeeId`). A form that already got a number keeps it and works as before.
+- Employee Master lists the trial line under the form number. The feed to Pulse-II sends it only to `trials=tf`; an older Pulse-II gets no trial line.
+- Pulse-II counts a form number as 9 + year + serial (TF/2026-27/014 = 926000014): `trialKey` and `hr_trial_key`; keep them alike with Pulse-II's `shared/trial-id.mjs`.
+- The joined employee's line carries `trialId`, so Pulse-II renames its record instead of adding a second one.
+- Site HR gets a popup (`src/TrialJoiningPopup.tsx`, `telegram/trial-joining-pending`) for candidates the Directors cleared and not yet joined.
+
 # Four Master Configuration tabs rebuilt (12 December 2026)
 
 Owner, 12 December 2026, with a picture of the Working Hour Master, Holiday & Leave Master, Biometric Exception Master and Paid Training Master tabs: "REBUILD ALL THIS 4 TABS", then, after the clickable preview (`docs/Master-Configuration-Tabs-Preview.html`), "Yes, build all four".
@@ -58,11 +68,7 @@ Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process
 
 # A Director-approved trial candidate goes to Pulse-II with the Employee ID (12 December 2026)
 
-Owner, 12 December 2026: "Entry should fetch in MIS After Director Approval", "This changes should not affect any other changes or functionality", then "its employee id should fetch in MIS". This replaces the switched-off TRIAL feed below, and the plan to show the TF form number in Pulse-II.
-
-- `employees` and `employee-changes` with `trials=tf` or `trials=1` add each candidate the Directors approved who has not joined, with the Employee ID reserved at PASS. Nothing before the approval. Status is blank. The joining form keeps the same ID.
-- Only a trial that holds a reserved number (passed since 11 December with an Aadhaar) and whose number no register or joining line holds. One approved before this release reaches Pulse-II at its nightly match (02:00).
-- HR Pulse's Employee Master, payroll, attendance and every other lookup are unchanged.
+**Replaced the same evening.** Told that it was the opposite of the TF rule, the owner chose "1, TF wala live karo": the rule "A trial person is known by the TF form number until joining" at the top is the one in force. Trial lines go from PASS, under the form number, only to `trials=tf`.
 
 # A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
 

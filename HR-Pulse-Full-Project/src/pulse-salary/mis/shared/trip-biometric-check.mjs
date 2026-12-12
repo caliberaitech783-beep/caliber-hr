@@ -6,6 +6,7 @@
 //
 // The attlog .dat line: employee no. <TAB> YYYY-MM-DD HH:MM:SS <TAB> verify <TAB> state (0 = IN, 1 = OUT) <TAB> work code <TAB> reserved.
 // The device's employee no. is the number of the Caliber ID: 17817 is CMLL17817.
+import {idLabel} from './trial-id.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {compareAttendance,employeeCode,parseBiometricSheet,MISMATCH_TYPES} from './attendance-mismatch.mjs';
 import {drivesOrOperates} from './caliber-id-check.mjs';
@@ -227,11 +228,11 @@ export function tripBiometricCheck({days=[],lines=[],lockedDays=[],people=[],sit
  const ofSite=f=>canonicalSiteName(f.siteKey||f.site)===siteKey||(f.type!=='no-biometric'&&canonicalSiteName(f.punchSite)===siteKey);
  const findings=found.filter(f=>KEYS.includes(f.type)&&ofSite(f)).map(f=>{
   const m=master.get(f.caliberCode),day=f.type==='no-biometric'?null:dayOf.get(f.caliberCode+'|'+f.date),source=day?.source||'';
-  return {...f,employeeId:'CMLL'+f.caliberCode,employeeName:m?.name||f.employeeName||'',designation:m?.designation||'',label:FINDINGS.find(x=>x.key===f.type).label,source,sourceLabel:sourceLabelOf(day),hrCorrection:correctionText(day),detail:[f.detail,correctionText(day)].filter(Boolean).join(' · ')};
+  return {...f,employeeId:idLabel('CMLL',f.caliberCode),employeeName:m?.name||f.employeeName||'',designation:m?.designation||'',label:FINDINGS.find(x=>x.key===f.type).label,source,sourceLabel:sourceLabelOf(day),hrCorrection:correctionText(day),detail:[f.detail,correctionText(day)].filter(Boolean).join(' · ')};
  });
  // One line per person: days on the device, days on trip cards, days on both, and each finding.
  const people_=new Map();
- const person=code=>people_.get(code)||people_.set(code,{caliberCode:code,employeeId:'CMLL'+code,name:master.get(code)?.name||'',designation:master.get(code)?.designation||'',
+ const person=code=>people_.get(code)||people_.set(code,{caliberCode:code,employeeId:idLabel('CMLL',code),name:master.get(code)?.name||'',designation:master.get(code)?.designation||'',
   bioDays:new Set(),tripDays:new Set(),...Object.fromEntries(KEYS.map(k=>[k,0]))}).get(code);
  for(const d of punches)if(punchedHere(d))person(d.caliberCode).bioDays.add(d.date);
  for(const l of duties)if(here(l))person(l.caliberCode).tripDays.add(l.date);
