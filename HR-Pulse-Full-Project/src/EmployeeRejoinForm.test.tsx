@@ -28,3 +28,22 @@ it('fetches the previous service record and offers new posting and licence field
  await waitFor(()=>expect(screen.getByLabelText('DL no. & class')).toHaveValue('DL-01 · HMV - Transport'));
  expect(screen.getByLabelText('DL valid up to')).toHaveValue('2030-01-01');
 });
+
+// Owner, 12 Dec 2026: "if any user rejoins after 3 month he should be eligible to join".
+it('lets a person rejoin only from 3 months after the exit date, without Director approval',()=>{
+ render(<EmployeeRejoinForm grant="grant"/>);
+ const exit=screen.getByLabelText('Previous exit date'),joining=screen.getByLabelText('New joining date'),save=screen.getByRole('button',{name:'Save Rejoin Form'});
+ fireEvent.change(exit,{target:{value:'2026-01-31'}});
+ fireEvent.change(joining,{target:{value:'2026-04-29'}});
+ expect(screen.getByText('Not eligible yet – 3 months not completed')).toBeTruthy();
+ expect(screen.getByText('Can rejoin from 30-04-2026.')).toBeTruthy();
+ expect(save).toBeDisabled();
+ for(const date of ['2026-04-30','2026-12-01']){
+  fireEvent.change(joining,{target:{value:date}});
+  expect(screen.getByText('3 months completed – eligible to re-join')).toBeTruthy();
+  expect(save).toBeEnabled();
+  expect(screen.getByRole('combobox',{name:'Decision'})).not.toBeRequired();
+ }
+ fireEvent.change(screen.getByRole('combobox',{name:/Reason for exit/}),{target:{value:'Absconded'}});
+ expect(screen.getByRole('combobox',{name:'Decision'})).toBeRequired();
+});
