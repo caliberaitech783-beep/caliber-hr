@@ -28,7 +28,7 @@ import './attendance.css';
 const ALL_ATTENDANCE_MENU=[
  {group:'Attendance fetch',items:['Trip card and logbook','Biometric Attendance']},
  {group:'Attendance regularization',items:['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday']},
- {group:'Shift management',items:['Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance']},
+ {group:'Shift management',items:['Shift roster']},
  {group:'Settings',items:['HR policy · attendance']},
 ] as const;
 /* OT is not calculated for now (owner, 2 Dec 2026, src/otSwitch.ts): no Overtime tab. */
@@ -119,9 +119,6 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
    </div>}
    {shiftView==='settings'&&shiftModule?<ShiftMaster grant={grant} module={shiftModule}/>:<MisAttendance grant={grant} shiftManagement policy={policy}/>}
   </>}
-  {current==='Monthly attendance register'&&<AttendanceRegister grant={grant} mode="month"/>}
-  {current==='Weekly and daily attendance register'&&<AttendanceRegister grant={grant} mode="week-day"/>}
-  {current==='Site-wise attendance'&&<AttendanceRegister grant={grant} mode="site"/>}
   {current==='HR policy · attendance'&&<AttendancePolicySettings grant={grant}/>}
  </section>;
 }

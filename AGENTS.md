@@ -1,3 +1,148 @@
+# Rejoining is filled step by step like a new joining
+
+Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process for new joining step by step". Asked: same approvals as joining, and a new Employee ID.
+
+- Employee Management › Rejoining Form is the joining form (`JoiningForm` with `rejoin`) with one more step, **Previous Service** (`src/RejoinStep.tsx`), after Upload Aadhaar. The old one-page form is gone, with its Director call date / decision: the Directors decide in the approval route.
+- The previous joining record (found by Aadhaar or old Employee ID) fills personal, contact, ID, bank, licence, family and work experience. Posting, joining date, **salary**, education and documents are entered again. Old service is saved as `Rejoin - …` fields.
+- Submit goes through the same approval as a new joining. The number is new (`employee-code/next` with `rejoin`); the old record is not changed or marked LEFT.
+
+# A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
+
+Owner, 12 December 2026: after the Driver Trainer passes, "the temporary id should fetch in MIS for (VLB, ELB, LMV, DLB)"; to the options put to him, "build option B". This replaces "never send to Pulse-II" of 11 December for Pulse-II's employee copy only. HR Pulse's payroll, attendance, loans, mess and other lookups still never see them.
+
+- The ID is the one reserved at PASS (`trial-employee-id.mjs`), so cards stay with the person when they join. No separate temporary series.
+- `employees` and `employee-changes` send trial lines only when asked with `trials=1` (an older Pulse-II would take them for employees), so the two can be released in either order. Status `TRIAL` until the Directors approve, blank when cleared, gone when rejected. A register or joining line of the number wins (`mis-employee-sync.mjs`; the change trigger covers `trialForms`).
+- Pulse-II marks the designation "(TRIAL)", offers them on cards, and holds their salary when the Director approves a sheet.
+- Not decided by the owner: a time limit on a pending trial, and VT / medical before a trial person is put on a card.
+- Trial form numbers are `TF/2026-27/XXX` (three digits at least, then 1000). The server continues the series (`trial-next-number`) and gives the next number when another candidate already holds one; 003 and 0003 are one number.
+# Rejoining Form: 3 months before a person can rejoin
+
+Requested 12 December 2026; asked which rule, chosen "Eligible only after 3 months".
+
+- Employee Management › Rejoining Form: a new joining date earlier than 3 months after the previous exit date cannot be saved; the form says from which date. From 3 months no Director approval is needed for the gap (before, a gap over 3 months needed it). Absconded or Terminated still need the Director.
+- Screen rule only (`src/RejoinStep.tsx`); `src/RejoiningSteps.test.tsx` checks it.
+
+# One Excel file updates all four Employee Master tabs
+
+Requested 12 December 2026: "while uploading everything at once, all tabs need to be updated at once ... if somebody wants to update only their bank details, then it can be done separately."
+
+- Employee Master › **Update from Excel** now reads the columns of Joining & Personal, Job & Posting, Salary and Bank Details (this replaces "only work details, never salary or bank" below). Columns are matched by the headings "Download all sections (Excel)" uses. Workbook columns are saved in `data.sourceOverrides`, as Edit saves them.
+- Blank cells never overwrite; a value sent back as saved is no change; bad account, IFSC, Aadhaar, PAN or date of birth values are skipped with a note. Status, Region and Site are never changed; joined employees are still held.
+- Bank Details tab › **Import Bank Details** changes only the bank columns and adds nobody.
+- The columns are listed in `server/employee-master-update-sheet.mjs` (`PERSONAL_LABELS`, `POSTING_LABELS`, `PAY_LABELS`, `BANK_LABELS`); keep them as `src/employeeUpdateSections.ts` names them. `server/employee-master-update.test.mjs` and `src/EmployeeMasterUpdateImport.test.tsx` check it.
+
+# CMPL SCR Joint Venture works in WCL only
+
+Requested 12 December 2026.
+
+- Under OB / COAL the Region list offers only WCL for CMPL SCR Joint Venture: top bar, joining form and Trial Form (`companyRegions` in `src/siteRights.ts`). Corporate / HO regions (the two offices) are unchanged.
+- `src/EmployeeLocation.test.tsx` checks it.
+
+# OD, Gate Pass, approvals, C-Off and VTC screens in the same style as Leave
+
+Owner, 12 December 2026, after a preview: "Yes, build it".
+
+- OD Request and Gate Pass use the Leave list (`src/LeaveRequestList.tsx`, `kind`): counts, one line per request, Submit selected; OD also Delete selected (drafts) and Delete site OD records under **More**. Gate passes are not deletable. Both always have Site, From, To and This month.
+- Leave, OD and gate pass approvals: `src/ApprovalList.tsx`. **Approve selected / Reject selected** (leave and OD only) send one decision per ticked line; lines at an OTP step or the leave flow's last step (charge handed over) and all gate passes are opened one at a time. The HRMS approval inbox, employee and transfer approvals are unchanged.
+- C-Off: Apply C-Off is a popup, the calendar folds away, the approval list has one column per employee and counts. Request popups (Leave, OD, gate pass) are unchanged.
+
+# Approval Master: site list with status, compact screens
+
+Owner, 12 December 2026, after a preview of the page: "Yes, build it", "Yes, make it live".
+
+- Trial Hierarchy, Leave, OD and Gate Pass: every site with its saved status on the left, counts on top that filter the list, the chosen site on the right (`src/SitePicker.tsx`). Master Configuration › Trial Hierarchy is the same screen.
+- Employee Transfer is one table with a Save per location; CMLLHRBOT, Rectification OTP and Trial Form are compact tables with search.
+- Leave and OD: account mapping, Telegram disconnect and deliveries are folded under one section at the bottom. The Telegram Hierarchy page keeps its old layout.
+- Screen only: no API, approval-route or saving change.
+
+# Leave Request page: counts, one line per request, bulk submit and delete
+
+Owner, 12 December 2026, after a preview of the page: "Yes, build it".
+
+- Leave Request only (`src/LeaveRequestList.tsx`): a line per request instead of cards; the approval step bar opens from the status. OD and Gate Pass keep their cards.
+- Counts on top (Draft, one per approval step, Approved, Rejected, Cancelled) follow the site, search, type and dates, not the status filter (`server/leave-counts.mjs`; a failure hides the counts, never the list).
+- Ticked lines: Submit selected sends them one by one and names the ones refused; Delete selected deletes only ticked drafts, after typing DELETE.
+- Cancel approved leave, Delete all drafts and Delete all leave records are under **More**. **This month** fills From and To.
+- The tabs above the page are grouped by kind of request, form beside approvals (`src/LeaveTabs.tsx`; owner the same day: "rebuild this also proper").
+- Tests: `server/leave-counts.test.mjs`, `src/LeaveRequestList.test.tsx`.
+
+
+# Trial PASS gives the Employee ID
+
+Owner, 11 December 2026: "whenever trial form gets submitted and its accepted by the driver trainer that time its employee id should fetch in HR employee master". Asked, he chose option B: listed in Employee Master as **Trial – under approval**, not an employee yet.
+
+- The Driver Trainer's PASS (`trial-result`, `trial-batch-result`, `trial-forms`) reserves the number (`server/trial-employee-id.mjs`; the reservation itself is `server/employee-code.mjs`, shared with the joining form) and keeps it on the trial form (`employeeCode`, `siteCode`). With two or more trainers that is when all say Yes.
+- One Aadhaar, one number. It is never released by age (other reservations still are after 7 days) and stays theirs after a rejection. The register's Excel import does not give it to a new line.
+- Employee Master › Employee Master lists them, read from the trial form, never copied (`registerLines` `withTrials`): status "Trial – under approval", then "Trial – cleared, joining pending"; no View / Edit. The line goes when they are rejected, and gives way to the employee line when they join. **Pulse-II, attendance, payroll, loans, mess and every other lookup never see them**; never pass `withTrials` there.
+- The joining form of that trial must keep the same number.
+- Aadhaar is now compulsory on the trial form (single and bulk). A form sent before this with no Aadhaar can still be passed and gets no number. Candidates passed before this change get none until their joining form.
+- This is the one exception to "a form still waiting for approval is not listed" below.
+- `server/trial-employee-id.test.mjs` (in the API deploy list) checks it.
+
+# OTP resend limit, same-moment OTP requests, calendar check by site (security audit findings 6, 10, 13, 15, 9 December 2026)
+
+Security audit of 8 December 2026, third release. Owner, 9 December 2026, to "Shall I start the first release (6, 10, 13, 15) now?": "Start".
+
+- Finding 6 (`server/otp-limits.mjs`, used by `issueDirectorsOtp` / `leaveOtp` in `service.mjs` and `trial-otp` / `trial-otp-verify` in `telegram.mjs`): the Directors' OTP for leave, a new employee and a vehicle trial allowed 5 wrong tries, but every Resend gave a fresh OTP with the count at zero and no wait. Now **one Resend a minute** (`OTP_RESEND_SECONDS`, as every DAT OTP), and the wrong tries are added up across resends of the same step (`wrongTotal` in the saved OTP). After **15** (`OTP_MAX_WRONG`) the OTP is closed for that step: no new OTP, and even the right one is refused; a Director approves directly (HRMS › Approvals or the Telegram buttons). The first OTP of a step, sent when the step opens, is not a Resend. An OTP saved before this release starts at zero.
+- Finding 10 (`server/attendance.mjs`, `calendar-check`): a login limited to some sites checks only an employee who has a joining record or an Employee Master line at one of its sites, and only for a site of its own. All-sites logins: as before. **Not changed: `trip-calendar`** still takes the employee numbers the browser sends for a site of the login. Drivers of another site (deputation) are in that roster rightly, and dropping them would show them absent; it needs the owner's decision before it is narrowed.
+- Finding 13 (`server/telegram.mjs`): the older joining OTP stays switched off (`joiningApprovers`). While it is off `joining-approval/verify` answers 410 and reads no saved OTP. Its OTP is now drawn with `randomInt`, and a wrong try is kept (it used to be undone with the failed request). The routes are kept because `src/JoiningApproval.tsx` still calls them.
+- Finding 15 (`server/dat-rectification.mjs`, `server/dat-deputation.mjs`): the one-OTP-a-minute check ran before the transaction, so two presses at the same moment both got through. It now runs again under the site's lock (rectification: LINK, CHANGES, UNLOCK) and under a lock for the asker (`saveRequest` of deputation).
+- Tests: `server/security-audit.test.mjs`, `server/employee-track.test.mjs`, `server/trial-status-bot.test.mjs` (now in the API deploy's list), `server/dat-rectification.test.mjs`, `server/dat-deputation.test.mjs`.
+
+# Salary Increment: Office HR → RHR → Director, applied only after the Director (9 December 2026)
+
+Owner, 9 December 2026, with his screen of Payroll Management › Salary Increment (tabs Increment, Approval, Register, Employee Details, Summary, Increment History, Rule Book; "An increment changes the salary in payroll only after Director approval"): "create it and make it live and if any changes is needed do it from ur end".
+
+- Payroll Management › **Salary Increment** (after LPC Salary), for a login with Payroll Management, inside the login's sites. `src/SalaryIncrement.tsx`, `server/salary-increments.mjs` (`GET` / `POST /api/salary-increments`), table `hr_salary_increments` and sequence `hr_salary_increment_no` (`attendance-schema.sql`, never in the purge). One request (INC/26-27/000001) holds one line per employee; the server works out every figure.
+- **Login as** is the login's role, never chosen on the screen: RHR = `SALARY_HOLD_RHR`, Director = `SALARY_HOLD_DIRECTORS` (salary-hold.mjs), everyone else Office HR. The screenshot's dropdown and name box were a prototype; they are read only here.
+- **Salary types**: Non-HPC and Site Staff by the monthly gross as Employee Master shows it (`employeeSourceFields`); HPC by BASIC a day from Salary Head Master (site set + the person's own entry, on the effective date). Increment: % / fixed amount (a month, or a day for HPC) / the new value. A person must be of the chosen salary type, not LEFT, with a present salary, and the new one higher; otherwise the line says why and is not taken. One open or approved increment per person and effective date.
+- **Effective date**: the new salary is paid for the whole month of that date. **Arrears**: from Arrear from to the end of the month before the effective month, by calendar days (HPC: the difference a day × 26 a month), paid once in the Arrear pay month (the effective month or later). HR may type a line's arrear. PF 12% and ESI 0.75% (new gross ≤ ₹21,000) on the arrear are estimates shown on screen; a gross crossing ₹21,000 is named (ESI runs to the end of the contribution period).
+- **Route**: Office HR saves (or keeps a draft) → RHR → Director, line by line, CALIBER HR bot (`mt`) tells the next step. An RHR never passes a request they raised; a reject needs a reason; Office HR cancels only its own drafts or requests still with RHR.
+- **What the Director's approval changes** (`applyLine`): HPC → a new Employee Salary entry in Salary Head Master with BASIC = the new rate from the effective date (an own entry of the same date is replaced, cancelled with the reason). Non-HPC / Site Staff, once the effective date has come (at approval, else the 30-minute timer `applyIncrements` in `index.mjs`): the Employee Master line's `monthlyGrossSalary` / `fixedSalary`, the joining record's Monthly Gross Salary, and an HR Pulse salary structure revised by the same ratio from the effective month (only when no payslip from that month is finalized). Every change is audited (`salaryIncrements` APPLY; `employeeMasterRegister` UPDATE; `salaryHeads` ADD_EMPLOYEE).
+- **Arrears in payroll**: HR Pulse's Payroll Processing adds **Increment arrear** (`earnings.incrementArrear`, `readIncrementArrear`) in the arrear pay month, stored in the slip on finalize. Pulse-II can read them at `GET /api/integrations/mis/increment-arrears?month=` (its key); Pulse-II's Salary Processing reads it (caliber-mis PR 789, `shared/salary-hr-increments.mjs`) and pays each arrear with its EPF in the sheet's Arrear column of the arrear pay month, in place of an arrear prepared there for the same person and month; a sheet is not saved while this feed cannot be read.
+- **Paid once** (owner, 9 Dec 2026: "fix the double payment overlap too"). Each arrear line records where it is paid (`paid_in`, `paid_ref`): **HR** when an HR Pulse payslip with it is finalized (`recordPayrollArrear`, the slip reference), **MIS** when Pulse-II saves a salary sheet with it (`POST /api/integrations/mis/increment-arrears/claim` {action claim, calcNo = the sheet's site, month and scheme, ids = the exact lines the feed gave}, all or none: a line paid in HR Pulse or held by another sheet refuses the whole claim). The first wins: HR Pulse payroll leaves out MIS lines (`readIncrementArrear`), the feed to Pulse-II leaves out HR lines, a finalize whose line Pulse-II took meanwhile is refused (409), and a Pulse-II save whose person was paid in HR Pulse meanwhile is refused (work it out again). A line approved after the sheet was worked out is never taken by it (owner, 9 Dec 2026: "fix the small gap too"). After a save Pulse-II frees the lines of its sheet no longer on it (`release` {keep}); a failed save frees what it took and a deleted sheet frees all (`release` {ids} / {keep: []}). The Register shows where each arrear was paid. Never let a line be paid in both.
+- `server/salary-increments.test.mjs` and `server/salary-increments-postgres.test.mjs` (real PostgreSQL, in the API deploy) and `src/SalaryIncrement.test.tsx` check it.
+
+# An employee login reads only its own line and its own requests (security audit finding 4, 8 December 2026)
+
+Security audit of 8 December 2026, finding 4 (high). Owner, 8 December 2026: "Pl start finding 4". The Leave menu lets an employee login read the `employees` list because the request forms need a name; the list returned every colleague's whole record (`officeData`: Aadhaar, PAN, bank account, salary) and searched by Aadhaar. The same right opened colleagues' uploaded documents and their leave, OD and gate pass requests.
+
+- For `selfOnly(profile)` only (`server/service.mjs`, `list`): the `employees` list holds the login's own line, with only the plain fields of the Employees form (`employeeFormKeys`; never `officeData`), and the search no longer matches Aadhaar. The leave, OD and gate pass lists hold only its own requests: the ones it raised (`created_by`) and the ones raised for it (`ownEmployeeIds`).
+- Its own line is found exactly as a new request already finds it (`save`): the Pulse name, or the Pulse username mapped in Telegram Hierarchy › Employee account mapping (`data.actor`), and failing both, the one Employee Master line of that name. Two employees with the same name at one site still see each other's line and requests; the cure is the username mapping, not a looser rule.
+- `server/employee-documents.mjs`: an employee login opens only its own documents.
+- HR logins read everything as before, the whole record and the Aadhaar search included. Masking Aadhaar and PAN for HR is finding 9 and waits for the owner.
+- Not changed: `lookups` and `request-preview`, which give names, departments and designations, not identity numbers.
+- Tests: `server/self-service-postgres.test.mjs`, on a real PostgreSQL in the deployment (its own schema `self_service_test`).
+
+# Employee logins act only on their own requests (security audit findings 5, 7, 8, 14, 8 December 2026)
+
+Security audit of 8 December 2026, second release. Owner, 8 December 2026: "Let me know once it is done."
+
+- `selfOnly(profile)` (`server/modules.mjs`; `comp-off.mjs` re-exports it) is the one test for an employee login: Pulse's `leaveOnly` mark, or the Leave / OD / Gatepass menu alone. Every HR login has the other menus too (`withAllHrMenus`), so it is never `selfOnly`.
+- Finding 5 (`server/deletion.mjs`): an employee login is refused on Delete all for leave and OD (`hrOnly`), and in a single delete removes only requests it raised itself that are not pending or approved (`ownOnly`). HR logins keep Delete all exactly as before, approved requests included: who among HR may use it is still the owner's decision.
+- Finding 8 (`server/service.mjs`, `ownRequest`): an employee login saves and submits only leave, OD and gate pass requests it raised itself (`created_by`), and cannot move one to another employee.
+- Finding 14: `employee-code/next` needs write access to employee forms.
+- Finding 7: `/api/letters/email` needs the Employee Master or Employee Onboarding menu and is never open to an employee login (`letterSender`); 30 letters an hour per login (kept in memory, so it restarts with the server); each letter writes audit `EMAIL_LETTER`. The address still comes from the browser.
+- Tests: `server/security-audit.test.mjs`, one per finding, each sending the request the audit describes. `server/deletion.test.mjs` now uses HR logins; both files run in the deployment.
+
+# A connect link never replaces a linked Telegram (security audit finding 1, 8 December 2026)
+
+Security audit of 8 December 2026 (`HR-Pulse-Security-Audit-2026-12-08.docx`), finding 1, critical: `telegram/trial-connect` and `telegram/joining-connect` make a connect link for any Pulse username (only the Approval Management menu is checked, which every HR login has), and opening a link overwrote the Telegram saved for that login. Any HR login could so take over a Director's OTPs and Approve buttons. Owner, 8 December 2026: "Plz go ahead".
+
+- Hard rule: opening a link never changes the Telegram a login already has. In `telegramWebhook` (`server/telegram.mjs`), after the link is read, the login's saved `telegram_user_id` is compared with the opener. Different: nothing is written, audit `TELEGRAM_LINK_REFUSED` (actor `telegram:<id>`), the real holder gets a warning on the bot, the opener is told why. Same Telegram, or no Telegram yet: connects as before, audit `TELEGRAM_LINKED` (`first` says whether it was new). Never weaken this to "replace when the link is new"; who made the link proves nothing.
+- A link made for another login writes audit `TELEGRAM_LINK_MADE` (`linkMadeFor`; `joining-connect`, `trial-connect`). Making the link is not refused: a person already on one bot must still be able to join another bot with the same Telegram.
+- Moving to a new Telegram: the person uses Disconnect my account (`telegram/disconnect`), or an administrator (unrestricted Master Configuration, `admin`) uses Telegram Hierarchy › Disconnect a login's Telegram (`telegram/disconnect-login`). Both write audit `TELEGRAM_DISCONNECTED`. Then a new link.
+- Tests: `server/telegram.test.mjs` (the three tests marked audit finding 1).
+- Not done yet from the audit: findings 2 to 15. Findings 2, 3, 9 and Delete all (5) wait for the owner's decisions.
+
+# Pulse-II's salary sheet gets the bank details Bank Details shows (8 December 2026)
+
+Owner, 8 December 2026, with Pulse-II's Step 2 salary sheet of Dhoptala OB 2nd (IFSC code, Account no., Bank name all "—") beside Employee Master › Bank Details showing every account: "why in my report i am not getting bank details ... fix it and resolve".
+
+- Cause: Bank Details (`reportBankDetails` in `server/employee-master-register.mjs`) reads the line's own fields and, where they are blank, the imported workbook columns (Bank Name, IFSC Code, Account No…). The salary-details feed to Pulse-II (`server/mis-salary-details.mjs`) read only the line's own fields, so a site whose bank is only in the workbook columns sent no bank.
+- Rule: the feed takes each Employee Master line's bank through `reportBankDetails`, exactly as Bank Details shows it, then the same checks as before (valid account and IFSC, two different accounts on one number = none, a joining record first). Never read the bank for Pulse-II another way than Bank Details shows it.
+- Pulse-II takes it into its salary master within its keep time; a salary sheet already saved keeps the lines it was saved with until it is worked out and saved again. `server/mis-salary-details.test.mjs` checks it.
+
 # An action shows its date and time, in India time (8 December 2026)
 
 Owner, 8 December 2026, on the JOINING APPROVED message ("PM Sir – 07-12-2026"): "there is no time written in it", then "yes fix it". Wherever HR Pulse says when somebody did something, it shows the time with the date.
@@ -250,6 +395,7 @@ Owner, 2 December 2026, with "Compensatory Off (C-Off) Request Form – Site Sta
 
 Owner, 1 December 2026, with his payroll deck steps 9 and 10: "add salary hold at down of salary processing", shown "only to RHR who are vinodpinjarkar, viratsing, rohitkarade"; releasing a held employee "will be only approved by directors whose Pulse username are mohitchadda, manishchadda, rahulchadda with a proper Telegram flow in CALIBER HR bot". He approved a clickable preview with: every location, the sheet as Office HR saved it (before the Director's approval), and a release by the OTP **or** a tap on ✅ Release.
 
+- Virat Singh's Pulse login is **viratsingh** (the owner wrote "viratsing"; with that spelling he had no Salary Hold menu, 9 Dec 2026). Salary Increment's RHR step uses the same list, and so does Pulse-II (`NAMED_RHR`).
 - Payroll Management › **Salary Hold**, just after Salary Processing, only for those six logins (`salaryHoldRole` in `src/SalaryHold.tsx` and `server/salary-hold.mjs`; the server refuses everyone else). A named login without Payroll Management sees Payroll Management with Salary Hold only.
 - **The sheet and holds are Pulse-II's** (Salary Processing › Review and approval, caliber-mis `server/routes/salary-approval.mjs`), so the bank file never pays a held salary and both pages show the same holds. HR Pulse's server calls `https://pulse-ll.cmll.in/api/integrations/hr/salary-hold/*` with `MIS_SYNC_KEY` in `X-HR-Pulse-Key` (Pulse-II's `HR_SYNC_KEY`, the same value) and the signed-in login. Pulse-II makes the six RHR / Director at every location on top of its Level 3 / 4.
 - **RHR**: month and location (every saved sheet of the month), the deck's columns, Hold with a remark (5 letters at least; quick remarks), Undo of their own hold until they save, **Save and pass N**. **Director**: the same sheet with RHR's holds; Hold more, **Release** (an OTP), **Approve N**. Search, sort, sub total and the history are on the page.
@@ -569,6 +715,7 @@ Owner, 29 November 2026: Employee Master again showed the generic request error 
 - Keep the query fix and its database setup in source control. The register page, count and sites share one read; workbook source details are fetched after pagination. Joined employees are deduplicated through the maintained normalized-number partial index.
 - `server/employee-register-setup.mjs` ensures the immutable visibility predicate and valid index exist on startup, repairs interrupted concurrent builds, and then executes the real Employee Master page query under the normal API timeout. Readiness exposes only its status/timing. The API deployment must verify this readiness check, not just liveness.
 - Predicate semantics changes require rebuilding the associated partial index. Never replace a function used in an index and assume existing index entries have been recalculated.
+- 10 December 2026: the page failed with "Unable to complete the request" while the database was busy, because every page also unpacked every saved field of every line to list the column names. The names are now their own read (`employeeRegisterLabels` in `server/employee-register-page.mjs`), over every line the login sees, kept ten minutes; never put them back in the page query. A status 500 is written to the server log (`Request failed: …`, without the query string).
 - Preserve `server/request-employees.mjs` and its service/scope integration: Leave and OD search the imported register as well as joined employees, retaining employee IDs and site rights without copying employee records.
 
 # Employee ID smart search in Leave and OD

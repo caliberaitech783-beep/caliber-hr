@@ -18,7 +18,7 @@ it('Approval Master leave editor saves the one leave route: HOD → Directors (O
  const data={sites:[{id:'site',name:'Jayant OB',code:'NCL-JAYANT',version:1,data:{siteHr:'amitsingh',regionalHr:'vinodpinjarkar',directors:['manishchadda'],enabled:true}}],accounts:[],employees:[],deliveries:[],departments:['Operations']};
  vi.mocked(api).mockImplementation(async(_grant,path)=>path==='telegram/account'?{connected:false,configured:true,botUsername:'LeaveRequestt_Bot'}:path==='telegram/hierarchies'?data:{saved:true});
  render(<TelegramHierarchy grant="test" leaveOnly/>);
- await screen.findByText('Jayant OB');fireEvent.change(screen.getByLabelText('Site / office'),{target:{value:'site'}});
+ fireEvent.click(await screen.findByRole('button',{name:/^Jayant OB/}));
  expect(screen.getByRole('list',{name:'Leave approval route'}).textContent).toBe('Employee raises leaveHOD (concerned)Directors – OTPRegional HR – final');
  expect(screen.queryByLabelText('HR Manager — initiates leave requests (one Pulse username)')).toBeNull();
  expect(screen.queryByLabelText('PM Sir — comma-separated Pulse usernames')).toBeNull();

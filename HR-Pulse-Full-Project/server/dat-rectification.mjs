@@ -46,6 +46,35 @@ const dmy = day => day.split('-').reverse().join('-');
 const dayAfter = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
 const datesOf = (from, to) => { const out = []; for (let d = from; d <= to; d = dayAfter(d, 1)) out.push(d); return out; };
 
+/**
+ * A site-month Rectification view reads punches, Employee Master lines and the HR calendar together. Large sites can
+ * legitimately take longer than the API pool's five-second statement limit. Give only these read-only calculations a
+ * bounded longer window; every write and every other API request keeps the normal short timeout.
+ */
+export async function rectificationRead(db, work, timeoutMs = 85_000) {
+  if (typeof db?.connect !== 'function') return work(db); // small in-memory test databases
+  const client = await db.connect();
+  const read = {
+    query(text, values) {
+      const config = typeof text === 'string' ? {text, values} : {...text};
+      config.query_timeout = Math.max(Number(config.query_timeout) || 0, timeoutMs);
+      return client.query(config);
+    }
+  };
+  try {
+    await read.query('BEGIN READ ONLY');
+    await read.query(`SET LOCAL statement_timeout = '${timeoutMs}ms'`);
+    const result = await work(read);
+    await read.query('COMMIT');
+    return result;
+  } catch (error) {
+    try { await read.query('ROLLBACK'); } catch {}
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 /** A workbook is called the wrong site only when Employee Master gives a clear answer. A few people can have moved
  * sites or remain on an old sheet, so do not guess from one line: another site must hold at least 70% of all matched
  * employee IDs and more IDs than the selected site. */
@@ -374,22 +403,24 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
 
   /** What does not change with an upload or an edit: the punches, Employee Master and the HR calendar. */
   async function readSources(site, from, to, manual) {
-    const register = await datRegister(pool, site, from, to);
-    const punched = new Set(register.people.map(p => employeeNumber(p.code)).filter(Boolean));
-    // manual is as read from hr_dat_manual (emp_id). Owner, 3 Dec 2026: reading m.empId here left every Excel line with no
-    // punch out of the HR calendar, so CMLL19648's approved OD of Nov-26 showed A in Rectification and the Final Report.
-    const others = [...new Set(manualRows(manual).map(m => employeeNumber(m.empId)).filter(n => n && !punched.has(n)))];
-    // By Employee ID at every site ({name:''} is never an A-Form site).
-    const found = await matchIds(pool, {id: site.id, name: ''}, others);
-    const master = new Map([...found].filter(([, m]) => m.matches === 1).map(([n, m]) => [n, {code: m.employeeCode, name: m.name, designation: m.designation, department: m.department}]));
-    const staff = register.people.filter(p => !isDriverOrOperator(p.designation, p.department)).map(p => p.code);
-    // The site being read decides between two records of one number (attendance-register.mjs calendarRegister).
-    const marks = await loadHrCalendar(pool, [...staff, ...others], from, to, today(), {siteId: site.id});
-    const calendar = new Map(marks.rows.map(r => [employeeNumber(r.code), new Map(r.days.filter(d => d.calendar).map(d => [d.date, d.calendar]))]));
-    return {register, master, calendar, aForm: usesAForm(site.name)};
+    return rectificationRead(pool, async db => {
+      const register = await datRegister(db, site, from, to);
+      const punched = new Set(register.people.map(p => employeeNumber(p.code)).filter(Boolean));
+      // manual is as read from hr_dat_manual (emp_id). Owner, 3 Dec 2026: reading m.empId here left every Excel line with no
+      // punch out of the HR calendar, so CMLL19648's approved OD of Nov-26 showed A in Rectification and the Final Report.
+      const others = [...new Set(manualRows(manual).map(m => employeeNumber(m.empId)).filter(n => n && !punched.has(n)))];
+      // By Employee ID at every site ({name:''} is never an A-Form site).
+      const found = await matchIds(db, {id: site.id, name: ''}, others);
+      const master = new Map([...found].filter(([, m]) => m.matches === 1).map(([n, m]) => [n, {code: m.employeeCode, name: m.name, designation: m.designation, department: m.department}]));
+      const staff = register.people.filter(p => !isDriverOrOperator(p.designation, p.department)).map(p => p.code);
+      // The site being read decides between two records of one number (attendance-register.mjs calendarRegister).
+      const marks = await loadHrCalendar(db, [...staff, ...others], from, to, today(), {siteId: site.id});
+      const calendar = new Map(marks.rows.map(r => [employeeNumber(r.code), new Map(r.days.filter(d => d.calendar).map(d => [d.date, d.calendar]))]));
+      return {register, master, calendar, aForm: usesAForm(site.name)};
+    });
   }
   const validationOf = async (db, site, from, to, manual, people) => {
-    const conflicts = await punchLinkConflicts(db, site, from, to, manual, people);
+    const conflicts = await rectificationRead(db, read => punchLinkConflicts(read, site, from, to, manual, people));
     return {conflicts, safeToLock: conflicts.length === 0};
   };
   const build = (sources, manual, edits, locks) => buildRectification({...sources, manual: manualRows(manual), edits, locked: new Set(locks.map(l => l.day))});
@@ -473,6 +504,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const changes = {biometricId, key: found.key, registerId, code: line.code, name: line.name, employeeSite: line.site, candidates: found.lines.length};
       await tx(async db => {
         await holdSite(db, site);
+        await askedJustNow(db, site, 'LINK', profile.actor);   /* again under the site's lock: two presses at the same moment (audit finding 15) */
         // One open link request per ID and site: a new one replaces it, whose OTP stops working. Other IDs are not touched.
         await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED' WHERE site_id=$1 AND status='PENDING' AND action='LINK' AND changes->>'key'=$2`, [site.id, found.key]);
         await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
@@ -573,6 +605,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       await tx(async db => {
         await holdSite(db, site);
+        await askedJustNow(db, site, 'CHANGES', profile.actor);   /* again under the site's lock: two presses at the same moment (audit finding 15) */
         // One open request per site: a new request replaces the earlier one, whose OTP stops working.
         await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED' WHERE site_id=$1 AND status='PENDING' AND action=$2`, [site.id, 'CHANGES']);
         await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
@@ -637,6 +670,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const expires = new Date(Date.now() + OTP_MINUTES * 60_000);
       const days = await tx(async db => {
         await holdSite(db, site);
+        await askedJustNow(db, site, 'UNLOCK', profile.actor);   /* again under the site's lock: two presses at the same moment (audit finding 15) */
         const locks = await readLocks(db, site, from, to);
         if (!locks.length) fail('None of these dates is locked.', 409);
         const days = locks.map(l => l.day), lockedBy = [...new Set(locks.map(l => l.by))];

@@ -1,0 +1,52 @@
+/* Payroll Management › Final Attendance Roster, HR Pulse's own view (FinalRosterView.tsx). */
+.hfr-head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start}
+.hfr-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:8px}
+.hfr-tools label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
+.hfr-step{margin-top:20px}
+.hfr-step>header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:14px 18px;border-left:5px solid #5b258d;background:#fbf9fd;box-shadow:0 3px 10px #2b124014;margin-bottom:10px}
+.hfr-step>header>div:nth-child(2){flex:1;min-width:220px}
+.hfr-step h3{margin:0;font-size:19px;color:#141c33}
+.hfr-step header p{margin:3px 0 0;font-size:12px;color:#3f4358}
+.hfr-step-icon svg{width:22px;height:22px;color:#2b2f45}
+.hfr-actions{display:flex;gap:10px}
+.hfr-menu{position:relative}
+.hfr button.hfr-pill{display:inline-flex;gap:8px;align-items:center;background:#fff;color:#1d2238;border:1px solid #d5d8e4;border-radius:999px;padding:9px 18px;font-weight:700;cursor:pointer}
+.hfr button.hfr-pill.is-print{border-color:#1d2238;border-radius:12px}
+.hfr-pill svg{width:17px;height:17px}
+.hfr-menu ul{position:absolute;right:0;top:calc(100% + 4px);z-index:20;margin:0;padding:6px;list-style:none;background:#fff;border:1px solid #d5d8e4;border-radius:10px;box-shadow:0 8px 24px #0000001f;min-width:190px;max-height:320px;overflow:auto}
+.hfr .hfr-menu li button{display:block;width:100%;text-align:left;background:none;border:0;color:#1d2238;padding:7px 10px;border-radius:6px;cursor:pointer;font-weight:500}
+.hfr .hfr-menu li button:hover{background:#f2ebf8}
+.hfr-scroll{overflow:auto;max-height:62vh;border:1px solid #e2e4ee;border-radius:14px;background:#fff;padding:0 6px}
+.hfr table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.hfr th,.hfr td{padding:13px 12px;border-bottom:1px solid #e6e8f1;text-align:left;white-space:nowrap;color:#555a70;background:#fff}
+.hfr thead th{position:sticky;top:0;z-index:2;background:#f1f3fa;color:#8a90a8;font-size:12px;letter-spacing:.03em;text-transform:uppercase;cursor:pointer;vertical-align:bottom}
+.hfr th.is-num,.hfr td.is-num{text-align:right}
+.hfr th.hfr-sr,.hfr td.hfr-sr{text-align:center;width:1%}
+.hfr-serial{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:24px;border-radius:7px;color:#fff;font-weight:800;font-size:12px}
+.hfr-serial.red{background:#dc2626}.hfr-serial.orange{background:#ea580c}.hfr-serial.green{background:#16a34a}
+.hfr tbody tr[class]:hover td{background:#faf8fd}
+.hfr tr.is-picked td{background:#f6f1fb;border-top:2px solid #5b258d;border-bottom:2px solid #5b258d}
+.hfr tr.is-total td{font-weight:800;background:#efeaf6;color:#21162b}
+.hfr td small{display:block;color:#8a90a8;font-size:12px;margin-top:3px}
+.hfr .hfr-link{background:none;border:0;padding:0;color:#3f4358;font:inherit;cursor:pointer;text-align:left}
+.hfr-summary,.hfr-legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px}
+.hfr-legend{font-size:12px}
+.hfr-state{display:inline-block;padding:4px 11px;border-radius:7px;font-size:12px;font-weight:700}
+.hfr-state.locked{background:#dcf5e4;color:#14532d}
+.hfr-state.open{background:#fff0c2;color:#6b4e00}
+.hfr-mark{display:inline-grid;place-items:center;min-width:32px;height:24px;padding:0 5px;border-radius:6px;background:#f1f3f7;color:#4d4d5c;font:700 11px system-ui}
+.hfr-p{background:#dcf5e4;color:#14532d}
+.hfr-phw{background:#ffd9ec;color:#8a1c55;outline:2px solid #c2185b}
+.hfr-php{background:#e3f4e8;color:#1f6b3a}
+.hfr-od{background:#d4f3ea;color:#0b5a46}
+.hfr-hd{background:#fff0c2;color:#6b4e00}
+.hfr-l{background:#dbeafe;color:#1e3a8a}
+.hfr-lwp{background:#ffe4d6;color:#8a3b12}
+.hfr-ph{background:#fbe7f1;color:#8a1c55}
+.hfr-vtc{background:#ecdffb;color:#5b2296}
+.hfr-a{background:#fde2e2;color:#991b1b}
+.hfr-mp{background:#ffe066;color:#5b4300;outline:1px solid #b88a00}
+.hfr-wait{background:#e5e7eb;color:#374151;outline:1px dashed #6b7280}
+.hfr-phday{display:inline-grid;place-items:center;min-width:24px;padding:1px 6px;border-radius:4px;background:#c2185b;color:#fff}
+.hfr-error{color:#9d1c1c}
+.hfr-warn{color:#8a5410}

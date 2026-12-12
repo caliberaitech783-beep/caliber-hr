@@ -90,12 +90,13 @@ test('web approval keeps the authenticated Pulse PM role and site assignment',as
 });
 test('shared review queue is site-scoped and omits uploaded file payloads',async()=>{
  let query,args;
- const pool={query:async(sql,values)=>{if(sql.includes("kind='joiningHierarchies'"))return {rows:[assignedHierarchy('pm')]};query=sql;args=values;return {rows:[{id:'trial-id',data:{formNo:'TF/1',history:[],fields:{Result:'PASS'},pendingRole:'pm',attachments:[{data:'private-file'}]}}]};}};
+ const pool={query:async(sql,values)=>{if(sql.includes("kind='joiningHierarchies'"))return {rows:[assignedHierarchy('pm')]};if(sql.includes("kind='trialJoinings'"))return {rows:[{name:'TF/1',data:{formNo:'TF/1',employeeCode:'EMP-1',employeeId:'employee-id'}}]};query=sql;args=values;return {rows:[{id:'trial-id',data:{formNo:'TF/1',history:[],fields:{Result:'PASS'},pendingRole:'pm',attachments:[{data:'private-file'}]}}]};}};
  const service=createTelegram(pool),profile={actor:'pm',permissions:{hrDesktopAccess:['Employee Master'],site:'NCL-JAYANT'}};
  const out=await service.telegramApi(profile,'trial-review-queue','POST',{site:'Jayant OB East',region:'NCL'});
  assert.deepEqual(args,[['ncl-jayant','jayant ob east'],['ncl-jayant']]);
  assert.match(query,/\$2::text\[\] IS NULL/);
  assert.equal(out.rows[0].id,'trial-id');assert.ok(!JSON.stringify(out).includes('private-file'));
+ assert.deepEqual(out.rows[0].joined,{employeeCode:'EMP-1',employeeId:'employee-id'});
  await assert.rejects(service.telegramApi({...profile,permissions:{}},'trial-review-queue','POST',{}),{status:403});
 });
 import {createTelegram,validateTelegramHierarchy,telegramSteps,webhookSecretValid,queueTelegram,deliverTelegram,leaveMessage,trialTrainerFor,requireTrialUploads,keepTrialDocuments} from './telegram.mjs';
@@ -372,4 +373,39 @@ test('legacy leave routes cannot skip the assigned director or finish before Reg
  assert.throws(()=>nextApproval({...a,stage:1},'regional','APPROVED'),e=>e.status===403);
  assert.deepEqual(nextApproval({...a,stage:2},'regional','APPROVED'),{stage:3,state:'APPROVED'});
  for(const missing of [{directors:[]},{regionalHr:''},{siteHr:''}])assert.throws(()=>telegramSteps({siteHr:'hod',directors:['director'],regionalHr:'regional',...missing}),e=>e.status===409);
+});
+
+/* Security audit, 8 Dec 2026, finding 1. */
+const linkDb=({held,link={actor:'director1',bot:'leave'}})=>{const writes=[];return {writes,release(){},async query(s,v){writes.push([s,v]);
+ if(s.startsWith('INSERT INTO hr_telegram_updates'))return {rowCount:1};
+ if(s.startsWith('DELETE FROM hr_telegram_link_tokens WHERE hash'))return {rows:[link]};
+ if(s.startsWith('SELECT telegram_user_id AS held_id'))return {rows:held?[{held_id:held}]:[]};
+ if(s.startsWith('SELECT actor'))return {rows:[]};
+ return {rows:[],rowCount:1};}};};
+const startUpdate=(from,id=901)=>({update_id:id,message:{chat:{type:'private',id:from},from:{id:from},text:'/start '+'c'.repeat(32)}});
+const withLeaveSecret=async fn=>{const previous=process.env.TELEGRAM_WEBHOOK_SECRET;process.env.TELEGRAM_WEBHOOK_SECRET='secret';try{await fn();}finally{if(previous===undefined)delete process.env.TELEGRAM_WEBHOOK_SECRET;else process.env.TELEGRAM_WEBHOOK_SECRET=previous;}};
+test('a connect link never replaces the Telegram a login already has (audit finding 1)',()=>withLeaveSecret(async()=>{
+ const db=linkDb({held:'111'});
+ await createTelegram({connect:async()=>db}).telegramWebhook('secret',startUpdate(999));
+ assert.equal(db.writes.filter(([s])=>s.startsWith('INSERT INTO hr_telegram_accounts')).length,0,'the Director keeps their Telegram');
+ const refused=db.writes.find(([s])=>s.includes("'TELEGRAM_LINK_REFUSED'"));assert.deepEqual(refused[1],['telegram:999',{login:'director1',bot:'leave'}]);
+ const warned=db.writes.find(([s,v])=>s.startsWith('INSERT INTO hr_telegram_outbox')&&v.includes('director1'));assert.ok(warned,'the real holder is told');
+}));
+test('the same Telegram may open a link again, and a login with no Telegram is connected, both on record',()=>withLeaveSecret(async()=>{
+ for(const [held,first] of [['999',false],[null,true]]){
+  const db=linkDb({held});
+  await createTelegram({connect:async()=>db}).telegramWebhook('secret',startUpdate(999));
+  assert.equal(db.writes.filter(([s])=>s.startsWith('INSERT INTO hr_telegram_accounts')).length,1);
+  assert.deepEqual(db.writes.find(([s])=>s.includes("'TELEGRAM_LINKED'"))[1],['director1',{bot:'leave',telegram:'999',first}]);
+  assert.equal(db.writes.some(([s])=>s.includes("'TELEGRAM_LINK_REFUSED'")),false);
+ }
+}));
+test('only an administrator disconnects another login, and it is written to the audit',async()=>{
+ const writes=[];const db={release(){},async query(s,v){writes.push([s,v]);return {rows:[],rowCount:1};}};const pool={connect:async()=>db,query:db.query};
+ const hr={actor:'sitehr',permissions:{site:'WCL-SASTI',hrDesktopAccess:['Master Configuration','Approval Management']}};
+ await assert.rejects(createTelegram(pool).telegramApi(hr,'disconnect-login','POST',{actor:'director1'}),{status:403});
+ assert.equal(writes.some(([s])=>s.startsWith('DELETE FROM hr_telegram_accounts')),false);
+ const admin={actor:'admin',permissions:{site:'All Sites',hrDesktopAccess:['Master Configuration']}};
+ assert.deepEqual(await createTelegram(pool).telegramApi(admin,'disconnect-login','POST',{actor:' Director1 '}),{disconnected:true,login:'director1'});
+ assert.deepEqual(writes.find(([s])=>s.includes("'TELEGRAM_DISCONNECTED'"))[1],['admin',{login:'director1'}]);
 });

@@ -93,7 +93,7 @@ export function payslipContent(slip){
     .map(k=>[k,slip.salaryHeads?.lines?.find(l=>'head_'+l.code===k)?.name||k.slice(5)])];
   // LPC (lpc-rule.mjs): Basic is the EARNED BASIC, LPC days × wage rate; the rest is Performance incentive.
   const lpc=slip.lpc;
-  const EARN=withHeads([['basic',lpc?'Earned basic (LPC)':'Basic'],['performanceIncentive','Performance incentive'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training']],slip.earnings);
+  const EARN=withHeads([['basic',lpc?'Earned basic (LPC)':'Basic'],['performanceIncentive','Performance incentive'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training'],['incrementArrear','Increment arrear']],slip.earnings);
   const DED=withHeads([['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['loanRecovery','Loan / advance'],['mess','Food (mess)']],slip.deductions);
   const left=rows(M,y,'Earnings',EARN.map(([k,l])=>[l,slip.earnings[k],lpc&&k==='basic'?lpc.lpcDays+' d x '+Number(lpc.rate).toLocaleString('en-IN'):lpc&&k==='performanceIncentive'?'-':k in rates?Number(rates[k]).toLocaleString('en-IN'):k==='overtime'&&slip.hours?slip.hours+' h':k==='paidTraining'&&slip.paidTraining?.days?slip.paidTraining.days+' d':'-']),['Gross',slip.gross],true);
   const right=rows(M+half+24,y,'Deductions',DED.map(([k,l])=>[l,slip.deductions[k]]),['Total',slip.withheld],false);

@@ -1,6 +1,27 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, punchLinkConflicts, splitMessage, unlockMessage} from './dat-rectification.mjs';
+import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, punchLinkConflicts, rectificationRead, splitMessage, unlockMessage} from './dat-rectification.mjs';
+
+test('a large Rectification read gets its own bounded database timeout and always releases the connection', async () => {
+  const calls = [];
+  const client = {query: async config => { calls.push(config); return {rows: []}; }, release: () => calls.push('release')};
+  const result = await rectificationRead({connect: async () => client}, async db => {
+    await db.query('SELECT $1::int AS n', [7]);
+    return 'ok';
+  });
+  assert.equal(result, 'ok');
+  assert.deepEqual(calls.slice(0, 4).map(call => call.text), ['BEGIN READ ONLY', "SET LOCAL statement_timeout = '85000ms'", 'SELECT $1::int AS n', 'COMMIT']);
+  assert.deepEqual(calls[2].values, [7]);
+  assert.ok(calls.slice(0, 4).every(call => call.query_timeout === 85_000));
+  assert.equal(calls.at(-1), 'release');
+});
+
+test('a failed Rectification read rolls back and releases its connection', async () => {
+  const calls = [];
+  const client = {query: async config => { calls.push(config.text); return {rows: []}; }, release: () => calls.push('release')};
+  await assert.rejects(rectificationRead({connect: async () => client}, async () => { throw new Error('failed read'); }), /failed read/);
+  assert.deepEqual(calls, ['BEGIN READ ONLY', "SET LOCAL statement_timeout = '85000ms'", 'ROLLBACK', 'release']);
+});
 
 test('a manual attendance workbook clearly belonging to another site is rejected', () => {
   const counts = [{site_id: 'majri', site_name: 'Majri OC', matches: 518}, {site_id: 'dhoptala', site_name: 'Dhoptala OC (2nd)', matches: 2}];
@@ -154,7 +175,7 @@ function fakeDb() {
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
     if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).slice(-1)};
     if (/FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === p[0])};
-    if (/requested_at>now..-make_interval/.test(sql)) return {rows: s.justAsked ? [{}] : []};
+    if (/requested_at>now..-make_interval/.test(sql)) return {rows: (s.justAsked === 'race' ? (s.asks = (s.asks || 0) + 1) > 1 : s.justAsked) ? [{}] : []};
     throw new Error('Unexpected query: ' + sql);
   };
   return {s, pool: {query}};
@@ -607,6 +628,15 @@ test('a second OTP request within a minute is refused, and nothing is sent', asy
   db.s.justAsked = true;
   await assert.rejects(api(hr, 'dat/rectification/otp', 'POST', body), e => e.status === 429 && /less than a minute ago/.test(e.message));
   assert.equal(sent.messages.length, 1);
+});
+
+// Security audit, 8 Dec 2026, finding 15: two presses at the same moment both passed the check made before the site's lock.
+test('two OTP requests at the same moment: the second is refused under the site\'s lock, and nothing more is sent', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), hr = {actor: 'damini', name: 'Damini'};
+  const body = {site: 'Majri OC', from: D[0], to: D[1], directors: ['manishchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}]};
+  db.s.justAsked = 'race';   /* the first check (before the lock) finds nothing; the check under the lock finds the other press */
+  await assert.rejects(api(hr, 'dat/rectification/otp', 'POST', body), e => e.status === 429 && /less than a minute ago/.test(e.message));
+  assert.equal(sent.messages.length, 0);
 });
 
 test('working at another site (step D): Refresh makes a locked A of the entry dates P at home, adds a missing line, and takes the line out at the work site', async () => {

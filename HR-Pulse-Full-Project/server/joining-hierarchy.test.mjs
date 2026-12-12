@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {hierarchyTemplates,validateHierarchy,nextApproval,approvalSteps,createHierarchies,withDriverTrainer,employeeHierarchy} from './joining-hierarchy.mjs';
+import {hierarchyTemplates,validateHierarchy,nextApproval,approvalSteps,createHierarchies,withDriverTrainer,employeeHierarchy,isDriverOperator,joiningSiteReference} from './joining-hierarchy.mjs';
 const configured=()=>({...hierarchyTemplates[0],enabled:true,steps:hierarchyTemplates[0].steps.map((s,i)=>({...s,approvers:i===3?['office-one','office-two']:i===4?['hr-one','hr-two']:i===5?['cmd','director','vp']:['site-'+i]}))});
 test('unassigned hierarchies can be saved only as disabled',()=>{assert.equal(validateHierarchy({...hierarchyTemplates[0],enabled:false}).enabled,false);assert.throws(()=>validateHierarchy({...hierarchyTemplates[0],enabled:true}),/Assign/);assert.equal(validateHierarchy(configured()).steps.length,6);});
+test('helpers use the Office Staff joining hierarchy, not Driver and Operator',()=>{assert.equal(isDriverOperator('TIPPER HELPER'),false);assert.equal(isDriverOperator('HELPER'),false);assert.equal(isDriverOperator('TIPPER DRIVER'),true);assert.equal(isDriverOperator('LATHE OPERATOR'),true);});
 test('site approvals stay sequential and either HR and final approver advance once',()=>{const steps=validateHierarchy(configured()).steps;const a={stage:0,requested_by:'requester',approval_steps:steps,approvers:steps.flatMap(s=>s.approvers)};assert.throws(()=>nextApproval(a,'hr-one','APPROVED'),e=>e.status===403);assert.deepEqual(nextApproval(a,'site-0','APPROVED'),{stage:1,state:'PENDING'});a.stage=2;assert.deepEqual(nextApproval(a,'site-2','APPROVED'),{stage:3,state:'PENDING'});a.stage=3;for(const actor of ['office-one','office-two'])assert.deepEqual(nextApproval(a,actor,'APPROVED'),{stage:4,state:'PENDING'});a.stage=4;for(const actor of ['hr-one','hr-two'])assert.deepEqual(nextApproval(a,actor,'APPROVED'),{stage:5,state:'PENDING'});a.stage=5;for(const actor of ['cmd','director','vp'])assert.deepEqual(nextApproval(a,actor,'APPROVED'),{stage:6,state:'APPROVED'});assert.throws(()=>nextApproval(a,'hr-two','APPROVED'),e=>e.status===403);assert.equal(nextApproval(a,'cmd','REJECTED').state,'REJECTED');});
 test('legacy approvals remain compatible and self-approval is blocked',()=>{const a={approvers:['alice','bob'],stage:0,requested_by:'alice'};assert.equal(approvalSteps(a).length,2);assert.throws(()=>nextApproval(a,'alice','APPROVED'),e=>e.status===403);});
 test('rejects duplicate approvers and hierarchy edits by site-restricted users',async()=>{const data=configured();data.steps[1].approvers=['site-0'];assert.throws(()=>validateHierarchy(data),/only one step/);const service=createHierarchies({});await assert.rejects(service.saveHierarchy({permissions:{hrDesktopAccess:['Master Configuration'],site:'NCL-DUDE'}},configured()),e=>e.status===403);});
@@ -49,6 +50,15 @@ test('NCL and WCL add Driver Trainer before Project Manager; Nagpur does not',()
  for(const t of hierarchyTemplates)assert.deepEqual(t.steps.slice(1,3).map(s=>s.label),["NCL","WCL"].includes(t.group)?['Driver Trainer','Project Manager']:t.steps.slice(1,3).map(s=>s.label));
  assert.deepEqual(hierarchyTemplates.filter(t=>t.group==='WCL').map(t=>t.name),['Sasti OB','Dhoptala OB','Gauri Pauni OB','Majri OB','Hindustan Lalpeth OC']);
  assert.ok(!hierarchyTemplates.find(t=>t.code==='CMLL-CO').steps.some(s=>s.label==='Driver Trainer'));
+});
+test('joining display names resolve to the Site Master code used by Approval Master',()=>{
+ assert.equal(joiningSiteReference('Sasti OB'),'WCL-SASTI');
+ assert.equal(joiningSiteReference('Sasti OC'),'WCL-SASTI');
+ assert.equal(joiningSiteReference('Majri OC'),'WCL-MAJRI');
+ assert.equal(joiningSiteReference('Dhoptala OB 2nd'),'WCL-DHOPTALA');
+ assert.equal(joiningSiteReference('Gouri Pauni OB 2nd'),'WCL-GAURI');
+ assert.equal(joiningSiteReference('Dudhichua East OB'),'NCL-DUDE');
+ assert.equal(joiningSiteReference('not configured'),'not configured');
 });
 test('saved NCL hierarchies show an empty Driver Trainer step before Project Manager',()=>{
  const saved={code:'NCL-JAYANT',group:'NCL',steps:[{stage:1,label:'HR Manager',approvers:['a']},{stage:1,label:'Project Manager',approvers:['b']},{stage:2,label:'HR Manager — either one',approvers:['c']},{stage:2,label:'Final approval — any one',approvers:['d']}]};

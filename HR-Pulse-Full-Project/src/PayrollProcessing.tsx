@@ -16,7 +16,7 @@ type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boo
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
-  overtime:'Overtime pay',bonus:'Bonus',incentive:'Incentive',paidTraining:'Paid training',loanRecovery:'Loan / advance recovery',mess:'Food (mess)',pf:'Employee PF',esic:'Employee ESIC',pt:'Professional tax',tds:'TDS',
+  overtime:'Overtime pay',bonus:'Bonus',incentive:'Incentive',paidTraining:'Paid training',incrementArrear:'Increment arrear',loanRecovery:'Loan / advance recovery',mess:'Food (mess)',pf:'Employee PF',esic:'Employee ESIC',pt:'Professional tax',tds:'TDS',
   leaveEncashment:'Leave encashment',gratuity:'Gratuity',otherDues:'Other dues',recovery:'Recovery',alreadyPaid:'Amount already paid',net:'Settlement balance'
 };
 const workflows=[

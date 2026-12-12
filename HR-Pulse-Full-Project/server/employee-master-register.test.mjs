@@ -1,3 +1,4 @@
+import {employeeRegisterLabels,LABELS_KEEP_MS} from './employee-register-page.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createEmployeeMasterRegister,reportBankDetails,employeeSourceFields,joiningDateText} from './employee-master-register.mjs';
@@ -316,7 +317,9 @@ test('Employee Master lists the employees who joined through HR Pulse with the i
   assert.equal(result.total,2);
   assert.deepEqual(result.rows.map(row=>[row.id,row.employeeId,row.site,row.region,row.source]),[['r1','CMLL101','Majri OB','WCL',undefined],['j1','CMLL22501','Majri OB','WCL','joining']]);
   assert.deepEqual(result.sites,[{code:'WCL-MAJRI',label:'Majri OB'},{code:'NAGPUR-CO',label:'Nagpur CO'}]);
-  assert.equal(queries.length,1,'page, count and site choices share one database read');
+  assert.equal(queries.filter(q=>q.sql.includes('count(*) FROM matching')).length,1,'page, count and site choices share one database read');
+  assert.equal(queries.length,2,'and the column names are one read of their own');
+  assert.doesNotMatch(queries[0].sql,/jsonb_array_elements\(r\.data->'sources'\) AS workbook/,'the page no longer unpacks every saved field');
   for (const {sql} of queries) {
     assert.match(sql,/^WITH live AS MATERIALIZED/);
     assert.match(sql,/imported AS MATERIALIZED/);
@@ -346,4 +349,32 @@ test('a joined employee is viewed from Employee Master with work details only, a
   assert.deepEqual(await service.employeeMasterRegisterDetails(admin,id),{name:'New Joiner',source:'joining',sources:[],
     fields:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',workingHours:'12 hours'}});
   await assert.rejects(service.employeeMasterRegisterDetails(admin,id,true),{status:409,message:/Update Existing Employee/});
+});
+
+test('column names are read apart from the page, kept ten minutes and never block it again',async()=>{
+  let reads=0,answer=async()=>({rows:[{labels:['OLD']}]});
+  const pool={query:(sql,values)=>{reads++;return answer(sql,values);}};
+  let time=1_000_000;const now=()=>time;
+  const ask=(scope=null)=>employeeRegisterLabels(pool,{lines:'WITH lines AS ()',scope},now);
+  assert.deepEqual(await Promise.all([ask(),ask()]),[['OLD'],['OLD']]);
+  assert.equal(reads,1,'two pages at once share one read');
+  time+=LABELS_KEEP_MS-1;assert.deepEqual(await ask(),['OLD']);assert.equal(reads,1);
+  let finish;answer=()=>new Promise(resolve=>{finish=resolve;});
+  time+=1;assert.deepEqual(await ask(),['OLD'],'an old list is given at once while the new one is read');
+  assert.equal(reads,2);
+  finish({rows:[{labels:['NEW']}]});await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(await ask(),['NEW']);assert.equal(reads,2);
+  answer=async()=>({rows:[{labels:['SITE']}]});
+  assert.deepEqual(await ask(['b','a']),['SITE'],'another login scope has its own list');
+  assert.deepEqual(await ask(['a','b']),['SITE']);assert.equal(reads,3);
+});
+
+test('a failed read of the column names does not fail the page, and is tried again',async t=>{
+  const logged=t.mock.method(console,'error',()=>{});
+  let fail=true;
+  const pool={query:async()=>{if(fail)throw Object.assign(new Error('canceling statement due to statement timeout'),{code:'57014'});return {rows:[{labels:['A']}]};}};
+  const ask=()=>employeeRegisterLabels(pool,{lines:'WITH lines AS ()',scope:null});
+  assert.deepEqual(await ask(),[]);
+  assert.equal(logged.mock.callCount(),1);
+  fail=false;assert.deepEqual(await ask(),['A']);
 });

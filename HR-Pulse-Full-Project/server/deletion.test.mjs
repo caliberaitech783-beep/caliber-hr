@@ -12,7 +12,7 @@ test('rejects unauthorized, unsupported and duplicate selection before transacti
 test('employee records support the same guarded bulk-delete workflow',()=>assert.ok(deletableKinds.includes('employees')));
 
 for(const status of ['PENDING','APPROVED'])test(`a single ${status.toLowerCase()} OD can be permanently deleted with its approval history`,async()=>{
- const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass']}};
+ const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass','Employee Master']}};
  const {service,queries}=fixture({status,approval:true});
  assert.deepEqual(await service.deleteRecords(odUser,'outDutyRequests',input),{deleted:1});
  assert.ok(queries.some(query=>query.startsWith('DELETE FROM hr_approvals')));
@@ -21,8 +21,9 @@ for(const status of ['PENDING','APPROVED'])test(`a single ${status.toLowerCase()
  assert.equal(queries.at(-1),'COMMIT');
 });
 
-const leaveUser={actor:'another.user',permissions:{hrDesktopAccess:['Leave / OD / Gatepass'],leaveOnly:true}};
-test('a leave user can delete another requester’s draft within their existing scope',async()=>{
+const leaveUser={actor:'another.user',permissions:{hrDesktopAccess:['Leave / OD / Gatepass','Employee Master']}};
+/* Security audit, 8 Dec 2026, finding 5: these are HR logins. An employee login (Leave menu alone) is refused; see security-audit.test.mjs. */
+test('an HR login can delete another requester’s draft within its existing scope',async()=>{
  const {service,queries}=fixture({status:'DRAFT'});
  assert.deepEqual(await service.deleteRecords(leaveUser,'leaveRequests',{...input,siteId}),{deleted:1});
  assert.ok(queries.some(query=>query.startsWith('INSERT INTO hr_audit')));
@@ -89,7 +90,7 @@ test('all-status leave purge still requires an explicit selected site',async()=>
 });
 
 test('site-wise OD preview and permanent purge include every status but only the selected site',async()=>{
- const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass']}};
+ const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass','Employee Master']}};
  const preview=createDeletion({async query(sql,values){assert.match(sql,/r\.kind='outDutyRequests'/);assert.match(sql,/selected_site\.id::text=\$3/);assert.equal(values[2],siteId);return {rows:input.records};}});
  assert.deepEqual(await preview.deleteOdPreview(odUser,{siteId}),input);
  const queries=[];const db={release(){},async query(sql){queries.push(sql);if(sql.startsWith('SELECT r.*'))return {rows:[{id,version:1,status:'APPROVED',code:'OD-1',name:'Site OD',data:{siteId}}]};return {rows:[],rowCount:0};}};
@@ -102,7 +103,7 @@ test('site-wise OD preview and permanent purge include every status but only the
 });
 
 test('site-wise OD purge requires a site and its exact confirmation phrase',async()=>{
- const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass']}};
+ const odUser={actor:'hr',permissions:{hrDesktopAccess:['Leave / OD / Gatepass','Employee Master']}};
  const service=createDeletion({connect:()=>{throw Error('must not connect');}});
  await assert.rejects(service.deleteOdPreview(odUser,{}),/Select Site \/ Office/);
  await assert.rejects(service.deleteOdRecords(odUser,{...input,siteId,confirmation:'DELETE'}),/DELETE ALL OD RECORDS/);

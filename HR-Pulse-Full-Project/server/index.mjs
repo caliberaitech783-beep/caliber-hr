@@ -82,6 +82,9 @@ const telegramTimer=setInterval(async()=>{if(telegramSending)return;telegramSend
 // Salary Hold (salary-hold.mjs): Pulse-II's salary steps told on the CALIBER HR bot, read once a minute.
 const service=createService(pool);let salaryHoldReading=false;
 const salaryHoldTimer=setInterval(async()=>{if(salaryHoldReading)return;salaryHoldReading=true;try{await service.pollSalaryHold();}catch{console.error('Salary Hold feed read failed');}finally{salaryHoldReading=false;}},60_000);salaryHoldTimer.unref();
+// Salary Increment (salary-increments.mjs): an approved Non-HPC increment changes the salary once its effective date has come.
+let incrementsApplying=false;const applyIncrements=async()=>{if(incrementsApplying)return;incrementsApplying=true;try{await service.applyIncrements();}catch{console.error('Salary Increment apply failed');}finally{incrementsApplying=false;}};
+void applyIncrements();const incrementTimer=setInterval(applyIncrements,30*60*1000);incrementTimer.unref();
 const refreshAssetReminders=()=>assetReminders(pool).catch(()=>console.error('Asset reminder refresh failed'));
 await refreshAssetReminders();
 const assetReminderTimer=setInterval(refreshAssetReminders,60*60*1000);assetReminderTimer.unref();

@@ -231,6 +231,8 @@ test('Resend OTP: the older OTP messages are closed, the new one stays open, and
   await service.decide(rhr,approvalId,{decision:'APPROVED',version:1});
   const first=state.outbox.at(-1),old=first.message.match(/OTP: (\d{6})/)[1];
   assert.equal(first.key,`employee-otp:${approvalId}:0`);
+  await assert.rejects(service.leaveOtp(rhr,approvalId,{},false),{status:429,message:/less than a minute ago/},'one Resend a minute (audit finding 6)');
+  state.otp={...state.otp,requestedAt:new Date(Date.now()-61000).toISOString()};   /* a minute later */
   await service.leaveOtp(rhr,approvalId,{},false);await tick();
   const second=state.outbox.at(-1),fresh=second.message.match(/OTP: (\d{6})/)[1];
   assert.equal(second.key,`employee-otp:${approvalId}:1`);
@@ -238,6 +240,25 @@ test('Resend OTP: the older OTP messages are closed, the new one stays open, and
   assert.match(state.closed[0].note,/This OTP no longer works: a new OTP was sent/);
   if(old!==fresh)await assert.rejects(service.leaveOtp(rhr,approvalId,{otp:old},true),/Wrong OTP/,'the old OTP is refused');
   assert.equal((await service.leaveOtp(rhr,approvalId,{otp:fresh},true)).final,true);
+ });
+});
+test('audit finding 6: wrong OTPs add up across Resend; after 15 the OTP is closed and a Director approves directly',async()=>{
+ await withEnv(botEnv,async()=>{
+  const {state,service}=trackDb();
+  await service.decide(rhr,approvalId,{decision:'APPROVED',version:1});
+  const later=()=>{state.otp={...state.otp,requestedAt:new Date(Date.now()-61000).toISOString()};};
+  for(let round=0;round<3;round++){
+   const right=state.outbox.at(-1).message.match(/OTP: (\d{6})/)[1],wrong=right==='000000'?'111111':'000000';
+   for(let i=0;i<5;i++)await assert.rejects(service.leaveOtp(rhr,approvalId,{otp:wrong},true),/Wrong OTP|Too many/);
+   assert.equal(state.otp.wrongTotal,(round+1)*5,'the count is carried into each new OTP');
+   if(round<2){later();await service.leaveOtp(rhr,approvalId,{},false);await tick();assert.equal(state.otp.attempts,0);}
+  }
+  later();
+  await assert.rejects(service.leaveOtp(rhr,approvalId,{},false),{status:429,message:/OTP is closed: a Director must approve it directly/},'no new OTP');
+  const right=state.outbox.at(-1).message.match(/OTP: (\d{6})/)[1];
+  await assert.rejects(service.leaveOtp(rhr,approvalId,{otp:right},true),{status:429,message:/OTP is closed/},'even the right OTP');
+  await service.decide({actor:'mohitchadda',name:'Mohit',...perms},approvalId,{decision:'APPROVED',version:state.approval.version});
+  assert.equal(state.approval.state,'APPROVED','the Director\'s own approval still works');
  });
 });
 test('a Director\'s own approval or rejection closes the OTP messages of all the Directors',async()=>{

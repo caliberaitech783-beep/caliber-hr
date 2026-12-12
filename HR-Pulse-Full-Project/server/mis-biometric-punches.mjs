@@ -36,6 +36,7 @@ import {readDeputations,deputationOn} from './dat-deputation.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {workingHoursNumber} from './working-hours.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
+import {integrationRead} from './integration-read.mjs';
 
 export const MIS_PUNCH_MAX_DAYS=31;
 export const MIS_PUNCH_MAX_ROWS=1_000_000;
@@ -168,13 +169,13 @@ export function personFeed({punches,wh=null,from,to,exempt=()=>false,corrected=(
 
 export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY,today=indiaDay,calendar=loadHrCalendar,now=Date.now,keepMs=MIS_PUNCH_KEEP_MS,maxRows=MIS_PUNCH_MAX_ROWS}={}){
  // A database started before one of the two lists existed sends none of it.
- const optional=(sql,params)=>pool.query(sql,params).then(result=>result.rows,error=>{if(error?.code==='42P01')return [];throw error;});
+ const optional=(db,sql,params)=>db.query(sql,params).then(result=>result.rows,error=>{if(error?.code==='42P01')return [];throw error;});
 
  /** Who is present without a punch on which date: Map(employee number → Map(date → {site,code,by})). */
- async function exemptDays(listed,from,to){
+ async function exemptDays(db,listed,from,to){
   const day=today(),last=to<day?to:day,out=new Map();
   if(!listed.length||last<from)return out;
-  const marks=await calendar(pool,[...new Set(listed.map(entry=>text(entry.employee_id)).filter(Boolean))],from,to,day);
+  const marks=await calendar(db,[...new Set(listed.map(entry=>text(entry.employee_id)).filter(Boolean))],from,to,day);
   const away=new Set();
   for(const person of marks?.rows||[])for(const mark of person.days||[])if(NOT_AT_WORK.has(mark.calendar))away.add(employeeNumber(person.code)+'|'+mark.date);
   for(const entry of listed){
@@ -191,13 +192,13 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
 
  /** The punches of the machines, EDGE_DAYS either side of the dates, a few days in a statement and one statement at a
      time: each stays well inside the pool's time limit and takes one of its five connections. Returns the pieces. */
- async function readPunches(keys,from,to){
+ async function readPunches(db,keys,from,to){
   const pieces=[],last=dayShift(to,EDGE_DAYS);
   let count=0;
   for(let start=dayShift(from,-EDGE_DAYS);start<=last;start=dayShift(start,MIS_PUNCH_READ_DAYS)){
    const end=dayShift(start,MIS_PUNCH_READ_DAYS-1);
    let rows;
-   try{rows=(await pool.query(MIS_DAT_PUNCHES_SQL,[keys,start,end<last?end:last])).rows;}
+   try{rows=(await db.query(MIS_DAT_PUNCHES_SQL,[keys,start,end<last?end:last])).rows;}
    catch(error){
     // PostgreSQL ended the statement (57014), or the answer did not arrive in the pool's time: say so, as "try again".
     if(error?.code==='57014'||/timeout/i.test(String(error?.message)))fail('HR Pulse is busy reading the punches. Try again in a moment.',503);
@@ -210,12 +211,12 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
   return pieces;
  }
 
- async function read(from,to){
+ async function read(db,from,to){
   // The two lists are read from the day before as well: personFeed works that day out, and nothing of it is sent.
   const eve=dayBefore(from);
-  const [machines,edits,listed,lockedRows]=await Promise.all([pool.query(MIS_DAT_MACHINES_SQL).then(result=>result.rows),optional(MIS_DAT_CORRECTIONS_SQL,[eve,to]),optional(MIS_DAT_EXCEPTIONS_SQL,[eve,to]),optional(MIS_DAT_LOCKED_ABSENT_SQL,[from,to])]);
-  const exempt=await exemptDays(listed,eve,to);
-  const pieces=machines.length?await readPunches(machines.map(machine=>machine.machine_key),from,to):[];
+  const [machines,edits,listed,lockedRows]=await Promise.all([db.query(MIS_DAT_MACHINES_SQL).then(result=>result.rows),optional(db,MIS_DAT_CORRECTIONS_SQL,[eve,to]),optional(db,MIS_DAT_EXCEPTIONS_SQL,[eve,to]),optional(db,MIS_DAT_LOCKED_ABSENT_SQL,[from,to])]);
+  const exempt=await exemptDays(db,listed,eve,to);
+  const pieces=machines.length?await readPunches(db,machines.map(machine=>machine.machine_key),from,to):[];
 
   // The punches by site and person. One person can have two machine user IDs at a site and use two machines there
   // (canonicalDatBiometricId, as on the DAT attendance sheet); the same punch under two of them is one punch.
@@ -224,7 +225,7 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
   const machineOf=new Map(machines.map(machine=>[machine.machine_key,machine]));
   // Working at another site (owner, 8 Dec 2026, dat-deputation.mjs): a punch of a deputed machine ID on the work site's
   // machines, on a date of the entry, is sent under the home site, as the person of the home site. No entry: as before.
-  const deputations=pieces.length?await readDeputations(pool,dayShift(from,-EDGE_DAYS),dayShift(to,EDGE_DAYS)):[];
+  const deputations=pieces.length?await readDeputations(db,dayShift(from,-EDGE_DAYS),dayShift(to,EDGE_DAYS)):[];
   const deputedKeys=new Map();
   for(const rows of pieces)for(const row of rows){
    const machine=machineOf.get(row.device_serial);
@@ -258,8 +259,8 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
   const sites=[...sitesById.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
   const wanted=site=>[...new Set([...[...site.people.values()].filter(person=>person.inDates).map(person=>person.matchId),...site.edits.keys()])];
   const plainIds=[...new Set(sites.filter(site=>!site.aForm).flatMap(wanted))];
-  const plain=plainIds.length?await matchIds(pool,{id:'',name:''},plainIds):new Map();
-  for(const site of sites)site.who=!site.aForm?plain:wanted(site).length?await matchIds(pool,{id:site.id,name:site.name},wanted(site)):new Map();
+  const plain=plainIds.length?await matchIds(db,{id:'',name:''},plainIds):new Map();
+  for(const site of sites)site.who=!site.aForm?plain:wanted(site).length?await matchIds(db,{id:site.id,name:site.name},wanted(site)):new Map();
   // The deputed person is the Employee Master line the entry names (its own copy of the map: plain is shared by sites).
   for(const site of sites)if(deputedKeys.has(site.id)){
    site.who=new Map(site.who);
@@ -326,7 +327,7 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query),id=from+'|'+to,held=kept.get(id);
    if(held&&held.until>now())return held.run;
-   const run=read(from,to);
+   const run=integrationRead(pool,db=>read(db,from,to));
    kept.set(id,{run,until:now()+keepMs});
    run.catch(()=>{if(kept.get(id)?.run===run)kept.delete(id);});
    for(const [other,entry] of kept)if(other!==id&&(entry.until<=now()||kept.size>KEPT_READS))kept.delete(other);
@@ -336,7 +337,7 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const {from,to}=readPunchRange(query);
-   const rows=await optional(MIS_FINAL_ATTENDANCE_SQL,[from,to]);
+   const rows=await optional(pool,MIS_FINAL_ATTENDANCE_SQL,[from,to]);
    return {generatedAt:new Date().toISOString(),from,to,attendance:rows.map(row=>({
     employeeCode:text(row.employee_code),date:row.day,status:misFinalStatus(row.status),site:siteLabel(row)
    }))};

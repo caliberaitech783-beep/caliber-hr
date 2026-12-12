@@ -1,6 +1,7 @@
 // One employee number, one person (owner, 23 Nov 2026). Until this rule a new joiner's number was counted from the
 // joining forms alone and landed on numbers the Employee Master register already gave to working drivers.
 // The people and numbers below are made up.
+import {reserveEmployeeCode} from './employee-code.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -146,9 +147,10 @@ test('the register import does not add a second line for a number that is alread
 
 test('the service asks the register too when it gives a number or saves a joining form',()=>{
  const service=readFileSync(new URL('./service.mjs',import.meta.url),'utf8');
- assert.ok(service.includes('const {held,issued}=await heldNumbers(db,isEmployeeEntry);next=nextEmployeeNumber(held,issued);'));
+ const reserve=readFileSync(new URL('./employee-code.mjs',import.meta.url),'utf8');
+ assert.ok(reserve.includes('const {held,issued}=await heldNumbers(db,isEmployeeEntry);next=nextEmployeeNumber(held,issued);'));
  assert.ok(service.includes("if(kind==='employees'&&(!existing||employeeNumber(existing.code)!==employeeNumber(data.code))){"));
- assert.ok(service.includes("await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['employee-code:'+(ours?'CMLL':prefix)]);"),'CMLL and CMPL share one count');
+ assert.ok(reserve.includes("await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['employee-code:'+(ours?'CMLL':prefix)]);"),'CMLL and CMPL share one count');
 });
 
 test('a number on a rejected or cancelled form only is given up; a live form keeps it and is named',async()=>{
@@ -175,7 +177,7 @@ test('a number on a rejected or cancelled form only is given up; a live form kee
 
 test('the service gives up a number held only by closed forms and names the form that holds a code',()=>{
  const service=readFileSync(new URL('./service.mjs',import.meta.url),'utf8');
- assert.ok(service.includes('const stale=(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);'));
+ assert.ok(readFileSync(new URL('./employee-code.mjs',import.meta.url),'utf8').includes('const stale=worked||(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);'));
  assert.ok(service.includes('if(holder)throw problem(codeTakenMessage(data.code,holder),409);'));
 });
 
@@ -193,4 +195,24 @@ test('a complete form takes over only the same person\'s unsent draft',async()=>
  const service=readFileSync(new URL('./service.mjs',import.meta.url),'utf8');
  assert.ok(service.includes("const draft=(submitForApproval||trialClearance)&&input.code?ownUnsentDraft(await formsWithCode(db,input.code),input.name):null;"));
  assert.ok(service.includes("await save(db,profile,'employees',{...input,version:draft.version},draft.id)"));
+});
+
+// Owner, 12 Dec 2026: a person who rejoins gets a new Employee ID.
+test('rejoining gives a new number: the one the person worked under is not reused',async()=>{
+ const reserved=[{code:'CMLL22600',aadhaar:'234500000009'}];
+ const inner=store({records:[{id:'e1',kind:'employees',code:'CMLL22600',name:'Old Self',status:'ACTIVE'}]});
+ const db={async query(sql,params=[]){
+  if(sql.includes("kind='companies'"))return {rows:[{code:'CMLL',name:'Caliber'}]};
+  if(sql.includes('pg_advisory_xact_lock'))return {rows:[]};
+  if(sql.includes("data->>'aadhaar'=$1"))return {rows:reserved.filter(row=>row.aadhaar===params[0]&&!sql.includes('trialFormNo'))};
+  if(sql.startsWith("DELETE FROM hr_records WHERE kind='employeeCodes'")){reserved.splice(reserved.findIndex(row=>row.code===params[0]),1);return {rows:[]};}
+  if(sql.startsWith('DELETE FROM hr_records r'))return {rows:[]};
+  if(sql.startsWith('INSERT INTO hr_records')){reserved.push({code:params[0],aadhaar:params[2].aadhaar});return {rows:[]};}
+  return inner.query(sql,params);
+ }};
+ const ask=rejoin=>reserveEmployeeCode(db,{aadhaar:'234500000009',company:'CMLL',actor:'hr',rejoin});
+ assert.equal((await ask(false)).code,'CMLL22600','a new joining keeps the Aadhaar\'s number');
+ const fresh=await ask(true);
+ assert.notEqual(fresh.code,'CMLL22600');assert.equal(fresh.reused,false);
+ assert.deepEqual(await ask(true),{code:fresh.code,prefix:'CMLL',reused:true},'asking again gives the same new number');
 });

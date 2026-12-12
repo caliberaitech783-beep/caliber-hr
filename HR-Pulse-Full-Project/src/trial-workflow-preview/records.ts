@@ -32,6 +32,7 @@ export type Candidate = {
 };
 export type History = {role: Role; action: string; by: string; at: string; note?: string};
 export type Trial = Candidate & {
+  joined?: {employeeCode:string;employeeId:string}|null;
   id: string; formNo: string; batch: string; site: string; createdAt: string;
   stage: Stage; result: Result; history: History[]; outcome?: Outcome & {at: string};
   /** Part 1 reached the server, so the Driver Trainer and the admin overview can see it. */
@@ -65,10 +66,10 @@ export function approvalStage(history: History[], resultAt=''): Stage {
 export const normalizeTrialApproval=(row:Trial):Trial=>row.outcome&&row.result==='PASS'&&row.stage!=='trainer'
   ?{...row,stage:approvalStage(row.history,row.outcome.at)}:row;
 export const isClearedForJoining = (row: Trial): row is Trial & {stage: 'done'; result: 'PASS'; outcome: NonNullable<Trial['outcome']>} =>
-  row.stage === 'done' && row.result === 'PASS' && approvalStage(row.history,row.outcome?.at)==='done' && (row.outcome?.post === 'Driver' || row.outcome?.post === 'Operator');
+  !row.joined && row.stage === 'done' && row.result === 'PASS' && approvalStage(row.history,row.outcome?.at)==='done' && (row.outcome?.post === 'Driver' || row.outcome?.post === 'Operator');
 export const post = (value: string): Post => value === 'Operator' ? 'Operator' : 'Driver';
 export const equipment = (row: Candidate) => row.vehicles.map(item => item === 'Other' ? row.otherVehicle || item : item).join(', ');
-export const status = (row: Trial) => row.stage === 'done'
+export const status = (row: Trial) => row.joined ? `Joined${row.joined.employeeCode?' · '+row.joined.employeeCode:''}` : row.stage === 'done'
   ? row.result === 'PASS' ? 'Cleared to join' : 'Closed – fail'
   : STAGES.find(([stage]) => row.stage === stage)?.[2] || '';
 const INDIA = 'Asia/Kolkata';
@@ -84,7 +85,7 @@ export function nextNumber(records: Trial[], offset = 0) {
   const start = month < 4 ? year-1 : year;
   const prefix = `TF/${start}-${String(start+1).slice(-2)}/`;
   const last = Math.max(0,...records.filter(row => row.formNo.startsWith(prefix)).map(row => Number(row.formNo.slice(prefix.length))||0));
-  return prefix+String(last+offset+1).padStart(4,'0');
+  return prefix+String(last+offset+1).padStart(3,'0');
 }
 export function licenceDate(value: string) {
   if (!value) return '';
@@ -99,7 +100,7 @@ export const directorDecided = (row: Pick<Trial,'history'>) => row.history.some(
 export function candidateProblem(candidate: Candidate, records: Trial[]) {
   if (!candidate.name) return 'Enter the candidate name.';
   if (!/^\d{10}$/.test(candidate.mobile)) return 'Mobile number must be 10 digits.';
-  if (candidate.aadhaar && !/^\d{12}$/.test(candidate.aadhaar)) return 'Enter a 12-digit Aadhaar number or leave it blank.';
+  if (!/^\d{12}$/.test(candidate.aadhaar)) return 'Enter the 12-digit Aadhaar number.';
   if (candidate.aadhaar && records.some(row => row.aadhaar === candidate.aadhaar && directorDecided(row) && row.stage === 'rejected'))
     return 'The Directors rejected this candidate. A new trial cannot be sent for approval.';
   if (candidate.aadhaar && records.some(row => row.aadhaar === candidate.aadhaar && row.stage !== 'rejected' && row.result !== 'FAIL'))

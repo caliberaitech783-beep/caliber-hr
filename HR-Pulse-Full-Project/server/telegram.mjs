@@ -1,13 +1,16 @@
 import {buildPdf} from './pdf.mjs';
+import {trialJoiningStatuses} from './trial-joining-status.mjs';
 import {SALARY_HOLD_URL} from './salary-hold.mjs';
 import {hierarchyTemplates,currentHierarchy,withOfficeHr,withDriverTrainer} from './joining-hierarchy.mjs';
 import {randomBytes,randomInt,createHash,timingSafeEqual} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
+import {beforeNewOtp,beforeOtpCheck,wrongSoFar} from './otp-limits.mjs';
 import {assignedSites} from './scope.mjs';
 import {trialHistoryWithSteps,trialReviewStage,trialStepNames,directorDecided,DIRECTOR_FINAL_MESSAGE,DIRECTOR_REJECTED_MESSAGE} from './trial-review.mjs';
 import {nagpurRecipients} from './employee-addition-bot.mjs';
 import {additionRoster,connectInviteMessage} from './addition-roster.mjs';
 import {withTrialRouting} from './trial-routing.mjs';
+import {giveTrialEmployeeId,trialAadhaar} from './trial-employee-id.mjs';
 import {trialAccess,requireTrialRole,canReadTrial,trialSite,assignedTrialSites} from './trial-access.mjs';
 import {trialStatusRoster,trialStatusInvite,TRIAL_STATUS_CONNECTED,TRIAL_STATUS_WELCOME} from './trial-status-bot.mjs';
 import {employeeTrackRoster,employeeTrackInvite,EMPLOYEE_TRACK_CONNECTED,EMPLOYEE_TRACK_ALREADY,EMPLOYEE_TRACK_WELCOME,otpReplacedNote} from './employee-track.mjs';
@@ -170,13 +173,29 @@ export async function directorRejectedTrial(db,aadhaar){
  const digits=String(aadhaar||'').replace(/\D/g,'');if(!/^\d{12}$/.test(digits))return '';
  return (await db.query(`SELECT code FROM hr_records WHERE kind='trialForms' AND status='REJECTED' AND (data->'lastDecision'->>'reviewer'='director' OR data->'history' @> '[{"role":"director","action":"Rejected"}]'::jsonb) AND ${AADHAAR_SQL}=$1 LIMIT 1`,[digits])).rows[0]?.code||'';
 }
-/* Next unused number in the same series, e.g. TF/2026-27/0001 → TF/2026-27/0007 when 0006 is the highest saved. */
+/* Next unused number in the same series, three digits at least (owner, 12 Dec 2026: TF/2026-27/XXX):
+   TF/2026-27/007 when 006 (or an older 0006) is the highest saved; after 999 comes 1000. */
 export async function nextFreeTrialNumber(db,formNo){
- const match=String(formNo).match(/^(.*\/)(\d+)$/),prefix=match?match[1]:String(formNo)+'/',width=Math.max(4,match?.[2].length||0);
+ const match=String(formNo).match(/^(.*\/)(\d+)$/),prefix=match?match[1]:String(formNo)+'/';
  const like=prefix.replace(/[\\%_]/g,c=>'\\'+c)+'%';
  const codes=(await db.query("SELECT code FROM hr_records WHERE kind IN ('trialForms','trialWorkflow') AND code LIKE $1",[like])).rows.map(row=>String(row.code));
  const last=Math.max(0,...codes.map(code=>code.slice(prefix.length)).filter(rest=>/^\d+$/.test(rest)).map(Number));
- return prefix+String(last+1).padStart(width,'0');
+ return prefix+String(last+1).padStart(3,'0');
+}
+/* 003 and the older 0003 are one number: true when a saved trial form holds it, however it is padded. */
+export async function trialNumberTaken(db,formNo){
+ const match=String(formNo).match(/^(.*\/)(\d+)$/);if(!match)return false;
+ const like=match[1].replace(/[\\%_]/g,c=>'\\'+c)+'%';
+ const codes=(await db.query("SELECT code FROM hr_records WHERE kind='trialForms' AND code LIKE $1",[like])).rows||[];
+ return codes.some(row=>{const rest=String(row.code).slice(match[1].length);return /^\d+$/.test(rest)&&Number(rest)===Number(match[2]);});
+}
+function sameCandidate(saved,fields){
+ const name=f=>String(f?.['Name of candidate']||'').trim().toLowerCase(),aadhaar=trialAadhaar(saved?.fields);
+ return Boolean((aadhaar&&aadhaar===trialAadhaar(fields))||name(saved?.fields)===name(fields));
+}
+export function trialSeriesStart(now=new Date()){
+ const india=new Date(now.getTime()+5.5*60*60*1000),year=india.getUTCFullYear(),start=india.getUTCMonth()<3?year-1:year;
+ return `TF/${start}-${String(start+1).slice(-2)}/`;
 }
 export function trialSubmittedMessage(record){const f=record.fields||{};return ['🚛 VEHICLE TRIAL RESULT','','Trial Form Submitted',`Name: ${dash(f['Name of candidate'])}`,`Post: ${dash(f['Post applied for']||record.department)}`,`Vehicle: ${dash(vehicleOf(f))}`,`Experience: ${dash(f['Total experience (years)'])}`,`Referred by: ${dash(f['Referred by'])}`,`Trial date: ${dash(fmtDate(f['Trial date & time']))}`,`Form No: ${record.formNo}`,`Trial by: ${dash(record.trialBy||'driver trainer')}`,'Status: Sent to driver trainer',`Site: ${dash(record.site||record.heading)}`].join('\n');}
 /* Part 1 – batch */
@@ -290,6 +309,10 @@ const leaveRequestLink=async(db,actor)=>{const token=randomBytes(24).toString('b
  await db.query("DELETE FROM hr_telegram_link_tokens WHERE expires_at<now()");
  await db.query("INSERT INTO hr_telegram_link_tokens(hash,actor,bot,expires_at) VALUES($1,$2,'leave-request',now()+interval '7 days')",[hash(token),actor]);
  return `https://t.me/${botUsername('leave-request')}?start=${token}`;};
+/* Security audit, 8 Dec 2026, finding 1 (see the link-opening guard in telegramWebhook). */
+const LINK_REFUSED='This HRMS login is already connected to another Telegram account, so this link was not used. The person must first open HRMS › Telegram Hierarchy › Disconnect my account, or ask the HR administrator to disconnect it, and then open a new link.';
+const LINK_REFUSED_WARNING='⚠️ Someone opened a connect link for your Caliber HR login from another Telegram account. It was refused and nothing changed. If this was not you, tell the HR administrator.';
+const linkMadeFor=(db,profile,login,bot)=>login===profile.actor?null:db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINK_MADE','telegram',NULL,$2)",[profile.actor,{login,bot}]);
 const trialSiteNames=()=>hierarchyTemplates.filter(t=>!t.code.startsWith('CMLL-')).map(t=>t.name);
 async function cmllConnectLink(db,actor,minutes=10){
  const token=randomBytes(24).toString('base64url');
@@ -587,7 +610,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    const code='JA-'+hash(id).slice(0,12).toUpperCase();
    const existing=(await pool.query("SELECT data FROM hr_records WHERE kind='joiningApprovals' AND code=$1",[code])).rows[0]?.data;
    if(existing&&existing.status==='APPROVED')return {required:true,status:'APPROVED',approvedBy:existing.approvedBy,approvedAt:existing.approvedAt,candidate:existing.candidate};
-   const otp=String(Math.floor(100000+Math.random()*900000)),expires=new Date(Date.now()+JOINING_OTP_MINUTES*60000).toISOString();
+   const otp=String(randomInt(100000,1000000)),expires=new Date(Date.now()+JOINING_OTP_MINUTES*60000).toISOString();
    const data={status:'PENDING',draftId:id,candidate:String(input.candidate||'').trim().slice(0,120),post:String(input.post||'').trim().slice(0,80),site:String(input.site||'').trim().slice(0,80),company:String(input.company||'').trim().slice(0,80),submittedBy:profile.actor,requestedAt:new Date().toISOString(),otpHash:hash(code+':'+otp),expires,attempts:0,approvers:cfg.approvers,resends:(existing?.resends||0)+(existing?1:0)};
    await tx(async db=>{await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'joiningApprovals',$1,$2,$3,'PENDING',$4,$4) ON CONFLICT(kind,code) DO UPDATE SET data=$3,name=$2,status='PENDING',updated_by=$4,updated_at=now()",[code,data.candidate||code,data,profile.actor]);
     await queueTelegram(db,`joining:${code}:${data.resends}`,cfg.approvers,joiningApprovalMessage(data,otp),'joining',joiningMarkup(code));});
@@ -602,17 +625,20 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    return {required:true,status:d.status,approvedBy:d.approvedBy||'',approvedAt:d.approvedAt||'',expires:d.expires,expired:d.status==='PENDING'&&new Date(d.expires)<new Date(),issues:issues.map(i=>`${i.actor}: ${i.last_error}`)};
   }
   if(route==='joining-approval/verify'&&method==='POST'){
+   /* Security audit, 8 Dec 2026, finding 13: this older joining OTP is switched off (joiningApprovers). While it is off, an
+      OTP left from before cannot be entered either. A wrong try is now kept: it used to be undone with the failed request. */
+   if(!(await joiningApprovers(pool)).enabled)fail('Joining approval by OTP is switched off.',410);
    const code='JA-'+hash(String(input.draftId||'')).slice(0,12).toUpperCase(),otp=String(input.otp||'').replace(/\D/g,'');
    return tx(async db=>{const row=(await db.query("SELECT data FROM hr_records WHERE kind='joiningApprovals' AND code=$1 FOR UPDATE",[code])).rows[0];if(!row)fail('No approval request found – click Save & Continue again.',404);
     const d=row.data;if(d.status==='APPROVED')return {status:'APPROVED',approvedBy:d.approvedBy,approvedAt:d.approvedAt};
     if(d.status==='REJECTED')fail(`Rejected by ${d.approvedBy||'approver'}.`,409);
     if(new Date(d.expires)<new Date())fail('OTP expired – click Resend OTP.',410);
     if((d.attempts||0)>=JOINING_OTP_ATTEMPTS)fail('Too many wrong attempts – click Resend OTP.',429);
-    if(otp.length!==6||hash(code+':'+otp)!==d.otpHash){d.attempts=(d.attempts||0)+1;await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='joiningApprovals' AND code=$1",[code,d]);fail(`Wrong OTP (${JOINING_OTP_ATTEMPTS-d.attempts} attempt${JOINING_OTP_ATTEMPTS-d.attempts===1?'':'s'} left).`,400);}
+    if(otp.length!==6||hash(code+':'+otp)!==d.otpHash){d.attempts=(d.attempts||0)+1;await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='joiningApprovals' AND code=$1",[code,d]);return {wrongLeft:JOINING_OTP_ATTEMPTS-d.attempts};}
     Object.assign(d,{status:'APPROVED',approvedBy:'OTP entered by '+profile.actor,approvedAt:new Date().toISOString(),otpHash:null});
     await db.query("UPDATE hr_records SET data=$2,status='APPROVED',updated_at=now() WHERE kind='joiningApprovals' AND code=$1",[code,d]);
     await queueTelegram(db,`joining:${code}:done`,d.approvers||[],`✅ Joining of ${d.candidate||'candidate'} approved – OTP entered by ${profile.actor}.`,'joining');
-    return {status:'APPROVED',approvedBy:d.approvedBy,approvedAt:d.approvedAt};});
+    return {status:'APPROVED',approvedBy:d.approvedBy,approvedAt:d.approvedAt};}).then(out=>{if(out.wrongLeft!==undefined)fail(`Wrong OTP (${out.wrongLeft} attempt${out.wrongLeft===1?'':'s'} left).`,400);return out;});
   }
   /* ---- Trial form (Driver & Operator): save + Telegram result to configured recipients ---- */
   if(route==='trial-status'&&method==='GET'){   /* diagnostics for the Vehicle Trial Result bot */
@@ -841,6 +867,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    if(!workflowConfigured('joining')||!workflowUsername('joining'))fail('Joining Approval bot is not configured on the server',503);
    const pulse=String(input.actor||profile.actor).trim().toLowerCase();if(!/^[-a-z0-9_.@]{1,100}$/.test(pulse))fail('Enter a Pulse username');
    if(pulse!==profile.actor&&!grantedMenus(profile).has('Approval Management'))fail('Approval Management permission required',403);
+   await linkMadeFor(pool,profile,pulse,'joining');
    if(cmllHrEnabled())return cmllConnectLink(pool,pulse,7*24*60);
    const token=randomBytes(24).toString('base64url');
    await tx(async db=>{await db.query("DELETE FROM hr_telegram_link_tokens WHERE (actor=$1 AND bot='joining') OR expires_at<now()",[pulse]);await db.query("INSERT INTO hr_telegram_link_tokens(hash,actor,bot,expires_at) VALUES($1,$2,'joining',now()+interval '7 days')",[hash(token),pulse]);});
@@ -850,6 +877,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    if(!grantedMenus(profile).has('Approval Management'))fail('Approval Management permission required',403);
    if(!trialConfigured()||!trialUsername())fail('Trial Status bot is not configured on the server',503);
    const phone=String(input.phone||'').replace(/\D/g,'').slice(-10),pulse=String(input.actor||'').trim().toLowerCase();if(!/^[-a-z0-9_.@]{1,100}$/.test(pulse)&&phone.length!==10)fail('Enter a Pulse username or a 10-digit mobile number');
+   await linkMadeFor(pool,profile,pulse||'trial:'+phone,trialBot());
    if(trialStatusReady())return tx(async db=>({url:await trialStatusLink(db,pulse||'trial:'+phone),botUsername:botUsername('trial-status')}));
    if(cmllHrEnabled())return cmllConnectLink(pool,pulse||'trial:'+phone,7*24*60);
    const actor=pulse||'trial:'+phone,token=randomBytes(24).toString('base64url');
@@ -862,6 +890,10 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    const access=await trialAccess(pool,profile,target);
    const trainer=trialSite(target.site)&&(access.roles.length||access.overview)?await trialTrainerFor(pool,target):{actor:'',name:'',site:target.site};
    return {...trainer,...access};
+  }
+  if(route==='trial-next-number'&&method==='GET'){
+   if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
+   return {formNo:await nextFreeTrialNumber(pool,trialSeriesStart()+'0')};
   }
   if(route==='trial-scope'&&method==='GET'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
@@ -908,6 +940,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    const site=String(input.site||'').slice(0,80),company=String(input.company||'').slice(0,120),department=String(input.department||'').slice(0,80),heading=String(input.heading||'').slice(0,120),trialBy=String(input.trialBy||'').slice(0,80);
    const batchId=items.length>1?(String(input.batchId||'').trim().slice(0,40)||newBatchId()):'';
    const records=items.map(c=>{const fields=cleanFields(c.fields),formNo=String(c.formNo||'').trim().slice(0,40);if(!formNo)fail('Form number is required');const name=String(fields['Name of candidate']||'').trim();if(!name)fail('Candidate name is required for every row');
+    if(!/^\d{12}$/.test(trialAadhaar(fields)))fail(`${name}: enter the 12-digit Aadhaar number.`);
     return {formNo,clientId:String(c.clientId||'').slice(0,64),heading,site,company,department,fields,stage:'PART1',status:'Sent to driver trainer',batchId,trialBy,attachments:cleanAttachments(c.attachments),part1By:profile.actor,part1Name:String(profile.name||profile.actor||'').slice(0,80),part1At:new Date().toISOString(),savedBy:profile.actor,savedAt:new Date().toISOString()};});
    const target={site,region:String(input.region||'').slice(0,80),company,group:String(input.group||'').slice(0,80)};
    const recipients=(await hierarchyRecipients(pool,'part1',target)).map(recipientActor).filter(notSender(profile.actor));
@@ -918,7 +951,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     await db.query("SELECT pg_advisory_xact_lock(hashtext('hrPulse.trialFormNumber'))");
     for(const r of records){const rejected=await directorRejectedTrial(db,r.fields['Aadhaar no.']||r.fields['Aadhaar No.']||r.fields['Aadhaar No. *']);if(rejected)fail(`${r.fields['Name of candidate']}: ${DIRECTOR_REJECTED_MESSAGE} (${rejected})`,409);}
     for(const r of records){let old=(await db.query("SELECT id,data FROM hr_records WHERE kind='trialForms' AND code=$1",[r.formNo])).rows[0];
-     if(old&&!sameTrialSubmission(old.data,r)){r.formNo=await nextFreeTrialNumber(db,r.formNo);old=undefined;}
+     if(old?!sameTrialSubmission(old.data,r):await trialNumberTaken(db,r.formNo)){r.formNo=await nextFreeTrialNumber(db,r.formNo);old=undefined;}
      const name=r.fields['Name of candidate'];let id;
      if(old){id=old.id;await db.query('UPDATE hr_records SET name=$1,data=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4',[name,r,profile.actor,id]);}
      else id=(await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE',$4,$4) RETURNING id",[r.formNo,name,r,profile.actor])).rows[0].id;
@@ -947,7 +980,8 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    const formNo=String(input.formNo||'').trim().slice(0,40),scope=assignedSites(profile);const row=(await pool.query(`SELECT data FROM hr_records t WHERE kind='trialForms' AND status='ACTIVE' AND code=$1
     AND ($2::text[] IS NULL OR lower(t.data->>'site')=ANY($2) OR EXISTS(SELECT 1 FROM hr_records s WHERE s.kind='sites' AND (lower(s.code)=ANY($2) OR lower(s.name)=ANY($2) OR s.id::text=ANY($2)) AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site'))))`,[formNo,scope])).rows[0];if(!row)fail('Trial form not found',404);
    if(!canReadTrial(await trialAccess(pool,profile,row.data),row.data))fail('This trial is not assigned to you.',403);
-   return {data:row.data};
+   const joined=(await trialJoiningStatuses(pool,[formNo])).get(formNo);
+   return {data:input.joiningStatusOnly===true?{joined:joined||null}:{...row.data,joined:joined||null}};
   }
   /* ---- Directors: Office HR requests the OTP on the Trial Status bot and enters it here ---- */
   if((route==='trial-otp'||route==='trial-otp-verify')&&method==='POST'){
@@ -966,8 +1000,10 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
       if(trialSite(f.data?.site)?.code!==trialSite(target.site)?.code)fail('The trial form belongs to another site.',403);
       if(f.data?.fields?.Result!=='PASS'||trialReviewStage(f.data.history,f.data.resultAt)!==reviewer)fail(`${f.code} is not waiting for ${ROLE_TITLE[reviewer]}.`,409);
      }
-     const old=(await db.query("SELECT data FROM hr_records WHERE kind='trialOtps' AND code=$1",[code])).rows[0]?.data;
-     const data={status:'PENDING',reviewer,formNos,target,otpHash:hash(code+':'+otp),expires,attempts:0,requestedBy:profile.actor,requestedByName:name,requestedAt:new Date().toISOString(),resends:(old?.resends||0)+(old?1:0)};
+     const old=(await db.query("SELECT data FROM hr_records WHERE kind='trialOtps' AND code=$1 FOR UPDATE",[code])).rows[0]?.data;
+     /* one Resend a minute, and the wrong tries are carried into the new OTP (otp-limits.mjs, audit finding 6) */
+     const wrongTotal=beforeNewOtp(old,old?.status==='PENDING');
+     const data={status:'PENDING',reviewer,formNos,target,otpHash:hash(code+':'+otp),expires,attempts:0,wrongTotal,requestedBy:profile.actor,requestedByName:name,requestedAt:new Date().toISOString(),resends:(old?.resends||0)+(old?1:0)};
      await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialOtps',$1,$2,$3,'PENDING',$4,$4) ON CONFLICT(kind,code) DO UPDATE SET data=$3,name=$2,status='PENDING',updated_by=$4,updated_at=now()",[code,`${ROLE_TITLE[reviewer]} OTP – ${formNos[0]}`,data,profile.actor]);
      const to=[...new Set((await hierarchyRecipients(db,ROLE_STEP[reviewer],target)).map(recipientActor))];
      if(!to.length)fail(`No ${ROLE_TITLE[reviewer]} is set for this site in Trial Hierarchy.`,409);
@@ -989,9 +1025,10 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     if(!row)fail('Request the OTP first.',404);
     const d=row.data;
     if(d.status==='APPROVED')fail('These forms were already approved with this OTP.',409);
+    beforeOtpCheck(d);
     if(new Date(d.expires)<new Date())fail('OTP expired – press Resend OTP.',410);
     if((d.attempts||0)>=TRIAL_OTP_ATTEMPTS)fail('Too many wrong attempts – press Resend OTP.',429);
-    if(otp.length!==6||hash(code+':'+otp)!==d.otpHash){d.attempts=(d.attempts||0)+1;await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='trialOtps' AND code=$1",[code,d]);return {wrong:TRIAL_OTP_ATTEMPTS-d.attempts};}
+    if(otp.length!==6||hash(code+':'+otp)!==d.otpHash){d.attempts=(d.attempts||0)+1;d.wrongTotal=wrongSoFar(d)+1;await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='trialOtps' AND code=$1",[code,d]);return {wrong:TRIAL_OTP_ATTEMPTS-d.attempts};}
     const at=new Date().toISOString();
     Object.assign(d,{status:'APPROVED',otpHash:null,approvedAt:at,enteredBy:profile.actor});
     await db.query("UPDATE hr_records SET data=$2,status='APPROVED',updated_at=now() WHERE kind='trialOtps' AND code=$1",[code,d]);
@@ -1036,7 +1073,8 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
       AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site'))))
     ORDER BY updated_at DESC LIMIT 300`,[[template.code,template.name,...(trialSiteAliases[template.code]||[])].map(norm),scope])).rows;
    const readable=rows.filter(({data})=>canReadTrial(access,data)),names=await trialStepNames(pool,readable.map(r=>r.data));
-   return {rows:readable.map(({id,data})=>{const {attachments,...record}=data;return {...record,history:trialHistoryWithSteps(data,names),id};})};
+   const joined=await trialJoiningStatuses(pool,readable.map(({data})=>data.formNo));
+   return {rows:readable.map(({id,data})=>{const {attachments,...record}=data;return {...record,joined:joined.get(data.formNo)||null,history:trialHistoryWithSteps(data,names),id};})};
   }
   /* ---- Browser sync: decisions taken on Telegram since the browser last looked ---- */
   if(route==='trial-sync'&&method==='POST'){
@@ -1062,6 +1100,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    Object.assign(record,{pendingRole:'pm',history:[]});
    const message=trialResultMessage(record,profile.name||profile.actor),recipients=(await hierarchyRecipients(pool,'result',{site:record.site,region:String(input.region||'').slice(0,80),company:record.company,group:String(input.group||'').slice(0,80)})).map(recipientActor).filter(notSender(profile.actor));
    await tx(async db=>{let id=prev?.id;
+    await giveTrialEmployeeId(db,record,profile.actor);
     if(id)await db.query('UPDATE hr_records SET name=$1,data=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4',[record.fields['Name of candidate'],record,profile.actor,id]);
     else id=(await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE',$4,$4) RETURNING id",[formNo,record.fields['Name of candidate'],record,profile.actor])).rows[0].id;
     await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'SAVE_TRIAL_FORM','trialForms',$2,$3)",[profile.actor,id,{formNo,result:fields.Result}]);
@@ -1093,6 +1132,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     if(closed.length)fail(`${DIRECTOR_FINAL_MESSAGE} (${closed.join(', ')})`,409);
     if(rows.some(row=>row.data?.site&&trialSite(row.data.site)?.code!==trialSite(site)?.code))fail('The trial batch belongs to another site.',403);
     for(const row of rows){const res=results.find(r=>r.formNo===row.code);if(!res)fail(`Missing result for ${row.code}`);const g=given.get(row.code);const data={...row.data,fields:{...row.data.fields,...(g?.fields||{}),Result:res.result,'If FAIL – reason':res.result==='FAIL'?res.reason:'', 'Examiner remarks':res.remarks,'Examiner name':trialBy},attachments:keepTrialDocuments(row.data.attachments,g?.attachments?.length?g.attachments:row.data.attachments||[]),stage:'RESULT',pendingRole:res.result==='PASS'?'pm':'',history:[],status:'Sent to PM for approval',trialBy,resultBy:profile.actor,resultAt:new Date().toISOString(),savedBy:profile.actor,savedAt:new Date().toISOString()};
+     await giveTrialEmployeeId(db,data,profile.actor);
      if(row.id)await db.query('UPDATE hr_records SET data=$1,version=version+1,updated_by=$2,updated_at=now() WHERE id=$3',[data,profile.actor,row.id]);
      else row.id=(await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE',$4,$4) RETURNING id",[row.code,data.fields['Name of candidate']||row.code,data,profile.actor])).rows[0].id;
      await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'SAVE_TRIAL_FORM','trialForms',$2,$3)",[profile.actor,row.id,{formNo:row.code,result:res.result,batchId}]);records.push(data);}
@@ -1114,10 +1154,13 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    return {saved:true,batchId,passed:records.filter(r=>r.fields.Result==='PASS').map(r=>r.formNo),telegram:{...(await recipientIssues(pool,recipients)),message}};
   }
   if(route==='trial-forms'&&method==='POST'){
-   const f=input.fields&&typeof input.fields==='object'?input.fields:{},formNo=String(input.formNo||'').trim().slice(0,40);if(!formNo)fail('Form number is required');
+   const f=input.fields&&typeof input.fields==='object'?input.fields:{};let formNo=String(input.formNo||'').trim().slice(0,40);if(!formNo)fail('Form number is required');
    const name=String(f['Name of candidate']||'').trim();if(!name)fail('Candidate name is required.');
    const result=f['Result']==='PASS'?'PASS':f['Result']==='FAIL'?'FAIL':'';if(!result)fail('Select the trial Result (PASS / FAIL) before saving.');
-   const prev=(await pool.query("SELECT data FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0]?.data||{};
+   let prev=(await pool.query("SELECT data FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0]?.data;
+   // Another candidate already holds this number (two browsers, or 003 against an older 0003): take the next one.
+   if(prev?!sameCandidate(prev,f):await trialNumberTaken(pool,formNo)){formNo=await nextFreeTrialNumber(pool,formNo);prev=undefined;}
+   prev=prev||{};
    if(prev.site&&trialSite(prev.site)?.code!==trialSite(input.site)?.code)fail('The trial form belongs to another site.',403);
    if(directorDecided(prev))fail(DIRECTOR_FINAL_MESSAGE,409);
    const record={...prev,formNo,heading:String(input.heading||'').slice(0,120),site:String(input.site||'').slice(0,80),company:String(input.company||'').slice(0,120),department:String(input.department||'').slice(0,80),fields:cleanFields(f),stage:'RESULT',status:'Sent to PM for approval',trialBy:String(input.trialBy||f['Examiner name']||profile.name||profile.actor).slice(0,80),resultBy:profile.actor,resultAt:new Date().toISOString(),savedBy:profile.actor,savedAt:new Date().toISOString()};
@@ -1130,20 +1173,34 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     const passed=(await db.query("SELECT id FROM hr_records WHERE kind='trialForms' AND status='ACTIVE' AND data->'fields'->>'Result'='PASS' AND regexp_replace(COALESCE(data->'fields'->>'Aadhaar no.',data->'fields'->>'Aadhaar No.',data->'fields'->>'Aadhaar No. *',''),'[^0-9]','','g')=$1 LIMIT 1",[aadhaar])).rows[0];
     if(passed)fail('This candidate has already passed. View the previous result or start another trial; another trial cannot be saved.',409);
     {const rejected=await directorRejectedTrial(db,aadhaar);if(rejected&&rejected!==formNo)fail(`${DIRECTOR_REJECTED_MESSAGE} (${rejected})`,409);}
-    const old=(await db.query("SELECT id FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0];
+    await db.query("SELECT pg_advisory_xact_lock(hashtext('hrPulse.trialFormNumber'))");
+    const old=(await db.query("SELECT id,data FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0];
+    if(old?.data&&!sameCandidate(old.data,f))fail(`Form number ${formNo} has just been used for another candidate. Press Save again.`,409);
+    await giveTrialEmployeeId(db,record,profile.actor);
     if(old){id=old.id;await db.query('UPDATE hr_records SET name=$1,data=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4',[name,record,profile.actor,id]);}
     else id=(await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE',$4,$4) RETURNING id",[formNo,name,record,profile.actor])).rows[0].id;
     await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'SAVE_TRIAL_FORM','trialForms',$2,$3)",[profile.actor,id,{formNo,result}]);
     if(recipients.length)await queueTelegram(db,`trial:${formNo}:${result}:${Date.now()}`,recipients,message,trialBot());});
    const connected=(await pool.query(`SELECT actor FROM hr_telegram_accounts WHERE ${trialConnectedSql()} AND actor = ANY($2)`,[mtEnabled(),recipients])).rows.map(r=>r.actor.replace(/^trial:/,''));
    const pendingNote=(await pool.query("SELECT actor,last_error FROM hr_telegram_outbox WHERE bot IN ('trial','trial-status') AND state<>'SENT' AND last_error IS NOT NULL AND actor = ANY($1) ORDER BY id DESC LIMIT 5",[recipients])).rows;
-   return {saved:true,id,result,telegram:{recipients:recipients.length,connected,message,bot:trialUsername(),configured:trialConfigured(),issues:pendingNote.map(r=>`${r.actor.replace(/^trial:/,'')}: ${r.last_error}`)}};
+   return {saved:true,id,formNo,result,telegram:{recipients:recipients.length,connected,message,bot:trialUsername(),configured:trialConfigured(),issues:pendingNote.map(r=>`${r.actor.replace(/^trial:/,'')}: ${r.last_error}`)}};
   }
   if(route==='disconnect'&&method==='POST'){await tx(async db=>{
    await db.query('DELETE FROM hr_telegram_link_tokens WHERE actor=$1',[profile.actor]);
-   await db.query('DELETE FROM hr_telegram_accounts WHERE actor=$1',[profile.actor]);
+   const gone=await db.query('DELETE FROM hr_telegram_accounts WHERE actor=$1',[profile.actor]);
+   if(gone.rowCount)await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_DISCONNECTED','telegram',NULL,$2)",[profile.actor,{login:profile.actor}]);
   });return {disconnected:true};}
   admin(profile);
+  if(route==='disconnect-login'&&method==='POST'){   /* a person with a new Telegram and no way to disconnect themselves: the administrator does it, on record */
+   const login=String(input.actor||'').trim().toLowerCase();if(!login||login.length>120)fail('Choose the login to disconnect');
+   return tx(async db=>{
+    await db.query('DELETE FROM hr_telegram_link_tokens WHERE actor=$1',[login]);
+    const gone=await db.query('DELETE FROM hr_telegram_accounts WHERE actor=$1',[login]);
+    if(!gone.rowCount)fail('This login has no Telegram connected.',404);
+    await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_DISCONNECTED','telegram',NULL,$2)",[profile.actor,{login}]);
+    return {disconnected:true,login};
+   });
+  }
   if(route==='hierarchies'&&method==='GET'){
    const sites=(await pool.query("SELECT s.id,s.code,s.name,h.data,h.version FROM hr_records s LEFT JOIN hr_telegram_hierarchies h ON h.site_id=s.id WHERE s.kind='sites' AND s.status='ACTIVE' ORDER BY s.name")).rows;
    const accounts=(await pool.query('SELECT actor,linked_at FROM hr_telegram_accounts ORDER BY actor')).rows;
@@ -1317,6 +1374,16 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    if(!link||link.bot!==bot){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:`This link has expired or was already used. Ask HR for a new ${workflowName} link.`,bot};if(mt)menu={chat:msg.chat.id,text:'This link has expired or was already used. Request a new link in HRMS.'};return;}
    const taken=(await db.query('SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 OR chat_id=$1',[String(msg.from.id)])).rows[0];
    if(taken&&taken.actor!==link.actor){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:'This Telegram account is already linked to another HRMS login.',bot};if(mt)menu={chat:msg.chat.id,text:'This Telegram account is already linked to another HRMS account.'};return;}
+   /* Security audit, 8 Dec 2026, finding 1: a link never replaces the Telegram a login already has. Before this, any HR login
+      could make a link for a Director's username and, by opening it, take over the Director's OTPs and Approve buttons.
+      To move to another Telegram the person disconnects first (Disconnect my account), or an administrator does it for them. */
+   const held=(await db.query('SELECT telegram_user_id AS held_id FROM hr_telegram_accounts WHERE actor=$1 FOR UPDATE',[link.actor])).rows[0]?.held_id;
+   if(held&&String(held)!==String(msg.from.id)){
+    await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINK_REFUSED','telegram',NULL,$2)",['telegram:'+msg.from.id,{login:link.actor,bot}]);
+    await queueTelegram(db,'link-refused:'+update.update_id,[link.actor],LINK_REFUSED_WARNING,bot);
+    if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:LINK_REFUSED,bot};if(mt)menu={chat:msg.chat.id,text:LINK_REFUSED};return;
+   }
+   await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINKED','telegram',NULL,$2)",[link.actor,{bot,telegram:String(msg.from.id),first:!held}]);
    if(mt){
     await db.query(`INSERT INTO hr_telegram_accounts(actor,chat_id,telegram_user_id,leave_connected,${connectedColumn}) VALUES($1,$2,$2,false,true) ON CONFLICT(actor) DO UPDATE SET chat_id=$2,telegram_user_id=$2,linked_at=now(),${connectedColumn}=true`,[link.actor,String(msg.from.id)]);
     await db.query("UPDATE hr_telegram_outbox SET next_attempt=now(),state='PENDING',attempts=0,last_error=NULL WHERE actor=$1 AND (bot IN ('leave','trial','joining','mt') OR ($2 AND bot='nagpur')) AND state IN ('PENDING','FAILED')",[link.actor,cmllHrEnabled()]);

@@ -17,7 +17,7 @@
 // POST /api/comp-off {action:'apply',employeeId,workedDay,offDay,part,workDone,noOvertime}
 // POST /api/comp-off {action:'cancel'|'approve'|'reject',id,reason?}
 import {randomUUID} from 'node:crypto';
-import {grantedMenus} from './modules.mjs';
+import {grantedMenus,selfOnly} from './modules.mjs';
 import {siteIds} from './scope.mjs';
 import {isProjectManager} from './pm-access.mjs';
 import {employeeNumber} from './employee-number.mjs';
@@ -38,7 +38,7 @@ const HR_URL = 'https://hrpulse.cmll.in/#Employee%20Master';
 
 const LEAVE_MENU = 'Leave / OD / Gatepass';
 /** Self-service: a leave-only login (its own C-offs only). */
-export const selfOnly = profile => profile?.permissions?.leaveOnly === true || (() => { const g = grantedMenus(profile); return g.size === 1 && g.has(LEAVE_MENU); })();
+export { selfOnly };
 /** An HR login that may raise C-off forms for others and approve them: Leave / OD / Gatepass, not leave-only, not a PM. */
 export const hrApprover = profile => grantedMenus(profile).has(LEAVE_MENU) && !selfOnly(profile) && !isProjectManager(profile);
 /** Site HR (OB sites) or Office HR (Head Office / Regional Office) — the approver named on the form. */

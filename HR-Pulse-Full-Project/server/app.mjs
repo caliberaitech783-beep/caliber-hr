@@ -124,6 +124,18 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
         return send(200,await service.misLoanDues(req.headers['x-mis-sync-key'],{month:url.searchParams.get('month')}));
       }
+      // Salary Increment arrears of a month for Pulse-II's Salary Processing (salary-increments.mjs): its own key, read only.
+      if(path==='/api/integrations/mis/increment-arrears'){
+        if(!service?.misIncrementArrears)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misIncrementArrears(req.headers['x-mis-sync-key'],{month:url.searchParams.get('month')}));
+      }
+      // POST: Pulse-II takes (claim) or gives back (release) the arrears its salary sheet pays, so each is paid once.
+      if(path==='/api/integrations/mis/increment-arrears/claim'){
+        if(!service?.misIncrementArrearClaim)throw problem('Service unavailable',503);
+        if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
+        return send(200,await service.misIncrementArrearClaim(req.headers['x-mis-sync-key'],await body(req,1_000_000)));
+      }
       if(path==='/api/integrations/mis/loan-recoveries'){
         if(!service?.misLoanRecoveries)throw problem('Service unavailable',503);
         if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
@@ -160,7 +172,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(misSync){
         if(!service?.misEmployeeSync)throw problem('Service unavailable',503);
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
-        return send(200,await service.misEmployeeSync(req.headers['x-mis-sync-key'],misSync[1],{after:url.searchParams.get('after')}));
+        return send(200,await service.misEmployeeSync(req.headers['x-mis-sync-key'],misSync[1],{after:url.searchParams.get('after'),trials:url.searchParams.get('trials')}));
       }
       const telegramRoute=path.startsWith('/api/telegram/')?path.slice('/api/telegram/'.length):null;
       const assetRoute=path.startsWith('/api/asset-management/')?path.slice('/api/asset-management/'.length):null;
@@ -180,8 +192,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const compOff=path==='/api/comp-off';
       const loans=path==='/api/loans';
       const loanImport=path==='/api/loans/import';
+      // Payroll Management › Salary Increment (salary-increments.mjs, owner 9 Dec 2026): Office HR → RHR → Director.
+      const salaryIncrements=path==='/api/salary-increments';
       // Payroll Management › Salary Hold (salary-hold.mjs): the six named logins only, checked again by the service.
       const salaryHoldRoute=path.match(/^\/api\/salary-hold\/(sheets|review|hold|unhold|pass|approve|otp|otp-verify|otp-cancel)$/);
+      // Payroll Management › Final Attendance Roster, view only (final-roster-view.mjs): Pulse-II decides who sees what.
+      const finalRosterRoute=path.match(/^\/api\/final-roster\/(sites|site)$/);
       const loanAction=path.match(/^\/api\/loans\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
       const paidTrainingCancel=path.match(/^\/api\/paid-trainings\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/cancel$/i);
       // Remove a line of Employee Master (a POST: the browser is not allowed to send DELETE to this API).
@@ -193,7 +209,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const completedEmployeeDelete=path.match(/^\/api\/approvals\/completed-employees\/([a-fA-F0-9-]+)\/permanent-delete$/);
       const leaveOtp=path.match(/^\/api\/approvals\/([a-fA-F0-9-]+)\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!loans&&!loanAction&&!salaryHoldRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const profile=token&&await authenticate(token);
       if(!profile)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -207,11 +223,14 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(path==='/api/employee-code/next'){if(req.method!=='POST')throw problem('Method not allowed',405);return send(200,await service.nextEmployeeCode(profile,await body(req)));}
       if(path==='/api/letters/email'){
         if(req.method!=='POST')throw problem('Method not allowed',405);
+        /* Security audit, 8 Dec 2026, finding 7: only a login that issues letters may send one from the company mail. */
+        service.letterSender(profile);
         const letter=await body(req,12_000_000),to=String(letter.to||'').trim();
         if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))throw problem('A valid candidate e-mail is required');
         if(typeof letter.pdfBase64!=='string'||!letter.pdfBase64||!/^[A-Za-z0-9+/=\r\n]+$/.test(letter.pdfBase64))throw problem('Letter PDF is required');
         const name=String(letter.fileName||'letter.pdf').replace(/[^A-Za-z0-9._-]/g,'_');
         await sendMail({to,subject:String(letter.subject||'Letter from Caliber Mining And Logistics Ltd').slice(0,200),text:String(letter.text||'').slice(0,5000),attachment:{name,type:'application/pdf',base64:letter.pdfBase64}});
+        await service.letterSent(profile,{to,fileName:name,code:String(letter.code||'').slice(0,60),kind:String(letter.kind||'').slice(0,40)});
         return send(200,{ok:true,to});
       }
       if(!service)throw problem('Service unavailable',503);
@@ -243,11 +262,14 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(paidTrainingCancel&&req.method==='POST')result=await service.cancelPaidTraining(profile,paidTrainingCancel[1],await body(req,8_000));
       else if(loans&&req.method==='GET')result=await service.loans(profile,url.searchParams);
       else if(loans&&req.method==='POST')result=await service.addLoan(profile,await body(req,8_000));
+      else if(salaryIncrements&&req.method==='GET')result=await service.salaryIncrements(profile,url.searchParams);
+      else if(salaryIncrements&&req.method==='POST')result=await service.salaryIncrementAction(profile,await body(req,400_000));
       else if(loanImport&&req.method==='POST')result=await service.importLoans(profile,await body(req,2_000_000));
       else if(salaryHoldRoute&&['GET','POST'].includes(req.method))result=await service.salaryHoldApi(profile,salaryHoldRoute[1],req.method,url.searchParams,req.method==='POST'?await body(req,16_000):{});
+      else if(finalRosterRoute&&req.method==='GET')result=await service.finalRosterApi(profile,finalRosterRoute[1],url.searchParams);
       else if(loanAction&&req.method==='POST')result=await service.loanAction(profile,loanAction[1],await body(req,8_000));
       else if(employeeWorkingHours&&req.method==='POST')result=await service.importEmployeeWorkingHours(profile,await body(req,6_000_000));
-      else if(employeeMasterUpdate&&req.method==='POST')result=await service.updateEmployeeMasterFromExcel(profile,await body(req,12_000_000));
+      else if(employeeMasterUpdate&&req.method==='POST')result=await service.updateEmployeeMasterFromExcel(profile,await body(req,40_000_000));
       else if(employeeBankDetailsDeleteAll&&req.method==='POST')result=await service.deleteAllEmployeeMasterBankDetails(profile,await body(req,8_000));
       else if(registerRemove&&req.method==='POST')result=await service.removeEmployeeMasterRegister(profile,registerRemove[1],await body(req,8_000));
       else if(deletion&&req.method==='POST'){const input=await body(req);result=deletion[2]==='preview'?await service.deletePreview(profile,deletion[1],input):deletion[2]==='confirm'?await service.deleteRecords(profile,deletion[1],input):deletion[2]==='all-preview'&&deletion[1]==='leaveRequests'?await service.deleteLeavePreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveRequests'?await service.deleteLeaveRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='outDutyRequests'?await service.deleteOdPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='outDutyRequests'?await service.deleteOdRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='leaveAllocations'?await service.deleteAllocationPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveAllocations'?await service.deleteAllocationRecords(profile,input):problem('Not found',404);}
@@ -280,6 +302,9 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(error.code==='23505')return send(409,{error:'This code already exists. Use a unique code.'});
       if(error.code==='22P02')return send(400,{error:'Invalid value'});
       const status=Number.isInteger(error.status)?error.status:500;
+      // Without this a failed request left no trace on the server. The address is logged without its query: a search
+      // there can hold a name.
+      if(status===500)console.error('Request failed:',req.method,String(req.url).split('?')[0],error.code??'',String(error.message??error).slice(0,200));
       return send(status,{error:status===500?'Unable to complete the request. Try again.':error.message});
     }
   });

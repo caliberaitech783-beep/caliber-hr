@@ -48,6 +48,9 @@ DECLARE old_n text := ''; new_n text := ''; served text[] := ARRAY['ACTIVE','APP
 BEGIN
  IF TG_OP <> 'INSERT' AND OLD.kind = 'employees' AND OLD.status = ANY(served) THEN old_n := hr_employee_number(OLD.code); END IF;
  IF TG_OP <> 'DELETE' AND NEW.kind = 'employees' AND NEW.status = ANY(served) THEN new_n := hr_employee_number(NEW.code); END IF;
+ -- A trial form holding an Employee ID (owner, 12 Dec 2026): Pulse-II is told of the PASS, the approval and a rejection.
+ IF TG_OP <> 'INSERT' AND OLD.kind = 'trialForms' THEN old_n := hr_employee_number(OLD.data->>'employeeCode'); END IF;
+ IF TG_OP <> 'DELETE' AND NEW.kind = 'trialForms' THEN new_n := hr_employee_number(NEW.data->>'employeeCode'); END IF;
  IF old_n = '' AND new_n = '' THEN RETURN NULL; END IF;
  IF TG_OP = 'UPDATE' AND old_n = new_n AND OLD.name IS NOT DISTINCT FROM NEW.name AND OLD.status IS NOT DISTINCT FROM NEW.status
     AND OLD.data IS NOT DISTINCT FROM NEW.data THEN RETURN NULL; END IF;
