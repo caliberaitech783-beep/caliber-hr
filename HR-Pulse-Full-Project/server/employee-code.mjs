@@ -2,10 +2,10 @@
 // Used by the joining form (service.mjs nextEmployeeCode) and by a Driver Trainer's PASS (trial-employee-id.mjs).
 // A number reserved for a passed trial is never released after seven days: approvals can take longer.
 // Call inside a transaction.
-import {employeeNumber,heldNumbers,nextEmployeeNumber,OUR_PREFIXES,inSeries,formsWithCode,onlyClosedForms} from './employee-number.mjs';
+import {employeeNumber,heldNumbers,nextEmployeeNumber,OUR_PREFIXES,inSeries,numberHolders,formsWithCode,onlyClosedForms} from './employee-number.mjs';
 import {isEmployeeEntry} from './employee-master-register.mjs';
 
-export async function reserveEmployeeCode(db,{aadhaar='',company='',prefix:wanted='',actor,trialFormNo=''}){
+export async function reserveEmployeeCode(db,{aadhaar='',company='',prefix:wanted='',actor,trialFormNo='',rejoin=false}){
         const companyKey=String(company||'').trim().toLowerCase();
         const companies=(await db.query("SELECT code,name FROM hr_records WHERE kind='companies' AND status='ACTIVE'")).rows;
         const found=companies.find(c=>c.code.toLowerCase()===companyKey||c.name.toLowerCase()===companyKey)||companies.find(c=>c.code.toLowerCase()==='cmll')||companies[0];
@@ -21,7 +21,10 @@ export async function reserveEmployeeCode(db,{aadhaar='',company='',prefix:wante
                and not yet used by a form, is given up. So is one whose every form was rejected or cancelled: that form
                keeps the code (it is unique), so a new form under it could never be saved. */
             const forms=await formsWithCode(db,held.code);
-            const stale=(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);
+            /* A person rejoining gets a new ID (owner, 12 Dec 2026): a number they already worked under is not given again.
+               One reserved for this rejoining and not yet used stays theirs. */
+            const worked=rejoin&&(await numberHolders(db,employeeNumber(held.code),{registerFilter:isEmployeeEntry})).length>0;
+            const stale=worked||(ours&&!inSeries(employeeNumber(held.code))&&!forms.length)||onlyClosedForms(forms);
             if(!stale){if(trialFormNo)await db.query("UPDATE hr_records SET data=data||jsonb_build_object('trialFormNo',$2::text) WHERE kind='employeeCodes' AND code=$1",[held.code,trialFormNo]);return {code:held.code,prefix,reused:true};}
             await db.query("DELETE FROM hr_records WHERE kind='employeeCodes' AND code=$1",[held.code]);
           }

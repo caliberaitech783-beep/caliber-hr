@@ -1,0 +1,145 @@
+import {ExternalLink,RefreshCw} from 'lucide-react';
+import {useEffect,useRef,useState} from 'react';
+import {api} from './api';
+import RosterStepTable,{type Column} from './RosterStepTable';
+import PulseIIPayrollPage from './PulseIIPayrollPages';
+import './final-roster.css';
+
+/* Payroll Management › Final Attendance Roster, view only (owner, 12 Dec 2026). HR Pulse's own page: the roster as
+   Pulse-II works it out and keeps it (server/final-roster-view.mjs). Nothing is changed from here; decisions, final
+   marks, the lock and the PH Master stay on Pulse-II's page, which "Make changes" shows. */
+
+type Day={mark?:string;note?:string;ot?:number;inTime?:string;outTime?:string};
+type Person={number:string;employeeId:string;name:string;designation?:string;category:string;joinedOn?:string;joinedFrom?:string;gatePassCut?:number;days:Record<string,Day>;
+ counts:Record<string,number>;payableDays:number;workingDays?:number;phWorkedDays?:number;otDays?:number;openIssues:number};
+type Mark={mark:string;show?:string;label:string};
+type Final={name?:string;by?:string}|null;
+type Site={site:string;siteKey:string;roster1:Final;roster2:Final;lockedAt:string|null;lockedBy:string;summary:{people?:number;payableDays?:number;otDays?:number}|null};
+type Roster={days:string[];people:Person[];marks:Mark[];categoryLabel:Record<string,string>;locked:boolean;lockedBy?:string;lockedAt?:string;closesOn?:string;
+ summary:{drivers:number;staff:number;missPunch:number;pendingDays:number};holidays?:{date:string;name:string}[];waiting?:unknown[];
+ biometric?:{machineAsked?:boolean;machineRead?:boolean};hrLeave?:{read?:boolean}};
+
+const FIRST_MONTH='2026-11';
+const thisMonth=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7);
+const shortDate=(date?:string)=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):'';
+const stamp=(value?:string|null)=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+const markClass=(mark?:string)=>'hfr-mark hfr-'+String(mark||'none').replace('?','wait').replace(/[^A-Za-z]/g,'').toLowerCase();
+const fullDate=(date?:string)=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+date.slice(2,4):'';
+const JOINED:Record<string,string>={hr:'HR Pulse',earlier:'HR Pulse, or earlier',assumed:'Assumed: none in HR Pulse'};
+const monthName=(month:string)=>new Date(month+'-01T00:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'});
+const finalText=(mark:Final)=>mark?`Final · ${mark.name||mark.by}`:'Not final';
+
+/* The three day figures, worked out as Pulse-II's page does (caliber-mis src/final-roster.jsx): a holiday worked is one
+   working day and one PH day; a holiday paid but not worked is one PH day. Total = working + PH. */
+const round2=(n:number)=>Math.round(n*100)/100;
+const payable=(p:Person)=>Number(p.payableDays??p.workingDays)||0;
+const phWorked=(p:Person)=>Number(p.phWorkedDays??p.counts?.['PH-W'])||0;
+const phPaid=(p:Person)=>Number(p.counts?.['PH-P'])||0;
+export const dayFigures=(p:Person)=>({working:Math.max(0,round2(payable(p)-phPaid(p))),ph:round2(phWorked(p)+phPaid(p)),total:round2(payable(p)+phWorked(p))});
+
+export default function FinalRosterView({grant}:{grant:string}){
+ const [month,setMonth]=useState(thisMonth);
+ const [sites,setSites]=useState<Site[]|null>(null),[site,setSite]=useState(''),[roster,setRoster]=useState<Roster|null>(null),[person,setPerson]=useState('');
+ const [reading,setReading]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[category,setCategory]=useState(''),[changing,setChanging]=useState(false);
+ const listRun=useRef(0),siteRun=useRef(0);
+
+ async function loadSites(){
+  const run=++listRun.current;setError('');
+  try{const result=await api<{sites:Site[]}>(grant,`final-roster/sites?month=${month}`,'GET',undefined,65000);if(listRun.current===run)setSites(result.sites);}
+  catch(e){if(listRun.current===run){setSites([]);setError((e as Error).message);}}
+ }
+ async function loadSite(name:string){
+  const run=++siteRun.current;setRoster(null);setPerson('');setError('');
+  if(!name){setReading(false);return;}
+  setReading(true);
+  try{const result=await api<Roster>(grant,`final-roster/site?site=${encodeURIComponent(name)}&month=${month}`,'GET',undefined,65000);if(siteRun.current===run)setRoster(result);}
+  catch(e){if(siteRun.current===run)setError((e as Error).message);}
+  finally{if(siteRun.current===run)setReading(false);}
+ }
+ useEffect(()=>{if(changing)return;setSites(null);void loadSites();void loadSite(site);return()=>{listRun.current++;siteRun.current++;};},[month,changing]);
+
+ if(changing)return <>
+  <button type="button" className="secondary" onClick={()=>setChanging(false)}>Back to the HR view</button>
+  <PulseIIPayrollPage name="Final Attendance Roster"/>
+ </>;
+
+ const people=(roster?.people||[]).filter(p=>(!category||p.category===category)&&(!query||(p.employeeId+' '+p.name+' '+(p.designation||'')).toLowerCase().includes(query.toLowerCase())));
+ const chosen=roster?.people.find(p=>p.number===person);
+ const show=(mark?:string)=>roster?.marks.find(m=>m.mark===mark)?.show||mark||'';
+ const meaning=(mark?:string)=>roster?.marks.find(m=>m.mark===mark)?.label||'';
+ const label=(p:Person)=>roster?.categoryLabel[p.category]||p.category;
+ const holidays=new Set((roster?.holidays||[]).map(h=>h.date));
+ const Cell=({day}:{day?:Day})=>day?.mark?<span className={markClass(day.mark)} title={day.note||meaning(day.mark)}>{show(day.mark)}</span>:null;
+
+ const siteColumns:Column<Site>[]=[{key:'site',label:'Site',value:s=>s.site,render:s=><button type="button" className="hfr-link">{s.site}</button>},
+  {key:'r1',label:'Roster 1 · driver / operator',value:s=>finalText(s.roster1)},{key:'r2',label:'Roster 2 · other staff',value:s=>finalText(s.roster2)},
+  {key:'lock',label:'Salary roster',value:s=>s.lockedAt?'Locked · '+s.lockedBy:'Not locked',render:s=><span className={'hfr-state '+(s.lockedAt?'locked':'open')}>{s.lockedAt?'Locked · '+s.lockedBy:'Not locked'}</span>},
+  {key:'people',label:'People (locked)',num:true,value:s=>s.summary?.people??'—'},{key:'days',label:'Payable days (locked)',num:true,value:s=>s.summary?.payableDays??'—'},
+  {key:'ot',label:'OT days (locked)',num:true,value:s=>s.summary?.otDays??'—'}];
+ const dayColumns:Column<Person>[]=[{key:'working',label:'Working days',num:true,value:p=>dayFigures(p).working},
+  {key:'ph',label:'PH day',num:true,value:p=>dayFigures(p).ph,render:p=>dayFigures(p).ph?<strong className="hfr-phday">{dayFigures(p).ph}</strong>:null},
+  {key:'total',label:'Total days',num:true,value:p=>dayFigures(p).total,render:p=><strong>{dayFigures(p).total}</strong>},
+  ...(roster?.people.some(p=>p.otDays)?[{key:'ot',label:'OT days',num:true,value:(p:Person)=>p.otDays||0}]:[])];
+ const idColumns:Column<Person>[]=[{key:'id',label:'Emp. ID',value:p=>p.employeeId},
+  {key:'name',label:'Employee',value:p=>p.name,render:p=><><button type="button" className="hfr-link">{p.name}</button><small>{p.designation}</small></>},
+  {key:'category',label:'Category',value:label}];
+ const rosterColumns:Column<Person>[]=[...idColumns,
+  {key:'joined',label:'Joined',value:p=>p.joinedOn||'',render:p=>fullDate(p.joinedOn)},
+  {key:'from',label:'Joining date from',value:p=>p.joinedOn?JOINED[p.joinedFrom||'']||'':''},
+  ...(roster?.days||[]).map(date=>({key:'d'+date,label:date.slice(8)+(holidays.has(date)?' PH':''),value:(p:Person)=>show(p.days[date]?.mark),render:(p:Person)=><Cell day={p.days[date]}/>})),
+  ...dayColumns,{key:'open',label:'Open',num:true,value:p=>p.openIssues||''}];
+ const salaryMarks=(roster?.marks||[]).filter(m=>m.mark!=='?');
+ const salaryColumns:Column<Person>[]=[...idColumns,
+  ...salaryMarks.map(m=>({key:'m'+m.mark,label:m.show||m.mark,num:true,value:(p:Person)=>p.counts?.[m.mark]||0})),
+  {key:'open',label:'Open issues',num:true,value:p=>p.openIssues||0},{key:'gate',label:'Gate pass cut (days)',num:true,value:p=>p.gatePassCut||0},...dayColumns];
+ const sum=(pick:(p:Person)=>number)=>round2((roster?.people||[]).reduce((all,p)=>all+pick(p),0));
+ const totalLine:Person|undefined=roster?.people.length?{number:'total',employeeId:'',name:'All '+roster.people.length,category:'',days:{},
+  counts:Object.fromEntries(salaryMarks.map(m=>[m.mark,sum(p=>p.counts?.[m.mark]||0)])),payableDays:sum(payable),phWorkedDays:sum(phWorked),otDays:sum(p=>p.otDays||0),gatePassCut:sum(p=>p.gatePassCut||0),openIssues:sum(p=>p.openIssues||0)}:undefined;
+
+ return <section className="data-card hfr">
+  <div className="hfr-head">
+   <div><h2>Final Attendance Roster</h2>
+    <p className="help-text">The attendance salary is paid on. View only: worked out and kept in Pulse-II. Changes are made with “Make changes”.</p></div>
+   <div className="hfr-tools">
+    <label>Roster month<input type="month" min={FIRST_MONTH} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
+    <button type="button" className="secondary" disabled={reading} onClick={()=>{void loadSites();void loadSite(site);}}><RefreshCw/> Refresh</button>
+    <button type="button" className="secondary" onClick={()=>setChanging(true)}><ExternalLink/> Make changes</button>
+   </div>
+  </div>
+  {error&&<p className="hfr-error" role="alert">{error}</p>}
+
+  <RosterStepTable title={`Step 1 · Sites · ${monthName(month)}`} about="One line per site: whether HR marked each roster final and whether the salary roster is locked. Press a site for its roster."
+   label="Sites" fileName={`Final Attendance Roster sites ${month}`} columns={siteColumns} rows={sites||[]} rowKey={s=>s.site} picked={site} empty={sites?'No site to show.':'Reading…'}
+   onPick={s=>{setSite(s.site);setQuery('');void loadSite(s.site);}}/>
+
+  {reading&&<p role="status">Reading the roster of {site}…</p>}
+  {roster&&<>
+   {roster.closesOn&&<p className="hfr-warn">This month's roster closes on {shortDate(roster.closesOn)} and holds the days up to that date only.</p>}
+   {!roster.locked&&roster.biometric?.machineAsked&&!roster.biometric.machineRead&&<p className="hfr-error" role="alert">The machine punches could not be read just now, so other staff may show absent. Press Refresh.</p>}
+   {!roster.locked&&roster.hrLeave&&!roster.hrLeave.read&&<p className="hfr-error" role="alert">The approved leave and OD could not be read just now, so staff on leave or OD may show absent. Press Refresh.</p>}
+   <p className="hfr-summary">
+    <span><b>{roster.summary.drivers}</b> drivers / operators</span><span><b>{roster.summary.staff}</b> other staff</span>
+    <span><b>{roster.summary.pendingDays}</b> days not locked by the Directors</span><span><b>{roster.summary.missPunch}</b> single punches to decide</span>
+    <span>{roster.locked?`Locked for salary by ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Live: not locked yet'}</span>
+    {roster.locked&&Boolean(roster.waiting?.length)&&<span><b>{roster.waiting!.length}</b> fixes waiting for the salary re-run</span>}
+   </p>
+
+   <RosterStepTable title={`Step 2 · ${site} · person × date · ${monthName(month)}`} about="One line per employee, one mark per day; PH beside a date is a public holiday. Press a line for the rule behind each day."
+    label="Person by date" fileName={`Final Attendance Roster ${site} ${month}`} columns={rosterColumns} rows={people} rowKey={p=>p.number} picked={person} onPick={p=>setPerson(p.number)} empty="No one to show.">
+    <div className="hfr-tools">
+     <label>Search<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="ID, name or designation"/></label>
+     <label>Category<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">All</option>{Object.entries(roster.categoryLabel).map(([key,text])=><option key={key} value={key}>{text}</option>)}</select></label>
+    </div>
+    <p className="hfr-legend">{roster.marks.map(m=><span key={m.mark}><span className={markClass(m.mark)}>{show(m.mark)}</span> {m.label}</span>)}</p>
+   </RosterStepTable>
+
+   {chosen&&<RosterStepTable key={chosen.number} title={`Step 3 · ${chosen.employeeId} ${chosen.name}`} about={`${label(chosen)}${chosen.designation?' · '+chosen.designation:''} · ${chosen.payableDays} payable days`}
+    label="Days of the person" fileName={`Final Attendance Roster ${chosen.employeeId} ${month}`} rowKey={r=>r.date} empty="No day of the month has arrived."
+    rows={Object.entries(chosen.days).filter(([,day])=>day.mark).map(([date,day])=>({date,...day}))}
+    columns={[{key:'date',label:'Date',value:r=>r.date,render:r=>shortDate(r.date)},{key:'mark',label:'Mark',value:r=>show(r.mark),render:r=><Cell day={r}/>},
+     {key:'meaning',label:'Meaning',value:r=>meaning(r.mark)},{key:'note',label:'Where it comes from',value:r=>r.note||''}]}/>}
+   <RosterStepTable title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} about={roster.locked?'Locked: payroll reads exactly these figures.':'A preview: payroll reads these figures only after the roster is locked for salary.'}
+    label="Salary roster" fileName={`Final Attendance Roster salary ${site} ${month}`} columns={salaryColumns} rows={roster.people} total={totalLine} rowKey={p=>p.number} empty="No one at this site in the month."/>
+  </>}
+ </section>;
+}

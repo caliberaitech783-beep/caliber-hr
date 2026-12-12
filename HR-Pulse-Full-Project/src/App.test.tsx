@@ -158,13 +158,21 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(sidebar).getByRole('button',{name:'Attendance Management'}));
  expect(screen.getByRole('heading',{name:'Attendance Management'})).toBeTruthy();
  const attendanceMenu=within(sidebar).getByLabelText('Attendance Management submenus');
- for(const group of ['Attendance fetch','Attendance regularization','Shift management','Settings'])expect(within(attendanceMenu).getByText(group)).toBeTruthy();
+ for(const group of ['Attendance fetch','Attendance regularization','Shift management','Settings'])expect(within(attendanceMenu).getByRole('button',{name:group})).toBeTruthy();
  expect(within(attendanceMenu).queryByRole('button',{name:'Biometric integration'})).toBeNull();
- for(const item of ['Trip card and logbook','Biometric Attendance','Late come / early going','Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance','HR policy · attendance'])expect(within(attendanceMenu).getByRole('button',{name:item})).toBeTruthy();
+ for(const item of ['Trip card and logbook','Biometric Attendance'])expect(within(attendanceMenu).getByRole('button',{name:item})).toBeTruthy();
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Attendance regularization'}));
+ expect(within(attendanceMenu).getByRole('button',{name:'Late come / early going'})).toBeTruthy();
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
+ expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toBeTruthy();
+ for(const item of ['Monthly attendance register','Weekly and daily attendance register','Site-wise attendance'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Settings'}));
+ expect(within(attendanceMenu).getByRole('button',{name:'HR policy · attendance'})).toBeTruthy();
  for(const item of ['OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
- fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Monthly attendance register'}));
- expect(screen.getByRole('heading',{name:'Monthly attendance register'})).toBeTruthy();
- expect(within(attendanceMenu).getByRole('button',{name:'Monthly attendance register'})).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift roster'}));
+ expect(screen.getByRole('heading',{name:'Shift roster'})).toBeTruthy();
+ expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Management'}));
  fireEvent.click(screen.getByRole('button',{name:'Add New Employee'}));
  expect(screen.getByRole('button',{name:'Add New Employee'}).getAttribute('aria-pressed')).toBe('true');
@@ -179,12 +187,18 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  /* Owner, 30 Nov 2026: Final Attendance Roster and Salary Processing moved from MIS to HR. They run in Pulse-II.
     Owner, 1 Dec 2026: shown on the same page (a frame in the workspace); the click never opens a new tab. */
  const opened=vi.spyOn(window,'open').mockReturnValue(null);
- for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard'],['Final Attendance Roster','final-attendance-roster'],['Other Income & Deductions','salary-adjustments'],['Salary Processing','salary-processing']]){
+ for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard'],['Other Income & Deductions','salary-adjustments'],['Salary Processing','salary-processing']]){
   fireEvent.click(within(sidebar).getByRole('button',{name}));
   expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
   expect(screen.getByTitle(name)).toHaveAttribute('src',`https://pulse-ll.cmll.in/?page=${slug}`);
   expect(screen.getByRole('link',{name:'Open in a new tab'})).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
  }
+/* Owner, 12 Dec 2026: Final Attendance Roster is HR Pulse's own page; Pulse-II's is framed only to make changes. */
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Final Attendance Roster'}));
+ expect(screen.getByRole('heading',{name:'Final Attendance Roster',level:2})).toBeTruthy();
+ expect(screen.queryByTitle('Final Attendance Roster')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Make changes'}));
+ expect(screen.getByTitle('Final Attendance Roster')).toHaveAttribute('src','https://pulse-ll.cmll.in/?page=final-attendance-roster');
  expect(opened).not.toHaveBeenCalled();
  /* Salary Hold (owner, 1 Dec 2026) is only for the six named RHR and Director logins. */
  expect(within(sidebar).queryByRole('button',{name:'Salary Hold'})).toBeNull();

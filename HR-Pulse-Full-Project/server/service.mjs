@@ -28,6 +28,7 @@ import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
+import {createFinalRosterView} from './final-roster-view.mjs';
 import {createSalaryIncrements} from './salary-increments.mjs';
 import {createWorkingNow} from './working-now.mjs';
 import {importOutDuty} from './od-import.mjs';
@@ -208,6 +209,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       ownRequest(profile,kind,existing);
       if(selfOnly(profile)&&selfRequestKinds.includes(kind)&&input.employeeId&&input.employeeId!==existing.data.employeeId)throw problem('You can raise a request only for yourself',403);
       if(!(existing.data.__importDraft==='true'&&existing.created_by===profile.actor))await locationAccess(db,profile,kind,existing.data,id);
+      /* This save writes a draft holding only the form's own fields: an approved employee would stop being ACTIVE and lose
+         the joining record. Their edits go through updateEmployeeDetails. */
+      if(kind==='employees'&&['ACTIVE','APPROVED'].includes(existing.status))throw problem('An approved employee is edited in Update Existing Employee. Reload the page and try again.',409);
     }
     if(existing?.data.__importDraft==='true')input=await resolveImportReferences(db,kind,input);
     if(kind==='outDutyRequests'){
@@ -337,7 +341,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const lpcConvert=createLpcConvert(pool).lpcConvert;
   /* Payslip generation › Payslips from Salary Processing (sheet-payslips.mjs): the saved Pulse-II sheets, read only. */
   const sheetPayslips=createSheetPayslips(pool).sheetPayslips;
-  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
@@ -809,7 +813,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       /* Security audit, 8 Dec 2026, finding 14: only a login that may write employee forms reserves a number or asks which number an Aadhaar holds. */
       authorize(profile,'employees',true);
       const aadhaar=String(input?.aadhaar||'').replace(/\D/g,'').slice(-12);
-      return transaction(db=>reserveEmployeeCode(db,{aadhaar,company:input?.company,prefix:input?.prefix,actor:profile.actor}));
+      return transaction(db=>reserveEmployeeCode(db,{aadhaar,company:input?.company,prefix:input?.prefix,rejoin:input?.rejoin===true,actor:profile.actor}));
     },
     async summary(profile) {
       if(!['Dashboard','Reports & MIS'].some(x=>grantedMenus(profile).has(x)))throw problem('Dashboard or Reports permission required',403);

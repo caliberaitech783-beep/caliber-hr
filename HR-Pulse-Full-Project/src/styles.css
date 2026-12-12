@@ -144,7 +144,7 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .trial-document-uploads{position:relative}.trial-document-menu{position:absolute;right:0;top:4px;z-index:12}.trial-document-options{width:285px}.trial-document-options button{padding:11px 10px}
 
 .address-fields{grid-column:1/-1;display:grid;gap:8px}.same-address-option{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}.same-address-option input{width:16px;height:16px;accent-color:#6d18d6}
-.master-subnav.attendance-subnav{display:grid;grid-template-columns:1fr;gap:3px}.master-subnav.attendance-subnav button{justify-content:flex-start;font-size:12px;min-height:32px;height:auto;padding:7px 12px;text-align:left}.subnav-group{display:block;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;opacity:.72;padding:9px 12px 2px}
+.master-subnav.attendance-subnav{display:grid;grid-template-columns:1fr;gap:6px}.attendance-subnav-group{display:grid;gap:3px}.master-subnav.attendance-subnav .attendance-group-button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;height:auto;padding:8px 12px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(255,255,255,.08);font-size:12px;font-weight:800;text-align:left}.master-subnav.attendance-subnav .attendance-group-button.selected{background:rgba(255,255,255,.16)}.attendance-group-button .chev{width:16px;height:16px;flex:0 0 auto}.attendance-group-items{display:grid;grid-template-columns:1fr;gap:3px;padding:0 0 2px 8px}.master-subnav.attendance-subnav .attendance-group-items button{justify-content:flex-start;font-size:12px;min-height:32px;height:auto;padding:7px 12px;text-align:left}
 /* Approval Master › Trial Status bot: the route strip (owner, 20 Nov 2026) */
 .trial-route-strip{list-style:none;margin:12px 0;padding:0;display:flex;flex-wrap:wrap;gap:14px}
 .trial-route-strip li{position:relative;padding:6px 12px;border:1px solid #e4e0f0;border-radius:8px;background:#fff;font-size:13px;font-weight:600}
@@ -204,6 +204,10 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .pulse-ii-frame-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .pulse-ii-frame-head h2{margin:0}
 .pulse-ii-frame{width:100%;height:calc(100vh - 220px);min-height:560px;border:1px solid var(--line,#e5e7eb);border-radius:12px;background:#fff}
+.content.payroll-frame-page{max-width:none;padding:0}
+.payroll-frame-page .pulse-ii-frame-card{gap:0;margin:0;padding:0;border:0;border-radius:0}
+.payroll-frame-page .pulse-ii-frame-head{padding:16px 24px}
+.payroll-frame-page .pulse-ii-frame{height:calc(100vh - 126px);min-height:560px;border-right:0;border-bottom:0;border-left:0;border-radius:0}
 
 /* Owner, 5 Dec 2026: no Hide menu / Show menu button in the top bar, and no purple grip. Where the closed side menu leaves
    nothing on screen (auto-hide on a PC, or a phone), the left edge of the screen itself brings it back: the pointer
@@ -211,3 +215,4 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .menu-edge{display:none;position:fixed;left:0;top:0;bottom:0;width:12px;padding:0;border:0;border-radius:0;background:transparent;opacity:0;cursor:pointer;z-index:6}
 .auto-hide.collapsed .menu-edge{display:block}
 @media(max-width:760px){.collapsed .menu-edge{display:block}}
+.rejoin-find{display:flex;gap:8px;flex-wrap:wrap}.rejoin-find input{flex:1;min-width:220px;max-width:420px}

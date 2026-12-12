@@ -125,10 +125,13 @@ export async function employeeChanges(pool,after,{trials=false}={}){
  return {ready:true,after:from,latest,more,numbers,...mergeEmployees(register.rows,joined.rows,trial.rows)};
 }
 
-export function createMisEmployeeSync(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
+// Off (owner, 12 December 2026): a trial person gets no permanent Employee ID in MIS before the Directors approve and
+// Site HR fills the joining form. Until the trial form number can serve as the ID in MIS, no trial line is sent.
+export const TRIAL_FEED=false;
+export function createMisEmployeeSync(pool,{syncKey=process.env.MIS_SYNC_KEY,trialFeed=TRIAL_FEED}={}){
  return {
   async misEmployeeSync(key,what,{after,trials}={}){
-   const withTrials=trials==='1';
+   const withTrials=trialFeed&&trials==='1';
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const at=new Date().toISOString();

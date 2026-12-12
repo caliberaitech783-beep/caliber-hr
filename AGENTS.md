@@ -7,7 +7,17 @@ Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: a
 - Not built: Send to Site HR on Telegram for these payslips. Bulk payslips (calculated here, joined employees) is unchanged.
 - `server/sheet-payslips.test.mjs` (in the API deploy list) and `src/SheetSlips.test.tsx` check it.
 
+# Rejoining is filled step by step like a new joining
+
+Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process for new joining step by step". Asked: same approvals as joining, and a new Employee ID.
+
+- Employee Management › Rejoining Form is the joining form (`JoiningForm` with `rejoin`) with one more step, **Previous Service** (`src/RejoinStep.tsx`), after Upload Aadhaar. The old one-page form is gone, with its Director call date / decision: the Directors decide in the approval route.
+- The previous joining record (found by Aadhaar or old Employee ID) fills personal, contact, ID, bank, licence, family and work experience. Posting, joining date, **salary**, education and documents are entered again. Old service is saved as `Rejoin - …` fields.
+- Submit goes through the same approval as a new joining. The number is new (`employee-code/next` with `rejoin`); the old record is not changed or marked LEFT.
+
 # A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
+
+**Switched off the same day** (`TRIAL_FEED=false` in `mis-employee-sync.mjs`): no trial line is sent to Pulse-II. The owner then said the Driver Trainer's PASS must not give a permanent ID: MIS should show the TF form number, and the permanent ID comes after the Directors approve and Site HR fills the joining form, with the TF trips moved to it. That design is not built. Do not switch the feed on as it is.
 
 Owner, 12 December 2026: after the Driver Trainer passes, "the temporary id should fetch in MIS for (VLB, ELB, LMV, DLB)"; to the options put to him, "build option B". This replaces "never send to Pulse-II" of 11 December for Pulse-II's employee copy only. HR Pulse's payroll, attendance, loans, mess and other lookups still never see them.
 
@@ -21,7 +31,7 @@ Owner, 12 December 2026: after the Driver Trainer passes, "the temporary id shou
 Requested 12 December 2026; asked which rule, chosen "Eligible only after 3 months".
 
 - Employee Management › Rejoining Form: a new joining date earlier than 3 months after the previous exit date cannot be saved; the form says from which date. From 3 months no Director approval is needed for the gap (before, a gap over 3 months needed it). Absconded or Terminated still need the Director.
-- Screen rule only (`src/EmployeeRejoinForm.tsx`); `src/EmployeeRejoinForm.test.tsx` checks it.
+- Screen rule only (`src/RejoinStep.tsx`); `src/RejoiningSteps.test.tsx` checks it.
 
 # One Excel file updates all four Employee Master tabs
 
