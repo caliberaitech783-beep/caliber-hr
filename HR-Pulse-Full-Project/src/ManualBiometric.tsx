@@ -8,6 +8,7 @@ import './manual-biometric.css';
 import ImportPreview from './smartPrint/ImportPreview';
 import EmployeeAttendanceCard from './EmployeeAttendanceCard';
 import DatIdLink from './DatIdLink';
+import {importState} from './DatMachineMaster';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Attendance Management › Biometric Attendance › Manual Biometric (owner, 28 Nov 2026).
@@ -15,8 +16,8 @@ import {SortableHeader,useTableSort} from './sorting/SortableHeader';
    site's attendance by "Attendance from DAT: Final Rules" (server/dat-rules.mjs): no guessing; every status comes from
    the punches and the Employee Master WORKING HOURS, and every day shows its calculation and its original punches. */
 
-export type DatMachine={key:string;machineNo:number;name:string;punches:number;firstPunch:string;lastPunch:string};
-export type DatCheck={site:string;matchBy:string;machine:{key:string;machineNo:number;name:string;exists:boolean};alreadyHeld:number;
+export type DatMachine={key:string;machineNo:number;name:string;location?:string;active?:boolean;punches:number;firstPunch:string;lastPunch:string};
+export type DatCheck={site:string;matchBy:string;machine:{key:string;machineNo:number;name:string;exists:boolean;active?:boolean};alreadyHeld:number;
  people:{biometricId:string;employeeCode:string;name:string;designation:string;department:string;workingHours?:string;matches:number}[]};
 export type DatImportLine={id:string;fileName:string;machineNo:number;machineName:string;fileLines:number;skipped:number;received:number;added:number;from:string;to:string;importedBy:string;importedAt:string;finished:boolean};
 export type DatDay={date:string;status:'P'|'HD'|'A'|'MP'|'DO'|'HM';tone:''|'green'|'orange'|'violet';minutes:number;calc:string[];
@@ -125,19 +126,20 @@ export const isDriverOrOperator=(designation:string,department='')=>!STAFF_TITLE
 /** The Manual Biometric register without drivers and operators. Unknown IDs have no designation, so they stay on Manual Biometric only. */
 export const otherStaffOnly=(data:DatRegister):DatRegister=>({...data,people:data.people.filter(p=>!isDriverOrOperator(p.designation,p.department)),unknown:[]});
 
-export default function ManualBiometric({grant,otherStaff=false}:{grant:string;otherStaff?:boolean}){
- const [sites,setSites]=useState<string[]|null>(null),[site,setSite]=useState(''),[tab,setTab]=useState<Tab>('import'),[error,setError]=useState('');
+/** `jump`: Machine Master › Import .DAT opens this screen on that site with that machine chosen. */
+export default function ManualBiometric({grant,otherStaff=false,jump,onMachineMaster}:{grant:string;otherStaff?:boolean;jump?:{site:string;machineNo:number}|null;onMachineMaster?:()=>void}){
+ const [sites,setSites]=useState<string[]|null>(null),[site,setSite]=useState(otherStaff?'':jump?.site||''),[tab,setTab]=useState<Tab>('import'),[error,setError]=useState('');
  const [range,setRange]=useState<{from:string;to:string}|null>(null);
  useEffect(()=>{let live=true;api<Lookup[]>(grant,'lookups').then(rows=>{if(live)setSites([...new Set((Array.isArray(rows)?rows:[]).filter(r=>r.kind==='sites').map(r=>r.name).filter(Boolean))].sort());})
   .catch(e=>{if(live){setSites([]);setError((e as Error).message);}});return()=>{live=false;};},[grant]);
  return <section className="data-card manual-biometric" aria-label={otherStaff?'Other Staff':'Manual Biometric'}>
   <div className="attendance-filters">
-   <label>Site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select a site'}</option>{(sites||[]).map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+   <label>Site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select a site'}</option>{[...new Set([...(sites||[]),site].filter(Boolean))].map(s=><option key={s} value={s}>{s}</option>)}</select></label>
   </div>
   {error&&<p className="error" role="alert">Sites could not be loaded: {error}</p>}
   {!otherStaff&&<div className="module-tabs" role="tablist" aria-label="Manual Biometric">{TABS.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={tab===id} className={tab===id?'selected':''} onClick={()=>setTab(id)}>{label}</button>)}</div>}
   {!site?<p className="roster-hint">Select a site first.</p>:otherStaff?<DatAttendance key={'staff'+site+(range?range.from+range.to:'')} grant={grant} site={site} initial={range} otherStaff/>:<>
-   {tab==='import'&&<ImportDat key={site} grant={grant} site={site} onView={(from,to)=>{setRange({from,to});setTab('attendance');}}/>}
+   {tab==='import'&&<ImportDat key={site} grant={grant} site={site} initialMachine={jump&&jump.site===site?jump.machineNo:undefined} onMachineMaster={onMachineMaster} onView={(from,to)=>{setRange({from,to});setTab('attendance');}}/>}
    {tab==='attendance'&&<DatAttendance key={site+(range?range.from+range.to:'')} grant={grant} site={site} initial={range}/>}
    {tab==='files'&&<ImportedFiles key={site} grant={grant} site={site}/>}
   </>}
@@ -145,10 +147,10 @@ export default function ManualBiometric({grant,otherStaff=false}:{grant:string;o
 }
 
 const PERSON_COLUMNS=[['biometricId','Machine user ID'],['employeeCode','Employee ID'],['name','Name'],['designation','Designation'],['department','Department'],['found','Employee Master'],['punches','Punches'],['in','In'],['out','Out'],['first','First punch'],['last','Last punch']].map(([key,label])=>({key,label}));
-/** Import .DAT: choose the machine and the file, check it, then import. */
-export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(from:string,to:string)=>void}){
+/** Import .DAT, machine-wise (owner, 12 Dec 2026): choose one of the site's Machine Master machines, then that machine's file; check it, then import. */
+export function ImportDat({grant,site,onView,initialMachine,onMachineMaster}:{grant:string;site:string;onView:(from:string,to:string)=>void;initialMachine?:number;onMachineMaster?:()=>void}){
  const today=india();
- const [machines,setMachines]=useState<DatMachine[]|null>(null),[machineNo,setMachineNo]=useState(''),[machineName,setMachineName]=useState('');
+ const [machines,setMachines]=useState<DatMachine[]|null>(null),[machineNo,setMachineNo]=useState(initialMachine?String(initialMachine):'');
  const [file,setFile]=useState<DatFile|null>(null),[fileError,setFileError]=useState('');
  const [check,setCheck]=useState<DatCheck|null>(null),[busy,setBusy]=useState(''),[problem,setProblem]=useState('');
  const [progress,setProgress]=useState<{sent:number;added:number;total:number}|null>(null),[done,setDone]=useState<{received:number;added:number}|null>(null);
@@ -159,18 +161,22 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
  const [choosing,setChoosing]=useState(false),[leftOut,setLeftOut]=useState(0);
  const loadMachines=()=>api<{machines:DatMachine[]}>(grant,'attendance/dat/machines?'+new URLSearchParams({site})).then(r=>setMachines(r.machines||[])).catch(e=>{setMachines([]);setProblem((e as Error).message);});
  useEffect(()=>{void loadMachines();},[grant,site]); // eslint-disable-line react-hooks/exhaustive-deps
- const known=machines?.find(m=>String(m.machineNo)===machineNo);
- const fileSays=file?.machineNo||'',mismatch=Boolean(fileSays&&machineNo&&fileSays!==machineNo);
+ const known=machines?.find(m=>String(m.machineNo)===machineNo&&m.active!==false);
+ // The file name's machine no. (3_attlog.dat) chooses that machine when it is an Active machine of Machine Master.
+ const fileSays=file?.machineNo||'',inMaster=(no:string)=>Boolean(machines?.some(m=>String(m.machineNo)===no&&m.active!==false));
+ const chosen=known?machineNo:'',mismatch=Boolean(fileSays&&chosen&&fileSays!==chosen),notInMaster=Boolean(fileSays&&!chosen&&machines&&!inMaster(fileSays));
+ useEffect(()=>{if(file?.machineNo&&!chosen&&inMaster(file.machineNo))setMachineNo(file.machineNo);},[file,machines]); // eslint-disable-line react-hooks/exhaustive-deps
+ const master=onMachineMaster?<button type="button" className="link-button" onClick={onMachineMaster}>Open Machine Master</button>:<b>Machine Master</b>;
  const warnings=file?clockWarnings(file.from,file.to,today):[];
  const reset=()=>{setCheck(null);setDone(null);setProgress(null);setProblem('');setChoosing(false);setLeftOut(0);};
  async function pick(list:FileList|null){
   reset();setFile(null);setFileError('');setShowIds(false);setShowSkipped(false);setClockChecked(false);
-  const chosen=list?.[0];if(!chosen)return;
-  try{const read=readDatFile(chosen.name,await chosen.text());setFile(read);if(read.machineNo&&!machineNo)setMachineNo(read.machineNo);}
+  const picked=list?.[0];if(!picked)return;
+  try{setFile(readDatFile(picked.name,await picked.text()));}
   catch(e){setFileError((e as Error).message);}
  }
  async function runCheck(){
-  if(!file||!machineNo)return;
+  if(!file||!chosen)return;
   setBusy('check');setProblem('');setCheck(null);setDone(null);
   try{setCheck(await api<DatCheck>(grant,'attendance/dat/check','POST',{site,machineNo:Number(machineNo),from:file.from,to:file.to,ids:file.ids}));}
   catch(e){setProblem((e as Error).message);}
@@ -184,7 +190,7 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
   let importId:string|null=null,sent=0,added=0;
   try{
    for(let i=0;i<parts.length;i++){
-    const result:{importId:string;received:number;added:number}=await api(grant,'attendance/dat/import','POST',{site,machineNo:Number(machineNo),machineName:machineName||known?.name||'',fileName:file.fileName,
+    const result:{importId:string;received:number;added:number}=await api(grant,'attendance/dat/import','POST',{site,machineNo:Number(machineNo),machineName:known?.name||'',fileName:file.fileName,
      fileLines:file.lines,skipped:file.skipped.length,importId,rows:parts[i],final:i===parts.length-1},90_000);
     importId=result.importId;sent+=result.received;added+=result.added;setProgress({sent,added,total:punches.length});
    }
@@ -208,17 +214,24 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
  return <div className="dat-import">
   <div className="dat-card">
    <h3><FileUp/>Import a machine's .DAT file</h3>
-   <p className="help-text">One file per machine: the attlog .DAT downloaded from the machine by USB. A file named like <code>3_attlog.dat</code> fills in machine no. 3. Key 0 or 4 is In, 1 or 5 is Out; every other line is skipped and listed with its reason.</p>
-   <div className="attendance-filters dat-fields">
-    <label>Machine no. (Device ID)<input list="dat-machines" inputMode="numeric" value={machineNo} placeholder="e.g. 3" onChange={e=>{setMachineNo(e.target.value.replace(/\D/g,'').slice(0,3));reset();}}/></label>
-    <datalist id="dat-machines">{(machines||[]).map(m=><option key={m.key} value={m.machineNo}>{m.name||`Machine ${m.machineNo}`}</option>)}</datalist>
-    <label>Machine name {known?'':'(new machine)'}<input value={machineName||known?.name||''} placeholder="e.g. Main gate" maxLength={80} onChange={e=>setMachineName(e.target.value)}/></label>
-    <label>.DAT file<input type="file" accept=".dat,.txt" aria-label=".DAT file" onChange={e=>void pick(e.target.files)}/></label>
-    <button type="button" className="roster-save" disabled={!file||!machineNo||Boolean(busy)} onClick={()=>void runCheck()}>{busy==='check'?<RefreshCw className="spin"/>:<CheckCircle2/>}Check file</button>
-   </div>
-   {machines&&machines.length>0&&<p className="dat-machines">Machines of {site}: {machines.map(m=><span key={m.key}><b>{m.machineNo}</b> {m.name||'—'} · {n(m.punches)} punches{m.lastPunch?` · last ${showPunch(m.lastPunch)}`:''}</span>)}</p>}
+   <p className="help-text">One file per machine: the attlog .DAT downloaded from the machine by USB. Step 1: choose the machine. Step 2: choose that machine's file. A file named like <code>3_attlog.dat</code> chooses machine no. 3 by itself. Key 0 or 4 is In, 1 or 5 is Out; every other line is skipped and listed with its reason.</p>
+   {machines===null?<p className="roster-hint"><RefreshCw className="spin"/> Loading the machines of {site}…</p>:!machines.length?<p className="roster-hint">No machine of {site} is in Machine Master yet. Add its machines there first, then import each machine's file. {master}</p>:<>
+    <p className="dat-machines-title">Machines of {site} <small>from Machine Master · {master}</small></p>
+    <div className="dat-machine-cards" role="radiogroup" aria-label={`Machines of ${site}`}>{machines.map(m=>{const state=importState({active:m.active!==false,punches:m.punches,lastPunch:m.lastPunch},today),on=chosen===String(m.machineNo);
+     return <button key={m.key} type="button" role="radio" aria-checked={on} aria-label={`Machine no. ${m.machineNo} ${m.name}`.trim()} disabled={m.active===false||Boolean(busy)} className={'dat-machine'+(on?' picked':'')} onClick={()=>{setMachineNo(String(m.machineNo));reset();}}>
+      <span className="dat-machine-head"><b className="mm-no">{m.machineNo}</b><strong>{m.name||`Machine ${m.machineNo}`}</strong><span className={'mm-chip mm-'+state.tone}>{state.label}</span></span>
+      <span className="dat-machine-line"><span>Location</span><b>{m.location||'—'}</b></span>
+      <span className="dat-machine-line"><span>Punches held</span><b>{n(m.punches)}</b></span>
+      <span className="dat-machine-line"><span>Imported up to</span><b>{m.lastPunch?showPunch(m.lastPunch):'—'}</b></span>
+      <span className="dat-machine-pick">{m.active===false?'Inactive: takes no new file':on?<><CheckCircle2/>Machine chosen</>:<><Upload/>Import this machine's .DAT</>}</span>
+     </button>;})}</div>
+    <div className="attendance-filters dat-fields">
+     <label>.DAT file{known?` of machine no. ${known.machineNo} · ${known.name||'—'}`:''}<input type="file" accept=".dat,.txt" aria-label=".DAT file" onChange={e=>void pick(e.target.files)}/></label>
+     <button type="button" className="roster-save" disabled={!file||!chosen||Boolean(busy)} title={!chosen?'Choose the machine first':undefined} onClick={()=>void runCheck()}>{busy==='check'?<RefreshCw className="spin"/>:<CheckCircle2/>}Check file</button>
+    </div></>}
    {fileError&&<p className="error" role="alert">{fileError}</p>}
-   {mismatch&&<p className="roster-warn" role="alert"><TriangleAlert/>The file name says machine no. {fileSays}, but machine no. {machineNo} is chosen. Check that this is the right machine's file.</p>}
+   {notInMaster&&<p className="roster-warn" role="alert"><TriangleAlert/>The file name says machine no. {fileSays}, which is not an Active machine of {site} in Machine Master. Add it there first, or choose the machine this file came from. {master}</p>}
+   {mismatch&&<p className="roster-warn" role="alert"><TriangleAlert/>The file name says machine no. {fileSays}, but machine no. {chosen} is chosen. Check that this is the right machine's file.</p>}
   </div>
 
   {file&&<div className="dat-card" aria-label="File read">
@@ -242,7 +255,7 @@ export function ImportDat({grant,site,onView}:{grant:string;site:string;onView:(
   {check&&file&&<div className="dat-card" aria-label="Check result">
    <h3>Check · nothing is saved yet</h3>
    <dl className="dat-summary">
-    <div><dt>Machine</dt><dd>No. {check.machine.machineNo} {check.machine.exists?<>· {check.machine.name||'—'}</>:<small>· new for {check.site}, added on import</small>}</dd></div>
+    <div><dt>Machine</dt><dd>No. {check.machine.machineNo} · {check.machine.name||'—'}</dd></div>
     <div><dt>Already in HR Pulse for this machine and dates</dt><dd>{n(check.alreadyHeld)} punch{check.alreadyHeld===1?'':'es'} <small>kept once</small></dd></div>
     <div><dt>Found in Employee Master (by {check.matchBy})</dt><dd>{n(found)} of {n(check.people.length)}</dd></div>
     <div className={missing+twice?'dat-warn':''}><dt>Unknown IDs (not found / on two lines)</dt><dd>{n(missing)} / {n(twice)} <button type="button" className="link-button" onClick={()=>setShowIds(v=>!v)}>{showIds?'hide':'show'} IDs</button></dd></div>

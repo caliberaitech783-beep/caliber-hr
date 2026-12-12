@@ -1,3 +1,13 @@
+# Payslips from Salary Processing, for every employee on the sheet (12 December 2026)
+
+Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: add imported Employee Master employees ("Yes, add them"). Asked, he chose the **Salary Processing sheet** as the figures, available **as soon as the sheet is saved**.
+
+- Payslip generation › **Payslips from Salary Processing** (`SheetSlips`): site and month, every line of the saved HPC and Non-HPC sheets (drivers and operators too), view, print, PDF / ZIP locked by PAN. `GET /api/payroll?sheet=slips|pdf|zip` (`server/sheet-payslips.mjs`), the same Pulse-II feed as LPC Salary › Convert.
+- The figures are the sheet's own; nothing is worked out or stored. A sheet the Directors have not approved prints **Provisional**. No QR, verification code or signature. A salary on hold still shows its pay (the feed carries no holds).
+- The day-wise attendance strip ("Yes, add it") is the locked Final Report, as on finalized payslips. A person with no locked day of the month has no strip (drivers and operators on Pulse-II trip cards usually have none; Pulse-II's roster is not read). The sheet's paid days and pay are never changed by it.
+- Not built: Send to Site HR on Telegram for these payslips. Bulk payslips (calculated here, joined employees) is unchanged.
+- `server/sheet-payslips.test.mjs` (in the API deploy list) and `src/SheetSlips.test.tsx` check it.
+
 # Rejoining is filled step by step like a new joining
 
 Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process for new joining step by step". Asked: same approvals as joining, and a new Employee ID.
@@ -7,6 +17,8 @@ Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process
 - Submit goes through the same approval as a new joining. The number is new (`employee-code/next` with `rejoin`); the old record is not changed or marked LEFT.
 
 # A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
+
+**Switched off the same day** (`TRIAL_FEED=false` in `mis-employee-sync.mjs`): no trial line is sent to Pulse-II. The owner then said the Driver Trainer's PASS must not give a permanent ID: MIS should show the TF form number, and the permanent ID comes after the Directors approve and Site HR fills the joining form, with the TF trips moved to it. That design is not built. Do not switch the feed on as it is.
 
 Owner, 12 December 2026: after the Driver Trainer passes, "the temporary id should fetch in MIS for (VLB, ELB, LMV, DLB)"; to the options put to him, "build option B". This replaces "never send to Pulse-II" of 11 December for Pulse-II's employee copy only. HR Pulse's payroll, attendance, loans, mess and other lookups still never see them.
 

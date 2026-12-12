@@ -13,7 +13,6 @@ it('groups the Attendance Management sub menus as approved',()=>{
   ['Attendance fetch',['Trip card and logbook','Biometric Attendance']],
   ['Attendance regularization',['Late come / early going','OD (on duty)','Miss punch','Gate pass','Weekly off and holiday']],
   ['Shift management',['Shift roster']],
-  ['Settings',['HR policy · attendance']],
  ]);
  expect(attendanceGroup('Gate pass')).toBe('Attendance regularization');
  expect(legacyModuleUrl('punch',{...policy,graceMinutes:10})).toMatch(/attendance-module\.html\?view=punch&grace=10&full=7&absent=4&lunch=60&perCut=3$/);
@@ -118,7 +117,7 @@ it('opens the five tab-only screens from Late come / early going, not from the s
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({})));
  render(<AttendanceManagement grant={'a'.repeat(43)} view="Late come / early going"/>);
  expect(screen.getByRole('tablist',{name:'Attendance regularization'})).toBeTruthy();
- expect(attendanceSidebarViews).toEqual(['Trip card and logbook','Biometric Attendance','Late come / early going','Shift roster','HR policy · attendance']);
+ expect(attendanceSidebarViews).toEqual(['Trip card and logbook','Biometric Attendance','Late come / early going','Shift roster']);
  expect(attendanceSidebarView('Overtime')).toBe('Late come / early going');
  expect(attendanceSidebarView('Shift roster')).toBe('Shift roster');
 });
