@@ -158,18 +158,17 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(sidebar).getByRole('button',{name:'Attendance Management'}));
  expect(screen.getByRole('heading',{name:'Attendance Management'})).toBeTruthy();
  const attendanceMenu=within(sidebar).getByLabelText('Attendance Management submenus');
- for(const group of ['Attendance fetch','Attendance regularization','Shift management','Settings'])expect(within(attendanceMenu).getByRole('button',{name:group})).toBeTruthy();
+ for(const group of ['Attendance fetch','Shift management'])expect(within(attendanceMenu).getByRole('button',{name:group})).toBeTruthy();
+ expect(within(attendanceMenu).queryByRole('button',{name:'Attendance regularization'})).toBeNull();
  expect(within(attendanceMenu).queryByRole('button',{name:'Biometric integration'})).toBeNull();
  for(const item of ['Trip card and logbook','Biometric Attendance'])expect(within(attendanceMenu).getByRole('button',{name:item})).toBeTruthy();
- fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Attendance regularization'}));
- expect(within(attendanceMenu).getByRole('button',{name:'Late come / early going'})).toBeTruthy();
+ expect(within(attendanceMenu).queryByRole('button',{name:'Late come / early going'})).toBeNull();
  fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
  expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toBeTruthy();
  for(const item of ['Monthly attendance register','Weekly and daily attendance register','Site-wise attendance'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
- fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Settings'}));
- expect(within(attendanceMenu).getByRole('button',{name:'HR policy · attendance'})).toBeTruthy();
+ expect(within(attendanceMenu).queryByRole('button',{name:'Settings'})).toBeNull();
+ expect(within(attendanceMenu).queryByRole('button',{name:'HR policy · attendance'})).toBeNull();
  for(const item of ['OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
- fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
  fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift roster'}));
  expect(screen.getByRole('heading',{name:'Shift roster'})).toBeTruthy();
  expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toHaveAttribute('aria-pressed','true');
@@ -394,7 +393,8 @@ it('places both settings sections around reports and opens their module chips',a
  expect(await screen.findByRole('heading',{name:'Access permission'})).toBeVisible();
  const sidebar=within(screen.getByRole('navigation'));
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
- expect(names.slice(-6)).toEqual(['Compliance & Statutory','Reports & MIS','Audit Logs','Other Masters','Administration & Settings','Others']);
+ /* Owner, 12 Dec 2026: the side menu is sorted under group names; Setup ends with Other Masters and Administration & Settings, then Reports, then Others. */
+ expect(names.slice(-6)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','Compliance & Statutory','Audit Logs','Others']);
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
  expect(await screen.findByRole('button',{name:'Audit register'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(sidebar.getByRole('button',{name:'Others'}));

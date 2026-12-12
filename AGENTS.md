@@ -1,9 +1,50 @@
+# Four Master Configuration tabs rebuilt (12 December 2026)
+
+Owner, 12 December 2026, with a picture of the Working Hour Master, Holiday & Leave Master, Biometric Exception Master and Paid Training Master tabs: "REBUILD ALL THIS 4 TABS", then, after the clickable preview (`docs/Master-Configuration-Tabs-Preview.html`), "Yes, build all four".
+
+- Only the screens changed. The saved fields, the server routes and checks, who may change what, and every message of a save are as before.
+- Shared pieces: `src/MasterParts.tsx` (side panel, pill filter, `dmy`, `dayGap`) and `src/master-page.css` (`mp-*`).
+- **Working Hour Master** (`src/WorkingHourMaster.tsx`): a tile per hours with an on / off switch; **Edit remark** on hours that are on (a PUT on switched-off hours would switch them on, so they have none); an Add tile. View-only logins see the tiles without the switch, Edit or Add.
+- **Biometric Exception Master** (`src/BiometricExceptionMaster.tsx`): filters On the list / Ending soon (To date within 7 days) / Ended / Removed / All, a search, and a Status column; Add and Remove open a side panel. Sr. No. and Actions stay plain, the other headings sort (sorting audit, 30 Nov 2026).
+- **Paid Training Master** (`src/PaidTrainingMaster.tsx`): totals on top, Month and Site filters, search, Active / With cancelled; with a month chosen the days and amount are the part inside that month (as Payroll Processing takes them). New form and Cancel open a side panel.
+- **Holiday & Leave Master** (`src/LeaveMaster.tsx`, `src/LeaveMasterLists.tsx`, `src/leave-master.css`): first tab is **Overview** (request counts, one balance bar of saved allocations, next holidays, a flag for allocation drafts, also as a count on the Leave Allocation tab). Leave types are cards, holidays are listed by month, periods and blocked dates show what is current, allocations show a used / pending bar and "Needs review" for an import draft. Each tab is still the shared `Records` page (toolbar, filters, Excel import / export, form, delete, pages): `Records` took a `renderList` prop that draws the lines in place of the plain table. The record form opens as a side panel on this page.
+- `src/MasterTabsRebuild.test.tsx` and the four screens' own tests check it.
+
+# Trip card and logbook rebuilt, with each person's batch (12 December 2026)
+
+Owner: "rebuild this page also remove all the unwanted text", then "i want to see batch name also in which batch his attendence is there". `src/MisAttendance.tsx`: status tiles (Duties, Present, Pending, Absent) filter the list, one Print/Export over every chosen duty, and a **Batch** column.
+
+- Do not put long explanations back on the page; the OTP forms say who gives the OTP.
+- The batch is that of the person's own card numbers (`GET attendance/mis/batches`, from Pulse-II `/api/integrations/hr/attendance/batches`), never the shift's batch name: a shift can have several. A duty with no card shows a dash.
+
+# Side menu rebuilt (12 December 2026)
+
+Owner, 12 December 2026, on the side menu: "i also want to rebuild this", then, after the clickable preview, "Yes, build it" and "Yes, make it live".
+
+- The side menu is `src/Sidebar.tsx`; `src/Workspace.tsx` keeps what a login may see and gives it the order (`navItems`) and the group name of each menu (`navGroups`): People, Time and pay, Approvals, Setup, Reports, then Others. Dashboard has no group name. A new menu needs a line in both.
+- Other Masters stays right before Administration & Settings (owner, 2 December 2026).
+- **Hide sidebar** and **Auto-hide** are two small buttons beside the logo. Hidden, the menu is a strip of icons with **Show sidebar**; its search icon opens the menu with the cursor in Smart search. With Auto-hide on the menu goes away fully, comes back from the left edge of the screen, and now leaves again when the pointer leaves it (not while the cursor is in Smart search).
+- Every sub menu is the same indented list. Corporate / HO and OB / COAL sit side by side on top of the Employee Management list, the one in use marked. Attendance Management keeps its groups as a second level.
+- Unchanged: the menus and sub menus, their names, who sees them, Ctrl+K, the top bar's search, the phone drawer, and the width (260px open, 74px as icons), so the top bar's measuring is untouched. The name and Sign out stay in the top bar only.
+- The styles are the last block of `src/styles.css`; the panel's colours stay in `public/caliber-theme.css`. `src/Sidebar.test.tsx` checks it.
+
+# Shift Master rebuilt; Trial Hierarchy only under Approval Master (12 December 2026)
+
+Owner, 12 December 2026, on Master Configuration: "remove trial hierarchy from master configuration ... and now i want to rebuild this tab", then, after the clickable preview, "build it as shown in the preview".
+
+- Master Configuration has no Trial Hierarchy tab (`src/Workspace.tsx`). The screen is unchanged under Approval Master › Trial Hierarchy.
+- Shift Master (`src/ShiftMaster.tsx`, `src/shift-master-page.css`): the table takes the full width; **Add shift** and **Edit** open a side panel (Edit is `PUT records/shifts/:id` with the version; the code is fixed once saved); the blueprint timings are a suggestion box with **Use these timings** (saved with grace 30, half day 4, full day 8, OT after 8), never rows of the table; a 24-hour line marks the hours no shift covers; **Copy from another site** adds the other site's shifts whose code this site does not have; **All sites** lists every site, those without a shift first.
+- Night shift is no longer typed: an end before the start is saved as Night `Yes`. Weekly off is a list (None, Sunday … Saturday); an older typed value is kept as a choice. An overlap with another shift of the site is warned, not refused.
+- Unchanged: the saved fields, the server checks, view-only logins (no Add, Edit, Remove, Use or Copy) and Remove (history kept). Attendance and payroll do not read these thresholds.
+- `src/ShiftMaster.test.tsx` and `src/sorting/groupTwo.test.tsx` check it.
+
 # Payslips from Salary Processing, for every employee on the sheet (12 December 2026)
 
 Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: add imported Employee Master employees ("Yes, add them"). Asked, he chose the **Salary Processing sheet** as the figures, available **as soon as the sheet is saved**.
 
 - Payslip generation › **Payslips from Salary Processing** (`SheetSlips`): site and month, every line of the saved HPC and Non-HPC sheets (drivers and operators too), view, print, PDF / ZIP locked by PAN. `GET /api/payroll?sheet=slips|pdf|zip` (`server/sheet-payslips.mjs`), the same Pulse-II feed as LPC Salary › Convert.
 - The figures are the sheet's own; nothing is worked out or stored. A sheet the Directors have not approved prints **Provisional**. No QR, verification code or signature. A salary on hold still shows its pay (the feed carries no holds).
+- The day-wise attendance strip ("Yes, add it") is the locked Final Report, as on finalized payslips. A person with no locked day of the month has no strip (drivers and operators on Pulse-II trip cards usually have none; Pulse-II's roster is not read). The sheet's paid days and pay are never changed by it.
 - Not built: Send to Site HR on Telegram for these payslips. Bulk payslips (calculated here, joined employees) is unchanged.
 - `server/sheet-payslips.test.mjs` (in the API deploy list) and `src/SheetSlips.test.tsx` check it.
 
@@ -1096,6 +1137,8 @@ Set by the owner on 23 November 2026: every saved machine in Attendance Manageme
 - Delete (HR administrators without a site restriction) opens a window with the machine's details; Delete machine removes it at once. Cancel deletes nothing. No Telegram message, no OTP, no approver setting (MACHINE_DELETE_APPROVERS is no longer read).
 - Deleting removes the machine and cancels its open fetches. Punches already received, names on the machine and employee links stay. Every delete goes into the audit log (DELETE_ATTENDANCE_DEVICE).
 - `HR-Pulse-Full-Project/server/machine-delete.mjs` and `src/MachineDeleteDialog.tsx` hold it. `server/machine-delete.test.mjs` and `src/BiometricMachines.test.tsx` check it. Do not add an approval back unless the owner asks.
+
+Owner, 12 December 2026: Machine Master (the `.DAT` machine list) also shows Delete on every machine, including a machine with punches or imported files. Delete removes it from the visible Machine Master and prevents another `.DAT` import, but preserves its machine row, punches and imported-file audit so historical attendance does not change. No approval or OTP is added. `src/DatMachineMaster.tsx`, `server/dat-machine-master.mjs`, `server/attendance-schema.sql`, `src/DatMachineMaster.test.tsx` and the Machine Master cases in `server/dat-import.test.mjs` hold it.
 
 # Trip card attendance has one master: Pulse-II
 
