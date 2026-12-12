@@ -1,3 +1,10 @@
+# Rejoining Form: 3 months before a person can rejoin
+
+Requested 12 December 2026; asked which rule, chosen "Eligible only after 3 months".
+
+- Employee Management › Rejoining Form: a new joining date earlier than 3 months after the previous exit date cannot be saved; the form says from which date. From 3 months no Director approval is needed for the gap (before, a gap over 3 months needed it). Absconded or Terminated still need the Director.
+- Screen rule only (`src/EmployeeRejoinForm.tsx`); `src/EmployeeRejoinForm.test.tsx` checks it.
+
 # One Excel file updates all four Employee Master tabs
 
 Requested 12 December 2026: "while uploading everything at once, all tabs need to be updated at once ... if somebody wants to update only their bank details, then it can be done separately."
