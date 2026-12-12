@@ -6,6 +6,7 @@ import App from './App';
    Corporate / HO included. The server gives every HR login every menu (server/hr-staff-access.mjs). Only PM logins keep their approvals-only menu. */
 afterEach(()=>{vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();window.location.hash='';});
 const menus=['Dashboard','Employee Master','Attendance Management','Payroll Management','Master Configuration','Approval Master','Reports & MIS'];
+const menuLabels=['Dashboard','Employee Management','Attendance Management','Payroll Management','Master Configuration','Approval Hierarchy','Reports & MIS'];
 const employeeMasterMenus=['Corporate / HO','OB / COAL','Trial Form','Add New Employee','Leave / OD / Gatepass / VTC','Employee Transfer'];
 const siteHr={name:'Majri HR',actor:'majrihr',assignedRole:'HR Executive',permissions:{application:'HR',adminLevel:'Site',site:'WCL-MAJRI',hrDesktopAccess:menus}};
 const majri=[{region:'WCL',site:'Majri OB'}];
@@ -21,7 +22,7 @@ async function sidebar(profile:typeof siteHr,scope:unknown,savedMenu='Leave / OD
  return nav;
 }
 async function expectEveryMenu(nav:HTMLElement){
- for(const menu of menus)expect((await within(nav).findAllByRole('button',{name:menu==='Employee Master'?'Employee Management':menu},{timeout:10000})).length).toBeGreaterThan(0);
+ for(const menu of menuLabels)expect((await within(nav).findAllByRole('button',{name:menu},{timeout:10000})).length).toBeGreaterThan(0);
  fireEvent.click(within(nav).getByRole('button',{name:'OB / COAL'}));
  await within(nav).findByRole('button',{name:'Trial Form'},{timeout:5000});
  for(const menu of employeeMasterMenus)expect(within(nav).getByRole('button',{name:menu})).toBeTruthy();
