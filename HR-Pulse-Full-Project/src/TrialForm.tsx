@@ -10,7 +10,7 @@ import {prepareTrialJoining,saveTrialHandoff,type TrialChecklistDocuments,type T
 import type {JoiningDraft} from './joiningDrafts';
 import type {Trial} from './trial-workflow-preview/records';
 import {departmentStructureFor} from './joiningDepartments';
-import {pulseTrialSites,trialSitesByRegion} from './siteRights';
+import {companyRegions,pulseTrialSites,trialSitesByRegion} from './siteRights';
 import {siteDisplayName} from './siteNames';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 export {pulseTrialSites};
@@ -63,8 +63,8 @@ export default function TrialForm({selection,onPassed,owner: draftOwner,legacyOw
  useEffect(()=>setScope(selection),[selection]);
  useEffect(()=>{if(!session?.grant)return;let active=true;void api<{admin:boolean;sites:{region:string;site:string}[]}>(session.grant,'telegram/trial-scope').then(result=>{if(active)setResolvedSites(result.admin?null:result.sites);}).catch(()=>{if(active)setResolvedSites(undefined);});return()=>{active=false;};},[session?.grant]);
  const pulseSites=resolvedSites===undefined?pulseTrialSites(profile?.permissions?.site,profile?.permissions?.adminLevel):resolvedSites;
- const allowedRegions=pulseSites===null?trialRegions:[...new Set(pulseSites.map(item=>item.region))];
- const lockedSite=pulseSites?.length===1?pulseSites[0]:undefined;
+ const allowedRegions=companyRegions(scope.company,pulseSites===null?trialRegions:[...new Set(pulseSites.map(item=>item.region))]);
+ const lockedSite=pulseSites?.length===1&&allowedRegions.includes(pulseSites[0].region)?pulseSites[0]:undefined;
  const region=lockedSite?.region||(allowedRegions.includes(scope.region)?scope.region:'');
  const allowedSites=pulseSites===null?(trialSitesByRegion[region]||[]):pulseSites.filter(item=>item.region===region).map(item=>item.site);
  const site=lockedSite?.site||(allowedSites.includes(scope.site)?scope.site:'');

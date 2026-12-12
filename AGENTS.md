@@ -1,3 +1,10 @@
+# CMPL SCR Joint Venture works in WCL only
+
+Requested 12 December 2026.
+
+- Under OB / COAL the Region list offers only WCL for CMPL SCR Joint Venture: top bar, joining form and Trial Form (`companyRegions` in `src/siteRights.ts`). Corporate / HO regions (the two offices) are unchanged.
+- `src/EmployeeLocation.test.tsx` checks it.
+
 # OD, Gate Pass, approvals, C-Off and VTC screens in the same style as Leave
 
 Owner, 12 December 2026, after a preview: "Yes, build it".

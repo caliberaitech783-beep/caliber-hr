@@ -120,6 +120,15 @@ describe('Employee Master tabs',()=>{
   ]);
  });
 
+ it('offers only WCL as the region of CMPL SCR Joint Venture in OB / COAL',()=>{
+  render(<EmployeeLocation employeeGroup="OB / COAL"/>);
+  const region=screen.getByLabelText('Select region') as HTMLSelectElement;
+  fireEvent.change(region,{target:{value:'NCL'}});
+  fireEvent.change(screen.getByLabelText('Select company'),{target:{value:'Caliber Mining And Logistics Ltd SCR JV'}});
+  expect(Array.from(region.options,option=>option.text)).toEqual(['Select region','WCL']);
+  expect(region.value).toBe('');
+ });
+
  it('keeps empty site dropdowns for Chadda and KSR in Corporate / HO',()=>{
   render(<EmployeeLocation employeeGroup="Corporate / HO"/>);
   const options=(select:HTMLSelectElement)=>Array.from(select.options,option=>option.text);
@@ -245,12 +254,9 @@ describe('Employee Master tabs',()=>{
   expect(site.value).toBe('');
   expect(posting().value).toBe('');
   expect(names(site)).toEqual(['Select site','Sasti OB']);
-  fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'NCL'}});
-  expect(names(site)).toEqual(['Select site']);
-  expect(names(posting())).toEqual(['Select']);
-  expect(posting().required).toBe(false);
-  expect(site.value).toBe('');
+  expect(names(screen.getByLabelText('Select region') as HTMLSelectElement)).toEqual(['Select region','WCL']);
   fireEvent.change(company,{target:{value:'Caliber Mining And Logistics Ltd'}});
+  fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'NCL'}});
   expect(names(site)).toEqual(['Select site','Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West']);
   expect(names(posting())).toEqual(['Select','Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West']);
  });
