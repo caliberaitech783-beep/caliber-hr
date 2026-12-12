@@ -104,3 +104,29 @@
    1600px cap. Header 66px + padding 30px + 24px = the module's 100vh - 120px, so an empty screen has no page scroll. */
 .content:has(.attendance-module>.manual-biometric){max-width:none;padding-bottom:24px}
 .attendance-module>.data-card.manual-biometric{flex:1}
+/* Machine Master (owner, 12 Dec 2026) and the machine cards of Import .DAT. */
+.mm-grow{flex:1}
+.machine-master .attendance-filters button,.mm-actions button{display:inline-flex;align-items:center;gap:6px}
+.machine-master .attendance-filters button svg,.mm-actions button svg{width:15px;height:15px}
+.mm-kpis{margin:0 0 14px}
+.mm-table{overflow-x:auto}.mm-table table{width:100%}.mm-table th,.mm-table td{white-space:nowrap;vertical-align:middle;text-align:left}.mm-table tr.mm-off td{background:#faf9f7;color:#6f6a78}
+.mm-no{display:inline-block;min-width:30px;padding:2px 7px;border-radius:6px;background:#f2eaf8;color:#4b2a78;font-weight:700;text-align:center}
+.mm-chip{display:inline-block;padding:2px 9px;border-radius:999px;border:1px solid;font-size:12px;font-weight:600;white-space:nowrap}
+.mm-ok{background:#eaf3de;color:#27500a;border-color:#c0dd97}.mm-due{background:#faeeda;color:#633806;border-color:#fac775}
+.mm-off{background:#f1efe8;color:#444441;border-color:#d3d1c7}.mm-never{background:#fcebeb;color:#791f1f;border-color:#f7c1c1}
+.mm-actions{display:flex;gap:6px}.mm-actions button{padding:5px 10px;border:1px solid #d9cee4;border-radius:8px;background:#fff;color:#4b2a78;font-size:12px;font-weight:600;cursor:pointer}
+.mm-actions button.mm-delete{color:#a32020;border-color:#f0c4c4}.roster-save.mm-delete{background:#a32020;border-color:#a32020}
+.mm-note{margin:14px 0 0}
+.mm-modal{width:min(560px,100%)}
+.mm-form{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0 10px}.mm-form label{display:grid;gap:6px;font-weight:600;font-size:13px}.mm-form input,.mm-form select{width:100%;max-width:none;box-sizing:border-box}.mm-form .mm-wide{grid-column:1/-1}
+.mm-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+@media (max-width:560px){.mm-form{grid-template-columns:1fr}}
+.dat-machines-title{margin:12px 0 8px;font-weight:700;color:#2b2233}.dat-machines-title small{margin-left:6px;font-weight:500;color:#7a698b}
+.dat-machine-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.manual-biometric button.dat-machine{display:grid;align-items:stretch;justify-content:stretch;justify-items:stretch;height:auto;min-height:0;white-space:normal;font-weight:400;gap:6px;padding:12px 14px;border:1px solid #e4daef;border-radius:12px;background:#fff;font:inherit;text-align:left;color:#2b2233;cursor:pointer}
+.manual-biometric button.dat-machine:hover:not(:disabled){border-color:#b99be8}.manual-biometric button.dat-machine.picked{border-color:#7b3fe4;box-shadow:0 0 0 3px #efe7fb}.manual-biometric button.dat-machine:disabled{background:#faf9f7;opacity:.75;cursor:not-allowed}
+.dat-import button.link-button{display:inline;height:auto;min-height:0;padding:0;border:0;background:none;border-radius:0;color:#6a35c9;font-size:inherit;font-weight:600;text-decoration:underline}
+.dat-machine-head{display:flex;align-items:center;gap:8px;font-size:15px}.dat-machine-head .mm-chip{margin-left:auto}
+.dat-machine-line{display:flex;justify-content:space-between;gap:10px;font-size:12.5px}.dat-machine-line>span{color:#7a698b}
+.dat-machine-pick{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-top:4px;padding:6px 10px;border:1px solid #d9cee4;border-radius:8px;color:#4b2a78;font-size:13px;font-weight:600}
+.dat-machine.picked .dat-machine-pick{background:#5b2a86;border-color:#5b2a86;color:#fff}.dat-machine-pick svg{width:15px;height:15px}
