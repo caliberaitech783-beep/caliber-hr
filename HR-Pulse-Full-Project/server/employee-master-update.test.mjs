@@ -6,7 +6,7 @@ import {readEmployeeMasterUpdateSheets} from './employee-master-update-sheet.mjs
 const admin = {actor:'hr-test',permissions:{hrDesktopAccess:['Master Configuration','Employee Master']}};
 const hours = [8,9,10,11,12];
 
-test('the update workbook: columns by heading; Status, Skill and Salary Scheme are not read', () => {
+test('the update workbook: columns by heading; Status and Region are not read', () => {
   // The layout of Majri OB's "502 Contract Employees" sheet (1 Dec 2026): a blank heading over the CMPL copy of the ID,
   // "24" where the email and status were never filled.
   const {entries,problems,sheets} = readEmployeeMasterUpdateSheets([{name:'Majri OB Contract',rows:[
@@ -17,9 +17,9 @@ test('the update workbook: columns by heading; Status, Skill and Salary Scheme a
   ]}]);
   assert.deepEqual(entries,[{sheet:'Majri OB Contract',row:2,employeeId:'CMLL17239',site:'Majri OB',values:{
     name:'AAKASH DWIVEDI',department:'MAINTENANCE/TIPPER',designation:'TYRE HELPER',category:'Contract',reportingTo:'Sappa Lovaraju',
-    contact:'8770329416',email:'24',workingHours:'12 hours',aFormNo:'2351'}}]);
+    contact:'8770329416',email:'24',workingHours:'12 hours',aFormNo:'2351',salaryScheme:'Non-HPC Salary'}}]);
   assert.deepEqual(problems.map(line=>[line.row,line.reason]),[[3,'No Employee ID on this row']]);
-  assert.deepEqual(sheets[0].ignored,['Serial No','REGION','STATUS','SALARY SCHEME','SKILL']);
+  assert.deepEqual(sheets[0].ignored,['Serial No','REGION','STATUS']);
   assert.match(readEmployeeMasterUpdateSheets([{name:'Notes',rows:[['Remark'],['x']]}]).sheets[0].note,/No Employee ID heading/);
 });
 
@@ -188,13 +188,46 @@ test('Import Salary Details changes salary fields only, never the name, and adds
   assert.deepEqual(patches.map(item=>item.patch),[{salaryScheme:'NON-HPC',monthlyGrossSalary:'18500',accommodation:'Camp'},{salaryScheme:'HPC',skill:'B'}]);
   assert.equal(patches[0].detail.source,'Import Salary Details from Excel');
   assert.equal(statements.some(({sql})=>sql.includes('INSERT INTO hr_employee_master_register')),false);
-  // A salary file cannot send the fields of Update from Excel, and Update from Excel cannot send salary.
+  // A salary file cannot send the fields of Update from Excel.
   await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'salary',rows:[{employeeId:'CMLL101',values:{designation:'X'}}]}),/invalid value/);
-  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{rows:[{employeeId:'CMLL101',values:{monthlyGrossSalary:'1'}}]}),/invalid value/);
-  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'bank',rows:[{employeeId:'CMLL101',values:{}}]}),/Import Salary Details/);
+  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'family',rows:[{employeeId:'CMLL101',values:{}}]}),/Import Bank Details/);
 });
 
 test('Import Salary Details takes SITE_STAFF as its own Salary Scheme',()=>{
   const {changes}=lineChanges({salaryScheme:'NON-HPC'},{salaryScheme:'site staff'},hours);
   assert.deepEqual(changes.map(change=>[change.field,change.from,change.to]),[['salaryScheme','NON-HPC','SITE_STAFF']]);
+});
+
+test('a contract sheet\'s "Non-HPC Salary" is read as NON-HPC', () => {
+  assert.deepEqual(lineChanges({},{salaryScheme:'Non-HPC Salary'},hours).changes.map(change=>change.to),['NON-HPC']);
+});
+
+// Owner, 12 Dec 2026: "while uploading everything at once, all tabs need to be updated at once".
+test('one file updates Joining & Personal, Job & Posting, Salary and Bank Details together', async()=>{
+  const {pool,statements} = database();
+  const result = await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{siteCode:'WCL-MAJRI',apply:true,file:'all.xlsx',rows:[
+    {employeeId:'CMLL101',sheet:'S',row:2,values:{name:'RAM KUMAR',designation:'FITTER',salaryScheme:'HPC',skill:'B',accountNo:'40721809015',ifscCode:'sbin0000504',
+      'source:DATEOFBIRTH':'01-01-1990','source:AADHAARNO':'1234 5678 9012','source:PANNO':'wrong'}},
+    {employeeId:'CMLL107',sheet:'S',row:3,values:{name:'NEW MAN',accountNo:'123','source:GENDER':'Male'}},
+  ]});
+  assert.deepEqual([result.updated,result.added],[1,1]);
+  assert.match(result.ignoredList[0].detail,/PAN No\. "wrong" is not a PAN/);
+  const patch = JSON.parse(statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register')).params[0])[0].patch;
+  assert.deepEqual(patch,{designation:'FITTER',salaryScheme:'HPC',skill:'B',accountNo:'40721809015',ifscCode:'SBIN0000504',
+    sourceOverrides:{DATEOFBIRTH:'01-01-1990',AADHAARNO:'123456789012'}});
+  const added = JSON.parse(statements.find(({sql})=>sql.includes('INSERT INTO hr_employee_master_register')).params[0])[0].data;
+  assert.equal(added.accountNo,'123');
+  assert.equal('source:GENDER' in added,false);
+  assert.deepEqual(added.sources[0].fields.find(([label])=>label==='Gender'),['Gender','Male']);
+});
+
+test('what a download sends back unchanged changes nothing, and a bank file changes bank only', async()=>{
+  const current = {accountNo:'99',ifscCode:'SBIN0000504',skill:'Workman','source:AADHAARNO':'XXXX 9012','source:PANNO':'N/A'};
+  assert.deepEqual(lineChanges(current,{...current},hours),{changes:[],ignored:[]});
+  const {pool,statements} = database();
+  await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'bank',apply:true,rows:[{employeeId:'CMLL101',sheet:'S',row:2,values:{name:'RAM KUMAR',bankName:'SBI','source:PAYMENTMODE':'BANK'}}]});
+  const patch = JSON.parse(statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register')).params[0])[0];
+  assert.deepEqual(patch.patch,{bankName:'SBI',sourceOverrides:{PAYMENTMODE:'BANK'}});
+  assert.equal(patch.detail.source,'Import Bank Details from Excel');
+  await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'bank',rows:[{employeeId:'CMLL101',values:{designation:'X'}}]}),/invalid value/);
 });
