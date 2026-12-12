@@ -173,13 +173,29 @@ export async function directorRejectedTrial(db,aadhaar){
  const digits=String(aadhaar||'').replace(/\D/g,'');if(!/^\d{12}$/.test(digits))return '';
  return (await db.query(`SELECT code FROM hr_records WHERE kind='trialForms' AND status='REJECTED' AND (data->'lastDecision'->>'reviewer'='director' OR data->'history' @> '[{"role":"director","action":"Rejected"}]'::jsonb) AND ${AADHAAR_SQL}=$1 LIMIT 1`,[digits])).rows[0]?.code||'';
 }
-/* Next unused number in the same series, e.g. TF/2026-27/0001 → TF/2026-27/0007 when 0006 is the highest saved. */
+/* Next unused number in the same series, three digits at least (owner, 12 Dec 2026: TF/2026-27/XXX):
+   TF/2026-27/007 when 006 (or an older 0006) is the highest saved; after 999 comes 1000. */
 export async function nextFreeTrialNumber(db,formNo){
- const match=String(formNo).match(/^(.*\/)(\d+)$/),prefix=match?match[1]:String(formNo)+'/',width=Math.max(4,match?.[2].length||0);
+ const match=String(formNo).match(/^(.*\/)(\d+)$/),prefix=match?match[1]:String(formNo)+'/';
  const like=prefix.replace(/[\\%_]/g,c=>'\\'+c)+'%';
  const codes=(await db.query("SELECT code FROM hr_records WHERE kind IN ('trialForms','trialWorkflow') AND code LIKE $1",[like])).rows.map(row=>String(row.code));
  const last=Math.max(0,...codes.map(code=>code.slice(prefix.length)).filter(rest=>/^\d+$/.test(rest)).map(Number));
- return prefix+String(last+1).padStart(width,'0');
+ return prefix+String(last+1).padStart(3,'0');
+}
+/* 003 and the older 0003 are one number: true when a saved trial form holds it, however it is padded. */
+export async function trialNumberTaken(db,formNo){
+ const match=String(formNo).match(/^(.*\/)(\d+)$/);if(!match)return false;
+ const like=match[1].replace(/[\\%_]/g,c=>'\\'+c)+'%';
+ const codes=(await db.query("SELECT code FROM hr_records WHERE kind='trialForms' AND code LIKE $1",[like])).rows||[];
+ return codes.some(row=>{const rest=String(row.code).slice(match[1].length);return /^\d+$/.test(rest)&&Number(rest)===Number(match[2]);});
+}
+function sameCandidate(saved,fields){
+ const name=f=>String(f?.['Name of candidate']||'').trim().toLowerCase(),aadhaar=trialAadhaar(saved?.fields);
+ return Boolean((aadhaar&&aadhaar===trialAadhaar(fields))||name(saved?.fields)===name(fields));
+}
+export function trialSeriesStart(now=new Date()){
+ const india=new Date(now.getTime()+5.5*60*60*1000),year=india.getUTCFullYear(),start=india.getUTCMonth()<3?year-1:year;
+ return `TF/${start}-${String(start+1).slice(-2)}/`;
 }
 export function trialSubmittedMessage(record){const f=record.fields||{};return ['🚛 VEHICLE TRIAL RESULT','','Trial Form Submitted',`Name: ${dash(f['Name of candidate'])}`,`Post: ${dash(f['Post applied for']||record.department)}`,`Vehicle: ${dash(vehicleOf(f))}`,`Experience: ${dash(f['Total experience (years)'])}`,`Referred by: ${dash(f['Referred by'])}`,`Trial date: ${dash(fmtDate(f['Trial date & time']))}`,`Form No: ${record.formNo}`,`Trial by: ${dash(record.trialBy||'driver trainer')}`,'Status: Sent to driver trainer',`Site: ${dash(record.site||record.heading)}`].join('\n');}
 /* Part 1 – batch */
@@ -875,6 +891,10 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    const trainer=trialSite(target.site)&&(access.roles.length||access.overview)?await trialTrainerFor(pool,target):{actor:'',name:'',site:target.site};
    return {...trainer,...access};
   }
+  if(route==='trial-next-number'&&method==='GET'){
+   if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
+   return {formNo:await nextFreeTrialNumber(pool,trialSeriesStart()+'0')};
+  }
   if(route==='trial-scope'&&method==='GET'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
    const scope=assignedSites(profile),templates=hierarchyTemplates.filter(item=>['NCL','WCL'].includes(item.group));
@@ -931,7 +951,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     await db.query("SELECT pg_advisory_xact_lock(hashtext('hrPulse.trialFormNumber'))");
     for(const r of records){const rejected=await directorRejectedTrial(db,r.fields['Aadhaar no.']||r.fields['Aadhaar No.']||r.fields['Aadhaar No. *']);if(rejected)fail(`${r.fields['Name of candidate']}: ${DIRECTOR_REJECTED_MESSAGE} (${rejected})`,409);}
     for(const r of records){let old=(await db.query("SELECT id,data FROM hr_records WHERE kind='trialForms' AND code=$1",[r.formNo])).rows[0];
-     if(old&&!sameTrialSubmission(old.data,r)){r.formNo=await nextFreeTrialNumber(db,r.formNo);old=undefined;}
+     if(old?!sameTrialSubmission(old.data,r):await trialNumberTaken(db,r.formNo)){r.formNo=await nextFreeTrialNumber(db,r.formNo);old=undefined;}
      const name=r.fields['Name of candidate'];let id;
      if(old){id=old.id;await db.query('UPDATE hr_records SET name=$1,data=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4',[name,r,profile.actor,id]);}
      else id=(await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE',$4,$4) RETURNING id",[r.formNo,name,r,profile.actor])).rows[0].id;
@@ -1134,10 +1154,13 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    return {saved:true,batchId,passed:records.filter(r=>r.fields.Result==='PASS').map(r=>r.formNo),telegram:{...(await recipientIssues(pool,recipients)),message}};
   }
   if(route==='trial-forms'&&method==='POST'){
-   const f=input.fields&&typeof input.fields==='object'?input.fields:{},formNo=String(input.formNo||'').trim().slice(0,40);if(!formNo)fail('Form number is required');
+   const f=input.fields&&typeof input.fields==='object'?input.fields:{};let formNo=String(input.formNo||'').trim().slice(0,40);if(!formNo)fail('Form number is required');
    const name=String(f['Name of candidate']||'').trim();if(!name)fail('Candidate name is required.');
    const result=f['Result']==='PASS'?'PASS':f['Result']==='FAIL'?'FAIL':'';if(!result)fail('Select the trial Result (PASS / FAIL) before saving.');
-   const prev=(await pool.query("SELECT data FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0]?.data||{};
+   let prev=(await pool.query("SELECT data FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0]?.data;
+   // Another candidate already holds this number (two browsers, or 003 against an older 0003): take the next one.
+   if(prev?!sameCandidate(prev,f):await trialNumberTaken(pool,formNo)){formNo=await nextFreeTrialNumber(pool,formNo);prev=undefined;}
+   prev=prev||{};
    if(prev.site&&trialSite(prev.site)?.code!==trialSite(input.site)?.code)fail('The trial form belongs to another site.',403);
    if(directorDecided(prev))fail(DIRECTOR_FINAL_MESSAGE,409);
    const record={...prev,formNo,heading:String(input.heading||'').slice(0,120),site:String(input.site||'').slice(0,80),company:String(input.company||'').slice(0,120),department:String(input.department||'').slice(0,80),fields:cleanFields(f),stage:'RESULT',status:'Sent to PM for approval',trialBy:String(input.trialBy||f['Examiner name']||profile.name||profile.actor).slice(0,80),resultBy:profile.actor,resultAt:new Date().toISOString(),savedBy:profile.actor,savedAt:new Date().toISOString()};
@@ -1150,7 +1173,9 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     const passed=(await db.query("SELECT id FROM hr_records WHERE kind='trialForms' AND status='ACTIVE' AND data->'fields'->>'Result'='PASS' AND regexp_replace(COALESCE(data->'fields'->>'Aadhaar no.',data->'fields'->>'Aadhaar No.',data->'fields'->>'Aadhaar No. *',''),'[^0-9]','','g')=$1 LIMIT 1",[aadhaar])).rows[0];
     if(passed)fail('This candidate has already passed. View the previous result or start another trial; another trial cannot be saved.',409);
     {const rejected=await directorRejectedTrial(db,aadhaar);if(rejected&&rejected!==formNo)fail(`${DIRECTOR_REJECTED_MESSAGE} (${rejected})`,409);}
-    const old=(await db.query("SELECT id FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0];
+    await db.query("SELECT pg_advisory_xact_lock(hashtext('hrPulse.trialFormNumber'))");
+    const old=(await db.query("SELECT id,data FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0];
+    if(old?.data&&!sameCandidate(old.data,f))fail(`Form number ${formNo} has just been used for another candidate. Press Save again.`,409);
     await giveTrialEmployeeId(db,record,profile.actor);
     if(old){id=old.id;await db.query('UPDATE hr_records SET name=$1,data=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4',[name,record,profile.actor,id]);}
     else id=(await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE',$4,$4) RETURNING id",[formNo,name,record,profile.actor])).rows[0].id;
@@ -1158,7 +1183,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     if(recipients.length)await queueTelegram(db,`trial:${formNo}:${result}:${Date.now()}`,recipients,message,trialBot());});
    const connected=(await pool.query(`SELECT actor FROM hr_telegram_accounts WHERE ${trialConnectedSql()} AND actor = ANY($2)`,[mtEnabled(),recipients])).rows.map(r=>r.actor.replace(/^trial:/,''));
    const pendingNote=(await pool.query("SELECT actor,last_error FROM hr_telegram_outbox WHERE bot IN ('trial','trial-status') AND state<>'SENT' AND last_error IS NOT NULL AND actor = ANY($1) ORDER BY id DESC LIMIT 5",[recipients])).rows;
-   return {saved:true,id,result,telegram:{recipients:recipients.length,connected,message,bot:trialUsername(),configured:trialConfigured(),issues:pendingNote.map(r=>`${r.actor.replace(/^trial:/,'')}: ${r.last_error}`)}};
+   return {saved:true,id,formNo,result,telegram:{recipients:recipients.length,connected,message,bot:trialUsername(),configured:trialConfigured(),issues:pendingNote.map(r=>`${r.actor.replace(/^trial:/,'')}: ${r.last_error}`)}};
   }
   if(route==='disconnect'&&method==='POST'){await tx(async db=>{
    await db.query('DELETE FROM hr_telegram_link_tokens WHERE actor=$1',[profile.actor]);
