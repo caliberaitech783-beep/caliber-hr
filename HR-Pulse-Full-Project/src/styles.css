@@ -211,3 +211,4 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .menu-edge{display:none;position:fixed;left:0;top:0;bottom:0;width:12px;padding:0;border:0;border-radius:0;background:transparent;opacity:0;cursor:pointer;z-index:6}
 .auto-hide.collapsed .menu-edge{display:block}
 @media(max-width:760px){.collapsed .menu-edge{display:block}}
+.rejoin-find{display:flex;gap:8px;flex-wrap:wrap}.rejoin-find input{flex:1;min-width:220px;max-width:420px}
