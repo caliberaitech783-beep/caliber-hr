@@ -1,3 +1,15 @@
+# Four Master Configuration tabs rebuilt (12 December 2026)
+
+Owner, 12 December 2026, with a picture of the Working Hour Master, Holiday & Leave Master, Biometric Exception Master and Paid Training Master tabs: "REBUILD ALL THIS 4 TABS", then, after the clickable preview (`docs/Master-Configuration-Tabs-Preview.html`), "Yes, build all four".
+
+- Only the screens changed. The saved fields, the server routes and checks, who may change what, and every message of a save are as before.
+- Shared pieces: `src/MasterParts.tsx` (side panel, pill filter, `dmy`, `dayGap`) and `src/master-page.css` (`mp-*`).
+- **Working Hour Master** (`src/WorkingHourMaster.tsx`): a tile per hours with an on / off switch; **Edit remark** on hours that are on (a PUT on switched-off hours would switch them on, so they have none); an Add tile. View-only logins see the tiles without the switch, Edit or Add.
+- **Biometric Exception Master** (`src/BiometricExceptionMaster.tsx`): filters On the list / Ending soon (To date within 7 days) / Ended / Removed / All, a search, and a Status column; Add and Remove open a side panel. Sr. No. and Actions stay plain, the other headings sort (sorting audit, 30 Nov 2026).
+- **Paid Training Master** (`src/PaidTrainingMaster.tsx`): totals on top, Month and Site filters, search, Active / With cancelled; with a month chosen the days and amount are the part inside that month (as Payroll Processing takes them). New form and Cancel open a side panel.
+- **Holiday & Leave Master** (`src/LeaveMaster.tsx`, `src/LeaveMasterLists.tsx`, `src/leave-master.css`): first tab is **Overview** (request counts, one balance bar of saved allocations, next holidays, a flag for allocation drafts, also as a count on the Leave Allocation tab). Leave types are cards, holidays are listed by month, periods and blocked dates show what is current, allocations show a used / pending bar and "Needs review" for an import draft. Each tab is still the shared `Records` page (toolbar, filters, Excel import / export, form, delete, pages): `Records` took a `renderList` prop that draws the lines in place of the plain table. The record form opens as a side panel on this page.
+- `src/MasterTabsRebuild.test.tsx` and the four screens' own tests check it.
+
 # Shift Master rebuilt; Trial Hierarchy only under Approval Master (12 December 2026)
 
 Owner, 12 December 2026, on Master Configuration: "remove trial hierarchy from master configuration ... and now i want to rebuild this tab", then, after the clickable preview, "build it as shown in the preview".
