@@ -8,7 +8,7 @@ import {SortableHeader,useTableSort,type SortState} from './sorting/SortableHead
 import {StepSection} from './steps/StepSection';
 
 /* Registers built from the server day calculation (GET attendance/register),
-   which applies Settings › HR policy · attendance to biometric punches. */
+   which applies Other Masters › HR Policy Master to biometric punches. */
 export type RegisterDay={date:string;status:string;calendar?:string;shift?:string;note:string;in:string;out:string;workedMinutes:number|null;late:boolean;early:boolean;missPunch:boolean;gatePassMinutes:number;gatePassDeduction:number;exempt:boolean;punches?:string[]};
 export type RegisterSummary={full:number;half:number;absent:number;missPunch:number;late:number;early:number;lateEarly:number;halfDutyCuts:number;duties:number;gatePassDeduction:number;H:number;PL?:number;L:number;CO?:number;OD:number;WO:number;IN:number};
 export type RegisterRow={id:string;code:string;name:string;siteId:string;site:string;siteType:string;department?:string;shift:string;designation:string;exempt:boolean;shiftStart:string;shiftEnd:string;days:RegisterDay[];summary:RegisterSummary;
