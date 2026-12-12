@@ -6,6 +6,7 @@ Owner, 12 December 2026, after a preview of the page: "Yes, build it".
 - Counts on top (Draft, one per approval step, Approved, Rejected, Cancelled) follow the site, search, type and dates, not the status filter (`server/leave-counts.mjs`; a failure hides the counts, never the list).
 - Ticked lines: Submit selected sends them one by one and names the ones refused; Delete selected deletes only ticked drafts, after typing DELETE.
 - Cancel approved leave, Delete all drafts and Delete all leave records are under **More**. **This month** fills From and To.
+- The tabs above the page are grouped by kind of request, form beside approvals (`src/LeaveTabs.tsx`; owner the same day: "rebuild this also proper").
 - Tests: `server/leave-counts.test.mjs`, `src/LeaveRequestList.test.tsx`.
 
 
