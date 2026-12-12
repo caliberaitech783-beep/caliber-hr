@@ -4,6 +4,7 @@ Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: a
 
 - Payslip generation › **Payslips from Salary Processing** (`SheetSlips`): site and month, every line of the saved HPC and Non-HPC sheets (drivers and operators too), view, print, PDF / ZIP locked by PAN. `GET /api/payroll?sheet=slips|pdf|zip` (`server/sheet-payslips.mjs`), the same Pulse-II feed as LPC Salary › Convert.
 - The figures are the sheet's own; nothing is worked out or stored. A sheet the Directors have not approved prints **Provisional**. No QR, verification code or signature. A salary on hold still shows its pay (the feed carries no holds).
+- The day-wise attendance strip ("Yes, add it") is the locked Final Report, as on finalized payslips. A person with no locked day of the month has no strip (drivers and operators on Pulse-II trip cards usually have none; Pulse-II's roster is not read). The sheet's paid days and pay are never changed by it.
 - Not built: Send to Site HR on Telegram for these payslips. Bulk payslips (calculated here, joined employees) is unchanged.
 - `server/sheet-payslips.test.mjs` (in the API deploy list) and `src/SheetSlips.test.tsx` check it.
 
