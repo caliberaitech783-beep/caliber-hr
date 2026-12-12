@@ -10,6 +10,24 @@ Owner, 12 December 2026, with a picture of the Working Hour Master, Holiday & Le
 - **Holiday & Leave Master** (`src/LeaveMaster.tsx`, `src/LeaveMasterLists.tsx`, `src/leave-master.css`): first tab is **Overview** (request counts, one balance bar of saved allocations, next holidays, a flag for allocation drafts, also as a count on the Leave Allocation tab). Leave types are cards, holidays are listed by month, periods and blocked dates show what is current, allocations show a used / pending bar and "Needs review" for an import draft. Each tab is still the shared `Records` page (toolbar, filters, Excel import / export, form, delete, pages): `Records` took a `renderList` prop that draws the lines in place of the plain table. The record form opens as a side panel on this page.
 - `src/MasterTabsRebuild.test.tsx` and the four screens' own tests check it.
 
+# Trip card and logbook rebuilt, with each person's batch (12 December 2026)
+
+Owner: "rebuild this page also remove all the unwanted text", then "i want to see batch name also in which batch his attendence is there". `src/MisAttendance.tsx`: status tiles (Duties, Present, Pending, Absent) filter the list, one Print/Export over every chosen duty, and a **Batch** column.
+
+- Do not put long explanations back on the page; the OTP forms say who gives the OTP.
+- The batch is that of the person's own card numbers (`GET attendance/mis/batches`, from Pulse-II `/api/integrations/hr/attendance/batches`), never the shift's batch name: a shift can have several. A duty with no card shows a dash.
+
+# Side menu rebuilt (12 December 2026)
+
+Owner, 12 December 2026, on the side menu: "i also want to rebuild this", then, after the clickable preview, "Yes, build it" and "Yes, make it live".
+
+- The side menu is `src/Sidebar.tsx`; `src/Workspace.tsx` keeps what a login may see and gives it the order (`navItems`) and the group name of each menu (`navGroups`): People, Time and pay, Approvals, Setup, Reports, then Others. Dashboard has no group name. A new menu needs a line in both.
+- Other Masters stays right before Administration & Settings (owner, 2 December 2026).
+- **Hide sidebar** and **Auto-hide** are two small buttons beside the logo. Hidden, the menu is a strip of icons with **Show sidebar**; its search icon opens the menu with the cursor in Smart search. With Auto-hide on the menu goes away fully, comes back from the left edge of the screen, and now leaves again when the pointer leaves it (not while the cursor is in Smart search).
+- Every sub menu is the same indented list. Corporate / HO and OB / COAL sit side by side on top of the Employee Management list, the one in use marked. Attendance Management keeps its groups as a second level.
+- Unchanged: the menus and sub menus, their names, who sees them, Ctrl+K, the top bar's search, the phone drawer, and the width (260px open, 74px as icons), so the top bar's measuring is untouched. The name and Sign out stay in the top bar only.
+- The styles are the last block of `src/styles.css`; the panel's colours stay in `public/caliber-theme.css`. `src/Sidebar.test.tsx` checks it.
+
 # Shift Master rebuilt; Trial Hierarchy only under Approval Master (12 December 2026)
 
 Owner, 12 December 2026, on Master Configuration: "remove trial hierarchy from master configuration ... and now i want to rebuild this tab", then, after the clickable preview, "build it as shown in the preview".
