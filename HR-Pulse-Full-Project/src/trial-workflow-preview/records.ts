@@ -32,6 +32,7 @@ export type Candidate = {
 };
 export type History = {role: Role; action: string; by: string; at: string; note?: string};
 export type Trial = Candidate & {
+  joined?: {employeeCode:string;employeeId:string}|null;
   id: string; formNo: string; batch: string; site: string; createdAt: string;
   stage: Stage; result: Result; history: History[]; outcome?: Outcome & {at: string};
   /** Part 1 reached the server, so the Driver Trainer and the admin overview can see it. */
@@ -65,10 +66,10 @@ export function approvalStage(history: History[], resultAt=''): Stage {
 export const normalizeTrialApproval=(row:Trial):Trial=>row.outcome&&row.result==='PASS'&&row.stage!=='trainer'
   ?{...row,stage:approvalStage(row.history,row.outcome.at)}:row;
 export const isClearedForJoining = (row: Trial): row is Trial & {stage: 'done'; result: 'PASS'; outcome: NonNullable<Trial['outcome']>} =>
-  row.stage === 'done' && row.result === 'PASS' && approvalStage(row.history,row.outcome?.at)==='done' && (row.outcome?.post === 'Driver' || row.outcome?.post === 'Operator');
+  !row.joined && row.stage === 'done' && row.result === 'PASS' && approvalStage(row.history,row.outcome?.at)==='done' && (row.outcome?.post === 'Driver' || row.outcome?.post === 'Operator');
 export const post = (value: string): Post => value === 'Operator' ? 'Operator' : 'Driver';
 export const equipment = (row: Candidate) => row.vehicles.map(item => item === 'Other' ? row.otherVehicle || item : item).join(', ');
-export const status = (row: Trial) => row.stage === 'done'
+export const status = (row: Trial) => row.joined ? `Joined${row.joined.employeeCode?' · '+row.joined.employeeCode:''}` : row.stage === 'done'
   ? row.result === 'PASS' ? 'Cleared to join' : 'Closed – fail'
   : STAGES.find(([stage]) => row.stage === stage)?.[2] || '';
 const INDIA = 'Asia/Kolkata';

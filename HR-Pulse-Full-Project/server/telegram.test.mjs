@@ -90,12 +90,13 @@ test('web approval keeps the authenticated Pulse PM role and site assignment',as
 });
 test('shared review queue is site-scoped and omits uploaded file payloads',async()=>{
  let query,args;
- const pool={query:async(sql,values)=>{if(sql.includes("kind='joiningHierarchies'"))return {rows:[assignedHierarchy('pm')]};query=sql;args=values;return {rows:[{id:'trial-id',data:{formNo:'TF/1',history:[],fields:{Result:'PASS'},pendingRole:'pm',attachments:[{data:'private-file'}]}}]};}};
+ const pool={query:async(sql,values)=>{if(sql.includes("kind='joiningHierarchies'"))return {rows:[assignedHierarchy('pm')]};if(sql.includes("kind='trialJoinings'"))return {rows:[{name:'TF/1',data:{formNo:'TF/1',employeeCode:'EMP-1',employeeId:'employee-id'}}]};query=sql;args=values;return {rows:[{id:'trial-id',data:{formNo:'TF/1',history:[],fields:{Result:'PASS'},pendingRole:'pm',attachments:[{data:'private-file'}]}}]};}};
  const service=createTelegram(pool),profile={actor:'pm',permissions:{hrDesktopAccess:['Employee Master'],site:'NCL-JAYANT'}};
  const out=await service.telegramApi(profile,'trial-review-queue','POST',{site:'Jayant OB East',region:'NCL'});
  assert.deepEqual(args,[['ncl-jayant','jayant ob east'],['ncl-jayant']]);
  assert.match(query,/\$2::text\[\] IS NULL/);
  assert.equal(out.rows[0].id,'trial-id');assert.ok(!JSON.stringify(out).includes('private-file'));
+ assert.deepEqual(out.rows[0].joined,{employeeCode:'EMP-1',employeeId:'employee-id'});
  await assert.rejects(service.telegramApi({...profile,permissions:{}},'trial-review-queue','POST',{}),{status:403});
 });
 import {createTelegram,validateTelegramHierarchy,telegramSteps,webhookSecretValid,queueTelegram,deliverTelegram,leaveMessage,trialTrainerFor,requireTrialUploads,keepTrialDocuments} from './telegram.mjs';

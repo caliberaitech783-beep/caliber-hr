@@ -1,6 +1,19 @@
 import {expect,it} from 'vitest';
 import {approvalStage,isClearedForJoining,normalizeTrialApproval,type History} from './records';
 import {mergeReviewed,reviewTrial,type ReviewRecord} from './reviewQueue';
+import {overviewTable,detailView} from './views';
+it('shows Joined and removes Step 2 in both views after server sync, despite different UUIDs',()=>{
+ const remote=reviewTrial({...record,history:history(['pm','ohr','rhr','director']),joined:{employeeCode:'EMP-1',employeeId:'employee-id'}})!;
+ const local={...remote,id:'browser-trial-id',joined:undefined};
+ expect(overviewTable([local],true)).toContain('Open Step 2');
+ const merged=mergeReviewed(local,remote);
+ expect(merged.id).toBe('browser-trial-id');
+ expect(isClearedForJoining(merged)).toBe(false);
+ for(const html of [overviewTable([merged],true),detailView(merged,'hr',true)]){
+  expect(html).toContain('Joined · EMP-1');
+  expect(html).not.toContain('Open Step 2');
+ }
+});
 const record:ReviewRecord={id:'trial-id',formNo:'TF/2026-27/0001',site:'Jayant OB East',resultAt:'2026-11-19T12:00:00Z',
  fields:{Result:'PASS','Name of candidate':'Vishal','Mobile no.':'9876543210','If PASS – recommended for':'Driver'}};
 const history=(roles:string[]):History[]=>roles.map(role=>({role:role as History['role'],action:'Approved',by:'Reviewer',at:'2026-11-19T12:01:00Z'}));
