@@ -7,6 +7,29 @@ Owner, 12 December 2026: after the Driver Trainer passes, "the temporary id shou
 - Pulse-II marks the designation "(TRIAL)", offers them on cards, and holds their salary when the Director approves a sheet.
 - Not decided by the owner: a time limit on a pending trial, and VT / medical before a trial person is put on a card.
 - Trial form numbers are `TF/2026-27/XXX` (three digits at least, then 1000). The server continues the series (`trial-next-number`) and gives the next number when another candidate already holds one; 003 and 0003 are one number.
+# CMPL SCR Joint Venture works in WCL only
+
+Requested 12 December 2026.
+
+- Under OB / COAL the Region list offers only WCL for CMPL SCR Joint Venture: top bar, joining form and Trial Form (`companyRegions` in `src/siteRights.ts`). Corporate / HO regions (the two offices) are unchanged.
+- `src/EmployeeLocation.test.tsx` checks it.
+
+# OD, Gate Pass, approvals, C-Off and VTC screens in the same style as Leave
+
+Owner, 12 December 2026, after a preview: "Yes, build it".
+
+- OD Request and Gate Pass use the Leave list (`src/LeaveRequestList.tsx`, `kind`): counts, one line per request, Submit selected; OD also Delete selected (drafts) and Delete site OD records under **More**. Gate passes are not deletable. Both always have Site, From, To and This month.
+- Leave, OD and gate pass approvals: `src/ApprovalList.tsx`. **Approve selected / Reject selected** (leave and OD only) send one decision per ticked line; lines at an OTP step or the leave flow's last step (charge handed over) and all gate passes are opened one at a time. The HRMS approval inbox, employee and transfer approvals are unchanged.
+- C-Off: Apply C-Off is a popup, the calendar folds away, the approval list has one column per employee and counts. Request popups (Leave, OD, gate pass) are unchanged.
+
+# Approval Master: site list with status, compact screens
+
+Owner, 12 December 2026, after a preview of the page: "Yes, build it", "Yes, make it live".
+
+- Trial Hierarchy, Leave, OD and Gate Pass: every site with its saved status on the left, counts on top that filter the list, the chosen site on the right (`src/SitePicker.tsx`). Master Configuration › Trial Hierarchy is the same screen.
+- Employee Transfer is one table with a Save per location; CMLLHRBOT, Rectification OTP and Trial Form are compact tables with search.
+- Leave and OD: account mapping, Telegram disconnect and deliveries are folded under one section at the bottom. The Telegram Hierarchy page keeps its old layout.
+- Screen only: no API, approval-route or saving change.
 
 # Leave Request page: counts, one line per request, bulk submit and delete
 
@@ -16,6 +39,7 @@ Owner, 12 December 2026, after a preview of the page: "Yes, build it".
 - Counts on top (Draft, one per approval step, Approved, Rejected, Cancelled) follow the site, search, type and dates, not the status filter (`server/leave-counts.mjs`; a failure hides the counts, never the list).
 - Ticked lines: Submit selected sends them one by one and names the ones refused; Delete selected deletes only ticked drafts, after typing DELETE.
 - Cancel approved leave, Delete all drafts and Delete all leave records are under **More**. **This month** fills From and To.
+- The tabs above the page are grouped by kind of request, form beside approvals (`src/LeaveTabs.tsx`; owner the same day: "rebuild this also proper").
 - Tests: `server/leave-counts.test.mjs`, `src/LeaveRequestList.test.tsx`.
 
 

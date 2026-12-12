@@ -21,3 +21,9 @@
 .leave-actions button svg{width:15px;height:15px}
 .leave-steps .rp-steps{max-width:640px}
 .data-card .leave-more button.danger{color:#b5294a;border-color:#efbdc8}
+.leave-mine td{background:#faf6ff}
+.leave-list .leave-search{flex:1;min-width:200px}
+.leave-list .filter-bar{margin:0 0 12px}
+.leave-list .filter-bar input,.leave-list .filter-bar select{border:1px solid #ddd3e4;border-radius:8px;padding:8px 10px;min-height:40px;background:#fff;width:auto}
+.leave-list .filter-bar label{display:flex;align-items:center;gap:6px;font-size:12px}
+.leave-actions button.primary{padding:5px 12px}

@@ -30,11 +30,14 @@ function VtcFrame({title,src}:{title:string;src:string}){
 export default function VtcModule({onApply}:{onApply?:()=>void}={}){
  const [view,setView]=useState<VtcView>('batches');
  return <section className="vtc-batch-module" aria-label="VTC Module">
+  <header className="vtc-head">
+   <div><p>VTC days count in the attendance roster, the Final Report and Pulse-II's Final Attendance Roster only after an OD request with <b>Duty type: VTC training</b> is finally approved (OD route). A VTC day shows as VTC and is not paid. The batch planner and the employee form below are kept in this browser only.</p></div>
+   {onApply&&<button type="button" className="vtc-apply" onClick={onApply}>Apply VTC training (OD form)</button>}
+  </header>
   <nav className="vtc-module-options" aria-label="VTC module options">
    <button type="button" className={view==='batches'?'active':''} aria-pressed={view==='batches'} onClick={()=>setView('batches')}>VTC Batch Planner</button>
    <button type="button" className={view==='employee-form'?'active':''} aria-pressed={view==='employee-form'} onClick={()=>setView('employee-form')}>Employee VTC Form</button>
   </nav>
-  <p className="help-text">VTC days count in the attendance roster, the Final Report and Pulse-II's Final Attendance Roster only after an OD request with <b>Duty type: VTC training</b> is finally approved (OD route). A VTC day shows as VTC and is not paid. The batch planner and the employee form below are kept in this browser only.{onApply&&<> <button type="button" className="link-button" onClick={onApply}>Apply VTC training (OD form)</button></>}</p>
   {view==='batches'?<VtcFrame title="VTC Module" src="./vtc-batch-module.html"/>:<VtcFrame title="Employee VTC Form" src="./employee-vtc-form.html"/>}
  </section>;
 }
