@@ -33,6 +33,7 @@ const pool=()=>{
     if(/FROM hr_records WHERE kind='sites'/.test(sql))return {rows:[{id:'site-1',code:'WCL-MAJRI',name:'Majri OC'}]};
     if(/kind='employees'/.test(sql))return {rows:[]};
     if(/hr_employee_master_register/.test(sql))return {rows:[{number:'101',data:{sources:[{fields:[['PAN NO.','ABCPX1234K']]}]}}]};
+    if(/FROM hr_dat_final/.test(sql))return {rows:[{number:'101',day:'2026-11-01',status:'P'},{number:'101',day:'2026-11-02',status:'A'}]};
     throw new Error('unexpected '+sql);
   },release(){}};
   return {connect:async()=>db};
@@ -45,6 +46,11 @@ test('the site\'s sheets give a payslip each; PDFs are locked, and nobody withou
   const shown=await ask('slips');
   assert.deepEqual(shown.people.map(p=>[p.slip.employee.code,p.hasPan]),[['CMPL101',true],['CMPL102',false]]);
   assert.doesNotMatch(JSON.stringify(shown),/ABCPX1234K/,'the full PAN never leaves the server');
+  const [locked,none]=shown.people.map(p=>p.slip.attendance);
+  assert.deepEqual([locked.days.length,locked.days[0].code,locked.counts.present,locked.counts.absent,locked.counts.notLocked],[30,'P',1,1,28]);
+  assert.equal(none,null,'no locked day, no strip');
+  assert.equal(shown.people[0].slip.paidDays,28,'the sheet\'s paid days stand');
+  assert.match(payslipContent(shown.people[0].slip),/from the Final Report/);
   const pdf=await ask('pdf',{number:'101'});
   assert.match(Buffer.from(pdf.data,'base64').toString('latin1'),/\/Encrypt/);
   await assert.rejects(ask('pdf',{number:'102'}),/no valid PAN/);
