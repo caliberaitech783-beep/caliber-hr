@@ -8,7 +8,7 @@ import {mapMisAttendance} from './misAttendanceModel';
 const site = 'Jayant OB';
 const night = {site, date: '2026-11-15', shift: 'S3', employeeId: 'DEMO-1', employeeName: 'Demo Operator', employeeKey: 'DEMO1'};
 const morning = {...night, date: '2026-11-16', shift: 'S1'};
-const saved = (duty: typeof night) => ({...duty, doors: 'DT-1', equipment: 'Dumper', category: 'Operator', logBooks: ['VLB', 'ELB'], books: 'Demo card', trips: 6});
+const saved = (duty: typeof night) => ({...duty, doors: 'DT-1', equipment: 'Dumper', category: 'Operator', logBooks: ['VLB', 'ELB'], books: '', trips: 6});
 const batch = (duty: typeof night, state: string) => ({...duty, siteKey: site.toLowerCase(), state, batch: 'Demo ' + duty.shift});
 const report = (morningState: string) => ({
   attendanceEquipment: [
@@ -73,8 +73,13 @@ it('filters a date range and loads site options even when a site has no duty in 
   await act(async () => {});
   expect(request.mock.calls[1][0]).toMatch(/from=2026-11-15&to=2026-11-16$/);
   const previous = screen.getByRole('row', {name: /S3 Demo Operator/});
-  expect(within(previous).getByText('MIS batch closed')).toBeTruthy();
+  // A verified duty says only Present: no batch text on every line.
+  expect(within(previous).getByText('Present')).toBeTruthy();
+  expect(within(previous).queryByText('MIS batch closed')).toBeNull();
   expect(screen.getByRole('row', {name: /S1 Demo Operator/})).toBeTruthy();
+  // The status tiles filter the list: nothing here is absent.
+  fireEvent.click(screen.getByRole('button', {name: /Absent$/}));
+  expect(screen.queryByRole('row', {name: /S3 Demo Operator/})).toBeNull();
 });
 
 it('offers PDF, print and Excel for the complete filtered attendance report', async () => {
@@ -128,9 +133,8 @@ it('sets a duty\'s times in MIS with the OTP from RHR, then shows the times MIS 
   await act(async () => {});
   expect(screen.getByText(/The duty times of Demo Operator are now 06:00–13:00 in MIS/)).toBeTruthy();
   const row = screen.getByRole('row', {name: /S1 Demo Operator/});
-  expect(within(row).getByText('Set in MIS (OTP)')).toBeTruthy();
   expect(within(row).getByText('7 h')).toBeTruthy();
-  expect(within(row).getByText(/Duty times 06:00–13:00 set in MIS · Came one hour late · Meena/)).toBeTruthy();
+  expect(within(row).getByText('Changed by Meena: Came one hour late')).toBeTruthy();
   expect(within(row).getByRole('button', {name: 'Take back the duty times of Demo Operator, 2026-11-16, S1'})).toBeTruthy();
 });
 
@@ -227,7 +231,7 @@ it('asks who, where, when and why to mark a person with no card present in MIS',
   vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
   render(<MisAttendance grant="test"/>);
   await act(async () => {});
-  fireEvent.click(screen.getByRole('button', {name: 'Mark present (OTP)'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Mark present'}));
   const form = screen.getByRole('form', {name: 'Mark present in MIS'});
   fireEvent.change(within(form).getByLabelText('Employee ID'), {target: {value: 'CMLL77'}});
   fireEvent.change(within(form).getByLabelText('Site'), {target: {value: site}});
@@ -251,6 +255,22 @@ it('asks who, where, when and why to mark a person with no card present in MIS',
   const otp = screen.getByRole('form', {name: 'Enter the OTP from Mohit Chadda'});
   expect(within(otp).getByText(/OTP sent to Mohit Chadda only .* valid for 60 minutes/)).toBeTruthy();
   expect(within(otp).getByLabelText('OTP from Mohit Chadda')).toBeTruthy();
+});
+
+// Owner, 12 Dec 2026: "i want to see batch name also in which batch his attendance is there".
+it('names the batch of each person\'s own card, not the shift\'s', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
+  const original = report('closed');
+  const withCards = {...original, otDuties: original.otDuties.map(row => row.shift === 'S1' ? {...row, books: 'VLB/1'} : row)};
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ok: true, json: async () =>
+    String(url).includes('mis/batches') ? {batches: {'VLB/1': 'JAYANT/S1/B02'}, supported: true} : withCards})));
+  render(<MisAttendance grant="test"/>);
+  await act(async () => {});
+  await act(async () => {});
+  const row = screen.getByRole('row', {name: /S1 Demo Operator/});
+  expect(within(row).getByText('JAYANT/S1/B02')).toBeTruthy();
+  expect(screen.queryByText('Demo S1')).toBeNull();
 });
 
 // Owner, 7 Dec 2026: the one who decides sees the scheme and the tentative profit or loss of the day, from Pulse-II.

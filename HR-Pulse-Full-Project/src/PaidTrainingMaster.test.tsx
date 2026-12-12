@@ -27,6 +27,7 @@ it('finds a driver in Employee Master, saves a Paid Training form and cancels it
   }));
   render(<PaidTrainingMaster grant={'a'.repeat(43)}/>);
   expect(await screen.findByText('No paid training form yet.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'New Paid Training form'}));
   fireEvent.change(screen.getByLabelText('Employee ID or name'),{target:{value:'one'}});
   fireEvent.click(screen.getByRole('button',{name:/Find in Employee Master/}));
   const found = await screen.findByRole('list',{name:'Employees found'});
@@ -48,7 +49,9 @@ it('finds a driver in Employee Master, saves a Paid Training form and cancels it
     fromDate:'2026-11-25',toDate:'2026-11-29',rate:500,remarks:''}});
   const table = within(screen.getByRole('region',{name:'Paid training list'}));
   expect(await table.findByText('CMLL101')).toBeInTheDocument();
-  expect(screen.getByText('1 training form · ₹2,500.00')).toBeInTheDocument();
+  const totals=within(screen.getByLabelText('Totals of the lines shown'));
+  expect(totals.getByText('Training forms').nextElementSibling).toHaveTextContent('1');
+  expect(totals.getByText('Amount').nextElementSibling).toHaveTextContent('₹2,500.00');
   fireEvent.click(table.getByRole('button',{name:'Cancel the paid training of DRIVER ONE'}));
   const confirm = screen.getByRole('button',{name:'Confirm cancel'});
   expect(confirm).toBeDisabled();
@@ -56,5 +59,5 @@ it('finds a driver in Employee Master, saves a Paid Training form and cancels it
   fireEvent.click(confirm);
   await waitFor(()=>expect(posts).toHaveLength(2));
   expect(posts[1]).toEqual({url:expect.stringMatching(/\/api\/paid-trainings\/50000000-0000-4000-8000-000000000001\/cancel$/),body:{reason:'Training postponed'}});
-  expect(await screen.findByText(/is cancelled\. It stays under Show cancelled\./)).toBeInTheDocument();
+  expect(await screen.findByText(/is cancelled\. It stays under With cancelled\./)).toBeInTheDocument();
 });

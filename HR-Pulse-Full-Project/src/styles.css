@@ -37,7 +37,6 @@
 .education-table .education-level { color: #4f2378; font-size: 13px; }
 .education-table .education-upload { width: 100%; border: 1px solid #9b67c7; background: #fff; padding: 6px; color: #4f2378; font-size: 12px; }
 .education-table select { width: 100%; }
-.employee-subnav{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:3px 8px 7px 18px}.employee-subnav button{height:31px;margin:0;padding:0 8px;justify-content:center;border:1px solid #ffffff1f;background:#ffffff0a;color:#e5d8ef;font-size:10px}.employee-subnav button.selected{background:#ffffff24;border-color:#f0c5e3;color:#fff;font-weight:700}.collapsed .employee-subnav{display:none}
 .employee-tab-panel{margin-top:8px}.employee-empty{margin:0;padding:24px;text-align:center;color:#746b7c;font-size:12px}
 .existing-employees{--employee-grid-line:#c6b6d2;width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .existing-employees th,.existing-employees td{min-width:110px;max-width:240px;padding:10px 14px;text-align:left;vertical-align:middle;line-height:1.45;overflow-wrap:anywhere;border-bottom:1px solid var(--employee-grid-line)}
@@ -70,7 +69,6 @@
 .auto-hide.collapsed>aside{width:0;overflow:hidden}
 .auto-hide.collapsed .main{margin-left:0}
 .main header{position:sticky}.header-clock{position:fixed;left:50vw;top:0;height:72px;transform:translateX(-50%);display:flex;align-items:center;gap:11px;color:#2e2737;white-space:nowrap;z-index:6}.header-clock strong{font-size:22px;font-weight:800}.header-clock svg{width:21px;height:21px;color:#3767d7}.header-clock span{font-size:22px;font-weight:800;color:#3767d7}.main .toast{left:50vw;right:auto;top:78px;bottom:auto;transform:translateX(-50%);background:#07956b;color:#fff;font-size:14px;font-weight:700;padding:13px 18px;z-index:20}
-.sidebar-tools{display:grid;gap:12px;padding:12px 13px 8px;color:#fff}.sidebar-tool-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.sidebar-tool-row button{min-width:0;height:38px;display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid #ffffff38;border-radius:9px;background:#ffffff0c;color:#fff;font-size:11px;font-weight:700;white-space:nowrap}.sidebar-tool-row button:hover{background:#ffffff18}.sidebar-tool-row svg{width:15px;height:15px;flex:none}.sidebar-switch{width:25px;height:14px;padding:2px;border-radius:12px;background:#ffffff36;display:flex;align-items:center;flex:none;transition:.2s}.sidebar-switch i{width:10px;height:10px;border-radius:50%;background:#fff;transition:.2s}.sidebar-switch.on{background:#78d8c8}.sidebar-switch.on i{transform:translateX(11px)}.sidebar-search{height:40px;display:flex;align-items:center;gap:7px;border:1px solid #ffffff38;border-radius:9px;background:#ffffff0c;padding:0 9px}.sidebar-search>svg{width:14px;flex:none}.sidebar-search input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:#fff;font-size:11px}.sidebar-search input::placeholder{color:#eadff1}.sidebar-search kbd{border:1px solid #ffffff38;border-radius:5px;background:#ffffff12;padding:3px 5px;color:#f3eafa;font-size:9px;white-space:nowrap}.sidebar-no-results{margin:18px 10px;color:#eadff1;text-align:center;font-size:12px}.collapsed .sidebar-tools{display:none}.auto-hide.collapsed>aside:hover .sidebar-tools{display:grid}
 .workspace-header{position:sticky!important;height:66px!important;display:flex!important;align-items:center!important;justify-content:space-between!important;padding:0 21px!important;background:#fff!important;border-bottom:1px solid #eee8f2!important;color:#2d2738!important}.workspace-header button{display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:inherit}.header-left,.header-utilities,.header-breadcrumbs{display:flex;align-items:center}.workspace-header{column-gap:12px}
 .header-left{gap:12px;min-width:0}
 .header-left button,.header-utilities{flex-shrink:0;white-space:nowrap}
@@ -100,7 +98,6 @@
 @media(max-width:1050px){.header-clock{position:static;transform:none;margin-left:auto;margin-right:14px}.header-clock strong,.header-clock span{font-size:12px}.header-clock svg{width:14px}}
 @media(max-width:760px){.header-clock{gap:5px;margin-right:5px}.header-clock strong{display:none}.employee-master .candidate-fill{min-width:0}.employee-master .joining-card{padding:12px}.toast{top:10px;width:max-content;max-width:calc(100vw - 24px)}}
 
-.master-subnav.employee-subnav{grid-template-columns:1fr 1fr}.master-subnav.employee-subnav button{justify-content:flex-start;font-size:12px;min-height:35px;height:auto;padding:8px 12px;text-align:left}.master-subnav.employee-subnav button:nth-child(n+3){grid-column:1/-1}.master-subnav.employee-subnav button:nth-child(-n+2){justify-content:center;min-height:43px;text-align:center;font-weight:800}
 
 .holiday-site-tabs{display:flex;overflow-x:auto;gap:0;margin:20px 0 24px;border-bottom:1px solid #e8dff2;background:#faf8fc}.holiday-site-tabs button{flex:1 0 auto;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;padding:18px 24px;font-weight:600;color:#29203e}.holiday-site-tabs button.selected{background:#eee8f8;border-bottom-color:#7c3aed;color:#552f91}.holiday-site-tabs button:focus-visible{outline:2px solid #7c3aed;outline-offset:-3px}
 
@@ -144,7 +141,6 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .trial-document-uploads{position:relative}.trial-document-menu{position:absolute;right:0;top:4px;z-index:12}.trial-document-options{width:285px}.trial-document-options button{padding:11px 10px}
 
 .address-fields{grid-column:1/-1;display:grid;gap:8px}.same-address-option{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}.same-address-option input{width:16px;height:16px;accent-color:#6d18d6}
-.master-subnav.attendance-subnav{display:grid;grid-template-columns:1fr;gap:6px}.attendance-subnav-group{display:grid;gap:3px}.master-subnav.attendance-subnav .attendance-group-button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;height:auto;padding:8px 12px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(255,255,255,.08);font-size:12px;font-weight:800;text-align:left}.master-subnav.attendance-subnav .attendance-group-button.selected{background:rgba(255,255,255,.16)}.attendance-group-button .chev{width:16px;height:16px;flex:0 0 auto}.attendance-group-items{display:grid;grid-template-columns:1fr;gap:3px;padding:0 0 2px 8px}.master-subnav.attendance-subnav .attendance-group-items button{justify-content:flex-start;font-size:12px;min-height:32px;height:auto;padding:7px 12px;text-align:left}
 /* Approval Master › Trial Status bot: the route strip (owner, 20 Nov 2026) */
 .trial-route-strip{list-style:none;margin:12px 0;padding:0;display:flex;flex-wrap:wrap;gap:14px}
 .trial-route-strip li{position:relative;padding:6px 12px;border:1px solid #e4e0f0;border-radius:8px;background:#fff;font-size:13px;font-weight:600}
@@ -216,3 +212,51 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .auto-hide.collapsed .menu-edge{display:block}
 @media(max-width:760px){.collapsed .menu-edge{display:block}}
 .rejoin-find{display:flex;gap:8px;flex-wrap:wrap}.rejoin-find input{flex:1;min-width:220px;max-width:420px}
+/* Side menu, rebuilt (owner, 12 Dec 2026; markup in Sidebar.tsx). The colours of the panel itself stay in
+   public/caliber-theme.css. Its width (260px open, 74px as an icon strip) is unchanged, so the top bar's own
+   measuring ("Top bar" block) is untouched. The selectors start at .app>aside so they win over the old menu rules
+   above and over the theme file, which loads after this one. */
+.app>aside .side-head{height:64px;gap:4px;padding:0 10px 0 16px;border-bottom:0}
+.app>aside .side-head .logo{flex:1;min-width:0;font-size:19px}
+.app>aside .side-head .logo b{white-space:nowrap}
+.app>aside .side-icon-button{width:32px;height:32px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:transparent;color:#efe6f8}
+.app>aside .side-icon-button:hover{background:#ffffff22;color:#fff}
+.app>aside .side-icon-button.on{background:#ffffff38;color:#fff}
+.app>aside .side-icon-button svg{width:17px;height:17px}
+.app>aside button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.sidebar-tools{padding:2px 12px 8px;color:#fff}
+.sidebar-search{height:38px;display:flex;align-items:center;gap:8px;border:1px solid #ffffff40;border-radius:9px;background:#ffffff14;padding:0 10px}
+.sidebar-search>svg{width:15px;height:15px;flex:none}
+.sidebar-search input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:#fff;font-size:13px}
+.sidebar-search input::placeholder{color:#e6d9f3}
+.sidebar-search kbd{border:1px solid #ffffff40;border-radius:5px;background:#ffffff12;padding:2px 5px;color:#f3eafa;font-size:10px;white-space:nowrap}
+.sidebar-no-results{margin:18px 10px;color:#eadff1;text-align:center;font-size:12.5px}
+.app>aside nav{padding:0 8px 12px;scrollbar-width:thin;scrollbar-color:#ffffff40 transparent}
+.app>aside .nav-section{margin:0;padding:16px 10px 5px;color:#d5c3ea;font-size:10.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;white-space:nowrap}
+.app>aside nav button.nav-main{height:36px;gap:9px;margin:1px 0;padding:0 8px;border-left:0;border-radius:9px;color:#f1e8fa;font-size:13px}
+.app>aside nav button.nav-main>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app>aside nav button.nav-main>svg{width:18px;height:18px;flex:none}
+.app>aside nav button.nav-main>svg.chev{width:15px;height:15px}
+.app>aside nav button.nav-main:hover{background:#ffffff1f;color:#fff}
+.app>aside nav button.nav-main.active,.app>aside nav button.nav-main.active:hover{background:#fff;color:#4b2484;font-weight:600;border-left:0;box-shadow:0 2px 8px #0003}
+.app>aside .side-sub{display:grid;gap:1px;margin:2px 0 6px 19px;padding-left:10px;border-left:1px solid #ffffff4d}
+.app>aside .side-sub .side-sub{margin:1px 0 4px 8px}
+.app>aside nav .side-sub button{height:auto;min-height:30px;gap:8px;justify-content:space-between;margin:0;padding:5px 10px;border-left:0;border-radius:7px;color:#e6d9f3;font-size:12.5px;line-height:1.25;text-align:left}
+.app>aside nav .side-sub button:hover{background:#ffffff1f;color:#fff}
+.app>aside nav .side-sub button.selected{background:#ffffff33;color:#fff;font-weight:700}
+.app>aside nav .side-sub button.side-sub-group{color:#fff;font-weight:700}
+.app>aside nav .side-sub button.side-sub-group .chev{width:14px;height:14px}
+.app>aside .side-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:3px}
+.app>aside nav .side-seg button{justify-content:center;padding:5px 4px;font-size:12px;white-space:nowrap;border:1px solid #ffffff40;font-weight:700;text-align:center}
+.app>aside nav .side-seg button.selected{border-color:#fff}
+/* Hidden: a strip of icons. The logo mark stays, the group names become thin lines, the search box becomes its icon. */
+.collapsed>aside .side-head{flex-direction:column;justify-content:center;height:auto;gap:8px;padding:14px 0 6px}
+.collapsed>aside .side-head .logo{display:flex;flex:none}
+.collapsed>aside .side-head .side-icon-button[role=switch]{display:none}
+.collapsed .sidebar-tools{padding:2px 0 8px}
+.collapsed .sidebar-search{width:40px;margin:0 auto;justify-content:center;padding:0;cursor:pointer}
+.collapsed .sidebar-search input,.collapsed .sidebar-search kbd{display:none}
+.collapsed>aside nav{padding:0 12px 12px}
+.collapsed>aside .nav-section{height:1px;margin:8px 6px;padding:0;overflow:hidden;background:#ffffff33;font-size:0}
+.collapsed>aside nav button.nav-main{justify-content:center;padding:0}
+.collapsed>aside .side-sub{display:none}
