@@ -5,7 +5,6 @@ import ApprovalMaster from './ApprovalMaster';
 import TelegramHierarchy from './TelegramHierarchy';
 import HRCalendar from './HRCalendar';
 import AssetManagement from './AssetManagement';
-import HierarchyMaster from './HierarchyMaster';
 import SalarySchemeMaster from './SalarySchemeMaster';
 import SettingsRegisters from './SettingsRegisters';
 import PayrollProcessing from './PayrollProcessing';
@@ -191,12 +190,11 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     </header>
     <div ref={contentRef} className={`content${page==='Approval Master'?' approval-page':''}${page==='Payroll Management'&&isPulseIIPayrollPage(payrollMenu)?' payroll-frame-page':''}`}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
       <div className="module-tabs" aria-label="Master configuration menus">
-        {['Shift Master','Working Hour Master','Holiday & Leave Master','Trial Hierarchy','Biometric Exception Master','Paid Training Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
+        {['Shift Master','Working Hour Master','Holiday & Leave Master','Biometric Exception Master','Paid Training Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
       </div>
       {masterMenu==='Shift Master'?<ShiftMaster grant={session.grant} module={config.shifts}/>
         :masterMenu==='Working Hour Master'?<WorkingHourMaster grant={session.grant} module={config.workingHours} onChange={()=>setWorkingHoursVersion(x=>x+1)}/>
         
-        :masterMenu==='Trial Hierarchy'?<HierarchyMaster grant={session.grant}/>
         :masterMenu==='Biometric Exception Master'?<BiometricExceptionMaster grant={session.grant}/>
         :masterMenu==='Paid Training Master'?<PaidTrainingMaster grant={session.grant}/>
         :masterMenu==='Holiday & Leave Master'?<LeaveMaster grant={session.grant} config={config} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice}/>

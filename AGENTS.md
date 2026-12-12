@@ -1,3 +1,13 @@
+# Shift Master rebuilt; Trial Hierarchy only under Approval Master (12 December 2026)
+
+Owner, 12 December 2026, on Master Configuration: "remove trial hierarchy from master configuration ... and now i want to rebuild this tab", then, after the clickable preview, "build it as shown in the preview".
+
+- Master Configuration has no Trial Hierarchy tab (`src/Workspace.tsx`). The screen is unchanged under Approval Master › Trial Hierarchy.
+- Shift Master (`src/ShiftMaster.tsx`, `src/shift-master-page.css`): the table takes the full width; **Add shift** and **Edit** open a side panel (Edit is `PUT records/shifts/:id` with the version; the code is fixed once saved); the blueprint timings are a suggestion box with **Use these timings** (saved with grace 30, half day 4, full day 8, OT after 8), never rows of the table; a 24-hour line marks the hours no shift covers; **Copy from another site** adds the other site's shifts whose code this site does not have; **All sites** lists every site, those without a shift first.
+- Night shift is no longer typed: an end before the start is saved as Night `Yes`. Weekly off is a list (None, Sunday … Saturday); an older typed value is kept as a choice. An overlap with another shift of the site is warned, not refused.
+- Unchanged: the saved fields, the server checks, view-only logins (no Add, Edit, Remove, Use or Copy) and Remove (history kept). Attendance and payroll do not read these thresholds.
+- `src/ShiftMaster.test.tsx` and `src/sorting/groupTwo.test.tsx` check it.
+
 # Payslips from Salary Processing, for every employee on the sheet (12 December 2026)
 
 Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: add imported Employee Master employees ("Yes, add them"). Asked, he chose the **Salary Processing sheet** as the figures, available **as soon as the sheet is saved**.
