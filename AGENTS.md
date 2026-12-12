@@ -1138,6 +1138,8 @@ Set by the owner on 23 November 2026: every saved machine in Attendance Manageme
 - Deleting removes the machine and cancels its open fetches. Punches already received, names on the machine and employee links stay. Every delete goes into the audit log (DELETE_ATTENDANCE_DEVICE).
 - `HR-Pulse-Full-Project/server/machine-delete.mjs` and `src/MachineDeleteDialog.tsx` hold it. `server/machine-delete.test.mjs` and `src/BiometricMachines.test.tsx` check it. Do not add an approval back unless the owner asks.
 
+Owner, 12 December 2026: Machine Master (the `.DAT` machine list) also shows Delete on every machine, including a machine with punches or imported files. Delete removes it from the visible Machine Master and prevents another `.DAT` import, but preserves its machine row, punches and imported-file audit so historical attendance does not change. No approval or OTP is added. `src/DatMachineMaster.tsx`, `server/dat-machine-master.mjs`, `server/attendance-schema.sql`, `src/DatMachineMaster.test.tsx` and the Machine Master cases in `server/dat-import.test.mjs` hold it.
+
 # Trip card attendance has one master: Pulse-II
 
 Set by the owner on 27 November 2026: "MIS will be the primary master for HR to fetch in the roster. And if MIS gives the data to HR, and if HR makes any changes, it has to be through OTP. If HR makes absent as present or present as absent, then the same has to be re-updated in MIS also." For present to absent on a card that is right: "Yes, keep the card".
