@@ -1,5 +1,5 @@
 .am-tabs{gap:2px;background:#fff;border:1px solid #e4ddea;border-radius:12px;padding:4px;margin-bottom:14px}
-.module-tabs.am-tabs button{border-color:transparent}
+.module-tabs.am-tabs button{border-color:transparent;font-size:24px;font-weight:700}
 .module-tabs.am-tabs button.selected{border-color:#522e90}
 .am-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}
 .am-counts button{text-align:left;background:#fff;border:1px solid #e4ddea;border-radius:10px;padding:8px 14px;color:#30223e}
