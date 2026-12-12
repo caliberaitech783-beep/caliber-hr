@@ -211,3 +211,9 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .menu-edge{display:none;position:fixed;left:0;top:0;bottom:0;width:12px;padding:0;border:0;border-radius:0;background:transparent;opacity:0;cursor:pointer;z-index:6}
 .auto-hide.collapsed .menu-edge{display:block}
 @media(max-width:760px){.collapsed .menu-edge{display:block}}
+
+/* Dashboard alerts (12 Dec 2026). */
+.dashboard-alert-strip{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.dashboard-alert-strip button{text-align:left}
+.document-register-form{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 12px}
+.document-register-form label{display:flex;flex-direction:column;gap:4px}

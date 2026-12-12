@@ -19,6 +19,7 @@
    POST attendance/dat/deputation/end/otp {site,id,endDate,reason,directors}
    POST attendance/dat/deputation/verify {site,id,otp}                     → saves (or ends) the entry
    POST attendance/dat/deputation/cancel {site,id}                         → the waiting OTP stops working */
+import {designationOf} from './employee-designation.mjs';
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {employeeNumber} from './employee-number.mjs';
 
@@ -65,7 +66,7 @@ export function deputeMessage({kind = 'add', home, work, line, machineId, from, 
   const head = kind === 'end' ? '⏹ OTP TO END WORKING AT ANOTHER SITE' : '🔀 OTP: WORKING AT ANOTHER SITE';
   const dates = kind !== 'end' ? `Dates: ${dmy(from)} to ${dmy(to)}`
     : endDate < from ? `Ends before it begins: the entry of ${dmy(from)} to ${dmy(to)} is cancelled` : `Ends: ${dmy(endDate)} (was ${dmy(from)} to ${dmy(to)})`;
-  return [head, '', `Employee: ${line.code} ${line.name}`, `Home site: ${home}`, `Working at: ${work}`,
+  return [head, '', `Employee: ${line.code} ${line.name}${line.designation ? ` · ${line.designation}` : ''}`, `Home site: ${home}`, `Working at: ${work}`,
     `Machine user ID at ${work}: ${machineId}`, dates,
     `Reason: ${reason}`, `Requested by: ${requestedBy}`, '',
     kind === 'end' ? `After this, his punches on ${work}'s machines count at ${work} again.`
@@ -231,9 +232,10 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
       if (endDate < dayAfter(from, -1)) fail(`Choose ${dmy(dayAfter(from, -1))} or later.`);
       await askedJustNow(pool, home, 'DEPUTE_END', profile.actor);
       const changes = {id, registerId: String(row.register_id), code: row.employee_code, name: row.name, workSite: row.work_site, machineId: row.machine_id, from, to, endDate, reason};
+      const designation = await designationOf(pool, {id: String(row.register_id), code: row.employee_code});
       const out = await tx(async db => {
         const saved = await saveRequest(db, {site: home, action: 'DEPUTE_END', changes, picked, profile, key: 'dat-depute-end-otp',
-          message: ({otp, requestedBy}) => deputeMessage({kind: 'end', home: home.name, work: row.work_site, line: {code: row.employee_code, name: row.name}, machineId: row.machine_id,
+          message: ({otp, requestedBy}) => deputeMessage({kind: 'end', home: home.name, work: row.work_site, line: {code: row.employee_code, name: row.name, designation}, machineId: row.machine_id,
             from, to, endDate, reason, otp, requestedBy})});
         await audit(db, profile.actor, 'DAT_DEPUTATION_END_OTP_REQUEST', {site: home.name, id: saved.id, entry: id, code: row.employee_code, name: row.name, endDate, reason, directors: saved.sentTo});
         return saved;

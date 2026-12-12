@@ -1,7 +1,7 @@
 import {useEffect,useState,type RefObject} from 'react';
 import {api,savedSession} from './api';
 export type TrialCheck={aadhaar:string;complete:boolean;pending:boolean;blocked:boolean;error:boolean};
-export type TrialMatch={formNo:string;result:'PASS'|'FAIL';site:string;trialDate:string;savedAt:string;post?:string;failureReason?:string;equipment?:string};
+export type TrialMatch={formNo:string;result:'PASS'|'FAIL';site:string;trialDate:string;savedAt:string;post?:string;failureReason?:string;equipment?:string;remarks?:string;conductedBy?:string};
 function resultDate(match:TrialMatch){
  const format=(value:string)=>{if(!value)return '';const date=new Date(value);return Number.isNaN(date.getTime())?'':date.toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'});};
  const stamp=(value:string)=>{const date=value?new Date(value):null;return date&&!Number.isNaN(date.getTime())?format(value)+', '+date.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}):'';};

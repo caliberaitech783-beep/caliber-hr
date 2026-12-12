@@ -279,7 +279,7 @@ test('Edit is locked; only the site Office HR asks, one OTP for the selection, a
   assert.deepEqual([asked.count, asked.employees, asked.sentTo], [1, 1, ['Mohit Chadda', 'Rahul Chadda']]);
   assert.equal(sent.messages.length, 1);
   assert.deepEqual(sent.messages[0].to, ['mohitchadda', 'rahulchadda']);
-  assert.match(sent.messages[0].message, /CMPL1207 Santosh\n {3}01-11-2026: MP → P \(Out punch missed\) · locked day/);
+  assert.match(sent.messages[0].message, /CMPL1207 Santosh · SHIFT INCHARGE\n {3}01-11-2026: MP → P \(Out punch missed\) · locked day/);
   assert.equal(db.s.edits.length, 0, 'nothing changes before the OTP');
   const otp = otpOf(sent.messages[0].message);
   const pending = (await api(officeHr, 'dat/rectification', 'GET', null, params)).approval;

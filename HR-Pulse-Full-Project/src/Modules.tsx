@@ -1,3 +1,4 @@
+import {downloadJoiningForm} from './JoiningFormDone';
 import RequestEmployeePicker from './RequestEmployeePicker';
 import {downloadExcel,excelAccept,readExcelImport} from './excelFiles';
 import FormInput,{isBirthDateField,isAadhaarField} from './BirthDateInput';
@@ -221,7 +222,7 @@ function ReviewFields({data}:{data:Record<string,unknown>}){
 
 }
 
-export function Approvals({grant,actor,notice,kind,completed}:{grant:string;actor:string;notice:(s:string)=>void;kind?:string;completed?:boolean}){
+export function Approvals({grant,actor,notice,kind,completed,joiningForms,onEditEmployee}:{grant:string;actor:string;notice:(s:string)=>void;kind?:string;completed?:boolean;joiningForms?:boolean;onEditEmployee?:(row:{code:string;name:string;officeData:Record<string,unknown>})=>void}){
 
   const[localReviewChanged,setLocalReviewChanged]=useState(false);
   const[chargeEmployeeId,setChargeEmployeeId]=useState(''),[chargeEmployees,setChargeEmployees]=useState<Lookup[]>([]);
@@ -263,7 +264,7 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
         <table className={completed?'approval-table completed-approval-table':'approval-table'}>
           <thead><tr>
             <SortableHeader scope="col" label="Record" sortKey="record" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Module" sortKey="module" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Status" sortKey="status" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Stage / approver" sortKey="stage" sort={sort} onSort={onSort}/><SortableHeader scope="col" label={transferApprovals?'To designation':'Designation'} sortKey="designation" sort={sort} onSort={onSort}/><th scope="col">Action</th>
-            {completed&&<><th scope="col">Appointment Letter</th><th scope="col">Confirmation Letter</th>{canPermanentDelete&&<th scope="col">Delete Permanently</th>}</>}
+            {completed&&joiningForms&&<th scope="col">Joining Form</th>}{completed&&<><th scope="col">Appointment Letter</th><th scope="col">Confirmation Letter</th>{canPermanentDelete&&<th scope="col">Delete Permanently</th>}</>}
           </tr></thead>
           <tbody>{sortedApprovals.map(row=>{
             const index=rows.indexOf(row);
@@ -275,6 +276,7 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
               <td><strong className="approval-stage-count">{Math.min(row.stage+1,steps.length)} / {steps.length}</strong><br/>{approvalStage(row)}</td>
               <td className="approval-designation">{approvalDesignation(row,transferApprovals)}</td>
               <td><button onClick={()=>{setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}}>Review</button></td>
+              {completed&&joiningForms&&<td><button onClick={()=>downloadJoiningForm({code:row.code,name:row.name,officeData:(row.data.officeData||{}) as Record<string,unknown>})}>Download joining form</button>{onEditEmployee&&<button onClick={()=>onEditEmployee({code:row.code,name:row.name,officeData:(row.data.officeData||{}) as Record<string,unknown>})}>Edit Employee Master</button>}</td>}
               {completed&&<>
                 <td><button onClick={()=>setLetter({employee:row,kind:'appointment',serial:rows.length-index})}>View Appointment Letter</button></td>
                 <td></td>

@@ -192,7 +192,7 @@ test('the entry is saved only with the Directors\' OTP, asked by the home site\'
   assert.deepEqual([asked.code, asked.workSite, asked.sentTo], ['CMLL12345', 'Jayant OB', ['Mohit Chadda']]);
   assert.equal(s.entries.length, 0, 'nothing is saved before the OTP');
   assert.deepEqual(s.sent[0].usernames, ['mohitchadda']);
-  assert.match(s.sent[0].message, /Employee: CMLL12345 RAM KUMAR\nHome site: Dudhichua OB East\nWorking at: Jayant OB\nMachine user ID at Jayant OB: J501\nDates: 03-12-2026 to 10-12-2026/);
+  assert.match(s.sent[0].message, /Employee: CMLL12345 RAM KUMAR · HELPER\nHome site: Dudhichua OB East\nWorking at: Jayant OB\nMachine user ID at Jayant OB: J501\nDates: 03-12-2026 to 10-12-2026/);
   await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: '000000'}), /Wrong OTP \(4 attempts left\)/);
   const done = await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)});
   assert.deepEqual([done.kind, done.code, done.from, done.to], ['add', 'CMLL12345', '2026-12-03', '2026-12-10']);

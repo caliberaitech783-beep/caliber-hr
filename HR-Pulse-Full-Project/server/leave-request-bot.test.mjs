@@ -178,3 +178,8 @@ test('making a new join link keeps the person\'s older links working',async()=>{
   assert.deepEqual(cleanup.map(([s])=>s),['DELETE FROM hr_telegram_link_tokens WHERE expires_at<now()']);
  });
 });
+
+test('leave messages to the Directors carry the designation (owner, 12 Dec 2026)',()=>{
+  const named={...record,data:{...record.data,designation:'SHIFT INCHARGE'}};
+  assert.match(leaveOtpMessage({record:named,siteName:'Jayant OB',otp:'1',requestedBy:'Vinod'}),/Employee: Ravi Kumar\n💼 Designation: SHIFT INCHARGE/);
+});

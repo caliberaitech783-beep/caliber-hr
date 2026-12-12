@@ -409,3 +409,10 @@ test('only an administrator disconnects another login, and it is written to the 
  assert.deepEqual(await createTelegram(pool).telegramApi(admin,'disconnect-login','POST',{actor:' Director1 '}),{disconnected:true,login:'director1'});
  assert.deepEqual(writes.find(([s])=>s.includes("'TELEGRAM_DISCONNECTED'"))[1],['admin',{login:'director1'}]);
 });
+
+test('a trial file over 4 MB is refused, never cut short',()=>{
+ const file=length=>({name:'scan.pdf',mime:'application/pdf',kind:'trialResult',data:'A'.repeat(length)});
+ const limit=Math.ceil(4*1024*1024/3)*4;
+ assert.equal(keepTrialDocuments([],[file(limit)])[0].data.length,limit);
+ assert.throws(()=>keepTrialDocuments([],[file(limit+4)]),error=>error.status===413&&/scan\.pdf is larger than 4 MB/.test(error.message));
+});

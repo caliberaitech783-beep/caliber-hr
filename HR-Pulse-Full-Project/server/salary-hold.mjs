@@ -12,6 +12,7 @@
 //  POST /api/salary-hold/hold | unhold | pass | approve | otp | otp-verify
 // A timer reads Pulse-II's feed (events) every minute and tells the six people on the CALIBER HR bot.
 import {queueTelegram} from './telegram.mjs';
+import {designationOf} from './employee-designation.mjs';
 
 export const SALARY_HOLD_RHR=Object.freeze(['vinodpinjarkar','viratsingh','rohitkarade']);
 export const SALARY_HOLD_DIRECTORS=Object.freeze(['mohitchadda','manishchadda','rahulchadda']);
@@ -41,20 +42,20 @@ export function passedText(step){
   (step.holds||[]).length?'Each held salary follows with ✅ Release / ⏸ Keep on hold. Then approve the sheet in Salary Hold.':'Nothing is on hold. Approve the sheet in Salary Hold.'].join('\n');
 }
 export function heldDecisionText(step,hold){
- return ['⏸ SALARY ON HOLD – DECIDE',`${hold.name} (${hold.employeeId})`,place(step),`To pay ${rupees(hold.toPay)}`,`Hold remark: ${hold.remark}`,`Held by ${hold.by} (${hold.role})`].join('\n');
+ return ['⏸ SALARY ON HOLD – DECIDE',`${hold.name} (${hold.employeeId})`,...(hold.designation?[`Designation: ${hold.designation}`]:[]),place(step),`To pay ${rupees(hold.toPay)}`,`Hold remark: ${hold.remark}`,`Held by ${hold.by} (${hold.role})`].join('\n');
 }
 export function otpText({delivery,otp,requestedBy}){
- return ['🔓 RELEASE A HELD SALARY',`${requestedBy} asks to release the salary of ${delivery.name} (${delivery.employeeId})`,place(delivery),`To pay ${rupees(delivery.toPay)}`,
+ return ['🔓 RELEASE A HELD SALARY',`${requestedBy} asks to release the salary of ${delivery.name} (${delivery.employeeId})`,...(delivery.designation?[`Designation: ${delivery.designation}`]:[]),place(delivery),`To pay ${rupees(delivery.toPay)}`,
   `Hold remark: ${delivery.remark}${delivery.heldBy?' (held by '+delivery.heldBy+')':''}`,'',`OTP: ${otp}`,'Valid for 10 minutes, one use. Give it only if this salary should be paid, or tap ✅ Release.'].join('\n');
 }
 /** The text for one step of Pulse-II's trail, and who is told; null when nobody is. */
 export function stepNotice(step){
  const d=step.details||{},all=[...SALARY_HOLD_PEOPLE];
  const not=login=>list=>list.filter(x=>x!==lower(login));
- if(step.action==='held'&&step.role==='Director')return {to:[...SALARY_HOLD_RHR],text:['⏸ SALARY HELD BY A DIRECTOR',`${step.name} (${step.employeeId})`,place(step),`To pay ${rupees(d.toPay)}`,`Remark: ${step.remark}`,`Held by ${step.by}`].join('\n')};
+ if(step.action==='held'&&step.role==='Director')return {to:[...SALARY_HOLD_RHR],text:['⏸ SALARY HELD BY A DIRECTOR',`${step.name} (${step.employeeId})`,...(step.designation?[`Designation: ${step.designation}`]:[]),place(step),`To pay ${rupees(d.toPay)}`,`Remark: ${step.remark}`,`Held by ${step.by}`].join('\n')};
  if(step.action==='released'||step.action==='ledger-released'){
   const how=d.via?`tap on ${d.via}`:step.action==='ledger-released'?'OTP, from the hold salary ledger':"Director's OTP";
-  return {to:all,text:['✅ HELD SALARY RELEASED',`${step.name} (${step.employeeId})`,place(step),...(d.toPay?[`To pay ${rupees(d.toPay)}`]:[]),`Was held for: ${step.remark}${d.heldBy?' (by '+d.heldBy+')':''}`,
+  return {to:all,text:['✅ HELD SALARY RELEASED',`${step.name} (${step.employeeId})`,...(step.designation?[`Designation: ${step.designation}`]:[]),place(step),...(d.toPay?[`To pay ${rupees(d.toPay)}`]:[]),`Was held for: ${step.remark}${d.heldBy?' (by '+d.heldBy+')':''}`,
    `Released by ${step.by} · ${how}`].join('\n')};
  }
  if(step.action==='approved')return {to:all,text:['🟢 SALARY SHEET APPROVED',place(step),`Approved by ${step.by}`,`For payment ${d.passing??'-'} · ${rupees(d.passAmount)}`,`Still on hold ${d.onHold??0} · ${rupees(d.holdAmount)} (hold salary ledger)`,
@@ -103,7 +104,7 @@ export function createSalaryHold(pool,{request=fetch,key=()=>process.env.MIS_SYN
    const directors=(answer.directors||[]).map(lower).filter(login=>SALARY_HOLD_DIRECTORS.includes(login));
    if(!answer.otp||!answer.delivery||!directors.length)throw fail('Pulse-II did not give an OTP to send. Try again.',502);
    const db=await pool.connect();
-   try{await queue(db,`salary-hold-otp:${answer.request?.id}`,directors,otpText({delivery:answer.delivery,otp:answer.otp,requestedBy:user.name}),'mt',answer.delivery.holdId?holdButtons(answer.delivery.holdId):openMarkup());}
+   try{answer.delivery.designation=await designationOf(db,{code:answer.delivery.employeeId});await queue(db,`salary-hold-otp:${answer.request?.id}`,directors,otpText({delivery:answer.delivery,otp:answer.otp,requestedBy:user.name}),'mt',answer.delivery.holdId?holdButtons(answer.delivery.holdId):openMarkup());}
    finally{db.release();}
    // The OTP itself never goes to the browser.
    return {request:answer.request,sentTo:directors};
@@ -143,6 +144,8 @@ export function createSalaryHold(pool,{request=fetch,key=()=>process.env.MIS_SYN
   }catch(error){if(error.status!==503)log('Salary Hold feed failed:',error?.message);return {told:0,error:error?.message};}
   const db=await pool.connect();
   try{
+   /* Pulse-II sends no designation: it is read here, before the transaction. */
+   for(const step of feed.steps||[])for(const person of [step,...step.holds||[]])if(person.employeeId)person.designation=await designationOf(db,{code:person.employeeId});
    await db.query('BEGIN');
    const now=(await db.query('SELECT trail_after,run_after FROM hr_salary_hold_feed WHERE id=1 FOR UPDATE')).rows[0]||{};
    if((now.trail_after||'')!==(cursor.trail_after||'')||(now.run_after||'')!==(cursor.run_after||'')){await db.query('ROLLBACK');return {told:0};}

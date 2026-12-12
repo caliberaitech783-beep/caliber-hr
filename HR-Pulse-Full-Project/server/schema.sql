@@ -28,6 +28,13 @@ ALTER TABLE hr_employee_master_register ADD COLUMN IF NOT EXISTS version integer
 UPDATE hr_employee_master_register
 SET data = jsonb_set(data, '{employeeId}', to_jsonb('CMLL' || substr(data->>'employeeId', 5)))
 WHERE data->>'employeeId' ~* '^CMPL';
+-- Dashboard document alerts (document-alerts.mjs): site documents and vehicle documents with their expiry dates.
+CREATE TABLE IF NOT EXISTS hr_site_documents (
+ id uuid PRIMARY KEY, site_id uuid NOT NULL, category text NOT NULL CHECK(category IN ('SITE','VEHICLE')), doc_type text NOT NULL,
+ vehicle_no text NOT NULL DEFAULT '', reference text NOT NULL DEFAULT '', expiry date NOT NULL,
+ file_name text, mime text, content text, size integer, created_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hr_site_documents_site ON hr_site_documents(site_id);
 CREATE TABLE IF NOT EXISTS hr_approvals (
  id uuid PRIMARY KEY, record_id uuid NOT NULL REFERENCES hr_records(id),
  approvers jsonb NOT NULL, record_snapshot jsonb NOT NULL, stage integer NOT NULL DEFAULT 0, state text NOT NULL DEFAULT 'PENDING',
