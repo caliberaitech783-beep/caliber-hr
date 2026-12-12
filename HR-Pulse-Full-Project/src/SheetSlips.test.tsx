@@ -16,7 +16,12 @@ it('lists everyone on the Salary Processing sheet and opens a provisional paysli
   fireEvent.click(screen.getByRole('button',{name:'Show payslips'}));
   expect(await screen.findByText('Imported Driver')).toBeInTheDocument();
   expect(query).toHaveBeenCalledWith('grant','payroll?sheet=slips&site=s1&month='+lastMonth());
+  const scrolled=vi.fn();
+  Element.prototype.scrollIntoView=scrolled;
   fireEvent.click(screen.getByRole('button',{name:'View'}));
+  // The payslip opens above the list and the page goes to it.
+  expect(screen.getByRole('button',{name:'Close'}).compareDocumentPosition(document.querySelector('[data-smart-print-list="sheet-payslips"]')!)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(scrolled).toHaveBeenCalled();
   expect(screen.getByText(/Provisional: the salary sheet is not approved/)).toBeInTheDocument();
   expect(screen.getByText('Salary advance')).toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Download PDF (locked by PAN)'})).toBeDisabled();

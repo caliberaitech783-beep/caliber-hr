@@ -1,4 +1,4 @@
-import {useEffect,useState,type FormEvent} from 'react';
+import {useRef,useEffect,useState,type FormEvent} from 'react';
 import {createPortal} from 'react-dom';
 import './payroll.css';
 import {api,downloadBlob} from './api';
@@ -205,6 +205,8 @@ export function SheetSlips({grant}:{grant:string}){
   const {sites,site,setSite,siteName}=useSites(grant,setError);
   const [busy,setBusy]=useState(''),[result,setResult]=useState<SheetResult|null>(null),[search,setSearch]=useState(''),[note,setNote]=useState('');
   const [open,setOpen]=useState<SheetPerson|null>(null),[printing,setPrinting]=useState<PayslipData[]|null>(null);
+  const shown=useRef<HTMLDivElement>(null);
+  useEffect(()=>{shown.current?.scrollIntoView?.({behavior:'smooth',block:'start'});},[open]);
   useEffect(()=>{setResult(null);setOpen(null);setNote('');setError('');},[site,month]);
   useEffect(()=>{
     if(!printing)return;
@@ -238,6 +240,14 @@ export function SheetSlips({grant}:{grant:string}){
     {error&&<p className="error" role="alert">{error}</p>}
     {note&&<p role="status" className="payroll-verify-result ok">{note}</p>}
     {result&&!result.sheets.length&&<p role="status">No salary sheet is saved in Salary Processing for {siteName}, {monthName(month)}.</p>}
+    {/* Above the list: under hundreds of lines it opens off screen and View seems to do nothing. */}
+    {open&&<div ref={shown} style={{scrollMarginTop:90}}>
+      <div className="payroll-verify"><button className="primary" onClick={()=>setPrinting([open.slip])}>Print / Save PDF</button>
+        <button disabled={!!busy||!open.hasPan} onClick={()=>void pdf(open)}>Download PDF (locked by PAN)</button>
+        <button onClick={()=>setOpen(null)}>Close</button></div>
+      {!open.hasPan&&<p role="note">No valid PAN in Employee Master for {open.slip.employee.name}, so there is no locked PDF. Print still works.</p>}
+      <Payslip slip={open.slip}/>
+    </div>}
     {result&&result.sheets.length>0&&<>
       <p role="status">{result.sheets.map(s=>`${s.calcNo} (${s.stage})`).join(' · ')} · {result.people.length} payslip{result.people.length===1?'':'s'}{result.sheets.some(s=>!s.approved)?' · provisional until the Directors approve':''}</p>
       <div className="payroll-verify"><label>Find<input value={search} placeholder="Employee ID or name" onChange={e=>setSearch(e.target.value)}/></label>
@@ -247,13 +257,6 @@ export function SheetSlips({grant}:{grant:string}){
         <tbody>{people.map(p=><tr key={p.slip.sheet!.calcNo+p.slip.employee.code}><td>{p.slip.employee.code}</td><td>{p.slip.employee.name}</td><td>{p.slip.employee.designation||'—'}</td>
           <td>{p.slip.paidDays}</td><td>{money(p.slip.gross)}</td><td>{money(p.slip.withheld)}</td><td>{money(p.slip.net)}</td>
           <td><button type="button" onClick={()=>setOpen(p)}>View</button></td></tr>)}</tbody></table></div>
-    </>}
-    {open&&<>
-      <div className="payroll-verify"><button className="primary" onClick={()=>setPrinting([open.slip])}>Print / Save PDF</button>
-        <button disabled={!!busy||!open.hasPan} onClick={()=>void pdf(open)}>Download PDF (locked by PAN)</button>
-        <button onClick={()=>setOpen(null)}>Close</button></div>
-      {!open.hasPan&&<p role="note">No valid PAN in Employee Master for {open.slip.employee.name}, so there is no locked PDF. Print still works.</p>}
-      <Payslip slip={open.slip}/>
     </>}
     {printing&&createPortal(<div className="payroll-print payroll-print-bulk">{printing.map(s=><Payslip key={s.sheet!.calcNo+s.employee.code} slip={s}/>)}</div>,document.body)}
   </details>;
