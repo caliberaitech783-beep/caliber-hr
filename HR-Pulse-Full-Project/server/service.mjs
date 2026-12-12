@@ -207,6 +207,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       ownRequest(profile,kind,existing);
       if(selfOnly(profile)&&selfRequestKinds.includes(kind)&&input.employeeId&&input.employeeId!==existing.data.employeeId)throw problem('You can raise a request only for yourself',403);
       if(!(existing.data.__importDraft==='true'&&existing.created_by===profile.actor))await locationAccess(db,profile,kind,existing.data,id);
+      /* This save writes a draft holding only the form's own fields: an approved employee would stop being ACTIVE and lose
+         the joining record. Their edits go through updateEmployeeDetails. */
+      if(kind==='employees'&&['ACTIVE','APPROVED'].includes(existing.status))throw problem('An approved employee is edited in Update Existing Employee. Reload the page and try again.',409);
     }
     if(existing?.data.__importDraft==='true')input=await resolveImportReferences(db,kind,input);
     if(kind==='outDutyRequests'){
