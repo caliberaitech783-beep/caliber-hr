@@ -1,3 +1,10 @@
+# Trip card and logbook rebuilt, with each person's batch (12 December 2026)
+
+Owner: "rebuild this page also remove all the unwanted text", then "i want to see batch name also in which batch his attendence is there". `src/MisAttendance.tsx`: status tiles (Duties, Present, Pending, Absent) filter the list, one Print/Export over every chosen duty, and a **Batch** column.
+
+- Do not put long explanations back on the page; the OTP forms say who gives the OTP.
+- The batch is that of the person's own card numbers (`GET attendance/mis/batches`, from Pulse-II `/api/integrations/hr/attendance/batches`), never the shift's batch name: a shift can have several. A duty with no card shows a dash.
+
 # Side menu rebuilt (12 December 2026)
 
 Owner, 12 December 2026, on the side menu: "i also want to rebuild this", then, after the clickable preview, "Yes, build it" and "Yes, make it live".
