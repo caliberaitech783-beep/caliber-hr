@@ -10,6 +10,7 @@
 //   - the FORM A box of a trip card does not name another working driver or operator of the site (see judgeCaliberId).
 // Every other card is held for one of the reasons below. Nothing here reads the name written on the card or the
 // vehicle's earlier drivers: the owner removed those checks on 22 Nov 2026.
+import {trialKey} from './trial-id.mjs';
 import {employeeReferenceKeys,employeeReferenceVariants} from './employee-identity.mjs';
 import {employeeAtLocation,employeeOnHrList} from './log-book-access.mjs';
 import {isDummyEmployeeId,retiredEmployeeId,retiredEmployeeMessage} from './dummy-employee-ids.mjs';
@@ -26,6 +27,7 @@ export const LOOK_ALIKE_LIMIT=8;
 const text=value=>String(value??'').replace(/\s+/g,' ').trim();
 // The number inside an Employee ID or Caliber ID: CMPL1726, CMLL1726 and 1726 are one number.
 export function caliberNumber(value){
+ if(trialKey(value))return trialKey(value);
  const match=String(value??'').toUpperCase().replace(/[\s/-]/g,'').match(/^(?:CMPL|CMLL)?0*(\d{1,10})$/);
  return match&&match[1]!=='0'?match[1]:'';
 }

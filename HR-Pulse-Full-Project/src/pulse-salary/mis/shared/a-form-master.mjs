@@ -12,6 +12,7 @@
 //  - the A Form Master page, which shows the three columns and takes HR's Excel.
 // The site a person works at is still the one Employee Master holds. A line here for another site is kept
 // but has no effect until Employee Master agrees.
+import {idLabel} from './trial-id.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {employeeNumber,hrSiteName} from './hr-employee-master.mjs';
 
@@ -38,7 +39,7 @@ export function aFormKeys(value){
 export function cardAFormKeys(value){
  return [...new Set(aFormKeys(value).flatMap(key=>/^A\d+$/.test(key)?[key,key.slice(1)]:/^S\d+$/.test(key)?[key,'5'+key.slice(1)]:[key]))];
 }
-export const aFormEmployeeId=number=>'CMLL'+number;
+export const aFormEmployeeId=number=>idLabel('CMLL',number);
 const lineKey=(siteKey,number)=>siteKey+'|'+number;
 
 // The lines of A Form Master among a list of master rows ({master_name, record_data}), ready to be asked:
@@ -85,7 +86,7 @@ export function readAFormSheet(rows){
   lines++;
   const line=headerAt+index+2,employeeId=text(row[at.employeeId]).toUpperCase(),aFormNo=text(row[at.aForm]).slice(0,60),site=text(row[at.site]);
   const number=employeeNumber(employeeId),siteName=hrSiteName(site),siteKey=canonicalSiteName(siteName);
-  const problem=!number?'No usable Employee ID. Write the CMLL number.':!siteName?'Site is not one of the Pulse-II sites.':seen.has(lineKey(siteKey,number))?`CMLL${number} is on two lines for this site. The first line is kept.`:'';
+  const problem=!number?'No usable Employee ID. Write the CMLL number.':!siteName?'Site is not one of the Pulse-II sites.':seen.has(lineKey(siteKey,number))?`${idLabel('CMLL',number)} is on two lines for this site. The first line is kept.`:'';
   if(problem){problems.push({line,employeeId:employeeId||'(blank)',aFormNo,site,problem});return;}
   seen.add(lineKey(siteKey,number));
   records.push({line,number,employeeId:aFormEmployeeId(number),aFormNo,keys:aFormKeys(aFormNo),site,siteName,siteKey});

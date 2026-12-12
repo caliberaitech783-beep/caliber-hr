@@ -14,6 +14,7 @@
 // PF and TDS reports are laid out as the statutory returns need them (his word: "as per the law"); the employer's
 // PF split and the return's form numbers are to be confirmed by the PF consultant and the CA (see PF_SPLIT).
 // This file holds the pure rules; server/routes/salary.mjs the tables and routes; src/salary-processing.jsx the screen.
+import {idLabel} from './trial-id.mjs';
 import {monthRange,daySpan} from './attendance-masters.mjs';
 import {employeeNumber} from './hr-employee-master.mjs';
 import {OT_PAID} from './ot-switch.mjs';
@@ -140,7 +141,7 @@ export function readMasterSheet(rows){
   if(!Array.isArray(row)||row.every(value=>text(value)===''))return;
   const line=headerAt+index+2,raw=Object.fromEntries(Object.entries(at).map(([field,i])=>[field,row[i]])),checked=checkMasterLine(raw);
   if(checked.error){problems.push({line,employeeId:text(raw.employeeId)||'(blank)',problem:checked.error});return;}
-  if(seen.has(checked.number)){problems.push({line,employeeId:'CMPL'+checked.number,problem:`CMPL${checked.number} is also on line ${seen.get(checked.number)}. Keep it on one line.`});return;}
+  if(seen.has(checked.number)){problems.push({line,employeeId:idLabel('CMPL',checked.number),problem:`${idLabel('CMPL',checked.number)} is also on line ${seen.get(checked.number)}. Keep it on one line.`});return;}
   seen.set(checked.number,line);lines.push({...checked,line});
  });
  // goodLines: the lines that are right even when others are not, for the import preview where the user ticks what to save.
@@ -180,10 +181,10 @@ export function readBankSheet(rows){
   if(checked.error){problems.push({line:raw.line,employeeId,problem:checked.error});continue;}
   const old=seen.get(checked.number);
   if(old){
-   if(old.bankName.toUpperCase()!==checked.bankName.toUpperCase()||old.accountNo.toUpperCase()!==checked.accountNo.toUpperCase()||old.ifsc!==checked.ifsc)problems.push({line:raw.line,employeeId:'CMPL'+checked.number,problem:`Conflicts with line ${old.line}. Keep one bank record for the employee.`});
+   if(old.bankName.toUpperCase()!==checked.bankName.toUpperCase()||old.accountNo.toUpperCase()!==checked.accountNo.toUpperCase()||old.ifsc!==checked.ifsc)problems.push({line:raw.line,employeeId:idLabel('CMPL',checked.number),problem:`Conflicts with line ${old.line}. Keep one bank record for the employee.`});
    continue;
   }
-  const line={...checked,line:raw.line,employeeId:'CMPL'+checked.number};seen.set(checked.number,line);goodLines.push(line);
+  const line={...checked,line:raw.line,employeeId:idLabel('CMPL',checked.number)};seen.set(checked.number,line);goodLines.push(line);
  }
  return {lines:problems.length?[]:goodLines,goodLines,problems,count:goodLines.length+problems.length};
 }

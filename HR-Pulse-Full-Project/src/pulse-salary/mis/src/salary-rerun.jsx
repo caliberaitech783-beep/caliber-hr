@@ -4,6 +4,7 @@
 // Step 1 the sites, Step 2 the people of the site pressed (old → new), Step 3 what the re-run cannot fix, the fixes waiting
 // and the later months to re-run next; Step 4 the result of the run (with the later months to re-run next, and for a run that
 // stopped the sites it never reached). Rule: shared/salary-rerun.mjs; routes: server/routes/salary-rerun.mjs.
+import {idLabel} from '../shared/trial-id.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 import {RERUN_REASON_MIN,RERUN_PREVIEW_MINUTES,laterMonthsNote} from '../shared/salary-rerun.mjs';
 import {monthLabel} from '../shared/final-roster.mjs';
@@ -120,7 +121,7 @@ export default function SalaryRerun({ask,month,ReportSection,onChanged,onClose})
   ...(site.action==='skip'?[{kind:'cannot',what:site.reason}]:[]),
   ...(site.noScheme||[]).map(p=>({kind:'cannot',employeeId:p.employeeId,name:p.name,what:`No salary scheme: ${p.payableDays} payable days are not paid. Give a scheme under "Scheme not set".`})),
   ...(site.schemes||[]).flatMap(s=>(s.problems||[]).map(p=>({kind:'cannot',employeeId:p.employeeId,name:p.name,what:`${s.label}: ${p.problem}`}))),
-  ...(site.waiting||[]).map(w=>({kind:'waiting',employeeId:w.number?'CMPL'+w.number:'',name:w.name,date:w.date,what:w.what+(w.takenBack?' · taken back: it drops out':''),by:w.by,at:w.at,sanctionedBy:w.sanctionedBy})),
+  ...(site.waiting||[]).map(w=>({kind:'waiting',employeeId:w.number?idLabel('CMPL',w.number):'',name:w.name,date:w.date,what:w.what+(w.takenBack?' · taken back: it drops out':''),by:w.by,at:w.at,sanctionedBy:w.sanctionedBy})),
   ...(site.laterMonths||[]).map(m=>({kind:'later',what:`${monthLabel(m)} was locked or saved on this month's old figures`})),
  ].map((r,i)=>({...r,key:i})):[];
  const noteColumns=[{key:'kind',label:'Kind',value:r=>KIND[r.kind]},{key:'employeeId',label:'Employee ID',value:r=>r.employeeId||''},{key:'name',label:'Name',value:r=>r.name||''},
