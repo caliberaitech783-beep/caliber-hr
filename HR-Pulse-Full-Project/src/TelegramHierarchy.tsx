@@ -1,16 +1,34 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {api} from './api';
 import {departmentStructure} from './joiningDepartments';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import SitePicker,{type SiteItem} from './SitePicker';
 type Flow={type?:'office'|'site';hods?:Record<string,string>;hrManager?:string;pm?:string;gateSecurity?:string;siteHr:string;regionalHr:string;directors:string[];enabled:boolean;od?:OdFlow};
 type OdFlow={type?:'office'|'site';hods?:Record<string,string>;hrManager?:string;regionalHr:string;gateSecurity?:string;enabled:boolean};
 const OFFICE_CODES=['CMLL-CO','CMLL-HO','KSR'];
 type Site={id:string;name:string;code:string;data?:Flow;version?:number};
+const GROUPS=['NCL','WCL','Offices','Other sites'];
+const groupOf=(code='')=>OFFICE_CODES.includes(code)?'Offices':code.startsWith('NCL')?'NCL':code.startsWith('WCL')?'WCL':'Other sites';
+const statusOf=(missing:number,enabled:boolean):Pick<SiteItem,'state'|'label'|'tone'>=>missing?{state:'miss',label:`${missing} missing`,tone:'warn'}:enabled?{state:'on',label:'Enabled',tone:'ok'}:{state:'off',label:'Not enabled',tone:'off'};
+const notSet={state:'miss',label:'Not set up',tone:'warn'} as const;
+/** The saved status of one site's route, for the site list. */
+function siteStatus(site:Site,kind:'leave'|'od'|'gate'):Pick<SiteItem,'state'|'label'|'tone'>{
+ const d=site.data,o=d?.od;
+ if(kind==='gate')return !o?.enabled?{state:'odoff',label:'OD off',tone:'warn'}:o.gateSecurity?{state:'on',label:'Assigned',tone:'ok'}:{state:'regional',label:'Regional HR',tone:'off'};
+ if(!d)return notSet;
+ if(kind==='od'){if(!o)return notSet;const type=o.type||(OFFICE_CODES.includes(site.code)?'office':'site');return statusOf([!o.regionalHr,type==='site'&&!o.hrManager].filter(Boolean).length,o.enabled);}
+ const directors=(d?.directors||[]).filter(Boolean);
+ if(!d?.regionalHr&&!directors.length)return notSet;
+ return statusOf([!d.regionalHr,!directors.length].filter(Boolean).length,d.enabled);
+}
 type Data={sites:Site[];departments?:string[];accounts:{actor:string}[];employees:{id:string;code:string;name:string;actor?:string}[];deliveries:{id:number;actor:string;state:string;last_error?:string}[]};
 /** Recent notification deliveries, sorted on one click of a heading (owner, 30 Nov 2026, sorting audit). */
 function Deliveries({deliveries}:{deliveries:Data['deliveries']}){
  const{sorted,sort,onSort}=useTableSort(deliveries,(d,key)=>key==='actor'?d.actor:key==='state'?d.state:d.last_error||'');
  return <div className="table-scroll"><table><thead><tr><SortableHeader label="Recipient" sortKey="actor" sort={sort} onSort={onSort}/><SortableHeader label="Status" sortKey="state" sort={sort} onSort={onSort}/><SortableHeader label="Details" sortKey="details" sort={sort} onSort={onSort}/></tr></thead><tbody>{sorted.map(d=><tr key={d.id}><td>{d.actor}</td><td>{d.state}</td><td>{d.last_error||'—'}</td></tr>)}</tbody></table></div>;
+}
+function Fold({closed,children}:{closed:boolean;children:ReactNode}){
+ return closed?<details className="data-card am-tools"><summary>Telegram accounts and recent deliveries</summary>{children}</details>:<>{children}</>;
 }
 export default function TelegramHierarchy({grant,leaveOnly=false,accountOnly=false,kind='leave'}:{grant:string;leaveOnly?:boolean;accountOnly?:boolean;kind?:'leave'|'od'|'gate'}){
  const gate=kind==='gate',od=kind==='od'||gate;
@@ -22,44 +40,58 @@ export default function TelegramHierarchy({grant,leaveOnly=false,accountOnly=fal
  const office=flow.type==='office',legacyRole=['CMLL-CO','CMLL-HO'].includes(data?.sites.find(x=>x.id===site)?.code||'')?'HOD':'Site HR';
  const hods=flow.hods||{},setHod=(dept:string,user:string)=>setFlow({...flow,hods:{...hods,[dept]:user}}),departments=[...new Set([...(data?.departments||[]),...Object.keys(departmentStructure),...Object.keys(hods)])].sort((a,b)=>a.localeCompare(b));
  const connected=(actor:string)=>data?.accounts.some(a=>a.actor===actor.trim().toLowerCase());
- if(gate)return <section className="data-card">
-  <h2>Gate Pass settings</h2>
-  <p>The concerned HOD approves the pass. Gate Security records the employee’s exit and return times. The location’s OD setup supplies the HOD and the Regional HR fallback.</p>
-  <form onSubmit={e=>{e.preventDefault();void action(async()=>{
-   await api(grant,'telegram/gate-security','POST',{siteId:site,version:data?.sites.find(s=>s.id===site)?.version||0,gateSecurity:flow.gateSecurity||''});
-   await load();setMessage('Gate Security saved.');
-  });}}>
-   <div className="record-form">
-    <label>Site / office<select required value={site} onChange={e=>select(e.target.value)}><option value="">Select site</option>{data?.sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-    <label>Gate Security — Pulse usernames<input value={flow.gateSecurity||''} onChange={e=>setFlow({...flow,gateSecurity:e.target.value})}/></label>
-   </div>
-   <p>Use commas between usernames. Leave blank to use Regional HR.</p>
-   <button className="primary" disabled={busy||!site||!flow.enabled}>Save Gate Security</button>
-   {site&&!flow.enabled&&<p>Enable the OD route for this location to assign Gate Security.</p>}
-  </form>
-  {(error||adminMessage)&&<p className="error" role="alert">{error||adminMessage}</p>}
-  {message&&<p role="status">{message}</p>}
- </section>;
+ const items:SiteItem[]=(data?.sites||[]).map(x=>({key:x.id,name:x.name,group:groupOf(x.code),...siteStatus(x,kind)})).sort((a,b)=>GROUPS.indexOf(a.group)-GROUPS.indexOf(b.group));
+ const current=items.find(x=>x.key===site);
+ /* The Approval Master tabs open on the first site of the list. */
+ useEffect(()=>{if(leaveOnly&&!site&&items.length)select(items[0].key);},[data]); // eslint-disable-line react-hooks/exhaustive-deps
+ const heading=<div>{current?<><h3>{current.name}</h3><span className={`am-pill ${current.tone}`}>{current.label}</span></>:<h3>Choose a site</h3>}</div>;
+ if(gate)return <SitePicker label="Gate Pass sites" items={items} selected={site} onPick={select} filters={[{key:'on',label:'Security assigned'},{key:'regional',label:'Regional HR handles it'},{key:'odoff',label:'OD route off'}]}>
+  <section className="data-card">
+   <div className="am-bar"><div><h2>Gate Pass settings</h2></div>{heading}</div>
+   <ol className="am-route" aria-label="Gate Pass route"><li>HOD approves the pass</li><li>Gate Security records exit and return</li></ol>
+   <p className="help-text">The location’s OD setup supplies the HOD and the Regional HR fallback.</p>
+   <form onSubmit={e=>{e.preventDefault();void action(async()=>{
+    await api(grant,'telegram/gate-security','POST',{siteId:site,version:data?.sites.find(s=>s.id===site)?.version||0,gateSecurity:flow.gateSecurity||''});
+    await load();setMessage('Gate Security saved.');
+   });}}>
+    <label className="am-field">Gate Security — Pulse usernames<input value={flow.gateSecurity||''} onChange={e=>setFlow({...flow,gateSecurity:e.target.value})}/></label>
+    <p className="help-text">Use commas between usernames. Leave blank to use Regional HR.</p>
+    {site&&!flow.enabled&&<p className="help-text">Enable the OD route for this location to assign Gate Security.</p>}
+    <div className="am-foot"><button className="primary" disabled={busy||!site||!flow.enabled}>Save Gate Security</button></div>
+   </form>
+   {(error||adminMessage)&&<p className="error" role="alert">{error||adminMessage}</p>}
+   {message&&<p role="status">{message}</p>}
+  </section>
+ </SitePicker>;
  return <>{!leaveOnly&&<>{account?.mtName!=='CMLL HR'&&<section className="data-card"><h2>Nagpur Employee Addition</h2><p>Receive Nagpur employee joining and approval notifications through the Nagpur Employee Addition bot.</p><div className="toolbar-buttons"><a className="button" href="https://t.me/NagpurEmployeeAdditionBot" target="_blank" rel="noopener noreferrer">Open Nagpur Employee Addition bot</a></div><p>Open the bot and press Start. Employee-addition notifications use the configured Nagpur joining hierarchy and recipient accounts. The leave-bot connection below applies only to leave notifications.</p></section>}<section className="data-card"><h2>Telegram connection</h2><p>Connect your own Telegram account to receive leave notifications. Approval decisions are made securely in HRMS.</p>{error&&<p className="error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}<p>{account?.connected?'Your Telegram account is connected.':'Your Telegram account is not connected.'}</p>{account?.mtConfigured&&<p>{account.mtConnected?(account.mtName||'MT HR')+' is connected.':'Connect '+(account.mtName||'MT HR')+' to receive HR notifications in one chat.'}</p>}<div className="toolbar-buttons">{account?.mtConfigured&&<button disabled={busy||account.mtConnected} onClick={()=>void action(async()=>{const r=await api<{url:string}>(grant,'telegram/mt-connect','POST',{});setUrl(r.url);})}>Connect {account.mtName||'MT HR'}</button>}{account?.mtName!=='CMLL HR'&&<button disabled={busy||!account?.configured} onClick={()=>void action(async()=>{const r=await api<{url:string}>(grant,'telegram/connect','POST',{});setUrl(r.url);})}>Connect Telegram</button>}{(account?.connected||account?.mtConnected)&&<button disabled={busy} onClick={()=>void action(async()=>{await api(grant,'telegram/disconnect','POST',{});setUrl('');await load();})}>Disconnect my account</button>}<button disabled={busy} onClick={()=>void action(load)}>Refresh connection</button></div>{url&&<p><a href={url} target="_blank" rel="noreferrer">Open Telegram and press Start</a> — link expires in 10 minutes. Return here and refresh after connecting.</p>}{account&&!account.configured&&!account.mtConfigured&&<p>Bot setup is pending.</p>}</section></>}
 
- {accountOnly?null:data?<>{leaveOnly?<><section className="data-card"><h2>{od?'OD approval flow':'Leave approval flow'}</h2>
- {od?<div className="leave-flow-types"><button type="button" className={office?'on':''} onClick={()=>setFlow({...flow,type:'office'})}><b>1. Office flow</b><small>Corporate / HO</small><span>{od?'Employee initiates → HOD (concerned) → Regional HR':'Employee → HOD (concerned) → Directors → Regional HR'}</span></button><button type="button" className={!office?'on':''} onClick={()=>setFlow({...flow,type:'site'})}><b>2. Site flow</b><small>OB / COAL</small><span>{od?'HR Manager (site) initiates → HOD (concerned) → Regional HR':'HR Manager initiates → HOD (concerned) → PM Sir → Regional HR → Directors'}</span></button></div>
- :<ol className="trial-route-strip" aria-label="Leave approval route"><li>Employee raises leave</li><li>HOD (concerned)</li><li>Directors – OTP</li><li className="done">Regional HR – final</li></ol>}
- <p>HOD (concerned) = the HOD of the employee's own department. Any one assigned approver at a stage is sufficient. Changes apply to new submissions; pending requests keep their route.{od?` Telegram sends Approve / Reject buttons only to the current approver.${!office?' At sites only the HR Manager raises OD requests on the employee\'s behalf; employees can still see the status.':''}`:' Every employee raises their own leave. Regional HR requests the Directors\' OTP and enters it, then gives final approval.'}</p>
+ {accountOnly?null:data?<>{leaveOnly?<SitePicker label={od?'OD sites':'Leave sites'} items={items} selected={site} onPick={select} filters={[{key:'on',label:'Enabled'},{key:'miss',label:'Names missing'},{key:'off',label:'Complete, not enabled'}]}>
+ <section className="data-card">
+ <div className="am-bar">{heading}<div>{od&&<div className="am-seg" role="group" aria-label="OD flow type"><button type="button" aria-pressed={office} onClick={()=>setFlow({...flow,type:'office'})}>Office flow (Corporate / HO)</button><button type="button" aria-pressed={!office} onClick={()=>setFlow({...flow,type:'site'})}>Site flow (OB / COAL)</button></div>}<button type="button" disabled={busy} onClick={()=>void action(load)}>Refresh</button></div></div>
+ {od?<ol className="am-route" aria-label="OD approval route"><li>{office?'Employee initiates':'HR Manager (site) initiates'}</li><li>HOD (concerned)</li><li>Regional HR</li></ol>
+ :<ol className="am-route" aria-label="Leave approval route"><li>Employee raises leave</li><li>HOD (concerned)</li><li>Directors – OTP</li><li>Regional HR – final</li></ol>}
+ <p className="help-text">HOD (concerned) = the HOD of the employee's own department. Any one assigned approver at a stage is sufficient. Changes apply to new submissions; pending requests keep their route.{od?` Telegram sends Approve / Reject buttons only to the current approver.${!office?' At sites only the HR Manager raises OD requests on the employee\'s behalf; employees can still see the status.':''}`:' Every employee raises their own leave. Regional HR requests the Directors\' OTP and enters it, then gives final approval.'}</p>
  <form onSubmit={e=>{e.preventDefault();void action(async()=>{await api(grant,od?'telegram/od-hierarchies':'telegram/hierarchies','POST',{siteId:site,version:data.sites.find(s=>s.id===site)?.version||0,...flow,hods});await load();setMessage(od?'OD approval flow saved.':'Leave approval flow saved.');});}}>
-  <div className="record-form"><label>Site / office<select required value={site} onChange={e=>select(e.target.value)}><option value="">Select site</option>{data.sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+  <div className="am-grid">
    {od&&!office&&<label>{'HR Manager — initiates OD requests (one Pulse username)'}<input required value={flow.hrManager||''} onChange={e=>setFlow({...flow,hrManager:e.target.value})}/></label>}
    <label>Regional HR — comma-separated Pulse usernames{' (final – any one)'}<input required value={flow.regionalHr} onChange={e=>setFlow({...flow,regionalHr:e.target.value})}/></label>
    {!od&&<label>Directors — comma-separated Pulse usernames{' (approve by OTP – any one)'}<input required value={flow.directors.join(',')} onChange={e=>setFlow({...flow,directors:e.target.value.split(',')})}/></label>}
-   <label>{od?'Enable this OD route':'Enable this leave route'}<select value={String(flow.enabled)} onChange={e=>setFlow({...flow,enabled:e.target.value==='true'})}><option value="false">No — route not active yet</option><option value="true">Yes</option></select></label></div>
-  <h3>HOD (concerned) by department</h3><div className="table-scroll"><table><thead><tr><th>Department</th><th>HOD — Pulse username</th><th></th></tr></thead><tbody>
-   {departments.map(dept=><tr key={dept}><td>{dept}</td><td><input aria-label={`HOD for ${dept}`} value={hods[dept]||''} onChange={e=>setHod(dept,e.target.value)} placeholder="username"/></td><td>{hods[dept]!==undefined&&<button type="button" onClick={()=>{const next={...hods};delete next[dept];setFlow({...flow,hods:next});}}>Clear</button>}</td></tr>)}
-   <tr><td><input aria-label="New department" placeholder="Type a department not listed above…" value={newDept} onChange={e=>setNewDept(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(newDept.trim()){setHod(newDept.trim(),'');setNewDept('');}}}}/></td><td colSpan={2}><button type="button" onClick={()=>{const d=newDept.trim();if(!d){setError('Type the department name first, then click Add department.');return;}setHod(d,'');setNewDept('');setError('');}}>Add department</button></td></tr>
-  </tbody></table></div><p className="help-text">Leave a department blank if it has no HOD here; a request from that department will ask you to add one. Use department name <b>*</b> for a default HOD.{od&&' Tip: if OD approvers are the same as leave, enter the same usernames here.'}</p>
-  <p>Approvers must retain Approval Management permission and access to the employee's site in Pulse.</p><button className="primary" disabled={busy||!site}>{od?'Save OD flow':'Save leave flow'}</button></form>
- {(error||message)&&<p role={error?'alert':'status'}>{error||message}</p>}</section></>:<><section className="data-card"><h2>Telegram Hierarchy</h2><p>Employee → Concerned HOD → Director (any one assigned) → Regional HR (final approval). Any one assigned approver at each stage is sufficient. Changes apply to new submissions; pending requests retain their approval route.</p><form onSubmit={e=>{e.preventDefault();void action(async()=>{await api(grant,'telegram/hierarchies','POST',{siteId:site,version:data.sites.find(s=>s.id===site)?.version||0,siteHr:flow.siteHr,regionalHr:flow.regionalHr,directors:flow.directors,enabled:flow.enabled});await load();setMessage('Telegram hierarchy saved.');});}}><div className="record-form"><label>Site<select required value={site} onChange={e=>select(e.target.value)}><option value="">Select site</option>{data.sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label>{legacyRole} — comma-separated Pulse usernames<input required value={flow.siteHr} onChange={e=>setFlow({...flow,siteHr:e.target.value})}/></label><label>Regional HR — comma-separated Pulse usernames<input required value={flow.regionalHr} onChange={e=>setFlow({...flow,regionalHr:e.target.value})}/></label><label>Directors — comma-separated Pulse usernames<input required value={flow.directors.join(',')} onChange={e=>setFlow({...flow,directors:e.target.value.split(',')})}/></label><label>Enable this leave route<select value={String(flow.enabled)} onChange={e=>setFlow({...flow,enabled:e.target.value==='true'})}><option value="false">No — use existing leave hierarchy</option><option value="true">Yes</option></select></label></div><p>Approvers must retain Approval Management permission and access to the employee’s site in Pulse.</p><button className="primary" disabled={busy||!site}>Save hierarchy</button></form>{site&&<><h3>Recipient connections</h3>{[...new Set([flow.siteHr,flow.regionalHr,...flow.directors].flatMap(value=>value.split(',')).map(value=>value.trim()).filter(Boolean))].map((actor,i)=><p key={i}>{actor.toUpperCase()} — {connected(actor)?'Connected':'Not connected — ask this user to open Telegram Hierarchy and connect their account'}</p>)}</>}</section></>}
+  </div>
+  <details className="am-more" open><summary>HOD (concerned) by department</summary>
+   <div className="am-grid three">{departments.map(dept=><label key={dept}>{dept}<input aria-label={`HOD for ${dept}`} value={hods[dept]||''} onChange={e=>setHod(dept,e.target.value)} placeholder="username"/></label>)}</div>
+   <div className="am-add"><input aria-label="New department" placeholder="Type a department not listed above…" value={newDept} onChange={e=>setNewDept(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(newDept.trim()){setHod(newDept.trim(),'');setNewDept('');}}}}/><button type="button" onClick={()=>{const d=newDept.trim();if(!d){setError('Type the department name first, then click Add department.');return;}setHod(d,'');setNewDept('');setError('');}}>Add department</button></div>
+   <p className="help-text">Leave a department blank if it has no HOD here; a request from that department will ask you to add one. Use department name <b>*</b> for a default HOD.{od&&' Tip: if OD approvers are the same as leave, enter the same usernames here.'}</p>
+  </details>
+  <p className="help-text">Approvers must retain Approval Management permission and access to the employee's site in Pulse.</p>
+  <div className="am-foot"><label><input type="checkbox" checked={flow.enabled} onChange={e=>setFlow({...flow,enabled:e.target.checked})}/>{od?'Enable this OD route':'Enable this leave route'}</label><button className="primary" disabled={busy||!site}>{od?'Save OD flow':'Save leave flow'}</button></div>
+ </form>
+ {(error||message)&&<p role={error?'alert':'status'}>{error||message}</p>}
+ </section>
+ </SitePicker>:<><section className="data-card"><h2>Telegram Hierarchy</h2><p>Employee → Concerned HOD → Director (any one assigned) → Regional HR (final approval). Any one assigned approver at each stage is sufficient. Changes apply to new submissions; pending requests retain their approval route.</p><form onSubmit={e=>{e.preventDefault();void action(async()=>{await api(grant,'telegram/hierarchies','POST',{siteId:site,version:data.sites.find(s=>s.id===site)?.version||0,siteHr:flow.siteHr,regionalHr:flow.regionalHr,directors:flow.directors,enabled:flow.enabled});await load();setMessage('Telegram hierarchy saved.');});}}><div className="record-form"><label>Site<select required value={site} onChange={e=>select(e.target.value)}><option value="">Select site</option>{data.sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label>{legacyRole} — comma-separated Pulse usernames<input required value={flow.siteHr} onChange={e=>setFlow({...flow,siteHr:e.target.value})}/></label><label>Regional HR — comma-separated Pulse usernames<input required value={flow.regionalHr} onChange={e=>setFlow({...flow,regionalHr:e.target.value})}/></label><label>Directors — comma-separated Pulse usernames<input required value={flow.directors.join(',')} onChange={e=>setFlow({...flow,directors:e.target.value.split(',')})}/></label><label>Enable this leave route<select value={String(flow.enabled)} onChange={e=>setFlow({...flow,enabled:e.target.value==='true'})}><option value="false">No — use existing leave hierarchy</option><option value="true">Yes</option></select></label></div><p>Approvers must retain Approval Management permission and access to the employee’s site in Pulse.</p><button className="primary" disabled={busy||!site}>Save hierarchy</button></form>{site&&<><h3>Recipient connections</h3>{[...new Set([flow.siteHr,flow.regionalHr,...flow.directors].flatMap(value=>value.split(',')).map(value=>value.trim()).filter(Boolean))].map((actor,i)=><p key={i}>{actor.toUpperCase()} — {connected(actor)?'Connected':'Not connected — ask this user to open Telegram Hierarchy and connect their account'}</p>)}</>}</section></>}
+ <Fold closed={leaveOnly}>
  <section className="data-card"><h2>Employee account mapping</h2><p>Link the existing employee to their exact Pulse username so leave and charge-handover notifications reach the right person.</p><form onSubmit={e=>{e.preventDefault();void action(async()=>{await api(grant,'telegram/employee-link','POST',{employeeId:employee,actor:employeeActor});await load();setMessage('Employee account linked.');});}}><div className="record-form"><label>Employee<select required value={employee} onChange={e=>{setEmployee(e.target.value);setEmployeeActor(data.employees.find(x=>x.id===e.target.value)?.actor||'');}}><option value="">Select employee</option>{data.employees.map(x=><option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</select></label><label>Pulse username<input required value={employeeActor} onChange={e=>setEmployeeActor(e.target.value)}/></label></div><button disabled={busy||!employee}>Save employee mapping</button></form></section>
  {/* Security audit, 8 Dec 2026, finding 1: a connect link never replaces a Telegram that is already connected. A person with a new Telegram disconnects first; this is for those who cannot do it themselves. */}
  <section className="data-card"><h2>Disconnect a login's Telegram</h2><p>A connect link cannot replace a Telegram that is already connected. When a person moves to a new Telegram account, disconnect the old one here (or they use Disconnect my account), then send a new link. Every disconnect is written to the Audit Logs.</p><form onSubmit={e=>{e.preventDefault();void action(async()=>{await api(grant,'telegram/disconnect-login','POST',{actor:unlink});const done=unlink;setUnlink('');await load();setMessage(`Telegram of ${done} disconnected.`);});}}><div className="record-form"><label>Connected login<select required value={unlink} onChange={e=>setUnlink(e.target.value)}><option value="">Select login</option>{data.accounts.map(a=><option key={a.actor} value={a.actor}>{a.actor}</option>)}</select></label></div><button disabled={busy||!unlink}>Disconnect this login</button></form></section>
- <section className="data-card"><h2>Recent notification deliveries</h2><Deliveries deliveries={data.deliveries}/>{!data.deliveries.length&&<p>No notifications queued yet.</p>}</section></>:adminMessage&&<p className="help-text">Hierarchy editing is available to users with unrestricted Master Configuration access. You can still connect your own Telegram account above.</p>}</>;
+ <section className="data-card"><h2>Recent notification deliveries</h2><Deliveries deliveries={data.deliveries}/>{!data.deliveries.length&&<p>No notifications queued yet.</p>}</section>
+ </Fold></>:adminMessage&&<p className="help-text">Hierarchy editing is available to users with unrestricted Master Configuration access. You can still connect your own Telegram account above.</p>}</>;
 }
