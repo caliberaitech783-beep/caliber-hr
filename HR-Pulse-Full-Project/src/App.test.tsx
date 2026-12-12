@@ -268,6 +268,7 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   vi.stubGlobal('fetch',fetchMock);
   render(<App/>);
   expect(await screen.findByRole('button',{name:'Approval Master'})).toBeTruthy();
+  expect(screen.queryByText('View employee records and pending approvals.')).toBeNull();
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   fireEvent.click(screen.getByRole('button',{name:'Leave'}));
   await screen.findByRole('heading',{name:'Leave Approval Flow'});
