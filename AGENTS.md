@@ -1,3 +1,14 @@
+# Side menu rebuilt (12 December 2026)
+
+Owner, 12 December 2026, on the side menu: "i also want to rebuild this", then, after the clickable preview, "Yes, build it" and "Yes, make it live".
+
+- The side menu is `src/Sidebar.tsx`; `src/Workspace.tsx` keeps what a login may see and gives it the order (`navItems`) and the group name of each menu (`navGroups`): People, Time and pay, Approvals, Setup, Reports, then Others. Dashboard has no group name. A new menu needs a line in both.
+- Other Masters stays right before Administration & Settings (owner, 2 December 2026).
+- **Hide sidebar** and **Auto-hide** are two small buttons beside the logo. Hidden, the menu is a strip of icons with **Show sidebar**; its search icon opens the menu with the cursor in Smart search. With Auto-hide on the menu goes away fully, comes back from the left edge of the screen, and now leaves again when the pointer leaves it (not while the cursor is in Smart search).
+- Every sub menu is the same indented list. Corporate / HO and OB / COAL sit side by side on top of the Employee Management list, the one in use marked. Attendance Management keeps its groups as a second level.
+- Unchanged: the menus and sub menus, their names, who sees them, Ctrl+K, the top bar's search, the phone drawer, and the width (260px open, 74px as icons), so the top bar's measuring is untouched. The name and Sign out stay in the top bar only.
+- The styles are the last block of `src/styles.css`; the panel's colours stay in `public/caliber-theme.css`. `src/Sidebar.test.tsx` checks it.
+
 # Shift Master rebuilt; Trial Hierarchy only under Approval Master (12 December 2026)
 
 Owner, 12 December 2026, on Master Configuration: "remove trial hierarchy from master configuration ... and now i want to rebuild this tab", then, after the clickable preview, "build it as shown in the preview".
