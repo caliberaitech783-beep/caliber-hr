@@ -158,11 +158,11 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(sidebar).getByRole('button',{name:'Attendance Management'}));
  expect(screen.getByRole('heading',{name:'Attendance Management'})).toBeTruthy();
  const attendanceMenu=within(sidebar).getByLabelText('Attendance Management submenus');
- for(const group of ['Attendance fetch','Attendance regularization','Shift management'])expect(within(attendanceMenu).getByRole('button',{name:group})).toBeTruthy();
+ for(const group of ['Attendance fetch','Shift management'])expect(within(attendanceMenu).getByRole('button',{name:group})).toBeTruthy();
+ expect(within(attendanceMenu).queryByRole('button',{name:'Attendance regularization'})).toBeNull();
  expect(within(attendanceMenu).queryByRole('button',{name:'Biometric integration'})).toBeNull();
  for(const item of ['Trip card and logbook','Biometric Attendance'])expect(within(attendanceMenu).getByRole('button',{name:item})).toBeTruthy();
- fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Attendance regularization'}));
- expect(within(attendanceMenu).getByRole('button',{name:'Late come / early going'})).toBeTruthy();
+ expect(within(attendanceMenu).queryByRole('button',{name:'Late come / early going'})).toBeNull();
  fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
  expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toBeTruthy();
  for(const item of ['Monthly attendance register','Weekly and daily attendance register','Site-wise attendance'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
