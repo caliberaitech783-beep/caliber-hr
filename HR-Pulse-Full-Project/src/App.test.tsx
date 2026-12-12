@@ -266,9 +266,10 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
   const fetchMock=vi.fn(async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:url.endsWith('telegram/account')?{configured:false,connected:false}:url.endsWith('telegram/hierarchies')?{sites:[],accounts:[],employees:[],deliveries:[]}:url.endsWith('hierarchies')?{rows:[],canWrite:true}:{})));
   vi.stubGlobal('fetch',fetchMock);
-  render(<App/>);
+  const {container}=render(<App/>);
   expect(await screen.findByRole('button',{name:'Approval Master'})).toBeTruthy();
   expect(screen.queryByText('View employee records and pending approvals.')).toBeNull();
+  expect(container.querySelector('.page-title')).toBeNull();
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   fireEvent.click(screen.getByRole('button',{name:'Leave'}));
   await screen.findByRole('heading',{name:'Leave Approval Flow'});

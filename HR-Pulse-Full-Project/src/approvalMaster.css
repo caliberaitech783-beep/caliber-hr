@@ -1,3 +1,4 @@
+.approval-page{max-width:none;padding:12px 14px 0;min-height:calc(100vh - 66px)}
 .am-tabs{gap:2px;background:#fff;border:1px solid #e4ddea;border-radius:12px;padding:4px;margin-bottom:14px}
 .module-tabs.am-tabs button{border-color:transparent;font-size:24px;font-weight:700}
 .module-tabs.am-tabs button.selected{border-color:#522e90}
@@ -9,8 +10,10 @@
 .am-split{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;align-items:start}
 .am-main{display:grid;gap:12px;min-width:0}
 .data-card.am-side{padding:10px;position:sticky;top:10px}
+.approval-page .data-card.am-side{display:flex;flex-direction:column;height:calc(100vh - 250px);max-height:680px;min-height:360px}
 .am-side>input,.am-search{width:100%;border:1px solid #dcd1e3;border-radius:8px;padding:8px 10px;background:#fff;min-height:36px}
 .am-list{max-height:560px;overflow:auto;margin-top:6px}
+.approval-page .am-list{flex:1;min-height:0;max-height:none}
 .data-card p.am-group{font-size:11px;font-weight:700;letter-spacing:.5px;margin:0;padding:10px 8px 4px}
 .data-card .am-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:0;text-align:left;color:#30223e;padding:6px 8px;min-height:34px}
 .data-card .am-list button>span:first-child{flex:1}
@@ -56,7 +59,7 @@
 .am-more{margin-top:14px;border-top:1px solid #eee8f2;padding-top:10px}
 .am-more>summary{cursor:pointer;font-weight:700;color:#522e90;margin-bottom:6px}
 .am-counts+.data-card{margin-top:0}
-@media(max-width:860px){.am-split{grid-template-columns:1fr}.data-card.am-side{position:static}.am-list{max-height:220px}.am-grid,.am-grid.three{grid-template-columns:1fr}}
+@media(max-width:860px){.approval-page{padding:10px 12px 24px}.am-split{grid-template-columns:1fr}.data-card.am-side,.approval-page .data-card.am-side{position:static;height:auto;max-height:none;min-height:0}.am-list,.approval-page .am-list{max-height:220px}.am-grid,.am-grid.three{grid-template-columns:1fr}}
 .data-card.am-tools>summary{cursor:pointer;font-weight:700;color:#522e90}
 .am-tools[open]>summary{margin-bottom:12px}
 .am-tools>.data-card+.data-card{margin-top:12px}
