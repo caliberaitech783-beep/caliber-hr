@@ -387,8 +387,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         filter+=' AND '+requestSiteFilterSql('r',siteParameter);
       }
       if(kind==='holidays'&&(params.get('holidaySite')||params.get('holidayGroup'))){values.push(holidayAliases(params.get('holidaySite'),params.get('holidayGroup')).map(x=>x.toLowerCase()));filter+=" AND (lower(r.data->>'siteId')=ANY($"+values.length+") OR EXISTS(SELECT 1 FROM hr_records hs WHERE hs.kind='sites' AND hs.id::text=r.data->>'siteId' AND lower(hs.code)=ANY($"+values.length+")))";}
-      if(params.get('fromDate')){values.push(params.get('fromDate'));filter+=" AND COALESCE(r.data->>'toDate',r.data->>'date') >= $"+values.length;}
-      if(params.get('toDate')){values.push(params.get('toDate'));filter+=" AND COALESCE(r.data->>'fromDate',r.data->>'date') <= $"+values.length;}
+      if(params.get('fromDate')){values.push(params.get('fromDate'));filter+=" AND COALESCE(r.data->>'toDate',r.data->>'date',r.data->>'outDutyDate',r.data->>'passDate') >= $"+values.length;}
+      if(params.get('toDate')){values.push(params.get('toDate'));filter+=" AND COALESCE(r.data->>'fromDate',r.data->>'date',r.data->>'outDutyDate',r.data->>'passDate') <= $"+values.length;}
       const count=await pool.query(`SELECT count(*) FROM hr_records r WHERE ${filter}`,values);
       const result=await pool.query(`SELECT r.* FROM hr_records r WHERE ${filter} ORDER BY r.updated_at DESC,r.id LIMIT 50 OFFSET $${values.length+1}`,[...values,(page-1)*50]);
       if(self&&kind==='employees')for(const row of result.rows)row.data=Object.fromEntries(Object.entries(row.data||{}).filter(([key])=>employeeFormKeys.has(key)));
@@ -397,7 +397,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if(kind==='leaveAllocations')for(const row of result.rows)if(row.data.__importDraft!=='true')row.data={...row.data,...await balance(pool,row.data.employeeId,row.data.leaveTypeId,row.data.periodId)};
       const siteOptions=kind==='holidays'?(await pool.query("SELECT DISTINCT r.data->>'siteId' AS value FROM hr_records r WHERE r.kind='holidays' AND COALESCE(r.data->>'siteId','')<>'' AND "+scopeSql('r','$1','$2')+" ORDER BY value",[await siteIds(pool,profile),profile.actor])).rows.map(r=>r.value):undefined;
       /* The counts are an extra: a failure there never hides the list. */
-      const counts=kind==='leaveRequests'?await leaveCounts(pool,filter,values).catch(error=>{console.error('Leave counts failed',error.message);return undefined;}):undefined;
+      const counts=['leaveRequests','outDutyRequests','gatePasses'].includes(kind)?await leaveCounts(pool,filter,values).catch(error=>{console.error('Leave counts failed',error.message);return undefined;}):undefined;
       return {rows:result.rows,total:Number(count.rows[0].count),page,pageSize:50,siteOptions,counts};
     },
     /* Read-only: the employee details a leave / OD form fills in, and the approval route it would take. Nothing is saved. */

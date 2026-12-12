@@ -1,3 +1,20 @@
+# OD, Gate Pass, approvals, C-Off and VTC screens in the same style as Leave
+
+Owner, 12 December 2026, after a preview: "Yes, build it".
+
+- OD Request and Gate Pass use the Leave list (`src/LeaveRequestList.tsx`, `kind`): counts, one line per request, Submit selected; OD also Delete selected (drafts) and Delete site OD records under **More**. Gate passes are not deletable. Both always have Site, From, To and This month.
+- Leave, OD and gate pass approvals: `src/ApprovalList.tsx`. **Approve selected / Reject selected** (leave and OD only) send one decision per ticked line; lines at an OTP step or the leave flow's last step (charge handed over) and all gate passes are opened one at a time. The HRMS approval inbox, employee and transfer approvals are unchanged.
+- C-Off: Apply C-Off is a popup, the calendar folds away, the approval list has one column per employee and counts. Request popups (Leave, OD, gate pass) are unchanged.
+
+# Approval Master: site list with status, compact screens
+
+Owner, 12 December 2026, after a preview of the page: "Yes, build it", "Yes, make it live".
+
+- Trial Hierarchy, Leave, OD and Gate Pass: every site with its saved status on the left, counts on top that filter the list, the chosen site on the right (`src/SitePicker.tsx`). Master Configuration › Trial Hierarchy is the same screen.
+- Employee Transfer is one table with a Save per location; CMLLHRBOT, Rectification OTP and Trial Form are compact tables with search.
+- Leave and OD: account mapping, Telegram disconnect and deliveries are folded under one section at the bottom. The Telegram Hierarchy page keeps its old layout.
+- Screen only: no API, approval-route or saving change.
+
 # Leave Request page: counts, one line per request, bulk submit and delete
 
 Owner, 12 December 2026, after a preview of the page: "Yes, build it".

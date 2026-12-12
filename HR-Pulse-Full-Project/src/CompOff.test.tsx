@@ -23,6 +23,7 @@ it('an employee sees the C-offs earned, the lapsed one, and applies on a working
   expect(table).toHaveTextContent('4 days left');
   // No employee search for a self-service login.
   expect(screen.queryByLabelText('Employee ID or name')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Apply C-Off'}));
   const form=screen.getByRole('form',{name:'Apply C-Off'});
   expect(within(form).getByLabelText('Employee name')).toHaveValue('RAMESH KUMAR');
   fireEvent.change(within(form).getByLabelText('Work done'),{target:{value:'Night dump shifting'}});
