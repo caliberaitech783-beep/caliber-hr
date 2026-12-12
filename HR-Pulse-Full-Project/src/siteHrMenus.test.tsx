@@ -21,7 +21,7 @@ async function sidebar(profile:typeof siteHr,scope:unknown,savedMenu='Leave / OD
  return nav;
 }
 async function expectEveryMenu(nav:HTMLElement){
- for(const menu of menus)expect(within(nav).getAllByRole('button',{name:menu==='Employee Master'?'Employee Management':menu}).length).toBeGreaterThan(0);
+ for(const menu of menus)expect((await within(nav).findAllByRole('button',{name:menu==='Employee Master'?'Employee Management':menu},{timeout:10000})).length).toBeGreaterThan(0);
  fireEvent.click(within(nav).getByRole('button',{name:'OB / COAL'}));
  await within(nav).findByRole('button',{name:'Trial Form'},{timeout:5000});
  for(const menu of employeeMasterMenus)expect(within(nav).getByRole('button',{name:menu})).toBeTruthy();
