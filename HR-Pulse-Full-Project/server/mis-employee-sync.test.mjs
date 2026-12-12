@@ -133,7 +133,9 @@ test('a trial candidate is sent only to a Pulse-II that asks, and never beside a
  const trial=(employeeId,stage)=>({employeeId,name:'Trial Man',siteCode:'WCL-SASTI',site:'Sasti OC',post:'Driver',stage,contact:''});
  const pool={query:async sql=>({rows:sql.includes("kind='trialForms'")?[trial('CMLL22501','RESULT'),trial('CMLL22502','CLEARED'),trial('CMLL100','RESULT')]
   :sql.includes('hr_employee_master_register')?[{employeeId:'CMPL100',name:'Old Hand'}]:[]})};
- const sync=createMisEmployeeSync(pool,{syncKey:KEY});
+ const off=createMisEmployeeSync(pool,{syncKey:KEY});
+ assert.deepEqual((await off.misEmployeeSync(KEY,'employees',{trials:'1'})).employees.map(row=>row.employeeId),['CMPL100'],'switched off: no trial line even when asked');
+ const sync=createMisEmployeeSync(pool,{syncKey:KEY,trialFeed:true});
  assert.equal((await sync.misEmployeeSync(KEY,'employees')).employees.length,1);
  const {employees}=await sync.misEmployeeSync(KEY,'employees',{trials:'1'});
  assert.deepEqual(employees.map(row=>[row.employeeId,row.status,row.site,row.designation,row.source]),[

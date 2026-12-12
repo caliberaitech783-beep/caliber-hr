@@ -8,6 +8,8 @@ Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process
 
 # A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
 
+**Switched off the same day** (`TRIAL_FEED=false` in `mis-employee-sync.mjs`): no trial line is sent to Pulse-II. The owner then said the Driver Trainer's PASS must not give a permanent ID: MIS should show the TF form number, and the permanent ID comes after the Directors approve and Site HR fills the joining form, with the TF trips moved to it. That design is not built. Do not switch the feed on as it is.
+
 Owner, 12 December 2026: after the Driver Trainer passes, "the temporary id should fetch in MIS for (VLB, ELB, LMV, DLB)"; to the options put to him, "build option B". This replaces "never send to Pulse-II" of 11 December for Pulse-II's employee copy only. HR Pulse's payroll, attendance, loans, mess and other lookups still never see them.
 
 - The ID is the one reserved at PASS (`trial-employee-id.mjs`), so cards stay with the person when they join. No separate temporary series.
