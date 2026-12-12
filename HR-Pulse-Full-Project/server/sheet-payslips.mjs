@@ -5,11 +5,13 @@
 // the sheet's own; nothing is worked out again here and nothing is stored, so a sheet saved again gives the new figures.
 // A sheet the Directors have not approved marks its payslips Provisional. These slips have no verification code, QR or
 // signature (those belong to the payslips HR Pulse finalizes), and nothing in Pulse-II or HR Pulse is changed.
+// The day-wise attendance strip is the locked Final Report (owner, 12 December 2026: "Yes, add it"), as on the finalized
+// payslips; a person with no locked day of the month has none. It never changes the sheet's paid days or pay.
 import {siteIds} from './scope.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
 import {employeeNumber} from './lpc-rule.mjs';
 import {employeeSourceFields,reportBankDetails} from './employee-master-register.mjs';
-import {statutoryDetails} from './payroll.mjs';
+import {statutoryDetails,attendanceDays} from './payroll.mjs';
 import {payslipPdf} from './payslip-pdf.mjs';
 import {zipFiles} from './zip.mjs';
 
@@ -63,7 +65,7 @@ export function sheetSlip(line,{month,scheme,site,run},details={}){
     gross:round2(num(line.gross)+num(line.exGratia)),withheld:round2(line.deductions),net:round2(line.toPay??line.net),
     rates:num(line.rate)?{basic:num(line.rate)}:num(line.fixedSalary)?{basic:num(line.fixedSalary)}:{},
     employee:{name:text(line.name),code,site,designation:text(line.designation)||details.designation||'',department:details.department||''},
-    statutory:details.statutory,attendance:null,
+    statutory:details.statutory,attendance:details.attendance||null,
     ref:'PSL/'+month+'/'+code,
     sheet:{calcNo:text(run?.calcNo),scheme,stage:text(run?.stage),approved}};
 }
@@ -83,8 +85,9 @@ export function createSheetPayslips(pool,{request=fetch,key=()=>process.env.MIS_
     return result||{};
   }
   /** The details of the numbers, read after Pulse-II answered. */
-  async function detailsOf(numbers){
-    const joined=new Map(),register=new Map();
+  async function detailsOf(numbers,month){
+    const joined=new Map(),register=new Map(),locked=new Map();
+    const [year,m]=month.split('-').map(Number),last=month+'-'+new Date(Date.UTC(year,m,0)).getUTCDate();
     if(numbers.length)await read(async db=>{
       for(const r of (await db.query(`SELECT hr_employee_number(code) AS number,data->'officeData' AS office FROM hr_records
         WHERE kind='employees' AND status IN ('ACTIVE','APPROVED','INACTIVE') AND hr_employee_number(code)=ANY($1::text[])`,[numbers])).rows)
@@ -92,9 +95,13 @@ export function createSheetPayslips(pool,{request=fetch,key=()=>process.env.MIS_
       for(const r of (await db.query(`SELECT hr_employee_number(data->>'employeeId') AS number,data FROM hr_employee_master_register
         WHERE hr_employee_number(data->>'employeeId')=ANY($1::text[])`,[numbers])).rows)
         register.set(r.number,[...(register.get(r.number)||[]),r.data]);
+      for(const r of (await db.query(`SELECT hr_employee_number(employee_code) AS number,to_char(day,'YYYY-MM-DD') AS day,status FROM hr_dat_final
+        WHERE day BETWEEN $2::date AND $3::date AND hr_employee_number(employee_code)=ANY($1::text[]) ORDER BY day,site_id`,[numbers,month+'-01',last])).rows)
+        locked.set(r.number,[...(locked.get(r.number)||[]),r]);
     });
     // Two joining records on one number are not guessed between.
-    return new Map(numbers.map(n=>[n,personDetails(joined.get(n)?.length===1?joined.get(n)[0]:null,register.get(n)||[])]));
+    return new Map(numbers.map(n=>[n,{...personDetails(joined.get(n)?.length===1?joined.get(n)[0]:null,register.get(n)||[]),
+      attendance:locked.has(n)?attendanceDays(month,locked.get(n)):null}]));
   }
 
   /**
@@ -122,7 +129,7 @@ export function createSheetPayslips(pool,{request=fetch,key=()=>process.env.MIS_
       lines=lines.filter(x=>employeeNumber(x.line.number||x.line.employeeId)===wanted);
       if(!wanted||!lines.length)throw fail('This employee is not on the saved salary sheet of the site and month.',404);
     }
-    const details=await detailsOf([...new Set(lines.map(x=>employeeNumber(x.line.number||x.line.employeeId)).filter(Boolean))]);
+    const details=await detailsOf([...new Set(lines.map(x=>employeeNumber(x.line.number||x.line.employeeId)).filter(Boolean))],month);
     const made=lines.map(x=>{const number=employeeNumber(x.line.number||x.line.employeeId),d=details.get(number)||{};
       return {number,pan:d.pan||'',slip:sheetSlip(x.line,{month,scheme:x.scheme,site:site.name,run:x.run},d)};})
       .sort((a,b)=>a.slip.employee.name.localeCompare(b.slip.employee.name)||a.slip.employee.code.localeCompare(b.slip.employee.code));

@@ -11,7 +11,7 @@ import MisAttendance from './MisAttendance';
 import AttendanceRegister from './AttendanceRegister';
 import type {BridgePc} from './BridgePcs';
 import {AttendanceRosterPage} from './AttendanceRoster';
-import AttendancePolicySettings,{usePolicy} from './AttendancePolicy';
+import {usePolicy} from './AttendancePolicy';
 import HRCalendar from './HRCalendar';
 import ManualBiometric from './ManualBiometric';
 import DatMachineMaster from './DatMachineMaster';
@@ -23,13 +23,12 @@ import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {OT_PAID} from './otSwitch';
 import './attendance.css';
 
-/* Attendance Management main menu: three groups of sub menus plus the policy
-   settings. Each item opens the existing screen where one exists. */
+/* Attendance Management main menu. HR policy configuration lives under
+   Other Masters › HR Policy Master. */
 const ALL_ATTENDANCE_MENU=[
  {group:'Attendance fetch',items:['Trip card and logbook','Biometric Attendance']},
  {group:'Attendance regularization',items:['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday']},
  {group:'Shift management',items:['Shift roster']},
- {group:'Settings',items:['HR policy · attendance']},
 ] as const;
 /* OT is not calculated for now (owner, 2 Dec 2026, src/otSwitch.ts): no Overtime tab. */
 const shown=(view:string)=>OT_PAID||view!=='Overtime';
@@ -121,7 +120,6 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
    </div>}
    {shiftView==='settings'&&shiftModule?<ShiftMaster grant={grant} module={shiftModule}/>:<MisAttendance grant={grant} shiftManagement policy={policy}/>}
   </>}
-  {current==='HR policy · attendance'&&<AttendancePolicySettings grant={grant}/>}
  </section>;
 }
 
