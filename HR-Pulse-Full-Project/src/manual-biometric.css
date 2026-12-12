@@ -100,3 +100,7 @@
 .emp-card-rule{margin:0 0 10px}.emp-card .attendance-table{overflow-x:auto}.emp-card table{width:100%;border-collapse:collapse;font-size:13px}.emp-card th,.emp-card td{padding:6px 8px;border-bottom:1px solid #eee7f3;white-space:nowrap;text-align:center;vertical-align:middle}.emp-card th:first-child,.emp-card td:first-child{text-align:left}
 .emp-card thead th,.emp-card tfoot th{background:#f6f1fb;font-weight:700}.emp-card-months tr.selected td{background:#fbf8ff}.emp-card-months .link-button{font-size:13px;font-weight:700}.emp-card .register-sub{display:block;font-size:11px;color:#8a8099}
 .emp-card-days{margin-top:14px}.emp-card-days h3{margin:0 0 8px;font-size:15px}.emp-card-days td:nth-child(2){text-align:left}
+/* Fit to page (owner, 12 Dec 2026): Biometric Attendance uses the whole page, edge to edge and down to the bottom, with no
+   1600px cap. Header 66px + padding 30px + 24px = the module's 100vh - 120px, so an empty screen has no page scroll. */
+.content:has(.attendance-module>.manual-biometric){max-width:none;padding-bottom:24px}
+.attendance-module>.data-card.manual-biometric{flex:1}
