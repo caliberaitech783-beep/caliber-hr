@@ -15,6 +15,7 @@ import {keyMatches} from './attendance.mjs';
 import {isEmployeeEntry} from './employee-master-register.mjs';
 import {employeeNumber,samePerson} from './employee-number.mjs';
 import {workingHoursNumber} from './working-hours.mjs';
+import {SITE_NAMES} from './mis-site-move.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>value===null||value===undefined?'':String(value).trim();
@@ -43,6 +44,20 @@ export const JOINED_SQL=`SELECT ${JOINED_COLUMNS} ${JOINED_FROM} ORDER BY e.code
 // The same two reads for some people only. hr_employee_number is the database's reading of a number (employee-changes-schema.sql).
 export const REGISTER_FOR_SQL=`SELECT ${REGISTER_COLUMNS} FROM hr_employee_master_register WHERE ${isEmployeeEntry} AND hr_employee_number(data->>'employeeId')=ANY($1::text[]) ORDER BY site_code,lower(name),id`;
 export const JOINED_FOR_SQL=`SELECT ${JOINED_COLUMNS} ${JOINED_FROM} AND hr_employee_number(e.code)=ANY($1::text[]) ORDER BY e.code`;
+// A candidate the Driver Trainer passed and the Directors have not decided yet (owner, 12 Dec 2026): sent with the
+// Employee ID reserved at the trial (trial-employee-id.mjs) and status TRIAL, so Pulse-II can put them on a card with a
+// TRIAL mark and hold their salary. After the Directors approve (stage CLEARED) the status is blank; rejected, they are
+// no longer sent. Only a Pulse-II that asks (trials=1) gets these lines: an older one would take them for employees.
+const TRIAL_COLUMNS=`t.data->>'employeeCode' AS "employeeId",t.name,COALESCE(s.name,'') AS site,t.data->>'siteCode' AS "siteCode",
+ COALESCE(NULLIF(t.data->'fields'->>'If PASS – recommended for',''),NULLIF(t.data->'fields'->>'Post applied for',''),t.data->>'department','') AS post,
+ COALESCE(t.data->>'stage','') AS stage,COALESCE(t.data->'fields'->>'Mobile no.','') AS contact`;
+const TRIAL_FROM=`FROM hr_records t LEFT JOIN hr_records s ON s.kind='sites' AND s.code=t.data->>'siteCode'
+ WHERE t.kind='trialForms' AND t.status='ACTIVE' AND t.data->'fields'->>'Result'='PASS' AND COALESCE(t.data->>'employeeCode','')<>''
+ AND NOT EXISTS(SELECT 1 FROM hr_records j WHERE j.kind='trialJoinings' AND j.name=t.code)`;
+export const TRIAL_SQL=`SELECT ${TRIAL_COLUMNS} ${TRIAL_FROM} ORDER BY t.updated_at DESC`;
+export const TRIAL_FOR_SQL=`SELECT ${TRIAL_COLUMNS} ${TRIAL_FROM} AND hr_employee_number(t.data->>'employeeCode')=ANY($1::text[]) ORDER BY t.updated_at DESC`;
+const trialLine=row=>{const code=text(row.siteCode);
+ return line({...row,region:code.split('-')[0],site:SITE_NAMES[code]||text(row.site),department:row.post,designation:row.post,category:'',status:row.stage==='CLEARED'?'':'TRIAL'},'HR trial');};
 export const CHANGE_BATCH=5000;
 export const CHANGES_SQL=`SELECT seq::text AS seq,old_number,new_number FROM hr_employee_changes WHERE seq>$1::bigint ORDER BY seq LIMIT ${CHANGE_BATCH}`;
 // A change made in a transaction that is still open is not visible yet although later numbers already are. So the
@@ -72,7 +87,8 @@ const line=(row,source)=>({employeeId:text(row.employeeId),name:text(row.name),r
 
 // The register's lines, with the line of every number that the same person also holds as a joined employee replaced
 // by that employee. A joining form on somebody else's number stays beside the register line (two lines, one number).
-export function mergeEmployees(register,joined){
+// A trial line is added only for a number neither of the two holds: the register or the joining form always wins.
+export function mergeEmployees(register,joined,trials=[]){
  const live=new Map();
  for(const row of joined){const number=employeeNumber(row.employeeId);if(number&&!live.has(number))live.set(number,line(row,'HR joining'));}
  const used=new Set(),clashing=new Set(),employees=[];let replaced=0;
@@ -83,11 +99,13 @@ export function mergeEmployees(register,joined){
   employees.push(line(row,'HR register'));
  }
  for(const [number,row] of live)if(!used.has(number))employees.push(row);
+ const held=new Set(employees.map(row=>employeeNumber(row.employeeId)));
+ for(const row of trials){const number=employeeNumber(row.employeeId);if(number&&!held.has(number)){held.add(number);employees.push(trialLine(row));}}
  return {employees,counts:{register:register.length,joined:joined.length,replaced,clashes:clashing.size,lines:employees.length}};
 }
 
 // Who changed after `after`: the numbers, the highest change number read, and every line those people have now.
-export async function employeeChanges(pool,after){
+export async function employeeChanges(pool,after,{trials=false}={}){
  const from=/^\d{1,18}$/.test(text(after))?text(after):'0';
  let rows;
  try{rows=(await pool.query(CHANGES_SQL,[from])).rows;}
@@ -102,21 +120,23 @@ export async function employeeChanges(pool,after){
  }
  const numbers=[...changed];
  if(!numbers.length)return {ready:true,after:from,latest,more,numbers,employees:[]};
- const [register,joined]=await Promise.all([pool.query(REGISTER_FOR_SQL,[numbers]),pool.query(JOINED_FOR_SQL,[numbers])]);
- return {ready:true,after:from,latest,more,numbers,...mergeEmployees(register.rows,joined.rows)};
+ const [register,joined,trial]=await Promise.all([pool.query(REGISTER_FOR_SQL,[numbers]),pool.query(JOINED_FOR_SQL,[numbers]),
+  trials?pool.query(TRIAL_FOR_SQL,[numbers]):{rows:[]}]);
+ return {ready:true,after:from,latest,more,numbers,...mergeEmployees(register.rows,joined.rows,trial.rows)};
 }
 
 export function createMisEmployeeSync(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
  return {
-  async misEmployeeSync(key,what,{after}={}){
+  async misEmployeeSync(key,what,{after,trials}={}){
+   const withTrials=trials==='1';
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const at=new Date().toISOString();
    if(what==='employees'){
-    const [register,joined]=await Promise.all([pool.query(REGISTER_SQL),pool.query(JOINED_SQL)]);
-    return {generatedAt:at,...mergeEmployees(register.rows,joined.rows)};
+    const [register,joined,trial]=await Promise.all([pool.query(REGISTER_SQL),pool.query(JOINED_SQL),withTrials?pool.query(TRIAL_SQL):{rows:[]}]);
+    return {generatedAt:at,...mergeEmployees(register.rows,joined.rows,trial.rows)};
    }
-   if(what==='employee-changes')return {generatedAt:at,...await employeeChanges(pool,after)};
+   if(what==='employee-changes')return {generatedAt:at,...await employeeChanges(pool,after,{trials:withTrials})};
    if(what==='transfers'){
     const {rows}=await pool.query(TRANSFERS_SQL);
     return {generatedAt:at,transfers:rows.map(row=>({id:String(row.id),code:text(row.code),transferDate:text(row.transferDate).slice(0,10),employeeId:text(row.employeeId),name:text(row.name),

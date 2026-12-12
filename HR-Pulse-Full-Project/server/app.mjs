@@ -172,7 +172,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(misSync){
         if(!service?.misEmployeeSync)throw problem('Service unavailable',503);
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
-        return send(200,await service.misEmployeeSync(req.headers['x-mis-sync-key'],misSync[1],{after:url.searchParams.get('after')}));
+        return send(200,await service.misEmployeeSync(req.headers['x-mis-sync-key'],misSync[1],{after:url.searchParams.get('after'),trials:url.searchParams.get('trials')}));
       }
       const telegramRoute=path.startsWith('/api/telegram/')?path.slice('/api/telegram/'.length):null;
       const assetRoute=path.startsWith('/api/asset-management/')?path.slice('/api/asset-management/'.length):null;
