@@ -1,76 +1,67 @@
+/* Trip cards & driver logbooks (owner, 12 Dec 2026: rebuilt, without the long texts). */
+.attendance-head.attendance-head-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .trip-attendance { display: grid; gap: 14px; min-width: 0; }
-.trip-attendance h1, .trip-attendance h2, .trip-attendance p { margin: 0; }
+.trip-attendance h2, .trip-attendance p { margin: 0; }
 .trip-attendance .trip-attendance-card { padding: 0; min-width: 0; overflow: hidden; }
-.trip-attendance-header, .trip-attendance-filters, .trip-attendance-summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 18px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--pulse-border, #e4d7ed);
-}
-.trip-attendance-header { justify-content: space-between; }
-.trip-attendance-header h2 { font-size: 19px; }
-.trip-attendance-header p { margin-top: 5px; color: #665d71; font-size: 13px; }
 .trip-attendance button, .trip-attendance input, .trip-attendance select {
   border: 1px solid var(--pulse-border, #e4d7ed);
-  border-radius: 7px;
+  border-radius: 8px;
   background: white;
   color: inherit;
   min-height: 36px;
-  padding: 6px 9px;
+  padding: 6px 10px;
 }
-.trip-attendance-refresh { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-.trip-attendance-refresh:disabled { opacity: .65; }
-.trip-attendance-filters { align-items: end; }
-.trip-attendance-filters label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
-.trip-attendance-day-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.trip-attendance-day-buttons button:disabled { opacity: .65; }
-.trip-attendance-filters .trip-attendance-checkbox { display: flex; align-items: center; min-height: 36px; }
-.trip-attendance-checkbox input { min-height: auto; accent-color: var(--pulse-purple, #522e90); }
-.trip-attendance-summary { padding-block: 10px; font-size: 13px; color: #665d71; }
-.trip-attendance-summary strong { color: #373043; }
-.trip-attendance-sync { margin-inline-start: auto; }
-.trip-attendance .trip-attendance-feedback { padding: 12px 20px; background: #fff5e6; color: #834614; }
-.trip-attendance-table { overflow: auto; }
-.trip-attendance table { width: 100%; min-width: 910px; border-collapse: collapse; font-size: 13px; }
-.trip-attendance th, .trip-attendance td { padding: 11px 10px; border-bottom: 1px solid #eee7f3; text-align: left; vertical-align: top; }
-.trip-attendance th { background: #faf7fc; color: #625372; white-space: nowrap; }
+.trip-attendance button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; cursor: pointer; }
+.trip-attendance button:disabled { opacity: .55; cursor: default; }
+.trip-attendance-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px; }
+.trip-attendance-header h2 { font-size: 19px; }
+.trip-attendance-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.trip-attendance-sync { color: #8a7f96; font-size: 12px; }
+.trip-attendance .trip-attendance-primary { background: var(--pulse-purple, #522e90); border-color: var(--pulse-purple, #522e90); color: #fff; font-weight: 600; }
+.trip-attendance-spin { animation: trip-attendance-spin 1s linear infinite; }
+@keyframes trip-attendance-spin { to { transform: rotate(360deg); } }
+.trip-attendance-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; padding: 0 20px 14px; }
+.trip-attendance-filters label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: #665d71; min-width: 0; }
+.trip-attendance-filters input, .trip-attendance-filters select { width: 100%; min-width: 0; font-weight: 400; color: #30223e; }
+.trip-attendance .trip-attendance-feedback { padding: 10px 20px; background: #fff5e6; color: #834614; }
+.trip-attendance .trip-attendance-saved { padding: 10px 20px; color: #22633d; background: #e8f6eb; }
+.trip-attendance-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--pulse-border, #e4d7ed); }
+.trip-attendance-bar .sp-toolbar { width: auto; }
+.trip-attendance-tiles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.trip-attendance .trip-attendance-tiles button { display: inline-grid; justify-items: start; gap: 0; min-width: 96px; padding: 6px 14px; border-color: transparent; background: #f7f3fa; border-radius: 10px; }
+.trip-attendance-tiles strong { font-size: 20px; line-height: 1.2; color: #30223e; }
+.trip-attendance-tiles button span { font-size: 12px; color: #687385; }
+.trip-attendance .trip-attendance-tiles button.tile-present strong { color: #22633d; }
+.trip-attendance .trip-attendance-tiles button.tile-pending strong { color: #a35a12; }
+.trip-attendance .trip-attendance-tiles button.tile-absent strong { color: #a5302a; }
+.trip-attendance .trip-attendance-tiles button[aria-pressed="true"] { border-color: var(--pulse-purple, #522e90); background: #f0e8fa; }
+.trip-attendance-table { overflow: auto; border-top: 1px solid var(--pulse-border, #e4d7ed); }
+.trip-attendance table { width: 100%; min-width: 1040px; border-collapse: collapse; font-size: 13px; }
+.trip-attendance th, .trip-attendance td { padding: 9px 10px; border-bottom: 1px solid #eee7f3; text-align: left; vertical-align: middle; }
+.trip-attendance th { background: #faf7fc; color: #625372; white-space: nowrap; font-size: 12px; }
 .trip-attendance td:first-child, .trip-attendance th:first-child { padding-left: 20px; }
 .trip-attendance td:last-child, .trip-attendance th:last-child { padding-right: 20px; }
 .trip-attendance tr:last-child td { border-bottom: 0; }
-.trip-attendance td small { display: block; color: #665d71; margin-top: 4px; }
-.trip-attendance-sources { display: flex; flex-wrap: wrap; gap: 4px; }
-.trip-attendance-tag { display: inline-block; white-space: nowrap; border-radius: 6px; padding: 3px 6px; background: #f1eaf9; color: #53347c; font-size: 12px; }
+.trip-attendance td small { display: block; color: #776d84; margin-top: 2px; font-size: 12px; }
+.trip-attendance-nowrap { white-space: nowrap; }
+.trip-attendance-batch { min-width: 170px; max-width: 240px; overflow-wrap: anywhere; font-size: 12px; }
+.trip-attendance td small.trip-attendance-note { white-space: normal; max-width: 260px; color: #53347c; }
+.trip-attendance-tag { display: inline-block; white-space: nowrap; border-radius: 999px; padding: 3px 10px; background: #f1eaf9; color: #53347c; font-size: 12px; font-weight: 600; }
 .trip-attendance-tag.trip-present { background: #e8f6eb; color: #22633d; }
 .trip-attendance-tag.trip-pending { background: #fff2df; color: #864b16; }
 .trip-attendance-tag.trip-absent { background: #ffe9e7; color: #922e27; }
+.trip-attendance th.trip-attendance-actions-heading { text-align: right; }
+.trip-attendance-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.trip-attendance .trip-attendance-actions button { min-height: 30px; padding: 4px 9px; font-size: 12px; }
+.trip-attendance .trip-attendance-actions button.trip-attendance-danger { color: #a5302a; border-color: #efcac7; }
+.trip-attendance .trip-attendance-actions button[aria-expanded="true"] { background: #f0e8fa; }
 .trip-attendance-ot { font-weight: 700; }
 .trip-attendance-ot small { font-weight: 400; }
 .trip-attendance td.trip-attendance-empty { text-align: center; color: #665d71; padding: 30px 12px; }
-.trip-attendance .trip-attendance-saved { margin: 0; padding: 10px 20px; color: #22633d; background: #e8f6eb; }
-.trip-attendance-edit { display: inline-flex; align-items: center; gap: 5px; }
-.trip-attendance-editor { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; padding: 12px; background: #faf7fc; }
+.trip-attendance-editor { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; padding: 12px 20px; background: #faf7fc; }
 .trip-attendance-editor label { display: grid; gap: 4px; }
-.trip-attendance-editor .trip-attendance-reason { flex: 1 1 180px; }
-.trip-attendance-editor .trip-attendance-reason { min-width: 0; }
+.trip-attendance-editor .trip-attendance-reason { flex: 1 1 180px; min-width: 0; }
 .trip-attendance-editor .trip-attendance-reason select, .trip-attendance-editor .trip-attendance-reason input { width: 100%; min-width: 0; max-width: 100%; }
 .trip-attendance-editor [role="alert"] { flex: 1 0 100%; color: #922e27; }
 .trip-attendance-editor .trip-attendance-change-note { flex: 1 0 100%; margin: 0; color: #4a3b57; font-size: 0.9em; }
-.trip-attendance-edit + .trip-attendance-edit { margin-left: 6px; }
-.trip-attendance-pages {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 20px;
-  border-top: 1px solid var(--pulse-border, #e4d7ed);
-  font-size: 13px;
-}
-.trip-attendance-header-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.trip-attendance-export{position:relative}
-.trip-attendance-export>button{display:flex;align-items:center;gap:8px;white-space:nowrap}
-.trip-attendance-export-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:20;min-width:220px;padding:8px;background:#fff;border:1px solid #e4dcef;border-radius:12px;box-shadow:0 14px 35px rgba(40,25,65,.16)}
-.trip-attendance-export-menu button{display:flex;width:100%;align-items:center;gap:12px;padding:12px;border:0;background:transparent;text-align:left;color:#283650;border-radius:8px}
-.trip-attendance-export-menu button:hover{background:#f7f2fb}
+.trip-attendance-pages { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 10px 20px; border-top: 1px solid var(--pulse-border, #e4d7ed); font-size: 13px; }

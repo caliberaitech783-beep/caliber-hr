@@ -155,7 +155,7 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
     </> : <label className="trip-attendance-reason">Reason<input name="reason" maxLength={500} required minLength={CHANGE_REASON_MIN} placeholder="Why this attendance is changed"/></label>}
     <button type="submit" disabled={busy}>{busy ? 'Sending…' : `Send OTP to ${from.name}`}</button>
     <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
-    <p className="trip-attendance-change-note">{EFFECT[mark]} The change is made in MIS, after {owner ? `${from.name}'s OTP (sent only to ${from.name}, valid ${from.minutes} minutes)` : "the RHR's OTP"}; HR Pulse keeps no attendance of its own.{mark === 'card' && ' Taking back a Mark absent makes the person Present again: that OTP goes to Mohit Chadda only, for 60 minutes.'}</p>
+    <p className="trip-attendance-change-note">{EFFECT[mark]} The change is made in MIS, after {owner ? `${from.name}'s OTP (sent only to ${from.name}, valid ${from.minutes} minutes)` : "the RHR's OTP"}.{mark === 'card' && ' Taking back a Mark absent makes the person Present again: that OTP goes to Mohit Chadda only, for 60 minutes.'}</p>
     {error && <p role="alert">{error}</p>}
   </form>;
 }

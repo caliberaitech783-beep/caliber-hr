@@ -90,7 +90,8 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
  const current=(attendanceViews.includes(picked)?picked:'Trip card and logbook') as AttendanceView;
  const open=(next:AttendanceView)=>{setPicked(next);onNavigate?.(next);};
  return <section className="attendance-module attendance" aria-label="Attendance Management">
-  <div className="attendance-head">
+  {/* The top bar already names this page, so the trip cards start at once; the heading stays for screen readers (owner, 12 Dec 2026). */}
+  <div className={current==='Trip card and logbook'?'attendance-head attendance-head-hidden':'attendance-head'}>
    <div><h1>Attendance Management</h1><p className="attendance-crumb">{attendanceGroup(current)} › {current}</p></div>
   </div>
   {current==='Trip card and logbook'&&<MisAttendance grant={grant} policy={policy}/>}
