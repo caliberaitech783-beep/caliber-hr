@@ -11,6 +11,7 @@ import {createAssets} from './assets.mjs';
 import {payroll} from './payroll.mjs';
 import {lpcSalary} from './lpc-salary.mjs';
 import {createLpcConvert} from './lpc-convert.mjs';
+import {createSheetPayslips} from './sheet-payslips.mjs';
 import {createAttendance} from './attendance.mjs';
 import {officeStaffHierarchy} from './office-staff-routing.mjs';
 import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator,joiningSiteReference} from './joining-hierarchy.mjs';
@@ -338,8 +339,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const working=createWorkingNow(pool);
   /* Payroll Management › LPC Salary › Convert (lpc-convert.mjs): the saved Pulse-II sheet, read only; no connection is held while Pulse-II is asked. */
   const lpcConvert=createLpcConvert(pool).lpcConvert;
+  /* Payslip generation › Payslips from Salary Processing (sheet-payslips.mjs): the saved Pulse-II sheets, read only. */
+  const sheetPayslips=createSheetPayslips(pool).sheetPayslips;
   return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
-    payroll:(profile,method,params,input)=>transaction(db=>payroll(db,profile,method,params,input)),
+    payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
     ...createDeletion(pool),

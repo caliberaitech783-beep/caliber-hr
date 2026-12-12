@@ -93,8 +93,8 @@ export function payslipContent(slip){
     .map(k=>[k,slip.salaryHeads?.lines?.find(l=>'head_'+l.code===k)?.name||k.slice(5)])];
   // LPC (lpc-rule.mjs): Basic is the EARNED BASIC, LPC days × wage rate; the rest is Performance incentive.
   const lpc=slip.lpc;
-  const EARN=withHeads([['basic',lpc?'Earned basic (LPC)':'Basic'],['performanceIncentive','Performance incentive'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training'],['incrementArrear','Increment arrear']],slip.earnings);
-  const DED=withHeads([['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['loanRecovery','Loan / advance'],['mess','Food (mess)']],slip.deductions);
+  const EARN=withHeads([['basic',lpc?'Earned basic (LPC)':'Basic'],['performanceIncentive','Performance incentive'],['hra','HRA'],['fixedAllowance','Other fixed'],['allowance','Additional'],['overtime','Overtime'],['bonus','Bonus'],['incentive','Incentive'],['paidTraining','Paid training'],['incrementArrear','Increment arrear'],['otherAllowance','B-Other allowance'],['otherIncome','Other income'],['arrear','Arrear'],['exGratia','Ex-gratia']],slip.earnings);
+  const DED=withHeads([['pf','Employee PF'],['esic','Employee ESIC'],['pt','Professional tax'],['tds','TDS'],['deduction','Other deduction'],['salaryAdvance','Salary advance'],['loanRecovery','Loan / advance'],['mess','Food (mess)']],slip.deductions);
   const left=rows(M,y,'Earnings',EARN.map(([k,l])=>[l,slip.earnings[k],lpc&&k==='basic'?lpc.lpcDays+' d x '+Number(lpc.rate).toLocaleString('en-IN'):lpc&&k==='performanceIncentive'?'-':k in rates?Number(rates[k]).toLocaleString('en-IN'):k==='overtime'&&slip.hours?slip.hours+' h':k==='paidTraining'&&slip.paidTraining?.days?slip.paidTraining.days+' d':'-']),['Gross',slip.gross],true);
   const right=rows(M+half+24,y,'Deductions',DED.map(([k,l])=>[l,slip.deductions[k]]),['Total',slip.withheld],false);
   y=Math.max(left,right)+6;
@@ -118,8 +118,12 @@ export function payslipContent(slip){
     ops.push('f');
     text(x0+qrSize/2,y+qrSize+9,'Scan to verify',7,{color:C.purple,align:'center'});
   }
+  // A payslip read from the Pulse-II salary sheet (sheet-payslips.mjs) names the sheet, and says when it is not approved.
+  const sheet=slip.sheet;
   const foot=['Computer-generated payslip; no signature required.','Ref '+(slip.ref||'')+(slip.issuedAt?' - Issued '+new Date(slip.issuedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'')];
   if(slip.verifyCode)foot.push('Verification code '+slip.verifyCode.slice(0,5)+'-'+slip.verifyCode.slice(5)+'. Caliber HR confirms it under Payroll > Verify a payslip.');
+  if(sheet)foot.push(`From salary sheet ${sheet.calcNo} of Salary Processing (${sheet.stage}).`);
+  if(sheet&&!sheet.approved)foot.push('PROVISIONAL: the salary sheet is not approved by the Directors yet, so these figures can change.');
   if(slip.signature)foot.push('Digitally signed by Caliber HR (HR Pulse) - signature '+slip.signature.slice(0,16).toUpperCase());
   foot.push('This PDF opens with the employee\'s PAN number (capital letters).');
   foot.forEach((s,i)=>{const signed=s.startsWith('Digitally signed');text(M,y+12+i*11,s,7,{color:signed?C.green:C.grey,bold:signed});});

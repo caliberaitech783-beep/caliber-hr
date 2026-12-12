@@ -1,3 +1,12 @@
+# Payslips from Salary Processing, for every employee on the sheet (12 December 2026)
+
+Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: add imported Employee Master employees ("Yes, add them"). Asked, he chose the **Salary Processing sheet** as the figures, available **as soon as the sheet is saved**.
+
+- Payslip generation › **Payslips from Salary Processing** (`SheetSlips`): site and month, every line of the saved HPC and Non-HPC sheets (drivers and operators too), view, print, PDF / ZIP locked by PAN. `GET /api/payroll?sheet=slips|pdf|zip` (`server/sheet-payslips.mjs`), the same Pulse-II feed as LPC Salary › Convert.
+- The figures are the sheet's own; nothing is worked out or stored. A sheet the Directors have not approved prints **Provisional**. No QR, verification code or signature. A salary on hold still shows its pay (the feed carries no holds).
+- Not built: Send to Site HR on Telegram for these payslips. Bulk payslips (calculated here, joined employees) is unchanged.
+- `server/sheet-payslips.test.mjs` (in the API deploy list) and `src/SheetSlips.test.tsx` check it.
+
 # Rejoining is filled step by step like a new joining
 
 Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process for new joining step by step". Asked: same approvals as joining, and a new Employee ID.

@@ -174,7 +174,7 @@ export function BulkSlips({grant}:{grant:string}){
   }
   const count=(s:BulkLine['status'])=>lines?.filter(l=>l.status===s).length??0;
   const open=lines?.filter(l=>l.status==='review'||l.status==='skipped')??[];
-  return <details className="payroll-send payroll-bulk" open><summary>Bulk payslips</summary>
+  return <details className="payroll-send payroll-bulk" open><summary>Bulk payslips (joined employees, calculated here)</summary>
     <p>For every employee of the site in {monthName(month)}: paid days are those saved by HR, else the locked Final Report; PF / ESIC / PT / TDS must already be reviewed and saved. Ready employees are finalized and their payslips issued; the rest are listed with the reason.</p>
     <div className="payroll-verify"><label>Site<select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       <label>Month<input type="month" value={month} disabled={!!busy} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
@@ -190,6 +190,72 @@ export function BulkSlips({grant}:{grant:string}){
         <tbody>{open.map(l=><tr key={l.code+l.name}><td>{l.code}</td><td>{l.name}</td><td>{BULK_STATUS[l.status]}</td><td>{l.reason}</td></tr>)}</tbody></table></div>}
     </>}
     {printing&&createPortal(<div className="payroll-print payroll-print-bulk">{printing.map(s=><Payslip key={s.ref||s.employee.code} slip={s}/>)}</div>,document.body)}
+  </details>;
+}
+
+type SheetPerson={number:string;hasPan:boolean;slip:PayslipData};
+type SheetResult={site:string;month:string;sheets:{scheme:string;calcNo:string;stage:string;approved:boolean}[];people:SheetPerson[]};
+/**
+ * Payslips from Salary Processing (owner, 12 Dec 2026): every person on the site's saved Pulse-II salary sheets,
+ * imported Employee Master employees and drivers included, with the sheet's own figures (server/sheet-payslips.mjs).
+ */
+export function SheetSlips({grant}:{grant:string}){
+  const [error,setError]=useState('');
+  const [month,setMonth]=useState(()=>lastMonth());
+  const {sites,site,setSite,siteName}=useSites(grant,setError);
+  const [busy,setBusy]=useState(''),[result,setResult]=useState<SheetResult|null>(null),[search,setSearch]=useState(''),[note,setNote]=useState('');
+  const [open,setOpen]=useState<SheetPerson|null>(null),[printing,setPrinting]=useState<PayslipData[]|null>(null);
+  useEffect(()=>{setResult(null);setOpen(null);setNote('');setError('');},[site,month]);
+  useEffect(()=>{
+    if(!printing)return;
+    const done=()=>setPrinting(null);
+    window.addEventListener('afterprint',done);
+    window.print();
+    return ()=>window.removeEventListener('afterprint',done);
+  },[printing]);
+  const query=(form:string,more:Record<string,string>={})=>'payroll?'+new URLSearchParams({sheet:form,site,month,...more});
+  async function run(what:string,task:()=>Promise<void>){
+    setBusy(what);setError('');setNote('');
+    try{await task();}catch(e){setError((e as Error).message);}finally{setBusy('');}
+  }
+  const show=()=>run('show',async()=>{setResult(null);setOpen(null);setResult(await api<SheetResult>(grant,query('slips')));});
+  const zip=()=>run('zip',async()=>{
+    const r=await api<{name:string;data:string;count:number;noPan:string[]}>(grant,query('zip'));
+    downloadBlob(r.name,base64Blob(r.data,'application/zip'));
+    setNote(`Downloaded ${r.count} payslip PDF${r.count===1?'':'s'}. Each opens with that employee's PAN in capital letters.${r.noPan.length?` Left out, no valid PAN (${r.noPan.length}): ${r.noPan.join(', ')}.`:''}`);
+  });
+  const pdf=(p:SheetPerson)=>run('pdf',async()=>{
+    const r=await api<{name:string;data:string}>(grant,query('pdf',{number:p.number}));
+    downloadBlob(r.name,base64Blob(r.data,'application/pdf'));
+  });
+  const wanted=search.trim().toLowerCase();
+  const people=(result?.people||[]).filter(p=>!wanted||(p.slip.employee.code+' '+p.slip.employee.name).toLowerCase().includes(wanted));
+  return <details className="payroll-send payroll-bulk" open><summary>Payslips from Salary Processing (all employees)</summary>
+    <p>Everyone on the salary sheet saved in Salary Processing for the site and month, imported employees and drivers included, with the same figures as the sheet. A sheet the Directors have not approved gives provisional payslips.</p>
+    <div className="payroll-verify"><label>Site<select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+      <label>Month<input type="month" value={month} disabled={!!busy} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/></label>
+      <button className="primary" disabled={!!busy||!site} onClick={()=>void show()}>{busy==='show'?'Reading…':'Show payslips'}</button></div>
+    {error&&<p className="error" role="alert">{error}</p>}
+    {note&&<p role="status" className="payroll-verify-result ok">{note}</p>}
+    {result&&!result.sheets.length&&<p role="status">No salary sheet is saved in Salary Processing for {siteName}, {monthName(month)}.</p>}
+    {result&&result.sheets.length>0&&<>
+      <p role="status">{result.sheets.map(s=>`${s.calcNo} (${s.stage})`).join(' · ')} · {result.people.length} payslip{result.people.length===1?'':'s'}{result.sheets.some(s=>!s.approved)?' · provisional until the Directors approve':''}</p>
+      <div className="payroll-verify"><label>Find<input value={search} placeholder="Employee ID or name" onChange={e=>setSearch(e.target.value)}/></label>
+        <button disabled={!!busy} onClick={()=>void zip()}>{busy==='zip'?'Preparing…':'Download all PDFs (ZIP)'}</button>
+        <button disabled={!!busy||!result.people.length} onClick={()=>setPrinting(result.people.map(p=>p.slip))}>Print all</button></div>
+      <div className="table-scroll"><table data-smart-print-list="sheet-payslips"><thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Paid days</th><th>Gross</th><th>Deductions</th><th>Net pay</th><th>Payslip</th></tr></thead>
+        <tbody>{people.map(p=><tr key={p.slip.sheet!.calcNo+p.slip.employee.code}><td>{p.slip.employee.code}</td><td>{p.slip.employee.name}</td><td>{p.slip.employee.designation||'—'}</td>
+          <td>{p.slip.paidDays}</td><td>{money(p.slip.gross)}</td><td>{money(p.slip.withheld)}</td><td>{money(p.slip.net)}</td>
+          <td><button type="button" onClick={()=>setOpen(p)}>View</button></td></tr>)}</tbody></table></div>
+    </>}
+    {open&&<>
+      <div className="payroll-verify"><button className="primary" onClick={()=>setPrinting([open.slip])}>Print / Save PDF</button>
+        <button disabled={!!busy||!open.hasPan} onClick={()=>void pdf(open)}>Download PDF (locked by PAN)</button>
+        <button onClick={()=>setOpen(null)}>Close</button></div>
+      {!open.hasPan&&<p role="note">No valid PAN in Employee Master for {open.slip.employee.name}, so there is no locked PDF. Print still works.</p>}
+      <Payslip slip={open.slip}/>
+    </>}
+    {printing&&createPortal(<div className="payroll-print payroll-print-bulk">{printing.map(s=><Payslip key={s.sheet!.calcNo+s.employee.code} slip={s}/>)}</div>,document.body)}
   </details>;
 }
 
@@ -288,7 +354,7 @@ export default function PayrollProcessing({grant}:{grant:string}){
   },[grant,retry]);
   return <section className="data-card"><h2>Payroll Processing</h2>
     <div className="payroll-workflows" role="group" aria-label="Payroll workflows">{workflows.map(x=><button type="button" key={x.id} aria-pressed={tab===x.id} onClick={()=>setTab(x.id)}>{x.name}</button>)}</div>
-    {tab==='slip'&&<><BulkSlips grant={grant}/><VerifySlip grant={grant}/><SendSlips grant={grant}/></>}
+    {tab==='slip'&&<><SheetSlips grant={grant}/><BulkSlips grant={grant}/><VerifySlip grant={grant}/><SendSlips grant={grant}/></>}
     {error&&<p role="alert" className="error">{error} <button onClick={()=>setRetry(retry+1)}>Retry</button></p>}
     {loading?<p role="status">Loading employees…</p>:!employees.length?<p>No employees available for payroll.</p>:<>
       <div className="record-form"><label>Employee<select value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
