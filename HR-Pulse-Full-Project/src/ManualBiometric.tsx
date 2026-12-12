@@ -60,9 +60,9 @@ export const dayTimes=(d:DatDay)=>d.status==='MP'?[d.punches[0]?d.punches[0].tim
 const dayAt=(d:DatDay):[string,string]=>d.status==='MP'?[d.punches[0]?.at||'',d.punches.length>1?d.punches[d.punches.length-1].at:'']:d.duties.length?[d.duties[0].in,d.duties[d.duties.length-1].out]:d.punches.length?[d.punches[0].at,'']:['',''];
 /** The two lines of a day box. An MP box says what is missing, never two punches that look like a pair. */
 export const boxLines=(d:DatDay)=>d.status==='MP'&&d.box?.length?d.box:dayTimes(d);
-// From 1 Nov 2026 (owner, 5 Dec 2026, hard rule) the day is its first In → last Out, P whatever the hours: HD, and A
-// or MP by hours, are only for dates before it.
-export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more, first In → last Out of the day','dat-p'],['P','Present, hours short: any In and Out of the day from 1 Nov 2026 (before: WH ÷ 2 + 1 h or more)','dat-p-orange'],['P','Present: In → Out more than 16 h (up to 24 h)','dat-p-violet'],['HD','Half day: WH ÷ 2 or more (dates before 1 Nov 2026)','dat-hd'],
+// From 1 Nov 2026 (owner, 5 Dec 2026, hard rule) the day is its first In → last Out, P whatever the hours: A or MP by
+// hours are only for dates before it. Biometric never gives HD (owner, 3 Dec 2026: no half day).
+export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more, first In → last Out of the day','dat-p'],['P','Present (full day), hours short: any In and Out of the day from 1 Nov 2026 (before: WH ÷ 2 or more)','dat-p-orange'],['P','Present: In → Out more than 16 h (up to 24 h)','dat-p-violet'],
  ['A','Absent: no punch while the machine has punches (before 1 Nov 2026 also less than WH ÷ 2)','dat-a'],['MP','Miss punch: only In, or punches less than 1 h apart (before 1 Nov 2026 also hours below the P limit with an extra punch); HR corrects it','dat-mp'],['DO','Device outage: no punch on the machine that day','dat-do'],['HM','Hours missing: WH blank in Employee Master','dat-hm']];
 const MONTH=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],WEEKDAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 /** The hover card of a day box: its rows and the reason in words. Only re-words what the server calculated (Rule 4 limits from WH). */
@@ -84,9 +84,9 @@ export function dayCard(day:DatDay,wh:number|null):{title:string;rows:[string,st
  if(day.status==='P'&&day.tone!=='orange'){totals.push(['Needed for P',limit((wh-1)*60)]);return {title,rows,totals,reason:'Present: worked at least WH − 1 h'+(day.firstLast?', first In → last Out of the day':'')+extra};}
  // Hard rule (owner, 5 Dec 2026): from 1 Nov 2026 an In and an Out make the day P whatever the hours; no "Needed for P".
  if(day.status==='P'&&day.firstLast)return {title,rows,totals,reason:`Present: first In → last Out of the day (hard rule from 1 Nov 2026), hours short: below ${limit((wh-1)*60)}`+extra};
- if(day.status==='P'){totals.push(['Needed for P',limit(wh*30+60)]);return {title,rows,totals,reason:`Present, hours short: below ${limit((wh-1)*60)}`+extra};}
- totals.push(['Needed for HD',limit(wh*30)]);
- return {title,rows,totals,reason:day.status==='HD'?`Half day: below ${limit(wh*30+60)}`:`Absent: worked below ${limit(wh*30)}`};
+ if(day.status==='P'){totals.push(['Needed for P',limit(wh*30)]);return {title,rows,totals,reason:`Present (full day), hours short: below ${limit((wh-1)*60)}`+extra};}
+ totals.push(['Needed for P',limit(wh*30)]);
+ return {title,rows,totals,reason:day.status==='HD'?'Half day (saved before half days were removed)':`Absent: worked below ${limit(wh*30)}`};
 }
 /** Drawn on the page body, so the grid's own scroll box never cuts it; under the day box, or above when there is no room. */
 function DayCard({day,wh,anchor}:{day:DatDay;wh:number|null;anchor:DOMRect}){
