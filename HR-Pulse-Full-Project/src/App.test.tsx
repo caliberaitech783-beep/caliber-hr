@@ -203,7 +203,7 @@ it('shows only explicitly assigned desktop privileges',async()=>{
  render(<App/>);
  const sidebar=await screen.findByRole('complementary');
  for(const name of ['Dashboard','Employee Management','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
- for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Master','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
+ for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Hierarchy','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
  window.location.hash='';
 });
 
@@ -267,7 +267,11 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   const fetchMock=vi.fn(async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:url.endsWith('telegram/account')?{configured:false,connected:false}:url.endsWith('telegram/hierarchies')?{sites:[],accounts:[],employees:[],deliveries:[]}:url.endsWith('hierarchies')?{rows:[],canWrite:true}:{})));
   vi.stubGlobal('fetch',fetchMock);
   const {container}=render(<App/>);
-  expect(await screen.findByRole('button',{name:'Approval Master'})).toBeTruthy();
+  const approvalButton=await screen.findByRole('button',{name:'Approval Hierarchy'});
+  const telegramButton=screen.getByRole('button',{name:'Telegram Hierarchy'});
+  expect(approvalButton).toBeTruthy();
+  expect(telegramButton).toBeTruthy();
+  expect(approvalButton.compareDocumentPosition(telegramButton)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByText('View employee records and pending approvals.')).toBeNull();
   expect(container.querySelector('.page-title')).toBeNull();
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
@@ -281,8 +285,15 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   expect(screen.queryByLabelText(/Gate Security/i)).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Gate Pass'}));
   expect(await screen.findByLabelText(/Gate Security — Pulse usernames/i)).toBeTruthy();
-  expect(screen.getByRole('button',{name:'CMLLHRBOT'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'CMLLHRBOT'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Trial Form'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Rectification OTP'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Trial Status bot'})).toBeNull();
+  fireEvent.click(telegramButton);
+  expect(await screen.findByRole('button',{name:'CMLLHRBOT'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Trial Form'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Rectification OTP'})).toBeTruthy();
+  fireEvent.click(approvalButton);
   fireEvent.click(screen.getByRole('button',{name:'Trial Hierarchy'}));
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   window.location.hash='';

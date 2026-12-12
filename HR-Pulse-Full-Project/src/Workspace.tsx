@@ -43,8 +43,8 @@ const LEAVE_VTC_MENU='Leave / OD / Gatepass / VTC';
 /* Owner, 2 Dec 2026: "create a main tab before administrator setting as -- other masters and make the mess inside it",
    with an Import / Export tab with smart filter. Shown to logins with Master Configuration (the Mess Master routes check it). */
 const OTHER_MASTERS='Other Masters';
-const navItems=[['Dashboard',LayoutDashboard],['Employee Master',Users],['Attendance Management',Clock],['Payroll Management',Banknote],['Asset Management',Boxes],['Calendar',CalendarDays],['Master Configuration',Settings],['Approval Master',ShieldCheck],...managementSections,['Telegram Hierarchy',Settings],['Employee Onboarding',UserPlus],['Employee Directory',Users],['Compliance & Statutory',ShieldCheck],['Reports & MIS',FileBarChart],['Audit Logs',FileBarChart],[OTHER_MASTERS,Library],['Administration & Settings',Settings],['Others',Folder]] as const;
-const menuLabel=(name:string)=>name==='Employee Master'?'Employee Management':name;
+const navItems=[['Dashboard',LayoutDashboard],['Employee Master',Users],['Attendance Management',Clock],['Payroll Management',Banknote],['Approval Master',ShieldCheck],['Telegram Hierarchy',Settings],['Asset Management',Boxes],['Calendar',CalendarDays],['Master Configuration',Settings],...managementSections,['Employee Onboarding',UserPlus],['Employee Directory',Users],['Compliance & Statutory',ShieldCheck],['Reports & MIS',FileBarChart],['Audit Logs',FileBarChart],[OTHER_MASTERS,Library],['Administration & Settings',Settings],['Others',Folder]] as const;
+const menuLabel=(name:string)=>name==='Employee Master'?'Employee Management':name==='Approval Master'?'Approval Hierarchy':name;
 const submenuLabel=(parent:string,name:string)=>parent==='Employee Master'&&name==='Employee Management'?'Add New Employee':name;
 const masterGroups=[{name:'B1 · Company & sites',kinds:['companies','clients','regions','sites']},{name:'B2 · Organization',kinds:['departments','grades','designations']},{name:'B3 · Approval workflows',kinds:['workflows']},{name:'B4 · New employee',kinds:['employees']},{name:'B5 · Staff import',kinds:['employees']},{name:'B6 · Shifts',kinds:['shifts']},{name:'B7 · Holiday & leave',kinds:['holidays','leavePolicies','leaveRequests']},{name:'B8 · Approval matrix',kinds:['approvalRules']}];
 function HeaderClock(){
@@ -108,7 +108,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      Inside Pulse-II (/hr/) the page cannot be framed, so there it stays a link to the Payroll Management entry. */
   const payrollOnDashboard=payrollAccess&&!inPulseII;
   const dashboardView:DashboardView=dashboardTab&&(dashboardTab!==PAYROLL_DASHBOARD||payrollOnDashboard)?dashboardTab:payrollOnDashboard?PAYROLL_DASHBOARD:'HR Dashboard';
-  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>access.has(name)||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration')))) as readonly (readonly [string,typeof ShieldCheck])[];
+  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration')))) as readonly (readonly [string,typeof ShieldCheck])[];
   async function refreshConfig(){const started=performance.now();try{const value=await api<HRConfig>(session.grant,'config');applyMessMaster(value.messMaster);setConfig(value.modules);setProfile(value.profile);setError('');setNotice(`Data loaded. Time taken: ${((performance.now()-started)/1000).toFixed(1)} sec.`);}catch(err){setError((err as Error).message);}}
   useEffect(()=>{const timer=setInterval(()=>void refreshConfig(),60000);return()=>clearInterval(timer);},[session.grant]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),5000);return()=>clearTimeout(timer);},[notice]);
@@ -137,7 +137,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const headerResults=headerNeedle?permitted.flatMap(([name])=>[...(name.toLowerCase().includes(headerNeedle)?[{menu:name,item:''}]:[]),...childrenFor(name).filter(item=>item.toLowerCase().includes(headerNeedle)).map(item=>({menu:name,item}))]).slice(0,12):[];
   function openHeaderResult(result:{menu:string;item:string}){if(result.item)openSubmenu(result.menu,result.item);else{if(childrenFor(result.menu).length)setExpandedMenu(result.menu);navigate(result.menu);}closeHeaderSearch();}
   const query=navQuery.trim().toLowerCase(),visibleMenus=permitted.filter(([name])=>!query||menuLabel(name).toLowerCase().includes(query)||childrenFor(name).some(item=>submenuLabel(name,item).toLowerCase().includes(query)));
-  const currentArea=pmOnly?approvalMenu:page==='Employee Master'?employeeMenu:page==='Attendance Management'?attendanceMenu:page||'Dashboard';
+  const currentArea=pmOnly?approvalMenu:page==='Employee Master'?employeeMenu:page==='Attendance Management'?attendanceMenu:menuLabel(page||'Dashboard');
   /* PM logins (owner, 21 Nov 2026): approvals only. Trial approvals, new employees waiting at the Site PM step, transfers waiting at the PM step, and the full inbox. */
   const actor=profile.actor||'';
   const pmContent=approvalMenu==='Trial Approvals'?<TrialForm selection={{...selection,employeeGroup:'OB / COAL'}} profile={profile} owner={draftOwner} legacyOwner={legacyTrialOwner}/>

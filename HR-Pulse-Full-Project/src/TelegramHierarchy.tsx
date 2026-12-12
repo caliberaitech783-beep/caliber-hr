@@ -3,6 +3,9 @@ import {api} from './api';
 import {departmentStructure} from './joiningDepartments';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import SitePicker,{type SiteItem} from './SitePicker';
+import CmllBotConnections from './CmllBotConnections';
+import RectificationOtpMaster from './RectificationOtpMaster';
+import {TrialRecipients} from './TrialForm';
 type Flow={type?:'office'|'site';hods?:Record<string,string>;hrManager?:string;pm?:string;gateSecurity?:string;siteHr:string;regionalHr:string;directors:string[];enabled:boolean;od?:OdFlow};
 type OdFlow={type?:'office'|'site';hods?:Record<string,string>;hrManager?:string;regionalHr:string;gateSecurity?:string;enabled:boolean};
 const OFFICE_CODES=['CMLL-CO','CMLL-HO','KSR'];
@@ -30,7 +33,8 @@ function Deliveries({deliveries}:{deliveries:Data['deliveries']}){
 function Fold({closed,children}:{closed:boolean;children:ReactNode}){
  return closed?<details className="data-card am-tools"><summary>Telegram accounts and recent deliveries</summary>{children}</details>:<>{children}</>;
 }
-export default function TelegramHierarchy({grant,leaveOnly=false,accountOnly=false,kind='leave'}:{grant:string;leaveOnly?:boolean;accountOnly?:boolean;kind?:'leave'|'od'|'gate'}){
+type TelegramHierarchyProps={grant:string;leaveOnly?:boolean;accountOnly?:boolean;kind?:'leave'|'od'|'gate'};
+function TelegramHierarchyContent({grant,leaveOnly=false,accountOnly=false,kind='leave'}:TelegramHierarchyProps){
  const gate=kind==='gate',od=kind==='od'||gate;
  const[data,setData]=useState<Data|null>(null),[account,setAccount]=useState<{connected:boolean;configured:boolean;botUsername:string;mtConfigured?:boolean;mtConnected?:boolean;mtName?:string}|null>(null),[site,setSite]=useState(''),[flow,setFlow]=useState<Flow>({siteHr:'',regionalHr:'',directors:[],enabled:false}),[newDept,setNewDept]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[url,setUrl]=useState(''),[employee,setEmployee]=useState(''),[unlink,setUnlink]=useState(''),[employeeActor,setEmployeeActor]=useState(''),[adminMessage,setAdminMessage]=useState('');
  async function load(){setAccount(await api(grant,'telegram/account'));if(accountOnly)return;try{const result=await api<Data>(grant,'telegram/hierarchies');setData(result);setAdminMessage('');}catch(e){setAdminMessage((e as Error).message);}}
@@ -94,4 +98,23 @@ export default function TelegramHierarchy({grant,leaveOnly=false,accountOnly=fal
  <section className="data-card"><h2>Disconnect a login's Telegram</h2><p>A connect link cannot replace a Telegram that is already connected. When a person moves to a new Telegram account, disconnect the old one here (or they use Disconnect my account), then send a new link. Every disconnect is written to the Audit Logs.</p><form onSubmit={e=>{e.preventDefault();void action(async()=>{await api(grant,'telegram/disconnect-login','POST',{actor:unlink});const done=unlink;setUnlink('');await load();setMessage(`Telegram of ${done} disconnected.`);});}}><div className="record-form"><label>Connected login<select required value={unlink} onChange={e=>setUnlink(e.target.value)}><option value="">Select login</option>{data.accounts.map(a=><option key={a.actor} value={a.actor}>{a.actor}</option>)}</select></label></div><button disabled={busy||!unlink}>Disconnect this login</button></form></section>
  <section className="data-card"><h2>Recent notification deliveries</h2><Deliveries deliveries={data.deliveries}/>{!data.deliveries.length&&<p>No notifications queued yet.</p>}</section>
  </Fold></>:adminMessage&&<p className="help-text">Hierarchy editing is available to users with unrestricted Master Configuration access. You can still connect your own Telegram account above.</p>}</>;
+}
+
+export default function TelegramHierarchy(props:TelegramHierarchyProps){
+ const[tab,setTab]=useState<'Telegram Hierarchy'|'Trial Form'|'Rectification OTP'|'CMLLHRBOT'>('Telegram Hierarchy');
+ const[trialStage,setTrialStage]=useState<'result'|'part1'>('result');
+ if(props.leaveOnly||props.accountOnly||props.kind==='od'||props.kind==='gate')return <TelegramHierarchyContent {...props}/>;
+ return <>
+  <div className="module-tabs am-tabs" aria-label="Telegram Hierarchy setup">
+   {(['Telegram Hierarchy','Trial Form','Rectification OTP','CMLLHRBOT'] as const).map(name=><button key={name} type="button" className={tab===name?'selected':''} aria-pressed={tab===name} onClick={()=>setTab(name)}>{name}</button>)}
+  </div>
+  {tab==='Telegram Hierarchy'&&<TelegramHierarchyContent {...props}/>}
+  {tab==='Rectification OTP'&&<RectificationOtpMaster grant={props.grant}/>}
+  {tab==='CMLLHRBOT'&&<CmllBotConnections grant={props.grant}/>}
+  {tab==='Trial Form'&&<section className="data-card" aria-label="Trial form Telegram recipients">
+   <div className="am-bar"><div><h2>Trial Form – Telegram recipients</h2></div><div><div className="am-seg" role="group" aria-label="Recipient list"><button type="button" aria-pressed={trialStage==='result'} onClick={()=>setTrialStage('result')}>Cleared to join</button><button type="button" aria-pressed={trialStage==='part1'} onClick={()=>setTrialStage('part1')}>Part 1</button></div></div></div>
+   <p className="help-text">CMLLHRBOT delivers each approval to the next person assigned in Trial Hierarchy. The extra recipients here receive the final “Cleared to join” message.</p>
+   <TrialRecipients key={trialStage} stage={trialStage}/>
+  </section>}
+ </>;
 }
