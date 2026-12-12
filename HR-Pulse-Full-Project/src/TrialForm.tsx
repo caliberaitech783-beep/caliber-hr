@@ -36,7 +36,9 @@ export function loadSelection():TrialSelection{try{return {...emptySelection,...
 export function saveSelection(selection:TrialSelection){try{localStorage.setItem(SELECTION_KEY,JSON.stringify(selection));}catch{/* storage unavailable */}}
 export const showsTrialForm=(selection:TrialSelection)=>selection.employeeGroup==='OB / COAL';
 function fiscalYear(){const d=new Date(),start=d.getMonth()<3?d.getFullYear()-1:d.getFullYear();return `${start}-${String(start+1).slice(-2)}`;}
-function nextFormNo(){let n=0;try{n=Number(localStorage.getItem(COUNTER_KEY)||0)+1;localStorage.setItem(COUNTER_KEY,String(n));}catch{n=Date.now()%10000;}return `TF/${fiscalYear()}/${String(n).padStart(4,'0')}`;}
+function nextFormNo(){let n=0;try{n=Number(localStorage.getItem(COUNTER_KEY)||0)+1;localStorage.setItem(COUNTER_KEY,String(n));}catch{n=Date.now()%10000;}return `TF/${fiscalYear()}/${String(n).padStart(3,'0')}`;}
+/* The server's next number, moved past the numbers this browser's drafts already hold (a draft is kept by its number). */
+function seriesNumber(next:string){const at=next.lastIndexOf('/')+1,prefix=next.slice(0,at),used=listTrialDrafts().filter(d=>d.formNo.startsWith(prefix)).map(d=>Number(d.formNo.slice(at))||0);return prefix+String(Math.max(Number(next.slice(at))||1,...used.map(n=>n+1))).padStart(3,'0');}
 const digits=(v:string,max:number)=>v.replace(/\D/g,'').slice(0,max);
 
 /* Stable row helpers – declared at module scope so React keeps the uncontrolled inputs mounted across re-renders. */
@@ -84,7 +86,7 @@ export default function TrialForm({selection,onPassed,owner: draftOwner,legacyOw
 export function CurrentTrialForm({selection,onPassed}:{selection:TrialSelection;onPassed?:(handoff:TrialHandoff)=>void;canManage?:boolean}){
  const form=useRef<HTMLFormElement>(null),[step,setStep]=useState(0),[photo,setPhoto]=useState<File|undefined>(),[photo2,setPhoto2]=useState<File|undefined>(),[formNo]=useState(()=>{try{return localStorage.getItem(DRAFT_KEY+'.no')||sessionStorage.getItem(DRAFT_KEY+'.no')||'';}catch{return '';}}),[saved,setSaved]=useState(''),[error,setError]=useState(''),[candidatePhoto,setCandidatePhoto]=useState<string>(''),[dobValue,setDobValue]=useState(''),photoInput=useRef<HTMLInputElement>(null),pendingHandoff=useRef<TrialHandoff|null>(null),copyRef=useRef<(()=>void)|null>(null),[popup,setPopup]=useState<{result:string;message:string;connected:string[];recipients:number;bot?:string;configured?:boolean;issues?:string[]}|null>(null),[saving,setSaving]=useState(false);
  const[trialCheck,setTrialCheck]=useState<TrialCheck>({aadhaar:'',complete:false,pending:false,blocked:false,error:false}),historyRef=useRef(trialCheck);historyRef.current=trialCheck;
- const no=useRef(formNo);if(!no.current){no.current=nextFormNo();try{localStorage.setItem(DRAFT_KEY+'.no',no.current);}catch{/* ignore */}}
+ const no=useRef(formNo),fresh=useRef(!formNo),[,renumbered]=useState('');if(!no.current){no.current=nextFormNo();try{localStorage.setItem(DRAFT_KEY+'.no',no.current);}catch{/* ignore */}}
  const heading=`${companyShort[selection.company]||selection.company||'CMLL'}  –  ${(selection.site||'SITE').toUpperCase()}`;
  /* After the Aadhaar is read into the hidden joining-style fields, copy them into the trial form and open it. */
  /* Autosave: every change is kept in this browser (per form no.) so a refresh, notification or navigation does not lose the form. */
@@ -98,6 +100,8 @@ export function CurrentTrialForm({selection,onPassed}:{selection:TrialSelection;
   if(saved)applySnapshot(saved);
   const onChange=()=>persist();f.addEventListener('input',onChange);f.addEventListener('change',onChange);return()=>{f.removeEventListener('input',onChange);f.removeEventListener('change',onChange);};},[]);
  useEffect(()=>{persist();},[step,candidatePhoto]);
+ /* A new form continues the series of the server; the browser's own number stays only while the server cannot be asked. */
+ useEffect(()=>{const grant=savedSession()?.grant,shown=no.current;if(!grant||!fresh.current)return;Promise.resolve(api<{formNo?:string}>(grant,'telegram/trial-next-number')).then(out=>{if(!out?.formNo||no.current!==shown)return;no.current=seriesNumber(out.formNo);try{localStorage.setItem(DRAFT_KEY+'.no',no.current);}catch{/* ignore */}renumbered(no.current);persist();}).catch(()=>{});},[]);
  useEffect(()=>{const f=form.current;if(!f)return;const copy=()=>{const v=(n:string)=>(f.elements.namedItem(n) as HTMLInputElement|null)?.value||'';const set=(n:string,val:string)=>{const el=f.elements.namedItem(n) as HTMLInputElement|null;if(el&&!el.value&&val){el.value=val;if(/birth|aadhaar/i.test(n))el.dispatchEvent(new Event('input',{bubbles:true}));}};
   set('Name of candidate',v('Full Name as per Aadhaar')||v('Full Name'));set("Father's name",v('Father / Spouse Name'));const dob=v('Date of Birth');if(dob)set('Date of birth / Age',dob.split('-').reverse().join('/'));set('Aadhaar no.',digits(v('Aadhaar No.'),12));set('Address',v('Permanent Address'));
   };
@@ -120,7 +124,7 @@ export function CurrentTrialForm({selection,onPassed}:{selection:TrialSelection;
 
   const grant=savedSession()?.grant;if(!grant){setError('Sign in again to save the trial form.');return;}
   setSaving(true);let tg:{result:string;message:string;connected:string[];recipients:number;bot?:string;configured?:boolean;issues?:string[]}|null=null;
-  try{const out=await api<{result:string;telegram:{recipients:number;connected:string[];message:string;bot?:string;configured?:boolean;issues?:string[]}}>(grant,'telegram/trial-forms','POST',{formNo:no.current,heading,site:selection.site,region:selection.region,group:selection.employeeGroup,company:selection.company,department:selection.department,fields:data});tg={result:out.result,...out.telegram};try{const list=JSON.parse(localStorage.getItem(DRAFT_KEY)||'[]');list.unshift(record);localStorage.setItem(DRAFT_KEY,JSON.stringify(list.slice(0,200)));}catch{/* ignore */}localStorage.removeItem(AUTOSAVE);setPopup(tg);removeTrialDrafts([no.current]);}
+  try{const out=await api<{result:string;formNo?:string;telegram:{recipients:number;connected:string[];message:string;bot?:string;configured?:boolean;issues?:string[]}}>(grant,'telegram/trial-forms','POST',{formNo:no.current,heading,site:selection.site,region:selection.region,group:selection.employeeGroup,company:selection.company,department:selection.department,fields:data});tg={result:out.result,...out.telegram};if(out.formNo&&out.formNo!==no.current){removeTrialDrafts([no.current]);no.current=out.formNo;record.formNo=out.formNo;}try{const list=JSON.parse(localStorage.getItem(DRAFT_KEY)||'[]');list.unshift(record);localStorage.setItem(DRAFT_KEY,JSON.stringify(list.slice(0,200)));}catch{/* ignore */}localStorage.removeItem(AUTOSAVE);setPopup(tg);removeTrialDrafts([no.current]);}
   catch(e){setError((e as Error).message);setSaving(false);return;}
   finally{setSaving(false);}
   if(data['Result']==='PASS'){const v=(n:string)=>(f.elements.namedItem(n) as HTMLInputElement|null)?.value||'',dobRaw=v('Date of Birth'),post=data['If PASS – recommended for']||data['Post applied for']||selection.department;

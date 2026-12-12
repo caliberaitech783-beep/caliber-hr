@@ -172,7 +172,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(misSync){
         if(!service?.misEmployeeSync)throw problem('Service unavailable',503);
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
-        return send(200,await service.misEmployeeSync(req.headers['x-mis-sync-key'],misSync[1],{after:url.searchParams.get('after')}));
+        return send(200,await service.misEmployeeSync(req.headers['x-mis-sync-key'],misSync[1],{after:url.searchParams.get('after'),trials:url.searchParams.get('trials')}));
       }
       const telegramRoute=path.startsWith('/api/telegram/')?path.slice('/api/telegram/'.length):null;
       const assetRoute=path.startsWith('/api/asset-management/')?path.slice('/api/asset-management/'.length):null;
@@ -269,7 +269,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(finalRosterRoute&&req.method==='GET')result=await service.finalRosterApi(profile,finalRosterRoute[1],url.searchParams);
       else if(loanAction&&req.method==='POST')result=await service.loanAction(profile,loanAction[1],await body(req,8_000));
       else if(employeeWorkingHours&&req.method==='POST')result=await service.importEmployeeWorkingHours(profile,await body(req,6_000_000));
-      else if(employeeMasterUpdate&&req.method==='POST')result=await service.updateEmployeeMasterFromExcel(profile,await body(req,12_000_000));
+      else if(employeeMasterUpdate&&req.method==='POST')result=await service.updateEmployeeMasterFromExcel(profile,await body(req,40_000_000));
       else if(employeeBankDetailsDeleteAll&&req.method==='POST')result=await service.deleteAllEmployeeMasterBankDetails(profile,await body(req,8_000));
       else if(registerRemove&&req.method==='POST')result=await service.removeEmployeeMasterRegister(profile,registerRemove[1],await body(req,8_000));
       else if(deletion&&req.method==='POST'){const input=await body(req);result=deletion[2]==='preview'?await service.deletePreview(profile,deletion[1],input):deletion[2]==='confirm'?await service.deleteRecords(profile,deletion[1],input):deletion[2]==='all-preview'&&deletion[1]==='leaveRequests'?await service.deleteLeavePreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveRequests'?await service.deleteLeaveRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='outDutyRequests'?await service.deleteOdPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='outDutyRequests'?await service.deleteOdRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='leaveAllocations'?await service.deleteAllocationPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveAllocations'?await service.deleteAllocationRecords(profile,input):problem('Not found',404);}

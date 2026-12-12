@@ -85,7 +85,7 @@ export function nextNumber(records: Trial[], offset = 0) {
   const start = month < 4 ? year-1 : year;
   const prefix = `TF/${start}-${String(start+1).slice(-2)}/`;
   const last = Math.max(0,...records.filter(row => row.formNo.startsWith(prefix)).map(row => Number(row.formNo.slice(prefix.length))||0));
-  return prefix+String(last+offset+1).padStart(4,'0');
+  return prefix+String(last+offset+1).padStart(3,'0');
 }
 export function licenceDate(value: string) {
   if (!value) return '';

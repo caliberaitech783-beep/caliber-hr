@@ -131,7 +131,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(headerBox).getByRole('button',{name:'Payroll Management'}));
  expect(decodeURIComponent(window.location.hash)).toBe('#Payroll Management');
  expect(screen.queryByRole('dialog',{name:'Search menus'})).toBeNull();
- fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Master'}));
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Management'}));
  fireEvent.click(searchButton);
  fireEvent.keyDown(screen.getByLabelText('Search menus and sub menus'),{key:'Escape'});
  expect(screen.queryByRole('dialog',{name:'Search menus'})).toBeNull();
@@ -158,16 +158,24 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(sidebar).getByRole('button',{name:'Attendance Management'}));
  expect(screen.getByRole('heading',{name:'Attendance Management'})).toBeTruthy();
  const attendanceMenu=within(sidebar).getByLabelText('Attendance Management submenus');
- for(const group of ['Attendance fetch','Attendance regularization','Shift management','Settings'])expect(within(attendanceMenu).getByText(group)).toBeTruthy();
+ for(const group of ['Attendance fetch','Attendance regularization','Shift management','Settings'])expect(within(attendanceMenu).getByRole('button',{name:group})).toBeTruthy();
  expect(within(attendanceMenu).queryByRole('button',{name:'Biometric integration'})).toBeNull();
- for(const item of ['Trip card and logbook','Biometric Attendance','Late come / early going','Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance','HR policy · attendance'])expect(within(attendanceMenu).getByRole('button',{name:item})).toBeTruthy();
+ for(const item of ['Trip card and logbook','Biometric Attendance'])expect(within(attendanceMenu).getByRole('button',{name:item})).toBeTruthy();
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Attendance regularization'}));
+ expect(within(attendanceMenu).getByRole('button',{name:'Late come / early going'})).toBeTruthy();
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
+ expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toBeTruthy();
+ for(const item of ['Monthly attendance register','Weekly and daily attendance register','Site-wise attendance'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Settings'}));
+ expect(within(attendanceMenu).getByRole('button',{name:'HR policy · attendance'})).toBeTruthy();
  for(const item of ['OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
- fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Monthly attendance register'}));
- expect(screen.getByRole('heading',{name:'Monthly attendance register'})).toBeTruthy();
- expect(within(attendanceMenu).getByRole('button',{name:'Monthly attendance register'})).toHaveAttribute('aria-pressed','true');
- fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Master'}));
- fireEvent.click(screen.getByRole('button',{name:'Employee Management'}));
- expect(screen.getByRole('button',{name:'Employee Management'}).getAttribute('aria-pressed')).toBe('true');
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift roster'}));
+ expect(screen.getByRole('heading',{name:'Shift roster'})).toBeTruthy();
+ expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Management'}));
+ fireEvent.click(screen.getByRole('button',{name:'Add New Employee'}));
+ expect(screen.getByRole('button',{name:'Add New Employee'}).getAttribute('aria-pressed')).toBe('true');
  fireEvent.click(screen.getByRole('button',{name:'Payroll Management'}));
  await screen.findByRole('button',{name:'Salary Scheme'});
  expect(within(sidebar).getByRole('button',{name:'Salary Scheme'})).toBeTruthy();
@@ -199,7 +207,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'Calendar'}));
  expect(screen.getByRole('heading',{name:'HR Calendar',level:2})).toBeTruthy();
  window.location.hash='';
-});
+},20000);
 
 it('shows only explicitly assigned desktop privileges',async()=>{
  const profile={name:'Limited HR user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Employee Master','Employee Directory','Reports & MIS','Administration & Settings'],hrMobileAccess:['Calendar','Asset Management','Approval Master']}};
@@ -208,8 +216,8 @@ it('shows only explicitly assigned desktop privileges',async()=>{
  vi.stubGlobal('fetch',async()=>Response.json({profile,modules:{}}));
  render(<App/>);
  const sidebar=await screen.findByRole('complementary');
- for(const name of ['Dashboard','Employee Master','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
- for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Master','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
+ for(const name of ['Dashboard','Employee Management','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
+ for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Hierarchy','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
  window.location.hash='';
 });
 
@@ -240,7 +248,7 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
  vi.stubGlobal('fetch',request);
  render(<App/>);
  const sidebar=await screen.findByRole('complementary');
- const employeeSubmenu=await within(sidebar).findByLabelText('Employee Master submenus');
+ const employeeSubmenu=await within(sidebar).findByLabelText('Employee Management submenus');
  expect(within(sidebar).queryByLabelText('Master Configuration submenus')).toBeNull();
  if(hasConfigurationAccess){
   const registerLink=within(employeeSubmenu).getByRole('button',{name:'Employee Master'});
@@ -272,9 +280,14 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
   const fetchMock=vi.fn(async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:url.endsWith('telegram/account')?{configured:false,connected:false}:url.endsWith('telegram/hierarchies')?{sites:[],accounts:[],employees:[],deliveries:[]}:url.endsWith('hierarchies')?{rows:[],canWrite:true}:{})));
   vi.stubGlobal('fetch',fetchMock);
-  render(<App/>);
-  expect(await screen.findByRole('button',{name:'Approval Master'})).toBeTruthy();
+  const {container}=render(<App/>);
+  const approvalButton=await screen.findByRole('button',{name:'Approval Hierarchy'});
+  const telegramButton=screen.getByRole('button',{name:'Telegram Hierarchy'});
+  expect(approvalButton).toBeTruthy();
+  expect(telegramButton).toBeTruthy();
+  expect(approvalButton.compareDocumentPosition(telegramButton)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByText('View employee records and pending approvals.')).toBeNull();
+  expect(container.querySelector('.page-title')).toBeNull();
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   fireEvent.click(screen.getByRole('button',{name:'Leave'}));
   await screen.findByRole('heading',{name:'Leave Approval Flow'});
@@ -286,8 +299,15 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   expect(screen.queryByLabelText(/Gate Security/i)).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Gate Pass'}));
   expect(await screen.findByLabelText(/Gate Security — Pulse usernames/i)).toBeTruthy();
-  expect(screen.getByRole('button',{name:'CMLLHRBOT'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'CMLLHRBOT'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Trial Form'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Rectification OTP'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Trial Status bot'})).toBeNull();
+  fireEvent.click(telegramButton);
+  expect(await screen.findByRole('button',{name:'CMLLHRBOT'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Trial Form'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Rectification OTP'})).toBeTruthy();
+  fireEvent.click(approvalButton);
   fireEvent.click(screen.getByRole('button',{name:'Trial Hierarchy'}));
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   window.location.hash='';
