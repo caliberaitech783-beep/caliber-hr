@@ -158,7 +158,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(sidebar).getByRole('button',{name:'Attendance Management'}));
  expect(screen.getByRole('heading',{name:'Attendance Management'})).toBeTruthy();
  const attendanceMenu=within(sidebar).getByLabelText('Attendance Management submenus');
- for(const group of ['Attendance fetch','Attendance regularization','Shift management','Settings'])expect(within(attendanceMenu).getByRole('button',{name:group})).toBeTruthy();
+ for(const group of ['Attendance fetch','Attendance regularization','Shift management'])expect(within(attendanceMenu).getByRole('button',{name:group})).toBeTruthy();
  expect(within(attendanceMenu).queryByRole('button',{name:'Biometric integration'})).toBeNull();
  for(const item of ['Trip card and logbook','Biometric Attendance'])expect(within(attendanceMenu).getByRole('button',{name:item})).toBeTruthy();
  fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Attendance regularization'}));
@@ -166,10 +166,9 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
  expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toBeTruthy();
  for(const item of ['Monthly attendance register','Weekly and daily attendance register','Site-wise attendance'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
- fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Settings'}));
- expect(within(attendanceMenu).getByRole('button',{name:'HR policy · attendance'})).toBeTruthy();
+ expect(within(attendanceMenu).queryByRole('button',{name:'Settings'})).toBeNull();
+ expect(within(attendanceMenu).queryByRole('button',{name:'HR policy · attendance'})).toBeNull();
  for(const item of ['OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
- fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
  fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift roster'}));
  expect(screen.getByRole('heading',{name:'Shift roster'})).toBeTruthy();
  expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toHaveAttribute('aria-pressed','true');
