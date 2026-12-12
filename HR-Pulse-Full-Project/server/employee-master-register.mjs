@@ -344,21 +344,33 @@ const trialData = `jsonb_build_object(
   'reportingTo','','contact',COALESCE(${trialField('Mobile no.')},''),'email','',
   'status',CASE WHEN t.data->>'stage'='CLEARED' THEN 'Trial – cleared, joining pending' ELSE 'Trial – under approval' END,
   'accommodation','','messPlan','')`;
+/* Read so that it stays quick however many trials were passed (owner, 12 Dec 2026: Employee Master showed "Unable to
+   complete the request" for everyone once every passed trial was listed, not only those holding a number; the list
+   ran past the 5 seconds). A trial form holds its documents: each form is read once, without them, and everything
+   else is worked out from that small copy. The trials that already have a joining form are listed once, not looked
+   up again for each candidate, and the register is asked only about a candidate who holds a number. */
+const trialSets = `, trial_joined AS MATERIALIZED (
+  SELECT name FROM hr_records WHERE kind='trialJoinings'
+), trial_form AS MATERIALIZED (
+  SELECT id,code,name,updated_at,data - ARRAY['attachments','history','docs'] AS data
+  FROM hr_records WHERE kind='trialForms' AND status='ACTIVE'
+), trial_pass AS MATERIALIZED (
+  SELECT t.id,t.code,t.name,t.updated_at,t.data,${numberSql("t.data->>'employeeCode'")} AS number
+  FROM trial_form t
+  WHERE t.data->'fields'->>'Result'='PASS' AND t.code NOT IN (SELECT name FROM trial_joined)
+), trial AS MATERIALIZED (
+  SELECT DISTINCT ON (${trialId}) t.id,t.data->>'siteCode' AS site_key,t.name,${trialData} AS data
+  FROM trial_pass t
+  WHERE t.number='' OR (t.number NOT IN (SELECT employee_number FROM live)
+    AND NOT EXISTS (SELECT 1 FROM hr_employee_master_register r
+      WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
+        AND ${numberSql("r.data->>'employeeId'")}=t.number))
+  ORDER BY ${trialId},t.updated_at DESC
+)`;
 const trialLines = `
   UNION ALL
-  SELECT * FROM (
-    SELECT DISTINCT ON (${trialId}) t.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
-      COALESCE(s.code,'') AS site_code,t.name,${trialData} AS data,'trial'::text AS source
-    FROM hr_records t
-    LEFT JOIN hr_records s ON s.kind='sites' AND s.code=t.data->>'siteCode'
-    WHERE t.kind='trialForms' AND t.status='ACTIVE' AND t.data->'fields'->>'Result'='PASS'
-      AND NOT EXISTS (SELECT 1 FROM hr_records j WHERE j.kind='trialJoinings' AND j.name=t.code)
-      -- Each list of numbers is built once, not once per candidate: the page has only 5 seconds.
-      AND (${numberSql("t.data->>'employeeCode'")}='' OR ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT employee_number FROM live))
-      AND (${numberSql("t.data->>'employeeCode'")}='' OR ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT ${numberSql("r.data->>'employeeId'")}
-        FROM hr_employee_master_register r WHERE hr_employee_register_visible(r.site_code,r.name,r.data)))
-    ORDER BY ${trialId},t.updated_at DESC
-  ) trial`;
+  SELECT t.id,s.id,COALESCE(s.name,''),COALESCE(s.code,''),t.name,t.data,'trial'
+  FROM trial t LEFT JOIN hr_records s ON s.kind='sites' AND s.code=t.site_key`;
 export const registerLines = (withJoined,compact=false,withTrials=false) => `WITH live AS MATERIALIZED (
   SELECT DISTINCT ON (s.id,${numberSql('e.code')}) e.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
     COALESCE(s.code,'') AS site_code,e.name,${numberSql('e.code')} AS employee_number,${joinedData()} AS data
@@ -370,7 +382,7 @@ export const registerLines = (withJoined,compact=false,withTrials=false) => `WIT
   FROM hr_employee_master_register r
   LEFT JOIN live j ON j.site_id=r.site_id AND j.employee_number=${numberSql("r.data->>'employeeId'")}
   WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
-), lines AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
+)${withTrials?trialSets:''}, lines AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
   SELECT id,site_id,site_name,site_code,name,data,'register' AS source FROM imported${withJoined?`
   UNION ALL
   SELECT j.id,j.site_id,j.site_name,j.site_code,j.name,j.data,'joining' FROM live j
