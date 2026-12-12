@@ -56,6 +56,14 @@ Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process
 - The previous joining record (found by Aadhaar or old Employee ID) fills personal, contact, ID, bank, licence, family and work experience. Posting, joining date, **salary**, education and documents are entered again. Old service is saved as `Rejoin - …` fields.
 - Submit goes through the same approval as a new joining. The number is new (`employee-code/next` with `rejoin`); the old record is not changed or marked LEFT.
 
+# A Director-approved trial candidate goes to Pulse-II with the Employee ID (12 December 2026)
+
+Owner, 12 December 2026: "Entry should fetch in MIS After Director Approval", "This changes should not affect any other changes or functionality", then "its employee id should fetch in MIS". This replaces the switched-off TRIAL feed below, and the plan to show the TF form number in Pulse-II.
+
+- `employees` and `employee-changes` with `trials=tf` or `trials=1` add each candidate the Directors approved who has not joined, with the Employee ID reserved at PASS. Nothing before the approval. Status is blank. The joining form keeps the same ID.
+- Only a trial that holds a reserved number (passed since 11 December with an Aadhaar) and whose number no register or joining line holds. One approved before this release reaches Pulse-II at its nightly match (02:00).
+- HR Pulse's Employee Master, payroll, attendance and every other lookup are unchanged.
+
 # A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
 
 **Switched off the same day** (`TRIAL_FEED=false` in `mis-employee-sync.mjs`): no trial line is sent to Pulse-II. The owner then said the Driver Trainer's PASS must not give a permanent ID: MIS should show the TF form number, and the permanent ID comes after the Directors approve and Site HR fills the joining form, with the TF trips moved to it. That design is not built. Do not switch the feed on as it is.

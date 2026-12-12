@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {createMisEmployeeSync,mergeEmployees,employeeNumber,employeeChanges,CHANGE_BATCH,RECENT_LIMIT,CHANGES_SQL,RECENT_SQL,REGISTER_FOR_SQL,JOINED_FOR_SQL} from './mis-employee-sync.mjs';
+import {createMisEmployeeSync,mergeEmployees,employeeNumber,employeeChanges,CHANGE_BATCH,RECENT_LIMIT,CHANGES_SQL,RECENT_SQL,REGISTER_FOR_SQL,JOINED_FOR_SQL,TRIAL_SQL} from './mis-employee-sync.mjs';
 import {createApi} from './app.mjs';
 // The way back (a site move made in Pulse-II) is checked with the copy: this file is on the list the deploy runs.
 import './mis-site-move.test.mjs';
@@ -129,15 +129,13 @@ test('the change list is written by the database and HR Pulse starts even if it 
  assert.match(index,/employee-changes-schema\.sql',import\.meta\.url\),'utf8'\)\)\s*\.catch\(/);
 });
 
-test('a trial candidate is sent only to a Pulse-II that asks, and never beside an employee line',async()=>{
- const trial=(employeeId,stage)=>({employeeId,name:'Trial Man',siteCode:'WCL-SASTI',site:'Sasti OC',post:'Driver',stage,contact:''});
- const pool={query:async sql=>({rows:sql.includes("kind='trialForms'")?[trial('CMLL22501','RESULT'),trial('CMLL22502','CLEARED'),trial('CMLL100','RESULT')]
-  :sql.includes('hr_employee_master_register')?[{employeeId:'CMPL100',name:'Old Hand'}]:[]})};
- const off=createMisEmployeeSync(pool,{syncKey:KEY});
- assert.deepEqual((await off.misEmployeeSync(KEY,'employees',{trials:'1'})).employees.map(row=>row.employeeId),['CMPL100'],'switched off: no trial line even when asked');
- const sync=createMisEmployeeSync(pool,{syncKey:KEY,trialFeed:true});
- assert.equal((await sync.misEmployeeSync(KEY,'employees')).employees.length,1);
- const {employees}=await sync.misEmployeeSync(KEY,'employees',{trials:'1'});
- assert.deepEqual(employees.map(row=>[row.employeeId,row.status,row.site,row.designation,row.source]),[
-  ['CMPL100','','','','HR register'],['CMLL22501','TRIAL','Sasti OB','Driver','HR trial'],['CMLL22502','','Sasti OB','Driver','HR trial']]);
+test('a Director-approved trial candidate goes to Pulse-II with the Employee ID, never beside an employee line',async()=>{
+ const trial=employeeId=>({employeeId,name:'Trial Man',siteCode:'WCL-SASTI',site:'Sasti OC',post:'Driver',contact:''});
+ const pool={query:async sql=>({rows:sql.includes("kind='trialForms'")?[trial('CMLL22502'),trial('CMLL100')]
+  :sql.includes('hr_employee_master_register')?[{employeeId:'CMPL100',name:'Old Man'}]:[]})};
+ const sync=createMisEmployeeSync(pool,{syncKey:KEY});
+ for(const trials of ['tf','1'])assert.deepEqual((await sync.misEmployeeSync(KEY,'employees',{trials})).employees.map(row=>[row.employeeId,row.status,row.site,row.designation,row.source]),
+  [['CMPL100','','','','HR register'],['CMLL22502','','Sasti OB','Driver','HR trial']],'a held number sends no trial line');
+ assert.deepEqual((await sync.misEmployeeSync(KEY,'employees',{})).employees.map(row=>row.employeeId),['CMPL100'],'an older Pulse-II gets no trial line');
+ assert.match(TRIAL_SQL,/t\.data->>'stage'='CLEARED'/,'nothing before the Directors approve');
 });

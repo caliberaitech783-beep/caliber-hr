@@ -44,20 +44,20 @@ export const JOINED_SQL=`SELECT ${JOINED_COLUMNS} ${JOINED_FROM} ORDER BY e.code
 // The same two reads for some people only. hr_employee_number is the database's reading of a number (employee-changes-schema.sql).
 export const REGISTER_FOR_SQL=`SELECT ${REGISTER_COLUMNS} FROM hr_employee_master_register WHERE ${isEmployeeEntry} AND hr_employee_number(data->>'employeeId')=ANY($1::text[]) ORDER BY site_code,lower(name),id`;
 export const JOINED_FOR_SQL=`SELECT ${JOINED_COLUMNS} ${JOINED_FROM} AND hr_employee_number(e.code)=ANY($1::text[]) ORDER BY e.code`;
-// A candidate the Driver Trainer passed and the Directors have not decided yet (owner, 12 Dec 2026): sent with the
-// Employee ID reserved at the trial (trial-employee-id.mjs) and status TRIAL, so Pulse-II can put them on a card with a
-// TRIAL mark and hold their salary. After the Directors approve (stage CLEARED) the status is blank; rejected, they are
-// no longer sent. Only a Pulse-II that asks (trials=1) gets these lines: an older one would take them for employees.
+// A candidate the Directors have approved and who has not joined yet (owner, 12 Dec 2026: "Entry should fetch in MIS
+// After Director Approval", "its employee id should fetch in MIS"). Sent with the Employee ID reserved at the trial
+// (trial-employee-id.mjs), the same ID the joining form keeps, so the cards stay with the person. Before the Directors'
+// approval nothing is sent. Only a Pulse-II that asks (trials=tf, or the earlier trials=1) gets these lines.
 const TRIAL_COLUMNS=`t.data->>'employeeCode' AS "employeeId",t.name,COALESCE(s.name,'') AS site,t.data->>'siteCode' AS "siteCode",
  COALESCE(NULLIF(t.data->'fields'->>'If PASS – recommended for',''),NULLIF(t.data->'fields'->>'Post applied for',''),t.data->>'department','') AS post,
- COALESCE(t.data->>'stage','') AS stage,COALESCE(t.data->'fields'->>'Mobile no.','') AS contact`;
+ COALESCE(t.data->'fields'->>'Mobile no.','') AS contact`;
 const TRIAL_FROM=`FROM hr_records t LEFT JOIN hr_records s ON s.kind='sites' AND s.code=t.data->>'siteCode'
- WHERE t.kind='trialForms' AND t.status='ACTIVE' AND t.data->'fields'->>'Result'='PASS' AND COALESCE(t.data->>'employeeCode','')<>''
+ WHERE t.kind='trialForms' AND t.status='ACTIVE' AND t.data->'fields'->>'Result'='PASS' AND t.data->>'stage'='CLEARED' AND COALESCE(t.data->>'employeeCode','')<>''
  AND NOT EXISTS(SELECT 1 FROM hr_records j WHERE j.kind='trialJoinings' AND j.name=t.code)`;
 export const TRIAL_SQL=`SELECT ${TRIAL_COLUMNS} ${TRIAL_FROM} ORDER BY t.updated_at DESC`;
 export const TRIAL_FOR_SQL=`SELECT ${TRIAL_COLUMNS} ${TRIAL_FROM} AND hr_employee_number(t.data->>'employeeCode')=ANY($1::text[]) ORDER BY t.updated_at DESC`;
 const trialLine=row=>{const code=text(row.siteCode);
- return line({...row,region:code.split('-')[0],site:SITE_NAMES[code]||text(row.site),department:row.post,designation:row.post,category:'',status:row.stage==='CLEARED'?'':'TRIAL'},'HR trial');};
+ return line({...row,region:code.split('-')[0],site:SITE_NAMES[code]||text(row.site),department:row.post,designation:row.post,category:'',status:''},'HR trial');};
 export const CHANGE_BATCH=5000;
 export const CHANGES_SQL=`SELECT seq::text AS seq,old_number,new_number FROM hr_employee_changes WHERE seq>$1::bigint ORDER BY seq LIMIT ${CHANGE_BATCH}`;
 // A change made in a transaction that is still open is not visible yet although later numbers already are. So the
@@ -125,13 +125,11 @@ export async function employeeChanges(pool,after,{trials=false}={}){
  return {ready:true,after:from,latest,more,numbers,...mergeEmployees(register.rows,joined.rows,trial.rows)};
 }
 
-// Off (owner, 12 December 2026): a trial person gets no permanent Employee ID in MIS before the Directors approve and
-// Site HR fills the joining form. Until the trial form number can serve as the ID in MIS, no trial line is sent.
-export const TRIAL_FEED=false;
+export const TRIAL_FEED=true;
 export function createMisEmployeeSync(pool,{syncKey=process.env.MIS_SYNC_KEY,trialFeed=TRIAL_FEED}={}){
  return {
   async misEmployeeSync(key,what,{after,trials}={}){
-   const withTrials=trialFeed&&trials==='1';
+   const withTrials=trialFeed&&(trials==='tf'||trials==='1');
    if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
    if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
    const at=new Date().toISOString();
