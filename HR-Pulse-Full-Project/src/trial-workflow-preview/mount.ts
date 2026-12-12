@@ -7,11 +7,12 @@ import {candidateProblem, canApprove, date, DOCS, equipment, indiaDay, indiaTime
   isOtpRole, NEXT, nextNumber, normalizeTrialApproval, post, resultMessage, ROLES, STAGES, VEHICLES, voteResult, type Candidate, type DrivingLicenceClass, type Outcome, type Role, type Trial} from './records';
 import {approvalTable, detailView, esc, otpPanel, overviewTable, trainerForms, type OtpGroup} from './views';
 import {getTrialResultFile, removeTrialResultFiles, saveTrialResultFiles} from './trialResultFiles';
-import {deliveryStatus, fetchReviewQueue, fetchTrialTrainer, requestOtp, sendApproval, sendPart1, sendResults, verifyOtp, type Delivery, type TrialScope} from './telegramSend';
+import {deliveryStatus, fetchReviewQueue, fetchTrialTrainer, requestOtp, sendApproval, sendPart1, sendResults, verifyOtp, type Delivery, type TrialScope,fetchTrialFiles,tooLargeMessage,MAX_TRIAL_FILE_BYTES,type ServerTrialFile} from './telegramSend';
 import {siteDisplayName} from '../siteNames';
 import {mergeReviewed} from './reviewQueue';
 import {findPreviousTrial} from './previousTrial';
 import type {TrialMatch} from '../TrialAadhaarHistory';
+import type {ExistingEmployee,PreviousTrial} from './previousTrial';
 import {optimizeDrivingVideo} from './optimizeDrivingVideo';
 import {trialRoute} from './routing';
 import {openFormSmartPrint} from './formSmartPrint';
@@ -468,11 +469,12 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     checkedAadhaar='';
     aadhaarHistoryPending=false;
   }
-  async function checkAadhaarHistory(number:string) {
+  /* A typed number is checked without holding the Submit button. */
+  async function checkAadhaarHistory(number:string,typed=false) {
     const grant=savedSession()?.grant;
     if(!grant||checkedAadhaar===number||aadhaarHistoryPending)return;
     const version=++aadhaarLookupVersion;
-    aadhaarHistoryPending=true;
+    aadhaarHistoryPending=!typed;
     updateSingleActions();
     const previous=await findPreviousTrial(number,previousTrialRows(),grant);
     if(effects.signal.aborted||version!==aadhaarLookupVersion)return;
@@ -480,18 +482,30 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     updateSingleActions();
     if(digits(value('#f_aadhaar'))!==number||savedSession()?.grant!==grant)return;
     if(!previous.unavailable)checkedAadhaar=number;
-    if(previous.match)showAadhaarHistory([{match:previous.match}]);
-    else if(previous.unavailable)toast('Could not check previous trials. Scan the card again to retry.');
+    if(previous.match||previous.employees.length)showAadhaarHistory(historyEntries(previous),previous.employees);
+    else if(previous.unavailable&&!typed)toast('Could not check previous trials. Scan the card again to retry.');
   }
-  function showAadhaarHistory(results:{match:TrialMatch;scan?:number}[]) {
+  /* The last trial by date, and a recorded PASS too when that is another one. */
+  function historyEntries({match,last}:PreviousTrial):{match:TrialMatch;scan?:number}[] {
+    const list=[last,match].filter((item):item is TrialMatch=>Boolean(item));
+    return list.filter((item,index)=>list.findIndex(other=>other.formNo===item.formNo)===index).map(item=>({match:item}));
+  }
+  function showAadhaarHistory(results:{match:TrialMatch;scan?:number}[],employees:(ExistingEmployee&{scan?:number})[]=[]) {
     const active=root.activeElement||document.activeElement;
-    aadhaarHistoryFocus=active instanceof HTMLElement?active:null;
-    $('#aadhaarHistoryTitle').textContent=results.length===1?'Previous trial found':'Previous trials found';
-    $('#aadhaarHistoryResults').innerHTML=results.map(({match,scan})=>{
+    if($('#aadhaarHistory').hidden)aadhaarHistoryFocus=active instanceof HTMLElement?active:null;
+    $('#aadhaarHistoryTitle').textContent=employees.length?'Already an employee':results.length===1?'Previous trial found':'Previous trials found';
+    $('#aadhaarHistoryResults').innerHTML=employees.map(employee=>`<div class="aadhaar-history-result">
+        <strong>${employee.scan===undefined?'':`Scan ${employee.scan}: `}This Aadhaar belongs to an existing employee</strong>
+        <dl><dt>Employee ID</dt><dd>${esc(employee.code||'Not recorded')}</dd><dt>Name</dt><dd>${esc(employee.name)}</dd>
+        <dt>Site</dt><dd>${esc(employee.site?siteDisplayName(employee.site):'Not recorded')}</dd><dt>Status</dt><dd>${esc(employee.status||'Not recorded')}</dd></dl>
+      </div>`).join('')+results.map(({match,scan})=>{
       const failed=match.result==='FAIL';
       return `<div class="aadhaar-history-result ${failed?'p-fail':'p-pass'}">
         <strong>${scan===undefined?'':`Scan ${scan}: `}${failed?'FAIL':'PASS'}</strong>
-        <dl><dt>Equipment</dt><dd>${esc(match.equipment||'Not recorded')}</dd>
+        <dl><dt>Trial date</dt><dd>${esc(trialDay(match.trialDate))}</dd>
+        <dt>Conducted by</dt><dd>${esc(match.conductedBy||'Not recorded')}</dd>
+        <dt>Remarks</dt><dd>${esc(match.remarks||'Not recorded')}</dd>
+        <dt>Equipment</dt><dd>${esc(match.equipment||'Not recorded')}</dd>
         <dt>Site</dt><dd>${esc(match.site?siteDisplayName(match.site):'Not recorded')}</dd>
         ${failed?`<dt>Reason</dt><dd>${esc(match.failureReason||'Not recorded')}</dd>`:''}</dl>
       </div>`;
@@ -499,6 +513,10 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     $('.wrap').inert=true;
     $('#aadhaarHistory').hidden=false;
     $('#aadhaarHistoryClose').focus();
+  }
+  function trialDay(value:string) {
+    const date=new Date(value);
+    return !value||Number.isNaN(date.getTime())?value||'Not recorded':date.toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'});
   }
   function closeAadhaarHistory() {
     $('#aadhaarHistory').hidden=true;
@@ -512,6 +530,8 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   $('#f_aadhaar').addEventListener('input',()=>{
     resetAadhaarHistoryCheck();
     updateSingleActions();
+    const typed=digits(value('#f_aadhaar'));
+    if(typed.length===12&&!aadhaarScanPending)void checkAadhaarHistory(typed,true);
   });
   $('#f_veh').innerHTML = VEHICLES.map(item=>`<label class="chk"><input type="checkbox" name="f_vehicle" value="${esc(item)}"> ${esc(item)}</label>`).join('')
     + '<input id="f_vother" type="text" placeholder="Other machine" aria-label="Other machine" style="max-width:180px" hidden>';
@@ -663,6 +683,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     const rows = bulk.filter(hasBulkCandidate);
     const issues: string[] = [];
     const duplicates:{match:TrialMatch;scan:number}[]=[];
+    const existing:(ExistingEmployee&{scan:number})[]=[];
     const checked=new Set<string>();
     const historyRows=previousTrialRows();
     let applied = 0;
@@ -684,8 +705,9 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
           checked.add(number);
           const previous=await findPreviousTrial(number,historyRows,grant);
           if(effects.signal.aborted||savedSession()?.grant!==grant)return;
-          if(previous.match)duplicates.push({match:previous.match,scan:index+1});
-          else if(previous.unavailable)issues.push(`${file.name}: Could not check previous trials.`);
+          duplicates.push(...historyEntries(previous).map(entry=>({...entry,scan:index+1})));
+          existing.push(...previous.employees.map(employee=>({...employee,scan:index+1})));
+          if(!previous.match&&previous.unavailable)issues.push(`${file.name}: Could not check previous trials.`);
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : 'The scan failed.';
@@ -694,7 +716,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     }
     if (applied) bulk = rows;
     bulkStatus(`${applied} of ${files.length} Aadhaar scans applied. Review the rows before submitting.`,issues);
-    if(duplicates.length)showAadhaarHistory(duplicates);
+    if(duplicates.length||existing.length)showAadhaarHistory(duplicates,existing);
   }
   for (const [button,selector,load] of [
     ['#bExcelUpload','#bExcelFile',(files: File[])=>importBulkExcel(files[0])],
@@ -920,6 +942,10 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
       }
       return;
     } else {
+      if (file.size>MAX_TRIAL_FILE_BYTES) {
+        toast(tooLargeMessage(file.name));
+        return;
+      }
       if (!/\.(pdf|jpe?g|png)$/i.test(file.name) || (file.type && !['application/pdf','image/jpeg','image/png'].includes(file.type))) {
         toast('Choose a PDF, JPG or PNG trial result file.');
         return;
@@ -1039,6 +1065,32 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     $('#modalBox').innerHTML=detailView(row,role,canJoin(),otpApproval());
     $('#modal').hidden=false;
     $('#mClose').focus();
+    if(row.result&&savedSession()?.grant)void showServerFiles(row);
+  }
+  let serverFiles:ServerTrialFile[]=[];
+  /* Files this browser does not hold itself (entered on the trainer's device) come from the server. */
+  async function showServerFiles(row:Trial) {
+    serverFiles=[];
+    let files:ServerTrialFile[]=[],problem='';
+    try {files=await fetchTrialFiles(row.formNo);} catch(error) {problem=error instanceof Error?error.message:'Try again.';}
+    if(effects.signal.aborted||detailId!==row.id)return;
+    const held={trialResult:row.outcome?.attachment,drivingVideo:row.outcome?.videoAttachment};
+    serverFiles=files.filter(file=>!held[file.kind as keyof typeof held]);
+    const box=root.querySelector('#mServerFiles');
+    if(!box)return;
+    box.innerHTML=problem?`<p class="note" role="alert">Could not load the trial files: ${esc(problem)}</p>`
+      :serverFiles.length?`<div class="secbar">Trial files <em>from the Driver Trainer</em></div><div class="actions">${serverFiles.map((file,index)=>`<button type="button" class="link trial-result-filename" data-server-file="${index}">Download ${file.kind==='drivingVideo'?'driving video':'trial result'}: ${esc(file.name)}</button>`).join('')}</div>`:'';
+  }
+  function downloadServerFile(file:ServerTrialFile) {
+    try {
+      const bytes=Uint8Array.from(atob(file.data),char=>char.charCodeAt(0));
+      const url=URL.createObjectURL(new Blob([bytes],{type:file.mime}));
+      const link=document.createElement('a');
+      link.href=url;
+      link.download=file.name;
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch {toast('Could not open this file.');}
   }
   function closeDetails(restore=true) {
     $('#modal').hidden=true;
@@ -1068,6 +1120,8 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
       const row=records.find(item=>item.id===detailId);
       if (row&&isClearedForJoining(row)&&!openingJoining) void openJoining(prepareJoining([row]));
     }
+    const serverFile=target.dataset.serverFile;
+    if(serverFile!==undefined&&serverFiles[Number(serverFile)])downloadServerFile(serverFiles[Number(serverFile)]);
     if(target.hasAttribute('data-download-result')){
       const attachment=records.find(row=>row.id===detailId)?.outcome?.attachment;
       if (attachment) void downloadTrialResult(attachment);

@@ -1,8 +1,11 @@
+import {createDashboardJoinings} from './dashboard-joinings.mjs';
+import {createDocumentAlerts} from './document-alerts.mjs';
 import {resolveLegacyJoiningCompany} from './joining-company.mjs';
 import {requestEmployeeLookups,registerRequestEmployee,registerEmployeeKinds} from './request-employees.mjs';
 const registerRequestKinds=['leaveRequests','outDutyRequests'];
 import {managementModules} from './management-modules.mjs';
 import {createTelegram,telegramLeaveFlow,odSiteFlow,telegramSteps,queueTelegram,leaveMessage,employeeActor,queueLeaveStep,leaveBot} from './telegram.mjs';
+import {withDesignation} from './employee-designation.mjs';
 import {leaveOtpMessage,LEAVE_OTP_MINUTES,LEAVE_OTP_ATTEMPTS} from './leave-request-bot.mjs';
 import {beforeNewOtp,beforeOtpCheck,wrongSoFar} from './otp-limits.mjs';
 import {odApprovalWorkflow} from './out-duty.mjs';
@@ -280,7 +283,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         const prefix=otpKeyPrefix(record.kind,approval.id),key=prefix+resends;
         if(resends&&afterCommit)afterCommit(()=>closeOtpMessages({like:prefix+'%',except:key,note:otpReplacedNote(istNow())}));
         if(record.kind==='employees')await queueTelegram(db,key,to,trackOtpMessage({record:approval.record_snapshot||record,siteName,otp,requestedBy:requester.name||requester.actor,minutes:LEAVE_OTP_MINUTES}),additionBot(),trackMarkup(approval.id,stage));
-        else await queueTelegram(db,key,to,leaveOtpMessage({record,siteName,otp,requestedBy:requester.name||requester.actor}),leaveBot());
+        else await queueTelegram(db,key,to,leaveOtpMessage({record:await withDesignation(db,record),siteName,otp,requestedBy:requester.name||requester.actor}),leaveBot());
         await audit(db,requester.actor,record.kind==='employees'?'EMPLOYEE_OTP_REQUEST':'LEAVE_OTP_REQUEST',record.kind,record.id,{stage:stage+1,sentTo:to});
         return {status:'OTP_SENT',expires,sentTo:to};
    }
@@ -341,7 +344,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const lpcConvert=createLpcConvert(pool).lpcConvert;
   /* Payslip generation › Payslips from Salary Processing (sheet-payslips.mjs): the saved Pulse-II sheets, read only. */
   const sheetPayslips=createSheetPayslips(pool).sheetPayslips;
-  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+  return {...createDashboardJoinings(pool),...createDocumentAlerts(pool),...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
@@ -765,7 +768,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           const decision={actor:profile.actor,name:profile.name,telegramId:account?.telegram_user_id,at:history.at(-1).at,comments};
           if(state==='PENDING')await queueLeaveStep(db,{key:id+':decision:'+approval.version,record,steps:approvalSteps(approval),stage,siteName,sender:profile.actor,decision});
           else{const employee=await employeeActor(db,record.data.employeeId,approval.requested_by);
-           await queueTelegram(db,id+':decision:'+approval.version,[employee,approval.requested_by,handoverActor].filter(Boolean).filter(notSender(profile.actor)),leaveMessage(record,state,{siteName,firstRole:'HOD',...decision}),leaveBot());}
+           await queueTelegram(db,id+':decision:'+approval.version,[employee,approval.requested_by,handoverActor].filter(Boolean).filter(notSender(profile.actor)),leaveMessage(await withDesignation(db,record),state,{siteName,firstRole:'HOD',...decision}),leaveBot());}
         }else if(flow){
           const employee=await employeeActor(db,record.data.employeeId,approval.requested_by);
           const flowSteps=approvalSteps(approval),stageRole=flowSteps[approval.stage]?.label.replace(/ — .*/,''),nextRole=flowSteps[stage]?.label.replace(/ — .*/,'');
@@ -773,7 +776,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
            :(state==='APPROVED'?[employee,flow.siteHr,...flow.directors,handoverActor]:state==='REJECTED'?[employee,flow.siteHr,flow.regionalHr]:[employee,flow.regionalHr]);
           const siteName=approval.record_snapshot.telegramSiteName||(await db.query("SELECT s.name FROM hr_records e JOIN hr_records s ON s.id::text=e.data->>'siteId' AND s.kind='sites' WHERE e.id::text=$1 AND e.kind='employees'",[record.data.employeeId||''])).rows[0]?.name;
           const account=(await db.query('SELECT telegram_user_id FROM hr_telegram_accounts WHERE actor=$1',[profile.actor])).rows[0];
-          await queueTelegram(db,id+':decision:'+approval.version,recipients,leaveMessage(record,state,{siteName,firstRole:flow.firstRole,stageRole,nextRole,actor:profile.actor,name:profile.name,telegramId:account?.telegram_user_id,at:history.at(-1).at,comments}));
+          await queueTelegram(db,id+':decision:'+approval.version,recipients,leaveMessage(await withDesignation(db,record),state,{siteName,firstRole:flow.firstRole,stageRole,nextRole,actor:profile.actor,name:profile.name,telegramId:account?.telegram_user_id,at:history.at(-1).at,comments}));
         }
         await audit(db,profile.actor,input.decision,record.kind,record.id,{stage:approval.stage+1,comments,...(handoverActor?{chargeEmployeeId:record.data.chargeEmployeeId}:{})});
         /* A Director decided the OTP step (a tap or in HRMS): every Director's OTP message of it is closed with the result. */

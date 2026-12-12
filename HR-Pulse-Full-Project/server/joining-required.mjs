@@ -14,8 +14,13 @@ export const requiredEmployeeDetail = label => requiredDetails.has(label);
 
 // Working Hours (owner, 28 Nov 2026) is asked for on every new joining. The dashboard checks employees saved before
 // it existed too, so it passes {workingHours:false} and does not list each of them as missing it.
-export function missingJoiningField(office = {}, {workingHours = true} = {}) {
-  if(!['Single','Unmarried','Married','Divorced'].includes(office['Marital Status']))return 'Marital Status';
+export function missingJoiningField(office = {}, options = {}) {
+  return missingJoiningFields(office, options)[0];
+}
+// Every required detail still missing, the first one first (the dashboard lists them all).
+export function missingJoiningFields(office = {}, {workingHours = true} = {}) {
+  const missing=[];
+  if(!['Single','Unmarried','Married','Divorced'].includes(office['Marital Status']))missing.push('Marital Status');
   const required = [...requiredDetails,...(workingHours?[WORKING_HOURS_FIELD]:[]),'Candidate photo','Aadhaar (masked display)'];
   const siteJoining = ['WCL','NCL'].includes(office['Joining Category *']);
   const driverOrOperator = ['Driver','Operator'].includes(office['Employee Category']);
@@ -25,7 +30,7 @@ export function missingJoiningField(office = {}, {workingHours = true} = {}) {
   for(let index=0;index<5;index++){
     const entered=['Family Member Name','Relationship','Family Date of Birth','Contact No.','Occupation','Dependent? (Y/N)'].some(key=>String(office[key]||'').split('|')[index]?.trim());
     const aadhaar=String(office['Aadhaar Number']||'').split('|')[index]?.trim()||'';
-    if(entered&&!/^\d{12}$/.test(aadhaar))return `Aadhaar Number ${index+1}`;
+    if(entered&&!/^\d{12}$/.test(aadhaar))missing.push(`Aadhaar Number ${index+1}`);
   }
   if(siteJoining)required.push('Identification mark');
   if(driverOrOperator){
@@ -37,7 +42,7 @@ export function missingJoiningField(office = {}, {workingHours = true} = {}) {
     required.push(messPlanSites.has(office['Site / Project'])?'Mess Plan':'Accommodation Category');
   }
   if(standard||salaryType==='NON'||salaryType==='SITE_STAFF')required.push('Monthly Gross Salary');
-  return required.find(label=>!filled(office[label]));
+  return [...missing,...required.filter(label=>label!=='Marital Status'&&!filled(office[label]))];
 }
 
 // Owner, 21 Nov 2026: the employee's own Date of Birth must give an age of at least 18 years as of today's date in India.

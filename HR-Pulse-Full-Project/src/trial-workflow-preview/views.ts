@@ -144,6 +144,7 @@ export function detailView(row: Trial, role: Role, canOpenJoining = false, otpAp
     ${table(['Document','Seen','Remarks'],DOCS.map(([key,label])=>`<tr><td>${label}</td><td>${esc(row.docs[key]?.seen)||'–'}</td><td>${esc(row.docs[key]?.remarks)}</td></tr>`).join(''),420)}
     <div class="secbar">Part 2 – Trial result <em>Driver Trainer</em></div>
     <div class="rows" style="border:1px solid var(--line-strong)">${item('Result',resultPill(row))}${section(resultDetails(row))}${out?.attachment ? item('Trial result file', `<button type="button" class="link trial-result-filename" data-download-result>Download ${esc(out.attachment.name)}</button>`) : ''}${out?.videoAttachment ? item('Driving video', `<button type="button" class="link trial-result-filename" data-download-driving-video>Download ${esc(out.videoAttachment.name)}</button>`) : ''}</div>
+    <div id="mServerFiles"></div>
     <div class="secbar">Approvals</div><div class="sigs">${signs}</div>
     ${approvalNotes(row).map(([who,note])=>`<p class="note"><b>${esc(who)}:</b> ${esc(note)}</p>`).join('')}
     ${row.stage===role && ['pm','ohr','rhr','director'].includes(role) ? `<div class="actions"><input id="mNote" aria-label="Decision note" placeholder="Note (required to reject)"><button type="button" class="btn no" data-decide="reject">Reject</button><button type="button" class="btn ok" data-decide="approve">Approve as ${ROLES[role]}</button>${isOtpRole(role)&&otpApproval?'<span class="note">Out of station? Office HR can request an OTP on the CALIBER Trial Status bot.</span>':''}</div>`:''}`;

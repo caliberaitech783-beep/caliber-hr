@@ -54,7 +54,7 @@ export const LEAVE_REQUEST_CONNECTED='Connected to CALIBER Leave Request. Your l
 export const LEAVE_REQUEST_WELCOME='Welcome to CALIBER Leave Request. Ask HR for your personal join link (Approval Master › Leave Request bot), open it and tap Start. Raise leave in HRMS › Leave.';
 
 const fmt=value=>value?new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date(value)):'–';
-const leaveLines=(record,siteName)=>[`🏢 Site: ${siteName||'–'}`,`🆔 Request ID: ${record.code}`,`👤 Employee: ${record.data?.employeeName||record.name||'–'}`,`📅 Leave: ${fmt(record.data?.fromDate)} to ${fmt(record.data?.toDate)} (${record.data?.days??'–'} day${Number(record.data?.days)===1?'':'s'})`,`📝 Reason: ${record.data?.name||record.name||'–'}`];
+const leaveLines=(record,siteName)=>[`🏢 Site: ${siteName||'–'}`,`🆔 Request ID: ${record.code}`,`👤 Employee: ${record.data?.employeeName||record.name||'–'}`,...(record.data?.designation?[`💼 Designation: ${record.data.designation}`]:[]),`📅 Leave: ${fmt(record.data?.fromDate)} to ${fmt(record.data?.toDate)} (${record.data?.days??'–'} day${Number(record.data?.days)===1?'':'s'})`,`📝 Reason: ${record.data?.name||record.name||'–'}`];
 /* To Regional HR when the HOD approves: the Directors approve in HRMS; the OTP is the backup when they are out of station. */
 export function leaveOtpNeededMessage({record,siteName,hod}){
  return ['🔔 DIRECTORS\' OTP NEEDED – LEAVE REQUEST','',...leaveLines(record,siteName),`✅ Approved by HOD: ${hod||'–'}`,'',

@@ -531,6 +531,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       <SmartPrintToolbar key={view==='bank'?view:sectionSlug} title={reportTitle} subtitle={[data?.sites.find(entry=>entry.code===site)?.label||'All sites',query&&`Search “${query}”`].filter(Boolean).join(' · ')}
         list={view==='bank'?'employee-master-bank':`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}
         moreExcel={view==='employees'?{label:'Download all sections (Excel)',run:()=>exportEmployees(true)}:undefined}/>
+      {/* Owner, 12 Dec 2026: the complete Employee Master in one download, not section by section. */}
+      {view==='employees'&&<button type="button" disabled={!canDownload||exporting} title="Every section and column of every employee of the chosen site and search, in one Excel file" onClick={()=>void exportEmployees(true)}>{exporting?'Preparing…':'Download complete data (Excel)'}</button>}
       {data?.canImport && <label className="file-label" title="Choose a file, then filter and tick the lines to import">Import Excel
         <input aria-label={view==='bank'?'Import Bank Details Excel':'Import HR employee data'} type="file" accept={view==='bank'?'.xlsx,.xls':'.xlsx,.xls,.json'} disabled={importing||loading} onChange={event=>{
           const file = event.target.files?.[0];

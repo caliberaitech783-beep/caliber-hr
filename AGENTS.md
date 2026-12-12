@@ -1,3 +1,17 @@
+# Dashboard alerts, Aadhaar pop-up, joining form download and more (ten points, 12 December 2026)
+
+Owner's list of 12 December 2026 (pasted twice, the second wording: Office HR sees their site alone, RHR all sites together, the Director all pending joinings together).
+
+- **Dashboard strip** on every view: pending joinings, incomplete entries, document alerts (`src/DashboardAlerts.tsx`, inside `src/Dashboard.tsx`).
+- **Pending Approvals** view: offices, then employees, with the step and who it waits for, missing attachments (photo, Aadhaar, driving licence for drivers / operators) and data to correct (`server/dashboard-joinings.mjs`, `GET /api/dashboard/joinings`). It replaces the old "Pending employee entries" table. Only HR Pulse joining records are checked, not imported Employee Master lines.
+- **Whose offices** (`server/dashboard-scope.mjs`): Regional HR and Directors every office; a Site HR / Office HR of Approval Master › Hierarchy only that office; any other HR login its Pulse sites. PM and employee logins get none.
+- **Alerts & Notifications** view (`server/document-alerts.mjs`): per site, Pending / Expired / Expires this month (VTC, IME / PME from the joining form or Employee Master at OB / COAL sites; DL for drivers / operators), four site documents for every site but the two offices, and five vehicle documents for every vehicle entered there or in Asset Management. Site and vehicle documents are entered or imported from Excel there (table `hr_site_documents`, never in the purge). A document with a date and no copy is "Not uploaded". The alerts are kept five minutes.
+- **Employee Master**: "Download complete data (Excel)" button = every section in one file; the open section's download is unchanged.
+- **Telegram**: messages that ask for or lead to a Director's approval carry the employee's name and designation (`server/employee-designation.mjs`). Recipients and routes are unchanged.
+- **Aadhaar pop-up**: `telegram/trial-history` also returns `employees` (ID, name, site, status; all sites; `server/aadhaar-lookup.mjs`) and each trial's remarks and conductedBy. The Trial Form checks on scan and on a typed number; the joining form warns only (`src/JoiningFormDone.tsx`), it blocks nothing.
+- **Trial files**: the trial form window loads the Driver Trainer's result file and video from `telegram/trial-form` (who may read is unchanged, so the site PM sees them); over 4 MB is refused, not cut.
+- **After joining**: Download joining form (PDF) and Edit Employee Master, also on Completed Form. A form waiting for approval still cannot be edited.
+- Tests: `server/dashboard-alerts.test.mjs`, `server/aadhaar-lookup.test.mjs`, `src/DashboardAlerts.test.tsx`, `src/JoiningFormDone.test.tsx`, `src/trial-workflow-preview/trialFiles.test.ts`.
 # Payslips from Salary Processing, for every employee on the sheet (12 December 2026)
 
 Owner, 12 December 2026, when Bulk payslips found nobody at Dudhichua OB West: add imported Employee Master employees ("Yes, add them"). Asked, he chose the **Salary Processing sheet** as the figures, available **as soon as the sheet is saved**.

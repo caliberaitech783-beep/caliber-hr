@@ -4,7 +4,7 @@ import {api,type Lookup,type RecordRow} from './api';
 import {Approvals,Overview} from './Modules';
 import PulseIIPayrollPage from './PulseIIPayrollPages';
 import WorkingNow from './WorkingNow';
-import {missingJoiningField} from '../server/joining-required.mjs';
+import {DashboardAlertStrip,DocumentAlerts,JoiningDashboard} from './DashboardAlerts';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 export const dashboardTabs=[
@@ -19,17 +19,6 @@ export type DashboardView=DashboardTab|typeof PAYROLL_DASHBOARD;
 
 type Employee=Omit<RecordRow,'data'>&{data:Record<string,unknown>;office:Record<string,unknown>};
 type EmployeePage={rows:Omit<Employee,'office'>[];total:number;pageSize:number};
-
-function employeeDetails(employee:Employee){
-  const {data,office}=employee;
-  const missing:string[]=[];
-  if(!String(office.UAN||office['UAN No.']||data.uan||'').trim())missing.push('UAN');
-  const role=[office['Employee Category'],office['Designation *'],data.designationTitle].join(' ');
-  if(/\b(driver|operator)\b/i.test(role)&&!String(office['VT Certificate No.']||data.vtc||'').trim())missing.push('VTC');
-  const required=Object.keys(office).length?missingJoiningField(office,{workingHours:false}):undefined;
-  if(required)missing.push(required);
-  return missing;
-}
 
 function EmployeeDashboard({grant,tab}:{grant:string;tab:DashboardTab}){
   const [employees,setEmployees]=useState<Employee[]|null>(null);
@@ -66,7 +55,6 @@ function EmployeeDashboard({grant,tab}:{grant:string;tab:DashboardTab}){
   const departmentNames=new Map(departments.map(row=>[row.id,row.name]));
   const departmentCounts=new Map<string,number>();
   const statusCounts=new Map<string,number>();
-  const pending=employees?.filter(row=>['ACTIVE','APPROVED','PENDING'].includes(row.status)).map(row=>({row,fields:employeeDetails(row)})).filter(({fields})=>fields.length)||[];
   for(const employee of employees||[]){
     const department=String(employee.office['Department *']||employee.office.Department||departmentNames.get(String(employee.data.departmentId))||employee.data.department||'Unassigned');
     departmentCounts.set(department,(departmentCounts.get(department)||0)+1);
@@ -74,18 +62,13 @@ function EmployeeDashboard({grant,tab}:{grant:string;tab:DashboardTab}){
   }
   const totals=byDepartment?departmentCounts:statusCounts;
   /* One-click heading sorting (owner, 30 Nov 2026, sorting audit). The counts open in name order. */
-  const pendingSort=useTableSort(pending,({row,fields},key)=>key==='code'?row.code:key==='name'?row.name:fields.join(', '));
   const totalSort=useTableSort([...totals].sort(([a],[b])=>a.localeCompare(b)),([name,count],key)=>key==='count'?count:name,{key:'name',direction:'asc'});
 
   return <section className="data-card">
-    <div className="data-heading"><div><h2>{tab==='Pending Approvals'?'Pending employee entries':tab}</h2>
-      {tab==='Pending Approvals'&&<p>Review missing UAN, applicable VTC, and other required joining details.</p>}</div>
+    <div className="data-heading"><div><h2>{tab}</h2></div>
       <button type="button" onClick={()=>setRefresh(value=>value+1)}>Refresh</button>
     </div>
-    {error?<p role="alert" className="error">{error}</p>:!employees?<p role="status">Loading employee records…</p>:tab==='Pending Approvals'?
-      pending.length?<div className="table-scroll"><table><thead><tr><SortableHeader label="Employee code" sortKey="code" sort={pendingSort.sort} onSort={pendingSort.onSort}/><SortableHeader label="Employee" sortKey="name" sort={pendingSort.sort} onSort={pendingSort.onSort}/><SortableHeader label="Pending details" sortKey="details" sort={pendingSort.sort} onSort={pendingSort.onSort}/></tr></thead><tbody>
-        {pendingSort.sorted.map(({row,fields})=><tr key={row.id}><td>{row.code}</td><td>{row.name}</td><td>{fields.join(', ')}</td></tr>)}
-      </tbody></table></div>:<p>No pending employee details found.</p>:
+    {error?<p role="alert" className="error">{error}</p>:!employees?<p role="status">Loading employee records…</p>:
       totals.size?<div className="table-scroll"><table><thead><tr><SortableHeader label={byDepartment?'Department':'Status'} sortKey="name" sort={totalSort.sort} onSort={totalSort.onSort}/><SortableHeader label="Employees" sortKey="count" sort={totalSort.sort} onSort={totalSort.onSort}/></tr></thead><tbody>
         {totalSort.sorted.map(([name,count])=><tr key={name}><td>{name}</td><td>{count}</td></tr>)}
       </tbody></table></div>:<p>No employee records found.</p>}
@@ -108,11 +91,13 @@ export default function Dashboard({tab,select,grant,actor,notice,canSeeEmployees
       {!payrollView&&onPayrollDashboard&&<button type="button" className="dashboard-payroll-link" title="Opens the Payroll Dashboard under Payroll Management" onClick={onPayrollDashboard}><ExternalLink aria-hidden="true"/>{PAYROLL_DASHBOARD}</button>}
     </div>
     <WorkingNow grant={grant}/>
+    {canSeeEmployees&&<DashboardAlertStrip grant={grant} open={select}/>}
     {tab===PAYROLL_DASHBOARD&&payrollView&&<PulseIIPayrollPage name="Payroll Dashboard"/>}
     {(tab==='Management Dashboard'||tab==='HR Dashboard')&&<Overview grant={grant} report={tab==='Management Dashboard'} onEmployees={onEmployees} showEmployees={showEmployees}/>}
-    {(tab==='Employee Summary'||tab==='Department-Wise Dashboard'||tab==='Pending Approvals')&&(canSeeEmployees?
+    {(tab==='Employee Summary'||tab==='Department-Wise Dashboard')&&(canSeeEmployees?
       <EmployeeDashboard key={grant+tab} grant={grant} tab={tab}/>:<p>Employee record access is required for this view.</p>)}
+    {tab==='Pending Approvals'&&(canSeeEmployees?<JoiningDashboard key={grant} grant={grant}/>:<p>Employee record access is required for this view.</p>)}
     {tab==='Pending Approvals'&&(canApprove?<Approvals grant={grant} actor={actor} notice={notice}/>:<p>Approval Management access is required to review approvals.</p>)}
-    {tab==='Alerts & Notifications'&&<section className="data-card"><h2>Alerts & Notifications</h2><p>Review employee details and approval requests that need attention.</p><button type="button" onClick={()=>select('Pending Approvals')}>Open Pending Approvals</button></section>}
+    {tab==='Alerts & Notifications'&&(canSeeEmployees?<DocumentAlerts key={grant} grant={grant}/>:<p>Employee record access is required for this view.</p>)}
   </>;
 }

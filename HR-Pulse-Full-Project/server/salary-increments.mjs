@@ -165,11 +165,16 @@ export const requestNo = (number, createdAt) => `INC/${financialYear(createdAt)}
 
 /* ---------- Telegram (CALIBER HR bot) ---------- */
 const openButton = {inline_keyboard: [[{text: 'Open Salary Increment', url: INCREMENT_URL}]]};
+/** Who the request is about, with designations; a long list stops well inside Telegram's 4096 characters. */
+function peopleLines(people = []) {
+  const shown = people.slice(0, 30).map((p, i) => `${i + 1}. ${p.name}${p.designation ? ` · ${p.designation}` : ''}`);
+  return shown.length ? ['', ...shown, ...(people.length > shown.length ? [`…and ${people.length - shown.length} more (see Salary Increment)`] : [])] : [];
+}
 export function noticeText(kind, request) {
   const head = {RHR: '📈 SALARY INCREMENT – RHR APPROVAL', DIRECTOR: '📈 SALARY INCREMENT – DIRECTOR APPROVAL', APPROVED: '🟢 SALARY INCREMENT APPROVED', REJECTED: '❌ SALARY INCREMENT REJECTED'}[kind];
   return [head, `${request.no} · ${request.site} · ${SALARY_TYPES[request.salaryType] || request.salaryType}`,
     `${request.count} employee${request.count === 1 ? '' : 's'} · increase ${rupees(request.increaseMonth)} a month${request.arrear ? ` · arrears ${rupees(request.arrear)}` : ''}`,
-    `Effective ${request.effectiveDate.split('-').reverse().join('-')}`, `By ${request.by}${request.remark ? ' · ' + request.remark : ''}`, '',
+    `Effective ${request.effectiveDate.split('-').reverse().join('-')}`, `By ${request.by}${request.remark ? ' · ' + request.remark : ''}`, ...peopleLines(request.people), '',
     kind === 'APPROVED' ? 'The revised salary is in payroll from the effective month.' : kind === 'REJECTED' ? 'Open Salary Increment for the reason.' : 'Open Payroll Management › Salary Increment › Approval.'].join('\n');
 }
 
@@ -251,6 +256,7 @@ export function createSalaryIncrements(pool, {today = indiaDay, syncKey = proces
     if (!lines.length || !to.length) return;
     const first = lines[0];
     const request = {no: first.no, site: first.site, salaryType: first.salaryType, count: lines.length, effectiveDate: first.effectiveDate,
+      people: lines.map(l => ({name: l.name, designation: l.designation})),
       increaseMonth: round(lines.reduce((s, l) => s + (l.unit === 'day' ? (l.newAmount - l.oldAmount) * HPC_DAYS : l.newAmount - l.oldAmount), 0)),
       arrear: round(lines.reduce((s, l) => s + l.arrearAmount, 0)), by: first.lastBy || first.createdBy, remark: first.lastRemark || ''};
     // A savepoint, so a notice that cannot be queued never stops the approval.

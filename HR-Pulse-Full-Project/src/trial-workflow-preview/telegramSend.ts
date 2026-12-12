@@ -34,8 +34,11 @@ const dataUrl = (name: string, url: string, kind?:Attachment['kind']): Attachmen
   const m = String(url||'').match(/^data:([^;,]+)[^,]*,(.*)$/);
   return m ? {name: name+(m[1].includes('png')?'.png':m[1].includes('pdf')?'.pdf':'.jpg'), mime: m[1], data: m[2],kind} : null;
 };
-const fileAttachment = (file?: File,kind?:Attachment['kind']) => new Promise<Attachment | null>(resolve => {
-  if (!file || file.size > 4*1024*1024) {resolve(null); return;}
+export const MAX_TRIAL_FILE_BYTES = 4*1024*1024;
+export const tooLargeMessage = (name:string) => `${name} is larger than 4 MB. Choose a smaller file.`;
+const fileAttachment = (file?: File,kind?:Attachment['kind']) => new Promise<Attachment | null>((resolve,reject) => {
+  if (!file) {resolve(null); return;}
+  if (file.size > MAX_TRIAL_FILE_BYTES) {reject(new Error(tooLargeMessage(file.name))); return;}
   const reader = new FileReader();
   reader.onload = () => {const m = String(reader.result||'').match(/^data:([^;,]+)[^,]*,(.*)$/); resolve(m ? {name: file.name, mime: m[1], data: m[2],kind} : null);};
   reader.onerror = () => resolve(null);
@@ -49,6 +52,13 @@ export async function fetchTrialTrainer(scope:TrialScope):Promise<TrialTrainer>{
 export async function fetchReviewQueue(scope:TrialScope):Promise<Trial[]>{
   const out=await api<{rows:ReviewRecord[]}>(grantOrThrow(),'telegram/trial-review-queue','POST',target(scope));
   return (out.rows||[]).map(reviewTrial).filter((row):row is Trial=>Boolean(row));
+}
+
+/* The Driver Trainer's files as the server holds them, for someone on another device (the Site PM). */
+export type ServerTrialFile = {name: string; mime: string; data: string; kind?: string};
+export async function fetchTrialFiles(formNo:string):Promise<ServerTrialFile[]>{
+  const out=await api<{data:{attachments?:ServerTrialFile[]}}>(grantOrThrow(),'telegram/trial-form','POST',{formNo});
+  return (out.data?.attachments||[]).filter(file=>file.kind==='trialResult'||file.kind==='drivingVideo');
 }
 
 /* Human-readable delivery line for the popup. */

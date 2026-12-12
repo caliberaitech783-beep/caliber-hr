@@ -58,7 +58,7 @@ for(const uploadFails of [false,true])it(`preserves all six-step entries and doc
   fireEvent.click(screen.getByRole('button',{name:'Retry document upload'}));
   await waitFor(()=>expect(screen.queryByRole('heading',{name:'Document Checklist',level:2})).not.toBeInTheDocument());
   expect(await screen.findByRole('heading',{name:'Employee Verify',level:2})).toBeVisible();
-  expect(await screen.findByText('Employee One')).toBeVisible();
+  expect((await screen.findAllByText('Employee One')).length).toBeGreaterThan(0);
   expect(screen.getByText('PENDING',{exact:true})).toBeVisible();
   expect(requests.api.mock.calls.some(call=>call[1]==='approvals/employees')).toBe(true);
   expect(requests.api.mock.calls.filter(call=>call[1]==='import/employees')).toHaveLength(1);

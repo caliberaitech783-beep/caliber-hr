@@ -339,7 +339,7 @@ export function otpMessage({site, from, to, rows, otp, requestedBy, minutes = OT
   return ['🔐 OTP FOR BIOMETRIC RECTIFICATION', '', `Site: ${site}`, `Dates: ${dmy(from)} to ${dmy(to)}`, `Requested by: ${requestedBy} (Office HR)`,
     `Changes: ${rows.length} day${rows.length === 1 ? '' : 's'}, ${employees} employee${employees === 1 ? '' : 's'}`, '',
     `OTP: ${otp} (valid ${minutes} min)`, `Tell this OTP to ${requestedBy} only if you approve every change below.`, '',
-    ...rows.map((r, i) => `${i + 1}. ${r.code || r.biometricId} ${r.name}\n   ${dmy(r.date)}: ${r.to === 'P' ? `${r.bio || 'MP'} → P (${r.remark})` : `P* → ${r.bio || 'MP'} (correction taken back)`}${r.locked ? ' · locked day' : ''}`)].join('\n');
+    ...rows.map((r, i) => `${i + 1}. ${r.code || r.biometricId} ${r.name}${r.designation ? ` · ${r.designation}` : ''}\n   ${dmy(r.date)}: ${r.to === 'P' ? `${r.bio || 'MP'} → P (${r.remark})` : `P* → ${r.bio || 'MP'} (correction taken back)`}${r.locked ? ' · locked day' : ''}`)].join('\n');
 }
 
 /** The CMLLHRBOT message for opening locked days again. */
