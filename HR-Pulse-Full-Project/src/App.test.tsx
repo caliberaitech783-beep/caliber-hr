@@ -131,7 +131,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(headerBox).getByRole('button',{name:'Payroll Management'}));
  expect(decodeURIComponent(window.location.hash)).toBe('#Payroll Management');
  expect(screen.queryByRole('dialog',{name:'Search menus'})).toBeNull();
- fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Master'}));
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Management'}));
  fireEvent.click(searchButton);
  fireEvent.keyDown(screen.getByLabelText('Search menus and sub menus'),{key:'Escape'});
  expect(screen.queryByRole('dialog',{name:'Search menus'})).toBeNull();
@@ -165,9 +165,9 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Monthly attendance register'}));
  expect(screen.getByRole('heading',{name:'Monthly attendance register'})).toBeTruthy();
  expect(within(attendanceMenu).getByRole('button',{name:'Monthly attendance register'})).toHaveAttribute('aria-pressed','true');
- fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Master'}));
- fireEvent.click(screen.getByRole('button',{name:'Employee Management'}));
- expect(screen.getByRole('button',{name:'Employee Management'}).getAttribute('aria-pressed')).toBe('true');
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Management'}));
+ fireEvent.click(screen.getByRole('button',{name:'Add New Employee'}));
+ expect(screen.getByRole('button',{name:'Add New Employee'}).getAttribute('aria-pressed')).toBe('true');
  fireEvent.click(screen.getByRole('button',{name:'Payroll Management'}));
  await screen.findByRole('button',{name:'Salary Scheme'});
  expect(within(sidebar).getByRole('button',{name:'Salary Scheme'})).toBeTruthy();
@@ -202,7 +202,7 @@ it('shows only explicitly assigned desktop privileges',async()=>{
  vi.stubGlobal('fetch',async()=>Response.json({profile,modules:{}}));
  render(<App/>);
  const sidebar=await screen.findByRole('complementary');
- for(const name of ['Dashboard','Employee Master','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
+ for(const name of ['Dashboard','Employee Management','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
  for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Master','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
  window.location.hash='';
 });
@@ -234,7 +234,7 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
  vi.stubGlobal('fetch',request);
  render(<App/>);
  const sidebar=await screen.findByRole('complementary');
- const employeeSubmenu=await within(sidebar).findByLabelText('Employee Master submenus');
+ const employeeSubmenu=await within(sidebar).findByLabelText('Employee Management submenus');
  expect(within(sidebar).queryByLabelText('Master Configuration submenus')).toBeNull();
  if(hasConfigurationAccess){
   const registerLink=within(employeeSubmenu).getByRole('button',{name:'Employee Master'});
