@@ -5,20 +5,16 @@ import {Download,RefreshCw} from 'lucide-react';
 import {api,type Lookup,type Module} from './api';
 import BiometricMachines,{type Machine} from './BiometricMachines';
 import MachineMaster from './MachineMaster';
-import PunctualitySummary from './PunctualitySummary';
 import ShiftMaster from './ShiftMaster';
 import MisAttendance from './MisAttendance';
-import AttendanceRegister from './AttendanceRegister';
 import type {BridgePc} from './BridgePcs';
 import {AttendanceRosterPage} from './AttendanceRoster';
 import {usePolicy} from './AttendancePolicy';
-import HRCalendar from './HRCalendar';
 import ManualBiometric from './ManualBiometric';
 import DatMachineMaster from './DatMachineMaster';
 import Rectification from './Rectification';
 import FinalAttendanceRoster from './FinalAttendanceRoster';
 import DatDeputation from './DatDeputation';
-import {LeaveRequests} from './LeaveMaster';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {OT_PAID} from './otSwitch';
@@ -28,7 +24,6 @@ import './attendance.css';
    Other Masters › HR Policy Master. */
 const ALL_ATTENDANCE_MENU=[
  {group:'Attendance fetch',items:['Trip card and logbook','Biometric Attendance']},
- {group:'Attendance regularization',items:['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday']},
  {group:'Shift management',items:['Shift roster']},
 ] as const;
 /* OT is not calculated for now (owner, 2 Dec 2026, src/otSwitch.ts): no Overtime tab. */
@@ -37,14 +32,11 @@ export const ATTENDANCE_MENU=ALL_ATTENDANCE_MENU.map(g=>({...g,items:g.items.fil
 export type AttendanceView=typeof ALL_ATTENDANCE_MENU[number]['items'][number];
 /** The regularization screens are tabs on one page (owner, 28 Nov 2026). OD, Miss punch, Gate pass, Overtime and
     Weekly off and holiday are not in the sidebar; they open from the tab row of Late come / early going. */
-export const REGULARIZATION_TABS=(['Late come / early going','OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'] as const).filter(shown);
-const TAB_ONLY:readonly string[]=[...REGULARIZATION_TABS.slice(1),'Overtime'];
-const TAB_LABEL:Record<string,string>={'OD (on duty)':'OD'};
 export const attendanceViews:string[]=ATTENDANCE_MENU.flatMap(g=>[...g.items]);
 /** The sub menus listed in the sidebar. */
-export const attendanceSidebarViews:string[]=attendanceViews.filter(v=>!TAB_ONLY.includes(v));
+export const attendanceSidebarViews:string[]=[...attendanceViews];
 /** The sidebar entry that stays highlighted while a view is open. */
-export const attendanceSidebarView=(view:string)=>TAB_ONLY.includes(view)?REGULARIZATION_TABS[0]:view;
+export const attendanceSidebarView=(view:string)=>attendanceViews.includes(view)?view:attendanceViews[0];
 export const attendanceGroup=(view:string)=>ATTENDANCE_MENU.find(g=>(g.items as readonly string[]).includes(view))?.group||'';
 /** The legacy sheet-upload module opened on one view, rating days with the saved policy. */
 export const legacyModuleUrl=(view:string,policy?:AttendancePolicy)=>hrAsset('attendance-module.html')+'?'+new URLSearchParams({view,...(policy?{grace:String(policy.graceMinutes),full:String(policy.fullDutyHours),absent:String(policy.absentBelowHours),lunch:String(policy.lunchMinutes),perCut:String(policy.lateEarlyPerHalfCut)}:{})});
@@ -97,23 +89,13 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
  useEffect(()=>setPicked(view),[view]);
  const current=(attendanceViews.includes(picked)?picked:'Trip card and logbook') as AttendanceView;
  const open=(next:AttendanceView)=>{setPicked(next);onNavigate?.(next);};
- const tabbed=(REGULARIZATION_TABS as readonly string[]).includes(current);
  return <section className="attendance-module attendance" aria-label="Attendance Management">
   <div className="attendance-head">
    <div><h1>Attendance Management</h1><p className="attendance-crumb">{attendanceGroup(current)} › {current}</p></div>
   </div>
-  {tabbed&&<div className="module-tabs attendance-reg-tabs" role="tablist" aria-label="Attendance regularization">
-   {REGULARIZATION_TABS.map(tab=><button key={tab} type="button" role="tab" aria-selected={current===tab} className={current===tab?'selected':''} onClick={()=>open(tab)}>{TAB_LABEL[tab]||tab}</button>)}
-  </div>}
   {current==='Trip card and logbook'&&<MisAttendance grant={grant} policy={policy}/>}
   {/* Biometric Attendance (owner, 28 Nov 2026): Manual Biometric, imported from each machine's .DAT file. Final Attendance Roster (29 Nov 2026): drivers from Pulse-II's Roster 1 with other staff, read only. */}
   {current==='Biometric Attendance'&&<><div className="module-tabs attendance-reg-tabs" role="tablist" aria-label="Biometric Attendance">{([['machines','Machine Master'],['manual','Manual Biometric'],['staff','Other Staff'],['rectify','Rectification'],['final','Final Report'],['roster','Final Attendance Roster'],['deputation','Working at another site']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={biometricTab===id} className={biometricTab===id?'selected':''} onClick={()=>{setDatJump(null);setBiometricTab(id);}}>{label}</button>)}</div>{biometricTab==='machines'?<DatMachineMaster grant={grant} onImport={(site,machineNo)=>{setDatJump({site,machineNo});setBiometricTab('manual');}}/>:biometricTab==='roster'?<FinalAttendanceRoster grant={grant}/>:biometricTab==='deputation'?<DatDeputation grant={grant}/>:biometricTab==='rectify'||biometricTab==='final'?<Rectification grant={grant} view={biometricTab}/>:<ManualBiometric key={biometricTab+(datJump?datJump.site+datJump.machineNo:'')} grant={grant} otherStaff={biometricTab==='staff'} jump={datJump} onMachineMaster={()=>{setDatJump(null);setBiometricTab('machines');}}/>}</>}
-  {current==='Late come / early going'&&<PunctualitySummary grant={grant} initialMonth={indiaToday().slice(0,7)}/>}
-  {current==='OD (on duty)'&&<LeaveRequests grant={grant} focus="od" odModule={config.outDutyRequests} actor={actor} canApprove={canApprove} notice={notice}/>}
-  {current==='Miss punch'&&<AttendanceRegister grant={grant} mode="miss"/>}
-  {current==='Gate pass'&&<><LeaveRequests grant={grant} focus="gate" gateModule={config.gatePasses} actor={actor} canApprove={canApprove} notice={notice}/><AttendanceRegister grant={grant} mode="gate"/></>}
-  {current==='Overtime'&&(OT_PAID?<MisAttendance grant={grant} overtimeOnly policy={policy}/>:<p className="help-text">OT is not calculated for now.</p>)}
-  {current==='Weekly off and holiday'&&<><p className="help-text">Weekly off: offices take Sunday off; sites run all 7 days on shift rotation. Holidays come from the holiday list of each site below and show as H in the attendance register.</p><HRCalendar grant={grant} config={config}/></>}
   {current==='Shift roster'&&<>
    {shiftModule&&<div className="module-tabs" aria-label="Shift views">
     <button aria-pressed={shiftView==='duties'} className={shiftView==='duties'?'selected':''} onClick={()=>setShiftView('duties')}>Shift attendance</button>
@@ -141,7 +123,6 @@ function BiometricIntegration({grant,policy,onNavigate}:{grant:string;policy?:At
    if(event.origin===(inPulseII?'null':window.location.origin)&&event.source===attendanceFrame.current?.contentWindow){
     if(event.data==='open-hr-mis-attendance')onNavigate?.('Trip card and logbook');
     if(event.data==='open-hr-shift-attendance')onNavigate?.('Shift roster');
-    if(event.data?.view==='hr-punctuality')onNavigate?.('Late come / early going');
    }
   };
   window.addEventListener('message',openView);

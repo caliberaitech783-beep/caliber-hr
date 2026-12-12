@@ -11,10 +11,9 @@ const policy={...DEFAULT_POLICY,exemptRoles:[...DEFAULT_POLICY.exemptRoles]};
 it('groups the Attendance Management sub menus as approved',()=>{
  expect(ATTENDANCE_MENU.map(g=>[g.group,[...g.items]])).toEqual([
   ['Attendance fetch',['Trip card and logbook','Biometric Attendance']],
-  ['Attendance regularization',['Late come / early going','OD (on duty)','Miss punch','Gate pass','Weekly off and holiday']],
   ['Shift management',['Shift roster']],
  ]);
- expect(attendanceGroup('Gate pass')).toBe('Attendance regularization');
+ expect(attendanceGroup('Gate pass')).toBe('');
  expect(legacyModuleUrl('punch',{...policy,graceMinutes:10})).toMatch(/attendance-module\.html\?view=punch&grace=10&full=7&absent=4&lunch=60&perCut=3$/);
 });
 
@@ -86,40 +85,14 @@ it('shows the daily register and gate pass deductions from the server day calcul
  expect(String((fetch.mock.calls.at(-1) as unknown[]|undefined)?.[0])).toMatch(/attendance\/register\?from=\d{4}-\d{2}-01&to=/);
 });
 
-it('opens OD and gate pass from the existing leave screens without the leave form',async()=>{
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>{const q=new URL(url,'https://x').searchParams;return Response.json(url.includes('register')?{...register,from:q.get('from'),to:q.get('to'),rows:[]}:url.includes('policy')?{policy,version:0,canEdit:false}:url.includes('records/')?{rows:[],total:0}:{});}));
- const module={title:'Gate Pass',menu:'Employee Master',fields:[],canWrite:true};
- const {unmount}=render(<AttendanceManagement grant={'a'.repeat(43)} view="Gate pass" config={{gatePasses:module}}/>);
- expect(await screen.findByRole('button',{name:'Gate Pass'})).toBeTruthy();
- expect(screen.queryByRole('button',{name:'Employee Leave Form'})).toBeNull();
- expect(screen.queryByRole('button',{name:'OD Form'})).toBeNull();
- expect(screen.getByText('Attendance regularization › Gate pass')).toBeTruthy();
- unmount();
- render(<AttendanceManagement grant={'a'.repeat(43)} view="OD (on duty)"/>);
- expect(await screen.findByRole('button',{name:'OD Form'})).toBeTruthy();
- expect(screen.queryByRole('button',{name:'Gate Pass'})).toBeNull();
-});
-
-
-it('shows OD, Miss punch, Gate pass and Weekly off and holiday as tabs (OT is not calculated for now: no Overtime tab)',async()=>{
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>{const q=new URL(url,'https://x').searchParams;return Response.json(url.includes('register')?{...register,from:q.get('from'),to:q.get('to'),rows:[]}:url.includes('policy')?{policy,version:0,canEdit:false}:url.includes('records/')?{rows:[],total:0}:{});}));
- const onNavigate=vi.fn();
- render(<AttendanceManagement grant={'a'.repeat(43)} view="Miss punch" onNavigate={onNavigate}/>);
- const tabs=screen.getByRole('tablist',{name:'Attendance regularization'});
- expect(within(tabs).getAllByRole('tab').map(t=>t.textContent)).toEqual(['Late come / early going','OD','Miss punch','Gate pass','Weekly off and holiday']);
- expect(within(tabs).getByRole('tab',{name:'Miss punch'}).getAttribute('aria-selected')).toBe('true');
- fireEvent.click(within(tabs).getByRole('tab',{name:'OD'}));
- expect(onNavigate).toHaveBeenCalledWith('OD (on duty)');
- expect(await screen.findByText('Attendance regularization › OD (on duty)')).toBeTruthy();
-});
-
-it('opens the five tab-only screens from Late come / early going, not from the sidebar',()=>{
+it('fully removes attendance regularization and its tabs',()=>{
+ expect(attendanceSidebarViews).toEqual(['Trip card and logbook','Biometric Attendance','Shift roster']);
+ expect(attendanceSidebarView('Late come / early going')).toBe('Trip card and logbook');
+ expect(attendanceSidebarView('Shift roster')).toBe('Shift roster');
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({})));
  render(<AttendanceManagement grant={'a'.repeat(43)} view="Late come / early going"/>);
- expect(screen.getByRole('tablist',{name:'Attendance regularization'})).toBeTruthy();
- expect(attendanceSidebarViews).toEqual(['Trip card and logbook','Biometric Attendance','Late come / early going','Shift roster']);
- expect(attendanceSidebarView('Overtime')).toBe('Late come / early going');
- expect(attendanceSidebarView('Shift roster')).toBe('Shift roster');
+ expect(screen.queryByRole('tablist',{name:'Attendance regularization'})).toBeNull();
+ expect(screen.queryByText(/Attendance regularization/)).toBeNull();
 });
 
 it('keeps only the trip-card shift roster after biometric removal',()=>{
