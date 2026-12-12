@@ -10,7 +10,7 @@
 .am-split{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;align-items:start}
 .am-main{display:grid;gap:12px;min-width:0}
 .data-card.am-side{padding:10px;position:sticky;top:10px}
-.approval-page .data-card.am-side{display:flex;flex-direction:column;height:calc(100vh - 250px);max-height:680px;min-height:360px}
+.approval-page .data-card.am-side{display:flex;flex-direction:column;position:sticky;top:78px;width:300px;height:calc(100vh - 90px);max-height:none;min-height:360px;align-self:start}
 .am-side>input,.am-search{width:100%;border:1px solid #dcd1e3;border-radius:8px;padding:8px 10px;background:#fff;min-height:36px}
 .am-list{max-height:560px;overflow:auto;margin-top:6px}
 .approval-page .am-list{flex:1;min-height:0;max-height:none}
