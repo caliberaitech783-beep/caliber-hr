@@ -69,6 +69,27 @@ test('fresh database migration and 10,000-employee register stay within the API 
     assert.equal((await find('&joined=0')).total,0);
     await pool.query("INSERT INTO hr_records VALUES(gen_random_uuid(),'trialJoinings','TJ-1','TF-1','{}','ACTIVE')");
     assert.equal((await find()).total,0);
+    // Without a number the form number stands for the Employee ID; the form's documents never reach the page.
+    await pool.query(`INSERT INTO hr_records VALUES(gen_random_uuid(),'trialForms','TF-2','Trial Candidate',
+      '{"siteCode":"SITE-A","stage":"CLEARED","fields":{"Result":"PASS","Post applied for":"Driver"},"attachments":[{"name":"licence.pdf"}],"history":[{"role":"pm"}]}','ACTIVE')`);
+    // A number an employee already holds is that employee, not a second line; a failed trial is not listed.
+    await pool.query(`INSERT INTO hr_records VALUES(gen_random_uuid(),'trialForms','TF-3','Trial Candidate',
+      '{"employeeCode":"CMLL1000","siteCode":"SITE-A","fields":{"Result":"PASS"}}','ACTIVE')`);
+    await pool.query(`INSERT INTO hr_records VALUES(gen_random_uuid(),'trialForms','TF-4','Trial Candidate',
+      '{"siteCode":"SITE-A","fields":{"Result":"FAIL"}}','ACTIVE')`);
+    const byForm=await find();
+    assert.equal(byForm.total,1);assert.equal(byForm.rows[0].employeeId,'TF-2');assert.equal(byForm.rows[0].department,'Driver');
+    assert.equal(byForm.rows[0].status,'Trial – cleared, joining pending');assert.equal(byForm.rows[0].site,'Site A');
+    assert.equal(byForm.rows[0].attachments,undefined);assert.equal(byForm.rows[0].history,undefined);
+    // Many passed trials: the whole page still answers well inside the database's 5 seconds.
+    await pool.query(`INSERT INTO hr_records SELECT gen_random_uuid(),'trialForms','TFM-'||n,'Many Trials '||n,
+      jsonb_build_object('siteCode','SITE-A','fields',jsonb_build_object('Result','PASS'),'attachments',jsonb_build_array(repeat('x',20000))),'ACTIVE'
+      FROM generate_series(1,3000) n`);
+    await pool.query(`INSERT INTO hr_records SELECT gen_random_uuid(),'trialJoinings','TJM-'||n,'TFM-'||n,'{}','ACTIVE' FROM generate_series(1,1500) n`);
+    const manyStarted=performance.now();
+    const many=await service.employeeMasterRegister(admin,new URLSearchParams('search=Many+Trials'));
+    assert.equal(many.total,1500);
+    assert.ok(performance.now()-manyStarted<4000,'the page with 3000 passed trials took '+Math.round(performance.now()-manyStarted)+' ms');
     await pool.query("DELETE FROM hr_records WHERE kind IN ('trialForms','trialJoinings')");
     const source=label=>({sources:[{label,fields:[]}]});
     for(const [site,name,data,visible] of [

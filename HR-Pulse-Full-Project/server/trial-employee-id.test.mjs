@@ -34,6 +34,17 @@ test('the joining form keeps the number the trial was given',async()=>{
 test('only the Employee Master page lists trial candidates',()=>{
  assert.ok(!registerLines(true).includes("'trialForms'"),'payroll, loans, leave and the rest do not see them');
  const listed=registerLines(true,false,true);
- assert.match(listed,/t\.kind='trialForms' AND t\.status='ACTIVE' AND t\.data->'fields'->>'Result'='PASS'/);
+ assert.match(listed,/kind='trialForms' AND status='ACTIVE'/);
+ assert.match(listed,/t\.data->'fields'->>'Result'='PASS'/);
  assert.match(listed,/Trial – under approval/);
+});
+
+// Owner, 12 Dec 2026: Employee Master showed "Unable to complete the request" for everyone once every passed trial
+// was listed; the list ran past the database's 5 seconds.
+test('the trial candidates are read in a way that stays quick',()=>{
+ const listed=registerLines(true,true,true);
+ assert.match(listed,/data - ARRAY\['attachments','history','docs'\]/,'a form is read once, without its documents');
+ assert.match(listed,/t\.code NOT IN \(SELECT name FROM trial_joined\)/,'the joined trials are listed once');
+ assert.ok(!/NOT EXISTS \(SELECT 1 FROM hr_records j/.test(listed),'not looked up again for each candidate');
+ assert.match(listed,/t\.number='' OR \(t\.number NOT IN \(SELECT employee_number FROM live\)/,'the register is asked only about a candidate who holds a number');
 });
