@@ -1331,3 +1331,28 @@ also reads the columns of the workbook the site was imported with. Told the caus
   `SALARY_SCHEME_KEYS`, `JOINING_DATE_KEYS` in `employee-master-register.mjs`).
 - A new "missing" figure on the Dashboard must use the reading the Employee Master page uses for that detail, never a
   shorter one of its own: a wrong "missing" count sends HR to chase details that are already there.
+
+## The approvals pop-up: tick many, one OTP for all (14 December 2026)
+
+The owner sent the "Employee addition — your approval (33)" pop-up: "i want to rebuild and redisgn it with full details such
+as employee name, department, designation, refrence, with tick box at the first also multiple tick option and approve
+option". He saw a clickable preview first and answered "Yes, build as shown". What that decided:
+
+- **One list** (`src/AdditionApprovalPopup.tsx`, lines made in `src/approvalLines.ts`): tick box, name, department,
+  designation, reference, site, approval step, days waiting. Search and filters clear the ticks, so nobody hidden is
+  approved. The names are shown again before anything is saved. Ticked employees are saved one by one; one that is
+  refused stays in the list and is named.
+- It is made of plain `div`s: the app colours every `header`, `aside` and `nav` purple, which hid the names in the old one.
+- **One Directors' OTP for all ticked employees** (`employeeGroupOtp` in `server/service.mjs`, up to 40): the Directors get
+  one Telegram message with the names, the OTP and **Approve all**; it closes the earlier message of each employee. The OTP
+  is for exactly the ticked names. Each employee keeps an OTP record of its own (`LO-…`, with `group`), so the limits of
+  `otp-limits.mjs` are counted on every one of them, whoever it is ticked with. An employee decided meanwhile, or sent a
+  newer OTP, is skipped and named, never approved. An OTP sent for a group is refused for one employee alone.
+- **Vehicle trial forms are in the same pop-up** for the Driver Trainer, PM, Office HR, Regional HR and the Directors:
+  `telegram/trial-awaiting` (no files, no identity numbers), `telegram/trial-decide` and `telegram/trial-popup-result`. The
+  server takes everything from the saved forms, never from the browser; the rules and the Telegram messages are those of
+  `trial-approval` and `trial-result`.
+- The Driver Trainer uploads the result file (up to 3 MB) before a candidate can be ticked. PASS still needs a Yes from
+  every Driver Trainer of the site; FAIL asks who said No.
+- The OTP box rules of 5 December 2026 stay: one box for the names above it, emptied on Resend, when refused and when closed.
+- `server/approval-popup-postgres.test.mjs` and `src/AdditionApprovalPopup.test.tsx` check it.

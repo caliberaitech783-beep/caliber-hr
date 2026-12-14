@@ -69,7 +69,7 @@ import {createTelegramNotifier} from './telegram-notifications.mjs';
 import {initiatedSteps} from './site-staff-routing.mjs';
 import {ADDITION_BOT,queueAdditionStep,parseAdditionCallback,additionActor} from './employee-addition-bot.mjs';
 import {webhookSecretValid,botSecret,botToken,cmllHrEnabled,notSender,telegramUsers,additionBot,closeTelegramMessages} from './telegram.mjs';
-import {employeeTrackSteps,missingTrackApprovers,otpEnterers,isEmployeeTrack,queueTrackStep,trackOtpMessage,trackMarkup,EMPLOYEE_TRACK_BOT,otpKeyPrefix,otpReplacedNote,otpClosedNote,alreadyDecided} from './employee-track.mjs';
+import {employeeTrackSteps,missingTrackApprovers,otpEnterers,isEmployeeTrack,queueTrackStep,trackOtpMessage,trackMarkup,EMPLOYEE_TRACK_BOT,otpKeyPrefix,otpReplacedNote,otpClosedNote,alreadyDecided,GROUP_OTP_MAX,parseGroupOtpCallback,groupOtpKeyPrefix,groupOtpMarkup,trackGroupOtpMessage,groupOtpReplacedNote,groupOtpFinishedNote} from './employee-track.mjs';
 import {odDeliveryBot,queueOdStep,odMessage,parseOdCallback} from './od-telegram.mjs';
 import {requestSiteFilterSql} from './request-site-filter.mjs';
 export function problem(message,status=400) { return Object.assign(new Error(message),{status}); }
@@ -271,6 +271,32 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       closes the older OTP messages. Telegram is called after the commit and never waited for by the request. */
    const istNow=()=>new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
    const closeOtpMessages=input=>{void Promise.resolve().then(()=>closeMessages(pool,input)).catch(error=>console.error('Closing Telegram OTP messages failed',error instanceof Error?error.message:error));};
+   /* One OTP for several employees (employeeGroupOtp): its one message stays open while anyone in it still waits for it, and is
+      closed once everyone in it is decided or has a newer OTP. Never waited for. */
+   const groupOtpCode=ids=>'GO-'+createHash('sha256').update(ids.join(',')).digest('hex').slice(0,12).toUpperCase();
+   function closeFinishedGroups(groups,note){
+        void Promise.resolve().then(async()=>{
+          for(const group of new Set(groups.filter(Boolean))){
+            const waiting=(await pool.query("SELECT 1 FROM hr_records o JOIN hr_approvals a ON a.id::text=o.data->>'approvalId' WHERE o.kind='leaveOtps' AND o.status='PENDING' AND o.data->>'group'=$1 AND a.state='PENDING' AND a.stage=(o.data->>'stage')::int LIMIT 1",[group])).rows.length;
+            if(!waiting)await closeMessages(pool,{like:groupOtpKeyPrefix(group)+'%',note});
+          }
+        }).catch(error=>console.error('Closing Telegram group OTP messages failed',error instanceof Error?error.message:error));
+   }
+   /* The Directors' OTP of one form was right: the step is approved (the last step of a new employee makes them Active). */
+   async function acceptDirectorsOtp(db,{profile,approval,record,steps,old,siteName},afterCommit){
+        const id=approval.id,at=new Date().toISOString();
+        await db.query("UPDATE hr_records SET data=$2,status='APPROVED',updated_at=now() WHERE kind='leaveOtps' AND code=$1",[otpCode(id),{...old,status:'APPROVED',otpHash:null,approvedAt:at,enteredBy:profile.actor}]);
+        const history=[...approval.history,{actor:'directors-otp',stage:approval.stage+1,decision:'APPROVED',comments:`Directors' OTP entered by ${profile.name||profile.actor} (Regional HR)${old.group?`, one OTP for ${old.groupSize} employees`:''}`,at}];
+        /* New employee: the Directors' OTP is the last step, so it makes the employee Active. */
+        const final=approval.stage+1>=steps.length;
+        if(final)await db.query('UPDATE hr_approvals SET stage=$1,state=$2,history=$3,version=version+1,updated_at=now() WHERE id=$4',[approval.stage+1,'APPROVED',JSON.stringify(history),id]);
+        else await db.query('UPDATE hr_approvals SET stage=$1,history=$2,version=version+1,updated_at=now() WHERE id=$3',[approval.stage+1,JSON.stringify(history),id]);
+        if(final)await db.query("UPDATE hr_records SET status=$1,version=version+1,updated_by=$2,updated_at=now() WHERE id=$3",[record.kind==='employees'?'ACTIVE':'APPROVED',profile.actor,record.id]);
+        await audit(db,profile.actor,'APPROVED',record.kind,record.id,{stage:approval.stage+1,via:'directors-otp',...(old.group?{group:old.group,groupSize:old.groupSize}:{})});
+        if(!old.group)afterCommit(()=>closeOtpMessages({like:otpKeyPrefix(record.kind,id)+'%',note:otpClosedNote({approved:true,by:profile.name||profile.actor,viaOtp:true,active:final&&record.kind==='employees',at:istNow()})}));
+        if(final&&record.kind==='employees')await queueTrackStep(db,queueTelegram,additionBot(),{key:id+':otp:'+approval.version,approvalId:id,record:approval.record_snapshot,siteName,steps,stage:approval.stage+1,state:'APPROVED',requestedBy:approval.requested_by,sender:profile.actor,actor:profile.name||profile.actor,decidedAt:new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})});
+        return {status:'APPROVED',final,next:steps[approval.stage+1]?.label||''};
+   }
    async function issueDirectorsOtp(db,{approval,record,steps,stage,requester,siteName,resend=false},afterCommit){
         const code=otpCode(approval.id),old=(await db.query("SELECT data FROM hr_records WHERE kind='leaveOtps' AND code=$1 FOR UPDATE",[code])).rows[0]?.data;
         /* one Resend a minute, and the wrong tries of this step are carried into the new OTP (otp-limits.mjs, audit finding 6) */
@@ -281,6 +307,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         const to=steps[stage].approvers.filter(notSender(requester.actor));
         const prefix=otpKeyPrefix(record.kind,approval.id),key=prefix+resends;
         if(resends&&afterCommit)afterCommit(()=>closeOtpMessages({like:prefix+'%',except:key,note:otpReplacedNote(istNow())}));
+        if(old?.group&&afterCommit)afterCommit(()=>closeFinishedGroups([old.group],otpReplacedNote(istNow())));
         if(record.kind==='employees')await queueTelegram(db,key,to,trackOtpMessage({record:approval.record_snapshot||record,siteName,otp,requestedBy:requester.name||requester.actor,minutes:LEAVE_OTP_MINUTES}),additionBot(),trackMarkup(approval.id,stage));
         else await queueTelegram(db,key,to,leaveOtpMessage({record,siteName,otp,requestedBy:requester.name||requester.actor}),leaveBot());
         await audit(db,requester.actor,record.kind==='employees'?'EMPLOYEE_OTP_REQUEST':'LEAVE_OTP_REQUEST',record.kind,record.id,{stage:stage+1,sentTo:to});
@@ -699,6 +726,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         if(!verify)return issueDirectorsOtp(db,{approval,record,steps,stage:approval.stage,requester:profile,siteName,resend:true},afterCommit);
         const otp=String(input.otp||'').replace(/\D/g,'');
         if(!old||old.stage!==approval.stage)throw problem('Request the OTP from the Directors first.',404);
+        if(old.group)throw problem(`The newest OTP was sent for ${old.groupSize} employees together. Enter it for all of them in the approvals popup, or press Resend OTP for this one.`,409);
         beforeOtpCheck(old);
         if(new Date(old.expires)<new Date())throw problem('OTP expired – press Resend OTP.',410);
         if((old.attempts||0)>=LEAVE_OTP_ATTEMPTS)throw problem('Too many wrong attempts – press Resend OTP.',429);
@@ -707,18 +735,69 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='leaveOtps' AND code=$1",[code,{...old,attempts,wrongTotal:wrongSoFar(old)+1}]);
           return {wrong:LEAVE_OTP_ATTEMPTS-attempts};
         }
-        const at=new Date().toISOString();
-        await db.query("UPDATE hr_records SET data=$2,status='APPROVED',updated_at=now() WHERE kind='leaveOtps' AND code=$1",[code,{...old,status:'APPROVED',otpHash:null,approvedAt:at,enteredBy:profile.actor}]);
-        const history=[...approval.history,{actor:'directors-otp',stage:approval.stage+1,decision:'APPROVED',comments:`Directors' OTP entered by ${profile.name||profile.actor} (Regional HR)`,at}];
-        /* New employee: the Directors' OTP is the last step, so it makes the employee Active. */
-        const final=approval.stage+1>=steps.length;
-        if(final)await db.query('UPDATE hr_approvals SET stage=$1,state=$2,history=$3,version=version+1,updated_at=now() WHERE id=$4',[approval.stage+1,'APPROVED',JSON.stringify(history),id]);
-        else await db.query('UPDATE hr_approvals SET stage=$1,history=$2,version=version+1,updated_at=now() WHERE id=$3',[approval.stage+1,JSON.stringify(history),id]);
-        if(final)await db.query("UPDATE hr_records SET status=$1,version=version+1,updated_by=$2,updated_at=now() WHERE id=$3",[record.kind==='employees'?'ACTIVE':'APPROVED',profile.actor,record.id]);
-        await audit(db,profile.actor,'APPROVED',record.kind,record.id,{stage:approval.stage+1,via:'directors-otp'});
-        afterCommit(()=>closeOtpMessages({like:otpKeyPrefix(record.kind,id)+'%',note:otpClosedNote({approved:true,by:profile.name||profile.actor,viaOtp:true,active:final&&record.kind==='employees',at:istNow()})}));
-        if(final&&record.kind==='employees')await queueTrackStep(db,queueTelegram,additionBot(),{key:id+':otp:'+approval.version,approvalId:id,record:approval.record_snapshot,siteName,steps,stage:approval.stage+1,state:'APPROVED',requestedBy:approval.requested_by,sender:profile.actor,actor:profile.name||profile.actor,decidedAt:new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})});
-        return {status:'APPROVED',final,next:steps[approval.stage+1]?.label||''};
+        return acceptDirectorsOtp(db,{profile,approval,record,steps,old,siteName},afterCommit);
+      });
+      if(result.wrong!==undefined)throw problem(`Wrong OTP (${result.wrong} attempt${result.wrong===1?'':'s'} left).`,400);
+      return result;
+    },
+    /* Owner, 14 Dec 2026: one Directors' OTP for all ticked new employees. input.ids = the approvals. Every employee keeps
+       the OTP record of its own, so the limits of otp-limits.mjs hold for each of them, whoever it is ticked with:
+       a new OTP at most once a minute, and wrong tries counted on everyone in the group. */
+    async employeeGroupOtp(profile,input,verify=false) {
+      if(!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
+      const ids=[...new Set((Array.isArray(input?.ids)?input.ids:[]).map(id=>String(id).toLowerCase()))].sort();   /* one order, so two logins never wait on each other */
+      if(!ids.length||!ids.every(uuid))throw problem('Tick the employees first');
+      if(ids.length>GROUP_OTP_MAX)throw problem(`One OTP can cover up to ${GROUP_OTP_MAX} employees. Tick fewer names.`);
+      const group=groupOtpCode(ids);
+      const result=await transaction(async(db,afterCommit)=>{
+        const members=[],skipped=[];
+        for(const id of ids){
+          const approval=(await db.query('SELECT * FROM hr_approvals WHERE id=$1 FOR UPDATE',[id])).rows[0];
+          if(!approval)throw problem('Approval not found',404);
+          const steps=approvalSteps(approval),step=steps[approval.stage],name=approval.record_snapshot?.name||'This employee';
+          const record=(await db.query('SELECT * FROM hr_records WHERE id=$1 FOR UPDATE',[approval.record_id])).rows[0];
+          if(record?.kind!=='employees')throw problem('One OTP for several people is only for new employees.');
+          await locationAccess(db,profile,record.kind,record.data,record.id);
+          if(approval.state!=='PENDING'||!step?.otp){
+            if(!verify)throw problem(`${name} is not waiting for the Directors any more. Reload the list.`,409);
+            skipped.push(name);continue;
+          }
+          if(!otpEnterers(steps,approval.stage).includes(profile.actor))throw problem(`Only Regional HR for ${name} can request or enter the Directors' OTP.`,403);
+          const old=(await db.query("SELECT data FROM hr_records WHERE kind='leaveOtps' AND code=$1 FOR UPDATE",[otpCode(id)])).rows[0]?.data;
+          if(verify&&(old?.group!==group||old.stage!==approval.stage||old.status!=='PENDING')){skipped.push(name);continue;}
+          members.push({id,approval,record,steps,step,old,name,siteName:await siteNameOf(db,approval,record)});
+        }
+        if(verify){
+          if(!members.length)throw problem('Send one OTP for exactly these employees first.',409);
+          for(const m of members)beforeOtpCheck(m.old);
+          if(members.some(m=>new Date(m.old.expires)<new Date()))throw problem('OTP expired – press Resend OTP.',410);
+          const tries=Math.max(...members.map(m=>m.old.attempts||0));
+          if(tries>=LEAVE_OTP_ATTEMPTS)throw problem('Too many wrong attempts – press Resend OTP.',429);
+          const otp=String(input.otp||'').replace(/\D/g,'');
+          if(otp.length!==6||members.some(m=>otpHash(m.id,otp)!==m.old.otpHash)){
+            for(const m of members)await db.query("UPDATE hr_records SET data=$2,updated_at=now() WHERE kind='leaveOtps' AND code=$1",[otpCode(m.id),{...m.old,attempts:tries+1,wrongTotal:wrongSoFar(m.old)+1}]);
+            return {wrong:LEAVE_OTP_ATTEMPTS-tries-1};
+          }
+          for(const m of members)await acceptDirectorsOtp(db,{profile,...m},afterCommit);
+          afterCommit(()=>closeFinishedGroups([group],groupOtpFinishedNote({by:profile.name||profile.actor,viaOtp:true,at:istNow()})));
+          return {status:'APPROVED',approved:members.map(m=>m.id),skipped};
+        }
+        /* The Directors who may approve every one of them. */
+        const to=members.map(m=>m.step.approvers).reduce((all,list)=>all.filter(actor=>list.includes(actor))).filter(notSender(profile.actor));
+        if(!to.length)throw problem('No Director can approve all of these together. Tick fewer names.',409);
+        const otp=String(randomInt(100000,1000000)),now=Date.now(),expires=new Date(now+LEAVE_OTP_MINUTES*60000).toISOString(),key=groupOtpKeyPrefix(group)+now;
+        for(const m of members){
+          let wrongTotal;try{wrongTotal=beforeNewOtp(m.old,m.old?.status==='PENDING'&&m.old.stage===m.approval.stage,now);}
+          catch(error){throw problem(`${m.name}: ${error.message}`,error.status);}
+          const data={status:'PENDING',approvalId:m.id,stage:m.approval.stage,otpHash:otpHash(m.id,otp),expires,attempts:0,wrongTotal,requestedBy:profile.actor,requestedAt:new Date(now).toISOString(),resends:m.old?(m.old.resends||0)+1:0,group,groupSize:members.length};
+          await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'leaveOtps',$1,$2,$3,'PENDING',$4,$4) ON CONFLICT(kind,code) DO UPDATE SET data=$3,name=$2,status='PENDING',updated_by=$4,updated_at=now()",[otpCode(m.id),"Directors' OTP – "+m.record.code,data,profile.actor]);
+          await audit(db,profile.actor,'EMPLOYEE_OTP_REQUEST','employees',m.record.id,{stage:m.approval.stage+1,sentTo:to,group,groupSize:members.length});
+          afterCommit(()=>closeOtpMessages({like:otpKeyPrefix('employees',m.id)+'%',note:groupOtpReplacedNote(members.length,istNow())}));
+        }
+        await queueTelegram(db,key,to,trackGroupOtpMessage({people:members.map(m=>({record:m.approval.record_snapshot||m.record,siteName:m.siteName})),otp,requestedBy:profile.name||profile.actor,minutes:LEAVE_OTP_MINUTES}),additionBot(),groupOtpMarkup(group,members.length));
+        afterCommit(()=>closeOtpMessages({like:groupOtpKeyPrefix(group)+'%',except:key,note:otpReplacedNote(istNow())}));
+        afterCommit(()=>closeFinishedGroups(members.map(m=>m.old?.group).filter(code=>code&&code!==group),otpReplacedNote(istNow())));
+        return {status:'OTP_SENT',expires,sentTo:to};
       });
       if(result.wrong!==undefined)throw problem(`Wrong OTP (${result.wrong} attempt${result.wrong===1?'':'s'} left).`,400);
       return result;
@@ -782,6 +861,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         await audit(db,profile.actor,input.decision,record.kind,record.id,{stage:approval.stage+1,comments,...(handoverActor?{chargeEmployeeId:record.data.chargeEmployeeId}:{})});
         /* A Director decided the OTP step (a tap or in HRMS): every Director's OTP message of it is closed with the result. */
         if(approvalSteps(approval)[approval.stage]?.otp)afterCommit(()=>closeOtpMessages({like:otpKeyPrefix(record.kind,id)+'%',note:otpClosedNote({approved:input.decision==='APPROVED',by:profile.name||profile.actor,active:state==='APPROVED'&&record.kind==='employees',at:istNow()})}));
+        if(record.kind==='employees'&&approvalSteps(approval)[approval.stage]?.otp){
+          const group=(await db.query("SELECT data FROM hr_records WHERE kind='leaveOtps' AND code=$1",[otpCode(id)])).rows[0]?.data?.group;
+          if(group)afterCommit(()=>closeFinishedGroups([group],groupOtpFinishedNote({by:profile.name||profile.actor,at:istNow()})));
+        }
         if(record.kind==='employees'&&isEmployeeTrack(approvalSteps(approval))){
           /* Site HR → Regional HR → Directors: Regional HR's approval sends the Directors Approve / Reject buttons with the backup OTP. */
           const steps=approvalSteps(approval),siteName=await siteNameOf(db,approval,record),decidedAt=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
@@ -832,7 +915,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     },
     /* @NagpurEmployeeAdditionBot: an Approve / Reject tap decides the employee approval through decide(), like the HR app. */
     async telegramWebhook(secret,update,bot='leave'){
-      const cmllAddition=bot==='mt'&&cmllHrEnabled()&&Boolean(parseAdditionCallback(update?.callback_query?.data));
+      const groupTap=parseGroupOtpCallback(update?.callback_query?.data);
+      const cmllAddition=bot==='mt'&&cmllHrEnabled()&&Boolean(groupTap||parseAdditionCallback(update?.callback_query?.data));
       const track=bot===EMPLOYEE_TRACK_BOT;
       const odTap=parseOdCallback(update?.callback_query?.data),odCallback=Boolean(odTap)&&['leave','leave-request','mt'].includes(bot);
       if((bot!==ADDITION_BOT&&!cmllAddition&&!track&&!odCallback)||!update?.callback_query)return telegramBase.telegramWebhook(secret,update,bot);
@@ -841,13 +925,24 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       const updates=(cmllAddition||(odCallback&&bot==='mt'))?'hr_telegram_mt_updates':track?'hr_telegram_employee_track_updates':odCallback&&bot==='leave-request'?'hr_telegram_leave_request_updates':'hr_telegram_updates';
       if(!(await pool.query(`INSERT INTO ${updates}(id) VALUES($1) ON CONFLICT DO NOTHING RETURNING id`,[update.update_id])).rowCount)return {ok:true};
       const cb=update.callback_query,tap=odCallback?odTap:parseAdditionCallback(cb.data);
+      const say=async text=>{const token=botToken(bot);if(token)await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({callback_query_id:cb.id,text,show_alert:false}),signal:AbortSignal.timeout(8000)}).catch(()=>{});};
       const reply=async text=>{const token=botToken(bot);if(!token)return;const call=(method,body)=>fetch(`https://api.telegram.org/bot${token}/${method}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)}).catch(()=>{});
         await call('answerCallbackQuery',{callback_query_id:cb.id,text,show_alert:false});
         if(cb.message?.chat?.id&&cb.message.message_id)await call('editMessageReplyMarkup',{chat_id:cb.message.chat.id,message_id:cb.message.message_id,reply_markup:{inline_keyboard:[]}});};
-      if(!tap){await reply('Unknown action');return {ok:true};}
+      if(!tap&&!groupTap){await reply('Unknown action');return {ok:true};}
       const linkedColumn=odCallback?(bot==='mt'?(cmllHrEnabled()?'cmll_hr_connected':'mt_hr_enabled'):bot==='leave-request'?'leave_request_connected':'leave_connected'):cmllAddition?'cmll_hr_connected':track?'employee_track_connected':'';
       const actor=linkedColumn?(await pool.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${linkedColumn}`,[String(cb.from?.id||'')])).rows[0]?.actor:await additionActor(pool,cb.from?.id);
       if(!actor){await reply(track?'Join with your personal Employee Track link first (ask HR: Approval Master › Employee Track bot).':odCallback?'Connect Telegram from HRMS before approving this OD request.':'Connect your Pulse login to this bot first (Caliber HR › Connect Telegram).');return {ok:true};}
+      if(groupTap&&!odCallback){   /* "Approve all" under one OTP for several new employees: each one is decided like a tap on its own */
+        const waiting=(await pool.query("SELECT a.* FROM hr_approvals a JOIN hr_records o ON o.kind='leaveOtps' AND o.data->>'approvalId'=a.id::text WHERE o.data->>'group'=$1 AND o.status='PENDING' AND a.state='PENDING' AND a.stage=(o.data->>'stage')::int ORDER BY a.id",[groupTap])).rows;
+        if(!waiting.length){await reply('Already decided, or a newer OTP was sent. Nothing was changed.');return {ok:true};}
+        const mine=waiting.filter(a=>approvalSteps(a)[a.stage]?.approvers.includes(actor)&&a.requested_by!==actor);
+        if(!mine.length){await say('You are not the approver for this step');return {ok:true};}
+        await say(`Approving ${mine.length} employee${mine.length===1?'':'s'}…`);   /* Telegram waits only a few seconds for the answer; the message itself shows the result */
+        for(const a of mine)try{await this.decide({actor,name:actor},a.id,{decision:'APPROVED',version:a.version,stage:a.stage,comments:''},true);}
+          catch(error){console.error('Approve all on Telegram failed for one employee',error instanceof Error?error.message:error);}
+        return {ok:true};
+      }
       const approval=(await pool.query('SELECT * FROM hr_approvals WHERE id=$1',[tap.id])).rows[0];
       if(!approval){await reply('This request was not found');return {ok:true};}
       if(approval.state!=='PENDING'||approval.stage!==tap.stage){await reply(odCallback?`Already handled (${String(approval.state).toLowerCase()})`:alreadyDecided(approval));return {ok:true};}

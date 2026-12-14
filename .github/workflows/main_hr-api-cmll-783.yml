@@ -57,7 +57,7 @@ jobs:
           PGDATABASE: hr_query_test
           PGUSER: hr_query_test
           PGPASSWORD: disposable-query-test
-        run: node --test --test-concurrency=1 employee-register-postgres.test.mjs request-site-postgres.test.mjs self-service-postgres.test.mjs salary-increments-postgres.test.mjs roster-copy.test.mjs dashboard-postgres.test.mjs
+        run: node --test --test-concurrency=1 employee-register-postgres.test.mjs request-site-postgres.test.mjs self-service-postgres.test.mjs salary-increments-postgres.test.mjs roster-copy.test.mjs dashboard-postgres.test.mjs approval-popup-postgres.test.mjs
       - name: Prepare deployment package
         working-directory: HR-Pulse-Full-Project/server
         run: |
