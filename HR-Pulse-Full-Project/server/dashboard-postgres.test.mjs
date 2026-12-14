@@ -33,12 +33,13 @@ export async function dashboardScenario(pool){
     [id(n),'k'+n,where.id,where===majri?'WCL-MAJRI':'WCL-SASTI',where.name,name,JSON.stringify(data)]);
   const sources=fields=>[{label:'Sheet / row 2',fields}];
   // Majri: a driver with every detail and a licence that has expired, an operator who left this month, a helper with nothing.
-  await line(101,majri,'Ramesh Kumar',{employeeId:'CMPL101',status:'ACTIVE',department:'Operations',designation:'Dumper Driver',category:'Driver',joiningDate:'01-02-2020',accountNo:'1',reportingTo:'Boss',contact:'9',workingHours:'8',
-    sources:sources([['UAN NO','100200300'],['DL VALID UPTO',addDays(today,-5).split('-').reverse().join('-')],['DATE OF BIRTH','10/05/1990'],['AADHAR NO','1234'],['VTC DATE TO',addDays(today,20)]])});
+  await line(101,majri,'Ramesh Kumar',{employeeId:'CMPL101',status:'ACTIVE',department:'Operations',designation:'Dumper Driver',category:'Driver',reportingTo:'Boss',contact:'9',workingHours:'8',
+    // His bank account, salary scheme and date of joining are only in the columns of the workbook, as at Gauri Pauni OB.
+    sources:sources([['BANK A/C NO.','1'],['Salary Type','HPC'],['DATE OF JOINING','01-Feb-2020'],['UAN NO','100200300'],['DL VALID UPTO',addDays(today,-5).split('-').reverse().join('-')],['DATE OF BIRTH','10/05/1990'],['AADHAR NO','1234'],['VTC DATE TO',addDays(today,20)]])});
   await line(102,majri,'Suresh Yadav',{employeeId:'CMPL102',status:'LEFT',leavingDate:today,department:'Operations',designation:'Excavator Operator',joiningDate:'2021-06-15',sources:[]});
   await line(103,majri,'Anil Singh',{employeeId:'103',status:'',department:'',designation:'Helper'});
   // Sasti: one driver, and a line the joining form below is merged into.
-  await line(201,sasti,'Vijay Patel',{employeeId:'CMPL201',status:'ACTIVE',department:'Operations',designation:'Tipper Driver',joiningDate:month+'-02',accountNo:'2'});
+  await line(201,sasti,'Vijay Patel',{employeeId:'CMPL201',status:'ACTIVE',department:'Operations',designation:'Tipper Driver',joiningDate:month+'-02',sources:sources([['Account Number','2']])});
   await line(202,sasti,'Old Name',{employeeId:'CMLL0202',status:'ACTIVE',designation:'Clerk'});
   await record(300,'employees','CMPL202','Mohan Lal',{siteId:sasti.id,officeData:{'Designation *':'Supervisor','Department *':'Stores','Joining Date *':month+'-03','UAN':'55','Bank Account No':'77','DL Valid Upto':addDays(today,10)}});
   await record(301,'employees','CMPL900','Dinesh Sahu',{siteId:majri.id,officeData:{'Designation *':'Mechanic','Joining Date *':'2026-01-10'}});
@@ -146,6 +147,9 @@ export async function dashboardScenario(pool){
   assert.deepEqual(section('Identity').items.filter(item=>item.value==='On record').map(item=>item.label),['Bank account','UAN','Aadhaar number','Mobile number']);
   assert.ok(!JSON.stringify(ramesh).includes('100200300'),'the numbers themselves are not sent');
   assert.deepEqual(section('Documents').items[0].note,'Expired 5 days ago');
+  // Read from the workbook columns, as the Employee Master's Bank Details and Job & Posting show them.
+  assert.deepEqual(section('Job').items.filter(item=>['Date of joining','Salary scheme'].includes(item.label)).map(item=>item.value),['01-02-2020','HPC']);
+  assert.deepEqual((await list(admin,{k:'people',f:'noBank'})).rows.map(row=>row.name).sort(),['Anil Singh','Dinesh Sahu']);
   assert.deepEqual(section('Requests').rows.map(row=>[row.kind,row.code,row.status]),[['Leave','LR-1','Approved']]);
   const leave=await list(admin,section('Requests').rows[0].open);
   assert.equal(leave.detail.name,'Leave · LR-1');

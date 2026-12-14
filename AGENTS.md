@@ -1314,3 +1314,16 @@ figures of Attendance, Leave & Requests, Hiring & Training, Mess & Assets and Sy
   Telegram list does not show the words of a message.
 - `dashboard-postgres.test.mjs` follows every figure of every tab three levels down and fails if one opens nothing
   or cannot be read. A new figure on a tab must name its list, or that test fails.
+
+## The Dashboard reads a detail where the Employee Master reads it (14 December 2026)
+
+The owner sent the Dashboard's "no bank account" list full of Gauri Pauni OB people beside the Employee Master's Bank
+Details showing their accounts: "why are you showing no bank account details for Gouri Pauni OB since there are
+records present in Employee Master". The Dashboard looked for the account number on the line only; the Employee Master
+also reads the columns of the workbook the site was imported with. Told the cause he said "Yes, fix it".
+
+- Bank account, salary scheme and date of joining are read by the Dashboard exactly as the Employee Master reads them:
+  the line first, then the workbook columns. The column names are one list for both pages (`BANK_ACCOUNT_KEYS`,
+  `SALARY_SCHEME_KEYS`, `JOINING_DATE_KEYS` in `employee-master-register.mjs`).
+- A new "missing" figure on the Dashboard must use the reading the Employee Master page uses for that detail, never a
+  shorter one of its own: a wrong "missing" count sends HR to chase details that are already there.

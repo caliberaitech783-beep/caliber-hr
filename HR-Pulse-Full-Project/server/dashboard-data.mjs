@@ -4,7 +4,7 @@
    Every read is one short statement (the API ends a statement at 5 seconds): the Employee Master register is read one
    site at a time, and a part that cannot be read is left out and said so on the page, never the whole page.
    What is read is kept for a few minutes for everybody (keeper below) and each login is then shown only its sites. */
-import {numberSql,joinedData,joinedFrom} from './employee-master-register.mjs';
+import {numberSql,joinedData,joinedFrom,BANK_ACCOUNT_KEYS,SALARY_SCHEME_KEYS,JOINING_DATE_KEYS,registerJoiningDate} from './employee-master-register.mjs';
 
 export const istDay=ms=>new Date(ms+5.5*3600_000).toISOString().slice(0,10);
 export const addDays=(day,count)=>new Date(Date.parse(day+'T00:00:00Z')+count*86_400_000).toISOString().slice(0,10);
@@ -49,7 +49,10 @@ const SOURCE_KEYS={uan:['UANNO','UAN','UANNUMBER'],esic:['ESICNO','ESICACCOUNTNO
   dob:['DATEOFBIRTH','DOB'],nominee:['NOMINEENAME','NOMINEE']};
 const OFFICE_KEYS={uan:['UAN','UAN No.'],esic:['ESIC Account No'],aadhaar:['Aadhaar No. *'],pan:['PAN No.'],dlNo:['Driving Licence No.'],dlTill:['DL Valid Upto'],
   vtcNo:['VT Certificate No.'],vtcTill:['VTC Valid Upto'],medTill:['Medical Fitness Valid Upto'],dob:['Date of Birth'],nominee:['Family Member Name']};
-const ALL_SOURCE_KEYS=[...new Set(Object.values(SOURCE_KEYS).flat())];
+/* Bank account, salary scheme and date of joining are read as the Employee Master reads them: from the line itself,
+   and where it holds none, from the columns of the workbook it was imported with (owner, 14 Dec 2026: the Dashboard
+   listed Gauri Pauni OB people as having no bank account while their Bank Details showed one). */
+const ALL_SOURCE_KEYS=[...new Set([...Object.values(SOURCE_KEYS).flat(),...BANK_ACCOUNT_KEYS,...SALARY_SCHEME_KEYS,...JOINING_DATE_KEYS])];
 const sourceKey=label=>String(label).toUpperCase().replace(/[^A-Z0-9]/g,'');
 const text=value=>value===null||value===undefined?'':String(value).trim();
 const first=(holder,keys)=>{for(const key of keys){const value=text(holder?.[key]);if(value)return value;}return '';};
@@ -79,7 +82,7 @@ const REGISTER_SQL=`SELECT r.id::text AS id,r.name,x.*,r.data->'sourceOverrides'
      WHERE jsonb_typeof(f)='array' AND COALESCE(f->>1,'')<>'' GROUP BY 1) q WHERE q.k=ANY($2::text[])) AS src
   FROM hr_employee_master_register r,
    LATERAL jsonb_to_record(r.data) AS x("employeeId" text,status text,department text,designation text,category text,"joiningDate" text,
-     "leavingDate" text,"workingHours" text,"salaryScheme" text,"accountNo" text,"reportingTo" text,contact text)
+     "leavingDate" text,"workingHours" text,"salaryScheme" text,"salaryType" text,"accountNo" text,"reportingTo" text,contact text)
   WHERE r.site_id=$1 AND hr_employee_register_visible(r.site_code,r.name,r.data)`;
 const JOINED_SQL=`SELECT e.id::text AS id,s.id::text AS site_id,e.name,${numberSql('e.code')} AS number,${joinedData()} AS data ${joinedFrom}`;
 
@@ -102,10 +105,11 @@ export async function loadPeople(pool){
   for(const site of sites){
     const {rows}=await pool.query(REGISTER_SQL,[site.id,ALL_SOURCE_KEYS]);
     for(const row of rows){
-      const number=employeeNumber(row.employeeId);
+      const number=employeeNumber(row.employeeId),src=row.src||{};
+      const joining=registerJoiningDate({uploaded:text(row.joiningDate),overrides:row.overrides,written:JOINING_DATE_KEYS.map(key=>text(src[key])).filter(Boolean)}).date||isoDate(row.joiningDate);
       const person={id:row.id,joinedId:'',siteId:site.id,site:site.name,source:'register',code:text(row.employeeId),number,name:text(row.name),
         gone:GONE.has(text(row.status).toUpperCase()),department:text(row.department),designation:text(row.designation),category:text(row.category),
-        joined:isoDate(row.joiningDate),left:isoDate(row.leavingDate),hours:text(row.workingHours),scheme:text(row.salaryScheme),bank:Boolean(text(row.accountNo)),
+        joined:joining,left:isoDate(row.leavingDate),hours:text(row.workingHours),scheme:text(row.salaryScheme)||text(row.salaryType)||first(src,SALARY_SCHEME_KEYS),bank:Boolean(text(row.accountNo)||first(src,BANK_ACCOUNT_KEYS)),
         manager:text(row.reportingTo),mobile:text(row.contact)};
       details(person,row.src||{},null,row.overrides);
       people.push(person);
@@ -122,8 +126,9 @@ export async function loadPeople(pool){
     const site=sites.find(one=>one.id===row.site_id);
     const person=line||{id:row.id,siteId:row.site_id||'',site:site?.name||'Unassigned',source:'joining',number,bank:false};
     Object.assign(person,{joinedId:row.id,code:text(data.employeeId)||person.code,name:text(data.name)||text(row.name)||person.name,gone:text(data.status)==='LEFT',
-      department:text(data.department),designation:text(data.designation),category:text(data.category),joined:isoDate(data.joiningDate),left:isoDate(data.leavingDate),
-      hours:text(data.workingHours),scheme:text(data.salaryScheme),bank:Boolean(text(data.accountNo)),manager:text(data.reportingTo),mobile:text(data.contact)});
+      department:text(data.department),designation:text(data.designation),category:text(data.category),joined:isoDate(data.joiningDate)||person.joined||'',left:isoDate(data.leavingDate),
+      // A joining form with no bank account or scheme of its own keeps what the imported line it is merged into holds.
+      hours:text(data.workingHours),scheme:text(data.salaryScheme)||person.scheme||'',bank:Boolean(text(data.accountNo))||Boolean(person.bank),manager:text(data.reportingTo),mobile:text(data.contact)});
     details(person,{},office,null);
     if(!line)people.push(person);
   }
