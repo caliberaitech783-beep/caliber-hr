@@ -8,7 +8,7 @@ import './manual-biometric.css';
 /* Attendance Management › Biometric Attendance › Machine Master (owner, 12 Dec 2026).
    Every biometric machine whose USB .DAT file HR imports is kept here once, under its site, by the machine no. (Device ID)
    set on the machine. Import .DAT lists only these machines (server/dat-machine-master.mjs). The site and the machine no.
-   are fixed once saved; a machine that has punches is made Inactive, never deleted. */
+   are fixed once saved. Delete removes a machine from this master while its historical punches and imported-file audit stay. */
 
 export type MasterMachine={key:string;site:string;machineNo:number;name:string;location:string;serialNo:string;model:string;active:boolean;
  punches:number;firstPunch:string;lastPunch:string;lastFile:string;lastBy:string;lastAt:string|null};
@@ -92,8 +92,8 @@ export default function DatMachineMaster({grant,onImport}:{grant:string;onImport
     <td>{m.lastAt?<>{showStamp(m.lastAt)}<small className="register-sub">{m.lastBy}{m.lastFile?' · '+m.lastFile:''}</small></>:'—'}</td>
     <td className="mm-actions"><button type="button" aria-label={`Edit machine no. ${m.machineNo} of ${m.site}`} onClick={()=>{setProblem('');setDraft({key:m.key,site:m.site,machineNo:String(m.machineNo),name:m.name,location:m.location,serialNo:m.serialNo,model:m.model,active:m.active});}}><Pencil/>Edit</button>
      {m.active&&<button type="button" aria-label={`Import .DAT of machine no. ${m.machineNo} of ${m.site}`} onClick={()=>onImport(m.site,m.machineNo)}><Upload/>Import .DAT</button>}
-     {!m.punches&&!m.lastAt&&<button type="button" className="mm-delete" aria-label={`Delete machine no. ${m.machineNo} of ${m.site}`} onClick={()=>{setProblem('');setRemoving(m);}}><Trash2/>Delete</button>}</td></tr>;})}</tbody></table></div>}
-  <p className="help-text mm-note">Add every biometric machine here once, under its site, with the machine no. (Device ID) set on the machine. Import .DAT lists only these machines. A machine that has punches cannot be deleted, only made Inactive, so old attendance keeps its machine. "Import due" means the last punch held is more than {IMPORT_DUE_DAYS} days old.</p>
+     <button type="button" className="mm-delete" aria-label={`Delete machine no. ${m.machineNo} of ${m.site}`} onClick={()=>{setProblem('');setRemoving(m);}}><Trash2/>Delete</button></td></tr>;})}</tbody></table></div>}
+  <p className="help-text mm-note">Add every biometric machine here once, under its site, with the machine no. (Device ID) set on the machine. Import .DAT lists only these machines. Delete removes the machine from this master; punches and imported-file history already held for attendance stay unchanged. "Import due" means the last punch held is more than {IMPORT_DUE_DAYS} days old.</p>
 
   {draft&&<div className="modal-backdrop"><section className="modal small-modal mm-modal" role="dialog" aria-modal="true" aria-labelledby="mm-dialog">
    <div className="modal-heading"><h2 id="mm-dialog">{draft.key?`Edit machine no. ${draft.machineNo} · ${draft.site}`:'Add machine'}</h2><button aria-label="Close" disabled={saving} onClick={()=>setDraft(null)}>×</button></div>
@@ -114,7 +114,7 @@ export default function DatMachineMaster({grant,onImport}:{grant:string;onImport
 
   {removing&&<div className="modal-backdrop"><section className="modal small-modal mm-modal" role="dialog" aria-modal="true" aria-labelledby="mm-delete">
    <div className="modal-heading"><h2 id="mm-delete">Delete machine no. {removing.machineNo}?</h2><button aria-label="Close" disabled={saving} onClick={()=>setRemoving(null)}>×</button></div>
-   <p>{removing.name} · {removing.site}. It has no punches and no imported file, so nothing else is removed. This cannot be undone.</p>
+   <p>{removing.name} · {removing.site}. The machine is removed from Machine Master and cannot take another .DAT file. {removing.punches||removing.lastAt?'Its existing punches and imported-file history stay unchanged for attendance and audit.':'It has no punches or imported file.'} This cannot be undone.</p>
    {problem&&<p className="error" role="alert">{problem}</p>}
    <div className="mm-foot"><button type="button" disabled={saving} onClick={()=>setRemoving(null)}>Cancel</button><button type="button" className="roster-save mm-delete" disabled={saving} onClick={()=>void remove()}>{saving&&<RefreshCw className="spin"/>}Delete machine</button></div>
   </section></div>}

@@ -304,10 +304,10 @@ function parseRow(row, index) {
 // employee number: a joined employee whose number an imported line already holds is that line.
 // The number is read as employeeNumber() does (CMPL123 = CMLL123 = 123), written out here so that the page does not
 // depend on the database function of the change list.
-const numberSql = value => `(CASE WHEN regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g') ~ '^(CMPL|CMLL)?[0-9]{1,9}$'
+export const numberSql = value => `(CASE WHEN regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g') ~ '^(CMPL|CMLL)?[0-9]{1,9}$'
   THEN ltrim(regexp_replace(regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g'),'^(CMPL|CMLL)',''),'0') ELSE '' END)`;
 const office = key => `e.data->'officeData'->>'${key}'`;
-const joinedData = (includeGross=false) => `jsonb_build_object(
+export const joinedData = (includeGross=false) => `jsonb_build_object(
   'employeeId',e.code,'name',e.name,
   'department',COALESCE(dep.name,${office('Department *')},${office('Department')},''),
   'designation',COALESCE(NULLIF(e.data->>'designationTitle',''),des.name,${office('Designation *')},''),
@@ -327,7 +327,7 @@ const joinedData = (includeGross=false) => `jsonb_build_object(
   'officeData',COALESCE(e.data->'officeData','{}'::jsonb),
   'aFormNo',COALESCE(${office('A-Form No.')},''),'bankName',COALESCE(${office('Bank Name')},''),'ifscCode',COALESCE(${office('IFSC Code')},''),
   'accountNo',COALESCE(NULLIF(${office('New Account No')},''),${office('Bank Account No')},''),'branch',COALESCE(${office('Branch Name')},''))`;
-const joinedFrom = `FROM hr_records e
+export const joinedFrom = `FROM hr_records e
   LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=e.data->>'siteId'
   LEFT JOIN hr_records dep ON dep.kind='departments' AND dep.id::text=e.data->>'departmentId'
   LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
@@ -337,26 +337,40 @@ const joinedFrom = `FROM hr_records e
 // lines: payroll, loans, leave, mess and the copy to Pulse-II never see them.
 const trialField = key => `t.data->'fields'->>'${key}'`;
 const trialPost = `COALESCE(NULLIF(${trialField('If PASS – recommended for')},''),${trialField('Post applied for')},t.data->>'department','')`;
+// The trial form number stands for the Employee ID until the person joins (an older form may hold a number).
+const trialId = `COALESCE(NULLIF(t.data->>'employeeCode',''),t.code)`;
 const trialData = `jsonb_build_object(
-  'employeeId',t.data->>'employeeCode','name',t.name,'department',${trialPost},'designation','','category',${trialPost},
+  'employeeId',${trialId},'name',t.name,'department',${trialPost},'designation','','category',${trialPost},
   'reportingTo','','contact',COALESCE(${trialField('Mobile no.')},''),'email','',
   'status',CASE WHEN t.data->>'stage'='CLEARED' THEN 'Trial – cleared, joining pending' ELSE 'Trial – under approval' END,
   'accommodation','','messPlan','')`;
+/* Read so that it stays quick however many trials were passed (owner, 12 Dec 2026: Employee Master showed "Unable to
+   complete the request" for everyone once every passed trial was listed, not only those holding a number; the list
+   ran past the 5 seconds). A trial form holds its documents: each form is read once, without them, and everything
+   else is worked out from that small copy. The trials that already have a joining form are listed once, not looked
+   up again for each candidate, and the register is asked only about a candidate who holds a number. */
+const trialSets = `, trial_joined AS MATERIALIZED (
+  SELECT name FROM hr_records WHERE kind='trialJoinings'
+), trial_form AS MATERIALIZED (
+  SELECT id,code,name,updated_at,data - ARRAY['attachments','history','docs'] AS data
+  FROM hr_records WHERE kind='trialForms' AND status='ACTIVE'
+), trial_pass AS MATERIALIZED (
+  SELECT t.id,t.code,t.name,t.updated_at,t.data,${numberSql("t.data->>'employeeCode'")} AS number
+  FROM trial_form t
+  WHERE t.data->'fields'->>'Result'='PASS' AND t.code NOT IN (SELECT name FROM trial_joined)
+), trial AS MATERIALIZED (
+  SELECT DISTINCT ON (${trialId}) t.id,t.data->>'siteCode' AS site_key,t.name,${trialData} AS data
+  FROM trial_pass t
+  WHERE t.number='' OR (t.number NOT IN (SELECT employee_number FROM live)
+    AND NOT EXISTS (SELECT 1 FROM hr_employee_master_register r
+      WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
+        AND ${numberSql("r.data->>'employeeId'")}=t.number))
+  ORDER BY ${trialId},t.updated_at DESC
+)`;
 const trialLines = `
   UNION ALL
-  SELECT * FROM (
-    SELECT DISTINCT ON (${numberSql("t.data->>'employeeCode'")}) t.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
-      COALESCE(s.code,'') AS site_code,t.name,${trialData} AS data,'trial'::text AS source
-    FROM hr_records t
-    LEFT JOIN hr_records s ON s.kind='sites' AND s.code=t.data->>'siteCode'
-    WHERE t.kind='trialForms' AND t.status='ACTIVE' AND t.data->'fields'->>'Result'='PASS' AND ${numberSql("t.data->>'employeeCode'")}<>''
-      AND NOT EXISTS (SELECT 1 FROM hr_records j WHERE j.kind='trialJoinings' AND j.name=t.code)
-      -- Each list of numbers is built once, not once per candidate: the page has only 5 seconds.
-      AND ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT employee_number FROM live)
-      AND ${numberSql("t.data->>'employeeCode'")} NOT IN (SELECT ${numberSql("r.data->>'employeeId'")}
-        FROM hr_employee_master_register r WHERE hr_employee_register_visible(r.site_code,r.name,r.data))
-    ORDER BY ${numberSql("t.data->>'employeeCode'")},t.updated_at DESC
-  ) trial`;
+  SELECT t.id,s.id,COALESCE(s.name,''),COALESCE(s.code,''),t.name,t.data,'trial'
+  FROM trial t LEFT JOIN hr_records s ON s.kind='sites' AND s.code=t.site_key`;
 export const registerLines = (withJoined,compact=false,withTrials=false) => `WITH live AS MATERIALIZED (
   SELECT DISTINCT ON (s.id,${numberSql('e.code')}) e.id,s.id AS site_id,COALESCE(s.name,'') AS site_name,
     COALESCE(s.code,'') AS site_code,e.name,${numberSql('e.code')} AS employee_number,${joinedData()} AS data
@@ -368,7 +382,7 @@ export const registerLines = (withJoined,compact=false,withTrials=false) => `WIT
   FROM hr_employee_master_register r
   LEFT JOIN live j ON j.site_id=r.site_id AND j.employee_number=${numberSql("r.data->>'employeeId'")}
   WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
-), lines AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
+)${withTrials?trialSets:''}, lines AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
   SELECT id,site_id,site_name,site_code,name,data,'register' AS source FROM imported${withJoined?`
   UNION ALL
   SELECT j.id,j.site_id,j.site_name,j.site_code,j.name,j.data,'joining' FROM live j
@@ -376,7 +390,10 @@ export const registerLines = (withJoined,compact=false,withTrials=false) => `WIT
     WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
       AND ${numberSql("r.data->>'employeeId'")}=j.employee_number)` :''}${withTrials?trialLines:''})`;
 
-export function createEmployeeMasterRegister(pool, {readPayrollClassification=payrollClassification}={}) {
+// The fields the register's own Import Excel tells one line from another by (identity in src/employeeWorkbook.ts).
+const IDENTITY_FIELDS = ['employeeId','name','department','designation','category','reportingTo','contact','email','status'];
+
+export function createEmployeeMasterRegister(pool,{readPayrollClassification=payrollClassification}={}) {
   return {
     async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
@@ -399,6 +416,19 @@ export function createEmployeeMasterRegister(pool, {readPayrollClassification=pa
         return {id:row.id,...data,accommodation:accommodationLabel(data.accommodation),messPlan:messPlanLabel(data.messPlan,messMaster),...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
           ...(row.source!=='register'?{source:row.source}:{})};
       });
+      /* identity=1: only what the register's own Import Excel compares a file's line with (identity in
+         src/employeeWorkbook.ts). Owner, 12 Dec 2026: choosing a file showed "Unable to complete the request", because
+         the import first read every saved field of every line (9,527 of them) in one statement, past the pool's
+         5 seconds. Each line's data is unpacked once (jsonb_to_record) and only these fields leave the database. */
+      if (params.get('export') === '1' && params.get('identity') === '1') {
+        const listing=await pool.query(`${lines} SELECT l.site_name, l.site_code, l.source, COALESCE(d.name,l.name) AS name,
+            d."employeeId", d.department, d.designation, d.category, d."reportingTo", d.contact, d.email, d.status
+          FROM (SELECT * FROM lines WHERE ${filter}) l,
+            LATERAL jsonb_to_record(l.data) AS d(${IDENTITY_FIELDS.map(key=>`"${key}" text`).join(',')})`,values);
+        return {complete:true,rows:listing.rows.map(({site_name,site_code,source,...row})=>({
+          ...Object.fromEntries(Object.entries(row).map(([key,value])=>[key,value??''])),site:siteLabel({site_name,site_code,source}),
+        }))};
+      }
       if (params.get('export') === '1') {
         const listing=await pool.query(selectRows,values);
         if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);

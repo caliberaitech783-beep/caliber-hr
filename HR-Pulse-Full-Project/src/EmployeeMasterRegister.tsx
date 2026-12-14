@@ -392,7 +392,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       let problems:ImportProblem[] = [];
       if (/\.xlsx?$/i.test(file.name)) {
         const {employeeWorkbook} = await import('./employeeWorkbook');
-        const existing = await api<{complete:boolean;rows:Employee[]}>(grant,'employee-master-register?export=1&joined=0');
+        // identity=1: only the fields a line is told apart by. Every field of every line ran past the server's time
+        // limit and showed "Unable to complete the request" (owner, 12 Dec 2026).
+        const existing = await api<{complete:boolean;rows:Employee[]}>(grant,'employee-master-register?export=1&joined=0&identity=1');
         if (!existing.complete || !data) throw new Error('Could not verify the current register. Please retry.');
         const parsed = await employeeWorkbook(await file.arrayBuffer(),data.sites,columns,existing.rows);
         skipped = parsed.skipped;

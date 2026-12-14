@@ -1,0 +1,30 @@
+import {useEffect,useState} from 'react';
+import {api} from './api';
+import './addition-popup.css';
+
+/* Owner, 12 Dec 2026: once the Directors clear a trial candidate, Site HR is asked to fill the joining form. The
+   permanent Employee ID is made there, and the cards filled under the trial form number move to it. */
+type Waiting={formNo:string;name:string;site:string;employeeCode:string};
+const POLL_MS=120_000,seenKey='hr-trial-joining-seen';
+const readSeen=():string[]=>{try{return JSON.parse(sessionStorage.getItem(seenKey)||'[]');}catch{return [];}};
+const writeSeen=(ids:string[])=>{try{sessionStorage.setItem(seenKey,JSON.stringify(ids));}catch{/* private window */}};
+
+export default function TrialJoiningPopup({grant,onOpen}:{grant:string;onOpen:()=>void}){
+ const[rows,setRows]=useState<Waiting[]>([]),[open,setOpen]=useState(false);
+ async function load(){
+  try{
+   const out=await api<{rows?:Waiting[]}>(grant,'telegram/trial-joining-pending'),waiting=out?.rows||[];
+   setRows(waiting);const seen=readSeen();if(waiting.some(row=>!seen.includes(row.formNo)))setOpen(true);
+  }catch{/* not available: nothing to remind */}
+ }
+ useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),POLL_MS);return()=>window.clearInterval(timer);},[grant]);
+ function close(){writeSeen([...new Set([...readSeen(),...rows.map(row=>row.formNo)])]);setOpen(false);}
+ if(!rows.length)return null;
+ if(!open)return <button className="addition-popup-chip trial-joining-chip" onClick={()=>setOpen(true)}>📝 {rows.length} trial joining{rows.length===1?'':'s'} to complete</button>;
+ return <div className="salary-ov"><div className="salary-md" role="dialog" aria-label="Trial joining to complete">
+  <h3>Complete the joining form</h3>
+  <p>The Directors have approved {rows.length===1?'this candidate':'these candidates'}. Fill the joining form to give the permanent Employee ID.</p>
+  <ul>{rows.map(row=><li key={row.formNo}><b>{row.name}</b> · {row.formNo}{row.site?` · ${row.site}`:''}</li>)}</ul>
+  <div className="actions"><button type="button" onClick={close}>Later</button> <button type="button" className="primary" onClick={()=>{close();onOpen();}}>Open Trial Form</button></div>
+ </div></div>;
+}

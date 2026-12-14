@@ -9,6 +9,7 @@ import {OT_PAID} from './otSwitch';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {activeFilters, applySettings, listKey} from './smartPrint/smartPrintModel';
 import {SETTINGS_EVENT, readCurrent} from './smartPrint/smartPrintStore';
+import OtherSiteDuties, {type OtherSite, type OtherSiteRow} from './OtherSiteDuties';
 import './mis-attendance.css';
 
 
@@ -26,7 +27,8 @@ const batchOf = (row: AttendanceRow, batches: CardBatches) => [...new Set((row.c
 const dutySortValue = (row: AttendanceRow, key: string, batches: CardBatches) =>
   key === 'batch' ? batchOf(row, batches) : key === 'date' ? row.date : key === 'employee' ? row.employeeName : key === 'equipment' ? row.equipment.join(', ') :
   key === 'time' ? row.window?.start.slice(-5) : key === 'output' ? row.output : key === 'status' ? row.status : row.otHours;
-type StatusFilter = '' | 'present' | 'pending' | 'absent';
+/* 'other': duties on a card of a site other than the person's own (owner, 14 Dec 2026; OtherSiteDuties). */
+type StatusFilter = '' | 'present' | 'pending' | 'absent' | 'other';
 const statusOf = (row: AttendanceRow) => row.status === 'Absent' ? 'absent' : row.verified ? 'present' : 'pending';
 const statusTiles: [StatusFilter, string][] = [['', 'Duties'], ['present', 'Present'], ['pending', 'Pending'], ['absent', 'Absent']];
 const hoursOf = (row: AttendanceRow) => row.window ? `${(row.window.endMs - row.window.startMs) / 3_600_000} h` : '';
@@ -68,6 +70,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
   const [saved, setSaved] = useState('');
   const [, setListSettingsVersion] = useState(0);
   const [batches, setBatches] = useState<CardBatches>({});
+  const [other, setOther] = useState<{range: string; data: OtherSite}>();
   // A present / absent or duty times change is made in MIS with an OTP (MisAttendanceChange); HR Pulse keeps none of
   // its own (owner, 27 and 28 Nov 2026). rowId '': Mark present, for a person with no card. key: which form of the row is open.
   const [changing, setChanging] = useState<{rowId: string; key: string; target?: ChangeTarget}>();
@@ -147,6 +150,16 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
       .then(data => {if (!left) setBatches(data.batches || {});}, () => {});
     return () => {left = true;};
   }, [fromDate, toDate, cardCount, refresh, grant]);
+  // Who is on a card of another site: asked only while that tile is open, once for the dates and on Refresh, never every 30 seconds.
+  const plain = !shiftManagement && !overtimeOnly, loaded = Boolean(current), showOther = plain && status === 'other';
+  useEffect(() => {
+    if (!showOther || !loaded) return;
+    let left = false;
+    api<OtherSite>(grant, 'attendance/mis/other-site?' + new URLSearchParams({from: fromDate, to: toDate}))
+      // Without it the page still works: the tile shows a dash.
+      .then(data => {if (!left) setOther({range: `${fromDate}:${toDate}`, data});}, () => {});
+    return () => {left = true;};
+  }, [showOther, loaded, fromDate, toDate, refresh, grant]);
   const awaitingResult = valid && !current && (!error || isMisBusy(error));
   const all = current?.rows || [];
   const sites = [...new Set([...(current?.sites || []), ...all.map(row => row.site)].filter(Boolean))].sort();
@@ -156,6 +169,14 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
   const activeShift = shiftManagement && shifts.includes(shift) ? shift : '';
   const filtered = all.filter(row => (!overtimeOnly || row.otHours !== null) && (!activeSite || row.site === activeSite) && (!activeShift || row.shift === activeShift) &&
     (!needle || [row.employeeName, row.employeeId, row.caliberCode].some(text => text?.toLowerCase().includes(needle))));
+  const otherNow = other?.range === range ? other.data : undefined;
+  const otherLines = new Map((otherNow?.lines || []).map(line => [line.id, line]));
+  // The Site chosen is the site worked at, or the person's own site.
+  const otherRows: OtherSiteRow[] = !plain ? [] : all.flatMap(row => {
+    const line = otherLines.get(row.id);
+    return line && (!activeSite || row.site === activeSite || otherNow?.siteCodes[activeSite] === line.homeCode) &&
+      (!needle || [row.employeeName, row.employeeId, row.caliberCode, line.employeeCode].some(text => text?.toLowerCase().includes(needle))) ? [{row, line}] : [];
+  });
   const chosen = status ? filtered.filter(row => statusOf(row) === status) : filtered;
   const reportTitle = shiftManagement ? 'Shift roster' : overtimeOnly ? 'Overtime attendance' : 'Trip cards & driver logbooks';
   const list = listKey(reportTitle, exportColumns);
@@ -203,12 +224,16 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
           {statusTiles.map(([key, label]) => <button key={label} type="button" className={key ? `tile-${key}` : undefined} aria-pressed={status === key}
             onClick={() => {setStatus(key); setPage(0); setChanging(undefined);}}>
             <strong>{(key ? filtered.filter(row => statusOf(row) === key).length : filtered.length).toLocaleString('en-IN')}</strong><span>{label}</span></button>)}
+          {plain && <button type="button" className="tile-other" aria-pressed={showOther} onClick={() => {setStatus('other'); setPage(0); setChanging(undefined);}}>
+            <strong>{otherNow ? otherRows.length.toLocaleString('en-IN') : showOther ? '…' : 'View'}</strong><span>At another site</span></button>}
           {OT_PAID && <span><strong>{ot} h</strong> OT</span>}
         </div>
-        <SmartPrintToolbar title={reportTitle} subtitle={`${displayDate(fromDate)} to ${displayDate(toDate)}${activeSite ? ` · ${activeSite}` : ''}`}
-          list={list} columns={exportColumns} disabled={!chosen.length} read={() => ({columns: exportColumns, rows: chosen.map(row => exportRow(row, batches))})}/>
+        {!showOther && <SmartPrintToolbar title={reportTitle} subtitle={`${displayDate(fromDate)} to ${displayDate(toDate)}${activeSite ? ` · ${activeSite}` : ''}`}
+          list={list} columns={exportColumns} disabled={!chosen.length} read={() => ({columns: exportColumns, rows: chosen.map(row => exportRow(row, batches))})}/>}
       </div>
-      <div className="trip-attendance-table" role="region" aria-label="Trip Cards and Logbook attendance table" tabIndex={0}>
+      {showOther && <OtherSiteDuties rows={otherRows} batchOf={row => batchOf(row, batches)} loading={!otherNow} counts={otherNow}
+        subtitle={`${displayDate(fromDate)} to ${displayDate(toDate)}${activeSite ? ` · ${activeSite}` : ''}`}/>}
+      {!showOther && <div className="trip-attendance-table" role="region" aria-label="Trip Cards and Logbook attendance table" tabIndex={0}>
         <table data-smart-print="manual">
           <thead><tr>{columns.map(column => <SortableHeader key={column} scope="col" label={column} sortKey={sortKeys[column]} sort={sort} onSort={sortKey => {onSort(sortKey); setPage(0);}}/>)}{current?.canEdit && <th scope="col" className="trip-attendance-actions-heading">Actions</th>}</tr></thead>
           <tbody>
@@ -256,8 +281,8 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
             </td></tr>}
           </tbody>
         </table>
-      </div>
-      {lastPage > 0 && <div className="trip-attendance-pages" aria-label="Attendance table pages">
+      </div>}
+      {!showOther && lastPage > 0 && <div className="trip-attendance-pages" aria-label="Attendance table pages">
         <span>{pageStart + 1}–{Math.min(pageStart + pageSize, rows.length)} of {rows.length.toLocaleString('en-IN')}</span>
         <button type="button" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Previous</button>
         <button type="button" disabled={activePage === lastPage} onClick={() => setPage(activePage + 1)}>Next</button>

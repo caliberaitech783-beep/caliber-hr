@@ -211,10 +211,10 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   const MACHINES = `SELECT d.machine_key,d.machine_no,d.name,d.location,d.active,count(p.id)::int AS punches,
       to_char(min(p.punched_at),'YYYY-MM-DD HH24:MI') AS first_punch,to_char(max(p.punched_at),'YYYY-MM-DD HH24:MI') AS last_punch
      FROM hr_dat_machines d LEFT JOIN ${DAT_PUNCHES} p ON p.device_serial=d.machine_key
-     WHERE d.site_id=$1 GROUP BY d.machine_key,d.machine_no,d.name,d.location,d.active ORDER BY d.machine_no`;
+     WHERE d.site_id=$1 AND d.deleted_at IS NULL GROUP BY d.machine_key,d.machine_no,d.name,d.location,d.active ORDER BY d.machine_no`;
   /** Machine Master (owner, 12 Dec 2026): a file is imported only for an Active machine of the site's Machine Master. */
   async function masterMachine(db, site, no) {
-    const row = (await db.query('SELECT machine_key,machine_no,name,active FROM hr_dat_machines WHERE machine_key=$1', [machineKey(site.id, no)])).rows[0];
+    const row = (await db.query('SELECT machine_key,machine_no,name,active FROM hr_dat_machines WHERE machine_key=$1 AND deleted_at IS NULL', [machineKey(site.id, no)])).rows[0];
     if (!row) fail(`Machine no. ${no} is not in Machine Master for ${site.name}. Add it in Machine Master first.`, 409);
     if (row.active === false) fail(`Machine no. ${no} is Inactive in Machine Master, so it takes no new file. Make it Active first.`, 409);
     return row;
@@ -223,8 +223,9 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   async function ensureMachine(db, site, no, name, actor) {
     const key = machineKey(site.id, no), typed = clean(name);
     const row = (await db.query(`INSERT INTO hr_dat_machines(machine_key,site_id,machine_no,name,created_by) VALUES($1,$2,$3,$4,$5)
-      ON CONFLICT(machine_key) DO UPDATE SET name=CASE WHEN $4<>'' THEN $4 ELSE hr_dat_machines.name END
+      ON CONFLICT(machine_key) DO UPDATE SET name=CASE WHEN $4<>'' THEN $4 ELSE hr_dat_machines.name END WHERE hr_dat_machines.deleted_at IS NULL
       RETURNING machine_key,machine_no,name,(xmax=0) AS added`, [key, site.id, no, typed, actor])).rows[0];
+    if (!row) fail(`Machine no. ${no} was deleted from Machine Master for ${site.name}. Use another machine no.`, 409);
     if (row.added) await audit(db, actor, 'ADD_DAT_MACHINE', {site: site.name, machineNo: no, name: typed});
     return row;
   }
@@ -317,7 +318,7 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
       if (!Array.isArray(ids) || ids.length > MAX_DAT_IDS) fail(`A file can hold up to ${MAX_DAT_IDS} machine user IDs.`);
       const site = await findSite(pool, input?.site), key = machineKey(site.id, no);
       const wanted = [...new Set(ids.map(id => String(id ?? '').trim()))].filter(id => ID.test(id));
-      const machine = (await pool.query('SELECT machine_key,machine_no,name,active FROM hr_dat_machines WHERE machine_key=$1', [key])).rows[0];
+      const machine = (await pool.query('SELECT machine_key,machine_no,name,active FROM hr_dat_machines WHERE machine_key=$1 AND deleted_at IS NULL', [key])).rows[0];
       const held = (await pool.query(`SELECT count(*)::int AS n FROM ${DAT_PUNCHES} WHERE device_serial=$1 AND punched_at>=$2::date AND punched_at<$3::date+1`, [key, from, to])).rows[0]?.n || 0;
       const byId = await matchIds(pool, site, wanted), aForm = usesAForm(site.name);
       return {site: site.name, matchBy: aForm ? 'A-Form No.' : 'Employee ID',

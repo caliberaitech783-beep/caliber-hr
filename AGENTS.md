@@ -1,3 +1,36 @@
+# A trial person is known by the TF form number until joining (12 December 2026)
+
+Owner, 12 December 2026: after the Driver Trainer passes, no new Employee ID until the Directors approve and Site HR fills the joining form. Until then MIS shows the TF form number and takes trips on it; at joining the TF number merges into the new ID, keeping the trips. **This replaces "Trial PASS gives the Employee ID" (11 December), the "goes to Pulse-II as TRIAL" note and the "Director-approved trial candidate" rule below** (owner, asked again after that one went live: "1, TF wala live karo").
+
+- PASS reserves nothing (`keepTrialEmployeeId`). A form that already got a number keeps it and works as before.
+- Employee Master lists the trial line under the form number. The feed to Pulse-II sends it only to `trials=tf`; an older Pulse-II gets no trial line.
+- Pulse-II counts a form number as 9 + year + serial (TF/2026-27/014 = 926000014): `trialKey` and `hr_trial_key`; keep them alike with Pulse-II's `shared/trial-id.mjs`.
+- The joined employee's line carries `trialId`, so Pulse-II renames its record instead of adding a second one.
+- Site HR gets a popup (`src/TrialJoiningPopup.tsx`, `telegram/trial-joining-pending`) for candidates the Directors cleared and not yet joined.
+
+# Four Master Configuration tabs rebuilt (12 December 2026)
+
+Owner, 12 December 2026, with a picture of the Working Hour Master, Holiday & Leave Master, Biometric Exception Master and Paid Training Master tabs: "REBUILD ALL THIS 4 TABS", then, after the clickable preview (`docs/Master-Configuration-Tabs-Preview.html`), "Yes, build all four".
+
+- Only the screens changed. The saved fields, the server routes and checks, who may change what, and every message of a save are as before.
+- Shared pieces: `src/MasterParts.tsx` (side panel, pill filter, `dmy`, `dayGap`) and `src/master-page.css` (`mp-*`).
+- **Working Hour Master** (`src/WorkingHourMaster.tsx`): a tile per hours with an on / off switch; **Edit remark** on hours that are on (a PUT on switched-off hours would switch them on, so they have none); an Add tile. View-only logins see the tiles without the switch, Edit or Add.
+- **Biometric Exception Master** (`src/BiometricExceptionMaster.tsx`): filters On the list / Ending soon (To date within 7 days) / Ended / Removed / All, a search, and a Status column; Add and Remove open a side panel. Sr. No. and Actions stay plain, the other headings sort (sorting audit, 30 Nov 2026).
+- **Paid Training Master** (`src/PaidTrainingMaster.tsx`): totals on top, Month and Site filters, search, Active / With cancelled; with a month chosen the days and amount are the part inside that month (as Payroll Processing takes them). New form and Cancel open a side panel.
+- **Holiday & Leave Master** (`src/LeaveMaster.tsx`, `src/LeaveMasterLists.tsx`, `src/leave-master.css`): first tab is **Overview** (request counts, one balance bar of saved allocations, next holidays, a flag for allocation drafts, also as a count on the Leave Allocation tab). Leave types are cards, holidays are listed by month, periods and blocked dates show what is current, allocations show a used / pending bar and "Needs review" for an import draft. Each tab is still the shared `Records` page (toolbar, filters, Excel import / export, form, delete, pages): `Records` took a `renderList` prop that draws the lines in place of the plain table. The record form opens as a side panel on this page.
+- `src/MasterTabsRebuild.test.tsx` and the four screens' own tests check it.
+
+# Trip cards at another site: the report (14 December 2026)
+
+Owner, 14 December 2026: "give me the details for trip card record for drivers and operator working for other site", then "Build the report".
+
+- Trip card and logbook has a fifth tile, **At another site**: every duty of the dates on a card of a site other than the person's own site on that date, with Own site, Worked at, vehicle, batch, duty, output, status and **Allowed by**. Smart Print and Excel are on it. The Site filter there is the site worked at or the person's own site.
+- Pulse-II's feed names only the card's site. The own site is the Employee Master's (`server/mis-other-site.mjs`, `GET attendance/mis/other-site`): the joined employee first, else the lines of the number. A number HR Pulse does not hold, or holds at two sites, is counted under the table and left out, never guessed.
+- An approved Employee Transfer dated after the duty (HR's own or a Pulse-II OTP move) is walked back, so a duty at the old site before a permanent move is not listed; a duty listed for another reason names the later move.
+- Allowed by: the Working at another site entry covering the date at that site, else "No HR Pulse entry". Pulse-II's one-date OTP is kept only in Pulse-II and is not read here (not built).
+- Read only: nothing changes attendance, the roster or pay. It is asked only while the tile is open, once for the dates and on Refresh; the feed is the page's own shared read.
+- `server/mis-other-site.test.mjs` (in the API deploy list) and `src/OtherSiteDuties.test.tsx` check it.
+
 # Trip card and logbook rebuilt, with each person's batch (12 December 2026)
 
 Owner: "rebuild this page also remove all the unwanted text", then "i want to see batch name also in which batch his attendence is there". `src/MisAttendance.tsx`: status tiles (Duties, Present, Pending, Absent) filter the list, one Print/Export over every chosen duty, and a **Batch** column.
@@ -43,6 +76,10 @@ Owner, 12 December 2026: salary details in the Rejoining Form, "as if we process
 - Employee Management › Rejoining Form is the joining form (`JoiningForm` with `rejoin`) with one more step, **Previous Service** (`src/RejoinStep.tsx`), after Upload Aadhaar. The old one-page form is gone, with its Director call date / decision: the Directors decide in the approval route.
 - The previous joining record (found by Aadhaar or old Employee ID) fills personal, contact, ID, bank, licence, family and work experience. Posting, joining date, **salary**, education and documents are entered again. Old service is saved as `Rejoin - …` fields.
 - Submit goes through the same approval as a new joining. The number is new (`employee-code/next` with `rejoin`); the old record is not changed or marked LEFT.
+
+# A Director-approved trial candidate goes to Pulse-II with the Employee ID (12 December 2026)
+
+**Replaced the same evening.** Told that it was the opposite of the TF rule, the owner chose "1, TF wala live karo": the rule "A trial person is known by the TF form number until joining" at the top is the one in force. Trial lines go from PASS, under the form number, only to `trials=tf`.
 
 # A trial candidate goes to Pulse-II as TRIAL (12 December 2026)
 
@@ -756,6 +793,7 @@ Owner, 29 November 2026: Employee Master again showed the generic request error 
 - `server/employee-register-setup.mjs` ensures the immutable visibility predicate and valid index exist on startup, repairs interrupted concurrent builds, and then executes the real Employee Master page query under the normal API timeout. Readiness exposes only its status/timing. The API deployment must verify this readiness check, not just liveness.
 - Predicate semantics changes require rebuilding the associated partial index. Never replace a function used in an index and assume existing index entries have been recalculated.
 - 10 December 2026: the page failed with "Unable to complete the request" while the database was busy, because every page also unpacked every saved field of every line to list the column names. The names are now their own read (`employeeRegisterLabels` in `server/employee-register-page.mjs`), over every line the login sees, kept ten minutes; never put them back in the page query. A status 500 is written to the server log (`Request failed: …`, without the query string).
+- 12 December 2026: Import Excel on Employee Master showed "Unable to complete the request" as soon as a file was chosen, because it first read every saved field of all 9,527 lines (`export=1&joined=0`) in one statement to see which lines are already there. It now asks `export=1&joined=0&identity=1`: only the fields `identity` in `src/employeeWorkbook.ts` compares (`IDENTITY_FIELDS` in `server/employee-master-register.mjs`). When `identity` compares another field, add it to `IDENTITY_FIELDS` too. Never go back to the whole read for this check.
 - Preserve `server/request-employees.mjs` and its service/scope integration: Leave and OD search the imported register as well as joined employees, retaining employee IDs and site rights without copying employee records.
 
 # Employee ID smart search in Leave and OD
@@ -1137,6 +1175,8 @@ Set by the owner on 23 November 2026: every saved machine in Attendance Manageme
 - Deleting removes the machine and cancels its open fetches. Punches already received, names on the machine and employee links stay. Every delete goes into the audit log (DELETE_ATTENDANCE_DEVICE).
 - `HR-Pulse-Full-Project/server/machine-delete.mjs` and `src/MachineDeleteDialog.tsx` hold it. `server/machine-delete.test.mjs` and `src/BiometricMachines.test.tsx` check it. Do not add an approval back unless the owner asks.
 
+Owner, 12 December 2026: Machine Master (the `.DAT` machine list) also shows Delete on every machine, including a machine with punches or imported files. Delete removes it from the visible Machine Master and prevents another `.DAT` import, but preserves its machine row, punches and imported-file audit so historical attendance does not change. No approval or OTP is added. `src/DatMachineMaster.tsx`, `server/dat-machine-master.mjs`, `server/attendance-schema.sql`, `src/DatMachineMaster.test.tsx` and the Machine Master cases in `server/dat-import.test.mjs` hold it.
+
 # Trip card attendance has one master: Pulse-II
 
 Set by the owner on 27 November 2026: "MIS will be the primary master for HR to fetch in the roster. And if MIS gives the data to HR, and if HR makes any changes, it has to be through OTP. If HR makes absent as present or present as absent, then the same has to be re-updated in MIS also." For present to absent on a card that is right: "Yes, keep the card".
@@ -1223,3 +1263,65 @@ Owner, 7 December 2026, after the same was done in Pulse-II: "Now do the same fo
 - **Cancel this request** (owner, 7 Dec 2026: "Now do the not done items also"): the three boxes where a waiting OTP request stays on the screen until it expires (rectification changes `src/RectificationOtp.tsx`, unlock `src/RectificationUnlock.tsx`, link a biometric ID `src/DatIdLink.tsx`) have **Cancel this request**. `POST attendance/dat/rectification/cancel` ({site, id}; Office HR of the site, as for asking) marks the request CANCELLED and clears its OTP, so the OTP stops working at once (409 "This request was cancelled"); a request used, replaced or cancelled already answers 409. It is written to the audit log (`CANCEL_OTP_REQUEST`). Nothing else changes.
 - **Valid till** on the leave Directors' OTP (`src/Modules.tsx`), the new-employee OTP (`src/AdditionApprovalPopup.tsx`, said after Resend OTP) and the joining approval box (`src/JoiningApproval.tsx`): the clock time in IST from the `expires` the server already sent.
 - **Cancel this request on the two boxes kept in Pulse-II** (owner, 7 Dec 2026): Salary Hold's release box (`salary-hold/otp-cancel`, `server/salary-hold.mjs`) and the trip card attendance change box (`attendance/mis/change/cancel`, `server/mis-attendance.mjs`) send only the request's id to Pulse-II, which stops the OTP at once; then the box closes. If Pulse-II cannot be reached the box stays and says why. `server/salary-hold.test.mjs` and `server/mis-attendance-master.test.mjs` check it.
+
+# Dashboard: ten tabs of HR Pulse's own (14 December 2026)
+
+## Workforce donut cards use their spare height (14 December 2026)
+
+Owner, on the tall empty space below **Who we have**: "utilize it by your knowledge". The donut cards now use that stretched space for a **Workforce insight** panel calculated only from the same chart values: the share and count in operational roles (Drivers, Operators and Helpers), plus the largest group. No new source, estimate or saved field is involved; it changes automatically with the selected site and current Employee Master data.
+
+Owner, 14 Dec 2026, on the Dashboard showing Pulse-II's Payroll Dashboard in a frame: "first make it in HR pulse and after that i want to devlope where i can bee able to see very much detailed information". Shown a ten-tab preview (`D:\HR-Pulse-Full-Project\docs\HR-Dashboard-Preview.html`): "Build as shown". Then: "i want in HR not in pulse II", and of three ways to get the salary figures he chose a read-only connection on Pulse-II's server with no change to Pulse-II's screens.
+
+- **This replaces** the seven old views and the big framed "Payroll Dashboard" view of 3 Dec 2026 on the Dashboard page. The Dashboard opens on **Overview** for everybody. The framed page stays under **Payroll Management › Payroll Dashboard**, unchanged.
+- **Tabs**: Overview, People, Attendance, Leave & Requests, Payroll (needs Payroll Management), Approvals, Documents, Hiring & Training, Mess & Assets, System (a login of every site at Admin level). The sidebar's Dashboard sub menu lists the same tabs (`dashboardTabsFor` in `src/Dashboard.tsx`).
+- **Server**: `server/dashboard.mjs` (the tabs and the lists behind the numbers) and `server/dashboard-data.mjs` (reading). `GET /api/dashboard?tab=&month=&site=` answers generic parts (tiles, table, list, meter, bars, steps, alerts, heat, missing); `GET /api/dashboard/list?list=<JSON>` answers the people or records behind one number. `src/Dashboard.tsx` only draws the parts it is given, so a new figure is a server change.
+- **Sites**: every figure is for the login's own sites (`siteIds`); asking for another site is refused (403). The Payroll tab shows what the person's own Pulse-II login may see.
+- **Load on the database**: the Employee Master is read one site at a time, statements run one after another (never side by side: the pool has 5 connections), and a reading is kept for everybody (people 5 minutes, requests and attendance 2 minutes; `keeper`: an old reading is given at once while a new one is read). A part that fails to read says so in its own card and the rest of the tab stands.
+- **Payroll tab**: read from Pulse-II by the server as the person working, through Pulse-II's gateway `/api/integrations/hr/payroll-dashboard` (Pulse-II `server/routes/payroll-dashboard-hr.mjs`, read-only GETs of the Payroll Dashboard and the Salary Tracker) and the existing `salary-processing` gateway for the saved sheets' totals. **Pulse-II must be released first**; until then the tab says the connection is not there yet. The person must have signed in to Pulse-II once. Loans, paid training and increments on that tab are HR Pulse's own.
+- **Never invent a figure.** What HR Pulse does not keep is said in a grey card instead: a live "present now" count, late coming, shift-wise counts, overtime, the reason for leaving, uploaded-document counts, police verification, letters, a table of sign-ins, a stored attendance rating. Biometric attendance is only what the imported `.DAT` files and the locked days hold.
+- **Dates** of the workbook (day first, Excel day numbers) are read by `isoDate`; a date that cannot be read counts as "no date on record", never as expired.
+- **Tests**: `server/dashboard.test.mjs` (line of the API tests in the workflow), `server/dashboard-postgres.test.mjs` (the real-database line: every tab and the lists on PostgreSQL, a site login sees its own site only), `src/Dashboard.test.tsx`, `src/DashboardPayrollLink.test.tsx`.
+
+## The second look, with drill-down everywhere (14 December 2026)
+
+Seeing the first release with real figures the owner wrote: "this is not looking cool at all make it very good and give
+drill down everywhere so taht i can see the detail view first give me the preview". Shown a second clickable preview
+(`docs/HR-Dashboard-Preview-2.html` in the session folder) he said "Yes, build it". What that decided:
+
+- **A band on top of every tab** with four headline figures (active employees, joined · left, away today, approvals
+  waiting), and **counts on the tab buttons** (approvals waiting, documents expired, leave waiting). The server sends
+  them as `hero` and `badges` with every tab. The small trend lines are drawn only from what HR Pulse has history
+  for (dates of joining and leaving); nothing is invented where there is no history.
+- **Every figure opens its detail.** A table row carries `lists`, one list for each column, so each number of a site
+  opens its own people or records. A nought is not offered as a click.
+- **The detail is a panel that slides in from the right**, not a box in the middle, and each click in it goes one level
+  deeper with a trail on top to step back (Escape steps back one level): the figure split **by site** and, for people,
+  **by kind of work** (`breakups` of a list; a click narrows the same list), then the list, then **one person**
+  (`{k:'person',id}`), then **one request with the steps of its approval** (`{k:'request',id}`).
+- **The person card never sends an identity or bank number.** Bank account, UAN, ESIC, Aadhaar, PAN, mobile and nominee
+  are sent as "On record" or "Missing" only; the numbers stay on the Employee Master. A test holds this. Both cards
+  refuse a person or a request of a site that is not the login's.
+- The four chart colours (`--dash-s1` to `--dash-s4` in `src/dashboard.css`) were checked together for colour-blind
+  readers and are always shown with their names; red, orange and green always carry a word as well. Attendance by day
+  is one colour, darker for more.
+- The panel is a plain `div`, on purpose: the app styles every `aside` and `nav` as its side menu.
+
+## A list behind every figure of every tab (14 December 2026)
+
+Seeing the second look live, on the Payroll tab, the owner wrote: "still you have not given drill down for
+everybuttons or tabs or any no given give end to end drill down for all the tabs". The cards of Payroll, and most
+figures of Attendance, Leave & Requests, Hiring & Training, Mess & Assets and System, opened nothing. What that decided:
+
+- **Every card, line, bar, day box and table figure names a list**, and so does the total line of a table
+  (`totalLists`). Only a nought, or a figure that could not be read, is not a click. The lists that were missing are in
+  `server/dashboard-lists.mjs`; `dashboard.mjs` asks it first for every list.
+- **A line of a list opens the next level where HR Pulse holds one**: a site's people, a person's locked days, the
+  marks of one day, a request, a trial form (`{k:'trial',id}`), a site's salary lists in Pulse-II.
+- A figure known only as a count for each site (marks of locked days, people who punched) opens the sites first, and a
+  site then opens its people: the people of every site at once would be too many lines for one read.
+- Salary lists (sites, sheets, heads, loans, increments) need Payroll Management; the System lists need every site at
+  Admin level; every other list holds the login's own sites only.
+- The trial form card leaves out identity, licence and bank numbers typed on the form, as the person card does. The
+  Telegram list does not show the words of a message.
+- `dashboard-postgres.test.mjs` follows every figure of every tab three levels down and fails if one opens nothing
+  or cannot be read. A new figure on a tab must name its list, or that test fails.

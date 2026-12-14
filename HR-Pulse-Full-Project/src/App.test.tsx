@@ -3,6 +3,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import App,{setStartupRetryPause,temporaryStartupError} from './App';
 import {setApiRetryPause} from './api';
 import appSource from './App.tsx?raw';
+import workspaceSource from './Workspace.tsx?raw';
 import * as joiningDrafts from './joiningDrafts';
 import {DOCS,type Trial} from './trial-workflow-preview/records';
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();setStartupRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));setApiRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));});
@@ -10,11 +11,16 @@ it('hides Administration even when assigned in the Pulse session',async()=>{
  const profile={name:'Test user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Administration']}};
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
  vi.stubGlobal('fetch',async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:{counts:[],sites:[]})));
- render(<App/>);await screen.findByRole('heading',{name:'Dashboard'},{timeout:3000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
+ const {container}=render(<App/>);await waitFor(()=>expect(container.querySelector('button[title="Dashboard"]')).not.toBeNull(),{timeout:5000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
 });
 describe('HR Pulse',()=>{it('shows login',()=>{render(<App/>);expect(screen.getByRole('heading',{name:'HR sign in'})).not.toBeNull()});it('toggles password visibility',()=>{render(<App/>);const password=screen.getByLabelText('Password');expect(password.getAttribute('type')).toBe('password');fireEvent.click(screen.getByRole('button',{name:'Toggle password'}));expect(password.getAttribute('type')).toBe('text')})});
 it('never renders the HR login form inside the Pulse leave workspace',()=>{
  expect(appSource).toMatch(/if\(!session\?\.grant\)return leaveOnly\?<div className="loading-screen" role="status">Opening your HR workspace…<\/div>:<HrLogin/);
+});
+
+it('does not render the shared page title on Dashboard',()=>{
+ expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&<div className=\"page-title\"");
+ expect(workspaceSource).toContain("page==='Dashboard'?' dashboard-page':''");
 });
 
 it('opens the full trial workflow directly from the Trial Form menu',async()=>{
@@ -186,11 +192,19 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  /* Owner, 30 Nov 2026: Final Attendance Roster and Salary Processing moved from MIS to HR. They run in Pulse-II.
     Owner, 1 Dec 2026: shown on the same page (a frame in the workspace); the click never opens a new tab. */
  const opened=vi.spyOn(window,'open').mockReturnValue(null);
- for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard'],['Other Income & Deductions','salary-adjustments'],['Salary Processing','salary-processing']]){
+ for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard']]){
   fireEvent.click(within(sidebar).getByRole('button',{name}));
   expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
   expect(screen.getByTitle(name)).toHaveAttribute('src',`https://pulse-ll.cmll.in/?page=${slug}`);
   expect(screen.getByRole('link',{name:'Open in a new tab'})).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
+ }
+ /* Owner, 12 Dec 2026: Salary Processing and Other Income & Deductions are HR Pulse's own pages (src/pulse-salary):
+    no frame, no "Open in a new tab". Their data is still Pulse-II's. */
+ for(const name of ['Other Income & Deductions','Salary Processing']){
+  fireEvent.click(within(sidebar).getByRole('button',{name}));
+  expect(await screen.findByRole('heading',{name},{timeout:4000})).toBeTruthy();
+  expect(screen.queryByTitle(name)).toBeNull();
+  expect(screen.queryByRole('link',{name:'Open in a new tab'})).toBeNull();
  }
 /* Owner, 12 Dec 2026: Final Attendance Roster is HR Pulse's own page; Pulse-II's is framed only to make changes. */
  fireEvent.click(within(sidebar).getByRole('button',{name:'Final Attendance Roster'}));

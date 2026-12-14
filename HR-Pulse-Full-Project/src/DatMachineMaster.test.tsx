@@ -45,10 +45,13 @@ it('lists every machine with its site, status and import, filters them and expor
  const totals=screen.getByLabelText('Machine Master totals');
  expect(within(totals).getByText('Import due / never imported').nextElementSibling!.textContent).toBe('1');
  expect(within(totals).getByText('Punches held').nextElementSibling!.textContent).toBe('160');
- // An Inactive machine takes no file; a machine with punches or files has no Delete.
+ // An Inactive machine takes no file; every saved machine has Delete, including machines with punches or files.
  expect(screen.queryByRole('button',{name:'Import .DAT of machine no. 433 of Gauri Pauni OC'})).toBeNull();
- expect(screen.queryByRole('button',{name:'Delete machine no. 1 of Majri OC'})).toBeNull();
+ expect(screen.getByRole('button',{name:'Delete machine no. 1 of Majri OC'})).toBeTruthy();
  expect(screen.getByRole('button',{name:'Delete machine no. 2 of Majri OC'})).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Delete machine no. 1 of Majri OC'}));
+ expect(within(screen.getByRole('dialog',{name:'Delete machine no. 1?'})).getByText(/existing punches and imported-file history stay unchanged/)).toBeTruthy();
+ fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Cancel'}));
  fireEvent.change(screen.getByLabelText('Status'),{target:{value:'Inactive'}});
  expect(within(screen.getByRole('table',{name:'Machine Master'})).getAllByRole('row').length).toBe(2);
  fireEvent.click(screen.getByRole('button',{name:/Export Excel/}));

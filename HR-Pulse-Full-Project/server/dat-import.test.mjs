@@ -47,12 +47,12 @@ function fakePool() {
       machines.set(key, {machine_key: key, site_id: siteId, machine_no: no, name, location, serial_no: serial, model, active});
       return {rows: [{machine_key: key}]};
     }
-    if (/WHERE lower\(m\.serial_no\)=lower\(\$1\)/.test(sql)) return {rows: [...machines.values()].filter(m => (m.serial_no || '').toLowerCase() === params[0].toLowerCase() && m.machine_key !== params[1]).map(m => ({machine_no: m.machine_no, site_name: siteName(m.site_id)}))};
-    if (/WHERE m\.machine_key=\$1 FOR UPDATE OF m/.test(sql)) { const m = machines.get(params[0]); return {rows: m ? [{...m, site_name: siteName(m.site_id)}] : []}; }
+    if (/m\.deleted_at IS NULL AND lower\(m\.serial_no\)=lower\(\$1\)/.test(sql)) return {rows: [...machines.values()].filter(m => !m.deleted_at && (m.serial_no || '').toLowerCase() === params[0].toLowerCase() && m.machine_key !== params[1]).map(m => ({machine_no: m.machine_no, site_name: siteName(m.site_id)}))};
+    if (/WHERE m\.machine_key=\$1 AND m\.deleted_at IS NULL FOR UPDATE OF m/.test(sql)) { const m = machines.get(params[0]); return {rows: m && !m.deleted_at ? [{...m, site_name: siteName(m.site_id)}] : []}; }
     if (/UPDATE hr_dat_machines SET name=\$2/.test(sql)) { Object.assign(machines.get(params[0]), {name: params[1], location: params[2], serial_no: params[3], model: params[4], active: params[5], updated_by: params[6]}); return {rows: []}; }
     if (/AS punches,\s+\(SELECT count\(\*\)::int FROM hr_dat_imports WHERE machine_key=\$1\) AS files/.test(sql)) return {rows: [{punches: [...punches.values()].filter(x => x.key === params[0]).length, files: imports.filter(i => i.key === params[0]).length}]};
-    if (/DELETE FROM hr_dat_machines WHERE machine_key=\$1/.test(sql)) { machines.delete(params[0]); return {rows: []}; }
-    if (/FROM hr_dat_machines d LEFT JOIN hr_records s/.test(sql)) return {rows: [...machines.values()].filter(m => !params[0] || m.site_id === params[0])
+    if (/UPDATE hr_dat_machines SET active=false,deleted_by=\$2,deleted_at=now\(\)/.test(sql)) { Object.assign(machines.get(params[0]), {active: false, deleted_by: params[1], deleted_at: 'now'}); return {rows: []}; }
+    if (/FROM hr_dat_machines d LEFT JOIN hr_records s/.test(sql)) return {rows: [...machines.values()].filter(m => !m.deleted_at && (!params[0] || m.site_id === params[0]))
       .sort((a, b) => siteName(a.site_id).localeCompare(siteName(b.site_id)) || a.machine_no - b.machine_no).map(m => { const own = [...punches.values()].filter(x => x.key === m.machine_key).map(x => x.at).sort(), last = imports.filter(i => i.key === m.machine_key).at(-1);
         return {...m, site_name: siteName(m.site_id), punches: own.length, first_punch: (own[0] || '').slice(0, 16), last_punch: (own.at(-1) || '').slice(0, 16), last_file: last?.file || '', last_by: last?.by || '', last_at: last ? 'now' : null}; })};
     if (/INSERT INTO hr_dat_machines/.test(sql)) {
@@ -424,15 +424,19 @@ test('Machine Master: a machine is added once per site and machine no., edited, 
   assert.deepEqual(pool.audit[3][2].before.location, 'Security gate');
 });
 
-test('Machine Master: a machine with punches or files is never deleted, an unused one is', async () => {
+test('Machine Master: every machine can be deleted while imported punches and files stay', async () => {
   const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-12-12'}), q = params({});
   await dat(hr, 'dat/machine-master', 'POST', {site: 'Majri OC', machineNo: 3, name: 'Main gate'}, q);
   await dat(hr, 'dat/machine-master', 'POST', {site: 'Majri OC', machineNo: 4, name: 'Typed by mistake'}, q);
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true}, q);
-  await assert.rejects(dat(hr, 'dat/machine-master/delete', 'POST', {key: SITE.id + ':3'}, q), e => e.status === 409 && /1 punches and 1 imported file\(s\).*Inactive instead/.test(e.message));
+  assert.deepEqual(await dat(hr, 'dat/machine-master/delete', 'POST', {key: SITE.id + ':3'}, q), {key: SITE.id + ':3'});
+  assert.equal(pool.punches.size, 1);
+  assert.equal(pool.imports.length, 1);
   assert.deepEqual(await dat(hr, 'dat/machine-master/delete', 'POST', {key: SITE.id + ':4'}, q), {key: SITE.id + ':4'});
-  assert.deepEqual([...pool.machines.keys()], [SITE.id + ':3']);
+  assert.deepEqual((await dat(hr, 'dat/machine-master', 'GET', {}, q)).machines, []);
+  await assert.rejects(dat(hr, 'dat/machine-master/delete', 'POST', {key: SITE.id + ':3'}, q), e => e.status === 404);
   assert.equal(pool.audit.at(-1)[1], 'DELETE_DAT_MACHINE');
+  assert.deepEqual(pool.audit.at(-2)[2], {site: 'Majri OC', machineNo: 3, name: 'Main gate', preservedPunches: 1, preservedFiles: 1});
 });
 
 test('Import .DAT needs an Active machine of Machine Master; check says so before anything is sent', async () => {

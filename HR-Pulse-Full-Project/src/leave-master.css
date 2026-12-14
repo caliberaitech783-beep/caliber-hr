@@ -1,0 +1,32 @@
+/* Holiday & Leave Master (LeaveMaster.tsx, LeaveMasterLists.tsx), rebuilt 12 Dec 2026. */
+.hl-master .hl-tabs{margin-bottom:16px}
+.hl-master .hl-tabs .mp-pills button{padding:10px 16px}
+.hl-master .hl-badge{background:#fdeeee;color:#b3303f;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:700}
+.hl-master .mp-pills button.on .hl-badge{background:#fff}
+.hl-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;align-items:start}
+@media(max-width:1000px){.hl-grid{grid-template-columns:1fr}}
+.hl-balance{height:14px;margin:4px 0 10px}
+.hl-figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 0}
+.hl-figures div{background:#faf7fc;border-radius:10px;padding:10px 12px}
+.hl-figures dt{color:#857a90;font-size:12px}.hl-figures dd{margin:2px 0 0;font-weight:700;font-size:17px}
+.hl-key{display:flex;gap:14px;flex-wrap:wrap;color:#857a90;font-size:12px}
+.hl-key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+.hl-drafts{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0 0;padding:12px 14px;border:1px solid #f0c9c9;border-radius:10px;background:#fffafa}
+.hl-month{margin:16px 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:#553285}
+.hl-holiday{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #f0eaf5;flex-wrap:wrap}
+.hl-holiday.hl-past{opacity:.55}
+.hl-date{width:46px;height:46px;flex:none;border-radius:11px;background:#f4edf9;color:#553285;display:grid;place-items:center;align-content:center;line-height:1.05}
+.hl-date b{font-size:17px}.hl-date small{font-size:10px;font-weight:600}
+.hl-grow{flex:1 1 200px;min-width:0}
+.hl-types{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));margin-top:12px}
+.hl-good{color:#1e7650}.hl-bad{color:#b3303f}
+.hl-master .mp-acts button{white-space:nowrap}
+/* The record form opens as a side panel on this page, like the other rebuilt masters. */
+.hl-master .modal-backdrop:has(>.modal:not(.small-modal)){justify-content:flex-end;align-items:stretch;padding:0}
+.hl-master .modal:not(.small-modal){width:min(560px,100vw);max-height:none;height:100%;border-radius:0}
+.hl-master .modal:not(.small-modal) .record-form{grid-template-columns:1fr 1fr}
+/* Search, status and the page's own filters sit in one compact row each. */
+.leave-management.hl-master .filter-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:12px 0}
+.leave-management.hl-master .filter-bar>form{flex:1 1 300px;width:auto;min-width:0}
+.leave-management.hl-master .filter-bar>select{flex:0 0 190px;width:190px}
+.leave-management.hl-master .filter-bar>label{flex:0 1 210px;width:auto}

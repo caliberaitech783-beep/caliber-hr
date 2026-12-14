@@ -99,22 +99,21 @@ it('Approval inbox: request numbers sort as people read them; Action stays a pla
   expect(within(table).getByRole('columnheader', {name: 'Action'}).querySelector('button')).toBeNull();
 });
 
-it('Employee Summary counts: open in name order, a click on the name heading reverses it, counts sort as numbers', async () => {
-  const statuses = ['PENDING', 'ACTIVE', 'PENDING', 'DRAFT', 'ACTIVE', 'PENDING', 'APPROVED', 'ACTIVE', 'ACTIVE'];
-  const rows = statuses.map((status, index) => ({id: String(index), kind: 'employees', code: 'E' + index, name: 'Person ' + index, data: {}, status, version: 1, updated_at: ''}));
-  vi.mocked(api).mockImplementation(async () => ({rows, total: rows.length, pageSize: 50}) as never);
-  render(<Dashboard tab="Employee Summary" select={() => {}} grant="grant" actor="hr" notice={() => {}} canSeeEmployees canSeeAttendance={false} canApprove={false} onEmployees={() => {}} showEmployees={false}/>);
-  await screen.findByText('DRAFT');
-  const table = screen.getByRole('table');
-  expect(column(table, 0)).toEqual(['ACTIVE', 'APPROVED', 'DRAFT', 'PENDING']);
-  expect(screen.getByRole('columnheader', {name: /Status/})).toHaveAttribute('aria-sort', 'ascending');
-  fireEvent.click(heading('Status'));
-  expect(column(table, 0)).toEqual(['PENDING', 'DRAFT', 'APPROVED', 'ACTIVE']);
-  fireEvent.click(heading('Employees'));
-  expect(column(table, 1)).toEqual(['1', '1', '3', '4']);
-  fireEvent.click(heading('Employees'));
-  fireEvent.click(heading('Employees'));
-  expect(column(table, 0)).toEqual(['ACTIVE', 'APPROVED', 'DRAFT', 'PENDING']);
+it('Dashboard table: opens in the order given, a rupee column sorts as money, and the total line stays last', async () => {
+  const section = {type: 'table', title: 'Site-wise', columns: [{key: 'site', label: 'Site'}, {key: 'pay', label: 'To pay', num: true}],
+    rows: [{site: 'Majri', pay: '₹ 9,000'}, {site: 'Sasti', pay: '₹ 12,50,000'}, {site: 'Ukni', pay: '₹ 80,000'}], total: {site: 'Total', pay: '₹ 13,39,000'}};
+  vi.mocked(api).mockImplementation(async (_grant, path) => (String(path).startsWith('dashboard?') ? {tab: 'people', month: '2026-12', months: [], sites: [], sections: [section]} : {total: 0, groups: []}) as never);
+  render(<Dashboard tab="People" select={() => {}} grant="grant" actor="hr" notice={() => {}} canApprove={false}/>);
+  await screen.findByText('Majri');
+  const table = screen.getByRole('table'), sites = () => within(table).getAllByRole('row').slice(1, -1).map(row => within(row).getAllByRole('cell')[0].textContent);
+  expect(sites()).toEqual(['Majri', 'Sasti', 'Ukni']);
+  fireEvent.click(heading('To pay'));
+  expect(sites()).toEqual(['Majri', 'Ukni', 'Sasti']);
+  fireEvent.click(heading('To pay'));
+  expect(sites()).toEqual(['Sasti', 'Ukni', 'Majri']);
+  fireEvent.click(heading('To pay'));
+  expect(sites()).toEqual(['Majri', 'Sasti', 'Ukni']);
+  expect(within(table).getAllByRole('row').at(-1)).toHaveTextContent('Total₹ 13,39,000');
 });
 
 it('Saved trial drafts: a tick on a sorted line selects that same draft, and Delete selected removes only it', async () => {
