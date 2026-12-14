@@ -41,6 +41,9 @@ const alerts=(title,items,more={})=>({type:'alerts',title,items,...more});
 const missing=(title,text,more={})=>({type:'missing',title,text,...more});
 const notRead=(title,more={})=>missing(title,'This part could not be read just now. Press Refresh in a minute.',more);
 const notKept=(title,text,more={})=>missing(title,text,{kept:false,...more});
+const donut=(title,items,more={})=>({type:'donut',title,items,...more});
+// Bars side by side for each label: rows are {label,values:[..],lists:[..]}, one value for each of the series.
+const columns=(title,series,rows,more={})=>({type:'columns',title,series,rows,...more});
 
 const SERVICE_BANDS=[['Under 3 months',0,90],['3 to 12 months',90,365],['1 to 3 years',365,1095],['3 to 5 years',1095,1825],['5 to 10 years',1825,3650],['Over 10 years',3650,Infinity]];
 const AGE_BANDS=[['18 to 25',18,26],['26 to 35',26,36],['36 to 45',36,46],['46 to 55',46,56],['56 and above',56,200]];
@@ -119,15 +122,12 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     const machineSites=new Set(machines.map(machine=>machine.site_id));
     const locks=new Map((attendance.locks||[]).map(row=>[row.site_id,row]));
     const out=[tiles([
-      {label:'Active employees',value:active.length,note:`${people.length-active.length} have left, still on the list`,list:{k:'people',f:'active'}},
-      {label:`Joined, ${monthWords(month)}`,value:joined.length,note:'by date of joining',tone:'good',list:{k:'people',f:'joined'}},
-      {label:`Left, ${monthWords(month)}`,value:left.length,note:'by leaving date',tone:left.length?'bad':'',list:{k:'people',f:'left'}},
       {label:'On leave today',value:requests.leave?onLeave.length:'—',note:requests.leave?'approved leave':'could not be read',list:{k:'leaveToday'}},
       {label:'On OD today',value:requests.od?onOd.length:'—',note:requests.od?'approved out duty':'could not be read',list:{k:'odToday'}},
-      {label:'Approvals waiting',value:requests.waiting?waiting.length:'—',note:`${waiting.filter(row=>row.age>3).length} older than 3 days`,tone:waiting.some(row=>row.age>3)?'warn':'',list:{k:'waiting'}},
-      {label:'Comp off waiting',value:requests.compOff?compOff.length:'—',note:'requests to decide',list:{k:'compOffWaiting'}},
-      {label:'Documents to renew',value:docs.length,note:`${docs.filter(one=>one.state==='expired').length} already expired`,tone:docs.some(one=>one.state==='expired')?'bad':docs.length?'warn':'',list:{k:'docs',state:'soon'}},
-      {label:'Biometric file today',value:attendance.machines?`${fileToday.size} / ${machineSites.size}`:'—',note:'sites that imported a .DAT file today',tone:fileToday.size<machineSites.size?'warn':'good'},
+      {label:'Comp off waiting',value:requests.compOff?compOff.length:'—',note:compOff.length?'requests to decide':'nothing to decide',tone:compOff.length?'warn':'good',list:{k:'compOffWaiting'}},
+      {label:'Documents to renew',value:docs.length,note:`${docs.filter(one=>one.state==='expired').length} already expired`,tone:docs.some(one=>one.state==='expired')?'bad':docs.length?'warn':'good',list:{k:'docs',state:'soon'}},
+      {label:'Biometric file today',value:attendance.machines?`${fileToday.size} / ${machineSites.size}`:'—',note:'sites that imported a .DAT file today',tone:fileToday.size<machineSites.size?'warn':'good',
+        ring:attendance.machines&&machineSites.size?Math.round(fileToday.size/machineSites.size*100):undefined,list:{k:'machines'}},
       {label:'Details missing',value:active.filter(person=>!person.bank||!person.uan).length,note:'active, no bank account or no UAN',tone:'warn',list:{k:'people',f:'noBankOrUan'}},
     ])];
     const lastFile=new Map();
@@ -138,39 +138,47 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
         joined:joined.filter(person=>person.siteId===site.id).length,left:left.filter(person=>person.siteId===site.id).length,
         leave:onLeave.filter(row=>ctx.siteOf(row.siteId,row.employeeId)===site.id).length,od:onOd.filter(row=>ctx.siteOf(row.siteId,row.employeeId)===site.id).length,
         waiting:waiting.filter(row=>row.site===site.id).length,file:machineSites.has(site.id)?showTime(lastFile.get(site.id))||'never':'no machine',locked:locks.get(site.id)?.n||0,
-        list:{k:'people',f:'active',site:site.id}};
+        list:{k:'people',f:'active',site:site.id},lists:{employees:{k:'people',f:'active',site:site.id},drivers:{k:'people',f:'active',site:site.id,group:'Drivers'},operators:{k:'people',f:'active',site:site.id,group:'Operators'},
+          joined:{k:'people',f:'joined',site:site.id},left:{k:'people',f:'left',site:site.id},leave:{k:'leaveToday',site:site.id},od:{k:'odToday',site:site.id},waiting:{k:'waiting',site:site.id},file:{k:'machines',site:site.id}}};
     }).filter(row=>row.employees||row.waiting||row.file!=='no machine');
     const total={site:`All ${rows.length} sites`,...Object.fromEntries(['employees','drivers','operators','others','joined','left','leave','od','waiting','locked'].map(key=>[key,sum(rows,row=>row[key])])),file:''};
     out.push(table('Site-wise position',[['site','Site'],['employees','Employees',1],['drivers','Drivers',1],['operators','Operators',1],['others','Other staff',1],['joined','Joined',1],['left','Left',1],
       ['leave','On leave today',1],['od','On OD today',1],['waiting','Approvals waiting',1],['file','Last biometric file'],['locked',`Days locked, ${monthWords(month)}`,1]],rows,
-      {total:rows.length>1?total:null,note:'A click on a site lists its active employees. The salary columns of each site are on the Payroll tab.'}));
+      {total:rows.length>1?total:null,bar:'employees',note:'Every figure opens its own list. The salary columns of each site are on the Payroll tab.'}));
+    const six=monthsBack(month,6);
+    out.push(columns('Joined and left, last 6 months',['Joined','Left'],six.map(one=>({label:MONTH_WORDS[Number(one.slice(5,7))-1],values:[people.filter(person=>monthOf(person.joined)===one).length,people.filter(person=>person.gone&&monthOf(person.left)===one).length],
+      lists:[{k:'people',f:'joined',month:one},{k:'people',f:'left',month:one}]})),{width:'half',note:'From the date of joining and the leaving date on the Employee Master.'}));
     if(attendance.punched){
       const days=Array.from({length:14},(_,index)=>addDays(attendance.since,index));
       out.push(bars('People who punched, last 14 days',days.map(day=>({label:day.slice(8,10),value:sum(attendance.punched.filter(row=>row.day===day&&ctx.inScope(row.site_id)),row=>row.n)})),
-        {width:'wide',note:'Different biometric IDs in the .DAT files imported so far. A day shows low until its file is imported; HR Pulse has no live "present now" count.'}));
-    }else out.push(notRead('People who punched, last 14 days',{width:'wide'}));
+        {width:'half',note:'Different biometric IDs in the .DAT files imported so far. A day shows low until its file is imported; HR Pulse has no live "present now" count.'}));
+    }else out.push(notRead('People who punched, last 14 days',{width:'half'}));
     const warn=[];
     for(const site of ctx.sites){
       if(!machineSites.has(site.id))continue;
       const last=lastFile.get(site.id),gap=last?daysBetween(istDay(new Date(last).getTime()),today):null;
-      if(gap===null)warn.push({tone:'bad',text:`${site.name}: no biometric file has ever been imported`,sub:'Attendance › Biometric Attendance › Import .DAT'});
-      else if(gap>=2)warn.push({tone:gap>=4?'bad':'warn',text:`${site.name}: no biometric file for ${gap} days`,sub:`Last file ${showTime(last)}`});
+      if(gap===null)warn.push({tone:'bad',text:`${site.name}: no biometric file has ever been imported`,sub:'Attendance › Biometric Attendance › Import .DAT',list:{k:'machines',site:site.id}});
+      else if(gap>=2)warn.push({tone:gap>=4?'bad':'warn',text:`${site.name}: no biometric file for ${gap} days`,sub:`Last file ${showTime(last)}`,n:gap,unit:'days',list:{k:'machines',site:site.id}});
     }
     const expiredDl=docs.filter(one=>one.key==='dl'&&one.state==='expired'&&one.person.group==='Drivers');
-    if(expiredDl.length)warn.push({tone:'bad',text:expiredDl.length===1?'1 active driver has an expired driving licence on record':`${expiredDl.length} active drivers have an expired driving licence on record`,sub:top(tally(expiredDl,one=>one.person.site),4).map(([site,count])=>`${site} ${count}`).join(' · ')});
+    if(expiredDl.length)warn.push({tone:'bad',text:expiredDl.length===1?'1 active driver has an expired driving licence on record':`${expiredDl.length} active drivers have an expired driving licence on record`,sub:top(tally(expiredDl,one=>one.person.site),4).map(([site,count])=>`${site} ${count}`).join(' · '),n:expiredDl.length,list:{k:'docs',doc:'dl',state:'expired',group:'Drivers'}});
     const old=waiting.filter(row=>row.age>7);
-    if(old.length)warn.push({tone:'warn',text:old.length===1?'1 approval is waiting for more than a week':`${old.length} approvals are waiting for more than a week`,sub:top(tally(old,row=>kindName(row.kind)),4).map(([kind,count])=>`${kind} ${count}`).join(' · ')});
+    if(old.length)warn.push({tone:'warn',text:old.length===1?'1 approval is waiting for more than a week':`${old.length} approvals are waiting for more than a week`,sub:top(tally(old,row=>kindName(row.kind)),4).map(([kind,count])=>`${kind} ${count}`).join(' · '),n:old.length,list:{k:'waiting',age:'d8'}});
     const editWaiting=(attendance.editWaiting||[]).filter(row=>ctx.inScope(row.site_id));
-    if(editWaiting.length)warn.push({tone:'warn',text:editWaiting.length===1?'1 attendance rectification request is waiting for an OTP':`${editWaiting.length} attendance rectification requests are waiting for an OTP`,sub:'Attendance tab'});
-    out.push(alerts('Needs action',warn.slice(0,8),{width:'narrow',empty:'Nothing needs action just now.'}));
-    out.push(meter('Approvals waiting, by type',top(tally(waiting,row=>kindName(row.kind))).map(([label,value])=>({label,value,list:{k:'waiting',kind:label}})),{width:'third',empty:'No approval is waiting.'}));
-    out.push(meter('Active employees, by kind of work',top(tally(active,person=>person.group)).map(([label,value])=>({label,value,list:{k:'people',f:'active',group:label}})),{width:'third',note:'From the words of the designation and category.'}));
+    if(editWaiting.length)warn.push({tone:'warn',text:editWaiting.length===1?'1 attendance rectification request is waiting for an OTP':`${editWaiting.length} attendance rectification requests are waiting for an OTP`,sub:'Attendance tab',n:editWaiting.length,list:{k:'rectification'}});
+    const noBank=active.filter(person=>!person.bank).length;
+    if(noBank)warn.push({tone:'warn',text:noBank===1?'1 active employee has no bank account on record':`${noBank} active employees have no bank account on record`,sub:'Salary cannot be paid into a bank for them',n:noBank,list:{k:'people',f:'noBank'}});
+    warn.sort((a,b)=>(a.tone==='bad'?0:1)-(b.tone==='bad'?0:1));
+    const needs=alerts('Needs your attention',warn.slice(0,8),{width:'wide',empty:'Nothing needs action just now.',note:'Most serious first.'});
+    out.push(meter('Approvals waiting, by type',top(tally(waiting,row=>kindName(row.kind))).map(([label,value])=>({label,value,list:{k:'waiting',kind:label}})),{width:'half',empty:'No approval is waiting.'}));
+    const mix=donut('Who we have',['Drivers','Operators','Helpers','Other staff'].map(label=>({label,value:active.filter(person=>person.group===label).length,list:{k:'people',f:'active',group:label}})),{width:'narrow',center:'active',note:'Active employees by kind of work, from the words of the designation and category.'});
     out.push(lines(`People, ${monthWords(month)}`,[
       {label:'Joined',value:joined.length,tone:'good',list:{k:'people',f:'joined'}},{label:'Left',value:left.length,tone:left.length?'bad':'',list:{k:'people',f:'left'}},
       {label:'Out duty requests',value:(requests.od||[]).filter(row=>monthOf(isoDate(row.outDutyDate))===month&&ctx.inScope(ctx.siteOf(row.siteId,row.employeeId))).length},
       {label:'Leave requests',value:(requests.leave||[]).filter(row=>monthOf(isoDate(row.fromDate))===month&&ctx.inScope(ctx.siteOf(row.siteId,row.employeeId))).length},
       {label:'Working at another site now',value:(attendance.deputations||[]).filter(row=>ctx.inScope(row.work_site_id)||ctx.inScope(row.home_site_id)).length},
-    ],{width:'third'}));
+    ],{width:'half'}));
+    out.splice(1,0,mix,needs);
     return out;
   }
 
@@ -191,16 +199,16 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     const rows=ctx.sites.map(site=>{
       const here=active.filter(person=>person.siteId===site.id),count=tally(here,person=>person.group);
       return {site:site.name,...Object.fromEntries(groups.map(group=>[group,count.get(group)||0])),total:here.length,joined:people.filter(person=>person.siteId===site.id&&monthOf(person.joined)===month).length,
-        left:people.filter(person=>person.siteId===site.id&&person.gone&&monthOf(person.left)===month).length,gone:people.filter(person=>person.siteId===site.id&&person.gone).length,list:{k:'people',f:'active',site:site.id}};
+        left:people.filter(person=>person.siteId===site.id&&person.gone&&monthOf(person.left)===month).length,gone:people.filter(person=>person.siteId===site.id&&person.gone).length,list:{k:'people',f:'active',site:site.id},
+        lists:{...Object.fromEntries(groups.map(group=>[group,{k:'people',f:'active',site:site.id,group}])),total:{k:'people',f:'active',site:site.id},joined:{k:'people',f:'joined',site:site.id},left:{k:'people',f:'left',site:site.id},gone:{k:'people',f:'gone',site:site.id}}};
     }).filter(row=>row.total||row.gone);
     out.push(table('Headcount, site by kind of work',[['site','Site'],...groups.map(group=>[group,group,1]),['total','Active',1],['joined','Joined',1],['left','Left',1],['gone','Left, still listed',1]],rows,
-      {total:rows.length>1?{site:`All ${rows.length} sites`,...Object.fromEntries([...groups,'total','joined','left','gone'].map(key=>[key,sum(rows,row=>row[key])]))}:null}));
+      {total:rows.length>1?{site:`All ${rows.length} sites`,...Object.fromEntries([...groups,'total','joined','left','gone'].map(key=>[key,sum(rows,row=>row[key])]))}:null,bar:'total'}));
     const months=monthsBack(month,6);
-    out.push(table('Joined and left, last 6 months',[['month','Month'],['joined','Joined',1],['left','Left',1],['net','Net',1]],months.map(one=>{
-      const joined=people.filter(person=>monthOf(person.joined)===one).length,left=people.filter(person=>person.gone&&monthOf(person.left)===one).length;
-      return {month:monthWords(one),joined,left,net:(joined-left>0?'+':'')+(joined-left),list:{k:'people',f:'joined',month:one}};
-    }),{width:'half',note:'From the date of joining and the leaving date on the Employee Master. A line with no date is not counted in any month.'}));
+    out.push(columns('Joined and left, last 6 months',['Joined','Left'],months.map(one=>({label:MONTH_WORDS[Number(one.slice(5,7))-1],values:[people.filter(person=>monthOf(person.joined)===one).length,people.filter(person=>person.gone&&monthOf(person.left)===one).length],
+      lists:[{k:'people',f:'joined',month:one},{k:'people',f:'left',month:one}]})),{width:'half',note:'From the date of joining and the leaving date on the Employee Master. A line with no date is not counted in any month.'}));
     out.push(notKept('Why people left','HR Pulse keeps the leaving date and the status Left, but no reason for leaving. If a reason field is added to the leaving step, it can be counted here.',{width:'half'}));
+    out.splice(2,0,donut('By kind of work',groups.map(label=>({label,value:active.filter(person=>person.group===label).length,list:{k:'people',f:'active',group:label}})),{width:'half',center:'active'}));
     out.push(meter('By department',top(tally(active,person=>person.department||'Not set'),12).map(([label,value])=>({label,value,list:{k:'people',f:'active',department:label}})),{width:'third'}));
     out.push(meter('By designation, top 12',top(tally(active,person=>person.designation||'Not set'),12).map(([label,value])=>({label,value,list:{k:'people',f:'active',designation:label}})),{width:'third'}));
     out.push(meter('By salary scheme',top(tally(active,person=>person.scheme||'Not set'),8).map(([label,value])=>({label,value,list:{k:'people',f:'active',scheme:label}})),{width:'third',note:'As written on the Employee Master. Pulse-II decides HPC or Non-HPC for salary.'}));
@@ -298,7 +306,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
         {width:'wide',empty:'No leave starts in this month.',total:rows.length>1?{type:'All types',...Object.fromEntries(['requests','approved','days','waiting','rejected','cancelled'].map(key=>[key,sum(rows,row=>row[key])])),people:new Set(monthLeave.map(row=>row.employeeId)).size}:null}));
       out.push(steps('Leave waiting, by step',top(tally(leaveWaiting,row=>row.step||'Step not named'),6).map(([label,value])=>({label,value,tone:'warn',list:{k:'waiting',kind:'Leave',step:label}})),{width:'narrow',empty:'No leave request is waiting.'}));
       out.push(bars('Who is away, next 10 days',Array.from({length:10},(_,index)=>{const day=addDays(today,index);return {label:`${day.slice(8,10)} ${MONTH_WORDS[Number(day.slice(5,7))-1]}`,value:away(day)};}),{note:'Approved leave and approved out duty, your sites.'}));
-      const bySite=ctx.sites.map(site=>({site:site.name,leave:leaveOn(ctx,requests,today).filter(row=>ctx.siteOf(row.siteId,row.employeeId)===site.id).length,od:odOn(ctx,requests,today).filter(row=>ctx.siteOf(row.siteId,row.employeeId)===site.id).length,
+      const bySite=ctx.sites.map(site=>({lists:{active:{k:'people',f:'active',site:site.id},leave:{k:'leaveToday',site:site.id},od:{k:'odToday',site:site.id},waiting:{k:'waiting',site:site.id}},site:site.name,leave:leaveOn(ctx,requests,today).filter(row=>ctx.siteOf(row.siteId,row.employeeId)===site.id).length,od:odOn(ctx,requests,today).filter(row=>ctx.siteOf(row.siteId,row.employeeId)===site.id).length,
         waiting:waiting.filter(row=>row.site===site.id&&['leaveRequests','outDutyRequests','gatePasses'].includes(row.kind)).length,active:ctx.active.filter(person=>person.siteId===site.id).length})).filter(row=>row.leave||row.od||row.waiting);
       out.push(table('Today, site-wise',[['site','Site'],['active','Active employees',1],['leave','On leave',1],['od','On OD',1],['waiting','Requests waiting',1]],bySite,{width:'half',empty:'Nobody is on leave or out duty today.'}));
     }else out.push(notRead('Leave'));
@@ -416,7 +424,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     const kinds=[...new Set(waiting.map(row=>row.kind))].sort((a,b)=>kindName(a).localeCompare(kindName(b)));
     const rows=kinds.map(kind=>{const here=waiting.filter(row=>row.kind===kind),done=decided.filter(row=>row.kind===kind),oldest=Math.max(...here.map(row=>row.age));
       return {kind:kindName(kind),today:here.filter(row=>row.age===0).length,few:here.filter(row=>row.age>=1&&row.age<=3).length,week:here.filter(row=>row.age>=4&&row.age<=7).length,more:here.filter(row=>row.age>7).length,total:here.length,
-        oldest:ageWords(oldest),step:top(tally(here,row=>row.step||'Step not named'),1)[0]?.[0]||'',approved:done.filter(row=>row.state==='APPROVED').length,tone:tone(oldest),list:{k:'waiting',kind:kindName(kind)}};});
+        oldest:ageWords(oldest),step:top(tally(here,row=>row.step||'Step not named'),1)[0]?.[0]||'',approved:done.filter(row=>row.state==='APPROVED').length,tone:tone(oldest),list:{k:'waiting',kind:kindName(kind)},
+        lists:{today:{k:'waiting',kind:kindName(kind),age:'d0'},few:{k:'waiting',kind:kindName(kind),age:'d3'},week:{k:'waiting',kind:kindName(kind),age:'d7'},more:{k:'waiting',kind:kindName(kind),age:'d8'},total:{k:'waiting',kind:kindName(kind)}}};});
     out.push(table('Waiting, by type and age',[['kind','Type'],['today','Today',1],['few','1 to 3 days',1],['week','4 to 7 days',1],['more','Over 7 days',1],['total','Total',1],['oldest','Oldest'],['step','Mostly at'],['approved',`Approved, ${monthWords(month)}`,1]],rows,
       {toneKey:'oldest',empty:'No approval is waiting.',total:rows.length>1?{kind:'All types',...Object.fromEntries(['today','few','week','more','total','approved'].map(key=>[key,sum(rows,row=>row[key])])),oldest:'',step:''}:null,
        note:'Comp off and attendance rectification are decided in one step of their own and are counted on the Leave & Requests and Attendance tabs.'}));
@@ -458,10 +467,12 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       {label:'Bank account missing',value:active.filter(person=>!person.bank).length,note:'active employees',tone:'warn',list:{k:'people',f:'noBank'}},
     ])];
     const rows=ctx.sites.map(site=>({site:site.name,dlX:count('dl','expired',site.id),dl30:count('dl','30',site.id),dl90:count('dl','90',site.id),vtcX:count('vtc','expired',site.id),vtc30:count('vtc','30',site.id),
-      medX:count('med','expired',site.id),med30:count('med','30',site.id),all:DOCUMENTS.reduce((total,[key])=>total+count(key,'expired',site.id)+count(key,'30',site.id),0),list:{k:'docs',state:'soon',site:site.id}})).filter(row=>row.all||row.dl90);
+      medX:count('med','expired',site.id),med30:count('med','30',site.id),all:DOCUMENTS.reduce((total,[key])=>total+count(key,'expired',site.id)+count(key,'30',site.id),0),list:{k:'docs',state:'soon',site:site.id},
+      lists:{dlX:{k:'docs',doc:'dl',state:'expired',site:site.id},dl30:{k:'docs',doc:'dl',state:'30',site:site.id},dl90:{k:'docs',doc:'dl',state:'90',site:site.id},vtcX:{k:'docs',doc:'vtc',state:'expired',site:site.id},vtc30:{k:'docs',doc:'vtc',state:'30',site:site.id},
+        medX:{k:'docs',doc:'med',state:'expired',site:site.id},med30:{k:'docs',doc:'med',state:'30',site:site.id},all:{k:'docs',state:'soon',site:site.id}}})).filter(row=>row.all||row.dl90);
     const columns=[['dlX','Licence expired'],['dl30','Licence 30 days'],['dl90','Licence 90 days'],['vtcX','VTC expired'],['vtc30','VTC 30 days'],['medX','Medical expired'],['med30','Medical 30 days'],['all','To act on']];
     out.push(table('Expiring documents, site-wise',[['site','Site'],...columns.map(([key,label])=>[key,label,1])],rows,{empty:'No document on record expires in the next 90 days.',
-      total:rows.length>1?{site:`All ${rows.length} sites`,...Object.fromEntries(columns.map(([key])=>[key,sum(rows,row=>row[key])]))}:null,note:'Active employees only. A click on a site lists the people.'}));
+      total:rows.length>1?{site:`All ${rows.length} sites`,...Object.fromEntries(columns.map(([key])=>[key,sum(rows,row=>row[key])]))}:null,note:'Active employees only. Every figure opens its own list.'}));
     const first=docs.filter(one=>one.state==='expired'||one.state==='30').sort((a,b)=>a.day.localeCompare(b.day)).slice(0,25);
     out.push(table('Due first',[['employee','Employee'],['site','Site'],['document','Document'],['day','Valid till'],['state','State']],first.map(one=>{const gap=daysBetween(today,one.day);
       return {employee:`${one.person.code} · ${one.person.name}`,site:one.person.site,document:one.label,day:showDay(one.day),state:gap<0?`Expired ${ageWords(-gap)} ago`:gap===0?'Expires today':`${ageWords(gap)} left`,tone:gap<0?'bad':'warn'};}),
@@ -591,15 +602,27 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     if(!TAB_READS[tab])fail('Choose a tab of the Dashboard.');
     const ctx=await context(profile,params);
     const sections=await TAB_READS[tab](ctx);
+    // The band on top of every tab and the counts on the tab buttons, from readings the tabs already keep.
+    const requests=await ctx.requests(),waiting=waitingOf(ctx,requests),six=monthsBack(ctx.month,6),inMonth=(one,pick)=>ctx.people.filter(person=>pick(person,one)).length;
+    const cameIn=(person,one)=>monthOf(person.joined)===one,wentOut=(person,one)=>person.gone&&monthOf(person.left)===one;
+    const headAt=one=>{const end=nextMonth(one)+'-01';return ctx.people.filter(person=>(!person.joined||person.joined<end)&&!(person.gone&&(!person.left||person.left<end))).length;};
+    const joinedNow=inMonth(ctx.month,cameIn),leftNow=inMonth(ctx.month,wentOut),onLeave=leaveOn(ctx,requests,ctx.today).length,onOd=odOn(ctx,requests,ctx.today).length;
+    const expired=documentsDue(ctx).filter(one=>one.state==='expired').length,leaveWaiting=waiting.filter(row=>row.kind==='leaveRequests').length;
+    const hero=[
+      {label:'Active employees',value:ctx.active.length,note:`${joinedNow} joined in ${monthWords(ctx.month)}`,spark:six.map(headAt),list:{k:'people',f:'active'}},
+      {label:`Joined · left, ${monthWords(ctx.month)}`,value:`${joinedNow} · ${leftNow}`,note:`net ${joinedNow-leftNow>0?'+':''}${joinedNow-leftNow}`,spark:six.map(one=>inMonth(one,cameIn)),list:{k:'people',f:'joined'}},
+      {label:'Away today',value:requests.leave&&requests.od?onLeave+onOd:'—',note:`on leave ${onLeave} · out duty ${onOd}`,list:{k:'awayToday'}},
+      {label:'Approvals waiting',value:requests.waiting?waiting.length:'—',note:`${waiting.filter(row=>row.age>3).length} older than 3 days`,list:{k:'waiting'}}];
+    const badges={approvals:{n:waiting.length,tone:waiting.some(row=>row.age>7)?'bad':''},documents:{n:expired,tone:'bad'},leave:{n:leaveWaiting,tone:''}};
     const payrollMonths=monthsBack(monthOf(ctx.today),12).reverse().filter(month=>month>='2026-11');
     return {tab,title:DASHBOARD_TABS.find(([key])=>key===tab)[1],asOf:showTime(now()),month:tab==='payroll'?(/^\d{4}-(0[1-9]|1[0-2])$/.test(String(params.get('month')||''))?params.get('month'):monthsBack(monthOf(ctx.today),2)[0]):ctx.month,
-      months:(tab==='payroll'?payrollMonths:monthsBack(monthOf(ctx.today),12).reverse()).map(month=>({key:month,label:monthWords(month)})),sites:ctx.siteChoices,site:String(params.get('site')||''),everySite:ctx.ids===null,
+      months:(tab==='payroll'?payrollMonths:monthsBack(monthOf(ctx.today),12).reverse()).map(month=>({key:month,label:monthWords(month)})),sites:ctx.siteChoices,site:String(params.get('site')||''),everySite:ctx.ids===null,hero,badges,
       tabs:DASHBOARD_TABS.filter(([key])=>(key!=='system'||isAllSiteAdmin(profile))&&(key!=='payroll'||(profile?.permissions?.hrDesktopAccess||[]).includes('Payroll Management'))).map(([key,label])=>({key,label})),sections};
   }
 
   // ---- the people or records behind one number -------------------------------------------------------------------
   const PEOPLE_COLUMNS=[['code','Employee code'],['name','Name'],['site','Site'],['department','Department'],['designation','Designation'],['joined','Joined'],['detail','Detail']];
-  const answer=(title,columns,rows,note='')=>({title,columns:columns.map(([key,label,num])=>({key,label,num:Boolean(num)})),rows:rows.slice(0,LIST_LIMIT),total:rows.length,note:rows.length>LIST_LIMIT?`The first ${LIST_LIMIT} of ${rows.length} are shown. ${note}`:note});
+  const answer=(title,columns,rows,note='')=>({title,columns:columns.map(([key,label,num])=>({key,label,num:Boolean(num)})),rows,note});
   function peopleList(ctx,spec){
     const f=String(spec.f||'active'),month=/^\d{4}-\d{2}$/.test(String(spec.month||''))?spec.month:ctx.month,today=ctx.today;
     let rows=ctx.people,title='Employees',detail=()=>'';
@@ -620,32 +643,128 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     if(spec.service)rows=rows.filter(person=>person.joined&&person.joined<=today&&bandOf(SERVICE_BANDS,daysBetween(person.joined,today))===spec.service);
     if(spec.age)rows=rows.filter(person=>person.dob&&bandOf(AGE_BANDS,daysBetween(person.dob,today)/365.25)===spec.age);
     const extra=[spec.site&&ctx.siteName(spec.site),spec.group&&spec.group!=='driving'&&spec.group,spec.group==='driving'&&'drivers and operators',spec.department,spec.designation,spec.scheme,spec.service,spec.age].filter(Boolean).join(' · ');
-    return answer(title+(extra?' · '+extra:''),PEOPLE_COLUMNS,rows.map(person=>({code:person.code,name:person.name,site:person.site,department:person.department,designation:person.designation,joined:showDay(person.joined),detail:detail(person)}))
+    return answer(title+(extra?' · '+extra:''),PEOPLE_COLUMNS,rows.map(person=>({code:person.code,name:person.name,site:person.site,department:person.department,designation:person.designation,joined:showDay(person.joined),detail:detail(person),siteId:person.siteId,group:person.group,open:{k:'person',id:person.id}}))
       .sort((a,b)=>a.site.localeCompare(b.site)||a.name.localeCompare(b.name)));
   }
   async function dashboardList(profile,params){
-    let spec;try{spec=JSON.parse(String(params.get('list')||''));}catch{fail('This list is not known.');}
-    if(!spec||typeof spec!=='object'||Array.isArray(spec)||Object.values(spec).some(value=>typeof value!=='string'||value.length>120))fail('This list is not known.');
+    const spec=readSpec(params);
     const ctx=await context(profile,new URLSearchParams({month:String(params.get('month')||''),site:String(params.get('site')||'')}));
     if(spec.site&&spec.k!=='pay'&&!ctx.siteSet.has(spec.site))fail('This site is not assigned to your login.',403);
+    if(spec.k==='person')return personCard(ctx,spec);
+    if(spec.k==='request')return requestCard(ctx,spec);
+    const got=await listOf(profile,params,ctx,spec);
+    if(spec.k==='pay')return {...got,total:got.rows.length,rows:got.rows.slice(0,LIST_LIMIT)};
+    // A list asked for one site holds that site only; a list of several sites says how many each has, and a list of
+    // people how many of each kind of work: a click on one of those narrows the same list down.
+    let rows=got.rows;const sited=rows.some(row=>row.siteId!==undefined);
+    if(spec.site&&sited)rows=rows.filter(row=>row.siteId===spec.site);
+    const breakups=[],share=(pick,name,key)=>top(tally(rows,pick),40).map(([value,count])=>({label:name(value),value:count,list:{...spec,[key]:value}}));
+    if(!spec.site&&sited){const items=share(row=>row.siteId||'',value=>value?ctx.siteName(value):'Unassigned','site').filter(item=>item.list.site);if(items.length>1)breakups.push({title:'By site',items});}
+    if(spec.k==='people'&&!spec.group){const items=share(row=>row.group,value=>value,'group');if(items.length>1)breakups.push({title:'By kind of work',items});}
+    const title=got.title+(spec.site&&spec.k!=='people'?' · '+ctx.siteName(spec.site):'');
+    return {title,columns:got.columns,rows:rows.slice(0,LIST_LIMIT).map(({siteId,group,...row})=>row),total:rows.length,breakups,note:rows.length>LIST_LIMIT?`The first ${LIST_LIMIT} of ${rows.length} are shown. ${got.note}`:got.note};
+  }
+  const readSpec=params=>{
+    let spec;try{spec=JSON.parse(String(params.get('list')||''));}catch{fail('This list is not known.');}
+    if(!spec||typeof spec!=='object'||Array.isArray(spec)||Object.values(spec).some(value=>typeof value!=='string'||value.length>120))fail('This list is not known.');
+    return spec;
+  };
+  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const dueWords=(day,today)=>{if(!day)return {note:'',tone:''};const gap=daysBetween(today,day);return {note:gap<0?`Expired ${ageWords(-gap)} ago`:gap===0?'Expires today':`${ageWords(gap)} left`,tone:gap<0?'bad':gap<=30?'warn':'good'};};
+  const STATUS_WORDS={PENDING:'Waiting for approval',APPROVED:'Approved',REJECTED:'Rejected',CANCELLED:'Cancelled',ACTIVE:'Active'};
+  const statusOf=status=>({value:STATUS_WORDS[status]||String(status||''),tone:status==='APPROVED'||status==='ACTIVE'?'good':status==='PENDING'?'warn':status==='REJECTED'?'bad':''});
+  /** One employee: what the Employee Master holds, the documents, this month's locked biometric marks, the requests. */
+  async function personCard(ctx,spec){
+    const person=ctx.base.byId.get(String(spec.id||''));
+    if(!person)fail('This employee is not on the Employee Master any more.',404);
+    if(!ctx.inScope(person.siteId))fail('This employee is not at a site assigned to your login.',403);
+    const today=ctx.today,have=value=>value?{value:'On record',tone:'good'}:{value:'Missing',tone:'warn'},plain=value=>({value:value||'Not set',tone:value?'':'warn'});
+    const served=person.joined&&person.joined<=today?daysBetween(person.joined,today):null,age=person.dob?Math.floor(daysBetween(person.dob,today)/365.25):null;
+    const documents=DOCUMENTS.map(([,label,field])=>({label,value:person[field]?showDay(person[field]):'No date on record',...dueWords(person[field],today)}));
+    const sections=[
+      {title:'Job',items:[{label:'Site',value:person.site},{label:'Department',...plain(person.department)},{label:'Designation',...plain(person.designation)},{label:'Kind of work',value:person.group},
+        {label:'Date of joining',value:person.joined?showDay(person.joined):'Not set',note:served===null?'':served<365?`${Math.floor(served/30.4)} months`:`${(served/365.25).toFixed(1)} years`,tone:person.joined?'':'warn'},
+        ...(person.gone?[{label:'Left on',value:person.left?showDay(person.left):'No leaving date',tone:'bad'}]:[]),{label:'Salary scheme',...plain(person.scheme)},{label:'Working hours',...plain(person.hours)},{label:'Reporting to',...plain(person.manager)}]},
+      {title:'Identity and statutory',note:'Shown as on record or missing; the numbers themselves are on the Employee Master.',items:[{label:'Bank account',...have(person.bank)},{label:'UAN',...have(person.uan)},{label:'ESIC number',...have(person.esic)},
+        {label:'Aadhaar number',...have(person.aadhaar)},{label:'PAN',...have(person.pan)},{label:'Mobile number',...have(person.mobile)},{label:'Date of birth',value:age===null?'Missing':`${age} years old`,tone:age===null?'warn':''},{label:'Nominee',...have(person.nominee)}]},
+      {title:'Documents',items:documents}];
+    const number=person.number,codes=[...new Set([String(person.code||'').toUpperCase().replace(/\s/g,''),number,number&&'CMPL'+number,number&&'CMLL'+number].filter(Boolean))];
+    if(UUID.test(person.siteId)&&codes.length){
+      const marks=await ctx.read('marks of one employee',`SELECT status,count(*)::int AS n FROM hr_dat_final WHERE site_id=$1::uuid AND day>=$2::date AND day<$3::date AND upper(replace(employee_code,' ',''))=ANY($4::text[]) GROUP BY 1`,[person.siteId,ctx.month+'-01',ctx.until,codes]);
+      if(marks){const of=codes=>sum(marks.filter(row=>codes.includes(row.status)),row=>row.n),all=sum(marks,row=>row.n),named=of(['P','P*','HD','A','MP','DO','HM','PL','L','CO','C','HC']);
+        sections.push({title:`Biometric attendance, locked days · ${monthWords(ctx.month)}`,note:all?'':'No locked biometric day holds this employee code this month. Drivers and operators are marked from trip cards in Pulse-II.',
+          items:all?[{label:'Present',value:of(['P','P*']),tone:'good'},{label:'Half day',value:of(['HD'])},{label:'Absent',value:of(['A','MP','DO','HM']),tone:of(['A','MP','DO','HM'])?'bad':''},{label:'Leave',value:of(['PL','L','CO','C','HC'])},{label:'Week off, holiday and other',value:all-named}]:[]});}
+    }
+    const requests=await ctx.requests(),ids=new Set([person.id,person.joinedId].filter(Boolean)),types=new Map((requests.types||[]).map(type=>[type.id,type.code||type.name]));
+    const mine=[
+      ...(requests.leave||[]).filter(row=>ids.has(String(row.employeeId||''))).map(row=>({kind:'Leave',code:row.code,from:showDay(isoDate(row.fromDate)),to:showDay(isoDate(row.toDate)||isoDate(row.fromDate)),detail:types.get(row.leaveTypeId)||'',status:statusOf(row.status).value,tone:statusOf(row.status).tone,open:{k:'request',id:row.id}})),
+      ...(requests.od||[]).filter(row=>ids.has(String(row.employeeId||''))).map(row=>({kind:'Out duty',code:row.code,from:showDay(isoDate(row.outDutyDate)),to:showDay(isoDate(row.toDate)||isoDate(row.outDutyDate)),detail:row.dutyType||'',status:statusOf(row.status).value,tone:statusOf(row.status).tone,open:{k:'request',id:row.id}})),
+      ...(requests.gate||[]).filter(row=>ids.has(String(row.employeeId||''))).map(row=>({kind:'Gate pass',code:row.code,from:showDay(isoDate(row.passDate)),to:'',detail:row.passType||'',status:statusOf(row.status).value,tone:statusOf(row.status).tone,open:{k:'request',id:row.id}}))];
+    sections.push({title:`Requests, waiting or from ${monthWords(ctx.month)} on`,empty:'No leave, out duty or gate pass request in this period.',toneKey:'status',
+      columns:[['kind','Type'],['code','No.'],['from','From'],['to','To'],['detail','Detail'],['status','Status']].map(([key,label])=>({key,label})),rows:mine});
+    const chips=[{text:person.gone?'Left':'Active',tone:person.gone?'bad':'good'},...documents.filter(one=>one.tone==='bad').map(one=>({text:one.label+' expired',tone:'bad'})),...(!person.bank?[{text:'No bank account',tone:'warn'}]:[])];
+    return {title:person.name,columns:[],rows:[],total:0,detail:{name:person.name,sub:[person.code,person.designation,person.site].filter(Boolean).join(' · '),chips,sections,hint:'To change anything, open this person in Employee Master.'}};
+  }
+  /** One request: what was asked, and where its approval stands, step by step. */
+  async function requestCard(ctx,spec){
+    if(!UUID.test(String(spec.id||'')))fail('This request is not known.');
+    const found=await ctx.read('one request',`SELECT r.id::text AS id,r.kind,r.code,r.name,r.status,r.created_at,r.data->>'employeeId' AS employee_id,r.data->>'employeeName' AS employee_name,r.data->>'siteId' AS site_id,
+        r.data->>'fromDate' AS from_date,r.data->>'toDate' AS to_date,r.data->>'days' AS days,r.data->>'leaveTypeId' AS leave_type,r.data->>'outDutyDate' AS od_date,r.data->>'dutyType' AS duty_type,r.data->>'passDate' AS pass_date,
+        r.data->>'passType' AS pass_type,r.data->>'outTime' AS out_time,r.data->>'returnTime' AS return_time,COALESCE(r.data->>'reason',r.data->>'purpose','') AS reason,
+        a.state,a.stage,a.approval_steps AS steps,a.history,a.requested_by,a.created_at AS sent_at
+      FROM hr_records r LEFT JOIN LATERAL (SELECT state,stage,approval_steps,history,requested_by,created_at FROM hr_approvals WHERE record_id=r.id ORDER BY created_at DESC LIMIT 1) a ON true WHERE r.id=$1::uuid`,[spec.id]);
+    if(!found)fail('This request could not be read just now. Try again in a minute.',503);
+    const row=found[0];if(!row)fail('This request is not there any more.',404);
+    const siteId=row.kind==='employees'?ctx.siteOf(row.site_id,row.id):ctx.siteOf(row.site_id,row.employee_id);
+    if(!ctx.inScope(siteId))fail('This request is not of a site assigned to your login.',403);
+    const person=ctx.base.byId.get(String(row.kind==='employees'?row.id:row.employee_id||'')),requests=await ctx.requests(),types=new Map((requests.types||[]).map(type=>[type.id,type.name||type.code]));
+    const state=statusOf(row.state||row.status),items=[{label:'Type',value:kindName(row.kind)},{label:'No.',value:row.code},{label:'Employee',value:row.employee_name||person?.name||row.name||''},{label:'Site',value:ctx.siteName(siteId)}];
+    if(row.kind==='leaveRequests')items.push({label:'From',value:showDay(isoDate(row.from_date))},{label:'To',value:showDay(isoDate(row.to_date)||isoDate(row.from_date))},{label:'Days',value:row.days||''},{label:'Leave type',value:types.get(row.leave_type)||''});
+    if(row.kind==='outDutyRequests')items.push({label:'From',value:showDay(isoDate(row.od_date))},{label:'To',value:showDay(isoDate(row.to_date)||isoDate(row.od_date))},{label:'Duty',value:row.duty_type||''});
+    if(row.kind==='gatePasses')items.push({label:'Date',value:showDay(isoDate(row.pass_date))},{label:'Pass',value:row.pass_type||''},{label:'Out · back',value:[row.out_time,row.return_time].filter(Boolean).join(' · ')});
+    if(row.reason)items.push({label:'Reason',value:String(row.reason).slice(0,300)});
+    items.push({label:'Status',...state});
+    const stepsOf=Array.isArray(row.steps)?row.steps:[],history=Array.isArray(row.history)?row.history:[],waited=row.sent_at?Math.max(0,Math.floor((now()-new Date(row.sent_at).getTime())/86_400_000)):0;
+    const timeline=row.sent_at?[{label:'Sent for approval',note:[showTime(row.sent_at),row.requested_by&&'by '+row.requested_by].filter(Boolean).join(' · '),state:'done'}]:[];
+    stepsOf.forEach((step,index)=>{
+      const done=history.find(entry=>Number(entry?.stage)===index+1),people=Array.isArray(step?.approvers)?step.approvers.map(String):[];
+      if(done)timeline.push({label:stepLabel(step?.label),note:[done.decision==='REJECTED'?'Rejected':'Approved','by '+(done.actor||''),showTime(done.at),done.comments&&String(done.comments).slice(0,200)].filter(Boolean).join(' · '),state:done.decision==='REJECTED'?'bad':'done'});
+      else if(row.state==='PENDING'&&index===Number(row.stage))timeline.push({label:stepLabel(step?.label),note:`Waiting with ${people.join(', ')||'nobody named at this step'} · sent ${waited===0?'today':ageWords(waited)+' ago'}`,state:'wait'});
+      else timeline.push({label:stepLabel(step?.label),note:row.state==='PENDING'?'Not reached yet':'Not needed',state:'todo'});
+    });
+    return {title:`${kindName(row.kind)} ${row.code}`,columns:[],rows:[],total:0,detail:{name:`${kindName(row.kind)} · ${row.code}`,sub:[row.employee_name||person?.name||row.name,ctx.siteName(siteId)].filter(Boolean).join(' · '),chips:[{text:state.value,tone:state.tone}],
+      sections:[{title:'Request',items}],timeline,timelineNote:row.sent_at?'':'No approval is recorded for this request.',links:person?[{label:'Open '+person.name,open:{k:'person',id:person.id}}]:[]}};
+  }
+  async function listOf(profile,params,ctx,spec){
     if(spec.k==='people')return peopleList(ctx,spec);
     if(spec.k==='docs'){
-      const rows=documentsDue(ctx).filter(one=>(!spec.doc||one.key===spec.doc)&&(spec.state==='soon'?['expired','30'].includes(one.state):one.state===spec.state)&&(!spec.site||one.person.siteId===spec.site)).sort((a,b)=>a.day.localeCompare(b.day));
+      const rows=documentsDue(ctx).filter(one=>(!spec.doc||one.key===spec.doc)&&(spec.state==='soon'?['expired','30'].includes(one.state):one.state===spec.state)&&(!spec.site||one.person.siteId===spec.site)&&(!spec.group||one.person.group===spec.group)).sort((a,b)=>a.day.localeCompare(b.day));
       return answer('Documents'+(spec.state==='expired'?' expired':spec.state==='90'?' due in 31 to 90 days':spec.state==='30'?' due in 30 days':' expired or due in 30 days'),[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['document','Document'],['day','Valid till'],['state','State']],
-        rows.map(one=>{const gap=daysBetween(ctx.today,one.day);return {code:one.person.code,name:one.person.name,site:one.person.site,designation:one.person.designation,document:one.label,day:showDay(one.day),state:gap<0?`Expired ${ageWords(-gap)} ago`:gap===0?'Expires today':`${ageWords(gap)} left`};}));
+        rows.map(one=>{const gap=daysBetween(ctx.today,one.day);return {code:one.person.code,name:one.person.name,site:one.person.site,designation:one.person.designation,document:one.label,day:showDay(one.day),state:gap<0?`Expired ${ageWords(-gap)} ago`:gap===0?'Expires today':`${ageWords(gap)} left`,siteId:one.person.siteId,open:{k:'person',id:one.person.id}};}));
+    }
+    if(spec.k==='machines'||spec.k==='rectification'){
+      const attendance=await ctx.attendance();
+      if(spec.k==='machines')return answer('Biometric machines',[['site','Site'],['machine','Machine'],['location','Location'],['file','Last file'],['at','Imported on'],['by','By'],['state','State']],(attendance.machines||[]).filter(machine=>ctx.inScope(machine.site_id)).map(machine=>{
+        const gap=machine.imported_at?daysBetween(istDay(new Date(machine.imported_at).getTime()),ctx.today):null;
+        return {site:ctx.siteName(machine.site_id),machine:`${machine.machine_no} · ${machine.name||''}`,location:machine.location||'',file:machine.file_name||'',at:showTime(machine.imported_at),by:machine.imported_by||'',
+          state:machine.active===false?'Switched off':gap===null?'No file yet':gap===0?'File today':gap===1?'File yesterday':`No file for ${gap} days`,siteId:machine.site_id};}));
+      return answer('Attendance rectification requests waiting for an OTP',[['site','Site'],['what','Request'],['days','Days'],['by','Asked by'],['at','Asked on']],(attendance.editWaiting||[]).filter(row=>ctx.inScope(row.site_id)).map(row=>({site:ctx.siteName(row.site_id),
+        what:row.action||'Change',days:row.from_day===row.to_day?showDay(row.from_day):`${showDay(row.from_day)} to ${showDay(row.to_day)}`,by:row.requested_name||'',at:showTime(row.requested_at),siteId:row.site_id})));
     }
     const requests=await ctx.requests();
-    if(spec.k==='leaveToday'||spec.k==='odToday'){
-      const leave=spec.k==='leaveToday',rows=leave?leaveOn(ctx,requests,ctx.today):odOn(ctx,requests,ctx.today),types=new Map((requests.types||[]).map(type=>[type.id,type.code||type.name]));
-      return answer(leave?'On leave today':'On out duty today',[['code','Request'],['name','Employee'],['site','Site'],['from','From'],['to','To'],['detail',leave?'Leave type':'Duty']],rows.map(row=>({code:row.code,name:row.employeeName||ctx.base.byId.get(row.employeeId)?.name||'',
-        site:ctx.siteName(ctx.siteOf(row.siteId,row.employeeId)),from:showDay(isoDate(leave?row.fromDate:row.outDutyDate)),to:showDay(isoDate(row.toDate)||isoDate(leave?row.fromDate:row.outDutyDate)),detail:leave?types.get(row.leaveTypeId)||'':row.dutyType||''})));
+    if(spec.k==='leaveToday'||spec.k==='odToday'||spec.k==='awayToday'){
+      const types=new Map((requests.types||[]).map(type=>[type.id,type.code||type.name])),both=spec.k==='awayToday';
+      const line=(row,leave)=>({code:row.code,name:row.employeeName||ctx.base.byId.get(row.employeeId)?.name||'',site:ctx.siteName(ctx.siteOf(row.siteId,row.employeeId)),from:showDay(isoDate(leave?row.fromDate:row.outDutyDate)),
+        to:showDay(isoDate(row.toDate)||isoDate(leave?row.fromDate:row.outDutyDate)),detail:(both?(leave?'Leave':'Out duty')+' · ':'')+(leave?types.get(row.leaveTypeId)||'':row.dutyType||''),siteId:ctx.siteOf(row.siteId,row.employeeId),open:{k:'request',id:row.id}});
+      const rows=[...(spec.k!=='odToday'?leaveOn(ctx,requests,ctx.today).map(row=>line(row,true)):[]),...(spec.k!=='leaveToday'?odOn(ctx,requests,ctx.today).map(row=>line(row,false)):[])];
+      return answer(both?'Away today, on leave or out duty':spec.k==='leaveToday'?'On leave today':'On out duty today',[['code','Request'],['name','Employee'],['site','Site'],['from','From'],['to','To'],['detail',both?'Detail':spec.k==='leaveToday'?'Leave type':'Duty']],rows);
     }
     if(spec.k==='compOffWaiting')return answer('Comp off requests waiting',[['code','Employee code'],['name','Name'],['site','Site'],['worked','Worked on'],['off','Off day asked'],['asked','Asked on']],
-      (requests.compOff||[]).filter(row=>row.status==='PENDING'&&ctx.inScope(row.site_id||'')).map(row=>({code:row.employee_code,name:row.name,site:row.site||ctx.siteName(row.site_id),worked:showDay(row.worked||''),off:showDay(row.off||''),asked:showTime(row.requested_at)})));
+      (requests.compOff||[]).filter(row=>row.status==='PENDING'&&ctx.inScope(row.site_id||'')).map(row=>({code:row.employee_code,name:row.name,site:row.site||ctx.siteName(row.site_id),worked:showDay(row.worked||''),off:showDay(row.off||''),asked:showTime(row.requested_at),siteId:row.site_id||''})));
     if(spec.k==='waiting'){
-      const rows=waitingOf(ctx,requests).filter(row=>(!spec.kind||kindName(row.kind)===spec.kind)&&(!spec.step||(row.step||'Step not named')===spec.step)&&(!spec.approver||(spec.approver.startsWith('(')?!row.approvers.length:row.approvers.map(lower).includes(spec.approver)))&&(spec.age!=='old'||row.age>3)).sort((a,b)=>b.age-a.age);
-      return answer('Approvals waiting'+[spec.kind,spec.step,spec.approver&&'with '+spec.approver,spec.age==='old'&&'older than 3 days'].filter(Boolean).map(part=>' · '+part).join(''),[['kind','Type'],['code','No.'],['name','Employee'],['site','Site'],['step','Waiting at'],['with','With'],['asked','Sent on'],['age','Waiting']],
-        rows.map(row=>({kind:kindName(row.kind),code:row.code,name:row.employee_name||row.name||'',site:ctx.siteName(row.site),step:row.step,with:row.approvers.join(', '),asked:showTime(row.created_at),age:ageWords(row.age)})));
+      const rows=waitingOf(ctx,requests).filter(row=>(!spec.kind||kindName(row.kind)===spec.kind)&&(!spec.step||(row.step||'Step not named')===spec.step)&&(!spec.approver||(spec.approver.startsWith('(')?!row.approvers.length:row.approvers.map(lower).includes(spec.approver)))&&(spec.age!=='old'||row.age>3)&&(spec.age!=='d0'||row.age===0)&&(spec.age!=='d3'||(row.age>=1&&row.age<=3))&&(spec.age!=='d7'||(row.age>=4&&row.age<=7))&&(spec.age!=='d8'||row.age>7)).sort((a,b)=>b.age-a.age);
+      return answer('Approvals waiting'+[spec.kind,spec.step,spec.approver&&'with '+spec.approver,spec.age==='old'&&'older than 3 days',{d0:'sent today',d3:'1 to 3 days',d7:'4 to 7 days',d8:'over 7 days'}[spec.age]].filter(Boolean).map(part=>' · '+part).join(''),[['kind','Type'],['code','No.'],['name','Employee'],['site','Site'],['step','Waiting at'],['with','With'],['asked','Sent on'],['age','Waiting']],
+        rows.map(row=>({kind:kindName(row.kind),code:row.code,name:row.employee_name||row.name||'',site:ctx.siteName(row.site),step:row.step,with:row.approvers.join(', '),asked:showTime(row.created_at),age:ageWords(row.age),siteId:row.site,open:{k:'request',id:row.record_id}})));
     }
     if(spec.k==='pay'){
       if(!(profile?.permissions?.hrDesktopAccess||[]).includes('Payroll Management'))fail('Payroll Management is not assigned to your account.',403);

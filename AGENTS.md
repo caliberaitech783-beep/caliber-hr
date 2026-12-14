@@ -1255,3 +1255,27 @@ Owner, 14 Dec 2026, on the Dashboard showing Pulse-II's Payroll Dashboard in a f
 - **Never invent a figure.** What HR Pulse does not keep is said in a grey card instead: a live "present now" count, late coming, shift-wise counts, overtime, the reason for leaving, uploaded-document counts, police verification, letters, a table of sign-ins, a stored attendance rating. Biometric attendance is only what the imported `.DAT` files and the locked days hold.
 - **Dates** of the workbook (day first, Excel day numbers) are read by `isoDate`; a date that cannot be read counts as "no date on record", never as expired.
 - **Tests**: `server/dashboard.test.mjs` (line of the API tests in the workflow), `server/dashboard-postgres.test.mjs` (the real-database line: every tab and the lists on PostgreSQL, a site login sees its own site only), `src/Dashboard.test.tsx`, `src/DashboardPayrollLink.test.tsx`.
+
+## The second look, with drill-down everywhere (14 December 2026)
+
+Seeing the first release with real figures the owner wrote: "this is not looking cool at all make it very good and give
+drill down everywhere so taht i can see the detail view first give me the preview". Shown a second clickable preview
+(`docs/HR-Dashboard-Preview-2.html` in the session folder) he said "Yes, build it". What that decided:
+
+- **A band on top of every tab** with four headline figures (active employees, joined · left, away today, approvals
+  waiting), and **counts on the tab buttons** (approvals waiting, documents expired, leave waiting). The server sends
+  them as `hero` and `badges` with every tab. The small trend lines are drawn only from what HR Pulse has history
+  for (dates of joining and leaving); nothing is invented where there is no history.
+- **Every figure opens its detail.** A table row carries `lists`, one list for each column, so each number of a site
+  opens its own people or records. A nought is not offered as a click.
+- **The detail is a panel that slides in from the right**, not a box in the middle, and each click in it goes one level
+  deeper with a trail on top to step back (Escape steps back one level): the figure split **by site** and, for people,
+  **by kind of work** (`breakups` of a list; a click narrows the same list), then the list, then **one person**
+  (`{k:'person',id}`), then **one request with the steps of its approval** (`{k:'request',id}`).
+- **The person card never sends an identity or bank number.** Bank account, UAN, ESIC, Aadhaar, PAN, mobile and nominee
+  are sent as "On record" or "Missing" only; the numbers stay on the Employee Master. A test holds this. Both cards
+  refuse a person or a request of a site that is not the login's.
+- The four chart colours (`--dash-s1` to `--dash-s4` in `src/dashboard.css`) were checked together for colour-blind
+  readers and are always shown with their names; red, orange and green always carry a word as well. Attendance by day
+  is one colour, darker for more.
+- The panel is a plain `div`, on purpose: the app styles every `aside` and `nav` as its side menu.

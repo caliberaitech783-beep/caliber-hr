@@ -95,6 +95,8 @@ export async function dashboardScenario(pool){
   const tab=async(profile,name,more={})=>board.dashboard(profile,new URLSearchParams({tab:name,...more}));
   const part=(answer,title)=>answer.sections.find(section=>String(section.title||'').startsWith(title));
   const tile=(answer,label)=>answer.sections[0].items.find(item=>item.label.startsWith(label));
+  const head=(answer,label)=>answer.hero.find(item=>item.label.startsWith(label));
+  const list=(profile,spec,more={})=>board.dashboardList(profile,new URLSearchParams({list:JSON.stringify(spec),...more}));
 
   await assert.rejects(tab(noMenu,'overview'),{status:403});
   await assert.rejects(tab(admin,'nothing'),{status:400});
@@ -107,21 +109,60 @@ export async function dashboardScenario(pool){
 
   // People: the joining form is merged into the line with its number; the pending one is not an employee yet.
   const overview=every.overview;
-  assert.equal(tile(overview,'Active employees').value,5);
-  assert.equal(tile(overview,'Joined').value,2);
-  assert.equal(tile(overview,'Left').value,1);
+  // The band on top of every tab: headcount with its six months, joined and left, away today, approvals waiting.
+  assert.equal(head(overview,'Active employees').value,5);
+  assert.equal(head(overview,'Active employees').spark.length,6);
+  assert.equal(head(overview,'Active employees').spark.at(-1),5);
+  assert.equal(head(overview,'Joined').value,'2 · 1');
+  assert.equal(head(overview,'Away today').value,2);
+  assert.equal(head(every.system,'Active employees').value,5);
+  assert.deepEqual(overview.badges,{approvals:{n:3,tone:'bad'},documents:{n:1,tone:'bad'},leave:{n:1,tone:''}});
   assert.equal(tile(overview,'On leave today').value,1);
   assert.equal(tile(overview,'On OD today').value,1);
-  assert.equal(tile(overview,'Approvals waiting').value,3);
+  assert.equal(head(overview,'Approvals waiting').value,3);
   assert.equal(tile(overview,'Comp off waiting').value,1);
   assert.equal(tile(overview,'Biometric file today').value,'1 / 2');
   const sites=part(overview,'Site-wise position');
   const majriRow=sites.rows.find(row=>row.site===majri.name),sastiRow=sites.rows.find(row=>row.site===sasti.name);
   assert.deepEqual([majriRow.employees,majriRow.drivers,majriRow.left,majriRow.leave,majriRow.od,majriRow.waiting,majriRow.locked],[3,1,1,1,1,2,1]);
   assert.deepEqual([sastiRow.employees,sastiRow.drivers,sastiRow.joined,sastiRow.waiting,sastiRow.file],[2,1,2,1,'never']);
-  assert.match(JSON.stringify(part(overview,'Needs action').items),/1 active driver has an expired driving licence/);
+  assert.match(JSON.stringify(part(overview,'Needs your attention').items),/1 active driver has an expired driving licence/);
   const merged=(await board.dashboardList(admin,new URLSearchParams({list:JSON.stringify({k:'people',f:'active',site:sasti.id})}))).rows;
   assert.deepEqual(merged.map(row=>[row.code,row.name,row.designation]),[['CMPL202','Mohan Lal','Supervisor'],['CMPL201','Vijay Patel','Tipper Driver']]);
+
+  // Drill-down: a figure of the site table opens its own list; a list says how many each site and kind of work has;
+  // a line opens the person, and a request opens with the steps of its approval.
+  assert.deepEqual(majriRow.lists.drivers,{k:'people',f:'active',site:majri.id,group:'Drivers'});
+  assert.deepEqual(part(overview,'Who we have').items.map(item=>[item.label,item.value]),[['Drivers',2],['Operators',0],['Helpers',1],['Other staff',2]]);
+  const everybody=await list(admin,{k:'people',f:'active'});
+  assert.equal(everybody.total,5);
+  assert.deepEqual(everybody.breakups.map(one=>[one.title,one.items.map(item=>[item.label,item.value])]),[['By site',[[majri.name,3],[sasti.name,2]]],['By kind of work',[['Drivers',2],['Other staff',2],['Helpers',1]]]]);
+  assert.deepEqual(everybody.breakups[0].items[0].list,{k:'people',f:'active',site:majri.id});
+  assert.ok(everybody.rows.every(row=>row.open.k==='person'&&row.siteId===undefined));
+  const ramesh=await list(admin,everybody.rows.find(row=>row.name==='Ramesh Kumar').open);
+  assert.equal(ramesh.detail.name,'Ramesh Kumar');
+  assert.deepEqual(ramesh.detail.chips.map(chip=>chip.text),['Active','Driving licence expired']);
+  const section=title=>ramesh.detail.sections.find(one=>one.title.startsWith(title));
+  assert.deepEqual(section('Identity').items.filter(item=>item.value==='On record').map(item=>item.label),['Bank account','UAN','Aadhaar number','Mobile number']);
+  assert.ok(!JSON.stringify(ramesh).includes('100200300'),'the numbers themselves are not sent');
+  assert.deepEqual(section('Documents').items[0].note,'Expired 5 days ago');
+  assert.deepEqual(section('Requests').rows.map(row=>[row.kind,row.code,row.status]),[['Leave','LR-1','Approved']]);
+  const leave=await list(admin,section('Requests').rows[0].open);
+  assert.equal(leave.detail.name,'Leave · LR-1');
+  assert.deepEqual(leave.detail.timeline.map(step=>[step.label,step.state]),[['Sent for approval','done'],['Regional HR','todo']]);
+  assert.deepEqual(leave.detail.links[0].open,{k:'person',id:id(101)});
+  const held=await list(admin,{k:'waiting',site:sasti.id});
+  assert.deepEqual(held.rows.map(row=>[row.code,row.site]),[['LR-2',sasti.name]]);
+  const heldOne=await list(admin,held.rows[0].open);
+  assert.deepEqual(heldOne.detail.timeline.at(-1).state,'wait');
+  assert.match(heldOne.detail.timeline.at(-1).note,/Waiting with sasti\.hod · sent 5 days ago/);
+  assert.deepEqual((await list(admin,{k:'awayToday'})).rows.map(row=>row.detail),['Leave · PL-T','Out duty · VTC training']);
+  assert.deepEqual((await list(admin,{k:'machines'})).rows.map(row=>[row.site,row.state]),[[majri.name,'File today'],[sasti.name,'No file yet']]);
+  assert.equal((await list(admin,{k:'rectification'})).total,1);
+  assert.equal((await list(admin,{k:'waiting',age:'d8'})).total,1);
+  await assert.rejects(list(majriHr,{k:'person',id:id(201)}),{status:403});
+  await assert.rejects(list(majriHr,{k:'request',id:id(402)}),{status:403});
+  await assert.rejects(list(admin,{k:'request',id:'x'}),{status:400});
 
   // Documents and details come from the workbook columns of an imported line and from the joining form.
   const documents=every.documents;
@@ -167,8 +208,8 @@ export async function dashboardScenario(pool){
   const own=await tab(majriHr,'overview');
   assert.deepEqual(own.tabs.map(one=>one.key),DASHBOARD_TABS.map(([key])=>key).filter(key=>key!=='payroll'&&key!=='system'));
   assert.deepEqual(own.sites.map(one=>one.name),[majri.name]);
-  assert.equal(tile(own,'Active employees').value,3);
-  assert.equal(tile(own,'Approvals waiting').value,2);
+  assert.equal(head(own,'Active employees').value,3);
+  assert.equal(head(own,'Approvals waiting').value,2);
   assert.deepEqual(part(own,'Site-wise position').rows.map(row=>row.site),[majri.name]);
   assert.match((await tab(majriHr,'payroll')).sections[0].text,/Payroll Management is not assigned/);
   assert.match((await tab(majriHr,'system')).sections[0].text,/every site at Admin level/);
