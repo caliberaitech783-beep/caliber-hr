@@ -16,7 +16,7 @@ const register={site:'Majri OC',from:'2026-11-02',to:'2026-11-04',dates:['2026-1
  people:[{id:'emp-1',biometricId:'1000',code:'CMLL1000',name:'Sunita Devi',designation:'HR Executive',department:'HR',workingHours:12,machines:['3 · Main gate'],
   days:[day('2026-11-02',{status:'P',tone:'green',minutes:721,calc:['2 Nov 08:01 PM → 3 Nov 08:03 AM = 12:02','= 12:02, WH 12 → P'],
     punches:[{at:'2026-11-02 20:01:37',key:'0',machine:'3 · Main gate',time:'08:01 PM',kind:'In'}],duties:[{in:'2026-11-02 20:01:37',out:'2026-11-03 08:03:00',minutes:722,inTime:'08:01 PM',outTime:'3 Nov 08:03 AM'}]}),
-   day('2026-11-03',{status:'MP',calc:['3 Nov 09:00 AM In → (no Out after it)','→ MP'],punches:[{at:'2026-11-03 09:00:00',key:'0',machine:'3 · Main gate',time:'09:00 AM',kind:'In'}]}),
+   day('2026-11-03',{status:'MP',onePunch:'In',calc:['3 Nov 09:00 AM In → (no Out after it)','→ MP'],punches:[{at:'2026-11-03 09:00:00',key:'0',machine:'3 · Main gate',time:'09:00 AM',kind:'In'}]}),
    day('2026-11-04',{status:'DO',calc:['No punch on the machine this day (device outage) → DO']})],
   totals:{P:1,POrange:0,HD:0,A:0,MP:1,DO:1,HM:0,minutes:722}},
   {id:'emp-2',biometricId:'1002',code:'CMLL1002',name:'Kiran',designation:'Clerk',department:'HR',workingHours:null,machines:['3 · Main gate'],
@@ -63,6 +63,15 @@ it('uses one employee-date result for the exact MP and HD card and drill-down co
  expect(exactEmployeeDays(people)).toHaveLength(2);
  expect(exactStatusRows(people,'dat-mp')).toHaveLength(1);
  expect(exactStatusRows(people,'dat-hd')).toHaveLength(1);
+});
+
+it('shows an MP of one punch in pink, apart from multiple punches in blue (14 Dec 2026)',()=>{
+ const of=(date:string,extra:object)=>day(date,extra) as unknown as DatDay;
+ const days=[of('2026-12-01',{status:'MP',onePunch:'In'}),of('2026-12-02',{status:'MP'}),of('2026-12-03',{status:'MP',onePunch:'Out'}),of('2026-12-04',{status:'P',tone:'green'}),of('2026-12-05',{status:'A'})];
+ const people=[{...register.people[0],days}] as unknown as DatPerson[],dates=(key:string)=>exactStatusRows(people,key).map(r=>r.day.date.slice(8));
+ expect(['dat-mp-one','dat-mp','dat-p','dat-a'].map(dates)).toEqual([['01','03'],['02'],['04'],['05']]);
+ expect(dayCard(days[0],12).reason).toBe('Miss punch: only In punch; HR to correct');
+ expect(dayCard(days[1],12).reason).toBe('Miss punch: HR to correct');
 });
 
 it('checks a .DAT file before saving anything, imports it in batches and shows the attendance by the final rules',async()=>{
@@ -117,14 +126,15 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(screen.getByRole('tooltip')).toBeTruthy();
  fireEvent.mouseLeave(night);
  expect(screen.queryByRole('tooltip')).toBeNull();
- fireEvent.focus(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP'}));
- expect(screen.getByRole('tooltip').textContent).toBe('Tue, 3 NovMP09:00 AM Inno Out after itMiss punch: HR to correct');
+ fireEvent.focus(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP (only In punch)'}));
+ expect(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP (only In punch)'}).className).toContain('dat-mp-one');
+ expect(screen.getByRole('tooltip').textContent).toBe('Tue, 3 NovMP09:00 AM Inno Out after itMiss punch: only In punch; HR to correct');
  fireEvent.keyDown(window,{key:'Escape'});
  expect(screen.queryByRole('tooltip')).toBeNull();
  expect(within(grid).getByRole('button',{name:'Kiran 02-11-2026: Hours missing'}).textContent).toContain('HM');
  expect(within(grid).getByText('Blank')).toBeTruthy();
  // Rules 1 and 9: a day shows its calculation and its original punches.
- fireEvent.click(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP'}));
+ fireEvent.click(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP (only In punch)'}));
  const detail=screen.getByRole('region',{name:'Sunita Devi 03-11-2026 calculation'});
  expect(within(detail).getByText(/3 Nov 09:00 AM In → \(no Out after it\)/)).toBeTruthy();
  expect(within(detail).getByText('09:00 AM')).toBeTruthy();
@@ -158,7 +168,7 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(screen.queryByRole('dialog')).toBeNull();
  fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:'kiran'}});
  expect(within(grid).queryByText('Sunita Devi')).toBeNull();
- expect(screen.getByRole('button',{name:/Miss punch:.*0.*Drill down/})).toBeTruthy();
+ expect(screen.getByRole('button',{name:/Miss punch: single punch.*0.*Drill down/})).toBeTruthy();
  fireEvent.click(screen.getByRole('tab',{name:'Imported files'}));
  const files=await screen.findByRole('table',{name:'Imported .DAT files'});
  expect(within(files).getByText('1,981')).toBeTruthy();

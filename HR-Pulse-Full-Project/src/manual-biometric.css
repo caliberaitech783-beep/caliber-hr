@@ -37,6 +37,8 @@
 .dat-code.dat-hd,.dat-day>button.dat-hd{background:#e6f1fb;color:#0c447c;border-color:#b5d4f4}
 .dat-code.dat-a,.dat-day>button.dat-a{background:#fcebeb;color:#791f1f;border-color:#f7c1c1}
 .dat-code.dat-mp,.dat-day>button.dat-mp{background:#eeedfe;color:#3c3489;border-color:#cecbf6}
+/* MP with one punch only, In or Out (14 Dec 2026): pink. More than one punch without a pair keeps the blue above. */
+.dat-code.dat-mp-one,.dat-day>button.dat-mp-one{background:#fcd9ea;color:#8f1356;border-color:#f19cc6}
 .dat-code.dat-do,.dat-day>button.dat-do{background:#f1efe8;color:#444441;border-color:#d3d1c7}
 .dat-code.dat-hm,.dat-day>button.dat-hm{background:#fff;color:#8a4b06;border-color:#e8b46b;border-style:dashed}
 .dat-grid{width:max-content;min-width:100%}

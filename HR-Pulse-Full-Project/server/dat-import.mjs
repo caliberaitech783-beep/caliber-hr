@@ -451,7 +451,7 @@ export async function datPerson(db, site, id, today) {
     const shown = days.map(d => {
       const [inn, out] = d.duties?.length ? [d.duties[0].inTime, d.duties.at(-1).outTime] : d.punches?.length ? [d.punches[0].time + ' ' + d.punches[0].kind, ''] : ['', ''];
       return {date: d.date, status: d.status, tone: d.tone || '', minutes: d.minutes || 0, in: inn, out,
-        ...(d.wrongKey ? {wrongKey: d.wrongKey} : {}), ...(d.exception ? {exception: true} : {}), final: finalOf.get(d.date) || ''};
+        ...(d.wrongKey ? {wrongKey: d.wrongKey} : {}), ...(d.onePunch ? {onePunch: d.onePunch} : {}), ...(d.exception ? {exception: true} : {}), final: finalOf.get(d.date) || ''};
     });
     return {...m, ...rateMonth({days: shown, wh: wh ?? person.workingHours, monthDays: m.monthDays}), days: shown};
   });

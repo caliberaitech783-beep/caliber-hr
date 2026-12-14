@@ -1,7 +1,7 @@
 /* Rectification and Final Report (owner, 29 Nov 2026): Attendance Management › Biometric Attendance, beside Other Staff.
    HR uploads the site's manual attendance Excel; it is compared day by day with Other Staff (the DAT attendance without
-   drivers and operators). A day that is MP, HD, DO or HM in biometric and P in the Excel can be changed to P, with a
-   remark (shown P*) (owner, 29 Nov 2026; the Excel has only P and A). A manual A, a day without a punch, short hours: no edit. "Lock attendance" keeps the
+   drivers and operators). A day that is MP, HD, DO, HM or A (A: 14 Dec 2026) in biometric and P in the Excel can be changed to P, with a
+   remark (shown P*) (owner, 29 Nov 2026; the Excel has only P and A). A manual A, or a person with no punch in the dates: no edit. "Lock attendance" keeps the
    final status of every person and day; a locked day is never calculated, edited or uploaded again.
 
    GET  attendance/dat/rectification?site=&from=&to=                     → the comparison, person by person, day by day
@@ -10,7 +10,7 @@
    POST attendance/dat/rectification/lock {site,from,to}
    GET  attendance/dat/final?site=&from=&to=                             → the final report: locked days as locked, others as they stand
 
-   Edit is locked (owner, 29 Nov 2026): a change (MP/HD/DO/HM → P with a remark, or P* back) is made only with the OTP of a
+   Edit is locked (owner, 29 Nov 2026): a change (MP/HD/DO/HM/A → P with a remark, or P* back) is made only with the OTP of a
    Director, also on a locked day. The site's Office HR (Approval Master › Rectification OTP) selects the changes and the Directors,
    and one OTP request goes on CMLLHRBOT with every employee ID, name, date and remark. The OTP covers exactly that list.
    POST attendance/dat/rectification/otp {site,from,to,changes:[{biometricId,date,to,remark}],directors:[username]}
@@ -98,10 +98,10 @@ export function manualKind(mark) {
 }
 
 /** Biometric statuses that a manual P can change to P*, with the remark of the day before it is changed. */
-export const EDITABLE = {MP: 'Missing punch', HD: 'Half day in bio', DO: 'Device outage', HM: 'Working hours missing'};
+export const EDITABLE = {MP: 'Missing punch', HD: 'Half day in bio', DO: 'Device outage', HM: 'Working hours missing', A: 'Absent in bio'};
 
-/** One day: biometric status against the Excel mark. MP, HD, DO or HM with a manual P is editable.
-    kind: ok | editable (MP/HD/DO/HM + manual P) | corrected (P*) | none (no punch, red) | mismatch (other difference, no edit). */
+/** One day: biometric status against the Excel mark. MP, HD, DO, HM or A with a manual P is editable.
+    kind: ok | editable (MP/HD/DO/HM/A + manual P) | corrected (P*) | none (no punch, red) | mismatch (other difference, no edit). */
 export function compareDay({status, punches = 0, mark = '', edit = null}) {
   const manual = manualKind(mark), came = manual === 'present' || manual === 'half';
   const says = String(mark || '').toUpperCase();
@@ -243,7 +243,9 @@ export function buildRectification({register, manual, edits, locked, master = ne
     // The manual sheet does not take it away, so manual A does not win on such a day. A day corrected to P* through
     // the OTP before this rule keeps its P* audit mark.
     const singlePunch = bio.status === 'P' && Boolean(bio.singlePunch);
-    const manualAWins = outOnly && !singlePunch && manualKind(mark) === 'absent';
+    // From 1 Dec 2026 an OUT-only day is MP (dat-rules.mjs OUT_ONLY_MP_FROM): with a manual A it is still A, as before.
+    const outMiss = bio.status === 'MP' && bio.punches.length > 0 && bio.punches.every(p => p.kind === 'Out') && !bio.duties?.length;
+    const manualAWins = (outOnly || outMiss) && !singlePunch && manualKind(mark) === 'absent';
     if (manualAWins) result = {kind: 'mismatch', remark: 'Only unmatched OUT punch in bio, manual A wins', final: 'A'};
     if (singlePunch) result = edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'ok', remark: bio.inOnly ? IN_ONLY_REMARK : SINGLE_PUNCH_REMARK, final: 'P'};
     // Owner, 4 Dec 2026: "till 30 Nov make HM to P". A punched day whose working hours are blank in Employee Master is P
@@ -251,10 +253,12 @@ export function buildRectification({register, manual, edits, locked, master = ne
     // A day already corrected to P* through the OTP keeps its P* audit mark.
     const hmPresent = bio.status === 'HM' && date <= HM_PRESENT_UNTIL && manualKind(mark) !== 'absent' && result.kind !== 'corrected';
     if (hmPresent) result = {kind: 'ok', remark: 'Working hours missing in Employee Master, counted present up to 30 Nov 2026', final: 'P'};
+    // Which miss punch it is (14 Dec 2026): one punch only, or multiple punches without a pair.
+    if (bio.status === 'MP' && result.kind === 'editable') result = {...result, remark: bio.onePunch ? `Single punch: only ${bio.onePunch}` : 'Multiple punches without a pair'};
     // A change is kept by biometric ID: an Excel line with no punch in these dates has none, so it cannot be changed.
     if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
     // firstLast: P by the hard rule of 5 Dec 2026 (first In → last Out of the day, from 1 Nov 2026; dat-rules.mjs Rule 11).
-    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch,
+    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch, ...(bio.onePunch ? {onePunch: bio.onePunch} : {}),
       firstLast: Boolean(bio.firstLast), inOnly: singlePunch && Boolean(bio.inOnly),
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
@@ -322,7 +326,7 @@ export function cleanChanges(changes, from, to) {
   return [...out.values()].sort((a, b) => a.date.localeCompare(b.date) || a.biometricId.localeCompare(b.biometricId));
 }
 
-/** Each change against the day as it stands: P only for MP/HD/DO/HM with a manual P (or a P* again), MP (take back) only for a P*. */
+/** Each change against the day as it stands: P only for MP/HD/DO/HM/A with a manual P (or a P* again), MP (take back) only for a P*. */
 export function checkChanges(people, changes) {
   const byId = new Map(people.filter(p => p.biometricId).map(p => [p.biometricId, p]));
   return changes.map(c => {

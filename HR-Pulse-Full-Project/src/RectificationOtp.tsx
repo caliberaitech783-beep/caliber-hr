@@ -14,12 +14,11 @@ export type Approval={canRequest:boolean;officeHr:string[];directors:{name:strin
 
 const show=(day:string)=>day.split('-').reverse().join('-');
 const time=(at:string)=>new Date(at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:true}).toUpperCase();
-/** Which punch is missing, from the day's punches ("07:48 AM In"). */
-export const punchGap=(d:Pick<RectDay,'punches'>)=>{const has=(k:string)=>d.punches.some(p=>p.endsWith(' '+k));
- return has('In')&&!has('Out')?'Out missing':has('Out')&&!has('In')?'In missing':'In and Out not paired';};
-/** The bio status filter: which punch is missing for MP; HD, DO or HM as they are (owner, 29 Nov 2026). */
-const BIO_NAME:Record<string,string>={HD:'HD (half day)',DO:'DO (device outage)',HM:'HM (hours missing)'};
-export const bioGap=(d:Pick<RectDay,'punches'|'bio'>)=>d.bio==='MP'?'MP · '+punchGap(d):BIO_NAME[d.bio]||d.bio;
+/** Which miss punch it is (14 Dec 2026): a single punch with the other side missing, or multiple punches without a pair. */
+export const punchGap=(d:Pick<RectDay,'onePunch'>)=>d.onePunch==='In'?'Single punch, Out missing':d.onePunch==='Out'?'Single punch, In missing':'Multiple punches';
+/** The bio status filter: which punch is missing for MP; HD, DO, HM or A as they are (owner, 29 Nov 2026; A: 14 Dec 2026). */
+const BIO_NAME:Record<string,string>={HD:'HD (half day)',DO:'DO (device outage)',HM:'HM (hours missing)',A:'A (absent)'};
+export const bioGap=(d:Pick<RectDay,'onePunch'|'bio'>)=>d.bio==='MP'?'MP · '+punchGap(d):BIO_NAME[d.bio]||d.bio;
 type Row={key:string;p:RectPerson;d:RectDay;to:'P'|'MP'};
 type Choice={remark:string};
 export type ImportedRectification={code:string;date:string;bio:string;reason:string};
@@ -79,7 +78,7 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
   setBusy('request');
   try{
    const dates=chosen.map(r=>r.d.date).sort();
-   // Recheck with the same complete range that produced the visible MP/HD/DO/HM rows. Narrowing this to only the
+   // Recheck with the same complete range that produced the visible MP/HD/DO/HM/A rows. Narrowing this to only the
    // selected dates can change cross-midnight punch pairing and incorrectly reject a still-editable MP as stale.
    const out=await api<{id:string;expires:string;count:number;employees:number;sentTo:string[]}>(grant,'attendance/dat/rectification/otp','POST',{site,from:data.from,to:data.to,
     directors:[...directors],changes:chosen.map(r=>({biometricId:r.p.biometricId,date:r.d.date,to:r.to,remark:r.to==='P'?remarkOf(r):''}))},90_000);
@@ -112,8 +111,8 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
    <label>Date from<select aria-label="Date from" value={from} onChange={e=>setFrom(e.target.value)}>{data.dates.map(d=><option key={d} value={d}>{show(d)}</option>)}</select></label>
    <label>Date to<select aria-label="Date to" value={to} onChange={e=>setTo(e.target.value)}>{data.dates.map(d=><option key={d} value={d}>{show(d)}</option>)}</select></label>
    <label>Designation<select aria-label="Designation" value={designation} onChange={e=>setDesignation(e.target.value)}><option value="">All</option>{designations.map(d=><option key={d}>{d}</option>)}</select></label>
-   <label>Bio status<select aria-label="Bio status" value={gap} onChange={e=>setGap(e.target.value)}><option value="">All</option>{['MP · Out missing','MP · In missing','MP · In and Out not paired',...Object.values(BIO_NAME)].map(g=><option key={g}>{g}</option>)}</select></label>
-   <label>Change<select aria-label="Change" value={change} onChange={e=>setChange(e.target.value)}><option value="P">MP / HD / DO / HM → P</option><option value="MP">P* → bio status (take back)</option><option value="">All</option></select></label>
+   <label>Bio status<select aria-label="Bio status" value={gap} onChange={e=>setGap(e.target.value)}><option value="">All</option>{['MP · Single punch, Out missing','MP · Single punch, In missing','MP · Multiple punches',...Object.values(BIO_NAME)].map(g=><option key={g}>{g}</option>)}</select></label>
+   <label>Change<select aria-label="Change" value={change} onChange={e=>setChange(e.target.value)}><option value="P">MP / HD / DO / HM / A → P</option><option value="MP">P* → bio status (take back)</option><option value="">All</option></select></label>
    <label>Day status<select aria-label="Day status" value={lock} onChange={e=>setLock(e.target.value)}><option value="open">Not locked</option><option value="locked">Locked days</option><option value="">All</option></select></label>
    <label>Employee ID or name<input aria-label="Employee ID or name" type="search" value={search} placeholder="CMLL17824 or Abhishek" onChange={e=>setSearch(e.target.value)}/></label>
   </div>
@@ -130,7 +129,7 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
     <td><input type="checkbox" aria-label={`Select ${r.p.name} ${show(r.d.date)}`} checked={on} onChange={e=>toggle(r,e.target.checked)}/></td>
     <td>{r.p.code}</td><td>{r.p.name}</td><td>{r.p.designation||'—'}</td>
     <td>{show(r.d.date)}{r.d.locked&&<span className="rect-locked" title="Locked day"><Lock/>Locked</span>}</td>
-    <td><b className="rect-orange">{r.d.kind==='corrected'?'P*':r.d.bio}</b><small className="register-sub">{bioGap(r.d)}{r.d.punches.length?' · '+r.d.punches.join(', '):''}</small></td>
+    <td><b className={r.d.kind!=='corrected'&&r.d.bio==='MP'?'dat-code '+(r.d.onePunch?'dat-mp-one':'dat-mp'):'rect-orange'}>{r.d.kind==='corrected'?'P*':r.d.bio}</b><small className="register-sub">{bioGap(r.d)}{r.d.punches.length?' · '+r.d.punches.join(', '):''}</small></td>
     <td>{r.to==='P'?`${r.d.bio} → P`:`P* → ${r.d.bio}`}</td>
     <td>{r.to==='P'?(on?<input aria-label={`Remark for ${r.p.name} ${show(r.d.date)}`} maxLength={200} value={picked.get(r.key)!.remark} placeholder={common||'Remark'}
       onChange={e=>{const remark=e.target.value;setPicked(old=>new Map(old).set(r.key,{remark}));}}/>:<span className="help-text">{r.d.kind==='corrected'?r.d.remark:'—'}</span>):'Correction taken back'}</td></tr>;})
