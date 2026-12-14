@@ -2,7 +2,8 @@
    does punch there ... i need that punches ... shifting to his location", then "yes start a & b but dont change any thing
    else...it should not effect other thing".
 
-   HR saves, with a Director's OTP, that an employee of one site (home) works at another site (work site) from one date to
+   HR saves, with the OTP of the home site's PM (owner, 14 Dec 2026: "otp use ke site ka PM approve karega"; a Director's
+   before that), that an employee of one site (home) works at another site (work site) from one date to
    another, and the machine user ID he punches with on the work site's machines. On those dates, and only for that ID:
    - the home site's DAT attendance (datRegister) reads his punches from the work site's machines as his own;
    - the work site's DAT attendance leaves them out (listed as deputedOut, never an Unknown ID, never another person);
@@ -10,13 +11,13 @@
    Everything else is as before: with no entry, nothing reads differently. Locked days do not change.
 
    The entry is asked by the home site's Office HR (Approval Master › Rectification OTP) or an HR administrator, and saved
-   when the OTP the Directors get on CMLLHRBOT is entered (hr_dat_edit_requests action DEPUTE; ending early: DEPUTE_END).
+   when the OTP the PM (Approval Master › Hierarchy, Project Manager) gets on CMLLHRBOT is entered (hr_dat_edit_requests action DEPUTE; ending early: DEPUTE_END).
 
-   GET  attendance/dat/deputation?site=                                    → the site's entries (home or work), Office HR, Directors, open requests
+   GET  attendance/dat/deputation?site=                                    → the site's entries (home or work), Office HR, PMs, open requests
    GET  attendance/dat/deputation/employee?site=&id=                       → the one Employee Master line of the Employee ID at the site
    GET  attendance/dat/deputation/check?site=&workSite=&machineId=&from=&to= → who the machine ID is at the work site, punches found
-   POST attendance/dat/deputation/otp {site,employeeId,workSite,machineId,from,to,reason,directors}
-   POST attendance/dat/deputation/end/otp {site,id,endDate,reason,directors}
+   POST attendance/dat/deputation/otp {site,employeeId,workSite,machineId,from,to,reason}
+   POST attendance/dat/deputation/end/otp {site,id,endDate,reason}
    POST attendance/dat/deputation/verify {site,id,otp}                     → saves (or ends) the entry
    POST attendance/dat/deputation/cancel {site,id}                         → the waiting OTP stops working */
 import {createHash, randomInt, randomUUID} from 'node:crypto';
@@ -74,9 +75,10 @@ export function deputeMessage({kind = 'add', home, work, line, machineId, from, 
     '', `OTP: ${otp} (valid ${minutes} min)`, 'Tell this OTP only to the HR who asked.'].join('\n');
 }
 
-/** deps: findSite(db,name), tx, audit, notify(db,key,usernames,message), routeOf(db,site) → {officeHr,directors},
+/** deps: findSite(db,name), tx, audit, notify(db,key,usernames,message), routeOf(db,site) → {officeHr},
+    pmsOf(db,site) → [{username,connected}] the PMs of the site and whether CMLLHRBOT can reach them,
     idCandidates(db,site,id), usesAForm(name), canonical(id,aForm), canManage(profile), today() 'YYYY-MM-DD'. */
-export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, idCandidates, usesAForm, canonical, canManage = () => false, today}) {
+export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pmsOf, idCandidates, usesAForm, canonical, canManage = () => false, today}) {
   const holdAll = db => db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['hr_dat_deputations']);
   async function who(db, site, profile) {
     const route = await routeOf(db, site), office = [...new Set(route.officeHr.map(norm).filter(Boolean))];
@@ -87,12 +89,16 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
     if (!w.canRequest) fail(`Only the Office HR of ${site.name} or an HR administrator can ask for this OTP.`, 403);
     return w.route;
   }
-  const pickDirectors = (route, input) => {
-    const chosen = [...new Set((Array.isArray(input?.directors) ? input.directors : []).map(norm))];
-    const picked = route.directors.filter(d => chosen.includes(norm(d.username)));
-    if (!picked.length) fail('Choose at least one Director.');
-    return picked;
-  };
+  /** The PMs of the home site who get the OTP; any one tells it. Nobody gets the OTP of his own request. */
+  async function approvers(db, site, profile) {
+    const all = await pmsOf(db, site);
+    if (!all.length) fail(`No PM is set for ${site.name}. Set the Project Manager in Approval Master › Hierarchy first.`, 409);
+    const others = all.filter(p => norm(p.username) !== norm(profile.actor));
+    if (!others.length) fail(`You are the PM of ${site.name}: you cannot approve your own request. Ask the Office HR to request it.`, 403);
+    const reached = others.filter(p => p.connected);
+    if (!reached.length) fail(`The PM of ${site.name} (${others.map(p => p.username).join(', ')}) has not joined CMLLHRBOT on Telegram, so no OTP can be sent.`, 409);
+    return reached;
+  }
   const machineIdOf = value => { const id = clean(value, 24); if (!/^[A-Za-z0-9_.-]{1,24}$/.test(id)) fail('Type the machine user ID he punches with at the other site.'); return id; };
   const reasonOf = value => { const r = clean(value, 200); if (r.length < 5) fail('Write the reason (5 letters at least).'); return r; };
 
@@ -161,10 +167,10 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
     await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED',otp_hash=NULL WHERE site_id=$1 AND status='PENDING' AND action IN ('DEPUTE','DEPUTE_END') AND changes->>'registerId'=$2`,
       [site.id, changes.registerId]);
     await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
-      VALUES($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11)`, [id, site.id, day, day, JSON.stringify(changes), JSON.stringify(picked.map(d => d.name)), otpHash(id, otp),
+      VALUES($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11)`, [id, site.id, day, day, JSON.stringify(changes), JSON.stringify(picked.map(d => d.username)), otpHash(id, otp),
       expires.toISOString(), profile.actor, requestedBy, action]);
     await notify(db, `${key}:${id}`, picked.map(d => d.username), message({otp, requestedBy}));
-    return {id, expires: expires.toISOString(), sentTo: picked.map(d => d.name)};
+    return {id, expires: expires.toISOString(), sentTo: picked.map(d => d.username)};
   }
   const entryRow = r => ({id: r.id, code: r.employee_code, name: r.name, homeSite: r.home_site, workSite: r.work_site, machineId: r.machine_id,
     from: dayText(r.from_date), to: dayText(r.to_date), reason: r.reason || '', status: r.status, addedBy: r.added_by, addedAt: r.added_at,
@@ -172,7 +178,7 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
 
   return async function deputation(profile, route, method, input, params) {
     if (route === 'dat/deputation' && method === 'GET') {
-      const site = await findSite(pool, params.get('site')), w = await who(pool, site, profile);
+      const site = await findSite(pool, params.get('site')), w = await who(pool, site, profile), pms = await pmsOf(pool, site);
       const entries = (await pool.query(`SELECT d.id::text AS id,d.register_id::text AS register_id,d.employee_code,d.name,d.machine_id,d.from_date,d.to_date,d.reason,d.status,
          d.added_by,d.added_at,d.ended_by,d.ended_at,d.end_reason,coalesce(h.name,'') AS home_site,coalesce(w.name,'') AS work_site
         FROM hr_dat_deputations d LEFT JOIN hr_records h ON h.id=d.home_site_id AND h.kind='sites' LEFT JOIN hr_records w ON w.id=d.work_site_id AND w.kind='sites'
@@ -182,9 +188,10 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
       const machineSites = (await pool.query(`SELECT DISTINCT s.name FROM hr_dat_machines m JOIN hr_records s ON s.id=m.site_id AND s.kind='sites'
         WHERE s.status IN ('ACTIVE','APPROVED') ORDER BY s.name`)).rows.map(r => r.name).filter(n => n && n !== site.name);
       return {site: site.name, today: today(), entries, machineSites,
-        approval: {canRequest: w.canRequest, officeHr: w.office, directors: w.route.directors.map(d => ({name: d.name, username: d.username})),
+        approval: {canRequest: w.canRequest, officeHr: w.office, pms, directors: [], // directors: an HR Pulse tab opened before 14 Dec 2026 still reads it
+         
           pending: open.map(r => ({id: r.id, kind: r.action === 'DEPUTE_END' ? 'end' : 'add', ...r.changes, directors: r.directors,
-            requestedBy: r.requested_name || r.requested_by, expires: new Date(r.expires_at).toISOString()}))}};
+            sentTo: r.directors, requestedBy: r.requested_name || r.requested_by, expires: new Date(r.expires_at).toISOString()}))}};
     }
     if (route === 'dat/deputation/employee' && method === 'GET') {
       const site = await findSite(pool, params.get('site'));
@@ -198,7 +205,9 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
       return {workSite: work.name, machineId, lines: found.lines, punches: await punchesAt(pool, work, machineId, from, to)};
     }
     if (route === 'dat/deputation/otp' && method === 'POST') {
-      const home = await findSite(pool, input?.site), routeOfSite = await askerOnly(pool, home, profile), picked = pickDirectors(routeOfSite, input);
+      const home = await findSite(pool, input?.site);
+      await askerOnly(pool, home, profile);
+      const picked = await approvers(pool, home, profile);
       const line = await lineOf(pool, home, input?.employeeId), work = await workSiteOf(pool, home, input?.workSite);
       const machineId = machineIdOf(input?.machineId), from = input?.from, to = input?.to, reason = reasonOf(input?.reason);
       datesOf(from, to);
@@ -213,13 +222,15 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
         const saved = await saveRequest(db, {site: home, action: 'DEPUTE', changes, picked, profile, key: 'dat-depute-otp',
           message: ({otp, requestedBy}) => deputeMessage({home: home.name, work: work.name, line, machineId, from, to, reason, others: changes.others, otp, requestedBy})});
         await audit(db, profile.actor, 'DAT_DEPUTATION_OTP_REQUEST', {site: home.name, id: saved.id, code: line.code, name: line.name, workSite: work.name, machineId, from, to, reason,
-          others: changes.others, directors: saved.sentTo});
+          others: changes.others, approvers: saved.sentTo});
         return saved;
       });
       return {...out, code: line.code, name: line.name, workSite: work.name, from, to, others: changes.others};
     }
     if (route === 'dat/deputation/end/otp' && method === 'POST') {
-      const home = await findSite(pool, input?.site), routeOfSite = await askerOnly(pool, home, profile), picked = pickDirectors(routeOfSite, input);
+      const home = await findSite(pool, input?.site);
+      await askerOnly(pool, home, profile);
+      const picked = await approvers(pool, home, profile);
       const id = String(input?.id || ''), endDate = input?.endDate, reason = reasonOf(input?.reason);
       if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Choose the entry to end.');
       if (!validDay(endDate)) fail('Choose the last date he works at the other site.');
@@ -235,7 +246,7 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
         const saved = await saveRequest(db, {site: home, action: 'DEPUTE_END', changes, picked, profile, key: 'dat-depute-end-otp',
           message: ({otp, requestedBy}) => deputeMessage({kind: 'end', home: home.name, work: row.work_site, line: {code: row.employee_code, name: row.name}, machineId: row.machine_id,
             from, to, endDate, reason, otp, requestedBy})});
-        await audit(db, profile.actor, 'DAT_DEPUTATION_END_OTP_REQUEST', {site: home.name, id: saved.id, entry: id, code: row.employee_code, name: row.name, endDate, reason, directors: saved.sentTo});
+        await audit(db, profile.actor, 'DAT_DEPUTATION_END_OTP_REQUEST', {site: home.name, id: saved.id, entry: id, code: row.employee_code, name: row.name, endDate, reason, approvers: saved.sentTo});
         return saved;
       });
       return {...out, code: row.employee_code, name: row.name, endDate};
@@ -259,7 +270,8 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
           await db.query('UPDATE hr_dat_edit_requests SET attempts=attempts+1 WHERE id=$1', [id]);
           return {wrong: left};
         }
-        const c = req.changes, by = `${profile.actor} (Directors' OTP)`;
+        // The column is named directors; since 14 Dec 2026 it holds the PMs the OTP went to.
+        const c = req.changes, by = `${profile.actor} (PM's OTP)`;
         let result;
         if (req.action === 'DEPUTE') {
           // Checked again: the line, the work site and the dates may have changed since the OTP was asked.
@@ -270,7 +282,7 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
           await db.query(`INSERT INTO hr_dat_deputations(id,register_id,employee_code,name,home_site_id,work_site_id,machine_id,match_key,from_date,to_date,reason,request_id,added_by)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10::date,$11,$12,$13)`, [entry, c.registerId, line.code, line.name, home.id, c.workSiteId, c.machineId, c.matchKey, c.from, c.to, c.reason, id, by]);
           await audit(db, profile.actor, 'DAT_DEPUTATION_ADDED', {site: home.name, entry, request: id, code: line.code, name: line.name, workSite: c.workSite, machineId: c.machineId,
-            from: c.from, to: c.to, reason: c.reason, directors: req.directors});
+            from: c.from, to: c.to, reason: c.reason, approvers: req.directors});
           result = {kind: 'add', id: entry, code: line.code, name: line.name, workSite: c.workSite, from: c.from, to: c.to};
         } else {
           const row = (await db.query('SELECT id,status,to_char(from_date,\'YYYY-MM-DD\') AS from_date,to_char(to_date,\'YYYY-MM-DD\') AS to_date FROM hr_dat_deputations WHERE id=$1 AND home_site_id=$2 FOR UPDATE', [c.id, home.id])).rows[0];
@@ -279,7 +291,7 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, id
           await db.query(`UPDATE hr_dat_deputations SET ${cancelled ? "status='CANCELLED'" : 'to_date=$2::date'},ended_by=$3,ended_at=now(),end_reason=$4 WHERE id=$1`,
             [c.id, cancelled ? null : c.endDate, by, c.reason]);
           await audit(db, profile.actor, 'DAT_DEPUTATION_ENDED', {site: home.name, entry: c.id, request: id, code: c.code, name: c.name, workSite: c.workSite,
-            from: c.from, before: c.to, after: cancelled ? 'cancelled' : c.endDate, reason: c.reason, directors: req.directors});
+            from: c.from, before: c.to, after: cancelled ? 'cancelled' : c.endDate, reason: c.reason, approvers: req.directors});
           result = {kind: 'end', id: c.id, code: c.code, name: c.name, workSite: c.workSite, endDate: c.endDate, cancelled};
         }
         await db.query(`UPDATE hr_dat_edit_requests SET status='APPROVED',otp_hash=NULL,approved_by=$2,approved_at=now() WHERE id=$1`, [id, profile.actor]);

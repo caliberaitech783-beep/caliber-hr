@@ -271,6 +271,8 @@ const mtEnabled=()=>Boolean(botToken('mt')&&botUsername('mt')&&botSecret('mt'));
 const hrmsUrl='https://hrpulse.cmll.in/';
 export const cmllHrEnabled=()=>mtEnabled()&&botUsername('mt').toLowerCase()==='cmllhrbot';
 const mainBotConnectionColumn=()=>cmllHrEnabled()?'cmll_hr_connected':'mt_hr_enabled';
+/* Which of these logins the main bot ('mt', CMLLHRBOT) can reach. */
+export async function mainBotConnected(db,actors){return new Set((await db.query(`SELECT actor FROM hr_telegram_accounts WHERE ${mainBotConnectionColumn()} AND actor=ANY($1)`,[actors])).rows.map(r=>r.actor));}
 const workflowBot=bot=>cmllHrEnabled()?'mt':bot;
 const workflowUsername=bot=>botUsername(workflowBot(bot));
 const workflowConfigured=bot=>Boolean(botToken(workflowBot(bot)));

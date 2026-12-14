@@ -6,13 +6,13 @@ import './rectification.css';
 
 /* Working at another site (owner, 8 Dec 2026): an employee of one site (his home site) who works and punches at another
    site's machines for some dates. HR enters the Employee ID, the site where he works, the machine user ID he punches with
-   there, the dates and a reason; a Director's OTP saves it. On those dates his punches there count at his home site
+   there, the dates and a reason; the OTP of his own site's PM saves it (owner, 14 Dec 2026; a Director's before). On those dates his punches there count at his home site
    (Other Staff, Rectification, Final Report, Pulse-II), and the other site leaves them out. Ending early also needs the OTP.
    Server: server/dat-deputation.mjs. */
 
 type Entry={id:string;code:string;name:string;homeSite:string;workSite:string;machineId:string;from:string;to:string;reason:string;status:string;addedBy:string;endedBy:string;endReason:string};
-type Pending={id:string;kind:'add'|'end';code:string;name:string;workSite:string;machineId:string;from:string;to:string;endDate?:string;directors:string[];requestedBy:string;expires:string;others?:{code:string;name:string}[]};
-type View={site:string;today:string;entries:Entry[];machineSites:string[];approval:{canRequest:boolean;officeHr:string[];directors:{name:string;username:string}[];pending:Pending[]}};
+type Pending={id:string;kind:'add'|'end';code:string;name:string;workSite:string;machineId:string;from:string;to:string;endDate?:string;sentTo?:string[];requestedBy:string;expires:string;others?:{code:string;name:string}[]};
+type View={site:string;today:string;entries:Entry[];machineSites:string[];approval:{canRequest:boolean;officeHr:string[];pms?:{username:string;connected:boolean}[];pending:Pending[]}};
 type Line={registerId:string;code:string;name:string;designation:string;department:string};
 type Check={workSite:string;machineId:string;lines:{code:string;name:string;site:string}[];punches:number};
 
@@ -25,7 +25,7 @@ export default function DatDeputation({grant}:{grant:string}){
  const [sites,setSites]=useState<string[]|null>(null),[site,setSite]=useState(''),[view,setView]=useState<View|null>(null);
  const [busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[done,setDone]=useState('');
  const [employeeId,setEmployeeId]=useState(''),[line,setLine]=useState<Line|null>(null),[workSite,setWorkSite]=useState(''),[machineId,setMachineId]=useState('');
- const [from,setFrom]=useState(''),[to,setTo]=useState(''),[reason,setReason]=useState(''),[check,setCheck]=useState<Check|null>(null),[directors,setDirectors]=useState<Set<string>>(new Set());
+ const [from,setFrom]=useState(''),[to,setTo]=useState(''),[reason,setReason]=useState(''),[check,setCheck]=useState<Check|null>(null);
  const [otps,setOtps]=useState<Record<string,string>>({}),[ending,setEnding]=useState<{id:string;endDate:string;reason:string}|null>(null);
 
  useEffect(()=>{let live=true;api<Lookup[]>(grant,'lookups').then(rows=>{if(live)setSites([...new Set((Array.isArray(rows)?rows:[]).filter(r=>r.kind==='sites').map(r=>r.name).filter(Boolean))].sort());})
@@ -33,7 +33,7 @@ export default function DatDeputation({grant}:{grant:string}){
  const load=useCallback(async(name:string)=>{
   if(!name){setView(null);return;}
   setBusy('load');setProblem('');
-  try{const out=await api<View>(grant,'attendance/dat/deputation?'+new URLSearchParams({site:name}));setView(out);setDirectors(new Set(out.approval.directors.map(d=>d.username)));}
+  try{const out=await api<View>(grant,'attendance/dat/deputation?'+new URLSearchParams({site:name}));setView(out);}
   catch(e){setView(null);setProblem((e as Error).message);}finally{setBusy('');}
  },[grant]);
  useEffect(()=>{setLine(null);setEmployeeId('');setCheck(null);setEnding(null);setDone('');void load(site);},[site,load]);
@@ -46,19 +46,17 @@ export default function DatDeputation({grant}:{grant:string}){
  });
  const request=()=>run('request',async()=>{
   if(!line)throw new Error('Find the employee first.');
-  if(!directors.size)throw new Error('Choose at least one Director.');
-  await api(grant,'attendance/dat/deputation/otp','POST',{site,employeeId:line.code,workSite,machineId:machineId.trim(),from,to,reason,directors:[...directors]},90_000);
-  await load(site);setDone(`OTP sent to the Directors for ${line.code} ${line.name}. Enter it below.`);
+  await api(grant,'attendance/dat/deputation/otp','POST',{site,employeeId:line.code,workSite,machineId:machineId.trim(),from,to,reason},90_000);
+  await load(site);setDone(`OTP sent to the PM of ${site} for ${line.code} ${line.name}. Enter it below.`);
  });
  const requestEnd=()=>run('end',async()=>{
   if(!ending)return;
-  if(!directors.size)throw new Error('Choose at least one Director.');
-  await api(grant,'attendance/dat/deputation/end/otp','POST',{site,id:ending.id,endDate:ending.endDate,reason:ending.reason,directors:[...directors]},90_000);
-  setEnding(null);await load(site);setDone('OTP sent to the Directors to end the entry. Enter it below.');
+  await api(grant,'attendance/dat/deputation/end/otp','POST',{site,id:ending.id,endDate:ending.endDate,reason:ending.reason},90_000);
+  setEnding(null);await load(site);setDone(`OTP sent to the PM of ${site} to end the entry. Enter it below.`);
  });
  const verify=(p:Pending)=>run('verify:'+p.id,async()=>{
   const otp=(otps[p.id]||'').trim();
-  if(!/^\d{6}$/.test(otp))throw new Error(`Enter the 6-digit OTP the Director told you for ${p.code} ${p.name}.`);
+  if(!/^\d{6}$/.test(otp))throw new Error(`Enter the 6-digit OTP the PM told you for ${p.code} ${p.name}.`);
   try{
    const out=await api<{kind:string;code:string;name:string;workSite:string;from?:string;to?:string;endDate?:string;cancelled?:boolean}>(grant,'attendance/dat/deputation/verify','POST',{site,id:p.id,otp},90_000);
    setOtps(o=>({...o,[p.id]:''}));await load(site);
@@ -69,11 +67,11 @@ export default function DatDeputation({grant}:{grant:string}){
  });
  const cancel=(p:Pending)=>run('cancel:'+p.id,async()=>{await api(grant,'attendance/dat/deputation/cancel','POST',{site,id:p.id});setOtps(o=>({...o,[p.id]:''}));await load(site);});
 
- const entries=view?.entries||[],{sorted,sort,onSort}=useTableSort(entries,sortValue),approval=view?.approval,today=view?.today||'';
+ const entries=view?.entries||[],{sorted,sort,onSort}=useTableSort(entries,sortValue),approval=view?.approval,pms=approval?.pms||[],today=view?.today||'';
  const head=(key:string,label:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
  return <section className="data-card manual-biometric rectification" aria-label="Working at another site">
   <h2><Shuffle/>Working at another site</h2>
-  <p className="help-text">For an employee who works and punches at another site's machines for some days. On the dates saved here, his punches there count at his own site (Other Staff, Rectification, Final Report, salary and Pulse-II), and the other site leaves them out. Saved and ended only with a Director's OTP. Days already locked change only when Final Report › Refresh leave / OD / punches on locked days is pressed at both sites.</p>
+  <p className="help-text">For an employee who works and punches at another site's machines for some days. On the dates saved here, his punches there count at his own site (Other Staff, Rectification, Final Report, salary and Pulse-II), and the other site leaves them out. Saved and ended only with the OTP of his own site's PM. Days already locked change only when Final Report › Refresh leave / OD / punches on locked days is pressed at both sites.</p>
   <div className="roster-filters"><label>His own site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select site'}</option>{(sites||[]).map(s=><option key={s} value={s}>{s}</option>)}</select></label>
    {site&&<button type="button" disabled={Boolean(busy)} onClick={()=>void load(site)}><RefreshCw className={busy==='load'?'spin':undefined}/>Show again</button>}</div>
   {!site&&<p className="roster-hint">Select the employee's own site first.</p>}
@@ -99,14 +97,13 @@ export default function DatDeputation({grant}:{grant:string}){
     {check&&<p className={check.lines.length?'roster-warn':'roster-hint'} role="status" aria-label="Machine ID check">At {check.workSite}, ID {check.machineId} has {check.punches} punch{check.punches===1?'':'es'} in these dates. {check.lines.length?`In Employee Master there it is ${check.lines.map(l=>`${l.code} ${l.name} (${l.site})`).join(', ')}: on these dates those punches will count for ${line?`${line.code} ${line.name}`:'this employee'}.`:'It is no Employee Master line there.'}</p>}
     <label className="rect-otp-remark">Reason<input value={reason} maxLength={200} placeholder="For example: sent to Jayant for drilling work" onChange={e=>setReason(e.target.value)}/></label>
     <div className="rect-otp-send">
-     <span>Send the OTP request to</span>
-     {approval.directors.map(d=><label key={d.username}><input type="checkbox" checked={directors.has(d.username)} onChange={e=>setDirectors(old=>{const next=new Set(old);if(e.target.checked)next.add(d.username);else next.delete(d.username);return next;})}/>{d.name}</label>)}
-     <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void request()}>{busy==='request'?<RefreshCw className="spin"/>:<Send/>}{busy==='request'?'Sending…':'Request OTP'}</button>
+     <span>OTP goes to the PM of {view.site}: {pms.length?pms.map(p=>`${p.username}${p.connected?'':' (not on CMLLHRBOT)'}`).join(', '):<b>not set. Set the Project Manager in Approval Master › Hierarchy</b>}</span>
+     <button type="button" className="rect-lock" disabled={Boolean(busy)||!pms.some(p=>p.connected)} onClick={()=>void request()}>{busy==='request'?<RefreshCw className="spin"/>:<Send/>}{busy==='request'?'Sending…':'Request OTP'}</button>
     </div>
    </div>}
-   {approval.pending.map(p=><div key={p.id} className="rect-otp-enter" role="group" aria-label={`Enter the Directors' OTP for ${p.code}`}>
-    <p><KeyRound/>{p.kind==='end'?'End':'Add'}: <b>{p.code} {p.name}</b> at {p.workSite} (machine ID {p.machineId}), {p.kind==='end'?`up to ${dmy(p.endDate||'')}`:`${dmy(p.from)} to ${dmy(p.to)}`}. OTP sent on CMLLHRBOT to {p.directors.join(', ')} by {p.requestedBy}, valid till {time(p.expires)}.</p>
-    {approval.canRequest&&<><input aria-label={`Directors' OTP for ${p.code}`} name={`depute-otp-${p.id}`} autoComplete="off" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otps[p.id]||''} onChange={e=>setOtps(o=>({...o,[p.id]:e.target.value.replace(/\D/g,'')}))}/>
+   {approval.pending.map(p=><div key={p.id} className="rect-otp-enter" role="group" aria-label={`Enter the PM's OTP for ${p.code}`}>
+    <p><KeyRound/>{p.kind==='end'?'End':'Add'}: <b>{p.code} {p.name}</b> at {p.workSite} (machine ID {p.machineId}), {p.kind==='end'?`up to ${dmy(p.endDate||'')}`:`${dmy(p.from)} to ${dmy(p.to)}`}. OTP sent on CMLLHRBOT to {(p.sentTo||[]).join(', ')} (PM) by {p.requestedBy}, valid till {time(p.expires)}.</p>
+    {approval.canRequest&&<><input aria-label={`PM's OTP for ${p.code}`} name={`depute-otp-${p.id}`} autoComplete="off" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otps[p.id]||''} onChange={e=>setOtps(o=>({...o,[p.id]:e.target.value.replace(/\D/g,'')}))}/>
      <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void verify(p)}>{busy==='verify:'+p.id?'Checking…':'Verify and save'}</button>
      <button type="button" disabled={Boolean(busy)} onClick={()=>void cancel(p)}>{busy==='cancel:'+p.id?'Cancelling…':'Cancel this request'}</button></>}
    </div>)}
