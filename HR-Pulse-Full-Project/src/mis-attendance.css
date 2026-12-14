@@ -72,3 +72,6 @@
 .trip-other-count small { color: #8a7f96; }
 .trip-other-entry { color: #22633d; }
 .trip-other-none { color: #a35a12; }
+.trip-other-punch { min-width: 130px; }
+.trip-attendance td.trip-other-punch small { white-space: normal; max-width: 220px; }
+.trip-other-quiet { color: #8a7f96; }
