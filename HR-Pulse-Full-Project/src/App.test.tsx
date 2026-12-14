@@ -3,6 +3,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import App,{setStartupRetryPause,temporaryStartupError} from './App';
 import {setApiRetryPause} from './api';
 import appSource from './App.tsx?raw';
+import workspaceSource from './Workspace.tsx?raw';
 import * as joiningDrafts from './joiningDrafts';
 import {DOCS,type Trial} from './trial-workflow-preview/records';
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();setStartupRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));setApiRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));});
@@ -15,6 +16,10 @@ it('hides Administration even when assigned in the Pulse session',async()=>{
 describe('HR Pulse',()=>{it('shows login',()=>{render(<App/>);expect(screen.getByRole('heading',{name:'HR sign in'})).not.toBeNull()});it('toggles password visibility',()=>{render(<App/>);const password=screen.getByLabelText('Password');expect(password.getAttribute('type')).toBe('password');fireEvent.click(screen.getByRole('button',{name:'Toggle password'}));expect(password.getAttribute('type')).toBe('text')})});
 it('never renders the HR login form inside the Pulse leave workspace',()=>{
  expect(appSource).toMatch(/if\(!session\?\.grant\)return leaveOnly\?<div className="loading-screen" role="status">Opening your HR workspace…<\/div>:<HrLogin/);
+});
+
+it('does not render the shared page title on Dashboard',()=>{
+ expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&<div className=\"page-title\"");
 });
 
 it('opens the full trial workflow directly from the Trial Form menu',async()=>{
