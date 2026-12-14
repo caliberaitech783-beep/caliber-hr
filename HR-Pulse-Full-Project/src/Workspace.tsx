@@ -206,7 +206,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      </div>
      </div>
     </header>
-    <div ref={contentRef} className={`content${page==='Approval Master'?' approval-page':''}${page==='Payroll Management'&&isPulseIIPayrollPage(payrollMenu)&&(inPulseII||!HR_OWN_PAYROLL_PAGES.includes(payrollMenu))?' payroll-frame-page':''}`}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
+    <div ref={contentRef} className={`content${page==='Dashboard'?' dashboard-page':''}${page==='Approval Master'?' approval-page':''}${page==='Payroll Management'&&isPulseIIPayrollPage(payrollMenu)&&(inPulseII||!HR_OWN_PAYROLL_PAGES.includes(payrollMenu))?' payroll-frame-page':''}`}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
       <div className="module-tabs" aria-label="Master configuration menus">
         {['Shift Master','Working Hour Master','Holiday & Leave Master','Biometric Exception Master','Paid Training Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
       </div>

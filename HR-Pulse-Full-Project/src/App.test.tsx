@@ -20,6 +20,7 @@ it('never renders the HR login form inside the Pulse leave workspace',()=>{
 
 it('does not render the shared page title on Dashboard',()=>{
  expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&<div className=\"page-title\"");
+ expect(workspaceSource).toContain("page==='Dashboard'?' dashboard-page':''");
 });
 
 it('opens the full trial workflow directly from the Trial Form menu',async()=>{

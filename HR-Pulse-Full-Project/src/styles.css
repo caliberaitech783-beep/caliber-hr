@@ -260,3 +260,4 @@ nav button .chev{flex-shrink:0;transition:transform .2s}nav button .chev.expande
 .collapsed>aside .nav-section{height:1px;margin:8px 6px;padding:0;overflow:hidden;background:#ffffff33;font-size:0}
 .collapsed>aside nav button.nav-main{justify-content:center;padding:0}
 .collapsed>aside .side-sub{display:none}
+.content.dashboard-page>.page-title{display:none}
