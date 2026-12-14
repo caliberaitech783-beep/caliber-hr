@@ -20,6 +20,17 @@ Owner, 12 December 2026, with a picture of the Working Hour Master, Holiday & Le
 - **Holiday & Leave Master** (`src/LeaveMaster.tsx`, `src/LeaveMasterLists.tsx`, `src/leave-master.css`): first tab is **Overview** (request counts, one balance bar of saved allocations, next holidays, a flag for allocation drafts, also as a count on the Leave Allocation tab). Leave types are cards, holidays are listed by month, periods and blocked dates show what is current, allocations show a used / pending bar and "Needs review" for an import draft. Each tab is still the shared `Records` page (toolbar, filters, Excel import / export, form, delete, pages): `Records` took a `renderList` prop that draws the lines in place of the plain table. The record form opens as a side panel on this page.
 - `src/MasterTabsRebuild.test.tsx` and the four screens' own tests check it.
 
+# Trip cards at another site: the report (14 December 2026)
+
+Owner, 14 December 2026: "give me the details for trip card record for drivers and operator working for other site", then "Build the report".
+
+- Trip card and logbook has a fifth tile, **At another site**: every duty of the dates on a card of a site other than the person's own site on that date, with Own site, Worked at, vehicle, batch, duty, output, status and **Allowed by**. Smart Print and Excel are on it. The Site filter there is the site worked at or the person's own site.
+- Pulse-II's feed names only the card's site. The own site is the Employee Master's (`server/mis-other-site.mjs`, `GET attendance/mis/other-site`): the joined employee first, else the lines of the number. A number HR Pulse does not hold, or holds at two sites, is counted under the table and left out, never guessed.
+- An approved Employee Transfer dated after the duty (HR's own or a Pulse-II OTP move) is walked back, so a duty at the old site before a permanent move is not listed; a duty listed for another reason names the later move.
+- Allowed by: the Working at another site entry covering the date at that site, else "No HR Pulse entry". Pulse-II's one-date OTP is kept only in Pulse-II and is not read here (not built).
+- Read only: nothing changes attendance, the roster or pay. It is asked only while the tile is open, once for the dates and on Refresh; the feed is the page's own shared read.
+- `server/mis-other-site.test.mjs` (in the API deploy list) and `src/OtherSiteDuties.test.tsx` check it.
+
 # Trip card and logbook rebuilt, with each person's batch (12 December 2026)
 
 Owner: "rebuild this page also remove all the unwanted text", then "i want to see batch name also in which batch his attendence is there". `src/MisAttendance.tsx`: status tiles (Duties, Present, Pending, Absent) filter the list, one Print/Export over every chosen duty, and a **Batch** column.
