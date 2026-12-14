@@ -76,3 +76,10 @@
 .rect-conflicts-bar button{display:inline-flex;align-items:center;gap:6px}
 .rect-conflicts-bar svg{width:16px;height:16px}
 .rect-conflicts-table{max-height:420px;overflow:auto}
+/* The Working at another site form inside a side panel (Trip card › At another site › Count at own site). */
+.mp-drawer .rectification{padding:0;border:0;box-shadow:none;background:none}
+.mp-drawer .rect-otp .roster-filters{display:grid;grid-template-columns:1fr 1fr;align-items:end;gap:12px;margin:0 0 12px}
+.mp-drawer .rect-otp label{display:grid;gap:4px;min-width:0;font-size:13px;font-weight:600}
+.mp-drawer .rect-otp input,.mp-drawer .rect-otp select{width:100%;min-width:0;box-sizing:border-box}
+.mp-drawer .rect-otp .roster-filters .roster-saved{grid-column:1/-1}
+.mp-drawer .rect-otp .roster-hint,.mp-drawer .rect-otp .roster-warn{font-size:12px;margin:0 0 12px}

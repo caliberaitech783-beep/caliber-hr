@@ -58,7 +58,8 @@ test('the route reads the page\'s own feed, then HR Pulse\'s people, moves and e
   const pool = {async query(sql, args) {
     assert.equal(open++, 0, 'one statement at a time');
     try {
-      asked.push(sql.includes('FROM hr_dat_machines') ? 'machines' : sql.includes('AS own') ? 'a-forms' : sql.includes('hr_dat_punches') ? 'punches' : sql.includes('hr_employee_master_register r WHERE') ? 'people' : sql.includes("'employeeTransfers'") ? 'moves' : sql.includes('hr_dat_deputations') ? 'entries' : 'sites');
+      asked.push(sql.startsWith('SELECT code,name FROM hr_records') ? 'sites' : sql.includes('FROM hr_dat_machines') ? 'machines' : sql.includes('AS own') ? 'a-forms' : sql.includes('hr_dat_punches') ? 'punches' : sql.includes('hr_employee_master_register r WHERE') ? 'people' : sql.includes("'employeeTransfers'") ? 'moves' : sql.includes('hr_dat_deputations') ? 'entries' : 'sites');
+      if (sql.startsWith('SELECT code,name FROM hr_records')) return {rows: [{code: 'WCL-MAJRI', name: 'Majri OC'}, {code: 'WCL-SASTI', name: 'Sasti OC'}, {code: 'NCL-JAYANT', name: 'Jayant OB'}, {code: 'NCL-JAYANT', name: 'Jayant OB East'}]};
       if (sql.includes('FROM hr_dat_machines')) return {rows: [{machine_key: 'S-1', site_id: 's', code: 'WCL-SASTI', name: 'Sasti OC'}]};
       if (sql.includes('SELECT DISTINCT biometric_id')) return {rows: [{biometric_id: '00101', day: '2026-12-02'}, {biometric_id: '555', day: '2026-12-02'}]};
       if (sql.includes('hr_dat_punches')) { assert.deepEqual(args[3], ['00101']); return {rows: [{biometric_id: '00101', at: '2026-12-02 05:02:10'}, {biometric_id: '00101', at: '2026-12-02 13:04:00'}]}; }
@@ -71,6 +72,8 @@ test('the route reads the page\'s own feed, then HR Pulse\'s people, moves and e
   const api = createMisAttendance(pool, {fetchMis: async () => Response.json(report)});
   const result = await api({actor: 'meena'}, grant, 'mis/other-site', 'GET', null, new URLSearchParams({from: '2026-12-02', to: '2026-12-02'}));
   assert.deepEqual(asked.filter(name => name !== 'sites'), ['people', 'moves', 'entries', 'machines', 'punches', 'punches']);
+  // Site Master's names for the form; a code two sites share is left to HR.
+  assert.deepEqual(result.siteNames, {'WCL-MAJRI': 'Majri OC', 'WCL-SASTI': 'Sasti OC'});
   assert.deepEqual(result.siteCodes, {'Sasti OC': 'WCL-SASTI', 'Majri OC': 'WCL-MAJRI'});
   assert.equal(result.lines.length, 1);
   // The id is the Trip card page's own id of the duty (misAttendanceModel dutyKey).
