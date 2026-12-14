@@ -5,9 +5,10 @@
 .hfr-step{margin-top:20px}
 .hfr-step>header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:14px 18px;border-left:5px solid #5b258d;background:#fbf9fd;box-shadow:0 3px 10px #2b124014;margin-bottom:10px}
 .hfr-step>header>div:nth-child(2){flex:1;min-width:220px}
-.hfr-step h3{margin:0;font-size:19px;color:#141c33}
-.hfr-step header p{margin:3px 0 0;font-size:12px;color:#3f4358}
-.hfr-step-icon svg{width:22px;height:22px;color:#2b2f45}
+/* The step banner is on the brand gradient (public/caliber-theme.css paints every header inside .main), so its words are white. */
+.hfr-step>header h3{margin:0;font-size:19px;color:#fff}
+.hfr-step>header p{margin:3px 0 0;font-size:12px;color:#fff}
+.hfr-step-icon svg{width:22px;height:22px;color:#fff}
 .hfr-actions{display:flex;gap:10px}
 .hfr-menu{position:relative}
 .hfr button.hfr-pill{display:inline-flex;gap:8px;align-items:center;background:#fff;color:#1d2238;border:1px solid #d5d8e4;border-radius:999px;padding:9px 18px;font-weight:700;cursor:pointer}
@@ -47,6 +48,7 @@
 .hfr-a{background:#fde2e2;color:#991b1b}
 .hfr-mp{background:#ffe066;color:#5b4300;outline:1px solid #b88a00}
 .hfr-wait{background:#e5e7eb;color:#374151;outline:1px dashed #6b7280}
+.hfr-mark.is-provisional{background:#fff;outline:1.5px dashed currentColor;outline-offset:-1px;opacity:.8}
 .hfr-phday{display:inline-grid;place-items:center;min-width:24px;padding:1px 6px;border-radius:4px;background:#c2185b;color:#fff}
 .hfr-error{color:#9d1c1c}
 .hfr-warn{color:#8a5410}
