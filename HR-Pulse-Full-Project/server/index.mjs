@@ -6,6 +6,7 @@ import { DefaultAzureCredential } from '@azure/identity';
 import { createApi } from './app.mjs';
 import { readFile } from 'node:fs/promises';
 import { createService } from './service.mjs';
+import {createRosterCopy} from './roster-copy.mjs';
 import { authenticate } from './auth.mjs';
 import { verifyDatabase } from './verify-database.mjs';
 import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
@@ -89,12 +90,17 @@ const refreshAssetReminders=()=>assetReminders(pool).catch(()=>console.error('As
 await refreshAssetReminders();
 const assetReminderTimer=setInterval(refreshAssetReminders,60*60*1000);assetReminderTimer.unref();
 if(process.env.HR_VERIFY_DATABASE==='true')await verifyDatabase(pool);
+// HR's own copy of the roster, salary and other income records (roster-copy.mjs), refreshed every hour from Pulse-II.
+// On a connection of its own: the API's pool gives up after a few seconds.
+const recordCopy=createRosterCopy({connect:async()=>{const client=new pg.Client({...pool.options,password:pool.options.password,statement_timeout:undefined,query_timeout:undefined});client.on('error',()=>console.error('Record copy connection error'));await client.connect();return client;}});
+const refreshRecordCopy=()=>{void recordCopy.run();};
+setTimeout(refreshRecordCopy,2*60*1000).unref();setInterval(refreshRecordCopy,60*60*1000).unref();
 const releaseFile = await readFile(new URL('./release.json',import.meta.url),'utf8').catch(error=>{
   if(error.code!=='ENOENT')throw error;
   return '{}';
 });
 const server = createApi({ query: sql => pool.query(sql), service, authenticate,
-  startupChecks:{employeeMaster:employeeMasterCheck,requestSites:requestSitesCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
+  startupChecks:{recordCopy:recordCopy.status,employeeMaster:employeeMasterCheck,requestSites:requestSitesCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
 void applyMajriNonHpcSalaryMigration(pool).then(migration=>{
