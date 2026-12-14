@@ -22,7 +22,9 @@ const overview={tab:'overview',asOf:'14-12-2026 10:00',month:'2026-12',months,si
   {type:'list',title:'Today',items:[{label:'On leave today',value:4,list:{k:'leaveToday'}}]},
   {type:'missing',title:'Late coming',text:'Late coming is not kept in HR Pulse.',kept:false},
   {type:'missing',title:'Comp off',text:'This part could not be read just now. Press Refresh.'},
-  {type:'heat',title:'Attendance by day',columns:['1','2'],rows:[{label:'Majri OC',cells:[91,null]}]},
+  {type:'heat',title:'Attendance by day',columns:['1','2'],days:['2026-12-01','2026-12-02'],cell:{k:'dayMarks'},rows:[{label:'Majri OC',site:'s1',cells:[91,null]}]},
+  {type:'bars',title:'Who is away',items:[{label:'15 Dec',value:3,list:{k:'away',day:'2026-12-15'}},{label:'16 Dec',value:0,list:{k:'away',day:'2026-12-16'}}]},
+  {type:'table',title:'Site-wise',columns:[{key:'site',label:'Site'},{key:'drivers',label:'Driving staff',num:true}],rows:[{site:'Majri OC',drivers:40,lists:{drivers:{k:'people',f:'active',site:'s1',group:'Drivers'}}}],total:{site:'All sites',drivers:40},totalLists:{drivers:{k:'people',f:'active',group:'Drivers'}}},
   {type:'donut',title:'Who we have',center:'active',items:[{label:'Drivers',value:900,list:{k:'people',f:'active',group:'Drivers'}},{label:'Helpers',value:300}]},
   {type:'columns',title:'Joined and left',series:['Joined','Left'],rows:[{label:'Dec',values:[7,0],lists:[{k:'people',f:'joined',month:'2026-12'},{k:'people',f:'left',month:'2026-12'}]}]},
 ]};
@@ -55,7 +57,7 @@ it('a tab draws the parts the server sends, and says plainly what HR Pulse does 
   /* A figure HR Pulse does not have is a dash that cannot be clicked. */
   expect(screen.getByText('Present now').closest('button')).toBeNull();
   /* Attendance by day is one colour, darker for more, and each box says its site, day and figure. */
-  expect(within(screen.getByRole('table')).getByText('91')).toHaveClass('h4');
+  expect(screen.getByText('91')).toHaveClass('h4');
   expect(screen.getByTitle('Majri OC, day 1: 91% present')).toBeTruthy();
   /* The band on top: a headline figure opens its list, one that could not be read does not. The tab says how many wait. */
   expect(screen.getByText('61 older than 3 days').closest('button')).toHaveTextContent('108');
@@ -161,4 +163,26 @@ it('the panel goes deeper with each click: by site, one person, one request, and
   await screen.findByRole('dialog',{name:'Active employees · Majri OC'});
   fireEvent.click(within(panel().getByRole('navigation')).getByRole('button',{name:'Overview'}));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('bars, the boxes of a day and the total line of a table open their lists too',async()=>{
+  answers();show();
+  await screen.findByText('1,234');
+  const last=()=>decodeURIComponent(calls().at(-1)!);
+  const shut=async()=>{fireEvent.click(await screen.findByRole('button',{name:'Close'}));};
+  /* A bar of a day: the people away on that day. A day with nobody is not a click. */
+  fireEvent.click(screen.getByRole('button',{name:'15 Dec: 3'}));
+  await waitFor(()=>expect(last()).toContain('{"k":"away","day":"2026-12-15"}'));
+  expect(screen.queryByRole('button',{name:'16 Dec: 0'})).toBeNull();
+  await shut();
+  /* A box of the attendance grid: the marks of that site on that day. */
+  fireEvent.click(screen.getByRole('button',{name:'91'}));
+  await waitFor(()=>expect(last()).toContain('{"k":"dayMarks","site":"s1","day":"2026-12-01"}'));
+  await shut();
+  /* The total line: the same figure for every site together. */
+  const table=within(screen.getByText('Site-wise').closest('section')!);
+  const forty=table.getAllByRole('button',{name:'40'});
+  expect(forty).toHaveLength(2);
+  fireEvent.click(forty[1]);
+  await waitFor(()=>expect(last()).toContain('{"k":"people","f":"active","group":"Drivers"}'));
 });

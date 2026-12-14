@@ -162,7 +162,7 @@ export async function loadRequests(pool,from,log){
     read('approvals waiting',`SELECT a.id::text AS id,r.id::text AS record_id,r.kind,r.code,r.name,r.data->>'employeeId' AS employee_id,r.data->>'siteId' AS site_id,
        r.data->>'employeeName' AS employee_name,a.stage,a.approval_steps->a.stage->>'label' AS step,a.approval_steps->a.stage->'approvers' AS approvers,
        a.requested_by,a.created_at FROM hr_approvals a JOIN hr_records r ON r.id=a.record_id WHERE a.state='PENDING'`),
-    read('approvals decided',`SELECT r.kind,a.state,r.data->>'employeeId' AS employee_id,r.data->>'siteId' AS site_id,a.created_at,a.updated_at
+    read('approvals decided',`SELECT r.id::text AS record_id,r.code,r.name,r.data->>'employeeName' AS employee_name,r.kind,a.state,r.data->>'employeeId' AS employee_id,r.data->>'siteId' AS site_id,a.created_at,a.updated_at
        FROM hr_approvals a JOIN hr_records r ON r.id=a.record_id WHERE a.state IN ('APPROVED','REJECTED') AND a.updated_at>=$1::date`,[from]),
     read('comp off',`SELECT id::text AS id,site_id::text AS site_id,site,employee_code,name,status,to_char(worked_day,'YYYY-MM-DD') AS worked,
        to_char(off_day,'YYYY-MM-DD') AS off,part::float AS part,requested_at FROM hr_comp_offs WHERE status='PENDING' OR requested_at>=$1::date OR off_day>=$1::date`,[from]),

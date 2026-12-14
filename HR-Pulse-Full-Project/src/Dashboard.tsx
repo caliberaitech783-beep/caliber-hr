@@ -30,9 +30,9 @@ type Cell=string|number|null|undefined;
 type ListSpec=Record<string,string>;
 type Item={label:string;value?:Cell;note?:string;tone?:string;list?:ListSpec;text?:string;sub?:string;n?:number;unit?:string;ring?:number;spark?:number[]};
 type Column={key:string;label:string;num?:boolean};
-type Row={[key:string]:unknown;list?:ListSpec;lists?:Record<string,ListSpec>;open?:ListSpec;tone?:string;label?:string;cells?:(number|null)[];values?:number[]};
+type Row={[key:string]:unknown;list?:ListSpec;lists?:Record<string,ListSpec>;open?:ListSpec;tone?:string;label?:string;site?:string;cells?:(number|null)[];values?:number[]};
 type Section={type:string;title?:string;note?:string;width?:string;empty?:string;items?:Item[];columns?:(Column|string)[];rows?:Row[];series?:string[];center?:string;bar?:string;
-  total?:Record<string,Cell>|null;toneKey?:string;text?:string;kept?:boolean;drill?:[string,string][]};
+  total?:Record<string,Cell>|null;totalLists?:Record<string,ListSpec>;days?:string[];cell?:ListSpec;toneKey?:string;text?:string;kept?:boolean;drill?:[string,string][]};
 type Badge={n:number;tone?:string};
 type Board={tab?:string;asOf?:string;month?:string;months?:{key:string;label:string}[];sites?:{id:string;name:string}[];site?:string;hero?:Item[];badges?:Record<string,Badge>;sections?:Section[]};
 type DetailSection={title:string;note?:string;empty?:string;toneKey?:string;items?:Item[];columns?:Column[];rows?:Row[]};
@@ -77,7 +77,7 @@ function Tap({list,open,className,title,children}:{list?:ListSpec;open:Open;clas
 }
 
 function BoardTable({section,open}:{section:Section|DetailSection;open:Open}){
-  const columns=(section.columns||[]) as Column[],rows=section.rows||[],bar='bar' in section?section.bar:undefined,total='total' in section?section.total:null;
+  const columns=(section.columns||[]) as Column[],rows=section.rows||[],bar='bar' in section?section.bar:undefined,total='total' in section?section.total:null,totalLists='totalLists' in section?section.totalLists:undefined;
   const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>sortValue(row[key]));
   const longest=bar?Math.max(1,...rows.map(row=>Number(row[bar])||0)):1;
   if(!rows.length)return <p className="dash-empty">{section.empty||'Nothing to show.'}</p>;
@@ -89,7 +89,8 @@ function BoardTable({section,open}:{section:Section|DetailSection;open:Open}){
   };
   return <div className="dash-scroll"><table className="dash-table"><thead><tr>{columns.map(column=><SortableHeader key={column.key} className={column.num&&column.key!==bar?'num':''} label={column.label} sortKey={column.key} sort={sort} onSort={onSort}/>)}</tr></thead>
     <tbody>{sorted.map((row,index)=><tr key={index}>{columns.map((column,place)=><td key={column.key} className={column.num&&column.key!==bar?'num':''}>{cell(row,column,place)}</td>)}</tr>)}</tbody>
-    {total&&<tfoot><tr>{columns.map(column=><td key={column.key} className={column.num&&column.key!==bar?'num':''}>{show(total[column.key])}</td>)}</tr></tfoot>}
+    {total&&<tfoot><tr>{columns.map(column=>{const value=show(total[column.key]),spec=totalLists?.[column.key];
+      return <td key={column.key} className={column.num&&column.key!==bar?'num':''}>{spec&&value!==''&&value!=='0'?<button type="button" className="dash-num" title="Click for the detail" onClick={()=>open(spec)}>{value}</button>:value}</td>;})}</tr></tfoot>}
   </table></div>;
 }
 
@@ -127,7 +128,8 @@ function Part({section,open}:{section:Section;open:Open}){
       const shade=(value:number)=>value>=90?'h4':value>=80?'h3':value>=70?'h2':'h1';
       return <><div className="dash-key"><span><i className="h1"/>under 70%</span><span><i className="h2"/>70 to 79</span><span><i className="h3"/>80 to 89</span><span><i className="h4"/>90 and above</span></div>
         <div className="dash-scroll"><table className="dash-heat" data-smart-print="off"><thead><tr><th>Site</th>{((section.columns||[]) as string[]).map(day=><th key={day}>{day}</th>)}</tr></thead>
-        <tbody>{rows.map(row=><tr key={row.label}><th>{row.label}</th>{(row.cells||[]).map((cell,index)=><td key={index}>{cell===null?null:<span className={shade(cell)} title={`${row.label}, day ${(section.columns as string[])[index]}: ${cell}% present`}>{cell}</span>}</td>)}</tr>)}</tbody></table></div></>;
+        <tbody>{rows.map(row=><tr key={row.label}><th>{row.label}</th>{(row.cells||[]).map((cell,index)=><td key={index}>{cell===null?null:section.cell&&row.site&&section.days?.[index]?<button type="button" className={shade(cell)} title={`${row.label}, day ${(section.columns as string[])[index]}: ${cell}% present`} onClick={()=>open({...section.cell!,site:row.site!,day:section.days![index]})}>{cell}</button>
+          :<span className={shade(cell)} title={`${row.label}, day ${(section.columns as string[])[index]}: ${cell}% present`}>{cell}</span>}</td>)}</tr>)}</tbody></table></div></>;
     }
     if(section.type==='columns'){
       const rows=section.rows||[],series=section.series||[],largest=Math.max(1,...rows.flatMap(row=>row.values||[]));
@@ -151,7 +153,8 @@ function Part({section,open}:{section:Section;open:Open}){
       {item.list&&item.value!=='—'&&item.value!==0?<button type="button" className={'dash-num '+(item.tone||'')} title="Click for the detail" onClick={()=>open(item.list!)}>{show(item.value)}</button>:<b className={item.tone||''}>{show(item.value)}</b>}</li>)}</ul>;
     if(section.type==='bars'){
       const largest=Math.max(1,...items.map(item=>Number(item.value)||0));
-      return <><div className="dash-cols" role="img" aria-label={section.title}>{items.map((item,index)=><div className="col" key={index}><div className="pair"><span className="bar" style={{height:Math.max((Number(item.value)||0)/largest*100,1)+'%',background:'var(--dash-brand2)'}} title={`${item.label}: ${show(item.value)}`}/></div></div>)}</div>
+      return <><div className="dash-cols">{items.map((item,index)=>{const style={height:Math.max((Number(item.value)||0)/largest*100,1)+'%',background:'var(--dash-brand2)'},tip=`${item.label}: ${show(item.value)}`,spec=behind(item);
+        return <div className="col" key={index}><div className="pair">{spec?<button type="button" className="bar" style={style} title={tip} aria-label={tip} onClick={()=>open(spec)}/>:<span className="bar" style={style} title={tip}/>}</div></div>;})}</div>
         <div className="dash-collabels">{items.map((item,index)=><span key={index}>{item.label}</span>)}</div></>;
     }
     if(section.type==='steps'){
@@ -251,7 +254,7 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
   useEffect(()=>{if(board?.hero)setLast({hero:board.hero,badges:board.badges||{}});},[board]);
   const kept=shown?.hero?{hero:shown.hero,badges:shown.badges||{}}:last;
   const drill=sections.find(section=>section.drill)?.drill;
-  const openList:Open=spec=>setOpen({spec,drill:spec.k==='pay'?drill:undefined});
+  const openList:Open=spec=>setOpen({spec,drill});
   return <div className="dash">
     <div className="dash-hero">
       <div className="dash-herotop">

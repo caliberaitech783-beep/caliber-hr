@@ -106,7 +106,8 @@
 /* attendance by day: one colour, darker is more */
 .dash-heat{border-collapse:separate;border-spacing:2px;width:auto}.dash-heat th{border:0;padding:2px 4px;font-size:11px;text-align:center;color:var(--dash-ink2);background:none;font-weight:600}
 .dash-heat tbody th{text-align:left;color:var(--dash-ink);font-weight:700;font-size:12.5px;white-space:nowrap;padding-right:10px}.dash-heat td{border:0;padding:0}
-.dash-heat td span{display:grid;place-items:center;width:30px;height:24px;border-radius:5px;font-size:11px;font-weight:600}
+.dash .dash-heat td button{border:0;padding:0;cursor:pointer;min-height:0}.dash .dash-heat td button:hover,.dash .dash-heat td button:focus-visible{outline:2px solid #1f1830;outline-offset:1px}
+.dash-heat td span,.dash .dash-heat td button{display:grid;place-items:center;width:30px;height:24px;border-radius:5px;font-size:11px;font-weight:600}
 .dash .h1{background:#e2d9fa;color:#1f1830}.dash .h2{background:#a892ee;color:#1f1830}.dash .h3{background:#6a4ce2;color:#fff}.dash .h4{background:#3d2496;color:#fff}
 /* the panel that slides in */
 .dash-shade{position:fixed;inset:0;background:rgba(25,14,55,.42);z-index:60;animation:dash-fade .2s}

@@ -217,6 +217,66 @@ export async function dashboardScenario(pool){
   await assert.rejects(board.dashboardList(majriHr,new URLSearchParams({list:JSON.stringify({k:'people',f:'active',site:sasti.id})})),{status:403});
   await assert.rejects(board.dashboardList(majriHr,new URLSearchParams({list:JSON.stringify({k:'pay',list:'days',site:'Majri OC'})})),{status:403});
   await assert.rejects(board.dashboardList(admin,new URLSearchParams({list:'{"k":["x"]}'})),{status:400});
+  // Drill-down end to end (owner, 14 Dec 2026: "give end to end drill down for all the tabs"): every figure of every
+  // tab names a list, every list reads, and a line of a list opens the next level, three levels down.
+  const specsOf=section=>[...(section.items||[]).map(item=>item.list),...Object.values(section.totalLists||{}),...(section.rows||[]).flatMap(row=>[row.list,row.open,...Object.values(row.lists||{}),
+    ...(section.cell?(section.days||[]).filter((_,index)=>row.cells?.[index]!=null).map(day=>({...section.cell,site:row.site,day})):[])])].filter(Boolean);
+  const seen=new Set();
+  const follow=async(spec,more,depth,where)=>{
+    const key=JSON.stringify(spec)+(more.month||'');
+    if(seen.has(key))return;seen.add(key);
+    let answer;
+    try{answer=await list(admin,spec,more);}catch(error){assert.fail(`${where}: ${key}: ${error.message}`);}
+    assert.ok(answer.detail||Array.isArray(answer.rows),where);
+    if(depth>=3)return;
+    const next=[...(answer.breakups||[]).flatMap(group=>group.items.map(item=>item.list)),...(answer.rows||[]).slice(0,3).map(row=>row.open),...(answer.detail?.links||[]).map(link=>link.open),
+      ...(answer.detail?.sections||[]).flatMap(section=>(section.rows||[]).map(row=>row.open))].filter(Boolean);
+    for(const one of next)await follow(one,more,depth+1,`${where} › ${answer.title}`);
+  };
+  const LEAF_TABLES=/^(Holidays coming|Working at another site now)/;
+  for(const [key,answer] of Object.entries(every)){
+    const more=key==='payroll'?{month:answer.month}:{};
+    for(const section of answer.sections){
+      const where=`${key} · ${section.title||'cards'}`;
+      for(const spec of specsOf(section))await follow(spec,more,0,where);
+      if(['tiles','list','meter','steps','bars','donut','alerts'].includes(section.type))for(const item of section.items||[])assert.ok(item.list||/^(0|—|₹ 0$)/.test(String(item.value??'0')),`${where} · ${item.label||item.text}: no list behind ${item.value}`);
+      if(section.type==='table'&&!LEAF_TABLES.test(section.title))for(const row of section.rows)assert.ok(row.list||row.open||row.lists,`${where}: a line opens nothing`);
+    }
+  }
+  assert.ok(seen.size>120,`only ${seen.size} lists were opened`);
+  // Lists a nought on the sample data would otherwise leave unread.
+  const awayDay=part(every.leave,'Who is away').items[0].list.day;
+  for(const spec of [{k:'marks',mark:'absent'},{k:'marks',mark:'present',site:majri.id},{k:'markDays',site:majri.id,key:'nobody'},{k:'dayMarks',site:majri.id,day:awayDay},{k:'punched',day:awayDay},{k:'punched',day:awayDay,site:majri.id},{k:'locks'},{k:'locks',site:majri.id},
+    {k:'rectification',f:'month'},{k:'rectification',status:'CLOSED'},{k:'rectification',action:'UNLOCK'},{k:'corrections'},{k:'exceptions'},{k:'deputations'},{k:'tripDays'},{k:'tripDays',name:majri.name},
+    {k:'requests',kind:'leave',in:'month',status:'APPROVED'},{k:'requests',kind:'od',in:'month',duty:'vtc'},{k:'requests',kind:'gate',in:'today'},{k:'awayNext'},{k:'away',day:awayDay},{k:'compOff'},{k:'compOff',status:'APPROVED',in:'month'},
+    {k:'allocations',f:'active'},{k:'allocations',f:'imported'},{k:'allocations',f:'draft'},{k:'paySites'},{k:'paySites',f:'noBank'},{k:'paySheets'},{k:'paySheets',head:'epf'},{k:'paySheets',name:'Majri OC'},{k:'loans'},{k:'training'},{k:'training',type:'x'},{k:'increments'},
+    {k:'decided'},{k:'decided',state:'APPROVED',kind:'Leave'},{k:'decided',day:awayDay},{k:'approvers'},{k:'approvers',f:'noTelegram'},{k:'sites'},{k:'sites',f:'noFlow'},{k:'trials'},{k:'trials',f:'open',role:'Regional HR'},{k:'trials',f:'month',result:'none'},
+    {k:'entries',kind:'applicants'},{k:'mess'},{k:'mess',f:'noRate'},{k:'assets'},{k:'assets',f:'left'},{k:'assets',status:'repairLost'},{k:'logins'},{k:'logins',f:'live'},{k:'logins',f:'old'},{k:'audit'},{k:'audit',f:'month',action:'BANK_IMPORT'},{k:'audit',actor:'majri.hr'},
+    {k:'outbox'},{k:'outbox',state:'failed'},{k:'telegramAccounts'},{k:'people',f:'all'},{k:'people',f:'service'},{k:'people',f:'active',group:'others'},{k:'waiting',kind:'other'},{k:'waiting',approver:'(none)'}])
+    await follow(spec,{},2,'named');
+  assert.deepEqual(failures,[]);
+  // What a few of them hold.
+  assert.equal((await list(admin,{k:'people',f:'all'})).total,every.people.sections[0].items[0].value);
+  assert.deepEqual((await list(admin,{k:'paySites'},{month:every.payroll.month})).rows.map(row=>[row.site,row.open]),[['Majri OC',{k:'pay',list:'days',site:'Majri OC'}]]);
+  assert.deepEqual((await list(admin,{k:'paySheets',head:'epf'},{month:every.payroll.month})).rows.map(row=>[row.sheet,row.amount]),[['SC-1','₹ 6,000']]);
+  assert.equal((await list(admin,{k:'audit'})).total,2);
+  assert.deepEqual((await list(admin,{k:'audit',actor:'majri.hr'})).rows.map(row=>row.what),['import dat file']);
+  const trialList=await list(admin,{k:'trials',f:'open'});
+  assert.deepEqual(trialList.rows.map(row=>[row.code,row.stage,row.with,row.result]),[['TF/2026-27/001','Under approval','Regional HR','PASS']]);
+  const trialForm=await list(admin,trialList.rows[0].open);
+  assert.equal(trialForm.detail.name,'Trial Person');
+  assert.deepEqual(trialForm.detail.timeline.map(step=>step.state),['done','done','wait','todo']);
+  assert.deepEqual(trialForm.detail.sections[1].items,[{label:'Post applied for',value:'Dumper Driver'}]);
+  assert.deepEqual(part(every.payroll,'Sr 1').rows[0].lists.noBank,{k:'pay',list:'no-bank',site:'Majri OC'});
+  assert.deepEqual(tile(every.payroll,'No bank account').list,{k:'paySites',f:'noBank'});
+  // The lists keep to the login: a site login gets no salary list, no System list, no other site's attendance.
+  await assert.rejects(list(majriHr,{k:'paySites'}),{status:403});
+  await assert.rejects(list(majriHr,{k:'loans'}),{status:403});
+  await assert.rejects(list(majriHr,{k:'logins'}),{status:403});
+  await assert.rejects(list(majriHr,{k:'audit'}),{status:403});
+  await assert.rejects(list(majriHr,{k:'marks',mark:'present',site:sasti.id}),{status:403});
+  await assert.rejects(list(majriHr,{k:'allocations',f:'active'}),{status:403});
+  assert.deepEqual((await list(majriHr,{k:'sites'})).rows.map(row=>row.site),[majri.name]);
   assert.deepEqual(failures,[]);
 }
 

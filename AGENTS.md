@@ -1283,3 +1283,23 @@ drill down everywhere so taht i can see the detail view first give me the previe
   readers and are always shown with their names; red, orange and green always carry a word as well. Attendance by day
   is one colour, darker for more.
 - The panel is a plain `div`, on purpose: the app styles every `aside` and `nav` as its side menu.
+
+## A list behind every figure of every tab (14 December 2026)
+
+Seeing the second look live, on the Payroll tab, the owner wrote: "still you have not given drill down for
+everybuttons or tabs or any no given give end to end drill down for all the tabs". The cards of Payroll, and most
+figures of Attendance, Leave & Requests, Hiring & Training, Mess & Assets and System, opened nothing. What that decided:
+
+- **Every card, line, bar, day box and table figure names a list**, and so does the total line of a table
+  (`totalLists`). Only a nought, or a figure that could not be read, is not a click. The lists that were missing are in
+  `server/dashboard-lists.mjs`; `dashboard.mjs` asks it first for every list.
+- **A line of a list opens the next level where HR Pulse holds one**: a site's people, a person's locked days, the
+  marks of one day, a request, a trial form (`{k:'trial',id}`), a site's salary lists in Pulse-II.
+- A figure known only as a count for each site (marks of locked days, people who punched) opens the sites first, and a
+  site then opens its people: the people of every site at once would be too many lines for one read.
+- Salary lists (sites, sheets, heads, loans, increments) need Payroll Management; the System lists need every site at
+  Admin level; every other list holds the login's own sites only.
+- The trial form card leaves out identity, licence and bank numbers typed on the form, as the person card does. The
+  Telegram list does not show the words of a message.
+- `dashboard-postgres.test.mjs` follows every figure of every tab three levels down and fails if one opens nothing
+  or cannot be read. A new figure on a tab must name its list, or that test fails.
