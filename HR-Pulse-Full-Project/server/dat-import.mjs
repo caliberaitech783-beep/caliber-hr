@@ -27,8 +27,9 @@ import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {createDeputation,readDeputations,deputationOn} from './dat-deputation.mjs';
 import {createMachineMaster} from './dat-machine-master.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
-import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
+import {hierarchyRecipients, queueTelegram, mainBotConnected} from './telegram.mjs';
 import {trialSite} from './trial-access.mjs';
+import {hrSiteCode} from './mis-site-move.mjs';
 import {RECTIFICATION_OTP_DIRECTORS} from './site-staff-routing.mjs';
 import {DUTIES_A_MONTH, MARKS, PUNCH_MARKS_OFF, RATING_START, overallScore, rateMonth, ratingMonths} from './attendance-rating.mjs';
 
@@ -238,8 +239,14 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: RECTIFICATION_OTP_DIRECTORS, canManage});
   const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, idCandidates, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
     otpRoute: otpRoutes.routeFor, notify, canManage});
-  // Working at another site (owner, 8 Dec 2026): dat-deputation.mjs.
-  const deputation = createDeputation(pool, {findSite, tx, audit, notify, routeOf: otpRoutes.routeFor, idCandidates, usesAForm, canonical: canonicalDatBiometricId, canManage, today});
+  // Working at another site (owner, 8 Dec 2026): dat-deputation.mjs. Its OTP goes to the PM of the home site (14 Dec 2026).
+  // By the site's code: "Jayant OB", "Dhoptala OC" and "Gauri Pauni OC" are not names the Hierarchy knows.
+  const pmsOf = async (db, site) => {
+    const pms = (await hierarchyRecipients(db, 'result', {site: trialSite(site.name)?.code || hrSiteCode(site.name) || site.name})).map(r => r.actor);
+    const linked = pms.length ? await mainBotConnected(db, pms) : new Set();
+    return pms.map(username => ({username, connected: linked.has(username)}));
+  };
+  const deputation = createDeputation(pool, {findSite, tx, audit, notify, routeOf: otpRoutes.routeFor, pmsOf, idCandidates, usesAForm, canonical: canonicalDatBiometricId, canManage, today});
 
   // Machine Master (owner, 12 Dec 2026): dat-machine-master.mjs.
   const machineMaster = createMachineMaster(pool, {findSite, machineNumber, machineKey, tx, audit});

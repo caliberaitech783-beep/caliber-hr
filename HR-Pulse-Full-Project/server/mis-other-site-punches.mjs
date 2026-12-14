@@ -2,7 +2,7 @@
    na chhiye", then "3, pehle dikhao": first only shown, to be compared; counting it in attendance waits for his word).
 
    SHOWN ONLY. No punch is moved, no attendance, roster, lock or pay changes, and "Working at another site" with its
-   Director's OTP stays the only way a punch is counted at the own site.
+   OTP stays the only way a punch is counted at the own site.
 
    A punch is the person's when it is from 3 hours before the duty to 3 hours after it, on a machine of the site worked
    at (else of the own site), under a number that can only be the person's:
@@ -10,7 +10,7 @@
    - NCL machines (Jayant, Dudhichua) hold the A-Form No., which is unique inside one site only. The person's A-Form No.
      of an NCL line is looked for; when that number belongs to somebody else at the site it is never called the person's:
      the line says HR to check.
-   - The machine ID of a Working at another site entry covering the date is taken as it is (a Director approved it). */
+   - The machine ID of a Working at another site entry covering the date is taken as it is (approved by OTP). */
 import {matchIds, usesAForm, canonicalDatBiometricId, datReadWindows, DAT_PUNCHES} from './dat-import.mjs';
 import {employeeNumber} from './employee-number.mjs';
 
