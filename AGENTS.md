@@ -1244,6 +1244,10 @@ Owner, 7 December 2026, after the same was done in Pulse-II: "Now do the same fo
 
 # Dashboard: ten tabs of HR Pulse's own (14 December 2026)
 
+## Workforce donut cards use their spare height (14 December 2026)
+
+Owner, on the tall empty space below **Who we have**: "utilize it by your knowledge". The donut cards now use that stretched space for a **Workforce insight** panel calculated only from the same chart values: the share and count in operational roles (Drivers, Operators and Helpers), plus the largest group. No new source, estimate or saved field is involved; it changes automatically with the selected site and current Employee Master data.
+
 Owner, 14 Dec 2026, on the Dashboard showing Pulse-II's Payroll Dashboard in a frame: "first make it in HR pulse and after that i want to devlope where i can bee able to see very much detailed information". Shown a ten-tab preview (`D:\HR-Pulse-Full-Project\docs\HR-Dashboard-Preview.html`): "Build as shown". Then: "i want in HR not in pulse II", and of three ways to get the salary figures he chose a read-only connection on Pulse-II's server with no change to Pulse-II's screens.
 
 - **This replaces** the seven old views and the big framed "Payroll Dashboard" view of 3 Dec 2026 on the Dashboard page. The Dashboard opens on **Overview** for everybody. The framed page stays under **Payroll Management › Payroll Dashboard**, unchanged.

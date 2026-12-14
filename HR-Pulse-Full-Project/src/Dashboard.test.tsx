@@ -65,6 +65,9 @@ it('a tab draws the parts the server sends, and says plainly what HR Pulse does 
   expect(screen.getByRole('button',{name:'Documents'})).toBeTruthy();
   /* The ring chart names every slice with its figure and share; the columns say theirs to a pointer and to a reader. */
   expect(screen.getByText('Drivers').closest('button')).toHaveTextContent('Drivers90075%');
+  expect(screen.getByLabelText('Workforce insight')).toHaveTextContent('100%in operational roles');
+  expect(screen.getByLabelText('1,200 of 1,200 active employees are in operational roles')).toBeTruthy();
+  expect(screen.getByLabelText('Workforce insight')).toHaveTextContent('Largest groupDrivers · 75%');
   expect(screen.getByRole('button',{name:'Dec · Joined: 7'})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Dec · Left: 0'})).toBeNull();
   expect(within(screen.getByRole('group',{name:'Dashboard views'})).getAllByRole('button')).toHaveLength(10);

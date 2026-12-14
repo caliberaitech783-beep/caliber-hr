@@ -98,6 +98,20 @@ function Bars({items,open}:{items:Item[];open:Open}){
   return <div className="dash-hbar">{items.map(item=><Tap key={item.label} list={behind(item)} open={open} className="dash-hrow"><span className="t" title={item.label}>{item.label}</span><span className="b"><i style={{width:Math.max((Number(item.value)||0)/largest*100,1.5)+'%'}}/></span><b className={item.tone||''}>{show(item.value)}</b></Tap>)}</div>;
 }
 
+function DonutInsight({items}:{items:Item[]}){
+  const total=items.reduce((sum,item)=>sum+(Number(item.value)||0),0);
+  if(!total)return null;
+  const operational=items.filter(item=>['Drivers','Operators','Helpers'].includes(item.label)).reduce((sum,item)=>sum+(Number(item.value)||0),0);
+  const largest=items.reduce((best,item)=>(Number(item.value)||0)>(Number(best.value)||0)?item:best,items[0]);
+  const operationalShare=Math.round(operational/total*100),largestShare=Math.round((Number(largest.value)||0)/total*100);
+  return <div className="dash-donut-insight" aria-label="Workforce insight">
+    <span className="eyebrow">Workforce insight</span>
+    <div className="dash-mixlead"><strong>{operationalShare}%</strong><span>in operational roles<small>Drivers, operators and helpers</small></span></div>
+    <div className="dash-mixbar" aria-label={`${show(operational)} of ${show(total)} active employees are in operational roles`}><i style={{width:operationalShare+'%'}}/></div>
+    <div className="dash-mixfacts"><span><small>Operational roles</small><b>{show(operational)}</b></span><span><small>Largest group</small><b>{largest.label} · {largestShare}%</b></span></div>
+  </div>;
+}
+
 function Part({section,open}:{section:Section;open:Open}){
   const items=section.items||[];
   if(section.type==='tiles')return <div className="dash-kpis">{items.map(item=><Tap key={item.label} list={behind(item)} open={open} className={'dash-kpi '+(item.tone||'')}>
@@ -148,7 +162,7 @@ function Part({section,open}:{section:Section;open:Open}){
       <span className="n">{typeof item.n==='number'?show(item.n):<AlertTriangle aria-hidden="true"/>}{item.unit&&<small>{item.unit}</small>}</span><span><b>{item.text}</b>{item.sub&&<small>{item.sub}</small>}</span>{item.list&&<ChevronRight className="go" aria-hidden="true"/>}</Tap>)}</div>;
     return null;
   };
-  return <section className={'dash-card '+widthOf(section)}>{section.title&&<h2>{section.title}</h2>}{inside()}{section.note&&<p className="dash-note">{section.note}</p>}</section>;
+  return <section className={'dash-card '+widthOf(section)+(section.type==='donut'?' dash-donut-card':'')}>{section.title&&<h2>{section.title}</h2>}{inside()}{section.note&&<p className="dash-note">{section.note}</p>}{section.type==='donut'&&<DonutInsight items={items}/>}</section>;
 }
 
 /* One employee or one request, as the server describes it. */
