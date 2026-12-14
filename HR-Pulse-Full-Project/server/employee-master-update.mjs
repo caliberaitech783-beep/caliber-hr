@@ -1,8 +1,10 @@
 // Update Employee Master from Excel (owner, 1 Dec 2026: "I need to update the employee master according to this
 // sheet", Majri OB's 336 contract employees; "Yes, build option 1"). Rows are matched by Employee ID
 // (CMPL123 = CMLL123 = 123). An existing line takes the file's work details; a blank or unreadable cell never
-// overwrites what is there ("24" in an email column is not an email). Status, skill, salary, site and every other
-// column are never changed here: a site move is an Employee Transfer, a person who left is set LEFT on Edit.
+// overwrites what is there ("24" in an email column is not an email). Status and site are never changed here: a site
+// move is an Employee Transfer, a person who left is set LEFT on Edit.
+// One file for all tabs (owner, 12 Dec 2026): Joining & Personal, Job & Posting, Salary and Bank Details. A column kept
+// as the workbook wrote it is corrected in data.sourceOverrides, as Edit does; the imported value is not rewritten.
 // Joining Date (owner, 4 Dec 2026: "since the employee master is in HR, we will upload there and then MIS will autofetch
 // it from HR"): a date read without guessing, not after today, saved as DD-MM-YYYY in data.joiningDate. It replaces an
 // earlier Edit of the joining date, and Pulse-II's leave-od feed sends it (mis-leave-od.mjs).
@@ -12,7 +14,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {employeeNumber,samePerson,heldNumbers,typedIdProblem} from './employee-number.mjs';
 import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} from './working-hours.mjs';
 import {isEmployeeEntry,reportBankDetails,employeeSourceFields,joiningDateText,joiningDateIso,JOINING_DATE_KEY,JOINING_DATE_KEYS} from './employee-master-register.mjs';
-import {UPDATE_FIELDS,SALARY_UPDATE_FIELDS,sectionFields} from './employee-master-update-sheet.mjs';
+import {UPDATE_FIELDS,sectionFields} from './employee-master-update-sheet.mjs';
 import {salaryAmount,salarySchemeCode,skillCode,isSiteStaffScheme,SITE_STAFF} from './salary-classification.mjs';
 import {hrSiteCode,SITE_NAMES} from './mis-site-move.mjs';
 import {accommodationValue,messPlanValue} from './mess-rule.mjs';
@@ -23,8 +25,10 @@ import {siteIds} from './scope.mjs';
 
 export const EMPLOYEE_MASTER_UPDATE_LIMIT = 15000;
 const LIST_LIMIT = 2000;
-const labels = Object.fromEntries([...UPDATE_FIELDS,...SALARY_UPDATE_FIELDS]);
-const SECTIONS = new Set(['','salary']);
+const labels = Object.fromEntries(UPDATE_FIELDS);
+const SECTIONS = new Set(['','salary','bank']);
+const SOURCES = {'':'Update Employee Master from Excel',salary:'Import Salary Details from Excel',bank:'Import Bank Details from Excel'};
+const digits = value => value.replace(/[\s-]/g,'');
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
 const text = value => value === null || value === undefined ? '' : String(value).trim();
 const squash = value => text(value).replace(/\s+/g,' ');
@@ -55,7 +59,14 @@ export function lineChanges(current, values, allowed, messMaster = null) {
     const value = squash(raw);
     if (!value) continue;
     let next = value;
-    if (field==='email') { if (!isEmail(value)) { ignored.push(`${labels[field]} "${value}" is not an email address`); continue; } }
+    // What the file repeats as saved is no change, however it is written (a downloaded file sent back unchanged).
+    if (same(current[field],value)) continue;
+    if (field==='accountNo'||field==='source:NEWACCOUNTNO') { next = digits(value); if (!/^\d{1,30}$/.test(next)) { ignored.push(`${labels[field]} "${value}" is not an account number (digits only)`); continue; } }
+    else if (field==='ifscCode') { next = value.toUpperCase().replace(/\s/g,''); if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(next)) { ignored.push(`${labels[field]} "${value}" is not an 11-character IFSC code`); continue; } }
+    else if (field==='source:AADHAARNO') { next = digits(value); if (!/^\d{12}$/.test(next)) { ignored.push(`${labels[field]} "${value}" is not a 12-digit Aadhaar number`); continue; } }
+    else if (field==='source:PANNO') { next = value.toUpperCase().replace(/\s/g,''); if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(next)) { ignored.push(`${labels[field]} "${value}" is not a PAN`); continue; } }
+    else if (field==='source:DATEOFBIRTH') { const iso = joiningDateIso(value); if (!iso||iso>todayIst()) { ignored.push(`${labels[field]} "${value}" is not a past date (write it DD-MM-YYYY)`); continue; } next = joiningDateText(value); }
+    else if (field==='email') { if (!isEmail(value)) { ignored.push(`${labels[field]} "${value}" is not an email address`); continue; } }
     else if (field==='contact') { next = mobile(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a 10-digit mobile number`); continue; } }
     else if (field==='workingHours') { next = normalizeWorkingHours(value,allowed); if (!next) { ignored.push(`${labels[field]} "${value}" is not ${allowedText(allowed)} (Working Hour Master)`); continue; } }
     else if (field==='accommodation') { next = accommodationValue(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not Camp (Non-local) or Non-Camp (Local)`); continue; } }
@@ -68,7 +79,7 @@ export function lineChanges(current, values, allowed, messMaster = null) {
       next = joiningDateText(value);
     }
     // Import Salary Details (owner, 3 Dec 2026). Saved as Edit saves them; compared with what Employee Master shows.
-    else if (field==='salaryScheme') { const code = salarySchemeCode(value); if (!code) { ignored.push(`${labels[field]} "${value}" is not HPC, NON-HPC or SITE_STAFF`); continue; } next = isSiteStaffScheme(value)?SITE_STAFF:code==='FIX'?'NON-HPC':'HPC'; }
+    else if (field==='salaryScheme') { const code = salarySchemeCode(value.replace(/\s+salary$/i,'')); if (!code) { ignored.push(`${labels[field]} "${value}" is not HPC, NON-HPC or SITE_STAFF`); continue; } next = isSiteStaffScheme(value)?SITE_STAFF:code==='FIX'?'NON-HPC':'HPC'; }
     else if (field==='skill') { next = skillCode(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a skill category A, B, C or D`); continue; } }
     else if (field==='monthlyGrossSalary'||field==='fixedSalary') { const amount = salaryAmount(value); if (!amount) { ignored.push(`${labels[field]} "${value}" is not an amount in rupees`); continue; } next = String(amount); }
     const was = field==='accommodation' ? text(accommodationValue(current[field])) : text(current[field]);
@@ -94,8 +105,9 @@ export function createEmployeeMasterUpdate(pool) {
   return {
     async updateEmployeeMasterFromExcel(profile, input) {
       const section = input?.section ?? '';
-      if (!SECTIONS.has(section)) throw fail('Choose Update from Excel or Import Salary Details.');
-      const salary = section==='salary';
+      if (!SECTIONS.has(section)) throw fail('Choose Update from Excel, Import Salary Details or Import Bank Details.');
+      // Salary and bank files only change people already in Employee Master.
+      const single = section!=='';
       const scope = await access(pool, profile), apply = input?.apply === true, rows = parseRows(input?.rows, section);
       const allowed = await loadWorkingHours(pool), messMaster = await loadMessMaster(pool), file = text(input?.file).slice(0,200);
       const db = await pool.connect();
@@ -133,12 +145,12 @@ export function createEmployeeMasterUpdate(pool) {
           if (!lines.length) {
             if ((joinedBy.get(number)||[]).length) { held.joined.push(line(row,'Joined through HR Pulse: edit under Corporate / HO or OB / COAL › Update Existing Employee.')); continue; }
             // Salary Details change people already in Employee Master; nobody is added from a salary file.
-            if (salary) { held.notFound.push(line(row,'Not in Employee Master. Add the person first (Import Excel or Update from Excel).')); continue; }
+            if (single) { held.notFound.push(line(row,'Not in Employee Master. Add the person first (Import Excel or Update from Excel).')); continue; }
             const name = squash(row.values.name);
             if (!site || !name || taken.has(Number(number))) { held.notFound.push(line(row,!site?'Choose the site to add new employees.':!name?'A name is needed to add a new employee.':'This number is held outside your sites or reserved by a joining form.')); continue; }
             const {changes,ignored:notes} = lineChanges({}, row.values, allowed, messMaster);
             if (notes.length) ignored.push(line(row,notes.join('; ')));
-            const values = Object.fromEntries(changes.map(change=>[change.field,change.to]));
+            const values = Object.fromEntries(changes.filter(change=>!change.field.startsWith('source:')).map(change=>[change.field,change.to]));
             const employeeId = 'CMLL'+number;
             additions.push({id:randomUUID(),import_key:createHash('sha256').update('employee-master-update:'+randomUUID()).digest('hex'),
               site_id:site.id,site_code:site.code,site_name:siteName(site.code),name:values.name,
@@ -152,15 +164,17 @@ export function createEmployeeMasterUpdate(pool) {
           if (site && target.site_code!==site.code) { held.otherSite.push(line(row,`In Employee Master at ${siteName(target.site_code)}. A site move is an Employee Transfer.`)); continue; }
           if (sheetSite && target.site_code!==sheetSite) { held.otherSite.push(line(row,`The sheet says ${row.site}; Employee Master has ${siteName(target.site_code)}.`)); continue; }
           if (row.values.name && !samePerson(target.name,row.values.name)) { held.otherName.push(line(row,`Employee Master: ${target.name}`)); continue; }
-          const current = {...target.data,name:target.name,aFormNo:reportBankDetails({...target.data,sources:target.sources}).aFormNo,
-            ...(salary?employeeSourceFields({...target.data,sources:target.sources}):{}),
-            ...(row.values.joiningDate?{joiningDate:employeeSourceFields({...target.data,sources:target.sources}).sourceValues[JOINING_DATE_KEY]||''}:{})};
-          // A salary file's Name only checks the person (above); it is never written.
-          const {name:_name,...salaryValues} = row.values;
-          const {changes,ignored:notes} = lineChanges(current,salary?salaryValues:row.values,allowed,messMaster);
+          // Compared with what Employee Master shows.
+          const saved = {...target.data,sources:target.sources}, shown = employeeSourceFields(saved);
+          const current = {...target.data,name:target.name,...reportBankDetails(saved),salaryScheme:shown.salaryScheme,skill:shown.skill,
+            monthlyGrossSalary:shown.monthlyGrossSalary,fixedSalary:shown.fixedSalary,joiningDate:shown.sourceValues[JOINING_DATE_KEY]||'',
+            ...Object.fromEntries(Object.keys(row.values).filter(field=>field.startsWith('source:')).map(field=>[field,shown.sourceValues[field.slice(7)]||'']))};
+          // A salary or bank file's Name only checks the person (above); it is never written.
+          const {name:_name,...sectionValues} = row.values;
+          const {changes,ignored:notes} = lineChanges(current,single?sectionValues:row.values,allowed,messMaster);
           if (notes.length) ignored.push(line(row,notes.join('; ')));
           if (!changes.length) { unchanged++; continue; }
-          updates.push({id:target.id,employeeId:target.employee_id,name:target.name,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes});
+          updates.push({id:target.id,overrides:target.data.sourceOverrides,employeeId:target.employee_id,name:target.name,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes});
         }
 
         // Lines of the chosen site the rows sent do not name: kept exactly as they are, listed so HR can check them.
@@ -169,9 +183,14 @@ export function createEmployeeMasterUpdate(pool) {
           .map(item=>({employeeId:item.employee_id||'',name:item.name,status:text(item.data?.status)})) : [];
 
         if (apply) {
-          const patches = updates.map(update=>({id:update.id,patch:Object.fromEntries(update.changes.map(change=>[change.field,change.to])),
+          const patchOf = update => {
+            const source = update.changes.filter(change=>change.field.startsWith('source:'));
+            return {...Object.fromEntries(update.changes.filter(change=>!change.field.startsWith('source:')).map(change=>[change.field,change.to])),
+              ...(source.length?{sourceOverrides:{...update.overrides,...Object.fromEntries(source.map(change=>[change.field.slice(7),change.to]))}}:{})};
+          };
+          const patches = updates.map(update=>({id:update.id,patch:patchOf(update),
             detail:{fields:update.changes.map(change=>change.field),before:Object.fromEntries(update.changes.map(change=>[change.field,change.from])),
-              after:Object.fromEntries(update.changes.map(change=>[change.field,change.to])),source:salary?'Import Salary Details from Excel':'Update Employee Master from Excel',file,sheet:update.sheet,row:update.row}}));
+              after:Object.fromEntries(update.changes.map(change=>[change.field,change.to])),source:SOURCES[section],file,sheet:update.sheet,row:update.row}}));
           for (let offset = 0; offset < patches.length; offset += 500) {
             const batch = JSON.stringify(patches.slice(offset,offset+500));
             await db.query(`UPDATE hr_employee_master_register r SET data=r.data||e.patch,name=COALESCE(e.patch->>'name',r.name),version=r.version+1
@@ -190,7 +209,7 @@ export function createEmployeeMasterUpdate(pool) {
           }
           if (updates.length || additions.length) {
             await db.query("INSERT INTO hr_audit (actor,action,kind,detail) VALUES ($1,'EXCEL_UPDATE','employeeMasterRegister',$2)",
-              [profile.actor,{file,section:salary?'Salary Details':'',siteCode:site?.code||'',updated:updates.length,added:additions.length,same:unchanged,
+              [profile.actor,{file,section:{'':'',salary:'Salary Details',bank:'Bank Details'}[section],siteCode:site?.code||'',updated:updates.length,added:additions.length,same:unchanged,
                 held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),ignoredValues:ignored.length,notInFile:notInFile.length}]);
           }
           await db.query('COMMIT');
@@ -199,7 +218,7 @@ export function createEmployeeMasterUpdate(pool) {
         const fieldCounts = {};
         for (const update of updates) for (const change of update.changes) fieldCounts[change.field]=(fieldCounts[change.field]||0)+1;
         return {applied:apply,rows:rows.length,people:byNumber.size,duplicates:rows.length-byNumber.size,updated:updates.length,added:additions.length,same:unchanged,
-          fieldCounts,updatedList:updates.slice(0,LIST_LIMIT).map(({id:_,...update})=>update),
+          fieldCounts,updatedList:updates.slice(0,LIST_LIMIT).map(({id:_,overrides:__,...update})=>update),
           addedList:additions.slice(0,LIST_LIMIT).map(item=>({employeeId:item.data.employeeId,name:item.name,site:item.site_name,department:item.data.department,designation:item.data.designation})),
           held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),lists:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.slice(0,LIST_LIMIT)])),
           ignored:ignored.length,ignoredList:ignored.slice(0,LIST_LIMIT),notInFile:notInFile.length,notInFileList:notInFile.slice(0,LIST_LIMIT),

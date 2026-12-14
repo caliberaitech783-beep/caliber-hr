@@ -15,7 +15,7 @@ test('fresh database migration and 10,000-employee register stay within the API 
   const service=createEmployeeMasterRegister(pool);
   const siteA='10000000-0000-4000-8000-000000000001',siteB='10000000-0000-4000-8000-000000000002';
   try {
-    await pool.query(`CREATE TABLE hr_records(id uuid PRIMARY KEY,kind text,code text,name text,data jsonb,status text);
+    await pool.query(`CREATE TABLE hr_records(id uuid PRIMARY KEY,kind text,code text,name text,data jsonb,status text,updated_at timestamptz NOT NULL DEFAULT now());
       CREATE TABLE hr_employee_master_register(id uuid PRIMARY KEY,site_id uuid,site_code text,site_name text,name text,data jsonb)`);
     await ensureEmployeeRegisterQuery(pool);
     assert.equal((await verifyEmployeeRegisterQuery(pool)).status,'ok');
@@ -42,14 +42,55 @@ test('fresh database migration and 10,000-employee register stay within the API 
     assert.equal(last.rows.length,1);assert.equal(last.rows[0].employeeId,'CMLL20001');assert.equal(last.rows[0].source,'joining');
     const scoped=await service.employeeMasterRegister({...admin,permissions:{...admin.permissions,site:'SITE-A'}},new URLSearchParams());
     assert.equal(scoped.total,5001);assert.deepEqual(scoped.sites,[{code:'SITE-A',label:'Site A'}]);
+    // Column names come from every line the login sees, whatever is searched.
+    for(const result of [page,scoped])assert(result.sourceColumns.some(column=>column.key==='DETAILS'));
     const search=await service.employeeMasterRegister(admin,new URLSearchParams('search=Employee+01000'));
     assert.equal(search.total,1);assert.equal(search.rows[0].employeeId,'CMLL1000');
     const empty=await service.employeeMasterRegister(admin,new URLSearchParams('search=no-such-employee'));
     assert.equal(empty.total,0);assert.deepEqual(empty.rows,[]);assert.deepEqual(empty.sites,page.sites);
     const exported=await service.employeeMasterRegister(admin,new URLSearchParams('export=1'));
     assert.equal(exported.rows.length,10001);
+    // What Import Excel asks before reading a file: the same lines as the full read, their identity fields only.
+    const identity=await service.employeeMasterRegister(admin,new URLSearchParams('export=1&joined=0&identity=1'));
+    assert.equal(identity.rows.length,10000);
+    const one=identity.rows.find(row=>row.employeeId==='CMLL1000');
+    assert.deepEqual(one,{name:'Employee 01000',employeeId:'CMLL1000',department:'Workshop',designation:'Mechanic',category:'',reportingTo:'',contact:'',email:'',status:'',site:'Site A'});
+    const whole=(await service.employeeMasterRegister(admin,new URLSearchParams('export=1&joined=0'))).rows.find(row=>row.employeeId==='CMLL1000');
+    for(const key of ['name','employeeId','department','designation','site'])assert.equal(one[key],whole[key]);
     const imported=await service.employeeMasterRegister(admin,new URLSearchParams('joined=0'));
     assert.equal(imported.total,10000);
+    // A candidate whose trial was passed is listed on this page only, until the trial gets a joining form.
+    await pool.query(`INSERT INTO hr_records VALUES(gen_random_uuid(),'trialForms','TF-1','Trial Candidate',
+      '{"employeeCode":"CMLL30001","siteCode":"SITE-A","fields":{"Result":"PASS"}}','ACTIVE')`);
+    const find=(extra='')=>service.employeeMasterRegister(admin,new URLSearchParams('search=Trial+Candidate'+extra));
+    const trial=await find();
+    assert.equal(trial.total,1);assert.equal(trial.rows[0].source,'trial');assert.equal(trial.rows[0].employeeId,'CMLL30001');
+    assert.equal(trial.rows[0].status,'Trial – under approval');assert.equal(trial.rows[0].site,'Site A');
+    assert.equal((await find('&joined=0')).total,0);
+    await pool.query("INSERT INTO hr_records VALUES(gen_random_uuid(),'trialJoinings','TJ-1','TF-1','{}','ACTIVE')");
+    assert.equal((await find()).total,0);
+    // Without a number the form number stands for the Employee ID; the form's documents never reach the page.
+    await pool.query(`INSERT INTO hr_records VALUES(gen_random_uuid(),'trialForms','TF-2','Trial Candidate',
+      '{"siteCode":"SITE-A","stage":"CLEARED","fields":{"Result":"PASS","Post applied for":"Driver"},"attachments":[{"name":"licence.pdf"}],"history":[{"role":"pm"}]}','ACTIVE')`);
+    // A number an employee already holds is that employee, not a second line; a failed trial is not listed.
+    await pool.query(`INSERT INTO hr_records VALUES(gen_random_uuid(),'trialForms','TF-3','Trial Candidate',
+      '{"employeeCode":"CMLL1000","siteCode":"SITE-A","fields":{"Result":"PASS"}}','ACTIVE')`);
+    await pool.query(`INSERT INTO hr_records VALUES(gen_random_uuid(),'trialForms','TF-4','Trial Candidate',
+      '{"siteCode":"SITE-A","fields":{"Result":"FAIL"}}','ACTIVE')`);
+    const byForm=await find();
+    assert.equal(byForm.total,1);assert.equal(byForm.rows[0].employeeId,'TF-2');assert.equal(byForm.rows[0].department,'Driver');
+    assert.equal(byForm.rows[0].status,'Trial – cleared, joining pending');assert.equal(byForm.rows[0].site,'Site A');
+    assert.equal(byForm.rows[0].attachments,undefined);assert.equal(byForm.rows[0].history,undefined);
+    // Many passed trials: the whole page still answers well inside the database's 5 seconds.
+    await pool.query(`INSERT INTO hr_records SELECT gen_random_uuid(),'trialForms','TFM-'||n,'Many Trials '||n,
+      jsonb_build_object('siteCode','SITE-A','fields',jsonb_build_object('Result','PASS'),'attachments',jsonb_build_array(repeat('x',20000))),'ACTIVE'
+      FROM generate_series(1,3000) n`);
+    await pool.query(`INSERT INTO hr_records SELECT gen_random_uuid(),'trialJoinings','TJM-'||n,'TFM-'||n,'{}','ACTIVE' FROM generate_series(1,1500) n`);
+    const manyStarted=performance.now();
+    const many=await service.employeeMasterRegister(admin,new URLSearchParams('search=Many+Trials'));
+    assert.equal(many.total,1500);
+    assert.ok(performance.now()-manyStarted<4000,'the page with 3000 passed trials took '+Math.round(performance.now()-manyStarted)+' ms');
+    await pool.query("DELETE FROM hr_records WHERE kind IN ('trialForms','trialJoinings')");
     const source=label=>({sources:[{label,fields:[]}]});
     for(const [site,name,data,visible] of [
       ['NCL-DUDE','0',{employeeId:'',department:'0',designation:'0',contact:'0',...source('DUDHICHUA EAST OB / SOFTWARE DATA / row 1212')},false],

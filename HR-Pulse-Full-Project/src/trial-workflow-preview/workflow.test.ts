@@ -78,6 +78,7 @@ describe('OTP approval and several Driver Trainers (owner, 20 Nov 2026)',()=>{
     click('[data-tab="hr"]');
     input('#f_name','Vote Candidate');
     input('#f_mobile','9876543210');
+    input('#f_aadhaar','234567890123');
     click('input[name="f_vehicle"][value="Excavator"]');
     change('#d_dl','Yes');
     input('[aria-label="Valid up to (TR)"]','2028-01-01');
@@ -205,6 +206,7 @@ describe('Trial workflow preview',()=>{
     click('[data-tab="hr"]');
     input('#f_name','Hierarchy Candidate');
     input('#f_mobile','9876543210');
+    input('#f_aadhaar','234567890123');
     input('#f_conducted','Trial Form Trainer');
     click('input[name="f_vehicle"][value="Excavator"]');
     change('#d_dl','Yes');
@@ -248,6 +250,7 @@ describe('Trial workflow preview',()=>{
     click('[data-tab="hr"]');
     input('#f_name','No Date Candidate');
     input('#f_mobile','9876543210');
+    input('#f_aadhaar','234567890123');
     input('#f_conducted','Trial Form Trainer');
     click('input[name="f_vehicle"][value="Excavator"]');
     change('#d_dl','Yes');
@@ -270,6 +273,7 @@ describe('Trial workflow preview',()=>{
     click('[data-tab="hr"]');
     input('#f_name','Expired Candidate');
     input('#f_mobile','9876543210');
+    input('#f_aadhaar','234567890123');
     input('#f_conducted','Trial Form Trainer');
     click('input[name="f_vehicle"][value="Excavator"]');
     change('#d_dl','Yes');
@@ -300,6 +304,7 @@ describe('Trial workflow preview',()=>{
     click('[data-tab="hr"]');
     input('#f_name','Hierarchy Candidate');
     input('#f_mobile','9876543210');
+    input('#f_aadhaar','234567890123');
     input('#f_conducted','Trial Form Trainer');
     click('input[name="f_vehicle"][value="Excavator"]');
     change('#d_dl','Yes');
@@ -528,6 +533,7 @@ describe('Trial workflow preview',()=>{
     click('[data-go="hr"]');
     input('#f_name','Sample Pass');
     input('#f_mobile','9876543210');
+    input('#f_aadhaar','234567890123');
     input('#f_conducted','Trial Form Trainer');
     click('input[name="f_vehicle"][value="Excavator"]');
     change('#d_dl','Yes');
@@ -617,7 +623,7 @@ describe('Trial workflow preview',()=>{
     const {el,click,input,change} = setup();
     click('[data-tab="hr"]');
     click('[data-m="bulk"]');
-    input('#b_paste','Batch Candidate\t\t9876543211\t\tDL Class\t21-11-2027\t4\nSecond Candidate\t\t9876543212');
+    input('#b_paste','Batch Candidate\t\t9876543211\t234567890123\tDL Class\t21-11-2027\t4\nSecond Candidate\t\t9876543212\t345678901234');
     click('#b_pasteBtn');
     expect(el<HTMLInputElement>('[aria-label="Row 1: DL valid"]').value).toBe('2027-11-21');
     click('#bSubmit');

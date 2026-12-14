@@ -1,0 +1,17 @@
+/* Import preview: rows read from the file, filtered and ticked before saving. */
+.import-preview { margin-top: 16px; display: grid; gap: 8px; }
+.import-preview-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.import-preview-filters button { border: 1px solid var(--line, #d0d7e2); background: var(--panel, #fff); color: inherit; border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
+.import-preview-filters button.active { background: var(--brand, #0b5cad); border-color: var(--brand, #0b5cad); color: #fff; }
+.import-preview-filters button b { margin-left: 4px; }
+.import-preview-filters input { flex: 1 1 160px; min-width: 0; padding: 5px 10px; }
+.import-preview-table { max-height: 320px; overflow: auto; border: 1px solid var(--line, #d0d7e2); border-radius: 8px; }
+.import-preview-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.import-preview-table th { position: sticky; top: 0; background: var(--panel-alt, #f3f6fa); text-align: left; }
+.import-preview-table th, .import-preview-table td { padding: 5px 8px; border-bottom: 1px solid var(--line, #e3e8ef); white-space: nowrap; }
+.import-status { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+.import-status-new { background: #e3f6e8; color: #1b6b34; }
+.import-status-existing { background: #fff3d6; color: #7a5300; }
+.import-status-problem { background: #fde4e4; color: #a12020; }
+.import-preview-table td small { display: block; color: #a12020; }
+.import-preview-more, .import-preview-reading { margin: 4px 0 0; font-size: 12px; opacity: .8; }

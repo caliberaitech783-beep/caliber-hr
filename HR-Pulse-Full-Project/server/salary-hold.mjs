@@ -13,7 +13,7 @@
 // A timer reads Pulse-II's feed (events) every minute and tells the six people on the CALIBER HR bot.
 import {queueTelegram} from './telegram.mjs';
 
-export const SALARY_HOLD_RHR=Object.freeze(['vinodpinjarkar','viratsing','rohitkarade']);
+export const SALARY_HOLD_RHR=Object.freeze(['vinodpinjarkar','viratsingh','rohitkarade']);
 export const SALARY_HOLD_DIRECTORS=Object.freeze(['mohitchadda','manishchadda','rahulchadda']);
 export const SALARY_HOLD_PEOPLE=Object.freeze([...SALARY_HOLD_RHR,...SALARY_HOLD_DIRECTORS]);
 const MIS_ORIGIN='https://pulse-ll.cmll.in';
@@ -83,7 +83,7 @@ export function createSalaryHold(pool,{request=fetch,key=()=>process.env.MIS_SYN
  }
  const userOf=profile=>{
   const login=lower(profile?.actor);
-  if(!salaryHoldRole(login))throw fail('Salary Hold is only for the RHR (vinodpinjarkar, viratsing, rohitkarade) and the Directors (mohitchadda, manishchadda, rahulchadda).',403);
+  if(!salaryHoldRole(login))throw fail('Salary Hold is only for the RHR (vinodpinjarkar, viratsingh, rohitkarade) and the Directors (mohitchadda, manishchadda, rahulchadda).',403);
   return {login,name:String(profile.name||login).trim().slice(0,80)||login};
  };
  const sheetBody=input=>({site:String(input?.site||''),month:String(input?.month||''),scheme:String(input?.scheme||''),calcNo:String(input?.calcNo||'')});

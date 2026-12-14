@@ -1,6 +1,27 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, punchLinkConflicts, splitMessage, unlockMessage} from './dat-rectification.mjs';
+import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, punchLinkConflicts, rectificationRead, splitMessage, unlockMessage} from './dat-rectification.mjs';
+
+test('a large Rectification read gets its own bounded database timeout and always releases the connection', async () => {
+  const calls = [];
+  const client = {query: async config => { calls.push(config); return {rows: []}; }, release: () => calls.push('release')};
+  const result = await rectificationRead({connect: async () => client}, async db => {
+    await db.query('SELECT $1::int AS n', [7]);
+    return 'ok';
+  });
+  assert.equal(result, 'ok');
+  assert.deepEqual(calls.slice(0, 4).map(call => call.text), ['BEGIN READ ONLY', "SET LOCAL statement_timeout = '85000ms'", 'SELECT $1::int AS n', 'COMMIT']);
+  assert.deepEqual(calls[2].values, [7]);
+  assert.ok(calls.slice(0, 4).every(call => call.query_timeout === 85_000));
+  assert.equal(calls.at(-1), 'release');
+});
+
+test('a failed Rectification read rolls back and releases its connection', async () => {
+  const calls = [];
+  const client = {query: async config => { calls.push(config.text); return {rows: []}; }, release: () => calls.push('release')};
+  await assert.rejects(rectificationRead({connect: async () => client}, async () => { throw new Error('failed read'); }), /failed read/);
+  assert.deepEqual(calls, ['BEGIN READ ONLY', "SET LOCAL statement_timeout = '85000ms'", 'ROLLBACK', 'release']);
+});
 
 test('a manual attendance workbook clearly belonging to another site is rejected', () => {
   const counts = [{site_id: 'majri', site_name: 'Majri OC', matches: 518}, {site_id: 'dhoptala', site_name: 'Dhoptala OC (2nd)', matches: 2}];
@@ -10,23 +31,24 @@ test('a manual attendance workbook clearly belonging to another site is rejected
   assert.equal(manualSiteMismatch('dhoptala', [{site_id: 'majri', site_name: 'Majri OC', matches: 6}, {site_id: 'sasti', site_name: 'Sasti OC', matches: 5}]), null, 'a mixed workbook is not guessed to be one site');
 });
 
-test('MP, HD, DO or HM with a manual P can be edited to P*; nothing else', () => {
+test('MP, HD, DO, HM or A with a manual P can be edited to P*; nothing else', () => {
   assert.deepEqual(compareDay({status: 'P', punches: 2, mark: 'P'}), {kind: 'ok', remark: '', final: 'P'});
   assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P'}), {kind: 'editable', remark: 'Missing punch', final: 'MP'});
   assert.deepEqual(compareDay({status: 'HD', punches: 2, mark: 'P'}), {kind: 'editable', remark: 'Half day in bio', final: 'HD'});
   assert.deepEqual(compareDay({status: 'DO', punches: 0, mark: 'P'}), {kind: 'editable', remark: 'Device outage', final: 'DO'});
   assert.deepEqual(compareDay({status: 'HM', punches: 2, mark: 'p'}), {kind: 'editable', remark: 'Working hours missing', final: 'HM'});
-  for (const status of ['MP', 'HD', 'DO', 'HM'])
+  for (const status of ['MP', 'HD', 'DO', 'HM', 'A'])
     assert.deepEqual(compareDay({status, punches: 1, mark: 'P', edit: {remark: 'Out not pressed'}}), {kind: 'corrected', remark: 'Out not pressed', final: 'P*'}, status);
-  assert.deepEqual(compareDay({status: 'A', punches: 0, mark: 'P'}), {kind: 'none', remark: 'Marked red, no edit', final: 'A'});
-  // Manual A (and anything but P), short hours, no punch: never edited.
-  for (const [status, mark] of [['A', 'P'], ['MP', 'A'], ['DO', 'A'], ['HM', 'A'], ['HD', 'A'], ['MP', ''], ['MP', 'HD'], ['DO', 'HD'], ['P', 'A']]) {
+  // Owner, 14 Dec 2026: A to P too, with the same manual P, remark and Directors' OTP.
+  assert.deepEqual(compareDay({status: 'A', punches: 0, mark: 'P'}), {kind: 'editable', remark: 'Absent in bio', final: 'A'});
+  // Manual A (and anything but P): never edited.
+  for (const [status, mark] of [['A', 'A'], ['A', ''], ['A', 'HD'], ['MP', 'A'], ['DO', 'A'], ['HM', 'A'], ['HD', 'A'], ['MP', ''], ['MP', 'HD'], ['DO', 'HD'], ['P', 'A']]) {
     const day = compareDay({status, punches: 1, mark, edit: {remark: 'x'}});
     assert.ok(!['editable', 'corrected'].includes(day.kind), status + mark);
     assert.equal(day.final, status);
   }
   assert.equal(compareDay({status: 'A', punches: 0, mark: 'A'}).kind, 'ok');
-  assert.equal(compareDay({status: 'A', punches: 2, mark: 'P'}).remark, 'Short hours in bio, no edit');
+  assert.equal(compareDay({status: 'A', punches: 2, mark: 'HD'}).remark, 'Short hours in bio, no edit');
   assert.equal(compareDay({status: 'P', punches: 2, mark: 'a'}).remark, 'Present in bio, manual A, no edit');
   assert.deepEqual(['P', ' pp', 'HD', 'Ab', 'PL', '-', '', 'ZZ'].map(manualKind), ['present', 'present', 'half', 'absent', 'leave', 'blank', 'blank', 'other']);
 });
@@ -58,6 +80,18 @@ test('the Excel is matched by employee number; drivers are left out; an Excel li
   assert.deepEqual(people[1].days.map(d => [d.kind, d.editable, d.final]), [['editable', true, 'MP'], ['ok', false, 'P']]);
   const edited = buildRectification({register, manual, edits: [{biometricId: '1207', day: D[0], remark: 'ok', by: 'hr'}], locked: new Set([D[0]])}).find(p => p.code === 'CMPL1207').days[0];
   assert.deepEqual([edited.kind, edited.final, edited.editable, edited.locked, edited.correctedBy], ['corrected', 'P*', true, true, 'hr'], "a locked day can still go into a Directors' OTP request");
+});
+
+test('a person with punches in the dates: an A with a manual P goes to P* by the OTP, on a locked day too, and back to A', () => {
+  const reg = {dates: D, machines: [{days: D}], people: [{...register.people[0], days: [day(D[0], 'A'), day(D[1], 'P', 2)]}]};
+  const manual = [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'P')];
+  const build = (edits, marks = manual) => buildRectification({register: reg, manual: marks, edits, locked: new Set([D[0]])});
+  const asked = [{biometricId: '1207', date: D[0], to: 'P', remark: 'Present per site register'}];
+  assert.deepEqual(checkChanges(build([]), asked).map(c => [c.bio, c.to, c.locked]), [['A', 'P', true]]);
+  const [done] = build([{biometricId: '1207', day: D[0], remark: 'Present per site register', by: 'hr'}]);
+  assert.deepEqual([done.days[0].kind, done.days[0].final], ['corrected', 'P*']);
+  assert.equal(checkChanges([done], [{...asked[0], to: 'MP', remark: ''}])[0].bio, 'A');
+  assert.throws(() => checkChanges(build([], [mark('CMLL1207', D[0], 'A')]), asked), /can no longer be changed to P/);
 });
 
 test('an NCL site is matched by A-Form No. when the employee number does not match', () => {
@@ -154,7 +188,7 @@ function fakeDb() {
     if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
     if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).slice(-1)};
     if (/FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === p[0])};
-    if (/requested_at>now..-make_interval/.test(sql)) return {rows: s.justAsked ? [{}] : []};
+    if (/requested_at>now..-make_interval/.test(sql)) return {rows: (s.justAsked === 'race' ? (s.asks = (s.asks || 0) + 1) > 1 : s.justAsked) ? [{}] : []};
     throw new Error('Unexpected query: ' + sql);
   };
   return {s, pool: {query}};
@@ -609,6 +643,15 @@ test('a second OTP request within a minute is refused, and nothing is sent', asy
   assert.equal(sent.messages.length, 1);
 });
 
+// Security audit, 8 Dec 2026, finding 15: two presses at the same moment both passed the check made before the site's lock.
+test('two OTP requests at the same moment: the second is refused under the site\'s lock, and nothing more is sent', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), hr = {actor: 'damini', name: 'Damini'};
+  const body = {site: 'Majri OC', from: D[0], to: D[1], directors: ['manishchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'abc'}]};
+  db.s.justAsked = 'race';   /* the first check (before the lock) finds nothing; the check under the lock finds the other press */
+  await assert.rejects(api(hr, 'dat/rectification/otp', 'POST', body), e => e.status === 429 && /less than a minute ago/.test(e.message));
+  assert.equal(sent.messages.length, 0);
+});
+
 test('working at another site (step D): Refresh makes a locked A of the entry dates P at home, adds a missing line, and takes the line out at the work site', async () => {
   const entry = [{site: 'Jayant OB', machineId: '738', from: D[0], to: D[0]}];
   const home = {...register, people: [
@@ -638,4 +681,14 @@ test('working at another site (step D): Refresh makes a locked A of the entry da
   assert.deepEqual(work.s.removed, [[D[0], '77']]);
   assert.deepEqual(outW.employees, [{code: 'CMPL77', name: 'Mohan', days: [{date: D[0], from: 'P', to: 'moved to Sasti OC'}]}]);
   assert.deepEqual(work.s.final, []);
+});
+
+test('from 1 Dec 2026 an OUT-only day is MP: P* by the OTP with a manual P, A with a manual A, and each MP says which kind it is', () => {
+  const dates = ['2026-12-05'], days = kinds => [{...day(dates[0], 'MP'), punches: kinds.map(kind => ({time: '06:46 PM', kind})), duties: [], ...(kinds.length === 1 ? {onePunch: kinds[0]} : {})}];
+  const build = (kinds, m) => buildRectification({register: {dates, machines: [{days: dates}], people: [{...register.people[0], days: days(kinds)}]}, manual: [mark('CMLL1207', dates[0], m)], edits: [], locked: new Set()})[0].days[0];
+  const seen = d => [d.kind, d.final, d.remark, d.onePunch || '', d.manualAWins];
+  assert.deepEqual(seen(build(['Out'], 'P')), ['editable', 'MP', 'Single punch: only Out', 'Out', false]);
+  assert.deepEqual(seen(build(['In'], 'P')), ['editable', 'MP', 'Single punch: only In', 'In', false]);
+  assert.deepEqual(seen(build(['Out', 'In'], 'P')), ['editable', 'MP', 'Multiple punches without a pair', '', false]);
+  assert.deepEqual(seen(build(['Out'], 'A')), ['mismatch', 'A', 'Only unmatched OUT punch in bio, manual A wins', 'Out', true], 'a deliberate A, so the lock is not stopped');
 });

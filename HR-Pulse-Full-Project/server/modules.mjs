@@ -64,6 +64,9 @@ export function grantedMenus(profile) { return new Set((profile.permissions?.hrD
 /* Leave / OD / Gatepass opens the request forms and their lookups. Alone it is a leave-only login; with other
    menus (every HR login since 22 Nov 2026) it adds those forms and the other menus keep their own rules. */
 const leaveMenuOnly = granted => granted.has('Leave / OD / Gatepass') && granted.size === 1;
+/** Self-service: an employee login that only raises its own leave, OD and gate pass (Pulse's leaveOnly mark, or the Leave menu alone).
+    Security audit, 8 Dec 2026: such a login acts only on requests it raised itself (findings 5 and 8). */
+export const selfOnly = profile => profile?.permissions?.leaveOnly === true || leaveMenuOnly(grantedMenus(profile));
 export function canRead(profile, kind) {
   const granted = grantedMenus(profile);
   if(granted.has('Leave / OD / Gatepass')&&['leaveRequests','outDutyRequests','gatePasses','employees','companies','sites','departments','leaveTypes','leavePolicies','leavePeriods'].includes(kind))return true;

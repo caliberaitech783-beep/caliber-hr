@@ -1,7 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,within} from '@testing-library/react';
 import RectificationOtpMaster from './RectificationOtpMaster';
-import ApprovalMaster from './ApprovalMaster';
+import TelegramHierarchy from './TelegramHierarchy';
 
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
@@ -17,6 +17,8 @@ function server(canWrite=true){
    rows=rows.map(r=>r.site!==body.site?r:{...r,officeHr:String(body.officeHr).split(',').map(s=>s.trim()).filter(Boolean),directors:DIRECTORS.filter(d=>body.directors.includes(d.username)),source:'saved',updatedBy:'admin',updatedAt:'2026-11-29T12:00:00Z'});
    return Response.json({});}
   if(url.endsWith('attendance/dat/otp-routes'))return Response.json({rows,directors:DIRECTORS,canWrite});
+  if(url.endsWith('telegram/account'))return Response.json({configured:false,connected:false});
+  if(url.endsWith('telegram/hierarchies'))return Response.json({sites:[],accounts:[],employees:[],deliveries:[]});
   return Response.json([]);
  }));
  return calls;
@@ -44,9 +46,9 @@ it('lists every site, fills the Hierarchy Office HR, and saves Office HR and Dir
  expect(await screen.findByText('Choose at least one Director for Dhoptala OC.')).toBeTruthy();
 });
 
-it('a site login reads the routes without changing them; the tab is in Approval Master',async()=>{
+it('a site login reads the routes without changing them; the tab is in Telegram Hierarchy',async()=>{
  server(false);
- render(<ApprovalMaster grant={grant}/>);
+ render(<TelegramHierarchy grant={grant}/>);
  fireEvent.click(screen.getByRole('button',{name:'Rectification OTP'}));
  const table=await screen.findByRole('table',{name:'Rectification OTP route by site'});
  expect(within(table).queryByRole('textbox')).toBeNull();

@@ -4,6 +4,19 @@ import EmployeeLocation from './EmployeeLocation';
 import * as drafts from './joiningDrafts';
 import {prepareTrialJoining,saveTrialHandoff} from './trialHandoff';
 import {DOCS,type Trial} from './trial-workflow-preview/records';
+import {reviewTrial} from './trial-workflow-preview/reviewQueue';
+
+it('rechecks the server before resuming a stale Step 2 draft for a joined candidate',async()=>{
+ const row=reviewTrial({id:'browser-id',formNo:'TF/2026-27/0001',site:'Jayant OB East',resultAt:'2026-11-19',
+  fields:{Result:'PASS','Name of candidate':'Joined Candidate','Mobile no.':'9876543210','If PASS – recommended for':'Driver'},
+  history:['pm','ohr','rhr','director'].map(role=>({role:role as Trial['history'][number]['role'],action:'Approved',by:'Reviewer',at:'2026-11-20'}))})!;
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43)}));
+ const save=vi.spyOn(drafts,'saveJoiningDraft').mockResolvedValue(undefined);
+ vi.spyOn(drafts,'listJoiningDrafts').mockResolvedValue([{trialHandoff:{id:row.id}} as drafts.JoiningDraft]);
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({data:{joined:{employeeCode:'EMP-1',employeeId:'employee-id'}}})));
+ await expect(prepareTrialJoining([row],{employeeGroup:'OB / COAL',company:'CMLL',region:'NCL',site:row.site,department:'Driver',subdepartment:'',designation:''},'site-hr')).rejects.toThrow('Step 2 is already completed');
+ expect(save).not.toHaveBeenCalled();
+});
 
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();});
 it('locks an existing joining draft when the trial skipped the approval chain',async()=>{

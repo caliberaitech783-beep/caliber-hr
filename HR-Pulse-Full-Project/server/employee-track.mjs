@@ -102,6 +102,24 @@ export function otpClosedNote({approved,by,viaOtp=false,active=false,at}){
  const who=viaOtp?`the Directors' OTP, entered by ${clean(by)} (Regional HR)`:clean(by);
  return `${approved?'✅ Approved':'❌ Rejected'} by ${who} on ${clean(at)}.${approved&&active?' The employee is now Active.':''} Nothing more to do here.`;
 }
+/* Owner, 14 Dec 2026 ("Yes, build as shown"): Regional HR ticks employees waiting for the Directors and sends ONE OTP for
+   all of them. The Directors get one message with the names, the OTP and "Approve all"; it replaces the earlier message of
+   each employee. The group's code is made from the approvals in it, so it can only be entered for exactly those. */
+export const GROUP_OTP_MAX=40;
+export const parseGroupOtpCallback=data=>String(data||'').match(/^eg:(GO-[0-9A-F]{12}):a$/)?.[1]||'';
+export const groupOtpKeyPrefix=group=>`employee-otp-group:${group}:`;
+export const groupOtpMarkup=(group,count)=>({inline_keyboard:[[{text:`✅ Approve all ${count}`,callback_data:`eg:${group}:a`}],[{text:'Open Caliber HR',url:HR_URL}]]});
+export function trackGroupOtpMessage({people,otp,requestedBy,minutes}){
+ const short=(value,max)=>{const text=clean(value);return text.length>max?text.slice(0,max-1)+'…':text;};
+ return [`🔐 ONE OTP FOR ${people.length} NEW EMPLOYEES — DIRECTORS`,'',
+  ...people.map(({record,siteName},i)=>{const e=details(record);return `${i+1}. ${short(e.name,32)} (${short(e.code,16)}) – ${short(e.designation,24)}, ${short(siteName,20)}`;}),'',
+  `✅ Approved by Regional HR: ${clean(requestedBy)}`,'',
+  `OTP: ${otp} (valid ${minutes} min)`,
+  `Tap Approve all to make all ${people.length} employees Active. Out of station? Tell this OTP to Regional HR instead. To refuse someone, or approve only some, open Caliber HR.`].join('\n');
+}
+export const groupOtpReplacedNote=(count,at)=>`♻️ This OTP no longer works: on ${clean(at)} one new OTP was sent for ${count} employees together, this one included. Use the newest message.`;
+export const groupOtpFinishedNote=({by,viaOtp=false,at})=>`✅ Every employee in this message is now decided (${viaOtp?`Directors' OTP entered by ${clean(by)}, Regional HR`:`last by ${clean(by)}`}, ${clean(at)}). Nothing more to do here.`;
+
 /* The answer to a tap on a button of a step that is already decided: it says who decided, and changes nothing. */
 export function alreadyDecided(approval){
  const last=(approval?.history||[]).at(-1),state=String(approval?.state||'');

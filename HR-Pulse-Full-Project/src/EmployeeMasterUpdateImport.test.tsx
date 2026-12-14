@@ -2,6 +2,8 @@ import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {utils,write} from 'xlsx';
 import EmployeeMasterRegister from './EmployeeMasterRegister';
+import {BANK_LABELS,PAY_LABELS,PERSONAL_LABELS,POSTING_LABELS,readEmployeeMasterUpdateSheets} from '../server/employee-master-update-sheet.mjs';
+import {employeeUpdateSections} from './employeeUpdateSections';
 
 afterEach(()=>{
   vi.restoreAllMocks();
@@ -42,16 +44,16 @@ it('previews the changes field by field, lets lines be left out, and applies exa
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   fireEvent.change(await screen.findByLabelText('Update Employee Master from Excel'),{target:{files:[contractFile()]}});
   const dialog = await screen.findByRole('dialog',{name:'Update Employee Master from Excel'},{timeout:10000});
-  // Status, skill, salary scheme and region never leave the browser; the site is the one chosen on the page.
+  // Status and region never leave the browser; the site is the one chosen on the page.
   expect(posts[0]).toMatchObject({apply:false,siteCode:'WCL-MAJRI',file:'Majri OB - 502 Contract Employees.xlsx'});
   expect(posts[0].rows[0]).toEqual({sheet:'Majri OB Contract',row:2,employeeId:'CMLL17239',site:'Majri OB',values:{
     name:'AAKASH DWIVEDI',department:'MAINTENANCE/TIPPER',designation:'TYRE HELPER',category:'Contract',reportingTo:'Sappa Lovaraju',
-    contact:'8770329416',email:'24',workingHours:'12 hours',aFormNo:'2351'}});
-  expect(JSON.stringify(posts[0])).not.toMatch(/Non-HPC|STATUS/);
+    contact:'8770329416',email:'24',workingHours:'12 hours',aFormNo:'2351',salaryScheme:'Non-HPC Salary'}});
+  expect(JSON.stringify(posts[0])).not.toMatch(/STATUS|REGION/);
   expect(dialog).toHaveTextContent('Designation: HELPER → TYRE HELPER');
   expect(dialog).toHaveTextContent('Email "24" is not an email address');
   expect(dialog).toHaveTextContent('In Employee Master at this site but not in the lines checked: 1');
-  expect(dialog).toHaveTextContent('Not used: Serial No, REGION, STATUS, SALARY SCHEME, SKILL.');
+  expect(dialog).toHaveTextContent('Not used: Serial No, REGION, STATUS.');
 
   // Leave the second person out: Apply waits for Check chosen lines.
   fireEvent.click(within(dialog).getByRole('checkbox',{name:'Apply CMLL3482 ABHAY KUMAR SINGH'}));
@@ -103,3 +105,32 @@ it('shows Import Salary Details on the Salary Details tab only, and sends only t
   expect(posts[1]).toMatchObject({apply:true,section:'salary'});
   expect(await screen.findByText(/Salary Details updated: 1 employee changed/)).toBeInTheDocument();
 },20000);
+
+// Owner, 12 Dec 2026: "while uploading everything at once, all tabs need to be updated at once".
+it('reads the columns of all four tabs from one file, and only the bank ones for a bank file',()=>{
+  const rows=[['Employee ID','Name','Designation','Mobile *','Date of Birth','Aadhaar No. *','Salary Scheme','Bank Account No','Bank Name','IFSC Code','Payment Mode','Status'],
+    ['CMLL101','RAM KUMAR','HELPER','9876543210','1/2/90','1.23457E+11','HPC','4.0722E+10','SBI','SBIN0000504','BANK','LEFT']];
+  const rawRows=[rows[0],['CMLL101','RAM KUMAR','HELPER',9876543210,32874,123456789012,'HPC',40721809015,'SBI','SBIN0000504','BANK','LEFT']];
+  const all=readEmployeeMasterUpdateSheets([{name:'All',rows,rawRows}]);
+  expect(all.entries[0].values).toEqual({name:'RAM KUMAR',designation:'HELPER',contact:'9876543210','source:DATEOFBIRTH':'01-01-1990',
+    'source:AADHAARNO':'123456789012',salaryScheme:'HPC',accountNo:'40721809015',bankName:'SBI',ifscCode:'SBIN0000504','source:PAYMENTMODE':'BANK'});
+  expect(all.sheets[0].ignored).toEqual(['Status']);
+  const bank=readEmployeeMasterUpdateSheets([{name:'Bank',rows,rawRows}],'bank');
+  expect(Object.keys(bank.entries[0].values)).toEqual(['name','accountNo','bankName','ifscCode','source:PAYMENTMODE']);
+});
+
+it('keeps the tab columns the upload knows the same as those of Update Existing Employee',()=>{
+  const key=(label:string)=>label.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const known=new Set([...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS,...BANK_LABELS].map(key));
+  const onTabs=employeeUpdateSections.slice(0,4).flatMap(section=>section.columns.map(key));
+  for(const label of known)expect(onTabs).toContain(label);
+});
+
+it('shows Import Bank Details on the Bank Details tab only',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({rows:[],total:0,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:true})));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByLabelText('Update Employee Master from Excel');
+  expect(screen.queryByLabelText('Import Bank Details from Excel')).toBeNull();
+  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Bank Details/}));
+  expect(screen.getByLabelText('Import Bank Details from Excel')).toBeInTheDocument();
+});

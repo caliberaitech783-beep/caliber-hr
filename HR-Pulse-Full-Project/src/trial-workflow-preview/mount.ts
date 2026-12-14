@@ -1095,7 +1095,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if(!canAct('hr'))return;
     openingJoining=true;
     try {return await onCleared?.(rows);}
-    catch {if (!effects.signal.aborted) toast('Could not prepare the joining draft. In All candidates, select Open Step 2 to try again.');}
+    catch(error) {if (!effects.signal.aborted) {toast(error instanceof Error?error.message:'Could not prepare the joining draft. Try again.');void syncFromServer();}}
     finally {openingJoining=false;}
   }
   async function openJoining(prepared: ReturnType<typeof prepareJoining>) {

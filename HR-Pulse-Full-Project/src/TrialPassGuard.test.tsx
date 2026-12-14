@@ -1,10 +1,16 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
-import {CurrentTrialForm,emptySelection} from './TrialForm';
+import TrialForm,{CurrentTrialForm,emptySelection} from './TrialForm';
 import {api} from './api';
 vi.mock('./api',()=>({api:vi.fn(),savedSession:()=>({grant:'grant'})}));
 vi.mock('./EmployeeLocation',()=>({AadhaarUpload:()=>null}));
 afterEach(()=>{cleanup();localStorage.clear();sessionStorage.clear();vi.clearAllMocks();vi.useRealTimers();});
+it('shows Jayant OB in the Trial Form while retaining the existing East routing value',async()=>{
+ vi.mocked(api).mockResolvedValue({admin:true,sites:[]} as any);
+ render(<TrialForm selection={{...emptySelection,region:'NCL'}} profile={{permissions:{adminLevel:'Global'}} as any}/>);
+ const site=screen.getByLabelText('Trial site') as HTMLSelectElement;
+ expect(Array.from(site.options).map(option=>[option.value,option.text])).toContainEqual(['Jayant OB East','Jayant OB']);
+});
 async function setup(result:'PASS'|'FAIL'){
  vi.useFakeTimers();vi.mocked(api).mockImplementation(async(_grant,path)=>path==='telegram/trial-history'?{matches:[{formNo:'TF/old',result,site:'Sasti OB',trialDate:'2026-11-01',savedAt:''}]} as any:{} as any);
  const view=render(<CurrentTrialForm selection={{...emptySelection,employeeGroup:'OB / COAL',department:'Driver',site:'Sasti OB'}}/>);

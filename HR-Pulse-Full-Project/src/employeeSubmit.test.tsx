@@ -7,16 +7,24 @@ vi.mock('./api',async original=>({...await original<typeof import('./api')>(),sa
 import EmployeeLocation from './EmployeeLocation';
 afterEach(cleanup);
 
+it('has no successful completed-form path that reports a draft save',async()=>{
+ const source=await import('./EmployeeLocation.tsx?raw').then(module=>module.default as string);
+ expect(source).not.toContain('Employee saved as draft. Assign and enable the site hierarchy before submitting for approval.');
+ expect(source).toContain('result.submitted!==records.length');
+ expect(source).toContain('Employee submitted for joining approval. Editing is locked.');
+});
+
 for(const uploadFails of [false,true])it(`preserves all six-step entries and documents after ${uploadFails?'document upload':'employee save'} fails`,async()=>{
  requests.uploadFails=uploadFails; requests.failUpload=true; requests.api.mockClear();
  requests.api.mockImplementation(async(_grant:string,path:string)=>{
   if(path==='lookups')return [{id:'company-1',kind:'companies',code:'CMLL',name:'Caliber Mining and Logistics'}];
   if(path==='import/employees')return {imported:1,submitted:1};
+  if(path==='approvals/employees')return [{id:'pending-sasti',kind:'employees',code:'EMP-TEST',name:'Employee One',state:'PENDING',stage:0,approvers:['sitepm'],requested_by:'test',history:[],data:{siteName:'Sasti OB',officeData:{'Full Name *':'Employee One','Employee Category':'General Staff','Site *':'Sasti OB'}}}];
   if(path==='employee-documents'){if(requests.failUpload)throw Error('Document upload unavailable');return {saved:true};}
   if(path==='employee-code/next')return {code:'EMP-TEST'};
   return {rows:[],total:0,pageSize:50,managers:[]};
  });
- const {container}=render(<EmployeeLocation draftOwner="test" grant={uploadFails?"test-grant":undefined}/>);
+ const {container}=render(<EmployeeLocation canApprove draftOwner="test" grant={uploadFails?"test-grant":undefined}/>);
  const set=(name:string,value:string)=>fireEvent.change(container.querySelector(`[name="${name}"]`)!,{target:{value}});
  const upload=(label:string,name:string,type:string)=>fireEvent.change(screen.getByLabelText(label),{target:{files:[new File(['document'],name,{type})]}});
  await act(async()=>upload('Choose Aadhaar card from gallery','aadhaar.pdf','application/pdf'));
@@ -49,6 +57,10 @@ for(const uploadFails of [false,true])it(`preserves all six-step entries and doc
   requests.failUpload=false;
   fireEvent.click(screen.getByRole('button',{name:'Retry document upload'}));
   await waitFor(()=>expect(screen.queryByRole('heading',{name:'Document Checklist',level:2})).not.toBeInTheDocument());
+  expect(await screen.findByRole('heading',{name:'Employee Verify',level:2})).toBeVisible();
+  expect(await screen.findByText('Employee One')).toBeVisible();
+  expect(screen.getByText('PENDING',{exact:true})).toBeVisible();
+  expect(requests.api.mock.calls.some(call=>call[1]==='approvals/employees')).toBe(true);
   expect(requests.api.mock.calls.filter(call=>call[1]==='import/employees')).toHaveLength(1);
   expect(requests.api.mock.calls.filter(call=>call[1]==='employee-documents').length).toBeGreaterThan(1);
  }

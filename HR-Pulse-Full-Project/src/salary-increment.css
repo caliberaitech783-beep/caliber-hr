@@ -1,0 +1,36 @@
+/* Payroll Management › Salary Increment (SalaryIncrement.tsx). */
+.inc-lock{display:inline-block;margin:0 0 14px;padding:10px 16px;background:#f1e8f8;color:#4a2a6e;border-radius:10px;font-weight:600;font-size:14px}
+.inc-tabs{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.inc-tabs button{border:1px solid #e4daee;background:white;color:#6c5c7d;border-radius:10px;padding:10px 22px;font:inherit;min-height:44px;cursor:pointer}
+.inc-tabs button[aria-selected=true]{background:#4f2a78;border-color:#4f2a78;color:white;font-weight:600}
+.inc-who{display:flex;justify-content:flex-end;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:6px 0 12px}
+.inc-who label{display:grid;gap:4px;font-size:13px;color:#6c5c7d}
+.inc-who input{border:1px solid #e4daee;border-radius:10px;padding:9px 12px;font:inherit;background:#faf7fc;color:#30263c;min-width:140px}
+.inc-route{font-size:13px;color:#6c5c7d;padding-bottom:10px}
+.inc-route b{font-weight:500}.inc-route b.on{background:#4f2a78;color:white;border-radius:999px;padding:4px 12px;font-weight:600}
+.inc-card{background:white;border:1px solid #e4daee;border-radius:14px;padding:18px;color:#30263c}
+.inc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 18px}
+.inc-grid label{display:grid;gap:6px;font-size:14px;font-weight:600;color:#30263c;align-content:start}
+.inc-grid label small{font-weight:400;color:#7d7890}.inc-grid label i{color:#c2187a;font-style:normal}
+.inc-grid label.wide{grid-column:span 2}
+.inc-grid label span{font-weight:400;font-size:12px;color:#7d7890}
+.inc-grid :is(input,select){border:1px solid #ded4e9;border-radius:10px;padding:11px 12px;font:inherit;font-weight:400;background:white;color:#30263c;min-height:46px;width:100%;box-sizing:border-box}
+.inc-grid :is(input,select):disabled{background:#f6f3f9;color:#9b8fa8}
+.inc-msg{display:flex;align-items:center;gap:10px;margin:16px 0 0;padding:12px 16px;background:#f4eefa;border-radius:10px;color:#4c3f5a;font-size:14px}
+.inc-msg .shift-refresh{margin-left:auto}
+.inc-done{margin:12px 0 0;padding:10px 14px;background:#e1f5ee;color:#085041;border-radius:10px;font-size:14px}
+.inc-preview{margin-top:14px;border:1px solid #e4daee;border-radius:12px}
+.inc-arrear{width:110px;border:1px solid #ded4e9;border-radius:8px;padding:5px 8px;font:inherit;text-align:right}
+.inc-actions{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:16px}
+.inc-ghost{border:1px solid #c9b6dc;background:white;color:#4f2a78;border-radius:10px;padding:11px 18px;font:inherit;font-weight:600;min-height:44px;cursor:pointer}
+.inc-ghost:disabled{opacity:.5;cursor:default}.inc-ghost.danger{color:#a3263b;border-color:#e3b8c0}
+.inc-remark{display:grid;gap:4px;font-size:13px;color:#6c5c7d;flex:1;min-width:220px}
+.inc-remark input,.inc-filter :is(input,select){border:1px solid #ded4e9;border-radius:10px;padding:10px 12px;font:inherit}
+.inc-filter{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px;color:#6c5c7d;font-size:13px}
+.inc-filter label{display:grid;gap:4px}
+.inc-request{margin-top:14px;border:1px solid #e4daee;border-radius:12px}
+.inc-request .lpc-runline{border:0;border-bottom:1px solid #e4daee}
+.inc-person{border:1px solid #e4daee;border-radius:12px;margin-bottom:12px}
+.inc-person small+b+small{margin-top:2px}
+.inc-rules h2{font-size:17px;margin:4px 0 8px;color:#4f2a78}.inc-rules h2+ol,.inc-rules h2+ul{margin:0 0 16px;padding-left:22px;line-height:1.7;font-size:14px}
+@media(max-width:640px){.inc-grid label.wide{grid-column:auto}.inc-who{justify-content:flex-start}}

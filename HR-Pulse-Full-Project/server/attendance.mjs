@@ -187,7 +187,17 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
    const {from,to}=validateRange(params);
    const siteText=String(params.get('site')||'').trim().slice(0,200);
    const siteId=siteText?(await pool.query("SELECT id::text FROM hr_records WHERE kind='sites' AND (id::text=$1 OR lower(name)=lower($1) OR lower(code)=lower($1)) LIMIT 1",[siteText])).rows[0]?.id||'':'';
-   return checkHrCalendar(pool,String(params.get('code')||'').slice(0,40),from,to,indiaDay(),siteId);
+   /* Security audit, 8 Dec 2026, finding 10: a login limited to some sites could check any employee of the company by number.
+      It now answers only for an employee who has a joining record or an Employee Master line at one of its own sites. */
+   const code=String(params.get('code')||'').slice(0,40),allowed=await siteIds(pool,profile);
+   if(allowed!==null&&code.trim()){
+    const own=allowed.map(String);
+    if(siteId&&!own.includes(siteId))fail(siteAccessMessage(profile),403);
+    const mine=(await pool.query(`SELECT 1 FROM hr_records e WHERE e.kind='employees' AND hr_employee_number(e.code)=hr_employee_number($1) AND e.data->>'siteId'=ANY($2::text[])
+      UNION ALL SELECT 1 FROM hr_employee_master_register r WHERE hr_employee_number(r.data->>'employeeId')=hr_employee_number($1) AND r.site_id::text=ANY($2::text[]) LIMIT 1`,[code,own])).rows.length;
+    if(!mine)fail('No employee with this number is at a site assigned to your login.',403);
+   }
+   return checkHrCalendar(pool,code,from,to,indiaDay(),siteId);
   }
   if(route.startsWith('dat/'))return datImport(profile,route,method,input,params);
   const retainedRoutes=new Set(['policy','punctuality','register']);

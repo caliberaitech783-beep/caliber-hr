@@ -11,7 +11,8 @@
    Rule 4  status, top down: ≥ WH − 1 h → P (green); ≥ WH/2 → P (orange: hours short); else A (hours shown).
            No half day (owner, 3 Dec 2026: "remove the half day ... consider it as full day"): the old HD band
            (WH/2 up to WH/2 + 1 h) is a full day P (orange). Biometric never gives HD.
-   Rule 5  no pair: only In stays MP. An unmatched Out is P at every site (owner, 3 Dec 2026). An In whose Out is
+   Rule 5  no pair: only In stays MP. An unmatched Out is P at every site up to 30 Nov 2026 (owner, 3 Dec 2026)
+           and MP, like a lone In, from OUT_ONLY_MP_FROM, 1 Dec 2026 (14 Dec 2026). An In whose Out is
            more than 24:00 later stays MP. The result is on the date of the punch left alone.
            Hard rule (owner, 5 Dec 2026): on 1–30 Nov 2026 a single punch with no duty of the date is P (singlePunchDay).
    Rule 5a (owner, 29 Nov 2026) a date with a duty and an extra or unmatched punch is P when its hours reach the P limit
@@ -66,6 +67,17 @@ export function singlePunchDay(date, punches) {
   if (date < SINGLE_PUNCH_FROM || date > SINGLE_PUNCH_TO || !punches.length) return false;
   const times = punches.map(p => Date.parse(p.at.replace(' ', 'T') + 'Z') / 1000);
   return Math.max(...times) - Math.min(...times) <= SINGLE_PRESS_SECONDS;
+}
+/** From this date a date with only Out punch(es) is MP, not P (14 Dec 2026, replaces the all-dates rule of 3 Dec 2026). */
+export const OUT_ONLY_MP_FROM = '2026-12-01';
+/** 14 Dec 2026: an MP day left with one punch only is pink on the screens, more than one stays blue. 'In' or 'Out' when the
+    punches left without a duty are one press of one key (the same press again within SINGLE_PRESS_SECONDS counts once), else ''.
+    It is only the colour: the status of the day is decided by the rules above. */
+export function onePunchKey(punches) {
+  if (!punches.length) return '';
+  const kind = punches.every(p => isIn(p.key)) ? 'In' : punches.every(p => isOut(p.key)) ? 'Out' : '';
+  const times = punches.map(p => Date.parse(p.at.replace(' ', 'T') + 'Z') / 1000);
+  return kind && Math.max(...times) - Math.min(...times) <= SINGLE_PRESS_SECONDS ? kind : '';
 }
 export const isIn = key => key === '0' || key === '4';
 export const isOut = key => key === '1' || key === '5';
@@ -236,20 +248,22 @@ export function rateDays({punches, dates, wh, machineDays}) {
     const extra = dayDuties.flatMap(d => d.extra);
     const lines = [...dayDuties.map(dutyText), ...dayDuties.flatMap(d => d.extra.map(p => extraText(d, p))),
       ...dayAlone.map(a => `${punchText(a.punch)} → (${a.reason})`)];
-    // Rule 5 (owner, 3 Dec 2026): an unmatched Out, with no duty of this date, is Present at every site. An unmatched
+    // Rule 5 (owner, 3 Dec 2026): an unmatched Out, with no duty of this date, is Present at every site before
+    // OUT_ONLY_MP_FROM; from that date it is MP (14 Dec 2026). An unmatched
     // In remains MP. box: the two short lines of a day that still needs review.
     if (dayAlone.length && !dayDuties.length) {
       const [a] = dayAlone, p = base.punches.find(x => x.at === a.punch.at && x.key === a.punch.key);
       const short = /less than 1:00/.test(a.reason) ? 'No Out after 1 h' : /more than/.test(a.reason) ? 'Over 16 h' : isIn(a.punch.key) ? 'No Out after' : isOut(a.punch.key) ? 'No In before' : 'Unknown key';
       const single = singlePunchDay(date, dayAlone.map(one => one.punch));
-      if (dayAlone.every(one => isOut(one.punch.key))) return {...base, status: 'P', tone: 'green', marked: true, ...(single ? {singlePunch: true} : {}),
+      const pressed = onePunchKey(dayAlone.map(one => one.punch));
+      if (date < OUT_ONLY_MP_FROM && dayAlone.every(one => isOut(one.punch.key))) return {...base, status: 'P', tone: 'green', marked: true, ...(single ? {singlePunch: true} : {}),
         calc: [...lines, 'Unmatched OUT punch counts as present at every site → P']};
       // Hard rule (owner, 5 Dec 2026): a single punch of 1–30 Nov 2026 is Present, a full paid day, whatever its time.
       if (single) return {...base, status: 'P', tone: 'green', marked: true, singlePunch: true, calc: [...lines, SINGLE_PUNCH_NOTE]};
       // Hard rule (owner, 5 Dec 2026): only In punches on a date of 1–30 Nov 2026, however many and however far apart, is Present.
       if (singlePunchDate(date) && dayAlone.every(one => isIn(one.punch.key))) return {...base, status: 'P', tone: 'green', marked: true, singlePunch: true, inOnly: true,
         calc: [...lines, IN_ONLY_NOTE]};
-      return {...base, status: 'MP', tone: '', box: [`${p.time} ${p.kind}`.trim(), short + (dayAlone.length > 1 ? ` +${dayAlone.length - 1}` : '')], calc: [...lines, '→ MP']};
+      return {...base, status: 'MP', tone: '', ...(pressed ? {onePunch: pressed} : {}), box: [`${p.time} ${p.kind}`.trim(), short + (dayAlone.length > 1 ? ` +${dayAlone.length - 1}` : '')], calc: [...lines, '→ MP']};
     }
     if (dayDuties.length) {
       const sum = dayDuties.length > 1 ? [`Total = ${dayDuties.map(d => hm(d.minutes)).join(' + ')} = ${hm(minutes)}`] : [];
@@ -281,7 +295,7 @@ export function rateDays({punches, dates, wh, machineDays}) {
     The punches, duties and the calculation of the day stay, with one more line that says why it is P. */
 export const EXCEPTION_NOTE = 'On the Biometric Exception Master: no punch needed → P';
 export function exemptDay(day) {
-  const {box, marked, wrongKey, firstLast, ...rest} = day;
+  const {box, marked, wrongKey, firstLast, onePunch, ...rest} = day;
   return {...rest, status: 'P', tone: 'green', exception: true, calc: [...(day.calc || []).filter(line => !/^→ MP$/.test(line)), EXCEPTION_NOTE]};
 }
 

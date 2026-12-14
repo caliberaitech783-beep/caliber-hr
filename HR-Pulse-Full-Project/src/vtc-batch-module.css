@@ -5,3 +5,7 @@
 .vtc-module-options button:focus-visible{outline:3px solid rgba(109,47,145,.25);outline-offset:2px}
 .vtc-batch-module iframe{display:block;width:100%;min-height:calc(100vh - 128px);border:0;background:#fbf7fb}
 @media(max-width:760px){.vtc-batch-module,.vtc-batch-module iframe{min-height:calc(100vh - 122px)}.vtc-module-options{padding:10px}.vtc-module-options button{flex:1;padding:9px 8px;font-size:13px}}
+
+.vtc-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 18px 0}
+.vtc-head p{margin:0;max-width:80ch;font-size:13px;color:#687385}
+.vtc-head .vtc-apply{padding:9px 14px;border:0;border-radius:8px;background:linear-gradient(110deg,#522e90,#a92b79);color:#fff;font:inherit;font-weight:700;cursor:pointer}

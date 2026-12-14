@@ -6,11 +6,11 @@ import './shift-master.css';
 import './salary-hold.css';
 
 /* Payroll Management › Salary Hold (owner, 1 Dec 2026, his payroll deck steps 9 and 10). Only the named RHR
-   (vinodpinjarkar, viratsing, rohitkarade) hold the exceptions of the saved salary sheet and pass the rest; only the named
+   (vinodpinjarkar, viratsingh, rohitkarade) hold the exceptions of the saved salary sheet and pass the rest; only the named
    Directors (mohitchadda, manishchadda, rahulchadda) release a hold, by the OTP sent on the CALIBER HR bot or a tap on
    ✅ Release there, and approve. The sheet and its holds are Pulse-II's (Salary Processing › Review and approval), read
    and changed through HR Pulse's server (server/salary-hold.mjs). */
-export const SALARY_HOLD_RHR=['vinodpinjarkar','viratsing','rohitkarade'] as const;
+export const SALARY_HOLD_RHR=['vinodpinjarkar','viratsingh','rohitkarade'] as const;
 export const SALARY_HOLD_DIRECTORS=['mohitchadda','manishchadda','rahulchadda'] as const;
 export const salaryHoldRole=(actor:string):'RHR'|'Director'|''=>{const login=actor.trim().toLowerCase();
  return (SALARY_HOLD_RHR as readonly string[]).includes(login)?'RHR':(SALARY_HOLD_DIRECTORS as readonly string[]).includes(login)?'Director':'';};

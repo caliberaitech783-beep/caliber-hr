@@ -6,6 +6,23 @@ import {DEPUTATIONS_SQL} from './dat-deputation.mjs';
 import {createMisBiometricPunches,readPunchRange,personFeed,MIS_PUNCH_MAX_DAYS,MIS_PUNCH_READ_DAYS,MIS_DAT_MACHINES_SQL,MIS_DAT_PUNCHES_SQL,MIS_DAT_CORRECTIONS_SQL,MIS_DAT_EXCEPTIONS_SQL,MIS_DAT_LOCKED_ABSENT_SQL,MIS_FINAL_ATTENDANCE_SQL,
  EXCEPTION_REASON,LOCKED_ABSENT_REASON,LONG_DUTY_REASON,OWN_DUTY_REASON,RULE_BY} from './mis-biometric-punches.mjs';
 import {createApi} from './app.mjs';
+import {integrationRead} from './integration-read.mjs';
+
+test('the Pulse-II month feeds get a bounded read-only database window and release it',async()=>{
+ const calls=[];
+ const client={query:async config=>{calls.push(config);return {rows:[]};},release:()=>calls.push('release')};
+ assert.equal(await integrationRead({connect:async()=>client},async db=>{await db.query('SELECT 1');return 'ok';}),'ok');
+ assert.deepEqual(calls.slice(0,4).map(call=>call.text),['BEGIN READ ONLY',"SET LOCAL statement_timeout = '85000ms'",'SELECT 1','COMMIT']);
+ assert.ok(calls.slice(0,4).every(call=>call.query_timeout===85_000));
+ assert.equal(calls.at(-1),'release');
+});
+
+test('a failed Pulse-II month feed rolls back and releases its database connection',async()=>{
+ const calls=[];
+ const client={query:async config=>{calls.push(config.text);return {rows:[]};},release:()=>calls.push('release')};
+ await assert.rejects(integrationRead({connect:async()=>client},async()=>{throw Error('feed failed');}),/feed failed/);
+ assert.deepEqual(calls,['BEGIN READ ONLY',"SET LOCAL statement_timeout = '85000ms'",'ROLLBACK','release']);
+});
 
 const KEY='k'.repeat(40);
 const SASTI={id:'11111111-1111-4111-8111-111111111111',name:'Sasti OC'},JAYANT={id:'22222222-2222-4222-8222-222222222222',name:'Jayant OC'};

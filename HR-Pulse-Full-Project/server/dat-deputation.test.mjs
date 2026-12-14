@@ -150,7 +150,7 @@ test('Pulse-II gets the punches under the home site, as the person of the home s
 });
 
 /** The tables the OTP flow uses, in memory. */
-function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id]} = {}) {
+function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id], pms = [{username: 'ranjitdas', connected: true}]} = {}) {
   const s = {requests: [], entries: [], audit: [], sent: [], justAsked: false};
   const query = async (sql, q = []) => {
     if (/pg_advisory/.test(sql)) return {rows: []};
@@ -159,7 +159,7 @@ function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id]} = {}) {
     if (/SELECT count\(\*\)::int AS n FROM hr_dat_machines/.test(sql)) return {rows: [{n: machinesAt.includes(q[0]) ? 1 : 0}]};
     if (/FROM hr_dat_deputations WHERE status='ACTIVE' AND from_date<=\$2::date/.test(sql))
       return {rows: s.entries.filter(e => e.status === 'ACTIVE' && e.from_date <= q[1] && e.to_date >= q[0] && (e.register_id === q[2] || (e.work_site_id === q[3] && e.match_key === q[4])) && e.id !== q[5])};
-    if (/requested_at>now\(\)-make_interval/.test(sql)) return {rows: s.justAsked ? [{}] : []};
+    if (/requested_at>now\(\)-make_interval/.test(sql)) return {rows: (s.justAsked === 'race' ? (s.asks = (s.asks || 0) + 1) > 1 : s.justAsked) ? [{}] : []};
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.site_id === q[0] && r.status === 'PENDING' && r.changes.registerId === q[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: q[0], site_id: q[1], changes: JSON.parse(q[4]), directors: JSON.parse(q[5]), otp_hash: q[6], expires_at: q[7], attempts: 0, status: 'PENDING', action: q[10]}); return {rows: []}; }
     if (/SELECT \* FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === q[0])};
@@ -177,21 +177,22 @@ function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id]} = {}) {
   const api = createDeputation({query}, {findSite: async (_db, name) => sites.find(x => x.name === name) || (() => { throw Object.assign(new Error('Choose a site.'), {status: 404}); })(),
     tx: fn => fn({query}), audit: async (_db, actor, action, detail) => s.audit.push({actor, action, detail}),
     notify: async (_db, key, usernames, message) => s.sent.push({key, usernames, message}),
-    routeOf: async () => ({officeHr: ['damini'], directors: [{name: 'Mohit Chadda', username: 'mohitchadda'}, {name: 'Manish Chadda', username: 'manishchadda'}]}),
+    routeOf: async () => ({officeHr: ['damini'], directors: [{name: 'Mohit Chadda', username: 'mohitchadda'}]}), pmsOf: async (_db, site) => { s.pmSites = [...(s.pmSites || []), site.name]; return pms; },
     idCandidates: async () => ({key: '', lines: candidates}), usesAForm, canonical: canonicalDatBiometricId, canManage: profile => profile.actor === 'admin', today: () => '2026-12-08'});
   return {s, api};
 }
 const HR = {actor: 'damini', name: 'Damini'};
-const ask = {site: DDE.name, employeeId: 'CMPL012345', workSite: JAY.name, machineId: 'J501', from: '2026-12-03', to: '2026-12-10', reason: 'Sent to Jayant for drilling', directors: ['mohitchadda']};
+const ask = {site: DDE.name, employeeId: 'CMPL012345', workSite: JAY.name, machineId: 'J501', from: '2026-12-03', to: '2026-12-10', reason: 'Sent to Jayant for drilling'};
 const otpOf = message => /OTP: (\d{6})/.exec(message)[1];
 
-test('the entry is saved only with the Directors\' OTP, asked by the home site\'s Office HR', async () => {
+test('the entry is saved only with the OTP of the home site\'s PM, asked by the home site\'s Office HR', async () => {
   const {s, api} = flowDb();
   await assert.rejects(api({actor: 'someone'}, 'dat/deputation/otp', 'POST', ask), /Only the Office HR of Dudhichua OB East/);
   const asked = await api(HR, 'dat/deputation/otp', 'POST', ask);
-  assert.deepEqual([asked.code, asked.workSite, asked.sentTo], ['CMLL12345', 'Jayant OB', ['Mohit Chadda']]);
+  assert.deepEqual([asked.code, asked.workSite, asked.sentTo], ['CMLL12345', 'Jayant OB', ['ranjitdas']]);
+  assert.deepEqual([...new Set(s.pmSites)], [DDE.name], 'his own site\'s PM, not the PM of the site he works at');
   assert.equal(s.entries.length, 0, 'nothing is saved before the OTP');
-  assert.deepEqual(s.sent[0].usernames, ['mohitchadda']);
+  assert.deepEqual(s.sent[0].usernames, ['ranjitdas']);
   assert.match(s.sent[0].message, /Employee: CMLL12345 RAM KUMAR\nHome site: Dudhichua OB East\nWorking at: Jayant OB\nMachine user ID at Jayant OB: J501\nDates: 03-12-2026 to 10-12-2026/);
   await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: '000000'}), /Wrong OTP \(4 attempts left\)/);
   const done = await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)});
@@ -204,6 +205,14 @@ test('the entry is saved only with the Directors\' OTP, asked by the home site\'
   await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, from: '2026-12-08', to: '2026-12-12'}), /already working at another site from 03-12-2026 to 10-12-2026/);
 });
 
+// Security audit, 8 Dec 2026, finding 15: two presses at the same moment both passed the check made before the transaction.
+test('two OTP requests at the same moment: the second is refused inside the transaction, and nothing is sent', async () => {
+  const {api, s} = flowDb();
+  s.justAsked = 'race';
+  await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', ask), e => e.status === 429 && /less than a minute ago/.test(e.message));
+  assert.equal(s.sent.length, 0); assert.equal(s.requests.length, 0);
+});
+
 test('what is refused before an OTP is sent', async () => {
   const {s, api} = flowDb({lines: [RAM, {...MOHAN, site: DDE, code: 'CMLL7777', registerId: 'bbbbbbbb-0000-4000-8000-000000007777', status: 'LEFT'}]});
   await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, employeeId: 'CMLL9999'}), /not in Employee Master at Dudhichua OB East/);
@@ -213,8 +222,14 @@ test('what is refused before an OTP is sent', async () => {
   await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, to: '2026-12-01'}), /valid From date/);
   await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, to: '2027-03-31'}), /up to 92 days|92 days ahead/);
   await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, reason: 'go'}), /reason/);
-  await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, directors: []}), /at least one Director/);
   assert.equal(s.sent.length, 0);
+});
+
+test('no PM, a PM not on the bot, or a PM asking for himself: nothing is sent', async () => {
+  const refused = async (pms, profile, words) => { const {s, api} = flowDb({pms}); await assert.rejects(api(profile, 'dat/deputation/otp', 'POST', ask), words); assert.equal(s.sent.length + s.requests.length, 0); };
+  await refused([], HR, /No PM is set for Dudhichua OB East/);
+  await refused([{username: 'ranjitdas', connected: false}], HR, /ranjitdas\) has not joined CMLLHRBOT/);
+  await refused([{username: 'damini', connected: true}], HR, /cannot approve your own request/);
 });
 
 test('at a WCL site the machine ID is the Employee ID: another person\'s number is refused; an NCL A-Form of another person is named in the OTP', async () => {
@@ -226,26 +241,26 @@ test('at a WCL site the machine ID is the Employee ID: another person\'s number 
   assert.match(ncl.s.sent[0].message, /At Jayant OB this machine ID is also Employee Master line CMLL0738 SITA JAYANT: on these dates those punches go to CMLL12345/);
 });
 
-test('ending early, or before it began, is also by the Directors\' OTP; a waiting request can be cancelled', async () => {
+test('ending early, or before it began, is also by the PM\'s OTP; a waiting request can be cancelled', async () => {
   const {s, api} = flowDb();
   const asked = await api(HR, 'dat/deputation/otp', 'POST', ask);
   await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)});
   const entry = s.entries[0].id;
-  await assert.rejects(api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-10', reason: 'Came back early', directors: ['mohitchadda']}), /before 10-12-2026/);
-  const end = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-05', reason: 'Came back early', directors: ['mohitchadda']});
+  await assert.rejects(api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-10', reason: 'Came back early'}), /before 10-12-2026/);
+  const end = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-05', reason: 'Came back early'});
   assert.match(s.sent[1].message, /Ends: 05-12-2026 \(was 03-12-2026 to 10-12-2026\)/);
   await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: end.id, otp: otpOf(s.sent[1].message)});
   assert.deepEqual([s.entries[0].status, s.entries[0].to_date], ['ACTIVE', '2026-12-05']);
-  const gone = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-02', reason: 'Never went there', directors: ['mohitchadda']});
+  const gone = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-02', reason: 'Never went there'});
   assert.deepEqual(await api(HR, 'dat/deputation/cancel', 'POST', {site: DDE.name, id: gone.id}), {cancelled: true});
   await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: gone.id, otp: otpOf(s.sent[2].message)}), /cancelled/);
-  const again = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-02', reason: 'Never went there', directors: ['mohitchadda']});
+  const again = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-02', reason: 'Never went there'});
   assert.match(s.sent[3].message, /Ends before it begins: the entry of 03-12-2026 to 05-12-2026 is cancelled/);
   await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: again.id, otp: otpOf(s.sent[3].message)});
   assert.equal(s.entries[0].status, 'CANCELLED');
 });
 
-test('the message the Directors get', () => {
+test('the message the PM gets', () => {
   const text = deputeMessage({home: 'Dudhichua OB East', work: 'Jayant OB', line: RAM, machineId: 'J501', from: '2026-12-03', to: '2026-12-10', reason: 'Drilling', otp: '123456', requestedBy: 'Damini'});
   assert.match(text, /On these dates his punches on Jayant OB's machines count at Dudhichua OB East, not at Jayant OB\./);
   assert.match(text, /OTP: 123456 \(valid 15 min\)/);
@@ -268,4 +283,23 @@ test('Pulse-II feed of the entries (step C): key checked, Pulse-II site names, a
   // No table yet (before the schema ran): an empty list, so Pulse-II does what it did before.
   const none = createMisDeputations({query: async () => { throw Object.assign(new Error('missing'), {code: '42P01'}); }}, {syncKey: key});
   assert.deepEqual((await none.misDeputations(key)).deputations, []);
+});
+
+test('the PM is found by the site\'s code, also for the sites the Hierarchy names differently', async () => {
+  const {createDatImport} = await import('./dat-import.mjs');
+  const {hierarchyTemplates} = await import('./joining-hierarchy.mjs');
+  const hierarchies = hierarchyTemplates.map(t => ({code: t.code, data: {steps: t.steps.map(s => ({...s, approvers: s.label === 'Project Manager' ? ['pm.' + t.code.toLowerCase()] : []}))}}));
+  const asked = async name => {
+    const pool = {query: async (sql, args) => {
+      if (sql.includes("kind='joiningHierarchies'")) return {rows: hierarchies};
+      if (sql.includes('FROM hr_telegram_accounts')) return {rows: args[0].filter(a => a !== 'pm.wcl-sasti').map(actor => ({actor}))};
+      if (sql.includes("kind='sites'") && sql.includes('lower(regexp_replace(btrim(name)')) return {rows: [{id: JAY.id, name}]};
+      return {rows: []};
+    }};
+    const out = await createDatImport(pool, {today: () => '2026-12-14'})({actor: 'damini', menus: []}, 'dat/deputation', 'GET', {}, new URLSearchParams({site: name}));
+    return out.approval.pms;
+  };
+  for (const [name, code] of [['Jayant OB', 'ncl-jayant'], ['Jayant OB West', 'ncl-jayant-w'], ['Dudhichua OB East', 'ncl-dude'], ['Dudhichua OB West', 'ncl-dudw'], ['Majri OC', 'wcl-majri'], ['Dhoptala OC', 'wcl-dhoptala'], ['Gauri Pauni OC', 'wcl-gauri']])
+    assert.deepEqual(await asked(name), [{username: 'pm.' + code, connected: true}], name);
+  assert.deepEqual(await asked('Sasti OC'), [{username: 'pm.wcl-sasti', connected: false}]);
 });

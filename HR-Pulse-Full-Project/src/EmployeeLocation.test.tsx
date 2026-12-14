@@ -2,6 +2,7 @@
 vi.mock('./paddleOcr',()=>({readPaddlePasses:vi.fn(async()=>({text:'',warning:''})),readPaddleText:vi.fn(async()=>'')}));
 import {writeFile,utils} from 'xlsx';
 import {download,parseCsv} from './api';
+import {employeeUpdateSections} from './employeeUpdateSections';
 vi.mock('xlsx',async importOriginal=>({...await importOriginal<typeof import('xlsx')>(),writeFile:vi.fn()}));
 vi.mock('./api',async importOriginal=>({...await importOriginal<typeof import('./api')>(),download:vi.fn()}));
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
@@ -118,6 +119,15 @@ describe('Employee Master tabs',()=>{
   expect(options(screen.getByLabelText('Select company') as HTMLSelectElement)).toEqual([
    'Select company','CALIBER MINING AND LOGISTICS LIMITED','CMPL SCR JOINT VENTURE',
   ]);
+ });
+
+ it('offers only WCL as the region of CMPL SCR Joint Venture in OB / COAL',()=>{
+  render(<EmployeeLocation employeeGroup="OB / COAL"/>);
+  const region=screen.getByLabelText('Select region') as HTMLSelectElement;
+  fireEvent.change(region,{target:{value:'NCL'}});
+  fireEvent.change(screen.getByLabelText('Select company'),{target:{value:'Caliber Mining And Logistics Ltd SCR JV'}});
+  expect(Array.from(region.options,option=>option.text)).toEqual(['Select region','WCL']);
+  expect(region.value).toBe('');
  });
 
  it('keeps empty site dropdowns for Chadda and KSR in Corporate / HO',()=>{
@@ -245,12 +255,9 @@ describe('Employee Master tabs',()=>{
   expect(site.value).toBe('');
   expect(posting().value).toBe('');
   expect(names(site)).toEqual(['Select site','Sasti OB']);
-  fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'NCL'}});
-  expect(names(site)).toEqual(['Select site']);
-  expect(names(posting())).toEqual(['Select']);
-  expect(posting().required).toBe(false);
-  expect(site.value).toBe('');
+  expect(names(screen.getByLabelText('Select region') as HTMLSelectElement)).toEqual(['Select region','WCL']);
   fireEvent.change(company,{target:{value:'Caliber Mining And Logistics Ltd'}});
+  fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'NCL'}});
   expect(names(site)).toEqual(['Select site','Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West']);
   expect(names(posting())).toEqual(['Select','Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West']);
  });
@@ -280,6 +287,28 @@ describe('Employee Master tabs',()=>{
   render(<EmployeeLocation grant="test-grant"/>);fireEvent.click(screen.getByRole('button',{name:'Update Existing Employee'}));
   await waitFor(()=>expect(fetchMock).toHaveBeenCalled());
   expect(fetchMock.mock.calls.some(([url])=>String(url).includes('records/employees?page=1&search=&status=ACTIVE'))).toBe(true);
+ });
+ it('imports changes to an approved employee as an edit of only the changed cells',async()=>{
+  const employee={id:'e1',code:'EMP-01',name:'First Employee',status:'ACTIVE',version:2,data:{officeData:{'Employee Code':'EMP-01','Full Name *':'First Employee','Mobile *':'9876543210','Bank Account No':'00123456789'}}};
+  const writes:{method?:string;body:unknown}[]=[];const notice=vi.fn();
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+   if(options?.method&&options.method!=='GET'){writes.push({method:options.method,body:JSON.parse(String(options.body))});return Response.json(employee);}
+   return Response.json({rows:[employee],total:1,pageSize:50});
+  }));
+  try{
+   const {utils,write}=await import('xlsx');
+   render(<EmployeeLocation grant="test-grant" notice={notice}/>);
+   fireEvent.click(screen.getByRole('button',{name:'Update Existing Employee'}));
+   await screen.findByRole('button',{name:'Edit First Employee (EMP-01)'});
+   const columns=employeeUpdateSections[0].columns,values:Record<string,string>={'Employee Code':'EMP-01','Full Name *':'First Employee','Mobile *':'9999999999'};
+   const workbook=utils.book_new();utils.book_append_sheet(workbook,utils.aoa_to_sheet([[...columns],columns.map(column=>values[column]??'')]),'Sheet1');
+   const file=new File([write(workbook,{type:'array',bookType:'xlsx'})],'update.xlsx');
+   Object.defineProperty(file,'arrayBuffer',{value:async()=>write(workbook,{type:'array',bookType:'xlsx'})});
+   fireEvent.change(screen.getByLabelText('Import employee file'),{target:{files:[file]}});
+   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:/^Import/}));
+   await waitFor(()=>expect(notice).toHaveBeenCalledWith(expect.stringContaining('1 employee')));
+   expect(writes).toEqual([{method:'PATCH',body:{version:2,officeData:{'Mobile *':'9999999999'}}}]);
+  }finally{vi.unstubAllGlobals();}
  });
  it('shows NCL Police verification and Self declaration as overdue after 20 days with an upload button',async()=>{
   const ncl={id:'ncl',code:'NCL-01',name:'NCL Employee',status:'ACTIVE',version:1,data:{officeData:{'Joining Category *':'NCL','Site *':'Jayant OB East','Joining Date *':'2020-01-01','Resident':'LOCAL','Police verification':'police.pdf'}}};

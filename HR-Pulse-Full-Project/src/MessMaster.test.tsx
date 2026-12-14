@@ -3,6 +3,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import MessMaster from './MessMaster';
 import App from './App';
 import {DEFAULT_MESS_SITES,MESS_PLANS,applyMessMaster,foodRule} from './salaryCalc';
+import {DEFAULT_POLICY} from '../server/attendance-policy.mjs';
 
 afterEach(()=>{applyMessMaster(null);vi.unstubAllGlobals();vi.restoreAllMocks();sessionStorage.clear();window.location.hash='';});
 const GRANT='a'.repeat(43);
@@ -115,30 +116,33 @@ it('a site login reads the saved master and has no Edit',async()=>{
  expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
 });
 
-it('Other Masters is a main menu just before Administration & Settings, with Mess Master and Import / Export; Master Configuration no longer has Mess Master',async()=>{
+it('Other Masters includes the HR Policy Master moved from Attendance Management',async()=>{
  const profile={name:'HR administrator',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Master Configuration','Administration & Settings']}};
  const sites=JSON.parse(JSON.stringify(DEFAULT_MESS_SITES));sites.find((s:any)=>s.site==='Sasti OB').rules[0].rate=240;
  window.location.hash='Master%20Configuration';
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:GRANT,profile}));
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.endsWith('/config')?{profile,modules:{},messMaster:{sites,plans:MESS_PLANS}}
-  :url.endsWith('/mess-master')?savedReply({canWrite:false}):url.endsWith('/lookups')?[]:{rows:[],total:0})));
+  :url.endsWith('/mess-master')?savedReply({canWrite:false}):url.endsWith('/attendance/policy')?{policy:DEFAULT_POLICY,version:0,updatedBy:'',updatedAt:null,canEdit:false}:url.endsWith('/lookups')?[]:{rows:[],total:0})));
  render(<App/>);
  const configuration=await screen.findByRole('region',{name:'Master Configuration'});
  await waitFor(()=>expect(foodRule('Sasti OB','HPC','Camp','','')?.r).toBe(240));
  expect(within(configuration).queryByRole('button',{name:'Mess Master'})).toBeNull();
- // The sidebar: Other Masters right before Administration & Settings, with its two sub menus.
+ // The sidebar: Other Masters right before Administration & Settings, with its master sub menus.
  const sidebar=screen.getByRole('complementary');
  const mains=within(sidebar).getAllByRole('button').map(button=>button.getAttribute('title')).filter(Boolean);
  expect(mains.indexOf('Other Masters')).toBe(mains.indexOf('Administration & Settings')-1);
  fireEvent.click(within(sidebar).getByRole('button',{name:'Other Masters'}));
  const submenu=await within(sidebar).findByLabelText('Other Masters submenus');
- expect(within(submenu).getAllByRole('button').map(button=>button.textContent)).toEqual(['Mess Master','Salary Head Master','Import / Export']);
+ expect(within(submenu).getAllByRole('button').map(button=>button.textContent)).toEqual(['Mess Master','Salary Head Master','HR Policy Master','Import / Export']);
  const other=await screen.findByRole('region',{name:'Other Masters'});
  expect(await within(other).findByRole('heading',{name:'Mess Master'})).toBeVisible();
  fireEvent.click(within(submenu).getByRole('button',{name:'Import / Export'}));
  expect(await within(other).findByRole('heading',{name:'Import / Export'})).toBeVisible();
  expect(within(other).getByRole('button',{name:'Import / Export'})).toHaveAttribute('aria-pressed','true');
  expect(within(other).getByRole('button',{name:'Download Excel'})).toBeVisible();
+ fireEvent.click(within(submenu).getByRole('button',{name:'HR Policy Master'}));
+ expect(await within(other).findByRole('heading',{name:'HR policy · attendance'})).toBeVisible();
+ expect(within(other).getByRole('button',{name:'HR Policy Master'})).toHaveAttribute('aria-pressed','true');
 });
 
 it('a login without Master Configuration does not see Other Masters',async()=>{

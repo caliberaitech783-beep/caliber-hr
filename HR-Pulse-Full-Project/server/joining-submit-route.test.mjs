@@ -25,6 +25,7 @@ function fixture({siteCode,hierarchyActive=false,steps=obSteps}){
  const db={release(){},async query(sql,params=[]){
   if(/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)||sql.includes('pg_advisory'))return {rows:[],rowCount:0};
   if(sql.startsWith('INSERT INTO hr_records')&&params[1]==='employees'){saved={id:params[0],kind:'employees',code:params[2],name:params[3],data:params[4],status:params[5],version:1};return {rows:[saved],rowCount:1};}
+  if(sql.startsWith('SELECT id FROM hr_records WHERE kind=$1')&&params[0]==='sites'&&params[1]===siteCode)return {rows:[{id:siteId}],rowCount:1};
   if(saved&&sql.startsWith('SELECT * FROM hr_records WHERE id=$1')&&params[0]===saved.id)return {rows:[saved],rowCount:1};
   if(sql.startsWith('SELECT * FROM hr_records WHERE id=$1 AND kind=$2'))return {rows:[{id:params[0],kind:params[1],code:params[1]==='sites'?siteCode:'C1',name:'Ref',status:'ACTIVE',data:{}}],rowCount:1};
   if(sql.startsWith('INSERT INTO hr_approvals')){approvals.push({sql,params});return {rows:[{id:params[0]}],rowCount:1};}
@@ -48,6 +49,14 @@ test('OB / COAL site: Submit Employee goes Site PM → Office HR → Regional HR
  }
 });
 
+test('completed Sasti joining recovers its selected site from office data and uses the enabled Office Staff hierarchy',async()=>{
+ const {service,approvals}=fixture({siteCode:'WCL-SASTI',hierarchyActive:true});
+ const selectedByName={...employee,siteId:'',__officeData:{...officeData,'Site *':'Sasti OB','Site / Project':'Sasti OB','Accommodation Category':'Camp','Mess Plan':'NO'}};
+ assert.deepEqual(await service.importEmployees(profile,[selectedByName],true),{imported:1,submitted:1,status:'PENDING'});
+ assert.equal(approvals.length,1);
+ assert.deepEqual(routeOf(approvals[0]),['site.pm','office.hr','viratsingh','mohitchadda,manishchadda,rahulchadda']);
+});
+
 test('OB / COAL site without Site PM or Office HR: a clear message, never a silent draft',async()=>{
  const {service,approvals}=fixture({siteCode:'WCL-MAJRI'});
  await assert.rejects(service.importEmployees(profile,[employee],true),e=>e.status===409&&/Set the Site PM \(Project Manager\) and Office HR for Jayant OB in Approval Master › Hierarchy/.test(e.message));
@@ -64,8 +73,38 @@ test('the offices (started by their office HR) still go into approval without a 
  }
 });
 
-test('a site outside every region still needs an enabled saved hierarchy',async()=>{
+test('a completed employee submission outside every configured route returns an error instead of a silent draft',async()=>{
  const {service,approvals}=fixture({siteCode:'OTHER-SITE'});
- assert.deepEqual(await service.importEmployees(profile,[employee],true),{imported:1,submitted:0,status:'DRAFT'});
+ await assert.rejects(service.importEmployees(profile,[employee],true),/Configure an active approval-matrix rule/);
  assert.equal(approvals.length,0);
+});
+
+import {siteProjectMismatch} from './joining-required.mjs';
+test('Jayant legacy and restored draft site names match East in both directions, never West',()=>{
+ const east=['Jayant OB','Jayant OB East','JAYANT OB','  jayant ob east  '];
+ for(const site of east)for(const project of east){
+  const draft={'Site *':site,'Site / Project':project};
+  assert.equal(siteProjectMismatch(draft),'');
+  assert.deepEqual(draft,{'Site *':site,'Site / Project':project},'validation preserves saved draft fields');
+ }
+ for(const alias of east){
+  assert.match(siteProjectMismatch({'Site *':alias,'Site / Project':'Jayant OB West'}),/must be the selected site/);
+  assert.match(siteProjectMismatch({'Site *':'Jayant OB West','Site / Project':alias}),/must be the selected site/);
+ }
+ assert.equal(siteProjectMismatch({'Site *':'Jayant OB West','Site / Project':'JAYANT OB WEST'}),'');
+ assert.match(siteProjectMismatch({'Site *':'Jayant OB East','Site / Project':'Majri OB'}),/must be the selected site/);
+});
+
+test('Dudhichua East joining accepts reversed OB word order in saved drafts without matching West',()=>{
+ const east=['Dudhichua OB East','DUDHICHUA EAST OB','Dhudhichua East OB','Dudichua OB East','  dudhichua east ob  '];
+ for(const site of east)for(const project of east){
+  const office={'Site *':site,'Site / Project':project};
+  assert.equal(siteProjectMismatch(office),'');
+  assert.deepEqual(office,{'Site *':site,'Site / Project':project});
+ }
+ for(const site of east)for(const west of ['Dudhichua OB West','DUDHICHUA WEST OB','Dhudhichua OB West']){
+  assert.match(siteProjectMismatch({'Site *':site,'Site / Project':west}),/must be the selected site/);
+  assert.match(siteProjectMismatch({'Site *':west,'Site / Project':site}),/must be the selected site/);
+ }
+ assert.match(siteProjectMismatch({'Site *':'Dudhichua OB East','Site / Project':'Jayant OB East'}),/must be the selected site/);
 });

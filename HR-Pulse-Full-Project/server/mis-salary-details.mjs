@@ -22,7 +22,7 @@
 // Pulse-II would otherwise pay one person into another's account. Values that are not valid are left blank.
 import {keyMatches} from './attendance.mjs';
 import {employeeNumber} from './employee-number.mjs';
-import {isEmployeeEntry,employeeSourceFields} from './employee-master-register.mjs';
+import {isEmployeeEntry,employeeSourceFields,reportBankDetails} from './employee-master-register.mjs';
 import {categorySkill,skillCode,salarySchemeCode,salaryAmount,isSiteStaffScheme} from './salary-classification.mjs';
 import {messFor,accommodationValue,messSiteName,messPlanValue} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
@@ -101,7 +101,11 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
   if(camp||plan){const where=JSON.stringify([text(row.site_name),camp,plan]),held=campByNumber.get(number);campByNumber.set(number,held===undefined||held===where?where:null);}
   const skill=categorySkill(row.category);
   if(skill){const held=skillByNumber.get(number);if(held&&held!==skill)twoSkills.add(number);else skillByNumber.set(number,skill);}
-  const bank=cleanBank({bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc});
+  // The bank as Employee Master › Bank Details shows it: the line's own fields, else its imported workbook columns
+  // (Bank Name, IFSC Code, Account No…). Dhoptala OB 2nd, 8 Dec 2026: Bank Details showed every account, yet Pulse-II's
+  // salary sheet had no IFSC, account or bank, because this feed read only the line's own fields.
+  const shownBank=reportBankDetails({bankName:row.bank_name,accountNo:row.account_no,ifscCode:row.ifsc,sources:sourceFields(row.sources)});
+  const bank=cleanBank({bankName:shownBank.bankName,accountNo:shownBank.accountNo,ifsc:shownBank.ifscCode});
   if(!bank)continue;
   const seen=bankByNumber.get(number);
   if(seen&&(seen.accountNo!==bank.accountNo||seen.ifsc!==bank.ifsc))ambiguous.add(number);

@@ -65,6 +65,9 @@ test('the route answers only Pulse-II\'s key, reads only, for up to 31 dates',as
  assert.ok(holidayQuery);assert.match(holidayQuery[0],/h\.status IN \('ACTIVE','APPROVED'\)/);assert.match(holidayQuery[0],/2026-11-08/);assert.match(holidayQuery[0],/2026-11-09/);assert.match(holidayQuery[0],/paid \(ph\)/i);
  assert.deepEqual(holidayQuery[1],['2026-11-01','2026-11-30']);
  assert.deepEqual(answer.gatePassRule,{freeMinutes:60,hoursPerDay:8},'the Attendance Policy rule goes with the gate passes');
+ const readCount=queries.length;
+ assert.equal(await feed.misLeaveOd(KEY,{from:'2026-11-01',to:'2026-11-30'}),answer,'the same month shares the completed feed');
+ assert.equal(queries.length,readCount,'the cached feed does not repeat the heavy month queries for every site');
  const server=createApi({query:async()=>({}),service:{misLeaveOd:(key,query)=>feed.misLeaveOd(key,query)}}).listen(0);
  try{
   const url=`http://127.0.0.1:${server.address().port}/api/integrations/mis/leave-od?from=2026-11-01&to=2026-11-30`;

@@ -5,7 +5,7 @@ import {trialReviewStage} from './trial-review.mjs';
 
 export function validateTrialJoining(trial, employee, office) {
   if (!trial || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(trial.id)
-      || !/^TF\/\d{4}-\d{2}\/\d{4,}$/.test(trial.formNo)
+      || !/^TF\/\d{4}-\d{2}\/\d{3,}$/.test(trial.formNo)
       || trial.stage!=='done' || trial.result!=='PASS' || !['Driver','Operator'].includes(trial.post)
       || !Array.isArray(trial.history) || trialReviewStage(trial.history)!=='done') {
     throw invalid('A completed Driver or Operator trial with a PASS result is required.');

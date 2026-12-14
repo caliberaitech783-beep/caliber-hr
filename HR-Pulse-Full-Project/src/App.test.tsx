@@ -3,6 +3,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import App,{setStartupRetryPause,temporaryStartupError} from './App';
 import {setApiRetryPause} from './api';
 import appSource from './App.tsx?raw';
+import workspaceSource from './Workspace.tsx?raw';
 import * as joiningDrafts from './joiningDrafts';
 import {DOCS,type Trial} from './trial-workflow-preview/records';
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();setStartupRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));setApiRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));});
@@ -10,11 +11,16 @@ it('hides Administration even when assigned in the Pulse session',async()=>{
  const profile={name:'Test user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Administration']}};
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
  vi.stubGlobal('fetch',async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:{counts:[],sites:[]})));
- render(<App/>);await screen.findByRole('heading',{name:'Dashboard'},{timeout:3000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
+ const {container}=render(<App/>);await waitFor(()=>expect(container.querySelector('button[title="Dashboard"]')).not.toBeNull(),{timeout:5000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
 });
 describe('HR Pulse',()=>{it('shows login',()=>{render(<App/>);expect(screen.getByRole('heading',{name:'HR sign in'})).not.toBeNull()});it('toggles password visibility',()=>{render(<App/>);const password=screen.getByLabelText('Password');expect(password.getAttribute('type')).toBe('password');fireEvent.click(screen.getByRole('button',{name:'Toggle password'}));expect(password.getAttribute('type')).toBe('text')})});
 it('never renders the HR login form inside the Pulse leave workspace',()=>{
  expect(appSource).toMatch(/if\(!session\?\.grant\)return leaveOnly\?<div className="loading-screen" role="status">Opening your HR workspace…<\/div>:<HrLogin/);
+});
+
+it('does not render the shared page title on Dashboard',()=>{
+ expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&<div className=\"page-title\"");
+ expect(workspaceSource).toContain("page==='Dashboard'?' dashboard-page':''");
 });
 
 it('opens the full trial workflow directly from the Trial Form menu',async()=>{
@@ -131,7 +137,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(headerBox).getByRole('button',{name:'Payroll Management'}));
  expect(decodeURIComponent(window.location.hash)).toBe('#Payroll Management');
  expect(screen.queryByRole('dialog',{name:'Search menus'})).toBeNull();
- fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Master'}));
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Management'}));
  fireEvent.click(searchButton);
  fireEvent.keyDown(screen.getByLabelText('Search menus and sub menus'),{key:'Escape'});
  expect(screen.queryByRole('dialog',{name:'Search menus'})).toBeNull();
@@ -158,16 +164,23 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(within(sidebar).getByRole('button',{name:'Attendance Management'}));
  expect(screen.getByRole('heading',{name:'Attendance Management'})).toBeTruthy();
  const attendanceMenu=within(sidebar).getByLabelText('Attendance Management submenus');
- for(const group of ['Attendance fetch','Attendance regularization','Shift management','Settings'])expect(within(attendanceMenu).getByText(group)).toBeTruthy();
+ for(const group of ['Attendance fetch','Shift management'])expect(within(attendanceMenu).getByRole('button',{name:group})).toBeTruthy();
+ expect(within(attendanceMenu).queryByRole('button',{name:'Attendance regularization'})).toBeNull();
  expect(within(attendanceMenu).queryByRole('button',{name:'Biometric integration'})).toBeNull();
- for(const item of ['Trip card and logbook','Biometric Attendance','Late come / early going','Shift roster','Monthly attendance register','Weekly and daily attendance register','Site-wise attendance','HR policy · attendance'])expect(within(attendanceMenu).getByRole('button',{name:item})).toBeTruthy();
+ for(const item of ['Trip card and logbook','Biometric Attendance'])expect(within(attendanceMenu).getByRole('button',{name:item})).toBeTruthy();
+ expect(within(attendanceMenu).queryByRole('button',{name:'Late come / early going'})).toBeNull();
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift management'}));
+ expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toBeTruthy();
+ for(const item of ['Monthly attendance register','Weekly and daily attendance register','Site-wise attendance'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
+ expect(within(attendanceMenu).queryByRole('button',{name:'Settings'})).toBeNull();
+ expect(within(attendanceMenu).queryByRole('button',{name:'HR policy · attendance'})).toBeNull();
  for(const item of ['OD (on duty)','Miss punch','Gate pass','Overtime','Weekly off and holiday'])expect(within(attendanceMenu).queryByRole('button',{name:item})).toBeNull();
- fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Monthly attendance register'}));
- expect(screen.getByRole('heading',{name:'Monthly attendance register'})).toBeTruthy();
- expect(within(attendanceMenu).getByRole('button',{name:'Monthly attendance register'})).toHaveAttribute('aria-pressed','true');
- fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Master'}));
- fireEvent.click(screen.getByRole('button',{name:'Employee Management'}));
- expect(screen.getByRole('button',{name:'Employee Management'}).getAttribute('aria-pressed')).toBe('true');
+ fireEvent.click(within(attendanceMenu).getByRole('button',{name:'Shift roster'}));
+ expect(screen.getByRole('heading',{name:'Shift roster'})).toBeTruthy();
+ expect(within(attendanceMenu).getByRole('button',{name:'Shift roster'})).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Employee Management'}));
+ fireEvent.click(screen.getByRole('button',{name:'Add New Employee'}));
+ expect(screen.getByRole('button',{name:'Add New Employee'}).getAttribute('aria-pressed')).toBe('true');
  fireEvent.click(screen.getByRole('button',{name:'Payroll Management'}));
  await screen.findByRole('button',{name:'Salary Scheme'});
  expect(within(sidebar).getByRole('button',{name:'Salary Scheme'})).toBeTruthy();
@@ -179,12 +192,26 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  /* Owner, 30 Nov 2026: Final Attendance Roster and Salary Processing moved from MIS to HR. They run in Pulse-II.
     Owner, 1 Dec 2026: shown on the same page (a frame in the workspace); the click never opens a new tab. */
  const opened=vi.spyOn(window,'open').mockReturnValue(null);
- for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard'],['Final Attendance Roster','final-attendance-roster'],['Other Income & Deductions','salary-adjustments'],['Salary Processing','salary-processing']]){
+ for(const [name,slug] of [['Payroll Dashboard','payroll-dashboard']]){
   fireEvent.click(within(sidebar).getByRole('button',{name}));
   expect(screen.getByRole('heading',{name,level:2})).toBeTruthy();
   expect(screen.getByTitle(name)).toHaveAttribute('src',`https://pulse-ll.cmll.in/?page=${slug}`);
   expect(screen.getByRole('link',{name:'Open in a new tab'})).toHaveAttribute('href',`https://pulse-ll.cmll.in/?page=${slug}`);
  }
+ /* Owner, 12 Dec 2026: Salary Processing and Other Income & Deductions are HR Pulse's own pages (src/pulse-salary):
+    no frame, no "Open in a new tab". Their data is still Pulse-II's. */
+ for(const name of ['Other Income & Deductions','Salary Processing']){
+  fireEvent.click(within(sidebar).getByRole('button',{name}));
+  expect(await screen.findByRole('heading',{name},{timeout:4000})).toBeTruthy();
+  expect(screen.queryByTitle(name)).toBeNull();
+  expect(screen.queryByRole('link',{name:'Open in a new tab'})).toBeNull();
+ }
+/* Owner, 12 Dec 2026: Final Attendance Roster is HR Pulse's own page; Pulse-II's is framed only to make changes. */
+ fireEvent.click(within(sidebar).getByRole('button',{name:'Final Attendance Roster'}));
+ expect(screen.getByRole('heading',{name:'Final Attendance Roster',level:2})).toBeTruthy();
+ expect(screen.queryByTitle('Final Attendance Roster')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Make changes'}));
+ expect(screen.getByTitle('Final Attendance Roster')).toHaveAttribute('src','https://pulse-ll.cmll.in/?page=final-attendance-roster');
  expect(opened).not.toHaveBeenCalled();
  /* Salary Hold (owner, 1 Dec 2026) is only for the six named RHR and Director logins. */
  expect(within(sidebar).queryByRole('button',{name:'Salary Hold'})).toBeNull();
@@ -193,7 +220,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'Calendar'}));
  expect(screen.getByRole('heading',{name:'HR Calendar',level:2})).toBeTruthy();
  window.location.hash='';
-});
+},20000);
 
 it('shows only explicitly assigned desktop privileges',async()=>{
  const profile={name:'Limited HR user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Employee Master','Employee Directory','Reports & MIS','Administration & Settings'],hrMobileAccess:['Calendar','Asset Management','Approval Master']}};
@@ -202,8 +229,8 @@ it('shows only explicitly assigned desktop privileges',async()=>{
  vi.stubGlobal('fetch',async()=>Response.json({profile,modules:{}}));
  render(<App/>);
  const sidebar=await screen.findByRole('complementary');
- for(const name of ['Dashboard','Employee Master','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
- for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Master','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
+ for(const name of ['Dashboard','Employee Management','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
+ for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Hierarchy','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
  window.location.hash='';
 });
 
@@ -234,7 +261,7 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
  vi.stubGlobal('fetch',request);
  render(<App/>);
  const sidebar=await screen.findByRole('complementary');
- const employeeSubmenu=await within(sidebar).findByLabelText('Employee Master submenus');
+ const employeeSubmenu=await within(sidebar).findByLabelText('Employee Management submenus');
  expect(within(sidebar).queryByLabelText('Master Configuration submenus')).toBeNull();
  if(hasConfigurationAccess){
   const registerLink=within(employeeSubmenu).getByRole('button',{name:'Employee Master'});
@@ -266,8 +293,14 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
   const fetchMock=vi.fn(async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:url.endsWith('telegram/account')?{configured:false,connected:false}:url.endsWith('telegram/hierarchies')?{sites:[],accounts:[],employees:[],deliveries:[]}:url.endsWith('hierarchies')?{rows:[],canWrite:true}:{})));
   vi.stubGlobal('fetch',fetchMock);
-  render(<App/>);
-  expect(await screen.findByRole('button',{name:'Approval Master'})).toBeTruthy();
+  const {container}=render(<App/>);
+  const approvalButton=await screen.findByRole('button',{name:'Approval Hierarchy'});
+  const telegramButton=screen.getByRole('button',{name:'Telegram Hierarchy'});
+  expect(approvalButton).toBeTruthy();
+  expect(telegramButton).toBeTruthy();
+  expect(approvalButton.compareDocumentPosition(telegramButton)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByText('View employee records and pending approvals.')).toBeNull();
+  expect(container.querySelector('.page-title')).toBeNull();
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   fireEvent.click(screen.getByRole('button',{name:'Leave'}));
   await screen.findByRole('heading',{name:'Leave Approval Flow'});
@@ -279,8 +312,15 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   expect(screen.queryByLabelText(/Gate Security/i)).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Gate Pass'}));
   expect(await screen.findByLabelText(/Gate Security — Pulse usernames/i)).toBeTruthy();
-  expect(screen.getByRole('button',{name:'CMLLHRBOT'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'CMLLHRBOT'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Trial Form'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Rectification OTP'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Trial Status bot'})).toBeNull();
+  fireEvent.click(telegramButton);
+  expect(await screen.findByRole('button',{name:'CMLLHRBOT'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Trial Form'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Rectification OTP'})).toBeTruthy();
+  fireEvent.click(approvalButton);
   fireEvent.click(screen.getByRole('button',{name:'Trial Hierarchy'}));
   await screen.findByRole('heading',{name:'Trial Hierarchy'});
   window.location.hash='';
@@ -359,7 +399,8 @@ it('places both settings sections around reports and opens their module chips',a
  expect(await screen.findByRole('heading',{name:'Access permission'})).toBeVisible();
  const sidebar=within(screen.getByRole('navigation'));
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
- expect(names.slice(-6)).toEqual(['Compliance & Statutory','Reports & MIS','Audit Logs','Other Masters','Administration & Settings','Others']);
+ /* Owner, 12 Dec 2026: the side menu is sorted under group names; Setup ends with Other Masters and Administration & Settings, then Reports, then Others. */
+ expect(names.slice(-6)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','Compliance & Statutory','Audit Logs','Others']);
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
  expect(await screen.findByRole('button',{name:'Audit register'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(sidebar.getByRole('button',{name:'Others'}));

@@ -44,11 +44,12 @@ test('failed migrations propagate and still unlock and reset the connection',asy
 });
 
 test('release readiness executes the complete Employee Master query and exposes no employee data',async()=>{
-  let queries=0;
+  const queries=[];
   const result=await verifyEmployeeRegisterQuery({query:async sql=>{
-    queries++;assert.match(sql,/count\(\*\)/);assert.match(sql,/page_details/);
-    return {rows:[{total:0,rows:[],sites:[]}]};
+    queries.push(sql);
+    return {rows:[{total:0,rows:[],sites:[],labels:[]}]};
   }});
-  assert.equal(queries,1);assert.deepEqual(Object.keys(result),['status','durationMs']);assert.equal(result.status,'ok');
+  // The page and then the column names, which are so already read when the first person opens the page.
+  assert.equal(queries.length,2);assert.match(queries[0],/count\(\*\)/);assert.match(queries[0],/page_details/);assert.match(queries[1],/employee_labels/);assert.deepEqual(Object.keys(result),['status','durationMs']);assert.equal(result.status,'ok');
   await assert.rejects(verifyEmployeeRegisterQuery({query:async()=>{throw Object.assign(new Error('Query timed out'),{code:'57014'});}}),{code:'57014'});
 });

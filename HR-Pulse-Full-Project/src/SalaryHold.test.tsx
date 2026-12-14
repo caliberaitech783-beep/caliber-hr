@@ -13,7 +13,7 @@ const sheet=(status:string,stage:string,rows:ReturnType<typeof line>[],can:objec
 const list={sheets:[{site:'Majri OB',scheme:'FIX',schemeLabel:'Non-HPC',calcNo:'SC-0014',status:'saved',stage:'With RHR for review',employees:2,toPay:57360,onHold:0}]};
 
 it('knows the six named logins',()=>{
- expect(['vinodpinjarkar','ViratSing','rohitkarade','mohitchadda','manishchadda','RAHULCHADDA','site.hr'].map(salaryHoldRole)).toEqual(['RHR','RHR','RHR','Director','Director','Director','']);
+ expect(['vinodpinjarkar','ViratSingh','rohitkarade','mohitchadda','manishchadda','RAHULCHADDA','site.hr'].map(salaryHoldRole)).toEqual(['RHR','RHR','RHR','Director','Director','Director','']);
 });
 
 it('RHR holds one salary with a remark, then saves and passes the rest',async()=>{

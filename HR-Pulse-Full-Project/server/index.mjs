@@ -6,6 +6,7 @@ import { DefaultAzureCredential } from '@azure/identity';
 import { createApi } from './app.mjs';
 import { readFile } from 'node:fs/promises';
 import { createService } from './service.mjs';
+import {createRosterCopy} from './roster-copy.mjs';
 import { authenticate } from './auth.mjs';
 import { verifyDatabase } from './verify-database.mjs';
 import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
@@ -82,16 +83,24 @@ const telegramTimer=setInterval(async()=>{if(telegramSending)return;telegramSend
 // Salary Hold (salary-hold.mjs): Pulse-II's salary steps told on the CALIBER HR bot, read once a minute.
 const service=createService(pool);let salaryHoldReading=false;
 const salaryHoldTimer=setInterval(async()=>{if(salaryHoldReading)return;salaryHoldReading=true;try{await service.pollSalaryHold();}catch{console.error('Salary Hold feed read failed');}finally{salaryHoldReading=false;}},60_000);salaryHoldTimer.unref();
+// Salary Increment (salary-increments.mjs): an approved Non-HPC increment changes the salary once its effective date has come.
+let incrementsApplying=false;const applyIncrements=async()=>{if(incrementsApplying)return;incrementsApplying=true;try{await service.applyIncrements();}catch{console.error('Salary Increment apply failed');}finally{incrementsApplying=false;}};
+void applyIncrements();const incrementTimer=setInterval(applyIncrements,30*60*1000);incrementTimer.unref();
 const refreshAssetReminders=()=>assetReminders(pool).catch(()=>console.error('Asset reminder refresh failed'));
 await refreshAssetReminders();
 const assetReminderTimer=setInterval(refreshAssetReminders,60*60*1000);assetReminderTimer.unref();
 if(process.env.HR_VERIFY_DATABASE==='true')await verifyDatabase(pool);
+// HR's own copy of the roster, salary and other income records (roster-copy.mjs), refreshed every hour from Pulse-II.
+// On a connection of its own: the API's pool gives up after a few seconds.
+const recordCopy=createRosterCopy({connect:async()=>{const client=new pg.Client({...pool.options,password:pool.options.password,statement_timeout:undefined,query_timeout:undefined});client.on('error',()=>console.error('Record copy connection error'));await client.connect();return client;}});
+const refreshRecordCopy=()=>{void recordCopy.run();};
+setTimeout(refreshRecordCopy,2*60*1000).unref();setInterval(refreshRecordCopy,60*60*1000).unref();
 const releaseFile = await readFile(new URL('./release.json',import.meta.url),'utf8').catch(error=>{
   if(error.code!=='ENOENT')throw error;
   return '{}';
 });
 const server = createApi({ query: sql => pool.query(sql), service, authenticate,
-  startupChecks:{employeeMaster:employeeMasterCheck,requestSites:requestSitesCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
+  startupChecks:{recordCopy:recordCopy.status,employeeMaster:employeeMasterCheck,requestSites:requestSitesCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
 void applyMajriNonHpcSalaryMigration(pool).then(migration=>{

@@ -30,6 +30,11 @@ export async function prepareTrialJoining(rows: Trial[], selection: TrialSelecti
  let prepared: JoiningDraft|undefined;
  for (const row of rows) {
   if (!isClearedForJoining(row)) continue;
+  const grant=savedSession()?.grant;
+  if(grant){
+   const result=await api<{data:{joined?:Trial['joined']}}>(grant,'telegram/trial-form','POST',{formNo:row.formNo,joiningStatusOnly:true});
+   if(result.data?.joined)throw new Error(`Step 2 is already completed for ${row.name}${result.data.joined.employeeCode?' ('+result.data.joined.employeeCode+')':''}. Open the employee in Employee Master.`);
+  }
   const post=row.outcome.post;
   const prior=existing.find(draft=>draft.trialHandoff?.id===row.id);
   if (prior) {prepared??=prior;continue;}

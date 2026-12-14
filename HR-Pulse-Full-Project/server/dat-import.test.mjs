@@ -14,6 +14,16 @@ const SITES = [SITE, NCL, DHOPTALA, GAURI];
 const hr = {actor: 'stupal', permissions: {}};                       // every site
 const siteHr = {actor: 'site', login: 'site', permissions: {site: 'Sasti OC', adminLevel: 'Site'}};
 
+/** Machine Master (owner, 12 Dec 2026): a file is imported only for a machine of the site's Machine Master. As HR does, these tests
+    add the machine before its first file; 'Import .DAT needs an Active machine of Machine Master' below tests the rule itself. */
+function createDat(pool, options) {
+  const dat = createDatImport(pool, options);
+  return async (profile, route, method, input, query) => {
+    if (route === 'dat/import' && input?.importId == null) await dat(hr, 'dat/machines', 'POST', {site: input.site, machineNo: input.machineNo, name: input.machineName}, query).catch(() => {});
+    return dat(profile, route, method, input, query);
+  };
+}
+
 /** A stand-in database for the DAT routes: machines, imports and punches held in memory. */
 function fakePool() {
   const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [], final = [], deputations = [];
@@ -29,12 +39,28 @@ function fakePool() {
     if (/FROM hr_biometric_exceptions WHERE from_date<=\$2::date/.test(sql)) return {rows: exceptions.filter(x => x.from_date <= params[1] && (!x.to_date || x.to_date >= params[0])).map(x => ({number: x.number, from_date: x.from_date, to_date: x.to_date || ''}))};
     if (/FROM \(SELECT DISTINCT employee_number FROM hr_biometric_exceptions WHERE site_id=\$1/.test(sql)) return {rows: [...new Set(exceptions.filter(x => x.site_id === params[0] && x.from_date <= params[2] && (!x.to_date || x.to_date >= params[1])).map(x => x.number))]
       .flatMap(number => { const lines = master.filter(m => m.number === number); return lines.length === 1 ? lines : []; })};
+    // Machine Master (dat-machine-master.mjs).
+    const siteName = id => SITES.find(site => site.id === id)?.name || '';
+    if (/INSERT INTO hr_dat_machines\(machine_key,site_id,machine_no,name,location/.test(sql)) {
+      const [key, siteId, no, name, location, serial, model, active] = params;
+      if (machines.has(key)) return {rows: []};
+      machines.set(key, {machine_key: key, site_id: siteId, machine_no: no, name, location, serial_no: serial, model, active});
+      return {rows: [{machine_key: key}]};
+    }
+    if (/m\.deleted_at IS NULL AND lower\(m\.serial_no\)=lower\(\$1\)/.test(sql)) return {rows: [...machines.values()].filter(m => !m.deleted_at && (m.serial_no || '').toLowerCase() === params[0].toLowerCase() && m.machine_key !== params[1]).map(m => ({machine_no: m.machine_no, site_name: siteName(m.site_id)}))};
+    if (/WHERE m\.machine_key=\$1 AND m\.deleted_at IS NULL FOR UPDATE OF m/.test(sql)) { const m = machines.get(params[0]); return {rows: m && !m.deleted_at ? [{...m, site_name: siteName(m.site_id)}] : []}; }
+    if (/UPDATE hr_dat_machines SET name=\$2/.test(sql)) { Object.assign(machines.get(params[0]), {name: params[1], location: params[2], serial_no: params[3], model: params[4], active: params[5], updated_by: params[6]}); return {rows: []}; }
+    if (/AS punches,\s+\(SELECT count\(\*\)::int FROM hr_dat_imports WHERE machine_key=\$1\) AS files/.test(sql)) return {rows: [{punches: [...punches.values()].filter(x => x.key === params[0]).length, files: imports.filter(i => i.key === params[0]).length}]};
+    if (/UPDATE hr_dat_machines SET active=false,deleted_by=\$2,deleted_at=now\(\)/.test(sql)) { Object.assign(machines.get(params[0]), {active: false, deleted_by: params[1], deleted_at: 'now'}); return {rows: []}; }
+    if (/FROM hr_dat_machines d LEFT JOIN hr_records s/.test(sql)) return {rows: [...machines.values()].filter(m => !m.deleted_at && (!params[0] || m.site_id === params[0]))
+      .sort((a, b) => siteName(a.site_id).localeCompare(siteName(b.site_id)) || a.machine_no - b.machine_no).map(m => { const own = [...punches.values()].filter(x => x.key === m.machine_key).map(x => x.at).sort(), last = imports.filter(i => i.key === m.machine_key).at(-1);
+        return {...m, site_name: siteName(m.site_id), punches: own.length, first_punch: (own[0] || '').slice(0, 16), last_punch: (own.at(-1) || '').slice(0, 16), last_file: last?.file || '', last_by: last?.by || '', last_at: last ? 'now' : null}; })};
     if (/INSERT INTO hr_dat_machines/.test(sql)) {
       const [key, siteId, no, name] = params, had = machines.get(key);
       machines.set(key, {machine_key: key, site_id: siteId, machine_no: no, name: name || had?.name || ''});
       return {rows: [{...machines.get(key), added: !had}]};
     }
-    if (/SELECT machine_key,machine_no,name FROM hr_dat_machines WHERE machine_key/.test(sql)) return {rows: machines.has(params[0]) ? [machines.get(params[0])] : []};
+    if (/SELECT machine_key,machine_no,name(,active)? FROM hr_dat_machines WHERE machine_key/.test(sql)) return {rows: machines.has(params[0]) ? [machines.get(params[0])] : []};
     if (/FROM hr_dat_machines d LEFT JOIN hr_dat_punches/.test(sql)) return {rows: [...machines.values()].filter(m => m.site_id === params[0])
       .map(m => ({...m, punches: [...punches.values()].filter(p => p.key === m.machine_key).length}))};
     if (/INSERT INTO hr_dat_imports/.test(sql)) { imports.push({id: imports.length + 1, key: params[0], file: params[3], lines: params[4], skipped: params[5], by: params[6], received: 0, added: 0, finished: false}); return {rows: [{id: imports.length}]}; }
@@ -131,7 +157,7 @@ test('DAT site aliases treat OB and OC as the same mine and optional 2nd wording
   assert.equal(resolveDatSite([{id: 'a', name: 'Mine OC'}, {id: 'b', name: 'Mine OC (2nd)'}], 'Mine OB').id, 'a');
   assert.equal(resolveDatSite([{id: 'a', name: 'Mine OC (2nd)'}, {id: 'b', name: 'Mine OB (2nd)'}], 'Mine OC 2nd'), null);
 
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const dhoptala = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Dhoptala OB 2nd'}));
   const gauri = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Gauri Pauni OB 2nd'}));
   assert.equal(dhoptala.site, 'Dhoptala OC (2nd)');
@@ -139,7 +165,7 @@ test('DAT site aliases treat OB and OC as the same mine and optional 2nd wording
 });
 
 test('a file imported in batches: the machine is added, every punch is kept once, and the import is recorded', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const first = await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, machineName: 'Main gate', fileName: '3_attlog.dat', fileLines: 4, skipped: 1,
     rows: [punch('2050', '2026-11-02 07:58:12'), punch('2050', '2026-11-02 20:04:51', '1')], final: false}, params({}));
   assert.deepEqual(first, {importId: '1', received: 2, added: 2});
@@ -162,7 +188,7 @@ test('a file imported in batches: the machine is added, every punch is kept once
 });
 
 test('manual DAT attendance locks block imports; unlock keeps punches and Delete All removes the selected dates', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28', canManage: profile => profile.actor === 'stupal'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28', canManage: profile => profile.actor === 'stupal'});
   const base = {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true};
   await dat(hr, 'dat/import', 'POST', base, params({}));
   const locked = await dat(hr, 'dat/lock', 'POST', {site: 'Majri OC', days: ['2026-11-02']}, params({}));
@@ -179,7 +205,7 @@ test('manual DAT attendance locks block imports; unlock keeps punches and Delete
 });
 
 test('one imported DAT file can be deleted permanently with its owned punches and an audit entry', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, machineName: 'Main gate', fileName: '3_attlog.dat',
     rows: [punch('2050', '2026-11-02 07:58:12'), punch('2050', '2026-11-02 20:04:51', '1')], final: true}, params({}));
   await assert.rejects(dat(hr, 'dat/imports/1/delete', 'POST', {site: 'Majri OC', confirmation: 'DELETE'}, params({})), /DELETE PERMANENTLY/);
@@ -190,7 +216,7 @@ test('one imported DAT file can be deleted permanently with its owned punches an
 });
 
 test('import refuses too many rows and a bad punch, and every authenticated HR login can use any active site', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const base = {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', final: true};
   await assert.rejects(dat(hr, 'dat/import', 'POST', {...base, rows: Array(MAX_DAT_ROWS + 1).fill(punch('1', '2026-11-02 07:58:12'))}, params({})), /at a time/);
   await assert.rejects(dat(hr, 'dat/import', 'POST', {...base, rows: [punch('1', '2026-13-02 07:58:12')]}, params({})), /time must be/);
@@ -203,9 +229,9 @@ test('import refuses too many rows and a bad punch, and every authenticated HR l
 });
 
 test('check says what an import would do: the machine, punches already held, and who each ID is', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const before = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 3, from: '2026-11-01', to: '2026-11-03', ids: ['2050', '9', '555', 'bad id!']}, params({}));
-  assert.deepEqual(before.machine, {key: `${SITE.id}:3`, machineNo: 3, name: '', exists: false});
+  assert.deepEqual(before.machine, {key: `${SITE.id}:3`, machineNo: 3, name: '', exists: false, active: false});
   assert.equal(before.alreadyHeld, 0);
   assert.equal(before.matchBy, 'Employee ID');
   assert.deepEqual(before.people.map(p => [p.biometricId, p.employeeCode, p.matches]), [['2050', 'CMLL2050', 1], ['9', 'CMLL0009', 2], ['555', '', 0]]);
@@ -221,7 +247,7 @@ test('check says what an import would do: the machine, punches already held, and
 });
 
 test('check matches a large DAT user list with one filtered Employee Master scan', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const ids = Array.from({length: 419}, (_, index) => String(index + 1));
   const checked = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 1,
     from: '2026-11-01', to: '2026-11-25', ids}, params({}));
@@ -231,7 +257,7 @@ test('check matches a large DAT user list with one filtered Employee Master scan
 });
 
 test('Jayant-style A-Form attendance matches thousands of IDs with one filtered site scan', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const ids = Array.from({length: 2023}, (_, index) => `AF${index + 1}`);
   const checked = await dat(hr, 'dat/check', 'POST', {site: 'Dudhichua OB East', machineNo: 1,
     from: '2026-11-01', to: '2026-11-20', ids}, params({}));
@@ -243,7 +269,7 @@ test('Jayant-style A-Form attendance matches thousands of IDs with one filtered 
 });
 
 test('attendance is read for up to 31 days of any active site', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   await assert.rejects(dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-10-01', to: '2026-11-28'})), /up to 31 days/);
   await assert.rejects(dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-05', to: '2026-11-01'})), /valid date range/);
   const machines = await dat(siteHr, 'dat/machines', 'GET', {}, params({site: 'Majri OC'}));
@@ -252,7 +278,7 @@ test('attendance is read for up to 31 days of any active site', async () => {
 });
 
 test('attendance by the final rules: duties on the In date, MP, A and DO by machine days, Hours missing, Unknown IDs', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const rows = [
     punch('2050', '2026-11-01 20:01:37', '0'), punch('2050', '2026-11-02 08:03:00', '1'),   // night duty: 1 Nov, 12:01
     punch('2050', '2026-11-03 09:00:00', '0'),                                              // In, no Out: a single punch of Nov 2026 is P (hard rule, 5 Dec 2026)
@@ -276,7 +302,7 @@ test('attendance by the final rules: duties on the In date, MP, A and DO by mach
 
 test('Rule 6 by main machine: one stray punch on a working machine does not turn the main machine outage into A', async () => {
   // Dudhichua West OB, A-Form 738 (owner, 6 Dec 2026): one punch on machine 374 on 13 Nov, then daily on 527, whose log starts on 13 Nov.
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const other = ['11', '12', '13', '14', '15'].flatMap(d => [punch('1431', `2026-11-${d} 07:00:00`, '0'), punch('1431', `2026-11-${d} 19:00:00`, '1')]);
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 374, machineName: 'Gate', fileName: '374_attlog.dat', rows: [...other, punch('2050', '2026-11-13 07:47:00', '0'), punch('2050', '2026-11-13 18:14:00', '1')], final: true}, params({}));
   await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 527, machineName: 'Pit', fileName: '527_attlog.dat',
@@ -297,7 +323,7 @@ test('mainMachines: most punches in the dates wins, a tie keeps every tied machi
 });
 
 test('case, prefix and leading-zero variants merge before attendance is rated, producing one employee row', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const rows = [
     punch('CMPL1431', '2026-11-01 19:45:11', '0'), punch('Cmpl1431', '2026-11-02 07:44:37', '1'),
     punch('CMLL001431', '2026-11-02 19:45:03', '0'), punch('1431', '2026-11-03 07:47:37', '1'),
@@ -313,7 +339,7 @@ test('case, prefix and leading-zero variants merge before attendance is rated, p
 });
 
 test('NCL A-Form case and separator variants also produce one employee row', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   await dat(hr, 'dat/import', 'POST', {site: 'Dudhichua OB East', machineNo: 1, machineName: 'Gate', fileName: '1_attlog.dat',
     rows: [punch('af-019', '2026-11-01 20:00:00', '0'), punch('AF019', '2026-11-02 08:00:00', '1')], final: true}, params({}));
   const result = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Dudhichua OB East', from: '2026-11-01', to: '2026-11-02'}));
@@ -322,7 +348,7 @@ test('NCL A-Form case and separator variants also produce one employee row', asy
 });
 
 test('Biometric Exception Master: a listed day is P without a punch, and a listed employee who never punched is on the sheet', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-11-28'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const rows = [punch('2050', '2026-11-01 09:00:00', '0'), punch('2050', '2026-11-01 18:30:00', '1'),   // 1 Nov worked: P by the rules
     punch('2050', '2026-11-03 09:00:00', '0'),                                                          // 3 Nov In only: P by the single-punch rule of Nov 2026
     punch('3000', '2026-11-02 09:00:00', '0'), punch('3000', '2026-11-02 17:00:00', '1')];              // not listed: unchanged
@@ -350,7 +376,7 @@ test('Biometric Exception Master: a listed day is P without a punch, and a liste
 });
 
 test('employee attendance card: one person month by month since 1 Nov, locked Final Report days, a rating out of 100', async () => {
-  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-12-02'});
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-12-02'});
   const rows = [
     punch('CMPL1431', '2026-11-02 08:00:00', '0'), punch('CMPL1431', '2026-11-02 20:00:00', '1'),   // 12:00 of WH 12: P
     punch('1431', '2026-11-03 08:00:00', '0'), punch('1431', '2026-11-03 08:40:00', '1'),            // In and Out 40 min apart: MP (an alias ID); one In, or only Ins, would be P in Nov 2026
@@ -370,4 +396,60 @@ test('employee attendance card: one person month by month since 1 Nov, locked Fi
   assert.ok(pool.calls.every(sql => !/ORDER BY biometric_id,punched_at`?$/.test(sql) || /biometric_id=ANY\(\$4/.test(sql)), 'only the person\'s punches are read');
   await assert.rejects(dat(hr, 'dat/person', 'GET', {}, params({site: 'Majri OC', id: 'EX-CMLL4100'})), /machine user ID/);
   await assert.rejects(dat(hr, 'dat/person', 'GET', {}, params({site: 'Majri OC', id: '7777'})), /No punch of this machine user ID/);
+});
+
+// Machine Master (owner, 12 Dec 2026).
+test('Machine Master: a machine is added once per site and machine no., edited, listed with its punches, and one serial no. is on one machine', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-12-12'}), q = params({});
+  await assert.rejects(dat(hr, 'dat/machine-master', 'POST', {site: 'Majri OC', machineNo: 3, name: ' '}, q), /machine name/);
+  await assert.rejects(dat(hr, 'dat/machine-master', 'POST', {site: 'Majri OC', machineNo: 0, name: 'Gate'}, q), /1 to 999/);
+  await assert.rejects(dat(hr, 'dat/machine-master', 'POST', {site: 'Missing Site', machineNo: 3, name: 'Gate'}, q), e => e.status === 404);
+  const added = await dat(hr, 'dat/machine-master', 'POST', {site: 'majri oc', machineNo: 3, name: ' Main   gate ', location: 'Security gate', serialNo: 'ABC123', model: 'K40'}, q);
+  const key = SITE.id + ':3';
+  assert.deepEqual(added, {key, site: 'Majri OC', machineNo: 3, name: 'Main gate', location: 'Security gate', serialNo: 'ABC123', model: 'K40', active: true});
+  await assert.rejects(dat(hr, 'dat/machine-master', 'POST', {site: 'Majri OC', machineNo: 3, name: 'Again'}, q), e => e.status === 409 && /already in Machine Master/.test(e.message));
+  // The same machine no. at another site is another machine; the same serial no. is not.
+  await assert.rejects(dat(hr, 'dat/machine-master', 'POST', {site: 'Gauri Pauni OC', machineNo: 3, name: 'Gate A', serialNo: 'abc123'}, q), e => e.status === 409 && /already on machine no. 3 of Majri OC/.test(e.message));
+  await dat(hr, 'dat/machine-master', 'POST', {site: 'Gauri Pauni OC', machineNo: 3, name: 'Gate A'}, q);
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12'), punch('2050', '2026-11-04 20:01:00', '1')], final: true}, q);
+  const edited = await dat(hr, 'dat/machine-master/update', 'POST', {key, name: 'Main gate', location: 'Workshop', serialNo: 'ABC123', model: 'K40', active: false}, q);
+  assert.deepEqual([edited.location, edited.active, edited.machineNo, edited.site], ['Workshop', false, 3, 'Majri OC']);
+  await assert.rejects(dat(hr, 'dat/machine-master/update', 'POST', {key: 'none', name: 'X'}, q), e => e.status === 404);
+  const all = await dat(hr, 'dat/machine-master', 'GET', {}, q);
+  assert.deepEqual(all.machines.map(m => [m.site, m.machineNo, m.name, m.active, m.punches, m.lastPunch, m.lastFile]),
+    [['Gauri Pauni OC', 3, 'Gate A', true, 0, '', ''], ['Majri OC', 3, 'Main gate', false, 2, '2026-11-04 20:01', '3_attlog.dat']]);
+  const one = await dat(siteHr, 'dat/machine-master', 'GET', {}, params({site: 'Majri OC'}));
+  assert.deepEqual([one.site, one.machines.length], ['Majri OC', 1]);
+  assert.deepEqual(pool.audit.map(a => a[1]), ['ADD_DAT_MACHINE', 'ADD_DAT_MACHINE', 'IMPORT_DAT_FILE', 'EDIT_DAT_MACHINE']);
+  assert.deepEqual(pool.audit[3][2].before.location, 'Security gate');
+});
+
+test('Machine Master: every machine can be deleted while imported punches and files stay', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-12-12'}), q = params({});
+  await dat(hr, 'dat/machine-master', 'POST', {site: 'Majri OC', machineNo: 3, name: 'Main gate'}, q);
+  await dat(hr, 'dat/machine-master', 'POST', {site: 'Majri OC', machineNo: 4, name: 'Typed by mistake'}, q);
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true}, q);
+  assert.deepEqual(await dat(hr, 'dat/machine-master/delete', 'POST', {key: SITE.id + ':3'}, q), {key: SITE.id + ':3'});
+  assert.equal(pool.punches.size, 1);
+  assert.equal(pool.imports.length, 1);
+  assert.deepEqual(await dat(hr, 'dat/machine-master/delete', 'POST', {key: SITE.id + ':4'}, q), {key: SITE.id + ':4'});
+  assert.deepEqual((await dat(hr, 'dat/machine-master', 'GET', {}, q)).machines, []);
+  await assert.rejects(dat(hr, 'dat/machine-master/delete', 'POST', {key: SITE.id + ':3'}, q), e => e.status === 404);
+  assert.equal(pool.audit.at(-1)[1], 'DELETE_DAT_MACHINE');
+  assert.deepEqual(pool.audit.at(-2)[2], {site: 'Majri OC', machineNo: 3, name: 'Main gate', preservedPunches: 1, preservedFiles: 1});
+});
+
+test('Import .DAT needs an Active machine of Machine Master; check says so before anything is sent', async () => {
+  const pool = fakePool(), dat = createDatImport(pool, {today: () => '2026-12-12'}), q = params({});
+  const file = {site: 'Majri OC', machineNo: 3, fileName: '3_attlog.dat', rows: [punch('2050', '2026-11-02 07:58:12')], final: true};
+  await assert.rejects(dat(hr, 'dat/import', 'POST', file, q), e => e.status === 409 && /not in Machine Master for Majri OC/.test(e.message));
+  assert.deepEqual([pool.machines.size, pool.imports.length, pool.punches.size], [0, 0, 0]);
+  await dat(hr, 'dat/machine-master', 'POST', {site: 'Majri OC', machineNo: 3, name: 'Main gate', active: false}, q);
+  const check = await dat(hr, 'dat/check', 'POST', {site: 'Majri OC', machineNo: 3, from: '2026-11-01', to: '2026-11-03', ids: ['2050']}, q);
+  assert.deepEqual([check.machine.exists, check.machine.active], [true, false]);
+  await assert.rejects(dat(hr, 'dat/import', 'POST', file, q), e => e.status === 409 && /Inactive in Machine Master/.test(e.message));
+  await dat(hr, 'dat/machine-master/update', 'POST', {key: SITE.id + ':3', name: 'Main gate', active: true}, q);
+  assert.deepEqual(await dat(hr, 'dat/import', 'POST', file, q), {importId: '1', received: 1, added: 1});
+  const list = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Majri OC'}));
+  assert.deepEqual(list.machines.map(m => [m.machineNo, m.name, m.active, m.punches]), [[3, 'Main gate', true, 1]]);
 });

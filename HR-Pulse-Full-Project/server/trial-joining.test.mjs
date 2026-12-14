@@ -1,10 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createService} from './service.mjs';
+import {trialJoiningStatuses} from './trial-joining-status.mjs';
+
+test('joining status matches persisted form numbers across browser and server trial IDs',async()=>{
+ const result=await trialJoiningStatuses({query:async(sql,args)=>{
+  assert.deepEqual(args,[['TF/2026-27/0001']]);
+  assert.match(sql,/kind='trialJoinings'/);
+  return {rows:[{name:'TF/2026-27/0001',data:{formNo:'TF/2026-27/0001',employeeCode:'EMP-1',employeeId:'employee-id'}}]};
+ }},['TF/2026-27/0001']);
+ assert.deepEqual(result.get('TF/2026-27/0001'),{employeeCode:'EMP-1',employeeId:'employee-id'});
+ assert.equal((await trialJoiningStatuses({query(){assert.fail('No query for empty queue');}},[])).size,0);
+});
 
 const profile={actor:'hr',permissions:{hrDesktopAccess:['Employee Master']}};
 const id='00000000-0000-4000-8000-000000000001';
-const trial={id,site:'Jayant OB East',formNo:'TF/2026-27/0001',stage:'done',result:'PASS',post:'Driver',aadhaar:'234500000000',
+const trial={id,site:'Jayant OB East',formNo:'TF/2026-27/226',stage:'done',result:'PASS',post:'Driver',aadhaar:'234500000000',
  history:['pm','ohr','rhr','director'].map(role=>({role,action:'Approved'}))};
 const employee={code:'EMP-1',name:'Sample Candidate',joiningDate:'2026-11-12',category:'Permanent',companyId:id,
  __officeData:{
@@ -21,6 +32,7 @@ const employee={code:'EMP-1',name:'Sample Candidate',joiningDate:'2026-11-12',ca
 test('only a completed trial in the matching post can use direct employee save',async()=>{
  const service=createService({connect:()=>assert.fail('invalid clearances must fail before saving')});
  await assert.rejects(service.saveTrialEmployee(profile,{employee,trial:{...trial,result:'FAIL'}}),{status:400});
+ await assert.rejects(service.saveTrialEmployee(profile,{employee,trial:{...trial,formNo:'TF/2026-27/26'}}),{status:400});
  await assert.rejects(service.saveTrialEmployee(profile,{employee,trial:{...trial,history:trial.history.slice(0,2)}}),{status:400});
  await assert.rejects(service.saveTrialEmployee(profile,{employee:{...employee,__officeData:{...employee.__officeData,'Employee Category':'Staff'}},trial}),{status:400});
  await assert.rejects(service.saveTrialEmployee(profile,{employee:{...employee,__officeData:{...employee.__officeData,'Aadhaar No. *':'234500000001'}},trial}),{status:400});
@@ -32,6 +44,7 @@ test('a passed trial creates an active employee once without creating an approva
  const db={release(){},async query(sql,params){
   if(sql.includes("kind='joiningHierarchies'"))return {rows:[{code:'NCL-JAYANT',data:{group:'NCL',steps:[{label:'HR Manager',approvers:['hr']}]}}]};
   if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)||sql.includes('pg_advisory_xact_lock')||sql.includes('INSERT INTO hr_audit')) return {rows:[]};
+  if (sql.includes("data->>'employeeCode'")) return {rows:[]}; // no number was given at the trial (trial-employee-id.mjs)
   if (sql.includes("WHERE t.kind='trialJoinings'")) return {rows:linked?[linked]:[]};
   if (sql.startsWith('SELECT * FROM hr_records')) return {rows:[{id,kind:'companies',data:{}}],rowCount:1};
   if (sql.startsWith('INSERT INTO hr_records')&&params[1]==='employees') {

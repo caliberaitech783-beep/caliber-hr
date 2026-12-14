@@ -20,6 +20,13 @@ export const hierarchyTemplates=[
  {code:'CMLL-HO',name:'Chandrapur HO',group:'Chandrapur HO',steps:[step(1,'HR Executive','Monika Wadhai'),step(1,'HR Manager','Virat Singh'),step(2,'Final approval — any one','CMD / Director / VP')]},
  {code:'CMLL-CO',name:'Nagpur Office',group:corporateOffice,steps:[step(1,'HR Executive','Mayuri Umate'),step(1,'HR Manager','Vinod Pinjarkar'),step(2,'Final approval — any one','Mohit Chadda / Manish Chadda / Rahul Chadda / Honey Sir — CMD / Director / VP')]}
 ];
+const siteKey=value=>String(value||'').trim().toLowerCase().replace(/gouri/g,'gauri').replace(/dhudhichua|dudichua/g,'dudhichua').replace(/\boc\b/g,'ob').replace(/\b2nd\b/g,'').replace(/[^a-z0-9]/g,'');
+const joiningSiteAliases=new Map(hierarchyTemplates.flatMap(site=>[[siteKey(site.code),site.code],[siteKey(site.name),site.code]]));
+for(const [alias,code] of Object.entries({'Majri OC':'WCL-MAJRI','Dhoptala OB 2nd':'WCL-DHOPTALA','Gauri Pauni OB 2nd':'WCL-GAURI','Gouri Pauni OB':'WCL-GAURI','Gouri Pauni OB 2nd':'WCL-GAURI','Jayant OB':'NCL-JAYANT','Dudhichua East OB':'NCL-DUDE','Dudhichua West OB':'NCL-DUDW','Chandrapur Head Office':'CMLL-HO','Nagpur Corporate Office':'CMLL-CO'}))joiningSiteAliases.set(siteKey(alias),code);
+/* A completed joining form carries the selected site's display name in officeData. Resolve it to the Site Master's
+   stable code before the generic reference lookup, so a restored form or duplicate display label cannot lose the
+   saved Approval Master hierarchy and fall through to the unrelated approval-matrix error. */
+export const joiningSiteReference=value=>joiningSiteAliases.get(siteKey(value))||String(value||'').trim();
 export const currentHierarchy=data=>data?.code==='NCL-JAYANT'&&data.steps?.[0]?.label==='HR Executive'?{...data,steps:data.steps.slice(1)}:data?.code==='CMLL-CO'&&data.steps?.some(s=>s.label==='HOD')?{...data,steps:data.steps.filter(s=>s.label!=='HOD')}:data;
 // Saved NCL hierarchies predate Driver Trainer. The editor shows the new step before Project Manager;
 // approvals keep the saved steps until a Driver Trainer is assigned and saved.
@@ -38,7 +45,9 @@ const fail=(m,status=400)=>{throw Object.assign(new Error(m),{status});};
 /* Two hierarchies per site: Driver & Operator (all steps, incl. Driver Trainer) and Office staff (same steps without Driver Trainer).
    officeSteps are stored separately so office staff can have different approvers; when never saved they mirror the driver steps. */
 export const officeStepsOf=steps=>(steps||[]).filter(s=>s.label!=='Driver Trainer');
-export const isDriverOperator=text=>/driver|operator|helper|khalasi|cleaner/i.test(String(text||''));
+/* HELPER is general/office staff. Some helper designations contain words such as
+   "TIPPER HELPER", but that must not put them on the Driver & Operator route. */
+export const isDriverOperator=text=>/driver|operator|khalasi|cleaner/i.test(String(text||''));
 export function validateHierarchy(input){
  const template=hierarchyTemplates.find(t=>t.code===input.code);if(!template)fail('Choose a supported joining site');
  if(!Array.isArray(input.steps)||input.steps.length!==template.steps.length)fail('Keep all required approval steps');

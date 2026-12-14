@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {api} from './api';
+import './approvalMaster.css';
 
 type Roster={
  configured:boolean;
@@ -15,6 +16,7 @@ export default function CmllBotConnections({grant}:{grant:string}){
  const [rosterError,setRosterError]=useState('');
  const [busy,setBusy]=useState(false);
  const [search,setSearch]=useState('');
+ const [only,setOnly]=useState<'all'|'yes'|'no'>('all');
  const [invite,setInvite]=useState<{actor:string;url:string}>();
  async function refresh(){
   await Promise.all([
@@ -31,35 +33,40 @@ export default function CmllBotConnections({grant}:{grant:string}){
   }catch(e){setError((e as Error).message);}
   finally{setBusy(false);}
  }
- return <section className="data-card">
-  <h2>CMLLHRBOT</h2>
-  <p>Connect your Telegram account once for all assigned approval roles.</p>
-  {account&&<p>Your connection: {account.mtName==='CMLL HR'&&account.mtConnected?'Connected':'Not connected'}</p>}
-  <div className="toolbar-buttons">
-   {account?.mtName==='CMLL HR'&&account.mtConfigured&&!account.mtConnected&&<button type="button" disabled={busy} onClick={()=>void link()}>Connect my account</button>}
-   <button type="button" onClick={()=>void refresh()}>Refresh connections</button>
-  </div>
-  {error&&<p role="alert">{error}</p>}
-  {invite&&(invite.actor
-   ?<label>Personal invite for {invite.actor}<input readOnly value={invite.url} onFocus={event=>event.currentTarget.select()}/></label>
-   :<p><a href={invite.url} target="_blank" rel="noopener noreferrer">Open CMLLHRBOT and tap Start</a></p>)}
-  {rosterError&&<p>{rosterError}</p>}
-  {roster&&<>
-   {!roster.configured&&<p role="alert">CMLLHRBOT setup is pending.</p>}
-   <h3>Approval connections</h3>
-   <label>Find a username, role or location<input value={search} onChange={event=>setSearch(event.target.value)}/></label>
-   <div className="table-scroll"><table>
-    <thead><tr><th>Pulse username</th><th>Roles and locations</th><th>Connection</th><th>Invite</th></tr></thead>
-    <tbody>{roster.people.filter(p=>[p.actor,...p.roles].some(value=>value.toLowerCase().includes(search.trim().toLowerCase()))).map(p=><tr key={p.actor}>
-     <td>{p.actor}</td><td>{p.roles.join(' · ')}</td><td>{p.connected?'Connected':'Not connected'}</td>
-     <td>{!p.connected&&<button type="button" disabled={busy||!roster.configured} onClick={()=>void link(p.actor)}>Generate invite</button>}</td>
-    </tr>)}</tbody>
-   </table></div>
-   <h3>Recent deliveries</h3>
-   {roster.deliveries.length?<div className="table-scroll"><table>
-    <thead><tr><th>Recipient</th><th>Status</th><th>Details</th></tr></thead>
-    <tbody>{roster.deliveries.map(d=><tr key={d.id}><td>{d.actor}</td><td>{d.state}</td><td>{d.last_error||'—'}</td></tr>)}</tbody>
-   </table></div>:<p>No recent deliveries.</p>}
-  </>}
- </section>;
+ const mine=Boolean(account&&account.mtName==='CMLL HR'&&account.mtConnected);
+ const people=roster?.people||[],joined=people.filter(p=>p.connected).length;
+ const text=search.trim().toLowerCase();
+ const shown=people.filter(p=>(only==='all'||p.connected===(only==='yes'))&&[p.actor,...p.roles].some(value=>value.toLowerCase().includes(text)));
+ return <>
+  {roster&&<div className="am-counts" role="group" aria-label="Approvers by connection">
+   {([['all','Approvers',people.length],['yes','Joined the bot',joined],['no','Yet to join',people.length-joined]] as const).map(([key,label,count])=><button key={key} type="button" aria-pressed={only===key} onClick={()=>setOnly(key)}><span>{label}</span><b>{count}</b></button>)}
+  </div>}
+  <section className="data-card">
+   <div className="am-bar"><div><h2>CMLLHRBOT</h2>{account&&<span className={`am-pill ${mine?'ok':'warn'}`}>Your connection: {mine?'Connected':'Not connected'}</span>}</div>
+    <div>{account?.mtName==='CMLL HR'&&account.mtConfigured&&!account.mtConnected&&<button type="button" disabled={busy} onClick={()=>void link()}>Connect my account</button>}<button type="button" onClick={()=>void refresh()}>Refresh connections</button></div></div>
+   <p className="help-text">Connect your Telegram account once for all assigned approval roles.</p>
+   {error&&<p className="error" role="alert">{error}</p>}
+   {invite&&(invite.actor
+    ?<label className="am-field">Personal invite for {invite.actor}<input readOnly value={invite.url} onFocus={event=>event.currentTarget.select()}/></label>
+    :<p><a href={invite.url} target="_blank" rel="noopener noreferrer">Open CMLLHRBOT and tap Start</a></p>)}
+   {rosterError&&<p>{rosterError}</p>}
+   {roster&&<>
+    {!roster.configured&&<p role="alert">CMLLHRBOT setup is pending.</p>}
+    <div className="am-bar"><div><h3>Approval connections</h3></div><div><input type="search" className="am-search" aria-label="Find a username, role or location" placeholder="Find username, role or location…" value={search} onChange={event=>setSearch(event.target.value)}/></div></div>
+    <div className="am-table-wrap"><table className="am-table" aria-label="Approval connections">
+     <thead><tr><th>Pulse username</th><th>Roles and locations</th><th>Connection</th><th>Invite</th></tr></thead>
+     <tbody>{shown.map(p=><tr key={p.actor}>
+      <td><b>{p.actor}</b></td><td>{p.roles.join(' · ')}</td><td><span className={`am-pill ${p.connected?'ok':'warn'}`}>{p.connected?'Connected':'Not connected'}</span></td>
+      <td>{!p.connected&&<button type="button" disabled={busy||!roster.configured} onClick={()=>void link(p.actor)}>Generate invite</button>}</td>
+     </tr>)}</tbody>
+    </table></div>
+    <details className="am-more"><summary>Recent deliveries</summary>
+     {roster.deliveries.length?<div className="am-table-wrap"><table className="am-table">
+      <thead><tr><th>Recipient</th><th>Status</th><th>Details</th></tr></thead>
+      <tbody>{roster.deliveries.map(d=><tr key={d.id}><td>{d.actor}</td><td>{d.state}</td><td>{d.last_error||'—'}</td></tr>)}</tbody>
+     </table></div>:<p className="help-text">No recent deliveries.</p>}
+    </details>
+   </>}
+  </section>
+ </>;
 }

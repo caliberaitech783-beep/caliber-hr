@@ -20,6 +20,7 @@ it('offers single and bulk deletion for leave drafts and confirms the server sel
  render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
  expect(await screen.findAllByRole('button',{name:/^Delete$/})).toHaveLength(1);
  fireEvent.change(screen.getByLabelText('Site / Office'),{target:{value:siteId}});
+ fireEvent.click(await screen.findByRole('button',{name:'More'}));
  const deleteDrafts=screen.getByRole('button',{name:'Delete all drafts'}) as HTMLButtonElement;
  await waitFor(()=>expect(deleteDrafts.disabled).toBe(false));
  fireEvent.click(deleteDrafts);
@@ -41,6 +42,7 @@ it('offers a separate all-leave purge with a stronger confirmation phrase',async
  });
  render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
  fireEvent.change(await screen.findByLabelText('Site / Office'),{target:{value:siteId}});
+ fireEvent.click(await screen.findByRole('button',{name:'More'}));
  const deleteAll=await screen.findByRole('button',{name:'Delete all leave records'}) as HTMLButtonElement;
  await waitFor(()=>expect(deleteAll.disabled).toBe(false));
  fireEvent.click(deleteAll);
@@ -60,6 +62,7 @@ it('deletes all accessible drafts when Site / Office is All, including unresolve
   return Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50});
  });
  render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'More'}));
  fireEvent.click(await screen.findByRole('button',{name:'Delete all drafts'}));
  expect(await screen.findByText('all draft leave requests across your accessible sites')).toBeTruthy();
  fireEvent.change(screen.getByLabelText('Type DELETE to confirm'),{target:{value:'DELETE'}});

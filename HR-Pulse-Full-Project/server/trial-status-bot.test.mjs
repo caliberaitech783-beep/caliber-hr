@@ -241,7 +241,12 @@ test('trial Directors\' step: Resend closes the older OTP messages; the OTP acce
   const group=groups.find(g=>g.role==='director'&&g.formNos.includes('TF/21'));
   /* Resend: the older OTP messages of these forms are closed, the new one stays open */
   outbox.length=0;
+  /* one Resend a minute (security audit, finding 6) */
+  await assert.rejects(service.telegramApi(ohr,'trial-otp','POST',{...target,reviewer:'director',formNos:['TF/21']}),{status:429,message:/less than a minute ago/});
+  assert.equal(outbox.length,0);
+  const saved=[...records].find(([k])=>k.startsWith('trialOtps:'))[1];saved.data={...saved.data,requestedAt:new Date(Date.now()-61000).toISOString(),wrongTotal:4};
   await service.telegramApi(ohr,'trial-otp','POST',{...target,reviewer:'director',formNos:['TF/21']});await tick();
+  assert.equal(saved.data===undefined,false);assert.equal([...records].find(([k])=>k.startsWith('trialOtps:'))[1].data.wrongTotal,4,'wrong tries are carried into the new OTP');
   assert.equal(outbox[0].key,otpKey+':1');
   assert.deepEqual(closed.map(c=>[c.like,c.except]),[[otpKey+':%',otpKey+':1']]);
   assert.match(closed[0].note,/This OTP no longer works: a new OTP was sent/);

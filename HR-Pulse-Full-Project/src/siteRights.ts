@@ -4,6 +4,8 @@ export const trialSitesByRegion:Record<string,string[]>={WCL:['Sasti OB','Dhopta
 const trialSiteCodes:Record<string,string>={'Sasti OB':'WCL-SASTI','Dhoptala OB':'WCL-DHOPTALA','Majri OB':'WCL-MAJRI','Gauri Pauni OB':'WCL-GAURI','Hindustan Lalpeth OC':'WCL-LALPETH','Jayant OB East':'NCL-JAYANT','Jayant OB West':'NCL-JAYANT-W','Dudhichua OB East':'NCL-DUDE','Dudhichua OB West':'NCL-DUDW'};
 const scopeKey=(value:unknown)=>String(value||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
 export type SiteRight={region:string;site:string};
+/* Owner, 12 Dec 2026: CMPL SCR Joint Venture works in WCL only. */
+export const companyRegions=(company:string,regions:string[])=>company==='Caliber Mining And Logistics Ltd SCR JV'?regions.filter(region=>region==='WCL'):regions;
 export function pulseTrialSites(siteScope:unknown,adminLevel:unknown):SiteRight[]|null{
  const values=(Array.isArray(siteScope)?siteScope:[siteScope]).flatMap(value=>typeof value==='string'?value.split('|'):[]).map(value=>value.trim()).filter(Boolean);
  if(!values.length)return /site|location/i.test(String(adminLevel||''))?[]:null;

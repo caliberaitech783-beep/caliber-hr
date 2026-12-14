@@ -66,6 +66,8 @@ export type AttendanceRow = DutyIdentity & {
   sources: string[];
   equipment: string[];
   references: string;
+  /** The card numbers of the duty; the Trip card page reads their batches. */
+  cards?: string[];
   note: string;
   output: string;
   window?: Window;
@@ -178,6 +180,7 @@ export function mapMisAttendance(value: unknown): AttendanceRow[] {
       designation: card?.category || '', sources: sources.length ? sources : ['MIS attendance'],
       equipment: existingValues(...[card?.doors || '', ...lines.map(row => row.doors)].flatMap(doors => doors.split('; '))),
       references: existingValues(card?.books || '', batch?.batch || '').join(' · '),
+      cards: existingValues(...(card?.books || '').split('; ')),
       note: existingValues(...lines.flatMap(row => [row.reason, row.remarks])).join(' · '),
       output: trips !== null ? `${trips} ${trips === 1 ? 'trip' : 'trips'}` : detail?.km != null ? `${detail.km} km` : '',
       window, status: verified ? presentStatus(zero) : 'Pending', verification,

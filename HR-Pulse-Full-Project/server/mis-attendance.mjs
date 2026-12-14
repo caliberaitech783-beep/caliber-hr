@@ -1,6 +1,7 @@
 import {siteIds} from './scope.mjs';
 import {trimMisReport} from './mis-trim.mjs';
 import {createMisReadLimit} from './mis-read-limit.mjs';
+import {readOtherSite} from './mis-other-site.mjs';
 
 const ORIGIN = 'https://pulse-ll.cmll.in';
 const FIRST_DATE = '2026-11-01';
@@ -223,6 +224,23 @@ export function createMisAttendance(pool, {fetchMis = fetch, readLimit} = {}) {
       return {...report, corrections: rows.map(publicCorrection), sites: siteRows.rows.map(row => row.name), canEdit: true};
     }
     if (route === 'mis/days' && method === 'GET') return days(grant, params.get('from'), params.get('to'));
+    // Duties on a card of a site other than the person's own (owner, 14 Dec 2026; mis-other-site.mjs). The feed is the
+    // page's own shared read, so only people on cards the login may see are looked up. Pulse-II is not held with a connection.
+    if (route === 'mis/other-site' && method === 'GET') {
+      const from = params.get('from'), to = params.get('to');
+      return readOtherSite(pool, await wholeRead(profile, grant, from, to), from, to);
+    }
+    // The batch each card is in (12 Dec 2026), for the Trip card and logbook page. Pulse-II cuts it to the login's sites.
+    // supported: false while Pulse-II does not give it yet: the page then shows no batch, never a guessed one.
+    if (route === 'mis/batches' && method === 'GET') {
+      const from = params.get('from'), to = params.get('to');
+      if (!validDay(from) || !validDay(to) || from < FIRST_DATE || from > to || Date.parse(to) - Date.parse(from) > 30 * DAY) fail('Choose up to 31 days from 1 November 2026 onward.');
+      const {status, ok, result} = await mis(grant, '/api/integrations/hr/attendance/batches', {query: {from, to}});
+      if (status === 404 && !result?.error) return {batches: {}, supported: false};
+      if (status === 403) fail('MIS attendance is outside your assigned access.', 403);
+      if (!ok || !result?.batches) fail(result?.error || 'Pulse-II could not list the batches.', 503);
+      return {batches: result.batches, supported: true};
+    }
     if (route === 'mis/change' && method === 'POST') {
       const {site, date, shift, employeeId, mark, reason, start, end} = input || {};
       // mark times {start,end} / card-times: a present duty's times, set in Pulse-II with the same OTP (28 Nov 2026).

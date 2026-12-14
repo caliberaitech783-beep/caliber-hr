@@ -26,7 +26,7 @@ it('shows the updated WCL names in Hierarchy using legacy responses',async()=>{
  vi.stubGlobal('fetch',async()=>new Response(JSON.stringify({canWrite:true,rows:sites.map(site=>({...site,kind:undefined,group:'WCL',enabled:false,version:3,steps:[]}))})));
  render(<HierarchyMaster grant="test"/>);
  await screen.findByText('Saved hierarchy is not enabled');
- expect(within(screen.getByLabelText('Hierarchy site')).getAllByRole('option').map(option=>option.textContent)).toEqual(labels);
+ expect(within(screen.getByRole('navigation',{name:'Hierarchy sites'})).getAllByRole('button').map(button=>button.firstChild?.textContent)).toEqual(labels);
 });
 it('shows the new names in site master records and edit forms',async()=>{
  vi.stubGlobal('fetch',async(url:string)=>new Response(JSON.stringify(url.endsWith('/lookups')?sites:{rows:sites.map(site=>({...site,data:{code:site.code,name:site.name},status:'ACTIVE',version:1,updated_at:'2026-11-06'})),total:3,page:1,pageSize:50})));
