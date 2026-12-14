@@ -58,7 +58,10 @@ test('the route reads the page\'s own feed, then HR Pulse\'s people, moves and e
   const pool = {async query(sql, args) {
     assert.equal(open++, 0, 'one statement at a time');
     try {
-      asked.push(sql.includes('hr_employee_master_register r WHERE') ? 'people' : sql.includes("'employeeTransfers'") ? 'moves' : sql.includes('hr_dat_deputations') ? 'entries' : 'sites');
+      asked.push(sql.includes('FROM hr_dat_machines') ? 'machines' : sql.includes('AS own') ? 'a-forms' : sql.includes('hr_dat_punches') ? 'punches' : sql.includes('hr_employee_master_register r WHERE') ? 'people' : sql.includes("'employeeTransfers'") ? 'moves' : sql.includes('hr_dat_deputations') ? 'entries' : 'sites');
+      if (sql.includes('FROM hr_dat_machines')) return {rows: [{machine_key: 'S-1', site_id: 's', code: 'WCL-SASTI', name: 'Sasti OC'}]};
+      if (sql.includes('SELECT DISTINCT biometric_id')) return {rows: [{biometric_id: '00101', day: '2026-12-02'}, {biometric_id: '555', day: '2026-12-02'}]};
+      if (sql.includes('hr_dat_punches')) { assert.deepEqual(args[3], ['00101']); return {rows: [{biometric_id: '00101', at: '2026-12-02 05:02:10'}, {biometric_id: '00101', at: '2026-12-02 13:04:00'}]}; }
       if (sql.includes('hr_employee_master_register r WHERE')) { assert.deepEqual(args, [['101']]); return {rows: [person('101', 'WCL-MAJRI', 'Majri OB')]}; }
       if (sql.includes('hr_dat_deputations')) return {rows: [{id: '1', register_id: '9', employee_code: 'CMLL101', name: 'Driver 101', home_site_id: 'm', work_site_id: 's', line_site_id: 'm',
         line_code: 'CMLL101', line_name: 'Driver 101', home_code: 'WCL-MAJRI', home_site: 'Majri OB', work_code: 'WCL-SASTI', work_site: 'Sasti OB', from_date: '2026-12-01', to_date: '2026-12-03'}]};
@@ -67,11 +70,12 @@ test('the route reads the page\'s own feed, then HR Pulse\'s people, moves and e
   }};
   const api = createMisAttendance(pool, {fetchMis: async () => Response.json(report)});
   const result = await api({actor: 'meena'}, grant, 'mis/other-site', 'GET', null, new URLSearchParams({from: '2026-12-02', to: '2026-12-02'}));
-  assert.deepEqual(asked.filter(name => name !== 'sites'), ['people', 'moves', 'entries']);
+  assert.deepEqual(asked.filter(name => name !== 'sites'), ['people', 'moves', 'entries', 'machines', 'punches', 'punches']);
   assert.deepEqual(result.siteCodes, {'Sasti OC': 'WCL-SASTI', 'Majri OC': 'WCL-MAJRI'});
   assert.equal(result.lines.length, 1);
   // The id is the Trip card page's own id of the duty (misAttendanceModel dutyKey).
   assert.deepEqual(result.lines[0], {id: JSON.stringify([JSON.stringify(['sasti oc', '2026-12-02', 'S1']), 'CMPL101']), number: '101', employeeCode: 'CMLL101', designation: 'Dumper Operator',
-    homeSite: 'Majri OB', homeCode: 'WCL-MAJRI', workCode: 'WCL-SASTI', entry: {from: '2026-12-01', to: '2026-12-03'}});
+    homeSite: 'Majri OB', homeCode: 'WCL-MAJRI', workCode: 'WCL-SASTI', workSite: 'Sasti OB', entry: {from: '2026-12-01', to: '2026-12-03'},
+    punch: {state: 'found', where: 'work', site: 'Sasti OB', in: '2026-12-02 05:02', out: '2026-12-02 13:04', machineId: '00101'}});
   await assert.rejects(api({actor: 'meena'}, grant, 'mis/other-site', 'GET', null, new URLSearchParams({from: '2026-10-01', to: '2026-10-02'})), error => error.status === 400);
 });
