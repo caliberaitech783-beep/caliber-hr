@@ -73,3 +73,14 @@ it('asks for the Director OTP of a locked roster and unlocks with it',async()=>{
  expect(posts.map(p=>p.url.split('final-roster/')[1])).toEqual(['unlock','unlock/verify']);
  expect(posts[1].body).toMatchObject({id:'r1',otp:'123456'});
 });
+
+it('shows what the trip cards give on a day the Directors have not locked yet, in a dashed outline',async()=>{
+ const early={...person,days:{'2026-12-01':{mark:'?',note:'The Directors have not locked this day yet. The trip cards give P',provisional:{mark:'P'}},'2026-12-02':{mark:'?',note:'The Directors have not locked this day yet.'}}};
+ const marks=[...roster.marks,{mark:'?',label:'Day not locked by the Directors yet'}];
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(String(url).includes('final-roster/sites')?sites:{...roster,marks,people:[early],summary:{...roster.summary,pendingDays:2}})));
+ render(<FinalRosterView grant={'a'.repeat(43)}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Majri OC'}));
+ const grid=await screen.findByRole('region',{name:'Person by date'});
+ const cells=[...grid.querySelectorAll('tbody .hfr-mark')];
+ expect(cells.map(cell=>[cell.textContent,cell.classList.contains('is-provisional')])).toEqual([['P',true],['?',false]]);
+});

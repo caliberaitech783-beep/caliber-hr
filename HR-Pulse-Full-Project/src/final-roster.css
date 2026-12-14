@@ -47,6 +47,7 @@
 .hfr-a{background:#fde2e2;color:#991b1b}
 .hfr-mp{background:#ffe066;color:#5b4300;outline:1px solid #b88a00}
 .hfr-wait{background:#e5e7eb;color:#374151;outline:1px dashed #6b7280}
+.hfr-mark.is-provisional{background:#fff;outline:1.5px dashed currentColor;outline-offset:-1px;opacity:.8}
 .hfr-phday{display:inline-grid;place-items:center;min-width:24px;padding:1px 6px;border-radius:4px;background:#c2185b;color:#fff}
 .hfr-error{color:#9d1c1c}
 .hfr-warn{color:#8a5410}
