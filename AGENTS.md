@@ -94,7 +94,7 @@ Owner, 12 December 2026: after the Driver Trainer passes, "the temporary id shou
 - `employees` and `employee-changes` send trial lines only when asked with `trials=1` (an older Pulse-II would take them for employees), so the two can be released in either order. Status `TRIAL` until the Directors approve, blank when cleared, gone when rejected. A register or joining line of the number wins (`mis-employee-sync.mjs`; the change trigger covers `trialForms`).
 - Pulse-II marks the designation "(TRIAL)", offers them on cards, and holds their salary when the Director approves a sheet.
 - Not decided by the owner: a time limit on a pending trial, and VT / medical before a trial person is put on a card.
-- Trial form numbers are `TF/2026-27/XXX` (three digits at least, then 1000). The server continues the series (`trial-next-number`) and gives the next number when another candidate already holds one; 003 and 0003 are one number.
+- Trial form numbers are `TF/2026-27/XXX` (three digits at least, then 1000). Joining validation accepts the same three-digit minimum; it must not require a padded fourth digit. The server continues the series (`trial-next-number`) and gives the next number when another candidate already holds one; 003 and 0003 are one number.
 # Rejoining Form: 3 months before a person can rejoin
 
 Requested 12 December 2026; asked which rule, chosen "Eligible only after 3 months".
