@@ -12,14 +12,14 @@ import ImportPreview from './smartPrint/ImportPreview';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
-   Rectification: the manual attendance Excel against Other Staff. MP, HD, DO or HM in biometric with P in the Excel can be
-   changed to P* (owner, 29 Nov 2026; the Excel has only P and A).
+   Rectification: the manual attendance Excel against Other Staff. MP, HD, DO, HM or A (A: 14 Dec 2026) in biometric with P in the
+   Excel can be changed to P* (owner, 29 Nov 2026; the Excel has only P and A).
    Final Report: one status per person and day, following biometric with its corrections; fixed once locked.
    Edit is locked: a change needs a Director's OTP, requested by the site's Office HR (RectificationOtp.tsx).
    The rules are in server/dat-rectification.mjs. One component for both tabs, so the site and dates stay chosen. */
 
 type Kind='ok'|'editable'|'corrected'|'none'|'mismatch';
-export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;final:string};
+export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];onePunch?:'In'|'Out';manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;final:string};
 export type RectPerson={key:string;biometricId:string;code:string;name:string;designation:string;department:string;inExcel:boolean;days:RectDay[]};
 type LockLine={day:string;by:string;at:string};
 type PunchConflict={employeeId:string;name:string;date:string;biometricIds:string[];machines:string[];wrongSite:boolean;reason?:string};
@@ -36,10 +36,11 @@ const when=(at:string)=>{const t=Date.parse(at);return Number.isFinite(t)?new Da
 const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
 /** Bio Att as the page shows it: a missing punch is an orange MP (owner, 29 Nov 2026), no punch is "Missing" in red. */
 export const bioLabel=(d:Pick<RectDay,'bio'|'kind'|'punches'>)=>d.kind==='corrected'?'P*':d.kind==='none'&&d.bio==='A'?'Missing':d.bio;
-const bioClass=(d:RectDay)=>'rect-bio rect-'+(d.kind==='corrected'?'fixed':d.bio==='P'?'p':d.bio==='MP'||d.bio==='HD'||d.bio==='HM'?'orange':'red');
+/** MP has the colours of Other Staff: pink for a single punch, blue for multiple punches (14 Dec 2026). */
+const bioClass=(d:RectDay)=>d.bio==='MP'&&d.kind!=='corrected'?'dat-code '+(d.onePunch?'dat-mp-one':'dat-mp'):'rect-bio rect-'+(d.kind==='corrected'?'fixed':d.bio==='P'?'p':d.bio==='HD'||d.bio==='HM'?'orange':'red');
 const editableBio=(bio:string)=>(d:RectDay)=>d.kind==='editable'&&d.bio===bio;
 const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['editable','All editable',d=>d.editable],
- ['MP','Missing punch (MP, editable)',editableBio('MP')],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],
+ ['MP1','Single punch (MP, editable)',d=>editableBio('MP')(d)&&Boolean(d.onePunch)],['MP','Multiple punches (MP, editable)',d=>editableBio('MP')(d)&&!d.onePunch],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],['A','Absent (A, editable)',editableBio('A')],
  ['corrected','Corrected (P*)',d=>d.kind==='corrected']];
 export const finalReportCode=(code:string)=>['MP','DO','HM'].includes(code)?'A':code;
 const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',A:'red',PL:'fixed',L:'red',CO:'orange',C:'plain',HC:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
@@ -183,14 +184,14 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    {rows.length>shown&&<p className="help-text">{n(shown)} of {n(rows.length)} lines shown. <button type="button" className="link-button" onClick={()=>setShown(shown+PAGE)}>Show more</button></p>}
    <div className="rect-cards">
     <div className="rect-card rect-card-p"><h4>Present in both</h4><p>Bio IN and OUT plus manual P: marked P.</p></div>
-    <div className="rect-card rect-card-orange"><h4>MP, HD, DO or HM in bio</h4><p>Missing punch, half day, device outage or working hours missing, with manual P: changed to P* only with a Director's OTP. With manual A: no edit.</p></div>
+    <div className="rect-card rect-card-orange"><h4>MP, HD, DO, HM or A in bio</h4><p>Single punch, multiple punches, half day, device outage, working hours missing or absent, with manual P: changed to P* only with a Director's OTP. With manual A: no edit.</p></div>
    </div>
    <div className="rect-foot"><p><b>Attendance roster:</b> final attendance follows Bio Att, including corrections, once locked.</p>
     {lockedAll?<span className="rect-locked"><Lock/>Locked by {data.locks[0].by} · {when(data.locks[0].at)}</span>
      :<span className="rect-actions"><button type="button" className="rect-save-all" disabled={Boolean(busy)||!openMissing||!data.approval?.canRequest} title="Select every editable case below for one Directors' OTP" onClick={()=>setSaveAllSignal(n=>n+1)}><Save/>Save All</button>
       <button type="button" className="rect-lock" disabled={Boolean(busy)||data.manualMissing.length>0||!data.people.length||data.validation?.safeToLock===false} onClick={()=>setConfirm(true)}><Lock/>Lock attendance</button></span>}</div>
    {data.validation?.conflicts.length?<LockConflicts site={site} from={from} to={to} conflicts={data.validation.conflicts}/>:null}
-   {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be uploaded again, and a change needs a Director's OTP.{openMissing>0&&` ${n(openMissing)} editable day${openMissing===1?' is':'s are'} not corrected and will stay as in bio (MP, HD, DO or HM).`}</p>
+   {confirm&&!lockedAll&&<div className="roster-warn rect-confirm" role="alertdialog" aria-label="Lock attendance"><p><TriangleAlert/><b>Lock {site}, {show(from)} → {show(to)}?</b> After locking, these days cannot be uploaded again, and a change needs a Director's OTP.{openMissing>0&&` ${n(openMissing)} editable day${openMissing===1?' is':'s are'} not corrected and will stay as in bio (MP, HD, DO, HM or A).`}</p>
     <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void lock()}>{busy==='lock'?'Locking…':'Yes, lock attendance'}</button><button type="button" disabled={Boolean(busy)} onClick={()=>setConfirm(false)}>Cancel</button></div>}
    <RectificationUnlock key={'unlock-'+(data.approval?.unlockPending?.id||'none')+'-'+data.locks.length} grant={grant} site={site} from={from} to={to} data={data} onUnlocked={async text=>{setMessage(text);await load();}}/>
   </>}
@@ -229,7 +230,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  // and an OUT-only biometric day becomes P under the all-site single-punch rule. From 1 Nov 2026 a locked A, MP or HD
  // whose biometric day is P by the first In → last Out hard rule (owner, 5 Dec 2026) becomes P.
  async function refreshLocked(){
-  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nFrom 1 Nov 2026 a locked A, MP or HD becomes P when the biometric day is P by the hard rule: first In → last Out of the day, whatever the hours. Otherwise a locked A changes only for approved leave / OD / VTC / C-off / public holiday / weekly off, or when the biometric day has OUT punch(es) but no IN punch. OUT-only becomes P, unless the manual sheet says A: then manual A wins, and an OUT-only P refreshed earlier goes back to A. Working hours missing (HM) up to 30 Nov 2026 becomes P, unless the manual sheet says A. A locked PH inside approved paid leave becomes PL (hard rule: a public holiday inside PL is PL). An IN-only punch, P* correction and every other locked status stay.`))return;
+  if(!window.confirm(`Refresh locked days of ${site} (${show(from)} → ${show(to)})?\n\nFrom 1 Nov 2026 a locked A, MP or HD becomes P when the biometric day is P by the hard rule: first In → last Out of the day, whatever the hours. Otherwise a locked A changes only for approved leave / OD / VTC / C-off / public holiday / weekly off, or, up to 30 Nov 2026, when the biometric day has OUT punch(es) but no IN punch. OUT-only then becomes P, unless the manual sheet says A: then manual A wins, and an OUT-only P refreshed earlier goes back to A. Working hours missing (HM) up to 30 Nov 2026 becomes P, unless the manual sheet says A. A locked PH inside approved paid leave becomes PL (hard rule: a public holiday inside PL is PL). An IN-only punch, P* correction and every other locked status stay.`))return;
   setRefreshing(true);setRefreshed('');setProblem('');
   try{
    const r=await api<{updated:number;employees:{code:string;name:string;days:{date:string;to:string}[]}[]}>(grant,'attendance/dat/final/refresh','POST',{site,from,to},120_000);

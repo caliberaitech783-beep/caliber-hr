@@ -6,8 +6,8 @@ const EXCEL_TYPE='application/vnd.openxmlformats-officedocument.spreadsheetml.sh
 const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
 const hm=(minutes:number)=>`${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,'0')}`;
 const fill=(argb:string):ExcelJS.Fill=>({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+argb}});
-const dayStyle=(day:DatDay):[string,string]=>day.status==='P'?(day.tone==='orange'?['FDE3CF','9A3412']:day.tone==='violet'?['EEEDFE','3C3489']:['EAF3DE','27500A'])
- :day.status==='HD'?['FAEEDA','633806']:day.status==='A'?['FCEBEB','791F1F']:day.status==='MP'?['FAECE7','712B13']:day.status==='DO'?['E2E3E5','444441']:['FFF8E6','92400E'];
+const dayStyle=(day:DatDay):[string,string]=>day.onePunch?['FCD9EA','8F1356']:day.status==='P'?(day.tone==='orange'?['FDE3CF','9A3412']:day.tone==='violet'?['EEEDFE','3C3489']:['EAF3DE','27500A'])
+ :day.status==='HD'?['FAEEDA','633806']:day.status==='A'?['FCEBEB','791F1F']:day.status==='MP'?['EEEDFE','3C3489']:day.status==='DO'?['E2E3E5','444441']:['FFF8E6','92400E'];
 const dayTimes=(day:DatDay)=>day.status==='MP'&&day.box?.length?day.box:day.status==='MP'?[day.punches[0]?day.punches[0].time+' '+day.punches[0].kind:'',day.punches.length>1?day.punches[day.punches.length-1].time+' '+day.punches[day.punches.length-1].kind:'']
  :day.duties.length?[day.duties[0].inTime,day.duties[day.duties.length-1].outTime]:day.punches.length?[day.punches[0].time+' '+day.punches[0].kind,'']:['',''];
 

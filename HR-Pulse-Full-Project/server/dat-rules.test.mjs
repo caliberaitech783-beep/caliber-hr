@@ -158,13 +158,18 @@ test('case 7: an In with no Out → MP', () => {
   assert.deepEqual([d.status, d.calc], ['MP', ['1 Dec 08:00 AM In → (no Out after it)', '→ MP']]);
 });
 
-test('owner 3 Dec 2026: an unmatched OUT is P at every site and on later dates; an unmatched IN stays MP outside November 2026', () => {
-  for (const date of ['2026-11-13', '2026-12-03', '2027-01-01']) {
+test('an unmatched OUT is P up to 30 Nov 2026 (owner, 3 Dec 2026) and MP from 1 Dec 2026 (14 Dec 2026); an unmatched IN stays MP outside November 2026', () => {
+  for (const date of ['2026-12-01', '2027-01-01']) {
+    const out = one([p(`${date} 18:46`, OUT)], {date});
+    assert.deepEqual([out.status, out.onePunch, out.box], ['MP', 'Out', ['06:46 PM Out', 'No In before']]);
+    assert.equal(one([p(`${date} 18:46`, OUT), p(`${date} 19:06`, OUT)], {date}).status, 'MP', 'several Outs less than 1:00 apart');
+  }
+  for (const date of ['2026-10-13', '2026-11-13', '2026-11-30']) {
     const out = one([p(`${date} 18:46`, OUT)], {date});
     assert.deepEqual([out.status, out.tone, out.marked], ['P', 'green', true]);
     assert.equal(out.calc.at(-1), 'Unmatched OUT punch counts as present at every site → P');
-    assert.equal(out.singlePunch, date === '2026-11-13' ? true : undefined, 'a single OUT of November also carries the hard rule');
-    assert.equal(one([p(`${date} 08:00`, IN)], {date}).status, date === '2026-11-13' ? 'P' : 'MP');
+    assert.equal(out.singlePunch, date >= '2026-11-01' ? true : undefined, 'a single OUT of November also carries the hard rule');
+    assert.equal(one([p(`${date} 08:00`, IN)], {date}).status, date >= '2026-11-01' ? 'P' : 'MP');
   }
 });
 
@@ -269,7 +274,7 @@ test('more than 16:00 up to 24:00 is violet P; more than 24:00 stays MP', () => 
   // The In left alone on 1 Nov 2026 is P by the single-punch hard rule; the same punches in December stay MP.
   assert.deepEqual(late.map(d => d.status), ['P', 'P']);
   const dec = day([p('2026-12-01 07:13:00', IN), p('2026-12-02 07:13:01', OUT)], {dates: ['2026-12-01', '2026-12-02'], wh: 12});
-  assert.deepEqual(dec.map(d => d.status), ['MP', 'P']);
+  assert.deepEqual(dec.map(d => [d.status, d.onePunch]), [['MP', 'In'], ['MP', 'Out']]);
   assert.match(late[0].calc[0], /more than 24:00/);
   assert.equal(one([p('2026-11-01 04:15', IN), p('2026-11-01 21:06', OUT)], {wh: null}).status, 'HM', 'WH blank stays Hours missing');
 });
@@ -449,4 +454,17 @@ test('hard rule, owner 5 Dec 2026 (Ram, 14 Nov): two In punches never get less t
   // A proper In → Out night duty still keeps its closing Out: the next date stays A.
   const proper = day([p('2026-11-13 20:00', IN), p('2026-11-14 08:00', OUT)], {dates, wh: 12});
   assert.deepEqual(proper.map(x => x.status), ['P', 'A']);
+});
+
+test('one punch only is told apart from multiple punches, for the pink colour (owner, 14 Dec 2026)', () => {
+  const dates = ['2026-12-05'], of = (...list) => day(list.map(([at, key]) => p('2026-12-05 ' + at, key)), {dates, wh: 12})[0];
+  const seen = d => [d.status, d.onePunch || ''];
+  assert.deepEqual(seen(of(['07:31', IN])), ['MP', 'In'], 'only In');
+  assert.deepEqual(seen(of(['07:31', IN], ['07:33', IN])), ['MP', 'In'], 'the same press again within 5 minutes is one punch');
+  assert.deepEqual(seen(of(['07:31', IN], ['07:51', IN])), ['MP', ''], 'two Ins 20 minutes apart: multiple');
+  assert.deepEqual(seen(of(['08:04', OUT], ['08:10', IN])), ['MP', ''], 'Out and In without a pair: multiple');
+  assert.deepEqual(seen(of(['08:04', OUT])), ['MP', 'Out'], 'only Out');
+  assert.deepEqual(seen(of(['07:30', IN], ['19:30', OUT])), ['P', ''], 'a duty has none');
+  assert.deepEqual(seen(of()), ['A', ''], 'no punch is absent');
+  assert.equal(exemptDay(of(['07:31', IN])).onePunch, undefined, 'a day of the Exception Master is a plain P');
 });
