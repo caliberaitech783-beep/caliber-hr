@@ -1,7 +1,10 @@
+import {useState} from 'react';
 import type {AttendanceRow} from './misAttendanceModel';
 import {SortableHeader, useTableSort} from './sorting/SortableHeader';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {listKey} from './smartPrint/smartPrintModel';
+import DatDeputation, {type DeputationStart} from './DatDeputation';
+import {SidePanel} from './MasterParts';
 
 /* Trip cards of drivers and operators working at another site (owner, 14 Dec 2026: "Build the report").
    The duties are the Trip card page's own; the server says which of them are on a card of a site other than the
@@ -17,7 +20,7 @@ export type OtherSiteLine = {
   /** The person's own site changed after this duty. */
   moved?: {to: string; date: string; source: string};
 };
-export type OtherSite = {from: string; to: string; siteCodes: Record<string, string>; lines: OtherSiteLine[]; notFound: number; unclear: number; punchProblem?: string};
+export type OtherSite = {from: string; to: string; siteCodes: Record<string, string>; siteNames?: Record<string, string>; lines: OtherSiteLine[]; notFound: number; unclear: number; punchProblem?: string};
 export type OtherSiteRow = {row: AttendanceRow; line: OtherSiteLine};
 
 const dmy = (date: string) => date.split('-').reverse().join('-');
@@ -42,14 +45,29 @@ const columns = [
 const headings: [string, string][] = [['date', 'Date'], ['employee', 'Employee'], ['home', 'Own site'], ['work', 'Worked at'], ['equipment', 'Vehicle'],
   ['batch', 'Batch'], ['time', 'Duty'], ['punch', 'Punch'], ['output', 'Output'], ['status', 'Status'], ['allowed', 'Allowed by']];
 
-export default function OtherSiteDuties({rows, batchOf, subtitle, counts, loading}: {
-  rows: OtherSiteRow[]; batchOf: (row: AttendanceRow) => string; subtitle: string; counts?: {notFound: number; unclear: number; punchProblem?: string}; loading: boolean;
+const nextDay = (date: string, n: number) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+/* The Working at another site form for a line: the person, both sites and the days in a row he is listed at that site with
+   no entry. The machine ID is the Employee ID at WCL; at NCL only a punch found as his own, never a guess. */
+export function startOf({row, line}: OtherSiteRow, rows: OtherSiteRow[], names: Record<string, string> = {}): DeputationStart {
+  const days = new Set(rows.filter(o => o.line.number === line.number && o.line.workCode === line.workCode && !o.line.entry && !o.line.moved).map(o => o.row.date));
+  let from = row.date, to = row.date;
+  while (days.has(nextDay(from, -1))) from = nextDay(from, -1);
+  while (days.has(nextDay(to, 1))) to = nextDay(to, 1);
+  const machineId = line.workCode.startsWith('NCL') ? line.punch?.state === 'found' && line.punch.where === 'work' ? line.punch.machineId || '' : '' : line.number;
+  return {site: names[line.homeCode] || line.homeSite, code: line.employeeCode || row.caliberCode || row.employeeId, workSite: names[line.workCode] || '', machineId, from, to,
+    reason: `Trip card duty at ${line.workSite || row.site}`};
+}
+
+export default function OtherSiteDuties({grant, rows, batchOf, subtitle, counts, loading, onSaved}: {
+  grant: string; onSaved: () => void;
+  rows: OtherSiteRow[]; batchOf: (row: AttendanceRow) => string; subtitle: string; counts?: {notFound: number; unclear: number; punchProblem?: string; siteNames?: Record<string, string>}; loading: boolean;
 }) {
   const line = ({row, line}: OtherSiteRow): Record<string, string> => ({
     date: dmy(row.date), shift: row.shift, code: line.employeeCode || row.caliberCode || row.employeeId, employee: row.employeeName,
     designation: line.designation || row.designation, home: line.homeSite, work: line.workSite || row.site, card: row.site, equipment: row.equipment.join(', ') || '—',
     batch: batchOf(row) || '—', time: duty(row) || '—', punch: punchTimes(line, row.date) || '—', punchCheck: punchCheck(line), output: row.output || '—', status: row.status, reason: reason(row), allowed: allowedBy(line), note: movedText(line)
   });
+  const [opened, setOpened] = useState<{name: string; start: DeputationStart}>();
   const {sorted, sort, onSort} = useTableSort(rows, (item, key) => key === 'date' ? item.row.date + item.row.shift : line(item)[key]);
   const left = counts ? [counts.notFound && `${counts.notFound} not in Employee Master`, counts.unclear && `${counts.unclear} on two sites in Employee Master`].filter(Boolean) : [];
   return <>
@@ -78,12 +96,16 @@ export default function OtherSiteDuties({rows, batchOf, subtitle, counts, loadin
               <td className="trip-other-punch">{punchTimes(info, row.date) || '—'}{info.punch && <small className={`trip-other-${info.punch.state === 'found' ? 'entry' : info.punch.state === 'check' ? 'none' : 'quiet'}`}>{punchCheck(info)}</small>}</td>
               <td>{row.output || '—'}</td>
               <td><span className={`trip-attendance-tag trip-${row.status === 'Absent' ? 'absent' : row.verified ? 'present' : 'pending'}`}>{row.status}</span>{reason(row) && <small>{reason(row)}</small>}</td>
-              <td><span className={info.entry ? 'trip-other-entry' : 'trip-other-none'}>{allowedBy(info)}</span>{moved && <small className="trip-attendance-note">{moved}</small>}</td>
+              <td><span className={info.entry ? 'trip-other-entry' : 'trip-other-none'}>{allowedBy(info)}</span>{moved && <small className="trip-attendance-note">{moved}</small>}
+                {!info.entry && !info.moved && <button type="button" className="trip-other-count-home" aria-label={`Count at ${info.homeSite} with PM OTP: ${row.employeeName}, ${dmy(row.date)}`}
+                  onClick={() => setOpened({name: row.employeeName, start: startOf(item, rows, counts?.siteNames)})}>Count at own site</button>}</td>
             </tr>;
           })}
           {!rows.length && <tr><td className="trip-attendance-empty" colSpan={headings.length}>{loading ? 'Loading…' : 'Nobody worked on a card of another site in this selection.'}</td></tr>}
         </tbody>
       </table>
     </div>
+    {opened && <SidePanel title="Count at own site" sub={`${opened.name} · needs the OTP of the PM of ${opened.start.site}`} onClose={() => setOpened(undefined)}>
+      <DatDeputation grant={grant} start={opened.start} onSaved={onSaved}/></SidePanel>}
   </>;
 }

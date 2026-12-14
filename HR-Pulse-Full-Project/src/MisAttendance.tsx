@@ -231,7 +231,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
         {!showOther && <SmartPrintToolbar title={reportTitle} subtitle={`${displayDate(fromDate)} to ${displayDate(toDate)}${activeSite ? ` · ${activeSite}` : ''}`}
           list={list} columns={exportColumns} disabled={!chosen.length} read={() => ({columns: exportColumns, rows: chosen.map(row => exportRow(row, batches))})}/>}
       </div>
-      {showOther && <OtherSiteDuties rows={otherRows} batchOf={row => batchOf(row, batches)} loading={!otherNow} counts={otherNow}
+      {showOther && <OtherSiteDuties grant={grant} onSaved={() => setRefresh(n => n + 1)} rows={otherRows} batchOf={row => batchOf(row, batches)} loading={!otherNow} counts={otherNow}
         subtitle={`${displayDate(fromDate)} to ${displayDate(toDate)}${activeSite ? ` · ${activeSite}` : ''}`}/>}
       {!showOther && <div className="trip-attendance-table" role="region" aria-label="Trip Cards and Logbook attendance table" tabIndex={0}>
         <table data-smart-print="manual">
