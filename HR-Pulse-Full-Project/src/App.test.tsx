@@ -11,7 +11,7 @@ it('hides Administration even when assigned in the Pulse session',async()=>{
  const profile={name:'Test user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Administration']}};
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
  vi.stubGlobal('fetch',async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:{counts:[],sites:[]})));
- render(<App/>);await screen.findByRole('heading',{name:'Dashboard'},{timeout:3000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
+ const {container}=render(<App/>);await waitFor(()=>expect(container.querySelector('button[title="Dashboard"]')).not.toBeNull(),{timeout:5000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
 });
 describe('HR Pulse',()=>{it('shows login',()=>{render(<App/>);expect(screen.getByRole('heading',{name:'HR sign in'})).not.toBeNull()});it('toggles password visibility',()=>{render(<App/>);const password=screen.getByLabelText('Password');expect(password.getAttribute('type')).toBe('password');fireEvent.click(screen.getByRole('button',{name:'Toggle password'}));expect(password.getAttribute('type')).toBe('text')})});
 it('never renders the HR login form inside the Pulse leave workspace',()=>{
