@@ -35,12 +35,16 @@ const fail = (message, status = 400) => Object.assign(new Error(message), {statu
 const normalizeEmployeeId = value => value.replace(/^CMPL/i,'CMLL');
 const employeeIdLabels = new Set(['EMPLOYEECODE','EMPLOYEEID','EMPID']);
 const labelKey = label => String(label??'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+/* The workbook columns that hold a bank account number, and a salary scheme. The Dashboard reads the same columns
+   (dashboard-data.mjs), so that it never says "no bank account" for a line whose Bank Details show one. */
+export const BANK_ACCOUNT_KEYS = Object.freeze(['ACCOUNTNO','ACCOUNTNUMBER','ACNO','ACNUMBER','BANKACNO','BANKACCOUNTNO','BANKACCOUNTNUMBER']);
+export const SALARY_SCHEME_KEYS = Object.freeze(['SALARYSCHEME','SALARYSCHEMENAME','SALARYSTRUCTURESCHEME','SALARYTYPE']);
 const bankField = label => {
   const key=labelKey(label);
   if (['AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER'].includes(key)) return 'aFormNo';
   if (['BANKNAME','NAMEOFBANK'].includes(key)) return 'bankName';
   if (['IFSC','IFSCCODE'].includes(key)) return 'ifscCode';
-  if (['ACCOUNTNO','ACCOUNTNUMBER','ACNO','ACNUMBER','BANKACNO','BANKACCOUNTNO','BANKACCOUNTNUMBER'].includes(key)) return 'accountNo';
+  if (BANK_ACCOUNT_KEYS.includes(key)) return 'accountNo';
   if (['BRANCH','BRANCHNAME','BANKBRANCH'].includes(key)) return 'branch';
   return '';
 };
@@ -56,8 +60,7 @@ export function reportBankDetails(data={}) {
 }
 
 const salaryLabels = new Map([
-  ['SALARYSCHEME','salaryScheme'], ['SALARYSCHEMENAME','salaryScheme'],
-  ['SALARYSTRUCTURESCHEME','salaryScheme'], ['SALARYTYPE','salaryScheme'],
+  ...SALARY_SCHEME_KEYS.map(key=>[key,'salaryScheme']),
   ['SKILL','skill'], ['SKILLS','skill'], ['SKILLCATEGORY','skill'], ['SKILLLEVEL','skill'], ['SKILLTYPE','skill'],
 ]);
 const amountLabels = new Map([
