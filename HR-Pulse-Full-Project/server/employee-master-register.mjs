@@ -304,10 +304,10 @@ function parseRow(row, index) {
 // employee number: a joined employee whose number an imported line already holds is that line.
 // The number is read as employeeNumber() does (CMPL123 = CMLL123 = 123), written out here so that the page does not
 // depend on the database function of the change list.
-const numberSql = value => `(CASE WHEN regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g') ~ '^(CMPL|CMLL)?[0-9]{1,9}$'
+export const numberSql = value => `(CASE WHEN regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g') ~ '^(CMPL|CMLL)?[0-9]{1,9}$'
   THEN ltrim(regexp_replace(regexp_replace(upper(coalesce(${value},'')),'[[:space:]/-]','','g'),'^(CMPL|CMLL)',''),'0') ELSE '' END)`;
 const office = key => `e.data->'officeData'->>'${key}'`;
-const joinedData = (includeGross=false) => `jsonb_build_object(
+export const joinedData = (includeGross=false) => `jsonb_build_object(
   'employeeId',e.code,'name',e.name,
   'department',COALESCE(dep.name,${office('Department *')},${office('Department')},''),
   'designation',COALESCE(NULLIF(e.data->>'designationTitle',''),des.name,${office('Designation *')},''),
@@ -327,7 +327,7 @@ const joinedData = (includeGross=false) => `jsonb_build_object(
   'officeData',COALESCE(e.data->'officeData','{}'::jsonb),
   'aFormNo',COALESCE(${office('A-Form No.')},''),'bankName',COALESCE(${office('Bank Name')},''),'ifscCode',COALESCE(${office('IFSC Code')},''),
   'accountNo',COALESCE(NULLIF(${office('New Account No')},''),${office('Bank Account No')},''),'branch',COALESCE(${office('Branch Name')},''))`;
-const joinedFrom = `FROM hr_records e
+export const joinedFrom = `FROM hr_records e
   LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=e.data->>'siteId'
   LEFT JOIN hr_records dep ON dep.kind='departments' AND dep.id::text=e.data->>'departmentId'
   LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'

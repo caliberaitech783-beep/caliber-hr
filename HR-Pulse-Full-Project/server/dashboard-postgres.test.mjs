@@ -1,0 +1,190 @@
+// Dashboard (dashboard.mjs): every tab read from a real database, with HR Pulse's own tables. The people below are made up.
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFile} from 'node:fs/promises';
+import {createDashboard,DASHBOARD_TABS} from './dashboard.mjs';
+import {istDay,addDays,monthOf} from './dashboard-data.mjs';
+
+const schema=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
+const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
+const ALL=['Dashboard','Payroll Management','Employee Master'];
+const admin={actor:'head.office',name:'Head Office',role:'super',permissions:{application:'HR',adminLevel:'Super Admin',hrDesktopAccess:ALL}};
+const majriHr={actor:'majri.hr',name:'Majri HR',permissions:{application:'HR',adminLevel:'Site Admin',site:'WCL-MAJRI',hrDesktopAccess:['Dashboard']}};
+const noMenu={actor:'x',permissions:{application:'HR',hrDesktopAccess:['Employee Master']}};
+
+/** The whole check, on a pool whose search_path is an empty schema (CI: PostgreSQL 17). Exported for a local database. */
+export async function dashboardScenario(pool){
+  // schema.sql changes a Telegram table that telegram-schema.sql makes, and that file needs hr_records: on a database
+  // that has neither, those lines of schema.sql are run after the Telegram tables exist.
+  const base=(await schema('schema.sql')).split('\n'),later=base.filter(row=>/^\s*ALTER TABLE hr_telegram_/.test(row));
+  await pool.query(base.filter(row=>!later.includes(row)).join('\n'));
+  for(const file of ['asset-schema.sql','telegram-schema.sql'])await pool.query(await schema(file));
+  if(later.length)await pool.query(later.join('\n'));
+  for(const file of ['attendance-schema.sql','employee-changes-schema.sql'])await pool.query(await schema(file));
+  // Only the function of this file: its index is made CONCURRENTLY by the server's own setup, outside any transaction.
+  await pool.query((await schema('employee-register-query-schema.sql')).split(/CREATE INDEX/)[0]);
+  await pool.query(`CREATE TABLE IF NOT EXISTS hr_working_now (actor text PRIMARY KEY, name text NOT NULL DEFAULT '', scope text NOT NULL DEFAULT 'none', sites text[] NOT NULL DEFAULT '{}', seen_at timestamptz NOT NULL DEFAULT now())`);
+  const site=async code=>(await pool.query("SELECT id::text AS id,name FROM hr_records WHERE kind='sites' AND code=$1",[code])).rows[0];
+  const majri=await site('WCL-MAJRI'),sasti=await site('WCL-SASTI');
+  assert.ok(majri&&sasti,'the seeded sites');
+  const today=istDay(Date.now()),month=monthOf(today),yesterday=addDays(today,-1);
+  const record=(n,kind,code,name,data,status='ACTIVE')=>pool.query('INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$7)',[id(n),kind,code,name,JSON.stringify(data),status,'test']);
+  const line=(n,where,name,data)=>pool.query(`INSERT INTO hr_employee_master_register(id,import_key,site_id,site_code,site_name,name,data,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,'test')`,
+    [id(n),'k'+n,where.id,where===majri?'WCL-MAJRI':'WCL-SASTI',where.name,name,JSON.stringify(data)]);
+  const sources=fields=>[{label:'Sheet / row 2',fields}];
+  // Majri: a driver with every detail and a licence that has expired, an operator who left this month, a helper with nothing.
+  await line(101,majri,'Ramesh Kumar',{employeeId:'CMPL101',status:'ACTIVE',department:'Operations',designation:'Dumper Driver',category:'Driver',joiningDate:'01-02-2020',accountNo:'1',reportingTo:'Boss',contact:'9',workingHours:'8',
+    sources:sources([['UAN NO','100200300'],['DL VALID UPTO',addDays(today,-5).split('-').reverse().join('-')],['DATE OF BIRTH','10/05/1990'],['AADHAR NO','1234'],['VTC DATE TO',addDays(today,20)]])});
+  await line(102,majri,'Suresh Yadav',{employeeId:'CMPL102',status:'LEFT',leavingDate:today,department:'Operations',designation:'Excavator Operator',joiningDate:'2021-06-15',sources:[]});
+  await line(103,majri,'Anil Singh',{employeeId:'103',status:'',department:'',designation:'Helper'});
+  // Sasti: one driver, and a line the joining form below is merged into.
+  await line(201,sasti,'Vijay Patel',{employeeId:'CMPL201',status:'ACTIVE',department:'Operations',designation:'Tipper Driver',joiningDate:month+'-02',accountNo:'2'});
+  await line(202,sasti,'Old Name',{employeeId:'CMLL0202',status:'ACTIVE',designation:'Clerk'});
+  await record(300,'employees','CMPL202','Mohan Lal',{siteId:sasti.id,officeData:{'Designation *':'Supervisor','Department *':'Stores','Joining Date *':month+'-03','UAN':'55','Bank Account No':'77','DL Valid Upto':addDays(today,10)}});
+  await record(301,'employees','CMPL900','Dinesh Sahu',{siteId:majri.id,officeData:{'Designation *':'Mechanic','Joining Date *':'2026-01-10'}});
+  await record(302,'employees','CMPL901','Waiting Person',{siteId:majri.id,officeData:{}},'PENDING');
+  // Requests: leave today (approved, by register line), leave waiting, out duty today, a gate pass, a comp off.
+  await record(400,'leaveTypes','PL-T','Privilege Leave',{code:'PL',isPaid:true});
+  await record(401,'leaveRequests','LR-1','LR-1',{employeeId:id(101),employeeName:'Ramesh Kumar',fromDate:yesterday,toDate:addDays(today,1),days:3,leaveTypeId:id(400)},'APPROVED');
+  await record(402,'leaveRequests','LR-2','LR-2',{employeeId:id(201),employeeName:'Vijay Patel',fromDate:addDays(today,2),toDate:addDays(today,2),days:1,leaveTypeId:id(400)},'PENDING');
+  await record(403,'leaveRequests','LR-3','LR-3',{employeeId:id(101),fromDate:today,toDate:today,days:1,__importDraft:'true'},'APPROVED');
+  await record(404,'outDutyRequests','OD1','OD1',{employeeId:id(301),employeeName:'Dinesh Sahu',siteId:majri.id,outDutyDate:today,toDate:today,dutyType:'VTC training'},'APPROVED');
+  await record(405,'gatePasses','GP1','GP1',{employeeId:id(301),siteId:majri.id,passDate:today,passType:'Personal'},'PENDING');
+  const approval=(n,recordN,step,approvers,daysAgo,state='PENDING')=>pool.query(`INSERT INTO hr_approvals(id,record_id,approvers,record_snapshot,stage,state,requested_by,approval_steps,created_at,updated_at)
+    VALUES($1,$2,$3,'{}',0,$4,'test',$5,now()-make_interval(days=>$6),now())`,[id(n),id(recordN),JSON.stringify(approvers),state,JSON.stringify([{stage:0,label:step,approvers}]),daysAgo]);
+  await approval(500,402,'HOD (concerned)',['sasti.hod'],5);
+  await approval(501,405,'HOD',['majri.hod'],0);
+  await approval(502,302,'Project Manager',['majri.pm','majri.hod'],9);
+  await approval(503,401,'Regional HR',['rhr'],2,'APPROVED');
+  await pool.query(`INSERT INTO hr_comp_offs(id,employee_number,employee_code,name,site_id,site,worked_day,off_day,part,work_done,requested_by) VALUES($1,'103','103','Anil Singh',$2,$3,$4::date,$5::date,1,'x','t')`,[id(600),majri.id,majri.name,yesterday,addDays(today,3)]);
+  // Biometric: a machine at Majri with a file today and two people punching, one locked day with its marks, a request waiting.
+  await pool.query(`INSERT INTO hr_dat_machines(machine_key,site_id,machine_no,name) VALUES($1,$2,1,'Main gate')`,[majri.id+':1',majri.id]);
+  await pool.query(`INSERT INTO hr_dat_machines(machine_key,site_id,machine_no,name) VALUES($1,$2,1,'Gate')`,[sasti.id+':1',sasti.id]);
+  await pool.query(`INSERT INTO hr_dat_imports(machine_key,site_id,site_name,file_name,imported_by) VALUES($1,$2,$3,'1_attlog.dat','majri.hr')`,[majri.id+':1',majri.id,majri.name]);
+  for(const [who,at] of [['7',today+' 06:01'],['7',today+' 14:05'],['8',today+' 06:10'],['8',yesterday+' 06:10']])await pool.query('INSERT INTO hr_dat_punches(device_serial,biometric_id,punched_at) VALUES($1,$2,$3::timestamp)',[majri.id+':1',who,at]);
+  await pool.query('INSERT INTO hr_dat_locks(site_id,day,locked_by) VALUES($1,$2::date,$3)',[majri.id,month+'-01','majri.hr']);
+  for(const [who,status] of [['a','P'],['b','P*'],['c','A'],['d','PL']])await pool.query('INSERT INTO hr_dat_final(site_id,day,person_key,status) VALUES($1,$2::date,$3,$4)',[majri.id,month+'-01',who,status]);
+  await pool.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,expires_at,requested_by,requested_name) VALUES($1,$2,$3::date,$3::date,'[]',now()+interval '1 hour','majri.hr','Majri HR')`,[id(700),majri.id,month+'-01']);
+  await pool.query(`INSERT INTO hr_dat_deputations(id,register_id,employee_code,name,home_site_id,work_site_id,machine_id,match_key,from_date,to_date,added_by) VALUES($1,$2,'CMPL201','Vijay Patel',$3,$4,'1','k',$5::date,$6::date,'t')`,[id(701),id(201),sasti.id,majri.id,yesterday,addDays(today,5)]);
+  // Money HR Pulse keeps, an asset, the Mess Master, the audit record, a trial form, a telegram flow.
+  await pool.query(`INSERT INTO hr_loans(id,employee_number,employee_id,site_id,loan_type,sanction_date,issue_date,amount,start_month,instalments,emi,first_part,added_by) VALUES($1,'101','CMPL101',$2,'Loan',$3::date,$3::date,10000,$4,10,1000,1000,'t')`,[id(800),majri.id,today,month]);
+  await pool.query(`INSERT INTO hr_loan_recoveries(id,loan_id,month,amount,source,added_by) VALUES($1,$2,$3,4000,'Payroll','t')`,[id(801),id(800),month]);
+  await pool.query(`INSERT INTO hr_paid_trainings(id,employee_number,employee_id,site_id,training_type,from_date,to_date,days,rate,amount,added_by) VALUES($1,'103','103',$2,'Safety',$3::date,$3::date,1,500,500,'t')`,[id(802),majri.id,today]);
+  await pool.query(`INSERT INTO hr_asset_categories(id,name,prefix,data) VALUES($1,'Helmet','HLM','{}')`,[id(810)]);
+  await pool.query(`INSERT INTO hr_asset_register(id,tag,category_id,site_id,employee_id,status,data) VALUES($1,'HLM-1',$2,$3,$4,'Assigned','{}')`,[id(811),id(810),majri.id,id(301)]).catch(async()=>{
+    // Older columns of the register differ between releases; the bare line is enough for the counts.
+    await pool.query(`INSERT INTO hr_asset_register(id,tag,category_id,site_id,status,data) VALUES($1,'HLM-1',$2,$3,'Available','{}')`,[id(811),id(810),majri.id]);});
+  await pool.query(`INSERT INTO hr_mess_master(id,sites,plans,updated_by) VALUES(1,$1,'[]','head.office') ON CONFLICT(id) DO UPDATE SET sites=EXCLUDED.sites`,[JSON.stringify([{site:majri.name,company:'CMPL',rules:[{category:'Camp',duty:'HPC',rate:110,per:'day'}]},{site:sasti.name,company:'CMPL',rules:[]}])]);
+  await pool.query(`INSERT INTO hr_audit(actor,action,kind) VALUES('majri.hr','IMPORT_DAT_FILE','attendance'),('head.office','BANK_IMPORT','employees')`);
+  await pool.query(`INSERT INTO hr_working_now(actor,name) VALUES('majri.hr','Majri HR')`);
+  await pool.query(`INSERT INTO hr_telegram_hierarchies(site_id,data,updated_by) VALUES($1,'{"enabled":true}','t')`,[majri.id]);
+  await record(900,'trialForms','TF/2026-27/001','Trial Person',{stage:'APPROVAL',pendingRole:'rhr',site:majri.name,fields:{Result:'PASS','Post applied for':'Dumper Driver'},attachments:['x'.repeat(2000)]});
+
+  const failures=[];
+  const asked=[];
+  const payrollRead=async(profile,base,path,params)=>{
+    asked.push([profile.actor,base,path,params.month]);
+    if(path==='/api/payroll-dashboard/status')return {sites:[{site:'Majri OC',daysLocked:30,daysWindow:30,daysWaiting:'none',roster:'locked for salary',rosterLocked:true,salary:'SC-1 HPC · With RHR',sheets:1,people:3,withScheme:3,notOnMaster:0,noBank:1,waitingWith:'RHR'}],total:null};
+    if(path==='/api/salary/tracker')throw Object.assign(new Error('The Salary Tracker is not given to your login.'),{status:403});
+    if(path==='/api/payroll-dashboard/exceptions')return {groups:[{key:'reopened',label:'Reopened'}],standing:[],sites:[{site:'Majri OC',counts:{reopened:2,all:2}}]};
+    if(path==='/api/salary')return {runs:[{calcNo:'SC-1',site:'Majri OC',scheme:'HPC',schemeLabel:'HPC',stage:'With RHR',totals:{employees:3,gross:90000,deductions:10000,net:80000,exGratia:5000,toPay:85000,epf:6000}}]};
+    if(path==='/api/payroll-dashboard/site')return {boxes:[{date:params.month+'-01',label:'Locked',batches:2,shifts:['A'],lockedAt:new Date().toISOString(),lockedBy:'Director'}],holders:[]};
+    throw new Error('not asked for: '+path);
+  };
+  const board=createDashboard(pool,{payrollRead,log:message=>failures.push(message)});
+  const tab=async(profile,name,more={})=>board.dashboard(profile,new URLSearchParams({tab:name,...more}));
+  const part=(answer,title)=>answer.sections.find(section=>String(section.title||'').startsWith(title));
+  const tile=(answer,label)=>answer.sections[0].items.find(item=>item.label.startsWith(label));
+
+  await assert.rejects(tab(noMenu,'overview'),{status:403});
+  await assert.rejects(tab(admin,'nothing'),{status:400});
+  // Every tab reads, for a login with every site, and no part fails to read.
+  const every={};
+  for(const [key] of DASHBOARD_TABS){every[key]=await tab(admin,key);assert.ok(every[key].sections.length>1,key);}
+  assert.deepEqual(failures,[]);
+  for(const [key,answer] of Object.entries(every))for(const section of answer.sections)assert.ok(!(section.type==='missing'&&section.kept!==false&&!/Salary Tracker/.test(section.title)),`${key}: ${section.title}: ${section.text}`);
+  assert.deepEqual(every.overview.tabs.map(one=>one.key),DASHBOARD_TABS.map(([key])=>key));
+
+  // People: the joining form is merged into the line with its number; the pending one is not an employee yet.
+  const overview=every.overview;
+  assert.equal(tile(overview,'Active employees').value,5);
+  assert.equal(tile(overview,'Joined').value,2);
+  assert.equal(tile(overview,'Left').value,1);
+  assert.equal(tile(overview,'On leave today').value,1);
+  assert.equal(tile(overview,'On OD today').value,1);
+  assert.equal(tile(overview,'Approvals waiting').value,3);
+  assert.equal(tile(overview,'Comp off waiting').value,1);
+  assert.equal(tile(overview,'Biometric file today').value,'1 / 2');
+  const sites=part(overview,'Site-wise position');
+  const majriRow=sites.rows.find(row=>row.site===majri.name),sastiRow=sites.rows.find(row=>row.site===sasti.name);
+  assert.deepEqual([majriRow.employees,majriRow.drivers,majriRow.left,majriRow.leave,majriRow.od,majriRow.waiting,majriRow.locked],[3,1,1,1,1,2,1]);
+  assert.deepEqual([sastiRow.employees,sastiRow.drivers,sastiRow.joined,sastiRow.waiting,sastiRow.file],[2,1,2,1,'never']);
+  assert.match(JSON.stringify(part(overview,'Needs action').items),/1 active driver has an expired driving licence/);
+  const merged=(await board.dashboardList(admin,new URLSearchParams({list:JSON.stringify({k:'people',f:'active',site:sasti.id})}))).rows;
+  assert.deepEqual(merged.map(row=>[row.code,row.name,row.designation]),[['CMPL202','Mohan Lal','Supervisor'],['CMPL201','Vijay Patel','Tipper Driver']]);
+
+  // Documents and details come from the workbook columns of an imported line and from the joining form.
+  const documents=every.documents;
+  assert.equal(tile(documents,'Licences expired').value,1);
+  assert.equal(tile(documents,'Licences due in 30 days').value,1);
+  assert.equal(tile(documents,'UAN missing').value,3);
+  const dueList=await board.dashboardList(admin,new URLSearchParams({list:JSON.stringify({k:'docs',state:'soon'})}));
+  assert.deepEqual(dueList.rows.map(row=>[row.name,row.document]),[['Ramesh Kumar','Driving licence'],['Mohan Lal','Driving licence'],['Ramesh Kumar','VT certificate']]);
+  // A date the workbook wrote day first is read as that day, and shown day first.
+  const lapsed=(await board.dashboardList(admin,new URLSearchParams({list:JSON.stringify({k:'docs',state:'expired'})}))).rows;
+  assert.deepEqual(lapsed.map(row=>[row.name,row.document,row.day,row.state]),[['Ramesh Kumar','Driving licence',addDays(today,-5).split('-').reverse().join('-'),'Expired 5 days ago']]);
+
+  // Attendance: the locked day's marks, the file of today, the request waiting.
+  const attendance=every.attendance,bio=part(attendance,'Biometric attendance, site-wise').rows.find(row=>row.site===majri.name);
+  assert.deepEqual([bio.today,bio.yesterday,bio.locked,bio.present,bio.absent,bio.leave,bio.waiting],[2,1,1,2,1,1,1]);
+  assert.equal(tile(attendance,'Rectification waiting').value,1);
+
+  // Leave and approvals.
+  assert.equal(tile(every.leave,'Leave waiting').value,1);
+  assert.equal(tile(every.approvals,'Older than 3 days').value,2);
+  const holders=part(every.approvals,'Waiting with whom').rows;
+  assert.deepEqual(holders.map(row=>[row.who,row.total]).sort(),[['majri.hod',2],['majri.pm',1],['sasti.hod',1]]);
+  const old=await board.dashboardList(admin,new URLSearchParams({list:JSON.stringify({k:'waiting',age:'old'})}));
+  assert.deepEqual(old.rows.map(row=>[row.kind,row.code]),[['New employee','CMPL901'],['Leave','LR-2']]);
+
+  // Payroll: read from Pulse-II as the person; one part refused there does not stop the others.
+  const payroll=every.payroll;
+  assert.equal(tile(payroll,'To pay').value,'₹ 85,000');
+  assert.equal(part(payroll,'Sr 1').rows[0].locked,'30 / 30');
+  assert.match(part(payroll,'Sr 2').text,/not given to your login/);
+  assert.equal(part(payroll,'Kept in HR Pulse').items.find(item=>item.label==='Still to recover').value,'₹ 6,000');
+  assert.ok(asked.every(([actor])=>actor==='head.office'));
+  const days=await board.dashboardList(admin,new URLSearchParams({list:JSON.stringify({k:'pay',list:'days',site:'Majri OC'}),month:'2026-11'}));
+  assert.deepEqual([days.rows.length,days.rows[0].state,days.rows[0].day],[1,'Locked','01-11-2026']);
+
+  // Mess and assets, hiring, system.
+  assert.equal(tile(every['mess-assets'],'Sites with no mess rate').value,1);
+  assert.equal(tile(every['mess-assets'],'Assets on the register').value,1);
+  assert.equal(tile(every.hiring,'Trials in progress').value,1);
+  assert.equal(tile(every.system,'Changes today').value,2);
+
+  // A site login: its own site only, no Payroll figures, no System tab.
+  const own=await tab(majriHr,'overview');
+  assert.deepEqual(own.tabs.map(one=>one.key),DASHBOARD_TABS.map(([key])=>key).filter(key=>key!=='payroll'&&key!=='system'));
+  assert.deepEqual(own.sites.map(one=>one.name),[majri.name]);
+  assert.equal(tile(own,'Active employees').value,3);
+  assert.equal(tile(own,'Approvals waiting').value,2);
+  assert.deepEqual(part(own,'Site-wise position').rows.map(row=>row.site),[majri.name]);
+  assert.match((await tab(majriHr,'payroll')).sections[0].text,/Payroll Management is not assigned/);
+  assert.match((await tab(majriHr,'system')).sections[0].text,/every site at Admin level/);
+  await assert.rejects(tab(majriHr,'overview',{site:sasti.id}),{status:403});
+  await assert.rejects(board.dashboardList(majriHr,new URLSearchParams({list:JSON.stringify({k:'people',f:'active',site:sasti.id})})),{status:403});
+  await assert.rejects(board.dashboardList(majriHr,new URLSearchParams({list:JSON.stringify({k:'pay',list:'days',site:'Majri OC'})})),{status:403});
+  await assert.rejects(board.dashboardList(admin,new URLSearchParams({list:'{"k":["x"]}'})),{status:400});
+  assert.deepEqual(failures,[]);
+}
+
+// CI runs this only against its disposable PostgreSQL service, never production.
+test('the Dashboard reads every tab from HR Pulse\'s own tables, each login its own sites',{skip:process.env.HR_QUERY_TEST_DATABASE!=='true',timeout:120000},async()=>{
+  assert.equal(process.env.PGDATABASE,'hr_query_test');
+  const {default:pg}=await import('pg');
+  const setup=new pg.Pool({max:1});
+  await setup.query('DROP SCHEMA IF EXISTS dashboard_test CASCADE; CREATE SCHEMA dashboard_test');await setup.end();
+  const pool=new pg.Pool({max:5,statement_timeout:5000,query_timeout:6000,options:'-c search_path=dashboard_test'});
+  try{await dashboardScenario(pool);}finally{await pool.end();}
+});

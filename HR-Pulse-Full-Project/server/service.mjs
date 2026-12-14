@@ -32,6 +32,7 @@ import {createFinalRosterView} from './final-roster-view.mjs';
 import {createPulseSalary} from './pulse-salary.mjs';
 import {createSalaryIncrements} from './salary-increments.mjs';
 import {createWorkingNow} from './working-now.mjs';
+import {createDashboard} from './dashboard.mjs';
 import {importOutDuty} from './od-import.mjs';
 import {importApprovedLeave} from './approved-leave-import.mjs';
 import {cancelApprovedLeave} from './leave-cancel.mjs';
@@ -347,6 +348,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
     ...createDeletion(pool),
+    /* Dashboard (dashboard.mjs, owner 14 Dec 2026): ten tabs worked out here, each login its own sites. Reads only. */
+    ...createDashboard(pool),
     ...createHierarchies(pool),
     ...createTransferFlows(pool),
     ...createHolidayDocuments(pool),
