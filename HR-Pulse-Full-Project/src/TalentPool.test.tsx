@@ -125,3 +125,18 @@ it('narrows the pool to one site with the Site list (owner, 15 Dec 2026: "need t
  fireEvent.change(pick,{target:{value:''}});
  expect(within(screen.getByRole('table')).getByText('Ravi Kumar')).toBeInTheDocument();
 });
+
+it('ranks only the candidates of one site with the Fit Analyzer\'s site list',async()=>{
+ server({people:[...people,{...base,key:'pool:9',id:'40000000-0000-4000-8000-000000000009',name:'Sasti Walkin',ref:'Walk-in',site:'Sasti OB',near:['Sasti OB'],jobs:['Dumper / Tipper'],years:3}]});
+ render(<TalentPool grant={'a'.repeat(43)}/>);
+ await screen.findByText('Sasti Walkin');
+ fireEvent.click(screen.getByRole('tab',{name:'Fit Analyzer'}));
+ expect(document.querySelectorAll('.tp-fit')).toHaveLength(5);
+ const pick=screen.getByLabelText('Candidates from site') as HTMLSelectElement;
+ expect([...pick.options].map(o=>o.textContent)).toEqual(['All sites','Majri OB (4)','Sasti OB (1)']);
+ fireEvent.change(pick,{target:{value:'Sasti OB'}});
+ const rows=document.querySelectorAll('.tp-fit');
+ expect(rows).toHaveLength(1);
+ expect(rows[0]).toHaveTextContent('Sasti Walkin');
+ expect(screen.getByText(/candidates from Sasti OB/)).toBeInTheDocument();
+});
