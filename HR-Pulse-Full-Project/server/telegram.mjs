@@ -521,7 +521,8 @@ async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xl
 Waiting for the Directors' final approval. If no Director can approve in HRMS or on Telegram (out of station), open HRMS › Trial Status › Approvals and press "Request OTP from Directors".`,trialBot());}
  return {stage,messages,recipients};}
 /* salaryHoldTap(actor,data,name) → {text,done}: a Director's ✅ Release / ⏸ Keep tap under a held salary (salary-hold.mjs). */
-export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTelegramMessages}={}){
+/* recruitmentTap(actor,data) → {text,markup?}: ✅ / ❌ under a recruitment requisition or offer (recruitment.mjs, 15 Dec 2026). */
+export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,closeMessages=closeTelegramMessages}={}){
  /* Closing sent Telegram messages happens after the commit and is never waited for (it calls Telegram). */
  const closeLater=input=>{void Promise.resolve().then(()=>closeMessages(pool,input)).catch(error=>console.error('Closing Telegram messages failed',error instanceof Error?error.message:error));};
  const closeTrialGroups=closing=>{for(const item of closing||[])for(const code of item.codes||[])closeLater({markupLike:`%ta:${code}:%`,note:item.note});};
@@ -1369,7 +1370,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
   const name=cmllHrEnabled()?'CMLL HR':'MT HR';
   const connectedColumn=mainBotConnectionColumn();
   let callback=null;
-  let menu=null,reply=null,edit=null,salaryTap=null;
+  let menu=null,reply=null,edit=null,salaryTap=null,recruitTap=null;
   const trialClosing=[];   /* trial approvals decided by this tap: their Telegram messages are closed after the commit */
   await tx(async db=>{
    const updates=mt?'hr_telegram_mt_updates':bot==='trial-status'?'hr_telegram_trial_status_updates':bot==='leave-request'?'hr_telegram_leave_request_updates':bot==='employee-track'?'hr_telegram_employee_track_updates':'hr_telegram_updates';
@@ -1383,6 +1384,11 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     if(action.startsWith('sh:')){
      const actor=(await db.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${connectedColumn}`,[String(cb.from.id)])).rows[0]?.actor||'';
      salaryTap={actor,data:action,name:[cb.from?.first_name,cb.from?.last_name].filter(Boolean).join(' '),id:cb.id,chat:cb.message?.chat?.id,message:cb.message?.message_id};return;
+    }
+    /* Recruitment (15 Dec 2026): decided by recruitment.mjs after this transaction, in its own. */
+    if(action.startsWith('rc:')){
+     const actor=(await db.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${connectedColumn}`,[String(cb.from.id)])).rows[0]?.actor||'';
+     recruitTap={actor,data:action,id:cb.id,chat:cb.message?.chat?.id,message:cb.message?.message_id};return;
     }
     if(action==='mt:trial'||action==='mt:joining'){
      callback={bot,id:cb.id,text:action==='mt:trial'?'Your assigned vehicle trial results and approvals arrive in this chat.':'Your assigned joining requests and approvals arrive in this chat.'};return;
@@ -1499,6 +1505,11 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    const result=salaryHoldTap?await salaryHoldTap(salaryTap.actor,salaryTap.data,salaryTap.name).catch(()=>({text:'Could not reach Pulse-II. Try again.',done:false})):{text:'Salary Hold is not available.',done:false};
    await answerCallback('mt',salaryTap.id,result.text);
    if(result.done)await editTelegramMarkup('mt',salaryTap.chat,salaryTap.message,{inline_keyboard:[[{text:'Open Salary Hold',url:SALARY_HOLD_URL}]]});
+  }
+  if(recruitTap){
+   const result=recruitmentTap?await recruitmentTap(recruitTap.actor,recruitTap.data).catch(()=>({text:'Could not be saved. Try again in Caliber HR.'})):{text:'Recruitment is not available.'};
+   await answerCallback('mt',recruitTap.id,result.text);
+   if(result.markup)await editTelegramMarkup('mt',recruitTap.chat,recruitTap.message,result.markup);
   }
   if(callback)await answerCallback(callback.bot,callback.id,callback.text);
   if(edit)await editTelegramMarkup(edit.bot,edit.chat,edit.message,edit.markup);

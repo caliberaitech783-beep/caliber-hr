@@ -18,7 +18,7 @@
 import {randomUUID} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
-import {queueTelegram} from './telegram.mjs';
+import {queueTelegram,closeTelegramMessages} from './telegram.mjs';
 import {PM_LABEL,siteStaffRegionalHr,SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
 import {OFFICE_SITES,isOfficeSite} from './office-staff-routing.mjs';
 import {isDriverOrOperator} from './attendance-policy.mjs';
@@ -157,7 +157,21 @@ function shape(row, actor) {
 }
 const event = (by, action, note = '') => ({at: new Date().toISOString(), by, action, ...(note ? {note} : {})});
 
-export function createRecruitment(pool, {today = indiaDay} = {}) {
+/* Telegram buttons (owner, 15 Dec 2026: "Telegram me approve button bhi do"): the requisition step and the Director's
+   offer approval can be decided on CMLLHRBOT. callback_data (64 bytes at most): rc:<kind>:<uuid>[:<step>].
+   a / r / R / b: approve, reject (asks again), reject confirmed, back; o / x / X / B the same for an offer. */
+const tap = (text, data) => ({text, callback_data: data});
+const openLine = [{text: 'Open Caliber HR', url: HR_URL}];
+export const askMarkup = (id, stage) => ({inline_keyboard: [[tap('✅ Approve', `rc:a:${id}:${stage}`), tap('❌ Reject', `rc:r:${id}:${stage}`)], openLine]});
+export const offerMarkup = id => ({inline_keyboard: [[tap('✅ Approve offer', `rc:o:${id}`), tap('❌ Reject offer', `rc:x:${id}`)], openLine]});
+const confirmMarkup = (yes, back) => ({inline_keyboard: [[tap('❌ Yes, reject', yes), tap('↩ Back', back)], openLine]});
+const openOnly = {inline_keyboard: [openLine]};
+const stamp = () => new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}).format(new Date()).replace(/\//g, '-');
+/** The event keys of the messages that ask one requisition step, and one offer. */
+export const askKey = (id, stage) => `recruitment:${id}:ask:${stage}:`;
+export const offerKey = (openingId, candidateId) => `recruitment:${openingId}:offer:${candidateId}:`;
+
+export function createRecruitment(pool, {today = indiaDay, closeMessages = closeTelegramMessages} = {}) {
   /** The login's sites (null = all), or a 403 when the login has no Recruitment Management. Directors and approvers
       named on a requisition may act on it without the menu. */
   const scopeOf = async (db, profile) => grantedMenus(profile).has(MENU) ? {sites: await siteIds(db, profile), menu: true} : {sites: [], menu: false};
@@ -177,9 +191,9 @@ export function createRecruitment(pool, {today = indiaDay} = {}) {
   const save = (db, opening, fields, history) => db.query(`UPDATE hr_recruitment_openings SET ${Object.keys(fields).map((k, i) => `${k}=$${i + 3}`).join(',')}${Object.keys(fields).length ? ',' : ''}
       history=history||$2::jsonb,updated_at=now(),version=version+1 WHERE id=$1`, [opening.id, JSON.stringify([history]), ...Object.values(fields).map(v => typeof v === 'object' && v !== null ? JSON.stringify(v) : v)]);
   const audit = (db, actor, action, id, detail) => db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'recruitment',$3,$4)", [actor, action, id, detail]);
-  const tell = (db, opening, key, actors, lines, actor) => {
+  const tell = (db, opening, key, actors, lines, actor, markup = null) => {
     const to = [...new Set(actors)].filter(a => a && a !== actor);
-    return to.length ? queueTelegram(db, `recruitment:${opening.id}:${key}`, to, [...lines, '', `Open Caliber HR: ${HR_URL}`].join('\n'), 'mt') : null;
+    return to.length ? queueTelegram(db, `recruitment:${opening.id}:${key}`, to, [...lines, '', markup ? 'Approve here or in Caliber HR.' : `Open Caliber HR: ${HR_URL}`].join('\n'), 'mt', markup || openOnly) : null;
   };
   const head = opening => `${opening.number} · ${opening.designation} · ${opening.site} · ${opening.posts} post${opening.posts === 1 ? '' : 's'}`;
 
@@ -230,30 +244,32 @@ export function createRecruitment(pool, {today = indiaDay} = {}) {
         JSON.stringify([event(actor, 'Raised', `waiting for ${steps[0].label}`)]), actor]);
       await audit(db, actor, 'CREATE', id, {number, site: site.name, ...form, steps});
       const opening = {id, number, designation: form.designation, site: site.name, posts: form.posts};
-      await tell(db, opening, 'raised', steps[0].approvers, [`📋 Manpower Requisition waiting for your approval (${steps[0].label})`, head(opening),
-        `Reason: ${form.reason}${form.replacing ? ' – ' + form.replacing : ''}`, `Salary: ${form.salary} (${form.scheme})`, `Raised by ${actor}`], actor);
+      await tell(db, opening, 'ask:0:1', steps[0].approvers, [`📋 Manpower Requisition waiting for your approval (${steps[0].label})`, head(opening),
+        `Reason: ${form.reason}${form.replacing ? ' – ' + form.replacing : ''}`, `Salary: ${form.salary} (${form.scheme})`, `Raised by ${actor}`], actor, askMarkup(id, 0));
       return {created: true, id, number, waitingFor: steps[0].label};
     },
-    async approve(db, profile, input) {
+    async approve(db, profile, input, closing) {
       const {opening, actor} = await lockOpening(db, profile, text(input?.id), input?.version);
       if (opening.status !== 'PENDING') throw fail('This requisition is not waiting for approval.', 409);
       const step = opening.steps[opening.stage];
       if (!step.approvers.includes(actor)) throw fail(`Only ${step.label} (${step.approvers.join(', ')}) approves this step.`, 403);
       const stage = opening.stage + 1, done = stage >= opening.steps.length;
       await save(db, opening, {stage, status: done ? 'APPROVED' : 'PENDING'}, event(actor, `Approved as ${step.label}`, text(input?.note).slice(0, 300)));
-      await audit(db, actor, 'APPROVE', opening.id, {number: opening.number, step: step.label});
+      await audit(db, actor, 'APPROVE', opening.id, {number: opening.number, step: step.label, ...(input?.telegram ? {telegram: true} : {})});
+      closing.push({like: askKey(opening.id, opening.stage) + '%', note: `✅ Approved as ${step.label} by ${actor} on ${stamp()}${input?.telegram ? ' (Telegram)' : ''}.\nNothing more to do here.`});
       if (done) await tell(db, opening, `approved:${opening.version}`, [opening.createdBy], ['✅ Manpower Requisition approved', head(opening), `Final approval by ${actor}. Publish it to the job portal.`], actor);
-      else await tell(db, opening, `step:${stage}:${opening.version}`, opening.steps[stage].approvers, [`📋 Manpower Requisition waiting for your approval (${opening.steps[stage].label})`,
-        head(opening), `Reason: ${opening.reason}`, `Salary: ${opening.salary} (${opening.scheme})`, `Approved by ${actor} (${step.label})`], actor);
+      else await tell(db, opening, `ask:${stage}:${opening.version}`, opening.steps[stage].approvers, [`📋 Manpower Requisition waiting for your approval (${opening.steps[stage].label})`,
+        head(opening), `Reason: ${opening.reason}`, `Salary: ${opening.salary} (${opening.scheme})`, `Approved by ${actor} (${step.label})`], actor, askMarkup(opening.id, stage));
       return {approved: true, final: done};
     },
-    async reject(db, profile, input) {
+    async reject(db, profile, input, closing) {
       const {opening, actor} = await lockOpening(db, profile, text(input?.id), input?.version);
       if (opening.status !== 'PENDING') throw fail('This requisition is not waiting for approval.', 409);
       const step = opening.steps[opening.stage], reason = words(input, 'reason', 'Reason', 300, 5);
       if (!step.approvers.includes(actor)) throw fail(`Only ${step.label} (${step.approvers.join(', ')}) decides this step.`, 403);
       await save(db, opening, {status: 'REJECTED'}, event(actor, `Rejected as ${step.label}`, reason));
       await audit(db, actor, 'REJECT', opening.id, {number: opening.number, step: step.label, reason});
+      closing.push({like: askKey(opening.id, opening.stage) + '%', note: `❌ Rejected as ${step.label} by ${actor} on ${stamp()}: ${reason}\nNothing more to do here.`});
       await tell(db, opening, `rejected:${opening.version}`, [opening.createdBy], ['❌ Manpower Requisition rejected', head(opening), `By ${actor} (${step.label}): ${reason}`], actor);
       return {rejected: true};
     },
@@ -320,7 +336,7 @@ export function createRecruitment(pool, {today = indiaDay} = {}) {
         fields.offer = {salary, joiningDate, proposedBy: actor, proposedAt: new Date().toISOString()};
         note = `Offer ${salary}, joining ${joiningDate}`;
         await tell(db, opening, `offer:${candidate.id}:${candidate.version}`, DIRECTORS, ['💼 Offer waiting for a Director', `${candidate.name} · ${head(opening)}`,
-          `Salary: ${salary} · joining ${joiningDate}`, `Proposed by ${actor}`], actor);
+          `Salary: ${salary} · joining ${joiningDate}`, `Proposed by ${actor}`], actor, offerMarkup(candidate.id));
       }
       if (next === FINAL) {
         if (candidate.stage !== OFFER_SENT) throw fail('Only a candidate with an offer sent can accept it.', 409);
@@ -331,18 +347,19 @@ export function createRecruitment(pool, {today = indiaDay} = {}) {
       const finals = await counts(db, opening.id);
       return {moved: true, stage: next, finals, posts: opening.posts, filled: next === FINAL && postsFilled(opening, finals)};
     },
-    async approveOffer(db, profile, input) {
+    async approveOffer(db, profile, input, closing) {
       const {opening, candidate, actor} = await lockCandidate(db, profile, input);
       if (!DIRECTORS.includes(actor)) throw fail('Only a Director approves an offer.', 403);
       if (candidate.stage !== OFFER_WAITING || candidate.rejected) throw fail('This offer is not waiting for a Director.', 409);
       if (candidate.offer?.proposedBy === actor) throw fail('You proposed this offer: another Director approves it.', 403);
       await saveCandidate(db, candidate, {stage: OFFER_SENT, offer: {...candidate.offer, approvedBy: actor, approvedAt: new Date().toISOString()}}, event(actor, 'Offer approved by Director'));
-      await audit(db, actor, 'APPROVE_OFFER', candidate.id, {number: opening.number, name: candidate.name, offer: candidate.offer});
+      await audit(db, actor, 'APPROVE_OFFER', candidate.id, {number: opening.number, name: candidate.name, offer: candidate.offer, ...(input?.telegram ? {telegram: true} : {})});
+      closing.push({like: offerKey(opening.id, candidate.id) + '%', note: `✅ Offer approved by ${actor} on ${stamp()}${input?.telegram ? ' (Telegram)' : ''}.\nNothing more to do here.`});
       await tell(db, opening, `offer-ok:${candidate.id}:${candidate.version}`, [candidate.offer?.proposedBy], ['✅ Offer approved', `${candidate.name} · ${head(opening)}`,
         `Approved by ${actor}. Send the offer to the candidate and mark it accepted when the candidate accepts.`], actor);
       return {approved: true};
     },
-    async rejectCandidate(db, profile, input) {
+    async rejectCandidate(db, profile, input, closing) {
       const {opening, candidate, scope, actor} = await lockCandidate(db, profile, input);
       const reason = words(input, 'reason', 'Reason', 300, 3);
       if (candidate.rejected) throw fail('This candidate is already out of the process.', 409);
@@ -352,6 +369,7 @@ export function createRecruitment(pool, {today = indiaDay} = {}) {
       const label = candidate.stage === FINAL ? `Did not join: ${reason}` : `${candidate.stage}: ${reason}`;
       await saveCandidate(db, candidate, {rejected: label.slice(0, 300)}, event(actor, candidate.stage === FINAL ? 'Did not join' : 'Rejected', reason));
       await audit(db, actor, 'REJECT_CANDIDATE', candidate.id, {number: opening.number, name: candidate.name, stage: candidate.stage, reason});
+      if (candidate.stage === OFFER_WAITING) closing.push({like: offerKey(opening.id, candidate.id) + '%', note: `❌ Offer rejected by ${actor} on ${stamp()}: ${reason}\nNothing more to do here.`});
       return {rejected: true};
     },
     async setTf(db, profile, input) {
@@ -394,6 +412,50 @@ export function createRecruitment(pool, {today = indiaDay} = {}) {
     posts: row.posts, work: row.work, qualification: row.qualification, experience: row.experience, salary: row.salary,
     driver: row.track === 'driver', needBy: row.needBy, status: row.status === 'OPEN' ? 'Open' : 'Position filled'});
 
+  /** One action in one transaction. The Telegram messages of a step decided by it lose their buttons after the commit
+      (never waited for, never inside the transaction: it calls Telegram). */
+  async function recruitmentAction(profile, input) {
+    const action = text(input?.action);
+    if (!Object.hasOwn(actions, action)) throw fail('Unknown recruitment action.');
+    const closing = [];
+    const result = await transaction(db => actions[action](db, profile, input, closing));
+    for (const item of closing) Promise.resolve().then(() => closeMessages(pool, item)).catch(() => {});
+    return result;
+  }
+  /** A tap on CMLLHRBOT by a linked login: {text} to answer, and {markup} for the tapped message when it only changes
+      (asking again before a reject). The rules are those of HR Pulse: only the person of the step, the offer for a
+      Director who did not propose it. */
+  async function recruitmentTap(actor, data) {
+    const m = /^rc:([arRboxXB]):([0-9a-f-]{36})(?::(\d{1,2}))?$/.exec(text(data));
+    if (!m || !actor) return {text: 'Unknown action.'};
+    const [, kind, id, stageText] = m, profile = {actor: text(actor).toLowerCase(), name: actor, permissions: {hrDesktopAccess: []}};
+    const decided = history => { const last = (history || []).at(-1); return {text: `Already decided: ${last?.action || 'done'} by ${last?.by || '-'}.`, markup: openOnly}; };
+    try {
+      if ('arRb'.includes(kind)) {
+        const o = (await pool.query('SELECT id,number,status,stage,history,version FROM hr_recruitment_openings WHERE id::text=$1', [id])).rows[0];
+        if (!o) return {text: 'This requisition is not in Caliber HR.', markup: openOnly};
+        const stage = Number(stageText);
+        if (o.status !== 'PENDING' || o.stage !== stage) return decided(o.history);
+        if (kind === 'r') return {text: `Reject ${o.number}? Tap "Yes, reject".`, markup: confirmMarkup(`rc:R:${id}:${stage}`, `rc:b:${id}:${stage}`)};
+        if (kind === 'b') return {text: 'Not rejected.', markup: askMarkup(id, stage)};
+        if (kind === 'a') { const r = await recruitmentAction(profile, {action: 'approve', id, version: o.version, telegram: true}); return {text: r.final ? `${o.number} approved. HR can publish it now.` : `${o.number} approved. Sent to the next step.`}; }
+        await recruitmentAction(profile, {action: 'reject', id, version: o.version, reason: 'Rejected on Telegram'});
+        return {text: `${o.number} rejected.`};
+      }
+      const c = (await pool.query('SELECT id,opening_id AS "openingId",name,stage,rejected,history,version FROM hr_recruitment_candidates WHERE id::text=$1', [id])).rows[0];
+      if (!c) return {text: 'This offer is not in Caliber HR.', markup: openOnly};
+      if (c.stage !== OFFER_WAITING || c.rejected) return decided(c.history);
+      if (kind === 'x') return {text: `Reject the offer for ${c.name}? Tap "Yes, reject".`, markup: confirmMarkup(`rc:X:${id}`, `rc:B:${id}`)};
+      if (kind === 'B') return {text: 'Not rejected.', markup: offerMarkup(id)};
+      const ref = {openingId: c.openingId, candidateId: c.id, version: c.version};
+      if (kind === 'o') { await recruitmentAction(profile, {action: 'approveOffer', ...ref, telegram: true}); return {text: `Offer for ${c.name} approved.`}; }
+      await recruitmentAction(profile, {action: 'rejectCandidate', ...ref, reason: 'Offer rejected on Telegram'});
+      return {text: `Offer for ${c.name} rejected.`};
+    } catch (error) {
+      return {text: String(error?.status && error.message ? error.message : 'Could not be saved. Try again in Caliber HR.').slice(0, 190)};
+    }
+  }
+
   return {
     /** Openings of the login (or the candidates of one opening with ?opening=id). */
     async recruitment(profile, params) {
@@ -412,11 +474,8 @@ export function createRecruitment(pool, {today = indiaDay} = {}) {
       return {openings: rows.map(row => shape(row, actor)), sites, channels: CHANNELS, sources: SOURCES, reasons: REASONS, schemes: SCHEMES,
         director: DIRECTORS.includes(actor), canManage: scope.menu, today: today(), careersUrl: CAREERS_URL};
     },
-    async recruitmentAction(profile, input) {
-      const action = text(input?.action);
-      if (!Object.hasOwn(actions, action)) throw fail('Unknown recruitment action.');
-      return transaction(db => actions[action](db, profile, input));
-    },
+    recruitmentAction,
+    recruitmentTap,
     /** The careers page (no login): open openings, and the closed ones of the last 30 days as "Position filled". */
     async careersJobs(params) {
       const asked = text(params?.get?.('job')), job = asked ? numberOfSlug(asked) : '';

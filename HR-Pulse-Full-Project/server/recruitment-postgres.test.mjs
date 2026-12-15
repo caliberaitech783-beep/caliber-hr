@@ -25,11 +25,14 @@ export async function recruitmentScenario(pool) {
   await pool.query(`INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'joiningHierarchies','NCL-JAYANT','Jayant',$1,'ACTIVE','t','t')
     ON CONFLICT DO NOTHING`, [JSON.stringify(hierarchy)]);
   await pool.query("UPDATE hr_records SET data=$1,status='ACTIVE' WHERE kind='joiningHierarchies' AND code='NCL-JAYANT'", [JSON.stringify(hierarchy)]);
-  const service = createRecruitment(pool, {today: () => '2026-12-15'});
+  const closedMessages = [];
+  const service = createRecruitment(pool, {today: () => '2026-12-15', closeMessages: async (p, item) => { closedMessages.push(item); }});
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
   const act = (profile, input) => service.recruitmentAction(profile, input);
   const list = async profile => (await service.recruitment(profile, new URLSearchParams())).openings;
   const one = async (profile, id) => service.recruitment(profile, new URLSearchParams({opening: id}));
-  const outbox = async like => (await pool.query('SELECT actor,message FROM hr_telegram_outbox WHERE event_key LIKE $1 ORDER BY id', [like])).rows;
+  const outbox = async like => (await pool.query('SELECT actor,message,markup FROM hr_telegram_outbox WHERE event_key LIKE $1 ORDER BY id', [like])).rows;
+  const buttons = row => row.markup.inline_keyboard.flat().map(b => b.callback_data || b.url);
 
   // Raise. A site login may only use its own site; the PM is read from the Hierarchy.
   const form = {siteId: site.id, designation: 'Manager – Mining', department: 'Production', posts: 2, reason: 'New post', needBy: '2027-01-31',
@@ -38,7 +41,9 @@ export async function recruitmentScenario(pool) {
   const raised = await act(sitehr, {action: 'create', ...form});
   assert.deepEqual([raised.number, raised.waitingFor], ['REQ/26-27/001', 'PM / HOD']);
   assert.equal((await act(sitehr, {action: 'create', ...form, posts: 1})).number, 'REQ/26-27/002', 'numbers run on');
-  assert.deepEqual((await outbox(`recruitment:${raised.id}:raised`)).map(r => r.actor), ['pmjayant'], 'only the PM is told, never the sender');
+  const asked = await outbox(`recruitment:${raised.id}:ask:0:%`);
+  assert.deepEqual(asked.map(r => r.actor), ['pmjayant'], 'only the PM is told, never the sender');
+  assert.deepEqual(buttons(asked[0]), [`rc:a:${raised.id}:0`, `rc:r:${raised.id}:0`, 'https://hrpulse.cmll.in/#Recruitment%20Management'], 'Approve / Reject on Telegram');
   assert.deepEqual((await list(majri)).map(o => o.number), [], 'another site sees nothing');
 
   // Approvals, one step at a time, by the person of the step only.
@@ -46,8 +51,20 @@ export async function recruitmentScenario(pool) {
   assert.equal(o.canApprove, true, 'the PM sees it without the menu');
   await assert.rejects(act(rhr, {action: 'approve', id: raised.id, version: o.version}), {status: 404}, 'not yet his step: not even shown');
   await assert.rejects(act(pm, {action: 'approve', id: raised.id, version: o.version + 1}), {status: 409});
-  await act(pm, {action: 'approve', id: raised.id, version: o.version});
-  assert.deepEqual((await outbox(`recruitment:${raised.id}:step:1:%`)).map(r => r.actor), ['vinodpinjarkar']);
+  // The PM taps on Telegram: another login's tap changes nothing; Reject asks again; Back; Approve.
+  const tap = (who, data) => service.recruitmentTap(who, data);
+  assert.match((await tap('vinodpinjarkar', `rc:a:${raised.id}:0`)).text, /not open to your login/);
+  assert.equal((await tap('pmjayant', 'rc:a:junk')).text, 'Unknown action.');
+  const ask = await tap('pmjayant', `rc:r:${raised.id}:0`);
+  assert.deepEqual(ask.markup.inline_keyboard[0].map(b => b.callback_data), [`rc:R:${raised.id}:0`, `rc:b:${raised.id}:0`]);
+  assert.deepEqual((await tap('pmjayant', `rc:b:${raised.id}:0`)).markup.inline_keyboard[0].map(b => b.callback_data), [`rc:a:${raised.id}:0`, `rc:r:${raised.id}:0`]);
+  assert.equal((await list(sitehr)).find(x => x.id === raised.id).status, 'PENDING', 'asking again rejects nothing');
+  assert.equal((await tap('pmjayant', `rc:a:${raised.id}:0`)).text, 'REQ/26-27/001 approved. Sent to the next step.');
+  await settle();
+  assert.equal(closedMessages.at(-1).like, `recruitment:${raised.id}:ask:0:%`, 'every message of the step loses its buttons');
+  assert.match(closedMessages.at(-1).note, /^✅ Approved as PM \/ HOD by pmjayant on .* \(Telegram\)\./);
+  assert.equal((await tap('pmjayant', `rc:a:${raised.id}:0`)).text, 'Already decided: Approved as PM / HOD by pmjayant.', 'a second tap does nothing');
+  assert.deepEqual((await outbox(`recruitment:${raised.id}:ask:1:%`)).map(r => r.actor), ['vinodpinjarkar']);
   o = (await list(rhr)).find(x => x.id === raised.id);
   await act(rhr, {action: 'approve', id: raised.id, version: o.version});
   o = (await list(director)).find(x => x.id === raised.id);
@@ -93,7 +110,14 @@ export async function recruitmentScenario(pool) {
   await assert.rejects(move('Anil Verma'), /A Director approves the offer/);
   await assert.rejects(act(sitehr, {action: 'approveOffer', openingId: raised.id, candidateId: id('Anil Verma').id}), {status: 403});
   assert.equal((await list(director2)).find(x => x.id === raised.id)?.offersWaiting, 2, 'a Director sees the offers without the menu');
-  for (const name of ['Anil Verma', 'Bina Sahu']) await act(director2, {action: 'approveOffer', openingId: raised.id, candidateId: id(name).id, version: id(name).version});
+  const offerAsk = (await outbox(`recruitment:${raised.id}:offer:${id('Anil Verma').id}:%`))[0];
+  assert.deepEqual(buttons(offerAsk).slice(0, 2), [`rc:o:${id('Anil Verma').id}`, `rc:x:${id('Anil Verma').id}`]);
+  assert.match((await service.recruitmentTap('jayantsitehr', `rc:o:${id('Anil Verma').id}`)).text, /not open to your login/, 'only a Director');
+  assert.equal((await service.recruitmentTap('manishchadda', `rc:o:${id('Anil Verma').id}`)).text, 'Offer for Anil Verma approved.');
+  await settle();
+  assert.equal(closedMessages.at(-1).like, `recruitment:${raised.id}:offer:${id('Anil Verma').id}:%`);
+  assert.match((await service.recruitmentTap('rahulchadda', `rc:x:${id('Anil Verma').id}`)).text, /^Already decided: Offer approved by Director by manishchadda/);
+  await act(director2, {action: 'approveOffer', openingId: raised.id, candidateId: id('Bina Sahu').id, version: id('Bina Sahu').version});
   view = await one(sitehr, raised.id);
   assert.equal(id('Anil Verma').stage, OFFER_SENT);
   assert.equal(id('Anil Verma').offer.approvedBy, 'manishchadda');
