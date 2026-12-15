@@ -52,7 +52,7 @@ function Source({person}:{person:TalentPerson}){const [label,cls]=SOURCES[person
 
 export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:TalentStep)=>void}){
  const[data,setData]=useState<Pool|null>(null),[older,setOlder]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState('');
- const[tab,setTab]=useState<Tab>('Talent Pool'),[filter,setFilter]=useState<Filter>(''),[job,setJob]=useState(''),[regionF,setRegionF]=useState(''),[siteF,setSiteF]=useState(''),[fitSiteF,setFitSiteF]=useState(''),[query,setQuery]=useState('');
+ const[tab,setTab]=useState<Tab>('Talent Pool'),[filter,setFilter]=useState<Filter>(''),[job,setJob]=useState(''),[regionF,setRegionF]=useState(''),[siteF,setSiteF]=useState(''),[fitSiteF,setFitSiteF]=useState(''),[openSiteF,setOpenSiteF]=useState(''),[query,setQuery]=useState('');
  const[need,setNeed]=useState<NeedForm|null>(null),[hide,setHide]=useState(false),[picks,setPicks]=useState<string[]>([]);
  const[weights,setWeights]=useState<Weights>({...START_WEIGHTS});
  const[profileKey,setProfileKey]=useState(''),[comparing,setComparing]=useState(false),[adding,setAdding]=useState(false),[opening,setOpening]=useState(false);
@@ -97,6 +97,10 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
   key==='service'?p.service?.attendance?.pct??p.service?.left:key==='site'?p.site:key==='docs'?Object.values(p.docs).filter(Boolean).length:key==='updated'?p.updated:status(p)[0],{key:'updated',direction:'desc'});
  const ranked=useMemo(()=>need&&data?rankFor(people,need,weights,today,sitesForFit,new Set(notSuitable.keys())):[],[need,data,weights,people,today,notSuitable,sitesForFit]);
  const rankedShown=fitSiteF?ranked.filter(r=>r.person.site===fitSiteF):ranked;
+ const allOpenings=data?.openings||[];
+ const openingSites=useMemo(()=>{const n=new Map<string,number>();for(const o of allOpenings)if(o.site)n.set(o.site,(n.get(o.site)||0)+1);
+  return [...n].map(([name,count])=>({name,count})).sort((a,b)=>site(a.name).localeCompare(site(b.name)));},[allOpenings]);
+ const openingsShown=openSiteF?allOpenings.filter(o=>o.site===openSiteF):allOpenings;
  const profile=people.find(p=>p.key===profileKey);
  const openOpenings=(data?.openings||[]).filter(o=>!o.closedAt);
  function step(p:TalentPerson,n:Need){
@@ -177,7 +181,10 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
     {picks.length>=2&&<div className="tp-cmpbar"><span>{picks.length} ticked: {picks.map(k=>people.find(p=>p.key===k)?.name).join(', ')}</span><button className="mp-ghost mp-small" onClick={()=>setComparing(true)}>Compare side by side</button><button className="tp-link" onClick={()=>setPicks([])}>Clear</button></div>}
    </div></div>}
 
-  {tab==='Openings'&&<div className="tp-vgrid">{(data.openings||[]).map(o=>{const n=needOf(o),fits=people.map(p=>fitOf(p,n,weights,today,sitesForFit)).filter(f=>f.score!==null);
+  {tab==='Openings'&&<>
+   <div className="tp-bar-row"><select aria-label="Openings site" value={openSiteF} onChange={e=>setOpenSiteF(e.target.value)}><option value="">All sites</option>{openingSites.map(o=><option key={o.name} value={o.name}>{site(o.name)} ({o.count})</option>)}{openSiteF&&!openingSites.some(o=>o.name===openSiteF)&&<option value={openSiteF}>{site(openSiteF)} (0)</option>}</select>
+    <span className="mp-note">{openingsShown.length} of {allOpenings.length} openings</span></div>
+   <div className="tp-vgrid">{openingsShown.map(o=>{const n=needOf(o),fits=people.map(p=>fitOf(p,n,weights,today,sitesForFit)).filter(f=>f.score!==null);
     const strong=fits.filter(f=>f.score!>=80).length,good=fits.filter(f=>f.score!>=60&&f.score!<80).length,shorts=(data.marks||[]).filter(m=>m.mark==='SHORTLIST'&&m.openingId===o.id).length,pct=(x:number)=>Math.min(100,x/o.posts*100);
     return <div key={o.id} className={'mp-card tp-vac'+(o.closedAt?' tp-dim':'')}><span className="mp-dim">{o.code} · {o.addedBy} · {dmy(String(o.addedAt).slice(0,10))}</span>
      <h2>{o.posts} × {o.job}</h2><p className="mp-sub">{site(o.site)} · {o.licence} · {o.minYears}+ yrs · {o.salaryType||'—'}{o.preferLocal?' · local preferred':''}</p>
@@ -185,7 +192,7 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
       <p className="tp-nums"><b className="tp-ok">{strong}</b> strong · <b>{good}</b> good · <b>{shorts}</b> shortlisted · for {o.posts} posts</p>
       <div className="mp-acts"><button className="mp-add tp-small" onClick={()=>{setNeed(n);setPicks([]);setTab('Fit Analyzer');}}>Analyse fit</button><button className="mp-ghost mp-small" onClick={()=>{setReason('');setPanelError('');setReasonFor({kind:'closeOpening',id:o.id,name:o.code});}}>Close</button></div></>}
     </div>;})}
-   <button className="mp-card tp-new" onClick={()=>{setPanelError('');setOpening(true);}}><Plus size={18}/> New opening</button></div>}
+   <button className="mp-card tp-new" onClick={()=>{setPanelError('');setOpening(true);}}><Plus size={18}/> New opening</button></div></>}
 
   {tab==='Fit rules'&&<div className="tp-rules">
    <div className="mp-card"><h2>How a fit is scored</h2><p className="mp-sub">Move a weight and the Fit Analyzer ranks again at once. The score is out of 100 whatever the weights add up to.{data.rulesBy?` Saved by ${data.rulesBy}.`:''}</p>
