@@ -19,6 +19,9 @@ const OVERVIEW_LIST = listKey(OVERVIEW_TITLE, OVERVIEW_COLUMNS);
 /* The Approvals tab gets the same columns (owner, 15 Dec 2026: "add the same download to the Approvals tab too"). */
 const APPROVALS_TITLE = 'Vehicle trial forms – Approvals';
 const APPROVALS_LIST = listKey(APPROVALS_TITLE, OVERVIEW_COLUMNS);
+/* And Part 2 · Driver Trainer (owner, 15 Dec 2026: "add the same download to Part 2 Driver Trainer tab"). */
+const TRAINER_TITLE = 'Vehicle trial forms – Part 2 Driver Trainer';
+const TRAINER_LIST = listKey(TRAINER_TITLE, OVERVIEW_COLUMNS);
 
 export default function TrialWorkflowPreview({owner,legacyOwner,name,site,region,group,company,department,designation='',onCleared}: {
   owner: string; legacyOwner?: string; name: string; site: string; region: string; group: string; company: string; department: string; designation?:string; onCleared?: (rows:Parameters<PrepareJoining>[0],documents:TrialChecklistDocuments)=>ReturnType<PrepareJoining>;
@@ -76,6 +79,10 @@ export default function TrialWorkflowPreview({owner,legacyOwner,name,site,region
     {workflow && <div slot="approvals-export" className="trial-overview-export">
       <SmartPrintToolbar title={APPROVALS_TITLE} subtitle={site?siteDisplayName(site):''} list={APPROVALS_LIST} columns={OVERVIEW_COLUMNS}
         read={()=>({columns:OVERVIEW_COLUMNS,rows:workflow.approvalRows()})}/>
+    </div>}
+    {workflow && <div slot="trainer-export" className="trial-overview-export">
+      <SmartPrintToolbar title={TRAINER_TITLE} subtitle={site?siteDisplayName(site):''} list={TRAINER_LIST} columns={OVERVIEW_COLUMNS}
+        read={()=>({columns:OVERVIEW_COLUMNS,rows:workflow.trainerRows()})}/>
     </div>}
     {workflow && <div slot="aadhaar-upload" className="trial-document-uploads">
       <div className="trial-document-menu">

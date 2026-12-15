@@ -396,11 +396,24 @@ test('Rule 5d (owner, 29 Nov 2026): wrong key Out → Out or In → In is a duty
   assert.match(c.calc[0], /wrong key: In → In/);
 });
 
+test('same-key AM → PM punches are P only when they meet Working Hours; same-period and short spans stay MP (owner, 15 Dec 2026)', () => {
+  const out = one([p('2026-12-04 09:00', OUT), p('2026-12-04 17:31', OUT)], {date: '2026-12-04', wh: 9});
+  assert.deepEqual([out.status, out.tone, out.marked, out.wrongKey, hm(out.minutes)], ['P', 'green', true, 'Out', '8:31']);
+  assert.match(out.calc[0], /wrong key: Out → Out/);
+  const inside = one([p('2026-12-04 08:00', IN), p('2026-12-04 15:30', IN)], {date: '2026-12-04', wh: 9});
+  assert.deepEqual([inside.status, inside.tone, inside.wrongKey, hm(inside.minutes)], ['P', 'orange', 'In', '7:30']);
+  const short = one([p('2026-12-04 09:00', OUT), p('2026-12-04 13:30', OUT)], {date: '2026-12-04', wh: 9});
+  assert.deepEqual([short.status, short.onePunch || '', hm(short.minutes)], ['MP', '', '4:30']);
+  assert.match(short.calc.at(-1), /same-key AM → PM below the P limit → MP/);
+  assert.equal(one([p('2026-12-04 13:00', OUT), p('2026-12-04 20:00', OUT)], {date: '2026-12-04', wh: 9}).status, 'MP');
+  assert.equal(one([p('2026-12-04 06:00', IN), p('2026-12-04 11:30', IN)], {date: '2026-12-04', wh: 9}).status, 'MP');
+});
+
 test('Rule 5d time fallback: under one hour and one punch stay MP; longer repeated keys are rated normally', () => {
   assert.equal(one([p('2026-12-01 07:24:10', IN), p('2026-12-01 07:24:40', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');
   assert.equal(one([p('2026-12-01 19:17', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');
   assert.equal(one(oct([p('2026-11-01 08:00', OUT), p('2026-11-01 14:59', OUT)]), {...OCT, wh: 12}).status, 'HD', '6:59 is a valid duty below the P limit');
-  assert.equal(one([p('2026-11-01 08:00', OUT), p('2026-11-01 14:59', OUT)], {wh: 12}).status, 'P', 'Rule 11 from 1 Nov');
+  assert.equal(one([p('2026-11-01 08:00', OUT), p('2026-11-01 14:59', OUT)], {wh: 12}).status, 'P', 'November hard rule is unchanged');
   assert.equal(one([p('2026-11-01 08:00', OUT), p('2026-11-01 15:00', OUT)], {wh: 12}).status, 'P', 'exactly 7:00');
   const dates = ['2026-11-01', '2026-11-02'];
   assert.deepEqual([day([p('2026-11-01 06:00', OUT), p('2026-11-01 22:01', OUT)], {dates, wh: 12})[0].status,

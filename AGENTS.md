@@ -18,6 +18,7 @@ Owner, 15 December 2026, with the Trial Form's All candidates list and the Emplo
 - It prints the lines the list shows (search and stage), read from the records, not the screen (`overviewLines` / `OVERVIEW_COLUMNS` in `views.ts`): Form no., Candidate, Mobile, Site name, Region, Post, Vehicle, Exp (yrs), Referred by, Trial date, Result, Status. Never Aadhaar, licence or bank numbers.
 - **Approvals in the download** (owner, 15 Dec 2026: "who has approved and how much time taken and date and time while doing download in excel"): for Site HR (submitted by, date & time) and for Driver Trainer, PM, Office HR, Regional HR and Director: decision, by, date & time (India time) and time taken since the step before (`timeTaken`, "1 d 2 h 15 m"); then Waiting with / Waiting for (an open form, up to the moment of the download), Total time taken (Site HR submit to the last decision, closed forms only) and Approval notes. Each step is its last entry in the history, as the form's Approvals block shows it (`approvalSigns`).
 - **Approvals tab too** (owner, 15 Dec 2026: "add the same download to the Approvals tab too"): the same toolbar and columns beside Approve selected (`<slot name="approvals-export">`), for the forms of the login's approval queue on screen (`approvalRows`); nothing when the login cannot approve at that step.
+- **Part 2 · Driver Trainer too** (owner, 15 Dec 2026: "add the same download to Part 2 Driver Trainer tab"): the same toolbar and columns beside Submit results (`<slot name="trainer-export">`), for the forms waiting for a trial result as Part 2 lists them (`trainerRows`).
 - `src/trial-workflow-preview/overviewExport.test.ts` and `src/trial-workflow-preview/approvalsExport.test.tsx` check it.
 
 # Task Management: work given to a person, and that person's status (15 December 2026)
@@ -145,6 +146,7 @@ Asked for on 14 December 2026.
 - Rectification: the Show list and the OTP panel's Bio status tell a **Single punch** (only In / only Out, pink) from **Multiple punches** (blue).
 - Rectification's **Absent** list contains only zero-punch A days. As a defensive rule for older calculated records, an A that carries one normalized press (including the same press repeated within 5 minutes) is shown as pink **MP · Single punch**, without changing the saved punch evidence.
 - Rectification: A in biometric with a manual P goes to P* by the same remark and Directors' OTP as MP, HD, DO and HM. Manual A is never edited. A person with no punch at all in the dates chosen still has no biometric ID to keep a change by: no edit.
+- **Same-key AM → PM rule (15 December 2026, applies from 1 December 2026):** on one date, `In → In` or `Out → Out` is treated as the first and last punch only when the first is AM and the last is PM. The elapsed span is rated against that employee's Working Hours; it is P only when the normal WH rule reaches P. A shorter span, two same-period punches, or one punch remains MP. The original keys and times stay visible. November's earlier hard rules are unchanged.
 
 # A trial person is known by the TF form number until joining (12 December 2026)
 

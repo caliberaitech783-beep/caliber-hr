@@ -204,6 +204,8 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if (trainers.length>1 && !draft.votes) draft.votes = trainers.map(t=>({...t,vote:''}));
     return draft;
   };
+  /** The forms waiting for the Driver Trainer's result, as Part 2 lists them, for Print/Export (owner, 15 Dec 2026). */
+  const trainerRows = () => overviewLines(waiting());
   function renderTrainer() {
     const rows = waiting();
     const canEdit = role==='trainer' && canAct('trainer') && !submittingResults;
@@ -1314,5 +1316,5 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if(role==='hr'&&previousRole!=='hr')void syncFromServer();
     showPending();
   }
-  return {dispose, overviewRows, approvalRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
+  return {dispose, overviewRows, approvalRows, trainerRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
 }
