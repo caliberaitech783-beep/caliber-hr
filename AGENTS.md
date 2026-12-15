@@ -10,6 +10,14 @@ Owner, 15 December 2026, with his screen of Approval Hierarchy › Employee Tran
 - Not built: Approve buttons on Telegram (the message opens Loan and Advances).
 - `server/loan-flow.test.mjs` (in the API deploy list), `server/loans.test.mjs`, `src/LoanFlowMaster.test.tsx` and `src/LoanAdvances.test.tsx` check it.
 
+# Vehicle trial forms › All candidates: Print/Export (15 December 2026)
+
+Owner, 15 December 2026, with the Trial Form's All candidates list and the Employee Master's Print/Export menu: "i need the download for all this page".
+
+- The trial form is drawn in a shadow root (`mountTrialPreview`), which `SmartPrintEverywhere` never sees, so the list had no buttons. `TrialWorkflowPreview.tsx` slots a `SmartPrintToolbar` (Actions ▾, Print/Export ▾: PDF, Excel, Smart Print) into the list's head (`<slot name="overview-export">` in `screen.html`), shown only on the All candidates tab.
+- It prints the lines the list shows (search and stage), read from the records, not the screen (`overviewLines` / `OVERVIEW_COLUMNS` in `views.ts`): Form no., Candidate, Mobile, Site name, Region, Post, Vehicle, Exp (yrs), Referred by, Trial date, Result, Status. Never Aadhaar, licence or bank numbers.
+- `src/trial-workflow-preview/overviewExport.test.ts` checks it.
+
 # Task Management: work given to a person, and that person's status (15 December 2026)
 
 Owner, 15 December 2026: "i want to devlope task managemnt in hr in which ... if there is any work assineed to a specific person and want to see that person status", shown the clickable preview (`HR-Pulse-Full-Project/docs/Task-Management-Preview.html`, sample data): "Yes, build it". He did not answer the preview's three open questions; the build uses the defaults it proposed (below). Change them only on his word.
@@ -106,6 +114,7 @@ Owner, 15 December 2026: "mujhe talent pool with talent fit analiser banaye mere
 - **Next step** only opens the form HR Pulse already has, with a note naming the candidate: Send to Trial Form (Trial Form, OB / COAL), Fill joining form (a Director-cleared trial), Start rejoining (Employee Management › Rejoining Form), Shortlist. Nothing is prefilled, hired, approved or paid from here.
 - Audit kind `talentPool`: ADD, REMOVE, ADD_OPENING, CLOSE_OPENING, SHORTLIST, NOT_SUITABLE, UNMARK, SET_WEIGHTS. The four tables are in `attendance-schema.sql` and never in the purge.
 - **Dropdowns** (owner, 15 Dec 2026: "add dropdowns in talent pool panels too"): the reason of Not suitable, Remove and Close opening, the minimum years of What we need and New opening, and the walk-in's experience are lists, each ending with "Other (type it)" (`src/Choice.tsx`, shared with Recruitment Management). The server still takes the words and numbers as before.
+- **Site** list on the Talent Pool tab (owner, 15 Dec 2026: "need ther location tab to select here"), beside Job and Region: the sites the pool lines carry (the Site column), with their counts, narrowed by the Region chosen. It filters the screen only. The Fit Analyzer has the same as **Candidates from site** (owner, the same day: "add site list in fit analyzer too"), apart from the need's own Site (which scores "local"): it ranks only the people of the chosen site, and the summary counts follow it. The Openings tab has a site list too (owner, the same day: "add site list in openings too"): the sites of the openings with their counts; it shows only that site's openings (New opening stays).
 - Its **Openings** are its own list, apart from Recruitment Management's requisitions (REQ/…), which came the same day; joining the two waits for the owner's word.
 - `server/talent-fit.test.mjs`, `server/talent-pool.test.mjs` (both in the API deploy list) and `src/TalentPool.test.tsx` check it.
 

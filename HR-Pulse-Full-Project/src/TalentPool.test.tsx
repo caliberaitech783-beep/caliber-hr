@@ -111,3 +111,47 @@ it('Not suitable takes its reason from a list',async()=>{
  await waitFor(()=>expect(posts).toHaveLength(1));
  expect(posts[0]).toMatchObject({action:'notSuitable',key:'pool:2',reason:'Not enough experience'});
 });
+
+it('narrows the pool to one site with the Site list (owner, 15 Dec 2026: "need ther location tab to select here")',async()=>{
+ server({people:[...people,{...base,key:'pool:9',id:'40000000-0000-4000-8000-000000000009',name:'Sasti Walkin',ref:'Walk-in',site:'Sasti OB',near:['Sasti OB'],jobs:['Dumper / Tipper'],years:3}]});
+ render(<TalentPool grant={'a'.repeat(43)}/>);
+ await screen.findByText('Sasti Walkin');
+ const pick=screen.getByLabelText('Site') as HTMLSelectElement;
+ expect([...pick.options].map(o=>o.textContent)).toEqual(['All sites','Majri OB (4)','Sasti OB (1)']);
+ fireEvent.change(pick,{target:{value:'Sasti OB'}});
+ const table=screen.getByRole('table');
+ expect(within(table).getByText('Sasti Walkin')).toBeInTheDocument();
+ expect(within(table).queryByText('Ravi Kumar')).toBeNull();
+ fireEvent.change(pick,{target:{value:''}});
+ expect(within(screen.getByRole('table')).getByText('Ravi Kumar')).toBeInTheDocument();
+});
+
+it('ranks only the candidates of one site with the Fit Analyzer\'s site list',async()=>{
+ server({people:[...people,{...base,key:'pool:9',id:'40000000-0000-4000-8000-000000000009',name:'Sasti Walkin',ref:'Walk-in',site:'Sasti OB',near:['Sasti OB'],jobs:['Dumper / Tipper'],years:3}]});
+ render(<TalentPool grant={'a'.repeat(43)}/>);
+ await screen.findByText('Sasti Walkin');
+ fireEvent.click(screen.getByRole('tab',{name:'Fit Analyzer'}));
+ expect(document.querySelectorAll('.tp-fit')).toHaveLength(5);
+ const pick=screen.getByLabelText('Candidates from site') as HTMLSelectElement;
+ expect([...pick.options].map(o=>o.textContent)).toEqual(['All sites','Majri OB (4)','Sasti OB (1)']);
+ fireEvent.change(pick,{target:{value:'Sasti OB'}});
+ const rows=document.querySelectorAll('.tp-fit');
+ expect(rows).toHaveLength(1);
+ expect(rows[0]).toHaveTextContent('Sasti Walkin');
+ expect(screen.getByText(/candidates from Sasti OB/)).toBeInTheDocument();
+});
+
+it('shows the openings of one site with the Openings site list',async()=>{
+ const majri=answer().openings[0];
+ server({openings:[majri,{...majri,id:'50000000-0000-4000-8000-000000000002',code:'OP/26-27/0002',site:'Sasti OB',job:'Excavator',posts:1}]});
+ render(<TalentPool grant={'a'.repeat(43)}/>);
+ await screen.findByText('Ravi Kumar');
+ fireEvent.click(screen.getByRole('tab',{name:/Openings/}));
+ expect(screen.getByText('2 × Dumper / Tipper')).toBeInTheDocument();
+ const pick=screen.getByLabelText('Openings site') as HTMLSelectElement;
+ expect([...pick.options].map(o=>o.textContent)).toEqual(['All sites','Majri OB (1)','Sasti OB (1)']);
+ fireEvent.change(pick,{target:{value:'Sasti OB'}});
+ expect(screen.getByText('1 × Excavator')).toBeInTheDocument();
+ expect(screen.queryByText('2 × Dumper / Tipper')).toBeNull();
+ expect(screen.getByText('1 of 2 openings')).toBeInTheDocument();
+});
