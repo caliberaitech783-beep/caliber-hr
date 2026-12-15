@@ -1,13 +1,15 @@
 // The sites the Payroll pages offer (owner, 15 Dec 2026, on LPC Salary's Site list: "make this sites + Chandrapur HO
 // and Nagpur Corporate office", with the Employee Master's list of sites). One Site Master line per site, found by its
 // code (the first code of the list that the Site Master holds), shown under the name below. Other Site Master lines
-// (Corporate, KSR, CHADDA, CMPL SCR JV, WCL-HQ-NGP…) are not offered here.
+// (Corporate, KSR, CHADDA, CMPL SCR JV, WCL-HQ-NGP…) are not offered here. Lalpeth OB added (owner, 15 Dec 2026: "Yes, add
+// Lalpeth"), so these are the same ten sites every location dropdown offers (src/offeredSites.ts).
 export const PAYROLL_SITES=Object.freeze([
  {codes:['WCL-DHOPTALA'],label:'Dhoptala OB 2nd'},
  {codes:['NCL-DUDE'],label:'Dudhichua OB East'},
  {codes:['NCL-DUDW'],label:'Dudhichua OB West'},
  {codes:['WCL-GAURI','WCL-GAURI-PAUNI'],label:'Gauri Pauni OB'},
  {codes:['NCL-JAYANT'],label:'Jayant OB'},
+ {codes:['WCL-LALPETH'],label:'Lalpeth OB'},
  {codes:['WCL-MAJRI'],label:'Majri OB'},
  {codes:['WCL-SASTI'],label:'Sasti OB'},
  {codes:['CMLL-HO'],label:'Chandrapur HO'},
