@@ -24,9 +24,7 @@ export async function tasksScenario(pool){
   const service=createTasks(pool,{today:()=>day,hour:()=>hour,queue,now:()=>Date.parse(day+'T06:00:00Z')});
   const act=(profile,input)=>service.taskAction(profile,input);
   const view=profile=>service.tasks(profile,new URLSearchParams());
-  const settle=()=>new Promise(r=>setTimeout(r,30));
-  for(const p of [director,rhr,dudw,majri,pm])service.noteTaskPerson(p);
-  await settle();
+  await Promise.all([director,rhr,dudw,majri,pm].map(p=>service.noteTaskPerson(p)));
 
   // The list of people: HR logins and the fixed Directors / Regional HR; never a PM login.
   const people=(await pool.query('SELECT actor,role,scope FROM hr_task_people ORDER BY actor')).rows;
