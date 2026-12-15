@@ -369,7 +369,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   /* Payroll Management › Salary Hold (salary-hold.mjs): its API, the bot's ✅ Release taps and the feed timer. */
   const salaryHold=createSalaryHold(pool);
   const recruitment=createRecruitment(pool);
-  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap});
+  const loans=createLoans(pool);
+  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap,loanTap:loans.loanTap});
   /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
   const working=createWorkingNow(pool);
   /* Task Management (tasks.mjs, owner 15 Dec 2026): an HR login joins the list of people tasks go to when it signs in. */
@@ -399,7 +400,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createCompliance(pool),
     /* Employee Management › Talent Pool and Fit Analyzer (talent-pool.mjs, owner 15 Dec 2026). */
     ...createTalentPool(pool),
-    ...createLoans(pool),
+    ...loans,
     /* Approval Master › Loan (loan-flow.mjs, owner 15 Dec 2026): Office HR → RHR → Director per site. */
     ...createLoanFlows(pool),
     /* Payroll Management › Salary Increment (salary-increments.mjs, owner 9 Dec 2026). */

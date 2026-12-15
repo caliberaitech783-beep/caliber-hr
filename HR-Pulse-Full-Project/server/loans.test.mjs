@@ -346,7 +346,7 @@ test('the list sends what last month\'s salary sheet takes and has not recorded,
 });
 
 /* Approval Master › Loan (owner, 15 Dec 2026: "office HR to RHR to Director"). */
-const outbox = statements => statements.filter(s => /hr_telegram_outbox/.test(s.sql)).map(s => s.params[1]);
+const outbox = statements => statements.filter(s => /INSERT INTO hr_telegram_outbox/.test(s.sql)).map(s => s.params[1]);
 const waitingLoan = (status, extra = {}) => saved({approvalStatus: status, addedBy: 'officehr', approval: {route: FLOW, raisedBy: 'officehr', trail: [{step: 'OFFICE_HR', action: 'Raised by Office HR', by: 'officehr', at: '2026-12-15T05:00:00Z'}]}, ...extra});
 const line101 = {id: 'r1', site_id: '30000000-0000-4000-8000-000000000001', site_name: 'Majri OB', name: 'RAVI', data: {employeeId: 'CMLL101', designation: 'FITTER', status: 'ACTIVE'}};
 
@@ -421,4 +421,72 @@ test('an approver without Payroll Management lists only the entries waiting for 
   const list = await createLoans(pool, {today: () => TODAY}).loans({actor: 'dir2', permissions: {hrDesktopAccess: []}}, new URLSearchParams());
   assert.deepEqual([list.approverOnly, list.loans.map(l => [l.id, l.canDecide])], [true, [[ID, true]]]);
   await assert.rejects(createLoans(pool, {today: () => TODAY}).loans({actor: 'nobody', permissions: {hrDesktopAccess: []}}, new URLSearchParams()), /Payroll Management/);
+});
+
+/* Telegram buttons (owner, 15 Dec 2026: "add telegram approve buttons for loan approval too"). */
+const markups = statements => statements.filter(s => /INSERT INTO hr_telegram_outbox/.test(s.sql)).map(s => s.params[4] && JSON.parse(s.params[4]));
+const tapping = (stored, closed = []) => {
+  const base = database({stored});
+  const query = async (sql, params) => sql.includes('FROM hr_loans l') && !sql.includes('FOR UPDATE') ? {rows: stored ? [stored] : []} : base.pool.query(sql, params);
+  const loans = createLoans({connect: base.pool.connect, query}, {today: () => TODAY, closeMessages: async (_pool, input) => { closed.push(input); }});
+  return {loans, statements: base.statements, closed};
+};
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('a step message carries Approve / Reject of that step and round; a tap decides by the same rules and closes the messages', async () => {
+  const other = database({lines: [line101]});
+  await service(other.pool).addLoan(admin, {employeeId: 'CMLL101', ...form()});
+  const [markup] = markups(other.statements);
+  assert.match(markup.inline_keyboard[0][0].callback_data, /^ln:a:[0-9a-f-]{36}:O:1$/);
+  assert.match(markup.inline_keyboard[0][1].callback_data, /^ln:r:[0-9a-f-]{36}:O:1$/);
+  assert.ok(markup.inline_keyboard[0].every(b => b.callback_data.length <= 64));
+  assert.equal(markup.inline_keyboard[1][0].text, 'Open Loan and Advances');
+  const key = other.statements.find(s => /INSERT INTO hr_telegram_outbox/.test(s.sql)).params[0];
+  assert.match(key, /^loan:[0-9a-f-]{36}:ask:OFFICE_HR:\d+$/);
+
+  // RHR taps Approve: decided as in HR Pulse, the Directors get their buttons, the RHR messages are closed.
+  const rhr = tapping(waitingLoan('RHR'));
+  const r = await rhr.loans.loanTap('RHR1', `ln:a:${ID}:R:1`);
+  assert.match(r.text, /approved\. Sent to Director/);
+  assert.equal(writes(rhr.statements).find(s => /SET approval_status/.test(s.sql)).params[1], 'DIRECTOR');
+  assert.ok(markups(rhr.statements).every(m => m.inline_keyboard[0][0].callback_data === `ln:a:${ID}:D:2`));
+  await settle();
+  assert.equal(rhr.closed[0].like, `loan:${ID}:ask:RHR:%`);
+  assert.match(rhr.closed[0].note, /^✅ Approved by rhr1 \(RHR\) .*Sent to Director\./);
+
+  // Reject asks once more; Back puts the buttons back; Yes, reject saves the reason.
+  const no = tapping(waitingLoan('RHR'));
+  const ask = await no.loans.loanTap('rhr1', `ln:r:${ID}:R:1`);
+  assert.equal(ask.markup.inline_keyboard[0][0].callback_data, `ln:R:${ID}:R:1`);
+  assert.equal(writes(no.statements).some(s => /SET approval_status/.test(s.sql)), false);
+  assert.equal((await no.loans.loanTap('rhr1', `ln:b:${ID}:R:1`)).markup.inline_keyboard[0][0].callback_data, `ln:a:${ID}:R:1`);
+  assert.match((await no.loans.loanTap('rhr1', `ln:R:${ID}:R:1`)).text, /rejected/);
+  const update = writes(no.statements).find(s => /SET approval_status/.test(s.sql));
+  assert.equal(update.params[1], 'REJECTED');
+  assert.equal(JSON.parse(update.params[2]).trail.at(-1).remark, 'Rejected on Telegram');
+
+  // Somebody not at the step is refused with HR Pulse's words; an old message (step or round of before) changes nothing.
+  const wrong = tapping(waitingLoan('RHR'));
+  assert.match((await wrong.loans.loanTap('dir1', `ln:a:${ID}:R:1`)).text, /not listed at that step/);
+  assert.match((await wrong.loans.loanTap('rhr1', `ln:a:${ID}:O:1`)).text, /^Already decided/);
+  assert.match((await wrong.loans.loanTap('rhr1', `ln:a:${ID}:R:0`)).text, /^Already decided/);
+  assert.equal(writes(wrong.statements).some(s => /SET approval_status/.test(s.sql)), false);
+  assert.match((await wrong.loans.loanTap('rhr1', 'ln:a:bad')).text, /Unknown action/);
+  // The Director's tap is final.
+  const top = tapping(waitingLoan('DIRECTOR'));
+  assert.match((await top.loans.loanTap('dir2', `ln:a:${ID}:D:1`)).text, /Final: it is deducted/);
+});
+
+test('an edit that sends the loan again, and a cancel, close the earlier messages', async () => {
+  const approved = saved({approvalStatus: 'APPROVED', startMonth: '2026-12', issueDate: '2026-11-28', sanctionDate: '2026-11-25', plan: [{from: '2026-12', emi: 10000}]});
+  const edit = tapping(approved);
+  await edit.loans.loanAction(admin, ID, asForm(approved, {amount: 60000, emi: '', instalments: 6}));
+  await settle();
+  const sent = edit.statements.find(s => /INSERT INTO hr_telegram_outbox/.test(s.sql)).params[0];
+  assert.deepEqual([edit.closed[0].like, edit.closed[0].except], [`loan:${ID}:ask:%`, sent]);
+  assert.match(edit.closed[0].note, /sent for approval again/);
+  const cancel = tapping(waitingLoan('RHR'));
+  await cancel.loans.loanAction(admin, ID, {action: 'cancel', reason: 'Entered twice'});
+  await settle();
+  assert.match(cancel.closed[0].note, /^🚫 Cancelled by payroll-head/);
 });
