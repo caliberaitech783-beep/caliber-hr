@@ -400,7 +400,7 @@ it('places both settings sections around reports and opens their module chips',a
  const sidebar=within(screen.getByRole('navigation'));
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
  /* Owner, 12 Dec 2026: the side menu is sorted under group names; Setup ends with Other Masters and Administration & Settings, then Reports, then Others. */
- expect(names.slice(-6)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','Compliance & Statutory','Audit Logs','Others']);
+ expect(names.slice(-7)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','HR Analytics','Compliance & Statutory','Audit Logs','Others']);
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
  expect(await screen.findByRole('button',{name:'Audit register'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(sidebar.getByRole('button',{name:'Others'}));

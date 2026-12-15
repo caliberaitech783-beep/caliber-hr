@@ -12,6 +12,7 @@ import {stepLabel} from './request-progress.mjs';
 import {managementModules} from './management-modules.mjs';
 import {istDay,addDays,monthOf,nextMonth,monthsBack,isoDate,keeper,loadPeople,loadRequests,loadAttendance,reader} from './dashboard-data.mjs';
 import {createMoreLists,MARKS,TRIALS_SQL,TRIAL_STAGES,TRIAL_ROLES} from './dashboard-lists.mjs';
+import {createAnalytics} from './hr-analytics.mjs';
 
 export const DASHBOARD_TABS=[['overview','Overview'],['people','People'],['attendance','Attendance'],['leave','Leave & Requests'],['payroll','Payroll'],
   ['approvals','Approvals'],['documents','Documents'],['hiring','Hiring & Training'],['mess-assets','Mess & Assets'],['system','System']];
@@ -752,6 +753,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       sections:[{title:'Request',items}],timeline,timelineNote:row.sent_at?'':'No approval is recorded for this request.',links:person?[{label:'Open '+person.name,open:{k:'person',id:person.id}}]:[]}};
   }
   async function listOf(profile,params,ctx,spec){
+    const analysed=await analytics.list(ctx,spec);
+    if(analysed)return analysed;
     const extra=await more.moreLists(profile,params,ctx,spec);
     if(extra)return extra;
     if(spec.k==='people')return peopleList(ctx,spec);
@@ -802,5 +805,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     fail('This list is not known.');
   }
   const more=createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,tally,top,lower,kindName,monthWords,ageWords,statusOf,waitingOf,payrollRead,now,HEADS});
-  return {dashboard,dashboardList};
+  const analytics=createAnalytics({keep,now,payrollRead,fail,answer,showDay,showTime,rupees,number,sum,tally,top,monthWords,openOf:(ctx,code)=>more.openOf(ctx,code),daysBetween,bandOf,SERVICE_BANDS,AGE_BANDS,MISSING_DETAILS});
+  /** Reports › HR Analytics: one tab, for the login's own sites (hr-analytics.mjs). */
+  const hrAnalytics=async(profile,params)=>analytics.tab(await context(profile,new URLSearchParams({site:String(params.get('site')||'')})),params);
+  return {dashboard,dashboardList,hrAnalytics};
 }

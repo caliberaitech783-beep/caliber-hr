@@ -1,4 +1,5 @@
 import Dashboard,{dashboardTabsFor,type DashboardView} from './Dashboard';
+import HrAnalytics from './HrAnalytics';
 import {inPulseII} from './hr-paths';
 import ManagementModules, {managementSections, isManagementSection} from './ManagementModules';
 import ApprovalMaster from './ApprovalMaster';
@@ -18,7 +19,7 @@ import {applyMessMaster} from './salaryCalc';
 import {setWorkingHours} from '../server/working-hours.mjs';
 import AttendanceManagement,{attendanceGroup,attendanceSidebarView,attendanceSidebarViews,attendanceViews} from './AttendanceManagement';
 import {useEffect,useRef,useState,lazy,Suspense} from 'react';
-import {Library,BadgeCheck,Contact,History,Send,SlidersHorizontal,ArrowLeft,Banknote,Bell,Boxes,CalendarDays,ChevronDown,Clock,FileBarChart,Folder,LayoutDashboard,LogOut,Moon,Search,Settings,ShieldCheck,Sun,UserPlus,Users,X} from 'lucide-react';
+import {Library,BadgeCheck,Contact,History,Send,SlidersHorizontal,ArrowLeft,Banknote,Bell,Boxes,CalendarDays,ChevronDown,Clock,FileBarChart,Folder,LayoutDashboard,LogOut,Moon,Search,Settings,ShieldCheck,Sun,TrendingUp,UserPlus,Users,X} from 'lucide-react';
 import {api,savedSession,type Session,type HRConfig} from './api';
 import Logo from './Logo';
 import Sidebar from './Sidebar';
@@ -53,12 +54,14 @@ const LEAVE_VTC_MENU='Leave / OD / Gatepass / VTC';
 const OTHER_MASTERS='Other Masters';
 /* The side menu, in the order it is listed (owner, 12 Dec 2026: sidebar rebuilt, menus sorted under group names).
    Other Masters stays right before Administration & Settings (owner, 2 Dec 2026). */
+/* Reports › HR Analytics (owner, 15 Dec 2026): for a login with the Dashboard or Reports & MIS menu; it is no Pulse menu of its own. */
+const HR_ANALYTICS='HR Analytics';
 const navItems=[['Dashboard',LayoutDashboard],
   ['Employee Master',Users],['Employee Onboarding',UserPlus],['Employee Directory',Contact],...managementSections,
   ['Attendance Management',Clock],['Payroll Management',Banknote],['Calendar',CalendarDays],
   ['Approval Master',ShieldCheck],['Telegram Hierarchy',Send],
   ['Master Configuration',SlidersHorizontal],['Asset Management',Boxes],[OTHER_MASTERS,Library],['Administration & Settings',Settings],
-  ['Reports & MIS',FileBarChart],['Compliance & Statutory',BadgeCheck],['Audit Logs',History],
+  ['Reports & MIS',FileBarChart],[HR_ANALYTICS,TrendingUp],['Compliance & Statutory',BadgeCheck],['Audit Logs',History],
   ['Others',Folder]] as const;
 /* The group name each menu is listed under in the side menu. Dashboard and a PM login's approvals page have none. */
 const navGroups:Record<string,string>={
@@ -66,7 +69,7 @@ const navGroups:Record<string,string>={
   'Attendance Management':'Time and pay','Payroll Management':'Time and pay','Calendar':'Time and pay',
   'Approval Master':'Approvals','Telegram Hierarchy':'Approvals',
   'Master Configuration':'Setup','Asset Management':'Setup',[OTHER_MASTERS]:'Setup','Administration & Settings':'Setup',
-  'Reports & MIS':'Reports','Compliance & Statutory':'Reports','Audit Logs':'Reports',
+  'Reports & MIS':'Reports',[HR_ANALYTICS]:'Reports','Compliance & Statutory':'Reports','Audit Logs':'Reports',
   'Others':'More'};
 const menuLabel=(name:string)=>name==='Employee Master'?'Employee Management':name==='Approval Master'?'Approval Hierarchy':name;
 const submenuLabel=(parent:string,name:string)=>parent==='Employee Master'&&name==='Employee Management'?'Add New Employee':name;
@@ -134,7 +137,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      server decides again who sees it. This replaces the big Payroll Dashboard view of 3 Dec 2026. */
   const dashboardViews=dashboardTabsFor(payrollAccess,/^(admin|super admin)$/i.test(String(profile.permissions.adminLevel||'').trim()));
   const dashboardView:DashboardView=dashboardTab&&dashboardViews.includes(dashboardTab)?dashboardTab:'Overview';
-  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration')))) as readonly (readonly [string,typeof ShieldCheck])[];
+  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration'))||(name===HR_ANALYTICS&&(access.has('Dashboard')||access.has('Reports & MIS'))))) as readonly (readonly [string,typeof ShieldCheck])[];
   async function refreshConfig(){const started=performance.now();try{const value=await api<HRConfig>(session.grant,'config');applyMessMaster(value.messMaster);setConfig(value.modules);setProfile(value.profile);setError('');setNotice(`Data loaded. Time taken: ${((performance.now()-started)/1000).toFixed(1)} sec.`);}catch(err){setError((err as Error).message);}}
   useEffect(()=>{const timer=setInterval(()=>void refreshConfig(),60000);return()=>clearInterval(timer);},[session.grant]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),5000);return()=>clearTimeout(timer);},[notice]);
@@ -237,6 +240,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     {isManagementSection(page)&&permitted.some(([name])=>name===page)&&<ManagementModules key={page} section={page} config={config} grant={session.grant} notice={setNotice}/>}
     {page==='Telegram Hierarchy'&&<TelegramHierarchy grant={session.grant}/>}
     {page==='Dashboard'&&<Dashboard tab={dashboardView} select={setDashboardTab} grant={session.grant} actor={profile.actor||''} notice={setNotice} canApprove={access.has('Approval Management')} payrollView={dashboardViews.includes('Payroll')} systemView={dashboardViews.includes('System')}/>}
+    {page===HR_ANALYTICS&&permitted.some(([name])=>name===page)&&<HrAnalytics grant={session.grant}/>}
     {page==='Reports & MIS'&&<Overview grant={session.grant} report onEmployees={()=>navigate('Employee Directory')} showEmployees={access.has('Employee Directory')}/>}
     {page==='Master Configuration'&&<><div className="module-tabs master-groups">{masterGroups.map((g,i)=>g.kinds.some(k=>config[k])&&<button key={g.name} className={group===i?'selected':''} onClick={()=>{setGroup(i);setKind(g.kinds.find(k=>config[k])||'');}}>{g.name}</button>)}</div><div className="module-tabs">{groups.map(k=><button key={k} className={kind===k?'selected':''} onClick={()=>setKind(k)}>{config[k].title}</button>)}</div></>}
     {page==='Payroll Management'&&<>{(payrollMenu==='Salary Hold'||!payrollAccess)?<SalaryHold grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Scheme'?<SalarySchemeMaster actor={profile.actor||''} canApprove={access.has('Approval Management')}/>:payrollMenu==='Payroll Processing'?<PayrollProcessing grant={session.grant}/>:payrollMenu==='Loan and Advances'?<LoanAdvances grant={session.grant}/>:payrollMenu==='LPC Salary'?<LpcSalary grant={session.grant}/>:payrollMenu==='Final Attendance Roster'&&!inPulseII?<FinalRosterView grant={session.grant}/>:payrollMenu==='Salary Increment'?<SalaryIncrement grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Processing'&&!inPulseII?<Suspense fallback={pageLoading}><SalaryProcessingPage grant={session.grant}/></Suspense>:payrollMenu==='Other Income & Deductions'&&!inPulseII?<Suspense fallback={pageLoading}><OtherIncomeDeductions grant={session.grant} onOpenSalary={()=>setPayrollMenu('Salary Processing')}/></Suspense>:isPulseIIPayrollPage(payrollMenu)?<PulseIIPayrollPage name={payrollMenu}/>:<ModuleLanding title={payrollMenu}/>}</>}

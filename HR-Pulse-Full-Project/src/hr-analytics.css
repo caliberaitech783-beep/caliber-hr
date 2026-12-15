@@ -1,0 +1,14 @@
+/* HR Analytics (HrAnalytics.tsx): only what the Dashboard's styles (dashboard.css) do not already draw. */
+.ha .ha-toggle{float:right;margin:-34px 0 6px;border:1px solid var(--dash-line);background:#fff;border-radius:9px;padding:5px 10px;font-size:12px;font-weight:600;color:var(--dash-brand);min-height:0}
+.ha .ha-toggle:hover,.ha .ha-toggle:focus-visible{border-color:var(--dash-brand2);outline:none}
+.ha-trend{width:100%;height:auto;display:block;overflow:visible}
+.ha-trend .grid{stroke:#eee9f5;stroke-width:1}.ha-trend .axis{font-size:11px;fill:var(--dash-ink2)}.ha-trend .end{font-size:11.5px;font-weight:700;fill:var(--dash-ink)}
+.ha-trend circle.dash-tap{cursor:pointer}.ha-trend circle.dash-tap:hover,.ha-trend circle.dash-tap:focus-visible{r:7;outline:none;stroke:#1f1830}
+.ha-grid{border-collapse:separate;border-spacing:3px;width:100%}
+.ha-grid th{border:0;background:none;font-size:11.5px;font-weight:600;color:var(--dash-ink2);padding:2px 6px;text-align:center}
+.ha-grid tbody th{text-align:left;color:var(--dash-ink);font-weight:700;font-size:12.5px;white-space:nowrap;padding-right:10px}
+.ha-grid td{border:0;padding:0;min-width:64px}
+.ha .ha-grid td button,.ha-grid td span{display:block;width:100%;border:0;border-radius:7px;padding:8px 4px;text-align:center;font-weight:700;font-size:12.5px;min-height:0}
+.ha .ha-grid td button{cursor:pointer}.ha .ha-grid td button:hover,.ha .ha-grid td button:focus-visible{outline:2px solid #1f1830;outline-offset:1px}
+.ha-grid td span.none{background:#f6f4fa;color:#a59fb5;font-weight:500}
+.ha-ramp{align-items:center}.ha-ramp i{width:120px;height:9px;border-radius:9px;background:linear-gradient(90deg,rgba(106,76,226,.08),rgba(106,76,226,.9))}
