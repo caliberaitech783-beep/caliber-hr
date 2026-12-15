@@ -420,6 +420,21 @@ test('same-day AM → PM same-key punches take priority over a previous-night pu
   assert.deepEqual(genuineNight.map(d => [d.status, hm(d.minutes)]), [['P', '12:00'], ['A', '0:00']], 'a normal night shift is unchanged');
 });
 
+test('a night worker who presses one wrong key keeps every night: the AM → PM rule does not take last night\'s Out (Dhoptala, 15 Dec 2026)', () => {
+  const dates = ['2026-12-04', '2026-12-05', '2026-12-06'];
+  const nights = middle => [p('2026-12-04 19:30', IN), p('2026-12-05 07:27', OUT), p('2026-12-05 19:37', IN), ...middle, p('2026-12-07 07:30', OUT)];
+  const seen = list => day(list, {dates, wh: 12}).map(d => [d.status, d.onePunch || '', hm(d.minutes)]);
+  const all = [['P', '', '11:57'], ['P', '', '11:53'], ['P', '', '11:55']];
+  assert.deepEqual(seen(nights([p('2026-12-06 07:30', OUT), p('2026-12-06 19:35', OUT)])), all, 'evening Out pressed for In');
+  assert.deepEqual(seen(nights([p('2026-12-06 07:30', IN), p('2026-12-06 19:35', IN)])), all, 'morning In pressed for Out');
+  // A night whose Out is really missing stays a single punch for HR.
+  assert.deepEqual(seen(nights([p('2026-12-06 19:35', IN)]))[1], ['MP', 'In', '0:00']);
+  // A day worker whose keys are both Out keeps the day pair (no In the evening before).
+  const dayWorker = day([p('2026-12-04 09:00', IN), p('2026-12-04 17:30', OUT), p('2026-12-05 09:00', OUT), p('2026-12-05 17:31', OUT),
+    p('2026-12-06 09:00', IN), p('2026-12-06 17:30', OUT)], {dates, wh: 9});
+  assert.deepEqual(dayWorker.map(d => d.status), ['P', 'P', 'P']);
+});
+
 test('Rule 5d time fallback: under one hour and one punch stay MP; longer repeated keys are rated normally', () => {
   assert.equal(one([p('2026-12-01 07:24:10', IN), p('2026-12-01 07:24:40', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');
   assert.equal(one([p('2026-12-01 19:17', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');
