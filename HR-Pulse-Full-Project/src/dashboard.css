@@ -13,7 +13,7 @@
 .dash-herotop label{display:grid;gap:3px;font-size:11.5px;font-weight:600;opacity:.95;color:#fff}
 .dash .dash-herotop select,.dash .dash-herotop button{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.32);color:#fff;border-radius:10px;padding:8px 12px;font-weight:600;min-height:38px;display:inline-flex;align-items:center;gap:7px}
 .dash-herotop select option{color:#1f1830}.dash-herotop button svg{width:16px;height:16px}
-.dash-hstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:16px;position:relative;z-index:1}
+.dash-hstats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:16px;position:relative;z-index:1}
 .dash .dash-hstat{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:13px 16px;text-align:left;color:#fff;display:block;width:100%;transition:.15s;min-width:0}
 .dash button.dash-hstat:hover,.dash button.dash-hstat:focus-visible{background:rgba(255,255,255,.2);transform:translateY(-2px);outline:none}
 .dash-hstat .l{font-size:12.5px;opacity:.88;display:flex;justify-content:space-between;align-items:center}.dash-hstat .l svg{width:15px;height:15px}
@@ -135,5 +135,27 @@
 .dash-timeline li.done::before{background:#27a567}.dash-timeline li.wait::before{background:#e89a1c}.dash-timeline li.bad::before{background:#d6453d}.dash-timeline small{display:block;color:var(--dash-ink2)}
 .dash .dash-linkbtn{border:1px solid var(--dash-brand);background:#fff;color:var(--dash-brand);border-radius:10px;padding:8px 14px;font-weight:700;display:inline-flex;align-items:center;gap:4px;margin-right:8px}
 .dash .dash-linkbtn:hover{background:var(--dash-brand);color:#fff}.dash-linkbtn svg{width:16px;height:16px}
+/* HR Analytics (15 Dec 2026): the Dashboard and HR Analytics as one page, with a heading between the parts of a tab and the two kinds of line of Needs your attention. */
+.dash .dash-sect{grid-column:1/-1;display:flex;align-items:center;gap:12px;margin:6px 0 -4px;font-size:12.5px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--dash-brand)}
+.dash .dash-sect::after{content:"";flex:1;height:1px;background:var(--dash-line)}
+.dash .dash-agroup{margin:6px 0 0;font-size:11.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--dash-ink2)}
+.dash .dash-agroup:first-child{margin-top:0}
+/* Five band figures in a row: the small line goes under the figure and its little chart, so neither is squeezed. The as-of line has a row of its own, the filters one row, the eleven tabs one row on a desktop. */
+.dash.ha .dash-herotop .asof{flex-basis:100%;order:-1;margin:0 0 2px}
+.dash.ha .dash-herotop button{margin-left:auto}
+.dash.ha .dash-hstat{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center}
+.dash.ha .dash-hstat .l{grid-column:1/-1}.dash.ha .dash-hstat strong{grid-column:1;grid-row:2}
+.dash.ha .dash-hstat .s{display:contents}.dash.ha .dash-hstat .dash-spark{grid-column:2;grid-row:2;margin:0}
+.dash.ha .dash-hstat .pill{grid-column:1/-1;justify-self:start;margin-top:7px;font-size:12px;max-width:100%}
+/* Owner, 15 Dec 2026: "Make the 11 tabs fit in one row". They share the row; a long name breaks inside its own tab. A narrow screen slides them sideways instead. */
+.dash.ha .dash-tabs{flex-wrap:nowrap;gap:2px;align-items:stretch}
+.dash.ha .dash-tabs button{flex:1 1 auto;justify-content:center;text-align:center;line-height:1.2;padding:7px 8px;font-size:12.5px}
+@media(max-width:960px){.dash.ha .dash-tabs{overflow-x:auto}.dash.ha .dash-tabs button{flex:none;white-space:nowrap}}
+/* Needs your attention across the page: its lines three by three under their two headings, not one long column. */
+.dash.ha .dash-full .dash-alerts{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.dash.ha .dash-full .dash-alerts .dash-agroup{grid-column:1/-1}
+/* A part as tall as the two beside it (Who we have on the Overview). One column on a narrow screen. */
+.dash.ha .dash-tall{grid-row:span 2}
+@media(max-width:1200px){.dash.ha .dash-tall{grid-row:auto}}
 @media(max-width:1200px){.dash-hstats{grid-template-columns:repeat(2,1fr)}.dash-kpis{grid-template-columns:repeat(3,1fr)}.dash-wide,.dash-narrow,.dash-half,.dash-third{grid-column:1/-1}}
 @media(max-width:640px){.dash-kpis{grid-template-columns:repeat(2,1fr)}.dash-hstats{grid-template-columns:1fr}.dash-kv{grid-template-columns:1fr}.dash-mixfacts{grid-template-columns:1fr}.dash-mixfacts span+span{border-left:0;border-top:1px solid var(--dash-line);padding:8px 0 0}}

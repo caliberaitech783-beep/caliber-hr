@@ -16,10 +16,10 @@ it('sorts the side menu under group names and hides, shows and auto-hides it',as
  render(<App/>);
  const nav=await screen.findByRole('navigation',{},{timeout:5000});
  const app=document.querySelector('.app')!;
- // Group names, in order, each once; Dashboard has none above it.
+ // Group names, in order, each once; HR Analytics (the Dashboard) has none above it.
  expect([...nav.querySelectorAll('.nav-section')].map(label=>label.textContent)).toEqual(['People','Time and pay','Approvals','Setup','Reports']);
  expect(nav.firstElementChild).toHaveClass('nav-entry');
- expect([...nav.querySelectorAll('button.nav-main')].map(button=>button.getAttribute('title'))).toEqual(['Dashboard','Employee Management','Attendance Management','Payroll Management','Calendar','Approval Hierarchy','Telegram Hierarchy','Master Configuration','Other Masters','Reports & MIS']);
+ expect([...nav.querySelectorAll('button.nav-main')].map(button=>button.getAttribute('title'))).toEqual(['HR Analytics','Task Management','Employee Management','Attendance Management','Payroll Management','Calendar','Approval Hierarchy','Telegram Hierarchy','Master Configuration','Other Masters','Reports & MIS']);
  // The open menu is marked, and its sub menu is one list with the two employee groups side by side on top.
  expect(within(nav).getByRole('button',{name:'Employee Management'})).toHaveClass('active');
  const submenu=within(nav).getByLabelText('Employee Management submenus');

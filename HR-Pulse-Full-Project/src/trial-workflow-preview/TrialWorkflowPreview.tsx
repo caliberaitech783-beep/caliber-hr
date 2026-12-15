@@ -3,11 +3,25 @@ import {Upload} from 'lucide-react';
 import AadhaarUploader from '../AadhaarUploader';
 import DrivingLicenceUploader from '../DrivingLicenceUploader';
 import {savedSession} from '../api';
+import SmartPrintToolbar from '../smartPrint/SmartPrintToolbar';
+import {listKey} from '../smartPrint/smartPrintModel';
+import {siteDisplayName} from '../siteNames';
 import {mountTrialPreview,type PrepareJoining} from './mount';
 import {fetchTrialTrainer} from './telegramSend';
 import type {TrialChecklistDocuments} from '../trialHandoff';
+import {OVERVIEW_COLUMNS} from './views';
 
 type Workflow = ReturnType<typeof mountTrialPreview>;
+/* All candidates' Print/Export (owner, 15 Dec 2026): the list is drawn in a shadow root, which the workspace's
+ * Smart Print never sees, so its toolbar is slotted into the list's head from here. */
+const OVERVIEW_TITLE = 'Vehicle trial forms – All candidates';
+const OVERVIEW_LIST = listKey(OVERVIEW_TITLE, OVERVIEW_COLUMNS);
+/* The Approvals tab gets the same columns (owner, 15 Dec 2026: "add the same download to the Approvals tab too"). */
+const APPROVALS_TITLE = 'Vehicle trial forms – Approvals';
+const APPROVALS_LIST = listKey(APPROVALS_TITLE, OVERVIEW_COLUMNS);
+/* And Part 2 · Driver Trainer (owner, 15 Dec 2026: "add the same download to Part 2 Driver Trainer tab"). */
+const TRAINER_TITLE = 'Vehicle trial forms – Part 2 Driver Trainer';
+const TRAINER_LIST = listKey(TRAINER_TITLE, OVERVIEW_COLUMNS);
 
 export default function TrialWorkflowPreview({owner,legacyOwner,name,site,region,group,company,department,designation='',onCleared}: {
   owner: string; legacyOwner?: string; name: string; site: string; region: string; group: string; company: string; department: string; designation?:string; onCleared?: (rows:Parameters<PrepareJoining>[0],documents:TrialChecklistDocuments)=>ReturnType<PrepareJoining>;
@@ -58,6 +72,18 @@ export default function TrialWorkflowPreview({owner,legacyOwner,name,site,region
     if(other){other.hidden=vehicle!=='Other';other.value=vehicle==='Other'?'Drill':'';}
   },[designation,workflow]);
   return <div ref={host} aria-label="Trial workflow local preview">
+    {workflow && <div slot="overview-export" className="trial-overview-export">
+      <SmartPrintToolbar title={OVERVIEW_TITLE} subtitle={site?siteDisplayName(site):''} list={OVERVIEW_LIST} columns={OVERVIEW_COLUMNS}
+        read={()=>({columns:OVERVIEW_COLUMNS,rows:workflow.overviewRows()})}/>
+    </div>}
+    {workflow && <div slot="approvals-export" className="trial-overview-export">
+      <SmartPrintToolbar title={APPROVALS_TITLE} subtitle={site?siteDisplayName(site):''} list={APPROVALS_LIST} columns={OVERVIEW_COLUMNS}
+        read={()=>({columns:OVERVIEW_COLUMNS,rows:workflow.approvalRows()})}/>
+    </div>}
+    {workflow && <div slot="trainer-export" className="trial-overview-export">
+      <SmartPrintToolbar title={TRAINER_TITLE} subtitle={site?siteDisplayName(site):''} list={TRAINER_LIST} columns={OVERVIEW_COLUMNS}
+        read={()=>({columns:OVERVIEW_COLUMNS,rows:workflow.trainerRows()})}/>
+    </div>}
     {workflow && <div slot="aadhaar-upload" className="trial-document-uploads">
       <div className="trial-document-menu">
         <button disabled={disabled} type="button" className="employee-import" aria-expanded={Boolean(uploadMenu)} onClick={()=>setUploadMenu(menu=>menu?undefined:'root')}><Upload/>Upload A/D</button>

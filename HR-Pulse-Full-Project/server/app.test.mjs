@@ -144,3 +144,31 @@ test('attendance requests are timed with their size; bridge PC calls and other p
   assert.deepEqual(routes.map(r=>r.route).sort(),['fetch/:id','register']);
   clearReads();
 });
+
+// The route must also be in the list of known paths read before sign-in, or the live page gets "Not found" (15 Dec 2026).
+test('HR Analytics answers through the API: sign-in first, then the tab',async()=>{
+ await withApi(()=>{throw Error('must not query');},async url=>{
+  assert.equal((await fetch(url+'/api/hr-analytics?tab=overview')).status,401);
+ });
+ let seen;
+ await withSignedInApi({hrAnalytics:async(profile,params)=>{seen={actor:profile.actor,tab:params.get('tab'),months:params.get('months')};return {tab:'overview'};}},async url=>{
+  const response=await fetch(url+'/api/hr-analytics?tab=overview&months=6',{headers:grant});
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{tab:'overview'});
+  assert.deepEqual(seen,{actor:'vinod',tab:'overview',months:'6'});
+ });
+});
+
+// Task Management (tasks.mjs, 15 Dec 2026): known before sign-in, then the page and an action reach the service.
+test('Task Management answers through the API: sign-in first, then the page and an action',async()=>{
+ await withApi(()=>{throw Error('must not query');},async url=>{
+  assert.equal((await fetch(url+'/api/tasks')).status,401);
+ });
+ const seen=[];
+ await withSignedInApi({tasks:async profile=>{seen.push(['read',profile.actor]);return {tasks:[]};},taskAction:async(profile,input)=>{seen.push([input.action,profile.actor]);return {ok:true};}},async url=>{
+  assert.deepEqual(await (await fetch(url+'/api/tasks',{headers:grant})).json(),{tasks:[]});
+  const posted=await fetch(url+'/api/tasks',{method:'POST',headers:{...grant,'Content-Type':'application/json'},body:JSON.stringify({action:'start',id:'x'})});
+  assert.equal(posted.status,200);
+ });
+ assert.deepEqual(seen,[['read','vinod'],['start','vinod']]);
+});

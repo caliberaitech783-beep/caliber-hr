@@ -396,6 +396,22 @@ test('Rule 5d (owner, 29 Nov 2026): wrong key Out → Out or In → In is a duty
   assert.match(c.calc[0], /wrong key: In → In/);
 });
 
+test('same-key AM → PM punches are P only when they meet Working Hours; same-period and short spans stay MP (owner, 15 Dec 2026)', () => {
+  const out = one([p('2026-12-04 09:00', OUT), p('2026-12-04 17:31', OUT)], {date: '2026-12-04', wh: 9});
+  assert.deepEqual([out.status, out.tone, out.marked, out.wrongKey, hm(out.minutes)], ['P', 'green', true, 'Out', '8:31']);
+  assert.match(out.calc[0], /wrong key: Out → Out/);
+  const inside = one([p('2026-12-04 08:00', IN), p('2026-12-04 15:30', IN)], {date: '2026-12-04', wh: 9});
+  assert.deepEqual([inside.status, inside.tone, inside.wrongKey, hm(inside.minutes)], ['P', 'orange', 'In', '7:30']);
+  // 4:29 is below the P limit of WH 9 (WH ÷ 2 = 4:30; no half day since 3 Dec 2026).
+  const short = one([p('2026-12-04 09:00', OUT), p('2026-12-04 13:29', OUT)], {date: '2026-12-04', wh: 9});
+  assert.deepEqual([short.status, short.onePunch || '', hm(short.minutes)], ['MP', '', '4:29']);
+  const half = one([p('2026-12-04 09:00', OUT), p('2026-12-04 13:30', OUT)], {date: '2026-12-04', wh: 9});
+  assert.deepEqual([half.status, half.tone, hm(half.minutes)], ['P', 'orange', '4:30'], 'WH ÷ 2 is P (orange), the half day band removed');
+  assert.match(short.calc.at(-1), /same-key AM → PM below the P limit → MP/);
+  assert.equal(one([p('2026-12-04 13:00', OUT), p('2026-12-04 20:00', OUT)], {date: '2026-12-04', wh: 9}).status, 'MP');
+  assert.equal(one([p('2026-12-04 06:00', IN), p('2026-12-04 11:30', IN)], {date: '2026-12-04', wh: 9}).status, 'MP');
+});
+
 test('Rule 5d time fallback: under one hour and one punch stay MP; longer repeated keys are rated normally', () => {
   assert.equal(one([p('2026-12-01 07:24:10', IN), p('2026-12-01 07:24:40', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');
   assert.equal(one([p('2026-12-01 19:17', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');

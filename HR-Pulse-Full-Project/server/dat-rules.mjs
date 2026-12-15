@@ -24,6 +24,8 @@
    Rule 5d (owner, 29 Nov 2026) time fallback: consecutive punches left alone after key pairing use the first punch
            as In and the last punch as Out when they are at least 1:00 and at most 24:00 apart (night shifts too).
            This covers repeated/wrong keys and any number of duplicate punches; WH still decides P/A/HM.
+   Rule 5e (owner, 15 Dec 2026): on one date, wrong-key In→In or Out→Out is a duty only when the first punch is AM
+           and the last is PM. It is P only when the Employee Master's WH rating is P; otherwise it stays MP.
    Rule 6  no punch of the person that day: A when their main machine (most of their punches in the dates) has other
            punches that day, DO when it has none (owner, 6 Dec 2026; mainMachines in dat-import.mjs).
    Rule 7  WH only from Employee Master; blank → "Hours missing" (HM), never inferred.
@@ -70,6 +72,8 @@ export function singlePunchDay(date, punches) {
 }
 /** From this date a date with only Out punch(es) is MP, not P (14 Dec 2026, replaces the all-dates rule of 3 Dec 2026). */
 export const OUT_ONLY_MP_FROM = '2026-12-01';
+/** Owner, 15 Dec 2026: from December, same-key punches on one date need an AM first punch and PM last punch. */
+export const SAME_KEY_AM_PM_FROM = '2026-12-01';
 /** 14 Dec 2026: an MP day left with one punch only is pink on the screens, more than one stays blue. 'In' or 'Out' when the
     punches left without a duty are one press of one key (the same press again within SINGLE_PRESS_SECONDS counts once), else ''.
     It is only the colour: the status of the day is decided by the rules above. */
@@ -84,6 +88,8 @@ export const isOut = key => key === '1' || key === '5';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const seconds = at => Date.parse(at.replace(' ', 'T') + 'Z') / 1000;
+const crossesAmPm = (first, last) => first.at.slice(0, 10) === last.at.slice(0, 10)
+  && Number(first.at.slice(11, 13)) < 12 && Number(last.at.slice(11, 13)) >= 12;
 /** "2026-11-01" → "1 Nov". */
 export const dayLabel = day => `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
 /** "2026-11-01 20:01:37" → "08:01 PM" (Rule 10: AM/PM is never left out). */
@@ -164,12 +170,14 @@ function firstLastDays(list, duties, alone) {
     const first = day[0], last = day.at(-1), minutes = Math.floor((seconds(last.at) - seconds(first.at)) / 60);
     if (day.length < 2 || minutes < MIN_OUT_MINUTES) continue;
     if (duties.some(d => d.in === first && d.out === last)) continue;
+    const sameKey = (isIn(first.key) && isIn(last.key)) || (isOut(first.key) && isOut(last.key));
+    const sameKeyAmPmRule = date >= SAME_KEY_AM_PM_FROM;
+    if (sameKey && sameKeyAmPmRule && !crossesAmPm(first, last)) continue;
     const used = new Set(day);
     for (const d of [...duties]) if (used.has(d.in)) duties.splice(duties.indexOf(d), 1);
     for (const a of [...alone]) if (used.has(a.punch)) alone.splice(alone.indexOf(a), 1);
-    const sameKey = (isIn(first.key) && isIn(last.key)) || (isOut(first.key) && isOut(last.key));
     duties.push({date, in: first, out: last, minutes, extra: day.slice(1, -1), firstLast: true,
-      ...(sameKey ? {wrongKey: isIn(first.key) ? 'In' : 'Out'} : {}), ...(minutes > MAX_DUTY_MINUTES ? {long: true} : {})});
+      ...(sameKey ? {wrongKey: isIn(first.key) ? 'In' : 'Out', ...(sameKeyAmPmRule ? {sameKeyAmPm: true} : {})} : {}), ...(minutes > MAX_DUTY_MINUTES ? {long: true} : {})});
     changed = true;
   }
   if (changed) duties.sort((x, y) => x.in.at.localeCompare(y.in.at));
@@ -206,8 +214,10 @@ function oneHourDuties(list, duties, alone) {
     // Hard rule (owner, 5 Dec 2026): in November 2026 such punches of two dates more than 16:00 apart stay with their own dates.
     if (singlePunchDate(first.at.slice(0, 10)) && last.at.slice(0, 10) !== first.at.slice(0, 10) && elapsed > MAX_DUTY_MINUTES * 60) continue;
     const sameKey = (isIn(first.key) && isIn(last.key)) || (isOut(first.key) && isOut(last.key));
+    const sameDate = first.at.slice(0, 10) === last.at.slice(0, 10), sameKeyAmPmRule = first.at.slice(0, 10) >= SAME_KEY_AM_PM_FROM;
+    if (sameKey && sameDate && sameKeyAmPmRule && !crossesAmPm(first, last)) continue;
     duties.push({date: first.at.slice(0, 10), in: first, out: last, minutes, extra: run.slice(1, -1).map(r => r.punch),
-      ...(sameKey ? {wrongKey: isIn(first.key) ? 'In' : 'Out'} : {}), ...(minutes > MAX_DUTY_MINUTES ? {long: true} : {})});
+      ...(sameKey ? {wrongKey: isIn(first.key) ? 'In' : 'Out', ...(sameKeyAmPmRule && crossesAmPm(first, last) ? {sameKeyAmPm: true} : {})} : {}), ...(minutes > MAX_DUTY_MINUTES ? {long: true} : {})});
     run.forEach(r => alone.splice(alone.indexOf(r), 1));
   }
   duties.sort((x, y) => x.in.at.localeCompare(y.in.at));
@@ -278,8 +288,14 @@ export function rateDays({punches, dates, wh, machineDays}) {
       if (dayDuties.some(d => d.long)) return {...base, status: 'P', tone: 'violet', ...mark, ...byRule,
         calc: [...lines, ...sum, `= ${hm(minutes)}, In → Out more than 16:00, WH ${whText(hours)} → P (violet: over 16 h)`]};
       const rated = rateMinutes(minutes, hours);
+      const sameKeyAmPm = dayDuties.some(d => d.sameKeyAmPm);
+      // Rule 5e: AM→PM with the same key is accepted only when the normal WH rating reaches P. A shorter wrong-key
+      // span remains MP for Rectification; Rule 11 must not upgrade it merely because it has two punches.
+      if (sameKeyAmPm && rated.status !== 'P') return {...base, status: 'MP', tone: '', ...mark,
+        box: [`${hm(minutes)} h between AM and PM punches`, `P from ${hm(pLimitMinutes(hours))} h`],
+        calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)}, same-key AM → PM below the P limit → MP`]};
       // Rule 11 (owner, 5 Dec 2026): from 1 Nov 2026 an In and an Out make the date P whatever the hours; short hours are orange.
-      if (hard && rated.status !== 'P') return {...base, status: 'P', tone: 'orange', ...mark, firstLast: true,
+      if (hard && rated.status !== 'P' && !sameKeyAmPm) return {...base, status: 'P', tone: 'orange', ...mark, firstLast: true,
         calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)} → P (orange: hours short; ${FIRST_LAST_NOTE})`]};
       // Rule 5a (dates before 1 Nov 2026): an unmatched punch and hours below the P limit → MP. Rule 5b: only the same key pressed again → rated as usual.
       if (dayAlone.length && rated.status !== 'P') return {...base, status: 'MP', tone: '', box: [`${hm(minutes)} h only`, `P from ${hm(pLimitMinutes(hours))} h`],

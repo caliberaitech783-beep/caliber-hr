@@ -12,9 +12,11 @@ import {stepLabel} from './request-progress.mjs';
 import {managementModules} from './management-modules.mjs';
 import {istDay,addDays,monthOf,nextMonth,monthsBack,isoDate,keeper,loadPeople,loadRequests,loadAttendance,reader} from './dashboard-data.mjs';
 import {createMoreLists,MARKS,TRIALS_SQL,TRIAL_STAGES,TRIAL_ROLES} from './dashboard-lists.mjs';
+import {createAnalytics} from './hr-analytics.mjs';
 
-export const DASHBOARD_TABS=[['overview','Overview'],['people','People'],['attendance','Attendance'],['leave','Leave & Requests'],['payroll','Payroll'],
-  ['approvals','Approvals'],['documents','Documents'],['hiring','Hiring & Training'],['mess-assets','Mess & Assets'],['system','System']];
+/* HR Analytics (owner, 15 Dec 2026): the Dashboard and HR Analytics as one page of eleven tabs, merged() below. */
+export const DASHBOARD_TABS=[['overview','Overview'],['people','People & workforce'],['attrition','Attrition & retention'],['attendance','Attendance'],['leave','Leave & OD'],
+  ['payroll','Payroll & cost'],['approvals','Approvals'],['documents','Documents & data health'],['hiring','Hiring & training'],['mess-assets','Mess & assets'],['system','System']];
 const MIS_ORIGIN='https://pulse-ll.cmll.in';
 const PEOPLE_KEEP_MS=5*60_000,LIVE_KEEP_MS=2*60_000,PAYROLL_WAIT_MS=25_000,LIST_LIMIT=2000;
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
@@ -30,6 +32,11 @@ const sum=(rows,pick)=>rows.reduce((total,row)=>total+number(pick(row)),0);
 const tally=(rows,pick)=>{const counts=new Map();for(const row of rows){const key=pick(row);counts.set(key,(counts.get(key)||0)+1);}return counts;};
 const top=(counts,limit=10)=>[...counts].sort((a,b)=>b[1]-a[1]||String(a[0]).localeCompare(String(b[0]))).slice(0,limit);
 const lower=value=>String(value||'').trim().toLowerCase();
+// The Kind of work filter of HR Analytics: everyone, drivers and operators, or helpers and other staff.
+const KIND_GROUPS={driving:['Drivers','Operators'],others:['Helpers','Other staff']};
+/** Rows read once a kind of work, added up again for the keys a tab reads them by. */
+const added=(rows,keys,sums)=>{const out=new Map();for(const row of rows){const key=keys.map(name=>row[name]).join('|'),one=out.get(key);
+  if(one)for(const name of sums)one[name]+=Number(row[name])||0;else out.set(key,{...Object.fromEntries(keys.map(name=>[name,row[name]])),...Object.fromEntries(sums.map(name=>[name,Number(row[name])||0]))});}return [...out.values()];};
 
 // The parts a tab is made of. The page draws each kind one way; `list` on a tile, line or row is what a click opens.
 const tiles=items=>({type:'tiles',items});
@@ -92,12 +99,28 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     const inScope=siteId=>everything||siteSet.has(siteId);
     const siteName=siteId=>base.sites.find(site=>site.id===siteId)?.name||'Unassigned';
     const siteOf=(siteId,employeeId)=>siteId&&base.sites.some(site=>site.id===siteId)?siteId:base.byId.get(String(employeeId||''))?.siteId||'';
-    const people=base.people.filter(person=>inScope(person.siteId));
+    /* Kind of work (HR Analytics, owner 15 Dec 2026: "Yes, build it" to the filter on every tab): the people of the
+       other kind are left out of every figure; so are their requests, approvals and locked days. A request whose
+       person is not on the Employee Master cannot be told apart and is kept. */
+    const kindAsked=String(params.get('kind')||'all'),kind=KIND_GROUPS[kindAsked]?kindAsked:'all';
+    const fitsKind=person=>kind==='all'||KIND_GROUPS[kind].includes(person.group);
+    const people=base.people.filter(person=>inScope(person.siteId)&&fitsKind(person));
+    let byCode=null;
+    const personOf=row=>{const person=base.byId.get(String(row.employeeId??row.employee_id??''));if(person)return person;
+      const code=String(row.employee_code??row.empCode??row.employeeId??row.employee_id??'').toUpperCase().replace(/\s/g,'');if(!code)return undefined;
+      if(!byCode){byCode=new Map();for(const one of base.people)if(one.code)byCode.set(String(one.code).toUpperCase().replace(/\s/g,''),one);}
+      return byCode.get(code);};
+    const otherKind=row=>{if(kind==='all')return false;const person=personOf(row);return Boolean(person)&&!fitsKind(person);};
+    const keepKind=rows=>Array.isArray(rows)?rows.filter(row=>!otherKind(row)):rows;
     const from=month+'-01'<today?month+'-01':today;
-    return {profile,params,ids,today,month,until:nextMonth(month)+'-01',base,sites,siteSet,everything,inScope,siteName,siteOf,people,active:people.filter(person=>!person.gone),
+    return {profile,params,ids,today,month,until:nextMonth(month)+'-01',base,sites,siteSet,everything,inScope,siteName,siteOf,people,active:people.filter(person=>!person.gone),kind,
       siteChoices:base.sites.filter(site=>site.status!=='INACTIVE'&&(ids===null||ids.includes(site.id))).map(site=>({id:site.id,name:site.name})),
-      requests:()=>keep('requests:'+from,LIVE_KEEP_MS,()=>loadRequests(pool,from,log)),
-      attendance:()=>keep('attendance:'+month+':'+today,LIVE_KEEP_MS,()=>loadAttendance(pool,{month,today},log)),
+      requests:()=>keep('requests:'+from,LIVE_KEEP_MS,()=>loadRequests(pool,from,log)).then(all=>kind==='all'?all:{...all,leave:keepKind(all.leave),od:keepKind(all.od),gate:keepKind(all.gate),
+        waiting:keepKind(all.waiting),decided:keepKind(all.decided),compOff:keepKind(all.compOff)}),
+      attendance:()=>keep('attendance:'+month+':'+today,LIVE_KEEP_MS,()=>loadAttendance(pool,{month,today},log)).then(data=>({...data,
+        finals:data.finals&&added(data.finals.filter(row=>kind==='all'||!row.kind||row.kind===kind),['site_id','status'],['n']),
+        finalDays:data.finalDays&&added(data.finalDays.filter(row=>kind==='all'||!row.kind||row.kind===kind),['site_id','day'],['present','n']),
+        deputations:keepKind(data.deputations)})),
       read:reader(pool,log)};
   }
 
@@ -403,7 +426,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       out.push(lines(`Heads of the saved sheets, ${words}`,HEADS.map(([key,label])=>({label,value:rupees(money(key)),list:{k:'paySheets',head:key}})),{width:'half',note:'Summed over the saved sheets your login may see. Overtime has no rupee head of its own: it is inside ex gratia.'}));
     }else out.push(missing('Saved salary sheets',sheets.error));
     const loans=await ctx.read('loans',`SELECT l.site_id::text AS site_id,count(*)::int AS n,sum(l.amount)::float AS given,COALESCE(sum(r.recovered),0)::float AS recovered FROM hr_loans l
-      LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL GROUP BY 1`);
+      LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL AND l.approval_status='APPROVED' GROUP BY 1`);
     const training=await ctx.read('paid training',`SELECT site_id::text AS site_id,count(*)::int AS n,COALESCE(sum(amount),0)::float AS amount FROM hr_paid_trainings WHERE cancelled_at IS NULL AND from_date<$2::date AND to_date>=$1::date GROUP BY 1`,[month+'-01',nextMonth(month)+'-01']);
     const increments=await ctx.read('increments',`SELECT site_id::text AS site_id,status,count(*)::int AS n FROM hr_salary_increments GROUP BY 1,2`);
     const scoped=rows=>(rows||[]).filter(row=>ctx.inScope(row.site_id||''));
@@ -608,29 +631,116 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     return out;
   }
 
-  const TAB_READS={overview,people:peopleTab,attendance:attendanceTab,leave:leaveTab,payroll:payrollTab,approvals:approvalsTab,documents:documentsTab,hiring:hiringTab,'mess-assets':messAssetsTab,system:systemTab};
+  // ---- HR Analytics: the Dashboard and HR Analytics as one page ---------------------------------------------------
+  /* Owner, 15 Dec 2026: "MOST OF THE THINGS ARE SAME IN BOTH ... MAKE THIS BOTH IN ONE SINGLE DASHBOARD AND NAME IT HR
+     ANALYTICS ... REMOVE DUPLICATE"; shown docs/HR-Analytics-Merged-Preview.html, "Yes, build it". Each tab takes the
+     Dashboard's parts above for where things stand and HR Analytics' parts (hr-analytics.mjs) for how they moved, each
+     figure once. A part is found by the start of its title; one that is not there is left out, and a tab or part that
+     could not be read keeps its own card saying so. */
+  const find=(sections,title)=>sections.find(section=>String(section.title||'').startsWith(title));
+  const exact=(sections,title)=>sections.find(section=>section.title===title);
+  const tilesOf=sections=>sections.find(section=>section.type==='tiles')?.items||[];
+  const tileOf=(sections,label)=>tilesOf(sections).find(item=>String(item.label).startsWith(label));
+  const lone=sections=>sections.length===1&&sections[0].type==='missing'?sections[0]:null;
+  const put=(part,more={})=>part?{...part,...more}:null;
+  const heading=title=>({type:'heading',title});
+  /** Two site-wise tables as one: the first one's columns, then the second one's, a line for each site of either. */
+  function joinSites(title,first,second,prefix,more={}){
+    if(!first||first.type!=='table')return second?{...second,...more,title}:null;
+    if(!second||second.type!=='table')return {...first,...more,title};
+    const bySite=new Map(first.rows.map(row=>[row.site,{...row,lists:{...(row.lists||{})}}]));
+    for(const row of second.rows){
+      const one=bySite.get(row.site)||{site:row.site,list:row.list,lists:{}};
+      for(const [key,value] of Object.entries(row))if(!['site','list','lists','tone','open'].includes(key))one[prefix+key]=value;
+      for(const [key,spec] of Object.entries(row.lists||{}))one.lists[prefix+key]=spec;
+      one.list=one.list||row.list;bySite.set(row.site,one);
+    }
+    const columns=[...first.columns,...second.columns.filter(column=>column.key!=='site').map(column=>({...column,key:prefix+column.key}))];
+    const rows=[...bySite.values()].map(row=>({...row,...Object.fromEntries(columns.filter(column=>column.num&&row[column.key]===undefined).map(column=>[column.key,0]))}));
+    return {...first,...more,title,columns,rows,total:null,totalLists:undefined,bar:undefined};
+  }
+  async function merged(key,ctx,w,people){
+    const A=analytics.parts;
+    if(key==='overview'){
+      const d=await overview(ctx),a=await A.overview(ctx,w,people);
+      const needs=find(d,'Needs your attention'),stands=find(a,'What stands out');
+      return [tiles([...tilesOf(d).filter(item=>item.label!=='Comp off waiting'),tileOf(a,'Marked Left')].filter(Boolean)),
+        alerts('Needs your attention',[...(needs?.items||[]).map(item=>({...item,group:'To act on'})),...(stands?.items||[]).map(item=>({...item,group:'What stands out'}))],
+          {width:'full',empty:'Nothing needs action and nothing stands out just now.',note:'To act on: most serious first. What stands out: worked out from the months of Trend over.'}),
+        /* Owner, 15 Dec 2026, on the long attention list beside a short chart: "you have left to much gaps fix that". The list is
+           across the page under the figures; the cards below go two by two, each pair about one height; Who we have (its ring and insight)
+           is as tall as the two beside it together. */
+        put(find(a,'Headcount, month by month'),{width:'half'}),put(find(a,'Joined and left'),{width:'half'}),put(find(d,'Who we have'),{width:'half',tall:true}),put(find(d,'Approvals waiting, by type'),{width:'half'}),
+        put(find(d,'People who punched'),{width:'half'}),find(d,'Site-wise position')].filter(Boolean);
+    }
+    if(key==='people'){
+      const d=await peopleTab(ctx),a=A.workforce(ctx,w,people);
+      return [d.find(section=>section.type==='tiles'),put(find(d,'Headcount, site by kind of work'),{title:'Who works where, by kind of work'}),put(find(d,'By kind of work'),{width:'third'}),
+        put(find(a,'Length of service'),{width:'third'}),put(find(a,'Age'),{width:'third'}),put(find(a,'Salary scheme'),{width:'third'}),put(find(a,'Largest departments'),{width:'third'}),
+        put(find(a,'Largest designations'),{width:'third'}),find(d,'New employees waiting'),find(d,'Working at another site now')].filter(Boolean);
+    }
+    if(key==='attrition')return A.attrition(ctx,w,people);
+    if(key==='attendance'){
+      const d=await attendanceTab(ctx),a=await A.attendance(ctx,w);
+      return [heading('Today'),d.find(section=>section.type==='tiles'),find(d,'Biometric attendance, site-wise'),find(d,'Present %, locked days'),find(d,'Biometric machines'),find(d,'Rectification,'),
+        find(d,'Rectification requests waiting'),find(d,'Trip card days'),heading(`Month by month · ${w.label}`),lone(a),a.find(section=>section.type==='tiles'),find(a,'Absent by month'),find(a,'Locked days, by month'),
+        find(a,'Absent by day of the week'),find(d,'Late coming')].filter(Boolean);
+    }
+    if(key==='leave'){
+      const d=await leaveTab(ctx),a=await A.leave(ctx,w);
+      const sites=joinSites('Leave and out duty, site-wise',find(d,'Today, site-wise'),find(a,'Leave and out duty, site-wise'),'p_',{width:'full',empty:'Nobody is away today and no leave or out duty is approved in these months.',
+        note:`On leave, On OD and Requests waiting are today; the days are of ${w.label}. Every figure opens its own list.`});
+      return [d.find(section=>section.type==='tiles'),exact(d,'Leave'),lone(a),find(a,'Days away'),find(a,'Leave by type'),find(d,'Leave starting in'),find(d,'Leave waiting, by step'),put(find(d,'Who is away'),{width:'full'}),sites,
+        find(d,'Out duty,'),find(d,'Gate pass,'),exact(d,'Comp off'),find(d,'Longest waiting'),find(d,'Holidays coming'),put(find(d,'Leave allocations'),{width:'full'})].filter(Boolean);
+    }
+    if(key==='payroll'){
+      const d=await payrollTab(ctx);
+      if(lone(d))return d;
+      const a=await A.cost(ctx,w);
+      return [tiles([...tilesOf(d).filter(item=>!/^(Sites, |People on the salary master)/.test(item.label)),tileOf(a,'Loans still to recover'),tileOf(a,'Increments approved')].filter(Boolean)),
+        ...d.filter(section=>/^Sr \d/.test(section.title||'')),find(d,'Saved salary sheets'),put(find(d,'Heads of the saved sheets'),{width:'full'}),put(find(a,'Salary sheets, month by month'),{width:'half'}),put(find(a,'Loans given and recovered'),{width:'half'})].filter(Boolean);
+    }
+    if(key==='approvals')return approvalsTab(ctx);
+    if(key==='documents'){
+      const d=await documentsTab(ctx),a=A.quality(ctx,w,people);
+      return [d.find(section=>section.type==='tiles'),find(a,'Details missing, site-wise'),find(d,'Expiring documents'),find(d,'Due first'),find(d,'How many have a date'),find(a,'Why it matters'),put(find(d,'Uploaded documents'),{width:'full'})].filter(Boolean);
+    }
+    if(key==='hiring'){
+      const d=await hiringTab(ctx),a=await A.hiring(ctx,w,people);
+      const items=lone(a)?tilesOf(d):[tileOf(a,'Trial forms'),tileOf(d,'Trials in progress'),tileOf(a,'Passed the trial'),tileOf(a,'Failed'),tileOf(a,'Joined'),tileOf(d,'Joining forms waiting')].filter(Boolean);
+      return [tiles(items),lone(a),exact(d,'Trial forms'),find(a,'From trial form'),find(d,'Trial forms, by stage'),find(d,'Open trials are waiting with'),find(a,'Pass rate by post'),find(a,'Trial forms, month by month'),
+        find(a,'Trial forms, site-wise'),put(find(d,'Paid training'),{width:'full'}),...d.filter(section=>/ entries$/.test(section.title||'')),find(d,'Attendance rating')].filter(Boolean);
+    }
+    if(key==='mess-assets')return messAssetsTab(ctx);
+    return systemTab(ctx);
+  }
 
   async function dashboard(profile,params){
     const tab=String(params.get('tab')||'overview');
-    if(!TAB_READS[tab])fail('Choose a tab of the Dashboard.');
+    if(!DASHBOARD_TABS.some(([key])=>key===tab))fail('Choose a tab of HR Analytics.');
     const ctx=await context(profile,params);
-    const sections=await TAB_READS[tab](ctx);
+    const w=analytics.parts.periodOf(ctx,params),people=analytics.parts.scoped(ctx,w);
+    const sections=await merged(tab,ctx,w,people);
+    const trends=await analytics.parts.heroOf(ctx,w,people,await analytics.parts.finals(ctx,w));
     // The band on top of every tab and the counts on the tab buttons, from readings the tabs already keep.
     const requests=await ctx.requests(),waiting=waitingOf(ctx,requests),six=monthsBack(ctx.month,6),inMonth=(one,pick)=>ctx.people.filter(person=>pick(person,one)).length;
     const cameIn=(person,one)=>monthOf(person.joined)===one,wentOut=(person,one)=>person.gone&&monthOf(person.left)===one;
     const headAt=one=>{const end=nextMonth(one)+'-01';return ctx.people.filter(person=>(!person.joined||person.joined<end)&&!(person.gone&&(!person.left||person.left<end))).length;};
-    const joinedNow=inMonth(ctx.month,cameIn),leftNow=inMonth(ctx.month,wentOut),onLeave=leaveOn(ctx,requests,ctx.today).length,onOd=odOn(ctx,requests,ctx.today).length;
+    const joinedNow=inMonth(ctx.month,cameIn),leftNow=inMonth(ctx.month,wentOut);
     const expired=documentsDue(ctx).filter(one=>one.state==='expired').length,leaveWaiting=waiting.filter(row=>row.kind==='leaveRequests').length;
+    /* The band of HR Analytics: two figures of where things stand, two of how they moved, and what waits. "Away today"
+       is gone: it is On leave today and On OD today, the first two cards of the Overview. */
     const hero=[
       {label:'Active employees',value:ctx.active.length,note:`${joinedNow} joined in ${monthWords(ctx.month)}`,spark:six.map(headAt),list:{k:'people',f:'active'}},
-      {label:`Joined · left, ${monthWords(ctx.month)}`,value:`${joinedNow} · ${leftNow}`,note:`net ${joinedNow-leftNow>0?'+':''}${joinedNow-leftNow}`,spark:six.map(one=>inMonth(one,cameIn)),list:{k:'people',f:'joined'}},
-      {label:'Away today',value:requests.leave&&requests.od?onLeave+onOd:'—',note:`on leave ${onLeave} · out duty ${onOd}`,list:{k:'awayToday'}},
+      {label:`Joined · left, ${monthWords(ctx.month)}`,value:`${joinedNow} · ${leftNow}`,note:`${w.months} months: ${trends[1].value}`,spark:six.map(one=>inMonth(one,cameIn)),list:{k:'people',f:'joined'}},
+      trends[2],trends[3],
       {label:'Approvals waiting',value:requests.waiting?waiting.length:'—',note:`${waiting.filter(row=>row.age>3).length} older than 3 days`,list:{k:'waiting'}}];
     const badges={approvals:{n:waiting.length,tone:waiting.some(row=>row.age>7)?'bad':''},documents:{n:expired,tone:'bad'},leave:{n:leaveWaiting,tone:''}};
     const payrollMonths=monthsBack(monthOf(ctx.today),12).reverse().filter(month=>month>='2026-11');
     return {tab,title:DASHBOARD_TABS.find(([key])=>key===tab)[1],asOf:showTime(now()),month:tab==='payroll'?(/^\d{4}-(0[1-9]|1[0-2])$/.test(String(params.get('month')||''))?params.get('month'):monthsBack(monthOf(ctx.today),2)[0]):ctx.month,
       months:(tab==='payroll'?payrollMonths:monthsBack(monthOf(ctx.today),12).reverse()).map(month=>({key:month,label:monthWords(month)})),sites:ctx.siteChoices,site:String(params.get('site')||''),everySite:ctx.ids===null,hero,badges,
-      tabs:DASHBOARD_TABS.filter(([key])=>(key!=='system'||isAllSiteAdmin(profile))&&(key!=='payroll'||(profile?.permissions?.hrDesktopAccess||[]).includes('Payroll Management'))).map(([key,label])=>({key,label})),sections};
+      tabs:DASHBOARD_TABS.filter(([key])=>(key!=='system'||isAllSiteAdmin(profile))&&(key!=='payroll'||(profile?.permissions?.hrDesktopAccess||[]).includes('Payroll Management'))).map(([key,label])=>({key,label})),
+      kind:ctx.kind,period:{months:w.months,from:w.list[0],to:w.end,label:w.label},sections};
   }
 
   // ---- the people or records behind one number -------------------------------------------------------------------
@@ -663,7 +773,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   }
   async function dashboardList(profile,params){
     const spec=readSpec(params);
-    const ctx=await context(profile,new URLSearchParams({month:String(params.get('month')||''),site:String(params.get('site')||'')}));
+    const ctx=await context(profile,new URLSearchParams({month:String(params.get('month')||''),site:String(params.get('site')||''),kind:String(params.get('kind')||'')}));
     if(spec.site&&spec.k!=='pay'&&!ctx.siteSet.has(spec.site))fail('This site is not assigned to your login.',403);
     if(spec.k==='person')return personCard(ctx,spec);
     if(spec.k==='request')return requestCard(ctx,spec);
@@ -752,6 +862,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       sections:[{title:'Request',items}],timeline,timelineNote:row.sent_at?'':'No approval is recorded for this request.',links:person?[{label:'Open '+person.name,open:{k:'person',id:person.id}}]:[]}};
   }
   async function listOf(profile,params,ctx,spec){
+    const analysed=await analytics.list(ctx,spec);
+    if(analysed)return analysed;
     const extra=await more.moreLists(profile,params,ctx,spec);
     if(extra)return extra;
     if(spec.k==='people')return peopleList(ctx,spec);
@@ -802,5 +914,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     fail('This list is not known.');
   }
   const more=createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,tally,top,lower,kindName,monthWords,ageWords,statusOf,waitingOf,payrollRead,now,HEADS});
-  return {dashboard,dashboardList};
+  const analytics=createAnalytics({keep,now,payrollRead,fail,answer,showDay,showTime,rupees,number,sum,tally,top,monthWords,openOf:(ctx,code)=>more.openOf(ctx,code),daysBetween,bandOf,SERVICE_BANDS,AGE_BANDS,MISSING_DETAILS});
+  /** Reports › HR Analytics: one tab, for the login's own sites (hr-analytics.mjs). */
+  const hrAnalytics=async(profile,params)=>analytics.tab(await context(profile,new URLSearchParams({site:String(params.get('site')||'')})),params);
+  return {dashboard,dashboardList,hrAnalytics};
 }

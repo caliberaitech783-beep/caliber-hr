@@ -99,6 +99,16 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
         return send(200,await service.misTripBatch(req.headers['x-mis-sync-key'],await body(req,16_000)));
       }
+      // The careers page (recruitment.mjs, owner 15 Dec 2026): open jobs and a candidate's application, with no login.
+      // Only the job's own words go out; an application takes text fields only (no file), a few an hour per address.
+      if(path==='/api/careers/jobs'||path==='/api/careers/apply'){
+        if(!service?.careersJobs)throw problem('Service unavailable',503);
+        const apply=path==='/api/careers/apply';
+        if(req.method!==(apply?'POST':'GET')){res.setHeader('Allow',apply?'POST':'GET');throw problem('Method not allowed',405);}
+        if(!apply)return send(200,await service.careersJobs(url.searchParams));
+        const address=String(req.headers['x-client-ip']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'').split(',')[0].replace(/:\d+$/,'').trim();
+        return send(200,await service.careersApply(await body(req,8_000),address));
+      }
       // A site move made in Pulse-II with an OTP on a card corrects the Employee Master here (mis-site-move.mjs): Pulse-II's own key.
       if(path==='/api/integrations/mis/site-move'){
         if(!service?.misSiteMove)throw problem('Service unavailable',503);
@@ -189,6 +199,15 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const salaryHeads=path==='/api/salary-heads';
       const biometricExceptionRemove=path.match(/^\/api\/biometric-exceptions\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/remove$/i);
       const paidTrainings=path==='/api/paid-trainings';
+      // Compliance & Statutory (compliance.mjs): views by ?view=, actions by {action}; a challan of up to 3 MB comes as base64.
+      const complianceRoute=path==='/api/compliance';
+      // The joining form's licence warning (compliance.mjs complianceLicence): read only, never stops a joining.
+      const complianceLicence=path==='/api/compliance/licence';
+      const recruitment=path==='/api/recruitment';
+      // Employee Management › Talent Pool and Fit Analyzer (talent-pool.mjs).
+      const talentPool=path==='/api/talent-pool';
+      // Task Management (tasks.mjs, owner 15 Dec 2026): GET the page (or ?file=), POST {action}; a proof of up to 3 MB comes as base64.
+      const tasksRoute=path==='/api/tasks';
       // Leave / OD / Gatepass / VTC › C-Off (comp-off.mjs): forms, credits and approvals.
       const compOff=path==='/api/comp-off';
       const loans=path==='/api/loans';
@@ -213,8 +232,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const leaveOtp=path.match(/^\/api\/approvals\/([a-fA-F0-9-]+)\/(otp|otp-verify)$/);
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
-      const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/loan-flows':'loanFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
+      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const profile=token&&await authenticate(token);
       if(!profile)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -262,8 +281,17 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(biometricExceptions&&req.method==='POST')result=await service.addBiometricException(profile,await body(req,8_000));
       else if(biometricExceptionRemove&&req.method==='POST')result=await service.removeBiometricException(profile,biometricExceptionRemove[1],await body(req,8_000));
       else if(compOff&&['GET','POST'].includes(req.method))result=await service.compOffApi(profile,req.method,url.searchParams,req.method==='POST'?await body(req,8_000):{});
+      else if(complianceLicence&&req.method==='GET')result=await service.complianceLicence(profile,url.searchParams);
+      else if(complianceRoute&&req.method==='GET')result=await service.compliance(profile,url.searchParams);
+      else if(complianceRoute&&req.method==='POST')result=await service.complianceAction(profile,await body(req,5_000_000));
+      else if(recruitment&&req.method==='GET')result=await service.recruitment(profile,url.searchParams);
+      else if(recruitment&&req.method==='POST')result=await service.recruitmentAction(profile,await body(req,16_000));
       else if(paidTrainings&&req.method==='GET')result=await service.paidTrainings(profile,url.searchParams);
       else if(paidTrainings&&req.method==='POST')result=await service.addPaidTraining(profile,await body(req,8_000));
+      else if(tasksRoute&&req.method==='GET')result=await service.tasks(profile,url.searchParams);
+      else if(tasksRoute&&req.method==='POST')result=await service.taskAction(profile,await body(req,4_500_000));
+      else if(talentPool&&req.method==='GET')result=await service.talentPool(profile,url.searchParams);
+      else if(talentPool&&req.method==='POST')result=await service.talentPoolAction(profile,await body(req,20_000));
       else if(paidTrainingCancel&&req.method==='POST')result=await service.cancelPaidTraining(profile,paidTrainingCancel[1],await body(req,8_000));
       else if(loans&&req.method==='GET')result=await service.loans(profile,url.searchParams);
       else if(loans&&req.method==='POST')result=await service.addLoan(profile,await body(req,8_000));
@@ -281,8 +309,10 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(deletion&&req.method==='POST'){const input=await body(req);result=deletion[2]==='preview'?await service.deletePreview(profile,deletion[1],input):deletion[2]==='confirm'?await service.deleteRecords(profile,deletion[1],input):deletion[2]==='all-preview'&&deletion[1]==='leaveRequests'?await service.deleteLeavePreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveRequests'?await service.deleteLeaveRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='outDutyRequests'?await service.deleteOdPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='outDutyRequests'?await service.deleteOdRecords(profile,input):deletion[2]==='all-preview'&&deletion[1]==='leaveAllocations'?await service.deleteAllocationPreview(profile,input):deletion[2]==='all-confirm'&&deletion[1]==='leaveAllocations'?await service.deleteAllocationRecords(profile,input):problem('Not found',404);}
       else if(path==='/api/hierarchies'&&req.method==='POST')result=await service.saveHierarchy(profile,await body(req));
       else if(path==='/api/transfer-flows'&&req.method==='POST')result=await service.saveTransferFlow(profile,await body(req));
+      else if(path==='/api/loan-flows'&&req.method==='POST')result=await service.saveLoanFlow(profile,await body(req,8_000));
       else if(path==='/api/dashboard'&&req.method==='GET')result=await service.dashboard(profile,url.searchParams);
       else if(path==='/api/dashboard/list'&&req.method==='GET')result=await service.dashboardList(profile,url.searchParams);
+      else if(path==='/api/hr-analytics'&&req.method==='GET')result=await service.hrAnalytics(profile,url.searchParams);
       else if(path==='/api/request-preview'&&req.method==='GET')result=await service.requestPreview(profile,url.searchParams);
       else if(path==='/api/transfer-options'&&req.method==='GET')result=await service.transferOptions(profile,url.searchParams);
       else if(path==='/api/reporting-managers'&&req.method==='GET')result=await service.reportingManagers(profile,url.searchParams);

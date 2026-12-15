@@ -30,6 +30,7 @@
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {isDriverOrOperator} from './attendance-policy.mjs';
 import {employeeNumber} from './employee-number.mjs';
+import {onePunchKey} from './dat-rules.mjs';
 
 export const MAX_MANUAL_PEOPLE = 3000;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
@@ -227,6 +228,10 @@ export function buildRectification({register, manual, edits, locked, master = ne
   const used = new Set(), people = [];
   const dayRow = (date, bio, line, number, edit, punched = true) => {
     const mark = line?.marks.get(date) || '', isLocked = locked.has(date), held = calendar.get(number)?.get(date) || '';
+    // Rectification must classify from the punch evidence, including registers calculated before the one-punch
+    // colour rule existed. An A carrying one normalized press is a single-punch MP; only a zero-punch A is Absent.
+    const normalizedOnePunch = bio.onePunch || (bio.status === 'A' && bio.punches?.length && bio.punches.every(p => p.at && p.key !== undefined) ? onePunchKey(bio.punches) : '');
+    const bioStatus = bio.status === 'A' && normalizedOnePunch ? 'MP' : bio.status;
     // Owner, 3 Dec 2026: one or several unmatched OUT punches, with no IN punch, are P at every site. Keep this
     // evidence on the comparison row so Final Report's locked-day refresh can repair old A / MP rows without
     // unlocking them. A normal In→Out duty and an unmatched IN are deliberately not marked outOnly. Nor is a day whose
@@ -236,15 +241,15 @@ export function buildRectification({register, manual, edits, locked, master = ne
     // The holiday, leave, comp off, OD or weekly off of the day still shows in the final status.
     if (bio.exception) return {date, bio: 'P', tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
       kind: 'ok', remark: 'Biometric exception: present, no punch needed', editable: false, locked: isLocked, correctedBy: '', exception: true, final: CALENDAR[held] || 'P'};
-    let result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
+    let result = compareDay({status: bioStatus, punches: bio.punches.length, mark, edit});
     // Owner, 4 Dec 2026: "manual A should win". An OUT-only day is P by the all-site rule only when the manual sheet
     // does not say A; with a manual A the day is A. manualAWins also tells the lock check this A is deliberate.
     // Hard rule (owner, 5 Dec 2026): a single punch of 1–30 Nov 2026 is P, a full paid day (dat-rules.mjs singlePunchDay).
     // The manual sheet does not take it away, so manual A does not win on such a day. A day corrected to P* through
     // the OTP before this rule keeps its P* audit mark.
-    const singlePunch = bio.status === 'P' && Boolean(bio.singlePunch);
+    const singlePunch = bioStatus === 'P' && Boolean(bio.singlePunch);
     // From 1 Dec 2026 an OUT-only day is MP (dat-rules.mjs OUT_ONLY_MP_FROM): with a manual A it is still A, as before.
-    const outMiss = bio.status === 'MP' && bio.punches.length > 0 && bio.punches.every(p => p.kind === 'Out') && !bio.duties?.length;
+    const outMiss = bioStatus === 'MP' && bio.punches.length > 0 && bio.punches.every(p => p.kind === 'Out') && !bio.duties?.length;
     const manualAWins = (outOnly || outMiss) && !singlePunch && manualKind(mark) === 'absent';
     if (manualAWins) result = {kind: 'mismatch', remark: 'Only unmatched OUT punch in bio, manual A wins', final: 'A'};
     if (singlePunch) result = edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'ok', remark: bio.inOnly ? IN_ONLY_REMARK : SINGLE_PUNCH_REMARK, final: 'P'};
@@ -254,11 +259,11 @@ export function buildRectification({register, manual, edits, locked, master = ne
     const hmPresent = bio.status === 'HM' && date <= HM_PRESENT_UNTIL && manualKind(mark) !== 'absent' && result.kind !== 'corrected';
     if (hmPresent) result = {kind: 'ok', remark: 'Working hours missing in Employee Master, counted present up to 30 Nov 2026', final: 'P'};
     // Which miss punch it is (14 Dec 2026): one punch only, or multiple punches without a pair.
-    if (bio.status === 'MP' && result.kind === 'editable') result = {...result, remark: bio.onePunch ? `Single punch: only ${bio.onePunch}` : 'Multiple punches without a pair'};
+    if (bioStatus === 'MP' && result.kind === 'editable') result = {...result, remark: normalizedOnePunch ? `Single punch: only ${normalizedOnePunch}` : 'Multiple punches without a pair'};
     // A change is kept by biometric ID: an Excel line with no punch in these dates has none, so it cannot be changed.
     if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
     // firstLast: P by the hard rule of 5 Dec 2026 (first In → last Out of the day, from 1 Nov 2026; dat-rules.mjs Rule 11).
-    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch, ...(bio.onePunch ? {onePunch: bio.onePunch} : {}),
+    return {date, bio: bioStatus, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch, ...(normalizedOnePunch ? {onePunch: normalizedOnePunch} : {}),
       firstLast: Boolean(bio.firstLast), inOnly: singlePunch && Boolean(bio.inOnly),
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,

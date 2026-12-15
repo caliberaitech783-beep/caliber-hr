@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse Task Management (preview)</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--ink:#1f1830;--ink2:#6b6480;--line:#e9e3f1;--bg:#f6f3fa;--card:#fff;
+ --good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a3221b;--badbg:#fde3e1;--info:#1d5fb4;--infobg:#e2eefc;
+ --vio:#4b2aa8;--viobg:#ebe5fb;--mute:#4c4460;--mutebg:#efeaf7}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+.wrap{max-width:1480px;margin:0 auto;padding:16px 22px 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:10px;padding:8px 14px;font-size:13px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.sample select{border:1px solid #e0cd86;background:#fff;border-radius:8px;padding:4px 8px;font-weight:600}
+/* hero */
+.hero{border-radius:22px;padding:20px 24px 22px;color:#fff;background:linear-gradient(120deg,#2e1763 0%,#522e90 45%,#7a4fd6 100%);position:relative;overflow:hidden;box-shadow:0 14px 34px -18px rgba(60,30,130,.7)}
+.hero:after{content:"";position:absolute;right:-90px;top:-120px;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.16),transparent 65%)}
+.hero-top{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;position:relative;z-index:1}
+.hero h1{margin:0;font-size:26px;letter-spacing:-.3px}.hero .sub{opacity:.82;font-size:13px}
+.hero .tools{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.hbtn{background:#fff;color:var(--brand);border:0;border-radius:11px;padding:9px 16px;font-weight:700;box-shadow:0 6px 16px -8px rgba(0,0,0,.5)}
+.hbtn.ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.3);box-shadow:none}
+.hstats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:18px;position:relative;z-index:1}
+.hstat{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:12px 15px;text-align:left;color:#fff;transition:.15s}
+.hstat:hover,.hstat:focus-visible{background:rgba(255,255,255,.2);transform:translateY(-2px);outline:none}
+.hstat .l{font-size:12.5px;opacity:.85}.hstat .v{font-size:30px;font-weight:700;line-height:1.15;margin-top:2px}.hstat .s{font-size:12px;opacity:.85}
+.hstat.alert{background:rgba(255,90,80,.22);border-color:rgba(255,160,150,.5)}
+/* tabs */
+.tabs{display:flex;gap:6px;margin:18px 0 14px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{background:none;border:0;padding:10px 14px;font-weight:600;color:var(--ink2);border-bottom:3px solid transparent;white-space:nowrap;display:flex;gap:7px;align-items:center}
+.tab.on{color:var(--brand);border-bottom-color:var(--brand2)}
+.tab .n{background:var(--mutebg);color:var(--mute);border-radius:99px;padding:0 8px;font-size:12px}
+.tab.on .n{background:var(--viobg);color:var(--vio)}
+/* generic */
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.bar input[type=search],.bar select{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 11px;min-width:0}
+.bar input[type=search]{flex:1 1 220px;max-width:340px}
+.seg{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{border:0;background:none;border-radius:8px;padding:5px 11px;font-weight:600;color:var(--ink2)}
+.seg button.on{background:var(--viobg);color:var(--vio)}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.chip.dot:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.good{background:var(--goodbg);color:var(--good)}.warn{background:var(--warnbg);color:var(--warn)}.bad{background:var(--badbg);color:var(--bad)}
+.info{background:var(--infobg);color:var(--info)}.violet{background:var(--viobg);color:var(--vio)}.plain{background:var(--mutebg);color:var(--mute)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 13px;font-weight:600}
+.btn:hover{border-color:#cfc3e6}.btn.pri{background:var(--brand2);border-color:var(--brand2);color:#fff}.btn.pri:hover{background:var(--brand)}
+.btn.okb{background:var(--good);border-color:var(--good);color:#fff}.btn.badb{color:var(--bad)}
+.btn.sm{padding:4px 10px;font-size:12.5px}
+.muted{color:var(--ink2)}.small{font-size:12.5px}
+.av{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;flex:none}
+.av.s{width:26px;height:26px;border-radius:8px;font-size:11px}
+/* team cards */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.pcard{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 15px;text-align:left;display:flex;flex-direction:column;gap:11px;transition:.15s}
+.pcard:hover{box-shadow:0 12px 26px -16px rgba(60,30,130,.45);transform:translateY(-2px);border-color:#d8cdef}
+.pcard .ph{display:flex;gap:11px;align-items:center}.pcard .ph b{display:block;font-size:15px}.pcard .ph small{color:var(--ink2)}
+.pcard .ph .chip{margin-left:auto}
+.load{display:flex;height:9px;border-radius:99px;overflow:hidden;background:#f1edf7}
+.load i{display:block;height:100%}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
+.nums div{background:#faf8fd;border-radius:10px;padding:6px 2px}.nums b{display:block;font-size:18px}.nums span{font-size:11.5px;color:var(--ink2)}
+.nums .r b{color:var(--bad)}
+.next{font-size:12.5px;border-top:1px dashed var(--line);padding-top:9px;display:flex;flex-direction:column;gap:5px}
+.next div{display:flex;gap:7px;align-items:baseline}.next div span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pfoot{font-size:12px;color:var(--ink2);display:flex;justify-content:space-between}
+.pfoot .stale{color:var(--bad);font-weight:600}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink2);margin-left:auto}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+/* table */
+.tbl{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.tbl th{font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--ink2);text-align:left;padding:10px 12px;background:#faf8fd;border-bottom:1px solid var(--line)}
+.tbl td{padding:10px 12px;border-bottom:1px solid #f1edf7;vertical-align:middle}
+.tbl tr.rw{cursor:pointer}.tbl tr.rw:hover td{background:#faf7ff}
+.tbl tr.over td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
+.tscroll{overflow-x:auto;border-radius:14px}
+.prog{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink2)}
+.prog .pb{width:64px;height:6px;border-radius:9px;background:#efeaf7;overflow:hidden}.prog .pb i{display:block;height:100%;background:var(--brand2)}
+.who{display:flex;align-items:center;gap:8px}
+/* board */
+.board{display:grid;grid-template-columns:repeat(5,minmax(240px,1fr));gap:12px;overflow-x:auto;padding-bottom:6px}
+.col{background:#efeaf7;border-radius:16px;padding:10px;min-height:300px;transition:.15s}
+.col.drop{background:#e2d8fb;outline:2px dashed var(--brand2)}
+.col h3{margin:2px 4px 10px;font-size:13.5px;display:flex;align-items:center;gap:7px}
+.col h3 .chip{margin-left:auto}
+.kc{background:#fff;border-radius:12px;padding:10px 11px;margin-bottom:9px;border:1px solid var(--line);cursor:grab;box-shadow:0 2px 6px -4px rgba(60,30,130,.3)}
+.kc.over{border-left:4px solid var(--bad)}.kc b{display:block;font-size:13.5px;margin:4px 0 6px}
+.kc .row{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink2)}.kc .row .chip{margin-left:auto}
+/* recurring/auto */
+.two{display:grid;grid-template-columns:1.35fr 1fr;gap:14px}
+.card h2{font-size:16px;margin:0 0 4px}.card p.lead{margin:0 0 12px;color:var(--ink2);font-size:13px}
+.mdots{display:flex;gap:4px}.mdots i{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-size:10.5px;font-style:normal;font-weight:700}
+.rule{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:1px solid #f1edf7}.rule:last-child{border:0}
+.rule .tx{flex:1}.rule .tx b{display:block}.rule .tx span{font-size:12.5px;color:var(--ink2)}
+.sw{position:relative;width:40px;height:23px;flex:none}.sw input{opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;background:#d9d2e6;border-radius:99px;transition:.15s;cursor:pointer}
+.sw span:before{content:"";position:absolute;width:17px;height:17px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--brand2)}.sw input:checked+span:before{transform:translateX(17px)}
+.esc{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;font-size:13px}
+.esc .when{font-weight:700;color:var(--vio);white-space:nowrap}
+/* drawer */
+.shade{position:fixed;inset:0;background:rgba(24,12,50,.38);opacity:0;pointer-events:none;transition:.2s;z-index:20}
+.shade.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;height:100%;width:min(600px,100%);background:#fff;z-index:21;transform:translateX(102%);transition:.25s;display:flex;flex-direction:column;box-shadow:-20px 0 40px -20px rgba(30,10,80,.4)}
+.drawer.on{transform:none}
+.dhead{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+.dhead h2{margin:0;font-size:18px}.dhead .x{margin-left:auto;border:0;background:var(--mutebg);border-radius:10px;width:34px;height:34px;font-size:18px;flex:none}
+.dbody{padding:16px 20px 40px;overflow-y:auto;flex:1}
+.back{border:0;background:none;color:var(--brand2);font-weight:600;padding:0;margin-bottom:6px}
+.meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.meta div{background:#faf8fd;border-radius:11px;padding:8px 11px}.meta small{display:block;color:var(--ink2);font-size:11.5px}
+.sec{margin-top:18px}.sec h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--ink2)}
+.ck{display:flex;gap:9px;align-items:center;padding:7px 9px;border-radius:9px;cursor:pointer}.ck:hover{background:#faf7ff}
+.ck input{accent-color:var(--brand2);width:16px;height:16px}.ck.done span{text-decoration:line-through;color:var(--ink2)}
+.tl{border-left:2px solid var(--line);margin-left:6px;padding-left:16px}
+.tl div{position:relative;padding-bottom:12px;font-size:13px}
+.tl div:before{content:"";position:absolute;left:-22px;top:4px;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid var(--brand2)}
+.tl small{display:block;color:var(--ink2);font-size:11.5px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;padding:12px;background:#faf8fd;border-radius:12px}
+.empl{display:flex;flex-wrap:wrap;gap:6px}.empl span{background:var(--mutebg);border-radius:8px;padding:3px 8px;font-size:12px;font-family:Consolas,monospace}
+.proof{border:1.5px dashed #cfc3e6;border-radius:12px;padding:12px;text-align:center;color:var(--ink2);font-size:13px}
+.trow{display:flex;gap:10px;align-items:center;padding:9px 10px;border:1px solid var(--line);border-radius:11px;margin-bottom:7px;cursor:pointer;background:#fff}
+.trow:hover{border-color:#cfc3e6;background:#faf7ff}.trow .tt{flex:1;min-width:0}.trow .tt b{display:block;font-size:13.5px}.trow .tt span{font-size:12px;color:var(--ink2)}
+.trow.over{border-left:4px solid var(--bad)}
+.pst{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.pst div{border-radius:12px;padding:8px 10px;background:#faf8fd}.pst b{display:block;font-size:20px}.pst span{font-size:11.5px;color:var(--ink2)}
+.note{background:var(--infobg);color:#173f73;border-radius:11px;padding:9px 12px;font-size:13px;margin-top:10px}
+.note.bad{background:var(--badbg);color:var(--bad)}
+.inl{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.inl select,.inl input{border:1px solid var(--line);border-radius:9px;padding:6px 9px}
+textarea.cm{width:100%;border:1px solid var(--line);border-radius:11px;padding:9px 11px;min-height:60px;resize:vertical}
+/* modal */
+.modal{position:fixed;inset:0;display:none;place-items:center;z-index:30;background:rgba(24,12,50,.45);padding:16px}
+.modal.on{display:grid}
+.mbox{background:#fff;border-radius:20px;width:min(720px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 30px 60px -20px rgba(20,5,60,.5)}
+.mbox .dhead{border-radius:20px 20px 0 0}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.form label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:600;color:var(--ink2)}
+.form .full{grid-column:1/-1}
+.form input,.form select,.form textarea{border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-weight:400;color:var(--ink)}
+.picks{display:flex;flex-wrap:wrap;gap:7px}
+.pick{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;padding:5px 9px 5px 5px;cursor:pointer;font-weight:500;color:var(--ink);font-size:13px}
+.pick.on{border-color:var(--brand2);background:var(--viobg)}.pick input{display:none}.pick em{font-style:normal;color:var(--ink2);font-size:11.5px}
+.mfoot{padding:14px 20px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(30px);background:#21123f;color:#fff;padding:11px 18px;border-radius:12px;opacity:0;transition:.25s;z-index:40;font-size:13.5px;max-width:92vw}
+.toast.on{opacity:1;transform:translateX(-50%)}
+@media (max-width:1000px){.hstats{grid-template-columns:repeat(3,1fr)}.two{grid-template-columns:1fr}}
+@media (max-width:640px){.wrap{padding:12px 16px 60px}.hstats{grid-template-columns:repeat(2,1fr)}.hero{padding:16px}.hero h1{font-size:21px}.form{grid-template-columns:1fr}.meta{grid-template-columns:1fr}.pst{grid-template-columns:repeat(2,1fr)}.legend{margin-left:0}}
+</style></head>
+<body>
+<div class="wrap">
+ <div class="sample"><b>Preview with sample data</b><span>Nothing here is saved. Names and figures are made up.</span>
+  <span style="margin-left:auto">See it as:
+  <select id="viewer"><option value="dir">Director (all sites)</option><option value="rhr" selected>Regional HR (Anil Verma)</option><option value="shr">Site HR (Priya Sharma)</option></select></span></div>
+
+ <section class="hero">
+  <div class="hero-top">
+   <div><div class="sub">HR Pulse › Work</div><h1>Task Management</h1><div class="sub" id="scope"></div></div>
+   <div class="tools"><button class="hbtn ghost" id="digest">Today's Telegram summary</button><button class="hbtn" id="newTask">+ Assign task</button></div>
+  </div>
+  <div class="hstats" id="hstats"></div>
+ </section>
+
+ <div class="tabs" id="tabs"></div>
+ <div id="view"></div>
+</div>
+
+<div class="shade" id="shade"></div>
+<div class="drawer" id="drawer"><div class="dhead" id="dhead"></div><div class="dbody" id="dbody"></div></div>
+
+<div class="modal" id="modal"><div class="mbox">
+ <div class="dhead"><div><h2>Assign a task</h2><div class="small muted">Each person ticked gets their own copy, so each one's status can be seen separately.</div></div><button class="x" data-close>×</button></div>
+ <div class="dbody"><div class="form">
+  <label class="full">What needs to be done<input id="fTitle" placeholder="e.g. Collect PF nomination forms of new joiners"></label>
+  <label>Type of work<select id="fCat"></select></label>
+  <label>Site<select id="fSite"></select></label>
+  <label class="full">Give to<div class="picks" id="fPeople"></div></label>
+  <label>Priority<select id="fPr"><option>High</option><option selected>Medium</option><option>Low</option></select></label>
+  <label>Finish by<input type="date" id="fDue"></label>
+  <label class="full">Details<textarea id="fDesc" rows="2" placeholder="Anything the person should know"></textarea></label>
+  <label class="full">Steps (one per line, optional)<textarea id="fSteps" rows="3" placeholder="Get list from Employee Master&#10;Collect forms&#10;Upload scanned copy"></textarea></label>
+  <label>Repeat<select id="fRep"><option value="">Only once</option><option>Every month</option><option>Every quarter</option><option>Every year</option></select></label>
+  <label>Link employees (codes)<input id="fEmp" placeholder="CMPL6219, CMPL6220"></label>
+  <label class="full" style="flex-direction:row;gap:18px;flex-wrap:wrap;font-weight:500;color:var(--ink)">
+   <span><input type="checkbox" id="fProof" checked> Proof needed to finish (photo / PDF)</span>
+   <span><input type="checkbox" id="fTg" checked> Telegram reminders</span>
+   <span><input type="checkbox" id="fVer" checked> I check it before it closes</span></label>
+ </div></div>
+ <div class="mfoot"><span class="small muted" id="fMsg" style="margin-right:auto"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="fSave">Assign</button></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const TODAY=new Date(2026,11,15);
+const day=o=>{const x=new Date(TODAY);x.setDate(x.getDate()+o);return x};
+const fmt=o=>day(o).toLocaleDateString('en-GB',{day:'2-digit',month:'short'});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=s=>document.querySelector(s);
+const COLORS=['#6a4ce2','#00a884','#f47230','#257de0','#c2418f','#8a6d00','#3d2496','#0f8fa8','#b0442a'];
+const people=[
+ {id:'p0',name:"Director's office",role:'Director',site:'All sites',last:'today'},
+ {id:'p1',name:'Anil Verma',role:'Regional HR',site:'Singrauli region',last:'1 h ago'},
+ {id:'p2',name:'Priya Sharma',role:'Site HR',site:'Dudhichua OB West',last:'2 h ago'},
+ {id:'p3',name:'Rakesh Yadav',role:'Site HR',site:'Gauri Pauni OB',last:'yesterday'},
+ {id:'p4',name:'Sunil Patel',role:'Site HR',site:'Amlohri OB',last:'4 days ago',stale:true},
+ {id:'p5',name:'Neha Singh',role:'HO Payroll',site:'Nagpur CO',last:'30 min ago'},
+ {id:'p6',name:'Manoj Tiwari',role:'Office HR',site:'Chandrapur HO',last:'3 h ago'},
+ {id:'p7',name:'Kavita Rao',role:'Site HR',site:'Nigahi OB',last:'5 days ago',leave:'18 Dec'},
+ {id:'p8',name:'Deepak Mishra',role:'Driver Trainer',site:'Gauri Pauni OB',last:'today'}];
+people.forEach((p,i)=>{p.c=COLORS[i%COLORS.length];p.ini=p.name.replace(/'s office/,'').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase()});
+const P=id=>people.find(p=>p.id===id);
+const CATS=['Joining & documents','Payroll & statutory','Compliance & licences','Attendance','Training','Exit & settlement','Employee relations','Audit & queries'];
+const SITES=['All sites','Dudhichua OB West','Gauri Pauni OB','Amlohri OB','Nigahi OB','Nagpur CO','Chandrapur HO'];
+const ST={todo:['Not started','plain'],doing:['In progress','info'],waiting:['Waiting on someone','warn'],review:['Sent for checking','violet'],done:['Done','good']};
+const ORDER=['todo','doing','waiting','review','done'];
+const U=(who,ago,text)=>({who,ago,text});
+let tasks=[
+ {id:'T-1051',t:'Collect bank details of 23 new joiners',cat:'Joining & documents',site:'Dudhichua OB West',to:'p2',by:'p1',due:-3,st:'doing',pr:'High',src:'auto',proof:true,emp:23,
+  desc:'Created by HR Pulse: these 23 people have no bank account on record, so their salary cannot be paid by transfer.',
+  ck:[['Get the list from Employee Master',1],['Collect cancelled cheque / passbook copy',1],['Enter in Employee Master',0],['Send to Regional HR to check',0]],
+  upd:[U('p2','2 h ago','14 of 23 collected. 9 people are on night shift, collecting tonight.'),U('p1','3 days ago','Please finish before the salary run.'),U('sys','8 days ago','Task created automatically: 23 employees without bank account.')]},
+ {id:'T-1052',t:'PF ECR and challan – November 2026',cat:'Payroll & statutory',site:'All sites',to:'p5',by:'p0',due:0,st:'review',pr:'High',rec:'Every month · 15th',proof:true,
+  desc:'Upload ECR on the EPFO portal and pay the challan. Attach the TRRN receipt.',ck:[['ECR file made from salary sheet',1],['ECR uploaded',1],['Challan paid',1],['Receipt attached',1]],
+  upd:[U('p5','30 min ago','Challan paid, TRRN receipt attached. Sent for checking.'),U('sys','15 days ago','Created from the monthly compliance calendar.')]},
+ {id:'T-1053',t:'ESIC challan – November 2026',cat:'Payroll & statutory',site:'All sites',to:'p5',by:'p0',due:0,st:'doing',pr:'High',rec:'Every month · 15th',proof:true,
+  ck:[['Contribution file made',1],['Uploaded on ESIC portal',0],['Challan paid',0]],upd:[U('p5','1 h ago','Portal slow, upload in progress.')]},
+ {id:'T-1054',t:'Lock November attendance – Gauri Pauni OB',cat:'Attendance',site:'Gauri Pauni OB',to:'p3',by:'p1',due:-10,st:'waiting',pr:'High',rec:'Every month · 5th',
+  waitOn:'Project Manager sign-off',ck:[['Miss punches cleared',1],['Leave entries checked',1],['PM sign-off',0],['Lock in HR Final Roster',0]],
+  upd:[U('p3','yesterday','Waiting for PM sign-off. Reminded him twice.'),U('p1','4 days ago','This is holding the salary of 600+ people. Please push.')]},
+ {id:'T-1055',t:'CLRA licence renewal – Amlohri OB',cat:'Compliance & licences',site:'Amlohri OB',to:'p4',by:'p0',due:12,st:'doing',pr:'Medium',proof:true,
+  ck:[['Form IV filled',1],['Security deposit paid',0],['Submitted at labour office',0]],upd:[U('p4','4 days ago','Form IV ready.')]},
+ {id:'T-1056',t:'Driving licence expiring within 30 days – 9 drivers',cat:'Compliance & licences',site:'Gauri Pauni OB',to:'p8',by:'p1',due:5,st:'todo',pr:'High',src:'auto',emp:9,
+  desc:'Created by HR Pulse from the DL validity on the Trial Form.',ck:[['Inform drivers',0],['Collect renewed DL copies',0],['Update in Employee Master',0]],upd:[U('sys','2 days ago','Task created automatically: 9 licences expire before 14 Jan.')]},
+ {id:'T-1057',t:'Full & final settlement – 4 resigned staff',cat:'Exit & settlement',site:'Dudhichua OB West',to:'p2',by:'p1',due:-1,st:'waiting',pr:'Medium',emp:4,waitOn:'Store no-dues for 2 people',
+  ck:[['Resignation accepted',1],['No-dues from store & site',0],['F&F calculated',0],['Paid',0]],upd:[U('p2','yesterday','Store has not given no-dues for 2 people.')]},
+ {id:'T-1058',t:'Reply to labour inspector – wage register query',cat:'Audit & queries',site:'Nigahi OB',to:'p7',by:'p0',due:1,st:'todo',pr:'High',proof:true,
+  desc:'Inspector asked for wage register and attendance of Oct–Nov.',ck:[['Print wage register',0],['Covering letter',0],['Submit and get receipt',0]],upd:[U('p0','5 days ago','Reply is due by 16 Dec.')]},
+ {id:'T-1059',t:'Safety induction – 31 new drivers',cat:'Training',site:'Gauri Pauni OB',to:'p8',by:'p1',due:8,st:'doing',pr:'Medium',emp:31,
+  ck:[['Batch 1 (16)',1],['Batch 2 (15)',0],['Attendance sheet uploaded',0]],upd:[U('p8','today','Batch 1 done.')]},
+ {id:'T-1060',t:'Professional Tax return – MP sites',cat:'Payroll & statutory',site:'All sites',to:'p5',by:'p0',due:16,st:'todo',pr:'Medium',rec:'Every month',upd:[]},
+ {id:'T-1061',t:'Update Form XIII – contractor workmen register',cat:'Compliance & licences',site:'Amlohri OB',to:'p4',by:'p1',due:-5,st:'doing',pr:'Medium',rec:'Every month',
+  ck:[['New joiners added',0],['Leavers marked',0]],upd:[U('p4','6 days ago','Started.')]},
+ {id:'T-1062',t:'Canteen food complaint – meet workers',cat:'Employee relations',site:'Dudhichua OB West',to:'p2',by:'p1',due:2,st:'doing',pr:'Medium',upd:[U('p2','today','Meeting fixed for tomorrow 10 AM with canteen contractor.')]},
+ {id:'T-1063',t:'11 joining forms waiting on PM for 3+ days',cat:'Joining & documents',site:'Gauri Pauni OB',to:'p3',by:'p1',due:-2,st:'todo',pr:'High',src:'auto',emp:11,upd:[U('sys','5 days ago','Task created automatically from Approval Master.')]},
+ {id:'T-1064',t:'Medical fitness (Form O) – 18 HEMM operators',cat:'Compliance & licences',site:'Nigahi OB',to:'p7',by:'p1',due:20,st:'todo',pr:'Medium',emp:18,upd:[]},
+ {id:'T-1065',t:'November salary sheet – check before Director',cat:'Payroll & statutory',site:'Chandrapur HO',to:'p6',by:'p1',due:-2,st:'review',pr:'High',rec:'Every month · 7th',proof:true,upd:[U('p6','3 h ago','Sheet attached. Sent for checking.')]},
+ {id:'T-1066',t:'Bonus register (Form C) FY 2025-26',cat:'Compliance & licences',site:'Chandrapur HO',to:'p6',by:'p1',due:25,st:'todo',pr:'Low',upd:[]},
+ {id:'T-1067',t:'Medical camp at site',cat:'Employee relations',site:'Gauri Pauni OB',to:'p8',by:'p1',due:3,st:'waiting',pr:'Low',waitOn:'Hospital to confirm date',upd:[U('p8','today','Hospital will confirm by Thursday.')]},
+ {id:'T-1068',t:'Overtime above limit – site-wise review',cat:'Audit & queries',site:'All sites',to:'p1',by:'p0',due:2,st:'doing',pr:'Medium',upd:[U('p1','1 h ago','4 of 6 sites checked.')]},
+ {id:'T-1069',t:'Monthly HR MIS to Director',cat:'Audit & queries',site:'All sites',to:'p1',by:'p0',due:3,st:'todo',pr:'Medium',rec:'Every month · 18th',upd:[]},
+ {id:'T-1040',t:'Lock November attendance – Dudhichua OB West',cat:'Attendance',site:'Dudhichua OB West',to:'p2',by:'p1',due:-10,doneOn:-11,st:'done',pr:'High',rec:'Every month · 5th',upd:[U('p1','11 days ago','Checked and closed.')]},
+ {id:'T-1041',t:'LWF half-yearly return',cat:'Payroll & statutory',site:'All sites',to:'p5',by:'p0',due:-2,doneOn:-4,st:'done',pr:'Medium',upd:[]},
+ {id:'T-1042',t:'Induction for 12 office staff',cat:'Training',site:'Gauri Pauni OB',to:'p8',by:'p1',due:-6,doneOn:-3,st:'done',pr:'Medium',upd:[]},
+ {id:'T-1043',t:'PAN / Aadhaar update – 40 employees',cat:'Joining & documents',site:'Gauri Pauni OB',to:'p3',by:'p1',due:-8,doneOn:-9,st:'done',pr:'Medium',upd:[]},
+ {id:'T-1044',t:'Gratuity nomination forms',cat:'Joining & documents',site:'Amlohri OB',to:'p4',by:'p1',due:-12,doneOn:-7,st:'done',pr:'Low',upd:[]},
+ {id:'T-1045',t:'PPE issue register',cat:'Compliance & licences',site:'Nigahi OB',to:'p7',by:'p1',due:-14,doneOn:-14,st:'done',pr:'Low',upd:[]},
+ {id:'T-1046',t:'PL allocations stuck as drafts',cat:'Attendance',site:'Chandrapur HO',to:'p6',by:'p1',due:-5,doneOn:-6,st:'done',pr:'Medium',upd:[]},
+ {id:'T-1047',t:'Exit interviews – 3 staff',cat:'Exit & settlement',site:'Gauri Pauni OB',to:'p3',by:'p1',due:-3,doneOn:-3,st:'done',pr:'Low',upd:[]},
+ {id:'T-1048',t:'October bank mismatch report',cat:'Payroll & statutory',site:'Dudhichua OB West',to:'p2',by:'p1',due:-13,doneOn:-14,st:'done',pr:'Medium',upd:[]}];
+tasks.forEach(t=>{t.ck=t.ck||[];t.created=t.created??-8});
+let nextId=1070;
+
+const VIEW={dir:{me:'p0',scope:'All sites · everyone'},rhr:{me:'p1',scope:'Singrauli region · your team'},shr:{me:'p2',scope:'Dudhichua OB West · your own tasks'}};
+let viewer='rhr',tab='team',listFilter='open',teamMode='cards',teamSort='over',teamSite='',listSearch='',listCat='',teamSearch='';
+const ME=()=>VIEW[viewer].me;
+const vis=()=>viewer==='shr'?tasks.filter(t=>t.to==='p2'||t.by==='p2'):viewer==='rhr'?tasks.filter(t=>t.to!=='p0'):tasks;
+const team=()=>viewer==='shr'?[P('p2')]:viewer==='rhr'?people.filter(p=>!['p0','p1'].includes(p.id)):people.filter(p=>p.id!=='p0');
+const open=t=>t.st!=='done', over=t=>open(t)&&t.due<0;
+const ontime=t=>t.doneOn<=t.due;
+function dueTxt(t){if(t.st==='done')return 'Done '+fmt(t.doneOn)+(ontime(t)?'':' · late');if(t.due<0)return -t.due+' day'+(t.due<-1?'s':'')+' late';if(t.due===0)return 'Due today';if(t.due===1)return 'Due tomorrow';return 'Due '+fmt(t.due)}
+const dueChip=t=>`<span class="chip ${t.st==='done'?(ontime(t)?'good':'warn'):t.due<0?'bad':t.due<=1?'warn':'plain'}">${dueTxt(t)}</span>`;
+const stChip=t=>`<span class="chip dot ${ST[t.st][1]}">${ST[t.st][0]}</span>`;
+const av=(p,s)=>p?`<span class="av ${s?'s':''}" style="background:${p.c}" title="${esc(p.name)}">${p.ini}</span>`:`<span class="av ${s?'s':''}" style="background:#9b93ad">HR</span>`;
+const whoName=id=>id==='sys'?'HR Pulse (automatic)':(P(id)?.name||'');
+function stats(pid){const my=vis().filter(t=>t.to===pid),o=my.filter(open),d=my.filter(t=>t.st==='done');
+ return{my,open:o,done:d,over:o.filter(over),soon:o.filter(t=>t.due>=0&&t.due<=2),wait:o.filter(t=>t.st==='waiting'||t.st==='review'),
+  ot:d.length?Math.round(d.filter(ontime).length/d.length*100):null}}
+function health(p,s){if(p.leave)return['On leave till '+p.leave,'info'];if(s.over.length>=2||p.stale&&s.open.length)return['Behind','bad'];if(s.over.length)return['Needs attention','warn'];return['On track','good']}
+const prog=t=>{if(!t.ck.length)return '<span class="small muted">—</span>';const d=t.ck.filter(c=>c[1]).length;return `<span class="prog"><span class="pb"><i style="width:${d/t.ck.length*100}%"></i></span>${d}/${t.ck.length}</span>`};
+function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2800)}
+
+/* ---------- hero ---------- */
+function hero(){const v=vis(),o=v.filter(open),d=v.filter(t=>t.st==='done');
+ const rv=o.filter(t=>t.st==='review'&&t.by===ME());const ot=d.length?Math.round(d.filter(ontime).length/d.length*100):0;
+ $('#scope').textContent=VIEW[viewer].scope+' · Tuesday, 15 Dec 2026';
+ const S=[['open','Open tasks',o.length,o.filter(t=>t.st==='waiting').length+' waiting on someone'],
+  ['over','Late',o.filter(over).length,'past their finish date',o.filter(over).length?'alert':''],
+  ['today','Due today or tomorrow',o.filter(t=>t.due>=0&&t.due<=1).length,'needs to finish soon'],
+  ['review','Waiting for your check',rv.length,'sent back to you to close'],
+  ['done','Done in December',d.length,ot+'% finished on time']];
+ $('#hstats').innerHTML=S.map(s=>`<button class="hstat ${s[4]||''}" data-f="${s[0]}"><div class="l">${s[1]}</div><div class="v">${s[2]}</div><div class="s">${s[3]}</div></button>`).join('');
+ $('#hstats').querySelectorAll('button').forEach(b=>b.onclick=()=>{listFilter=b.dataset.f;tab='list';render()})}
+
+/* ---------- tabs ---------- */
+function tabs(){const v=vis();const T=[['team',viewer==='shr'?'My status':'Team status',team().length],['list','All tasks',v.filter(open).length],['board','Board',''],['auto','Repeating & automatic','']];
+ $('#tabs').innerHTML=T.map(x=>`<button class="tab ${tab===x[0]?'on':''}" data-t="${x[0]}">${x[1]}${x[2]!==''?`<span class="n">${x[2]}</span>`:''}</button>`).join('');
+ $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()})}
+
+/* ---------- team ---------- */
+function teamView(){let ps=team().filter(p=>(!teamSite||p.site===teamSite)&&(!teamSearch||p.name.toLowerCase().includes(teamSearch.toLowerCase())));
+ const S=Object.fromEntries(ps.map(p=>[p.id,stats(p.id)]));
+ ps.sort((a,b)=>teamSort==='name'?a.name.localeCompare(b.name):teamSort==='open'?S[b.id].open.length-S[a.id].open.length:(S[b.id].over.length-S[a.id].over.length)||(S[b.id].open.length-S[a.id].open.length));
+ const max=Math.max(4,...ps.map(p=>S[p.id].open.length));
+ const sites=[...new Set(team().map(p=>p.site))];
+ let h=`<div class="bar"><input type="search" id="tSearch" placeholder="Find a person" value="${esc(teamSearch)}">
+  <select id="tSite"><option value="">All sites</option>${sites.map(s=>`<option ${s===teamSite?'selected':''}>${esc(s)}</option>`).join('')}</select>
+  <select id="tSort"><option value="over" ${teamSort==='over'?'selected':''}>Most late first</option><option value="open" ${teamSort==='open'?'selected':''}>Most open first</option><option value="name" ${teamSort==='name'?'selected':''}>By name</option></select>
+  <div class="seg"><button data-m="cards" class="${teamMode==='cards'?'on':''}">Cards</button><button data-m="table" class="${teamMode==='table'?'on':''}">Table</button></div>
+  <div class="legend"><span><i style="background:var(--bad)"></i>Late</span><span><i style="background:#f0a030"></i>Due in 2 days</span><span><i style="background:#b9a8e8"></i>Waiting / for checking</span><span><i style="background:var(--brand2)"></i>On track</span></div></div>`;
+ if(teamMode==='cards'){h+='<div class="pgrid">'+ps.map(p=>{const s=S[p.id],[hl,hc]=health(p,s);
+   const ov=s.over.length,so=s.soon.filter(t=>!(t.st==='waiting'||t.st==='review')).length,wa=s.wait.filter(t=>!over(t)).length,rest=Math.max(0,s.open.length-ov-so-wa);
+   const w=n=>n/max*100+'%';
+   const top=s.open.slice().sort((a,b)=>a.due-b.due).slice(0,2);
+   return `<button class="pcard" data-p="${p.id}"><div class="ph">${av(p)}<div><b>${esc(p.name)}</b><small>${p.role} · ${esc(p.site)}</small></div><span class="chip dot ${hc}">${hl}</span></div>
+    <div class="load" title="${s.open.length} open"><i style="width:${w(ov)};background:var(--bad)"></i><i style="width:${w(so)};background:#f0a030"></i><i style="width:${w(wa)};background:#b9a8e8"></i><i style="width:${w(rest)};background:var(--brand2)"></i></div>
+    <div class="nums"><div><b>${s.open.length}</b><span>Open</span></div><div class="${ov?'r':''}"><b>${ov}</b><span>Late</span></div><div><b>${s.done.length}</b><span>Done (Dec)</span></div><div><b>${s.ot==null?'–':s.ot+'%'}</b><span>On time</span></div></div>
+    <div class="next">${top.length?top.map(t=>`<div><span>${esc(t.t)}</span>${dueChip(t)}</div>`).join(''):'<div class="muted">Nothing open</div>'}</div>
+    <div class="pfoot"><span class="${p.stale?'stale':''}">${p.stale?'⚠ No update for ':'Last update '}${p.last}</span><span>View all ›</span></div></button>`}).join('')+'</div>';
+ }else{h+=`<div class="tscroll"><table class="tbl"><tr><th>Person</th><th>Status</th><th>Open</th><th>Late</th><th>Due in 2 days</th><th>Waiting</th><th>Done (Dec)</th><th>On time</th><th>Last update</th></tr>`+
+  ps.map(p=>{const s=S[p.id],[hl,hc]=health(p,s);return `<tr class="rw" data-p="${p.id}"><td><div class="who">${av(p,1)}<div><b>${esc(p.name)}</b><div class="small muted">${p.role} · ${esc(p.site)}</div></div></div></td><td><span class="chip dot ${hc}">${hl}</span></td><td>${s.open.length}</td><td style="color:${s.over.length?'var(--bad)':''};font-weight:${s.over.length?700:400}">${s.over.length}</td><td>${s.soon.length}</td><td>${s.wait.length}</td><td>${s.done.length}</td><td>${s.ot==null?'–':s.ot+'%'}</td><td class="${p.stale?'':'muted'}" style="${p.stale?'color:var(--bad);font-weight:600':''}">${p.last}</td></tr>`}).join('')+'</table></div>'}
+ $('#view').innerHTML=h;
+ $('#tSearch').oninput=e=>{teamSearch=e.target.value;teamView();const i=$('#tSearch');i.focus();i.setSelectionRange(i.value.length,i.value.length)};
+ $('#tSite').onchange=e=>{teamSite=e.target.value;teamView()};$('#tSort').onchange=e=>{teamSort=e.target.value;teamView()};
+ document.querySelectorAll('.seg [data-m]').forEach(b=>b.onclick=()=>{teamMode=b.dataset.m;teamView()});
+ document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>openPerson(b.dataset.p))}
+
+/* ---------- list ---------- */
+const FILT={open:['Open',open],over:['Late',over],today:['Due today / tomorrow',t=>open(t)&&t.due>=0&&t.due<=1],waiting:['Waiting on someone',t=>t.st==='waiting'],review:['For my check',t=>t.st==='review'&&t.by===ME()],mine:['Given to me',t=>open(t)&&t.to===ME()],byme:['Given by me',t=>open(t)&&t.by===ME()],done:['Done',t=>t.st==='done'],all:['All',()=>true]};
+function listView(){const v=vis();
+ const rows=v.filter(FILT[listFilter][1]).filter(t=>(!listCat||t.cat===listCat)&&(!listSearch||(t.t+' '+t.id+' '+P(t.to).name+' '+t.site).toLowerCase().includes(listSearch.toLowerCase()))).sort((a,b)=>(a.st==='done')-(b.st==='done')||a.due-b.due);
+ let h=`<div class="bar"><div class="seg" style="flex-wrap:wrap">${Object.entries(FILT).map(([k,f])=>`<button data-lf="${k}" class="${listFilter===k?'on':''}">${f[0]} <span class="muted small">${v.filter(f[1]).length}</span></button>`).join('')}</div></div>
+ <div class="bar"><input type="search" id="lSearch" placeholder="Search task, person, site, T-number" value="${esc(listSearch)}"><select id="lCat"><option value="">All types of work</option>${CATS.map(c=>`<option ${c===listCat?'selected':''}>${c}</option>`).join('')}</select>
+ <button class="btn" id="xl" style="margin-left:auto">Download Excel</button></div>
+ <div class="tscroll"><table class="tbl"><tr><th>Task</th><th>Given to</th><th>Site</th><th>Finish by</th><th>Status</th><th>Steps</th><th>Priority</th></tr>`+
+ (rows.length?rows.map(t=>`<tr class="rw ${over(t)?'over':''}" data-t="${t.id}"><td><b>${esc(t.t)}</b><div class="small muted">${t.id} · ${t.cat}${t.rec?' · ↻ '+t.rec:''}${t.src==='auto'?' · made by HR Pulse':''}</div></td>
+  <td><div class="who">${av(P(t.to),1)}<span>${esc(P(t.to).name)}</span></div></td><td class="small">${esc(t.site)}</td><td>${dueChip(t)}</td><td>${stChip(t)}</td><td>${prog(t)}</td><td><span class="chip ${t.pr==='High'?'bad':t.pr==='Medium'?'warn':'plain'}">${t.pr}</span></td></tr>`).join('')
+  :`<tr><td colspan="7" class="muted" style="text-align:center;padding:30px">No tasks here.</td></tr>`)+'</table></div>';
+ $('#view').innerHTML=h;
+ document.querySelectorAll('[data-lf]').forEach(b=>b.onclick=()=>{listFilter=b.dataset.lf;listView()});
+ $('#lSearch').oninput=e=>{listSearch=e.target.value;listView();const i=$('#lSearch');i.focus();i.setSelectionRange(i.value.length,i.value.length)};
+ $('#lCat').onchange=e=>{listCat=e.target.value;listView()};$('#xl').onclick=()=>toast('Would download these '+rows.length+' tasks as Excel');
+ document.querySelectorAll('tr[data-t]').forEach(r=>r.onclick=()=>openTask(r.dataset.t))}
+
+/* ---------- board ---------- */
+function boardView(){const v=vis();
+ $('#view').innerHTML=`<p class="small muted" style="margin:0 0 10px">Drag a card to change its status. A card dragged to <b>Done</b> by the person doing the work goes to <b>Sent for checking</b> first; the person who gave it closes it.</p><div class="board">`+
+ ORDER.map(s=>{const c=v.filter(t=>t.st===s).sort((a,b)=>a.due-b.due);return `<div class="col" data-col="${s}"><h3><span class="chip dot ${ST[s][1]}">${ST[s][0]}</span><span class="chip plain">${c.length}</span></h3>`+
+  c.map(t=>`<div class="kc ${over(t)?'over':''}" draggable="true" data-k="${t.id}"><div class="row">${t.id}${t.rec?' · ↻':''}${t.src==='auto'?' · auto':''}${dueChip(t)}</div><b>${esc(t.t)}</b><div class="row">${av(P(t.to),1)}${esc(P(t.to).name)}${t.ck.length?`<span style="margin-left:auto">${prog(t)}</span>`:''}</div>${t.waitOn&&t.st==='waiting'?`<div class="small" style="margin-top:6px;color:var(--warn)">⏳ ${esc(t.waitOn)}</div>`:''}</div>`).join('')+'</div>'}).join('')+'</div>';
+ document.querySelectorAll('.kc').forEach(k=>{k.ondragstart=e=>e.dataTransfer.setData('text',k.dataset.k);k.onclick=()=>openTask(k.dataset.k)});
+ document.querySelectorAll('.col').forEach(c=>{c.ondragover=e=>{e.preventDefault();c.classList.add('drop')};c.ondragleave=()=>c.classList.remove('drop');
+  c.ondrop=e=>{e.preventDefault();c.classList.remove('drop');move(tasks.find(t=>t.id===e.dataTransfer.getData('text')),c.dataset.col)}})}
+function move(t,s){if(!t||t.st===s)return;
+ if(s==='done'&&t.by!==ME()){s='review';toast('Sent for checking — '+whoName(t.by)+' will close it')}
+ else toast(t.id+' → '+ST[s][0]);
+ t.st=s;if(s==='done')t.doneOn=0;else delete t.doneOn;t.upd.unshift(U(ME(),'just now','Status changed to “'+ST[s][0]+'”.'));render()}
+
+/* ---------- repeating & automatic ---------- */
+function autoView(){
+ const R=[['PF ECR & challan','Every month · by 15th','Neha Singh','All sites',['g','g','r']],['ESIC challan','Every month · by 15th','Neha Singh','All sites',['g','l','r']],
+  ['Professional Tax','Every month · as per state','Neha Singh','MP, MH sites',['g','g','u']],['Attendance lock','Every month · by 5th','Each Site HR','6 sites',['g','l','x']],
+  ['Salary sheet to Director','Every month · by 7th','Manoj Tiwari','All sites',['g','g','l']],['Form XIII register update','Every month · last day','Each Site HR','Contractor sites',['g','l','x']],
+  ['Monthly HR MIS','Every month · by 18th','Anil Verma','Region',['g','g','u']],['LWF return','Every 6 months · as per state','Neha Singh','All sites',['g','·','g']],
+  ['Bonus register (Form C)','Every year · by 30 Nov','Manoj Tiwari','All sites',['·','g','·']],['CLRA licence renewal','Every year · before expiry','Each Site HR','Contractor sites',['·','·','u']],
+  ['Medical fitness (Form O)','Before expiry','Each Site HR','Mines',['g','g','u']]];
+ const dot={g:['✓','good','On time'],l:['L','warn','Late'],x:['!','bad','Still late'],r:['…','violet','In checking'],u:['○','plain','Coming up'],'·':['','','Not due']};
+ const A=[['No bank account on record','Site HR of that site','Employee Master',23,1],['Joining form waiting on PM for 3+ days','Site HR of that site','Approval Master',11,1],
+  ['Driving licence expires within 30 days','Driver Trainer of that site','Trial Form · DL validity',9,1],['Medical fitness expires within 30 days','Site HR','Employee Master',18,1],
+  ['Attendance not locked by the 5th','Site HR + Regional HR','HR Final Roster',1,1],['An approval waiting with you for 2+ days','That approver','Approval Master',6,0],
+  ['Salary on hold for 30+ days','Regional HR','Salary Hold',3,0]];
+ $('#view').innerHTML=`<div class="two"><div class="card"><h2>Compliance calendar</h2><p class="lead">These repeat by themselves. HR Pulse makes the task on time each month, so no one has to remember.</p>
+  <div class="tscroll"><table class="tbl" style="border:0"><tr><th>Work</th><th>When</th><th>Done by</th><th>Oct · Nov · Dec</th></tr>`+
+  R.map(r=>`<tr><td><b>${r[0]}</b><div class="small muted">${r[3]}</div></td><td class="small">${r[1]}</td><td class="small">${r[2]}</td><td><div class="mdots">${r[4].map(x=>`<i class="${dot[x][1]}" title="${dot[x][2]}" style="${x==='·'?'background:#f6f3fa':''}">${dot[x][0]}</i>`).join('')}</div></td></tr>`).join('')+
+  `</table></div><div class="small muted" style="margin-top:8px">✓ on time · L late · ! still late · … being checked · ○ coming up</div><button class="btn" style="margin-top:10px" onclick="toast('Would open a form to add a repeating task')">+ Add repeating work</button></div>
+ <div style="display:flex;flex-direction:column;gap:14px"><div class="card"><h2>Tasks HR Pulse makes by itself</h2><p class="lead">When HR Pulse already knows something is missing, it gives the task to the right person with the list of employees attached.</p>`+
+  A.map((a,i)=>`<div class="rule"><div class="tx"><b>${a[0]}</b><span>Goes to: ${a[1]} · reads ${a[2]} · <b style="display:inline;color:var(--ink)">${a[3]} now</b></span></div><label class="sw"><input type="checkbox" ${a[4]?'checked':''} onchange="toast(this.checked?'Turned on':'Turned off')"><span></span></label></div>`).join('')+`</div>
+  <div class="card"><h2>Reminders and escalation (Telegram)</h2><p class="lead">Sent by the CALIBER HR bot. Each step goes one level up.</p><div class="esc">
+  <span class="when">9:00 every day</span><span>Each person gets their list for the day</span>
+  <span class="when">1 day before</span><span>Reminder to the person doing it</span>
+  <span class="when">On the day</span><span>Reminder to the person doing it</span>
+  <span class="when">1 day late</span><span>Person + whoever gave the task</span>
+  <span class="when">3 days late</span><span>Their Regional HR</span>
+  <span class="when">7 days late</span><span>Director's group</span>
+  <span class="when">3 days, no update</span><span>Asks the person for an update</span></div></div></div></div>`}
+
+/* ---------- drawer ---------- */
+let stack=[];
+function showDrawer(){$('#drawer').classList.add('on');$('#shade').classList.add('on')}
+function closeDrawer(){$('#drawer').classList.remove('on');$('#shade').classList.remove('on');stack=[]}
+$('#shade').onclick=closeDrawer;document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDrawer();$('#modal').classList.remove('on')}});
+function backBtn(){return stack.length>1?`<button class="back" id="back">‹ Back</button>`:''}
+function wireBack(){const b=$('#back');if(b)b.onclick=()=>{stack.pop();const l=stack.pop();l[0]==='p'?openPerson(l[1]):openTask(l[1])}}
+function openPerson(pid){stack.push(['p',pid]);const p=P(pid),s=stats(pid),[hl,hc]=health(p,s);
+ const acts=vis().filter(t=>t.to===pid).flatMap(t=>t.upd.map(u=>({...u,t}))).slice(0,8);
+ $('#dhead').innerHTML=`${av(p)}<div style="flex:1;min-width:0">${backBtn()}<h2>${esc(p.name)}</h2><div class="small muted">${p.role} · ${esc(p.site)}</div><div style="margin-top:6px"><span class="chip dot ${hc}">${hl}</span></div></div><button class="x" onclick="closeDrawer()">×</button>`;
+ $('#dbody').innerHTML=`<div class="pst"><div><b>${s.open.length}</b><span>Open</span></div><div><b style="color:${s.over.length?'var(--bad)':''}">${s.over.length}</b><span>Late</span></div><div><b>${s.done.length}</b><span>Done in Dec</span></div><div><b>${s.ot==null?'–':s.ot+'%'}</b><span>On time</span></div></div>
+ ${p.leave?`<div class="note">On leave till ${p.leave} (from the Leave page). ${s.open.filter(t=>t.due<=3).length} task(s) fall due while away — you can give them to someone else.</div>`:''}
+ ${p.stale&&s.open.length?`<div class="note bad">No update on any task for ${p.last.replace(' ago','')}. HR Pulse has asked for an update on Telegram.</div>`:''}
+ <div class="acts"><button class="btn pri" id="pAssign">+ Assign task to ${esc(p.name.split(' ')[0])}</button><button class="btn" id="pRemind">Send reminder on Telegram</button></div>
+ <div class="sec"><h4>Open (${s.open.length})</h4>${s.open.sort((a,b)=>a.due-b.due).map(trow).join('')||'<div class="muted small">Nothing open.</div>'}</div>
+ <div class="sec"><h4>Done in December (${s.done.length})</h4>${s.done.map(trow).join('')||'<div class="muted small">None yet.</div>'}</div>
+ <div class="sec"><h4>Latest updates</h4><div class="tl">${acts.map(a=>`<div><b>${esc(a.t.t)}</b><br>${esc(a.text)}<small>${whoName(a.who)} · ${a.ago}</small></div>`).join('')||'<div class="muted small">No updates.</div>'}</div></div>`;
+ $('#pAssign').onclick=()=>openModal(pid);$('#pRemind').onclick=()=>toast('Telegram sent to '+p.name+': list of '+s.open.length+' open tasks');
+ document.querySelectorAll('#dbody [data-tr]').forEach(r=>r.onclick=()=>openTask(r.dataset.tr));wireBack();showDrawer()}
+const trow=t=>`<div class="trow ${over(t)?'over':''}" data-tr="${t.id}"><div class="tt"><b>${esc(t.t)}</b><span>${t.id} · ${t.cat} · ${esc(t.site)}</span></div>${stChip(t)}${dueChip(t)}</div>`;
+
+function openTask(id){if(stack.at(-1)?.[1]!==id)stack.push(['t',id]);const t=tasks.find(x=>x.id===id),to=P(t.to),me=ME();
+ const isDoer=t.to===me,isGiver=t.by===me,isBoss=viewer==='dir'||viewer==='rhr';
+ const emp=t.emp?Array.from({length:Math.min(t.emp,8)},(_,i)=>'CMPL'+(6201+i*7)):[];
+ let A=[];
+ if(t.st==='todo'&&(isDoer||isBoss))A.push(['start','Start work','pri']);
+ if(t.st==='doing'&&(isDoer||isBoss)){A.push(['review','Send for checking','pri']);A.push(['wait','Waiting on someone',''])}
+ if(t.st==='waiting'&&(isDoer||isBoss))A.push(['start','Back to in progress','pri']);
+ if(t.st==='review'&&(isGiver||viewer==='dir')){A.push(['close','Check and close','okb']);A.push(['sendback','Send back','badb'])}
+ if(t.st==='done'&&(isGiver||isBoss))A.push(['reopen','Open again','']);
+ if(isGiver||isBoss){if(t.st!=='done'){A.push(['reassign','Give to someone else',''],['redate','Change date','']);}}
+ if(isDoer&&t.st!=='done'&&!isGiver)A.push(['askdate','Ask for more time','']);
+ $('#dhead').innerHTML=`<div style="flex:1;min-width:0">${backBtn()}<div class="small muted">${t.id} · ${t.cat}</div><h2>${esc(t.t)}</h2><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">${stChip(t)}${dueChip(t)}<span class="chip ${t.pr==='High'?'bad':t.pr==='Medium'?'warn':'plain'}">${t.pr} priority</span>${t.rec?`<span class="chip violet">↻ ${t.rec}</span>`:''}${t.src==='auto'?'<span class="chip info">Made by HR Pulse</span>':''}</div></div><button class="x" onclick="closeDrawer()">×</button>`;
+ $('#dbody').innerHTML=`<div class="meta"><div><small>Given to</small><div class="who">${av(to,1)}<a href="#" id="toP">${esc(to.name)}</a></div></div><div><small>Given by</small>${whoName(t.by)}</div>
+  <div><small>Site</small>${esc(t.site)}</div><div><small>Finish by</small>${fmt(t.due)} 2026${t.st!=='done'&&t.due<0?` <b style="color:var(--bad)">(${-t.due} days late)</b>`:''}</div></div>
+ ${to.leave&&t.st!=='done'?`<div class="note">${esc(to.name)} is on leave till ${to.leave}. Consider giving this to someone else.</div>`:''}
+ ${t.waitOn&&t.st==='waiting'?`<div class="note" style="background:var(--warnbg);color:var(--warn)">⏳ Waiting on: <b>${esc(t.waitOn)}</b></div>`:''}
+ ${t.desc?`<p style="margin:12px 0 0">${esc(t.desc)}</p>`:''}
+ <div class="acts" id="acts">${A.map(a=>`<button class="btn ${a[2]}" data-a="${a[0]}">${a[1]}</button>`).join('')||'<span class="small muted">You can only read this task.</span>'}</div><div id="inl"></div>
+ ${t.ck.length?`<div class="sec"><h4>Steps · ${t.ck.filter(c=>c[1]).length} of ${t.ck.length}</h4>${t.ck.map((c,i)=>`<label class="ck ${c[1]?'done':''}"><input type="checkbox" data-ck="${i}" ${c[1]?'checked':''} ${isDoer||isBoss?'':'disabled'}><span>${esc(c[0])}</span></label>`).join('')}</div>`:''}
+ ${emp.length?`<div class="sec"><h4>Employees in this task (${t.emp})</h4><div class="empl">${emp.map(e=>`<span>${e}</span>`).join('')}${t.emp>8?`<span>+${t.emp-8} more</span>`:''}</div><div class="small muted" style="margin-top:6px">Each code opens the person in Employee Master. The task closes itself when all are fixed.</div></div>`:''}
+ ${t.proof?`<div class="sec"><h4>Proof</h4><div class="proof">${t.st==='review'||t.st==='done'?'📎 receipt_'+t.id+'.pdf · uploaded':'Proof needed before it can be sent for checking. Drop a photo or PDF here.'}</div></div>`:''}
+ <div class="sec"><h4>Updates</h4><textarea class="cm" id="cm" placeholder="Write an update (the person who gave the task sees it)"></textarea><div style="display:flex;justify-content:flex-end;margin:6px 0 12px"><button class="btn sm pri" id="cmGo">Add update</button></div>
+ <div class="tl">${t.upd.map(u=>`<div>${esc(u.text)}<small>${whoName(u.who)} · ${u.ago}</small></div>`).join('')}<div>Task given to ${esc(to.name)}<small>${whoName(t.by)} · ${-t.created} days ago</small></div></div></div>`;
+ $('#toP').onclick=e=>{e.preventDefault();openPerson(t.to)};
+ document.querySelectorAll('[data-ck]').forEach(c=>c.onchange=()=>{t.ck[c.dataset.ck][1]=c.checked?1:0;t.upd.unshift(U(me,'just now',(c.checked?'Done: ':'Not done: ')+t.ck[c.dataset.ck][0]));if(t.st==='todo'&&c.checked)t.st='doing';stack.pop();openTask(id);render(true)});
+ $('#cmGo').onclick=()=>{const v=$('#cm').value.trim();if(!v)return;t.upd.unshift(U(me,'just now',v));if(me===t.to){const p=P(me);p.last='just now';p.stale=false}stack.pop();openTask(id);render(true);toast('Update added')};
+ document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>act(t,b.dataset.a));wireBack();showDrawer()}
+function act(t,a){const me=ME(),re=()=>{stack.pop();openTask(t.id);render(true)};
+ if(a==='start'){t.st='doing';t.upd.unshift(U(me,'just now','Started work.'));re()}
+ if(a==='review'){if(t.proof&&!['review','done'].includes(t.st)&&!confirm('Proof needed. In the real page you would attach it first. Continue with a sample file?'))return;t.st='review';t.upd.unshift(U(me,'just now','Sent for checking.'));re();toast(whoName(t.by)+' told on Telegram')}
+ if(a==='close'){t.st='done';t.doneOn=0;t.upd.unshift(U(me,'just now','Checked and closed.'));re();toast('Closed · counted as '+(0<=t.due?'on time':'late'))}
+ if(a==='reopen'){t.st='doing';delete t.doneOn;t.upd.unshift(U(me,'just now','Opened again.'));re()}
+ const inl=$('#inl');
+ if(a==='wait'){inl.innerHTML=`<div class="inl"><input id="wOn" placeholder="Waiting on whom / what?" style="flex:1"><button class="btn pri sm" id="wGo">Save</button></div>`;$('#wGo').onclick=()=>{t.st='waiting';t.waitOn=$('#wOn').value||'Someone';t.upd.unshift(U(me,'just now','Waiting on: '+t.waitOn));re()}}
+ if(a==='sendback'){inl.innerHTML=`<div class="inl"><input id="sbR" placeholder="What is still missing? (needed)" style="flex:1"><button class="btn pri sm" id="sbGo">Send back</button></div>`;$('#sbGo').onclick=()=>{const r=$('#sbR').value.trim();if(!r)return toast('Write what is missing');t.st='doing';t.upd.unshift(U(me,'just now','Sent back: '+r));re()}}
+ if(a==='reassign'){inl.innerHTML=`<div class="inl"><select id="raP">${team().filter(p=>p.id!==t.to).map(p=>`<option value="${p.id}">${esc(p.name)} · ${esc(p.site)}</option>`).join('')}</select><input id="raR" placeholder="Reason (needed)" style="flex:1"><button class="btn pri sm" id="raGo">Give</button></div>`;
+  $('#raGo').onclick=()=>{const r=$('#raR').value.trim();if(!r)return toast('Write a reason');const from=P(t.to).name;t.to=$('#raP').value;t.upd.unshift(U(me,'just now','Moved from '+from+' to '+P(t.to).name+': '+r));re();toast('Moved to '+P(t.to).name)}}
+ if(a==='redate'||a==='askdate'){inl.innerHTML=`<div class="inl"><input type="date" id="rdD" value="2026-12-${String(Math.min(31,15+Math.max(t.due,0)+3)).padStart(2,'0')}"><input id="rdR" placeholder="Reason (needed)" style="flex:1"><button class="btn pri sm" id="rdGo">${a==='askdate'?'Ask':'Save'}</button></div><div class="small muted" style="margin-top:4px">The first date stays on record, so “on time” is still judged fairly.</div>`;
+  $('#rdGo').onclick=()=>{const r=$('#rdR').value.trim();if(!r)return toast('Write a reason');const nd=Math.round((new Date($('#rdD').value)-TODAY)/864e5);
+   if(a==='askdate'){t.upd.unshift(U(me,'just now','Asked for more time till '+fmt(nd)+': '+r));re();toast(whoName(t.by)+' will be asked on Telegram')}
+   else{t.upd.unshift(U(me,'just now','Date moved from '+fmt(t.due)+' to '+fmt(nd)+': '+r));t.due=nd;re()}}}}
+
+/* ---------- new task modal ---------- */
+let picked=new Set();
+function openModal(pid){picked=new Set(pid?[pid]:[]);
+ $('#fCat').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');$('#fSite').innerHTML=SITES.map(s=>`<option>${s}</option>`).join('');
+ if(pid&&SITES.includes(P(pid).site))$('#fSite').value=P(pid).site;
+ $('#fDue').value='2026-12-18';$('#fTitle').value='';$('#fDesc').value='';$('#fSteps').value='';$('#fEmp').value='';$('#fMsg').textContent='';
+ drawPicks();$('#modal').classList.add('on');setTimeout(()=>$('#fTitle').focus(),50)}
+function drawPicks(){const tm=viewer==='shr'?[P('p2')]:team();
+ $('#fPeople').innerHTML=tm.map(p=>`<label class="pick ${picked.has(p.id)?'on':''}"><input type="checkbox" value="${p.id}" ${picked.has(p.id)?'checked':''}>${av(p,1)}${esc(p.name)} <em>${esc(p.site)}${p.leave?' · on leave':''}</em></label>`).join('');
+ $('#fPeople').querySelectorAll('input').forEach(i=>i.onchange=()=>{i.checked?picked.add(i.value):picked.delete(i.value);drawPicks()})}
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$('#modal').classList.remove('on'));
+$('#newTask').onclick=()=>openModal();
+$('#fSave').onclick=()=>{const title=$('#fTitle').value.trim();if(!title)return $('#fMsg').textContent='Write what needs to be done.';if(!picked.size)return $('#fMsg').textContent='Pick at least one person.';
+ const due=Math.round((new Date($('#fDue').value)-TODAY)/864e5),steps=$('#fSteps').value.split('\n').map(s=>s.trim()).filter(Boolean).map(s=>[s,0]);
+ const emp=$('#fEmp').value.split(/[,\s]+/).filter(Boolean).length;let first;
+ picked.forEach(pid=>{const t={id:'T-'+(nextId++),t:title,cat:$('#fCat').value,site:$('#fSite').value,to:pid,by:ME(),due,st:'todo',pr:$('#fPr').value,rec:$('#fRep').value||undefined,proof:$('#fProof').checked,emp,desc:$('#fDesc').value.trim(),ck:steps.map(s=>[...s]),created:0,upd:[]};tasks.unshift(t);first=first||t});
+ $('#modal').classList.remove('on');const n=picked.size;render();stack=[];openTask(first.id);
+ toast(n>1?n+' tasks made, one for each person · Telegram sent':'Task given to '+P(first.to).name+' · Telegram sent')};
+$('#digest').onclick=()=>{const o=vis().filter(open);toast('9:00 summary: '+o.filter(over).length+' late, '+o.filter(t=>t.due===0).length+' due today, '+o.filter(t=>t.st==='review'&&t.by===ME()).length+' waiting for your check')};
+$('#viewer').onchange=e=>{viewer=e.target.value;if(viewer==='shr'&&tab==='team')teamMode='cards';teamSite='';closeDrawer();render()};
+
+function render(keepDrawer){hero();tabs();({team:teamView,list:listView,board:boardView,auto:autoView})[tab]()}
+render();
+</script>
+</body></html>

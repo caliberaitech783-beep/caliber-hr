@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Careers – Caliber</title>
+<meta name="description" content="Open jobs at Caliber sites and offices. Apply in a minute with your name and mobile number.">
+<style>
+/* The careers page of Recruitment Management (server/recruitment.mjs, 15 Dec 2026). No login: it lists the open jobs
+   and takes an application (text only, no file). Every text from the server is put in with textContent. */
+:root{--p:#522e90;--k:#a92b79;--r:#f44755;--g:linear-gradient(110deg,#522e90,#a92b79 58%,#f44755);--soft:#f3edf9;--line:#e4d7ed}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:#2b2433;background:#faf8fc}
+header{background:var(--g);color:#fff;padding:28px 20px 62px}
+.wrap{max-width:980px;margin:0 auto}
+header .brand{display:flex;align-items:center;gap:12px;font-weight:700;letter-spacing:.3px}
+header img{height:38px;background:#fff;border-radius:8px;padding:4px}
+header h1{margin:18px 0 6px;font-size:2rem}
+header p{margin:0;opacity:.92}
+main{padding:20px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin:-38px auto 18px;max-width:980px}
+.tools input,.tools select{flex:1 1 220px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;box-shadow:0 4px 18px #25143714}
+.jobs{display:grid;gap:12px;max-width:980px;margin:0 auto}
+.job{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:grid;gap:8px}
+.job h2{margin:0;font-size:1.15rem;color:var(--p)}
+.meta{display:flex;flex-wrap:wrap;gap:8px;font-size:.85rem;color:#5b5168}
+.meta span{background:var(--soft);border-radius:99px;padding:3px 10px}
+.job p{margin:0;font-size:.92rem;line-height:1.45}
+.job .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.filled{color:#4b4655;background:#efeef2;border-radius:99px;padding:4px 12px;font-weight:600;font-size:.85rem}
+button.apply{border:0;border-radius:10px;padding:10px 18px;background:var(--g);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.empty{text-align:center;color:#6b6178;padding:40px 10px}
+.shade{position:fixed;inset:0;background:#2514377a;display:none;align-items:flex-start;justify-content:center;padding:24px 14px;overflow:auto}
+.shade.on{display:flex}
+form{background:#fff;border-radius:16px;max-width:520px;width:100%;padding:22px;display:grid;gap:12px;box-shadow:0 20px 60px #25143745}
+form h2{margin:0;color:var(--p)}
+form label{display:grid;gap:4px;font-size:.88rem;font-weight:600}
+form input,form select{font:inherit;font-weight:400;padding:9px 11px;border:1px solid #d6c9e2;border-radius:9px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.actions{display:flex;justify-content:flex-end;gap:8px}
+.ghost{border:1px solid var(--line);background:#fff;color:var(--p);border-radius:10px;padding:10px 16px;font:inherit;cursor:pointer}
+.msg{margin:0;padding:10px 12px;border-radius:9px;font-size:.9rem}#done{margin:0 0 14px}
+.msg.err{background:#fff1f2;color:#9c1f2e}.msg.ok{background:#e9f7ef;color:#155c35}
+.trap{display:none}
+footer{text-align:center;color:#8a8096;font-size:.8rem;padding:26px 10px}
+@media(max-width:560px){.two{grid-template-columns:1fr}header h1{font-size:1.6rem}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+ <div class="brand"><img src="/pulse-logo.png" alt=""> CALIBER · Careers</div>
+ <h1>Work with us</h1>
+ <p>Open jobs at our mines and offices. Apply in a minute; our HR team will call you.</p>
+</div></header>
+<div class="tools" role="search">
+ <input id="q" type="search" placeholder="Search a job or a site" aria-label="Search jobs">
+ <select id="site" aria-label="Site"><option value="">All sites</option></select>
+</div>
+<main><p class="msg ok" id="done" role="status" hidden></p><div class="jobs" id="jobs" aria-live="polite"><p class="empty">Reading the open jobs…</p></div></main>
+<div class="shade" id="shade" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+ <form id="form" novalidate>
+  <h2 id="formTitle">Apply</h2>
+  <p id="formJob" class="meta"></p>
+  <label>Full name<input name="name" maxlength="80" autocomplete="name" required></label>
+  <div class="two"><label>Mobile<input name="mobile" inputmode="numeric" maxlength="14" autocomplete="tel" required></label><label>E-mail (optional)<input name="email" type="email" maxlength="120" autocomplete="email"></label></div>
+  <div class="two"><label>Current place<input name="place" maxlength="80"></label><label>Experience<select name="experience"><option value="">Choose…</option><option>Fresher</option><option>Less than 1 year</option><option>1 year</option><option>2 years</option><option>3 years</option><option>4 years</option><option>5 years</option><option>6 – 8 years</option><option>8 – 10 years</option><option>10 – 15 years</option><option>15 years and more</option></select></label></div>
+  <div class="two"><label>Expected salary<input name="expectedSalary" maxlength="40"></label><label id="licenceBox">Driving licence no.<input name="licence" maxlength="60"></label></div>
+  <label>Where did you see this job?<select name="source" id="source"></select></label>
+  <div class="trap" hidden aria-hidden="true"><label>Leave this empty<input name="hp_note" tabindex="-1" autocomplete="off"></label></div>
+  <p class="msg" id="msg" hidden></p>
+  <div class="actions"><button type="button" class="ghost" id="cancel">Close</button><button class="apply" id="send">Send application</button></div>
+ </form>
+</div>
+<footer>Caliber does not charge any fee for a job. Never pay anyone to get a job with us.</footer>
+<script>
+(function(){
+ var API=(location.hostname==='localhost'||location.hostname==='127.0.0.1')?'http://localhost:8080':'https://hr-api-cmll-783.azurewebsites.net';
+ var jobs=[],current=null,asked=new URLSearchParams(location.search).get('job')||'';
+ var $=function(id){return document.getElementById(id);};
+ function el(tag,cls,text){var n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}
+ function dmy(v){return /^\d{4}-\d{2}-\d{2}$/.test(v||'')?v.slice(8,10)+'-'+v.slice(5,7)+'-'+v.slice(0,4):'';}
+ function draw(){
+  var q=$('q').value.trim().toLowerCase(),site=$('site').value,box=$('jobs');box.textContent='';
+  var shown=jobs.filter(function(j){return (!site||j.site===site)&&(!q||(j.designation+' '+j.department+' '+j.site).toLowerCase().indexOf(q)>=0);});
+  if(!shown.length){box.appendChild(el('p','empty',jobs.length?'No job matches your search.':'There is no open job right now. Please look again soon.'));return;}
+  shown.forEach(function(j){
+   var card=el('article','job');card.appendChild(el('h2',null,j.designation));
+   var meta=el('div','meta');[j.site,j.department,j.posts+(j.posts>1?' posts':' post'),j.salary].forEach(function(t){if(t)meta.appendChild(el('span',null,t));});card.appendChild(meta);
+   if(j.work)card.appendChild(el('p',null,j.work));
+   card.appendChild(el('p',null,'Qualification: '+j.qualification+' · Experience: '+j.experience));
+   var row=el('div','row');row.appendChild(el('span','meta',j.number+(j.needBy&&j.status==='Open'?' · needed by '+dmy(j.needBy):'')));
+   if(j.status==='Open'){var b=el('button','apply','Apply now');b.type='button';b.onclick=function(){open(j);};row.appendChild(b);}
+   else row.appendChild(el('span','filled','Position filled'));
+   card.appendChild(row);box.appendChild(card);
+  });
+ }
+ function open(j){current=j;$('done').hidden=true;var f=$('form');f.reset();$('msg').hidden=true;$('send').disabled=false;$('formTitle').textContent='Apply: '+j.designation;
+  $('formJob').textContent=j.site+' · '+j.number;$('licenceBox').style.display=j.driver?'':'none';$('shade').classList.add('on');f.elements.name.focus();}
+ function close(){$('shade').classList.remove('on');}
+ function say(text,ok){var m=$('msg');m.textContent=text;m.className='msg '+(ok?'ok':'err');m.hidden=false;}
+ $('cancel').onclick=close;
+ $('shade').addEventListener('mousedown',function(e){if(e.target===e.currentTarget)close();});
+ document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
+ $('q').oninput=draw;$('site').onchange=draw;
+ $('form').onsubmit=function(e){
+  e.preventDefault();if(!current)return;var f=e.target,data={job:current.job};
+  ['name','mobile','email','place','experience','expectedSalary','licence','source','hp_note'].forEach(function(k){data[k]=(f.elements[k].value||'').trim();});
+  if(data.name.length<2)return say('Write your full name.');
+  if(!/^(\+?91|0)?[6-9]\d{9}$/.test(data.mobile.replace(/[\s-]/g,'')))return say('Write a 10-digit mobile number.');
+  $('send').disabled=true;say('Sending…',true);
+  fetch(API+'/api/careers/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+   .then(function(r){return r.json().catch(function(){return {};}).then(function(b){if(!r.ok)throw new Error(b.error||b.message||'The application could not be sent. Try again.');return b;});})
+   .then(function(b){var d=$('done');d.textContent='Thank you, '+data.name+'. Your application for '+current.designation+(b&&b.number?' ('+b.number+')':'')+' is with our HR team. They will call you on '+data.mobile+'.';d.hidden=false;close();d.scrollIntoView({behavior:'smooth',block:'center'});})
+   .catch(function(err){say(err.message);$('send').disabled=false;});
+ };
+ fetch(API+'/api/careers/jobs'+(asked?'?job='+encodeURIComponent(asked):''))
+  .then(function(r){if(!r.ok)throw new Error();return r.json();})
+  .then(function(b){
+   jobs=b.jobs||[];var sites={};jobs.forEach(function(j){sites[j.site]=1;});
+   Object.keys(sites).sort().forEach(function(s){var o=el('option',null,s);o.value=s;$('site').appendChild(o);});
+   (b.sources||[]).forEach(function(s){var o=el('option',null,s);o.value=s;$('source').appendChild(o);});
+   draw();
+   if(asked&&jobs.length===1&&jobs[0].status==='Open')open(jobs[0]);
+   if(asked&&!jobs.length){$('jobs').textContent='';$('jobs').appendChild(el('p','empty','This job is no longer listed.'));}
+  })
+  .catch(function(){$('jobs').textContent='';$('jobs').appendChild(el('p','empty','The jobs could not be read just now. Please try again in a few minutes.'));});
+})();
+</script>
+</body>
+</html>

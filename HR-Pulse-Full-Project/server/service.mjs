@@ -23,9 +23,14 @@ import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
 import {createBiometricExceptions} from './biometric-exceptions.mjs';
 import {createMessMaster,loadMessMaster} from './mess-master.mjs';
 import {createPaidTraining} from './paid-training.mjs';
+import {createCompliance} from './compliance.mjs';
+import {createTalentPool} from './talent-pool.mjs';
+import {createRecruitment} from './recruitment.mjs';
+import {createTasks} from './tasks.mjs';
 import {createSalaryHeads} from './salary-heads.mjs';
 import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
+import {createLoanFlows} from './loan-flow.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
 import {createFinalRosterView} from './final-roster-view.mjs';
@@ -363,14 +368,18 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   }
   /* Payroll Management › Salary Hold (salary-hold.mjs): its API, the bot's ✅ Release taps and the feed timer. */
   const salaryHold=createSalaryHold(pool);
-  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap});
+  const recruitment=createRecruitment(pool);
+  const loans=createLoans(pool);
+  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap,loanTap:loans.loanTap});
   /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
   const working=createWorkingNow(pool);
+  /* Task Management (tasks.mjs, owner 15 Dec 2026): an HR login joins the list of people tasks go to when it signs in. */
+  const taskService=createTasks(pool);
   /* Payroll Management › LPC Salary › Convert (lpc-convert.mjs): the saved Pulse-II sheet, read only; no connection is held while Pulse-II is asked. */
   const lpcConvert=createLpcConvert(pool).lpcConvert;
   /* Payslip generation › Payslips from Salary Processing (sheet-payslips.mjs): the saved Pulse-II sheets, read only. */
   const sheetPayslips=createSheetPayslips(pool).sheetPayslips;
-  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:working.noteWorking,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+  return {...telegramBase,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:profile=>{working.noteWorking(profile);taskService.noteTaskPerson(profile);},tasks:taskService.tasks,taskAction:taskService.taskAction,taskReminders:taskService.taskReminders,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
@@ -386,8 +395,14 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createBiometricExceptions(pool),
     ...createMessMaster(pool),
     ...createSalaryHeads(pool),
-    ...createPaidTraining(pool),...createCompOff(pool),
-    ...createLoans(pool),
+    ...createPaidTraining(pool),...recruitment,...createCompOff(pool),
+    /* Compliance & Statutory (compliance.mjs, owner 15 Dec 2026). */
+    ...createCompliance(pool),
+    /* Employee Management › Talent Pool and Fit Analyzer (talent-pool.mjs, owner 15 Dec 2026). */
+    ...createTalentPool(pool),
+    ...loans,
+    /* Approval Master › Loan (loan-flow.mjs, owner 15 Dec 2026): Office HR → RHR → Director per site. */
+    ...createLoanFlows(pool),
     /* Payroll Management › Salary Increment (salary-increments.mjs, owner 9 Dec 2026). */
     ...createSalaryIncrements(pool),
     ...createLoanImport(pool),

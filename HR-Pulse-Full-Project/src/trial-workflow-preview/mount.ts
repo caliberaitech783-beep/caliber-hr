@@ -5,7 +5,7 @@ import {readGeminiAadhaar, type AadhaarDetails,type DrivingLicenceDetails} from 
 import {applyBulkAadhaar, blankBulkRow, bulkColumns, bulkConfirmations, downloadBulkWorkbook, hasBulkCandidate, readBulkWorkbook} from './bulkCandidates';
 import {candidateProblem, canApprove, date, DOCS, equipment, indiaDay, indiaTime, isClearedForJoining, licenceDate, localDateTime,
   isOtpRole, NEXT, nextNumber, normalizeTrialApproval, post, resultMessage, ROLES, STAGES, VEHICLES, voteResult, type Candidate, type DrivingLicenceClass, type Outcome, type Role, type Trial} from './records';
-import {approvalTable, detailView, esc, otpPanel, overviewTable, trainerForms, type OtpGroup} from './views';
+import {approvalTable, detailView, esc, otpPanel, overviewLines, overviewTable, trainerForms, type OtpGroup} from './views';
 import {getTrialResultFile, removeTrialResultFiles, saveTrialResultFiles} from './trialResultFiles';
 import {deliveryStatus, fetchReviewQueue, fetchTrialTrainer, requestOtp, sendApproval, sendPart1, sendResults, verifyOtp, type Delivery, type TrialScope} from './telegramSend';
 import {siteDisplayName} from '../siteNames';
@@ -164,17 +164,22 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if (tab==='trainer') renderTrainer();
     if (tab==='approve') renderApprovals();
   }
+  let shownOverview: Trial[] = [];
+  /** The lines All candidates shows now (search and stage), for Print/Export. */
+  const overviewRows = () => overviewLines(shownOverview);
   function renderOverview() {
     if(role==='observer'&&!site){
       $('#ovTitle').textContent='Trial forms · Read-only overview';
       $('#ovList').innerHTML=empty('Select a region and site to view trial records','Administrators can view candidate details, trial results and approval progress. Submission and approval remain restricted to assigned hierarchy users.');
       $('#search').hidden=true;$('#tgPassList').hidden=true;$('#pipe').hidden=true;
+      shownOverview=[];
       return;
     }
     $('#search').hidden=false;$('#tgPassList').hidden=role==='observer';
     const query = value('#search').toLowerCase();
     const rows = sorted(records).filter(row=>(!stageFilter||row.stage===stageFilter)
       && [row.name,row.formNo,row.mobile,row.referredBy,equipment(row)].join(' ').toLowerCase().includes(query));
+    shownOverview = rows;
     $('#ovTitle').textContent = (STAGES.find(([stage])=>stage===stageFilter)?.[2] || 'All candidates') + ` (${rows.length})`;
     $('#ovList').innerHTML = !records.length
       ? role==='observer'?empty('No trial forms for this site','Trial records will appear here after the assigned HR Manager submits them.'):empty('No trial forms yet','Site HR starts here: add one candidate, or a whole trial batch at once.','<button type="button" class="btn pri" data-go="hr">Add candidates</button>')
@@ -199,6 +204,8 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if (trainers.length>1 && !draft.votes) draft.votes = trainers.map(t=>({...t,vote:''}));
     return draft;
   };
+  /** The forms waiting for the Driver Trainer's result, as Part 2 lists them, for Print/Export (owner, 15 Dec 2026). */
+  const trainerRows = () => overviewLines(waiting());
   function renderTrainer() {
     const rows = waiting();
     const canEdit = role==='trainer' && canAct('trainer') && !submittingResults;
@@ -222,8 +229,12 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     }
     for (const selector of ['#apApprove','#apReject']) $<HTMLButtonElement>(selector).disabled = !selected.size;
   }
+  let shownApprovals: Trial[] = [];
+  /** The forms of the Approvals queue on screen, for Print/Export (owner, 15 Dec 2026). */
+  const approvalRows = () => overviewLines(shownApprovals);
   function renderApprovals() {
     const allowed = canApprove(role)&&canAct(role), rows = approvals();
+    shownApprovals = allowed ? rows : [];
     $('#apTitle').textContent = allowed ? `${ROLES[role]} approval queue` : 'Approvals';
     const byOtp = allowed&&isOtpRole(role)&&otpApproval();
     $('#apRoleWarn').hidden = allowed&&!byOtp;
@@ -1305,5 +1316,5 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if(role==='hr'&&previousRole!=='hr')void syncFromServer();
     showPending();
   }
-  return {dispose, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
+  return {dispose, overviewRows, approvalRows, trainerRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
 }

@@ -75,3 +75,4 @@
 .trip-other-punch { min-width: 130px; }
 .trip-attendance td.trip-other-punch small { white-space: normal; max-width: 220px; }
 .trip-other-quiet { color: #8a7f96; }
+.trip-attendance button.trip-other-count-home { display: block; margin-top: 6px; min-height: 28px; padding: 3px 9px; font-size: 12px; white-space: nowrap; }

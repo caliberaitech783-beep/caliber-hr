@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Analytics — preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--ink:#1f1830;--ink2:#6b6480;--line:#e9e3f1;--bg:#f6f3fa;
+ --s1:#6a4ce2;--s2:#00b894;--s3:#f47230;--s4:#257de0;--grid:#eee9f5;
+ --good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a3221b;--badbg:#fde3e1}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg)}
+button,select{font:inherit}
+button{cursor:pointer}
+.wrap{max-width:1380px;margin:0 auto;padding:18px 22px 60px}
+.sample{display:flex;gap:10px;align-items:center;background:#fff4d6;color:#6b4e00;border:1px solid #f1d98a;border-radius:12px;padding:9px 14px;font-size:13px;margin-bottom:14px}
+.sample b{font-weight:700}
+/* band */
+.hero{border-radius:22px;padding:18px 22px 20px;color:#fff;background:linear-gradient(120deg,#2e1763 0%,#522e90 45%,#7a4fd6 100%);position:relative;overflow:hidden;box-shadow:0 14px 34px -18px rgba(60,30,130,.7)}
+.hero::after{content:"";position:absolute;right:-90px;top:-120px;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.16),transparent 65%);pointer-events:none}
+.herotop{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;position:relative;z-index:1}
+.herotop h1{margin:0 auto 0 0;font-size:22px;letter-spacing:-.3px}
+.herotop h1 small{display:block;font-size:12.5px;font-weight:400;opacity:.85;letter-spacing:0}
+.herotop label{display:grid;gap:3px;font-size:11.5px;font-weight:600}
+.herotop select,.herotop .hbtn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.32);color:#fff;border-radius:10px;padding:8px 12px;font-weight:600;min-height:38px}
+.herotop select option{color:var(--ink)}
+.hstats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:16px;position:relative;z-index:1}
+.hstat{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:12px 15px;text-align:left;color:#fff;transition:.15s}
+.hstat:hover,.hstat:focus-visible{background:rgba(255,255,255,.2);transform:translateY(-2px);outline:none}
+.hstat .l{font-size:12.5px;opacity:.88}
+.hstat strong{display:block;font-size:28px;font-weight:700;letter-spacing:-.5px;line-height:1.15;margin-top:2px}
+.hstat .s{font-size:12px;opacity:.95;display:flex;gap:6px;align-items:center;margin-top:2px}
+.pill{background:rgba(255,255,255,.2);border-radius:99px;padding:1px 9px;font-weight:600}
+/* tabs */
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0;background:#fff;border:1px solid var(--line);border-radius:16px;padding:6px}
+.tabs button{border:0;background:none;border-radius:11px;padding:9px 14px;font-weight:600;font-size:13.5px;color:#5f5670}
+.tabs button:hover{background:#f3eefb}
+.tabs button.on{background:var(--brand);color:#fff;box-shadow:0 6px 14px -8px rgba(82,46,144,.9)}
+/* grid & cards */
+.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px 18px;min-width:0;box-shadow:0 8px 22px -20px rgba(60,30,130,.55)}
+.full{grid-column:1/-1}.wide{grid-column:span 4}.narrow{grid-column:span 2}.half{grid-column:span 3}
+.chead{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px}
+.chead h2{margin:0;font-size:15px}
+.chead p{margin:2px 0 0;color:var(--ink2);font-size:12.5px}
+.chead .tog{margin-left:auto;display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;flex:none}
+.tog button{border:0;background:#fff;padding:4px 10px;font-size:12px;color:var(--ink2);font-weight:600}
+.tog button.on{background:#efe8fb;color:var(--brand)}
+.src{margin:10px 0 0;font-size:11.5px;color:var(--ink2);border-top:1px dashed var(--line);padding-top:8px}
+.src b{color:#4c4460}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--ink2);margin:2px 0 6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+svg.chart{width:100%;height:auto;display:block;overflow:visible}
+svg.chart text{font-family:inherit;fill:var(--ink2);font-size:11px}
+svg.chart text.val{fill:var(--ink);font-weight:600}
+svg.chart .hit{fill:transparent;cursor:pointer}
+svg.chart .hit:hover{fill:rgba(106,76,226,.06)}
+svg.chart .mk{cursor:pointer;transition:opacity .12s}
+svg.chart .dim .mk{opacity:.35}
+svg.chart .mk:hover{opacity:1!important}
+/* kpis */
+.kpis{grid-column:1/-1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:16px;padding:13px 15px 11px;text-align:left;position:relative;overflow:hidden;color:var(--ink);transition:.15s}
+.kpi:hover,.kpi:focus-visible{border-color:var(--brand2);transform:translateY(-2px);box-shadow:0 12px 22px -16px rgba(82,46,144,.8);outline:none}
+.kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:#d9cff0}
+.kpi.good::before{background:#27a567}.kpi.warn::before{background:#e89a1c}.kpi.bad::before{background:#d6453d}
+.kpi .t{color:var(--ink2);font-size:12.5px}
+.kpi strong{display:block;font-size:24px;font-weight:700;letter-spacing:-.4px;margin:4px 0 1px}
+.kpi small{font-size:12px;color:var(--ink2)}
+.kpi small.good{color:var(--good)}.kpi small.warn{color:var(--warn)}.kpi small.bad{color:var(--bad)}
+/* tables */
+.scroll{overflow:auto}
+table.t{border-collapse:collapse;width:100%}
+table.t th{font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--ink2);text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.t td{padding:7px 8px;border-bottom:1px solid #f3eff8;white-space:nowrap}
+table.t tbody tr{cursor:pointer}
+table.t tbody tr:hover{background:#faf7fe}
+table.t .n{text-align:right;font-variant-numeric:tabular-nums}
+table.t tfoot td{font-weight:700;border-top:2px solid var(--line)}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.chip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.plain{background:#efeaf7;color:#4c4460}
+/* insights */
+.ins{display:grid;gap:9px;margin:0;padding:0;list-style:none}
+.ins li{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:#faf7fe;border:1px solid var(--line);cursor:pointer}
+.ins li:hover{border-color:var(--brand2)}
+.ins li .chip{flex:none;margin-top:1px}
+.ins li span{font-size:13px}
+.notkept{grid-column:1/-1;background:#f1edf7;border:1px dashed #cfc4e3;color:#4c4460;border-radius:14px;padding:11px 16px;font-size:13px}
+/* tooltip */
+#tip{position:fixed;pointer-events:none;background:#1f1830;color:#fff;border-radius:9px;padding:7px 10px;font-size:12.5px;box-shadow:0 8px 20px rgba(0,0,0,.25);z-index:50;opacity:0;transition:opacity .08s;max-width:260px}
+#tip b{display:block;margin-bottom:2px}
+#tip .r{display:flex;gap:8px;align-items:center}#tip i{width:9px;height:9px;border-radius:2px;display:inline-block}
+#tip .hint{opacity:.7;font-size:11.5px;margin-top:3px}
+/* drill panel */
+.shade{position:fixed;inset:0;background:rgba(31,24,48,.35);opacity:0;pointer-events:none;transition:.18s;z-index:40}
+.shade.open{opacity:1;pointer-events:auto}
+.panel{position:fixed;top:0;right:0;bottom:0;width:min(620px,96vw);background:#fff;z-index:41;transform:translateX(100%);transition:transform .22s ease;display:flex;flex-direction:column;box-shadow:-20px 0 40px -20px rgba(31,24,48,.4)}
+.panel.open{transform:none}
+.phead{padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.crumbs{display:flex;flex-wrap:wrap;gap:4px;font-size:12.5px;color:var(--ink2);margin-bottom:6px}
+.crumbs button{border:0;background:none;color:var(--brand);font-weight:600;padding:0}
+.phead h3{margin:0;font-size:18px;display:flex;align-items:center;gap:10px}
+.phead h3 button{margin-left:auto;border:1px solid var(--line);background:#fff;border-radius:9px;width:34px;height:34px;font-size:18px;line-height:1}
+.phead p{margin:3px 0 0;color:var(--ink2);font-size:13px}
+.pbody{padding:16px 20px;overflow:auto;flex:1}
+.pbody h4{margin:16px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:var(--ink2)}
+.pbody h4:first-child{margin-top:0}
+.split{display:grid;gap:6px}
+.split button{display:grid;grid-template-columns:150px 1fr 70px;gap:10px;align-items:center;border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 10px;text-align:left}
+.split button:hover{border-color:var(--brand2);background:#faf7fe}
+.split .bar{height:10px;border-radius:0 4px 4px 0;background:var(--s1)}
+.split .n{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.pcard{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 18px;font-size:13px}
+.pcard div span{display:block;color:var(--ink2);font-size:12px}
+.footnote{color:var(--ink2);font-size:12px;margin-top:14px}
+@media(max-width:1100px){.hstats{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.kpis{grid-template-columns:repeat(3,1fr)}.wide,.narrow,.half{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="sample">⚠ <span><b>Preview with sample figures.</b> Every number here is made up to show the layout and the clicks. Once built, each card reads the HR Pulse data named under it — nothing is estimated or guessed.</span></div>
+ <div class="hero">
+  <div class="herotop">
+   <h1>HR Analytics<small id="asof"></small></h1>
+   <label>Site<select id="fSite"></select></label>
+   <label>Kind of work<select id="fKind"><option value="all">Everyone</option><option value="drv">Drivers &amp; operators</option><option value="staff">Other staff</option></select></label>
+   <label>Period<select id="fPeriod"><option value="12">Last 12 months</option><option value="6">Last 6 months</option><option value="3">Last 3 months</option></select></label>
+   <button class="hbtn" id="printBtn" title="Smart Print / Excel, as on every list">Print / Export ▾</button>
+  </div>
+  <div class="hstats" id="hstats"></div>
+ </div>
+ <nav class="tabs" id="tabs"></nav>
+ <main class="grid" id="main"></main>
+</div>
+<div id="tip"></div>
+<div class="shade" id="shade"></div>
+<aside class="panel" id="panel" aria-hidden="true"><div class="phead" id="phead"></div><div class="pbody" id="pbody"></div></aside>
+
+<script>
+/* ---------- sample data (seeded, so it is the same on every open) ---------- */
+let seed=20261215;const rnd=()=>((seed=Math.imul(seed^seed>>>15,1|seed)+0x6D2B79F5|0)>>>0)/4294967296;
+const R=(a,b)=>a+(b-a)*rnd(), RI=(a,b)=>Math.round(R(a,b));
+const MONTHS=['Dec 25','Jan 26','Feb 26','Mar 26','Apr 26','May 26','Jun 26','Jul 26','Aug 26','Sep 26','Oct 26','Nov 26'];
+const SITES=[
+ {n:'Jayant OB',r:'NCL',hc:2073,drv:.74,att:1.0},{n:'Dudhichua East OB',r:'NCL',hc:1182,drv:.71,att:.9},
+ {n:'Dudhichua West OB',r:'NCL',hc:648,drv:.69,att:1.15},{n:'Sasti OC',r:'WCL',hc:1065,drv:.72,att:.8},
+ {n:'Majri OC',r:'WCL',hc:1081,drv:.7,att:1.9},{n:'Dhoptala OC',r:'WCL',hc:822,drv:.68,att:1.25},
+ {n:'Gauri Pauni OC',r:'WCL',hc:764,drv:.7,att:1.4},{n:'Chandrapur HO',r:'Office',hc:118,drv:.05,att:.4},
+ {n:'Nagpur office',r:'Office',hc:46,drv:0,att:.5}];
+SITES.forEach(s=>{
+ const m=[];let hc=s.hc;
+ for(let i=11;i>=0;i--){
+  const base=s.hc/1000;
+  const join=Math.max(0,RI(10*base,26*base)+(i>8?RI(4*base,12*base):0));
+  const exit=Math.max(0,RI(7*base*s.att,17*base*s.att));
+  const early=Math.round(exit*R(.18,.42));
+  const abs=R(4,8)*s.att**.6+(i===5||i===6?1.6:0); // monsoon
+  m[i]={join,exit,early,hc,abs,mp:R(1.2,4.5)*s.att**.5,pstar:RI(3*base,14*base),do:RI(0,6),
+   gross:hc*R(17600,19400)/1e5,paid:R(24.4,26.6),plUsed:RI(40*base,120*base),trial:RI(14*base,34*base)};
+  hc=hc-join+exit;
+ }
+ s.m=m;
+ s.ten=[.17,.21,.24,.2,.18].map(x=>x*R(.85,1.15));      // <6m,6-12m,1-3y,3-5y,5y+
+ s.age=[.12,.31,.29,.18,.1].map(x=>x*R(.85,1.15));      // 18-24,25-34,35-44,45-54,55+
+ s.skill=[.08,.27,.46,.19].map(x=>x*R(.8,1.2));         // A..D
+ s.exitTen=[.38,.24,.2,.1,.08].map(x=>x*R(.8,1.2));
+ s.miss={bank:R(.5,6)*s.att,wh:R(1,14)*s.att**.8,camp:R(4,40),wo:R(2,30),doj:R(.3,8),skill:R(1,25)};
+ s.plBal=Math.round(s.hc*R(8.5,12.5));s.noBal=Math.round(s.hc*R(.04,.22));
+ s.loan=s.hc*R(900,2400)/1e5;s.mess=s.hc*R(1900,2800)/1e5;
+ s.dow=[0,1,2,3,4,5,6].map(d=>R(3.5,7)*s.att**.6+(d===1?1.7:0)+(d===6?1.1:0));
+ s.approval=R(1.2,4.6);
+});
+const FIRST=['Ramesh','Suresh','Deepak','Sanjay','Amit','Rakesh','Manoj','Vijay','Anil','Sunil','Pankaj','Ravi','Ajay','Santosh','Mukesh','Rahul','Ashok','Dinesh','Pramod','Shyam','Munna','Kailash','Arvind','Rajesh'];
+const LAST=['Kumar','Singh','Yadav','Patel','Sharma','Gupta','Verma','Prasad','Mishra','Pandey','Chauhan','Tiwari','Sahu','Jaiswal','Mehta','Thakur','Pawar','Wankhede'];
+const DESIG={drv:['VLB DRIVER','ELB OPERATOR','LMV DRIVER','DLB DRIVER','DOZER OPERATOR','EXCAVATOR OPERATOR','GRADER OPERATOR'],staff:['HELPER','FITTER','ELECTRICIAN','SUPERVISOR','STORE KEEPER','HR EXECUTIVE','WELDER','DATA ENTRY OP']};
+
+/* ---------- state & filters ---------- */
+const S={tab:'overview',site:'all',kind:'all',period:12};
+const fSite=document.getElementById('fSite');
+fSite.innerHTML='<option value="all">All my sites (9)</option><optgroup label="NCL">'+SITES.filter(s=>s.r==='NCL').map(o).join('')+'</optgroup><optgroup label="WCL">'+SITES.filter(s=>s.r==='WCL').map(o).join('')+'</optgroup><optgroup label="Offices">'+SITES.filter(s=>s.r==='Office').map(o).join('')+'</optgroup>';
+function o(s){return `<option>${s.n}</option>`}
+const sites=()=>S.site==='all'?SITES:SITES.filter(s=>s.n===S.site);
+const share=s=>S.kind==='all'?1:S.kind==='drv'?s.drv:1-s.drv;
+const months=()=>MONTHS.slice(12-S.period);
+const mi=()=>[...Array(S.period).keys()].map(i=>i+12-S.period);
+const sum=(f,list=sites())=>list.reduce((a,s)=>a+f(s),0);
+const fmt=n=>Math.round(n).toLocaleString('en-IN');
+const f1=n=>(Math.round(n*10)/10).toLocaleString('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1});
+const lakh=n=>'₹'+f1(n)+' L';
+const cr=n=>'₹'+(n/100).toFixed(2)+' Cr';
+function siteM(s,i,k){return s.m[i][k]*(['abs','mp','paid'].includes(k)?1:share(s))}
+function monthly(k,list=sites()){return mi().map(i=>sum(s=>siteM(s,i,k),list))}
+function avgW(k,list=sites()){return mi().map(i=>{const w=sum(s=>s.m[i].hc*share(s),list);return sum(s=>s.m[i][k]*s.m[i].hc*share(s),list)/w})}
+function hcNow(list=sites()){return sum(s=>s.hc*share(s),list)}
+function attrition(list=sites()){const ex=sum(s=>mi().reduce((a,i)=>a+siteM(s,i,'exit'),0),list);const avg=sum(s=>mi().reduce((a,i)=>a+siteM(s,i,'hc'),0),list)/S.period;return ex/avg*(12/S.period)*100}
+const totalOf=(k,list)=>sum(s=>mi().reduce((a,i)=>a+siteM(s,i,k),0),list);
+
+/* ---------- tooltip ---------- */
+const tip=document.getElementById('tip');
+function showTip(e,html){tip.innerHTML=html;tip.style.opacity=1;const x=Math.min(e.clientX+14,innerWidth-270),y=e.clientY+14;tip.style.left=x+'px';tip.style.top=(y+tip.offsetHeight>innerHeight?e.clientY-tip.offsetHeight-10:y)+'px'}
+const hideTip=()=>tip.style.opacity=0;
+function bindTip(el,html,click){el.addEventListener('mousemove',e=>showTip(e,html+(click?'<div class="hint">Click for the detail</div>':'')));el.addEventListener('mouseleave',hideTip);if(click)el.addEventListener('click',()=>{hideTip();click()})}
+
+/* ---------- charts (SVG) ---------- */
+const NS='http://www.w3.org/2000/svg';
+function el(tag,attrs={},parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);parent&&parent.appendChild(e);return e}
+const ticksFor=hi=>/^25/.test(String(hi))?5:4;
+function niceMax(v){if(v<=0)return 1;const p=10**Math.floor(Math.log10(v));const f=v/p;return (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p}
+function topRound(x,y,w,h,r){r=Math.min(r,w/2,h);if(h<=0)return'';return`M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`}
+function rightRound(x,y,w,h,r){r=Math.min(r,h/2,w);if(w<=0)return'';return`M${x},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h-r}Q${x+w},${y+h} ${x+w-r},${y+h}H${x}Z`}
+function legend(series){return series.length<2?'':'<div class="legend">'+series.map(s=>`<span><i style="background:${s.color}"></i>${s.name}</span>`).join('')+'</div>'}
+
+function lineChart(box,{labels,series,fmtv=fmt,yMin=null,click}){
+ box.insertAdjacentHTML('beforeend',legend(series));
+ const W=640,H=230,L=44,Rt=78,T=12,B=26;const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,class:'chart',role:'img'},box);
+ const all=series.flatMap(s=>s.values);let lo=yMin??Math.min(...all)*.92,hi=niceMax(Math.max(...all)*1.04);if(yMin===null){lo=Math.floor(lo/ (hi/10))*(hi/10)}
+ const x=i=>L+(labels.length===1?0:i*(W-L-Rt)/(labels.length-1)),y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo||1));
+ const nt=ticksFor(hi-lo);for(let k=0;k<=nt;k++){const v=lo+(hi-lo)*k/nt;el('line',{x1:L,x2:W-Rt,y1:y(v),y2:y(v),stroke:'var(--grid)'},svg);el('text',{x:L-6,y:y(v)+4,'text-anchor':'end'},svg).textContent=fmtv(v)}
+ labels.forEach((l,i)=>{if(labels.length>8&&i%2)return;el('text',{x:x(i),y:H-6,'text-anchor':'middle'},svg).textContent=l});
+ series.forEach(s=>{el('path',{d:s.values.map((v,i)=>(i?'L':'M')+x(i)+','+y(v)).join(''),fill:'none',stroke:s.color,'stroke-width':2,'stroke-linejoin':'round','stroke-dasharray':s.dash||''},svg);
+  const last=s.values.length-1;el('circle',{cx:x(last),cy:y(s.values[last]),r:4,fill:s.color,stroke:'#fff','stroke-width':2},svg);
+  const t=el('text',{x:x(last)+8,y:y(s.values[last])+4,class:'val'},svg);t.textContent=fmtv(s.values[last]);
+  if(series.length>1){const t2=el('text',{x:x(last)+8,y:y(s.values[last])+16},svg);t2.textContent=s.short||s.name}});
+ const cross=el('line',{y1:T,y2:H-B,stroke:'#b9aed0','stroke-dasharray':'3 3',opacity:0},svg);
+ const dots=series.map(s=>el('circle',{r:4.5,fill:s.color,stroke:'#fff','stroke-width':2,opacity:0},svg));
+ labels.forEach((l,i)=>{const w=(W-L-Rt)/Math.max(1,labels.length-1);const r=el('rect',{x:x(i)-w/2,y:T,width:w,height:H-T-B,class:'hit'},svg);
+  r.addEventListener('mouseenter',()=>{cross.setAttribute('x1',x(i));cross.setAttribute('x2',x(i));cross.setAttribute('opacity',1);dots.forEach((d,j)=>{d.setAttribute('cx',x(i));d.setAttribute('cy',y(series[j].values[i]));d.setAttribute('opacity',1)})});
+  r.addEventListener('mouseleave',()=>{cross.setAttribute('opacity',0);dots.forEach(d=>d.setAttribute('opacity',0))});
+  bindTip(r,`<b>${l}</b>`+series.map(s=>`<div class="r"><i style="background:${s.color}"></i>${s.name}: <b style="display:inline">${fmtv(s.values[i])}</b></div>`).join(''),click&&(()=>click(i)))});
+}
+
+function barChart(box,{labels,series,stacked=false,horizontal=false,fmtv=fmt,click,labelW=130,showTotals=true}){
+ box.insertAdjacentHTML('beforeend',legend(series));
+ const n=labels.length;
+ if(horizontal){
+  const rowH=series.length>1&&!stacked?14*series.length+12:26,W=640,L=labelW,Rt=64,T=4,H=T+n*rowH+20;
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,class:'chart'},box);
+  const tot=labels.map((_,i)=>stacked?series.reduce((a,s)=>a+s.values[i],0):Math.max(...series.map(s=>s.values[i])));
+  const hi=niceMax(Math.max(...tot)),x=v=>(W-L-Rt)*v/hi;
+  const nt=ticksFor(hi);for(let k=0;k<=nt;k++){const gx=L+(W-L-Rt)*k/nt;el('line',{x1:gx,x2:gx,y1:T,y2:H-18,stroke:'var(--grid)'},svg);el('text',{x:gx,y:H-4,'text-anchor':'middle'},svg).textContent=fmtv(hi*k/nt)}
+  const g=el('g',{},svg);
+  labels.forEach((l,i)=>{const y0=T+i*rowH;el('text',{x:L-8,y:y0+rowH/2+4,'text-anchor':'end',style:'fill:var(--ink)'},svg).textContent=l;
+   let acc=0;series.forEach((s,j)=>{const v=s.values[i];let p;
+    if(stacked){const last=j===series.length-1||series.slice(j+1).every(q=>!q.values[i]);p=el('path',{d:last?rightRound(L+x(acc),y0+5,x(v),rowH-10,4):`M${L+x(acc)},${y0+5}h${x(v)}v${rowH-10}h${-x(v)}Z`,fill:s.color,stroke:'#fff','stroke-width':2,class:'mk'},g);acc+=v}
+    else{const bh=series.length>1?12:rowH-10;const by=series.length>1?y0+6+j*14:y0+5;p=el('path',{d:rightRound(L,by,x(v),bh,4),fill:s.color,class:'mk'},g)}
+    bindTip(p,`<b>${l}</b><div class="r"><i style="background:${s.color}"></i>${s.name}: <b style="display:inline">${fmtv(v)}</b></div>`,click&&(()=>click(i,j)))});
+   if(showTotals){el('text',{x:L+x(tot[i])+6,y:y0+rowH/2+4,class:'val'},svg).textContent=fmtv(tot[i])}});
+  return;
+ }
+ const W=640,H=230,L=44,Rt=10,T=14,B=26,svg=el('svg',{viewBox:`0 0 ${W} ${H}`,class:'chart'},box);
+ const tot=labels.map((_,i)=>stacked?series.reduce((a,s)=>a+s.values[i],0):Math.max(...series.map(s=>s.values[i])));
+ const hi=niceMax(Math.max(...tot)),y=v=>(H-T-B)*v/hi,band=(W-L-Rt)/n;
+ const nt=ticksFor(hi);for(let k=0;k<=nt;k++){const gy=H-B-y(hi*k/nt);el('line',{x1:L,x2:W-Rt,y1:gy,y2:gy,stroke:'var(--grid)'},svg);el('text',{x:L-6,y:gy+4,'text-anchor':'end'},svg).textContent=fmtv(hi*k/nt)}
+ const g=el('g',{},svg);
+ labels.forEach((l,i)=>{const cx=L+band*i;el('text',{x:cx+band/2,y:H-6,'text-anchor':'middle'},svg).textContent=l;
+  const groupW=Math.min(band*.72,series.length>1&&!stacked?18*series.length+2:34);const gx=cx+(band-groupW)/2;let acc=0;
+  series.forEach((s,j)=>{const v=s.values[i];let p;
+   if(stacked){const last=j===series.length-1;p=el('path',{d:last?topRound(gx,H-B-y(acc+v),groupW,y(v),4):`M${gx},${H-B-y(acc+v)}h${groupW}v${y(v)}h${-groupW}Z`,fill:s.color,stroke:'#fff','stroke-width':2,class:'mk'},g);acc+=v}
+   else{const bw=series.length>1?(groupW-2*(series.length-1))/series.length:groupW;p=el('path',{d:topRound(gx+j*(bw+2),H-B-y(v),bw,y(v),4),fill:s.color,class:'mk'},g)}
+   bindTip(p,`<b>${l}</b><div class="r"><i style="background:${s.color}"></i>${s.name}: <b style="display:inline">${fmtv(v)}</b></div>`,click&&(()=>click(i,j)))});
+  if(showTotals&&(series.length===1||stacked)&&n<=12){el('text',{x:cx+band/2,y:H-B-y(tot[i])-5,'text-anchor':'middle',class:'val'},svg).textContent=fmtv(tot[i])}});
+}
+
+function heatmap(box,{rows,cols,values,fmtv=f1,click,lowWord='lower',highWord='higher'}){
+ const W=640,L=130,T=22,cw=(W-L)/cols.length,ch=26,H=T+rows.length*ch+30,svg=el('svg',{viewBox:`0 0 ${W} ${H}`,class:'chart'},box);
+ const flat=values.flat(),lo=Math.min(...flat),hi=Math.max(...flat);
+ const shade=v=>{const t=(v-lo)/(hi-lo||1);const L1=96-t*58;return`hsl(258 ${45+t*30}% ${L1}%)`};
+ cols.forEach((c,j)=>el('text',{x:L+cw*j+cw/2,y:14,'text-anchor':'middle'},svg).textContent=c);
+ rows.forEach((r,i)=>{el('text',{x:L-8,y:T+i*ch+ch/2+4,'text-anchor':'end',style:'fill:var(--ink)'},svg).textContent=r;
+  cols.forEach((c,j)=>{const v=values[i][j];const t=(v-lo)/(hi-lo||1);const rect=el('rect',{x:L+cw*j+1,y:T+i*ch+1,width:cw-2,height:ch-2,rx:4,fill:shade(v),class:'mk'},svg);
+   const tx=el('text',{x:L+cw*j+cw/2,y:T+i*ch+ch/2+4,'text-anchor':'middle',style:`fill:${t>.55?'#fff':'#1f1830'};font-size:10.5px;pointer-events:none`},svg);tx.textContent=fmtv(v);
+   bindTip(rect,`<b>${r} · ${c}</b>${fmtv(v)}`,click&&(()=>click(i,j)))})});
+ const ly=H-14;el('text',{x:L,y:ly+4},svg).textContent=lowWord;
+ for(let k=0;k<6;k++)el('rect',{x:L+52+k*22,y:ly-6,width:20,height:10,rx:2,fill:shade(lo+(hi-lo)*k/5)},svg);
+ el('text',{x:L+52+6*22+6,y:ly+4},svg).textContent=highWord;
+}
+
+/* ---------- cards ---------- */
+const main=document.getElementById('main');
+function card(size,title,sub,source,draw,table){
+ const c=document.createElement('section');c.className='card '+size;
+ c.innerHTML=`<div class="chead"><div><h2>${title}</h2>${sub?`<p>${sub}</p>`:''}</div>${table?'<div class="tog"><button class="on">Chart</button><button>Table</button></div>':''}</div><div class="body"></div>${source?`<p class="src"><b>Read from:</b> ${source}</p>`:''}`;
+ main.appendChild(c);const body=c.querySelector('.body');draw(body);
+ if(table){const [b1,b2]=c.querySelectorAll('.tog button');b1.onclick=()=>{b1.classList.add('on');b2.classList.remove('on');body.innerHTML='';draw(body)};b2.onclick=()=>{b2.classList.add('on');b1.classList.remove('on');body.innerHTML='';tableInto(body,table())}}
+ return c;
+}
+function tableInto(box,{head,rows,foot,click,num=[]}){
+ const isN=j=>num.includes(j)||(j>0&&num.length===0);
+ box.innerHTML=`<div class="scroll"><table class="t"><thead><tr>${head.map((h,j)=>`<th class="${isN(j)?'n':''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((v,j)=>`<td class="${isN(j)?'n':''}">${v}</td>`).join('')}</tr>`).join('')}</tbody>${foot?`<tfoot><tr>${foot.map((v,j)=>`<td class="${isN(j)?'n':''}">${v}</td>`).join('')}</tr></tfoot>`:''}</table></div>`;
+ if(click)box.querySelectorAll('tbody tr').forEach((tr,i)=>tr.onclick=()=>click(i));
+}
+function kpis(list){const k=document.createElement('div');k.className='kpis';
+ list.forEach(x=>{const b=document.createElement('button');b.className='kpi '+(x.tone||'');b.innerHTML=`<div class="t">${x.t}</div><strong>${x.v}</strong><small class="${x.stone||''}">${x.s||''}</small>`;b.onclick=x.click;k.appendChild(b)});main.appendChild(k)}
+function notKept(text){main.insertAdjacentHTML('beforeend',`<div class="notkept">ⓘ ${text}</div>`)}
+const tone=(v,warn,bad,low=false)=>low?(v<=bad?'bad':v<=warn?'warn':'good'):(v>=bad?'bad':v>=warn?'warn':'good');
+const chip=(t,word)=>`<span class="chip ${t}">${word}</span>`;
+const word={good:'Good',warn:'Watch',bad:'High'};
+
+/* ---------- drill panel ---------- */
+const panel=document.getElementById('panel'),shade=document.getElementById('shade'),phead=document.getElementById('phead'),pbody=document.getElementById('pbody');
+let trail=[];
+function drill(level){trail.push(level);paint()}
+function back(n){trail=trail.slice(0,n+1);paint()}
+function closeP(){trail=[];panel.classList.remove('open');shade.classList.remove('open');panel.setAttribute('aria-hidden','true')}
+shade.onclick=closeP;addEventListener('keydown',e=>{if(e.key==='Escape'&&trail.length){trail.length>1?back(trail.length-2):closeP()}});
+function paint(){const cur=trail[trail.length-1];panel.classList.add('open');shade.classList.add('open');panel.setAttribute('aria-hidden','false');
+ phead.innerHTML=`<div class="crumbs">${trail.map((t,i)=>i<trail.length-1?`<button data-i="${i}">${t.title}</button> ›`:`<span>${t.title}</span>`).join(' ')}</div><h3>${cur.title}<button title="Close (Esc)">×</button></h3><p>${cur.sub||''}</p>`;
+ phead.querySelectorAll('.crumbs button').forEach(b=>b.onclick=()=>back(+b.dataset.i));phead.querySelector('h3 button').onclick=closeP;
+ pbody.innerHTML='';cur.render(pbody)}
+/* a figure split by site, then the people */
+function metricDrill(title,sub,valueOf,fmtv,kindOfList){
+ drill({title,sub,render(b){
+  const list=sites().map(s=>({s,v:valueOf(s)})).sort((a,c)=>c.v-a.v);const mx=Math.max(...list.map(x=>x.v))||1;
+  b.innerHTML=`<h4>By site</h4><div class="split">${list.map(x=>`<button><span>${x.s.n}</span><span class="bar" style="width:${Math.max(2,x.v/mx*100)}%"></span><span class="n">${fmtv(x.v)}</span></button>`).join('')}</div>
+  <h4>By kind of work</h4><div class="split">${[['Drivers & operators',list.reduce((a,x)=>a+x.v*(S.kind==='staff'?0:x.s.drv),0)],['Other staff',list.reduce((a,x)=>a+x.v*(S.kind==='drv'?0:1-x.s.drv),0)]].map(([k,v])=>`<button disabled style="cursor:default"><span>${k}</span><span class="bar" style="width:${Math.max(2,v/(list.reduce((a,x)=>a+x.v,0)||1)*100)}%;background:var(--s4)"></span><span class="n">${kindOfList==='rate'?'':fmtv(v)}</span></button>`).join('')}</div>
+  <p class="footnote">Click a site to see its people.</p>`;
+  b.querySelectorAll('.split')[0].querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>peopleDrill(list[i].s,title))}});
+}
+function person(s,i){seed=(s.n.length*977+i*131)|0;rnd();const drv=rnd()<s.drv;
+ return{name:FIRST[RI(0,FIRST.length-1)]+' '+LAST[RI(0,LAST.length-1)],id:(s.r==='WCL'?'CMPL':'CMLL')+RI(3000,22900),desig:drv?DESIG.drv[RI(0,6)]:DESIG.staff[RI(0,7)],
+  doj:`${String(RI(1,28)).padStart(2,'0')}-${String(RI(1,12)).padStart(2,'0')}-${RI(2016,2026)}`,days:f1(R(14,27)),abs:RI(0,9),scheme:drv?'HPC':rnd()<.5?'NON-HPC':'Site Staff',skill:'ABCD'[RI(0,3)],camp:rnd()<.5?'Camp':'Non-Camp',drv}}
+function peopleDrill(s,what){
+ drill({title:s.n,sub:`${what} · ${s.r} · sample people`,render(b){
+  const ppl=[...Array(14)].map((_,i)=>person(s,i));
+  tableInto(b,{head:['Employee ID','Name','Designation','Joined','Paid days','A days'],num:[4,5],rows:ppl.map(p=>[p.id,p.name,p.desig,p.doj,p.days,p.abs]),click:i=>personDrill(ppl[i],s)});
+  b.insertAdjacentHTML('beforeend','<p class="footnote">Built page: every line of the figure, with Smart Print / Excel. A line opens the person.</p>')}});
+}
+function personDrill(p,s){
+ drill({title:p.name,sub:`${p.id} · ${p.desig} · ${s.n}`,render(b){
+  b.innerHTML=`<h4>Person</h4><div class="pcard">${[['Employee ID',p.id],['Site',s.n],['Designation',p.desig],['Joining date',p.doj],['Salary scheme',p.scheme],['Skill category',p.skill],['Camp / Non-Camp',p.camp],['Bank account','On record'],['Aadhaar / PAN','On record'],['Working hours',p.drv?'12 hours':'8 hours']].map(([k,v])=>`<div><span>${k}</span>${v}</div>`).join('')}</div>
+  <h4>Last 6 months</h4><div class="body6"></div><p class="footnote">Identity and bank numbers are never shown here, only "On record" / "Missing", as on the Dashboard.</p>`;
+  const box=b.querySelector('.body6');seed=p.id.length*31+p.name.length;
+  barChart(box,{labels:MONTHS.slice(6),series:[{name:'Paid days',color:'var(--s1)',values:[...Array(6)].map(()=>+R(19,27).toFixed(1))},{name:'A days',color:'var(--s3)',values:[...Array(6)].map(()=>RI(0,6))}],fmtv:f1,showTotals:false})}});
+}
+function monthDrill(i,title,k,fmtv){const idx=mi()[i];metricDrill(`${title} · ${MONTHS[idx]}`,'Split by site',s=>siteM(s,idx,k),fmtv)}
+
+/* ---------- headline band ---------- */
+function hero(){
+ const hc=hcNow(),j=totalOf('join'),x=totalOf('exit'),att=attrition(),abs=avgW('abs').at(-1),cost=sum(s=>siteM(s,11,'gross'));
+ const items=[
+  {l:'Headcount today',v:fmt(hc),s:`<span class="pill">${hc-monthly('hc')[0]>=0?'+':''}${fmt(hc-monthly('hc')[0])}</span> since ${months()[0]}`,c:()=>metricDrill('Headcount today','Active employees, by site',s=>s.hc*share(s),fmt)},
+  {l:`Joined · left (${S.period} m)`,v:`${fmt(j)} · ${fmt(x)}`,s:`net <span class="pill">${j-x>=0?'+':''}${fmt(j-x)}</span>`,c:()=>metricDrill('Joined in the period','Joining forms approved, by site',s=>totalOf('join',[s]),fmt)},
+  {l:'Attrition (yearly rate)',v:f1(att)+'%',s:`<span class="pill">${att>=30?'High':att>=22?'Watch':'Good'}</span> left ÷ average headcount`,c:()=>metricDrill('Attrition rate','Yearly rate, by site',s=>attrition([s]),v=>f1(v)+'%','rate')},
+  {l:`Absenteeism (${months().at(-1)})`,v:f1(abs)+'%',s:'A days ÷ working days',c:()=>metricDrill('Absenteeism','A days as % of working days, by site',s=>s.m[11].abs,v=>f1(v)+'%','rate')},
+  {l:`Salary cost (${months().at(-1)})`,v:cr(cost),s:`₹${fmt(cost*1e5/hc)} a head`,c:()=>metricDrill('Salary cost','Gross of the saved salary sheets, by site',s=>siteM(s,11,'gross'),lakh)}];
+ const h=document.getElementById('hstats');h.innerHTML='';
+ items.forEach(x=>{const b=document.createElement('button');b.className='hstat';b.innerHTML=`<div class="l">${x.l}</div><strong>${x.v}</strong><div class="s">${x.s}</div>`;b.onclick=x.c;h.appendChild(b)});
+ document.getElementById('asof').textContent=`${S.site==='all'?'All my sites':S.site} · ${S.kind==='all'?'everyone':S.kind==='drv'?'drivers & operators':'other staff'} · ${months()[0]} – ${months().at(-1)} · as of 15 Dec 2026`;
+}
+
+/* ---------- tabs ---------- */
+const TABS=[
+ ['overview','Overview'],['workforce','Workforce mix'],['attrition','Attrition & retention'],['attendance','Attendance'],
+ ['leave','Leave'],['cost','Pay & cost'],['hiring','Hiring funnel'],['quality','Data health']];
+const tabs=document.getElementById('tabs');
+function drawTabs(){tabs.innerHTML='';TABS.forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.className=S.tab===k?'on':'';b.onclick=()=>{S.tab=k;render()};tabs.appendChild(b)})}
+const siteNames=()=>sites().map(s=>s.n);
+
+const VIEWS={
+overview(){
+ const hcS=monthly('hc'),j=monthly('join'),x=monthly('exit');
+ kpis([
+  {t:'Headcount',v:fmt(hcNow()),s:`${fmt(S.kind==='staff'?0:sum(s=>s.hc*s.drv))} drivers & operators`,click:()=>metricDrill('Headcount','By site',s=>s.hc*share(s),fmt)},
+  {t:'Attrition (yearly)',v:f1(attrition())+'%',tone:tone(attrition(),22,30),s:word[tone(attrition(),22,30)],stone:tone(attrition(),22,30),click:()=>metricDrill('Attrition rate','By site',s=>attrition([s]),v=>f1(v)+'%','rate')},
+  {t:'Left within 90 days',v:fmt(totalOf('early')),tone:'warn',s:f1(totalOf('early')/totalOf('exit')*100)+'% of all who left',stone:'warn',click:()=>metricDrill('Left within 90 days of joining','By site',s=>totalOf('early',[s]),fmt)},
+  {t:'Absenteeism',v:f1(avgW('abs').at(-1))+'%',tone:tone(avgW('abs').at(-1),6,8),s:word[tone(avgW('abs').at(-1),6,8)],stone:tone(avgW('abs').at(-1),6,8),click:()=>metricDrill('Absenteeism','By site',s=>s.m[11].abs,v=>f1(v)+'%','rate')},
+  {t:'Average paid days',v:f1(avgW('paid').at(-1)),s:'a person, last month',click:()=>metricDrill('Average paid days','By site',s=>s.m[11].paid,f1,'rate')},
+  {t:'Approval time',v:f1(sum(s=>s.approval)/sites().length)+' days',s:'joining form → Directors',tone:'warn',stone:'warn',click:()=>metricDrill('Days a joining form waits','By site',s=>s.approval,v=>f1(v)+' d','rate')}]);
+ card('wide','Headcount, month by month','Active employees at the end of each month','Employee Master lines and joined employees (status, joining and leaving dates)',b=>lineChart(b,{labels:months(),series:[{name:'Headcount',color:'var(--s1)',values:hcS}],click:i=>monthDrill(i,'Headcount','hc',fmt)}),()=>({head:['Month','Headcount'],rows:months().map((m,i)=>[m,fmt(hcS[i])])}));
+ const ins=findings();
+ card('narrow','What stands out','Worked out from the figures on this page',null,b=>{b.innerHTML=`<ul class="ins">${ins.map(f=>`<li>${chip(f.t,word[f.t])}<span>${f.text}</span></li>`).join('')}</ul>`;b.querySelectorAll('li').forEach((li,i)=>li.onclick=ins[i].click)});
+ card('half','Joined and left each month',null,'Joining forms approved by the Directors; Employee Master leaving dates',b=>barChart(b,{labels:months(),series:[{name:'Joined',color:'var(--s2)',values:j},{name:'Left',color:'var(--s3)',values:x}],click:(i,k)=>monthDrill(i,k?'Left':'Joined',k?'exit':'join',fmt)}),()=>({head:['Month','Joined','Left','Net'],rows:months().map((m,i)=>[m,fmt(j[i]),fmt(x[i]),fmt(j[i]-x[i])])}));
+ card('half','Sites side by side','Click a line for its people','Employee Master, locked Final Report, salary sheets',b=>{
+  const rows=sites().map(s=>{const a=attrition([s]);const t=tone(a,22,30);return[s.n,fmt(s.hc*share(s)),f1(a)+'%',chip(t,word[t]),f1(s.m[11].abs)+'%',lakh(siteM(s,11,'gross'))]});
+  tableInto(b,{head:['Site','Headcount','Attrition','','Absent','Salary'],num:[1,2,4,5],rows,click:i=>peopleDrill(sites()[i],'Sites side by side')})});
+},
+workforce(){
+ const L=sites();
+ card('full','Headcount by site and kind of work','Click a bar for its people','Employee Master (Department / Designation: drivers and operators by the attendance register rule)',b=>barChart(b,{labels:L.map(s=>s.n),horizontal:true,stacked:true,labelW:140,series:[{name:'Drivers & operators',color:'var(--s1)',values:L.map(s=>S.kind==='staff'?0:s.hc*s.drv)},{name:'Other staff',color:'var(--s2)',values:L.map(s=>S.kind==='drv'?0:s.hc*(1-s.drv))}],click:i=>peopleDrill(L[i],'Headcount')}),()=>({head:['Site','Drivers & operators','Other staff','Total'],rows:L.map(s=>[s.n,fmt(s.hc*s.drv),fmt(s.hc*(1-s.drv)),fmt(s.hc)])}));
+ const mix=(k,labels,title,sub,src)=>card('half',title,sub,src,b=>barChart(b,{labels,series:[{name:'People',color:'var(--s1)',values:labels.map((_,i)=>sum(s=>s.hc*share(s)*s[k][i]/s[k].reduce((a,c)=>a+c,0)))}],click:i=>metricDrill(`${title}: ${labels[i]}`,'By site',s=>s.hc*share(s)*s[k][i]/s[k].reduce((a,c)=>a+c,0),fmt)}),()=>({head:['Band','People'],rows:labels.map((l,i)=>[l,fmt(sum(s=>s.hc*share(s)*s[k][i]/s[k].reduce((a,c)=>a+c,0)))])}));
+ mix('ten',['< 6 months','6–12 months','1–3 years','3–5 years','5 years +'],'Length of service','From the joining date','Joining date (joining form, else the workbook column, as Employee Master shows it)');
+ mix('age',['18–24','25–34','35–44','45–54','55 +'],'Age','From the date of birth','Joining form Date of Birth (Employee Master lines without one are counted under "not on record")');
+ mix('skill',['A · Unskilled','B · Semi-skilled','C · Skilled','D · Highly skilled'],'Skill category','HPC people','Joining record Skill Category, else the Employee Master Category');
+ card('half','Salary scheme','Who is paid under which scheme','Joining form Salary Type, else Employee Master Salary Scheme',b=>{const v=[['HPC',.64],['NON-HPC',.21],['Site Staff',.11],['Not set',.04]];barChart(b,{labels:v.map(x=>x[0]),horizontal:true,labelW:90,series:[{name:'People',color:'var(--s4)',values:v.map(x=>hcNow()*x[1])}],click:i=>metricDrill('Salary scheme: '+v[i][0],'By site',s=>s.hc*share(s)*v[i][1],fmt)})});
+},
+attrition(){
+ const ncl=SITES.filter(s=>s.r==='NCL'),wcl=SITES.filter(s=>s.r==='WCL');
+ const rate=list=>mi().map(i=>sum(s=>siteM(s,i,'exit'),list)/sum(s=>siteM(s,i,'hc'),list)*1200);
+ kpis([
+  {t:'Left in the period',v:fmt(totalOf('exit')),click:()=>metricDrill('Left in the period','By site',s=>totalOf('exit',[s]),fmt)},
+  {t:'Attrition (yearly)',v:f1(attrition())+'%',tone:tone(attrition(),22,30),s:word[tone(attrition(),22,30)],stone:tone(attrition(),22,30),click:()=>metricDrill('Attrition rate','By site',s=>attrition([s]),v=>f1(v)+'%','rate')},
+  {t:'Left within 90 days',v:fmt(totalOf('early')),tone:'warn',stone:'warn',s:'early exits',click:()=>metricDrill('Left within 90 days','By site',s=>totalOf('early',[s]),fmt)},
+  {t:'Rejoined',v:fmt(totalOf('exit')*.06),s:'Rejoining Form, after 3 months',click:()=>metricDrill('Rejoined','By site',s=>totalOf('exit',[s])*.06,fmt)},
+  {t:'Stayed 12 months',v:'71.4%',s:'of those who joined a year ago',tone:'warn',stone:'warn',click:()=>metricDrill('Stayed 12 months','By site',s=>100-attrition([s])*.9,v=>f1(v)+'%','rate')},
+  {t:'Drivers who left',v:fmt(sum(s=>totalOf('exit',[s])*s.drv)),s:'drivers & operators',click:()=>metricDrill('Drivers & operators who left','By site',s=>totalOf('exit',[s])*s.drv,fmt)}]);
+ card('wide','Attrition rate by month, NCL and WCL','Yearly rate: left in the month × 12 ÷ headcount','Employee Master leaving dates and status LEFT',b=>lineChart(b,{labels:months(),series:[{name:'NCL',short:'NCL',color:'var(--s1)',values:rate(ncl)},{name:'WCL',short:'WCL',color:'var(--s3)',values:rate(wcl)}],fmtv:v=>f1(v)+'%',yMin:0,click:i=>monthDrill(i,'Left','exit',fmt)}),()=>({head:['Month','NCL','WCL'],rows:months().map((m,i)=>[m,f1(rate(ncl)[i])+'%',f1(rate(wcl)[i])+'%'])}));
+ card('narrow','Service at leaving','How long people stayed before they left','Joining and leaving dates',b=>{const lb=['< 3 months','3–6 months','6–12 months','1–3 years','3 years +'];barChart(b,{labels:lb,horizontal:true,labelW:90,series:[{name:'Left',color:'var(--s3)',values:lb.map((_,i)=>sum(s=>totalOf('exit',[s])*s.exitTen[i]/s.exitTen.reduce((a,c)=>a+c,0)))}],click:i=>metricDrill('Left after '+lb[i],'By site',s=>totalOf('exit',[s])*s.exitTen[i]/s.exitTen.reduce((a,c)=>a+c,0),fmt)})});
+ card('full','Who is still here, by joining month','Share of each month\'s joiners still active after 1, 3, 6 and 12 months (darker = more stayed)','Joining dates and leaving dates of the same people',b=>{
+  const cols=['1 month','3 months','6 months','12 months'];const rows=MONTHS.slice(0,10);seed=77;
+  const vals=rows.map((_,i)=>{let v=R(92,98);return cols.map((c,j)=>{if(j===3&&i>0)return NaN;v-=j===0?0:R(4,11);return v})});
+  const clean=vals.map(r=>r.map(v=>isNaN(v)?0:v));
+  heatmap(b,{rows:rows.map(r=>'Joined '+r),cols,values:clean,fmtv:v=>v?Math.round(v)+'%':'—',lowWord:'fewer stayed',highWord:'more stayed',click:(i,j)=>metricDrill(`Joined ${rows[i]} · still here after ${cols[j]}`,'By site',s=>clean[i][j]*R(.9,1.08),v=>f1(v)+'%','rate')})});
+ card('full','Attrition by site',null,'Employee Master',b=>{const L=sites();tableInto(b,{head:['Site','Region','Headcount','Left','Within 90 days','Yearly rate',''],num:[2,3,4,5],rows:L.map(s=>{const a=attrition([s]),t=tone(a,22,30);return[s.n,s.r,fmt(s.hc*share(s)),fmt(totalOf('exit',[s])),fmt(totalOf('early',[s])),f1(a)+'%',chip(t,word[t])]}),foot:['All','',fmt(hcNow()),fmt(totalOf('exit')),fmt(totalOf('early')),f1(attrition())+'%',''],click:i=>peopleDrill(L[i],'Left in the period')})});
+ notKept('Why people leave is not kept in HR Pulse today (Employee Master has Status LEFT and a leaving date only). A "Reason for leaving" choice on the LEFT edit would let this tab show it.');
+},
+attendance(){
+ const L=sites(),abs=avgW('abs');
+ kpis([
+  {t:'Absenteeism',v:f1(abs.at(-1))+'%',tone:tone(abs.at(-1),6,8),s:word[tone(abs.at(-1),6,8)],stone:tone(abs.at(-1),6,8),click:()=>metricDrill('Absenteeism','By site',s=>s.m[11].abs,v=>f1(v)+'%','rate')},
+  {t:'Miss punch (MP)',v:f1(avgW('mp').at(-1))+'%',s:'of punched days',tone:'warn',stone:'warn',click:()=>metricDrill('Miss punch days','By site',s=>s.m[11].mp,v=>f1(v)+'%','rate')},
+  {t:'Rectified to P*',v:fmt(monthly('pstar').at(-1)),s:'by Directors\' OTP',click:()=>metricDrill('Days rectified to P*','By site',s=>siteM(s,11,'pstar'),fmt)},
+  {t:'Machine-off days (DO)',v:fmt(monthly('do').at(-1)),s:'main machine had no log',tone:'warn',stone:'warn',click:()=>metricDrill('DO days','By site',s=>siteM(s,11,'do'),fmt)},
+  {t:'Average paid days',v:f1(avgW('paid').at(-1)),s:'a person',click:()=>metricDrill('Average paid days','By site',s=>s.m[11].paid,f1,'rate')},
+  {t:'Days not locked',v:'3',s:'of November, at 2 sites',tone:'bad',stone:'bad',click:()=>metricDrill('Days not locked','By site',s=>s.att>1.3?RI(1,3):0,fmt)}]);
+ card('wide','Absenteeism by month','A days as % of working days','Locked Final Report (Rectification) of each site',b=>lineChart(b,{labels:months(),series:[{name:'Absenteeism',color:'var(--s1)',values:abs}],fmtv:v=>f1(v)+'%',click:i=>monthDrill(i,'Absenteeism','abs',v=>f1(v)+'%')}),()=>({head:['Month','Absent %'],rows:months().map((m,i)=>[m,f1(abs[i])+'%'])}));
+ card('narrow','Miss punch by site','Last month, % of punched days','DAT attendance (Manual Biometric)',b=>barChart(b,{labels:L.map(s=>s.n),horizontal:true,labelW:120,series:[{name:'MP',color:'var(--s3)',values:L.map(s=>s.m[11].mp)}],fmtv:v=>f1(v)+'%',click:i=>peopleDrill(L[i],'Miss punch')}));
+ card('full','Absent by day of the week','% absent, last 3 months — darker is more absent','Locked Final Report',b=>heatmap(b,{rows:L.map(s=>s.n),cols:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],values:L.map(s=>s.dow),fmtv:v=>f1(v)+'%',lowWord:'fewer absent',highWord:'more absent',click:i=>peopleDrill(L[i],'Absent')}));
+ notKept('Late coming and shift-wise counts are not shown: the DAT rules from 1 Nov 2026 count first In → last Out as Present and keep no late mark for site staff.');
+},
+leave(){
+ const L=sites();
+ kpis([
+  {t:'PL balance loaded',v:fmt(sum(s=>s.plBal*share(s))),s:'days, Leave Allocation',click:()=>metricDrill('PL balance','By site',s=>s.plBal*share(s),fmt)},
+  {t:'PL used',v:fmt(totalOf('plUsed')),s:`in ${S.period} months`,click:()=>metricDrill('PL used','By site',s=>totalOf('plUsed',[s]),fmt)},
+  {t:'No PL balance',v:fmt(sum(s=>s.noBal*share(s))),tone:'bad',stone:'bad',s:'leave days become A',click:()=>metricDrill('People with no PL balance','By site',s=>s.noBal*share(s),fmt)},
+  {t:'Leave waiting',v:'38',s:'HOD → Directors → RHR',tone:'warn',stone:'warn',click:()=>metricDrill('Leave waiting','By site',s=>Math.round(s.hc/120),fmt)},
+  {t:'OD days',v:fmt(hcNow()*.05),s:'approved, last month',click:()=>metricDrill('OD days','By site',s=>s.hc*share(s)*.05,fmt)},
+  {t:'C-offs earned',v:fmt(hcNow()*.03),s:'weekly off worked',click:()=>metricDrill('C-offs earned','By site',s=>s.hc*share(s)*.03,fmt)}]);
+ card('wide','PL used and left, by site','Days','Leave Allocation (PL / EL of the leave period) and approved leave',b=>barChart(b,{labels:L.map(s=>s.n),horizontal:true,stacked:true,labelW:140,series:[{name:'Used',color:'var(--s1)',values:L.map(s=>totalOf('plUsed',[s]))},{name:'Left',color:'var(--s2)',values:L.map(s=>Math.max(0,s.plBal*share(s)-totalOf('plUsed',[s])))}],click:i=>peopleDrill(L[i],'PL')}));
+ card('narrow','Leave by month','Approved PL days','Leave requests (APPROVED)',b=>barChart(b,{labels:months().slice(-6),series:[{name:'PL days',color:'var(--s4)',values:monthly('plUsed').slice(-6)}],click:i=>monthDrill(S.period-6+i,'PL days','plUsed',fmt)}));
+},
+cost(){
+ const L=sites(),g=monthly('gross');
+ kpis([
+  {t:'Salary cost, last month',v:cr(g.at(-1)),s:'gross of saved sheets',click:()=>metricDrill('Salary cost','By site',s=>siteM(s,11,'gross'),lakh)},
+  {t:'Cost a head',v:'₹'+fmt(g.at(-1)*1e5/hcNow()),s:'gross ÷ headcount',click:()=>metricDrill('Cost a head','By site',s=>s.m[11].gross*1e5/s.hc,v=>'₹'+fmt(v),'rate')},
+  {t:'Loans outstanding',v:lakh(sum(s=>s.loan*share(s))),s:'Loan and Advances',click:()=>metricDrill('Loans outstanding','By site',s=>s.loan*share(s),lakh)},
+  {t:'Mess deducted',v:lakh(sum(s=>s.mess*share(s))),s:'last month',click:()=>metricDrill('Mess deducted','By site',s=>s.mess*share(s),lakh)},
+  {t:'Increments approved',v:fmt(hcNow()*.04),s:'Salary Increment, this FY',click:()=>metricDrill('Increments approved','By site',s=>s.hc*share(s)*.04,fmt)},
+  {t:'Salaries on hold',v:'17',tone:'warn',stone:'warn',s:'Salary Hold',click:()=>metricDrill('Salaries on hold','By site',s=>Math.round(s.att*2),fmt)}]);
+ card('wide','Salary cost by month','Gross, ₹ lakh','Pulse-II Salary Processing sheets (HPC, Non-HPC) and HR Pulse payslips',b=>barChart(b,{labels:months(),series:[{name:'Gross',color:'var(--s1)',values:g}],fmtv:v=>f1(v),click:i=>monthDrill(i,'Salary cost','gross',lakh)}),()=>({head:['Month','Gross (₹ lakh)'],rows:months().map((m,i)=>[m,f1(g[i])])}));
+ card('narrow','Where the money goes','Last month, share of gross','Salary sheet columns',b=>{const p=[['A-Basic',.58],['B-Other allowance',.24],['PH ex-gratia',.07],['OT days',.11]];barChart(b,{labels:p.map(x=>x[0]),horizontal:true,labelW:110,series:[{name:'₹ lakh',color:'var(--s4)',values:p.map(x=>g.at(-1)*x[1])}],fmtv:f1,click:i=>metricDrill(p[i][0],'By site',s=>siteM(s,11,'gross')*p[i][1],lakh)})});
+ card('full','Cost a head by site','Gross ÷ headcount, last month','Salary sheets and Employee Master',b=>tableInto(b,{head:['Site','Headcount','Gross','Cost a head','Loans out','Mess'],rows:L.map(s=>[s.n,fmt(s.hc*share(s)),lakh(siteM(s,11,'gross')),'₹'+fmt(s.m[11].gross*1e5/s.hc),lakh(s.loan*share(s)),lakh(s.mess*share(s))]),click:i=>peopleDrill(L[i],'Salary')}));
+},
+hiring(){
+ const t=totalOf('trial'),pass=t*.68,cleared=pass*.86,joined=cleared*.81;
+ kpis([
+  {t:'Trial forms',v:fmt(t),s:`in ${S.period} months`,click:()=>metricDrill('Trial forms','By site',s=>totalOf('trial',[s]),fmt)},
+  {t:'Passed the trial',v:f1(pass/t*100)+'%',s:fmt(pass)+' candidates',click:()=>metricDrill('Passed the trial','By site',s=>totalOf('trial',[s])*.68,fmt)},
+  {t:'Cleared by Directors',v:fmt(cleared),s:f1(cleared/pass*100)+'% of passed',click:()=>metricDrill('Cleared by Directors','By site',s=>totalOf('trial',[s])*.58,fmt)},
+  {t:'Joined',v:fmt(joined),s:f1(joined/t*100)+'% of trial forms',tone:'good',stone:'good',click:()=>metricDrill('Joined','By site',s=>totalOf('trial',[s])*.47,fmt)},
+  {t:'Cleared, not joined',v:fmt(cleared-joined),tone:'warn',stone:'warn',s:'TF number, joining pending',click:()=>metricDrill('Cleared, joining pending','By site',s=>totalOf('trial',[s])*.11,fmt)},
+  {t:'Trial → joining',v:'9.4 days',s:'median',click:()=>metricDrill('Days from trial to joining','By site',s=>R(5,15),v=>f1(v)+' d','rate')}]);
+ card('half','From trial form to joining','Each step as a share of the trial forms','Trial forms (TF/2026-27/…), Driver Trainer result, approval route, joining forms',b=>{const st=[['Trial forms',t],['PASS',pass],['PM → RHR approved',pass*.93],['Directors cleared',cleared],['Joined',joined]];barChart(b,{labels:st.map(x=>x[0]),horizontal:true,labelW:130,series:[{name:'Candidates',color:'var(--s1)',values:st.map(x=>x[1])}],click:i=>metricDrill(st[i][0],'By site',s=>totalOf('trial',[s])*st[i][1]/t,fmt)})});
+ card('half','Pass rate by vehicle','Driver Trainer result','Trial forms',b=>{const v=[['VLB',.71],['ELB',.64],['LMV',.78],['DLB',.59]];barChart(b,{labels:v.map(x=>x[0]),series:[{name:'Pass rate',color:'var(--s2)',values:v.map(x=>x[1]*100)}],fmtv:v=>Math.round(v)+'%',click:i=>metricDrill('Pass rate: '+v[i][0],'By site',s=>v[i][1]*100*R(.85,1.12),v=>f1(v)+'%','rate')})});
+ card('full','Hiring by site',null,'Trial forms and joining forms',b=>{const L=sites();tableInto(b,{head:['Site','Trial forms','PASS','Joined','Joined ÷ forms','Left within 90 days'],rows:L.map(s=>{const x=totalOf('trial',[s]);return[s.n,fmt(x),fmt(x*.68),fmt(x*.47),f1(47)+'%',fmt(totalOf('early',[s]))]}),click:i=>peopleDrill(L[i],'Hiring')})});
+},
+quality(){
+ const L=sites();const keys=[['bank','Bank account'],['wh','Working hours'],['camp','Camp / Non-Camp'],['wo','Weekly off'],['doj','Joining date'],['skill','Skill category']];
+ kpis(keys.map(([k,n])=>{const v=sum(s=>s.miss[k]*s.hc*share(s)/100);const p=v/hcNow()*100;const t=tone(p,5,15);return{t:'No '+n.toLowerCase(),v:fmt(v),tone:t,stone:t,s:f1(p)+'% of people',click:()=>metricDrill('No '+n.toLowerCase(),'By site',s=>s.miss[k]*s.hc*share(s)/100,fmt)}}));
+ card('full','Missing details by site','% of people with the detail blank — darker is more missing. Click a box for the people.','Employee Master, read exactly as the Employee Master page reads it (line first, then workbook columns)',b=>heatmap(b,{rows:L.map(s=>s.n),cols:keys.map(k=>k[1]),values:L.map(s=>keys.map(([k])=>s.miss[k])),fmtv:v=>f1(v)+'%',lowWord:'complete',highWord:'more missing',click:i=>peopleDrill(L[i],'Missing details')}));
+ notKept('Why this tab: a blank Camp / Non-Camp sends no mess to Pulse-II, a blank working hours puts the day on HM, and a missing bank account stops the salary file. Each box lists the people to fix.');
+}};
+
+function findings(){
+ const L=sites().filter(s=>s.r!=='Office');if(!L.length)return[{t:'good',text:'Offices only: nothing stands out.',click:()=>{}}];
+ const byA=[...L].sort((a,b)=>attrition([b])-attrition([a])),byAbs=[...L].sort((a,b)=>b.m[11].abs-a.m[11].abs),byWh=[...L].sort((a,b)=>b.miss.wh-a.miss.wh);
+ const avg=attrition();const top=byA[0],ta=attrition([top]);
+ const out=[];
+ if(L.length>1)out.push({t:tone(ta,22,30),text:`<b>${top.n}</b> loses people fastest: ${f1(ta)}% a year against ${f1(avg)}% overall.`,click:()=>peopleDrill(top,'Left in the period')});
+ out.push({t:'warn',text:`${f1(totalOf('early')/totalOf('exit')*100)}% of those who left went within 90 days of joining.`,click:()=>metricDrill('Left within 90 days','By site',s=>totalOf('early',[s]),fmt)});
+ out.push({t:tone(byAbs[0].m[11].abs,6,8),text:`Absence is highest at <b>${byAbs[0].n}</b> (${f1(byAbs[0].m[11].abs)}%) and on Mondays.`,click:()=>{S.tab='attendance';render()}});
+ out.push({t:'bad',text:`${fmt(sum(s=>s.noBal*share(s)))} people have no PL balance loaded: their leave days become A.`,click:()=>metricDrill('People with no PL balance','By site',s=>s.noBal*share(s),fmt)});
+ out.push({t:tone(byWh[0].miss.wh,5,15),text:`<b>${byWh[0].n}</b>: ${f1(byWh[0].miss.wh)}% of people have no working hours (days go to HM).`,click:()=>{S.tab='quality';render()}});
+ return out;
+}
+
+function render(){seed=20261215;main.innerHTML='';hero();drawTabs();VIEWS[S.tab]()}
+fSite.onchange=e=>{S.site=e.target.value;render()};
+document.getElementById('fKind').onchange=e=>{S.kind=e.target.value;render()};
+document.getElementById('fPeriod').onchange=e=>{S.period=+e.target.value;render()};
+document.getElementById('printBtn').onclick=()=>alert('In the built page: Smart Print, PDF and Excel of the open tab, with the filters above printed on it.');
+render();
+</script>
+</body>
+</html>
