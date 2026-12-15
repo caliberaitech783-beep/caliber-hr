@@ -887,10 +887,12 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const manual = await readManual(pool, site, from, to), covered = new Set(manual.map(m => m.day));
       // An unlocked day without a manual mark is pending, not absent. Older locked days remain exactly as locked.
       const dates = selectedDates.filter(d => covered.has(d) || locked.has(d)), manualMissing = selectedDates.filter(d => !covered.has(d) && !locked.has(d));
-      const byKey = new Map();
+      const byKey = new Map(), edits = await readEdits(pool, site, from, to);
+      // A P* names its Directors' OTP request for the download (owner, 15 Dec 2026); people are keyed by biometric ID.
+      const editOf = new Map(edits.map(e => [e.biometricId + '|' + e.day, e]));
       const person = p => { let row = byKey.get(p.key); if (!row) { row = {key: p.key, code: p.code, name: p.name, designation: p.designation, department: p.department, cells: new Map()}; byKey.set(p.key, row); } return row; };
       if (locked.size < dates.length) {
-        for (const p of build(await readSources(site, from, to, manual), manual, await readEdits(pool, site, from, to), locks))
+        for (const p of build(await readSources(site, from, to, manual), manual, edits, locks))
           for (const d of p.days) if (!locked.has(d.date) && covered.has(d.date)) person(p).cells.set(d.date, {code: finalReportCode(d.final), bio: d.bio, manual: d.manual, minutes: d.minutes, remark: d.remark});
       }
       if (locked.size) for (const r of (await pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark
@@ -898,7 +900,10 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         person({key: r.person_key, code: r.employee_code, name: r.name, designation: r.designation, department: r.department})
           .cells.set(r.day, {code: finalReportCode(r.status), bio: r.bio_status, manual: r.manual_mark, minutes: r.minutes, remark: r.remark});
       const people = [...byKey.values()].map(({cells, ...p}) => {
-        const days = dates.map(date => ({date, ...(cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''})}));
+        const days = dates.map(date => {
+          const cell = cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''}, e = cell.code === 'P*' ? editOf.get(p.key + '|' + date) : null;
+          return {date, ...cell, ...(e ? {correction: {by: e.by || '', at: e.at || '', ...(e.request || {})}} : {})};
+        });
         return {...p, days, totals: finalTotals(days.map(d => d.code))};
       }).sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
       return {site: site.name, from, to, dates, manualMissing, locks, people};

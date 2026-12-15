@@ -19,7 +19,7 @@ import {randomUUID} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
 import {queueTelegram,closeTelegramMessages} from './telegram.mjs';
-import {PM_LABEL,siteStaffRegionalHr,SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
+import {PM_LABEL,SITE_HR_LABEL,siteStaffRegionalHr,SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
 import {OFFICE_SITES,isOfficeSite} from './office-staff-routing.mjs';
 import {isDriverOrOperator} from './attendance-policy.mjs';
 import {siteMatcher} from './talent-pool.mjs';
@@ -215,10 +215,11 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
     const to = [...new Set(actors)].filter(a => a && a !== actor);
     return to.length ? queueTelegram(db, `recruitment:${opening.id}:${key}`, to, [...lines, '', markup ? 'Approve here or in Caliber HR.' : `Open Caliber HR: ${HR_URL}`].join('\n'), 'mt', markup || openOnly) : null;
   };
-  const sitePm = async (db, code) => {
+  const hierarchyStep = async (db, code, label) => {
     const hierarchy = (await db.query("SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1 AND status='ACTIVE'", [code])).rows[0];
-    return [...new Set((hierarchy?.data?.steps || []).filter(s => s.label === PM_LABEL).flatMap(s => s.approvers || []).map(a => text(a).toLowerCase()).filter(Boolean))];
+    return [...new Set((hierarchy?.data?.steps || []).filter(s => s.label === label).flatMap(s => s.approvers || []).map(a => text(a).toLowerCase()).filter(Boolean))];
   };
+  const sitePm = (db, code) => hierarchyStep(db, code, PM_LABEL);
   /** Who passes the Technical round: the HOD HR picks at an office, the site's PM at a site (none = a Director). */
   async function hodsFor(db, opening, input, actor) {
     if (isOfficeSite(opening.siteCode)) {
@@ -439,9 +440,13 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       else await saveCandidate(db, candidate, {rejected: `${TECH_ROUND}: ${note}`.slice(0, 300), interview: done}, event(actor, 'Technical round failed', note));
       await audit(db, actor, result === 'PASS' ? 'INTERVIEW_PASS' : 'INTERVIEW_FAIL', candidate.id, {number: opening.number, name: candidate.name, hods: asked.hods || [], note, ...(input?.telegram ? {telegram: true} : {})});
       closing.push({like: interviewKey(opening.id, candidate.id) + '%', note: `${result === 'PASS' ? '✅ Passed' : '❌ Failed'} by ${actor} on ${stamp()}${input?.telegram ? ' (Telegram)' : ''}${note ? ': ' + note : ''}\nNothing more to do here.`});
-      // The person who sent the candidate to the round runs the HR round next ('interviewed:', so the closing above never takes it).
-      await tell(db, opening, `interviewed:${candidate.id}:${asked.sent || 0}`, [asked.sentBy], [`${result === 'PASS' ? '✅' : '❌'} Technical round of ${candidate.name} ${result === 'PASS' ? 'passed' : 'failed'} by ${actor}`,
-        head(opening), result === 'PASS' ? `Next: ${stage}.` : `Reason: ${note}`], actor);
+      /* The result goes to HR ('interviewed:', so the closing above never takes it). A pass makes the HR round due (owner,
+         15 Dec 2026: "add telegram notification to HR when HR round is due"): the site's HR Manager in Approval Master ›
+         Hierarchy, the HR who raised the opening and the HR who sent the candidate to the round; never the HOD who passed. */
+      const hr = result === 'PASS' ? [...(isOfficeSite(opening.siteCode) ? [] : await hierarchyStep(db, opening.siteCode, SITE_HR_LABEL)), opening.createdBy, asked.sentBy] : [asked.sentBy];
+      await tell(db, opening, `interviewed:${candidate.id}:${asked.sent || 0}`, hr.filter(a => a && a !== 'HR Pulse'), result === 'PASS'
+        ? [`🗓️ ${stage} due: ${candidate.name}`, head(opening), `Mobile: ${candidate.mobile}`, `Technical round passed by ${actor}${note ? ': ' + note : ''}.`, `Take the ${stage} and press Next in Recruitment Management.`]
+        : [`❌ Technical round of ${candidate.name} failed by ${actor}`, head(opening), `Reason: ${note}`], actor);
       return {decided: true, result, stage};
     },
     /** HR picks another HOD (an office), or asks the site's PM again: the earlier messages stop working. */
