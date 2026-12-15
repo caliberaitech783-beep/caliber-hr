@@ -44,3 +44,25 @@ it('gives Part 2 · Driver Trainer Print/Export with the forms waiting for a res
   await waitFor(()=>expect(dialog).toHaveTextContent('Trainer Candidate'));
   expect(dialog).toHaveTextContent('Driver Trainer – result');
 });
+
+/* Owner, 15 Dec 2026: "add the same download to Part 1 Site HR tab": every form submitted at the site, at any step. */
+it('gives Part 1 · Site HR Print/Export with every form of the site', async () => {
+  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43)}));
+  vi.spyOn(window,'fetch').mockImplementation(async()=>Response.json({roles:['hr'],actor:'site.hr',name:'Site HR',site:'Jayant OB East'}));
+  vi.mocked(telegramSend.fetchReviewQueue).mockResolvedValueOnce([
+    reviewTrial({id:'h1',formNo:'TF/2026-27/0044',site:'Jayant OB East',stage:'PART1',savedAt:'2026-12-14T05:00:00Z',fields:{'Name of candidate':'Waiting Candidate','Mobile no.':'9876500001'}} as Parameters<typeof reviewTrial>[0])!,
+    reviewTrial({id:'h2',formNo:'TF/2026-27/0045',site:'Jayant OB East',resultAt:'2026-12-13T12:00:00Z',fields:{Result:'PASS','Name of candidate':'Passed Candidate','Mobile no.':'9876500002'}})!,
+  ]);
+  const {container}=render(<TrialWorkflowPreview company="CMLL" site="Jayant OB East" region="NCL" group="OB / COAL" name="Site HR" owner="site.hr" department="Driver"/>);
+  const root=container.querySelector('div')!.shadowRoot!;
+  expect(root.querySelector('#v-hr slot[name="hr-export"]')).not.toBeNull();
+  const bar=screen.getByRole('toolbar',{name:'Vehicle trial forms – Part 1 Site HR actions'});
+  expect(bar.closest('[slot]')).toHaveAttribute('slot','hr-export');
+  // The forms have arrived once the approval route counts them; the Part 1 toolbar reads the same records.
+  await waitFor(()=>expect(root.querySelector('#route')).toHaveTextContent('waiting'));
+  fireEvent.click(within(bar).getByRole('button',{name:/Print\/Export/}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
+  const dialog=await screen.findByRole('dialog');
+  await waitFor(()=>expect(dialog).toHaveTextContent('Waiting Candidate'));
+  expect(dialog).toHaveTextContent('Passed Candidate');
+});

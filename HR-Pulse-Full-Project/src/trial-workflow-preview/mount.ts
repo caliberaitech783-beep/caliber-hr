@@ -204,6 +204,8 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if (trainers.length>1 && !draft.votes) draft.votes = trainers.map(t=>({...t,vote:''}));
     return draft;
   };
+  /** Part 1 is an entry form: its download is every trial form Site HR has submitted at the site, newest first (owner, 15 Dec 2026). */
+  const siteHrRows = () => overviewLines(sorted(records));
   /** The forms waiting for the Driver Trainer's result, as Part 2 lists them, for Print/Export (owner, 15 Dec 2026). */
   const trainerRows = () => overviewLines(waiting());
   function renderTrainer() {
@@ -1316,5 +1318,5 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if(role==='hr'&&previousRole!=='hr')void syncFromServer();
     showPending();
   }
-  return {dispose, overviewRows, approvalRows, trainerRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
+  return {dispose, overviewRows, approvalRows, trainerRows, siteHrRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
 }
