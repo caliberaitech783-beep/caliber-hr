@@ -384,7 +384,8 @@ it('returns to sign-in when the HR API rejects a saved session',async()=>{
 });
 
 it('places both settings sections around reports and opens their module chips',async()=>{
- const profile={name:'HR admin',actor:'admin',permissions:{application:'HR',hrDesktopAccess:['Master Configuration','Compliance & Statutory','Reports & MIS','Audit Logs','Administration & Settings','Others']}};
+ /* Audit Trail (owner, 15 Dec 2026): the server marks a Director or a login of every site at Admin level (auditTrail). */
+ const profile={name:'HR admin',actor:'admin',auditTrail:true,permissions:{application:'HR',hrDesktopAccess:['Master Configuration','Compliance & Statutory','Reports & MIS','Audit Logs','Administration & Settings','Others']}};
  const register={title:'Audit register',menu:'Compliance & Statutory',fields:[],canWrite:true};
  const other = (category:string,title:string) => ({...register,menu:'Others',category,title});
  const modules={complianceAuditRegister:register,contractorManpower:other('Contractor Management','Contractor Wise Manpower'),
@@ -400,7 +401,7 @@ it('places both settings sections around reports and opens their module chips',a
  const sidebar=within(screen.getByRole('navigation'));
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
  /* Owner, 12 Dec 2026: the side menu is sorted under group names; Setup ends with Other Masters and Administration & Settings, then Reports, then Others. */
- expect(names.slice(-6)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','Compliance & Statutory','Audit Logs','Others']);
+ expect(names.slice(-6)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','Compliance & Statutory','Audit Trail','Others']);
  /* Owner, 15 Dec 2026: the Dashboard and HR Analytics are one page, HR Analytics, the first menu; Reports & MIS opens it too. */
  expect(names[0]).toBe('HR Analytics');
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));

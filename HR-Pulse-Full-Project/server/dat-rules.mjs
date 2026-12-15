@@ -26,6 +26,8 @@
            This covers repeated/wrong keys and any number of duplicate punches; WH still decides P/A/HM.
    Rule 5e (owner, 15 Dec 2026): on one date, wrong-key In→In or Out→Out is a duty only when the first punch is AM
            and the last is PM. It is P only when the Employee Master's WH rating is P; otherwise it stays MP.
+           Not for a night worker: when the AM punch closes last night's duty (an In of the evening before) and the
+           PM punch starts tonight's (an Out next morning), the nights are paired as nights (15 Dec 2026).
    Rule 6  no punch of the person that day: A when their main machine (most of their punches in the dates) has other
            punches that day, DO when it has none (owner, 6 Dec 2026; mainMachines in dat-import.mjs).
    Rule 7  WH only from Employee Master; blank → "Hours missing" (HM), never inferred.
@@ -38,6 +40,11 @@
            A date with an In and an Out is P whatever the hours (8, 10 or 12 h): below WH − 1 h it is orange (hours
            short), never HD, A or MP. Only the punches of a duty that runs past midnight (a night shift) stay with that
            duty. Unchanged: punches less than 1:00 apart, or a single In, stay MP; WH blank stays HM (owner, 4 Dec 2026).
+   Rule 12 Roster change day (owner, 15 Dec 2026), from ROSTER_CHANGE_FROM: a night duty that ends on the date's morning
+           (20:00 → 08:00) and, the same date, a day duty whose In comes after that Out and by ROSTER_CHANGE_IN_BY (01:00 PM:
+           the 4 h concession after a 12 h night) is the day the roster changed. The day duty is P whatever its hours,
+           shown light purple with a dashed border (tone 'roster', rosterChange: true). An In after 01:00 PM gets no
+           concession: the date is rated as before (orange P) with a note. Status, totals and pay do not change.
    This module is pure: no database, so every rule is tested on its own (dat-rules.test.mjs). */
 
 export const MAX_DUTY_MINUTES = 16 * 60;
@@ -47,6 +54,11 @@ export const MAX_LONG_DUTY_MINUTES = 24 * 60;
 export const MIN_OUT_MINUTES = 60;
 /** Rule 11 (owner, 5 Dec 2026): first punch → last punch of the day, P whatever the hours, on this date and after. */
 export const FIRST_LAST_FROM = '2026-11-01';
+/** Rule 12 (owner, 15 Dec 2026): the roster change day, night shift then day shift on one date, marked apart. */
+export const ROSTER_CHANGE_FROM = '2026-11-01';
+/** The day shift of a roster change day is accepted from an In up to this time (4 h concession after a 12 h night). */
+export const ROSTER_CHANGE_IN_BY = '13:00';
+export const ROSTER_CHANGE_REMARK = 'Roster change: night shift then day shift, 4 h concession';
 export const FIRST_LAST_NOTE = 'hard rule from 1 Nov 2026: first In → last Out of the day = present, hours do not decide';
 /* Hard rule (owner, 5 Dec 2026, "Single-Punch Attendance and Salary Treatment"; "for November month ... make a hard
    rule and allow the payment"): a date of November 2026 whose only punch is a single one, with no duty of that date,
@@ -109,8 +121,36 @@ const whText = wh => String(Number(wh.toFixed(2)));
  * today's duty: when the later date's own In → Out already is P, that duty stands by itself.
  */
 export function pairPunches(punches, wh = null) {
-  const list = [...punches].sort((a, b) => a.at.localeCompare(b.at) || String(a.key).localeCompare(String(b.key)));
+  const ordered = [...punches].sort((a, b) => a.at.localeCompare(b.at) || String(a.key).localeCompare(String(b.key)));
   const duties = [], alone = [];
+  // Rule 5e must run before cross-date pairing. Otherwise yesterday's night In can consume today's morning Out,
+  // leaving the PM Out as a false single punch even though the screen correctly shows both same-day punches.
+  const reserved = new Set(), byDate = new Map();
+  if (Number.isFinite(wh) && wh > 0) for (const punch of ordered) {
+    if (!(isIn(punch.key) || isOut(punch.key))) continue;
+    const date = punch.at.slice(0, 10);
+    (byDate.get(date) || byDate.set(date, []).get(date)).push(punch);
+  }
+  const at = new Map(ordered.map((p, n) => [p, n])), nightPunches = new Set();
+  const nightGap = (a, b) => a && b && b.at.slice(0, 10) > a.at.slice(0, 10)
+    && seconds(b.at) - seconds(a.at) >= MIN_OUT_MINUTES * 60 && seconds(b.at) - seconds(a.at) <= MAX_DUTY_MINUTES * 60;
+  for (const [date, day] of byDate) {
+    const first = day[0], last = day.at(-1), allIn = day.every(p => isIn(p.key)), allOut = day.every(p => isOut(p.key));
+    const minutes = Math.floor((seconds(last.at) - seconds(first.at)) / 60);
+    if (date < SAME_KEY_AM_PM_FROM || day.length < 2 || !(allIn || allOut) || !crossesAmPm(first, last)
+      || minutes > MAX_DUTY_MINUTES || rateMinutes(minutes, wh).status !== 'P') continue;
+    // A night worker, not a day pair (15 Dec 2026, Kashi Prasad Yadav, Dhoptala): the morning punch closes last night's
+    // duty (an In of the evening before, or the only punch of that date) and the evening punch starts tonight's (an Out
+    // follows next morning). Reserving them would take last night's Out and leave it "Single punch: only In".
+    const before = ordered[at.get(first) - 1], after = ordered[at.get(last) + 1];
+    const lastNight = nightGap(before, first)
+      && (isIn(before.key) || ordered.filter(p => p.at.slice(0, 10) === before.at.slice(0, 10)).length === 1);
+    if (lastNight && nightGap(last, after) && isOut(after.key)) { nightPunches.add(first).add(last); continue; }
+    duties.push({date, in: first, out: last, minutes, extra: day.slice(1, -1), firstLast: true,
+      wrongKey: allIn ? 'In' : 'Out', sameKeyAmPm: true});
+    day.forEach(p => reserved.add(p));
+  }
+  const list = ordered.filter(p => !reserved.has(p));
   const leave = (p, reason) => alone.push({date: p.at.slice(0, 10), punch: p, reason});
   const gap = (a, b) => seconds(b.at) - seconds(a.at), fits = (a, b) => gap(a, b) <= MAX_DUTY_MINUTES * 60;
   let i = 0;
@@ -150,6 +190,8 @@ export function pairPunches(punches, wh = null) {
   }
   oneHourDuties(list, duties, alone);
   firstLastDays(list, duties, alone);
+  // nightKept: a night the night-worker exception above kept, so Final Report › Refresh can write it on a locked day.
+  if (nightPunches.size) for (const d of duties) if ([d.in, d.out, ...d.extra].some(p => nightPunches.has(p))) d.nightKept = true;
   return {duties, alone};
 }
 
@@ -181,6 +223,16 @@ function firstLastDays(list, duties, alone) {
     changed = true;
   }
   if (changed) duties.sort((x, y) => x.in.at.localeCompare(y.in.at));
+}
+
+/** Rule 12: the night duty that ends on this date's morning and the day duty of this date that starts after it. */
+function rosterChangeOf(date, duties, dayDuties) {
+  if (date < ROSTER_CHANGE_FROM) return null;
+  const night = duties.find(d => d.date < date && d.out.at.slice(0, 10) === date);
+  if (!night) return null;
+  const day = dayDuties.find(d => d.in.at.slice(0, 10) === date && d.in.at > night.out.at && d.out.at.slice(0, 10) === date && Number(d.out.at.slice(11, 13)) >= 12);
+  if (!day) return null;
+  return {night, day, within: day.in.at.slice(11, 16) <= ROSTER_CHANGE_IN_BY};
 }
 
 /** The fewest minutes that make a date P by Rule 4 (orange from WH/2, never above WH − 1 h). */
@@ -282,7 +334,8 @@ export function rateDays({punches, dates, wh, machineDays}) {
       // marked carries wrongKey ('In' | 'Out') when the dot is for Rule 5d, so the screen can say why.
       const mark = marked ? {marked: true, ...(wrongKey ? {wrongKey} : {})} : {};
       // Rule 11: firstLast tells Rectification and Final Report that the date is P by the 5 Dec 2026 hard rule.
-      const hard = date >= FIRST_LAST_FROM, byRule = hard && dayDuties.some(d => d.firstLast) ? {firstLast: true} : {};
+      const hard = date >= FIRST_LAST_FROM, byRule = {...(hard && dayDuties.some(d => d.firstLast) ? {firstLast: true} : {}),
+        ...(dayDuties.some(d => d.nightKept) ? {nightKept: true} : {})};
       if (hours === null) return {...base, status: 'HM', tone: '', calc: [...lines, ...sum, '= ' + hm(minutes) + ', WH missing in Employee Master → Hours missing']};
       // Rule 5c: a duty of more than 16:00 makes the date P (violet).
       if (dayDuties.some(d => d.long)) return {...base, status: 'P', tone: 'violet', ...mark, ...byRule,
@@ -294,6 +347,11 @@ export function rateDays({punches, dates, wh, machineDays}) {
       if (sameKeyAmPm && rated.status !== 'P') return {...base, status: 'MP', tone: '', ...mark,
         box: [`${hm(minutes)} h between AM and PM punches`, `P from ${hm(pLimitMinutes(hours))} h`],
         calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)}, same-key AM → PM below the P limit → MP`]};
+      // Rule 12 (owner, 15 Dec 2026): night shift ended this morning, day shift In by 01:00 PM → P, light purple dashed.
+      const change = hard ? rosterChangeOf(date, duties, dayDuties) : null;
+      if (change?.within) return {...base, status: 'P', tone: 'roster', ...mark, ...byRule, rosterChange: true,
+        calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)}`, `Roster change: night duty ended ${dayLabel(date)} ${clock(change.night.out.at)}, day shift In ${clock(change.day.in.at)}, by 01:00 PM (4 h concession) → P`]};
+      if (change) lines.push(`Roster change day, but the day shift In ${clock(change.day.in.at)} is after 01:00 PM: no concession`);
       // Rule 11 (owner, 5 Dec 2026): from 1 Nov 2026 an In and an Out make the date P whatever the hours; short hours are orange.
       if (hard && rated.status !== 'P' && !sameKeyAmPm) return {...base, status: 'P', tone: 'orange', ...mark, firstLast: true,
         calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)} → P (orange: hours short; ${FIRST_LAST_NOTE})`]};
@@ -315,7 +373,7 @@ export function exemptDay(day) {
   return {...rest, status: 'P', tone: 'green', exception: true, calc: [...(day.calc || []).filter(line => !/^→ MP$/.test(line)), EXCEPTION_NOTE]};
 }
 
-/** The totals of one person's days: counts per status (orange P apart; violet P counts as P) and the minutes worked. */
+/** The totals of one person's days: counts per status (orange P apart; violet and roster change P count as P) and the minutes worked. */
 export function totals(days) {
   const out = {P: 0, POrange: 0, HD: 0, A: 0, MP: 0, DO: 0, HM: 0, minutes: 0};
   for (const d of days) {

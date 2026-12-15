@@ -99,7 +99,7 @@ export default function LpcSalary({grant}:{grant:string}){
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
 
-  useEffect(()=>{let live=true;api<Site[]>(grant,'payroll?sites=1').then(list=>{if(!live)return;setSites(list);if(list.length===1)setSite(list[0].id);}).catch(e=>live&&setError(e.message));return()=>{live=false;};},[grant]);
+  useEffect(()=>{let live=true;api<Site[]>(grant,'payroll?sites=1').then(rows=>{if(!live)return;const list=rows;setSites(list);if(list.length===1)setSite(list[0].id);}).catch(e=>live&&setError(e.message));return()=>{live=false;};},[grant]);
   const load=async()=>{
     if(!site||!month)return;
     setLoading(true);setError('');

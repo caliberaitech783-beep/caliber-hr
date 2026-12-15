@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api,type Field,type Lookup} from './api';
 import TransferPicker from './TransferPicker';
+import {siteIdChoices} from './offeredSites';
 
 /* Employee transfer form boxes (owner, 23 Nov 2026):
    - From location comes first and lists only the sites this login covers (chosen by itself when there is one).
@@ -53,13 +54,10 @@ export default function TransferField({grant,field,data,setData,lookups,disabled
   const siteLabel=(x:Lookup)=>x.name.trim().replace(/\s+/g,' ');
   const siteKey=(x?:Lookup)=>x?siteLabel(x).toLowerCase():'';
   const selectedSite=sites.find(x=>x.id===value);
-  const siteByName=new Map<string,Lookup>();
-  for(const site of sites){
-    const name=siteKey(site);
-    if(!siteByName.has(name)||site===selectedSite)siteByName.set(name,site);
-  }
-  const siteList=[...siteByName.values()];
-  const fromName=siteKey(sites.find(x=>x.id===fromSiteId));
+  /* Owner, 15 Dec 2026: the offered sites only, by their names (src/offeredSites.ts); one line per site. */
+  const siteList=siteIdChoices(sites,key==='fromSiteId'||key==='toSiteId'?value:'').map(choice=>({...(sites.find(x=>x.id===choice.value) as Lookup),name:choice.label}));
+  const listed=(id?:string)=>siteList.find(x=>x.id===id)||sites.find(x=>x.id===id);
+  const fromName=siteKey(listed(fromSiteId));
   /* One site for this login: choose it straight away. */
   useEffect(()=>{if(key==='fromSiteId'&&!value&&!disabled&&siteList.length===1)setData(d=>({...d,fromSiteId:siteList[0].id}));},[key,value,disabled,siteList.length]);// eslint-disable-line react-hooks/exhaustive-deps
   const siteOption=(site:Lookup)=>({value:site.id,label:siteLabel(site)});
@@ -67,9 +65,9 @@ export default function TransferField({grant,field,data,setData,lookups,disabled
     placeholder={sites.length?'Search sites…':'No site is assigned to this login'}
     options={siteList.map(siteOption)} savedLabel={value?'Current site':undefined}
     onChange={next=>{
-      const nextName=siteKey(sites.find(x=>x.id===next));
+      const nextName=siteKey(listed(next));
       setData(d=>d.fromSiteId===next?d:{...d,fromSiteId:next,employeeId:'',fromDesignation:'',fromManager:'',
-        ...(nextName&&siteKey(sites.find(x=>x.id===d.toSiteId))===nextName?{toSiteId:'',toManager:''}:{})});
+        ...(nextName&&siteKey(listed(String(d.toSiteId||'')))===nextName?{toSiteId:'',toManager:''}:{})});
     }}/>;
   if(key==='employeeId'){
     const staff=options?.employees||[];
@@ -83,7 +81,7 @@ export default function TransferField({grant,field,data,setData,lookups,disabled
   if(key==='toSiteId')return <TransferPicker {...picker} disabled={disabled||!data.employeeId}
     placeholder={data.employeeId?'Search sites…':'Choose the employee first'}
     options={siteList.filter(x=>x.id!==fromSiteId&&siteKey(x)!==fromName).map(siteOption)}
-    savedLabel={value?selectedSite?siteLabel(selectedSite):'Existing inactive site':undefined}/>;
+    savedLabel={value?selectedSite?siteLabel(listed(value)||selectedSite):'Existing inactive site':undefined}/>;
   if(key==='fromDesignation'||key==='toDesignation')return <ListOrOther label={field.label} value={value} disabled={disabled} required={field.required} onChange={set}
     options={(options?.designations||[]).map(name=>({label:name,value:name}))} placeholder={options?'Select designation…':'Loading designations…'}/>;
   const managers=(key==='fromManager'?options?.fromManagers:options?.toManagers)||[],site=key==='fromManager'?fromSiteId:toSiteId;

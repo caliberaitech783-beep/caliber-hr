@@ -6,6 +6,7 @@ import {createAadhaarReader} from './aadhaar-ocr.mjs';
 import {workflowChatIds} from './telegram.mjs';
 import {gzip} from 'node:zlib';
 import {recordRead} from './read-times.mjs';
+import {auditRun,auditContext,requestContext,withLogin} from './audit-context.mjs';
 /* Answers of 1 KB or more are sent compressed when the caller accepts it (owner, 28 Nov 2026). A month of a site's
    attendance is about 3 MB of JSON and a twentieth of that compressed; on a site's slow line the size was most of the wait. */
 export const COMPRESS_FROM_BYTES=1024;
@@ -17,7 +18,10 @@ async function body(req,limit=2_000_000) {
   catch { throw problem('A valid JSON object is required'); }
 }
 export function createApi({ query, service, authenticate=async()=>null, allowedOrigin='https://hrpulse.cmll.in', readAadhaar=createAadhaarReader(), release='2026-10-22-modules-v1', startupChecks, behindAzure=Boolean(process.env.WEBSITE_SITE_NAME) }) {
-  return createServer(async(req,res)=>{
+  // Audit Trail (audit-context.mjs): every request runs with its own context, so each audit line it writes carries the
+  // login and the system (IP, browser, device) it came from.
+  return createServer((req,res)=>auditRun(requestContext(req,String(req.url||'').split('?')[0]),()=>handle(req,res)));
+  async function handle(req,res){
     // Biometric attendance was permanently removed. Old machines receive a terminal response; no data is read.
     if(/^\/iclock\//.test(req.url||'')){
       const reply=(status,text)=>res.writeHead(status,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end(text);
@@ -57,7 +61,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
     if(req.headers.origin)res.setHeader('Access-Control-Allow-Origin',allowedOrigin);
     if(req.method==='OPTIONS'){
       res.setHeader('Access-Control-Allow-Methods','GET, POST, PUT, PATCH, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type, X-HR-Screen');
       res.setHeader('Access-Control-Max-Age','600');return res.writeHead(204).end();
     }
     const url=new URL(req.url,'http://localhost');const path=url.pathname;
@@ -233,11 +237,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/loan-flows':'loanFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&!simple[path]&&!['/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const profile=token&&await authenticate(token);
       if(!profile)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
       by=String(profile.actor||'').slice(0,80);
+      withLogin(auditContext(),profile);
       // Dashboard › Working now (working-now.mjs): this login is signed in now. Never waited for, never a reason to fail.
       service?.noteWorking?.(profile);
       if(path==='/api/aadhaar/scan'){
@@ -310,6 +315,9 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(path==='/api/hierarchies'&&req.method==='POST')result=await service.saveHierarchy(profile,await body(req));
       else if(path==='/api/transfer-flows'&&req.method==='POST')result=await service.saveTransferFlow(profile,await body(req));
       else if(path==='/api/loan-flows'&&req.method==='POST')result=await service.saveLoanFlow(profile,await body(req,8_000));
+      // Reports › Audit Trail (audit-trail.mjs): Directors and a login of every site at Admin level only.
+      else if(path==='/api/audit-trail'&&req.method==='GET')result=await service.auditTrail(profile,url.searchParams);
+      else if(path==='/api/audit-trail'&&req.method==='POST')result=await service.auditTrailAction(profile,await body(req,16_000));
       else if(path==='/api/dashboard'&&req.method==='GET')result=await service.dashboard(profile,url.searchParams);
       else if(path==='/api/dashboard/list'&&req.method==='GET')result=await service.dashboardList(profile,url.searchParams);
       else if(path==='/api/hr-analytics'&&req.method==='GET')result=await service.hrAnalytics(profile,url.searchParams);
@@ -346,5 +354,5 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(status===500)console.error('Request failed:',req.method,String(req.url).split('?')[0],error.code??'',String(error.message??error).slice(0,200));
       return send(status,{error:status===500?'Unable to complete the request. Try again.':error.message,...(status!==500&&Array.isArray(error.problems)?{problems:error.problems}:{})});
     }
-  });
+  }
 }

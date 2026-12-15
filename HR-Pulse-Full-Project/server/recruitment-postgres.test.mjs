@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {createRecruitment,FINAL,OFFER_SENT,OFFER_WAITING} from './recruitment.mjs';
+import {createRecruitment,FINAL,OFFER_SENT,OFFER_WAITING,TECH_ROUND} from './recruitment.mjs';
 
 const schema = name => readFile(new URL('./' + name, import.meta.url), 'utf8');
 const login = (actor, menus = ['Recruitment Management'], site) => ({actor, name: actor.toUpperCase(), permissions: {application: 'HR', hrDesktopAccess: menus, ...(site ? {site} : {})}});
@@ -96,15 +96,39 @@ export async function recruitmentScenario(pool) {
   await service.careersApply({job: 'REQ-26-27-001', name: 'Arjun Autofill', mobile: '9000000008', website: 'https://example.com'}, '1');
   assert.ok((await pool.query("SELECT 1 FROM hr_recruitment_candidates WHERE mobile='9000000008'")).rows.length, 'an autofilled website box never drops a real application');
   await pool.query("DELETE FROM hr_recruitment_candidates WHERE mobile='9000000008'");
-  for (const [name, mobile] of [['Bina Sahu', '9000000002'], ['Chetan Pal', '9000000003']]) await act(sitehr, {action: 'addCandidate', openingId: raised.id, name, mobile, source: 'Walk-in'});
+  for (const [name, mobile] of [['Bina Sahu', '9000000002'], ['Chetan Pal', '9000000003'], ['Deepa Rao', '9000000004']]) await act(sitehr, {action: 'addCandidate', openingId: raised.id, name, mobile, source: 'Walk-in'});
   let view = await one(sitehr, raised.id);
-  assert.deepEqual(view.stages, ['Applied', 'Shortlisted', 'HR round', 'Director round', OFFER_WAITING, OFFER_SENT, FINAL]);
+  assert.deepEqual(view.stages, ['Applied', 'Shortlisted', TECH_ROUND, 'HR round', 'Director round', OFFER_WAITING, OFFER_SENT, FINAL]);
   const id = name => view.candidates.find(c => c.name === name);
   const move = async (name, extra = {}) => { const c = id(name); const r = await act(sitehr, {action: 'move', openingId: raised.id, candidateId: c.id, version: c.version, ...extra}); view = await one(sitehr, raised.id); return r; };
   assert.equal(id('Anil Verma').source, 'Caliber careers page');
 
   // Through the rounds to the offer, which waits for a Director; HR cannot send it.
-  for (const name of ['Anil Verma', 'Bina Sahu']) for (let i = 0; i < 3; i++) await move(name);
+  // The Technical round (owner, 15 Dec 2026): only the site's PM (its HOD) or a Director passes it; then HR's round.
+  for (const name of ['Anil Verma', 'Bina Sahu', 'Deepa Rao']) for (let i = 0; i < 2; i++) await move(name);
+  assert.deepEqual([id('Anil Verma').stage, id('Anil Verma').interview.hods, id('Anil Verma').interview.sent], [TECH_ROUND, ['pmjayant'], 1]);
+  const interviewAsk = await outbox(`recruitment:${raised.id}:interview:${id('Anil Verma').id}:%`);
+  assert.deepEqual(interviewAsk.map(r => r.actor), ['pmjayant'], 'the HOD is told, never the sender');
+  assert.deepEqual(buttons(interviewAsk[0]).slice(0, 2), [`rc:p:${id('Anil Verma').id}:1`, `rc:f:${id('Anil Verma').id}:1`]);
+  await assert.rejects(move('Anil Verma'), /passed only by pmjayant \(HOD\) or a Director/, 'HR cannot move it on');
+  await assert.rejects(act(sitehr, {action: 'interview', openingId: raised.id, candidateId: id('Anil Verma').id, result: 'PASS'}), {status: 403});
+  assert.equal((await list(pm)).find(x => x.id === raised.id).interviewsMine, 3, 'the PM sees the rounds waiting for him without the menu');
+  assert.match((await tap('vinodpinjarkar', `rc:p:${id('Anil Verma').id}:1`)).text, /not open to your login/);
+  assert.equal((await tap('pmjayant', `rc:p:${id('Anil Verma').id}:1`)).text, 'Anil Verma passed the Technical round. The HR round is next.');
+  await settle();
+  assert.equal(closedMessages.at(-1).like, `recruitment:${raised.id}:interview:${id('Anil Verma').id}:%`);
+  const due = await outbox(`recruitment:${raised.id}:interviewed:%`);
+  assert.deepEqual(due.map(r => r.actor), ['jayantsitehr'], 'HR hears the HR round is due: the site HR Manager, the raiser and the sender (one person here), never the HOD');
+  assert.match(due[0].message, /^🗓️ HR round due: Anil Verma\n.*\nMobile: 9000000001\nTechnical round passed by pmjayant/);
+  assert.match((await tap('pmjayant', `rc:f:${id('Anil Verma').id}:1`)).text, /^Already decided: Technical round passed by pmjayant/);
+  // A Director passes without the menu; a fail on Telegram asks again and takes the candidate out.
+  await act(director2, {action: 'interview', openingId: raised.id, candidateId: id('Bina Sahu').id, version: id('Bina Sahu').version, result: 'PASS'});
+  const deepa = id('Deepa Rao');
+  assert.deepEqual((await tap('pmjayant', `rc:f:${deepa.id}:1`)).markup.inline_keyboard[0].map(b => b.callback_data), [`rc:F:${deepa.id}:1`, `rc:k:${deepa.id}:1`]);
+  assert.equal((await tap('pmjayant', `rc:F:${deepa.id}:1`)).text, 'Deepa Rao failed the Technical round.');
+  view = await one(sitehr, raised.id);
+  assert.deepEqual([id('Bina Sahu').stage, id('Bina Sahu').interview.by, id('Deepa Rao').rejected], ['HR round', 'manishchadda', 'Technical round (HOD): Failed on Telegram']);
+  for (const name of ['Anil Verma', 'Bina Sahu']) await move(name);
   assert.equal(id('Anil Verma').stage, 'Director round');
   await assert.rejects(move('Anil Verma', {salary: '₹85,000', joiningDate: '2026-12-01'}), /joining date from today/);
   await move('Anil Verma', {salary: '₹85,000 a month', joiningDate: '2027-01-02'});
@@ -159,7 +183,11 @@ export async function recruitmentScenario(pool) {
   await act(sitehr, {action: 'addCandidate', openingId: drive.id, name: 'Dinesh Uike', mobile: '9000000011', licence: 'MH3420110012345'});
   let dv = await one(sitehr, drive.id);
   const step = async extra => { const c = dv.candidates[0]; await act(sitehr, {action: 'move', openingId: drive.id, candidateId: c.id, version: c.version, ...extra}); dv = await one(sitehr, drive.id); };
+  // Document check, then the oral / written test (Question Library, 15 Dec 2026), then the vehicle trial.
   await step(); await step();
+  assert.equal(dv.candidates[0].stage, 'Oral / written test');
+  await step();
+  assert.match(dv.candidates[0].history.at(-1).note, /Oral \/ written test: no marks written/);
   assert.equal(dv.candidates[0].stage, 'Vehicle trial');
   // The Trial Form to pick: PASS forms of the opening's site only, name and date, never an identity number.
   const trial = (code, siteName, result, name) => pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE','t','t')",
@@ -174,10 +202,58 @@ export async function recruitmentScenario(pool) {
   await assert.rejects(step({tfNumber: 'TF-15'}), /Trial Form number/);
   await step({tfNumber: 'tf/2026-27/015'});
   assert.deepEqual([dv.candidates[0].stage, dv.candidates[0].tfNumber], ['Medical / VT', 'TF/2026-27/015']);
+  assert.equal(dv.candidates[0].interview, null, 'a driver post has no Technical round');
+
+  // An office (Nagpur CO): HR picks the HOD who takes the Technical round, and can change him.
+  await pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'sites','CMLL-CO','Nagpur CO','{}','ACTIVE','t','t') ON CONFLICT DO NOTHING");
+  const officeSite = (await pool.query("SELECT id::text AS id FROM hr_records WHERE kind='sites' AND code='CMLL-CO'")).rows[0];
+  const nagpurhr = login('nagpurhr', ['Recruitment Management'], 'CMLL-CO');
+  const office = await act(nagpurhr, {action: 'create', ...form, siteId: officeSite.id, designation: 'Executive', department: 'Administration', posts: 1, rounds: ['Trade test']});
+  await pool.query("UPDATE hr_recruitment_openings SET status='OPEN' WHERE id=$1", [office.id]);
+  await act(nagpurhr, {action: 'addCandidate', openingId: office.id, name: 'Anoop Paul', mobile: '9000000021'});
+  let ov = await one(nagpurhr, office.id);
+  assert.deepEqual(ov.stages.slice(2, 5), [TECH_ROUND, 'HR round', 'Trade test']);
+  assert.ok(Array.isArray(ov.hodChoices), 'the HOD list for an office');
+  const officeMove = async extra => { const c = ov.candidates[0]; const r = await act(nagpurhr, {action: 'move', openingId: office.id, candidateId: c.id, version: c.version, ...extra}); ov = await one(nagpurhr, office.id); return r; };
+  await officeMove();
+  await assert.rejects(officeMove(), /Choose the HOD/);
+  await assert.rejects(officeMove({hod: 'nagpurhr'}), /Choose another HOD/);
+  await officeMove({hod: 'DeptHeadNagpur'});
+  assert.deepEqual(ov.candidates[0].interview.hods, ['deptheadnagpur']);
+  assert.deepEqual((await outbox(`recruitment:${office.id}:interview:%`)).map(r => r.actor), ['deptheadnagpur']);
+  const changed = await act(nagpurhr, {action: 'changeHod', openingId: office.id, candidateId: ov.candidates[0].id, hod: 'otherhod'});
+  assert.deepEqual(changed.hods, ['otherhod']);
+  await settle();
+  assert.equal(closedMessages.at(-1).like, `recruitment:${office.id}:interview:${ov.candidates[0].id}:1:%`, 'the first HOD\'s message stops working');
+  await assert.rejects(act(login('deptheadnagpur', []), {action: 'interview', openingId: office.id, candidateId: ov.candidates[0].id, result: 'PASS'}), {status: 404});
+  ov = await one(nagpurhr, office.id);
+  await act(login('otherhod', []), {action: 'interview', openingId: office.id, candidateId: ov.candidates[0].id, version: ov.candidates[0].version, result: 'PASS', remark: 'Good grip on the work'});
+  ov = await one(nagpurhr, office.id);
+  assert.deepEqual([ov.candidates[0].stage, ov.candidates[0].interview.note], ['HR round', 'Good grip on the work']);
+  assert.deepEqual((await outbox(`recruitment:${office.id}:interviewed:%`)).map(r => r.actor), ['nagpurhr'], 'the office HR hears the HR round is due');
+
+  // Running openings take the new rounds at the start of the server (owner: "Apply to them too"): one passed by HR
+  // alone goes back to the Technical round; one never asked is asked; a second start changes nothing.
+  await pool.query("UPDATE hr_recruitment_openings SET rounds=$2 WHERE id=$1", [office.id, JSON.stringify(['Technical round', 'Trade test'])]);
+  const old = await pool.query("UPDATE hr_recruitment_openings SET rounds=$2 WHERE id=$1 RETURNING id", [raised.id, JSON.stringify(['HR round', 'Technical round', 'Director round'])]);
+  assert.equal(old.rowCount, 1);
+  for (const [name, mobile, stage] of [['Esha Kale', '9000000031', 'Director round'], ['Farid Khan', '9000000032', 'Technical round'], ['Gopal Das', '9000000033', 'Shortlisted']])
+    await pool.query("INSERT INTO hr_recruitment_candidates(id,opening_id,name,mobile,stage,added_by) VALUES(gen_random_uuid(),$1,$2,$3,$4,'t')", [raised.id, name, mobile, stage]);
+  await pool.query("INSERT INTO hr_recruitment_candidates(id,opening_id,name,mobile,stage,added_by) VALUES(gen_random_uuid(),$1,'Hari Office','9000000034','Trade test','t')", [office.id]);
+  assert.deepEqual(await service.alignRecruitmentRounds(), {changed: 2, moved: 3});
+  view = await one(sitehr, raised.id);
+  assert.deepEqual(view.opening.rounds, [TECH_ROUND, 'HR round', 'Director round']);
+  assert.deepEqual(['Esha Kale', 'Farid Khan', 'Gopal Das', 'Anil Verma'].map(n => id(n).stage), [TECH_ROUND, TECH_ROUND, 'Shortlisted', FINAL]);
+  assert.deepEqual(id('Esha Kale').interview.hods, ['pmjayant']);
+  assert.equal((await outbox(`recruitment:${raised.id}:interview:${id('Esha Kale').id}:%`)).length, 1, 'the site PM is asked');
+  ov = await one(nagpurhr, office.id);
+  const hari = ov.candidates.find(c => c.name === 'Hari Office');
+  assert.deepEqual([hari.stage, hari.interview.chooseHod, ov.candidates.find(c => c.name === 'Anoop Paul').stage], [TECH_ROUND, true, 'HR round'], 'an office waits for HR to pick the HOD');
+  assert.deepEqual(await service.alignRecruitmentRounds(), {changed: 0, moved: 0});
 
   // Every change is in the audit.
   const audit = (await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='recruitment' GROUP BY action ORDER BY action")).rows;
-  assert.deepEqual(audit.map(a => a.action), ['APPROVE', 'APPROVE_OFFER', 'CLOSE', 'CREATE', 'MOVE', 'PUBLISH', 'REJECT', 'REJECT_CANDIDATE', 'REOPEN', 'TO_JOINING']);
+  assert.deepEqual(audit.map(a => a.action), ['ALIGN_ROUNDS', 'APPROVE', 'APPROVE_OFFER', 'CHANGE_HOD', 'CLOSE', 'CREATE', 'INTERVIEW_FAIL', 'INTERVIEW_PASS', 'MOVE', 'PUBLISH', 'REJECT', 'REJECT_CANDIDATE', 'REOPEN', 'TO_JOINING']);
 }
 
 // CI runs this only against its disposable PostgreSQL service, never production.

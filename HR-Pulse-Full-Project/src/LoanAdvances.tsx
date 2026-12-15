@@ -1,8 +1,11 @@
 import {useEffect,useMemo,useState,type FormEvent,type ReactNode} from 'react';
-import {Download,Landmark,Plus,RefreshCw,Search,Upload,X} from 'lucide-react';
+import {Download,FileSpreadsheet,Landmark,Plus,RefreshCw,Search,Upload,X} from 'lucide-react';
 import {api} from './api';
 import {downloadExcel} from './excelFiles';
 import LoanImport from './LoanImport';
+import {LOAN_EXPORT_COLUMNS,downloadLoanWorkbook,loanExportLines,sheetLines,type TabSheet} from './loanExport';
+import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import {listKey} from './smartPrint/smartPrintModel';
 import {monthText} from './loanExcel';
 import './loan-advances.css';
 
@@ -91,6 +94,16 @@ export function derive(loan:Loan,salaryMonth:string):Derived{
  const site=loan.currentSite||loan.site;
  return {site,moved:!!loan.currentSite&&loan.currentSite!==loan.site,recovered:s.recovered,sheet,pending,status,
   missed:cancelled?0:s.lines.filter(l=>l.status==='Not recovered'&&!(l.month===salaryMonth&&sheet>0)).length,next,emiNow,end:s.endMonth};
+}
+/** The card's month by month: the salary sheet's amount counts in the month in progress, the balance after each month. */
+export function scheduleShown(row:Row,salaryMonth:string){
+ let left=row.amount;const shown:(Line&{inSheet:boolean;shown:string;by:string})[]=[];
+ // Balance after is counted here, so the salary sheet's amount counts even where the schedule had the month as not recovered.
+ for(const line of row.schedule.lines){const inSheet=line.month===salaryMonth&&(line.status==='Due'||line.status==='Foreclosure'||(line.status==='Not recovered'&&row.d.sheet>0));
+  if(left<=0.005&&line.status!=='Recovered')break;const amount=inSheet?row.d.sheet:line.status==='Due'||line.status==='Foreclosure'?Math.min(line.amount,left):line.amount;
+  left=round(Math.max(0,left-amount));const status=inSheet?'In salary sheet':line.status;
+  shown.push({...line,amount,balance:left,inSheet,shown:status,by:line.sources?.join(', ')||(status==='Not recovered'?'nothing taken':status==='Recovered'?'':'salary')});}
+ return shown;
 }
 export type MonthLine={row:Row;opening:number;given:number;due:number;recovered:number;sheet:number;short:number;closing:number;projected:boolean};
 /** A loan in one month: opening + given − recovered − in salary sheet = closing (a month not yet in salary: closing at the due). */
@@ -185,7 +198,7 @@ const STATUS_CLASS:Record<string,string>={Active:'la-p-act','Not started':'la-p-
  Recovered:'la-p-cl','In salary sheet':'la-p-app',Due:'la-p-due',Foreclosure:'la-p-fc','Not recovered':'la-p-miss',Given:'la-p-due','EMI changed':'la-p-app','Recovery removed':'la-p-miss'};
 const Pill=({children}:{children:string})=><span className={'la-pill '+(STATUS_CLASS[children]||'')}>{children}</span>;
 type Tab='register'|'month'|'site'|'day';
-type Panel=null|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel';
+type Panel=null|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel'|'delete';
 type Sort={key:string;dir:1|-1};
 type ListView={title:string;rows:Row[]};
 
@@ -206,6 +219,7 @@ export default function LoanAdvances({grant}:{grant:string}){
  const[dayFrom,setDayFrom]=useState(''),[dayTo,setDayTo]=useState(''),[dayKind,setDayKind]=useState('');
  const[openId,setOpenId]=useState<string|null>(null),[panel,setPanel]=useState<Panel>(null),[act,setAct]=useState<Record<string,string>>({}),[editDraft,setEditDraft]=useState(blank);
  const[list,setList]=useState<ListView|null>(null),[importing,setImporting]=useState(false);
+ const[deleting,setDeleting]=useState<{id:string;reason:string}|null>(null);
  const[adding,setAdding]=useState(false),[find,setFind]=useState(''),[people,setPeople]=useState<Person[]|null>(null),[picked,setPicked]=useState<Person|null>(null),[draft,setDraft]=useState(blank);
 
  async function load(cancelled=showCancelled){
@@ -295,6 +309,8 @@ export default function LoanAdvances({grant}:{grant:string}){
   if(range==='last'){const m=addMonth(today.slice(0,7),-1);setDayFrom(m+'-01');setDayTo(lastDay(m));}
  }
 
+ const siteLabel=!sites.length?'All sites':sites.length===1?sites[0]:`${sites.length} sites`;
+
  /* ----- Export what is on screen ----- */
  async function exportTab(){
   try{
@@ -303,20 +319,40 @@ export default function LoanAdvances({grant}:{grant:string}){
     await downloadExcel(`Loan-and-Advances-Register-${today}.xlsx`,columns,sorted.map(r=>({'Employee ID':r.employeeId,Name:r.name,Designation:r.designation,Site:r.d.site,'Given at site':r.site,Type:r.type,
      Purpose:r.purpose,'Sanction date':dmy(r.sanctionDate),'Issue date':dmy(r.issueDate),Amount:r.amount,'First deduction':monthText(r.startMonth),'EMI now':r.d.emiNow,Recovered:r.d.recovered,
      'In salary sheet':r.d.sheet,Pending:r.d.pending,'Next due month':r.d.next?monthText(r.d.next.month):'','Next due':r.d.next?.amount??'','Ends':r.cancelledAt?'':monthText(r.d.end),Status:r.d.status,Remarks:r.remarks})));
-   }else if(tab==='month'){
-    const columns=['Employee ID','Name','Site','Type','Opening','Given this month','Due','Recovered','In salary sheet','Short / missed','Closing'];
-    await downloadExcel(`Loan-and-Advances-${month}.xlsx`,columns,monthLines.map(l=>({'Employee ID':l.row.employeeId,Name:l.row.name,Site:l.row.d.site,Type:l.row.type,Opening:l.opening,
-     'Given this month':l.given,Due:l.due,Recovered:l.recovered,'In salary sheet':l.sheet,'Short / missed':l.short,Closing:l.closing})));
-   }else if(tab==='site'){
-    const columns=['Site',...siteColumns.map(c=>c.label)];
-    await downloadExcel(`Loan-and-Advances-Sites-${siteMonth}.xlsx`,columns,siteGroups.map(g=>({Site:g.site,...Object.fromEntries(siteColumns.map(c=>[c.label,c.value(g.rows)]))})));
    }else{
-    const columns=['Date','What','Employee ID','Name','Site','Type','Given','Recovered','Details','By'];
-    await downloadExcel(`Loan-and-Advances-Day-book-${dayFrom}-to-${dayTo}.xlsx`,columns,entries.map(e=>({Date:dmy(e.day),What:e.kind,'Employee ID':e.row.employeeId,Name:e.row.name,
-     Site:e.row.d.site,Type:e.row.type,Given:e.given||'',Recovered:e.recovered||'',Details:e.details,By:e.by})));
+    const sheet=tabSheet()!;
+    await downloadExcel(`Loan-and-Advances-${sheet.file}.xlsx`,sheet.columns,sheet.rows);
    }
   }catch(e){setError((e as Error).message);}
  }
+
+ /* Each tab's own lines: the same for its Export to Excel, its Print/Export and the first sheet of its full details. */
+ const MONTH_COLUMNS=['Employee ID','Name','Site','Type','Opening','Given this month','Due','Recovered','In salary sheet','Short / missed','Closing'];
+ const SITE_COLUMNS=['Site',...siteColumns.map(c=>c.label),'Recovered so far (%)'];
+ const DAY_COLUMNS=['Date','What','Employee ID','Name','Site','Type','Given','Recovered','Details','By'];
+ const monthSheet=():TabSheet=>({name:`Month view ${monthText(month)}`,file:month,columns:MONTH_COLUMNS,rows:monthLines.map(l=>({'Employee ID':l.row.employeeId,Name:l.row.name,
+  Site:l.row.d.site,Type:l.row.type,Opening:l.opening,'Given this month':l.given,Due:l.due,Recovered:l.recovered,'In salary sheet':l.sheet,'Short / missed':l.short,Closing:l.closing}))});
+ const siteSheet=():TabSheet=>({name:`Site summary ${monthText(siteMonth)}`,file:`Sites-${siteMonth}`,columns:SITE_COLUMNS,rows:siteGroups.map(g=>{
+  const sanctioned=siteColumns[2].value(g.rows),got=siteColumns[3].value(g.rows)+siteColumns[4].value(g.rows);
+  return {Site:g.site,...Object.fromEntries(siteColumns.map(c=>[c.label,c.value(g.rows)])),'Recovered so far (%)':sanctioned?Math.round(got/sanctioned*100):0};})});
+ const daySheet=():TabSheet=>({name:'Day book',file:`Day-book-${dayFrom}-to-${dayTo}`,columns:DAY_COLUMNS,rows:entries.map(e=>({Date:dmy(e.day),What:e.kind,'Employee ID':e.row.employeeId,
+  Name:e.row.name,Site:e.row.d.site,Type:e.row.type,Given:e.given||'',Recovered:e.recovered||'',Details:e.details,By:e.by}))});
+ const tabSheet=()=>tab==='month'?monthSheet():tab==='site'?siteSheet():tab==='day'?daySheet():undefined;
+ /* The loans behind the tab's lines, each once, in the tab's order. */
+ const tabLoans=():Row[]=>[...new Map((tab==='month'?monthLines.map(l=>l.row):tab==='site'?siteGroups.flatMap(g=>g.rows):tab==='day'?entries.map(e=>e.row):sorted).map(r=>[r.id,r])).values()];
+
+ /* Full details of the lines of the tab open (owner, 15 Dec 2026: "need the download option with full details" on the
+    Register, then "add the same download to the other loan tabs"): on Month view, Site summary and Day book the tab's own
+    sheet first, then the Register's five sheets for the loans behind it. */
+ async function exportFull(){
+  setError('');
+  try{await downloadLoanWorkbook(tabLoans(),salaryMonth,today,tabSheet());}catch(e){setError((e as Error).message);}
+ }
+ const tabToolbar=(title:string,subtitle:string,columns:string[],sheet:()=>TabSheet)=>{const spColumns=columns.map(c=>({key:c,label:c}));
+  return <SmartPrintToolbar title={title} subtitle={subtitle} list={listKey(title,spColumns)} columns={spColumns} disabled={loading}
+   note="The lines of this tab. Full details (all sheets) adds each loan's details, who approved it, month by month, recoveries and EMI changes."
+   read={()=>sheetLines(sheet())} moreExcel={{label:'Full details (all sheets)',run:exportFull}}/>;};
+ const registerSubtitle=[siteLabel,typeFilter||'All types',statusFilter||'All status',issuedFrom||issuedTo?`issued ${issuedFrom?dmy(issuedFrom):'…'} to ${issuedTo?dmy(issuedTo):'…'}`:'',query.trim()?`search "${query.trim()}"`:''].filter(Boolean).join(' · ');
 
  /* ----- New entry ----- */
  const set=(key:keyof Draft)=>(event:{target:{value:string}})=>setDraft(current=>({...current,[key]:event.target.value}));
@@ -342,7 +378,16 @@ export default function LoanAdvances({grant}:{grant:string}){
    await load();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
- function closeAdd(){setAdding(false);setPicked(null);setPeople(null);setFind('');setDraft(blank);}
+ function closeAdd(){setAdding(false);setPicked(null);setPeople(null);setFind('');setDraft(blank);setDeleting(null);}
+ /** Delete (permanently) a line that has nothing recovered: the line is gone, the audit keeps it. */
+ async function deleteLine(row:Row,reason:string){
+  if(busy)return;
+  setBusy(true);setError('');setMessage('');
+  try{await api(grant,`loans/${row.id}`,'POST',{action:'delete',reason});
+   setMessage(`${row.type} of ${rupees(row.amount)} of ${row.name} (${row.employeeId}) deleted permanently.`);
+   setDeleting(null);if(openId===row.id){setOpenId(null);setPanel(null);}await load();}
+  catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
  const runningOf=(employeeId:string)=>rows.filter(r=>r.employeeId===employeeId&&!r.cancelledAt&&r.d.pending>0.005);
 
  /* ----- Card actions ----- */
@@ -383,7 +428,6 @@ export default function LoanAdvances({grant}:{grant:string}){
  const editPlan=newEntryPlan(editDraft);
  const lockedRecovery=(r:Recovery)=>r.source==='Payroll'||r.source==='Pulse-II salary'||open?.foreclosure?.recoveryId===r.id;
 
- const siteLabel=!sites.length?'All sites':sites.length===1?sites[0]:`${sites.length} sites`;
  const loanLink=(r:Row)=><button type="button" className="la-name" onClick={event=>{event.stopPropagation();openCard(r.id);}} aria-label={`Open ${r.name} (${r.employeeId}), ${r.type} ${rupees(r.amount)}`}>{r.name}</button>;
  const actionRow=(label:string,disabled:boolean,onClick:()=>void,danger=false)=><div className="la-row">
   <button type="button" className={'la-btn '+(danger?'la-danger':'la-primary')} disabled={busy||disabled} onClick={onClick}>{label}</button>
@@ -397,6 +441,7 @@ export default function LoanAdvances({grant}:{grant:string}){
     {!approverOnly&&<button type="button" className="la-btn la-primary" disabled={busy} onClick={()=>{setAdding(true);setError('');setMessage('');}}><Plus/> New entry</button>}
     {!approverOnly&&<button type="button" className="la-btn" disabled={busy} onClick={()=>{setImporting(true);setError('');setMessage('');}}><Upload/> Import from Excel</button>}
     <button type="button" className="la-btn" disabled={loading} onClick={()=>void exportTab()}><Download/> Export to Excel</button>
+    <button type="button" className="la-btn" disabled={loading} title="The lines of this tab as filtered, with each loan's approvals, month by month, recoveries and EMI changes" onClick={()=>void exportFull()}><FileSpreadsheet/> Download full details</button>
     <button type="button" className="la-btn la-icon-btn" aria-label="Refresh the loan list" disabled={loading||busy} onClick={()=>void load()}><RefreshCw/></button>
    </div>
   </div>
@@ -434,8 +479,11 @@ export default function LoanAdvances({grant}:{grant:string}){
     <label className="la-field">Issued to<input type="date" value={issuedTo} onChange={e=>setIssuedTo(e.target.value)}/></label>
     <button type="button" className="la-btn la-sm" onClick={()=>{setTypeFilter('');setStatusFilter('');setIssuedFrom('');setIssuedTo('');}}>Clear filters</button>
    </div>
-   <div className="la-tools"><span className="la-count">{register.length.toLocaleString('en-IN')} line{register.length===1?'':'s'}</span><span className="la-mut">Click a line to open the employee card · click a heading to sort</span></div>
-   <div className="la-scroll" role="region" aria-label="Loan and advance list" tabIndex={0}><table className="la-table" data-smart-print="off">
+   <div className="la-tools"><span className="la-count">{register.length.toLocaleString('en-IN')} line{register.length===1?'':'s'}</span><span className="la-mut">Click a line to open the employee card · click a heading to sort</span>
+    <SmartPrintToolbar title="Loan and Advances register" subtitle={registerSubtitle} list={listKey('Loan and Advances register',LOAN_EXPORT_COLUMNS)} columns={LOAN_EXPORT_COLUMNS}
+     disabled={loading} note="Every line of the Register as filtered, with who raised and approved it, when and the time taken."
+     read={()=>({columns:LOAN_EXPORT_COLUMNS,rows:loanExportLines(sorted)})} moreExcel={{label:'Full details (all sheets)',run:exportFull}}/></div>
+   <div className="la-scroll" role="region" aria-label="Loan and advance list" tabIndex={0}><table className="la-table" data-smart-print="manual">
     <thead><tr>{REGISTER_COLUMNS.map(([label,key,money])=><th key={label} scope="col" className={money?'la-n':''} aria-sort={key&&sort.key===key?(sort.dir>0?'ascending':'descending'):undefined}>
      {key?<button type="button" className="la-sort" onClick={()=>setSort(s=>({key,dir:s.key===key?(s.dir===1?-1:1):1}))}>{label}{sort.key===key?(sort.dir>0?' ▲':' ▼'):''}</button>:label}</th>)}</tr></thead>
     <tbody>{sorted.map((r,i)=><tr key={r.id} className={'la-click'+(r.cancelledAt?' la-cancelled':'')+(r.id===openId?' la-sel':'')} onClick={()=>openCard(r.id)}>
@@ -458,8 +506,9 @@ export default function LoanAdvances({grant}:{grant:string}){
     <label className="la-check"><input type="checkbox" checked={groupBySite} onChange={e=>setGroupBySite(e.target.checked)}/> Group by site</label>
    </div>
    <div className="la-tools"><span className="la-count">{monthLines.length} line{monthLines.length===1?'':'s'} in {monthText(month)}</span>
-    <span className="la-mut">{month<salaryMonth?'Past month':month===salaryMonth?'Salary month in progress: "In salary sheet" waits for approval':'Not in salary yet: the closing is projected at the due'}</span></div>
-   <div className="la-scroll" role="region" aria-label="Month view list" tabIndex={0}><table className="la-table" data-smart-print="off">
+    <span className="la-mut">{month<salaryMonth?'Past month':month===salaryMonth?'Salary month in progress: "In salary sheet" waits for approval':'Not in salary yet: the closing is projected at the due'}</span>
+    {tabToolbar('Loan and Advances month view',[monthText(month),siteLabel,query.trim()?`search "${query.trim()}"`:''].filter(Boolean).join(' · '),MONTH_COLUMNS,monthSheet)}</div>
+   <div className="la-scroll" role="region" aria-label="Month view list" tabIndex={0}><table className="la-table" data-smart-print="manual">
     <thead><tr>{['#','Employee ID','Name','Site','Type'].map(h=><th key={h} scope="col">{h}</th>)}{['Opening','Given this month','Due','Recovered','In salary sheet','Short / missed','Closing'].map(h=><th key={h} scope="col" className="la-n">{h}</th>)}</tr></thead>
     <tbody>{(()=>{
      const line=(l:MonthLine,i:number)=><tr key={l.row.id} className="la-click" onClick={()=>openCard(l.row.id)}><td>{i}</td><td>{l.row.employeeId}</td><td>{loanLink(l.row)}</td><td>{l.row.d.site}</td><td>{l.row.type}</td>{monthCells(monthTotals([l]),l.projected)}</tr>;
@@ -479,7 +528,9 @@ export default function LoanAdvances({grant}:{grant:string}){
 
   {tab==='site'&&<div className="la-card" role="tabpanel" aria-label="Site summary">
    <div className="la-bar la-inner"><label className="la-field">Month for the month columns<select value={siteMonth} onChange={e=>setSiteMonth(e.target.value)}>{months.map(m=><option key={m} value={m}>{monthText(m)}{m===salaryMonth?' (in progress)':''}</option>)}</select></label></div>
-   <div className="la-scroll" role="region" aria-label="Site summary list" tabIndex={0}><table className="la-table" data-smart-print="off">
+   <div className="la-tools"><span className="la-count">{siteGroups.length} site{siteGroups.length===1?'':'s'}</span><span className="la-mut">Every figure opens the loans behind it</span>
+    {tabToolbar('Loan and Advances site summary',[`month columns ${monthText(siteMonth)}`,siteLabel,query.trim()?`search "${query.trim()}"`:''].filter(Boolean).join(' · '),SITE_COLUMNS,siteSheet)}</div>
+   <div className="la-scroll" role="region" aria-label="Site summary list" tabIndex={0}><table className="la-table" data-smart-print="manual">
     <thead><tr><th scope="col">Site</th>{siteColumns.map(c=><th key={c.label} scope="col" className="la-n">{c.label}</th>)}<th scope="col">Recovered so far</th></tr></thead>
     <tbody>{siteGroups.map(g=>{const sanctioned=siteColumns[2].value(g.rows),got=siteColumns[3].value(g.rows)+siteColumns[4].value(g.rows),pct=sanctioned?Math.round(got/sanctioned*100):0;
      return <tr key={g.site}><td><b>{g.site}</b></td>{siteColumns.map(c=>{const v=c.value(g.rows);return <td key={c.label} className="la-n">
@@ -499,8 +550,9 @@ export default function LoanAdvances({grant}:{grant:string}){
     <span className="la-quick">{[['today','Today'],['week','Last 7 days'],['month','This month'],['last','Last month']].map(([k,l])=><button key={k} type="button" className="la-btn la-sm" onClick={()=>quickRange(k)}>{l}</button>)}</span>
    </div>
    <div className="la-tools"><span className="la-count">{entries.length} entr{entries.length===1?'y':'ies'} · given {rupees(total(entries,e=>e.given))} · recovered {rupees(total(entries,e=>e.recovered))}</span>
-    <span className="la-mut">Pulse-II salary deductions show on the day the salary was approved</span></div>
-   <div className="la-scroll" role="region" aria-label="Day book list" tabIndex={0}><table className="la-table" data-smart-print="off">
+    <span className="la-mut">Pulse-II salary deductions show on the day the salary was approved</span>
+    {tabToolbar('Loan and Advances day book',[`${dmy(dayFrom)} to ${dmy(dayTo)}`,dayKind||'Everything',siteLabel,query.trim()?`search "${query.trim()}"`:''].filter(Boolean).join(' · '),DAY_COLUMNS,daySheet)}</div>
+   <div className="la-scroll" role="region" aria-label="Day book list" tabIndex={0}><table className="la-table" data-smart-print="manual">
     <thead><tr>{['Date','What','Employee ID','Name','Site','Type'].map(h=><th key={h} scope="col">{h}</th>)}<th scope="col" className="la-n">Given</th><th scope="col" className="la-n">Recovered</th><th scope="col">Details</th><th scope="col">By</th></tr></thead>
     <tbody>{entryDays.flatMap(day=>{const these=entries.filter(e=>e.day===day);return [
      <tr key={'d-'+day} className="la-sub"><td colSpan={6}>{dmy(day)}</td><td className="la-n">{dash(total(these,e=>e.given))}</td><td className="la-n">{dash(total(these,e=>e.recovered))}</td><td colSpan={2}/></tr>,
@@ -528,14 +580,23 @@ export default function LoanAdvances({grant}:{grant:string}){
    <LoanImport grant={grant} notice={setMessage} done={()=>load()}/></Overlay>}
 
   {adding&&<Overlay label="New loan or advance" onClose={closeAdd} wide><h2>New loan / advance</h2>
-   {error&&<p className="error" role="alert">{error}</p>}
+   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="la-ok" role="status">{message}</p>}
    <form onSubmit={search} aria-label="Find employee in Employee Master" className="la-find">
     <label className="la-field">Employee ID or name<input value={find} maxLength={100} disabled={busy} placeholder="CMLL1234 or name" onChange={event=>setFind(event.target.value)}/></label>
     <button className="la-btn la-primary" disabled={busy||find.trim().length<2}><Search/> Find in Employee Master</button></form>
    {people&&!people.length&&<p className="la-mut">No employee of Employee Master matches. Check the Employee ID.</p>}
    {people&&people.length>0&&!picked&&<ul className="la-found" aria-label="Employees found">{people.map(person=>{const has=runningOf(person.employeeId);return <li key={person.employeeId+person.name}>
     <span><strong>{person.employeeId}</strong> {person.name} · {person.site} · {person.designation||'—'}
-     {has.length>0&&<small className="la-warn"> · already has {has.length} running ({rupees(total(has,r=>r.d.pending))} pending)</small>}</span>
+     {has.length>0&&<small className="la-warn"> · already has {has.length} running ({rupees(total(has,r=>r.d.pending))} pending)</small>}
+     {has.length>0&&<ul className="la-running" aria-label={`Running lines of ${person.name}`}>{has.map(r=><li key={r.id}>
+      <span>{r.type} {rupees(r.amount)} · issued {dmy(r.issueDate)} · {r.d.status} · pending {rupees(r.d.pending)}</span>
+      {liveRecs(r).length?<small className="la-mut">recovered on it: cannot be deleted</small>
+       :deleting?.id===r.id?<span className="la-del">
+        <input aria-label="Why it is deleted" maxLength={500} value={deleting.reason} placeholder="Why it is deleted" disabled={busy} onChange={event=>setDeleting({id:r.id,reason:event.target.value})}/>
+        <button type="button" className="la-btn la-sm la-danger" disabled={busy||deleting.reason.trim().length<5} onClick={()=>void deleteLine(r,deleting.reason)}>Delete permanently</button>
+        <button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>setDeleting(null)}>Back</button></span>
+       :<button type="button" className="la-btn la-sm la-danger" disabled={busy} aria-label={`Delete ${r.type} ${rupees(r.amount)} of ${r.name}`} onClick={()=>{setDeleting({id:r.id,reason:''});setError('');setMessage('');}}>Delete</button>}
+     </li>)}</ul>}</span>
     {person.status==='LEFT'?<em>(Has left)</em>:<button type="button" className="la-btn la-sm" disabled={busy} aria-label={`Select ${person.name} (${person.employeeId})`} onClick={()=>{setPicked(person);setError('');
      setDraft(d=>({...d,sanctionDate:d.sanctionDate||today,issueDate:d.issueDate||today,startMonth:d.startMonth||nextMonth}));}}>Select</button>}</li>;})}</ul>}
    {picked&&<form onSubmit={add} aria-label="Loan or advance form"><fieldset disabled={busy} className="la-fieldset">
@@ -582,6 +643,7 @@ export default function LoanAdvances({grant}:{grant:string}){
      {isApproved(open)&&open.foreclosure&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('undo')}>Cancel foreclosure</button>}
      {isApproved(open)&&pendingOpen&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('recover')}>Record recovery</button>}
      {!approverOnly&&!liveRecs(open).length&&<button type="button" className="la-btn la-sm la-danger" disabled={busy} onClick={()=>openPanel('cancel')}>Cancel entry</button>}
+     {!approverOnly&&!liveRecs(open).length&&<button type="button" className="la-btn la-sm la-danger" disabled={busy} onClick={()=>openPanel('delete')}>Delete</button>}
     </div>}
     {panel==='edit'&&<div className="la-action" role="group" aria-label="Edit entry"><h3>Edit {open.type.toLowerCase()}</h3>
      <EntryFields draft={editDraft} set={setE} lockMoney={moneyLocked}/>
@@ -628,7 +690,11 @@ export default function LoanAdvances({grant}:{grant:string}){
     </div>}
     {panel==='cancel'&&<div className="la-action" role="group" aria-label="Cancel entry"><h3>Cancel entry</h3>
      <label className="la-field">Why<input maxLength={500} value={act.reason} placeholder="Reason for cancelling" onChange={setA('reason')}/></label>
-     {actionRow('Confirm cancel',act.reason.trim().length<5,()=>void run({action:'cancel',reason:act.reason},'Entry cancelled. It stays under Show cancelled.'),true)}
+     {actionRow('Confirm cancel',act.reason.trim().length<5,()=>void run({action:'cancel',reason:act.reason},'Entry cancelled. It stays under Show cancelled.'),true)}</div>}
+    {panel==='delete'&&<div className="la-action" role="group" aria-label="Delete entry"><h3>Delete entry</h3>
+     <p className="la-warn">This removes the line from HR Pulse for good; it will not be under Show cancelled. Only the audit keeps a copy.</p>
+     <label className="la-field">Why<input maxLength={500} value={act.reason} placeholder="Reason for deleting" onChange={setA('reason')}/></label>
+     {actionRow('Delete permanently',act.reason.trim().length<5,()=>void deleteLine(open,act.reason),true)}
     </div>}
 
     <h3>Details</h3>
@@ -647,14 +713,9 @@ export default function LoanAdvances({grant}:{grant:string}){
     {!open.cancelledAt&&<><h3>Month by month</h3>
      <div className="la-scroll la-scroll-free" role="region" aria-label="Instalment schedule"><table className="la-table" data-smart-print="off">
       <thead><tr><th scope="col">#</th><th scope="col">Month</th><th scope="col" className="la-n">Amount</th><th scope="col" className="la-n">Balance after</th><th scope="col">Status</th><th scope="col">By</th></tr></thead>
-      <tbody>{(()=>{let left=open.amount;const shown:(Line&{inSheet:boolean})[]=[];
-       // Balance after is counted here, so the salary sheet's amount counts even where the schedule had the month as not recovered.
-       for(const line of open.schedule.lines){const inSheet=line.month===salaryMonth&&(line.status==='Due'||line.status==='Foreclosure'||(line.status==='Not recovered'&&open.d.sheet>0));
-        if(left<=0.005&&line.status!=='Recovered')break;const amount=inSheet?open.d.sheet:line.status==='Due'||line.status==='Foreclosure'?Math.min(line.amount,left):line.amount;
-        left=round(Math.max(0,left-amount));shown.push({...line,amount,balance:left,inSheet});}
-       return shown;})().map((line,i)=>{const status=line.inSheet?'In salary sheet':line.status;
-       return <tr key={line.month+line.status}><td>{i+1}</td><td>{monthText(line.month)}</td><td className="la-n">{dash(line.amount)}</td><td className="la-n">{rupees(line.balance)}</td>
-        <td><Pill>{status}</Pill></td><td><small>{line.sources?.join(', ')||(status==='Not recovered'?'nothing taken':status==='Recovered'?'':'salary')}</small></td></tr>;})}</tbody>
+      <tbody>{scheduleShown(open,salaryMonth).map((line,i)=>
+       <tr key={line.month+line.status}><td>{i+1}</td><td>{monthText(line.month)}</td><td className="la-n">{dash(line.amount)}</td><td className="la-n">{rupees(line.balance)}</td>
+        <td><Pill>{line.shown}</Pill></td><td><small>{line.by}</small></td></tr>)}</tbody>
      </table></div></>}
     <h3>Recoveries</h3>
     {open.recoveries.length?<div className="la-scroll la-scroll-free" role="region" aria-label="Recoveries"><table className="la-table" data-smart-print="off">

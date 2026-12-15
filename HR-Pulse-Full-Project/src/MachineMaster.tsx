@@ -5,6 +5,7 @@ import {downloadExcel} from './excelFiles';
 import {ALL_SITES,IP_PATTERN,UNASSIGNED,machinesForSite,siteOptions,type Machine} from './BiometricMachines';
 import MachineDeleteDialog from './MachineDeleteDialog';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {siteIdChoices} from './offeredSites';
 
 /* Machine master (owner, 23 Nov 2026): one record per biometric machine — site, machine no., name, location, serial no.,
    IP address, make and model. The machine no. is the Device ID set on the machine (Menu › Comm. › Device ID). One machine no. per
@@ -50,7 +51,7 @@ export default function MachineMaster({grant,machines,sites,canManage,onSaved,on
   <p className="help-text">One record per biometric machine. Machine no. is the Device ID set on the machine (Menu › Comm. › Device ID). Give each machine of a site its own number.</p>
   <div className="attendance-filters">
    <label>Site<select value={site} disabled={busy} onChange={e=>{setSite(e.target.value);setForm(null);}}>
-    <option value={ALL_SITES}>All sites</option>{options.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+    <option value={ALL_SITES}>All sites</option>{siteIdChoices(options,site===ALL_SITES||site===UNASSIGNED?'':site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}
     {canManage&&<option value={UNASSIGNED}>Not assigned to a site</option>}
    </select></label>
    <label>Search<input type="search" value={search} placeholder="Name, serial, IP, make…" onChange={e=>setSearch(e.target.value)}/></label>
@@ -63,7 +64,7 @@ export default function MachineMaster({grant,machines,sites,canManage,onSaved,on
    <h3>{form.mode==='add'?'Add machine':`Edit machine ${form.draft.serial}`}</h3>
    <div className="machine-master-grid">
     <label>Site<select value={form.draft.siteId} required disabled={busy} onChange={e=>set('siteId',e.target.value)}>
-     <option value="">Choose site…</option>{options.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+     <option value="">Choose site…</option>{siteIdChoices(options,form.draft.siteId).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
     {FIELDS.map(([field,label,hint])=><label key={field}>{label}<input value={form.draft[field]} placeholder={hint} disabled={busy} readOnly={field==='serial'&&form.mode==='edit'}
      required={field==='serial'} maxLength={field==='serial'?40:field==='ipAddress'?15:field==='machineNo'?3:80}
      {...(field==='serial'?{pattern:'[A-Za-z0-9_\\-]{1,40}',title:'Letters, numbers, - or _'}:field==='ipAddress'?{pattern:IP_PATTERN,inputMode:'decimal' as const,title:'Four numbers 0-255 separated by dots'}:field==='machineNo'?{pattern:'0*[1-9][0-9]{0,2}',inputMode:'numeric' as const,title:'A number from 1 to 999'}:{})}

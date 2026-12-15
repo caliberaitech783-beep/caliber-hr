@@ -146,7 +146,8 @@ const columns=`t.id,t.number,t.title,t.details,t.category,t.site_id AS "siteId",
 
 export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queue=queueTelegram,now=Date.now,log=console.error}={}){
  const noted=new Map();
- /** Called for every signed-in request, never waited for: an HR login joins the list of people tasks can go to. */
+ /** Called for every signed-in request, never waited for: an HR login joins the list of people tasks can go to.
+  * The promise it gives never fails; only a test waits for it. */
  function noteTaskPerson(profile){
   try{
    const actor=lower(profile?.actor);
@@ -155,9 +156,9 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    if(noted.size>5000)noted.clear();
    noted.set(actor,now());
    const p=personOf(profile);
-   void pool.query(`INSERT INTO hr_task_people(actor,name,role,scope,sites,seen_at) VALUES($1,$2,$3,$4,$5,now())
+   return pool.query(`INSERT INTO hr_task_people(actor,name,role,scope,sites,seen_at) VALUES($1,$2,$3,$4,$5,now())
      ON CONFLICT(actor) DO UPDATE SET name=EXCLUDED.name,role=EXCLUDED.role,scope=EXCLUDED.scope,sites=EXCLUDED.sites,seen_at=now()`,
-    [p.actor,p.name,p.role,p.scope,p.sites]).catch(()=>noted.delete(actor));
+    [p.actor,p.name,p.role,p.scope,p.sites]).then(()=>{},()=>{noted.delete(actor);});
   }catch{/* a note never fails a request */}
  }
  const access=profile=>{

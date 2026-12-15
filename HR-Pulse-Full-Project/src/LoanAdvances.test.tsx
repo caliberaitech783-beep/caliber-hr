@@ -1,6 +1,7 @@
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import LoanAdvances,{dayEntries,derive,monthLine,newEntryPlan,type Loan,type Row} from './LoanAdvances';
+import {LOAN_EXPORT_COLUMNS,approvalOf,loanExportLines,loanWorkbookSheets} from './loanExport';
 
 /* Loan and Advances rebuild (owner, 15 Dec 2026): Register, Month view, Site summary, Day book, employee card. */
 afterEach(()=>{
@@ -313,4 +314,135 @@ it('an entry waiting for approval counts nowhere yet, and its approver approves 
   fireEvent.click(steps.getByRole('button',{name:'Approve'}));
   await waitFor(()=>expect(posts).toEqual([{action:'approve',remark:''}]));
   expect(await card.findByText('Approved. It is deducted from the first deduction month.')).toBeInTheDocument();
+});
+
+/* Download with full details (owner, 15 Dec 2026: "need the download option with full details"). */
+it('the full details name who raised and approved each step, when (India time) and the time taken; a waiting entry says with whom and how long',()=>{
+  const approved:Loan={...waitingAsha,approvalStatus:'APPROVED',canDecide:false,approval:{...waitingAsha.approval!,
+    trail:[...waitingAsha.approval!.trail,{step:'DIRECTOR',action:'Approved',by:'dir2',at:'2026-12-15T08:30:00Z'}]}};
+  expect(approvalOf(approved)).toMatchObject({approval:'Approved',raisedBy:'officehr',raisedAt:'14-12-2026 10:30',officeHrBy:'officehr (raised it)',
+    rhrBy:'rhr1',rhrAt:'14-12-2026 12:30',rhrTook:'2 h',directorBy:'dir2',directorAt:'15-12-2026 14:00',directorTook:'1 d 1 h 30 m',totalTook:'1 d 3 h 30 m'});
+  expect(approvalOf(waitingAsha,Date.parse('2026-12-15T07:00:00Z'))).toMatchObject({approval:'Waiting for Director',waitingWith:'dir1, dir2',waitingFor:'1 d'});
+  expect(approvalOf(ravi).approval).toBe('Approved (saved before the approval route)');
+  const rejected:Loan={...waitingAsha,approvalStatus:'REJECTED',approval:{...waitingAsha.approval!,
+    trail:[...waitingAsha.approval!.trail,{step:'DIRECTOR',action:'Rejected',by:'dir1',at:'2026-12-14T09:00:00Z',remark:'Too large'}]}};
+  expect(approvalOf(rejected)).toMatchObject({approval:'Rejected',rejectedBy:'dir1 (Director)',rejectReason:'Too large',totalTook:'4 h'});
+  const [r]=rows(),line=loanExportLines([r])[0];
+  expect(line).toMatchObject({employeeId:'CMLL101',amount:'1,20,000',recovered:'40,000',sheet:'10,000',pending:'70,000',plan:'12 instalments of 10,000 from Jul 2026',status:'Active'});
+  expect(line.recoveries).toBe('Jul 2026 10,000 Pulse-II salary; Aug 2026 10,000 Pulse-II salary; Sep 2026 10,000 Pulse-II salary; Oct 2026 10,000 Pulse-II salary');
+  expect(Object.keys(line)).toEqual(LOAN_EXPORT_COLUMNS.map(c=>c.key));
+});
+
+it('the workbook has the register with full details, then month by month, recoveries, EMI changes and the approval trail',async()=>{
+  const sheets=loanWorkbookSheets(rows(),SALARY);
+  expect(sheets.map(s=>s.name)).toEqual(['Register (full details)','Month by month','Recoveries','EMI changes','Approvals']);
+  expect(sheets[0].rows).toHaveLength(3);
+  expect(sheets[0].rows[0]).toMatchObject({'Employee ID':'CMLL101',Amount:120000,'In salary sheet':10000,Pending:70000});
+  const ravis=sheets[1].rows.filter(l=>l['Employee ID']==='CMLL101');
+  expect(ravis.map(l=>l.Status).slice(3,6)).toEqual(['Recovered','In salary sheet','Due']);
+  expect(sheets[2].rows.filter(l=>l['Employee ID']==='CMLL303').map(l=>l['Recovered by'])).toEqual(['Opening (import)','Pulse-II salary']);
+  // The page: Download full details gives the Register's lines as filtered, in one workbook.
+  const blobs:Blob[]=[];
+  vi.stubGlobal('URL',Object.assign(URL,{createObjectURL:(b:Blob)=>{blobs.push(b);return 'blob:x';},revokeObjectURL:()=>{}}));
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  vi.stubGlobal('fetch',vi.fn(async()=>answer()));
+  render(<LoanAdvances grant={grant}/>);
+  await within(await screen.findByRole('region',{name:'Loan and advance list'})).findByText('RAVI SHARMA');
+  expect(screen.getByRole('toolbar',{name:'Loan and Advances register actions'})).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Type'),{target:{value:'Loan'}});
+  fireEvent.click(screen.getByRole('button',{name:/Download full details/}));
+  await waitFor(()=>expect(blobs).toHaveLength(1));
+  const {read,utils}=await import('xlsx');
+  const book=read(new Uint8Array(await blobs[0].arrayBuffer()),{type:'array'});
+  expect(book.SheetNames[0]).toBe('Register (full details)');
+  expect(utils.sheet_to_json<Record<string,unknown>>(book.Sheets[book.SheetNames[0]]).map(r=>r.Name)).toEqual(['VINOD SINGH','RAVI SHARMA']);
+});
+
+/* The same download on the other tabs (owner, 15 Dec 2026: "add the same download to the other loan tabs"). */
+it('month view, site summary and day book each have Print/Export, and their full details start with the tab\'s own lines',async()=>{
+  const blobs:Blob[]=[];
+  vi.stubGlobal('URL',Object.assign(URL,{createObjectURL:(b:Blob)=>{blobs.push(b);return 'blob:x';},revokeObjectURL:()=>{}}));
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  vi.stubGlobal('fetch',vi.fn(async()=>answer()));
+  render(<LoanAdvances grant={grant}/>);
+  await screen.findByText('RAVI SHARMA');
+  const {read,utils}=await import('xlsx');
+  const download=async()=>{
+    const before=blobs.length;
+    fireEvent.click(screen.getByRole('button',{name:/Download full details/}));
+    await waitFor(()=>expect(blobs).toHaveLength(before+1));
+    const book=read(new Uint8Array(await blobs[before].arrayBuffer()),{type:'array'});
+    const lines=(name:string)=>utils.sheet_to_json<Record<string,unknown>>(book.Sheets[name]);
+    return {names:book.SheetNames,lines};
+  };
+  const LOAN_SHEETS=['Register (full details)','Month by month','Recoveries','EMI changes','Approvals'];
+
+  fireEvent.click(screen.getByRole('tab',{name:'Month view'}));
+  expect(screen.getByRole('toolbar',{name:'Loan and Advances month view actions'})).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Show'),{target:{value:'short'}});
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-10'}});
+  let book=await download();
+  expect(book.names).toEqual(['Month view Oct 2026',...LOAN_SHEETS]);
+  expect(book.lines('Month view Oct 2026').map(l=>l.Name)).toEqual(['VINOD SINGH']);
+  expect(book.lines('Month view Oct 2026')[0]).toMatchObject({'Short / missed':10000});
+  expect(book.lines('Register (full details)').map(l=>l.Name)).toEqual(['VINOD SINGH']);
+
+  fireEvent.click(screen.getByRole('tab',{name:'Site summary'}));
+  expect(screen.getByRole('toolbar',{name:'Loan and Advances site summary actions'})).toBeInTheDocument();
+  book=await download();
+  expect(book.names[0]).toMatch(/^Site summary /);
+  expect(book.lines(book.names[0]).map(l=>l.Site)).toEqual(['Majri OB','Sasti OB']);
+  expect(book.lines('Register (full details)').map(l=>l.Name).sort()).toEqual(['ASHA DEVI','RAVI SHARMA','VINOD SINGH']);
+
+  fireEvent.click(screen.getByRole('tab',{name:'Day book (date-wise)'}));
+  expect(screen.getByRole('toolbar',{name:'Loan and Advances day book actions'})).toBeInTheDocument();
+  book=await download();
+  expect(book.names).toEqual(['Day book',...LOAN_SHEETS]);
+  expect(book.lines('Register (full details)').map(l=>l.Name).sort()).toEqual(['ASHA DEVI','RAVI SHARMA']);
+  // One toolbar a table: the automatic one does not add a second.
+  expect(screen.getByRole('region',{name:'Day book list'}).querySelector('table')).toHaveAttribute('data-smart-print','manual');
+});
+
+it('the new entry window deletes a running line with nothing recovered for good; a line with recoveries has no Delete',async()=>{
+  const posts:{url:string;body:Record<string,unknown>}[]=[];let left=[ravi,asha,vinod];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){const body=JSON.parse(String(options.body));posts.push({url,body});left=left.filter(l=>l.id!==ASHA);return Response.json({deleted:true});}
+    if(url.includes('find=')) return Response.json({employees:[{employeeId:'CMLL202',name:'ASHA DEVI',site:'Sasti OB',department:'',designation:'CLERK',status:'ACTIVE'},
+      {employeeId:'CMLL101',name:'RAVI SHARMA',site:'Majri OB',department:'',designation:'FITTER',status:'ACTIVE'}]});
+    return answer(left);
+  }));
+  render(<LoanAdvances grant={grant}/>);
+  await screen.findByText('RAVI SHARMA');
+  fireEvent.click(screen.getByRole('button',{name:/New entry/}));
+  const dialog=within(screen.getByRole('dialog',{name:'New loan or advance'}));
+  fireEvent.change(dialog.getByLabelText('Employee ID or name'),{target:{value:'CMLL'}});
+  fireEvent.click(dialog.getByRole('button',{name:/Find in Employee Master/}));
+  expect(await dialog.findByText('recovered on it: cannot be deleted')).toBeInTheDocument();
+  expect(dialog.queryByRole('button',{name:/Delete Loan .* of RAVI SHARMA/})).toBeNull();
+  fireEvent.click(dialog.getByRole('button',{name:'Delete Salary Advance ₹15,000 of ASHA DEVI'}));
+  const sure=dialog.getByRole('button',{name:'Delete permanently'});
+  expect(sure).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('Why it is deleted'),{target:{value:'Entered twice'}});
+  fireEvent.click(sure);
+  await waitFor(()=>expect(posts).toHaveLength(1));
+  expect(posts[0]).toEqual({url:expect.stringMatching(new RegExp(`/api/loans/${ASHA}$`)),body:{action:'delete',reason:'Entered twice'}});
+  expect(await dialog.findByText('Salary Advance of ₹15,000 of ASHA DEVI (CMLL202) deleted permanently.')).toBeInTheDocument();
+  await waitFor(()=>expect(dialog.queryByRole('button',{name:/Delete Salary Advance/})).toBeNull());
+});
+
+it('the employee card deletes a line with nothing recovered, after a reason',async()=>{
+  const posts:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));return Response.json({deleted:true});}
+    return answer(posts.length?[ravi,vinod]:[ravi,asha,vinod]);
+  }));
+  render(<LoanAdvances grant={grant}/>);
+  fireEvent.click(await screen.findByRole('button',{name:/Open ASHA DEVI/}));
+  const actions=within(screen.getByRole('group',{name:'Actions'}));
+  fireEvent.click(actions.getByRole('button',{name:'Delete'}));
+  const panel=within(screen.getByRole('group',{name:'Delete entry'}));
+  fireEvent.change(panel.getByLabelText('Why'),{target:{value:'Wrong person'}});
+  fireEvent.click(panel.getByRole('button',{name:'Delete permanently'}));
+  await waitFor(()=>expect(posts).toEqual([{action:'delete',reason:'Wrong person'}]));
+  expect(await screen.findByText('Salary Advance of ₹15,000 of ASHA DEVI (CMLL202) deleted permanently.')).toBeInTheDocument();
 });

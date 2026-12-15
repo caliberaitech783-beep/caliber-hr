@@ -2,6 +2,7 @@ import {createContext,useCallback,useContext,useEffect,useMemo,useState,type Dra
 import {Download,Plus,RefreshCw,Send,X} from 'lucide-react';
 import {api} from './api';
 import './task-management.css';
+import {siteNameChoices,siteIdChoices} from './offeredSites';
 
 /* Task Management (owner, 15 Dec 2026: "Yes, build it", after docs/Task-Management-Preview.html): work given to one
    person and that person's status. Four tabs: Team status, All tasks, Board, Repeating. The server
@@ -98,7 +99,7 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
   const sites=[...new Set(people.flatMap(p=>p.sites))].sort();
   return <>
    <div className="tm-bar"><input type="search" placeholder="Find a person" aria-label="Find a person" value={teamSearch} onChange={e=>setTeamSearch(e.target.value)}/>
-    {sites.length>1&&<select aria-label="Site" value={teamSite} onChange={e=>setTeamSite(e.target.value)}><option value="">All sites</option>{sites.map(s=><option key={s} value={s}>{s}</option>)}</select>}
+    {sites.length>1&&<select aria-label="Site" value={teamSite} onChange={e=>setTeamSite(e.target.value)}><option value="">All sites</option>{siteNameChoices(sites,teamSite).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select>}
     <select aria-label="Sort people" value={teamSort} onChange={e=>setTeamSort(e.target.value)}><option value="late">Most late first</option><option value="open">Most open first</option><option value="name">By name</option></select>
     <div className="tm-seg"><button className={teamMode==='cards'?'on':''} onClick={()=>setTeamMode('cards')}>Cards</button><button className={teamMode==='table'?'on':''} onClick={()=>setTeamMode('table')}>Table</button></div>
     <div className="tm-legend"><span><i style={{background:'var(--tm-bad)'}}/>Late</span><span><i style={{background:'#f0a030'}}/>Due in 2 days</span><span><i style={{background:'#b9a8e8'}}/>Waiting / for checking</span><span><i style={{background:'var(--tm-brand2)'}}/>On track</span></div></div>
@@ -320,7 +321,7 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
    <div className="tm-dbody"><div className="tm-form">
     <label className="full">What needs to be done<input value={f.title} onChange={e=>set('title',e.target.value)} maxLength={160} placeholder="e.g. Collect PF nomination forms of new joiners" autoFocus/></label>
     <label>Type of work<select value={f.category} onChange={e=>set('category',e.target.value)}>{data!.categories.map(c=><option key={c}>{c}</option>)}</select></label>
-    <label>Site<select value={f.siteId} onChange={e=>set('siteId',e.target.value)}>{(data!.me.scope==='all'||data!.sites.length!==1)&&<option value="">{data!.me.scope==='all'?'All sites':'Choose…'}</option>}{data!.sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+    <label>Site<select value={f.siteId} onChange={e=>set('siteId',e.target.value)}>{(data!.me.scope==='all'||data!.sites.length!==1)&&<option value="">{data!.me.scope==='all'?'All sites':'Choose…'}</option>}{siteIdChoices(data!.sites,f.siteId).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
     <div className="full tm-lbl">Give to<div className="tm-picks">{choices.map(p=><label key={p.actor} className={'tm-pick'+(picked.includes(p.actor)?' on':'')}><input type="checkbox" checked={picked.includes(p.actor)} onChange={e=>setPicked(x=>e.target.checked?[...x,p.actor]:x.filter(a=>a!==p.actor))}/>
      <Avatar actor={p.actor} name={p.name} small/>{p.actor===data!.me.actor?'Me':p.name} <em>{p.role}</em></label>)}</div>
      {!data!.me.canGiveOthers&&<div className="tm-small tm-muted">A login of one site gives tasks to itself; Regional HR and Directors give tasks to others.</div>}</div>

@@ -13,7 +13,7 @@
 .rect-table tr.rect-row-none td{background:#f9e3e5}
 .rect-table tr.rect-row-corrected td{background:#eaf5f4}
 .rect-table tr.rect-row-mismatch td{background:#faf7fd}
-.rect-p{color:#2a8a4f}.rect-orange{color:#c97a12}.rect-red{color:#c0394f;font-weight:700}.rect-fixed{color:#127c78}.rect-grey{color:#6b7280}.rect-plain{color:#29183d;font-weight:500}
+.rect-p{color:#2a8a4f}.rect-roster{background:#eeedfe;color:#3c3489;border:2px dashed #534ab7;border-radius:6px;padding:0 4px}.rect-orange{color:#c97a12}.rect-red{color:#c0394f;font-weight:700}.rect-fixed{color:#127c78}.rect-grey{color:#6b7280}.rect-plain{color:#29183d;font-weight:500}
 .rectification .rect-edit-link{margin-left:12px;padding:0;border:0;background:none;color:#127c78;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
 .rect-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .rect-edit input{min-width:180px}
@@ -83,3 +83,14 @@
 .mp-drawer .rect-otp input,.mp-drawer .rect-otp select{width:100%;min-width:0;box-sizing:border-box}
 .mp-drawer .rect-otp .roster-filters .roster-saved{grid-column:1/-1}
 .mp-drawer .rect-otp .roster-hint,.mp-drawer .rect-otp .roster-warn{font-size:12px;margin:0 0 12px}
+/* Rectification › the two lists beside it (owner, 15 Dec 2026): Present in DAT, not in sheet; Present in sheet, absent on DAT. */
+.rect-tabs{display:flex;flex-wrap:wrap;gap:0;margin:6px 0 12px;border-bottom:2px solid #e4daef}
+.rect-tabs button{display:inline-flex;align-items:center;gap:8px;margin-bottom:-2px;padding:10px 18px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:#6b5e75;font:inherit;font-weight:600;cursor:pointer}
+.rect-tabs button b{min-width:22px;padding:1px 8px;border-radius:10px;background:#f2eaf8;color:#4b2a78;font-size:12px;text-align:center}
+.rect-tabs button[aria-selected=true]{color:#5b2aa8;border-bottom-color:#5b2aa8}
+.rect-tabs button[aria-selected=true] b{background:#5b2aa8;color:#fff}
+.rect-tabs .rect-tab-dat[aria-selected=true]{color:#1f7a45;border-bottom-color:#2a8a4f}.rect-tabs .rect-tab-dat[aria-selected=true] b{background:#2a8a4f}
+.rect-tabs .rect-tab-sheet[aria-selected=true]{color:#a5283d;border-bottom-color:#c0394f}.rect-tabs .rect-tab-sheet[aria-selected=true] b{background:#c0394f}
+.rect-tab-note{margin:0 0 12px;padding:10px 14px;border-radius:8px;font-size:13px;line-height:1.5}
+.rect-tab-note-dat{background:#eef7f1;border:1px solid #bfe0cb;color:#1f5a36}
+.rect-tab-note-sheet{background:#fbeef0;border:1px solid #efc3cb;color:#7d1f30}

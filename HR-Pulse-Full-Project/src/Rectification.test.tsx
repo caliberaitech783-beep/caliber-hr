@@ -1,7 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {utils,write} from 'xlsx';
-import Rectification from './Rectification';
+import Rectification,{finalReportExport} from './Rectification';
 import {parseManualRows} from './manualAttendanceSheet';
 import {readTable} from './smartPrint/smartPrintModel';
 
@@ -298,4 +298,105 @@ it("offers an A with a manual P for the Directors' OTP as A → P, with its own 
  fireEvent.change(screen.getByLabelText('Common remark'),{target:{value:'Present per site register'}});
  fireEvent.click(screen.getByRole('button',{name:'Request one OTP'}));
  await waitFor(()=>expect(calls.find(c=>c.url.endsWith('rectification/otp'))?.body!.changes).toEqual([{biometricId:'1004',date:D,to:'P',remark:'Present per site register'}]));
+});
+
+/* Owner, 15 Dec 2026: two lists beside Rectification. */
+it('lists present in DAT but not in the sheet, and present in the sheet but absent on DAT, each with its own Show filter and Excel',async()=>{
+ const two=['07:00 AM In','03:00 PM Out'];
+ const list=[
+  person('2001','Dat Absent','Fitter',{bio:'P',manual:'A',punches:two,kind:'mismatch',remark:'Present in bio, manual A, no edit'}),
+  person('2002','Dat Blank','Helper',{bio:'HD',manual:'',punches:['07:00 AM In','11:00 AM Out'],kind:'mismatch',remark:'Not in manual attendance, no edit'}),
+  {...person('2003','Dat Missing','Clerk',{bio:'P',manual:'',punches:two,kind:'mismatch',remark:'Not in manual attendance, no edit'}),inExcel:false},
+  person('2004','Both Present','Clerk',{bio:'P',manual:'P',punches:two}),
+  person('2005','Exception Day','Clerk',{bio:'P',manual:'A',exception:true,remark:'Biometric exception: present, no punch needed'}),
+  person('2006','Sheet Editable','Mechanic',{bio:'A',manual:'P',kind:'editable',editable:true,remark:'Absent in bio',final:'A'}),
+  {...person('2007','Sheet Only','Guard',{bio:'A',manual:'P',kind:'none',remark:'Absent in bio, no punch in these dates, no edit',final:'A'}),key:'X:2007',biometricId:''},
+  person('2008','Device Down','Guard',{bio:'DO',manual:'P',kind:'editable',editable:true,remark:'Device outage',final:'DO'}),
+  person('2009','Miss Punch','Guard',{bio:'MP',manual:'A',punches:['07:00 AM In'],onePunch:'In',kind:'mismatch',remark:'Missing punch, manual A, no edit'})] as typeof people;
+ server({list});downloadExcel.mockClear();
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
+ await screen.findByRole('table',{name:'Bio vs manual attendance'});
+ expect(screen.getByRole('tab',{name:/^Rectification/}).getAttribute('aria-selected')).toBe('true');
+
+ fireEvent.click(screen.getByRole('tab',{name:'Present in DAT, not in sheet 3'}));
+ let table=screen.getByRole('table',{name:'Bio vs manual attendance'});
+ expect(within(table).getAllByRole('row')).toHaveLength(4);
+ expect(within(table).getByText('Present in DAT, sheet says A')).toBeTruthy();
+ expect(within(table).getByText('Half day in DAT, blank in the sheet')).toBeTruthy();
+ expect(within(table).getByText('Present in DAT, name not in the manual sheet')).toBeTruthy();
+ expect(within(table).getByText('Not in sheet')).toBeTruthy();
+ expect(within(table).getAllByText('07:00 AM In, 03:00 PM Out')).toHaveLength(2);
+ expect(screen.getByRole('option',{name:'Sheet says A (1)'})).toBeTruthy();
+ expect(screen.getByRole('option',{name:'Not in the sheet at all (1)'})).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'Import Rectification Excel'})).toBeNull();
+ fireEvent.change(screen.getByLabelText('Show'),{target:{value:'missing'}});
+ expect(within(screen.getByRole('table',{name:'Bio vs manual attendance'})).getAllByRole('row')).toHaveLength(2);
+ fireEvent.click(screen.getByRole('button',{name:'Export Excel'}));
+ await waitFor(()=>expect(downloadExcel).toHaveBeenCalled());
+ const [name,,rows]=downloadExcel.mock.calls.at(-1) as unknown as [string,string[],Record<string,unknown>[]];
+ expect(name).toMatch(/^present-in-dat-not-in-sheet-majri-oc-/);
+ expect(rows).toEqual([expect.objectContaining({'Employee ID':'E2003','Bio Att':'P','Manual Att':'Not in sheet',Remark:'Present in DAT, name not in the manual sheet'})]);
+
+ fireEvent.click(screen.getByRole('tab',{name:'Present in sheet, absent on DAT 2'}));
+ expect((screen.getByLabelText('Show') as HTMLSelectElement).value).toBe('all');
+ table=screen.getByRole('table',{name:'Bio vs manual attendance'});
+ expect(within(table).getAllByRole('row')).toHaveLength(3);
+ expect(within(table).getByText('Absent in DAT, sheet says P')).toBeTruthy();
+ expect(within(table).getByText('In the sheet, no punch in any of these dates')).toBeTruthy();
+ expect(within(table).getAllByText("Directors' OTP")).toHaveLength(1);
+ expect(screen.getByRole('option',{name:"Can edit with Directors' OTP (1)"})).toBeTruthy();
+ expect(screen.getByRole('option',{name:'View only (1)'})).toBeTruthy();
+ expect(screen.getByRole('button',{name:'Import Rectification Excel'})).toBeTruthy();
+});
+
+it('leaves dates with no manual sheet out of Present in DAT, not in sheet',async()=>{
+ const {presentInDat}=await import('./Rectification');
+ const d={date:D,bio:'P',tone:'',minutes:480,calc:[],punches:['07:00 AM In'],manual:'',kind:'mismatch' as const,remark:'',editable:false,locked:false,correctedBy:'',final:'P'};
+ expect(presentInDat(d,new Set())).toBe(true);
+ expect(presentInDat(d,new Set([D]))).toBe(false);
+ expect(presentInDat({...d,manual:'hd'},new Set())).toBe(false);
+ expect(presentInDat({...d,manual:'PL'},new Set())).toBe(true);
+});
+
+/* Owner, 15 Dec 2026: "add the same download to the Rectification page": Actions ▾ and Print/Export ▾ over every line of
+   the list, and a P* names who asked, the Directors, who entered the OTP, when, and the time taken. */
+it('gives the Rectification list Print/Export with who approved each P*, when, and the time taken',async()=>{
+ const fixed=person('1004','Employee D','Clerk',{bio:'MP',kind:'corrected',remark:'Out not pressed',editable:true,final:'P*',correctedBy:"damini (Directors' OTP)",correctedAt:'2026-11-29T10:31:00Z',
+  correction:{requestedBy:'Damini',requestedAt:'2026-11-29T08:00:00Z',directors:['Mohit Chadda','Rahul Chadda'],approvedBy:'damini',approvedAt:'2026-11-29T10:30:00Z'}});
+ server({list:[...people,fixed]});
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
+ await screen.findByRole('table',{name:'Bio vs manual attendance'});
+ fireEvent.change(screen.getByLabelText('Show'),{target:{value:'corrected'}});
+ const bar=screen.getByRole('toolbar',{name:'Rectification actions'});
+ expect(screen.getAllByRole('toolbar',{name:/Rectification actions|Bio vs manual/})).toHaveLength(1);
+ fireEvent.click(within(bar).getByRole('button',{name:/Print\/Export/}));
+ fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
+ const dialog=await screen.findByRole('dialog');
+ await waitFor(()=>expect(dialog).toHaveTextContent('Employee D'));
+ expect(dialog).toHaveTextContent('Mohit Chadda, Rahul Chadda');
+ expect(dialog).toHaveTextContent('29-11-2026 16:00');
+ expect(dialog).toHaveTextContent('2 h 30 m');
+ expect(dialog).not.toHaveTextContent('Employee B');
+});
+
+/* Owner, 15 Dec 2026: "add the same download to the Final Report page". */
+it('gives the Final Report Print/Export with each P* approval, the time taken and who locked the days',async()=>{
+ server({startLocked:true});
+ render(<Rectification grant={grant} view="final"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ await screen.findByRole('table',{name:'Final report'});
+ expect(screen.getByRole('toolbar',{name:'Final Report actions'})).toBeTruthy();
+ const totals:[string,'present'|'absent'][]=[['Present','present'],['Absent','absent']];
+ const out=finalReportExport({site:'Majri OC',from:D,to:D,dates:[D],manualMissing:[],locks:[{day:D,by:'hr',at:'2026-11-29T05:00:00Z'}],people:[]},[
+  {key:'1002',code:'E1002',name:'Employee B',designation:'Supervisor',department:'',totals:{present:1,leave:0,od:0,ph:0,wo:0,absent:0,check:0},
+   days:[{date:D,code:'P*',bio:'MP',manual:'P',minutes:0,remark:'Out not pressed',correction:{by:"damini (Directors' OTP)",at:'2026-11-29T10:31:00Z',requestedBy:'Damini',
+    requestedAt:'2026-11-29T08:00:00Z',directors:['Mohit Chadda','Rahul Chadda'],approvedBy:'damini',approvedAt:'2026-11-29T10:30:00Z'}}]}],totals);
+ expect(out.columns.map(c=>c.label)).toEqual(['Employee ID','Name','Designation','Department',shown,'Present','Absent','P* days',
+  'P* approvals (who asked, Directors, OTP entered by, date and time, time taken)','Locked by','Locked on']);
+ expect(out.rows[0]).toMatchObject({code:'E1002',['d'+D]:'P*',tpresent:'1',pStar:'1',lockedBy:'hr',lockedOn:'29-11-2026 10:30'});
+ expect(out.rows[0].pStarDetail).toBe(`${shown} Out not pressed · asked by Damini on 29-11-2026 13:30 · OTP sent to Mohit Chadda, Rahul Chadda · OTP entered by damini on 29-11-2026 16:00 · took 2 h 30 m`);
 });
