@@ -1,3 +1,12 @@
+# Rectification: Print/Export with who approved each P* (15 December 2026)
+
+Owner, 15 December 2026, after the same was built on the vehicle trial forms: "add the same download to the Rectification page".
+
+- Attendance Management › Biometric Attendance › Rectification: its three lists (Rectification, Present in DAT not in sheet, Present in sheet absent on DAT) have Pulse's toolbar (Actions ▾, Print/Export ▾: PDF, Excel, Smart Print) above the table (`SmartPrintToolbar` in `src/Rectification.tsx`; the table is `data-smart-print="manual"`, so no second toolbar). It prints **every line** of the list and Show filter chosen, also those below Show more (`rectificationLines`, `RECT_EXPORT_COLUMNS`).
+- A P* line names its Directors' OTP request: Requested by, Requested on, OTP sent to (Directors), OTP entered by, Approved on (India time) and Time taken (request → approval, `src/timeTaken.ts`, shared with the trial forms). The server gives each corrected day `correctedAt` and `correction` (`readEdits` in `server/dat-rectification.mjs`, from the APPROVED CHANGES request in `hr_dat_edit_requests` whose changes hold that biometric ID and date). **HR Pulse does not record which Director gave the OTP**: only the Directors it was sent to and the Office HR login that entered it. A P* made before the OTP has no request: only who made it and when.
+- The Export Excel button beside it is unchanged: it is the layout Import Rectification Excel reads back.
+- `server/dat-rectification.test.mjs` and `src/Rectification.test.tsx` check it.
+
 # Loan approval: Office HR → RHR → Director, set per site in Approval Master › Loan (15 December 2026)
 
 Owner, 15 December 2026, with his screen of Approval Hierarchy › Employee Transfer: "i need the Loan Hierarchy to be setup here for all locations i.e approval flow...office HR to RHR to Director make the new tab for LOAN create it and Fix it". This replaces "no approval (audit only)" of Loan and Advances (1 Dec 2026).

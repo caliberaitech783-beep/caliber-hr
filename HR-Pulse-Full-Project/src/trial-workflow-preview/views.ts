@@ -1,6 +1,7 @@
 import {date, dateTime, DOCS, equipment, indiaDay, indiaTime, isClearedForJoining, isOtpRole, ROLES, status, votesText, type Outcome, type Role, type Trial} from './records';
 import {regionalHrFor} from './routing';
 import {siteDisplayName} from '../siteNames';
+import {timeTaken} from '../timeTaken';
 
 const escapes: Record<string,string> = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 export const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g,char=>escapes[char]);
@@ -46,15 +47,7 @@ export const OVERVIEW_COLUMNS = [
   {key:'waitingWith',label:'Waiting with'},{key:'waitingFor',label:'Waiting for'},{key:'totalTime',label:'Total time taken'},
   {key:'notes',label:'Approval notes'},
 ];
-/** "2 d 3 h 15 m"; blank when either time is missing or the order is wrong. */
-export function timeTaken(from: string, to: string|number): string {
-  const start=Date.parse(from),end=typeof to==='number'?to:Date.parse(to);
-  if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return '';
-  const minutes=Math.floor((end-start)/60000);
-  if(minutes<1)return 'under 1 m';
-  const d=Math.floor(minutes/1440),h=Math.floor(minutes%1440/60),m=minutes%60;
-  return [d&&d+' d',h&&h+' h',m&&m+' m'].filter(Boolean).join(' ');
-}
+export {timeTaken};
 function approvalLine(row: Trial, now: number): Record<string,string> {
   const signs=new Map(approvalSigns(row).map(sign=>[sign.key,sign]));
   const line: Record<string,string>={};

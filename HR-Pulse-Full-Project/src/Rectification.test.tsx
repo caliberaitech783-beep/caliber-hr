@@ -359,3 +359,26 @@ it('leaves dates with no manual sheet out of Present in DAT, not in sheet',async
  expect(presentInDat({...d,manual:'hd'},new Set())).toBe(false);
  expect(presentInDat({...d,manual:'PL'},new Set())).toBe(true);
 });
+
+/* Owner, 15 Dec 2026: "add the same download to the Rectification page": Actions ▾ and Print/Export ▾ over every line of
+   the list, and a P* names who asked, the Directors, who entered the OTP, when, and the time taken. */
+it('gives the Rectification list Print/Export with who approved each P*, when, and the time taken',async()=>{
+ const fixed=person('1004','Employee D','Clerk',{bio:'MP',kind:'corrected',remark:'Out not pressed',editable:true,final:'P*',correctedBy:"damini (Directors' OTP)",correctedAt:'2026-11-29T10:31:00Z',
+  correction:{requestedBy:'Damini',requestedAt:'2026-11-29T08:00:00Z',directors:['Mohit Chadda','Rahul Chadda'],approvedBy:'damini',approvedAt:'2026-11-29T10:30:00Z'}});
+ server({list:[...people,fixed]});
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
+ await screen.findByRole('table',{name:'Bio vs manual attendance'});
+ fireEvent.change(screen.getByLabelText('Show'),{target:{value:'corrected'}});
+ const bar=screen.getByRole('toolbar',{name:'Rectification actions'});
+ expect(screen.getAllByRole('toolbar',{name:/Rectification actions|Bio vs manual/})).toHaveLength(1);
+ fireEvent.click(within(bar).getByRole('button',{name:/Print\/Export/}));
+ fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
+ const dialog=await screen.findByRole('dialog');
+ await waitFor(()=>expect(dialog).toHaveTextContent('Employee D'));
+ expect(dialog).toHaveTextContent('Mohit Chadda, Rahul Chadda');
+ expect(dialog).toHaveTextContent('29-11-2026 16:00');
+ expect(dialog).toHaveTextContent('2 h 30 m');
+ expect(dialog).not.toHaveTextContent('Employee B');
+});

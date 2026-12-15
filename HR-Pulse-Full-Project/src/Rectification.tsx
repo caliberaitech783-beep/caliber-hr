@@ -9,6 +9,9 @@ import RectificationOtp,{type Approval,type ImportedRectification} from './Recti
 import RectificationUnlock from './RectificationUnlock';
 import {readRectificationExcel,RECTIFICATION_COLUMNS} from './rectificationExcel';
 import ImportPreview from './smartPrint/ImportPreview';
+import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import {listKey} from './smartPrint/smartPrintModel';
+import {timeTaken} from './timeTaken';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
@@ -19,7 +22,9 @@ import {SortableHeader,useTableSort} from './sorting/SortableHeader';
    The rules are in server/dat-rectification.mjs. One component for both tabs, so the site and dates stay chosen. */
 
 type Kind='ok'|'editable'|'corrected'|'none'|'mismatch';
-export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];onePunch?:'In'|'Out';manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;final:string;exception?:boolean};
+/** The Directors' OTP request that made a P* (server readEdits); none for a correction made before the OTP. */
+export type RectCorrection={requestedBy:string;requestedAt:string;directors:string[];approvedBy:string;approvedAt:string};
+export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];onePunch?:'In'|'Out';manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;correctedAt?:string;correction?:RectCorrection|null;final:string;exception?:boolean};
 export type RectPerson={key:string;biometricId:string;code:string;name:string;designation:string;department:string;inExcel:boolean;days:RectDay[]};
 type LockLine={day:string;by:string;at:string};
 type PunchConflict={employeeId:string;name:string;date:string;biometricIds:string[];machines:string[];wrongSite:boolean;reason?:string};
@@ -68,6 +73,27 @@ const listRemark=(tab:Tab,d:RectDay,p:RectPerson)=>{
  if(tab==='sheet')return d.kind==='corrected'?`Corrected to P*${d.remark?`: ${d.remark}`:''}`:!p.biometricId?'In the sheet, no punch in any of these dates':`Absent in DAT, sheet says ${mark}${d.editable?'':', no edit'}`;
  return d.remark;
 };
+/* Print/Export of the three lists (owner, 15 Dec 2026: "add the same download to the Rectification page", as on the trial
+   forms: who approved, the date and time and the time taken). Every line of the list chosen, not only those shown; a P* names
+   who asked for it, the Directors the OTP went to, who entered the OTP, when, and the time from the request to the approval. */
+export const RECT_EXPORT_COLUMNS=[
+ {key:'code',label:'Employee ID'},{key:'name',label:'Name'},{key:'designation',label:'Designation'},{key:'department',label:'Department'},
+ {key:'date',label:'Date'},{key:'bio',label:'Bio Att'},{key:'punches',label:'Punches'},{key:'manual',label:'Manual Att'},{key:'remark',label:'Remark'},
+ {key:'locked',label:'Locked'},{key:'otp',label:"Directors' OTP"},{key:'requestedBy',label:'Requested by'},{key:'requestedAt',label:'Requested on'},
+ {key:'directors',label:'OTP sent to (Directors)'},{key:'approvedBy',label:'OTP entered by'},{key:'approvedAt',label:'Approved on'},{key:'took',label:'Time taken'},
+];
+const stampText=(at:string)=>{const t=Date.parse(at||'');return Number.isFinite(t)?new Date(t).toLocaleString('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-').replace(',',''):'';};
+export function rectificationLines(rows:{p:RectPerson;d:RectDay}[],remark:(d:RectDay,p:RectPerson)=>string,manualText:(d:RectDay,p:RectPerson)=>string){
+ return rows.map(({p,d})=>{
+  const c=d.correction,approvedAt=c?.approvedAt||(d.kind==='corrected'?d.correctedAt||'':'');
+  return {code:p.code,name:p.name,designation:p.designation||'',department:p.department||'',date:show(d.date),bio:bioLabel(d),punches:d.punches.join(', '),
+   manual:manualText(d,p),remark:remark(d,p)||'',locked:d.locked?'Locked':'',
+   otp:d.kind==='corrected'?'Approved (P*)':d.kind==='editable'?'Can be changed with the OTP':'',
+   requestedBy:c?.requestedBy||'',requestedAt:stampText(c?.requestedAt||''),directors:(c?.directors||[]).join(', '),
+   approvedBy:c?.approvedBy||(d.kind==='corrected'?d.correctedBy.replace(/\s*\(Directors' OTP\)$/,''):''),approvedAt:stampText(approvedAt),
+   took:c?timeTaken(c.requestedAt,c.approvedAt):''};
+ });
+}
 export const finalReportCode=(code:string)=>['MP','DO','HM'].includes(code)?'A':code;
 const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',A:'red',PL:'fixed',L:'red',CO:'orange',C:'plain',HC:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
 const FINAL_KEY:[string,string][]=[['P','Present'],['P*','Present after rectification'],['HD','Half day'],['A','Absent'],['PL','Paid leave (approved)'],['L','Leave not approved / unpaid type (not paid)'],['CO','Comp off'],['C','C-off taken (paid as present)'],['HC','Half day C-off'],['OD','OD form'],['VTC','VTC training (not paid)'],['PH','Public holiday'],['WO','Weekly off']];
@@ -210,7 +236,10 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    {importErrors.length>0&&<div className="roster-warn rect-import-preview" role="alert"><b>{n(importErrors.length)} imported row{importErrors.length===1?'':'s'} need correction:</b><ul>{importErrors.slice(0,10).map(e=><li key={e}>{e}</li>)}</ul>{importErrors.length>10&&<p>And {n(importErrors.length-10)} more. Correct the Excel and import it again.</p>}</div>}
    <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} imported={imported}
     view={{key:tab+'|'+chosen[0]+'|'+needle,label:(tab==='rectify'?'':TABS.find(t=>t[0]===tab)![1]+' › ')+chosen[1],corrected:chosen[0]==='corrected',test:(p,d)=>test(d,p)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))}} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
-   <div className="attendance-table freeze-head"><table className="rect-table" aria-label="Bio vs manual attendance">
+   <SmartPrintToolbar title={TABS.find(t=>t[0]===tab)![1]} subtitle={`${site} · ${show(from)} to ${show(to)} · ${chosen[1]}`} list={listKey('Rectification '+tab,RECT_EXPORT_COLUMNS)} columns={RECT_EXPORT_COLUMNS}
+    count={{shown:Math.min(shown,rows.length),total:rows.length}} note="Every line of this list is printed, also those below Show more."
+    read={()=>({columns:RECT_EXPORT_COLUMNS,rows:rectificationLines(rows,remarkOf,(d,p)=>d.manual||(tab==='dat'&&!p.inExcel?'Not in sheet':''))})}/>
+   <div className="attendance-table freeze-head"><table className="rect-table" aria-label="Bio vs manual attendance" data-smart-print="manual">
     <thead><tr>{head('Employee ID','code')}{head('Name','name')}{head('Designation','designation')}{head('Date','date')}{head('Bio Att','bio','rect-centre')}{head('Manual Att','manual','rect-centre')}{head('Remark','remark')}</tr></thead>
     <tbody>{rows.length?sorted.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
      <td>{p.code}</td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{show(d.date)}</td>
