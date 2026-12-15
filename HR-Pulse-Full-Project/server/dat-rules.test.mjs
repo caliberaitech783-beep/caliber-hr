@@ -409,6 +409,17 @@ test('same-key AM → PM punches are P only when they meet Working Hours; same-p
   assert.equal(one([p('2026-12-04 06:00', IN), p('2026-12-04 11:30', IN)], {date: '2026-12-04', wh: 9}).status, 'MP');
 });
 
+test('same-day AM → PM same-key punches take priority over a previous-night punch (live cases CMLL21238 and CMLL22472)', () => {
+  const dates = ['2026-12-03', '2026-12-04'];
+  const anurag = day([p('2026-12-03 20:00', IN), p('2026-12-04 09:00', OUT), p('2026-12-04 17:31', OUT)], {dates, wh: 9});
+  assert.deepEqual(anurag.map(d => [d.status, d.onePunch || '', hm(d.minutes)]), [['MP', 'In', '0:00'], ['P', '', '8:31']]);
+  assert.match(anurag[1].calc[0], /09:00 AM → 05:31 PM/);
+  const ayush = day([p('2026-12-03 20:00', IN), p('2026-12-04 07:02', OUT), p('2026-12-04 18:55', OUT)], {dates, wh: 12});
+  assert.deepEqual(ayush.map(d => [d.status, d.onePunch || '', hm(d.minutes)]), [['MP', 'In', '0:00'], ['P', '', '11:53']]);
+  const genuineNight = day([p('2026-12-03 20:00', IN), p('2026-12-04 08:00', OUT)], {dates, wh: 12});
+  assert.deepEqual(genuineNight.map(d => [d.status, hm(d.minutes)]), [['P', '12:00'], ['A', '0:00']], 'a normal night shift is unchanged');
+});
+
 test('Rule 5d time fallback: under one hour and one punch stay MP; longer repeated keys are rated normally', () => {
   assert.equal(one([p('2026-12-01 07:24:10', IN), p('2026-12-01 07:24:40', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');
   assert.equal(one([p('2026-12-01 19:17', IN)], {wh: 12, date: '2026-12-01'}).status, 'MP');
@@ -458,9 +469,9 @@ test('hard rule, owner 5 Dec 2026 (Ram, 14 Nov): two In punches never get less t
   const chain = day([p('2026-11-13 18:40:00', IN), ...ram], {dates, wh: 12});
   assert.deepEqual(chain.map(x => [x.status, hm(x.minutes)]), [['P', '0:00'], ['P', '12:50']]);
   assert.equal(chain[0].singlePunch, true);
-  // In December the same chain is still one long duty of the first date and the second date is A.
+  // From December, the second date's qualifying AM → PM In → In pair takes priority; the previous evening In stays MP.
   const dec = day([p('2026-12-13 18:40:00', IN), p('2026-12-14 05:48:20', IN), p('2026-12-14 18:38:25', IN)], {dates: ['2026-12-13', '2026-12-14'], wh: 12});
-  assert.deepEqual(dec.map(x => [x.status, x.tone]), [['P', 'violet'], ['A', '']]);
+  assert.deepEqual(dec.map(x => [x.status, x.tone]), [['MP', ''], ['P', 'green']]);
   // A night duty of 16:00 or less with the In key at both ends stays one duty of its first date (tested above too).
   const night = day([p('2026-11-13 19:00', IN), p('2026-11-14 07:05', IN)], {dates, wh: 12});
   assert.deepEqual(night.map(x => x.status), ['P', 'A']);

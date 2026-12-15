@@ -107,8 +107,26 @@ const whText = wh => String(Number(wh.toFixed(2)));
  * today's duty: when the later date's own In → Out already is P, that duty stands by itself.
  */
 export function pairPunches(punches, wh = null) {
-  const list = [...punches].sort((a, b) => a.at.localeCompare(b.at) || String(a.key).localeCompare(String(b.key)));
+  const ordered = [...punches].sort((a, b) => a.at.localeCompare(b.at) || String(a.key).localeCompare(String(b.key)));
   const duties = [], alone = [];
+  // Rule 5e must run before cross-date pairing. Otherwise yesterday's night In can consume today's morning Out,
+  // leaving the PM Out as a false single punch even though the screen correctly shows both same-day punches.
+  const reserved = new Set(), byDate = new Map();
+  if (Number.isFinite(wh) && wh > 0) for (const punch of ordered) {
+    if (!(isIn(punch.key) || isOut(punch.key))) continue;
+    const date = punch.at.slice(0, 10);
+    (byDate.get(date) || byDate.set(date, []).get(date)).push(punch);
+  }
+  for (const [date, day] of byDate) {
+    const first = day[0], last = day.at(-1), allIn = day.every(p => isIn(p.key)), allOut = day.every(p => isOut(p.key));
+    const minutes = Math.floor((seconds(last.at) - seconds(first.at)) / 60);
+    if (date < SAME_KEY_AM_PM_FROM || day.length < 2 || !(allIn || allOut) || !crossesAmPm(first, last)
+      || minutes > MAX_DUTY_MINUTES || rateMinutes(minutes, wh).status !== 'P') continue;
+    duties.push({date, in: first, out: last, minutes, extra: day.slice(1, -1), firstLast: true,
+      wrongKey: allIn ? 'In' : 'Out', sameKeyAmPm: true});
+    day.forEach(p => reserved.add(p));
+  }
+  const list = ordered.filter(p => !reserved.has(p));
   const leave = (p, reason) => alone.push({date: p.at.slice(0, 10), punch: p, reason});
   const gap = (a, b) => seconds(b.at) - seconds(a.at), fits = (a, b) => gap(a, b) <= MAX_DUTY_MINUTES * 60;
   let i = 0;
