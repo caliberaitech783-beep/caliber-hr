@@ -183,7 +183,11 @@ export async function recruitmentScenario(pool) {
   await act(sitehr, {action: 'addCandidate', openingId: drive.id, name: 'Dinesh Uike', mobile: '9000000011', licence: 'MH3420110012345'});
   let dv = await one(sitehr, drive.id);
   const step = async extra => { const c = dv.candidates[0]; await act(sitehr, {action: 'move', openingId: drive.id, candidateId: c.id, version: c.version, ...extra}); dv = await one(sitehr, drive.id); };
+  // Document check, then the oral / written test (Question Library, 15 Dec 2026), then the vehicle trial.
   await step(); await step();
+  assert.equal(dv.candidates[0].stage, 'Oral / written test');
+  await step();
+  assert.match(dv.candidates[0].history.at(-1).note, /Oral \/ written test: no marks written/);
   assert.equal(dv.candidates[0].stage, 'Vehicle trial');
   // The Trial Form to pick: PASS forms of the opening's site only, name and date, never an identity number.
   const trial = (code, siteName, result, name) => pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE','t','t')",
