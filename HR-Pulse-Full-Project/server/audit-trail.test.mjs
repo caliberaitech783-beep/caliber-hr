@@ -11,6 +11,7 @@ test('only the Directors and a login of every site at Admin level see the Audit 
   assert.equal(auditViewer({actor:'itadmin',role:'super',permissions:{adminLevel:'Admin'}}),true);
   assert.equal(auditViewer({actor:'majrihr',permissions:{adminLevel:'Admin',site:'WCL-MAJRI'}}),false,'a site login, even at Admin level');
   assert.equal(auditViewer({actor:'vinodpinjarkar'}),false,'Regional HR');
+  assert.equal(auditViewer({actor:'ANOOP',role:'normal',permissions:{adminLevel:''}}),true,'a login named to see it (16 Dec 2026)');
   assert.equal(auditViewer(null),false);
 });
 

@@ -771,3 +771,15 @@ test('Final Report marks a roster change day locked before the rule, and stands 
   const down = await read(async () => { throw new Error('DAT read failed'); });
   assert.deepEqual(down.people.find(x => x.key === '1207').days.map(d => [d.code, Boolean(d.rosterChange)]), [['P', false], ['A', false]], 'every date locked: the page still opens');
 });
+
+test('Refresh locked days writes a locked MP night of a roster change pressed with a wrong key as P, with its own remark (15 Dec 2026)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual = [{emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'TYRE HELPER', day: D[0], mark: 'P', file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'}];
+  db.s.locks = [D[0]];
+  db.s.kept = [{day: D[0], person_key: '1207', status: 'MP', remark: 'Single punch: only In'}];
+  const night = {...day(D[0], 'P', 2), nightKept: true, changeoverNight: true, calc: ['1 Nov 08:00 PM → 2 Nov 08:00 AM = 12:00']};
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [night]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[0]});
+  assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'MP', to: 'P'}]);
+  assert.match(db.s.final[0].remark, /^Single punch: only In · Night duty counted present, roster change with a wrong key \(15 Dec 2026\) \(was MP\)$/);
+});

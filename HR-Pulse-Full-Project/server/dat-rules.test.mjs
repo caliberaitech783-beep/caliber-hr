@@ -536,3 +536,29 @@ test('roster change day: night shift, then day shift In by 01:00 PM, light purpl
   const october = day([at('2026-10-14', '20:00', IN), at('2026-10-15', '08:00', OUT), at('2026-10-15', '13:00', IN), at('2026-10-15', '20:00', OUT)], {dates: ['2026-10-14', '2026-10-15'], wh: 12});
   assert.deepEqual(seen(october), [['P', 'green', false], ['P', 'orange', false]]);
 });
+
+test('roster change day with a wrong key keeps the night and the day (owner, 15 Dec 2026: "galat key wale din bhi theek karo")', () => {
+  const dates = ['2026-12-14', '2026-12-15'], at = (date, time, key) => p(`${date} ${time}`, key);
+  const seen = days => days.map(x => [x.status, x.tone, Boolean(x.rosterChange)]);
+  const changeover = (morning, dayIn, evening, more = {}) => day([at('2026-12-14', '20:00', IN), at('2026-12-15', '08:00', morning),
+    at('2026-12-15', more.dayIn || '13:00', dayIn), at('2026-12-15', '20:00', evening), ...(more.next || [])], {dates: more.dates || dates, wh: 12});
+  // Each key of the changeover pressed wrong: the night stays P (not MP), the day is the roster change day.
+  for (const keys of [[OUT, OUT, OUT], [IN, IN, OUT], [OUT, IN, IN], [IN, OUT, IN]]) {
+    assert.deepEqual(seen(changeover(...keys)), [['P', 'green', false], ['P', 'roster', true]], keys.join(' '));
+  }
+  const wrong = changeover(OUT, OUT, OUT);
+  assert.equal(wrong[0].changeoverNight, true, 'Final Report › Refresh can write the night on a locked day');
+  assert.ok(wrong[1].calc.some(line => /roster change: keys Out → Out read as In → Out/.test(line)));
+  assert.equal(wrong[1].marked, true);
+  // The day shift In after 01:00 PM: the night is kept, the day is orange P with no concession.
+  assert.deepEqual(seen(changeover(OUT, OUT, OUT, {dayIn: '14:30'})), [['P', 'green', false], ['P', 'orange', false]]);
+  // Next day on the day shift, as rostered: unchanged.
+  assert.deepEqual(seen(changeover(OUT, OUT, OUT, {dates: [...dates, '2026-12-16'], next: [at('2026-12-16', '08:00', IN), at('2026-12-16', '20:00', OUT)]}))[2], ['P', 'green', false]);
+  // Not read as a changeover: an Out next morning (may be night after night), one press recorded twice, a single 8 AM punch,
+  // and dates before 1 Nov 2026.
+  assert.notDeepEqual(seen(changeover(OUT, OUT, IN, {dates: [...dates, '2026-12-16'], next: [at('2026-12-16', '08:00', OUT)]}))[1], ['P', 'roster', true]);
+  assert.equal(changeover(OUT, OUT, OUT, {dayIn: '08:02'})[0].status, 'MP');
+  assert.equal(day([at('2026-12-14', '20:00', IN), at('2026-12-15', '08:00', OUT), at('2026-12-15', '20:00', OUT)], {dates, wh: 12})[0].status, 'MP');
+  const october = day([at('2026-10-14', '20:00', IN), at('2026-10-15', '08:00', OUT), at('2026-10-15', '13:00', OUT), at('2026-10-15', '20:00', OUT)], {dates: ['2026-10-14', '2026-10-15'], wh: 12});
+  assert.notEqual(october[1].tone, 'roster');
+});

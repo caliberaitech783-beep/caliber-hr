@@ -45,6 +45,9 @@
            the 4 h concession after a 12 h night) is the day the roster changed. The day duty is P whatever its hours,
            shown light purple with a dashed border (tone 'roster', rosterChange: true). An In after 01:00 PM gets no
            concession: the date is rated as before (orange P) with a note. Status, totals and pay do not change.
+   Rule 12b The same day pressed with a wrong key (owner, 15 Dec 2026): last night's In, this morning's punch, the day
+           shift's In and the evening punch are read as the night and the day whatever keys they carry
+           (changeoverDuties), so the night is not MP.
    This module is pure: no database, so every rule is tested on its own (dat-rules.test.mjs). */
 
 export const MAX_DUTY_MINUTES = 16 * 60;
@@ -134,7 +137,14 @@ export function pairPunches(punches, wh = null) {
   const at = new Map(ordered.map((p, n) => [p, n])), nightPunches = new Set();
   const nightGap = (a, b) => a && b && b.at.slice(0, 10) > a.at.slice(0, 10)
     && seconds(b.at) - seconds(a.at) >= MIN_OUT_MINUTES * 60 && seconds(b.at) - seconds(a.at) <= MAX_DUTY_MINUTES * 60;
+  // Rule 12b runs first of all: a roster change pressed with a wrong key keeps its night and its day.
+  for (const duty of changeoverDuties(ordered, nightGap)) {
+    duties.push(duty);
+    [duty.in, duty.out, ...duty.extra].forEach(p => reserved.add(p));
+  }
+  for (const [date, list] of byDate) byDate.set(date, list.filter(p => !reserved.has(p)));
   for (const [date, day] of byDate) {
+    if (!day.length) continue;
     const first = day[0], last = day.at(-1), allIn = day.every(p => isIn(p.key)), allOut = day.every(p => isOut(p.key));
     const minutes = Math.floor((seconds(last.at) - seconds(first.at)) / 60);
     if (date < SAME_KEY_AM_PM_FROM || day.length < 2 || !(allIn || allOut) || !crossesAmPm(first, last)
@@ -235,6 +245,42 @@ function rosterChangeOf(date, duties, dayDuties) {
   return {night, day, within: day.in.at.slice(11, 16) <= ROSTER_CHANGE_IN_BY};
 }
 
+/** Rule 12b (owner, 15 Dec 2026: "galat key wale din bhi theek karo"): a roster change day pressed with a wrong key.
+    Last night's In (CHANGEOVER_NIGHT_FROM or later, the last punch before this date), this date's morning punch 8:00 to
+    16:00 after it (the night's Out, any key), then at least one more punch (the day shift's In, any key) and a last
+    punch in the afternoon or evening (the day's Out, any key), at least 1:00 after the day's In. Then the night is one
+    duty on its own date and the day is one duty from its In to its last punch (punches between are extras, not cut).
+    Only when a key of the changeover is wrong: with Out, In, Out the usual pairing already gives the same. Not when an
+    Out follows the last punch next morning (8:00 and 20:00 punches look alike on both shifts: it may be night after
+    night), and not when the morning's two punches are the same key within SINGLE_PRESS_SECONDS (one press recorded
+    twice). A single punch shared by the night and the day is not read this way either. */
+export const CHANGEOVER_NIGHT_FROM = 18;
+const CHANGEOVER_NIGHT_MIN = 8 * 60;
+function changeoverDuties(ordered, nightGap) {
+  const keyed = ordered.filter(p => isIn(p.key) || isOut(p.key)), at = new Map(keyed.map((p, n) => [p, n]));
+  const byDate = new Map(), out = [], used = new Set();
+  for (const p of keyed) (byDate.get(p.at.slice(0, 10)) || byDate.set(p.at.slice(0, 10), []).get(p.at.slice(0, 10))).push(p);
+  const hour = p => Number(p.at.slice(11, 13)), gap = (a, b) => Math.floor((seconds(b.at) - seconds(a.at)) / 60);
+  const keys = (a, b) => isIn(a.key) && isOut(b.key) ? '' : `${isIn(a.key) ? 'In' : 'Out'} → ${isIn(b.key) ? 'In' : 'Out'}`;
+  for (const [date, day] of byDate) {
+    if (date < ROSTER_CHANGE_FROM || day.length < 3) continue;
+    const morning = day[0], dayIn = day[1], last = day.at(-1), night = keyed[at.get(morning) - 1], after = keyed[at.get(last) + 1];
+    if (!night || used.has(night) || !isIn(night.key) || night.at.slice(0, 10) >= date || hour(night) < CHANGEOVER_NIGHT_FROM) continue;
+    if (gap(night, morning) < CHANGEOVER_NIGHT_MIN || gap(night, morning) > MAX_DUTY_MINUTES || hour(morning) >= 12 || hour(last) < 12) continue;
+    if (gap(dayIn, last) < MIN_OUT_MINUTES) continue;
+    if (after && isOut(after.key) && nightGap(last, after)) continue;
+    if (isIn(morning.key) === isIn(dayIn.key) && seconds(dayIn.at) - seconds(morning.at) <= SINGLE_PRESS_SECONDS) continue;
+    if (isOut(morning.key) && isIn(dayIn.key) && isOut(last.key)) continue;
+    const nightKeys = keys(night, morning), dayKeys = keys(dayIn, last);
+    out.push({date: night.at.slice(0, 10), in: night, out: morning, minutes: gap(night, morning), extra: [], changeover: true, nightKept: true,
+      ...(nightKeys ? {changeoverKeys: nightKeys} : {})});
+    out.push({date, in: dayIn, out: last, minutes: gap(dayIn, last), extra: day.slice(2, -1), firstLast: true, changeover: true,
+      ...(dayKeys ? {changeoverKeys: dayKeys} : {})});
+    [night, ...day].forEach(p => used.add(p));
+  }
+  return out;
+}
+
 /** The fewest minutes that make a date P by Rule 4 (orange from WH/2, never above WH − 1 h). */
 export const pLimitMinutes = wh => Math.ceil(Math.min(wh * 30, (wh - 1) * 60));
 
@@ -286,7 +332,8 @@ const dutyText = d => {
   const sameDay = d.out.at.slice(0, 10) === d.in.at.slice(0, 10);
   const wrong = d.wrongKey ? ` (wrong key: ${d.wrongKey} → ${d.wrongKey}, first punch taken as In)` : '';
   const whole = d.firstLast ? ' (first punch → last punch of the day)' : '';
-  return `${dayLabel(d.in.at.slice(0, 10))} ${clock(d.in.at)} → ${sameDay ? '' : dayLabel(d.out.at.slice(0, 10)) + ' '}${clock(d.out.at)} = ${hm(d.minutes)}${whole}${wrong}`;
+  const change = d.changeoverKeys ? ` (roster change: keys ${d.changeoverKeys} read as In → Out)` : '';
+  return `${dayLabel(d.in.at.slice(0, 10))} ${clock(d.in.at)} → ${sameDay ? '' : dayLabel(d.out.at.slice(0, 10)) + ' '}${clock(d.out.at)} = ${hm(d.minutes)}${whole}${wrong}${change}`;
 };
 const extraText = (d, p) => d.firstLast ? `${punchText(p)} → (in between: out and back, not cut)`
   : `${punchText(p)} → (extra ${isIn(p.key) ? 'In: first In taken' : 'Out: last Out taken'})`;
@@ -330,12 +377,12 @@ export function rateDays({punches, dates, wh, machineDays}) {
     if (dayDuties.length) {
       const sum = dayDuties.length > 1 ? [`Total = ${dayDuties.map(d => hm(d.minutes)).join(' + ')} = ${hm(minutes)}`] : [];
       const wrongKey = dayDuties.find(d => d.wrongKey)?.wrongKey;
-      const marked = extra.length + dayAlone.length > 0 || Boolean(wrongKey);
+      const marked = extra.length + dayAlone.length > 0 || Boolean(wrongKey) || dayDuties.some(d => d.changeoverKeys);
       // marked carries wrongKey ('In' | 'Out') when the dot is for Rule 5d, so the screen can say why.
       const mark = marked ? {marked: true, ...(wrongKey ? {wrongKey} : {})} : {};
       // Rule 11: firstLast tells Rectification and Final Report that the date is P by the 5 Dec 2026 hard rule.
       const hard = date >= FIRST_LAST_FROM, byRule = {...(hard && dayDuties.some(d => d.firstLast) ? {firstLast: true} : {}),
-        ...(dayDuties.some(d => d.nightKept) ? {nightKept: true} : {})};
+        ...(dayDuties.some(d => d.nightKept) ? {nightKept: true} : {}), ...(dayDuties.some(d => d.changeover && d.nightKept) ? {changeoverNight: true} : {})};
       if (hours === null) return {...base, status: 'HM', tone: '', calc: [...lines, ...sum, '= ' + hm(minutes) + ', WH missing in Employee Master → Hours missing']};
       // Rule 5c: a duty of more than 16:00 makes the date P (violet).
       if (dayDuties.some(d => d.long)) return {...base, status: 'P', tone: 'violet', ...mark, ...byRule,

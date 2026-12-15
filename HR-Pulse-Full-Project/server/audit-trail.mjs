@@ -1,7 +1,8 @@
 /* Audit Trail (owner, 15 Dec 2026: "It need the important option for Audit Trail, where it should capture each and
  * every details where user is doing for deletion part, edition part and cancallation part with all details with user
  * name, system details date and time"; shown docs/Audit-Trail-Preview.html, "Yes, build it" with the suggested answers):
- *   1. Only the Directors and a login of every site at Admin level see it (auditViewer).
+ *   1. Only the Directors and a login of every site at Admin level see it (auditViewer), and the logins named in
+ *      AUDIT_NAMED_VIEWERS (16 Dec 2026: "Yes, add ANOOP").
  *   2. It records deletes, edits, cancellations and approvals (and the creates and imports HR Pulse already wrote);
  *      sign-ins, downloads and page views are not recorded.
  *   3. Telegram alerts go to the Directors on CMLLHRBOT, never to the person who did the action (auditAlerts).
@@ -18,7 +19,10 @@ import {modules} from './modules.mjs';
 
 export const AUDIT_DIRECTORS=Object.freeze(SITE_STAFF_DIRECTORS.map(d=>d.username));
 const lower=v=>String(v??'').trim().toLowerCase();
-export const auditViewer=profile=>AUDIT_DIRECTORS.includes(lower(profile?.actor))||isAllSiteAdmin(profile);
+/* Logins that see it besides the Directors and the all-site admins, each on the user's word (16 Dec 2026: "Yes, add
+   ANOOP"). They see what an all-site admin sees; a number in full stays the Directors' alone (auditDirector). */
+export const AUDIT_NAMED_VIEWERS=Object.freeze(['anoop']);
+export const auditViewer=profile=>AUDIT_DIRECTORS.includes(lower(profile?.actor))||AUDIT_NAMED_VIEWERS.includes(lower(profile?.actor))||isAllSiteAdmin(profile);
 const auditDirector=profile=>AUDIT_DIRECTORS.includes(lower(profile?.actor));
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const need=profile=>{if(!auditViewer(profile))fail('The Audit Trail is for the Directors and a login of every site at Admin level.',403);};
