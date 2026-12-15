@@ -402,6 +402,8 @@ it('places both settings sections around reports and opens their module chips',a
  /* Owner, 12 Dec 2026: the side menu is sorted under group names; Setup ends with Other Masters and Administration & Settings, then Reports, then Others. */
  expect(names.slice(-6)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','Compliance & Statutory','Audit Logs','Others']);
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
+ // Owner, 15 Dec 2026: the Compliance page; the earlier compliance records are its last tab.
+ fireEvent.click(await screen.findByRole('tab',{name:'Earlier records'}));
  expect(await screen.findByRole('button',{name:'Audit register'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(sidebar.getByRole('button',{name:'Others'}));
  expect(await screen.findByRole('heading',{name:'Contractor Wise Manpower'})).toBeVisible();

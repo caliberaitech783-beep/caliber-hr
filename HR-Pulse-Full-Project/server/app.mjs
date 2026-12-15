@@ -189,6 +189,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const salaryHeads=path==='/api/salary-heads';
       const biometricExceptionRemove=path.match(/^\/api\/biometric-exceptions\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/remove$/i);
       const paidTrainings=path==='/api/paid-trainings';
+      // Compliance & Statutory (compliance.mjs): views by ?view=, actions by {action}; a challan of up to 3 MB comes as base64.
+      const complianceRoute=path==='/api/compliance';
       // Leave / OD / Gatepass / VTC › C-Off (comp-off.mjs): forms, credits and approvals.
       const compOff=path==='/api/comp-off';
       const loans=path==='/api/loans';
@@ -214,7 +216,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const profile=token&&await authenticate(token);
       if(!profile)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -262,6 +264,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(biometricExceptions&&req.method==='POST')result=await service.addBiometricException(profile,await body(req,8_000));
       else if(biometricExceptionRemove&&req.method==='POST')result=await service.removeBiometricException(profile,biometricExceptionRemove[1],await body(req,8_000));
       else if(compOff&&['GET','POST'].includes(req.method))result=await service.compOffApi(profile,req.method,url.searchParams,req.method==='POST'?await body(req,8_000):{});
+      else if(complianceRoute&&req.method==='GET')result=await service.compliance(profile,url.searchParams);
+      else if(complianceRoute&&req.method==='POST')result=await service.complianceAction(profile,await body(req,5_000_000));
       else if(paidTrainings&&req.method==='GET')result=await service.paidTrainings(profile,url.searchParams);
       else if(paidTrainings&&req.method==='POST')result=await service.addPaidTraining(profile,await body(req,8_000));
       else if(paidTrainingCancel&&req.method==='POST')result=await service.cancelPaidTraining(profile,paidTrainingCancel[1],await body(req,8_000));

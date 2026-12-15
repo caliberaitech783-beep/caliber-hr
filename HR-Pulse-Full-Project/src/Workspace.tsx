@@ -7,6 +7,7 @@ import HRCalendar from './HRCalendar';
 import AssetManagement from './AssetManagement';
 import SalarySchemeMaster from './SalarySchemeMaster';
 import SettingsRegisters from './SettingsRegisters';
+import Compliance from './Compliance';
 import PayrollProcessing from './PayrollProcessing';
 import PulseIIPayrollPage,{isPulseIIPayrollPage,openPulseIIPage} from './PulseIIPayrollPages';
 import TrialForm,{loadSelection,saveSelection,showsTrialForm,type TrialSelection} from './TrialForm';
@@ -245,8 +246,10 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     {page==='Holiday & Leave'&&<><p className="help-text">Leave entitlement uses calendar days, including weekends and holidays. Split requests at the calendar-year boundary.</p><div className="module-tabs">{['leaveRequests','holidays','leavePolicies'].filter(k=>config[k]).map(k=><button key={k} className={kind===k?'selected':''} onClick={()=>setKind(k)}>{config[k].title}</button>)}</div></>}
     {(employeePage||['Master Configuration','Holiday & Leave'].includes(page))&&config[activeKind]&&<Records key={page+activeKind+group} grant={session.grant} kind={activeKind} module={config[activeKind]} readOnly={page==='Employee Directory'} allowDelete={page==='Employee Onboarding'||page==='Employee Directory'} importFirst={page==='Master Configuration'&&group===4} notice={setNotice}/>}
     {page==='Approval Management'&&<Approvals grant={session.grant} actor={profile.actor||''} notice={setNotice}/>}
-    {(page==='Administration & Settings'||page==='Compliance & Statutory')&&permitted.some(([name])=>name===page)&&
+    {page==='Administration & Settings'&&permitted.some(([name])=>name===page)&&
       <SettingsRegisters key={page} page={page} grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
+    {/* Compliance & Statutory (Compliance.tsx, owner 15 Dec 2026); the earlier compliance records are its last tab. */}
+    {page==='Compliance & Statutory'&&permitted.some(([name])=>name===page)&&<Compliance grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
     {page==='Audit Logs'&&<Audit grant={session.grant}/>}
     {page==='Administration'&&<AccessAdministration grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
     </>}</>}</>}</div>{!pmOnly&&access.has('Employee Master')&&<TrialJoiningPopup grant={session.grant} onOpen={()=>{setEmployeeMenu('Trial Form');navigate('Employee Master');}}/>}{(access.has('Approval Management')||access.has('Employee Master'))&&<AdditionApprovalPopup grant={session.grant} actor={profile.actor||''} employees={access.has('Approval Management')} trials={access.has('Employee Master')} onOpenApprovals={()=>{if(pmOnly)setApprovalMenu('Employee Verify');navigate('Approval Management');}} onOpenTrials={()=>{if(pmOnly){setApprovalMenu('Trial Approvals');navigate('Approval Management');}else{setEmployeeMenu('Trial Form');navigate('Employee Master');}}}/>}{notice&&(page!=='Master Configuration'||masterMenu==='Holiday & Leave Master')&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main></div>;
