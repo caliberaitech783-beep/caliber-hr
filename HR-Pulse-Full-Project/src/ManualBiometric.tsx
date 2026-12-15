@@ -10,6 +10,8 @@ import EmployeeAttendanceCard from './EmployeeAttendanceCard';
 import DatIdLink from './DatIdLink';
 import {importState} from './DatMachineMaster';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import {listKey} from './smartPrint/smartPrintModel';
 
 /* Attendance Management › Biometric Attendance › Manual Biometric (owner, 28 Nov 2026).
    HR imports each machine's USB .DAT file (one machine at a time), checks it before anything is saved, and sees the
@@ -307,6 +309,25 @@ function UnknownIdTable({unknown,onLink}:{unknown:DatRegister['unknown'];onLink?
    {onLink&&<td>{(u.lines||0)>1?<button type="button" className="link-button" onClick={()=>onLink(u.biometricId)}>Link to employee</button>:'—'}</td>}</tr>)}</tbody></table></div>;
 }
 const GRID_TOTALS:[string,keyof DatTotals][]=[['P','P'],['P short','POrange'],['HD','HD'],['A','A'],['MP','MP'],['DO','DO'],['HM','HM'],['Hours','minutes']];
+/* Print/Export of the attendance grid (owner, 15 Dec 2026: "add the same download to the Other Staff page"). The day boxes are
+   buttons, which Smart Print reads as actions and leaves out, so the lines are made from the data: every person the search
+   shows, one column per date (with In / Out and hours when "Codes + In / Out" is on), the totals, and who locked the days. */
+const stampText=(at:string)=>{const t=Date.parse(at||'');return Number.isFinite(t)?new Date(t).toLocaleString('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-').replace(',',''):'';};
+export function attendanceExport(data:Pick<DatRegister,'dates'>,people:DatPerson[],locks:DatLock[],times:boolean){
+ const locked=new Map(locks.map(l=>[l.day,l]));
+ const columns=[{key:'code',label:'Employee ID'},{key:'biometricId',label:'Machine user ID'},{key:'name',label:'Name'},{key:'designation',label:'Designation'},{key:'department',label:'Department'},{key:'wh',label:'WH'},
+  ...data.dates.map(d=>({key:'d'+d,label:`${show(d)} ${WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}`})),...GRID_TOTALS.map(([label,k])=>({key:'t'+k,label})),
+  {key:'lockedBy',label:'Locked by'},{key:'lockedOn',label:'Locked on'}];
+ const lockedBy=[...new Set(locks.map(l=>l.savedBy).filter(Boolean))].join(', ');
+ const open=data.dates.filter(d=>!locked.has(d)).length;
+ const lockedOn=[...new Set(locks.map(l=>stampText(l.savedAt)).filter(Boolean))].join(', ')+(locks.length&&open?` (${open} date${open===1?'':'s'} not locked)`:'');
+ const cell=(d:DatDay)=>{const code=dayCode(d)+(d.tone==='orange'?' (short)':'')+(d.exception?' (exception)':'');
+  if(!times)return code;const [inn,out]=boxLines(d);return [code,(inn||out)&&`${inn||'—'} – ${out||'—'}`,d.minutes>0&&d.status!=='MP'&&hm(d.minutes)].filter(Boolean).join(' ');};
+ const rows:Record<string,string>[]=people.map(p=>({code:p.code,biometricId:p.noPunch?'':p.biometricId,name:p.name,designation:p.designation||'',department:p.department||'',wh:p.workingHours==null?'Blank':String(p.workingHours),
+  ...Object.fromEntries(p.days.map(d=>['d'+d.date,cell(d)])),...Object.fromEntries(GRID_TOTALS.map(([,k])=>['t'+k,k==='minutes'?hm(p.totals.minutes):String(p.totals[k])])),
+  lockedBy:locks.length?lockedBy:'',lockedOn:locks.length?lockedOn:''}));
+ return {columns,rows};
+}
 
 /** Attendance: every person's days by the final rules, with each day's calculation and original punches. */
 export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:string;site:string;initial:{from:string;to:string}|null;otherStaff?:boolean}){
@@ -418,7 +439,10 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
     <div className="attendance-table"><table aria-label="Exact employees by date"><thead><tr><th>Sr.</th>{drillHead('Date','date')}{drillHead('Employee ID','code')}{drillHead('Name','name')}{drillHead('Department','department')}{drillHead('Designation','designation')}{drillHead('Machine user ID','biometricId')}{drillHead('Status','status')}{drillHead('In','in')}{drillHead('Out','out')}{drillHead('Hours','hours')}{drillHead('Exact detail','calc')}</tr></thead><tbody>{drillSort.sorted.map(({person,day},index)=>{const [inn,out]=dayTimes(day);return <tr key={person.biometricId+day.date}><td>{index+1}</td><td>{show(day.date)}<small className="register-sub">{WEEKDAY[new Date(day.date+'T00:00:00Z').getUTCDay()]}</small></td><td>{person.code}</td><td>{nameButton(person)}</td><td>{person.department||'—'}</td><td>{person.designation||'—'}</td><td>{person.biometricId}</td><td><b className={dayClass(day)}>{dayCode(day)}</b></td><td>{inn||'—'}</td><td>{out||'—'}</td><td>{day.minutes?hm(day.minutes):'—'}</td><td className="dat-drill-detail">{day.calc.join(' · ')||'—'}</td></tr>;})}</tbody></table></div></section>}
    <p className="roster-saved" role="status">{n(data.people.length)} employee{data.people.length===1?'':'s'}{otherStaff?' (drivers and operators not included)':<> · {n(data.unknown.length)} unknown ID{data.unknown.length===1?'':'s'}</>} · machines: {data.machines.map(m=>`${m.machineNo}${m.name?' '+m.name:''} (${m.days.length} of ${data.dates.length} days with punches)`).join(', ')||'none imported'}. Press a day for its calculation and original punches.</p>
    {(data.deputedOut?.length||0)>0&&<p className="roster-hint" role="status" aria-label="Working from another site">Working from another site (their punches here count at their own site): {data.deputedOut!.map(d=>`${d.code} ${d.name} of ${d.homeSite}, machine ID ${d.machineId}, ${d.from.split('-').reverse().join('-')} to ${d.to.split('-').reverse().join('-')} (${d.punches} punch${d.punches===1?'':'es'})`).join('; ')}.</p>}
-   <div className="attendance-table freeze-head"><table className="register-grid dat-grid" aria-label={otherStaff?'Other Staff attendance':'Manual Biometric attendance'}>
+   <SmartPrintToolbar title={otherStaff?'Other Staff attendance':'Manual Biometric attendance'} subtitle={`${site} · ${show(data.from)} to ${show(data.to)}`}
+    list={listKey(otherStaff?'Other Staff attendance':'Manual Biometric attendance',attendanceExport(data,[],locks,times).columns)} columns={attendanceExport(data,[],locks,times).columns}
+    count={{shown:people.length,total:data.people.length}} read={()=>attendanceExport(data,people,locks,times)}/>
+   <div className="attendance-table freeze-head"><table className="register-grid dat-grid" aria-label={otherStaff?'Other Staff attendance':'Manual Biometric attendance'} data-smart-print="manual">
     <thead><tr><th className="dat-fixed">Sr.</th><SortableHeader className="dat-fixed" label="Employee ID" sortKey="code" sort={gridSort.sort} onSort={gridSort.onSort}/><SortableHeader className="dat-fixed dat-name" label="Name" sortKey="name" sort={gridSort.sort} onSort={gridSort.onSort}/><SortableHeader label="WH" sortKey="wh" sort={gridSort.sort} onSort={gridSort.onSort}/>
      {data.dates.map(d=><th key={d} className={WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]==='Su'?'roster-sunday':undefined}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}
      {GRID_TOTALS.map(([label,key])=><SortableHeader key={key} label={label} sortKey={key} sort={gridSort.sort} onSort={gridSort.onSort}/>)}</tr></thead>
