@@ -314,3 +314,47 @@ it('an entry waiting for approval counts nowhere yet, and its approver approves 
   await waitFor(()=>expect(posts).toEqual([{action:'approve',remark:''}]));
   expect(await card.findByText('Approved. It is deducted from the first deduction month.')).toBeInTheDocument();
 });
+
+it('the new entry window deletes a running line with nothing recovered for good; a line with recoveries has no Delete',async()=>{
+  const posts:{url:string;body:Record<string,unknown>}[]=[];let left=[ravi,asha,vinod];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){const body=JSON.parse(String(options.body));posts.push({url,body});left=left.filter(l=>l.id!==ASHA);return Response.json({deleted:true});}
+    if(url.includes('find=')) return Response.json({employees:[{employeeId:'CMLL202',name:'ASHA DEVI',site:'Sasti OB',department:'',designation:'CLERK',status:'ACTIVE'},
+      {employeeId:'CMLL101',name:'RAVI SHARMA',site:'Majri OB',department:'',designation:'FITTER',status:'ACTIVE'}]});
+    return answer(left);
+  }));
+  render(<LoanAdvances grant={grant}/>);
+  await screen.findByText('RAVI SHARMA');
+  fireEvent.click(screen.getByRole('button',{name:/New entry/}));
+  const dialog=within(screen.getByRole('dialog',{name:'New loan or advance'}));
+  fireEvent.change(dialog.getByLabelText('Employee ID or name'),{target:{value:'CMLL'}});
+  fireEvent.click(dialog.getByRole('button',{name:/Find in Employee Master/}));
+  expect(await dialog.findByText('recovered on it: cannot be deleted')).toBeInTheDocument();
+  expect(dialog.queryByRole('button',{name:/Delete Loan .* of RAVI SHARMA/})).toBeNull();
+  fireEvent.click(dialog.getByRole('button',{name:'Delete Salary Advance ₹15,000 of ASHA DEVI'}));
+  const sure=dialog.getByRole('button',{name:'Delete permanently'});
+  expect(sure).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('Why it is deleted'),{target:{value:'Entered twice'}});
+  fireEvent.click(sure);
+  await waitFor(()=>expect(posts).toHaveLength(1));
+  expect(posts[0]).toEqual({url:expect.stringMatching(new RegExp(`/api/loans/${ASHA}$`)),body:{action:'delete',reason:'Entered twice'}});
+  expect(await dialog.findByText('Salary Advance of ₹15,000 of ASHA DEVI (CMLL202) deleted permanently.')).toBeInTheDocument();
+  await waitFor(()=>expect(dialog.queryByRole('button',{name:/Delete Salary Advance/})).toBeNull());
+});
+
+it('the employee card deletes a line with nothing recovered, after a reason',async()=>{
+  const posts:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));return Response.json({deleted:true});}
+    return answer(posts.length?[ravi,vinod]:[ravi,asha,vinod]);
+  }));
+  render(<LoanAdvances grant={grant}/>);
+  fireEvent.click(await screen.findByRole('button',{name:/Open ASHA DEVI/}));
+  const actions=within(screen.getByRole('group',{name:'Actions'}));
+  fireEvent.click(actions.getByRole('button',{name:'Delete'}));
+  const panel=within(screen.getByRole('group',{name:'Delete entry'}));
+  fireEvent.change(panel.getByLabelText('Why'),{target:{value:'Wrong person'}});
+  fireEvent.click(panel.getByRole('button',{name:'Delete permanently'}));
+  await waitFor(()=>expect(posts).toEqual([{action:'delete',reason:'Wrong person'}]));
+  expect(await screen.findByText('Salary Advance of ₹15,000 of ASHA DEVI (CMLL202) deleted permanently.')).toBeInTheDocument();
+});
