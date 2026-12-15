@@ -49,7 +49,7 @@ export function experienceOf(minYears) {
 }
 /** The rounds an opening of the designation starts with: a post of 10 years and more also meets a Director. */
 export const roundsOfProfile = minYears => Number(minYears) >= 10
-  ? ['HR round', 'Written test', 'Technical round (HOD)', 'Director round'] : ['HR round', 'Written test', 'Technical round (HOD)'];
+  ? ['Technical round (HOD)', 'HR round', 'Written test', 'Director round'] : ['Technical round (HOD)', 'HR round', 'Written test'];
 
 /** The common HR questions a level takes: those for everyone and those of the level. */
 export const commonFor = (common, level) => (common || []).filter(q => q.for === 'all' || q.for === level);

@@ -44,7 +44,7 @@ it('raises a requisition: rounds follow the designation, and a driver post takes
  expect(offered.at(-1)).toBe('Other (type it)');
  fireEvent.change(field('Designation'),{target:{value:'Other (type it)'}});
  fireEvent.change(field('Designation (typed)'),{target:{value:'Manager – Mining'}});
- expect(within(panel).getByLabelText('Round 4')).toHaveValue('Director round');
+ expect(within(panel).getByLabelText('Round 3')).toHaveValue('Director round');
  fireEvent.change(field('Department'),{target:{value:'Driver'}});
  expect(field('Designation')).toHaveValue('');
  fireEvent.change(field('Designation'),{target:{value:'LMV Driver'}});
@@ -58,7 +58,7 @@ it('raises a requisition: rounds follow the designation, and a driver post takes
  fireEvent.change(field('Experience'),{target:{value:'3 years'}});
  fireEvent.click(within(panel).getByRole('button',{name:'Send for approval'}));
  await waitFor(()=>expect(notice).toHaveBeenCalledWith('REQ/26-27/002 raised; waiting for PM / HOD.'));
- expect(posts[0]).toMatchObject({action:'create',siteId:'s1',department:'Accounts',designation:'Accountant',posts:1,qualification:'BCom – Bachelor of Commerce',experience:'3 years',rounds:['HR round','Written test','Technical round (HOD)']});
+ expect(posts[0]).toMatchObject({action:'create',siteId:'s1',department:'Accounts',designation:'Accountant',posts:1,qualification:'BCom – Bachelor of Commerce',experience:'3 years',rounds:['Technical round (HOD)','HR round']});
 });
 
 it('the approver of the step approves; the others only see whom it waits for',async()=>{
@@ -155,4 +155,50 @@ it('reads the candidates again by itself, so an application from the careers pag
  await vi.advanceTimersByTimeAsync(60_000);
  expect(await screen.findByText('Arjun')).toBeInTheDocument();
  }finally{vi.useRealTimers();}
+});
+
+const techStages=['Applied','Shortlisted','Technical round (HOD)','HR round','Offer for approval','Offer sent','Final'];
+it('the Technical round: HR waits for the HOD, the HOD passes or fails it',async()=>{
+ const open=opening({status:'OPEN',stage:3,waitingFor:[],rounds:['Technical round (HOD)','HR round']});
+ const atTech=candidate({stage:'Technical round (HOD)',interview:{hods:['pmjayant'],sent:1,sentBy:'jayantsitehr',sentAt:'2026-12-15T05:00:00Z'}});
+ const answer=(canManage:boolean)=>(path:string,body?:Record<string,unknown>)=>body?{decided:true,result:body.result,stage:'HR round'}:
+  path.startsWith('recruitment?opening=')?{opening:open,stages:techStages,director:false,canManage,candidates:[atTech]}:list([{...open,interviewsMine:canManage?0:1}],{canManage});
+ // Site HR: no Next at the Technical round, only who it waits for, Send again and Reject.
+ server(answer(true));
+ const first=render(<Recruitment grant={grant} actor="jayantsitehr" notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Candidates'}));
+ let round=await screen.findByRole('region',{name:'Technical round (HOD)'});
+ expect(within(round).getByText('With pmjayant (HOD) or a Director')).toBeInTheDocument();
+ expect(within(round).queryByRole('button',{name:/Next|Pass/})).toBeNull();
+ expect(within(round).getByRole('button',{name:'Send again'})).toBeInTheDocument();
+ first.unmount();vi.unstubAllGlobals();
+ // The PM (the site's HOD), without the menu: the opening is waiting for him; he passes, or fails with a reason.
+ const posts=server(answer(false));
+ const notice=vi.fn();
+ render(<Recruitment grant={grant} actor="pmjayant" notice={notice}/>);
+ expect(await screen.findByText('1 Technical round waiting for you')).toBeInTheDocument();
+ fireEvent.click(await screen.findByRole('button',{name:'Candidates'}));
+ round=await screen.findByRole('region',{name:'Technical round (HOD)'});
+ fireEvent.click(within(round).getByRole('button',{name:'Pass'}));
+ await waitFor(()=>expect(posts.at(-1)).toEqual({action:'interview',openingId:'o1',candidateId:'c1',version:1,result:'PASS'}));
+ expect(notice).toHaveBeenCalledWith('Anil Verma passed the Technical round. The HR round is next.');
+ fireEvent.click(within(round).getByRole('button',{name:'Fail'}));
+ const panel=await screen.findByRole('dialog',{name:'Fail Anil Verma'});
+ fireEvent.change(within(panel).getByLabelText('Reason'),{target:{value:'Not enough technical knowledge'}});
+ fireEvent.click(within(panel).getByRole('button',{name:'Fail'}));
+ await waitFor(()=>expect(posts.at(-1)).toMatchObject({action:'interview',result:'FAIL',reason:'Not enough technical knowledge'}));
+});
+
+it('an office: Next to the Technical round asks HR to pick the HOD',async()=>{
+ const open=opening({status:'OPEN',stage:3,waitingFor:[],site:'Nagpur CO',siteCode:'CMLL-CO',group:'Corporate / HO',rounds:['Technical round (HOD)','HR round']});
+ const posts=server((path,body)=>body?{moved:true,stage:'Technical round (HOD)',finals:0,posts:1,filled:false}:path.startsWith('recruitment?opening=')
+  ?{opening:open,stages:techStages,director:false,canManage:true,candidates:[candidate({stage:'Shortlisted'})],hodChoices:[{actor:'deptheadnagpur',name:'Dept Head'}]}:list([open]));
+ render(<Recruitment grant={grant} actor="nagpurhr" notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Candidates'}));
+ fireEvent.click(within(await screen.findByRole('region',{name:'Shortlisted'})).getByRole('button',{name:/Next/}));
+ const panel=await screen.findByRole('dialog',{name:'Technical round: Anil Verma'});
+ fireEvent.change(within(panel).getByLabelText('HOD'),{target:{value:'deptheadnagpur'}});
+ expect(within(panel).getByRole('option',{name:'Dept Head (deptheadnagpur)'})).toBeInTheDocument();
+ fireEvent.click(within(panel).getByRole('button',{name:'Send to the HOD'}));
+ await waitFor(()=>expect(posts.at(-1)).toEqual({action:'move',openingId:'o1',candidateId:'c1',version:1,hod:'deptheadnagpur'}));
 });

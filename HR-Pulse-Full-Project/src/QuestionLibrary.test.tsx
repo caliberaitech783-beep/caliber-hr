@@ -76,7 +76,7 @@ it('a new opening takes Experience, Qualification, Work and the rounds from the 
  expect(await within(panel).findByText(/Profile of the post/)).toBeInTheDocument();
  await waitFor(()=>expect(field('Experience')).toHaveValue('3 years'));
  expect(within(panel).getByLabelText(/Work/)).toHaveValue('Keeps the books of the site. Checks vendor bills against GRN and PO.');
- expect(within(panel).getByLabelText('Round 2')).toHaveValue('Written test');
+ expect(within(panel).getByLabelText('Round 3')).toHaveValue('Written test');
  // The Production Manager: 10 years, so a Director round too.
  fireEvent.change(field('Department'),{target:{value:'Production'}});
  fireEvent.change(field('Designation'),{target:{value:'Manager'}});

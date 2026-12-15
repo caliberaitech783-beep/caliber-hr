@@ -95,7 +95,9 @@ void registerTripBatchWebhook();
 let telegramSending=false;
 const telegramTimer=setInterval(async()=>{if(telegramSending)return;telegramSending=true;try{await deliverTelegram(pool);}catch{console.error('Telegram delivery sweep failed');}finally{telegramSending=false;}},5000);telegramTimer.unref();
 // Salary Hold (salary-hold.mjs): Pulse-II's salary steps told on the CALIBER HR bot, read once a minute.
-const service=createService(pool);let salaryHoldReading=false;
+const service=createService(pool);
+// Recruitment: running openings take the Technical round (HOD) and the HR round after it (recruitment.mjs). Never stops a start.
+void service.alignRecruitmentRounds().catch(error=>console.error('Recruitment rounds could not be aligned:',error instanceof Error?error.message:error));let salaryHoldReading=false;
 const salaryHoldTimer=setInterval(async()=>{if(salaryHoldReading)return;salaryHoldReading=true;try{await service.pollSalaryHold();}catch{console.error('Salary Hold feed read failed');}finally{salaryHoldReading=false;}},60_000);salaryHoldTimer.unref();
 // Salary Increment (salary-increments.mjs): an approved Non-HPC increment changes the salary once its effective date has come.
 let incrementsApplying=false;const applyIncrements=async()=>{if(incrementsApplying)return;incrementsApplying=true;try{await service.applyIncrements();}catch{console.error('Salary Increment apply failed');}finally{incrementsApplying=false;}};

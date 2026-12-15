@@ -103,6 +103,8 @@ export const EDITABLE = {MP: 'Missing punch', HD: 'Half day in bio', DO: 'Device
 
 /** One day: biometric status against the Excel mark. MP, HD, DO, HM or A with a manual P is editable.
     kind: ok | editable (MP/HD/DO/HM/A + manual P) | corrected (P*) | none (no punch, red) | mismatch (other difference, no edit). */
+/** A time from the database as ISO text; blank when there is none. */
+const stamp = value => {const t = value ? new Date(value) : null; return t && Number.isFinite(t.getTime()) ? t.toISOString() : '';};
 export function compareDay({status, punches = 0, mark = '', edit = null}) {
   const manual = manualKind(mark), came = manual === 'present' || manual === 'half';
   const says = String(mark || '').toUpperCase();
@@ -267,7 +269,8 @@ export function buildRectification({register, manual, edits, locked, master = ne
       firstLast: Boolean(bio.firstLast), inOnly: singlePunch && Boolean(bio.inOnly),
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
-      correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
+      correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held),
+      ...(result.kind === 'corrected' && edit ? {correctedAt: edit.at || '', correction: edit.request || null} : {})};
   };
   for (const p of register.people) {
     const number = employeeNumber(p.code);
@@ -392,9 +395,22 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   const holdSite = (db, site) => db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['hr_dat_rectification:' + site.id]);
   const readManual = async (db, site, from, to) => (await db.query(`SELECT emp_id,a_form,name,designation,to_char(day,'YYYY-MM-DD') AS day,mark,file_name,uploaded_by,uploaded_at
     FROM hr_dat_manual WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date ORDER BY emp_id,day`, [site.id, from, to])).rows;
-  const readEdits = async (db, site, from, to) => (await db.query(`SELECT biometric_id,to_char(day,'YYYY-MM-DD') AS day,remark,edited_by
-    FROM hr_dat_corrections WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows
-    .map(r => ({biometricId: r.biometric_id, day: r.day, remark: r.remark, by: r.edited_by}));
+  /* Each correction with the Directors' OTP request that made it (owner, 15 Dec 2026: who approved, the date and time and
+     the time taken, in the download): who asked, when, the Directors the OTP went to, who entered it and when. HR Pulse does
+     not record which Director gave the OTP. A correction made before the OTP has no request. */
+  const readEdits = async (db, site, from, to) => {
+    const rows = (await db.query(`SELECT biometric_id,to_char(day,'YYYY-MM-DD') AS day,remark,edited_by,edited_at
+      FROM hr_dat_corrections WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows;
+    if (!rows.length) return [];
+    const asked = new Map();
+    for (const r of (await db.query(`SELECT changes,directors,requested_by,requested_name,requested_at,approved_by,approved_at FROM hr_dat_edit_requests
+      WHERE site_id=$1 AND status='APPROVED' AND coalesce(action,'CHANGES')='CHANGES' AND from_day<=$3::date AND to_day>=$2::date ORDER BY approved_at`, [site.id, from, to])).rows)
+      for (const c of Array.isArray(r.changes) ? r.changes : []) if (c?.to === 'P' && c.biometricId && c.date)
+        asked.set(c.biometricId + '|' + c.date, {requestedBy: r.requested_name || r.requested_by || '', requestedAt: stamp(r.requested_at),
+          directors: Array.isArray(r.directors) ? r.directors.map(String) : [], approvedBy: r.approved_by || '', approvedAt: stamp(r.approved_at)});
+    return rows.map(r => ({biometricId: r.biometric_id, day: r.day, remark: r.remark, by: r.edited_by, at: stamp(r.edited_at),
+      request: asked.get(r.biometric_id + '|' + r.day) || null}));
+  };
   const readLocks = async (db, site, from, to) => (await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,locked_by,locked_at
     FROM hr_dat_locks WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date ORDER BY day`, [site.id, from, to])).rows.map(r => ({day: r.day, by: r.locked_by, at: r.locked_at}));
   const manualRows = rows => rows.map(r => ({empId: r.emp_id, aForm: r.a_form, name: r.name, designation: r.designation, day: r.day, mark: r.mark}));
@@ -871,10 +887,12 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const manual = await readManual(pool, site, from, to), covered = new Set(manual.map(m => m.day));
       // An unlocked day without a manual mark is pending, not absent. Older locked days remain exactly as locked.
       const dates = selectedDates.filter(d => covered.has(d) || locked.has(d)), manualMissing = selectedDates.filter(d => !covered.has(d) && !locked.has(d));
-      const byKey = new Map();
+      const byKey = new Map(), edits = await readEdits(pool, site, from, to);
+      // A P* names its Directors' OTP request for the download (owner, 15 Dec 2026); people are keyed by biometric ID.
+      const editOf = new Map(edits.map(e => [e.biometricId + '|' + e.day, e]));
       const person = p => { let row = byKey.get(p.key); if (!row) { row = {key: p.key, code: p.code, name: p.name, designation: p.designation, department: p.department, cells: new Map()}; byKey.set(p.key, row); } return row; };
       if (locked.size < dates.length) {
-        for (const p of build(await readSources(site, from, to, manual), manual, await readEdits(pool, site, from, to), locks))
+        for (const p of build(await readSources(site, from, to, manual), manual, edits, locks))
           for (const d of p.days) if (!locked.has(d.date) && covered.has(d.date)) person(p).cells.set(d.date, {code: finalReportCode(d.final), bio: d.bio, manual: d.manual, minutes: d.minutes, remark: d.remark});
       }
       if (locked.size) for (const r of (await pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark
@@ -882,7 +900,10 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         person({key: r.person_key, code: r.employee_code, name: r.name, designation: r.designation, department: r.department})
           .cells.set(r.day, {code: finalReportCode(r.status), bio: r.bio_status, manual: r.manual_mark, minutes: r.minutes, remark: r.remark});
       const people = [...byKey.values()].map(({cells, ...p}) => {
-        const days = dates.map(date => ({date, ...(cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''})}));
+        const days = dates.map(date => {
+          const cell = cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''}, e = cell.code === 'P*' ? editOf.get(p.key + '|' + date) : null;
+          return {date, ...cell, ...(e ? {correction: {by: e.by || '', at: e.at || '', ...(e.request || {})}} : {})};
+        });
         return {...p, days, totals: finalTotals(days.map(d => d.code))};
       }).sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
       return {site: site.name, from, to, dates, manualMissing, locks, people};

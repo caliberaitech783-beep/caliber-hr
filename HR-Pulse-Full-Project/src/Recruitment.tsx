@@ -20,19 +20,23 @@ export type Opening={id:string;number:string;siteId:string;site:string;siteCode:
  track:'staff'|'driver';posts:number;reason:string;replacing:string;needBy:string;scheme:string;salary:string;qualification:string;experience:string;
  work:string;rounds:string[];steps:Step[];stage:number;status:'PENDING'|'REJECTED'|'APPROVED'|'OPEN'|'CLOSED';channels:string[];keptOpen:string;
  history:{at:string;by:string;action:string;note?:string}[];createdBy:string;createdAt:string;version:number;finals:number;active:number;
- offersWaiting:number;filled:boolean;applyLink:string;waitingFor:string[];canApprove:boolean;papers?:Record<string,unknown>};
+ offersWaiting:number;filled:boolean;applyLink:string;waitingFor:string[];canApprove:boolean;interviewsMine?:number;papers?:Record<string,unknown>};
 export type Candidate={id:string;openingId:string;name:string;mobile:string;email:string;place:string;experience:string;expectedSalary:string;
  licence:string;source:string;stage:string;tfNumber:string;offer:{salary:string;joiningDate:string;proposedBy:string;approvedBy?:string}|null;
+ interview?:{hods:string[];sent:number;sentBy:string;sentAt:string;chooseHod?:boolean;result?:'PASS'|'FAIL';by?:string;at?:string;note?:string}|null;
  rejected:string;pool:boolean;joiningSentAt:string|null;history:{at:string;by:string;action:string;note?:string}[];version:number;scores?:Record<string,Score>};
 type ListAnswer={openings:Opening[];sites:{id:string;code:string;name:string}[];channels:string[];sources:string[];reasons:string[];schemes:string[];
  director:boolean;canManage:boolean;today:string;careersUrl:string;library?:boolean};
-type OneAnswer={opening:Opening;stages:string[];candidates:Candidate[];director:boolean;canManage:boolean};
+type OneAnswer={opening:Opening;stages:string[];candidates:Candidate[];director:boolean;canManage:boolean;hodChoices?:{actor:string;name:string}[]};
 type MoveAnswer={moved:boolean;stage:string;finals:number;posts:number;filled:boolean};
 /* Owner, 15 Dec 2026: "i need drop down where ever it is needed and possible". Each list ends with "Other (type it)",
    so a value the list does not hold can still be written; the server takes the words as before. */
 const EXPERIENCE=['Fresher','Less than 1 year','1 year','2 years','3 years','4 years','5 years','6 – 8 years','8 – 10 years','10 – 15 years','15 years and more'];
-const QUALIFICATIONS=['Any',...qualifications.filter(q=>q!=='Other')];
-const ROUND_CHOICES=['HR round','Written test','Technical round (HOD)','Oral / written test','Trade test','Project Manager round','Director round','Medical check'];
+const QUALIFICATIONS=['Any','10th Pass','12th Pass','ITI','Diploma',...qualifications.filter(q=>!['Other','10th Pass','12th Pass','ITI (trade)','Diploma (branch)'].includes(q))];
+/* Owner, 15 Dec 2026: the Technical round is passed only by the HOD or a Director, then the HR round; both are in every
+   staff opening, the other rounds follow them. */
+const TECH_ROUND='Technical round (HOD)',HR_ROUND='HR round';
+const ROUND_CHOICES=['Written test','Trade test','Project Manager round','Director round','Medical check'];
 /* Drivers and operators (Question Library, 15 Dec 2026): an oral / written test before the vehicle trial. */
 const DRIVER_ROUNDS=['Document check','Oral / written test','Vehicle trial','Medical / VT'];
 const OFFICE_CODES=['CMLL-CO','CMLL-HO'];
@@ -41,6 +45,7 @@ const REASONS={
  reopen:['Selected candidate did not join','Selected candidate left','More posts are needed','Closed by mistake'],
  rejectCandidate:['Not qualified for the post','Not enough experience','Did not clear the interview','Failed the vehicle trial','Failed the medical / VT','Documents not in order','Salary expectation too high','Not reachable','Not interested any more'],
  didNotJoin:['Did not report on the joining date','Took another job','Asked for more salary','Family reasons','Not reachable'],
+ failTechnical:['Not enough technical knowledge','Not enough experience for the post','Not suitable for the work','Did not come for the round'],
  keepOpen:['More posts are expected','Replacement still serving notice','Keeping a candidate in reserve','A selected candidate may not join'],
  belowPass:['Strong in the practical / trial, weak only in writing','Very close to the pass mark and good in the other rounds','Hard-to-fill post; trained on the job after joining','Language difficulty, answered well when asked orally']};
 type Trial={number:string;name:string;on:string};
@@ -52,8 +57,8 @@ const isDriverPost=(designation:string,department:string)=>{
  if(/data entry|trainer|lathe|computer|\bdeo\b/.test(designation.toLowerCase()))return false;
  return /driver|operator/.test(text);
 };
-const defaultRounds=(designation:string)=>/manager|head|\bgm\b|\bagm\b|\bdgm\b|in-?charge|superintendent/i.test(designation)
- ?['HR round','Written test','Technical round (HOD)','Director round']:['HR round','Written test','Technical round (HOD)'];
+/** The rounds after the Technical and HR rounds that a designation starts with; a manager or head also meets a Director. */
+const moreRounds=(designation:string)=>/manager|head|\bgm\b|\bagm\b|\bdgm\b|in-?charge|superintendent/i.test(designation)?['Director round']:[];
 const when=(value:string)=>new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const seenKey='hrPulse.recruitment.filledSeen';
 const seen=():string[]=>{try{return JSON.parse(sessionStorage.getItem(seenKey)||'[]');}catch{return [];}};
@@ -78,10 +83,10 @@ export default function Recruitment({grant,actor,notice,earlier,onOpenJoining}:P
  useEvery(load);
  const act=useCallback(async<T,>(input:Record<string,unknown>)=>api<T>(grant,'recruitment','POST',input),[grant]);
  const openings=data?.openings||[];
- const shown=useMemo(()=>openings.filter(o=>filter==='all'||(filter==='mine'?o.canApprove||(data?.director&&o.offersWaiting>0):o.status===filter))
+ const shown=useMemo(()=>openings.filter(o=>filter==='all'||(filter==='mine'?o.canApprove||(data?.director&&o.offersWaiting>0)||(o.interviewsMine||0)>0:o.status===filter))
   .filter(o=>!query.trim()||`${o.number} ${o.designation} ${o.department} ${o.site}`.toLowerCase().includes(query.trim().toLowerCase())),[openings,filter,query,data?.director]);
  const count=(status:Opening['status'])=>openings.filter(o=>o.status===status).length;
- const mine=openings.filter(o=>o.canApprove||(data?.director&&o.offersWaiting>0)).length;
+ const mine=openings.filter(o=>o.canApprove||(data?.director&&o.offersWaiting>0)||(o.interviewsMine||0)>0).length;
  const open=openings.find(o=>o.id===current);
 
  if(!data&&error)return <section className="data-card"><p role="alert">{error}</p><button type="button" onClick={()=>void load()}>Try again</button></section>;
@@ -114,7 +119,8 @@ export default function Recruitment({grant,actor,notice,earlier,onOpenJoining}:P
      <td className="rc-nowrap"><Progress value={o.finals} total={o.posts}/>{o.active>0&&<small>{o.active} in process</small>}</td>
      <td><span className={`rc-status s-${o.status.toLowerCase()}`}>{STATUS[o.status]}</span>{o.status==='PENDING'&&<small>with {o.steps[o.stage]?.label}: {o.waitingFor.join(', ')}</small>}
       {o.filled&&!o.keptOpen&&<small className="rc-warn">All posts filled – close it</small>}{o.keptOpen&&o.status==='OPEN'&&<small>Kept open: {o.keptOpen}</small>}
-      {data.director&&o.offersWaiting>0&&<small className="rc-warn">{o.offersWaiting} offer{o.offersWaiting>1?'s':''} for a Director</small>}</td>
+      {data.director&&o.offersWaiting>0&&<small className="rc-warn">{o.offersWaiting} offer{o.offersWaiting>1?'s':''} for a Director</small>}
+      {(o.interviewsMine||0)>0&&<small className="rc-warn">{o.interviewsMine} Technical round{o.interviewsMine===1?'':'s'} waiting for you</small>}</td>
      <td className="rc-nowrap">{dmy(o.needBy)}</td>
      <td className="rc-actions">
       {o.canApprove&&<OpeningDecision opening={o} act={act} done={message=>{notice(message);void load();}} onReject={()=>setPanel({kind:'reject',opening:o})}/>}
@@ -193,10 +199,10 @@ function NewOpening({data,grant,act,onClose,onSaved}:{data:ListAnswer;grant:stri
  const put=(key:keyof typeof form)=>(value:string)=>setForm(f=>({...f,[key]:value}));
  const site=data.sites.find(s=>s.id===form.siteId),structure=departmentStructureFor(site&&OFFICE_CODES.includes(site.code)?'Corporate / HO':'OB / COAL');
  const departments=Object.keys(structure).sort((a,b)=>a.localeCompare(b)),designations=[...(structure[form.department]?.designations||[])].sort((a,b)=>a.localeCompare(b));
- const driver=isDriverPost(form.designation,form.department),shownRounds=rounds??(profile?roundsOfProfile(profile.profile.minYears):defaultRounds(form.designation));
+ const driver=isDriverPost(form.designation,form.department),shownRounds=rounds??(profile?roundsOfProfile(profile.profile.minYears).filter(r=>r!==TECH_ROUND&&r!==HR_ROUND):moreRounds(form.designation));
  async function submit(e:FormEvent){
   e.preventDefault();setBusy(true);setError('');
-  try{const r=await act<{number:string;waitingFor:string}>({action:'create',...form,posts:Number(form.posts),rounds:driver?undefined:shownRounds.map(x=>x.trim()).filter(Boolean)});onSaved(`${r.number} raised; waiting for ${r.waitingFor}.`);}
+  try{const r=await act<{number:string;waitingFor:string}>({action:'create',...form,posts:Number(form.posts),rounds:driver?undefined:[TECH_ROUND,HR_ROUND,...shownRounds.map(x=>x.trim()).filter(Boolean)]});onSaved(`${r.number} raised; waiting for ${r.waitingFor}.`);}
   catch(err){setError(err instanceof Error?err.message:'Not saved.');}finally{setBusy(false);}
  }
  return <SidePanel title="New opening" sub="Manpower requisition: it is approved before it is published." busy={busy} onClose={onClose}>
@@ -214,10 +220,12 @@ function NewOpening({data,grant,act,onClose,onSaved}:{data:ListAnswer;grant:stri
    <label>Work (shown on the careers page)<textarea value={form.work} onChange={set('work')} rows={3} maxLength={600}/></label>
    <fieldset className="rc-rounds"><legend>Selection</legend>
     {driver?<p>Driver / operator track: <b>Document check → Oral / written test → Vehicle trial (Trial Form) → Medical / VT</b> → offer → Final.</p>:<>
-     {shownRounds.map((r,i)=><div key={i} className="rc-round"><Choice label={`Round ${i+1}`} value={r} options={ROUND_CHOICES} maxLength={40} onChange={v=>setRounds(shownRounds.map((x,j)=>j===i?v:x))}/>
-      <button type="button" className="rc-ghost" aria-label={`Remove round ${i+1}`} disabled={shownRounds.length<2} onClick={()=>setRounds(shownRounds.filter((_,j)=>j!==i))}><X size={14}/></button></div>)}
-     {shownRounds.length<5&&<button type="button" className="rc-ghost" onClick={()=>setRounds([...shownRounds,''])}><Plus size={14}/> Add round</button>}
-     <p className="rc-hint">Then the offer (a Director approves it) and Final when the candidate accepts. HR round, Written test, Technical round and Trade test take their question paper from the Question Library.</p></>}
+     <div className="rc-round fixed"><b>Round 1</b><span>{TECH_ROUND}<small>Passed only by the HOD{site&&OFFICE_CODES.includes(site.code)?' (HR picks the HOD)':' (the site PM)'} or a Director</small></span></div>
+     <div className="rc-round fixed"><b>Round 2</b><span>{HR_ROUND}<small>By HR, after the Technical round</small></span></div>
+     {shownRounds.map((r,i)=><div key={i} className="rc-round"><Choice label={`Round ${i+3}`} value={r} options={ROUND_CHOICES} maxLength={40} onChange={v=>setRounds(shownRounds.map((x,j)=>j===i?v:x))}/>
+      <button type="button" className="rc-ghost" aria-label={`Remove round ${i+3}`} onClick={()=>setRounds(shownRounds.filter((_,j)=>j!==i))}><X size={14}/></button></div>)}
+     {shownRounds.length<3&&<button type="button" className="rc-ghost" onClick={()=>setRounds([...shownRounds,''])}><Plus size={14}/> Add round</button>}
+     <p className="rc-hint">Then the offer (a Director approves it) and Final when the candidate accepts. The Technical round, the HR round, the Written test and the Trade test take their question paper from the Question Library.</p></>}
    </fieldset>
    {error&&<p role="alert">{error}</p>}
    <div className="rc-form-actions"><button type="button" className="rc-ghost" onClick={onClose} disabled={busy}>Cancel</button><button className="rc-primary" disabled={busy}>Send for approval</button></div>
@@ -275,13 +283,13 @@ function useEvery(read:()=>Promise<void>,ms=60_000){
 function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChanged,onFilled,onOpenJoining,notice,act}:{opening:Opening;grant:string;actor:string;director:boolean;canManage:boolean;sources:string[];
  onBack:()=>void;onChanged:()=>void;onFilled:(o:Opening)=>void;onOpenJoining?:(draft:JoiningDraft)=>void;notice:(message:string)=>void;act:Act}){
  const[view,setView]=useState<OneAnswer|null>(null),[error,setError]=useState('');
- const[panel,setPanel]=useState<null|{kind:'add'}|{kind:'offer'|'trial'|'reject'|'card'|'paper'|'below';candidate:Candidate}>(null);
+ const[panel,setPanel]=useState<null|{kind:'add'}|{kind:'offer'|'trial'|'reject'|'card'|'fail'|'paper'|'below';candidate:Candidate}|{kind:'hod';candidate:Candidate;change:boolean}>(null);
  const read=useCallback(async()=>{try{setView(await api<OneAnswer>(grant,'recruitment?opening='+encodeURIComponent(opening.id)));setError('');}catch(e){setError(e instanceof Error?e.message:'Candidates could not be read.');}},[grant,opening.id]);
  useEffect(()=>{void read();},[read]);
  useEvery(read);
  if(!view)return <section className="data-card">{error?<p role="alert">{error}</p>:<p role="status">Reading the candidates…</p>}<button type="button" className="rc-ghost" onClick={onBack}>← Openings</button></section>;
  const o=view.opening,live=view.candidates.filter(c=>!c.rejected&&!c.pool),out=view.candidates.filter(c=>c.rejected||c.pool);
- const editable=o.status==='OPEN'&&canManage;
+ const editable=o.status==='OPEN'&&canManage,office=o.group==='Corporate / HO',tech=(stage:string)=>stage===TECH_ROUND&&o.track==='staff';
  async function move(c:Candidate,extra:Record<string,unknown>={}){
   const r=await act<MoveAnswer>({action:'move',openingId:o.id,candidateId:c.id,version:c.version,...extra});
   notice(`${c.name}: ${r.stage}.`);await read();onChanged();
@@ -290,11 +298,20 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
  async function forward(c:Candidate){
   const next=view!.stages[view!.stages.indexOf(c.stage)+1];
   if(next===OFFER_WAITING)return setPanel({kind:'offer',candidate:c});
+  if(tech(next)&&office)return setPanel({kind:'hod',candidate:c,change:false});
   if(c.stage==='Vehicle trial'&&!c.tfNumber)return setPanel({kind:'trial',candidate:c});
   /* Below the pass mark: moved on only with a written reason (Question Library, "as recommended"). */
   const score=c.scores?.[c.stage];
   if(ROUND_SET[c.stage]&&score&&!score.pass)return setPanel({kind:'below',candidate:c});
   try{await move(c);}catch(e){notice(e instanceof Error?e.message:'Not moved.');}
+ }
+ async function decide(c:Candidate,result:'PASS'|'FAIL',reason=''){
+  await act({action:'interview',openingId:o.id,candidateId:c.id,version:c.version,result,...(reason?{reason}:{})});
+  notice(result==='PASS'?`${c.name} passed the Technical round. The HR round is next.`:`${c.name} failed the Technical round.`);await read();onChanged();
+ }
+ async function sendAgain(c:Candidate,hod=''){
+  const r=await act<{hods:string[]}>({action:'changeHod',openingId:o.id,candidateId:c.id,version:c.version,...(hod?{hod}:{})});
+  notice(`${c.name}: Technical round sent to ${r.hods.length?r.hods.join(', '):'the Directors'}.`);await read();
  }
  async function toJoining(c:Candidate){
   try{
@@ -328,7 +345,15 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
      <ScoreChips scores={c.scores}/>
      {c.joiningSentAt&&<small className="rc-good">Joining form made</small>}
      <div className="rc-card-actions">
-      {stage===OFFER_WAITING?(director&&c.offer?.proposedBy!==actor?<>
+      {tech(stage)?<>{(()=>{const iv=c.interview,mayDecide=o.status==='OPEN'&&!iv?.result&&((iv?.hods||[]).includes(actor)||director);return <>
+       <small className="rc-warn">{iv?.hods?.length?`With ${iv.hods.join(', ')} (HOD) or a Director`:iv?.chooseHod?'HOD not chosen: HR picks the HOD, or a Director passes it':'With a Director'}</small>
+       {mayDecide&&<><button type="button" className="rc-ok" onClick={async()=>{try{await decide(c,'PASS');}catch(e){notice(e instanceof Error?e.message:'Not saved.');}}}><Check size={13}/> Pass</button>
+        <button type="button" className="rc-no" onClick={()=>setPanel({kind:'fail',candidate:c})}>Fail</button></>}
+       {editable&&<><button type="button" className="rc-ghost" onClick={()=>setPanel({kind:'paper',candidate:c})}>{c.scores?.[stage]?'Marks':'Question paper'}</button>
+        <button type="button" className="rc-ghost" onClick={async()=>{if(office)return setPanel({kind:'hod',candidate:c,change:true});try{await sendAgain(c);}catch(e){notice(e instanceof Error?e.message:'Not sent.');}}}>
+         {office?(iv?.hods?.length?'Change HOD':'Choose HOD'):'Send again'}</button>
+        <button type="button" className="rc-no" onClick={()=>setPanel({kind:'reject',candidate:c})}>Reject</button></>}</>;})()}</>:
+       stage===OFFER_WAITING?(director&&c.offer?.proposedBy!==actor?<>
        <button type="button" className="rc-ok" onClick={async()=>{try{await act({action:'approveOffer',openingId:o.id,candidateId:c.id,version:c.version});notice(`Offer for ${c.name} approved.`);await read();onChanged();}catch(e){notice(e instanceof Error?e.message:'Not saved.');}}}><Check size={13}/> Approve offer</button>
        <button type="button" className="rc-no" onClick={()=>setPanel({kind:'reject',candidate:c})}>Reject</button></>:<small>Waiting for a Director</small>):
        stage===FINAL?(canManage&&<>{!c.joiningSentAt&&<button type="button" className="rc-ok" onClick={()=>void toJoining(c)}>Joining form</button>}
@@ -353,6 +378,10 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
    sub={panel.candidate.stage===FINAL?'The post is free again.':`At ${panel.candidate.stage}.`} action={panel.candidate.stage===FINAL?'Save':'Reject'} choices={panel.candidate.stage===FINAL?REASONS.didNotJoin:REASONS.rejectCandidate} onClose={()=>setPanel(null)}
    send={reason=>act({action:'rejectCandidate',openingId:o.id,candidateId:panel.candidate.id,version:panel.candidate.version,reason})}
    onSaved={()=>{setPanel(null);void read();onChanged();}}/>}
+  {panel?.kind==='hod'&&<HodPanel candidate={panel.candidate} choices={view.hodChoices||[]} change={panel.change} onClose={()=>setPanel(null)}
+   send={async hod=>{if(panel.change)await sendAgain(panel.candidate,hod);else await move(panel.candidate,{hod});setPanel(null);}}/>}
+  {panel?.kind==='fail'&&<Reason title={`Fail ${panel.candidate.name}`} min={3} sub="Technical round: the candidate leaves the process." action="Fail" choices={REASONS.failTechnical} onClose={()=>setPanel(null)}
+   send={reason=>decide(panel.candidate,'FAIL',reason)} onSaved={()=>setPanel(null)}/>}
   {panel?.kind==='card'&&<SidePanel title={panel.candidate.name} sub={`${panel.candidate.stage} · ${o.number}`} onClose={()=>setPanel(null)}>
    <dl className="rc-facts">{([['Mobile',panel.candidate.mobile],['E-mail',panel.candidate.email||'—'],['Place',panel.candidate.place||'—'],['Experience',panel.candidate.experience||'—'],
     ['Expected salary',panel.candidate.expectedSalary||'—'],['Licence',panel.candidate.licence||'—'],['Source',panel.candidate.source],['Trial Form',panel.candidate.tfNumber||'—']] as const).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
@@ -362,6 +391,16 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
  </>;
 }
 
+function HodPanel({candidate,choices,change,onClose,send}:{candidate:Candidate;choices:{actor:string;name:string}[];change:boolean;onClose:()=>void;send:(hod:string)=>Promise<void>}){
+ const[hod,setHod]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const names=Object.fromEntries(choices.map(c=>[c.actor,c.name?`${c.name} (${c.actor})`:c.actor]));
+ return <SidePanel title={`${change?'HOD for':'Technical round:'} ${candidate.name}`} sub="Only this HOD or a Director passes the Technical round. The HOD gets it on CMLLHRBOT with Pass / Fail." busy={busy} onClose={onClose}>
+  <form className="rc-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await send(hod.trim().toLowerCase());}catch(err){setError(err instanceof Error?err.message:'Not sent.');setBusy(false);}}}>
+   <label>HOD (Pulse login)<Choice label="HOD" value={hod} options={choices.map(c=>c.actor)} names={names} onChange={setHod} maxLength={60} required/></label>
+   {error&&<p role="alert">{error}</p>}
+   <div className="rc-form-actions"><button type="button" className="rc-ghost" onClick={onClose} disabled={busy}>Cancel</button><button className="rc-primary" disabled={busy}>Send to the HOD</button></div>
+  </form></SidePanel>;
+}
 function AddCandidate({opening,sources,act,onClose,onSaved}:{opening:Opening;sources:string[];act:Act;onClose:()=>void;onSaved:(name:string)=>void}){
  const[form,setForm]=useState({name:'',mobile:'',email:'',place:'',experience:'',expectedSalary:'',licence:'',source:'Walk-in'}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const set=(key:keyof typeof form)=>(e:{target:{value:string}})=>setForm(f=>({...f,[key]:e.target.value}));

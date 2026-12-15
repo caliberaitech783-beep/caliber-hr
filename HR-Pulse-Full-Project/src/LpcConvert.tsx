@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Play,Printer,X} from 'lucide-react';
+import {siteDisplayName} from './siteNames';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
@@ -126,7 +127,7 @@ table.sheet{width:100%;border-collapse:collapse;font:11px Inter,system-ui,sans-s
 }
 
 export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:string;month:string;scheme:ConvertScheme}){
-  const [result,setResult]=useState<Result|null>(null);
+  const [shown,setResult]=useState<Result|null>(null),result=shown&&{...shown,site:siteDisplayName(shown.site)};
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
   const [open,setOpen]=useState<Person|null>(null);

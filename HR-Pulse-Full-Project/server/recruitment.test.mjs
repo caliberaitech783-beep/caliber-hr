@@ -42,7 +42,7 @@ test('nobody approves their own requisition', () => {
 
 test('the requisition is checked before it is saved', () => {
   const ok = checkOpening(opening(), TODAY);
-  assert.deepEqual([ok.track, ok.rounds], ['staff', ['HR round', 'Written test', 'Technical round (HOD)', 'Director round']]);
+  assert.deepEqual([ok.track, ok.rounds], ['staff', ['Technical round (HOD)', 'HR round', 'Director round']]);
   const refused = (extra, pattern) => assert.throws(() => checkOpening(opening(extra), TODAY), pattern);
   refused({posts: 0}, /whole number from 1/);
   refused({posts: 2.5}, /whole number/);
@@ -52,11 +52,13 @@ test('the requisition is checked before it is saved', () => {
   refused({needBy: '2026-02-30'}, /Choose the date/);
   refused({scheme: 'Gold'}, /salary scheme/);
   refused({designation: 'x'}, /Designation/);
-  refused({rounds: []}, /Interview rounds/);
-  refused({rounds: ['HR round', 'HR round']}, /same name/);
+  refused({rounds: ['Written test', 'Trade test', 'Director round', 'Medical check']}, /at most 3 more/);
+  refused({rounds: ['Trade test', 'Trade test']}, /same name/);
   refused({rounds: ['Final']}, /not a stage name/);
-  assert.deepEqual(checkOpening(opening({designation: 'Helper', rounds: ['HR round']}), TODAY).rounds, ['HR round']);
-  assert.deepEqual(defaultRounds('Accountant'), ['HR round', 'Written test', 'Technical round (HOD)']);
+  // Owner, 15 Dec 2026: the Technical round (HOD) always comes first and the HR round after it, whatever HR sends.
+  assert.deepEqual(checkOpening(opening({designation: 'Helper', rounds: []}), TODAY).rounds, ['Technical round (HOD)', 'HR round']);
+  assert.deepEqual(checkOpening(opening({designation: 'Helper', rounds: ['Trade test', 'HR round', 'Technical round']}), TODAY).rounds, ['Technical round (HOD)', 'HR round', 'Trade test']);
+  assert.deepEqual(defaultRounds('Accountant'), ['Technical round (HOD)', 'HR round']);
 });
 
 test('drivers and operators take the trial track, whatever rounds are sent', () => {

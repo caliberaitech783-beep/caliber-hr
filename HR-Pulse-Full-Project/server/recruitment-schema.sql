@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS hr_recruitment_candidates(
  history jsonb NOT NULL DEFAULT '[]', added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(),
  version integer NOT NULL DEFAULT 1
 );
+-- The Technical round (HOD) of a candidate: who passes it, how many times it was asked, the result (15 Dec 2026).
+ALTER TABLE hr_recruitment_candidates ADD COLUMN IF NOT EXISTS interview jsonb;
 CREATE INDEX IF NOT EXISTS hr_recruitment_candidates_opening ON hr_recruitment_candidates(opening_id);
 CREATE UNIQUE INDEX IF NOT EXISTS hr_recruitment_candidates_mobile ON hr_recruitment_candidates(opening_id,mobile);
 -- Question Library (question-library.mjs, owner 15 Dec 2026: "yes as recommended, build it in HR Pulse"): the profile and

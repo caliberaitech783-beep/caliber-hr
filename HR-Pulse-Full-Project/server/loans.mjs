@@ -628,6 +628,21 @@ export function createLoans(pool, {today = indiaDay, closeMessages = closeTelegr
         closeLater({like: `loan:${id}:ask:%`, note: `🚫 Cancelled by ${profile.actor} · ${stamp()}. Nothing to approve.`});
         return result;
       }
+      // Delete (owner, 15 Dec 2026: "i need the delete button here", the New entry window's running line; asked, he chose
+      // "Remove it permanently"). Same rule as cancel: nothing recovered on it. The line and its removed recoveries are
+      // erased; the audit keeps the whole line and those recoveries.
+      if (action === 'delete') {
+        const result = await change(profile, id, async (db, loan, recs) => {
+        if (live(recs).length) throw fail('Something is already recovered on it, so it cannot be deleted. Foreclose it or record the recovery.', 409);
+        const reason = reasonOf(input, 'why it is deleted');
+        await db.query('DELETE FROM hr_loan_recoveries WHERE loan_id=$1', [id]);
+        await db.query('DELETE FROM hr_loans WHERE id=$1', [id]);
+        const {number, siteId, ...line} = loan;
+        return {action: 'DELETE', detail: {amount: loan.amount, reason, number, siteId, loan: line, recoveries: recs || []}, result: {deleted: true}};
+      });
+        closeLater({like: `loan:${id}:ask:%`, note: `🗑️ Deleted by ${profile.actor} · ${stamp()}. Nothing to approve.`});
+        return result;
+      }
       throw fail('Unknown loan action.');
     },
   };

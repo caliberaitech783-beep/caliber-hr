@@ -457,7 +457,7 @@ export async function payroll(db,profile,method,params,input) {
   if(method==='POST'&&input?.action==='bulkFinalize') return bulkFinalize(db,profile,scope,input);
   if(method==='GET'&&params.get('bulk')==='zip') return bulkZip(db,scope,{site:params.get('site'),month:params.get('month')});
   if(method==='GET'&&params.get('bulk')==='slips'){const {site,month,rows}=await siteSlipRows(db,scope,{site:params.get('site'),month:params.get('month')});return {site:site.name,month,slips:rows.map(r=>r.slip)};}
-  if(method==='GET'&&params.has('sites')) return (await db.query(`SELECT id,name FROM hr_records WHERE kind='sites' AND ($1::text[] IS NULL OR id::text=ANY($1)) ORDER BY name`,[scope])).rows;
+  if(method==='GET'&&params.has('sites')) return (await db.query(`SELECT id,code,name FROM hr_records WHERE kind='sites' AND ($1::text[] IS NULL OR id::text=ANY($1)) ORDER BY name`,[scope])).rows;
   if(method==='GET'&&!employeeId) {
     return (await db.query(`SELECT id,code,name FROM hr_records WHERE ${scoped}
       AND (status IN ('ACTIVE','APPROVED','INACTIVE') OR EXISTS

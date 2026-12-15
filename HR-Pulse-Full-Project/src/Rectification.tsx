@@ -9,6 +9,9 @@ import RectificationOtp,{type Approval,type ImportedRectification} from './Recti
 import RectificationUnlock from './RectificationUnlock';
 import {readRectificationExcel,RECTIFICATION_COLUMNS} from './rectificationExcel';
 import ImportPreview from './smartPrint/ImportPreview';
+import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import {listKey} from './smartPrint/smartPrintModel';
+import {timeTaken} from './timeTaken';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
@@ -19,12 +22,14 @@ import {SortableHeader,useTableSort} from './sorting/SortableHeader';
    The rules are in server/dat-rectification.mjs. One component for both tabs, so the site and dates stay chosen. */
 
 type Kind='ok'|'editable'|'corrected'|'none'|'mismatch';
-export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];onePunch?:'In'|'Out';manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;final:string;exception?:boolean};
+/** The Directors' OTP request that made a P* (server readEdits); none for a correction made before the OTP. */
+export type RectCorrection={requestedBy:string;requestedAt:string;directors:string[];approvedBy:string;approvedAt:string};
+export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];onePunch?:'In'|'Out';manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;correctedAt?:string;correction?:RectCorrection|null;final:string;exception?:boolean};
 export type RectPerson={key:string;biometricId:string;code:string;name:string;designation:string;department:string;inExcel:boolean;days:RectDay[]};
 type LockLine={day:string;by:string;at:string};
 type PunchConflict={employeeId:string;name:string;date:string;biometricIds:string[];machines:string[];wrongSite:boolean;reason?:string};
 export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];validation?:{safeToLock:boolean;conflicts:PunchConflict[]};approval?:Approval};
-type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string};
+type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string;correction?:Partial<RectCorrection>&{by?:string;at?:string}};
 type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;unpaidLeave?:number;od:number;vtc?:number;ph:number;wo:number;absent:number;check:number}};
 export type FinalData={site:string;from:string;to:string;dates:string[];manualMissing:string[];locks:LockLine[];people:FinalPerson[]};
 
@@ -68,6 +73,46 @@ const listRemark=(tab:Tab,d:RectDay,p:RectPerson)=>{
  if(tab==='sheet')return d.kind==='corrected'?`Corrected to P*${d.remark?`: ${d.remark}`:''}`:!p.biometricId?'In the sheet, no punch in any of these dates':`Absent in DAT, sheet says ${mark}${d.editable?'':', no edit'}`;
  return d.remark;
 };
+/* Print/Export of the three lists (owner, 15 Dec 2026: "add the same download to the Rectification page", as on the trial
+   forms: who approved, the date and time and the time taken). Every line of the list chosen, not only those shown; a P* names
+   who asked for it, the Directors the OTP went to, who entered the OTP, when, and the time from the request to the approval. */
+export const RECT_EXPORT_COLUMNS=[
+ {key:'code',label:'Employee ID'},{key:'name',label:'Name'},{key:'designation',label:'Designation'},{key:'department',label:'Department'},
+ {key:'date',label:'Date'},{key:'bio',label:'Bio Att'},{key:'punches',label:'Punches'},{key:'manual',label:'Manual Att'},{key:'remark',label:'Remark'},
+ {key:'locked',label:'Locked'},{key:'otp',label:"Directors' OTP"},{key:'requestedBy',label:'Requested by'},{key:'requestedAt',label:'Requested on'},
+ {key:'directors',label:'OTP sent to (Directors)'},{key:'approvedBy',label:'OTP entered by'},{key:'approvedAt',label:'Approved on'},{key:'took',label:'Time taken'},
+];
+const stampText=(at:string)=>{const t=Date.parse(at||'');return Number.isFinite(t)?new Date(t).toLocaleString('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-').replace(',',''):'';};
+export function rectificationLines(rows:{p:RectPerson;d:RectDay}[],remark:(d:RectDay,p:RectPerson)=>string,manualText:(d:RectDay,p:RectPerson)=>string){
+ return rows.map(({p,d})=>{
+  const c=d.correction,approvedAt=c?.approvedAt||(d.kind==='corrected'?d.correctedAt||'':'');
+  return {code:p.code,name:p.name,designation:p.designation||'',department:p.department||'',date:show(d.date),bio:bioLabel(d),punches:d.punches.join(', '),
+   manual:manualText(d,p),remark:remark(d,p)||'',locked:d.locked?'Locked':'',
+   otp:d.kind==='corrected'?'Approved (P*)':d.kind==='editable'?'Can be changed with the OTP':'',
+   requestedBy:c?.requestedBy||'',requestedAt:stampText(c?.requestedAt||''),directors:(c?.directors||[]).join(', '),
+   approvedBy:c?.approvedBy||(d.kind==='corrected'?d.correctedBy.replace(/\s*\(Directors' OTP\)$/,''):''),approvedAt:stampText(approvedAt),
+   took:c?timeTaken(c.requestedAt,c.approvedAt):''};
+ });
+}
+/* Final Report's Print/Export (owner, 15 Dec 2026: "add the same download to the Final Report page"): the grid as shown
+   (search too), every person, then each P* with its Directors' OTP request and the time taken, and who locked the days. */
+export function finalReportExport(data:FinalData,people:FinalPerson[],totals:[string,keyof FinalPerson['totals']][]){
+ const locked=new Set(data.locks.map(l=>l.day)),head=(d:string)=>show(d)+(locked.has(d)?'':' (not locked)');
+ const columns=[{key:'code',label:'Employee ID'},{key:'name',label:'Name'},{key:'designation',label:'Designation'},{key:'department',label:'Department'},
+  ...data.dates.map(d=>({key:'d'+d,label:head(d)})),...totals.map(([label,k])=>({key:'t'+k,label})),
+  {key:'pStar',label:'P* days'},{key:'pStarDetail',label:'P* approvals (who asked, Directors, OTP entered by, date and time, time taken)'},
+  {key:'lockedBy',label:'Locked by'},{key:'lockedOn',label:'Locked on'}];
+ const lockedBy=[...new Set(data.locks.map(l=>l.by).filter(Boolean))].join(', ');
+ const lockedOn=[...new Set(data.locks.map(l=>stampText(l.at)).filter(Boolean))].join(', ')+(data.locks.length&&locked.size<data.dates.length?` (${data.dates.length-locked.size} day${data.dates.length-locked.size===1?'':'s'} not locked)`:'');
+ const approval=(d:FinalDay)=>{const c=d.correction||{},who=c.approvedBy||(c.by||'').replace(/\s*\(Directors' OTP\)$/,'');
+  return [show(d.date)+(d.remark?' '+d.remark:''),c.requestedBy&&`asked by ${c.requestedBy}${c.requestedAt?' on '+stampText(c.requestedAt):''}`,c.directors?.length&&'OTP sent to '+c.directors.join(', '),
+   who&&`OTP entered by ${who}${c.approvedAt||c.at?' on '+stampText(c.approvedAt||c.at||''):''}`,c.requestedAt&&c.approvedAt&&'took '+timeTaken(c.requestedAt,c.approvedAt)].filter(Boolean).join(' · ');};
+ const rows=people.map(p=>{const stars=p.days.filter(d=>finalReportCode(d.code)==='P*');
+  return {code:p.code,name:p.name,designation:p.designation||'',department:p.department||'',...Object.fromEntries(p.days.map(d=>['d'+d.date,finalReportCode(d.code)])),
+   ...Object.fromEntries(totals.map(([,k])=>['t'+k,String(p.totals[k]??0)])),pStar:stars.length?String(stars.length):'',pStarDetail:stars.map(approval).join('; '),
+   lockedBy:data.locks.length?lockedBy:'',lockedOn:data.locks.length?lockedOn:''};});
+ return {columns,rows};
+}
 export const finalReportCode=(code:string)=>['MP','DO','HM'].includes(code)?'A':code;
 const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',A:'red',PL:'fixed',L:'red',CO:'orange',C:'plain',HC:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
 const FINAL_KEY:[string,string][]=[['P','Present'],['P*','Present after rectification'],['HD','Half day'],['A','Absent'],['PL','Paid leave (approved)'],['L','Leave not approved / unpaid type (not paid)'],['CO','Comp off'],['C','C-off taken (paid as present)'],['HC','Half day C-off'],['OD','OD form'],['VTC','VTC training (not paid)'],['PH','Public holiday'],['WO','Weekly off']];
@@ -210,7 +255,10 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    {importErrors.length>0&&<div className="roster-warn rect-import-preview" role="alert"><b>{n(importErrors.length)} imported row{importErrors.length===1?'':'s'} need correction:</b><ul>{importErrors.slice(0,10).map(e=><li key={e}>{e}</li>)}</ul>{importErrors.length>10&&<p>And {n(importErrors.length-10)} more. Correct the Excel and import it again.</p>}</div>}
    <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} imported={imported}
     view={{key:tab+'|'+chosen[0]+'|'+needle,label:(tab==='rectify'?'':TABS.find(t=>t[0]===tab)![1]+' › ')+chosen[1],corrected:chosen[0]==='corrected',test:(p,d)=>test(d,p)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))}} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
-   <div className="attendance-table freeze-head"><table className="rect-table" aria-label="Bio vs manual attendance">
+   <SmartPrintToolbar title={TABS.find(t=>t[0]===tab)![1]} subtitle={`${site} · ${show(from)} to ${show(to)} · ${chosen[1]}`} list={listKey('Rectification '+tab,RECT_EXPORT_COLUMNS)} columns={RECT_EXPORT_COLUMNS}
+    count={{shown:Math.min(shown,rows.length),total:rows.length}} note="Every line of this list is printed, also those below Show more."
+    read={()=>({columns:RECT_EXPORT_COLUMNS,rows:rectificationLines(rows,remarkOf,(d,p)=>d.manual||(tab==='dat'&&!p.inExcel?'Not in sheet':''))})}/>
+   <div className="attendance-table freeze-head"><table className="rect-table" aria-label="Bio vs manual attendance" data-smart-print="manual">
     <thead><tr>{head('Employee ID','code')}{head('Name','name')}{head('Designation','designation')}{head('Date','date')}{head('Bio Att','bio','rect-centre')}{head('Manual Att','manual','rect-centre')}{head('Remark','remark')}</tr></thead>
     <tbody>{rows.length?sorted.slice(0,shown).map(({p,d})=><tr key={p.key+'|'+d.date} className={'rect-row-'+d.kind}>
      <td>{p.code}</td><td>{p.name}</td><td>{p.designation||'—'}</td><td>{show(d.date)}</td>
@@ -304,7 +352,9 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
    {data.dates.length===0?<p className="roster-warn" role="status"><TriangleAlert/>No selected date is covered by the uploaded manual attendance yet.</p>
     :open===0?<p className="attendance-success" role="status">Locked covered dates: {show(data.dates[0])} → {show(data.dates[data.dates.length-1])}, by {data.locks[0].by} · {when(data.locks[0].at)}</p>
     :<p className="roster-warn" role="status"><TriangleAlert/>{locked.size?`${open} of ${data.dates.length} days are`:'These days are'} not locked yet: shown as they stand now, and can still change until “Lock attendance” in Rectification.</p>}
-   <div className="attendance-table freeze-head"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
+   {(()=>{const columns=finalReportExport(data,[],TOTALS).columns;return <SmartPrintToolbar title="Final Report" subtitle={`${site} · ${show(from)} to ${show(to)}`} list={listKey('Final report',columns)} columns={columns}
+    count={{shown:people.length,total:data.people.length}} read={()=>finalReportExport(data,people,TOTALS)}/>;})()}
+   <div className="attendance-table freeze-head"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report" data-smart-print="manual">
     <thead><tr><th>Sr. No.</th><SortableHeader className="dat-fixed" label="Employee" sortKey="name" sort={sort} onSort={onSort} data-smart-print-columns={JSON.stringify(['Employee ID','Employee Name','Designation'])}/>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label,k])=><SortableHeader key={label} label={label} sortKey={k} sort={sort} onSort={onSort}/>)}</tr></thead>
     <tbody>{people.length?sorted.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name" data-smart-print-values={JSON.stringify([p.code,p.name,p.designation])}><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
      {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}

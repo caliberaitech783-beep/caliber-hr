@@ -31,7 +31,7 @@ export function experienceOf(minYears:number){
  return '15 years and more';
 }
 /** The rounds an opening of the designation starts with: 10 years and more also meets a Director. */
-export const roundsOfProfile=(minYears:number)=>minYears>=10?['HR round','Written test','Technical round (HOD)','Director round']:['HR round','Written test','Technical round (HOD)'];
+export const roundsOfProfile=(minYears:number)=>minYears>=10?['Technical round (HOD)','HR round','Written test','Director round']:['Technical round (HOD)','HR round','Written test'];
 /** The total and percent of the marks written so far. */
 export function tally(paper:Paper,marks:(number|null)[]){
  const total=marks.reduce<number>((s,m)=>s+(m??0),0),done=marks.filter(m=>m!==null).length,percent=Math.round(total*100/Math.max(1,paper.max));

@@ -62,8 +62,8 @@ test('the rounds held with a paper, and what the profile fills on an opening', (
   assert.equal(setOfRound('Director round'), '');
   assert.equal(Object.keys(ROUND_SET).length, 6);
   assert.deepEqual([0, 1, 3, 6, 9, 10, 15, 25].map(experienceOf), ['Fresher', '1 year', '3 years', '6 – 8 years', '8 – 10 years', '10 – 15 years', '15 years and more', '15 years and more']);
-  assert.deepEqual(roundsOfProfile(10), ['HR round', 'Written test', 'Technical round (HOD)', 'Director round']);
-  assert.deepEqual(roundsOfProfile(3), ['HR round', 'Written test', 'Technical round (HOD)']);
+  assert.deepEqual(roundsOfProfile(10), ['Technical round (HOD)', 'HR round', 'Written test', 'Director round']);
+  assert.deepEqual(roundsOfProfile(3), ['Technical round (HOD)', 'HR round', 'Written test']);
 });
 
 test('the HR round takes the common questions of the level and the role', () => {

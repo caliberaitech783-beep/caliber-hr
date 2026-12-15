@@ -79,7 +79,8 @@ export async function questionLibraryScenario(pool) {
     ON CONFLICT DO NOTHING`, [JSON.stringify({steps: [{label: 'Project Manager', approvers: ['pmjayant']}]})]);
   await pool.query("UPDATE hr_records SET data=$1,status='ACTIVE' WHERE kind='joiningHierarchies' AND code='NCL-JAYANT'", [JSON.stringify({steps: [{label: 'Project Manager', approvers: ['pmjayant']}]})]);
   const raised = await act(sitehr, {action: 'create', siteId: site.id, department: 'Accounts', designation: 'Accountant', posts: 1, reason: 'New post', needBy: '2027-01-31',
-    scheme: 'Non-HPC', salary: '₹35,000 a month', qualification: 'BCom', experience: '4 years', rounds: ['HR round', 'Written test', 'Technical round (HOD)']});
+    scheme: 'Non-HPC', salary: '₹35,000 a month', qualification: 'BCom', experience: '4 years', rounds: ['Written test']});
+  assert.deepEqual((await read(sitehr, {opening: raised.id})).opening.rounds, ['Technical round (HOD)', 'HR round', 'Written test'], 'the owner\'s Technical round and HR round first');
   for (const approver of [pm, login('vinodpinjarkar', []), login('mohitchadda', [])]) {
     const o = (await read(approver, {opening: raised.id})).opening;
     await act(approver, {action: 'approve', id: raised.id, version: o.version});
@@ -90,7 +91,12 @@ export async function questionLibraryScenario(pool) {
   view = await read(sitehr, {opening: raised.id});
   const id = name => view.candidates.find(c => c.name === name);
   const move = async (name, extra = {}) => { const c = id(name); await act(sitehr, {action: 'move', openingId: raised.id, candidateId: c.id, version: c.version, ...extra}); view = await read(sitehr, {opening: raised.id}); };
-  for (const name of ['Anita Rao', 'Babu Lal']) { await move(name); await move(name); } // Applied → Shortlisted → HR round
+  for (const name of ['Anita Rao', 'Babu Lal']) { await move(name); await move(name); } // Applied → Shortlisted → Technical round (HOD)
+  assert.equal(id('Anita Rao').stage, 'Technical round (HOD)');
+  // The Technical round keeps the owner's rule: HR has no Next there, the site PM (HOD) passes it; its paper is there to use.
+  await assert.rejects(move('Anita Rao'), /passed only by/);
+  assert.equal((await act(sitehr, {action: 'paper', openingId: raised.id, round: 'Technical round (HOD)'})).paper.set, 'T');
+  for (const name of ['Anita Rao', 'Babu Lal']) { await act(pm, {action: 'interview', openingId: raised.id, candidateId: id(name).id, version: id(name).version, result: 'PASS'}); view = await read(sitehr, {opening: raised.id}); }
   assert.equal(id('Anita Rao').stage, 'HR round');
   await assert.rejects(act(sitehr, {action: 'paper', openingId: raised.id, round: 'Director round'}), /not held with a question paper/);
 
@@ -120,13 +126,13 @@ export async function questionLibraryScenario(pool) {
   assert.deepEqual([id('Babu Lal').scores['Written test'].percent, id('Babu Lal').scores['Written test'].pass], [0, false]);
 
   // Passed: moves on. Below the pass mark: only with a written reason of 10 letters, kept in the history.
-  await move('Anita Rao');
-  assert.equal(id('Anita Rao').stage, 'Technical round (HOD)');
+  await move('Anita Rao', {salary: '₹35,000 a month', joiningDate: '2027-01-04'});
+  assert.equal(id('Anita Rao').stage, 'Offer for approval');
   assert.match(id('Anita Rao').history.at(-1).note, /Written test: 100%/);
-  await assert.rejects(move('Babu Lal'), /below the pass mark of 60%/);
-  await assert.rejects(move('Babu Lal', {belowReason: 'ok'}), /at least 10 letters/);
-  await move('Babu Lal', {belowReason: 'Language difficulty, answered well when asked orally'});
-  assert.equal(id('Babu Lal').stage, 'Technical round (HOD)');
+  await assert.rejects(move('Babu Lal', {salary: '₹35,000 a month', joiningDate: '2027-01-04'}), /below the pass mark of 60%/);
+  await assert.rejects(move('Babu Lal', {salary: '₹35,000 a month', joiningDate: '2027-01-04', belowReason: 'ok'}), /at least 10 letters/);
+  await move('Babu Lal', {salary: '₹35,000 a month', joiningDate: '2027-01-04', belowReason: 'Language difficulty, answered well when asked orally'});
+  assert.equal(id('Babu Lal').stage, 'Offer for approval');
   assert.match(id('Babu Lal').history.at(-1).note, /Below the pass mark \(0% of 60%\): Language difficulty/);
   const audit = (await pool.query("SELECT action FROM hr_audit WHERE kind='recruitment' AND action IN ('PAPER','SCORE','LIBRARY_ADD','LIBRARY_CHECK','LIBRARY_HEADS','LIBRARY_PROFILE','LIBRARY_REMOVE')")).rows.map(r => r.action);
   for (const action of ['PAPER', 'SCORE', 'LIBRARY_ADD', 'LIBRARY_CHECK', 'LIBRARY_HEADS', 'LIBRARY_PROFILE', 'LIBRARY_REMOVE']) assert.ok(audit.includes(action), action);
