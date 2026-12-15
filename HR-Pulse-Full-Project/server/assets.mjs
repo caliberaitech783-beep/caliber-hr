@@ -34,6 +34,19 @@ export function heldLine(a){
   issuedOn:d.issuedOn||'',issuedBy:d.issuedBy||'',expectedReturn:d.expectedReturn||'',custom:d.custom||{},
   lost:a.status==='Lost',recoveryAmount:a.status==='Lost'?Number(d.recoveryAmount||0):null};
 }
+/* The joining form's Assets step (owner, 15 Dec 2026): "Asset 1" … "Asset 5" hold the tags HR chose from stock, with
+   "Asset N Remarks". The assets are given when the employee becomes Active (the Directors' approval), never before. */
+export const JOINING_ASSET_ROWS=5;
+export function joiningAssetTags(officeData={}){
+ const list=[];
+ for(let n=1;n<=JOINING_ASSET_ROWS;n++){const tag=String(officeData['Asset '+n]||'').trim().toUpperCase();if(tag&&!list.some(x=>x.tag===tag))list.push({n,tag,remarks:String(officeData['Asset '+n+' Remarks']||'').trim().slice(0,500)});}
+ return list;
+}
+// Tags a joining form not yet given out has chosen: they are kept for it, not offered or given to anybody else.
+const RESERVED_SQL=`SELECT upper(btrim(v.value)) AS tag,e.code,e.name FROM hr_records e CROSS JOIN LATERAL jsonb_each_text(COALESCE(e.data->'officeData','{}'::jsonb)) v
+ WHERE e.kind='employees' AND e.status NOT IN ('REJECTED','CANCELLED','INACTIVE') AND v.key ~ '^Asset [1-5]$' AND btrim(v.value)<>''
+ AND NOT EXISTS (SELECT 1 FROM hr_asset_joining j WHERE j.employee_id=e.id)`;
+async function reservedTags(db,except=''){const map=new Map();for(const row of (await db.query(RESERVED_SQL)).rows)if(row.code!==except)map.set(row.tag,row);return map;}
 export function createAssets(pool){
  const tx=async fn=>{const db=await pool.connect();try{await db.query('BEGIN');const out=await fn(db);await db.query('COMMIT');return out;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}};
  const audit=(db,p,action,id,data)=>db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'assetRegister',$3,$4)",[p.actor,action,id,data]);
@@ -89,7 +102,30 @@ export function createAssets(pool){
  }
  const HELD_SQL=`SELECT a.*,c.name AS category FROM hr_asset_register a JOIN hr_asset_categories c ON c.id=a.category_id
   WHERE ($1::text[] IS NULL OR a.site_id::text=ANY($1) OR a.data->'holder'->>'siteId'=ANY($1) OR a.data->'lostHolder'->>'siteId'=ANY($1)) AND ($2::uuid IS NULL OR a.employee_id=$2 OR a.data->>'lostEmployeeId'=$2::text)`;
- return {async assetApi(p,path,method,input={},params=new URLSearchParams()){
+ /** Gives the assets a joining form chose, once, to an employee now Active. Each asset on its own savepoint: one that is
+     no longer in stock is noted and the rest are still given. */
+ async function issueJoining(e){
+  return tx(async db=>{
+   if(!(await db.query('INSERT INTO hr_asset_joining(employee_id,data) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING employee_id',[e.id,{assets:[]}])).rowCount)return null;
+   const tags=joiningAssetTags(e.data.officeData),results=[];
+   const by={actor:String(e.created_by||'HR')+' (joining form)'};
+   let holder=null;
+   if(tags.length)try{holder=await holderOf(db,{sites:null,self:null},e.code);}catch(error){for(const t of tags)results.push({...t,given:false,why:error.message});}
+   if(holder)for(const t of tags){
+    await db.query('SAVEPOINT joining_asset');
+    try{
+     const a=(await db.query('SELECT * FROM hr_asset_register WHERE upper(tag)=$1 FOR UPDATE',[t.tag])).rows[0];
+     if(!a)throw new Error(t.tag+' is not in the asset register');
+     if(a.status!=='Available')throw new Error(`${a.tag} was no longer in stock (${a.status})`);
+     await moveIn(db,by,a,{action:'Issue',notes:['Given at joining',t.remarks].filter(Boolean).join(': ')},{...holder,id:holder.employeeId,status:'ACTIVE',data:{}});
+     await db.query('RELEASE SAVEPOINT joining_asset');results.push({...t,given:true});
+    }catch(error){await db.query('ROLLBACK TO SAVEPOINT joining_asset');results.push({...t,given:false,why:error.message});}
+   }
+   await db.query('UPDATE hr_asset_joining SET data=$2 WHERE employee_id=$1',[e.id,{assets:results}]);
+   return results;
+  });
+ }
+ return {issueJoining,async assetApi(p,path,method,input={},params=new URLSearchParams()){
  if(path==='bootstrap'&&method==='GET'){
   const ctx=await context(pool,p);const categories=(await pool.query('SELECT * FROM hr_asset_categories ORDER BY name')).rows;
   const employees=(await pool.query("SELECT id,code,name,status,data->>'siteId' AS site_id,COALESCE(data->>'employmentStatus',data->'officeData'->>'Employment Status',data->'officeData'->>'Status','') AS employment_status FROM hr_records WHERE kind='employees' AND ($1::text[] IS NULL OR data->>'siteId'=ANY($1)) AND ($2::uuid IS NULL OR id=$2) ORDER BY name",[ctx.sites,ctx.self])).rows;
@@ -114,8 +150,20 @@ export function createAssets(pool){
  if(path==='person'&&method==='GET'){
   const ctx=await context(pool,p);const holder=await holderOf(pool,ctx,params.get('number'));
   const held=(await pool.query(HELD_SQL+` AND (a.holder_number=$3 OR (a.data->>'lostNumber'=$3 AND COALESCE(a.data->>'recoveryCleared','false')<>'true')) ORDER BY a.tag`,[ctx.sites,ctx.self,holder.number])).rows.map(heldLine);
-  const stock=ctx.role==='Employee'?[]:(await pool.query(`SELECT a.id,a.tag,a.version,a.category_id,a.serial,a.site_id,a.data->>'name' AS name,a.data->>'makeModel' AS make_model,a.data->>'condition' AS condition FROM hr_asset_register a WHERE a.status='Available' AND ($1::text[] IS NULL OR a.site_id::text=ANY($1)) ORDER BY a.tag LIMIT 2000`,[ctx.sites])).rows;
-  return {holder,assets:held,stock};
+  const reserved=await reservedTags(pool);
+  const stock=ctx.role==='Employee'?[]:(await pool.query(`SELECT a.id,a.tag,a.version,a.category_id,a.serial,a.site_id,a.data->>'name' AS name,a.data->>'makeModel' AS make_model,a.data->>'condition' AS condition FROM hr_asset_register a WHERE a.status='Available' AND ($1::text[] IS NULL OR a.site_id::text=ANY($1)) ORDER BY a.tag LIMIT 2000`,[ctx.sites])).rows.filter(a=>!reserved.has(a.tag.toUpperCase()));
+  // What the joining form chose and could not be given (no longer in stock when the employee became Active).
+  const joining=holder.employeeId?((await pool.query('SELECT data FROM hr_asset_joining WHERE employee_id=$1',[holder.employeeId])).rows[0]?.data?.assets||[]).filter(x=>!x.given):[];
+  return {holder,assets:held,stock,joining};
+ }
+ /* The joining form's Assets step: the assets in stock (Available, of the login's sites) not kept for another joining
+    form, with their type and site. ?employee= (an Employee ID) leaves that form's own choices out of the kept ones. */
+ if(path==='stock'&&method==='GET'){
+  const ctx=await context(pool,p);if(ctx.role==='Employee')return {stock:[]};const reserved=await reservedTags(pool,String(params.get('employee')||''));
+  const rows=(await pool.query(`SELECT a.tag,a.serial,c.name AS category,a.data->>'name' AS name,a.data->>'makeModel' AS make_model,a.data->>'condition' AS condition,s.name AS site
+   FROM hr_asset_register a JOIN hr_asset_categories c ON c.id=a.category_id LEFT JOIN hr_records s ON s.id=a.site_id
+   WHERE a.status='Available' AND ($1::text[] IS NULL OR a.site_id::text=ANY($1)) ORDER BY c.name,a.tag LIMIT 2000`,[ctx.sites])).rows;
+  return {stock:rows.filter(a=>!reserved.has(a.tag.toUpperCase())).map(a=>({tag:a.tag,serial:a.serial||'',category:a.category,name:a.name||'',makeModel:a.make_model||'',condition:a.condition||'',site:a.site||''}))};
  }
  /* Give an asset to an Employee Master employee: one in stock, or a new one entered here (made and given in one go). */
  if(path==='give'&&method==='POST'){
@@ -126,6 +174,7 @@ export function createAssets(pool){
    if(input.asset){const made=await createIn(db,p,ctx,{...input.asset,siteId:input.asset.siteId||holder.siteId});id=made.id;version=1;}
    else if(!id)fail('Choose an asset in stock or enter a new one');
    const a=await asset(db,p,id,true);if(version!==a.version)fail('Asset changed; refresh and try again',409);
+   const kept=(await reservedTags(db,holder.code)).get(a.tag.toUpperCase());if(kept)fail(`${a.tag} is kept for the joining form of ${kept.name} (${kept.code})`,409);
    await moveIn(db,p,a,{action:'Issue',expectedReturn:input.expectedReturn,condition:input.condition,notes:input.notes},{...holder,id:holder.employeeId,status:'ACTIVE',data:{}});
    return {ok:true,id,tag:a.tag};});
  }
@@ -155,4 +204,14 @@ export function createAssets(pool){
  if(path==='fnf-check'&&method==='POST'){permit(p,'write');return tx(async db=>{const e=await employee(db,p,input.employeeId);const result=await clearance(db,input.employeeId,employeeNumber(e.code));const setting=(await db.query('SELECT block_fnf FROM hr_asset_settings WHERE id=1')).rows[0];if(setting.block_fnf&&result.pending)fail('F&F blocked: '+result.label);const id=randomUUID();await db.query('INSERT INTO hr_asset_fnf_checks(id,employee_id,actor,data) VALUES($1,$2,$3,$4)',[id,input.employeeId,p.actor,result]);return {...result,eligible:true};});}
  fail('Asset endpoint not found',404);
  }};
+}
+
+/** Every minute: employees made Active whose joining form chose assets get them, once (issueJoining). */
+export async function issueJoiningAssets(pool){
+ const rows=(await pool.query(`SELECT e.id,e.code,e.name,e.created_by,e.data FROM hr_records e
+  WHERE e.kind='employees' AND e.status='ACTIVE' AND e.data->'officeData' ?| ARRAY['Asset 1','Asset 2','Asset 3','Asset 4','Asset 5']
+  AND NOT EXISTS (SELECT 1 FROM hr_asset_joining j WHERE j.employee_id=e.id) ORDER BY e.updated_at LIMIT 50`)).rows;
+ const api=createAssets(pool);let given=0;
+ for(const e of rows){const out=await api.issueJoining(e);given+=(out||[]).filter(x=>x.given).length;}
+ return {employees:rows.length,given};
 }
