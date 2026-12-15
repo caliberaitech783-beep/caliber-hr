@@ -24,6 +24,8 @@
            This covers repeated/wrong keys and any number of duplicate punches; WH still decides P/HD/A/HM.
    Rule 5e (owner, 15 Dec 2026): on one date, wrong-key In→In or Out→Out is a duty only when the first punch is AM
            and the last is PM. It is P only when the Employee Master's WH rating is P; otherwise it stays MP.
+           Not for a night worker: when the AM punch closes last night's duty (an In of the evening before) and the
+           PM punch starts tonight's (an Out next morning), the nights are paired as nights (15 Dec 2026).
    Rule 6  no punch of the person that day: A when their main machine (most of their punches in the dates) has other
            punches that day, DO when it has none (owner, 6 Dec 2026; mainMachines in dat-import.mjs).
    Rule 7  WH only from Employee Master; blank → "Hours missing" (HM), never inferred.
@@ -117,11 +119,21 @@ export function pairPunches(punches, wh = null) {
     const date = punch.at.slice(0, 10);
     (byDate.get(date) || byDate.set(date, []).get(date)).push(punch);
   }
+  const at = new Map(ordered.map((p, n) => [p, n]));
+  const nightGap = (a, b) => a && b && b.at.slice(0, 10) > a.at.slice(0, 10)
+    && seconds(b.at) - seconds(a.at) >= MIN_OUT_MINUTES * 60 && seconds(b.at) - seconds(a.at) <= MAX_DUTY_MINUTES * 60;
   for (const [date, day] of byDate) {
     const first = day[0], last = day.at(-1), allIn = day.every(p => isIn(p.key)), allOut = day.every(p => isOut(p.key));
     const minutes = Math.floor((seconds(last.at) - seconds(first.at)) / 60);
     if (date < SAME_KEY_AM_PM_FROM || day.length < 2 || !(allIn || allOut) || !crossesAmPm(first, last)
       || minutes > MAX_DUTY_MINUTES || rateMinutes(minutes, wh).status !== 'P') continue;
+    // A night worker, not a day pair (15 Dec 2026, Kashi Prasad Yadav, Dhoptala): the morning punch closes last night's
+    // duty (an In of the evening before, or the only punch of that date) and the evening punch starts tonight's (an Out
+    // follows next morning). Reserving them would take last night's Out and leave it "Single punch: only In".
+    const before = ordered[at.get(first) - 1], after = ordered[at.get(last) + 1];
+    const lastNight = nightGap(before, first)
+      && (isIn(before.key) || ordered.filter(p => p.at.slice(0, 10) === before.at.slice(0, 10)).length === 1);
+    if (lastNight && nightGap(last, after) && isOut(after.key)) continue;
     duties.push({date, in: first, out: last, minutes, extra: day.slice(1, -1), firstLast: true,
       wrongKey: allIn ? 'In' : 'Out', sameKeyAmPm: true});
     day.forEach(p => reserved.add(p));
