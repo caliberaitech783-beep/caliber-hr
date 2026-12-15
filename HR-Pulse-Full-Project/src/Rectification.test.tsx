@@ -299,3 +299,63 @@ it("offers an A with a manual P for the Directors' OTP as A → P, with its own 
  fireEvent.click(screen.getByRole('button',{name:'Request one OTP'}));
  await waitFor(()=>expect(calls.find(c=>c.url.endsWith('rectification/otp'))?.body!.changes).toEqual([{biometricId:'1004',date:D,to:'P',remark:'Present per site register'}]));
 });
+
+/* Owner, 15 Dec 2026: two lists beside Rectification. */
+it('lists present in DAT but not in the sheet, and present in the sheet but absent on DAT, each with its own Show filter and Excel',async()=>{
+ const two=['07:00 AM In','03:00 PM Out'];
+ const list=[
+  person('2001','Dat Absent','Fitter',{bio:'P',manual:'A',punches:two,kind:'mismatch',remark:'Present in bio, manual A, no edit'}),
+  person('2002','Dat Blank','Helper',{bio:'HD',manual:'',punches:['07:00 AM In','11:00 AM Out'],kind:'mismatch',remark:'Not in manual attendance, no edit'}),
+  {...person('2003','Dat Missing','Clerk',{bio:'P',manual:'',punches:two,kind:'mismatch',remark:'Not in manual attendance, no edit'}),inExcel:false},
+  person('2004','Both Present','Clerk',{bio:'P',manual:'P',punches:two}),
+  person('2005','Exception Day','Clerk',{bio:'P',manual:'A',exception:true,remark:'Biometric exception: present, no punch needed'}),
+  person('2006','Sheet Editable','Mechanic',{bio:'A',manual:'P',kind:'editable',editable:true,remark:'Absent in bio',final:'A'}),
+  {...person('2007','Sheet Only','Guard',{bio:'A',manual:'P',kind:'none',remark:'Absent in bio, no punch in these dates, no edit',final:'A'}),key:'X:2007',biometricId:''},
+  person('2008','Device Down','Guard',{bio:'DO',manual:'P',kind:'editable',editable:true,remark:'Device outage',final:'DO'}),
+  person('2009','Miss Punch','Guard',{bio:'MP',manual:'A',punches:['07:00 AM In'],onePunch:'In',kind:'mismatch',remark:'Missing punch, manual A, no edit'})] as typeof people;
+ server({list});downloadExcel.mockClear();
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
+ await screen.findByRole('table',{name:'Bio vs manual attendance'});
+ expect(screen.getByRole('tab',{name:/^Rectification/}).getAttribute('aria-selected')).toBe('true');
+
+ fireEvent.click(screen.getByRole('tab',{name:'Present in DAT, not in sheet 3'}));
+ let table=screen.getByRole('table',{name:'Bio vs manual attendance'});
+ expect(within(table).getAllByRole('row')).toHaveLength(4);
+ expect(within(table).getByText('Present in DAT, sheet says A')).toBeTruthy();
+ expect(within(table).getByText('Half day in DAT, blank in the sheet')).toBeTruthy();
+ expect(within(table).getByText('Present in DAT, name not in the manual sheet')).toBeTruthy();
+ expect(within(table).getByText('Not in sheet')).toBeTruthy();
+ expect(within(table).getAllByText('07:00 AM In, 03:00 PM Out')).toHaveLength(2);
+ expect(screen.getByRole('option',{name:'Sheet says A (1)'})).toBeTruthy();
+ expect(screen.getByRole('option',{name:'Not in the sheet at all (1)'})).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'Import Rectification Excel'})).toBeNull();
+ fireEvent.change(screen.getByLabelText('Show'),{target:{value:'missing'}});
+ expect(within(screen.getByRole('table',{name:'Bio vs manual attendance'})).getAllByRole('row')).toHaveLength(2);
+ fireEvent.click(screen.getByRole('button',{name:'Export Excel'}));
+ await waitFor(()=>expect(downloadExcel).toHaveBeenCalled());
+ const [name,,rows]=downloadExcel.mock.calls.at(-1) as unknown as [string,string[],Record<string,unknown>[]];
+ expect(name).toMatch(/^present-in-dat-not-in-sheet-majri-oc-/);
+ expect(rows).toEqual([expect.objectContaining({'Employee ID':'E2003','Bio Att':'P','Manual Att':'Not in sheet',Remark:'Present in DAT, name not in the manual sheet'})]);
+
+ fireEvent.click(screen.getByRole('tab',{name:'Present in sheet, absent on DAT 2'}));
+ expect((screen.getByLabelText('Show') as HTMLSelectElement).value).toBe('all');
+ table=screen.getByRole('table',{name:'Bio vs manual attendance'});
+ expect(within(table).getAllByRole('row')).toHaveLength(3);
+ expect(within(table).getByText('Absent in DAT, sheet says P')).toBeTruthy();
+ expect(within(table).getByText('In the sheet, no punch in any of these dates')).toBeTruthy();
+ expect(within(table).getAllByText("Directors' OTP")).toHaveLength(1);
+ expect(screen.getByRole('option',{name:"Can edit with Directors' OTP (1)"})).toBeTruthy();
+ expect(screen.getByRole('option',{name:'View only (1)'})).toBeTruthy();
+ expect(screen.getByRole('button',{name:'Import Rectification Excel'})).toBeTruthy();
+});
+
+it('leaves dates with no manual sheet out of Present in DAT, not in sheet',async()=>{
+ const {presentInDat}=await import('./Rectification');
+ const d={date:D,bio:'P',tone:'',minutes:480,calc:[],punches:['07:00 AM In'],manual:'',kind:'mismatch' as const,remark:'',editable:false,locked:false,correctedBy:'',final:'P'};
+ expect(presentInDat(d,new Set())).toBe(true);
+ expect(presentInDat(d,new Set([D]))).toBe(false);
+ expect(presentInDat({...d,manual:'hd'},new Set())).toBe(false);
+ expect(presentInDat({...d,manual:'PL'},new Set())).toBe(true);
+});
