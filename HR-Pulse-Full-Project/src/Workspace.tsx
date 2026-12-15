@@ -2,12 +2,14 @@ import Dashboard,{dashboardTabsFor,type DashboardView} from './Dashboard';
 import HrAnalytics from './HrAnalytics';
 import {inPulseII} from './hr-paths';
 import ManagementModules, {managementSections, isManagementSection} from './ManagementModules';
+import Recruitment from './Recruitment';
 import ApprovalMaster from './ApprovalMaster';
 import TelegramHierarchy from './TelegramHierarchy';
 import HRCalendar from './HRCalendar';
 import AssetManagement from './AssetManagement';
 import SalarySchemeMaster from './SalarySchemeMaster';
 import SettingsRegisters from './SettingsRegisters';
+import Compliance from './Compliance';
 import PayrollProcessing from './PayrollProcessing';
 import PulseIIPayrollPage,{isPulseIIPayrollPage,openPulseIIPage} from './PulseIIPayrollPages';
 import TrialForm,{loadSelection,saveSelection,showsTrialForm,type TrialSelection} from './TrialForm';
@@ -25,6 +27,7 @@ import Logo from './Logo';
 import Sidebar from './Sidebar';
 import {Records,Approvals,Overview,Audit,AccessAdministration} from './Modules';
 import EmployeeLocation from './EmployeeLocation';
+import TalentPool,{type TalentStep} from './TalentPool';
 import AdditionApprovalPopup from './AdditionApprovalPopup';
 import TrialJoiningPopup from './TrialJoiningPopup';
 import EmployeeMasterRegister from './EmployeeMasterRegister';
@@ -110,6 +113,8 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const[expandedAttendanceGroup,setExpandedAttendanceGroup]=useState<string>(()=>attendanceGroup(attendanceSidebarView(attendanceMenu))||'Attendance fetch');
   const setAttendanceMenu=(menu:string)=>{setAttendanceMenuState(menu);try{localStorage.setItem('hrPulse.attendanceMenu',menu);}catch{/* ignore */}};
   const[transferTab,setTransferTab]=useState('requests');
+  /* Talent Pool (15 Dec 2026): its next step opens the Trial Form or Employee Management with a note naming the candidate. */
+  const[talentNote,setTalentNote]=useState<TalentStep|null>(null);
   const[selection,setSelection]=useState<TrialSelection>(()=>workflow==='trial'?{...loadSelection(),employeeGroup:'OB / COAL'}:loadSelection()),trialVisible=showsTrialForm(selection);
   useEffect(()=>{if(employeeMenu==='Trial Form'&&!trialVisible)setEmployeeMenu('Employee Management');},[trialVisible]);const updateSelection=(next:TrialSelection)=>{setSelection(next);saveSelection(next);};
   /* A CALIBER HR bot message opens Salary Hold with ?payrollMenu=Salary%20Hold#Payroll%20Management. */
@@ -159,7 +164,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const groups=masterGroups[group].kinds.filter(k=>config[k]);
   const initials=profile.name?.split(' ').map(x=>x[0]).slice(0,2).join('')||'HR';
   const registerVisible=access.has('Master Configuration')&&access.has('Employee Master');useEffect(()=>{if(employeeMenu==='Employee Master'&&!registerVisible)setEmployeeMenuState('Employee Management');},[registerVisible,employeeMenu]);
-  const childrenFor=(name:string):string[]=>pmOnly?(name===PM_APPROVALS_PAGE?[...pmApprovalMenus]:[]):name==='Dashboard'?[...dashboardViews]:name==='Employee Master'?['Corporate / HO','OB / COAL',...(trialVisible?['Trial Form']:[]),'Employee Management',LEAVE_VTC_MENU,'Employee Transfer',...(registerVisible?['Employee Master']:[])]:name==='Attendance Management'?attendanceSidebarViews:name===OTHER_MASTERS?[...otherMastersMenus]:name==='Payroll Management'?(payrollAccess?['Payroll Dashboard','Salary Scheme','Payroll Processing','Final Attendance Roster','Other Income & Deductions','Salary Processing','LPC Salary','Salary Increment',...(salaryHoldLogin?['Salary Hold']:[]),'Loan and Advances','Expense Claims']:['Salary Hold']):[];
+  const childrenFor=(name:string):string[]=>pmOnly?(name===PM_APPROVALS_PAGE?[...pmApprovalMenus]:[]):name==='Dashboard'?[...dashboardViews]:name==='Employee Master'?['Corporate / HO','OB / COAL',...(trialVisible?['Trial Form']:[]),'Talent Pool','Employee Management',LEAVE_VTC_MENU,'Employee Transfer',...(registerVisible?['Employee Master']:[])]:name==='Attendance Management'?attendanceSidebarViews:name===OTHER_MASTERS?[...otherMastersMenus]:name==='Payroll Management'?(payrollAccess?['Payroll Dashboard','Salary Scheme','Payroll Processing','Final Attendance Roster','Other Income & Deductions','Salary Processing','LPC Salary','Salary Increment',...(salaryHoldLogin?['Salary Hold']:[]),'Loan and Advances','Expense Claims']:['Salary Hold']):[];
   function openSubmenu(name:string,item:string){if(name===PM_APPROVALS_PAGE&&pmOnly)setApprovalMenu(item as PmApprovalMenu);else if(name==='Dashboard')setDashboardTab(item as DashboardView);else if(name==='Employee Master')setEmployeeMenu(item);else if(name==='Attendance Management'){setAttendanceMenu(item);setExpandedAttendanceGroup(attendanceGroup(item));}else if(name==='Master Configuration')setMasterMenu(item);else if(name===OTHER_MASTERS)setOtherMenu(item as OtherMastersMenu);else{setPayrollMenu(item);if(isPulseIIPayrollPage(item))openPulseIIPage(item);}setNavQuery('');navigate(name);}
   /* What the top bar's search box offers: every menu and sub menu of this login whose name holds the typed words. */
   const headerNeedle=headerQuery.trim().toLowerCase();
@@ -171,6 +176,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const pmContent=approvalMenu==='Trial Approvals'?<TrialForm selection={{...selection,employeeGroup:'OB / COAL'}} profile={profile} owner={draftOwner} legacyOwner={legacyTrialOwner}/>
     :approvalMenu==='Employee Verify'?<Approvals key="employees" grant={session.grant} actor={actor} notice={setNotice} kind="employees"/>
     :approvalMenu==='Transfer Approvals'?<Approvals key="transfers" grant={session.grant} actor={actor} notice={setNotice} kind="employeeTransfers"/>
+    :approvalMenu==='Requisition Approvals'?<Recruitment key="requisitions" grant={session.grant} actor={actor} notice={setNotice}/>
     :<Approvals key="all" grant={session.grant} actor={actor} notice={setNotice}/>;
   if(leaveOnly)return <main className="pulse-leave-workspace"><LeaveRequests grant={session.grant} module={config.leaveRequests} odModule={config.outDutyRequests} gateModule={config.gatePasses} actor={profile.actor||''} canApprove={false} notice={setNotice}/>{notice&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main>;
   return <div className={'app '+(collapsed?'collapsed ':'')+(autoHide?'auto-hide ':'')+(dayMode?'':'night-mode')}>
@@ -220,7 +226,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
         :masterMenu==='Paid Training Master'?<PaidTrainingMaster grant={session.grant}/>
         :masterMenu==='Holiday & Leave Master'?<LeaveMaster grant={session.grant} config={config} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice}/>
         :null}
-    </section>} {page==='Employee Master'&&<>{employeeMenu==='Employee Master'&&registerVisible&&<EmployeeMasterRegister grant={session.grant}/>}{employeeMenu===LEAVE_VTC_MENU&&<LeaveRequests grant={session.grant} module={config.leaveRequests} odModule={config.outDutyRequests} gateModule={config.gatePasses} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice} vtc/>} {employeeMenu==='Employee Transfer'&&<section className="transfer-management" aria-labelledby="employee-transfer-title">
+    </section>} {page==='Employee Master'&&<>{talentNote&&talentNote.menu===employeeMenu&&<p className="notice talent-note" role="status">Talent Pool: {talentNote.note} <button type="button" className="secondary" onClick={()=>setTalentNote(null)}>Done</button></p>}{employeeMenu==='Talent Pool'&&<TalentPool grant={session.grant} onStep={step=>{if(step.menu==='Trial Form')updateSelection({...selection,employeeGroup:'OB / COAL'});setTalentNote(step);setEmployeeMenu(step.menu);}}/>}{employeeMenu==='Employee Master'&&registerVisible&&<EmployeeMasterRegister grant={session.grant}/>}{employeeMenu===LEAVE_VTC_MENU&&<LeaveRequests grant={session.grant} module={config.leaveRequests} odModule={config.outDutyRequests} gateModule={config.gatePasses} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice} vtc/>} {employeeMenu==='Employee Transfer'&&<section className="transfer-management" aria-labelledby="employee-transfer-title">
       <div className="page-title"><div>
         <h1 id="employee-transfer-title">Employee Transfer</h1>
         <p>Enter the employee's current and destination details, save the draft, then submit it for approval.</p>
@@ -237,7 +243,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
           :<p role="status">Loading transfer configuration...</p>}
     </section>}{employeeMenu==='Employee Management'&&<EmployeeLocation canApprove={access.has('Approval Management')} draftOwner={draftOwner} initialTrialDraft={trialDraft} onTrialDraftOpened={()=>setTrialDraft(undefined)} grant={session.grant} module={config.employees} notice={setNotice} employeeGroup={employeeGroup} onEmployeeGroupChange={setEmployeeGroup} onSelectionChange={updateSelection}/>}{employeeMenu==='Trial Form'&&<TrialForm selection={selection} owner={draftOwner} legacyOwner={legacyTrialOwner} onPassed={openTrialJoining}/>}</>} {page==='Attendance Management'&&permitted.some(([name])=>name===page)&&<AttendanceManagement grant={session.grant} view={attendanceMenu} onNavigate={setAttendanceMenu} shiftModule={config.shifts} config={config} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice}/>}{page===OTHER_MASTERS&&permitted.some(([name])=>name===page)&&<OtherMasters grant={session.grant} menu={otherMenu} onMenu={setOtherMenu}/>}{page!=='Employee Master'&&page!=='Master Configuration'&&page!=='Attendance Management'&&page!==OTHER_MASTERS&&<>{page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&<div className="page-title"><div><p>{new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p><h1>{page||'HR workspace'}</h1>{page!=='Approval Master'&&!isManagementSection(page)&&<small>View employee records and pending approvals.</small>}</div></div>}{error&&<div className="error" role="alert">{error} <button onClick={()=>void refreshConfig()}>Retry connection</button></div>}{!permitted.length?<p>No HR menus are assigned. Contact your Pulse administrator.</p>:<>
     {page==='Approval Master'&&<ApprovalMaster grant={session.grant}/>}
-    {isManagementSection(page)&&permitted.some(([name])=>name===page)&&<ManagementModules key={page} section={page} config={config} grant={session.grant} notice={setNotice}/>}
+    {isManagementSection(page)&&permitted.some(([name])=>name===page)&&<ManagementModules key={page} section={page} config={config} grant={session.grant} notice={setNotice} actor={profile.actor||''} onOpenJoining={draft=>{openTrialJoining(draft);navigate('Employee Master');}}/>}
     {page==='Telegram Hierarchy'&&<TelegramHierarchy grant={session.grant}/>}
     {page==='Dashboard'&&<Dashboard tab={dashboardView} select={setDashboardTab} grant={session.grant} actor={profile.actor||''} notice={setNotice} canApprove={access.has('Approval Management')} payrollView={dashboardViews.includes('Payroll')} systemView={dashboardViews.includes('System')}/>}
     {page===HR_ANALYTICS&&permitted.some(([name])=>name===page)&&<HrAnalytics grant={session.grant}/>}
@@ -249,8 +255,10 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     {page==='Holiday & Leave'&&<><p className="help-text">Leave entitlement uses calendar days, including weekends and holidays. Split requests at the calendar-year boundary.</p><div className="module-tabs">{['leaveRequests','holidays','leavePolicies'].filter(k=>config[k]).map(k=><button key={k} className={kind===k?'selected':''} onClick={()=>setKind(k)}>{config[k].title}</button>)}</div></>}
     {(employeePage||['Master Configuration','Holiday & Leave'].includes(page))&&config[activeKind]&&<Records key={page+activeKind+group} grant={session.grant} kind={activeKind} module={config[activeKind]} readOnly={page==='Employee Directory'} allowDelete={page==='Employee Onboarding'||page==='Employee Directory'} importFirst={page==='Master Configuration'&&group===4} notice={setNotice}/>}
     {page==='Approval Management'&&<Approvals grant={session.grant} actor={profile.actor||''} notice={setNotice}/>}
-    {(page==='Administration & Settings'||page==='Compliance & Statutory')&&permitted.some(([name])=>name===page)&&
+    {page==='Administration & Settings'&&permitted.some(([name])=>name===page)&&
       <SettingsRegisters key={page} page={page} grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
+    {/* Compliance & Statutory (Compliance.tsx, owner 15 Dec 2026); the earlier compliance records are its last tab. */}
+    {page==='Compliance & Statutory'&&permitted.some(([name])=>name===page)&&<Compliance grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
     {page==='Audit Logs'&&<Audit grant={session.grant}/>}
     {page==='Administration'&&<AccessAdministration grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
     </>}</>}</>}</div>{!pmOnly&&access.has('Employee Master')&&<TrialJoiningPopup grant={session.grant} onOpen={()=>{setEmployeeMenu('Trial Form');navigate('Employee Master');}}/>}{(access.has('Approval Management')||access.has('Employee Master'))&&<AdditionApprovalPopup grant={session.grant} actor={profile.actor||''} employees={access.has('Approval Management')} trials={access.has('Employee Master')} onOpenApprovals={()=>{if(pmOnly)setApprovalMenu('Employee Verify');navigate('Approval Management');}} onOpenTrials={()=>{if(pmOnly){setApprovalMenu('Trial Approvals');navigate('Approval Management');}else{setEmployeeMenu('Trial Form');navigate('Employee Master');}}}/>}{notice&&(page!=='Master Configuration'||masterMenu==='Holiday & Leave Master')&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main></div>;

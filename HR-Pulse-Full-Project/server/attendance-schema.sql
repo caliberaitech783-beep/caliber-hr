@@ -615,3 +615,38 @@ CREATE UNIQUE INDEX IF NOT EXISTS hr_comp_offs_one_a_day ON hr_comp_offs(employe
 CREATE INDEX IF NOT EXISTS hr_comp_offs_person ON hr_comp_offs(employee_number,worked_day);
 CREATE INDEX IF NOT EXISTS hr_comp_offs_site ON hr_comp_offs(site_id,status,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_comp_offs_days ON hr_comp_offs(off_day) WHERE status='APPROVED';
+
+-- Talent Pool and Fit Analyzer (owner, 15 Dec 2026: "Build it as shown", talent-pool.mjs). Walk-ins and referrals Site HR
+-- adds (trial candidates and employees who left are read live, never copied), openings, shortlist / not-suitable marks
+-- and the one set of fit weights. Never in the purge: lines are removed or closed with a reason, never deleted.
+CREATE TABLE IF NOT EXISTS hr_talent_people(
+ id uuid PRIMARY KEY, aadhaar text NOT NULL, name text NOT NULL, mobile text NOT NULL DEFAULT '', dob date,
+ home text NOT NULL DEFAULT '', near_sites text[] NOT NULL DEFAULT '{}', source text NOT NULL CHECK(source IN ('walkin','referral')),
+ referred_by text NOT NULL DEFAULT '', post text NOT NULL DEFAULT '', jobs text[] NOT NULL DEFAULT '{}', years numeric(4,1),
+ licence_classes text[] NOT NULL DEFAULT '{}', licence_no text NOT NULL DEFAULT '', licence_till date, docs jsonb NOT NULL DEFAULT '{}',
+ remarks text NOT NULL DEFAULT '', site_id uuid, site text NOT NULL DEFAULT '',
+ added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(),
+ removed_by text, removed_at timestamptz, remove_reason text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_talent_people_aadhaar ON hr_talent_people(aadhaar) WHERE removed_at IS NULL;
+CREATE INDEX IF NOT EXISTS hr_talent_people_site ON hr_talent_people(site_id) WHERE removed_at IS NULL;
+CREATE SEQUENCE IF NOT EXISTS hr_talent_opening_no;
+CREATE TABLE IF NOT EXISTS hr_talent_openings(
+ id uuid PRIMARY KEY, code text NOT NULL UNIQUE, site_id uuid NOT NULL, site text NOT NULL, job text NOT NULL, post text NOT NULL,
+ licence text NOT NULL, min_years integer NOT NULL CHECK(min_years BETWEEN 0 AND 40), posts integer NOT NULL CHECK(posts BETWEEN 1 AND 500),
+ salary_type text NOT NULL DEFAULT '', prefer_local boolean NOT NULL DEFAULT true, remarks text NOT NULL DEFAULT '',
+ added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(),
+ closed_by text, closed_at timestamptz, close_reason text
+);
+CREATE INDEX IF NOT EXISTS hr_talent_openings_site ON hr_talent_openings(site_id) WHERE closed_at IS NULL;
+CREATE TABLE IF NOT EXISTS hr_talent_marks(
+ id uuid PRIMARY KEY, person_key text NOT NULL, person_name text NOT NULL DEFAULT '', opening_id uuid REFERENCES hr_talent_openings(id),
+ mark text NOT NULL CHECK(mark IN ('SHORTLIST','NOT_SUITABLE')), reason text NOT NULL DEFAULT '', site_id uuid,
+ added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(), removed_by text, removed_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_talent_marks_shortlist ON hr_talent_marks(person_key,opening_id) WHERE mark='SHORTLIST' AND removed_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS hr_talent_marks_unsuitable ON hr_talent_marks(person_key) WHERE mark='NOT_SUITABLE' AND removed_at IS NULL;
+CREATE TABLE IF NOT EXISTS hr_talent_rules(
+ id smallint PRIMARY KEY CHECK(id=1), weights jsonb NOT NULL, version integer NOT NULL DEFAULT 1,
+ updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
+);

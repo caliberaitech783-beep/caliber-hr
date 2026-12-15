@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HR Pulse · Talent Pool & Fit Analyzer (preview)</title>
+<meta name="claude:search" content="A clickable preview of an HR talent pool screen with a fit analyzer, using sample candidates. HR filters the pool, picks an opening and sees each candidate ranked by a fit score out of 100 with a breakdown, hard stops and a compare view. Purple and pink HR Pulse styling with tabs, count tiles and a slide-in side panel. Also called a candidate pool, recruitment shortlist or job match scorer.">
+
+<style>
+:root{
+  --purple:#522e90; --pink:#a92b79; --red:#f44755;
+  --grad:linear-gradient(110deg,#522e90,#a92b79 58%,#f44755);
+  --soft:#f3edf9; --border:#e4d7ed; --ink:#292238; --muted:#6f6680; --bg:#faf5f8;
+  --ok:#1f8a4c; --okbg:#e5f5ec; --warn:#b85f06; --warnbg:#fdf0e1; --bad:#c62f3b; --badbg:#fde8ea; --info:#2f5fb3; --infobg:#e8effb;
+}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg)}
+button{font:inherit;cursor:pointer}
+.top{background:var(--grad);color:#fff;padding:12px 24px;display:flex;align-items:center;gap:14px}
+.top .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,#7541b5,#df2b85);display:grid;place-items:center;font-weight:700;box-shadow:0 6px 16px #0003}
+.top .crumb{font-size:13px;color:#f7e3ee}
+.top .crumb b{color:#fff;font-size:15px}
+.top .tag{margin-left:auto;background:#ffffff26;border:1px solid #ffffff50;border-radius:20px;padding:4px 12px;font-size:12px}
+main{max-width:1320px;margin:0 auto;padding:20px 24px 60px}
+.title{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.title h1{margin:0;font-size:24px;color:#30233d}
+.title p{margin:2px 0 0;color:var(--muted)}
+.title .acts{margin-left:auto;display:flex;gap:8px}
+.btn{border:1px solid var(--border);background:#fff;color:var(--purple);border-radius:9px;padding:7px 13px;font-weight:600}
+.btn:hover{background:var(--soft)}
+.btn.primary{background:var(--grad);color:#fff;border:0}
+.btn.small{padding:4px 9px;font-size:12px;border-radius:7px}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px}
+.tile{background:#fff;border:1px solid var(--border);border-radius:14px;padding:12px 14px;text-align:left;position:relative;overflow:hidden}
+.tile:hover{border-color:#c9b2df}
+.tile.on{outline:2px solid var(--purple)}
+.tile small{color:var(--muted);display:block}
+.tile b{font-size:26px;display:block;color:#30233d}
+.tile i{position:absolute;left:0;top:0;bottom:0;width:4px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:16px}
+.tabs button{border:0;background:none;padding:10px 16px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent}
+.tabs button.on{color:var(--purple);border-bottom-color:var(--pink)}
+.tabs .count{background:var(--soft);color:var(--purple);border-radius:10px;padding:0 7px;font-size:11px;margin-left:5px}
+.card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{border:1px solid var(--border);background:#fff;border-radius:20px;padding:5px 12px;font-size:12.5px;color:var(--ink)}
+.pill.on{background:var(--purple);color:#fff;border-color:var(--purple)}
+input[type=search],select,input[type=number],input[type=text]{border:1px solid var(--border);border-radius:8px;padding:7px 10px;font:inherit;background:#fff;color:var(--ink)}
+input[type=search]{min-width:240px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:8px;border-bottom:1px solid var(--border);white-space:nowrap;user-select:none}
+th.sort{cursor:pointer}
+th.sort:after{content:" ↕";color:#c6b8d4}
+th.asc:after{content:" ↑";color:var(--purple)}
+th.desc:after{content:" ↓";color:var(--purple)}
+td{padding:9px 8px;border-bottom:1px solid #f0e8f4;vertical-align:top}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:#fbf8fd}
+.sub{color:var(--muted);font-size:12px}
+.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.b-trial{background:#efe6fb;color:#5b2f9c}
+.b-ex{background:var(--infobg);color:var(--info)}
+.b-app{background:#eef3f1;color:#3d6b5a}
+.b-ref{background:#fdeef6;color:#9b2a6f}
+.b-fail{background:var(--warnbg);color:var(--warn)}
+.ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)}
+.st{font-size:12px;font-weight:600;border-radius:6px;padding:2px 8px;white-space:nowrap}
+.st-ok{background:var(--okbg);color:var(--ok)}
+.st-warn{background:var(--warnbg);color:var(--warn)}
+.st-bad{background:var(--badbg);color:var(--bad)}
+.st-info{background:var(--infobg);color:var(--info)}
+.dots{letter-spacing:2px;font-size:13px}
+/* analyzer */
+.an{display:grid;grid-template-columns:320px 1fr;gap:16px;align-items:start}
+.req label{display:block;font-size:12px;color:var(--muted);margin:10px 0 3px;font-weight:600}
+.req select,.req input{width:100%}
+.req .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.req h3,.card h3{margin:0 0 4px;font-size:15px}
+.check{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px}
+.summary{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+.summary .st{font-size:12.5px;padding:4px 10px}
+.fit{display:grid;grid-template-columns:22px 30px 64px minmax(200px,1.3fr) minmax(220px,1.2fr) auto;gap:12px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.fit:hover{border-color:#c9b2df}
+.fit.blocked{background:#fbf9fb;opacity:.85}
+.fit .rank{font-weight:700;color:var(--muted);text-align:center}
+.ring{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--c) calc(var(--p)*1%),#eee6f2 0)}
+.ring b{width:44px;height:44px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:16px}
+.ring.x{background:#eee6f2}
+.ring.x b{font-size:20px;color:var(--bad)}
+.who b{font-size:14.5px}
+.band{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.4px}
+.bars{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.bar{font-size:10.5px;color:var(--muted);text-align:center}
+.bar i{display:block;height:7px;border-radius:4px;background:#eee6f2;margin-bottom:3px;position:relative;overflow:hidden}
+.bar i em{position:absolute;inset:0 auto 0 0;border-radius:4px}
+.chips{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.chip{font-size:11px;border-radius:5px;padding:1px 6px;white-space:nowrap}
+.fit .acts{display:flex;gap:6px;flex-direction:column;align-items:stretch}
+.star{border:0;background:none;font-size:18px;color:#cdbfdb;padding:0 2px}
+.star.on{color:#e0a100}
+.comparebar{position:sticky;bottom:0;background:#30233d;color:#fff;border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:12px;margin-top:10px;box-shadow:0 8px 24px #0003}
+.comparebar .btn{background:#fff}
+/* vacancies */
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.vac h3{margin:0}
+.vac .meta{color:var(--muted);font-size:12.5px;margin:4px 0 10px}
+.vac .fill{height:8px;border-radius:5px;background:#eee6f2;overflow:hidden;display:flex;margin:6px 0}
+.vac .fill i{display:block;height:100%}
+.vac .nums{display:flex;gap:12px;font-size:12.5px;margin-bottom:10px;flex-wrap:wrap}
+/* rules */
+.rules{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;align-items:start}
+.w{display:grid;grid-template-columns:1fr 170px 40px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #f0e8f4}
+.w small{display:block;color:var(--muted)}
+input[type=range]{accent-color:var(--purple);width:100%}
+.stops li{margin:6px 0}
+/* side panel (div on purpose: app styles every aside as its menu) */
+.shade{position:fixed;inset:0;background:#1d14294d;opacity:0;pointer-events:none;transition:.2s}
+.shade.on{opacity:1;pointer-events:auto}
+.side{position:fixed;top:0;right:0;bottom:0;width:min(560px,96vw);background:#fff;box-shadow:-10px 0 30px #0002;transform:translateX(102%);transition:.25s;display:flex;flex-direction:column;z-index:5}
+.side.on{transform:none}
+.side.wide{width:min(980px,98vw)}
+.side .head{background:var(--grad);color:#fff;padding:14px 18px;display:flex;gap:12px;align-items:flex-start}
+.side .head h2{margin:0;font-size:18px}
+.side .head small{color:#f7e3ee}
+.side .head .x{margin-left:auto;background:#ffffff26;border:0;color:#fff;border-radius:8px;width:30px;height:30px;font-size:16px}
+.side .body{padding:16px 18px;overflow:auto;flex:1}
+.side .foot{padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.side h4{margin:16px 0 6px;font-size:13px;color:var(--purple);text-transform:uppercase;letter-spacing:.5px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:4px 10px;font-size:13px}
+.kv span{color:var(--muted)}
+.tl{border-left:2px solid var(--border);margin-left:6px;padding-left:14px}
+.tl div{position:relative;margin:0 0 10px;font-size:13px}
+.tl div:before{content:"";position:absolute;left:-20px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--pink)}
+.bk td,.bk th{padding:6px 6px;font-size:12.5px}
+.bk tr{cursor:default}
+.form label{display:block;font-size:12px;color:var(--muted);margin:10px 0 3px;font-weight:600}
+.form input,.form select,.form textarea{width:100%;border:1px solid var(--border);border-radius:8px;padding:7px 10px;font:inherit}
+.form .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cmp th,.cmp td{font-size:12.5px;padding:7px 8px;vertical-align:top}
+.cmp tr{cursor:default}
+.cmp td:first-child{color:var(--muted);font-weight:600;white-space:nowrap}
+.best{background:#f1faf4}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(30px);background:#30233d;color:#fff;padding:10px 16px;border-radius:10px;opacity:0;transition:.25s;max-width:640px;z-index:9;font-size:13px}
+.toast.on{opacity:1;transform:translateX(-50%)}
+.decide{margin-top:26px;border:1px dashed #c9b2df;background:#fff;border-radius:14px;padding:14px 18px}
+.decide h3{margin:0 0 6px;color:var(--purple)}
+.decide ol{margin:6px 0 0 18px;padding:0}
+.decide li{margin:5px 0}
+.hidden{display:none!important}
+@media(max-width:1300px){.fit{grid-template-columns:22px 30px 64px minmax(0,1fr) auto}.fit .bars{grid-column:4 / span 2;grid-row:2}}
+@media(max-width:1000px){.tiles{grid-template-columns:repeat(2,1fr)}.an,.rules{grid-template-columns:1fr}.fit{grid-template-columns:22px 64px 1fr;}.fit .rank,.fit .bars{display:none}}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo">HR</div>
+  <div class="crumb">Employee Management ›<br><b>Talent Pool</b></div>
+  <div class="tag">Preview · sample candidates, nothing is saved</div>
+</div>
+
+<main>
+  <div class="title">
+    <div>
+      <h1>Talent Pool</h1>
+      <p>Everyone we could hire again or hire next: trial candidates not joined, ex-employees, walk-ins and referrals. The Fit Analyzer ranks them for an opening.</p>
+    </div>
+    <div class="acts">
+      <button class="btn" onclick="toast('Import Excel: the same import-with-filter preview as Employee Master. Lines already in the pool (same Aadhaar) are left out.')">Import Excel</button>
+      <button class="btn primary" onclick="openAdd()">+ Add candidate</button>
+    </div>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="tabs" id="tabs">
+    <button data-t="pool" class="on">Talent Pool</button>
+    <button data-t="fit">Fit Analyzer</button>
+    <button data-t="vac">Openings <span class="count" id="vacCount"></span></button>
+    <button data-t="rules">Fit rules</button>
+  </div>
+
+  <!-- POOL -->
+  <section id="t-pool">
+    <div class="card">
+      <div class="toolbar">
+        <div class="pills" id="srcPills"></div>
+        <select id="fVeh"><option value="">All vehicles / jobs</option></select>
+        <select id="fReg"><option value="">NCL and WCL</option><option>NCL</option><option>WCL</option></select>
+        <input type="search" id="fQ" placeholder="Search name, TF no., Employee ID, place">
+        <span class="sub" id="poolCount" style="margin-left:auto"></span>
+      </div>
+      <table>
+        <thead><tr id="poolHead"></tr></thead>
+        <tbody id="poolBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- FIT ANALYZER -->
+  <section id="t-fit" class="hidden">
+    <div class="an">
+      <div class="card req">
+        <h3>What we need</h3>
+        <div class="sub">Pick an opening, or change the boxes for any need.</div>
+        <label>Opening</label>
+        <select id="rVac"></select>
+        <label>Site</label>
+        <select id="rSite"></select>
+        <label>Job / vehicle</label>
+        <select id="rVeh"></select>
+        <div class="row2">
+          <div><label>Licence needed</label><select id="rLic"><option>HMV</option><option>LMV</option><option>HEMM authorisation</option></select></div>
+          <div><label>Min. experience (yrs)</label><input type="number" id="rExp" min="0" max="20" value="3"></div>
+        </div>
+        <div class="row2">
+          <div><label>Posts</label><input type="number" id="rPosts" min="1" max="50" value="6"></div>
+          <div><label>Salary type</label><select id="rSal"><option>HPC</option><option>Non-HPC</option><option>Site Staff</option></select></div>
+        </div>
+        <label class="check"><input type="checkbox" id="rLocal" checked> Prefer people local to the site (Non-Camp)</label>
+        <label class="check"><input type="checkbox" id="rHide"> Hide people who cannot be taken</label>
+        <div class="sub" style="margin-top:12px">Scores use the weights in <a href="#" onclick="go('rules');return false">Fit rules</a>.</div>
+      </div>
+      <div>
+        <div class="summary" id="fitSummary"></div>
+        <div id="fitList"></div>
+        <div class="comparebar hidden" id="cmpBar">
+          <span id="cmpText"></span>
+          <button class="btn small" onclick="openCompare()">Compare side by side</button>
+          <button class="btn small ghost" style="color:#fff" onclick="picks.clear();renderFit()">Clear</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OPENINGS -->
+  <section id="t-vac" class="hidden">
+    <div class="vgrid" id="vacGrid"></div>
+  </section>
+
+  <!-- RULES -->
+  <section id="t-rules" class="hidden">
+    <div class="rules">
+      <div class="card">
+        <h3>How a fit is scored</h3>
+        <div class="sub">Move a weight and the Fit Analyzer ranks again at once. The score is out of 100 whatever the weights add up to.</div>
+        <div id="weights"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;align-items:center">
+          <span class="sub" id="wTotal"></span>
+          <button class="btn small" style="margin-left:auto" onclick="resetWeights()">Back to the starting weights</button>
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h3>Never taken (hard stops)</h3>
+          <div class="sub">These are HR Pulse's own rules. A person caught by one is shown with ✕ and no score, and cannot be sent ahead.</div>
+          <ul class="stops">
+            <li><b>Directors rejected the trial</b> — the Directors' decision is final (21 Nov 2026 rule).</li>
+            <li><b>Under 18 years</b> on today's date.</li>
+            <li><b>Rejoining within 3 months</b> of the last exit date — shown "can rejoin from …".</li>
+            <li><b>Licence / authorisation expired</b> for the job asked.</li>
+          </ul>
+          <h3 style="margin-top:14px">Warnings (can be taken)</h3>
+          <ul class="stops">
+            <li><span class="st st-warn">Director needed</span> left as Absconded or Terminated.</li>
+            <li><span class="st st-warn">Renew licence</span> expires within 60 days.</li>
+            <li><span class="st st-warn">Trial needed</span> no trial passed for this vehicle.</li>
+          </ul>
+        </div>
+        <div class="card" style="margin-top:12px">
+          <h3>Bands</h3>
+          <div class="summary" style="margin:6px 0 0">
+            <span class="st st-ok">80 and above · Strong fit</span>
+            <span class="st st-info">60–79 · Good fit</span>
+            <span class="st st-warn">40–59 · Possible</span>
+            <span class="st st-bad">below 40 · Weak</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="decide">
+    <h3>For you to decide before it is built</h3>
+    <ol>
+      <li><b>Who fills the pool?</b> Trial candidates and LEFT employees come in by themselves from HR Pulse. Walk-ins and referrals: Site HR adds them, or also Office HR?</li>
+      <li><b>Weights:</b> one set for every site (head office sets it), or each site its own?</li>
+      <li><b>Send to Trial Form:</b> should it open the Trial Form already filled (name, Aadhaar, licence, vehicle) for Site HR to check and send?</li>
+      <li><b>How long does a person stay in the pool?</b> For example 12 months from the last update, then moved to "Old".</li>
+      <li><b>Earlier service:</b> use the locked Final Report attendance % of the last 6 months of service, as shown here?</li>
+      <li><b>Openings:</b> typed by Site HR here, or taken from a manpower plan you already keep?</li>
+    </ol>
+  </div>
+</main>
+
+<div class="shade" id="shade" onclick="closeSide()"></div>
+<div class="side" id="side" role="dialog" aria-modal="true">
+  <div class="head"><div><h2 id="sTitle"></h2><small id="sSub"></small></div><button class="x" onclick="closeSide()" aria-label="Close">✕</button></div>
+  <div class="body" id="sBody"></div>
+  <div class="foot" id="sFoot"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const TODAY = new Date('2026-12-15T00:00:00');
+const SITES = [
+  {n:'Jayant OB', r:'NCL'},{n:'Dudhichua OB East', r:'NCL'},{n:'Dudhichua OB West', r:'NCL'},
+  {n:'Majri OC', r:'WCL'},{n:'Sasti OC', r:'WCL'},{n:'Dhoptala OC', r:'WCL'},{n:'Gauri Pauni OC', r:'WCL'}
+];
+const regionOf = s => (SITES.find(x=>x.n===s)||{}).r;
+const VEH = {VLB:'VLB Driver', ELB:'ELB Operator', LMV:'LMV Driver', DLB:'DLB Driver', ELEC:'Electrician'};
+const LIC_FOR = {VLB:'HMV', DLB:'HMV', LMV:'LMV', ELB:'HEMM authorisation', ELEC:'—'};
+const HEAVY = ['VLB','DLB'];
+const DOCS = ['Aadhaar','PAN','Bank account','Licence copy','Medical (IME)'];
+
+const CRIT = [
+  {k:'licence', n:'Licence / authorisation', s:'Lic', w:25, d:'The licence the job needs, and still valid.'},
+  {k:'exp', n:'Experience on this vehicle', s:'Exp', w:25, d:'Years on this vehicle against the years asked. Other heavy vehicles count half.'},
+  {k:'trial', n:'Trial result', s:'Trial', w:15, d:'A PASS on this vehicle in the last 12 months is full marks.'},
+  {k:'service', n:'Earlier service with Caliber', s:'Service', w:15, d:'Attendance % from the locked Final Report and how they left. No earlier service is neutral (half).'},
+  {k:'local', n:'Local to the site', s:'Local', w:10, d:'Local to the site is full marks, same region 60%. Off when "Prefer local" is not ticked.'},
+  {k:'docs', n:'Documents ready', s:'Docs', w:10, d:'Aadhaar, PAN, bank, licence copy, medical.'},
+];
+const START_W = Object.fromEntries(CRIT.map(c=>[c.k,c.w]));
+
+const C = [
+ {id:1,name:'Ramesh Kumar Yadav',ref:'TF/2026-27/014',src:'trial',age:31,want:'VLB',home:'Waidhan, Singrauli',near:['Jayant OB','Dudhichua OB East','Dudhichua OB West'],lic:{t:'HMV',to:'2029-03-01'},exp:{VLB:5},trial:{res:'PASS',veh:'VLB',on:'2026-11-28',site:'Jayant OB',stage:'Cleared by Directors · joining pending'},docs:[1,1,1,1,1],added:'2026-11-20',mob:'98•••••412'},
+ {id:2,name:'Sunil Gond',ref:'CMLL14582',src:'ex',age:38,want:'VLB',home:'Bargawan, Singrauli',near:['Jayant OB','Dudhichua OB West'],lic:{t:'HMV',to:'2027-01-20'},exp:{VLB:6,DLB:1},prev:{site:'Jayant OB',from:'2021-04-12',exit:'2026-07-31',why:'Resigned',att:94},docs:[1,1,1,1,0],added:'2026-08-02',mob:'97•••••230'},
+ {id:3,name:'Pradeep Singh',ref:'Walk-in',src:'app',age:26,want:'VLB',home:'Ballarpur, Chandrapur',near:['Majri OC','Sasti OC','Gauri Pauni OC'],lic:{t:'HMV',to:'2030-06-14'},exp:{VLB:2},docs:[1,1,0,1,0],added:'2026-12-04',mob:'88•••••907'},
+ {id:4,name:'Mohd. Arif',ref:'TF/2026-27/006',src:'fail',age:29,want:'VLB',home:'Morwa, Singrauli',near:['Dudhichua OB East','Jayant OB'],lic:{t:'HMV',to:'2028-09-30'},exp:{VLB:1},trial:{res:'FAIL',veh:'VLB',on:'2026-10-12',site:'Dudhichua OB East',stage:'Failed at Driver Trainer'},docs:[1,1,1,1,1],added:'2026-10-12',mob:'94•••••118'},
+ {id:5,name:'Vijay Bhalavi',ref:'CMLL17310',src:'ex',age:34,want:'ELB',home:'Bhadravati, Chandrapur',near:['Majri OC','Dhoptala OC'],lic:{t:'HMV',to:'2028-02-11',hemm:'2027-08-31'},exp:{ELB:4},prev:{site:'Majri OC',from:'2023-01-09',exit:'2026-11-10',why:'Resigned',att:88},docs:[1,1,1,1,1],added:'2026-11-12',mob:'90•••••561'},
+ {id:6,name:'Santosh Kewat',ref:'TF/2026-27/021',src:'trial',age:27,want:'ELB',home:'Ghugus, Chandrapur',near:['Majri OC','Sasti OC'],lic:{t:'HMV',to:'2031-01-05',hemm:'2028-04-30'},exp:{ELB:3},trial:{res:'PASS',veh:'ELB',on:'2026-12-02',site:'Majri OC',stage:'With Directors'},docs:[1,1,1,1,0],added:'2026-12-02',mob:'99•••••044'},
+ {id:7,name:'Ganesh Dhurve',ref:'CMLL12907',src:'ex',age:41,want:'ELB',home:'Wani, Yavatmal',near:['Dhoptala OC','Gauri Pauni OC'],lic:{t:'HMV',to:'2027-11-18',hemm:'2027-06-30'},exp:{ELB:5},prev:{site:'Dhoptala OC',from:'2019-06-01',exit:'2026-03-31',why:'Absconded',att:61},docs:[1,0,1,1,1],added:'2026-04-02',mob:'95•••••772'},
+ {id:8,name:'Rakesh Pawar',ref:'Referral · CMLL16242',src:'ref',age:30,want:'ELB',home:'Rajura, Chandrapur',near:['Dhoptala OC','Gauri Pauni OC'],lic:{t:'HMV',to:'2029-12-01'},exp:{ELB:2},docs:[1,1,1,1,0],added:'2026-11-29',mob:'86•••••350'},
+ {id:9,name:'Anil Kushwaha',ref:'TF/2026-27/003',src:'trial',age:33,want:'VLB',home:'Singrauli',near:['Jayant OB'],lic:{t:'HMV',to:'2029-05-22'},exp:{VLB:4},trial:{res:'PASS',veh:'VLB',on:'2026-09-18',site:'Jayant OB',stage:'Rejected by Directors',dirRejected:true},docs:[1,1,1,1,1],added:'2026-09-18',mob:'93•••••685'},
+ {id:10,name:'Dinesh Uikey',ref:'Walk-in',src:'app',age:24,want:'LMV',home:'Shaktinagar, Sonbhadra',near:['Dudhichua OB East','Dudhichua OB West'],lic:{t:'LMV',to:'2032-02-17'},exp:{LMV:3},docs:[1,1,1,1,1],added:'2026-12-09',mob:'70•••••219'},
+ {id:11,name:'Manoj Tekam',ref:'TF/2026-27/011',src:'trial',age:36,want:'DLB',home:'Chandrapur',near:['Sasti OC','Majri OC'],lic:{t:'HMV',to:'2026-11-30'},exp:{DLB:4,VLB:2},trial:{res:'PASS',veh:'DLB',on:'2026-10-05',site:'Sasti OC',stage:'Cleared by Directors · joining pending'},docs:[1,1,1,1,1],added:'2026-10-05',mob:'91•••••903'},
+ {id:12,name:'Sachin Wankhede',ref:'CMLL10988',src:'ex',age:39,want:'DLB',home:'Rajura, Chandrapur',near:['Sasti OC','Gauri Pauni OC','Dhoptala OC'],lic:{t:'HMV',to:'2028-07-09'},exp:{DLB:7},prev:{site:'Sasti OC',from:'2018-02-15',exit:'2025-12-31',why:'Resigned',att:91},docs:[1,1,1,1,1],added:'2026-01-03',mob:'96•••••128'},
+ {id:13,name:'Rahul Meshram',ref:'Walk-in',src:'app',age:17,want:'LMV',home:'Ballarpur, Chandrapur',near:['Sasti OC'],lic:{t:'LMV',to:'2030-01-01'},exp:{LMV:0},docs:[1,0,0,1,0],added:'2026-12-11',mob:'77•••••564'},
+ {id:14,name:'Ajay Sahu',ref:'Referral · CMLL15560',src:'ref',age:32,want:'DLB',home:'Korpana, Chandrapur',near:['Gauri Pauni OC','Dhoptala OC'],lic:{t:'HMV',to:'2029-10-10'},exp:{DLB:3,VLB:2},trial:{res:'PASS',veh:'VLB',on:'2026-08-20',site:'Gauri Pauni OC',stage:'Passed · not sent ahead'},docs:[1,1,1,1,0],added:'2026-08-21',mob:'89•••••477'},
+ {id:15,name:'Kamlesh Baiga',ref:'Walk-in',src:'app',age:35,want:'VLB',home:'Bargawan, Singrauli',near:['Jayant OB','Dudhichua OB West'],lic:{t:'HMV',to:'2028-12-31'},exp:{VLB:8},docs:[1,0,0,1,0],added:'2026-12-01',mob:'82•••••016'},
+ {id:16,name:'Sanjay Pandey',ref:'CMLL13377',src:'ex',age:44,want:'LMV',home:'Waidhan, Singrauli',near:['Jayant OB','Dudhichua OB East'],lic:{t:'HMV',to:'2027-09-14'},exp:{LMV:9,VLB:3},prev:{site:'Dudhichua OB East',from:'2017-08-01',exit:'2026-05-15',why:'Resigned',att:79},docs:[1,1,1,1,1],added:'2026-05-18',mob:'98•••••663'},
+];
+
+const VACS = [
+ {id:'OP-01',site:'Jayant OB',veh:'VLB',lic:'HMV',exp:3,posts:6,sal:'HPC',by:'Site HR · 08-12-2026'},
+ {id:'OP-02',site:'Majri OC',veh:'ELB',lic:'HEMM authorisation',exp:2,posts:3,sal:'HPC',by:'Site HR · 10-12-2026'},
+ {id:'OP-03',site:'Dudhichua OB East',veh:'LMV',lic:'LMV',exp:1,posts:2,sal:'Non-HPC',by:'Site HR · 11-12-2026'},
+ {id:'OP-04',site:'Sasti OC',veh:'DLB',lic:'HMV',exp:2,posts:4,sal:'HPC',by:'Site HR · 12-12-2026'},
+];
+
+const SRC = {trial:['Trial – not joined','b-trial'],ex:['Ex-employee','b-ex'],app:['Walk-in','b-app'],ref:['Referral','b-ref'],fail:['Trial failed','b-fail']};
+let W = {...START_W};
+let tab='pool', srcF='', sortK='added', sortD=-1, picks=new Set(), short=new Set([2]);
+let req = null;
+
+const $ = id => document.getElementById(id);
+const D = s => new Date(s+'T00:00:00');
+const dmy = s => { const d=D(s); return String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+d.getFullYear(); };
+const daysTo = s => Math.round((D(s)-TODAY)/864e5);
+const addMonths = (s,m) => { const d=D(s); d.setMonth(d.getMonth()+m); return d.toISOString().slice(0,10); };
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(t){ const e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(e._t); e._t=setTimeout(()=>e.classList.remove('on'),4200); }
+
+/* ---------- hard stops, independent of the opening ---------- */
+function stopsOf(c, r){
+  const s=[];
+  if (c.trial && c.trial.dirRejected) s.push('Directors rejected the trial on '+dmy(c.trial.on)+' (final)');
+  if (c.age<18) s.push('Under 18 years');
+  if (c.prev){ const from=addMonths(c.prev.exit,3); if (D(from)>TODAY) s.push('Left on '+dmy(c.prev.exit)+': can rejoin from '+dmy(from)); }
+  if (r){ const l=licFor(c,r.lic); if (l.to && daysTo(l.to)<0) s.push(r.lic+' expired on '+dmy(l.to)); }
+  else if (daysTo(c.lic.to)<0) s.push(c.lic.t+' licence expired on '+dmy(c.lic.to));
+  return s;
+}
+function licFor(c, need){
+  if (need==='HEMM authorisation') return c.lic.hemm ? {ok:true,to:c.lic.hemm,t:'HEMM'} : {ok:false};
+  if (need==='LMV') return (c.lic.t==='LMV'||c.lic.t==='HMV') ? {ok:true,to:c.lic.to,t:c.lic.t} : {ok:false};
+  if (need==='HMV') return c.lic.t==='HMV' ? {ok:true,to:c.lic.to,t:'HMV'} : {ok:false};
+  return {ok:true,to:null,t:'—'};
+}
+
+/* ---------- the fit of one person for one need ---------- */
+function score(c, r){
+  const part={}, why={}, gaps=[];
+  // licence
+  const l=licFor(c,r.lic);
+  if (!l.ok){ part.licence=0; why.licence='No '+r.lic; gaps.push(['bad','No '+r.lic]); }
+  else if (l.to && daysTo(l.to)<0){ part.licence=0; why.licence='Expired '+dmy(l.to); }
+  else if (l.to && daysTo(l.to)<=60){ part.licence=.6; why.licence=l.t+' expires '+dmy(l.to); gaps.push(['warn','Renew licence']); }
+  else { part.licence=1; why.licence=l.t+(l.to?' valid till '+dmy(l.to):''); }
+  // experience
+  const own=c.exp[r.veh]||0;
+  const other=HEAVY.includes(r.veh)?HEAVY.filter(v=>v!==r.veh).reduce((a,v)=>a+(c.exp[v]||0),0):0;
+  const yrs=own+other/2;
+  part.exp = r.exp>0 ? Math.min(1,yrs/r.exp) : (yrs>0?1:.5);
+  why.exp = own+' yrs on '+r.veh+(other?' + '+other+' yrs other heavy (half)':'')+' · need '+r.exp;
+  if (yrs<r.exp) gaps.push(['warn',(r.exp-yrs).toFixed(1).replace('.0','')+' yrs short']);
+  // trial
+  const t=c.trial;
+  if (t && t.res==='PASS' && t.veh===r.veh){ const age=-daysTo(t.on); part.trial= age<=365?1:.7; why.trial='PASS on '+r.veh+' · '+dmy(t.on)+' · '+t.site; }
+  else if (t && t.res==='PASS'){ part.trial=.5; why.trial='PASS on '+t.veh+', not '+r.veh; gaps.push(['warn','Trial on '+r.veh+' needed']); }
+  else if (t && t.res==='FAIL'){ part.trial=t.veh===r.veh?0:.3; why.trial='FAIL on '+t.veh+' · '+dmy(t.on); gaps.push(['bad','Failed trial '+dmy(t.on)]); }
+  else if (c.prev && own>0){ part.trial=.6; why.trial='No trial, but drove '+r.veh+' with us'; }
+  else { part.trial=.3; why.trial='No trial yet'; gaps.push(['warn','Trial needed']); }
+  // earlier service
+  if (c.prev){
+    const bad=['Absconded','Terminated'].includes(c.prev.why);
+    const a=c.prev.att;
+    part.service = bad?0 : a>=90?1 : a>=80?.75 : a>=70?.5 : .25;
+    why.service=c.prev.site+' · '+a+'% attendance · '+c.prev.why;
+    if (bad) gaps.push(['warn','Director needed ('+c.prev.why+')']);
+  } else { part.service=.5; why.service='No earlier service (counted half)'; }
+  // local
+  if (!r.local){ part.local=1; why.local='Not asked'; }
+  else if (c.near.includes(r.site)){ part.local=1; why.local='Local to '+r.site+' · '+c.home; }
+  else if (c.near.some(s=>regionOf(s)===regionOf(r.site))){ part.local=.6; why.local='Same region ('+regionOf(r.site)+') · '+c.home; gaps.push(['info','Camp needed']); }
+  else { part.local=.2; why.local='Other region · '+c.home; gaps.push(['info','Other region']); }
+  // docs
+  const got=c.docs.filter(Boolean).length;
+  part.docs=got/DOCS.length; why.docs=got+' of '+DOCS.length+(got<DOCS.length?' · missing '+DOCS.filter((d,i)=>!c.docs[i]).join(', '):'');
+  if (got<DOCS.length) gaps.push(['info',(DOCS.length-got)+' document'+(DOCS.length-got>1?'s':'')+' missing']);
+  const tw=Object.values(W).reduce((a,b)=>a+b,0)||1;
+  const total=Math.round(CRIT.reduce((a,k)=>a+W[k.k]*part[k.k],0)/tw*100);
+  const stops=stopsOf(c,r);
+  // a vehicle they have never driven and never asked for is a weak fit, not a stop
+  return {part,why,gaps,total,stops};
+}
+const band = n => n>=80?['Strong fit','var(--ok)','st-ok']:n>=60?['Good fit','var(--info)','st-info']:n>=40?['Possible','var(--warn)','st-warn']:['Weak','var(--bad)','st-bad'];
+
+/* ---------- tiles ---------- */
+function renderTiles(){
+  const n=k=>C.filter(c=>c.src===k).length;
+  const blocked=C.filter(c=>stopsOf(c).length).length;
+  const T=[
+    ['','In the pool',C.length,'var(--purple)'],
+    ['trial','Trial – not joined',n('trial'),'#7b4bc4'],
+    ['ex','Ex-employees',n('ex'),'var(--info)'],
+    ['new','Walk-ins & referrals',n('app')+n('ref'),'#3d8a6a'],
+    ['blocked','Cannot be taken now',blocked,'var(--bad)'],
+  ];
+  $('tiles').innerHTML=T.map(([k,l,v,col])=>`<button class="tile ${srcF===k?'on':''}" data-k="${k}"><i style="background:${col}"></i><small>${l}</small><b>${v}</b></button>`).join('');
+  $('tiles').querySelectorAll('.tile').forEach(b=>b.onclick=()=>{srcF=b.dataset.k;go('pool');renderPool();renderTiles();});
+}
+
+/* ---------- pool table ---------- */
+const COLS=[['name','Candidate'],['src','Source'],['want','Looking for'],['lic','Licence'],['exp','Experience'],['trial','Last trial'],['prev','Earlier service'],['home','Home'],['docs','Docs'],['added','Added'],['st','Status']];
+function statusOf(c){
+  const s=stopsOf(c);
+  if (s.length) return ['Cannot be taken','st-bad',s[0]];
+  if (short.has(c.id)) return ['Shortlisted','st-info',''];
+  if (c.trial && c.trial.stage==='With Directors') return ['In approval','st-warn',''];
+  if (c.trial && c.trial.stage.startsWith('Cleared')) return ['Joining pending','st-ok',''];
+  return ['Available','st-ok',''];
+}
+function sortVal(c,k){
+  return {name:c.name,src:SRC[c.src][0],want:VEH[c.want],lic:c.lic.to,exp:c.exp[c.want]||0,trial:c.trial?c.trial.on:'',prev:c.prev?c.prev.att:-1,home:c.home,docs:c.docs.filter(Boolean).length,added:c.added,st:statusOf(c)[0]}[k];
+}
+function renderPool(){
+  const pills=[['','All'],['trial','Trial – not joined'],['fail','Trial failed'],['ex','Ex-employees'],['new','Walk-ins & referrals'],['blocked','Cannot be taken']];
+  $('srcPills').innerHTML=pills.map(([k,l])=>`<button class="pill ${srcF===k?'on':''}" data-k="${k}">${l}</button>`).join('');
+  $('srcPills').querySelectorAll('.pill').forEach(b=>b.onclick=()=>{srcF=b.dataset.k;renderPool();renderTiles();});
+  const q=$('fQ').value.trim().toLowerCase(), v=$('fVeh').value, rg=$('fReg').value;
+  let L=C.filter(c=>{
+    if (srcF==='new' && !['app','ref'].includes(c.src)) return false;
+    if (srcF==='blocked' && !stopsOf(c).length) return false;
+    if (srcF && !['new','blocked'].includes(srcF) && c.src!==srcF) return false;
+    if (v && c.want!==v) return false;
+    if (rg && !c.near.some(s=>regionOf(s)===rg)) return false;
+    if (q && !(c.name+' '+c.ref+' '+c.home+' '+(c.prev?c.prev.site:'')).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  L.sort((a,b)=>{const x=sortVal(a,sortK),y=sortVal(b,sortK);return (x>y?1:x<y?-1:0)*sortD;});
+  $('poolCount').textContent=L.length+' of '+C.length+' candidates';
+  $('poolHead').innerHTML=COLS.map(([k,l])=>`<th class="sort ${sortK===k?(sortD>0?'asc':'desc'):''}" data-k="${k}">${l}</th>`).join('');
+  $('poolHead').querySelectorAll('th').forEach(th=>th.onclick=()=>{ if(sortK===th.dataset.k) sortD=-sortD; else {sortK=th.dataset.k;sortD=1;} renderPool(); });
+  $('poolBody').innerHTML=L.map(c=>{
+    const st=statusOf(c), dl=daysTo(c.lic.to);
+    const got=c.docs.filter(Boolean).length;
+    return `<tr data-id="${c.id}">
+      <td><b>${esc(c.name)}</b>${short.has(c.id)?' <span style="color:#e0a100">★</span>':''}<div class="sub">${esc(c.ref)} · ${c.age} yrs · ${c.mob}</div></td>
+      <td><span class="badge ${SRC[c.src][1]}">${SRC[c.src][0]}</span></td>
+      <td>${VEH[c.want]}</td>
+      <td>${c.lic.t}${c.lic.hemm?' + HEMM':''}<div class="sub ${dl<0?'bad':dl<=60?'warn':''}">${dl<0?'expired ':'till '}${dmy(c.lic.to)}</div></td>
+      <td>${c.exp[c.want]||0} yrs ${c.want}<div class="sub">${Object.entries(c.exp).filter(([k])=>k!==c.want).map(([k,y])=>y+' yrs '+k).join(', ')}</div></td>
+      <td>${c.trial?`<span class="${c.trial.res==='PASS'?'ok':'bad'}"><b>${c.trial.res}</b></span> ${c.trial.veh}<div class="sub">${dmy(c.trial.on)} · ${esc(c.trial.stage)}</div>`:'<span class="sub">—</span>'}</td>
+      <td>${c.prev?`${c.prev.site}<div class="sub">${c.prev.att}% · ${c.prev.why} · left ${dmy(c.prev.exit)}</div>`:'<span class="sub">—</span>'}</td>
+      <td>${esc(c.home)}</td>
+      <td><span class="dots" title="${DOCS.map((d,i)=>(c.docs[i]?'✓ ':'✕ ')+d).join('\n')}">${c.docs.map(x=>x?'<span class="ok">●</span>':'<span style="color:#d9cfe2">●</span>').join('')}</span><div class="sub">${got}/5</div></td>
+      <td>${dmy(c.added)}</td>
+      <td><span class="st ${st[1]}">${st[0]}</span>${st[2]?`<div class="sub bad">${esc(st[2])}</div>`:''}</td>
+    </tr>`;}).join('') || `<tr><td colspan="11" class="sub" style="text-align:center;padding:30px">No candidate matches.</td></tr>`;
+  $('poolBody').querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=()=>openProfile(+tr.dataset.id));
+}
+
+/* ---------- analyzer ---------- */
+function readReq(){
+  return {site:$('rSite').value, veh:$('rVeh').value, lic:$('rLic').value, exp:+$('rExp').value||0, posts:+$('rPosts').value||1, sal:$('rSal').value, local:$('rLocal').checked, hide:$('rHide').checked, vac:$('rVac').value};
+}
+function setVac(id){
+  const v=VACS.find(x=>x.id===id);
+  $('rVac').value=id||'';
+  if (!v) return;
+  $('rSite').value=v.site; $('rVeh').value=v.veh; $('rLic').value=v.lic; $('rExp').value=v.exp; $('rPosts').value=v.posts; $('rSal').value=v.sal;
+}
+function ranked(r){
+  return C.map(c=>({c,f:score(c,r)})).sort((a,b)=>{
+    const sa=a.f.stops.length?1:0, sb=b.f.stops.length?1:0;
+    if (sa!==sb) return sa-sb;
+    const wa=a.c.want===r.veh?0:1, wb=b.c.want===r.veh?0:1;
+    return (b.f.total-a.f.total) || (wa-wb);
+  });
+}
+function renderFit(){
+  req=readReq();
+  const R=ranked(req);
+  const ok=R.filter(x=>!x.f.stops.length);
+  const cnt=b=>ok.filter(x=>band(x.f.total)[0]===b).length;
+  const stopped=R.length-ok.length;
+  $('fitSummary').innerHTML=`<b>${req.posts} post${req.posts>1?'s':''} · ${VEH[req.veh]} · ${req.site}</b>
+    <span class="st st-ok">${cnt('Strong fit')} strong</span><span class="st st-info">${cnt('Good fit')} good</span>
+    <span class="st st-warn">${cnt('Possible')} possible</span><span class="st st-bad">${cnt('Weak')} weak</span>
+    <span class="st" style="background:#eee6f2;color:var(--muted)">${stopped} cannot be taken</span>
+    <span class="sub" style="margin-left:auto">${C.length} people checked</span>`;
+  const show=req.hide?ok:R;
+  let rank=0;
+  $('fitList').innerHTML=show.map(({c,f})=>{
+    const blocked=f.stops.length; if(!blocked) rank++;
+    const b=band(f.total);
+    const line=rank<=req.posts && !blocked;
+    return `<div class="fit ${blocked?'blocked':''}" data-id="${c.id}">
+      <input type="checkbox" ${picks.has(c.id)?'checked':''} ${blocked?'disabled':''} data-pick="${c.id}" title="Tick to compare (up to 3)">
+      <div class="rank">${blocked?'—':rank}</div>
+      ${blocked?`<div class="ring x"><b>✕</b></div>`:`<div class="ring" style="--p:${f.total};--c:${b[1]}"><b>${f.total}</b></div>`}
+      <div class="who">
+        <b>${esc(c.name)}</b> <span class="badge ${SRC[c.src][1]}">${SRC[c.src][0]}</span> ${line?'<span class="st st-ok" title="Within the number of posts">In the first '+req.posts+'</span>':''}
+        <div class="sub">${esc(c.ref)} · ${c.exp[req.veh]||0} yrs ${req.veh} · ${esc(c.home)}${c.want!==req.veh?' · <i>asked for '+VEH[c.want]+'</i>':''}</div>
+        ${blocked?`<div class="chips">${f.stops.map(s=>`<span class="chip st-bad">✕ ${esc(s)}</span>`).join('')}</div>`
+          :`<div class="band" style="color:${b[1]}">${b[0]}</div><div class="chips">${f.gaps.map(([t,g])=>`<span class="chip st-${t}">${esc(g)}</span>`).join('')}</div>`}
+      </div>
+      <div class="bars">${CRIT.map(k=>{const p=Math.round(f.part[k.k]*100);const col=p>=80?'var(--ok)':p>=50?'var(--warn)':'var(--bad)';return `<div class="bar" title="${k.n}: ${esc(f.why[k.k])}"><i><em style="width:${p}%;background:${W[k.k]?col:'#cdbfdb'}"></em></i>${k.s}</div>`;}).join('')}</div>
+      <div class="acts">
+        <button class="btn small" data-view="${c.id}">Why this score</button>
+        ${blocked?'':`<button class="btn small primary" data-go="${c.id}">${nextStep(c,req)}</button>`}
+      </div>
+    </div>`;}).join('');
+  $('fitList').querySelectorAll('[data-pick]').forEach(x=>x.onclick=e=>{e.stopPropagation();const id=+x.dataset.pick; if(x.checked){ if(picks.size>=3){x.checked=false;toast('Compare up to 3 people.');return;} picks.add(id);} else picks.delete(id); renderCmpBar();});
+  $('fitList').querySelectorAll('[data-view]').forEach(x=>x.onclick=e=>{e.stopPropagation();openProfile(+x.dataset.view,true);});
+  $('fitList').querySelectorAll('[data-go]').forEach(x=>x.onclick=e=>{e.stopPropagation();act(+x.dataset.go);});
+  $('fitList').querySelectorAll('.fit').forEach(x=>x.onclick=()=>openProfile(+x.dataset.id,true));
+  renderCmpBar();
+}
+function nextStep(c,r){
+  if (c.trial && c.trial.res==='PASS' && c.trial.veh===r.veh && c.trial.stage.startsWith('Cleared')) return 'Fill joining form';
+  if (c.prev) return 'Start rejoining';
+  if (c.trial && c.trial.stage==='With Directors') return 'Shortlist';
+  return 'Send to Trial Form';
+}
+function act(id){
+  const c=C.find(x=>x.id===id), s=nextStep(c,req||readReq());
+  const msg={
+    'Fill joining form':'Opens the Joining Form under '+c.ref+', filled from the trial form. The TF number merges into the new Employee ID at joining.',
+    'Start rejoining':'Opens Rejoining Form with '+c.ref+' found: personal, bank and licence filled from the old record; salary and posting typed again.',
+    'Send to Trial Form':'Opens Trial Form for '+(req?req.site:'')+' filled with name, Aadhaar, licence and vehicle '+(req?req.veh:'')+'. Site HR checks and sends it to the Driver Trainer.',
+    'Shortlist':'Trial is with the Directors; '+c.name+' is shortlisted for this opening.'
+  }[s];
+  short.add(id); renderTiles(); toast('Preview — '+msg);
+}
+function renderCmpBar(){
+  $('cmpBar').classList.toggle('hidden',picks.size<2);
+  $('cmpText').textContent=picks.size+' ticked: '+[...picks].map(id=>C.find(c=>c.id===id).name).join(', ');
+}
+
+/* ---------- openings ---------- */
+function renderVacs(){
+  $('vacCount').textContent=VACS.length;
+  $('vacGrid').innerHTML=VACS.map(v=>{
+    const r={site:v.site,veh:v.veh,lic:v.lic,exp:v.exp,posts:v.posts,local:true};
+    const R=C.map(c=>score(c,r)).filter(f=>!f.stops.length);
+    const s=R.filter(f=>f.total>=80).length, g=R.filter(f=>f.total>=60&&f.total<80).length;
+    const sl=C.filter(c=>short.has(c.id)&&c.want===v.veh).length;
+    const pct=x=>Math.min(100,x/v.posts*100);
+    return `<div class="card vac">
+      <div class="sub">${v.id} · ${v.by}</div>
+      <h3>${v.posts} × ${VEH[v.veh]}</h3>
+      <div class="meta">${v.site} (${regionOf(v.site)}) · ${v.lic} · ${v.exp}+ yrs · ${v.sal}</div>
+      <div class="fill"><i style="width:${pct(s)}%;background:var(--ok)"></i><i style="width:${pct(g)}%;background:var(--info)"></i></div>
+      <div class="nums"><span class="ok"><b>${s}</b> strong</span><span style="color:var(--info)"><b>${g}</b> good</span><span><b>${sl}</b> shortlisted</span><span class="sub">for ${v.posts} posts</span></div>
+      <button class="btn small primary" data-vac="${v.id}">Analyse fit</button>
+    </div>`;}).join('') + `<button class="card" style="border-style:dashed;color:var(--purple);font-weight:600;min-height:150px" onclick="toast('Preview — New opening: site, job, licence, experience, posts, salary type. Site HR of the site adds it.')">+ New opening</button>`;
+  $('vacGrid').querySelectorAll('[data-vac]').forEach(b=>b.onclick=()=>{setVac(b.dataset.vac);picks.clear();go('fit');});
+}
+
+/* ---------- rules ---------- */
+function renderWeights(){
+  $('weights').innerHTML=CRIT.map(k=>`<div class="w"><div><b>${k.n}</b><small>${k.d}</small></div><input type="range" min="0" max="40" step="5" value="${W[k.k]}" data-w="${k.k}"><b id="wv-${k.k}">${W[k.k]}</b></div>`).join('');
+  $('weights').querySelectorAll('[data-w]').forEach(x=>x.oninput=()=>{W[x.dataset.w]=+x.value;$('wv-'+x.dataset.w).textContent=x.value;wTotal();renderFit();renderVacs();});
+  wTotal();
+}
+function wTotal(){ const t=Object.values(W).reduce((a,b)=>a+b,0); $('wTotal').textContent='Weights add up to '+t+(t?'':' — nothing is counted'); }
+function resetWeights(){ W={...START_W}; renderWeights(); renderFit(); renderVacs(); }
+
+/* ---------- side panel ---------- */
+function openSide(title,sub,body,foot,wide){
+  $('sTitle').textContent=title; $('sSub').textContent=sub; $('sBody').innerHTML=body; $('sFoot').innerHTML=foot||'';
+  $('side').classList.toggle('wide',!!wide); $('side').classList.add('on'); $('shade').classList.add('on');
+}
+function closeSide(){ $('side').classList.remove('on'); $('shade').classList.remove('on'); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeSide(); });
+
+function openProfile(id, withFit){
+  const c=C.find(x=>x.id===id);
+  const r=withFit?req:{site:c.near[0],veh:c.want,lic:LIC_FOR[c.want],exp:2,posts:1,local:true};
+  const f=score(c,r), b=band(f.total);
+  const tl=[];
+  tl.push([c.added,'Added to the pool ('+SRC[c.src][0]+')']);
+  if (c.prev){ tl.push([c.prev.from,'Joined Caliber at '+c.prev.site]); tl.push([c.prev.exit,'Left: '+c.prev.why+' · '+c.prev.att+'% attendance in the last 6 months']); }
+  if (c.trial) tl.push([c.trial.on,'Trial '+c.trial.res+' on '+c.trial.veh+' at '+c.trial.site+' · '+c.trial.stage]);
+  tl.sort((a,b)=>a[0]<b[0]?-1:1);
+  const body=`
+    <div style="display:flex;gap:14px;align-items:center">
+      ${f.stops.length?`<div class="ring x"><b>✕</b></div>`:`<div class="ring" style="--p:${f.total};--c:${b[1]}"><b>${f.total}</b></div>`}
+      <div><div class="band" style="color:${f.stops.length?'var(--bad)':b[1]}">${f.stops.length?'Cannot be taken':b[0]}</div>
+      <div class="sub">for ${VEH[r.veh]} at ${r.site}${withFit?'':' (their own ask; open Fit Analyzer for an opening)'}</div></div>
+    </div>
+    ${f.stops.length?`<div class="chips" style="margin-top:10px">${f.stops.map(s=>`<span class="chip st-bad">✕ ${esc(s)}</span>`).join('')}</div>`:''}
+    <h4>Why this score</h4>
+    <table class="bk"><thead><tr><th>Check</th><th>Weight</th><th>Got</th><th>Points</th><th>What we found</th></tr></thead><tbody>
+    ${CRIT.map(k=>{const p=f.part[k.k];const tw=Object.values(W).reduce((a,b)=>a+b,0)||1;return `<tr><td>${k.n}</td><td>${W[k.k]}</td><td class="${p>=.8?'ok':p>=.5?'warn':'bad'}"><b>${Math.round(p*100)}%</b></td><td>${(W[k.k]*p/tw*100).toFixed(1)}</td><td class="sub">${esc(f.why[k.k])}</td></tr>`;}).join('')}
+    <tr><td colspan="3"><b>Total</b></td><td><b>${f.total}</b></td><td></td></tr></tbody></table>
+    <h4>Details</h4>
+    <div class="kv">
+      <span>Reference</span><b>${esc(c.ref)}</b>
+      <span>Age</span><div>${c.age} years</div>
+      <span>Mobile</span><div>${c.mob} <span class="sub">(full number only on the form)</span></div>
+      <span>Home</span><div>${esc(c.home)}</div>
+      <span>Local to</span><div>${c.near.join(', ')}</div>
+      <span>Licence</span><div>${c.lic.t} till ${dmy(c.lic.to)}${c.lic.hemm?' · HEMM till '+dmy(c.lic.hemm):''}</div>
+      <span>Experience</span><div>${Object.entries(c.exp).map(([k,y])=>y+' yrs '+k).join(', ')}</div>
+    </div>
+    <h4>Documents</h4>
+    <div class="kv">${DOCS.map((d,i)=>`<span>${d}</span><div class="${c.docs[i]?'ok':'bad'}">${c.docs[i]?'On record':'Missing'}</div>`).join('')}</div>
+    <h4>History</h4>
+    <div class="tl">${tl.map(([d,t])=>`<div><b>${dmy(d)}</b> · ${esc(t)}</div>`).join('')}</div>`;
+  const foot = f.stops.length ? `<button class="btn" onclick="closeSide()">Close</button>`
+    : `<button class="btn" onclick="toggleShort(${c.id})">${short.has(c.id)?'★ Shortlisted':'☆ Shortlist'}</button>
+       <button class="btn" onclick="toast('Preview — Not suitable asks a reason and keeps the person in the pool, marked, so the next opening does not show them first.')">Not suitable</button>
+       <button class="btn primary" onclick="act(${c.id});closeSide()">${nextStep(c,r)}</button>`;
+  openSide(c.name, SRC[c.src][0]+' · '+c.ref+' · looking for '+VEH[c.want], body, foot);
+}
+function toggleShort(id){ short.has(id)?short.delete(id):short.add(id); renderTiles(); renderPool(); renderVacs(); openProfile(id, tab==='fit'); }
+
+function openCompare(){
+  const L=[...picks].map(id=>{const c=C.find(x=>x.id===id);return {c,f:score(c,req)};});
+  const best=k=>Math.max(...L.map(x=>x.f.part[k]));
+  const top=Math.max(...L.map(x=>x.f.total));
+  const rows=[
+    ['Fit score',x=>`<b style="font-size:18px;color:${band(x.f.total)[1]}">${x.f.total}</b> ${band(x.f.total)[0]}`,x=>x.f.total===top],
+    ['Source',x=>`<span class="badge ${SRC[x.c.src][1]}">${SRC[x.c.src][0]}</span> ${esc(x.c.ref)}`],
+    ...CRIT.map(k=>[k.n,x=>`<b>${Math.round(x.f.part[k.k]*100)}%</b><div class="sub">${esc(x.f.why[k.k])}</div>`,x=>x.f.part[k.k]===best(k.k)]),
+    ['Watch out',x=>x.f.gaps.map(([t,g])=>`<span class="chip st-${t}">${esc(g)}</span>`).join(' ')||'—'],
+    ['Next step',x=>`<button class="btn small primary" onclick="act(${x.c.id});closeSide()">${nextStep(x.c,req)}</button>`],
+  ];
+  const body=`<table class="cmp"><thead><tr><th></th>${L.map(x=>`<th><b style="color:var(--ink);font-size:14px">${esc(x.c.name)}</b></th>`).join('')}</tr></thead><tbody>
+    ${rows.map(([n,fn,isBest])=>`<tr><td>${n}</td>${L.map(x=>`<td class="${isBest&&isBest(x)&&L.length>1?'best':''}">${fn(x)}</td>`).join('')}</tr>`).join('')}
+  </tbody></table><div class="sub" style="margin-top:8px">Green = the best of the ones ticked on that line.</div>`;
+  openSide('Compare '+L.length+' people', VEH[req.veh]+' · '+req.site, body, `<button class="btn" onclick="closeSide()">Close</button>`, true);
+}
+
+function openAdd(){
+  const body=`<div class="form">
+    <div class="sub">Walk-ins and referrals. Trial candidates and employees who left come in by themselves.</div>
+    <div class="row2"><div><label>Source</label><select><option>Walk-in</option><option>Referral</option><option>Job portal</option><option>Consultant</option></select></div>
+    <div><label>Referred by (Employee ID)</label><input type="text" placeholder="CMLL…"></div></div>
+    <label>Full name</label><input type="text">
+    <div class="row2"><div><label>Aadhaar No.</label><input type="text" placeholder="One Aadhaar, one line in the pool"></div><div><label>Mobile</label><input type="text"></div></div>
+    <div class="row2"><div><label>Date of birth</label><input type="text" placeholder="DD-MM-YYYY (18+)"></div><div><label>Home (village, district)</label><input type="text"></div></div>
+    <label>Local to sites</label><select multiple size="4">${SITES.map(s=>`<option>${s.n}</option>`).join('')}</select>
+    <div class="row2"><div><label>Looking for</label><select>${Object.entries(VEH).map(([k,v])=>`<option>${v}</option>`).join('')}</select></div>
+    <div><label>Licence</label><select><option>HMV</option><option>LMV</option><option>None</option></select></div></div>
+    <div class="row2"><div><label>Licence valid till</label><input type="text" placeholder="DD-MM-YYYY"></div><div><label>HEMM authorisation till</label><input type="text" placeholder="blank if none"></div></div>
+    <label>Experience (years on each vehicle)</label>
+    <div class="row2">${['VLB','ELB','LMV','DLB'].map(v=>`<input type="number" min="0" placeholder="${v} years">`).join('')}</div>
+    <label>Documents (upload)</label><input type="text" placeholder="Aadhaar, PAN, bank, licence, medical">
+    <label>Remarks</label><textarea rows="2"></textarea>
+  </div>`;
+  openSide('Add candidate','Talent Pool',body,`<button class="btn" onclick="closeSide()">Cancel</button><button class="btn primary" onclick="closeSide();toast('Preview — nothing is saved. In the build the same Aadhaar already in the pool or in Employee Master is refused and named.')">Add to pool</button>`);
+}
+
+/* ---------- tabs ---------- */
+function go(t){
+  tab=t;
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  ['pool','fit','vac','rules'].forEach(k=>$('t-'+k).classList.toggle('hidden',k!==t));
+  if (t==='fit') renderFit();
+}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>go(b.dataset.t));
+
+/* ---------- start ---------- */
+$('fVeh').innerHTML+=Object.entries(VEH).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+$('rSite').innerHTML=SITES.map(s=>`<option>${s.n}</option>`).join('');
+$('rVeh').innerHTML=Object.entries(VEH).filter(([k])=>k!=='ELEC').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+$('rVac').innerHTML='<option value="">— Any need (type below) —</option>'+VACS.map(v=>`<option value="${v.id}">${v.id} · ${v.posts} × ${VEH[v.veh]} · ${v.site}</option>`).join('');
+$('rVac').onchange=()=>{setVac($('rVac').value);picks.clear();renderFit();};
+['rSite','rLic','rExp','rPosts','rSal','rLocal','rHide'].forEach(id=>$(id).addEventListener('input',()=>{ if(!['rLocal','rHide','rPosts'].includes(id)) $('rVac').value=''; renderFit();}));
+$('rVeh').addEventListener('input',()=>{ $('rLic').value=LIC_FOR[$('rVeh').value]; $('rVac').value=''; renderFit(); });
+['fQ','fVeh','fReg'].forEach(id=>$(id).addEventListener('input',renderPool));
+setVac('OP-01');
+renderTiles(); renderPool(); renderVacs(); renderWeights(); renderFit();
+</script>
+</body>
+</html>
