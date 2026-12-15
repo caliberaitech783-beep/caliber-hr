@@ -21,6 +21,7 @@
 //   basic days = paid days, at most 26; x = the paid days above 26
 //   the payslip's basic is split by days: Basic = basic × basic days ÷ paid days, Other allowance = the rest
 //   every other earning and deduction, gross and net stay as on the payslip
+import {payrollSiteName} from './payroll-sites.mjs';
 import {LPC_RATES,LPC_DAYS_MAX,employeeNumber,lpcRate,lpcSplit} from "./lpc-rule.mjs";
 import {siteIds} from './scope.mjs';
 import {loadActiveEntries,headsFor} from './salary-heads.mjs';
@@ -102,5 +103,5 @@ export async function lpcSalary(db,profile,params){
       rateFrom:master?'Salary Head Master GOVBASIC':skill?'HPC rate of category '+skill:'',
       ...line,heads:slipHeads(line),problems:rate>0?[]:['No skill category (A–D): no LPC split']});
   }
-  return {site:site.name,month,hpc,nonHpc,others,rates:LPC_RATES.at(-1),lpcDaysMax:LPC_DAYS_MAX};
+  return {site:payrollSiteName(site),month,hpc,nonHpc,others,rates:LPC_RATES.at(-1),lpcDaysMax:LPC_DAYS_MAX};
 }

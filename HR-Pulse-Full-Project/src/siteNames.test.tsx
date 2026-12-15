@@ -50,11 +50,3 @@ it('updates saved form display labels without rewriting other fields',()=>{
  expect(siteFieldValue('Site / Project','Gouri Pauni OB')).toBe('Gauri Pauni OB 2nd');
  expect(siteFieldValue('Full Name *','Dhoptala OB')).toBe('Dhoptala OB');
 });
-
-it('gives the Payroll site lists the names the rest of HR Pulse shows, never two identical choices',async()=>{
- const {siteOptions}=await import('./siteNames');
- const list=siteOptions([{id:'1',code:'WCL-MAJRI',name:'Majri OC'},{id:'2',code:'WCL-GAURI',name:'Gauri Pauni OB'},{id:'3',code:'',name:'Gauri Pauni OC'},
-  {id:'4',code:'WCL-LALPETH',name:'Hindustan Lalpeth OC'},{id:'5',code:'CMLL-CO',name:'Nagpur CO'},{id:'6',code:'WCL-DHOPTALA',name:'Dhoptala OC'},{id:'7',code:'NCL-JAYANT',name:'Jayant OB East'}]);
- expect(list.map(site=>[site.id,site.name])).toEqual([['6','Dhoptala OB 2nd'],['2','Gauri Pauni OB 2nd (Gauri Pauni OB)'],['3','Gauri Pauni OB 2nd (Gauri Pauni OC)'],
-  ['7','Jayant OB'],['1','Majri OC'],['5','Nagpur Corporate Office'],['4','Lalpeth OB']].sort((a,b)=>a[1].localeCompare(b[1])));
-});

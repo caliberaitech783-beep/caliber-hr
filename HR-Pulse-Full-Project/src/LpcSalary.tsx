@@ -1,6 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
 import {FileSpreadsheet,RefreshCw,X} from 'lucide-react';
-import {siteDisplayName,siteOptions} from './siteNames';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import LpcConvert from './LpcConvert';
@@ -100,7 +99,7 @@ export default function LpcSalary({grant}:{grant:string}){
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
 
-  useEffect(()=>{let live=true;api<Site[]>(grant,'payroll?sites=1').then(rows=>{if(!live)return;const list=siteOptions(rows);setSites(list);if(list.length===1)setSite(list[0].id);}).catch(e=>live&&setError(e.message));return()=>{live=false;};},[grant]);
+  useEffect(()=>{let live=true;api<Site[]>(grant,'payroll?sites=1').then(rows=>{if(!live)return;const list=rows;setSites(list);if(list.length===1)setSite(list[0].id);}).catch(e=>live&&setError(e.message));return()=>{live=false;};},[grant]);
   const load=async()=>{
     if(!site||!month)return;
     setLoading(true);setError('');
@@ -111,7 +110,7 @@ export default function LpcSalary({grant}:{grant:string}){
   useEffect(()=>{void load();// eslint-disable-next-line react-hooks/exhaustive-deps
   },[site,month]);
 
-  const summary=data?[`${data.nonHpc.length} Non-HPC`,`${data.hpc.length} HPC`,siteDisplayName(data.site),monthLabel(data.month)].join(' · ')
+  const summary=data?[`${data.nonHpc.length} Non-HPC`,`${data.hpc.length} HPC`,data.site,monthLabel(data.month)].join(' · ')
     +(data.others.open?` · ${data.others.open} not finalized yet`:'')+(data.others.notSet?` · ${data.others.notSet} with no salary type`:''):'';
 
   return <section className="shift-master lpc" aria-labelledby="lpc-title">
@@ -144,7 +143,7 @@ export default function LpcSalary({grant}:{grant:string}){
       <div className="lpc-sheet">
         <button type="button" className="lpc-close" aria-label="Close" onClick={()=>setOpen(null)}><X/></button>
         <h2 id="lpc-sheet-title">{open.name} ({open.code})</h2>
-        <p>{data&&siteDisplayName(data.site)} · {data&&monthLabel(data.month)} · {open.designation||'—'} · {open.scheme}{open.skill?` · category ${open.skill}`:''}{'rateFrom' in open&&open.rateFrom?` · rate: ${open.rateFrom}`:''}</p>
+        <p>{data?.site} · {data&&monthLabel(data.month)} · {open.designation||'—'} · {open.scheme}{open.skill?` · category ${open.skill}`:''}{'rateFrom' in open&&open.rateFrom?` · rate: ${open.rateFrom}`:''}</p>
         {open.problems.length>0&&<p className="lpc-warn">{open.problems.join('; ')}</p>}
         <table className="lpc-table"><thead><tr><th scope="col">SN</th><th scope="col">Salary head</th><th scope="col" className="n">Value for the month</th></tr></thead>
           <tbody>{open.heads.map(h=><tr key={h.sn} className={['LPC DAYS','A-BASIC','B-OTHER ALLOWANCE','EPF (on A-Basic)','BASIC','OTHER ALLOWANCE'].includes(h.head)?'lpc-key':undefined}>

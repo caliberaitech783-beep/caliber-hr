@@ -1,3 +1,11 @@
+# Payroll pages: nine sites, by these names (15 December 2026)
+
+Owner, 15 December 2026, on LPC Salary's Site list (every Site Master line under its raw name: Gauri Pauni OC, Majri OC, KSR FREIGHT CARRIERS, WCL-HQ-NGP…), with the Employee Master's site list: "make this sites + Chandrapur HO and Nagpur Corporate office".
+
+- LPC Salary, Payroll Processing and Salary Increment (`payroll?sites=1`) offer only, in this order: Dhoptala OB 2nd, Dudhichua OB East, Dudhichua OB West, Gauri Pauni OB, Jayant OB, Majri OB, Sasti OB, Chandrapur HO, Nagpur Corporate Office. Each is one Site Master line found by its code (`PAYROLL_SITES` in `server/payroll-sites.mjs`; Gauri Pauni is WCL-GAURI, WCL-GAURI-PAUNI only when there is no WCL-GAURI), within the login's sites. LPC Salary's headings name the site the same way (`payrollSiteName`).
+- Corporate, CHADDA TRADING CO., KSR FREIGHT CARRIERS, CMPL SCR JV, WCL-HQ-NGP and WCL-SITE-NGP are not offered there. Only the list changed: ids, codes and the saved payroll are as before.
+- `server/payroll-sites.test.mjs` (in the API deploy list) checks it.
+
 # Rectification: Print/Export with who approved each P* (15 December 2026)
 
 Owner, 15 December 2026, after the same was built on the vehicle trial forms: "add the same download to the Rectification page".

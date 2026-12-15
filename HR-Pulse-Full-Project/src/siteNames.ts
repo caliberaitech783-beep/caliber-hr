@@ -25,12 +25,3 @@ export function displaySiteRecords<T>(value:T,siteRecord=false):T{
 }
 
 export function siteFieldValue(field:string,value:unknown){return /^(site(?:\s*\*)?|site \/ project|site \/ office)$/i.test(field)&&typeof value==='string'?siteDisplayName(value):value;}
-
-// A site list for a dropdown (Payroll pages): each site under the name the rest of HR Pulse shows, sorted by it. Two
-// Site Master lines that read as one name keep their own name beside it, so they are never two identical choices.
-export function siteOptions<T extends {id:string;name:string;code?:string}>(list:T[]):T[]{
- const shown=list.map(site=>({...site,name:siteDisplayName(site.name,site.code||'')}));
- const count=new Map<string,number>();for(const site of shown)count.set(site.name,(count.get(site.name)||0)+1);
- return shown.map((site,i)=>count.get(site.name)!>1&&list[i].name!==site.name?{...site,name:`${site.name} (${list[i].name})`}:site)
-  .sort((a,b)=>a.name.localeCompare(b.name));
-}
