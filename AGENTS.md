@@ -23,6 +23,15 @@ Owner, 15 December 2026: "cretae the HR analatics / show preview". Shown the cli
 - The Dashboard's `Part`, `Drill`, `Tap` and `BoardTable` are exported for this page.
 - **Tests**: `server/hr-analytics.test.mjs` (in the API deploy list), `server/app.test.mjs` (the route through the API: it must be in the list of known paths read before sign-in, or the live page gets "Not found") and `src/HrAnalytics.test.tsx`. `src/App.test.tsx` and `src/Sidebar.test.tsx` list the menu.
 
+# Side panels: white words on the purple (15 December 2026)
+
+Owner, 15 December 2026, on the recruitment panel: "black font is not readable...make it white", then "make the other side panels white text too".
+
+- `caliber-theme.css` paints every `.app aside` purple, so every side panel (`SidePanel` / `.mp-drawer` of `src/MasterParts.tsx`, Shift Master's `.sm-drawer`) is purple, not the white its own style asks for. `src/side-panels.css` (loaded by both) makes the words on the purple white, quieter words light, and meaning colours (green, amber, red, blue) a light shade.
+- What sits on a light box of its own keeps its dark words: inputs, buttons, table headings, error and warning notes, chips and badges, the OTP boxes of Working at another site. A new light box inside a panel must be added to that list, or its words turn white.
+- A panel's main button (`.mp-add`) gets the Caliber fill there; it has none of its own.
+- Never put dark words back on the purple. Never make a panel white again by moving it off `<aside>` without the owner's word: he has seen it purple and asked for white words.
+
 # Compliance & Statutory, step by step (15 December 2026)
 
 Owner, 15 December 2026: "build me the compliance for my HR with details step by step", shown a clickable preview (`HR-Pulse-Full-Project/docs/Compliance-Preview.html`) and a Word note (`docs/Compliance-and-Statutory-Guide.docx`): "Yes, build it".
