@@ -75,7 +75,7 @@ test('a real database keeps a copy that is equal, and keeps the last good one wh
  const connect=async()=>{const client=new pg.Client();await client.connect();return client;};
  const admin=await connect();
  try{
-  await admin.query('DROP SCHEMA IF EXISTS roster CASCADE');
+  await admin.query('DROP TABLE IF EXISTS roster_mis_salary_runs, roster_copy_state');
   // Exactly as PostgreSQL itself writes the record, in UTC.
   await admin.query("SET TimeZone='UTC'");
   const rows=(await admin.query("SELECT to_jsonb(t)::text AS row FROM (VALUES(9007199254740993::bigint,12345678901.25::numeric(14,2),'2026-12-01 10:00:00.123456+05:30'::timestamptz),(2,NULL,NULL)) t(id,net,saved_at)")).rows.map(item=>item.row);
@@ -83,11 +83,11 @@ test('a real database keeps a copy that is equal, and keeps the last good one wh
   let messages=good;
   const copy=createRosterCopy({connect,key:()=>KEY,request:()=>answer(messages)(),log:()=>{}});
   assert.deepEqual([(await copy.run()).status,(await copy.run()).status],['ok','ok']);
-  const kept=async()=>(await admin.query('SELECT id::text,net::text FROM roster.mis_salary_runs ORDER BY id')).rows;
+  const kept=async()=>(await admin.query('SELECT id::text,net::text FROM roster_mis_salary_runs ORDER BY id')).rows;
   const expected=[{id:'2',net:null},{id:'9007199254740993',net:'12345678901.25'}];
   assert.deepEqual(await kept(),expected);
   messages=[good[0],good[1],good.at(-1)];
   assert.equal((await copy.run()).status,'error');
   assert.deepEqual(await kept(),expected);
- }finally{await admin.query('DROP SCHEMA IF EXISTS roster CASCADE');await admin.end();}
+ }finally{await admin.query('DROP TABLE IF EXISTS roster_mis_salary_runs, roster_copy_state');await admin.end();}
 });
