@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import {IndianRupee,RefreshCw} from 'lucide-react';
+import {siteOptions} from './siteNames';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './shift-master.css';
@@ -38,7 +39,7 @@ export default function SalaryIncrement({grant,actor}:{grant:string;actor:string
  const [role,setRole]=useState('');
  const [error,setError]=useState('');
  useEffect(()=>{let live=true;
-  api<Site[]>(grant,'payroll?sites=1').then(list=>live&&setSites(list)).catch(e=>live&&setError((e as Error).message));
+  api<Site[]>(grant,'payroll?sites=1').then(list=>live&&setSites(siteOptions(list))).catch(e=>live&&setError((e as Error).message));
   api<{role:string}>(grant,'salary-increments?view=approval').then(r=>live&&setRole(r.role)).catch(()=>{});
   return()=>{live=false;};},[grant]);
  const tabs:[Tab,string][]=[['inc','Increment'],['approval','Approval'],['register','Register'],['employee','Employee Details'],['summary','Summary'],['history','Increment History'],['rules','Rule Book']];

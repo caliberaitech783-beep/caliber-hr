@@ -1,6 +1,7 @@
 import {useRef,useEffect,useState,type FormEvent} from 'react';
 import {createPortal} from 'react-dom';
 import './payroll.css';
+import {siteOptions} from './siteNames';
 import {api,downloadBlob} from './api';
 import {CFG,PT_STATES,annTax,epf,pt,ptKey} from './salaryCalc';
 import Payslip,{monthName,type Attendance,type PaidTraining,type PayslipData,type SalaryHeads} from './Payslip';
@@ -113,7 +114,7 @@ type Site={id:string;name:string};
 /** The sites of the login, for the site-wide payslip panels. */
 function useSites(grant:string,setError:(s:string)=>void){
   const [sites,setSites]=useState<Site[]>([]),[site,setSite]=useState('');
-  useEffect(()=>{let current=true;api<Site[]>(grant,'payroll?sites=1').then(rows=>{if(current){const list=Array.isArray(rows)?rows:[];setSites(list);setSite(list[0]?.id||'');}}).catch(e=>{if(current)setError(e.message);});return ()=>{current=false;};},[grant,setError]);
+  useEffect(()=>{let current=true;api<Site[]>(grant,'payroll?sites=1').then(rows=>{if(current){const list=siteOptions(Array.isArray(rows)?rows:[]);setSites(list);setSite(list[0]?.id||'');}}).catch(e=>{if(current)setError(e.message);});return ()=>{current=false;};},[grant,setError]);
   return {sites,site,setSite,siteName:sites.find(s=>s.id===site)?.name||'this site'};
 }
 const base64Blob=(data:string,type:string)=>new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type});
