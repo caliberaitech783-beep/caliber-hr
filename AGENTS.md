@@ -1,3 +1,12 @@
+# Loan and Advances: download with full details (15 December 2026)
+
+Owner, 15 December 2026, on Payroll Management › Loan and Advances › Register: "need the download option with full details".
+
+- **Download full details** (beside Export to Excel) is one workbook of every Register line as filtered (site, search, type, status, issue dates, Show cancelled), in the Register's order: **Register (full details)** (person, department, employee status, site now and where given, the loan, recovery plan, recovered, in salary sheet, pending, next due, ends, status, months not recovered; who raised it and who approved each step Office HR → RHR → Director, date and time in India time and the time taken since the step before (`src/timeTaken.ts`), total time taken, waiting with / waiting for, rejected by and why; EMI changes, foreclosure, recoveries, entered and cancelled by), then **Month by month** (the card's schedule, `scheduleShown`), **Recoveries** (removed ones too), **EMI changes** and **Approvals** (the whole trail). `src/loanExport.ts`, `downloadWorkbook` in `src/excelFiles.ts`.
+- The Register also has Pulse's toolbar (Actions ▾, Print/Export ▾: PDF, Excel, Full details (all sheets), Smart Print) over the same columns (`LOAN_EXPORT_COLUMNS`, `loanExportLines`); its table is `data-smart-print="manual"`. Export to Excel of each tab is unchanged.
+- A loan saved before the approval route reads "Approved (saved before the approval route)". An Office HR who raised it is the Office HR step ("(raised it)").
+- `src/LoanAdvances.test.tsx` checks it.
+
 # Payroll pages: nine sites, by these names (15 December 2026)
 
 Owner, 15 December 2026, on LPC Salary's Site list (every Site Master line under its raw name: Gauri Pauni OC, Majri OC, KSR FREIGHT CARRIERS, WCL-HQ-NGP…), with the Employee Master's site list: "make this sites + Chandrapur HO and Nagpur Corporate office".

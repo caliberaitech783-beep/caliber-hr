@@ -1,6 +1,7 @@
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import LoanAdvances,{dayEntries,derive,monthLine,newEntryPlan,type Loan,type Row} from './LoanAdvances';
+import {LOAN_EXPORT_COLUMNS,approvalOf,loanExportLines,loanWorkbookSheets} from './loanExport';
 
 /* Loan and Advances rebuild (owner, 15 Dec 2026): Register, Month view, Site summary, Day book, employee card. */
 afterEach(()=>{
@@ -313,6 +314,48 @@ it('an entry waiting for approval counts nowhere yet, and its approver approves 
   fireEvent.click(steps.getByRole('button',{name:'Approve'}));
   await waitFor(()=>expect(posts).toEqual([{action:'approve',remark:''}]));
   expect(await card.findByText('Approved. It is deducted from the first deduction month.')).toBeInTheDocument();
+});
+
+/* Download with full details (owner, 15 Dec 2026: "need the download option with full details"). */
+it('the full details name who raised and approved each step, when (India time) and the time taken; a waiting entry says with whom and how long',()=>{
+  const approved:Loan={...waitingAsha,approvalStatus:'APPROVED',canDecide:false,approval:{...waitingAsha.approval!,
+    trail:[...waitingAsha.approval!.trail,{step:'DIRECTOR',action:'Approved',by:'dir2',at:'2026-12-15T08:30:00Z'}]}};
+  expect(approvalOf(approved)).toMatchObject({approval:'Approved',raisedBy:'officehr',raisedAt:'14-12-2026 10:30',officeHrBy:'officehr (raised it)',
+    rhrBy:'rhr1',rhrAt:'14-12-2026 12:30',rhrTook:'2 h',directorBy:'dir2',directorAt:'15-12-2026 14:00',directorTook:'1 d 1 h 30 m',totalTook:'1 d 3 h 30 m'});
+  expect(approvalOf(waitingAsha,Date.parse('2026-12-15T07:00:00Z'))).toMatchObject({approval:'Waiting for Director',waitingWith:'dir1, dir2',waitingFor:'1 d'});
+  expect(approvalOf(ravi).approval).toBe('Approved (saved before the approval route)');
+  const rejected:Loan={...waitingAsha,approvalStatus:'REJECTED',approval:{...waitingAsha.approval!,
+    trail:[...waitingAsha.approval!.trail,{step:'DIRECTOR',action:'Rejected',by:'dir1',at:'2026-12-14T09:00:00Z',remark:'Too large'}]}};
+  expect(approvalOf(rejected)).toMatchObject({approval:'Rejected',rejectedBy:'dir1 (Director)',rejectReason:'Too large',totalTook:'4 h'});
+  const [r]=rows(),line=loanExportLines([r])[0];
+  expect(line).toMatchObject({employeeId:'CMLL101',amount:'1,20,000',recovered:'40,000',sheet:'10,000',pending:'70,000',plan:'12 instalments of 10,000 from Jul 2026',status:'Active'});
+  expect(line.recoveries).toBe('Jul 2026 10,000 Pulse-II salary; Aug 2026 10,000 Pulse-II salary; Sep 2026 10,000 Pulse-II salary; Oct 2026 10,000 Pulse-II salary');
+  expect(Object.keys(line)).toEqual(LOAN_EXPORT_COLUMNS.map(c=>c.key));
+});
+
+it('the workbook has the register with full details, then month by month, recoveries, EMI changes and the approval trail',async()=>{
+  const sheets=loanWorkbookSheets(rows(),SALARY);
+  expect(sheets.map(s=>s.name)).toEqual(['Register (full details)','Month by month','Recoveries','EMI changes','Approvals']);
+  expect(sheets[0].rows).toHaveLength(3);
+  expect(sheets[0].rows[0]).toMatchObject({'Employee ID':'CMLL101',Amount:120000,'In salary sheet':10000,Pending:70000});
+  const ravis=sheets[1].rows.filter(l=>l['Employee ID']==='CMLL101');
+  expect(ravis.map(l=>l.Status).slice(3,6)).toEqual(['Recovered','In salary sheet','Due']);
+  expect(sheets[2].rows.filter(l=>l['Employee ID']==='CMLL303').map(l=>l['Recovered by'])).toEqual(['Opening (import)','Pulse-II salary']);
+  // The page: Download full details gives the Register's lines as filtered, in one workbook.
+  const blobs:Blob[]=[];
+  vi.stubGlobal('URL',Object.assign(URL,{createObjectURL:(b:Blob)=>{blobs.push(b);return 'blob:x';},revokeObjectURL:()=>{}}));
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  vi.stubGlobal('fetch',vi.fn(async()=>answer()));
+  render(<LoanAdvances grant={grant}/>);
+  await within(await screen.findByRole('region',{name:'Loan and advance list'})).findByText('RAVI SHARMA');
+  expect(screen.getByRole('toolbar',{name:'Loan and Advances register actions'})).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Type'),{target:{value:'Loan'}});
+  fireEvent.click(screen.getByRole('button',{name:/Download full details/}));
+  await waitFor(()=>expect(blobs).toHaveLength(1));
+  const {read,utils}=await import('xlsx');
+  const book=read(new Uint8Array(await blobs[0].arrayBuffer()),{type:'array'});
+  expect(book.SheetNames[0]).toBe('Register (full details)');
+  expect(utils.sheet_to_json<Record<string,unknown>>(book.Sheets[book.SheetNames[0]]).map(r=>r.Name)).toEqual(['VINOD SINGH','RAVI SHARMA']);
 });
 
 it('the new entry window deletes a running line with nothing recovered for good; a line with recoveries has no Delete',async()=>{

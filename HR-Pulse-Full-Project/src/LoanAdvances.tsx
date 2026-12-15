@@ -1,8 +1,11 @@
 import {useEffect,useMemo,useState,type FormEvent,type ReactNode} from 'react';
-import {Download,Landmark,Plus,RefreshCw,Search,Upload,X} from 'lucide-react';
+import {Download,FileSpreadsheet,Landmark,Plus,RefreshCw,Search,Upload,X} from 'lucide-react';
 import {api} from './api';
 import {downloadExcel} from './excelFiles';
 import LoanImport from './LoanImport';
+import {LOAN_EXPORT_COLUMNS,downloadLoanWorkbook,loanExportLines} from './loanExport';
+import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import {listKey} from './smartPrint/smartPrintModel';
 import {monthText} from './loanExcel';
 import './loan-advances.css';
 
@@ -91,6 +94,16 @@ export function derive(loan:Loan,salaryMonth:string):Derived{
  const site=loan.currentSite||loan.site;
  return {site,moved:!!loan.currentSite&&loan.currentSite!==loan.site,recovered:s.recovered,sheet,pending,status,
   missed:cancelled?0:s.lines.filter(l=>l.status==='Not recovered'&&!(l.month===salaryMonth&&sheet>0)).length,next,emiNow,end:s.endMonth};
+}
+/** The card's month by month: the salary sheet's amount counts in the month in progress, the balance after each month. */
+export function scheduleShown(row:Row,salaryMonth:string){
+ let left=row.amount;const shown:(Line&{inSheet:boolean;shown:string;by:string})[]=[];
+ // Balance after is counted here, so the salary sheet's amount counts even where the schedule had the month as not recovered.
+ for(const line of row.schedule.lines){const inSheet=line.month===salaryMonth&&(line.status==='Due'||line.status==='Foreclosure'||(line.status==='Not recovered'&&row.d.sheet>0));
+  if(left<=0.005&&line.status!=='Recovered')break;const amount=inSheet?row.d.sheet:line.status==='Due'||line.status==='Foreclosure'?Math.min(line.amount,left):line.amount;
+  left=round(Math.max(0,left-amount));const status=inSheet?'In salary sheet':line.status;
+  shown.push({...line,amount,balance:left,inSheet,shown:status,by:line.sources?.join(', ')||(status==='Not recovered'?'nothing taken':status==='Recovered'?'':'salary')});}
+ return shown;
 }
 export type MonthLine={row:Row;opening:number;given:number;due:number;recovered:number;sheet:number;short:number;closing:number;projected:boolean};
 /** A loan in one month: opening + given − recovered − in salary sheet = closing (a month not yet in salary: closing at the due). */
@@ -296,6 +309,8 @@ export default function LoanAdvances({grant}:{grant:string}){
   if(range==='last'){const m=addMonth(today.slice(0,7),-1);setDayFrom(m+'-01');setDayTo(lastDay(m));}
  }
 
+ const siteLabel=!sites.length?'All sites':sites.length===1?sites[0]:`${sites.length} sites`;
+
  /* ----- Export what is on screen ----- */
  async function exportTab(){
   try{
@@ -318,6 +333,13 @@ export default function LoanAdvances({grant}:{grant:string}){
    }
   }catch(e){setError((e as Error).message);}
  }
+
+ /* Full details of the Register's lines as filtered (owner, 15 Dec 2026: "need the download option with full details"). */
+ async function exportFull(){
+  setError('');
+  try{await downloadLoanWorkbook(sorted,salaryMonth,today);}catch(e){setError((e as Error).message);}
+ }
+ const registerSubtitle=[siteLabel,typeFilter||'All types',statusFilter||'All status',issuedFrom||issuedTo?`issued ${issuedFrom?dmy(issuedFrom):'…'} to ${issuedTo?dmy(issuedTo):'…'}`:'',query.trim()?`search "${query.trim()}"`:''].filter(Boolean).join(' · ');
 
  /* ----- New entry ----- */
  const set=(key:keyof Draft)=>(event:{target:{value:string}})=>setDraft(current=>({...current,[key]:event.target.value}));
@@ -393,7 +415,6 @@ export default function LoanAdvances({grant}:{grant:string}){
  const editPlan=newEntryPlan(editDraft);
  const lockedRecovery=(r:Recovery)=>r.source==='Payroll'||r.source==='Pulse-II salary'||open?.foreclosure?.recoveryId===r.id;
 
- const siteLabel=!sites.length?'All sites':sites.length===1?sites[0]:`${sites.length} sites`;
  const loanLink=(r:Row)=><button type="button" className="la-name" onClick={event=>{event.stopPropagation();openCard(r.id);}} aria-label={`Open ${r.name} (${r.employeeId}), ${r.type} ${rupees(r.amount)}`}>{r.name}</button>;
  const actionRow=(label:string,disabled:boolean,onClick:()=>void,danger=false)=><div className="la-row">
   <button type="button" className={'la-btn '+(danger?'la-danger':'la-primary')} disabled={busy||disabled} onClick={onClick}>{label}</button>
@@ -407,6 +428,7 @@ export default function LoanAdvances({grant}:{grant:string}){
     {!approverOnly&&<button type="button" className="la-btn la-primary" disabled={busy} onClick={()=>{setAdding(true);setError('');setMessage('');}}><Plus/> New entry</button>}
     {!approverOnly&&<button type="button" className="la-btn" disabled={busy} onClick={()=>{setImporting(true);setError('');setMessage('');}}><Upload/> Import from Excel</button>}
     <button type="button" className="la-btn" disabled={loading} onClick={()=>void exportTab()}><Download/> Export to Excel</button>
+    <button type="button" className="la-btn" disabled={loading} title="Every Register line as filtered: approvals, month by month, recoveries, EMI changes" onClick={()=>void exportFull()}><FileSpreadsheet/> Download full details</button>
     <button type="button" className="la-btn la-icon-btn" aria-label="Refresh the loan list" disabled={loading||busy} onClick={()=>void load()}><RefreshCw/></button>
    </div>
   </div>
@@ -444,8 +466,11 @@ export default function LoanAdvances({grant}:{grant:string}){
     <label className="la-field">Issued to<input type="date" value={issuedTo} onChange={e=>setIssuedTo(e.target.value)}/></label>
     <button type="button" className="la-btn la-sm" onClick={()=>{setTypeFilter('');setStatusFilter('');setIssuedFrom('');setIssuedTo('');}}>Clear filters</button>
    </div>
-   <div className="la-tools"><span className="la-count">{register.length.toLocaleString('en-IN')} line{register.length===1?'':'s'}</span><span className="la-mut">Click a line to open the employee card · click a heading to sort</span></div>
-   <div className="la-scroll" role="region" aria-label="Loan and advance list" tabIndex={0}><table className="la-table" data-smart-print="off">
+   <div className="la-tools"><span className="la-count">{register.length.toLocaleString('en-IN')} line{register.length===1?'':'s'}</span><span className="la-mut">Click a line to open the employee card · click a heading to sort</span>
+    <SmartPrintToolbar title="Loan and Advances register" subtitle={registerSubtitle} list={listKey('Loan and Advances register',LOAN_EXPORT_COLUMNS)} columns={LOAN_EXPORT_COLUMNS}
+     disabled={loading} note="Every line of the Register as filtered, with who raised and approved it, when and the time taken."
+     read={()=>({columns:LOAN_EXPORT_COLUMNS,rows:loanExportLines(sorted)})} moreExcel={{label:'Full details (all sheets)',run:exportFull}}/></div>
+   <div className="la-scroll" role="region" aria-label="Loan and advance list" tabIndex={0}><table className="la-table" data-smart-print="manual">
     <thead><tr>{REGISTER_COLUMNS.map(([label,key,money])=><th key={label} scope="col" className={money?'la-n':''} aria-sort={key&&sort.key===key?(sort.dir>0?'ascending':'descending'):undefined}>
      {key?<button type="button" className="la-sort" onClick={()=>setSort(s=>({key,dir:s.key===key?(s.dir===1?-1:1):1}))}>{label}{sort.key===key?(sort.dir>0?' ▲':' ▼'):''}</button>:label}</th>)}</tr></thead>
     <tbody>{sorted.map((r,i)=><tr key={r.id} className={'la-click'+(r.cancelledAt?' la-cancelled':'')+(r.id===openId?' la-sel':'')} onClick={()=>openCard(r.id)}>
@@ -671,14 +696,9 @@ export default function LoanAdvances({grant}:{grant:string}){
     {!open.cancelledAt&&<><h3>Month by month</h3>
      <div className="la-scroll la-scroll-free" role="region" aria-label="Instalment schedule"><table className="la-table" data-smart-print="off">
       <thead><tr><th scope="col">#</th><th scope="col">Month</th><th scope="col" className="la-n">Amount</th><th scope="col" className="la-n">Balance after</th><th scope="col">Status</th><th scope="col">By</th></tr></thead>
-      <tbody>{(()=>{let left=open.amount;const shown:(Line&{inSheet:boolean})[]=[];
-       // Balance after is counted here, so the salary sheet's amount counts even where the schedule had the month as not recovered.
-       for(const line of open.schedule.lines){const inSheet=line.month===salaryMonth&&(line.status==='Due'||line.status==='Foreclosure'||(line.status==='Not recovered'&&open.d.sheet>0));
-        if(left<=0.005&&line.status!=='Recovered')break;const amount=inSheet?open.d.sheet:line.status==='Due'||line.status==='Foreclosure'?Math.min(line.amount,left):line.amount;
-        left=round(Math.max(0,left-amount));shown.push({...line,amount,balance:left,inSheet});}
-       return shown;})().map((line,i)=>{const status=line.inSheet?'In salary sheet':line.status;
-       return <tr key={line.month+line.status}><td>{i+1}</td><td>{monthText(line.month)}</td><td className="la-n">{dash(line.amount)}</td><td className="la-n">{rupees(line.balance)}</td>
-        <td><Pill>{status}</Pill></td><td><small>{line.sources?.join(', ')||(status==='Not recovered'?'nothing taken':status==='Recovered'?'':'salary')}</small></td></tr>;})}</tbody>
+      <tbody>{scheduleShown(open,salaryMonth).map((line,i)=>
+       <tr key={line.month+line.status}><td>{i+1}</td><td>{monthText(line.month)}</td><td className="la-n">{dash(line.amount)}</td><td className="la-n">{rupees(line.balance)}</td>
+        <td><Pill>{line.shown}</Pill></td><td><small>{line.by}</small></td></tr>)}</tbody>
      </table></div></>}
     <h3>Recoveries</h3>
     {open.recoveries.length?<div className="la-scroll la-scroll-free" role="region" aria-label="Recoveries"><table className="la-table" data-smart-print="off">
