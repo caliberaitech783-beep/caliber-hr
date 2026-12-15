@@ -128,13 +128,18 @@ test('payroll reads the loans by employee number and records what finalize deduc
 });
 
 const admin = {actor: 'payroll-head', permissions: {hrDesktopAccess: ['Payroll Management']}};
-function database({lines = [], stored = null, recoveries = []} = {}) {
+// Approval Master › Loan of the site (loan-flow.mjs): Office HR → RHR → Director.
+const FLOW = {officeHr: ['officehr'], rhr: ['rhr1'], directors: ['dir1', 'dir2']};
+function database({lines = [], stored = null, recoveries = [], flow = FLOW} = {}) {
   const statements = [];
   const db = {release() {}, query: async (sql, params) => {
     statements.push({sql, params});
     if (sql.includes('FROM lines')) return {rows: lines};
     if (sql.includes('FROM hr_loans l') && sql.includes('FOR UPDATE')) return {rows: stored ? [stored] : []};
     if (sql.includes('FROM hr_loan_recoveries')) return {rows: recoveries.map(r => ({...r, loanId: stored?.id}))};
+    if (sql.includes("kind='sites'") && sql.includes('code,name')) return {rows: [{id: '30000000-0000-4000-8000-000000000001', code: 'WCL-MAJRI', name: 'Majri OB'}]};
+    if (sql.includes("kind='loanFlows'")) return {rows: flow ? [{data: flow}] : []};
+    if (sql.includes('hr_dat_otp_routes')) return {rows: []};
     if (sql.includes('FROM hr_records')) return {rows: []};
     return {rows: [], rowCount: 1};
   }};
@@ -338,4 +343,82 @@ test('the list sends what last month\'s salary sheet takes and has not recorded,
   const db = {release() {}, query: async sql => sql.includes('FROM hr_loans l') ? {rows: [stored]} : sql.includes('FROM hr_loan_recoveries') ? {rows: recs} : {rows: []}};
   const list = await createLoans({connect: async () => db, query: db.query}, {today: () => '2026-12-15'}).loans(admin, new URLSearchParams());
   assert.equal(list.loans[0].inSalarySheet, 10000);
+});
+
+/* Approval Master › Loan (owner, 15 Dec 2026: "office HR to RHR to Director"). */
+const outbox = statements => statements.filter(s => /hr_telegram_outbox/.test(s.sql)).map(s => s.params[1]);
+const waitingLoan = (status, extra = {}) => saved({approvalStatus: status, addedBy: 'officehr', approval: {route: FLOW, raisedBy: 'officehr', trail: [{step: 'OFFICE_HR', action: 'Raised by Office HR', by: 'officehr', at: '2026-12-15T05:00:00Z'}]}, ...extra});
+const line101 = {id: 'r1', site_id: '30000000-0000-4000-8000-000000000001', site_name: 'Majri OB', name: 'RAVI', data: {employeeId: 'CMLL101', designation: 'FITTER', status: 'ACTIVE'}};
+
+test('a new entry waits for Office HR, or goes straight to the RHR when the site Office HR saves it; only the next step is told', async () => {
+  const other = database({lines: [line101]});
+  const a = await service(other.pool).addLoan(admin, {employeeId: 'CMLL101', ...form()});
+  assert.deepEqual([a.approvalStatus, a.waitingFor, a.approvers], ['OFFICE_HR', 'Office HR', ['officehr']]);
+  const insert = writes(other.statements).find(s => /INSERT INTO hr_loans/.test(s.sql));
+  assert.equal(insert.params[20], 'OFFICE_HR');
+  assert.deepEqual(JSON.parse(insert.params[21]).route, FLOW);
+  assert.deepEqual(outbox(other.statements), ['officehr']);
+  const office = database({lines: [line101]});
+  const b = await service(office.pool).addLoan({...admin, actor: 'OfficeHR'}, {employeeId: 'CMLL101', ...form()});
+  assert.equal(b.approvalStatus, 'RHR');
+  assert.deepEqual(outbox(office.statements), ['rhr1']);
+  // A site whose route is not complete cannot send a loan.
+  const none = database({lines: [line101], flow: {officeHr: [], rhr: ['rhr1'], directors: ['dir1']}});
+  await assert.rejects(service(none.pool).addLoan(admin, {employeeId: 'CMLL101', ...form()}), /Approval Master › Loan first \(Office HR missing\)/);
+});
+
+test('RHR then Director approve; nobody else, not the raiser; a reject needs a reason', async () => {
+  const rhr = database({stored: waitingLoan('RHR')});
+  const director = {actor: 'dir1', permissions: {hrDesktopAccess: []}};
+  await assert.rejects(service(rhr.pool).loanAction(director, ID, {action: 'approve'}), /waiting for RHR/);
+  await assert.rejects(service(rhr.pool).loanAction({actor: 'rhr1'}, ID, {action: 'reject', remark: 'no'}), /why it is rejected/);
+  const r = await service(rhr.pool).loanAction({actor: 'rhr1'}, ID, {action: 'approve', remark: 'ok'});
+  assert.equal(r.status, 'DIRECTOR');
+  const update = writes(rhr.statements).find(s => /SET approval_status/.test(s.sql));
+  assert.equal(update.params[1], 'DIRECTOR');
+  assert.deepEqual(JSON.parse(update.params[2]).trail.at(-1).by, 'rhr1');
+  assert.deepEqual(outbox(rhr.statements).sort(), ['dir1', 'dir2']);
+  const top = database({stored: waitingLoan('DIRECTOR')});
+  const d = await service(top.pool).loanAction(director, ID, {action: 'approve'});
+  assert.deepEqual([d.status, d.statusText], ['APPROVED', 'Approved']);
+  assert.ok(writes(top.statements).some(s => /hr_audit/.test(s.sql) && s.params[1] === 'APPROVE'));
+  // The one who raised it never approves it, even when listed at the step.
+  const own = database({stored: waitingLoan('DIRECTOR', {approval: {route: {...FLOW, directors: ['officehr', 'dir1']}, raisedBy: 'officehr', trail: []}})});
+  await assert.rejects(service(own.pool).loanAction({actor: 'officehr'}, ID, {action: 'approve'}), /You raised this/);
+  const no = database({stored: waitingLoan('RHR')});
+  const rej = await service(no.pool).loanAction({actor: 'rhr1'}, ID, {action: 'reject', remark: 'Too many loans running'});
+  assert.equal(rej.status, 'REJECTED');
+  assert.deepEqual(outbox(no.statements), ['officehr']);
+  const done = database({stored: saved({approvalStatus: 'APPROVED'})});
+  await assert.rejects(service(done.pool).loanAction({actor: 'rhr1'}, ID, {action: 'approve'}), /already approved/);
+});
+
+test('nothing is deducted or recovered before the Director approves; an amount edit sends it again', async () => {
+  assert.equal(dueForMonth(waitingLoan('DIRECTOR'), [], '2026-07'), 0);
+  assert.equal(dueForMonth(saved({approvalStatus: 'APPROVED'}), [], '2026-07'), 10000);
+  assert.equal(dueForMonth(saved(), [], '2026-07'), 10000);
+  assert.equal(loanSchedule(waitingLoan('RHR'), [], '2026-12').status, 'Waiting for RHR');
+  const pending = database({stored: waitingLoan('RHR')});
+  await assert.rejects(service(pending.pool).loanAction(admin, ID, {action: 'recover', month: '2026-12', amount: 100, mode: 'Cash'}), /not approved yet \(Waiting for RHR\)/);
+  await assert.rejects(service(pending.pool).loanAction(admin, ID, {action: 'emi', from: '2026-12', emi: 5000, reason: 'Employee request'}), /not approved yet/);
+  const approved = saved({approvalStatus: 'APPROVED', startMonth: '2026-12', issueDate: '2026-11-28', sanctionDate: '2026-11-25', plan: [{from: '2026-12', emi: 10000}]});
+  const edit = database({stored: approved});
+  const r = await service(edit.pool).loanAction(admin, ID, asForm(approved, {amount: 60000, emi: '', instalments: 6}));
+  assert.equal(r.approvalStatus, 'OFFICE_HR');
+  const again = writes(edit.statements).find(s => /SET approval_status/.test(s.sql));
+  assert.equal(again.params[1], 'OFFICE_HR');
+  // Purpose only: stays approved.
+  const words = database({stored: approved});
+  const w = await service(words.pool).loanAction(admin, ID, asForm(approved, {purpose: 'House repair'}));
+  assert.equal(w.approvalStatus, undefined);
+  assert.equal(writes(words.statements).some(s => /SET approval_status/.test(s.sql)), false);
+});
+
+test('an approver without Payroll Management lists only the entries waiting for them', async () => {
+  const mine = {...waitingLoan('DIRECTOR'), number: '101', siteId: null}, other = {...saved({id: 'x2', approvalStatus: 'APPROVED'}), number: '102', siteId: null};
+  const db = {release() {}, query: async sql => sql.includes('FROM hr_loans l') ? {rows: [mine, other]} : {rows: []}};
+  const pool = {connect: async () => db, query: db.query};
+  const list = await createLoans(pool, {today: () => TODAY}).loans({actor: 'dir2', permissions: {hrDesktopAccess: []}}, new URLSearchParams());
+  assert.deepEqual([list.approverOnly, list.loans.map(l => [l.id, l.canDecide])], [true, [[ID, true]]]);
+  await assert.rejects(createLoans(pool, {today: () => TODAY}).loans({actor: 'nobody', permissions: {hrDesktopAccess: []}}, new URLSearchParams()), /Payroll Management/);
 });

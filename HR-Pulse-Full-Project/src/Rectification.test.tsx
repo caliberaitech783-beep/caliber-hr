@@ -282,7 +282,9 @@ it('a login that is not the site Office HR cannot ask to unlock',async()=>{
 });
 
 it("offers an A with a manual P for the Directors' OTP as A → P, with its own Show filter (owner, 14 Dec 2026)",async()=>{
- const calls=server({list:[...people,person('1004','Employee D','Fitter',{bio:'A',kind:'editable',remark:'Absent in bio',editable:true,final:'A'})]});
+ const calls=server({list:[...people,
+  person('1004','Employee D','Fitter',{bio:'A',kind:'editable',remark:'Absent in bio',editable:true,final:'A',punches:[]}),
+  person('1005','Employee E','Fitter',{bio:'A',kind:'editable',remark:'Old A label with a punch',editable:true,final:'A',punches:['07:55 AM In']})]});
  render(<Rectification grant={grant} view="rectify"/>);
  fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
@@ -290,6 +292,7 @@ it("offers an A with a manual P for the Directors' OTP as A → P, with its own 
  expect(screen.getByRole('option',{name:'Absent (A, editable) (1)'})).toBeTruthy();
  const otpTable=screen.getByRole('table',{name:"Changes for Directors' OTP"});
  expect(within(otpTable).queryByText('Employee B')).toBeNull();
+ expect(within(otpTable).queryByText('Employee E')).toBeNull();
  expect(within(otpTable).getByText('A → P')).toBeTruthy();
  fireEvent.click(within(otpTable).getByLabelText(`Select Employee D ${shown}`));
  fireEvent.change(screen.getByLabelText('Common remark'),{target:{value:'Present per site register'}});

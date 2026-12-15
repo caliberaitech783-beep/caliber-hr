@@ -2,7 +2,15 @@
 // 2 months; in loan case there should be foreclosure option, and ... he can change the emi for remaining months".
 //
 // Payroll Management › Loan and Advances keeps one line per Loan, Advance or Salary Advance of an employee of Employee
-// Master (by Employee ID, inside the login's sites). No approval: every action is audited (owner's choice).
+// Master (by Employee ID, inside the login's sites). Every action is audited.
+//
+// - Approval (owner, 15 Dec 2026: "i need the Loan Hierarchy to be setup here for all locations i.e approval
+//   flow...office HR to RHR to Director"; before this there was none). A new entry goes Office HR → RHR → Director
+//   (final, any one) of its site, as Approval Master › Loan names them (loan-flow.mjs); the route is kept on the loan
+//   when it is sent. Saved by one of the site's Office HR, the Office HR step is theirs and it goes to the RHR. Nothing is
+//   deducted (HR Pulse payroll, Pulse-II's feed) until the Director approves. Nobody approves an entry they raised.
+//   A change of the amount or schedule of an entry with nothing recovered sends it through the route again.
+//   Loans saved or imported before, and the Excel import of old loans, are approved.
 //
 // - Loan / Advance: amount ÷ instalments (or the EMI HR types) from the first deduction month. Change EMI sets a new EMI
 //   from a month after the last recovery; the pending balance runs at the new EMI, so the end month moves.
@@ -15,6 +23,8 @@ import {randomUUID} from 'node:crypto';
 import {siteIds} from './scope.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {registerLines} from './employee-master-register.mjs';
+import {queueTelegram} from './telegram.mjs';
+import {loanRoute, flowReady, LOAN_STEP_LABELS, stepKey} from './loan-flow.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
 const text = value => value === null || value === undefined ? '' : String(value).trim();
@@ -56,13 +66,29 @@ function target(loan, month) {
   return emiAt(loan, month);
 }
 const live = recoveries => (recoveries || []).filter(r => !r.removedAt);
+/* ---------- approval ---------- */
+export const APPROVAL_WAITING = Object.freeze(['OFFICE_HR', 'RHR', 'DIRECTOR']);
+/** A loan read before the approval columns existed has no status: it is approved. */
+export const isApproved = loan => !loan.approvalStatus || loan.approvalStatus === 'APPROVED';
+export const approvalText = status => ({OFFICE_HR: 'Waiting for Office HR', RHR: 'Waiting for RHR', DIRECTOR: 'Waiting for Director', REJECTED: 'Rejected'})[status] || '';
+/** The first step of a new entry: the RHR when one of the site's Office HR saved it, else Office HR. */
+export const firstStep = (route, actor) => route.officeHr.includes(String(actor || '').toLowerCase()) ? 'RHR' : 'OFFICE_HR';
+/** After an approval at a step: the next step, or APPROVED after the Director. */
+export const nextStep = step => step === 'OFFICE_HR' ? 'RHR' : step === 'RHR' ? 'DIRECTOR' : 'APPROVED';
+/** Whether this login acts on the loan now: listed at its step and did not raise it. */
+export function canDecide(loan, actor) {
+  const who = String(actor || '').toLowerCase(), step = loan.approvalStatus;
+  if (!APPROVAL_WAITING.includes(step) || loan.cancelledAt || !who) return false;
+  if (String(loan.approval?.raisedBy || loan.addedBy || '').toLowerCase() === who) return false;
+  return (loan.approval?.route?.[stepKey(step)] || []).includes(who);
+}
 export const recoveredTotal = recoveries => round(live(recoveries).reduce((s, r) => s + Number(r.amount), 0));
 const recoveredIn = (recoveries, month) => round(live(recoveries).filter(r => r.month === month).reduce((s, r) => s + Number(r.amount), 0));
 const lastRecoveredMonth = recoveries => live(recoveries).reduce((m, r) => r.month > m ? r.month : m, '');
 
 /** The amount payroll deducts in a month: the month's EMI (or part / foreclosure) less what the month already has, at most the pending. */
 export function dueForMonth(loan, recoveries, month) {
-  if (loan.cancelledAt) return 0;
+  if (loan.cancelledAt || !isApproved(loan)) return 0;
   const pending = round(Number(loan.amount) - recoveredTotal(recoveries));
   if (pending <= 0) return 0;
   const want = target(loan, month);
@@ -100,7 +126,7 @@ export function loanSchedule(loan, recoveries, current) {
   let left = amount;
   for (const line of lines) { left = round(left - line.amount); line.balance = Math.max(0, left); }
   const next = lines.find(l => l.status === 'Due' || l.status === 'Foreclosure') || null;
-  const status = loan.cancelledAt ? 'Cancelled' : pending <= 0 ? (loan.foreclosure ? 'Foreclosed' : 'Closed') : recovered > 0 || loan.plan?.some(p => p.startedAt) ? 'Active' : 'Not started';
+  const status = loan.cancelledAt ? 'Cancelled' : !isApproved(loan) ? approvalText(loan.approvalStatus) || 'Waiting for approval' : pending <= 0 ? (loan.foreclosure ? 'Foreclosed' : 'Closed') : recovered > 0 || loan.plan?.some(p => p.startedAt) ? 'Active' : 'Not started';
   const recoveredCount = months.length;
   return {lines, recovered, pending, next, status, endMonth: lines.length ? lines[lines.length - 1].month : loan.startMonth,
     recoveredCount, remainingCount: lines.filter(l => l.status === 'Due' || l.status === 'Foreclosure').length, emiNow: emiAt(loan, from)};
@@ -145,7 +171,8 @@ export function checkLoanForm(input, today, {imported = false} = {}) {
 const loanColumns = `l.id,l.employee_id AS "employeeId",l.name,l.site,l.department,l.designation,l.loan_type AS type,l.purpose,
   to_char(l.sanction_date,'YYYY-MM-DD') AS "sanctionDate",to_char(l.issue_date,'YYYY-MM-DD') AS "issueDate",l.amount::float8 AS amount,
   l.start_month AS "startMonth",l.instalments,l.emi::float8 AS emi,l.first_part::float8 AS "firstPart",l.plan,l.foreclosure,l.remarks,
-  l.added_by AS "addedBy",l.added_at AS "addedAt",coalesce(l.cancelled_by,'') AS "cancelledBy",l.cancelled_at AS "cancelledAt",coalesce(l.cancel_reason,'') AS "cancelReason"`;
+  l.added_by AS "addedBy",l.added_at AS "addedAt",coalesce(l.cancelled_by,'') AS "cancelledBy",l.cancelled_at AS "cancelledAt",coalesce(l.cancel_reason,'') AS "cancelReason",
+  l.approval_status AS "approvalStatus",l.approval`;
 const recoveryColumns = `id,loan_id AS "loanId",month,amount::float8 AS amount,source,ref,note,added_by AS "addedBy",added_at AS "addedAt",
   coalesce(removed_by,'') AS "removedBy",removed_at AS "removedAt",coalesce(remove_reason,'') AS "removeReason"`;
 const person = row => ({employeeId: text(row.data?.employeeId), name: text(row.name || row.data?.name), site: text(row.site_name), siteId: row.site_id || null,
@@ -168,7 +195,7 @@ export async function readLoanRecovery(db, code, month, {lock = false} = {}) {
   if (!number) return none;
   try {
     const {rows} = await db.query(`SELECT ${loanColumns} FROM hr_loans l WHERE l.employee_number=$1 AND l.cancelled_at IS NULL
-      ORDER BY l.issue_date,l.added_at${lock ? ' FOR UPDATE OF l' : ''}`, [number]);
+      AND l.approval_status='APPROVED' ORDER BY l.issue_date,l.added_at${lock ? ' FOR UPDATE OF l' : ''}`, [number]);
     if (!rows.length) return none;
     const recs = await recoveriesOf(db, rows.map(r => r.id));
     const lines = rows.map(loan => ({id: loan.id, type: loan.type, purpose: loan.purpose, amount: dueForMonth(loan, recs.get(loan.id), month)}))
@@ -223,8 +250,40 @@ export async function currentSites(db, numbers, ownSites = new Map()) {
   return found;
 }
 
+const hasPayroll = profile => (profile.permissions?.hrDesktopAccess || []).includes('Payroll Management');
 function access(profile) {
-  if (!(profile.permissions?.hrDesktopAccess || []).includes('Payroll Management')) throw fail('Payroll Management is not assigned to your account.', 403);
+  if (!hasPayroll(profile)) throw fail('Payroll Management is not assigned to your account.', 403);
+}
+
+export const LOAN_URL = 'https://hrpulse.cmll.in/?payrollMenu=Loan%20and%20Advances#Payroll%20Management';
+const openButton = {inline_keyboard: [[{text: 'Open Loan and Advances', url: LOAN_URL}]]};
+/** The CALIBER HR bot's message for a step of a loan's approval. */
+export function loanNotice(kind, loan, by, remark = '') {
+  const head = {OFFICE_HR: '💰 LOAN / ADVANCE – OFFICE HR APPROVAL', RHR: '💰 LOAN / ADVANCE – RHR APPROVAL', DIRECTOR: '💰 LOAN / ADVANCE – DIRECTOR APPROVAL',
+    APPROVED: '🟢 LOAN / ADVANCE APPROVED', REJECTED: '❌ LOAN / ADVANCE REJECTED'}[kind];
+  const plan = splitAdvance(loan) ? (Number(loan.instalments) === 2 ? `2 months, ${money(loan.firstPart)} first` : '1 month')
+    : `${loan.instalments} instalments of ${money(loan.emi)}`;
+  return [head, `${loan.name} (${loan.employeeId}) · ${loan.site}`, `${loan.type} ${money(loan.amount)}${loan.purpose ? ' · ' + loan.purpose : ''}`,
+    `Recovery: ${plan} from ${loan.startMonth}`, `${kind === 'APPROVED' || kind === 'REJECTED' ? (kind === 'APPROVED' ? 'Approved' : 'Rejected') : 'Sent'} by ${by}`,
+    ...(remark ? [`Remark: ${remark}`] : []),
+    ...(APPROVAL_WAITING.includes(kind) ? ['Open Loan and Advances to approve or reject.'] : kind === 'APPROVED' ? ['It is deducted from the first deduction month.'] : [])].join('\n');
+}
+/** Queues a message; a savepoint, so a message that cannot be queued never stops the save. Never to the sender. */
+async function tell(db, kind, loan, to, by, remark) {
+  const people = [...new Set(to.map(x => String(x).toLowerCase()))].filter(x => x && x !== String(by).toLowerCase());
+  if (!people.length) return;
+  await db.query('SAVEPOINT loan_notice');
+  try { await queueTelegram(db, `loan:${loan.id}:${kind}:${Date.now()}`, people, loanNotice(kind, loan, by, remark), 'mt', openButton); await db.query('RELEASE SAVEPOINT loan_notice'); }
+  catch { await db.query('ROLLBACK TO SAVEPOINT loan_notice').catch(() => {}); }
+}
+/** The route of the loan's site, or an error naming the steps to set in Approval Master › Loan. */
+async function routeFor(db, siteId, siteName) {
+  const found = await loanRoute(db, siteId);
+  if (!flowReady(found.route)) {
+    const missing = ['officeHr', 'rhr', 'directors'].filter(k => !found.route[k]?.length).map(k => ({officeHr: 'Office HR', rhr: 'RHR', directors: 'Director'})[k]);
+    throw fail(`Set the loan approvers of ${found.site || siteName || 'this site'} in Approval Master › Loan first (${missing.join(', ')} missing).`, 409);
+  }
+  return found.route;
 }
 
 export function createLoans(pool, {today = indiaDay} = {}) {
@@ -263,13 +322,55 @@ export function createLoans(pool, {today = indiaDay} = {}) {
     const last = lastRecoveredMonth(recs);
     return last && addMonth(last, 1) > loan.startMonth ? addMonth(last, 1) : loan.startMonth;
   };
+  /** The money actions wait for the Director's approval. */
+  const changeApproved = (profile, id, fn) => change(profile, id, async (db, loan, recs) => {
+    if (!isApproved(loan)) throw fail(`This ${loan.type.toLowerCase()} is not approved yet (${approvalText(loan.approvalStatus)}). It can be edited or cancelled until then.`, 409);
+    return fn(db, loan, recs);
+  });
+  /**
+   * Approve or reject at the loan's step: only a login listed at that step (the route kept on the loan), never the one
+   * who raised it. No Payroll Management or site check: the route names who decides.
+   */
+  async function decide(profile, id, input) {
+    const approve = text(input?.action) === 'approve', remark = text(input?.remark);
+    if (!plain(remark, 500)) throw fail('Remark: at most 500 letters.');
+    if (!approve && remark.length < 5) throw fail('Write why it is rejected (5 letters at least).');
+    const actor = String(profile.actor || '').toLowerCase();
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      const loan = (await db.query(`SELECT ${loanColumns} FROM hr_loans l WHERE l.id=$1 FOR UPDATE`, [id])).rows[0];
+      if (!loan) throw fail('No such loan / advance.', 404);
+      if (loan.cancelledAt) throw fail('This loan / advance is cancelled.', 409);
+      const step = loan.approvalStatus;
+      if (!APPROVAL_WAITING.includes(step)) throw fail(isApproved(loan) ? 'This loan / advance is already approved.' : 'This loan / advance was rejected.', 409);
+      const route = loan.approval?.route || {};
+      if (!(route[stepKey(step)] || []).includes(actor)) throw fail(`It is waiting for ${LOAN_STEP_LABELS[step]}: ${(route[stepKey(step)] || []).join(', ') || 'nobody set'}. You are not listed at that step.`, 403);
+      if (String(loan.approval?.raisedBy || loan.addedBy).toLowerCase() === actor) throw fail(`You raised this ${loan.type.toLowerCase()}: another ${LOAN_STEP_LABELS[step]} approves it.`, 403);
+      const next = approve ? nextStep(step) : 'REJECTED', at = new Date().toISOString();
+      const approval = {...loan.approval, trail: [...(loan.approval?.trail || []), {step, action: approve ? 'Approved' : 'Rejected', by: profile.actor, at, remark}]};
+      await db.query('UPDATE hr_loans SET approval_status=$2,approval=$3 WHERE id=$1', [id, next, JSON.stringify(approval)]);
+      await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'loans',$3,$4)",
+        [profile.actor, approve ? 'APPROVE' : 'REJECT', id, {employeeId: loan.employeeId, name: loan.name, type: loan.type, amount: loan.amount, step, next, remark}]);
+      const earlier = [approval.raisedBy || loan.addedBy, ...approval.trail.filter(t => t.action === 'Approved').map(t => t.by)];
+      if (APPROVAL_WAITING.includes(next)) await tell(db, next, loan, route[stepKey(next)] || [], profile.actor, remark);
+      else await tell(db, next, loan, [...earlier, ...(next === 'APPROVED' ? route.officeHr || [] : [])], profile.actor, remark);
+      await db.query('COMMIT');
+      return {decided: true, status: next, statusText: next === 'APPROVED' ? 'Approved' : approvalText(next)};
+    } catch (error) {
+      await db.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { db.release(); }
+  }
   return {
     /** ?find=text: employees of Employee Master. Otherwise every loan with its recoveries and schedule (?cancelled=1 too). */
     async loans(profile, params) {
-      access(profile);
-      const scope = await siteIds(pool, profile);
+      // An approver of a loan's step (RHR, Director) reads the loans waiting for them even without Payroll Management.
+      const payroll = hasPayroll(profile);
+      const scope = payroll ? await siteIds(pool, profile) : [];
       const find = text(params?.get?.('find')).slice(0, 100);
       if (find) {
+        access(profile);
         if (find.length < 2) return {employees: []};
         const number = employeeNumber(find);
         const {rows} = await pool.query(`${registerLines(true)} SELECT id,site_id,site_name,name,data FROM lines
@@ -288,13 +389,15 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         return {...loan, siteId: siteId ? String(siteId) : '', currentSite: here?.site || loan.site, currentSiteId: here?.siteId || (siteId ? String(siteId) : ''),
           employeeStatus: here?.status || ''};
       });
-      const inScope = scope === null ? placed : placed.filter(l => scope.map(String).some(id => id === l.siteId || id === l.currentSiteId));
-      const rows = inScope.map(({siteId, currentSiteId, ...loan}) => loan);
+      // In the login's sites, and every loan waiting for this login's approval wherever it is.
+      const inScope = placed.filter(l => scope === null || scope.map(String).some(id => id === l.siteId || id === l.currentSiteId) || canDecide(l, profile.actor));
+      if (!payroll && !inScope.length) access(profile);
+      const rows = inScope.map(({siteId, currentSiteId, ...loan}) => ({...loan, canDecide: canDecide(loan, profile.actor)}));
       const recs = await recoveriesOf(pool, rows.map(r => r.id));
       const day = today(), current = day.slice(0, 7);
       const salaryMonth = addMonth(current, -1);
       // inSalarySheet: what Pulse-II's sheet of last month takes and has not yet recorded (the rule of mis-loan-dues.mjs).
-      return {today: day, salaryMonth,
+      return {today: day, salaryMonth, approverOnly: !payroll,
         loans: rows.map(loan => ({...loan, recoveries: recs.get(loan.id), schedule: loanSchedule(loan, recs.get(loan.id), current),
           inSalarySheet: dueForMonth(loan, recs.get(loan.id), salaryMonth)}))};
     },
@@ -313,15 +416,22 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         const employee = person(found[0]);
         if (employee.status === 'LEFT') throw fail(`${employee.name} has left. A loan or advance is not given to a person who has left.`, 409);
         const id = randomUUID();
-        const plan = [{from: form.startMonth, emi: form.emi, reason: 'Sanctioned', by: profile.actor, at: new Date().toISOString()}];
+        // Office HR → RHR → Director of the employee's site (Approval Master › Loan), kept on the loan as it is now.
+        const route = await routeFor(db, employee.siteId, employee.site);
+        const step = firstStep(route, profile.actor), at = new Date().toISOString();
+        const approval = {route, raisedBy: profile.actor, trail: [{step: 'OFFICE_HR', action: step === 'RHR' ? 'Raised by Office HR' : 'Raised', by: profile.actor, at}]};
+        const plan = [{from: form.startMonth, emi: form.emi, reason: 'Sanctioned', by: profile.actor, at}];
         await db.query(`INSERT INTO hr_loans(id,employee_number,employee_id,name,site_id,site,department,designation,loan_type,purpose,sanction_date,issue_date,
-          amount,start_month,instalments,emi,first_part,plan,remarks,added_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::date,$12::date,$13,$14,$15,$16,$17,$18,$19,$20)`,
+          amount,start_month,instalments,emi,first_part,plan,remarks,added_by,approval_status,approval) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::date,$12::date,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
         [id, number, employee.employeeId, employee.name, employee.siteId, employee.site, employee.department, employee.designation, form.type, form.purpose,
-          form.sanctionDate, form.issueDate, form.amount, form.startMonth, form.instalments, form.emi, form.firstPart, JSON.stringify(plan), form.remarks, profile.actor]);
+          form.sanctionDate, form.issueDate, form.amount, form.startMonth, form.instalments, form.emi, form.firstPart, JSON.stringify(plan), form.remarks, profile.actor,
+          step, JSON.stringify(approval)]);
         await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'ADD','loans',$2,$3)",
-          [profile.actor, id, {employeeId: employee.employeeId, name: employee.name, site: employee.site, ...form}]);
+          [profile.actor, id, {employeeId: employee.employeeId, name: employee.name, site: employee.site, ...form, approval: step, route}]);
+        await tell(db, step, {id, ...form, employeeId: employee.employeeId, name: employee.name, site: employee.site}, route[stepKey(step)], profile.actor);
         await db.query('COMMIT');
-        return {added: true, id, employeeId: employee.employeeId, name: employee.name, type: form.type, amount: form.amount};
+        return {added: true, id, employeeId: employee.employeeId, name: employee.name, type: form.type, amount: form.amount, approvalStatus: step,
+          waitingFor: LOAN_STEP_LABELS[step], approvers: route[stepKey(step)]};
       } catch (error) {
         await db.query('ROLLBACK').catch(() => {});
         throw error;
@@ -330,7 +440,8 @@ export function createLoans(pool, {today = indiaDay} = {}) {
     /** {action:'edit'|'emi'|'foreclose'|'undoForeclose'|'recover'|'removeRecovery'|'cancel', ...} on one loan. */
     async loanAction(profile, id, input) {
       const action = text(input?.action);
-      if (action === 'start') return change(profile, id, async (db, loan, recs) => {
+      if (action === 'approve' || action === 'reject') return decide(profile, id, input);
+      if (action === 'start') return changeApproved(profile, id, async (db, loan, recs) => {
         if (recoveredTotal(recs) > 0 || loan.plan?.some(p => p.startedAt)) throw fail('EMI deductions have already started.', 409);
         if (loan.foreclosure) throw fail('Cancel the foreclosure before starting EMI deductions.', 409);
         const month = text(input?.month);
@@ -340,7 +451,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         await db.query('UPDATE hr_loans SET start_month=$2,plan=$3 WHERE id=$1', [id, month, JSON.stringify(plan)]);
         return {action: 'START_EMI', detail: {previousMonth: loan.startMonth, month, previousPlan: loan.plan}, result: {started: true, month}};
       });
-      if (action === 'emi') return change(profile, id, async (db, loan, recs) => {
+      if (action === 'emi') return changeApproved(profile, id, async (db, loan, recs) => {
         if (splitAdvance(loan)) throw fail('A salary advance of 1 or 2 months has no EMI: edit its months instead.');
         if (loan.foreclosure) throw fail('This loan is set to be foreclosed. Cancel the foreclosure first.', 409);
         const pending = round(loan.amount - recoveredTotal(recs));
@@ -356,7 +467,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         const months = Math.ceil(round(pending / emi * 100) / 100 - 1e-9);
         return {action: 'EMI_CHANGE', detail: {from, oldEmi: old, emi, pending, months, reason}, result: {changed: true, from, emi, months, endMonth: addMonth(from, months - 1)}};
       });
-      if (action === 'foreclose') return change(profile, id, async (db, loan, recs) => {
+      if (action === 'foreclose') return changeApproved(profile, id, async (db, loan, recs) => {
         if (splitAdvance(loan)) throw fail('A salary advance of 1 or 2 months is not foreclosed: record the recovery instead.');
         if (loan.foreclosure) throw fail('This loan is already set to be foreclosed.', 409);
         const pending = round(loan.amount - recoveredTotal(recs));
@@ -376,7 +487,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         await db.query('UPDATE hr_loans SET foreclosure=$2 WHERE id=$1', [id, JSON.stringify(foreclosure)]);
         return {action: 'FORECLOSE', detail: {month, mode, ref, amount: pending}, result: {foreclosed: true, month, mode, amount: pending}};
       });
-      if (action === 'undoForeclose') return change(profile, id, async (db, loan, recs) => {
+      if (action === 'undoForeclose') return changeApproved(profile, id, async (db, loan, recs) => {
         if (!loan.foreclosure) throw fail('This loan is not set to be foreclosed.', 409);
         const reason = reasonOf(input, 'why the foreclosure is cancelled');
         const fc = loan.foreclosure;
@@ -388,7 +499,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         await db.query('UPDATE hr_loans SET foreclosure=NULL WHERE id=$1', [id]);
         return {action: 'UNDO_FORECLOSE', detail: {foreclosure: fc, reason}, result: {undone: true}};
       });
-      if (action === 'recover') return change(profile, id, async (db, loan, recs) => {
+      if (action === 'recover') return changeApproved(profile, id, async (db, loan, recs) => {
         const pending = round(loan.amount - recoveredTotal(recs));
         const month = text(input?.month), amount = Number(input?.amount), mode = text(input?.mode), ref = text(input?.ref), note = text(input?.note);
         if (pending <= 0) throw fail('Nothing is pending on this loan / advance.', 409);
@@ -401,7 +512,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
           [recoveryId, id, month, amount, mode, ref, note, profile.actor]);
         return {action: 'RECOVER', detail: {month, amount, source: mode, ref, note}, result: {recorded: true, id: recoveryId, pending: round(pending - amount)}};
       });
-      if (action === 'removeRecovery') return change(profile, id, async (db, loan, recs) => {
+      if (action === 'removeRecovery') return changeApproved(profile, id, async (db, loan, recs) => {
         const recovery = live(recs).find(r => r.id === text(input?.recoveryId));
         if (!recovery) throw fail('This recovery is not on the loan any more.', 404);
         if (recovery.source === 'Payroll') throw fail('A recovery made by payroll stays: the payslip is issued with it.', 409);
@@ -435,8 +546,18 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         await db.query(`UPDATE hr_loans SET loan_type=$2,purpose=$3,sanction_date=$4::date,issue_date=$5::date,amount=$6,start_month=$7,instalments=$8,emi=$9,
           first_part=$10,plan=$11,remarks=$12 WHERE id=$1`, [id, form.type, form.purpose, form.sanctionDate, form.issueDate, form.amount, form.startMonth,
           form.instalments, form.emi, form.firstPart, JSON.stringify(plan), form.remarks]);
-        return {action: 'EDIT', detail: {changed, before: Object.fromEntries(changed.map(k => [k, before[k]])), after: Object.fromEntries(changed.map(k => [k, after[k]])), reason},
-          result: {edited: true, changed}};
+        // A new amount or schedule, or any edit of a rejected entry, goes Office HR → RHR → Director again (the route of now).
+        let again = '';
+        if (money || loan.approvalStatus === 'REJECTED') {
+          const route = await routeFor(db, loan.siteId, loan.site);
+          again = firstStep(route, profile.actor);
+          const approval = {route, raisedBy: profile.actor,
+            trail: [...(loan.approval?.trail || []), {step: 'OFFICE_HR', action: 'Edited and sent again', by: profile.actor, at: new Date().toISOString(), remark: reason}]};
+          await db.query('UPDATE hr_loans SET approval_status=$2,approval=$3 WHERE id=$1', [id, again, JSON.stringify(approval)]);
+          await tell(db, again, {...loan, ...form}, route[stepKey(again)], profile.actor, reason);
+        }
+        return {action: 'EDIT', detail: {changed, before: Object.fromEntries(changed.map(k => [k, before[k]])), after: Object.fromEntries(changed.map(k => [k, after[k]])), reason,
+          ...(again ? {sentAgain: again} : {})}, result: {edited: true, changed, ...(again ? {approvalStatus: again, waitingFor: LOAN_STEP_LABELS[again]} : {})}};
       });
       if (action === 'cancel') return change(profile, id, async (db, loan, recs) => {
         if (live(recs).length) throw fail('Something is already recovered on it, so it cannot be cancelled. Foreclose it or record the recovery.', 409);

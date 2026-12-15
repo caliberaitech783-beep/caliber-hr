@@ -40,7 +40,7 @@ export const bioLabel=(d:Pick<RectDay,'bio'|'kind'|'punches'>)=>d.kind==='correc
 const bioClass=(d:RectDay)=>d.bio==='MP'&&d.kind!=='corrected'?'dat-code '+(d.onePunch?'dat-mp-one':'dat-mp'):'rect-bio rect-'+(d.kind==='corrected'?'fixed':d.bio==='P'?'p':d.bio==='HD'||d.bio==='HM'?'orange':'red');
 const editableBio=(bio:string)=>(d:RectDay)=>d.kind==='editable'&&d.bio===bio;
 const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['editable','All editable',d=>d.editable],
- ['MP1','Single punch (MP, editable)',d=>editableBio('MP')(d)&&Boolean(d.onePunch)],['MP','Multiple punches (MP, editable)',d=>editableBio('MP')(d)&&!d.onePunch],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],['A','Absent (A, editable)',editableBio('A')],
+ ['MP1','Single punch (MP, editable)',d=>editableBio('MP')(d)&&Boolean(d.onePunch)],['MP','Multiple punches (MP, editable)',d=>editableBio('MP')(d)&&!d.onePunch],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],['A','Absent (A, editable)',d=>editableBio('A')(d)&&d.punches.length===0],
  ['corrected','Corrected (P*)',d=>d.kind==='corrected']];
 export const finalReportCode=(code:string)=>['MP','DO','HM'].includes(code)?'A':code;
 const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',A:'red',PL:'fixed',L:'red',CO:'orange',C:'plain',HC:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];

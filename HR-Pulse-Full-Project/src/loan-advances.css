@@ -112,3 +112,11 @@
 .la-fieldset{border:0;padding:0;margin:0;min-width:0}
 @media(max-width:1200px){.la-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:760px){.la-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.la-form,.la-panel .la-form{grid-template-columns:1fr}.la-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.la-dl{grid-template-columns:1fr}}
+
+/* Loan approval (Approval Master › Loan, 15 Dec 2026): the waiting note and the steps on the card. */
+.la-await{display:flex;align-items:center;justify-content:space-between;gap:12px;border-left:4px solid #d97706;background:#fffbeb;color:#78350f}
+.la-steps{list-style:none;margin:6px 0 10px;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.la-steps li{flex:1 1 150px;border:1px solid #e5e7eb;border-radius:8px;padding:6px 10px;background:#f9fafb;color:#374151}
+.la-steps li small{display:block;color:#6b7280;overflow-wrap:anywhere}
+.la-steps li.done{border-color:#86efac;background:#f0fdf4}
+.la-steps li.now{border-color:#f59e0b;background:#fffbeb;font-weight:600}

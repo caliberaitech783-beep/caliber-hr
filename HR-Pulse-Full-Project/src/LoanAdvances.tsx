@@ -22,13 +22,21 @@ type Plan={startedAt?:string;from:string;emi:number;reason:string;by:string;at:s
 type Foreclosure={month:string;mode:string;ref:string;amount:number;by:string;at:string;recoveryId?:string};
 export type Loan={id:string;employeeId:string;name:string;site:string;currentSite?:string;employeeStatus?:string;inSalarySheet?:number;department:string;designation:string;type:string;purpose:string;
  sanctionDate:string;issueDate:string;amount:number;startMonth:string;instalments:number;emi:number;firstPart:number;plan:Plan[];foreclosure:Foreclosure|null;remarks:string;
- addedBy:string;addedAt:string;cancelledBy:string;cancelledAt:string|null;cancelReason:string;recoveries:Recovery[];schedule:Schedule};
+ addedBy:string;addedAt:string;cancelledBy:string;cancelledAt:string|null;cancelReason:string;recoveries:Recovery[];schedule:Schedule;
+ approvalStatus?:string;approval?:Approval|null;canDecide?:boolean};
+/* Approval Master › Loan (owner, 15 Dec 2026): Office HR → RHR → Director. Nothing is deducted before the Director approves. */
+type Approval={route:{officeHr:string[];rhr:string[];directors:string[]};raisedBy:string;trail:{step:string;action:string;by:string;at:string;remark?:string}[]};
 type Person={employeeId:string;name:string;site:string;department:string;designation:string;status:string};
 type Derived={site:string;moved:boolean;recovered:number;sheet:number;pending:number;status:string;missed:number;next:Line|null;emiNow:number;end:string};
 export type Row=Loan&{d:Derived};
 
 const TYPES=['Loan','Advance','Salary Advance'];
-export const STATUSES=['Not started','Active','Closes on approval','Closed','Foreclosed','Cancelled'];
+export const STATUSES=['Waiting for Office HR','Waiting for RHR','Waiting for Director','Rejected','Not started','Active','Closes on approval','Closed','Foreclosed','Cancelled'];
+const WAITING:Record<string,string>={OFFICE_HR:'Waiting for Office HR',RHR:'Waiting for RHR',DIRECTOR:'Waiting for Director',REJECTED:'Rejected'};
+const STEP_NAMES:Record<string,string>={OFFICE_HR:'Office HR',RHR:'RHR',DIRECTOR:'Director'};
+/** Approved, or saved before loans had an approval. */
+export const isApproved=(loan:{approvalStatus?:string})=>!loan.approvalStatus||loan.approvalStatus==='APPROVED';
+export const isWaiting=(loan:{approvalStatus?:string;cancelledAt?:string|null})=>!loan.cancelledAt&&['OFFICE_HR','RHR','DIRECTOR'].includes(loan.approvalStatus||'');
 const OPENING_SOURCE='Opening (import)';
 export {monthText};
 export const addMonth=(ym:string,k:number)=>{let[y,m]=ym.split('-').map(Number);m+=k;y+=Math.floor((m-1)/12);m=((m-1)%12+12)%12+1;return `${y}-${String(m).padStart(2,'0')}`;};
@@ -69,6 +77,10 @@ function target(loan:Loan,month:string,balance:number){
 /** One loan as the screen shows it, with `salaryMonth` the salary month in progress (last month). */
 export function derive(loan:Loan,salaryMonth:string):Derived{
  const live=liveRecs(loan),s=loan.schedule,cancelled=!!loan.cancelledAt;
+ if(!cancelled&&!isApproved(loan)){
+  const site=loan.currentSite||loan.site;
+  return {site,moved:!!loan.currentSite&&loan.currentSite!==loan.site,recovered:0,sheet:0,pending:loan.amount,status:WAITING[loan.approvalStatus||'']||'Waiting for approval',missed:0,next:null,emiNow:0,end:s.endMonth};
+ }
  // The server sends what Pulse-II's sheet of that month takes and has not yet recorded; the schedule's line is the fallback.
  const sheet=cancelled?0:loan.inSalarySheet??s.lines.find(l=>l.month===salaryMonth&&(l.status==='Due'||l.status==='Foreclosure'))?.amount??0;
  const pending=round(Math.max(0,s.pending-sheet));
@@ -83,7 +95,7 @@ export function derive(loan:Loan,salaryMonth:string):Derived{
 export type MonthLine={row:Row;opening:number;given:number;due:number;recovered:number;sheet:number;short:number;closing:number;projected:boolean};
 /** A loan in one month: opening + given − recovered − in salary sheet = closing (a month not yet in salary: closing at the due). */
 export function monthLine(row:Row,month:string,salaryMonth:string):MonthLine|null{
- if(row.cancelledAt)return null;
+ if(row.cancelledAt||!isApproved(row))return null;
  const issued=row.issueDate.slice(0,7);
  if(issued>month)return null;
  const live=liveRecs(row);
@@ -108,6 +120,7 @@ export type DayEntry={day:string;kind:'Given'|'Recovered'|'Foreclosure'|'EMI cha
 export function dayEntries(rows:Row[]):DayEntry[]{
  const out:DayEntry[]=[];
  for(const row of rows){
+  if(!isApproved(row))continue;
   out.push({day:row.issueDate,kind:'Given',row,given:row.amount,recovered:0,details:`${row.type}${row.purpose?' · '+row.purpose:''} · sanctioned ${dmy(row.sanctionDate)}`,by:row.addedBy});
   for(const r of row.recoveries||[]){
    if(r.source===OPENING_SOURCE)continue;
@@ -183,6 +196,7 @@ function Overlay({label,onClose,children,wide=false}:{label:string;onClose:()=>v
 }
 
 export default function LoanAdvances({grant}:{grant:string}){
+ const[approverOnly,setApproverOnly]=useState(false),[decideRemark,setDecideRemark]=useState('');
  const[loans,setLoans]=useState<Loan[]>([]),[today,setToday]=useState(''),[salaryMonthRaw,setSalaryMonth]=useState(''),[showCancelled,setShowCancelled]=useState(false);
  const[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const[tab,setTab]=useState<Tab>('register'),[sites,setSites]=useState<string[]>([]),[siteMenu,setSiteMenu]=useState(false),[query,setQuery]=useState('');
@@ -196,7 +210,7 @@ export default function LoanAdvances({grant}:{grant:string}){
 
  async function load(cancelled=showCancelled){
   setLoading(true);
-  try{const result=await api<{loans:Loan[];today:string;salaryMonth?:string}>(grant,'loans'+(cancelled?'?cancelled=1':''));setLoans(result.loans);setToday(result.today);setSalaryMonth(result.salaryMonth||'');}
+  try{const result=await api<{loans:Loan[];today:string;salaryMonth?:string;approverOnly?:boolean}>(grant,'loans'+(cancelled?'?cancelled=1':''));setLoans(result.loans);setApproverOnly(!!result.approverOnly);setToday(result.today);setSalaryMonth(result.salaryMonth||'');}
   catch(e){setError((e as Error).message);}finally{setLoading(false);}
  }
  useEffect(()=>{void load(showCancelled);},[grant,showCancelled]);
@@ -212,7 +226,8 @@ export default function LoanAdvances({grant}:{grant:string}){
  const siteNames=useMemo(()=>[...new Set(rows.map(r=>r.d.site).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),[rows]);
  const scoped=rows.filter(r=>(!sites.length||sites.includes(r.d.site))&&
   (!query.trim()||[r.employeeId,r.name,r.d.site,r.site,r.purpose,r.remarks].join(' ').toLowerCase().includes(query.trim().toLowerCase())));
- const active=scoped.filter(r=>!r.cancelledAt);
+ const active=scoped.filter(r=>!r.cancelledAt&&isApproved(r));
+ const waiting=scoped.filter(isWaiting),forMe=rows.filter(r=>r.canDecide);
  const open=rows.find(r=>r.id===openId)||null;
  const months=useMemo(()=>{
   if(!salaryMonth)return [] as string[];
@@ -230,6 +245,7 @@ export default function LoanAdvances({grant}:{grant:string}){
   {label:`In ${monthText(salaryMonth)} salary sheet`,value:rupees(total(active,r=>r.d.sheet)),note:'waiting for approval',rows:active.filter(r=>r.d.sheet>0)},
   {label:'Pending',value:rupees(total(active,r=>r.d.pending)),note:'after the sheet is approved',rows:running},
   {label:`Due in ${monthText(nextMonth)}`,value:rupees(total(active,r=>r.d.next?.month===nextMonth?r.d.next.amount:0)),note:'next salary',rows:active.filter(r=>r.d.next?.month===nextMonth)},
+  {label:'Waiting for approval',value:String(waiting.length),note:forMe.length?`${forMe.length} waiting for you`:'Office HR → RHR → Director',rows:waiting,bad:forMe.length>0},
   {label:'Short / missed months',value:String(active.reduce((s,r)=>s+r.d.missed,0)),note:'past months with nothing taken',rows:active.filter(r=>r.d.missed>0),bad:active.some(r=>r.d.missed>0)},
  ];
 
@@ -320,8 +336,8 @@ export default function LoanAdvances({grant}:{grant:string}){
   if(!picked||busy||plan.error)return;
   setBusy(true);setError('');setMessage('');
   try{
-   const result=await api<{id:string;name:string;employeeId:string;type:string;amount:number}>(grant,'loans','POST',{employeeId:picked.employeeId,...entryBody(draft)});
-   setMessage(`${result.type} of ${rupees(result.amount)} saved for ${result.name} (${result.employeeId}).`);
+   const result=await api<{id:string;name:string;employeeId:string;type:string;amount:number;waitingFor?:string;approvers?:string[]}>(grant,'loans','POST',{employeeId:picked.employeeId,...entryBody(draft)});
+   setMessage(`${result.type} of ${rupees(result.amount)} saved for ${result.name} (${result.employeeId}).${result.waitingFor?` Sent to ${result.waitingFor}${result.approvers?.length?' ('+result.approvers.join(', ')+')':''} for approval; nothing is deducted until the Director approves.`:''}`);
    closeAdd();setOpenId(result.id);setPanel(null);
    await load();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -330,7 +346,7 @@ export default function LoanAdvances({grant}:{grant:string}){
  const runningOf=(employeeId:string)=>rows.filter(r=>r.employeeId===employeeId&&!r.cancelledAt&&r.d.pending>0.005);
 
  /* ----- Card actions ----- */
- function openCard(id:string){setOpenId(id);setPanel(null);setList(null);setError('');}
+ function openCard(id:string){setOpenId(id);setPanel(null);setList(null);setError('');setDecideRemark('');}
  function closeCard(){if(!busy){setOpenId(null);setPanel(null);}}
  function openPanel(next:Panel){
   if(!open)return;
@@ -338,6 +354,13 @@ export default function LoanAdvances({grant}:{grant:string}){
   setAct({from,emi:'',month:from,mode:next==='recover'?'Cash':'Salary deduction',ref:'',reason:'',amount:open.d.next?String(open.d.next.amount):'',note:''});
   if(next==='edit')setEditDraft(draftOf(open));
   setPanel(next);setError('');setMessage('');
+ }
+ async function decide(approve:boolean){
+  if(!open||busy)return;
+  setBusy(true);setError('');setMessage('');
+  try{const r=await api<{statusText:string}>(grant,`loans/${open.id}`,'POST',{action:approve?'approve':'reject',remark:decideRemark});
+   setMessage(approve?(r.statusText==='Approved'?'Approved. It is deducted from the first deduction month.':`Approved. Now ${r.statusText.toLowerCase()}.`):'Rejected.');setDecideRemark('');await load();}
+  catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  async function run(body:Record<string,unknown>,done:string){
   if(!open||busy)return;
@@ -371,13 +394,15 @@ export default function LoanAdvances({grant}:{grant:string}){
    <div className="la-title"><span className="la-icon"><Landmark/></span><div><small>PAYROLL MANAGEMENT</small><h1 id="loan-title">Loan and Advances</h1>
     <p>Loans, advances and salary advances of Employee Master. Each month's due goes into the salary sheet and counts as recovered when the salary is approved (Pulse-II) or finalized (HR Pulse payroll).</p></div></div>
    <div className="la-acts">
-    <button type="button" className="la-btn la-primary" disabled={busy} onClick={()=>{setAdding(true);setError('');setMessage('');}}><Plus/> New entry</button>
-    <button type="button" className="la-btn" disabled={busy} onClick={()=>{setImporting(true);setError('');setMessage('');}}><Upload/> Import from Excel</button>
+    {!approverOnly&&<button type="button" className="la-btn la-primary" disabled={busy} onClick={()=>{setAdding(true);setError('');setMessage('');}}><Plus/> New entry</button>}
+    {!approverOnly&&<button type="button" className="la-btn" disabled={busy} onClick={()=>{setImporting(true);setError('');setMessage('');}}><Upload/> Import from Excel</button>}
     <button type="button" className="la-btn" disabled={loading} onClick={()=>void exportTab()}><Download/> Export to Excel</button>
     <button type="button" className="la-btn la-icon-btn" aria-label="Refresh the loan list" disabled={loading||busy} onClick={()=>void load()}><RefreshCw/></button>
    </div>
   </div>
   {error&&!open&&!adding&&<p className="error" role="alert">{error}</p>}{message&&!open&&<p className="la-ok" role="status">{message}</p>}
+  {forMe.length>0&&<div className="la-card la-await" role="status"><b>{forMe.length} loan / advance entr{forMe.length===1?'y is':'ies are'} waiting for your approval.</b>
+   <button type="button" className="la-btn la-primary la-sm" onClick={()=>setList({title:'Waiting for your approval',rows:forMe})}>Open the list</button></div>}
 
   <div className="la-card la-bar">
    <div className="la-field"><span id="la-site-label">Site</span>
@@ -536,20 +561,34 @@ export default function LoanAdvances({grant}:{grant:string}){
     {(()=>{const pct=open.amount?Math.min(100,Math.round((open.d.recovered+open.d.sheet)/open.amount*100)):0;return <><div className="la-meter la-meter-big"><i style={{width:pct+'%'}}/></div>
      <small className="la-mut">{pct}% recovered (counting the salary sheet waiting for approval) · {open.cancelledAt?'cancelled':open.d.pending>0.005?`ends ${monthText(open.d.end)}`:'nothing pending'}</small></>;})()}
     {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="la-ok" role="status">{message}</p>}
+    {!open.cancelledAt&&!isApproved(open)&&<div className="la-action" role="group" aria-label="Approval">
+     <h3>Approval: Office HR → RHR → Director</h3>
+     <ol className="la-steps">{(()=>{const order=['OFFICE_HR','RHR','DIRECTOR'],at=order.indexOf(open.approvalStatus||''),trail=open.approval?.trail||[];
+      // Only what happened since it was last sent (an edit sends it again from the start).
+      const since=trail.slice(Math.max(0,trail.map(t=>t.action.startsWith('Raised')||t.action==='Edited and sent again').lastIndexOf(true)));
+      return order.map((step,i)=>{const list=open.approval?.route?.[step==='OFFICE_HR'?'officeHr':step==='RHR'?'rhr':'directors']||[];
+       const done=at>i,by=since.filter(t=>t.step===step&&t.action==='Approved').slice(-1)[0]||(step==='OFFICE_HR'?since[0]:undefined),now=at===i;
+       return <li key={step} className={done?'done':now?'now':''}><b>{STEP_NAMES[step]}</b> <small>{done?(by?`✓ ${by.by}, ${when(by.at)}`:'✓'):now?`waiting: ${list.join(', ')||'nobody set'}`:list.join(', ')}</small></li>;});})()}</ol>
+     {open.approvalStatus==='REJECTED'&&(()=>{const r=open.approval?.trail.filter(t=>t.action==='Rejected').slice(-1)[0];return r?<p className="la-bad">Rejected by {r.by}, {when(r.at)}: {r.remark}. Edit it to send it again.</p>:null;})()}
+     {open.canDecide?<><label className="la-field">Remark{' '}<small className="la-mut">(needed to reject)</small><input maxLength={500} value={decideRemark} onChange={e=>setDecideRemark(e.target.value)}/></label>
+      <div className="la-row"><button type="button" className="la-btn la-primary" disabled={busy} onClick={()=>void decide(true)}>Approve</button>
+       <button type="button" className="la-btn la-danger" disabled={busy||decideRemark.trim().length<5} onClick={()=>void decide(false)}>Reject</button></div></>
+      :isWaiting(open)&&<p className="la-mut">Nothing is deducted until the Director approves.</p>}
+    </div>}
     {!open.cancelledAt&&<div className="la-actions" role="group" aria-label="Actions">
-     <button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('edit')}>Edit</button>
-     {instalmentBased&&pendingOpen&&!open.foreclosure&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('emi')}>Change EMI</button>}
-     {instalmentBased&&pendingOpen&&!open.foreclosure&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('foreclose')}>Foreclose</button>}
-     {open.foreclosure&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('undo')}>Cancel foreclosure</button>}
-     {pendingOpen&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('recover')}>Record recovery</button>}
-     {!liveRecs(open).length&&<button type="button" className="la-btn la-sm la-danger" disabled={busy} onClick={()=>openPanel('cancel')}>Cancel entry</button>}
+     {!approverOnly&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('edit')}>Edit</button>}
+     {isApproved(open)&&instalmentBased&&pendingOpen&&!open.foreclosure&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('emi')}>Change EMI</button>}
+     {isApproved(open)&&instalmentBased&&pendingOpen&&!open.foreclosure&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('foreclose')}>Foreclose</button>}
+     {isApproved(open)&&open.foreclosure&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('undo')}>Cancel foreclosure</button>}
+     {isApproved(open)&&pendingOpen&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('recover')}>Record recovery</button>}
+     {!approverOnly&&!liveRecs(open).length&&<button type="button" className="la-btn la-sm la-danger" disabled={busy} onClick={()=>openPanel('cancel')}>Cancel entry</button>}
     </div>}
     {panel==='edit'&&<div className="la-action" role="group" aria-label="Edit entry"><h3>Edit {open.type.toLowerCase()}</h3>
      <EntryFields draft={editDraft} set={setE} lockMoney={moneyLocked}/>
      <p className={'la-plan'+(editPlan.error&&!moneyLocked?' la-plan-err':'')} aria-live="polite">{moneyLocked
       ?(open.foreclosure?'A foreclosure is set: cancel it to edit the type, amount, first month or instalments. Purpose, dates and remarks can be edited.'
        :'Something is already recovered: type, amount, first month and instalments stay; use Change EMI or Foreclose for the money. Purpose, dates and remarks can be edited.')
-      :editPlan.error||(editPlan.text?editPlan.text+'. Saving starts the EMI plan again from the first month.':'')}</p>
+      :editPlan.error||(editPlan.text?editPlan.text+'. Saving starts the EMI plan again from the first month'+(open.approvalStatus==='REJECTED'?' and sends it for approval again.':'; a change of the amount or schedule sends it Office HR → RHR → Director again.'):'')}</p>
      <label className="la-field">Reason for the edit<input maxLength={500} value={act.reason} placeholder="Wrong amount typed, purpose corrected" onChange={setA('reason')}/></label>
      {actionRow('Save changes',act.reason.trim().length<5||(!moneyLocked&&(!editPlan.text||!!editPlan.error)),()=>void run({action:'edit',...entryBody(editDraft),reason:act.reason},'Entry edited.'))}
     </div>}
@@ -630,6 +669,7 @@ export default function LoanAdvances({grant}:{grant:string}){
      <li><small>{dmy(open.sanctionDate)}</small> · <b>Sanctioned</b> {rupees(open.amount)} · issued {dmy(open.issueDate)} at {open.site}</li>
      {open.plan.slice(1).map((p,i)=><li key={i+p.from}><small>{dmy(indiaDay(p.at))}</small> · <b>{p.reason.startsWith('Edited')?'Edited':'EMI changed'}</b> {rupees(p.emi)} from {monthText(p.from)} · {p.reason} · {p.by}</li>)}
      {open.foreclosure&&<li><small>{dmy(indiaDay(open.foreclosure.at))}</small> · <b>Foreclosure</b> {rupees(open.foreclosure.amount)} in {monthText(open.foreclosure.month)} · {open.foreclosure.by}</li>}
+     {(open.approval?.trail||[]).map((t,i)=><li key={'a'+i}><small>{dmy(indiaDay(t.at))}</small> · <b>{t.action}</b> {STEP_NAMES[t.step]&&t.action!=='Edited and sent again'?`(${STEP_NAMES[t.step]})`:''} · {t.by}{t.remark?' · '+t.remark:''}</li>)}
      {open.cancelledAt&&<li><small>{dmy(indiaDay(open.cancelledAt))}</small> · <b>Cancelled</b> · {open.cancelReason}</li>}
     </ul>
    </div>
