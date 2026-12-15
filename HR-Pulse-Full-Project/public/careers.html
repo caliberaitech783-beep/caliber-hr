@@ -39,9 +39,9 @@ form input,form select{font:inherit;font-weight:400;padding:9px 11px;border:1px 
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .actions{display:flex;justify-content:flex-end;gap:8px}
 .ghost{border:1px solid var(--line);background:#fff;color:var(--p);border-radius:10px;padding:10px 16px;font:inherit;cursor:pointer}
-.msg{margin:0;padding:10px 12px;border-radius:9px;font-size:.9rem}
+.msg{margin:0;padding:10px 12px;border-radius:9px;font-size:.9rem}#done{margin:0 0 14px}
 .msg.err{background:#fff1f2;color:#9c1f2e}.msg.ok{background:#e9f7ef;color:#155c35}
-.trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.trap{display:none}
 footer{text-align:center;color:#8a8096;font-size:.8rem;padding:26px 10px}
 @media(max-width:560px){.two{grid-template-columns:1fr}header h1{font-size:1.6rem}}
 </style>
@@ -56,7 +56,7 @@ footer{text-align:center;color:#8a8096;font-size:.8rem;padding:26px 10px}
  <input id="q" type="search" placeholder="Search a job or a site" aria-label="Search jobs">
  <select id="site" aria-label="Site"><option value="">All sites</option></select>
 </div>
-<main><div class="jobs" id="jobs" aria-live="polite"><p class="empty">Reading the open jobs…</p></div></main>
+<main><p class="msg ok" id="done" role="status" hidden></p><div class="jobs" id="jobs" aria-live="polite"><p class="empty">Reading the open jobs…</p></div></main>
 <div class="shade" id="shade" role="dialog" aria-modal="true" aria-labelledby="formTitle">
  <form id="form" novalidate>
   <h2 id="formTitle">Apply</h2>
@@ -66,7 +66,7 @@ footer{text-align:center;color:#8a8096;font-size:.8rem;padding:26px 10px}
   <div class="two"><label>Current place<input name="place" maxlength="80"></label><label>Experience<select name="experience"><option value="">Choose…</option><option>Fresher</option><option>Less than 1 year</option><option>1 year</option><option>2 years</option><option>3 years</option><option>4 years</option><option>5 years</option><option>6 – 8 years</option><option>8 – 10 years</option><option>10 – 15 years</option><option>15 years and more</option></select></label></div>
   <div class="two"><label>Expected salary<input name="expectedSalary" maxlength="40"></label><label id="licenceBox">Driving licence no.<input name="licence" maxlength="60"></label></div>
   <label>Where did you see this job?<select name="source" id="source"></select></label>
-  <div class="trap" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+  <div class="trap" hidden aria-hidden="true"><label>Leave this empty<input name="hp_note" tabindex="-1" autocomplete="off"></label></div>
   <p class="msg" id="msg" hidden></p>
   <div class="actions"><button type="button" class="ghost" id="cancel">Close</button><button class="apply" id="send">Send application</button></div>
  </form>
@@ -94,7 +94,7 @@ footer{text-align:center;color:#8a8096;font-size:.8rem;padding:26px 10px}
    card.appendChild(row);box.appendChild(card);
   });
  }
- function open(j){current=j;var f=$('form');f.reset();$('msg').hidden=true;$('send').disabled=false;$('formTitle').textContent='Apply: '+j.designation;
+ function open(j){current=j;$('done').hidden=true;var f=$('form');f.reset();$('msg').hidden=true;$('send').disabled=false;$('formTitle').textContent='Apply: '+j.designation;
   $('formJob').textContent=j.site+' · '+j.number;$('licenceBox').style.display=j.driver?'':'none';$('shade').classList.add('on');f.elements.name.focus();}
  function close(){$('shade').classList.remove('on');}
  function say(text,ok){var m=$('msg');m.textContent=text;m.className='msg '+(ok?'ok':'err');m.hidden=false;}
@@ -104,13 +104,13 @@ footer{text-align:center;color:#8a8096;font-size:.8rem;padding:26px 10px}
  $('q').oninput=draw;$('site').onchange=draw;
  $('form').onsubmit=function(e){
   e.preventDefault();if(!current)return;var f=e.target,data={job:current.job};
-  ['name','mobile','email','place','experience','expectedSalary','licence','source','website'].forEach(function(k){data[k]=(f.elements[k].value||'').trim();});
+  ['name','mobile','email','place','experience','expectedSalary','licence','source','hp_note'].forEach(function(k){data[k]=(f.elements[k].value||'').trim();});
   if(data.name.length<2)return say('Write your full name.');
   if(!/^(\+?91|0)?[6-9]\d{9}$/.test(data.mobile.replace(/[\s-]/g,'')))return say('Write a 10-digit mobile number.');
   $('send').disabled=true;say('Sending…',true);
   fetch(API+'/api/careers/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
    .then(function(r){return r.json().catch(function(){return {};}).then(function(b){if(!r.ok)throw new Error(b.error||b.message||'The application could not be sent. Try again.');return b;});})
-   .then(function(){say('Thank you, '+data.name+'. Your application for '+current.designation+' is with our HR team. They will call you on '+data.mobile+'.',true);f.querySelectorAll('input,select').forEach(function(i){i.disabled=true;});})
+   .then(function(b){var d=$('done');d.textContent='Thank you, '+data.name+'. Your application for '+current.designation+(b&&b.number?' ('+b.number+')':'')+' is with our HR team. They will call you on '+data.mobile+'.';d.hidden=false;close();d.scrollIntoView({behavior:'smooth',block:'center'});})
    .catch(function(err){say(err.message);$('send').disabled=false;});
  };
  fetch(API+'/api/careers/jobs'+(asked?'?job='+encodeURIComponent(asked):''))

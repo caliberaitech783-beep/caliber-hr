@@ -92,6 +92,10 @@ export async function recruitmentScenario(pool) {
   // Applications: from the careers page and from HR. One mobile once per opening.
   await service.careersApply({job: 'REQ-26-27-001', name: 'Anil Verma', mobile: '9000000001', email: 'anil@example.com'}, '1');
   await assert.rejects(service.careersApply({job: 'REQ-26-27-001', name: 'Anil Again', mobile: '9000000001'}, '1'), {status: 409});
+  // A phone's autofill once filled the old off-screen "website" box and the application was dropped: it is kept now.
+  await service.careersApply({job: 'REQ-26-27-001', name: 'Arjun Autofill', mobile: '9000000008', website: 'https://example.com'}, '1');
+  assert.ok((await pool.query("SELECT 1 FROM hr_recruitment_candidates WHERE mobile='9000000008'")).rows.length, 'an autofilled website box never drops a real application');
+  await pool.query("DELETE FROM hr_recruitment_candidates WHERE mobile='9000000008'");
   for (const [name, mobile] of [['Bina Sahu', '9000000002'], ['Chetan Pal', '9000000003']]) await act(sitehr, {action: 'addCandidate', openingId: raised.id, name, mobile, source: 'Walk-in'});
   let view = await one(sitehr, raised.id);
   assert.deepEqual(view.stages, ['Applied', 'Shortlisted', 'HR round', 'Director round', OFFER_WAITING, OFFER_SENT, FINAL]);
