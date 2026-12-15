@@ -335,8 +335,7 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
         if (!isDate(joiningDate) || joiningDate < today()) throw fail('Choose a joining date from today on.');
         fields.offer = {salary, joiningDate, proposedBy: actor, proposedAt: new Date().toISOString()};
         note = `Offer ${salary}, joining ${joiningDate}`;
-        await tell(db, opening, `offer:${candidate.id}:${candidate.version}`, DIRECTORS, ['💼 Offer waiting for a Director', `${candidate.name} · ${head(opening)}`,
-          `Salary: ${salary} · joining ${joiningDate}`, `Proposed by ${actor}`], actor, offerMarkup(candidate.id));
+        /* Owner, 15 Dec 2026: "offer letter Telegram pe mat bhejo": no offer on Telegram; the Directors approve it in HR Pulse. */
       }
       if (next === FINAL) {
         if (candidate.stage !== OFFER_SENT) throw fail('Only a candidate with an offer sent can accept it.', 409);
@@ -355,8 +354,6 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       await saveCandidate(db, candidate, {stage: OFFER_SENT, offer: {...candidate.offer, approvedBy: actor, approvedAt: new Date().toISOString()}}, event(actor, 'Offer approved by Director'));
       await audit(db, actor, 'APPROVE_OFFER', candidate.id, {number: opening.number, name: candidate.name, offer: candidate.offer, ...(input?.telegram ? {telegram: true} : {})});
       closing.push({like: offerKey(opening.id, candidate.id) + '%', note: `✅ Offer approved by ${actor} on ${stamp()}${input?.telegram ? ' (Telegram)' : ''}.\nNothing more to do here.`});
-      await tell(db, opening, `offer-ok:${candidate.id}:${candidate.version}`, [candidate.offer?.proposedBy], ['✅ Offer approved', `${candidate.name} · ${head(opening)}`,
-        `Approved by ${actor}. Send the offer to the candidate and mark it accepted when the candidate accepts.`], actor);
       return {approved: true};
     },
     async rejectCandidate(db, profile, input, closing) {
