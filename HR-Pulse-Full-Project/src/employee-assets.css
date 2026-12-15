@@ -1,0 +1,15 @@
+/* Employee Master › Assets (owner, 15 Dec 2026). Classes start with ea-. */
+.ea-section{min-width:0}
+.ea-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px}
+.ea-bar .mp-grow{flex:1}
+.ea-head{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.ea-table td{vertical-align:top}
+.ea-table .ea-item{font-size:12.5px;line-height:1.4;padding:2px 0;min-width:180px;overflow-wrap:normal}
+.ea-table .ea-item+.ea-item{border-top:1px dashed #e4daee;margin-top:3px;padding-top:4px}
+.ea-table .ea-lost{color:#b3303f}
+.ea-table .ea-num{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.ea-panel-head{margin:18px 0 8px;font-size:14px}
+.ea-panel-table td,.ea-panel-table th{padding:8px;font-size:12.5px;vertical-align:top}
+.ea-form{margin-top:6px}
+.ea-check{display:flex!important;align-items:center;gap:8px;flex-direction:row!important}
+.ea-check input{width:auto}

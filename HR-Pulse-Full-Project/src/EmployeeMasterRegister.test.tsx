@@ -112,7 +112,8 @@ it('shows populated Employee Master fields and exports every source column for t
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByText('First employee');
   const sections=within(screen.getByLabelText('Employee Master detail sections'));
-  expect(sections.getAllByRole('button')).toHaveLength(8);
+  // The eight sections of Update Existing Employee, then Assets (owner, 15 Dec 2026).
+  expect(sections.getAllByRole('button')).toHaveLength(9);
   expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
   expect(screen.getByText('AF-001')).toBeVisible();
   expect(screen.queryByRole('columnheader',{name:'NOMINEE NAME'})).toBeNull();
@@ -130,7 +131,7 @@ it('shows populated Employee Master fields and exports every source column for t
   expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
   for(const heading of ['BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE'])expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
   for(const value of ['SBI','SBIN0001234','00123','BANK'])expect(screen.getByRole('cell',{name:value})).toBeVisible();
-  for(const section of sections.getAllByRole('button').slice(4)){
+  for(const section of sections.getAllByRole('button').slice(4,8)){
     fireEvent.click(section);
     expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toBeVisible();
     expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();

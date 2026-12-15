@@ -260,7 +260,7 @@ export function createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,
         open:{k,name:String(one.site).slice(0,120)}})),'A click on a site lists its rates.');
     }
     if(k==='assets'){
-      const rows=scoped(await ctx.read('asset register',`SELECT a.tag,c.name AS category,COALESCE(a.serial,'') AS serial,a.site_id::text AS site_id,a.status,a.employee_id::text AS employee_id,COALESCE(e.name,'') AS employee,COALESCE(e.code,'') AS employee_code,COALESCE(e.status,'') AS employee_status,a.updated_at
+      const rows=scoped(await ctx.read('asset register',`SELECT a.tag,c.name AS category,COALESCE(a.serial,'') AS serial,a.site_id::text AS site_id,a.status,a.employee_id::text AS employee_id,COALESCE(e.name,a.data->'holder'->>'name','') AS employee,COALESCE(e.code,a.data->'holder'->>'code','') AS employee_code,COALESCE(e.status,'') AS employee_status,a.updated_at
         FROM hr_asset_register a JOIN hr_asset_categories c ON c.id=a.category_id LEFT JOIN hr_records e ON e.id=a.employee_id ORDER BY a.tag LIMIT 5000`))
         .filter(row=>(!spec.status||(spec.status==='repairLost'?['Under Repair','Lost'].includes(row.status):row.status===spec.status))&&(!spec.category||row.category===spec.category)&&(spec.f!=='left'||(row.status==='Assigned'&&row.employee_status==='INACTIVE')));
       return answer('Assets'+[spec.f==='left'&&'with employees who left',spec.status==='repairLost'?'under repair or lost':spec.status,spec.category].filter(Boolean).map(part=>' · '+part).join(''),[['tag','Asset'],['category','Category'],['serial','Serial no.'],['site','Site'],['status','State'],['employee','With'],['changed','Last changed']],
