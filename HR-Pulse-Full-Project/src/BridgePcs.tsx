@@ -3,6 +3,7 @@ import {Copy,Download,KeyRound,Plus,Trash2} from 'lucide-react';
 import {api,downloadBlob,type Lookup} from './api';
 import bridgeProgram from '../integrations/attendance-bridge/hr_pulse_bridge.py?raw';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {siteIdChoices} from './offeredSites';
 
 /* Bridge PCs per site (owner, 22 Nov 2026; server/attendance-bridges.mjs). Each site's bridge PC has its own key; a
    machine belongs to the bridge PC it reports to and a fetch goes only to that bridge PC. The key is shown once, when it
@@ -39,7 +40,7 @@ export default function BridgePcs({grant,bridges,sites,canManage,onSaved,onError
    {canManage&&<button type="button" className="primary" disabled={busy||adding} onClick={()=>{setAdding(true);setMade(null);onError('');}}><Plus/>Add bridge PC</button>}
   </div>
   {adding&&canManage&&<form className="attendance-filters machine-form" aria-label="Add bridge PC" onSubmit={add}>
-   <label>Site<select name="siteId" required disabled={busy} defaultValue=""><option value="">Choose site…</option>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+   <label>Site<select name="siteId" required disabled={busy} defaultValue=""><option value="">Choose site…</option>{siteIdChoices(sites).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    <label>Bridge PC name<input name="name" required maxLength={80} placeholder="e.g. Sasti weighbridge PC"/></label>
    <button className="primary" disabled={busy}>{busy?'Saving…':'Add bridge PC'}</button>
    <button type="button" disabled={busy} onClick={()=>setAdding(false)}>Cancel</button>

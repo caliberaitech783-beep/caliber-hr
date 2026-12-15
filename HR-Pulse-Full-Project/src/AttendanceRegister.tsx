@@ -6,6 +6,7 @@ import AttendanceRoster from './AttendanceRoster';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
 import {SortableHeader,useTableSort,type SortState} from './sorting/SortableHeader';
 import {StepSection} from './steps/StepSection';
+import {siteNameChoices} from './offeredSites';
 
 /* Registers built from the server day calculation (GET attendance/register),
    which applies Other Masters › HR Policy Master to biometric punches. */
@@ -175,7 +176,7 @@ export default function AttendanceRegister({grant,mode}:{grant:string;mode:Regis
    {mode==='week-day'&&<><div className="module-tabs" aria-label="Register period"><button type="button" aria-pressed={!weekly} className={!weekly?'selected':''} onClick={()=>setWeekly(false)}>Daily</button><button type="button" aria-pressed={weekly} className={weekly?'selected':''} onClick={()=>setWeekly(true)}>Weekly</button></div>
     <label>{weekly?'Week of':'Date'}<input type="date" value={day} max={today} onChange={e=>e.target.value&&setDay(e.target.value)}/></label></>}
    {(mode==='site'||mode==='miss')&&<><label>From<input type="date" value={from} max={to} onChange={e=>e.target.value&&setFrom(e.target.value)}/></label><label>To<input type="date" value={to} min={from} max={today} onChange={e=>e.target.value&&setTo(e.target.value)}/></label></>}
-   {mode!=='site'&&<label>Site<select value={site} onChange={e=>{setSite(e.target.value);setDepartment('');}}><option value="">All sites</option>{sites.map(s=><option key={s}>{s}</option>)}</select></label>}
+   {mode!=='site'&&<label>Site<select value={site} onChange={e=>{setSite(e.target.value);setDepartment('');}}><option value="">All sites</option>{siteNameChoices(sites,site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>}
    {roster&&<label>Department<select value={department} onChange={e=>setDepartment(e.target.value)}><option value="">All departments</option>{departments.map(d=><option key={d}>{d}</option>)}</select></label>}
    {mode!=='site'&&<label>Employee<input type="search" value={search} placeholder={roster?'Name, ID, department or designation':'Name, code or designation'} onChange={e=>setSearch(e.target.value)}/></label>}
    {!roster&&<span>{loading?'Loading…':current?`${rows.length} employee${rows.length===1?'':'s'}`:''}</span>}

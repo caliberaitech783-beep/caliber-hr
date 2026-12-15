@@ -4,6 +4,7 @@ import {api,type Lookup} from './api';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './manual-biometric.css';
+import {siteNameChoices} from './offeredSites';
 
 /* Attendance Management › Biometric Attendance › Machine Master (owner, 12 Dec 2026).
    Every biometric machine whose USB .DAT file HR imports is kept here once, under its site, by the machine no. (Device ID)
@@ -71,7 +72,7 @@ export default function DatMachineMaster({grant,onImport}:{grant:string;onImport
 
  return <section className="data-card manual-biometric machine-master" aria-label="Machine Master">
   <div className="attendance-filters">
-   <label>Site<select value={site} onChange={e=>setSite(e.target.value)}><option value="">All sites</option>{sites.map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+   <label>Site<select value={site} onChange={e=>setSite(e.target.value)}><option value="">All sites</option>{siteNameChoices(sites,site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    <label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All</option><option>Active</option><option>Inactive</option></select></label>
    <span className="mm-grow"/>
    <button type="button" disabled={!sorted.length} onClick={exportExcel}><Download/>Export Excel</button>
@@ -98,7 +99,7 @@ export default function DatMachineMaster({grant,onImport}:{grant:string;onImport
   {draft&&<div className="modal-backdrop"><section className="modal small-modal mm-modal" role="dialog" aria-modal="true" aria-labelledby="mm-dialog">
    <div className="modal-heading"><h2 id="mm-dialog">{draft.key?`Edit machine no. ${draft.machineNo} · ${draft.site}`:'Add machine'}</h2><button aria-label="Close" disabled={saving} onClick={()=>setDraft(null)}>×</button></div>
    <div className="mm-form">
-    <label className="mm-wide">Site<select value={draft.site} disabled={Boolean(draft.key)} onChange={e=>setDraft({...draft,site:e.target.value})}><option value="">Select a site</option>{[...new Set([...sites,draft.site].filter(Boolean))].map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+    <label className="mm-wide">Site<select value={draft.site} disabled={Boolean(draft.key)} onChange={e=>setDraft({...draft,site:e.target.value})}><option value="">Select a site</option>{siteNameChoices(sites,draft.site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
     <label>Machine no. (Device ID)<input inputMode="numeric" value={draft.machineNo} disabled={Boolean(draft.key)} placeholder="e.g. 3" onChange={e=>setDraft({...draft,machineNo:e.target.value.replace(/\D/g,'').slice(0,3)})}/></label>
     <label>Machine name<input value={draft.name} maxLength={80} placeholder="e.g. Main gate" onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
     <label>Location<input value={draft.location} maxLength={80} placeholder="e.g. Workshop" onChange={e=>setDraft({...draft,location:e.target.value})}/></label>

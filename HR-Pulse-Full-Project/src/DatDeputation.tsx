@@ -3,6 +3,7 @@ import {KeyRound,RefreshCw,Search,Send,Shuffle} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './rectification.css';
+import {siteNameChoices} from './offeredSites';
 
 /* Working at another site (owner, 8 Dec 2026): an employee of one site (his home site) who works and punches at another
    site's machines for some dates. HR enters the Employee ID, the site where he works, the machine user ID he punches with
@@ -92,7 +93,7 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
  return <section className="data-card manual-biometric rectification" aria-label="Working at another site">
   {!start&&<><h2><Shuffle/>Working at another site</h2>
   <p className="help-text">For an employee who works and punches at another site's machines for some days. On the dates saved here, his punches there count at his own site (Other Staff, Rectification, Final Report, salary and Pulse-II), and the other site leaves them out. Saved and ended only with the OTP of his own site's PM. Days already locked change only when Final Report › Refresh leave / OD / punches on locked days is pressed at both sites.</p>
-  <div className="roster-filters"><label>His own site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select site'}</option>{(sites||[]).map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+  <div className="roster-filters"><label>His own site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select site'}</option>{siteNameChoices(sites||[],site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    {site&&<button type="button" disabled={Boolean(busy)} onClick={()=>void load(site)}><RefreshCw className={busy==='load'?'spin':undefined}/>Show again</button>}</div></>}
   {start&&!view&&!problem&&<p className="roster-hint">Loading…</p>}
   {!site&&<p className="roster-hint">Select the employee's own site first.</p>}
@@ -108,7 +109,7 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
      {line&&<span className="roster-saved" aria-label="Employee found">{line.code} {line.name}{line.designation?` · ${line.designation}`:''}</span>}
     </div>
     <div className="roster-filters">
-     <label>Working at<select value={workSite} onChange={e=>{setWorkSite(e.target.value);setCheck(null);}}><option value="">Select site</option>{view.machineSites.map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+     <label>Working at<select value={workSite} onChange={e=>{setWorkSite(e.target.value);setCheck(null);}}><option value="">Select site</option>{siteNameChoices(view.machineSites,workSite).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
      <label>Machine user ID there<input value={machineId} placeholder="ID on that site's machine" onChange={e=>{setMachineId(e.target.value);setCheck(null);}}/></label>
      <label>From date<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setCheck(null);}}/></label>
      <label>To date<input type="date" value={to} min={from||undefined} onChange={e=>{setTo(e.target.value);setCheck(null);}}/></label>

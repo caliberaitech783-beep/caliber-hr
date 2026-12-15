@@ -5,7 +5,7 @@ import {Records} from './Modules';
 // @ts-expect-error Shared server schema is JavaScript.
 import {modules} from '../server/modules.mjs';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
-const lookups=[{id:'employee',kind:'employees',code:'CMLL00012',name:'Ankit Tiwari',site_id:'home'},{id:'e2',kind:'employees',code:'CMLL00031',name:'Ravi Kumar',site_id:'home'},{id:'e3',kind:'employees',code:'CMLL00077',name:'Pauni Person',site_id:'far'},{id:'home',kind:'sites',code:'SASTI',name:'Sasti OC'},{id:'far',kind:'sites',code:'PAUNI',name:'Pauni OC'},{id:'d1',kind:'designations',code:'SUP',name:'Supervisor'}];
+const lookups=[{id:'employee',kind:'employees',code:'CMLL00012',name:'Ankit Tiwari',site_id:'home'},{id:'e2',kind:'employees',code:'CMLL00031',name:'Ravi Kumar',site_id:'home'},{id:'e3',kind:'employees',code:'CMLL00077',name:'Pauni Person',site_id:'far'},{id:'home',kind:'sites',code:'SASTI',name:'Sasti OC'},{id:'far',kind:'sites',code:'WCL-GAURI',name:'Gauri Pauni OC'},{id:'d1',kind:'designations',code:'SUP',name:'Supervisor'}];
 const transferModule={title:'Employee transfers',menu:'Employee Master',fields:modules.employeeTransfers.fields,autoCode:true,canWrite:true};
 function search(label:string,query:string){
  const input=screen.getByRole('combobox',{name:label});
@@ -37,7 +37,7 @@ it('transfer form lists the site employees, fills the current posting and offers
  expect(screen.queryByLabelText(/Transfer reference/)).toBeNull();
  expect((screen.getByLabelText(/Transfer date/) as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
  expect(screen.getByLabelText(/^Employee/)).toBeDisabled();
- pick('From location','sast','Sasti OC');
+ pick('From location','sast','Sasti OB');
  const employee=screen.getByRole('combobox',{name:'Employee'});
  await waitFor(()=>expect(employee).toBeEnabled());
  const staff=search('Employee','');
@@ -56,8 +56,8 @@ it('transfer form lists the site employees, fills the current posting and offers
  await waitFor(()=>expect(screen.getByLabelText(/From designation/)).toHaveValue('Operator'));
  pick('From designation','oper','Operator');
  pick('From reporting manager','00005','CMLL00005 · R. Sharma – Manager');
- expect(search('To location','').queryByText('Sasti OC')).toBeNull();
- pick('To location','pauni','Pauni OC');
+ expect(search('To location','').queryByText('Sasti OB')).toBeNull();
+ pick('To location','pauni','Gauri Pauni OB');
  const managers=search('To reporting manager','00099');
  fireEvent.click(await managers.findByRole('option',{name:'CMLL00099 · P. Rao – Project Manager'}));
  expect(screen.getByRole('combobox',{name:'To reporting manager'})).toHaveValue('CMLL00099 · P. Rao – Project Manager');
@@ -74,13 +74,13 @@ it('draws transfers as cards with the approval step bar',async()=>{
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>new Response(JSON.stringify(url.endsWith('/lookups')?lookups:{rows:[row],total:1,page:1,pageSize:50}))));
  render(<Records grant="t" kind="employeeTransfers" module={transferModule} notice={()=>{}} actionLabel="Create transfer"/>);
  expect(await screen.findByText('Pending · step 3 of 6')).toBeTruthy();
- expect(screen.getByText(/Sasti OC → Pauni OC/)).toBeTruthy();
+ expect(screen.getByText(/Sasti OC → Gauri Pauni/)).toBeTruthy();
  for(const step of ['Submitted','Site HR','PM','Office HR','Regional HR Head','Director'])expect(screen.getByText(step)).toBeTruthy();
  expect(screen.queryByRole('table')).toBeNull();
 });
 
 it('lists each site name once and clears employee options when switching to an empty site',async()=>{
- const more=[...lookups,{id:'home2',kind:'sites',code:'SASTI',name:'Sasti OC'},{id:'e9',kind:'employees',code:'CMLL00009',name:'Dup Site Person',site_id:'home2'},{id:'empty',kind:'sites',code:'NEW',name:'New Site'}];
+ const more=[...lookups,{id:'home2',kind:'sites',code:'SASTI',name:'Sasti OC'},{id:'e9',kind:'employees',code:'CMLL00009',name:'Dup Site Person',site_id:'home2'},{id:'empty',kind:'sites',code:'WCL-MAJRI',name:'Majri OC'}];
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>new Response(JSON.stringify(url.endsWith('/lookups')?more:url.includes('transfer-options')?{
   employees:url.includes('fromSiteId=home')?[{value:'e9',label:'CMLL00009 · Dup Site Person'}]:[],
   designations:[],fromManagers:[],toManagers:[]
@@ -88,13 +88,13 @@ it('lists each site name once and clears employee options when switching to an e
  render(<Records grant="t" kind="employeeTransfers" module={transferModule} notice={()=>{}} actionLabel="Create transfer"/>);
  await waitFor(()=>expect(screen.getByRole('button',{name:'Create transfer'})).toBeEnabled());
  fireEvent.click(screen.getByRole('button',{name:'Create transfer'}));
- expect(search('From location','').getAllByRole('option',{name:'Sasti OC'})).toHaveLength(1);
- pick('From location','sasti','Sasti OC');
+ expect(search('From location','').getAllByRole('option',{name:'Sasti OB'})).toHaveLength(1);
+ pick('From location','sasti','Sasti OB');
  await waitFor(()=>expect(screen.getByRole('combobox',{name:'Employee'})).toBeEnabled());
  const staff=search('Employee','dup');
  expect(staff.getByText('CMLL00009 · Dup Site Person')).toBeTruthy();
  expect(staff.queryByText('CMLL00077 · Pauni Person')).toBeNull();
- pick('From location','new','New Site');
+ pick('From location','majri','Majri OB');
  expect(screen.queryByText('CMLL00009 · Dup Site Person')).toBeNull();
  expect(await screen.findByPlaceholderText('No employees with an ID are available at this site')).toBeDisabled();
 });

@@ -12,6 +12,7 @@ import {importState} from './DatMachineMaster';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {listKey} from './smartPrint/smartPrintModel';
+import {siteNameChoices} from './offeredSites';
 
 /* Attendance Management › Biometric Attendance › Manual Biometric (owner, 28 Nov 2026).
    HR imports each machine's USB .DAT file (one machine at a time), checks it before anything is saved, and sees the
@@ -138,7 +139,7 @@ export default function ManualBiometric({grant,otherStaff=false,jump,onMachineMa
   .catch(e=>{if(live){setSites([]);setError((e as Error).message);}});return()=>{live=false;};},[grant]);
  return <section className="data-card manual-biometric" aria-label={otherStaff?'Other Staff':'Manual Biometric'}>
   <div className="attendance-filters">
-   <label>Site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select a site'}</option>{[...new Set([...(sites||[]),site].filter(Boolean))].map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+   <label>Site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select a site'}</option>{siteNameChoices(sites||[],site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
   </div>
   {error&&<p className="error" role="alert">Sites could not be loaded: {error}</p>}
   {!otherStaff&&<div className="module-tabs" role="tablist" aria-label="Manual Biometric">{TABS.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={tab===id} className={tab===id?'selected':''} onClick={()=>setTab(id)}>{label}</button>)}</div>}

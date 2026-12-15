@@ -1,12 +1,16 @@
 import {useState,type ReactNode} from 'react';
 import './approvalMaster.css';
+import {siteChoices} from './offeredSites';
 
 /* Approval Master (owner, 12 December 2026, after a preview): counts on top, every site with its status on the left,
    the chosen site's approvers on the right. */
 export type SiteItem={key:string;name:string;group:string;state:string;label:string;tone:'ok'|'warn'|'off'};
 
-export default function SitePicker({label,items,filters,selected,onPick,disabled=false,children}:{label:string;items:SiteItem[];filters:{key:string;label:string}[];selected:string;onPick:(key:string)=>void;disabled?:boolean;children:ReactNode}){
+export default function SitePicker({label,items:allItems,filters,selected,onPick,disabled=false,children}:{label:string;items:SiteItem[];filters:{key:string;label:string}[];selected:string;onPick:(key:string)=>void;disabled?:boolean;children:ReactNode}){
  const[filter,setFilter]=useState('all'),[query,setQuery]=useState('');
+ /* Owner, 15 Dec 2026: the offered sites only, by their names (src/offeredSites.ts); the site chosen stays listed. */
+ const byKey=new Map(allItems.map(i=>[i.key,i]));
+ const items=siteChoices(allItems,i=>({value:i.key,name:i.name,code:i.key}),byKey.has(selected)?selected:'').map(c=>({...byKey.get(c.value) as SiteItem,name:c.label}));
  const active=filters.some(f=>f.key===filter)?filter:'all';
  const text=query.trim().toLowerCase();
  const shown=items.filter(i=>(active==='all'||i.state===active)&&i.name.toLowerCase().includes(text));
