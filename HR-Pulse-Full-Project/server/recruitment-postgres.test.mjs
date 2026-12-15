@@ -157,6 +157,15 @@ export async function recruitmentScenario(pool) {
   const step = async extra => { const c = dv.candidates[0]; await act(sitehr, {action: 'move', openingId: drive.id, candidateId: c.id, version: c.version, ...extra}); dv = await one(sitehr, drive.id); };
   await step(); await step();
   assert.equal(dv.candidates[0].stage, 'Vehicle trial');
+  // The Trial Form to pick: PASS forms of the opening's site only, name and date, never an identity number.
+  const trial = (code, siteName, result, name) => pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE','t','t')",
+    [code, name, JSON.stringify({site: siteName, stage: 'APPROVAL', fields: {'Name of candidate': name, Result: result, 'Trial date & time': '2026-12-10T10:00', 'Aadhaar no.': '123412341234'}})]);
+  await trial('TF/2026-27/015', 'Jayant OB', 'PASS', 'Dinesh Uike');
+  await trial('TF/2026-27/016', 'Jayant OB', 'FAIL', 'Failed Person');
+  await trial('TF/2026-27/017', 'Majri OC', 'PASS', 'Other Site Person');
+  const picked = await service.recruitment(sitehr, new URLSearchParams({trials: drive.id}));
+  assert.deepEqual(picked, {trials: [{number: 'TF/2026-27/015', name: 'Dinesh Uike', on: '2026-12-10'}]}, 'the site\'s passed trials only, no Aadhaar');
+  await assert.rejects(service.recruitment(pm, new URLSearchParams({trials: drive.id})), {status: 403}, 'only a login with the menu');
   await assert.rejects(step(), /Trial Form number/);
   await assert.rejects(step({tfNumber: 'TF-15'}), /Trial Form number/);
   await step({tfNumber: 'tf/2026-27/015'});
