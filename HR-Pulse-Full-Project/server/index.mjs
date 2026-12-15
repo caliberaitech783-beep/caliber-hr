@@ -16,6 +16,7 @@ import {approveNovemberOd} from './approve-november-od.mjs';
 import {presentOnLockedDays,takeBackReplaced,undoLockedDays} from './biometric-exceptions.mjs';
 import {ensureRequestSiteColumn,backfillRequestSites} from './request-site-setup.mjs';
 import {seedCompliance} from './compliance.mjs';
+import {seedTaskPeople} from './tasks.mjs';
 
 for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER']) {
   if (!process.env[key]) throw new Error(`Missing required setting: ${key}`);
@@ -63,6 +64,9 @@ await takeBackReplaced(pool)
 await presentOnLockedDays(pool)
   .then(r=>{if(r.updated||r.added)console.log(`Biometric exception: ${r.updated} locked days made P, ${r.added} added.`);})
   .catch(error=>console.error('Biometric exception over locked days failed:',error instanceof Error?error.message:error));
+// Task Management (tasks-schema.sql, tasks.mjs): its tables and the fixed people. HR Pulse must start even if they cannot be made.
+await pool.query(await readFile(new URL('./tasks-schema.sql',import.meta.url),'utf8')).then(()=>seedTaskPeople(pool))
+  .catch(error=>console.error('Task tables could not be set up:',error instanceof Error?error.message:error));
 // Recruitment Management (recruitment-schema.sql). HR Pulse must start even if it cannot be made; the page then says so.
 await pool.query(await readFile(new URL('./recruitment-schema.sql',import.meta.url),'utf8'))
   .catch(error=>console.error('Recruitment tables could not be set up:',error instanceof Error?error.message:error));
@@ -95,6 +99,8 @@ let incrementsApplying=false;const applyIncrements=async()=>{if(incrementsApplyi
 void applyIncrements();const incrementTimer=setInterval(applyIncrements,30*60*1000);incrementTimer.unref();
 // Compliance reminders on the CALIBER HR bot (due dates, late filings, licences ending), checked every hour.
 let complianceReminding=false;const complianceTimer=setInterval(async()=>{if(complianceReminding)return;complianceReminding=true;try{await service.complianceReminders();}catch{console.error('Compliance reminders failed');}finally{complianceReminding=false;}},60*60*1000);complianceTimer.unref();
+// Task reminders on the CALIBER HR bot (the day's list from 9:00, late steps, no update), every 15 minutes, each once.
+let taskReminding=false;const taskTimer=setInterval(async()=>{if(taskReminding)return;taskReminding=true;try{await service.taskReminders();}catch{console.error('Task reminders failed');}finally{taskReminding=false;}},15*60*1000);taskTimer.unref();
 const refreshAssetReminders=()=>assetReminders(pool).catch(()=>console.error('Asset reminder refresh failed'));
 await refreshAssetReminders();
 const assetReminderTimer=setInterval(refreshAssetReminders,60*60*1000);assetReminderTimer.unref();

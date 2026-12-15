@@ -19,7 +19,7 @@ it('never renders the HR login form inside the Pulse leave workspace',()=>{
 });
 
 it('does not render the shared page title on Dashboard or Compliance & Statutory',()=>{
- expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&page!=='Compliance & Statutory'&&<div className=\"page-title\"");
+ expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&page!=='Compliance & Statutory'&&page!==TASKS&&<div className=\"page-title\"");
  expect(workspaceSource).toContain("page==='Dashboard'?' dashboard-page':''");
 });
 
