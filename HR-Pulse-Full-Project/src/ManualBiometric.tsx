@@ -12,6 +12,7 @@ import {importState} from './DatMachineMaster';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {listKey} from './smartPrint/smartPrintModel';
+import {siteNameChoices} from './offeredSites';
 
 /* Attendance Management › Biometric Attendance › Manual Biometric (owner, 28 Nov 2026).
    HR imports each machine's USB .DAT file (one machine at a time), checks it before anything is saved, and sees the
@@ -22,7 +23,9 @@ export type DatMachine={key:string;machineNo:number;name:string;location?:string
 export type DatCheck={site:string;matchBy:string;machine:{key:string;machineNo:number;name:string;exists:boolean;active?:boolean};alreadyHeld:number;
  people:{biometricId:string;employeeCode:string;name:string;designation:string;department:string;workingHours?:string;matches:number}[]};
 export type DatImportLine={id:string;fileName:string;machineNo:number;machineName:string;fileLines:number;skipped:number;received:number;added:number;from:string;to:string;importedBy:string;importedAt:string;finished:boolean};
-export type DatDay={date:string;status:'P'|'HD'|'A'|'MP'|'DO'|'HM';tone:''|'green'|'orange'|'violet';minutes:number;calc:string[];
+export type DatDay={date:string;status:'P'|'HD'|'A'|'MP'|'DO'|'HM';tone:''|'green'|'orange'|'violet'|'roster';minutes:number;calc:string[];
+ /** rosterChange: night shift ended this morning, day shift In by 01:00 PM (owner, 15 Dec 2026; dat-rules.mjs Rule 12): tone 'roster'. */
+ rosterChange?:boolean;
  /** marked: P by Rule 5a, with an extra or unmatched punch. box: why a day is MP, as the two lines of its box (days locked earlier have none). */
  marked?:boolean;box?:string[];
  /** wrongKey: P by Rule 5d: two punches of the same key ('In' | 'Out'), the first taken as In (owner, 29 Nov 2026). */
@@ -58,7 +61,7 @@ export const hm=(minutes:number)=>`${Math.floor(minutes/60)}:${String(minutes%60
 const when=(at:string)=>{const t=Date.parse(at);return Number.isFinite(t)?new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).toUpperCase():at;};
 /** The code shown in a day box. HM reads "Hours missing" in words in the calculation. */
 export const dayCode=(d:Pick<DatDay,'status'>)=>d.status==='HM'?'HM':d.status;
-const dayClass=(d:Pick<DatDay,'status'|'tone'|'onePunch'>)=>'dat-code dat-'+(d.status==='MP'&&d.onePunch?'mp-one':d.status==='P'?(d.tone==='orange'?'p-orange':d.tone==='violet'?'p-violet':'p'):d.status.toLowerCase());
+const dayClass=(d:Pick<DatDay,'status'|'tone'|'onePunch'>)=>'dat-code dat-'+(d.status==='MP'&&d.onePunch?'mp-one':d.status==='P'?(d.tone==='orange'?'p-orange':d.tone==='violet'?'p-violet':d.tone==='roster'?'p-roster':'p'):d.status.toLowerCase());
 /** The In and Out of a day for its box: first In and last Out of its duties (AM/PM, the Out with its date after midnight). */
 export const dayTimes=(d:DatDay)=>d.status==='MP'?[d.punches[0]?d.punches[0].time+' '+d.punches[0].kind:'',d.punches.length>1?d.punches[d.punches.length-1].time+' '+d.punches[d.punches.length-1].kind:'']:d.duties.length?[d.duties[0].inTime,d.duties[d.duties.length-1].outTime]:d.punches.length?[d.punches[0].time+' '+d.punches[0].kind,'']:['',''];
 /** The In and Out dayTimes shows, as their punch timestamps, so the In / Out columns sort in time order (an Out after midnight last). */
@@ -67,7 +70,7 @@ const dayAt=(d:DatDay):[string,string]=>d.status==='MP'?[d.punches[0]?.at||'',d.
 export const boxLines=(d:DatDay)=>d.status==='MP'&&d.box?.length?d.box:dayTimes(d);
 // From 1 Nov 2026 (owner, 5 Dec 2026, hard rule) the day is its first In → last Out, P whatever the hours: HD, and A
 // or MP by hours, are only for dates before it.
-export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more, first In → last Out of the day','dat-p'],['P','Present, hours short: any In and Out of the day from 1 Nov 2026 (before: WH ÷ 2 + 1 h or more)','dat-p-orange'],['P','Present: In → Out more than 16 h (up to 24 h)','dat-p-violet'],['HD','Half day: WH ÷ 2 or more (dates before 1 Nov 2026)','dat-hd'],
+export const STATUS_KEY:[string,string,string][]=[['P','Present: WH − 1 h or more, first In → last Out of the day','dat-p'],['P','Present, hours short: any In and Out of the day from 1 Nov 2026 (before: WH ÷ 2 + 1 h or more)','dat-p-orange'],['P','Present: In → Out more than 16 h (up to 24 h)','dat-p-violet'],['P','Roster change: night shift ended this morning, day shift In by 01:00 PM (4 h concession)','dat-p-roster'],['HD','Half day: WH ÷ 2 or more (dates before 1 Nov 2026)','dat-hd'],
  ['A','Absent: no punch while the machine has punches (before 1 Nov 2026 also less than WH ÷ 2)','dat-a'],['MP','Miss punch: single punch, only In or only Out; HR corrects it','dat-mp-one'],['MP','Miss punch: multiple punches without a pair, less than 1 h apart (before 1 Nov 2026 also hours below the P limit with an extra punch); HR corrects it','dat-mp'],['DO','Device outage: no punch on the machine that day','dat-do'],['HM','Hours missing: WH blank in Employee Master','dat-hm']];
 const MONTH=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],WEEKDAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 /** The hover card of a day box: its rows and the reason in words. Only re-words what the server calculated (Rule 4 limits from WH). */
@@ -86,6 +89,7 @@ export function dayCard(day:DatDay,wh:number|null):{title:string;rows:[string,st
  totals.push(['Working hours (WH)',limit(wh*60)]);
  const extra=day.wrongKey?`. Marked: wrong key (${day.wrongKey} → ${day.wrongKey}), first punch taken as In`:day.marked&&day.firstLast?'. Marked: out and back in between, not cut':day.marked?'. Marked: extra or unmatched punch':'';
  if(day.status==='P'&&day.tone==='violet'){totals.push(['Over','16:00 h']);return {title,rows,totals,reason:'Present: In → Out more than 16 h'+extra};}
+ if(day.status==='P'&&day.tone==='roster')return {title,rows,totals,reason:'Present: roster change day, night shift ended this morning, day shift In by 01:00 PM (4 h concession)'+extra};
  if(day.status==='P'&&day.tone!=='orange'){totals.push(['Needed for P',limit((wh-1)*60)]);return {title,rows,totals,reason:'Present: worked at least WH − 1 h'+(day.firstLast?', first In → last Out of the day':'')+extra};}
  // Hard rule (owner, 5 Dec 2026): from 1 Nov 2026 an In and an Out make the day P whatever the hours; no "Needed for P".
  if(day.status==='P'&&day.firstLast)return {title,rows,totals,reason:`Present: first In → last Out of the day (hard rule from 1 Nov 2026), hours short: below ${limit((wh-1)*60)}`+extra};
@@ -108,7 +112,7 @@ function DayCard({day,wh,anchor}:{day:DatDay;wh:number|null;anchor:DOMRect}){
   <p className={dayClass(day)+' dat-tip-why'}>{card.reason}</p>
  </div>,document.body);
 }
-const matchesStatus=(day:DatDay,key:string)=>key==='dat-mp-one'?day.status==='MP'&&Boolean(day.onePunch):key==='dat-mp'?day.status==='MP'&&!day.onePunch:key==='dat-p'?day.status==='P'&&day.tone!=='orange'&&day.tone!=='violet':key==='dat-p-violet'?day.status==='P'&&day.tone==='violet':key==='dat-p-orange'?day.status==='P'&&day.tone==='orange':day.status===key.slice(4).toUpperCase();
+const matchesStatus=(day:DatDay,key:string)=>key==='dat-mp-one'?day.status==='MP'&&Boolean(day.onePunch):key==='dat-mp'?day.status==='MP'&&!day.onePunch:key==='dat-p'?day.status==='P'&&day.tone!=='orange'&&day.tone!=='violet'&&day.tone!=='roster':key==='dat-p-roster'?day.status==='P'&&day.tone==='roster':key==='dat-p-violet'?day.status==='P'&&day.tone==='violet':key==='dat-p-orange'?day.status==='P'&&day.tone==='orange':day.status===key.slice(4).toUpperCase();
 export type ExactAttendanceRow={person:DatPerson;day:DatDay};
 /** One final attendance result per Employee Master employee and attendance date. Machine-user aliases must not inflate a result card or its drill-down. */
 export function exactEmployeeDays(people:DatPerson[]):ExactAttendanceRow[]{
@@ -138,7 +142,7 @@ export default function ManualBiometric({grant,otherStaff=false,jump,onMachineMa
   .catch(e=>{if(live){setSites([]);setError((e as Error).message);}});return()=>{live=false;};},[grant]);
  return <section className="data-card manual-biometric" aria-label={otherStaff?'Other Staff':'Manual Biometric'}>
   <div className="attendance-filters">
-   <label>Site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select a site'}</option>{[...new Set([...(sites||[]),site].filter(Boolean))].map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+   <label>Site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select a site'}</option>{siteNameChoices(sites||[],site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
   </div>
   {error&&<p className="error" role="alert">Sites could not be loaded: {error}</p>}
   {!otherStaff&&<div className="module-tabs" role="tablist" aria-label="Manual Biometric">{TABS.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={tab===id} className={tab===id?'selected':''} onClick={()=>setTab(id)}>{label}</button>)}</div>}
@@ -321,7 +325,7 @@ export function attendanceExport(data:Pick<DatRegister,'dates'>,people:DatPerson
  const lockedBy=[...new Set(locks.map(l=>l.savedBy).filter(Boolean))].join(', ');
  const open=data.dates.filter(d=>!locked.has(d)).length;
  const lockedOn=[...new Set(locks.map(l=>stampText(l.savedAt)).filter(Boolean))].join(', ')+(locks.length&&open?` (${open} date${open===1?'':'s'} not locked)`:'');
- const cell=(d:DatDay)=>{const code=dayCode(d)+(d.tone==='orange'?' (short)':'')+(d.exception?' (exception)':'');
+ const cell=(d:DatDay)=>{const code=dayCode(d)+(d.tone==='orange'?' (short)':d.tone==='roster'?' (roster change)':'')+(d.exception?' (exception)':'');
   if(!times)return code;const [inn,out]=boxLines(d);return [code,(inn||out)&&`${inn||'—'} – ${out||'—'}`,d.minutes>0&&d.status!=='MP'&&hm(d.minutes)].filter(Boolean).join(' ');};
  const rows:Record<string,string>[]=people.map(p=>({code:p.code,biometricId:p.noPunch?'':p.biometricId,name:p.name,designation:p.designation||'',department:p.department||'',wh:p.workingHours==null?'Blank':String(p.workingHours),
   ...Object.fromEntries(p.days.map(d=>['d'+d.date,cell(d)])),...Object.fromEntries(GRID_TOTALS.map(([,k])=>['t'+k,k==='minutes'?hm(p.totals.minutes):String(p.totals[k])])),
@@ -402,7 +406,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    if(otherStaff){const {downloadOtherStaffExcel}=await import('./manualBiometricExcel');await downloadOtherStaffExcel(data,site);return;}
    const columns=['Sr. No.','Employee ID','Machine user ID','Name','Designation','Department','WH','Date','Day','Status','In','Out','Hours','Calculation','Punches'];
    const rows=data.people.flatMap((p,i)=>p.days.map(d=>{const [inn,out]=dayTimes(d);return {'Sr. No.':i+1,'Employee ID':p.code,'Machine user ID':p.noPunch?'':p.biometricId,Name:p.name,Designation:p.designation,Department:p.department,
-    WH:p.workingHours??'Blank',Date:show(d.date),Day:WEEKDAY[new Date(d.date+'T00:00:00Z').getUTCDay()],Status:d.status==='HM'?'Hours missing':d.status+(d.tone==='orange'?' (orange: hours short)':d.tone==='violet'?' (violet: over 16 h)':'')+(d.wrongKey?` (marked: wrong key ${d.wrongKey} → ${d.wrongKey})`:d.marked?' (marked: extra punch)':'')+(d.exception?' (biometric exception)':''),In:d.duties.length?inn:'',Out:d.duties.length?out:'',
+    WH:p.workingHours??'Blank',Date:show(d.date),Day:WEEKDAY[new Date(d.date+'T00:00:00Z').getUTCDay()],Status:d.status==='HM'?'Hours missing':d.status+(d.tone==='orange'?' (orange: hours short)':d.tone==='violet'?' (violet: over 16 h)':d.tone==='roster'?' (roster change: 4 h concession)':'')+(d.wrongKey?` (marked: wrong key ${d.wrongKey} → ${d.wrongKey})`:d.marked?' (marked: extra punch)':'')+(d.exception?' (biometric exception)':''),In:d.duties.length?inn:'',Out:d.duties.length?out:'',
     Hours:d.minutes?hm(d.minutes):'',Calculation:d.calc.join(' | '),Punches:d.punches.map(x=>`${x.time} ${x.kind} (${x.machine})`).join(', ')};}));
    for(const u of data.unknown)rows.push({'Sr. No.':'','Employee ID':'Unknown ID','Machine user ID':u.biometricId,Name:u.reason,Designation:'',Department:'',WH:'',Date:'',Day:'',Status:'',In:'',Out:'',Hours:'',Calculation:`${u.punches} punches, no status`,Punches:u.machines.join(', ')} as never);
    await downloadExcel(`manual-biometric-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
@@ -451,7 +455,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
      <td>{p.workingHours??<span className="dat-warn">Blank</span>}</td>
      {p.days.map(d=>{const [inn,out]=boxLines(d),on=open?.person===p.biometricId&&open.date===d.date,timed=times&&(d.duties.length>0||d.status==='MP');
       const showTip=(e:{currentTarget:HTMLElement})=>setTip({person:p.biometricId,day:d,wh:p.workingHours,anchor:e.currentTarget.getBoundingClientRect(),box:e.currentTarget}),hideTip=()=>setTip(null);return <td key={d.date} className="dat-day">
-      <button type="button" className={dayClass(d)+(on?' dat-open':'')+(times?' dat-box':'')+(timed?' dat-timed':'')+(d.marked?' dat-marked':'')} aria-pressed={on} aria-label={`${p.name} ${show(d.date)}: ${d.status==='HM'?'Hours missing':d.status}${d.tone==='orange'?' (hours short)':d.tone==='violet'?' (over 16 hours)':''}${d.onePunch?` (only ${d.onePunch} punch)`:d.wrongKey?' (wrong key)':d.marked?' (extra punch)':''}${d.exception?' (biometric exception)':''}`}
+      <button type="button" className={dayClass(d)+(on?' dat-open':'')+(times?' dat-box':'')+(timed?' dat-timed':'')+(d.marked?' dat-marked':'')} aria-pressed={on} aria-label={`${p.name} ${show(d.date)}: ${d.status==='HM'?'Hours missing':d.status}${d.tone==='orange'?' (hours short)':d.tone==='violet'?' (over 16 hours)':d.tone==='roster'?' (roster change, 4 hour concession)':''}${d.onePunch?` (only ${d.onePunch} punch)`:d.wrongKey?' (wrong key)':d.marked?' (extra punch)':''}${d.exception?' (biometric exception)':''}`}
        aria-describedby={tip?.person===p.biometricId&&tip.day.date===d.date?'dat-day-tip':undefined} onMouseEnter={showTip} onMouseLeave={hideTip} onFocus={showTip} onBlur={hideTip}
        onClick={()=>{hideTip();setOpen(on?null:{person:p.biometricId,date:d.date});}}>
        <span className="dat-box-code"><b>{dayCode(d)}</b>{times&&d.minutes>0&&d.status!=='MP'&&<small className="dat-hours">{hm(d.minutes)}</small>}</span>

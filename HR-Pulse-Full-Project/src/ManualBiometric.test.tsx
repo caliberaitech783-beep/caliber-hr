@@ -53,7 +53,7 @@ function server(){
  }));
  return calls;
 }
-async function chooseSite(){await screen.findByRole('option',{name:'Majri OC'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});expect(await screen.findByText(/Machines of Majri OC/)).toBeTruthy();}
+async function chooseSite(){await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});expect(await screen.findByText(/Machines of Majri OC/)).toBeTruthy();}
 
 it('uses one employee-date result for the exact MP and HD card and drill-down counts',()=>{
  const result=(date:string,status:DatDay['status']):DatDay=>({date,status,tone:'',minutes:0,calc:[],punches:[],duties:[]});
@@ -250,7 +250,7 @@ it('Other Staff shows the Manual Biometric attendance without drivers and operat
   {...staff,id:'e5',biometricId:'1005',name:'Ravi',designation:'DATA ENTRY OP/MIS',department:'MIS'}];
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]:url.includes('attendance/dat/register')?{...register,people:all}:{})));
  render(<ManualBiometric grant={grant} otherStaff/>);
- await screen.findByRole('option',{name:'Majri OC'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});
+ await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});
  expect(screen.queryByRole('tab',{name:'Import .DAT'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:/Show attendance/}));
  const grid=await screen.findByRole('table',{name:'Other Staff attendance'});
@@ -330,7 +330,7 @@ it('gives Other Staff Print/Export of every person shown, one column per date, t
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]:url.includes('attendance/dat/register')?register
   :url.includes('attendance/dat/locks')?{site:'Majri OC',days:[{day:'2026-11-02',punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}]}:{})));
  render(<ManualBiometric grant={grant} otherStaff/>);
- await screen.findByRole('option',{name:'Majri OC'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});
+ await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});
  fireEvent.click(screen.getByRole('button',{name:/Show attendance/}));
  await screen.findByRole('table',{name:'Other Staff attendance'});
  const bar=screen.getByRole('toolbar',{name:'Other Staff attendance actions'});
@@ -347,4 +347,14 @@ it('gives Other Staff Print/Export of every person shown, one column per date, t
   lockedBy:'stupal',lockedOn:'29-11-2026 06:30 (2 dates not locked)'});
  expect(out.rows[1]).toMatchObject({wh:'Blank','d2026-11-03':'A'});
  expect(attendanceExport(register,register.people as unknown as DatPerson[],[],false).rows[0]['d2026-11-02']).toBe('P');
+});
+
+it('shows a roster change day light purple with a dashed edge, on screen and in Excel (owner, 15 Dec 2026)',()=>{
+ const duty={in:'',out:'',inTime:'01:00 PM',outTime:'08:00 PM',minutes:420},of=(extra:object)=>day('2026-12-15',extra) as unknown as DatDay;
+ const rc=of({status:'P',tone:'roster',rosterChange:true,firstLast:true,minutes:420,duties:[duty],calc:[]});
+ expect(dayCard(rc,12).reason).toBe('Present: roster change day, night shift ended this morning, day shift In by 01:00 PM (4 h concession)');
+ const reg={...register,dates:['2026-12-15'],people:[{...register.people[0],days:[rc],totals:{...register.people[0].totals}}]};
+ const sheet=otherStaffWorkbook(reg as unknown as import('./ManualBiometric').DatRegister).getWorksheet('Attendance')!;
+ expect(sheet.getCell('E2').value).toBe('P RC\n7:00');
+ expect(sheet.getCell('E2').border?.top?.style).toBe('mediumDashed');
 });

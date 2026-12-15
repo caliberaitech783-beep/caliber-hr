@@ -16,6 +16,7 @@
 import {useState} from 'react';
 import {api} from './api';
 import {CHANGE_REASONS, CHANGE_REMARK_MAX} from './attendanceChangeReasons';
+import {siteNameChoices} from './offeredSites';
 
 export type ChangeMark = 'present' | 'absent' | 'card' | 'times' | 'card-times';
 export type ChangeTarget = {site: string; date: string; shift: string; employeeId: string; employeeName?: string; mark: ChangeMark; start?: string; end?: string};
@@ -138,7 +139,7 @@ export default function MisAttendanceChange({grant, target, sites = [], latest, 
       <label>Employee ID<input name="employeeId" required maxLength={40} placeholder="CMLL…"/></label>
       <label>Site<select name="site" required defaultValue="">
         <option value="" disabled>Choose the site</option>
-        {sites.map(name => <option key={name}>{name}</option>)}
+        {siteNameChoices(sites).map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
       </select></label>
       <label>Date<input type="date" name="date" required min="2026-11-01" max={latest} defaultValue={latest}/></label>
       <label>Shift<select name="shift" required defaultValue="">

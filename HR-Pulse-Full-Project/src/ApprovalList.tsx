@@ -7,6 +7,7 @@ import {approvalActionLabel,approvalProgress,progressView,ProgressSteps,type App
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {day,requestNoun,type ListKind} from './LeaveRequestList';
 import './leaveRequestList.css';
+import {siteChoices} from './offeredSites';
 
 export type ApprovalLine=ApprovalRow&{version:number;telegram_flow?:boolean;approval_steps?:{stage:number;label:string;approvers:string[];otp?:boolean}[]};
 
@@ -70,7 +71,7 @@ export default function ApprovalList<T extends ApprovalLine>({kind,rows,actor,gr
     <div className="filter-bar">
       <input type="search" className="leave-search" aria-label="Search approvals" placeholder="Search code or name" value={search} onChange={e=>setSearch(e.target.value)}/>
       <select aria-label="Filter by status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option value="MINE">Waiting for me</option><option value="PENDING">Pending</option><option value="APPROVED">{gate?'Completed':'Approved'}</option><option value="REJECTED">Rejected</option></select>
-      <select aria-label="Site / Office" value={site} onChange={e=>setSite(e.target.value)}><option value="">All sites / offices</option>{siteIds.map(id=><option key={id} value={id}>{byId.get(id)?.name||id}</option>)}</select>
+      <select aria-label="Site / Office" value={site} onChange={e=>setSite(e.target.value)}><option value="">All sites / offices</option>{siteChoices(siteIds,id=>({value:id,name:byId.get(id)?.name||id,code:byId.get(id)?.code}),site).map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select>
       <label>From<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>
       <button type="button" className="leave-month" aria-pressed={thisMonth} onClick={()=>{setFrom(thisMonth?'':monthStart);setTo(thisMonth?'':monthEnd);}}>This month</button>
     </div>

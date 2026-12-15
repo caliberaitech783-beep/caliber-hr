@@ -38,6 +38,11 @@
            A date with an In and an Out is P whatever the hours (8, 10 or 12 h): below WH − 1 h it is orange (hours
            short), never HD, A or MP. Only the punches of a duty that runs past midnight (a night shift) stay with that
            duty. Unchanged: punches less than 1:00 apart, or a single In, stay MP; WH blank stays HM (owner, 4 Dec 2026).
+   Rule 12 Roster change day (owner, 15 Dec 2026), from ROSTER_CHANGE_FROM: a night duty that ends on the date's morning
+           (20:00 → 08:00) and, the same date, a day duty whose In comes after that Out and by ROSTER_CHANGE_IN_BY (01:00 PM:
+           the 4 h concession after a 12 h night) is the day the roster changed. The day duty is P whatever its hours,
+           shown light purple with a dashed border (tone 'roster', rosterChange: true). An In after 01:00 PM gets no
+           concession: the date is rated as before (orange P) with a note. Status, totals and pay do not change.
    This module is pure: no database, so every rule is tested on its own (dat-rules.test.mjs). */
 
 export const MAX_DUTY_MINUTES = 16 * 60;
@@ -47,6 +52,11 @@ export const MAX_LONG_DUTY_MINUTES = 24 * 60;
 export const MIN_OUT_MINUTES = 60;
 /** Rule 11 (owner, 5 Dec 2026): first punch → last punch of the day, P whatever the hours, on this date and after. */
 export const FIRST_LAST_FROM = '2026-11-01';
+/** Rule 12 (owner, 15 Dec 2026): the roster change day, night shift then day shift on one date, marked apart. */
+export const ROSTER_CHANGE_FROM = '2026-11-01';
+/** The day shift of a roster change day is accepted from an In up to this time (4 h concession after a 12 h night). */
+export const ROSTER_CHANGE_IN_BY = '13:00';
+export const ROSTER_CHANGE_REMARK = 'Roster change: night shift then day shift, 4 h concession';
 export const FIRST_LAST_NOTE = 'hard rule from 1 Nov 2026: first In → last Out of the day = present, hours do not decide';
 /* Hard rule (owner, 5 Dec 2026, "Single-Punch Attendance and Salary Treatment"; "for November month ... make a hard
    rule and allow the payment"): a date of November 2026 whose only punch is a single one, with no duty of that date,
@@ -213,6 +223,16 @@ function firstLastDays(list, duties, alone) {
   if (changed) duties.sort((x, y) => x.in.at.localeCompare(y.in.at));
 }
 
+/** Rule 12: the night duty that ends on this date's morning and the day duty of this date that starts after it. */
+function rosterChangeOf(date, duties, dayDuties) {
+  if (date < ROSTER_CHANGE_FROM) return null;
+  const night = duties.find(d => d.date < date && d.out.at.slice(0, 10) === date);
+  if (!night) return null;
+  const day = dayDuties.find(d => d.in.at.slice(0, 10) === date && d.in.at > night.out.at && d.out.at.slice(0, 10) === date && Number(d.out.at.slice(11, 13)) >= 12);
+  if (!day) return null;
+  return {night, day, within: day.in.at.slice(11, 16) <= ROSTER_CHANGE_IN_BY};
+}
+
 /** The fewest minutes that make a date P by Rule 4 (orange from WH/2 + 1 h, never above WH − 1 h). */
 export const pLimitMinutes = wh => Math.ceil(Math.min(wh * 30 + 60, (wh - 1) * 60));
 
@@ -326,6 +346,11 @@ export function rateDays({punches, dates, wh, machineDays}) {
       if (sameKeyAmPm && rated.status !== 'P') return {...base, status: 'MP', tone: '', ...mark,
         box: [`${hm(minutes)} h between AM and PM punches`, `P from ${hm(pLimitMinutes(hours))} h`],
         calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)}, same-key AM → PM below the P limit → MP`]};
+      // Rule 12 (owner, 15 Dec 2026): night shift ended this morning, day shift In by 01:00 PM → P, light purple dashed.
+      const change = hard ? rosterChangeOf(date, duties, dayDuties) : null;
+      if (change?.within) return {...base, status: 'P', tone: 'roster', ...mark, ...byRule, rosterChange: true,
+        calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)}`, `Roster change: night duty ended ${dayLabel(date)} ${clock(change.night.out.at)}, day shift In ${clock(change.day.in.at)}, by 01:00 PM (4 h concession) → P`]};
+      if (change) lines.push(`Roster change day, but the day shift In ${clock(change.day.in.at)} is after 01:00 PM: no concession`);
       // Rule 11 (owner, 5 Dec 2026): from 1 Nov 2026 an In and an Out make the date P whatever the hours; short hours are orange.
       if (hard && rated.status !== 'P' && !sameKeyAmPm) return {...base, status: 'P', tone: 'orange', ...mark, firstLast: true,
         calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)} → P (orange: hours short; ${FIRST_LAST_NOTE})`]};
@@ -347,7 +372,7 @@ export function exemptDay(day) {
   return {...rest, status: 'P', tone: 'green', exception: true, calc: [...(day.calc || []).filter(line => !/^→ MP$/.test(line)), EXCEPTION_NOTE]};
 }
 
-/** The totals of one person's days: counts per status (orange P apart; violet P counts as P) and the minutes worked. */
+/** The totals of one person's days: counts per status (orange P apart; violet and roster change P count as P) and the minutes worked. */
 export function totals(days) {
   const out = {P: 0, POrange: 0, HD: 0, A: 0, MP: 0, DO: 0, HM: 0, minutes: 0};
   for (const d of days) {

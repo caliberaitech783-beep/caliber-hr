@@ -4,6 +4,7 @@ import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {Pills,SidePanel,dmy} from './MasterParts';
 import './shift-master.css';
+import {siteNameChoices} from './offeredSites';
 
 /* Paid Training Master (owner, 1 Dec 2026): a Paid Training form for drivers and operators, the employee taken from
    Employee Master by Employee ID. The server counts the days and the amount (server/paid-training.mjs).
@@ -100,7 +101,7 @@ export default function PaidTrainingMaster({grant}:{grant:string}){
    <div className="mp-kpi"><span>Training days{month?` in ${monthName(month)}`:''}</span><strong>{loading?'…':totalDays.toLocaleString('en-IN')}</strong></div>
    <div className="mp-kpi"><span>Amount{month?` in ${monthName(month)}`:''}</span><strong>{loading?'…':rupees(total)}</strong></div></div>
   <div className="mp-bar"><label>Month<select aria-label="Month" value={month} onChange={event=>setMonth(event.target.value)}><option value="">All months</option>{months.map(m=><option key={m} value={m}>{monthName(m)}</option>)}</select></label>
-   <label>Site<select aria-label="Site" value={site} onChange={event=>setSite(event.target.value)}><option value="">All sites</option>{sites.map(s=><option key={s}>{s}</option>)}</select></label>
+   <label>Site<select aria-label="Site" value={site} onChange={event=>setSite(event.target.value)}><option value="">All sites</option>{siteNameChoices(sites,site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    <input type="search" aria-label="Search the paid training list" placeholder="Search ID, name or trainer" value={query} onChange={event=>setQuery(event.target.value)}/>
    <Pills label="Show" options={[{value:'active',label:'Active'},{value:'all',label:'With cancelled'}]} value={showCancelled?'all':'active'} onChange={value=>setShowCancelled(value==='all')}/>
    <span className="mp-grow"/>

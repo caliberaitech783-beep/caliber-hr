@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {ROSTER_CHANGE_REMARK} from './dat-rules.mjs';
 import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, punchLinkConflicts, rectificationRead, splitMessage, unlockMessage} from './dat-rectification.mjs';
 
 test('a large Rectification read gets its own bounded database timeout and always releases the connection', async () => {
@@ -180,6 +181,8 @@ function fakeDb() {
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10], requested_at: '2026-11-29T08:00:00Z'}); return {rows: []}; }
     if (/AS day,person_key,(employee_code,)?status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
+    // The Final Report's read of locked days.
+    if (/AS day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark\s+FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
     if (/INSERT INTO hr_dat_final/.test(sql)) { p[1].forEach((d, i) => s.final.push({day: d, key: p[2][i], code: p[3][i], status: p[7][i], remark: p[11][i], inserted: true})); return {rows: []}; }
     if (/DELETE FROM hr_dat_final WHERE .*person_key=/.test(sql)) { (s.removed ||= []).push([p[1], p[2]]); return {rows: [], rowCount: 1}; }
     if (/DELETE FROM hr_dat_final/.test(sql)) { const before = s.final.length; s.final = s.final.filter(f => !p[1].includes(f.day)); return {rows: [], rowCount: before - s.final.length}; }
@@ -736,4 +739,21 @@ test('Refresh locked days turns a locked MP night that the night-worker rule now
   assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'MP', to: 'P'}]);
   assert.deepEqual(db.s.final.map(f => [f.day, f.status]), [[D[0], 'P']], 'only the night the rule kept is written');
   assert.match(db.s.final[0].remark, /^Single punch: only In · Night duty counted present, night worker with a wrong key \(15 Dec 2026\) \(was MP\)$/);
+});
+
+/* Owner, 15 Dec 2026: a roster change day (dat-rules.mjs Rule 12) is named in its remark and marked on the Final Report. */
+test('roster change day: P with its remark, kept when locked, marked on the Final Report', async () => {
+  const rc = date => ({...day(date, 'P', 2), tone: 'roster', rosterChange: true, minutes: 420, calc: ['Roster change: night duty ended 2 Nov 08:00 AM, day shift In 01:00 PM, by 01:00 PM (4 h concession) → P']});
+  const reg = {dates: D, machines: [{days: D}], people: [{...register.people[0], days: [rc(D[0]), rc(D[1])]}]};
+  const [p] = buildRectification({register: reg, manual: [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'A')], edits: [], locked: new Set()});
+  assert.deepEqual([p.days[0].final, p.days[0].kind, p.days[0].remark, p.days[0].rosterChange], ['P', 'ok', ROSTER_CHANGE_REMARK, true]);
+  assert.notEqual(p.days[1].remark, ROSTER_CHANGE_REMARK, 'a manual A keeps its own mismatch remark');
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.locks = [D[1]];
+  db.s.kept = [{day: D[1], person_key: '1207', status: 'P', remark: ROSTER_CHANGE_REMARK}];
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [rc(D[0]), rc(D[1])]}]})});
+  const out = await api({actor: 'hr', name: 'HR'}, 'dat/final', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  const days = out.people.find(x => x.code === 'CMPL1207').days;
+  assert.deepEqual(days.map(d => [d.code, Boolean(d.rosterChange)]), [['P', true], ['P', true]], 'unlocked and locked alike');
+  assert.equal(out.people.find(x => x.code === 'CMPL1207').totals.present, 2);
 });

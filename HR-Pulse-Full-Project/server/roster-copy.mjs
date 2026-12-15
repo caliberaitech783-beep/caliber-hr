@@ -1,8 +1,10 @@
 /* HR's own copy of the Final Attendance Roster, Salary Processing and Other Income & Deductions records (owner,
    12 Dec 2026: these three in HR's database). Pulse-II still works them out and keeps the real tables; once an hour this
-   server reads them from Pulse-II with the shared key and keeps them in the schema "roster" of HR's database. One way only.
+   server reads them from Pulse-II with the shared key and keeps them in HR's database. One way only.
    A copy is kept only when every record read back equals what Pulse-II sent; otherwise the last good copy stays.
-   Nothing else in HR Pulse reads or writes that schema. The records hold salaries and bank details: never logged. */
+   Each table keeps Pulse-II's name with "roster_" before it (roster_mis_salary_runs), in HR's own schema: HR's database
+   login may not create a schema (15 Dec 2026, the start-up check said so), so the copy has none of its own.
+   Nothing else in HR Pulse reads or writes these tables. The records hold salaries and bank details: never logged. */
 import {createHash} from 'node:crypto';
 
 const MIS_ORIGIN='https://pulse-ll.cmll.in';
@@ -31,13 +33,13 @@ async function* lines(body){
  }
 }
 
-// Reads the whole answer into new tables of the schema "roster", inside the caller's transaction.
+// Reads the whole answer into new roster_ tables, inside the caller's transaction.
 async function fill(client,body){
  const made=new Set();
  let table='',waiting=[],size=0,totals=null;
  const insert=async()=>{
   if(!waiting.length)return;
-  await client.query(`INSERT INTO roster."${table}" SELECT * FROM jsonb_populate_recordset(NULL::roster."${table}",$1::jsonb)`,['['+waiting.join(',')+']']);
+  await client.query(`INSERT INTO "roster_${table}" SELECT * FROM jsonb_populate_recordset(NULL::"roster_${table}",$1::jsonb)`,['['+waiting.join(',')+']']);
   waiting=[];size=0;
  };
  for await(const line of lines(body)){
@@ -55,8 +57,8 @@ async function fill(client,body){
    if(!RECORD_TABLES.has(table)||made.has(table))throw problem('Pulse-II sent a table HR does not keep.');
    if(!columns.length||!columns.every(([name,type])=>NAME.test(name)&&TYPE.test(type)))throw problem(`Pulse-II sent a column HR cannot keep, in ${table}.`);
    made.add(table);
-   await client.query(`DROP TABLE IF EXISTS roster."${table}"`);
-   await client.query(`CREATE TABLE roster."${table}" (${columns.map(([name,type])=>`"${name}" ${type}`).join(',')})`);
+   await client.query(`DROP TABLE IF EXISTS "roster_${table}"`);
+   await client.query(`CREATE TABLE "roster_${table}" (${columns.map(([name,type])=>`"${name}" ${type}`).join(',')})`);
   }else if(message.done){await insert();totals=message.tables||{};}
   else throw problem('Pulse-II sent something that is not a record.');
  }
@@ -70,7 +72,7 @@ async function compare(client,totals){
  const counts={};
  for(const [table,expected] of Object.entries(totals)){
   let count=0,sum=0n;
-  await client.query(`DECLARE record_check NO SCROLL CURSOR FOR SELECT to_jsonb(t)::text AS row FROM roster."${table}" t`);
+  await client.query(`DECLARE record_check NO SCROLL CURSOR FOR SELECT to_jsonb(t)::text AS row FROM "roster_${table}" t`);
   for(;;){
    const {rows}=await client.query('FETCH 500 FROM record_check');
    if(!rows.length)break;
@@ -100,15 +102,13 @@ export function createRosterCopy({connect,request=fetch,key=()=>process.env.MIS_
    await client.query("SET LOCAL statement_timeout='120s'");
    // A second server, or an overlapping run, leaves it to the first.
    if(!(await client.query("SELECT pg_try_advisory_xact_lock(hashtext('roster-record-copy')) AS mine")).rows[0].mine){await client.query('ROLLBACK');return status;}
-   // Made only when missing: a login may be allowed to use the schema and not to create one.
-   if(!(await client.query("SELECT 1 FROM pg_namespace WHERE nspname='roster'")).rows.length)await client.query('CREATE SCHEMA roster');
-   await client.query('CREATE TABLE IF NOT EXISTS roster.copy_state(id INTEGER PRIMARY KEY CHECK(id=1),live BOOLEAN NOT NULL DEFAULT FALSE,copied_at TIMESTAMPTZ,rows JSONB)');
+   await client.query('CREATE TABLE IF NOT EXISTS roster_copy_state(id INTEGER PRIMARY KEY CHECK(id=1),live BOOLEAN NOT NULL DEFAULT FALSE,copied_at TIMESTAMPTZ,rows JSONB)');
    // After the switch these are the real records: a copy would overwrite them.
-   if((await client.query('SELECT live FROM roster.copy_state WHERE id=1')).rows[0]?.live){await client.query('ROLLBACK');return set({status:'live'});}
+   if((await client.query('SELECT live FROM roster_copy_state WHERE id=1')).rows[0]?.live){await client.query('ROLLBACK');return set({status:'live'});}
    const response=await request(new URL('/api/integrations/hr/record-copy',origin),{headers:{'X-HR-Pulse-Key':secret,Accept:'application/x-ndjson'},redirect:'error',signal:AbortSignal.any([stop.signal,AbortSignal.timeout(600_000)])});
    if(!response.ok||!response.body)throw problem(response.status===404?'Pulse-II does not have this connection yet.':response.status===401?'The shared key does not match.':`Pulse-II answered ${response.status}.`);
    const counts=await compare(client,await fill(client,response.body));
-   await client.query('INSERT INTO roster.copy_state(id,copied_at,rows) VALUES(1,NOW(),$1::jsonb) ON CONFLICT(id) DO UPDATE SET copied_at=NOW(),rows=EXCLUDED.rows',[JSON.stringify(counts)]);
+   await client.query('INSERT INTO roster_copy_state(id,copied_at,rows) VALUES(1,NOW(),$1::jsonb) ON CONFLICT(id) DO UPDATE SET copied_at=NOW(),rows=EXCLUDED.rows',[JSON.stringify(counts)]);
    await client.query('COMMIT');
    log(`Record copy kept: ${Object.keys(counts).length} tables equal.`);
    return set({status:'ok',at:new Date().toISOString(),tables:Object.keys(counts).length});
@@ -122,7 +122,7 @@ export function createRosterCopy({connect,request=fetch,key=()=>process.env.MIS_
   running=true;
   try{return await copy();}
   catch(error){
-   const reason=error?.safe?error.message:error?.code==='42501'?'HR’s database login may not create the "roster" schema.':`The copy could not be made (${error?.code||error?.name||'error'}).`;
+   const reason=error?.safe?error.message:error?.code==='42501'?'HR’s database login may not make the copy’s tables.':`The copy could not be made (${error?.code||error?.name||'error'}).`;
    log(`Record copy failed: ${reason}`);
    return set({status:'error',at:new Date().toISOString(),problem:reason});
   }finally{running=false;}

@@ -13,7 +13,7 @@
 .rect-table tr.rect-row-none td{background:#f9e3e5}
 .rect-table tr.rect-row-corrected td{background:#eaf5f4}
 .rect-table tr.rect-row-mismatch td{background:#faf7fd}
-.rect-p{color:#2a8a4f}.rect-orange{color:#c97a12}.rect-red{color:#c0394f;font-weight:700}.rect-fixed{color:#127c78}.rect-grey{color:#6b7280}.rect-plain{color:#29183d;font-weight:500}
+.rect-p{color:#2a8a4f}.rect-roster{background:#eeedfe;color:#3c3489;border:2px dashed #534ab7;border-radius:6px;padding:0 4px}.rect-orange{color:#c97a12}.rect-red{color:#c0394f;font-weight:700}.rect-fixed{color:#127c78}.rect-grey{color:#6b7280}.rect-plain{color:#29183d;font-weight:500}
 .rectification .rect-edit-link{margin-left:12px;padding:0;border:0;background:none;color:#127c78;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
 .rect-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .rect-edit input{min-width:180px}

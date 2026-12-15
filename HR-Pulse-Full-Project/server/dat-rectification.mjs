@@ -30,7 +30,7 @@
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {isDriverOrOperator} from './attendance-policy.mjs';
 import {employeeNumber} from './employee-number.mjs';
-import {onePunchKey} from './dat-rules.mjs';
+import {onePunchKey, ROSTER_CHANGE_REMARK} from './dat-rules.mjs';
 
 export const MAX_MANUAL_PEOPLE = 3000;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
@@ -264,9 +264,13 @@ export function buildRectification({register, manual, edits, locked, master = ne
     if (bioStatus === 'MP' && result.kind === 'editable') result = {...result, remark: normalizedOnePunch ? `Single punch: only ${normalizedOnePunch}` : 'Multiple punches without a pair'};
     // A change is kept by biometric ID: an Excel line with no punch in these dates has none, so it cannot be changed.
     if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
+    // Roster change day (owner, 15 Dec 2026; dat-rules.mjs Rule 12): the remark names it, and is locked with the day, so
+    // the Final Report can mark a locked day too. Only a day that stands as P with nothing else to say.
+    const rosterChange = Boolean(bio.rosterChange) && bioStatus === 'P';
+    if (rosterChange && result.kind === 'ok' && result.final === 'P' && !result.remark) result = {...result, remark: ROSTER_CHANGE_REMARK};
     // firstLast: P by the hard rule of 5 Dec 2026 (first In → last Out of the day, from 1 Nov 2026; dat-rules.mjs Rule 11).
     return {date, bio: bioStatus, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch, ...(normalizedOnePunch ? {onePunch: normalizedOnePunch} : {}),
-      firstLast: Boolean(bio.firstLast), nightKept: Boolean(bio.nightKept), inOnly: singlePunch && Boolean(bio.inOnly),
+      firstLast: Boolean(bio.firstLast), nightKept: Boolean(bio.nightKept), inOnly: singlePunch && Boolean(bio.inOnly), ...(rosterChange ? {rosterChange: true} : {}),
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held),
@@ -904,7 +908,9 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const people = [...byKey.values()].map(({cells, ...p}) => {
         const days = dates.map(date => {
           const cell = cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''}, e = cell.code === 'P*' ? editOf.get(p.key + '|' + date) : null;
-          return {date, ...cell, ...(e ? {correction: {by: e.by || '', at: e.at || '', ...(e.request || {})}} : {})};
+          // Roster change day (dat-rules.mjs Rule 12): named by its remark, locked or not, and shown light purple dashed.
+          const rosterChange = cell.code === 'P' && String(cell.remark || '').startsWith(ROSTER_CHANGE_REMARK);
+          return {date, ...cell, ...(rosterChange ? {rosterChange: true} : {}), ...(e ? {correction: {by: e.by || '', at: e.at || '', ...(e.request || {})}} : {})};
         });
         return {...p, days, totals: finalTotals(days.map(d => d.code))};
       }).sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));

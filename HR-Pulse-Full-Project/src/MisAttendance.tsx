@@ -11,6 +11,7 @@ import {activeFilters, applySettings, listKey} from './smartPrint/smartPrintMode
 import {SETTINGS_EVENT, readCurrent} from './smartPrint/smartPrintStore';
 import OtherSiteDuties, {type OtherSite, type OtherSiteRow} from './OtherSiteDuties';
 import './mis-attendance.css';
+import {siteNameChoices} from './offeredSites';
 
 
 const startOfRecords = '2026-11-01';
@@ -210,7 +211,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
         <label>To date<input type="date" min={fromDate > startOfRecords ? fromDate : startOfRecords} max={latest} value={toDate} onChange={e => selectRange(fromDate, e.target.value)}/></label>
         <label>Site<select value={activeSite} onChange={e => {setSite(e.target.value); setPage(0);}}>
           <option value="">All sites</option>
-          {sites.map(name => <option key={name}>{name}</option>)}
+          {siteNameChoices(sites, activeSite).map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </select></label>
         {shiftManagement && <label>Shift<select value={activeShift} onChange={e => {setShift(e.target.value); setPage(0); setChanging(undefined);}}><option value="">All shifts</option>{shifts.map(value => <option key={value}>{value}</option>)}</select></label>}
         <label>Employee<input type="search" value={search} placeholder="Name or code" onChange={e => {setSearch(e.target.value); setPage(0);}}/></label>
