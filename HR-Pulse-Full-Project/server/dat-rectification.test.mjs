@@ -340,6 +340,19 @@ test('Final Report excludes unlocked dates missing from the manual sheet and fro
   assert.equal(out.people.find(p => p.code === 'CMPL1207').totals.present, 0, 'the present second day is excluded from totals with its missing manual mark');
 });
 
+/* Owner, 15 Dec 2026: the Final Report's download names each P*'s Directors' OTP request. */
+test('Final Report gives each P* the Directors\' OTP request that made it', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), hr = {actor: 'damini', name: 'Damini'};
+  const asked = await api(hr, 'dat/rectification/otp', 'POST', {site: 'Majri OC', from: D[0], to: D[1], directors: ['mohitchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'Out punch missed'}]});
+  await api(hr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp: otpOf(sent.messages[0].message)});
+  const out = await api(hr, 'dat/final', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  const days = out.people.find(p => p.key === '1207').days;
+  assert.equal(days[0].code, 'P*');
+  assert.deepEqual({...days[0].correction, requestedBy: ''}, {by: "damini (Directors' OTP)", at: '2026-11-29T10:31:00.000Z', requestedBy: '', requestedAt: '2026-11-29T08:00:00.000Z',
+    directors: ['Mohit Chadda'], approvedBy: 'damini', approvedAt: '2026-11-29T10:30:00.000Z'});
+  assert.equal(days[1].correction, undefined, 'a day that is not P* carries none');
+});
+
 test('the site route of Approval Master > Rectification OTP decides who asks and which Directors may get the OTP', async () => {
   const db = fakeDb(), sent = {messages: [], audit: []};
   const api = rect(db, sent, {otpRoute: async () => ({officeHr: ['sanketdeshkar'], directors: [{name: 'Manish Chadda', username: 'manishchadda'}]})});

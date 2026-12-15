@@ -6,6 +6,9 @@ import {saveJoiningDraft,type JoiningDraft} from './joiningDrafts';
 import {departmentStructureFor} from './joiningDepartments';
 import {qualifications} from './qualifications';
 import {Choice,OTHER} from './Choice';
+import QuestionLibrary from './QuestionLibrary';
+import {PaperPanel,ScoreChips} from './QuestionPaper';
+import {ROUND_SET,experienceOf,libraryKey,roundsOfProfile,years,type LibraryList,type LibraryRow,type Score} from './questionBank';
 import './recruitment.css';
 
 /* Recruitment Management (owner, 15 Dec 2026: "build it and deploy it", after docs/Recruitment-Module-Preview.html):
@@ -17,23 +20,25 @@ export type Opening={id:string;number:string;siteId:string;site:string;siteCode:
  track:'staff'|'driver';posts:number;reason:string;replacing:string;needBy:string;scheme:string;salary:string;qualification:string;experience:string;
  work:string;rounds:string[];steps:Step[];stage:number;status:'PENDING'|'REJECTED'|'APPROVED'|'OPEN'|'CLOSED';channels:string[];keptOpen:string;
  history:{at:string;by:string;action:string;note?:string}[];createdBy:string;createdAt:string;version:number;finals:number;active:number;
- offersWaiting:number;filled:boolean;applyLink:string;waitingFor:string[];canApprove:boolean;interviewsMine?:number};
+ offersWaiting:number;filled:boolean;applyLink:string;waitingFor:string[];canApprove:boolean;interviewsMine?:number;papers?:Record<string,unknown>};
 export type Candidate={id:string;openingId:string;name:string;mobile:string;email:string;place:string;experience:string;expectedSalary:string;
  licence:string;source:string;stage:string;tfNumber:string;offer:{salary:string;joiningDate:string;proposedBy:string;approvedBy?:string}|null;
  interview?:{hods:string[];sent:number;sentBy:string;sentAt:string;chooseHod?:boolean;result?:'PASS'|'FAIL';by?:string;at?:string;note?:string}|null;
- rejected:string;pool:boolean;joiningSentAt:string|null;history:{at:string;by:string;action:string;note?:string}[];version:number};
+ rejected:string;pool:boolean;joiningSentAt:string|null;history:{at:string;by:string;action:string;note?:string}[];version:number;scores?:Record<string,Score>};
 type ListAnswer={openings:Opening[];sites:{id:string;code:string;name:string}[];channels:string[];sources:string[];reasons:string[];schemes:string[];
- director:boolean;canManage:boolean;today:string;careersUrl:string};
+ director:boolean;canManage:boolean;today:string;careersUrl:string;library?:boolean};
 type OneAnswer={opening:Opening;stages:string[];candidates:Candidate[];director:boolean;canManage:boolean;hodChoices?:{actor:string;name:string}[]};
 type MoveAnswer={moved:boolean;stage:string;finals:number;posts:number;filled:boolean};
 /* Owner, 15 Dec 2026: "i need drop down where ever it is needed and possible". Each list ends with "Other (type it)",
    so a value the list does not hold can still be written; the server takes the words as before. */
 const EXPERIENCE=['Fresher','Less than 1 year','1 year','2 years','3 years','4 years','5 years','6 – 8 years','8 – 10 years','10 – 15 years','15 years and more'];
-const QUALIFICATIONS=['Any','10th Pass','12th Pass','ITI','Diploma',...qualifications.filter(q=>!['Other','10th Pass','12th Pass'].includes(q))];
+const QUALIFICATIONS=['Any','10th Pass','12th Pass','ITI','Diploma',...qualifications.filter(q=>!['Other','10th Pass','12th Pass','ITI (trade)','Diploma (branch)'].includes(q))];
 /* Owner, 15 Dec 2026: the Technical round is passed only by the HOD or a Director, then the HR round; both are in every
    staff opening, the other rounds follow them. */
 const TECH_ROUND='Technical round (HOD)',HR_ROUND='HR round';
 const ROUND_CHOICES=['Written test','Trade test','Project Manager round','Director round','Medical check'];
+/* Drivers and operators (Question Library, 15 Dec 2026): an oral / written test before the vehicle trial. */
+const DRIVER_ROUNDS=['Document check','Oral / written test','Vehicle trial','Medical / VT'];
 const OFFICE_CODES=['CMLL-CO','CMLL-HO'];
 const REASONS={
  rejectRequisition:['Budget not approved','Post not needed now','Can be filled by an internal transfer','Details are wrong – raise it again','Salary is not as per the scheme'],
@@ -41,7 +46,8 @@ const REASONS={
  rejectCandidate:['Not qualified for the post','Not enough experience','Did not clear the interview','Failed the vehicle trial','Failed the medical / VT','Documents not in order','Salary expectation too high','Not reachable','Not interested any more'],
  didNotJoin:['Did not report on the joining date','Took another job','Asked for more salary','Family reasons','Not reachable'],
  failTechnical:['Not enough technical knowledge','Not enough experience for the post','Not suitable for the work','Did not come for the round'],
- keepOpen:['More posts are expected','Replacement still serving notice','Keeping a candidate in reserve','A selected candidate may not join']};
+ keepOpen:['More posts are expected','Replacement still serving notice','Keeping a candidate in reserve','A selected candidate may not join'],
+ belowPass:['Strong in the practical / trial, weak only in writing','Very close to the pass mark and good in the other rounds','Hard-to-fill post; trained on the job after joining','Language difficulty, answered well when asked orally']};
 type Trial={number:string;name:string;on:string};
 const OFFER_WAITING='Offer for approval',OFFER_SENT='Offer sent',FINAL='Final';
 const STATUS:Record<Opening['status'],string>={PENDING:'Waiting for approval',REJECTED:'Rejected',APPROVED:'Approved – publish it',OPEN:'Open',CLOSED:'Closed'};
@@ -61,7 +67,7 @@ const filledKey=(o:Opening)=>`${o.id}:${o.version}`;
 
 type Props={grant:string;actor:string;notice:(message:string)=>void;earlier?:ReactNode;onOpenJoining?:(draft:JoiningDraft)=>void};
 export default function Recruitment({grant,actor,notice,earlier,onOpenJoining}:Props){
- const[tab,setTab]=useState<'openings'|'earlier'>('openings');
+ const[tab,setTab]=useState<'openings'|'library'|'earlier'>('openings');
  const[data,setData]=useState<ListAnswer|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const[filter,setFilter]=useState<Filter>('all'),[query,setQuery]=useState('');
  const[current,setCurrent]=useState<string>(''),[panel,setPanel]=useState<null|{kind:'new'}|{kind:'publish'|'reject'|'reopen'|'history';opening:Opening}>(null);
@@ -86,8 +92,10 @@ export default function Recruitment({grant,actor,notice,earlier,onOpenJoining}:P
  if(!data&&error)return <section className="data-card"><p role="alert">{error}</p><button type="button" onClick={()=>void load()}>Try again</button></section>;
  if(!data)return <section className="data-card"><p role="status">Reading the openings…</p></section>;
  return <div className="rc-page">
-  {earlier&&<div className="module-tabs" aria-label="Recruitment pages"><button className={tab==='openings'?'selected':''} onClick={()=>setTab('openings')}>Openings and candidates</button><button className={tab==='earlier'?'selected':''} onClick={()=>setTab('earlier')}>Earlier records</button></div>}
-  {tab==='earlier'?earlier:open?<Pipeline key={open.id} opening={open} grant={grant} actor={actor} director={data.director} canManage={data.canManage} sources={data.sources}
+  {(earlier||data.library)&&<div className="module-tabs" aria-label="Recruitment pages"><button className={tab==='openings'?'selected':''} onClick={()=>setTab('openings')}>Openings and candidates</button>
+   {data.library&&<button className={tab==='library'?'selected':''} onClick={()=>setTab('library')}>Question Library</button>}
+   {earlier&&<button className={tab==='earlier'?'selected':''} onClick={()=>setTab('earlier')}>Earlier records</button>}</div>}
+  {tab==='library'?<QuestionLibrary grant={grant} notice={notice}/>:tab==='earlier'?earlier:open?<Pipeline key={open.id} opening={open} grant={grant} actor={actor} director={data.director} canManage={data.canManage} sources={data.sources}
     onBack={()=>{setCurrent('');void load();}} onChanged={()=>void load()} onFilled={o=>setPopup(o)} onOpenJoining={onOpenJoining} notice={notice} act={act}/>:<>
   <section className="rc-tiles" aria-label="Openings at a glance">
    {([['mine','Waiting for you',mine],['PENDING','Waiting for approval',count('PENDING')],['APPROVED','Approved, not published',count('APPROVED')],['OPEN','Open',count('OPEN')],['CLOSED','Closed',count('CLOSED')]] as const).map(([key,label,n])=>
@@ -122,7 +130,7 @@ export default function Recruitment({grant,actor,notice,earlier,onOpenJoining}:P
       {o.applyLink&&<CopyLink link={o.applyLink}/>}
      </td></tr>)}</tbody></table></div>}
   </section></>}
-  {panel?.kind==='new'&&<NewOpening data={data} act={act} onClose={()=>setPanel(null)} onSaved={message=>{setPanel(null);notice(message);void load();}}/>}
+  {panel?.kind==='new'&&<NewOpening data={data} grant={grant} act={act} onClose={()=>setPanel(null)} onSaved={message=>{setPanel(null);notice(message);void load();}}/>}
   {panel?.kind==='publish'&&<Publish opening={panel.opening} channels={data.channels} act={act} onClose={()=>setPanel(null)} onSaved={()=>{void load();}}/>}
   {panel&&(panel.kind==='reject'||panel.kind==='reopen')&&<Reason title={panel.kind==='reject'?`Reject ${panel.opening.number}`:`Reopen ${panel.opening.number}`}
    sub={panel.kind==='reject'?'The person who raised it is told on Telegram.':'It goes back on the careers page.'} action={panel.kind==='reject'?'Reject':'Reopen'} choices={panel.kind==='reject'?REASONS.rejectRequisition:REASONS.reopen}
@@ -164,7 +172,7 @@ function History({opening,onClose}:{opening:Opening;onClose:()=>void}){
   <dl className="rc-facts">
    {([['Department',opening.department],['Posts',String(opening.posts)],['Reason',opening.reason+(opening.replacing?` – ${opening.replacing}`:'')],['Needed by',dmy(opening.needBy)],
     ['Salary',`${opening.salary} (${opening.scheme})`],['Qualification',opening.qualification],['Experience',opening.experience],['Work',opening.work||'—'],
-    ['Selection',opening.track==='driver'?'Document check → Vehicle trial → Medical / VT':opening.rounds.join(' → ')],
+    ['Selection',(opening.rounds.length?opening.rounds:DRIVER_ROUNDS).join(' → ')],
     ['Approval route',opening.steps.map(s=>`${s.label} (${s.approvers.join(', ')})`).join(' → ')],['Published on',opening.channels.join(', ')||'—']] as const).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
   </dl>
   <h3>History</h3>
@@ -172,14 +180,26 @@ function History({opening,onClose}:{opening:Opening;onClose:()=>void}){
  </SidePanel>;
 }
 
-function NewOpening({data,act,onClose,onSaved}:{data:ListAnswer;act:<T,>(input:Record<string,unknown>)=>Promise<T>;onClose:()=>void;onSaved:(message:string)=>void}){
+function NewOpening({data,grant,act,onClose,onSaved}:{data:ListAnswer;grant:string;act:<T,>(input:Record<string,unknown>)=>Promise<T>;onClose:()=>void;onSaved:(message:string)=>void}){
  const[form,setForm]=useState({siteId:data.sites.length===1?data.sites[0].id:'',department:'',designation:'',posts:'1',reason:'New post',replacing:'',needBy:'',scheme:'',salary:'',qualification:'',experience:'',work:''});
  const[rounds,setRounds]=useState<string[]|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const[profiles,setProfiles]=useState<Map<string,LibraryRow>>(new Map()),[filled,setFilled]=useState<{experience:string;qualification:string;work:string}>({experience:'',qualification:'',work:''});
+ useEffect(()=>{let live=true;api<LibraryList>(grant,'recruitment?library=list').then(r=>{if(live)setProfiles(new Map(r.library.map(x=>[x.key,x])));}).catch(()=>{});return()=>{live=false;};},[grant]);
+ const profile=profiles.get(libraryKey(form.department,form.designation));
+ /* The profile of the designation (Question Library) fills Experience, Qualification and Work; HR can change them.
+    A value HR typed is never replaced: only an empty field, or one the profile filled before. */
+ useEffect(()=>{
+  if(!profile)return;
+  const next={experience:experienceOf(profile.profile.minYears),qualification:profile.profile.qualification.slice(0,300),work:profile.profile.work.join(' ').slice(0,600)};
+  setForm(f=>({...f,experience:!f.experience||f.experience===filled.experience?next.experience:f.experience,qualification:!f.qualification||f.qualification===filled.qualification?next.qualification:f.qualification,
+   work:!f.work||f.work===filled.work?next.work:f.work}));
+  setFilled(next);setRounds(null);
+ },[profile?.key]);// eslint-disable-line react-hooks/exhaustive-deps
  const set=(key:keyof typeof form)=>(e:{target:{value:string}})=>setForm(f=>({...f,[key]:e.target.value}));
  const put=(key:keyof typeof form)=>(value:string)=>setForm(f=>({...f,[key]:value}));
  const site=data.sites.find(s=>s.id===form.siteId),structure=departmentStructureFor(site&&OFFICE_CODES.includes(site.code)?'Corporate / HO':'OB / COAL');
  const departments=Object.keys(structure).sort((a,b)=>a.localeCompare(b)),designations=[...(structure[form.department]?.designations||[])].sort((a,b)=>a.localeCompare(b));
- const driver=isDriverPost(form.designation,form.department),shownRounds=rounds??moreRounds(form.designation);
+ const driver=isDriverPost(form.designation,form.department),shownRounds=rounds??(profile?roundsOfProfile(profile.profile.minYears).filter(r=>r!==TECH_ROUND&&r!==HR_ROUND):moreRounds(form.designation));
  async function submit(e:FormEvent){
   e.preventDefault();setBusy(true);setError('');
   try{const r=await act<{number:string;waitingFor:string}>({action:'create',...form,posts:Number(form.posts),rounds:driver?undefined:[TECH_ROUND,HR_ROUND,...shownRounds.map(x=>x.trim()).filter(Boolean)]});onSaved(`${r.number} raised; waiting for ${r.waitingFor}.`);}
@@ -190,6 +210,7 @@ function NewOpening({data,act,onClose,onSaved}:{data:ListAnswer;act:<T,>(input:R
    <label>Site<select value={form.siteId} onChange={set('siteId')} required><option value="">Choose…</option>{data.sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
    <div className="rc-two"><label>Department<Choice label="Department" value={form.department} options={departments} onChange={v=>setForm(f=>({...f,department:v,designation:''}))} required/></label>
     <label>Designation<Choice key={form.department} label="Designation" value={form.designation} options={designations} onChange={put('designation')} required/></label></div>
+   {profile&&<p className="rc-hint ql-from">Profile of the post (Question Library): at least <b>{years(profile.profile.minYears)}</b> · {profile.profile.qualification}{profile.profile.licence&&profile.profile.licence!=='Not needed'?` · ${profile.profile.licence}`:''}. It fills Experience, Qualification and Work below; change them if needed.</p>}
    <div className="rc-two"><label>Number of posts<input type="number" min={1} max={500} value={form.posts} onChange={set('posts')} required/></label><label>Needed by<input type="date" min={data.today} value={form.needBy} onChange={set('needBy')} required/></label></div>
    <div className="rc-two"><label>Reason<select value={form.reason} onChange={set('reason')}>{data.reasons.map(r=><option key={r}>{r}</option>)}</select></label>
     {form.reason==='Replacement'?<label>Replacing (Employee ID or name)<input value={form.replacing} onChange={set('replacing')} maxLength={200} required/></label>:<span/>}</div>
@@ -198,13 +219,13 @@ function NewOpening({data,act,onClose,onSaved}:{data:ListAnswer;act:<T,>(input:R
     <label>Experience<Choice label="Experience" value={form.experience} options={EXPERIENCE} onChange={put('experience')} placeholder="3 years in opencast mines" required/></label></div>
    <label>Work (shown on the careers page)<textarea value={form.work} onChange={set('work')} rows={3} maxLength={600}/></label>
    <fieldset className="rc-rounds"><legend>Selection</legend>
-    {driver?<p>Driver / operator track: <b>Document check → Vehicle trial (Trial Form) → Medical / VT</b> → offer → Final.</p>:<>
+    {driver?<p>Driver / operator track: <b>Document check → Oral / written test → Vehicle trial (Trial Form) → Medical / VT</b> → offer → Final.</p>:<>
      <div className="rc-round fixed"><b>Round 1</b><span>{TECH_ROUND}<small>Passed only by the HOD{site&&OFFICE_CODES.includes(site.code)?' (HR picks the HOD)':' (the site PM)'} or a Director</small></span></div>
      <div className="rc-round fixed"><b>Round 2</b><span>{HR_ROUND}<small>By HR, after the Technical round</small></span></div>
      {shownRounds.map((r,i)=><div key={i} className="rc-round"><Choice label={`Round ${i+3}`} value={r} options={ROUND_CHOICES} maxLength={40} onChange={v=>setRounds(shownRounds.map((x,j)=>j===i?v:x))}/>
       <button type="button" className="rc-ghost" aria-label={`Remove round ${i+3}`} onClick={()=>setRounds(shownRounds.filter((_,j)=>j!==i))}><X size={14}/></button></div>)}
      {shownRounds.length<3&&<button type="button" className="rc-ghost" onClick={()=>setRounds([...shownRounds,''])}><Plus size={14}/> Add round</button>}
-     <p className="rc-hint">Then the offer (a Director approves it) and Final when the candidate accepts.</p></>}
+     <p className="rc-hint">Then the offer (a Director approves it) and Final when the candidate accepts. The Technical round, the HR round, the Written test and the Trade test take their question paper from the Question Library.</p></>}
    </fieldset>
    {error&&<p role="alert">{error}</p>}
    <div className="rc-form-actions"><button type="button" className="rc-ghost" onClick={onClose} disabled={busy}>Cancel</button><button className="rc-primary" disabled={busy}>Send for approval</button></div>
@@ -262,7 +283,7 @@ function useEvery(read:()=>Promise<void>,ms=60_000){
 function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChanged,onFilled,onOpenJoining,notice,act}:{opening:Opening;grant:string;actor:string;director:boolean;canManage:boolean;sources:string[];
  onBack:()=>void;onChanged:()=>void;onFilled:(o:Opening)=>void;onOpenJoining?:(draft:JoiningDraft)=>void;notice:(message:string)=>void;act:Act}){
  const[view,setView]=useState<OneAnswer|null>(null),[error,setError]=useState('');
- const[panel,setPanel]=useState<null|{kind:'add'}|{kind:'offer'|'trial'|'reject'|'card'|'fail';candidate:Candidate}|{kind:'hod';candidate:Candidate;change:boolean}>(null);
+ const[panel,setPanel]=useState<null|{kind:'add'}|{kind:'offer'|'trial'|'reject'|'card'|'fail'|'paper'|'below';candidate:Candidate}|{kind:'hod';candidate:Candidate;change:boolean}>(null);
  const read=useCallback(async()=>{try{setView(await api<OneAnswer>(grant,'recruitment?opening='+encodeURIComponent(opening.id)));setError('');}catch(e){setError(e instanceof Error?e.message:'Candidates could not be read.');}},[grant,opening.id]);
  useEffect(()=>{void read();},[read]);
  useEvery(read);
@@ -279,6 +300,9 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
   if(next===OFFER_WAITING)return setPanel({kind:'offer',candidate:c});
   if(tech(next)&&office)return setPanel({kind:'hod',candidate:c,change:false});
   if(c.stage==='Vehicle trial'&&!c.tfNumber)return setPanel({kind:'trial',candidate:c});
+  /* Below the pass mark: moved on only with a written reason (Question Library, "as recommended"). */
+  const score=c.scores?.[c.stage];
+  if(ROUND_SET[c.stage]&&score&&!score.pass)return setPanel({kind:'below',candidate:c});
   try{await move(c);}catch(e){notice(e instanceof Error?e.message:'Not moved.');}
  }
  async function decide(c:Candidate,result:'PASS'|'FAIL',reason=''){
@@ -318,13 +342,15 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
      <button type="button" className="rc-link" onClick={()=>setPanel({kind:'card',candidate:c})}>{c.name}</button>
      <small>{c.mobile} · {c.source}{c.tfNumber?` · ${c.tfNumber}`:''}</small>
      {c.offer&&<small>Offer {c.offer.salary} · joining {dmy(c.offer.joiningDate)}{c.offer.approvedBy?` · approved by ${c.offer.approvedBy}`:''}</small>}
+     <ScoreChips scores={c.scores}/>
      {c.joiningSentAt&&<small className="rc-good">Joining form made</small>}
      <div className="rc-card-actions">
       {tech(stage)?<>{(()=>{const iv=c.interview,mayDecide=o.status==='OPEN'&&!iv?.result&&((iv?.hods||[]).includes(actor)||director);return <>
        <small className="rc-warn">{iv?.hods?.length?`With ${iv.hods.join(', ')} (HOD) or a Director`:iv?.chooseHod?'HOD not chosen: HR picks the HOD, or a Director passes it':'With a Director'}</small>
        {mayDecide&&<><button type="button" className="rc-ok" onClick={async()=>{try{await decide(c,'PASS');}catch(e){notice(e instanceof Error?e.message:'Not saved.');}}}><Check size={13}/> Pass</button>
         <button type="button" className="rc-no" onClick={()=>setPanel({kind:'fail',candidate:c})}>Fail</button></>}
-       {editable&&<><button type="button" className="rc-ghost" onClick={async()=>{if(office)return setPanel({kind:'hod',candidate:c,change:true});try{await sendAgain(c);}catch(e){notice(e instanceof Error?e.message:'Not sent.');}}}>
+       {editable&&<><button type="button" className="rc-ghost" onClick={()=>setPanel({kind:'paper',candidate:c})}>{c.scores?.[stage]?'Marks':'Question paper'}</button>
+        <button type="button" className="rc-ghost" onClick={async()=>{if(office)return setPanel({kind:'hod',candidate:c,change:true});try{await sendAgain(c);}catch(e){notice(e instanceof Error?e.message:'Not sent.');}}}>
          {office?(iv?.hods?.length?'Change HOD':'Choose HOD'):'Send again'}</button>
         <button type="button" className="rc-no" onClick={()=>setPanel({kind:'reject',candidate:c})}>Reject</button></>}</>;})()}</>:
        stage===OFFER_WAITING?(director&&c.offer?.proposedBy!==actor?<>
@@ -332,7 +358,7 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
        <button type="button" className="rc-no" onClick={()=>setPanel({kind:'reject',candidate:c})}>Reject</button></>:<small>Waiting for a Director</small>):
        stage===FINAL?(canManage&&<>{!c.joiningSentAt&&<button type="button" className="rc-ok" onClick={()=>void toJoining(c)}>Joining form</button>}
         <button type="button" className="rc-no" onClick={()=>setPanel({kind:'reject',candidate:c})}>Did not join</button></>):
-       editable&&<><button type="button" className="rc-ok" onClick={()=>void forward(c)}>{stage===OFFER_SENT?'Offer accepted':stage==='Vehicle trial'?'Trial passed':'Next'} →</button>
+       editable&&<>{ROUND_SET[stage]&&<button type="button" className="rc-ghost" onClick={()=>setPanel({kind:'paper',candidate:c})}>{c.scores?.[stage]?'Marks':'Question paper'}</button>}<button type="button" className="rc-ok" onClick={()=>void forward(c)}>{stage===OFFER_SENT?'Offer accepted':stage==='Vehicle trial'?'Trial passed':'Next'} →</button>
         <button type="button" className="rc-no" onClick={()=>setPanel({kind:'reject',candidate:c})}>Reject</button></>}
      </div>
     </article>)}
@@ -342,6 +368,10 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
    <table className="rc-table"><thead><tr><th>Name</th><th>Mobile</th><th>Reached</th><th>Why</th></tr></thead>
     <tbody>{out.map(c=><tr key={c.id}><td>{c.name}</td><td>{c.mobile}</td><td>{c.stage}</td><td>{c.rejected||'Talent pool (opening closed)'}</td></tr>)}</tbody></table></details>}
   {panel?.kind==='add'&&<AddCandidate opening={o} sources={sources} act={act} onClose={()=>setPanel(null)} onSaved={name=>{setPanel(null);notice(`${name} added.`);void read();onChanged();}}/>}
+  {panel?.kind==='paper'&&<PaperPanel openingId={o.id} openingNumber={o.number} candidate={panel.candidate} act={act} onClose={()=>setPanel(null)} onSaved={message=>{setPanel(null);notice(message);void read();}}/>}
+  {panel?.kind==='below'&&<Reason title={`${panel.candidate.name}: below the pass mark`} min={10}
+   sub={(()=>{const s=panel.candidate.scores?.[panel.candidate.stage];return s?`${panel.candidate.stage}: ${s.total}/${s.max} (${s.percent}%), pass mark ${s.passMark}%. Write why the candidate moves on; it is kept in the history.`:'';})()}
+   action="Move on" choices={REASONS.belowPass} onClose={()=>setPanel(null)} send={reason=>move(panel.candidate,{belowReason:reason})} onSaved={()=>setPanel(null)}/>}
   {panel?.kind==='offer'&&<OfferPanel candidate={panel.candidate} openingSalary={o.salary} onClose={()=>setPanel(null)} send={async extra=>{await move(panel.candidate,extra);setPanel(null);}}/>}
   {panel?.kind==='trial'&&<TrialPanel candidate={panel.candidate} loadTrials={()=>api<{trials:Trial[]}>(grant,'recruitment?trials='+encodeURIComponent(o.id)).then(r=>r.trials)} onClose={()=>setPanel(null)} send={async tfNumber=>{await move(panel.candidate,{tfNumber});setPanel(null);}}/>}
   {panel?.kind==='reject'&&<Reason title={panel.candidate.stage===FINAL?`${panel.candidate.name} did not join`:`Reject ${panel.candidate.name}`} min={3}
@@ -355,6 +385,7 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
   {panel?.kind==='card'&&<SidePanel title={panel.candidate.name} sub={`${panel.candidate.stage} · ${o.number}`} onClose={()=>setPanel(null)}>
    <dl className="rc-facts">{([['Mobile',panel.candidate.mobile],['E-mail',panel.candidate.email||'—'],['Place',panel.candidate.place||'—'],['Experience',panel.candidate.experience||'—'],
     ['Expected salary',panel.candidate.expectedSalary||'—'],['Licence',panel.candidate.licence||'—'],['Source',panel.candidate.source],['Trial Form',panel.candidate.tfNumber||'—']] as const).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+   {panel.candidate.scores&&Object.keys(panel.candidate.scores).length>0&&<><h3>Marks</h3><p><ScoreChips scores={panel.candidate.scores}/></p></>}
    <h3>History</h3><ol className="rc-history">{[...panel.candidate.history].reverse().map((h,i)=><li key={i}><b>{h.action}</b> · {h.by}<small>{when(h.at)}{h.note?` · ${h.note}`:''}</small></li>)}</ol>
   </SidePanel>}
  </>;
@@ -392,6 +423,7 @@ function OfferPanel({candidate,openingSalary,onClose,send}:{candidate:Candidate;
   <form className="rc-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await send({salary:salary.trim(),joiningDate});}catch(err){setError(err instanceof Error?err.message:'Not saved.');setBusy(false);}}}>
    <label>Offered salary<Choice label="Offered salary" value={salary} options={salaries} onChange={setSalary} maxLength={120} required/></label>
    <p className="rc-hint">As in the opening: {openingSalary||'—'}{candidate.expectedSalary?` · the candidate expects ${candidate.expectedSalary}`:''}</p>
+   {candidate.scores&&Object.keys(candidate.scores).length>0&&<p className="rc-hint">Marks: <ScoreChips scores={candidate.scores}/></p>}
    <label>Joining date<input type="date" value={joiningDate} onChange={e=>setJoiningDate(e.target.value)} required/></label>
    {error&&<p role="alert">{error}</p>}
    <div className="rc-form-actions"><button type="button" className="rc-ghost" onClick={onClose} disabled={busy}>Cancel</button><button className="rc-primary" disabled={busy}>Send to the Directors</button></div>

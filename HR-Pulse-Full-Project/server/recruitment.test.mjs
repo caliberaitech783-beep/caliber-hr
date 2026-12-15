@@ -63,7 +63,8 @@ test('the requisition is checked before it is saved', () => {
 
 test('drivers and operators take the trial track, whatever rounds are sent', () => {
   const driver = checkOpening(opening({designation: 'LMV Driver', department: 'Driver', rounds: ['HR round']}), TODAY);
-  assert.deepEqual([driver.track, driver.rounds], ['driver', ['Document check', 'Vehicle trial', 'Medical / VT']]);
+  // Question Library (15 Dec 2026): an oral / written test before the vehicle trial.
+  assert.deepEqual([driver.track, driver.rounds], ['driver', ['Document check', 'Oral / written test', 'Vehicle trial', 'Medical / VT']]);
   assert.equal(checkOpening(opening({designation: 'Dumper Operator', department: 'Operator'}), TODAY).track, 'driver');
   assert.equal(checkOpening(opening({designation: 'Data Entry OP', department: 'MIS'}), TODAY).track, 'staff', 'a data entry operator is staff');
 });
@@ -74,7 +75,9 @@ test('the stages of a candidate and the popup', () => {
   assert.equal(nextStage(staff, 'HR round'), OFFER_WAITING);
   assert.equal(nextStage(staff, FINAL), '');
   assert.equal(nextStage(staff, 'Nowhere'), '');
-  assert.deepEqual(stagesOf({track: 'driver', rounds: []}).slice(0, 4), ['Applied', 'Document check', 'Vehicle trial', 'Medical / VT']);
+  assert.deepEqual(stagesOf({track: 'driver', rounds: []}).slice(0, 5), ['Applied', 'Document check', 'Oral / written test', 'Vehicle trial', 'Medical / VT']);
+  // A driver opening raised before the oral / written test keeps its three rounds.
+  assert.deepEqual(stagesOf({track: 'driver', rounds: ['Document check', 'Vehicle trial', 'Medical / VT']}).slice(0, 4), ['Applied', 'Document check', 'Vehicle trial', 'Medical / VT']);
   assert.equal(postsFilled(staff, 1), false);
   assert.equal(postsFilled(staff, 2), true);
   assert.equal(postsFilled({...staff, status: 'CLOSED'}, 2), false, 'no popup once closed');

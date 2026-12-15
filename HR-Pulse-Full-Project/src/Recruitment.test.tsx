@@ -48,7 +48,7 @@ it('raises a requisition: rounds follow the designation, and a driver post takes
  fireEvent.change(field('Department'),{target:{value:'Driver'}});
  expect(field('Designation')).toHaveValue('');
  fireEvent.change(field('Designation'),{target:{value:'LMV Driver'}});
- expect(within(panel).getByText(/Document check → Vehicle trial/)).toBeInTheDocument();
+ expect(within(panel).getByText(/Document check → Oral \/ written test → Vehicle trial/)).toBeInTheDocument();
  fireEvent.change(field('Department'),{target:{value:'Accounts'}});
  fireEvent.change(field('Designation'),{target:{value:'Accountant'}});
  fireEvent.change(field('Needed by'),{target:{value:'2027-01-31'}});

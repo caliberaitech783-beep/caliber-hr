@@ -19,10 +19,11 @@ import {randomUUID} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
 import {queueTelegram,closeTelegramMessages} from './telegram.mjs';
-import {PM_LABEL,siteStaffRegionalHr,SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
+import {PM_LABEL,SITE_HR_LABEL,siteStaffRegionalHr,SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
 import {OFFICE_SITES,isOfficeSite} from './office-staff-routing.mjs';
 import {isDriverOrOperator} from './attendance-policy.mjs';
 import {siteMatcher} from './talent-pool.mjs';
+import {createQuestionLibrary,setOfRound,paperOf,scorePaper} from './question-library.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
 const text = value => value === null || value === undefined ? '' : String(value).trim();
@@ -38,7 +39,9 @@ export const CHANNELS = ['Caliber careers page', 'Naukri.com', 'Indeed', 'Linked
 export const SOURCES = [...CHANNELS, 'Walk-in', 'Other'];
 export const REASONS = ['New post', 'Replacement', 'Project expansion'];
 export const SCHEMES = ['HPC', 'Non-HPC', 'Site Staff', 'Standard'];
-export const DRIVER_ROUNDS = ['Document check', 'Vehicle trial', 'Medical / VT'];
+/* Owner, 15 Dec 2026 (Question Library, "as recommended"): drivers and operators take a short oral / written test before
+   the vehicle trial. An opening raised before keeps the three rounds it was raised with (`stagesOf`). */
+export const DRIVER_ROUNDS = ['Document check', 'Oral / written test', 'Vehicle trial', 'Medical / VT'];
 export const OFFER_WAITING = 'Offer for approval', OFFER_SENT = 'Offer sent', FINAL = 'Final';
 export const POSTS_MAX = 500, ROUNDS_MAX = 5;
 const TF_NUMBER = /^TF\/\d{4}-\d{2}\/\d{3,}$/i;
@@ -60,14 +63,15 @@ export function financialYear(day) {
 }
 export const openingNumber = (fy, serial) => `REQ/${fy}/${String(serial).padStart(3, '0')}`;
 
-/** The interview rounds a staff designation starts with; a manager or head also meets a Director. HR can change them. */
+/** The interview rounds a staff designation starts with when no profile is read; a manager or head also meets a Director.
+    The page takes the other rounds (a Written test, a Director round) from the designation's Question Library profile. */
 export function defaultRounds(designation) {
   return /manager|head|\bgm\b|\bagm\b|\bdgm\b|in-?charge|superintendent/i.test(designation)
     ? [TECH_ROUND, HR_ROUND, 'Director round'] : [TECH_ROUND, HR_ROUND];
 }
 /** Every stage a candidate of the opening passes, in order. */
 export const stagesOf = opening => opening.track === 'driver'
-  ? ['Applied', ...DRIVER_ROUNDS, OFFER_WAITING, OFFER_SENT, FINAL]
+  ? ['Applied', ...(opening.rounds?.length ? opening.rounds : DRIVER_ROUNDS), OFFER_WAITING, OFFER_SENT, FINAL]
   : ['Applied', 'Shortlisted', ...opening.rounds, OFFER_WAITING, OFFER_SENT, FINAL];
 /** The stage after this one, or '' at the end. */
 export function nextStage(opening, stage) {
@@ -147,12 +151,12 @@ export function checkCandidate(input, {publicForm = false} = {}) {
 const openingColumns = `o.id,o.number,o.site_id AS "siteId",o.site,o.site_code AS "siteCode",o.employee_group AS "group",o.department,o.designation,
   o.track,o.posts,o.reason,o.replacing,to_char(o.need_by,'YYYY-MM-DD') AS "needBy",o.scheme,o.salary,o.qualification,o.experience,o.work,
   o.rounds,o.steps,o.stage,o.status,o.channels,o.kept_open AS "keptOpen",o.history,o.created_by AS "createdBy",o.created_at AS "createdAt",
-  o.version,(SELECT count(*)::int FROM hr_recruitment_candidates c WHERE c.opening_id=o.id AND c.stage='${FINAL}' AND c.rejected='') AS finals,
+  o.version,o.papers,(SELECT count(*)::int FROM hr_recruitment_candidates c WHERE c.opening_id=o.id AND c.stage='${FINAL}' AND c.rejected='') AS finals,
   (SELECT count(*)::int FROM hr_recruitment_candidates c WHERE c.opening_id=o.id AND c.stage<>'${FINAL}' AND c.rejected='' AND NOT c.pool) AS active,
   (SELECT count(*)::int FROM hr_recruitment_candidates c WHERE c.opening_id=o.id AND c.stage='${OFFER_WAITING}' AND c.rejected='') AS "offersWaiting"`;
 const candidateColumns = `c.id,c.opening_id AS "openingId",c.name,c.mobile,c.email,c.place,c.experience,c.expected_salary AS "expectedSalary",c.licence,
   c.source,c.stage,c.tf_number AS "tfNumber",c.offer,c.interview,c.rejected,c.pool,c.joining_sent_at AS "joiningSentAt",c.history,c.added_by AS "addedBy",
-  c.added_at AS "addedAt",c.version`;
+  c.added_at AS "addedAt",c.version,c.scores`;
 /** The Technical rounds waiting for the login ($2; $3 = a Director, who passes those with no HOD). */
 const mineColumn = `(SELECT count(*)::int FROM hr_recruitment_candidates c WHERE c.opening_id=o.id AND c.stage='${TECH_ROUND}' AND c.rejected='' AND NOT c.pool
   AND c.interview->>'result' IS NULL AND (c.interview->'hods' ? $2 OR ($3 AND coalesce(jsonb_array_length(c.interview->'hods'),0)=0))) AS "interviewsMine"`;
@@ -215,10 +219,13 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
     const to = [...new Set(actors)].filter(a => a && a !== actor);
     return to.length ? queueTelegram(db, `recruitment:${opening.id}:${key}`, to, [...lines, '', markup ? 'Approve here or in Caliber HR.' : `Open Caliber HR: ${HR_URL}`].join('\n'), 'mt', markup || openOnly) : null;
   };
-  const sitePm = async (db, code) => {
+  const library = createQuestionLibrary({audit});
+  const libraryAs = async (db, profile) => ({menu: (await scopeOf(db, profile)).menu, actor: actorOf(profile)});
+  const hierarchyStep = async (db, code, label) => {
     const hierarchy = (await db.query("SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1 AND status='ACTIVE'", [code])).rows[0];
-    return [...new Set((hierarchy?.data?.steps || []).filter(s => s.label === PM_LABEL).flatMap(s => s.approvers || []).map(a => text(a).toLowerCase()).filter(Boolean))];
+    return [...new Set((hierarchy?.data?.steps || []).filter(s => s.label === label).flatMap(s => s.approvers || []).map(a => text(a).toLowerCase()).filter(Boolean))];
   };
+  const sitePm = (db, code) => hierarchyStep(db, code, PM_LABEL);
   /** Who passes the Technical round: the HOD HR picks at an office, the site's PM at a site (none = a Director). */
   async function hodsFor(db, opening, input, actor) {
     if (isOfficeSite(opening.siteCode)) {
@@ -271,6 +278,38 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
   const counts = async (db, id) => (await db.query(`SELECT count(*) FILTER (WHERE stage='${FINAL}' AND rejected='')::int AS finals FROM hr_recruitment_candidates WHERE opening_id=$1`, [id])).rows[0].finals;
 
   const actions = {
+    ...Object.fromEntries(Object.keys(library.actions).map(name => [name, async (db, profile, input) => library.actions[name](db, await libraryAs(db, profile), input)])),
+    /** The question paper of a round of the opening. It is fixed on the opening the first time it is opened, so every
+        candidate of the opening gets the same paper (owner, 15 Dec 2026, "as recommended"). */
+    async paper(db, profile, input) {
+      const {opening, scope, actor} = await lockOpening(db, profile, text(input?.openingId), undefined); needMenu(scope);
+      const round = text(input?.round), set = setOfRound(round);
+      if (!stagesOf(opening).includes(round) || !set) throw fail('This round is not held with a question paper.');
+      if (opening.papers?.[round]) return {paper: opening.papers[round], fixed: true};
+      if (opening.status !== 'OPEN') throw fail('This opening is not open.', 409);
+      const {entry, common} = await library.entryOf(db, opening.department, opening.designation);
+      if (!entry) throw fail(`The Question Library has no questions for ${opening.designation} (${opening.department}). Add them there first.`, 404);
+      const paper = {...paperOf(entry, common, set), round, fixedBy: actor, fixedAt: new Date().toISOString(), libraryVersion: entry.version};
+      if (!paper.questions.length) throw fail(`The Question Library has no ${paper.title} questions for ${opening.designation}. Add them there first.`, 404);
+      await save(db, opening, {papers: {...(opening.papers || {}), [round]: paper}}, event(actor, `Question paper fixed: ${round}`, `${paper.questions.length} questions, ${paper.max} marks, pass ${paper.passMark}%`));
+      await audit(db, actor, 'PAPER', opening.id, {number: opening.number, round, questions: paper.questions.length, max: paper.max, status: paper.status});
+      return {paper, fixed: false};
+    },
+    /** The marks of a candidate in the round the candidate is in. */
+    async score(db, profile, input) {
+      const {opening, candidate, scope, actor} = await lockCandidate(db, profile, input); needMenu(scope);
+      if (opening.status !== 'OPEN') throw fail('This opening is not open.', 409);
+      if (candidate.rejected || candidate.pool) throw fail('This candidate is no longer in the process.', 409);
+      const round = text(input?.round);
+      if (round !== candidate.stage) throw fail(`${candidate.name} is at ${candidate.stage}: marks are written for that round.`, 409);
+      const paper = opening.papers?.[round];
+      if (!paper) throw fail('Open the question paper of this round first.', 409);
+      const result = scorePaper(paper, input?.marks), note = text(input?.note).slice(0, 300);
+      const scores = {...(candidate.scores || {}), [round]: {...result, ...(note ? {note} : {}), by: actor, at: new Date().toISOString()}};
+      await saveCandidate(db, candidate, {scores}, event(actor, `Marks: ${round}`, `${result.total}/${result.max} (${result.percent}%), ${result.pass ? 'passed' : `below the pass mark of ${result.passMark}%`}`));
+      await audit(db, actor, 'SCORE', candidate.id, {number: opening.number, name: candidate.name, round, total: result.total, max: result.max, percent: result.percent, pass: result.pass});
+      return {saved: true, ...result};
+    },
     async create(db, profile, input) {
       const scope = await scopeOf(db, profile); needMenu(scope);
       const actor = actorOf(profile), form = checkOpening(input, today());
@@ -372,6 +411,15 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       if (!next || [OFFER_SENT].includes(next)) throw fail(next === OFFER_SENT ? 'A Director approves the offer before it is sent.' : 'This candidate is at the last stage.', 409);
       const fields = {stage: next};
       let note = text(input?.note).slice(0, 300);
+      /* Below the pass mark: a warning, and the candidate moves on only with a written reason (owner, 15 Dec 2026,
+         "as recommended"). A round held without marks is noted. */
+      if (setOfRound(candidate.stage)) {
+        const score = candidate.scores?.[candidate.stage];
+        if (score && !score.pass) {
+          const reason = words(input, 'belowReason', `${candidate.name} scored ${score.percent}%, below the pass mark of ${score.passMark}%. The reason to move on`, 300, 10);
+          note = [`Below the pass mark (${score.percent}% of ${score.passMark}%): ${reason}`, note].filter(Boolean).join(' · ');
+        } else note = [score ? `${candidate.stage}: ${score.percent}%` : `${candidate.stage}: no marks written`, note].filter(Boolean).join(' · ');
+      }
       if (next === 'Vehicle trial' || candidate.stage === 'Vehicle trial') {
         const tf = text(input?.tfNumber || candidate.tfNumber).toUpperCase();
         if (candidate.stage === 'Vehicle trial' && !TF_NUMBER.test(tf)) throw fail('Write the Trial Form number (TF/2026-27/015) of the passed vehicle trial first.');
@@ -387,7 +435,7 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
         const salary = words(input, 'salary', 'Offered salary', 120, 2), joiningDate = text(input?.joiningDate);
         if (!isDate(joiningDate) || joiningDate < today()) throw fail('Choose a joining date from today on.');
         fields.offer = {salary, joiningDate, proposedBy: actor, proposedAt: new Date().toISOString()};
-        note = `Offer ${salary}, joining ${joiningDate}`;
+        note = [`Offer ${salary}, joining ${joiningDate}`, note].filter(Boolean).join(' · '); // the marks or the reason below the pass mark stay in the history
         /* Owner, 15 Dec 2026: "offer letter Telegram pe mat bhejo": no offer on Telegram; the Directors approve it in HR Pulse. */
       }
       if (next === FINAL) {
@@ -439,9 +487,13 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       else await saveCandidate(db, candidate, {rejected: `${TECH_ROUND}: ${note}`.slice(0, 300), interview: done}, event(actor, 'Technical round failed', note));
       await audit(db, actor, result === 'PASS' ? 'INTERVIEW_PASS' : 'INTERVIEW_FAIL', candidate.id, {number: opening.number, name: candidate.name, hods: asked.hods || [], note, ...(input?.telegram ? {telegram: true} : {})});
       closing.push({like: interviewKey(opening.id, candidate.id) + '%', note: `${result === 'PASS' ? '✅ Passed' : '❌ Failed'} by ${actor} on ${stamp()}${input?.telegram ? ' (Telegram)' : ''}${note ? ': ' + note : ''}\nNothing more to do here.`});
-      // The person who sent the candidate to the round runs the HR round next ('interviewed:', so the closing above never takes it).
-      await tell(db, opening, `interviewed:${candidate.id}:${asked.sent || 0}`, [asked.sentBy], [`${result === 'PASS' ? '✅' : '❌'} Technical round of ${candidate.name} ${result === 'PASS' ? 'passed' : 'failed'} by ${actor}`,
-        head(opening), result === 'PASS' ? `Next: ${stage}.` : `Reason: ${note}`], actor);
+      /* The result goes to HR ('interviewed:', so the closing above never takes it). A pass makes the HR round due (owner,
+         15 Dec 2026: "add telegram notification to HR when HR round is due"): the site's HR Manager in Approval Master ›
+         Hierarchy, the HR who raised the opening and the HR who sent the candidate to the round; never the HOD who passed. */
+      const hr = result === 'PASS' ? [...(isOfficeSite(opening.siteCode) ? [] : await hierarchyStep(db, opening.siteCode, SITE_HR_LABEL)), opening.createdBy, asked.sentBy] : [asked.sentBy];
+      await tell(db, opening, `interviewed:${candidate.id}:${asked.sent || 0}`, hr.filter(a => a && a !== 'HR Pulse'), result === 'PASS'
+        ? [`🗓️ ${stage} due: ${candidate.name}`, head(opening), `Mobile: ${candidate.mobile}`, `Technical round passed by ${actor}${note ? ': ' + note : ''}.`, `Take the ${stage} and press Next in Recruitment Management.`]
+        : [`❌ Technical round of ${candidate.name} failed by ${actor}`, head(opening), `Reason: ${note}`], actor);
       return {decided: true, result, stage};
     },
     /** HR picks another HOD (an office), or asks the site's PM again: the earlier messages stop working. */
@@ -556,6 +608,7 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
     async recruitment(profile, params) {
       const scope = await scopeOf(pool, profile), actor = actorOf(profile);
       const openingId = text(params?.get?.('opening')), trialsOf = text(params?.get?.('trials'));
+      if (text(params?.get?.('library'))) return library.read(pool, {menu: scope.menu, actor}, params);
       /* The Trial Form number to pick (owner, 15 Dec 2026: "add dropdowns in other recruitment panels too"): the vehicle
          trials passed at the opening's site in the last 180 days, newest first. Name and date only, never an identity number. */
       if (trialsOf) {
@@ -583,7 +636,9 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       const rows = (await pool.query(`SELECT ${openingColumns},${mineColumn} FROM hr_recruitment_openings o WHERE ${visible} ORDER BY (o.status='CLOSED' OR o.status='REJECTED'),o.created_at DESC LIMIT 500`, scopeArgs(scope, actor))).rows;
       const sites = scope.menu ? (await pool.query("SELECT id,code,name FROM hr_records WHERE kind='sites' AND status='ACTIVE' AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY name", [scope.sites])).rows : [];
       return {openings: rows.map(row => shape(row, actor)), sites, channels: CHANNELS, sources: SOURCES, reasons: REASONS, schemes: SCHEMES,
-        director: DIRECTORS.includes(actor), canManage: scope.menu, today: today(), careersUrl: CAREERS_URL};
+        director: DIRECTORS.includes(actor), canManage: scope.menu, today: today(), careersUrl: CAREERS_URL,
+        // The Question Library tab: HR, and a department head HR named (who may have only Requisition Approvals).
+        library: scope.menu || await library.isHead(pool, actor)};
     },
     recruitmentAction,
     recruitmentTap,

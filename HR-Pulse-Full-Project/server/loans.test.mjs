@@ -490,3 +490,29 @@ test('an edit that sends the loan again, and a cancel, close the earlier message
   await settle();
   assert.match(cancel.closed[0].note, /^🚫 Cancelled by payroll-head/);
 });
+
+test('delete removes a line with nothing recovered for good; the audit keeps it; its approval messages are closed', async () => {
+  const recovered = database({stored: loan({id: ID}), recoveries: paid(['2026-07'], 10000, 'Cash')});
+  await assert.rejects(service(recovered.pool).loanAction(admin, ID, {action: 'delete', reason: 'Entered twice'}), /cannot be deleted/);
+  assert.equal(recovered.statements.some(s => /^\s*DELETE/i.test(s.sql)), false);
+  const stored = {...loan({id: ID}), number: '17820', siteId: '30000000-0000-4000-8000-000000000001'};
+  const nothing = database({stored});
+  await assert.rejects(service(nothing.pool).loanAction(admin, ID, {action: 'delete', reason: 'no'}), /why it is deleted/);
+  const closed = [];
+  const fresh = database({stored, recoveries: [{id: 'old', month: '2026-08', amount: 500, source: 'Opening (import)', removedAt: '2026-12-02T00:00:00Z'}]});
+  const done = await createLoans(fresh.pool, {today: () => TODAY, closeMessages: async (_pool, input) => { closed.push(input); }})
+    .loanAction(admin, ID, {action: 'delete', reason: 'Entered twice'});
+  assert.deepEqual(done, {deleted: true});
+  const deletes = fresh.statements.filter(s => /^\s*DELETE/i.test(s.sql));
+  assert.deepEqual(deletes.map(s => [s.sql, s.params[0]]), [['DELETE FROM hr_loan_recoveries WHERE loan_id=$1', ID], ['DELETE FROM hr_loans WHERE id=$1', ID]]);
+  const audit = fresh.statements.find(s => /INSERT INTO hr_audit/.test(s.sql));
+  assert.equal(audit.params[1], 'DELETE');
+  assert.equal(audit.params[3].reason, 'Entered twice');
+  assert.equal(audit.params[3].loan.amount, 120000);
+  assert.equal(audit.params[3].recoveries.length, 1);
+  await settle();
+  assert.match(closed[0].note, /^🗑️ Deleted by payroll-head/);
+  await assert.rejects(service(database().pool).loanAction(admin, ID, {action: 'delete', reason: 'Entered twice'}), /not in your sites/);
+  const cancelled = database({stored: {...stored, cancelledAt: '2026-12-01T00:00:00Z'}});
+  await assert.rejects(service(cancelled.pool).loanAction(admin, ID, {action: 'delete', reason: 'Entered twice'}), /is cancelled/);
+});
