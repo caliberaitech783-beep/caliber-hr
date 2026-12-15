@@ -270,7 +270,7 @@ export function buildRectification({register, manual, edits, locked, master = ne
     if (rosterChange && result.kind === 'ok' && result.final === 'P' && !result.remark) result = {...result, remark: ROSTER_CHANGE_REMARK};
     // firstLast: P by the hard rule of 5 Dec 2026 (first In → last Out of the day, from 1 Nov 2026; dat-rules.mjs Rule 11).
     return {date, bio: bioStatus, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch, ...(normalizedOnePunch ? {onePunch: normalizedOnePunch} : {}),
-      firstLast: Boolean(bio.firstLast), nightKept: Boolean(bio.nightKept), inOnly: singlePunch && Boolean(bio.inOnly), ...(rosterChange ? {rosterChange: true} : {}),
+      firstLast: Boolean(bio.firstLast), nightKept: Boolean(bio.nightKept), ...(bio.changeoverNight ? {changeoverNight: true} : {}), inOnly: singlePunch && Boolean(bio.inOnly), ...(rosterChange ? {rosterChange: true} : {}),
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held),
@@ -832,7 +832,8 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
           }
           const target = firstLast || (d.outOnly && !d.manualAWins) || d.hmPresent || d.singlePunch ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
           if (!firstLast && (finalReportCode(row.status) !== 'A' || !target)) continue;
-          const reason = firstLast && !d.firstLast ? 'Night duty counted present, night worker with a wrong key (15 Dec 2026)'
+          const reason = firstLast && !d.firstLast && d.changeoverNight ? 'Night duty counted present, roster change with a wrong key (15 Dec 2026)'
+            : firstLast && !d.firstLast ? 'Night duty counted present, night worker with a wrong key (15 Dec 2026)'
             : firstLast ? 'First In → last Out counted present, hard rule from 1 Nov 2026'
             : d.inOnly ? IN_ONLY_REMARK : d.singlePunch ? SINGLE_PUNCH_REMARK : d.hmPresent ? 'Working hours missing counted present up to 30 Nov'
             : d.outOnly && !d.manualAWins ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
