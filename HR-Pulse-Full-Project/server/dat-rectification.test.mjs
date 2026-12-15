@@ -727,6 +727,20 @@ test('Rectification defensively moves an old A with one normalized press to pink
   assert.deepEqual([absent.bio, absent.onePunch || '', absent.kind, absent.remark, absent.final], ['A', '', 'editable', 'Absent in bio', 'A']);
 });
 
+test('Refresh locked days turns a locked MP night that the night-worker rule now makes P into P; a plain P night stays as locked (15 Dec 2026)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual = [D[0], D[1]].map(d => ({emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'TYRE HELPER', day: d, mark: 'P',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'}));
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [{day: D[0], person_key: '1207', status: 'MP', remark: 'Single punch: only In'}, {day: D[1], person_key: '1207', status: 'MP', remark: 'Single punch: only In'}];
+  const night = date => ({...day(date, 'P', 2), calc: ['5 Dec 07:37 PM → 6 Dec 07:30 AM = 11:53']});
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [{...night(D[0]), nightKept: true}, night(D[1])]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'MP', to: 'P'}]);
+  assert.deepEqual(db.s.final.map(f => [f.day, f.status]), [[D[0], 'P']], 'only the night the rule kept is written');
+  assert.match(db.s.final[0].remark, /^Single punch: only In · Night duty counted present, night worker with a wrong key \(15 Dec 2026\) \(was MP\)$/);
+});
+
 /* Owner, 15 Dec 2026: a roster change day (dat-rules.mjs Rule 12) is named in its remark and marked on the Final Report. */
 test('roster change day: P with its remark, kept when locked, marked on the Final Report', async () => {
   const rc = date => ({...day(date, 'P', 2), tone: 'roster', rosterChange: true, minutes: 420, calc: ['Roster change: night duty ended 2 Nov 08:00 AM, day shift In 01:00 PM, by 01:00 PM (4 h concession) → P']});

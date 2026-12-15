@@ -426,6 +426,9 @@ test('a night worker who presses one wrong key keeps every night: the AM → PM 
   const seen = list => day(list, {dates, wh: 12}).map(d => [d.status, d.onePunch || '', hm(d.minutes)]);
   const all = [['P', '', '11:57'], ['P', '', '11:53'], ['P', '', '11:55']];
   assert.deepEqual(seen(nights([p('2026-12-06 07:30', OUT), p('2026-12-06 19:35', OUT)])), all, 'evening Out pressed for In');
+  // nightKept marks the two nights the exception kept (for Final Report › Refresh on locked days); the first night never needed it.
+  assert.deepEqual(day(nights([p('2026-12-06 07:30', OUT), p('2026-12-06 19:35', OUT)]), {dates, wh: 12}).map(d => Boolean(d.nightKept)), [false, true, true]);
+  assert.deepEqual(day(nights([p('2026-12-06 07:30', OUT), p('2026-12-06 19:35', IN)]), {dates, wh: 12}).map(d => Boolean(d.nightKept)), [false, false, false]);
   assert.deepEqual(seen(nights([p('2026-12-06 07:30', IN), p('2026-12-06 19:35', IN)])), all, 'morning In pressed for Out');
   // A night whose Out is really missing stays a single punch for HR.
   assert.deepEqual(seen(nights([p('2026-12-06 19:35', IN)]))[1], ['MP', 'In', '0:00']);
