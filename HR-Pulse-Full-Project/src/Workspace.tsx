@@ -57,22 +57,23 @@ const LEAVE_VTC_MENU='Leave / OD / Gatepass / VTC';
 const OTHER_MASTERS='Other Masters';
 /* The side menu, in the order it is listed (owner, 12 Dec 2026: sidebar rebuilt, menus sorted under group names).
    Other Masters stays right before Administration & Settings (owner, 2 Dec 2026). */
-/* Reports › HR Analytics (owner, 15 Dec 2026): for a login with the Dashboard or Reports & MIS menu; it is no Pulse menu of its own. */
+/* HR Analytics (owner, 15 Dec 2026): for a login with the Dashboard or Reports & MIS menu; it is no Pulse menu of its own.
+   Right under Dashboard, with no group name, as Dashboard (owner, 15 Dec 2026: "move the hr analytics down to dashboard"). */
 const HR_ANALYTICS='HR Analytics';
-const navItems=[['Dashboard',LayoutDashboard],
+const navItems=[['Dashboard',LayoutDashboard],[HR_ANALYTICS,TrendingUp],
   ['Employee Master',Users],['Employee Onboarding',UserPlus],['Employee Directory',Contact],...managementSections,
   ['Attendance Management',Clock],['Payroll Management',Banknote],['Calendar',CalendarDays],
   ['Approval Master',ShieldCheck],['Telegram Hierarchy',Send],
   ['Master Configuration',SlidersHorizontal],['Asset Management',Boxes],[OTHER_MASTERS,Library],['Administration & Settings',Settings],
-  ['Reports & MIS',FileBarChart],[HR_ANALYTICS,TrendingUp],['Compliance & Statutory',BadgeCheck],['Audit Logs',History],
+  ['Reports & MIS',FileBarChart],['Compliance & Statutory',BadgeCheck],['Audit Logs',History],
   ['Others',Folder]] as const;
-/* The group name each menu is listed under in the side menu. Dashboard and a PM login's approvals page have none. */
+/* The group name each menu is listed under in the side menu. Dashboard, HR Analytics and a PM login's approvals page have none. */
 const navGroups:Record<string,string>={
   'Employee Master':'People','Employee Onboarding':'People','Employee Directory':'People',...Object.fromEntries(managementSections.map(([name])=>[name,'People'])),
   'Attendance Management':'Time and pay','Payroll Management':'Time and pay','Calendar':'Time and pay',
   'Approval Master':'Approvals','Telegram Hierarchy':'Approvals',
   'Master Configuration':'Setup','Asset Management':'Setup',[OTHER_MASTERS]:'Setup','Administration & Settings':'Setup',
-  'Reports & MIS':'Reports',[HR_ANALYTICS]:'Reports','Compliance & Statutory':'Reports','Audit Logs':'Reports',
+  'Reports & MIS':'Reports','Compliance & Statutory':'Reports','Audit Logs':'Reports',
   'Others':'More'};
 const menuLabel=(name:string)=>name==='Employee Master'?'Employee Management':name==='Approval Master'?'Approval Hierarchy':name;
 const submenuLabel=(parent:string,name:string)=>parent==='Employee Master'&&name==='Employee Management'?'Add New Employee':name;
