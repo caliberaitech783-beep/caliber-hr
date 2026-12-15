@@ -1,6 +1,7 @@
 import Dashboard,{dashboardTabsFor,type DashboardView} from './Dashboard';
 import {inPulseII} from './hr-paths';
 import ManagementModules, {managementSections, isManagementSection} from './ManagementModules';
+import Recruitment from './Recruitment';
 import ApprovalMaster from './ApprovalMaster';
 import TelegramHierarchy from './TelegramHierarchy';
 import HRCalendar from './HRCalendar';
@@ -171,6 +172,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const pmContent=approvalMenu==='Trial Approvals'?<TrialForm selection={{...selection,employeeGroup:'OB / COAL'}} profile={profile} owner={draftOwner} legacyOwner={legacyTrialOwner}/>
     :approvalMenu==='Employee Verify'?<Approvals key="employees" grant={session.grant} actor={actor} notice={setNotice} kind="employees"/>
     :approvalMenu==='Transfer Approvals'?<Approvals key="transfers" grant={session.grant} actor={actor} notice={setNotice} kind="employeeTransfers"/>
+    :approvalMenu==='Requisition Approvals'?<Recruitment key="requisitions" grant={session.grant} actor={actor} notice={setNotice}/>
     :<Approvals key="all" grant={session.grant} actor={actor} notice={setNotice}/>;
   if(leaveOnly)return <main className="pulse-leave-workspace"><LeaveRequests grant={session.grant} module={config.leaveRequests} odModule={config.outDutyRequests} gateModule={config.gatePasses} actor={profile.actor||''} canApprove={false} notice={setNotice}/>{notice&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main>;
   return <div className={'app '+(collapsed?'collapsed ':'')+(autoHide?'auto-hide ':'')+(dayMode?'':'night-mode')}>
@@ -237,7 +239,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
           :<p role="status">Loading transfer configuration...</p>}
     </section>}{employeeMenu==='Employee Management'&&<EmployeeLocation canApprove={access.has('Approval Management')} draftOwner={draftOwner} initialTrialDraft={trialDraft} onTrialDraftOpened={()=>setTrialDraft(undefined)} grant={session.grant} module={config.employees} notice={setNotice} employeeGroup={employeeGroup} onEmployeeGroupChange={setEmployeeGroup} onSelectionChange={updateSelection}/>}{employeeMenu==='Trial Form'&&<TrialForm selection={selection} owner={draftOwner} legacyOwner={legacyTrialOwner} onPassed={openTrialJoining}/>}</>} {page==='Attendance Management'&&permitted.some(([name])=>name===page)&&<AttendanceManagement grant={session.grant} view={attendanceMenu} onNavigate={setAttendanceMenu} shiftModule={config.shifts} config={config} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice}/>}{page===OTHER_MASTERS&&permitted.some(([name])=>name===page)&&<OtherMasters grant={session.grant} menu={otherMenu} onMenu={setOtherMenu}/>}{page!=='Employee Master'&&page!=='Master Configuration'&&page!=='Attendance Management'&&page!==OTHER_MASTERS&&<>{page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&<div className="page-title"><div><p>{new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p><h1>{page||'HR workspace'}</h1>{page!=='Approval Master'&&!isManagementSection(page)&&<small>View employee records and pending approvals.</small>}</div></div>}{error&&<div className="error" role="alert">{error} <button onClick={()=>void refreshConfig()}>Retry connection</button></div>}{!permitted.length?<p>No HR menus are assigned. Contact your Pulse administrator.</p>:<>
     {page==='Approval Master'&&<ApprovalMaster grant={session.grant}/>}
-    {isManagementSection(page)&&permitted.some(([name])=>name===page)&&<ManagementModules key={page} section={page} config={config} grant={session.grant} notice={setNotice}/>}
+    {isManagementSection(page)&&permitted.some(([name])=>name===page)&&<ManagementModules key={page} section={page} config={config} grant={session.grant} notice={setNotice} actor={profile.actor||''} onOpenJoining={draft=>{openTrialJoining(draft);navigate('Employee Master');}}/>}
     {page==='Telegram Hierarchy'&&<TelegramHierarchy grant={session.grant}/>}
     {page==='Dashboard'&&<Dashboard tab={dashboardView} select={setDashboardTab} grant={session.grant} actor={profile.actor||''} notice={setNotice} canApprove={access.has('Approval Management')} payrollView={dashboardViews.includes('Payroll')} systemView={dashboardViews.includes('System')}/>}
     {page==='Reports & MIS'&&<Overview grant={session.grant} report onEmployees={()=>navigate('Employee Directory')} showEmployees={access.has('Employee Directory')}/>}

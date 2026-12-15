@@ -188,6 +188,41 @@ export async function recordPayrollRecovery(db, recovery, month, ref, actor) {
   }
 }
 
+/**
+ * Where each employee number is now in Employee Master (owner, 15 Dec 2026, Loan and Advances rebuild: a loan counts
+ * under the person's current site; the card still shows the site it was given at). Register lines first, then a
+ * person joined in HR Pulse; a line that has left counts only when no other line does. Two live lines at two sites:
+ * the loan's own site if it is one of them, otherwise unknown (the loan keeps its own site).
+ * Returns Map(number → {siteId, site, status}); a failed read gives an empty map (the list still opens).
+ */
+export async function currentSites(db, numbers, ownSites = new Map()) {
+  const wanted = [...new Set(numbers.filter(Boolean))];
+  if (!wanted.length) return new Map();
+  let rows;
+  try {
+    rows = (await db.query(`SELECT hr_employee_number(r.data->>'employeeId') AS number,r.site_id AS "siteId",COALESCE(r.site_name,'') AS site,
+        upper(COALESCE(r.data->>'status','')) AS status,0 AS pri
+      FROM hr_employee_master_register r
+      WHERE hr_employee_number(r.data->>'employeeId')=ANY($1::text[]) AND hr_employee_register_visible(r.site_code,r.name,r.data)
+      UNION ALL
+      SELECT hr_employee_number(e.code),s.id,COALESCE(s.name,''),CASE WHEN e.status='INACTIVE' THEN 'LEFT' ELSE 'ACTIVE' END,1
+      FROM hr_records e LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=e.data->>'siteId'
+      WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE') AND hr_employee_number(e.code)=ANY($1::text[])`, [wanted])).rows;
+  } catch { return new Map(); }
+  const found = new Map();
+  for (const number of wanted) {
+    const mine = rows.filter(r => r.number === number && r.siteId);
+    const register = mine.filter(r => r.pri === 0), pool = register.length ? register : mine;
+    const live = pool.filter(r => r.status !== 'LEFT'), pick = live.length ? live : pool;
+    const sites = [...new Set(pick.map(r => String(r.siteId)))];
+    let chosen = null;
+    if (sites.length === 1) chosen = pick[0];
+    else if (sites.length > 1) chosen = pick.find(r => String(r.siteId) === String(ownSites.get(number) || '')) || null;
+    if (chosen) found.set(number, {siteId: String(chosen.siteId), site: text(chosen.site), status: live.length ? text(chosen.status) : 'LEFT'});
+  }
+  return found;
+}
+
 function access(profile) {
   if (!(profile.permissions?.hrDesktopAccess || []).includes('Payroll Management')) throw fail('Payroll Management is not assigned to your account.', 403);
 }
@@ -202,8 +237,11 @@ export function createLoans(pool, {today = indiaDay} = {}) {
     const db = await pool.connect();
     try {
       await db.query('BEGIN');
-      const loan = (await db.query(`SELECT ${loanColumns} FROM hr_loans l WHERE l.id=$1 AND ($2::uuid[] IS NULL OR l.site_id=ANY($2)) FOR UPDATE`, [id, scope])).rows[0];
-      if (!loan) throw fail('This loan / advance is not in your sites.', 404);
+      // In the login's sites: given there, or the person is there now in Employee Master (moved since).
+      const loan = (await db.query(`SELECT ${loanColumns},l.employee_number AS number,l.site_id AS "siteId" FROM hr_loans l WHERE l.id=$1 FOR UPDATE`, [id])).rows[0];
+      const inScope = loan && (scope === null || scope.map(String).includes(String(loan.siteId))
+        || scope.map(String).includes((await currentSites(db, [loan.number], new Map([[loan.number, loan.siteId]]))).get(loan.number)?.siteId || ''));
+      if (!inScope) throw fail('This loan / advance is not in your sites.', 404);
       if (loan.cancelledAt) throw fail('This loan / advance is cancelled.', 409);
       const recs = (await recoveriesOf(db, [id])).get(id);
       const {action, detail, result} = await fn(db, loan, recs);
@@ -241,11 +279,24 @@ export function createLoans(pool, {today = indiaDay} = {}) {
         return {employees: rows.map(row => ({...person(row), siteId: undefined}))};
       }
       const cancelled = params?.get?.('cancelled') === '1';
-      const {rows} = await pool.query(`SELECT ${loanColumns} FROM hr_loans l WHERE ($1::uuid[] IS NULL OR l.site_id=ANY($1)) AND ($2 OR l.cancelled_at IS NULL)
-        ORDER BY (l.cancelled_at IS NOT NULL),l.issue_date DESC,lower(l.name),l.added_at`, [scope, cancelled]);
+      const {rows: all} = await pool.query(`SELECT ${loanColumns},l.employee_number AS number,l.site_id AS "siteId" FROM hr_loans l WHERE ($1 OR l.cancelled_at IS NULL)
+        ORDER BY (l.cancelled_at IS NOT NULL),l.issue_date DESC,lower(l.name),l.added_at`, [cancelled]);
+      // Each loan under the person's current site in Employee Master (the site it was given at stays as `site`).
+      const now = await currentSites(pool, all.map(r => r.number), new Map(all.map(r => [r.number, r.siteId])));
+      const placed = all.map(({number, siteId, ...loan}) => {
+        const here = now.get(number);
+        return {...loan, siteId: siteId ? String(siteId) : '', currentSite: here?.site || loan.site, currentSiteId: here?.siteId || (siteId ? String(siteId) : ''),
+          employeeStatus: here?.status || ''};
+      });
+      const inScope = scope === null ? placed : placed.filter(l => scope.map(String).some(id => id === l.siteId || id === l.currentSiteId));
+      const rows = inScope.map(({siteId, currentSiteId, ...loan}) => loan);
       const recs = await recoveriesOf(pool, rows.map(r => r.id));
       const day = today(), current = day.slice(0, 7);
-      return {today: day, loans: rows.map(loan => ({...loan, recoveries: recs.get(loan.id), schedule: loanSchedule(loan, recs.get(loan.id), current)}))};
+      const salaryMonth = addMonth(current, -1);
+      // inSalarySheet: what Pulse-II's sheet of last month takes and has not yet recorded (the rule of mis-loan-dues.mjs).
+      return {today: day, salaryMonth,
+        loans: rows.map(loan => ({...loan, recoveries: recs.get(loan.id), schedule: loanSchedule(loan, recs.get(loan.id), current),
+          inSalarySheet: dueForMonth(loan, recs.get(loan.id), salaryMonth)}))};
     },
     async addLoan(profile, input) {
       access(profile);

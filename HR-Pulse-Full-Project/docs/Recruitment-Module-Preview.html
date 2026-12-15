@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HR Pulse · Recruitment Management (preview)</title>
+<style>
+:root{--p:#522e90;--pk:#a92b79;--r:#f44755;--grad:linear-gradient(110deg,#522e90,#a92b79 58%,#f44755);--soft:#f3edf9;--bd:#e4d7ed;--ink:#22183a;--mut:#6b6380;--g:#1d7f47;--gs:#e5f5ec;--o:#b7600c;--os:#fdf0e1;--rs:#fde8ea;--bg:#f7f4fb}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg)}
+button{font:inherit;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit}
+.top{background:var(--grad);color:#fff;padding:14px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top h1{font-size:18px;margin:0;font-weight:650}
+.top .tag{background:#ffffff2b;border:1px solid #ffffff55;border-radius:99px;padding:3px 10px;font-size:12px}
+.top .sp{flex:1}
+.tabs{display:flex;gap:4px;background:#fff;border-bottom:1px solid var(--bd);padding:0 18px;position:sticky;top:0;z-index:5;overflow-x:auto}
+.tabs button{border:0;background:none;padding:12px 14px;color:var(--mut);border-bottom:3px solid transparent;white-space:nowrap;font-weight:550}
+.tabs button.on{color:var(--p);border-bottom-color:var(--pk)}
+.tabs .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:99px;background:var(--soft);color:var(--p);font-size:12px}
+main{max-width:1320px;margin:0 auto;padding:20px 18px 60px}
+.card{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:16px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--mut)}
+.small{font-size:12px}
+h2{font-size:17px;margin:0 0 4px}
+h3{font-size:15px;margin:0 0 8px}
+.btn{border:1px solid var(--bd);background:#fff;color:var(--p);border-radius:8px;padding:7px 12px;font-weight:550}
+.btn:hover{background:var(--soft)}
+.btn.pri{background:var(--grad);color:#fff;border:0}
+.btn.ok{background:var(--g);color:#fff;border:0}
+.btn.bad{color:#b4232f;border-color:#f3c3c8}
+.btn.sm{padding:4px 9px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.c-open{background:var(--gs);color:var(--g)}
+.c-pend{background:var(--os);color:var(--o)}
+.c-appr{background:var(--soft);color:var(--p)}
+.c-closed{background:#ececf1;color:#4a4a5a}
+.c-full{background:var(--rs);color:#b4232f}
+.track{display:inline-flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:#fff}
+.track button{border:0;background:none;padding:8px 14px;color:var(--mut);font-weight:550}
+.track button.on{background:var(--soft);color:var(--p)}
+/* flow map */
+.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:26px 30px;margin:18px 0 6px;counter-reset:s}
+.node{position:relative;background:#fff;border:1.5px solid var(--bd);border-radius:12px;padding:12px 12px 10px;text-align:left;min-height:104px;transition:.15s}
+.node:hover{border-color:var(--pk)}
+.node.on{border-color:var(--p);box-shadow:0 6px 18px #522e9024;background:linear-gradient(#fff,#faf6fd)}
+.node .num{width:26px;height:26px;border-radius:50%;background:var(--grad);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;margin-bottom:6px}
+.node b{display:block;font-size:13.5px}
+.node .who{font-size:12px;color:var(--mut);margin-top:3px}
+.node.special{border-style:dashed;border-color:var(--pk)}
+.node:not(:nth-child(5n)):not(:last-child)::after{content:"→";position:absolute;right:-24px;top:38px;color:var(--pk);font-weight:700;font-size:18px}
+.node:nth-child(5)::before{content:"↓";position:absolute;right:46%;bottom:-25px;color:var(--pk);font-weight:700;font-size:18px}
+.detail{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin-top:16px}
+.detail dl{display:grid;grid-template-columns:150px 1fr;gap:8px 12px;margin:0}
+.detail dt{color:var(--mut);font-weight:600}
+.detail dd{margin:0}
+.detail ul{margin:4px 0 0;padding-left:18px}
+.tele{background:#eef6fd;border:1px solid #cfe3f6;border-radius:10px;padding:10px 12px;font-size:13px;white-space:pre-line}
+.tele .bot{font-weight:700;color:#1b6aa8;margin-bottom:4px}
+.tele .btns{display:flex;gap:6px;margin-top:8px}
+.tele .btns span{background:#fff;border:1px solid #cfe3f6;border-radius:6px;padding:3px 9px;font-size:12px;color:#1b6aa8}
+.decide{border-left:4px solid var(--pk)}
+.decide li{margin:4px 0}
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.tile{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:12px 14px;text-align:left}
+.tile b{display:block;font-size:24px;color:var(--p)}
+.tile span{color:var(--mut);font-size:12.5px}
+table{width:100%;border-collapse:collapse;background:#fff}
+th,td{padding:9px 10px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:middle}
+th{font-size:12px;color:var(--mut);font-weight:650;background:#faf7fc}
+tr:last-child td{border-bottom:0}
+.meter{width:110px;height:8px;border-radius:99px;background:#eee8f3;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px}
+.meter i{display:block;height:100%;background:var(--grad)}
+.meter.full i{background:var(--g)}
+.steps{display:flex;gap:4px;flex-wrap:wrap}
+.steps span{font-size:11px;border-radius:6px;padding:2px 6px;background:#f0edf4;color:var(--mut)}
+.steps span.d{background:var(--gs);color:var(--g)}
+.steps span.c{background:var(--os);color:var(--o);font-weight:650}
+.warn{background:var(--rs);border:1px solid #f5c2c7;color:#8f1d28;border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.grid2{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:start}
+.log{max-height:430px;overflow:auto;font-size:12.5px}
+.log div{padding:7px 0;border-bottom:1px dashed var(--bd)}
+.log time{color:var(--mut);font-size:11px;display:block}
+/* kanban */
+.kan{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px}
+.col{flex:0 0 218px;background:#efeaf5;border-radius:12px;padding:8px}
+.col h4{margin:2px 4px 8px;font-size:12.5px;display:flex;justify-content:space-between;color:var(--p)}
+.col.final{background:#e2f3e9}
+.col.final h4{color:var(--g)}
+.cand{background:#fff;border:1px solid var(--bd);border-radius:10px;padding:9px;margin-bottom:8px}
+.cand b{font-size:13.5px}
+.cand .meta{font-size:12px;color:var(--mut);margin:2px 0 6px}
+.cand .acts{display:flex;gap:5px;flex-wrap:wrap}
+.src{font-size:11px;border-radius:5px;padding:1px 6px;background:var(--soft);color:var(--p)}
+.tf{font-size:11px;border-radius:5px;padding:1px 6px;background:var(--os);color:var(--o);margin-left:4px}
+.pool{margin-top:12px}
+/* drawer & modal */
+.shade{position:fixed;inset:0;background:#1d10336b;z-index:20;display:none}
+.shade.on{display:block}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:#fff;z-index:21;transform:translateX(100%);transition:.2s;display:flex;flex-direction:column;box-shadow:-10px 0 30px #0002}
+.drawer.on{transform:none}
+.drawer .hd{background:var(--grad);color:#fff;padding:14px 18px;display:flex;align-items:center}
+.drawer .hd h3{margin:0;flex:1;color:#fff}
+.drawer .hd button{background:#ffffff26;border:0;color:#fff;border-radius:6px;padding:4px 10px}
+.drawer .bd{padding:16px 18px;overflow:auto;flex:1}
+.drawer .ft{padding:12px 18px;border-top:1px solid var(--bd);display:flex;gap:8px;justify-content:flex-end}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.f label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--mut)}
+.f label.w{grid-column:1/-1}
+.f input,.f select,.f textarea{border:1px solid var(--bd);border-radius:8px;padding:7px 9px;font-weight:400;background:#fff}
+.f textarea{min-height:58px;resize:vertical}
+.auto{background:var(--soft);border-radius:10px;padding:10px 12px;margin:12px 0;font-size:13px}
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%) scale(.97);opacity:0;pointer-events:none;width:min(520px,94vw);background:#fff;border-radius:16px;z-index:31;transition:.18s;box-shadow:0 20px 60px #1d103355;overflow:hidden}
+.modal.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
+.modal .mh{padding:16px 20px;color:#fff;background:var(--grad)}
+.modal .mh.green{background:linear-gradient(110deg,#156b3b,#1f9a57)}
+.modal .mh h3{margin:0;color:#fff;font-size:17px}
+.modal .mb{padding:16px 20px}
+.modal .mf{padding:12px 20px;border-top:1px solid var(--bd);display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.mshade{position:fixed;inset:0;background:#1d103380;z-index:30;display:none}
+.mshade.on{display:block}
+.big{font-size:40px;line-height:1}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--p);color:#fff;padding:10px 16px;border-radius:10px;z-index:40;box-shadow:0 8px 24px #0003;display:none;max-width:90vw}
+/* portal */
+.browser{border:1px solid var(--bd);border-radius:12px;overflow:hidden;background:#fff}
+.bar{background:#f0edf4;padding:8px 12px;display:flex;gap:8px;align-items:center}
+.bar i{width:10px;height:10px;border-radius:50%;background:#d7cfe0;display:inline-block}
+.bar .url{flex:1;background:#fff;border-radius:6px;padding:4px 10px;font-size:12.5px;color:var(--mut)}
+.portal-hero{background:var(--grad);color:#fff;padding:26px 24px}
+.portal-hero h2{color:#fff;font-size:22px}
+.jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;padding:18px}
+.job{border:1px solid var(--bd);border-radius:12px;padding:14px}
+.job.shut{opacity:.6;background:#faf9fb}
+.job b{font-size:15px}
+.job p{margin:6px 0;font-size:13px}
+.qr{width:74px;height:74px;background:
+ conic-gradient(from 90deg,#22183a 25%,#fff 0 50%,#22183a 0 75%,#fff 0) 0 0/18px 18px;border:6px solid #fff;outline:1px solid var(--bd)}
+@media (max-width:980px){.flow{grid-template-columns:repeat(2,1fr)}.node::after,.node::before{display:none}.detail,.grid2{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>HR Pulse · Recruitment Management</h1>
+  <span class="tag">Preview only: nothing is saved</span>
+  <span class="sp"></span>
+  <span class="small">Requisition → approval → job portal → candidates → interviews / trial → offer → <b>vacancy filled popup</b> → joining</span>
+</div>
+<div class="tabs" id="tabs"></div>
+<main id="view"></main>
+
+<div class="shade" id="shade"></div>
+<div class="drawer" id="drawer"></div>
+<div class="mshade" id="mshade"></div>
+<div class="modal" id="modal"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const now=()=>new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+
+/* ---------- designation templates (from the Department Master) ---------- */
+const TEMPLATES={
+ 'Manager – Mining':{dept:'Production',track:'staff',scheme:'Non-HPC',salary:'₹85,000 – ₹1,10,000 a month',qual:'B.E. / Diploma in Mining, First Class Mine Manager Certificate',exp:'10+ years in opencast mining',work:'Leads production, safety and manpower of the site',rounds:['HR round','Technical round (HOD)','Director round']},
+ 'Accountant':{dept:'Accounts',track:'staff',scheme:'Non-HPC',salary:'₹25,000 – ₹35,000 a month',qual:'B.Com / M.Com, Tally, GST returns',exp:'3+ years',work:'Site accounts, vendor bills, petty cash',rounds:['HR round','Technical round (HOD)']},
+ 'Site HR Executive':{dept:'Human Resources',track:'staff',scheme:'Site Staff',salary:'₹22,000 – ₹30,000 a month',qual:'MBA / MSW (HR)',exp:'2+ years in a site HR role',work:'Attendance, joining forms, leave and OD',rounds:['HR round','Technical round (Regional HR)']},
+ 'Helper':{dept:'Maintenance',track:'staff',scheme:'HPC',salary:'HPC rate, skill category A',qual:'8th pass',exp:'Fresher allowed',work:'Workshop and maintenance help',rounds:['HR round']},
+ 'LMV Driver':{dept:'Driver',track:'driver',scheme:'HPC',salary:'HPC rate, skill category B / C',qual:'Valid LMV driving licence',exp:'2+ years driving',work:'Drives LMV on the site as per trip card',rounds:['Document check','Vehicle trial (Driver Trainer)','Medical / VT']},
+ 'Dumper Operator (HEMM)':{dept:'Operator',track:'driver',scheme:'HPC',salary:'HPC rate, skill category C / D',qual:'HMV licence, HEMM experience',exp:'3+ years on dumpers',work:'Operates dumper on the haul road as per trip card',rounds:['Document check','Vehicle trial (Driver Trainer)','Medical / VT']}
+};
+const SITES={'OB / COAL':['Jayant OB','Dudhichua East OB','Dudhichua West OB','Majri OC','Sasti OC','Dhoptala OC','Gauri Pauni OC'],'Corporate / HO':['Chandrapur HO','Nagpur Office']};
+const routeFor=g=>g==='Corporate / HO'?['HOD','Regional HR','Director']:['HOD','Site PM','Regional HR','Director'];
+const stagesFor=o=>{const t=TEMPLATES[o.designation];return ['Applied',...(t.track==='staff'?['Shortlisted']:[]),...t.rounds,'Offer sent','Final (offer accepted)']};
+const FINAL='Final (offer accepted)';
+const CHANNELS=['Caliber careers page','Naukri.com','Indeed','LinkedIn','WhatsApp share','Telegram channel','Walk-in poster (QR)','Employee referral'];
+let tfNo=15;
+
+/* ---------- sample data ---------- */
+function mkOpen(id,designation,group,site,posts,status,extra={}){
+  const t=TEMPLATES[designation];
+  const route=routeFor(group);
+  return Object.assign({id,designation,group,site,posts,status,dept:t.dept,scheme:t.scheme,salary:t.salary,qual:t.qual,exp:t.exp,work:t.work,
+    reason:'New post',needBy:'2027-01-15',approvals:route.map(r=>({role:r,done:status!=='Pending approval',by:status!=='Pending approval'?'(approved)':''})),
+    channels:status==='Open'||status==='Closed'?['Caliber careers page','Naukri.com','WhatsApp share']:[],keptOpen:'',cands:[],pool:[]},extra);
+}
+const openings=[
+ mkOpen('REQ/26-27/001','Manager – Mining','OB / COAL','Jayant OB',1,'Open',{channels:['Caliber careers page','Naukri.com','LinkedIn']}),
+ mkOpen('REQ/26-27/002','LMV Driver','OB / COAL','Majri OC',3,'Open',{reason:'Replacement: 3 drivers LEFT in Nov 2026'}),
+ mkOpen('REQ/26-27/003','Accountant','Corporate / HO','Chandrapur HO',2,'Pending approval'),
+ mkOpen('REQ/26-27/004','Helper','OB / COAL','Sasti OC',4,'Closed')
+];
+openings[2].approvals[0]={role:'HOD',done:true,by:'HOD Accounts'};
+const C=(name,src,exp,stage,extra={})=>Object.assign({name,src,exp,stage,mobile:'98'+Math.floor(10000000+Math.random()*89999999)},extra);
+openings[0].cands=[C('Rakesh Verma','Naukri.com','14 yrs, Jindal Power','Director round'),C('Sanjay Mishra','LinkedIn','11 yrs, BGR Mining','Technical round (HOD)'),C('Amit Dubey','Caliber careers page','9 yrs, Sainik Mining','Shortlisted'),C('Pradeep Singh','Walk-in poster (QR)','10 yrs, NCL','Applied')];
+openings[1].cands=[C('Ramesh Yadav','Employee referral','6 yrs LMV',FINAL,{tf:'TF/2026-27/011'}),C('Sunil Kumar','WhatsApp share','4 yrs LMV','Medical / VT',{tf:'TF/2026-27/012'}),C('Manoj Pawar','Caliber careers page','3 yrs LMV','Vehicle trial (Driver Trainer)',{tf:'TF/2026-27/013'}),C('Vijay Thakre','Walk-in poster (QR)','5 yrs LMV','Document check'),C('Deepak Meshram','Naukri.com','2 yrs LMV','Applied'),C('Ganesh Raut','WhatsApp share','7 yrs LMV','Applied')];
+openings[3].cands=['Raju Bhoyar','Sachin Nagrale','Prakash Gedam','Anil Kove'].map(n=>C(n,'Walk-in poster (QR)','Fresher',FINAL));
+openings[3].pool=[C('Kailash Atram','WhatsApp share','Fresher','Applied',{note:'Position filled: kept in talent pool'})];
+
+const log=[];
+function addLog(t){log.unshift({t,at:now()});}
+addLog('CMLLHRBOT → Regional HR (Vinod Pinjarkar): REQ/26-27/003 Accountant, Chandrapur HO is waiting for your approval.');
+addLog('REQ/26-27/004 Helper, Sasti OC: 4 of 4 posts filled. Closed by Site HR; taken off the job portal.');
+
+/* ---------- process steps ---------- */
+const STEPS=[
+ {t:'Manpower Requisition',who:'Site HR / HOD',
+  fill:['Group (Corporate / HO or OB / COAL), region, site','Department → sub-department → designation (Department Master)','Number of posts','Reason: new post, or replacement of an employee who LEFT (picked from Employee Master)','Required by date, salary scheme (HPC / Non-HPC / Site Staff) and range'],
+  appr:'Not yet: saved as a draft, then sent for approval.',out:'Requisition number REQ/26-27/001',tab:'openings',
+  tele:null},
+ {t:'Requisition approval',who:'HOD → Site PM → Regional HR → Director',
+  fill:['Each approver sees posts, reason, salary range and the site\'s current strength','Approve, or Reject with a reason'],
+  appr:'Site: HOD → Site PM → Regional HR → Director. Office: HOD → Regional HR → Director. Only the next approver is told; the sender is never told of his own step.',
+  out:'Approved opening, ready to publish',tab:'openings',
+  tele:{bot:'CMLLHRBOT',msg:'📋 Manpower Requisition REQ/26-27/001\nManager – Mining · Jayant OB · 1 post\nReason: New post · Salary ₹85,000 – ₹1,10,000\nRaised by Site HR, approved by HOD',btns:['✅ Approve','❌ Reject']}},
+ {t:'Job description by designation',who:'Site HR',
+  fill:['Filled by itself from the designation\'s template: qualification, experience, work, salary','Driver / Operator: licence type (LMV / HMV), years of driving, age 18+','Manager: degree, certificate, years in mining','HR can change any line before publishing'],
+  appr:'No approval: the requisition already holds it.',out:'Job description of the opening',tab:'openings',tele:null},
+ {t:'Publish to job portal',who:'Site HR',
+  fill:['Tick the channels: Caliber careers page, Naukri, Indeed, LinkedIn, WhatsApp, Telegram channel, walk-in poster with QR, employee referral','One apply link and QR per opening','Every application is tagged with the channel it came from'],
+  appr:'None.',out:'Opening is LIVE on the careers page',tab:'portal',tele:null},
+ {t:'Applications come in',who:'Candidate (on the portal)',
+  fill:['Name, mobile, email, current place, experience, current / expected salary, résumé','Driver / Operator: licence number and type','Same mobile or Aadhaar already applied → marked duplicate','Earlier HR Pulse record found (LEFT, Directors rejected a trial) → shown to HR'],
+  appr:'None.',out:'Candidate in "Applied"',tab:'pipeline',tele:null},
+ {t:'Screening & shortlist',who:'Site HR',
+  fill:['Tick candidates → Shortlist, or Reject with a reason','Drivers / Operators: Document check (licence, Aadhaar, address)'],
+  appr:'None.',out:'Shortlisted candidates',tab:'pipeline',tele:null},
+ {t:'Interviews / vehicle trial',who:'Panel by designation',
+  fill:['Staff / Manager: HR round → Technical round (HOD) → Director round (Manager and above)','Each round: date, panel, rating 1–5, remarks, Proceed / Hold / Reject','Driver / Operator: the existing Vehicle Trial Form: TF number, Driver Trainer PASS / FAIL, then Medical / VT'],
+  appr:'The round owner decides. Vehicle trial keeps its own route (Driver Trainer → PM → Office HR → RHR → Directors).',out:'Selected for offer',tab:'pipeline',
+  tele:{bot:'CMLLHRBOT',msg:'🗓 Interview: Technical round (HOD)\nSanjay Mishra · Manager – Mining · Jayant OB\nTomorrow 11:00 · Site office',btns:['Open interview']}},
+ {t:'Offer',who:'Site HR → Director',
+  fill:['Salary from the Salary Scheme (HPC rate / monthly gross), mess, joining date','Director approves the offer (Telegram button, OTP as backup)','Offer letter PDF; candidate accepts or declines on the offer link'],
+  appr:'Director (any one of Mohit, Manish, Rahul Chadda).',out:'Offer accepted = candidate is FINAL',tab:'pipeline',
+  tele:{bot:'CMLLHRBOT',msg:'💼 Offer for approval\nRakesh Verma · Manager – Mining · Jayant OB\nGross ₹1,05,000 a month · Joining 05-01-2027',btns:['✅ Approve offer','❌ Reject']}},
+ {t:'Vacancy filled → close opening',who:'System → Site HR',special:true,
+  fill:['As soon as FINAL candidates = number of posts, a popup comes up: "All posts are filled. Close this opening?"','Close opening: taken off the careers page and every channel link; candidates still in the process get "Position filled" and go to the talent pool','Keep open: HR writes why; a red line stays on the opening until it is closed','Reopen (with reason) if a final candidate does not join'],
+  appr:'Site HR decides. Regional HR is told on Telegram.',out:'Opening CLOSED',tab:'pipeline',
+  tele:{bot:'CMLLHRBOT',msg:'✅ All posts filled\nREQ/26-27/002 LMV Driver · Majri OC · 3 of 3\nClosed by Site HR · taken off the job portal',btns:['Open opening']}},
+ {t:'Joining',who:'Site HR → existing joining route',
+  fill:['"Send to Joining Form": the joining form opens filled with name, mobile, designation, site, salary','Then the existing route: Site HR → Site PM → Office HR → Regional HR → Directors','Employee ID is given at joining. A driver keeps the TF number until then; trips move to the new ID'],
+  appr:'The existing new-employee route, unchanged.',out:'Employee in Employee Master',tab:'pipeline',tele:null}
+];
+
+/* ---------- state & tabs ---------- */
+let tab='flow',track='staff',step=0,pipe=openings[0].id;
+const TABS=[['flow','Process flow'],['openings','Openings'],['pipeline','Candidate pipeline'],['portal','Job portal (public)']];
+function renderTabs(){
+  const open=openings.filter(o=>o.status==='Open').length;
+  const cand=openings.reduce((n,o)=>n+o.cands.filter(c=>c.stage!==FINAL&&!c.rejected).length,0);
+  const cnt={openings:open,pipeline:cand,portal:open};
+  $('tabs').innerHTML=TABS.map(([k,l])=>`<button class="${tab===k?'on':''}" onclick="go('${k}')">${l}${cnt[k]!=null?`<span class="n">${cnt[k]}</span>`:''}</button>`).join('');
+}
+function go(k,extra){tab=k;if(extra)pipe=extra;render();scrollTo({top:0,behavior:'smooth'});}
+function render(){renderTabs();({flow:vFlow,openings:vOpen,pipeline:vPipe,portal:vPortal})[tab]();}
+
+/* ---------- view: process flow ---------- */
+function vFlow(){
+  const s=STEPS[step];
+  let fill=s.fill;
+  if(step===6) fill=track==='staff'?fill.slice(0,2):fill.slice(2);
+  if(step===2) fill=track==='staff'?[fill[0],fill[2],fill[3]]:[fill[0],fill[1],fill[3]];
+  if(step===5) fill=track==='staff'?[fill[0]]:fill;
+  $('view').innerHTML=`
+  <div class="row" style="justify-content:space-between">
+    <div><h2>Recruitment: start to end</h2><div class="muted">Press a step to see who does it, what is filled and what the system sends.</div></div>
+    <div class="track">
+      <button class="${track==='staff'?'on':''}" onclick="track='staff';vFlow()">Staff / Manager</button>
+      <button class="${track==='driver'?'on':''}" onclick="track='driver';vFlow()">Driver / Operator</button>
+    </div>
+  </div>
+  <div class="flow">${STEPS.map((x,i)=>`<button class="node ${i===step?'on':''} ${x.special?'special':''}" onclick="step=${i};vFlow()">
+     <div class="num">${i+1}</div><b>${esc(i===6&&track==='driver'?'Document check & vehicle trial':x.t)}</b><div class="who">${esc(i===6?(track==='staff'?'HR → HOD → Director':'Driver Trainer'):x.who)}</div></button>`).join('')}</div>
+  <div class="detail">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h3>Step ${step+1} · ${esc(s.t)}</h3><button class="btn sm pri" onclick="go('${s.tab}')">Try it →</button></div>
+      <dl>
+        <dt>Who</dt><dd>${esc(step===6?(track==='staff'?'HR, then the HOD, then a Director (Manager and above)':'Driver Trainer, then medical / VT'):s.who)}</dd>
+        <dt>What happens</dt><dd><ul>${fill.map(f=>`<li>${esc(f)}</li>`).join('')}</ul></dd>
+        <dt>Approval</dt><dd>${esc(s.appr)}</dd>
+        <dt>Result</dt><dd><b>${esc(s.out)}</b></dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h3>What the system sends</h3>
+      ${s.tele?`<div class="tele"><div class="bot">${esc(s.tele.bot)}</div>${esc(s.tele.msg)}<div class="btns">${s.tele.btns.map(b=>`<span>${esc(b)}</span>`).join('')}</div></div>`:'<div class="muted">Nothing is sent at this step.</div>'}
+      ${step===8?`<div style="margin-top:12px"><button class="btn pri" onclick="demoPopup()">Show the popup</button></div>`:''}
+    </div>
+  </div>
+  <div class="card decide" style="margin-top:16px">
+    <h3>Points to decide before it is built</h3>
+    <ol class="small" style="margin:0;padding-left:18px">
+      <li>The popup comes when the candidate <b>accepts the offer</b> (FINAL). Or should it wait for the joining form to be approved?</li>
+      <li>Requisition route: HOD → Site PM → Regional HR → Director at sites, HOD → Regional HR → Director at the offices. Correct?</li>
+      <li>Naukri, Indeed and LinkedIn: only the apply link is shared from here. Posting straight into them needs Caliber's paid account and their API.</li>
+      <li>Careers page address (for example careers.cmll.in): who will own it, and may candidates apply without a login (mobile OTP)?</li>
+    </ol>
+  </div>`;
+}
+function demoPopup(){
+  const o=openings[1];
+  popupFilled(o,true);
+}
+
+/* ---------- view: openings ---------- */
+const finals=o=>o.cands.filter(c=>c.stage===FINAL).length;
+const chip=o=>{
+  if(o.status==='Open'&&finals(o)>=o.posts) return '<span class="chip c-full">Posts filled · close it</span>';
+  return {'Open':'<span class="chip c-open">● Open · live</span>','Pending approval':'<span class="chip c-pend">Waiting approval</span>','Approved':'<span class="chip c-appr">Approved · not published</span>','Closed':'<span class="chip c-closed">Closed</span>','Draft':'<span class="chip c-closed">Draft</span>'}[o.status];
+};
+function vOpen(){
+  const all=openings.reduce((n,o)=>n+o.posts,0),fil=openings.reduce((n,o)=>n+Math.min(finals(o),o.posts),0);
+  const over=openings.filter(o=>o.status==='Open'&&finals(o)>=o.posts);
+  $('view').innerHTML=`
+  <div class="row" style="justify-content:space-between;margin-bottom:14px">
+    <div><h2>Openings</h2><div class="muted">Every requisition of your sites, its approval and how many posts are filled.</div></div>
+    <button class="btn pri" onclick="newOpening()">+ New opening (Manpower Requisition)</button>
+  </div>
+  <div class="tiles">
+    <div class="tile"><b>${openings.filter(o=>o.status==='Open').length}</b><span>Open on the job portal</span></div>
+    <div class="tile"><b>${openings.filter(o=>o.status==='Pending approval').length}</b><span>Waiting for approval</span></div>
+    <div class="tile"><b>${fil} / ${all}</b><span>Posts filled</span></div>
+    <div class="tile"><b>${openings.filter(o=>o.status==='Closed').length}</b><span>Closed</span></div>
+  </div>
+  ${over.map(o=>`<div class="warn">⚠ <b>${esc(o.id)} ${esc(o.designation)}, ${esc(o.site)}</b>: all ${o.posts} posts are filled but the opening is still live.${o.keptOpen?` Kept open: “${esc(o.keptOpen)}”.`:''}<span style="flex:1"></span><button class="btn sm bad" onclick="closeOpening('${o.id}')">Close opening</button></div>`).join('')}
+  <div class="grid2">
+    <div class="card" style="padding:0;overflow:auto">
+      <table>
+        <thead><tr><th>Requisition</th><th>Designation · site</th><th>Posts filled</th><th>Approval</th><th>Status</th><th></th></tr></thead>
+        <tbody>${openings.map(o=>{
+          const f=Math.min(finals(o),o.posts),pct=Math.round(f/o.posts*100);
+          const nxt=o.approvals.find(a=>!a.done);
+          let act='';
+          if(o.status==='Pending approval'&&nxt) act=`<button class="btn sm ok" onclick="approve('${o.id}')">Approve as ${esc(nxt.role)}</button> <button class="btn sm bad" onclick="rejectReq('${o.id}')">Reject</button>`;
+          else if(o.status==='Approved') act=`<button class="btn sm pri" onclick="publish('${o.id}')">Publish to job portal</button>`;
+          else if(o.status==='Open') act=`<button class="btn sm" onclick="go('pipeline','${o.id}')">Candidates (${o.cands.length})</button> <button class="btn sm bad" onclick="closeOpening('${o.id}')">Close</button>`;
+          else if(o.status==='Closed') act=`<button class="btn sm" onclick="go('pipeline','${o.id}')">View</button> <button class="btn sm" onclick="reopen('${o.id}')">Reopen</button>`;
+          else if(o.status==='Rejected') act='<span class="small muted">Rejected</span>';
+          return `<tr>
+            <td><b>${esc(o.id)}</b><div class="small muted">${esc(o.reason)}</div></td>
+            <td>${esc(o.designation)}<div class="small muted">${esc(o.site)} · ${esc(o.dept)} · ${esc(o.scheme)}</div></td>
+            <td style="white-space:nowrap"><span class="meter ${f>=o.posts?'full':''}"><i style="width:${pct}%"></i></span>${f} / ${o.posts}</td>
+            <td><div class="steps">${o.approvals.map(a=>`<span class="${a.done?'d':(a===nxt&&o.status==='Pending approval'?'c':'')}">${a.done?'✓ ':''}${esc(a.role)}</span>`).join('')}</div></td>
+            <td>${o.status==='Rejected'?'<span class="chip c-full">Rejected</span>':chip(o)}${o.status==='Open'?`<div class="small muted" style="margin-top:3px">${o.channels.length} channels</div>`:''}</td>
+            <td style="white-space:nowrap">${act}</td></tr>`;}).join('')}</tbody>
+      </table>
+    </div>
+    <div class="card"><h3>Activity &amp; Telegram</h3><div class="log">${log.map(l=>`<div><time>${esc(l.at)}</time>${esc(l.t)}</div>`).join('')}</div></div>
+  </div>`;
+}
+function approve(id){
+  const o=openings.find(x=>x.id===id),a=o.approvals.find(x=>!x.done);
+  a.done=true;a.by=a.role;
+  const nxt=o.approvals.find(x=>!x.done);
+  if(nxt){addLog(`${a.role} approved ${o.id}. CMLLHRBOT → ${nxt.role}: ${o.designation}, ${o.site} is waiting for your approval.`);toast(`Approved. Sent to ${nxt.role} on Telegram.`);}
+  else{o.status='Approved';addLog(`Director approved ${o.id}. Site HR told: publish it to the job portal.`);toast('Final approval done. Now publish it to the job portal.');}
+  render();
+}
+function rejectReq(id){
+  const r=prompt('Reason for rejecting (shown to Site HR):','Budget not sanctioned this quarter');
+  if(!r)return;const o=openings.find(x=>x.id===id);o.status='Rejected';o.reason+=` · Rejected: ${r}`;
+  addLog(`${o.id} rejected: ${r}. Site HR told on Telegram.`);render();
+}
+
+/* ---------- new opening drawer ---------- */
+function newOpening(){
+  const g='OB / COAL';
+  $('drawer').innerHTML=`<div class="hd"><h3>New opening · Manpower Requisition</h3><button onclick="closeDrawer()">✕</button></div>
+  <div class="bd">
+    <div class="f">
+      <label>Group<select id="nG" onchange="fillSites()"><option>OB / COAL</option><option>Corporate / HO</option></select></label>
+      <label>Site / office<select id="nS"></select></label>
+      <label class="w">Designation<select id="nD" onchange="fillTpl()">${Object.keys(TEMPLATES).map(d=>`<option>${esc(d)}</option>`).join('')}</select></label>
+      <label>Number of posts<input id="nP" type="number" min="1" value="1"></label>
+      <label>Required by<input id="nB" type="date" value="2027-01-31"></label>
+      <label class="w">Reason<select id="nR" onchange="$('nRepl').style.display=this.value==='Replacement'?'':'none'"><option>New post</option><option>Replacement</option><option>Project expansion</option></select></label>
+      <label class="w" id="nRepl" style="display:none">Replacing (from Employee Master, status LEFT)<input placeholder="Search Employee ID or name, e.g. CMLL14110"></label>
+    </div>
+    <div class="auto" id="nT"></div>
+    <div class="small muted">After saving it goes for approval: <span id="nRoute"></span>. Only the next approver is told on CMLLHRBOT.</div>
+  </div>
+  <div class="ft"><button class="btn" onclick="closeDrawer()">Cancel</button><button class="btn pri" onclick="saveOpening(false)">Send for approval</button></div>`;
+  $('nG').value=g;fillSites();fillTpl();openDrawer();
+}
+function fillSites(){const g=$('nG').value;$('nS').innerHTML=SITES[g].map(s=>`<option>${esc(s)}</option>`).join('');$('nRoute').textContent=routeFor(g).join(' → ');}
+function fillTpl(){
+  const t=TEMPLATES[$('nD').value];
+  $('nT').innerHTML=`<b>Filled from the designation (you can change it)</b>
+  <div class="f" style="margin-top:8px">
+    <label>Department<input id="tDept" value="${esc(t.dept)}"></label>
+    <label>Salary scheme<select id="tSch">${['HPC','Non-HPC','Site Staff'].map(s=>`<option ${s===t.scheme?'selected':''}>${s}</option>`).join('')}</select></label>
+    <label class="w">Salary<input id="tSal" value="${esc(t.salary)}"></label>
+    <label class="w">Qualification ${t.track==='driver'?'/ licence':''}<input id="tQ" value="${esc(t.qual)}"></label>
+    <label>Experience<input id="tE" value="${esc(t.exp)}"></label>
+    <label>Selection<input value="${esc((t.track==='driver'?['Document check','Vehicle trial','Medical / VT']:t.rounds).join(' → '))}" disabled></label>
+    <label class="w">Work<textarea id="tW">${esc(t.work)}</textarea></label>
+  </div>`;
+}
+function saveOpening(draft){
+  const g=$('nG').value,d=$('nD').value,posts=Math.max(1,+$('nP').value||1);
+  const id=`REQ/26-27/${String(openings.length+1).padStart(3,'0')}`;
+  const o=mkOpen(id,d,g,$('nS').value,posts,draft?'Draft':'Pending approval');
+  Object.assign(o,{dept:$('tDept').value,scheme:$('tSch').value,salary:$('tSal').value,qual:$('tQ').value,exp:$('tE').value,work:$('tW').value,reason:$('nR').value,needBy:$('nB').value});
+  o.approvals.forEach(a=>{a.done=false;a.by='';});
+  openings.unshift(o);
+  addLog(`${id} ${d}, ${o.site}, ${posts} post(s) raised by Site HR. CMLLHRBOT → ${o.approvals[0].role}: waiting for your approval.`);
+  closeDrawer();toast(`${id} sent to ${o.approvals[0].role} on Telegram.`);go('openings');
+}
+function openDrawer(){$('shade').classList.add('on');$('drawer').classList.add('on');}
+function closeDrawer(){$('shade').classList.remove('on');$('drawer').classList.remove('on');}
+$('shade').onclick=closeDrawer;
+
+/* ---------- publish modal ---------- */
+function publish(id){
+  const o=openings.find(x=>x.id===id),slug=id.replace(/\//g,'-');
+  showModal(`<div class="mh"><h3>Publish to job portal</h3><div class="small">${esc(o.id)} · ${esc(o.designation)} · ${esc(o.site)}</div></div>
+  <div class="mb">
+    <div class="small muted" style="margin-bottom:8px">Tick where it should go. One apply link for all; each application keeps its channel.</div>
+    ${CHANNELS.map((c,i)=>`<label style="display:flex;gap:8px;padding:4px 0"><input type="checkbox" class="pch" value="${esc(c)}" ${i<3||i===4?'checked':''}> ${esc(c)}</label>`).join('')}
+    <div class="row" style="margin-top:10px;background:var(--soft);border-radius:10px;padding:10px">
+      <div class="qr"></div>
+      <div class="small"><b>Apply link</b><br>careers.cmll.in/jobs/${esc(slug)}<br><span class="muted">Address to be decided. QR goes on the walk-in poster.</span></div>
+    </div>
+  </div>
+  <div class="mf"><button class="btn" onclick="hideModal()">Cancel</button><button class="btn pri" onclick="doPublish('${id}')">Publish now</button></div>`);
+}
+function doPublish(id){
+  const o=openings.find(x=>x.id===id);
+  o.channels=[...document.querySelectorAll('.pch:checked')].map(x=>x.value);
+  o.status='Open';hideModal();
+  addLog(`${o.id} published on: ${o.channels.join(', ')}.`);
+  toast('Live on the job portal. Applications will come into the pipeline.');render();
+}
+
+/* ---------- pipeline ---------- */
+function vPipe(){
+  const list=openings.filter(o=>['Open','Closed'].includes(o.status));
+  if(!list.find(o=>o.id===pipe)) pipe=list[0]?.id;
+  const o=openings.find(x=>x.id===pipe);
+  if(!o){$('view').innerHTML='<div class="card">No published opening yet.</div>';return;}
+  const st=stagesFor(o),f=finals(o),closed=o.status==='Closed';
+  const rej=o.cands.filter(c=>c.rejected);
+  $('view').innerHTML=`
+  <div class="row" style="justify-content:space-between;margin-bottom:12px">
+    <div class="row">
+      <select class="btn" onchange="pipe=this.value;vPipe()">${list.map(x=>`<option value="${esc(x.id)}" ${x.id===pipe?'selected':''}>${esc(x.id)} · ${esc(x.designation)} · ${esc(x.site)}</option>`).join('')}</select>
+      ${chip(o)}
+    </div>
+    <div class="row">
+      <span><span class="meter ${f>=o.posts?'full':''}"><i style="width:${Math.min(100,f/o.posts*100)}%"></i></span><b>${Math.min(f,o.posts)} of ${o.posts}</b> posts filled</span>
+      ${closed?`<button class="btn" onclick="reopen('${o.id}')">Reopen</button>`:`<button class="btn" onclick="addWalkin('${o.id}')">+ Add walk-in candidate</button>`}
+    </div>
+  </div>
+  ${!closed&&f>=o.posts?`<div class="warn">⚠ All ${o.posts} posts are filled. The opening is still live on the job portal.<span style="flex:1"></span><button class="btn sm bad" onclick="closeOpening('${o.id}')">Close opening</button></div>`:''}
+  ${closed?`<div class="warn" style="background:#ececf1;border-color:#d8d8e0;color:#3a3a48">This opening is closed and is no longer on the job portal. Nothing can be moved.</div>`:''}
+  <div class="kan">${st.map((s,i)=>{
+    const cs=o.cands.filter(c=>c.stage===s&&!c.rejected);
+    return `<div class="col ${s===FINAL?'final':''}"><h4><span>${esc(s)}</span><span>${cs.length}</span></h4>
+      ${cs.map(c=>card(o,c,st,i,closed)).join('')||'<div class="small muted" style="padding:4px">—</div>'}</div>`;}).join('')}</div>
+  ${o.pool.length?`<div class="card pool"><h3>Talent pool (${o.pool.length})</h3><div class="small muted">Candidates still in the process when the opening closed. They can be picked for the next opening of this designation.</div><div class="row" style="margin-top:8px">${o.pool.map(c=>`<span class="chip c-closed">${esc(c.name)} · was at ${esc(c.stage)}</span>`).join('')}</div></div>`:''}
+  ${rej.length?`<div class="card pool"><h3>Rejected (${rej.length})</h3><div class="row">${rej.map(c=>`<span class="chip c-full">${esc(c.name)} · ${esc(c.rejected)}</span>`).join('')}</div></div>`:''}`;
+}
+function card(o,c,st,i,closed){
+  const idx=o.cands.indexOf(c),nxt=st[i+1];
+  let label=nxt?`→ ${nxt}`:'';
+  if(nxt==='Shortlisted')label='Shortlist';
+  if(st[i]==='Vehicle trial (Driver Trainer)')label='Trial PASS →';
+  if(nxt==='Offer sent')label='Make offer →';
+  if(nxt===FINAL)label='Offer accepted ✓';
+  const acts=closed?'':(c.stage===FINAL
+    ?`<button class="btn sm ok" onclick="toJoining('${o.id}',${idx})">Send to Joining Form</button>`
+    :`<button class="btn sm pri" onclick="move('${o.id}',${idx})">${esc(label)}</button><button class="btn sm bad" onclick="rej('${o.id}',${idx})">Reject</button>`);
+  return `<div class="cand"><b>${esc(c.name)}</b>${c.tf?`<span class="tf">${esc(c.tf)}</span>`:''}
+    <div class="meta">${esc(c.exp)}<br><span class="src">${esc(c.src)}</span>${c.offer?` · ${esc(c.offer)}`:''}</div>
+    <div class="acts">${acts}</div></div>`;
+}
+function move(id,idx){
+  const o=openings.find(x=>x.id===id),c=o.cands[idx],st=stagesFor(o),nxt=st[st.indexOf(c.stage)+1];
+  if(nxt===FINAL&&finals(o)>=o.posts){
+    if(!confirm(`All ${o.posts} posts are already filled. Accept one more candidate anyway?`))return;
+  }
+  if(nxt==='Offer sent'){offerModal(o,c);return;}
+  if(nxt==='Vehicle trial (Driver Trainer)'&&!c.tf){c.tf=`TF/2026-27/${String(tfNo++).padStart(3,'0')}`;addLog(`Vehicle Trial Form ${c.tf} made for ${c.name}. CMLLHRBOT → Driver Trainer of ${o.site}.`);}
+  c.stage=nxt;
+  if(nxt===FINAL){addLog(`${c.name} accepted the offer for ${o.designation}, ${o.site}. Candidate is FINAL.`);render();checkFilled(o);return;}
+  addLog(`${c.name} moved to ${nxt} (${o.id}).`);
+  render();
+}
+function offerModal(o,c){
+  const t=TEMPLATES[o.designation];
+  showModal(`<div class="mh"><h3>Make offer</h3><div class="small">${esc(c.name)} · ${esc(o.designation)} · ${esc(o.site)}</div></div>
+  <div class="mb"><div class="f">
+    <label>Salary scheme<input value="${esc(o.scheme)}" disabled></label>
+    <label>Salary<input id="ofS" value="${t.track==='driver'?'HPC rate, category C (₹1,409 a day)':'₹1,05,000 a month'}"></label>
+    <label>Joining date<input id="ofJ" type="date" value="2027-01-05"></label>
+    <label>Mess<input value="As per Mess Master of ${esc(o.site)}" disabled></label>
+  </div>
+  <div class="tele" style="margin-top:12px"><div class="bot">CMLLHRBOT → Directors</div>💼 Offer for approval: ${esc(c.name)} · ${esc(o.designation)} · ${esc(o.site)}<div class="btns"><span>✅ Approve offer</span><span>❌ Reject</span></div></div>
+  <div class="small muted" style="margin-top:8px">In the preview the Director's approval is pressed for you. After it, the offer letter PDF and accept link go to the candidate.</div></div>
+  <div class="mf"><button class="btn" onclick="hideModal()">Cancel</button><button class="btn pri" onclick="sendOffer('${o.id}',${o.cands.indexOf(c)})">Director approved · send offer</button></div>`);
+}
+function sendOffer(id,idx){
+  const o=openings.find(x=>x.id===id),c=o.cands[idx];
+  c.stage='Offer sent';c.offer=$('ofS').value;hideModal();
+  addLog(`Director approved the offer of ${c.name}. Offer letter and accept link sent to the candidate.`);
+  toast('Offer sent. When the candidate accepts, press "Offer accepted".');render();
+}
+function rej(id,idx){
+  const r=prompt('Reason for rejecting:','Not suitable in the round');if(!r)return;
+  const o=openings.find(x=>x.id===id),c=o.cands[idx];c.rejected=r;addLog(`${c.name} rejected at ${c.stage}: ${r}.`);render();
+}
+function addWalkin(id){
+  const n=prompt('Candidate name (walk-in):','Mahesh Kumbhare');if(!n)return;
+  const o=openings.find(x=>x.id===id);o.cands.push(C(n,'Walk-in poster (QR)','—','Applied'));addLog(`Walk-in ${n} added to ${o.id}.`);render();
+}
+
+/* ---------- vacancy filled popup ---------- */
+function checkFilled(o){ if(o.status==='Open'&&finals(o)===o.posts) popupFilled(o,false); }
+function popupFilled(o,demo){
+  const names=o.cands.filter(c=>c.stage===FINAL).map(c=>c.name);
+  const active=o.cands.filter(c=>c.stage!==FINAL&&!c.rejected).length;
+  showModal(`<div class="mh green"><div class="big">✅</div><h3 style="margin-top:6px">All posts are filled</h3><div class="small">${esc(o.id)} · ${esc(o.designation)} · ${esc(o.site)}</div></div>
+  <div class="mb">
+    <p style="margin-top:0"><b>${o.posts} of ${o.posts}</b> posts now have a final candidate${demo?' (example)':''}:</p>
+    <ul style="margin:0 0 10px;padding-left:18px">${(demo?['Ramesh Yadav','Sunil Kumar','Manoj Pawar']:names).map(n=>`<li>${esc(n)}</li>`).join('')}</ul>
+    <p>The opening is still <b>live on the job portal</b>. Close it now so no more candidates apply?</p>
+    <div class="small muted">Close opening: taken off the careers page and every channel; ${demo?'the':active} candidate(s) still in the process go to the talent pool with “Position filled”; Regional HR is told on Telegram.</div>
+    <label class="f" style="display:block;margin-top:10px"><span class="small muted" style="font-weight:600">If you keep it open, write why</span><input id="keepWhy" style="width:100%;border:1px solid var(--bd);border-radius:8px;padding:7px 9px;margin-top:4px" placeholder="e.g. one candidate may not join"></label>
+  </div>
+  <div class="mf"><button class="btn" onclick="${demo?'hideModal()':`keepOpen('${o.id}')`}">Keep open for now</button><button class="btn bad" style="background:#b4232f;color:#fff;border:0" onclick="${demo?'hideModal()':`closeOpening('${o.id}',true)`}">Close opening</button></div>`);
+}
+function keepOpen(id){
+  const why=$('keepWhy').value.trim();
+  if(why.length<5){$('keepWhy').style.borderColor='#b4232f';$('keepWhy').placeholder='Write a reason (5 letters at least)';return;}
+  const o=openings.find(x=>x.id===id);o.keptOpen=why;hideModal();addLog(`${o.id} posts filled, kept open by Site HR: ${why}.`);toast('Kept open. A red line stays on it until it is closed.');render();
+}
+function closeOpening(id,fromPopup){
+  const o=openings.find(x=>x.id===id);
+  if(!fromPopup&&finals(o)<o.posts&&!confirm(`Only ${finals(o)} of ${o.posts} posts are filled. Close it anyway?`))return;
+  const moving=o.cands.filter(c=>c.stage!==FINAL&&!c.rejected);
+  o.pool.push(...moving.map(c=>({...c,note:'Position filled'})));
+  o.cands=o.cands.filter(c=>c.stage===FINAL||c.rejected);
+  o.status='Closed';o.keptOpen='';hideModal();
+  addLog(`${o.id} ${o.designation}, ${o.site} CLOSED: ${finals(o)} of ${o.posts} filled. Taken off ${o.channels.length} channels; ${moving.length} candidate(s) to the talent pool. CMLLHRBOT → Regional HR told.`);
+  toast('Opening closed and taken off the job portal.');render();
+}
+function reopen(id){
+  const r=prompt('Why reopen? (e.g. a final candidate did not join)','Final candidate did not join');if(!r)return;
+  const o=openings.find(x=>x.id===id);o.status='Open';
+  if(finals(o)>=o.posts){const last=[...o.cands].reverse().find(c=>c.stage===FINAL);if(last)last.rejected='Did not join';}
+  addLog(`${o.id} reopened: ${r}. Live again on the job portal.`);render();
+}
+function toJoining(id,idx){
+  const o=openings.find(x=>x.id===id),c=o.cands[idx],t=TEMPLATES[o.designation];
+  showModal(`<div class="mh"><h3>Send to Joining Form</h3><div class="small">Opens Employee Management › ${esc(o.group)} › Add Temp. Employee, already filled</div></div>
+  <div class="mb"><table>
+    <tr><th>Name</th><td>${esc(c.name)}</td></tr><tr><th>Mobile</th><td>${esc(c.mobile)}</td></tr>
+    <tr><th>Site</th><td>${esc(o.site)}</td></tr><tr><th>Department · designation</th><td>${esc(o.dept)} · ${esc(o.designation)}</td></tr>
+    <tr><th>Salary type</th><td>${esc(o.scheme)} · ${esc(c.offer||o.salary)}</td></tr>
+    <tr><th>Recruitment ref.</th><td>${esc(o.id)}${c.tf?` · ${esc(c.tf)}`:''}</td></tr>
+  </table>
+  <p class="small muted">Then the existing route: Site HR → Site PM → Office HR → Regional HR → Directors. The Employee ID is given at joining${t.track==='driver'?'; the TF number\'s trips move to the new ID':''}. Aadhaar, bank and documents are filled in the joining form as today.</p></div>
+  <div class="mf"><button class="btn" onclick="hideModal()">Close</button><button class="btn pri" onclick="hideModal();toast('Joining form opened (preview).')">Open joining form</button></div>`);
+}
+
+/* ---------- public job portal ---------- */
+function vPortal(){
+  const live=openings.filter(o=>o.status==='Open'),shut=openings.filter(o=>o.status==='Closed');
+  $('view').innerHTML=`
+  <div class="muted" style="margin-bottom:10px">What a candidate sees. Only openings that are <b>Open</b> are listed; a closed one says “Position filled” and takes no application.</div>
+  <div class="browser">
+    <div class="bar"><i></i><i></i><i></i><div class="url">🔒 careers.cmll.in/jobs <span class="small">(address to be decided)</span></div></div>
+    <div class="portal-hero"><h2>Careers at Caliber</h2><div>Mining, transport and office jobs across NCL and WCL sites</div></div>
+    <div class="jobs">
+      ${live.map(o=>`<div class="job"><b>${esc(o.designation)}</b><div class="small muted">${esc(o.site)} · ${o.posts} post(s) · ${esc(o.id)}</div>
+        <p>${esc(o.work)}</p><p class="small"><b>Needs:</b> ${esc(o.qual)}, ${esc(o.exp)}</p><p class="small"><b>Salary:</b> ${esc(o.salary)}</p>
+        <button class="btn pri sm" onclick="applyForm('${o.id}')">Apply</button></div>`).join('')||'<div class="muted">No openings right now.</div>'}
+      ${shut.map(o=>`<div class="job shut"><b>${esc(o.designation)}</b><div class="small muted">${esc(o.site)}</div><p><span class="chip c-closed">Position filled</span></p><div class="small muted">This opening is closed.</div></div>`).join('')}
+    </div>
+  </div>`;
+}
+function applyForm(id){
+  const o=openings.find(x=>x.id===id),drv=TEMPLATES[o.designation].track==='driver';
+  showModal(`<div class="mh"><h3>Apply: ${esc(o.designation)}</h3><div class="small">${esc(o.site)} · ${esc(o.id)}</div></div>
+  <div class="mb"><div class="f">
+    <label class="w">Full name<input id="aN" value="Nitin Gawande"></label>
+    <label>Mobile (OTP)<input id="aM" value="9876543210"></label>
+    <label>Email<input placeholder="optional"></label>
+    <label>Experience<input id="aE" value="${drv?'4 yrs LMV':'8 yrs'}"></label>
+    <label>Expected salary<input placeholder="₹ a month"></label>
+    ${drv?'<label>Licence type<select><option>LMV</option><option>HMV</option></select></label><label>Licence number<input placeholder="MH34 2019 0012345"></label>':''}
+    <label class="w">How did you hear of it?<select id="aS">${CHANNELS.filter(c=>o.channels.includes(c)||c==='Caliber careers page').map(c=>`<option>${esc(c)}</option>`).join('')}</select></label>
+    <label class="w">Résumé (PDF, up to 2 MB)<input type="file" disabled></label>
+  </div></div>
+  <div class="mf"><button class="btn" onclick="hideModal()">Cancel</button><button class="btn pri" onclick="submitApp('${id}')">Submit application</button></div>`);
+}
+function submitApp(id){
+  const o=openings.find(x=>x.id===id);
+  if(o.status!=='Open'){hideModal();toast('This position has been filled.');return;}
+  const n=$('aN').value.trim()||'Candidate';
+  o.cands.push(C(n,$('aS').value,$('aE').value,'Applied'));
+  addLog(`New application: ${n} for ${o.id} via ${$('aS').value}.`);
+  hideModal();toast(`Application received. ${n} is now in "Applied" of ${o.id}.`);render();
+}
+
+/* ---------- modal / toast ---------- */
+function showModal(h){$('toast').style.display='none';$('modal').innerHTML=h;$('mshade').classList.add('on');$('modal').classList.add('on');}
+function hideModal(){$('mshade').classList.remove('on');$('modal').classList.remove('on');}
+$('mshade').onclick=hideModal;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){hideModal();closeDrawer();}});
+let tt;function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(tt);tt=setTimeout(()=>el.style.display='none',3400);}
+
+render();
+</script>
+</body>
+</html>

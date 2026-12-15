@@ -99,6 +99,16 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
         return send(200,await service.misTripBatch(req.headers['x-mis-sync-key'],await body(req,16_000)));
       }
+      // The careers page (recruitment.mjs, owner 15 Dec 2026): open jobs and a candidate's application, with no login.
+      // Only the job's own words go out; an application takes text fields only (no file), a few an hour per address.
+      if(path==='/api/careers/jobs'||path==='/api/careers/apply'){
+        if(!service?.careersJobs)throw problem('Service unavailable',503);
+        const apply=path==='/api/careers/apply';
+        if(req.method!==(apply?'POST':'GET')){res.setHeader('Allow',apply?'POST':'GET');throw problem('Method not allowed',405);}
+        if(!apply)return send(200,await service.careersJobs(url.searchParams));
+        const address=String(req.headers['x-client-ip']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'').split(',')[0].replace(/:\d+$/,'').trim();
+        return send(200,await service.careersApply(await body(req,8_000),address));
+      }
       // A site move made in Pulse-II with an OTP on a card corrects the Employee Master here (mis-site-move.mjs): Pulse-II's own key.
       if(path==='/api/integrations/mis/site-move'){
         if(!service?.misSiteMove)throw problem('Service unavailable',503);
@@ -189,6 +199,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const salaryHeads=path==='/api/salary-heads';
       const biometricExceptionRemove=path.match(/^\/api\/biometric-exceptions\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/remove$/i);
       const paidTrainings=path==='/api/paid-trainings';
+      const recruitment=path==='/api/recruitment';
       // Employee Management › Talent Pool and Fit Analyzer (talent-pool.mjs).
       const talentPool=path==='/api/talent-pool';
       // Leave / OD / Gatepass / VTC › C-Off (comp-off.mjs): forms, credits and approvals.
@@ -216,7 +227,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!talentPool&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!talentPool&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&!simple[path]&&!['/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const profile=token&&await authenticate(token);
       if(!profile)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -264,6 +275,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(biometricExceptions&&req.method==='POST')result=await service.addBiometricException(profile,await body(req,8_000));
       else if(biometricExceptionRemove&&req.method==='POST')result=await service.removeBiometricException(profile,biometricExceptionRemove[1],await body(req,8_000));
       else if(compOff&&['GET','POST'].includes(req.method))result=await service.compOffApi(profile,req.method,url.searchParams,req.method==='POST'?await body(req,8_000):{});
+      else if(recruitment&&req.method==='GET')result=await service.recruitment(profile,url.searchParams);
+      else if(recruitment&&req.method==='POST')result=await service.recruitmentAction(profile,await body(req,16_000));
       else if(paidTrainings&&req.method==='GET')result=await service.paidTrainings(profile,url.searchParams);
       else if(paidTrainings&&req.method==='POST')result=await service.addPaidTraining(profile,await body(req,8_000));
       else if(talentPool&&req.method==='GET')result=await service.talentPool(profile,url.searchParams);
