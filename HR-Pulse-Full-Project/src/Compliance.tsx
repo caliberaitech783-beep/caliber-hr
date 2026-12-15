@@ -300,7 +300,7 @@ function MasterTab({grant,onChange}:{grant:string;onChange:()=>void}){
   <tbody>{v.tasks.map(t=><tr key={t.code} className={t.active?'':'cp-off'}><td><b>{t.name}</b>{!t.active&&<small>Switched off</small>}</td><td className="cp-mut">{t.law}</td><td>{t.frequency}</td><td>{due(t)}{t.confirm&&<span className="cp-pill due">confirm</span>}</td>
    <td>{t.rateNote}{t.rates?.employee!=null&&<small>Employee ₹{t.rates.employee}, employer ₹{t.rates.employer??0}</small>}</td><td>{v.kinds[t.registration]||'Company'}</td><td>{t.prepares}</td><td>{t.checks}</td><td>{t.appliesTo}</td>
    {v.headOffice&&<td><button type="button" className="cp-btn o" onClick={()=>setEdit(t)}>Edit</button></td>}</tr>)}</tbody></table>
-  <p className="cp-warntext">Lines marked confirm are starting values: PT and LWF dates and rates differ between Madhya Pradesh and Maharashtra, and the Labour Code rules may move some dates. Have them checked by the PF / labour consultant.</p>
+  <p className="cp-warntext">Lines marked confirm are starting values: PT and LWF dates and rates differ between Madhya Pradesh and Maharashtra, and the Labour Code rules may move some dates. Office HR, who files them, checks each against the current notification and then clears the mark.</p>
   {edit&&<TaskForm grant={grant} task={edit} onClose={()=>setEdit(null)} onSaved={()=>{setEdit(null);again();onChange();}}/>}
  </div>;
 }
@@ -319,7 +319,7 @@ function TaskForm({grant,task,onClose,onSaved}:{grant:string;task:MTask;onClose:
   {field('rateNote','Rate / limit used')}
   {task.makes==='LWF'&&<>{field('employee','Employee share (₹)')}{field('employer','Employer share (₹)')}</>}
   {field('prepares','Prepares')}{field('checks','Checks')}{field('appliesTo','Applies to')}
-  <label className="cp-check"><input type="checkbox" checked={f.confirm} onChange={e=>setF(x=>({...x,confirm:e.target.checked}))}/> Still to be confirmed by the consultant</label>
+  <label className="cp-check"><input type="checkbox" checked={f.confirm} onChange={e=>setF(x=>({...x,confirm:e.target.checked}))}/> Still to be confirmed by Office HR</label>
   <label className="cp-check"><input type="checkbox" checked={f.active} onChange={e=>setF(x=>({...x,active:e.target.checked}))}/> On the calendar</label>
   <button type="button" className="cp-btn" disabled={busy} onClick={()=>void save()}>Save</button>
  </SidePanel>;

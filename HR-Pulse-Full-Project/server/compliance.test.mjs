@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {periodOf,periodRange,previousPeriod,periodLabel,dueDate,filingStatus,stepsDone,lateInterest,ecrLine,ecrText,buildFile,lwfFigures,proofFile,STARTING_TASKS} from './compliance-rules.mjs';
 import {mergeLines,sheetLine,slipLine} from './compliance-salary.mjs';
-import {createCompliance,filingLines,checkTask,CHECKS} from './compliance.mjs';
+import {createCompliance,filingLines,checkTask,CHECKS,seedCompliance} from './compliance.mjs';
 
 const task=code=>({...STARTING_TASKS.find(t=>t.code===code),active:true});
 const SITE='30000000-0000-4000-8000-000000000001';
@@ -197,4 +197,13 @@ test('the joining form is warned, never stopped, when a site reaches its license
   assert.deepEqual(await ask(hr,'Nowhere'),{known:false});
   assert.deepEqual(await ask({actor:'majri.hr',permissions:{site:'WCL-MAJRI',hrDesktopAccess:['Employee Master']}},'Jayant OB'),{known:false},'another site of the login: no warning');
   await assert.rejects(ask({actor:'x',permissions:{hrDesktopAccess:['Payroll Management']}},'Jayant OB'),/not assigned/);
+});
+
+test('Office HR files every task; the contractor return moves to Office HR only where HR has not changed it', async () => {
+  assert.deepEqual([...new Set(STARTING_TASKS.map(t=>t.prepares))],['Office HR']);
+  const statements=[];
+  await seedCompliance({query:async(sql,params)=>{statements.push({sql,params});return {rows:[]};}});
+  assert.equal(statements.filter(s=>s.sql.startsWith('INSERT INTO hr_compliance_tasks')&&s.sql.includes('ON CONFLICT (code) DO NOTHING')).length,STARTING_TASKS.length);
+  const move=statements.find(s=>s.sql.startsWith('UPDATE hr_compliance_tasks'));
+  assert.match(move.sql,/code='CLRA_HY' AND prepares='Site HR' AND updated_by='HR Pulse'/);
 });
