@@ -185,7 +185,7 @@ const STATUS_CLASS:Record<string,string>={Active:'la-p-act','Not started':'la-p-
  Recovered:'la-p-cl','In salary sheet':'la-p-app',Due:'la-p-due',Foreclosure:'la-p-fc','Not recovered':'la-p-miss',Given:'la-p-due','EMI changed':'la-p-app','Recovery removed':'la-p-miss'};
 const Pill=({children}:{children:string})=><span className={'la-pill '+(STATUS_CLASS[children]||'')}>{children}</span>;
 type Tab='register'|'month'|'site'|'day';
-type Panel=null|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel';
+type Panel=null|'edit'|'emi'|'foreclose'|'undo'|'recover'|'cancel'|'delete';
 type Sort={key:string;dir:1|-1};
 type ListView={title:string;rows:Row[]};
 
@@ -206,6 +206,7 @@ export default function LoanAdvances({grant}:{grant:string}){
  const[dayFrom,setDayFrom]=useState(''),[dayTo,setDayTo]=useState(''),[dayKind,setDayKind]=useState('');
  const[openId,setOpenId]=useState<string|null>(null),[panel,setPanel]=useState<Panel>(null),[act,setAct]=useState<Record<string,string>>({}),[editDraft,setEditDraft]=useState(blank);
  const[list,setList]=useState<ListView|null>(null),[importing,setImporting]=useState(false);
+ const[deleting,setDeleting]=useState<{id:string;reason:string}|null>(null);
  const[adding,setAdding]=useState(false),[find,setFind]=useState(''),[people,setPeople]=useState<Person[]|null>(null),[picked,setPicked]=useState<Person|null>(null),[draft,setDraft]=useState(blank);
 
  async function load(cancelled=showCancelled){
@@ -342,7 +343,16 @@ export default function LoanAdvances({grant}:{grant:string}){
    await load();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
- function closeAdd(){setAdding(false);setPicked(null);setPeople(null);setFind('');setDraft(blank);}
+ function closeAdd(){setAdding(false);setPicked(null);setPeople(null);setFind('');setDraft(blank);setDeleting(null);}
+ /** Delete (permanently) a line that has nothing recovered: the line is gone, the audit keeps it. */
+ async function deleteLine(row:Row,reason:string){
+  if(busy)return;
+  setBusy(true);setError('');setMessage('');
+  try{await api(grant,`loans/${row.id}`,'POST',{action:'delete',reason});
+   setMessage(`${row.type} of ${rupees(row.amount)} of ${row.name} (${row.employeeId}) deleted permanently.`);
+   setDeleting(null);if(openId===row.id){setOpenId(null);setPanel(null);}await load();}
+  catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
  const runningOf=(employeeId:string)=>rows.filter(r=>r.employeeId===employeeId&&!r.cancelledAt&&r.d.pending>0.005);
 
  /* ----- Card actions ----- */
@@ -528,14 +538,23 @@ export default function LoanAdvances({grant}:{grant:string}){
    <LoanImport grant={grant} notice={setMessage} done={()=>load()}/></Overlay>}
 
   {adding&&<Overlay label="New loan or advance" onClose={closeAdd} wide><h2>New loan / advance</h2>
-   {error&&<p className="error" role="alert">{error}</p>}
+   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="la-ok" role="status">{message}</p>}
    <form onSubmit={search} aria-label="Find employee in Employee Master" className="la-find">
     <label className="la-field">Employee ID or name<input value={find} maxLength={100} disabled={busy} placeholder="CMLL1234 or name" onChange={event=>setFind(event.target.value)}/></label>
     <button className="la-btn la-primary" disabled={busy||find.trim().length<2}><Search/> Find in Employee Master</button></form>
    {people&&!people.length&&<p className="la-mut">No employee of Employee Master matches. Check the Employee ID.</p>}
    {people&&people.length>0&&!picked&&<ul className="la-found" aria-label="Employees found">{people.map(person=>{const has=runningOf(person.employeeId);return <li key={person.employeeId+person.name}>
     <span><strong>{person.employeeId}</strong> {person.name} · {person.site} · {person.designation||'—'}
-     {has.length>0&&<small className="la-warn"> · already has {has.length} running ({rupees(total(has,r=>r.d.pending))} pending)</small>}</span>
+     {has.length>0&&<small className="la-warn"> · already has {has.length} running ({rupees(total(has,r=>r.d.pending))} pending)</small>}
+     {has.length>0&&<ul className="la-running" aria-label={`Running lines of ${person.name}`}>{has.map(r=><li key={r.id}>
+      <span>{r.type} {rupees(r.amount)} · issued {dmy(r.issueDate)} · {r.d.status} · pending {rupees(r.d.pending)}</span>
+      {liveRecs(r).length?<small className="la-mut">recovered on it: cannot be deleted</small>
+       :deleting?.id===r.id?<span className="la-del">
+        <input aria-label="Why it is deleted" maxLength={500} value={deleting.reason} placeholder="Why it is deleted" disabled={busy} onChange={event=>setDeleting({id:r.id,reason:event.target.value})}/>
+        <button type="button" className="la-btn la-sm la-danger" disabled={busy||deleting.reason.trim().length<5} onClick={()=>void deleteLine(r,deleting.reason)}>Delete permanently</button>
+        <button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>setDeleting(null)}>Back</button></span>
+       :<button type="button" className="la-btn la-sm la-danger" disabled={busy} aria-label={`Delete ${r.type} ${rupees(r.amount)} of ${r.name}`} onClick={()=>{setDeleting({id:r.id,reason:''});setError('');setMessage('');}}>Delete</button>}
+     </li>)}</ul>}</span>
     {person.status==='LEFT'?<em>(Has left)</em>:<button type="button" className="la-btn la-sm" disabled={busy} aria-label={`Select ${person.name} (${person.employeeId})`} onClick={()=>{setPicked(person);setError('');
      setDraft(d=>({...d,sanctionDate:d.sanctionDate||today,issueDate:d.issueDate||today,startMonth:d.startMonth||nextMonth}));}}>Select</button>}</li>;})}</ul>}
    {picked&&<form onSubmit={add} aria-label="Loan or advance form"><fieldset disabled={busy} className="la-fieldset">
@@ -582,6 +601,7 @@ export default function LoanAdvances({grant}:{grant:string}){
      {isApproved(open)&&open.foreclosure&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('undo')}>Cancel foreclosure</button>}
      {isApproved(open)&&pendingOpen&&<button type="button" className="la-btn la-sm" disabled={busy} onClick={()=>openPanel('recover')}>Record recovery</button>}
      {!approverOnly&&!liveRecs(open).length&&<button type="button" className="la-btn la-sm la-danger" disabled={busy} onClick={()=>openPanel('cancel')}>Cancel entry</button>}
+     {!approverOnly&&!liveRecs(open).length&&<button type="button" className="la-btn la-sm la-danger" disabled={busy} onClick={()=>openPanel('delete')}>Delete</button>}
     </div>}
     {panel==='edit'&&<div className="la-action" role="group" aria-label="Edit entry"><h3>Edit {open.type.toLowerCase()}</h3>
      <EntryFields draft={editDraft} set={setE} lockMoney={moneyLocked}/>
@@ -628,7 +648,11 @@ export default function LoanAdvances({grant}:{grant:string}){
     </div>}
     {panel==='cancel'&&<div className="la-action" role="group" aria-label="Cancel entry"><h3>Cancel entry</h3>
      <label className="la-field">Why<input maxLength={500} value={act.reason} placeholder="Reason for cancelling" onChange={setA('reason')}/></label>
-     {actionRow('Confirm cancel',act.reason.trim().length<5,()=>void run({action:'cancel',reason:act.reason},'Entry cancelled. It stays under Show cancelled.'),true)}
+     {actionRow('Confirm cancel',act.reason.trim().length<5,()=>void run({action:'cancel',reason:act.reason},'Entry cancelled. It stays under Show cancelled.'),true)}</div>}
+    {panel==='delete'&&<div className="la-action" role="group" aria-label="Delete entry"><h3>Delete entry</h3>
+     <p className="la-warn">This removes the line from HR Pulse for good; it will not be under Show cancelled. Only the audit keeps a copy.</p>
+     <label className="la-field">Why<input maxLength={500} value={act.reason} placeholder="Reason for deleting" onChange={setA('reason')}/></label>
+     {actionRow('Delete permanently',act.reason.trim().length<5,()=>void deleteLine(open,act.reason),true)}
     </div>}
 
     <h3>Details</h3>
