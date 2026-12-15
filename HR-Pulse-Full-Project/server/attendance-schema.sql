@@ -277,6 +277,12 @@ CREATE TABLE IF NOT EXISTS hr_loans(
  cancelled_by text, cancelled_at timestamptz, cancel_reason text
 );
 CREATE INDEX IF NOT EXISTS hr_loans_person ON hr_loans(employee_number) WHERE cancelled_at IS NULL;
+-- Loan approval (owner, 15 Dec 2026: Approval Master › Loan, Office HR → RHR → Director; loan-flow.mjs). A loan is deducted only
+-- once APPROVED; loans saved or imported before this (and imports of old loans) are APPROVED. approval holds the route
+-- taken when it was sent and the trail of who did what. Steps: OFFICE_HR, RHR, DIRECTOR, then APPROVED or REJECTED.
+ALTER TABLE hr_loans ADD COLUMN IF NOT EXISTS approval_status text NOT NULL DEFAULT 'APPROVED';
+ALTER TABLE hr_loans ADD COLUMN IF NOT EXISTS approval jsonb;
+CREATE INDEX IF NOT EXISTS hr_loans_waiting ON hr_loans(approval_status) WHERE approval_status IN ('OFFICE_HR','RHR','DIRECTOR') AND cancelled_at IS NULL;
 CREATE INDEX IF NOT EXISTS hr_loans_site ON hr_loans(site_id,issue_date);
 CREATE TABLE IF NOT EXISTS hr_loan_recoveries(
  id uuid PRIMARY KEY, loan_id uuid NOT NULL REFERENCES hr_loans(id), month text NOT NULL, amount numeric(12,2) NOT NULL CHECK(amount>0),

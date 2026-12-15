@@ -30,6 +30,7 @@ import {createTasks} from './tasks.mjs';
 import {createSalaryHeads} from './salary-heads.mjs';
 import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
+import {createLoanFlows} from './loan-flow.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
 import {createFinalRosterView} from './final-roster-view.mjs';
@@ -399,6 +400,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     /* Employee Management › Talent Pool and Fit Analyzer (talent-pool.mjs, owner 15 Dec 2026). */
     ...createTalentPool(pool),
     ...createLoans(pool),
+    /* Approval Master › Loan (loan-flow.mjs, owner 15 Dec 2026): Office HR → RHR → Director per site. */
+    ...createLoanFlows(pool),
     /* Payroll Management › Salary Increment (salary-increments.mjs, owner 9 Dec 2026). */
     ...createSalaryIncrements(pool),
     ...createLoanImport(pool),

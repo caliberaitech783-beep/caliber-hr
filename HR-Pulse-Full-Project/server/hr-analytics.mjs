@@ -107,11 +107,11 @@ export function createAnalytics({keep,now,payrollRead,fail,answer,showDay,showTi
   const money=(ctx,w)=>keep(`a-money:${w.from}`,KEEP_MS,async()=>{
     const [issued,recovered,running,increments,training]=await Promise.all([
       ctx.read('analytics: loans given',`SELECT site_id::text AS site_id,to_char(issue_date,'YYYY-MM') AS month,count(*)::int AS n,sum(amount)::float AS amount FROM hr_loans
-        WHERE cancelled_at IS NULL AND issue_date>=$1::date AND issue_date<$2::date GROUP BY 1,2`,[w.from,w.until]),
+        WHERE cancelled_at IS NULL AND approval_status='APPROVED' AND issue_date>=$1::date AND issue_date<$2::date GROUP BY 1,2`,[w.from,w.until]),
       ctx.read('analytics: loans recovered',`SELECT l.site_id::text AS site_id,r.month,sum(r.amount)::float AS amount FROM hr_loan_recoveries r JOIN hr_loans l ON l.id=r.loan_id
-        WHERE r.removed_at IS NULL AND l.cancelled_at IS NULL AND r.month>=$1 AND r.month<=$2 GROUP BY 1,2`,[w.list[0],w.end]),
+        WHERE r.removed_at IS NULL AND l.cancelled_at IS NULL AND l.approval_status='APPROVED' AND r.month>=$1 AND r.month<=$2 GROUP BY 1,2`,[w.list[0],w.end]),
       ctx.read('analytics: loans running',`SELECT l.site_id::text AS site_id,count(*)::int AS n,sum(l.amount)::float AS given,COALESCE(sum(r.recovered),0)::float AS recovered FROM hr_loans l
-        LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL GROUP BY 1`),
+        LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL AND l.approval_status='APPROVED' GROUP BY 1`),
       ctx.read('analytics: increments',`SELECT site_id::text AS site_id,effective_month AS month,count(*)::int AS n,sum(new_amount-old_amount)::float AS rise FROM hr_salary_increments
         WHERE status='APPROVED' AND effective_month>=$1 AND effective_month<=$2 GROUP BY 1,2`,[w.list[0],w.end]),
       ctx.read('analytics: paid training',`SELECT site_id::text AS site_id,to_char(from_date,'YYYY-MM') AS month,count(*)::int AS n,sum(amount)::float AS amount FROM hr_paid_trainings

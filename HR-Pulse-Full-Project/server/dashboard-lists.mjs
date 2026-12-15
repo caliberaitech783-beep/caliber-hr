@@ -187,7 +187,7 @@ export function createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,
     if(k==='loans'){
       needPayroll(profile);
       const rows=scoped(await ctx.read('loans',`SELECT l.employee_id,l.name,l.site_id::text AS site_id,l.loan_type,to_char(l.issue_date,'YYYY-MM-DD') AS issued,l.amount::float AS amount,l.emi::float AS emi,l.instalments,l.start_month,COALESCE(r.recovered,0)::float AS recovered
-        FROM hr_loans l LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL ORDER BY l.issue_date DESC LIMIT 3000`));
+        FROM hr_loans l LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL AND l.approval_status='APPROVED' ORDER BY l.issue_date DESC LIMIT 3000`));
       return answer('Loans and advances running',[['code','Employee code'],['name','Name'],['site','Site'],['type','Type'],['issued','Issued on'],['amount','Given',1],['emi','Instalment',1],['recovered','Recovered',1],['left','Still to recover',1]],
         rows.map(row=>({code:row.employee_id,name:row.name,site:ctx.siteName(row.site_id),type:row.loan_type,issued:showDay(row.issued),amount:rupees(row.amount),emi:`${rupees(row.emi)} × ${row.instalments}`,recovered:rupees(row.recovered),left:rupees(row.amount-row.recovered),siteId:row.site_id||'',open:openOf(ctx,row.employee_id)})),
         'Loans not cancelled. To change one, open Payroll Management › Loans & Advances.');
