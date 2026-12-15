@@ -1,3 +1,11 @@
+# Vehicle trial forms › All candidates: Print/Export (15 December 2026)
+
+Owner, 15 December 2026, with the Trial Form's All candidates list and the Employee Master's Print/Export menu: "i need the download for all this page".
+
+- The trial form is drawn in a shadow root (`mountTrialPreview`), which `SmartPrintEverywhere` never sees, so the list had no buttons. `TrialWorkflowPreview.tsx` slots a `SmartPrintToolbar` (Actions ▾, Print/Export ▾: PDF, Excel, Smart Print) into the list's head (`<slot name="overview-export">` in `screen.html`), shown only on the All candidates tab.
+- It prints the lines the list shows (search and stage), read from the records, not the screen (`overviewLines` / `OVERVIEW_COLUMNS` in `views.ts`): Form no., Candidate, Mobile, Site name, Region, Post, Vehicle, Exp (yrs), Referred by, Trial date, Result, Status. Never Aadhaar, licence or bank numbers.
+- `src/trial-workflow-preview/overviewExport.test.ts` checks it.
+
 # Task Management: work given to a person, and that person's status (15 December 2026)
 
 Owner, 15 December 2026: "i want to devlope task managemnt in hr in which ... if there is any work assineed to a specific person and want to see that person status", shown the clickable preview (`HR-Pulse-Full-Project/docs/Task-Management-Preview.html`, sample data): "Yes, build it". He did not answer the preview's three open questions; the build uses the defaults it proposed (below). Change them only on his word.

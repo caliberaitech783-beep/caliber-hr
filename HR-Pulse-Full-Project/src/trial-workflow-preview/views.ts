@@ -23,6 +23,21 @@ export function overviewTable(records: Trial[], canOpenJoining = false) {
     <td>${siteCell(row.site)}</td><td>${esc(row.post)}</td><td>${esc(equipment(row))}</td><td>${esc(row.experience)}${row.experience?' yrs':''}</td>
     <td>${esc(row.referredBy)}</td><td>${esc(dateTime(row.trialDate))}</td><td>${resultPill(row)}</td><td>${stagePill(row)}${canOpenJoining&&isClearedForJoining(row)?` <button type="button" class="btn pri sm" data-join-trial="${esc(row.id)}" aria-label="Open Step 2 for ${esc(row.name)}">Open Step 2</button>`:''}</td></tr>`).join(''));
 }
+/* All candidates as plain lines for Print/Export (owner, 15 Dec 2026: "i need the download for all this page"):
+ * the lines the list shows (search and stage), one value a column, mobile and region apart. */
+export const OVERVIEW_COLUMNS = [
+  {key:'formNo',label:'Form no.'},{key:'name',label:'Candidate'},{key:'mobile',label:'Mobile'},{key:'site',label:'Site name'},
+  {key:'region',label:'Region'},{key:'post',label:'Post'},{key:'vehicle',label:'Vehicle'},{key:'experience',label:'Exp (yrs)'},
+  {key:'referredBy',label:'Referred by'},{key:'trialDate',label:'Trial date'},{key:'result',label:'Result'},{key:'status',label:'Status'},
+];
+export function overviewLines(records: Trial[]): Record<string,string>[] {
+  return records.map(row=>({
+    formNo:row.formNo||'',name:row.name||'',mobile:row.mobile||'',site:row.site?siteDisplayName(row.site):'',
+    region:(row.site&&regionalHrFor(row.site)?.region)||'',post:row.post||'',vehicle:equipment(row)||'',experience:row.experience||'',
+    referredBy:row.referredBy||'',trialDate:row.trialDate?dateTime(row.trialDate):'',
+    result:row.result==='PASS'?'PASS':row.result==='FAIL'?'FAIL':'Trial pending',status:status(row),
+  }));
+}
 /* Two or more Driver Trainers: a Yes / No tick for every trainer; PASS only when all say Yes (owner, 20 Nov 2026). */
 function voteTable(draft: Outcome | undefined, prefix: string, disabled: string) {
   const votes = draft?.votes;
