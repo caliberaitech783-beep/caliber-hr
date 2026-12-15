@@ -136,7 +136,7 @@ test('wired: the route, the webhook tap, the service, the timer and the table ou
  assert.match(app,/\\\/api\\\/salary-hold\\\/\(sheets\|review\|hold\|unhold\|pass\|approve\|otp\|otp-verify\|otp-cancel\)\$/);
  assert.match(app,/!salaryHoldRoute&&/);
  assert.match(telegram,/action\.startsWith\('sh:'\)/);
- assert.match(service,/createTelegram\(pool,\{salaryHoldTap:salaryHold\.salaryHoldTap\}\)/);
+ assert.match(service,/createTelegram\(pool,\{salaryHoldTap:salaryHold\.salaryHoldTap[,}]/);
  assert.match(index,/service\.pollSalaryHold\(\)/);
  const table=schema.indexOf('CREATE TABLE IF NOT EXISTS hr_salary_hold_feed'),purge=schema.lastIndexOf('TRUNCATE TABLE');
  assert.ok(table>0&&!schema.slice(purge).includes('hr_salary_hold_feed'));

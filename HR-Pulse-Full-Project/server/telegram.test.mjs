@@ -409,3 +409,19 @@ test('only an administrator disconnects another login, and it is written to the 
  assert.deepEqual(await createTelegram(pool).telegramApi(admin,'disconnect-login','POST',{actor:' Director1 '}),{disconnected:true,login:'director1'});
  assert.deepEqual(writes.find(([s])=>s.includes("'TELEGRAM_DISCONNECTED'"))[1],['admin',{login:'director1'}]);
 });
+
+test('a recruitment tap on CMLLHRBOT goes to recruitment.mjs, after the transaction, and its answer changes the buttons',async()=>{
+ const previous={secret:process.env.TELEGRAM_MT_WEBHOOK_SECRET,token:process.env.TELEGRAM_MT_BOT_TOKEN};
+ process.env.TELEGRAM_MT_WEBHOOK_SECRET='mt-secret';process.env.TELEGRAM_MT_BOT_TOKEN='mt-token';
+ const db={release(){},async query(s){if(s.startsWith('INSERT INTO hr_telegram_mt_updates'))return {rowCount:1,rows:[{id:1}]};
+  if(s.includes('FROM hr_telegram_accounts WHERE telegram_user_id'))return {rowCount:1,rows:[{actor:'pmjayant'}]};return {rows:[],rowCount:0};}};
+ const taps=[],calls=[],fetchMock=globalThis.fetch;
+ globalThis.fetch=async(url,options)=>{calls.push([String(url).replace(/^.*\//,''),JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true})};};
+ const markup={inline_keyboard:[[{text:'❌ Yes, reject',callback_data:'rc:R:x:0'}]]};
+ try{
+  await createTelegram({connect:async()=>db,query:db.query},{recruitmentTap:async(actor,data)=>{taps.push([actor,data]);return {text:'Reject REQ/26-27/001? Tap "Yes, reject".',markup};}})
+   .telegramWebhook('mt-secret',{update_id:41,callback_query:{id:'cb1',from:{id:777},data:'rc:r:00000000-0000-4000-8000-000000000001:0',message:{chat:{id:777},message_id:55}}},'mt');
+  assert.deepEqual(taps,[['pmjayant','rc:r:00000000-0000-4000-8000-000000000001:0']]);
+  assert.deepEqual(calls.map(([method,body])=>[method,body.text||body.reply_markup]),[['answerCallbackQuery','Reject REQ/26-27/001? Tap "Yes, reject".'],['editMessageReplyMarkup',markup]]);
+ }finally{globalThis.fetch=fetchMock;for(const [key,value] of [['TELEGRAM_MT_WEBHOOK_SECRET',previous.secret],['TELEGRAM_MT_BOT_TOKEN',previous.token]])if(value===undefined)delete process.env[key];else process.env[key]=value;}
+});

@@ -366,7 +366,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   }
   /* Payroll Management › Salary Hold (salary-hold.mjs): its API, the bot's ✅ Release taps and the feed timer. */
   const salaryHold=createSalaryHold(pool);
-  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap});
+  const recruitment=createRecruitment(pool);
+  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap});
   /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
   const working=createWorkingNow(pool);
   /* Payroll Management › LPC Salary › Convert (lpc-convert.mjs): the saved Pulse-II sheet, read only; no connection is held while Pulse-II is asked. */
@@ -389,7 +390,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createBiometricExceptions(pool),
     ...createMessMaster(pool),
     ...createSalaryHeads(pool),
-    ...createPaidTraining(pool),...createRecruitment(pool),...createCompOff(pool),
+    ...createPaidTraining(pool),...recruitment,...createCompOff(pool),
     /* Compliance & Statutory (compliance.mjs, owner 15 Dec 2026). */
     ...createCompliance(pool),
     /* Employee Management › Talent Pool and Fit Analyzer (talent-pool.mjs, owner 15 Dec 2026). */
