@@ -4,6 +4,7 @@ Owner, 15 December 2026, with the Trial Form's All candidates list and the Emplo
 
 - The trial form is drawn in a shadow root (`mountTrialPreview`), which `SmartPrintEverywhere` never sees, so the list had no buttons. `TrialWorkflowPreview.tsx` slots a `SmartPrintToolbar` (Actions ▾, Print/Export ▾: PDF, Excel, Smart Print) into the list's head (`<slot name="overview-export">` in `screen.html`), shown only on the All candidates tab.
 - It prints the lines the list shows (search and stage), read from the records, not the screen (`overviewLines` / `OVERVIEW_COLUMNS` in `views.ts`): Form no., Candidate, Mobile, Site name, Region, Post, Vehicle, Exp (yrs), Referred by, Trial date, Result, Status. Never Aadhaar, licence or bank numbers.
+- **Approvals in the download** (owner, 15 Dec 2026: "who has approved and how much time taken and date and time while doing download in excel"): for Site HR (submitted by, date & time) and for Driver Trainer, PM, Office HR, Regional HR and Director: decision, by, date & time (India time) and time taken since the step before (`timeTaken`, "1 d 2 h 15 m"); then Waiting with / Waiting for (an open form, up to the moment of the download), Total time taken (Site HR submit to the last decision, closed forms only) and Approval notes. Each step is its last entry in the history, as the form's Approvals block shows it (`approvalSigns`).
 - `src/trial-workflow-preview/overviewExport.test.ts` checks it.
 
 # Task Management: work given to a person, and that person's status (15 December 2026)
