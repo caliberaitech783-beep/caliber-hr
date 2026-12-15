@@ -42,6 +42,16 @@ export const DRIVER_ROUNDS = ['Document check', 'Vehicle trial', 'Medical / VT']
 export const OFFER_WAITING = 'Offer for approval', OFFER_SENT = 'Offer sent', FINAL = 'Final';
 export const POSTS_MAX = 500, ROUNDS_MAX = 5;
 const TF_NUMBER = /^TF\/\d{4}-\d{2}\/\d{3,}$/i;
+/* Owner, 15 Dec 2026: "i need the technical round to be conducted by HOD or Director and than only it should move to
+   next level, I also need the HR round in mid of it". Every staff opening starts with the Technical round (HOD), which
+   only its HOD or a Director passes, then the HR round; any other round follows. At an office (Nagpur CO, Chandrapur HO)
+   HR picks the HOD; at a site the HOD is its PM in Approval Master › Hierarchy. */
+export const TECH_ROUND = 'Technical round (HOD)', HR_ROUND = 'HR round';
+const isTechRound = round => /technical/i.test(text(round));
+const isHrRound = round => text(round).toLowerCase() === HR_ROUND.toLowerCase();
+/** The rounds of a staff opening: the Technical round (HOD), the HR round, then the others in their order. */
+export const withFixedRounds = rounds => [TECH_ROUND, HR_ROUND, ...(rounds || []).map(text).filter(r => r && !isTechRound(r) && !isHrRound(r))];
+const LOGIN = /^[a-z0-9][a-z0-9._@-]{1,59}$/;
 
 /** Financial year of a date, as HR Pulse numbers its forms: 2026-12-15 → 26-27, 2027-02-01 → 26-27. */
 export function financialYear(day) {
@@ -53,7 +63,7 @@ export const openingNumber = (fy, serial) => `REQ/${fy}/${String(serial).padStar
 /** The interview rounds a staff designation starts with; a manager or head also meets a Director. HR can change them. */
 export function defaultRounds(designation) {
   return /manager|head|\bgm\b|\bagm\b|\bdgm\b|in-?charge|superintendent/i.test(designation)
-    ? ['HR round', 'Technical round (HOD)', 'Director round'] : ['HR round', 'Technical round (HOD)'];
+    ? [TECH_ROUND, HR_ROUND, 'Director round'] : [TECH_ROUND, HR_ROUND];
 }
 /** Every stage a candidate of the opening passes, in order. */
 export const stagesOf = opening => opening.track === 'driver'
@@ -107,10 +117,10 @@ export function checkOpening(input, today) {
   if (needBy < today) throw fail('The required-by date cannot be in the past.');
   const scheme = one(text(input?.scheme), SCHEMES, 'Choose the salary scheme.');
   const track = isDriverOrOperator(designation, department) ? 'driver' : 'staff';
-  let rounds = Array.isArray(input?.rounds) ? input.rounds.map(text).filter(Boolean) : defaultRounds(designation);
+  let rounds = withFixedRounds(Array.isArray(input?.rounds) ? input.rounds.map(text).filter(Boolean) : defaultRounds(designation));
   if (track === 'driver') rounds = [...DRIVER_ROUNDS];
   else {
-    if (!rounds.length || rounds.length > ROUNDS_MAX) throw fail(`Interview rounds: 1 to ${ROUNDS_MAX}.`);
+    if (rounds.length > ROUNDS_MAX) throw fail(`Interview rounds: the Technical round, the HR round and at most ${ROUNDS_MAX - 2} more.`);
     if (rounds.some(r => !plain(r, 40) || [OFFER_WAITING, OFFER_SENT, FINAL, 'Applied', 'Shortlisted'].includes(r))) throw fail('Interview round names: at most 40 letters, and not a stage name.');
     if (new Set(rounds).size !== rounds.length) throw fail('Two interview rounds have the same name.');
   }
@@ -141,8 +151,11 @@ const openingColumns = `o.id,o.number,o.site_id AS "siteId",o.site,o.site_code A
   (SELECT count(*)::int FROM hr_recruitment_candidates c WHERE c.opening_id=o.id AND c.stage<>'${FINAL}' AND c.rejected='' AND NOT c.pool) AS active,
   (SELECT count(*)::int FROM hr_recruitment_candidates c WHERE c.opening_id=o.id AND c.stage='${OFFER_WAITING}' AND c.rejected='') AS "offersWaiting"`;
 const candidateColumns = `c.id,c.opening_id AS "openingId",c.name,c.mobile,c.email,c.place,c.experience,c.expected_salary AS "expectedSalary",c.licence,
-  c.source,c.stage,c.tf_number AS "tfNumber",c.offer,c.rejected,c.pool,c.joining_sent_at AS "joiningSentAt",c.history,c.added_by AS "addedBy",
+  c.source,c.stage,c.tf_number AS "tfNumber",c.offer,c.interview,c.rejected,c.pool,c.joining_sent_at AS "joiningSentAt",c.history,c.added_by AS "addedBy",
   c.added_at AS "addedAt",c.version`;
+/** The Technical rounds waiting for the login ($2; $3 = a Director, who passes those with no HOD). */
+const mineColumn = `(SELECT count(*)::int FROM hr_recruitment_candidates c WHERE c.opening_id=o.id AND c.stage='${TECH_ROUND}' AND c.rejected='' AND NOT c.pool
+  AND c.interview->>'result' IS NULL AND (c.interview->'hods' ? $2 OR ($3 AND coalesce(jsonb_array_length(c.interview->'hods'),0)=0))) AS "interviewsMine"`;
 const stepAt = opening => opening.status === 'PENDING' ? opening.steps[opening.stage] : null;
 const waitingFor = opening => stepAt(opening)?.approvers || [];
 const slug = number => number.replace(/\//g, '-');
@@ -164,6 +177,8 @@ const event = (by, action, note = '') => ({at: new Date().toISOString(), by, act
 const tap = (text, data) => ({text, callback_data: data});
 const openLine = [{text: 'Open Caliber HR', url: HR_URL}];
 export const askMarkup = (id, stage) => ({inline_keyboard: [[tap('✅ Approve', `rc:a:${id}:${stage}`), tap('❌ Reject', `rc:r:${id}:${stage}`)], openLine]});
+export const interviewMarkup = (id, sent) => ({inline_keyboard: [[tap('✅ Pass', `rc:p:${id}:${sent}`), tap('❌ Fail', `rc:f:${id}:${sent}`)], openLine]});
+const failMarkup = (id, sent) => ({inline_keyboard: [[tap('❌ Yes, fail', `rc:F:${id}:${sent}`), tap('↩ Back', `rc:k:${id}:${sent}`)], openLine]});
 export const offerMarkup = id => ({inline_keyboard: [[tap('✅ Approve offer', `rc:o:${id}`), tap('❌ Reject offer', `rc:x:${id}`)], openLine]});
 const confirmMarkup = (yes, back) => ({inline_keyboard: [[tap('❌ Yes, reject', yes), tap('↩ Back', back)], openLine]});
 const openOnly = {inline_keyboard: [openLine]};
@@ -171,13 +186,17 @@ const stamp = () => new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', 
 /** The event keys of the messages that ask one requisition step, and one offer. */
 export const askKey = (id, stage) => `recruitment:${id}:ask:${stage}:`;
 export const offerKey = (openingId, candidateId) => `recruitment:${openingId}:offer:${candidateId}:`;
+/** The messages asking the HOD for one candidate's Technical round: all of them, or those of one asking (sent). */
+export const interviewKey = (openingId, candidateId, sent) => `recruitment:${openingId}:interview:${candidateId}:${sent === undefined ? '' : sent + ':'}`;
 
 export function createRecruitment(pool, {today = indiaDay, closeMessages = closeTelegramMessages} = {}) {
   /** The login's sites (null = all), or a 403 when the login has no Recruitment Management. Directors and approvers
       named on a requisition may act on it without the menu. */
   const scopeOf = async (db, profile) => grantedMenus(profile).has(MENU) ? {sites: await siteIds(db, profile), menu: true} : {sites: [], menu: false};
   const actorOf = profile => text(profile?.actor).toLowerCase();
-  const visible = `(o.site_id=ANY($1::uuid[]) OR $1::uuid[] IS NULL OR o.steps->o.stage->'approvers' ? $2 OR ($3 AND EXISTS(SELECT 1 FROM hr_recruitment_candidates w WHERE w.opening_id=o.id AND w.stage='${OFFER_WAITING}' AND w.rejected='')))`;
+  const visible = `(o.site_id=ANY($1::uuid[]) OR $1::uuid[] IS NULL OR o.steps->o.stage->'approvers' ? $2 OR ($3 AND EXISTS(SELECT 1 FROM hr_recruitment_candidates w WHERE w.opening_id=o.id AND w.stage='${OFFER_WAITING}' AND w.rejected=''))
+    OR EXISTS(SELECT 1 FROM hr_recruitment_candidates v WHERE v.opening_id=o.id AND v.stage='${TECH_ROUND}' AND v.rejected='' AND NOT v.pool
+      AND v.interview->>'result' IS NULL AND (v.interview->'hods' ? $2 OR $3)))`;
   const scopeArgs = (scope, actor) => [scope.menu ? scope.sites : [], actor, DIRECTORS.includes(actor)];
 
   async function lockOpening(db, profile, id, version) {
@@ -195,6 +214,35 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
   const tell = (db, opening, key, actors, lines, actor, markup = null) => {
     const to = [...new Set(actors)].filter(a => a && a !== actor);
     return to.length ? queueTelegram(db, `recruitment:${opening.id}:${key}`, to, [...lines, '', markup ? 'Approve here or in Caliber HR.' : `Open Caliber HR: ${HR_URL}`].join('\n'), 'mt', markup || openOnly) : null;
+  };
+  const sitePm = async (db, code) => {
+    const hierarchy = (await db.query("SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1 AND status='ACTIVE'", [code])).rows[0];
+    return [...new Set((hierarchy?.data?.steps || []).filter(s => s.label === PM_LABEL).flatMap(s => s.approvers || []).map(a => text(a).toLowerCase()).filter(Boolean))];
+  };
+  /** Who passes the Technical round: the HOD HR picks at an office, the site's PM at a site (none = a Director). */
+  async function hodsFor(db, opening, input, actor) {
+    if (isOfficeSite(opening.siteCode)) {
+      const hod = text(input?.hod).toLowerCase();
+      if (!LOGIN.test(hod)) throw fail('Choose the HOD who takes the Technical round (their Pulse login).');
+      if (hod === actor) throw fail('Choose another HOD: the person who sends the candidate does not pass the round.');
+      return [hod];
+    }
+    return (await sitePm(db, opening.siteCode)).filter(a => a !== actor);
+  }
+  const hodText = interview => interview?.hods?.length ? `${interview.hods.join(', ')} (HOD) or a Director` : 'a Director';
+  /** The Technical round asked anew: CMLLHRBOT tells the HOD (with Pass / Fail), or the Directors when there is none. */
+  async function askInterview(db, opening, candidate, hods, actor) {
+    const sent = (Number(candidate.interview?.sent) || 0) + 1, interview = {hods, sent, sentBy: actor, sentAt: new Date().toISOString()};
+    await tell(db, opening, `interview:${candidate.id}:${sent}:ask`, hods.length ? hods : DIRECTORS, ['🧑‍💼 Technical round waiting for you', head(opening),
+      `Candidate: ${candidate.name}${candidate.experience ? ' · ' + candidate.experience : ''}`, `Sent by ${actor}`, 'Pass the candidate to the HR round, or fail (a reason is needed).'], actor, interviewMarkup(candidate.id, sent));
+    return interview;
+  }
+  const loginChoices = async () => {
+    const out = new Map();
+    for (const sql of ["SELECT actor,name FROM hr_task_people", "SELECT actor,'' AS name FROM hr_telegram_accounts"]) {
+      try { for (const r of (await pool.query(sql + ' LIMIT 2000')).rows) { const actor = text(r.actor).toLowerCase(); if (LOGIN.test(actor) && !out.get(actor)) out.set(actor, text(r.name)); } } catch { /* the table is not there */ }
+    }
+    return [...out].map(([actor, name]) => ({actor, name})).sort((a, b) => a.actor.localeCompare(b.actor));
   };
   const head = opening => `${opening.number} · ${opening.designation} · ${opening.site} · ${opening.posts} post${opening.posts === 1 ? '' : 's'}`;
 
@@ -229,8 +277,7 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       const site = (await db.query("SELECT id,code,name FROM hr_records WHERE kind='sites' AND id::text=$1 AND ($2::uuid[] IS NULL OR id=ANY($2))", [text(input?.siteId), scope.sites])).rows[0];
       if (!site) throw fail('Choose a site of your login.', 403);
       // The site's PM as Approval Master › Hierarchy saves it (as the new employee route reads it).
-      const hierarchy = isOfficeSite(site.code) ? null : (await db.query("SELECT data FROM hr_records WHERE kind='joiningHierarchies' AND code=$1 AND status='ACTIVE'", [site.code])).rows[0];
-      const pm = (hierarchy?.data?.steps || []).filter(s => s.label === PM_LABEL).flatMap(s => s.approvers || []);
+      const pm = isOfficeSite(site.code) ? [] : await sitePm(db, site.code);
       const steps = approvalRoute({code: site.code, pm, requester: actor});
       if (!steps) throw fail(`${site.name} has no recruitment approval route yet (only the NCL and WCL sites and the two offices have one).`, 409);
       const fy = financialYear(today());
@@ -320,6 +367,7 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       const {opening, candidate, scope, actor} = await lockCandidate(db, profile, input); needMenu(scope);
       if (opening.status !== 'OPEN') throw fail('This opening is not open: nothing can be moved.', 409);
       if (candidate.rejected || candidate.pool) throw fail('This candidate is no longer in the process.', 409);
+      if (candidate.stage === TECH_ROUND && opening.track === 'staff') throw fail(`The Technical round is passed only by ${hodText(candidate.interview)}.`, 409);
       const next = nextStage(opening, candidate.stage);
       if (!next || [OFFER_SENT].includes(next)) throw fail(next === OFFER_SENT ? 'A Director approves the offer before it is sent.' : 'This candidate is at the last stage.', 409);
       const fields = {stage: next};
@@ -330,6 +378,10 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
         if (tf && !TF_NUMBER.test(tf)) throw fail('Trial Form number: TF/2026-27/015.');
         if (tf) fields.tf_number = tf;
         if (candidate.stage === 'Vehicle trial') note = note || `Trial PASS (${tf})`;
+      }
+      if (next === TECH_ROUND && opening.track === 'staff') {
+        fields.interview = await askInterview(db, opening, candidate, await hodsFor(db, opening, input, actor), actor);
+        note = note || `With ${hodText(fields.interview)}`;
       }
       if (next === OFFER_WAITING) {
         const salary = words(input, 'salary', 'Offered salary', 120, 2), joiningDate = text(input?.joiningDate);
@@ -367,8 +419,41 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       const label = candidate.stage === FINAL ? `Did not join: ${reason}` : `${candidate.stage}: ${reason}`;
       await saveCandidate(db, candidate, {rejected: label.slice(0, 300)}, event(actor, candidate.stage === FINAL ? 'Did not join' : 'Rejected', reason));
       await audit(db, actor, 'REJECT_CANDIDATE', candidate.id, {number: opening.number, name: candidate.name, stage: candidate.stage, reason});
+      if (candidate.stage === TECH_ROUND && candidate.interview?.sent) closing.push({like: interviewKey(opening.id, candidate.id) + '%', note: `Taken out by ${actor} on ${stamp()}: ${reason}\nNothing more to do here.`});
       if (candidate.stage === OFFER_WAITING) closing.push({like: offerKey(opening.id, candidate.id) + '%', note: `❌ Offer rejected by ${actor} on ${stamp()}: ${reason}\nNothing more to do here.`});
       return {rejected: true};
+    },
+    /** The Technical round's result, by its HOD or a Director: Pass moves to the HR round, Fail takes the candidate out. */
+    async interview(db, profile, input, closing) {
+      const {opening, candidate, actor} = await lockCandidate(db, profile, input);
+      if (opening.status !== 'OPEN') throw fail('This opening is not open.', 409);
+      if (candidate.rejected || candidate.pool || candidate.stage !== TECH_ROUND || candidate.interview?.result) throw fail('This candidate is not waiting for the Technical round.', 409);
+      const asked = candidate.interview || {hods: []};
+      if (!(asked.hods || []).includes(actor) && !DIRECTORS.includes(actor)) throw fail(`The Technical round is passed only by ${hodText(asked)}.`, 403);
+      const result = text(input?.result).toUpperCase();
+      if (!['PASS', 'FAIL'].includes(result)) throw fail('Pass or fail the candidate.');
+      const note = result === 'FAIL' ? words(input, 'reason', 'Reason', 300, 3) : words(input, 'remark', 'Remark', 300);
+      const done = {...asked, result, by: actor, at: new Date().toISOString(), ...(note ? {note} : {}), ...(input?.telegram ? {telegram: true} : {})};
+      const stage = result === 'PASS' ? nextStage(opening, TECH_ROUND) : TECH_ROUND;
+      if (result === 'PASS') await saveCandidate(db, candidate, {stage, interview: done}, event(actor, 'Technical round passed', note));
+      else await saveCandidate(db, candidate, {rejected: `${TECH_ROUND}: ${note}`.slice(0, 300), interview: done}, event(actor, 'Technical round failed', note));
+      await audit(db, actor, result === 'PASS' ? 'INTERVIEW_PASS' : 'INTERVIEW_FAIL', candidate.id, {number: opening.number, name: candidate.name, hods: asked.hods || [], note, ...(input?.telegram ? {telegram: true} : {})});
+      closing.push({like: interviewKey(opening.id, candidate.id) + '%', note: `${result === 'PASS' ? '✅ Passed' : '❌ Failed'} by ${actor} on ${stamp()}${input?.telegram ? ' (Telegram)' : ''}${note ? ': ' + note : ''}\nNothing more to do here.`});
+      // The person who sent the candidate to the round runs the HR round next ('interviewed:', so the closing above never takes it).
+      await tell(db, opening, `interviewed:${candidate.id}:${asked.sent || 0}`, [asked.sentBy], [`${result === 'PASS' ? '✅' : '❌'} Technical round of ${candidate.name} ${result === 'PASS' ? 'passed' : 'failed'} by ${actor}`,
+        head(opening), result === 'PASS' ? `Next: ${stage}.` : `Reason: ${note}`], actor);
+      return {decided: true, result, stage};
+    },
+    /** HR picks another HOD (an office), or asks the site's PM again: the earlier messages stop working. */
+    async changeHod(db, profile, input, closing) {
+      const {opening, candidate, scope, actor} = await lockCandidate(db, profile, input); needMenu(scope);
+      if (opening.status !== 'OPEN') throw fail('This opening is not open.', 409);
+      if (candidate.rejected || candidate.pool || candidate.stage !== TECH_ROUND || candidate.interview?.result) throw fail('This candidate is not waiting for the Technical round.', 409);
+      const before = candidate.interview, interview = await askInterview(db, opening, candidate, await hodsFor(db, opening, input, actor), actor);
+      await saveCandidate(db, candidate, {interview}, event(actor, 'Technical round sent again', `With ${hodText(interview)}`));
+      await audit(db, actor, 'CHANGE_HOD', candidate.id, {number: opening.number, name: candidate.name, from: before?.hods || [], to: interview.hods});
+      if (before?.sent) closing.push({like: interviewKey(opening.id, candidate.id, before.sent) + '%', note: `♻️ Sent again to ${hodText(interview)} by ${actor} on ${stamp()}.\nNothing more to do here.`});
+      return {sent: true, hods: interview.hods};
     },
     async setTf(db, profile, input) {
       const {opening, candidate, scope, actor} = await lockCandidate(db, profile, input); needMenu(scope);
@@ -424,7 +509,7 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       (asking again before a reject). The rules are those of HR Pulse: only the person of the step, the offer for a
       Director who did not propose it. */
   async function recruitmentTap(actor, data) {
-    const m = /^rc:([arRboxXB]):([0-9a-f-]{36})(?::(\d{1,2}))?$/.exec(text(data));
+    const m = /^rc:([arRboxXBpfFk]):([0-9a-f-]{36})(?::(\d{1,3}))?$/.exec(text(data));
     if (!m || !actor) return {text: 'Unknown action.'};
     const [, kind, id, stageText] = m, profile = {actor: text(actor).toLowerCase(), name: actor, permissions: {hrDesktopAccess: []}};
     const decided = history => { const last = (history || []).at(-1); return {text: `Already decided: ${last?.action || 'done'} by ${last?.by || '-'}.`, markup: openOnly}; };
@@ -439,6 +524,18 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
         if (kind === 'a') { const r = await recruitmentAction(profile, {action: 'approve', id, version: o.version, telegram: true}); return {text: r.final ? `${o.number} approved. HR can publish it now.` : `${o.number} approved. Sent to the next step.`}; }
         await recruitmentAction(profile, {action: 'reject', id, version: o.version, reason: 'Rejected on Telegram'});
         return {text: `${o.number} rejected.`};
+      }
+      if ('pfFk'.includes(kind)) {
+        const c = (await pool.query('SELECT id,opening_id AS "openingId",name,stage,rejected,pool,interview,history,version FROM hr_recruitment_candidates WHERE id::text=$1', [id])).rows[0];
+        if (!c) return {text: 'This candidate is not in Caliber HR.', markup: openOnly};
+        const sent = Number(stageText);
+        if (c.stage !== TECH_ROUND || c.rejected || c.pool || c.interview?.result || Number(c.interview?.sent) !== sent) return decided(c.history);
+        if (kind === 'f') return {text: `Fail ${c.name}? Tap "Yes, fail".`, markup: failMarkup(id, sent)};
+        if (kind === 'k') return {text: 'Not failed.', markup: interviewMarkup(id, sent)};
+        const ref = {action: 'interview', openingId: c.openingId, candidateId: c.id, version: c.version, telegram: true};
+        if (kind === 'p') { await recruitmentAction(profile, {...ref, result: 'PASS'}); return {text: `${c.name} passed the Technical round. The HR round is next.`}; }
+        await recruitmentAction(profile, {...ref, result: 'FAIL', reason: 'Failed on Telegram'});
+        return {text: `${c.name} failed the Technical round.`};
       }
       const c = (await pool.query('SELECT id,opening_id AS "openingId",name,stage,rejected,history,version FROM hr_recruitment_candidates WHERE id::text=$1', [id])).rows[0];
       if (!c) return {text: 'This offer is not in Caliber HR.', markup: openOnly};
@@ -477,18 +574,55 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       // Without the menu (a PM, a Director) only the requisitions waiting for the login and, for a Director, the openings
       // with an offer waiting are listed (`visible`): an empty list, never another site's openings.
       if (openingId) {
-        const row = (await pool.query(`SELECT ${openingColumns} FROM hr_recruitment_openings o WHERE o.id::text=$4 AND ${visible}`, [...scopeArgs(scope, actor), openingId])).rows[0];
+        const row = (await pool.query(`SELECT ${openingColumns},${mineColumn} FROM hr_recruitment_openings o WHERE o.id::text=$4 AND ${visible}`, [...scopeArgs(scope, actor), openingId])).rows[0];
         if (!row) throw fail('This opening is not open to your login.', 404);
+        const hodChoices = scope.menu && row.track === 'staff' && isOfficeSite(row.siteCode) ? await loginChoices() : [];
         const candidates = (await pool.query(`SELECT ${candidateColumns} FROM hr_recruitment_candidates c WHERE c.opening_id=$1 ORDER BY c.added_at,c.id`, [row.id])).rows;
-        return {opening: shape(row, actor), stages: stagesOf(row), candidates, director: DIRECTORS.includes(actor), canManage: scope.menu};
+        return {opening: shape(row, actor), stages: stagesOf(row), candidates, director: DIRECTORS.includes(actor), canManage: scope.menu, hodChoices};
       }
-      const rows = (await pool.query(`SELECT ${openingColumns} FROM hr_recruitment_openings o WHERE ${visible} ORDER BY (o.status='CLOSED' OR o.status='REJECTED'),o.created_at DESC LIMIT 500`, scopeArgs(scope, actor))).rows;
+      const rows = (await pool.query(`SELECT ${openingColumns},${mineColumn} FROM hr_recruitment_openings o WHERE ${visible} ORDER BY (o.status='CLOSED' OR o.status='REJECTED'),o.created_at DESC LIMIT 500`, scopeArgs(scope, actor))).rows;
       const sites = scope.menu ? (await pool.query("SELECT id,code,name FROM hr_records WHERE kind='sites' AND status='ACTIVE' AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY name", [scope.sites])).rows : [];
       return {openings: rows.map(row => shape(row, actor)), sites, channels: CHANNELS, sources: SOURCES, reasons: REASONS, schemes: SCHEMES,
         director: DIRECTORS.includes(actor), canManage: scope.menu, today: today(), careersUrl: CAREERS_URL};
     },
     recruitmentAction,
     recruitmentTap,
+    /** At every start (owner, 15 Dec 2026, asked about running openings: "Apply to them too"): every staff opening not
+        closed takes the Technical round (HOD) and the HR round after it, and a candidate past a Technical round nobody
+        passed goes back to it, to wait for the HOD (an office: HR picks one) or a Director. A second run changes nothing. */
+    async alignRecruitmentRounds() {
+      return transaction(async db => {
+        await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['recruitment-rounds']);
+        const openings = (await db.query(`SELECT o.id,o.number,o.site,o.site_code AS "siteCode",o.designation,o.posts,o.track,o.rounds,o.status
+          FROM hr_recruitment_openings o WHERE o.track='staff' AND o.status IN ('PENDING','APPROVED','OPEN') FOR UPDATE`)).rows;
+        let changed = 0, moved = 0;
+        for (const opening of openings) {
+          const rounds = withFixedRounds(opening.rounds), renamed = (opening.rounds || []).filter(r => isTechRound(r) && r !== TECH_ROUND);
+          if (JSON.stringify(rounds) !== JSON.stringify(opening.rounds)) {
+            await save(db, opening, {rounds}, event('HR Pulse', 'Rounds changed', rounds.join(' → ')));
+            changed++;
+          }
+          if (opening.status !== 'OPEN') continue;
+          const stages = stagesOf({...opening, rounds}), tech = stages.indexOf(TECH_ROUND), offer = stages.indexOf(OFFER_WAITING);
+          const candidates = (await db.query(`SELECT ${candidateColumns} FROM hr_recruitment_candidates c WHERE c.opening_id=$1 AND c.rejected='' AND NOT c.pool FOR UPDATE`, [opening.id])).rows;
+          for (const c of candidates) {
+            const stage = renamed.includes(c.stage) ? TECH_ROUND : c.stage, at = stages.indexOf(stage);
+            const back = c.interview?.result !== 'PASS' && at > tech && at < offer;
+            const target = back ? TECH_ROUND : stage;
+            if (target === TECH_ROUND && (c.stage !== TECH_ROUND || !c.interview)) {
+              const interview = c.interview && !c.interview.result ? c.interview : isOfficeSite(opening.siteCode)
+                ? {hods: [], sent: 0, sentBy: 'HR Pulse', sentAt: new Date().toISOString(), chooseHod: true}
+                : await askInterview(db, opening, c, await sitePm(db, opening.siteCode), 'HR Pulse');
+              await saveCandidate(db, c, {stage: TECH_ROUND, interview}, event('HR Pulse', TECH_ROUND,
+                back ? `Back from ${c.stage}: the Technical round is passed only by the HOD or a Director` : `With ${hodText(interview)}`));
+              moved++;
+            } else if (target !== c.stage) await saveCandidate(db, c, {stage: target}, event('HR Pulse', target, 'Round renamed'));
+          }
+        }
+        if (changed || moved) await audit(db, 'HR Pulse', 'ALIGN_ROUNDS', null, {openings: changed, candidates: moved});
+        return {changed, moved};
+      });
+    },
     /** The careers page (no login): open openings, and the closed ones of the last 30 days as "Position filled". */
     async careersJobs(params) {
       const asked = text(params?.get?.('job')), job = asked ? numberOfSlug(asked) : '';
