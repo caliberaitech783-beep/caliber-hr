@@ -285,3 +285,32 @@ it('fills the edit form from a saved salary advance split over two months, or ov
   expect(isSplit(saved)).toBe(false);
   expect(draftOf(saved)).toMatchObject({months:'N',instalments:'10',emi:'5000'});
 });
+
+/* Approval Master › Loan (owner, 15 Dec 2026): Office HR → RHR → Director; nothing deducted before the Director. */
+const waitingAsha:Loan={...asha,approvalStatus:'DIRECTOR',canDecide:true,addedBy:'officehr',
+ approval:{route:{officeHr:['officehr'],rhr:['rhr1'],directors:['dir1','dir2']},raisedBy:'officehr',
+  trail:[{step:'OFFICE_HR',action:'Raised by Office HR',by:'officehr',at:'2026-12-14T05:00:00Z'},{step:'RHR',action:'Approved',by:'rhr1',at:'2026-12-14T07:00:00Z'}]}};
+it('an entry waiting for approval counts nowhere yet, and its approver approves or rejects it from the card',async()=>{
+  const d=derive(waitingAsha,SALARY);
+  expect([d.status,d.sheet,d.next,d.recovered]).toEqual(['Waiting for Director',0,null,0]);
+  expect(monthLine({...waitingAsha,d},'2026-12',SALARY)).toBeNull();
+  const posts:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
+    if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));return Response.json({decided:true,status:'APPROVED',statusText:'Approved'});}
+    return Response.json({loans:[ravi,waitingAsha],today:TODAY,salaryMonth:SALARY,approverOnly:true});
+  }));
+  render(<LoanAdvances grant={grant}/>);
+  expect(await screen.findByText('1 loan / advance entry is waiting for your approval.')).toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:/New entry/})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Open the list'}));
+  fireEvent.click(within(screen.getByRole('dialog',{name:'Waiting for your approval'})).getByRole('button',{name:/Open ASHA DEVI/}));
+  const card=within(screen.getByRole('dialog',{name:'Salary Advance of ASHA DEVI'}));
+  const steps=within(card.getByRole('group',{name:'Approval'}));
+  expect(steps.getByText(/✓ rhr1/)).toBeInTheDocument();
+  expect(steps.getByText('waiting: dir1, dir2')).toBeInTheDocument();
+  expect(card.queryByRole('button',{name:'Record recovery'})).toBeNull();
+  expect(steps.getByRole('button',{name:'Reject'})).toBeDisabled();
+  fireEvent.click(steps.getByRole('button',{name:'Approve'}));
+  await waitFor(()=>expect(posts).toEqual([{action:'approve',remark:''}]));
+  expect(await card.findByText('Approved. It is deducted from the first deduction month.')).toBeInTheDocument();
+});

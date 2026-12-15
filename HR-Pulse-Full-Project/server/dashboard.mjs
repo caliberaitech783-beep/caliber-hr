@@ -426,7 +426,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       out.push(lines(`Heads of the saved sheets, ${words}`,HEADS.map(([key,label])=>({label,value:rupees(money(key)),list:{k:'paySheets',head:key}})),{width:'half',note:'Summed over the saved sheets your login may see. Overtime has no rupee head of its own: it is inside ex gratia.'}));
     }else out.push(missing('Saved salary sheets',sheets.error));
     const loans=await ctx.read('loans',`SELECT l.site_id::text AS site_id,count(*)::int AS n,sum(l.amount)::float AS given,COALESCE(sum(r.recovered),0)::float AS recovered FROM hr_loans l
-      LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL GROUP BY 1`);
+      LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL AND l.approval_status='APPROVED' GROUP BY 1`);
     const training=await ctx.read('paid training',`SELECT site_id::text AS site_id,count(*)::int AS n,COALESCE(sum(amount),0)::float AS amount FROM hr_paid_trainings WHERE cancelled_at IS NULL AND from_date<$2::date AND to_date>=$1::date GROUP BY 1`,[month+'-01',nextMonth(month)+'-01']);
     const increments=await ctx.read('increments',`SELECT site_id::text AS site_id,status,count(*)::int AS n FROM hr_salary_increments GROUP BY 1,2`);
     const scoped=rows=>(rows||[]).filter(row=>ctx.inScope(row.site_id||''));
