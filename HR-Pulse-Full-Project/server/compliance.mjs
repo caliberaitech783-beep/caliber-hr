@@ -16,6 +16,7 @@ import {SALARY_HOLD_RHR} from './salary-hold.mjs';
 import {SITE_STAFF_REGIONAL_HR,siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {loadPeople,keeper} from './dashboard-data.mjs';
 import {zipFiles} from './zip.mjs';
+import {trialSite} from './trial-access.mjs';
 import {createComplianceSalary} from './compliance-salary.mjs';
 import {registerRows,REGISTERS} from './compliance-registers.mjs';
 import {STARTING_TASKS,FREQUENCIES,REGISTRATION_KINDS,MAKES,periodOf,periodRange,previousPeriod,periodLabel,dueDate,filingStatus,stepsDone,
@@ -509,7 +510,30 @@ export function createCompliance(pool,{today=indiaDay,now=Date.now,request=fetch
     });
   }
 
+  /** The joining form's warning (owner, 15 Dec 2026: "warn only, don't stop the joining"): the site's contractor licence
+      against its active people on Employee Master. Read only; it never refuses a joining and never errors the form:
+      a site it cannot place, or one outside the login's sites, gets no warning. */
+  async function complianceLicence(profile,params){
+    const menus=grantedMenus(profile);
+    if(!menus.has('Employee Master')&&!menus.has(COMPLIANCE_MENU))throw fail('Employee Master is not assigned to your account.',403);
+    const name=text(params.get('site')).slice(0,120);if(!name)return {known:false};
+    const code=trialSite(name)?.code||'';
+    const {site,licence,scope}=await one(async db=>{
+      const site=(await db.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites' AND (($1<>'' AND code=$1) OR lower(name)=lower($2)) ORDER BY (code=$1) DESC LIMIT 1",[code,name])).rows[0]||null;
+      const scope=await siteIds(db,profile);
+      const licence=site?(await db.query(`SELECT number,principal,workers,to_char(valid_to,'YYYY-MM-DD') AS "validTo" FROM hr_compliance_registrations
+        WHERE kind='CLRA' AND ended_at IS NULL AND $1::uuid=ANY(site_ids) ORDER BY valid_to DESC NULLS LAST LIMIT 1`,[site.id])).rows[0]||null:null;
+      return {site,licence,scope};
+    });
+    if(!site||(scope!==null&&!scope.map(String).includes(site.id)))return {known:false};
+    if(!licence)return {known:true,site:site.name,licence:null};
+    const day=today(),active=(await people()).people.filter(p=>!p.gone&&p.siteId===site.id).length;
+    return {known:true,site:site.name,today:day,active,licence,ended:Boolean(licence.validTo&&licence.validTo<day),
+      over:Boolean(licence.workers>0&&active+1>licence.workers)};
+  }
+
   return {
+    complianceLicence,
     async compliance(profile,params){const view=views[params.get('view')||'overview'];if(!view)throw fail('Not found',404);return view(profile,params);},
     async complianceAction(profile,input){const action=actions[text(input?.action)];if(!action)throw fail('Choose what to do.');return action(profile,input);},
     complianceReminders,

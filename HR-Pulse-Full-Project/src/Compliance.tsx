@@ -182,7 +182,7 @@ function LabourTab({grant}:{grant:string}){
   <tbody>{v.rows.map(r=><tr key={r.siteId}><td><b>{r.site}</b></td><td>{r.licence?.principal||r.region}</td><td>{r.licence?.number||<span className="cp-mut">Add under Licences</span>}</td>
    <td>{r.licence?.validTo?<span className={r.ending?'cp-pill due':''}>{dmy(r.licence.validTo)}</span>:'—'}</td><td>{r.licence?.workers?.toLocaleString('en-IN')??'—'}</td>
    <td>{r.over?<span className="cp-pill over">{r.active}</span>:r.active.toLocaleString('en-IN')}</td><td>{r.vtcDue||'—'}</td><td>{r.medicalDue||'—'}</td><td><Status s={r.returnStatus}/></td></tr>)}</tbody></table>
-  {v.rows.filter(r=>r.over).map(r=><p key={r.siteId} className="cp-bad"><b>{r.site} has {r.active} active workers; its licence allows {r.licence?.workers}.</b> The licence needs amending for more workers; the joining form does not check this yet.</p>)}</div>
+  {v.rows.filter(r=>r.over).map(r=><p key={r.siteId} className="cp-bad"><b>{r.site} has {r.active} active workers; its licence allows {r.licence?.workers}.</b> The licence needs amending for more workers. The joining form warns about it but does not stop the joining.</p>)}</div>
   <div className="cp-card"><h3>Steps for a new worker at a mine</h3><ol className="cp-steplist">
    {[['Joining form approved','Site HR → Directors','Age 18 or more (already checked).'],['Initial medical examination (IME)','Site HR','Medical validity entered on Employee Master.'],
      ['Basic vocational training (VTC)','Site HR','OD of duty type VTC training; VTC certificate and validity on Employee Master.'],['Entered in the register of workmen','Automatic','From Employee Master, with the date of joining.'],
