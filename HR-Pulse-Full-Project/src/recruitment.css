@@ -39,12 +39,12 @@
 .rc-form{display:grid;gap:12px}
 .rc-form label{display:grid;gap:4px;font-size:.85rem;color:#3d3548;font-weight:600}
 .rc-form input,.rc-form select,.rc-form textarea{font:inherit;font-weight:400;padding:7px 9px;border:1px solid #d6c9e2;border-radius:8px;background:#fff}
-.rc-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rc-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.rc-two>*{min-width:0}.rc-form select{width:100%;min-width:0;text-overflow:ellipsis}
 .rc-form-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center}
 .rc-hint{font-size:.8rem;color:#6b6178;margin:0}
 .rc-rounds,.rc-channels{border:1px solid var(--pulse-border,#e4d7ed);border-radius:10px;padding:10px 12px;display:grid;gap:8px}
 .rc-rounds legend,.rc-channels legend{font-size:.85rem;font-weight:600;padding:0 4px}
-.rc-round{display:flex;gap:6px}.rc-round input{flex:1}
+.rc-round{display:flex;gap:6px}.rc-round input,.rc-round select{flex:1;min-width:0}
 .rc-channels{grid-template-columns:1fr 1fr}.rc-channels label{display:flex;gap:6px;align-items:center;font-weight:400}
 .rc-facts{display:grid;gap:6px;margin:0 0 14px}
 .rc-facts div{display:grid;grid-template-columns:130px 1fr;gap:8px;font-size:.88rem}
