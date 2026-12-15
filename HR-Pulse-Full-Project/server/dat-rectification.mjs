@@ -897,8 +897,15 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       // A P* names its Directors' OTP request for the download (owner, 15 Dec 2026); people are keyed by biometric ID.
       const editOf = new Map(edits.map(e => [e.biometricId + '|' + e.day, e]));
       const person = p => { let row = byKey.get(p.key); if (!row) { row = {key: p.key, code: p.code, name: p.name, designation: p.designation, department: p.department, cells: new Map()}; byKey.set(p.key, row); } return row; };
+      // The punches are read for locked days too, only to mark a roster change day locked before its remark existed
+      // (owner, 15 Dec 2026: "locked dino ko bhi jamuni dikhao"). A locked day's code, remark and totals stay as locked,
+      // and when every date is locked a failed read only leaves the mark out.
+      let built = [];
+      try { if (dates.length) built = build(await readSources(site, from, to, manual), manual, edits, locks); }
+      catch (error) { if (locked.size < dates.length) throw error; }
+      const rosterDays = new Set(built.flatMap(p => p.days.filter(d => d.rosterChange).map(d => p.key + '|' + d.date)));
       if (locked.size < dates.length) {
-        for (const p of build(await readSources(site, from, to, manual), manual, edits, locks))
+        for (const p of built)
           for (const d of p.days) if (!locked.has(d.date) && covered.has(d.date)) person(p).cells.set(d.date, {code: finalReportCode(d.final), bio: d.bio, manual: d.manual, minutes: d.minutes, remark: d.remark});
       }
       if (locked.size) for (const r of (await pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark
@@ -908,8 +915,9 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const people = [...byKey.values()].map(({cells, ...p}) => {
         const days = dates.map(date => {
           const cell = cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''}, e = cell.code === 'P*' ? editOf.get(p.key + '|' + date) : null;
-          // Roster change day (dat-rules.mjs Rule 12): named by its remark, locked or not, and shown light purple dashed.
-          const rosterChange = cell.code === 'P' && String(cell.remark || '').startsWith(ROSTER_CHANGE_REMARK);
+          // Roster change day (dat-rules.mjs Rule 12), shown light purple dashed: named by its remark, or, for a day locked
+          // before the rule, by its punches as they read now. Only a day that stands as P.
+          const rosterChange = cell.code === 'P' && (String(cell.remark || '').startsWith(ROSTER_CHANGE_REMARK) || rosterDays.has(p.key + '|' + date));
           return {date, ...cell, ...(rosterChange ? {rosterChange: true} : {}), ...(e ? {correction: {by: e.by || '', at: e.at || '', ...(e.request || {})}} : {})};
         });
         return {...p, days, totals: finalTotals(days.map(d => d.code))};
