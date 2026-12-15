@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {attendanceOf, buildPool, createTalentPool, maskAadhaar, maskMobile} from './talent-pool.mjs';
+import {attendanceOf, buildPool, createTalentPool, maskAadhaar, maskMobile, requisitionNeed} from './talent-pool.mjs';
 
 // Talent Pool and Fit Analyzer (owner, 15 Dec 2026: "Build it as shown").
 const TODAY = '2026-12-15';
@@ -57,10 +57,15 @@ test('the pool: trials not joined, ex-employees, walk-ins; nobody working now; o
   assert.equal(byName['Refused again'].directorRejected, true, 'a Director rejection follows the Aadhaar into the pool');
 });
 
-function database({poolRows = [], rules = null, trialAadhaar = null} = {}) {
+function database({poolRows = [], rules = null, trialAadhaar = null, recruitPool = [], onReqs = [], requisitions = [], lockRow = null, duplicate = false} = {}) {
   const statements = [];
   const db = {release() {}, query: async (sql, params) => {
     statements.push({sql, params});
+    if (sql.includes('WHERE c.pool AND')) return {rows: recruitPool};
+    if (sql.includes('c.mobile=ANY')) return {rows: onReqs};
+    if (sql.includes("o.status='OPEN' AND o.track")) return {rows: requisitions};
+    if (sql.includes('FROM hr_recruitment_openings WHERE id::text')) return {rows: lockRow ? [lockRow] : []};
+    if (sql.includes('INSERT INTO hr_recruitment_candidates')) return {rows: [], rowCount: duplicate ? 0 : 1};
     if (sql.includes("kind='sites' AND (lower(code)")) return {rows: SITES.filter(s => params[0].includes(s.code.toLowerCase())).map(s => ({id: s.id}))};
     if (sql.includes("FROM hr_records WHERE kind='sites'")) return {rows: SITES};
     if (sql.includes("kind='trialForms'") && sql.includes('LIMIT 1')) return {rows: trialAadhaar ? [{code: 'TF/2026-27/009'}] : []};
@@ -157,4 +162,81 @@ test('the tables are never in the start-up purge and the route is wired', () => 
   const app = readFileSync(new URL('./app.mjs', import.meta.url), 'utf8');
   assert.match(app, /talentPool=path==='\/api\/talent-pool'/);
   assert.match(app, /!talentPool&&/);
+});
+
+/* ---------- Talent Pool ↔ Recruitment (owner, 15 Dec 2026: "Talent Pool ko Recruitment openings se jod do") ---------- */
+const REQ = '50000000-0000-4000-8000-000000000001';
+const recruitHr = {actor: 'majri-hr', permissions: {hrDesktopAccess: ['Employee Master', 'Recruitment Management'], site: 'WCL-MAJRI'}};
+const reqRow = (extra = {}) => ({id: REQ, number: 'REQ/26-27/004', site: 'Majri OB', siteId: MAJRI, designation: 'Tipper Driver', department: 'Driver', posts: 5, finals: 1,
+  experience: '3+ years', scheme: 'HPC', needBy: '2027-01-10', track: 'driver', status: 'OPEN', ...extra});
+const walkRow = {id: '40000000-0000-4000-8000-000000000001', aadhaar: '123412341234', name: 'At Majri', mobile: '9000000001', source: 'walkin', site: 'Majri OB', site_id: MAJRI,
+  jobs: ['Dumper / Tipper'], years: 4, licence_classes: ['HMV'], near_sites: ['Majri OB'], docs: {}, added_at: new Date('2026-12-10T05:00:00Z')};
+
+test('a requisition becomes a need: job from the designation, licence by the job, years from the text', () => {
+  const need = requisitionNeed(reqRow());
+  assert.equal(need.job, 'Dumper / Tipper');
+  assert.equal(need.jobGuessed, false);
+  assert.equal(need.licence, 'HMV');
+  assert.equal(need.minYears, 3);
+  assert.equal(need.salaryType, 'HPC');
+  const operator = requisitionNeed(reqRow({designation: 'Senior Operator', department: 'Operator', experience: 'Fresher'}));
+  assert.deepEqual([operator.job, operator.jobGuessed, operator.licence, operator.minYears], ['Excavator', true, 'Any licence', 0]);
+});
+
+test('Recruitment candidates kept in the pool join it, once per mobile, never in full', () => {
+  const lines = buildPool({sites: SITES, trials: [], joinedTrials: [], people: [employee(7, {mobile: '9111111111'})], poolRows: [walkRow], recruitRows: [
+    {id: '60000000-0000-4000-8000-000000000001', name: 'Kept One', mobile: '9222222222', place: 'Chandrapur', experience: '5 years', licence: 'HMV transport', tfNumber: '',
+      history: [{at: '2026-12-12T05:00:00Z', action: 'Position filled: kept in talent pool'}], addedAt: new Date('2026-12-01T05:00:00Z'),
+      number: 'REQ/26-27/001', designation: 'Dumper Driver', department: 'Driver', site: 'Majri OB', siteId: MAJRI},
+    {id: '60000000-0000-4000-8000-000000000002', name: 'Same as walk-in', mobile: '9000000001', place: '', experience: '', licence: '', history: [], addedAt: new Date('2026-12-01T05:00:00Z'),
+      number: 'REQ/26-27/001', designation: 'Dumper Driver', department: 'Driver', site: 'Majri OB', siteId: MAJRI},
+    {id: '60000000-0000-4000-8000-000000000003', name: 'Works now', mobile: '9111111111', place: '', experience: '', licence: '', history: [], addedAt: new Date('2026-12-01T05:00:00Z'),
+      number: 'REQ/26-27/001', designation: 'Dumper Driver', department: 'Driver', site: 'Majri OB', siteId: MAJRI},
+  ]});
+  const kept = lines.filter(line => line.source === 'recruitment');
+  assert.deepEqual(kept.map(line => line.name), ['Kept One']);
+  assert.equal(kept[0].key, 'rec:60000000-0000-4000-8000-000000000001');
+  assert.equal(kept[0].mobile, '92•••••222');
+  assert.deepEqual(kept[0].jobs, ['Dumper / Tipper']);
+  assert.deepEqual(kept[0].licence.classes, ['HMV']);
+  assert.equal(kept[0].years, 5);
+  assert.equal(kept[0].updated, '2026-12-12');
+});
+
+test('the pool lists open requisitions and what each person is on; never a full mobile', async () => {
+  const {pool} = database({poolRows: [walkRow], requisitions: [reqRow()], onReqs: [{mobile: '9000000001', openingId: REQ, number: 'REQ/26-27/004', status: 'OPEN', stage: 'Applied', rejected: '', pool: false}]});
+  const result = await service(pool).talentPool(recruitHr, new URLSearchParams());
+  assert.equal(result.canRecruit, true);
+  assert.deepEqual(result.requisitions.map(r => [r.number, r.job, r.posts]), [['REQ/26-27/004', 'Dumper / Tipper', 5]]);
+  assert.deepEqual(result.people[0].requisitions, [{openingId: REQ, number: 'REQ/26-27/004', state: 'Applied'}]);
+  assert.equal(JSON.stringify(result).includes('9000000001'), false, 'the full mobile never reaches the browser');
+  const without = database({poolRows: [walkRow], requisitions: [reqRow()]});
+  const plain = await service(without.pool).talentPool(majriHr, new URLSearchParams());
+  assert.deepEqual([plain.canRecruit, plain.requisitions], [false, []], 'no Recruitment Management, no requisitions');
+});
+
+test('Add to REQ: puts the person on the requisition as Applied, source Talent Pool, audited masked', async () => {
+  const {pool, statements} = database({poolRows: [walkRow], lockRow: reqRow()});
+  const result = await service(pool).talentPoolAction(recruitHr, {action: 'toRequisition', key: 'pool:' + walkRow.id, openingId: REQ});
+  assert.deepEqual([result.added, result.number], [true, 'REQ/26-27/004']);
+  const insert = writes(statements).find(({sql}) => sql.includes('INSERT INTO hr_recruitment_candidates'));
+  assert.ok(insert.sql.includes("'Talent Pool','Applied'"));
+  assert.deepEqual(insert.params.slice(1, 7), [REQ, 'At Majri', '9000000001', 'Majri OB', '4 years', 'HMV']);
+  const audit = writes(statements).find(({sql}) => sql.includes('hr_audit'));
+  assert.equal(audit.params[1], 'TO_REQUISITION');
+  assert.equal(audit.params[3].mobile, '90•••••001');
+  assert.ok(statements.some(({sql}) => /FOR UPDATE/.test(sql) && sql.includes('hr_recruitment_openings')), 'the requisition is locked while the candidate is added');
+});
+
+test('Add to REQ is refused without Recruitment, on a closed or another site\'s requisition, twice, or past a hard stop', async () => {
+  const key = 'pool:' + walkRow.id, ask = input => ({action: 'toRequisition', key, openingId: REQ, ...input});
+  { const {pool} = database({poolRows: [walkRow], lockRow: reqRow()}); await assert.rejects(service(pool).talentPoolAction(majriHr, ask()), {status: 403}); }
+  { const {pool} = database({poolRows: [walkRow], lockRow: null}); await assert.rejects(service(pool).talentPoolAction(recruitHr, ask()), {status: 404}); }
+  { const {pool} = database({poolRows: [walkRow], lockRow: reqRow({status: 'CLOSED'})}); await assert.rejects(service(pool).talentPoolAction(recruitHr, ask()), /not open/); }
+  { const {pool} = database({poolRows: [walkRow], lockRow: reqRow(), duplicate: true}); await assert.rejects(service(pool).talentPoolAction(recruitHr, ask()), /already on REQ\/26-27\/004/); }
+  { const minor = {...walkRow, dob: new Date('2012-01-01T00:00:00Z')};
+    const {pool, statements} = database({poolRows: [minor], lockRow: reqRow()});
+    await assert.rejects(service(pool).talentPoolAction(recruitHr, ask()), /cannot be taken: Under 18/);
+    assert.equal(writes(statements).length, 0); }
+  { const noMobile = {...walkRow, mobile: ''}; const {pool} = database({poolRows: [noMobile], lockRow: reqRow()}); await assert.rejects(service(pool).talentPoolAction(recruitHr, ask()), /no 10-digit mobile/); }
 });

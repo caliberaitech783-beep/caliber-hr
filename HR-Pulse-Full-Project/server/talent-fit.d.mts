@@ -1,7 +1,9 @@
 export type CriterionKey='licence'|'exp'|'trial'|'service'|'local'|'docs';
 export type Weights=Record<CriterionKey,number>;
 export type Tone='ok'|'info'|'warn'|'bad';
-export type TalentSource='trial'|'trialFail'|'ex'|'walkin'|'referral';
+export type TalentSource='trial'|'trialFail'|'ex'|'walkin'|'referral'|'recruitment';
+/** A Recruitment requisition the person's mobile is on (talent-pool.mjs). */
+export type OnRequisition={openingId:string;number:string;state:string};
 export type TalentPerson={
   key:string;source:TalentSource;id:string;name:string;ref:string;site:string;siteId:string|null;post:string;jobs:string[];years:number|null;
   licence:{classes:string[];till:string;onRecord:boolean;number?:string};
@@ -9,6 +11,7 @@ export type TalentPerson={
   service:{site:string;designation:string;joined:string;left:string;reason:string;attendance:{pct:number;days:number}|null}|null;
   dob:string;mobile:string;aadhaar:string;home:string;near:string[];docs:Record<string,boolean>;
   directorRejected:boolean;directorRejectedOn?:string;retrialFrom?:string;referredBy?:string;remarks?:string;updated:string;addedBy?:string;
+  requisitions?:OnRequisition[];tfNumber?:string;
 };
 export type Need={site:string;job:string;licence:string;minYears:number;preferLocal:boolean};
 export type Fit={parts:Weights;why:Record<CriterionKey,string>;gaps:[Tone,string][];score:number|null;stops:string[]};

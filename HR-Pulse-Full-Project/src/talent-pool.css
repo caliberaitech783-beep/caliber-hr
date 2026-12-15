@@ -83,3 +83,8 @@
 .mp-drawer:has(.tp-panel){width:min(620px,100vw)}
 @media(max-width:1300px){.tp-fit{grid-template-columns:22px 30px 64px minmax(0,1fr) auto}.tp-fit .tp-bars{grid-column:4 / span 2;grid-row:2}}
 @media(max-width:900px){.tp-an,.tp-rules{grid-template-columns:1fr}.tp-fit{grid-template-columns:22px 64px minmax(0,1fr)}.tp-rank{display:none}.tp-fit .tp-bars,.tp-fit-acts{grid-column:1 / -1;grid-row:auto}.tp-fit-acts{flex-direction:row}}
+/* Talent Pool ↔ Recruitment (15 Dec 2026) */
+.tp-rec{background:#e3f4f6;color:#11616c}
+.tp-onreq{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.tp-onreq span{font-size:11px;padding:1px 7px;border-radius:99px;background:#eef1f6;color:#3b4a63;white-space:nowrap}
+.tp-reqnote{margin:0 0 4px}
