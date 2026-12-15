@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {createDashboard,DASHBOARD_TABS} from './dashboard.mjs';
+import {ANALYTICS_TABS} from './hr-analytics.mjs';
 import {istDay,addDays,monthOf} from './dashboard-data.mjs';
 
 const schema=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
@@ -281,6 +282,22 @@ export async function dashboardScenario(pool){
   await assert.rejects(list(majriHr,{k:'marks',mark:'present',site:sasti.id}),{status:403});
   await assert.rejects(list(majriHr,{k:'allocations',f:'active'}),{status:403});
   assert.deepEqual((await list(majriHr,{k:'sites'})).rows.map(row=>row.site),[majri.name]);
+  // HR Analytics (hr-analytics.mjs): every tab reads on the real tables, for every site and for one site's login, for
+  // every period and kind of work, and every list behind its figures reads (its SQL is checked here, nowhere else).
+  const analysed=(profile,more)=>board.hrAnalytics(profile,new URLSearchParams(more));
+  const analyticsSpecs=section=>[...(section.items||[]).map(item=>item.list),...Object.values(section.totalLists||{}),...(section.series||[]).flatMap(line=>line?.lists||[]),
+    ...(section.rows||[]).flatMap(row=>[row.list,row.open,...(Array.isArray(row.lists)?row.lists:Object.values(row.lists||{}))])].filter(Boolean);
+  for(const profile of [admin,majriHr])for(const months of ['12','3'])for(const kind of ['all','driving','others'])for(const [key] of ANALYTICS_TABS){
+    const answer=await analysed(profile,{tab:key,months,kind});
+    assert.ok(answer.sections.length>0&&answer.hero.length===4,`HR Analytics ${key}`);
+    for(const section of answer.sections)assert.ok(!(section.type==='missing'&&section.kept!==false&&!/Payroll Management|salary sheet/i.test(section.text)),`HR Analytics ${key}: ${section.title}: ${section.text}`);
+    if(profile!==admin||months!=='12')continue;
+    for(const section of [{items:answer.hero},...answer.sections])for(const spec of analyticsSpecs(section))await follow(spec,{},1,`analytics ${key}`);
+  }
+  for(const spec of [{k:'aMarks',mark:'absent',from:'2026-01',to:'2026-11',kind:'all',site:majri.id},{k:'aMarks',mark:'due',from:'2026-01',to:'2026-11',kind:'driving',site:majri.id,dow:'1'},
+    {k:'aLeave',what:'od',from:'2026-01',to:'2026-11',kind:'all'},{k:'aIncrements',from:'2026-01',to:'2026-11'},{k:'aSheets',month:'2026-11'}])await follow(spec,{},2,'analytics named');
+  await assert.rejects(analysed(majriHr,{tab:'overview',site:sasti.id}),{status:403});
+  assert.ok(!JSON.stringify(await analysed(majriHr,{tab:'overview'})).includes(sasti.name),'a site login never sees another site');
   assert.deepEqual(failures,[]);
 }
 

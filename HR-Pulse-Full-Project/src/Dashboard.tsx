@@ -27,20 +27,20 @@ export const dashboardTabsFor=(payroll:boolean,system:boolean):DashboardView[]=>
 export const DASHBOARD_REFRESH_MS=5*60_000;
 
 type Cell=string|number|null|undefined;
-type ListSpec=Record<string,string>;
-type Item={label:string;value?:Cell;note?:string;tone?:string;list?:ListSpec;text?:string;sub?:string;n?:number;unit?:string;ring?:number;spark?:number[]};
+export type ListSpec=Record<string,string>;
+export type Item={label:string;value?:Cell;note?:string;tone?:string;list?:ListSpec;text?:string;sub?:string;n?:number;unit?:string;ring?:number;spark?:number[]};
 type Column={key:string;label:string;num?:boolean};
 type Row={[key:string]:unknown;list?:ListSpec;lists?:Record<string,ListSpec>;open?:ListSpec;tone?:string;label?:string;site?:string;cells?:(number|null)[];values?:number[]};
-type Section={type:string;title?:string;note?:string;width?:string;empty?:string;items?:Item[];columns?:(Column|string)[];rows?:Row[];series?:string[];center?:string;bar?:string;
+export type Section={type:string;title?:string;note?:string;width?:string;empty?:string;items?:Item[];columns?:(Column|string)[];rows?:Row[];series?:string[];center?:string;bar?:string;
   total?:Record<string,Cell>|null;totalLists?:Record<string,ListSpec>;days?:string[];cell?:ListSpec;toneKey?:string;text?:string;kept?:boolean;drill?:[string,string][]};
 type Badge={n:number;tone?:string};
 type Board={tab?:string;asOf?:string;month?:string;months?:{key:string;label:string}[];sites?:{id:string;name:string}[];site?:string;hero?:Item[];badges?:Record<string,Badge>;sections?:Section[]};
 type DetailSection={title:string;note?:string;empty?:string;toneKey?:string;items?:Item[];columns?:Column[];rows?:Row[]};
 type Detail={name:string;sub?:string;hint?:string;chips?:{text:string;tone?:string}[];sections?:DetailSection[];timeline?:{label:string;note?:string;state:string}[];timelineNote?:string;links?:{label:string;open:ListSpec}[]};
 type Listing={title:string;columns:Column[];rows:Row[];total:number;note?:string;breakups?:{title:string;items:Item[]}[];detail?:Detail};
-type Open=(spec:ListSpec)=>void;
+export type Open=(spec:ListSpec)=>void;
 
-const show=(value:unknown):string=>value===null||value===undefined?'':typeof value==='number'?value.toLocaleString('en-IN'):String(value);
+export const show=(value:unknown):string=>value===null||value===undefined?'':typeof value==='number'?value.toLocaleString('en-IN'):String(value);
 /* What a heading sorts by: a rupee figure and a percentage as numbers, a date written 14-12-2026 as its day. */
 function sortValue(value:unknown){
   if(typeof value!=='string')return value??'';
@@ -58,7 +58,7 @@ function iconFor(label:string){
   return <span className="dash-ico"><Icon aria-hidden="true"/></span>;
 }
 const Chip=({tone,children}:{tone?:string;children:ReactNode})=><span className={'dash-chip '+(tone||'plain')}>{children}</span>;
-function Spark({values}:{values:number[]}){
+export function Spark({values}:{values:number[]}){
   if(values.length<2)return null;
   const top=Math.max(...values),low=Math.min(...values),y=(value:number)=>26-(value-low)/((top-low)||1)*22,x=(index:number)=>index*(84/(values.length-1));
   return <svg className="dash-spark" width="88" height="30" viewBox="-2 0 90 30" aria-hidden="true"><polyline points={values.map((value,index)=>`${x(index)},${y(value)}`).join(' ')} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/><circle cx={84} cy={y(values[values.length-1])} r="3.5" fill="currentColor"/></svg>;
@@ -72,11 +72,11 @@ function Ring({percent,size=44}:{percent:number;size?:number}){
 /* A thing that opens its detail is a button; the same thing with nothing behind it is plain. */
 /* A nought has nothing behind it, so it is not offered as a click. */
 const behind=(item:Item)=>item.value===0||item.value==='0'||item.value==='—'?undefined:item.list;
-function Tap({list,open,className,title,children}:{list?:ListSpec;open:Open;className:string;title?:string;children:ReactNode}){
+export function Tap({list,open,className,title,children}:{list?:ListSpec;open:Open;className:string;title?:string;children:ReactNode}){
   return list?<button type="button" className={className+' dash-tap'} title={title||'Click for the detail'} onClick={()=>open(list)}>{children}</button>:<div className={className} title={title}>{children}</div>;
 }
 
-function BoardTable({section,open}:{section:Section|DetailSection;open:Open}){
+export function BoardTable({section,open}:{section:Section|DetailSection;open:Open}){
   const columns=(section.columns||[]) as Column[],rows=section.rows||[],bar='bar' in section?section.bar:undefined,total='total' in section?section.total:null,totalLists='totalLists' in section?section.totalLists:undefined;
   const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>sortValue(row[key]));
   const longest=bar?Math.max(1,...rows.map(row=>Number(row[bar])||0)):1;
@@ -113,7 +113,7 @@ function DonutInsight({items}:{items:Item[]}){
   </div>;
 }
 
-function Part({section,open}:{section:Section;open:Open}){
+export function Part({section,open}:{section:Section;open:Open}){
   const items=section.items||[];
   if(section.type==='tiles')return <div className="dash-kpis">{items.map(item=><Tap key={item.label} list={behind(item)} open={open} className={'dash-kpi '+(item.tone||'')}>
     {behind(item)&&<ChevronRight className="go" aria-hidden="true"/>}<span className="top">{iconFor(item.label)}<span>{item.label}</span></span>
@@ -186,7 +186,7 @@ function DetailView({detail,open}:{detail:Detail;open:Open}){
 /* The panel that slides in for whatever was clicked. It is a plain div: the app styles every aside as its side menu.
    Each click inside it goes one level deeper; the trail on top
    steps back. For a site of the Payroll tab the panel offers that site's other lists. */
-function Drill({grant,first,from,month,site,drill,close}:{grant:string;first:ListSpec;from:string;month:string;site:string;drill?:[string,string][];close:()=>void}){
+export function Drill({grant,first,from,month,site,drill,close}:{grant:string;first:ListSpec;from:string;month:string;site:string;drill?:[string,string][];close:()=>void}){
   const [trail,setTrail]=useState<{spec:ListSpec;title:string}[]>([{spec:first,title:''}]),[data,setData]=useState<Listing|null>(null),[error,setError]=useState(''),[find,setFind]=useState('');
   const top=trail[trail.length-1],asked=JSON.stringify(top.spec);
   useEffect(()=>{

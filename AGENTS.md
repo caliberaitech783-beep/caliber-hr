@@ -1,3 +1,28 @@
+# HR Analytics: how the figures move month by month (15 December 2026)
+
+Owner, 15 December 2026: "cretae the HR analatics / show preview". Shown the clickable preview (`docs/HR-Analytics-Preview.html`, sample figures), the owner said "Yes, build it". A Word copy of what it shows is `docs/HR-Analytics.docx`.
+
+- **Reports › HR Analytics** (`src/HrAnalytics.tsx`, `src/hr-analytics.css`) is for a login with the Dashboard or Reports & MIS menu; it has no Pulse menu of its own. It has a line in `navItems` and `navGroups` of `src/Workspace.tsx`, after Reports & MIS.
+- **Eight tabs**: Overview, Workforce mix, Attrition & retention, Attendance, Leave & OD, Pay & cost, Hiring funnel, Data health.
+- **Filters**: Site (the login's own sites), Kind of work (Everyone / Drivers & operators / Other staff) and Period (12, 6 or 3 months).
+- **Whole months only**: the last month shown is the month before this one.
+- **Server**: `server/hr-analytics.mjs`, made inside `createDashboard`, so it shares the Dashboard's keeper, access check and sites. The tab is `GET /api/hr-analytics?tab=&months=&kind=&site=`.
+- **Lists**: asked at `/api/dashboard/list`, with `k` one of aPeople, aMarks, aLeave, aTrials, aSheets, aIncrements, or the Dashboard's own people and loan lists. So every figure opens the Dashboard's panel, then the person, request or trial form.
+- **Headcount** at the end of a month = joined by then (or no joining date) and not left before then. **A person marked LEFT with no leaving date is in no month**: they are counted apart and listed to fix.
+- **Attrition** is a yearly rate: left ÷ average headcount × 12 ÷ months. An **early leaver** left within 90 days of joining.
+- **Where the figures come from**:
+  - Attendance: the locked Final Report only (`hr_dat_final`). Absent = A + MP, out of P, P*, HD, A, MP, DO and HM.
+  - Leave and OD: approved requests, by the dates they cover. A half day counts as half; VTC is shown apart.
+  - Hiring: the trial forms, by the month each was made.
+  - Pay & cost (needs Payroll Management): Pulse-II salary sheets (from November 2026, read with the person's own Pulse-II login) plus HR Pulse's loans, increments and paid training.
+- **Reading**: each reading is kept 10 minutes for everybody, and statements run one at a time. A part that cannot be read says so on its own card.
+- **Not kept** (grey cards): the reason for leaving, late coming and shifts.
+- **Two parts only this page draws**:
+  - `trend`: a line per series, every point a button, with "Show as a table".
+  - `grid`: one hue, darker for more, with the figure written in every box.
+- The Dashboard's `Part`, `Drill`, `Tap` and `BoardTable` are exported for this page.
+- **Tests**: `server/hr-analytics.test.mjs` (in the API deploy list) and `src/HrAnalytics.test.tsx`. `src/App.test.tsx` and `src/Sidebar.test.tsx` list the menu.
+
 # Compliance & Statutory, step by step (15 December 2026)
 
 Owner, 15 December 2026: "build me the compliance for my HR with details step by step", shown a clickable preview (`HR-Pulse-Full-Project/docs/Compliance-Preview.html`) and a Word note (`docs/Compliance-and-Statutory-Guide.docx`): "Yes, build it".
