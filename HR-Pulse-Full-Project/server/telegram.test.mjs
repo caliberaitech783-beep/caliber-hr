@@ -425,3 +425,20 @@ test('a recruitment tap on CMLLHRBOT goes to recruitment.mjs, after the transact
   assert.deepEqual(calls.map(([method,body])=>[method,body.text||body.reply_markup]),[['answerCallbackQuery','Reject REQ/26-27/001? Tap "Yes, reject".'],['editMessageReplyMarkup',markup]]);
  }finally{globalThis.fetch=fetchMock;for(const [key,value] of [['TELEGRAM_MT_WEBHOOK_SECRET',previous.secret],['TELEGRAM_MT_BOT_TOKEN',previous.token]])if(value===undefined)delete process.env[key];else process.env[key]=value;}
 });
+
+test('a loan tap on CMLLHRBOT goes to loans.mjs, never to recruitment, and its answer changes the buttons',async()=>{
+ const previous={secret:process.env.TELEGRAM_MT_WEBHOOK_SECRET,token:process.env.TELEGRAM_MT_BOT_TOKEN};
+ process.env.TELEGRAM_MT_WEBHOOK_SECRET='mt-secret';process.env.TELEGRAM_MT_BOT_TOKEN='mt-token';
+ const db={release(){},async query(s){if(s.startsWith('INSERT INTO hr_telegram_mt_updates'))return {rowCount:1,rows:[{id:1}]};
+  if(s.includes('FROM hr_telegram_accounts WHERE telegram_user_id'))return {rowCount:1,rows:[{actor:'rhr1'}]};return {rows:[],rowCount:0};}};
+ const loanTaps=[],recruitTaps=[],calls=[],fetchMock=globalThis.fetch;
+ globalThis.fetch=async(url,options)=>{calls.push([String(url).replace(/^.*\//,''),JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true})};};
+ const markup={inline_keyboard:[[{text:'❌ Yes, reject',callback_data:'ln:R:x:R:1'}]]};
+ const data='ln:r:60000000-0000-4000-8000-000000000001:R:1';
+ try{
+  await createTelegram({connect:async()=>db,query:db.query},{recruitmentTap:async(actor,d)=>{recruitTaps.push(d);return {text:'no'};},loanTap:async(actor,d)=>{loanTaps.push([actor,d]);return {text:'Reject the Loan ₹1,20,000 of RAVI? Tap "Yes, reject".',markup};}})
+   .telegramWebhook('mt-secret',{update_id:42,callback_query:{id:'cb2',from:{id:777},data,message:{chat:{id:777},message_id:56}}},'mt');
+  assert.deepEqual([loanTaps,recruitTaps],[[['rhr1',data]],[]]);
+  assert.deepEqual(calls.map(([method,body])=>[method,body.text||body.reply_markup]),[['answerCallbackQuery','Reject the Loan ₹1,20,000 of RAVI? Tap "Yes, reject".'],['editMessageReplyMarkup',markup]]);
+ }finally{globalThis.fetch=fetchMock;for(const [key,value] of [['TELEGRAM_MT_WEBHOOK_SECRET',previous.secret],['TELEGRAM_MT_BOT_TOKEN',previous.token]])if(value===undefined)delete process.env[key];else process.env[key]=value;}
+});

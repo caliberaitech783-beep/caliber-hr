@@ -23,7 +23,7 @@ import {randomUUID} from 'node:crypto';
 import {siteIds} from './scope.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {registerLines} from './employee-master-register.mjs';
-import {queueTelegram} from './telegram.mjs';
+import {queueTelegram, closeTelegramMessages} from './telegram.mjs';
 import {loanRoute, flowReady, LOAN_STEP_LABELS, stepKey} from './loan-flow.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
@@ -256,7 +256,19 @@ function access(profile) {
 }
 
 export const LOAN_URL = 'https://hrpulse.cmll.in/?payrollMenu=Loan%20and%20Advances#Payroll%20Management';
-const openButton = {inline_keyboard: [[{text: 'Open Loan and Advances', url: LOAN_URL}]]};
+const openLine = [{text: 'Open Loan and Advances', url: LOAN_URL}];
+const openButton = {inline_keyboard: [openLine]};
+/* Telegram buttons (owner, 15 Dec 2026: "add telegram approve buttons for loan approval too"): the message of each step has
+   ✅ Approve / ❌ Reject on the CALIBER HR bot. callback_data (64 bytes at most): ln:<kind>:<loan id>:<step>:<round>, kind
+   a approve, r reject (asks again), R reject confirmed, b back; step O / R / D; round = the trail's length when it was sent,
+   so a message sent before an edit or an earlier decision never decides the loan of now. */
+const STEP_CODE = {OFFICE_HR: 'O', RHR: 'R', DIRECTOR: 'D'}, CODE_STEP = {O: 'OFFICE_HR', R: 'RHR', D: 'DIRECTOR'};
+const tap = (label, data) => ({text: label, callback_data: data});
+export const loanAskMarkup = (id, step, round) => ({inline_keyboard: [[tap('✅ Approve', `ln:a:${id}:${STEP_CODE[step]}:${round}`), tap('❌ Reject', `ln:r:${id}:${STEP_CODE[step]}:${round}`)], openLine]});
+const loanConfirmMarkup = (id, step, round) => ({inline_keyboard: [[tap('❌ Yes, reject', `ln:R:${id}:${STEP_CODE[step]}:${round}`), tap('↩ Back', `ln:b:${id}:${STEP_CODE[step]}:${round}`)], openLine]});
+/** The event key of the messages that ask one step of a loan. */
+export const loanAskKey = (id, step) => `loan:${id}:ask:${step}:`;
+const stamp = () => new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}).format(new Date()).replace(/\//g, '-');
 /** The CALIBER HR bot's message for a step of a loan's approval. */
 export function loanNotice(kind, loan, by, remark = '') {
   const head = {OFFICE_HR: '💰 LOAN / ADVANCE – OFFICE HR APPROVAL', RHR: '💰 LOAN / ADVANCE – RHR APPROVAL', DIRECTOR: '💰 LOAN / ADVANCE – DIRECTOR APPROVAL',
@@ -266,15 +278,20 @@ export function loanNotice(kind, loan, by, remark = '') {
   return [head, `${loan.name} (${loan.employeeId}) · ${loan.site}`, `${loan.type} ${money(loan.amount)}${loan.purpose ? ' · ' + loan.purpose : ''}`,
     `Recovery: ${plan} from ${loan.startMonth}`, `${kind === 'APPROVED' || kind === 'REJECTED' ? (kind === 'APPROVED' ? 'Approved' : 'Rejected') : 'Sent'} by ${by}`,
     ...(remark ? [`Remark: ${remark}`] : []),
-    ...(APPROVAL_WAITING.includes(kind) ? ['Open Loan and Advances to approve or reject.'] : kind === 'APPROVED' ? ['It is deducted from the first deduction month.'] : [])].join('\n');
+    ...(APPROVAL_WAITING.includes(kind) ? ['Approve or reject below, or in Loan and Advances.'] : kind === 'APPROVED' ? ['It is deducted from the first deduction month.'] : [])].join('\n');
 }
-/** Queues a message; a savepoint, so a message that cannot be queued never stops the save. Never to the sender. */
-async function tell(db, kind, loan, to, by, remark) {
+/** Queues a message; a savepoint, so a message that cannot be queued never stops the save. Never to the sender.
+    A step's message carries the Approve / Reject buttons of that step and round. Returns the event key ('' when none). */
+async function tell(db, kind, loan, to, by, remark, round = 0) {
   const people = [...new Set(to.map(x => String(x).toLowerCase()))].filter(x => x && x !== String(by).toLowerCase());
-  if (!people.length) return;
+  if (!people.length) return '';
+  const asks = APPROVAL_WAITING.includes(kind), key = asks ? `${loanAskKey(loan.id, kind)}${Date.now()}` : `loan:${loan.id}:${kind}:${Date.now()}`;
   await db.query('SAVEPOINT loan_notice');
-  try { await queueTelegram(db, `loan:${loan.id}:${kind}:${Date.now()}`, people, loanNotice(kind, loan, by, remark), 'mt', openButton); await db.query('RELEASE SAVEPOINT loan_notice'); }
-  catch { await db.query('ROLLBACK TO SAVEPOINT loan_notice').catch(() => {}); }
+  try {
+    await queueTelegram(db, key, people, loanNotice(kind, loan, by, remark), 'mt', asks ? loanAskMarkup(loan.id, kind, round) : openButton);
+    await db.query('RELEASE SAVEPOINT loan_notice');
+    return key;
+  } catch { await db.query('ROLLBACK TO SAVEPOINT loan_notice').catch(() => {}); return ''; }
 }
 /** The route of the loan's site, or an error naming the steps to set in Approval Master › Loan. */
 async function routeFor(db, siteId, siteName) {
@@ -286,7 +303,10 @@ async function routeFor(db, siteId, siteName) {
   return found.route;
 }
 
-export function createLoans(pool, {today = indiaDay} = {}) {
+export function createLoans(pool, {today = indiaDay, closeMessages = closeTelegramMessages} = {}) {
+  /* Once a step is decided (here, in HR Pulse, or the loan edited or cancelled), every copy of its message loses its buttons
+     and says what happened. After the commit and never waited for: it calls Telegram. */
+  const closeLater = input => { void Promise.resolve().then(() => closeMessages(pool, input)).catch(error => console.error('Closing loan messages failed', error instanceof Error ? error.message : error)); };
   const lookup = async (db, scope, number) => (await db.query(`${registerLines(true)} SELECT id,site_id,site_name,name,data FROM lines
     WHERE ($1::uuid[] IS NULL OR site_id=ANY($1)) AND hr_employee_number(data->>'employeeId')=$2`, [scope, number])).rows;
   /** Runs fn on the loan, locked, inside a transaction, and writes the audit line fn returns. */
@@ -353,16 +373,49 @@ export function createLoans(pool, {today = indiaDay} = {}) {
       await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'loans',$3,$4)",
         [profile.actor, approve ? 'APPROVE' : 'REJECT', id, {employeeId: loan.employeeId, name: loan.name, type: loan.type, amount: loan.amount, step, next, remark}]);
       const earlier = [approval.raisedBy || loan.addedBy, ...approval.trail.filter(t => t.action === 'Approved').map(t => t.by)];
-      if (APPROVAL_WAITING.includes(next)) await tell(db, next, loan, route[stepKey(next)] || [], profile.actor, remark);
+      if (APPROVAL_WAITING.includes(next)) await tell(db, next, loan, route[stepKey(next)] || [], profile.actor, remark, approval.trail.length);
       else await tell(db, next, loan, [...earlier, ...(next === 'APPROVED' ? route.officeHr || [] : [])], profile.actor, remark);
       await db.query('COMMIT');
+      closeLater({like: `${loanAskKey(id, step)}%`, note: `${approve ? '✅ Approved' : '❌ Rejected'} by ${profile.actor} (${LOAN_STEP_LABELS[step]}) · ${stamp()}${!approve && remark ? ` · ${remark}` : ''}${next === 'APPROVED' ? '. Final: it is deducted from the first deduction month.' : APPROVAL_WAITING.includes(next) ? `. Sent to ${LOAN_STEP_LABELS[next]}.` : '.'}`});
       return {decided: true, status: next, statusText: next === 'APPROVED' ? 'Approved' : approvalText(next)};
     } catch (error) {
       await db.query('ROLLBACK').catch(() => {});
       throw error;
     } finally { db.release(); }
   }
+  /**
+   * A tap on CMLLHRBOT by a linked login: {text} to answer, and {markup} for the tapped message when it only changes (asking
+   * again before a reject). The rules are decide's: only a login listed at the step, never the one who raised it.
+   */
+  async function loanTap(actor, data) {
+    const m = /^ln:([arRb]):([0-9a-f-]{36}):([ORD]):(\d{1,3})$/.exec(text(data));
+    if (!m || !actor) return {text: 'Unknown action.'};
+    const [, kind, id, code, roundText] = m, step = CODE_STEP[code], round = Number(roundText);
+    try {
+      const loan = (await pool.query(`SELECT ${loanColumns} FROM hr_loans l WHERE l.id::text=$1`, [id])).rows[0];
+      if (!loan) return {text: 'This loan / advance is not in Caliber HR.', markup: openButton};
+      if (loan.cancelledAt) return {text: 'This loan / advance was cancelled.', markup: openButton};
+      const trail = loan.approval?.trail || [];
+      if (loan.approvalStatus !== step || trail.length !== round) {
+        const last = trail.at(-1);
+        return {text: `Already decided: ${last?.action || (isApproved(loan) ? 'Approved' : 'done')} by ${last?.by || '-'}. Open Loan and Advances for the entry of now.`.slice(0, 190), markup: openButton};
+      }
+      const what = `${loan.type} ${money(loan.amount)} of ${loan.name}`;
+      if (kind === 'r') return {text: `Reject the ${what}? Tap "Yes, reject".`.slice(0, 190), markup: loanConfirmMarkup(id, step, round)};
+      if (kind === 'b') return {text: 'Not rejected.', markup: loanAskMarkup(id, step, round)};
+      const profile = {actor: text(actor).toLowerCase(), name: actor, permissions: {hrDesktopAccess: []}};
+      if (kind === 'a') {
+        const r = await decide(profile, id, {action: 'approve'});
+        return {text: (r.status === 'APPROVED' ? `${what} approved. Final: it is deducted from the first deduction month.` : `${what} approved. Sent to ${LOAN_STEP_LABELS[r.status]}.`).slice(0, 190)};
+      }
+      await decide(profile, id, {action: 'reject', remark: 'Rejected on Telegram'});
+      return {text: `${what} rejected.`.slice(0, 190)};
+    } catch (error) {
+      return {text: String(error?.status && error.message ? error.message : 'Could not be saved. Try again in Caliber HR.').slice(0, 190)};
+    }
+  }
   return {
+    loanTap,
     /** ?find=text: employees of Employee Master. Otherwise every loan with its recoveries and schedule (?cancelled=1 too). */
     async loans(profile, params) {
       // An approver of a loan's step (RHR, Director) reads the loans waiting for them even without Payroll Management.
@@ -428,7 +481,7 @@ export function createLoans(pool, {today = indiaDay} = {}) {
           step, JSON.stringify(approval)]);
         await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'ADD','loans',$2,$3)",
           [profile.actor, id, {employeeId: employee.employeeId, name: employee.name, site: employee.site, ...form, approval: step, route}]);
-        await tell(db, step, {id, ...form, employeeId: employee.employeeId, name: employee.name, site: employee.site}, route[stepKey(step)], profile.actor);
+        await tell(db, step, {id, ...form, employeeId: employee.employeeId, name: employee.name, site: employee.site}, route[stepKey(step)], profile.actor, '', approval.trail.length);
         await db.query('COMMIT');
         return {added: true, id, employeeId: employee.employeeId, name: employee.name, type: form.type, amount: form.amount, approvalStatus: step,
           waitingFor: LOAN_STEP_LABELS[step], approvers: route[stepKey(step)]};
@@ -525,7 +578,9 @@ export function createLoans(pool, {today = indiaDay} = {}) {
       // Edit (owner, 1 Dec 2026: "add edit option for saved loan entries"). Purpose, remarks and the dates always; type,
       // amount, first month and instalments / EMI / split only while nothing is recovered and no foreclosure is set
       // (after that the money changes through Change EMI or Foreclose, so a payslip already issued still adds up).
-      if (action === 'edit') return change(profile, id, async (db, loan, recs) => {
+      if (action === 'edit') {
+        let sentKey = '';
+        const result = await change(profile, id, async (db, loan, recs) => {
         const reason = reasonOf(input, 'why it is edited');
         const form = checkLoanForm(input, today());
         const locked = live(recs).length > 0 || !!loan.foreclosure;
@@ -554,17 +609,25 @@ export function createLoans(pool, {today = indiaDay} = {}) {
           const approval = {route, raisedBy: profile.actor,
             trail: [...(loan.approval?.trail || []), {step: 'OFFICE_HR', action: 'Edited and sent again', by: profile.actor, at: new Date().toISOString(), remark: reason}]};
           await db.query('UPDATE hr_loans SET approval_status=$2,approval=$3 WHERE id=$1', [id, again, JSON.stringify(approval)]);
-          await tell(db, again, {...loan, ...form}, route[stepKey(again)], profile.actor, reason);
+          sentKey = await tell(db, again, {...loan, ...form}, route[stepKey(again)], profile.actor, reason, approval.trail.length) || `loan:${id}:none`;
         }
         return {action: 'EDIT', detail: {changed, before: Object.fromEntries(changed.map(k => [k, before[k]])), after: Object.fromEntries(changed.map(k => [k, after[k]])), reason,
           ...(again ? {sentAgain: again} : {})}, result: {edited: true, changed, ...(again ? {approvalStatus: again, waitingFor: LOAN_STEP_LABELS[again]} : {})}};
       });
-      if (action === 'cancel') return change(profile, id, async (db, loan, recs) => {
+        // The earlier step's messages lose their buttons: the loan of now is in the new message.
+        if (sentKey) closeLater({like: `loan:${id}:ask:%`, except: sentKey, note: `♻️ Edited by ${profile.actor} · ${stamp()}: sent for approval again. Use the newest message.`});
+        return result;
+      }
+      if (action === 'cancel') {
+        const result = await change(profile, id, async (db, loan, recs) => {
         if (live(recs).length) throw fail('Something is already recovered on it, so it cannot be cancelled. Foreclose it or record the recovery.', 409);
         const reason = reasonOf(input, 'why it is cancelled');
         await db.query('UPDATE hr_loans SET cancelled_by=$2,cancelled_at=now(),cancel_reason=$3 WHERE id=$1', [id, profile.actor, reason]);
         return {action: 'CANCEL', detail: {amount: loan.amount, reason}, result: {cancelled: true}};
       });
+        closeLater({like: `loan:${id}:ask:%`, note: `🚫 Cancelled by ${profile.actor} · ${stamp()}. Nothing to approve.`});
+        return result;
+      }
       throw fail('Unknown loan action.');
     },
   };
