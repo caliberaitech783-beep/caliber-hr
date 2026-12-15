@@ -743,3 +743,17 @@ test('roster change day: P with its remark, kept when locked, marked on the Fina
   assert.deepEqual(days.map(d => [d.code, Boolean(d.rosterChange)]), [['P', true], ['P', true]], 'unlocked and locked alike');
   assert.equal(out.people.find(x => x.code === 'CMPL1207').totals.present, 2);
 });
+
+/* Owner, 15 Dec 2026: "locked dino ko bhi jamuni dikhao": a day locked before the roster change remark is marked by its punches. */
+test('Final Report marks a roster change day locked before the rule, and stands when the punches cannot be read', async () => {
+  const rc = date => ({...day(date, 'P', 2), tone: 'roster', rosterChange: true, minutes: 420, calc: []});
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [{day: D[0], person_key: '1207', status: 'P', remark: ''}, {day: D[1], person_key: '1207', status: 'A', remark: 'Short hours in bio, no edit'}];
+  const read = datRegister => rect(db, sent, {datRegister})({actor: 'hr', name: 'HR'}, 'dat/final', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  const out = await read(async () => ({...register, people: [{...register.people[0], days: [rc(D[0]), rc(D[1])]}]}));
+  const days = out.people.find(x => x.key === '1207').days;
+  assert.deepEqual(days.map(d => [d.code, d.remark, Boolean(d.rosterChange)]), [['P', '', true], ['A', 'Short hours in bio, no edit', false]], 'only a locked P is marked; code and remark stay as locked');
+  const down = await read(async () => { throw new Error('DAT read failed'); });
+  assert.deepEqual(down.people.find(x => x.key === '1207').days.map(d => [d.code, Boolean(d.rosterChange)]), [['P', false], ['A', false]], 'every date locked: the page still opens');
+});
