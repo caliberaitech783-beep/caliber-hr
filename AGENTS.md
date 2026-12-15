@@ -1,4 +1,20 @@
+# HR Analytics: the Dashboard and HR Analytics as one page (15 December 2026)
+
+Owner, 15 December 2026, with screenshots of both pages: "MOST OF THE THINGS ARE SAME IN BOTH THINGS IF THERE ARE DIFFRENT THINGS KEEP IT AND MAKE THIS BOTH IN ONE SINGLE DASHBOARD AND NAME IT HR ANALYTICS". Shown the clickable preview (`D:\HR-Pulse-Full-Project\docs\HR-Analytics-Merged-Preview.html`), the owner said "Yes, build it" (with the Kind of work filter on every tab).
+
+- **One page, one menu**: the Dashboard page (`src/Dashboard.tsx`) is now HR Analytics. Its Pulse menu name stays **Dashboard** inside (the permission, the page address `#Dashboard`); `menuLabel` in `src/Workspace.tsx` shows it as **HR Analytics**. A login with the Dashboard **or** the Reports & MIS menu gets it. An old `#HR Analytics` address opens it. `src/HrAnalytics.tsx` and its test are gone.
+- **Eleven tabs**: Overview, People & workforce, Attrition & retention, Attendance, Leave & OD, Payroll & cost (needs Payroll Management), Approvals, Documents & data health, Hiring & training, Mess & assets, System (Admin level).
+- **Filters on every tab**: Site, Kind of work (Everyone / Drivers & operators / Other staff), Month (today and this month's figures) and Trend over (12, 6 or 3 whole months, for the charts). Payroll & cost keeps a month of its own. `GET /api/dashboard?tab=&month=&site=&kind=&months=`; the panel's lists get `&kind=` too.
+- **Band**: Active employees, Joined · left this month (the note gives the Trend over months), Attrition, Absent last month, Approvals waiting. "Away today" went (it is on the Leave & OD tab).
+- **Each figure once**: `merged()` in `server/dashboard.mjs` puts each tab together from the Dashboard's parts and HR Analytics' parts (`analytics.parts` of `server/hr-analytics.mjs`), keeping the better copy of a duplicate. Comp off waiting is on Leave & OD only; one "Needs your attention" card on the Overview holds both kinds of line (`group`: To act on / What stands out); "Kept in HR Pulse" on Payroll went (its loans figure is a tile); Details missing is on Documents & data health only. A `heading` part puts a line between Today and Month by month on Attendance.
+- **Kind of work**: by designation (`KIND_SQL` in `server/dashboard-data.mjs`: driver or operator = driving). It filters people, requests, approvals, comp off, deputations and locked biometric marks. It cannot split machine files or punch counts (biometric IDs only), mess, assets or System.
+- **Working now** is on the Overview only.
+- `/api/hr-analytics` still answers (its server test stays in the deploy list); the page no longer asks it.
+- **Tests**: `server/dashboard-postgres.test.mjs` (the merged band and tabs, each part once, Kind of work), `src/Dashboard.test.tsx` (the line and grid charts, the filters), `src/DashboardPayrollLink.test.tsx`, `src/Sidebar.test.tsx`, `src/App.test.tsx`, `src/siteHrMenus.test.tsx`.
+
 # HR Analytics: how the figures move month by month (15 December 2026)
+
+_Since merged with the Dashboard, the same day (section above). What follows on the figures still holds; the page, menu and tab names are as above._
 
 Owner, 15 December 2026: "cretae the HR analatics / show preview". Shown the clickable preview (`docs/HR-Analytics-Preview.html`, sample figures), the owner said "Yes, build it". A Word copy of what it shows is `docs/HR-Analytics.docx`.
 
@@ -17,7 +33,7 @@ Owner, 15 December 2026: "cretae the HR analatics / show preview". Shown the cli
   - Pay & cost (needs Payroll Management): Pulse-II salary sheets (from November 2026, read with the person's own Pulse-II login) plus HR Pulse's loans, increments and paid training.
 - **Reading**: each reading is kept 10 minutes for everybody, and statements run one at a time. A part that cannot be read says so on its own card.
 - **Not kept** (grey cards): the reason for leaving, late coming and shifts.
-- **Two parts only this page draws**:
+- **Two parts only this page draws** (now in `src/Dashboard.tsx`):
   - `trend`: a line per series, every point a button, with "Show as a table".
   - `grid`: one hue, darker for more, with the figure written in every box.
 - The Dashboard's `Part`, `Drill`, `Tap` and `BoardTable` are exported for this page.
@@ -1367,7 +1383,7 @@ Owner, on the tall empty space below **Who we have**: "utilize it by your knowle
 Owner, 14 Dec 2026, on the Dashboard showing Pulse-II's Payroll Dashboard in a frame: "first make it in HR pulse and after that i want to devlope where i can bee able to see very much detailed information". Shown a ten-tab preview (`D:\HR-Pulse-Full-Project\docs\HR-Dashboard-Preview.html`): "Build as shown". Then: "i want in HR not in pulse II", and of three ways to get the salary figures he chose a read-only connection on Pulse-II's server with no change to Pulse-II's screens.
 
 - **This replaces** the seven old views and the big framed "Payroll Dashboard" view of 3 Dec 2026 on the Dashboard page. The Dashboard opens on **Overview** for everybody. The framed page stays under **Payroll Management › Payroll Dashboard**, unchanged.
-- **Tabs**: Overview, People, Attendance, Leave & Requests, Payroll (needs Payroll Management), Approvals, Documents, Hiring & Training, Mess & Assets, System (a login of every site at Admin level). The sidebar's Dashboard sub menu lists the same tabs (`dashboardTabsFor` in `src/Dashboard.tsx`).
+- **Tabs** (merged into eleven on 15 Dec 2026, see HR Analytics at the top): Overview, People, Attendance, Leave & Requests, Payroll (needs Payroll Management), Approvals, Documents, Hiring & Training, Mess & Assets, System (a login of every site at Admin level). The sidebar's Dashboard sub menu lists the same tabs (`dashboardTabsFor` in `src/Dashboard.tsx`).
 - **Server**: `server/dashboard.mjs` (the tabs and the lists behind the numbers) and `server/dashboard-data.mjs` (reading). `GET /api/dashboard?tab=&month=&site=` answers generic parts (tiles, table, list, meter, bars, steps, alerts, heat, missing); `GET /api/dashboard/list?list=<JSON>` answers the people or records behind one number. `src/Dashboard.tsx` only draws the parts it is given, so a new figure is a server change.
 - **Sites**: every figure is for the login's own sites (`siteIds`); asking for another site is refused (403). The Payroll tab shows what the person's own Pulse-II login may see.
 - **Load on the database**: the Employee Master is read one site at a time, statements run one after another (never side by side: the pool has 5 connections), and a reading is kept for everybody (people 5 minutes, requests and attendance 2 minutes; `keeper`: an old reading is given at once while a new one is read). A part that fails to read says so in its own card and the rest of the tab stands.

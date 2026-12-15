@@ -8,7 +8,7 @@
    site has) and `open` (what a click on the line opens). */
 import {isAllSiteAdmin} from './scope.mjs';
 import {managementModules} from './management-modules.mjs';
-import {istDay,addDays,monthOf,monthsBack,isoDate} from './dashboard-data.mjs';
+import {istDay,addDays,monthOf,monthsBack,isoDate,KIND_SQL} from './dashboard-data.mjs';
 
 const ISO_DAY=/^\d{4}-\d{2}-\d{2}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,7 +53,7 @@ export function createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,
         return sitesList(ctx,`${mark[0]} marks, locked days · ${words}`,counts,spec,'Marks');
       }
       const rows=must(await ctx.read('marks of a site',`SELECT person_key,max(employee_code) AS code,max(name) AS name,max(designation) AS designation,count(*)::int AS n FROM hr_dat_final
-        WHERE site_id=$1::uuid AND day>=$2::date AND day<$3::date AND status=ANY($4::text[]) GROUP BY 1 ORDER BY 5 DESC,3 LIMIT 5000`,[site,from,until,mark[1]]));
+        WHERE site_id=$1::uuid AND day>=$2::date AND day<$3::date AND status=ANY($4::text[]) AND ($5='all' OR ${KIND_SQL}=$5) GROUP BY 1 ORDER BY 5 DESC,3 LIMIT 5000`,[site,from,until,mark[1],ctx.kind||'all']));
       return answer(`${mark[0]}, locked days of ${words}`,[['code','Employee code'],['name','Name'],['designation','Designation'],['n','Days',1]],
         rows.map(row=>({code:row.code||row.person_key,name:row.name,designation:row.designation,n:row.n,open:row.person_key.length<=120?{k:'markDays',site,key:row.person_key}:undefined})),'A click on a code lists that person\'s days.');
     }
@@ -67,7 +67,7 @@ export function createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,
     }
     if(k==='dayMarks'){
       if(!site||!ISO_DAY.test(spec.day||''))unknown();
-      const rows=must(await ctx.read('marks of a day',`SELECT person_key,employee_code,name,designation,status,minutes,remark FROM hr_dat_final WHERE site_id=$1::uuid AND day=$2::date ORDER BY name LIMIT 5000`,[site,spec.day]));
+      const rows=must(await ctx.read('marks of a day',`SELECT person_key,employee_code,name,designation,status,minutes,remark FROM hr_dat_final WHERE site_id=$1::uuid AND day=$2::date AND ($3='all' OR ${KIND_SQL}=$3) ORDER BY name LIMIT 5000`,[site,spec.day,ctx.kind||'all']));
       return answer(`Marks of ${showDay(spec.day)}`,[['code','Employee code'],['name','Name'],['designation','Designation'],['status','Mark'],['hours','Hours'],['remark','Remark']],
         rows.map(row=>({code:row.employee_code||row.person_key,name:row.name,designation:row.designation,status:row.status,hours:hours(row.minutes),remark:row.remark,open:row.person_key.length<=120?{k:'markDays',site,key:row.person_key}:undefined})),
         rows.length?'A click on a code lists that person\'s days of the month.':'This day is not locked for this site, so it has no final marks yet.');

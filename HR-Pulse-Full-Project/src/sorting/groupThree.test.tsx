@@ -103,7 +103,7 @@ it('Dashboard table: opens in the order given, a rupee column sorts as money, an
   const section = {type: 'table', title: 'Site-wise', columns: [{key: 'site', label: 'Site'}, {key: 'pay', label: 'To pay', num: true}],
     rows: [{site: 'Majri', pay: '₹ 9,000'}, {site: 'Sasti', pay: '₹ 12,50,000'}, {site: 'Ukni', pay: '₹ 80,000'}], total: {site: 'Total', pay: '₹ 13,39,000'}};
   vi.mocked(api).mockImplementation(async (_grant, path) => (String(path).startsWith('dashboard?') ? {tab: 'people', month: '2026-12', months: [], sites: [], sections: [section]} : {total: 0, groups: []}) as never);
-  render(<Dashboard tab="People" select={() => {}} grant="grant" actor="hr" notice={() => {}} canApprove={false}/>);
+  render(<Dashboard tab="People & workforce" select={() => {}} grant="grant" actor="hr" notice={() => {}} canApprove={false}/>);
   await screen.findByText('Majri');
   const table = screen.getByRole('table'), sites = () => within(table).getAllByRole('row').slice(1, -1).map(row => within(row).getAllByRole('cell')[0].textContent);
   expect(sites()).toEqual(['Majri', 'Sasti', 'Ukni']);

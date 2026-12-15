@@ -178,6 +178,10 @@ export async function loadRequests(pool,from,log){
   return {leave,od,gate,types,waiting,decided,compOff};
 }
 
+/* HR Analytics' Kind of work filter (owner, 15 Dec 2026): a locked biometric day names the designation only, so a
+   person there is a driver or operator when it says so, as hr-analytics.mjs has counted them since it was made. */
+export const KIND_SQL=`CASE WHEN designation ~* '(driver|operator)' THEN 'driving' ELSE 'others' END`;
+
 /** Biometric attendance as HR Pulse holds it: the machines and their last imported file, the days locked and their
     final marks for the month, how many people punched on each of the last 14 days, and the rectification work. */
 export async function loadAttendance(pool,{month,today},log){
@@ -187,9 +191,9 @@ export async function loadAttendance(pool,{month,today},log){
        FROM hr_dat_machines d LEFT JOIN LATERAL (SELECT file_name,imported_by,imported_at FROM hr_dat_imports WHERE machine_key=d.machine_key ORDER BY imported_at DESC LIMIT 1) i ON true
        WHERE d.deleted_at IS NULL ORDER BY d.machine_no`),
     read('days locked',`SELECT site_id::text AS site_id,count(*)::int AS n,to_char(max(day),'YYYY-MM-DD') AS last FROM hr_dat_locks WHERE day>=$1::date AND day<$2::date GROUP BY 1`,[from,until]),
-    read('final marks',`SELECT site_id::text AS site_id,status,count(*)::int AS n FROM hr_dat_final WHERE day>=$1::date AND day<$2::date GROUP BY 1,2`,[from,until]),
-    read('final marks by day',`SELECT site_id::text AS site_id,to_char(day,'YYYY-MM-DD') AS day,count(*) FILTER (WHERE status IN ('P','P*'))::int AS present,count(*)::int AS n
-       FROM hr_dat_final WHERE day>=$1::date AND day<$2::date GROUP BY 1,2`,[from,until]),
+    read('final marks',`SELECT site_id::text AS site_id,status,${KIND_SQL} AS kind,count(*)::int AS n FROM hr_dat_final WHERE day>=$1::date AND day<$2::date GROUP BY 1,2,3`,[from,until]),
+    read('final marks by day',`SELECT site_id::text AS site_id,to_char(day,'YYYY-MM-DD') AS day,${KIND_SQL} AS kind,count(*) FILTER (WHERE status IN ('P','P*'))::int AS present,count(*)::int AS n
+       FROM hr_dat_final WHERE day>=$1::date AND day<$2::date GROUP BY 1,2,3`,[from,until]),
     read('punches',`SELECT m.site_id::text AS site_id,to_char(p.punched_at,'YYYY-MM-DD') AS day,count(DISTINCT p.biometric_id)::int AS n
        FROM hr_dat_punches p JOIN hr_dat_machines m ON m.machine_key=p.device_serial WHERE p.punched_at>=$1::date GROUP BY 1,2`,[since]),
     read('rectification',`SELECT site_id::text AS site_id,status,action,count(*)::int AS n FROM hr_dat_edit_requests WHERE requested_at>=$1::date AND requested_at<$2::date GROUP BY 1,2,3`,[from,until]),
