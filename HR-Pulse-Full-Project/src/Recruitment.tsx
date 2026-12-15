@@ -64,11 +64,12 @@ export default function Recruitment({grant,actor,notice,earlier,onOpenJoining}:P
  const load=useCallback(async()=>{
   setLoading(true);
   try{const answer=await api<ListAnswer>(grant,'recruitment');setData(answer);setError('');
-   const filled=answer.openings.find(o=>o.filled&&!o.keptOpen&&!seen().includes(filledKey(o)));if(filled)setPopup(filled);}
+   const filled=answer.openings.find(o=>o.filled&&!o.keptOpen&&!seen().includes(filledKey(o)));if(filled)setPopup(p=>p||filled);}
   catch(e){setError(e instanceof Error?e.message:'Openings could not be read.');}
   finally{setLoading(false);}
  },[grant]);
  useEffect(()=>{void load();},[load]);
+ useEvery(load);
  const act=useCallback(async<T,>(input:Record<string,unknown>)=>api<T>(grant,'recruitment','POST',input),[grant]);
  const openings=data?.openings||[];
  const shown=useMemo(()=>openings.filter(o=>filter==='all'||(filter==='mine'?o.canApprove||(data?.director&&o.offersWaiting>0):o.status===filter))
@@ -241,12 +242,22 @@ function FilledPopup({opening,grant,act,onDone}:{opening:Opening;grant:string;ac
 }
 
 type Act=<T,>(input:Record<string,unknown>)=>Promise<T>;
+/* Applications come in from the careers page at any time: the list and the board read again every minute while the tab
+   is in front, so a new application shows without pressing Refresh. */
+function useEvery(read:()=>Promise<void>,ms=60_000){
+ useEffect(()=>{
+  const tick=()=>{if(document.visibilityState==='visible')void read();};
+  const timer=window.setInterval(tick,ms);document.addEventListener('visibilitychange',tick);
+  return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',tick);};
+ },[read,ms]);
+}
 function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChanged,onFilled,onOpenJoining,notice,act}:{opening:Opening;grant:string;actor:string;director:boolean;canManage:boolean;sources:string[];
  onBack:()=>void;onChanged:()=>void;onFilled:(o:Opening)=>void;onOpenJoining?:(draft:JoiningDraft)=>void;notice:(message:string)=>void;act:Act}){
  const[view,setView]=useState<OneAnswer|null>(null),[error,setError]=useState('');
  const[panel,setPanel]=useState<null|{kind:'add'}|{kind:'offer'|'trial'|'reject'|'card';candidate:Candidate}>(null);
  const read=useCallback(async()=>{try{setView(await api<OneAnswer>(grant,'recruitment?opening='+encodeURIComponent(opening.id)));setError('');}catch(e){setError(e instanceof Error?e.message:'Candidates could not be read.');}},[grant,opening.id]);
  useEffect(()=>{void read();},[read]);
+ useEvery(read);
  if(!view)return <section className="data-card">{error?<p role="alert">{error}</p>:<p role="status">Reading the candidates…</p>}<button type="button" className="rc-ghost" onClick={onBack}>← Openings</button></section>;
  const o=view.opening,live=view.candidates.filter(c=>!c.rejected&&!c.pool),out=view.candidates.filter(c=>c.rejected||c.pool);
  const editable=o.status==='OPEN'&&canManage;
@@ -275,6 +286,7 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
  return <>
   <section className="data-card rc-head">
    <button type="button" className="rc-ghost" onClick={onBack}>← Openings</button>
+   <button type="button" className="rc-ghost" onClick={()=>void read()}><RefreshCw size={15}/> Refresh</button>
    <div><h2>{o.designation} <small>{o.number}</small></h2><p>{o.site} · {o.department} · {o.salary} · {o.track==='driver'?'Driver / operator track':o.rounds.join(' → ')}</p></div>
    <Progress value={o.finals} total={o.posts}/>
    <span className={`rc-status s-${o.status.toLowerCase()}`}>{STATUS[o.status]}</span>

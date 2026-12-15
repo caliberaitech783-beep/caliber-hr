@@ -498,7 +498,9 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
       return {jobs: rows.map(publicOpening), sources: CHANNELS};
     },
     async careersApply(input, address) {
-      if (text(input?.website)) return {applied: true}; // a form filled by a robot: answered, never kept
+      // A form filled by a robot: answered, never kept. The box is `hp_note`, hidden with display:none so a phone's autofill
+      // never fills it; the older `website` box, kept off screen, was filled by autofill and real applications were lost.
+      if (text(input?.hp_note)) return {applied: true};
       if (tooMany(text(address) || 'unknown')) throw fail('Too many applications from this connection. Try again in an hour.', 429);
       const form = checkCandidate(input, {publicForm: true});
       const number = numberOfSlug(input?.job);

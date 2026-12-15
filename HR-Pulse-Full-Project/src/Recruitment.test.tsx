@@ -140,3 +140,19 @@ it('the vehicle trial picks the Trial Form from the trials passed at the site, t
  fireEvent.click(within(panel).getByRole('button',{name:'Trial passed'}));
  await waitFor(()=>expect(posts[0]).toMatchObject({action:'move',candidateId:'c1',tfNumber:'TF/2026-27/015'}));
 });
+
+it('reads the candidates again by itself, so an application from the careers page shows without Refresh',async()=>{
+ const open=opening({status:'OPEN',stage:3,waitingFor:[]});
+ let candidates=[candidate()];
+ vi.useFakeTimers({shouldAdvanceTime:true});
+ try{
+ server(path=>path.startsWith('recruitment?opening=')?{opening:open,stages,director:false,canManage:true,candidates}:list([open]));
+ render(<Recruitment grant={grant} actor="jayantsitehr" notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Candidates'}));
+ await screen.findByRole('region',{name:'Director round'});
+ expect(screen.queryByText('Arjun')).toBeNull();
+ candidates=[...candidates,candidate({id:'c2',name:'Arjun',stage:'Applied',source:'LinkedIn'})];
+ await vi.advanceTimersByTimeAsync(60_000);
+ expect(await screen.findByText('Arjun')).toBeInTheDocument();
+ }finally{vi.useRealTimers();}
+});

@@ -94,7 +94,7 @@ test('the careers page answers a robot without keeping it, and refuses a job it 
   const statements = [];
   const pool = {query: async sql => { statements.push(sql); return {rows: []}; }, connect: async () => ({query: async sql => { statements.push(sql); return {rows: [], rowCount: 0}; }, release() {}})};
   const service = createRecruitment(pool);
-  assert.deepEqual(await service.careersApply({website: 'spam', name: 'Bot', mobile: '9876543210', job: 'REQ-26-27-001'}, '1.2.3.4'), {applied: true});
+  assert.deepEqual(await service.careersApply({hp_note: 'spam', name: 'Bot', mobile: '9876543210', job: 'REQ-26-27-001'}, '1.2.3.4'), {applied: true});
   assert.equal(statements.length, 0, 'nothing read or written for a robot');
   await assert.rejects(service.careersApply({name: 'Ravi Kumar', mobile: '9876543210', job: 'nothing'}, '1.2.3.5'), {status: 404});
   assert.deepEqual((await service.careersJobs(new URLSearchParams('job=junk'))).jobs, [], 'an unknown link lists nothing and reads nothing');
