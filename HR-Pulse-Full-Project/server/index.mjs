@@ -59,6 +59,9 @@ await takeBackReplaced(pool)
 await presentOnLockedDays(pool)
   .then(r=>{if(r.updated||r.added)console.log(`Biometric exception: ${r.updated} locked days made P, ${r.added} added.`);})
   .catch(error=>console.error('Biometric exception over locked days failed:',error instanceof Error?error.message:error));
+// Recruitment Management (recruitment-schema.sql). HR Pulse must start even if it cannot be made; the page then says so.
+await pool.query(await readFile(new URL('./recruitment-schema.sql',import.meta.url),'utf8'))
+  .catch(error=>console.error('Recruitment tables could not be set up:',error instanceof Error?error.message:error));
 // The change list Pulse-II reads every minute (employee-changes-schema.sql). HR Pulse must start even if it cannot be
 // made: Pulse-II is then told the list is not ready and reads the whole Employee Master instead.
 await pool.query(await readFile(new URL('./employee-changes-schema.sql',import.meta.url),'utf8'))
