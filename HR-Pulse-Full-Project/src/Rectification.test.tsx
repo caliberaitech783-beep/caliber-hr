@@ -1,7 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {utils,write} from 'xlsx';
-import Rectification from './Rectification';
+import Rectification,{finalReportExport} from './Rectification';
 import {parseManualRows} from './manualAttendanceSheet';
 import {readTable} from './smartPrint/smartPrintModel';
 
@@ -381,4 +381,22 @@ it('gives the Rectification list Print/Export with who approved each P*, when, a
  expect(dialog).toHaveTextContent('29-11-2026 16:00');
  expect(dialog).toHaveTextContent('2 h 30 m');
  expect(dialog).not.toHaveTextContent('Employee B');
+});
+
+/* Owner, 15 Dec 2026: "add the same download to the Final Report page". */
+it('gives the Final Report Print/Export with each P* approval, the time taken and who locked the days',async()=>{
+ server({startLocked:true});
+ render(<Rectification grant={grant} view="final"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ await screen.findByRole('table',{name:'Final report'});
+ expect(screen.getByRole('toolbar',{name:'Final Report actions'})).toBeTruthy();
+ const totals:[string,'present'|'absent'][]=[['Present','present'],['Absent','absent']];
+ const out=finalReportExport({site:'Majri OC',from:D,to:D,dates:[D],manualMissing:[],locks:[{day:D,by:'hr',at:'2026-11-29T05:00:00Z'}],people:[]},[
+  {key:'1002',code:'E1002',name:'Employee B',designation:'Supervisor',department:'',totals:{present:1,leave:0,od:0,ph:0,wo:0,absent:0,check:0},
+   days:[{date:D,code:'P*',bio:'MP',manual:'P',minutes:0,remark:'Out not pressed',correction:{by:"damini (Directors' OTP)",at:'2026-11-29T10:31:00Z',requestedBy:'Damini',
+    requestedAt:'2026-11-29T08:00:00Z',directors:['Mohit Chadda','Rahul Chadda'],approvedBy:'damini',approvedAt:'2026-11-29T10:30:00Z'}}]}],totals);
+ expect(out.columns.map(c=>c.label)).toEqual(['Employee ID','Name','Designation','Department',shown,'Present','Absent','P* days',
+  'P* approvals (who asked, Directors, OTP entered by, date and time, time taken)','Locked by','Locked on']);
+ expect(out.rows[0]).toMatchObject({code:'E1002',['d'+D]:'P*',tpresent:'1',pStar:'1',lockedBy:'hr',lockedOn:'29-11-2026 10:30'});
+ expect(out.rows[0].pStarDetail).toBe(`${shown} Out not pressed · asked by Damini on 29-11-2026 13:30 · OTP sent to Mohit Chadda, Rahul Chadda · OTP entered by damini on 29-11-2026 16:00 · took 2 h 30 m`);
 });

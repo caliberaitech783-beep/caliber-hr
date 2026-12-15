@@ -1,4 +1,5 @@
 import {seedTelegram,deliverTelegram,registerTrialWebhook,registerJoiningWebhook,registerNagpurWebhook,registerBotWebhook,workflowChatIds} from './telegram.mjs';
+import {seedQuestionLibrary} from './question-library.mjs';
 import {seedAssets,assetReminders} from './assets.mjs';
 import {registerTripBatchWebhook} from './trip-batch-bot.mjs';
 import pg from 'pg';
@@ -73,6 +74,8 @@ await pool.query(await readFile(new URL('./tasks-schema.sql',import.meta.url),'u
   .catch(error=>console.error('Task tables could not be set up:',error instanceof Error?error.message:error));
 // Recruitment Management (recruitment-schema.sql). HR Pulse must start even if it cannot be made; the page then says so.
 await pool.query(await readFile(new URL('./recruitment-schema.sql',import.meta.url),'utf8'))
+  // Question Library (question-library.mjs): the designations of the seed not in the library yet; a change made in HR Pulse is never overwritten.
+  .then(()=>seedQuestionLibrary(pool)).then(added=>{if(added)console.log(`Question Library: ${added} designations added.`);})
   .catch(error=>console.error('Recruitment tables could not be set up:',error instanceof Error?error.message:error));
 // The change list Pulse-II reads every minute (employee-changes-schema.sql). HR Pulse must start even if it cannot be
 // made: Pulse-II is then told the list is not ready and reads the whole Employee Master instead.

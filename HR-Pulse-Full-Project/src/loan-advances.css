@@ -120,3 +120,8 @@
 .la-steps li small{display:block;color:#6b7280;overflow-wrap:anywhere}
 .la-steps li.done{border-color:#86efac;background:#f0fdf4}
 .la-steps li.now{border-color:#f59e0b;background:#fffbeb;font-weight:600}
+.la-found li>span{flex:1;min-width:0}
+.la-running{list-style:none;padding:0;margin:6px 0 0}
+.la-found .la-running li{border:0;border-top:1px dashed #eee8f6;border-radius:0;margin:0;padding:5px 0 0;font-size:12.5px;flex-wrap:wrap}
+.la-del{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.la-del input{border:1px solid #d8d0e6;border-radius:8px;padding:5px 8px;min-width:200px;font:inherit}
