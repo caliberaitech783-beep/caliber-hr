@@ -29,7 +29,7 @@ export type RectPerson={key:string;biometricId:string;code:string;name:string;de
 type LockLine={day:string;by:string;at:string};
 type PunchConflict={employeeId:string;name:string;date:string;biometricIds:string[];machines:string[];wrongSite:boolean;reason?:string};
 export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];validation?:{safeToLock:boolean;conflicts:PunchConflict[]};approval?:Approval};
-type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string};
+type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string;correction?:Partial<RectCorrection>&{by?:string;at?:string}};
 type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;unpaidLeave?:number;od:number;vtc?:number;ph:number;wo:number;absent:number;check:number}};
 export type FinalData={site:string;from:string;to:string;dates:string[];manualMissing:string[];locks:LockLine[];people:FinalPerson[]};
 
@@ -93,6 +93,25 @@ export function rectificationLines(rows:{p:RectPerson;d:RectDay}[],remark:(d:Rec
    approvedBy:c?.approvedBy||(d.kind==='corrected'?d.correctedBy.replace(/\s*\(Directors' OTP\)$/,''):''),approvedAt:stampText(approvedAt),
    took:c?timeTaken(c.requestedAt,c.approvedAt):''};
  });
+}
+/* Final Report's Print/Export (owner, 15 Dec 2026: "add the same download to the Final Report page"): the grid as shown
+   (search too), every person, then each P* with its Directors' OTP request and the time taken, and who locked the days. */
+export function finalReportExport(data:FinalData,people:FinalPerson[],totals:[string,keyof FinalPerson['totals']][]){
+ const locked=new Set(data.locks.map(l=>l.day)),head=(d:string)=>show(d)+(locked.has(d)?'':' (not locked)');
+ const columns=[{key:'code',label:'Employee ID'},{key:'name',label:'Name'},{key:'designation',label:'Designation'},{key:'department',label:'Department'},
+  ...data.dates.map(d=>({key:'d'+d,label:head(d)})),...totals.map(([label,k])=>({key:'t'+k,label})),
+  {key:'pStar',label:'P* days'},{key:'pStarDetail',label:'P* approvals (who asked, Directors, OTP entered by, date and time, time taken)'},
+  {key:'lockedBy',label:'Locked by'},{key:'lockedOn',label:'Locked on'}];
+ const lockedBy=[...new Set(data.locks.map(l=>l.by).filter(Boolean))].join(', ');
+ const lockedOn=[...new Set(data.locks.map(l=>stampText(l.at)).filter(Boolean))].join(', ')+(data.locks.length&&locked.size<data.dates.length?` (${data.dates.length-locked.size} day${data.dates.length-locked.size===1?'':'s'} not locked)`:'');
+ const approval=(d:FinalDay)=>{const c=d.correction||{},who=c.approvedBy||(c.by||'').replace(/\s*\(Directors' OTP\)$/,'');
+  return [show(d.date)+(d.remark?' '+d.remark:''),c.requestedBy&&`asked by ${c.requestedBy}${c.requestedAt?' on '+stampText(c.requestedAt):''}`,c.directors?.length&&'OTP sent to '+c.directors.join(', '),
+   who&&`OTP entered by ${who}${c.approvedAt||c.at?' on '+stampText(c.approvedAt||c.at||''):''}`,c.requestedAt&&c.approvedAt&&'took '+timeTaken(c.requestedAt,c.approvedAt)].filter(Boolean).join(' · ');};
+ const rows=people.map(p=>{const stars=p.days.filter(d=>finalReportCode(d.code)==='P*');
+  return {code:p.code,name:p.name,designation:p.designation||'',department:p.department||'',...Object.fromEntries(p.days.map(d=>['d'+d.date,finalReportCode(d.code)])),
+   ...Object.fromEntries(totals.map(([,k])=>['t'+k,String(p.totals[k]??0)])),pStar:stars.length?String(stars.length):'',pStarDetail:stars.map(approval).join('; '),
+   lockedBy:data.locks.length?lockedBy:'',lockedOn:data.locks.length?lockedOn:''};});
+ return {columns,rows};
 }
 export const finalReportCode=(code:string)=>['MP','DO','HM'].includes(code)?'A':code;
 const finalClass=(code:string)=>'rect-final rect-'+({P:'plain','P*':'fixed',HD:'orange',A:'red',PL:'fixed',L:'red',CO:'orange',C:'plain',HC:'orange',OD:'fixed',PH:'p',WO:'plain'} as Record<string,string>)[finalReportCode(code)];
@@ -333,7 +352,9 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
    {data.dates.length===0?<p className="roster-warn" role="status"><TriangleAlert/>No selected date is covered by the uploaded manual attendance yet.</p>
     :open===0?<p className="attendance-success" role="status">Locked covered dates: {show(data.dates[0])} → {show(data.dates[data.dates.length-1])}, by {data.locks[0].by} · {when(data.locks[0].at)}</p>
     :<p className="roster-warn" role="status"><TriangleAlert/>{locked.size?`${open} of ${data.dates.length} days are`:'These days are'} not locked yet: shown as they stand now, and can still change until “Lock attendance” in Rectification.</p>}
-   <div className="attendance-table freeze-head"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report">
+   {(()=>{const columns=finalReportExport(data,[],TOTALS).columns;return <SmartPrintToolbar title="Final Report" subtitle={`${site} · ${show(from)} to ${show(to)}`} list={listKey('Final report',columns)} columns={columns}
+    count={{shown:people.length,total:data.people.length}} read={()=>finalReportExport(data,people,TOTALS)}/>;})()}
+   <div className="attendance-table freeze-head"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report" data-smart-print="manual">
     <thead><tr><th>Sr. No.</th><SortableHeader className="dat-fixed" label="Employee" sortKey="name" sort={sort} onSort={onSort} data-smart-print-columns={JSON.stringify(['Employee ID','Employee Name','Designation'])}/>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label,k])=><SortableHeader key={label} label={label} sortKey={k} sort={sort} onSort={onSort}/>)}</tr></thead>
     <tbody>{people.length?sorted.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name" data-smart-print-values={JSON.stringify([p.code,p.name,p.designation])}><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
      {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}
