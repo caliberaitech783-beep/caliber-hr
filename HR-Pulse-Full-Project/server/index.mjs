@@ -1,6 +1,6 @@
 import {seedTelegram,deliverTelegram,registerTrialWebhook,registerJoiningWebhook,registerNagpurWebhook,registerBotWebhook,workflowChatIds} from './telegram.mjs';
 import {seedQuestionLibrary} from './question-library.mjs';
-import {seedAssets,assetReminders} from './assets.mjs';
+import {seedAssets,assetReminders,issueJoiningAssets} from './assets.mjs';
 import {registerTripBatchWebhook} from './trip-batch-bot.mjs';
 import pg from 'pg';
 import { DefaultAzureCredential } from '@azure/identity';
@@ -121,6 +121,8 @@ let taskReminding=false;const taskTimer=setInterval(async()=>{if(taskReminding)r
 const refreshAssetReminders=()=>assetReminders(pool).catch(()=>console.error('Asset reminder refresh failed'));
 await refreshAssetReminders();
 const assetReminderTimer=setInterval(refreshAssetReminders,60*60*1000);assetReminderTimer.unref();
+// The joining form's Assets step: an employee made Active gets the assets chosen there, once (assets.mjs), every minute.
+let joiningAssetsGiving=false;const joiningAssetTimer=setInterval(async()=>{if(joiningAssetsGiving)return;joiningAssetsGiving=true;try{await issueJoiningAssets(pool);}catch{console.error('Joining assets failed');}finally{joiningAssetsGiving=false;}},60*1000);joiningAssetTimer.unref();
 if(process.env.HR_VERIFY_DATABASE==='true')await verifyDatabase(pool);
 // HR's own copy of the roster, salary and other income records (roster-copy.mjs), refreshed every hour from Pulse-II.
 // On a connection of its own: the API's pool gives up after a few seconds.

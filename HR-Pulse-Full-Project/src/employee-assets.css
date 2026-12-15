@@ -13,3 +13,9 @@
 .ea-form{margin-top:6px}
 .ea-check{display:flex!important;align-items:center;gap:8px;flex-direction:row!important}
 .ea-check input{width:auto}
+/* The joining form's Assets step. */
+.ea-joining-rows{display:grid;gap:12px;margin-top:12px}
+.ea-joining-row{display:grid;grid-template-columns:minmax(140px,1fr) minmax(160px,1.2fr) minmax(160px,1.4fr);gap:10px;align-items:end;padding:12px;border:1px solid #e4daee;border-radius:12px;background:#fff}
+.ea-joining-row label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}
+.ea-joining-chosen{grid-column:1/-1;margin:0;font-size:12.5px;color:#553285;min-height:1em}
+@media (max-width:720px){.ea-joining-row{grid-template-columns:1fr}}

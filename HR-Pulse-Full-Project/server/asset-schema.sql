@@ -23,3 +23,7 @@ DO $$ BEGIN
   ALTER TABLE hr_asset_register ADD CONSTRAINT hr_asset_holder_check CHECK((status='Assigned')=(employee_id IS NOT NULL OR holder_number IS NOT NULL));
  END IF;
 END $$;
+-- Assets chosen on the joining form (owner, 15 Dec 2026: "joining form me bhi asset dene ka step add karo"): one line
+-- per employee once their chosen assets were given (or could not be), when the Directors' approval made them Active.
+-- Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_asset_joining(employee_id uuid PRIMARY KEY REFERENCES hr_records(id),data jsonb NOT NULL,done_at timestamptz NOT NULL DEFAULT now());
