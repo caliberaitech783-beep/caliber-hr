@@ -119,7 +119,7 @@ export function pairPunches(punches, wh = null) {
     const date = punch.at.slice(0, 10);
     (byDate.get(date) || byDate.set(date, []).get(date)).push(punch);
   }
-  const at = new Map(ordered.map((p, n) => [p, n]));
+  const at = new Map(ordered.map((p, n) => [p, n])), nightPunches = new Set();
   const nightGap = (a, b) => a && b && b.at.slice(0, 10) > a.at.slice(0, 10)
     && seconds(b.at) - seconds(a.at) >= MIN_OUT_MINUTES * 60 && seconds(b.at) - seconds(a.at) <= MAX_DUTY_MINUTES * 60;
   for (const [date, day] of byDate) {
@@ -133,7 +133,7 @@ export function pairPunches(punches, wh = null) {
     const before = ordered[at.get(first) - 1], after = ordered[at.get(last) + 1];
     const lastNight = nightGap(before, first)
       && (isIn(before.key) || ordered.filter(p => p.at.slice(0, 10) === before.at.slice(0, 10)).length === 1);
-    if (lastNight && nightGap(last, after) && isOut(after.key)) continue;
+    if (lastNight && nightGap(last, after) && isOut(after.key)) { nightPunches.add(first).add(last); continue; }
     duties.push({date, in: first, out: last, minutes, extra: day.slice(1, -1), firstLast: true,
       wrongKey: allIn ? 'In' : 'Out', sameKeyAmPm: true});
     day.forEach(p => reserved.add(p));
@@ -178,6 +178,8 @@ export function pairPunches(punches, wh = null) {
   }
   oneHourDuties(list, duties, alone);
   firstLastDays(list, duties, alone);
+  // nightKept: a night the night-worker exception above kept, so Final Report › Refresh can write it on a locked day.
+  if (nightPunches.size) for (const d of duties) if ([d.in, d.out, ...d.extra].some(p => nightPunches.has(p))) d.nightKept = true;
   return {duties, alone};
 }
 
@@ -311,7 +313,8 @@ export function rateDays({punches, dates, wh, machineDays}) {
       // marked carries wrongKey ('In' | 'Out') when the dot is for Rule 5d, so the screen can say why.
       const mark = marked ? {marked: true, ...(wrongKey ? {wrongKey} : {})} : {};
       // Rule 11: firstLast tells Rectification and Final Report that the date is P by the 5 Dec 2026 hard rule.
-      const hard = date >= FIRST_LAST_FROM, byRule = hard && dayDuties.some(d => d.firstLast) ? {firstLast: true} : {};
+      const hard = date >= FIRST_LAST_FROM, byRule = {...(hard && dayDuties.some(d => d.firstLast) ? {firstLast: true} : {}),
+        ...(dayDuties.some(d => d.nightKept) ? {nightKept: true} : {})};
       if (hours === null) return {...base, status: 'HM', tone: '', calc: [...lines, ...sum, '= ' + hm(minutes) + ', WH missing in Employee Master → Hours missing']};
       // Rule 5c: a duty of more than 16:00 makes the date P (violet).
       if (dayDuties.some(d => d.long)) return {...base, status: 'P', tone: 'violet', ...mark, ...byRule,
