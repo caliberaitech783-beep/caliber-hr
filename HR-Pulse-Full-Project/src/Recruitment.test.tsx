@@ -37,20 +37,28 @@ it('raises a requisition: rounds follow the designation, and a driver post takes
  fireEvent.click(screen.getByRole('button',{name:/New opening/}));
  const panel=screen.getByRole('dialog',{name:'New opening'});
  const field=(name:string)=>within(panel).getByLabelText(name);
- fireEvent.change(field('Designation'),{target:{value:'Manager – Mining'}});
+ // Department and designation are dropdowns of the department master; "Other (type it)" opens a box to type in.
+ fireEvent.change(field('Department'),{target:{value:'Production'}});
+ const offered=[...(field('Designation') as HTMLSelectElement).options].map(o=>o.value);
+ expect(offered).toEqual(expect.arrayContaining(['Manager','PRODUCTION MANAGER','Supervisor']));
+ expect(offered.at(-1)).toBe('Other (type it)');
+ fireEvent.change(field('Designation'),{target:{value:'Other (type it)'}});
+ fireEvent.change(field('Designation (typed)'),{target:{value:'Manager – Mining'}});
  expect(within(panel).getByLabelText('Round 3')).toHaveValue('Director round');
+ fireEvent.change(field('Department'),{target:{value:'Driver'}});
+ expect(field('Designation')).toHaveValue('');
  fireEvent.change(field('Designation'),{target:{value:'LMV Driver'}});
  expect(within(panel).getByText(/Document check → Vehicle trial/)).toBeInTheDocument();
- fireEvent.change(field('Designation'),{target:{value:'Accountant'}});
  fireEvent.change(field('Department'),{target:{value:'Accounts'}});
+ fireEvent.change(field('Designation'),{target:{value:'Accountant'}});
  fireEvent.change(field('Needed by'),{target:{value:'2027-01-31'}});
  fireEvent.change(field('Salary scheme'),{target:{value:'Non-HPC'}});
  fireEvent.change(field('Salary / range'),{target:{value:'₹35,000 a month'}});
- fireEvent.change(field('Qualification'),{target:{value:'B.Com'}});
+ fireEvent.change(field('Qualification'),{target:{value:'BCom – Bachelor of Commerce'}});
  fireEvent.change(field('Experience'),{target:{value:'3 years'}});
  fireEvent.click(within(panel).getByRole('button',{name:'Send for approval'}));
  await waitFor(()=>expect(notice).toHaveBeenCalledWith('REQ/26-27/002 raised; waiting for PM / HOD.'));
- expect(posts[0]).toMatchObject({action:'create',siteId:'s1',designation:'Accountant',posts:1,rounds:['HR round','Technical round (HOD)']});
+ expect(posts[0]).toMatchObject({action:'create',siteId:'s1',department:'Accounts',designation:'Accountant',posts:1,qualification:'BCom – Bachelor of Commerce',experience:'3 years',rounds:['HR round','Technical round (HOD)']});
 });
 
 it('the approver of the step approves; the others only see whom it waits for',async()=>{

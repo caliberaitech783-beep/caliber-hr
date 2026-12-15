@@ -3,6 +3,8 @@ import {BriefcaseBusiness,Check,Copy,Plus,RefreshCw,Search,Send,UserPlus,X} from
 import {api} from './api';
 import {Pills,SidePanel,dmy} from './MasterParts';
 import {saveJoiningDraft,type JoiningDraft} from './joiningDrafts';
+import {departmentStructureFor} from './joiningDepartments';
+import {qualifications} from './qualifications';
 import './recruitment.css';
 
 /* Recruitment Management (owner, 15 Dec 2026: "build it and deploy it", after docs/Recruitment-Module-Preview.html):
@@ -22,6 +24,20 @@ type ListAnswer={openings:Opening[];sites:{id:string;code:string;name:string}[];
  director:boolean;canManage:boolean;today:string;careersUrl:string};
 type OneAnswer={opening:Opening;stages:string[];candidates:Candidate[];director:boolean;canManage:boolean};
 type MoveAnswer={moved:boolean;stage:string;finals:number;posts:number;filled:boolean};
+/* Owner, 15 Dec 2026: "i need drop down where ever it is needed and possible". Each list ends with "Other (type it)",
+   so a value the list does not hold can still be written; the server takes the words as before. */
+const OTHER='Other (type it)';
+const EXPERIENCE=['Fresher','Less than 1 year','1 year','2 years','3 years','4 years','5 years','6 – 8 years','8 – 10 years','10 – 15 years','15 years and more'];
+const QUALIFICATIONS=['Any','10th Pass','12th Pass','ITI','Diploma',...qualifications.filter(q=>!['Other','10th Pass','12th Pass'].includes(q))];
+const ROUND_CHOICES=['HR round','Technical round (HOD)','Written test','Trade test','Project Manager round','Director round','Medical check'];
+const OFFICE_CODES=['CMLL-CO','CMLL-HO'];
+function Choice({value,options,onChange,label,required=false,maxLength=120,placeholder}:{value:string;options:string[];onChange:(value:string)=>void;label:string;required?:boolean;maxLength?:number;placeholder?:string}){
+ const[typing,setTyping]=useState(()=>value!==''&&!options.includes(value));
+ const other=typing||(value!==''&&!options.includes(value));
+ return <><select aria-label={label} value={other?OTHER:value} required={required&&!other} onChange={e=>{const v=e.target.value;if(v===OTHER){setTyping(true);onChange('');}else{setTyping(false);onChange(v);}}}>
+   <option value="">Choose…</option>{options.map(o=><option key={o} value={o}>{o}</option>)}<option value={OTHER}>{OTHER}</option></select>
+  {other&&<input aria-label={`${label} (typed)`} value={value} onChange={e=>onChange(e.target.value)} maxLength={maxLength} placeholder={placeholder} required={required} autoFocus/>}</>;
+}
 const OFFER_WAITING='Offer for approval',OFFER_SENT='Offer sent',FINAL='Final';
 const STATUS:Record<Opening['status'],string>={PENDING:'Waiting for approval',REJECTED:'Rejected',APPROVED:'Approved – publish it',OPEN:'Open',CLOSED:'Closed'};
 type Filter='all'|'mine'|'PENDING'|'APPROVED'|'OPEN'|'CLOSED'|'REJECTED';
@@ -153,6 +169,9 @@ function NewOpening({data,act,onClose,onSaved}:{data:ListAnswer;act:<T,>(input:R
  const[form,setForm]=useState({siteId:data.sites.length===1?data.sites[0].id:'',department:'',designation:'',posts:'1',reason:'New post',replacing:'',needBy:'',scheme:'',salary:'',qualification:'',experience:'',work:''});
  const[rounds,setRounds]=useState<string[]|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const set=(key:keyof typeof form)=>(e:{target:{value:string}})=>setForm(f=>({...f,[key]:e.target.value}));
+ const put=(key:keyof typeof form)=>(value:string)=>setForm(f=>({...f,[key]:value}));
+ const site=data.sites.find(s=>s.id===form.siteId),structure=departmentStructureFor(site&&OFFICE_CODES.includes(site.code)?'Corporate / HO':'OB / COAL');
+ const departments=Object.keys(structure).sort((a,b)=>a.localeCompare(b)),designations=[...(structure[form.department]?.designations||[])].sort((a,b)=>a.localeCompare(b));
  const driver=isDriverPost(form.designation,form.department),shownRounds=rounds??defaultRounds(form.designation);
  async function submit(e:FormEvent){
   e.preventDefault();setBusy(true);setError('');
@@ -162,17 +181,18 @@ function NewOpening({data,act,onClose,onSaved}:{data:ListAnswer;act:<T,>(input:R
  return <SidePanel title="New opening" sub="Manpower requisition: it is approved before it is published." busy={busy} onClose={onClose}>
   <form className="rc-form" onSubmit={submit}>
    <label>Site<select value={form.siteId} onChange={set('siteId')} required><option value="">Choose…</option>{data.sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-   <div className="rc-two"><label>Department<input value={form.department} onChange={set('department')} maxLength={120} required/></label><label>Designation<input value={form.designation} onChange={set('designation')} maxLength={120} required/></label></div>
+   <div className="rc-two"><label>Department<Choice label="Department" value={form.department} options={departments} onChange={v=>setForm(f=>({...f,department:v,designation:''}))} required/></label>
+    <label>Designation<Choice key={form.department} label="Designation" value={form.designation} options={designations} onChange={put('designation')} required/></label></div>
    <div className="rc-two"><label>Number of posts<input type="number" min={1} max={500} value={form.posts} onChange={set('posts')} required/></label><label>Needed by<input type="date" min={data.today} value={form.needBy} onChange={set('needBy')} required/></label></div>
    <div className="rc-two"><label>Reason<select value={form.reason} onChange={set('reason')}>{data.reasons.map(r=><option key={r}>{r}</option>)}</select></label>
     {form.reason==='Replacement'?<label>Replacing (Employee ID or name)<input value={form.replacing} onChange={set('replacing')} maxLength={200} required/></label>:<span/>}</div>
    <div className="rc-two"><label>Salary scheme<select value={form.scheme} onChange={set('scheme')} required><option value="">Choose…</option>{data.schemes.map(s=><option key={s}>{s}</option>)}</select></label><label>Salary / range<input value={form.salary} onChange={set('salary')} placeholder="₹25,000 – ₹30,000 a month" maxLength={120} required/></label></div>
-   <label>Qualification<input value={form.qualification} onChange={set('qualification')} maxLength={300} required/></label>
-   <label>Experience<input value={form.experience} onChange={set('experience')} placeholder="3 years in opencast mines" maxLength={120} required/></label>
+   <div className="rc-two"><label>Qualification (at least)<Choice label="Qualification" value={form.qualification} options={QUALIFICATIONS} onChange={put('qualification')} maxLength={300} required/></label>
+    <label>Experience<Choice label="Experience" value={form.experience} options={EXPERIENCE} onChange={put('experience')} placeholder="3 years in opencast mines" required/></label></div>
    <label>Work (shown on the careers page)<textarea value={form.work} onChange={set('work')} rows={3} maxLength={600}/></label>
    <fieldset className="rc-rounds"><legend>Selection</legend>
     {driver?<p>Driver / operator track: <b>Document check → Vehicle trial (Trial Form) → Medical / VT</b> → offer → Final.</p>:<>
-     {shownRounds.map((r,i)=><div key={i} className="rc-round"><input aria-label={`Round ${i+1}`} value={r} maxLength={40} onChange={e=>setRounds(shownRounds.map((x,j)=>j===i?e.target.value:x))}/>
+     {shownRounds.map((r,i)=><div key={i} className="rc-round"><Choice label={`Round ${i+1}`} value={r} options={ROUND_CHOICES} maxLength={40} onChange={v=>setRounds(shownRounds.map((x,j)=>j===i?v:x))}/>
       <button type="button" className="rc-ghost" aria-label={`Remove round ${i+1}`} disabled={shownRounds.length<2} onClick={()=>setRounds(shownRounds.filter((_,j)=>j!==i))}><X size={14}/></button></div>)}
      {shownRounds.length<5&&<button type="button" className="rc-ghost" onClick={()=>setRounds([...shownRounds,''])}><Plus size={14}/> Add round</button>}
      <p className="rc-hint">Then the offer (a Director approves it) and Final when the candidate accepts.</p></>}
@@ -307,7 +327,7 @@ function AddCandidate({opening,sources,act,onClose,onSaved}:{opening:Opening;sou
   <form className="rc-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await act({action:'addCandidate',openingId:opening.id,...form});onSaved(form.name);}catch(err){setError(err instanceof Error?err.message:'Not added.');}finally{setBusy(false);}}}>
    <label>Name<input value={form.name} onChange={set('name')} maxLength={80} required/></label>
    <div className="rc-two"><label>Mobile<input value={form.mobile} onChange={set('mobile')} inputMode="numeric" maxLength={14} required/></label><label>E-mail<input type="email" value={form.email} onChange={set('email')} maxLength={120}/></label></div>
-   <div className="rc-two"><label>Current place<input value={form.place} onChange={set('place')} maxLength={80}/></label><label>Experience<input value={form.experience} onChange={set('experience')} maxLength={80}/></label></div>
+   <div className="rc-two"><label>Current place<input value={form.place} onChange={set('place')} maxLength={80}/></label><label>Experience<Choice label="Experience" value={form.experience} options={EXPERIENCE} maxLength={80} onChange={value=>setForm(f=>({...f,experience:value}))}/></label></div>
    <div className="rc-two"><label>Expected salary<input value={form.expectedSalary} onChange={set('expectedSalary')} maxLength={40}/></label>
     {opening.track==='driver'?<label>Driving licence no.<input value={form.licence} onChange={set('licence')} maxLength={60}/></label>:<span/>}</div>
    <label>Source<select value={form.source} onChange={set('source')}>{sources.map(s=><option key={s}>{s}</option>)}</select></label>
