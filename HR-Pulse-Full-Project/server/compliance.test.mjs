@@ -170,3 +170,31 @@ test('without the menu nothing is read', async () => {
   const service=createCompliance(pool,{today:()=>'2026-12-12'});
   await assert.rejects(service.compliance({actor:'x',permissions:{hrDesktopAccess:['Employee Master']}},new URLSearchParams('view=tasks')),/not assigned/);
 });
+
+test('the joining form is warned, never stopped, when a site reaches its licensed workers', async () => {
+  const site={id:SITE,code:'NCL-JAYANT',name:'Jayant OB'};
+  let licence={number:'CLRA/1',principal:'NCL',workers:2,validTo:'2027-01-20'};
+  const db={release(){},query:async(sql,params=[])=>{
+    if(sql.includes("kind='sites' AND (($1<>''"))return {rows:params[0]==='NCL-JAYANT'||params[1].toLowerCase()==='jayant ob'?[site]:[]};
+    if(sql.includes("kind='sites' AND (lower(code)"))return {rows:[{id:'other'}]};
+    if(sql.includes("kind='CLRA'"))return {rows:licence?[licence]:[]};
+    return {rows:[]};
+  }};
+  const people=[{siteId:SITE,gone:false},{siteId:SITE,gone:false},{siteId:SITE,gone:true},{siteId:'x',gone:false}];
+  const service=createCompliance({connect:async()=>db,query:db.query},{today:()=>'2026-12-15',readPeople:async()=>({people,byId:new Map()})});
+  const hr={actor:'site.hr',permissions:{hrDesktopAccess:['Employee Master']}};
+  const ask=(profile,name)=>service.complianceLicence(profile,new URLSearchParams({site:name}));
+  // "Jayant OC" is a name the joining form may use for Jayant OB: found by its site code.
+  let r=await ask(hr,'Jayant OC');
+  assert.deepEqual([r.known,r.active,r.over,r.ended],[true,2,true,false],'2 active, licence for 2: the third joining is over');
+  licence={...licence,workers:3};
+  r=await ask(hr,'Jayant OB');
+  assert.equal(r.over,false);
+  licence={...licence,validTo:'2026-12-01'};
+  assert.equal((await ask(hr,'Jayant OB')).ended,true);
+  licence=null;
+  assert.deepEqual(await ask(hr,'Jayant OB'),{known:true,site:'Jayant OB',licence:null});
+  assert.deepEqual(await ask(hr,'Nowhere'),{known:false});
+  assert.deepEqual(await ask({actor:'majri.hr',permissions:{site:'WCL-MAJRI',hrDesktopAccess:['Employee Master']}},'Jayant OB'),{known:false},'another site of the login: no warning');
+  await assert.rejects(ask({actor:'x',permissions:{hrDesktopAccess:['Payroll Management']}},'Jayant OB'),/not assigned/);
+});
