@@ -12,6 +12,15 @@ Owner, 15 December 2026: "It need the important option for Audit Trail, where it
 - `GET /api/audit-trail?view=list|line|users|record|settings`, `POST /api/audit-trail {action:'settings'|'check-seals'}`. The minute job (`auditTrailJob`) and the indexes (built CONCURRENTLY after start) are in `index.mjs`; `/api/health` startup checks show `auditTrail`.
 - `server/audit-trail.test.mjs` (in the API deploy list), `server/audit-trail-postgres.test.mjs` (the real-database line), `src/AuditTrail.test.tsx` and `src/App.test.tsx` (the menu) check it.
 
+# Every location dropdown: the nine payroll sites and Lalpeth OB (15 December 2026)
+
+Owner, 15 December 2026, with the Leave page's Site / Office list (every Site Master line, Gauri Pauni OB 2nd twice, CHADDA TRADING CO., KSR FREIGHT CARRIERS, WCL-HQ-NGP…): "I need this locations to be drop down wherever the location tab is in my app". Asked which list, he chose **the 9 payroll sites + Lalpeth OB**.
+
+- Every site / location dropdown of HR Pulse offers only, in this order: Dhoptala OB 2nd, Dudhichua OB East, Dudhichua OB West, Gauri Pauni OB, Jayant OB, Lalpeth OB, Majri OB, Sasti OB, Chandrapur HO, Nagpur Corporate Office. One shared helper decides it: `src/offeredSites.ts` (`siteChoices`, `siteIdChoices`, `siteNameChoices`): a site is found by its Site Master code, else by a name it is known by (Majri OC, Sasti OC, Gauri Pauni OB 2nd, Pulse-II's Dudhichua OC = West…); two lines of one site are one option (Gauri Pauni: WCL-GAURI first).
+- **Only the list shown changes.** The value an option sends (the site id, or the saved site name where a page sends names) is never changed, so no server, saved record or name lookup changed. A site already chosen or saved that is not offered stays in its list under its own name. A login that has none of these sites keeps its own list. "All sites" still covers every site.
+- Used by: the generic records pages (Leave, OD, Gate Pass, Leave Allocation, Block List… filters and forms, the admin route), Employee Transfer (From / To location), approval lists, Approval Master's site list (`SitePicker`), Employee Master (Site filter, Edit), attendance pages (roster, register, Manual Biometric, Rectification, Working at another site, Machine Master, Biometric machines, bridge PCs, Trip card), Shift, Salary Head, Paid Training, Holiday Master, HR Calendar, Compliance, Dashboard, Recruitment, Talent Pool, Task Management, Telegram Hierarchy and the Trial Form. Payroll pages keep their own nine (`server/payroll-sites.mjs`, without Lalpeth). A new site dropdown uses `siteIdChoices` / `siteNameChoices`.
+- `src/offeredSites.test.ts` checks it.
+
 # Loan and Advances: download with full details (15 December 2026)
 
 Owner, 15 December 2026, on Payroll Management › Loan and Advances › Register: "need the download option with full details".

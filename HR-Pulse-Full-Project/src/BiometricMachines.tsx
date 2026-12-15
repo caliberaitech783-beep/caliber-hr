@@ -4,6 +4,7 @@ import {api,type Lookup} from './api';
 import BridgePcs,{type BridgePc} from './BridgePcs';
 import MachineDeleteDialog from './MachineDeleteDialog';
 import {NO_SORT,SortableHeader,nextSort,sortRows,type SortState} from './sorting/SortableHeader';
+import {siteIdChoices} from './offeredSites';
 
 /* Biometric machines register: every ESSL machine on every site, with where it
    stands, its name, serial number, IP address, status, last contact and the logs it has
@@ -88,7 +89,7 @@ export default function BiometricMachines({grant,machines,sites,bridgeOnline,con
   }catch(e){onError((e as Error).message);}finally{setBusy(false);}
  }
  const siteSelect=(value:string,label:string)=><select name="siteId" aria-label={label} defaultValue={value} required disabled={busy}>
-  <option value="">Choose site…</option>{options.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+  <option value="">Choose site…</option>{siteIdChoices(options,value).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}
  </select>;
  const ipInput=(value:string)=><input name="ipAddress" defaultValue={value} maxLength={15} inputMode="decimal" placeholder="e.g. 192.168.1.201"
   pattern={IP_PATTERN} title="Four numbers 0-255 separated by dots, e.g. 192.168.1.201"/>;
@@ -105,7 +106,7 @@ export default function BiometricMachines({grant,machines,sites,bridgeOnline,con
   </ol></details>}
   <div className="attendance-filters">
    <label>Site<select value={site} disabled={busy} onChange={e=>{setSite(e.target.value);setAdding(false);setEditing('');}}>
-    <option value={ALL_SITES}>All sites</option>{options.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+    <option value={ALL_SITES}>All sites</option>{siteIdChoices(options,site===ALL_SITES||site===UNASSIGNED?'':site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}
     {canManage&&<option value={UNASSIGNED}>Not assigned to a site</option>}
    </select></label>
    <span role="status">{rows.length} machine{rows.length===1?'':'s'} · {online} online · {rows.length-online} not online</span>

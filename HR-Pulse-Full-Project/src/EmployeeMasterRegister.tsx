@@ -11,6 +11,7 @@ import {messFor,messSiteMatch,messSiteName} from '../server/mess-rule.mjs';
 import {categorySkill,salarySchemeCode} from '../server/salary-classification.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
+import {siteChoices} from './offeredSites';
 
 const columns = [
   ['employeeId','Employee ID',18], ['name','Name',28], ['region','Region',12], ['site','Site / Office',27],
@@ -244,7 +245,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
           <select value={values.siteCode} disabled={saving} onChange={event=>setValues({...values,siteCode:event.target.value})}>
             {!snapshot.sites.some(site=>site.code===snapshot.siteCode) &&
               <option value={snapshot.siteCode}>{employee.site}</option>}
-            {snapshot.sites.map(site=><option key={site.code} value={site.code}>{site.label}</option>)}
+            {siteChoices(snapshot.sites,site=>({value:site.code,name:site.label,code:site.code}),values.siteCode).filter(choice=>choice.value!==snapshot.siteCode||snapshot.sites.some(site=>site.code===snapshot.siteCode)).map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
           </select>
         </label>
       </div>
@@ -558,7 +559,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     {data && <form className="filter-bar" onSubmit={searchEmployees}>
       <label>Site
         <select value={site} onChange={event=>{setPage(1);setSite(event.target.value);}}>
-          <option value="">All sites</option>{data.sites.map(entry=><option key={entry.code} value={entry.code}>{entry.label}</option>)}
+          <option value="">All sites</option>{siteChoices(data.sites,entry=>({value:entry.code,name:entry.label,code:entry.code}),site).map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </select>
       </label>
       <label>{view==='bank'?'Employee ID or name':'Name, employee ID, department or designation'}

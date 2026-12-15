@@ -401,7 +401,7 @@ it('opens saved biometric logs at once, reads the punches only for the other day
   return Response.json({});}));
  render(<AttendanceRosterPage grant={'a'.repeat(43)}/>);
  const site=screen.getByLabelText('Site');
- await waitFor(()=>expect(within(site).getByRole('option',{name:'Sasti OC'})).toBeTruthy());
+ await waitFor(()=>expect(within(site).getByRole('option',{name:'Sasti OB'})).toBeTruthy());
  fireEvent.change(site,{target:{value:'Sasti OC'}});
  fireEvent.change(screen.getByLabelText('From'),{target:{value:'2026-11-02'}});
  fireEvent.change(screen.getByLabelText('To'),{target:{value:'2026-11-04'}});
@@ -427,7 +427,7 @@ it('Biometric tab says when the site has no machine yet and offers Add machine',
  const manage=vi.fn();
  render(<AttendanceRosterPage grant={'a'.repeat(43)} onManageMachines={manage}/>);
  const site=screen.getByLabelText('Site');
- await waitFor(()=>expect(within(site).getByRole('option',{name:'Sasti OC'})).toBeTruthy());
+ await waitFor(()=>expect(within(site).getByRole('option',{name:'Sasti OB'})).toBeTruthy());
  fireEvent.change(site,{target:{value:'Sasti OC'}});
  fireEvent.click(screen.getByRole('button',{name:'Biometric'}));
  expect((await screen.findAllByText(/No biometric machine is added for Sasti OC yet/)).length).toBeGreaterThan(0);
@@ -491,7 +491,7 @@ it('Biometric tab shows which days it is reading and how many punches arrived; m
   return Response.json({});}));
  render(<AttendanceRosterPage grant={'a'.repeat(43)}/>);
  const site=screen.getByLabelText('Site');
- await waitFor(()=>expect(within(site).getByRole('option',{name:'Sasti OC'})).toBeTruthy());
+ await waitFor(()=>expect(within(site).getByRole('option',{name:'Sasti OB'})).toBeTruthy());
  fireEvent.change(site,{target:{value:'Sasti OC'}});
  fireEvent.change(screen.getByLabelText('From'),{target:{value:'2026-11-02'}});
  fireEvent.change(screen.getByLabelText('To'),{target:{value:'2026-11-04'}});

@@ -7,6 +7,7 @@ import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './dashboard.css';
 import './hr-analytics.css';
+import {siteIdChoices} from './offeredSites';
 
 /* Dashboard (owner, 14 Dec 2026). Asked whether the Dashboard was Pulse-II's, he was shown that only the Payroll
    Dashboard was (a frame) and that the other views were a few counts; he asked for one "where i can bee able to see
@@ -336,7 +337,7 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
     <div className="dash-hero">
       <div className="dash-herotop">
         <span className="asof" role="status">{busy?'Reading…':shown?.asOf?[monthLabel,shown.period?`trends over ${shown.period.label} (whole months)`:'',`as of ${shown.asOf}`].filter(Boolean).join(' · '):''}</span>
-        {!payroll&&sites.length>1&&<label>Site<select value={site} onChange={event=>setSite(event.target.value)}><option value="">All my sites</option>{sites.map(one=><option key={one.id} value={one.id}>{one.name}</option>)}</select></label>}
+        {!payroll&&sites.length>1&&<label>Site<select value={site} onChange={event=>setSite(event.target.value)}><option value="">All my sites</option>{siteIdChoices(sites,site).map(one=><option key={one.value} value={one.value}>{one.label}</option>)}</select></label>}
         <label>Kind of work<select value={kind} onChange={event=>setKind(event.target.value)}>{KINDS.map(([value,name])=><option key={value} value={value}>{name}</option>)}</select></label>
         <label>Month<select value={shown?.month||asked} onChange={event=>(payroll?setPayMonth:setMonth)(event.target.value)}>{(shown?.months||[]).map(one=><option key={one.key} value={one.key}>{one.label}</option>)}</select></label>
         <label>Trend over<select value={months} onChange={event=>setMonths(event.target.value)}>{PERIODS.map(value=><option key={value} value={value}>Last {value} months</option>)}</select></label>

@@ -10,6 +10,7 @@ import QuestionLibrary from './QuestionLibrary';
 import {PaperPanel,ScoreChips} from './QuestionPaper';
 import {ROUND_SET,experienceOf,libraryKey,roundsOfProfile,years,type LibraryList,type LibraryRow,type Score} from './questionBank';
 import './recruitment.css';
+import {siteIdChoices} from './offeredSites';
 
 /* Recruitment Management (owner, 15 Dec 2026: "build it and deploy it", after docs/Recruitment-Module-Preview.html):
    openings (manpower requisitions) with their approval, publishing to the job portal, the candidates of an opening
@@ -207,7 +208,7 @@ function NewOpening({data,grant,act,onClose,onSaved}:{data:ListAnswer;grant:stri
  }
  return <SidePanel title="New opening" sub="Manpower requisition: it is approved before it is published." busy={busy} onClose={onClose}>
   <form className="rc-form" onSubmit={submit}>
-   <label>Site<select value={form.siteId} onChange={set('siteId')} required><option value="">Choose…</option>{data.sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+   <label>Site<select value={form.siteId} onChange={set('siteId')} required><option value="">Choose…</option>{siteIdChoices(data.sites,form.siteId).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    <div className="rc-two"><label>Department<Choice label="Department" value={form.department} options={departments} onChange={v=>setForm(f=>({...f,department:v,designation:''}))} required/></label>
     <label>Designation<Choice key={form.department} label="Designation" value={form.designation} options={designations} onChange={put('designation')} required/></label></div>
    {profile&&<p className="rc-hint ql-from">Profile of the post (Question Library): at least <b>{years(profile.profile.minYears)}</b> · {profile.profile.qualification}{profile.profile.licence&&profile.profile.licence!=='Not needed'?` · ${profile.profile.licence}`:''}. It fills Experience, Qualification and Work below; change them if needed.</p>}

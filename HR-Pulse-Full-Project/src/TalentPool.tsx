@@ -7,6 +7,7 @@ import {siteDisplayName} from './siteNames';
 import {CRITERIA,DOCUMENTS,JOBS,LICENCES,START_WEIGHTS,WEIGHT_MAX,band,dmy,fitOf,nextStep,rankFor,stopsOf,type Fit,type Need,type TalentPerson,type Weights} from '../server/talent-fit.mjs';
 import './talent-pool.css';
 import {Choice} from './Choice';
+import {siteChoices} from './offeredSites';
 /* Owner, 15 Dec 2026: "add dropdowns in talent pool panels too". Each list ends with "Other (type it)". */
 const TP_REASONS={
  notSuitable:['Licence not valid for the job','Not enough experience','Failed an earlier vehicle trial','Poor attendance in earlier service','Not interested in the job','Not reachable on the mobile','Not fit in the medical'],
@@ -33,6 +34,8 @@ type Tab=typeof TABS[number];
 const ringColour={ok:'#1f8a4c',info:'#2f5fb3',warn:'#b85f06',bad:'#c62f3b'};
 const yrs=(value:number|null)=>value===null?'—':`${value} yr${value===1?'':'s'}`;
 const site=(name:string)=>name?siteDisplayName(name):'—';
+/* Owner, 15 Dec 2026: a site list with counts offers the offered sites only (src/offeredSites.ts). */
+const counted=(list:{name:string;count:number}[],keep:string)=>siteChoices(list,o=>({value:o.name,name:site(o.name)}),list.some(o=>o.name===keep)?keep:'').map(c=>({...c,count:list.find(o=>o.name===c.value)?.count||0}));
 const blankNeed=(sites:Site[]):NeedForm=>({site:sites[0]?.name||'',job:JOBS[0].job,licence:JOBS[0].licence,minYears:2,preferLocal:true,posts:1,salaryType:'HPC',openingId:''});
 const needOf=(o:Opening):NeedForm=>({site:o.site,job:o.job,licence:o.licence,minYears:o.minYears,preferLocal:o.preferLocal,posts:o.posts,salaryType:o.salaryType,openingId:o.id});
 
@@ -126,7 +129,7 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
    <div className="tp-bar-row"><Pills label="Source" options={FILTERS} value={filter} onChange={setFilter}/>
     <select aria-label="Job" value={job} onChange={e=>setJob(e.target.value)}><option value="">All jobs</option>{JOBS.map(j=><option key={j.job}>{j.job}</option>)}</select>
     <select aria-label="Region" value={regionF} onChange={e=>{const r=e.target.value;setRegionF(r);if(r&&siteF&&regionOf(siteF)&&regionOf(siteF)!==r)setSiteF('');}}><option value="">NCL and WCL</option><option>NCL</option><option>WCL</option></select>
-    <select aria-label="Site" value={siteF} onChange={e=>setSiteF(e.target.value)}><option value="">All sites</option>{siteOptions.map(o=><option key={o.name} value={o.name}>{site(o.name)} ({o.count})</option>)}{siteF&&!siteOptions.some(o=>o.name===siteF)&&<option value={siteF}>{site(siteF)} (0)</option>}</select>
+    <select aria-label="Site" value={siteF} onChange={e=>setSiteF(e.target.value)}><option value="">All sites</option>{counted(siteOptions,siteF).map(o=><option key={o.value} value={o.value}>{o.label} ({o.count})</option>)}{siteF&&!siteOptions.some(o=>o.name===siteF)&&<option value={siteF}>{site(siteF)} (0)</option>}</select>
     <label className="tp-search"><Search size={15}/><input type="search" aria-label="Search the pool" placeholder="Name, TF no., Employee ID, site" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <label className="tp-check"><input type="checkbox" checked={older} onChange={e=>setOlder(e.target.checked)}/> Show older too{!older&&data.olderCount?` (${data.olderCount})`:''}</label>
     <span className="mp-note">{shown.length} of {people.length}</span></div>
@@ -150,8 +153,8 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
   {tab==='Fit Analyzer'&&need&&<div className="tp-an">
    <div className="mp-card tp-need"><h2>What we need</h2><p className="mp-sub">Pick an opening, or change the boxes for any need.</p>
     <label>Opening<select value={need.openingId} onChange={e=>{const o=openOpenings.find(x=>x.id===e.target.value);setNeed(o?needOf(o):{...need,openingId:''});setPicks([]);}}><option value="">— Any need (type below) —</option>{openOpenings.map(o=><option key={o.id} value={o.id}>{o.code} · {o.posts} × {o.job} · {site(o.site)}</option>)}</select></label>
-    <label>Site<select value={need.site} onChange={e=>setNeed({...need,site:e.target.value,openingId:''})}>{sitesForFit.map(s=><option key={s.name} value={s.name}>{site(s.name)}</option>)}</select></label>
-    <label>Candidates from site<select aria-label="Candidates from site" value={fitSiteF} onChange={e=>{setFitSiteF(e.target.value);setPicks([]);}}><option value="">All sites</option>{fitSiteOptions.map(o=><option key={o.name} value={o.name}>{site(o.name)} ({o.count})</option>)}{fitSiteF&&!fitSiteOptions.some(o=>o.name===fitSiteF)&&<option value={fitSiteF}>{site(fitSiteF)} (0)</option>}</select></label>
+    <label>Site<select value={need.site} onChange={e=>setNeed({...need,site:e.target.value,openingId:''})}>{siteChoices(sitesForFit,s=>({value:s.name,name:site(s.name)}),need.site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
+    <label>Candidates from site<select aria-label="Candidates from site" value={fitSiteF} onChange={e=>{setFitSiteF(e.target.value);setPicks([]);}}><option value="">All sites</option>{counted(fitSiteOptions,fitSiteF).map(o=><option key={o.value} value={o.value}>{o.label} ({o.count})</option>)}{fitSiteF&&!fitSiteOptions.some(o=>o.name===fitSiteF)&&<option value={fitSiteF}>{site(fitSiteF)} (0)</option>}</select></label>
     <label>Job / vehicle<select value={need.job} onChange={e=>{const j=JOBS.find(x=>x.job===e.target.value)!;setNeed({...need,job:j.job,licence:j.licence,openingId:''});}}>{JOBS.map(j=><option key={j.job} value={j.job}>{j.job} ({j.post})</option>)}</select></label>
     <div className="tp-two"><label>Licence needed<select value={need.licence} onChange={e=>setNeed({...need,licence:e.target.value,openingId:''})}>{LICENCES.map(l=><option key={l}>{l}</option>)}</select></label>
      <label>Min. experience (yrs)<Choice label="Min. experience (yrs)" type="number" value={String(need.minYears)} options={MIN_YEARS} names={MIN_YEAR_NAMES} onChange={v=>setNeed({...need,minYears:Math.max(0,Math.min(40,Number(v)||0)),openingId:''})}/></label></div>
@@ -182,7 +185,7 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
    </div></div>}
 
   {tab==='Openings'&&<>
-   <div className="tp-bar-row"><select aria-label="Openings site" value={openSiteF} onChange={e=>setOpenSiteF(e.target.value)}><option value="">All sites</option>{openingSites.map(o=><option key={o.name} value={o.name}>{site(o.name)} ({o.count})</option>)}{openSiteF&&!openingSites.some(o=>o.name===openSiteF)&&<option value={openSiteF}>{site(openSiteF)} (0)</option>}</select>
+   <div className="tp-bar-row"><select aria-label="Openings site" value={openSiteF} onChange={e=>setOpenSiteF(e.target.value)}><option value="">All sites</option>{counted(openingSites,openSiteF).map(o=><option key={o.value} value={o.value}>{o.label} ({o.count})</option>)}{openSiteF&&!openingSites.some(o=>o.name===openSiteF)&&<option value={openSiteF}>{site(openSiteF)} (0)</option>}</select>
     <span className="mp-note">{openingsShown.length} of {allOpenings.length} openings</span></div>
    <div className="tp-vgrid">{openingsShown.map(o=>{const n=needOf(o),fits=people.map(p=>fitOf(p,n,weights,today,sitesForFit)).filter(f=>f.score!==null);
     const strong=fits.filter(f=>f.score!>=80).length,good=fits.filter(f=>f.score!>=60&&f.score!<80).length,shorts=(data.marks||[]).filter(m=>m.mark==='SHORTLIST'&&m.openingId===o.id).length,pct=(x:number)=>Math.min(100,x/o.posts*100);
@@ -206,7 +209,7 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
    </div>
    <div>{need&&(()=>{const rows=rulesSiteF?ranked.filter(r=>r.person.site===rulesSiteF):ranked,ok=rows.filter(r=>!r.fit.stops.length&&!r.off),n=(name:string)=>ok.filter(r=>band(r.fit.score!).name===name).length;
     return <div className="mp-card"><h2>See the weights on a site</h2><p className="mp-sub">How the weights above place the candidates of a site, for {need.job} at {site(need.site)} (What we need on the Fit Analyzer). It changes as you move a weight.</p>
-     <div className="tp-bar-row"><select aria-label="Fit rules site" value={rulesSiteF} onChange={e=>setRulesSiteF(e.target.value)}><option value="">All sites</option>{fitSiteOptions.map(o=><option key={o.name} value={o.name}>{site(o.name)} ({o.count})</option>)}{rulesSiteF&&!fitSiteOptions.some(o=>o.name===rulesSiteF)&&<option value={rulesSiteF}>{site(rulesSiteF)} (0)</option>}</select></div>
+     <div className="tp-bar-row"><select aria-label="Fit rules site" value={rulesSiteF} onChange={e=>setRulesSiteF(e.target.value)}><option value="">All sites</option>{counted(fitSiteOptions,rulesSiteF).map(o=><option key={o.value} value={o.value}>{o.label} ({o.count})</option>)}{rulesSiteF&&!fitSiteOptions.some(o=>o.name===rulesSiteF)&&<option value={rulesSiteF}>{site(rulesSiteF)} (0)</option>}</select></div>
      <p className="tp-summary"><span className="mp-chip ok">{n('Strong fit')} strong</span><span className="mp-chip">{n('Good fit')} good</span><span className="mp-chip amber">{n('Possible')} possible</span><span className="mp-chip warn">{n('Weak')} weak</span><span className="mp-chip grey">{rows.length-ok.length} cannot be taken / not suitable</span></p>
      {ok.length?<ol className="tp-list" aria-label="Top of the site">{ok.slice(0,5).map(r=><li key={r.person.key}><b>{r.fit.score}</b> {r.person.name} <span className="mp-dim">{r.person.ref}</span></li>)}</ol>:<p className="mp-empty">Nobody to rank here.</p>}
     </div>;})()}
@@ -288,7 +291,7 @@ function AddPanel({sites,allSites,busy,error,onClose,onSave}:{sites:Site[];allSi
    <label>Full name<input value={f.name} onChange={set('name')} required minLength={2} maxLength={100}/></label>
    <div className="tp-two"><label>Aadhaar No.<input value={f.aadhaar} onChange={set('aadhaar')} inputMode="numeric" required placeholder="12 digits"/></label><label>Mobile<input value={f.mobile} onChange={set('mobile')} inputMode="numeric" required placeholder="10 digits"/></label></div>
    <div className="tp-two"><label>Date of birth<input type="date" value={f.dob} onChange={set('dob')}/></label><label>Home (village, district)<input value={f.home} onChange={set('home')} maxLength={100}/></label></div>
-   <label>Added at site<select value={f.siteId} onChange={set('siteId')}>{sites.map(s=><option key={s.id} value={s.id}>{site(s.name)}</option>)}</select></label>
+   <label>Added at site<select value={f.siteId} onChange={set('siteId')}>{siteChoices(sites,s=>({value:s.id,name:site(s.name)}),f.siteId).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    <fieldset><legend>Local to (blank: the site above)</legend><div className="tp-boxes">{allSites.map(s=><label key={s.name}><input type="checkbox" checked={f.near.includes(s.name)} onChange={()=>toggle('near',s.name)}/> {site(s.name)}</label>)}</div></fieldset>
    <div className="tp-two"><label>Post<select value={f.post} onChange={set('post')}><option value="">—</option><option>Driver</option><option>Operator</option></select></label><label>Experience (years)<Choice label="Experience (years)" type="number" value={String(f.years)} options={YEARS} names={YEAR_NAMES} onChange={v=>setF({...f,years:v})}/></label></div>
    <fieldset><legend>Jobs / vehicles</legend><div className="tp-boxes">{JOBS.map(j=><label key={j.job}><input type="checkbox" checked={f.jobs.includes(j.job)} onChange={()=>toggle('jobs',j.job)}/> {j.job}</label>)}</div></fieldset>
@@ -305,7 +308,7 @@ function OpeningPanel({sites,busy,error,onClose,onSave}:{sites:Site[];busy:boole
  const[f,setF]=useState({siteId:sites[0]?.id||'',job:JOBS[0].job,licence:JOBS[0].licence,minYears:'2',posts:'1',salaryType:'HPC',preferLocal:true,remarks:''});
  return <SidePanel title="New opening" sub="Site HR adds the posts to fill. The Fit Analyzer ranks the pool for it." busy={busy} onClose={onClose}>
   <form className="tp-form" onSubmit={e=>{e.preventDefault();onSave({...f,minYears:Number(f.minYears),posts:Number(f.posts)});}}>
-   <label>Site<select value={f.siteId} onChange={e=>setF({...f,siteId:e.target.value})}>{sites.map(s=><option key={s.id} value={s.id}>{site(s.name)}</option>)}</select></label>
+   <label>Site<select value={f.siteId} onChange={e=>setF({...f,siteId:e.target.value})}>{siteChoices(sites,s=>({value:s.id,name:site(s.name)}),f.siteId).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    <label>Job / vehicle<select value={f.job} onChange={e=>{const j=JOBS.find(x=>x.job===e.target.value)!;setF({...f,job:j.job,licence:j.licence});}}>{JOBS.map(j=><option key={j.job} value={j.job}>{j.job} ({j.post})</option>)}</select></label>
    <div className="tp-two"><label>Licence needed<select value={f.licence} onChange={e=>setF({...f,licence:e.target.value})}>{LICENCES.map(l=><option key={l}>{l}</option>)}</select></label>
     <label>Min. experience (yrs)<Choice label="Min. experience (yrs)" type="number" value={String(f.minYears)} options={MIN_YEARS} names={MIN_YEAR_NAMES} onChange={v=>setF({...f,minYears:v})}/></label></div>

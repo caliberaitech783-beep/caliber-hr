@@ -5,6 +5,7 @@ import {downloadExcel} from './excelFiles';
 import {SidePanel,dmy} from './MasterParts';
 import SettingsRegisters from './SettingsRegisters';
 import './compliance.css';
+import {siteIdChoices} from './offeredSites';
 
 /* Compliance & Statutory (owner, 15 Dec 2026: "build me the compliance for my HR with details step by step"; shown
    docs/Compliance-Preview.html and the Word note: "Yes, build it"). Every figure comes from server/compliance.mjs:
@@ -192,11 +193,11 @@ function LabourTab({grant}:{grant:string}){
 function RegistersTab({grant,sites,month}:{grant:string;sites:Overview['sites'];month:string}){
  const LIST=[['workmen','Register of workmen'],['muster','Muster roll (attendance)'],['wages','Register of wages'],['deductions','Deductions, fines and advances'],['overtime','Overtime register'],
   ['leave','Leave register'],['vtc','Vocational training register (mines)'],['medical','Medical examination register (mines)'],['slips','Wage slips'],['accident','Accident register']];
- const[site,setSite]=useState(sites[0]?.id||''),[kind,setKind]=useState(''),[m,setM]=useState(month);
+ const[site,setSite]=useState(siteIdChoices(sites)[0]?.value||''),[kind,setKind]=useState(''),[m,setM]=useState(month);
  const {v,err}=useView<{register:{label:string;from:string};site:string;columns:{key:string;label:string}[];rows:Record<string,unknown>[];note?:string}>(grant,kind&&site?`compliance?view=register&kind=${kind}&site=${site}&month=${m}`:null);
  return <div className="cp-card"><h3>Registers, made from what HR Pulse already has</h3>
   <p className="cp-mut">Choose a site, a month and a register. Print/Export above the table gives PDF and Excel. A register whose data is not held says so.</p>
-  <div className="cp-row"><label>Site <select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+  <div className="cp-row"><label>Site <select value={site} onChange={e=>setSite(e.target.value)}>{siteIdChoices(sites,site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    <label>Month <input type="month" value={m} onChange={e=>e.target.value&&setM(e.target.value)}/></label></div>
   <div className="cp-chips">{LIST.map(([k,label])=><button type="button" key={k} aria-pressed={kind===k} onClick={()=>setKind(k)}>{label}</button>)}</div>
   {err&&<p className="cp-bad">{err}</p>}
@@ -277,12 +278,12 @@ function EndForm({grant,line,onClose,onSaved}:{grant:string;line:RegLine;onClose
 
 function InspectionTab({grant,sites,month}:{grant:string;sites:Overview['sites'];month:string}){
  const year=Number(month.slice(0,4)),fyStart=Number(month.slice(5,7))>=4?`${year}-04`:`${year-1}-04`;
- const[site,setSite]=useState(sites[0]?.id||''),[from,setFrom]=useState(fyStart),[to,setTo]=useState(month),[inc,setInc]=useState({registers:true,challans:true,licences:true});
+ const[site,setSite]=useState(siteIdChoices(sites)[0]?.value||''),[from,setFrom]=useState(fyStart),[to,setTo]=useState(month),[inc,setInc]=useState({registers:true,challans:true,licences:true});
  const[busy,setBusy]=useState(false),[err,setErr]=useState(''),[done,setDone]=useState('');
  const make=async()=>{setBusy(true);setErr('');setDone('');try{const r=await api<{name:string;data:string;count:number}>(grant,'compliance','POST',{action:'inspection',site,from,to,include:inc},240000);
   downloadBlob(r.name,fromBase64(r.data,'application/zip'));setDone(`${r.count} files in ${r.name}. The cover sheet lists what is in it and what is missing.`);}catch(e){setErr(message(e));}finally{setBusy(false);}};
  return <div className="cp-card"><h3>Inspection file</h3><p className="cp-mut">For an inspector or the principal employer: one ZIP with the registers, the challans, the licences and a cover sheet of what is in it and what is missing. At most 12 months.</p>
-  <div className="cp-row"><label>Site <select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+  <div className="cp-row"><label>Site <select value={site} onChange={e=>setSite(e.target.value)}>{siteIdChoices(sites,site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    <label>From <input type="month" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="month" value={to} onChange={e=>setTo(e.target.value)}/></label></div>
   <div className="cp-row">{([['registers','Registers'],['challans','Challans and receipts'],['licences','Licences']] as const).map(([k,l])=><label key={k}><input type="checkbox" checked={inc[k]} onChange={e=>setInc(x=>({...x,[k]:e.target.checked}))}/> {l}</label>)}</div>
   <button type="button" className="cp-btn" disabled={busy||!site} onClick={()=>void make()}>{busy?'Making the file…':'Make inspection file (ZIP)'}</button>

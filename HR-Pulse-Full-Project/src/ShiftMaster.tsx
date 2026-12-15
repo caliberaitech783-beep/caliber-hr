@@ -5,6 +5,7 @@ import './shift-master.css';
 import './shift-master-page.css';
 import './side-panels.css';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {siteIdChoices} from './offeredSites';
 
 export function blueprintShifts(site?:Pick<Lookup,'code'|'name'>){
  if(!site)return [];
@@ -115,7 +116,7 @@ export default function ShiftMaster({grant,module}:{grant:string;module?:Module}
   {module&&!canWrite&&<p className="shift-help">Your account has view-only access.</p>}
 
   {view==='site'?<>
-   <div className="shift-site sm-bar"><label htmlFor="shift-site">Site / office</label><select id="shift-site" value={siteId} disabled={loading||busy||!sites.length} onChange={e=>{setSiteId(e.target.value);setRemove(null);setMessage('');}}>{!sites.length&&<option value="">{loading?'Loading sites…':'No sites configured'}</option>}{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
+   <div className="shift-site sm-bar"><label htmlFor="shift-site">Site / office</label><select id="shift-site" value={siteId} disabled={loading||busy||!sites.length} onChange={e=>{setSiteId(e.target.value);setRemove(null);setMessage('');}}>{!sites.length&&<option value="">{loading?'Loading sites…':'No sites configured'}</option>}{siteIdChoices(sites,siteId).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select>
     {!loading&&selected&&<><span className={`sm-chip ${shifts.length?'ok':'warn'}`}>{shifts.length} active shift{shifts.length===1?'':'s'}</span>{shifts.length>0&&<span className={`sm-chip ${free?'warn':'ok'}`}>{free?`${hoursText(free)} not covered`:'24 h covered'}</span>}</>}
     <span className="sm-grow"/>
     <button type="button" className="shift-refresh sm-refresh" aria-label="Refresh shifts" disabled={loading||busy} onClick={()=>setReload(n=>n+1)}><RefreshCw size={18}/></button>

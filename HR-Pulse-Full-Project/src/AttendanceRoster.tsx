@@ -7,6 +7,7 @@ import {FIRST_TRIP_DATE,fetchTripCalendar,streamBiometric,joinBiometricDays,chec
 import type {Register,RegisterRow} from './AttendanceRegister';
 import {DEFAULT_POLICY,type AttendancePolicy} from '../server/attendance-policy.mjs';
 import {NO_SORT,SortableHeader,nextSort,sortRows,useTableSort} from './sorting/SortableHeader';
+import {siteNameChoices} from './offeredSites';
 
 /* Attendance roster (owner, 22 Nov 2026). Three views of the same roster format, built in rosterModel.ts:
    - Trip card (VLB · ELB · LMV): one line per employee from MIS trip cards, job cards and vehicle log books;
@@ -501,7 +502,7 @@ export function AttendanceRosterPage({grant,onManageMachines,only,title='Attenda
  return <section className="data-card attendance-register attendance-roster" aria-label="Attendance roster">
   <h2>{title}</h2>
   <div className="attendance-filters roster-filters">
-   <label>Site<select value={site} required aria-invalid={!site} onChange={e=>{setSite(e.target.value);setDepartmentsSelected([]);setDesignationsSelected([]);setEmployee('');}}><option value="">{sites===null?'Loading sites…':'Select a site'}</option>{(sites||[]).map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+   <label>Site<select value={site} required aria-invalid={!site} onChange={e=>{setSite(e.target.value);setDepartmentsSelected([]);setDesignationsSelected([]);setEmployee('');}}><option value="">{sites===null?'Loading sites…':'Select a site'}</option>{siteNameChoices(sites||[],site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
    <label>From<input type="date" value={from} max={to||today} onChange={e=>setFrom(e.target.value)}/></label>
    <label>To<input type="date" value={to} min={from} max={today} onChange={e=>setTo(e.target.value)}/></label>
    <MultiRosterFilter label="Department" allLabel="All departments" options={departmentOptions} values={departmentsSelected} change={values=>{setDepartmentsSelected(values);setDesignationsSelected([]);setEmployee('');}}/>

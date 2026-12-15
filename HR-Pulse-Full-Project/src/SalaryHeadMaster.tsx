@@ -9,6 +9,7 @@ import type {SpColumn} from './smartPrint/smartPrintModel';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './shift-master.css';
 import './salary-head-master.css';
+import {siteIdChoices} from './offeredSites';
 
 /* Salary Head Master (owner, 2 Dec 2026, with the old ERP's Employee Salary form: "create this master where user needs
    to fill the salary heads like mess", "i need it site wise and need to add other heads also...provision for adding new
@@ -191,7 +192,7 @@ function SiteTab({grant,config,busy,run,say}:TabProps){
   <form className="shift-card" onSubmit={save} aria-label="Site-wise HPC values">
    <h2>Site-wise HPC values</h2>
    <div className="shift-fields">
-    <label>Location<select value={siteId} onChange={event=>{setSiteId(event.target.value);setValues({});}} required><option value="">Choose the site</option>{config.sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+    <label>Location<select value={siteId} onChange={event=>{setSiteId(event.target.value);setValues({});}} required><option value="">Choose the site</option>{siteIdChoices(config.sites,siteId).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
     <label>Skill category<select value={category} onChange={event=>{setCategory(event.target.value);setValues({});}}>{config.skills.map(s=><option key={s.code} value={s.code}>{s.label}</option>)}</select></label>
     <label>Salary Scheme<input value="SALARY SCHEME HPC" disabled/></label>
     <label>Salary Effective Date<input type="date" value={effectiveFrom} onChange={event=>setEffectiveFrom(event.target.value)} required/></label>

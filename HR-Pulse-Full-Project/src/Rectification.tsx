@@ -13,6 +13,7 @@ import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {listKey} from './smartPrint/smartPrintModel';
 import {timeTaken} from './timeTaken';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {siteNameChoices} from './offeredSites';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
    Rectification: the manual attendance Excel against Other Staff. MP, HD, DO, HM or A (A: 14 Dec 2026) in biometric with P in the
@@ -125,7 +126,7 @@ export default function Rectification({grant,view}:{grant:string;view:'rectify'|
  const count=from&&to&&to>=from?Math.round((Date.parse(to)-Date.parse(from))/86_400_000)+1:0;
  const rangeError=!from||!to?'Choose both dates.':to<from?'The end date must be on or after the start date.':count>MAX_DAYS?`Choose up to ${MAX_DAYS} days.`:'';
  const ready=Boolean(site)&&!rangeError,key=[site,from,to].join('|');
- const filters=<><label>Site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select site'}</option>{(sites||[]).map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+ const filters=<><label>Site<select value={site} onChange={e=>setSite(e.target.value)} aria-invalid={!site}><option value="">{sites===null?'Loading sites…':'Select site'}</option>{siteNameChoices(sites||[],site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
   <label>From date<input type="date" value={from} max={to||today} onChange={e=>setFrom(e.target.value)}/></label>
   <label>To date<input type="date" value={to} min={from} max={today} onChange={e=>setTo(e.target.value)}/></label></>;
  const notes=<>{error&&<p className="error" role="alert">Sites could not be loaded: {error}</p>}{rangeError&&<p className="error" role="alert">{rangeError}</p>}{!site&&<p className="roster-hint">Select a site first.</p>}</>;
