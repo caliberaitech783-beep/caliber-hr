@@ -348,3 +348,13 @@ it('gives Other Staff Print/Export of every person shown, one column per date, t
  expect(out.rows[1]).toMatchObject({wh:'Blank','d2026-11-03':'A'});
  expect(attendanceExport(register,register.people as unknown as DatPerson[],[],false).rows[0]['d2026-11-02']).toBe('P');
 });
+
+it('shows a roster change day light purple with a dashed edge, on screen and in Excel (owner, 15 Dec 2026)',()=>{
+ const duty={in:'',out:'',inTime:'01:00 PM',outTime:'08:00 PM',minutes:420},of=(extra:object)=>day('2026-12-15',extra) as unknown as DatDay;
+ const rc=of({status:'P',tone:'roster',rosterChange:true,firstLast:true,minutes:420,duties:[duty],calc:[]});
+ expect(dayCard(rc,12).reason).toBe('Present: roster change day, night shift ended this morning, day shift In by 01:00 PM (4 h concession)');
+ const reg={...register,dates:['2026-12-15'],people:[{...register.people[0],days:[rc],totals:{...register.people[0].totals}}]};
+ const sheet=otherStaffWorkbook(reg as unknown as import('./ManualBiometric').DatRegister).getWorksheet('Attendance')!;
+ expect(sheet.getCell('E2').value).toBe('P RC\n7:00');
+ expect(sheet.getCell('E2').border?.top?.style).toBe('mediumDashed');
+});

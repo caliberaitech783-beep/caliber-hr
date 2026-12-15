@@ -6,7 +6,7 @@ const EXCEL_TYPE='application/vnd.openxmlformats-officedocument.spreadsheetml.sh
 const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
 const hm=(minutes:number)=>`${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,'0')}`;
 const fill=(argb:string):ExcelJS.Fill=>({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+argb}});
-const dayStyle=(day:DatDay):[string,string]=>day.onePunch?['FCD9EA','8F1356']:day.status==='P'?(day.tone==='orange'?['FDE3CF','9A3412']:day.tone==='violet'?['EEEDFE','3C3489']:['EAF3DE','27500A'])
+const dayStyle=(day:DatDay):[string,string]=>day.onePunch?['FCD9EA','8F1356']:day.status==='P'?(day.tone==='orange'?['FDE3CF','9A3412']:day.tone==='violet'?['EEEDFE','3C3489']:day.tone==='roster'?['EEEDFE','3C3489']:['EAF3DE','27500A'])
  :day.status==='HD'?['FAEEDA','633806']:day.status==='A'?['FCEBEB','791F1F']:day.status==='MP'?['EEEDFE','3C3489']:day.status==='DO'?['E2E3E5','444441']:['FFF8E6','92400E'];
 const dayTimes=(day:DatDay)=>day.status==='MP'&&day.box?.length?day.box:day.status==='MP'?[day.punches[0]?day.punches[0].time+' '+day.punches[0].kind:'',day.punches.length>1?day.punches[day.punches.length-1].time+' '+day.punches[day.punches.length-1].kind:'']
  :day.duties.length?[day.duties[0].inTime,day.duties[day.duties.length-1].outTime]:day.punches.length?[day.punches[0].time+' '+day.punches[0].kind,'']:['',''];
@@ -43,11 +43,12 @@ export function otherStaffWorkbook(data:DatRegister){
    const day=byDate.get(date),left=row.getCell(fixed.length+dateIndex*2+1),right=row.getCell(fixed.length+dateIndex*2+2);
    left.alignment={horizontal:'center',vertical:'middle',wrapText:true};right.alignment={horizontal:'left',vertical:'middle',wrapText:true};
    if(!day){left.value='—';return;}
-   const [inn,out]=dayTimes(day),status=[day.status+(day.marked?' •':'')];
+   const [inn,out]=dayTimes(day),status=[day.status+(day.marked?' •':'')+(day.tone==='roster'?' RC':'')];
    if(day.minutes>0&&day.status!=='MP')status.push(hm(day.minutes));
    const detail=day.duties.length||day.status==='MP'?[inn||'—',out||'—']:day.exception?['Exception']:[];
    left.value=status.join('\n');right.value=detail.join('\n');
-   const [background,foreground]=dayStyle(day),colour={argb:'FF'+foreground},edge={style:'thin' as ExcelJS.BorderStyle,color:{argb:'FFB8AFC4'}},join={style:'thin' as ExcelJS.BorderStyle,color:{argb:'FFD8CDE6'}};
+   // A roster change day (owner, 15 Dec 2026) keeps the page's dashed purple edge, so it is told apart from violet (over 16 h).
+   const [background,foreground]=dayStyle(day),colour={argb:'FF'+foreground},edge=day.tone==='roster'?{style:'mediumDashed' as ExcelJS.BorderStyle,color:{argb:'FF534AB7'}}:{style:'thin' as ExcelJS.BorderStyle,color:{argb:'FFB8AFC4'}},join={style:'thin' as ExcelJS.BorderStyle,color:{argb:'FFD8CDE6'}};
    for(const cell of [left,right])cell.fill=fill(background);
    left.font={bold:true,color:colour};right.font={color:colour};
    left.border={top:edge,bottom:edge,left:edge,right:join};right.border={top:edge,bottom:edge,left:join,right:edge};
