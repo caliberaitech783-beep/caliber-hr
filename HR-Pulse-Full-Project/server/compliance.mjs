@@ -67,6 +67,9 @@ export async function seedCompliance(db){
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT (code) DO NOTHING`,
     [t.code,t.name,t.law,t.frequency,t.dueDay,t.marchDue,t.dues,t.registration,t.makes,t.rateNote,t.confirm,t.prepares,t.checks,t.appliesTo,t.sort]);
   }
+  // Owner, 15 Dec 2026: "Office HR files in-house". The contractor return was seeded as Site HR's; moved once, only
+  // where HR has not changed the task (updated_by is still HR Pulse's own). Repeating it changes nothing.
+  await db.query("UPDATE hr_compliance_tasks SET prepares='Office HR' WHERE code='CLRA_HY' AND prepares='Site HR' AND updated_by='HR Pulse'");
 }
 
 /** The filings a wage month asks for: each active task's period (monthly: the month; others: the latest period that
