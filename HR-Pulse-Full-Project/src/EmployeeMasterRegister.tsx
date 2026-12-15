@@ -12,6 +12,7 @@ import {categorySkill,salarySchemeCode} from '../server/salary-classification.mj
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
 import {siteChoices} from './offeredSites';
+import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 
 const columns = [
   ['employeeId','Employee ID',18], ['name','Name',28], ['region','Region',12], ['site','Site / Office',27],
@@ -335,6 +336,8 @@ function EmployeeDetailsDialog({employee,grant,onClose}:{employee:Employee;grant
 export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [view,setView]=useState<RegisterView>('employees');
   const [employeeSection,setEmployeeSection]=useState(employeeUpdateSections[0].name);
+  const [assetMode,setAssetMode]=useState<'page'|'with'>('page');
+  const assetsOpen=view==='employees'&&employeeSection===ASSETS_SECTION;
   const [data,setData] = useState<Register>();
   const [site,setSite] = useState('');
   const [search,setSearch] = useState('');
@@ -531,9 +534,10 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       </div>
       {/* Pulse's action buttons (owner, 1 Dec 2026): Actions ▾ and Print/Export ▾ over every line that matches the site
           and search, not only the page on screen. Download as Excel keeps the register's own layout, which Import Excel reads. */}
-      <SmartPrintToolbar key={view==='bank'?view:sectionSlug} title={reportTitle} subtitle={[data?.sites.find(entry=>entry.code===site)?.label||'All sites',query&&`Search “${query}”`].filter(Boolean).join(' · ')}
+      {/* The Assets section has its own Print/Export: one line per asset (EmployeeMasterAssets). */}
+      {!assetsOpen&&<SmartPrintToolbar key={view==='bank'?view:sectionSlug} title={reportTitle} subtitle={[data?.sites.find(entry=>entry.code===site)?.label||'All sites',query&&`Search “${query}”`].filter(Boolean).join(' · ')}
         list={view==='bank'?'employee-master-bank':`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}
-        moreExcel={view==='employees'?{label:'Download all sections (Excel)',run:()=>exportEmployees(true)}:undefined}/>
+        moreExcel={view==='employees'?{label:'Download all sections (Excel)',run:()=>exportEmployees(true)}:undefined}/>}
       {data?.canImport && <label className="file-label" title="Choose a file, then filter and tick the lines to import">Import Excel
         <input aria-label={view==='bank'?'Import Bank Details Excel':'Import HR employee data'} type="file" accept={view==='bank'?'.xlsx,.xls':'.xlsx,.xls,.json'} disabled={importing||loading} onChange={event=>{
           const file = event.target.files?.[0];
@@ -552,9 +556,12 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       <button type="button" className={view==='employees'?'selected':''} aria-pressed={view==='employees'} onClick={()=>{setView('employees');setMessage('');setError('');}}>Employee Master</button>
       <button type="button" className={view==='bank'?'selected':''} aria-pressed={view==='bank'} onClick={()=>{setView('bank');setMessage('');setError('');}}>Bank Details</button>
     </div>
-    {view==='employees'&&<div className="joining-steps" aria-label="Employee Master detail sections" style={{gridTemplateColumns:`repeat(${employeeUpdateSections.length},minmax(0,1fr))`}}>
+    {view==='employees'&&<div className="joining-steps" aria-label="Employee Master detail sections" style={{gridTemplateColumns:`repeat(${employeeUpdateSections.length+1},minmax(0,1fr))`}}>
       {employeeUpdateSections.map((section,index)=><button type="button" key={section.name} className={employeeSection===section.name?'active':''}
         aria-pressed={employeeSection===section.name} onClick={()=>setEmployeeSection(section.name)}><i>{index+1}</i><span>{section.name}</span></button>)}
+      {/* Assets (owner, 15 Dec 2026): laptop, desktop, mobile and the rest given to the employee. Employee Master only,
+          not a section of Update Existing Employee. */}
+      <button type="button" className={assetsOpen?'active':''} aria-pressed={assetsOpen} onClick={()=>setEmployeeSection(ASSETS_SECTION)}><i>{employeeUpdateSections.length+1}</i><span>{ASSETS_SECTION}</span></button>
     </div>}
     {data && <form className="filter-bar" onSubmit={searchEmployees}>
       <label>Site
@@ -570,8 +577,10 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     {message && <p role="status">{message}</p>}
     {error && <p role="alert" className="error">{error}</p>}
     {loading || importing ? <p role="status">{importing?'Importing employee data…':'Loading employees…'}</p>
-      : data && (data.rows.length ? <>
-      <div className="table-scroll" role="region" aria-label="HR employee list" tabIndex={0}>
+      : data && (data.rows.length||(assetsOpen&&assetMode==='with') ? <>
+      {assetsOpen ? <EmployeeMasterAssets grant={grant} rows={data.rows} first={first} mode={assetMode} onMode={setAssetMode} siteCode={site}
+        siteLabel={data.sites.find(entry=>entry.code===site)?.label||''} query={query}/>
+      : <div className="table-scroll" role="region" aria-label="HR employee list" tabIndex={0}>
         <table className="employee-report-table" data-smart-print="manual">
           <thead><tr>
             <th scope="col">Serial No</th>
@@ -599,11 +608,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
             </td>}
           </tr>)}</tbody>
         </table>
-      </div>
-      <div className="toolbar-buttons" aria-label="Employee pages">
+      </div>}
+      {!(assetsOpen&&assetMode==='with')&&<div className="toolbar-buttons" aria-label="Employee pages">
         <button type="button" disabled={page===1} onClick={()=>setPage(page-1)}>Previous</button>
         <button type="button" disabled={first+data.pageSize>=data.total} onClick={()=>setPage(page+1)}>Next</button>
-      </div>
+      </div>}
     </> : <p>No employees match the current selection.</p>)}
     {preview && <ImportPreview title={preview.title} fileName={preview.fileName} columns={preview.columns} rows={preview.rows} problems={preview.problems} notes={preview.notes}
       onImport={async indexes=>{await preview.send(indexes);setPreview(undefined);}} onClose={()=>setPreview(undefined)}/>}

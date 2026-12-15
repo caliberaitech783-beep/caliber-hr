@@ -12,7 +12,7 @@ test('depreciation uses fractional years, floor and lost/disposed override',()=>
  assert.equal(bookValue(a,{rate:40,method:'WDV'},new Date('2019-01-01')),100000);
 });
 test('valid movements and invalid transitions return 422',()=>{
- const e={id:'one',status:'ACTIVE',data:{}};assert.deepEqual(transition({status:'Available'},{action:'Issue'},e),{status:'Assigned',employee_id:'one'});
+ const e={id:'one',status:'ACTIVE',data:{}};assert.deepEqual(transition({status:'Available'},{action:'Issue'},e),{status:'Assigned',employee_id:'one',holder_number:null});
  assert.equal(transition({status:'Assigned'},{action:'Return',toRepair:true}).status,'Under Repair');
  assert.equal(transition({status:'Under Repair'},{action:'Repair done'}).status,'Available');
  assert.equal(transition({status:'Lost'},{action:'Found'}).status,'Available');

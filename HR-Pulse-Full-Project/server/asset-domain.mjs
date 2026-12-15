@@ -19,12 +19,13 @@ export function transition(asset,input,employee){
  const rule=states[input.action];if(!rule||![rule[0]].flat().includes(asset.status))fail('Invalid asset status transition');
  if(['Issue','Transfer'].includes(input.action)){
   if(!employee||!['ACTIVE','APPROVED'].includes(employee.status)||/exited|terminated|inactive/i.test(String(employee.data.employmentStatus||employee.data.officeData?.['Employment Status']||employee.data.officeData?.Status||'')))fail('Choose an active employee; exited employees cannot receive assets');
-  if(input.action==='Transfer'&&asset.employee_id===employee.id)fail('Choose a different employee');
+  if(input.action==='Transfer'&&(employee.id&&asset.employee_id===employee.id||employee.number&&asset.holder_number===employee.number))fail('Choose a different employee');
  }
  if(input.action==='Mark lost'&&(!Number.isFinite(Number(input.amount))||Number(input.amount)<0||input.amount==null||String(input.amount).trim()===''))fail('Enter a valid recovery amount');
  if(input.action==='Dispose'&&(!String(input.method||'').trim()||input.amount==null||String(input.amount).trim()===''||!Number.isFinite(Number(input.amount))||Number(input.amount)<0))fail('Enter a disposal method and valid amount');
  const status=input.action==='Return'&&input.toRepair?'Under Repair':rule[1];
- return {status,employee_id:status==='Assigned'?employee.id:null};
+ // The holder is the Employee ID's number (an Employee Master line has no joining record: employee_id stays null).
+ return {status,employee_id:status==='Assigned'?(employee.id??null):null,holder_number:status==='Assigned'?(employee.number??null):null};
 }
 export function date(value,label,required=false){if(!value&&!required)return '';if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)fail(label+': enter a valid date');return value;}
 export function categoryData(input){
