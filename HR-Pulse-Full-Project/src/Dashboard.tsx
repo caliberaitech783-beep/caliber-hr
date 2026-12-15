@@ -41,7 +41,7 @@ type Column={key:string;label:string;num?:boolean};
 type Row={[key:string]:unknown;list?:ListSpec;lists?:Record<string,ListSpec>;open?:ListSpec;tone?:string;label?:string;site?:string;cells?:(number|null)[];values?:number[]};
 export type Section={type:string;title?:string;note?:string;width?:string;empty?:string;items?:Item[];columns?:(Column|string)[];rows?:Row[];series?:string[];center?:string;bar?:string;
   total?:Record<string,Cell>|null;totalLists?:Record<string,ListSpec>;days?:string[];cell?:ListSpec;toneKey?:string;text?:string;kept?:boolean;drill?:[string,string][];
-  labels?:string[];unit?:string;low?:string;high?:string};
+  labels?:string[];unit?:string;low?:string;high?:string;tall?:boolean};
 type Series={name:string;values:number[];lists?:ListSpec[]};
 type GridRow={label:string;cells:(number|null)[];lists?:(ListSpec|null)[]};
 type Badge={n:number;tone?:string};
@@ -62,7 +62,7 @@ function sortValue(value:unknown){
   return day?`${day[3]}-${day[2]}-${day[1]}${day[4]}`:value;
 }
 const SERIES=['var(--dash-s1)','var(--dash-s2)','var(--dash-s3)','var(--dash-s4)'];
-const widthOf=(section:Section)=>'dash-'+(section.width||(['list','meter','steps','alerts','bars','columns','donut'].includes(section.type)?'half':'full'));
+const widthOf=(section:Section)=>'dash-'+(section.width||(['list','meter','steps','alerts','bars','columns','donut'].includes(section.type)?'half':'full'))+(section.tall?' dash-tall':'');
 function iconFor(label:string){
   const text=label.toLowerCase();
   const Icon=/₹|pay|salary|gross|loan|sheet|roster locked/.test(text)?IndianRupee:/biometric|machine|punch/.test(text)?Fingerprint:/document|licen|vt cert|medical|uan|bank|detail|missing/.test(text)?FileText

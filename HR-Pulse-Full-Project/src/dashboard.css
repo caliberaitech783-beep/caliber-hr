@@ -147,7 +147,15 @@
 .dash.ha .dash-hstat .l{grid-column:1/-1}.dash.ha .dash-hstat strong{grid-column:1;grid-row:2}
 .dash.ha .dash-hstat .s{display:contents}.dash.ha .dash-hstat .dash-spark{grid-column:2;grid-row:2;margin:0}
 .dash.ha .dash-hstat .pill{grid-column:1/-1;justify-self:start;margin-top:7px;font-size:12px;max-width:100%}
-.dash.ha .ha-chart{align-self:start}
-.dash.ha .dash-tabs{gap:2px}.dash.ha .dash-tabs button{padding:8px 10px;font-size:13px}
+/* Owner, 15 Dec 2026: "Make the 11 tabs fit in one row". They share the row; a long name breaks inside its own tab. A narrow screen slides them sideways instead. */
+.dash.ha .dash-tabs{flex-wrap:nowrap;gap:2px;align-items:stretch}
+.dash.ha .dash-tabs button{flex:1 1 auto;justify-content:center;text-align:center;line-height:1.2;padding:7px 8px;font-size:12.5px}
+@media(max-width:960px){.dash.ha .dash-tabs{overflow-x:auto}.dash.ha .dash-tabs button{flex:none;white-space:nowrap}}
+/* Needs your attention across the page: its lines three by three under their two headings, not one long column. */
+.dash.ha .dash-full .dash-alerts{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.dash.ha .dash-full .dash-alerts .dash-agroup{grid-column:1/-1}
+/* A part as tall as the two beside it (Who we have on the Overview). One column on a narrow screen. */
+.dash.ha .dash-tall{grid-row:span 2}
+@media(max-width:1200px){.dash.ha .dash-tall{grid-row:auto}}
 @media(max-width:1200px){.dash-hstats{grid-template-columns:repeat(2,1fr)}.dash-kpis{grid-template-columns:repeat(3,1fr)}.dash-wide,.dash-narrow,.dash-half,.dash-third{grid-column:1/-1}}
 @media(max-width:640px){.dash-kpis{grid-template-columns:repeat(2,1fr)}.dash-hstats{grid-template-columns:1fr}.dash-kv{grid-template-columns:1fr}.dash-mixfacts{grid-template-columns:1fr}.dash-mixfacts span+span{border-left:0;border-top:1px solid var(--dash-line);padding:8px 0 0}}

@@ -128,9 +128,14 @@ export async function dashboardScenario(pool){
   assert.equal(tile(overview,'Comp off waiting'),undefined);
   assert.equal(tile(every.leave,'Comp off waiting').value,1);
   assert.ok(tile(overview,'Marked Left, no leaving date'));
-  assert.deepEqual(overview.sections.map(one=>one.title).filter(Boolean),['Headcount, month by month','Needs your attention','Joined and left, month by month','Who we have','Approvals waiting, by type','People who punched, last 14 days','Site-wise position']);
+  assert.deepEqual(overview.sections.map(one=>one.title).filter(Boolean),['Needs your attention','Headcount, month by month','Joined and left, month by month','Who we have','Approvals waiting, by type','People who punched, last 14 days','Site-wise position']);
+  // Owner, 15 Dec 2026 ("too much gaps"): every row of the Overview full, the attention list across the page.
+  assert.deepEqual(overview.sections.slice(1).map(one=>one.width||'full'),['full','half','half','half','half','half','full']);
   assert.ok(part(overview,'Needs your attention').items.every(item=>['To act on','What stands out'].includes(item.group)));
   for(const [key,answer] of Object.entries(every)){const titles=answer.sections.map(one=>one.title).filter(Boolean);assert.equal(new Set(titles).size,titles.length,`${key}: a part twice`);}
+  // No row left half empty (owner, 15 Dec 2026, "utlilize the gaps"): six columns, as src/Dashboard.tsx and dashboard.css lay them out.
+  const SPAN={full:6,wide:4,narrow:2,half:3,third:2},spanOf=one=>['tiles','heading'].includes(one.type)?6:SPAN[one.width||(['list','meter','steps','alerts','bars','columns','donut'].includes(one.type)?'half':'full')];
+  for(const [key,answer] of Object.entries(every)){let row=0,next=0;for(const one of answer.sections){const span=spanOf(one);if(row+span>6)assert.fail(`${key}: ${one.title} starts a row with ${6-row} columns empty before it`);if(one.tall)next+=span;row+=span;if(row===6){row=next;next=0;}}assert.deepEqual([row,next],[0,0],`${key}: the last row is not full`);}
   assert.ok(part(every.people,'Who works where'));
   assert.equal(part(every.people,'Details missing'),undefined);
   assert.ok(part(every.documents,'Details missing, site-wise'));

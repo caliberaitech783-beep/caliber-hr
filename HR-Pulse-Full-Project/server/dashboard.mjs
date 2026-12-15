@@ -665,10 +665,13 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       const d=await overview(ctx),a=await A.overview(ctx,w,people);
       const needs=find(d,'Needs your attention'),stands=find(a,'What stands out');
       return [tiles([...tilesOf(d).filter(item=>item.label!=='Comp off waiting'),tileOf(a,'Marked Left')].filter(Boolean)),
-        find(a,'Headcount, month by month'),
         alerts('Needs your attention',[...(needs?.items||[]).map(item=>({...item,group:'To act on'})),...(stands?.items||[]).map(item=>({...item,group:'What stands out'}))],
-          {width:'narrow',empty:'Nothing needs action and nothing stands out just now.',note:'To act on: most serious first. What stands out: worked out from the months of Trend over.'}),
-        put(find(a,'Joined and left'),{width:'half'}),put(find(d,'Who we have'),{width:'half'}),find(d,'Approvals waiting, by type'),find(d,'People who punched'),find(d,'Site-wise position')].filter(Boolean);
+          {width:'full',empty:'Nothing needs action and nothing stands out just now.',note:'To act on: most serious first. What stands out: worked out from the months of Trend over.'}),
+        /* Owner, 15 Dec 2026, on the long attention list beside a short chart: "you have left to much gaps fix that". The list is
+           across the page under the figures; the cards below go two by two, each pair about one height; Who we have (its ring and insight)
+           is as tall as the two beside it together. */
+        put(find(a,'Headcount, month by month'),{width:'half'}),put(find(a,'Joined and left'),{width:'half'}),put(find(d,'Who we have'),{width:'half',tall:true}),put(find(d,'Approvals waiting, by type'),{width:'half'}),
+        put(find(d,'People who punched'),{width:'half'}),find(d,'Site-wise position')].filter(Boolean);
     }
     if(key==='people'){
       const d=await peopleTab(ctx),a=A.workforce(ctx,w,people);
@@ -687,20 +690,20 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       const d=await leaveTab(ctx),a=await A.leave(ctx,w);
       const sites=joinSites('Leave and out duty, site-wise',find(d,'Today, site-wise'),find(a,'Leave and out duty, site-wise'),'p_',{width:'full',empty:'Nobody is away today and no leave or out duty is approved in these months.',
         note:`On leave, On OD and Requests waiting are today; the days are of ${w.label}. Every figure opens its own list.`});
-      return [d.find(section=>section.type==='tiles'),exact(d,'Leave'),lone(a),find(a,'Days away'),find(a,'Leave by type'),find(d,'Leave starting in'),find(d,'Leave waiting, by step'),find(d,'Who is away'),sites,
-        find(d,'Out duty,'),find(d,'Gate pass,'),exact(d,'Comp off'),find(d,'Longest waiting'),find(d,'Holidays coming'),find(d,'Leave allocations')].filter(Boolean);
+      return [d.find(section=>section.type==='tiles'),exact(d,'Leave'),lone(a),find(a,'Days away'),find(a,'Leave by type'),find(d,'Leave starting in'),find(d,'Leave waiting, by step'),put(find(d,'Who is away'),{width:'full'}),sites,
+        find(d,'Out duty,'),find(d,'Gate pass,'),exact(d,'Comp off'),find(d,'Longest waiting'),find(d,'Holidays coming'),put(find(d,'Leave allocations'),{width:'full'})].filter(Boolean);
     }
     if(key==='payroll'){
       const d=await payrollTab(ctx);
       if(lone(d))return d;
       const a=await A.cost(ctx,w);
       return [tiles([...tilesOf(d).filter(item=>!/^(Sites, |People on the salary master)/.test(item.label)),tileOf(a,'Loans still to recover'),tileOf(a,'Increments approved')].filter(Boolean)),
-        ...d.filter(section=>/^Sr \d/.test(section.title||'')),find(d,'Saved salary sheets'),find(d,'Heads of the saved sheets'),find(a,'Salary sheets, month by month'),put(find(a,'Loans given and recovered'),{width:'half'})].filter(Boolean);
+        ...d.filter(section=>/^Sr \d/.test(section.title||'')),find(d,'Saved salary sheets'),put(find(d,'Heads of the saved sheets'),{width:'full'}),put(find(a,'Salary sheets, month by month'),{width:'half'}),put(find(a,'Loans given and recovered'),{width:'half'})].filter(Boolean);
     }
     if(key==='approvals')return approvalsTab(ctx);
     if(key==='documents'){
       const d=await documentsTab(ctx),a=A.quality(ctx,w,people);
-      return [d.find(section=>section.type==='tiles'),find(a,'Details missing, site-wise'),find(d,'Expiring documents'),find(d,'Due first'),find(d,'How many have a date'),find(a,'Why it matters'),find(d,'Uploaded documents')].filter(Boolean);
+      return [d.find(section=>section.type==='tiles'),find(a,'Details missing, site-wise'),find(d,'Expiring documents'),find(d,'Due first'),find(d,'How many have a date'),find(a,'Why it matters'),put(find(d,'Uploaded documents'),{width:'full'})].filter(Boolean);
     }
     if(key==='hiring'){
       const d=await hiringTab(ctx),a=await A.hiring(ctx,w,people);
