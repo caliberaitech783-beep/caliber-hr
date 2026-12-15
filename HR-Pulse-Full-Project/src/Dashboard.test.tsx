@@ -51,7 +51,8 @@ it('a tab draws the parts the server sends, and says plainly what HR Pulse does 
   answers();show();
   expect(await screen.findByText('1,234')).toBeTruthy();
   expect(screen.getByText('Dec 2026 · trends over Dec 2025 – Nov 2026 (whole months) · as of 14-12-2026 10:00')).toBeTruthy();
-  expect(screen.getByRole('heading',{name:'HR Analytics',level:1})).toBeTruthy();
+  expect(screen.queryByRole('heading',{name:'HR Analytics',level:1})).toBeNull();
+  expect(screen.queryByText('Where things stand today and how they have moved month by month. Click any figure for its list.')).toBeNull();
   expect(screen.getByText('2 employees with an expired driving licence')).toBeTruthy();
   expect(screen.getByText('Late coming: not kept in HR Pulse.').closest('div')).toHaveClass('dash-notkept');
   expect(screen.getByText(/could not be read just now/)).toHaveClass('dash-not-read');

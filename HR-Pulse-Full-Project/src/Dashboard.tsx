@@ -332,9 +332,7 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
   useEffect(()=>{if(board?.sites)setSites(board.sites);},[board]);
   const sites=shown?.sites||lastSites;
   const monthLabel=shown?.months?.find(one=>one.key===shown.month)?.label||'';
-  const today=new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   return <div className="dash ha">
-    <div className="page-title ha-head"><div><p>{today}</p><h1>HR Analytics</h1><small>Where things stand today and how they have moved month by month. Click any figure for its list.</small></div></div>
     <div className="dash-hero">
       <div className="dash-herotop">
         <span className="asof" role="status">{busy?'Reading…':shown?.asOf?[monthLabel,shown.period?`trends over ${shown.period.label} (whole months)`:'',`as of ${shown.asOf}`].filter(Boolean).join(' · '):''}</span>
