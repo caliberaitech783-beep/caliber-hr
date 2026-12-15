@@ -1,4 +1,4 @@
-/* HR Analytics (HrAnalytics.tsx): only what the Dashboard's styles (dashboard.css) do not already draw. */
+/* HR Analytics (Dashboard.tsx): its line and grid charts, which the Dashboard's styles (dashboard.css) do not draw. */
 .ha .ha-toggle{float:right;margin:-34px 0 6px;border:1px solid var(--dash-line);background:#fff;border-radius:9px;padding:5px 10px;font-size:12px;font-weight:600;color:var(--dash-brand);min-height:0}
 .ha .ha-toggle:hover,.ha .ha-toggle:focus-visible{border-color:var(--dash-brand2);outline:none}
 .ha-trend{width:100%;height:auto;display:block;overflow:visible}

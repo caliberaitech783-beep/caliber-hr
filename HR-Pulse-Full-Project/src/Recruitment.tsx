@@ -5,6 +5,7 @@ import {Pills,SidePanel,dmy} from './MasterParts';
 import {saveJoiningDraft,type JoiningDraft} from './joiningDrafts';
 import {departmentStructureFor} from './joiningDepartments';
 import {qualifications} from './qualifications';
+import {Choice,OTHER} from './Choice';
 import './recruitment.css';
 
 /* Recruitment Management (owner, 15 Dec 2026: "build it and deploy it", after docs/Recruitment-Module-Preview.html):
@@ -26,18 +27,17 @@ type OneAnswer={opening:Opening;stages:string[];candidates:Candidate[];director:
 type MoveAnswer={moved:boolean;stage:string;finals:number;posts:number;filled:boolean};
 /* Owner, 15 Dec 2026: "i need drop down where ever it is needed and possible". Each list ends with "Other (type it)",
    so a value the list does not hold can still be written; the server takes the words as before. */
-const OTHER='Other (type it)';
 const EXPERIENCE=['Fresher','Less than 1 year','1 year','2 years','3 years','4 years','5 years','6 – 8 years','8 – 10 years','10 – 15 years','15 years and more'];
 const QUALIFICATIONS=['Any','10th Pass','12th Pass','ITI','Diploma',...qualifications.filter(q=>!['Other','10th Pass','12th Pass'].includes(q))];
 const ROUND_CHOICES=['HR round','Technical round (HOD)','Written test','Trade test','Project Manager round','Director round','Medical check'];
 const OFFICE_CODES=['CMLL-CO','CMLL-HO'];
-function Choice({value,options,onChange,label,required=false,maxLength=120,placeholder}:{value:string;options:string[];onChange:(value:string)=>void;label:string;required?:boolean;maxLength?:number;placeholder?:string}){
- const[typing,setTyping]=useState(()=>value!==''&&!options.includes(value));
- const other=typing||(value!==''&&!options.includes(value));
- return <><select aria-label={label} value={other?OTHER:value} required={required&&!other} onChange={e=>{const v=e.target.value;if(v===OTHER){setTyping(true);onChange('');}else{setTyping(false);onChange(v);}}}>
-   <option value="">Choose…</option>{options.map(o=><option key={o} value={o}>{o}</option>)}<option value={OTHER}>{OTHER}</option></select>
-  {other&&<input aria-label={`${label} (typed)`} value={value} onChange={e=>onChange(e.target.value)} maxLength={maxLength} placeholder={placeholder} required={required} autoFocus/>}</>;
-}
+const REASONS={
+ rejectRequisition:['Budget not approved','Post not needed now','Can be filled by an internal transfer','Details are wrong – raise it again','Salary is not as per the scheme'],
+ reopen:['Selected candidate did not join','Selected candidate left','More posts are needed','Closed by mistake'],
+ rejectCandidate:['Not qualified for the post','Not enough experience','Did not clear the interview','Failed the vehicle trial','Failed the medical / VT','Documents not in order','Salary expectation too high','Not reachable','Not interested any more'],
+ didNotJoin:['Did not report on the joining date','Took another job','Asked for more salary','Family reasons','Not reachable'],
+ keepOpen:['More posts are expected','Replacement still serving notice','Keeping a candidate in reserve','A selected candidate may not join']};
+type Trial={number:string;name:string;on:string};
 const OFFER_WAITING='Offer for approval',OFFER_SENT='Offer sent',FINAL='Final';
 const STATUS:Record<Opening['status'],string>={PENDING:'Waiting for approval',REJECTED:'Rejected',APPROVED:'Approved – publish it',OPEN:'Open',CLOSED:'Closed'};
 type Filter='all'|'mine'|'PENDING'|'APPROVED'|'OPEN'|'CLOSED'|'REJECTED';
@@ -118,7 +118,7 @@ export default function Recruitment({grant,actor,notice,earlier,onOpenJoining}:P
   {panel?.kind==='new'&&<NewOpening data={data} act={act} onClose={()=>setPanel(null)} onSaved={message=>{setPanel(null);notice(message);void load();}}/>}
   {panel?.kind==='publish'&&<Publish opening={panel.opening} channels={data.channels} act={act} onClose={()=>setPanel(null)} onSaved={()=>{void load();}}/>}
   {panel&&(panel.kind==='reject'||panel.kind==='reopen')&&<Reason title={panel.kind==='reject'?`Reject ${panel.opening.number}`:`Reopen ${panel.opening.number}`}
-   sub={panel.kind==='reject'?'The person who raised it is told on Telegram.':'It goes back on the careers page.'} action={panel.kind==='reject'?'Reject':'Reopen'}
+   sub={panel.kind==='reject'?'The person who raised it is told on Telegram.':'It goes back on the careers page.'} action={panel.kind==='reject'?'Reject':'Reopen'} choices={panel.kind==='reject'?REASONS.rejectRequisition:REASONS.reopen}
    onClose={()=>setPanel(null)} send={reason=>act({action:panel.kind,id:panel.opening.id,version:panel.opening.version,reason})}
    onSaved={()=>{const kind=panel.kind;setPanel(null);notice(kind==='reject'?'Requisition rejected.':'Opening reopened.');void load();}}/>}
   {panel?.kind==='history'&&<History opening={panel.opening} onClose={()=>setPanel(null)}/>}
@@ -143,11 +143,11 @@ function OpeningDecision({opening,act,done,onReject}:{opening:Opening;act:<T,>(i
   {error&&<small role="alert">{error}</small>}
  </span>;
 }
-function Reason({title,sub,action,send,onClose,onSaved,min=5}:{title:string;sub?:string;action:string;min?:number;send:(reason:string)=>Promise<unknown>;onClose:()=>void;onSaved:()=>void}){
+function Reason({title,sub,action,send,onClose,onSaved,min=5,choices}:{title:string;sub?:string;action:string;min?:number;choices:string[];send:(reason:string)=>Promise<unknown>;onClose:()=>void;onSaved:()=>void}){
  const[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  return <SidePanel title={title} sub={sub} busy={busy} onClose={onClose}>
   <form className="rc-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await send(reason.trim());onSaved();}catch(err){setError(err instanceof Error?err.message:'Not saved.');}finally{setBusy(false);}}}>
-   <label>Reason<textarea value={reason} onChange={e=>setReason(e.target.value)} maxLength={300} rows={3} required/></label>
+   <label>Reason<Choice label="Reason" value={reason} options={choices} onChange={setReason} maxLength={300} required/></label>
    {error&&<p role="alert">{error}</p>}
    <div className="rc-form-actions"><button type="button" className="rc-ghost" onClick={onClose} disabled={busy}>Cancel</button><button className="rc-primary" disabled={busy||reason.trim().length<min}>{action}</button></div>
   </form></SidePanel>;
@@ -233,7 +233,7 @@ function FilledPopup({opening,grant,act,onDone}:{opening:Opening;grant:string;ac
     {error&&<p role="alert">{error}</p>}
     <div className="rc-form-actions"><button type="button" className="rc-ghost" disabled={busy} onClick={()=>setMode('keep')}>Keep open</button><button type="button" className="rc-ghost" disabled={busy} onClick={()=>onDone()}>Later</button>
      <button type="button" className="rc-primary" disabled={busy} onClick={()=>void run({action:'close'},`${opening.number} closed: off the careers page.`)}>Close opening</button></div></>:
-   <><label className="rc-form">Why keep it open?<textarea value={reason} onChange={e=>setReason(e.target.value)} rows={2} maxLength={300} placeholder="e.g. one selected candidate may not join"/></label>
+   <><label className="rc-form">Why keep it open?<Choice label="Why keep it open?" value={reason} options={REASONS.keepOpen} onChange={setReason} maxLength={300} placeholder="e.g. one selected candidate may not join"/></label>
     {error&&<p role="alert">{error}</p>}
     <div className="rc-form-actions"><button type="button" className="rc-ghost" disabled={busy} onClick={()=>setMode('ask')}>Back</button>
      <button type="button" className="rc-primary" disabled={busy||reason.trim().length<5} onClick={()=>void run({action:'keepOpen',reason:reason.trim()},`${opening.number} kept open.`)}>Keep open</button></div></>}
@@ -306,10 +306,10 @@ function Pipeline({opening,grant,actor,director,canManage,sources,onBack,onChang
    <table className="rc-table"><thead><tr><th>Name</th><th>Mobile</th><th>Reached</th><th>Why</th></tr></thead>
     <tbody>{out.map(c=><tr key={c.id}><td>{c.name}</td><td>{c.mobile}</td><td>{c.stage}</td><td>{c.rejected||'Talent pool (opening closed)'}</td></tr>)}</tbody></table></details>}
   {panel?.kind==='add'&&<AddCandidate opening={o} sources={sources} act={act} onClose={()=>setPanel(null)} onSaved={name=>{setPanel(null);notice(`${name} added.`);void read();onChanged();}}/>}
-  {panel?.kind==='offer'&&<OfferPanel candidate={panel.candidate} onClose={()=>setPanel(null)} send={async extra=>{await move(panel.candidate,extra);setPanel(null);}}/>}
-  {panel?.kind==='trial'&&<TrialPanel candidate={panel.candidate} onClose={()=>setPanel(null)} send={async tfNumber=>{await move(panel.candidate,{tfNumber});setPanel(null);}}/>}
+  {panel?.kind==='offer'&&<OfferPanel candidate={panel.candidate} openingSalary={o.salary} onClose={()=>setPanel(null)} send={async extra=>{await move(panel.candidate,extra);setPanel(null);}}/>}
+  {panel?.kind==='trial'&&<TrialPanel candidate={panel.candidate} loadTrials={()=>api<{trials:Trial[]}>(grant,'recruitment?trials='+encodeURIComponent(o.id)).then(r=>r.trials)} onClose={()=>setPanel(null)} send={async tfNumber=>{await move(panel.candidate,{tfNumber});setPanel(null);}}/>}
   {panel?.kind==='reject'&&<Reason title={panel.candidate.stage===FINAL?`${panel.candidate.name} did not join`:`Reject ${panel.candidate.name}`} min={3}
-   sub={panel.candidate.stage===FINAL?'The post is free again.':`At ${panel.candidate.stage}.`} action={panel.candidate.stage===FINAL?'Save':'Reject'} onClose={()=>setPanel(null)}
+   sub={panel.candidate.stage===FINAL?'The post is free again.':`At ${panel.candidate.stage}.`} action={panel.candidate.stage===FINAL?'Save':'Reject'} choices={panel.candidate.stage===FINAL?REASONS.didNotJoin:REASONS.rejectCandidate} onClose={()=>setPanel(null)}
    send={reason=>act({action:'rejectCandidate',openingId:o.id,candidateId:panel.candidate.id,version:panel.candidate.version,reason})}
    onSaved={()=>{setPanel(null);void read();onChanged();}}/>}
   {panel?.kind==='card'&&<SidePanel title={panel.candidate.name} sub={`${panel.candidate.stage} · ${o.number}`} onClose={()=>setPanel(null)}>
@@ -335,21 +335,37 @@ function AddCandidate({opening,sources,act,onClose,onSaved}:{opening:Opening;sou
    <div className="rc-form-actions"><button type="button" className="rc-ghost" onClick={onClose} disabled={busy}>Cancel</button><button className="rc-primary" disabled={busy}>Add</button></div>
   </form></SidePanel>;
 }
-function OfferPanel({candidate,onClose,send}:{candidate:Candidate;onClose:()=>void;send:(extra:{salary:string;joiningDate:string})=>Promise<void>}){
- const[salary,setSalary]=useState(candidate.expectedSalary),[joiningDate,setJoiningDate]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+function OfferPanel({candidate,openingSalary,onClose,send}:{candidate:Candidate;openingSalary:string;onClose:()=>void;send:(extra:{salary:string;joiningDate:string})=>Promise<void>}){
+ const salaries=[...new Set([openingSalary,candidate.expectedSalary].map(x=>x.trim()).filter(Boolean))];
+ const[salary,setSalary]=useState(openingSalary.trim()),[joiningDate,setJoiningDate]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  return <SidePanel title={`Offer for ${candidate.name}`} sub="A Director approves the offer before it is sent." busy={busy} onClose={onClose}>
   <form className="rc-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await send({salary:salary.trim(),joiningDate});}catch(err){setError(err instanceof Error?err.message:'Not saved.');setBusy(false);}}}>
-   <label>Offered salary<input value={salary} onChange={e=>setSalary(e.target.value)} maxLength={120} required/></label>
+   <label>Offered salary<Choice label="Offered salary" value={salary} options={salaries} onChange={setSalary} maxLength={120} required/></label>
+   <p className="rc-hint">As in the opening: {openingSalary||'—'}{candidate.expectedSalary?` · the candidate expects ${candidate.expectedSalary}`:''}</p>
    <label>Joining date<input type="date" value={joiningDate} onChange={e=>setJoiningDate(e.target.value)} required/></label>
    {error&&<p role="alert">{error}</p>}
    <div className="rc-form-actions"><button type="button" className="rc-ghost" onClick={onClose} disabled={busy}>Cancel</button><button className="rc-primary" disabled={busy}>Send to the Directors</button></div>
   </form></SidePanel>;
 }
-function TrialPanel({candidate,onClose,send}:{candidate:Candidate;onClose:()=>void;send:(tfNumber:string)=>Promise<void>}){
+function TrialChoice({trials,value,onChange,label}:{trials:Trial[];value:string;onChange:(v:string)=>void;label:(t:Trial)=>string}){
+ const[typing,setTyping]=useState(false),known=trials.some(t=>t.number===value),other=typing||(value!==''&&!known);
+ return <><select aria-label="Trial Form" value={other?OTHER:value} required={!other} onChange={e=>{const v=e.target.value;if(v===OTHER){setTyping(true);onChange('');}else{setTyping(false);onChange(v);}}}>
+   <option value="">Choose…</option>{trials.map(t=><option key={t.number} value={t.number}>{label(t)}</option>)}<option value={OTHER}>{OTHER}</option></select>
+  {other&&<input aria-label="Trial Form (typed)" value={value} onChange={e=>onChange(e.target.value)} placeholder="TF/2026-27/015" maxLength={30} required autoFocus/>}</>;
+}
+function TrialPanel({candidate,loadTrials,onClose,send}:{candidate:Candidate;loadTrials:()=>Promise<Trial[]>;onClose:()=>void;send:(tfNumber:string)=>Promise<void>}){
+ const[trials,setTrials]=useState<Trial[]|null>(null);
+ useEffect(()=>{let live=true;loadTrials().then(list=>{if(live)setTrials(list);}).catch(()=>{if(live)setTrials([]);});return()=>{live=false;};},[]);// eslint-disable-line react-hooks/exhaustive-deps
+ /* the candidate's own trial (same name) first, then the newest */
+ const same=(t:Trial)=>t.name.trim().toLowerCase()===candidate.name.trim().toLowerCase();
+ const sorted=[...(trials||[])].sort((a,b)=>Number(same(b))-Number(same(a)));
+ const label=(t:Trial)=>`${t.number} · ${t.name}${t.on?' · '+dmy(t.on):''}`;
  const[tf,setTf]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  return <SidePanel title={`Trial passed: ${candidate.name}`} sub="The vehicle trial is the Vehicle Trial Form under Employee Master › Trial Form." busy={busy} onClose={onClose}>
   <form className="rc-form" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await send(tf.trim());}catch(err){setError(err instanceof Error?err.message:'Not saved.');setBusy(false);}}}>
-   <label>Trial Form number of the PASS<input value={tf} onChange={e=>setTf(e.target.value)} placeholder="TF/2026-27/015" maxLength={30} required/></label>
+   <label>Trial Form of the PASS{trials===null?<select disabled><option>Reading the trials passed at the site…</option></select>:
+    <TrialChoice trials={sorted} value={tf} onChange={setTf} label={label}/>}</label>
+   {trials?.length===0&&<p className="rc-hint">No vehicle trial passed at this site in the last 180 days. Type the number under "Other (type it)".</p>}
    {error&&<p role="alert">{error}</p>}
    <div className="rc-form-actions"><button type="button" className="rc-ghost" onClick={onClose} disabled={busy}>Cancel</button><button className="rc-primary" disabled={busy}>Trial passed</button></div>
   </form></SidePanel>;

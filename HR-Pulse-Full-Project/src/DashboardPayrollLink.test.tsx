@@ -3,7 +3,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import App from './App';
 
 /* Owner, 3 Dec 2026: "show how many users are working on which site" (Working now, kept). Owner, 14 Dec 2026, "Build
-   as shown" and "i want in HR not in pulse II": the Dashboard is HR Pulse's own ten tabs, opening on Overview; the big
+   as shown" and "i want in HR not in pulse II": the Dashboard is HR Pulse's own ten tabs, opening on Overview (owner, 15 Dec 2026: merged with HR Analytics as one page of eleven tabs, named HR Analytics); the big
    Payroll Dashboard view and its frame of 3 Dec 2026 are gone from this page (the framed page stays under Payroll
    Management). The people below are made up. */
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();window.location.hash='';});
@@ -22,32 +22,32 @@ function open(hrDesktopAccess:string[],working:Reply=null){
 
 it('the Dashboard opens on Overview, HR Pulse\'s own page, with a Payroll tab for a login that has Payroll Management',async()=>{
  open(['Dashboard','Payroll Management']);
- const views=await screen.findByRole('group',{name:'Dashboard views'},{timeout:60000});
- expect(within(views).getAllByRole('button').map(button=>button.textContent)).toEqual(['Overview','People','Attendance','Leave & Requests','Payroll','Approvals','Documents','Hiring & Training','Mess & Assets']);
+ const views=await screen.findByRole('group',{name:'HR Analytics views'},{timeout:60000});
+ expect(within(views).getAllByRole('button').map(button=>button.textContent)).toEqual(['Overview','People & workforce','Attrition & retention','Attendance','Leave & OD','Payroll & cost','Approvals','Documents & data health','Hiring & training','Mess & assets']);
  expect(within(views).getByRole('button',{name:'Overview'})).toHaveAttribute('aria-pressed','true');
  expect(await screen.findByText('Active employees')).toBeTruthy();
  /* The Payroll tab is drawn by HR Pulse: no frame of Pulse-II on the Dashboard. */
- fireEvent.click(within(views).getByRole('button',{name:'Payroll'}));
- expect(within(views).getByRole('button',{name:'Payroll'})).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(within(views).getByRole('button',{name:'Payroll & cost'}));
+ expect(within(views).getByRole('button',{name:'Payroll & cost'})).toHaveAttribute('aria-pressed','true');
  expect(document.querySelector('iframe')).toBeNull();
  expect(decodeURIComponent(window.location.hash)).toBe('#Dashboard');
 });
 
 it('the sidebar lists the same tabs under Dashboard and opens the one clicked',async()=>{
  open(['Dashboard','Payroll Management']);
- await screen.findByRole('group',{name:'Dashboard views'},{timeout:60000});
- const submenu=within(within(screen.getByRole('complementary')).getByLabelText('Dashboard submenus')).getAllByRole('button');
- expect(submenu.map(button=>button.textContent)).toEqual(['Overview','People','Attendance','Leave & Requests','Payroll','Approvals','Documents','Hiring & Training','Mess & Assets']);
+ await screen.findByRole('group',{name:'HR Analytics views'},{timeout:60000});
+ const submenu=within(within(screen.getByRole('complementary')).getByLabelText('HR Analytics submenus')).getAllByRole('button');
+ expect(submenu.map(button=>button.textContent)).toEqual(['Overview','People & workforce','Attrition & retention','Attendance','Leave & OD','Payroll & cost','Approvals','Documents & data health','Hiring & training','Mess & assets']);
  expect(submenu[0]).toHaveAttribute('aria-pressed','true');
- fireEvent.click(submenu[6]);
- expect(within(screen.getByRole('group',{name:'Dashboard views'})).getByRole('button',{name:'Documents'})).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(submenu[7]);
+ expect(within(screen.getByRole('group',{name:'HR Analytics views'})).getByRole('button',{name:'Documents & data health'})).toHaveAttribute('aria-pressed','true');
 });
 
 it('a login without Payroll Management has no Payroll tab, and only a login at Admin level is offered System',async()=>{
  open(['Dashboard','Employee Master']);
- const views=await screen.findByRole('group',{name:'Dashboard views'},{timeout:60000});
+ const views=await screen.findByRole('group',{name:'HR Analytics views'},{timeout:60000});
  expect(within(views).getByRole('button',{name:'Overview'})).toHaveAttribute('aria-pressed','true');
- expect(within(views).queryByRole('button',{name:'Payroll'})).toBeNull();
+ expect(within(views).queryByRole('button',{name:'Payroll & cost'})).toBeNull();
  expect(within(views).queryByRole('button',{name:'System'})).toBeNull();
 });
 
@@ -87,6 +87,6 @@ it('Working now says so when Pulse-II is not counted or the login sees its own s
 it('the Dashboard stands when Working now cannot be read',async()=>{
  open(['Dashboard','Employee Master']);
  expect(await screen.findByText(/Working now: the count could not be read/,{},{timeout:60000})).toBeTruthy();
- expect(within(screen.getByRole('group',{name:'Dashboard views'})).getByRole('button',{name:'Overview'})).toHaveAttribute('aria-pressed','true');
+ expect(within(screen.getByRole('group',{name:'HR Analytics views'})).getByRole('button',{name:'Overview'})).toHaveAttribute('aria-pressed','true');
  expect(screen.queryByRole('region',{name:'Working now'})).toBeNull();
 });

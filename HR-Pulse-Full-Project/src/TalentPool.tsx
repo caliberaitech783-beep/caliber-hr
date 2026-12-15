@@ -6,6 +6,14 @@ import {Pills,SidePanel} from './MasterParts';
 import {siteDisplayName} from './siteNames';
 import {CRITERIA,DOCUMENTS,JOBS,LICENCES,START_WEIGHTS,WEIGHT_MAX,band,dmy,fitOf,nextStep,rankFor,stopsOf,type Fit,type Need,type TalentPerson,type Weights} from '../server/talent-fit.mjs';
 import './talent-pool.css';
+import {Choice} from './Choice';
+/* Owner, 15 Dec 2026: "add dropdowns in talent pool panels too". Each list ends with "Other (type it)". */
+const TP_REASONS={
+ notSuitable:['Licence not valid for the job','Not enough experience','Failed an earlier vehicle trial','Poor attendance in earlier service','Not interested in the job','Not reachable on the mobile','Not fit in the medical'],
+ remove:['Added twice','Wrong entry','Joined another company','Asked to be removed','Not reachable for a long time'],
+ closeOpening:['All posts filled','Filled by a transfer','Requirement cancelled','Opening raised by mistake']};
+const MIN_YEARS=['0','1','2','3','4','5','6','7','8','10','12','15'],MIN_YEAR_NAMES:Record<string,string>={'0':'No minimum','1':'1 year'};
+const YEARS=['0','0.5','1','2','3','4','5','6','8','10','12','15','20','25'],YEAR_NAMES:Record<string,string>={'0':'Fresher','0.5':'6 months','1':'1 year'};
 
 /* Employee Management › Talent Pool and Fit Analyzer (owner, 15 Dec 2026: "Build it as shown", after the clickable
    preview docs/Talent-Pool-Preview.html). The server reads the pool (server/talent-pool.mjs); the scores are worked out
@@ -133,7 +141,7 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
     <label>Site<select value={need.site} onChange={e=>setNeed({...need,site:e.target.value,openingId:''})}>{sitesForFit.map(s=><option key={s.name} value={s.name}>{site(s.name)}</option>)}</select></label>
     <label>Job / vehicle<select value={need.job} onChange={e=>{const j=JOBS.find(x=>x.job===e.target.value)!;setNeed({...need,job:j.job,licence:j.licence,openingId:''});}}>{JOBS.map(j=><option key={j.job} value={j.job}>{j.job} ({j.post})</option>)}</select></label>
     <div className="tp-two"><label>Licence needed<select value={need.licence} onChange={e=>setNeed({...need,licence:e.target.value,openingId:''})}>{LICENCES.map(l=><option key={l}>{l}</option>)}</select></label>
-     <label>Min. experience (yrs)<input type="number" min={0} max={40} value={need.minYears} onChange={e=>setNeed({...need,minYears:Math.max(0,Math.min(40,Number(e.target.value)||0)),openingId:''})}/></label></div>
+     <label>Min. experience (yrs)<Choice label="Min. experience (yrs)" type="number" value={String(need.minYears)} options={MIN_YEARS} names={MIN_YEAR_NAMES} onChange={v=>setNeed({...need,minYears:Math.max(0,Math.min(40,Number(v)||0)),openingId:''})}/></label></div>
     <div className="tp-two"><label>Posts<input type="number" min={1} max={500} value={need.posts} onChange={e=>setNeed({...need,posts:Math.max(1,Number(e.target.value)||1)})}/></label>
      <label>Salary type<select value={need.salaryType} onChange={e=>setNeed({...need,salaryType:e.target.value})}><option>HPC</option><option>Non-HPC</option><option>Site Staff</option></select></label></div>
     <label className="tp-check"><input type="checkbox" checked={need.preferLocal} onChange={e=>setNeed({...need,preferLocal:e.target.checked,openingId:''})}/> Prefer people local to the site</label>
@@ -196,7 +204,7 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
    <form className="tp-form" onSubmit={async(e:FormEvent)=>{e.preventDefault();const ok=await act(reasonFor.kind==='notSuitable'?{action:'notSuitable',key:reasonFor.id,reason}:{action:reasonFor.kind,id:reasonFor.id,reason},
      reasonFor.kind==='notSuitable'?`${reasonFor.name} is marked not suitable.`:reasonFor.kind==='remove'?`${reasonFor.name} is removed from the pool.`:`${reasonFor.name} is closed.`);if(ok){setReasonFor(null);setProfileKey('');}}}>
     <p className="mp-sub">{reasonFor.kind==='notSuitable'?'The person stays in the pool, marked, at the bottom of every ranking.':reasonFor.kind==='remove'?'The line is kept with the reason; it is not deleted.':'Its shortlist goes with it. The opening is kept with the reason.'}</p>
-    <label>Reason<textarea rows={3} value={reason} onChange={e=>setReason(e.target.value)} required minLength={5} maxLength={500}/></label>
+    <label>Reason<Choice key={reasonFor.kind+reasonFor.id} label="Reason" value={reason} options={reasonFor.kind==='notSuitable'?TP_REASONS.notSuitable:reasonFor.kind==='remove'?TP_REASONS.remove:TP_REASONS.closeOpening} onChange={setReason} maxLength={500} required/></label>
     {panelError&&<p className="tp-error" role="alert">{panelError}</p>}
     <div className="mp-acts"><button type="button" className="mp-ghost" onClick={()=>setReasonFor(null)}>Cancel</button><button className="mp-add" disabled={busy||reason.trim().length<5}>Save</button></div></form></SidePanel>}
   {adding&&<AddPanel sites={data.sites} allSites={sitesForFit} busy={busy} error={panelError} onClose={()=>setAdding(false)} onSave={async body=>{if(await act({action:'add',...body},`${body.name} is added to the pool.`))setAdding(false);}}/>}
@@ -260,7 +268,7 @@ function AddPanel({sites,allSites,busy,error,onClose,onSave}:{sites:Site[];allSi
    <div className="tp-two"><label>Date of birth<input type="date" value={f.dob} onChange={set('dob')}/></label><label>Home (village, district)<input value={f.home} onChange={set('home')} maxLength={100}/></label></div>
    <label>Added at site<select value={f.siteId} onChange={set('siteId')}>{sites.map(s=><option key={s.id} value={s.id}>{site(s.name)}</option>)}</select></label>
    <fieldset><legend>Local to (blank: the site above)</legend><div className="tp-boxes">{allSites.map(s=><label key={s.name}><input type="checkbox" checked={f.near.includes(s.name)} onChange={()=>toggle('near',s.name)}/> {site(s.name)}</label>)}</div></fieldset>
-   <div className="tp-two"><label>Post<select value={f.post} onChange={set('post')}><option value="">—</option><option>Driver</option><option>Operator</option></select></label><label>Experience (years)<input type="number" min={0} max={50} step={0.5} value={f.years} onChange={set('years')}/></label></div>
+   <div className="tp-two"><label>Post<select value={f.post} onChange={set('post')}><option value="">—</option><option>Driver</option><option>Operator</option></select></label><label>Experience (years)<Choice label="Experience (years)" type="number" value={String(f.years)} options={YEARS} names={YEAR_NAMES} onChange={v=>setF({...f,years:v})}/></label></div>
    <fieldset><legend>Jobs / vehicles</legend><div className="tp-boxes">{JOBS.map(j=><label key={j.job}><input type="checkbox" checked={f.jobs.includes(j.job)} onChange={()=>toggle('jobs',j.job)}/> {j.job}</label>)}</div></fieldset>
    <fieldset><legend>Licence class</legend><div className="tp-boxes">{['HMV','LMV','HEMM'].map(c=><label key={c}><input type="checkbox" checked={f.licenceClasses.includes(c)} onChange={()=>toggle('licenceClasses',c)}/> {c}</label>)}</div></fieldset>
    <div className="tp-two"><label>Licence No.<input value={f.licenceNo} onChange={set('licenceNo')} maxLength={40}/></label><label>Licence valid till<input type="date" value={f.licenceTill} onChange={set('licenceTill')}/></label></div>
@@ -278,7 +286,7 @@ function OpeningPanel({sites,busy,error,onClose,onSave}:{sites:Site[];busy:boole
    <label>Site<select value={f.siteId} onChange={e=>setF({...f,siteId:e.target.value})}>{sites.map(s=><option key={s.id} value={s.id}>{site(s.name)}</option>)}</select></label>
    <label>Job / vehicle<select value={f.job} onChange={e=>{const j=JOBS.find(x=>x.job===e.target.value)!;setF({...f,job:j.job,licence:j.licence});}}>{JOBS.map(j=><option key={j.job} value={j.job}>{j.job} ({j.post})</option>)}</select></label>
    <div className="tp-two"><label>Licence needed<select value={f.licence} onChange={e=>setF({...f,licence:e.target.value})}>{LICENCES.map(l=><option key={l}>{l}</option>)}</select></label>
-    <label>Min. experience (yrs)<input type="number" min={0} max={40} value={f.minYears} onChange={e=>setF({...f,minYears:e.target.value})}/></label></div>
+    <label>Min. experience (yrs)<Choice label="Min. experience (yrs)" type="number" value={String(f.minYears)} options={MIN_YEARS} names={MIN_YEAR_NAMES} onChange={v=>setF({...f,minYears:v})}/></label></div>
    <div className="tp-two"><label>Posts<input type="number" min={1} max={500} value={f.posts} onChange={e=>setF({...f,posts:e.target.value})} required/></label>
     <label>Salary type<select value={f.salaryType} onChange={e=>setF({...f,salaryType:e.target.value})}><option>HPC</option><option>Non-HPC</option><option>Site Staff</option></select></label></div>
    <label className="tp-check"><input type="checkbox" checked={f.preferLocal} onChange={e=>setF({...f,preferLocal:e.target.checked})}/> Prefer people local to the site</label>

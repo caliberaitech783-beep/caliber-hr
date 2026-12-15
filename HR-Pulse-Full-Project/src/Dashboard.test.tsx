@@ -4,7 +4,7 @@ import {api} from './api';
 import Dashboard,{dashboardTabsFor} from './Dashboard';
 
 vi.mock('./api',async()=>({...await vi.importActual<typeof import('./api')>('./api'),api:vi.fn()}));
-vi.mock('./WorkingNow',()=>({default:()=>null}));
+vi.mock('./WorkingNow',()=>({default:()=><p>Working now strip</p>}));
 vi.mock('./Modules',()=>({Approvals:()=><p>Approvals to decide</p>}));
 
 /* Dashboard (owner, 14 Dec 2026, "Build as shown"): the page draws the parts HR Pulse's server sends for a tab, and a
@@ -15,8 +15,8 @@ beforeEach(()=>{vi.mocked(api).mockReset();});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
 const months=[{key:'2026-12',label:'Dec 2026'},{key:'2026-11',label:'Nov 2026'}],sites=[{id:'s1',name:'Majri OC'},{id:'s2',name:'Sasti OC'}];
-const overview={tab:'overview',asOf:'14-12-2026 10:00',month:'2026-12',months,sites,badges:{approvals:{n:108,tone:'bad'},documents:{n:0,tone:'bad'}},
-  hero:[{label:'Approvals waiting',value:108,note:'61 older than 3 days',list:{k:'waiting'}},{label:'Away today',value:'—',note:'could not be read',list:{k:'awayToday'}}],sections:[
+const overview={tab:'overview',asOf:'14-12-2026 10:00',month:'2026-12',months,sites,period:{months:12,label:'Dec 2025 – Nov 2026'},badges:{approvals:{n:108,tone:'bad'},documents:{n:0,tone:'bad'}},
+  hero:[{label:'Approvals waiting',value:108,note:'61 older than 3 days',list:{k:'waiting'}},{label:'Absent, Nov 2026',value:'—',note:'could not be read',list:{k:'aMarks',mark:'absent',from:'2026-11',to:'2026-11',kind:'all'}}],sections:[
   {type:'tiles',items:[{label:'Active employees',value:1234,note:'3 sites',list:{k:'people',f:'active'}},{label:'Present now',value:'—',note:'not kept in HR Pulse'}]},
   {type:'alerts',title:'Needs action',items:[{tone:'bad',text:'2 employees with an expired driving licence',sub:'Documents tab'}]},
   {type:'list',title:'Today',items:[{label:'On leave today',value:4,list:{k:'leaveToday'}}]},
@@ -50,7 +50,8 @@ const calls=()=>vi.mocked(api).mock.calls.map(call=>String(call[1]));
 it('a tab draws the parts the server sends, and says plainly what HR Pulse does not keep',async()=>{
   answers();show();
   expect(await screen.findByText('1,234')).toBeTruthy();
-  expect(screen.getByText('As of 14-12-2026 10:00')).toBeTruthy();
+  expect(screen.getByText('Dec 2026 · trends over Dec 2025 – Nov 2026 (whole months) · as of 14-12-2026 10:00')).toBeTruthy();
+  expect(screen.getByRole('heading',{name:'HR Analytics',level:1})).toBeTruthy();
   expect(screen.getByText('2 employees with an expired driving licence')).toBeTruthy();
   expect(screen.getByText('Late coming: not kept in HR Pulse.').closest('div')).toHaveClass('dash-notkept');
   expect(screen.getByText(/could not be read just now/)).toHaveClass('dash-not-read');
@@ -61,10 +62,10 @@ it('a tab draws the parts the server sends, and says plainly what HR Pulse does 
   expect(screen.getByTitle('Majri OC, day 1: 91% present')).toBeTruthy();
   /* The band on top: a headline figure opens its list, one that could not be read does not. The tab says how many wait. */
   expect(screen.getByText('61 older than 3 days').closest('button')).toHaveTextContent('108');
-  expect(screen.getByText('Away today').closest('button')).toBeNull();
+  expect(screen.getByText('Absent, Nov 2026').closest('button')).toBeNull();
   expect(screen.getByRole('button',{name:'Approvals'})).toHaveTextContent('Approvals108');
   expect(screen.getByRole('button',{name:'Approvals'})).toHaveAttribute('title','Approvals: 108');
-  expect(screen.getByRole('button',{name:'Documents'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Documents & data health'})).toBeTruthy();
   /* The ring chart names every slice with its figure and share; the columns say theirs to a pointer and to a reader. */
   expect(screen.getByText('Drivers').closest('button')).toHaveTextContent('Drivers90075%');
   expect(screen.getByLabelText('Workforce insight')).toHaveTextContent('100%in operational roles');
@@ -72,15 +73,17 @@ it('a tab draws the parts the server sends, and says plainly what HR Pulse does 
   expect(screen.getByLabelText('Workforce insight')).toHaveTextContent('Largest groupDrivers · 75%');
   expect(screen.getByRole('button',{name:'Dec · Joined: 7'})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Dec · Left: 0'})).toBeNull();
-  expect(within(screen.getByRole('group',{name:'Dashboard views'})).getAllByRole('button')).toHaveLength(10);
-  expect(calls()[0]).toBe('dashboard?tab=overview&month=&site=');
+  expect(within(screen.getByRole('group',{name:'HR Analytics views'})).getAllByRole('button')).toHaveLength(11);
+  expect(calls()[0]).toBe('dashboard?tab=overview&month=&site=&kind=all&months=12');
+  /* Working now is on the Overview only. */
+  expect(screen.getByText('Working now strip')).toBeTruthy();
 });
 
 it('a click on a number lists the people behind it, with a search and the list sorted by a heading',async()=>{
   answers();show();
   fireEvent.click((await screen.findByText('1,234')).closest('button')!);
   const box=within(await screen.findByRole('dialog',{name:'Active employees'}));
-  expect(calls().at(-1)).toBe('dashboard/list?list='+encodeURIComponent('{"k":"people","f":"active"}')+'&month=2026-12&site=');
+  expect(calls().at(-1)).toBe('dashboard/list?list='+encodeURIComponent('{"k":"people","f":"active"}')+'&month=2026-12&site=&kind=all');
   const names=()=>box.getAllByRole('row').slice(1).map(row=>within(row).getAllByRole('cell')[1].textContent);
   expect(names()).toEqual(['Ramesh Kumar','Mohan Lal']);
   /* Joined is a date written day first: it sorts by the day, not by its letters. */
@@ -98,9 +101,9 @@ it('the month and the site are asked of the server, and Refresh reads again',asy
   answers();show();
   await screen.findByText('1,234');
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'s2'}});
-  await waitFor(()=>expect(calls().at(-1)).toBe('dashboard?tab=overview&month=&site=s2'));
+  await waitFor(()=>expect(calls().at(-1)).toBe('dashboard?tab=overview&month=&site=s2&kind=all&months=12'));
   fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-11'}});
-  await waitFor(()=>expect(calls().at(-1)).toBe('dashboard?tab=overview&month=2026-11&site=s2'));
+  await waitFor(()=>expect(calls().at(-1)).toBe('dashboard?tab=overview&month=2026-11&site=s2&kind=all&months=12'));
   const before=calls().length;
   await waitFor(()=>expect(screen.getByRole('button',{name:'Refresh'})).toBeEnabled());
   fireEvent.click(screen.getByRole('button',{name:'Refresh'}));
@@ -109,13 +112,13 @@ it('the month and the site are asked of the server, and Refresh reads again',asy
 
 it('the Payroll tab keeps its own month and no site list; a site of it opens that site\'s lists',async()=>{
   const payroll={tab:'payroll',month:'2026-11',months,sites,sections:[{type:'table',title:'Sr 1',drill:[['days','Days'],['sheets','Salary sheets']],columns:[{key:'site',label:'Site'},{key:'locked',label:'Days locked'}],rows:[{site:'Majri OC',locked:'30 / 30',list:{k:'pay',list:'days',site:'Majri OC'}}]}]};
-  answers({payroll});show('Payroll');
+  answers({payroll});show('Payroll & cost');
   fireEvent.click(await screen.findByRole('button',{name:'Majri OC'}));
-  expect(calls()[0]).toBe('dashboard?tab=payroll&month=&site=');
+  expect(calls()[0]).toBe('dashboard?tab=payroll&month=&site=&kind=all&months=12');
   expect(screen.queryByLabelText('Site')).toBeNull();
   const lists=within(await screen.findByRole('group',{name:'Lists of this site'}));
   fireEvent.click(lists.getByRole('button',{name:'Salary sheets'}));
-  await waitFor(()=>expect(calls().at(-1)).toBe('dashboard/list?list='+encodeURIComponent('{"k":"pay","list":"sheets","site":"Majri OC"}')+'&month=2026-11&site='));
+  await waitFor(()=>expect(calls().at(-1)).toBe('dashboard/list?list='+encodeURIComponent('{"k":"pay","list":"sheets","site":"Majri OC"}')+'&month=2026-11&site=&kind=all'));
 });
 
 it('the Approvals tab keeps the approvals to decide under its counts, for a login that may decide',async()=>{
@@ -132,8 +135,8 @@ it('what the server refuses is shown in its words, and the tabs offered follow t
   vi.mocked(api).mockRejectedValue(new Error('Dashboard access is required.'));
   show();
   expect(await screen.findByRole('alert')).toHaveTextContent('Dashboard access is required.');
-  expect(dashboardTabsFor(false,false)).toEqual(['Overview','People','Attendance','Leave & Requests','Approvals','Documents','Hiring & Training','Mess & Assets']);
-  expect(dashboardTabsFor(true,true)).toHaveLength(10);
+  expect(dashboardTabsFor(false,false)).toEqual(['Overview','People & workforce','Attrition & retention','Attendance','Leave & OD','Approvals','Documents & data health','Hiring & training','Mess & assets']);
+  expect(dashboardTabsFor(true,true)).toHaveLength(11);
 });
 
 it('the panel goes deeper with each click: by site, one person, one request, and the trail steps back',async()=>{
@@ -185,4 +188,53 @@ it('bars, the boxes of a day and the total line of a table open their lists too'
   expect(forty).toHaveLength(2);
   fireEvent.click(forty[1]);
   await waitFor(()=>expect(last()).toContain('{"k":"people","f":"active","group":"Drivers"}'));
+});
+
+/* HR Analytics (owner, 15 Dec 2026): the Dashboard and HR Analytics as one page. Its line and grid charts, the Kind of
+   work and Trend over filters, the heading between the parts of a tab and the two kinds of line of one attention card. */
+const trends={tab:'attrition',asOf:'15-12-2026 10:00',month:'2026-12',months,sites,period:{months:12,label:'Dec 2025 – Nov 2026'},hero:[],sections:[
+  {type:'tiles',items:[{label:'Left within 90 days',value:4,list:{k:'aPeople',f:'early',from:'2025-12',to:'2026-11',kind:'all'}},{label:'Marked Left, no leaving date',value:0}]},
+  {type:'heading',title:'Month by month'},
+  {type:'trend',title:'Headcount, month by month',labels:['Oct 2026','Nov 2026'],series:[{name:'Headcount',values:[780,790],lists:[{k:'aPeople',f:'head',from:'2026-10',to:'2026-10'},{k:'aPeople',f:'head',from:'2026-11',to:'2026-11'}]}]},
+  {type:'grid',title:'Who is still here, by month of joining',columns:['After 1 month','After 3 months'],unit:'%',rows:[{label:'Oct 2026 · 10 joined',cells:[90,null],lists:[{k:'aPeople',f:'cohort',month:'2026-10',after:'1'},{k:'aPeople',f:'cohort',month:'2026-10',after:'3'}]}]},
+  {type:'alerts',title:'Needs your attention',items:[{tone:'bad',text:'1 driver has an expired licence',group:'To act on',list:{k:'docs'}},{tone:'warn',text:'Majri OC loses people fastest',group:'What stands out',list:{k:'aPeople',f:'left'}}]},
+]};
+
+it('Kind of work and Trend over are asked of the server for every tab, and the lists follow the kind',async()=>{
+  answers({attrition:trends});show('Attrition & retention');
+  expect(await screen.findByText('Headcount, month by month')).toBeTruthy();
+  /* Working now is not under the other tabs. */
+  expect(screen.queryByText('Working now strip')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Kind of work'),{target:{value:'driving'}});
+  await waitFor(()=>expect(calls().at(-1)).toBe('dashboard?tab=attrition&month=&site=&kind=driving&months=12'));
+  fireEvent.change(screen.getByLabelText('Trend over'),{target:{value:'6'}});
+  await waitFor(()=>expect(calls().at(-1)).toBe('dashboard?tab=attrition&month=&site=&kind=driving&months=6'));
+  fireEvent.click((await screen.findByText('Left within 90 days')).closest('button')!);
+  await screen.findByRole('dialog');
+  expect(calls().at(-1)).toMatch(/&kind=driving$/);
+});
+
+it('a point of the line, a box of the grid and a tile open their lists; a nought and a blank box open nothing',async()=>{
+  answers({attrition:trends});show('Attrition & retention');
+  expect(await screen.findByRole('heading',{name:'Month by month'})).toHaveClass('dash-sect');
+  fireEvent.click(await screen.findByRole('button',{name:'Nov 2026 · Headcount: 790'}));
+  expect(await within(await screen.findByRole('dialog')).findByText('Ramesh Kumar')).toBeTruthy();
+  expect(calls().at(-1)).toContain(encodeURIComponent('{"k":"aPeople","f":"head","from":"2026-11","to":"2026-11"}'));
+  fireEvent.keyDown(window,{key:'Escape'});
+  fireEvent.click(screen.getByRole('button',{name:'Oct 2026 · 10 joined · After 1 month: 90%'}));
+  await screen.findByRole('dialog');
+  expect(calls().at(-1)).toContain(encodeURIComponent('"f":"cohort"'));
+  fireEvent.keyDown(window,{key:'Escape'});
+  expect(screen.queryByRole('button',{name:/After 3 months/})).toBeNull();
+  expect(screen.getByText('Marked Left, no leaving date').closest('button')).toBeNull();
+  /* One attention card, its two kinds of line under their own headings. */
+  expect(screen.getAllByRole('heading',{level:4}).map(one=>one.textContent)).toEqual(['To act on','What stands out']);
+});
+
+it('shows the line as a table on request, its figures still opening their lists',async()=>{
+  answers({attrition:trends});show('Attrition & retention');
+  fireEvent.click(await screen.findByRole('button',{name:'Show as a table'}));
+  expect(screen.getByRole('columnheader',{name:/Month/})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'790'}));
+  expect(await screen.findByRole('dialog')).toBeTruthy();
 });

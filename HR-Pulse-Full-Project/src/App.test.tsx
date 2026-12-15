@@ -11,7 +11,7 @@ it('hides Administration even when assigned in the Pulse session',async()=>{
  const profile={name:'Test user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Administration']}};
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
  vi.stubGlobal('fetch',async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:{counts:[],sites:[]})));
- const {container}=render(<App/>);await waitFor(()=>expect(container.querySelector('button[title="Dashboard"]')).not.toBeNull(),{timeout:5000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
+ const {container}=render(<App/>);await waitFor(()=>expect(container.querySelector('button[title="HR Analytics"]')).not.toBeNull(),{timeout:5000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
 });
 describe('HR Pulse',()=>{it('shows login',()=>{render(<App/>);expect(screen.getByRole('heading',{name:'HR sign in'})).not.toBeNull()});it('toggles password visibility',()=>{render(<App/>);const password=screen.getByLabelText('Password');expect(password.getAttribute('type')).toBe('password');fireEvent.click(screen.getByRole('button',{name:'Toggle password'}));expect(password.getAttribute('type')).toBe('text')})});
 it('never renders the HR login form inside the Pulse leave workspace',()=>{
@@ -229,7 +229,7 @@ it('shows only explicitly assigned desktop privileges',async()=>{
  vi.stubGlobal('fetch',async()=>Response.json({profile,modules:{}}));
  render(<App/>);
  const sidebar=await screen.findByRole('complementary');
- for(const name of ['Dashboard','Employee Management','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
+ for(const name of ['HR Analytics','Employee Management','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
  for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Hierarchy','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
  window.location.hash='';
 });
@@ -401,7 +401,7 @@ it('places both settings sections around reports and opens their module chips',a
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
  /* Owner, 12 Dec 2026: the side menu is sorted under group names; Setup ends with Other Masters and Administration & Settings, then Reports, then Others. */
  expect(names.slice(-6)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','Compliance & Statutory','Audit Logs','Others']);
- /* Owner, 15 Dec 2026: HR Analytics right under Dashboard; this login has no Dashboard, so it is the first menu. */
+ /* Owner, 15 Dec 2026: the Dashboard and HR Analytics are one page, HR Analytics, the first menu; Reports & MIS opens it too. */
  expect(names[0]).toBe('HR Analytics');
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
  // Owner, 15 Dec 2026: the Compliance page; the earlier compliance records are its last tab.

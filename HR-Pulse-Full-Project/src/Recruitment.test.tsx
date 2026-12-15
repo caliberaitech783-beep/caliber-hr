@@ -115,8 +115,28 @@ it('the stage before the offer asks the salary and joining date; the vehicle tri
  const round=await screen.findByRole('region',{name:'Director round'});
  fireEvent.click(within(round).getByRole('button',{name:/Next/}));
  const panel=screen.getByRole('dialog',{name:'Offer for Anil Verma'});
- expect(within(panel).getByLabelText('Offered salary')).toHaveValue('₹80,000');
+ // the salary is a dropdown: the opening's salary to start, the candidate's expected salary, or typed
+ expect(within(panel).getByLabelText('Offered salary')).toHaveValue('₹85,000 a month');
+ fireEvent.change(within(panel).getByLabelText('Offered salary'),{target:{value:'₹80,000'}});
  fireEvent.change(within(panel).getByLabelText('Joining date'),{target:{value:'2027-01-02'}});
  fireEvent.click(within(panel).getByRole('button',{name:'Send to the Directors'}));
  await waitFor(()=>expect(posts[0]).toEqual({action:'move',openingId:'o1',candidateId:'c1',version:1,salary:'₹80,000',joiningDate:'2027-01-02'}));
+});
+
+it('the vehicle trial picks the Trial Form from the trials passed at the site, the candidate\'s own first',async()=>{
+ const open=opening({status:'OPEN',stage:3,waitingFor:[],track:'driver',designation:'LMV Driver',department:'Driver',rounds:[]});
+ const driverStages=['Applied','Shortlisted','Document check','Vehicle trial','Medical / VT','Offer for approval','Offer sent','Final'];
+ const posts=server((path,body)=>body?{moved:true,stage:'Medical / VT',finals:0,posts:2,filled:false}
+  :path.startsWith('recruitment?trials=')?{trials:[{number:'TF/2026-27/020',name:'Ravi Kumar',on:'2026-12-10'},{number:'TF/2026-27/015',name:'Anil Verma',on:'2026-12-01'}]}
+  :path.startsWith('recruitment?opening=')?{opening:open,stages:driverStages,director:false,canManage:true,candidates:[candidate({stage:'Vehicle trial'})]}:list([open]));
+ render(<Recruitment grant={grant} actor="jayantsitehr" notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Candidates'}));
+ const round=await screen.findByRole('region',{name:'Vehicle trial'});
+ fireEvent.click(within(round).getByRole('button',{name:/Trial passed/}));
+ const panel=screen.getByRole('dialog',{name:'Trial passed: Anil Verma'});
+ const pick=await within(panel).findByLabelText('Trial Form');
+ expect([...(pick as HTMLSelectElement).options].map(o=>o.textContent)).toEqual(['Choose…','TF/2026-27/015 · Anil Verma · 01-12-2026','TF/2026-27/020 · Ravi Kumar · 10-12-2026','Other (type it)']);
+ fireEvent.change(pick,{target:{value:'TF/2026-27/015'}});
+ fireEvent.click(within(panel).getByRole('button',{name:'Trial passed'}));
+ await waitFor(()=>expect(posts[0]).toMatchObject({action:'move',candidateId:'c1',tfNumber:'TF/2026-27/015'}));
 });

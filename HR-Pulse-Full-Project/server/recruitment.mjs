@@ -22,6 +22,7 @@ import {queueTelegram,closeTelegramMessages} from './telegram.mjs';
 import {PM_LABEL,siteStaffRegionalHr,SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
 import {OFFICE_SITES,isOfficeSite} from './office-staff-routing.mjs';
 import {isDriverOrOperator} from './attendance-policy.mjs';
+import {siteMatcher} from './talent-pool.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
 const text = value => value === null || value === undefined ? '' : String(value).trim();
@@ -457,7 +458,22 @@ export function createRecruitment(pool, {today = indiaDay, closeMessages = close
     /** Openings of the login (or the candidates of one opening with ?opening=id). */
     async recruitment(profile, params) {
       const scope = await scopeOf(pool, profile), actor = actorOf(profile);
-      const openingId = text(params?.get?.('opening'));
+      const openingId = text(params?.get?.('opening')), trialsOf = text(params?.get?.('trials'));
+      /* The Trial Form number to pick (owner, 15 Dec 2026: "add dropdowns in other recruitment panels too"): the vehicle
+         trials passed at the opening's site in the last 180 days, newest first. Name and date only, never an identity number. */
+      if (trialsOf) {
+        if (!scope.menu) throw fail('Recruitment Management access is required.', 403);
+        const row = (await pool.query(`SELECT ${openingColumns} FROM hr_recruitment_openings o WHERE o.id::text=$4 AND ${visible}`, [...scopeArgs(scope, actor), trialsOf])).rows[0];
+        if (!row) throw fail('This opening is not open to your login.', 404);
+        const site = {id: row.siteId, code: row.siteCode, name: row.site}, atSite = siteMatcher([site]);
+        const forms = (await pool.query(`SELECT code,name,data,updated_at FROM hr_records WHERE kind='trialForms' AND code<>'SETTINGS' AND code ~ '^TF/'
+          AND data->'fields'->>'Result'='PASS' AND updated_at>=now()-interval '180 days' ORDER BY updated_at DESC LIMIT 1000`)).rows;
+        const trials = forms.filter(form => atSite(form.data?.siteId) || atSite(form.data?.site) || atSite(form.data?.siteCode)).slice(0, 300).map(form => {
+          const fields = form.data?.fields || {};
+          return {number: text(form.code), name: text(fields['Name of candidate']) || text(form.name), on: text(fields['Trial date & time']).slice(0, 10) || form.updated_at?.toISOString?.().slice(0, 10) || ''};
+        });
+        return {trials};
+      }
       // Without the menu (a PM, a Director) only the requisitions waiting for the login and, for a Director, the openings
       // with an offer waiting are listed (`visible`): an empty list, never another site's openings.
       if (openingId) {

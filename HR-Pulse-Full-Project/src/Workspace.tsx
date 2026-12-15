@@ -1,5 +1,4 @@
 import Dashboard,{dashboardTabsFor,type DashboardView} from './Dashboard';
-import HrAnalytics from './HrAnalytics';
 import {inPulseII} from './hr-paths';
 import ManagementModules, {managementSections, isManagementSection} from './ManagementModules';
 import Recruitment from './Recruitment';
@@ -21,7 +20,7 @@ import {applyMessMaster} from './salaryCalc';
 import {setWorkingHours} from '../server/working-hours.mjs';
 import AttendanceManagement,{attendanceGroup,attendanceSidebarView,attendanceSidebarViews,attendanceViews} from './AttendanceManagement';
 import {useEffect,useRef,useState,lazy,Suspense} from 'react';
-import {ListChecks,Library,BadgeCheck,Contact,History,Send,SlidersHorizontal,ArrowLeft,Banknote,Bell,Boxes,CalendarDays,ChevronDown,Clock,FileBarChart,Folder,LayoutDashboard,LogOut,Moon,Search,Settings,ShieldCheck,Sun,TrendingUp,UserPlus,Users,X} from 'lucide-react';
+import {ListChecks,Library,BadgeCheck,Contact,History,Send,SlidersHorizontal,ArrowLeft,Banknote,Bell,Boxes,CalendarDays,ChevronDown,Clock,FileBarChart,Folder,LogOut,Moon,Search,Settings,ShieldCheck,Sun,TrendingUp,UserPlus,Users,X} from 'lucide-react';
 import {api,savedSession,type Session,type HRConfig} from './api';
 import Logo from './Logo';
 import Sidebar from './Sidebar';
@@ -58,20 +57,21 @@ const LEAVE_VTC_MENU='Leave / OD / Gatepass / VTC';
 const OTHER_MASTERS='Other Masters';
 /* The side menu, in the order it is listed (owner, 12 Dec 2026: sidebar rebuilt, menus sorted under group names).
    Other Masters stays right before Administration & Settings (owner, 2 Dec 2026). */
-/* HR Analytics (owner, 15 Dec 2026): for a login with the Dashboard or Reports & MIS menu; it is no Pulse menu of its own.
-   Right under Dashboard, with no group name, as Dashboard (owner, 15 Dec 2026: "move the hr analytics down to dashboard"). */
+/* HR Analytics (owner, 15 Dec 2026: the Dashboard and HR Analytics "IN ONE SINGLE DASHBOARD AND NAME IT HR ANALYTICS").
+   The menu keeps its Pulse name, Dashboard, inside (the permission and the page's address), and is shown as HR
+   Analytics, for a login with the Dashboard or Reports & MIS menu, as HR Analytics was. An old HR Analytics address opens it. */
 const HR_ANALYTICS='HR Analytics';
 /* Task Management (owner, 15 Dec 2026: "Yes, build it"): work given to a person and that person's status. For every HR
    login (Dashboard or Employee Master, never a PM login); no Pulse menu of its own. Right under HR Analytics, with no group name. */
 const TASKS='Task Management';
-const navItems=[['Dashboard',LayoutDashboard],[HR_ANALYTICS,TrendingUp],[TASKS,ListChecks],
+const navItems=[['Dashboard',TrendingUp],[TASKS,ListChecks],
   ['Employee Master',Users],['Employee Onboarding',UserPlus],['Employee Directory',Contact],...managementSections,
   ['Attendance Management',Clock],['Payroll Management',Banknote],['Calendar',CalendarDays],
   ['Approval Master',ShieldCheck],['Telegram Hierarchy',Send],
   ['Master Configuration',SlidersHorizontal],['Asset Management',Boxes],[OTHER_MASTERS,Library],['Administration & Settings',Settings],
   ['Reports & MIS',FileBarChart],['Compliance & Statutory',BadgeCheck],['Audit Logs',History],
   ['Others',Folder]] as const;
-/* The group name each menu is listed under in the side menu. Dashboard, HR Analytics and a PM login's approvals page have none. */
+/* The group name each menu is listed under in the side menu. HR Analytics and a PM login's approvals page have none. */
 const navGroups:Record<string,string>={
   'Employee Master':'People','Employee Onboarding':'People','Employee Directory':'People',...Object.fromEntries(managementSections.map(([name])=>[name,'People'])),
   'Attendance Management':'Time and pay','Payroll Management':'Time and pay','Calendar':'Time and pay',
@@ -79,7 +79,7 @@ const navGroups:Record<string,string>={
   'Master Configuration':'Setup','Asset Management':'Setup',[OTHER_MASTERS]:'Setup','Administration & Settings':'Setup',
   'Reports & MIS':'Reports','Compliance & Statutory':'Reports','Audit Logs':'Reports',
   'Others':'More'};
-const menuLabel=(name:string)=>name==='Employee Master'?'Employee Management':name==='Approval Master'?'Approval Hierarchy':name;
+const menuLabel=(name:string)=>name==='Dashboard'?HR_ANALYTICS:name==='Employee Master'?'Employee Management':name==='Approval Master'?'Approval Hierarchy':name;
 const submenuLabel=(parent:string,name:string)=>parent==='Employee Master'&&name==='Employee Management'?'Add New Employee':name;
 const masterGroups=[{name:'B1 · Company & sites',kinds:['companies','clients','regions','sites']},{name:'B2 · Organization',kinds:['departments','grades','designations']},{name:'B3 · Approval workflows',kinds:['workflows']},{name:'B4 · New employee',kinds:['employees']},{name:'B5 · Staff import',kinds:['employees']},{name:'B6 · Shifts',kinds:['shifts']},{name:'B7 · Holiday & leave',kinds:['holidays','leavePolicies','leaveRequests']},{name:'B8 · Approval matrix',kinds:['approvalRules']}];
 function HeaderClock(){
@@ -147,7 +147,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      server decides again who sees it. This replaces the big Payroll Dashboard view of 3 Dec 2026. */
   const dashboardViews=dashboardTabsFor(payrollAccess,/^(admin|super admin)$/i.test(String(profile.permissions.adminLevel||'').trim()));
   const dashboardView:DashboardView=dashboardTab&&dashboardViews.includes(dashboardTab)?dashboardTab:'Overview';
-  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration'))||(name===HR_ANALYTICS&&(access.has('Dashboard')||access.has('Reports & MIS')))||(name===TASKS&&(access.has('Dashboard')||access.has('Employee Master'))))) as readonly (readonly [string,typeof ShieldCheck])[];
+  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration'))||(name==='Dashboard'&&access.has('Reports & MIS'))||(name===TASKS&&(access.has('Dashboard')||access.has('Employee Master'))))) as readonly (readonly [string,typeof ShieldCheck])[];
   async function refreshConfig(){const started=performance.now();try{const value=await api<HRConfig>(session.grant,'config');applyMessMaster(value.messMaster);setConfig(value.modules);setProfile(value.profile);setError('');setNotice(`Data loaded. Time taken: ${((performance.now()-started)/1000).toFixed(1)} sec.`);}catch(err){setError((err as Error).message);}}
   useEffect(()=>{const timer=setInterval(()=>void refreshConfig(),60000);return()=>clearInterval(timer);},[session.grant]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),5000);return()=>clearTimeout(timer);},[notice]);
@@ -162,7 +162,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   function focusMenuSearch(){setCollapsed(false);setSearchAttention(true);window.clearTimeout(searchAttentionTimer.current);searchAttentionTimer.current=window.setTimeout(()=>setSearchAttention(false),1800);requestAnimationFrame(()=>{navSearch.current?.focus();navSearch.current?.select();});}
   useEffect(()=>()=>window.clearTimeout(searchAttentionTimer.current),[]);
   useEffect(()=>{const shortcut=(event:KeyboardEvent)=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();focusMenuSearch();}};window.addEventListener('keydown',shortcut);return()=>window.removeEventListener('keydown',shortcut);},[]);
-  useEffect(()=>{if(permitted.length&&!permitted.some(([name])=>name===page)){if(page==='VTC Batch Module'&&access.has('Employee Master')){setEmployeeMenu(LEAVE_VTC_MENU);window.location.hash=encodeURIComponent('Employee Master');setPage('Employee Master');return;}const isLegacyMaster=['Shift Management','Holiday & Leave'].includes(page)&&access.has('Master Configuration');if(isLegacyMaster)setMasterMenu(page==='Holiday & Leave'?'Holiday & Leave Master':'Shift Master');const next=isLegacyMaster?'Master Configuration':permitted[0][0];window.location.hash=encodeURIComponent(next);setPage(next);}},[profile,page]);
+  useEffect(()=>{if(permitted.length&&!permitted.some(([name])=>name===page)){if(page===HR_ANALYTICS&&permitted.some(([name])=>name==='Dashboard')){window.location.hash='Dashboard';setPage('Dashboard');return;}if(page==='VTC Batch Module'&&access.has('Employee Master')){setEmployeeMenu(LEAVE_VTC_MENU);window.location.hash=encodeURIComponent('Employee Master');setPage('Employee Master');return;}const isLegacyMaster=['Shift Management','Holiday & Leave'].includes(page)&&access.has('Master Configuration');if(isLegacyMaster)setMasterMenu(page==='Holiday & Leave'?'Holiday & Leave Master':'Shift Master');const next=isLegacyMaster?'Master Configuration':permitted[0][0];window.location.hash=encodeURIComponent(next);setPage(next);}},[profile,page]);
   function navigate(name:string){window.location.hash=encodeURIComponent(name);setPage(name);setNotice('');if(window.innerWidth<=760)setCollapsed(true);if(name==='Master Configuration'){setGroup(0);setKind('companies');}if(name==='Holiday & Leave')setKind('leaveRequests');}
   const employeePage=['Employee Master','Employee Onboarding','Employee Directory'].includes(page);
   const activeKind=employeePage?'employees':kind;
@@ -250,8 +250,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     {page==='Approval Master'&&<ApprovalMaster grant={session.grant}/>}
     {isManagementSection(page)&&permitted.some(([name])=>name===page)&&<ManagementModules key={page} section={page} config={config} grant={session.grant} notice={setNotice} actor={profile.actor||''} onOpenJoining={draft=>{openTrialJoining(draft);navigate('Employee Master');}}/>}
     {page==='Telegram Hierarchy'&&<TelegramHierarchy grant={session.grant}/>}
-    {page==='Dashboard'&&<Dashboard tab={dashboardView} select={setDashboardTab} grant={session.grant} actor={profile.actor||''} notice={setNotice} canApprove={access.has('Approval Management')} payrollView={dashboardViews.includes('Payroll')} systemView={dashboardViews.includes('System')}/>}
-    {page===HR_ANALYTICS&&permitted.some(([name])=>name===page)&&<HrAnalytics grant={session.grant}/>}
+    {page==='Dashboard'&&<Dashboard tab={dashboardView} select={setDashboardTab} grant={session.grant} actor={profile.actor||''} notice={setNotice} canApprove={access.has('Approval Management')} payrollView={dashboardViews.includes('Payroll & cost')} systemView={dashboardViews.includes('System')}/>}
     {page===TASKS&&permitted.some(([name])=>name===page)&&<Suspense fallback={pageLoading}><TaskManagement grant={session.grant} notice={setNotice}/></Suspense>}
     {page==='Reports & MIS'&&<Overview grant={session.grant} report onEmployees={()=>navigate('Employee Directory')} showEmployees={access.has('Employee Directory')}/>}
     {page==='Master Configuration'&&<><div className="module-tabs master-groups">{masterGroups.map((g,i)=>g.kinds.some(k=>config[k])&&<button key={g.name} className={group===i?'selected':''} onClick={()=>{setGroup(i);setKind(g.kinds.find(k=>config[k])||'');}}>{g.name}</button>)}</div><div className="module-tabs">{groups.map(k=><button key={k} className={kind===k?'selected':''} onClick={()=>setKind(k)}>{config[k].title}</button>)}</div></>}

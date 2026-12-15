@@ -8,7 +8,7 @@
    The months shown are whole months: the last one is the month before this one. Nothing is estimated: what HR Pulse
    does not keep (the reason for leaving, late coming) is said in a grey card, a person marked Left with no leaving
    date is counted apart, and a part that cannot be read says so on its own card. Nothing here writes. */
-import {monthOf,nextMonth,monthsBack,isoDate,addDays} from './dashboard-data.mjs';
+import {monthOf,nextMonth,monthsBack,isoDate,addDays,KIND_SQL} from './dashboard-data.mjs';
 
 export const ANALYTICS_TABS=[['overview','Overview'],['workforce','Workforce mix'],['attrition','Attrition & retention'],['attendance','Attendance'],
   ['leave','Leave & OD'],['cost','Pay & cost'],['hiring','Hiring funnel'],['quality','Data health']];
@@ -54,7 +54,7 @@ export function createAnalytics({keep,now,payrollRead,fail,answer,showDay,showTi
     return {months,kind,end,list,from:list[0]+'-01',until:nextMonth(end)+'-01',label:`${monthWords(list[0])} – ${monthWords(end)}`};
   }
   const fits=(kind,group)=>kind==='driving'?group==='Drivers'||group==='Operators':kind==='others'?group==='Helpers'||group==='Other staff':true;
-  const kindSql=`CASE WHEN designation ~* '(driver|operator)' THEN 'driving' ELSE 'others' END`;
+  const kindSql=KIND_SQL;
   const endOf=month=>nextMonth(month)+'-01';
   /** On the Employee Master at the end of the month: joined by then (or no joining date) and not gone before then.
       A person marked Left with no leaving date is never counted, as on the Dashboard. */
@@ -534,5 +534,6 @@ export function createAnalytics({keep,now,payrollRead,fail,answer,showDay,showTi
     if(spec.k==='aIncrements')return incrementList(ctx,spec);
     return undefined;
   }
-  return {tab,list};
+  // The parts the merged HR Analytics page (dashboard.mjs) puts together with the Dashboard's own.
+  return {tab,list,parts:{periodOf,scoped,heroOf,finals,peopleFigures,overview,workforce,attrition,attendance,leave:leaveTab,cost,hiring,quality}};
 }
