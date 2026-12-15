@@ -43,6 +43,8 @@ for(const uploadFails of [false,true])it(`preserves all six-step entries and doc
  fireEvent.click(screen.getByRole('button',{name:'Save & Continue'}));
  expect(screen.queryByRole('alert')?.textContent).toBeUndefined();
  fireEvent.click(screen.getByRole('button',{name:'Save & Continue'}));
+ // The Assets step (15 Dec 2026) is optional: nothing chosen.
+ fireEvent.click(screen.getByRole('button',{name:'Save & Continue'}));
  upload('Upload Candidate photo','photo.jpg','image/jpeg');
  upload('Upload Aadhaar (masked display)','aadhaar.pdf','application/pdf');
  upload('Upload Driving licence','licence.pdf','application/pdf');
