@@ -91,3 +91,23 @@ it('adds a walk-in and an opening through the side panels',async()=>{
  await waitFor(()=>expect(posts).toHaveLength(2));
  expect(posts[1]).toMatchObject({action:'opening',siteId:MAJRI,job:'Dumper / Tipper',licence:'HMV',posts:1,minYears:2});
 });
+
+it('ranks for a Recruitment requisition and adds a person to it as Applied',async()=>{
+ const REQ='60000000-0000-4000-8000-000000000001';
+ const withReq=people.map(p=>p.key==='trial:1'?{...p,requisitions:[{openingId:REQ,number:'REQ/26-27/004',state:'Applied'}]}:p);
+ const posts=server({people:withReq,canRecruit:true,requisitions:[{id:REQ,number:'REQ/26-27/004',site:'Majri OB',siteId:MAJRI,designation:'Tipper Driver',department:'Driver',posts:5,finals:1,
+  experience:'3+ years',needBy:'2027-01-10',scheme:'HPC',job:'Dumper / Tipper',jobGuessed:false,licence:'HMV',minYears:3,salaryType:'HPC'}]});
+ render(<TalentPool grant={'a'.repeat(43)}/>);
+ await screen.findByText('Ravi Kumar');
+ expect(within(screen.getByRole('table')).getByText('REQ/26-27/004 · Applied')).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('tab',{name:'Fit Analyzer'}));
+ fireEvent.change(screen.getByLabelText('Opening'),{target:{value:'req:'+REQ}});
+ expect(screen.getByText(/1 of 5 filled/)).toBeInTheDocument();
+ const row=(name:string)=>[...document.querySelectorAll('.tp-fit')].find(r=>r.textContent?.includes(name)) as HTMLElement;
+ expect(row('Ravi Kumar')).toHaveTextContent('On REQ/26-27/004');
+ expect(within(row('Ravi Kumar')).queryByRole('button',{name:'Add to REQ/26-27/004'})).toBeNull();
+ fireEvent.click(within(row('Sunil Yadav')).getByRole('button',{name:'Add to REQ/26-27/004'}));
+ await waitFor(()=>expect(posts).toHaveLength(1));
+ expect(posts[0]).toEqual({action:'toRequisition',key:'pool:2',openingId:REQ});
+ expect(await screen.findByText(/Sunil Yadav is added to REQ\/26-27\/004 as Applied/)).toBeInTheDocument();
+});

@@ -5,7 +5,11 @@
 //  - trial candidates not joined (Vehicle Trial Forms: passed, waiting, cleared and joining pending, failed), read live;
 //  - ex-employees (Employee Master lines that have left), read live through the Dashboard's people reader, with the
 //    attendance of their last 6 months of service from the locked Final Report;
-//  - walk-ins and referrals Site HR adds (hr_talent_people). One Aadhaar, one line.
+//  - walk-ins and referrals Site HR adds (hr_talent_people). One Aadhaar, one line;
+//  - Recruitment Management's candidates kept "in the talent pool" when their opening was closed, read live.
+// Recruitment link (owner, 15 Dec 2026: "Talent Pool ko Recruitment openings se jod do"): the Fit Analyzer ranks for an
+// open driver / operator requisition (REQ/…), "Add to REQ/…" puts the person on it as an Applied candidate (source
+// Talent Pool), and every line says which requisitions its mobile is on.
 // Plus openings, shortlist / not-suitable marks and one set of fit weights (head office). The scores are worked out by
 // talent-fit.mjs, on the screen. Nothing here hires, approves, changes attendance or pays. Full Aadhaar never leaves
 // the server; the mobile is masked.
@@ -16,7 +20,8 @@ import {isProjectManager} from './pm-access.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {loadPeople, keeper, isoDate} from './dashboard-data.mjs';
 import {directorDecided} from './trial-review.mjs';
-import {JOBS, LICENCES, POOL_MONTHS, START_WEIGHTS, addMonths, checkWeights, jobsFromText, licenceClasses, region} from './talent-fit.mjs';
+import {MENU as RECRUITMENT_MENU} from './recruitment.mjs';
+import {JOBS, LICENCES, POOL_MONTHS, START_WEIGHTS, addMonths, checkWeights, jobsFromText, licenceClasses, region, stopsOf} from './talent-fit.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
 const text = value => value === null || value === undefined ? '' : String(value).trim();
@@ -27,7 +32,7 @@ const dayOf = value => value instanceof Date ? new Date(value.getTime() + 5.5 * 
 const isDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && dayOf(value) === value;
 export const maskMobile = value => { const d = digits(value).slice(-10); return d.length === 10 ? `${d.slice(0, 2)}•••••${d.slice(7)}` : ''; };
 export const maskAadhaar = value => { const d = digits(value); return d.length === 12 ? 'XXXX XXXX ' + d.slice(8) : ''; };
-const KEY = /^(trial|ex|pool):[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const KEY = /^(trial|ex|pool|rec):[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const SALARY_TYPES = ['HPC', 'Non-HPC', 'Site Staff', ''];
 const ROLE_NAMES = {pm: 'PM', ohr: 'Office HR', rhr: 'Regional HR', director: 'the Directors', trainer: 'the Driver Trainer'};
@@ -75,7 +80,7 @@ export function trialPerson(row, siteOf) {
     licence: {classes: licenceClasses(classText), till: isoDate(f['DL valid up to'] || f['DL valid up to dates']),
       onRecord: Boolean(text(f['Driving licence no. & class']) || text(f['Driving licence no.']) || text(f['Seen – Original driving licence']) === 'Yes')},
     trial: {result, on, jobs: jobsFromText(vehicle), stage: label, site: site?.name || text(data.site), cleared: stage === 'CLEARED', formNo: text(row.code)},
-    service: null, dob: isoDate(text(f['Date of birth / Age']).split(/[ (]/)[0]), mobile: maskMobile(f['Mobile no.']), aadhaar: maskAadhaar(aadhaar), aadhaarDigits: aadhaar,
+    service: null, dob: isoDate(text(f['Date of birth / Age']).split(/[ (]/)[0]), mobile: maskMobile(f['Mobile no.']), mobileDigits: digits(f['Mobile no.']).slice(-10), aadhaar: maskAadhaar(aadhaar), aadhaarDigits: aadhaar,
     home: text(f.Address).split(',').slice(-2).join(',').trim().slice(0, 60), near: site ? [site.name] : [],
     docs: {aadhaar: text(f['Seen – Aadhaar card']) === 'Yes' || aadhaar.length === 12, licence: text(f['Seen – Original driving licence']) === 'Yes', pan: false, bank: false, medical: false},
     directorRejected: director, directorRejectedOn: director ? dayOf(row.updated_at) : '', retrialFrom: isoDate(f['Re-trial allowed after (date)']),
@@ -94,7 +99,7 @@ export function exPerson(person, siteOf) {
     post: /driver/i.test(words) ? 'Driver' : /operator/i.test(words) ? 'Operator' : '', jobs, years: service,
     licence: {classes: licenceClasses(person.dlNo), till: person.dlTill || '', onRecord: Boolean(person.dlNo)}, trial: null,
     service: {site: site?.name || person.site, designation: person.designation, joined: person.joined || '', left: person.left || '', reason: text(person.exit), attendance: null},
-    dob: person.dob || '', mobile: maskMobile(person.mobile), aadhaar: maskAadhaar(person.aadhaar), aadhaarDigits: digits(person.aadhaar), home: '', near: site ? [site.name] : [],
+    dob: person.dob || '', mobile: maskMobile(person.mobile), mobileDigits: digits(person.mobile).slice(-10), aadhaar: maskAadhaar(person.aadhaar), aadhaarDigits: digits(person.aadhaar), home: '', near: site ? [site.name] : [],
     docs: {aadhaar: digits(person.aadhaar).length === 12, pan: Boolean(text(person.pan)), bank: Boolean(person.bank), licence: Boolean(text(person.dlNo)), medical: Boolean(person.medTill)},
     directorRejected: false, updated: person.left || '', employeeNumber: person.number || '',
   };
@@ -106,18 +111,47 @@ export function poolPerson(row) {
     key: 'pool:' + row.id, source: row.source, id: row.id, name: row.name, ref: row.source === 'referral' ? 'Referral' + (row.referred_by ? ' · ' + row.referred_by : '') : 'Walk-in',
     site: row.site, siteId: row.site_id, post: row.post, jobs: row.jobs || [], years: row.years === null || row.years === undefined ? null : Number(row.years),
     licence: {classes: row.licence_classes || [], till: dayOf(row.licence_till), onRecord: Boolean(text(row.licence_no) || (row.licence_classes || []).length)}, trial: null, service: null,
-    dob: dayOf(row.dob), mobile: maskMobile(row.mobile), aadhaar: maskAadhaar(row.aadhaar), aadhaarDigits: digits(row.aadhaar), home: row.home, near: row.near_sites || [],
+    dob: dayOf(row.dob), mobile: maskMobile(row.mobile), mobileDigits: digits(row.mobile).slice(-10), aadhaar: maskAadhaar(row.aadhaar), aadhaarDigits: digits(row.aadhaar), home: row.home, near: row.near_sites || [],
     docs: Object.fromEntries(['aadhaar', 'pan', 'bank', 'licence', 'medical'].map(k => [k, row.docs?.[k] === true])),
     directorRejected: false, referredBy: row.referred_by, remarks: row.remarks, updated: dayOf(row.added_at), addedBy: row.added_by,
   };
 }
 
+/** The first number of a text such as "3+ years", "5 yrs", "2-4 years" (null when there is none). */
+export const yearsOf = value => { const m = /(\d+(?:\.\d)?)/.exec(text(value)); const n = m ? Number(m[1]) : NaN; return Number.isFinite(n) && n < 60 ? n : null; };
+/** The job / vehicle of a requisition's designation, and whether it was only guessed from Driver / Operator. */
+export function requisitionJob(designation, department = '') {
+  const found = jobsFromText(`${designation} ${department}`)[0];
+  if (found) return {job: found, guessed: false};
+  return {job: /operator/i.test(designation) ? 'Excavator' : 'Dumper / Tipper', guessed: true};
+}
+/** An open Recruitment requisition as a need of the Fit Analyzer. */
+export function requisitionNeed(row) {
+  const {job, guessed} = requisitionJob(row.designation, row.department);
+  return {id: row.id, number: row.number, site: row.site, siteId: row.siteId, designation: row.designation, department: row.department, posts: row.posts,
+    finals: row.finals || 0, experience: row.experience, needBy: row.needBy || '', scheme: row.scheme, job, jobGuessed: guessed,
+    licence: JOBS.find(one => one.job === job).licence, minYears: Math.min(40, Math.floor(yearsOf(row.experience) ?? 0)),
+    salaryType: SALARY_TYPES.includes(row.scheme) ? row.scheme : ''};
+}
+/** A Recruitment candidate kept in the talent pool when the opening was closed. No Aadhaar is asked there. */
+export function recruitmentPerson(row) {
+  const words = `${row.designation} ${row.department}`, last = (row.history || []).at(-1);
+  return {
+    key: 'rec:' + row.id, source: 'recruitment', id: row.id, name: row.name, ref: `${row.number} · ${row.designation}`, site: row.site, siteId: row.siteId || null,
+    post: /driver/i.test(words) ? 'Driver' : /operator/i.test(words) ? 'Operator' : '', jobs: jobsFromText(`${words} ${row.licence}`), years: yearsOf(row.experience),
+    licence: {classes: licenceClasses(row.licence), till: '', onRecord: Boolean(text(row.licence))}, trial: null, service: null,
+    dob: '', mobile: maskMobile(row.mobile), mobileDigits: digits(row.mobile).slice(-10), aadhaar: '', aadhaarDigits: '', home: text(row.place).slice(0, 60), near: row.site ? [row.site] : [],
+    docs: {aadhaar: false, pan: false, bank: false, licence: false, medical: false}, directorRejected: false,
+    updated: dayOf(last?.at ? new Date(last.at) : row.addedAt) || '', employeeNumber: '', tfNumber: text(row.tfNumber),
+  };
+}
+
 /**
- * The pool from its three sources, for every site (the caller narrows to the login's sites). A trial candidate who is
+ * The pool from its sources, for every site (the caller narrows to the login's sites). A trial candidate who is
  * also an ex-employee (same Aadhaar) is one line, the ex-employee's, carrying the trial. A trial whose candidate has
  * joined, or who works with Caliber now, is left out. A Director-rejected Aadhaar marks every line holding it.
  */
-export function buildPool({sites, trials, joinedTrials, people, poolRows}) {
+export function buildPool({sites, trials, joinedTrials, people, poolRows, recruitRows = []}) {
   const siteOf = siteMatcher(sites), joined = new Set(joinedTrials), active = new Set();
   const activeAadhaar = new Set();
   for (const person of people) if (!person.gone) { if (person.number) active.add(person.number); if (digits(person.aadhaar).length === 12) activeAadhaar.add(digits(person.aadhaar)); }
@@ -150,6 +184,15 @@ export function buildPool({sites, trials, joinedTrials, people, poolRows}) {
   }
   const lines = [...trialLines, ...exLines, ...poolRows.map(poolPerson)];
   for (const line of lines) if (rejected.has(line.aadhaarDigits)) line.directorRejected = true;
+  // A Recruitment candidate whose mobile is already a line (or a person working now) is that line, never a second one.
+  const mobiles = new Set(lines.map(line => line.mobileDigits).filter(m => m.length === 10));
+  for (const person of people) if (!person.gone && digits(person.mobile).length >= 10) mobiles.add(digits(person.mobile).slice(-10));
+  for (const row of recruitRows) {
+    const line = recruitmentPerson(row);
+    if (line.mobileDigits.length === 10 && mobiles.has(line.mobileDigits)) continue;
+    mobiles.add(line.mobileDigits);
+    lines.push(line);
+  }
   return lines;
 }
 
@@ -169,6 +212,21 @@ export const attendanceOf = row => {
 
 const OPENING_COLUMNS = `id,code,site_id AS "siteId",site,job,post,licence,min_years AS "minYears",posts,salary_type AS "salaryType",prefer_local AS "preferLocal",remarks,
   added_by AS "addedBy",added_at AS "addedAt",closed_by AS "closedBy",closed_at AS "closedAt",close_reason AS "closeReason"`;
+/** Recruitment candidates kept in the talent pool (opening closed), with their opening. */
+const RECRUIT_POOL_SQL = `SELECT c.id::text AS id,c.name,c.mobile,c.place,c.experience,c.licence,c.tf_number AS "tfNumber",c.history,c.added_at AS "addedAt",
+  o.number,o.designation,o.department,o.site,o.site_id::text AS "siteId"
+ FROM hr_recruitment_candidates c JOIN hr_recruitment_openings o ON o.id=c.opening_id
+ WHERE c.pool AND c.rejected='' AND c.added_at>now()-interval '3 years'`;
+/** Open driver / operator requisitions of the login's sites. */
+const REQUISITIONS_SQL = `SELECT o.id::text AS id,o.number,o.site,o.site_id::text AS "siteId",o.designation,o.department,o.posts,o.experience,o.scheme,
+  to_char(o.need_by,'YYYY-MM-DD') AS "needBy",(SELECT count(*)::int FROM hr_recruitment_candidates c WHERE c.opening_id=o.id AND c.stage='Final' AND c.rejected='') AS finals
+ FROM hr_recruitment_openings o WHERE o.status='OPEN' AND o.track='driver' AND ($1::uuid[] IS NULL OR o.site_id=ANY($1)) ORDER BY o.created_at DESC LIMIT 200`;
+/** The requisitions a mobile is on, at the login's sites. */
+const ON_REQUISITIONS_SQL = `SELECT c.mobile,o.id::text AS "openingId",o.number,o.status,c.stage,c.rejected,c.pool
+ FROM hr_recruitment_candidates c JOIN hr_recruitment_openings o ON o.id=c.opening_id
+ WHERE c.mobile=ANY($1::text[]) AND ($2::uuid[] IS NULL OR o.site_id=ANY($2)) ORDER BY c.added_at DESC`;
+const TF_NUMBER = /^TF\/\d{4}-\d{2}\/\d{3,}$/i;
+const recruitState = row => row.rejected ? 'Not selected' : row.pool ? 'Kept in pool' : row.status === 'CLOSED' ? row.stage + ' (closed)' : row.stage;
 const POOL_COLUMNS = `id,aadhaar,name,mobile,dob,home,near_sites,source,referred_by,post,jobs,years,licence_classes,licence_no,licence_till,docs,remarks,site_id,site,added_by,added_at`;
 
 export function createTalentPool(pool, {today = indiaDay, now = Date.now, log = console.error, readPeople = loadPeople} = {}) {
@@ -207,13 +265,61 @@ export function createTalentPool(pool, {today = indiaDay, now = Date.now, log = 
     const sites = await sitesRead();
     const [{trials, joined}, people] = [await trialsRead(), await peopleRead()];
     const poolRows = (await pool.query(`SELECT ${POOL_COLUMNS} FROM hr_talent_people WHERE removed_at IS NULL`)).rows;
+    let recruitRows = [];
+    try { recruitRows = (await pool.query(RECRUIT_POOL_SQL)).rows; } catch (error) { log('Talent Pool: Recruitment candidates not read: ' + (error?.message || error)); }
     const since = addMonths(day, -POOL_MONTHS);
-    const all = buildPool({sites, trials, joinedTrials: joined, people: people.people, poolRows});
+    const all = buildPool({sites, trials, joinedTrials: joined, people: people.people, poolRows, recruitRows});
     const mine = all.filter(line => scope === null || (line.siteId && scope.includes(line.siteId)));
     const recent = mine.filter(line => older || (line.updated && line.updated >= since));
     return {scope, sites, day, all: mine, lines: recent, olderCount: mine.length - mine.filter(line => line.updated && line.updated >= since).length};
   }
-  const strip = line => { const {aadhaarDigits, employeeNumber: _number, ...rest} = line; return rest; };
+  const strip = line => { const {aadhaarDigits, employeeNumber: _number, mobileDigits, ...rest} = line; return rest; };
+  const mayRecruit = profile => grantedMenus(profile).has(RECRUITMENT_MENU);
+  /** Each line gets the requisitions its mobile is on (newest first, five at most). Never a reason to fail the page. */
+  async function onRequisitions(lines, scope) {
+    const mobiles = [...new Set(lines.map(line => line.mobileDigits).filter(m => m?.length === 10))];
+    if (!mobiles.length) return;
+    try {
+      const rows = (await pool.query(ON_REQUISITIONS_SQL, [mobiles, scope])).rows, byMobile = new Map();
+      for (const row of rows) { const list = byMobile.get(row.mobile) || []; if (list.length < 5) list.push({openingId: row.openingId, number: row.number, state: recruitState(row)}); byMobile.set(row.mobile, list); }
+      for (const line of lines) { const list = byMobile.get(line.mobileDigits); if (list) line.requisitions = list; }
+    } catch (error) { log('Talent Pool: Recruitment links not read: ' + (error?.message || error)); }
+  }
+  async function requisitionsFor(profile, scope) {
+    if (!mayRecruit(profile)) return [];
+    try { return (await pool.query(REQUISITIONS_SQL, [scope])).rows.map(requisitionNeed); }
+    catch (error) { log('Talent Pool: requisitions not read: ' + (error?.message || error)); return []; }
+  }
+
+  /** Talent Pool → Recruitment: the person goes on an open requisition as an Applied candidate (source Talent Pool). */
+  async function toRequisition(profile, input, scope) {
+    if (!mayRecruit(profile)) throw fail('Recruitment Management access is required to add a person to a requisition.', 403);
+    const key = text(input?.key), openingId = text(input?.openingId);
+    if (!KEY.test(key)) throw fail('Choose the person.');
+    if (!UUID.test(openingId)) throw fail('Choose the requisition.');
+    const {all, day} = await poolFor(profile, true);
+    const person = all.find(line => line.key === key);
+    if (!person) throw fail('This person is not in the pool of your sites.', 404);
+    const mobile = person.mobileDigits;
+    if (!/^[6-9]\d{9}$/.test(mobile || '')) throw fail(`${person.name} has no 10-digit mobile number on record: Recruitment needs one. Add the candidate in Recruitment Management by hand.`, 409);
+    return inTransaction(async db => {
+      const opening = (await db.query(`SELECT id::text AS id,number,site,site_id::text AS "siteId",designation,department,posts,experience,scheme,track,status
+        FROM hr_recruitment_openings WHERE id::text=$1 AND ($2::uuid[] IS NULL OR site_id=ANY($2)) FOR UPDATE`, [openingId, scope])).rows[0];
+      if (!opening) throw fail('This requisition is not one of your sites.', 404);
+      if (opening.status !== 'OPEN') throw fail(`${opening.number} is not open: candidates are added only to an open requisition.`, 409);
+      const need = requisitionNeed(opening), stops = stopsOf(person, need, day);
+      if (stops.length) throw fail(`${person.name} cannot be taken: ${stops[0]}.`, 409);
+      const tf = person.trial?.result === 'PASS' && opening.track === 'driver' && TF_NUMBER.test(person.trial.formNo || '') ? person.trial.formNo.toUpperCase() : '';
+      const id = randomUUID(), at = new Date().toISOString();
+      const added = await db.query(`INSERT INTO hr_recruitment_candidates(id,opening_id,name,mobile,email,place,experience,expected_salary,licence,source,stage,tf_number,history,added_by)
+        VALUES($1,$2,$3,$4,'',$5,$6,'',$7,'Talent Pool','Applied',$8,$9,$10) ON CONFLICT (opening_id,mobile) DO NOTHING`,
+      [id, opening.id, person.name.slice(0, 80), mobile, (person.home || person.site || '').slice(0, 80), person.years === null ? '' : `${person.years} years`,
+        (person.licence.classes.join(' + ') || '').slice(0, 60), tf, JSON.stringify([{at, by: profile.actor, action: 'Applied', note: `Talent Pool (${person.ref || person.source})`}]), profile.actor]);
+      if (!added.rowCount) throw fail(`${person.name} (${maskMobile(mobile)}) is already on ${opening.number}.`, 409);
+      await audit(db, profile, 'TO_REQUISITION', id, {key, name: person.name, mobile: maskMobile(mobile), number: opening.number, site: opening.site, ...(tf ? {tfNumber: tf} : {})});
+      return {added: true, number: opening.number, id};
+    });
+  }
   const audit = (db, profile, action, id, detail) => db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'talentPool',$3,$4)", [profile.actor, action, id, detail]);
   async function inTransaction(work) {
     const db = await pool.connect();
@@ -302,6 +408,8 @@ export function createTalentPool(pool, {today = indiaDay, now = Date.now, log = 
       const older = params?.get?.('older') === '1';
       const {scope, sites, day, lines, olderCount} = await poolFor(profile, older);
       const attendanceRead = await attendance(lines, day);
+      await onRequisitions(lines, scope);
+      const requisitions = await requisitionsFor(profile, scope);
       const openings = (await pool.query(`SELECT ${OPENING_COLUMNS} FROM hr_talent_openings WHERE ($1::uuid[] IS NULL OR site_id=ANY($1))
         ORDER BY (closed_at IS NOT NULL),added_at DESC LIMIT 500`, [scope])).rows;
       const marks = (await pool.query(`SELECT id,person_key AS key,opening_id AS "openingId",mark,reason,added_by AS "by",added_at AS "at" FROM hr_talent_marks
@@ -311,7 +419,7 @@ export function createTalentPool(pool, {today = indiaDay, now = Date.now, log = 
         sites: sites.filter(site => scope === null || scope.includes(site.id)).map(site => ({...site, region: region(site)})),
         allSites: sites.map(site => ({name: site.name, code: site.code, region: region(site)})),
         openings, marks, weights: {...START_WEIGHTS, ...(rules?.weights || {})}, rulesVersion: rules?.version || 0, rulesBy: rules?.by || '', rulesAt: rules?.at || null,
-        canEditRules: mayEditRules(scope)};
+        canEditRules: mayEditRules(scope), requisitions, canRecruit: mayRecruit(profile)};
     },
     /** POST /api/talent-pool {action, ...}. */
     async talentPoolAction(profile, input) {
@@ -319,6 +427,7 @@ export function createTalentPool(pool, {today = indiaDay, now = Date.now, log = 
       const scope = await siteIds(pool, profile), action = text(input?.action);
       if (action === 'add') return addPerson(profile, input, scope);
       if (action === 'opening') return addOpening(profile, input, scope);
+      if (action === 'toRequisition') return toRequisition(profile, input, scope);
       if (action === 'remove' || action === 'closeOpening') {
         const id = text(input?.id), reason = text(input?.reason);
         if (!UUID.test(id)) throw fail('Choose the line.');
