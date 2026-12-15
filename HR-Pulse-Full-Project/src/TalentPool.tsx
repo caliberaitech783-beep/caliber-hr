@@ -52,7 +52,7 @@ function Source({person}:{person:TalentPerson}){const [label,cls]=SOURCES[person
 
 export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:TalentStep)=>void}){
  const[data,setData]=useState<Pool|null>(null),[older,setOlder]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState('');
- const[tab,setTab]=useState<Tab>('Talent Pool'),[filter,setFilter]=useState<Filter>(''),[job,setJob]=useState(''),[regionF,setRegionF]=useState(''),[query,setQuery]=useState('');
+ const[tab,setTab]=useState<Tab>('Talent Pool'),[filter,setFilter]=useState<Filter>(''),[job,setJob]=useState(''),[regionF,setRegionF]=useState(''),[siteF,setSiteF]=useState(''),[query,setQuery]=useState('');
  const[need,setNeed]=useState<NeedForm|null>(null),[hide,setHide]=useState(false),[picks,setPicks]=useState<string[]>([]);
  const[weights,setWeights]=useState<Weights>({...START_WEIGHTS});
  const[profileKey,setProfileKey]=useState(''),[comparing,setComparing]=useState(false),[adding,setAdding]=useState(false),[opening,setOpening]=useState(false);
@@ -82,9 +82,13 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
   if(filter&&filter!=='new'&&filter!=='blocked'&&p.source!==filter)return false;
   if(job&&!p.jobs.includes(job))return false;
   if(regionF&&!p.near.some(n=>sitesForFit.find(s=>s.name===n)?.region===regionF))return false;
+  if(siteF&&p.site!==siteF)return false;
   const q=query.trim().toLowerCase();
   return !q||[p.name,p.ref,p.site,p.home,p.service?.designation||''].join(' ').toLowerCase().includes(q);
  });
+ const regionOf=(name:string)=>sitesForFit.find(s=>s.name===name)?.region||'';
+ const siteOptions=useMemo(()=>{const n=new Map<string,number>();for(const p of people)if(p.site&&(!regionF||!regionOf(p.site)||regionOf(p.site)===regionF))n.set(p.site,(n.get(p.site)||0)+1);
+  return [...n].map(([name,count])=>({name,count})).sort((a,b)=>site(a.name).localeCompare(site(b.name)));},[people,regionF,sitesForFit]);
  const status=(p:TalentPerson):[string,string]=>{const s=stopsOf(p,null,today);if(s.length)return ['Cannot be taken','bad'];if(notSuitable.has(p.key))return ['Not suitable','grey'];if(shortlisted(p.key))return ['Shortlisted','info'];
   if(p.trial?.cleared)return ['Joining pending','ok'];if(p.trial&&p.trial.stage.startsWith('With'))return ['In approval','warn'];return ['Available','ok'];};
  const table=useTableSort(shown,(p,key)=>key==='name'?p.name:key==='source'?SOURCES[p.source]?.[0]:key==='post'?p.post:key==='licence'?p.licence.till:key==='years'?p.years:key==='trial'?p.trial?.on:
@@ -114,7 +118,8 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
   {tab==='Talent Pool'&&<div className="mp-card">
    <div className="tp-bar-row"><Pills label="Source" options={FILTERS} value={filter} onChange={setFilter}/>
     <select aria-label="Job" value={job} onChange={e=>setJob(e.target.value)}><option value="">All jobs</option>{JOBS.map(j=><option key={j.job}>{j.job}</option>)}</select>
-    <select aria-label="Region" value={regionF} onChange={e=>setRegionF(e.target.value)}><option value="">NCL and WCL</option><option>NCL</option><option>WCL</option></select>
+    <select aria-label="Region" value={regionF} onChange={e=>{const r=e.target.value;setRegionF(r);if(r&&siteF&&regionOf(siteF)&&regionOf(siteF)!==r)setSiteF('');}}><option value="">NCL and WCL</option><option>NCL</option><option>WCL</option></select>
+    <select aria-label="Site" value={siteF} onChange={e=>setSiteF(e.target.value)}><option value="">All sites</option>{siteOptions.map(o=><option key={o.name} value={o.name}>{site(o.name)} ({o.count})</option>)}{siteF&&!siteOptions.some(o=>o.name===siteF)&&<option value={siteF}>{site(siteF)} (0)</option>}</select>
     <label className="tp-search"><Search size={15}/><input type="search" aria-label="Search the pool" placeholder="Name, TF no., Employee ID, site" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <label className="tp-check"><input type="checkbox" checked={older} onChange={e=>setOlder(e.target.checked)}/> Show older too{!older&&data.olderCount?` (${data.olderCount})`:''}</label>
     <span className="mp-note">{shown.length} of {people.length}</span></div>

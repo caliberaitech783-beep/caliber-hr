@@ -111,3 +111,17 @@ it('Not suitable takes its reason from a list',async()=>{
  await waitFor(()=>expect(posts).toHaveLength(1));
  expect(posts[0]).toMatchObject({action:'notSuitable',key:'pool:2',reason:'Not enough experience'});
 });
+
+it('narrows the pool to one site with the Site list (owner, 15 Dec 2026: "need ther location tab to select here")',async()=>{
+ server({people:[...people,{...base,key:'pool:9',id:'40000000-0000-4000-8000-000000000009',name:'Sasti Walkin',ref:'Walk-in',site:'Sasti OB',near:['Sasti OB'],jobs:['Dumper / Tipper'],years:3}]});
+ render(<TalentPool grant={'a'.repeat(43)}/>);
+ await screen.findByText('Sasti Walkin');
+ const pick=screen.getByLabelText('Site') as HTMLSelectElement;
+ expect([...pick.options].map(o=>o.textContent)).toEqual(['All sites','Majri OB (4)','Sasti OB (1)']);
+ fireEvent.change(pick,{target:{value:'Sasti OB'}});
+ const table=screen.getByRole('table');
+ expect(within(table).getByText('Sasti Walkin')).toBeInTheDocument();
+ expect(within(table).queryByText('Ravi Kumar')).toBeNull();
+ fireEvent.change(pick,{target:{value:''}});
+ expect(within(screen.getByRole('table')).getByText('Ravi Kumar')).toBeInTheDocument();
+});
