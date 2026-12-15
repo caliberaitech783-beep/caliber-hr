@@ -23,6 +23,7 @@ import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
 import {createBiometricExceptions} from './biometric-exceptions.mjs';
 import {createMessMaster,loadMessMaster} from './mess-master.mjs';
 import {createPaidTraining} from './paid-training.mjs';
+import {createCompliance} from './compliance.mjs';
 import {createTalentPool} from './talent-pool.mjs';
 import {createRecruitment} from './recruitment.mjs';
 import {createSalaryHeads} from './salary-heads.mjs';
@@ -389,6 +390,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createMessMaster(pool),
     ...createSalaryHeads(pool),
     ...createPaidTraining(pool),...createRecruitment(pool),...createCompOff(pool),
+    /* Compliance & Statutory (compliance.mjs, owner 15 Dec 2026). */
+    ...createCompliance(pool),
     /* Employee Management › Talent Pool and Fit Analyzer (talent-pool.mjs, owner 15 Dec 2026). */
     ...createTalentPool(pool),
     ...createLoans(pool),

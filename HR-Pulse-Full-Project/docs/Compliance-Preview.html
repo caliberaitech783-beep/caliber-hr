@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compliance &amp; Statutory: preview</title>
+<meta name="claude:search" content="A clickable preview of an HR compliance and statutory page, with tabs for a monthly filing calendar, step-by-step PF, ESIC, professional tax and TDS filing, contract labour and mine checks, registers, employee checks, licences and an inspection file. All figures are sample data. Also called a statutory compliance tracker or compliance calendar.">
+<style>
+:root{--p:#522e90;--k:#a92b79;--r:#f44755;--soft:#f3edf9;--line:#e4d7ed;--ink:#1f1830;--mut:#6b6280;--ok:#1d7a46;--okb:#e3f4ea;--wa:#9a5b00;--wab:#fff1d6;--ba:#b3261e;--bab:#fde4e2;--gr:#5f5a6b;--grb:#eeecf1}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#faf8fc}
+.bar{background:linear-gradient(110deg,var(--p),var(--k) 58%,var(--r));color:#fff;padding:14px 22px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.bar h1{font-size:19px;margin:0;font-weight:650}
+.bar .tag{background:rgba(255,255,255,.2);border-radius:20px;padding:2px 10px;font-size:12px}
+.bar .sp{flex:1}
+.bar select{border:0;border-radius:6px;padding:5px 8px;font:inherit}
+.note{background:var(--wab);color:#5a3a00;border-bottom:1px solid #f0d9a8;padding:8px 22px;font-size:13px}
+.tabs{display:flex;gap:4px;padding:10px 22px 0;flex-wrap:wrap;border-bottom:1px solid var(--line);background:#fff;position:sticky;top:0;z-index:5}
+.tabs button{border:0;background:none;padding:9px 13px;font:inherit;color:var(--mut);border-bottom:3px solid transparent;cursor:pointer;border-radius:6px 6px 0 0}
+.tabs button:hover{background:var(--soft)}
+.tabs button[aria-selected=true]{color:var(--p);border-bottom-color:var(--k);font-weight:600}
+.tabs .n{background:var(--bab);color:var(--ba);border-radius:10px;padding:0 6px;font-size:11px;margin-left:4px;font-weight:700}
+main{padding:18px 22px 60px;max-width:1280px}
+section[hidden]{display:none}
+h2{font-size:17px;margin:4px 0 4px;color:var(--p)}
+h3{font-size:15px;margin:18px 0 8px}
+p.lead{color:var(--mut);margin:0 0 14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:16px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer;text-align:left;font:inherit}
+.tile:hover{border-color:var(--k)}
+.tile b{display:block;font-size:26px;line-height:1.1}
+.tile span{color:var(--mut);font-size:12.5px}
+.tile.bad b{color:var(--ba)} .tile.warn b{color:var(--wa)} .tile.good b{color:var(--ok)}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+table{border-collapse:collapse;width:100%;background:#fff}
+th,td{padding:7px 9px;border-bottom:1px solid #efe8f4;text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--mut);font-weight:600;background:#fbf9fd;position:sticky;top:42px}
+tr.click{cursor:pointer} tr.click:hover td{background:#faf5fd}
+.pill{display:inline-block;border-radius:12px;padding:1px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.done{background:var(--okb);color:var(--ok)} .due{background:var(--wab);color:var(--wa)} .over{background:var(--bab);color:var(--ba)} .na{background:var(--grb);color:var(--gr)} .wait{background:#e6eefc;color:#234b9a}
+.btn{border:1px solid var(--p);background:var(--p);color:#fff;border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+.btn.o{background:#fff;color:var(--p)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.small{font-size:12px;color:var(--mut)}
+.cycle{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:6px 0 4px}
+.cycle div{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;position:relative}
+.cycle div b{display:block;color:var(--p);font-size:13px;margin-bottom:2px}
+.cycle div i{font-style:normal;color:var(--k);font-weight:700}
+.stepbar{display:flex;gap:3px}
+.stepbar span{width:16px;height:7px;border-radius:3px;background:#e6e0ec}
+.stepbar span.d{background:var(--ok)} .stepbar span.c{background:var(--wa)}
+.flex{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.warnbox{border-left:4px solid var(--wa);background:var(--wab);padding:8px 12px;border-radius:6px;margin:8px 0;font-size:13px}
+.infobox{border-left:4px solid var(--p);background:var(--soft);padding:8px 12px;border-radius:6px;margin:8px 0;font-size:13px}
+.badbox{border-left:4px solid var(--ba);background:var(--bab);padding:8px 12px;border-radius:6px;margin:8px 0;font-size:13px}
+/* side panel */
+.shade{position:fixed;inset:0;background:rgba(30,15,50,.35);z-index:20}
+.panel{position:fixed;top:0;right:0;bottom:0;width:min(720px,96vw);background:#fff;z-index:21;overflow:auto;box-shadow:-8px 0 30px rgba(0,0,0,.18);padding:18px 22px 40px}
+.panel .x{float:right;border:0;background:var(--soft);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
+.steps{list-style:none;padding:0;margin:14px 0;counter-reset:s}
+.steps>li{position:relative;padding:0 0 16px 44px;border-left:2px solid var(--line);margin-left:15px}
+.steps>li:last-child{border-left-color:transparent}
+.steps>li::before{counter-increment:s;content:counter(s);position:absolute;left:-16px;top:-2px;width:30px;height:30px;border-radius:50%;background:#e6e0ec;color:var(--mut);display:grid;place-items:center;font-weight:700}
+.steps>li.d::before{background:var(--ok);color:#fff;content:"✓"}
+.steps>li.c::before{background:var(--wa);color:#fff}
+.steps>li>b{display:block;font-size:14px}
+.steps li .who{font-size:12px;color:var(--k);font-weight:600}
+.steps li ul{margin:4px 0 6px;padding-left:18px;color:#3a3348;font-size:13px}
+.steps li .act{margin-top:6px}
+.field{display:grid;grid-template-columns:160px 1fr;gap:6px 10px;align-items:center;margin:8px 0}
+.field input{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:860px){.cycle{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}}
+.bar2{height:8px;border-radius:4px;background:#eee;overflow:hidden;min-width:90px}
+.bar2 i{display:block;height:100%;background:var(--ok)}
+.bar2 i.w{background:var(--wa)} .bar2 i.b{background:var(--ba)}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Compliance &amp; Statutory</h1><span class="tag">PREVIEW · sample figures only</span>
+  <span class="sp"></span>
+  <label>Company <select><option>Caliber (all companies)</option><option>CMPL SCR Joint Venture</option></select></label>
+  <label>Site <select id="siteSel"><option>All my sites</option><option>Majri OC</option><option>Sasti OC</option><option>Dhoptala OC</option><option>Gauri Pauni OC</option><option>Jayant OB</option><option>Dudhichua OB East</option><option>Dudhichua OB West</option><option>Nagpur office</option><option>Chandrapur HO</option></select></label>
+  <label>Wage month <select><option>November 2026</option><option>October 2026</option></select></label>
+</div>
+<div class="note">This is a clickable picture of the page, not the live page. Every number, name and challan number in it is made up. Nothing here reads or changes HR Pulse. Due dates and rates marked <b>“confirm”</b> must be checked by your PF / labour consultant before the page is built.</div>
+
+<div class="tabs" role="tablist" id="tabs">
+  <button role="tab" data-t="ov" aria-selected="true">Overview <span class="n">3</span></button>
+  <button role="tab" data-t="mo">Monthly filing</button>
+  <button role="tab" data-t="cl">Contract labour &amp; Mines</button>
+  <button role="tab" data-t="rg">Registers</button>
+  <button role="tab" data-t="eg">Employee checks <span class="n">412</span></button>
+  <button role="tab" data-t="li">Licences <span class="n">2</span></button>
+  <button role="tab" data-t="yr">Quarterly &amp; yearly</button>
+  <button role="tab" data-t="ev">Inspection file</button>
+  <button role="tab" data-t="ms">Compliance Master</button>
+</div>
+
+<main>
+<!-- OVERVIEW -->
+<section id="ov">
+  <h2>What is due, what is done</h2>
+  <p class="lead">Each month HR Pulse lists every compliance task for each site and shows how far it has got. Click a line to see its steps.</p>
+  <div class="tiles">
+    <button class="tile bad" data-go="mo"><b>1</b><span>Overdue (TDS deposit, Gauri Pauni OC)</span></button>
+    <button class="tile warn" data-go="mo"><b>9</b><span>Due in the next 15 days</span></button>
+    <button class="tile good" data-go="mo"><b>14</b><span>Done for November wages</span></button>
+    <button class="tile warn" data-go="li"><b>2</b><span>Licences ending within 60 days</span></button>
+    <button class="tile bad" data-go="eg"><b>412</b><span>Employees with a gap (UAN, ESIC, IME…)</span></button>
+    <button class="tile bad" data-go="cl"><b>1</b><span>Site above its licensed number of workers</span></button>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">The monthly cycle: who does what</h3>
+    <div class="cycle">
+      <div><i>1</i><b>Salary locked</b>Final Report locked, payslips or the Pulse-II sheet approved. <span class="small">Automatic</span></div>
+      <div><i>2</i><b>Check people</b>UAN, ESIC number, PF wage, ESIC limit, Aadhaar. <span class="small">Site HR</span></div>
+      <div><i>3</i><b>Make the file</b>PF ECR, ESIC sheet, PT and TDS statements from the salary. <span class="small">Office HR</span></div>
+      <div><i>4</i><b>Upload on the portal</b>EPFO, ESIC, state PT site. Done outside HR Pulse. <span class="small">Office HR</span></div>
+      <div><i>5</i><b>Pay and record</b>Challan / TRRN number, date, amount, the challan PDF. <span class="small">Office HR</span></div>
+      <div><i>6</i><b>Checked</b>Regional HR ticks it. The month's file is then closed. <span class="small">Regional HR</span></div>
+    </div>
+    <p class="small">Reminders go out on the CALIBER HR bot to the person of the current step 5 days, 2 days and on the day before the due date, and to Regional HR when a task is late.</p>
+  </div>
+
+  <h3>December 2026 calendar (for November wages)</h3>
+  <table id="calTable">
+    <thead><tr><th>Due</th><th>Task</th><th>Law</th><th>Sites</th><th>Progress</th><th>Status</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+
+<!-- MONTHLY -->
+<section id="mo" hidden>
+  <h2>Monthly filing: November 2026 wages</h2>
+  <p class="lead">One line per task and establishment. The amounts come from the salary that was locked; HR only types what the portal gives back. Click a line to open its six steps.</p>
+  <table id="moTable">
+    <thead><tr><th>Task</th><th>Establishment / code</th><th>Employees</th><th>Amount from salary</th><th>Paid</th><th>Due</th><th>Steps</th><th>Status</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="infobox"><b>Late payment.</b> When PF is paid after the 15th, the page shows the days late and the interest (12% a year) the portal will add; damages are worked out by EPFO and are only noted. The same for ESIC. HR Pulse never pays anything: it only keeps the record.</div>
+</section>
+
+<!-- CONTRACT LABOUR & MINES -->
+<section id="cl" hidden>
+  <h2>Contract labour and mine rules, site by site</h2>
+  <p class="lead">For each coal site: the contractor licence and work order from the principal employer (NCL / WCL), how many workers it allows against how many Employee Master has there today, and the mine training and medical checks each worker must have.</p>
+  <table id="clTable">
+    <thead><tr><th>Site</th><th>Principal employer</th><th>Licence no.</th><th>Valid to</th><th>Workers allowed</th><th>On Employee Master</th><th>VTC due</th><th>Medical (IME / PME) due</th><th>Half-yearly return</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="badbox"><b>Majri OC has 812 active workers; its licence allows 800.</b> Either the licence is amended for more workers, or nobody new joins Majri OC. The joining form would warn Site HR when a new joining takes a site over its licensed number (warn only, or stop: your choice).</div>
+  <div class="grid2">
+    <div class="card"><h3 style="margin-top:0">Steps for a new worker at a mine</h3>
+      <ol class="steps">
+        <li class="d"><b>Joining form approved</b><span class="who">Site HR → Directors</span><ul><li>Age 18 or more (already checked)</li></ul></li>
+        <li class="d"><b>Initial medical examination (IME)</b><span class="who">Site HR</span><ul><li>Date and result (Fit / Unfit) on the VTC / IME form, certificate uploaded</li></ul></li>
+        <li class="c"><b>Basic vocational training (VTC)</b><span class="who">Site HR</span><ul><li>OD of Duty type VTC training, certificate number entered</li><li>Not put on a trip card until this is done (your choice)</li></ul></li>
+        <li><b>Entered in the register of workmen</b><span class="who">Automatic</span><ul><li>From Employee Master, with the date of joining</li></ul></li>
+        <li><b>Periodic medical and refresher training</b><span class="who">Reminder</span><ul><li>Next dates worked out from the last ones, interval from the Compliance Master (confirm: 5 years for both)</li></ul></li>
+      </ol>
+    </div>
+    <div class="card"><h3 style="margin-top:0">What HR Pulse already holds and what it does not</h3>
+      <table>
+        <tr><td>Workers per site, joining and leaving dates</td><td><span class="pill done">Held</span></td></tr>
+        <tr><td>Attendance (muster) and wages</td><td><span class="pill done">Held</span></td></tr>
+        <tr><td>VTC days (OD of duty type VTC)</td><td><span class="pill done">Held</span></td></tr>
+        <tr><td>VTC certificate number and date</td><td><span class="pill na">Not held yet</span></td></tr>
+        <tr><td>IME / PME date and result</td><td><span class="pill wait">Only in the browser form</span></td></tr>
+        <tr><td>Contractor licence, work order, workers allowed</td><td><span class="pill na">Not held yet</span></td></tr>
+        <tr><td>Accidents, first aid, notices</td><td><span class="pill na">Not held</span></td></tr>
+      </table>
+      <p class="small">“Not held yet” would be added by this build. “Not held” stays out unless you ask for it.</p>
+    </div>
+  </div>
+</section>
+
+<!-- REGISTERS -->
+<section id="rg" hidden>
+  <h2>Registers, made from what HR Pulse already has</h2>
+  <p class="lead">Choose a site and a month and download the register. Nothing is typed again: each register is read from the page named under “From”. A register whose data is not held says so and is never filled with guesses.</p>
+  <table id="rgTable">
+    <thead><tr><th>Register</th><th>From</th><th>November 2026, Majri OC</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="infobox">The registers are laid out in the forms of the rules in force for each site. Since 21 November 2025 the four Labour Codes apply; where their rules for a form are not yet in use, the older forms (contract labour, mines, wages) are kept. Which form layout each site uses is set in the Compliance Master, so it can be changed without a new build.</div>
+</section>
+
+<!-- EMPLOYEE CHECKS -->
+<section id="eg" hidden>
+  <h2>Employee checks</h2>
+  <p class="lead">People whose details would make a filing fail or a register incomplete. Click a line to see the people; each name opens Edit on Employee Master.</p>
+  <table id="egTable">
+    <thead><tr><th>Check</th><th>Why it matters</th><th>Majri</th><th>Sasti</th><th>Dhoptala</th><th>Gauri Pauni</th><th>Jayant</th><th>Dudhichua E</th><th>Dudhichua W</th><th>Offices</th><th>Total</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+
+<!-- LICENCES -->
+<section id="li" hidden>
+  <h2>Licences and registrations</h2>
+  <p class="lead">One line per number the company holds. A line ending within 60 days turns orange and Office HR and Regional HR get a reminder on the CALIBER HR bot at 60, 30 and 7 days. Renewing adds a new line; the old one is kept.</p>
+  <div class="flex" style="margin-bottom:10px"><button class="btn">+ Add licence / registration</button><span class="small">Head office login only; site logins read.</span></div>
+  <table id="liTable">
+    <thead><tr><th>What</th><th>Number</th><th>For</th><th>Issued by</th><th>Valid to</th><th>Copy</th><th>Status</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+
+<!-- YEARLY -->
+<section id="yr" hidden>
+  <h2>Quarterly, half-yearly and yearly</h2>
+  <p class="lead">Tasks that come round less often. Each has the same steps as a monthly task (prepare, file, record, check); amounts are worked out from the year's salary where HR Pulse holds it.</p>
+  <table id="yrTable">
+    <thead><tr><th>Task</th><th>How often</th><th>Next due</th><th>What HR Pulse prepares</th><th>Status</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="card"><h3 style="margin-top:0">Bonus, step by step (example: year April 2025 to March 2026)</h3>
+    <ol class="steps">
+      <li class="d"><b>Who is eligible</b><span class="who">Automatic</span><ul><li>Worked 30 days or more in the year, wage within the bonus limit (set in the Compliance Master)</li><li>Read from the year's finalized salary</li></ul></li>
+      <li class="d"><b>Rate decided</b><span class="who">Directors</span><ul><li>Between the minimum and maximum percentage; entered once for the company</li></ul></li>
+      <li class="d"><b>Bonus sheet</b><span class="who">Office HR</span><ul><li>Per person: wage, days, bonus; Excel and Smart Print</li></ul></li>
+      <li class="c"><b>Paid in salary</b><span class="who">Payroll</span><ul><li>Added as an earning in the month chosen; the law's last date is shown (confirm: within 8 months of the year end)</li></ul></li>
+      <li><b>Bonus register and yearly return</b><span class="who">Office HR</span><ul><li>Made from the sheet; filing reference recorded</li></ul></li>
+    </ol>
+  </div>
+</section>
+
+<!-- EVIDENCE -->
+<section id="ev" hidden>
+  <h2>Inspection file</h2>
+  <p class="lead">When an inspector or the principal employer asks, choose the site and the months and download one ZIP with everything for them: the registers, the challans and their receipts, the licences, and a cover sheet listing what is in it and what is missing.</p>
+  <div class="card">
+    <div class="field"><label>Site</label><select><option>Majri OC</option><option>Sasti OC</option></select></div>
+    <div class="field"><label>From – to</label><span><input type="month" value="2026-04"> – <input type="month" value="2026-11"></span></div>
+    <div class="field"><label>Include</label><span><label><input type="checkbox" checked> Registers</label> &nbsp;<label><input type="checkbox" checked> PF / ESIC challans</label> &nbsp;<label><input type="checkbox" checked> PT, LWF, TDS</label> &nbsp;<label><input type="checkbox" checked> Licences</label> &nbsp;<label><input type="checkbox" checked> VTC / medical</label></span></div>
+    <button class="btn">Make inspection file (ZIP)</button>
+    <h3>Cover sheet preview</h3>
+    <table>
+      <thead><tr><th>Month</th><th>PF challan</th><th>ESIC challan</th><th>PT</th><th>Muster roll</th><th>Wage register</th><th>Wage slips</th></tr></thead>
+      <tbody id="evBody"></tbody>
+    </table>
+    <p class="small">Every paper in the file is the one HR uploaded or the register as it was when the month was closed; a month closed later than its due date is marked with the date it was closed.</p>
+  </div>
+</section>
+
+<!-- MASTER -->
+<section id="ms" hidden>
+  <h2>Compliance Master</h2>
+  <p class="lead">The list of tasks, their due day, who does each step and the rates. Changing this changes the calendar from the next month; months already closed keep what they had. Head office login only, every change in the audit log.</p>
+  <table id="msTable">
+    <thead><tr><th>Task</th><th>Law</th><th>How often</th><th>Due day</th><th>Rate / limit used</th><th>Prepares</th><th>Checks</th><th>Applies to</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="warnbox">Lines marked <b>confirm</b> are a starting value for the preview only. PT and LWF dates and rates differ between Madhya Pradesh and Maharashtra and change from time to time; the Labour Code rules may move some dates and forms. They must be checked before the page goes live.</div>
+</section>
+</main>
+
+<div class="shade" id="shade" hidden></div>
+<div class="panel" id="panel" hidden role="dialog" aria-modal="true"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const pill=(s)=>({done:'<span class="pill done">Done</span>',due:'<span class="pill due">Due</span>',over:'<span class="pill over">Overdue</span>',wait:'<span class="pill wait">With Regional HR</span>',na:'<span class="pill na">Not started</span>'}[s]);
+const bar=(n)=>'<span class="stepbar">'+[0,1,2,3,4,5].map(i=>`<span class="${i<n?'d':i===n?'c':''}"></span>`).join('')+'</span>';
+
+/* tabs */
+function show(t){document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==t);window.scrollTo(0,0)}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
+
+/* monthly tasks (sample) */
+const tasks=[
+ {id:'tds',name:'TDS on salary: deposit',law:'Income-tax Act, 2025',est:'TAN NGPC0XXXXX · all sites',emp:146,amt:'₹3,84,210',paid:'',due:'07 Dec',step:4,st:'over',site:'Gauri Pauni OC (₹41,900 not paid)',portal:'Income-tax e-pay (TIN)',file:'TDS deducted per person from the finalized salary'},
+ {id:'pt-mp',name:'Professional Tax: Madhya Pradesh',law:'MP Professional Tax',est:'PT reg. MP-XXXX · Jayant, Dudhichua E/W',emp:2988,amt:'₹6,21,504',paid:'₹6,21,504',due:'10 Dec (confirm)',step:6,st:'done',portal:'MP Commercial Tax portal',file:'PT per person, by slab'},
+ {id:'pf-ncl',name:'PF: ECR and challan',law:'EPF Act / Code on Social Security',est:'NGNAG00XXXXX000 · NCL sites',emp:3104,amt:'₹1,02,44,870',paid:'',due:'15 Dec',step:3,st:'due',portal:'EPFO Unified Portal',file:'ECR text file (one line per UAN: gross, EPF wage, EPS wage, EDLI wage, contributions, NCP days)'},
+ {id:'pf-wcl',name:'PF: ECR and challan',law:'EPF Act / Code on Social Security',est:'NGNAG00YYYYY000 · WCL sites',emp:2411,amt:'₹79,60,115',paid:'₹79,60,115',due:'15 Dec',step:5,st:'wait',portal:'EPFO Unified Portal',file:'ECR text file'},
+ {id:'pf-ho',name:'PF: ECR and challan',law:'EPF Act / Code on Social Security',est:'NGNAG00ZZZZZ000 · Nagpur, Chandrapur HO',emp:96,amt:'₹6,12,400',paid:'₹6,12,400',due:'15 Dec',step:6,st:'done',portal:'EPFO Unified Portal',file:'ECR text file'},
+ {id:'esic',name:'ESIC: monthly contribution',law:'ESI Act / Code on Social Security',est:'ESIC 3100XXXXXXXXX · all sites',emp:388,amt:'₹2,41,770',paid:'',due:'15 Dec',step:2,st:'due',portal:'ESIC portal',file:'Contribution sheet: IP number, days, wages (gross up to the ESIC limit)'},
+ {id:'pt-mh',name:'Professional Tax: Maharashtra',law:'Maharashtra Professional Tax',est:'PTRC 27XXXXXXXXXP · WCL sites, offices',emp:2507,amt:'₹5,01,400',paid:'',due:'31 Dec (confirm)',step:1,st:'due',portal:'Mahagst portal',file:'PT per person (₹300 in February)'},
+];
+const calRows=[
+ ['07 Dec','TDS on salary: deposit','Income-tax','All',4,'over','tds'],
+ ['10 Dec','Professional Tax (MP)','State PT','3 NCL sites',6,'done','pt-mp'],
+ ['15 Dec','PF ECR and challan (3 codes)','EPF / SS Code','All',3,'due','pf-ncl'],
+ ['15 Dec','ESIC contribution','ESI / SS Code','All',2,'due','esic'],
+ ['31 Dec','Professional Tax (Maharashtra)','State PT','WCL, offices',1,'due','pt-mh'],
+ ['15 Jan','Labour Welfare Fund (Maharashtra), Jul–Dec','State LWF','WCL, offices',0,'na',''],
+ ['30 Jan','Contractor half-yearly return, Jul–Dec','CLRA / OSH Code','7 coal sites',0,'na',''],
+ ['31 Jan','TDS quarterly statement, Oct–Dec','Income-tax','All',0,'na',''],
+];
+$('#calTable tbody').innerHTML=calRows.map(r=>`<tr class="click" data-k="${r[6]}"><td>${r[0]}</td><td>${r[1]}</td><td class="small">${r[2]}</td><td>${r[3]}</td><td>${bar(r[4])}</td><td>${pill(r[5])}</td></tr>`).join('');
+$('#moTable tbody').innerHTML=tasks.map(t=>`<tr class="click" data-k="${t.id}"><td><b>${t.name}</b><div class="small">${t.law}</div></td><td class="small">${t.est}</td><td>${t.emp.toLocaleString('en-IN')}</td><td>${t.amt}</td><td>${t.paid||'—'}</td><td>${t.due}</td><td>${bar(t.step)}</td><td>${pill(t.st)}</td></tr>`).join('');
+
+/* panel */
+function openPanel(html){$('#panel').innerHTML='<button class="x" onclick="closePanel()">Close ✕</button>'+html;$('#panel').hidden=false;$('#shade').hidden=false;$('#panel').scrollTop=0}
+function closePanel(){$('#panel').hidden=true;$('#shade').hidden=true}
+$('#shade').onclick=closePanel;document.addEventListener('keydown',e=>{if(e.key==='Escape')closePanel()});
+
+function taskPanel(id){
+ const t=tasks.find(x=>x.id===id); if(!t){openPanel('<h2>Not started</h2><p>This task opens on the 1st of its month. Its steps are the same as a monthly task.</p>');return}
+ const cls=i=>i<t.step?'d':i===t.step?'c':'';
+ const isPf=t.id.startsWith('pf');
+ openPanel(`<h2>${t.name}</h2><p class="small">${t.est} · ${t.law} · due ${t.due}</p>
+ ${t.st==='over'?`<div class="badbox"><b>Overdue since 07 Dec.</b> ${t.site}. Regional HR was told on the CALIBER HR bot on 08 Dec.</div>`:''}
+ <ol class="steps">
+  <li class="${cls(0)}"><b>Salary of November locked</b><span class="who">Automatic</span>
+   <ul><li>Final Report locked for every site of this code (7 of 7)</li><li>Payslips finalized in HR Pulse, or the Pulse-II salary sheet approved by the Directors</li><li>Amounts are read from that salary only; a sheet changed later shows a warning here</li></ul></li>
+  <li class="${cls(1)}"><b>Check the people</b><span class="who">Site HR of each site</span>
+   <ul>${isPf?'<li>UAN missing: <b>37</b> (cannot go in the ECR)</li><li>UAN present but Aadhaar not linked on EPFO: entered by HR as a tick</li><li>PF wage above ₹15,000: PF on ₹15,000 unless the person opted for full wage (Compliance Master)</li><li>Joined this month with no UAN: list to make UANs on the portal first</li>':t.id==='esic'?'<li>Gross up to ₹21,000 with no ESIC IP number: <b>22</b></li><li>Gross went above ₹21,000 inside the contribution period: still covered to its end (named, not dropped)</li>':'<li>PAN missing for people with tax: <b>3</b></li><li>Slab worked out from the gross of the month</li>'}
+   </ul><div class="act"><button class="btn o" onclick="show('eg');closePanel()">Open the list</button></div></li>
+  <li class="${cls(2)}"><b>Make the file</b><span class="who">Office HR</span>
+   <ul><li>${t.file}</li><li>People in the check list of step 2 are left out and named, never guessed</li><li>Totals: ${t.emp.toLocaleString('en-IN')} people, ${t.amt}</li></ul>
+   <div class="act flex"><button class="btn">Download ${isPf?'ECR (.txt)':'file (Excel)'}</button><button class="btn o">Download check sheet</button></div></li>
+  <li class="${cls(3)}"><b>Upload on the portal and pay</b><span class="who">Office HR, outside HR Pulse</span>
+   <ul><li>Sign in to the ${t.portal} with the company's own login (HR Pulse never keeps portal passwords)</li><li>Upload the file, check the portal's totals match the line above, generate the challan, pay from the company account</li></ul></li>
+  <li class="${cls(4)}"><b>Record what the portal gave</b><span class="who">Office HR</span>
+   <div class="field"><label>${isPf?'TRRN':'Challan no.'}</label><input value="${t.paid?'5402612009XXX':''}" placeholder="from the portal"></div>
+   <div class="field"><label>Paid on</label><input type="date" value="${t.paid?'2026-12-12':''}"></div>
+   <div class="field"><label>Amount paid</label><input value="${t.paid}" placeholder="₹"></div>
+   <div class="field"><label>Challan / receipt PDF</label><input type="file"></div>
+   <ul><li>An amount different from the file's is saved only with a reason (for example arrears paid separately)</li><li>Paid after the due date: days late and interest shown</li></ul>
+   <div class="act"><button class="btn" ${t.step<4?'disabled':''}>Save and send to Regional HR</button></div></li>
+  <li class="${cls(5)}"><b>Checked by Regional HR</b><span class="who">Regional HR (NCL: Vinod Pinjarkar · WCL: Virat Singh)</span>
+   <ul><li>Approve on the page or on the CALIBER HR bot; Reject with a reason sends it back to step 5</li><li>Once checked the month's line is closed and goes into the inspection file</li></ul></li>
+ </ol>
+ <p class="small">History of this line: who did each step and when (India time) is kept in the audit log.</p>`);
+}
+document.addEventListener('click',e=>{const tr=e.target.closest('tr.click[data-k]');if(tr&&(tr.closest('#calTable')||tr.closest('#moTable')))taskPanel(tr.dataset.k)});
+
+/* contract labour */
+const cl=[['Majri OC','WCL','CLRA/WCL/XX/101','31 Mar 2027',800,812,14,9,'Not started'],['Sasti OC','WCL','CLRA/WCL/XX/088','15 Jan 2027',1150,1065,3,4,'Not started'],['Dhoptala OC','WCL','CLRA/WCL/XX/093','30 Sep 2027',600,512,0,2,'Not started'],['Gauri Pauni OC','WCL','CLRA/WCL/XX/117','31 Jan 2027',420,388,6,11,'Not started'],['Jayant OB','NCL','CLRA/NCL/XX/044','31 Dec 2027',2200,2073,21,30,'Not started'],['Dudhichua OB East','NCL','CLRA/NCL/XX/051','30 Jun 2027',600,541,2,5,'Not started'],['Dudhichua OB West','NCL','CLRA/NCL/XX/052','30 Jun 2027',450,374,1,46,'Not started']];
+$('#clTable tbody').innerHTML=cl.map(r=>{const over=r[5]>r[4],near=/Jan 2027/.test(r[3]);return `<tr class="click"><td><b>${r[0]}</b></td><td>${r[1]}</td><td class="small">${r[2]}</td><td>${near?'<span class="pill due">'+r[3]+'</span>':r[3]}</td><td>${r[4].toLocaleString('en-IN')}</td><td>${over?'<span class="pill over">'+r[5]+'</span>':r[5].toLocaleString('en-IN')}</td><td>${r[6]||'—'}</td><td>${r[7]}</td><td><span class="pill na">${r[8]}</span></td></tr>`}).join('');
+
+/* registers */
+const rg=[
+ ['Register of workmen','Employee Master (joining and leaving dates)','ready'],
+ ['Muster roll (attendance)','Rectification › Final Report (locked days)','ready'],
+ ['Register of wages','Payroll Processing / Pulse-II salary sheet','ready'],
+ ['Wage slips','Payslips (finalized)','ready'],
+ ['Deductions, fines and advances','Loan and Advances, mess, other deductions','ready'],
+ ['Overtime register','Pulse-II roster (two-shift days); HR Pulse OT is off','part'],
+ ['Leave register','Leave Allocation and approved leave','part'],
+ ['Employment card / appointment letter','Letters (only those sent from HR Pulse)','part'],
+ ['Vocational training register (mines)','OD of duty type VTC; certificate no. not held yet','part'],
+ ['Medical examination register (mines)','Not held yet (VTC / IME form is browser-only)','none'],
+ ['Accident register','Not held','none'],
+];
+const rgPill={ready:'<span class="pill done">Ready</span>',part:'<span class="pill due">Part held</span>',none:'<span class="pill na">Not held</span>'};
+$('#rgTable tbody').innerHTML=rg.map(r=>`<tr><td><b>${r[0]}</b></td><td class="small">${r[1]}</td><td>${rgPill[r[2]]}</td><td class="flex"><button class="btn o" ${r[2]==='none'?'disabled':''}>PDF</button><button class="btn o" ${r[2]==='none'?'disabled':''}>Excel</button></td></tr>`).join('');
+
+/* employee checks */
+const eg=[
+ ['UAN missing','Cannot go in the PF ECR',12,6,4,3,8,2,1,1],
+ ['ESIC IP number missing (gross up to ₹21,000)','Cannot go in the ESIC sheet',5,4,2,3,6,1,0,1],
+ ['Aadhaar missing','UAN and ESIC cannot be made',3,1,0,2,4,0,0,0],
+ ['Bank account missing or not valid','Wages must be paid to the bank',2,5,1,0,3,1,0,0],
+ ['PF / gratuity nominee not recorded','Needed for claims and the gratuity nomination',41,30,22,18,64,15,12,4],
+ ['Initial medical (IME) not recorded','Worker should not be deployed at the mine',9,4,2,11,30,5,46,0],
+ ['VTC training not recorded','Worker should not be deployed at the mine',14,3,0,6,21,2,1,0],
+ ['Periodic medical (PME) due in 60 days','Book the medical before the date',0,0,0,0,0,0,0,0],
+ ['PAN missing for people with tax','TDS at the higher rate',0,1,0,0,2,0,0,0],
+];
+$('#egTable tbody').innerHTML=eg.map(r=>{const n=r.slice(2),t=n.reduce((a,b)=>a+b,0);return `<tr class="click"><td><b>${r[0]}</b></td><td class="small">${r[1]}</td>${n.map(v=>`<td>${v||'—'}</td>`).join('')}<td><b>${t||'—'}</b></td></tr>`}).join('');
+document.querySelector('#egTable tbody').onclick=e=>{const tr=e.target.closest('tr');if(!tr)return;openPanel(`<h2>${tr.cells[0].innerText}</h2><p class="small">All my sites · ${tr.cells[10].innerText} people (sample names)</p><table><thead><tr><th>Employee ID</th><th>Name</th><th>Site</th><th>Designation</th><th></th></tr></thead><tbody>${['CMLL18xxx · R. Kumar · Majri OC · Dumper Operator','CMLL19xxx · S. Yadav · Jayant OB · HEMM Operator','CMLL17xxx · P. Singh · Gauri Pauni OC · Helper','CMLL20xxx · A. Patel · Dudhichua OB West · Driver'].map(x=>{const c=x.split(' · ');return `<tr><td>${c[0]}</td><td>${c[1]}</td><td>${c[2]}</td><td>${c[3]}</td><td><button class="btn o">Edit</button></td></tr>`}).join('')}</tbody></table><p class="small">Smart Print and Download Excel on this list, as on every list.</p>`)};
+
+/* licences */
+const li=[
+ ['PF establishment code','NGNAG00XXXXX000','NCL sites','EPFO','—','PDF','ok'],
+ ['PF establishment code','NGNAG00YYYYY000','WCL sites','EPFO','—','PDF','ok'],
+ ['ESIC employer code','3100XXXXXXXXXXX','All sites','ESIC','—','PDF','ok'],
+ ['Professional Tax (MP)','MP-XXXX','NCL sites','MP Commercial Tax','—','PDF','ok'],
+ ['Professional Tax (PTRC, Maharashtra)','27XXXXXXXXXP','WCL sites, offices','Maharashtra','—','PDF','ok'],
+ ['Labour Welfare Fund (Maharashtra)','LWF/XXXX','WCL sites, offices','Maharashtra LWF Board','—','—','miss'],
+ ['Contractor licence: Sasti OC','CLRA/WCL/XX/088','Sasti OC','Licensing officer (central)','15 Jan 2027','PDF','soon'],
+ ['Contractor licence: Gauri Pauni OC','CLRA/WCL/XX/117','Gauri Pauni OC','Licensing officer (central)','31 Jan 2027','PDF','soon'],
+ ['Shops and Establishment','NGP/XXXX','Nagpur office','Maharashtra','—','PDF','ok'],
+ ['Shops and Establishment','CHD/XXXX','Chandrapur HO','Maharashtra','—','PDF','ok'],
+];
+const liPill={ok:'<span class="pill done">In force</span>',soon:'<span class="pill due">Ends within 60 days</span>',miss:'<span class="pill over">Copy missing</span>'};
+$('#liTable tbody').innerHTML=li.map(r=>`<tr><td><b>${r[0]}</b></td><td class="small">${r[1]}</td><td>${r[2]}</td><td class="small">${r[3]}</td><td>${r[4]}</td><td>${r[5]==='PDF'?'<a href="#">View</a>':'—'}</td><td>${liPill[r[6]]}</td></tr>`).join('');
+
+/* yearly */
+const yr=[
+ ['TDS quarterly statement (salary)','Quarterly','31 Jan 2027 (Oct–Dec)','Per person TDS of the quarter, PAN check','na'],
+ ['Salary TDS certificates to employees','Yearly','15 Jun 2027','One certificate per person from the year’s salary','na'],
+ ['Labour Welfare Fund (Maharashtra)','Half-yearly','15 Jan 2027 (Jul–Dec)','People employed on the last day of June / December; employee and employer share','na'],
+ ['Contractor half-yearly return','Half-yearly','30 Jan 2027 (Jul–Dec)','Workers per site, days worked, wages paid','na'],
+ ['Annual return under the Labour Codes','Yearly','confirm','Headcount, wages, leave, bonus totals','na'],
+ ['Bonus: pay and register','Yearly','30 Nov 2026 (Apr 2025–Mar 2026)','Eligible people, bonus sheet, register','done'],
+ ['Gratuity: who becomes eligible','Monthly check','—','People reaching 5 years (fixed-term: 1 year) and leavers owed gratuity','due'],
+ ['ESIC contribution period ends','Half-yearly','31 Mar 2027','People whose gross crossed ₹21,000 leave ESIC from 1 Apr','na'],
+ ['POSH: internal committee yearly report','Yearly (offices)','confirm','Number of complaints only; nothing personal','na'],
+];
+const yrP={na:pill('na'),done:pill('done'),due:'<span class="pill due">12 people this month</span>'};
+$('#yrTable tbody').innerHTML=yr.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td class="small">${r[3]}</td><td>${yrP[r[4]]}</td></tr>`).join('');
+
+/* evidence */
+const months=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov'];
+$('#evBody').innerHTML=months.map((m,i)=>{const c=(ok)=>ok?'<span class="pill done">✓</span>':'<span class="pill over">missing</span>';return `<tr><td>${m} 2026</td><td>${c(true)}</td><td>${c(i!==2)}</td><td>${c(true)}</td><td>${c(true)}</td><td>${c(i<7)}</td><td>${c(i<7)}</td></tr>`}).join('');
+
+/* master */
+const ms=[
+ ['PF ECR and challan','EPF / SS Code','Monthly','15th','12% + 12%; PF wage cap ₹15,000 (EPS ₹1,250)','Office HR','Regional HR','By PF code'],
+ ['ESIC contribution','ESI / SS Code','Monthly','15th','0.75% + 3.25%; gross up to ₹21,000','Office HR','Regional HR','All sites'],
+ ['TDS deposit','Income-tax','Monthly','7th (March: 30 April)','As worked out in salary','Office HR','Regional HR','All'],
+ ['Professional Tax (MP)','State PT','Monthly','10th — confirm','Slabs as in salary','Office HR','Regional HR','NCL sites'],
+ ['Professional Tax (Maharashtra)','State PT','Monthly','End of month — confirm','₹200, ₹300 in February — confirm','Office HR','Regional HR','WCL, offices'],
+ ['Labour Welfare Fund (Maharashtra)','State LWF','Half-yearly','15 Jul, 15 Jan','Rate — confirm','Office HR','Regional HR','WCL, offices'],
+ ['Contractor half-yearly return','CLRA / OSH Code','Half-yearly','30 Jul, 30 Jan — confirm','—','Site HR','Regional HR','Coal sites'],
+ ['Refresher VTC','Mines','Per person','Last + 5 years — confirm','—','Site HR','Office HR','Coal sites'],
+ ['Periodic medical (PME)','Mines','Per person','Last + 5 years — confirm','—','Site HR','Office HR','Coal sites'],
+ ['Bonus','Bonus / Code on Wages','Yearly','30 Nov','8.33%–20%; wage limit — confirm','Office HR','Directors','All'],
+];
+$('#msTable tbody').innerHTML=ms.map(r=>`<tr>${r.map((v,i)=>`<td class="${i===1?'small':''}">${String(v).replace('confirm','<span class="pill due">confirm</span>')}</td>`).join('')}</tr>`).join('');
+</script>
+</body>
+</html>
