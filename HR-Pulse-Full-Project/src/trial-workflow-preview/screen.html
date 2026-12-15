@@ -143,6 +143,7 @@
         <input id="apNote" type="text" aria-label="Approval note" placeholder="Note (required to reject)" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);min-width:200px">
         <button class="btn no" id="apReject">Reject selected</button>
         <button class="btn ok" id="apApprove">Approve selected</button>
+        <slot name="approvals-export"></slot>
       </div>
     </div>
     <div id="apRoleWarn" class="warn-note" hidden></div>

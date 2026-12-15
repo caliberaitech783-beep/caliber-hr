@@ -227,8 +227,12 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     }
     for (const selector of ['#apApprove','#apReject']) $<HTMLButtonElement>(selector).disabled = !selected.size;
   }
+  let shownApprovals: Trial[] = [];
+  /** The forms of the Approvals queue on screen, for Print/Export (owner, 15 Dec 2026). */
+  const approvalRows = () => overviewLines(shownApprovals);
   function renderApprovals() {
     const allowed = canApprove(role)&&canAct(role), rows = approvals();
+    shownApprovals = allowed ? rows : [];
     $('#apTitle').textContent = allowed ? `${ROLES[role]} approval queue` : 'Approvals';
     const byOtp = allowed&&isOtpRole(role)&&otpApproval();
     $('#apRoleWarn').hidden = allowed&&!byOtp;
@@ -1310,5 +1314,5 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if(role==='hr'&&previousRole!=='hr')void syncFromServer();
     showPending();
   }
-  return {dispose, overviewRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
+  return {dispose, overviewRows, approvalRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
 }
