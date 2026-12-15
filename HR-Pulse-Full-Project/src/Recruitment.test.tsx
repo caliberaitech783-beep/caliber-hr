@@ -1,0 +1,114 @@
+import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {afterEach,expect,it,vi} from 'vitest';
+import Recruitment,{type Candidate,type Opening} from './Recruitment';
+
+vi.mock('./joiningDrafts',()=>({saveJoiningDraft:vi.fn(async()=>{})}));
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();});
+
+const grant='a'.repeat(43);
+const opening=(extra:Partial<Opening>={}):Opening=>({id:'o1',number:'REQ/26-27/001',siteId:'s1',site:'Jayant OB',siteCode:'NCL-JAYANT',group:'OB / COAL',department:'Production',
+ designation:'Manager – Mining',track:'staff',posts:2,reason:'New post',replacing:'',needBy:'2027-01-31',scheme:'Non-HPC',salary:'₹85,000 a month',qualification:'B.E. Mining',
+ experience:'10 years',work:'',rounds:['HR round','Director round'],steps:[{label:'PM / HOD',approvers:['pmjayant']},{label:'Regional HR',approvers:['vinodpinjarkar']},{label:'Director',approvers:['mohitchadda']}],
+ stage:0,status:'PENDING',channels:[],keptOpen:'',history:[{at:'2026-12-15T05:00:00Z',by:'jayantsitehr',action:'Raised'}],createdBy:'jayantsitehr',createdAt:'2026-12-15T05:00:00Z',
+ version:1,finals:0,active:0,offersWaiting:0,filled:false,applyLink:'',waitingFor:['pmjayant'],canApprove:false,...extra});
+const candidate=(extra:Partial<Candidate>={}):Candidate=>({id:'c1',openingId:'o1',name:'Anil Verma',mobile:'9000000001',email:'',place:'',experience:'',expectedSalary:'₹80,000',
+ licence:'',source:'Naukri.com',stage:'Director round',tfNumber:'',offer:null,rejected:'',pool:false,joiningSentAt:null,history:[],version:1,...extra});
+const list=(openings:Opening[],extra={})=>({openings,sites:[{id:'s1',code:'NCL-JAYANT',name:'Jayant OB'}],channels:['Caliber careers page','Naukri.com'],sources:['Walk-in','Naukri.com'],
+ reasons:['New post','Replacement','Project expansion'],schemes:['HPC','Non-HPC'],director:false,canManage:true,today:'2026-12-15',careersUrl:'https://hrpulse.cmll.in/careers.html',...extra});
+const stages=['Applied','Shortlisted','HR round','Director round','Offer for approval','Offer sent','Final'];
+
+function server(handler:(path:string,body?:Record<string,unknown>)=>unknown){
+ const posts:Record<string,unknown>[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+  const path=String(url).replace(/^.*\/api\//,'');
+  const body=options?.method==='POST'?JSON.parse(String(options.body)):undefined;
+  if(body)posts.push(body);
+  const answer=handler(path,body);
+  return answer instanceof Response?answer:Response.json(answer);
+ }));
+ return posts;
+}
+
+it('raises a requisition: rounds follow the designation, and a driver post takes the trial track',async()=>{
+ const posts=server((path,body)=>body?{created:true,number:'REQ/26-27/002',waitingFor:'PM / HOD'}:list([]));
+ const notice=vi.fn();
+ render(<Recruitment grant={grant} actor="jayantsitehr" notice={notice}/>);
+ expect(await screen.findByText(/No opening yet/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:/New opening/}));
+ const panel=screen.getByRole('dialog',{name:'New opening'});
+ const field=(name:string)=>within(panel).getByLabelText(name);
+ fireEvent.change(field('Designation'),{target:{value:'Manager – Mining'}});
+ expect(within(panel).getByLabelText('Round 3')).toHaveValue('Director round');
+ fireEvent.change(field('Designation'),{target:{value:'LMV Driver'}});
+ expect(within(panel).getByText(/Document check → Vehicle trial/)).toBeInTheDocument();
+ fireEvent.change(field('Designation'),{target:{value:'Accountant'}});
+ fireEvent.change(field('Department'),{target:{value:'Accounts'}});
+ fireEvent.change(field('Needed by'),{target:{value:'2027-01-31'}});
+ fireEvent.change(field('Salary scheme'),{target:{value:'Non-HPC'}});
+ fireEvent.change(field('Salary / range'),{target:{value:'₹35,000 a month'}});
+ fireEvent.change(field('Qualification'),{target:{value:'B.Com'}});
+ fireEvent.change(field('Experience'),{target:{value:'3 years'}});
+ fireEvent.click(within(panel).getByRole('button',{name:'Send for approval'}));
+ await waitFor(()=>expect(notice).toHaveBeenCalledWith('REQ/26-27/002 raised; waiting for PM / HOD.'));
+ expect(posts[0]).toMatchObject({action:'create',siteId:'s1',designation:'Accountant',posts:1,rounds:['HR round','Technical round (HOD)']});
+});
+
+it('the approver of the step approves; the others only see whom it waits for',async()=>{
+ const posts=server((path,body)=>body?{approved:true,final:false}:list([opening({canApprove:true}),opening({id:'o2',number:'REQ/26-27/003'})],{canManage:false}));
+ render(<Recruitment grant={grant} actor="pmjayant" notice={()=>{}}/>);
+ const rows=await screen.findAllByRole('row');
+ expect(within(rows[1]).getByRole('button',{name:/Approve/})).toBeInTheDocument();
+ expect(within(rows[2]).queryByRole('button',{name:/Approve/})).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:/New opening/})).not.toBeInTheDocument();
+ fireEvent.click(within(rows[1]).getByRole('button',{name:/Approve/}));
+ await waitFor(()=>expect(posts).toEqual([{action:'approve',id:'o1',version:1}]));
+});
+
+it('the popup comes when the last post is filled, and closes the opening',async()=>{
+ let closed=false;
+ const open=opening({status:'OPEN',stage:3,waitingFor:[],finals:1,active:1,applyLink:'https://hrpulse.cmll.in/careers.html?job=REQ-26-27-001'});
+ const posts=server((path,body)=>{
+  if(body?.action==='move')return {moved:true,stage:'Final',finals:2,posts:2,filled:true};
+  if(body?.action==='close'){closed=true;return {closed:true,pooled:1};}
+  if(path.startsWith('recruitment?opening='))return {opening:{...open,version:closed?3:2},stages,director:false,canManage:true,
+   candidates:[candidate({id:'c0',name:'Bina Sahu',stage:'Final'}),candidate({stage:'Offer sent',offer:{salary:'₹85,000',joiningDate:'2027-01-02',proposedBy:'jayantsitehr',approvedBy:'manishchadda'}})]};
+  return list([closed?{...open,status:'CLOSED'}:open]);
+ });
+ const notice=vi.fn();
+ render(<Recruitment grant={grant} actor="jayantsitehr" notice={notice}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Candidates'}));
+ const sent=await screen.findByRole('region',{name:'Offer sent'});
+ fireEvent.click(within(sent).getByRole('button',{name:/Offer accepted/}));
+ const popup=await screen.findByRole('dialog',{name:'All 2 posts are filled'});
+ expect(await within(popup).findByText(/Bina Sahu/)).toBeInTheDocument();
+ fireEvent.click(within(popup).getByRole('button',{name:'Close opening'}));
+ await waitFor(()=>expect(posts.at(-1)).toEqual({action:'close',id:'o1',version:2}));
+ await waitFor(()=>expect(notice).toHaveBeenCalledWith('REQ/26-27/001 closed: off the careers page.'));
+});
+
+it('a Director approves an offer, and an offer cannot skip the Director',async()=>{
+ const open=opening({status:'OPEN',stage:3,waitingFor:[],offersWaiting:1});
+ const posts=server((path,body)=>body?{approved:true}:path.startsWith('recruitment?opening=')?{opening:open,stages,director:true,canManage:false,
+  candidates:[candidate({stage:'Offer for approval',offer:{salary:'₹85,000',joiningDate:'2027-01-02',proposedBy:'jayantsitehr'}})]}:list([open],{director:true,canManage:false}));
+ render(<Recruitment grant={grant} actor="mohitchadda" notice={()=>{}}/>);
+ expect(await screen.findByText('1 offer for a Director')).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Candidates'}));
+ const waiting=await screen.findByRole('region',{name:'Offer for approval'});
+ fireEvent.click(within(waiting).getByRole('button',{name:/Approve offer/}));
+ await waitFor(()=>expect(posts).toEqual([{action:'approveOffer',openingId:'o1',candidateId:'c1',version:1}]));
+});
+
+it('the stage before the offer asks the salary and joining date; the vehicle trial asks the Trial Form number',async()=>{
+ const open=opening({status:'OPEN',stage:3,waitingFor:[]});
+ const posts=server((path,body)=>body?{moved:true,stage:'Offer for approval',finals:0,posts:2,filled:false}:path.startsWith('recruitment?opening=')?{opening:open,stages,director:false,canManage:true,
+  candidates:[candidate()]}:list([open]));
+ render(<Recruitment grant={grant} actor="jayantsitehr" notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Candidates'}));
+ const round=await screen.findByRole('region',{name:'Director round'});
+ fireEvent.click(within(round).getByRole('button',{name:/Next/}));
+ const panel=screen.getByRole('dialog',{name:'Offer for Anil Verma'});
+ expect(within(panel).getByLabelText('Offered salary')).toHaveValue('₹80,000');
+ fireEvent.change(within(panel).getByLabelText('Joining date'),{target:{value:'2027-01-02'}});
+ fireEvent.click(within(panel).getByRole('button',{name:'Send to the Directors'}));
+ await waitFor(()=>expect(posts[0]).toEqual({action:'move',openingId:'o1',candidateId:'c1',version:1,salary:'₹80,000',joiningDate:'2027-01-02'}));
+});

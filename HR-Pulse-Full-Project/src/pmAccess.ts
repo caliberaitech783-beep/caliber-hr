@@ -3,7 +3,8 @@ import type {Profile} from './api';
 /* Owner, 21 Nov 2026: a PM (Project Manager) login sees only approval menus in HRMS, never employee creation,
    Leave / OD / Gatepass forms, transfers to raise, masters or reports, whatever menus Pulse assigned. */
 export const PM_APPROVALS_PAGE='Approval Management';
-export const pmApprovalMenus=['Trial Approvals','Employee Verify','Transfer Approvals','All Approvals'] as const;
+/* Requisition Approvals (15 Dec 2026): the recruitment openings waiting for the PM as PM / HOD (server/recruitment.mjs). */
+export const pmApprovalMenus=['Trial Approvals','Employee Verify','Transfer Approvals','Requisition Approvals','All Approvals'] as const;
 export type PmApprovalMenu=typeof pmApprovalMenus[number];
 
 type Assignment={role?:unknown};
