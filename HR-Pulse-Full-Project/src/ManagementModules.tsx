@@ -1,6 +1,8 @@
 import {useState} from 'react';
 import {BriefcaseBusiness, ChartNoAxesCombined, GraduationCap} from 'lucide-react';
 import {Records} from './Modules';
+import Recruitment from './Recruitment';
+import type {JoiningDraft} from './joiningDrafts';
 import type {HRConfig} from './api';
 import './payroll.css';
 
@@ -16,9 +18,17 @@ export function isManagementSection(name: string): name is Section {
   return name === 'Others' || managementSections.some(([section]) => section === name);
 }
 
-type Props = {section: Section; config: HRConfig['modules']; grant: string; notice: (message: string) => void};
+type Props = {section: Section; config: HRConfig['modules']; grant: string; notice: (message: string) => void; actor?: string; onOpenJoining?: (draft: JoiningDraft) => void};
 
-export default function ManagementModules({section, config, grant, notice}: Props) {
+/* Recruitment Management (15 Dec 2026) is its own page (Recruitment.tsx); the earlier generic recruitment records stay
+   under its Earlier records tab, so nothing saved there is lost. */
+export default function ManagementModules({section, config, grant, notice, actor = '', onOpenJoining}: Props) {
+  if (section === 'Recruitment Management') return <Recruitment grant={grant} actor={actor} notice={notice} onOpenJoining={onOpenJoining}
+    earlier={<GenericModules section={section} config={config} grant={grant} notice={notice}/>}/>;
+  return <GenericModules section={section} config={config} grant={grant} notice={notice}/>;
+}
+
+function GenericModules({section, config, grant, notice}: Props) {
   const items = Object.entries(config).filter(([, module]) => module.menu === section);
   const [selectedCategory, setCategory] = useState('');
   const categories = [...new Set(items.flatMap(([, module]) => module.category ? [module.category] : []))];
