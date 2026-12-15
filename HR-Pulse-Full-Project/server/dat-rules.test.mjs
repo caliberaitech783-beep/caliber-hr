@@ -492,3 +492,26 @@ test('one punch only is told apart from multiple punches, for the pink colour (o
   assert.deepEqual(seen(of()), ['A', ''], 'no punch is absent');
   assert.equal(exemptDay(of(['07:31', IN])).onePunch, undefined, 'a day of the Exception Master is a plain P');
 });
+
+test('roster change day: night shift, then day shift In by 01:00 PM, light purple (owner, 15 Dec 2026)', () => {
+  const dates = ['2026-12-14', '2026-12-15', '2026-12-16'], at = (date, time, key) => p(`${date} ${time}`, key);
+  const night = [at('2026-12-14', '20:00', IN), at('2026-12-15', '08:00', OUT)];
+  const seen = days => days.map(x => [x.status, x.tone, Boolean(x.rosterChange)]);
+  // 4 h concession: In at 01:00 PM, Out at 08:00 PM is the day shift of the roster change day.
+  const late = day([...night, at('2026-12-15', '13:00', IN), at('2026-12-15', '20:00', OUT), at('2026-12-16', '08:00', IN), at('2026-12-16', '20:00', OUT)], {dates, wh: 12});
+  assert.deepEqual(seen(late), [['P', 'green', false], ['P', 'roster', true], ['P', 'green', false]]);
+  assert.match(late[1].calc.at(-1), /^Roster change: night duty ended 15 Dec 08:00 AM, day shift In 01:00 PM, by 01:00 PM \(4 h concession\) → P$/);
+  assert.deepEqual(totals(late).P, 3, 'counted as P, not P short');
+  // Out at 8, In again at once: the same day is a roster change day too.
+  assert.deepEqual(seen(day([...night, at('2026-12-15', '08:05', IN), at('2026-12-15', '20:00', OUT)], {dates: dates.slice(0, 2), wh: 12})), [['P', 'green', false], ['P', 'roster', true]]);
+  // After 01:00 PM there is no concession: orange P as before, with a note.
+  const after = day([...night, at('2026-12-15', '14:30', IN), at('2026-12-15', '20:00', OUT)], {dates: dates.slice(0, 2), wh: 12});
+  assert.deepEqual(seen(after), [['P', 'green', false], ['P', 'orange', false]]);
+  assert.ok(after[1].calc.some(line => /is after 01:00 PM: no concession/.test(line)));
+  // Not a roster change: night after night, or day after day.
+  assert.deepEqual(seen(day([...night, at('2026-12-15', '20:00', IN), at('2026-12-16', '08:00', OUT)], {dates, wh: 12})).map(x => x[1]), ['green', 'green', '']);
+  assert.deepEqual(seen(day([at('2026-12-14', '08:00', IN), at('2026-12-14', '20:00', OUT), at('2026-12-15', '13:00', IN), at('2026-12-15', '20:00', OUT)], {dates: dates.slice(0, 2), wh: 12})).map(x => x[1]), ['green', 'orange']);
+  // Dates before 1 Nov 2026 keep the rules before.
+  const october = day([at('2026-10-14', '20:00', IN), at('2026-10-15', '08:00', OUT), at('2026-10-15', '13:00', IN), at('2026-10-15', '20:00', OUT)], {dates: ['2026-10-14', '2026-10-15'], wh: 12});
+  assert.deepEqual(seen(october), [['P', 'green', false], ['P', 'orange', false]]);
+});

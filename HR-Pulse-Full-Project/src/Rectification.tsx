@@ -25,12 +25,12 @@ import {siteNameChoices} from './offeredSites';
 type Kind='ok'|'editable'|'corrected'|'none'|'mismatch';
 /** The Directors' OTP request that made a P* (server readEdits); none for a correction made before the OTP. */
 export type RectCorrection={requestedBy:string;requestedAt:string;directors:string[];approvedBy:string;approvedAt:string};
-export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];onePunch?:'In'|'Out';manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;correctedAt?:string;correction?:RectCorrection|null;final:string;exception?:boolean};
+export type RectDay={date:string;bio:string;tone:string;minutes:number;calc:string[];punches:string[];onePunch?:'In'|'Out';manual:string;kind:Kind;remark:string;editable:boolean;locked:boolean;correctedBy:string;correctedAt?:string;correction?:RectCorrection|null;final:string;exception?:boolean;rosterChange?:boolean};
 export type RectPerson={key:string;biometricId:string;code:string;name:string;designation:string;department:string;inExcel:boolean;days:RectDay[]};
 type LockLine={day:string;by:string;at:string};
 type PunchConflict={employeeId:string;name:string;date:string;biometricIds:string[];machines:string[];wrongSite:boolean;reason?:string};
 export type RectData={site:string;from:string;to:string;dates:string[];locks:LockLine[];manualMissing:string[];manual:{fileName:string;uploadedBy:string;uploadedAt:string}|null;people:RectPerson[];validation?:{safeToLock:boolean;conflicts:PunchConflict[]};approval?:Approval};
-type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string;correction?:Partial<RectCorrection>&{by?:string;at?:string}};
+type FinalDay={date:string;code:string;bio:string;manual:string;minutes:number;remark:string;rosterChange?:boolean;correction?:Partial<RectCorrection>&{by?:string;at?:string}};
 type FinalPerson={key:string;code:string;name:string;designation:string;department:string;days:FinalDay[];totals:{present:number;leave:number;unpaidLeave?:number;od:number;vtc?:number;ph:number;wo:number;absent:number;check:number}};
 export type FinalData={site:string;from:string;to:string;dates:string[];manualMissing:string[];locks:LockLine[];people:FinalPerson[]};
 
@@ -43,7 +43,7 @@ const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
 /** Bio Att as the page shows it: a missing punch is an orange MP (owner, 29 Nov 2026), no punch is "Missing" in red. */
 export const bioLabel=(d:Pick<RectDay,'bio'|'kind'|'punches'>)=>d.kind==='corrected'?'P*':d.kind==='none'&&d.bio==='A'?'Missing':d.bio;
 /** MP has the colours of Other Staff: pink for a single punch, blue for multiple punches (14 Dec 2026). */
-const bioClass=(d:RectDay)=>d.bio==='MP'&&d.kind!=='corrected'?'dat-code '+(d.onePunch?'dat-mp-one':'dat-mp'):'rect-bio rect-'+(d.kind==='corrected'?'fixed':d.bio==='P'?'p':d.bio==='HD'||d.bio==='HM'?'orange':'red');
+const bioClass=(d:RectDay)=>d.bio==='MP'&&d.kind!=='corrected'?'dat-code '+(d.onePunch?'dat-mp-one':'dat-mp'):'rect-bio rect-'+(d.kind==='corrected'?'fixed':d.bio==='P'&&d.rosterChange?'roster':d.bio==='P'?'p':d.bio==='HD'||d.bio==='HM'?'orange':'red');
 const editableBio=(bio:string)=>(d:RectDay)=>d.kind==='editable'&&d.bio===bio;
 const FILTERS:[string,string,(d:RectDay)=>boolean][]=[['editable','All editable',d=>d.editable],
  ['MP1','Single punch (MP, editable)',d=>editableBio('MP')(d)&&Boolean(d.onePunch)],['MP','Multiple punches (MP, editable)',d=>editableBio('MP')(d)&&!d.onePunch],['HD','Half day (HD, editable)',editableBio('HD')],['DO','Device outage (DO, editable)',editableBio('DO')],['HM','Hours missing (HM, editable)',editableBio('HM')],['A','Absent (A, editable)',d=>editableBio('A')(d)&&d.punches.length===0],
@@ -358,11 +358,11 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
    <div className="attendance-table freeze-head"><table className="register-grid dat-grid rect-final-grid" aria-label="Final report" data-smart-print="manual">
     <thead><tr><th>Sr. No.</th><SortableHeader className="dat-fixed" label="Employee" sortKey="name" sort={sort} onSort={onSort} data-smart-print-columns={JSON.stringify(['Employee ID','Employee Name','Designation'])}/>{data.dates.map(d=><th key={d} className={locked.has(d)?undefined:'rect-open-day'} title={locked.has(d)?'Locked':'Not locked'}>{Number(d.slice(8))}<small className="register-sub">{WEEKDAY[new Date(d+'T00:00:00Z').getUTCDay()]}</small></th>)}{TOTALS.map(([label,k])=><SortableHeader key={label} label={label} sortKey={k} sort={sort} onSort={onSort}/>)}</tr></thead>
     <tbody>{people.length?sorted.map((p,index)=><tr key={p.key}><td>{index+1}</td><td className="dat-fixed dat-name" data-smart-print-values={JSON.stringify([p.code,p.name,p.designation])}><strong>{p.name}</strong><small className="register-sub">{[p.code,p.designation].filter(Boolean).join(' · ')}</small></td>
-     {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}
+     {p.days.map(d=>{const code=finalReportCode(d.code);return <td key={d.date}>{code?<b className={finalClass(code)+(d.rosterChange?' rect-roster':'')} title={[`Bio ${d.bio||'—'}, manual ${d.manual||'—'}`,d.remark].filter(Boolean).join('\n')}>{code}</b>:'—'}</td>;})}
      {TOTALS.map(([label,k])=><td key={label} className={'roster-total'+(k==='absent'&&p.totals.absent?' rect-red':'')}>{p.totals[k]??0}</td>)}</tr>)
      :<tr><td colSpan={data.dates.length+9} className="attendance-empty">{data.people.length?'No employee matches the search.':`No Other Staff attendance for ${site} in these dates.`}</td></tr>}</tbody>
    </table></div>
-   <div className="dat-key rect-key" aria-label="Final report key">{FINAL_KEY.map(([code,label])=><span key={code}><b className={finalClass(code)}>{code}</b>{label}</span>)}</div>
+   <div className="dat-key rect-key" aria-label="Final report key">{FINAL_KEY.map(([code,label])=><span key={code}><b className={finalClass(code)}>{code}</b>{label}</span>)}<span><b className={finalClass('P')+' rect-roster'}>P</b>Roster change: night shift, then day shift In by 01:00 PM (4 h concession)</span></div>
   </>}
   {ready&&<CalendarCheck grant={grant} site={site} from={from} to={to}/>}
  </>;

@@ -17,8 +17,8 @@ const WEEKDAY=['Su','Mo','Tu','We','Th','Fr','Sa'];
 const show=(day:string)=>day?day.split('-').reverse().join('-'):'—';
 const hm=(minutes:number)=>`${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,'0')}`;
 const tone=(score:number|null)=>score===null?'emp-score-none':score>=85?'emp-score-good':score>=70?'emp-score-mid':'emp-score-low';
-const statusClass=(d:Pick<CardDay,'status'|'tone'|'onePunch'>)=>'dat-code dat-'+(d.status==='MP'&&d.onePunch?'mp-one':d.status==='P'?(d.tone==='orange'?'p-orange':d.tone==='violet'?'p-violet':'p'):d.status.toLowerCase());
-const statusText=(d:CardDay)=>d.status==='P'&&d.tone==='orange'?'P · hours short':d.status==='P'&&d.tone==='violet'?'P · over 16 h':d.status==='HM'?'Hours missing':d.status==='DO'?'Device outage':d.status==='MP'?'Miss punch':d.status==='A'?'Absent':d.status==='HD'?'Half day':'Full day';
+const statusClass=(d:Pick<CardDay,'status'|'tone'|'onePunch'>)=>'dat-code dat-'+(d.status==='MP'&&d.onePunch?'mp-one':d.status==='P'?(d.tone==='orange'?'p-orange':d.tone==='violet'?'p-violet':d.tone==='roster'?'p-roster':'p'):d.status.toLowerCase());
+const statusText=(d:CardDay)=>d.status==='P'&&d.tone==='orange'?'P · hours short':d.status==='P'&&d.tone==='violet'?'P · over 16 h':d.status==='P'&&d.tone==='roster'?'P · roster change':d.status==='HM'?'Hours missing':d.status==='DO'?'Device outage':d.status==='MP'?'Miss punch':d.status==='A'?'Absent':d.status==='HD'?'Half day':'Full day';
 const mark=(value:number|null|undefined,of:number)=>value===null||value===undefined?'—':`${value} / ${of}`;
 
 /** The months added up: the counts, and the overall rating as the server gave it. */
