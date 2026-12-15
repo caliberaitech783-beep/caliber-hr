@@ -62,6 +62,7 @@ Owner, 15 December 2026: "mujhe talent pool with talent fit analiser banaye mere
 - **Marks**: Shortlist (for an opening) and Not suitable (with a reason; stays in the pool, ranked last) in `hr_talent_marks`, undone by `unmark`. Removing a walk-in needs a reason; the line is kept.
 - **Next step** only opens the form HR Pulse already has, with a note naming the candidate: Send to Trial Form (Trial Form, OB / COAL), Fill joining form (a Director-cleared trial), Start rejoining (Employee Management › Rejoining Form), Shortlist. Nothing is prefilled, hired, approved or paid from here.
 - Audit kind `talentPool`: ADD, REMOVE, ADD_OPENING, CLOSE_OPENING, SHORTLIST, NOT_SUITABLE, UNMARK, SET_WEIGHTS. The four tables are in `attendance-schema.sql` and never in the purge.
+- **Dropdowns** (owner, 15 Dec 2026: "add dropdowns in talent pool panels too"): the reason of Not suitable, Remove and Close opening, the minimum years of What we need and New opening, and the walk-in's experience are lists, each ending with "Other (type it)" (`src/Choice.tsx`, shared with Recruitment Management). The server still takes the words and numbers as before.
 - Its **Openings** are its own list, apart from Recruitment Management's requisitions (REQ/…), which came the same day; joining the two waits for the owner's word.
 - `server/talent-fit.test.mjs`, `server/talent-pool.test.mjs` (both in the API deploy list) and `src/TalentPool.test.tsx` check it.
 

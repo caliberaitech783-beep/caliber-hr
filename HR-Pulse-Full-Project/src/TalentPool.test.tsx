@@ -81,13 +81,33 @@ it('adds a walk-in and an opening through the side panels',async()=>{
  fireEvent.change(within(panel).getByLabelText('Aadhaar No.'),{target:{value:'123412341234'}});
  fireEvent.change(within(panel).getByLabelText('Mobile'),{target:{value:'9000000009'}});
  fireEvent.click(within(panel).getByLabelText('Excavator'));
+ fireEvent.change(within(panel).getByLabelText('Experience (years)'),{target:{value:'5'}});
  fireEvent.click(within(panel).getByRole('button',{name:'Add to pool'}));
  await waitFor(()=>expect(posts).toHaveLength(1));
- expect(posts[0]).toMatchObject({action:'add',name:'New Person',aadhaar:'123412341234',jobs:['Excavator'],siteId:MAJRI});
+ expect(posts[0]).toMatchObject({action:'add',name:'New Person',aadhaar:'123412341234',jobs:['Excavator'],siteId:MAJRI,years:'5'});
  expect(await screen.findByText('New Person is added to the pool.')).toBeInTheDocument();
  fireEvent.click(screen.getByRole('tab',{name:/Openings/}));
  fireEvent.click(screen.getByRole('button',{name:/New opening/}));
- fireEvent.click(within(screen.getByRole('dialog',{name:'New opening'})).getByRole('button',{name:'Add opening'}));
+ const newOpening=screen.getByRole('dialog',{name:'New opening'});
+ expect(within(newOpening).getByLabelText('Min. experience (yrs)')).toHaveValue('2');
+ fireEvent.change(within(newOpening).getByLabelText('Min. experience (yrs)'),{target:{value:'Other (type it)'}});
+ fireEvent.change(within(newOpening).getByLabelText('Min. experience (yrs) (typed)'),{target:{value:'9'}});
+ fireEvent.click(within(newOpening).getByRole('button',{name:'Add opening'}));
  await waitFor(()=>expect(posts).toHaveLength(2));
- expect(posts[1]).toMatchObject({action:'opening',siteId:MAJRI,job:'Dumper / Tipper',licence:'HMV',posts:1,minYears:2});
+ expect(posts[1]).toMatchObject({action:'opening',siteId:MAJRI,job:'Dumper / Tipper',licence:'HMV',posts:1,minYears:9});
+});
+
+it('Not suitable takes its reason from a list',async()=>{
+ const posts=server();
+ render(<TalentPool grant={'a'.repeat(43)}/>);
+ fireEvent.click(within(await screen.findByRole('table')).getByText('Sunil Yadav'));
+ const person=await screen.findByRole('dialog',{name:'Sunil Yadav'});
+ fireEvent.click(within(person).getByRole('button',{name:/Not suitable/}));
+ const panel=await screen.findByRole('dialog',{name:'Not suitable'});
+ const reason=within(panel).getByLabelText('Reason') as HTMLSelectElement;
+ expect([...reason.options].map(o=>o.value)).toContain('Not enough experience');
+ fireEvent.change(reason,{target:{value:'Not enough experience'}});
+ fireEvent.click(within(panel).getByRole('button',{name:'Save'}));
+ await waitFor(()=>expect(posts).toHaveLength(1));
+ expect(posts[0]).toMatchObject({action:'notSuitable',key:'pool:2',reason:'Not enough experience'});
 });

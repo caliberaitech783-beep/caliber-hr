@@ -5,6 +5,7 @@ import {Pills,SidePanel,dmy} from './MasterParts';
 import {saveJoiningDraft,type JoiningDraft} from './joiningDrafts';
 import {departmentStructureFor} from './joiningDepartments';
 import {qualifications} from './qualifications';
+import {Choice,OTHER} from './Choice';
 import './recruitment.css';
 
 /* Recruitment Management (owner, 15 Dec 2026: "build it and deploy it", after docs/Recruitment-Module-Preview.html):
@@ -26,7 +27,6 @@ type OneAnswer={opening:Opening;stages:string[];candidates:Candidate[];director:
 type MoveAnswer={moved:boolean;stage:string;finals:number;posts:number;filled:boolean};
 /* Owner, 15 Dec 2026: "i need drop down where ever it is needed and possible". Each list ends with "Other (type it)",
    so a value the list does not hold can still be written; the server takes the words as before. */
-const OTHER='Other (type it)';
 const EXPERIENCE=['Fresher','Less than 1 year','1 year','2 years','3 years','4 years','5 years','6 – 8 years','8 – 10 years','10 – 15 years','15 years and more'];
 const QUALIFICATIONS=['Any','10th Pass','12th Pass','ITI','Diploma',...qualifications.filter(q=>!['Other','10th Pass','12th Pass'].includes(q))];
 const ROUND_CHOICES=['HR round','Technical round (HOD)','Written test','Trade test','Project Manager round','Director round','Medical check'];
@@ -38,13 +38,6 @@ const REASONS={
  didNotJoin:['Did not report on the joining date','Took another job','Asked for more salary','Family reasons','Not reachable'],
  keepOpen:['More posts are expected','Replacement still serving notice','Keeping a candidate in reserve','A selected candidate may not join']};
 type Trial={number:string;name:string;on:string};
-function Choice({value,options,onChange,label,required=false,maxLength=120,placeholder}:{value:string;options:string[];onChange:(value:string)=>void;label:string;required?:boolean;maxLength?:number;placeholder?:string}){
- const[typing,setTyping]=useState(()=>value!==''&&!options.includes(value));
- const other=typing||(value!==''&&!options.includes(value));
- return <><select aria-label={label} value={other?OTHER:value} required={required&&!other} onChange={e=>{const v=e.target.value;if(v===OTHER){setTyping(true);onChange('');}else{setTyping(false);onChange(v);}}}>
-   <option value="">Choose…</option>{options.map(o=><option key={o} value={o}>{o}</option>)}<option value={OTHER}>{OTHER}</option></select>
-  {other&&<input aria-label={`${label} (typed)`} value={value} onChange={e=>onChange(e.target.value)} maxLength={maxLength} placeholder={placeholder} required={required} autoFocus/>}</>;
-}
 const OFFER_WAITING='Offer for approval',OFFER_SENT='Offer sent',FINAL='Final';
 const STATUS:Record<Opening['status'],string>={PENDING:'Waiting for approval',REJECTED:'Rejected',APPROVED:'Approved – publish it',OPEN:'Open',CLOSED:'Closed'};
 type Filter='all'|'mine'|'PENDING'|'APPROVED'|'OPEN'|'CLOSED'|'REJECTED';
