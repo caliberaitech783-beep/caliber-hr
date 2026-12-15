@@ -6,17 +6,17 @@ import {payrollSites,payrollSiteName} from './payroll-sites.mjs';
 const master=[
  ['1','WCL-DHOPTALA','Dhoptala OC'],['2','NCL-DUDE','Dudhichua OB East'],['3','NCL-DUDW','Dudhichua OB West'],['4','WCL-GAURI','Gauri Pauni OB'],
  ['5','WCL-GAURI-PAUNI','Gauri Pauni OC'],['6','NCL-JAYANT','Jayant OB'],['7','WCL-MAJRI','Majri OC'],['8','WCL-SASTI','Sasti OC'],['9','CMLL-HO','Chandrapur HO'],
- ['10','CMLL-CO','Nagpur CO'],['11','CMLL-CORP','Corporate'],['12','KSR','KSR FREIGHT CARRIERS'],['13','CMPL-SCR-JV','CMPL SCR JV'],['14','WCL-HQ-NGP','WCL-HQ-NGP'],
+ ['10','CMLL-CO','Nagpur CO'],['11','CMLL-CORP','Corporate'],['12','KSR','KSR FREIGHT CARRIERS'],['13','CMPL-SCR-JV','CMPL SCR JV'],['14','WCL-HQ-NGP','WCL-HQ-NGP'],['15','WCL-LALPETH','Hindustan Lalpeth OC'],
 ].map(([id,code,name])=>({id,code,name,status:'ACTIVE'}));
 const db=rows=>({query:async(_sql,[codes,scope])=>({rows:rows.filter(row=>codes.includes(row.code)&&(!scope||scope.includes(row.id)))})});
 
-test('Payroll offers the nine sites, under the names the owner gave, in his order',async()=>{
+test('Payroll offers the nine sites and Lalpeth OB, under the names the owner gave, in his order',async()=>{
  const list=await payrollSites(db(master),null);
  assert.deepEqual(list.map(site=>[site.id,site.name]),[['1','Dhoptala OB 2nd'],['2','Dudhichua OB East'],['3','Dudhichua OB West'],['4','Gauri Pauni OB'],
-  ['6','Jayant OB'],['7','Majri OB'],['8','Sasti OB'],['9','Chandrapur HO'],['10','Nagpur Corporate Office']]);
+  ['6','Jayant OB'],['15','Lalpeth OB'],['7','Majri OB'],['8','Sasti OB'],['9','Chandrapur HO'],['10','Nagpur Corporate Office']]);
 });
 
-test('a login sees only its own sites of the nine',async()=>{
+test('a login sees only its own sites of the ten',async()=>{
  assert.deepEqual((await payrollSites(db(master),['7','11'])).map(site=>site.name),['Majri OB']);
 });
 
