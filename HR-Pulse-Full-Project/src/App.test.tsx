@@ -18,8 +18,8 @@ it('never renders the HR login form inside the Pulse leave workspace',()=>{
  expect(appSource).toMatch(/if\(!session\?\.grant\)return leaveOnly\?<div className="loading-screen" role="status">Opening your HR workspace…<\/div>:<HrLogin/);
 });
 
-it('does not render the shared page title on Dashboard',()=>{
- expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&<div className=\"page-title\"");
+it('does not render the shared page title on Dashboard or Compliance & Statutory',()=>{
+ expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&page!=='Compliance & Statutory'&&<div className=\"page-title\"");
  expect(workspaceSource).toContain("page==='Dashboard'?' dashboard-page':''");
 });
 
@@ -405,6 +405,10 @@ it('places both settings sections around reports and opens their module chips',a
  expect(names[0]).toBe('HR Analytics');
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
  // Owner, 15 Dec 2026: the Compliance page; the earlier compliance records are its last tab.
+ // It draws its own heading (month and Refresh): the workspace's title is not shown above it a second time.
+ expect(await screen.findByRole('heading',{level:1,name:'Compliance & Statutory'})).toBeInTheDocument();
+ expect(screen.getAllByRole('heading',{name:'Compliance & Statutory'})).toHaveLength(1);
+ expect(document.querySelector('.page-title')).toBeNull();
  fireEvent.click(await screen.findByRole('tab',{name:'Earlier records'}));
  expect(await screen.findByRole('button',{name:'Audit register'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(sidebar.getByRole('button',{name:'Others'}));
