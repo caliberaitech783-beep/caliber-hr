@@ -2,7 +2,7 @@
 
 Owner, 15 December 2026: "cretae the HR analatics / show preview". Shown the clickable preview (`docs/HR-Analytics-Preview.html`, sample figures), the owner said "Yes, build it". A Word copy of what it shows is `docs/HR-Analytics.docx`.
 
-- **Reports › HR Analytics** (`src/HrAnalytics.tsx`, `src/hr-analytics.css`) is for a login with the Dashboard or Reports & MIS menu; it has no Pulse menu of its own. It has a line in `navItems` and `navGroups` of `src/Workspace.tsx`, after Reports & MIS.
+- **HR Analytics** (`src/HrAnalytics.tsx`, `src/hr-analytics.css`) is for a login with the Dashboard or Reports & MIS menu; it has no Pulse menu of its own. In the side menu it is right under Dashboard, with no group name, as Dashboard (owner, the same day: "move the hr analytics down to dashboard"; it was first under Reports, after Reports & MIS). Its line in `navItems` of `src/Workspace.tsx` follows Dashboard; it has none in `navGroups`.
 - **Eight tabs**: Overview, Workforce mix, Attrition & retention, Attendance, Leave & OD, Pay & cost, Hiring funnel, Data health.
 - **Filters**: Site (the login's own sites), Kind of work (Everyone / Drivers & operators / Other staff) and Period (12, 6 or 3 months).
 - **Whole months only**: the last month shown is the month before this one.
@@ -21,7 +21,7 @@ Owner, 15 December 2026: "cretae the HR analatics / show preview". Shown the cli
   - `trend`: a line per series, every point a button, with "Show as a table".
   - `grid`: one hue, darker for more, with the figure written in every box.
 - The Dashboard's `Part`, `Drill`, `Tap` and `BoardTable` are exported for this page.
-- **Tests**: `server/hr-analytics.test.mjs` (in the API deploy list) and `src/HrAnalytics.test.tsx`. `src/App.test.tsx` and `src/Sidebar.test.tsx` list the menu.
+- **Tests**: `server/hr-analytics.test.mjs` (in the API deploy list), `server/app.test.mjs` (the route through the API: it must be in the list of known paths read before sign-in, or the live page gets "Not found") and `src/HrAnalytics.test.tsx`. `src/App.test.tsx` and `src/Sidebar.test.tsx` list the menu.
 
 # Compliance & Statutory, step by step (15 December 2026)
 
