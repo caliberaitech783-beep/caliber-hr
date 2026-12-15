@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {addMonth,checkLoanForm,createLoans,dueForMonth,emiAt,loanSchedule,readLoanRecovery,recordPayrollRecovery} from './loans.mjs';
+import {addMonth,checkLoanForm,createLoans,currentSites,dueForMonth,emiAt,loanSchedule,readLoanRecovery,recordPayrollRecovery} from './loans.mjs';
 
 const TODAY = '2026-12-01';
 const loan = (extra = {}) => ({id: 'l1', type: 'Loan', amount: 120000, startMonth: '2026-07', emi: 10000, firstPart: 10000, plan: [{from: '2026-07', emi: 10000}],
@@ -282,4 +282,60 @@ test('Start saves the first deduction month and audit without recording a recove
   await assert.rejects(service(pool).loanAction(admin, ID, {action:'start',month:'2026-05'}), /issue month/);
   await assert.rejects(service(database({stored,recoveries:paid(['2026-07'])}).pool).loanAction(admin, ID, {action:'start',month:'2026-12'}), /already started/);
   await assert.rejects(service(database({stored:{...stored,plan:[{startedAt:'saved'}]}}).pool).loanAction(admin, ID, {action:'start',month:'2026-12'}), /already started/);
+});
+
+// Loan and Advances rebuild (owner, 15 Dec 2026): a loan counts under the person's current site in Employee Master.
+const MAJRI = '30000000-0000-4000-8000-000000000001', SASTI = '30000000-0000-4000-8000-000000000002';
+test('the current site: one live register line wins; a line that left counts only alone; two live sites keep the loan site', async () => {
+  const rows = [
+    {number: '101', siteId: MAJRI, site: 'Majri OB', status: 'LEFT', pri: 0}, {number: '101', siteId: SASTI, site: 'Sasti OB', status: 'ACTIVE', pri: 0},
+    {number: '202', siteId: MAJRI, site: 'Majri OB', status: 'LEFT', pri: 0},
+    {number: '303', siteId: MAJRI, site: 'Majri OB', status: 'ACTIVE', pri: 0}, {number: '303', siteId: SASTI, site: 'Sasti OB', status: 'ACTIVE', pri: 0},
+    {number: '404', siteId: SASTI, site: 'Sasti OB', status: 'ACTIVE', pri: 1},
+    {number: '505', siteId: MAJRI, site: 'Majri OB', status: 'ACTIVE', pri: 0}, {number: '505', siteId: SASTI, site: 'Sasti OB', status: 'ACTIVE', pri: 1}];
+  const asked = [];
+  const db = {query: async (sql, params) => { asked.push({sql, params}); return {rows}; }};
+  const found = await currentSites(db, ['101', '202', '303', '404', '505', '606', '101'], new Map([['303', MAJRI]]));
+  assert.deepEqual(asked[0].params[0], ['101', '202', '303', '404', '505', '606']);
+  assert.match(asked[0].sql, /hr_employee_register_visible/);
+  assert.deepEqual(found.get('101'), {siteId: SASTI, site: 'Sasti OB', status: 'ACTIVE'});
+  assert.deepEqual(found.get('202'), {siteId: MAJRI, site: 'Majri OB', status: 'LEFT'});
+  assert.equal(found.get('303').siteId, MAJRI);
+  assert.equal(found.get('404').siteId, SASTI);
+  assert.equal(found.get('505').siteId, MAJRI, 'the register line is read before a person joined in HR Pulse');
+  assert.equal(found.has('606'), false);
+  assert.equal((await currentSites({query: async () => { throw new Error('canceling statement due to statement timeout'); }}, ['101'])).size, 0);
+});
+
+test('the list shows each loan at its current site; a login of the new site sees and changes a moved person\'s loan', async () => {
+  const stored = {...loan({id: ID}), employeeId: 'CMLL101', name: 'RAVI', site: 'Majri OB', number: '101', siteId: MAJRI, recoveries: undefined};
+  const other = {...stored, id: '60000000-0000-4000-8000-000000000009', employeeId: 'CMLL707', name: 'ELSEWHERE', number: '707', siteId: '30000000-0000-4000-8000-000000000003'};
+  const statements = [];
+  const db = {release() {}, query: async (sql, params) => {
+    statements.push({sql, params});
+    if (sql.includes("kind='sites' AND (lower(code)")) return {rows: [{id: SASTI}]};
+    if (sql.includes('hr_employee_master_register r')) return {rows: [{number: '101', siteId: SASTI, site: 'Sasti OB', status: 'ACTIVE', pri: 0}]};
+    if (sql.includes('FROM hr_loans l') && sql.includes('FOR UPDATE')) return {rows: [stored]};
+    if (sql.includes('FROM hr_loans l')) return {rows: [stored, other]};
+    if (sql.includes('FROM hr_loan_recoveries')) return {rows: []};
+    return {rows: [], rowCount: 1};
+  }};
+  const pool = {connect: async () => db, query: db.query};
+  const sasti = {actor: 'sasti-hr', permissions: {hrDesktopAccess: ['Payroll Management'], site: ['Sasti OB']}};
+  const list = await service(pool).loans(sasti, new URLSearchParams());
+  assert.equal(list.salaryMonth, '2026-11');
+  assert.deepEqual(list.loans.map(l => [l.name, l.site, l.currentSite]), [['RAVI', 'Majri OB', 'Sasti OB']]);
+  assert.equal('siteId' in list.loans[0] || 'number' in list.loans[0], false);
+  const done = await service(pool).loanAction(sasti, ID, {action: 'emi', from: '2026-12', emi: 5000, reason: 'Employee request'});
+  assert.equal(done.changed, true);
+  const elsewhere = {...db, query: async (sql, params) => sql.includes('FOR UPDATE') ? {rows: [other]} : db.query(sql, params)};
+  await assert.rejects(service({connect: async () => elsewhere, query: elsewhere.query}).loanAction(sasti, other.id, {action: 'cancel', reason: 'Wrong entry'}), /not in your sites/);
+});
+
+test('the list sends what last month\'s salary sheet takes and has not recorded, even after cash taken this month', async () => {
+  const stored = {...loan({id: ID}), number: '101', siteId: MAJRI};
+  const recs = [...paid(['2026-07', '2026-08', '2026-09', '2026-10']).map(r => ({...r, loanId: ID})), {id: 'c', loanId: ID, month: '2026-12', amount: 5000, source: 'Cash', ref: 'R', note: '', addedBy: 'hr', addedAt: '2026-12-14T06:00:00Z'}];
+  const db = {release() {}, query: async sql => sql.includes('FROM hr_loans l') ? {rows: [stored]} : sql.includes('FROM hr_loan_recoveries') ? {rows: recs} : {rows: []}};
+  const list = await createLoans({connect: async () => db, query: db.query}, {today: () => '2026-12-15'}).loans(admin, new URLSearchParams());
+  assert.equal(list.loans[0].inSalarySheet, 10000);
 });
