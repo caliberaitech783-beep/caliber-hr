@@ -144,3 +144,17 @@ test('attendance requests are timed with their size; bridge PC calls and other p
   assert.deepEqual(routes.map(r=>r.route).sort(),['fetch/:id','register']);
   clearReads();
 });
+
+// The route must also be in the list of known paths read before sign-in, or the live page gets "Not found" (15 Dec 2026).
+test('HR Analytics answers through the API: sign-in first, then the tab',async()=>{
+ await withApi(()=>{throw Error('must not query');},async url=>{
+  assert.equal((await fetch(url+'/api/hr-analytics?tab=overview')).status,401);
+ });
+ let seen;
+ await withSignedInApi({hrAnalytics:async(profile,params)=>{seen={actor:profile.actor,tab:params.get('tab'),months:params.get('months')};return {tab:'overview'};}},async url=>{
+  const response=await fetch(url+'/api/hr-analytics?tab=overview&months=6',{headers:grant});
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{tab:'overview'});
+  assert.deepEqual(seen,{actor:'vinod',tab:'overview',months:'6'});
+ });
+});
