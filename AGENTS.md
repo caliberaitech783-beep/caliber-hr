@@ -146,6 +146,7 @@ Asked for on 14 December 2026.
 - Rectification: the Show list and the OTP panel's Bio status tell a **Single punch** (only In / only Out, pink) from **Multiple punches** (blue).
 - Rectification's **Absent** list contains only zero-punch A days. As a defensive rule for older calculated records, an A that carries one normalized press (including the same press repeated within 5 minutes) is shown as pink **MP · Single punch**, without changing the saved punch evidence.
 - Rectification: A in biometric with a manual P goes to P* by the same remark and Directors' OTP as MP, HD, DO and HM. Manual A is never edited. A person with no punch at all in the dates chosen still has no biometric ID to keep a change by: no edit.
+- **Same-key AM → PM rule (15 December 2026, applies from 1 December 2026):** on one date, `In → In` or `Out → Out` is treated as the first and last punch only when the first is AM and the last is PM. The elapsed span is rated against that employee's Working Hours; it is P only when the normal WH rule reaches P. A shorter span, two same-period punches, or one punch remains MP. The original keys and times stay visible. November's earlier hard rules are unchanged.
 
 # A trial person is known by the TF form number until joining (12 December 2026)
 
