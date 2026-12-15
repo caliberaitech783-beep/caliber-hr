@@ -26,3 +26,24 @@ CREATE TABLE IF NOT EXISTS hr_recruitment_candidates(
 );
 CREATE INDEX IF NOT EXISTS hr_recruitment_candidates_opening ON hr_recruitment_candidates(opening_id);
 CREATE UNIQUE INDEX IF NOT EXISTS hr_recruitment_candidates_mobile ON hr_recruitment_candidates(opening_id,mobile);
+-- Question Library (question-library.mjs, owner 15 Dec 2026: "yes as recommended, build it in HR Pulse"): the profile and
+-- the Written test, Technical round and HR round questions of every designation, and the common HR round (key
+-- '*|common hr round'). Seeded from question-library-seed.json at every start for designations not in it yet; a change
+-- made in HR Pulse is never overwritten. Never put it in a purge.
+CREATE TABLE IF NOT EXISTS hr_question_library(
+ key text PRIMARY KEY, department text NOT NULL, designation text NOT NULL, level text NOT NULL DEFAULT 'worker',
+ track text NOT NULL DEFAULT 'staff', hindi boolean NOT NULL DEFAULT false, profile jsonb NOT NULL DEFAULT '{}',
+ questions jsonb NOT NULL DEFAULT '[]', pass jsonb NOT NULL DEFAULT '{"W":60,"T":60,"H":50}',
+ status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','CHECKED')), checked_by text NOT NULL DEFAULT '', checked_at timestamptz,
+ history jsonb NOT NULL DEFAULT '[]', updated_by text NOT NULL DEFAULT 'seed', updated_at timestamptz NOT NULL DEFAULT now(),
+ version integer NOT NULL DEFAULT 1
+);
+-- The department heads HR names: each may change and check the questions of that department.
+CREATE TABLE IF NOT EXISTS hr_question_library_heads(
+ department text NOT NULL, login text NOT NULL, added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(department,login)
+);
+-- The paper of each round of an opening, fixed the first time it is opened (the same paper for every candidate), and
+-- each candidate's marks by round.
+ALTER TABLE hr_recruitment_openings ADD COLUMN IF NOT EXISTS papers jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE hr_recruitment_candidates ADD COLUMN IF NOT EXISTS scores jsonb NOT NULL DEFAULT '{}';

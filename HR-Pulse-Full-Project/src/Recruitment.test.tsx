@@ -44,11 +44,11 @@ it('raises a requisition: rounds follow the designation, and a driver post takes
  expect(offered.at(-1)).toBe('Other (type it)');
  fireEvent.change(field('Designation'),{target:{value:'Other (type it)'}});
  fireEvent.change(field('Designation (typed)'),{target:{value:'Manager – Mining'}});
- expect(within(panel).getByLabelText('Round 3')).toHaveValue('Director round');
+ expect(within(panel).getByLabelText('Round 4')).toHaveValue('Director round');
  fireEvent.change(field('Department'),{target:{value:'Driver'}});
  expect(field('Designation')).toHaveValue('');
  fireEvent.change(field('Designation'),{target:{value:'LMV Driver'}});
- expect(within(panel).getByText(/Document check → Vehicle trial/)).toBeInTheDocument();
+ expect(within(panel).getByText(/Document check → Oral \/ written test → Vehicle trial/)).toBeInTheDocument();
  fireEvent.change(field('Department'),{target:{value:'Accounts'}});
  fireEvent.change(field('Designation'),{target:{value:'Accountant'}});
  fireEvent.change(field('Needed by'),{target:{value:'2027-01-31'}});
@@ -58,7 +58,7 @@ it('raises a requisition: rounds follow the designation, and a driver post takes
  fireEvent.change(field('Experience'),{target:{value:'3 years'}});
  fireEvent.click(within(panel).getByRole('button',{name:'Send for approval'}));
  await waitFor(()=>expect(notice).toHaveBeenCalledWith('REQ/26-27/002 raised; waiting for PM / HOD.'));
- expect(posts[0]).toMatchObject({action:'create',siteId:'s1',department:'Accounts',designation:'Accountant',posts:1,qualification:'BCom – Bachelor of Commerce',experience:'3 years',rounds:['HR round','Technical round (HOD)']});
+ expect(posts[0]).toMatchObject({action:'create',siteId:'s1',department:'Accounts',designation:'Accountant',posts:1,qualification:'BCom – Bachelor of Commerce',experience:'3 years',rounds:['HR round','Written test','Technical round (HOD)']});
 });
 
 it('the approver of the step approves; the others only see whom it waits for',async()=>{
