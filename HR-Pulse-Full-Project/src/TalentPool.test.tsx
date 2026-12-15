@@ -155,3 +155,17 @@ it('shows the openings of one site with the Openings site list',async()=>{
  expect(screen.queryByText('2 × Dumper / Tipper')).toBeNull();
  expect(screen.getByText('1 of 2 openings')).toBeInTheDocument();
 });
+
+it('shows how the weights place one site\'s candidates on Fit rules',async()=>{
+ server({people:[...people,{...base,key:'pool:9',id:'40000000-0000-4000-8000-000000000009',name:'Sasti Walkin',ref:'Walk-in',site:'Sasti OB',near:['Sasti OB'],jobs:['Dumper / Tipper'],years:3}]});
+ render(<TalentPool grant={'a'.repeat(43)}/>);
+ await screen.findByText('Sasti Walkin');
+ fireEvent.click(screen.getByRole('tab',{name:'Fit rules'}));
+ const pick=screen.getByLabelText('Fit rules site') as HTMLSelectElement;
+ expect([...pick.options].map(o=>o.textContent)).toEqual(['All sites','Majri OB (4)','Sasti OB (1)']);
+ expect(within(screen.getByRole('list',{name:'Top of the site'})).getByText(/Ravi Kumar/)).toBeInTheDocument();
+ fireEvent.change(pick,{target:{value:'Sasti OB'}});
+ const top=screen.getByRole('list',{name:'Top of the site'});
+ expect(within(top).getByText(/Sasti Walkin/)).toBeInTheDocument();
+ expect(within(top).queryByText(/Ravi Kumar/)).toBeNull();
+});

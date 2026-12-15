@@ -52,7 +52,7 @@ function Source({person}:{person:TalentPerson}){const [label,cls]=SOURCES[person
 
 export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:TalentStep)=>void}){
  const[data,setData]=useState<Pool|null>(null),[older,setOlder]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState('');
- const[tab,setTab]=useState<Tab>('Talent Pool'),[filter,setFilter]=useState<Filter>(''),[job,setJob]=useState(''),[regionF,setRegionF]=useState(''),[siteF,setSiteF]=useState(''),[fitSiteF,setFitSiteF]=useState(''),[openSiteF,setOpenSiteF]=useState(''),[query,setQuery]=useState('');
+ const[tab,setTab]=useState<Tab>('Talent Pool'),[filter,setFilter]=useState<Filter>(''),[job,setJob]=useState(''),[regionF,setRegionF]=useState(''),[siteF,setSiteF]=useState(''),[fitSiteF,setFitSiteF]=useState(''),[openSiteF,setOpenSiteF]=useState(''),[rulesSiteF,setRulesSiteF]=useState(''),[query,setQuery]=useState('');
  const[need,setNeed]=useState<NeedForm|null>(null),[hide,setHide]=useState(false),[picks,setPicks]=useState<string[]>([]);
  const[weights,setWeights]=useState<Weights>({...START_WEIGHTS});
  const[profileKey,setProfileKey]=useState(''),[comparing,setComparing]=useState(false),[adding,setAdding]=useState(false),[opening,setOpening]=useState(false);
@@ -204,7 +204,13 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
       :<span className="mp-note">Only a head office login saves the weights. What you move here is for your screen only.</span>}</div>
     {panelError&&tab==='Fit rules'&&<p className="tp-error" role="alert">{panelError}</p>}
    </div>
-   <div><div className="mp-card"><h2>Never taken (hard stops)</h2><p className="mp-sub">HR Pulse's own rules. A person caught by one has ✕ and no score, and no next step.</p>
+   <div>{need&&(()=>{const rows=rulesSiteF?ranked.filter(r=>r.person.site===rulesSiteF):ranked,ok=rows.filter(r=>!r.fit.stops.length&&!r.off),n=(name:string)=>ok.filter(r=>band(r.fit.score!).name===name).length;
+    return <div className="mp-card"><h2>See the weights on a site</h2><p className="mp-sub">How the weights above place the candidates of a site, for {need.job} at {site(need.site)} (What we need on the Fit Analyzer). It changes as you move a weight.</p>
+     <div className="tp-bar-row"><select aria-label="Fit rules site" value={rulesSiteF} onChange={e=>setRulesSiteF(e.target.value)}><option value="">All sites</option>{fitSiteOptions.map(o=><option key={o.name} value={o.name}>{site(o.name)} ({o.count})</option>)}{rulesSiteF&&!fitSiteOptions.some(o=>o.name===rulesSiteF)&&<option value={rulesSiteF}>{site(rulesSiteF)} (0)</option>}</select></div>
+     <p className="tp-summary"><span className="mp-chip ok">{n('Strong fit')} strong</span><span className="mp-chip">{n('Good fit')} good</span><span className="mp-chip amber">{n('Possible')} possible</span><span className="mp-chip warn">{n('Weak')} weak</span><span className="mp-chip grey">{rows.length-ok.length} cannot be taken / not suitable</span></p>
+     {ok.length?<ol className="tp-list" aria-label="Top of the site">{ok.slice(0,5).map(r=><li key={r.person.key}><b>{r.fit.score}</b> {r.person.name} <span className="mp-dim">{r.person.ref}</span></li>)}</ol>:<p className="mp-empty">Nobody to rank here.</p>}
+    </div>;})()}
+    <div className="mp-card"><h2>Never taken (hard stops)</h2><p className="mp-sub">HR Pulse's own rules. A person caught by one has ✕ and no score, and no next step.</p>
     <ul className="tp-list"><li><b>Directors rejected the trial</b> — their decision is final, for that Aadhaar.</li><li><b>Under 18 years</b> on today's date.</li><li><b>Rejoining within 3 months</b> of the last exit — "can rejoin from …".</li><li><b>Licence expired</b> for a job that needs a licence.</li><li><b>Re-trial date not reached</b> after a failed trial.</li></ul>
     <h2>Warnings (can be taken)</h2><ul className="tp-list"><li><span className="mp-chip amber">Director needed</span> left as Absconded or Terminated.</li><li><span className="mp-chip amber">Renew licence</span> expires within 60 days.</li><li><span className="mp-chip amber">Trial needed</span> no trial passed for this job.</li></ul></div>
     <div className="mp-card"><h2>Bands</h2><p className="tp-summary"><span className="mp-chip ok">80+ Strong fit</span><span className="mp-chip">60–79 Good fit</span><span className="mp-chip amber">40–59 Possible</span><span className="mp-chip warn">below 40 Weak</span></p></div></div>
