@@ -112,7 +112,8 @@ it('opens a completed operator trial at step two and saves it on the sixth step 
  fireEvent.change(screen.getByRole('combobox',{name:'Designation'}),{target:{value:'Excavator Operator'}});
  fireEvent.change(screen.getByLabelText(/^Mess Plan/),{target:{value:'NO'}});
  fireEvent.input(screen.getByLabelText('Date of Birth 1'),{target:{value:'15032000'}});
- for(let index=0;index<4;index++){
+ // Educational, Family, Previous Work Experience and Assets (15 Dec 2026), then Document Checklist.
+ for(let index=0;index<5;index++){
   const relationship=screen.queryByLabelText('Relationship 1');
   if(relationship){
    fireEvent.change(screen.getByLabelText('Family Member Name 1'),{target:{value:'Sample Father'}});
