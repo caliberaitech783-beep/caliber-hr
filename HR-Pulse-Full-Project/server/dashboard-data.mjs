@@ -46,9 +46,12 @@ export function groupOf(person){
 const SOURCE_KEYS={uan:['UANNO','UAN','UANNUMBER'],esic:['ESICNO','ESICACCOUNTNO','ESINO','ESICNUMBER'],aadhaar:['AADHARNO','AADHAARNO','AADHARNUMBER','AADHAARNUMBER','AADHARCARDNO'],
   pan:['PANCARDNUMBER','PANNO','PAN','PANNUMBER','PANCARDNO'],dlNo:['DLNUMBER','DLNO','DRIVINGLICENCENO'],dlTill:['DLVALIDUPTO','LICENCEVALIDITY','DLVALIDITY'],
   vtcNo:['VTCNO','VTCERTIFICATENO'],vtcTill:['VTCDATETO','VTCEXPREDDATE','VTCEXPIREDDATE','VTCVALIDUPTO'],medTill:['IMEEXPIREDDATE','IMEEXPREDDATE','MEDICALFITNESSVALIDUPTO'],
-  dob:['DATEOFBIRTH','DOB'],nominee:['NOMINEENAME','NOMINEE']};
+  dob:['DATEOFBIRTH','DOB'],nominee:['NOMINEENAME','NOMINEE'],
+  // Why the person left, for the Talent Pool's "Director needed" warning (talent-pool.mjs).
+  exit:['REASONFORLEAVING','REASONOFLEAVING','REASONFOREXIT','EXITREASON','LEAVINGREASON']};
 const OFFICE_KEYS={uan:['UAN','UAN No.'],esic:['ESIC Account No'],aadhaar:['Aadhaar No. *'],pan:['PAN No.'],dlNo:['Driving Licence No.'],dlTill:['DL Valid Upto'],
-  vtcNo:['VT Certificate No.'],vtcTill:['VTC Valid Upto'],medTill:['Medical Fitness Valid Upto'],dob:['Date of Birth'],nominee:['Family Member Name']};
+  vtcNo:['VT Certificate No.'],vtcTill:['VTC Valid Upto'],medTill:['Medical Fitness Valid Upto'],dob:['Date of Birth'],nominee:['Family Member Name'],
+  exit:['Reason for Exit','Exit Reason','Reason of Leaving']};
 /* Bank account, salary scheme and date of joining are read as the Employee Master reads them: from the line itself,
    and where it holds none, from the columns of the workbook it was imported with (owner, 14 Dec 2026: the Dashboard
    listed Gauri Pauni OB people as having no bank account while their Bank Details showed one). */
