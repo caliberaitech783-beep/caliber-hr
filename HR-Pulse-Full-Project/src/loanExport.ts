@@ -109,7 +109,19 @@ export function loanWorkbookSheets(rows:Row[],salaryMonth:string,now=Date.now())
  ];
 }
 
-export async function downloadLoanWorkbook(rows:Row[],salaryMonth:string,today:string){
+/** A tab's own lines (Month view, Site summary, Day book) as the first sheet of the full-details workbook. */
+export type TabSheet=LoanSheet&{file:string};
+
+/** Full details of the loans of a tab: the tab's own sheet first (when given), then the Register's five sheets for the
+   loans behind its lines (owner, 15 Dec 2026: "add the same download to the other loan tabs"). */
+export async function downloadLoanWorkbook(rows:Row[],salaryMonth:string,today:string,lead?:TabSheet){
  if(!rows.length)throw new Error('No line to download: change the filters.');
- await downloadWorkbook(`Loan-and-Advances-Full-details-${today}.xlsx`,loanWorkbookSheets(rows,salaryMonth));
+ const sheets:LoanSheet[]=loanWorkbookSheets(rows,salaryMonth);
+ await downloadWorkbook(`Loan-and-Advances-Full-details-${lead?lead.file+'-':''}${today}.xlsx`,lead?[{name:lead.name,columns:lead.columns,rows:lead.rows},...sheets]:sheets);
+}
+
+/** A tab's sheet as Print/Export lines: the sheet's headings are the columns, amounts written as on the Register's. */
+export function sheetLines(sheet:LoanSheet):{columns:SpColumn[];rows:SpRow[]}{
+ return {columns:sheet.columns.map(c=>({key:c,label:c})),
+  rows:sheet.rows.map(r=>Object.fromEntries(sheet.columns.map(c=>{const v=r[c]??'';return [c,typeof v==='number'?money(v):String(v)];})))};
 }

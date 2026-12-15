@@ -358,6 +358,51 @@ it('the workbook has the register with full details, then month by month, recove
   expect(utils.sheet_to_json<Record<string,unknown>>(book.Sheets[book.SheetNames[0]]).map(r=>r.Name)).toEqual(['VINOD SINGH','RAVI SHARMA']);
 });
 
+/* The same download on the other tabs (owner, 15 Dec 2026: "add the same download to the other loan tabs"). */
+it('month view, site summary and day book each have Print/Export, and their full details start with the tab\'s own lines',async()=>{
+  const blobs:Blob[]=[];
+  vi.stubGlobal('URL',Object.assign(URL,{createObjectURL:(b:Blob)=>{blobs.push(b);return 'blob:x';},revokeObjectURL:()=>{}}));
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  vi.stubGlobal('fetch',vi.fn(async()=>answer()));
+  render(<LoanAdvances grant={grant}/>);
+  await screen.findByText('RAVI SHARMA');
+  const {read,utils}=await import('xlsx');
+  const download=async()=>{
+    const before=blobs.length;
+    fireEvent.click(screen.getByRole('button',{name:/Download full details/}));
+    await waitFor(()=>expect(blobs).toHaveLength(before+1));
+    const book=read(new Uint8Array(await blobs[before].arrayBuffer()),{type:'array'});
+    const lines=(name:string)=>utils.sheet_to_json<Record<string,unknown>>(book.Sheets[name]);
+    return {names:book.SheetNames,lines};
+  };
+  const LOAN_SHEETS=['Register (full details)','Month by month','Recoveries','EMI changes','Approvals'];
+
+  fireEvent.click(screen.getByRole('tab',{name:'Month view'}));
+  expect(screen.getByRole('toolbar',{name:'Loan and Advances month view actions'})).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Show'),{target:{value:'short'}});
+  fireEvent.change(screen.getByLabelText('Month'),{target:{value:'2026-10'}});
+  let book=await download();
+  expect(book.names).toEqual(['Month view Oct 2026',...LOAN_SHEETS]);
+  expect(book.lines('Month view Oct 2026').map(l=>l.Name)).toEqual(['VINOD SINGH']);
+  expect(book.lines('Month view Oct 2026')[0]).toMatchObject({'Short / missed':10000});
+  expect(book.lines('Register (full details)').map(l=>l.Name)).toEqual(['VINOD SINGH']);
+
+  fireEvent.click(screen.getByRole('tab',{name:'Site summary'}));
+  expect(screen.getByRole('toolbar',{name:'Loan and Advances site summary actions'})).toBeInTheDocument();
+  book=await download();
+  expect(book.names[0]).toMatch(/^Site summary /);
+  expect(book.lines(book.names[0]).map(l=>l.Site)).toEqual(['Majri OB','Sasti OB']);
+  expect(book.lines('Register (full details)').map(l=>l.Name).sort()).toEqual(['ASHA DEVI','RAVI SHARMA','VINOD SINGH']);
+
+  fireEvent.click(screen.getByRole('tab',{name:'Day book (date-wise)'}));
+  expect(screen.getByRole('toolbar',{name:'Loan and Advances day book actions'})).toBeInTheDocument();
+  book=await download();
+  expect(book.names).toEqual(['Day book',...LOAN_SHEETS]);
+  expect(book.lines('Register (full details)').map(l=>l.Name).sort()).toEqual(['ASHA DEVI','RAVI SHARMA']);
+  // One toolbar a table: the automatic one does not add a second.
+  expect(screen.getByRole('region',{name:'Day book list'}).querySelector('table')).toHaveAttribute('data-smart-print','manual');
+});
+
 it('the new entry window deletes a running line with nothing recovered for good; a line with recoveries has no Delete',async()=>{
   const posts:{url:string;body:Record<string,unknown>}[]=[];let left=[ravi,asha,vinod];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
