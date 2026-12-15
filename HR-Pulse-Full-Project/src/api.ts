@@ -2,7 +2,7 @@ import {hrApiOrigin,hrSessionEndpoint} from './hr-paths';
 import {displaySiteRecords} from './siteNames';
 import type {SavedMessMaster} from './salaryCalc';
 export const API=hrApiOrigin;
-export type Profile={name:string;username?:string;email?:string;actor?:string;assignedRole?:string;permissions:{application:string;hrDesktopAccess?:string[];hrMobileAccess?:string[];site?:unknown;adminLevel?:unknown;leaveOnly?:boolean}};
+export type Profile={name:string;username?:string;email?:string;actor?:string;assignedRole?:string;auditTrail?:boolean;permissions:{application:string;hrDesktopAccess?:string[];hrMobileAccess?:string[];site?:unknown;adminLevel?:unknown;leaveOnly?:boolean}};
 export type Session={grant:string;profile:Profile};
 export type Field={key:string;label:string;type:string;required?:boolean;reference?:string;options?:string[];min?:number};
 export type Module={autoCode?:boolean;title:string;menu:string;category?:string;fields:Field[];canWrite:boolean};
@@ -15,6 +15,8 @@ export async function pulse(action:string,data:object){
 }
 export function clearSession(){localStorage.removeItem('hrPulseSession');sessionStorage.removeItem('hrPulseSession');}
 export function savedSession():Session|null{try{return JSON.parse(sessionStorage.getItem('hrPulseSession')||localStorage.getItem('hrPulseSession')||'null');}catch{return null;}}
+/* Audit Trail: the screen size goes with each request (server/audit-context.mjs keeps it only as "1920x1080"). */
+const screenHeader=():Record<string,string>=>{try{return typeof screen!=='undefined'&&screen.width?{'X-HR-Screen':`${screen.width}x${screen.height}`}:{};}catch{return {};}};
 const READ_RETRY_STATUSES=new Set([429,500,502,503,504]);
 let apiRetryPause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 /** Tests remove the retry delay; production keeps the short backoff. */
@@ -24,7 +26,7 @@ export async function api<T>(grant:string,path:string,method='GET',body?:unknown
   const read=method==='GET',streamedAttendance=/^attendance\/(?:mis(?:\/days)?|site-register|dat\/register)(?:\?|$)/.test(path),retryHere=read&&!streamedAttendance&&!path.startsWith('final-roster/'),attempts=retryHere?3:1;
   for(let attempt=1;attempt<=attempts;attempt++){
     let response:Response;
-    try{response=await fetch(API+'/api/'+path,{method,headers:{Authorization:'Bearer '+grant,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(timeoutMs)});}
+    try{response=await fetch(API+'/api/'+path,{method,headers:{Authorization:'Bearer '+grant,...screenHeader(),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(timeoutMs)});}
     catch(error){if(retryHere&&attempt<attempts){await apiRetryPause(350*attempt);continue;}throw new Error(error instanceof DOMException&&error.name==='TimeoutError'?'HR Pulse took too long to answer. Try again.':'HR Pulse could not be reached. Check the connection and try again.');}
     if(!response.ok){
       if(response.status===401){clearSession();window.dispatchEvent(new Event('hr-session-expired'));}
