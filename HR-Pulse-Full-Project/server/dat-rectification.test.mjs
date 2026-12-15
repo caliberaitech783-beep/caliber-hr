@@ -692,3 +692,14 @@ test('from 1 Dec 2026 an OUT-only day is MP: P* by the OTP with a manual P, A wi
   assert.deepEqual(seen(build(['Out', 'In'], 'P')), ['editable', 'MP', 'Multiple punches without a pair', '', false]);
   assert.deepEqual(seen(build(['Out'], 'A')), ['mismatch', 'A', 'Only unmatched OUT punch in bio, manual A wins', 'Out', true], 'a deliberate A, so the lock is not stopped');
 });
+
+test('Rectification defensively moves an old A with one normalized press to pink single-punch MP, while zero-punch A stays Absent', () => {
+  const dates = ['2026-12-08'];
+  const press = (at, key, kind) => ({at, key, time: at.slice(11, 16), kind});
+  const build = bio => buildRectification({register: {dates, machines: [{days: dates}], people: [{...register.people[0], days: [bio]}]},
+    manual: [mark('CMLL1207', dates[0], 'P')], edits: [], locked: new Set()})[0].days[0];
+  const single = build({...day(dates[0], 'A'), punches: [press('2026-12-08 07:55:00', '0', 'In'), press('2026-12-08 07:55:30', '0', 'In')], duties: []});
+  assert.deepEqual([single.bio, single.onePunch, single.kind, single.remark, single.final], ['MP', 'In', 'editable', 'Single punch: only In', 'MP']);
+  const absent = build({...day(dates[0], 'A'), punches: [], duties: []});
+  assert.deepEqual([absent.bio, absent.onePunch || '', absent.kind, absent.remark, absent.final], ['A', '', 'editable', 'Absent in bio', 'A']);
+});
