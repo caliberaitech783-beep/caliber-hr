@@ -1,0 +1,81 @@
+/* Reports › Audit Trail (AuditTrail.tsx). Every rule starts with .at- */
+.at-page{display:flex;flex-direction:column;gap:14px;color:#1f1a2e}
+.at-hero{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;padding:18px 20px;border-radius:14px;background:linear-gradient(120deg,#522e90,#6a4ce2);color:#fff}
+.at-hero h2{margin:0 0 4px;font-size:1.35rem;color:#fff}
+.at-hero p{margin:0;max-width:560px;color:#ece6ff;font-size:.9rem}
+.at-figures{display:flex;flex-wrap:wrap;gap:10px}
+.at-figure{display:flex;flex-direction:column;align-items:flex-start;min-width:104px;padding:10px 14px;border:1px solid rgba(255,255,255,.28);border-radius:10px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;text-align:left}
+.at-figure:hover,.at-figure:focus-visible{background:rgba(255,255,255,.22)}
+.at-figure strong{font-size:1.4rem;line-height:1.1}
+.at-figure span{font-size:.78rem;color:#ece6ff}
+.at-figure-flag{border-color:#ffc96b}
+.at-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #e3ddf2;padding-bottom:6px}
+.at-tab{border:1px solid transparent;background:none;padding:7px 12px;border-radius:8px;font-weight:600;color:#4b4462;cursor:pointer}
+.at-tab em{font-style:normal;margin-left:6px;padding:1px 7px;border-radius:10px;background:#efeafb;color:#522e90;font-size:.75rem}
+.at-tab:hover{background:#f5f2fd}
+.at-tab.at-on{background:#522e90;color:#fff}
+.at-tab.at-on em{background:#fff}
+.at-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.at-filters label{display:flex;flex-direction:column;gap:3px;font-size:.78rem;font-weight:600;color:#4b4462}
+.at-filters input,.at-filters select{min-height:34px;padding:5px 8px;border:1px solid #cfc7e4;border-radius:8px;background:#fff;color:#1f1a2e;font-size:.88rem}
+.at-grow{flex:1 1 240px}
+.at-filters label.at-check{flex-direction:row;align-items:center;gap:6px;min-height:34px}
+.at-primary{min-height:34px;padding:6px 14px;border:0;border-radius:8px;background:#522e90;color:#fff;font-weight:600;cursor:pointer}
+.at-primary:disabled{opacity:.55;cursor:default}
+.at-error{margin:0;padding:9px 12px;border-radius:8px;background:#fdecec;color:#8a1c1c}
+.at-note{margin:0;color:#5c5573;font-size:.86rem}
+.at-scroll{overflow:auto;border:1px solid #e3ddf2;border-radius:10px;background:#fff}
+.at-table{width:100%;border-collapse:collapse;font-size:.85rem}
+.at-table th{position:sticky;top:0;background:#f5f2fd;color:#3b2f63;text-align:left;font-weight:700;padding:8px 10px;border-bottom:1px solid #e3ddf2;white-space:nowrap}
+.at-table td{padding:8px 10px;border-bottom:1px solid #f0ecf8;vertical-align:top;overflow-wrap:normal;word-break:normal}
+.at-table td small{display:block;color:#6d6684;font-size:.75rem}
+.at-row{cursor:pointer}
+.at-row:hover,.at-row:focus-visible{background:#faf8ff;outline:none}
+.at-when{white-space:nowrap}
+.at-changed{max-width:380px;min-width:200px}
+.at-num{text-align:right}
+.at-red{color:#b3261e;font-weight:700}
+.at-amber{color:#9a5b00;font-weight:700}
+.at-mono{font-family:ui-monospace,Consolas,monospace;font-size:.76rem;overflow-wrap:anywhere}
+.at-cls{display:inline-block;padding:2px 8px;border-radius:10px;font-size:.74rem;font-weight:700;white-space:nowrap}
+.at-delete{background:#fdecec;color:#a11d1d}
+.at-edit{background:#e8f0fe;color:#174ea6}
+.at-cancel{background:#fff3e0;color:#8a4b00}
+.at-approve{background:#e6f4ea;color:#1e6b34}
+.at-other{background:#efedf3;color:#4b4462}
+.at-flag{display:inline-block;margin:0 4px 4px 0;padding:2px 7px;border-radius:10px;background:#fff1d6;color:#7a4a00;font-size:.72rem;font-weight:700;white-space:nowrap}
+.at-sealed{font-size:.8rem}
+.at-more{align-self:center;padding:7px 16px;border:1px solid #cfc7e4;border-radius:8px;background:#fff;color:#522e90;font-weight:600;cursor:pointer}
+.at-link{border:0;background:none;padding:0;color:#522e90;font-weight:600;text-decoration:underline;cursor:pointer}
+.at-alerts{display:flex;flex-direction:column;gap:10px;max-width:760px}
+.at-switch{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid #e3ddf2;border-radius:10px;background:#fff;cursor:pointer}
+.at-switch input{margin-top:3px;width:18px;height:18px;accent-color:#522e90}
+.at-switch strong{display:block}
+.at-switch small,.at-seal small{display:block;color:#6d6684;font-size:.8rem}
+.at-seal{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:12px 14px;border:1px solid #e3ddf2;border-radius:10px;background:#faf8ff}
+.at-backdrop{position:fixed;inset:0;background:rgba(20,12,40,.35);z-index:60}
+.at-drawer{position:fixed;top:0;right:0;bottom:0;width:min(620px,100vw);overflow:auto;padding:18px 20px 28px;background:#fff;color:#1f1a2e;box-shadow:-8px 0 30px rgba(20,12,40,.25);z-index:61}
+.at-drawer h3{margin:6px 0 2px;font-size:1.05rem}
+.at-drawer h4{margin:18px 0 8px;font-size:.92rem;color:#3b2f63}
+.at-drawer small{color:#6d6684}
+.at-drawer-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.at-close{border:0;background:#f3f0fa;color:#3b2f63;width:32px;height:32px;border-radius:8px;font-size:1.3rem;cursor:pointer}
+.at-flags{margin-top:10px}
+.at-facts{display:grid;grid-template-columns:110px 1fr;gap:8px 12px;margin:14px 0 0}
+.at-facts dt{font-weight:700;color:#4b4462}
+.at-facts dd{margin:0}
+.at-facts dd small{display:block}
+.at-change{margin-bottom:12px;padding:10px 12px;border:1px solid #ece7f7;border-radius:10px}
+.at-change p{margin:0 0 6px}
+.at-diff{width:100%;border-collapse:collapse;font-size:.82rem}
+.at-diff th,.at-diff td{padding:5px 7px;border-bottom:1px solid #f0ecf8;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.at-diff th{background:#f5f2fd;color:#3b2f63}
+.at-before{background:#fdf0f0;color:#7d1a1a}
+.at-after{background:#edf7ef;color:#1d5a2c}
+.at-kv{display:grid;grid-template-columns:1fr;gap:4px;margin:8px 0 0;font-size:.82rem}
+.at-kv div{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:8px;padding:3px 0;border-bottom:1px dashed #eee9f6}
+.at-kv dt{font-weight:600;color:#4b4462;overflow-wrap:anywhere}
+.at-kv dd{margin:0;overflow-wrap:anywhere}
+.at-same{margin:0;padding-left:18px;font-size:.85rem}
+.at-sealnote{margin:18px 0 8px;padding:9px 12px;border-radius:8px;background:#f5f2fd;color:#3b2f63;font-size:.82rem}
+@media (max-width:760px){.at-facts{grid-template-columns:1fr}.at-hero{padding:14px}}

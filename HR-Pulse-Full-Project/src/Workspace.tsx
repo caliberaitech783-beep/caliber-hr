@@ -24,7 +24,7 @@ import {ListChecks,Library,BadgeCheck,Contact,History,Send,SlidersHorizontal,Arr
 import {api,savedSession,type Session,type HRConfig} from './api';
 import Logo from './Logo';
 import Sidebar from './Sidebar';
-import {Records,Approvals,Overview,Audit,AccessAdministration} from './Modules';
+import {Records,Approvals,Overview,AccessAdministration} from './Modules';
 import EmployeeLocation from './EmployeeLocation';
 import TalentPool,{type TalentStep} from './TalentPool';
 import AdditionApprovalPopup from './AdditionApprovalPopup';
@@ -43,6 +43,7 @@ const HR_OWN_PAYROLL_PAGES:string[]=['Salary Processing','Other Income & Deducti
 const SalaryProcessingPage=lazy(()=>import('./pulse-salary/SalaryProcessingPage'));
 const OtherIncomeDeductions=lazy(()=>import('./pulse-salary/OtherIncomeDeductions'));
 const TaskManagement=lazy(()=>import('./TaskManagement'));
+const AuditTrail=lazy(()=>import('./AuditTrail'));
 const pageLoading=<p role="status">Opening the page…</p>;
 import SmartPrintEverywhere from './smartPrint/SmartPrintEverywhere';
 import {PM_APPROVALS_PAGE,pmApprovalMenus,isProjectManager,type PmApprovalMenu} from './pmAccess';
@@ -79,7 +80,7 @@ const navGroups:Record<string,string>={
   'Master Configuration':'Setup','Asset Management':'Setup',[OTHER_MASTERS]:'Setup','Administration & Settings':'Setup',
   'Reports & MIS':'Reports','Compliance & Statutory':'Reports','Audit Logs':'Reports',
   'Others':'More'};
-const menuLabel=(name:string)=>name==='Dashboard'?HR_ANALYTICS:name==='Employee Master'?'Employee Management':name==='Approval Master'?'Approval Hierarchy':name;
+const menuLabel=(name:string)=>name==='Audit Logs'?'Audit Trail':name==='Dashboard'?HR_ANALYTICS:name==='Employee Master'?'Employee Management':name==='Approval Master'?'Approval Hierarchy':name;
 const submenuLabel=(parent:string,name:string)=>parent==='Employee Master'&&name==='Employee Management'?'Add New Employee':name;
 const masterGroups=[{name:'B1 · Company & sites',kinds:['companies','clients','regions','sites']},{name:'B2 · Organization',kinds:['departments','grades','designations']},{name:'B3 · Approval workflows',kinds:['workflows']},{name:'B4 · New employee',kinds:['employees']},{name:'B5 · Staff import',kinds:['employees']},{name:'B6 · Shifts',kinds:['shifts']},{name:'B7 · Holiday & leave',kinds:['holidays','leavePolicies','leaveRequests']},{name:'B8 · Approval matrix',kinds:['approvalRules']}];
 function HeaderClock(){
@@ -147,7 +148,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      server decides again who sees it. This replaces the big Payroll Dashboard view of 3 Dec 2026. */
   const dashboardViews=dashboardTabsFor(payrollAccess,/^(admin|super admin)$/i.test(String(profile.permissions.adminLevel||'').trim()));
   const dashboardView:DashboardView=dashboardTab&&dashboardViews.includes(dashboardTab)?dashboardTab:'Overview';
-  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration'))||(name==='Dashboard'&&access.has('Reports & MIS'))||(name===TASKS&&(access.has('Dashboard')||access.has('Employee Master'))))) as readonly (readonly [string,typeof ShieldCheck])[];
+  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>name==='Audit Logs'?profile.auditTrail===true:access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration'))||(name==='Dashboard'&&access.has('Reports & MIS'))||(name===TASKS&&(access.has('Dashboard')||access.has('Employee Master'))))) as readonly (readonly [string,typeof ShieldCheck])[];
   async function refreshConfig(){const started=performance.now();try{const value=await api<HRConfig>(session.grant,'config');applyMessMaster(value.messMaster);setConfig(value.modules);setProfile(value.profile);setError('');setNotice(`Data loaded. Time taken: ${((performance.now()-started)/1000).toFixed(1)} sec.`);}catch(err){setError((err as Error).message);}}
   useEffect(()=>{const timer=setInterval(()=>void refreshConfig(),60000);return()=>clearInterval(timer);},[session.grant]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),5000);return()=>clearTimeout(timer);},[notice]);
@@ -264,7 +265,8 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
       <SettingsRegisters key={page} page={page} grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
     {/* Compliance & Statutory (Compliance.tsx, owner 15 Dec 2026); the earlier compliance records are its last tab. */}
     {page==='Compliance & Statutory'&&permitted.some(([name])=>name===page)&&<Compliance grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
-    {page==='Audit Logs'&&<Audit grant={session.grant}/>}
+    {/* Reports › Audit Trail (owner, 15 Dec 2026): the Directors and a login of every site at Admin level only. */}
+    {page==='Audit Logs'&&permitted.some(([name])=>name===page)&&<Suspense fallback={pageLoading}><AuditTrail grant={session.grant}/></Suspense>}
     {page==='Administration'&&<AccessAdministration grant={session.grant} profile={profile} modules={config} notice={setNotice}/>}
     </>}</>}</>}</div>{!pmOnly&&access.has('Employee Master')&&<TrialJoiningPopup grant={session.grant} onOpen={()=>{setEmployeeMenu('Trial Form');navigate('Employee Master');}}/>}{(access.has('Approval Management')||access.has('Employee Master'))&&<AdditionApprovalPopup grant={session.grant} actor={profile.actor||''} employees={access.has('Approval Management')} trials={access.has('Employee Master')} onOpenApprovals={()=>{if(pmOnly)setApprovalMenu('Employee Verify');navigate('Approval Management');}} onOpenTrials={()=>{if(pmOnly){setApprovalMenu('Trial Approvals');navigate('Approval Management');}else{setEmployeeMenu('Trial Form');navigate('Employee Master');}}}/>}{notice&&(page!=='Master Configuration'||masterMenu==='Holiday & Leave Master')&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main></div>;
 }
