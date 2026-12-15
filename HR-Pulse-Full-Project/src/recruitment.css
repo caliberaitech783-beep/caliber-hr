@@ -74,12 +74,3 @@
 .rc-finals{list-style:none;margin:0;padding:10px;border-radius:10px;background:#eef8f2;display:grid;gap:4px;text-align:left}
 .rc-finals li{display:flex;gap:6px;align-items:center;color:#155c35}
 @media(max-width:640px){.rc-two,.rc-channels{grid-template-columns:1fr}.rc-facts div{grid-template-columns:1fr}}
-/* The side panel is purple (caliber-theme.css `.app aside`): the words on it are white, the boxes stay white with dark
-   text (owner, 15 Dec 2026: "black font is not readable...make it white"). */
-.mp-drawer .rc-form label,.mp-drawer .rc-rounds legend,.mp-drawer .rc-channels legend,.mp-drawer .rc-channels label,
-.mp-drawer .rc-form>p,.mp-drawer .rc-facts dd,.mp-drawer .rc-history,.mp-drawer .rc-history b,.mp-drawer:has(.rc-facts) h3{color:#fff}
-.mp-drawer .rc-hint,.mp-drawer .rc-facts dt,.mp-drawer .rc-history small,.mp-drawer:has(.rc-form,.rc-facts) .mp-sub{color:#eadcf5}
-.mp-drawer .rc-form p[role=alert]{color:#ffd6dc;font-weight:600}
-.mp-drawer .rc-rounds,.mp-drawer .rc-channels{border-color:#ffffff66}
-.mp-drawer .rc-form input,.mp-drawer .rc-form select,.mp-drawer .rc-form textarea{color:#1f1a26}
-.mp-drawer .rc-form input::placeholder,.mp-drawer .rc-form textarea::placeholder{color:#7d7389}

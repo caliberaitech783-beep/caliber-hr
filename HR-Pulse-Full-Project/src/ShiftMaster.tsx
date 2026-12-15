@@ -3,6 +3,7 @@ import {Clock3,Copy,Pencil,Plus,RefreshCw,X} from 'lucide-react';
 import {api,type Lookup,type Module,type RecordRow} from './api';
 import './shift-master.css';
 import './shift-master-page.css';
+import './side-panels.css';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 
 export function blueprintShifts(site?:Pick<Lookup,'code'|'name'>){
