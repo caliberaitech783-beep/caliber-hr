@@ -1,3 +1,11 @@
+# Employee Master: edge to edge (16 December 2026)
+
+Owner, 16 December 2026, with a screenshot of the table: "make this full employee master page full streched from start to end ... give me preview". Shown the real page at 1920 × 1000 in the app's shell, then: "Yes, deploy it".
+
+- **Full width** (`src/employee-master.css`): `.content:has(>.em-page)` drops the 1600 px cap and the 34 px padding (14 px gutters, 6 px on a phone); the page fills from the side menu to the right edge. Other pages keep the cap.
+- **Full height**: the table box is `calc(100dvh - 150px)` tall (at least 420 px), so once the banner is scrolled past the table runs from under the top bar to the page buttons.
+- **Cells** have 10 px side padding (was 14), so at 1920 px every column of Joining & Personal Details fits without scrolling sideways.
+
 # Employee Master: the title banner (16 December 2026)
 
 Owner, 16 December 2026, with a screenshot of the live page: "still not looking cool such as heading text as white color so rebuild it ... first give me previes". Shown the real page with `public/caliber-theme.css` loaded, then: "Yes, deploy it".
