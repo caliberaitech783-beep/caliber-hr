@@ -1,3 +1,12 @@
+# Employee Master: the title banner (16 December 2026)
+
+Owner, 16 December 2026, with a screenshot of the live page: "still not looking cool such as heading text as white color so rebuild it ... first give me previes". Shown the real page with `public/caliber-theme.css` loaded, then: "Yes, deploy it".
+
+- **The cause**: `caliber-theme.css` paints every `<header>` inside `.main` with the Pulse gradient, and `styles.css` makes it 72 px and sticky (that rule is for the app's top bar). The Employee Master title block was a `<header>`, so it was squashed, dark on the gradient, with the status chips sliding over it. **Do not use `<header>` inside a page**; `EmployeeMasterRegister.test.tsx` checks the title is not in one.
+- **The banner** (`.em-head`, `src/employee-master.css`): Pulse's gradient (purple → pink → red) with a soft glow drawn in the background, not with pseudo-elements, so nothing is clipped and Import ▾ opens over the page. Breadcrumb, title (28 px, 800) and the count in a frosted pill, all white. Import and Actions are frosted glass, Print/Export solid white; Delete all (Bank Details) a red glass button.
+- **Status chips** sit on their own row under the banner; on a phone they are one row that scrolls sideways.
+- **Table cells** are centred vertically, so a name beside its initials lines up with the other columns.
+
 # Employee Master: the redesign (16 December 2026)
 
 Owner, 16 December 2026, with a screenshot of Employee Master: "rebuild this employee master nicely ... first give me the preview properly". Shown the clickable preview (sample data), with status chips and the PDF in Employee Master's purple only, the owner said "Yes, build it".

@@ -596,7 +596,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const shownValue = (value:unknown)=>value===null||value===undefined||String(value).trim()===''?<span className="em-empty">—</span>:String(value);
 
   return <section className="data-card employee-report em-page" aria-labelledby="employee-master-register-title">
-    <header className="em-head">
+    {/* Not a <header>: caliber-theme.css paints every header in .main as the 72 px top bar (owner, 16 Dec 2026). */}
+    <div className="em-head">
       <div className="em-title">
         <p className="em-crumb">HRMS <span aria-hidden="true">›</span> <b>{view==='bank'?'Bank Details':'Employee Master'}</b></p>
         <h2 id="employee-master-register-title">{view==='bank'?'Bank Details':'Employee Master'}</h2>
@@ -622,7 +623,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
           moreExcel={view==='employees'?{label:'Download all sections (Excel)',run:()=>exportEmployees(true)}:undefined}/>}
         {view==='bank'&&data?.canImport&&<button type="button" className="em-btn danger" disabled={loading||importing||deletingAll} onClick={()=>void deleteAllBankEmployees()}>{deletingAll?'Deleting…':'Delete all'}</button>}
       </div>
-    </header>
+    </div>
 
     {/* The imports' own file inputs and dialogs: hidden here, opened from Import ▾. Their messages show in this place. */}
     {data?.canImport && <div className="em-import-inputs" ref={importInputs}>

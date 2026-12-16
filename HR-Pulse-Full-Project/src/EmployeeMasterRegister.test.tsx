@@ -364,6 +364,10 @@ it('the redesign: status chips filter the page and Print/Export, Import ▾ open
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByText('Asha Verma');
   expect(screen.getByText('Fitter · Sasti OB')).toBeVisible();
+  // The title banner is no <header>: caliber-theme.css turns every header in .main into the 72 px top bar.
+  const title=screen.getByRole('heading',{name:'Employee Master'});
+  expect(title.closest('header')).toBeNull();
+  expect(title.closest('.em-head')).not.toBeNull();
   expect(screen.getByText('ACTIVE',{selector:'.em-status'})).toBeVisible();
   expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–50 of 152');
   // Pages: 1, 2, … 4 and Next; the last page asks the server for page 4.
