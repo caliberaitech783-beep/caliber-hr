@@ -1,3 +1,15 @@
+# Employee Master: the redesign (16 December 2026)
+
+Owner, 16 December 2026, with a screenshot of Employee Master: "rebuild this employee master nicely ... first give me the preview properly". Shown the clickable preview (sample data), with status chips and the PDF in Employee Master's purple only, the owner said "Yes, build it".
+
+- **One header** (`src/EmployeeMasterRegister.tsx`, `src/employee-master.css`, `em-` classes, every rule under `.em-page`): HRMS › Employee Master, the count with the site, search and status chosen, then **Import ▾ · Actions ▾ · Print/Export ▾** (and Delete all on Bank Details). Never put a `<nav>` around the tabs: the sidebar's `nav button` rule paints it.
+- **Import ▾** replaces the three "Choose File" boxes: Add employees from Excel, Update working hours, Update details from Excel, and on the Salary / Bank Details tabs that tab's import. The imports' own file inputs and dialogs stay mounted, out of sight (`.em-import-inputs`); a menu item clicks the input by its aria-label, so every import, its preview and ticking work as before. Their messages show under the header.
+- **Status chips**: All, then each Status of the site and search with its count (`statuses` of `GET employee-master-register`; `statusKeySql` in `server/employee-register-page.mjs`: upper case, blank = `-` "No status"). A chip sends `status=`; the page, the count, Print/Export, Smart Print and the Excel downloads follow it. The counts come from the same page read (one GROUP BY over the lines already read), never a read of their own. The Excel import's check (`identity=1`) never sends a status. Without a chip the export's values stay `[scope, site, search]`.
+- **Tabs** are one slim row (number badge, underline); the view switch Employee Master / Bank Details sits at its left. Filters: site with an icon, search with an icon, Search, Clear, "Showing 1–50 of N".
+- **Table**: header stays on top; Serial No, Employee ID and Name stay put across, View / Edit at the right (a phone keeps only the Employee ID put). Name shows initials and, except on Job & Posting, designation · site; Status is a coloured badge (`statusTone`); a blank cell shows "—". Heading texts are as before (tests read them). Pages are numbered (1, 2, … last, Previous / Next).
+- **PDF, print and Excel headings in Employee Master's purple** (`EMPLOYEE_MASTER_ACCENT` #522E90 → `accent` of `SmartPrintToolbar` / `TableSmartPrint` / `buildReport`): brand line, title, rule and heading band. Every other report keeps Pulse's violet #6A2DB8. The PDF's subtitle names the chip ("Status AUTHORISED").
+- `src/EmployeeMasterRegister.test.tsx` (the redesign test), `src/smartPrint/smartPrint.test.tsx` (the accent) and `server/employee-master-register.test.mjs` (status chips) check it.
+
 # Joining form › Assets: the laptop, desktop or mobile a new employee gets (15 December 2026)
 
 Owner, 15 December 2026, right after Employee Master › Assets: "joining form me bhi asset dene ka step add karo". Asked nothing more; the build gives the assets when the joining is approved (below). Change that only on his word.

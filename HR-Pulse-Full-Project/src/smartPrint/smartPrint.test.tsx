@@ -44,6 +44,11 @@ it('makes the report from the chosen columns in their order, with a Serial No, a
   // Many lines go on to more pages, the headings on each.
   const long=reportPdf({...report,rows:Array.from({length:300},(_,index)=>[String(index+1),`Person ${index}`,`CMLL${index}`])});
   expect(long.pages).toBeGreaterThan(3);
+  // Pulse's violet headings unless a page gives its own colour (Employee Master's purple, 16 Dec 2026).
+  expect(text).toContain('0.416 0.176 0.722 rg');
+  const purple=new TextDecoder('latin1').decode(await reportPdf(buildReport({title:'Employee Master',columns,rows,settings,accent:'#522E90'})).blob.arrayBuffer());
+  expect(purple).toContain('0.322 0.180 0.565 rg');
+  expect(purple).not.toContain('0.416 0.176 0.722 rg');
   const csv=await reportCsv({...report,rows:[['1','=HYPERLINK("x")','CMLL1']]}).text();
   expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
   expect(wrapText('A very long name that will not fit',40,8).length).toBeGreaterThan(1);

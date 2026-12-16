@@ -201,15 +201,19 @@ export function listKey(title: string, columns: readonly SpColumn[]) {
 export type Report = {
   title: string; subtitle: string; filters: string; printedBy: string; printedAt: string;
   columns: SpColumn[]; rows: string[][]; total: number; page: PageName; font?: FontName;
+  /** A page's own colour (#RRGGBB) for the brand line, title, rule and headings; Pulse's violet when left out. */
+  accent?: string;
 };
+const PULSE_VIOLET = '#6A2DB8';
+const accentOf = (report: Report) => /^#[0-9a-f]{6}$/i.test(report.accent||'') ? report.accent!.toUpperCase() : PULSE_VIOLET;
 export const printedStamp = (at = new Date()) => at.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-');
-export function buildReport(input: {title: string; subtitle?: string; columns: readonly SpColumn[]; rows: readonly SpRow[]; settings: SpSettings; printedBy?: string; printedAt?: string}): Report {
+export function buildReport(input: {title: string; subtitle?: string; columns: readonly SpColumn[]; rows: readonly SpRow[]; settings: SpSettings; printedBy?: string; printedAt?: string; accent?: string}): Report {
   const chosen=input.settings.columns.map(key=>input.columns.find(column=>column.key===key)).filter((column): column is SpColumn=>Boolean(column));
   const kept=applySettings(input.rows,input.columns,input.settings);
   const columns=input.settings.serial?[{key:'__serial',label:'Serial No'},...chosen]:chosen;
   return {
     title:clean(input.title)||'Report',subtitle:clean(input.subtitle),filters:filterSummary(input.settings,input.columns),
-    printedBy:clean(input.printedBy),printedAt:input.printedAt||printedStamp(),columns,total:input.rows.length,page:input.settings.page,...(input.settings.font&&input.settings.font!=='normal'?{font:input.settings.font}:{}),
+    printedBy:clean(input.printedBy),printedAt:input.printedAt||printedStamp(),columns,total:input.rows.length,page:input.settings.page,...(input.settings.font&&input.settings.font!=='normal'?{font:input.settings.font}:{}),...(input.accent?{accent:input.accent}:{}),
     rows:kept.map((row,index)=>[...(input.settings.serial?[String(index+1)]:[]),...chosen.map(column=>clean(row[column.key]))]),
   };
 }
@@ -227,7 +231,7 @@ export const fontPx = (columns: number, page: PageName, font?: string) => {
   return (per<=6?11:per<=9?10:per<=13?9:per<=18?8:7)*fontScale(font);
 };
 export function printHtml(report: Report, copies = 1) {
-  const size=report.page.toLowerCase();
+  const size=report.page.toLowerCase(),accent=accentOf(report);
   const head=`<thead><tr>${report.columns.map(column=>`<th>${esc(column.label)}</th>`).join('')}</tr></thead>`;
   const body=report.rows.length?report.rows.map(row=>`<tr>${row.map(cell=>`<td>${esc(cell)}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${report.columns.length}">No records match the filters.</td></tr>`;
   const sheet=`<section class="sheet"><header><div><div class="co">CALIBER HR · HR Pulse</div><h1>${esc(report.title)}</h1>${report.subtitle?`<p>${esc(report.subtitle)}</p>`:''}</div><div class="meta">${esc(countLine(report))}<br>Printed ${esc(report.printedAt)}${report.printedBy?` by ${esc(report.printedBy)}`:''}</div></header>${report.filters?`<p class="filters">Filters: ${esc(report.filters)}</p>`:''}<table>${head}<tbody>${body}</tbody></table></section>`;
@@ -236,11 +240,11 @@ export function printHtml(report: Report, copies = 1) {
 @page{size:${size};margin:10mm}
 *{box-sizing:border-box}body{margin:0;font-family:"DM Sans",Arial,sans-serif;font-size:${fontPx(report.columns.length,report.page,report.font)}px;color:#28143f}
 .sheet+.sheet{break-before:page}
-header{display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid #6a2db8;padding-bottom:6px;margin-bottom:6px}
-h1{margin:0;font-size:16px}header p{margin:2px 0 0;color:#6e6279}.co{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#6a2db8;font-weight:700}
-.meta{text-align:right;color:#6e6279;font-size:10px;white-space:nowrap}.filters{margin:0 0 6px;font-size:10px;color:#28143f;background:#efe7ff;padding:4px 7px;border-left:3px solid #6a2db8}
+header{display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid ${accent};padding-bottom:6px;margin-bottom:6px}
+h1{margin:0;font-size:16px${report.accent?`;color:${accent}`:''}}header p{margin:2px 0 0;color:#6e6279}.co{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:${accent};font-weight:700}
+.meta{text-align:right;color:#6e6279;font-size:10px;white-space:nowrap}.filters{margin:0 0 6px;font-size:10px;color:#28143f;background:#efe7ff;padding:4px 7px;border-left:3px solid ${accent}}
 table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}
-th{background:#6a2db8;color:#fff;text-align:left;font-weight:600;padding:4px 5px;border:1px solid #6a2db8;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+th{background:${accent};color:#fff;text-align:left;font-weight:600;padding:4px 5px;border:1px solid ${accent};-webkit-print-color-adjust:exact;print-color-adjust:exact}
 td{padding:3px 5px;border:1px solid #cbbcdc;vertical-align:top;overflow-wrap:anywhere}tbody tr:nth-child(even) td{background:#faf7ff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style></head><body>${sheets}</body></html>`;
 }
@@ -266,15 +270,16 @@ export async function reportWorkbook(report: Report) {
   });
   const width=Math.max(1,report.columns.length);
   const line=(text: string, font: Record<string,unknown>)=>{const row=sheet.addRow([text]);sheet.mergeCells(row.number,1,row.number,width);row.getCell(1).font=font as never;row.getCell(1).alignment={wrapText:true,vertical:'middle'};return row;};
-  line(`CALIBER HR · ${report.title}`,{bold:true,size:14,color:{argb:'FF6A2DB8'}});
+  const accent='FF'+accentOf(report).slice(1);
+  line(`CALIBER HR · ${report.title}`,{bold:true,size:14,color:{argb:accent}});
   if(report.subtitle)line(report.subtitle,{size:11});
   line(`${countLine(report)} · Printed ${report.printedAt}${report.printedBy?` by ${report.printedBy}`:''}`,{size:10,color:{argb:'FF6E6279'}});
   if(report.filters)line(`Filters: ${report.filters}`,{size:10,italic:true});
   sheet.addRow([]);
   const header=sheet.addRow(report.columns.map(column=>column.label));
   header.eachCell(cell=>{
-    cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF6A2DB8'}};
-    cell.alignment={vertical:'middle',wrapText:true};cell.border={bottom:{style:'thin',color:{argb:'FF6A2DB8'}}};
+    cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:accent}};
+    cell.alignment={vertical:'middle',wrapText:true};cell.border={bottom:{style:'thin',color:{argb:accent}}};
   });
   for(const values of report.rows){
     const row=sheet.addRow(values);
@@ -344,13 +349,14 @@ export function reportPdf(report: Report) {
   const widths=columnWidths(report,size,W-2*margin);
   const headCells=report.columns.map((column,index)=>wrapText(column.label,widths[index]-2*pad,size,true,3));
   const headH=Math.max(...headCells.map(lines=>lines.length))*lineH+2*pad;
+  const accent=accentOf(report);
   const rgb=(hex: string)=>[1,3,5].map(at=>(parseInt(hex.slice(at,at+2),16)/255).toFixed(3)).join(' ');
   type Op = string;
   const pages: Op[][]=[];let ops: Op[]=[],y=0;
   const text=(x: number, yy: number, value: string, font: 'F1'|'F2', fontSize: number, color='#28143F')=>ops.push(`BT ${rgb(color)} rg /${font} ${fontSize.toFixed(2)} Tf ${x.toFixed(2)} ${yy.toFixed(2)} Td (${pdfText(value)}) Tj ET`);
   const rect=(x: number, yy: number, w: number, h: number, fill?: string, stroke?: string)=>ops.push(`${fill?`${rgb(fill)} rg `:''}${stroke?`${rgb(stroke)} RG 0.4 w `:''}${x.toFixed(2)} ${yy.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re ${fill&&stroke?'B':fill?'f':'S'}`);
   const drawHeader=()=>{
-    rect(margin,y-headH,W-2*margin,headH,'#6A2DB8');
+    rect(margin,y-headH,W-2*margin,headH,accent);
     let x=margin;
     headCells.forEach((lines,index)=>{lines.forEach((line,at)=>text(x+pad,y-pad-size-at*lineH+1,line,'F2',size,'#FFFFFF'));x+=widths[index];});
     y-=headH;
@@ -359,13 +365,13 @@ export function reportPdf(report: Report) {
     if(ops.length)pages.push(ops);
     ops=[];y=H-margin;
     if(first){
-      text(margin,y-8,'CALIBER HR · HR PULSE','F2',7.5,'#6A2DB8');
-      text(margin,y-24,report.title,'F2',14);
+      text(margin,y-8,'CALIBER HR · HR PULSE','F2',7.5,accent);
+      text(margin,y-24,report.title,'F2',14,report.accent?accent:undefined);
       const meta=`${countLine(report)} · Printed ${report.printedAt}${report.printedBy?` by ${report.printedBy}`:''}`;
       text(W-margin-textWidth(latin(meta),7.5),y-8,meta,'F1',7.5,'#6E6279');
       y-=30;
       for(const line of [report.subtitle,...(report.filters?[`Filters: ${report.filters}`]:[])].filter(Boolean).flatMap(value=>wrapText(value,W-2*margin,8,false,4))){text(margin,y-9,line,'F1',8,'#6E6279');y-=11;}
-      ops.push(`${rgb('#6A2DB8')} RG 1.2 w ${margin.toFixed(2)} ${(y-3).toFixed(2)} m ${(W-margin).toFixed(2)} ${(y-3).toFixed(2)} l S`);
+      ops.push(`${rgb(accent)} RG 1.2 w ${margin.toFixed(2)} ${(y-3).toFixed(2)} m ${(W-margin).toFixed(2)} ${(y-3).toFixed(2)} l S`);
       y-=8;
     }
     drawHeader();

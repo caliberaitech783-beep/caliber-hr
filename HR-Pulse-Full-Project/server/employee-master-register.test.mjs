@@ -400,3 +400,35 @@ test('a failed read of the column names does not fail the page, and is tried aga
   assert.equal(logged.mock.callCount(),1);
   fail=false;assert.deepEqual(await ask(),['A']);
 });
+
+test('Employee Master status chips: each Status of the site and search with its count, and the chosen one filters the page and Print/Export',async()=>{
+  const queries = [];
+  const row = {id:'r1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'register',data:{employeeId:'CMLL101',name:'Imported One',status:'Authorised'}};
+  const service = createEmployeeMasterRegister({query:async(sql,params)=>{
+    queries.push({sql,params});
+    if (sql.includes('count(*) FROM matching')) return {rows:[{total:1,rows:[row],sites:[],statuses:[
+      {key:'ACTIVE',label:'ACTIVE',count:'8100'},{key:'AUTHORISED',label:'Authorised',count:'1200'},{key:'-',label:'',count:'3'},
+    ]}]};
+    return {rows:[row]};
+  }});
+  const page = await service.employeeMasterRegister(admin,new URLSearchParams({status:' authorised '}));
+  const pageRead = queries.find(q=>q.sql.includes('count(*) FROM matching'));
+  assert.equal(pageRead.params[5],'AUTHORISED','the chosen status is the sixth value of the page read');
+  assert.match(pageRead.sql,/AND \(\$6='' OR COALESCE\(NULLIF\(upper\(btrim\(data->>'status'\)\),''\),'-'\)=\$6\)/);
+  assert.match(pageRead.sql,/AS statuses/);
+  assert.deepEqual(page.statuses,[{key:'ACTIVE',label:'ACTIVE',count:8100},{key:'AUTHORISED',label:'Authorised',count:1200},{key:'-',label:'No status',count:3}]);
+  // No status chosen: the page read is as before, with '' for the status.
+  queries.length = 0;
+  const all = await service.employeeMasterRegister(admin,new URLSearchParams());
+  assert.equal(queries.find(q=>q.sql.includes('count(*) FROM matching')).params[5],'');
+  assert.equal(all.total,1);
+  // Print/Export (export=1) follows the chip; without one its values stay [scope, site, search].
+  queries.length = 0;
+  await service.employeeMasterRegister(admin,new URLSearchParams({export:'1',status:'-'}));
+  assert.deepEqual(queries.at(-1).params,[null,'','','-']);
+  assert.match(queries.at(-1).sql,/'-'\)=\$4/);
+  queries.length = 0;
+  await service.employeeMasterRegister(admin,new URLSearchParams({export:'1'}));
+  assert.deepEqual(queries.at(-1).params,[null,'','']);
+  assert.doesNotMatch(queries.at(-1).sql,/=\$4/);
+});

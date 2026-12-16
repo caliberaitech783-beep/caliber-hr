@@ -27,6 +27,8 @@ export type SmartPrintToolbarProps = {
   /** One more Excel in the Print/Export menu, e.g. Employee Master's every section when a tab shows one section. */
   moreExcel?: {label: string; run: () => void|Promise<void>};
   disabled?: boolean;
+  /** The page's own colour for the headings of its PDF, print and Excel (Employee Master's purple); else Pulse's. */
+  accent?: string;
   children?: ReactNode;
 };
 
@@ -51,7 +53,7 @@ function useMenu(open: boolean, close: ()=>void, trigger: React.RefObject<HTMLBu
   return position;
 }
 
-export default function SmartPrintToolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel,disabled,children}: SmartPrintToolbarProps) {
+export default function SmartPrintToolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel,disabled,accent,children}: SmartPrintToolbarProps) {
   const [menu,setMenu]=useState<MenuName>('');
   const [sub,setSub]=useState<'data'|'report'|''>('');
   const [dialog,setDialog]=useState<SmartPrintFocus>();
@@ -80,7 +82,7 @@ export default function SmartPrintToolbar({title,subtitle='',list,columns,read,c
       const source=await read();
       const settings=readCurrent(list,source.columns)||defaultSettings(source.columns);
       if(!settings.columns.length)throw new Error('No column is chosen. Use Actions › Columns first.');
-      const report=buildReport({title,subtitle,columns:source.columns,rows:source.rows,settings,printedBy:smartPrintAccount().name});
+      const report=buildReport({title,subtitle,columns:source.columns,rows:source.rows,settings,printedBy:smartPrintAccount().name,accent});
       if(kind==='pdf'){const pdf=reportPdf(report);downloadBlob(reportFileName(report,'pdf'),pdf.blob);}
       else downloadBlob(reportFileName(report,'xlsx'),await reportWorkbook(report));
     }catch(error){setMessage({text:error instanceof Error?error.message:'The file could not be prepared.',error:true});}
@@ -124,6 +126,6 @@ export default function SmartPrintToolbar({title,subtitle='',list,columns,read,c
       </div>)}
     </div>
     {message&&<span className={`sp-message${message.error?' error':''}`} role={message.error?'alert':'status'}>{message.text}<button type="button" aria-label="Dismiss" onClick={()=>setMessage(undefined)}><X aria-hidden="true"/></button></span>}
-    {dialog&&popover(<TableSmartPrint title={title} subtitle={subtitle} list={list} columns={columns} load={async()=>read()} note={note} focus={dialog} onClose={()=>setDialog(undefined)}/>)}
+    {dialog&&popover(<TableSmartPrint title={title} subtitle={subtitle} list={list} accent={accent} columns={columns} load={async()=>read()} note={note} focus={dialog} onClose={()=>setDialog(undefined)}/>)}
   </div>;
 }

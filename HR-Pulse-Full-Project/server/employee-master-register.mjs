@@ -1,4 +1,4 @@
-import {employeeRegisterPage,employeeRegisterLabels} from './employee-register-page.mjs';
+import {employeeRegisterPage,employeeRegisterLabels,statusKeySql} from './employee-register-page.mjs';
 import {displaySalaryClassification,salarySchemeCode,salaryAmount} from './salary-classification.mjs';
 import {payrollClassification} from './payroll-classification.mjs';
 import { randomUUID } from 'node:crypto';
@@ -403,12 +403,17 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       const page = Math.max(1, Math.min(10000, parseInt(params.get('page') || '1', 10) || 1));
       const search = (params.get('search') || '').trim().slice(0, 150);
       const site = params.get('site') || '';
+      // status: a chip of the page (the line's Status in upper case, '-' for none). Print/Export follows it too; the
+      // Excel import's check (identity=1) never sends it.
+      const status = (params.get('status') || '').trim().toUpperCase().slice(0, 80);
       const values = [scope, site, search];
+      if (status) values.push(status);
       // joined=0: the imported lines only. The register's own Excel import asks this way, to see what it already holds.
       const lines = registerLines(params.get('joined') !== '0',params.get('export') !== '1',params.get('joined') !== '0');
       const filter = `($1::uuid[] IS NULL OR site_id=ANY($1))
         AND ($2='' OR site_code=$2)
-        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',data->>'department',data->>'designation')),lower($3))>0)`;
+        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',data->>'department',data->>'designation')),lower($3))>0)${status?`
+        AND ${statusKeySql('data')}=$4`:''}`;
       const selectRows = `${lines} SELECT id, site_name, site_code, data, source FROM lines
         WHERE ${filter} ORDER BY lower(name),id`;
       const siteLabel = row => row.source!=='register' ? siteNames[row.site_code] || row.site_name : row.site_name;
@@ -441,8 +446,8 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
           sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
         };
       }
-      const [count, listing, sites] = await employeeRegisterPage(pool, {
-        lines,scope,site,search,page,pageSize,numberSql,
+      const [count, listing, sites, statuses] = await employeeRegisterPage(pool, {
+        lines,scope,site,search,status,page,pageSize,numberSql,
       });
       // Every employee of the login's sites, joined ones too, whatever is searched or filtered.
       const labels = await employeeRegisterLabels(pool, {lines:registerLines(true,true),scope});
@@ -482,6 +487,8 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         // The page's own names too, so a column just imported shows before the kept names are read again.
         sourceColumns:employeeSourceColumns([...labels,...sourceLabels(listing.rows)]),
         total:Number(count.rows[0].total), page, pageSize,
+        // The status chips (owner, 16 Dec 2026): each Status of the site and search, with its count.
+        statuses:(statuses?.rows??[]).map(entry=>({key:String(entry.key),label:entry.key==='-'?'No status':String(entry.label||entry.key),count:Number(entry.count)})),
         sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null};
     },
     async employeeMasterRegisterDetails(profile, id, edit=false) {

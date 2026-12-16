@@ -346,3 +346,63 @@ it('shows Mess Plan as a column and edits it from the Mess Master plans',async()
   expect(await screen.findByRole('columnheader',{name:'MESS PLAN'})).toBeVisible();
   expect(screen.getByText('D113 · ₹113 per day')).toBeVisible();
 });
+
+it('the redesign: status chips filter the page and Print/Export, Import ▾ opens each import, and pages are numbered',async()=>{
+  const sites=[{code:'WCL-SASTI',label:'Sasti OB'}];
+  const statuses=[{key:'ACTIVE',label:'ACTIVE',count:120},{key:'AUTHORISED',label:'AUTHORISED',count:30},{key:'-',label:'No status',count:2}];
+  const fetchMock=vi.fn(async(url:string)=>{
+    const params=new URL(url).searchParams;
+    if(params.has('export'))return Response.json({complete:true,rows:[{id:'e1',name:'Asha Verma',employeeId:'CMLL7',site:'Sasti OB',status:'AUTHORISED'}]});
+    const page=Number(params.get('page'));
+    return Response.json({rows:[{id:`e${page}`,name:page===4?'Page Four':'Asha Verma',employeeId:'CMLL7',designation:'Fitter',site:'Sasti OB',status:params.get('status')==='AUTHORISED'?'AUTHORISED':'ACTIVE'}],
+      total:params.get('status')==='AUTHORISED'?30:152,pageSize:50,sites,canImport:true,statuses});
+  });
+  vi.stubGlobal('fetch',fetchMock);
+  const files: Blob[] = [];
+  vi.spyOn(URL,'createObjectURL').mockImplementation(blob=>{files.push(blob as Blob);return 'blob:pdf';});
+  vi.spyOn(URL,'revokeObjectURL').mockImplementation(()=>undefined);
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByText('Asha Verma');
+  expect(screen.getByText('Fitter · Sasti OB')).toBeVisible();
+  expect(screen.getByText('ACTIVE',{selector:'.em-status'})).toBeVisible();
+  expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–50 of 152');
+  // Pages: 1, 2, … 4 and Next; the last page asks the server for page 4.
+  const pager=within(screen.getByLabelText('Employee pages'));
+  expect(pager.getByRole('button',{name:'Page 1'})).toHaveAttribute('aria-current','page');
+  expect(pager.getByRole('button',{name:'Previous'})).toBeDisabled();
+  expect(pager.getAllByRole('button').map(button=>button.getAttribute('aria-label'))).toEqual(['Previous','Page 1','Page 2','Page 4','Next']);
+  fireEvent.click(pager.getByRole('button',{name:'Page 4'}));
+  expect(await screen.findByText('Page Four')).toBeVisible();
+  expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 151–152 of 152');
+  await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>new URL(String(url)).searchParams.get('page')==='4')).toBe(true));
+  // Chips: each status with its count; one chosen filters the page and is sent with Print/Export.
+  const chips=within(await screen.findByRole('group',{name:'Filter by status'}));
+  expect(chips.getAllByRole('button').map(button=>button.textContent)).toEqual(['All','ACTIVE120','AUTHORISED30','No status2']);
+  fireEvent.click(chips.getByRole('button',{name:/AUTHORISED/}));
+  await waitFor(()=>expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–30 of 30'));
+  const pageRead=fetchMock.mock.calls.map(([url])=>new URL(String(url))).at(-1)!;
+  expect(pageRead.searchParams.get('status')).toBe('AUTHORISED');
+  expect(pageRead.searchParams.get('page')).toBe('1');
+  expect(chips.getByRole('button',{name:/AUTHORISED/})).toHaveAttribute('aria-pressed','true');
+  fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as PDF'}));
+  await waitFor(()=>expect(files).toHaveLength(1));
+  const exportRead=fetchMock.mock.calls.map(([url])=>new URL(String(url))).find(url=>url.searchParams.has('export'))!;
+  expect(exportRead.searchParams.toString()).toBe('site=&search=&export=1&status=AUTHORISED');
+  const pdf=new TextDecoder('latin1').decode(await files[0].arrayBuffer());
+  expect(pdf).toContain('Status AUTHORISED');
+  expect(pdf).toContain('0.322 0.180 0.565 rg');
+  // Import ▾ lists the imports and opens the chosen one's file picker; the file boxes are no longer on the page.
+  const picker=screen.getByLabelText('Update Working Hours from Excel') as HTMLInputElement;
+  const opened=vi.spyOn(picker,'click').mockImplementation(()=>undefined);
+  fireEvent.click(screen.getByRole('button',{name:'Import'}));
+  const menu=within(screen.getByRole('menu',{name:'Import from Excel'}));
+  expect(menu.getAllByRole('menuitem').map(item=>item.querySelector('b')?.textContent)).toEqual(['Add employees from Excel','Update working hours','Update details from Excel']);
+  fireEvent.click(menu.getByRole('menuitem',{name:/Update working hours/}));
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('menu',{name:'Import from Excel'})).toBeNull();
+  // Clear puts the chips, site and search back.
+  fireEvent.click(screen.getByRole('button',{name:'Clear'}));
+  await waitFor(()=>expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–50 of 152'));
+  expect(fetchMock.mock.calls.map(([url])=>new URL(String(url))).at(-1)!.searchParams.has('status')).toBe(false);
+},15000);
