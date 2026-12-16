@@ -238,7 +238,7 @@ function rosterChangeOf(date, duties, dayDuties) {
   if (date < ROSTER_CHANGE_FROM) return null;
   const night = duties.find(d => d.date < date && d.out.at.slice(0, 10) === date);
   if (!night) return null;
-  const day = dayDuties.find(d => d.in.at.slice(0, 10) === date && d.in.at > night.out.at && d.out.at.slice(0, 10) === date && Number(d.out.at.slice(11, 13)) >= 12);
+  const day = dayDuties.find(d => d.in.at.slice(0, 10) === date && d.in.at >= night.out.at && d.out.at.slice(0, 10) === date && Number(d.out.at.slice(11, 13)) >= 12);
   if (!day) return null;
   return {night, day, within: day.in.at.slice(11, 16) <= ROSTER_CHANGE_IN_BY};
 }
@@ -251,9 +251,16 @@ function rosterChangeOf(date, duties, dayDuties) {
     Only when a key of the changeover is wrong: with Out, In, Out the usual pairing already gives the same. Not when an
     Out follows the last punch next morning (8:00 and 20:00 punches look alike on both shifts: it may be night after
     night), and not when the morning's two punches are the same key within SINGLE_PRESS_SECONDS (one press recorded
-    twice). A single punch shared by the night and the day is not read this way either. */
+    twice).
+    One punch shared (owner, 16 Dec 2026: "single 8 AM punch wala case bhi theek karo"): the morning punch is the only
+    punch before the day's Out, so it closes the night and opens the day (one press, or the same key pressed again
+    within SINGLE_PRESS_SECONDS). Then the evening punch must be an Out key at CHANGEOVER_SHARED_OUT_FROM or later: an
+    In there, or an earlier Out, may be tonight's night duty or a night that ran on. And the night before must have been
+    a night duty too (the week of nights before the change), else it is not read. Never when an In comes earlier on the
+    night's own date: then the evening "In" may be that day shift's Out pressed wrong. */
 export const CHANGEOVER_NIGHT_FROM = 18;
 const CHANGEOVER_NIGHT_MIN = 8 * 60;
+export const CHANGEOVER_SHARED_OUT_FROM = 16;
 function changeoverDuties(ordered, nightGap) {
   const keyed = ordered.filter(p => isIn(p.key) || isOut(p.key)), at = new Map(keyed.map((p, n) => [p, n]));
   const byDate = new Map(), out = [], used = new Set();
@@ -261,19 +268,31 @@ function changeoverDuties(ordered, nightGap) {
   const hour = p => Number(p.at.slice(11, 13)), gap = (a, b) => Math.floor((seconds(b.at) - seconds(a.at)) / 60);
   const keys = (a, b) => isIn(a.key) && isOut(b.key) ? '' : `${isIn(a.key) ? 'In' : 'Out'} → ${isIn(b.key) ? 'In' : 'Out'}`;
   for (const [date, day] of byDate) {
-    if (date < ROSTER_CHANGE_FROM || day.length < 3) continue;
-    const morning = day[0], dayIn = day[1], last = day.at(-1), night = keyed[at.get(morning) - 1], after = keyed[at.get(last) + 1];
+    if (date < ROSTER_CHANGE_FROM || day.length < 2) continue;
+    const morning = day[0], last = day.at(-1), night = keyed[at.get(morning) - 1], after = keyed[at.get(last) + 1];
+    const press = (a, b) => isIn(a.key) === isIn(b.key) && seconds(b.at) - seconds(a.at) <= SINGLE_PRESS_SECONDS;
+    const shared = day.length === 2 || (day.length === 3 && press(day[0], day[1]));
+    const dayIn = shared ? morning : day[1];
     if (!night || used.has(night) || !isIn(night.key) || night.at.slice(0, 10) >= date || hour(night) < CHANGEOVER_NIGHT_FROM) continue;
+    // An In earlier on the night's own date: the evening "In" may be that day shift's Out pressed wrong (Rule 5e's day pair).
+    const before = keyed[at.get(night) - 1];
+    if (before && before.at.slice(0, 10) === night.at.slice(0, 10) && isIn(before.key)) continue;
     if (gap(night, morning) < CHANGEOVER_NIGHT_MIN || gap(night, morning) > MAX_DUTY_MINUTES || hour(morning) >= 12 || hour(last) < 12) continue;
     if (gap(dayIn, last) < MIN_OUT_MINUTES) continue;
     if (after && isOut(after.key) && nightGap(last, after)) continue;
-    if (isIn(morning.key) === isIn(dayIn.key) && seconds(dayIn.at) - seconds(morning.at) <= SINGLE_PRESS_SECONDS) continue;
-    if (isOut(morning.key) && isIn(dayIn.key) && isOut(last.key)) continue;
-    const nightKeys = keys(night, morning), dayKeys = keys(dayIn, last);
+    if (shared && (!isOut(last.key) || hour(last) < CHANGEOVER_SHARED_OUT_FROM)) continue;
+    // One shared punch only after nights: the night before was a night duty too (a punch of the evening before last,
+    // CHANGEOVER_NIGHT_FROM or later, and the night's own date's morning punch 8:00 to 16:00 after it). Without it an
+    // evening In and two Outs next day stay as they were (CMLL21238, CMLL22472: night MP, day P).
+    const earlier = before && keyed[at.get(before) - 1];
+    if (shared && !(before && earlier && before.at.slice(0, 10) === night.at.slice(0, 10) && hour(before) < 12
+      && hour(earlier) >= CHANGEOVER_NIGHT_FROM && gap(earlier, before) >= CHANGEOVER_NIGHT_MIN && gap(earlier, before) <= MAX_DUTY_MINUTES)) continue;
+    if (!shared && (press(morning, dayIn) || (isOut(morning.key) && isIn(dayIn.key) && isOut(last.key)))) continue;
+    const nightKeys = shared ? '' : keys(night, morning), dayKeys = shared ? '' : keys(dayIn, last), one = shared ? {sharedPunch: true} : {};
     out.push({date: night.at.slice(0, 10), in: night, out: morning, minutes: gap(night, morning), extra: [], changeover: true, nightKept: true,
-      ...(nightKeys ? {changeoverKeys: nightKeys} : {})});
-    out.push({date, in: dayIn, out: last, minutes: gap(dayIn, last), extra: day.slice(2, -1), firstLast: true, changeover: true,
-      ...(dayKeys ? {changeoverKeys: dayKeys} : {})});
+      ...(nightKeys ? {changeoverKeys: nightKeys} : {}), ...one});
+    out.push({date, in: dayIn, out: last, minutes: gap(dayIn, last), extra: day.slice(shared ? 1 : 2, -1), firstLast: true, changeover: true,
+      ...(dayKeys ? {changeoverKeys: dayKeys} : {}), ...one});
     [night, ...day].forEach(p => used.add(p));
   }
   return out;
@@ -331,7 +350,8 @@ const dutyText = d => {
   const sameDay = d.out.at.slice(0, 10) === d.in.at.slice(0, 10);
   const wrong = d.wrongKey ? ` (wrong key: ${d.wrongKey} → ${d.wrongKey}, first punch taken as In)` : '';
   const whole = d.firstLast ? ' (first punch → last punch of the day)' : '';
-  const change = d.changeoverKeys ? ` (roster change: keys ${d.changeoverKeys} read as In → Out)` : '';
+  const change = d.sharedPunch ? ` (roster change: one punch ${clock(d.date === d.in.at.slice(0, 10) && d.out.at.slice(0, 10) !== d.date ? d.out.at : d.in.at)} is the night's Out and the day's In)`
+    : d.changeoverKeys ? ` (roster change: keys ${d.changeoverKeys} read as In → Out)` : '';
   return `${dayLabel(d.in.at.slice(0, 10))} ${clock(d.in.at)} → ${sameDay ? '' : dayLabel(d.out.at.slice(0, 10)) + ' '}${clock(d.out.at)} = ${hm(d.minutes)}${whole}${wrong}${change}`;
 };
 const extraText = (d, p) => d.firstLast ? `${punchText(p)} → (in between: out and back, not cut)`
@@ -376,7 +396,7 @@ export function rateDays({punches, dates, wh, machineDays}) {
     if (dayDuties.length) {
       const sum = dayDuties.length > 1 ? [`Total = ${dayDuties.map(d => hm(d.minutes)).join(' + ')} = ${hm(minutes)}`] : [];
       const wrongKey = dayDuties.find(d => d.wrongKey)?.wrongKey;
-      const marked = extra.length + dayAlone.length > 0 || Boolean(wrongKey) || dayDuties.some(d => d.changeoverKeys);
+      const marked = extra.length + dayAlone.length > 0 || Boolean(wrongKey) || dayDuties.some(d => d.changeoverKeys || d.sharedPunch);
       // marked carries wrongKey ('In' | 'Out') when the dot is for Rule 5d, so the screen can say why.
       const mark = marked ? {marked: true, ...(wrongKey ? {wrongKey} : {})} : {};
       // Rule 11: firstLast tells Rectification and Final Report that the date is P by the 5 Dec 2026 hard rule.
