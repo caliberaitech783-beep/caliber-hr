@@ -23,8 +23,14 @@ it('an employee sees the C-offs earned, the lapsed one, and applies on a working
   expect(table).toHaveTextContent('4 days left');
   // No employee search for a self-service login.
   expect(screen.queryByLabelText('Employee ID or name')).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'Apply C-Off'}));
-  const form=screen.getByRole('form',{name:'Apply C-Off'});
+  // The screen resets its form when the C-off view arrives. On a busy CI runner the click can land before that reset
+  // and the form closes again (deploy of 16 Dec 2026 failed so), so click until the form stays open.
+  const applyButton=screen.getByRole('button',{name:'Apply C-Off'});
+  await waitFor(()=>expect(applyButton).toBeEnabled());
+  const form=await waitFor(()=>{
+    if(!screen.queryByRole('form',{name:'Apply C-Off'}))fireEvent.click(applyButton);
+    return screen.getByRole('form',{name:'Apply C-Off'});
+  });
   expect(within(form).getByLabelText('Employee name')).toHaveValue('RAMESH KUMAR');
   fireEvent.change(within(form).getByLabelText('Work done'),{target:{value:'Night dump shifting'}});
   // A Wednesday is the weekly off: refused before anything is sent.
