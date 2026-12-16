@@ -138,3 +138,37 @@ it('shows employee marital status once in Family Details and offers family Aadha
  expect(screen.getByLabelText('Marital Status *')).toBeDisabled();
  expect(screen.getByRole('button',{name:'Preview Family Aadhaar 1: parent.pdf'})).toBeTruthy();
 });
+it('resubmits the edited details to HR Pulse for approval again (owner, 16 Dec 2026)',async()=>{
+ const approval={...record,id:'approval-1',kind:'employees',state:'PENDING',stage:0,approvers:['pm'],approval_steps:[{stage:1,label:'Project Manager',approvers:['pm']}],requested_by:'sitehr',version:3,history:[]};
+ const calls:{url:string;method:string;body:unknown}[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init:RequestInit={})=>{calls.push({url:String(url),method:init.method||'GET',body:init.body?JSON.parse(String(init.body)):undefined});return new Response(JSON.stringify(String(url).endsWith('/resubmit')?{status:'PENDING',changed:['Full Name *']}:[approval]));}));
+ const notice=vi.fn();
+ render(<Approvals grant="test" actor="sitehr" kind="employees" completed={false} notice={notice}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Review'}));
+ fireEvent.click(screen.getByRole('button',{name:'Edit'}));
+ fireEvent.change(screen.getByLabelText('Full Name *'),{target:{value:'Corrected Employee'}});
+ fireEvent.click(screen.getByRole('button',{name:'Save & Lock'}));
+ fireEvent.click(screen.getByRole('button',{name:'Resubmit'}));
+ expect(screen.getByRole('group',{name:'Resubmit this form'}).textContent).toContain('The 1 changed detail is saved in HR Pulse');
+ fireEvent.click(screen.getByRole('button',{name:'Yes, resubmit'}));
+ await waitFor(()=>expect(notice).toHaveBeenCalledWith('E1 · Original Employee resubmitted with 1 changed detail. It is back with the first approver.'));
+ const sent=calls.find(call=>call.url.endsWith('/approvals/approval-1/resubmit'));
+ expect(sent).toMatchObject({method:'POST',body:{version:3,officeData:{'Full Name *':'Corrected Employee'}}});
+ expect(localStorage.length).toBe(0);
+});
+it('offers Resubmit only to the submitter of a waiting form, and to HR on a rejected form',async()=>{
+ const waiting={...record,id:'approval-2',kind:'employees',state:'PENDING',stage:0,approvers:['pm'],approval_steps:[{stage:1,label:'Project Manager',approvers:['pm']}],requested_by:'sitehr',version:1,history:[]};
+ vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify([waiting]))));
+ const first=render(<Approvals grant="test" actor="pm" kind="employees" completed={false} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Review'}));
+ expect(screen.queryByRole('button',{name:'Resubmit'})).toBeNull();
+ first.unmount();
+ vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify([{...waiting,state:'REJECTED'}]))));
+ render(<Approvals grant="test" actor="otherhr" kind="employees" completed={false} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Review'}));
+ expect(screen.getByRole('button',{name:'Resubmit'})).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Edit'}));
+ fireEvent.change(screen.getByLabelText('Employee Code'),{target:{value:'E9'}});
+ fireEvent.click(screen.getByRole('button',{name:'Resubmit'}));
+ expect(screen.getByRole('alert').textContent).toBe('Employee Code cannot be changed on Resubmit. Put it back as submitted.');
+});

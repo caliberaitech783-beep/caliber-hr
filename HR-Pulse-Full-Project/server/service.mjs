@@ -91,6 +91,43 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const employeeDocuments=createEmployeeDocuments(pool);
   /* Approval lists. `mine` keeps only requests the user submitted or must approve; every list stays inside the
      user's Pulse sites. `filter` and `limit` are fixed strings and numbers from this file, never user input. */
+  /* The details of a joining record, as Update Existing Employee and Resubmit change them: checked, then written with the
+     core fields they carry (name, mobile, department…). */
+  async function checkEmployeeDetails(officeData){
+    if(!officeData||typeof officeData!=='object'||Array.isArray(officeData))throw problem('Employee details are required');
+    if(Object.hasOwn(officeData,WORKING_HOURS_FIELD)){const hours=officeData[WORKING_HOURS_FIELD],allowed=await loadWorkingHours(pool);if(typeof hours==='string'&&workingHoursProblem(hours,allowed))throw problem(workingHoursProblem(hours,allowed));if(typeof hours==='string')officeData={...officeData,[WORKING_HOURS_FIELD]:normalizeWorkingHours(hours,allowed)};}
+    const changes=Object.entries(officeData);
+    if(!changes.length||changes.length>250||changes.some(([key,value])=>key.length>150||typeof value!=='string'||value.length>4000))throw problem('Invalid employee details');
+    if(officeData['New Account No']?.trim()&&!/^[0-9]{1,18}$/.test(officeData['New Account No'].trim()))throw problem('New Account No must contain up to 18 digits.');
+    const missing=changes.find(([key,value])=>requiredEmployeeDetail(key)&&!value.trim());
+    if(missing)throw problem(missing[0].replace(/\s*\*$/,'')+' is required');
+    if(changes.some(([key])=>lockedEmployeeDetails.has(key)))throw problem('Use Employee Transfer for posting site changes. Employee code and status cannot be edited here.');
+    return officeData;
+  }
+  async function writeEmployeeDetails(db,profile,record,officeData,action){
+    const id=record.id;
+    const savedAccount=String(record.data.officeData?.['Bank Account No']??'').trim();
+    if(savedAccount&&Object.hasOwn(officeData,'Bank Account No')&&officeData['Bank Account No'].trim()!==savedAccount)throw problem('Bank account number is locked after it is saved.');
+    if(Object.hasOwn(officeData,'Site / Project')){const mismatch=siteProjectMismatch({...record.data.officeData,...officeData});if(mismatch)throw problem(mismatch);}
+    const coreChanges={};
+    for(const [header,value] of Object.entries(officeData)){
+      if(!Object.hasOwn(employeeDetailFields,header))continue;
+      const field=employeeDetailFields[header];
+      coreChanges[field]=field==='category'?(employeeCategories.get(value.trim().toLowerCase())??value):value;
+    }
+    const hasReferenceChanges=Object.keys(coreChanges).some(key=>key.endsWith('Id'));
+    const resolved=hasReferenceChanges?await resolveImportReferences(db,'employees',coreChanges):coreChanges;
+    const data={...record.data,officeData:{...record.data.officeData,...officeData}};
+    if(Object.keys(resolved).length){
+      const validated=validate('employees',{...record.data,code:record.code,name:record.name,...resolved});
+      for(const key of Object.keys(resolved))data[key]=validated[key];
+      if(hasReferenceChanges)await references(db,'employees',data,id);
+    }
+    const saved=(await db.query('UPDATE hr_records SET name=$1,data=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4 RETURNING *',[data.name??record.name,data,profile.actor,id])).rows[0];
+    await audit(db,profile.actor,action,'employees',id,{code:record.code,fields:Object.keys(officeData)});
+    return saved;
+  }
+
   const approvalRows=async(profile,{mine,filter='',limit})=>{
     if(!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
     const sites=await siteIds(pool,profile),params=mine?[profile.actor,sites]:[sites];
@@ -528,44 +565,53 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     async updateEmployeeDetails(profile,id,{version,officeData}) {
       authorize(profile,'employees',true);
       if(!uuid(id))throw problem('Invalid employee ID');
-      if(!officeData||typeof officeData!=='object'||Array.isArray(officeData))throw problem('Employee details are required');
-      if(Object.hasOwn(officeData,WORKING_HOURS_FIELD)){const hours=officeData[WORKING_HOURS_FIELD],allowed=await loadWorkingHours(pool);if(typeof hours==='string'&&workingHoursProblem(hours,allowed))throw problem(workingHoursProblem(hours,allowed));if(typeof hours==='string')officeData={...officeData,[WORKING_HOURS_FIELD]:normalizeWorkingHours(hours,allowed)};}
-      const changes=Object.entries(officeData);
-      if(!changes.length||changes.length>250||changes.some(([key,value])=>key.length>150||typeof value!=='string'||value.length>4000))throw problem('Invalid employee details');
-      if(officeData['New Account No']?.trim()&&!/^[0-9]{1,18}$/.test(officeData['New Account No'].trim()))throw problem('New Account No must contain up to 18 digits.');
-      const missing=changes.find(([key,value])=>requiredEmployeeDetail(key)&&!value.trim());
-      if(missing)throw problem(missing[0].replace(/\s*\*$/,'')+' is required');
-      if(changes.some(([key])=>lockedEmployeeDetails.has(key)))throw problem('Use Employee Transfer for posting site changes. Employee code and status cannot be edited here.');
+      officeData=await checkEmployeeDetails(officeData);
       return transaction(async db=>{
         const record=(await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind='employees' FOR UPDATE",[id])).rows[0];
         if(!record)throw problem('Employee not found',404);
         await locationAccess(db,profile,'employees',record.data,id);
         if(record.status!=='ACTIVE')throw problem('Only active employees can be edited here',409);
         if(record.version!==Number(version))throw problem('This employee changed. Reload the employee list before editing again.',409);
-
-        const savedAccount=String(record.data.officeData?.['Bank Account No']??'').trim();
-        if(savedAccount&&Object.hasOwn(officeData,'Bank Account No')&&officeData['Bank Account No'].trim()!==savedAccount)throw problem('Bank account number is locked after it is saved.');
-        if(Object.hasOwn(officeData,'Site / Project')){const mismatch=siteProjectMismatch({...record.data.officeData,...officeData});if(mismatch)throw problem(mismatch);}
-
-        const coreChanges={};
-        for(const [header,value] of changes){
-          if(!Object.hasOwn(employeeDetailFields,header))continue;
-          const field=employeeDetailFields[header];
-          coreChanges[field]=field==='category'?(employeeCategories.get(value.trim().toLowerCase())??value):value;
-        }
-        const hasReferenceChanges=Object.keys(coreChanges).some(key=>key.endsWith('Id'));
-        const resolved=hasReferenceChanges?await resolveImportReferences(db,'employees',coreChanges):coreChanges;
-        const data={...record.data,officeData:{...record.data.officeData,...officeData}};
-        if(Object.keys(resolved).length){
-          const validated=validate('employees',{...record.data,code:record.code,name:record.name,...resolved});
-          for(const key of Object.keys(resolved))data[key]=validated[key];
-          if(hasReferenceChanges)await references(db,'employees',data,id);
-        }
-        const saved=(await db.query('UPDATE hr_records SET name=$1,data=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4 RETURNING *',[data.name??record.name,data,profile.actor,id])).rows[0];
-        await audit(db,profile.actor,'UPDATE','employees',id,{code:record.code,fields:Object.keys(officeData)});
-        return saved;
+        return writeEmployeeDetails(db,profile,record,officeData,'UPDATE');
       });
     },
+    /* Employee Verify › Review › Resubmit (owner, 16 Dec 2026: "I need here the option of resubmit"). The details edited in
+       the review form are saved on the joining record and the form goes through its approval route again from the first
+       step, exactly as Submit Employee sends it. A form waiting for approval is resubmitted only by the login that
+       submitted it (its approval is closed as RESUBMITTED); a rejected form by any HR login of its site that may write
+       employees. Employee Code, Site and Status stay as submitted. */
+    async resubmitEmployee(profile,approvalId,{version,officeData}={}) {
+      if(!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
+      authorize(profile,'employees',true);
+      if(!uuid(approvalId))throw problem('Invalid approval');
+      const edited=officeData===undefined||officeData===null||(typeof officeData==='object'&&!Array.isArray(officeData)&&!Object.keys(officeData).length)?{}:await checkEmployeeDetails(officeData);
+      return transaction(async(db,afterCommit)=>{
+        const approval=(await db.query('SELECT * FROM hr_approvals WHERE id=$1 FOR UPDATE',[approvalId])).rows[0];
+        if(!approval)throw problem('Approval not found',404);
+        if(approval.version!==Number(version))throw problem('This form changed. Close it and open it again before resubmitting.',409);
+        const record=(await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind='employees' FOR UPDATE",[approval.record_id])).rows[0];
+        if(!record)throw problem('Employee form not found',404);
+        await locationAccess(db,profile,'employees',record.data,record.id);
+        if(approval.state==='PENDING'){
+          if(approval.requested_by!==profile.actor)throw problem('Only '+approval.requested_by+', who submitted this form, can resubmit it while it waits for approval. To ask for changes, reject it with a reason.',403);
+          if(record.status!=='PENDING')throw problem('This form changed. Close it and open it again before resubmitting.',409);
+        }else if(approval.state==='REJECTED'){
+          if(record.status!=='REJECTED')throw problem('This form has already been sent again. Close it and open the latest one.',409);
+        }else throw problem('Only a form waiting for approval or a rejected form can be resubmitted.',409);
+        const before=record.data.officeData||{};
+        const changes=Object.fromEntries(Object.entries(edited).filter(([key,value])=>String(before[key]??'')!==value));
+        const underage=Object.hasOwn(changes,'Date of Birth')?underageBirthDate(changes['Date of Birth']):'';
+        if(underage)throw problem(underage);
+        const history=[...approval.history,{actor:profile.actor,stage:approval.stage+1,decision:'RESUBMITTED',comments:Object.keys(changes).length?'Resubmitted with changes: '+Object.keys(changes).map(key=>key.replace(/\s*\*$/,'')).join(', ').slice(0,1800):'Resubmitted without changes',at:new Date().toISOString()}];
+        await db.query("UPDATE hr_approvals SET state='RESUBMITTED',history=$1,version=version+1,updated_at=now() WHERE id=$2",[JSON.stringify(history),approval.id]);
+        let current=(await db.query("UPDATE hr_records SET status='DRAFT',version=version+1,updated_by=$1,updated_at=now() WHERE id=$2 RETURNING *",[profile.actor,record.id])).rows[0];
+        if(Object.keys(changes).length)current=await writeEmployeeDetails(db,profile,current,changes,'RESUBMIT_EDIT');
+        await submitRecord(db,profile,'employees',current.id,current.version,afterCommit);
+        await audit(db,profile.actor,'RESUBMIT','employees',record.id,{code:record.code,approval:approval.id,was:approval.state,fields:Object.keys(changes)});
+        return {status:'PENDING',changed:Object.keys(changes)};
+      });
+    },
+
     async cancel(profile,kind,id,version){
       authorize(profile,kind,true);if(!['leaveRequests','leaveEncashments','outDutyRequests','gatePasses'].includes(kind)||!uuid(id))throw problem('Invalid cancellation');
        return transaction(async(db,afterCommit)=>{
@@ -700,7 +746,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     /* Employee Verify: the user's employee forms not yet fully approved, so leave, OD and gate pass requests
        never push them out of the latest-200 list (owner, 21 Nov 2026). */
     async employeeApprovals(profile) {
-      return approvalRows(profile,{mine:true,filter:"r.kind='employees' AND a.state<>'APPROVED'",limit:200});
+      return approvalRows(profile,{mine:true,filter:"r.kind='employees' AND a.state NOT IN ('APPROVED','RESUBMITTED')",limit:200});
     },
     /* Completed Form: every fully approved employee in the user's Pulse sites, whoever submitted or approved it
        (owner, 21 Nov 2026). */
