@@ -100,7 +100,7 @@ const NEW_ASSET={name:'',makeModel:'',serial:'',condition:'New',purchaseDate:'',
 /** One person's assets: what they hold, take one back, give one from stock or a new one. */
 export function AssetPanel({grant,person,onClose,onChanged}:{grant:string;person:Person;onClose:()=>void;onChanged:(text:string)=>void}){
   const [boot,setBoot]=useState<Boot>();
-  const [view,setView]=useState<{holder:Holder;assets:HeldAsset[];stock:Stock[]}>();
+  const [view,setView]=useState<{holder:Holder;assets:HeldAsset[];stock:Stock[];joining?:{tag:string;why?:string}[]}>();
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [giving,setGiving]=useState(false);
@@ -114,7 +114,7 @@ export function AssetPanel({grant,person,onClose,onChanged}:{grant:string;person
   const [returning,setReturning]=useState<HeldAsset>();
   const [back,setBack]=useState({condition:'',notes:'',toRepair:false});
   const load=useCallback(async()=>{setError('');try{const [b,v]=await Promise.all([api<Boot>(grant,'asset-management/bootstrap'),
-    api<{holder:Holder;assets:HeldAsset[];stock:Stock[]}>(grant,'asset-management/person?'+new URLSearchParams({number:person.employeeId}))]);setBoot(b);setView(v);}
+    api<{holder:Holder;assets:HeldAsset[];stock:Stock[];joining?:{tag:string;why?:string}[]}>(grant,'asset-management/person?'+new URLSearchParams({number:person.employeeId}))]);setBoot(b);setView(v);}
     catch(e){setError((e as Error).message);}},[grant,person.employeeId]);
   useEffect(()=>{void load();},[load]);
   const categories=useMemo(()=>{const list=boot?.categories??[];const rank=(c:Category)=>{const i=(MAIN_TYPES as readonly string[]).indexOf(c.name);return i<0?9:i;};
@@ -144,6 +144,7 @@ export function AssetPanel({grant,person,onClose,onChanged}:{grant:string;person
   return <SidePanel title="Assets" sub={holderText} busy={busy} onClose={onClose}>
     {error&&<p role="alert" className="error">{error}</p>}
     {!view?!error&&<p role="status">Loading…</p>:<>
+      {(view.joining??[]).map(item=><p key={item.tag} className="mp-calc bad">Chosen on the joining form but not given: {item.why||item.tag}. Give another asset below.</p>)}
       {!view.holder.active&&<p className="mp-calc bad">This employee has left: no asset can be given. Take back what they still hold.</p>}
       <h3 className="ea-panel-head">With this employee · {view.assets.length}</h3>
       {view.assets.length?<div className="mp-table-wrap"><table className="mp-table ea-panel-table" aria-label="Assets with this employee">

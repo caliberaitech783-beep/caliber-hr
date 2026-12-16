@@ -10,10 +10,11 @@ const SITE='11111111-1111-1111-1111-111111111111',OTHER='22222222-2222-2222-2222
 const ASSET='33333333-3333-3333-3333-333333333333',LAPTOP='44444444-4444-4444-4444-444444444444';
 
 /** A database that answers the statements of assets.mjs from a few lines kept in memory. */
-function fakePool({register=[],joined=[],assets=[]}={}){
+function fakePool({register=[],joined=[],assets=[],reserved=[]}={}){
   const writes=[];
   const query=async(sql,args=[])=>{
     if(/^(BEGIN|COMMIT|ROLLBACK)/.test(sql))return {rows:[]};
+    if(/jsonb_each_text\(COALESCE\(e.data->'officeData'/.test(sql))return {rows:reserved};
     if(/SELECT id FROM hr_records WHERE kind='sites' AND \(lower\(code\)/.test(sql))return {rows:args[0].includes(OTHER)?[{id:OTHER}]:[]};
     if(/FROM hr_records e LEFT JOIN hr_records s/.test(sql))return {rows:joined.filter(e=>e.number===args[0])};
     if(/FROM hr_employee_master_register WHERE hr_employee_number/.test(sql))return {rows:register.filter(l=>l.number===args[0])};
@@ -79,6 +80,12 @@ test('a Manager may give from stock but not enter a new asset; an Employee login
   await assert.rejects(createAssets(fakePool()).assetApi({...hr,assignedRole:'Employee'},'give','POST',{}),e=>e.status===403);
 });
 
+test('an asset chosen on another joining form is not given here',async()=>{
+  const pool=fakePool({register:[line()],assets:[available()],reserved:[{tag:'LAP-0001',code:'CMLL22520',name:'New Joiner'}]});
+  await assert.rejects(createAssets(pool).assetApi(hr,'give','POST',{employeeId:'CMLL9876',assetId:ASSET,version:3}),/kept for the joining form of New Joiner \(CMLL22520\)/);
+  assert.equal(pool.assets[0].status,'Available');
+});
+
 test('taking back clears the holder, the issue date and who issued it',async()=>{
   const pool=fakePool({register:[line()],assets:[available()]});const api=createAssets(pool);
   await api.assetApi(hr,'give','POST',{employeeId:'CMLL9876',assetId:ASSET,version:3});
@@ -93,4 +100,41 @@ test('a transition keeps a register holder by number and refuses a transfer to t
   assert.deepEqual(transition({status:'Available'},{action:'Issue'},holder),{status:'Assigned',employee_id:null,holder_number:'9876'});
   assert.throws(()=>transition({status:'Assigned',holder_number:'9876'},{action:'Transfer'},holder),/different/);
   assert.deepEqual(transition({status:'Assigned',holder_number:'9876'},{action:'Return'}),{status:'Available',employee_id:null,holder_number:null});
+});
+
+// The joining form's Assets step (owner, 15 Dec 2026: "joining form me bhi asset dene ka step add karo").
+import {joiningAssetTags,issueJoiningAssets} from './assets.mjs';
+
+test('the joining form\'s tags are read once each, in capitals, with their remarks',()=>{
+  assert.deepEqual(joiningAssetTags({'Asset 1':' lap-0001 ','Asset 1 Remarks':'With bag','Asset 2':'','Asset 3':'LAP-0001','Asset 4':'MOB-0002'}),
+    [{n:1,tag:'LAP-0001',remarks:'With bag'},{n:4,tag:'MOB-0002',remarks:''}]);
+  assert.deepEqual(joiningAssetTags({}),[]);
+});
+
+function joiningPool({assets,employee,done=new Set()}){
+  const base=fakePool({joined:[{id:employee.id,number:'22520',code:'CMLL22520',name:'New Joiner',status:'ACTIVE',data:{siteId:SITE},site_code:'WCL-MAJRI',site_name:'Majri OB'}],assets});
+  const results={};
+  const query=async(sql,args=[])=>{
+    if(/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT)/.test(sql))return {rows:[]};
+    if(/FROM hr_records e\s+WHERE e.kind='employees' AND e.status='ACTIVE' AND e.data->'officeData' \?\|/.test(sql))return {rows:done.has(employee.id)?[]:[employee]};
+    if(/INSERT INTO hr_asset_joining/.test(sql)){if(done.has(args[0]))return {rows:[],rowCount:0};done.add(args[0]);return {rows:[{employee_id:args[0]}],rowCount:1};}
+    if(/UPDATE hr_asset_joining/.test(sql)){results[args[0]]=args[1];return {rows:[]};}
+    if(/WHERE upper\(tag\)=\$1 FOR UPDATE/.test(sql))return {rows:assets.filter(a=>a.tag===args[0])};
+    return base.query(sql,args);
+  };
+  return {...base,results,done,query,connect:async()=>({query,release(){}})};
+}
+
+test('an employee made Active gets the assets chosen on the joining form, once; one no longer in stock is noted',async()=>{
+  const employee={id:'66666666-6666-6666-6666-666666666666',code:'CMLL22520',name:'New Joiner',created_by:'site.hr',data:{officeData:{'Asset 1':'LAP-0001','Asset 1 Remarks':'With bag','Asset 2':'MOB-0009'}}};
+  const pool=joiningPool({employee,assets:[available(),{...available(),id:'77777777-7777-7777-7777-777777777777',tag:'MOB-0009',status:'Assigned',holder_number:'1'}]});
+  assert.deepEqual(await issueJoiningAssets(pool),{employees:1,given:1});
+  const laptop=pool.assets[0];
+  assert.equal(laptop.status,'Assigned');assert.equal(laptop.holder_number,'22520');assert.equal(laptop.employee_id,employee.id);
+  assert.equal(laptop.data.issuedBy,'site.hr (joining form)');
+  const noted=pool.results[employee.id].assets;
+  assert.deepEqual(noted.map(x=>[x.tag,x.given]),[['LAP-0001',true],['MOB-0009',false]]);
+  assert.match(noted[1].why,/no longer in stock \(Assigned\)/);
+  // A second run gives nothing again.
+  assert.deepEqual(await issueJoiningAssets(pool),{employees:0,given:0});
 });

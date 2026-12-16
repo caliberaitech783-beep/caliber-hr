@@ -15,7 +15,7 @@ const box=(name:string)=>document.querySelector(`[name="${name}"]`) as HTMLInput
 it('rejoins step by step: previous record, 3-month rule, then the joining steps with salary',async()=>{
  render(<EmployeeLocation/>);
  fireEvent.click(screen.getByRole('button',{name:'Rejoining Form'}));
- for(const [index,step] of ['Upload Aadhaar Card','Previous Service','Joining & Personal Details','Educational Details','Family Details','Previous Work Experience','Document Checklist'].entries())expect(screen.getByRole('button',{name:new RegExp(`^${index+1}\\s*${step}`)})).toBeTruthy();
+ for(const [index,step] of ['Upload Aadhaar Card','Previous Service','Joining & Personal Details','Educational Details','Family Details','Previous Work Experience','Assets','Document Checklist'].entries())expect(screen.getByRole('button',{name:new RegExp(`^${index+1}\\s*${step}`)})).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:/^2\s*Previous Service/}));
  fireEvent.change(screen.getByLabelText('Old Employee ID or Aadhaar'),{target:{value:'cmll21001'}});
  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Find'}));});
