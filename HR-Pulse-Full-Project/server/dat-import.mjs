@@ -58,7 +58,7 @@ export function datReadWindows(from, to, days = DAT_READ_DAYS) {
 
 /** Who each machine user ID is in Employee Master, with the WORKING HOURS column as written (Rule 7: nothing inferred).
     matches: 0 not found, 1 found, 2+ on more than one line (shown as unknown: the system does not choose). */
-export async function matchIds(db, site, ids) {
+export async function matchIds(db, site, ids, {maps = true} = {}) {
   if (!ids.length) return new Map();
   const aForm = usesAForm(site.name);
   const keys = [...new Set(ids.map(id => canonicalDatBiometricId(id, aForm)).filter(Boolean))];
@@ -112,7 +112,52 @@ export async function matchIds(db, site, ids) {
       employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', workingHours: r.working_hours || '',
       matches: r.employee_id ? (chosen ? 1 : Number(r.matches) || 1) : 0, ...(chosen ? {linked: true} : {})});
   }
-  return byId;
+  return maps ? applyIdMaps(db, site, byId) : byId;
+}
+
+/** Machine ID map (owner, 16 Dec 2026, Majri OB): a machine user ID that is not the person's Employee ID (an A-Form No.
+    enrolled at a WCL site, or a rejoiner's old ID) counts, on this site's machines only, as the Employee Master line the
+    map names (hr_dat_id_maps, saved with the Directors' OTP in dat-rectification.mjs …/map). It wins over the number the
+    ID would be read as, and over a link. A map whose line is gone or no longer at this site is not used. byId is keyed by
+    the machine user ID as asked; a copy is returned when something is mapped, so a map shared by sites is never changed. */
+export async function applyIdMaps(db, site, byId) {
+  if (!site?.id || !byId.size) return byId;
+  const aForm = usesAForm(site.name), keyOf = id => canonicalDatBiometricId(id, aForm);
+  const keys = [...new Set([...byId.keys()].map(keyOf).filter(Boolean))];
+  if (!keys.length) return byId;
+  const rows = (await db.query(`SELECT m.match_key,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
+      coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours
+    FROM hr_dat_id_maps m JOIN hr_employee_master_register e ON e.id=m.register_id AND e.site_id=m.site_id
+    WHERE m.site_id=$1 AND m.match_key=ANY($2::text[])`, [site.id, keys]))?.rows || [];
+  if (!rows.length) return byId;
+  const mapped = new Map(rows.map(r => [r.match_key, r])), out = new Map(byId);
+  for (const [id, was] of byId) {
+    const r = mapped.get(keyOf(id));
+    if (r) out.set(id, {biometricId: id, employeeId: String(r.employee_id), employeeCode: r.code || '', name: r.name || '', designation: r.designation || '',
+      department: r.department || '', workingHours: r.working_hours || '', matches: 1, mapped: true,
+      ...(was?.matches ? {readAs: was.matches > 1 ? 'on more than one line' : `${was.employeeCode} ${was.name}`.trim()} : {})});
+  }
+  return out;
+}
+
+/** Two machine IDs of one person at a site (the mapped old ID and, after re-enrolment, the new one) are one line: the
+    groups' punches are joined under the person's own number, else the first mapped ID (owner, 16 Dec 2026). */
+export function joinMappedGroups(groups, who) {
+  const byPerson = new Map(), out = [];
+  for (const group of groups) {
+    const m = who.get(group.matchId);
+    if (!m || m.matches !== 1 || !m.employeeId) { out.push(group); continue; }
+    const held = byPerson.get(m.employeeId);
+    if (!held) { byPerson.set(m.employeeId, group); out.push(group); continue; }
+    const [keep, drop] = who.get(held.matchId)?.mapped && !m.mapped ? [group, held] : [held, group];
+    for (const p of drop.list) {
+      const same = `${p.device}|${p.at}|${p.key}`;
+      if (!keep.seen.has(same)) { keep.seen.add(same); keep.list.push(p); }
+    }
+    keep.list.sort((a, b) => a.at.localeCompare(b.at));
+    if (keep !== held) { out[out.indexOf(held)] = keep; byPerson.set(m.employeeId, keep); }
+  }
+  return out;
 }
 
 /** Every Employee Master line that a machine user ID matches, the way matchIds compares it (for the Link to employee choice). */
@@ -570,8 +615,12 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
     byId.set(matchId, held);
   }
   // Only IDs that punched inside the dates are listed (a punch read only for pairing on the edge days does not list anyone).
-  const ids = [...byId.values()].filter(group => group.list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to));
-  const who = await matchIds(db, site, ids.map(group => group.matchId));
+  const who = new Map();
+  const ids = await (async () => {
+    const inDates = [...byId.values()].filter(group => group.list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to));
+    for (const [key, m] of await matchIds(db, site, inDates.map(group => group.matchId))) who.set(key, m);
+    return joinMappedGroups(inDates, who);
+  })();
   // Working at another site: the punches brought from the work site join the person's own line here (found by the
   // Employee Master line, never by the machine ID, which belongs to the work site). A person with no punch here gets a
   // line of his own, keyed by his Employee ID. On the employee attendance card (only) they join only the person read.

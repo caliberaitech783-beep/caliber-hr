@@ -31,7 +31,7 @@
 import {keyMatches} from './attendance.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
 import {pairPunches,isIn,isOut,MAX_DUTY_MINUTES} from './dat-rules.mjs';
-import {matchIds,usesAForm,canonicalDatBiometricId,DAT_PUNCHES} from './dat-import.mjs';
+import {matchIds,applyIdMaps,usesAForm,canonicalDatBiometricId,DAT_PUNCHES} from './dat-import.mjs';
 import {readDeputations,deputationOn} from './dat-deputation.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {workingHoursNumber} from './working-hours.mjs';
@@ -167,6 +167,23 @@ export function personFeed({punches,wh=null,from,to,exempt=()=>false,corrected=(
  return {punches:sent,pins};
 }
 
+/** A site's mapped machine ID and the person's own number are one person (owner, 16 Dec 2026): the punches join the line
+    of the person's own number, and its corrections and locked days go with it when that line has none of its own. */
+export function joinMappedPeople(site){
+ const byPerson=new Map();
+ for(const person of [...site.people.values()]){
+  const m=site.who.get(person.matchId);
+  if(!m||m.matches!==1||!m.employeeId)continue;
+  const held=byPerson.get(m.employeeId);
+  if(!held){byPerson.set(m.employeeId,person);continue;}
+  const [keep,drop]=site.who.get(held.matchId)?.mapped&&!m.mapped?[person,held]:[held,person];
+  const have=new Set(keep.list.map(one=>one.at+'|'+one.key));
+  for(const one of drop.list)if(!have.has(one.at+'|'+one.key)){have.add(one.at+'|'+one.key);keep.list.push(one);}
+  keep.list.sort((a,b)=>a.at.localeCompare(b.at));keep.inDates+=drop.inDates;
+  for(const bag of [site.edits,site.off])if(bag.has(drop.matchId)&&!bag.has(keep.matchId)){bag.set(keep.matchId,bag.get(drop.matchId));bag.delete(drop.matchId);}
+  site.people.delete(drop.matchId);byPerson.set(m.employeeId,keep);
+ }
+}
 export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY,today=indiaDay,calendar=loadHrCalendar,now=Date.now,keepMs=MIS_PUNCH_KEEP_MS,maxRows=MIS_PUNCH_MAX_ROWS}={}){
  // A database started before one of the two lists existed sends none of it.
  const optional=(db,sql,params)=>db.query(sql,params).then(result=>result.rows,error=>{if(error?.code==='42P01')return [];throw error;});
@@ -261,6 +278,12 @@ export function createMisBiometricPunches(pool,{syncKey=process.env.MIS_SYNC_KEY
   const plainIds=[...new Set(sites.filter(site=>!site.aForm).flatMap(wanted))];
   const plain=plainIds.length?await matchIds(db,{id:'',name:''},plainIds):new Map();
   for(const site of sites)site.who=!site.aForm?plain:wanted(site).length?await matchIds(db,{id:site.id,name:site.name},wanted(site)):new Map();
+  // Machine ID map (owner, 16 Dec 2026): an ID mapped at a site is the person the map names there (plain is shared, so
+  // each site gets its own copy when it has a map), and a mapped ID and the person's own number are one person.
+  for(const site of sites){
+   if(!site.aForm&&wanted(site).length)site.who=await applyIdMaps(db,site,plain);
+   joinMappedPeople(site);
+  }
   // The deputed person is the Employee Master line the entry names (its own copy of the map: plain is shared by sites).
   for(const site of sites)if(deputedKeys.has(site.id)){
    site.who=new Map(site.who);

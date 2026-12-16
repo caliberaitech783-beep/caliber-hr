@@ -1,6 +1,6 @@
 import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {CheckCircle2,Download,FileUp,Lock,LockOpen,RefreshCw,Search,Trash2,TriangleAlert,Upload,X} from 'lucide-react';
+import {CheckCircle2,Download,FileUp,Lock,LockOpen,RefreshCw,Repeat,Search,Trash2,TriangleAlert,Upload,X} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {batches,clockWarnings,readDatFile,type DatFile} from './datFile';
 import {downloadExcel} from './excelFiles';
@@ -8,6 +8,7 @@ import './manual-biometric.css';
 import ImportPreview from './smartPrint/ImportPreview';
 import EmployeeAttendanceCard from './EmployeeAttendanceCard';
 import DatIdLink from './DatIdLink';
+import DatIdMap from './DatIdMap';
 import {importState} from './DatMachineMaster';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
@@ -339,7 +340,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  const [from,setFrom]=useState(initial?.from||today.slice(0,8)+'01'),[to,setTo]=useState(initial?.to||today);
  const [data,setData]=useState<DatRegister|null>(null),[loading,setLoading]=useState(false),[problem,setProblem]=useState(''),[search,setSearch]=useState('');
  const [open,setOpen]=useState<{person:string;date:string}|null>(null),[times,setTimes]=useState(true),[exporting,setExporting]=useState(false);
- const [locks,setLocks]=useState<DatLock[]>([]),[action,setAction]=useState<'lock'|'unlock'|'delete'|''>(''),[message,setMessage]=useState(''),[linking,setLinking]=useState('');
+ const [locks,setLocks]=useState<DatLock[]>([]),[action,setAction]=useState<'lock'|'unlock'|'delete'|''>(''),[message,setMessage]=useState(''),[linking,setLinking]=useState(''),[mapping,setMapping]=useState(false);
  const [drill,setDrill]=useState<{key:string;date:string}|null>(null);
  // Employee attendance card (owner, 1 Dec 2026): a click on a name opens the person's months since 1 Nov and the rating.
  const [card,setCard]=useState<{biometricId:string;name:string}|null>(null);
@@ -428,7 +429,9 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    {data&&<label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
    {data&&<span className="roster-seg" role="group" aria-label="Day boxes"><button type="button" aria-pressed={!times} onClick={()=>setTimes(false)}>Codes only</button><button type="button" aria-pressed={times} onClick={()=>setTimes(true)}>Codes + In / Out</button></span>}
    {data&&<button type="button" disabled={exporting||!data.people.length} onClick={()=>void exportExcel()}><Download/>{exporting?'Preparing…':'Download Excel'}</button>}
+   {<button type="button" aria-pressed={mapping} onClick={()=>setMapping(v=>!v)}><Repeat/>Machine ID map</button>}
   </div>
+  {mapping&&<DatIdMap key={site} grant={grant} site={site} onClose={()=>setMapping(false)} onSaved={async text=>{setMapping(false);if(data)await load();setMessage(text);}}/>}
   {data&&<div className="dat-lock-bar" aria-label="Manual attendance controls"><span><Lock/>{lockedDays.length} of {pastDays.length} past dates locked</span>
    <button type="button" className="roster-save" disabled={Boolean(action)||!unlockedDays.length} onClick={()=>void lockAttendance()}><Lock/>{action==='lock'?'Locking…':'Lock Manual Attendance'}</button>
    <button type="button" disabled={Boolean(action)||!lockedDays.length} onClick={()=>void unlockAttendance()}><LockOpen/>{action==='unlock'?'Unlocking…':'Unlock'}</button>

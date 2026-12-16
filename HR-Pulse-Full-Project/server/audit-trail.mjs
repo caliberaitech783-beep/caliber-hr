@@ -74,7 +74,7 @@ const KIND_NAMES={employeeMasterRegister:'Employee Master',employees:'Employees 
   hr_approvals:'Approvals',hr_asset_register:'Asset Register',hr_attendance_policy:'Attendance Policy',hr_attendance_devices:'Biometric machines',
   hr_biometric_exceptions:'Biometric Exception Master',hr_paid_trainings:'Paid Training Master',hr_loans:'Loan and Advances',
   hr_loan_recoveries:'Loan recoveries',hr_salary_increments:'Salary Increment',hr_dat_machines:'Machine Master',hr_dat_imports:'.DAT imports',
-  hr_dat_corrections:'Rectification',hr_dat_id_links:'Unknown IDs › links',hr_dat_deputations:'Working at another site',
+  hr_dat_corrections:'Rectification',hr_dat_id_links:'Unknown IDs › links',hr_dat_id_maps:'Machine ID map',hr_dat_deputations:'Working at another site',
   hr_dat_otp_routes:'Approval Master › Rectification OTP',hr_dat_locks:'Final Report locks',hr_comp_offs:'C-Off',
   hr_talent_people:'Talent Pool',hr_talent_openings:'Talent Pool openings',hr_talent_marks:'Talent Pool marks',hr_talent_rules:'Talent Pool fit rules',
   hr_compliance_tasks:'Compliance Master',hr_compliance_registrations:'Compliance registrations',hr_compliance_filings:'Compliance filings',
