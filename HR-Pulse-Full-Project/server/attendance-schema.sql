@@ -431,6 +431,21 @@ CREATE TABLE IF NOT EXISTS hr_dat_id_links(
  linked_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(site_id,match_key)
 );
+-- Machine ID map (owner, 16 Dec 2026, Majri OB): a machine user ID on a site's machines that is NOT the person's Employee ID
+-- (an A-Form No. enrolled at a WCL site, or the old ID of a rejoiner) counts as the Employee Master line named here, at that
+-- site only, saved with the Directors' OTP (dat-rectification.mjs …/map; matchIds in dat-import.mjs). Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_dat_id_maps(
+ site_id uuid NOT NULL,
+ match_key text NOT NULL,
+ biometric_id text NOT NULL,
+ register_id uuid NOT NULL,
+ employee_code text NOT NULL DEFAULT '',
+ name text NOT NULL DEFAULT '',
+ request_id uuid,
+ mapped_by text NOT NULL,
+ mapped_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(site_id,match_key)
+);
 -- Working at another site (owner, 8 Dec 2026; dat-deputation.mjs): an employee of one site (home) who works and punches
 -- at another site's machines for some dates. On those dates the punches of machine_id (as match_key, compared the way the
 -- work site's machines compare IDs) on the work site's machines count at the home site only. Saved with a Director's OTP

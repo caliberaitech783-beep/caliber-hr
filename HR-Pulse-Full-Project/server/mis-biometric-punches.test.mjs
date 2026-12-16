@@ -33,7 +33,7 @@ const MASTER={'17817':line('CMLL17817'),'2050':line('CMLL2050','9'),AF019:line('
 const day=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*86_400_000).toISOString().slice(0,10);
 
 /** A stand-in database: the DAT machines and punches, HR's corrections, the exception list and Employee Master. */
-function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],locked=[],finals=[],master=MASTER,missing=[],limitDays=5,deputations=[]}={}){
+function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exceptions=[],locked=[],finals=[],master=MASTER,missing=[],limitDays=5,deputations=[],maps=[]}={}){
  const asked=[];
  const gone=name=>{if(missing.includes(name))throw Object.assign(Error(`relation "${name}" does not exist`),{code:'42P01'});};
  return {asked,async query(sql,params=[]){
@@ -53,6 +53,8 @@ function fakePool({machines=[machine(SASTI)],punches=[],corrections=[],exception
   if(sql===MIS_FINAL_ATTENDANCE_SQL){gone('hr_dat_final');return {rows:finals.filter(x=>x.day>=params[0]&&x.day<=params[1])};}
   // matchIds (dat-import.mjs): who each machine user ID is in Employee Master.
   if(/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql))return {rows:params[0].map(id=>master[id]?{biometric_id:id,...master[id]}:{biometric_id:id,employee_id:null,code:null,name:null,designation:'',department:'',working_hours:'',matches:1})};
+  // Machine ID map (dat-import.mjs applyIdMaps): none unless a test gives some.
+  if(/FROM hr_dat_id_maps/.test(sql))return {rows:maps.filter(m=>m.site_id===params[0]&&params[1].includes(m.match_key))};
   throw Error('unexpected query: '+sql.slice(0,80));
  }};
 }
@@ -469,4 +471,25 @@ test('roster change with one 8 AM punch (16 Dec 2026): Pulse-II gets the night a
  assert.deepEqual(made.punches,[{at:'2026-12-14 08:00',type:'1'},{at:'2026-12-14 20:00',type:'0'},{at:'2026-12-15 08:00',type:'1'},{at:'2026-12-15 08:00',type:'0'},{at:'2026-12-15 20:00',type:'1'}]);
  assert.deepEqual(pulseReads({sites:['Sasti OC'],punches:made.punches.map(p=>['CMLL17817','17817',p.at,0,p.type]),corrections:[]}).map(d=>[d.date,d.inTime,d.outTime]),
   [['2026-12-14','20:00','08:00'],['2026-12-15','08:00','20:00']]);
+});
+
+/* Machine ID map (owner, 16 Dec 2026, Majri OB): an A-Form No. on a WCL site's machine (2329) is read as the Employee ID
+   2329 (another person); mapped, Pulse-II gets the new Employee ID, at that site only. */
+const MAPPED={site_id:SASTI.id,match_key:'2329',employee_id:'e-CMLL16979',code:'CMLL16979',name:'ARSH SIDDIQI',designation:'AUTO ELECTRICIAN HELPER',department:'Maintenance',working_hours:'12'};
+test('a mapped machine ID is sent as the new Employee ID; without the map it goes as the number it is',async()=>{
+ const master={...MASTER,'2329':line('CMLL2329')};
+ const punches=[punch(SASTI,'2329','2026-11-03 08:01:00','0'),punch(SASTI,'2329','2026-11-03 20:02:00','1')];
+ const before=await ask(fakePool({punches,master}),'2026-11-03','2026-11-03');
+ assert.deepEqual(before.punches.map(p=>p[0]),['CMLL2329','CMLL2329']);
+ const after=await ask(fakePool({punches,master,maps:[MAPPED]}),'2026-11-03','2026-11-03');
+ assert.deepEqual(after.punches.map(p=>[p[0],p[2]]),[['CMLL16979','2026-11-03 08:01'],['CMLL16979','2026-11-03 20:02']]);
+ // Another site's map does not reach Sasti's machines.
+ const elsewhere=await ask(fakePool({punches,master,maps:[{...MAPPED,site_id:JAYANT.id}]}),'2026-11-03','2026-11-03');
+ assert.deepEqual(elsewhere.punches.map(p=>p[0]),['CMLL2329','CMLL2329']);
+});
+test('the old machine ID and the new one of the same person are one person in the feed',async()=>{
+ const master={...MASTER,'16979':line('CMLL16979')};
+ const punches=[punch(SASTI,'2329','2026-11-03 08:01:00','0'),punch(SASTI,'16979','2026-11-03 20:02:00','1')];
+ const answer=await ask(fakePool({punches,master,maps:[{...MAPPED,employee_id:'e-CMLL16979'}]}),'2026-11-03','2026-11-03');
+ assert.deepEqual(pulseReads(answer).map(d=>[d.code||d.employeeCode,d.date,d.inTime,d.outTime]).filter(d=>d[1]==='2026-11-03').map(d=>d.slice(1)),[['2026-11-03','08:01','20:02']]);
 });

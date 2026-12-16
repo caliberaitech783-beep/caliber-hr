@@ -41,6 +41,7 @@ function db({machines, punches, deputations = []}) {
       })};
     }
     if (/FROM hr_dat_id_links/.test(sql)) return {rows: []};
+    if (/FROM hr_dat_id_maps/.test(sql)) return {rows: []};
     if (/FROM hr_biometric_exceptions/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql.slice(0, 90));
   }};
@@ -140,6 +141,7 @@ test('Pulse-II gets the punches under the home site, as the person of the home s
     if (sql === DEPUTATIONS_SQL) return {rows: deputations};
     if (/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)) return db({machines: [], punches: []}).query(sql, params);
     if (/FROM hr_dat_id_links/.test(sql)) return {rows: []};
+    if (/FROM hr_dat_id_maps/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql.slice(0, 80));
   }};
   const feed = createMisBiometricPunches(pool, {syncKey: KEY, today: () => '2026-12-08', calendar: async () => ({rows: []})});

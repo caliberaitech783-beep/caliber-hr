@@ -94,3 +94,9 @@
 .rect-tab-note{margin:0 0 12px;padding:10px 14px;border-radius:8px;font-size:13px;line-height:1.5}
 .rect-tab-note-dat{background:#eef7f1;border:1px solid #bfe0cb;color:#1f5a36}
 .rect-tab-note-sheet{background:#fbeef0;border:1px solid #efc3cb;color:#7d1f30}
+/* Machine ID map (owner, 16 Dec 2026): DatIdMap.tsx, shown on Manual Biometric. */
+.dat-map .rect-upload{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 14px;margin:10px 0;border:1px dashed #127c78;border-radius:8px;background:#eef4f3;color:#127c78;font-weight:700;cursor:pointer}
+.dat-map .rect-upload input{display:none}
+.dat-map .rect-upload svg{width:15px;height:15px}
+.dat-map tr.rect-otp-bad td{background:#fdecec}
+.dat-map tr.rect-otp-on td{background:#eef4f3}
