@@ -342,7 +342,7 @@ function EmployeeDetailsDialog({employee,grant,onClose}:{employee:Employee;grant
 
 /* The register's look (owner, 16 Dec 2026: "rebuild this employee master nicely"; shown the clickable preview, "Yes,
    build it"): one header with Import ▾ · Actions ▾ · Print/Export ▾, status chips with their counts, slim section
-   tabs, one filter row, a table whose Serial No, Employee ID and Name stay put and whose View / Edit stay at the right,
+   tabs, one filter row, a table whose Employee ID stays put while every other column scrolls,
    and numbered pages. Every import, edit, view and export works as before. The three Excel imports stay mounted (their
    file inputs and dialogs) and Import ▾ opens their file pickers. */
 type ImportChoice = {label:string;input:string;note:string};
@@ -686,21 +686,21 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       : <div className="em-table-wrap" role="region" aria-label="HR employee list" tabIndex={0}>
         <table className="em-table" data-smart-print="manual">
           <thead><tr>
-            <th scope="col" className="em-pin em-pin-1">Serial No</th>
-            {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" className={key==='employeeId'?'em-pin em-pin-2':key==='name'?'em-pin em-pin-3':undefined} label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
+            <th scope="col">Serial No</th>
+            {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" className={key==='employeeId'?'em-pin em-pin-id':undefined} label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
             {sourceColumns?.map(({key,label})=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={'source:'+key} sort={sort} onSort={onSort}/>)}
-            {view==='employees'&&<th scope="col" className="em-pin-end">ACTIONS</th>}
+            {view==='employees'&&<th scope="col">ACTIONS</th>}
           </tr></thead>
           <tbody>{sorted.map((row,index)=><tr key={row.id}>
-            <td className="em-pin em-pin-1 em-serial">{first+index+1}</td>
+            <td className="em-serial">{first+index+1}</td>
             {activeColumns.map(([key])=>key==='name'
-              ? <td key={key} className="em-pin em-pin-3"><span className="em-who"><span className="em-avatar" aria-hidden="true">{initials(row.name)}</span>
+              ? <td key={key}><span className="em-who"><span className="em-avatar" aria-hidden="true">{initials(row.name)}</span>
                 <span><b>{row.name}</b>{view==='employees'&&employeeSection!=='Job & Posting Details'&&[row.designation,row.site].some(Boolean)&&<small>{[row.designation,row.site].filter(Boolean).join(' · ')}</small>}</span></span></td>
               : key==='status'&&row.status
               ? <td key={key}><span className={`em-status tone-${statusTone(row.status)}`}><i aria-hidden="true"/>{row.status}</span></td>
-              : <td key={key} className={(key==='employeeId'?'em-pin em-pin-2 em-id':'')+columnKind(key)}>{shownValue(row[key])}</td>)}
+              : <td key={key} className={(key==='employeeId'?'em-pin em-pin-id em-id':'')+columnKind(key)}>{shownValue(row[key])}</td>)}
             {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}</td>)}
-            {view==='employees'&&<td className="row-actions em-pin-end">
+            {view==='employees'&&<td className="row-actions">
               {row.source!=='trial'&&<button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'view'});

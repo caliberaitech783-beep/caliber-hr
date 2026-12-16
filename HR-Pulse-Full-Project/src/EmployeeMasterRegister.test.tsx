@@ -7,6 +7,20 @@ afterEach(()=>{
   vi.unstubAllGlobals();
 });
 
+it('freezes only Employee ID while Serial No, Name and Actions remain movable',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({
+    rows:[{id:'employee-1',name:'Movable Name',employeeId:'CMLL001',site:'Sasti OB'}],
+    total:1,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
+  })));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByText('Movable Name');
+  expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toHaveClass('em-pin','em-pin-id');
+  expect(screen.getByRole('cell',{name:'CMLL001'})).toHaveClass('em-pin','em-pin-id');
+  expect(screen.getByRole('columnheader',{name:'Serial No'})).not.toHaveClass('em-pin');
+  expect(screen.getByRole('columnheader',{name:'NAME'})).not.toHaveClass('em-pin');
+  expect(screen.getByRole('columnheader',{name:'ACTIONS'})).not.toHaveClass('em-pin-end');
+});
+
 it('shows every displayed source column in Edit, saves overrides, and refreshes the register',async()=>{
   let name = 'Before edit';
   const fetchMock = vi.fn(async(url:string,options?:RequestInit)=>{

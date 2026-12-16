@@ -1,7 +1,7 @@
 /* Employee Master's own look (owner, 16 Dec 2026: the redesign, from the clickable preview). em- classes only; the
    Assets section inside keeps its ea- look. */
 .em-page{--em-brand:#522e90;--em-brand-soft:#f3eefb;--em-brand-line:#e4dcf1;--em-ink:#1f1830;--em-ink-2:#5f5873;--em-ink-3:#8c859c;
-  --em-line:#e9e5f0;--em-bg:#f7f5fb;--em-pin-1:96px;--em-pin-2:132px;
+  --em-line:#e9e5f0;--em-bg:#f7f5fb;--em-id-width:132px;
   padding:0!important;overflow:hidden;color:var(--em-ink)}
 /* Edge to edge (owner, 16 Dec 2026: "full streched from start to end"): no 1600 px cap, thin gutters, and the table
    runs down to the bottom of the screen once the banner is scrolled past. */
@@ -114,13 +114,10 @@
 .em-page .em-serial{color:var(--em-ink-3);text-align:right!important;font-variant-numeric:tabular-nums}
 .em-page .em-id{color:var(--em-brand);font-weight:700}
 .em-page .em-empty{color:#c4bfcf}
-/* Serial No, Employee ID and Name stay put across; the actions stay at the right. */
+/* Employee ID is the only frozen column. Serial No, Name, Actions and all details move together. */
 .em-page .em-table .em-pin{position:sticky;z-index:2}
-.em-page .em-table thead .em-pin,.em-page .em-table thead .em-pin-end{z-index:5}
-.em-page .em-table .em-pin-1{left:0;width:var(--em-pin-1);min-width:var(--em-pin-1);max-width:var(--em-pin-1)}
-.em-page .em-table .em-pin-2{left:var(--em-pin-1);width:var(--em-pin-2);min-width:var(--em-pin-2);max-width:var(--em-pin-2);overflow:hidden;text-overflow:ellipsis}
-.em-page .em-table .em-pin-3{left:calc(var(--em-pin-1) + var(--em-pin-2));box-shadow:6px 0 8px -6px #1f183024}
-.em-page .em-table .em-pin-end{position:sticky;right:0;z-index:2;text-align:right;box-shadow:-6px 0 8px -6px #1f183024}
+.em-page .em-table thead .em-pin{z-index:5}
+.em-page .em-table .em-pin-id{left:0;width:var(--em-id-width);min-width:var(--em-id-width);max-width:var(--em-id-width);overflow:hidden;text-overflow:ellipsis;box-shadow:6px 0 8px -6px #1f183024}
 .em-page .em-who{display:flex;align-items:center;gap:10px;min-width:210px}
 .em-page .em-avatar{display:grid;flex:none;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--em-brand-soft);color:var(--em-brand);font-weight:700;font-size:11.5px}
 .em-page .em-who b{display:block;font-weight:600}
@@ -159,7 +156,4 @@
   .em-page .em-tools{justify-content:flex-start}
   .em-page .em-site,.em-page .em-search{flex:1 1 100%}
   .em-page .em-count{margin-left:0}
-  /* A phone keeps only the Employee ID put, so the other columns have room; View / Edit are at the end of the line. */
-  .em-page .em-table :is(.em-pin-1,.em-pin-3,.em-pin-end){position:static;box-shadow:none}
-  .em-page .em-table .em-pin-2{left:0;box-shadow:6px 0 8px -6px #1f183024}
 }
