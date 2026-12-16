@@ -23,6 +23,7 @@ import {isIn,isOut,rateDays,totals,exemptDay} from './dat-rules.mjs';
 import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
+import {joinedDatPeople} from './dat-people.mjs';
 import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {createDeputation,readDeputations,deputationOn} from './dat-deputation.mjs';
 import {createMachineMaster} from './dat-machine-master.mjs';
@@ -56,6 +57,10 @@ export function datReadWindows(from, to, days = DAT_READ_DAYS) {
   return windows;
 }
 
+/** A joined employee (the joining form: Active, Approved or Inactive) whose number no Employee Master line holds
+    (owner, 16 Dec 2026, Majri OB: the map file's new joiners were only on their joining form, so no punch could reach
+    them). Employee Master lists them so (employee-master-register.mjs joinedFrom); biometric attendance reads them the
+    same way, never copied. `site` is a SQL text value: the joined employee's site must be that site (blank: any site). */
 /** Who each machine user ID is in Employee Master, with the WORKING HOURS column as written (Rule 7: nothing inferred).
     matches: 0 not found, 1 found, 2+ on more than one line (shown as unknown: the system does not choose). */
 export async function matchIds(db, site, ids, {maps = true} = {}) {
@@ -81,20 +86,31 @@ export async function matchIds(db, site, ids, {maps = true} = {}) {
           AND regexp_replace(upper(coalesce(field->>0,'')),'[^A-Z0-9]','','g') IN ('AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER')
           AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')=ANY($3::text[])
        )
-       SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,
-        coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,
-        count(e.id) OVER (PARTITION BY x.id) AS matches
-       FROM x LEFT JOIN f ON f.match_key=x.match_key LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`
+       , m AS (
+         SELECT f.match_key,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
+          coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours
+         FROM f JOIN hr_employee_master_register e ON e.id=f.employee_id
+         UNION ALL
+         -- A joined employee of this site by the A-Form No. of the joining form, when no Employee Master line of the site holds it.
+         SELECT regexp_replace(upper(q.a_form),'[^A-Z0-9]','','g'),q.employee_id,q.code,q.name,q.designation,q.department,q.working_hours
+         FROM (${joinedDatPeople('', '$2::uuid::text')}) q
+         WHERE regexp_replace(upper(q.a_form),'[^A-Z0-9]','','g')=ANY($3::text[])
+          AND NOT EXISTS (SELECT 1 FROM f WHERE f.match_key=regexp_replace(upper(q.a_form),'[^A-Z0-9]','','g'))
+       )
+       SELECT x.id AS biometric_id,m.employee_id,m.code,m.name,m.designation,m.department,m.working_hours,count(m.employee_id) OVER (PARTITION BY x.id) AS matches
+       FROM x LEFT JOIN m ON m.match_key=x.match_key`
     : `WITH x AS (
          SELECT id,hr_employee_number(id) AS match_key FROM unnest($1::text[]) AS x(id)
        ), f AS (
-         SELECT e.id AS employee_id,hr_employee_number(e.data->>'employeeId') AS match_key
+         SELECT e.id AS employee_id,hr_employee_number(e.data->>'employeeId') AS match_key,e.data->>'employeeId' AS code,e.name,
+          coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours
          FROM hr_employee_master_register e
          WHERE hr_employee_number(e.data->>'employeeId')=ANY($2::text[])
+         UNION ALL
+         SELECT employee_id,number,code,name,designation,department,working_hours FROM (${joinedDatPeople('$2::text[]')}) j
        )
-       SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
-        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,count(e.id) OVER (PARTITION BY x.id) AS matches
-       FROM x LEFT JOIN f ON f.match_key=x.match_key LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`,
+       SELECT x.id AS biometric_id,f.employee_id,f.code,f.name,f.designation,f.department,f.working_hours,count(f.employee_id) OVER (PARTITION BY x.id) AS matches
+       FROM x LEFT JOIN f ON f.match_key=x.match_key`,
     aForm ? [ids, site.id, keys] : [ids, keys]);
   const lines = new Map();
   for (const r of rows) lines.set(r.biometric_id, [...(lines.get(r.biometric_id) || []), r]);
@@ -125,10 +141,13 @@ export async function applyIdMaps(db, site, byId) {
   const aForm = usesAForm(site.name), keyOf = id => canonicalDatBiometricId(id, aForm);
   const keys = [...new Set([...byId.keys()].map(keyOf).filter(Boolean))];
   if (!keys.length) return byId;
-  const rows = (await db.query(`SELECT m.match_key,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
-      coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours
-    FROM hr_dat_id_maps m JOIN hr_employee_master_register e ON e.id=m.register_id AND e.site_id=m.site_id
-    WHERE m.site_id=$1 AND m.match_key=ANY($2::text[])`, [site.id, keys]))?.rows || [];
+  // The map's person is an Employee Master line of this site, or a joined employee of this site no line holds (joinedDatPeople).
+  const rows = (await db.query(`SELECT m.match_key,coalesce(e.id,j.employee_id) AS employee_id,coalesce(e.data->>'employeeId',j.code) AS code,coalesce(e.name,j.name) AS name,
+      coalesce(e.data->>'designation',j.designation,'') AS designation,coalesce(e.data->>'department',j.department,'') AS department,
+      coalesce(e.data->>'workingHours',j.working_hours,'') AS working_hours
+    FROM hr_dat_id_maps m LEFT JOIN hr_employee_master_register e ON e.id=m.register_id AND e.site_id=m.site_id
+    LEFT JOIN (${joinedDatPeople('', '$1::uuid::text')}) j ON e.id IS NULL AND j.employee_id=m.register_id
+    WHERE m.site_id=$1::uuid AND m.match_key=ANY($2::text[]) AND (e.id IS NOT NULL OR j.employee_id IS NOT NULL)`, [site.id, keys]))?.rows || [];
   if (!rows.length) return byId;
   const mapped = new Map(rows.map(r => [r.match_key, r])), out = new Map(byId);
   for (const [id, was] of byId) {

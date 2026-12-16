@@ -147,8 +147,8 @@ function mapDb() {
   const query = async (sql, p = []) => {
     if (/pg_advisory/.test(sql)) return {rows: []};
     if (/requested_at>now..-make_interval/.test(sql)) return {rows: []};
-    if (/FROM hr_dat_id_maps m LEFT JOIN/.test(sql)) return {rows: s.maps.filter(m => m.site_id === p[0]).map(m => ({...m, live: s.lines.some(l => l.id === m.register_id)}))};
-    if (/FROM hr_employee_master_register WHERE site_id=\$1 AND hr_employee_number/.test(sql)) return {rows: p[0] === MAJRI.id ? s.lines.filter(l => p[1].includes(l.number)) : []};
+    if (/AS live FROM hr_dat_id_maps m/.test(sql)) return {rows: s.maps.filter(m => m.site_id === p[0]).map(m => ({...m, live: s.lines.some(l => l.id === m.register_id)}))};
+    if (/FROM hr_employee_master_register e WHERE e.site_id=\$1::uuid AND hr_employee_number/.test(sql)) return {rows: p[0] === MAJRI.id ? s.lines.filter(l => p[1].includes(l.number)) : []};
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.site_id === p[0] && r.status === 'PENDING' && r.action === 'MAP').forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10]}); return {rows: []}; }
     if (/status='PENDING' AND action='MAP'/.test(sql)) return {rows: s.requests.filter(r => r.site_id === p[0] && r.status === 'PENDING' && r.action === 'MAP').slice(-1)};

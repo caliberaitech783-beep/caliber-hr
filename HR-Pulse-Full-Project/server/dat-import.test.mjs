@@ -113,7 +113,7 @@ function fakePool() {
     // Working at another site (dat-deputation.mjs): deputations [{…DEPUTATIONS_SQL row}], none unless a test adds some.
     if (/FROM hr_dat_deputations d\s+LEFT JOIN hr_records h/.test(sql)) return {rows: deputations.filter(d => d.from_date <= params[1] && d.to_date >= params[0])};
     // Machine ID map (applyIdMaps): maps [{site_id,match_key,employee_id,code,name,...}], none unless a test adds some.
-    if (/FROM hr_dat_id_maps m JOIN hr_employee_master_register/.test(sql)) return {rows: maps.filter(m => m.site_id === params[0] && params[1].includes(m.match_key))};
+    if (/FROM hr_dat_id_maps m LEFT JOIN hr_employee_master_register[\s\S]*match_key=ANY/.test(sql)) return {rows: maps.filter(m => m.site_id === params[0] && params[1].includes(m.match_key))};
     if (/INSERT INTO hr_audit/.test(sql)) { audit.push(params); return {rows: []}; }
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql);
