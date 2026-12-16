@@ -461,3 +461,12 @@ test('final attendance goes to Pulse-II in its own marks: PL paid leave as L, un
  const {misFinalStatus} = await import('./mis-biometric-punches.mjs');
  assert.deepEqual(['PL', 'L', 'CO', 'P*', 'MP', 'DO', 'HM', 'P', 'OD', 'VTC', 'PH', 'A'].map(misFinalStatus), ['L', 'LWP', 'CO', 'P', 'A', 'A', 'A', 'P', 'OD', 'VTC', 'PH', 'A']);
 });
+
+test('roster change with one 8 AM punch (16 Dec 2026): Pulse-II gets the night and the day, the punch as Out and as In',()=>{
+ const punches=[{at:'2026-12-13 20:00:00',key:'0'},{at:'2026-12-14 08:00:00',key:'1'},{at:'2026-12-14 20:00:00',key:'0'},{at:'2026-12-15 08:00:00',key:'1'},{at:'2026-12-15 20:00:00',key:'1'}];
+ const made=personFeed({punches,wh:12,from:'2026-12-14',to:'2026-12-15'});
+ // The Out of the night before is sent with the first date, as for every night duty.
+ assert.deepEqual(made.punches,[{at:'2026-12-14 08:00',type:'1'},{at:'2026-12-14 20:00',type:'0'},{at:'2026-12-15 08:00',type:'1'},{at:'2026-12-15 08:00',type:'0'},{at:'2026-12-15 20:00',type:'1'}]);
+ assert.deepEqual(pulseReads({sites:['Sasti OC'],punches:made.punches.map(p=>['CMLL17817','17817',p.at,0,p.type]),corrections:[]}).map(d=>[d.date,d.inTime,d.outTime]),
+  [['2026-12-14','20:00','08:00'],['2026-12-15','08:00','20:00']]);
+});
