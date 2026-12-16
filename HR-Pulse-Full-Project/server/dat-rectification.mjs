@@ -37,6 +37,7 @@
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {isDriverOrOperator} from './attendance-policy.mjs';
 import {employeeNumber} from './employee-number.mjs';
+import {datSitePeople, joinedDatPeople} from './dat-people.mjs';
 import {onePunchKey, ROSTER_CHANGE_REMARK} from './dat-rules.mjs';
 
 export const MAX_MANUAL_PEOPLE = 3000;
@@ -535,8 +536,9 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   // the new Employee ID at this site. HR uploads the list (machine ID, new Employee ID); one Directors' OTP saves it all.
   // Asked by the site's Office HR or an HR administrator, as a link. Removing a map needs the OTP too.
   const readMaps = async (db, site) => (await db.query(`SELECT m.match_key,m.biometric_id,m.register_id,m.employee_code,m.name,m.mapped_by,m.mapped_at,
-      (e.id IS NOT NULL) AS live FROM hr_dat_id_maps m LEFT JOIN hr_employee_master_register e ON e.id=m.register_id AND e.site_id=m.site_id
-    WHERE m.site_id=$1 ORDER BY m.biometric_id`, [site.id])).rows.map(r => ({key: r.match_key, biometricId: r.biometric_id, registerId: String(r.register_id),
+      (e.id IS NOT NULL OR j.employee_id IS NOT NULL) AS live FROM hr_dat_id_maps m LEFT JOIN hr_employee_master_register e ON e.id=m.register_id AND e.site_id=m.site_id
+      LEFT JOIN (${joinedDatPeople('', '$1::uuid::text')}) j ON e.id IS NULL AND j.employee_id=m.register_id
+    WHERE m.site_id=$1::uuid ORDER BY m.biometric_id`, [site.id])).rows.map(r => ({key: r.match_key, biometricId: r.biometric_id, registerId: String(r.register_id),
     code: r.employee_code, name: r.name, by: r.mapped_by, at: r.mapped_at, live: r.live !== false}));
   const openMap = async (db, site) => (await db.query(`SELECT id,changes,directors,requested_by,requested_name,expires_at FROM hr_dat_edit_requests
     WHERE site_id=$1 AND status='PENDING' AND action='MAP' AND expires_at>now() ORDER BY requested_at DESC LIMIT 1`, [site.id])).rows[0];
@@ -545,9 +547,9 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
     if (!Array.isArray(lines) || !lines.length) fail('Add at least one line: the machine ID and the new Employee ID.');
     if (lines.length > MAX_MAP_LINES) fail(`Send up to ${MAX_MAP_LINES} lines at a time.`);
     const numbers = [...new Set(lines.map(l => employeeNumber(l?.employeeId)).filter(Boolean))];
-    const targets = numbers.length ? (await db.query(`SELECT id,hr_employee_number(data->>'employeeId') AS number,data->>'employeeId' AS code,name,
-        coalesce(data->>'designation','') AS designation,coalesce(data->>'status','') AS status
-      FROM hr_employee_master_register WHERE site_id=$1 AND hr_employee_number(data->>'employeeId')=ANY($2::text[])`, [site.id, numbers])).rows : [];
+    // The new Employee ID: an Employee Master line of this site, or a joined employee of this site that no line holds.
+    const targets = numbers.length ? (await db.query(`SELECT employee_id AS id,number,code,name,designation,status FROM (${datSitePeople('$1::uuid', '$2::text[]')}) p`,
+      [site.id, numbers])).rows : [];
     const maps = new Map((await readMaps(db, site)).map(m => [m.key, m])), seen = new Map(), out = [];
     for (const [i, line] of lines.entries()) {
       const biometricId = clean(line?.biometricId, 24), employeeId = clean(line?.employeeId, 24), row = Number(line?.row) || i + 1;
