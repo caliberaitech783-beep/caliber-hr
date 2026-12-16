@@ -282,7 +282,7 @@ it('shows site in Bank Details, imports its Excel form, and lets an all-sites ad
   expect(posts.at(-1)).toEqual({confirmation:'DELETE ALL'});
 });
 
-it('lists an employee who joined through HR Pulse: View opens, Edit is where the joining record is kept',async()=>{
+it('gives an Edit action to employees who joined through HR Pulse',async()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
     if (url.includes('/employee-master-register/joined-1')) return Response.json({name:'New Joiner',source:'joining',sources:[],fields:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver'}});
     return Response.json({rows:[
@@ -292,8 +292,8 @@ it('lists an employee who joined through HR Pulse: View opens, Edit is where the
   }));
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   expect(await screen.findByRole('button',{name:'Edit details for Imported One'})).toBeInTheDocument();
-  expect(screen.queryByRole('button',{name:'Edit details for New Joiner'})).toBeNull();
-  expect(screen.getByText('Joining form')).toHaveAttribute('title',expect.stringContaining('Update Existing Employee'));
+  expect(screen.getByRole('button',{name:'Edit details for New Joiner'})).toBeInTheDocument();
+  expect(screen.queryByText('Joining form')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'View details for New Joiner'}));
   expect(await screen.findByText(/Joined through HR Pulse\. The full record is under Corporate \/ HO or OB \/ COAL › Update Existing Employee\./)).toBeInTheDocument();
 });

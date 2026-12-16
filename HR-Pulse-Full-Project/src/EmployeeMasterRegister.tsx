@@ -705,15 +705,10 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'view'});
               }}>View</button>}
-              {/* An employee who joined through HR Pulse is listed from the joining record and is edited there. */}
-              {row.source==='trial'
-                ? <span className="employee-table-empty-value em-tag" title="Passed the vehicle trial. See HRMS › Trial Status.">Trial form</span>
-                : row.source==='joining'
-                ? <span className="employee-table-empty-value em-tag" title="Joined through HR Pulse. Edit under Corporate / HO or OB / COAL › Update Existing Employee.">Joining form</span>
-                : <button type="button" className="em-edit" aria-label={`Edit details for ${row.name}`} onClick={event=>{
+              <button type="button" className="em-edit" aria-label={`Edit details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'edit'});
-              }}>Edit</button>}
+              }}>Edit</button>
             </td>}
           </tr>)}</tbody>
         </table>
