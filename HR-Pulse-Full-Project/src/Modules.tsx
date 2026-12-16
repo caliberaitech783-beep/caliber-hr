@@ -254,6 +254,9 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
   async function decide(decision:string){if(!selected)return;setBusy(true);try{const r=await api<{otpSentTo?:string[]}>(grant,`approvals/${selected.id}/decision`,'POST',{version:selected.version,decision,comments,chargeEmployeeId});setSelected(null);setComments('');notice(r?.otpSentTo?`Approved. The Directors got the OTP on Telegram (${r.otpSentTo.join(' / ')||'none linked'}). Open this form again and enter the OTP a Director tells you.`:'Approval decision saved');await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   async function permanentlyDeleteEmployee(){if(!deleteEmployee||deleteText!=='DELETE')return;setBusy(true);setError('');try{await api(grant,`approvals/completed-employees/${deleteEmployee.id}/permanent-delete`,'POST',{});notice(`${deleteEmployee.code} · ${deleteEmployee.name} deleted permanently`);setDeleteEmployee(null);setDeleteText('');await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
 
+  /* Resubmit (owner, 16 Dec 2026): the login that submitted a form waiting for approval, or HR on a rejected form. */
+  const canResubmit=!!selected&&selected.kind==='employees'&&(selected.state==='PENDING'&&selected.requested_by===actor||selected.state==='REJECTED');
+  async function resubmitEmployee(changes:Record<string,string>){if(!selected)return;setBusy(true);setError('');try{const r=await api<{changed:string[]}>(grant,`approvals/${selected.id}/resubmit`,'POST',{version:selected.version,officeData:changes});const name=`${selected.code} · ${selected.name}`;setSelected(null);notice(`${name} resubmitted${r?.changed?.length?` with ${r.changed.length} changed detail${r.changed.length>1?'s':''}`:''}. It is back with the first approver.`);await load();}finally{setBusy(false);}}
   const canDecide=!!selected&&!(selected.kind==='employees'&&localReviewChanged)&&stepsFor(selected)[selected.stage]?.approvers.includes(actor)&&selected.requested_by!==actor;
 
   const employeeApprovals=kind==='employees';
@@ -300,7 +303,7 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
         <button aria-label="Close review" disabled={busy} onClick={()=>setSelected(null)}><X/></button>
       </div>
       <div className="approval-review-body">
-        {selected.kind==='employees'?<LocalEmployeeReviewForm key={selected.id+selected.state} readOnly={selected.state==='APPROVED'} owner={actor} record={{id:selected.id,code:selected.code,name:selected.name,data:selected.data}} onChange={setLocalReviewChanged}/>:<ReviewFields data={selected.data}/>}
+        {selected.kind==='employees'?<LocalEmployeeReviewForm key={selected.id+selected.state} readOnly={selected.state==='APPROVED'} owner={actor} record={{id:selected.id,code:selected.code,name:selected.name,data:selected.data}} onChange={setLocalReviewChanged} resubmit={canResubmit?resubmitEmployee:undefined}/>:<ReviewFields data={selected.data}/>}
         <div className="approval-history">
           <h3>Decision history</h3>
           {selected.history.length?selected.history.map((h,i)=><p key={i}>Stage {h.stage}: {h.decision} by {h.actor} · {new Date(h.at).toLocaleString()}<br/>{h.comments}</p>):<p>No decisions yet.</p>}

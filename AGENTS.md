@@ -1,3 +1,13 @@
+# Employee Verify › Review: Resubmit (16 December 2026)
+
+Owner, 16 December 2026, with a screenshot of the review form of a new employee (CMLL22549, "Requested by adapalakshmanarao", Editing, "Changes are saved on this browser only"): "I need here the option of resubmit / fix it and deploy it". Before this, the review form kept its edits in one browser only and a rejected form had no way back into the route.
+
+- **Resubmit** sits in the review form's toolbar (`src/LocalEmployeeReviewForm.tsx`, prop `resubmit` from `Approvals` in `src/Modules.tsx`). It asks once more ("Yes, resubmit"), then sends only the details changed from the submitted form. The local copy in the browser is then removed.
+- **Who** (`canResubmit`, and on the server `resubmitEmployee` in `server/service.mjs`, `POST /api/approvals/:id/resubmit`): a form waiting for approval only by the login that submitted it; a rejected form by any HR login of its site that may write employees (it becomes the requester). An approver who wants changes rejects with a reason. A PM login cannot (it writes no employees).
+- **What happens**, in one transaction: the details are checked and written as Update Existing Employee writes them (`checkEmployeeDetails`, `writeEmployeeDetails`, shared with `updateEmployeeDetails`; a required detail cannot be emptied, the bank account is locked once saved), the old approval is closed as **RESUBMITTED** (its history says what changed), and the form goes through Submit's route again from the first step (`submitRecord`), Telegram to the first step as usual. Employee Code, Site and Status cannot be changed (the screen says so first). Audit `RESUBMIT_EDIT` (the changed fields) and `RESUBMIT`.
+- Employee Verify does not list an approval closed as RESUBMITTED; the new one is listed.
+- `server/resubmit-postgres.test.mjs` (real database, in the API deploy), `server/completed-employees.test.mjs` and `src/LocalEmployeeReviewForm.test.tsx` check it.
+
 # Machine ID map: an A-Form No. or old ID on a site's machine counts as the new Employee ID (16 December 2026)
 
 Owner, 16 December 2026, with "MAJRI OB A FORM NO BIOMATRIC ID.xlsx" (7 people punching at Majri OB with their A-Form No. 2329, 2605, CMPL2613, 2617, 2626, 2628, 2648, and 2 rejoiners on their old IDs CMPL9832 → CMLL21808, CMPL15303 → CMLL22636): "A Form ID should be match with New employee id ... both in Bio-matric and Tripcard". Majri is WCL, where a machine ID is read as the Employee ID number (`usesAForm`), so 2329 was read as CMLL2329, another person or nobody. Shown the plan (per-site map, one Directors' OTP), he said "Yes, build it".
