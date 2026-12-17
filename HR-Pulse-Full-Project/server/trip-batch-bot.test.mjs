@@ -28,31 +28,30 @@ function setup({blocked = [], sites = [sasti()]} = {}) {
   return {flow, store, sent, edited, answers, tap, config, to: chat => sent.filter(m => m.chat === chat)};
 }
 
-test('a closed batch is one personal request, to the Site HR only', async () => {
+test('Site HR is notified without buttons and Office HR receives the first approval', async () => {
   const t = setup();
-  assert.deepEqual(await t.flow.batchClosed(batch), {outcome: 'sent', detail: 'With Site HR of Sasti.'});
-  assert.deepEqual(t.sent.map(m => m.chat), [1]);
+  assert.deepEqual(await t.flow.batchClosed(batch), {outcome: 'sent', detail: 'With Office HR of Sasti.'});
+  assert.deepEqual(t.sent.map(m => m.chat), [1, 2]);
   const text = t.sent[0].text;
   assert.match(text, /Batch: CMLL\/SASTI OC\/27TH -NOV-26\/S1\/B01/);
   assert.match(text, /Date: 27-11-2026 · Shift I/);
   assert.match(text, /Trip cards: 100 \(VLB 78 · ELB 16 · LMV 6\)/);
   assert.match(text, /Total trips: 1,312/);
-  assert.match(text, /⏳ 1\. Site HR – Deepak Noriya · waiting/);
+  assert.match(text, /✅ 1\. Site HR – Deepak Noriya/);
+  assert.match(text, /⏳ 2\. Office HR – Sachin Tumdam · waiting/);
   assert.match(text, /○ 4\. Director – Manish Chadda \/ Mohit Chadda \/ Rahul Chadda/);
-  assert.match(text, /Your approval is needed as Site HR\./);
-  assert.deepEqual(t.sent[0].markup.inline_keyboard[0].map(b => b.text), ['✅ Approve Request', '❌ Decline Request']);
+  assert.match(text, /Site HR notification only\. Approval is now with Office HR\./);
+  assert.equal(t.sent[0].markup, null);
+  assert.deepEqual(t.sent[1].markup.inline_keyboard[0].map(b => b.text), ['✅ Approve Request', '❌ Decline Request']);
   // Pulse-II sending the same closing again changes nothing.
   await t.flow.batchClosed(batch);
-  assert.equal(t.sent.length, 1);
+  assert.equal(t.sent.length, 2);
 });
 
 test('each step is told only after the step before it approved, and the closing notice goes to everyone', async () => {
   const t = setup();
   await t.flow.batchClosed(batch);
-  await t.tap(1);
   assert.deepEqual(t.sent.map(m => m.chat), [1, 2]);
-  assert.match(t.edited.at(-1).text, /APPROVED BY SITE HR/);
-  assert.doesNotMatch(t.edited.at(-1).text, /Your approval is needed/);
   await t.tap(2);
   assert.deepEqual(t.sent.map(m => m.chat), [1, 2, 3]);
   await t.tap(3);
@@ -72,24 +71,24 @@ test('each step is told only after the step before it approved, and the closing 
   assert.equal((await t.store.get(KEY)).status, 'APPROVED');
 });
 
-test('only the person whose turn it is can decide, once', async () => {
+test('only the Office HR whose turn it is can decide, once', async () => {
   const t = setup();
   await t.flow.batchClosed(batch);
-  await t.flow.callback({id: 'x', from: {id: 2}, data: t.sent[0].markup.inline_keyboard[0][0].callback_data, message: {chat: {id: 1}}});
-  assert.match(t.answers.at(-1).text, /Only Site HR Deepak Noriya can approve or decline now\./);
-  assert.equal((await t.store.get(KEY)).step, 0);
+  await t.flow.callback({id: 'x', from: {id: 1}, data: t.sent[1].markup.inline_keyboard[0][0].callback_data, message: {chat: {id: 1}}});
+  assert.match(t.answers.at(-1).text, /Only Office HR Sachin Tumdam can approve or decline now\./);
+  assert.equal((await t.store.get(KEY)).step, 1);
   // The right person, but the buttons were forwarded into another chat.
-  await t.flow.callback({id: 'x', from: {id: 1}, data: t.sent[0].markup.inline_keyboard[0][0].callback_data, message: {chat: {id: 777}}});
+  await t.flow.callback({id: 'x', from: {id: 2}, data: t.sent[1].markup.inline_keyboard[0][0].callback_data, message: {chat: {id: 777}}});
   assert.match(t.answers.at(-1).text, /not sent to this chat/);
-  await t.tap(1);
-  await t.tap(1, 'a', t.sent[0]);
-  assert.match(t.answers.at(-1).text, /already decided\. It is now with Office HR/);
-  assert.equal((await t.store.get(KEY)).decisions.length, 1);
+  await t.tap(2);
+  await t.tap(2, 'a', t.sent[1]);
+  assert.match(t.answers.at(-1).text, /already decided\. It is now with RHR/);
+  assert.equal((await t.store.get(KEY)).decisions.length, 2);
 });
 
 test('two taps at the same moment: only one counts', async () => {
   const t = setup();
-  await t.flow.batchClosed(batch); await t.tap(1); await t.tap(2); await t.tap(3);
+  await t.flow.batchClosed(batch); await t.tap(2); await t.tap(3);
   const [first] = t.sent.slice(3);
   await Promise.all([t.tap(41, 'a', first), t.tap(42, 'd', first)]);
   const done = await t.store.get(KEY);
@@ -100,46 +99,45 @@ test('two taps at the same moment: only one counts', async () => {
 test('a decline stops the chain and tells the people who had approved', async () => {
   const t = setup();
   await t.flow.batchClosed(batch);
-  await t.tap(1);
   await t.tap(2, 'd');
   const declined = await t.store.get(KEY);
   assert.equal(declined.status, 'DECLINED');
-  assert.deepEqual(t.sent.map(m => m.chat), [1, 2, 1]);
-  assert.match(t.sent.at(-1).text, /❌ BATCH DECLINED\nby Sachin Tumdam \(Office HR\)/);
-  assert.match(t.sent.at(-1).text, /Not sent to RHR, Director\./);
+  assert.deepEqual(t.sent.map(m => m.chat), [1, 2]);
+  assert.match(t.edited.at(-1).text, /❌ BATCH DECLINED\nby Sachin Tumdam \(Office HR\)/);
+  assert.match(t.edited.at(-1).text, /Not sent to RHR, Director\./);
   assert.match(t.edited.at(-1).text, /○ 3\. RHR – Vinod Pinjarkar · not sent/);
 });
 
-test('the next step not linked yet: the request stays where it is and the approver is told', async () => {
-  const site = sasti(); site.approvers.officeHr[0].telegramId = null;
+test('the next actionable step not linked yet: the request stays where it is', async () => {
+  const site = sasti(); site.approvers.rhr[0].telegramId = null;
   const t = setup({sites: [site]});
   await t.flow.batchClosed(batch);
-  await t.tap(1);
-  assert.match(t.answers.at(-1).text, /Office HR of Sasti is not linked on Telegram yet/);
-  assert.equal((await t.store.get(KEY)).step, 0);
-  site.approvers.officeHr[0].telegramId = 2;
-  await t.tap(1, 'a', t.sent[0]);
+  await t.tap(2);
+  assert.match(t.answers.at(-1).text, /RHR of Sasti is not linked on Telegram yet/);
   assert.equal((await t.store.get(KEY)).step, 1);
+  site.approvers.rhr[0].telegramId = 3;
+  await t.tap(2, 'a', t.sent[1]);
+  assert.equal((await t.store.get(KEY)).step, 2);
   // Linked but the bot was blocked: also stays.
-  const blocked = setup({blocked: [2]});
+  const blocked = setup({blocked: [3]});
   await blocked.flow.batchClosed(batch);
-  await blocked.tap(1);
-  assert.match(blocked.answers.at(-1).text, /Office HR of Sasti could not be reached/);
+  await blocked.tap(2);
+  assert.match(blocked.answers.at(-1).text, /RHR of Sasti could not be reached/);
   const kept = await blocked.store.get(KEY);
-  assert.deepEqual([kept.step, kept.decisions.length, kept.messages.length], [0, 0, 1]);
+  assert.deepEqual([kept.step, kept.decisions.length, kept.messages.length], [1, 1, 1]);
 });
 
-test('a batch closed before the Site HR linked reaches them when they link', async () => {
+test('a Site HR who links later receives the notification without buttons', async () => {
   const site = sasti(); site.approvers.siteHr[0].telegramId = null;
   const t = setup({sites: [site]});
   const answer = await t.flow.batchClosed(batch);
-  assert.equal(answer.outcome, 'waiting');
-  assert.equal(t.sent.length, 0);
+  assert.equal(answer.outcome, 'sent');
+  assert.deepEqual(t.sent.map(m => m.chat), [2]);
   site.approvers.siteHr[0].telegramId = 1;
   assert.equal(await t.flow.linked(1), 1);
-  assert.deepEqual(t.sent.map(m => m.chat), [1]);
+  assert.deepEqual(t.sent.map(m => m.chat), [2, 1]);
+  assert.equal(t.sent.at(-1).markup, null);
   assert.equal(await t.flow.linked(1), 0);
-  await t.tap(1);
   assert.equal((await t.store.get(KEY)).step, 1);
 });
 
@@ -157,23 +155,22 @@ test('a site that is not switched on, or has a step with nobody, is skipped', as
 test('a reopened batch withdraws its request; closing it again raises a new one', async () => {
   const t = setup();
   await t.flow.batchClosed(batch);
-  await t.tap(1);
   assert.deepEqual(await t.flow.batchReopened(batch), {outcome: 'sent', detail: 'The request was withdrawn.'});
   assert.equal((await t.store.get(KEY)).status, 'CANCELLED');
   assert.match(t.edited.at(-1).text, /BATCH REOPENED IN PULSE-II\nThis request is withdrawn/);
-  assert.equal(t.sent.at(-1).chat, 1);   // the Site HR, who had approved, is told
+  assert.equal(t.sent.at(-1).chat, 2);
   await t.tap(2, 'a', t.sent[1]);
   assert.match(t.answers.at(-1).text, /reopened in Pulse-II/);
   await t.flow.batchClosed({...batch, revision: 2});
   const again = await t.store.get(requestKey(ID, 2));
-  assert.deepEqual([again.status, again.step], ['PENDING', 0]);
+  assert.deepEqual([again.status, again.step], ['PENDING', 1]);
   assert.match(t.sent.at(-1).text, /Closed again after a reopening \(closing no\. 2\)/);
   // A reopening that never reached HR Pulse: the next closing withdraws the older request itself.
   await t.flow.batchClosed({...batch, revision: 3});
   assert.equal((await t.store.get(requestKey(ID, 2))).status, 'CANCELLED');
   // An approved batch that is reopened: everyone is told once.
   const done = setup();
-  await done.flow.batchClosed(batch); await done.tap(1); await done.tap(2); await done.tap(3); await done.tap(41);
+  await done.flow.batchClosed(batch); await done.tap(2); await done.tap(3); await done.tap(41);
   const before = done.sent.length;
   await done.flow.batchReopened(batch); await done.flow.batchReopened(batch);
   assert.equal(done.sent.length, before + 6);
@@ -182,6 +179,7 @@ test('a reopened batch withdraws its request; closing it again raises a new one'
 });
 
 test('a button names its request and step, and fits Telegram', () => {
+  assert.equal(buttons({key: KEY, step: 0}), null);
   const data = buttons({key: KEY, step: 3}).inline_keyboard[0].map(b => b.callback_data);
   assert.ok(data.every(d => Buffer.byteLength(d) <= 64));
   assert.deepEqual(parseCallback(data[1]), {key: KEY, step: 3, action: 'decline'});
@@ -271,15 +269,15 @@ test('linking is by sharing your own number; a waiting batch then goes through a
   assert.equal(t.links.size, 0);
   await t.hook({message: {chat: {id: 1, type: 'private'}, from: {id: 1}, text: '/start'}});
   assert.ok(t.sends().at(-1).reply_markup.keyboard[0][0].request_contact);
-  // The Site HR links: told who they are, and the waiting request arrives with its buttons.
+  // The Site HR links: told who they are, and receives a notification without buttons.
   await t.share(1, '+919000000001');
   const mine = t.sends().filter(c => String(c.chat_id) === '1').slice(-2);
   assert.match(mine[0].text, /✅ Linked[\s\S]*• Site HR – Sasti/);
-  assert.match(mine[1].text, /APPROVAL NEEDED/);
+  assert.match(mine[1].text, /SITE HR NOTIFICATION/);
+  assert.equal(mine[1].reply_markup, undefined);
   await t.share(2, '9000000002'); await t.share(3, '9000000003'); await t.share(41, '9000000041'); await t.share(42, '9000000042');
   const tap = (from, message) => t.hook({callback_query: {id: 'cb' + from, from: {id: from}, data: message.reply_markup.inline_keyboard[0][0].callback_data, message: {chat: {id: from}}}});
   const requestTo = id => t.sends().findLast(c => c.chat_id === String(id) && c.reply_markup?.inline_keyboard);
-  await tap(1, mine[1]);
   await tap(2, requestTo(2));
   await tap(3, requestTo(3));
   await tap(42, requestTo(42));
