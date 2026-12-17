@@ -99,17 +99,25 @@ export async function tasksScenario(pool){
   const own=(await act(dudw,{action:'create',title:'Canteen meeting notes',category:'Employee relations',due:'2026-12-20',assignees:['dudwhr']})).made[0];
   let o=(await view(dudw)).tasks.find(t=>t.id===own.id);
   assert.equal((await act(dudw,{action:'submit',id:own.id,version:o.version})).status,'DONE');
-  const two=(await act(director,{action:'create',title:'Reply to labour inspector',category:'Audit & queries',due:'2026-12-20',assignees:['dudwhr','majrihr']})).made;
+  // Location-wise (17 Dec 2026): a task needs its location, and goes only to people who work there.
+  const DUDW='11111111-1111-4111-8111-111111111111',MAJRI='22222222-2222-4222-8222-222222222222';
+  await assert.rejects(act(director,{action:'create',title:'Reply to labour inspector',category:'Audit & queries',due:'2026-12-20',assignees:['dudwhr']}),/location/);
+  await assert.rejects(act(director,{action:'create',title:'Reply to labour inspector',category:'Audit & queries',due:'2026-12-20',siteId:MAJRI,assignees:['dudwhr']}),/Not at Majri OB/);
+  const two=(await act(director,{action:'create',title:'Reply to labour inspector',category:'Audit & queries',due:'2026-12-20',siteId:DUDW,assignees:['dudwhr','vinodpinjarkar']})).made;
   assert.equal(two.length,2,'one copy for each person');
+  const atMajri=(await act(director,{action:'create',title:'Reply to labour inspector',category:'Audit & queries',due:'2026-12-20',siteId:MAJRI,assignees:['majrihr']})).made[0];
+  assert.equal((await view(majri)).tasks.find(t=>t.id===atMajri.id).site,'Majri OB');
+  assert.ok((await view(director)).sites.find(s=>s.code==='WCL-MAJRI').keys.includes('WCL-MAJRI'));
   let t2=(await view(director)).tasks.find(t=>t.id===two[0].id);
   await assert.rejects(act(director,{action:'redate',id:t2.id,version:t2.version,due:'2026-12-24'}),/Reason/);
   await act(director,{action:'redate',id:t2.id,version:t2.version,due:'2026-12-24',reason:'Inspector gave more time'});
   t2=(await view(director)).tasks.find(t=>t.id===two[0].id);
   assert.deepEqual([t2.due,t2.firstDue],['2026-12-24','2026-12-20'],'the first date is kept');
-  await assert.rejects(act(rhr,{action:'reassign',id:two[1].id,version:1,to:'dudwhr',reason:'x'}),{status:404},'Regional HR of NCL cannot touch a Majri task');
+  await assert.rejects(act(rhr,{action:'reassign',id:atMajri.id,version:1,to:'dudwhr',reason:'x'}),{status:404},'Regional HR of NCL cannot touch a Majri task');
+  await assert.rejects(act(director,{action:'reassign',id:t2.id,version:t2.version,to:'majrihr',reason:'Another site'}),/does not work at Dudhichua OB West/);
   await act(director,{action:'reassign',id:t2.id,version:t2.version,to:'vinodpinjarkar',reason:'Needs the Regional HR'});
   assert.equal((await view(rhr)).tasks.find(t=>t.id===t2.id).assignee,'vinodpinjarkar');
-  const t3=(await view(director)).tasks.find(t=>t.id===two[1].id);
+  const t3=(await view(director)).tasks.find(t=>t.id===atMajri.id);
   await act(director,{action:'cancel',id:t3.id,version:t3.version,reason:'Raised twice'});
   assert.equal((await view(majri)).tasks.find(t=>t.id===t3.id).status,'CANCELLED');
 

@@ -1,7 +1,7 @@
 // Task Management rules (tasks.mjs): who may give to whom, the form, dates, files. The people are made up.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {addMonths,canGive,checkEmployees,checkTask,fileType,nextDue,onTime,personOf,siteKey} from './tasks.mjs';
+import {addMonths,canGive,checkEmployees,checkTask,fileType,nextDue,onTime,personOf,siteKey,siteKeysOf,worksAt} from './tasks.mjs';
 
 const login=(actor,site,extra={})=>({actor,name:actor.toUpperCase(),...extra,permissions:{application:'HR',hrDesktopAccess:['Dashboard'],...(site!==undefined?{site}:{}),...(extra.permissions||{})}});
 
@@ -58,4 +58,15 @@ test('dates, on time and files', () => {
   assert.equal(fileType(Buffer.from([0xff,0xd8,0xff,0xe0,1])),'image/jpeg');
   assert.equal(fileType(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0])),'image/png');
   assert.equal(fileType(Buffer.from('MZ not a pdf')),'');
+});
+
+test('who works at a location (location-wise tasks, 17 Dec 2026)', () => {
+  const dudwSite={id:'11111111-1111-4111-8111-111111111111',code:'NCL-DUDW',name:'Dudhichua OB West'},majriSite={id:'x',code:'WCL-MAJRI',name:'Majri OC'};
+  assert.ok(siteKeysOf(dudwSite).includes('NCL-DUDW'));
+  const dudw=personOf(login('dudwhr','Dudhichua OB West')),rhr=personOf(login('vinodpinjarkar','NCL-DUDW')),ho=personOf(login('nagpurho',undefined));
+  assert.ok(worksAt(dudw,dudwSite)&&!worksAt(dudw,majriSite));
+  assert.ok(worksAt(rhr,dudwSite)&&!worksAt(rhr,majriSite),'Regional HR works at the sites of the region');
+  assert.ok(worksAt(ho,majriSite),'a login of every site works at every location');
+  assert.ok(!worksAt({actor:'nobody',scope:'none',sites:[]},dudwSite),'a login with no site works nowhere');
+  assert.ok(worksAt(personOf(login('byid','11111111-1111-4111-8111-111111111111')),dudwSite),'a site written as its id');
 });
