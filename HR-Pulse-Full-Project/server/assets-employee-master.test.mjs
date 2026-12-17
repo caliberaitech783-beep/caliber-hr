@@ -138,3 +138,36 @@ test('an employee made Active gets the assets chosen on the joining form, once; 
   // A second run gives nothing again.
   assert.deepEqual(await issueJoiningAssets(pool),{employees:0,given:0});
 });
+
+/* Give several assets at once (owner, 17 Dec 2026: "i need the add on tab to add multiple assets"). */
+test('several assets are given in one request: from stock and new, all or none, the error naming its line',async()=>{
+  const pool=fakePool({register:[line()],assets:[available()]});
+  const result=await createAssets(pool).assetApi(hr,'give','POST',{employeeId:'CMLL9876',notes:'At joining',items:[{assetId:ASSET,version:3},
+    {asset:{categoryId:LAPTOP,name:'Laptop',serial:'ABC123',condition:'New',purchaseDate:'2026-12-01',purchaseCost:'52000'}}]});
+  assert.deepEqual(result.given.map(g=>g.tag),['LAP-0001','LAP-0007']);
+  assert.deepEqual(pool.assets.map(a=>[a.status,a.holder_number]),[['Assigned','9876'],['Assigned','9876']]);
+
+  const give=items=>createAssets(fakePool({register:[line()],assets:[available()]})).assetApi(hr,'give','POST',{employeeId:'CMLL9876',items});
+  await assert.rejects(give([{assetId:ASSET,version:3},{assetId:ASSET,version:3}]),/same asset is chosen on two lines/);
+  await assert.rejects(give([{assetId:ASSET,version:3},{assetId:'66666666-6666-6666-6666-666666666666',version:1}]),/^Error: Asset 2: Asset not found/);
+  await assert.rejects(give(Array.from({length:11},()=>({asset:{categoryId:LAPTOP}}))),/at most 10/);
+  await assert.rejects(give([]),/Choose an asset/);
+  // A Manager may give several from stock, never enter a new one among them.
+  await assert.rejects(createAssets(fakePool({register:[line()],assets:[available()]})).assetApi({...hr,assignedRole:'Manager'},'give','POST',
+    {employeeId:'CMLL9876',items:[{assetId:ASSET,version:3},{asset:{categoryId:LAPTOP}}]}),e=>e.status===403);
+});
+
+/* The Assets section's Designation filter (owner, 17 Dec 2026): each held asset carries its holder's designation,
+   the joined employee's over the Employee Master line's. */
+test('held assets carry the designation of their holder',async()=>{
+  const held={...available(),status:'Assigned',holder_number:'9876',category:'Laptop',data:{name:'Laptop',holder:{code:'CMLL9876',name:'Ramesh Kumar'}}};
+  const other={...held,id:'77777777-7777-7777-7777-777777777777',tag:'LAP-0002',holder_number:'1234',data:{name:'Laptop',holder:{code:'CMLL1234'}}};
+  const query=async sql=>{
+    if(/FROM hr_asset_register a JOIN hr_asset_categories/.test(sql))return {rows:[held,other]};
+    if(/FROM hr_employee_master_register r/.test(sql))return {rows:[{number:'9876',designation:'Dumper Operator '},{number:'1234',designation:'Helper'}]};
+    if(/FROM hr_records e LEFT JOIN hr_records des/.test(sql))return {rows:[{number:'1234',designation:'Electrician'}]};
+    throw new Error('Unexpected statement: '+sql.slice(0,90));
+  };
+  const {assets}=await createAssets({query,connect:async()=>({query,release(){}})}).assetApi({...hr,assignedRole:'Admin'},'held','GET',{},new URLSearchParams());
+  assert.deepEqual(assets.map(a=>[a.tag,a.designation]),[['LAP-0001','Dumper Operator'],['LAP-0002','Electrician']]);
+});
