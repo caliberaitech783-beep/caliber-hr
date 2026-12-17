@@ -1,10 +1,18 @@
 /* Who biometric attendance can match: Employee Master lines and joined employees (owner, 16 Dec 2026, Majri OB).
    Shared by dat-import.mjs (matchIds, applyIdMaps) and dat-rectification.mjs (the machine ID map). SQL fragments only. */
 
-/** Employee Master displays an imported line merged with its approved joining record. DAT must read Working Hours the
- * same way: the line's explicit value first, then the joined employee of the same normalized number, preferring the
- * same site. Thus CMLL16047, CMPL16047 and 16047 are one person and HM means hours are truly blank in both sources. */
+/** Employee Master can merge duplicate/imported lines and an approved joining record. DAT must read Working Hours the
+ * same way: the linked line first, then another nonblank line of the normalized number at that site, then the joined
+ * employee. Thus CMLL16047, CMPL16047 and 16047 are one person and HM means hours are blank in every valid source. */
 export const datRegisterWorkingHours = (line = 'e') => `coalesce(nullif(${line}.data->>'workingHours',''),(
+  SELECT nullif(wh_register.data->>'workingHours','')
+  FROM hr_employee_master_register wh_register
+  WHERE wh_register.id<>${line}.id AND wh_register.site_id=${line}.site_id
+   AND hr_employee_number(wh_register.data->>'employeeId')=hr_employee_number(${line}.data->>'employeeId')
+   AND nullif(wh_register.data->>'workingHours','') IS NOT NULL
+  ORDER BY (regexp_replace(upper(wh_register.name),'[^A-Z0-9]','','g')=regexp_replace(upper(${line}.name),'[^A-Z0-9]','','g')) DESC,
+   wh_register.id
+  LIMIT 1),(
   SELECT nullif(wh_employee.data#>>'{officeData,Working Hours *}','')
   FROM hr_records wh_employee
   WHERE wh_employee.kind='employees' AND wh_employee.status IN ('ACTIVE','APPROVED','INACTIVE')

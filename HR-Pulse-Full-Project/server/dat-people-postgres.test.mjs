@@ -23,12 +23,17 @@ export async function datPeopleScenario(pool) {
   const line = (n, site, data) => pool.query(`INSERT INTO hr_employee_master_register(id,import_key,site_id,site_code,site_name,name,data,created_by) VALUES($1,$5,$2,'','',$3,$4,'test')`,
     [id(n), site, data.name, JSON.stringify(data), 'test-' + n]);
   await line(11, id(1), {employeeId: 'CMLL21808', name: 'NIJAMUDDEEN', designation: 'ELECTRICIAN', status: 'ACTIVE'});
+  await line(13, id(1), {employeeId: '21808', name: 'NIJAMUDDEEN', workingHours: '12 hours', status: 'ACTIVE'});
   await line(12, id(2), {employeeId: 'CMLL2329', name: 'OTHER PERSON', status: 'ACTIVE'});
   // Joined employees: one with no Employee Master line, one whose number a line holds, one still waiting, an NCL one by A-Form No.
   await record(21, 'employees', 'CMLL22813', 'GURNULE ASHOK', {siteId: id(1), officeData: {'Designation *': 'TYRE HELPER', 'Working Hours *': '12 hours'}});
   await record(22, 'employees', 'CMPL21808', 'NIJAMUDDEEN', {siteId: id(1), officeData: {'Working Hours *': '12 hours'}});
   await record(23, 'employees', 'CMLL22809', 'SONU KUMAR', {siteId: id(1)}, 'PENDING');
   await record(24, 'employees', 'CMLL22900', 'RAMESH UIKE', {siteId: id(3), officeData: {'A-Form No.': '7381', 'Designation *': 'HELPER'}});
+  // The machine ID is deliberately linked to the blank duplicate. Attendance must still inherit 12 hours from the
+  // other same-site Employee Master line of normalized number 21808.
+  await pool.query(`INSERT INTO hr_dat_id_links(site_id,match_key,biometric_id,register_id,employee_code,name,linked_by)
+    VALUES($1,'21808','CMPL21808',$2,'CMLL21808','NIJAMUDDEEN','test')`, [id(1), id(11)]);
 
   // Matching by number (WCL): the joined employee with no line is found; a joined copy of a line's number is not a second match.
   const by = await matchIds(pool, majri, ['22813', 'CMPL21808', '22809', '2329']);
