@@ -1,3 +1,13 @@
+# Task Management: location-wise tasks (17 December 2026)
+
+Owner, 17 December 2026, with a screenshot of Task Management: "in this add location option in which there will be only location wise task assigning plz disciuss and implement and give preview". Shown the real page with sample data (Location row, Assign task with Location first), he said "yes deploy it". The two choices put to him with the preview (every new task needs a location; logins of every site behind a link in the form) were not changed.
+
+- **Location row** under the banner (`tm-locs` in `src/TaskManagement.tsx`): All locations, then each offered site (`siteIdChoices`) with its open tasks, and "No location" while tasks made before this exist. A location narrows every tab: the headline figures, Team status (the people whose own sites hold it, plus anyone with a task there; their figures count only that location's tasks), All tasks, Board and Repeating. The screen filter only.
+- **Assign task**: Location first and required (starts at the row's location, the only one, or the one site of the person picked). Give to lists only the people of that location (`localAt`), with "Tick everyone at …"; the logins of every site work at every location but sit behind "Also show the N logins of every site". Changing the location unticks those who do not work there.
+- **Server** (`server/tasks.mjs`): `create` refuses a task without a location ("Choose the location of the task."; a one-site login still gets its own site) and any assignee other than the giver who does not work there (`worksAt`, 403 naming them). `reassign` keeps the location: the new person must work there. `siteKeysOf` gives each site its keys (code, name, id, as `siteKey` writes a person's sites); `tasks` sends them as `sites[].keys`. Tasks made before keep "All sites".
+- "Site" is called **Location** on the page, the Excel and the Telegram message of a new task. Person cards name their sites by location name (`placesOf`).
+- `server/tasks.test.mjs`, `server/tasks-postgres.test.mjs` and `src/TaskManagement.test.tsx` check it.
+
 # Employee Master › Assets: the employee asset form, smart search and the identity sheet (17 December 2026)
 
 Owner, 17 December 2026: "create a asset form for employee which will help me identify it in details / show me the preview". Shown the clickable preview (`HR-Pulse-Full-Project/docs/Employee-Asset-Form-Preview.html`, sample data), he said "replace the asset tab in employee master with this and make snart search and smart print and all other options". He did not answer the preview's four questions; the build uses the answers it suggested (below). Change them only on his word.

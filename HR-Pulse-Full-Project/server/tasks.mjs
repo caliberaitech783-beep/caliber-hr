@@ -9,6 +9,9 @@
 //     ticked off "I check it before it closes". A send-back, a new date, a move to someone else and a cancel need a
 //     reason. The first date is kept: "on time" means sent for checking (or closed) by the first date.
 //   - Proof (PDF, JPEG or PNG, up to 3 MB) can be asked for; then the task cannot be sent on without a file.
+//   - Location-wise (owner, 17 Dec 2026: "add location option in which there will be only location wise task
+//     assigning"): a new task is for one location (a site of the giver), and goes only to people who work there (a
+//     login of every site works at all). A move to someone else keeps the location. Tasks made before stay as they are.
 //   - Statutory filings (PF, ESIC, PT, LWF, TDS…) stay on Compliance & Statutory, which has its own steps and reminders.
 // Telegram (CALIBER HR bot, 'mt'): the person the step is for, never the sender. Reminders every 15 minutes, each once
 // (hr_task_reminders): the day's list from 9:00 India time, 1 day late to the person and the giver, 3 days late to
@@ -60,6 +63,15 @@ export function personOf(profile){
  const trialRole=(profile?.permissions?.hrTrialAssignments||[]).map(a=>text(a?.role)).find(Boolean);
  const role=DIRECTORS.includes(actor)?'Director':region?'Regional HR':clean(profile?.assignedRole,40)||trialRole||'HR';
  return {actor,name:clean(profile?.name,80)||actor,role,scope,sites};
+}
+/** Every spelling a Site Master line is known by (code, name, id), as a person's sites are written. */
+export const siteKeysOf=site=>[...new Set([site?.code,site?.name,site?.id].map(v=>text(v)?siteKey(v):'').filter(Boolean))];
+/** Does this person work at this location? A login of every site works at all of them. */
+export function worksAt(person,site){
+ if(!person)return false;
+ if(person.scope==='all')return true;
+ const keys=siteKeysOf(site);
+ return keys.length>0&&(person.sites||[]).some(s=>keys.includes(s));
 }
 /** May this person give a task to that person? */
 export function canGive(giver,target){
@@ -214,7 +226,7 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
     AND (t.status NOT IN ('DONE','CANCELLED') OR t.updated_at>now()-make_interval(days=>$4)) ORDER BY t.due,t.number LIMIT 5000`,
    [seeAll,[me.actor,...team.map(p=>p.actor)],me.actor,DONE_DAYS_SHOWN])).rows;
   const allSites=(await pool.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites' AND status<>'INACTIVE' ORDER BY name")).rows;
-  const sites=me.scope==='all'?allSites:allSites.filter(s=>me.sites.includes(siteKey(s.code))||me.sites.includes(siteKey(s.name)));
+  const sites=(me.scope==='all'?allSites:allSites.filter(s=>worksAt(me,s))).map(s=>({...s,keys:siteKeysOf(s)}));
   const names=Object.fromEntries(everyone.map(p=>[p.actor,p.name]));
   for(const row of rows){names[row.assignee]??=row.assignee;names[row.givenBy]??=row.givenBy;}
   return {me:{...self,canGiveOthers:team.length>0},team,tasks:rows,names,sites,today:today(),
@@ -270,15 +282,18 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    const allowed=new Map([[self.actor,self],...team.map(p=>[p.actor,p])]);
    const unknown=form.assignees.filter(a=>!allowed.has(a));
    if(unknown.length)throw fail(`You cannot give tasks to: ${unknown.join(', ')}.`,403);
-   let site={id:null,code:'',name:'All sites'};
+   // Location-wise (owner, 17 Dec 2026): every new task is for one location, and goes only to people who work there.
+   let site=null;
    if(text(input?.siteId)){
     site=(await db.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites' AND id::text=$1",[text(input.siteId)])).rows[0];
-    if(!site)throw fail('Choose a site from the list.');
-    if(me.scope!=='all'&&!me.sites.includes(siteKey(site.code))&&!me.sites.includes(siteKey(site.name)))throw fail('This site is not one of yours.',403);
+    if(!site)throw fail('Choose a location from the list.');
+    if(!worksAt(me,site))throw fail('This location is not one of yours.',403);
    }else if(me.scope!=='all'&&me.sites.length===1){
-    const own=(await db.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites'")).rows.find(s=>me.sites.includes(siteKey(s.code))||me.sites.includes(siteKey(s.name)));
-    if(own)site=own;
+    site=(await db.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites'")).rows.find(s=>worksAt(me,s))||null;
    }
+   if(!site)throw fail('Choose the location of the task.');
+   const away=form.assignees.filter(a=>a!==me.actor&&!worksAt(allowed.get(a),site));
+   if(away.length)throw fail(`Not at ${site.name}: ${away.map(a=>allowed.get(a).name).join(', ')}. Give the task to people of this location.`,403);
    const made=[];
    for(const assignee of form.assignees){
     const id=randomUUID(),number=await nextNumber(db);
@@ -287,7 +302,7 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
      [id,number,form.title,form.details,form.category,site.id,site.name,site.code,assignee,me.actor,form.due,form.priority,JSON.stringify(form.steps),
       JSON.stringify(form.employees),form.proofNeeded,form.checkNeeded,form.repeat,JSON.stringify([line(me,'made',`Given to ${allowed.get(assignee).name}.`)])]);
     await audit(db,me.actor,'CREATE',id,{number,title:form.title,assignee,due:form.due,site:site.name});
-    await tell(db,`task:${id}:new`,[assignee],[`📋 New task for you · ${number}`,form.title,`Site: ${site.name} · Finish by ${dmy(form.due)} · ${form.priority} priority`,`Given by: ${me.name}`],me.actor);
+    await tell(db,`task:${id}:new`,[assignee],[`📋 New task for you · ${number}`,form.title,`Location: ${site.name} · Finish by ${dmy(form.due)} · ${form.priority} priority`,`Given by: ${me.name}`],me.actor);
     made.push({id,number,assignee});
    }
    return {made};
@@ -334,6 +349,7 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   async reassign(db,me,input){const ctx=await lockTask(db,me,input);mustBeGiver(ctx);mustBeOpen(ctx.task);
    const to=lower(input?.to),reason=reasonOf(input);const {team,self}=await teamOf(db,me);const target=[self,...team].find(p=>p.actor===to);
    if(!target)throw fail('You cannot give tasks to this person.',403);if(to===ctx.task.assignee)throw fail('The task is already with this person.');
+   if(ctx.task.siteId&&to!==me.actor&&!worksAt(target,{id:ctx.task.siteId,code:ctx.task.siteCode,name:ctx.task.site}))throw fail(`${target.name} does not work at ${ctx.task.site}.`,403);
    const from=nameOf(ctx.everyone,ctx.task.assignee);
    await save(db,ctx.task,{assignee:to,status:ctx.task.status==='REVIEW'?'DOING':ctx.task.status,submitted_on:null},line(me,'moved',`Moved from ${from} to ${target.name}: ${reason}`));
    await audit(db,me.actor,'REASSIGN',ctx.task.id,{number:ctx.task.number,from:ctx.task.assignee,to,reason});

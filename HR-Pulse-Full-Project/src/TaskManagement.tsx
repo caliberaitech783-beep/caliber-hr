@@ -1,11 +1,13 @@
 import {createContext,useCallback,useContext,useEffect,useMemo,useState,type DragEvent} from 'react';
-import {Download,Plus,RefreshCw,Send,X} from 'lucide-react';
+import {Download,MapPin,Plus,RefreshCw,Send,X} from 'lucide-react';
 import {api} from './api';
 import './task-management.css';
-import {siteNameChoices,siteIdChoices} from './offeredSites';
+import {offeredSiteLabel,siteIdChoices} from './offeredSites';
 
 /* Task Management (owner, 15 Dec 2026: "Yes, build it", after docs/Task-Management-Preview.html): work given to one
-   person and that person's status. Four tabs: Team status, All tasks, Board, Repeating. The server
+   person and that person's status. Four tabs: Team status, All tasks, Board, Repeating. Location-wise (owner, 17 Dec
+   2026): the Location row narrows every tab to one location, and a task is given for one location, only to people
+   who work there (a login of every site works at all of them). The server
    (server/tasks.mjs) decides every rule; this page only shows and asks. Panels are <div>s, never <aside>: the app
    paints every aside purple. */
 type Status='TODO'|'DOING'|'WAITING'|'REVIEW'|'DONE'|'CANCELLED';
@@ -16,7 +18,8 @@ export type Task={id:string;number:string;title:string;details:string;category:s
  proofNeeded:boolean;checkNeeded:boolean;repeat:''|'MONTH'|'QUARTER'|'YEAR';series:string|null;source:string;submittedOn:string|null;doneOn:string|null;doneBy:string;
  updates:Update[];lastUpdateAt:string;createdAt:string;version:number;files:TaskFile[]};
 type Person={actor:string;name:string;role:string;scope:string;sites:string[];seenAt:string|null};
-export type TasksAnswer={me:Person&{canGiveOthers:boolean};team:Person[];tasks:Task[];names:Record<string,string>;sites:{id:string;code:string;name:string}[];today:string;
+type Site={id:string;code:string;name:string;keys?:string[]};
+export type TasksAnswer={me:Person&{canGiveOthers:boolean};team:Person[];tasks:Task[];names:Record<string,string>;sites:Site[];today:string;
  categories:string[];priorities:string[];status:Record<Status,string>;repeats:Record<string,string>;fileMax:number};
 type Tab='team'|'list'|'board'|'repeat';
 type Panel={kind:'person'|'task';id:string}|null;
@@ -33,6 +36,11 @@ const ago=(iso:string|null,today:string)=>{if(!iso)return 'never';const d=days(i
 const onTime=(t:Task)=>!!t.doneOn&&(t.submittedOn||t.doneOn)<=t.firstDue;
 const initials=(name:string)=>name.split(/\s+/).filter(Boolean).map(w=>w[0]).join('').slice(0,2).toUpperCase()||'?';
 const colorOf=(actor:string)=>COLORS[[...actor].reduce((s,c)=>s+c.charCodeAt(0),0)%COLORS.length];
+/** Works at the location: a login of every site works at all of them (the server's worksAt). */
+const worksAt=(p:Person,site:Site|undefined)=>!!site&&(p.scope==='all'||p.sites.some(k=>(site.keys||[site.code.toUpperCase()]).includes(k)));
+/** Works at the location by its own sites, not only as a login of every site. */
+const localAt=(p:Person,site:Site|undefined)=>!!site&&p.scope!=='all'&&worksAt(p,site);
+const NO_LOCATION='-';
 const toBase64=(file:File)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).replace(/^data:[^,]*,/,''));r.onerror=()=>reject(new Error('The file could not be read.'));r.readAsDataURL(file);});
 
 function Avatar({actor,name,small}:{actor:string;name:string;small?:boolean}){return <span className={'tm-av'+(small?' s':'')} style={{background:colorOf(actor)}} title={name}>{initials(name)}</span>;}
@@ -43,7 +51,8 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  const[tab,setTab]=useState<Tab>('team'),[panel,setPanel]=useState<Panel>(null),[history,setHistory]=useState<Panel[]>([]);
  const[giving,setGiving]=useState<string[]|null>(null);
  const[listFilter,setListFilter]=useState('open'),[search,setSearch]=useState(''),[category,setCategory]=useState('');
- const[teamMode,setTeamMode]=useState<'cards'|'table'>('cards'),[teamSort,setTeamSort]=useState('late'),[teamSite,setTeamSite]=useState(''),[teamSearch,setTeamSearch]=useState('');
+ const[teamMode,setTeamMode]=useState<'cards'|'table'>('cards'),[teamSort,setTeamSort]=useState('late'),[teamSearch,setTeamSearch]=useState('');
+ const[location,setLocation]=useState('');
  const load=useCallback(async()=>{setLoading(true);try{setData(await api<TasksAnswer>(grant,'tasks'));setError('');}catch(e){setError((e as Error).message);}finally{setLoading(false);}},[grant]);
  useEffect(()=>{void load();},[load]);
  useEffect(()=>{const timer=setInterval(()=>void load(),120000);return()=>clearInterval(timer);},[load]);
@@ -55,17 +64,28 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
 
  const me=data?.me,today=data?.today||'';
  const name=(actor:string)=>data?.names[actor]||actor;
- const people=useMemo(()=>!data?[]:data.me.canGiveOthers?data.team:[data.me],[data]);
+ const site=data?.sites.find(x=>x.id===location);
+ /** A person's sites by their location names ("NCL-DUDW" → Dudhichua OB West). */
+ const placesOf=(keys:string[])=>[...new Set(keys.map(k=>{const x=data?.sites.find(y=>(y.keys||[]).includes(k));return x?offeredSiteLabel(x.name,x.code)||x.name:k;}))].join(', ')||'No site';
+ const here=useCallback((t:Task)=>!location||(location===NO_LOCATION?!t.siteId:t.siteId===location),[location]);
+ const scoped=useMemo(()=>(data?.tasks||[]).filter(here),[data,here]);
+ const people=useMemo(()=>{
+  const all=!data?[]:data.me.canGiveOthers?data.team:[data.me];
+  if(!location)return all;
+  // At one location: the people who work there, and anyone who has a task there.
+  const holders=new Set(scoped.map(t=>t.assignee));
+  return all.filter(p=>holders.has(p.actor)||(!!site&&localAt(p,site)));
+ },[data,location,scoped,site]);
  const managerOf=(t:Task)=>!!me&&(t.givenBy===me.actor||me.scope==='all'||!!data?.team.some(p=>p.actor===t.assignee));
  const stats=useCallback((actor:string)=>{
-  const mine=(data?.tasks||[]).filter(t=>t.assignee===actor),o=mine.filter(open),month=today.slice(0,7);
+  const mine=scoped.filter(t=>t.assignee===actor),o=mine.filter(open),month=today.slice(0,7);
   const done=mine.filter(t=>t.status==='DONE'&&(t.doneOn||'').startsWith(month));
   const late=o.filter(t=>t.status!=='REVIEW'&&t.due<today),soon=o.filter(t=>t.status!=='REVIEW'&&t.due>=today&&days(today,t.due)<=2);
   const waiting=o.filter(t=>t.status==='WAITING'||t.status==='REVIEW');
   const last=mine.map(t=>t.lastUpdateAt).sort().at(-1)||null;
   return {mine,open:o,done,late,soon,waiting,last,ot:done.length?Math.round(done.filter(onTime).length/done.length*100):null,
    quiet:o.length>0&&!!last&&days(indiaDay(last),today)>=3};
- },[data,today]);
+ },[scoped,today]);
  const health=(s:ReturnType<typeof stats>):[string,string]=>s.late.length>=2||s.quiet?['Behind','bad']:s.late.length?['Needs attention','warn']:['On track','good'];
  const dueText=(t:Task)=>{if(t.status==='DONE')return `Done ${dShort(t.doneOn||today)}${onTime(t)?'':' · late'}`;if(t.status==='CANCELLED')return 'Cancelled';
   if(t.status==='REVIEW')return 'Being checked';const d=days(today,t.due);return d<0?`${-d} day${d<-1?'s':''} late`:d===0?'Due today':d===1?'Due tomorrow':`Due ${dShort(t.due)}`;};
@@ -76,13 +96,17 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  const close=()=>{setPanel(null);setHistory([]);};
 
  if(!data)return <section className="tm"><div className="tm-card">{error?<div className="tm-note bad" role="alert">{error} <button className="tm-btn sm" onClick={()=>void load()}>Try again</button></div>:<p className="tm-muted">Loading tasks…</p>}</div></section>;
- const visible=data.tasks,openTasks=visible.filter(open),monthDone=visible.filter(t=>t.status==='DONE'&&(t.doneOn||'').startsWith(today.slice(0,7)));
+ const visible=scoped,openTasks=visible.filter(open),monthDone=visible.filter(t=>t.status==='DONE'&&(t.doneOn||'').startsWith(today.slice(0,7)));
  const checks=openTasks.filter(t=>t.status==='REVIEW'&&t.givenBy===data.me.actor);
  const otAll=monthDone.length?Math.round(monthDone.filter(onTime).length/monthDone.length*100):0;
  const FILTERS:Record<string,[string,(t:Task)=>boolean]>={open:['Open',open],late:['Late',late],soon:['Due today / tomorrow',t=>open(t)&&t.status!=='REVIEW'&&t.due>=today&&days(today,t.due)<=1],
   waiting:['Waiting on someone',t=>t.status==='WAITING'],check:['For my check',t=>t.status==='REVIEW'&&t.givenBy===data.me.actor],
   mine:['Given to me',t=>open(t)&&t.assignee===data.me.actor],byme:['Given by me',t=>open(t)&&t.givenBy===data.me.actor],
   done:['Done',t=>t.status==='DONE'],cancelled:['Cancelled',t=>t.status==='CANCELLED'],all:['All',()=>true]};
+ const locations=siteIdChoices(data.sites,location===NO_LOCATION?'':location);
+ const unplaced=data.tasks.filter(t=>!t.siteId);
+ const openAt=(test:(t:Task)=>boolean)=>data.tasks.filter(t=>open(t)&&test(t)).length;
+ const locationName=location===NO_LOCATION?'No location':location?locations.find(l=>l.value===location)?.label||site?.name||'':'';
  const hero:[string,string,number,string,boolean?][]=[['open','Open tasks',openTasks.length,`${openTasks.filter(t=>t.status==='WAITING').length} waiting on someone`],
   ['late','Late',openTasks.filter(late).length,'past their finish date',openTasks.some(late)],
   ['soon','Due today or tomorrow',visible.filter(FILTERS.soon[1]).length,'needs to finish soon'],
@@ -91,24 +115,23 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
 
  /* ---------- Team status ---------- */
  const teamView=()=>{
-  let ps=people.filter(p=>(!teamSite||p.sites.includes(teamSite)||(teamSite==='*'&&p.scope==='all'))&&(!teamSearch||p.name.toLowerCase().includes(teamSearch.toLowerCase())));
+  let ps=people.filter(p=>!teamSearch||p.name.toLowerCase().includes(teamSearch.toLowerCase()));
   const S=Object.fromEntries(ps.map(p=>[p.actor,stats(p.actor)]));
   ps=[...ps].sort((a,b)=>teamSort==='name'?a.name.localeCompare(b.name):teamSort==='open'?S[b.actor].open.length-S[a.actor].open.length
    :(S[b.actor].late.length-S[a.actor].late.length)||(S[b.actor].open.length-S[a.actor].open.length));
   const max=Math.max(4,...ps.map(p=>S[p.actor].open.length));
-  const sites=[...new Set(people.flatMap(p=>p.sites))].sort();
   return <>
    <div className="tm-bar"><input type="search" placeholder="Find a person" aria-label="Find a person" value={teamSearch} onChange={e=>setTeamSearch(e.target.value)}/>
-    {sites.length>1&&<select aria-label="Site" value={teamSite} onChange={e=>setTeamSite(e.target.value)}><option value="">All sites</option>{siteNameChoices(sites,teamSite).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select>}
     <select aria-label="Sort people" value={teamSort} onChange={e=>setTeamSort(e.target.value)}><option value="late">Most late first</option><option value="open">Most open first</option><option value="name">By name</option></select>
     <div className="tm-seg"><button className={teamMode==='cards'?'on':''} onClick={()=>setTeamMode('cards')}>Cards</button><button className={teamMode==='table'?'on':''} onClick={()=>setTeamMode('table')}>Table</button></div>
     <div className="tm-legend"><span><i style={{background:'var(--tm-bad)'}}/>Late</span><span><i style={{background:'#f0a030'}}/>Due in 2 days</span><span><i style={{background:'#b9a8e8'}}/>Waiting / for checking</span><span><i style={{background:'var(--tm-brand2)'}}/>On track</span></div></div>
-   {!ps.length?<div className="tm-card tm-muted">{people.length?'Nobody matches.':'Nobody to show yet. A person appears here once they sign in to HR Pulse.'}</div>
+   {location&&<p className="tm-small tm-muted tm-hint">At <b>{locationName}</b>: the people who work there and anyone with a task there. The figures count only the tasks of this location.</p>}
+   {!ps.length?<div className="tm-card tm-muted">{location?`Nobody at ${locationName} yet. Give a task here with Assign task.`:people.length?'Nobody matches.':'Nobody to show yet. A person appears here once they sign in to HR Pulse.'}</div>
    :teamMode==='cards'?<div className="tm-pgrid">{ps.map(p=>{const s=S[p.actor],[hl,hc]=health(s);
      const lt=s.late.length,so=s.soon.length,wa=s.waiting.length,rest=Math.max(0,s.open.length-lt-so-wa),w=(n:number)=>`${n/max*100}%`;
      const top=[...s.open].sort((a,b)=>a.due.localeCompare(b.due)).slice(0,2);
      return <button key={p.actor} className="tm-pcard" onClick={()=>show({kind:'person',id:p.actor})}>
-      <div className="ph"><Avatar actor={p.actor} name={p.name}/><div><b>{p.name}</b><small>{p.role} · {p.scope==='all'?'All sites':p.sites.join(', ')||'No site'}</small></div><Chip tone={hc} dot>{hl}</Chip></div>
+      <div className="ph"><Avatar actor={p.actor} name={p.name}/><div><b>{p.name}</b><small>{p.role} · {p.scope==='all'?'All sites':placesOf(p.sites)}</small></div><Chip tone={hc} dot>{hl}</Chip></div>
       <div className="tm-load" title={`${s.open.length} open`}><i style={{width:w(lt),background:'var(--tm-bad)'}}/><i style={{width:w(so),background:'#f0a030'}}/><i style={{width:w(wa),background:'#b9a8e8'}}/><i style={{width:w(rest),background:'var(--tm-brand2)'}}/></div>
       <div className="tm-nums"><div><b>{s.open.length}</b><span>Open</span></div><div className={lt?'r':''}><b>{lt}</b><span>Late</span></div><div><b>{s.done.length}</b><span>Done (month)</span></div><div><b>{s.ot==null?'–':s.ot+'%'}</b><span>On time</span></div></div>
       <div className="tm-next">{top.length?top.map(t=><div key={t.id}><span>{t.title}</span><DueChip t={t}/></div>):<div className="tm-muted">Nothing open</div>}</div>
@@ -125,17 +148,17 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
   .sort((a,b)=>Number(!open(a))-Number(!open(b))||a.due.localeCompare(b.due));
  async function download(){
   const {utils,writeFile}=await import('xlsx');
-  const sheet=utils.json_to_sheet(listRows.map(t=>({Task:t.number,'What':t.title,Type:t.category,Site:t.site,'Given to':name(t.assignee),'Given by':name(t.givenBy),
+  const sheet=utils.json_to_sheet(listRows.map(t=>({Task:t.number,'What':t.title,Type:t.category,Location:t.site,'Given to':name(t.assignee),'Given by':name(t.givenBy),
    'First date':t.firstDue,'Finish by':t.due,Status:data!.status[t.status],Priority:t.priority,Steps:t.steps.length?`${t.steps.filter(s=>s.done).length}/${t.steps.length}`:'',
    'Sent for checking':t.submittedOn||'',Done:t.doneOn||'','On time':t.status==='DONE'?(onTime(t)?'Yes':'No'):''})));
-  const book=utils.book_new();utils.book_append_sheet(book,sheet,'Tasks');writeFile(book,`Tasks-${today}.xlsx`);
+  const book=utils.book_new();utils.book_append_sheet(book,sheet,'Tasks');writeFile(book,`Tasks-${locationName?locationName.replace(/[^A-Za-z0-9]+/g,'-')+'-':''}${today}.xlsx`);
  }
  const listView=()=><>
   <div className="tm-bar"><div className="tm-seg wrap">{Object.entries(FILTERS).map(([k,f])=><button key={k} className={listFilter===k?'on':''} onClick={()=>setListFilter(k)}>{f[0]} <span className="tm-muted tm-small">{visible.filter(f[1]).length}</span></button>)}</div></div>
-  <div className="tm-bar"><input type="search" aria-label="Search tasks" placeholder="Search task, person, site, T-number" value={search} onChange={e=>setSearch(e.target.value)}/>
+  <div className="tm-bar"><input type="search" aria-label="Search tasks" placeholder="Search task, person, location, T-number" value={search} onChange={e=>setSearch(e.target.value)}/>
    <select aria-label="Type of work" value={category} onChange={e=>setCategory(e.target.value)}><option value="">All types of work</option>{data.categories.map(c=><option key={c}>{c}</option>)}</select>
    <button className="tm-btn" style={{marginLeft:'auto'}} onClick={()=>void download()} disabled={!listRows.length}><Download size={15}/> Download Excel</button></div>
-  <div className="tm-scroll"><table className="tm-tbl"><thead><tr><th>Task</th><th>Given to</th><th>Site</th><th>Finish by</th><th>Status</th><th>Steps</th><th>Priority</th></tr></thead><tbody>
+  <div className="tm-scroll"><table className="tm-tbl"><thead><tr><th>Task</th><th>Given to</th><th>Location</th><th>Finish by</th><th>Status</th><th>Steps</th><th>Priority</th></tr></thead><tbody>
    {listRows.length?listRows.map(t=><tr key={t.id} className={'rw'+(late(t)?' over':'')} onClick={()=>show({kind:'task',id:t.id})}>
     <td><b>{t.title}</b><div className="tm-small tm-muted">{t.number} · {t.category}{t.repeat?` · ↻ ${data.repeats[t.repeat]}`:''}</div></td>
     <td><div className="tm-who"><Avatar actor={t.assignee} name={name(t.assignee)} small/><span>{name(t.assignee)}</span></div></td><td className="tm-small">{t.site}</td>
@@ -188,14 +211,20 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  };
 
  const tabs:[Tab,string,number|null][]=[['team',data.me.canGiveOthers?'Team status':'My status',data.me.canGiveOthers?people.length:null],['list','All tasks',openTasks.length],['board','Board',null],['repeat','Repeating',visible.filter(t=>t.repeat&&open(t)).length]];
- const ctx:Ctx={data,today,grant,history,name,managerOf,late,act,notice,show,back,close,setGiving,setPanel,setHistory,dueText,dueTone};
+ const ctx:Ctx={data,today,grant,history,name,managerOf,late,act,notice,show,back,close,setGiving,setPanel,setHistory,dueText,dueTone,location:location===NO_LOCATION?'':location};
  return <TaskCtx.Provider value={ctx}><section className="tm">
   <div className="tm-hero"><div className="tm-hero-top"><div><div className="sub">HR Pulse › Work</div><h1>Task Management</h1>
-   <div className="sub">{data.me.name} · {data.me.role} · {data.me.scope==='all'?'All sites':data.me.sites.join(', ')||'No site'} · {dLong(today)}</div></div>
+   <div className="sub">{data.me.name} · {data.me.role} · {data.me.scope==='all'?'All sites':placesOf(data.me.sites)} · {dLong(today)}{locationName&&<> · <b>Showing {locationName}</b></>}</div></div>
    <div className="tools"><button className="tm-hbtn ghost" onClick={()=>void load()} disabled={loading} aria-label="Refresh"><RefreshCw size={15}/> {loading?'Loading…':'Refresh'}</button>
-    <button className="tm-hbtn" onClick={()=>setGiving([])}><Plus size={16}/> Assign task</button></div></div>
+    <button className="tm-hbtn" onClick={()=>setGiving([])}><Plus size={16}/> {location&&location!==NO_LOCATION?`Assign task at ${locationName}`:'Assign task'}</button></div></div>
    <div className="tm-hstats">{hero.map(([k,l,v,s,alert])=><button key={k} className={'tm-hstat'+(alert?' alert':'')} onClick={()=>{setListFilter(k);setTab('list');}}><div className="l">{l}</div><div className="v">{v}</div><div className="s">{s}</div></button>)}</div></div>
   {error&&<div className="tm-note bad" role="alert">{error}</div>}
+  {(locations.length>1||unplaced.length>0)&&<div className="tm-locs" role="group" aria-label="Location">
+   <span className="tm-locs-l"><MapPin size={15}/> Location</span>
+   <button className={!location?'on':''} aria-pressed={!location} onClick={()=>setLocation('')}>All locations <span className="n">{openAt(()=>true)}</span></button>
+   {locations.map(l=>{const n=openAt(t=>t.siteId===l.value);return <button key={l.value} className={location===l.value?'on':''} aria-pressed={location===l.value} onClick={()=>setLocation(l.value)}>{l.label} <span className={'n'+(n?'':' z')}>{n}</span></button>;})}
+   {unplaced.length>0&&<button className={location===NO_LOCATION?'on':''} aria-pressed={location===NO_LOCATION} title="Tasks given before tasks had a location" onClick={()=>setLocation(NO_LOCATION)}>No location <span className="n">{openAt(t=>!t.siteId)}</span></button>}
+  </div>}
   <div className="tm-tabs" role="tablist">{tabs.map(([k,l,n])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}{n!==null&&<span className="n">{n}</span>}</button>)}</div>
   {tab==='team'?teamView():tab==='list'?listView():tab==='board'?boardView():repeatView()}
   <div className={'tm-shade'+(panel?' on':'')} onClick={close}/>
@@ -217,7 +246,7 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
   const recent=s.mine.flatMap(t=>t.updates.map(u=>({...u,t}))).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,10);
   const canGive=actor===data!.me.actor||data!.team.some(x=>x.actor===actor);
   return <><Head><Avatar actor={p.actor} name={p.name}/><div className="grow">{history.length>0&&<button className="tm-back" onClick={back}>‹ Back</button>}<h2>{p.name}</h2>
-   <div className="tm-small tm-muted">{p.role} · {p.scope==='all'?'All sites':p.sites.join(', ')||'No site'}</div><div style={{marginTop:6}}><Chip tone={hc} dot>{hl}</Chip></div></div></Head>
+   <div className="tm-small tm-muted">{p.role} · {p.scope==='all'?'All sites':placesOf(p.sites)}</div><div style={{marginTop:6}}><Chip tone={hc} dot>{hl}</Chip></div></div></Head>
    <div className="tm-dbody"><div className="tm-pst"><div><b>{s.open.length}</b><span>Open</span></div><div><b className={s.late.length?'tm-red':''}>{s.late.length}</b><span>Late</span></div><div><b>{s.done.length}</b><span>Done this month</span></div><div><b>{s.ot==null?'–':s.ot+'%'}</b><span>On time</span></div></div>
     {s.quiet&&<div className="tm-note bad">No update on any open task since {ago(s.last,today)}. HR Pulse asks them for one on Telegram after 3 days.</div>}
     {canGive&&<div className="tm-acts"><button className="tm-btn pri" onClick={()=>setGiving([actor])}><Plus size={15}/> Assign task to {p.name.split(' ')[0]}</button></div>}
@@ -231,7 +260,7 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
    it would start again at every refresh) and read the page's helpers from this context. */
 type Ctx={data:TasksAnswer;today:string;grant:string;history:Panel[];name:(actor:string)=>string;managerOf:(t:Task)=>boolean;late:(t:Task)=>boolean;
  act:(input:Record<string,unknown>,done?:string)=>Promise<Record<string,unknown>|null>;notice:(message:string)=>void;show:(next:Panel)=>void;back:()=>void;close:()=>void;
- setGiving:(value:string[]|null)=>void;setPanel:(value:Panel)=>void;setHistory:(value:Panel[])=>void;dueText:(t:Task)=>string;dueTone:(t:Task)=>string};
+ setGiving:(value:string[]|null)=>void;setPanel:(value:Panel)=>void;setHistory:(value:Panel[])=>void;dueText:(t:Task)=>string;dueTone:(t:Task)=>string;location:string};
 const TaskCtx=createContext<Ctx|null>(null);
 const useTasks=()=>useContext(TaskCtx)!;
 function DueChip({t}:{t:Task}){const c=useTasks();return <Chip tone={c.dueTone(t)}>{c.dueText(t)}</Chip>;}
@@ -256,7 +285,9 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
   if(mine&&!giver&&open(t))buttons.push(['Ask for more time','',()=>setForm('ask')]);
   if(manager&&open(t)&&(!mine||giver))buttons.push(['Cancel task','badb',()=>setForm('cancel')]);
   if(manager&&!open(t)&&(!mine||giver))buttons.push(['Open again','',()=>setForm('reopen')]);
-  const targets=[data!.me,...data!.team].filter(p=>p.actor!==t.assignee);
+  // A task moves only to someone of its location (the server checks it too).
+  const taskSite=data!.sites.find(x=>x.id===t.siteId);
+  const targets=[data!.me,...data!.team].filter(p=>p.actor!==t.assignee&&(!t.siteId||!taskSite||p.actor===data!.me.actor||worksAt(p,taskSite)));
   async function attach(file:File|undefined){
    if(!file)return;if(file.size>data!.fileMax)return notice('The file is larger than 3 MB.');
    setBusy(true);try{await act({action:'attach',id:t.id,name:file.name,data:await toBase64(file)},`Attached ${file.name}.`);}catch(e){notice((e as Error).message);}finally{setBusy(false);}
@@ -281,7 +312,7 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
    <div className="tm-chips"><StatusChip t={t}/><DueChip t={t}/><Chip tone={t.priority==='High'?'bad':t.priority==='Medium'?'warn':'plain'}>{t.priority} priority</Chip>{t.repeat&&<Chip tone="violet">↻ {data!.repeats[t.repeat]}</Chip>}</div></div></Head>
    <div className="tm-dbody">
     <div className="tm-meta"><div><small>Given to</small><button className="tm-link" onClick={()=>show({kind:'person',id:t.assignee})}><Avatar actor={t.assignee} name={name(t.assignee)} small/> {name(t.assignee)}</button></div>
-     <div><small>Given by</small>{name(t.givenBy)}</div><div><small>Site</small>{t.site}</div>
+     <div><small>Given by</small>{name(t.givenBy)}</div><div><small>Location</small>{t.site}</div>
      <div><small>Finish by</small>{dLong(t.due)}{t.due!==t.firstDue&&<span className="tm-small tm-muted"> (first date {dLong(t.firstDue)})</span>}{late(t)&&<b className="tm-red"> · {days(t.due,today)} days late</b>}</div></div>
     {t.status==='WAITING'&&t.waitingOn&&<div className="tm-note warn">⏳ Waiting on: <b>{t.waitingOn}</b></div>}
     {t.details&&<p className="tm-details">{t.details}</p>}
@@ -304,27 +335,55 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
  }
 
  function GiveForm({preset}:{preset:string[]}){
-  const {data,today,name,act,setGiving,setPanel,setHistory}=useTasks();
-  const choices=[data!.me,...data!.team];
-  const[f,setF]=useState({title:'',category:data!.categories[0],siteId:data!.sites.length===1?data!.sites[0].id:'',priority:'Medium',due:'',details:'',steps:'',repeat:'',employees:'',proofNeeded:false,checkNeeded:true});
-  const[picked,setPicked]=useState<string[]>(preset.length?preset:data!.me.canGiveOthers?[]:[data!.me.actor]),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+  const {data,today,name,act,setGiving,setPanel,setHistory,location}=useTasks();
+  const choices=[data!.me,...data!.team],me=data!.me;
+  const offered=siteIdChoices(data!.sites,location);
+  // The location to start with: the one the page shows, the only one there is, or the one site of the person picked.
+  const first=()=>{
+   if(location)return location;
+   if(offered.length===1)return offered[0].value;
+   const person=preset.length===1?choices.find(p=>p.actor===preset[0]):undefined;
+   return person&&person.scope!=='all'?offered.find(o=>localAt(person,data!.sites.find(x=>x.id===o.value)))?.value||'':'';
+  };
+  const[f,setF]=useState({title:'',category:data!.categories[0],siteId:first(),priority:'Medium',due:'',details:'',steps:'',repeat:'',employees:'',proofNeeded:false,checkNeeded:true});
+  const[picked,setPicked]=useState<string[]>(preset.length?preset:me.canGiveOthers?[]:[me.actor]),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[everySite,setEverySite]=useState(false);
   const set=(k:keyof typeof f,v:string|boolean)=>setF(x=>({...x,[k]:v}));
+  const site=data!.sites.find(x=>x.id===f.siteId);
+  const placeName=offered.find(o=>o.value===f.siteId)?.label||site?.name||'';
+  // Only the people of the location: those whose own sites hold it, then (on asking) the logins of every site.
+  const local=choices.filter(p=>p.actor!==me.actor&&localAt(p,site));
+  const allSite=choices.filter(p=>p.actor!==me.actor&&p.scope==='all');
+  const shown=!site?[]:[me,...local,...(everySite||allSite.some(p=>picked.includes(p.actor))?allSite:[])];
+  function chooseSite(id:string){
+   const next=data!.sites.find(x=>x.id===id);
+   setF(x=>({...x,siteId:id}));
+   setPicked(list=>list.filter(a=>{const p=choices.find(x=>x.actor===a);return a===me.actor||(!!p&&worksAt(p,next));}));
+  }
   async function save(){
+   if(!f.siteId)return setMsg('Choose the location first.');
    if(f.title.trim().length<4)return setMsg('Write what needs to be done.');if(!picked.length)return setMsg('Pick at least one person.');if(!f.due)return setMsg('Choose the finish date.');
    setBusy(true);
-   const r=await act({action:'create',...f,assignees:picked,steps:f.steps.split('\n').map(s=>s.trim()).filter(Boolean)},picked.length>1?`${picked.length} tasks made, one for each person.`:`Task given to ${name(picked[0])}.`) as {made?:{id:string}[]}|null;
+   const r=await act({action:'create',...f,assignees:picked,steps:f.steps.split('\n').map(s=>s.trim()).filter(Boolean)},picked.length>1?`${picked.length} tasks made at ${placeName}, one for each person.`:`Task given to ${name(picked[0])} at ${placeName}.`) as {made?:{id:string}[]}|null;
    setBusy(false);
    if(r?.made?.length){setGiving(null);setPanel({kind:'task',id:r.made[0].id});setHistory([]);}
   }
+  const pick=(p:Person)=><label key={p.actor} className={'tm-pick'+(picked.includes(p.actor)?' on':'')}><input type="checkbox" checked={picked.includes(p.actor)} onChange={e=>setPicked(x=>e.target.checked?[...x,p.actor]:x.filter(a=>a!==p.actor))}/>
+   <Avatar actor={p.actor} name={p.name} small/>{p.actor===me.actor?'Me':p.name} <em>{p.role}</em></label>;
   return <div className="tm-modal" role="dialog" aria-modal="true" aria-label="Assign a task" onClick={e=>{if(e.target===e.currentTarget)setGiving(null);}}><div className="tm-mbox">
    <div className="tm-dhead"><div className="grow"><h2>Assign a task</h2><div className="tm-small tm-muted">Each person ticked gets their own copy, so each one's status is seen separately.</div></div><button className="tm-x" onClick={()=>setGiving(null)} aria-label="Close"><X size={18}/></button></div>
    <div className="tm-dbody"><div className="tm-form">
-    <label className="full">What needs to be done<input value={f.title} onChange={e=>set('title',e.target.value)} maxLength={160} placeholder="e.g. Collect PF nomination forms of new joiners" autoFocus/></label>
+    <label className="full tm-where">Location (the task is for this location only)<select aria-label="Location" value={f.siteId} onChange={e=>chooseSite(e.target.value)} autoFocus={!f.siteId}>{offered.length!==1&&<option value="">Choose the location…</option>}{offered.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
+    <label className="full">What needs to be done<input value={f.title} onChange={e=>set('title',e.target.value)} maxLength={160} placeholder="e.g. Collect PF nomination forms of new joiners" autoFocus={!!f.siteId}/></label>
     <label>Type of work<select value={f.category} onChange={e=>set('category',e.target.value)}>{data!.categories.map(c=><option key={c}>{c}</option>)}</select></label>
-    <label>Site<select value={f.siteId} onChange={e=>set('siteId',e.target.value)}>{(data!.me.scope==='all'||data!.sites.length!==1)&&<option value="">{data!.me.scope==='all'?'All sites':'Choose…'}</option>}{siteIdChoices(data!.sites,f.siteId).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
-    <div className="full tm-lbl">Give to<div className="tm-picks">{choices.map(p=><label key={p.actor} className={'tm-pick'+(picked.includes(p.actor)?' on':'')}><input type="checkbox" checked={picked.includes(p.actor)} onChange={e=>setPicked(x=>e.target.checked?[...x,p.actor]:x.filter(a=>a!==p.actor))}/>
-     <Avatar actor={p.actor} name={p.name} small/>{p.actor===data!.me.actor?'Me':p.name} <em>{p.role}</em></label>)}</div>
-     {!data!.me.canGiveOthers&&<div className="tm-small tm-muted">A login of one site gives tasks to itself; Regional HR and Directors give tasks to others.</div>}</div>
+    <div className="full tm-lbl"><span>Give to{site&&<span className="tm-muted"> · only people of {placeName}</span>}</span>
+     {!site?<div className="tm-note">Choose the location first: only the people who work there are shown.</div>:<>
+      {me.canGiveOthers&&local.length>1&&<div className="tm-pickbar"><button type="button" className="tm-btn sm" onClick={()=>setPicked(x=>[...new Set([...x,...local.map(p=>p.actor)])])}>Tick everyone at {placeName} ({local.length})</button>
+       {picked.length>0&&<button type="button" className="tm-btn sm" onClick={()=>setPicked([])}>Clear</button>}</div>}
+      <div className="tm-picks">{shown.map(pick)}</div>
+      {me.canGiveOthers&&!local.length&&<div className="tm-small tm-muted">Nobody has signed in to HR Pulse with {placeName} as their site yet.</div>}
+      {me.canGiveOthers&&allSite.length>0&&!everySite&&!allSite.some(p=>picked.includes(p.actor))&&<button type="button" className="tm-link tm-small" onClick={()=>setEverySite(true)}>Also show the {allSite.length} logins of every site (they work at {placeName} too)</button>}
+     </>}
+     {!me.canGiveOthers&&<div className="tm-small tm-muted">A login of one site gives tasks to itself; Regional HR and Directors give tasks to others.</div>}</div>
     <label>Priority<select value={f.priority} onChange={e=>set('priority',e.target.value)}>{data!.priorities.map(p=><option key={p}>{p}</option>)}</select></label>
     <label>Finish by<input type="date" value={f.due} min={today} onChange={e=>set('due',e.target.value)}/></label>
     <label className="full">Details<textarea rows={2} value={f.details} onChange={e=>set('details',e.target.value)} maxLength={2000} placeholder="Anything the person should know"/></label>
