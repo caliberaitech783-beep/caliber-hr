@@ -18,6 +18,17 @@
 .ea-joining-row{display:grid;grid-template-columns:minmax(140px,1fr) minmax(160px,1.2fr) minmax(160px,1.4fr);gap:10px;align-items:end;padding:12px;border:1px solid #e4daee;border-radius:12px;background:#fff}
 .ea-joining-row label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}
 .ea-joining-chosen{grid-column:1/-1;margin:0;font-size:12.5px;color:#553285;min-height:1em}
+.ea-joining-added{margin:8px 0 0;padding:9px 12px;border-radius:9px;background:#ecf8f0;color:#17603a;font-weight:600;font-size:13px}
+.ea-joining-add{grid-column:1/-1;justify-self:start;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px dashed #8a5cc0;border-radius:9px;background:#faf6ff;color:#522e90;font-weight:700;font-size:13px;cursor:pointer}
+.ea-joining-add:hover{background:#f1e8fc}
+.ea-joining-new{grid-column:1/-1;padding:12px;border:1px solid #d9c8ef;border-radius:10px;background:#faf6ff}
+.ea-joining-new-head{margin:0 0 10px;font-size:12.5px;color:#553285}
+.ea-joining-new-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.ea-joining-new label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}
+.ea-joining-new-actions{display:flex;gap:8px;margin-top:10px}
+.ea-joining-save{padding:8px 14px;border:0;border-radius:9px;background:#522e90;color:#fff;font-weight:700;cursor:pointer}
+.ea-joining-save:disabled{opacity:.55;cursor:wait}
+.ea-joining-cancel{padding:8px 14px;border:1px solid #cdbbe6;border-radius:9px;background:#fff;color:#522e90;font-weight:600;cursor:pointer}
 @media (max-width:720px){.ea-joining-row{grid-template-columns:1fr}}
 /* The employee asset form (owner, 17 Dec 2026): Give an asset, Identify an asset and the identity sheet. Never an
    <aside>, <header> or <nav> here: caliber-theme.css paints them. */
