@@ -138,3 +138,69 @@ test('an employee made Active gets the assets chosen on the joining form, once; 
   // A second run gives nothing again.
   assert.deepEqual(await issueJoiningAssets(pool),{employees:0,given:0});
 });
+
+// The joining form's Assets step with the full asset form (owner, 17 Dec 2026: "Yes, build it").
+const JPEG=Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3,4]).toString('base64');
+function detailsPool({assets,employee,reserved=[]}){
+  const files=[],moves=[];const base=joiningPool({assets,employee});
+  const query=async(sql,args=[])=>{
+    if(/jsonb_each_text\(COALESCE\(e.data->'officeData'/.test(sql))return {rows:reserved};
+    if(/data->'identKeys' \?\| /.test(sql))return {rows:[]};
+    if(/SELECT name,data FROM hr_asset_categories WHERE id=\$1/.test(sql))return {rows:[{name:'Laptop',data:{serialMandatory:true}}]};
+    if(/^UPDATE hr_asset_register SET serial/.test(sql))return {rows:[]};
+    if(/INSERT INTO hr_asset_files/.test(sql)){files.push(args);return {rows:[]};}
+    if(/^UPDATE hr_asset_files SET handover_id/.test(sql)){moves.push(args);return {rows:[]};}
+    if(/^UPDATE hr_asset_register SET data=\$2,version=version\+1/.test(sql)){const a=assets.find(x=>x.id===args[0]);Object.assign(a,{data:args[1],version:a.version+1});return {rows:[]};}
+    if(/^UPDATE hr_asset_register SET data=data-'joining'/.test(sql)){const a=assets.find(x=>x.id===args[0]);const {joining,...rest}=a.data;a.data=rest;return {rows:[]};}
+    return base.query(sql,args);
+  };
+  return {...base,files,moves,query,connect:async()=>({query,release(){}})};
+}
+const details=(over={})=>({version:3,employee:'CMLL22520',name:'New Joiner',ident:{make:'Dell',model:'Latitude 5440',computerName:'CMLL-NGP-07',wifiMac:'3C:22:FB:9A:41:07'},
+  accessories:[{name:'Charger (adapter)',serial:'CH-1'},{name:'Laptop bag'}],condition:'New',marks:'',purpose:'Daily work',
+  photos:[{label:'Front',name:'a.jpg',data:JPEG},{label:'Back',name:'b.jpg',data:JPEG}],...over});
+
+test('the joining form saves the asset\'s details without the employee\'s check, and they become its handover at approval',async()=>{
+  const employee={id:'66666666-6666-6666-6666-666666666666',code:'CMLL22520',name:'New Joiner',created_by:'site.hr',data:{officeData:{'Asset 1':'LAP-0001'}}};
+  const pool=detailsPool({employee,assets:[available()]});const api=createAssets(pool);
+  await assert.rejects(api.assetApi(hr,'joining-details/'+ASSET,'POST',details({photos:[]})),/at least 2 photos/);
+  await assert.rejects(api.assetApi(hr,'joining-details/'+ASSET,'POST',details({ident:{make:'Dell'}})),/Fill /);
+  const saved=await api.assetApi(hr,'joining-details/'+ASSET,'POST',details());
+  assert.equal(saved.version,4);assert.equal(saved.details.photos.length,2);assert.equal(pool.files.length,2);
+  const laptop=pool.assets[0];
+  assert.equal(laptop.status,'Available');assert.equal(laptop.data.ident.computerName,'CMLL-NGP-07');assert.equal(laptop.data.joining.code,'CMLL22520');
+  // Saved again with one photo kept and one new: the kept one is not sent again.
+  const kept=saved.details.photos[0].id;
+  const again=await api.assetApi(hr,'joining-details/'+ASSET,'POST',details({version:4,photos:[{keep:kept},{label:'Back',name:'c.jpg',data:JPEG}]}));
+  assert.deepEqual(again.details.photos.map(x=>x.id).slice(0,1),[kept]);assert.equal(pool.files.length,3);
+  await assert.rejects(api.assetApi(hr,'joining-details/'+ASSET,'POST',details({version:5,photos:[{keep:'nope'},{label:'Back',name:'c.jpg',data:JPEG}]})),/no longer on this asset/);
+  // The Directors' approval: the details are its handover, not checked yet; the photos belong to that handover.
+  assert.deepEqual(await issueJoiningAssets(pool),{employees:1,given:1});
+  assert.equal(laptop.status,'Assigned');assert.equal(laptop.data.joining,undefined);
+  const h=laptop.data.handover;
+  assert.equal(h.checked,false);assert.equal(h.fromJoining,true);assert.equal(h.condition,'New');
+  assert.deepEqual(h.accessories.map(x=>x.name),['Charger (adapter)','Laptop bag']);assert.equal(h.photos.length,2);
+  assert.equal(pool.moves.length,1);assert.deepEqual(pool.moves[0][2],h.photos.map(x=>x.id));
+  // HR confirms the employee's check afterwards.
+  await assert.rejects(api.assetApi(hr,'handover-check/'+ASSET,'POST',{version:laptop.version}),/Tick that the employee/);
+  await api.assetApi(hr,'handover-check/'+ASSET,'POST',{version:laptop.version,checked:true});
+  assert.equal(laptop.data.handover.checked,true);assert.equal(laptop.data.handover.checkedBy,'hr.user');
+  await assert.rejects(api.assetApi(hr,'handover-check/'+ASSET,'POST',{version:laptop.version,checked:true}),/already confirmed/);
+});
+
+test('another joining form\'s asset cannot take this form\'s details; a form saved before the details keeps the plain issue',async()=>{
+  const employee={id:'66666666-6666-6666-6666-666666666666',code:'CMLL22520',name:'New Joiner',created_by:'site.hr',data:{officeData:{'Asset 1':'LAP-0001'}}};
+  const pool=detailsPool({employee,assets:[available()],reserved:[{tag:'LAP-0001',code:'CMLL22530',name:'Somebody Else',status:'PENDING'}]});
+  await assert.rejects(createAssets(pool).assetApi(hr,'joining-details/'+ASSET,'POST',details()),/kept for the joining form of Somebody Else/);
+  const plain=detailsPool({employee,assets:[available()]});
+  await issueJoiningAssets(plain);
+  assert.equal(plain.assets[0].status,'Assigned');assert.equal(plain.assets[0].data.handover,undefined);
+});
+
+test('Employee Master › Assets lists the assets joining forms keep, with whether their details are saved',async()=>{
+  const assets=[{...available(),data:{name:'Laptop',makeModel:'Dell Latitude',joining:{code:'CMLL22520',photos:[{id:'p'}],accessories:[{name:'Laptop bag'}]}}}];
+  const pool=fakePool({assets,reserved:[{tag:'LAP-0001',code:'CMLL22520',name:'New Joiner',status:'PENDING'}]});
+  const q=pool.query;pool.query=async(sql,args)=>/WHERE upper\(a.tag\)=ANY/.test(sql)?{rows:assets.map(a=>({...a,category:'Laptop',name:a.data.name,make_model:a.data.makeModel,joining:a.data.joining,site:'Majri OB'}))}:q(sql,args);
+  const out=await createAssets(pool).assetApi(hr,'joining-kept','GET');
+  assert.deepEqual(out.kept.map(k=>[k.tag,k.code,k.employee,k.formStatus,k.details,k.photos]),[['LAP-0001','CMLL22520','New Joiner','PENDING',true,1]]);
+});

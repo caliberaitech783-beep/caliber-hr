@@ -4,7 +4,7 @@ import type {SpColumn,SpRow} from './smartPrint/smartPrintModel';
 import type {HeldAsset} from './EmployeeMasterAssets';
 
 export type Handover={id:string;on:string;by:string;purpose:string;condition:string;marks:string;accessories:{name:string;serial:string}[];
-  photos:{id:string;label:string;name:string;size:number}[];checked:boolean;signed:{id:string;name:string;at:string;by:string}|null};
+  photos:{id:string;label:string;name:string;size:number}[];checked:boolean;checkedBy?:string;checkedOn?:string;fromJoining?:boolean;signed:{id:string;name:string;at:string;by:string}|null};
 export type HistoryLine={action:string;by:string;at:string;to:{code?:string;name?:string}|null;from:{code?:string;name?:string}|null;notes:string;
   condition:string;missing:string[];recovery:number|null;photos:number};
 

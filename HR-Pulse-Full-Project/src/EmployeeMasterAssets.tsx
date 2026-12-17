@@ -1,5 +1,5 @@
 import {Suspense,lazy,useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
-import {FileText,Laptop,Monitor,Plus,RefreshCw,Smartphone,Undo2} from 'lucide-react';
+import {CheckCircle2,FileText,Laptop,Monitor,Plus,RefreshCw,Smartphone,Undo2,UserPlus} from 'lucide-react';
 import {api} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -32,6 +32,9 @@ type Person={employeeId:string;name:string;site:string;status?:string;source?:st
 type Holder={number:string;code:string;name:string;site:string;active:boolean};
 type Boot={role:string;lookups:{kind:string;name:string}[]};
 type View='list'|'give'|'find';
+/** An asset in stock a joining form chose and keeps until the Directors approve (server: asset-management/joining-kept). */
+export type KeptAsset={id:string;tag:string;status:string;category:string;name:string;makeModel:string;serial:string;site:string;
+  code:string;employee:string;formStatus:string;details:boolean;photos:number;accessories:string[]};
 
 const rupees=(n:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(n||0);
 /** One asset in a line: tag · name / make · serial (IMEI for a mobile given with the form), and since when. */
@@ -55,8 +58,13 @@ export default function EmployeeMasterAssets({grant,rows,first,mode,onMode,siteC
   const [message,setMessage]=useState('');
   const [open,setOpen]=useState<Person>();
   const [revision,setRevision]=useState(0);
+  const [kept,setKept]=useState<KeptAsset[]>([]);
+  const [showKept,setShowKept]=useState(false);
   useEffect(()=>{let alive=true;setError('');
     api<{assets:HeldAsset[]}>(grant,'asset-management/held').then(r=>{if(alive)setHeld(r.assets);}).catch(e=>{if(alive){setHeld([]);setError(e.message);}});
+    // Assets chosen on joining forms (owner, 17 Dec 2026: "whoever's asset is added in add new employee should reflect
+    // in Asset"): listed here until the employee is Active, then they are on the employee's line.
+    api<{kept:KeptAsset[]}>(grant,'asset-management/joining-kept').then(r=>{if(alive)setKept(r.kept);}).catch(()=>{if(alive)setKept([]);});
     return ()=>{alive=false;};},[grant,revision]);
   const byNumber=useMemo(()=>{const map=new Map<string,HeldAsset[]>();for(const a of held??[]){const list=map.get(a.number)||[];list.push(a);map.set(a.number,list);}return map;},[held]);
   // "Only those with assets" lists the holders of the site and search chosen; the search finds any number of the asset.
@@ -67,6 +75,8 @@ export default function EmployeeMasterAssets({grant,rows,first,mode,onMode,siteC
   const {sorted,sort,onSort}=useTableSort(people,(p,key)=>key==='total'?assetsOf(p).length:(p as Record<string,unknown>)[key]);
   const readAll=()=>({columns:ASSET_COLUMNS,rows:assetRows(mode==='page'?rows.flatMap(assetsOf):shownAssets)});
   const count=(held??[]).length,unsigned=(held??[]).filter(a=>a.handover&&!a.handover.signed&&!a.lost).length;
+  const q=searchKey(query);
+  const keptShown=kept.filter(k=>!q||searchKey([k.tag,k.serial,k.makeModel,k.name,k.category,k.code,k.employee].join(' ')).includes(q));
   function show(next:View,employeeId=''){setView(next);setMessage('');if(next==='give'){setGiveFor(employeeId);setGiveKey(k=>k+1);}}
   return <div className="ea-section">
     <div className="ea-views"><Pills label="Assets view" value={view} onChange={v=>show(v)} options={[{value:'list',label:'Employees and assets'},{value:'give',label:'Give an asset'},{value:'find',label:'Identify an asset'}]}/></div>
@@ -85,6 +95,17 @@ export default function EmployeeMasterAssets({grant,rows,first,mode,onMode,siteC
     </div>
     <p className="mp-note">Press <strong>Assets</strong> on a line to see what a person holds, open an identity sheet, give an asset or take one back. The search above finds any number of an asset (serial, IMEI, MAC…) with “Only those with assets”.{unsigned?<> <strong>{unsigned}</strong> handover sheet{unsigned===1?' is':'s are'} not signed and uploaded yet.</>:null}</p>
     {error&&<p role="alert" className="error">{error}</p>}
+    {kept.length>0&&<div className="ea-kept">
+      <button type="button" className="ea-kept-head" aria-expanded={showKept} onClick={()=>setShowKept(v=>!v)}><UserPlus size={16} aria-hidden="true"/>
+        <b>Kept for new employees · {kept.length}</b><span>Chosen on joining forms; given when the Directors approve the joining{kept.some(k=>!k.details)?` · ${kept.filter(k=>!k.details).length} without details`:''}</span></button>
+      {showKept&&(keptShown.length?<div className="table-scroll" role="region" aria-label="Assets kept for joining forms" tabIndex={0}><table className="employee-report-table ea-table" data-smart-print="off">
+        <thead><tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Serial</th><th scope="col">Site</th><th scope="col">New employee</th><th scope="col">Joining form</th><th scope="col">Details</th><th scope="col"></th></tr></thead>
+        <tbody>{keptShown.map(k=><tr key={k.id}><td><strong>{k.tag}</strong><br/>{k.makeModel||k.name}</td><td>{k.category}</td><td>{k.serial||'—'}</td><td>{k.site||'—'}</td>
+          <td>{k.employee||'—'}<br/><small>{k.code}</small></td><td>{k.formStatus||'—'}</td>
+          <td>{k.details?<span className="ea-badge ok">Saved · {k.photos} photo{k.photos===1?'':'s'}</span>:<span className="ea-badge wait">Not filled</span>}{k.accessories.length?<><br/><small>{k.accessories.join(', ')}</small></>:null}</td>
+          <td><button type="button" className="mp-ghost mp-small" aria-label={`Identity sheet of ${k.tag}`} onClick={()=>setSheetId(k.id)}><FileText size={14}/> Sheet</button></td></tr>)}</tbody>
+      </table></div>:<p className="mp-note">No kept asset matches the search.</p>)}
+    </div>}
     {!held?<p role="status">Loading assets…</p>:!people.length?<p className="mp-empty">{mode==='with'?'No employee of this selection holds an asset.':'No employees match the current selection.'}</p>:
     <div className="table-scroll" role="region" aria-label="Employee assets" tabIndex={0}>
       <table className="employee-report-table ea-table" data-smart-print="manual">
@@ -97,6 +118,7 @@ export default function EmployeeMasterAssets({grant,rows,first,mode,onMode,siteC
           <td>{(mode==='page'?first:0)+index+1}</td><td>{person.employeeId}</td><td>{person.name}</td><td>{person.site}</td>
           {[...MAIN_TYPES,undefined].map(type=><td key={type||'other'}>{cell(person,type).map(a=><div key={a.id} className={a.lost?'ea-item ea-lost':'ea-item'}>
             <button type="button" className="ea-link" aria-label={`Identity sheet of ${a.tag}`} onClick={()=>setSheetId(a.id)}>{type?'':<strong>{a.category}: </strong>}{assetText(a)}</button>
+            {a.handover&&!a.handover.checked&&!a.lost&&<span className="ea-badge wait">handover not confirmed</span>}
             {a.handover&&!a.handover.signed&&!a.lost&&<span className="ea-badge wait">sheet not signed</span>}</div>)}</td>)}
           <td className="ea-num">{assetsOf(person).length||''}</td>
           <td className="row-actions">{person.source==='trial'?<span className="employee-table-empty-value">Trial form</span>
@@ -122,6 +144,8 @@ export function AssetPanel({grant,person,onClose,onChanged,onGive,onSheet}:{gran
   const [returning,setReturning]=useState<HeldAsset>();
   const [back,setBack]=useState({condition:'',notes:'',toRepair:false,recovery:''});
   const [came,setCame]=useState<Record<string,boolean>>({});
+  const [confirming,setConfirming]=useState<HeldAsset>();
+  const [confirmTick,setConfirmTick]=useState(false);
   const load=useCallback(async()=>{setError('');try{const [b,v]=await Promise.all([api<Boot>(grant,'asset-management/bootstrap'),
     api<{holder:Holder;assets:HeldAsset[];joining?:{tag:string;why?:string}[]}>(grant,'asset-management/person?'+new URLSearchParams({number:person.employeeId}))]);setBoot(b);setView(v);}
     catch(e){setError((e as Error).message);}},[grant,person.employeeId]);
@@ -137,6 +161,12 @@ export function AssetPanel({grant,person,onClose,onChanged,onGive,onSheet}:{gran
         ...(returning.handover?{accessoriesBack:given.filter(x=>came[x.name]).map(x=>x.name),recovery:missing.length&&back.recovery!==''?back.recovery:undefined}:{})});
       setReturning(undefined);onChanged(`${returning.category} ${returning.tag} taken back from ${view.holder.name} (${view.holder.code})${back.toRepair?' and sent for repair':''}${missing.length?`; missing: ${missing.join(', ')}`:''}.`);await load();}
     catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  /* An asset given at joining reaches the employee with the joining form's details but without their own check:
+     HR ticks it here once the employee has checked it (asset-management/handover-check). */
+  async function confirmHandover(event:FormEvent){event.preventDefault();if(!confirming||!view)return;setBusy(true);setError('');
+    try{await api(grant,'asset-management/handover-check/'+confirming.id,'POST',{version:confirming.version,checked:true});
+      setConfirming(undefined);setConfirmTick(false);onChanged(`The handover of ${confirming.tag} to ${view.holder.name} (${view.holder.code}) is confirmed. Print its identity sheet for the employee to sign.`);await load();}
+    catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   return <SidePanel title="Assets" sub={holderText} busy={busy} onClose={onClose}>
     {error&&<p role="alert" className="error">{error}</p>}
     {!view?!error&&<p role="status">Loading…</p>:<>
@@ -149,8 +179,15 @@ export function AssetPanel({grant,person,onClose,onChanged,onGive,onSheet}:{gran
           <td>{a.handover?.condition||a.condition||'—'}</td><td>{a.lost?`Lost · recovery ${rupees(a.recoveryAmount||0)}`:dmy(a.issuedOn)||'—'}{a.issuedBy&&!a.lost?<><br/><small>by {a.issuedBy}</small></>:null}</td>
           <td>{dmy(a.expectedReturn)||'—'}</td>
           <td><button type="button" className="mp-ghost mp-small" aria-label={`Identity sheet of ${a.tag}`} onClick={()=>onSheet(a.id)}><FileText size={14}/> Sheet</button>
-            {canMove&&!a.lost&&<button type="button" className="mp-ghost mp-small" disabled={busy} aria-label={`Take back ${a.tag}`} onClick={()=>startBack(a)}><Undo2 size={14}/> Take back</button>}</td></tr>)}</tbody>
+            {canMove&&!a.lost&&a.handover&&!a.handover.checked&&<button type="button" className="mp-ghost mp-small" disabled={busy} aria-label={`Confirm handover of ${a.tag}`} onClick={()=>{setReturning(undefined);setConfirmTick(false);setConfirming(a);}}><CheckCircle2 size={14}/> Confirm handover</button>}
+            {canMove&&!a.lost&&<button type="button" className="mp-ghost mp-small" disabled={busy} aria-label={`Take back ${a.tag}`} onClick={()=>{setConfirming(undefined);startBack(a);}}><Undo2 size={14}/> Take back</button>}</td></tr>)}</tbody>
       </table></div>:<p className="mp-note">No asset with this employee.</p>}
+      {confirming&&<form className="ea-form" onSubmit={confirmHandover} aria-label={`Confirm handover of ${confirming.tag}`}>
+        <h3 className="ea-panel-head">Confirm handover of {confirming.category} {confirming.tag}</h3>
+        {confirming.handover&&<p className="mp-note">Given at joining on {dmy(confirming.handover.on)}: {confirming.handover.condition}{confirming.handover.marks?` (${confirming.handover.marks})`:''}; accessories {confirming.handover.accessories.map(x=>x.name).join(', ')||'none'}; {confirming.handover.photos.length} photo{confirming.handover.photos.length===1?'':'s'}.</p>}
+        <label className="ea-check"><input type="checkbox" checked={confirmTick} onChange={e=>setConfirmTick(e.target.checked)}/> The employee checked the asset, its numbers and the accessories with me.</label>
+        <div className="mp-foot"><button className="primary shift-add" disabled={busy||!confirmTick}>{busy?'Saving…':'Confirm handover'}</button><button type="button" className="mp-ghost" disabled={busy} onClick={()=>setConfirming(undefined)}>Cancel</button></div>
+      </form>}
       {returning&&<form className="ea-form" onSubmit={takeBack} aria-label={`Take back ${returning.tag}`}>
         <h3 className="ea-panel-head">Take back {returning.category} {returning.tag}</h3>
         {returning.handover&&<p className="mp-note">At handover on {dmy(returning.handover.on)}: {returning.handover.condition}{returning.handover.marks?` (${returning.handover.marks})`:''}, {returning.handover.photos.length} photo{returning.handover.photos.length===1?'':'s'} on the identity sheet. Compare the numbers and photos with the asset in hand.</p>}
