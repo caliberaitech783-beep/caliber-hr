@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {siteIds} from './scope.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {permit,role,fail,bookValue,transition,date,categoryData,customData,nextTag,seeds} from './asset-domain.mjs';
+import {profileOf,readIdent,readAccessories,fileType,identKey,valueError,searchText,PURPOSES,MAX_PHOTOS,PHOTO_BYTES,SIGNED_BYTES} from './asset-identity.mjs';
 export async function seedAssets(pool){
  for(const [name,prefix,group,rate,method='WDV'] of seeds){const fields=name==='Vehicle'?[{key:'registration',label:'Registration number',type:'text',required:true},{key:'insuranceExpiry',label:'Insurance expiry',type:'date',required:true},{key:'pucExpiry',label:'PUC expiry',type:'date',required:true}]:[];
  await pool.query('INSERT INTO hr_asset_categories(id,name,prefix,data) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',[randomUUID(),name,prefix,{group,rate,method,serialMandatory:['Laptop','Desktop','Monitor','Mobile'].includes(name),fields}]);}
@@ -32,7 +33,14 @@ export function heldLine(a){
  return {id:a.id,tag:a.tag,version:a.version,status:a.status,categoryId:a.category_id,category:a.category,serial:a.serial||'',siteId:a.site_id,
   number:a.holder_number||d.lostNumber||'',holder:d.holder||d.lostHolder||null,name:d.name||'',makeModel:d.makeModel||'',condition:d.condition||'',
   issuedOn:d.issuedOn||'',issuedBy:d.issuedBy||'',expectedReturn:d.expectedReturn||'',custom:d.custom||{},
-  lost:a.status==='Lost',recoveryAmount:a.status==='Lost'?Number(d.recoveryAmount||0):null};
+  lost:a.status==='Lost',recoveryAmount:a.status==='Lost'?Number(d.recoveryAmount||0):null,ident:d.ident||{},handover:handoverLine(d.handover)};
+}
+/** The handover of the asset now with somebody, as the screen shows it (the photos by name only). */
+export function handoverLine(h){
+ if(!h)return null;
+ return {id:h.id||'',on:h.on||'',by:h.by||'',purpose:h.purpose||'',condition:h.condition||'',marks:h.marks||'',accessories:h.accessories||[],
+  photos:(h.photos||[]).map(x=>({id:x.id,label:x.label||'',name:x.name||'',size:x.size||0})),checked:!!h.checked,
+  signed:h.signed?{id:h.signed.id,name:h.signed.name||'',at:h.signed.at||'',by:h.signed.by||''}:null};
 }
 /* The joining form's Assets step (owner, 15 Dec 2026): "Asset 1" … "Asset 5" hold the tags HR chose from stock, with
    "Asset N Remarks". The assets are given when the employee becomes Active (the Directors' approval), never before. */
@@ -87,19 +95,58 @@ export function createAssets(pool){
   const tag=await nextTag(db,c.prefix),id=randomUUID();await db.query("INSERT INTO hr_asset_register(id,tag,category_id,serial,site_id,status,data) VALUES($1,$2,$3,$4,$5,'Available',$6)",[id,tag,c.id,serial||null,site.id,data]);await db.query("INSERT INTO hr_asset_movements(id,asset_id,action,actor,data) VALUES($1,$2,'Created',$3,$4)",[randomUUID(),id,p.actor,{to:'Available'}]);await audit(db,p,'ASSET_CREATED',id,{tag});return {id,tag};
  }
  /** One movement of a locked asset row; target is the person an Issue / Transfer gives it to. */
- async function moveIn(db,p,a,input,target){
-  const next=transition(a,input,target);const data={...a.data};
+ async function moveIn(db,p,a,input,target,extra={}){
+  const next=transition(a,input,target);const data={...a.data},handedOver=a.data.handover||null;const movementId=randomUUID();
   if(['Issue','Transfer'].includes(input.action)){data.expectedReturn=date(input.expectedReturn,'Expected return');data.holder={number:target.number,code:target.code,name:target.name,siteId:target.siteId,siteCode:target.siteCode,site:target.site};data.issuedOn=indiaToday();data.issuedBy=p.actor;}
   else{delete data.expectedReturn;delete data.holder;delete data.issuedOn;delete data.issuedBy;}
+  // A handover belongs to the person it was made with: it leaves with them; the movement keeps it for ever.
+  if(next.status==='Assigned'&&extra.handover)data.handover={id:movementId,...extra.handover};else if(next.status!=='Assigned')delete data.handover;
+  if(input.action==='Return')data.lastReturn={on:indiaToday(),by:p.actor,from:a.data.holder||null,condition:input.condition||a.data.condition||'',...(extra.returned||{})};
   if(input.condition){if(!(await db.query("SELECT id FROM hr_asset_lookups WHERE kind='condition' AND name=$1",[input.condition])).rowCount)fail('Choose a valid condition');data.condition=input.condition;}
   if(input.action==='Mark lost'){data.lostEmployeeId=a.employee_id||'';data.lostNumber=a.holder_number||'';if(a.data.holder)data.lostHolder=a.data.holder;data.recoveryAmount=Number(input.amount);data.recoveryCleared=false;}
   if(input.action==='Found'){delete data.lostEmployeeId;delete data.lostNumber;delete data.lostHolder;delete data.recoveryAmount;delete data.recoveryCleared;}
   if(input.action==='Dispose'){data.disposalMethod=String(input.method).slice(0,120);data.disposalAmount=Number(input.amount);}
   await db.query('UPDATE hr_asset_register SET status=$2,employee_id=$3,holder_number=$4,data=$5,version=version+1,updated_at=now() WHERE id=$1',[a.id,next.status,next.employee_id,next.holder_number,data]);
-  await db.query('INSERT INTO hr_asset_movements(id,asset_id,action,actor,data) VALUES($1,$2,$3,$4,$5)',[randomUUID(),a.id,input.action,p.actor,{from:a.status,to:next.status,fromEmployee:a.employee_id,toEmployee:next.employee_id,fromHolder:a.data.holder||null,toHolder:data.holder&&next.status==='Assigned'?data.holder:null,amount:input.amount,method:input.method,notes:String(input.notes||'').slice(0,2000),condition:data.condition,expectedReturn:data.expectedReturn}]);
-  await audit(db,p,'ASSET_MOVEMENT',a.id,{action:input.action,tag:a.tag,holder:next.holder_number?data.holder:undefined,from:a.data.holder||undefined});
-  return {ok:true};
+  await db.query('INSERT INTO hr_asset_movements(id,asset_id,action,actor,data) VALUES($1,$2,$3,$4,$5)',[movementId,a.id,input.action,p.actor,{from:a.status,to:next.status,fromEmployee:a.employee_id,toEmployee:next.employee_id,fromHolder:a.data.holder||null,toHolder:data.holder&&next.status==='Assigned'?data.holder:null,amount:input.amount,method:input.method,notes:String(input.notes||'').slice(0,2000),condition:data.condition,expectedReturn:data.expectedReturn,
+   ...(extra.handover?{handover:extra.handover}:{}),...(extra.returned?{returned:extra.returned,handover:handedOver}:{})}]);
+  await audit(db,p,'ASSET_MOVEMENT',a.id,{action:input.action,tag:a.tag,holder:next.holder_number?data.holder:undefined,from:a.data.holder||undefined,...(extra.returned?{returned:extra.returned}:{})});
+  return {ok:true,movementId};
  }
+ /** The form's identification and handover of a locked asset: checked, then put on the asset (a.data) for moveIn. */
+ async function handoverIn(db,p,a,input){
+  const cat=(await db.query('SELECT name,data FROM hr_asset_categories WHERE id=$1',[a.category_id])).rows[0]||{name:'',data:{}};
+  const read=readIdent(cat.name,{...(a.data.ident||{}),...(input.ident&&typeof input.ident==='object'?input.ident:{})});
+  if(read.errors.length)fail(read.errors.join('; '));
+  let serial=a.serial||'';const typed=String(input.serial||'').trim();
+  if(!serial&&typed){if(typed.length>200)fail('Serial number is too long');serial=typed;}
+  if(!serial&&cat.data?.serialMandatory)read.missing.unshift('Serial number');
+  if(read.missing.length)fail('Fill '+read.missing.join(', '));
+  await sameNumber(db,a.id,read,serial!==(a.serial||'')?serial:'');
+  let accessories;try{accessories=readAccessories(input.accessories);}catch(error){fail(error.message);}
+  if(!String(input.condition||'').trim())fail('Choose the condition at handover');
+  const purpose=String(input.purpose||PURPOSES[0]);if(!PURPOSES.includes(purpose))fail('Choose a purpose');
+  if(input.checked!==true)fail('Tick that the employee checked the asset, its numbers and the accessories with you');
+  const photos=Array.isArray(input.photos)?input.photos:[];if(photos.length>MAX_PHOTOS)fail(`At most ${MAX_PHOTOS} photos`);
+  const files=photos.map((x,i)=>{const bytes=Buffer.from(String(x?.data||''),'base64'),type=fileType(bytes);
+   if(!type)fail(`Photo ${i+1}: only a JPEG or PNG picture`);if(bytes.length>PHOTO_BYTES)fail(`Photo ${i+1} is over 1 MB`);
+   return {id:randomUUID(),label:String(x.label||'').slice(0,60),name:String(x.name||'photo').slice(0,120),type,size:bytes.length,bytes};});
+  const need=read.profile.photos;
+  if(files.length<need)fail(`Add at least ${need} photos of the ${String(cat.name).toLowerCase()} (${read.profile.photoLabels.slice(0,need).join(', ')})`);
+  const make=read.ident.make||'',model=read.ident.model||'';
+  a.data={...a.data,ident:read.ident,identKeys:read.keys,...(make||model?{makeModel:[make,model].filter(Boolean).join(' ')}:{})};
+  if(serial!==(a.serial||''))await db.query('UPDATE hr_asset_register SET serial=$2 WHERE id=$1',[a.id,serial]);
+  return {handover:{on:indiaToday(),by:p.actor,purpose,condition:String(input.condition).trim(),marks:String(input.marks||'').trim().slice(0,300),accessories,
+   photos:files.map(({id,label,name,size})=>({id,label,name,size})),checked:true,signed:null},files};
+ }
+ /** No number that tells one asset from another may be on two assets (the serial, and the unique numbers of data.ident). */
+ async function sameNumber(db,id,read,serial){
+  if(read.keys.length){const hit=(await db.query("SELECT tag,data->'identKeys' AS keys FROM hr_asset_register WHERE ($1::uuid IS NULL OR id<>$1) AND data->'identKeys' ?| $2::text[] LIMIT 1",[id,read.keys])).rows[0];
+   if(hit){const key=read.keys.find(k=>(hit.keys||[]).includes(k)),field=read.profile.fields.find(f=>f.unique&&read.ident[f.key]&&identKey(f.kind,read.ident[f.key])===key);
+    fail(`${field?.label||'This number'} ${field?read.ident[field.key]:''} is already on ${hit.tag}`,409);}}
+  if(serial&&(await db.query('SELECT 1 FROM hr_asset_register WHERE ($1::uuid IS NULL OR id<>$1) AND lower(serial)=lower($2)',[id,serial])).rowCount)fail(`Serial ${serial} is already on another asset`,409);
+ }
+ const historyLine=h=>({action:h.action,by:h.actor,at:h.occurred_at,to:h.data?.toHolder||null,from:h.data?.fromHolder||null,notes:h.data?.notes||'',
+  condition:h.data?.condition||'',missing:h.data?.returned?.missing||[],recovery:h.data?.returned?.recovery??null,photos:(h.data?.handover?.photos||[]).length&&h.action!=='Return'?h.data.handover.photos.length:0});
  const HELD_SQL=`SELECT a.*,c.name AS category FROM hr_asset_register a JOIN hr_asset_categories c ON c.id=a.category_id
   WHERE ($1::text[] IS NULL OR a.site_id::text=ANY($1) OR a.data->'holder'->>'siteId'=ANY($1) OR a.data->'lostHolder'->>'siteId'=ANY($1)) AND ($2::uuid IS NULL OR a.employee_id=$2 OR a.data->>'lostEmployeeId'=$2::text)`;
  /** Gives the assets a joining form chose, once, to an employee now Active. Each asset on its own savepoint: one that is
@@ -151,7 +198,8 @@ export function createAssets(pool){
   const ctx=await context(pool,p);const holder=await holderOf(pool,ctx,params.get('number'));
   const held=(await pool.query(HELD_SQL+` AND (a.holder_number=$3 OR (a.data->>'lostNumber'=$3 AND COALESCE(a.data->>'recoveryCleared','false')<>'true')) ORDER BY a.tag`,[ctx.sites,ctx.self,holder.number])).rows.map(heldLine);
   const reserved=await reservedTags(pool);
-  const stock=ctx.role==='Employee'?[]:(await pool.query(`SELECT a.id,a.tag,a.version,a.category_id,a.serial,a.site_id,a.data->>'name' AS name,a.data->>'makeModel' AS make_model,a.data->>'condition' AS condition FROM hr_asset_register a WHERE a.status='Available' AND ($1::text[] IS NULL OR a.site_id::text=ANY($1)) ORDER BY a.tag LIMIT 2000`,[ctx.sites])).rows.filter(a=>!reserved.has(a.tag.toUpperCase()));
+  const stock=ctx.role==='Employee'?[]:(await pool.query(`SELECT a.id,a.tag,a.version,a.category_id,a.serial,a.site_id,a.data->>'name' AS name,a.data->>'makeModel' AS make_model,a.data->>'condition' AS condition,
+   COALESCE(a.data->'ident','{}'::jsonb) AS ident,a.data->>'purchaseDate' AS purchase_date,a.data->>'purchaseCost' AS purchase_cost,a.data->>'vendor' AS vendor,a.data->>'invoice' AS invoice,a.data->>'warrantyExpiry' AS warranty FROM hr_asset_register a WHERE a.status='Available' AND ($1::text[] IS NULL OR a.site_id::text=ANY($1)) ORDER BY a.tag LIMIT 2000`,[ctx.sites])).rows.filter(a=>!reserved.has(a.tag.toUpperCase()));
   // What the joining form chose and could not be given (no longer in stock when the employee became Active).
   const joining=holder.employeeId?((await pool.query('SELECT data FROM hr_asset_joining WHERE employee_id=$1',[holder.employeeId])).rows[0]?.data?.assets||[]).filter(x=>!x.given):[];
   return {holder,assets:held,stock,joining};
@@ -175,8 +223,69 @@ export function createAssets(pool){
    else if(!id)fail('Choose an asset in stock or enter a new one');
    const a=await asset(db,p,id,true);if(version!==a.version)fail('Asset changed; refresh and try again',409);
    const kept=(await reservedTags(db,holder.code)).get(a.tag.toUpperCase());if(kept)fail(`${a.tag} is kept for the joining form of ${kept.name} (${kept.code})`,409);
-   await moveIn(db,p,a,{action:'Issue',expectedReturn:input.expectedReturn,condition:input.condition,notes:input.notes},{...holder,id:holder.employeeId,status:'ACTIVE',data:{}});
+   // The employee asset form (17 Dec 2026) sends ident: the numbers, accessories, condition, photos and the check.
+   const form=input.ident!==undefined?await handoverIn(db,p,a,input):null;
+   const moved=await moveIn(db,p,a,{action:'Issue',expectedReturn:input.expectedReturn,condition:input.condition,notes:input.notes},{...holder,id:holder.employeeId,status:'ACTIVE',data:{}},form?{handover:form.handover}:{});
+   if(form){for(const x of form.files)await db.query("INSERT INTO hr_asset_files(id,asset_id,handover_id,kind,label,name,type,size,bytes,created_by) VALUES($1,$2,$3,'photo',$4,$5,$6,$7,$8,$9)",[x.id,a.id,moved.movementId,x.label,x.name,x.type,x.size,x.bytes,p.actor]);
+    await audit(db,p,'ASSET_HANDOVER',a.id,{tag:a.tag,holder:holder.code,ident:a.data.ident,accessories:form.handover.accessories,photos:form.files.length,purpose:form.handover.purpose});}
    return {ok:true,id,tag:a.tag};});
+ }
+ /* Identify an asset (smart search): any number or a part of it (tag, serial, service tag, IMEI, MAC, computer name,
+    SIM, mobile number, an accessory's serial) or the holder's Employee ID or name, in the login's sites. */
+ if(path==='identify'&&method==='GET'){
+  const ctx=await context(pool,p);const raw=String(params.get('q')||'').slice(0,100),q=searchText([raw]);
+  if(q.length<3)return {assets:[]};
+  const number=/^(CM[PL]L)?\d{2,}$/i.test(raw.replace(/\s/g,''))?employeeNumber(raw):'';
+  const rows=(await pool.query(`SELECT a.*,c.name AS category,s.name AS site_name FROM hr_asset_register a JOIN hr_asset_categories c ON c.id=a.category_id LEFT JOIN hr_records s ON s.id=a.site_id
+   WHERE ($1::text[] IS NULL OR a.site_id::text=ANY($1) OR a.data->'holder'->>'siteId'=ANY($1) OR a.data->'lostHolder'->>'siteId'=ANY($1)) AND ($2::uuid IS NULL OR a.employee_id=$2 OR a.data->>'lostEmployeeId'=$2::text)
+   AND (regexp_replace(upper(concat_ws(' ',a.tag,a.serial,a.data->>'name',a.data->>'makeModel',a.holder_number,a.data->'holder'->>'code',a.data->'holder'->>'name',a.data->'lostHolder'->>'code',a.data->'lostHolder'->>'name',
+     (SELECT string_agg(v.value,' ') FROM jsonb_each_text(CASE WHEN jsonb_typeof(a.data->'ident')='object' THEN a.data->'ident' ELSE '{}'::jsonb END) v),
+     (SELECT string_agg(x->>'serial',' ') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.data->'handover'->'accessories')='array' THEN a.data->'handover'->'accessories' ELSE '[]'::jsonb END) x))),'[^A-Z0-9]','','g') LIKE '%'||$3||'%'
+    OR ($4::text<>'' AND (a.holder_number=$4 OR a.data->>'lostNumber'=$4)))
+   ORDER BY (a.status='Assigned') DESC,a.tag LIMIT 50`,[ctx.sites,ctx.self,q,number])).rows;
+  const history=rows.length?(await pool.query('SELECT asset_id,action,actor,occurred_at,data FROM hr_asset_movements WHERE asset_id=ANY($1::uuid[]) ORDER BY occurred_at DESC,id',[rows.map(r=>r.id)])).rows:[];
+  return {assets:rows.map(a=>({...heldLine(a),site:a.site_name||'',history:history.filter(h=>h.asset_id===a.id).slice(0,8).map(historyLine)}))};
+ }
+ /* While a number is typed on the form: is it right, and is it on another asset of the register (any site)? */
+ if(path==='ident-check'&&method==='GET'){
+  const ctx=await context(pool,p);const key=String(params.get('key')||''),value=String(params.get('value')||'').slice(0,200);
+  const except=/^[a-f0-9-]{36}$/i.test(params.get('except')||'')?params.get('except'):null;
+  let row;
+  if(key==='serial'){if(!value.trim())return {};row=(await pool.query("SELECT tag,status,site_id,data->'holder' AS holder FROM hr_asset_register WHERE ($1::uuid IS NULL OR id<>$1) AND lower(serial)=lower($2) LIMIT 1",[except,value.trim()])).rows[0];}
+  else{const field=profileOf(params.get('category')).fields.find(x=>x.key===key);if(!field)fail('Unknown field');const error=valueError(field.kind,value);if(error)return {error};
+   if(!field.unique||!value.trim())return {};
+   row=(await pool.query("SELECT tag,status,site_id,data->'holder' AS holder FROM hr_asset_register WHERE ($1::uuid IS NULL OR id<>$1) AND data->'identKeys' ? $2 LIMIT 1",[except,identKey(field.kind,value)])).rows[0];}
+  if(!row)return {};
+  const mine=!ctx.sites||ctx.sites.includes(String(row.site_id))||ctx.sites.includes(String(row.holder?.siteId||''));
+  return {on:{tag:row.tag,with:!mine?'another site':row.holder?.name?`${row.holder.code} · ${row.holder.name}`:row.status}};
+ }
+ /* The asset identity sheet: every number, the handover (accessories, condition, photos, the employee's check and the
+    signed copy), purchase and warranty, and the history. */
+ const sheet=path.match(/^sheet\/([a-f0-9-]{36})$/i);if(sheet&&method==='GET'){
+  const a=await asset(pool,p,sheet[1]);const more=(await pool.query('SELECT c.name AS category,s.name AS site_name FROM hr_asset_categories c LEFT JOIN hr_records s ON s.id=$2 WHERE c.id=$1',[a.category_id,a.site_id])).rows[0]||{};
+  const files=(await pool.query('SELECT id,kind,label,name,type,size,handover_id,created_at FROM hr_asset_files WHERE asset_id=$1 ORDER BY created_at',[a.id])).rows;
+  const history=(await pool.query('SELECT asset_id,action,actor,occurred_at,data FROM hr_asset_movements WHERE asset_id=$1 ORDER BY occurred_at DESC,id LIMIT 30',[a.id])).rows.map(historyLine);
+  const d=a.data||{},now=d.handover?.id||null;
+  return {asset:{...heldLine({...a,category:more.category||''}),site:more.site_name||''},purchase:{date:d.purchaseDate||'',cost:d.purchaseCost??null,vendor:d.vendor||'',invoice:d.invoice||'',warranty:d.warrantyExpiry||''},
+   lastReturn:d.lastReturn||null,files:files.filter(f=>now&&f.handover_id===now).map(f=>({id:f.id,kind:f.kind,label:f.label,name:f.name,type:f.type,size:f.size})),history};
+ }
+ const file=path.match(/^file\/([a-f0-9-]{36})$/i);if(file&&method==='GET'){
+  const row=(await pool.query('SELECT * FROM hr_asset_files WHERE id=$1',[file[1]])).rows[0];if(!row)fail('File not found',404);await asset(pool,p,row.asset_id);
+  return {name:row.name,type:row.type,data:Buffer.from(row.bytes).toString('base64')};
+ }
+ /* The handover sheet the employee signed, uploaded after it was printed (PDF, JPEG or PNG up to 3 MB). */
+ const signed=path.match(/^signed\/([a-f0-9-]{36})$/i);if(signed&&method==='POST'){
+  permit(p,'move');return tx(async db=>{const a=await asset(db,p,signed[1],true);if(input.version!==a.version)fail('Asset changed; refresh and try again',409);
+   if(a.status!=='Assigned'||!a.data.handover)fail('The signed sheet is uploaded for an asset now with an employee');
+   const bytes=Buffer.from(String(input.data||''),'base64'),type=fileType(bytes,{pdf:true});
+   if(!type)fail('Upload the signed sheet as a PDF, JPEG or PNG');if(bytes.length>SIGNED_BYTES)fail('The signed sheet is over 3 MB');
+   const id=randomUUID(),name=String(input.name||'Signed sheet').slice(0,120);
+   await db.query("INSERT INTO hr_asset_files(id,asset_id,handover_id,kind,label,name,type,size,bytes,created_by) VALUES($1,$2,$3,'signed','Signed handover sheet',$4,$5,$6,$7,$8)",[id,a.id,a.data.handover.id||null,name,type,bytes.length,bytes,p.actor]);
+   const info={id,name,at:new Date().toISOString(),by:p.actor};
+   await db.query('UPDATE hr_asset_register SET data=$2,version=version+1,updated_at=now() WHERE id=$1',[a.id,{...a.data,handover:{...a.data.handover,signed:info}}]);
+   await db.query("INSERT INTO hr_asset_movements(id,asset_id,action,actor,data) VALUES($1,$2,'Signed sheet uploaded',$3,$4)",[randomUUID(),a.id,p.actor,{fileId:id,name,holder:a.data.holder||null}]);
+   await audit(db,p,'ASSET_SIGNED_SHEET',a.id,{tag:a.tag,file:name,holder:a.data.holder?.code});
+   return {ok:true,signed:info};});
  }
  if(path==='reminders'&&method==='GET'){const ctx=await context(pool,p);return (await pool.query("SELECT r.* FROM hr_asset_reminders r JOIN hr_asset_register a ON a.id=r.asset_id WHERE day=(now() AT TIME ZONE 'Asia/Kolkata')::date AND ($1::text[] IS NULL OR a.site_id::text=ANY($1)) AND ($2::uuid IS NULL OR (a.employee_id=$2 OR a.data->>'lostEmployeeId'=$2::text)) ORDER BY kind",[ctx.sites,ctx.self])).rows;}
  if(path==='category'&&method==='POST'){
@@ -197,7 +306,15 @@ export function createAssets(pool){
    if(input.employeeNumber){const h=await holderOf(db,await context(db,p),input.employeeNumber);target={...h,id:h.employeeId,status:h.active?'ACTIVE':'LEFT',data:{}};}
    else target=holderFrom(await employee(db,p,input.employeeId));
   }
-  return moveIn(db,p,a,input,target);});
+  // Taking back an asset given with the form: the accessories that came back, what is missing and the amount to recover.
+  let extra={};
+  if(input.action==='Return'&&a.data.handover&&Array.isArray(input.accessoriesBack)){
+   const back=new Set(input.accessoriesBack.map(x=>String(x).toLowerCase()));
+   const missing=(a.data.handover.accessories||[]).filter(x=>!back.has(String(x.name).toLowerCase())).map(x=>x.name);
+   let recovery=null;if(input.recovery!=null&&String(input.recovery).trim()!==''){recovery=Number(input.recovery);if(!Number.isFinite(recovery)||recovery<0||recovery>10_000_000)fail('Enter a valid amount to recover');}
+   extra={returned:{missing,recovery}};
+  }
+  return moveIn(db,p,a,input,target,extra);});
  }
  const clear=path.match(/^employee\/([a-f0-9-]{36})$/i);if(clear&&method==='GET'){const e=await employee(pool,p,clear[1]);return clearance(pool,clear[1],employeeNumber(e.code));}
  if(path==='link-employee'&&method==='POST'){permit(p,'admin');return tx(async db=>{const e=await employee(db,p,input.employeeId);const username=String(input.username||'').trim().toLowerCase();if(!/^[a-z0-9_.@-]{2,120}$/.test(username))fail('Enter the exact Pulse username');await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['asset-user-'+username]);if((await db.query("SELECT id FROM hr_records WHERE kind='employees' AND lower(data->>'pulseUsername')=$1 AND id<>$2",[username,e.id])).rowCount)fail('Username already linked',409);await db.query("UPDATE hr_records SET data=jsonb_set(data,'{pulseUsername}',to_jsonb($2::text)),version=version+1 WHERE id=$1",[e.id,username]);await audit(db,p,'ASSET_EMPLOYEE_LINK',e.id,{username});return {ok:true};});}

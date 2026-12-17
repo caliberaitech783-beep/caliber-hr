@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employee asset form preview</title>
+<meta name="claude:search" content="A clickable preview of an HR Pulse employee asset form: HR gives a laptop, desktop, mobile, tablet or SIM to an employee and records every number that identifies it (serial, service tag, IMEI, MAC address, computer name, SIM), the accessories, the condition with photos and the employee's acknowledgement. A second view is the printable asset identity sheet; a third finds the asset and its holder from any number. Purple and magenta HR screens with sample data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f3fa,#130f1c);--card:light-dark(#fff,#1d1729);--ink:light-dark(#1c1530,#ece6f7);--soft:light-dark(#5d5470,#b5aac8);--line:light-dark(#e4daee,#352b47);--p:#522e90;--m:#a92b79;--pl:light-dark(#efe7f9,#2a2040);--ok:light-dark(#1d7a46,#6fd39a);--okbg:light-dark(#e6f5ec,#123222);--bad:light-dark(#b4232c,#ff8d93);--badbg:light-dark(#fdeaea,#3a1619);--wait:light-dark(#8a5a00,#f2c46d);--waitbg:light-dark(#fff4dc,#3a2c0c)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.top{background:linear-gradient(90deg,var(--p),var(--m));color:#fff;padding:22px 16px 26px}
+.top .in,main{max-width:1280px;margin:0 auto}
+.crumb{font-size:13px;opacity:.85}
+h1{font-size:clamp(30px,4.6vw,46px);line-height:1.05;margin:4px 0 8px;font-weight:300}
+.top p{margin:0;max-width:74ch;opacity:.92}
+.sample{font-size:13px;opacity:.85;margin-top:10px}
+.views{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.views button{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid #ffffff80;background:transparent;color:#fff;font:600 15px inherit;font-family:inherit;cursor:pointer}
+.views button[aria-pressed=true]{background:#fff;color:var(--p)}
+main{padding:20px 16px 56px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}
+@media(max-width:1000px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
+.card h2{display:flex;align-items:center;gap:10px;font-size:20px;margin:0 0 4px}
+.card h2 i{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--p);color:#fff;font-style:normal;font-size:14px}
+.help{color:var(--soft);margin:0 0 14px;font-size:14.5px;max-width:84ch}
+.f{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.f.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:760px){.f,.f.two{grid-template-columns:minmax(0,1fr)}}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
+label .req{color:var(--m)}
+label small{font-weight:400;color:var(--soft);font-size:12px;line-height:1.35}
+input,select,textarea{font:15px inherit;font-family:inherit;min-height:42px;padding:0 11px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+textarea{padding:9px 11px;min-height:64px;resize:vertical}
+input[readonly]{background:var(--pl);color:var(--soft)}
+input.okf{border-color:var(--ok)}input.badf{border-color:var(--bad);background:var(--badbg)}
+.msg{font-size:12px;font-weight:600}.msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--m) 55%,transparent);outline-offset:1px}
+.find{display:flex;gap:8px;flex-wrap:wrap}
+.find input{flex:1 1 220px}
+.btn{min-height:42px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 15px inherit;font-family:inherit;cursor:pointer}
+.btn.pri{background:linear-gradient(90deg,var(--p),var(--m));color:#fff;border:0}
+.btn.pri:disabled{opacity:.45;cursor:not-allowed}
+.btn.small{min-height:34px;padding:0 12px;font-size:13.5px}
+.person{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;margin-top:14px;padding:14px;border-radius:12px;background:var(--pl)}
+.av{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--p);color:#fff;font-weight:700;font-size:18px}
+.person b{font-size:18px}
+.kv{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13.5px;color:var(--soft)}
+.kv span b{color:var(--ink);font-size:13.5px;font-weight:600}
+.holds{margin-top:8px;font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:12.5px;margin:2px 4px 2px 0}
+.types{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.types button{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 15px inherit;font-family:inherit;cursor:pointer}
+.types button[aria-pressed=true]{border-color:var(--m);background:color-mix(in srgb,var(--m) 10%,var(--card));box-shadow:0 0 0 2px color-mix(in srgb,var(--m) 25%,transparent)}
+.types svg{width:20px;height:20px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:12px}
+.seg button{min-height:38px;padding:0 14px;border:0;background:var(--card);color:var(--ink);font:600 14px inherit;font-family:inherit;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--p);color:#fff}
+.where{display:inline-block;margin-left:4px;font-weight:400;color:var(--m);cursor:help}
+.acc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:760px){.acc{grid-template-columns:minmax(0,1fr)}}
+.acc .a{display:grid;grid-template-columns:auto minmax(0,1fr) 140px;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.acc .a input[type=checkbox]{width:20px;height:20px;min-height:0}
+.acc .a input[type=text]{min-height:34px;font-size:13.5px}
+.acc .a.on{border-color:var(--p);background:var(--pl)}
+.photos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media(max-width:760px){.photos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ph{aspect-ratio:4/3;border:2px dashed var(--line);border-radius:12px;display:grid;place-items:center;text-align:center;font-size:13px;color:var(--soft);cursor:pointer;padding:8px;background:var(--card)}
+.ph.done{border-style:solid;border-color:var(--ok);background:var(--okbg);color:var(--ok);font-weight:600}
+.ph b{display:block;color:var(--ink);font-size:13.5px}
+.ack{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:12px;background:var(--waitbg);font-size:14.5px;font-weight:400}
+.ack input{width:22px;height:22px;min-height:0;flex:none;margin-top:2px}
+.side{position:sticky;top:12px}
+.side h3{margin:0 0 8px;font-size:17px}
+.checks{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:6px;font-size:14px}
+.checks li{display:flex;gap:8px;align-items:flex-start}
+.checks li::before{content:"";flex:none;width:18px;height:18px;margin-top:2px;border-radius:50%;border:2px solid var(--line)}
+.checks li.ok::before{background:var(--ok);border-color:var(--ok);box-shadow:inset 0 0 0 3px var(--card)}
+.checks li.bad{color:var(--bad)}.checks li.bad::before{border-color:var(--bad)}
+.meter{height:8px;border-radius:99px;background:var(--pl);overflow:hidden;margin:4px 0 12px}
+.meter div{height:100%;background:linear-gradient(90deg,var(--p),var(--m));transition:width .25s}
+.note{font-size:13.5px;color:var(--soft);margin-top:10px}
+.qs{border-left:4px solid var(--m)}
+.qs ol{margin:6px 0 0;padding-left:20px;font-size:14.5px}
+.qs li{margin-bottom:6px}
+/* identity sheet */
+.sheet{max-width:960px;margin:0 auto;background:#fff;color:#1c1530;border-radius:16px;border:1px solid var(--line);overflow:hidden}
+.sheet .band{background:linear-gradient(90deg,#522e90,#a92b79);color:#fff;padding:16px 22px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center}
+.sheet .band b{font-size:22px}
+.sheet .body{padding:20px 22px;display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:20px}
+@media(max-width:700px){.sheet .body{grid-template-columns:minmax(0,1fr)}}
+.sheet h4{margin:14px 0 6px;color:#522e90;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+.sheet table{width:100%;border-collapse:collapse;font-size:13.5px}
+.sheet td{border:1px solid #e4daee;padding:6px 8px;vertical-align:top}
+.sheet td:first-child{width:38%;background:#f6f3fa;color:#5d5470;font-weight:600}
+.qr{text-align:center;font-size:12px;color:#5d5470}
+.qr svg{width:150px;height:150px;border:1px solid #e4daee;border-radius:8px;padding:6px;background:#fff}
+.signs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.signs div{border-top:1px solid #1c1530;padding-top:6px;font-size:12.5px;color:#5d5470;min-height:56px}
+.sheet .foot{padding:10px 22px;font-size:12px;color:#5d5470;border-top:1px solid #e4daee}
+.empty{padding:40px 18px;text-align:center;color:var(--soft)}
+/* identify */
+.res{display:grid;gap:12px;margin-top:14px}
+.hit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+@media(max-width:760px){.hit{grid-template-columns:minmax(0,1fr)}}
+.hit h3{margin:0;font-size:18px}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.badge.ok{background:var(--okbg);color:var(--ok)}.badge.wait{background:var(--waitbg);color:var(--wait)}.badge.bad{background:var(--badbg);color:var(--bad)}
+mark{background:color-mix(in srgb,var(--m) 22%,transparent);color:inherit;border-radius:3px;padding:0 2px}
+.tl{list-style:none;margin:6px 0 0;padding:0;font-size:13.5px}
+.tl li{position:relative;padding:0 0 8px 18px;border-left:2px solid var(--line);margin-left:6px}
+.tl li::before{content:"";position:absolute;left:-6px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--p)}
+.tl small{color:var(--soft)}
+.ids{font-size:13.5px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px}
+.ids dt{color:var(--soft)}.ids dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1c1530;color:#fff;padding:10px 18px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+@media print{.top,.noprint,.toast{display:none!important}main{padding:0}.sheet{border:0;border-radius:0}body{background:#fff}}
+</style>
+</head>
+<body>
+<div class="top"><div class="in">
+ <div class="crumb">HR Pulse › Employee Master › Assets › Give an asset</div>
+ <h1>Employee asset form</h1>
+ <p>Every number that tells one asset from another (serial, service tag, IMEI, MAC address, computer name, SIM) is written on the form when the asset is given, with the accessories, the condition, photos and the employee's acknowledgement. Later, any one of those numbers finds the asset and the person who has it.</p>
+ <div class="sample">Preview with sample data. Nothing here is saved.</div>
+ <div class="views" role="group" aria-label="Views">
+  <button data-view="form" aria-pressed="true">1 · Fill the form</button>
+  <button data-view="sheet" aria-pressed="false">2 · Asset identity sheet</button>
+  <button data-view="find" aria-pressed="false">3 · Identify an asset</button>
+ </div>
+</div></div>
+
+<main>
+<!-- ============ VIEW 1: FORM ============ -->
+<section id="v-form">
+<div class="grid">
+<div>
+ <div class="card">
+  <h2><i>A</i>Employee</h2>
+  <p class="help">Find the person by Employee ID (CMPL and CMLL read the same). Name, designation, department and site come from Employee Master and cannot be typed.</p>
+  <div class="find"><input id="empId" value="CMLL22518" aria-label="Employee ID"><button class="btn pri" id="findEmp">Find</button></div>
+  <div id="person"></div>
+ </div>
+
+ <div class="card">
+  <h2><i>B</i>Asset</h2>
+  <p class="help">Choose what is given, then take it from stock or enter a new asset bought for this person.</p>
+  <div class="types" id="types" role="group" aria-label="Asset type"></div>
+  <div class="seg" role="group" aria-label="Source"><button data-src="stock" aria-pressed="true">From stock</button><button data-src="new" aria-pressed="false">New asset</button></div>
+  <div class="f" id="srcBox"></div>
+ </div>
+
+ <div class="card">
+  <h2><i>C</i>Identification</h2>
+  <p class="help">The numbers printed on the asset or shown by it. Each is checked as it is typed, and against every other asset in the register, so no number is on two assets. <span style="color:var(--m)">ⓘ</span> says where to find it.</p>
+  <div class="f" id="idBox"></div>
+ </div>
+
+ <div class="card">
+  <h2><i>D</i>Accessories given</h2>
+  <p class="help">Tick what goes with it. A charger, monitor or docking station with its own serial number keeps it, so it can be matched at return.</p>
+  <div class="acc" id="accBox"></div>
+ </div>
+
+ <div class="card">
+  <h2><i>E</i>Condition at handover</h2>
+  <p class="help">How the asset looks today, so a scratch or crack at return can be told from one that was already there.</p>
+  <div class="f two">
+   <label><span>Condition <span class="req">*</span></span><select id="cond"><option>New</option><option selected>Good</option><option>Fair</option><option>Poor</option><option>Damaged</option></select></label>
+   <label>Marks already on it<input id="marks" placeholder="e.g. small scratch on lid, top left"></label>
+  </div>
+  <div style="margin-top:12px;font-size:13px;font-weight:600">Photos <span id="phNeed" style="font-weight:400;color:var(--soft)"></span></div>
+  <div class="photos" id="photos" style="margin-top:6px"></div>
+ </div>
+
+ <div class="card">
+  <h2><i>F</i>Purchase and warranty</h2>
+  <p class="help" id="buyHelp"></p>
+  <div class="f" id="buyBox"></div>
+ </div>
+
+ <div class="card">
+  <h2><i>G</i>Handover</h2>
+  <div class="f">
+   <label>Given on<input type="date" id="givenOn" value="2026-12-17"></label>
+   <label>Return by<input type="date" id="returnBy"><small>Blank: kept while in service</small></label>
+   <label>Purpose<select id="purpose"><option>Daily work</option><option>Site use (shared)</option><option>Replacement of a faulty one</option><option>Temporary (project)</option></select></label>
+  </div>
+  <label class="ack" style="margin-top:12px"><input type="checkbox" id="ack"><span><b>Employee's acknowledgement.</b> "I have received the asset and accessories above, in the condition and with the numbers written here. I will return them when asked or when I leave, and I am responsible for loss or damage by misuse." <small id="ackHow" style="display:block;margin-top:4px">In the build: the employee confirms with an OTP on their own Telegram, or signs the printed sheet (question 1 below).</small></span></label>
+ </div>
+
+ <div class="card qs">
+  <h2>Questions before it is built</h2>
+  <ol>
+   <li><b>The employee's acknowledgement</b>: an OTP to the employee's Telegram (only for those linked to the CALIBER HR bot), the signed printed sheet uploaded, or both? Suggested: OTP where linked, else the signed sheet.</li>
+   <li><b>Photos</b>: compulsory for laptops and mobiles (2 photos: front and the serial sticker), optional for the rest? Suggested: yes.</li>
+   <li><b>The fields</b> of each type in C and D: anything to add or remove (e.g. BitLocker key, antivirus, Windows licence key)? Suggested: licence keys are not kept in HR Pulse, only "Licensed: yes / no".</li>
+   <li><b>Return</b>: at return, HR compares the same numbers, accessories and photos and notes what is missing (amount to recover goes to F&amp;F). Build that now too?</li>
+  </ol>
+ </div>
+</div>
+
+<aside class="side noprint">
+ <div class="card">
+  <h3>Before saving</h3>
+  <div class="meter"><div id="meter" style="width:0"></div></div>
+  <ul class="checks" id="checks"></ul>
+  <button class="btn pri" id="save" style="width:100%">Save and give the asset</button>
+  <p class="note">Saving gives the asset to the person (Employee Master › Assets shows it on their line) and writes the identity sheet. Every change is in the Audit Trail.</p>
+ </div>
+</aside>
+</div>
+</section>
+
+<!-- ============ VIEW 2: SHEET ============ -->
+<section id="v-sheet" hidden>
+ <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:14px">
+  <button class="btn pri" onclick="window.print()">Print / Save PDF</button>
+  <button class="btn" data-go="form">Back to the form</button>
+ </div>
+ <div id="sheet"></div>
+</section>
+
+<!-- ============ VIEW 3: FIND ============ -->
+<section id="v-find" hidden>
+ <div class="card">
+  <h2>Identify an asset</h2>
+  <p class="help">Type any number: asset tag, serial, service tag, IMEI, MAC address, computer name, SIM / ICCID or mobile number, or an Employee ID. A part is enough. HR sees only the assets of its own sites.</p>
+  <div class="find"><input id="q" placeholder="e.g. 4901 5420, 7HXK2Y3, 3C:22:FB, CMLL-MJR-LT042" aria-label="Search"><button class="btn pri" id="qGo">Find</button></div>
+  <div style="margin-top:10px;font-size:13px;color:var(--soft)">Try: <button class="btn small" data-try="7HXK">7HXK</button> <button class="btn small" data-try="356938">356938</button> <button class="btn small" data-try="3C:22">3C:22</button> <button class="btn small" data-try="CMLL21808">CMLL21808</button> <button class="btn small" data-try="8991">8991</button></div>
+  <div class="res" id="res"></div>
+ </div>
+</section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2600);};
+const luhn=s=>{let t=0;for(let i=0;i<s.length;i++){let d=+s[s.length-1-i];if(i%2){d*=2;if(d>9)d-=9}t+=d}return t%10===0};
+const icon={Laptop:'<path d="M4 6h16v10H4zM2 18h20"/>',Desktop:'<path d="M3 4h18v12H3zM8 20h8M12 16v4"/>',Mobile:'<path d="M7 2h10v20H7zM11 18h2"/>',Tablet:'<path d="M5 3h14v18H5zM11 18h2"/>','SIM card':'<path d="M6 2h8l4 4v16H6zM9 12h6v6H9z"/>',Other:'<path d="M12 3l9 5v8l-9 5-9-5V8z"/>'};
+const svg=t=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">${icon[t]}</svg>`;
+
+/* ---------- sample data ---------- */
+const PEOPLE={22518:{id:'CMLL22518',name:'Ravi Kumar Yadav',des:'Data Entry Operator',dep:'MIS',site:'Majri OB',mob:'98•••••214',rep:'Site PM',status:'ACTIVE',holds:['CMLL-MJR-MB011 · Samsung Galaxy A15']},
+ 21808:{id:'CMLL21808',name:'Sunil Wankhede',des:'HR Executive',dep:'Human Resources',site:'Majri OB',mob:'97•••••530',rep:'Office HR',status:'ACTIVE',holds:[]},
+ 15303:{id:'CMLL15303',name:'Priya Deshmukh',des:'Accountant',dep:'Accounts',site:'Chandrapur HO',mob:'99•••••801',rep:'HR Manager',status:'LEFT',holds:[]}};
+const num=s=>String(s).toUpperCase().replace(/^CM[PL]L/,'').replace(/\D/g,'').replace(/^0+/,'');
+
+const TYPES={
+ Laptop:{fields:[
+  ['make','Make',1,'Dell','Brand on the lid'],['model','Model',1,'Latitude 5440','Sticker under the laptop'],
+  ['serial','Serial number',1,'','Sticker under the laptop, or BIOS'],['svc','Service tag / product no.',0,'','Dell: service tag; HP: product no.; Lenovo: MTM'],
+  ['host','Computer name',1,'','Settings › System › About (Device name)','host'],['mac','Wi‑Fi MAC address',1,'','Run getmac /v, or Settings › Network','mac'],
+  ['lan','LAN MAC address',0,'','Run getmac /v','mac'],['cpu','Processor',0,'Intel Core i5‑1335U',''],['ram','RAM',0,'16 GB',''],
+  ['disk','Storage',0,'512 GB SSD',''],['os','Operating system',0,'Windows 11 Pro',''],['lic','Windows licensed',0,'Yes','Settings › Activation','yesno'],
+  ['colour','Colour',0,'Grey','']],
+  acc:[['Charger (adapter)',1,'Adapter serial'],['Laptop bag',1,''],['Mouse',1,''],['Keyboard',0,''],['Headset',0,''],['Docking station',0,'Serial'],['External monitor',0,'Monitor serial']],photos:2},
+ Desktop:{fields:[
+  ['make','Make',1,'HP',''],['model','Model',1,'ProDesk 400 G9',''],['serial','CPU serial number',1,'','Sticker on the back or side'],
+  ['host','Computer name',1,'','Settings › System › About','host'],['mac','LAN MAC address',1,'','Run getmac /v','mac'],
+  ['mon','Monitor make / model',0,'HP P22 G5',''],['monsn','Monitor serial',0,'','Sticker on the back of the monitor'],
+  ['cpu','Processor',0,'Intel Core i5‑12500',''],['ram','RAM',0,'8 GB',''],['disk','Storage',0,'512 GB SSD',''],['os','Operating system',0,'Windows 11 Pro',''],
+  ['ups','UPS serial',0,'',''],['place','Kept at',0,'Site office, HR room','']],
+  acc:[['Keyboard',1,''],['Mouse',1,''],['Monitor',1,'Monitor serial'],['UPS',0,'UPS serial'],['Webcam',0,''],['Speaker',0,'']],photos:2},
+ Mobile:{fields:[
+  ['make','Make',1,'Samsung',''],['model','Model',1,'Galaxy A35',''],['imei1','IMEI 1',1,'','Dial *#06#, or the box','imei'],
+  ['imei2','IMEI 2',0,'','Dial *#06# (two‑SIM phones)','imei'],['serial','Serial number',0,'','Settings › About phone'],
+  ['simno','Mobile number on it',0,'','Company SIM given with it','mobile'],['ram','RAM / storage',0,'8 GB / 128 GB',''],
+  ['colour','Colour',0,'Navy',''],['lock','Screen lock set',0,'Yes','','yesno'],['gacct','Signed in with',0,'Company e‑mail','Google / Samsung account (not the password)']],
+  acc:[['Charger',1,''],['Cable',1,''],['Back cover',1,''],['Screen guard',1,''],['Earphones',0,''],['Box',0,'']],photos:2},
+ Tablet:{fields:[
+  ['make','Make',1,'Lenovo',''],['model','Model',1,'Tab M10',''],['serial','Serial number',1,'','Settings › About'],
+  ['imei1','IMEI (SIM models)',0,'','Dial *#06#','imei'],['mac','Wi‑Fi MAC address',0,'','Settings › About › Status','mac'],['colour','Colour',0,'Grey','']],
+  acc:[['Charger',1,''],['Cover',1,''],['Stylus',0,'']],photos:2},
+ 'SIM card':{fields:[
+  ['carrier','Operator',1,'Jio',''],['simno','Mobile number',1,'','','mobile'],['iccid','SIM number (ICCID)',1,'','Printed on the SIM card, 19–20 figures','iccid'],
+  ['plan','Plan',0,'₹299 / month, company paid',''],['inPhone','Put in phone',0,'','Asset tag of the phone it is in']],
+  acc:[['SIM holder card',0,'']],photos:0},
+ Other:{fields:[
+  ['what','What it is',1,'','e.g. printer, camera, walkie‑talkie'],['make','Make',0,'',''],['model','Model',0,'',''],['serial','Serial number',1,'',''],['notes','Identifying marks',0,'','']],
+  acc:[['Charger / cable',0,''],['Case',0,'']],photos:1}};
+
+const STOCK={Laptop:[{tag:'CMLL-MJR-LT042',make:'Dell',model:'Latitude 5440',serial:'7HXK2Y3',svc:'7HXK2Y3',cpu:'Intel Core i5‑1335U',ram:'16 GB',disk:'512 GB SSD',os:'Windows 11 Pro',cond:'New',buy:{date:'2026-11-28',cost:'72,450',vendor:'Shree Infotech, Nagpur',inv:'SI/26-27/1184',warr:'2029-11-27'}},
+  {tag:'CMLL-MJR-LT037',make:'HP',model:'ProBook 440 G10',serial:'5CD3471QXZ',cpu:'Intel Core i5‑1335U',ram:'8 GB',disk:'512 GB SSD',os:'Windows 11 Pro',cond:'Good',buy:{date:'2025-06-10',cost:'61,900',vendor:'Shree Infotech, Nagpur',inv:'SI/25-26/0412',warr:'2027-06-09'}}],
+ Desktop:[{tag:'CMLL-MJR-DT009',make:'HP',model:'ProDesk 400 G9',serial:'4CE2380BNM',cpu:'Intel Core i5‑12500',ram:'8 GB',disk:'512 GB SSD',os:'Windows 11 Pro',cond:'Good',buy:{date:'2025-02-14',cost:'48,200',vendor:'Shree Infotech, Nagpur',inv:'SI/24-25/2210',warr:'2028-02-13'}}],
+ Mobile:[{tag:'CMLL-MJR-MB014',make:'Samsung',model:'Galaxy A35',serial:'R58X21ABCDE',cond:'New',buy:{date:'2026-12-02',cost:'27,999',vendor:'Mobile World, Chandrapur',inv:'MW/1290',warr:'2027-12-01'}}],
+ Tablet:[],'SIM card':[{tag:'CMLL-MJR-SM021',carrier:'Jio',cond:'New',buy:{date:'2026-10-01',cost:'0',vendor:'Jio corporate',inv:'—',warr:''}}],Other:[]};
+
+/* assets already in the register (for duplicate checks and Identify) */
+const REGISTER=[
+ {tag:'CMLL-MJR-MB011',type:'Mobile',name:'Samsung Galaxy A15',holder:'CMLL22518 · Ravi Kumar Yadav',site:'Majri OB',status:'With the employee',ids:{'IMEI 1':'356938035643809','IMEI 2':'356938035643817','Serial number':'R58W90XYZAB','Mobile number':'98•••••214'},hist:[['Given to Ravi Kumar Yadav','14 Nov 2026, 11:20','Sunil Wankhede (HR) · condition New, 2 photos, OTP acknowledged'],['Entered in the register','12 Nov 2026, 16:05','From invoice MW/1166']]},
+ {tag:'CMLL-MJR-LT031',type:'Laptop',name:'Dell Latitude 3440',holder:'CMLL21808 · Sunil Wankhede',site:'Majri OB',status:'With the employee',ids:{'Serial number':'9JQ4R13','Service tag':'9JQ4R13','Computer name':'CMLL-MJR-LT031','Wi‑Fi MAC':'3C:22:FB:9A:41:07','LAN MAC':'3C:22:FB:9A:41:08'},hist:[['Given to Sunil Wankhede','02 Sep 2026, 10:02','Office HR · condition Good'],['Back from repair','28 Aug 2026, 17:40','Keyboard replaced'],['Sent for repair','19 Aug 2026, 09:15','Keys not working']]},
+ {tag:'CMLL-HO-LT006',type:'Laptop',name:'Lenovo ThinkPad E14',holder:'—',site:'Chandrapur HO',status:'Lost',ids:{'Serial number':'PF3KQ7ZT','Computer name':'CMLL-HO-LT006','Wi‑Fi MAC':'A4:6B:B6:10:2C:9E'},hist:[['Marked lost','05 Dec 2026, 15:30','Last held by CMLL15303 Priya Deshmukh (left) · recovery ₹18,000 in F&F'],['Given to Priya Deshmukh','10 Jan 2025, 12:00','Office HR']]},
+ {tag:'CMLL-MJR-SM019',type:'SIM card',name:'Jio SIM',holder:'CMLL21808 · Sunil Wankhede',site:'Majri OB',status:'With the employee',ids:{'Mobile number':'70•••••112','SIM (ICCID)':'89918740400123456789','In phone':'CMLL-MJR-MB011'},hist:[['Given to Sunil Wankhede','01 Oct 2026, 09:40','Office HR']]}];
+const usedIds=()=>{const m=new Map();for(const a of REGISTER)for(const v of Object.values(a.ids))m.set(v.replace(/[\s:-]/g,'').toUpperCase(),a);return m;};
+
+/* ---------- state ---------- */
+const S={person:PEOPLE[22518],type:'Laptop',src:'stock',stock:STOCK.Laptop[0],vals:{},acc:{},accSn:{},photos:{},saved:null};
+
+function check(kind,v){v=String(v||'').trim();if(!v)return null;
+ const clean=v.replace(/[\s:-]/g,'').toUpperCase(),dup=usedIds().get(clean);
+ if(dup&&!(S.src==='stock'&&S.stock&&dup.tag===S.stock.tag))return {bad:`Already on ${dup.tag} (${dup.holder==='—'?dup.status:dup.holder})`};
+ if(kind==='imei'){if(!/^\d{15}$/.test(clean))return {bad:'An IMEI has 15 figures'};if(!luhn(clean))return {bad:'Not a real IMEI: check the figures'};return {ok:'IMEI checks out'};}
+ if(kind==='mac'){if(!/^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$/i.test(v))return {bad:'Write it as 3C:22:FB:9A:41:07'};return {ok:'MAC address checks out'};}
+ if(kind==='mobile'){if(!/^[6-9]\d{9}$/.test(clean))return {bad:'A 10‑figure mobile number'};return {ok:'Mobile number checks out'};}
+ if(kind==='iccid'){if(!/^\d{19,20}$/.test(clean))return {bad:'An ICCID has 19 or 20 figures'};return {ok:'SIM number checks out'};}
+ if(kind==='host'){if(!/^[A-Z0-9-]{3,15}$/i.test(v))return {bad:'3–15 letters, figures or -'};return {ok:'Computer name checks out'};}
+ return {ok:'Not on any other asset'};}
+
+/* ---------- render form ---------- */
+function renderPerson(){const p=S.person,box=$('#person');
+ if(!p){box.innerHTML='<p class="msg bad" style="margin-top:10px">No Employee Master line holds this number.</p>';return;}
+ const left=p.status==='LEFT';
+ box.innerHTML=`<div class="person"><div class="av">${esc(p.name.split(' ').map(w=>w[0]).slice(0,2).join(''))}</div><div>
+  <b>${esc(p.name)}</b> <span class="badge ${left?'bad':'ok'}">${esc(p.status)}</span>
+  <div class="kv"><span>Employee ID <b>${p.id}</b></span><span>Designation <b>${esc(p.des)}</b></span><span>Department <b>${esc(p.dep)}</b></span><span>Site <b>${esc(p.site)}</b></span><span>Mobile <b>${p.mob}</b></span><span>Reports to <b>${esc(p.rep)}</b></span></div>
+  <div class="holds">${left?'<span class="msg bad">This person has left: an asset cannot be given.</span>':p.holds.length?'Already holds: '+p.holds.map(h=>`<span class="chip">${esc(h)}</span>`).join(''):'Holds no asset now.'}</div></div></div>`;}
+function renderTypes(){$('#types').innerHTML=Object.keys(TYPES).map(t=>`<button data-type="${esc(t)}" aria-pressed="${t===S.type}">${svg(t)}${esc(t)}</button>`).join('');}
+function renderSrc(){$$('[data-src]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.src===S.src));
+ const list=STOCK[S.type]||[];
+ if(S.src==='stock'){$('#srcBox').innerHTML=list.length?`<label style="grid-column:1/-1"><span>Asset from stock <span class="req">*</span></span><select id="stockSel">${list.map((a,i)=>`<option value="${i}" ${S.stock===a?'selected':''}>${esc(a.tag)} · ${esc([a.make,a.model||a.carrier].filter(Boolean).join(' '))}${a.serial?' · SN '+esc(a.serial):''} · ${esc(a.cond)}</option>`).join('')}</select><small>Available ${esc(S.type.toLowerCase())}s of Majri OB, not kept for a joining form. Numbers already in the register are filled in; check them against the asset in hand.</small></label>`:`<p class="msg bad" style="grid-column:1/-1">No ${esc(S.type.toLowerCase())} in stock at Majri OB. Choose "New asset" to enter one.</p>`;
+  const s=$('#stockSel');if(s)s.onchange=()=>{S.stock=list[+s.value];fillFromStock();renderAll();};}
+ else $('#srcBox').innerHTML=`<label>Asset tag<input readonly value="Given on save (CMLL-MJR-${{Laptop:'LT',Desktop:'DT',Mobile:'MB',Tablet:'TB','SIM card':'SM',Other:'OT'}[S.type]}…)"></label><label>Site<input readonly value="Majri OB (the person's site)"></label><label>Category<input readonly value="${esc(S.type)}"></label>`;}
+function fillFromStock(){S.vals={};if(S.src==='stock'&&S.stock){for(const [k] of TYPES[S.type].fields)if(S.stock[k])S.vals[k]=S.stock[k];if(S.stock.cond)S.cond=S.stock.cond;}
+ const acc=TYPES[S.type].acc;S.acc={};S.accSn={};acc.forEach(([n,def])=>S.acc[n]=!!def);S.photos={};}
+function renderIds(){const T=TYPES[S.type];
+ $('#idBox').innerHTML=T.fields.map(([k,l,req,ph,where,kind])=>{const v=S.vals[k]||'',c=kind&&kind!=='yesno'||['serial','svc','monsn','ups'].includes(k)?check(kind,v):null;
+  const ctl=kind==='yesno'?`<select data-k="${k}"><option value="">—</option>${['Yes','No'].map(o=>`<option ${v===o?'selected':''}>${o}</option>`).join('')}</select>`
+   :`<input data-k="${k}" data-kind="${kind||''}" value="${esc(v)}" placeholder="${esc(ph)}" class="${c?c.bad?'badf':'okf':''}">`;
+  return `<label><span>${esc(l)}${req?' <span class="req">*</span>':''}${where?` <span class="where" title="${esc(where)}">ⓘ</span>`:''}</span>${ctl}<span class="msg ${c?c.bad?'bad':'ok':''}" data-m="${k}">${c?esc(c.bad||c.ok):where?`<small>${esc(where)}</small>`:''}</span></label>`;}).join('');
+ $$('#idBox [data-k]').forEach(el=>{el.oninput=el.onchange=()=>{S.vals[el.dataset.k]=el.value;const kind=el.dataset.kind,k=el.dataset.k;
+  if(el.tagName==='INPUT'&&(kind||['serial','svc','monsn','ups'].includes(k))){const c=check(kind,el.value),m=$(`[data-m="${k}"]`);el.className=c?c.bad?'badf':'okf':'';m.className='msg '+(c?c.bad?'bad':'ok':'');m.textContent=c?(c.bad||c.ok):'';}
+  renderChecks();};});}
+function renderAcc(){$('#accBox').innerHTML=TYPES[S.type].acc.map(([n,,sn])=>`<div class="a ${S.acc[n]?'on':''}"><input type="checkbox" data-acc="${esc(n)}" ${S.acc[n]?'checked':''} aria-label="${esc(n)}"><span>${esc(n)}</span>${sn?`<input type="text" data-accsn="${esc(n)}" placeholder="${esc(sn)}" value="${esc(S.accSn[n]||'')}" ${S.acc[n]?'':'disabled'}>`:'<span></span>'}</div>`).join('')||'<p class="help">Nothing goes with it.</p>';
+ $$('[data-acc]').forEach(c=>c.onchange=()=>{S.acc[c.dataset.acc]=c.checked;renderAcc();renderChecks();});
+ $$('[data-accsn]').forEach(c=>c.oninput=()=>{S.accSn[c.dataset.accsn]=c.value;});}
+const PH={Laptop:['Front (lid)','Serial sticker','Screen on','Charger'],Desktop:['CPU and monitor','Serial sticker','Monitor serial','Desk set‑up'],Mobile:['Front','Back','IMEI screen (*#06#)','Box label'],Tablet:['Front','Back','Serial',''],'SIM card':['SIM card','','',''],Other:['The item','Serial / label','','']};
+function renderPhotos(){const T=TYPES[S.type],need=T.photos;$('#phNeed').textContent=need?`(at least ${need}; up to 4, JPEG or PNG, 3 MB each)`:'(optional)';
+ $('#photos').innerHTML=PH[S.type].filter(Boolean).map((l,i)=>`<div class="ph ${S.photos[i]?'done':''}" role="button" tabindex="0" data-ph="${i}">${S.photos[i]?`✓ <b>${esc(l)}</b>IMG_${2041+i}.jpg · 1.2 MB`:`<span><b>${esc(l)}</b>${i<need?'Needed · ':''}Tap to take or choose</span>`}</div>`).join('');
+ $$('[data-ph]').forEach(e=>e.onclick=e.onkeydown=ev=>{if(ev.type==='keydown'&&ev.key!=='Enter'&&ev.key!==' ')return;ev.preventDefault();S.photos[e.dataset.ph]=!S.photos[e.dataset.ph];renderPhotos();renderChecks();});}
+function renderBuy(){const b=S.src==='stock'&&S.stock?S.stock.buy:null;
+ $('#buyHelp').textContent=b?'From the asset register, as entered when it was bought. It cannot be changed here.':'A new asset is entered in the register with these, then given in the same save.';
+ const f=[['Purchase date',b?.date,'date'],['Cost (₹)',b?.cost,''],['Vendor',b?.vendor,''],['Invoice no.',b?.inv,''],['Warranty ends',b?.warr,'date'],['Invoice copy',b?'On the register (PDF)':'',b?'':'file']];
+ $('#buyBox').innerHTML=f.map(([l,v,t])=>`<label><span>${l}${!b&&['Purchase date','Cost (₹)'].includes(l)?' <span class="req">*</span>':''}</span><input ${b?'readonly':''} type="${b?'text':t||'text'}" value="${esc(b&&t==='date'&&v?v.split('-').reverse().join('-'):v||'')}"></label>`).join('');}
+function renderChecks(){const T=TYPES[S.type],p=S.person,list=[];
+ list.push([!!p&&p.status!=='LEFT','Employee found and working']);
+ list.push([S.src==='new'||!!S.stock,S.src==='stock'?'Asset chosen from stock':'New asset']);
+ const req=T.fields.filter(f=>f[2]),miss=req.filter(f=>!String(S.vals[f[0]]||'').trim());
+ list.push([!miss.length,miss.length?`Fill ${miss.map(f=>f[1]).join(', ')}`:'Every required number filled']);
+ const bad=T.fields.filter(f=>{const c=check(f[5],S.vals[f[0]]);return c&&c.bad&&(f[5]||['serial','svc','monsn','ups'].includes(f[0]));});
+ list.push([!bad.length,bad.length?`Fix ${bad.map(f=>f[1]).join(', ')}`:'No number is on another asset']);
+ const ph=Object.values(S.photos).filter(Boolean).length;list.push([ph>=T.photos,T.photos?`Photos ${ph} of ${T.photos} needed`:'Photos (optional)']);
+ list.push([$('#ack').checked,'Employee has acknowledged']);
+ const done=list.filter(x=>x[0]).length;$('#meter').style.width=Math.round(done/list.length*100)+'%';
+ $('#checks').innerHTML=list.map(([ok,t])=>`<li class="${ok?'ok':(t.startsWith('Fix')?'bad':'')}">${esc(t)}</li>`).join('');
+ $('#save').disabled=done!==list.length;}
+function renderAll(){renderPerson();renderTypes();renderSrc();renderIds();renderAcc();$('#cond').value=S.cond||'Good';renderPhotos();renderBuy();renderChecks();}
+
+$('#findEmp').onclick=()=>{S.person=PEOPLE[num($('#empId').value)]||null;renderPerson();renderChecks();};
+$('#empId').onkeydown=e=>{if(e.key==='Enter')$('#findEmp').click();};
+$('#types').onclick=e=>{const b=e.target.closest('[data-type]');if(!b)return;S.type=b.dataset.type;S.stock=(STOCK[S.type]||[])[0]||null;if(!S.stock)S.src='new';fillFromStock();renderAll();};
+$$('[data-src]').forEach(b=>b.onclick=()=>{S.src=b.dataset.src;S.stock=S.src==='stock'?(STOCK[S.type]||[])[0]||null:null;fillFromStock();renderAll();});
+$('#ack').onchange=renderChecks;$('#cond').onchange=()=>S.cond=$('#cond').value;
+
+/* ---------- save → sheet ---------- */
+$('#save').onclick=()=>{const T=TYPES[S.type];const tag=S.src==='stock'&&S.stock?S.stock.tag:`CMLL-MJR-${{Laptop:'LT',Desktop:'DT',Mobile:'MB',Tablet:'TB','SIM card':'SM',Other:'OT'}[S.type]}043`;
+ S.saved={tag,type:S.type,p:S.person,ids:T.fields.filter(f=>S.vals[f[0]]).map(f=>[f[1],S.vals[f[0]]]),acc:T.acc.filter(a=>S.acc[a[0]]).map(a=>a[0]+(S.accSn[a[0]]?` (SN ${S.accSn[a[0]]})`:'')),
+  cond:$('#cond').value,marks:$('#marks').value,photos:Object.values(S.photos).filter(Boolean).length,given:$('#givenOn').value,ret:$('#returnBy').value,purpose:$('#purpose').value,buy:S.src==='stock'&&S.stock?S.stock.buy:null};
+ toast(`${tag} given to ${S.person.name}`);show('sheet');};
+function qr(text){let h=0;for(const c of text)h=(h*31+c.charCodeAt(0))>>>0;const n=25,s=[];const rnd=()=>{h^=h<<13;h^=h>>>17;h^=h<<5;return (h>>>0)/4294967296;};
+ const fin=(x,y)=>[[0,0],[n-7,0],[0,n-7]].some(([a,b])=>x>=a&&x<a+7&&y>=b&&y<b+7);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){let on;if(fin(x,y)){const [a,b]=[[0,0],[n-7,0],[0,n-7]].find(([a,b])=>x>=a&&x<a+7&&y>=b&&y<b+7),dx=x-a,dy=y-b;on=dx===0||dy===0||dx===6||dy===6||(dx>1&&dx<5&&dy>1&&dy<5);}else on=rnd()<.47;if(on)s.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);}
+ return `<svg viewBox="0 0 ${n} ${n}" fill="#1c1530" shape-rendering="crispEdges" role="img" aria-label="QR code of ${esc(text)}">${s.join('')}</svg>`;}
+const dmy=d=>d?d.split('-').reverse().join('-'):'—';
+function renderSheet(){const a=S.saved;if(!a){$('#sheet').innerHTML='<div class="card empty">Fill the form and press <b>Save and give the asset</b>: its identity sheet shows here.<br><br><button class="btn pri" data-go="form">Go to the form</button></div>';return;}
+ const rows=r=>r.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('');
+ $('#sheet').innerHTML=`<div class="sheet"><div class="band"><div><div style="font-size:12px;opacity:.85">CALIBER · HR Pulse · Asset identity sheet</div><b>${esc(a.tag)}</b> · ${esc(a.type)}</div><div style="font-size:13px;text-align:right">Given on ${dmy(a.given)}<br>Majri OB</div></div>
+ <div class="body"><div>
+  <h4>Given to</h4><table>${rows([['Employee',`${a.p.name} (${a.p.id})`],['Designation · department',`${a.p.des} · ${a.p.dep}`],['Site',a.p.site],['Purpose',a.purpose],['Return by',a.ret?dmy(a.ret):'While in service']])}</table>
+  <h4>Identification</h4><table>${rows(a.ids)}</table>
+  <h4>Accessories</h4><table>${rows([['Given with it',a.acc.join(', ')||'None']])}</table>
+  <h4>Condition</h4><table>${rows([['At handover',a.cond],['Marks already on it',a.marks||'None noted'],['Photos',a.photos?`${a.photos} kept with the handover`:'None']])}</table>
+  ${a.buy?`<h4>Purchase</h4><table>${rows([['Bought on',dmy(a.buy.date)],['Vendor · invoice',`${a.buy.vendor} · ${a.buy.inv}`],['Warranty ends',dmy(a.buy.warr)]])}</table>`:''}
+ </div><div class="qr">${qr(a.tag)}<div style="margin-top:6px">Scan: tag ${esc(a.tag)}<br>(plain text, no website needed)</div>
+  <div style="margin-top:16px;padding:10px;border:1px solid #e4daee;border-radius:10px;text-align:left"><b style="color:#1d7a46">✓ Acknowledged</b><br>${esc(a.p.name)}<br>OTP on Telegram<br>${dmy(a.given)}, 11:42</div></div></div>
+ <div style="padding:0 22px 18px"><div class="signs"><div>Employee's signature<br>${esc(a.p.name)}</div><div>Given by (HR)<br>Sunil Wankhede</div><div>Site PM / IT</div></div>
+  <p style="font-size:12px;color:#5d5470;margin:14px 0 0">I have received the asset and accessories above, in the condition and with the numbers written here. I will return them when asked or when I leave, and I am responsible for loss or damage by misuse.</p></div>
+ <div class="foot">Printed 17-12-2026, 11:45 by Sunil Wankhede · Sample sheet for the preview</div></div>`;}
+
+/* ---------- identify ---------- */
+function find(q){q=q.trim();const box=$('#res');if(!q){box.innerHTML='';return;}
+ const n=q.replace(/[\s:-]/g,'').toUpperCase(),hl=v=>{const raw=String(v),cl=raw.replace(/[\s:-]/g,'').toUpperCase(),i=cl.indexOf(n);if(i<0||n.length<3)return esc(raw);
+  // map clean index back to raw positions
+  let c=0,s=-1,e=-1;for(let j=0;j<raw.length;j++){if(/[\s:-]/.test(raw[j]))continue;if(c===i)s=j;if(c===i+n.length-1){e=j+1;break;}c++;}return s<0?esc(raw):esc(raw.slice(0,s))+'<mark>'+esc(raw.slice(s,e))+'</mark>'+esc(raw.slice(e));};
+ const hits=REGISTER.filter(a=>n.length>=3&&[a.tag,a.holder,...Object.values(a.ids)].some(v=>String(v).replace(/[\s:-]/g,'').toUpperCase().includes(n)));
+ box.innerHTML=hits.length?hits.map(a=>{const tone=a.status==='Lost'?'bad':a.status==='With the employee'?'ok':'wait';
+  return `<div class="hit"><div><h3>${hl(a.tag)} <span class="badge ${tone}">${esc(a.status)}</span></h3><div style="color:var(--soft);font-size:14px;margin-bottom:8px">${esc(a.type)} · ${esc(a.name)} · ${esc(a.site)}</div>
+   <div style="font-size:14px;margin-bottom:8px">Held by <b>${hl(a.holder)}</b></div><dl class="ids">${Object.entries(a.ids).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${hl(v)}</dd>`).join('')}</dl>
+   <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-go="sheet">Identity sheet</button><button class="btn small" onclick="toast('Take back opens here in the build')">Take back</button></div></div>
+   <div><b style="font-size:14px">History</b><ul class="tl">${a.hist.map(([w,t,d])=>`<li><b>${esc(w)}</b><br><small>${esc(t)} · ${esc(d)}</small></li>`).join('')}</ul></div></div>`;}).join('')
+  :`<p class="help" style="margin-top:12px">${n.length<3?'Type at least 3 letters or figures.':'No asset of your sites has this number.'}</p>`;}
+$('#qGo').onclick=()=>find($('#q').value);$('#q').oninput=()=>find($('#q').value);
+$$('[data-try]').forEach(b=>b.onclick=()=>{$('#q').value=b.dataset.try;find(b.dataset.try);});
+
+/* ---------- views ---------- */
+function show(v){$$('.views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===v));['form','sheet','find'].forEach(x=>$('#v-'+x).hidden=x!==v);if(v==='sheet')renderSheet();window.scrollTo({top:0,behavior:'smooth'});}
+$$('.views button').forEach(b=>b.onclick=()=>show(b.dataset.view));
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)show(g.dataset.go);});
+
+fillFromStock();renderAll();
+</script>
+</body>
+</html>
