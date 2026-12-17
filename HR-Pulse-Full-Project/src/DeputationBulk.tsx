@@ -64,9 +64,10 @@ function SiteList({grant, group, onSaved}: {grant: string; group: BulkGroup; onS
   return <div className="rect-otp" role="group" aria-label={`Count at ${site}`}>
     <h3>{site} · {group.lines.length} {group.lines.length === 1 ? 'entry' : 'entries'}</h3>
     {problem && <p className="error" role="alert">{problem}</p>}
-    {!result && <div className="attendance-table"><table aria-label={`Entries for ${site}`}><thead><tr><th>Employee</th><th>Working at</th><th>Dates</th><th>Days ticked</th><th>Machine ID there</th></tr></thead>
+    {!result && <div className="attendance-table dep-bulk"><table aria-label={`Entries for ${site}`}><thead><tr><th>Employee</th><th>Working at · dates</th><th>Machine ID there</th></tr></thead>
       <tbody>{group.lines.map((l, i) => <tr key={`${l.code}-${l.from}-${l.workSite}`}>
-        <td><strong>{l.name}</strong> <small>{l.code}</small></td><td>{l.workSite || '—'}</td><td>{dates(l)}</td><td>{l.days}</td>
+        <td><strong>{l.name}</strong> <small>{l.code}</small></td>
+        <td>{l.workSite || '—'}<small>{dates(l)} · {l.days} {l.days === 1 ? 'day' : 'days'} ticked</small></td>
         <td>{waiting ? l.machineId || 'None (trip cards only)' : <input aria-label={`Machine ID of ${l.code} at ${l.workSite}`} value={machine[i] || ''} placeholder="Blank: trip cards only"
           disabled={Boolean(l.problem)} onChange={e => setMachine(m => ({...m, [i]: e.target.value}))}/>}</td></tr>)}</tbody></table></div>}
     {refused.length > 0 && <div className="roster-warn" role="status" aria-label={`Left out at ${site}`}><b>Left out ({refused.length}):</b>
