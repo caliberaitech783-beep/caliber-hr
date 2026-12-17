@@ -9,17 +9,20 @@ import {siteNameChoices} from './offeredSites';
    site's machines for some dates. HR enters the Employee ID, the site where he works, the machine user ID he punches with
    there, the dates and a reason; the OTP of his own site's PM saves it (owner, 14 Dec 2026; a Director's before). On those dates his punches there count at his home site
    (Other Staff, Rectification, Final Report, Pulse-II), and the other site leaves them out. Ending early also needs the OTP.
+   A driver or operator (attendance on trip cards) may leave the machine user ID blank (owner, 17 Dec 2026): the entry then
+   moves only his trip card duties, no machine punch.
    Server: server/dat-deputation.mjs. */
 
 type Entry={id:string;code:string;name:string;homeSite:string;workSite:string;machineId:string;from:string;to:string;reason:string;status:string;addedBy:string;endedBy:string;endReason:string};
 type Pending={id:string;kind:'add'|'end';code:string;name:string;workSite:string;machineId:string;from:string;to:string;endDate?:string;sentTo?:string[];requestedBy:string;expires:string;others?:{code:string;name:string}[]};
 type View={site:string;today:string;entries:Entry[];machineSites:string[];approval:{canRequest:boolean;officeHr:string[];pms?:{username:string;connected:boolean}[];pending:Pending[]}};
-type Line={registerId:string;code:string;name:string;designation:string;department:string};
+type Line={registerId:string;code:string;name:string;designation:string;department:string;tripCard?:boolean};
 type Check={workSite:string;machineId:string;lines:{code:string;name:string;site:string}[];punches:number};
 
 const dmy=(d:string)=>d?d.split('-').reverse().join('-'):'—';
 const time=(at:string)=>new Date(at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:true}).toUpperCase();
 const statusOf=(e:Entry,today:string)=>e.status==='CANCELLED'?'Cancelled':e.to<today?'Ended':e.from>today?'Starts later':'In force';
+const machineText=(id:string)=>id||'None (trip cards only)';
 const sortValue=(e:Entry,key:string)=>key==='code'?e.code:key==='name'?e.name:key==='home'?e.homeSite:key==='work'?e.workSite:key==='machine'?e.machineId:key==='from'?e.from:key==='to'?e.to:key==='status'?e.status:key==='reason'?e.reason:e.addedBy;
 
 /* Opened from a line of Trip card and logbook › At another site (owner, 14 Dec 2026: "Haan, laga do"): the form comes
@@ -47,6 +50,7 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
  const run=async(name:string,fn:()=>Promise<void>)=>{setBusy(name);setProblem('');setDone('');try{await fn();}catch(e){setProblem((e as Error).message);}finally{setBusy('');}};
  const findEmployee=()=>run('find',async()=>{setLine(null);setLine(await api<Line>(grant,'attendance/dat/deputation/employee?'+new URLSearchParams({site,id:employeeId.trim()})));});
  const checkId=()=>run('check',async()=>{
+  if(!machineId.trim()&&line?.tripCard)throw new Error('No machine user ID: nothing to check. Only his trip card duties move.');
   if(!workSite||!machineId.trim()||!from||!to)throw new Error('Choose the site, the machine user ID and the dates first.');
   setCheck(await api<Check>(grant,'attendance/dat/deputation/check?'+new URLSearchParams({site,workSite,machineId:machineId.trim(),from,to})));
  });
@@ -75,11 +79,12 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
   const otp=(otps[p.id]||'').trim();
   if(!/^\d{6}$/.test(otp))throw new Error(`Enter the 6-digit OTP the PM told you for ${p.code} ${p.name}.`);
   try{
-   const out=await api<{kind:string;code:string;name:string;workSite:string;from?:string;to?:string;endDate?:string;cancelled?:boolean}>(grant,'attendance/dat/deputation/verify','POST',{site,id:p.id,otp},90_000);
+   const out=await api<{kind:string;code:string;name:string;workSite:string;machineId?:string;from?:string;to?:string;endDate?:string;cancelled?:boolean}>(grant,'attendance/dat/deputation/verify','POST',{site,id:p.id,otp},90_000);
    setOtps(o=>({...o,[p.id]:''}));await load(site);
    if(out.kind==='add'){setLine(null);setEmployeeId('');setMachineId('');setReason('');setCheck(null);}
    if(out.kind==='add'){setSaved(true);onSaved?.();}
-   setDone(out.kind==='add'?`Saved: ${out.code} ${out.name} works at ${out.workSite} from ${dmy(out.from||'')} to ${dmy(out.to||'')}. His punches there count at ${site} on those dates. Days already locked: press Final Report › Refresh leave / OD / punches on locked days at ${site} and at ${out.workSite}.`
+   setDone(out.kind==='add'?(out.machineId?`Saved: ${out.code} ${out.name} works at ${out.workSite} from ${dmy(out.from||'')} to ${dmy(out.to||'')}. His punches there count at ${site} on those dates. Days already locked: press Final Report › Refresh leave / OD / punches on locked days at ${site} and at ${out.workSite}.`
+    :`Saved: ${out.code} ${out.name} works at ${out.workSite} from ${dmy(out.from||'')} to ${dmy(out.to||'')}. His trip card duties there count at ${site} on those dates (Pulse-II takes it within a minute). No machine punch is moved.`)
     :out.cancelled?`Cancelled: ${out.code} ${out.name} no longer works at ${out.workSite} on any date.`:`Ended: ${out.code} ${out.name} works at ${out.workSite} up to ${dmy(out.endDate||'')}.`);
   }catch(e){setOtps(o=>({...o,[p.id]:''}));throw e;}
  });
@@ -110,12 +115,12 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
     </div>
     <div className="roster-filters">
      <label>Working at<select value={workSite} onChange={e=>{setWorkSite(e.target.value);setCheck(null);}}><option value="">Select site</option>{siteNameChoices(view.machineSites,workSite).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
-     <label>Machine user ID there<input value={machineId} placeholder="ID on that site's machine" onChange={e=>{setMachineId(e.target.value);setCheck(null);}}/></label>
+     <label>{line?.tripCard?'Machine user ID there (optional)':'Machine user ID there'}<input value={machineId} placeholder={line?.tripCard?'Blank: trip cards only':"ID on that site's machine"} onChange={e=>{setMachineId(e.target.value);setCheck(null);}}/></label>
      <label>From date<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setCheck(null);}}/></label>
      <label>To date<input type="date" value={to} min={from||undefined} onChange={e=>{setTo(e.target.value);setCheck(null);}}/></label>
      <button type="button" disabled={Boolean(busy)} onClick={()=>void checkId()}>{busy==='check'?'Checking…':'Check machine ID'}</button>
     </div>
-    <p className="roster-hint">Machine user ID: at Jayant and Dudhichua the A-Form No. he is enrolled with on that site's machine; at the other sites his Employee ID number.</p>
+    <p className="roster-hint">Machine user ID: at Jayant and Dudhichua the A-Form No. he is enrolled with on that site's machine; at the other sites his Employee ID number.{line?.tripCard?` ${line.code} is a driver / operator: leave it blank when he works there on trip cards only. Then only his trip card duties count at ${view.site}; type it only if he also punches on that site's machine.`:''}</p>
     {check&&<p className={check.lines.length?'roster-warn':'roster-hint'} role="status" aria-label="Machine ID check">At {check.workSite}, ID {check.machineId} has {check.punches} punch{check.punches===1?'':'es'} in these dates. {check.lines.length?`In Employee Master there it is ${check.lines.map(l=>`${l.code} ${l.name} (${l.site})`).join(', ')}: on these dates those punches will count for ${line?`${line.code} ${line.name}`:'this employee'}.`:'It is no Employee Master line there.'}</p>}
     <label className="rect-otp-remark">Reason<input value={reason} maxLength={200} placeholder="For example: sent to Jayant for drilling work" onChange={e=>setReason(e.target.value)}/></label>
     <div className="rect-otp-send">
@@ -124,7 +129,7 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
     </div>
    </div>}
    {waiting.map(p=><div key={p.id} className="rect-otp-enter" role="group" aria-label={`Enter the PM's OTP for ${p.code}`}>
-    <p><KeyRound/>{p.kind==='end'?'End':'Add'}: <b>{p.code} {p.name}</b> at {p.workSite} (machine ID {p.machineId}), {p.kind==='end'?`up to ${dmy(p.endDate||'')}`:`${dmy(p.from)} to ${dmy(p.to)}`}. OTP sent on CMLLHRBOT to {(p.sentTo||[]).join(', ')} (PM) by {p.requestedBy}, valid till {time(p.expires)}.</p>
+    <p><KeyRound/>{p.kind==='end'?'End':'Add'}: <b>{p.code} {p.name}</b> at {p.workSite} ({p.machineId?`machine ID ${p.machineId}`:'trip cards only, no machine ID'}), {p.kind==='end'?`up to ${dmy(p.endDate||'')}`:`${dmy(p.from)} to ${dmy(p.to)}`}. OTP sent on CMLLHRBOT to {(p.sentTo||[]).join(', ')} (PM) by {p.requestedBy}, valid till {time(p.expires)}.</p>
     {approval.canRequest&&<><input aria-label={`PM's OTP for ${p.code}`} name={`depute-otp-${p.id}`} autoComplete="off" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otps[p.id]||''} onChange={e=>setOtps(o=>({...o,[p.id]:e.target.value.replace(/\D/g,'')}))}/>
      <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void verify(p)}>{busy==='verify:'+p.id?'Checking…':'Verify and save'}</button>
      <button type="button" disabled={Boolean(busy)} onClick={()=>void cancel(p)}>{busy==='cancel:'+p.id?'Cancelling…':'Cancel this request'}</button></>}
@@ -139,7 +144,7 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
    </div>}
    {!start&&<div className="attendance-table"><table aria-label={`Working at another site · ${view.site}`}><thead><tr>
     {head('code','Employee ID')}{head('name','Name')}{head('home','Own site')}{head('work','Working at')}{head('machine','Machine ID there')}{head('from','From')}{head('to','To')}{head('status','Status')}{head('reason','Reason')}{head('by','Added by')}<th>Action</th></tr></thead>
-    <tbody>{sorted.length?sorted.map(e=><tr key={e.id}><td>{e.code}</td><td>{e.name}</td><td>{e.homeSite}</td><td>{e.workSite}</td><td>{e.machineId}</td><td>{dmy(e.from)}</td><td>{dmy(e.to)}</td>
+    <tbody>{sorted.length?sorted.map(e=><tr key={e.id}><td>{e.code}</td><td>{e.name}</td><td>{e.homeSite}</td><td>{e.workSite}</td><td>{machineText(e.machineId)}</td><td>{dmy(e.from)}</td><td>{dmy(e.to)}</td>
      <td>{statusOf(e,today)}{e.endedBy?` (${e.endReason})`:''}</td><td>{e.reason}</td><td>{e.addedBy}</td>
      <td>{approval.canRequest&&e.status==='ACTIVE'&&e.homeSite===view.site&&e.to>=today?<button type="button" className="link-button" onClick={()=>setEnding({id:e.id,endDate:today<e.from?e.from:today,reason:''})}>End early</button>:''}</td></tr>)
      :<tr><td colSpan={11}>No one of {view.site} works at another site, and no one of another site works here.</td></tr>}</tbody></table></div>}

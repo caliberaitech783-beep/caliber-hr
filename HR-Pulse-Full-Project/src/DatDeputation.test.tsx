@@ -80,3 +80,44 @@ it('a login that is not the Office HR sees the entries and who may add them', as
  expect((await screen.findByText(/Only the Office HR of Dudhichua OB East \(damini\)/)).textContent).toContain('or an HR administrator');
  expect(screen.queryByRole('group',{name:'Add working at another site'})).toBeNull();
 });
+
+/* Owner, 17 Dec 2026, on CMLL12752 (Diesel Bowser Driver, on trip cards): "Yes, make it optional". */
+it('a driver may leave the machine user ID blank: the entry then moves only his trip cards', async()=>{
+ const calls:{url:string;body?:Record<string,unknown>}[]=[];
+ let pending:unknown[]=[],entries:unknown[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+  const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
+  if(url.includes('/lookups'))return Response.json([{kind:'sites',name:'Dudhichua OB West'},{kind:'sites',name:'Dudhichua OB East'}]);
+  if(url.includes('dat/deputation/employee'))return Response.json({registerId:'reg-m',code:'CMLL12752',name:'MANJESH KUMAR',designation:'DIESEL BOWSER DRIVER',department:'HSD',tripCard:true});
+  if(url.includes('dat/deputation/otp')){pending=[{id:ID,kind:'add',code:'CMLL12752',name:'MANJESH KUMAR',workSite:'Dudhichua OB East',machineId:'',from:'2026-12-01',to:'2026-12-10',sentTo:['arunsoni'],requestedBy:'HR',expires:'2026-12-08T09:00:00Z'}];return Response.json({id:ID});}
+  if(url.includes('dat/deputation/verify')){
+   pending=[];entries=[{id:'e1',code:'CMLL12752',name:'MANJESH KUMAR',homeSite:'Dudhichua OB West',workSite:'Dudhichua OB East',machineId:'',from:'2026-12-01',to:'2026-12-10',reason:'Trip card duty',status:'ACTIVE',addedBy:'hr (PM\'s OTP)',endedBy:'',endReason:''}];
+   return Response.json({kind:'add',code:'CMLL12752',name:'MANJESH KUMAR',workSite:'Dudhichua OB East',machineId:'',from:'2026-12-01',to:'2026-12-10'});
+  }
+  if(url.includes('dat/deputation'))return Response.json({site:'Dudhichua OB West',today:'2026-12-08',entries,machineSites:['Dudhichua OB East'],
+   approval:{canRequest:true,officeHr:['hr'],pms:[{username:'arunsoni',connected:true}],pending}});
+  return Response.json({});
+ }));
+ render(<DatDeputation grant={grant}/>);
+ fireEvent.change(await screen.findByRole('combobox',{name:'His own site'}),{target:{value:'Dudhichua OB West'}});
+ const form=await screen.findByRole('group',{name:'Add working at another site'});
+ fireEvent.change(within(form).getByRole('textbox',{name:'Employee ID'}),{target:{value:'CMLL12752'}});
+ fireEvent.click(within(form).getByRole('button',{name:'Find'}));
+ await screen.findByLabelText('Employee found');
+ const machine=within(form).getByRole('textbox',{name:'Machine user ID there (optional)'}) as HTMLInputElement;
+ expect(machine.placeholder).toBe('Blank: trip cards only');
+ expect(form.textContent).toContain('CMLL12752 is a driver / operator: leave it blank when he works there on trip cards only');
+ fireEvent.change(within(form).getByRole('combobox',{name:'Working at'}),{target:{value:'Dudhichua OB East'}});
+ fireEvent.change(within(form).getByLabelText('From date'),{target:{value:'2026-12-01'}});
+ fireEvent.change(within(form).getByLabelText('To date'),{target:{value:'2026-12-10'}});
+ fireEvent.change(within(form).getByRole('textbox',{name:'Reason'}),{target:{value:'Trip card duty at Dudhichua OB East'}});
+ fireEvent.click(within(form).getByRole('button',{name:'Request OTP'}));
+ const enter=await screen.findByRole('group',{name:"Enter the PM's OTP for CMLL12752"});
+ expect(enter.textContent).toContain('trip cards only, no machine ID');
+ expect(calls.find(c=>c.url.includes('deputation/otp'))!.body!.machineId).toBe('');
+ fireEvent.change(within(enter).getByRole('textbox',{name:"PM's OTP for CMLL12752"}),{target:{value:'123456'}});
+ fireEvent.click(within(enter).getByRole('button',{name:'Verify and save'}));
+ await waitFor(()=>expect(screen.getByRole('status',{name:''}).textContent).toContain('His trip card duties there count at Dudhichua OB West on those dates'));
+ const table=screen.getByRole('table',{name:'Working at another site · Dudhichua OB West'});
+ expect(within(table).getByText('None (trip cards only)')).toBeTruthy();
+});
