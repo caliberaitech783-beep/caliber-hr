@@ -24,13 +24,20 @@
    POST attendance/dat/deputation/otp {site,employeeId,workSite,machineId,from,to,reason}
    POST attendance/dat/deputation/end/otp {site,id,endDate,reason}
    POST attendance/dat/deputation/verify {site,id,otp}                     → saves (or ends) the entry
-   POST attendance/dat/deputation/cancel {site,id}                         → the waiting OTP stops working */
+   POST attendance/dat/deputation/cancel {site,id}                         → the waiting OTP stops working
+   POST attendance/dat/deputation/bulk/otp {site,reason,lines:[{employeeId,workSite,machineId,from,to}]}
+        → one OTP of the home site's PM for every line that can be saved (owner, 17 Dec 2026, on Trip card and logbook ›
+          At another site: "i need the bulk option selection here....and the same multiple option for approval").
+          Each line is checked as one entry is; a line that cannot be saved is named and left out. verify then saves each
+          line on its own savepoint: one refused meanwhile is named, the rest are saved (hr_dat_edit_requests action DEPUTE_BULK). */
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {employeeNumber} from './employee-number.mjs';
 import {datRegisterWorkingHours} from './dat-people.mjs';
 import {isDriverOrOperator} from './attendance-policy.mjs';
+import {splitMessage} from './dat-rectification.mjs';
 
 export const DEPUTATION_MAX_DAYS = 92, DEPUTATION_BACK_DAYS = 92, DEPUTATION_AHEAD_DAYS = 92;
+export const DEPUTE_BULK_MAX = 60;
 export const DEPUTE_OTP_MINUTES = 15, DEPUTE_OTP_TRIES = 5, DEPUTE_ASK_GAP_SECONDS = 60;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const clean = (value, max = 80) => String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -83,6 +90,16 @@ export function deputeMessage({kind = 'add', home, work, line, machineId, from, 
         : `On these dates his trip card duties at ${work} count at ${home}, not at ${work}. No machine punch is moved.`,
     ...(others.length ? ['', `⚠️ At ${work} this machine ID is also Employee Master line ${others.map(o => `${o.code} ${o.name}`).join(', ')}: on these dates those punches go to ${line.code}.`] : []),
     '', `OTP: ${otp} (valid ${minutes} min)`, 'Tell this OTP only to the HR who asked.'].join('\n');
+}
+
+/** One OTP for many entries of one home site; the PM gets the list, numbered (split by splitMessage before a number). */
+export function deputeBulkMessage({home, lines, reason, otp, requestedBy, minutes = DEPUTE_OTP_MINUTES}) {
+  const named = lines.filter(l => l.others?.length);
+  return [`🔀 OTP: WORKING AT ANOTHER SITE (${lines.length} ${lines.length === 1 ? 'entry' : 'entries'})`, '', `Home site: ${home}`, `Reason: ${reason}`, `Requested by: ${requestedBy}`, '',
+    ...lines.map((l, i) => `${i + 1}. ${l.code} ${l.name} → ${l.workSite}, ${dmy(l.from)} to ${dmy(l.to)}, machine ID ${l.machineId || 'none (trip cards only)'}`), '',
+    `On these dates each one's trip card duties (and his punches on that site's machines, where a machine ID is given) count at ${home}, not at the site he works at.`,
+    ...(named.length ? ['', ...named.map(l => `⚠️ At ${l.workSite} machine ID ${l.machineId} is also ${l.others.map(o => `${o.code} ${o.name}`).join(', ')}: on these dates those punches go to ${l.code}.`)] : []),
+    '', `OTP: ${otp} (valid ${minutes} min)`, 'One OTP saves the whole list. Tell it only to the HR who asked.'].join('\n');
 }
 
 /** deps: findSite(db,name), tx, audit, notify(db,key,usernames,message), routeOf(db,site) → {officeHr},
@@ -168,6 +185,21 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
       [site.id, action, actor, DEPUTE_ASK_GAP_SECONDS]);
     if (rows.length) fail('An OTP was sent less than a minute ago. Wait a minute, then ask again.', 429);
   }
+  /** One entry as it would be saved: the line, the work site, the machine ID, the dates; refused as the form refuses it. */
+  async function planOne(db, home, input) {
+    const line = await lineOf(db, home, input?.employeeId), work = await workSiteOf(db, home, input?.workSite);
+    const blank = !clean(input?.machineId, 24);
+    if (blank && !line.tripCard) fail(`Type the machine user ID he punches with at the other site. Only a driver or operator (on trip cards) may leave it blank; ${line.code} is ${line.designation || 'not a driver or operator'}.`);
+    const machineId = blank ? '' : machineIdOf(input?.machineId), from = input?.from, to = input?.to;
+    datesOf(from, to);
+    const matchKey = blank ? '' : canonical(machineId, usesAForm(work.name));
+    if (!blank && !matchKey) fail('Type the machine user ID he punches with at the other site.');
+    const others = await othersOf(db, work, machineId, line);
+    await overlaps(db, {registerId: line.registerId, workSiteId: work.id, matchKey, from, to});
+    return {line, work, machineId, matchKey, from, to, others};
+  }
+  /** Two lines of one list that would clash once saved: the same person, or the same machine ID at one site, on overlapping dates. */
+  const clashIn = (list, p) => list.find(o => o.from <= p.to && o.to >= p.from && (o.registerId === p.line.registerId || (o.workSiteId === String(p.work.id) && p.matchKey && o.matchKey === p.matchKey)));
   async function saveRequest(db, {site, action, changes, picked, profile, message, key}) {
     /* Security audit, 8 Dec 2026, finding 15: the one-a-minute check ran before this transaction, so two presses at the same
        moment both passed. One asker at a time here, and the check again. */
@@ -176,14 +208,24 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
     const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
     const expires = new Date(Date.now() + DEPUTE_OTP_MINUTES * 60_000), day = today();
     // One open request per employee: a new one replaces the old, whose OTP stops working.
-    await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED',otp_hash=NULL WHERE site_id=$1 AND status='PENDING' AND action IN ('DEPUTE','DEPUTE_END') AND changes->>'registerId'=$2`,
+    // A list (DEPUTE_BULK) replaces nothing and is not replaced: its OTP saves each line only if it can still be saved.
+    if (changes.registerId) await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED',otp_hash=NULL WHERE site_id=$1 AND status='PENDING' AND action IN ('DEPUTE','DEPUTE_END') AND changes->>'registerId'=$2`,
       [site.id, changes.registerId]);
     await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
       VALUES($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11)`, [id, site.id, day, day, JSON.stringify(changes), JSON.stringify(picked.map(d => d.username)), otpHash(id, otp),
       expires.toISOString(), profile.actor, requestedBy, action]);
-    await notify(db, `${key}:${id}`, picked.map(d => d.username), message({otp, requestedBy}));
+    const parts = splitMessage(message({otp, requestedBy}));
+    for (const [i, part] of parts.entries())
+      await notify(db, parts.length > 1 ? `${key}:${id}:${i}` : `${key}:${id}`, picked.map(d => d.username), parts.length > 1 ? `${part}\n\n(part ${i + 1} of ${parts.length})` : part);
     return {id, expires: expires.toISOString(), sentTo: picked.map(d => d.username)};
   }
+  /* A list carries its lines; the first line's person also fills code and name, so a tab opened before 17 Dec 2026 still shows it. */
+  const pendingOf = r => {
+    if (r.action !== 'DEPUTE_BULK') return r.changes;
+    const lines = (r.changes?.lines || []).map(l => ({code: l.code, name: l.name, workSite: l.workSite, machineId: l.machineId, from: l.from, to: l.to}));
+    const first = lines[0] || {code: '', name: '', workSite: '', machineId: '', from: '', to: ''};
+    return {...first, name: lines.length > 1 ? `${first.name} and ${lines.length - 1} more` : first.name, reason: r.changes?.reason || '', lines};
+  };
   const entryRow = r => ({id: r.id, code: r.employee_code, name: r.name, homeSite: r.home_site, workSite: r.work_site, machineId: r.machine_id,
     from: dayText(r.from_date), to: dayText(r.to_date), reason: r.reason || '', status: r.status, addedBy: r.added_by, addedAt: r.added_at,
     endedBy: r.ended_by || '', endedAt: r.ended_at || null, endReason: r.end_reason || '', registerId: r.register_id});
@@ -196,13 +238,13 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
         FROM hr_dat_deputations d LEFT JOIN hr_records h ON h.id=d.home_site_id AND h.kind='sites' LEFT JOIN hr_records w ON w.id=d.work_site_id AND w.kind='sites'
         WHERE d.home_site_id=$1 OR d.work_site_id=$1 ORDER BY d.from_date DESC,d.added_at DESC LIMIT 300`, [site.id])).rows.map(entryRow);
       const open = (await pool.query(`SELECT id,action,changes,directors,requested_by,requested_name,expires_at FROM hr_dat_edit_requests
-        WHERE site_id=$1 AND status='PENDING' AND action IN ('DEPUTE','DEPUTE_END') AND expires_at>now() ORDER BY requested_at DESC`, [site.id])).rows;
+        WHERE site_id=$1 AND status='PENDING' AND action IN ('DEPUTE','DEPUTE_END','DEPUTE_BULK') AND expires_at>now() ORDER BY requested_at DESC`, [site.id])).rows;
       const machineSites = (await pool.query(`SELECT DISTINCT s.name FROM hr_dat_machines m JOIN hr_records s ON s.id=m.site_id AND s.kind='sites'
         WHERE s.status IN ('ACTIVE','APPROVED') ORDER BY s.name`)).rows.map(r => r.name).filter(n => n && n !== site.name);
       return {site: site.name, today: today(), entries, machineSites,
         approval: {canRequest: w.canRequest, officeHr: w.office, pms, directors: [], // directors: an HR Pulse tab opened before 14 Dec 2026 still reads it
          
-          pending: open.map(r => ({id: r.id, kind: r.action === 'DEPUTE_END' ? 'end' : 'add', ...r.changes, directors: r.directors,
+          pending: open.map(r => ({id: r.id, kind: r.action === 'DEPUTE_END' ? 'end' : r.action === 'DEPUTE_BULK' ? 'bulk' : 'add', ...pendingOf(r), directors: r.directors,
             sentTo: r.directors, requestedBy: r.requested_name || r.requested_by, expires: new Date(r.expires_at).toISOString()}))}};
     }
     if (route === 'dat/deputation/employee' && method === 'GET') {
@@ -220,15 +262,8 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
       const home = await findSite(pool, input?.site);
       await askerOnly(pool, home, profile);
       const picked = await approvers(pool, home, profile);
-      const line = await lineOf(pool, home, input?.employeeId), work = await workSiteOf(pool, home, input?.workSite);
-      const blank = !clean(input?.machineId, 24);
-      if (blank && !line.tripCard) fail(`Type the machine user ID he punches with at the other site. Only a driver or operator (on trip cards) may leave it blank; ${line.code} is ${line.designation || 'not a driver or operator'}.`);
-      const machineId = blank ? '' : machineIdOf(input?.machineId), from = input?.from, to = input?.to, reason = reasonOf(input?.reason);
-      datesOf(from, to);
-      const matchKey = blank ? '' : canonical(machineId, usesAForm(work.name));
-      if (!blank && !matchKey) fail('Type the machine user ID he punches with at the other site.');
-      const others = await othersOf(pool, work, machineId, line);
-      await overlaps(pool, {registerId: line.registerId, workSiteId: work.id, matchKey, from, to});
+      const reason = reasonOf(input?.reason);
+      const {line, work, machineId, matchKey, from, to, others} = await planOne(pool, home, input);
       await askedJustNow(pool, home, 'DEPUTE', profile.actor);
       const changes = {registerId: line.registerId, code: line.code, name: line.name, workSiteId: String(work.id), workSite: work.name, machineId, matchKey, from, to, reason,
         others: others.map(o => ({code: o.code, name: o.name}))};
@@ -265,6 +300,38 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
       });
       return {...out, code: row.employee_code, name: row.name, endDate};
     }
+    if (route === 'dat/deputation/bulk/otp' && method === 'POST') {
+      const home = await findSite(pool, input?.site);
+      await askerOnly(pool, home, profile);
+      const items = Array.isArray(input?.lines) ? input.lines : [];
+      if (!items.length) fail('Tick the duties to count at the own site first.');
+      if (items.length > DEPUTE_BULK_MAX) fail(`Tick up to ${DEPUTE_BULK_MAX} entries for one OTP.`);
+      const reason = reasonOf(input?.reason), picked = await approvers(pool, home, profile);
+      const lines = [], refused = [];
+      for (const item of items) {
+        const who = {code: clean(item?.employeeId, 30), name: clean(item?.name, 80), workSite: clean(item?.workSite, 80), from: String(item?.from || ''), to: String(item?.to || '')};
+        try {
+          const p = await planOne(pool, home, item), twin = clashIn(lines, p);
+          if (twin) fail(twin.registerId === p.line.registerId ? `${p.line.code} is twice in this list on overlapping dates.` : `Machine ID ${p.machineId} at ${p.work.name} is also given to ${twin.code} in this list.`, 409);
+          lines.push({registerId: p.line.registerId, code: p.line.code, name: p.line.name, workSiteId: String(p.work.id), workSite: p.work.name, machineId: p.machineId,
+            matchKey: p.matchKey, from: p.from, to: p.to, others: p.others.map(o => ({code: o.code, name: o.name}))});
+        } catch (error) {
+          if (!error?.status) throw error;
+          refused.push({...who, reason: error.message});
+        }
+      }
+      if (!lines.length) return {id: '', sentTo: [], lines, refused};
+      await askedJustNow(pool, home, 'DEPUTE_BULK', profile.actor);
+      const changes = {bulk: true, reason, registerIds: lines.map(l => l.registerId), lines};
+      const out = await tx(async db => {
+        const saved = await saveRequest(db, {site: home, action: 'DEPUTE_BULK', changes, picked, profile, key: 'dat-depute-bulk-otp',
+          message: ({otp, requestedBy}) => deputeBulkMessage({home: home.name, lines, reason, otp, requestedBy})});
+        await audit(db, profile.actor, 'DAT_DEPUTATION_OTP_REQUEST', {site: home.name, id: saved.id, bulk: true, reason, approvers: saved.sentTo,
+          lines: lines.map(l => ({code: l.code, name: l.name, workSite: l.workSite, machineId: l.machineId, from: l.from, to: l.to, others: l.others})), refused});
+        return saved;
+      });
+      return {...out, lines: lines.map(({registerId, workSiteId, matchKey, ...l}) => l), refused};
+    }
     if (route === 'dat/deputation/verify' && method === 'POST') {
       const id = String(input?.id || ''), otp = String(input?.otp || '').replace(/\D/g, '');
       if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Request the OTP first.');
@@ -273,7 +340,7 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
       const out = await tx(async db => {
         await holdAll(db);
         const req = (await db.query('SELECT * FROM hr_dat_edit_requests WHERE id=$1 FOR UPDATE', [id])).rows[0];
-        if (!req || String(req.site_id) !== String(home.id) || !['DEPUTE', 'DEPUTE_END'].includes(req.action)) fail('Request the OTP first.', 404);
+        if (!req || String(req.site_id) !== String(home.id) || !['DEPUTE', 'DEPUTE_END', 'DEPUTE_BULK'].includes(req.action)) fail('Request the OTP first.', 404);
         if (req.status === 'APPROVED') fail('This OTP was already used.', 409);
         if (req.status === 'CANCELLED') fail('This request was cancelled. Request a new OTP.', 409);
         if (req.status === 'REPLACED') fail('A newer OTP was requested for this employee. Use the newest OTP.', 409);
@@ -287,7 +354,30 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
         // The column is named directors; since 14 Dec 2026 it holds the PMs the OTP went to.
         const c = req.changes, by = `${profile.actor} (PM's OTP)`;
         let result;
-        if (req.action === 'DEPUTE') {
+        if (req.action === 'DEPUTE_BULK') {
+          // Each line checked again and saved on its own savepoint: one that can no longer be saved is named, the rest go in.
+          const saved = [], refused = [];
+          for (const l of c.lines || []) {
+            await db.query('SAVEPOINT depute_bulk_line');
+            try {
+              const line = await lineOf(db, home, l.code);
+              if (line.registerId !== l.registerId) fail(`The Employee Master line of ${l.code} ${l.name} changed after the OTP was requested.`, 409);
+              await overlaps(db, {registerId: l.registerId, workSiteId: l.workSiteId, matchKey: l.matchKey, from: l.from, to: l.to});
+              const entry = randomUUID();
+              await db.query(`INSERT INTO hr_dat_deputations(id,register_id,employee_code,name,home_site_id,work_site_id,machine_id,match_key,from_date,to_date,reason,request_id,added_by)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10::date,$11,$12,$13)`, [entry, l.registerId, line.code, line.name, home.id, l.workSiteId, l.machineId, l.matchKey, l.from, l.to, c.reason, id, by]);
+              await audit(db, profile.actor, 'DAT_DEPUTATION_ADDED', {site: home.name, entry, request: id, bulk: true, code: line.code, name: line.name, workSite: l.workSite, machineId: l.machineId,
+                from: l.from, to: l.to, reason: c.reason, approvers: req.directors});
+              await db.query('RELEASE SAVEPOINT depute_bulk_line');
+              saved.push({id: entry, code: line.code, name: line.name, workSite: l.workSite, machineId: l.machineId, from: l.from, to: l.to});
+            } catch (error) {
+              await db.query('ROLLBACK TO SAVEPOINT depute_bulk_line');
+              if (!error?.status) throw error;
+              refused.push({code: l.code, name: l.name, workSite: l.workSite, from: l.from, to: l.to, reason: error.message});
+            }
+          }
+          result = {kind: 'bulk', saved, refused};
+        } else if (req.action === 'DEPUTE') {
           // Checked again: the line, the work site and the dates may have changed since the OTP was asked.
           const line = await lineOf(db, home, c.code);
           if (line.registerId !== c.registerId) fail(`The Employee Master line of ${c.code} ${c.name} changed after the OTP was requested. Request a new OTP.`, 409);
@@ -319,7 +409,7 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
       if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Request the OTP first.');
       const home = await findSite(pool, input?.site);
       await askerOnly(pool, home, profile);
-      const gone = (await pool.query(`UPDATE hr_dat_edit_requests SET status='CANCELLED',otp_hash=NULL WHERE id=$1 AND site_id=$2 AND status='PENDING' AND action IN ('DEPUTE','DEPUTE_END') RETURNING action`,
+      const gone = (await pool.query(`UPDATE hr_dat_edit_requests SET status='CANCELLED',otp_hash=NULL WHERE id=$1 AND site_id=$2 AND status='PENDING' AND action IN ('DEPUTE','DEPUTE_END','DEPUTE_BULK') RETURNING action`,
         [id, home.id])).rows[0];
       if (!gone) fail('This request is no longer waiting: it was used, replaced or cancelled already.', 409);
       await audit(pool, profile.actor, 'CANCEL_OTP_REQUEST', {site: home.name, id, action: gone.action});

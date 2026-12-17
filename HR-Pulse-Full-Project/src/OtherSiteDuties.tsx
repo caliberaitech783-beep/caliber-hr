@@ -5,6 +5,7 @@ import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {listKey} from './smartPrint/smartPrintModel';
 import DatDeputation, {type DeputationStart} from './DatDeputation';
 import {SidePanel} from './MasterParts';
+import DeputationBulk, {type BulkGroup, type BulkLine} from './DeputationBulk';
 
 /* Trip cards of drivers and operators working at another site (owner, 14 Dec 2026: "Build the report").
    The duties are the Trip card page's own; the server says which of them are on a card of a site other than the
@@ -58,6 +59,32 @@ export function startOf({row, line}: OtherSiteRow, rows: OtherSiteRow[], names: 
     reason: `Trip card duty at ${line.workSite || row.site}`};
 }
 
+/** A line that Count at own site can be pressed for: no entry covers it and the person did not move since. */
+export const countable = ({line}: OtherSiteRow) => !line.entry && !line.moved;
+/* The ticked lines as entries (owner, 17 Dec 2026: "i need the bulk option selection here"): one per person, site worked at
+   and run of ticked days in a row, grouped by the person's own site, whose PM gives one OTP for the group. The machine ID as
+   startOf takes it (WCL the Employee ID; NCL only a punch found as his own). */
+export function bulkGroups(ticked: OtherSiteRow[], names: Record<string, string> = {}): BulkGroup[] {
+  const people = new Map<string, OtherSiteRow[]>();
+  for (const item of ticked.filter(countable)) {
+    const key = [item.line.homeCode || item.line.homeSite, item.line.number, item.line.workCode].join('|');
+    people.set(key, [...(people.get(key) || []), item]);
+  }
+  const groups = new Map<string, BulkLine[]>();
+  for (const items of people.values()) {
+    const days = [...new Set(items.map(i => i.row.date))].sort(), runs: string[][] = [];
+    for (const day of days) { const last = runs.at(-1); if (last && nextDay(last.at(-1)!, 1) === day) last.push(day); else runs.push([day]); }
+    for (const run of runs) {
+      const inRun = items.filter(i => run.includes(i.row.date)), {row, line} = inRun[0], site = names[line.homeCode] || line.homeSite, workSite = names[line.workCode] || '';
+      const found = inRun.find(i => i.line.punch?.state === 'found' && i.line.punch.where === 'work' && i.line.punch.machineId)?.line.punch?.machineId || '';
+      groups.set(site, [...(groups.get(site) || []), {code: line.employeeCode || row.caliberCode || row.employeeId, name: row.employeeName || '', workSite,
+        machineId: line.workCode.startsWith('NCL') ? found : line.number, from: run[0], to: run.at(-1)!, days: run.length,
+        problem: workSite ? '' : `${line.workSite || row.site} is not a site HR Pulse knows`}]);
+    }
+  }
+  return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([site, lines]) => ({site, lines: lines.sort((a, b) => a.name.localeCompare(b.name) || a.from.localeCompare(b.from))}));
+}
+
 export default function OtherSiteDuties({grant, rows, batchOf, subtitle, counts, loading, onSaved}: {
   grant: string; onSaved: () => void;
   rows: OtherSiteRow[]; batchOf: (row: AttendanceRow) => string; subtitle: string; counts?: {notFound: number; unclear: number; punchProblem?: string; siteNames?: Record<string, string>}; loading: boolean;
@@ -68,24 +95,34 @@ export default function OtherSiteDuties({grant, rows, batchOf, subtitle, counts,
     batch: batchOf(row) || '—', time: duty(row) || '—', punch: punchTimes(line, row.date) || '—', punchCheck: punchCheck(line), output: row.output || '—', status: row.status, reason: reason(row), allowed: allowedBy(line), note: movedText(line)
   });
   const [opened, setOpened] = useState<{name: string; start: DeputationStart}>();
+  const [ticks, setTicks] = useState<Set<string>>(() => new Set()), [bulk, setBulk] = useState<BulkGroup[]>();
+  const ticked = rows.filter(r => countable(r) && ticks.has(r.row.id));
   const {sorted, sort, onSort} = useTableSort(rows, (item, key) => key === 'date' ? item.row.date + item.row.shift : line(item)[key]);
+  const shown = sorted.filter(countable), allTicked = shown.length > 0 && shown.every(r => ticks.has(r.row.id));
+  const tick = (ids: string[], on: boolean) => setTicks(t => { const n = new Set(t); ids.forEach(id => on ? n.add(id) : n.delete(id)); return n; });
   const left = counts ? [counts.notFound && `${counts.notFound} not in Employee Master`, counts.unclear && `${counts.unclear} on two sites in Employee Master`].filter(Boolean) : [];
   return <>
     <div className="trip-attendance-bar trip-other-bar">
       <span className="trip-other-count"><strong>{rows.length.toLocaleString('en-IN')}</strong> {rows.length === 1 ? 'duty' : 'duties'} at another site
         {left.length > 0 && <small> · not listed: {left.join(', ')}</small>}
         {rows.some(r => r.line.punch) && <small> · punches are shown only, not counted</small>}</span>
+      {ticked.length > 0 && <span className="trip-other-bulk" role="group" aria-label="Ticked duties"><strong>{ticked.length}</strong> ticked
+        <button type="button" className="trip-other-bulk-go" onClick={() => setBulk(bulkGroups(ticked, counts?.siteNames))}>Count ticked at own site</button>
+        <button type="button" onClick={() => setTicks(new Set())}>Clear</button></span>}
       <SmartPrintToolbar title="Trip cards at another site" subtitle={subtitle} list={listKey('Trip cards at another site', columns)} columns={columns}
         disabled={!rows.length} read={() => ({columns, rows: rows.map(line)})}/>
     </div>
     {counts?.punchProblem && <p role="alert" className="trip-attendance-feedback">{counts.punchProblem}</p>}
     <div className="trip-attendance-table" role="region" aria-label="Trip cards at another site" tabIndex={0}>
       <table data-smart-print="manual">
-        <thead><tr>{headings.map(([key, label]) => <SortableHeader key={key} scope="col" label={label} sortKey={key} sort={sort} onSort={onSort}/>)}</tr></thead>
+        <thead><tr><th scope="col" className="trip-other-tick"><input type="checkbox" aria-label="Tick every duty shown that has no entry" disabled={!shown.length}
+          checked={allTicked} onChange={e => tick(shown.map(r => r.row.id), e.target.checked)}/></th>{headings.map(([key, label]) => <SortableHeader key={key} scope="col" label={label} sortKey={key} sort={sort} onSort={onSort}/>)}</tr></thead>
         <tbody>
           {sorted.map(item => {
             const {row, line: info} = item, moved = movedText(info);
             return <tr key={row.id}>
+              <td className="trip-other-tick">{countable(item) && <input type="checkbox" aria-label={`Tick ${row.employeeName}, ${dmy(row.date)} ${row.shift}`}
+                checked={ticks.has(row.id)} onChange={e => tick([row.id], e.target.checked)}/>}</td>
               <td className="trip-attendance-nowrap">{dmy(row.date)}<small>{row.shift}</small></td>
               <td><strong>{row.employeeName}</strong><small>{[info.employeeCode || row.employeeId, info.designation || row.designation].filter(Boolean).join(' · ')}</small></td>
               <td>{info.homeSite}</td>
@@ -101,11 +138,13 @@ export default function OtherSiteDuties({grant, rows, batchOf, subtitle, counts,
                   onClick={() => setOpened({name: row.employeeName, start: startOf(item, rows, counts?.siteNames)})}>Count at own site</button>}</td>
             </tr>;
           })}
-          {!rows.length && <tr><td className="trip-attendance-empty" colSpan={headings.length}>{loading ? 'Loading…' : 'Nobody worked on a card of another site in this selection.'}</td></tr>}
+          {!rows.length && <tr><td className="trip-attendance-empty" colSpan={headings.length + 1}>{loading ? 'Loading…' : 'Nobody worked on a card of another site in this selection.'}</td></tr>}
         </tbody>
       </table>
     </div>
     {opened && <SidePanel title="Count at own site" sub={`${opened.name} · needs the OTP of the PM of ${opened.start.site}`} onClose={() => setOpened(undefined)}>
       <DatDeputation grant={grant} start={opened.start} onSaved={onSaved}/></SidePanel>}
+    {bulk && <SidePanel title="Count ticked at own site" sub={`${bulk.reduce((n, g) => n + g.lines.length, 0)} entries from the ticked duties · one OTP of the PM of each own site`} onClose={() => setBulk(undefined)}>
+      <DeputationBulk grant={grant} groups={bulk} onSaved={() => { setTicks(new Set()); onSaved(); }}/></SidePanel>}
   </>;
 }
