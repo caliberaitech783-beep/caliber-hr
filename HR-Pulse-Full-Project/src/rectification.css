@@ -100,3 +100,6 @@
 .dat-map .rect-upload svg{width:15px;height:15px}
 .dat-map tr.rect-otp-bad td{background:#fdecec}
 .dat-map tr.rect-otp-on td{background:#eef4f3}
+/* The bulk list fits the side panel: three columns, the machine ID box narrow (owner, 17 Dec 2026, preview). */
+.attendance-table.dep-bulk table{width:100%;min-width:0;table-layout:fixed}.dep-bulk th,.dep-bulk td{white-space:normal;overflow-wrap:anywhere;vertical-align:middle;text-align:left}
+.dep-bulk th:nth-child(3),.dep-bulk td:nth-child(3){width:150px}.dep-bulk td small{display:block;margin-top:2px}.dep-bulk input{width:100%;min-width:0;box-sizing:border-box}
