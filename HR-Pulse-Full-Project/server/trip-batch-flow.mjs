@@ -2,8 +2,9 @@
    gives both). Tried first as a bot on one PC (29 Nov 2026), then moved here.
 
    A batch closed in Pulse-II is one request, whatever the number of trip cards. Steps, one after the other:
-   Site HR → Office HR → RHR → Director. Each notification is personal (the person's own chat with the bot) and goes
-   only to the people of the current step; only they can decide. A step can have several people (the three
+   Site HR is notified without decision buttons. Approval then runs Office HR → RHR → Director. Each actionable
+   notification is personal (the person's own chat with the bot) and goes only to the people of the current step;
+   only they can decide. A step can have several people (the three
    Directors): each gets it and any one decides.
    Approve: only the next step is told. The Director's approval ends it, and the closing notice goes to everyone of
    the four steps. Decline at any step stops it; the people who had approved are told.
@@ -99,7 +100,7 @@ export function messageText(request, site) {
   return lines.join('\n');
 }
 
-export const buttons = request => ({inline_keyboard: [[
+export const buttons = request => request.step === 0 ? null : ({inline_keyboard: [[
   {text: '✅ Approve Request', callback_data: `tb:${request.key}:${request.step}:a`},
   {text: '❌ Decline Request', callback_data: `tb:${request.key}:${request.step}:d`}
 ]]});
@@ -125,6 +126,15 @@ export function createFlow({config, api, store, now = () => new Date().toISOStri
     return sent;
   }
   const editAll = (messages, body) => Promise.all((messages || []).map(m => api.editMessage(m.chatId, m.messageId, body)));
+  const siteHrText = (request, site) => messageText(request, site)
+    .replace('TRIP CARD BATCH – APPROVAL NEEDED', 'TRIP CARD BATCH – SITE HR NOTIFICATION')
+    .replace(/\n\n👤 Your approval is needed as Office HR\.$/, '\n\nℹ️ Site HR notification only. Approval is now with Office HR.');
+  async function notifySiteHr(request, site, onlyChat = null) {
+    const have = new Set((request.siteHrMessages || []).map(m => String(m.chatId)));
+    const chats = ids(site, 0).filter(id => !have.has(id) && (onlyChat == null || String(id) === String(onlyChat)));
+    const sent = await sendTo(chats, siteHrText(request, site), null);
+    return sent.length ? store.save({...request, siteHrMessages: [...(request.siteHrMessages || []), ...sent]}) : request;
+  }
   /** The request with its two buttons, to the people of its current step who do not have it yet. */
   async function deliver(request, site) {
     const have = new Set((request.messages || []).map(m => String(m.chatId)));
@@ -133,12 +143,12 @@ export function createFlow({config, api, store, now = () => new Date().toISOStri
   }
   async function withdraw(request, site) {
     const next = await store.save({...request, status: 'CANCELLED', cancelledAt: now()}), body = messageText(next, site);
-    await editAll(request.messages, body);
-    await sendTo([...new Set(request.decisions.map(d => d.telegramId))], body, null);
+    await editAll([...(request.messages || []), ...(request.siteHrMessages || [])], body);
+    await sendTo([...new Set(request.decisions.map(d => d.telegramId).filter(Boolean))], body, null);
     return next;
   }
 
-  /** Pulse-II closed a batch: one request, to the Site HR only. Sending the same closing twice changes nothing. */
+  /** Pulse-II closed a batch: Site HR is informed; Office HR receives the first decision. */
   async function batchClosed(input) {
     const batch = readBatch(input), site = findSite(config, input.siteCode);
     if (!site) return {outcome: 'skipped', detail: `${batch.siteName} is not switched on for trip card batch approval.`};
@@ -149,12 +159,16 @@ export function createFlow({config, api, store, now = () => new Date().toISOStri
     let request = await store.get(batch.key);
     if (!request) {
       const {siteName, ...rest} = batch;
-      request = {...rest, siteCode: site.code, details: batchDetails(input), status: 'PENDING', step: 0, decisions: [], messages: [], createdAt: now()};
+      const siteHr = names(site, 0) || 'Site HR', at = now();
+      request = {...rest, siteCode: site.code, details: batchDetails(input), status: 'PENDING', step: 1,
+        decisions: [{step: 0, name: siteHr, telegramId: null, action: 'approve', at, automatic: true}],
+        messages: [], siteHrMessages: [], createdAt: at};
       await store.create(request);   // false when another server made it at the same moment: that one is read below
       request = await store.get(batch.key);
     }
     if (request.status !== 'PENDING') return {outcome: 'sent', detail: `Already ${request.status.toLowerCase()}.`};
-    if (request.step === 0 && !request.messages.length) request = await deliver(request, site);
+    request = await notifySiteHr(request, site);
+    if (request.step === 1 && !request.messages.length) request = await deliver(request, site);
     return request.messages.length ? {outcome: 'sent', detail: `With ${STEPS[request.step].title} of ${site.site}.`}
       : {outcome: 'waiting', detail: notLinked(site, request.step) + ' The request reaches them as soon as they do.'};
   }
@@ -178,8 +192,13 @@ export function createFlow({config, api, store, now = () => new Date().toISOStri
     let sent = 0;
     for (const request of await store.open()) {
       const site = findSite(config, request.siteCode);
-      if (!site || !ids(site, request.step).includes(String(telegramId)) || request.messages.some(m => String(m.chatId) === String(telegramId))) continue;
-      try { if ((await deliver(request, site)).messages.length > request.messages.length) sent++; } catch { /* decided meanwhile */ }
+      if (!site) continue;
+      if (ids(site, 0).includes(String(telegramId)) && !(request.siteHrMessages || []).some(m => String(m.chatId) === String(telegramId))) {
+        try { if ((await notifySiteHr(request, site, telegramId)).siteHrMessages.length > (request.siteHrMessages || []).length) sent++; } catch { /* changed meanwhile */ }
+      }
+      const current = await store.get(request.key);
+      if (!current || !ids(site, current.step).includes(String(telegramId)) || current.messages.some(m => String(m.chatId) === String(telegramId))) continue;
+      try { if ((await deliver(current, site)).messages.length > current.messages.length) sent++; } catch { /* decided meanwhile */ }
     }
     return sent;
   }
@@ -214,7 +233,7 @@ export function createFlow({config, api, store, now = () => new Date().toISOStri
       const body = messageText(next, site);
       await editAll(request.messages, body);
       // The people who had approved are told that it stopped here.
-      await sendTo([...new Set(request.decisions.map(d => d.telegramId))], body, null);
+      await sendTo([...new Set(request.decisions.map(d => d.telegramId).filter(Boolean))], body, null);
       return say('Declined.', false);
     }
     if (request.step === STEPS.length - 1) {
