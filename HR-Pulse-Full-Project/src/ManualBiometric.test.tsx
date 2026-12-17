@@ -36,7 +36,7 @@ function server(){
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
   if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
-  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OC',machines:[{key:'s1:1',machineNo:1,name:'Workshop',location:'Shed',active:true,punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'},{key:'s1:3',machineNo:3,name:'Main gate',location:'',active:true,punches:0,firstPunch:'',lastPunch:''},
+  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OC',machines:[{key:'s1:1',machineNo:1,name:'Workshop',location:'Shed',serialNo:'JY-WORK-001',active:true,punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'},{key:'s1:3',machineNo:3,name:'Main gate',location:'',serialNo:'JY-GATE-003',active:true,punches:0,firstPunch:'',lastPunch:''},
    {key:'s1:5',machineNo:5,name:'Old office',location:'',active:false,punches:40,firstPunch:'',lastPunch:'2026-10-14 18:00'}]});
   if(url.includes('attendance/dat/check'))return Response.json({site:'Majri OC',matchBy:'Employee ID',machine:{key:'s1:3',machineNo:3,name:'Main gate',exists:true,active:true},alreadyHeld:40,
    people:(body!.ids as string[]).map(id=>id==='1001'?{biometricId:id,employeeCode:'',name:'',designation:'',department:'',matches:0}:{biometricId:id,employeeCode:'CMLL'+id,name:'P '+id,designation:'',department:'',workingHours:id==='1002'?'':'12',matches:1})});
@@ -90,7 +90,9 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(within(read).getByText(/02-11-2026 → 04-11-2026/)).toBeTruthy();
  // Machine-wise import (owner, 12 Dec 2026): the file name 3_attlog.dat chooses machine no. 3 of Machine Master; an Inactive machine takes no file.
  await waitFor(()=>expect(screen.getByRole('radio',{name:'Machine no. 3 Main gate'}).getAttribute('aria-checked')).toBe('true'));
- expect(within(screen.getByRole('radio',{name:'Machine no. 3 Main gate'})).getByText('Never imported')).toBeTruthy();
+ const machineCard=within(screen.getByRole('radio',{name:'Machine no. 3 Main gate'}));
+ expect(machineCard.getByText('Never imported')).toBeTruthy();
+ expect(machineCard.getByText('Serial no.').nextElementSibling!.textContent).toBe('JY-GATE-003');
  expect((screen.getByRole('radio',{name:'Machine no. 5 Old office'}) as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(screen.getByRole('button',{name:/Check file/}));
  const check=await screen.findByLabelText('Check result');

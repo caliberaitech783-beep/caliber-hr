@@ -271,12 +271,12 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
     if (!days.length || days.length > MAX_DAT_DAYS || days.some(day => !validDay(day))) fail(`Choose 1–${MAX_DAT_DAYS} valid dates.`);
     return days;
   };
-  const machineRow = m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '', location: m.location || '', active: m.active !== false, punches: Number(m.punches) || 0,
+  const machineRow = m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '', location: m.location || '', serialNo: m.serial_no || '', active: m.active !== false, punches: Number(m.punches) || 0,
     firstPunch: m.first_punch || '', lastPunch: m.last_punch || ''});
-  const MACHINES = `SELECT d.machine_key,d.machine_no,d.name,d.location,d.active,count(p.id)::int AS punches,
+  const MACHINES = `SELECT d.machine_key,d.machine_no,d.name,d.location,d.serial_no,d.active,count(p.id)::int AS punches,
       to_char(min(p.punched_at),'YYYY-MM-DD HH24:MI') AS first_punch,to_char(max(p.punched_at),'YYYY-MM-DD HH24:MI') AS last_punch
      FROM hr_dat_machines d LEFT JOIN ${DAT_PUNCHES} p ON p.device_serial=d.machine_key
-     WHERE d.site_id=$1 AND d.deleted_at IS NULL GROUP BY d.machine_key,d.machine_no,d.name,d.location,d.active ORDER BY d.machine_no`;
+     WHERE d.site_id=$1 AND d.deleted_at IS NULL GROUP BY d.machine_key,d.machine_no,d.name,d.location,d.serial_no,d.active ORDER BY d.machine_no`;
   /** Machine Master (owner, 12 Dec 2026): a file is imported only for an Active machine of the site's Machine Master. */
   async function masterMachine(db, site, no) {
     const row = (await db.query('SELECT machine_key,machine_no,name,active FROM hr_dat_machines WHERE machine_key=$1 AND deleted_at IS NULL', [machineKey(site.id, no)])).rows[0];
