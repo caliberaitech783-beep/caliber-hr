@@ -425,3 +425,35 @@ test('the all-sites read is shared, kept for 30 seconds, and the last answer sta
     assert.match(stale.stale.reason, /temporarily unavailable/);
   } finally { Date.now = realNow; }
 });
+
+// 17 Dec 2026, Trip card and logbook (All sites, 1–10 Dec): an answer cut off by the 22 seconds, or not JSON, said
+// "MIS returned an incomplete attendance report" (502), so the page neither gave the last good copy nor asked again in
+// 10 seconds. It is Pulse-II not answering in time (503); only a JSON report missing a part is incomplete.
+test('an answer that cannot be read is "temporarily unavailable", and the all-sites read gives its last good copy', async () => {
+  let answer = 'ok';
+  const pool = {async query(sql) { if (sql.includes("kind='sites'")) return {rows: [{name: 'Gevra'}]}; return {rows: []}; }};
+  const api = createMisAttendance(pool, {fetchMis: async () => {
+    if (answer === 'cut') return new Response('{"attendanceEquipment":[', {status: 200, headers: {'Content-Type': 'application/json'}});
+    if (answer === 'html') return new Response('<html>Service starting</html>', {status: 200});
+    if (answer === 'part') return Response.json({...report, exceptions: undefined});
+    return Response.json(report);
+  }});
+  const ask = (from, to = from) => api({actor: 'hr', permissions: {}}, grant, 'mis', 'GET', {}, new URLSearchParams({from, to}));
+  const unavailable = error => error.status === 503 && error.message === 'The MIS attendance feed is temporarily unavailable.';
+  answer = 'cut';
+  await assert.rejects(ask('2026-11-05'), unavailable);
+  answer = 'html';
+  await assert.rejects(ask('2026-11-06'), unavailable);
+  answer = 'part';
+  await assert.rejects(ask('2026-11-07'), error => error.status === 502 && /incomplete attendance report/.test(error.message));
+  answer = 'ok';
+  await ask('2026-11-08');
+  const realNow = Date.now;
+  Date.now = () => realNow() + MIS_ATTENDANCE_CACHE_MS + 1;
+  try {
+    answer = 'cut';
+    const stale = await ask('2026-11-08');
+    assert.deepEqual(stale.otDuties, report.otDuties);
+    assert.match(stale.stale.reason, /temporarily unavailable/);
+  } finally { Date.now = realNow; }
+});

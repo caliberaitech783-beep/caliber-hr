@@ -1,3 +1,10 @@
+# Trip card and logbook: an answer Pulse-II could not finish is "temporarily unavailable" (17 December 2026)
+
+Owner, 17 December 2026, with a screenshot of Trip card and logbook (All sites, 1–10 Dec: "MIS returned an incomplete attendance report.", every tile 0, At another site loading): "Check this Frist".
+
+- That message came also when HR Pulse could not read Pulse-II's answer at all (cut off by the 22 seconds of the read, or not JSON). Pulse-II had been released twice that afternoon, and a release makes it build every date of the feed again, so the first All-sites reads were slow. As a 502 the page waited 30 seconds and had no copy to show.
+- Now an answer that cannot be read is "The MIS attendance feed is temporarily unavailable." (503): the page asks again every 10 seconds and the all-sites read gives its last good copy meanwhile, marked stale. Only a JSON report missing one of its parts is still "incomplete" (502). `read` in `HR-Pulse-Full-Project/server/mis-attendance.mjs`; `server/mis-attendance.test.mjs` checks it.
+
 # Task Management: location-wise tasks (17 December 2026)
 
 Owner, 17 December 2026, with a screenshot of Task Management: "in this add location option in which there will be only location wise task assigning plz disciuss and implement and give preview". Shown the real page with sample data (Location row, Assign task with Location first), he said "yes deploy it". The two choices put to him with the preview (every new task needs a location; logins of every site behind a link in the form) were not changed.

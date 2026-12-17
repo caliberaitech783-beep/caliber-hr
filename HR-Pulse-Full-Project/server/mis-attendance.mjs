@@ -73,7 +73,12 @@ export function createMisAttendance(pool, {fetchMis = fetch, readLimit} = {}) {
       const {response, result} = answer;
       if (response.status === 403) fail('MIS attendance is outside your assigned access.', 403);
       if (!response.ok) fail('The MIS attendance feed is temporarily unavailable.', 503);
-      if (!result || sections.some(key => !Array.isArray(result[key]))) fail('MIS returned an incomplete attendance report.', 502);
+      // 17 Dec 2026 (Trip card and logbook, All sites, 1–10 Dec: "MIS returned an incomplete attendance report" after two
+      // Pulse-II releases made it build every date again): an answer that could not be read (cut off by the 22 seconds,
+      // or not JSON) is Pulse-II not answering in time, not a report missing a part. It is 503, so the page asks again
+      // in 10 seconds and the all-sites read gives its last good copy meanwhile. Only a JSON report missing a part is 502.
+      if (!result || typeof result !== 'object') fail('The MIS attendance feed is temporarily unavailable.', 503);
+      if (sections.some(key => !Array.isArray(result[key]))) fail('MIS returned an incomplete attendance report.', 502);
       return result;
     }));
     // Pulse-II is the master of trip card attendance (owner, 27 Nov 2026). It signs every site-day it sends (days) and
