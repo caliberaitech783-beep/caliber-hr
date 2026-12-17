@@ -160,7 +160,7 @@ function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id], pms = [{
       return {rows: lines.filter(l => l.site.id === q[0] && employeeNumber(l.code) === q[1]).map(l => ({id: l.registerId, name: l.name, code: l.code, designation: l.designation, department: l.department, status: l.status || 'ACTIVE'}))};
     if (/SELECT count\(\*\)::int AS n FROM hr_dat_machines/.test(sql)) return {rows: [{n: machinesAt.includes(q[0]) ? 1 : 0}]};
     if (/FROM hr_dat_deputations WHERE status='ACTIVE' AND from_date<=\$2::date/.test(sql))
-      return {rows: s.entries.filter(e => e.status === 'ACTIVE' && e.from_date <= q[1] && e.to_date >= q[0] && (e.register_id === q[2] || (e.work_site_id === q[3] && e.match_key === q[4])) && e.id !== q[5])};
+      return {rows: s.entries.filter(e => e.status === 'ACTIVE' && e.from_date <= q[1] && e.to_date >= q[0] && (e.register_id === q[2] || (e.work_site_id === q[3] && q[4] && e.match_key === q[4])) && e.id !== q[5])};
     if (/requested_at>now\(\)-make_interval/.test(sql)) return {rows: (s.justAsked === 'race' ? (s.asks = (s.asks || 0) + 1) > 1 : s.justAsked) ? [{}] : []};
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.site_id === q[0] && r.status === 'PENDING' && r.changes.registerId === q[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: q[0], site_id: q[1], changes: JSON.parse(q[4]), directors: JSON.parse(q[5]), otp_hash: q[6], expires_at: q[7], attempts: 0, status: 'PENDING', action: q[10]}); return {rows: []}; }
@@ -304,4 +304,45 @@ test('the PM is found by the site\'s code, also for the sites the Hierarchy name
   for (const [name, code] of [['Jayant OB', 'ncl-jayant'], ['Jayant OB West', 'ncl-jayant-w'], ['Dudhichua OB East', 'ncl-dude'], ['Dudhichua OB West', 'ncl-dudw'], ['Majri OC', 'wcl-majri'], ['Dhoptala OC', 'wcl-dhoptala'], ['Gauri Pauni OC', 'wcl-gauri']])
     assert.deepEqual(await asked(name), [{username: 'pm.' + code, connected: true}], name);
   assert.deepEqual(await asked('Sasti OC'), [{username: 'pm.wcl-sasti', connected: false}]);
+});
+
+// Owner, 17 Dec 2026, on CMLL12752 (Diesel Bowser Driver, on trip cards): "Yes, make it optional".
+const DRIVER = {registerId: 'bbbbbbbb-0000-4000-8000-000000012752', code: 'CMLL12752', name: 'MANJESH KUMAR', designation: 'DIESEL BOWSER DRIVER', department: 'HSD', workingHours: '12', site: DDE};
+const DRIVER2 = {registerId: 'bbbbbbbb-0000-4000-8000-000000012753', code: 'CMLL12753', name: 'SECOND DRIVER', designation: 'DUMPER OPERATOR', department: 'OPERATOR', workingHours: '12', site: DDE};
+
+test('a driver or operator may leave the machine ID blank: only his trip cards move; anyone else still needs it', async () => {
+  const {s, api} = flowDb({lines: [RAM, DRIVER, DRIVER2]});
+  assert.equal((await api(HR, 'dat/deputation/employee', 'GET', null, new URLSearchParams({site: DDE.name, id: 'CMLL12752'}))).tripCard, true);
+  assert.equal((await api(HR, 'dat/deputation/employee', 'GET', null, new URLSearchParams({site: DDE.name, id: 'CMLL12345'}))).tripCard, false);
+  await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, machineId: '  '}), /Only a driver or operator \(on trip cards\) may leave it blank; CMLL12345 is HELPER/);
+  assert.equal(s.sent.length, 0);
+
+  const asked = await api(HR, 'dat/deputation/otp', 'POST', {...ask, employeeId: 'CMLL12752', machineId: ''});
+  assert.match(s.sent[0].message, /Machine user ID at Jayant OB: none \(trip cards only\)/);
+  assert.match(s.sent[0].message, /his trip card duties at Jayant OB count at Dudhichua OB East, not at Jayant OB\. No machine punch is moved\./);
+  const done = await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)});
+  assert.deepEqual([done.kind, done.code, done.machineId], ['add', 'CMLL12752', '']);
+  assert.deepEqual(s.entries.map(e => [e.employee_code, e.machine_id, e.match_key]), [['CMLL12752', '', '']]);
+  // A second driver at the same site on the same dates, also with no machine ID: two blank IDs are not "the same ID".
+  s.justAsked = false;
+  const second = await api({actor: 'admin', name: 'Admin'}, 'dat/deputation/otp', 'POST', {...ask, employeeId: 'CMLL12753', machineId: ''});
+  await api({actor: 'admin', name: 'Admin'}, 'dat/deputation/verify', 'POST', {site: DDE.name, id: second.id, otp: otpOf(s.sent[1].message)});
+  assert.equal(s.entries.length, 2);
+  // His own second entry is still refused.
+  await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, employeeId: 'CMLL12752', machineId: '', from: '2026-12-05', to: '2026-12-06'}), /already working at another site/);
+  // Ending it says the trip cards go back.
+  const end = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: s.entries[0].id, endDate: '2026-12-05', reason: 'Came back early'});
+  assert.ok(end.id);
+  assert.match(s.sent.at(-1).message, /Machine user ID at Jayant OB: none \(trip cards only\)[\s\S]*After this, his trip card duties at Jayant OB count at Jayant OB again\./);
+});
+
+test('an entry with no machine ID moves no biometric punch at either site', async () => {
+  const deputations = [dep(RAM, DDE, JAY, '', '2026-12-03', '2026-12-04', {match_key: ''})];
+  assert.equal(deputationOn([{matchKey: '', from: '2026-12-03', to: '2026-12-04'}], '', '2026-12-03'), null);
+  const home = await datRegister(db({machines: MACHINES, punches: PUNCHES, deputations}), DDE, '2026-12-01', '2026-12-05');
+  assert.deepEqual(status(home, 'CMLL12345'), ['P', 'P', 'A', 'A', 'A'], 'as with no entry');
+  assert.equal(home.people.find(x => x.code === 'CMLL12345').deputed, undefined);
+  const work = await datRegister(db({machines: MACHINES, punches: PUNCHES, deputations}), JAY, '2026-12-01', '2026-12-05');
+  assert.equal(work.deputedOut, undefined, 'not listed as working from another site');
+  assert.deepEqual(work.unknown.map(u => u.biometricId), ['J501']);
 });

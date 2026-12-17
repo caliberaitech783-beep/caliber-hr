@@ -591,7 +591,8 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
   // changes. A punch of a deputed machine ID on this site's machines, on a date of the entry, belongs to the home site:
   // it is left out here (the machine still counts as working that day, Rule 6). And a person of this site working at
   // another site gets the punches of his machine ID there, on the dates of the entry, as his own.
-  const deputations = await readDeputations(db, dayAfter(from, -1), dayAfter(to, 1));
+  // An entry with no machine ID (a driver or operator on trip cards, 17 Dec 2026) moves no punch: it is not read here.
+  const deputations = (await readDeputations(db, dayAfter(from, -1), dayAfter(to, 1))).filter(d => d.matchKey);
   const away = deputations.filter(d => d.workSiteId === String(site.id)), coming = deputations.filter(d => d.homeSiteId === String(site.id));
   const deputedOut = new Map(away.map(d => [d.id, {code: d.code, name: d.name, homeSite: d.homeSite, machineId: d.machineId, from: d.from, to: d.to, punches: 0}]));
   if (away.length) punches = punches.filter(p => {
@@ -608,7 +609,7 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
     const theirLabel = new Map(theirs.map(m => [m.machine_key, `${workSite} · ${m.name ? `${m.machine_no} · ${m.name}` : `Machine ${m.machine_no}`}`]));
     const raw = (await db.query(`SELECT DISTINCT biometric_id FROM ${DAT_PUNCHES}
       WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2`, [theirKeys, from, to])).rows;
-    const ownIds = raw.map(r => r.biometric_id).filter(id => list.some(d => d.matchKey === canonicalDatBiometricId(id, workAForm)));
+    const ownIds = raw.map(r => r.biometric_id).filter(id => list.some(d => d.matchKey && d.matchKey === canonicalDatBiometricId(id, workAForm)));
     if (!ownIds.length) continue;
     const rows = (await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
        FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 AND biometric_id=ANY($4::text[])

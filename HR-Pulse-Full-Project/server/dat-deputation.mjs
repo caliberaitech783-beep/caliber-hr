@@ -10,6 +10,11 @@
    - Pulse-II's punch feed (mis-biometric-punches.mjs) sends them under the home site.
    Everything else is as before: with no entry, nothing reads differently. Locked days do not change.
 
+   A driver or operator may leave the machine user ID blank (owner, 17 Dec 2026, on CMLL12752, a Diesel Bowser Driver on
+   trip cards: "Yes, make it optional"). Such an entry (machine_id and match_key '') moves only his trip card duties
+   (Pulse-II reads mis-deputations.mjs, which never sends the machine ID) and no biometric punch: deputationOn and the home
+   site's read never match a blank key. Everyone else still needs the ID.
+
    The entry is asked by the home site's Office HR (Approval Master › Rectification OTP) or an HR administrator, and saved
    when the OTP the PM (Approval Master › Hierarchy, Project Manager) gets on CMLLHRBOT is entered (hr_dat_edit_requests action DEPUTE; ending early: DEPUTE_END).
 
@@ -23,6 +28,7 @@
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {employeeNumber} from './employee-number.mjs';
 import {datRegisterWorkingHours} from './dat-people.mjs';
+import {isDriverOrOperator} from './attendance-policy.mjs';
 
 export const DEPUTATION_MAX_DAYS = 92, DEPUTATION_BACK_DAYS = 92, DEPUTATION_AHEAD_DAYS = 92;
 export const DEPUTE_OTP_MINUTES = 15, DEPUTE_OTP_TRIES = 5, DEPUTE_ASK_GAP_SECONDS = 60;
@@ -61,17 +67,20 @@ export async function readDeputations(db, from, to) {
     machineId: r.machine_id, matchKey: r.match_key, from: r.from_date, to: r.to_date}));
 }
 /** The entry under which a punch of this machine ID (as the work site compares it) on this date belongs to another site. */
-export const deputationOn = (list, matchKey, day) => list.find(d => d.matchKey === matchKey && d.from <= day && day <= d.to) || null;
+export const deputationOn = (list, matchKey, day) => matchKey ? list.find(d => d.matchKey && d.matchKey === matchKey && d.from <= day && day <= d.to) || null : null;
+/** A driver or operator may leave the machine ID blank: his attendance is the trip card, not a machine. */
+export const tripCardOnly = line => isDriverOrOperator(line?.designation, line?.department);
 
 export function deputeMessage({kind = 'add', home, work, line, machineId, from, to, endDate = '', reason, others = [], otp, requestedBy, minutes = DEPUTE_OTP_MINUTES}) {
   const head = kind === 'end' ? '⏹ OTP TO END WORKING AT ANOTHER SITE' : '🔀 OTP: WORKING AT ANOTHER SITE';
   const dates = kind !== 'end' ? `Dates: ${dmy(from)} to ${dmy(to)}`
     : endDate < from ? `Ends before it begins: the entry of ${dmy(from)} to ${dmy(to)} is cancelled` : `Ends: ${dmy(endDate)} (was ${dmy(from)} to ${dmy(to)})`;
   return [head, '', `Employee: ${line.code} ${line.name}`, `Home site: ${home}`, `Working at: ${work}`,
-    `Machine user ID at ${work}: ${machineId}`, dates,
+    machineId ? `Machine user ID at ${work}: ${machineId}` : `Machine user ID at ${work}: none (trip cards only)`, dates,
     `Reason: ${reason}`, `Requested by: ${requestedBy}`, '',
-    kind === 'end' ? `After this, his punches on ${work}'s machines count at ${work} again.`
-      : `On these dates his punches on ${work}'s machines count at ${home}, not at ${work}.`,
+    kind === 'end' ? (machineId ? `After this, his punches on ${work}'s machines count at ${work} again.` : `After this, his trip card duties at ${work} count at ${work} again.`)
+      : machineId ? `On these dates his punches on ${work}'s machines count at ${home}, not at ${work}.`
+        : `On these dates his trip card duties at ${work} count at ${home}, not at ${work}. No machine punch is moved.`,
     ...(others.length ? ['', `⚠️ At ${work} this machine ID is also Employee Master line ${others.map(o => `${o.code} ${o.name}`).join(', ')}: on these dates those punches go to ${line.code}.`] : []),
     '', `OTP: ${otp} (valid ${minutes} min)`, 'Tell this OTP only to the HR who asked.'].join('\n');
 }
@@ -114,7 +123,8 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
     if (rows.length > 1) fail(`${clean(id, 30)} is on ${rows.length} Employee Master lines at ${site.name}. Remove the extra line first.`, 409);
     const r = rows[0];
     if (/^left$/i.test(String(r.status).trim())) fail(`${r.code} ${r.name} has left.`, 409);
-    return {registerId: r.id, code: r.code || '', name: r.name || '', designation: r.designation, department: r.department};
+    const line = {registerId: r.id, code: r.code || '', name: r.name || '', designation: r.designation, department: r.department};
+    return {...line, tripCard: tripCardOnly(line)};
   }
   async function workSiteOf(db, home, name) {
     const work = await findSite(db, name);
@@ -132,6 +142,7 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
   }
   /** Who else the machine ID is at the work site. At a WCL site the ID is the Employee ID: another person's number is refused. */
   async function othersOf(db, work, machineId, line) {
+    if (!machineId) return [];
     const found = await idCandidates(db, work, machineId);
     const others = found.lines.filter(l => l.registerId !== line.registerId);
     if (!usesAForm(work.name) && others.length && !found.lines.some(l => l.registerId === line.registerId))
@@ -141,7 +152,7 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
   async function overlaps(db, {registerId, workSiteId, matchKey, from, to, skip = ''}) {
     const rows = (await db.query(`SELECT id::text AS id,employee_code,name,register_id::text AS register_id,to_char(from_date,'YYYY-MM-DD') AS from_date,to_char(to_date,'YYYY-MM-DD') AS to_date
       FROM hr_dat_deputations WHERE status='ACTIVE' AND from_date<=$2::date AND to_date>=$1::date
-       AND (register_id=$3::uuid OR (work_site_id=$4::uuid AND match_key=$5)) AND id::text<>$6`, [from, to, registerId, workSiteId, matchKey, skip])).rows;
+       AND (register_id=$3::uuid OR (work_site_id=$4::uuid AND match_key=$5 AND $5<>'')) AND id::text<>$6`, [from, to, registerId, workSiteId, matchKey, skip])).rows;
     const mine = rows.find(r => r.register_id === registerId);
     if (mine) fail(`${mine.employee_code} ${mine.name} is already working at another site from ${dmy(mine.from_date)} to ${dmy(mine.to_date)}. End that entry first.`, 409);
     if (rows.length) fail(`Machine ID ${matchKey} at that site is already given to ${rows[0].employee_code} ${rows[0].name} from ${dmy(rows[0].from_date)} to ${dmy(rows[0].to_date)}.`, 409);
@@ -210,10 +221,12 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
       await askerOnly(pool, home, profile);
       const picked = await approvers(pool, home, profile);
       const line = await lineOf(pool, home, input?.employeeId), work = await workSiteOf(pool, home, input?.workSite);
-      const machineId = machineIdOf(input?.machineId), from = input?.from, to = input?.to, reason = reasonOf(input?.reason);
+      const blank = !clean(input?.machineId, 24);
+      if (blank && !line.tripCard) fail(`Type the machine user ID he punches with at the other site. Only a driver or operator (on trip cards) may leave it blank; ${line.code} is ${line.designation || 'not a driver or operator'}.`);
+      const machineId = blank ? '' : machineIdOf(input?.machineId), from = input?.from, to = input?.to, reason = reasonOf(input?.reason);
       datesOf(from, to);
-      const matchKey = canonical(machineId, usesAForm(work.name));
-      if (!matchKey) fail('Type the machine user ID he punches with at the other site.');
+      const matchKey = blank ? '' : canonical(machineId, usesAForm(work.name));
+      if (!blank && !matchKey) fail('Type the machine user ID he punches with at the other site.');
       const others = await othersOf(pool, work, machineId, line);
       await overlaps(pool, {registerId: line.registerId, workSiteId: work.id, matchKey, from, to});
       await askedJustNow(pool, home, 'DEPUTE', profile.actor);
@@ -284,7 +297,7 @@ export function createDeputation(pool, {findSite, tx, audit, notify, routeOf, pm
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10::date,$11,$12,$13)`, [entry, c.registerId, line.code, line.name, home.id, c.workSiteId, c.machineId, c.matchKey, c.from, c.to, c.reason, id, by]);
           await audit(db, profile.actor, 'DAT_DEPUTATION_ADDED', {site: home.name, entry, request: id, code: line.code, name: line.name, workSite: c.workSite, machineId: c.machineId,
             from: c.from, to: c.to, reason: c.reason, approvers: req.directors});
-          result = {kind: 'add', id: entry, code: line.code, name: line.name, workSite: c.workSite, from: c.from, to: c.to};
+          result = {kind: 'add', id: entry, code: line.code, name: line.name, workSite: c.workSite, machineId: c.machineId, from: c.from, to: c.to};
         } else {
           const row = (await db.query('SELECT id,status,to_char(from_date,\'YYYY-MM-DD\') AS from_date,to_char(to_date,\'YYYY-MM-DD\') AS to_date FROM hr_dat_deputations WHERE id=$1 AND home_site_id=$2 FOR UPDATE', [c.id, home.id])).rows[0];
           if (!row || row.status !== 'ACTIVE' || row.to_date !== c.to || row.from_date !== c.from) fail('This entry changed after the OTP was requested. Request a new OTP.', 409);
