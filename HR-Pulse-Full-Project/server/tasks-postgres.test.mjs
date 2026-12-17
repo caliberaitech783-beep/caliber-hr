@@ -5,37 +5,46 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {createTasks,seedTaskPeople} from './tasks.mjs';
+import {buildOrg} from './task-directory.mjs';
+import {SAMPLE_DIRECTORY} from './task-directory.test.mjs';
 
 const schema=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
 const login=(actor,site,role)=>({actor,name:actor.toUpperCase(),...(role?{assignedRole:role}:{}),permissions:{application:'HR',hrDesktopAccess:['Dashboard','Employee Master'],...(site!==undefined?{site}:{})}});
 const director=login('mohitchadda'),rhr=login('vinodpinjarkar','NCL-DUDW'),dudw=login('dudwhr','NCL-DUDW','Site HR');
 const majri=login('majrihr','WCL-MAJRI','Site HR'),pm={actor:'pmdudw',name:'PM',permissions:{application:'HR',hrDesktopAccess:['Approval Management'],role:'PM'},assignedRole:'Project Manager'};
+// HOD teams (17 Dec 2026): logins that are not HR logins, found in C-Directory (SAMPLE_DIRECTORY) by email or name.
+const staff=(actor,name,site,email='')=>({actor,name,email,permissions:{application:'HR',hrDesktopAccess:['Leave / OD / Gatepass'],site}});
+const rajesh=staff('rajeshv','Rajesh Verma','CMLL-CO','rajesh.verma@example.test'),sunil=staff('sunil','Sunil Nair','CMLL-CO');
+const imran=staff('imrank','Imran Khan','WCL-MAJRI'),stranger=staff('stranger','Not In Directory','WCL-MAJRI');
 
 /** The whole check, on a pool whose search_path is an empty schema (CI: PostgreSQL 17). Exported for a local database. */
 export async function tasksScenario(pool){
   await pool.query('CREATE TABLE IF NOT EXISTS hr_records(id uuid PRIMARY KEY,kind text NOT NULL,code text,name text,data jsonb NOT NULL DEFAULT \'{}\',status text NOT NULL DEFAULT \'ACTIVE\')');
   await pool.query('CREATE TABLE IF NOT EXISTS hr_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,actor text NOT NULL,action text NOT NULL,kind text NOT NULL,record_id uuid,detail jsonb NOT NULL DEFAULT \'{}\',created_at timestamptz NOT NULL DEFAULT now())');
-  await pool.query("INSERT INTO hr_records(id,kind,code,name) VALUES('11111111-1111-4111-8111-111111111111','sites','NCL-DUDW','Dudhichua OB West'),('22222222-2222-4222-8222-222222222222','sites','WCL-MAJRI','Majri OB') ON CONFLICT DO NOTHING");
+  await pool.query("INSERT INTO hr_records(id,kind,code,name) VALUES('11111111-1111-4111-8111-111111111111','sites','NCL-DUDW','Dudhichua OB West'),('22222222-2222-4222-8222-222222222222','sites','WCL-MAJRI','Majri OB'),('33333333-3333-4333-8333-333333333333','sites','CMLL-CO','Nagpur Corporate Office') ON CONFLICT DO NOTHING");
   await pool.query(await schema('tasks-schema.sql'));
   await pool.query(await schema('tasks-schema.sql')); // twice: the server runs it at every start
   await seedTaskPeople(pool);await seedTaskPeople(pool);
   let day='2026-12-15',hour=8;const sent=[];
   const queue=async(db,key,actors,message)=>{for(const actor of actors)sent.push({key,actor,message});};
-  const service=createTasks(pool,{today:()=>day,hour:()=>hour,queue,now:()=>Date.parse(day+'T06:00:00Z')});
-  const act=(profile,input)=>service.taskAction(profile,input);
-  const view=profile=>service.tasks(profile,new URLSearchParams());
-  await Promise.all([director,rhr,dudw,majri,pm].map(p=>service.noteTaskPerson(p)));
+  const org=buildOrg(SAMPLE_DIRECTORY);let directoryDown=false;
+  const directory=async grant=>{assert.equal(grant,'grant-of-the-login');return directoryDown?{org:buildOrg([]),error:'C-Directory could not be read from Pulse (down).'}:{org,error:''};};
+  const service=createTasks(pool,{today:()=>day,hour:()=>hour,queue,now:()=>Date.parse(day+'T06:00:00Z'),directory});
+  const act=(profile,input)=>service.taskAction(profile,input,'grant-of-the-login');
+  const view=profile=>service.tasks(profile,new URLSearchParams(),'grant-of-the-login');
+  await Promise.all([director,rhr,dudw,majri,pm,rajesh,sunil,imran].map(p=>service.noteTaskPerson(p)));
 
-  // The list of people: HR logins and the fixed Directors / Regional HR; never a PM login.
+  // The list of people: HR logins and the fixed Directors / Regional HR; a PM login is noted only as not HR.
   const people=(await pool.query('SELECT actor,role,scope FROM hr_task_people ORDER BY actor')).rows;
-  assert.ok(!people.some(p=>p.actor==='pmdudw'),'a PM login is not given tasks');
+  assert.equal((await pool.query("SELECT hr FROM hr_task_people WHERE actor='pmdudw'")).rows[0].hr,false,'a PM login is never in HR\'s site-wise teams');
+  assert.equal((await pool.query("SELECT email FROM hr_task_people WHERE actor='rajeshv'")).rows[0].email,'rajesh.verma@example.test');
   assert.deepEqual(people.find(p=>p.actor==='dudwhr'),{actor:'dudwhr',role:'Site HR',scope:'site'});
   assert.ok(people.some(p=>p.actor==='manishchadda'&&p.role==='Director'),'fixed Directors are listed before they sign in');
   await assert.rejects(view(pm),{status:403});
 
   // Who appears in each team.
   const rv=await view(rhr);
-  assert.deepEqual(rv.team.map(p=>p.actor),['dudwhr'],'Regional HR sees the people of the region only');
+  assert.deepEqual(rv.team.map(p=>p.actor),['dudwhr'],'Regional HR sees the people of the region only (never a login that is not HR)');
   assert.deepEqual((await view(dudw)).team,[],'a one-site login has no team');
   assert.ok((await view(director)).team.some(p=>p.actor==='majrihr'));
 
@@ -138,6 +147,63 @@ export async function tasksScenario(pool){
   assert.ok(sent.some(m=>m.key.startsWith(`task:quiet:${lateTask.id}`)&&m.actor==='dudwhr'),'3 days with no update');
   day='2026-12-26';await service.taskReminders();
   assert.deepEqual(sent.filter(m=>m.key.startsWith(`task:late7:${lateTask.id}`)).map(m=>m.actor).sort(),['manishchadda','mohitchadda','rahulchadda']);
+
+  // HOD teams from C-Directory (17 Dec 2026).
+  day='2026-12-27';sent.length=0;
+  await assert.rejects(view(stranger),{status:403},'a login that is neither HR nor in C-Directory');
+  const rj=await view(rajesh);
+  assert.deepEqual(rj.team.map(p=>p.actor).sort(),['emp:103','imrank','sunil'],'the whole chain below the HOD, matched to logins where there are');
+  assert.equal(rj.me.hod,true);assert.deepEqual(rj.me.keys,['rajeshv','emp:101']);
+  assert.deepEqual(rj.team.find(p=>p.actor==='emp:103'),{...rj.team.find(p=>p.actor==='emp:103'),login:false,name:'PRAKASH YADAV',sites:['NCL-DUDW'],depth:2,managerNames:['SUNIL NAIR']});
+  assert.ok(rj.team.find(p=>p.actor==='sunil').login&&rj.team.find(p=>p.actor==='sunil').keys.includes('emp:102'));
+  assert.deepEqual(rj.sites.map(x=>x.code).sort(),['CMLL-CO','NCL-DUDW','WCL-MAJRI'],'his own location and those of his team');
+  assert.deepEqual(rj.directory.unmatched,[],'C-Dir check is for HR logins only');
+  assert.ok((await view(rhr)).directory.unmatched.some(p=>p.name==='ARJUN MEHTA'&&/R KUMAR/.test(p.reason)));
+  // Give: to the team at any location; never to HR people outside the team.
+  const hodForm={title:'Check brake liners of every dumper',category:'Other',due:'2026-12-30',priority:'High',siteId:DUDW};
+  await assert.rejects(act(rajesh,{action:'create',...hodForm,assignees:['majrihr']}),{status:403});
+  await assert.rejects(act(rajesh,{action:'create',...hodForm,siteId:'44444444-4444-4444-8444-444444444444',assignees:['imrank']}),/location from the list/);
+  const hod=(await act(rajesh,{action:'create',...hodForm,assignees:['emp:103','imrank']})).made;
+  assert.equal(hod.length,2);
+  assert.deepEqual(sent.filter(m=>m.key.endsWith(':new')).map(m=>m.actor),['imrank'],'a person without a login has no Telegram');
+  const noLogin=hod.find(m=>m.assignee==='emp:103').id,withLogin=hod.find(m=>m.assignee==='imrank').id;
+  assert.equal((await pool.query('SELECT assignee_name FROM hr_tasks WHERE id=$1',[noLogin])).rows[0].assignee_name,'PRAKASH YADAV');
+  // Who sees what: the team lead sees the tasks of his team; a team member only his own.
+  assert.ok((await view(sunil)).tasks.some(t=>t.id===noLogin),'Sunil sees the tasks of the people below him');
+  const im=await view(imran);
+  assert.deepEqual(im.tasks.map(t=>t.id),[withLogin],'a team member sees only his own');assert.deepEqual(im.team,[]);
+  // The giver (or anyone above) does the steps for a person without a login; never for one with a login.
+  let p=(await view(rajesh)).tasks.find(t=>t.id===noLogin);
+  await assert.rejects(act(imran,{action:'start',id:noLogin,version:p.version}),{status:404});
+  await act(sunil,{action:'start',id:noLogin,version:p.version});
+  await act(sunil,{action:'comment',id:noLogin,text:'Two liners ordered.'});
+  p=(await view(rajesh)).tasks.find(t=>t.id===noLogin);
+  assert.equal(p.status,'DOING');
+  const q=(await view(rajesh)).tasks.find(t=>t.id===withLogin);
+  await assert.rejects(act(rajesh,{action:'start',id:withLogin,version:q.version}),/Only Imran Khan/);
+  assert.equal((await act(rajesh,{action:'submit',id:noLogin,version:p.version})).status,'DONE','the giver doing it for him closes it');
+  // Late: 3 days late goes to the giver's own Reports to (Rajesh for a task Sunil gave).
+  const fromSunil=(await act(sunil,{action:'create',title:'Fire extinguisher refill',category:'Other',due:'2026-12-28',siteId:MAJRI,assignees:['imrank']})).made[0];
+  assert.deepEqual((await pool.query('SELECT escalate FROM hr_tasks WHERE id=$1',[fromSunil.id])).rows[0].escalate,['rajeshv']);
+  const quietOne=(await act(rajesh,{action:'create',...hodForm,title:'Tyre stock count',due:'2026-12-28',assignees:['emp:103']})).made[0];
+  await pool.query("UPDATE hr_tasks SET last_update_at='2026-12-27T06:00:00Z' WHERE id=ANY($1::uuid[])",[[fromSunil.id,quietOne.id]]);
+  sent.length=0;day='2026-12-31';hour=10;await service.taskReminders();
+  assert.deepEqual(sent.filter(m=>m.key.startsWith(`task:late3:${fromSunil.id}`)).map(m=>m.actor),['rajeshv'],'not the Regional HR');
+  assert.ok(!sent.some(m=>m.actor.startsWith('emp:')),'nothing is sent to a person without a login');
+  assert.deepEqual(sent.filter(m=>m.key.startsWith(`task:quiet:${quietOne.id}`)).map(m=>m.actor),['rajeshv'],'the giver is asked for the update');
+  assert.match(sent.find(m=>m.key===`task:digest:rajeshv:${day}`).message,/Tyre stock count · for PRAKASH YADAV/);
+  // Once Prakash signs in, the tasks given to his C-Directory line are his, and nobody does them for him.
+  const prakash=staff('prakashy','Prakash Yadav','NCL-DUDW');await service.noteTaskPerson(prakash);
+  const pv=await view(prakash);
+  assert.ok(pv.tasks.some(t=>t.id===quietOne.id));assert.ok(pv.me.keys.includes('emp:103'));
+  let r=pv.tasks.find(t=>t.id===quietOne.id);
+  await assert.rejects(act(rajesh,{action:'start',id:quietOne.id,version:r.version}),/Only/);
+  await act(prakash,{action:'start',id:quietOne.id,version:r.version});
+  // Pulse down: HR logins keep their site-wise teams; a login known only from C-Directory is told why.
+  directoryDown=true;
+  await assert.rejects(view(rajesh),{status:503,message:/could not be read from Pulse/});
+  const rd=await view(rhr);assert.deepEqual(rd.team.map(x=>x.actor),['dudwhr']);assert.equal(rd.directory.ok,false);
+  directoryDown=false;
 
   // Every change is in the audit.
   const audit=(await pool.query("SELECT DISTINCT action FROM hr_audit WHERE kind='tasks' ORDER BY action")).rows.map(r=>r.action);

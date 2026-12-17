@@ -294,8 +294,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(recruitment&&req.method==='POST')result=await service.recruitmentAction(profile,await body(req,16_000));
       else if(paidTrainings&&req.method==='GET')result=await service.paidTrainings(profile,url.searchParams);
       else if(paidTrainings&&req.method==='POST')result=await service.addPaidTraining(profile,await body(req,8_000));
-      else if(tasksRoute&&req.method==='GET')result=await service.tasks(profile,url.searchParams);
-      else if(tasksRoute&&req.method==='POST')result=await service.taskAction(profile,await body(req,4_500_000));
+      else if(tasksRoute&&req.method==='GET')result=await service.tasks(profile,url.searchParams,token);
+      else if(tasksRoute&&req.method==='POST')result=await service.taskAction(profile,await body(req,4_500_000),token);
       else if(talentPool&&req.method==='GET')result=await service.talentPool(profile,url.searchParams);
       else if(talentPool&&req.method==='POST')result=await service.talentPoolAction(profile,await body(req,20_000));
       else if(paidTrainingCancel&&req.method==='POST')result=await service.cancelPaidTraining(profile,paidTrainingCancel[1],await body(req,8_000));

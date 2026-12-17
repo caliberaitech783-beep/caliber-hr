@@ -13,10 +13,23 @@
 //     assigning"): a new task is for one location (a site of the giver), and goes only to people who work there (a
 //     login of every site works at all). A move to someone else keeps the location. Tasks made before stay as they are.
 //   - Statutory filings (PF, ESIC, PT, LWF, TDS…) stay on Compliance & Statutory, which has its own steps and reminders.
+//   - HOD teams (owner, 17 Dec 2026, "Yes, build it" after docs/Task-Management-HOD-Teams-Preview.html, with the seven
+//     recommendations; task-directory.mjs reads Pulse C-Directory):
+//     1. an HOD (anyone whose name a Reports to holds) gives tasks to the whole chain below them;
+//     2. a team member without a login can be given tasks (assignee 'emp:<number>'): the giver, or anyone above, writes
+//        the updates for them; once they sign in, the tasks are theirs;
+//     3. Task Management is open to every login found in C-Directory (a PM, an employee), not only HR logins: an HOD
+//        sees the team, the others their own tasks;
+//     4. HR's site-wise giving above stays for HR logins, beside the HOD rule;
+//     5. 3 days late goes to the giver's own Reports to (escalate, kept on the task), else the Regional HR as before;
+//     6. a team member is given tasks at any location (the page shows those at the location first);
+//     7. a login is found in C-Directory by its email, then its exact name.
 // Telegram (CALIBER HR bot, 'mt'): the person the step is for, never the sender. Reminders every 15 minutes, each once
 // (hr_task_reminders): the day's list from 9:00 India time, 1 day late to the person and the giver, 3 days late to
-// the Regional HR of the site, 7 days late to the Directors, and 3 days with no update to the person.
+// the giver's Reports to (or the Regional HR of the site), 7 days late to the Directors, and 3 days with no update to
+// the person (to the giver for a person without a login).
 import {randomUUID} from 'node:crypto';
+import {createDirectoryReader,emptyOrg,lineOf,nameKey} from './task-directory.mjs';
 import {assignedSites} from './scope.mjs';
 import {isHrStaff} from './hr-staff-access.mjs';
 import {queueTelegram} from './telegram.mjs';
@@ -152,48 +165,88 @@ const head=task=>`${task.number} · ${task.title}`;
 const columns=`t.id,t.number,t.title,t.details,t.category,t.site_id AS "siteId",t.site,t.site_code AS "siteCode",t.assignee,t.given_by AS "givenBy",
  to_char(t.due,'YYYY-MM-DD') AS due,to_char(t.first_due,'YYYY-MM-DD') AS "firstDue",t.priority,t.status,t.waiting_on AS "waitingOn",t.steps,t.employees,
  t.proof_needed AS "proofNeeded",t.check_needed AS "checkNeeded",t.repeat,t.series,t.source,to_char(t.submitted_on,'YYYY-MM-DD') AS "submittedOn",
- to_char(t.done_on,'YYYY-MM-DD') AS "doneOn",t.done_by AS "doneBy",t.updates,t.last_update_at AS "lastUpdateAt",t.created_at AS "createdAt",t.version,
+ to_char(t.done_on,'YYYY-MM-DD') AS "doneOn",t.done_by AS "doneBy",t.updates,t.last_update_at AS "lastUpdateAt",t.created_at AS "createdAt",t.version,t.assignee_name AS "assigneeName",t.escalate,
  (SELECT coalesce(jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'type',f.type,'size',f.size,'by',f.added_by,'at',f.added_at) ORDER BY f.added_at),'[]'::jsonb)
   FROM hr_task_files f WHERE f.task_id=t.id) AS files`;
 
-export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queue=queueTelegram,now=Date.now,log=console.error}={}){
+export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queue=queueTelegram,now=Date.now,log=console.error,directory=createDirectoryReader()}={}){
  const noted=new Map();
- /** Called for every signed-in request, never waited for: an HR login joins the list of people tasks can go to.
+ /** Called for every signed-in request, never waited for: the login joins the list of people tasks can go to (hr marks
+  * an HR login or a Director; any other login is noted only so its C-Directory line can be found by its email).
   * The promise it gives never fails; only a test waits for it. */
  function noteTaskPerson(profile){
   try{
    const actor=lower(profile?.actor);
    if(!actor||(now()-(noted.get(actor)??-Infinity))<NOTE_EVERY_MS)return;
-   if(!isHrStaff(profile)&&!DIRECTORS.includes(actor))return;
+   if(profile?.permissions?.application!=='HR')return;
    if(noted.size>5000)noted.clear();
    noted.set(actor,now());
-   const p=personOf(profile);
-   return pool.query(`INSERT INTO hr_task_people(actor,name,role,scope,sites,seen_at) VALUES($1,$2,$3,$4,$5,now())
-     ON CONFLICT(actor) DO UPDATE SET name=EXCLUDED.name,role=EXCLUDED.role,scope=EXCLUDED.scope,sites=EXCLUDED.sites,seen_at=now()`,
-    [p.actor,p.name,p.role,p.scope,p.sites]).then(()=>{},()=>{noted.delete(actor);});
+   const p=personOf(profile),hr=isHrStaff(profile)||DIRECTORS.includes(actor);
+   return pool.query(`INSERT INTO hr_task_people(actor,name,role,scope,sites,email,hr,seen_at) VALUES($1,$2,$3,$4,$5,$6,$7,now())
+     ON CONFLICT(actor) DO UPDATE SET name=EXCLUDED.name,role=EXCLUDED.role,scope=EXCLUDED.scope,sites=EXCLUDED.sites,email=EXCLUDED.email,hr=EXCLUDED.hr,seen_at=now()`,
+    [p.actor,p.name,p.role,p.scope,p.sites,lower(clean(profile?.email,120)),hr]).then(()=>{},()=>{noted.delete(actor);});
   }catch{/* a note never fails a request */}
  }
- const access=profile=>{
-  const me=personOf(profile);
-  if(!me.actor)throw fail('Sign in again.',401);
-  if(!isHrStaff(profile)&&!DIRECTORS.includes(me.actor))throw fail('Task Management is for HR logins.',403);
-  return me;
- };
- async function peopleList(db){
-  const rows=(await db.query('SELECT actor,name,role,scope,sites,seen_at AS "seenAt" FROM hr_task_people ORDER BY name')).rows;
-  const seen=new Set(rows.map(r=>r.actor));
-  return [...rows,...FIXED_PEOPLE.filter(p=>!seen.has(p.actor)).map(p=>({...p,seenAt:null}))];
+ /** Who is asking: an HR login, a Director, or anyone whose line Pulse C-Directory holds (question 3). keys: every
+  * name a task given to this person may carry (the login, and 'emp:<number>' of its C-Directory line). */
+ async function who(profile,grant){
+  const base=personOf(profile);
+  if(!base.actor)throw fail('Sign in again.',401);
+  const hr=isHrStaff(profile)||DIRECTORS.includes(base.actor);
+  let read={org:emptyOrg(),error:''};
+  try{read=await directory(grant);}catch(error){read={org:emptyOrg(),error:`C-Directory could not be read (${error?.message||error}).`};}
+  const line=lineOf(read.org,{email:profile?.email,name:profile?.name});
+  if(!hr&&!line)throw fail(read.error||'Task Management is for HR logins and the people in Pulse C-Directory.',read.error?503:403);
+  const me={...base,email:lower(profile?.email),hr,dirKey:line?.key||'',keys:[base.actor,...(line?[line.key]:[])]};
+  return {me,org:read.org,dirError:read.error};
  }
- /** The people this login may give tasks to (itself first), and the ones whose tasks it may see. */
- async function teamOf(db,me){
+ async function peopleList(db){
+  const rows=(await db.query('SELECT actor,name,role,scope,sites,email,hr,seen_at AS "seenAt" FROM hr_task_people ORDER BY name')).rows;
+  const seen=new Set(rows.map(r=>r.actor));
+  return [...rows,...FIXED_PEOPLE.filter(p=>!seen.has(p.actor)).map(p=>({...p,email:'',hr:true,seenAt:null}))];
+ }
+ /** The login of a C-Directory line among the people who opened HR Pulse: by email, then the one login of the name. */
+ function loginFinder(people){
+  const one=(list,test)=>{const found=list.filter(test);return found.length===1?found[0]:null;};
+  return line=>line?(line.email&&one(people,p=>p.email&&p.email===line.email))||one(people,p=>nameKey(p.name)===line.nameKey):null;
+ }
+ const seesAll=me=>me.scope==='all'&&me.hr;
+ /** The people this login may give tasks to (itself first), and the ones whose tasks it may see: HR's site-wise
+  * people (HR logins only, question 4), and the C-Directory chain below the login's own line (a Director: everyone). */
+ async function teamOf(db,me,org=me.org||emptyOrg()){
   const people=await peopleList(db);
-  const self=people.find(p=>p.actor===me.actor)||{...me,seenAt:null};
-  const others=people.filter(p=>p.actor!==me.actor&&canGive(me,p));
-  return {self:{...self,role:me.role,scope:me.scope,sites:me.sites},team:others,everyone:people};
+  const selfRow=people.find(p=>p.actor===me.actor)||{...me,seenAt:null};
+  const self={...selfRow,role:me.role,scope:me.scope,sites:me.sites,keys:me.keys||[me.actor],dirKey:me.dirKey||''};
+  const team=new Map();
+  if(me.hr)for(const p of people)if(p.hr!==false&&p.actor!==me.actor&&canGive(me,p))team.set(p.actor,{...p,keys:[p.actor]});
+  const chain=DIRECTORS.includes(me.actor)?org.people.filter(p=>p.key!==me.dirKey).map(p=>({key:p.key,depth:0})):me.dirKey?org.below(me.dirKey):[];
+  if(chain.length){
+   const loginOf=loginFinder(people);
+   for(const {key,depth} of chain){
+    const line=org.byKey.get(key),login=loginOf(line);
+    if(!line||login?.actor===me.actor||(me.keys||[]).includes(key))continue;
+    const extra={dirKey:key,fromDir:true,depth,designation:line.designation,department:line.department,category:line.category,place:line.site,
+     managers:line.managers,managerNames:line.managers.map(k=>org.byKey.get(k)?.name).filter(Boolean)};
+    if(login){const prev=team.get(login.actor)||{...login,keys:[login.actor]};
+     team.set(login.actor,{...prev,...extra,login:true,keys:[...new Set([...prev.keys,key])]});}
+    else team.set(key,{actor:key,name:line.name,role:line.designation||'Team member',scope:line.siteKey?'site':'none',sites:line.siteKey?[line.siteKey]:[],
+     email:'',hr:false,seenAt:null,keys:[key],login:false,...extra});
+   }
+  }
+  return {self,team:[...team.values()],everyone:people};
+ }
+ const keysOf=p=>p?.keys||[p?.actor].filter(Boolean);
+ /** The logins of the giver's own Reports to (question 5): told when a task they gave is 3 days late. */
+ async function managerLogins(db,me){
+  const mine=me.dirKey?me.org?.byKey.get(me.dirKey):null;
+  if(!mine?.managers.length)return [];
+  const loginOf=loginFinder(await peopleList(db));
+  return [...new Set(mine.managers.map(k=>loginOf(me.org.byKey.get(k))?.actor).filter(a=>a&&a!==me.actor))];
  }
  const audit=(db,actor,action,id,detail)=>db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'tasks',$3,$4)",[actor,action,id,detail]);
+ /** A person without a login ('emp:…') has no Telegram here: the giver writes the updates for them. */
  const tell=(db,key,actors,lines,sender)=>{
-  const to=[...new Set(actors.map(lower))].filter(a=>a&&a!==sender);
+  const to=[...new Set(actors.map(lower))].filter(a=>a&&a!==sender&&!a.startsWith('emp:'));
   return to.length?queue(db,key,to,[...lines,'',`Open Caliber HR: ${HR_URL}`].join('\n'),'mt',openOnly):null;
  };
  async function transaction(work){
@@ -207,29 +260,40 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   const n=(await db.query("SELECT coalesce(max(substring(number from '[0-9]+$')::int),0)+1 AS n FROM hr_tasks")).rows[0].n;
   return `T-${String(n).padStart(4,'0')}`;
  }
- const nameOf=(people,actor)=>people.find(p=>p.actor===actor)?.name||actor;
+ const nameOf=(people,actor,fallback='')=>people.find(p=>p.actor===actor)?.name||fallback||actor;
 
  /* ---------- reading ---------- */
- async function tasks(profile,params){
-  const me=access(profile);
+ async function tasks(profile,params,grant){
+  const {me,org,dirError}=await who(profile,grant);
   const fileId=text(params?.get?.('file'));
   if(fileId){
    const row=(await pool.query(`SELECT f.name,f.type,f.data,t.assignee,t.given_by FROM hr_task_files f JOIN hr_tasks t ON t.id=f.task_id WHERE f.id::text=$1`,[fileId])).rows[0];
    if(!row)throw fail('This file is not in HR Pulse.',404);
-   const {team}=await teamOf(pool,me);
-   if(![row.assignee,row.given_by].includes(me.actor)&&!team.some(p=>p.actor===row.assignee))throw fail('This file is not open to your login.',403);
+   const {team}=await teamOf(pool,me,org);
+   if(!seesAll(me)&&!me.keys.includes(row.assignee)&&row.given_by!==me.actor&&!team.some(p=>keysOf(p).includes(row.assignee)))throw fail('This file is not open to your login.',403);
    return {name:row.name,type:row.type,data:Buffer.from(row.data).toString('base64')};
   }
-  const {self,team,everyone}=await teamOf(pool,me);
-  const seeAll=me.scope==='all';
+  const {self,team,everyone}=await teamOf(pool,me,org);
   const rows=(await pool.query(`SELECT ${columns} FROM hr_tasks t WHERE ($1 OR t.assignee=ANY($2::text[]) OR t.given_by=$3)
     AND (t.status NOT IN ('DONE','CANCELLED') OR t.updated_at>now()-make_interval(days=>$4)) ORDER BY t.due,t.number LIMIT 5000`,
-   [seeAll,[me.actor,...team.map(p=>p.actor)],me.actor,DONE_DAYS_SHOWN])).rows;
+   [seesAll(me),[...me.keys,...team.flatMap(keysOf)],me.actor,DONE_DAYS_SHOWN])).rows;
   const allSites=(await pool.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites' AND status<>'INACTIVE' ORDER BY name")).rows;
-  const sites=(me.scope==='all'?allSites:allSites.filter(s=>worksAt(me,s))).map(s=>({...s,keys:siteKeysOf(s)}));
+  // The locations: the login's own, and those where its C-Directory team works (an HOD gives there too).
+  const dirTeam=team.filter(p=>p.fromDir);
+  const sites=(me.scope==='all'?allSites:allSites.filter(s=>worksAt(me,s)||dirTeam.some(p=>worksAt(p,s)))).map(s=>({...s,keys:siteKeysOf(s)}));
   const names=Object.fromEntries(everyone.map(p=>[p.actor,p.name]));
-  for(const row of rows){names[row.assignee]??=row.assignee;names[row.givenBy]??=row.givenBy;}
-  return {me:{...self,canGiveOthers:team.length>0},team,tasks:rows,names,sites,today:today(),
+  for(const p of team){names[p.actor]=p.name;for(const k of keysOf(p))names[k]??=p.name;}
+  for(const row of rows){names[row.assignee]??=row.assigneeName||row.assignee;names[row.givenBy]??=row.givenBy;}
+  const myLine=me.dirKey?org.byKey.get(me.dirKey):null;
+  // C-Dir check (HR logins and Directors): Reports to that matches nobody, and HR logins with no C-Directory line.
+  const canCheck=me.hr,loginOf=loginFinder(everyone);
+  const matched=new Set(org.people.map(p=>loginOf(p)?.actor).filter(Boolean));
+  const directoryInfo={ok:!dirError,error:dirError,count:org.people.length,canCheck,
+   unmatched:canCheck?org.unmatched.slice(0,1000).map(p=>({key:p.key,name:p.name,employeeId:p.employeeId,designation:p.designation,department:p.department,site:p.site,reportsTo:p.reportsTo,reason:p.reason})):[],
+   unlinked:canCheck&&org.people.length?everyone.filter(p=>p.hr!==false&&p.seenAt&&!matched.has(p.actor)&&!lineOf(org,{email:p.email,name:p.name})).slice(0,500).map(p=>({actor:p.actor,name:p.name,role:p.role})):[]};
+  return {me:{...self,canGiveOthers:team.length>0,hr:me.hr,hod:!!me.dirKey&&org.below(me.dirKey,{deep:false}).length>0,
+    line:myLine?{designation:myLine.designation,department:myLine.department,category:myLine.category,site:myLine.site,managerNames:myLine.managers.map(k=>org.byKey.get(k)?.name).filter(Boolean)}:null},
+   team,tasks:rows,names,sites,today:today(),directory:directoryInfo,
    categories:CATEGORIES,priorities:PRIORITIES,status:STATUS,repeats:REPEATS,fileMax:FILE_MAX};
  }
 
@@ -239,10 +303,14 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   const row=(await db.query(`SELECT ${columns} FROM hr_tasks t WHERE t.id::text=$1 FOR UPDATE`,[id])).rows[0];
   if(!row)throw fail('This task is not in HR Pulse.',404);
   const {team,everyone}=await teamOf(db,me);
-  const manager=me.scope==='all'||row.givenBy===me.actor||team.some(p=>p.actor===row.assignee);
-  if(row.assignee!==me.actor&&!manager)throw fail('This task is not open to your login.',404);
+  const member=team.find(p=>keysOf(p).includes(row.assignee)),own=me.keys.includes(row.assignee);
+  const manager=seesAll(me)||row.givenBy===me.actor||!!member;
+  if(!own&&!manager)throw fail('This task is not open to your login.',404);
   if(version&&input?.version!==undefined&&Number(input.version)!==row.version)throw fail('Someone changed this task a moment ago. It is shown again; check it and try once more.',409);
-  return {task:row,doer:row.assignee===me.actor,giver:row.givenBy===me.actor||(me.scope==='all'&&row.givenBy!==row.assignee),manager,team,everyone};
+  const giver=row.givenBy===me.actor||(seesAll(me)&&row.givenBy!==row.assignee);
+  // A team member without a login (question 2): the giver, or anyone above them, does the steps for them.
+  const proxy=!own&&row.assignee.startsWith('emp:')&&!member?.login&&(giver||manager);
+  return {task:row,own,doer:own||proxy,proxy,giver,manager,team,everyone,member};
  }
  const line=(me,kind,words)=>({at:new Date(now()).toISOString(),by:me.actor,kind,text:words});
  async function save(db,task,fields,entry,{byDoer=false}={}){
@@ -252,7 +320,7 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    [task.id,JSON.stringify(entry),...Object.values(fields).map(v=>v!==null&&typeof v==='object'?JSON.stringify(v):v)]);
  }
  const mustBeOpen=task=>{if(!OPEN.includes(task.status))throw fail(`This task is ${STATUS[task.status].toLowerCase()}.`,409);};
- const mustBeDoer=ctx=>{if(!ctx.doer)throw fail(`Only ${nameOf(ctx.everyone,ctx.task.assignee)} can do this; you can write an update.`,403);};
+ const mustBeDoer=ctx=>{if(!ctx.doer)throw fail(`Only ${nameOf(ctx.everyone,ctx.task.assignee,ctx.member?.name||ctx.task.assigneeName)} can do this; you can write an update.`,403);};
  const mustBeGiver=ctx=>{if(!ctx.giver&&!ctx.manager)throw fail('Only the person who gave the task (or their senior) can do this.',403);};
  const proofCheck=async(db,task)=>{if(task.proofNeeded&&!(await db.query('SELECT 1 FROM hr_task_files WHERE task_id=$1 LIMIT 1',[task.id])).rows.length)throw fail('Attach the proof (photo or PDF) first.');};
  const selfChecked=task=>!task.checkNeeded||task.givenBy===task.assignee;
@@ -265,9 +333,9 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    let due=nextDue(task.firstDue,task.repeat);while(due<day)due=nextDue(due,task.repeat);
    next={id:randomUUID(),number:await nextNumber(db),due};
    await db.query(`INSERT INTO hr_tasks(id,number,title,details,category,site_id,site,site_code,assignee,given_by,due,first_due,priority,status,steps,employees,
-     proof_needed,check_needed,repeat,series,source,updates) SELECT $1,$2,title,details,category,site_id,site,site_code,assignee,given_by,$3,$3,priority,'TODO',
+     proof_needed,check_needed,repeat,series,source,updates,assignee_name,escalate) SELECT $1,$2,title,details,category,site_id,site,site_code,assignee,given_by,$3,$3,priority,'TODO',
      (SELECT coalesce(jsonb_agg(jsonb_build_object('text',s->>'text','done',false)),'[]'::jsonb) FROM jsonb_array_elements(steps) s),employees,
-     proof_needed,check_needed,repeat,coalesce(series,id),'repeat',$4 FROM hr_tasks WHERE id=$5`,
+     proof_needed,check_needed,repeat,coalesce(series,id),'repeat',$4,assignee_name,escalate FROM hr_tasks WHERE id=$5`,
     [next.id,next.number,due,JSON.stringify([line(me,'made',`Made by itself after ${task.number} was closed (${REPEATS[task.repeat].toLowerCase()}).`)]),task.id]);
    await db.query('UPDATE hr_tasks SET next_made=true WHERE id=$1',[task.id]);
    await audit(db,me.actor,'REPEAT',next.id,{number:next.number,from:task.number,due});
@@ -287,20 +355,24 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    if(text(input?.siteId)){
     site=(await db.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites' AND id::text=$1",[text(input.siteId)])).rows[0];
     if(!site)throw fail('Choose a location from the list.');
-    if(!worksAt(me,site))throw fail('This location is not one of yours.',403);
+    // One of the giver's locations, or one where the giver's C-Directory team works.
+    if(!worksAt(me,site)&&!team.some(p=>p.fromDir&&worksAt(p,site)))throw fail('This location is not one of yours.',403);
    }else if(me.scope!=='all'&&me.sites.length===1){
     site=(await db.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites'")).rows.find(s=>worksAt(me,s))||null;
    }
    if(!site)throw fail('Choose the location of the task.');
-   const away=form.assignees.filter(a=>a!==me.actor&&!worksAt(allowed.get(a),site));
+   // HR's site-wise people work at the location; a C-Directory team member is given it wherever they are (question 6).
+   const away=form.assignees.filter(a=>a!==me.actor&&!allowed.get(a).fromDir&&!worksAt(allowed.get(a),site));
    if(away.length)throw fail(`Not at ${site.name}: ${away.map(a=>allowed.get(a).name).join(', ')}. Give the task to people of this location.`,403);
+   const escalate=managerLogins(db,me);
    const made=[];
    for(const assignee of form.assignees){
     const id=randomUUID(),number=await nextNumber(db);
     await db.query(`INSERT INTO hr_tasks(id,number,title,details,category,site_id,site,site_code,assignee,given_by,due,first_due,priority,status,steps,employees,
-      proof_needed,check_needed,repeat,source,updates) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,'TODO',$13,$14,$15,$16,$17,'manual',$18)`,
+      proof_needed,check_needed,repeat,source,updates,assignee_name,escalate) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,'TODO',$13,$14,$15,$16,$17,'manual',$18,$19,$20)`,
      [id,number,form.title,form.details,form.category,site.id,site.name,site.code,assignee,me.actor,form.due,form.priority,JSON.stringify(form.steps),
-      JSON.stringify(form.employees),form.proofNeeded,form.checkNeeded,form.repeat,JSON.stringify([line(me,'made',`Given to ${allowed.get(assignee).name}.`)])]);
+      JSON.stringify(form.employees),form.proofNeeded,form.checkNeeded,form.repeat,JSON.stringify([line(me,'made',`Given to ${allowed.get(assignee).name}${allowed.get(assignee).login===false?' (no login: the giver writes the updates)':''}.`)]),
+      allowed.get(assignee).name,(await escalate).filter(a=>a!==assignee)]);
     await audit(db,me.actor,'CREATE',id,{number,title:form.title,assignee,due:form.due,site:site.name});
     await tell(db,`task:${id}:new`,[assignee],[`📋 New task for you · ${number}`,form.title,`Location: ${site.name} · Finish by ${dmy(form.due)} · ${form.priority} priority`,`Given by: ${me.name}`],me.actor);
     made.push({id,number,assignee});
@@ -329,14 +401,14 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    await save(db,ctx.task,{},line(me,'file',`Attached ${name}.`),{byDoer:ctx.doer});await audit(db,me.actor,'ATTACH',ctx.task.id,{number:ctx.task.number,name,size:data.length});return {ok:true};},
   async submit(db,me,input){const ctx=await lockTask(db,me,input);mustBeDoer(ctx);if(!['TODO','DOING','WAITING'].includes(ctx.task.status))throw fail('This task is not in hand.',409);
    await proofCheck(db,ctx.task);
-   if(selfChecked(ctx.task)){const next=await finish(db,me,ctx,'Finished and closed.');await audit(db,me.actor,'CLOSE',ctx.task.id,{number:ctx.task.number});
+   if(selfChecked(ctx.task)||(ctx.proxy&&ctx.giver)){const next=await finish(db,me,ctx,ctx.proxy?`Finished and closed by ${me.name} for ${ctx.member?.name||ctx.task.assigneeName}.`:'Finished and closed.');await audit(db,me.actor,'CLOSE',ctx.task.id,{number:ctx.task.number});
     if(ctx.task.givenBy!==me.actor)await tell(db,`task:${ctx.task.id}:done`,[ctx.task.givenBy],[`✅ Finished · ${head(ctx.task)}`,`By ${me.name}.`],me.actor);
     return {status:'DONE',next};}
-   await save(db,ctx.task,{status:'REVIEW',submitted_on:today(),waiting_on:''},line(me,'status','Sent for checking.'),{byDoer:true});
+   await save(db,ctx.task,{status:'REVIEW',submitted_on:today(),waiting_on:''},line(me,'status',ctx.proxy?`Sent for checking by ${me.name} for ${ctx.member?.name||ctx.task.assigneeName}.`:'Sent for checking.'),{byDoer:true});
    await audit(db,me.actor,'SUBMIT',ctx.task.id,{number:ctx.task.number});
    await tell(db,`task:${ctx.task.id}:review:${ctx.task.version}`,[ctx.task.givenBy],[`🔎 Please check · ${head(ctx.task)}`,`${me.name} has finished it and sent it for your check.`],me.actor);
    return {status:'REVIEW'};},
-  async close(db,me,input){const ctx=await lockTask(db,me,input);mustBeGiver(ctx);if(ctx.doer&&ctx.task.givenBy!==me.actor)throw fail('The person who gave the task closes it.',403);
+  async close(db,me,input){const ctx=await lockTask(db,me,input);mustBeGiver(ctx);if(ctx.own&&ctx.task.givenBy!==me.actor)throw fail('The person who gave the task closes it.',403);
    if(ctx.task.status!=='REVIEW'&&!(ctx.task.givenBy===me.actor&&OPEN.includes(ctx.task.status)))throw fail('Only a task sent for checking can be closed.',409);
    await proofCheck(db,ctx.task);
    const next=await finish(db,me,ctx,'Checked and closed.');await audit(db,me.actor,'CLOSE',ctx.task.id,{number:ctx.task.number});
@@ -349,9 +421,9 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   async reassign(db,me,input){const ctx=await lockTask(db,me,input);mustBeGiver(ctx);mustBeOpen(ctx.task);
    const to=lower(input?.to),reason=reasonOf(input);const {team,self}=await teamOf(db,me);const target=[self,...team].find(p=>p.actor===to);
    if(!target)throw fail('You cannot give tasks to this person.',403);if(to===ctx.task.assignee)throw fail('The task is already with this person.');
-   if(ctx.task.siteId&&to!==me.actor&&!worksAt(target,{id:ctx.task.siteId,code:ctx.task.siteCode,name:ctx.task.site}))throw fail(`${target.name} does not work at ${ctx.task.site}.`,403);
-   const from=nameOf(ctx.everyone,ctx.task.assignee);
-   await save(db,ctx.task,{assignee:to,status:ctx.task.status==='REVIEW'?'DOING':ctx.task.status,submitted_on:null},line(me,'moved',`Moved from ${from} to ${target.name}: ${reason}`));
+   if(ctx.task.siteId&&to!==me.actor&&!target.fromDir&&!worksAt(target,{id:ctx.task.siteId,code:ctx.task.siteCode,name:ctx.task.site}))throw fail(`${target.name} does not work at ${ctx.task.site}.`,403);
+   const from=nameOf(ctx.everyone,ctx.task.assignee,ctx.member?.name||ctx.task.assigneeName);
+   await save(db,ctx.task,{assignee:to,assignee_name:target.name,status:ctx.task.status==='REVIEW'?'DOING':ctx.task.status,submitted_on:null},line(me,'moved',`Moved from ${from} to ${target.name}: ${reason}`));
    await audit(db,me.actor,'REASSIGN',ctx.task.id,{number:ctx.task.number,from:ctx.task.assignee,to,reason});
    await tell(db,`task:${ctx.task.id}:to:${to}:${ctx.task.version}`,[to],[`📋 Task given to you · ${head(ctx.task)}`,`Finish by ${dmy(ctx.task.due)} · from ${me.name} (${reason})`],me.actor);
    await tell(db,`task:${ctx.task.id}:off:${ctx.task.version}`,[ctx.task.assignee],[`Task moved to ${target.name} · ${head(ctx.task)}`,reason],me.actor);
@@ -366,7 +438,7 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    await save(db,ctx.task,{},line(me,'ask',`Asked for more time till ${dmy(due)}: ${reason}`),{byDoer:true});
    await tell(db,`task:${ctx.task.id}:ask:${ctx.task.version}`,[ctx.task.givenBy],[`⏳ More time asked · ${head(ctx.task)}`,`${me.name} asks for ${dmy(due)} (now ${dmy(ctx.task.due)}): ${reason}`,'Change the date on the task if you agree.'],me.actor);
    return {ok:true};},
-  async cancel(db,me,input){const ctx=await lockTask(db,me,input);mustBeGiver(ctx);mustBeOpen(ctx.task);if(ctx.doer&&ctx.task.givenBy!==me.actor)throw fail('The person who gave the task cancels it.',403);
+  async cancel(db,me,input){const ctx=await lockTask(db,me,input);mustBeGiver(ctx);mustBeOpen(ctx.task);if(ctx.own&&ctx.task.givenBy!==me.actor)throw fail('The person who gave the task cancels it.',403);
    const reason=reasonOf(input);await save(db,ctx.task,{status:'CANCELLED'},line(me,'status',`Cancelled: ${reason}`));
    await audit(db,me.actor,'CANCEL',ctx.task.id,{number:ctx.task.number,reason});
    await tell(db,`task:${ctx.task.id}:cancel`,[ctx.task.assignee],[`✖ Cancelled · ${head(ctx.task)}`,`${me.name}: ${reason}`],me.actor);return {status:'CANCELLED'};},
@@ -375,10 +447,11 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    await audit(db,me.actor,'REOPEN',ctx.task.id,{number:ctx.task.number,reason});
    await tell(db,`task:${ctx.task.id}:reopen:${ctx.task.version}`,[ctx.task.assignee],[`🔁 Opened again · ${head(ctx.task)}`,`${me.name}: ${reason}`],me.actor);return {status:'DOING'};},
  };
- async function taskAction(profile,input){
-  const me=access(profile),action=text(input?.action);
+ async function taskAction(profile,input,grant){
+  const action=text(input?.action);
   if(!Object.hasOwn(actions,action))throw fail('Unknown task action.');
-  return transaction(db=>actions[action](db,me,input));
+  const {me,org}=await who(profile,grant);
+  return transaction(db=>actions[action](db,{...me,org},input));
  }
 
  /* ---------- reminders ---------- */
@@ -386,10 +459,11 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
  async function taskReminders(){
   const day=today(),rows=(await pool.query(`SELECT ${columns} FROM hr_tasks t WHERE t.status IN ('TODO','DOING','WAITING','REVIEW')`)).rows;
   if(!rows.length)return {sent:0};
-  const people=await peopleList(pool),name=a=>nameOf(people,a);
+  const people=await peopleList(pool),name=(a,t)=>nameOf(people,a,t&&a===t.assignee?t.assigneeName:'');
+  const noLogin=a=>String(a).startsWith('emp:');
   let sent=0;
   const once=async(key,to,lines)=>{
-   const list=[...new Set(to.map(lower))].filter(Boolean);
+   const list=[...new Set(to.map(lower))].filter(a=>a&&!noLogin(a));
    if(!list.length)return;
    const fresh=(await pool.query('INSERT INTO hr_task_reminders(key) VALUES($1) ON CONFLICT DO NOTHING RETURNING key',[key])).rows[0];
    if(!fresh)return;
@@ -398,12 +472,16 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   for(const t of rows){
    const late=daysBetween(t.due,day);
    if(t.status!=='REVIEW'){
-    if(late>=1)await once(`task:late1:${t.id}:${t.due}`,[t.assignee,t.givenBy],[`⚠ Late · ${head(t)}`,`With ${name(t.assignee)}, was due ${dmy(t.due)}.`]);
-    if(late>=3){const rhr=[...new Set([t.siteCode,...(people.find(p=>p.actor===t.assignee)?.sites||[])].map(c=>siteStaffRegionalHr(siteKey(c))?.username).filter(Boolean))].filter(a=>a!==t.assignee);
-     if(rhr.length)await once(`task:late3:${t.id}:${t.due}`,rhr,[`⚠ 3 days late · ${head(t)}`,`With ${name(t.assignee)} (${t.site}), was due ${dmy(t.due)}. Given by ${name(t.givenBy)}.`]);}
-    if(late>=7)await once(`task:late7:${t.id}:${t.due}`,DIRECTORS.filter(a=>a!==t.assignee),[`🚨 ${late} days late · ${head(t)}`,`With ${name(t.assignee)} (${t.site}), was due ${dmy(t.due)}. Given by ${name(t.givenBy)}.`]);
+    if(late>=1)await once(`task:late1:${t.id}:${t.due}`,[t.assignee,t.givenBy],[`⚠ Late · ${head(t)}`,`With ${name(t.assignee,t)}, was due ${dmy(t.due)}.`]);
+    // 3 days late: the giver's own Reports to in C-Directory (kept on the task), else the Regional HR of the site.
+    if(late>=3){const up=(t.escalate||[]).filter(a=>a!==t.assignee);
+     const rhr=up.length?up:[...new Set([t.siteCode,...(people.find(p=>p.actor===t.assignee)?.sites||[])].map(c=>siteStaffRegionalHr(siteKey(c))?.username).filter(Boolean))].filter(a=>a!==t.assignee);
+     if(rhr.length)await once(`task:late3:${t.id}:${t.due}`,rhr,[`⚠ 3 days late · ${head(t)}`,`With ${name(t.assignee,t)} (${t.site}), was due ${dmy(t.due)}. Given by ${name(t.givenBy)}.`]);}
+    if(late>=7)await once(`task:late7:${t.id}:${t.due}`,DIRECTORS.filter(a=>a!==t.assignee),[`🚨 ${late} days late · ${head(t)}`,`With ${name(t.assignee,t)} (${t.site}), was due ${dmy(t.due)}. Given by ${name(t.givenBy)}.`]);
     const quiet=daysBetween(indiaDay(new Date(t.lastUpdateAt)),day);
-    if(t.status!=='WAITING'&&quiet>=3)await once(`task:quiet:${t.id}:${indiaDay(new Date(t.lastUpdateAt))}`,[t.assignee],[`✍ No update for ${quiet} days · ${head(t)}`,'Write a line on the task: what is done and what is left.']);
+    // A person without a login: the giver writes the updates, so the giver is asked.
+    if(t.status!=='WAITING'&&quiet>=3)await once(`task:quiet:${t.id}:${indiaDay(new Date(t.lastUpdateAt))}`,[noLogin(t.assignee)?t.givenBy:t.assignee],
+     [`✍ No update for ${quiet} days · ${head(t)}`,noLogin(t.assignee)?`${name(t.assignee,t)} has no login: write a line on the task for them.`:'Write a line on the task: what is done and what is left.']);
    }
   }
   if(hour()>=9){
@@ -412,13 +490,14 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    for(const t of rows){
     const left=daysBetween(day,t.due);
     if(t.status==='REVIEW'){if(t.givenBy!==t.assignee)add(t.givenBy,'check',t);continue;}
-    if(left<0)add(t.assignee,'late',t);else if(left===0)add(t.assignee,'today',t);else if(left===1)add(t.assignee,'tomorrow',t);
+    const holder=noLogin(t.assignee)?t.givenBy:t.assignee;
+    if(left<0)add(holder,'late',t);else if(left===0)add(holder,'today',t);else if(left===1)add(holder,'tomorrow',t);
    }
    for(const [actor,list] of byPerson){
-    const part=(title,items,more)=>items.length?[``,`${title} (${items.length})`,...items.slice(0,15).map(t=>`• ${t.number} ${t.title}${more?more(t):''}`)]:[];
+    const part=(title,items,more)=>items.length?[``,`${title} (${items.length})`,...items.slice(0,15).map(t=>`• ${t.number} ${t.title}${noLogin(t.assignee)?` · for ${name(t.assignee,t)}`:''}${more?more(t):''}`)]:[];
     await once(`task:digest:${actor}:${day}`,[actor],[`📋 Your tasks today · ${dmy(day)}`,
      ...part('Late',list.late,t=>` · due ${dmy(t.due)}`),...part('Due today',list.today),...part('Due tomorrow',list.tomorrow),
-     ...part('Waiting for your check',list.check,t=>` · from ${name(t.assignee)}`)]);
+     ...part('Waiting for your check',list.check,t=>` · from ${name(t.assignee,t)}`)]);
    }
   }
   return {sent};

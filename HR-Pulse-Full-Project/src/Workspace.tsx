@@ -63,7 +63,9 @@ const OTHER_MASTERS='Other Masters';
    Analytics, for a login with the Dashboard or Reports & MIS menu, as HR Analytics was. An old HR Analytics address opens it. */
 const HR_ANALYTICS='HR Analytics';
 /* Task Management (owner, 15 Dec 2026: "Yes, build it"): work given to a person and that person's status. For every HR
-   login (Dashboard or Employee Master, never a PM login); no Pulse menu of its own. Right under HR Analytics, with no group name. */
+   login (Dashboard or Employee Master); no Pulse menu of its own. Right under HR Analytics, with no group name.
+   HOD teams (owner, 17 Dec 2026, question 3): a PM login gets it beside its approvals, and an employee login (Leave /
+   OD / Gatepass only) a Task Management button, when the server finds it in Pulse C-Directory. */
 const TASKS='Task Management';
 const navItems=[['Dashboard',TrendingUp],[TASKS,ListChecks],
   ['Employee Master',Users],['Employee Onboarding',UserPlus],['Employee Directory',Contact],...managementSections,
@@ -89,6 +91,17 @@ function HeaderClock(){
   const time=now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true});
   const date=[String(now.getDate()).padStart(2,'0'),String(now.getMonth()+1).padStart(2,'0'),String(now.getFullYear()).slice(-2)].join('-');
   return <div className="header-clock" aria-label={`${time}, ${date}`}><strong>{time}</strong><CalendarDays/><span>{date}</span></div>;
+}
+/** An employee login (Leave / OD / Gatepass only) found in Pulse C-Directory also opens Task Management (owner,
+ * 17 Dec 2026, question 3): the button shows once the server answers the page; a login it refuses never sees it. */
+export function LeaveTasksSwitch({grant,notice,children}:{grant:string;notice:(message:string)=>void;children:React.ReactNode}){
+  const[open,setOpen]=useState(false),[found,setFound]=useState(false);
+  useEffect(()=>{let live=true;api(grant,'tasks').then(()=>{if(live)setFound(true);},()=>{});return()=>{live=false;};},[grant]);
+  if(!found)return <>{children}</>;
+  return <><div className="leave-tasks-switch" role="tablist" aria-label="Choose a page">
+    <button role="tab" aria-selected={!open} className={open?'':'on'} onClick={()=>setOpen(false)}>Leave / OD / Gate pass</button>
+    <button role="tab" aria-selected={open} className={open?'on':''} onClick={()=>setOpen(true)}><ListChecks size={15}/> Task Management</button></div>
+   {open?<Suspense fallback={pageLoading}><TaskManagement grant={grant} notice={notice}/></Suspense>:children}</>;
 }
 export default function Workspace({session,initialConfig,logout,leaveOnly=false}:{session:Session;initialConfig:HRConfig;logout:()=>void;leaveOnly?:boolean}){
   const[config,setConfig]=useState(initialConfig.modules),[profile,setProfile]=useState(initialConfig.profile),[page,setPage]=useState(()=>decodeURIComponent(window.location.hash.slice(1))),[kind,setKind]=useState('companies'),[group,setGroup]=useState(0),[error,setError]=useState(''),[collapsed,setCollapsed]=useState(()=>window.innerWidth<=760),[notice,setNotice]=useState('');
@@ -140,6 +153,9 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     setEmployeeMenu('Employee Management');
   }
   const pmOnly=isProjectManager(profile);const access=new Set(profile.permissions.hrDesktopAccess||[]);
+  /* A PM login gets Task Management only when the server lets it in (it is in Pulse C-Directory), asked once. */
+  const[pmTasks,setPmTasks]=useState(false);
+  useEffect(()=>{if(!pmOnly)return;let live=true;api(session.grant,'tasks').then(()=>{if(live)setPmTasks(true);},()=>{});return()=>{live=false;};},[pmOnly,session.grant]);
   /* Salary Hold (owner, 1 Dec 2026): only the named RHR and Directors see it, even without the rest of Payroll Management. */
   const salaryHoldLogin=salaryHoldRole(profile.actor||'')!=='',payrollAccess=access.has('Payroll Management');
   /* Dashboard (owner, 14 Dec 2026, "Build as shown"): ten tabs worked out by HR Pulse's own server, opening on Overview.
@@ -148,7 +164,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      server decides again who sees it. This replaces the big Payroll Dashboard view of 3 Dec 2026. */
   const dashboardViews=dashboardTabsFor(payrollAccess,/^(admin|super admin)$/i.test(String(profile.permissions.adminLevel||'').trim()));
   const dashboardView:DashboardView=dashboardTab&&dashboardViews.includes(dashboardTab)?dashboardTab:'Overview';
-  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const]:navItems.filter(([name])=>name==='Audit Logs'?profile.auditTrail===true:access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration'))||(name==='Dashboard'&&access.has('Reports & MIS'))||(name===TASKS&&(access.has('Dashboard')||access.has('Employee Master'))))) as readonly (readonly [string,typeof ShieldCheck])[];
+  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const,...(pmTasks?[[TASKS,ListChecks] as const]:[])]:navItems.filter(([name])=>name==='Audit Logs'?profile.auditTrail===true:access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration'))||(name==='Dashboard'&&access.has('Reports & MIS'))||(name===TASKS&&(access.has('Dashboard')||access.has('Employee Master'))))) as readonly (readonly [string,typeof ShieldCheck])[];
   async function refreshConfig(){const started=performance.now();try{const value=await api<HRConfig>(session.grant,'config');applyMessMaster(value.messMaster);setConfig(value.modules);setProfile(value.profile);setError('');setNotice(`Data loaded. Time taken: ${((performance.now()-started)/1000).toFixed(1)} sec.`);}catch(err){setError((err as Error).message);}}
   useEffect(()=>{const timer=setInterval(()=>void refreshConfig(),60000);return()=>clearInterval(timer);},[session.grant]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),5000);return()=>clearTimeout(timer);},[notice]);
@@ -176,7 +192,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const headerNeedle=headerQuery.trim().toLowerCase();
   const headerResults=headerNeedle?permitted.flatMap(([name])=>[...(name.toLowerCase().includes(headerNeedle)?[{menu:name,item:''}]:[]),...childrenFor(name).filter(item=>item.toLowerCase().includes(headerNeedle)).map(item=>({menu:name,item}))]).slice(0,12):[];
   function openHeaderResult(result:{menu:string;item:string}){if(result.item)openSubmenu(result.menu,result.item);else{if(childrenFor(result.menu).length)setExpandedMenu(result.menu);navigate(result.menu);}closeHeaderSearch();}
-  const currentArea=pmOnly?approvalMenu:page==='Employee Master'?employeeMenu:page==='Attendance Management'?attendanceMenu:menuLabel(page||'Dashboard');
+  const currentArea=pmOnly?(page===TASKS?TASKS:approvalMenu):page==='Employee Master'?employeeMenu:page==='Attendance Management'?attendanceMenu:menuLabel(page||'Dashboard');
   /* PM logins (owner, 21 Nov 2026): approvals only. Trial approvals, new employees waiting at the Site PM step, transfers waiting at the PM step, and the full inbox. */
   const actor=profile.actor||'';
   const pmContent=approvalMenu==='Trial Approvals'?<TrialForm selection={{...selection,employeeGroup:'OB / COAL'}} profile={profile} owner={draftOwner} legacyOwner={legacyTrialOwner}/>
@@ -184,7 +200,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     :approvalMenu==='Transfer Approvals'?<Approvals key="transfers" grant={session.grant} actor={actor} notice={setNotice} kind="employeeTransfers"/>
     :approvalMenu==='Requisition Approvals'?<Recruitment key="requisitions" grant={session.grant} actor={actor} notice={setNotice}/>
     :<Approvals key="all" grant={session.grant} actor={actor} notice={setNotice}/>;
-  if(leaveOnly)return <main className="pulse-leave-workspace"><LeaveRequests grant={session.grant} module={config.leaveRequests} odModule={config.outDutyRequests} gateModule={config.gatePasses} actor={profile.actor||''} canApprove={false} notice={setNotice}/>{notice&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main>;
+  if(leaveOnly)return <main className="pulse-leave-workspace"><LeaveTasksSwitch grant={session.grant} notice={setNotice}><LeaveRequests grant={session.grant} module={config.leaveRequests} odModule={config.outDutyRequests} gateModule={config.gatePasses} actor={profile.actor||''} canApprove={false} notice={setNotice}/></LeaveTasksSwitch>{notice&&<div className="toast" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice('')}><X/></button></div>}</main>;
   return <div className={'app '+(collapsed?'collapsed ':'')+(autoHide?'auto-hide ':'')+(dayMode?'':'night-mode')}>
    <Sidebar menus={permitted} page={page} groupOf={name=>navGroups[name]||''} childrenFor={childrenFor} selectedFor={name=>name===PM_APPROVALS_PAGE&&pmOnly?approvalMenu:name==='Dashboard'?dashboardView:name==='Employee Master'?employeeMenu:name==='Attendance Management'?attendanceSidebarView(attendanceMenu):name==='Master Configuration'?masterMenu:name===OTHER_MASTERS?otherMenu:payrollMenu} menuLabel={menuLabel} submenuLabel={submenuLabel} employeeGroup={employeeGroup}
     expandedMenu={expandedMenu} setExpandedMenu={setExpandedMenu} expandedAttendanceGroup={expandedAttendanceGroup} setExpandedAttendanceGroup={setExpandedAttendanceGroup}
@@ -221,7 +237,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      </div>
      </div>
     </header>
-    <div ref={contentRef} className={`content${page==='Dashboard'?' dashboard-page':''}${page==='Approval Master'?' approval-page':''}${page==='Payroll Management'&&isPulseIIPayrollPage(payrollMenu)&&(inPulseII||!HR_OWN_PAYROLL_PAGES.includes(payrollMenu))?' payroll-frame-page':''}`}>{pmOnly?pmContent:<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
+    <div ref={contentRef} className={`content${page==='Dashboard'?' dashboard-page':''}${page==='Approval Master'?' approval-page':''}${page==='Payroll Management'&&isPulseIIPayrollPage(payrollMenu)&&(inPulseII||!HR_OWN_PAYROLL_PAGES.includes(payrollMenu))?' payroll-frame-page':''}`}>{pmOnly?(page===TASKS?<Suspense fallback={pageLoading}><TaskManagement grant={session.grant} notice={setNotice}/></Suspense>:pmContent):<>{page==='Master Configuration'&&<section className="master-configuration" aria-label="Master Configuration">
       <div className="module-tabs" aria-label="Master configuration menus">
         {['Shift Master','Working Hour Master','Holiday & Leave Master','Biometric Exception Master','Paid Training Master'].map(item=><button type="button" key={item} className={masterMenu===item?'selected':''} aria-pressed={masterMenu===item} onClick={()=>setMasterMenu(item)}>{item}</button>)}
       </div>

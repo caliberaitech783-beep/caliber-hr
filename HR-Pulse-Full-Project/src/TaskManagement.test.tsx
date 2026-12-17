@@ -113,3 +113,86 @@ it('a one-site login sees its own status and gives tasks to itself',async()=>{
  expect(await screen.findByRole('button',{name:'Send for checking'})).toBeInTheDocument();
  expect(screen.queryByRole('button',{name:'Check and close'})).not.toBeInTheDocument();
 });
+
+/* HOD teams (owner, 17 Dec 2026): the team comes from Pulse C-Directory's Reports to. Made-up people. */
+const hodAnswer=(over:Partial<TasksAnswer>={}):TasksAnswer=>answer({
+ me:{actor:'rajeshv',name:'Rajesh Verma',role:'HR',scope:'site',sites:['CMLL-CO'],seenAt:null,canGiveOthers:true,keys:['rajeshv','emp:101'],dirKey:'emp:101',hr:false,hod:true,
+  line:{designation:'GENERAL MANAGER',department:'MAINTENANCE',category:'A1',site:'Corporate Office, Nagpur',managerNames:['MOHIT CHADDA']}},
+ team:[
+  {actor:'sunil',name:'Sunil Nair',role:'HR',scope:'site',sites:['CMLL-CO'],seenAt:null,keys:['sunil','emp:102'],dirKey:'emp:102',fromDir:true,login:true,depth:1,designation:'DY. GENERAL MANAGER',department:'MAINTENANCE',place:'Corporate Office, Nagpur',managers:['emp:101'],managerNames:['RAJESH VERMA']},
+  {actor:'emp:103',name:'PRAKASH YADAV',role:'SR. ENGINEER',scope:'site',sites:['NCL-DUDW'],seenAt:null,keys:['emp:103'],dirKey:'emp:103',fromDir:true,login:false,depth:2,designation:'SR. ENGINEER HEMM',department:'MAINTENANCE',place:'Dudhichua OB West',managers:['emp:102'],managerNames:['SUNIL NAIR']},
+  {actor:'imrank',name:'Imran Khan',role:'HR',scope:'site',sites:['NCL-JAYANT'],seenAt:null,keys:['imrank','emp:104'],dirKey:'emp:104',fromDir:true,login:true,depth:2,designation:'MECHANIC SUPERVISOR',department:'MAINTENANCE',place:'Jayant OB',managers:['emp:102'],managerNames:['SUNIL NAIR']}],
+ tasks:[task({id:'h1',number:'T-0101',title:'Check brake liners',assignee:'emp:103',givenBy:'rajeshv',status:'TODO',steps:[],due:'2026-12-20',firstDue:'2026-12-20'}),
+  task({id:'h2',number:'T-0102',title:'Fire extinguisher refill',assignee:'imrank',givenBy:'sunil',siteId:'s2',site:'Jayant OB',status:'DOING',steps:[]})],
+ names:{rajeshv:'Rajesh Verma',sunil:'Sunil Nair','emp:103':'PRAKASH YADAV',imrank:'Imran Khan'},
+ directory:{ok:true,error:'',count:20,canCheck:false,unmatched:[],unlinked:[]},...over});
+
+it('an HOD opens on My team: the whole chain from C-Directory, and Direct reports only',async()=>{
+ serve(hodAnswer());
+ render(<TaskManagement grant={'a'.repeat(43)} notice={()=>{}}/>);
+ expect(await screen.findByRole('tab',{name:/My team/,selected:true})).toBeInTheDocument();
+ expect(screen.getByText(/HOD of 3 in C-Directory · reports to MOHIT CHADDA/)).toBeInTheDocument();
+ const tree=()=>document.querySelector('.tm-tree') as HTMLElement;
+ expect(within(tree()).getByRole('button',{name:/^Sunil Nair/})).toBeInTheDocument();
+ expect(within(tree()).getByRole('button',{name:/^PRAKASH YADAV/})).toBeInTheDocument();
+ expect(within(tree()).getByText('No login')).toBeInTheDocument();
+ expect(screen.queryByRole('tab',{name:/C-Dir check/})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Direct reports'}));
+ expect(within(tree()).queryByRole('button',{name:/^PRAKASH YADAV/})).not.toBeInTheDocument();
+ expect(within(tree()).getByRole('button',{name:/^Sunil Nair/})).toBeInTheDocument();
+});
+
+it('Give to lists the team at the location first, the rest on asking, grouped by Reports to',async()=>{
+ const posts=serve(hodAnswer());
+ render(<TaskManagement grant={'a'.repeat(43)} notice={()=>{}}/>);
+ await screen.findByRole('tab',{name:/My team/});
+ fireEvent.click(screen.getByRole('button',{name:/Assign task/}));
+ const dialog=await screen.findByRole('dialog',{name:'Assign a task'});
+ fireEvent.change(within(dialog).getByLabelText('Location'),{target:{value:'s1'}});
+ expect(within(dialog).getByText('Reports to SUNIL NAIR')).toBeInTheDocument();
+ expect(within(dialog).getByText('PRAKASH YADAV')).toBeInTheDocument();
+ expect(within(dialog).queryByText('Imran Khan')).not.toBeInTheDocument();
+ fireEvent.click(within(dialog).getByRole('button',{name:/Also show the 2 of your team based at other locations/}));
+ expect(within(dialog).getByText('Imran Khan')).toBeInTheDocument();
+ expect(within(dialog).getByText('Reports to you')).toBeInTheDocument();
+ fireEvent.click(within(dialog).getByText('PRAKASH YADAV'));
+ fireEvent.click(within(dialog).getByText('Imran Khan'));
+ fireEvent.change(within(dialog).getByPlaceholderText(/PF nomination/),{target:{value:'Check brake liners of every dumper'}});
+ fireEvent.change(dialog.querySelector('input[type=date]')!,{target:{value:'2026-12-20'}});
+ fireEvent.click(within(dialog).getByRole('button',{name:'Assign'}));
+ await waitFor(()=>expect(posts[0]).toMatchObject({action:'create',assignees:['emp:103','imrank'],siteId:'s1'}));
+});
+
+it('the giver does the steps for a person without a login, never for one with a login',async()=>{
+ serve(hodAnswer());
+ render(<TaskManagement grant={'a'.repeat(43)} notice={()=>{}}/>);
+ await screen.findByRole('tab',{name:/My team/});
+ fireEvent.click(screen.getByRole('tab',{name:/All tasks/}));
+ fireEvent.click(screen.getByText('Check brake liners'));
+ expect(await screen.findByText(/has no HR Pulse login: you do the steps/)).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Start work'})).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Finish and close'})).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Close'}));
+ fireEvent.click(screen.getByText('Fire extinguisher refill'));
+ await screen.findByRole('heading',{name:'Fire extinguisher refill'});
+ expect(screen.queryByRole('button',{name:'Start work'})).not.toBeInTheDocument();
+});
+
+it('C-Dir check lists the Reports to that matches nobody, for HR logins',async()=>{
+ serve(hodAnswer({me:{...hodAnswer().me,hr:true},directory:{ok:true,error:'',count:20,canCheck:true,
+  unmatched:[{key:'emp:106',name:'ARJUN MEHTA',employeeId:'CMPL106',designation:'SHIFT IN-CHARGE',department:'PRODUCTION',site:'Majri OB',reportsTo:'R. KUMAR',reason:'Nobody is named R KUMAR'}],
+  unlinked:[{actor:'dudwhr',name:'Priya Sharma',role:'Site HR'}]}}));
+ render(<TaskManagement grant={'a'.repeat(43)} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('tab',{name:/C-Dir check/}));
+ expect(screen.getByText('ARJUN MEHTA')).toBeInTheDocument();
+ expect(screen.getByText('R. KUMAR')).toBeInTheDocument();
+ expect(screen.getByText('Nobody is named R KUMAR')).toBeInTheDocument();
+ expect(screen.getByText(/Priya Sharma · Site HR/)).toBeInTheDocument();
+});
+
+it('says when C-Directory could not be read',async()=>{
+ serve(answer({directory:{ok:false,error:'C-Directory could not be read from Pulse (down). Teams from Reports to are not shown.',count:0,canCheck:true,unmatched:[],unlinked:[]}}));
+ render(<TaskManagement grant={'a'.repeat(43)} notice={()=>{}}/>);
+ expect(await screen.findByText(/Teams from Reports to are not shown/)).toBeInTheDocument();
+ expect(screen.queryByRole('tab',{name:/My team/})).not.toBeInTheDocument();
+});

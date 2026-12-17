@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Task Management · HOD gives tasks to the team (preview)</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--ink:#1f1830;--ink2:#6b6480;--line:#e9e3f1;--soft:#faf8fd;
+ --good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a3221b;--badbg:#fde3e1;--info:#1d5fb4;--infobg:#e2eefc;
+ --vio:#4b2aa8;--viobg:#ebe5fb;--mute:#4c4460;--mutebg:#efeaf7}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;background:#f6f3fb;color:var(--ink);font-size:14px;line-height:1.45}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+.wrap{max-width:1500px;margin:0 auto;padding:18px 22px 60px}
+.note{background:#fff7e0;border:1px solid #f3dc9a;color:#6b4c00;border-radius:12px;padding:9px 14px;font-size:13px;margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.note b{white-space:nowrap}.note select{border:1px solid #e6cf85;border-radius:8px;padding:5px 9px;background:#fff;font-weight:600}
+.hero{border-radius:22px;padding:20px 24px 22px;color:#fff;background:linear-gradient(120deg,#2e1763 0%,#522e90 45%,#7a4fd6 100%);position:relative;overflow:hidden;box-shadow:0 14px 34px -18px rgba(60,30,130,.7)}
+.hero:after{content:"";position:absolute;right:-90px;top:-120px;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.16),transparent 65%);pointer-events:none}
+.hero-top{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;position:relative;z-index:1}
+.hero h1{margin:0;font-size:26px;color:#fff}.hero .sub{opacity:.85;font-size:13px}
+.hero .tools{margin-left:auto;display:flex;gap:8px}
+.hbtn{display:inline-flex;align-items:center;gap:6px;background:#fff;color:var(--brand);border:0;border-radius:11px;padding:9px 16px;font-weight:700}
+.hbtn:disabled{opacity:.6;cursor:default}
+.who{display:inline-flex;gap:8px;align-items:center;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.28);border-radius:12px;padding:6px 12px;font-size:13px}
+.hstats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:18px;position:relative;z-index:1}
+.hstat{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:12px 15px;text-align:left;color:#fff}
+.hstat .l{font-size:12.5px;opacity:.85}.hstat .v{font-size:28px;font-weight:700;line-height:1.15}.hstat .s{font-size:12px;opacity:.85}
+.hstat.alert{background:rgba(255,90,80,.22);border-color:rgba(255,160,150,.5)}
+.locs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0}
+.loc{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 13px;font-weight:600;color:var(--ink2);display:inline-flex;gap:7px;align-items:center}
+.loc.on{background:var(--viobg);color:var(--vio);border-color:#cdbff2}.loc .n{background:var(--mutebg);border-radius:99px;padding:0 7px;font-size:12px}
+.tabs{display:flex;gap:6px;margin:16px 0 14px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{background:none;border:0;padding:10px 14px;font-weight:600;color:var(--ink2);border-bottom:3px solid transparent;white-space:nowrap;display:flex;gap:7px;align-items:center}
+.tabs button.on{color:var(--brand);border-bottom-color:var(--brand2)}
+.tabs .n{background:var(--mutebg);color:var(--mute);border-radius:99px;padding:0 8px;font-size:12px}
+.tabs .new{background:#ffe4f1;color:#a0175b;border-radius:99px;padding:0 7px;font-size:11px;font-weight:700}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h2{font-size:16px;margin:0 0 4px}.lead{margin:0 0 12px;color:var(--ink2);font-size:13px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.seg{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{border:0;background:none;border-radius:8px;padding:5px 11px;font-weight:600;color:var(--ink2)}.seg button.on{background:var(--viobg);color:var(--vio)}
+input[type=search],select.f{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 11px}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.good{background:var(--goodbg);color:var(--good)}.warn{background:var(--warnbg);color:var(--warn)}.bad{background:var(--badbg);color:var(--bad)}
+.info{background:var(--infobg);color:var(--info)}.violet{background:var(--viobg);color:var(--vio)}.plain{background:var(--mutebg);color:var(--mute)}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 13px;font-weight:600}
+.btn:hover{border-color:#cfc3e6}.btn.pri{background:var(--brand2);border-color:var(--brand2);color:#fff}.btn.sm{padding:3px 10px;font-size:12.5px}
+.btn:disabled{opacity:.5;cursor:default}
+.muted{color:var(--ink2)}.small{font-size:12.5px}
+.av{width:36px;height:36px;border-radius:11px;display:inline-grid;place-items:center;color:#fff;font-weight:700;font-size:13px;flex:none}
+.av.s{width:26px;height:26px;border-radius:8px;font-size:11px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px}
+/* org tree */
+.tree{list-style:none;margin:0;padding:0}
+.tree ul{list-style:none;margin:0 0 0 22px;padding:0 0 0 16px;border-left:2px dashed #e0d7ef}
+.node{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:9px 12px;margin:7px 0;position:relative}
+.tree ul .node:before{content:"";position:absolute;left:-18px;top:50%;width:16px;border-top:2px dashed #e0d7ef}
+.node.me{border-color:#cdbff2;background:linear-gradient(90deg,#f4effe,#fff)}
+.node .nm b{display:block}.node .nm small{color:var(--ink2)}
+.node .stats{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.node .tg{border:0;background:var(--mutebg);color:var(--mute);border-radius:7px;width:24px;height:24px;font-weight:700;flex:none}
+.cat{display:inline-grid;place-items:center;min-width:30px;height:24px;border-radius:7px;background:var(--mutebg);color:var(--mute);font-weight:700;font-size:12px}
+/* people cards */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.pcard{background:#fff;border:1px solid var(--line);border-radius:16px;padding:13px 14px;display:flex;flex-direction:column;gap:10px}
+.pcard .ph{display:flex;gap:10px;align-items:center}.pcard .ph b{display:block}.pcard .ph small{color:var(--ink2)}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
+.nums div{background:var(--soft);border-radius:10px;padding:6px 2px}.nums b{display:block;font-size:17px}.nums span{font-size:11.5px;color:var(--ink2)}
+.nums .r b{color:var(--bad)}
+.rel{font-size:12px;color:var(--ink2);border-top:1px dashed var(--line);padding-top:8px}
+table{width:100%;border-collapse:collapse;background:#fff}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.3px;color:var(--ink2);text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);background:var(--soft)}
+td{padding:9px 10px;border-bottom:1px solid #f1ecf7;vertical-align:middle}
+.tbl{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+/* drawer */
+.shade{position:fixed;inset:0;background:rgba(30,20,60,.35);display:none;z-index:20}
+.drawer{position:fixed;top:0;right:0;height:100%;width:min(640px,100%);background:#fff;box-shadow:-20px 0 50px -20px rgba(40,20,90,.5);z-index:21;display:none;flex-direction:column}
+.drawer.open,.shade.open{display:flex}
+.dh{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}.dh h3{margin:0;font-size:18px}
+.db{padding:16px 20px;overflow-y:auto;flex:1}.df{padding:12px 20px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.fld{margin-bottom:13px}.fld label{display:block;font-weight:600;font-size:13px;margin-bottom:5px}
+.fld input,.fld select,.fld textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:#fff}
+.fld .req{color:var(--bad)}
+.grp{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden}
+.grp .gh{background:var(--soft);padding:7px 12px;display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px}
+.grp .gh .btn{margin-left:auto}
+.pl,.fld label.pl{display:flex;margin:0;font-weight:400;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid #f1ecf7}
+.pl input{width:17px;height:17px}.pl .nm{flex:1;min-width:0}.pl .nm b{display:block}.pl .nm small{color:var(--ink2)}
+.pl.off{opacity:.5}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1f1830;color:#fff;border-radius:12px;padding:10px 18px;display:none;z-index:30}
+/* discussion */
+.qa{margin-top:22px}
+.q{border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin-bottom:10px;background:#fff}
+.q h4{margin:0 0 6px;font-size:14.5px}.q p{margin:0 0 6px}.q .opt{display:flex;gap:8px;flex-wrap:wrap}
+.q .opt span{border:1px solid var(--line);border-radius:99px;padding:3px 11px;font-size:12.5px}
+.q .opt span.rec{border-color:#a7d7b8;background:var(--goodbg);color:var(--good);font-weight:700}
+.rules{columns:2;column-gap:28px;margin:0;padding-left:18px}.rules li{margin-bottom:6px;break-inside:avoid}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}.hstats{grid-template-columns:repeat(2,1fr)}.rules{columns:1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="note"><b>Preview · sample data</b><span>Nothing here is saved. The people and tasks are made up; the live page reads the team from Pulse C-Directory's <b>Reports to</b>.</span>
+  <span style="margin-left:auto">See it as <select id="viewAs"></select></span></div>
+
+ <div class="hero">
+  <div class="hero-top">
+   <div><div class="sub">HRMS › Task Management</div><h1>Task Management</h1><div class="sub" id="heroSub"></div></div>
+   <div class="tools"><span class="who" id="whoBox"></span><button class="hbtn" id="assignBtn">+ Assign task</button></div>
+  </div>
+  <div class="hstats" id="hstats"></div>
+ </div>
+
+ <div class="locs" id="locs"></div>
+ <div class="tabs" id="tabs"></div>
+ <div id="view"></div>
+
+ <div class="qa">
+  <div class="card">
+   <h2>How it would work</h2>
+   <ul class="rules">
+    <li><b>The team comes from C-Directory.</b> A person's team is everyone whose <b>Reports to</b> names them, and the people below those, down the whole chain (Rajesh → Sunil → Prakash). Pulse's Users &amp; Employees Masters stay the one place where Reports to is changed.</li>
+    <li><b>HOD</b> = anyone in C-Directory with at least one person reporting to them. They get Task Management with <b>My team</b> first, and can give tasks only to their own team (and to themselves).</li>
+    <li><b>Directors</b> give to anyone. <b>HR logins</b> keep today's site-wise giving as well (option, question 4).</li>
+    <li><b>Location</b> stays first and required (17 Dec rule). Give to lists the team members who work at that location; the rest of the team is shown greyed with their own location.</li>
+    <li>A team member sees <b>only their own tasks</b> (My tasks). A team lead in the middle (Sunil) sees his own tasks and his team's, never his HOD's other teams.</li>
+    <li>The giver checks and closes the task, as today. The HOD above the giver can also close, send back or move it (anyone above in the chain).</li>
+    <li><b>Late reminders go up the chain</b> (question 5): 1 day late → the person and the giver; 3 days → the giver's own Reports to; 7 days → the Directors.</li>
+    <li><b>C-Dir check</b> tab (HR and Directors): Reports to names that match nobody, so HR fixes them in Pulse. Until fixed, that person has no HOD here.</li>
+   </ul>
+  </div>
+
+  <h2 style="margin:22px 0 10px;font-size:17px">Questions for you (my recommendation is in green)</h2>
+  <div class="q"><h4>1. Who is in an HOD's team?</h4><p>Example: Rajesh (GM Maintenance) → Sunil (DGM) → Prakash (Sr. Engineer).</p>
+   <div class="opt"><span class="rec">Whole chain below the HOD (Rajesh can give to Sunil and Prakash)</span><span>Only direct reports (Rajesh → Sunil only; Sunil gives to Prakash)</span></div></div>
+  <div class="q"><h4>2. A team member with no HR Pulse login (e.g. a site supervisor)</h4><p>Today tasks go only to HR logins. Most team members of a Maintenance or Production HOD do not use HR Pulse.</p>
+   <div class="opt"><span class="rec">Can be given tasks; with a Pulse login they open My tasks; without one the HOD writes the updates, and Telegram tells them if linked</span><span>Only people with a Pulse login can be given tasks</span></div></div>
+  <div class="q"><h4>3. HODs who are not HR logins (GM Maintenance, Project Manager…)</h4><p>Task Management is open only to HR logins and Directors today.</p>
+   <div class="opt"><span class="rec">Open Task Management to every Pulse login found in C-Directory: HODs see their team, others My tasks only</span><span>Keep it for HR logins only</span></div></div>
+  <div class="q"><h4>4. HR's site-wise giving of today</h4><p>Today a Regional HR gives to every HR login of the region's sites, whoever they report to.</p>
+   <div class="opt"><span class="rec">Keep it for HR logins, beside the HOD rule</span><span>Replace it: everyone gives only down their Reports to chain</span></div></div>
+  <div class="q"><h4>5. Who hears of a late task after 3 days</h4>
+   <div class="opt"><span class="rec">The giver's own Reports to in C-Directory</span><span>The Regional HR of the site (as today)</span></div></div>
+  <div class="q"><h4>6. The location rule of 17 Dec for an HOD's team</h4><p>Today Give to lists only people who work at the task's location. Rajesh (Corporate Office) giving a Jayant OB task would not see Sunil, his DGM at Corporate Office.</p>
+   <div class="opt"><span class="rec">Team members at the location first; the rest of the team behind "Also show the N based at other locations"</span><span>Only team members at that location</span><span>Drop the location filter for HOD teams</span></div></div>
+  <div class="q"><h4>7. Matching a Pulse login to a C-Directory line</h4><p>C-Directory has Employee ID, name and email; a login has username, name and email.</p>
+   <div class="opt"><span class="rec">By email first, then the exact name; a login matched by neither is listed in C-Dir check</span><span>HR links each login by hand</span></div></div>
+ </div>
+</div>
+
+<div class="shade" id="shade"></div>
+<div class="drawer" id="drawer"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const LOCS=['Corporate Office, Nagpur','Head Office, Chandrapur','Jayant OB','Dudhichua OB West','Majri OB','Sasti OB'];
+// C-Directory sample: id, name, cat, designation, department, site, reportsTo (as typed in Pulse), login?
+const DIR=[
+ {id:'D1',name:'Mohit Chadda',cat:'A',des:'Chairman & Managing Director',dep:'Management',site:'Corporate Office, Nagpur',rt:'-',login:true,dir:true},
+ {id:'D2',name:'Manish Chadda',cat:'A',des:'Director',dep:'Management',site:'Head Office, Chandrapur',rt:'Rahul Chadda I Mohit Chadda',login:true,dir:true},
+ {id:'D3',name:'Rahul Chadda',cat:'A',des:'Director',dep:'Management',site:'Head Office, Chandrapur',rt:'Mohit Chadda I Manish Chadda',login:true,dir:true},
+ {id:'H1',name:'Rajesh Verma',cat:'A1',des:'General Manager',dep:'Maintenance',site:'Corporate Office, Nagpur',rt:'MOHIT CHADDA',login:true},
+ {id:'M1',name:'Sunil Nair',cat:'A2',des:'Dy. General Manager',dep:'Maintenance',site:'Corporate Office, Nagpur',rt:'RAJESH VERMA',login:true},
+ {id:'E1',name:'Prakash Yadav',cat:'B',des:'Sr. Engineer HEMM',dep:'Maintenance',site:'Jayant OB',rt:'SUNIL NAIR',login:true},
+ {id:'E2',name:'Imran Khan',cat:'B1',des:'Mechanic Supervisor',dep:'Maintenance',site:'Dudhichua OB West',rt:'SUNIL NAIR',login:false},
+ {id:'E3',name:'Kiran Bhosale',cat:'B1',des:'Electrical Supervisor',dep:'Maintenance',site:'Jayant OB',rt:'SUNIL NAIR',login:false},
+ {id:'M2',name:'Deepa Rao',cat:'A2',des:'Manager – Tipper',dep:'Maintenance',site:'Majri OB',rt:'RAJESH VERMA',login:true},
+ {id:'E4',name:'Ganesh Patil',cat:'B',des:'Engineer Tipper',dep:'Maintenance',site:'Majri OB',rt:'DEEPA RAO',login:true},
+ {id:'E5',name:'Sachin More',cat:'B2',des:'Tyre Supervisor',dep:'Maintenance',site:'Majri OB',rt:'DEEPA RAO',login:false},
+ {id:'H2',name:'Neha Kulkarni',cat:'A1',des:'General Manager',dep:'Human Resources',site:'Head Office, Chandrapur',rt:'DIRECTORS',login:true},
+ {id:'E6',name:'Amit Joshi',cat:'B',des:'Manager HR',dep:'Human Resources',site:'Jayant OB',rt:'NEHA KULKARNI',login:true},
+ {id:'E7',name:'Pooja Sharma',cat:'B1',des:'HR Executive',dep:'Human Resources',site:'Sasti OB',rt:'NEHA KULKARNI',login:true},
+ {id:'H3',name:'Vikram Singh',cat:'A1',des:'Project Manager',dep:'Production',site:'Jayant OB',rt:'MOHIT CHADDA',login:true},
+ {id:'M3',name:'Ravi Kumar',cat:'A2',des:'Sr. Manager – Production',dep:'Production',site:'Jayant OB',rt:'VIKRAM SINGH',login:true},
+ {id:'E8',name:'Santosh Gupta',cat:'B2',des:'Shift In-charge',dep:'Production',site:'Jayant OB',rt:'RAVI KUMAR',login:false},
+ {id:'E9',name:'Arjun Mehta',cat:'B2',des:'Shift In-charge',dep:'Production',site:'Jayant OB',rt:'R. KUMAR',login:false},
+ {id:'E10',name:'Farhan Ali',cat:'C',des:'Store Keeper',dep:'Store',site:'Sasti OB',rt:'—',login:false},
+];
+const norm=s=>String(s||'').toUpperCase().replace(/[^A-Z ]/g,' ').replace(/\s+/g,' ').trim();
+const byName=new Map(DIR.map(p=>[norm(p.name),p]));
+// Reports to → managers: split "A I B", "DIRECTORS" = the three Directors, unknown = none.
+function managersOf(p){
+ const raw=String(p.rt||'').trim();if(!raw||/^[-—]+$/.test(raw))return [];
+ if(norm(raw)==='DIRECTORS')return DIR.filter(d=>d.dir).map(d=>d.id);
+ return raw.split(/\s+I\s+|\s*[|,\/&]\s*/).map(n=>byName.get(norm(n))).filter(Boolean).map(m=>m.id);
+}
+DIR.forEach(p=>p.mgr=managersOf(p));
+const P=id=>DIR.find(p=>p.id===id);
+const direct=id=>DIR.filter(p=>p.mgr.includes(id)&&!p.dir);
+function chain(id,seen=new Set()){const out=[];for(const c of direct(id)){if(seen.has(c.id))continue;seen.add(c.id);out.push(c,...chain(c.id,seen));}return out;}
+const unmatched=DIR.filter(p=>!p.dir&&p.mgr.length===0);
+
+let T=[
+ ['T-0142','Check brake liners of all HEMM at Jayant','H1','E1','Jayant OB','2026-12-15','DOING','High'],
+ ['T-0143','Send monthly breakdown report','H1','M1','Corporate Office, Nagpur','2026-12-20','TODO','Medium'],
+ ['T-0144','Fire extinguisher refill, workshop','M1','E2','Dudhichua OB West','2026-12-16','WAITING','High'],
+ ['T-0145','Earthing test of the DG set','M1','E3','Jayant OB','2026-12-22','TODO','Medium'],
+ ['T-0146','Tyre stock count','M2','E5','Majri OB','2026-12-12','DOING','Medium'],
+ ['T-0147','Tipper PM schedule for January','H1','M2','Majri OB','2026-12-28','TODO','Low'],
+ ['T-0148','Overhaul plan, Tipper 14','M2','E4','Majri OB','2026-12-18','REVIEW','High'],
+ ['T-0149','Collect VTC certificates of new joiners','H2','E6','Jayant OB','2026-12-19','DOING','High'],
+ ['T-0150','Contractor licence renewal file','H2','E7','Sasti OB','2026-12-14','TODO','High'],
+ ['T-0151','Shift-wise output report','H3','M3','Jayant OB','2026-12-21','DOING','Medium'],
+ ['T-0152','Haul road watering roster','M3','E8','Jayant OB','2026-12-17','TODO','Medium'],
+ ['T-0153','Safety talk register, all shifts','M3','E8','Jayant OB','2026-12-10','DONE','Medium'],
+ ['T-0154','Quarterly maintenance budget','D1','H1','Corporate Office, Nagpur','2026-12-30','TODO','High'],
+].map(([no,title,by,to,loc,due,st,pr])=>({no,title,by,to,loc,due,st,pr}));
+const TODAY='2026-12-17';
+const ST={TODO:['Not started','plain'],DOING:['In progress','info'],WAITING:['Waiting on someone','warn'],REVIEW:['Sent for checking','violet'],DONE:['Done','good']};
+const COLORS=['#6a4ce2','#c2185b','#0a7a45','#1d5fb4','#a85a00','#4b2aa8','#00796b','#ad1457'];
+const ini=n=>n.split(' ').map(w=>w[0]).slice(0,2).join('');
+const col=id=>COLORS[[...id].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
+const late=t=>t.st!=='DONE'&&t.due<TODAY;
+const dmy=d=>d.slice(8,10)+'-'+d.slice(5,7)+'-'+d.slice(2,4);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+const VIEWS=[['H1','Rajesh Verma · HOD, GM Maintenance'],['M1','Sunil Nair · team lead, DGM Maintenance'],['E1','Prakash Yadav · team member'],['H3','Vikram Singh · HOD, Project Manager'],['H2','Neha Kulkarni · GM HR'],['D1','Mohit Chadda · Director']];
+let me='H1',tab='team',loc='',deep=true,openNodes=new Set();
+const vs=document.getElementById('viewAs');
+vs.innerHTML=VIEWS.map(([id,l])=>`<option value="${id}">${l}</option>`).join('');
+vs.onchange=()=>{me=vs.value;tab=role().hod||role().dir?'team':'mine';loc='';render();};
+
+function role(){const p=P(me);return {p,dir:!!p.dir,hod:!p.dir&&direct(me).length>0,hr:p.dep==='Human Resources'};}
+function team(){const r=role();if(r.dir)return DIR.filter(p=>p.id!==me&&!p.dir);return deep?chain(me):direct(me);}
+function visibleTasks(){const r=role();const ids=new Set([me,...(r.dir?DIR.map(p=>p.id):chain(me).map(p=>p.id))]);
+ return T.filter(t=>(r.dir||ids.has(t.to)||t.by===me)&&(!loc||t.loc===loc));}
+function counts(list){return {open:list.filter(t=>t.st!=='DONE').length,late:list.filter(late).length,review:list.filter(t=>t.st==='REVIEW').length,
+ soon:list.filter(t=>t.st!=='DONE'&&t.due>=TODAY&&t.due<='2026-12-19').length,done:list.filter(t=>t.st==='DONE').length};}
+
+function render(){
+ const r=role(),p=r.p;
+ document.getElementById('heroSub').textContent=r.dir?'Directors give work to anyone':r.hod?`Work you give to your team, and your team's status`:'Your tasks';
+ document.getElementById('whoBox').innerHTML=`<b>${esc(p.name)}</b> · ${esc(p.des)} · ${r.dir?'Director':r.hod?`HOD of ${team().length}`:'Team member'}`;
+ const ab=document.getElementById('assignBtn');ab.disabled=false;ab.textContent=r.hod||r.dir?'+ Assign task':'+ Task for myself';
+ const c=counts(visibleTasks());
+ document.getElementById('hstats').innerHTML=[['Open tasks',c.open,'in your view'],['Late',c.late,'past the first date',c.late?'alert':''],['Due in 2 days',c.soon,'up to 19-12-26'],['Waiting for your check',visibleTasks().filter(t=>t.st==='REVIEW'&&t.by===me).length,'sent for checking'],['Team',r.dir?'All':team().length,r.dir?'everyone':r.hod?(deep?'whole chain below you':'direct reports'):'you only']]
+  .map(([l,v,s,a])=>`<div class="hstat ${a||''}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+ const all=visibleTasks.call();const tl=T.filter(t=>t.st!=='DONE');
+ document.getElementById('locs').innerHTML=[['','All locations'],...LOCS.map(l=>[l,l])].map(([v,l])=>`<button class="loc ${loc===v?'on':''}" data-loc="${esc(v)}">${esc(l)} <span class="n">${tl.filter(t=>(!v||t.loc===v)&&(r.dir||[me,...chain(me).map(x=>x.id)].includes(t.to)||t.by===me)).length}</span></button>`).join('');
+ document.querySelectorAll('[data-loc]').forEach(b=>b.onclick=()=>{loc=b.dataset.loc;render();});
+ const tabs=[];
+ if(r.hod||r.dir)tabs.push(['team','My team',r.dir?'':team().length,true]);
+ tabs.push(['mine','My tasks',T.filter(t=>t.to===me&&t.st!=='DONE').length]);
+ if(r.hod||r.dir)tabs.push(['status','Team status','']);
+ if(r.hod||r.dir)tabs.push(['given','Tasks I gave',T.filter(t=>t.by===me&&t.st!=='DONE').length]);
+ if(r.hr||r.dir)tabs.push(['check','C-Dir check',unmatched.length,true]);
+ if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];
+ document.getElementById('tabs').innerHTML=tabs.map(([k,l,n,nw])=>`<button class="${tab===k?'on':''}" data-tab="${k}">${l}${n!==''?` <span class="n">${n}</span>`:''}${nw?' <span class="new">NEW</span>':''}</button>`).join('')+
+  `<button disabled title="As today">Board</button><button disabled title="As today">Repeating</button>`;
+ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});
+ const v=document.getElementById('view');
+ v.innerHTML=tab==='team'?teamView():tab==='status'?statusView():tab==='given'?taskTable(visibleTasks().filter(t=>t.by===me),'Tasks you gave','You check and close them.'):tab==='check'?checkView():taskTable(T.filter(t=>t.to===me&&(!loc||t.loc===loc)),'My tasks','Tasks given to you. Start, tick steps, send for checking.');
+ v.querySelectorAll('[data-give]').forEach(b=>b.onclick=()=>openAssign([b.dataset.give]));
+ v.querySelectorAll('[data-tg]').forEach(b=>b.onclick=()=>{const id=b.dataset.tg;openNodes.has(id)?openNodes.delete(id):openNodes.add(id);render();});
+ v.querySelectorAll('[data-deep]').forEach(b=>b.onclick=()=>{deep=b.dataset.deep==='1';render();});
+}
+
+function personStats(id){const list=T.filter(t=>t.to===id&&(!loc||t.loc===loc));const c=counts(list);
+ return `${c.late?`<span class="chip bad">${c.late} late</span>`:''}<span class="chip plain">${c.open} open</span>${c.review?`<span class="chip violet">${c.review} to check</span>`:''}`;}
+function nodeHtml(p,depth){
+ const kids=role().dir?direct(p.id):direct(p.id);
+ const open=openNodes.has(p.id)||depth<2;
+ const dim=loc&&p.site!==loc;
+ return `<li><div class="node ${p.id===me?'me':''}" style="${dim?'opacity:.5':''}">
+  ${kids.length?`<button class="tg" data-tg="${p.id}" title="${open?'Fold':'Open'}">${open?'−':'+'}</button>`:'<span style="width:24px"></span>'}
+  <span class="av" style="background:${col(p.id)}">${ini(p.name)}</span>
+  <span class="nm"><b>${esc(p.name)} <span class="cat">${p.cat}</span></b><small>${esc(p.des)} · ${esc(p.dep)} · ${esc(p.site)}</small></span>
+  <span class="stats">${p.id===me?'<span class="chip violet">You</span>':personStats(p.id)}
+   ${p.login?'':'<span class="chip warn" title="No HR Pulse login: the HOD writes the updates">No login</span>'}
+   ${p.id!==me?`<button class="btn sm pri" data-give="${p.id}">Give task</button>`:''}</span></div>
+  ${kids.length&&open?`<ul>${kids.map(k=>nodeHtml(k,depth+1)).join('')}</ul>`:''}</li>`;
+}
+function teamView(){
+ const r=role();
+ const roots=r.dir?DIR.filter(p=>!p.dir&&p.mgr.some(m=>P(m).dir)):[r.p];
+ const list=team();
+ const byDep={};list.forEach(p=>{byDep[p.dep]=(byDep[p.dep]||0)+1;});
+ return `<div class="grid2"><div class="card"><div class="bar"><div><h2>${r.dir?'Every HOD and their team':'Your team, from C-Directory'}</h2>
+   <p class="lead" style="margin:0">Read live from Pulse C-Directory's <b>Reports to</b>. ${loc?`People not at ${esc(loc)} are greyed.`:''}</p></div>
+   ${r.dir?'':`<span class="seg" style="margin-left:auto"><button class="${deep?'on':''}" data-deep="1">Whole team</button><button class="${deep?'':'on'}" data-deep="0">Direct reports</button></span>`}</div>
+   <ul class="tree">${roots.map(p=>nodeHtml(p,0)).join('')}</ul></div>
+  <div class="card"><h2>Team at a glance</h2><p class="lead">${list.length} people${r.dir?'':deep?' in the chain below you':' reporting to you'}</p>
+   <table class="tbl"><tr><th>Department</th><th>People</th></tr>${Object.entries(byDep).map(([d,n])=>`<tr><td>${esc(d)}</td><td>${n}</td></tr>`).join('')}</table>
+   <p class="small muted" style="margin-top:12px">${list.filter(p=>!p.login).length} of them have no HR Pulse login: you can still give them tasks and write the updates for them (question 2).</p>
+   <h2 style="margin-top:16px">Late right now</h2>
+   ${visibleTasks().filter(late).map(t=>`<div class="small" style="padding:6px 0;border-bottom:1px dashed var(--line)"><span class="chip bad">${Math.round((Date.parse(TODAY)-Date.parse(t.due))/864e5)} d late</span> <b>${t.no}</b> ${esc(t.title)} · ${esc(P(t.to).name)}</div>`).join('')||'<p class="muted small">Nothing late.</p>'}
+  </div></div>`;
+}
+function statusView(){
+ const list=team().filter(p=>!loc||p.site===loc||T.some(t=>t.to===p.id&&t.loc===loc));
+ return `<div class="pgrid">${list.map(p=>{const ts=T.filter(t=>t.to===p.id&&(!loc||t.loc===loc));const c=counts(ts);const boss=p.mgr.map(m=>P(m).name).join(', ');
+  return `<div class="pcard"><div class="ph"><span class="av" style="background:${col(p.id)}">${ini(p.name)}</span><span><b>${esc(p.name)}</b><small>${esc(p.des)} · ${esc(p.site)}</small></span>${c.late?'<span class="chip bad" style="margin-left:auto">Late</span>':'<span class="chip good" style="margin-left:auto">On track</span>'}</div>
+  <div class="nums"><div><b>${c.open}</b><span>open</span></div><div class="${c.late?'r':''}"><b>${c.late}</b><span>late</span></div><div><b>${c.soon}</b><span>due 2 d</span></div><div><b>${c.done}</b><span>done</span></div></div>
+  <div class="rel">Reports to <b>${esc(boss||'—')}</b>${p.login?'':' · <span class="chip warn">No login</span>'}<button class="btn sm pri" style="float:right" data-give="${p.id}">Give task</button></div></div>`;}).join('')}</div>`;
+}
+function taskTable(list,title,lead){
+ return `<div class="card"><h2>${title}</h2><p class="lead">${lead}</p><div class="tbl"><table><tr><th>Task</th><th>What</th><th>Given by</th><th>Given to</th><th>Location</th><th>Finish by</th><th>Priority</th><th>Status</th></tr>
+  ${list.map(t=>`<tr><td><b>${t.no}</b></td><td>${esc(t.title)}</td><td>${esc(P(t.by).name)}</td><td>${esc(P(t.to).name)}${P(t.to).login?'':' <span class="chip warn">No login</span>'}</td><td>${esc(t.loc)}</td><td>${dmy(t.due)}${late(t)?' <span class="chip bad">late</span>':''}</td><td>${t.pr}</td><td><span class="chip ${ST[t.st][1]}">${ST[t.st][0]}</span></td></tr>`).join('')||'<tr><td colspan="8" class="muted">No task.</td></tr>'}
+ </table></div></div>`;
+}
+function checkView(){
+ return `<div class="card"><h2>C-Dir check: Reports to that matches nobody</h2><p class="lead">These people have no HOD in Task Management until their <b>Reports to</b> is corrected in Pulse (Users &amp; Employees Masters). Nothing is guessed.</p>
+ <div class="tbl"><table><tr><th>Name</th><th>Designation</th><th>Location</th><th>Reports to (as in C-Dir)</th><th>Why</th></tr>
+ ${unmatched.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.des)}</td><td>${esc(p.site)}</td><td><code>${esc(p.rt)}</code></td><td>${/^[-—]+$/.test(p.rt)?'<span class="chip warn">Blank</span>':'<span class="chip bad">No one of this name</span> close: Ravi Kumar?'}</td></tr>`).join('')}
+ </table></div>
+ <p class="small muted" style="margin-top:10px">Read as names: <code>Rahul Chadda I Mohit Chadda</code> = two managers (either may give), <code>DIRECTORS</code> = the three Directors, capitals and spaces do not matter.</p></div>`;
+}
+
+/* ---------- assign task ---------- */
+let pick=new Set(),aLoc='',others=false;
+function openAssign(pre=[]){
+ const r=role();pick=new Set(pre);others=false;
+ aLoc=loc||(pre.length?P(pre[0]).site:(r.hod||r.dir?'':r.p.site));
+ drawAssign();
+ document.getElementById('drawer').classList.add('open');document.getElementById('shade').classList.add('open');
+}
+function closeAssign(){document.getElementById('drawer').classList.remove('open');document.getElementById('shade').classList.remove('open');}
+document.getElementById('shade').onclick=closeAssign;
+document.getElementById('assignBtn').onclick=()=>openAssign();
+function drawAssign(){
+ const r=role(),d=document.getElementById('drawer');
+ const people=r.hod||r.dir?[r.p,...team()]:[r.p];
+ const groups=[];
+ if(r.dir)groups.push(['Everyone',people]);
+ else{groups.push(['You',[r.p]]);
+  const walk=id=>{const k=direct(id).filter(x=>people.includes(x));if(k.length){groups.push([`Reports to ${P(id).name}`,k]);if(deep)k.forEach(x=>walk(x.id));}};
+  if(r.hod)walk(me);}
+ const works=p=>!aLoc||p.site===aLoc||p.dir||others;
+ const away=people.filter(p=>aLoc&&p.site!==aLoc&&!p.dir).length;
+ [...pick].forEach(id=>{if(!works(P(id)))pick.delete(id);});
+ d.innerHTML=`<div class="dh"><h3>${r.hod||r.dir?'Assign task to your team':'Task for yourself'}</h3><button class="btn sm" style="margin-left:auto" id="xBtn">Close</button></div>
+ <div class="db">
+  <div class="fld"><label>Location <span class="req">*</span></label><select id="aLoc"><option value="">Choose the location</option>${LOCS.map(l=>`<option ${l===aLoc?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
+  <div class="fld"><label>What needs to be done <span class="req">*</span></label><input id="aTitle" placeholder="e.g. Check brake liners of HEMM"></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+   <div class="fld"><label>Type of work</label><select><option>Maintenance</option><option>Production</option><option>Joining &amp; documents</option><option>Compliance &amp; licences</option><option>Other</option></select></div>
+   <div class="fld"><label>Finish by <span class="req">*</span></label><input type="date" id="aDue" value="2026-12-24"></div>
+   <div class="fld"><label>Priority</label><select id="aPr"><option>High</option><option selected>Medium</option><option>Low</option></select></div></div>
+  <div class="fld"><label>Give to <span class="req">*</span> <span class="muted small">· only your team from C-Directory${aLoc?`, working at ${esc(aLoc)}`:''}</span></label>
+   ${aLoc?groups.map(([g,list])=>{const ok=list.filter(works);return `<div class="grp"><div class="gh">${esc(g)} <span class="chip plain">${ok.length}</span>${ok.length>1?`<button class="btn sm" data-tick="${ok.map(p=>p.id).join(',')}">Tick all ${ok.length}</button>`:''}</div>
+    ${list.map(p=>`<label class="pl ${works(p)?'':'off'}"><input type="checkbox" data-pick="${p.id}" ${pick.has(p.id)?'checked':''} ${works(p)?'':'disabled'}>
+     <span class="av s" style="background:${col(p.id)}">${ini(p.name)}</span><span class="nm"><b>${esc(p.name)}${p.id===me?' (you)':''}</b><small>${esc(p.des)} · ${esc(p.site)}${works(p)?'':' · not at this location'}</small></span>
+     <span class="cat">${p.cat}</span>${p.login?'':'<span class="chip warn" title="You write the updates for this person">No login</span>'}</label>`).join('')}</div>`;}).join(''):'<p class="muted small">Choose the location first.</p>'}
+  </div>
+  ${aLoc&&away?`<div class="fld"><label class="small" style="font-weight:600"><input type="checkbox" id="aOthers" ${others?'checked':''} style="width:auto"> Also show the ${away} of your team based at other locations (question 6)</label></div>`:''}
+  <div class="fld"><label><input type="checkbox" checked style="width:auto"> I check it before it closes</label></div>
+  <p class="small muted">Each person ticked gets their own copy (T-0155, T-0156…), as today. Telegram tells those who have it; for a person with no login, you write the updates.</p>
+ </div>
+ <div class="df"><button class="btn" id="cBtn">Cancel</button><button class="btn pri" id="sBtn">Give ${pick.size||''} task${pick.size===1?'':'s'}</button></div>`;
+ d.querySelector('#xBtn').onclick=closeAssign;d.querySelector('#cBtn').onclick=closeAssign;
+ d.querySelector('#aLoc').onchange=e=>{aLoc=e.target.value;drawAssign();};
+ const ao=d.querySelector('#aOthers');if(ao)ao.onchange=()=>{others=ao.checked;const t=d.querySelector('#aTitle').value;drawAssign();d.querySelector('#aTitle').value=t;};
+ d.querySelectorAll('[data-pick]').forEach(c=>c.onchange=()=>{c.checked?pick.add(c.dataset.pick):pick.delete(c.dataset.pick);d.querySelector('#sBtn').textContent=`Give ${pick.size||''} task${pick.size===1?'':'s'}`;});
+ d.querySelectorAll('[data-tick]').forEach(b=>b.onclick=e=>{e.preventDefault();b.dataset.tick.split(',').forEach(id=>pick.add(id));const t=d.querySelector('#aTitle').value;drawAssign();d.querySelector('#aTitle').value=t;});
+ d.querySelector('#sBtn').onclick=()=>{
+  const title=d.querySelector('#aTitle').value.trim();
+  if(!aLoc)return toast('Choose the location of the task.');
+  if(title.length<4)return toast('Write what needs to be done (4 letters at least).');
+  if(!pick.size)return toast('Pick at least one person.');
+  let n=155+T.length-13;
+  for(const id of pick)T.push({no:'T-0'+(n++),title,by:me,to:id,loc:aLoc,due:d.querySelector('#aDue').value||'2026-12-24',st:'TODO',pr:d.querySelector('#aPr').value});
+  closeAssign();toast(`${pick.size} task${pick.size===1?'':'s'} given. Telegram tells each person (never you).`);render();
+ };
+}
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2600);}
+render();
+</script>
+</body>
+</html>

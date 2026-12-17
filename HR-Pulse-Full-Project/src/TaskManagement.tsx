@@ -1,5 +1,5 @@
 import {createContext,useCallback,useContext,useEffect,useMemo,useState,type DragEvent} from 'react';
-import {Download,MapPin,Plus,RefreshCw,Send,X} from 'lucide-react';
+import {Download,MapPin,Plus,RefreshCw,Send,Users,X} from 'lucide-react';
 import {api} from './api';
 import './task-management.css';
 import {offeredSiteLabel,siteIdChoices} from './offeredSites';
@@ -7,7 +7,10 @@ import {offeredSiteLabel,siteIdChoices} from './offeredSites';
 /* Task Management (owner, 15 Dec 2026: "Yes, build it", after docs/Task-Management-Preview.html): work given to one
    person and that person's status. Four tabs: Team status, All tasks, Board, Repeating. Location-wise (owner, 17 Dec
    2026): the Location row narrows every tab to one location, and a task is given for one location, only to people
-   who work there (a login of every site works at all of them). The server
+   who work there (a login of every site works at all of them). HOD teams (owner, 17 Dec 2026, "Yes, build it" after
+   docs/Task-Management-HOD-Teams-Preview.html): an HOD (anyone a Reports to of Pulse C-Directory names) gives tasks to
+   the whole chain below them, at any location, also to people without a login (the giver does their steps); the My
+   team tab shows the tree and C-Dir check the Reports to that matches nobody. The server
    (server/tasks.mjs) decides every rule; this page only shows and asks. Panels are <div>s, never <aside>: the app
    paints every aside purple. */
 type Status='TODO'|'DOING'|'WAITING'|'REVIEW'|'DONE'|'CANCELLED';
@@ -17,11 +20,17 @@ export type Task={id:string;number:string;title:string;details:string;category:s
  due:string;firstDue:string;priority:'High'|'Medium'|'Low';status:Status;waitingOn:string;steps:{text:string;done:boolean}[];employees:string[];
  proofNeeded:boolean;checkNeeded:boolean;repeat:''|'MONTH'|'QUARTER'|'YEAR';series:string|null;source:string;submittedOn:string|null;doneOn:string|null;doneBy:string;
  updates:Update[];lastUpdateAt:string;createdAt:string;version:number;files:TaskFile[]};
-type Person={actor:string;name:string;role:string;scope:string;sites:string[];seenAt:string|null};
+/** A person tasks can go to. From C-Directory (fromDir): their line's designation, department, place, their Reports
+ * to (managers: C-Directory keys), depth below the HOD, and login false when they have no HR Pulse login ('emp:…'). */
+type Person={actor:string;name:string;role:string;scope:string;sites:string[];seenAt:string|null;keys?:string[];dirKey?:string;fromDir?:boolean;login?:boolean;
+ depth?:number;designation?:string;department?:string;category?:string;place?:string;managers?:string[];managerNames?:string[]};
+type Unmatched={key:string;name:string;employeeId:string;designation:string;department:string;site:string;reportsTo:string;reason:string};
+type Directory={ok:boolean;error:string;count:number;canCheck:boolean;unmatched:Unmatched[];unlinked:{actor:string;name:string;role:string}[]};
 type Site={id:string;code:string;name:string;keys?:string[]};
-export type TasksAnswer={me:Person&{canGiveOthers:boolean};team:Person[];tasks:Task[];names:Record<string,string>;sites:Site[];today:string;
+export type TasksAnswer={me:Person&{canGiveOthers:boolean;hr?:boolean;hod?:boolean;line?:{designation:string;department:string;category:string;site:string;managerNames:string[]}|null};
+ team:Person[];tasks:Task[];names:Record<string,string>;sites:Site[];today:string;directory?:Directory;
  categories:string[];priorities:string[];status:Record<Status,string>;repeats:Record<string,string>;fileMax:number};
-type Tab='team'|'list'|'board'|'repeat';
+type Tab='org'|'team'|'list'|'board'|'repeat'|'check';
 type Panel={kind:'person'|'task';id:string}|null;
 const ORDER:Status[]=['TODO','DOING','WAITING','REVIEW','DONE'];
 const TONE:Record<Status,string>={TODO:'plain',DOING:'info',WAITING:'warn',REVIEW:'violet',DONE:'good',CANCELLED:'plain'};
@@ -41,6 +50,10 @@ const worksAt=(p:Person,site:Site|undefined)=>!!site&&(p.scope==='all'||p.sites.
 /** Works at the location by its own sites, not only as a login of every site. */
 const localAt=(p:Person,site:Site|undefined)=>!!site&&p.scope!=='all'&&worksAt(p,site);
 const NO_LOCATION='-';
+const keysOf=(p:Person|undefined)=>p?(p.keys&&p.keys.length?p.keys:[p.actor]):[];
+/** Reports to as the page names it: the people directly under the HOD, or under one of their team. */
+const groupOf=(p:Person,myName:string)=>!p.depth?(p.department||'Team'):p.depth===1?'Reports to you':`Reports to ${p.managerNames?.[0]||myName}`;
+const noLogin=(p:Person|undefined)=>!!p&&p.login===false;
 const toBase64=(file:File)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).replace(/^data:[^,]*,/,''));r.onerror=()=>reject(new Error('The file could not be read.'));r.readAsDataURL(file);});
 
 function Avatar({actor,name,small}:{actor:string;name:string;small?:boolean}){return <span className={'tm-av'+(small?' s':'')} style={{background:colorOf(actor)}} title={name}>{initials(name)}</span>;}
@@ -48,11 +61,12 @@ function Chip({tone,children,dot}:{tone:string;children:React.ReactNode;dot?:boo
 
 export default function TaskManagement({grant,notice}:{grant:string;notice:(message:string)=>void}){
  const[data,setData]=useState<TasksAnswer|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
- const[tab,setTab]=useState<Tab>('team'),[panel,setPanel]=useState<Panel>(null),[history,setHistory]=useState<Panel[]>([]);
+ const[tab,setTab]=useState<Tab|''>(''),[panel,setPanel]=useState<Panel>(null),[history,setHistory]=useState<Panel[]>([]);
  const[giving,setGiving]=useState<string[]|null>(null);
  const[listFilter,setListFilter]=useState('open'),[search,setSearch]=useState(''),[category,setCategory]=useState('');
  const[teamMode,setTeamMode]=useState<'cards'|'table'>('cards'),[teamSort,setTeamSort]=useState('late'),[teamSearch,setTeamSearch]=useState('');
  const[location,setLocation]=useState('');
+ const[deep,setDeep]=useState(true),[orgSearch,setOrgSearch]=useState(''),[folded,setFolded]=useState<Record<string,boolean>>({}),[quietShown,setQuietShown]=useState(false);
  const load=useCallback(async()=>{setLoading(true);try{setData(await api<TasksAnswer>(grant,'tasks'));setError('');}catch(e){setError((e as Error).message);}finally{setLoading(false);}},[grant]);
  useEffect(()=>{void load();},[load]);
  useEffect(()=>{const timer=setInterval(()=>void load(),120000);return()=>clearInterval(timer);},[load]);
@@ -64,6 +78,8 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
 
  const me=data?.me,today=data?.today||'';
  const name=(actor:string)=>data?.names[actor]||actor;
+ /** Every key a person's tasks may carry (a login and its C-Directory line). */
+ const keysFor=useCallback((actor:string)=>{if(actor===data?.me.actor)return data.me.keys||[actor];const p=data?.team.find(x=>x.actor===actor);return p?keysOf(p):[actor];},[data]);
  const site=data?.sites.find(x=>x.id===location);
  /** A person's sites by their location names ("NCL-DUDW" → Dudhichua OB West). */
  const placesOf=(keys:string[])=>[...new Set(keys.map(k=>{const x=data?.sites.find(y=>(y.keys||[]).includes(k));return x?offeredSiteLabel(x.name,x.code)||x.name:k;}))].join(', ')||'No site';
@@ -76,21 +92,26 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
   const holders=new Set(scoped.map(t=>t.assignee));
   return all.filter(p=>holders.has(p.actor)||(!!site&&localAt(p,site)));
  },[data,location,scoped,site]);
- const managerOf=(t:Task)=>!!me&&(t.givenBy===me.actor||me.scope==='all'||!!data?.team.some(p=>p.actor===t.assignee));
+ const managerOf=(t:Task)=>!!me&&(t.givenBy===me.actor||(me.scope==='all'&&me.hr!==false)||!!data?.team.some(p=>keysOf(p).includes(t.assignee)));
  const stats=useCallback((actor:string)=>{
-  const mine=scoped.filter(t=>t.assignee===actor),o=mine.filter(open),month=today.slice(0,7);
+  const keys=keysFor(actor);
+  const mine=scoped.filter(t=>keys.includes(t.assignee)),o=mine.filter(open),month=today.slice(0,7);
   const done=mine.filter(t=>t.status==='DONE'&&(t.doneOn||'').startsWith(month));
   const late=o.filter(t=>t.status!=='REVIEW'&&t.due<today),soon=o.filter(t=>t.status!=='REVIEW'&&t.due>=today&&days(today,t.due)<=2);
   const waiting=o.filter(t=>t.status==='WAITING'||t.status==='REVIEW');
   const last=mine.map(t=>t.lastUpdateAt).sort().at(-1)||null;
   return {mine,open:o,done,late,soon,waiting,last,ot:done.length?Math.round(done.filter(onTime).length/done.length*100):null,
    quiet:o.length>0&&!!last&&days(indiaDay(last),today)>=3};
- },[scoped,today]);
+ },[scoped,today,keysFor]);
  const health=(s:ReturnType<typeof stats>):[string,string]=>s.late.length>=2||s.quiet?['Behind','bad']:s.late.length?['Needs attention','warn']:['On track','good'];
  const dueText=(t:Task)=>{if(t.status==='DONE')return `Done ${dShort(t.doneOn||today)}${onTime(t)?'':' · late'}`;if(t.status==='CANCELLED')return 'Cancelled';
   if(t.status==='REVIEW')return 'Being checked';const d=days(today,t.due);return d<0?`${-d} day${d<-1?'s':''} late`:d===0?'Due today':d===1?'Due tomorrow':`Due ${dShort(t.due)}`;};
  const dueTone=(t:Task)=>t.status==='DONE'?(onTime(t)?'good':'warn'):t.status==='CANCELLED'||t.status==='REVIEW'?'plain':t.due<today?'bad':days(today,t.due)<=1?'warn':'plain';
  const late=(t:Task)=>open(t)&&t.status!=='REVIEW'&&t.due<today;
+ const mineOf=(t:Task)=>!!me&&(me.keys||[me.actor]).includes(t.assignee);
+ /** A team member without a login: the giver, or anyone above, does the steps for them (the server checks it too). */
+ const proxyOf=(t:Task)=>!mineOf(t)&&t.assignee.startsWith('emp:')&&!data?.team.some(p=>keysOf(p).includes(t.assignee)&&p.login!==false)&&managerOf(t);
+ const doerOf=(t:Task)=>mineOf(t)||proxyOf(t);
  const show=(next:Panel)=>{setHistory(h=>panel?[...h,panel]:h);setPanel(next);};
  const back=()=>{setHistory(h=>{const copy=[...h];setPanel(copy.pop()||null);return copy;});};
  const close=()=>{setPanel(null);setHistory([]);};
@@ -117,6 +138,9 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  const teamView=()=>{
   let ps=people.filter(p=>!teamSearch||p.name.toLowerCase().includes(teamSearch.toLowerCase()));
   const S=Object.fromEntries(ps.map(p=>[p.actor,stats(p.actor)]));
+  // A long C-Directory list (a Director sees everyone): the people with no task wait behind a button.
+  const idle=ps.length>60&&!teamSearch?ps.filter(p=>p.fromDir&&!S[p.actor].mine.length):[];
+  if(idle.length&&!quietShown){const hide=new Set(idle.map(p=>p.actor));ps=ps.filter(p=>!hide.has(p.actor));}
   ps=[...ps].sort((a,b)=>teamSort==='name'?a.name.localeCompare(b.name):teamSort==='open'?S[b.actor].open.length-S[a.actor].open.length
    :(S[b.actor].late.length-S[a.actor].late.length)||(S[b.actor].open.length-S[a.actor].open.length));
   const max=Math.max(4,...ps.map(p=>S[p.actor].open.length));
@@ -126,15 +150,17 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
     <div className="tm-seg"><button className={teamMode==='cards'?'on':''} onClick={()=>setTeamMode('cards')}>Cards</button><button className={teamMode==='table'?'on':''} onClick={()=>setTeamMode('table')}>Table</button></div>
     <div className="tm-legend"><span><i style={{background:'var(--tm-bad)'}}/>Late</span><span><i style={{background:'#f0a030'}}/>Due in 2 days</span><span><i style={{background:'#b9a8e8'}}/>Waiting / for checking</span><span><i style={{background:'var(--tm-brand2)'}}/>On track</span></div></div>
    {location&&<p className="tm-small tm-muted tm-hint">At <b>{locationName}</b>: the people who work there and anyone with a task there. The figures count only the tasks of this location.</p>}
+   {idle.length>0&&<p className="tm-small tm-muted tm-hint">{quietShown?'Showing everyone. ':`${idle.length} people of C-Directory have no task and are not shown. `}<button className="tm-link tm-small" onClick={()=>setQuietShown(x=>!x)}>{quietShown?'Hide those with no task':`Show them too`}</button></p>}
    {!ps.length?<div className="tm-card tm-muted">{location?`Nobody at ${locationName} yet. Give a task here with Assign task.`:people.length?'Nobody matches.':'Nobody to show yet. A person appears here once they sign in to HR Pulse.'}</div>
    :teamMode==='cards'?<div className="tm-pgrid">{ps.map(p=>{const s=S[p.actor],[hl,hc]=health(s);
      const lt=s.late.length,so=s.soon.length,wa=s.waiting.length,rest=Math.max(0,s.open.length-lt-so-wa),w=(n:number)=>`${n/max*100}%`;
      const top=[...s.open].sort((a,b)=>a.due.localeCompare(b.due)).slice(0,2);
      return <button key={p.actor} className="tm-pcard" onClick={()=>show({kind:'person',id:p.actor})}>
-      <div className="ph"><Avatar actor={p.actor} name={p.name}/><div><b>{p.name}</b><small>{p.role} · {p.scope==='all'?'All sites':placesOf(p.sites)}</small></div><Chip tone={hc} dot>{hl}</Chip></div>
+      <div className="ph"><Avatar actor={p.actor} name={p.name}/><div><b>{p.name}</b><small>{p.designation||p.role} · {p.scope==='all'?'All sites':p.place||placesOf(p.sites)}</small></div><Chip tone={hc} dot>{hl}</Chip></div>
       <div className="tm-load" title={`${s.open.length} open`}><i style={{width:w(lt),background:'var(--tm-bad)'}}/><i style={{width:w(so),background:'#f0a030'}}/><i style={{width:w(wa),background:'#b9a8e8'}}/><i style={{width:w(rest),background:'var(--tm-brand2)'}}/></div>
       <div className="tm-nums"><div><b>{s.open.length}</b><span>Open</span></div><div className={lt?'r':''}><b>{lt}</b><span>Late</span></div><div><b>{s.done.length}</b><span>Done (month)</span></div><div><b>{s.ot==null?'–':s.ot+'%'}</b><span>On time</span></div></div>
       <div className="tm-next">{top.length?top.map(t=><div key={t.id}><span>{t.title}</span><DueChip t={t}/></div>):<div className="tm-muted">Nothing open</div>}</div>
+      {p.fromDir&&<div className="tm-small tm-muted">Reports to <b>{p.managerNames?.join(', ')||'—'}</b>{noLogin(p)&&<> · <Chip tone="warn">No login</Chip></>}</div>}
       <div className="tm-pfoot"><span className={s.quiet?'stale':''}>{s.quiet?'⚠ No update for ':'Last update '}{ago(s.last,today)}</span><span>View all ›</span></div></button>;})}</div>
    :<div className="tm-scroll"><table className="tm-tbl"><thead><tr><th>Person</th><th>Status</th><th>Open</th><th>Late</th><th>Due in 2 days</th><th>Waiting</th><th>Done (month)</th><th>On time</th><th>Last update</th></tr></thead><tbody>
      {ps.map(p=>{const s=S[p.actor],[hl,hc]=health(s);return <tr key={p.actor} className="rw" onClick={()=>show({kind:'person',id:p.actor})}>
@@ -168,11 +194,11 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  /* ---------- Board ---------- */
  async function drop(t:Task,to:Status){
   if(t.status===to)return;
-  const doer=t.assignee===data!.me.actor,base={id:t.id,version:t.version};
+  const doer=doerOf(t),base={id:t.id,version:t.version};
   if(to==='DOING'&&doer&&['TODO','WAITING'].includes(t.status))return void act({action:'start',...base},`${t.number} is in progress.`);
   if(to==='REVIEW'&&doer&&['TODO','DOING','WAITING'].includes(t.status))return void act({action:'submit',...base},`${t.number} sent on.`);
   if(to==='DONE'&&doer&&['TODO','DOING','WAITING'].includes(t.status))return void act({action:'submit',...base},t.checkNeeded&&t.givenBy!==t.assignee?`Sent for checking — ${name(t.givenBy)} will close it.`:`${t.number} closed.`);
-  if(to==='DONE'&&t.status==='REVIEW'&&managerOf(t)&&!doer)return void act({action:'close',...base},`${t.number} checked and closed.`);
+  if(to==='DONE'&&t.status==='REVIEW'&&managerOf(t)&&!mineOf(t))return void act({action:'close',...base},`${t.number} checked and closed.`);
   show({kind:'task',id:t.id});
   notice(to==='WAITING'&&doer?'Write whom it waits on, under the task.':'Open the task to do this.');
  }
@@ -210,23 +236,81 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
     <span className="when">Sent back, closed, new date, moved</span><span>The person doing it</span></div></div></div>;
  };
 
- const tabs:[Tab,string,number|null][]=[['team',data.me.canGiveOthers?'Team status':'My status',data.me.canGiveOthers?people.length:null],['list','All tasks',openTasks.length],['board','Board',null],['repeat','Repeating',visible.filter(t=>t.repeat&&open(t)).length]];
- const ctx:Ctx={data,today,grant,history,name,managerOf,late,act,notice,show,back,close,setGiving,setPanel,setHistory,dueText,dueTone,location:location===NO_LOCATION?'':location};
+ /* ---------- My team: the C-Directory tree below this login (a Director: everyone) ---------- */
+ const dirTeam=data.team.filter(p=>p.fromDir);
+ const orgView=()=>{
+  const byKey=new Map(dirTeam.map(p=>[p.dirKey||p.actor,p]));
+  const top=data.me.dirKey||'';
+  const parentOf=(p:Person)=>(p.managers||[]).find(k=>byKey.has(k)&&k!==(p.dirKey||p.actor))||'';
+  const kids=new Map<string,Person[]>();
+  for(const p of dirTeam){const parent=parentOf(p)||top;kids.set(parent,[...(kids.get(parent)||[]),p]);}
+  for(const list of kids.values())list.sort((a,b)=>a.name.localeCompare(b.name));
+  const director=dirTeam.length>0&&dirTeam.every(p=>!p.depth);
+  const query=orgSearch.trim().toLowerCase();
+  const found=query?dirTeam.filter(p=>`${p.name} ${p.designation} ${p.department} ${p.place}`.toLowerCase().includes(query)):[];
+  const dim=(p:Person)=>!!location&&location!==NO_LOCATION&&!!site&&!localAt(p,site);
+  const node=(p:Person,level:number):React.ReactElement=>{
+   const key=p.dirKey||p.actor,children=deep?kids.get(key)||[]:[],isOpen=folded[key]===undefined?level<(director?1:2):!folded[key];
+   const st=stats(p.actor);
+   return <li key={p.actor}><div className={'tm-node'+(dim(p)?' dim':'')}>
+    {children.length?<button className="tm-fold" aria-label={isOpen?`Fold ${p.name}`:`Open ${p.name}`} onClick={()=>setFolded(f=>({...f,[key]:isOpen}))}>{isOpen?'−':'+'}</button>:<span className="tm-fold-sp"/>}
+    <Avatar actor={p.actor} name={p.name}/>
+    <button className="tm-nm" onClick={()=>show({kind:'person',id:p.actor})}><b>{p.name}{p.category&&<span className="tm-cat">{p.category}</span>}</b>
+     <small>{[p.designation,p.department,p.place].filter(Boolean).join(' · ')}{children.length?` · ${children.length} below`:''}</small></button>
+    <span className="tm-nstats">{st.late.length>0&&<Chip tone="bad">{st.late.length} late</Chip>}<Chip tone="plain">{st.open.length} open</Chip>
+     {st.waiting.length>0&&<Chip tone="violet">{st.waiting.length} waiting</Chip>}{noLogin(p)&&<Chip tone="warn">No login</Chip>}
+     <button className="tm-btn sm pri" onClick={()=>setGiving([p.actor])}>Give task</button></span></div>
+    {children.length>0&&isOpen&&<ul>{children.map(c=>node(c,level+1))}</ul>}</li>;
+  };
+  const roots=kids.get(top)||[];
+  const departments=[...dirTeam.reduce((m,p)=>m.set(p.department||'—',(m.get(p.department||'—')||0)+1),new Map<string,number>())].sort((a,b)=>b[1]-a[1]);
+  const lateOnes=scoped.filter(t=>late(t)&&dirTeam.some(p=>keysOf(p).includes(t.assignee))).sort((a,b)=>a.due.localeCompare(b.due)).slice(0,8);
+  return <div className="tm-two"><div className="tm-card">
+   <div className="tm-bar"><div className="grow"><h2>{director?'Every team, from C-Directory':'Your team, from C-Directory'}</h2>
+    <p className="tm-lead" style={{margin:0}}>Read from the <b>Reports to</b> of Pulse C-Directory (changed in Pulse's Users &amp; Employees Masters).{location&&location!==NO_LOCATION&&<> People not at {locationName} are greyed; you can still give them a task.</>}</p></div>
+    {!director&&<div className="tm-seg"><button className={deep?'on':''} onClick={()=>setDeep(true)}>Whole team</button><button className={deep?'':'on'} onClick={()=>setDeep(false)}>Direct reports</button></div>}</div>
+   <div className="tm-bar"><input type="search" aria-label="Find in my team" placeholder="Find a name, designation, department or location" value={orgSearch} onChange={e=>setOrgSearch(e.target.value)}/></div>
+   {query?<ul className="tm-tree flat">{found.slice(0,200).map(p=>node(p,9))}{!found.length&&<li className="tm-muted">Nobody matches.</li>}</ul>
+   :<ul className="tm-tree">{roots.map(p=>node(p,0))}</ul>}</div>
+   <div className="tm-card"><h2>Team at a glance</h2><p className="tm-lead">{dirTeam.length} people{director?' in C-Directory':deep?' below you, down the whole chain':''}</p>
+    <div className="tm-scroll"><table className="tm-tbl flat"><thead><tr><th>Department</th><th>People</th></tr></thead><tbody>{departments.slice(0,15).map(([d,n])=><tr key={d}><td>{d}</td><td>{n}</td></tr>)}</tbody></table></div>
+    {dirTeam.some(noLogin)&&<p className="tm-small tm-muted">{dirTeam.filter(noLogin).length} of them have no HR Pulse login: you can still give them tasks, and you (or anyone above them) do the steps and write the updates for them.</p>}
+    <h2 style={{marginTop:14}}>Late now</h2>{lateOnes.length?lateOnes.map(t=><TaskRow key={t.id} t={t}/>):<p className="tm-muted tm-small">Nothing late.</p>}</div></div>;
+ };
+
+ /* ---------- C-Dir check (HR logins and Directors) ---------- */
+ const checkView=()=>{const d=data.directory!;return <div className="tm-card"><h2>C-Dir check</h2>
+  <p className="tm-lead">These people have no HOD in Task Management until their <b>Reports to</b> is corrected in Pulse (Users &amp; Employees Masters). Nothing is guessed. Reports to is read as names: "Rahul Chadda I Mohit Chadda" is two managers, "DIRECTORS" the three Directors; capitals, dots and spaces do not matter.</p>
+  {!d.ok&&<div className="tm-note bad">{d.error}</div>}
+  <div className="tm-scroll"><table className="tm-tbl flat" data-smart-print="manual"><thead><tr><th>Name</th><th>Employee ID</th><th>Designation</th><th>Department</th><th>Location</th><th>Reports to (as in C-Directory)</th><th>Why</th></tr></thead><tbody>
+   {d.unmatched.length?d.unmatched.map(p=><tr key={p.key}><td><b>{p.name}</b></td><td>{p.employeeId}</td><td>{p.designation}</td><td>{p.department}</td><td>{p.site}</td><td><code>{p.reportsTo||'(blank)'}</code></td><td><Chip tone={/blank/i.test(p.reason)?'warn':'bad'}>{p.reason}</Chip></td></tr>)
+   :<tr><td colSpan={7} className="tm-empty">Every Reports to matches one person.</td></tr>}</tbody></table></div>
+  <h2 style={{marginTop:18}}>HR logins not found in C-Directory</h2>
+  <p className="tm-lead">Found by the email of the Pulse login first, then by the exact name. These logins keep HR's site-wise giving, but nobody's Reports to can reach them.</p>
+  {d.unlinked.length?<div className="tm-picks">{d.unlinked.map(p=><span key={p.actor} className="tm-chip plain">{p.name} · {p.role}</span>)}</div>:<p className="tm-muted tm-small">Every HR login that opened HR Pulse is in C-Directory.</p>}</div>;};
+
+ const tabs:[Tab,string,number|null][]=[...(dirTeam.length?[['org','My team',dirTeam.length] as [Tab,string,number]]:[]),
+  ['team',data.me.canGiveOthers?'Team status':'My status',data.me.canGiveOthers?people.length:null],['list','All tasks',openTasks.length],['board','Board',null],['repeat','Repeating',visible.filter(t=>t.repeat&&open(t)).length],
+  ...(data.directory?.canCheck?[['check','C-Dir check',data.directory.unmatched.length] as [Tab,string,number]]:[])];
+ const current:Tab=tabs.some(([k])=>k===tab)?tab as Tab:data.me.hod&&dirTeam.length?'org':'team';
+ const ctx:Ctx={data,today,grant,history,name,managerOf,mineOf,proxyOf,late,act,notice,show,back,close,setGiving,setPanel,setHistory,dueText,dueTone,location:location===NO_LOCATION?'':location};
  return <TaskCtx.Provider value={ctx}><section className="tm">
   <div className="tm-hero"><div className="tm-hero-top"><div><div className="sub">HR Pulse › Work</div><h1>Task Management</h1>
-   <div className="sub">{data.me.name} · {data.me.role} · {data.me.scope==='all'?'All sites':placesOf(data.me.sites)} · {dLong(today)}{locationName&&<> · <b>Showing {locationName}</b></>}</div></div>
+   <div className="sub">{data.me.name} · {data.me.line?.designation||data.me.role} · {data.me.scope==='all'?'All sites':placesOf(data.me.sites)} · {dLong(today)}{locationName&&<> · <b>Showing {locationName}</b></>}</div>
+   {data.me.line&&<div className="sub">{data.me.hod?`HOD of ${dirTeam.length} in C-Directory`:'In C-Directory'}{data.me.line.managerNames.length>0&&<> · reports to {data.me.line.managerNames.join(', ')}</>}</div>}</div>
    <div className="tools"><button className="tm-hbtn ghost" onClick={()=>void load()} disabled={loading} aria-label="Refresh"><RefreshCw size={15}/> {loading?'Loading…':'Refresh'}</button>
     <button className="tm-hbtn" onClick={()=>setGiving([])}><Plus size={16}/> {location&&location!==NO_LOCATION?`Assign task at ${locationName}`:'Assign task'}</button></div></div>
    <div className="tm-hstats">{hero.map(([k,l,v,s,alert])=><button key={k} className={'tm-hstat'+(alert?' alert':'')} onClick={()=>{setListFilter(k);setTab('list');}}><div className="l">{l}</div><div className="v">{v}</div><div className="s">{s}</div></button>)}</div></div>
   {error&&<div className="tm-note bad" role="alert">{error}</div>}
+  {data.directory&&!data.directory.ok&&<div className="tm-note bad" role="alert">{data.directory.error}</div>}
   {(locations.length>1||unplaced.length>0)&&<div className="tm-locs" role="group" aria-label="Location">
    <span className="tm-locs-l"><MapPin size={15}/> Location</span>
    <button className={!location?'on':''} aria-pressed={!location} onClick={()=>setLocation('')}>All locations <span className="n">{openAt(()=>true)}</span></button>
    {locations.map(l=>{const n=openAt(t=>t.siteId===l.value);return <button key={l.value} className={location===l.value?'on':''} aria-pressed={location===l.value} onClick={()=>setLocation(l.value)}>{l.label} <span className={'n'+(n?'':' z')}>{n}</span></button>;})}
    {unplaced.length>0&&<button className={location===NO_LOCATION?'on':''} aria-pressed={location===NO_LOCATION} title="Tasks given before tasks had a location" onClick={()=>setLocation(NO_LOCATION)}>No location <span className="n">{openAt(t=>!t.siteId)}</span></button>}
   </div>}
-  <div className="tm-tabs" role="tablist">{tabs.map(([k,l,n])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'on':''} onClick={()=>setTab(k)}>{l}{n!==null&&<span className="n">{n}</span>}</button>)}</div>
-  {tab==='team'?teamView():tab==='list'?listView():tab==='board'?boardView():repeatView()}
+  <div className="tm-tabs" role="tablist">{tabs.map(([k,l,n])=><button key={k} role="tab" aria-selected={current===k} className={current===k?'on':''} onClick={()=>setTab(k)}>{k==='org'&&<Users size={15}/>}{l}{n!==null&&<span className="n">{n}</span>}</button>)}</div>
+  {current==='org'?orgView():current==='check'?checkView():current==='team'?teamView():current==='list'?listView():current==='board'?boardView():repeatView()}
   <div className={'tm-shade'+(panel?' on':'')} onClick={close}/>
   <div className={'tm-drawer'+(panel?' on':'')} role="dialog" aria-modal="true" aria-label="Details">
    {panel?.kind==='person'&&<PersonPanel key={panel.id} actor={panel.id}/>}
@@ -241,14 +325,17 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
   <div className="tt"><b>{t.title}</b><span>{t.number} · {t.category} · {t.site}</span></div><StatusChip t={t}/><DueChip t={t}/></div>;}
 
  function PersonPanel({actor}:{actor:string}){
-  const p=[data!.me,...data!.team].find(x=>x.actor===actor)||{actor,name:name(actor),role:'',scope:'none',sites:[],seenAt:null};
+  const p:Person=[data!.me,...data!.team].find(x=>x.actor===actor)||{actor,name:name(actor),role:'',scope:'none',sites:[],seenAt:null};
   const s=stats(actor),[hl,hc]=health(s);
   const recent=s.mine.flatMap(t=>t.updates.map(u=>({...u,t}))).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,10);
   const canGive=actor===data!.me.actor||data!.team.some(x=>x.actor===actor);
   return <><Head><Avatar actor={p.actor} name={p.name}/><div className="grow">{history.length>0&&<button className="tm-back" onClick={back}>‹ Back</button>}<h2>{p.name}</h2>
-   <div className="tm-small tm-muted">{p.role} · {p.scope==='all'?'All sites':placesOf(p.sites)}</div><div style={{marginTop:6}}><Chip tone={hc} dot>{hl}</Chip></div></div></Head>
+   <div className="tm-small tm-muted">{p.designation||p.role} · {p.department?`${p.department} · `:''}{p.scope==='all'?'All sites':p.place||placesOf(p.sites)}</div>
+   {p.fromDir&&<div className="tm-small tm-muted">Reports to {p.managerNames?.join(', ')||'—'}</div>}
+   <div style={{marginTop:6}}><Chip tone={hc} dot>{hl}</Chip>{noLogin(p)&&<> <Chip tone="warn">No HR Pulse login</Chip></>}</div></div></Head>
    <div className="tm-dbody"><div className="tm-pst"><div><b>{s.open.length}</b><span>Open</span></div><div><b className={s.late.length?'tm-red':''}>{s.late.length}</b><span>Late</span></div><div><b>{s.done.length}</b><span>Done this month</span></div><div><b>{s.ot==null?'–':s.ot+'%'}</b><span>On time</span></div></div>
-    {s.quiet&&<div className="tm-note bad">No update on any open task since {ago(s.last,today)}. HR Pulse asks them for one on Telegram after 3 days.</div>}
+    {s.quiet&&<div className="tm-note bad">No update on any open task since {ago(s.last,today)}. HR Pulse asks {noLogin(p)?'the giver':'them'} for one on Telegram after 3 days.</div>}
+    {noLogin(p)&&<div className="tm-note">{p.name} has no HR Pulse login: the person who gives a task (or anyone above in C-Directory) starts it, ticks its steps and finishes it for them. Once they sign in, the tasks are theirs.</div>}
     {canGive&&<div className="tm-acts"><button className="tm-btn pri" onClick={()=>setGiving([actor])}><Plus size={15}/> Assign task to {p.name.split(' ')[0]}</button></div>}
     <div className="tm-sec"><h4>Open ({s.open.length})</h4>{[...s.open].sort((a,b)=>a.due.localeCompare(b.due)).map(t=><TaskRow key={t.id} t={t}/>)}{!s.open.length&&<div className="tm-muted tm-small">Nothing open.</div>}</div>
     <div className="tm-sec"><h4>Done this month ({s.done.length})</h4>{s.done.map(t=><TaskRow key={t.id} t={t}/>)}{!s.done.length&&<div className="tm-muted tm-small">None yet.</div>}</div>
@@ -258,7 +345,7 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
 
 /* The task panel and the assign form keep what is being typed: they live outside the page (a component made inside
    it would start again at every refresh) and read the page's helpers from this context. */
-type Ctx={data:TasksAnswer;today:string;grant:string;history:Panel[];name:(actor:string)=>string;managerOf:(t:Task)=>boolean;late:(t:Task)=>boolean;
+type Ctx={data:TasksAnswer;today:string;grant:string;history:Panel[];name:(actor:string)=>string;managerOf:(t:Task)=>boolean;mineOf:(t:Task)=>boolean;proxyOf:(t:Task)=>boolean;late:(t:Task)=>boolean;
  act:(input:Record<string,unknown>,done?:string)=>Promise<Record<string,unknown>|null>;notice:(message:string)=>void;show:(next:Panel)=>void;back:()=>void;close:()=>void;
  setGiving:(value:string[]|null)=>void;setPanel:(value:Panel)=>void;setHistory:(value:Panel[])=>void;dueText:(t:Task)=>string;dueTone:(t:Task)=>string;location:string};
 const TaskCtx=createContext<Ctx|null>(null);
@@ -268,8 +355,8 @@ function StatusChip({t}:{t:Task}){const c=useTasks();return <Chip tone={TONE[t.s
 function Head({children}:{children:React.ReactNode}){const c=useTasks();return <div className="tm-dhead">{children}<button className="tm-x" onClick={c.close} aria-label="Close"><X size={18}/></button></div>;}
 
  function TaskPanel({t}:{t:Task}){
-  const {data,today,grant,history,name,managerOf,late,act,notice,show,back}=useTasks();
-  const mine=t.assignee===data!.me.actor,giver=t.givenBy===data!.me.actor,manager=managerOf(t);
+  const {data,today,grant,history,name,managerOf,mineOf,proxyOf,late,act,notice,show,back}=useTasks();
+  const own=mineOf(t),proxy=proxyOf(t),mine=own||proxy,giver=t.givenBy===data!.me.actor,manager=managerOf(t);
   const[form,setForm]=useState<''|'wait'|'back'|'move'|'date'|'ask'|'cancel'|'reopen'>('');
   const[note,setNote]=useState(''),[reason,setReason]=useState(''),[to,setTo]=useState(''),[date,setDate]=useState(t.due),[busy,setBusy]=useState(false);
   const base={id:t.id,version:t.version};
@@ -277,17 +364,18 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
   const selfCheck=!t.checkNeeded||t.givenBy===t.assignee;
   const buttons:[string,string,()=>void][]=[];
   if(mine&&['TODO','WAITING'].includes(t.status))buttons.push([t.status==='WAITING'?'Back to in progress':'Start work','pri',()=>void run({action:'start',...base},'Started.')]);
-  if(mine&&['TODO','DOING','WAITING'].includes(t.status))buttons.push([selfCheck?'Finish and close':'Send for checking','pri',()=>void run({action:'submit',...base},selfCheck?'Closed.':`Sent to ${name(t.givenBy)} for checking.`)]);
+  const closesNow=selfCheck||(proxy&&giver);
+  if(mine&&['TODO','DOING','WAITING'].includes(t.status))buttons.push([closesNow?'Finish and close':'Send for checking','pri',()=>void run({action:'submit',...base},closesNow?'Closed.':`Sent to ${name(t.givenBy)} for checking.`)]);
   if(mine&&['TODO','DOING'].includes(t.status))buttons.push(['Waiting on someone','',()=>setForm('wait')]);
-  if(manager&&!mine&&t.status==='REVIEW'){buttons.push(['Check and close','okb',()=>void run({action:'close',...base},'Checked and closed.')]);buttons.push(['Send back','badb',()=>setForm('back')]);}
-  if(giver&&!mine&&['TODO','DOING','WAITING'].includes(t.status))buttons.push(['Close now','',()=>void run({action:'close',...base},'Closed.')]);
-  if(manager&&open(t)&&(!mine||giver)){buttons.push(['Give to someone else','',()=>setForm('move')]);buttons.push(['Change date','',()=>setForm('date')]);}
-  if(mine&&!giver&&open(t))buttons.push(['Ask for more time','',()=>setForm('ask')]);
-  if(manager&&open(t)&&(!mine||giver))buttons.push(['Cancel task','badb',()=>setForm('cancel')]);
-  if(manager&&!open(t)&&(!mine||giver))buttons.push(['Open again','',()=>setForm('reopen')]);
+  if(manager&&!own&&t.status==='REVIEW'){buttons.push(['Check and close','okb',()=>void run({action:'close',...base},'Checked and closed.')]);buttons.push(['Send back','badb',()=>setForm('back')]);}
+  if(giver&&!own&&!proxy&&['TODO','DOING','WAITING'].includes(t.status))buttons.push(['Close now','',()=>void run({action:'close',...base},'Closed.')]);
+  if(manager&&open(t)&&(!own||giver)){buttons.push(['Give to someone else','',()=>setForm('move')]);buttons.push(['Change date','',()=>setForm('date')]);}
+  if(own&&!giver&&open(t))buttons.push(['Ask for more time','',()=>setForm('ask')]);
+  if(manager&&open(t)&&(!own||giver))buttons.push(['Cancel task','badb',()=>setForm('cancel')]);
+  if(manager&&!open(t)&&(!own||giver))buttons.push(['Open again','',()=>setForm('reopen')]);
   // A task moves only to someone of its location (the server checks it too).
   const taskSite=data!.sites.find(x=>x.id===t.siteId);
-  const targets=[data!.me,...data!.team].filter(p=>p.actor!==t.assignee&&(!t.siteId||!taskSite||p.actor===data!.me.actor||worksAt(p,taskSite)));
+  const targets=[data!.me,...data!.team].filter(p=>!keysOf(p).includes(t.assignee)&&p.actor!==t.assignee&&(!t.siteId||!taskSite||p.actor===data!.me.actor||p.fromDir||worksAt(p,taskSite)));
   async function attach(file:File|undefined){
    if(!file)return;if(file.size>data!.fileMax)return notice('The file is larger than 3 MB.');
    setBusy(true);try{await act({action:'attach',id:t.id,name:file.name,data:await toBase64(file)},`Attached ${file.name}.`);}catch(e){notice((e as Error).message);}finally{setBusy(false);}
@@ -314,10 +402,11 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
     <div className="tm-meta"><div><small>Given to</small><button className="tm-link" onClick={()=>show({kind:'person',id:t.assignee})}><Avatar actor={t.assignee} name={name(t.assignee)} small/> {name(t.assignee)}</button></div>
      <div><small>Given by</small>{name(t.givenBy)}</div><div><small>Location</small>{t.site}</div>
      <div><small>Finish by</small>{dLong(t.due)}{t.due!==t.firstDue&&<span className="tm-small tm-muted"> (first date {dLong(t.firstDue)})</span>}{late(t)&&<b className="tm-red"> · {days(t.due,today)} days late</b>}</div></div>
+    {proxy&&<div className="tm-note">{name(t.assignee)} has no HR Pulse login: you do the steps and write the updates for them.</div>}
     {t.status==='WAITING'&&t.waitingOn&&<div className="tm-note warn">⏳ Waiting on: <b>{t.waitingOn}</b></div>}
     {t.details&&<p className="tm-details">{t.details}</p>}
     <div className="tm-acts">{buttons.length?buttons.map(([l,c,f])=><button key={l} className={`tm-btn ${c}`} onClick={f} disabled={busy}>{l}</button>):<span className="tm-small tm-muted">You can read this task and write an update.</span>}</div>
-    {form&&<div className="tm-inl">{form==='move'&&<select aria-label="Give to" value={to} onChange={e=>setTo(e.target.value)}><option value="">Choose a person…</option>{targets.map(p=><option key={p.actor} value={p.actor}>{p.name} · {p.role}</option>)}</select>}
+    {form&&<div className="tm-inl">{form==='move'&&<select aria-label="Give to" value={to} onChange={e=>setTo(e.target.value)}><option value="">Choose a person…</option>{targets.map(p=><option key={p.actor} value={p.actor}>{p.name} · {p.designation||p.role}</option>)}</select>}
      {(form==='date'||form==='ask')&&<input type="date" aria-label="New date" value={date} min={today} onChange={e=>setDate(e.target.value)}/>}
      <input aria-label={need} placeholder={need} value={reason} onChange={e=>setReason(e.target.value)} maxLength={500}/>
      <button className="tm-btn pri sm" disabled={busy||reason.trim().length<3||(form==='move'&&!to)} onClick={submitForm}>Save</button><button className="tm-btn sm" onClick={()=>{setForm('');setReason('');}}>Cancel</button>
@@ -329,7 +418,7 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
      {t.files.map(f=><button key={f.id} className="tm-file" onClick={()=>void openFile(f)}>📎 {f.name} <span className="tm-muted tm-small">{Math.ceil(f.size/1024)} KB · {name(f.by)} · {when(f.at)}</span></button>)}
      {(mine||giver)&&open(t)?<label className="tm-proof"><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e=>{void attach(e.target.files?.[0]);e.target.value='';}} disabled={busy}/>Add a photo or PDF (up to 3 MB)</label>
       :!t.files.length&&<div className="tm-muted tm-small">No file.</div>}</div>
-    <div className="tm-sec"><h4>Updates</h4><textarea className="tm-cm" aria-label="Write an update" value={note} onChange={e=>setNote(e.target.value)} maxLength={1000} placeholder={mine?'What is done, what is left (the person who gave it sees this)':'Write an update (the person doing it is told on Telegram)'}/>
+    <div className="tm-sec"><h4>Updates</h4><textarea className="tm-cm" aria-label="Write an update" value={note} onChange={e=>setNote(e.target.value)} maxLength={1000} placeholder={own?'What is done, what is left (the person who gave it sees this)':proxy?`What ${name(t.assignee)} has done, what is left`:'Write an update (the person doing it is told on Telegram)'}/>
      <div className="tm-right"><button className="tm-btn sm pri" disabled={busy||note.trim().length<2} onClick={()=>void run({action:'comment',id:t.id,text:note.trim()},'Update added.').then(()=>setNote(''))}><Send size={14}/> Add update</button></div>
      <div className="tm-tl">{t.updates.map((u,i)=><div key={i}>{u.text}<small>{name(u.by)} · {when(u.at)}</small></div>)}</div></div></div></>;
  }
@@ -347,17 +436,25 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
   };
   const[f,setF]=useState({title:'',category:data!.categories[0],siteId:first(),priority:'Medium',due:'',details:'',steps:'',repeat:'',employees:'',proofNeeded:false,checkNeeded:true});
   const[picked,setPicked]=useState<string[]>(preset.length?preset:me.canGiveOthers?[]:[me.actor]),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[everySite,setEverySite]=useState(false);
+  const[awayShown,setAwayShown]=useState(false),[find,setFind]=useState('');
   const set=(k:keyof typeof f,v:string|boolean)=>setF(x=>({...x,[k]:v}));
   const site=data!.sites.find(x=>x.id===f.siteId);
   const placeName=offered.find(o=>o.value===f.siteId)?.label||site?.name||'';
-  // Only the people of the location: those whose own sites hold it, then (on asking) the logins of every site.
-  const local=choices.filter(p=>p.actor!==me.actor&&localAt(p,site));
-  const allSite=choices.filter(p=>p.actor!==me.actor&&p.scope==='all');
+  // HR's site-wise people: only the people of the location, then (on asking) the logins of every site.
+  const hrPeople=choices.filter(p=>!p.fromDir);
+  const local=hrPeople.filter(p=>p.actor!==me.actor&&localAt(p,site));
+  const allSite=hrPeople.filter(p=>p.actor!==me.actor&&p.scope==='all');
+  // The C-Directory team (HOD teams, 17 Dec 2026): those at the location first, the rest on asking (question 6).
+  const crew=choices.filter(p=>p.fromDir&&(!find||`${p.name} ${p.designation} ${p.department} ${p.place}`.toLowerCase().includes(find.toLowerCase())));
+  const crewHere=crew.filter(p=>localAt(p,site)),crewAway=crew.filter(p=>!localAt(p,site));
+  const crewShown=[...crewHere,...(awayShown||crewAway.some(p=>picked.includes(p.actor))?crewAway:[])].sort((a,b)=>(a.depth||0)-(b.depth||0)||a.name.localeCompare(b.name));
+  const crewGroups=[...crewShown.reduce((m,p)=>{const g=groupOf(p,me.name);return m.set(g,[...(m.get(g)||[]),p]);},new Map<string,Person[]>())];
+  const hasCrew=choices.some(p=>p.fromDir);
   const shown=!site?[]:[me,...local,...(everySite||allSite.some(p=>picked.includes(p.actor))?allSite:[])];
   function chooseSite(id:string){
    const next=data!.sites.find(x=>x.id===id);
    setF(x=>({...x,siteId:id}));
-   setPicked(list=>list.filter(a=>{const p=choices.find(x=>x.actor===a);return a===me.actor||(!!p&&worksAt(p,next));}));
+   setPicked(list=>list.filter(a=>{const p=choices.find(x=>x.actor===a);return a===me.actor||(!!p&&(p.fromDir||worksAt(p,next)));}));
   }
   async function save(){
    if(!f.siteId)return setMsg('Choose the location first.');
@@ -368,19 +465,27 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
    if(r?.made?.length){setGiving(null);setPanel({kind:'task',id:r.made[0].id});setHistory([]);}
   }
   const pick=(p:Person)=><label key={p.actor} className={'tm-pick'+(picked.includes(p.actor)?' on':'')}><input type="checkbox" checked={picked.includes(p.actor)} onChange={e=>setPicked(x=>e.target.checked?[...x,p.actor]:x.filter(a=>a!==p.actor))}/>
-   <Avatar actor={p.actor} name={p.name} small/>{p.actor===me.actor?'Me':p.name} <em>{p.role}</em></label>;
+   <Avatar actor={p.actor} name={p.name} small/>{p.actor===me.actor?'Me':p.name} <em>{p.designation||p.role}{p.fromDir&&p.place&&!localAt(p,site)?` · ${p.place}`:''}</em>{noLogin(p)&&<span className="tm-chip warn" title="No HR Pulse login: you do the steps for them">No login</span>}</label>;
   return <div className="tm-modal" role="dialog" aria-modal="true" aria-label="Assign a task" onClick={e=>{if(e.target===e.currentTarget)setGiving(null);}}><div className="tm-mbox">
    <div className="tm-dhead"><div className="grow"><h2>Assign a task</h2><div className="tm-small tm-muted">Each person ticked gets their own copy, so each one's status is seen separately.</div></div><button className="tm-x" onClick={()=>setGiving(null)} aria-label="Close"><X size={18}/></button></div>
    <div className="tm-dbody"><div className="tm-form">
     <label className="full tm-where">Location (the task is for this location only)<select aria-label="Location" value={f.siteId} onChange={e=>chooseSite(e.target.value)} autoFocus={!f.siteId}>{offered.length!==1&&<option value="">Choose the location…</option>}{offered.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
     <label className="full">What needs to be done<input value={f.title} onChange={e=>set('title',e.target.value)} maxLength={160} placeholder="e.g. Collect PF nomination forms of new joiners" autoFocus={!!f.siteId}/></label>
     <label>Type of work<select value={f.category} onChange={e=>set('category',e.target.value)}>{data!.categories.map(c=><option key={c}>{c}</option>)}</select></label>
-    <div className="full tm-lbl"><span>Give to{site&&<span className="tm-muted"> · only people of {placeName}</span>}</span>
+    <div className="full tm-lbl"><span>Give to{site&&<span className="tm-muted"> · {hasCrew?`your team from C-Directory${hrPeople.length>1?`, and HR people of ${placeName}`:''}`:`only people of ${placeName}`}</span>}</span>
+     {site&&hasCrew&&<div className="tm-crew">
+      {choices.filter(p=>p.fromDir).length>15&&<input type="search" aria-label="Find in my team" placeholder="Find in my team" value={find} onChange={e=>setFind(e.target.value)}/>}
+      {crewGroups.map(([g,list])=><div key={g} className="tm-grp"><div className="gh">{g} <span className="tm-chip plain">{list.length}</span>
+        {list.length>1&&<button type="button" className="tm-btn sm" onClick={()=>setPicked(x=>[...new Set([...x,...list.map(p=>p.actor)])])}>Tick all {list.length}</button>}</div>
+       <div className="tm-picks">{list.map(pick)}</div></div>)}
+      {!crewShown.length&&<div className="tm-small tm-muted">Nobody of your team works at {placeName}{find?' with that name':''}.</div>}
+      {crewAway.length>0&&!crewAway.some(p=>picked.includes(p.actor))&&<button type="button" className="tm-link tm-small" onClick={()=>setAwayShown(x=>!x)}>{awayShown?`Hide the ${crewAway.length} of your team based at other locations`:`Also show the ${crewAway.length} of your team based at other locations`}</button>}
+     </div>}
      {!site?<div className="tm-note">Choose the location first: only the people who work there are shown.</div>:<>
       {me.canGiveOthers&&local.length>1&&<div className="tm-pickbar"><button type="button" className="tm-btn sm" onClick={()=>setPicked(x=>[...new Set([...x,...local.map(p=>p.actor)])])}>Tick everyone at {placeName} ({local.length})</button>
        {picked.length>0&&<button type="button" className="tm-btn sm" onClick={()=>setPicked([])}>Clear</button>}</div>}
       <div className="tm-picks">{shown.map(pick)}</div>
-      {me.canGiveOthers&&!local.length&&<div className="tm-small tm-muted">Nobody has signed in to HR Pulse with {placeName} as their site yet.</div>}
+      {me.canGiveOthers&&!local.length&&!hasCrew&&<div className="tm-small tm-muted">Nobody has signed in to HR Pulse with {placeName} as their site yet.</div>}
       {me.canGiveOthers&&allSite.length>0&&!everySite&&!allSite.some(p=>picked.includes(p.actor))&&<button type="button" className="tm-link tm-small" onClick={()=>setEverySite(true)}>Also show the {allSite.length} logins of every site (they work at {placeName} too)</button>}
      </>}
      {!me.canGiveOthers&&<div className="tm-small tm-muted">A login of one site gives tasks to itself; Regional HR and Directors give tasks to others.</div>}</div>

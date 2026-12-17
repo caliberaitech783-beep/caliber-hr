@@ -28,3 +28,11 @@ CREATE TABLE IF NOT EXISTS hr_task_files(
 );
 CREATE INDEX IF NOT EXISTS hr_task_files_task ON hr_task_files(task_id);
 CREATE TABLE IF NOT EXISTS hr_task_reminders(key text PRIMARY KEY, sent_at timestamptz NOT NULL DEFAULT now());
+-- HOD teams from Pulse C-Directory (owner, 17 Dec 2026, "Yes, build it"): every login that opens HR Pulse is noted
+-- with its email (to find its C-Directory line); hr=false marks a login that is not an HR login (a PM, an employee),
+-- which is never in HR's site-wise teams. A task may go to a C-Directory person without a login (assignee 'emp:<number>');
+-- its name is kept on the task. escalate: the giver's own Reports to logins, told when the task is 3 days late.
+ALTER TABLE hr_task_people ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '';
+ALTER TABLE hr_task_people ADD COLUMN IF NOT EXISTS hr boolean NOT NULL DEFAULT true;
+ALTER TABLE hr_tasks ADD COLUMN IF NOT EXISTS assignee_name text NOT NULL DEFAULT '';
+ALTER TABLE hr_tasks ADD COLUMN IF NOT EXISTS escalate text[] NOT NULL DEFAULT '{}';
