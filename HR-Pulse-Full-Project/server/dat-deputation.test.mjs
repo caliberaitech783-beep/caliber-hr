@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {datRegister, canonicalDatBiometricId, usesAForm} from './dat-import.mjs';
-import {createDeputation, deputeMessage, deputationOn, DEPUTATIONS_SQL} from './dat-deputation.mjs';
+import {createDeputation, deputeMessage, deputeBulkMessage, deputationOn, DEPUTATIONS_SQL, DEPUTE_BULK_MAX} from './dat-deputation.mjs';
+import {splitMessage} from './dat-rectification.mjs';
 import {createMisBiometricPunches, MIS_DAT_MACHINES_SQL, MIS_DAT_PUNCHES_SQL, MIS_DAT_CORRECTIONS_SQL, MIS_DAT_EXCEPTIONS_SQL, MIS_DAT_LOCKED_ABSENT_SQL} from './mis-biometric-punches.mjs';
 import {employeeNumber} from './employee-number.mjs';
 
@@ -156,6 +157,7 @@ function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id], pms = [{
   const s = {requests: [], entries: [], audit: [], sent: [], justAsked: false};
   const query = async (sql, q = []) => {
     if (/pg_advisory/.test(sql)) return {rows: []};
+    if (/SAVEPOINT/.test(sql)) { s.savepoints = [...(s.savepoints || []), sql.split(' ')[0]]; return {rows: []}; }
     if (/FROM hr_employee_master_register WHERE site_id=\$1 AND hr_employee_number/.test(sql))
       return {rows: lines.filter(l => l.site.id === q[0] && employeeNumber(l.code) === q[1]).map(l => ({id: l.registerId, name: l.name, code: l.code, designation: l.designation, department: l.department, status: l.status || 'ACTIVE'}))};
     if (/SELECT count\(\*\)::int AS n FROM hr_dat_machines/.test(sql)) return {rows: [{n: machinesAt.includes(q[0]) ? 1 : 0}]};
@@ -345,4 +347,51 @@ test('an entry with no machine ID moves no biometric punch at either site', asyn
   const work = await datRegister(db({machines: MACHINES, punches: PUNCHES, deputations}), JAY, '2026-12-01', '2026-12-05');
   assert.equal(work.deputedOut, undefined, 'not listed as working from another site');
   assert.deepEqual(work.unknown.map(u => u.biometricId), ['J501']);
+});
+
+// Owner, 17 Dec 2026, on Trip card and logbook › At another site: "i need the bulk option selection here....and the same
+// multiple option for approval". One PM's OTP for every ticked line of one home site.
+test('bulk: one PM OTP for the ticked lines; a line that cannot be saved is named and left out', async () => {
+  const {s, api} = flowDb({lines: [RAM, DRIVER, DRIVER2]});
+  const line = (employeeId, extra = {}) => ({employeeId, workSite: JAY.name, machineId: '', from: '2026-12-03', to: '2026-12-04', ...extra});
+  const body = {site: DDE.name, reason: 'Trip card duty at Jayant OB', lines: [line('CMLL12752'), line('CMLL12753'), line('CMLL12345'), line('CMLL12752', {from: '2026-12-04', to: '2026-12-05'})]};
+  await assert.rejects(api({actor: 'someone'}, 'dat/deputation/bulk/otp', 'POST', body), /Only the Office HR of Dudhichua OB East/);
+  await assert.rejects(api(HR, 'dat/deputation/bulk/otp', 'POST', {...body, lines: []}), /Tick the duties/);
+  await assert.rejects(api(HR, 'dat/deputation/bulk/otp', 'POST', {...body, lines: Array(DEPUTE_BULK_MAX + 1).fill(line('CMLL12752'))}), /up to 60/);
+  const asked = await api(HR, 'dat/deputation/bulk/otp', 'POST', body);
+  assert.deepEqual(asked.lines.map(l => [l.code, l.from, l.to, l.machineId]), [['CMLL12752', '2026-12-03', '2026-12-04', ''], ['CMLL12753', '2026-12-03', '2026-12-04', '']]);
+  assert.deepEqual(asked.refused.map(r => r.code), ['CMLL12345', 'CMLL12752']);
+  assert.match(asked.refused[0].reason, /Only a driver or operator/);
+  assert.match(asked.refused[1].reason, /twice in this list/);
+  assert.equal(s.requests.length, 1, 'one request, one OTP');
+  assert.equal(s.requests[0].action, 'DEPUTE_BULK');
+  assert.equal(s.sent.length, 1);
+  assert.deepEqual(s.sent[0].usernames, ['ranjitdas']);
+  assert.match(s.sent[0].message, /\(2 entries\)[\s\S]*1\. CMLL12752 MANJESH KUMAR → Jayant OB, 03-12-2026 to 04-12-2026, machine ID none \(trip cards only\)\n2\. CMLL12753 SECOND DRIVER/);
+  assert.equal(s.entries.length, 0, 'nothing is saved before the OTP');
+  // Meanwhile the second driver got an entry of his own: the OTP saves the first and names the second.
+  s.entries.push({id: 'eeeeeeee-0000-4000-8000-000000000001', register_id: DRIVER2.registerId, employee_code: 'CMLL12753', name: 'SECOND DRIVER', home_site_id: DDE.id, work_site_id: JAY.id,
+    machine_id: '', match_key: '', from_date: '2026-12-01', to_date: '2026-12-10', status: 'ACTIVE'});
+  await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: '000000'}), /Wrong OTP/);
+  const done = await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)});
+  assert.equal(done.kind, 'bulk');
+  assert.deepEqual(done.saved.map(x => x.code), ['CMLL12752']);
+  assert.deepEqual(done.refused.map(x => x.code), ['CMLL12753']);
+  assert.match(done.refused[0].reason, /already working at another site/);
+  assert.deepEqual(s.savepoints, ['SAVEPOINT', 'RELEASE', 'SAVEPOINT', 'ROLLBACK']);
+  assert.deepEqual(s.entries.filter(e => e.employee_code === 'CMLL12752').map(e => [e.from_date, e.to_date, e.reason]), [['2026-12-03', '2026-12-04', 'Trip card duty at Jayant OB']]);
+  assert.deepEqual(s.audit.map(a => a.action), ['DAT_DEPUTATION_OTP_REQUEST', 'DAT_DEPUTATION_ADDED']);
+  await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)}), /already used/);
+});
+
+test('bulk: nothing that can be saved sends no OTP; a long list is sent in parts with the OTP in the last', async () => {
+  const {s, api} = flowDb({lines: [RAM]});
+  const out = await api(HR, 'dat/deputation/bulk/otp', 'POST', {site: DDE.name, reason: 'Trip card duty', lines: [{employeeId: 'CMLL12345', workSite: JAY.name, machineId: '', from: '2026-12-03', to: '2026-12-03'}]});
+  assert.deepEqual([out.id, out.lines.length, out.refused.length, s.sent.length, s.requests.length], ['', 0, 1, 0, 0]);
+  const lines = Array.from({length: 60}, (_, i) => ({code: `CMLL${20000 + i}`, name: 'A LONG DRIVER NAME HERE', workSite: 'Dudhichua OB West', machineId: '', from: '2026-12-01', to: '2026-12-10', others: []}));
+  const parts = splitMessage(deputeBulkMessage({home: DDE.name, lines, reason: 'Trip card duty', otp: '123456', requestedBy: 'Damini'}));
+  assert.ok(parts.length > 1);
+  assert.ok(parts.every(p => p.length <= 3900));
+  assert.match(parts.at(-1), /OTP: 123456/);
+  assert.doesNotMatch(parts[0], /OTP: 123456/);
 });

@@ -14,7 +14,7 @@ import {siteNameChoices} from './offeredSites';
    Server: server/dat-deputation.mjs. */
 
 type Entry={id:string;code:string;name:string;homeSite:string;workSite:string;machineId:string;from:string;to:string;reason:string;status:string;addedBy:string;endedBy:string;endReason:string};
-type Pending={id:string;kind:'add'|'end';code:string;name:string;workSite:string;machineId:string;from:string;to:string;endDate?:string;sentTo?:string[];requestedBy:string;expires:string;others?:{code:string;name:string}[]};
+type Pending={id:string;kind:'add'|'end'|'bulk';lines?:{code:string;name:string;workSite:string;machineId:string;from:string;to:string}[];code:string;name:string;workSite:string;machineId:string;from:string;to:string;endDate?:string;sentTo?:string[];requestedBy:string;expires:string;others?:{code:string;name:string}[]};
 type View={site:string;today:string;entries:Entry[];machineSites:string[];approval:{canRequest:boolean;officeHr:string[];pms?:{username:string;connected:boolean}[];pending:Pending[]}};
 type Line={registerId:string;code:string;name:string;designation:string;department:string;tripCard?:boolean};
 type Check={workSite:string;machineId:string;lines:{code:string;name:string;site:string}[];punches:number};
@@ -79,8 +79,9 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
   const otp=(otps[p.id]||'').trim();
   if(!/^\d{6}$/.test(otp))throw new Error(`Enter the 6-digit OTP the PM told you for ${p.code} ${p.name}.`);
   try{
-   const out=await api<{kind:string;code:string;name:string;workSite:string;machineId?:string;from?:string;to?:string;endDate?:string;cancelled?:boolean}>(grant,'attendance/dat/deputation/verify','POST',{site,id:p.id,otp},90_000);
+   const out=await api<{kind:string;code:string;name:string;workSite:string;machineId?:string;from?:string;to?:string;endDate?:string;cancelled?:boolean;saved?:{code:string;name:string;workSite:string}[];refused?:{code:string;name:string;reason:string}[]}>(grant,'attendance/dat/deputation/verify','POST',{site,id:p.id,otp},90_000);
    setOtps(o=>({...o,[p.id]:''}));await load(site);
+   if(out.kind==='bulk'){onSaved?.();setDone(`Saved ${out.saved?.length||0} of the list by the PM's OTP: ${(out.saved||[]).map(s=>`${s.code} ${s.name} at ${s.workSite}`).join(', ')||'none'}.${out.refused?.length?` Not saved: ${out.refused.map(r=>`${r.code} ${r.name}: ${r.reason}`).join('; ')}.`:''}`);return;}
    if(out.kind==='add'){setLine(null);setEmployeeId('');setMachineId('');setReason('');setCheck(null);}
    if(out.kind==='add'){setSaved(true);onSaved?.();}
    setDone(out.kind==='add'?(out.machineId?`Saved: ${out.code} ${out.name} works at ${out.workSite} from ${dmy(out.from||'')} to ${dmy(out.to||'')}. His punches there count at ${site} on those dates. Days already locked: press Final Report › Refresh leave / OD / punches on locked days at ${site} and at ${out.workSite}.`
@@ -93,7 +94,7 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
  const entries=view?.entries||[],{sorted,sort,onSort}=useTableSort(entries,sortValue),approval=view?.approval,pms=approval?.pms||[],today=view?.today||'';
  // From the report only this person's waiting OTP shows, and the form leaves while it waits and once it is saved.
  const sameNumber=(a:string,b:string)=>a.replace(/^\D+/,'').replace(/^0+/,'')===b.replace(/^\D+/,'').replace(/^0+/,'');
- const waiting=(approval?.pending||[]).filter(p=>!start||sameNumber(p.code,start.code)),formOpen=!start||(!saved&&!waiting.length);
+ const waiting=(approval?.pending||[]).filter(p=>!start||(p.kind==='bulk'?(p.lines||[]).some(l=>sameNumber(l.code,start.code)):sameNumber(p.code,start.code))),formOpen=!start||(!saved&&!waiting.length);
  const head=(key:string,label:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
  return <section className="data-card manual-biometric rectification" aria-label="Working at another site">
   {!start&&<><h2><Shuffle/>Working at another site</h2>
@@ -129,8 +130,9 @@ export default function DatDeputation({grant,start,onSaved}:{grant:string;start?
     </div>
    </div>}
    {waiting.map(p=><div key={p.id} className="rect-otp-enter" role="group" aria-label={`Enter the PM's OTP for ${p.code}`}>
-    <p><KeyRound/>{p.kind==='end'?'End':'Add'}: <b>{p.code} {p.name}</b> at {p.workSite} ({p.machineId?`machine ID ${p.machineId}`:'trip cards only, no machine ID'}), {p.kind==='end'?`up to ${dmy(p.endDate||'')}`:`${dmy(p.from)} to ${dmy(p.to)}`}. OTP sent on CMLLHRBOT to {(p.sentTo||[]).join(', ')} (PM) by {p.requestedBy}, valid till {time(p.expires)}.</p>
-    {approval.canRequest&&<><input aria-label={`PM's OTP for ${p.code}`} name={`depute-otp-${p.id}`} autoComplete="off" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otps[p.id]||''} onChange={e=>setOtps(o=>({...o,[p.id]:e.target.value.replace(/\D/g,'')}))}/>
+    <p><KeyRound/>{p.kind==='bulk'?<>Add a list of {(p.lines||[]).length}: {(p.lines||[]).map(l=>`${l.code} ${l.name} at ${l.workSite}, ${dmy(l.from)} to ${dmy(l.to)}`).join('; ')}</>
+     :<>{p.kind==='end'?'End':'Add'}: <b>{p.code} {p.name}</b> at {p.workSite} ({p.machineId?`machine ID ${p.machineId}`:'trip cards only, no machine ID'}), {p.kind==='end'?`up to ${dmy(p.endDate||'')}`:`${dmy(p.from)} to ${dmy(p.to)}`}</>}. OTP sent on CMLLHRBOT to {(p.sentTo||[]).join(', ')} (PM) by {p.requestedBy}, valid till {time(p.expires)}.</p>
+    {approval.canRequest&&<><input aria-label={p.kind==='bulk'?`PM's OTP for the list of ${(p.lines||[]).length}`:`PM's OTP for ${p.code}`} name={`depute-otp-${p.id}`} autoComplete="off" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otps[p.id]||''} onChange={e=>setOtps(o=>({...o,[p.id]:e.target.value.replace(/\D/g,'')}))}/>
      <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void verify(p)}>{busy==='verify:'+p.id?'Checking…':'Verify and save'}</button>
      <button type="button" disabled={Boolean(busy)} onClick={()=>void cancel(p)}>{busy==='cancel:'+p.id?'Cancelling…':'Cancel this request'}</button></>}
    </div>)}

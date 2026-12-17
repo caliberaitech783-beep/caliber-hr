@@ -1,3 +1,14 @@
+# Trip card and logbook › At another site: tick many, one PM's OTP for the list (17 December 2026)
+
+Owner, 17 December 2026, with a screenshot of At another site (77 duties, each with Count at own site): "i need the bulk option selection here....and the same multiple option for approval".
+
+- **Tick boxes** (`src/OtherSiteDuties.tsx`): a box on every line that Count at own site can be pressed for (`countable`: no entry, no move since), and one in the heading for every such line shown (search, site and sort as on screen). "N ticked · **Count ticked at own site** · Clear" appears above the table. Lines with an entry or a later move get no box.
+- **What the ticks become** (`bulkGroups`): one Working at another site entry per person, site worked at and run of ticked days in a row, the machine ID as `startOf` takes it (WCL the Employee ID; NCL only a punch found as his own, else blank). A site worked at that HR Pulse does not know is named and not sent. Grouped by the person's own site.
+- **One OTP per own site** (`src/DeputationBulk.tsx`, `POST attendance/dat/deputation/bulk/otp`, `hr_dat_edit_requests` action `DEPUTE_BULK`, up to 60 entries): the side panel shows each own site's list (machine ID editable, one reason for all), **Request one OTP for N** sends the PM of that site one CMLLHRBOT message with the numbered list (split by `splitMessage`, the OTP in the last part), and **Verify and save all** saves it. Same asker (the site's Office HR or an HR administrator), PM, 15 minutes, five tries, one request a minute, Cancel this request, as one entry.
+- **Each line is checked as one entry is** (`planOne`, shared with `dat/deputation/otp`); one that cannot be saved (not a driver / operator without a machine ID, left, already working at another site, twice in the list on overlapping dates…) is listed with its reason and left out; with none left no OTP is sent. At the OTP each line is checked again on its own savepoint: one refused meanwhile is named, the rest are saved. A list replaces no other request and is not replaced. Audit `DAT_DEPUTATION_OTP_REQUEST` (`bulk`, the lines, the refused) and one `DAT_DEPUTATION_ADDED` per entry.
+- Working at another site's own page shows a waiting list and takes its OTP (`kind: 'bulk'`); an older tab sees it as the first person "and N more".
+- `server/dat-deputation.test.mjs` and `src/OtherSiteDuties.test.tsx` check it.
+
 # Task Management: location-wise tasks (17 December 2026)
 
 Owner, 17 December 2026, with a screenshot of Task Management: "in this add location option in which there will be only location wise task assigning plz disciuss and implement and give preview". Shown the real page with sample data (Location row, Assign task with Location first), he said "yes deploy it". The two choices put to him with the preview (every new task needs a location; logins of every site behind a link in the form) were not changed.

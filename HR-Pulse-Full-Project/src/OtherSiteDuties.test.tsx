@@ -2,7 +2,7 @@
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import MisAttendance from './MisAttendance';
-import {startOf, type OtherSiteRow} from './OtherSiteDuties';
+import {bulkGroups, startOf, type OtherSiteRow} from './OtherSiteDuties';
 
 const duty = (site: string, employeeId: string, employeeName: string) => ({site, siteKey: site.toLowerCase(), date: '2026-11-16', shift: 'S1', employeeId, employeeName, employeeKey: employeeId});
 const saved = (d: ReturnType<typeof duty>) => ({...d, doors: 'DT-1', equipment: 'Dumper', category: 'Operator', logBooks: ['VLB'], books: '', trips: 6});
@@ -112,4 +112,60 @@ it('Count at own site opens the PM OTP form filled, and the list is read again o
   for (let i = 0; i < 6; i++) await act(async () => {});
   expect(panel.getByText(/^Saved: CMLL103 AWAY OPERATOR works at Majri OC/)).toBeTruthy();
   expect(reads()).toBeGreaterThan(before);
+});
+
+// Owner, 17 Dec 2026: "i need the bulk option selection here....and the same multiple option for approval".
+it('ticked lines become one entry per person and run of days, grouped by own site', () => {
+  const punch = {state: 'found', where: 'work', machineId: '738'} as const;
+  const rows = [listed('2026-12-01'), listed('2026-12-02', {punch}), listed('2026-12-04'), listed('2026-12-05', {entry: {from: '2026-12-05', to: '2026-12-05'}}),
+    listed('2026-12-03', {workCode: 'WCL-SASTI', workSite: 'Sasti OB'}), {...listed('2026-12-01', {number: '9', employeeCode: 'CMLL9', homeSite: 'Majri OB', homeCode: 'WCL-MAJRI', workCode: 'NCL-JAYANT', workSite: ''}), row: {date: '2026-12-01', site: 'Jayant OC', employeeId: 'CMPL9', employeeName: 'NINE'}} as OtherSiteRow];
+  const groups = bulkGroups(rows, {'NCL-DUDW': 'Dudhichua OB West', 'WCL-SASTI': 'Sasti OC', 'WCL-MAJRI': 'Majri OC'});
+  expect(groups.map(g => g.site)).toEqual(['Dudhichua OB East', 'Majri OC']);
+  expect(groups[0].lines.map(l => [l.workSite, l.from, l.to, l.days, l.machineId])).toEqual([
+    ['Dudhichua OB West', '2026-12-01', '2026-12-02', 2, '738'], ['Sasti OC', '2026-12-03', '2026-12-03', 1, '7'], ['Dudhichua OB West', '2026-12-04', '2026-12-04', 1, '']]);
+  expect(groups[1].lines[0].problem).toBe('Jayant OC is not a site HR Pulse knows');
+});
+
+it('tick lines, then one PM OTP saves the list of the own site', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-11-16T06:00:00Z'));
+  const bodies: [string, Record<string, unknown>][] = [];
+  let pending: unknown[] = [];
+  const lines = other.lines.map(({moved: _moved, entry: _entry, ...line}) => line);
+  const request = vi.fn(async (input: string, init?: RequestInit) => {
+    const url = String(input), answer = (body: unknown) => ({ok: true, json: async () => body});
+    if (init?.body) bodies.push([url.replace(/^.*\/api\//, ''), JSON.parse(String(init.body))]);
+    if (url.includes('mis/other-site')) return answer({...other, lines, siteNames: {'WCL-SASTI': 'Sasti OC', 'WCL-MAJRI': 'Majri OC'}});
+    if (url.includes('deputation/bulk/otp')) { pending = [{id: 'b1', kind: 'bulk', code: 'CMLL103', name: 'AWAY OPERATOR', lines: [{code: 'CMLL103', name: 'Away Operator', workSite: 'Majri OC', machineId: '103', from: '2026-11-16', to: '2026-11-16'}], sentTo: ['sastipm'], requestedBy: 'HR', expires: '2026-11-16T06:15:00Z'}];
+      return answer({id: 'b1', expires: '2026-11-16T06:15:00Z', sentTo: ['sastipm'], lines: [{code: 'CMLL103', name: 'Away Operator', workSite: 'Majri OC', machineId: '103', from: '2026-11-16', to: '2026-11-16'}], refused: []}); }
+    if (url.includes('deputation/verify')) { pending = []; return answer({kind: 'bulk', saved: [{id: 'e1', code: 'CMLL103', name: 'AWAY OPERATOR', workSite: 'Majri OC', from: '2026-11-16', to: '2026-11-16'}], refused: []}); }
+    if (url.includes('dat/deputation')) return answer({site: 'x', today: '2026-11-16', entries: [], machineSites: [], approval: {canRequest: true, officeHr: [], pms: [{username: 'sastipm', connected: true}], pending}});
+    return answer(report);
+  });
+  vi.stubGlobal('fetch', request);
+  render(<MisAttendance grant="test"/>);
+  await act(async () => {});
+  fireEvent.click(screen.getByRole('button', {name: /At another site/}));
+  await act(async () => {});
+  expect(screen.queryByRole('group', {name: 'Ticked duties'})).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', {name: 'Tick every duty shown that has no entry'}));
+  expect(within(screen.getByRole('group', {name: 'Ticked duties'})).getByText('2')).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', {name: 'Tick Visiting Driver, 16-11-2026 S1'}));
+  expect(within(screen.getByRole('group', {name: 'Ticked duties'})).getByText('1')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Count ticked at own site'}));
+  for (let i = 0; i < 4; i++) await act(async () => {});
+  const panel = within(screen.getByRole('dialog', {name: 'Count ticked at own site'}));
+  const sasti = within(panel.getByRole('group', {name: 'Count at Sasti OC'}));
+  expect(sasti.getByLabelText('Machine ID of CMLL103 at Majri OC')).toHaveProperty('value', '103');
+  fireEvent.click(sasti.getByRole('button', {name: 'Request one OTP for 1'}));
+  for (let i = 0; i < 4; i++) await act(async () => {});
+  expect(bodies).toEqual([['attendance/dat/deputation/bulk/otp', {site: 'Sasti OC', reason: 'Trip card duty at Majri OC',
+    lines: [{employeeId: 'CMLL103', name: 'Away Operator', workSite: 'Majri OC', machineId: '103', from: '2026-11-16', to: '2026-11-16'}]}]]);
+  expect(sasti.getByText(/One OTP saves the whole list/)).toBeTruthy();
+  fireEvent.change(sasti.getByLabelText("PM's OTP for Sasti OC"), {target: {value: '123456'}});
+  fireEvent.click(sasti.getByRole('button', {name: 'Verify and save all'}));
+  for (let i = 0; i < 6; i++) await act(async () => {});
+  expect(sasti.getByRole('status', {name: 'Saved at Sasti OC'}).textContent).toMatch(/^Saved 1 entry by the PM's OTP: CMLL103 AWAY OPERATOR at Majri OC, 16-11-2026/);
+  expect(bodies.at(-1)).toEqual(['attendance/dat/deputation/verify', {site: 'Sasti OC', id: 'b1', otp: '123456'}]);
+  expect(screen.queryByRole('group', {name: 'Ticked duties'})).toBeNull();
 });
