@@ -12,6 +12,8 @@ const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const login=(actor,menus=['Approval Management','Employee Master'])=>({actor,name:actor.toUpperCase(),permissions:{application:'HR',hrDesktopAccess:menus}});
 const rhr=login('vinodpinjarkar'),director=login('mohitchadda'),pm=login('gulnawaz'),trainer=login('jayanttrainer',['Employee Master']),stranger=login('someone');
 const settle=()=>new Promise(resolve=>setTimeout(resolve,150));
+// Closing the earlier Telegram messages runs after the commit and is never waited for: wait until it is done (5 s at most).
+const until=async check=>{for(let i=0;i<50;i++){if(await check())return true;await new Promise(resolve=>setTimeout(resolve,100));}return check();};
 
 /** The whole check, on a pool whose search_path is an empty schema (CI: PostgreSQL 17). Exported for a local database. */
 export async function approvalPopupScenario(pool){
@@ -61,7 +63,7 @@ export async function approvalPopupScenario(pool){
   assert.match(messages[0].message,/ONE OTP FOR 3 NEW EMPLOYEES[\s\S]*1\. Amit Sahu \(S100\) – Helper, [\s\S]*3\. Chetan Pal/);
   assert.equal(messages[0].markup.inline_keyboard[0][0].text,'✅ Approve all 3');
   assert.ok(Buffer.byteLength(messages[0].markup.inline_keyboard[0][0].callback_data)<=64);
-  for(const n of [1,2,3])assert.ok((await outbox(`employee-otp:${form(n)}:%`)).every(m=>m.closed_at),'the earlier OTP message of each is closed');
+  for(const n of [1,2,3])assert.ok(await until(async()=>(await outbox(`employee-otp:${form(n)}:%`)).every(m=>m.closed_at)),'the earlier OTP message of each is closed');
   assert.ok((await outbox(`employee-otp:${form(4)}:%`)).every(m=>!m.closed_at),'the other employees keep theirs');
   const first=otpOf(messages[0].message);
 

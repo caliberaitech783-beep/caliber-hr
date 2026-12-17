@@ -94,7 +94,9 @@ test('fresh database migration and 10,000-employee register stay within the API 
     // A line listed with a joined employee (owner, 17 Dec 2026, "Option 1"): Employee 00001 (CMLL1, Workshop) and the
     // joining form CMPL00001 "Duplicate joining", which has no department. The list, View and Edit show the same:
     // the form's name, the line's department (a blank of the form hides nothing), the ID as CMLL.
+    // Edit reads the version of the line and of the joining form, as the real tables (schema.sql) have them.
     await pool.query('ALTER TABLE hr_records ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1');
+    await pool.query('ALTER TABLE hr_employee_master_register ADD COLUMN IF NOT EXISTS version integer DEFAULT 1');
     const merged=await service.employeeMasterRegister(admin,new URLSearchParams('search=Duplicate+joining'));
     assert.equal(merged.total,1);
     assert.deepEqual([merged.rows[0].employeeId,merged.rows[0].department,merged.rows[0].designation,merged.rows[0].source],['CMLL00001','Workshop','Mechanic',undefined]);
@@ -122,7 +124,7 @@ test('fresh database migration and 10,000-employee register stay within the API 
     await ensureEmployeeRegisterQuery(pool); // Ordinary restart keeps the index.
     const checked=await verifyEmployeeRegisterQuery(pool);
     assert.equal(checked.status,'ok');
-    await pool.query(`ALTER TABLE hr_employee_master_register ADD COLUMN version integer DEFAULT 1,
+    await pool.query(`ALTER TABLE hr_employee_master_register ADD COLUMN IF NOT EXISTS version integer DEFAULT 1,
       ADD COLUMN import_key text UNIQUE,ADD COLUMN created_by text;
       CREATE TABLE hr_audit(actor text,action text,kind text,detail jsonb)`);
     const importer=createWorkingHoursImport(pool);
