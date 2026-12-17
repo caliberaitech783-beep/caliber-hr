@@ -23,7 +23,7 @@ import {isIn,isOut,rateDays,totals,exemptDay} from './dat-rules.mjs';
 import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
-import {joinedDatPeople} from './dat-people.mjs';
+import {datRegisterWorkingHours,joinedDatPeople} from './dat-people.mjs';
 import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {createDeputation,readDeputations,deputationOn} from './dat-deputation.mjs';
 import {createMachineMaster} from './dat-machine-master.mjs';
@@ -88,7 +88,7 @@ export async function matchIds(db, site, ids, {maps = true} = {}) {
        )
        , m AS (
          SELECT f.match_key,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
-          coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours
+          coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours
          FROM f JOIN hr_employee_master_register e ON e.id=f.employee_id
          UNION ALL
          -- A joined employee of this site by the A-Form No. of the joining form, when no Employee Master line of the site holds it.
@@ -103,7 +103,7 @@ export async function matchIds(db, site, ids, {maps = true} = {}) {
          SELECT id,hr_employee_number(id) AS match_key FROM unnest($1::text[]) AS x(id)
        ), f AS (
          SELECT e.id AS employee_id,hr_employee_number(e.data->>'employeeId') AS match_key,e.data->>'employeeId' AS code,e.name,
-          coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours
+          coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours
          FROM hr_employee_master_register e
          WHERE hr_employee_number(e.data->>'employeeId')=ANY($2::text[])
          UNION ALL
@@ -144,7 +144,7 @@ export async function applyIdMaps(db, site, byId) {
   // The map's person is an Employee Master line of this site, or a joined employee of this site no line holds (joinedDatPeople).
   const rows = (await db.query(`SELECT m.match_key,coalesce(e.id,j.employee_id) AS employee_id,coalesce(e.data->>'employeeId',j.code) AS code,coalesce(e.name,j.name) AS name,
       coalesce(e.data->>'designation',j.designation,'') AS designation,coalesce(e.data->>'department',j.department,'') AS department,
-      coalesce(e.data->>'workingHours',j.working_hours,'') AS working_hours
+      coalesce(nullif(${datRegisterWorkingHours('e')},''),j.working_hours,'') AS working_hours
     FROM hr_dat_id_maps m LEFT JOIN hr_employee_master_register e ON e.id=m.register_id AND e.site_id=m.site_id
     LEFT JOIN (${joinedDatPeople('', '$1::uuid::text')}) j ON e.id IS NULL AND j.employee_id=m.register_id
     WHERE m.site_id=$1::uuid AND m.match_key=ANY($2::text[]) AND (e.id IS NOT NULL OR j.employee_id IS NOT NULL)`, [site.id, keys]))?.rows || [];
@@ -185,7 +185,7 @@ export async function idCandidates(db, site, id) {
   if (!key) return {key: '', lines: []};
   const {rows} = await db.query(aForm
     ? `SELECT DISTINCT e.id,e.site_name,e.name,e.data->>'employeeId' AS code,coalesce(e.data->>'designation','') AS designation,
-        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,coalesce(e.data->>'status','') AS status
+        coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours,coalesce(e.data->>'status','') AS status
        FROM hr_employee_master_register e
        LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.data->'sources')='array' THEN e.data->'sources' ELSE '[]'::jsonb END) source ON true
        LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source->'fields')='array' THEN source->'fields' ELSE '[]'::jsonb END) field ON true
@@ -194,7 +194,7 @@ export async function idCandidates(db, site, id) {
          AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')=$2))
        ORDER BY e.site_name,e.name`
     : `SELECT e.id,e.site_name,e.name,e.data->>'employeeId' AS code,coalesce(e.data->>'designation','') AS designation,
-        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,coalesce(e.data->>'status','') AS status
+        coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours,coalesce(e.data->>'status','') AS status
        FROM hr_employee_master_register e WHERE hr_employee_number(e.data->>'employeeId')=$1 ORDER BY e.site_name,e.name`,
     aForm ? [site.id, key] : [key]);
   return {key, lines: rows.map(r => ({registerId: String(r.id), code: r.code || '', name: r.name || '', site: r.site_name || '', designation: r.designation,
@@ -530,7 +530,7 @@ async function exceptionSitePeople(db, site, from, to) {
   let rows;
   try {
     rows = (await db.query(`SELECT x.employee_number AS number,min(e.id::text) AS id,min(e.data->>'employeeId') AS code,min(e.name) AS name,
-        min(coalesce(e.data->>'designation','')) AS designation,min(coalesce(e.data->>'department','')) AS department,min(coalesce(e.data->>'workingHours','')) AS working_hours
+        min(coalesce(e.data->>'designation','')) AS designation,min(coalesce(e.data->>'department','')) AS department,min(${datRegisterWorkingHours('e')}) AS working_hours
        FROM (SELECT DISTINCT employee_number FROM hr_biometric_exceptions WHERE site_id=$1 AND from_date<=$3::date AND (to_date IS NULL OR to_date>=$2::date)) x
        JOIN hr_employee_master_register e ON hr_employee_number(e.data->>'employeeId')=x.employee_number
        GROUP BY x.employee_number HAVING count(*)=1`, [site.id, from, to]))?.rows;

@@ -1,6 +1,18 @@
 /* Who biometric attendance can match: Employee Master lines and joined employees (owner, 16 Dec 2026, Majri OB).
    Shared by dat-import.mjs (matchIds, applyIdMaps) and dat-rectification.mjs (the machine ID map). SQL fragments only. */
 
+/** Employee Master displays an imported line merged with its approved joining record. DAT must read Working Hours the
+ * same way: the line's explicit value first, then the joined employee of the same normalized number, preferring the
+ * same site. Thus CMLL16047, CMPL16047 and 16047 are one person and HM means hours are truly blank in both sources. */
+export const datRegisterWorkingHours = (line = 'e') => `coalesce(nullif(${line}.data->>'workingHours',''),(
+  SELECT nullif(wh_employee.data#>>'{officeData,Working Hours *}','')
+  FROM hr_records wh_employee
+  WHERE wh_employee.kind='employees' AND wh_employee.status IN ('ACTIVE','APPROVED','INACTIVE')
+   AND hr_employee_number(wh_employee.code)=hr_employee_number(${line}.data->>'employeeId')
+   AND nullif(wh_employee.data#>>'{officeData,Working Hours *}','') IS NOT NULL
+  ORDER BY (wh_employee.data->>'siteId'=${line}.site_id::text) DESC,wh_employee.updated_at DESC,wh_employee.id
+  LIMIT 1),'')`;
+
 /** Employee Master lines and joined employees of one site (site: a SQL uuid value), by number when numbers is given. */
 export const datSitePeople = (site, numbers = '') => `SELECT e.id AS employee_id,hr_employee_number(e.data->>'employeeId') AS number,e.data->>'employeeId' AS code,e.name,
     coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'status','') AS status

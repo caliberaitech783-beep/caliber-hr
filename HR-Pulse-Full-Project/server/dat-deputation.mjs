@@ -22,6 +22,7 @@
    POST attendance/dat/deputation/cancel {site,id}                         → the waiting OTP stops working */
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {employeeNumber} from './employee-number.mjs';
+import {datRegisterWorkingHours} from './dat-people.mjs';
 
 export const DEPUTATION_MAX_DAYS = 92, DEPUTATION_BACK_DAYS = 92, DEPUTATION_AHEAD_DAYS = 92;
 export const DEPUTE_OTP_MINUTES = 15, DEPUTE_OTP_TRIES = 5, DEPUTE_ASK_GAP_SECONDS = 60;
@@ -43,7 +44,7 @@ export const DEPUTATIONS_SQL = `SELECT d.id::text AS id,d.register_id::text AS r
   to_char(d.from_date,'YYYY-MM-DD') AS from_date,to_char(d.to_date,'YYYY-MM-DD') AS to_date,
   coalesce(h.name,'') AS home_site,coalesce(h.code,'') AS home_code,coalesce(w.name,'') AS work_site,coalesce(w.code,'') AS work_code,
   e.site_id::text AS line_site_id,coalesce(e.data->>'employeeId','') AS line_code,coalesce(e.name,'') AS line_name,
-  coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours
+  coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours
  FROM hr_dat_deputations d
  LEFT JOIN hr_records h ON h.id=d.home_site_id AND h.kind='sites'
  LEFT JOIN hr_records w ON w.id=d.work_site_id AND w.kind='sites'

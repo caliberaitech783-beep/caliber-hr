@@ -26,7 +26,7 @@ export async function datPeopleScenario(pool) {
   await line(12, id(2), {employeeId: 'CMLL2329', name: 'OTHER PERSON', status: 'ACTIVE'});
   // Joined employees: one with no Employee Master line, one whose number a line holds, one still waiting, an NCL one by A-Form No.
   await record(21, 'employees', 'CMLL22813', 'GURNULE ASHOK', {siteId: id(1), officeData: {'Designation *': 'TYRE HELPER', 'Working Hours *': '12 hours'}});
-  await record(22, 'employees', 'CMLL21808', 'NIJAMUDDEEN', {siteId: id(1)});
+  await record(22, 'employees', 'CMPL21808', 'NIJAMUDDEEN', {siteId: id(1), officeData: {'Working Hours *': '12 hours'}});
   await record(23, 'employees', 'CMLL22809', 'SONU KUMAR', {siteId: id(1)}, 'PENDING');
   await record(24, 'employees', 'CMLL22900', 'RAMESH UIKE', {siteId: id(3), officeData: {'A-Form No.': '7381', 'Designation *': 'HELPER'}});
 
@@ -34,7 +34,8 @@ export async function datPeopleScenario(pool) {
   const by = await matchIds(pool, majri, ['22813', 'CMPL21808', '22809', '2329']);
   assert.deepEqual([by.get('22813').employeeId, by.get('22813').employeeCode, by.get('22813').matches, by.get('22813').designation, by.get('22813').workingHours],
     [id(21), 'CMLL22813', 1, 'TYRE HELPER', '12 hours']);
-  assert.deepEqual([by.get('CMPL21808').employeeId, by.get('CMPL21808').matches], [id(11), 1], 'the Employee Master line wins over the joining form');
+  assert.deepEqual([by.get('CMPL21808').employeeId, by.get('CMPL21808').matches, by.get('CMPL21808').workingHours], [id(11), 1, '12 hours'],
+    'the Employee Master line wins, but inherits Working Hours from the same normalized joined employee');
   assert.equal(by.get('22809').matches, 0, 'a joining form still waiting for approval is nobody yet');
   assert.equal(by.get('2329').employeeCode, 'CMLL2329');
   // NCL by A-Form No.: the joined employee of the site by the A-Form No. of his joining form; another site's machine does not find him.
