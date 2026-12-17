@@ -33,7 +33,7 @@ export async function datPeopleScenario(pool) {
   // The machine ID is deliberately linked to the blank duplicate. Attendance must still inherit 12 hours from the
   // other same-site Employee Master line of normalized number 21808.
   await pool.query(`INSERT INTO hr_dat_id_links(site_id,match_key,biometric_id,register_id,employee_code,name,linked_by)
-    VALUES($1,'21808','CMPL21808',$2,'CMLL21808','NIJAMUDDEEN','test')`, [id(1), id(11)]);
+    VALUES($1,'991808','991808',$2,'CMLL21808','NIJAMUDDEEN','test')`, [id(1), id(11)]);
 
   // Matching by number (WCL): the joined employee with no line is found; a joined copy of a line's number is not a second match.
   const by = await matchIds(pool, majri, ['22813', 'CMPL21808', '22809', '2329']);
@@ -41,6 +41,9 @@ export async function datPeopleScenario(pool) {
     [id(21), 'CMLL22813', 1, 'TYRE HELPER', '12 hours']);
   assert.deepEqual([by.get('CMPL21808').employeeId, by.get('CMPL21808').matches, by.get('CMPL21808').workingHours], [id(11), 1, '12 hours'],
     'the Employee Master line wins, but inherits Working Hours from the same normalized joined employee');
+  assert.deepEqual([(await matchIds(pool, majri, ['991808'])).get('991808').employeeId,
+    (await matchIds(pool, majri, ['991808'])).get('991808').workingHours], [id(11), '12 hours'],
+    'a saved machine link to the blank duplicate inherits hours from the same-site duplicate');
   assert.equal(by.get('22809').matches, 0, 'a joining form still waiting for approval is nobody yet');
   assert.equal(by.get('2329').employeeCode, 'CMLL2329');
   // NCL by A-Form No.: the joined employee of the site by the A-Form No. of his joining form; another site's machine does not find him.
