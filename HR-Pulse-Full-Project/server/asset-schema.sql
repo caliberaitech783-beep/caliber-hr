@@ -27,3 +27,11 @@ END $$;
 -- per employee once their chosen assets were given (or could not be), when the Directors' approval made them Active.
 -- Never in a purge.
 CREATE TABLE IF NOT EXISTS hr_asset_joining(employee_id uuid PRIMARY KEY REFERENCES hr_records(id),data jsonb NOT NULL,done_at timestamptz NOT NULL DEFAULT now());
+-- The employee asset form (owner, 17 Dec 2026: "create a asset form for employee which will help me identify it in
+-- details"). The numbers that identify an asset are on the asset (data.ident, unique ones in data.identKeys); the
+-- photos of a handover and the signed handover sheet are kept here, one line per file. Never in a purge.
+CREATE INDEX IF NOT EXISTS hr_asset_ident_keys ON hr_asset_register USING gin((data->'identKeys'));
+CREATE TABLE IF NOT EXISTS hr_asset_files(id uuid PRIMARY KEY,asset_id uuid NOT NULL REFERENCES hr_asset_register(id),handover_id uuid,
+ kind text NOT NULL CHECK(kind IN ('photo','signed')),label text NOT NULL DEFAULT '',name text NOT NULL,type text NOT NULL,size integer NOT NULL,
+ bytes bytea NOT NULL,created_by text NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS hr_asset_files_asset ON hr_asset_files(asset_id,handover_id);
