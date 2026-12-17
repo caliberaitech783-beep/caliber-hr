@@ -1,0 +1,182 @@
+// A line of Employee Master listed with a joined employee (owner, 17 Dec 2026, Bansh Kumar Patel of Dudhichua OB East:
+// the list showed CMPL18535 from his joining form, View and Edit the old Excel line's CMLL18535, and an Edit seemed to
+// save nothing; he chose "Option 1"). View and Edit show what the list shows; Edit, Update from Excel and Import Bank
+// Details save the joining form's details on the joining form; a blank of the form never hides the line's value.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createEmployeeMasterRegister,registerLines,nonBlank,mergedData,joinedLocks,displayEmployeeId,JOINED_WRITES} from './employee-master-register.mjs';
+import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
+
+const menus = ['Master Configuration','Employee Master'];
+const admin = {actor:'hr-test',permissions:{hrDesktopAccess:menus}};
+const siteId = '20000000-0000-4000-8000-000000000031';
+const lineId = '20000000-0000-4000-8000-000000000032';
+const formId = '20000000-0000-4000-8000-000000000033';
+const line = () => ({version:3,site_id:siteId,site_code:'NCL-DUDE',site_name:'Dudhichua OB East',name:'BANSH KUMAR PATEL',employee_id:'CMLL18535',
+  data:{employeeId:'CMLL18535',name:'BANSH KUMAR PATEL',department:'Driver',designation:'WATER TANKER DRIVER',email:'old@example.com',weeklyOff:'',
+    sources:[{label:'DUDHICHUA EAST OB / MANPOWER / row 240',fields:[['EMPLOYEE CODE','CMPL18535'],['NOMINEE NAME','Imported Nominee']]}]}});
+const form = (version=4) => ({register_id:lineId,id:formId,code:'CMPL18535',status:'ACTIVE',version,data:{
+  employeeId:'CMPL18535',name:'Bansh Kumar Patel',department:'Driver',designation:'Water tanker driver',category:'Driver',reportingTo:'IFTIKAR/ MANWAY INCHARGE',email:'',contact:'8085454164',
+  status:'ACTIVE',leavingDate:'',joiningDate:'',salaryScheme:'HPC',skill:'',accommodation:'',messPlan:'',workingHours:'12 hours',
+  aFormNo:'',bankName:'',ifscCode:'',accountNo:'',branch:'',officeData:{'Aadhaar No. *':'123412341234','Mobile *':'8085454164'}}});
+
+test('a blank of the joining form never hides the line\'s value; CMPL is shown CMLL; what only the form\'s screens change', ()=>{
+  assert.deepEqual(nonBlank({a:'',b:'x',c:null,d:undefined,e:0}),{b:'x',e:0});
+  const shown = mergedData(line().data,form());
+  assert.equal(shown.email,'old@example.com');
+  assert.equal(shown.designation,'Water tanker driver');
+  assert.equal(shown.employeeId,'CMPL18535');
+  assert.equal(displayEmployeeId('CMPL18535'),'CMLL18535');
+  assert.equal(displayEmployeeId('cmpl 18535'),'CMLL 18535');
+  assert.equal(displayEmployeeId('TF/2026-27/0039'),'TF/2026-27/0039');
+  assert.deepEqual(Object.keys(joinedLocks(form().data)).sort(),['employeeId','salaryScheme','siteCode','status']);
+  // Every field Edit saves on the joining form is one the list shows from it.
+  for (const field of Object.keys(JOINED_WRITES)) assert.ok(field in form().data,field);
+  // The list lays only the form's filled details over the line.
+  const sql = registerLines(true,true);
+  assert.match(sql,/r\.data-'sources'\) \|\| \(CASE WHEN j\.data IS NULL THEN '\{\}'::jsonb ELSE COALESCE\(\(SELECT jsonb_object_agg/);
+  assert.match(sql,/x\.value NOT IN \('""'::jsonb,'null'::jsonb\)/);
+});
+
+function registerPool({joined=form(),writes=[],joinedWrites=[]}={}) {
+  const db = {release(){},query:async(sql,params)=>{
+    if (sql.startsWith('WITH wanted')) { assert.deepEqual(params,[[lineId]]); return {rows:joined?[joined]:[]}; }
+    if (sql.includes('FROM hr_employee_master_register') && sql.includes('FOR UPDATE')) return {rows:[line()]};
+    if (sql.startsWith('SELECT id,code')) return {rows:[{id:siteId,code:'NCL-DUDE'}]};
+    if (sql.includes('UPDATE hr_employee_master_register')) writes.push(params);
+    return {rows:[],rowCount:0};
+  }};
+  const pool = {connect:async()=>db,query:async(sql,params)=>{
+    if (sql.startsWith('WITH wanted')) return {rows:joined?[joined]:[]};
+    if (sql.startsWith('SELECT id,code')) return {rows:[{id:siteId,code:'NCL-DUDE'}]};
+    if (sql.includes('edit_data')) return {rowCount:1,rows:[{name:'BANSH KUMAR PATEL',version:3,siteCode:'NCL-DUDE',edit_data:line().data}]};
+    if (sql.includes('FROM hr_employee_master_register')) return {rowCount:1,rows:[{name:'BANSH KUMAR PATEL',sources:line().data.sources,fields:(({sources:_,...rest})=>rest)(line().data)}]};
+    return {rows:[]};
+  }};
+  const writeJoined = async(_db,profile,id,version,office)=>{joinedWrites.push({actor:profile.actor,id,version,office});};
+  return createEmployeeMasterRegister(pool,{writeJoined});
+}
+
+test('View and Edit show what the list shows: the joining form\'s details, the line\'s where the form has none', async()=>{
+  const service = registerPool();
+  const view = await service.employeeMasterRegisterDetails(admin,lineId);
+  assert.equal(view.name,'Bansh Kumar Patel');
+  assert.deepEqual([view.fields.employeeId,view.fields.designation,view.fields.email,view.fields.contact],['CMLL18535','Water tanker driver','old@example.com','8085454164']);
+  assert.deepEqual(view.joined,{code:'CMLL18535',status:'ACTIVE'});
+  assert.equal(view.fields.officeData,undefined);
+  const edit = await service.employeeMasterRegisterDetails(admin,lineId,true);
+  assert.equal(edit.name,'Bansh Kumar Patel');
+  assert.equal(edit.fields.employeeId,'CMLL18535');
+  assert.equal(edit.fields.email,'old@example.com');
+  // Aadhaar and the rest of the joining form never leave the server in this dialog.
+  assert.equal(edit.fields.officeData,undefined);
+  assert.deepEqual(edit.joined,{code:'CMLL18535',status:'ACTIVE',version:4});
+  assert.deepEqual(Object.keys(edit.locked).sort(),['employeeId','salaryScheme','siteCode','status']);
+  // A line nobody joined on is as before.
+  const plain = await registerPool({joined:null}).employeeMasterRegisterDetails(admin,lineId,true);
+  assert.equal(plain.joined,undefined);
+  assert.equal(plain.locked,undefined);
+  assert.equal(plain.name,'BANSH KUMAR PATEL');
+});
+
+test('Edit saves the joining form\'s details on the joining form and the rest on the line', async()=>{
+  const writes = [], joinedWrites = [];
+  const service = registerPool({writes,joinedWrites});
+  const saved = await service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{designation:'Tipper driver',weeklyOff:'Monday',employeeId:'CMLL18535'}});
+  assert.deepEqual(saved,{saved:true,joiningForm:['Designation *']});
+  assert.deepEqual(joinedWrites,[{actor:'hr-test',id:formId,version:4,office:{'Designation *':'Tipper driver'}}]);
+  assert.equal(writes.length,1);
+  assert.deepEqual(JSON.parse(writes[0][1]),{weeklyOff:'Monday'});
+  // Only the joining form changes: the line is not written.
+  assert.deepEqual(await service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{email:'bansh@example.com'}}),{saved:true,joiningForm:['Candidate E-mail *']});
+  assert.equal(writes.length,1);
+  // Camp / Non-Camp the form leaves blank is the line's.
+  await service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{accommodation:'Camp'}});
+  assert.deepEqual(JSON.parse(writes[1][1]),{accommodation:'Camp'});
+  assert.equal(joinedWrites.length,2);
+});
+
+test('Edit refuses what only the joining form\'s screens change, and a joining form changed meanwhile', async()=>{
+  const writes = [], joinedWrites = [];
+  const service = registerPool({writes,joinedWrites});
+  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{salaryScheme:'NON-HPC'}}),{status:409,message:/Salary Details/});
+  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{employeeId:'CMLL18536'}}),{status:409,message:/Employee Code/});
+  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{status:'LEFT'}}),{status:409,message:/exit/});
+  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{siteCode:'NCL-JAYANT'}}),{status:409,message:/Employee Transfer/});
+  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:3,changes:{designation:'X'}}),{status:409,message:/joining form of this employee changed/});
+  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,changes:{designation:'X'}}),{status:409});
+  assert.deepEqual([writes.length,joinedWrites.length],[0,0]);
+});
+
+function updatePool({joined=form(),refuse=null}={}) {
+  const statements = [], joinedWrites = [];
+  const register = [{id:lineId,name:'BANSH KUMAR PATEL',site_code:'NCL-DUDE',employee_id:'CMLL18535',data:(({sources:_,...rest})=>rest)(line().data),sources:line().data.sources}];
+  const db = {release(){},query:async(sql,params)=>{
+    statements.push({sql,params});
+    if (sql.startsWith('WITH wanted')) return {rows:joined?[joined]:[]};
+    if (sql.includes("FROM hr_records WHERE kind='sites'")) return {rows:[{id:siteId,code:'NCL-DUDE',name:'Dudhichua OB East'}]};
+    if (sql.includes('FROM hr_employee_master_register WHERE')) return {rows:register};
+    if (sql.includes("FROM hr_records e WHERE e.kind='employees'")) return {rows:[{id:formId,name:'Bansh Kumar Patel',employee_id:'CMPL18535'}]};
+    return {rows:[],rowCount:1};
+  }};
+  const writeJoined = async(_db,_profile,id,version,office)=>{
+    if (refuse) throw Object.assign(new Error(refuse),{status:400});
+    joinedWrites.push({id,version,office});
+  };
+  return {statements,joinedWrites,service:createEmployeeMasterUpdate({connect:async()=>db,query:async()=>({rows:[]})},{writeJoined})};
+}
+const file = [{employeeId:'CMPL18535',site:'Dudhichua OB East',sheet:'S',row:2,values:{
+  name:'BANSH KUMAR PATEL',designation:'TIPPER DRIVER',weeklyOff:'Monday',salaryScheme:'NON-HPC',email:'bansh@example.com',category:'DRIVER'}}];
+
+test('Update from Excel: a line listed with a joined employee is compared with what the list shows and writes the joining form', async()=>{
+  const {service,statements,joinedWrites} = updatePool();
+  const result = await service.updateEmployeeMasterFromExcel(admin,{rows:file,apply:true,file:'Dude.xlsx'});
+  // DRIVER is the list's Driver (no change); the salary cell is the joining form's.
+  assert.deepEqual(joinedWrites,[{id:formId,version:4,office:{'Designation *':'TIPPER DRIVER','Candidate E-mail *':'bansh@example.com'}}]);
+  const update = statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register'));
+  const [patch] = JSON.parse(update.params[0]);
+  assert.deepEqual(patch.patch,{weeklyOff:'Monday'});
+  assert.deepEqual(patch.detail.fields,['weeklyOff']);
+  assert.equal(result.updated,1);
+  assert.equal(result.updatedList[0].joiningForm,true);
+  assert.equal(result.updatedList[0].name,'Bansh Kumar Patel');
+  assert.match(result.ignoredList[0].detail,/Salary Scheme "NON-HPC" not changed: joined through HR Pulse/);
+  assert.equal(statements.at(-1).sql,'COMMIT');
+});
+
+test('Update from Excel: a value the joining form refuses is noted and the rest of the line is still saved', async()=>{
+  const {service,statements,joinedWrites} = updatePool({refuse:'Designation: no active record matches TIPPER DRIVER'});
+  const result = await service.updateEmployeeMasterFromExcel(admin,{rows:file,apply:true});
+  assert.equal(joinedWrites.length,0);
+  assert(statements.some(({sql})=>sql==='ROLLBACK TO SAVEPOINT joined_form'));
+  assert(result.ignoredList.some(item=>/Designation, Email not changed on the joining form: Designation: no active record matches/.test(item.detail)));
+  const [patch] = JSON.parse(statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register')).params[0]);
+  assert.deepEqual(patch.patch,{weeklyOff:'Monday'});
+  assert.equal(result.updated,1);
+  // The preview runs the joining form's checks too, and writes nothing.
+  const preview = await updatePool({refuse:'Designation: no active record matches TIPPER DRIVER'}).service.updateEmployeeMasterFromExcel(admin,{rows:file});
+  assert.equal(preview.applied,false);
+  assert(preview.ignoredList.some(item=>/not changed on the joining form/.test(item.detail)));
+});
+
+test('Update from Excel: a line nobody joined on is written as before', async()=>{
+  const {service,statements,joinedWrites} = updatePool({joined:null});
+  await service.updateEmployeeMasterFromExcel(admin,{rows:file,apply:true});
+  assert.equal(joinedWrites.length,0);
+  const [patch] = JSON.parse(statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register')).params[0]);
+  assert.deepEqual(patch.patch,{designation:'TIPPER DRIVER',weeklyOff:'Monday',salaryScheme:'NON-HPC',email:'bansh@example.com',category:'DRIVER'});
+});
+
+test('Import Bank Details saves a joined employee\'s bank details on the joining form', async()=>{
+  const writes = [], joinedWrites = [];
+  const db = {release(){},query:async(sql,params)=>{
+    if (sql.startsWith('WITH wanted')) return {rows:[form()]};
+    if (sql.includes('FROM hr_employee_master_register')) return {rows:[{id:lineId,name:'BANSH KUMAR PATEL',employee_id:'CMLL18535'}]};
+    if (sql.includes('UPDATE hr_employee_master_register')) writes.push(params);
+    return {rows:[],rowCount:1};
+  }};
+  const service = createEmployeeMasterRegister({connect:async()=>db,query:async()=>({rows:[]})},{writeJoined:async(_db,_p,id,version,office)=>{joinedWrites.push({id,version,office});}});
+  assert.deepEqual(await service.importEmployeeBankDetails(admin,[{employeeId:'CMPL18535',name:'Bansh Kumar Patel',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'12345678901',branch:'',aFormNo:''}]),{updated:1});
+  assert.deepEqual(joinedWrites,[{id:formId,version:4,office:{'Bank Name':'SBI','IFSC Code':'SBIN0001234','New Account No':'12345678901'}}]);
+  assert.equal(writes.length,0);
+});

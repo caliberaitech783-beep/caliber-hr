@@ -128,6 +128,26 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     return saved;
   }
 
+  /* Employee Master's Edit and Update from Excel on a line listed with a joined employee (owner, 17 Dec 2026, "Option 1":
+     JOINED_WRITES in employee-master-register.mjs). Saved exactly as Update Existing Employee saves it, inside the caller's
+     transaction. A designation or reporting manager set by an Employee Transfer (designationTitle, reportingManagerName)
+     comes before the form's own in every list, so it takes the new value too. */
+  async function writeJoinedFromMaster(db,profile,id,version,officeData){
+    authorize(profile,'employees',true);
+    officeData=await checkEmployeeDetails(officeData);
+    const record=(await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind='employees' FOR UPDATE",[id])).rows[0];
+    if(!record)throw problem('The joining form of this employee was not found.',404);
+    await locationAccess(db,profile,'employees',record.data,id);
+    if(record.status!=='ACTIVE')throw problem(`The joining form of ${record.name} is ${record.status==='INACTIVE'?'closed (LEFT)':record.status}: only an active employee's joining form can be changed.`,409);
+    if(record.version!==Number(version))throw problem('The joining form of this employee changed. Close and reopen it before saving.',409);
+    const saved=await writeEmployeeDetails(db,profile,record,officeData,'UPDATE');
+    const titles={};
+    if(Object.hasOwn(officeData,'Designation *')&&String(saved.data.designationTitle??'').trim())titles.designationTitle=officeData['Designation *'];
+    if(Object.hasOwn(officeData,'Reporting To')&&String(saved.data.reportingManagerName??'').trim())titles.reportingManagerName=officeData['Reporting To'];
+    if(Object.keys(titles).length)await db.query('UPDATE hr_records SET data=data||$2::jsonb WHERE id=$1',[id,JSON.stringify(titles)]);
+    return saved;
+  }
+
   const approvalRows=async(profile,{mine,filter='',limit})=>{
     if(!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
     const sites=await siteIds(pool,profile),params=mine?[profile.actor,sites]:[sites];
@@ -429,9 +449,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createHierarchies(pool),
     ...createTransferFlows(pool),
     ...createHolidayDocuments(pool),
-    ...createEmployeeMasterRegister(pool),
+    ...createEmployeeMasterRegister(pool,{writeJoined:writeJoinedFromMaster}),
     ...createWorkingHoursImport(pool),
-    ...createEmployeeMasterUpdate(pool),
+    ...createEmployeeMasterUpdate(pool,{writeJoined:writeJoinedFromMaster}),
     ...createBiometricExceptions(pool),
     ...createMessMaster(pool),
     ...createSalaryHeads(pool),

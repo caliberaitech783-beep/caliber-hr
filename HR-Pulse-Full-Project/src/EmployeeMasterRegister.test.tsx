@@ -424,3 +424,34 @@ it('the redesign: status chips filter the page and Print/Export, Import ▾ open
   await waitFor(()=>expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–50 of 152'));
   expect(fetchMock.mock.calls.map(([url])=>new URL(String(url))).at(-1)!.searchParams.has('status')).toBe(false);
 },15000);
+
+// Owner, 17 Dec 2026, Bansh Kumar Patel (CMPL18535 in the list, CMLL18535 in View and Edit), "Option 1": a line listed with
+// a joined employee shows the joining form's details in Edit, greys what only the form's own screens change, and says the
+// joining form's details are saved on the joining form (the server checks its version too).
+it('Edit of a line listed with a joined employee greys the joining form\'s own fields and sends its version',async()=>{
+  let saved:Record<string,unknown>|undefined;
+  const sites=[{code:'NCL-DUDE',label:'Dudhichua OB East'}];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (options?.method==='PATCH') { saved = JSON.parse(String(options.body)); return Response.json({saved:true,joiningForm:['Designation *']}); }
+    if (url.endsWith('?edit=1')) return Response.json({name:'Bansh Kumar Patel',version:3,siteCode:'NCL-DUDE',sites,
+      fields:{employeeId:'CMLL18535',designation:'Water tanker driver',status:'ACTIVE',salaryScheme:'HPC'},sourceColumns:[],sourceValues:{},
+      joined:{code:'CMLL18535',status:'ACTIVE',version:4},
+      locked:{employeeId:'The Employee ID is the joining form\'s Employee Code, which cannot be changed.',status:'Status of a joined employee changes through the exit, not here.',
+        salaryScheme:'Change the salary under Update Existing Employee › Salary Details.',siteCode:'A site move of a joined employee is an Employee Transfer.'}});
+    return Response.json({rows:[{id:'employee-1',name:'Bansh Kumar Patel',employeeId:'CMLL18535',site:'Dudhichua OB East'}],total:1,pageSize:50,sites,canImport:false});
+  }));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Bansh Kumar Patel'}));
+  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
+  expect(await within(dialog).findByRole('note',{name:'Joined through HR Pulse'})).toHaveTextContent('joining form CMLL18535, ACTIVE');
+  expect(within(dialog).getByLabelText(/^Employee ID/)).toBeDisabled();
+  expect(within(dialog).getByLabelText(/^Employee ID/)).toHaveValue('CMLL18535');
+  expect(within(dialog).getByLabelText(/^Status/)).toBeDisabled();
+  expect(within(dialog).getByLabelText(/^Salary Scheme/)).toBeDisabled();
+  expect(within(dialog).getByLabelText('Site / Office')).toBeDisabled();
+  const designation = within(dialog).getByLabelText('Designation (joining form)');
+  expect(designation).toBeEnabled();
+  fireEvent.change(designation,{target:{value:'Tipper driver'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
+  await waitFor(()=>expect(saved).toEqual({version:3,joinedVersion:4,changes:{designation:'Tipper driver'}}));
+});

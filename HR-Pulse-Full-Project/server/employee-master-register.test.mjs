@@ -8,6 +8,7 @@ import './employee-number.test.mjs';
 import './employee-master-remove.test.mjs';
 import './employee-master-update.test.mjs';
 import './employee-status-correction.test.mjs';
+import './employee-master-joined-edit.test.mjs';
 import {applyMajriNonHpcSalaryMigration,MAJRI_NON_HPC_EMPLOYEE_NUMBERS,MAJRI_NON_HPC_MIGRATION} from './majri-non-hpc-migration.mjs';
 
 const menus = ['Master Configuration','Employee Master'];
@@ -180,7 +181,7 @@ test('export returns every normalized and source column for the full filtered re
   assert.match(queries[0].sql,/site_id=ANY\(\$1\)/);
   assert.match(queries[0].sql,/\bdata\b/);
   assert.doesNotMatch(queries[0].sql,/ORDER BY lower\(name\),id LIMIT/i);
-  assert.match(queries[0].sql,/r\.data \|\| COALESCE\(j\.data/);
+  assert.match(queries[0].sql,/r\.data \|\| \(CASE WHEN j\.data IS NULL/);
   assert.match(queries[0].sql,/WITH live AS MATERIALIZED/);
   assert.equal(result.rows.length,51);
   assert.equal(result.rows.at(-1).region,'WCL');
