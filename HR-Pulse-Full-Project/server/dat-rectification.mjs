@@ -137,6 +137,8 @@ const HR_MARKS = new Set(Object.values(CALENDAR));
 // Working hours missing (HM) counts as P on dates up to and including this day (owner, 4 Dec 2026).
 export const HM_PRESENT_UNTIL = '2026-11-30';
 // What a single-punch day of 1–30 Nov 2026 says in Rectification and the Final Report (owner's hard rule, 5 Dec 2026).
+/** Rule 13 (owner, 17 Dec 2026; dat-rules.mjs reversedKeyDays): a day shift pressed Out on arrival and In on leaving. */
+export const REVERSED_KEYS_REMARK = 'Keys reversed: morning Out → evening In counted present';
 export const SINGLE_PUNCH_REMARK = 'Single punch counted present (hard rule for 1–30 Nov 2026)';
 /** Owner, 5 Dec 2026: only In punches on a November 2026 date, however many, are Present too (dat-rules.mjs IN_ONLY_NOTE). */
 export const IN_ONLY_REMARK = 'Only In punches counted present (hard rule for 1–30 Nov 2026)';
@@ -276,9 +278,11 @@ export function buildRectification({register, manual, edits, locked, master = ne
     // the Final Report can mark a locked day too. Only a day that stands as P with nothing else to say.
     const rosterChange = Boolean(bio.rosterChange) && bioStatus === 'P';
     if (rosterChange && result.kind === 'ok' && result.final === 'P' && !result.remark) result = {...result, remark: ROSTER_CHANGE_REMARK};
+    const reversedKeys = Boolean(bio.reversedKeys) && bioStatus === 'P';
+    if (reversedKeys && result.kind === 'ok' && result.final === 'P' && !result.remark) result = {...result, remark: REVERSED_KEYS_REMARK};
     // firstLast: P by the hard rule of 5 Dec 2026 (first In → last Out of the day, from 1 Nov 2026; dat-rules.mjs Rule 11).
     return {date, bio: bioStatus, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch, ...(normalizedOnePunch ? {onePunch: normalizedOnePunch} : {}),
-      firstLast: Boolean(bio.firstLast), nightKept: Boolean(bio.nightKept), ...(bio.changeoverNight ? {changeoverNight: true} : {}), inOnly: singlePunch && Boolean(bio.inOnly), ...(rosterChange ? {rosterChange: true} : {}),
+      firstLast: Boolean(bio.firstLast), nightKept: Boolean(bio.nightKept), ...(bio.changeoverNight ? {changeoverNight: true} : {}), inOnly: singlePunch && Boolean(bio.inOnly), ...(rosterChange ? {rosterChange: true} : {}), ...(reversedKeys ? {reversedKeys: true} : {}),
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
       correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held),
@@ -989,6 +993,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
           if (!firstLast && (finalReportCode(row.status) !== 'A' || !target)) continue;
           const reason = firstLast && !d.firstLast && d.changeoverNight ? 'Night duty counted present, roster change with a wrong key (15 Dec 2026)'
             : firstLast && !d.firstLast ? 'Night duty counted present, night worker with a wrong key (15 Dec 2026)'
+            : firstLast && d.reversedKeys ? REVERSED_KEYS_REMARK + ' (17 Dec 2026)'
             : firstLast ? 'First In → last Out counted present, hard rule from 1 Nov 2026'
             : d.inOnly ? IN_ONLY_REMARK : d.singlePunch ? SINGLE_PUNCH_REMARK : d.hmPresent ? 'Working hours missing counted present up to 30 Nov'
             : d.outOnly && !d.manualAWins ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;

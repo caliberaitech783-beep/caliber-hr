@@ -128,9 +128,13 @@ test('a complete duty plus an unmatched punch: P; a clean day is not marked', ()
 test('a night In whose Out next morning is missing stays MP and says so', () => {
   // December dates: in November 2026 this lone In is P by the single-punch hard rule (tested below).
   const dates = ['2026-12-01', '2026-12-02'];
-  const d = day([p('2026-12-01 20:10', IN), p('2026-12-02 06:55', OUT), p('2026-12-02 20:19', IN)], {dates, wh: 12});
-  assert.deepEqual(d.map(x => x.status), ['P', 'MP']);
+  // A lone night In with no morning Out of its own date before it stays MP.
+  const d = day([p('2026-12-01 20:10', IN), p('2026-12-02 20:19', IN)], {dates, wh: 12});
+  assert.deepEqual(d.map(x => x.status), ['MP', 'MP']);
   assert.deepEqual(d[1].box, ['08:19 PM In', 'No Out after']);
+  // Rule 13 (owner, 17 Dec 2026): with that date's morning Out before it, it is read as keys reversed, 06:55 AM → 08:19 PM, P.
+  const reversed = day([p('2026-12-01 20:10', IN), p('2026-12-02 06:55', OUT), p('2026-12-02 20:19', IN)], {dates, wh: 12});
+  assert.deepEqual(reversed.map(x => [x.status, Boolean(x.reversedKeys)]), [['P', false], ['P', true]]);
 });
 
 test('an In is never stretched past 16:00, and a forgotten Out does not swallow the next date duty', () => {
@@ -430,8 +434,9 @@ test('a night worker who presses one wrong key keeps every night: the AM → PM 
   assert.deepEqual(day(nights([p('2026-12-06 07:30', OUT), p('2026-12-06 19:35', OUT)]), {dates, wh: 12}).map(d => Boolean(d.nightKept)), [false, true, true]);
   assert.deepEqual(day(nights([p('2026-12-06 07:30', OUT), p('2026-12-06 19:35', IN)]), {dates, wh: 12}).map(d => Boolean(d.nightKept)), [false, false, false]);
   assert.deepEqual(seen(nights([p('2026-12-06 07:30', IN), p('2026-12-06 19:35', IN)])), all, 'morning In pressed for Out');
-  // A night whose Out is really missing stays a single punch for HR.
-  assert.deepEqual(seen(nights([p('2026-12-06 19:35', IN)]))[1], ['MP', 'In', '0:00']);
+  // A night whose Out is really missing: from 17 Dec 2026 (Rule 13, owner agreed) the date is P as keys reversed,
+  // its morning Out → evening In; before, it was a single punch for HR.
+  assert.deepEqual(seen(nights([p('2026-12-06 19:35', IN)]))[1], ['P', '', '12:10']);
   // A day worker whose keys are both Out keeps the day pair (no In the evening before).
   const dayWorker = day([p('2026-12-04 09:00', IN), p('2026-12-04 17:30', OUT), p('2026-12-05 09:00', OUT), p('2026-12-05 17:31', OUT),
     p('2026-12-06 09:00', IN), p('2026-12-06 17:30', OUT)], {dates, wh: 9});
@@ -575,8 +580,11 @@ test('roster change day with one 8 AM punch for the night\'s Out and the day\'s 
   // The next day on the day shift is unchanged.
   assert.deepEqual(seen(rated([night, at('2026-12-15', '08:00', OUT), at('2026-12-15', '20:00', OUT), at('2026-12-16', '08:00', IN), at('2026-12-16', '20:00', OUT)], ['2026-12-16']))[2], ['P', 'green', false]);
   // Not read as one shared punch, as before:
-  // the evening punch an In (tonight's night, its Out lost), or an Out followed by an Out next morning (night after night);
-  assert.deepEqual(seen(rated([night, at('2026-12-15', '08:00', OUT), at('2026-12-15', '20:00', IN)])), [['P', 'green', false], ['MP', '', false]]);
+  // the evening punch an In: from 17 Dec 2026 (Rule 13) the day is P as keys reversed (morning Out → evening In), not a roster
+  // change; a night worker whose Out of tonight is lost gets P too (owner agreed, 17 Dec 2026);
+  assert.deepEqual(seen(rated([night, at('2026-12-15', '08:00', OUT), at('2026-12-15', '20:00', IN)])), [['P', 'green', false], ['P', 'green', false]]);
+  assert.equal(rated([night, at('2026-12-15', '08:00', OUT), at('2026-12-15', '20:00', IN)])[1].reversedKeys, true);
+  // or an Out followed by an Out next morning (night after night);
   assert.deepEqual(seen(rated([night, at('2026-12-15', '08:00', OUT), at('2026-12-15', '20:00', OUT), at('2026-12-16', '08:00', OUT)], ['2026-12-16'])).slice(0, 2), [['P', 'green', false], ['P', 'green', false]]);
   // an Out before 4 PM (the night may have run on);
   assert.deepEqual(seen(rated([night, at('2026-12-15', '08:00', OUT), at('2026-12-15', '13:00', OUT)])), [['P', 'green', false], ['MP', '', false]]);
@@ -587,4 +595,30 @@ test('roster change day with one 8 AM punch for the night\'s Out and the day\'s 
   // dates before 1 Nov 2026.
   assert.notEqual(day([at('2026-10-13', '20:00', IN), at('2026-10-14', '08:00', OUT), at('2026-10-14', '20:00', IN), at('2026-10-15', '08:00', OUT), at('2026-10-15', '20:00', OUT)],
     {dates: ['2026-10-14', '2026-10-15'], wh: 12})[1].tone, 'roster');
+});
+
+test('Rule 13: a day worker who presses Out on arrival and In on leaving is P on the last day before a break (CMLL17901, CMLL17935, 17 Dec 2026)', () => {
+  const at = (date, time, key) => p(`2026-12-${date} ${time}`, key);
+  const dates = ['05', '06', '07', '08'].map(d => `2026-12-${d}`);
+  // 5–7 Dec worked 07:30 AM Out → 07:28 PM In, the last In pressed twice; 8 Dec off.
+  const punches = [at('05', '07:30', OUT), at('05', '19:27', IN), at('06', '07:29', OUT), at('06', '19:28', IN),
+    at('07', '07:31', OUT), at('07', '19:28:10', IN), at('07', '19:28:40', IN)];
+  const days = day(punches, {dates, wh: 12});
+  assert.deepEqual(days.map(d => d.status), ['P', 'P', 'P', 'A']);
+  const last = days[2];
+  assert.deepEqual([last.tone, last.marked, last.reversedKeys, last.firstLast, Boolean(last.rosterChange), hm(last.minutes)], ['green', true, true, true, false, '11:57']);
+  assert.ok(last.calc[0].includes('7 Dec 07:31 AM → 07:28 PM = 11:57 (keys reversed'), last.calc[0]);
+  assert.equal(totals(days).P, 3);
+  // CMLL17935, 2 Dec: one Out and one In, the night before closed by the morning Out.
+  const two = day([at('01', '19:29', IN), at('02', '07:32', OUT), at('02', '19:29', IN)], {dates: ['2026-12-01', '2026-12-02'], wh: 12});
+  assert.deepEqual(two.map(d => [d.status, Boolean(d.reversedKeys)]), [['P', false], ['P', true]]);
+  // Below the P limit by WH it stays MP: 07:30 AM → 12:30 PM = 5:00 of WH 12.
+  assert.equal(day([at('01', '19:29', IN), at('02', '07:30', OUT), at('02', '12:30', IN)], {dates: ['2026-12-01', '2026-12-02'], wh: 12})[1].status, 'MP');
+  // WH blank: nothing is read, the evening In stays MP.
+  assert.equal(day([at('01', '19:29', IN), at('02', '07:32', OUT), at('02', '19:29', IN)], {dates: ['2026-12-01', '2026-12-02'], wh: null})[1].status, 'MP');
+  // A real night worker, night after night: every night P on its In date, unchanged.
+  const nights = day([at('05', '19:30', IN), at('06', '07:30', OUT), at('06', '19:30', IN), at('07', '07:30', OUT)], {dates: ['2026-12-05', '2026-12-06'], wh: 12});
+  assert.deepEqual(nights.map(d => [d.status, Boolean(d.reversedKeys)]), [['P', false], ['P', false]]);
+  // Before 1 Dec 2026 nothing changes.
+  assert.equal(day([p('2026-11-01 19:29', IN), p('2026-11-02 07:32', OUT), p('2026-11-02 19:29', IN)], {dates: ['2026-11-01', '2026-11-02'], wh: 12})[1].reversedKeys, undefined);
 });
