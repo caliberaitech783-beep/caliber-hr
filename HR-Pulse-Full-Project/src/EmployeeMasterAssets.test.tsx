@@ -20,11 +20,13 @@ const boot={role:'HR',categories:[{id:'c-tls',name:'Tools',prefix:'TLS',data:{se
 const mobile={id:'m1',tag:'MOB-0003',version:2,category_id:'c-mob',serial:'R58X21',name:'Mobile',make_model:'Samsung A15',condition:'New',
   ident:{make:'Samsung',model:'Galaxy A15'},purchase_date:'2026-12-02',purchase_cost:'27999',vendor:'Mobile World',invoice:'MW/1290',warranty:'2027-12-01'};
 
-function stub(calls:{path:string;body?:unknown}[]){
-  let held=[laptop];
+function stub(calls:{path:string;body?:unknown}[],{start=[laptop],kept=[] as unknown[]}={}){
+  let held=start;
   const fetchMock=vi.fn(async(url:string,options?:RequestInit)=>{
     const path=url.slice(url.indexOf('/api/')+5),body=options?.body?JSON.parse(String(options.body)):undefined;calls.push({path,body});
     if(path.startsWith('asset-management/held'))return Response.json({assets:held});
+    if(path.startsWith('asset-management/joining-kept'))return Response.json({kept});
+    if(path.startsWith('asset-management/handover-check/')){held=held.map(a=>({...a,handover:a.handover&&{...a.handover,checked:true}}));return Response.json({ok:true,version:5});}
     if(path.startsWith('asset-management/bootstrap'))return Response.json(boot);
     if(path.startsWith('asset-management/person'))return Response.json({holder:{number:'9876',code:'CMLL9876',name:'Ramesh Kumar',site:'Majri OB',active:true},assets:held,stock:[mobile]});
     if(path.startsWith('asset-management/ident-check'))return Response.json(path.includes('356938035643809')?{on:{tag:'MOB-0001',with:'CMLL1234 · Sita Devi'}}:{});
@@ -134,4 +136,36 @@ it('lists only the employees who hold an asset when asked',async()=>{
 it('prints every number of an asset on its Smart Print line',()=>{
   const [line]=assetRows([laptop]);
   expect(line).toMatchObject({tag:'LAP-0001',serial:'SN-77',computerName:'CMLL-MJR-LT001',mac:'3C:22:FB:9A:41:07',accessories:'Charger (adapter) (SN CH-1), Laptop bag',photos:'1',signed:'Pending',status:'With the employee'});
+});
+
+// The joining form's assets (owner, 17 Dec 2026: "whoever's asset is added in add new employee should reflect in Asset").
+it('lists the assets kept for joining forms, and confirms the handover of one given at joining',async()=>{
+  const calls:{path:string;body?:unknown}[]=[];
+  stub(calls,{start:[{...laptop,handover:{...handover,checked:false}}],
+    kept:[{id:'k1',tag:'MOB-0008',status:'Available',category:'Mobile',name:'Mobile',makeModel:'Samsung A15',serial:'R58',site:'Majri OB',code:'CMLL22530',employee:'New Joiner',formStatus:'PENDING',details:true,photos:2,accessories:['Charger (adapter)']},
+      {id:'k2',tag:'LAP-0009',status:'Available',category:'Laptop',name:'Laptop',makeModel:'',serial:'',site:'Majri OB',code:'CMLL22531',employee:'Other Joiner',formStatus:'DRAFT',details:false,photos:0,accessories:[]}]});
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:/Assets$/}));
+  const head=await screen.findByRole('button',{name:/Kept for new employees · 2/});
+  expect(head).toHaveTextContent('1 without details');
+  fireEvent.click(head);
+  const kept=screen.getByRole('region',{name:'Assets kept for joining forms'});
+  const first=within(kept).getByText('MOB-0008').closest('tr')!;
+  expect(first).toHaveTextContent('New Joiner');expect(first).toHaveTextContent('CMLL22530');expect(first).toHaveTextContent('Saved · 2 photos');
+  expect(within(kept).getByText('LAP-0009').closest('tr')!).toHaveTextContent('Not filled');
+
+  const table=screen.getByRole('region',{name:'Employee assets'});
+  const ramesh=within(table).getByText('Ramesh Kumar').closest('tr')!;
+  expect(ramesh).toHaveTextContent('handover not confirmed');
+  fireEvent.click(within(ramesh).getByRole('button',{name:'Assets of Ramesh Kumar'}));
+  const panel=await screen.findByRole('dialog',{name:'Assets'});
+  fireEvent.click(await within(panel).findByRole('button',{name:'Confirm handover of LAP-0001'}));
+  const confirm=within(panel).getByRole('form',{name:'Confirm handover of LAP-0001'});
+  const button=within(confirm).getByRole('button',{name:'Confirm handover'});
+  expect(button).toBeDisabled();
+  fireEvent.click(within(confirm).getByRole('checkbox'));
+  fireEvent.click(button);
+  expect(await screen.findByText(/The handover of LAP-0001 to Ramesh Kumar \(CMLL9876\) is confirmed/)).toBeVisible();
+  expect(calls.find(c=>c.path==='asset-management/handover-check/a1')?.body).toEqual({version:4,checked:true});
+  await waitFor(()=>expect(within(panel).queryByRole('button',{name:'Confirm handover of LAP-0001'})).toBeNull());
 });
