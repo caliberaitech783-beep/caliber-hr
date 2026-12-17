@@ -42,6 +42,7 @@ export async function datPeopleScenario(pool) {
   assert.deepEqual([by.get('CMPL21808').employeeId, by.get('CMPL21808').matches, by.get('CMPL21808').workingHours], [id(11), 1, '12 hours'],
     'a saved link selects the blank duplicate, which inherits Working Hours from the other same-site line');
   await pool.query('DELETE FROM hr_dat_id_links WHERE site_id=$1 AND match_key=$2', [id(1), '21808']);
+  await pool.query('DELETE FROM hr_employee_master_register WHERE id=$1', [id(13)]);
   assert.equal(by.get('22809').matches, 0, 'a joining form still waiting for approval is nobody yet');
   assert.equal(by.get('2329').employeeCode, 'CMLL2329');
   // NCL by A-Form No.: the joined employee of the site by the A-Form No. of his joining form; another site's machine does not find him.
