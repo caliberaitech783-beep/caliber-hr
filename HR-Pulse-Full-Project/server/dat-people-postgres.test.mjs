@@ -39,8 +39,8 @@ export async function datPeopleScenario(pool) {
   const by = await matchIds(pool, majri, ['22813', 'CMPL21808', '22809', '2329']);
   assert.deepEqual([by.get('22813').employeeId, by.get('22813').employeeCode, by.get('22813').matches, by.get('22813').designation, by.get('22813').workingHours],
     [id(21), 'CMLL22813', 1, 'TYRE HELPER', '12 hours']);
-  assert.deepEqual([by.get('CMPL21808').employeeId, by.get('CMPL21808').matches, by.get('CMPL21808').workingHours], [id(11), 1, '12 hours'],
-    'the Employee Master line wins, but inherits Working Hours from the same normalized joined employee');
+  assert.deepEqual([by.get('CMPL21808').employeeId, by.get('CMPL21808').matches, by.get('CMPL21808').workingHours], [id(11), 2, '12 hours'],
+    'the first duplicate Employee Master line wins, but inherits Working Hours from the other same-site line');
   assert.deepEqual([(await matchIds(pool, majri, ['991808'])).get('991808').employeeId,
     (await matchIds(pool, majri, ['991808'])).get('991808').workingHours], [id(11), '12 hours'],
     'a saved machine link to the blank duplicate inherits hours from the same-site duplicate');
