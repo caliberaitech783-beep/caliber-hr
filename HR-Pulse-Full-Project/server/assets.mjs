@@ -36,6 +36,8 @@ export function heldLine(a){
 }
 /* The joining form's Assets step (owner, 15 Dec 2026): "Asset 1" … "Asset 5" hold the tags HR chose from stock, with
    "Asset N Remarks". The assets are given when the employee becomes Active (the Directors' approval), never before. */
+/** Assets given in one go from Employee Master › Assets (Add another asset). */
+export const MAX_GIVE=10;
 export const JOINING_ASSET_ROWS=5;
 export function joiningAssetTags(officeData={}){
  const list=[];
@@ -100,7 +102,24 @@ export function createAssets(pool){
   await audit(db,p,'ASSET_MOVEMENT',a.id,{action:input.action,tag:a.tag,holder:next.holder_number?data.holder:undefined,from:a.data.holder||undefined});
   return {ok:true};
  }
- const HELD_SQL=`SELECT a.*,c.name AS category FROM hr_asset_register a JOIN hr_asset_categories c ON c.id=a.category_id
+ /* The designation of each holder, for the Assets section's Designation filter (owner, 17 Dec 2026): the joined
+    employee of the number first, else its Employee Master line, as Employee Master shows it. One read for all of them;
+    a failure leaves the designations blank and never the list. */
+ async function designationsOf(db,numbers){
+  const map=new Map();if(!numbers.length)return map;
+  try{
+   for(const row of (await db.query(`SELECT hr_employee_number(r.data->>'employeeId') AS number,r.data->>'designation' AS designation FROM hr_employee_master_register r
+    WHERE hr_employee_number(r.data->>'employeeId')=ANY($1) AND COALESCE(r.data->>'designation','')<>'' ORDER BY r.created_at`,[numbers])).rows)
+    if(!map.has(row.number))map.set(row.number,row.designation.trim());
+   for(const row of (await db.query(`SELECT hr_employee_number(e.code) AS number,COALESCE(NULLIF(e.data->>'designationTitle',''),des.name,e.data->'officeData'->>'Designation *','') AS designation
+    FROM hr_records e LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
+    WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE') AND hr_employee_number(e.code)=ANY($1)`,[numbers])).rows)
+    if(row.designation)map.set(row.number,String(row.designation).trim());
+  }catch(error){console.error('Asset holders: designations not read',error.message);}
+  return map;
+ }
+ const HELD_SQL=
+`SELECT a.*,c.name AS category FROM hr_asset_register a JOIN hr_asset_categories c ON c.id=a.category_id
   WHERE ($1::text[] IS NULL OR a.site_id::text=ANY($1) OR a.data->'holder'->>'siteId'=ANY($1) OR a.data->'lostHolder'->>'siteId'=ANY($1)) AND ($2::uuid IS NULL OR a.employee_id=$2 OR a.data->>'lostEmployeeId'=$2::text)`;
  /** Gives the assets a joining form chose, once, to an employee now Active. Each asset on its own savepoint: one that is
      no longer in stock is noted and the rest are still given. */
@@ -143,7 +162,9 @@ export function createAssets(pool){
   const ctx=await context(pool,p);const number=params.get('number')?employeeNumber(params.get('number')):'';
   if(params.get('number')&&!number)fail('Enter the Employee ID as Employee Master shows it');
   const rows=(await pool.query(HELD_SQL+(number?` AND (a.holder_number=$3 OR (a.data->>'lostNumber'=$3 AND COALESCE(a.data->>'recoveryCleared','false')<>'true'))`:` AND (a.status='Assigned' OR (a.status='Lost' AND COALESCE(a.data->>'lostNumber','')<>'' AND COALESCE(a.data->>'recoveryCleared','false')<>'true'))`)+' ORDER BY a.tag',number?[ctx.sites,ctx.self,number]:[ctx.sites,ctx.self])).rows;
-  return {assets:rows.map(heldLine)};
+  const assets=rows.map(heldLine);
+  const posts=await designationsOf(pool,[...new Set(assets.map(a=>a.number).filter(Boolean))]);
+  return {assets:assets.map(a=>({...a,designation:posts.get(a.number)||''}))};
  }
  /* One person's panel: who they are, what they hold, and the assets in stock that can be given (Available, of the
     login's sites). */
@@ -166,18 +187,34 @@ export function createAssets(pool){
   return {stock:rows.filter(a=>!reserved.has(a.tag.toUpperCase())).map(a=>({tag:a.tag,serial:a.serial||'',category:a.category,name:a.name||'',makeModel:a.make_model||'',condition:a.condition||'',site:a.site||''}))};
  }
  /* Give an asset to an Employee Master employee: one in stock, or a new one entered here (made and given in one go). */
+ /* Give: one asset ({assetId, version} from stock, or {asset} entered new), or several at once (owner, 17 Dec 2026:
+    "i need the add on tab to add multiple assets"): items [{assetId, version} | {asset}], up to 10, in one transaction,
+    so either all are given or none, and an error names the asset of the line it is about. */
  if(path==='give'&&method==='POST'){
-  permit(p,'move');if(input.asset)permit(p,'write');
+  const items=Array.isArray(input.items)?input.items:[{assetId:input.assetId,version:input.version,asset:input.asset}];
+  if(!items.length)fail('Choose an asset in stock or enter a new one');
+  if(items.length>MAX_GIVE)fail(`Give at most ${MAX_GIVE} assets at a time`);
+  permit(p,'move');if(items.some(item=>item?.asset))permit(p,'write');
+  const stockIds=items.map(item=>item?.assetId).filter(Boolean);
+  if(new Set(stockIds).size!==stockIds.length)fail('The same asset is chosen on two lines');
   return tx(async db=>{const ctx=await context(db,p);const holder=await holderOf(db,ctx,input.employeeId);
    if(!holder.active)fail(`${holder.name} (${holder.code}) has left: no asset is given to a person who has left`);
-   let id=input.assetId,version=input.version;
-   if(input.asset){const made=await createIn(db,p,ctx,{...input.asset,siteId:input.asset.siteId||holder.siteId});id=made.id;version=1;}
-   else if(!id)fail('Choose an asset in stock or enter a new one');
-   const a=await asset(db,p,id,true);if(version!==a.version)fail('Asset changed; refresh and try again',409);
-   const kept=(await reservedTags(db,holder.code)).get(a.tag.toUpperCase());if(kept)fail(`${a.tag} is kept for the joining form of ${kept.name} (${kept.code})`,409);
-   await moveIn(db,p,a,{action:'Issue',expectedReturn:input.expectedReturn,condition:input.condition,notes:input.notes},{...holder,id:holder.employeeId,status:'ACTIVE',data:{}});
-   return {ok:true,id,tag:a.tag};});
+   const reserved=await reservedTags(db,holder.code);const given=[];
+   for(const [index,item] of items.entries()){
+    const line=items.length>1?`Asset ${index+1}: `:'';
+    try{
+     let id=item?.assetId,version=item?.version;
+     if(item?.asset){const made=await createIn(db,p,ctx,{...item.asset,siteId:item.asset.siteId||holder.siteId});id=made.id;version=1;}
+     else if(!id)fail('Choose an asset in stock or enter a new one');
+     const a=await asset(db,p,id,true);if(version!==a.version)fail('Asset changed; refresh and try again',409);
+     const kept=reserved.get(a.tag.toUpperCase());if(kept)fail(`${a.tag} is kept for the joining form of ${kept.name} (${kept.code})`,409);
+     await moveIn(db,p,a,{action:'Issue',expectedReturn:input.expectedReturn,condition:input.condition,notes:input.notes},{...holder,id:holder.employeeId,status:'ACTIVE',data:{}});
+     given.push({id,tag:a.tag});
+    }catch(error){if(line&&error instanceof Error)error.message=line+error.message;throw error;}
+   }
+   return {ok:true,id:given[0].id,tag:given[0].tag,given};});
  }
+
  if(path==='reminders'&&method==='GET'){const ctx=await context(pool,p);return (await pool.query("SELECT r.* FROM hr_asset_reminders r JOIN hr_asset_register a ON a.id=r.asset_id WHERE day=(now() AT TIME ZONE 'Asia/Kolkata')::date AND ($1::text[] IS NULL OR a.site_id::text=ANY($1)) AND ($2::uuid IS NULL OR (a.employee_id=$2 OR a.data->>'lostEmployeeId'=$2::text)) ORDER BY kind",[ctx.sites,ctx.self])).rows;}
  if(path==='category'&&method==='POST'){
   permit(p,'admin');if((await siteIds(pool,p))!==null)fail('Category changes require access to all sites',403);const data=categoryData(input);

@@ -1,3 +1,14 @@
+# Employee Master › Assets: smart search, filters, and several assets at once (17 December 2026)
+
+Owner, 17 December 2026, with a screenshot of Employee Master › Assets: "here i need the search option and filter option to smart serach and smart print", then "I also need here the option for site wise and designation sise filter", then, with the Give an asset panel: "i need the add on tab to add multiple assets".
+
+- **Smart search and filters** (`src/EmployeeMasterAssets.tsx`, `.ea-filters` in `src/employee-assets.css`): a search of its own (each word found, in any order, in the Employee ID (CMPL = CMLL = leading zeros), name, designation, site, tag, serial / IMEI, make / model, type, condition or who issued it), then Site, Designation, Asset type (Laptop, Desktop, Mobile, Other assets and each other type), Condition, Status (with the employee / lost), Issued from / up to. Each list counts the assets the other filters leave. Any search or filter lists the holders of the matching assets (as "Only those with assets"), each line shows only those assets, and a line above the table says how many and that Print/Export prints only these. "All employees" and Clear filters take them away. They work inside Employee Master's own site and search above.
+- **Print/Export** (PDF, Excel, Smart Print) prints exactly the matching assets, names the filters in its subtitle, and has a Designation column.
+- **Designation**: `GET asset-management/held` gives each asset its holder's designation (`designationsOf` in `server/assets.mjs`: the joined employee's over the Employee Master line's, one read for all; a failure leaves it blank, never the list).
+- **Headings**: the Assets table uses Employee Master's `em-table` look. It had `employee-report-table`, whose headings are white for a purple band, so on Employee Master they could not be read.
+- **Several assets at once**: Give an asset has **Add another asset** (up to 10, `MAX_GIVE`). Each asset is its own box (type, from stock or new, Remove); an asset in stock chosen on one line is not offered on another; Return by and Notes are for all. One asset sends the single shape as before; several send `items` to `POST asset-management/give`, given in **one transaction: all or none**, an error naming its line ("Asset 2: …"). The same stock asset twice is refused; a Manager may give several from stock, never enter a new one.
+- `src/EmployeeMasterAssets.test.tsx` and `server/assets-employee-master.test.mjs` check it.
+
 # Employee Verify › Review: Resubmit (16 December 2026)
 
 Owner, 16 December 2026, with a screenshot of the review form of a new employee (CMLL22549, "Requested by adapalakshmanarao", Editing, "Changes are saved on this browser only"): "I need here the option of resubmit / fix it and deploy it". Before this, the review form kept its edits in one browser only and a rejected form had no way back into the route.
