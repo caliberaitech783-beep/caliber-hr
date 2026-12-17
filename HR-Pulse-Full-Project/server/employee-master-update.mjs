@@ -13,7 +13,8 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {employeeNumber,samePerson,heldNumbers,typedIdProblem} from './employee-number.mjs';
 import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} from './working-hours.mjs';
-import {isEmployeeEntry,reportBankDetails,employeeSourceFields,joiningDateText,joiningDateIso,JOINING_DATE_KEY,JOINING_DATE_KEYS} from './employee-master-register.mjs';
+import {isEmployeeEntry,reportBankDetails,employeeSourceFields,joiningDateText,joiningDateIso,JOINING_DATE_KEY,JOINING_DATE_KEYS,
+  JOINED_WRITES,joinedLocks,joinedMatches,mergedData} from './employee-master-register.mjs';
 import {UPDATE_FIELDS,sectionFields} from './employee-master-update-sheet.mjs';
 import {salaryAmount,salarySchemeCode,skillCode,isSiteStaffScheme,SITE_STAFF} from './salary-classification.mjs';
 import {hrSiteCode,SITE_NAMES} from './mis-site-move.mjs';
@@ -101,7 +102,10 @@ async function access(db, profile) {
   return siteIds(db, profile);
 }
 
-export function createEmployeeMasterUpdate(pool) {
+/* writeJoined (service.mjs writeJoinedFromMaster): a line listed with a joined employee takes the file's JOINED_WRITES on its
+   joining form, as Edit does (owner, 17 Dec 2026, "Option 1"); the joining form's salary, joining date and status cells
+   are left with a note. It runs in the preview too (rolled back), so the preview says what Apply will refuse. */
+export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
   return {
     async updateEmployeeMasterFromExcel(profile, input) {
       const section = input?.section ?? '';
@@ -128,6 +132,7 @@ export function createEmployeeMasterUpdate(pool) {
           AND ($1::text[] IS NULL OR e.data->>'siteId'=ANY($1::text[]))`,[scope?scope.map(String):null])).rows;
         const index = list => { const map = new Map(); for (const line of list) { const number = employeeNumber(line.employee_id); if (number) (map.get(number) || map.set(number,[]).get(number)).push(line); } return map; };
         const registerBy = index(register), joinedBy = index(joined);
+        const listedWith = await joinedMatches(db,rows.flatMap(row=>(registerBy.get(row.number)||[]).length===1?[registerBy.get(row.number)[0].id]:[]));
 
         const byNumber = new Map();
         for (const row of rows) (byNumber.get(row.number) || byNumber.set(row.number,[]).get(row.number)).push(row);
@@ -163,19 +168,50 @@ export function createEmployeeMasterUpdate(pool) {
           const target = lines[0];
           if (site && target.site_code!==site.code) { held.otherSite.push(line(row,`In Employee Master at ${siteName(target.site_code)}. A site move is an Employee Transfer.`)); continue; }
           if (sheetSite && target.site_code!==sheetSite) { held.otherSite.push(line(row,`The sheet says ${row.site}; Employee Master has ${siteName(target.site_code)}.`)); continue; }
-          if (row.values.name && !samePerson(target.name,row.values.name)) { held.otherName.push(line(row,`Employee Master: ${target.name}`)); continue; }
+          // A line listed with a joined employee shows the joining form's details: the file is compared with those.
+          const listed = listedWith.get(String(target.id)), data = mergedData(target.data,listed);
+          const shownName = listed?.data?.name || target.name;
+          if (row.values.name && !samePerson(shownName,row.values.name) && !samePerson(target.name,row.values.name)) { held.otherName.push(line(row,`Employee Master: ${shownName}`)); continue; }
           // Compared with what Employee Master shows.
-          const saved = {...target.data,sources:target.sources}, shown = employeeSourceFields(saved);
-          const current = {...target.data,name:target.name,...reportBankDetails(saved),salaryScheme:shown.salaryScheme,skill:shown.skill,
+          const saved = {...data,sources:target.sources}, shown = employeeSourceFields(saved);
+          const current = {...data,name:shownName,...reportBankDetails(saved),salaryScheme:shown.salaryScheme,skill:shown.skill,
             monthlyGrossSalary:shown.monthlyGrossSalary,fixedSalary:shown.fixedSalary,joiningDate:shown.sourceValues[JOINING_DATE_KEY]||'',
             ...Object.fromEntries(Object.keys(row.values).filter(field=>field.startsWith('source:')).map(field=>[field,shown.sourceValues[field.slice(7)]||'']))};
           // A salary or bank file's Name only checks the person (above); it is never written.
           const {name:_name,...sectionValues} = row.values;
           const {changes,ignored:notes} = lineChanges(current,single?sectionValues:row.values,allowed,messMaster);
+          const locks = listed ? joinedLocks(listed.data) : {}, kept = [], joinedOffice = {};
+          for (const change of changes) {
+            if (locks[change.field]) { notes.push(`${change.label} "${change.to}" not changed: joined through HR Pulse. ${locks[change.field]}`); continue; }
+            if (listed && JOINED_WRITES[change.field]) joinedOffice[JOINED_WRITES[change.field]]=change.to;
+            kept.push(change);
+          }
           if (notes.length) ignored.push(line(row,notes.join('; ')));
-          if (!changes.length) { unchanged++; continue; }
-          updates.push({id:target.id,overrides:target.data.sourceOverrides,employeeId:target.employee_id,name:target.name,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes});
+          if (!kept.length) { unchanged++; continue; }
+          updates.push({id:target.id,overrides:target.data.sourceOverrides,employeeId:target.employee_id,name:shownName,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes:kept,
+            ...(Object.keys(joinedOffice).length?{joined:{id:listed.id,version:listed.version,office:joinedOffice}}:{})});
         }
+
+        // The joining forms first, one savepoint each: a form that refuses a value (a department not in the Department
+        // Master, a required detail emptied, a form that is not active) keeps the rest of the file going, with its reason.
+        for (const update of updates.filter(item=>item.joined)) {
+          await db.query('SAVEPOINT joined_form');
+          try {
+            if (!writeJoined) throw fail('Saving the joining form from Employee Master is not available here.',503);
+            await writeJoined(db,profile,update.joined.id,update.joined.version,update.joined.office);
+            await db.query('RELEASE SAVEPOINT joined_form');
+          } catch (error) {
+            await db.query('ROLLBACK TO SAVEPOINT joined_form');
+            await db.query('RELEASE SAVEPOINT joined_form');
+            if (![400,403,404,409,503].includes(error.status)) throw error;
+            const refused = update.changes.filter(change=>JOINED_WRITES[change.field]);
+            ignored.push({employeeId:update.employeeId,name:update.name,sheet:update.sheet,row:update.row,
+              detail:`${refused.map(change=>change.label).join(', ')} not changed on the joining form: ${error.message}`});
+            update.changes = update.changes.filter(change=>!JOINED_WRITES[change.field]);
+            delete update.joined;
+          }
+        }
+        for (let at = updates.length-1; at >= 0; at--) if (!updates[at].changes.length) { updates.splice(at,1); unchanged++; }
 
         // Lines of the chosen site the rows sent do not name: kept exactly as they are, listed so HR can check them.
         const sent = new Set(byNumber.keys());
@@ -183,14 +219,16 @@ export function createEmployeeMasterUpdate(pool) {
           .map(item=>({employeeId:item.employee_id||'',name:item.name,status:text(item.data?.status)})) : [];
 
         if (apply) {
+          // The Excel line takes what the joining form did not (JOINED_WRITES went to the form above).
+          const own = update => update.joined ? update.changes.filter(change=>!JOINED_WRITES[change.field]) : update.changes;
           const patchOf = update => {
-            const source = update.changes.filter(change=>change.field.startsWith('source:'));
-            return {...Object.fromEntries(update.changes.filter(change=>!change.field.startsWith('source:')).map(change=>[change.field,change.to])),
+            const source = own(update).filter(change=>change.field.startsWith('source:'));
+            return {...Object.fromEntries(own(update).filter(change=>!change.field.startsWith('source:')).map(change=>[change.field,change.to])),
               ...(source.length?{sourceOverrides:{...update.overrides,...Object.fromEntries(source.map(change=>[change.field.slice(7),change.to]))}}:{})};
           };
-          const patches = updates.map(update=>({id:update.id,patch:patchOf(update),
-            detail:{fields:update.changes.map(change=>change.field),before:Object.fromEntries(update.changes.map(change=>[change.field,change.from])),
-              after:Object.fromEntries(update.changes.map(change=>[change.field,change.to])),source:SOURCES[section],file,sheet:update.sheet,row:update.row}}));
+          const patches = updates.filter(update=>own(update).length).map(update=>({id:update.id,patch:patchOf(update),
+            detail:{fields:own(update).map(change=>change.field),before:Object.fromEntries(own(update).map(change=>[change.field,change.from])),
+              after:Object.fromEntries(own(update).map(change=>[change.field,change.to])),source:SOURCES[section],file,sheet:update.sheet,row:update.row}}));
           for (let offset = 0; offset < patches.length; offset += 500) {
             const batch = JSON.stringify(patches.slice(offset,offset+500));
             await db.query(`UPDATE hr_employee_master_register r SET data=r.data||e.patch,name=COALESCE(e.patch->>'name',r.name),version=r.version+1
@@ -218,7 +256,7 @@ export function createEmployeeMasterUpdate(pool) {
         const fieldCounts = {};
         for (const update of updates) for (const change of update.changes) fieldCounts[change.field]=(fieldCounts[change.field]||0)+1;
         return {applied:apply,rows:rows.length,people:byNumber.size,duplicates:rows.length-byNumber.size,updated:updates.length,added:additions.length,same:unchanged,
-          fieldCounts,updatedList:updates.slice(0,LIST_LIMIT).map(({id:_,overrides:__,...update})=>update),
+          fieldCounts,updatedList:updates.slice(0,LIST_LIMIT).map(({id:_,overrides:__,joined,...update})=>({...update,...(joined?{joiningForm:true}:{})})),
           addedList:additions.slice(0,LIST_LIMIT).map(item=>({employeeId:item.data.employeeId,name:item.name,site:item.site_name,department:item.data.department,designation:item.data.designation})),
           held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),lists:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.slice(0,LIST_LIMIT)])),
           ignored:ignored.length,ignoredList:ignored.slice(0,LIST_LIMIT),notInFile:notInFile.length,notInFileList:notInFile.slice(0,LIST_LIMIT),

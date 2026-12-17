@@ -418,8 +418,10 @@ test('Machine Master: a machine is added once per site and machine no., edited, 
   assert.deepEqual([edited.location, edited.active, edited.machineNo, edited.site], ['Workshop', false, 3, 'Majri OC']);
   await assert.rejects(dat(hr, 'dat/machine-master/update', 'POST', {key: 'none', name: 'X'}, q), e => e.status === 404);
   const all = await dat(hr, 'dat/machine-master', 'GET', {}, q);
-  assert.deepEqual(all.machines.map(m => [m.site, m.machineNo, m.name, m.active, m.punches, m.lastPunch, m.lastFile]),
-    [['Gauri Pauni OC', 3, 'Gate A', true, 0, '', ''], ['Majri OC', 3, 'Main gate', false, 2, '2026-11-04 20:01', '3_attlog.dat']]);
+  assert.deepEqual(all.machines.map(m => [m.site, m.machineNo, m.name, m.serialNo, m.active, m.punches, m.lastPunch, m.lastFile]),
+    [['Gauri Pauni OC', 3, 'Gate A', '', true, 0, '', ''], ['Majri OC', 3, 'Main gate', 'ABC123', false, 2, '2026-11-04 20:01', '3_attlog.dat']]);
+  const importMachines = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Majri OC'}));
+  assert.equal(importMachines.machines[0].serialNo, 'ABC123');
   const one = await dat(siteHr, 'dat/machine-master', 'GET', {}, params({site: 'Majri OC'}));
   assert.deepEqual([one.site, one.machines.length], ['Majri OC', 1]);
   assert.deepEqual(pool.audit.map(a => a[1]), ['ADD_DAT_MACHINE', 'ADD_DAT_MACHINE', 'IMPORT_DAT_FILE', 'EDIT_DAT_MACHINE']);

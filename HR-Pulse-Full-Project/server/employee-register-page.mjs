@@ -10,7 +10,7 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, st
     ),
     matching AS MATERIALIZED (
       SELECT * FROM visible WHERE ($2='' OR site_code=$2)
-        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',data->>'department',data->>'designation')),lower($3))>0)
+        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',regexp_replace(data->>'employeeId','^CMPL','CMLL','i'),data->>'department',data->>'designation')),lower($3))>0)
         AND ($6='' OR ${statusKeySql('data')}=$6)
     ),
     page_rows AS (
@@ -45,7 +45,7 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, st
       COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.count DESC,c.key) FROM (
         SELECT ${statusKeySql('data')} AS key,min(btrim(data->>'status')) AS label,count(*) AS count FROM visible
         WHERE ($2='' OR site_code=$2)
-          AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',data->>'department',data->>'designation')),lower($3))>0)
+          AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',regexp_replace(data->>'employeeId','^CMPL','CMLL','i'),data->>'department',data->>'designation')),lower($3))>0)
         GROUP BY 1
       ) c),'[]'::jsonb) AS statuses`, [scope,site,search,pageSize,(page-1)*pageSize,status]);
   const {total,rows,sites,statuses} = result.rows[0];

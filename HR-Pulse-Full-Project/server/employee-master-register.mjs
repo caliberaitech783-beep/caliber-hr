@@ -335,6 +335,62 @@ export const joinedFrom = `FROM hr_records e
   LEFT JOIN hr_records dep ON dep.kind='departments' AND dep.id::text=e.data->>'departmentId'
   LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
   WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE')`;
+
+/* One person, one record to edit (owner, 17 Dec 2026, Bansh Kumar Patel of Dudhichua OB East: the list showed CMPL18535 from
+   his joining form, View and Edit the old Excel line's CMLL18535, and an Edit seemed to save nothing; he chose "Option 1").
+   An Employee Master line whose number a joined employee of the same site holds is listed with the joining form's
+   details (registerLines). On such a line:
+   - View and Edit show what the list shows: the joining form's details, the Excel line's where the form has none;
+   - Edit and Update from Excel save JOINED_WRITES on the joining form, as Update Existing Employee saves them
+     (service.mjs writeEmployeeDetails: its checks, its audit, Pulse-II's change feed);
+   - JOINED_LOCKS that the joining form holds are changed only where the form is kept (Update Existing Employee, an
+     Employee Transfer, the exit); one the form leaves blank is the Excel line's and is edited here as before;
+   - every other field (Weekly Off, Gross and Fixed Salary, the workbook columns) stays on the Excel line, which the list
+     shows anyway;
+   - a blank of the joining form never hides a value the Excel line holds. */
+export const JOINED_WRITES = Object.freeze({
+  name:'Full Name *',department:'Department *',designation:'Designation *',category:'Employee Category',reportingTo:'Reporting To',
+  contact:'Mobile *',email:'Candidate E-mail *',workingHours:'Working Hours *',aFormNo:'A-Form No.',
+  bankName:'Bank Name',ifscCode:'IFSC Code',branch:'Branch Name',accountNo:'New Account No',
+});
+export const JOINED_LOCKS = Object.freeze({
+  employeeId:'The Employee ID is the joining form\'s Employee Code, which cannot be changed.',
+  status:'Status of a joined employee changes through the exit, not here.',
+  leavingDate:'The leaving date of a joined employee is set by the exit, not here.',
+  joiningDate:'Change the joining date under Update Existing Employee.',
+  salaryScheme:'Change the salary under Update Existing Employee › Salary Details.',
+  skill:'Change the salary under Update Existing Employee › Salary Details.',
+  accommodation:'Change Camp / Non-Camp under Update Existing Employee › Salary Details.',
+  messPlan:'Change the Mess Plan under Update Existing Employee › Salary Details.',
+  siteCode:'A site move of a joined employee is an Employee Transfer.',
+});
+const blank = value => value===''||value===null||value===undefined;
+/** The joining form's details without its blanks: they never hide what the Excel line holds. */
+export const nonBlank = data => Object.fromEntries(Object.entries(data??{}).filter(([,value])=>!blank(value)));
+const nonBlankSql = data => `(CASE WHEN ${data} IS NULL THEN '{}'::jsonb ELSE COALESCE((SELECT jsonb_object_agg(x.key,x.value)
+  FROM jsonb_each(${data}) AS x WHERE x.value NOT IN ('""'::jsonb,'null'::jsonb)),'{}'::jsonb) END)`;
+/** CMPL18535 is shown CMLL18535, as every Employee Master line already is (CMPL123 = CMLL123 = 123). */
+export const displayEmployeeId = value => String(value??'').replace(/^(\s*)CMPL/i,'$1CMLL');
+/** Fields of a merged line the joining form holds and only its own screens change: {field: why}. */
+export const joinedLocks = joinedData => Object.fromEntries(Object.entries(JOINED_LOCKS)
+  .filter(([field])=>field==='employeeId'||field==='status'||field==='siteCode'||!blank(joinedData?.[field])));
+/** The joined employee each Employee Master line is listed with, as registerLines picks it: Map line id → joined. */
+export async function joinedMatches(db, registerIds) {
+  const ids=[...new Set((registerIds??[]).map(String))];
+  if (!ids.length) return new Map();
+  const rows=(await db.query(`WITH wanted AS MATERIALIZED (
+      SELECT id,site_id,${numberSql("data->>'employeeId'")} AS number FROM hr_employee_master_register WHERE id::text=ANY($1::text[])
+    ), live AS MATERIALIZED (
+      SELECT DISTINCT ON (s.id,${numberSql('e.code')}) e.id,e.code,e.status,e.version,s.id AS site_id,${numberSql('e.code')} AS employee_number,${joinedData()} AS data
+      ${joinedFrom} AND s.id IN (SELECT site_id FROM wanted) AND ${numberSql('e.code')}<>''
+      ORDER BY s.id,${numberSql('e.code')},e.id
+    )
+    SELECT w.id::text AS register_id,l.id::text AS id,l.code,l.status,l.version,l.data
+    FROM wanted w JOIN live l ON l.site_id=w.site_id AND l.employee_number=w.number`,[ids])).rows||[];
+  return new Map(rows.map(row=>[row.register_id,row]));
+}
+/** A line's own saved details with its joined employee's laid over them, as the list merges them. */
+export const mergedData = (data, joined) => joined ? {...data,...nonBlank(joined.data)} : data;
 // A candidate whose vehicle trial the Driver Trainer passed (owner, 11 Dec 2026): listed with the number reserved
 // for them, read from the trial form, until they join or are rejected. Only the Employee Master page asks for these
 // lines: payroll, loans, leave, mess and the copy to Pulse-II never see them.
@@ -381,7 +437,7 @@ export const registerLines = (withJoined,compact=false,withTrials=false) => `WIT
   ORDER BY s.id,${numberSql('e.code')},e.id
 ), imported AS ${compact?'MATERIALIZED':'NOT MATERIALIZED'} (
   SELECT r.id,r.site_id,r.site_name,r.site_code,COALESCE(NULLIF(j.data->>'name',''),r.name) AS name,
-    ${compact?"(r.data-'sources')":"r.data"} || COALESCE(j.data,'{}'::jsonb) AS data
+    ${compact?"(r.data-'sources')":"r.data"} || ${nonBlankSql('j.data')} AS data
   FROM hr_employee_master_register r
   LEFT JOIN live j ON j.site_id=r.site_id AND j.employee_number=${numberSql("r.data->>'employeeId'")}
   WHERE hr_employee_register_visible(r.site_code,r.name,r.data)
@@ -396,7 +452,9 @@ export const registerLines = (withJoined,compact=false,withTrials=false) => `WIT
 // The fields the register's own Import Excel tells one line from another by (identity in src/employeeWorkbook.ts).
 const IDENTITY_FIELDS = ['employeeId','name','department','designation','category','reportingTo','contact','email','status'];
 
-export function createEmployeeMasterRegister(pool,{readPayrollClassification=payrollClassification}={}) {
+/* writeJoined(db, profile, joinedId, version, officeData): saves a joined employee's details on the joining form, as
+   Update Existing Employee does (service.mjs). Without it a merged line's joining-form fields cannot be saved here. */
+export function createEmployeeMasterRegister(pool,{readPayrollClassification=payrollClassification,writeJoined=null}={}) {
   return {
     async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
@@ -412,7 +470,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       const lines = registerLines(params.get('joined') !== '0',params.get('export') !== '1',params.get('joined') !== '0');
       const filter = `($1::uuid[] IS NULL OR site_id=ANY($1))
         AND ($2='' OR site_code=$2)
-        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',data->>'department',data->>'designation')),lower($3))>0)${status?`
+        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',regexp_replace(data->>'employeeId','^CMPL','CMLL','i'),data->>'department',data->>'designation')),lower($3))>0)${status?`
         AND ${statusKeySql('data')}=$4`:''}`;
       const selectRows = `${lines} SELECT id, site_name, site_code, data, source FROM lines
         WHERE ${filter} ORDER BY lower(name),id`;
@@ -421,7 +479,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       let messMaster = null;
       const formatRows = ({rows}) => rows.map(row=>{
         const {sources:_,officeData:____,monthlyGrossSalary:__,fixedSalary:___,...data}=row.data||{};
-        return {id:row.id,...data,accommodation:accommodationLabel(data.accommodation),messPlan:messPlanLabel(data.messPlan,messMaster),...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
+        return {id:row.id,...data,employeeId:displayEmployeeId(data.employeeId),accommodation:accommodationLabel(data.accommodation),messPlan:messPlanLabel(data.messPlan,messMaster),...reportBankDetails(row.data),site:siteLabel(row),region:String(row.site_code||'').split('-')[0],
           ...(row.source!=='register'?{source:row.source}:{})};
       });
       /* identity=1: only what the register's own Import Excel compares a file's line with (identity in
@@ -504,18 +562,28 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         if (!joined.rowCount) throw fail('Employee entry not found.', 404);
         if (edit) throw fail('This employee joined through HR Pulse. Edit the details under Corporate / HO or OB / COAL › Update Existing Employee.', 409);
         const {aFormNo:_a,bankName:_b,ifscCode:_i,accountNo:_n,branch:_r,...fields} = joined.rows[0].fields;
-        return {name:joined.rows[0].name,fields,sources:[],source:'joining'};
+        return {name:joined.rows[0].name,fields:{...fields,employeeId:displayEmployeeId(fields.employeeId)},sources:[],source:'joining'};
       }
       const entry = result.rows[0];
+      // The joined employee the list shows on this line (JOINED_WRITES): View and Edit show what the list shows.
+      const joined = (await joinedMatches(pool,[id])).get(String(id));
+      const name = joined && !blank(joined.data?.name) ? joined.data.name : entry.name;
+      const joinedNote = joined ? {code:displayEmployeeId(joined.code),status:joined.status==='INACTIVE'?'LEFT':joined.status} : undefined;
       if (edit) {
         const sites = (await availableSites(pool,scope)).map(({code})=>({code,label:siteNames[code]}));
-        const {sources:_,sourceOverrides:__,...fields}=entry.edit_data??{};
-        const sourceColumns=employeeSourceColumns(sourceLabels([{data:entry.edit_data}]));
-        const {sourceValues}=employeeSourceFields(entry.edit_data);
+        const data = mergedData(entry.edit_data??{},joined);
+        // officeData stays on the server: Aadhaar, PAN and salary of the joining form are not this dialog's.
+        const {sources:_,sourceOverrides:__,officeData:___,...fields}=data;
+        fields.employeeId=displayEmployeeId(fields.employeeId);
+        const sourceColumns=employeeSourceColumns(sourceLabels([{data}]));
+        const {sourceValues}=employeeSourceFields(data);
         // Removing a line is for a login with every HR site (head office), like the Excel import.
-        return {name:entry.name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,sites,canRemove:scope===null};
+        return {name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,sites,canRemove:scope===null,
+          ...(joined?{joined:{...joinedNote,version:joined.version},locked:joinedLocks(joined.data)}:{})};
       }
-      return {name:entry.name,fields:entry.fields,sources:entry.sources.map(source=>({
+      const {officeData:_o,sourceOverrides:_s,...fields} = mergedData(entry.fields??{},joined);
+      fields.employeeId=displayEmployeeId(fields.employeeId);
+      return {name,fields,...(joinedNote?{joined:joinedNote}:{}),sources:entry.sources.map(source=>({
         ...source,
         fields:source.fields.map(([label,value])=>[
           label,employeeIdLabels.has(label.toUpperCase().replace(/[^A-Z]/g,'')) ? normalizeEmployeeId(value) : value,
@@ -533,7 +601,26 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         const entry = result.rows[0];
         if (!entry) throw fail('Employee entry not found.',404);
         if (entry.version!==input.version) throw fail('This entry changed while you were editing. Close and reopen it before saving.',409);
-        const allowedSourceKeys=new Set(employeeSourceColumns(sourceLabels([{data:entry.data}])).map(column=>column.key));
+        // A line listed with a joined employee (JOINED_WRITES): its joining form's details are saved on the joining form.
+        const joined = (await joinedMatches(db,[id])).get(String(id));
+        const joinedOffice = {};
+        if (joined) {
+          if (input.joinedVersion!==joined.version) throw fail('The joining form of this employee changed while you were editing. Close and reopen Edit before saving.',409);
+          const locks = joinedLocks(joined.data);
+          if (siteCode!==undefined && siteCode!==entry.site_code) throw fail(locks.siteCode,409);
+          const shown = {...entry.data,...nonBlank(joined.data)};
+          for (const field of Object.keys(changes)) {
+            // A value sent back as the dialog showed it is no change (the dialog shows the joining form's).
+            if (String(changes[field])===String(field==='employeeId'?displayEmployeeId(shown[field]):shown[field]??'')) { delete changes[field]; continue; }
+            if (locks[field]) throw fail(locks[field],409);
+            if (JOINED_WRITES[field]) { joinedOffice[JOINED_WRITES[field]]=changes[field]; delete changes[field]; }
+          }
+          if (Object.keys(joinedOffice).length) {
+            if (!writeJoined) throw fail('Saving the joining form from Employee Master is not available here.',503);
+            await writeJoined(db,profile,joined.id,joined.version,joinedOffice);
+          }
+        }
+        const allowedSourceKeys=new Set(employeeSourceColumns(sourceLabels([{data:mergedData(entry.data,joined)}])).map(column=>column.key));
         if (Object.keys(sourceChanges).some(key=>!allowedSourceKeys.has(key))) throw fail('One or more Employee Master columns changed. Close and reopen Edit before saving.',409);
         // One number on one line (employee-number.mjs). Only a changed ID is checked, so a line that already shares its
         // number can still be opened and corrected.
@@ -546,7 +633,11 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
           if (other) throw fail(changes.employeeId+' is already held by '+holderLine(other)+'. One number can be on one line only.',409);
         }
         const moving = siteCode!==undefined && siteCode!==entry.site_code;
-        if (!moving && !Object.keys(changes).length&&!Object.keys(sourceChanges).length) throw fail('Make a change before saving.');
+        if (!moving && !Object.keys(changes).length&&!Object.keys(sourceChanges).length) {
+          if (!Object.keys(joinedOffice).length) throw fail('Make a change before saving.');
+          await db.query('COMMIT');
+          return {saved:true,joiningForm:Object.keys(joinedOffice)};
+        }
         const destination = moving ? (await availableSites(db,scope)).find(site=>site.code===siteCode) : undefined;
         if (moving && !destination) throw fail('The selected site is outside your access or is inactive.',403);
         const site = destination ? {id:destination.id,code:destination.code,name:siteNames[destination.code]} :
@@ -562,7 +653,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         await db.query("INSERT INTO hr_audit (actor,action,kind,record_id,detail) VALUES ($1,'UPDATE',$2,$3,$4)",
           [profile.actor,kind,id,{fields:editedFields}]);
         await db.query('COMMIT');
-        return {saved:true};
+        return {saved:true,...(Object.keys(joinedOffice).length?{joiningForm:Object.keys(joinedOffice)}:{})};
       } catch (error) {
         await db.query('ROLLBACK');
         throw error;
@@ -674,13 +765,24 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
           WHERE ($1::uuid[] IS NULL OR site_id=ANY($1)) AND ${isEmployeeEntry} FOR UPDATE`,[scope])).rows;
         const byNumber=new Map();
         for(const employee of available){const number=employeeNumber(employee.employee_id);if(number){const list=byNumber.get(number)||[];list.push(employee);byNumber.set(number,list);}}
+        const listedWith=await joinedMatches(db,entries.flatMap(entry=>(byNumber.get(entry.number)||[]).length===1?[byNumber.get(entry.number)[0].id]:[]));
         for(const entry of entries){
           const matches=byNumber.get(entry.number)||[];
           if(!matches.length)throw fail(`Bank Details row ${entry.row}: Employee ID ${entry.employeeId} was not found in Employee Master.`,409);
           if(matches.length>1)throw fail(`Bank Details row ${entry.row}: Employee ID ${entry.employeeId} matches more than one Employee Master line.`,409);
-          const employee=matches[0];
-          if(entry.name&&!samePerson(employee.name,entry.name))throw fail(`Bank Details row ${entry.row}: Name does not match Employee ID ${entry.employeeId}.`,409);
+          const employee=matches[0],listed=listedWith.get(String(employee.id));
+          if(entry.name&&!samePerson(employee.name,entry.name)&&!(listed&&samePerson(listed.data?.name,entry.name)))throw fail(`Bank Details row ${entry.row}: Name does not match Employee ID ${entry.employeeId}.`,409);
           const bank={aFormNo:entry.aFormNo,bankName:entry.bankName,ifscCode:entry.ifscCode,accountNo:entry.accountNo,branch:entry.branch};
+          // A line listed with a joined employee shows the joining form's bank details: the file's are saved there (JOINED_WRITES).
+          if(listed){
+            const office=Object.fromEntries(Object.entries(bank).filter(([,value])=>value).map(([field,value])=>[JOINED_WRITES[field],value]));
+            if(Object.keys(office).length){
+              if(!writeJoined)throw fail('Saving the joining form from Employee Master is not available here.',503);
+              try{await writeJoined(db,profile,listed.id,listed.version,office);}
+              catch(error){if(error.status)error.message=`Bank Details row ${entry.row} (${entry.employeeId}, joined through HR Pulse): ${error.message}`;throw error;}
+              continue;
+            }
+          }
           await db.query('UPDATE hr_employee_master_register SET data=data||$2::jsonb,version=version+1 WHERE id=$1',[employee.id,JSON.stringify(bank)]);
           await db.query("INSERT INTO hr_audit (actor,action,kind,record_id,detail) VALUES ($1,'BANK_IMPORT',$2,$3,$4)",[profile.actor,kind,employee.id,{fields:Object.keys(bank)}]);
         }

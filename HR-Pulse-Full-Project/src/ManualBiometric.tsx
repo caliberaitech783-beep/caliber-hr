@@ -20,7 +20,7 @@ import {siteNameChoices} from './offeredSites';
    site's attendance by "Attendance from DAT: Final Rules" (server/dat-rules.mjs): no guessing; every status comes from
    the punches and the Employee Master WORKING HOURS, and every day shows its calculation and its original punches. */
 
-export type DatMachine={key:string;machineNo:number;name:string;location?:string;active?:boolean;punches:number;firstPunch:string;lastPunch:string};
+export type DatMachine={key:string;machineNo:number;name:string;location?:string;serialNo?:string;active?:boolean;punches:number;firstPunch:string;lastPunch:string};
 export type DatCheck={site:string;matchBy:string;machine:{key:string;machineNo:number;name:string;exists:boolean;active?:boolean};alreadyHeld:number;
  people:{biometricId:string;employeeCode:string;name:string;designation:string;department:string;workingHours?:string;matches:number}[]};
 export type DatImportLine={id:string;fileName:string;machineNo:number;machineName:string;fileLines:number;skipped:number;received:number;added:number;from:string;to:string;importedBy:string;importedAt:string;finished:boolean};
@@ -230,6 +230,7 @@ export function ImportDat({grant,site,onView,initialMachine,onMachineMaster}:{gr
      return <button key={m.key} type="button" role="radio" aria-checked={on} aria-label={`Machine no. ${m.machineNo} ${m.name}`.trim()} disabled={m.active===false||Boolean(busy)} className={'dat-machine'+(on?' picked':'')} onClick={()=>{setMachineNo(String(m.machineNo));reset();}}>
       <span className="dat-machine-head"><b className="mm-no">{m.machineNo}</b><strong>{m.name||`Machine ${m.machineNo}`}</strong><span className={'mm-chip mm-'+state.tone}>{state.label}</span></span>
       <span className="dat-machine-line"><span>Location</span><b>{m.location||'—'}</b></span>
+      <span className="dat-machine-line"><span>Serial no.</span><b>{m.serialNo||'—'}</b></span>
       <span className="dat-machine-line"><span>Punches held</span><b>{n(m.punches)}</b></span>
       <span className="dat-machine-line"><span>Imported up to</span><b>{m.lastPunch?showPunch(m.lastPunch):'—'}</b></span>
       <span className="dat-machine-pick">{m.active===false?'Inactive: takes no new file':on?<><CheckCircle2/>Machine chosen</>:<><Upload/>Import this machine's .DAT</>}</span>

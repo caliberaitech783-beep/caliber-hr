@@ -69,7 +69,13 @@ type EmployeeEditSnapshot = {
   sourceValues?:Record<string,string>;
   sites:{code:string;label:string}[];
   canRemove?:boolean;
+  /** The joined employee this line is listed with (owner, 17 Dec 2026, "Option 1"): the joining form's details are saved there. */
+  joined?:{code:string;status:string;version:number};
+  /** Fields only the joining form's own screens change: field → why. */
+  locked?:Record<string,string>;
 };
+/* What Edit saves on the joining form of a line listed with a joined employee (JOINED_WRITES, server/employee-master-register.mjs). */
+const joinedWrites = new Set(['name','department','designation','category','reportingTo','contact','email','workingHours','aFormNo','bankName','ifscCode','branch','accountNo']);
 // Why a line is removed. A person who has left is not removed: the status is set to LEFT with the leaving date.
 const removeReasons = ['Duplicate line','Wrong entry','Not our employee'] as const;
 type EmployeeDetails = {
@@ -77,6 +83,7 @@ type EmployeeDetails = {
   fields?:Partial<Employee>;
   sources:{label:string;fields:[string,string][]}[];
   source?:'joining';
+  joined?:{code:string;status:string};
 };
 type Register = {
   rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[];
@@ -180,7 +187,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
     setSaving(true);
     setError('');
     try {
-      await api(grant,path,'PATCH',{version:snapshot.version,changes,...(Object.keys(sourceChanges).length?{sourceChanges}:{})});
+      await api(grant,path,'PATCH',{version:snapshot.version,...(snapshot.joined?{joinedVersion:snapshot.joined.version}:{}),changes,...(Object.keys(sourceChanges).length?{sourceChanges}:{})});
       onSaved();
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to save employee details.');
@@ -210,15 +217,21 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
       <button type="button" disabled={saving} onClick={onClose}>Cancel</button>
     </div>
     <p>{employee.name}</p>
+    {snapshot?.joined && <p className="hint" role="note" aria-label="Joined through HR Pulse">
+      Joined through HR Pulse (joining form {snapshot.joined.code}, {snapshot.joined.status}). Name, department, designation, category,
+      reporting to, contact, email, working hours, A-Form No. and bank details are saved on the joining form, as Update Existing
+      Employee saves them. Greyed fields are changed only there.
+    </p>}
     {error && <p role="alert" className="error">{error}</p>}
     {!snapshot && !error && <p role="status">Loading employee details…</p>}
     {snapshot && values && <form onSubmit={save} aria-label="Employee details form">
       <div className="record-form">
-        {employeeEditColumns.map(([key,label])=><label key={key}>{label}
-          <input value={values[key]} maxLength={1000} required={key==='name'} disabled={saving}
+        {employeeEditColumns.map(([key,label])=><label key={key} title={snapshot.locked?.[key]}>{label}{snapshot.joined&&joinedWrites.has(key)?' (joining form)':''}
+          <input value={values[key]} maxLength={1000} required={key==='name'} disabled={saving||!!snapshot.locked?.[key]}
             onChange={event=>setValues({...values,[key]:event.target.value})}/>
+          {snapshot.locked?.[key]&&<small className="hint">{snapshot.locked[key]}</small>}
         </label>)}
-        <label>Working Hours
+        <label>Working Hours{snapshot.joined?' (joining form)':''}
           <select value={values.workingHours} disabled={saving} onChange={event=>setValues({...values,workingHours:event.target.value})}>
             <option value="">Not set</option>
             {!workingHoursOptions().includes(values.workingHours) && values.workingHours && <option value={values.workingHours}>{values.workingHours}</option>}
@@ -232,14 +245,14 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
           </select>
         </label>
         {(!planSite||values.accommodation)&&<label>Camp / Non-Camp (mess deduction){planSite&&' – not used at this site'}
-          <select value={values.accommodation} disabled={saving} onChange={event=>setValues({...values,accommodation:event.target.value})}>
+          <select value={values.accommodation} disabled={saving||!!snapshot.locked?.accommodation} title={snapshot.locked?.accommodation} onChange={event=>setValues({...values,accommodation:event.target.value})}>
             <option value="">Not set (no mess)</option>
             <option value="Camp">Camp (Non-local)</option>
             <option value="NonCamp">Non-Camp (Local)</option>
           </select>
         </label>}
         {(planSite||values.messPlan)&&<label>Mess Plan{!planSite&&' – not used at this site'}
-          <select value={values.messPlan} disabled={saving} onChange={event=>setValues({...values,messPlan:event.target.value})}>
+          <select value={values.messPlan} disabled={saving||!!snapshot.locked?.messPlan} title={snapshot.locked?.messPlan} onChange={event=>setValues({...values,messPlan:event.target.value})}>
             <option value="">Not set (no mess)</option>
             {values.messPlan && !MESS_PLANS.some(plan=>plan.id===values.messPlan) && <option value={values.messPlan}>{values.messPlan}</option>}
             {MESS_PLANS.map(plan=><option key={plan.id} value={plan.id}>{plan.id} · {plan.label}</option>)}
@@ -247,10 +260,10 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
         </label>}
         <p className="hint" role="status" aria-label="Mess deduction">{messHint(siteLabel,values)}</p>
         <label>Leaving date (when Status is LEFT)
-          <input type="date" value={values.leavingDate} disabled={saving} onChange={event=>setValues({...values,leavingDate:event.target.value})}/>
+          <input type="date" value={values.leavingDate} disabled={saving||!!snapshot.locked?.leavingDate} title={snapshot.locked?.leavingDate} onChange={event=>setValues({...values,leavingDate:event.target.value})}/>
         </label>
         <label>Site / Office
-          <select value={values.siteCode} disabled={saving} onChange={event=>setValues({...values,siteCode:event.target.value})}>
+          <select value={values.siteCode} disabled={saving||!!snapshot.locked?.siteCode} title={snapshot.locked?.siteCode} onChange={event=>setValues({...values,siteCode:event.target.value})}>
             {!snapshot.sites.some(site=>site.code===snapshot.siteCode) &&
               <option value={snapshot.siteCode}>{employee.site}</option>}
             {siteChoices(snapshot.sites,site=>({value:site.code,name:site.label,code:site.code}),values.siteCode).filter(choice=>choice.value!==snapshot.siteCode||snapshot.sites.some(site=>site.code===snapshot.siteCode)).map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
@@ -327,6 +340,7 @@ function EmployeeDetailsDialog({employee,grant,onClose}:{employee:Employee;grant
       <button type="button" onClick={()=>setRetry(attempt=>attempt+1)}>Retry</button>
     </>}
     {!details && !error && <p role="status">Loading employee details…</p>}
+    {details?.joined && <p className="hint" role="note">Joined through HR Pulse (joining form {details.joined.code}, {details.joined.status}): the current details are the joining form's, with this line's where the form has none. The workbook rows below are as imported.</p>}
     {details?.fields && <details open>
       <summary>Current employee details</summary>
       <dl>{editableColumns.map(([key,label])=><div key={key}><dt>{label}</dt>

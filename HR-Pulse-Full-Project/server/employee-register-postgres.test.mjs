@@ -91,6 +91,23 @@ test('fresh database migration and 10,000-employee register stay within the API 
     assert.equal(many.total,1500);
     assert.ok(performance.now()-manyStarted<4000,'the page with 3000 passed trials took '+Math.round(performance.now()-manyStarted)+' ms');
     await pool.query("DELETE FROM hr_records WHERE kind IN ('trialForms','trialJoinings')");
+    // A line listed with a joined employee (owner, 17 Dec 2026, "Option 1"): Employee 00001 (CMLL1, Workshop) and the
+    // joining form CMPL00001 "Duplicate joining", which has no department. The list, View and Edit show the same:
+    // the form's name, the line's department (a blank of the form hides nothing), the ID as CMLL.
+    await pool.query('ALTER TABLE hr_records ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1');
+    const merged=await service.employeeMasterRegister(admin,new URLSearchParams('search=Duplicate+joining'));
+    assert.equal(merged.total,1);
+    assert.deepEqual([merged.rows[0].employeeId,merged.rows[0].department,merged.rows[0].designation,merged.rows[0].source],['CMLL00001','Workshop','Mechanic',undefined]);
+    assert.equal((await service.employeeMasterRegister(admin,new URLSearchParams('search=CMLL00001'))).total,1);
+    const mergedView=await service.employeeMasterRegisterDetails(admin,merged.rows[0].id);
+    assert.deepEqual([mergedView.name,mergedView.fields.employeeId,mergedView.fields.department],['Duplicate joining','CMLL00001','Workshop']);
+    assert.deepEqual(mergedView.joined,{code:'CMLL00001',status:'ACTIVE'});
+    const mergedEdit=await service.employeeMasterRegisterDetails(admin,merged.rows[0].id,true);
+    assert.deepEqual(mergedEdit.joined,{code:'CMLL00001',status:'ACTIVE',version:1});
+    assert.deepEqual(Object.keys(mergedEdit.locked).sort(),['employeeId','siteCode','status']);
+    assert.equal(mergedEdit.fields.officeData,undefined);
+    const alone=(await service.employeeMasterRegister(admin,new URLSearchParams('search=Employee+00002'))).rows[0];
+    assert.equal((await service.employeeMasterRegisterDetails(admin,alone.id,true)).joined,undefined);
     const source=label=>({sources:[{label,fields:[]}]});
     for(const [site,name,data,visible] of [
       ['NCL-DUDE','0',{employeeId:'',department:'0',designation:'0',contact:'0',...source('DUDHICHUA EAST OB / SOFTWARE DATA / row 1212')},false],
