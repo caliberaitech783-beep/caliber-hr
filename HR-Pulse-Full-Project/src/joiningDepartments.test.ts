@@ -8,8 +8,11 @@ const find=(structure:typeof departmentStructure,name:string)=>structure[Object.
 describe('OB / COAL department master',()=>{
  const obCoal=departmentStructureFor('OB / COAL');
 
- it('keeps Corporate / HO departments with the shared HELPER additions',()=>{
-  expect(departmentStructureFor('Corporate / HO')).toBe(departmentStructure);
+ it('adds Commercial only for Nagpur Corporate Office and Chandrapur Head Office',()=>{
+  const corporate=departmentStructureFor('Corporate / HO');
+  expect(corporate).not.toBe(departmentStructure);
+  expect(corporate.Commercial).toEqual({subdepartments:['General'],designations:['Executive']});
+  expect(obCoal.Commercial).toBeUndefined();
   expect(departmentStructureFor()).toBe(departmentStructure);
   expect(Object.keys(departmentStructure)).toHaveLength(24);
   expect(departmentStructure.MANWAY).toBeUndefined();

@@ -76,8 +76,12 @@ function buildObCoalStructure(): DepartmentStructure {
  return result;
 }
 const obCoalStructure = buildObCoalStructure();
+const corporateDepartmentStructure: DepartmentStructure = {
+ ...departmentStructure,
+ Commercial: {subdepartments: [OB_COAL_GENERAL_SUBDEPARTMENT], designations: ['Executive']},
+};
 
 /** Shared departments, including HELPER in six departments; OB / COAL also includes its department master additions. */
 export function departmentStructureFor(group?: EmployeeGroup): DepartmentStructure {
- return group === 'OB / COAL' ? obCoalStructure : departmentStructure;
+ return group === 'OB / COAL' ? obCoalStructure : group === 'Corporate / HO' ? corporateDepartmentStructure : departmentStructure;
 }
