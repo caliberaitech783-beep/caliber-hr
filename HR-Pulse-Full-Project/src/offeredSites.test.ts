@@ -12,12 +12,12 @@ const siteMaster=[
 
 describe('site dropdowns offer the nine payroll sites and Lalpeth OB',()=>{
  it('lists them once each, in the owner’s order, under their names',()=>{
-  expect(siteIdChoices(siteMaster).map(choice=>choice.label)).toEqual(['Dhoptala OB 2nd','Dudhichua OB East','Dudhichua OB West','Gauri Pauni OB','Jayant OB','Lalpeth OB','Majri OB','Sasti OB','Chandrapur HO','Nagpur Corporate Office']);
+  expect(siteIdChoices(siteMaster).map(choice=>choice.label)).toEqual(['Dhoptala OB 2nd','Dudhichua OB East','Dudhichua OB West','Gauri Pauni OB 2nd','Jayant OB','Lalpeth OB','Majri OB','Sasti OB','Chandrapur HO','Nagpur Corporate Office']);
  });
  it('sends the same value as before and takes WCL-GAURI for Gauri Pauni',()=>{
   const choices=siteIdChoices(siteMaster);
   expect(choices.find(choice=>choice.label==='Majri OB')?.value).toBe('13');
-  expect(choices.find(choice=>choice.label==='Gauri Pauni OB')?.value).toBe('9');
+  expect(choices.find(choice=>choice.label==='Gauri Pauni OB 2nd')?.value).toBe('9');
  });
  it('keeps a site already chosen that is not offered',()=>{
   expect(siteIdChoices(siteMaster,'12').at(-1)).toEqual({value:'12',label:'KSR FREIGHT CARRIERS'});

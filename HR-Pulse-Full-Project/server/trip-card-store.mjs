@@ -9,6 +9,7 @@
    day is not handed out here, so the roster reads it from Pulse-II again; saving it stores the new copy and clears the mark.
    GET also answers changed:[day…], the saved days of the range left out for that reason. */
 import {siteAccessMessage,siteIds} from './scope.mjs';
+import {siteDisplayName} from './site-names.mjs';
 
 export const MAX_TRIP_ROWS = 5000, MAX_TRIP_DAYS = 31;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -35,11 +36,19 @@ export function tripDuty(row, day) {
   };
 }
 
+/* The site the days are kept under. The page may name a mine by its final name ("Majri OB", owner, 18 Dec 2026) while Site
+   Master and the days saved before hold it as "Majri OC": the days stay under Site Master's own name, found by the exact
+   name first, else by the final name both are shown under (server/site-names.mjs). */
 async function checkSite(db, profile, site) {
   if (typeof site !== 'string' || !site.trim() || site.length > 200) fail('Choose a site.');
   const scope = await siteIds(db, profile);
   const found = (await db.query("SELECT 1 FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED') AND lower(regexp_replace(btrim(name),'[[:space:]]+',' ','g'))=lower(regexp_replace(btrim($1),'[[:space:]]+',' ','g')) AND ($2::uuid[] IS NULL OR id=ANY($2)) LIMIT 1", [site, scope])).rowCount;
-  if (!found) fail(siteAccessMessage(profile), 403);
+  if (found) return site;
+  const wanted = siteDisplayName(site).toLowerCase();
+  const rows = (await db.query("SELECT code,name FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED') AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY code", [scope])).rows;
+  const same = rows.find(row => siteDisplayName(row.name, row.code).toLowerCase() === wanted);
+  if (!same) fail(siteAccessMessage(profile), 403);
+  return same.name;
 }
 
 export function createTripCardStore(pool) {
@@ -48,10 +57,10 @@ export function createTripCardStore(pool) {
       const site = params.get('site'), from = params.get('from'), to = params.get('to');
       if (!validDay(from) || !validDay(to) || to < from) fail('Choose a valid date range.');
       if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > MAX_TRIP_DAYS) fail(`Choose up to ${MAX_TRIP_DAYS} days.`);
-      await checkSite(pool, profile, site);
+      const kept_as = await checkSite(pool, profile, site);
       // A day Pulse-II named as changed comes without its cards: it is not a saved day any more, only listed.
       const {rows} = await pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,CASE WHEN mis_changed_at IS NULL THEN rows END AS rows,duties,saved_by,saved_at,mis_signature,mis_changed_at FROM hr_trip_card_days
-        WHERE site=$1 AND day BETWEEN $2::date AND $3::date ORDER BY day`, [site, from, to]);
+        WHERE site=$1 AND day BETWEEN $2::date AND $3::date ORDER BY day`, [kept_as, from, to]);
       const kept = rows.filter(r => !r.mis_changed_at);
       return {site, days: kept.map(r => ({day: r.day, rows: r.rows, duties: r.duties, savedBy: r.saved_by, savedAt: r.saved_at, signature: r.mis_signature || ''})),
         changed: rows.filter(r => r.mis_changed_at).map(r => r.day)};
@@ -60,11 +69,11 @@ export function createTripCardStore(pool) {
       const {site, day} = input || {};
       if (!validDay(day)) fail('Choose a valid day.');
       if (!Array.isArray(input.rows) || input.rows.length > MAX_TRIP_ROWS) fail(`Send up to ${MAX_TRIP_ROWS} trip cards for a day.`);
-      await checkSite(pool, profile, site);
+      const kept_as = await checkSite(pool, profile, site);
       const rows = input.rows.map(row => tripDuty(row, day));
       const saved = (await pool.query(`INSERT INTO hr_trip_card_days(site,day,rows,duties,saved_by,mis_signature) VALUES($1,$2,$3,$4,$5,$6)
         ON CONFLICT(site,day) DO UPDATE SET rows=EXCLUDED.rows,duties=EXCLUDED.duties,saved_by=EXCLUDED.saved_by,saved_at=now(),mis_signature=EXCLUDED.mis_signature,mis_changed_at=NULL,mis_changed_note=NULL
-        RETURNING to_char(day,'YYYY-MM-DD') AS day,duties,saved_by,saved_at`, [site, day, JSON.stringify(rows), rows.length, profile.actor, daySignature(input.signature)])).rows[0];
+        RETURNING to_char(day,'YYYY-MM-DD') AS day,duties,saved_by,saved_at`, [kept_as, day, JSON.stringify(rows), rows.length, profile.actor, daySignature(input.signature)])).rows[0];
       await pool.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'SAVE_TRIP_CARDS','attendance',NULL,$2)", [profile.actor, {site, day, duties: rows.length}]);
       return {day: saved.day, duties: saved.duties, savedBy: saved.saved_by, savedAt: saved.saved_at};
     }

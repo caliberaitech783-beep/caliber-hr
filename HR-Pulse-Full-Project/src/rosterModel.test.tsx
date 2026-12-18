@@ -390,19 +390,19 @@ it('adds the days of two written forms of one code together instead of replacing
 it('opens saved biometric logs at once, reads the punches only for the other days, and saves them',async()=>{
  const {AttendanceRosterPage}=await import('./AttendanceRoster');
  const calls:{url:string;method:string;body?:{site:string;day:string}}[]=[];
- const dayRegister=(day:string)=>({from:day,to:day,policy:DEFAULT_POLICY,site:'Sasti OC',machines:[{serial:'JNP1',name:'STAFF 1',location:'OFFICE',online:true,lastContact:null,lastPunch:day+' 17:00',punches:3}],
-  rows:[{...bio,site:'Sasti OC',days:bio.days.filter(d=>d.date===day),linked:true,machinesUsed:['OFFICE · 101']}]});
+ const dayRegister=(day:string)=>({from:day,to:day,policy:DEFAULT_POLICY,site:'Sasti OB',machines:[{serial:'JNP1',name:'STAFF 1',location:'OFFICE',online:true,lastContact:null,lastPunch:day+' 17:00',punches:3}],
+  rows:[{...bio,site:'Sasti OB',days:bio.days.filter(d=>d.date===day),linked:true,machinesUsed:['OFFICE · 101']}]});
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{const method=init?.method||'GET';const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,method,body});
   const q=new URL(url,'https://x').searchParams;
-  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'SO',name:'Sasti OC'}]);
-  if(url.includes('attendance/biometric-days')&&method==='GET')return Response.json({site:'Sasti OC',days:[{day:'2026-11-02',register:dayRegister('2026-11-02'),punches:3,people:1,savedBy:'vinod',savedAt:'2026-11-22T10:00:00Z'}]});
+  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'SO',name:'Sasti OB'}]);
+  if(url.includes('attendance/biometric-days')&&method==='GET')return Response.json({site:'Sasti OB',days:[{day:'2026-11-02',register:dayRegister('2026-11-02'),punches:3,people:1,savedBy:'vinod',savedAt:'2026-11-22T10:00:00Z'}]});
   if(url.includes('attendance/biometric-days')&&method==='POST')return Response.json({day:body.day,punches:3,people:1,savedBy:'vinod',savedAt:'2026-11-23T08:00:00Z'});
   if(url.includes('site-register'))return Response.json(dayRegister(q.get('from')!));
   return Response.json({});}));
  render(<AttendanceRosterPage grant={'a'.repeat(43)}/>);
  const site=screen.getByLabelText('Site');
  await waitFor(()=>expect(within(site).getByRole('option',{name:'Sasti OB'})).toBeTruthy());
- fireEvent.change(site,{target:{value:'Sasti OC'}});
+ fireEvent.change(site,{target:{value:'Sasti OB'}});
  fireEvent.change(screen.getByLabelText('From'),{target:{value:'2026-11-02'}});
  fireEvent.change(screen.getByLabelText('To'),{target:{value:'2026-11-04'}});
  fireEvent.click(screen.getByRole('button',{name:'Biometric'}));
@@ -412,7 +412,7 @@ it('opens saved biometric logs at once, reads the punches only for the other day
  fireEvent.click(save);
  await screen.findByRole('button',{name:'Saved'});
  expect(calls.filter(c=>c.method==='POST'&&c.url.includes('attendance/biometric-days')).map(c=>c.body!.day).sort()).toEqual(['2026-11-03','2026-11-04']);
- expect(calls.filter(c=>c.method==='POST'&&c.url.includes('attendance/biometric-days')).every(c=>c.body!.site==='Sasti OC'&&Object.keys(c.body!).length===2)).toBe(true);
+ expect(calls.filter(c=>c.method==='POST'&&c.url.includes('attendance/biometric-days')).every(c=>c.body!.site==='Sasti OB'&&Object.keys(c.body!).length===2)).toBe(true);
  expect(screen.getByText(/Saved biometric logs: 3 of 3 days/)).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:/Fetch again/}));
  await waitFor(()=>expect(calls.filter(c=>c.url.includes('site-register')).length).toBe(5));
@@ -421,16 +421,16 @@ it('opens saved biometric logs at once, reads the punches only for the other day
 it('Biometric tab says when the site has no machine yet and offers Add machine',async()=>{
  const {AttendanceRosterPage}=await import('./AttendanceRoster');
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{const q=new URL(url,'https://x').searchParams;
-  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'SO',name:'Sasti OC'}]);
-  if(url.includes('attendance/site-register'))return Response.json({from:q.get('from'),to:q.get('to'),policy:DEFAULT_POLICY,site:'Sasti OC',machines:[],rows:[]});
+  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'SO',name:'Sasti OB'}]);
+  if(url.includes('attendance/site-register'))return Response.json({from:q.get('from'),to:q.get('to'),policy:DEFAULT_POLICY,site:'Sasti OB',machines:[],rows:[]});
   return Response.json({});}));
  const manage=vi.fn();
  render(<AttendanceRosterPage grant={'a'.repeat(43)} onManageMachines={manage}/>);
  const site=screen.getByLabelText('Site');
  await waitFor(()=>expect(within(site).getByRole('option',{name:'Sasti OB'})).toBeTruthy());
- fireEvent.change(site,{target:{value:'Sasti OC'}});
+ fireEvent.change(site,{target:{value:'Sasti OB'}});
  fireEvent.click(screen.getByRole('button',{name:'Biometric'}));
- expect((await screen.findAllByText(/No biometric machine is added for Sasti OC yet/)).length).toBeGreaterThan(0);
+ expect((await screen.findAllByText(/No biometric machine is added for Sasti OB yet/)).length).toBeGreaterThan(0);
  fireEvent.click(screen.getByRole('button',{name:'Add machine'}));
  expect(manage).toHaveBeenCalled();
 });
@@ -484,15 +484,15 @@ it('Biometric tab shows which days it is reading and how many punches arrived; m
  const posts:string[]=[];
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{const q=new URL(url,'https://x').searchParams;
   if(init?.method==='POST'){posts.push(url);return Response.json({});}
-  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'SO',name:'Sasti OC'}]);
+  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'SO',name:'Sasti OB'}]);
   if(url.includes('site-register')){const day=q.get('from')!;
-   return Response.json({from:day,to:day,policy:DEFAULT_POLICY,site:'Sasti OC',machines:[{serial:'JNP1',name:'GENERAL STAFF 1',location:'OFFICE',ipAddress:'192.168.16.13',bridgeName:'',online:false,lastContact:null,lastPunch:'',punches:3}],
-    rows:[{...bio,site:'Sasti OC',days:bio.days.filter(d=>d.date===day),linked:true,machinesUsed:['OFFICE · 101']}]});}
+   return Response.json({from:day,to:day,policy:DEFAULT_POLICY,site:'Sasti OB',machines:[{serial:'JNP1',name:'GENERAL STAFF 1',location:'OFFICE',ipAddress:'192.168.16.13',bridgeName:'',online:false,lastContact:null,lastPunch:'',punches:3}],
+    rows:[{...bio,site:'Sasti OB',days:bio.days.filter(d=>d.date===day),linked:true,machinesUsed:['OFFICE · 101']}]});}
   return Response.json({});}));
  render(<AttendanceRosterPage grant={'a'.repeat(43)}/>);
  const site=screen.getByLabelText('Site');
  await waitFor(()=>expect(within(site).getByRole('option',{name:'Sasti OB'})).toBeTruthy());
- fireEvent.change(site,{target:{value:'Sasti OC'}});
+ fireEvent.change(site,{target:{value:'Sasti OB'}});
  fireEvent.change(screen.getByLabelText('From'),{target:{value:'2026-11-02'}});
  fireEvent.change(screen.getByLabelText('To'),{target:{value:'2026-11-04'}});
  fireEvent.click(screen.getByRole('button',{name:'Biometric'}));
@@ -513,13 +513,13 @@ it('saved biometric days are asked for three days at a time; a piece that fails 
   // The middle piece starts to answer but never finishes in time, as the whole range did before.
   if(from==='2026-11-04')return {ok:true,status:200,json:async()=>{throw new DOMException('signal timed out','TimeoutError');}} as unknown as Response;
   // A day outside the asked piece is ignored.
-  return Response.json({site:'Sasti OC',days:[savedDay(from),savedDay(to),savedDay('2026-11-05')]});}));
- const saved=await readSavedBiometric('a'.repeat(43),'Sasti OC','2026-11-01','2026-11-08');
+  return Response.json({site:'Sasti OB',days:[savedDay(from),savedDay(to),savedDay('2026-11-05')]});}));
+ const saved=await readSavedBiometric('a'.repeat(43),'Sasti OB','2026-11-01','2026-11-08');
  expect([...new Set(asked)].sort()).toEqual(['2026-11-01..2026-11-03','2026-11-04..2026-11-06','2026-11-07..2026-11-08']);
  expect(asked.filter(a=>a.startsWith('2026-11-04')).length,'the late piece is tried three times').toBe(3);
  expect(saved.map(d=>d.day)).toEqual(['2026-11-01','2026-11-03','2026-11-07','2026-11-08']);
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({error:'This site is outside your assigned access.'},{status:403})));
- await expect(readSavedBiometric('a'.repeat(43),'Sasti OC','2026-11-01','2026-11-08')).rejects.toThrow('outside your assigned access');
+ await expect(readSavedBiometric('a'.repeat(43),'Sasti OB','2026-11-01','2026-11-08')).rejects.toThrow('outside your assigned access');
  setApiRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));
 });
 
@@ -585,7 +585,7 @@ it('every mine name on the screen is exactly one MIS site',async()=>{
  expect(taken).toEqual({
   'CHADDA TRADING CO.':[],'CMPL SCR JV':[],'Chandrapur Head Office':[],'Corporate':[],'KSR FREIGHT CARRIERS':[],'Nagpur Corporate Office':[],'WCL-HQ-NGP':[],'WCL-SITE-NGP':[],
   'Dhoptala OB 2nd':['Dhoptala OC (2nd)'],'Dudhichua OB East':['Dudhichua East OC'],'Dudhichua OB West':['Dudhichua OC'],'Gauri Pauni OB 2nd':['Gauri Pauni OC (2nd)'],
-  'Jayant OB':['Jayant OC'],'Lalpeth OB':['Lalpeth OC'],'Majri OC':['Majri OC'],'Sasti OC':['Sasti OC']});
+  'Jayant OB':['Jayant OC'],'Lalpeth OB':['Lalpeth OC'],'Majri OB':['Majri OC'],'Sasti OB':['Sasti OC']});
  // No MIS site is shown under two names.
  const owners=mis.map(([site])=>shown.filter(name=>taken[name].includes(site)));
  expect(owners.every(list=>list.length===1)).toBe(true);

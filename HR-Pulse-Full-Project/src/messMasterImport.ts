@@ -1,5 +1,5 @@
 import {siteDisplayName} from './siteNames';
-import type {MessPlan,MessRule,MessSite,SavedMessMaster} from './salaryCalc';
+import {shownMessSites,type MessPlan,type MessRule,type MessSite,type SavedMessMaster} from './salaryCalc';
 
 /* Mess Master › Import Excel (owner, 1 Dec 2026: "add import Excel to Mess Master", then "add import with filter to
    Mess Master"). Reads the layout Download Excel writes (messMasterExcel.ts): sheet "Mess Master" (Site, Company,
@@ -99,7 +99,9 @@ export async function readMessMasterExcel(data:ArrayBuffer,current:SavedMessMast
 
  // The file's site names are the screen's names (siteDisplayName); a saved site is found by either name.
  const byName=new Map<string,MessSite>();
- for(const site of current.sites){byName.set(key(site.site),site);byName.set(key(siteDisplayName(site.site)),site);}
+ for(const site of current.sites)byName.set(key(site.site),site);
+ // Two saved lines of one site (Jayant OB East and West): the file's final name is the first of them.
+ for(const site of current.sites){const shown=key(siteDisplayName(site.site));if(!byName.has(shown))byName.set(shown,site);}
  type Found={site:MessSite;saved:boolean;plans:boolean;rules:MessRule[];company:string;rows:number[];problem:string};
  const found=new Map<string,Found>();
  const order:string[]=[];
@@ -137,7 +139,7 @@ export async function readMessMasterExcel(data:ArrayBuffer,current:SavedMessMast
   const changes=entry.saved?siteChanges(label,entry.site,next):[`New site ${label} (${next.company}): ${next.plans?'mess plan':next.rules.length?next.rules.map(ruleText).join('; '):'no deduction'}`];
   units.push({key:'site:'+id,kind:'site',name:label,company:next.company,rows:where,status:!entry.saved?'New':changes.length?'Changed':'Same',changes,site:next});
  }
- const kept=current.sites.filter(site=>!found.has(site.site.toLowerCase())).map(site=>siteDisplayName(site.site));
+ const kept=shownMessSites(current.sites).filter(site=>!found.has(site.site.toLowerCase())).map(site=>siteDisplayName(site.site));
 
  // Mess plans: by code; a plan the file does not name is kept. A new code is added.
  const planSheetName=workbook.SheetNames.find(name=>key(name)==='messplans');

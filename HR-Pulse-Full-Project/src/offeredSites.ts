@@ -2,7 +2,8 @@
 // locations to be drop down wherever the location tab is in my app"; asked which list, he chose the nine payroll sites
 // + Lalpeth OB). Each is found by its Site Master code, else by a name it is known by, and shown under the name below.
 // Other Site Master lines (Corporate, CHADDA TRADING CO., KSR FREIGHT CARRIERS, CMPL SCR JV, WCL-HQ-NGP, WCL-SITE-NGP…)
-// are not offered. Only the list shown changes: the value a dropdown sends (id or saved name) is never changed, and a
+// are not offered. Owner, 18 Dec 2026: the seven mines are named by his final list (Gauri Pauni OB 2nd; Jayant OB is
+// East and West together). Only the list shown changes: the value a dropdown sends (id or saved name) is never changed, and a
 // value already chosen or saved is kept in the list. A login that has none of these sites keeps its own list.
 const normalize=(value:string)=>String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 
@@ -10,8 +11,8 @@ export const OFFERED_SITES:readonly {label:string;codes:string[];names:string[]}
  {label:'Dhoptala OB 2nd',codes:['WCL-DHOPTALA'],names:['Dhoptala','Dhoptala OB','Dhoptala OC','Dhoptala OB2','Dhoptala OB 2','Dhoptala OB 2nd','Dhoptala OC (2nd)','Dhoptala OC 2nd','Dhuptala OB']},
  {label:'Dudhichua OB East',codes:['NCL-DUDE'],names:['Dudhichua OB East','Dhudhichua OB East','Dudichua OB East','Dudhichua East','Dudhichua OC East','Dudhichua East OB','Dudhichua East OC']},
  {label:'Dudhichua OB West',codes:['NCL-DUDW'],names:['Dudhichua OB West','Dhudhichua OB West','Dudichua OB West','Dudhichua West','Dudhichua OC West','Dudhichua West OB','Dudhichua West OC','Dudhichua OC']},
- {label:'Gauri Pauni OB',codes:['WCL-GAURI','WCL-GAURI-PAUNI'],names:['Gauri Pauni OB','Gauri Pauni OB 2nd','Gauri Pauni OB2','Gauri Pauni OB 2','Gauri Pauni OC','Gauri Pauni OC (2nd)','Gauri Pauni OC 2nd','Gauri Pouni OB','Gouri Pauni OB','Gauri Pauni']},
- {label:'Jayant OB',codes:['NCL-JAYANT'],names:['Jayant OB','Jayant OB East','Jayant OC','Jayant']},
+ {label:'Gauri Pauni OB 2nd',codes:['WCL-GAURI','WCL-GAURI-PAUNI'],names:['Gauri Pauni OB','Gauri Pauni OB 2nd','Gauri Pauni OB2','Gauri Pauni OB 2','Gauri Pauni OC','Gauri Pauni OC (2nd)','Gauri Pauni OC 2nd','Gauri Pouni OB','Gouri Pauni OB','Gauri Pauni']},
+ {label:'Jayant OB',codes:['NCL-JAYANT','NCL-JAYANT-W'],names:['Jayant OB','Jayant OB East','Jayant OB West','Jayant OC','Jayant']},
  {label:'Lalpeth OB',codes:['WCL-LALPETH'],names:['Lalpeth OB','Lalpeth OC','Hindustan Lalpeth OC','Hindustan Lalpeth OB','Lalpeth']},
  {label:'Majri OB',codes:['WCL-MAJRI'],names:['Majri OB','Majri OC','Majri']},
  {label:'Sasti OB',codes:['WCL-SASTI'],names:['Sasti OB','Sasti OC','Sasti']},

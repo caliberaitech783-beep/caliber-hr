@@ -12,7 +12,7 @@ const db=rows=>({query:async(_sql,[codes,scope])=>({rows:rows.filter(row=>codes.
 
 test('Payroll offers the nine sites and Lalpeth OB, under the names the owner gave, in his order',async()=>{
  const list=await payrollSites(db(master),null);
- assert.deepEqual(list.map(site=>[site.id,site.name]),[['1','Dhoptala OB 2nd'],['2','Dudhichua OB East'],['3','Dudhichua OB West'],['4','Gauri Pauni OB'],
+ assert.deepEqual(list.map(site=>[site.id,site.name]),[['1','Dhoptala OB 2nd'],['2','Dudhichua OB East'],['3','Dudhichua OB West'],['4','Gauri Pauni OB 2nd'],
   ['6','Jayant OB'],['15','Lalpeth OB'],['7','Majri OB'],['8','Sasti OB'],['9','Chandrapur HO'],['10','Nagpur Corporate Office']]);
 });
 
@@ -21,7 +21,7 @@ test('a login sees only its own sites of the ten',async()=>{
 });
 
 test('the second Gauri Pauni line is used only when the first is not in the Site Master',async()=>{
- assert.deepEqual((await payrollSites(db(master.filter(site=>site.code!=='WCL-GAURI')),null)).find(site=>site.name==='Gauri Pauni OB')?.id,'5');
+ assert.deepEqual((await payrollSites(db(master.filter(site=>site.code!=='WCL-GAURI')),null)).find(site=>site.name==='Gauri Pauni OB 2nd')?.id,'5');
 });
 
 test('LPC Salary names a site as the list does',()=>{

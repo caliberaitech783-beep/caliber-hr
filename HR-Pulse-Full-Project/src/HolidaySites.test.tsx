@@ -10,7 +10,7 @@ it('shows the WCL sites by the names of every location dropdown (15 Dec 2026) wh
  ]}])));
  const select=vi.fn();render(<HolidaySites grant="g" writable group="WCL" site="" select={select}/>);
  const list=screen.getByLabelText('Holiday site');
- await waitFor(()=>expect(within(list).getAllByRole('option').map(option=>option.textContent)).toEqual(['All sites','Dhoptala OB 2nd','Gauri Pauni OB','Majri OB','Sasti OB']));
+ await waitFor(()=>expect(within(list).getAllByRole('option').map(option=>option.textContent)).toEqual(['All sites','Dhoptala OB 2nd','Gauri Pauni OB 2nd','Majri OB','Sasti OB']));
  fireEvent.change(list,{target:{value:'Sasti'}});expect(select).toHaveBeenCalledWith('WCL','Sasti');
 });
 

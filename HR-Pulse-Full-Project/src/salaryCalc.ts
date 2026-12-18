@@ -1,6 +1,7 @@
 /* Salary masters and calculation – ported from the Employment Details salary spec.
    In production these settings come from HPC_Master / NonHPC_Master / Standard_Master. */
 import {messSiteMatch} from '../server/mess-rule.mjs';
+import {siteDisplayName} from './siteNames';
 export type SalaryType=''|'HPC'|'NON'|'SITE_STAFF'|'STD'|'STDW'|'WC';
 export const SALARY_TYPES:{value:SalaryType;label:string}[]=[
  {value:'HPC',label:'HPC Rate (Govt daily wage)'},{value:'NON',label:'Non-HPC (Fixed monthly salary)'},
@@ -42,6 +43,14 @@ export const DEFAULT_MESS_SITES:MessSite[]=[
   {category:'Camp',duty:'Fixed',rate:100,per:'day',food:'Allowed',remark:'Fixed Rate (12 hrs duty) – special approval'},
   {category:'Camp',duty:'Fixed',rate:70,per:'day',food:'Allowed',remark:'Fixed Rate (12 hrs duty) – special approval'}]}];
 export function loadMessSites():MessSite[]{return DEFAULT_MESS_SITES;}
+/* The Mess Master as shown and downloaded (owner, 18 Dec 2026: Jayant OB is one site). A line saved under another name of
+   a site already listed (Jayant OB West beside Jayant OB East) with the same company, plans and rules is not shown a
+   second time. It stays saved, because old joining forms name it; a line that differs is still shown. */
+export function shownMessSites(sites:MessSite[]=loadMessSites()):MessSite[]{
+ const first=new Map<string,MessSite>();
+ return sites.filter(site=>{const name=siteDisplayName(site.site).toLowerCase(),earlier=first.get(name);if(!earlier){first.set(name,site);return true;}
+  return JSON.stringify([earlier.company,earlier.plans,earlier.rules])!==JSON.stringify([site.company,site.plans,site.rules]);});
+}
 /* Mess Master (owner, 1 Dec 2026: "make mess master editable"): the saved master comes with the configuration
    (/api/config `messMaster`, server/mess-master.mjs) and replaces the lists above in place, so every screen that
    holds them reads it. null (nothing saved yet) puts the starting master back. */

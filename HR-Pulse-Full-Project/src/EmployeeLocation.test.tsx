@@ -258,8 +258,8 @@ describe('Employee Master tabs',()=>{
   expect(names(screen.getByLabelText('Select region') as HTMLSelectElement)).toEqual(['Select region','WCL']);
   fireEvent.change(company,{target:{value:'Caliber Mining And Logistics Ltd'}});
   fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'NCL'}});
-  expect(names(site)).toEqual(['Select site','Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West']);
-  expect(names(posting())).toEqual(['Select','Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West']);
+  expect(names(site)).toEqual(['Select site','Jayant OB','Dudhichua OB East','Dudhichua OB West']);
+  expect(names(posting())).toEqual(['Select','Jayant OB','Dudhichua OB East','Dudhichua OB West']);
  });
 
  it('offers only the regions and sites in the login site rights and fills a single site by itself',()=>{
@@ -723,7 +723,7 @@ describe('Employee Master tabs',()=>{
   fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'WCL'}});
   for(const site of ['Sasti OB','Dhoptala OB 2nd','Majri OB','Gauri Pauni OB 2nd','Lalpeth OB'])expect(screen.getAllByRole('option',{name:site}).length).toBeGreaterThan(0);
   fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'NCL'}});
-  for(const site of ['Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West'])expect(screen.getAllByRole('option',{name:site}).length).toBeGreaterThan(0);
+  for(const site of ['Jayant OB','Dudhichua OB East','Dudhichua OB West'])expect(screen.getAllByRole('option',{name:site}).length).toBeGreaterThan(0);
   expect(screen.getByRole('button',{name:/Mine Compliance/})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:/Mine Compliance/}));
   expect(screen.getByRole('columnheader',{name:'Medical Examination Date'})).toBeTruthy();

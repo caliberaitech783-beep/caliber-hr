@@ -17,7 +17,7 @@ it('shows the site-wise mess deduction master with every site, rule and the mess
  expect(within(table).getAllByRole('columnheader').map(cell=>cell.textContent?.replace(/[↕↑↓▲▼]/g,'').trim()))
   .toEqual(['Site','Company','Category','Duty / rate type','Designation','Deduction','Food','Remark']);
  // 4 mess-plan sites + 2 offices + Majri, Dhoptala, Gauri Pauni (3 rules each) + Sasti (5 rules) = 20 lines, as in the owner's sheet.
- expect(within(table).getAllByRole('row')).toHaveLength(21);
+ expect(within(table).getAllByRole('row')).toHaveLength(20);
  const text=table.textContent||'';
  expect(text).toContain('Mess plan – worker chooses: ₹113 per day, ₹150 per day, ₹500 per month (fixed)');
  expect(text).toContain('₹102.5 per day');
@@ -178,11 +178,11 @@ it('Import / Export: Import Excel opens import with filter, one line per site an
  expect(within(dialog).getByText(/Mess-Master-2026-12-01\.xlsx/)).toBeVisible();
  expect(screen.queryByRole('button',{name:'Save Mess Master'})).toBeNull();
  const lines=within(dialog).getByRole('region',{name:'Lines to import'});
- expect(within(lines).getAllByRole('checkbox')).toHaveLength(13);
+ expect(within(lines).getAllByRole('checkbox')).toHaveLength(12);
  expect(within(lines).getByText('Sasti OB, rule 1: ₹205 per day → ₹230 per day')).toBeVisible();
  // Leave Sasti out: it stays as it is.
  fireEvent.click(within(lines).getByRole('checkbox',{name:'Import Site Sasti OB'}));
- fireEvent.click(within(dialog).getByRole('button',{name:'Import 12 sites and plans'}));
+ fireEvent.click(within(dialog).getByRole('button',{name:'Import 11 sites and plans'}));
  const note=await screen.findByRole('region',{name:'Imported from Excel'});
  expect(screen.queryByRole('dialog',{name:'Import with filter: Mess Master'})).toBeNull();
  expect(note).toHaveTextContent('Imported from Mess-Master-2026-12-01.xlsx');
@@ -225,14 +225,14 @@ it('Smart Print: the site table has its own toolbar; a filter redraws it with ea
  await screen.findByText(/Only a head office login/);
  const card=screen.getByRole('heading',{name:'Site-wise mess deduction master'}).closest('.shift-card') as HTMLElement;
  await waitFor(()=>expect(within(card).getAllByRole('button',{name:/Print\/Export/})).toHaveLength(1));
- expect(within(card).getByText('20 records')).toBeVisible();
+ expect(within(card).getByText('19 records')).toBeVisible();
  // The mess plans table keeps the automatic toolbar.
  const plansCard=screen.getByRole('heading',{name:'Mess plans (mess-plan sites)'}).closest('.shift-card') as HTMLElement;
  await waitFor(()=>expect(within(plansCard).getAllByRole('button',{name:/Print\/Export/})).toHaveLength(1));
 
  const list=listKey('Site-wise mess deduction',MESS_PRINT_COLUMNS);
  act(()=>writeCurrent(list,{...defaultSettings(MESS_PRINT_COLUMNS),filters:[{key:'category',op:'is',values:['Non-Camp (Local)']}]}));
- await waitFor(()=>expect(within(card).getByText('4 of 20 records')).toBeVisible());
+ await waitFor(()=>expect(within(card).getByText('4 of 19 records')).toBeVisible());
  const rows=within(screen.getByRole('table',{name:'Site-wise mess deduction'})).getAllByRole('row').slice(1);
  expect(rows.map(row=>[...(row as HTMLTableRowElement).cells].map(cell=>cell.textContent))).toEqual([
   ['Majri OB','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','All designations','₹102.5 per day','Allowed','Only for HPC Rate (8 hrs duty)'],
@@ -240,7 +240,7 @@ it('Smart Print: the site table has its own toolbar; a filter redraws it with ea
   ['Gauri Pauni OB 2nd','CMLL','Non-Camp (Local)','HPC Rate (8 hrs duty)','All designations','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)'],
   ['Sasti OB','CMPL SCR JV','Non-Camp (Local)','HPC Rate (8 hrs duty)','All designations','No deduction','Not Allowed','Only for HPC Rate (8 hrs duty)']]);
  act(()=>writeCurrent(list,null));
- await waitFor(()=>expect(within(card).getByText('20 records')).toBeVisible());
+ await waitFor(()=>expect(within(card).getByText('19 records')).toBeVisible());
  expect(readCurrent(list,MESS_PRINT_COLUMNS)).toBeNull();
 });
 
@@ -255,10 +255,10 @@ it('Salary Scheme Master: the same site table, its own toolbar and its own filte
  render(<Page/>);
  const card=screen.getByRole('heading',{name:'3. Site-wise mess deduction master'}).closest('.shift-card') as HTMLElement;
  await waitFor(()=>expect(within(card).getAllByRole('button',{name:/Print\/Export/})).toHaveLength(1));
- expect(within(card).getByText('20 records')).toBeVisible();
+ expect(within(card).getByText('19 records')).toBeVisible();
  const salaryList=listKey('Salary Scheme – site-wise mess deduction',MESS_PRINT_COLUMNS),messList=listKey('Site-wise mess deduction',MESS_PRINT_COLUMNS);
  act(()=>writeCurrent(salaryList,{...defaultSettings(MESS_PRINT_COLUMNS),search:'Sasti'}));
- await waitFor(()=>expect(within(card).getByText('5 of 20 records')).toBeVisible());
+ await waitFor(()=>expect(within(card).getByText('5 of 19 records')).toBeVisible());
  const rows=within(within(card).getByRole('table')).getAllByRole('row').slice(1) as HTMLTableRowElement[];
  // One Site / Company cell over Sasti's five lines, every line in its columns.
  expect(rows.map(row=>row.cells.length)).toEqual([8,6,6,6,6]);
@@ -267,5 +267,5 @@ it('Salary Scheme Master: the same site table, its own toolbar and its own filte
  expect(rows.map(row=>row.cells[row.cells.length-3].textContent)).toEqual(['₹205 per day','No deduction','No deduction','₹100 per day','₹70 per day']);
  expect(readCurrent(messList,MESS_PRINT_COLUMNS)).toBeNull();
  act(()=>writeCurrent(salaryList,null));
- await waitFor(()=>expect(within(card).getByText('20 records')).toBeVisible());
+ await waitFor(()=>expect(within(card).getByText('19 records')).toBeVisible());
 });

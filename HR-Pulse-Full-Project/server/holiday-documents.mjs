@@ -3,12 +3,12 @@ import {canRead,canWrite} from './modules.mjs';
 import {siteIds} from './scope.mjs';
 const corporateOffice='Corporate Office';
 export const holidayGroups=[
- {name:'NCL',sites:[{name:'DCH-E',aliases:['DCH-E','NCL-DCH E','NCL-DUDE']},{name:'DCH W',aliases:['DCH W','NCL-DCH W','NCL-DUDW']},{name:'Jayant OB',aliases:['Jayant OB','NCL-JAYANT']}]},
+ {name:'NCL',sites:[{name:'DCH-E',displayName:'Dudhichua OB East',aliases:['DCH-E','Dudhichua OB East','NCL-DCH E','NCL-DUDE']},{name:'DCH W',displayName:'Dudhichua OB West',aliases:['DCH W','Dudhichua OB West','NCL-DCH W','NCL-DUDW']},{name:'Jayant OB',aliases:['Jayant OB','NCL-JAYANT']}]},
  {name:'WCL',sites:[
-  {name:'Sasti',displayName:'Sasti OC',aliases:['Sasti','Sasti OC','Sasti OB','WCL-SASTI']},
-  {name:'Majri',displayName:'Majri OC',aliases:['Majri','Majri OC','Majri OB','WCL-MAJRI']},
-  {name:'Dhoptala',displayName:'Dhoptala OC',aliases:['Dhoptala','Dhoptala OC','Dhoptala OB','Dhoptala OB 2nd','WCL-DHOPTALA']},
-  {name:'Gauri Pauni OC',displayName:'Gauri Pauni OC',aliases:['Gauri Pauni OC','Gauri Pauni OC (2nd)','Gauri Pauni OB','Gauri Pauni OB 2nd','Gauri Pouni OB','Gouri Pauni OB','WCL-GAURI','WCL-GAURI-PAUNI']}
+  {name:'Sasti',displayName:'Sasti OB',aliases:['Sasti','Sasti OC','Sasti OB','WCL-SASTI']},
+  {name:'Majri',displayName:'Majri OB',aliases:['Majri','Majri OC','Majri OB','WCL-MAJRI']},
+  {name:'Dhoptala',displayName:'Dhoptala OB 2nd',aliases:['Dhoptala','Dhoptala OC','Dhoptala OB','Dhoptala OB 2nd','WCL-DHOPTALA']},
+  {name:'Gauri Pauni OC',displayName:'Gauri Pauni OB 2nd',aliases:['Gauri Pauni OC','Gauri Pauni OC (2nd)','Gauri Pauni OB','Gauri Pauni OB 2nd','Gauri Pouni OB','Gouri Pauni OB','WCL-GAURI','WCL-GAURI-PAUNI']}
  ]},
  {name:corporateOffice,sites:[{name:'CHP',aliases:['CHP','CHO','CMLL-HO','Chandrapur HO']},{name:'NGP',aliases:['NGP','CMLL-CO','Nagpur CO']},{name:'KSR',aliases:['KSR']}]}
 ];

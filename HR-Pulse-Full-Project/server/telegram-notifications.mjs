@@ -1,3 +1,4 @@
+import {siteNamesInText} from './site-names.mjs';
 const nagpurSiteCode='CMLL-CO';
 const employeeMasterUrl='https://hrpulse.cmll.in/#Employee%20Master';
 
@@ -27,7 +28,7 @@ export function createTelegramNotifier({token=process.env.TELEGRAM_NAGPUR_BOT_TO
   for(const actor of [...new Set(actors.map(value=>String(value).trim().toLowerCase()).filter(Boolean))]){
    const chatId=recipients[actor];
    if(!chatId){logger.warn?.(`Telegram recipient is not configured for Pulse username ${actor}`);continue;}
-   const response=await fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chatId,text:message,disable_web_page_preview:true})});
+   const response=await fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chatId,text:siteNamesInText(message),disable_web_page_preview:true})});
    if(!response.ok){logger.error?.(`Telegram notification failed for ${actor}: ${response.status}`);continue;}
    sent++;
   }

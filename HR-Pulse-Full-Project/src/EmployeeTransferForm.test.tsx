@@ -57,7 +57,7 @@ it('transfer form lists the site employees, fills the current posting and offers
  pick('From designation','oper','Operator');
  pick('From reporting manager','00005','CMLL00005 · R. Sharma – Manager');
  expect(search('To location','').queryByText('Sasti OB')).toBeNull();
- pick('To location','pauni','Gauri Pauni OB');
+ pick('To location','pauni','Gauri Pauni OB 2nd');
  const managers=search('To reporting manager','00099');
  fireEvent.click(await managers.findByRole('option',{name:'CMLL00099 · P. Rao – Project Manager'}));
  expect(screen.getByRole('combobox',{name:'To reporting manager'})).toHaveValue('CMLL00099 · P. Rao – Project Manager');
@@ -74,7 +74,7 @@ it('draws transfers as cards with the approval step bar',async()=>{
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>new Response(JSON.stringify(url.endsWith('/lookups')?lookups:{rows:[row],total:1,page:1,pageSize:50}))));
  render(<Records grant="t" kind="employeeTransfers" module={transferModule} notice={()=>{}} actionLabel="Create transfer"/>);
  expect(await screen.findByText('Pending · step 3 of 6')).toBeTruthy();
- expect(screen.getByText(/Sasti OC → Gauri Pauni/)).toBeTruthy();
+ expect(screen.getByText(/Sasti OB → Gauri Pauni/)).toBeTruthy();
  for(const step of ['Submitted','Site HR','PM','Office HR','Regional HR Head','Director'])expect(screen.getByText(step)).toBeTruthy();
  expect(screen.queryByRole('table')).toBeNull();
 });

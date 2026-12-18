@@ -14,8 +14,10 @@ it('writes every site-wise line and mess plan with the deduction for the paid da
  expect(master.getCell('B2').value).toBe(26);
  expect(String(master.getCell('A4').value)).toMatch(/downloaded 01 Dec 2026, 11:30 am\./i);
  expect(master.getRow(6).values).toEqual([undefined,'Site','Company','Category','Duty / rate type','Designation','Applies to salary type','Deduction (₹)','Per','Food','Remark','Deduction for the paid days (₹)']);
- const rows=Array.from({length:20},(_,i)=>master.getRow(7+i));
- expect(master.getCell('A27').value).toBeNull();
+ // 19 lines: Jayant OB East and West are one line, Jayant OB (owner, 18 Dec 2026).
+ const rows=Array.from({length:19},(_,i)=>master.getRow(7+i));
+ expect(master.getCell('A26').value).toBeNull();
+ expect(rows.filter(row=>row.getCell(1).value==='Jayant OB')).toHaveLength(1);
  // Display names, as on the screen.
  expect(rows.map(row=>row.getCell(1).value)).toContain('Dudhichua OB West');
  const majri=rows.filter(row=>row.getCell(1).value==='Majri OB');

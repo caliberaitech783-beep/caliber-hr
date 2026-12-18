@@ -5,7 +5,7 @@ import {excelAccept} from './excelFiles';
 import ImportPreview from './smartPrint/ImportPreview';
 import type {MessImport} from './messMasterImport';
 import {siteDisplayName} from './siteNames';
-import {DEFAULT_MESS_SITES,MESS_PLANS,applyMessMaster,type MessPlan,type MessRule,type MessSite,type SavedMessMaster} from './salaryCalc';
+import {DEFAULT_MESS_SITES,MESS_PLANS,applyMessMaster,shownMessSites,type MessPlan,type MessRule,type MessSite,type SavedMessMaster} from './salaryCalc';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {activeFilters,applySettings,listKey,type SpColumn,type SpRow} from './smartPrint/smartPrintModel';
@@ -23,7 +23,7 @@ import './salary-scheme-master.css';
    share one Site / Company cell; a rule column can split a site, and each part then shows its site. A site without
    rules (mess plan, no deduction) has no rule value and stays last on a rule column. The edit tables keep their order. */
 type MessLine={S:MessSite;r:MessRule|null;key:string};
-const messLines=(sites:MessSite[])=>sites.flatMap<MessLine>(S=>S.plans||!S.rules.length?[{S,r:null,key:S.site}]:S.rules.map((r,ri)=>({S,r,key:S.site+ri})));
+const messLines=(sites:MessSite[])=>shownMessSites(sites).flatMap<MessLine>(S=>S.plans||!S.rules.length?[{S,r:null,key:S.site}]:S.rules.map((r,ri)=>({S,r,key:S.site+ri})));
 const MESS_COLUMNS=[['Site','site'],['Company','company'],['Category','category'],['Duty / rate type','duty'],['Designation','designation'],['Deduction','rate'],['Food','food'],['Remark','remark']] as const;
 export const messCategory=(r:MessRule)=>r.category==='Camp'?'Camp (Non-local)':'Non-Camp (Local)';
 export const messDuty=(r:MessRule)=>r.duty==='HPC'?'HPC Rate (8 hrs duty)':'Fixed Rate (12 hrs duty)';
@@ -115,9 +115,9 @@ function MessEditor({draft,setDraft,savedSites,savedPlans}:{draft:SavedMessMaste
  const nextPlanId=()=>{let n=1;while(draft.plans.some(p=>p.id==='P'+n))n++;return 'P'+n;};
  return <>
   <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><div className="shift-table-wrap"><table aria-label="Edit site-wise mess deduction" data-smart-print="off"><thead><tr><th>Site</th><th>Company</th><th>Category</th><th>Duty / rate type</th><th>Designation</th><th>Deduction (₹)</th><th>Per</th><th>Food</th><th>Remark</th><th>Actions</th></tr></thead><tbody>
-   {draft.sites.map((S,si)=>{const kept=savedSites.has(S.site.toLowerCase()),label=siteDisplayName(S.site)||`site ${si+1}`;
+   {draft.sites.map((S,si)=>{const kept=savedSites.has(S.site.toLowerCase()),final=siteDisplayName(S.site),again=draft.sites.findIndex(x=>siteDisplayName(x.site)===final)<si,label=(again?`${final} (saved as ${S.site}, old forms)`:final)||`site ${si+1}`;
     const rows=S.plans?1:Math.max(S.rules.length,1);
-    const head=<><td rowSpan={rows}>{kept?<b title="A saved site keeps its name: joining forms store the site by name.">{siteDisplayName(S.site)}</b>:<input aria-label={`Site name, line ${si+1}`} value={S.site} placeholder="Site name" onChange={e=>setSite(si,{site:e.target.value})}/>}
+    const head=<><td rowSpan={rows}>{kept?<b title="A saved site keeps its name: joining forms store the site by name.">{label}</b>:<input aria-label={`Site name, line ${si+1}`} value={S.site} placeholder="Site name" onChange={e=>setSite(si,{site:e.target.value})}/>}
       <label className="mess-plan-switch"><input type="checkbox" checked={S.plans} onChange={e=>setSite(si,{plans:e.target.checked,rules:e.target.checked?[]:S.rules})}/> Mess plan site</label></td>
      <td rowSpan={rows}><input aria-label={`Company of ${label}`} value={S.company} onChange={e=>setSite(si,{company:e.target.value})}/></td></>;
     const siteActions=<><button type="button" className="shift-remove" aria-label={`Add rule to ${label}`} onClick={()=>setSite(si,{rules:[...S.rules,{...NEW_RULE}]})}><Plus/></button>
