@@ -11,6 +11,15 @@ Owner, 18 December 2026, with a screenshot of CMLL22675 (Shubham Kumar), whose E
 - Audit: `employees` UPDATE with the fields (the form's own), and one more with `source: 'Employee Master'` and from → to for site, status and leaving date.
 - `server/employee-master-register.test.mjs`, `server/employee-master-joined-edit.test.mjs` (the whole service on a stand-in database), `server/employee-register-postgres.test.mjs` and `src/EmployeeMasterRegister.test.tsx` check it. The site move and LEFT were not run on a real PostgreSQL before release.
 
+# Pulse-II employee copy: a joined employee's mine goes under its Employee Master name (18 December 2026)
+
+Owner, 18 December 2026, with Pulse-II's ELB Manual card of Gauri Pauni OB 2nd refusing CMLL22675 ("This is Shubham Kumar, DOZER OPERATOR, Gauri Pauni OC. This number is not at gauri pauni ob 2nd"): "why this error is showing now as that employee is is gauri pauni".
+
+- The cause: an employee from the joining form was sent to Pulse-II with Site Master's own name of the site ("Gauri Pauni OC"), which Pulse-II reads as another site than the "Gauri Pauni OB 2nd" every Excel line and trial line of that mine carries.
+- `joinedSite` in `server/mis-employee-sync.mjs`: a joined employee's mine is sent under `SITE_NAMES` (by the Site Master code, else by the name: WCL-GAURI and WCL-GAURI-PAUNI are both Gauri Pauni OB 2nd). An office or any other site keeps its own name. The feed's fields are unchanged (no site code is sent).
+- Pulse-II takes it within a minute for a person whose line changes; everyone else at the nightly match of both lists.
+- `server/mis-employee-sync.test.mjs` checks it.
+
 # Task Management: everyone of a location, from Employee Master (18 December 2026)
 
 Owner, 18 December 2026, after the HOD-teams release: "still i am unable to get the proper tsk assigned and location wise user unable to see so plz discuss and give me the final preview". The causes found: Give to listed only logins that had signed in to HR Pulse (`hr_task_people`), never the people of Employee Master; a login of one location could give only to itself (`canGive`); HOD teams came only from Pulse C-Directory. Shown `HR-Pulse-Full-Project/docs/Task-Management-Final-Preview.html` with six questions and a recommendation each, he said "Yes, build it": the six recommendations are the rules below. Change them only on his word.

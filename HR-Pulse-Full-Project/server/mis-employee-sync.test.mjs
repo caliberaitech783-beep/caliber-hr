@@ -147,3 +147,18 @@ test('a trial form number is counted as its own nine-digit number, and a joiner 
  const {employees}=await createMisEmployeeSync(pool,{syncKey:KEY}).misEmployeeSync(KEY,'employees',{trials:'tf'});
  assert.deepEqual(employees.map(row=>[row.employeeId,row.trialId]),[['CMLL22600','TF/2026-27/014']]);
 });
+
+// Owner, 18 Dec 2026 (CMLL22675 on an ELB card of Gauri Pauni OB 2nd: "This number is not at gauri pauni ob 2nd"): a joined
+// employee's mine goes to Pulse-II under the name the Excel lines of that mine carry, not Site Master's own name.
+test('a joined employee is sent with the mine\'s Employee Master name, an office with its own',async()=>{
+ const {joinedSite,mergeEmployees}=await import('./mis-employee-sync.mjs');
+ assert.equal(joinedSite({site:'Gauri Pauni OC',siteCode:'WCL-GAURI'}),'Gauri Pauni OB 2nd');
+ assert.equal(joinedSite({site:'Gauri Pauni OC (2nd)',siteCode:'WCL-GAURI-PAUNI'}),'Gauri Pauni OB 2nd');
+ assert.equal(joinedSite({site:'Majri OC',siteCode:'WCL-MAJRI'}),'Majri OB');
+ assert.equal(joinedSite({site:'Dudhichua OC',siteCode:''}),'Dudhichua OB West');
+ assert.equal(joinedSite({site:'Nagpur Corporate Office',siteCode:'CMLL-CO'}),'Nagpur Corporate Office');
+ assert.equal(joinedSite({site:null,siteCode:''}),'');
+ const {employees:[sent]}=mergeEmployees([],[{employeeId:'CMLL22675',name:'Shubham Kumar',site:'Gauri Pauni OC',siteCode:'WCL-GAURI',region:'WCL',designation:'DOZER OPERATOR'}]);
+ assert.equal(sent.site,'Gauri Pauni OB 2nd');
+ assert.equal(sent.siteCode,undefined);
+});
