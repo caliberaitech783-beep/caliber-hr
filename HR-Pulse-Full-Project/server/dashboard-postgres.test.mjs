@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {createDashboard,DASHBOARD_TABS} from './dashboard.mjs';
+import {ANALYTICS_TABS} from './hr-analytics.mjs';
 import {istDay,addDays,monthOf} from './dashboard-data.mjs';
 
 const schema=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
@@ -33,12 +34,13 @@ export async function dashboardScenario(pool){
     [id(n),'k'+n,where.id,where===majri?'WCL-MAJRI':'WCL-SASTI',where.name,name,JSON.stringify(data)]);
   const sources=fields=>[{label:'Sheet / row 2',fields}];
   // Majri: a driver with every detail and a licence that has expired, an operator who left this month, a helper with nothing.
-  await line(101,majri,'Ramesh Kumar',{employeeId:'CMPL101',status:'ACTIVE',department:'Operations',designation:'Dumper Driver',category:'Driver',joiningDate:'01-02-2020',accountNo:'1',reportingTo:'Boss',contact:'9',workingHours:'8',
-    sources:sources([['UAN NO','100200300'],['DL VALID UPTO',addDays(today,-5).split('-').reverse().join('-')],['DATE OF BIRTH','10/05/1990'],['AADHAR NO','1234'],['VTC DATE TO',addDays(today,20)]])});
+  await line(101,majri,'Ramesh Kumar',{employeeId:'CMPL101',status:'ACTIVE',department:'Operations',designation:'Dumper Driver',category:'Driver',reportingTo:'Boss',contact:'9',workingHours:'8',
+    // His bank account, salary scheme and date of joining are only in the columns of the workbook, as at Gauri Pauni OB.
+    sources:sources([['BANK A/C NO.','1'],['Salary Type','HPC'],['DATE OF JOINING','01-Feb-2020'],['UAN NO','100200300'],['DL VALID UPTO',addDays(today,-5).split('-').reverse().join('-')],['DATE OF BIRTH','10/05/1990'],['AADHAR NO','1234'],['VTC DATE TO',addDays(today,20)]])});
   await line(102,majri,'Suresh Yadav',{employeeId:'CMPL102',status:'LEFT',leavingDate:today,department:'Operations',designation:'Excavator Operator',joiningDate:'2021-06-15',sources:[]});
   await line(103,majri,'Anil Singh',{employeeId:'103',status:'',department:'',designation:'Helper'});
   // Sasti: one driver, and a line the joining form below is merged into.
-  await line(201,sasti,'Vijay Patel',{employeeId:'CMPL201',status:'ACTIVE',department:'Operations',designation:'Tipper Driver',joiningDate:month+'-02',accountNo:'2'});
+  await line(201,sasti,'Vijay Patel',{employeeId:'CMPL201',status:'ACTIVE',department:'Operations',designation:'Tipper Driver',joiningDate:month+'-02',sources:sources([['Account Number','2']])});
   await line(202,sasti,'Old Name',{employeeId:'CMLL0202',status:'ACTIVE',designation:'Clerk'});
   await record(300,'employees','CMPL202','Mohan Lal',{siteId:sasti.id,officeData:{'Designation *':'Supervisor','Department *':'Stores','Joining Date *':month+'-03','UAN':'55','Bank Account No':'77','DL Valid Upto':addDays(today,10)}});
   await record(301,'employees','CMPL900','Dinesh Sahu',{siteId:majri.id,officeData:{'Designation *':'Mechanic','Joining Date *':'2026-01-10'}});
@@ -94,7 +96,7 @@ export async function dashboardScenario(pool){
   const board=createDashboard(pool,{payrollRead,log:message=>failures.push(message)});
   const tab=async(profile,name,more={})=>board.dashboard(profile,new URLSearchParams({tab:name,...more}));
   const part=(answer,title)=>answer.sections.find(section=>String(section.title||'').startsWith(title));
-  const tile=(answer,label)=>answer.sections[0].items.find(item=>item.label.startsWith(label));
+  const tile=(answer,label)=>answer.sections.find(section=>section.type==='tiles').items.find(item=>item.label.startsWith(label));
   const head=(answer,label)=>answer.hero.find(item=>item.label.startsWith(label));
   const list=(profile,spec,more={})=>board.dashboardList(profile,new URLSearchParams({list:JSON.stringify(spec),...more}));
 
@@ -109,18 +111,43 @@ export async function dashboardScenario(pool){
 
   // People: the joining form is merged into the line with its number; the pending one is not an employee yet.
   const overview=every.overview;
-  // The band on top of every tab: headcount with its six months, joined and left, away today, approvals waiting.
+  // The band of HR Analytics (owner, 15 Dec 2026, Dashboard and HR Analytics merged): headcount with its six months,
+  // joined and left with the months of Trend over, attrition, absent last month, approvals waiting. No "Away today".
+  assert.deepEqual(overview.hero.map(item=>item.label.split(',')[0]),['Active employees','Joined · left','Attrition','Absent','Approvals waiting']);
   assert.equal(head(overview,'Active employees').value,5);
   assert.equal(head(overview,'Active employees').spark.length,6);
   assert.equal(head(overview,'Active employees').spark.at(-1),5);
   assert.equal(head(overview,'Joined').value,'2 · 1');
-  assert.equal(head(overview,'Away today').value,2);
+  assert.match(head(overview,'Joined').note,/^12 months: \d+ · \d+$/);
   assert.equal(head(every.system,'Active employees').value,5);
   assert.deepEqual(overview.badges,{approvals:{n:3,tone:'bad'},documents:{n:1,tone:'bad'},leave:{n:1,tone:''}});
   assert.equal(tile(overview,'On leave today').value,1);
   assert.equal(tile(overview,'On OD today').value,1);
   assert.equal(head(overview,'Approvals waiting').value,3);
-  assert.equal(tile(overview,'Comp off waiting').value,1);
+  // Each figure once: comp off is on Leave & OD only; the joined-and-left chart follows Trend over; one attention card.
+  assert.equal(tile(overview,'Comp off waiting'),undefined);
+  assert.equal(tile(every.leave,'Comp off waiting').value,1);
+  assert.ok(tile(overview,'Marked Left, no leaving date'));
+  assert.deepEqual(overview.sections.map(one=>one.title).filter(Boolean),['Needs your attention','Headcount, month by month','Joined and left, month by month','Who we have','Approvals waiting, by type','People who punched, last 14 days','Site-wise position']);
+  // Owner, 15 Dec 2026 ("too much gaps"): every row of the Overview full, the attention list across the page.
+  assert.deepEqual(overview.sections.slice(1).map(one=>one.width||'full'),['full','half','half','half','half','half','full']);
+  assert.ok(part(overview,'Needs your attention').items.every(item=>['To act on','What stands out'].includes(item.group)));
+  for(const [key,answer] of Object.entries(every)){const titles=answer.sections.map(one=>one.title).filter(Boolean);assert.equal(new Set(titles).size,titles.length,`${key}: a part twice`);}
+  // No row left half empty (owner, 15 Dec 2026, "utlilize the gaps"): six columns, as src/Dashboard.tsx and dashboard.css lay them out.
+  const SPAN={full:6,wide:4,narrow:2,half:3,third:2},spanOf=one=>['tiles','heading'].includes(one.type)?6:SPAN[one.width||(['list','meter','steps','alerts','bars','columns','donut'].includes(one.type)?'half':'full')];
+  for(const [key,answer] of Object.entries(every)){let row=0,next=0;for(const one of answer.sections){const span=spanOf(one);if(row+span>6)assert.fail(`${key}: ${one.title} starts a row with ${6-row} columns empty before it`);if(one.tall)next+=span;row+=span;if(row===6){row=next;next=0;}}assert.deepEqual([row,next],[0,0],`${key}: the last row is not full`);}
+  assert.ok(part(every.people,'Who works where'));
+  assert.equal(part(every.people,'Details missing'),undefined);
+  assert.ok(part(every.documents,'Details missing, site-wise'));
+  assert.deepEqual(every.attendance.sections.filter(one=>one.type==='heading').map(one=>one.title.split(' ·')[0]),['Today','Month by month']);
+  assert.ok(part(every.leave,'Leave and out duty, site-wise').columns.some(column=>column.key==='p_leave'));
+  // Kind of work: the other kind's people, requests and locked days are left out of every figure.
+  const driving=await tab(admin,'overview',{kind:'driving'}),others=await tab(admin,'overview',{kind:'others'});
+  assert.deepEqual([driving.kind,head(driving,'Active employees').value,head(others,'Active employees').value],['driving',2,3]);
+  assert.deepEqual([head(driving,'Approvals waiting').value,head(others,'Approvals waiting').value],[2,2]);
+  assert.deepEqual((await list(admin,{k:'people',f:'active'},{kind:'driving'})).rows.map(row=>row.name).sort(),['Ramesh Kumar','Vijay Patel']);
+  const drivingDays=part(await tab(admin,'attendance',{kind:'driving'}),'Biometric attendance, site-wise').rows.find(row=>row.site===majri.name);
+  assert.deepEqual([drivingDays.present,drivingDays.absent],[0,0]);
   assert.equal(tile(overview,'Biometric file today').value,'1 / 2');
   const sites=part(overview,'Site-wise position');
   const majriRow=sites.rows.find(row=>row.site===majri.name),sastiRow=sites.rows.find(row=>row.site===sasti.name);
@@ -146,6 +173,9 @@ export async function dashboardScenario(pool){
   assert.deepEqual(section('Identity').items.filter(item=>item.value==='On record').map(item=>item.label),['Bank account','UAN','Aadhaar number','Mobile number']);
   assert.ok(!JSON.stringify(ramesh).includes('100200300'),'the numbers themselves are not sent');
   assert.deepEqual(section('Documents').items[0].note,'Expired 5 days ago');
+  // Read from the workbook columns, as the Employee Master's Bank Details and Job & Posting show them.
+  assert.deepEqual(section('Job').items.filter(item=>['Date of joining','Salary scheme'].includes(item.label)).map(item=>item.value),['01-02-2020','HPC']);
+  assert.deepEqual((await list(admin,{k:'people',f:'noBank'})).rows.map(row=>row.name).sort(),['Anil Singh','Dinesh Sahu']);
   assert.deepEqual(section('Requests').rows.map(row=>[row.kind,row.code,row.status]),[['Leave','LR-1','Approved']]);
   const leave=await list(admin,section('Requests').rows[0].open);
   assert.equal(leave.detail.name,'Leave · LR-1');
@@ -193,7 +223,8 @@ export async function dashboardScenario(pool){
   assert.equal(tile(payroll,'To pay').value,'₹ 85,000');
   assert.equal(part(payroll,'Sr 1').rows[0].locked,'30 / 30');
   assert.match(part(payroll,'Sr 2').text,/not given to your login/);
-  assert.equal(part(payroll,'Kept in HR Pulse').items.find(item=>item.label==='Still to recover').value,'₹ 6,000');
+  assert.equal(tile(payroll,'Loans still to recover').value,'₹ 6,000');
+  assert.equal(part(payroll,'Kept in HR Pulse'),undefined);
   assert.ok(asked.every(([actor])=>actor==='head.office'));
   const days=await board.dashboardList(admin,new URLSearchParams({list:JSON.stringify({k:'pay',list:'days',site:'Majri OC'}),month:'2026-11'}));
   assert.deepEqual([days.rows.length,days.rows[0].state,days.rows[0].day],[1,'Locked','01-11-2026']);
@@ -277,6 +308,22 @@ export async function dashboardScenario(pool){
   await assert.rejects(list(majriHr,{k:'marks',mark:'present',site:sasti.id}),{status:403});
   await assert.rejects(list(majriHr,{k:'allocations',f:'active'}),{status:403});
   assert.deepEqual((await list(majriHr,{k:'sites'})).rows.map(row=>row.site),[majri.name]);
+  // HR Analytics (hr-analytics.mjs): every tab reads on the real tables, for every site and for one site's login, for
+  // every period and kind of work, and every list behind its figures reads (its SQL is checked here, nowhere else).
+  const analysed=(profile,more)=>board.hrAnalytics(profile,new URLSearchParams(more));
+  const analyticsSpecs=section=>[...(section.items||[]).map(item=>item.list),...Object.values(section.totalLists||{}),...(section.series||[]).flatMap(line=>line?.lists||[]),
+    ...(section.rows||[]).flatMap(row=>[row.list,row.open,...(Array.isArray(row.lists)?row.lists:Object.values(row.lists||{}))])].filter(Boolean);
+  for(const profile of [admin,majriHr])for(const months of ['12','3'])for(const kind of ['all','driving','others'])for(const [key] of ANALYTICS_TABS){
+    const answer=await analysed(profile,{tab:key,months,kind});
+    assert.ok(answer.sections.length>0&&answer.hero.length===4,`HR Analytics ${key}`);
+    for(const section of answer.sections)assert.ok(!(section.type==='missing'&&section.kept!==false&&!/Payroll Management|salary sheet/i.test(section.text)),`HR Analytics ${key}: ${section.title}: ${section.text}`);
+    if(profile!==admin||months!=='12')continue;
+    for(const section of [{items:answer.hero},...answer.sections])for(const spec of analyticsSpecs(section))await follow(spec,{},1,`analytics ${key}`);
+  }
+  for(const spec of [{k:'aMarks',mark:'absent',from:'2026-01',to:'2026-11',kind:'all',site:majri.id},{k:'aMarks',mark:'due',from:'2026-01',to:'2026-11',kind:'driving',site:majri.id,dow:'1'},
+    {k:'aLeave',what:'od',from:'2026-01',to:'2026-11',kind:'all'},{k:'aIncrements',from:'2026-01',to:'2026-11'},{k:'aSheets',month:'2026-11'}])await follow(spec,{},2,'analytics named');
+  await assert.rejects(analysed(majriHr,{tab:'overview',site:sasti.id}),{status:403});
+  assert.ok(!JSON.stringify(await analysed(majriHr,{tab:'overview'})).includes(sasti.name),'a site login never sees another site');
   assert.deepEqual(failures,[]);
 }
 

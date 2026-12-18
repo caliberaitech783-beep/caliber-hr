@@ -1,6 +1,7 @@
 import {useEffect,type ReactNode} from 'react';
 import {X} from 'lucide-react';
 import './master-page.css';
+import './side-panels.css';
 
 /* Shared pieces of the Master Configuration pages rebuilt on 12 Dec 2026 (owner: "rebuild all this 4 tabs", built as in
    docs/Master-Configuration-Tabs-Preview.html): a side panel that opens only when needed, and a row of filter pills. */

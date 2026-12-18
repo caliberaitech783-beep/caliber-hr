@@ -1,13 +1,17 @@
-// Read the page, count and site choices from one snapshot. Materializing lines
+// A line's Status as the chips of Employee Master group it: upper case, blank as '-' (owner, 16 Dec 2026, the redesign).
+export const statusKeySql = data => `COALESCE(NULLIF(upper(btrim(${data}->>'status')),''),'-')`;
+
+// Read the page, count, site choices and status counts from one snapshot. Materializing lines
 // prevents the expensive workbook-source filters being repeated for each read.
-export async function employeeRegisterPage(pool, {lines, scope, site, search, page, pageSize, numberSql}) {
+export async function employeeRegisterPage(pool, {lines, scope, site, search, status='', page, pageSize, numberSql}) {
   const result = await pool.query(`${lines},
     visible AS MATERIALIZED (
       SELECT * FROM lines WHERE ($1::uuid[] IS NULL OR site_id=ANY($1))
     ),
     matching AS MATERIALIZED (
       SELECT * FROM visible WHERE ($2='' OR site_code=$2)
-        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',data->>'department',data->>'designation')),lower($3))>0)
+        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',regexp_replace(data->>'employeeId','^CMPL','CMLL','i'),data->>'department',data->>'designation')),lower($3))>0)
+        AND ($6='' OR ${statusKeySql('data')}=$6)
     ),
     page_rows AS (
       SELECT id,name,site_id,site_name,site_code,data,source FROM matching
@@ -36,9 +40,16 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, pa
       COALESCE((SELECT jsonb_agg(to_jsonb(p)-'name' ORDER BY lower(p.name),p.id) FROM page_details p),'[]'::jsonb) AS rows,
       COALESCE((SELECT jsonb_agg(to_jsonb(s)) FROM (
         SELECT DISTINCT site_code,site_name,source FROM visible WHERE site_code<>''
-      ) s),'[]'::jsonb) AS sites`, [scope,site,search,pageSize,(page-1)*pageSize]);
-  const {total,rows,sites} = result.rows[0];
-  return [{rows:[{total}]},{rows},{rows:sites}];
+      ) s),'[]'::jsonb) AS sites,
+      -- The chips count the site and search whatever status is chosen, so every chip can still be picked.
+      COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.count DESC,c.key) FROM (
+        SELECT ${statusKeySql('data')} AS key,min(btrim(data->>'status')) AS label,count(*) AS count FROM visible
+        WHERE ($2='' OR site_code=$2)
+          AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',regexp_replace(data->>'employeeId','^CMPL','CMLL','i'),data->>'department',data->>'designation')),lower($3))>0)
+        GROUP BY 1
+      ) c),'[]'::jsonb) AS statuses`, [scope,site,search,pageSize,(page-1)*pageSize,status]);
+  const {total,rows,sites,statuses} = result.rows[0];
+  return [{rows:[{total}]},{rows},{rows:sites},{rows:statuses??[]}];
 }
 
 // The column names found in the workbooks and joining forms of every employee the login sees. Reading them unpacks

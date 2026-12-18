@@ -1,0 +1,31 @@
+/* Side panels (SidePanel `.mp-drawer`, Shift Master's `.sm-drawer`) are purple: caliber-theme.css paints every
+   `.app aside` with the Caliber gradient. Owner, 15 Dec 2026, on the recruitment panel ("black font is not
+   readable...make it white"), then "make the other side panels white text too": the words on the purple are white,
+   and whatever sits on a white or light box of its own (inputs, buttons, notes, table headings) keeps its dark text. */
+.app aside:is(.mp-drawer,.sm-drawer) :is(h1,h2,h3,h4,h5,label,legend,p,dt,dd,li,small,span,strong,b,em,summary,td,caption,div,fieldset,a:not([class])):not(:is(
+  input,select,textarea,option,button,th,thead,.error,.bad,.cp-bad,.tp-error,.mp-calc,.shift-help,.mp-no,.tp-best,.stp-check,
+  [class*=ghost],.cp-btn,.shift-pick,.primary,.mp-add,.shift-add,.rect-otp,.rect-otp-enter,.roster-saved,.roster-hint,
+  [class*=chip],[class*=badge],.tp-ring,
+  button *,.rect-otp *,.rect-otp-enter *,.roster-saved *,.roster-hint *,[class*=chip] *,[class*=badge] *,.tp-ring *,th *,.error *,.bad *,.cp-bad *,.tp-error *,.mp-calc *,.shift-help *,.mp-no *,.tp-best *,[class*=ghost] *,.cp-btn *)){color:#fff}
+
+/* Quieter words: light, not white */
+.app aside:is(.mp-drawer,.sm-drawer) :is(.mp-sub,.sm-sub,.mp-note,.mp-dim,.mp-small,.cp-mut,.tp-small,.tp-kv dt,.rc-hint,.rc-facts dt,
+  .help-text,.mp-found em,.rc-history small):not(:is(button,.error *,.bad *,.mp-calc *,.rect-otp *,.mp-no *)){color:#eadcf5}
+/* Words that carry a meaning keep it, in a shade that reads on the purple */
+.app.app aside:is(.mp-drawer,.sm-drawer) :is(.cp-goodtext,.tp-ok,.tp-band.ok,.rc-good){color:#a8f0c8}
+.app aside:is(.mp-drawer,.sm-drawer) :is(.cp-warntext,.roster-warn,.rc-warn,.tp-band.warn):not(.rect-otp *){color:#ffd98a}
+.app.app aside:is(.mp-drawer,.sm-drawer) :is(.tp-band.info){color:#c4d8ff}
+.app aside:is(.mp-drawer,.sm-drawer) :is(.tp-band.bad,.mp-danger:not(button),p[role=alert]):not(.error){color:#ffc2cb}
+/* Steps of a form: the step in hand white, the others light */
+.app.app aside:is(.mp-drawer,.sm-drawer) .mp-steps,.app.app aside:is(.mp-drawer,.sm-drawer) .mp-steps li{color:#cdb8e6}
+.app.app.app aside:is(.mp-drawer,.sm-drawer) .mp-steps .on{color:#fff}
+/* A light box in a panel keeps dark words, the boxes to type in too */
+.app aside:is(.mp-drawer,.sm-drawer) :is(.rect-otp,.rect-otp-enter){color:#3d3548}
+.app aside:is(.mp-drawer,.sm-drawer) :is(input,select,textarea){color:#1f1a26}
+.app aside:is(.mp-drawer,.sm-drawer) :is(input,textarea)::placeholder{color:#7d7389}
+.app.app aside:is(.mp-drawer,.sm-drawer) .mp-found li.mp-no{color:#6d6079}
+/* A main button in a panel (Talent Pool's "Send to Trial Form") has white words and no fill of its own: the Caliber
+   fill, with a thin light edge so it stands out on the purple. The score in a ring sits on white. */
+.app aside:is(.mp-drawer,.sm-drawer) button.mp-add{background:linear-gradient(110deg,#522e90,#a92b79);box-shadow:0 0 0 1px #ffffff80}
+.app aside:is(.mp-drawer,.sm-drawer) .tp-ring b{color:#3d3548}
+.app aside:is(.mp-drawer,.sm-drawer) .tp-ring-x b{color:#b3303f}

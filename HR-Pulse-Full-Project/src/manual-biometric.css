@@ -37,6 +37,8 @@
 .dat-code.dat-hd,.dat-day>button.dat-hd{background:#e6f1fb;color:#0c447c;border-color:#b5d4f4}
 .dat-code.dat-a,.dat-day>button.dat-a{background:#fcebeb;color:#791f1f;border-color:#f7c1c1}
 .dat-code.dat-mp,.dat-day>button.dat-mp{background:#eeedfe;color:#3c3489;border-color:#cecbf6}
+/* MP with one punch only, In or Out (14 Dec 2026): pink. More than one punch without a pair keeps the blue above. */
+.dat-code.dat-mp-one,.dat-day>button.dat-mp-one{background:#fcd9ea;color:#8f1356;border-color:#f19cc6}
 .dat-code.dat-do,.dat-day>button.dat-do{background:#f1efe8;color:#444441;border-color:#d3d1c7}
 .dat-code.dat-hm,.dat-day>button.dat-hm{background:#fff;color:#8a4b06;border-color:#e8b46b;border-style:dashed}
 .dat-grid{width:max-content;min-width:100%}
@@ -89,6 +91,8 @@
 .dat-grid .dat-day>button.dat-marked::after{content:'';position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#534ab7}
 /* Rule 5c: In → Out more than 16 h (up to 24 h) is P in violet. */
 .dat-code.dat-p-violet,.dat-day>button.dat-p-violet{background:#f1e2fb;color:#5c1a7d;border-color:#d4a6ee}
+/* Rule 12 (owner, 15 Dec 2026): roster change day, night shift then day shift with 4 h concession: light purple, dashed. */
+.dat-code.dat-p-roster,.dat-day>button.dat-p-roster{background:#eeedfe;color:#3c3489;border:2px dashed #534ab7}
 /* Employee attendance card (owner, 1 Dec 2026): a click on a name in Manual Biometric or Other Staff. */
 .dat-person-link{font-size:inherit;text-decoration:none;color:#3f1f8f;text-align:left}.dat-person-link:hover strong,.dat-person-link:focus-visible strong{text-decoration:underline}
 .modal.emp-card{width:min(1240px,100%);max-height:94vh;padding:20px 22px}

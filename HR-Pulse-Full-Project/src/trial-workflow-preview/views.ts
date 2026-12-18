@@ -1,6 +1,7 @@
 import {date, dateTime, DOCS, equipment, indiaDay, indiaTime, isClearedForJoining, isOtpRole, ROLES, status, votesText, type Outcome, type Role, type Trial} from './records';
 import {regionalHrFor} from './routing';
 import {siteDisplayName} from '../siteNames';
+import {timeTaken} from '../timeTaken';
 
 const escapes: Record<string,string> = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 export const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g,char=>escapes[char]);
@@ -22,6 +23,60 @@ export function overviewTable(records: Trial[], canOpenJoining = false) {
     <tr><td class="mono">${esc(row.formNo)}</td><td>${candidateLink(row)}<div class="muted small">${esc(row.mobile)}</div></td>
     <td>${siteCell(row.site)}</td><td>${esc(row.post)}</td><td>${esc(equipment(row))}</td><td>${esc(row.experience)}${row.experience?' yrs':''}</td>
     <td>${esc(row.referredBy)}</td><td>${esc(dateTime(row.trialDate))}</td><td>${resultPill(row)}</td><td>${stagePill(row)}${canOpenJoining&&isClearedForJoining(row)?` <button type="button" class="btn pri sm" data-join-trial="${esc(row.id)}" aria-label="Open Step 2 for ${esc(row.name)}">Open Step 2</button>`:''}</td></tr>`).join(''));
+}
+/* All candidates as plain lines for Print/Export (owner, 15 Dec 2026: "i need the download for all this page"):
+ * the lines the list shows (search and stage), one value a column, mobile and region apart. */
+/* Owner, 15 Dec 2026: "who has approved and how much time taken and date and time" in the Excel. Each step of the route
+ * has its decision, who gave it, its India date and time, and the time since the step before it. */
+const STEP_KEYS = ['hr','trainer','pm','ohr','rhr','director'] as const;
+const STEP_WORD: Record<string,string> = {hr:'submitted',trainer:'result'};
+const stepColumns = STEP_KEYS.flatMap(key=>{
+  const label=ROLES[key];
+  return [
+    ...(key==='hr'?[]:[{key:key+'Action',label:`${label} – ${STEP_WORD[key]||'decision'}`}]),
+    {key:key+'By',label:`${label} – ${key==='hr'?'submitted by':'by'}`},
+    {key:key+'On',label:`${label} – date & time`},
+    ...(key==='hr'?[]:[{key:key+'Took',label:`${label} – time taken`}]),
+  ];
+});
+export const OVERVIEW_COLUMNS = [
+  {key:'formNo',label:'Form no.'},{key:'name',label:'Candidate'},{key:'mobile',label:'Mobile'},{key:'site',label:'Site name'},
+  {key:'region',label:'Region'},{key:'post',label:'Post'},{key:'vehicle',label:'Vehicle'},{key:'experience',label:'Exp (yrs)'},
+  {key:'referredBy',label:'Referred by'},{key:'trialDate',label:'Trial date'},{key:'result',label:'Result'},{key:'status',label:'Status'},
+  ...stepColumns,
+  {key:'waitingWith',label:'Waiting with'},{key:'waitingFor',label:'Waiting for'},{key:'totalTime',label:'Total time taken'},
+  {key:'notes',label:'Approval notes'},
+];
+export {timeTaken};
+function approvalLine(row: Trial, now: number): Record<string,string> {
+  const signs=new Map(approvalSigns(row).map(sign=>[sign.key,sign]));
+  const line: Record<string,string>={};
+  let previous='';
+  for(const key of STEP_KEYS){
+    const sign=signs.get(key)!;
+    const at=sign.at||(key==='hr'?row.createdAt||'':'');
+    if(key!=='hr')line[key+'Action']=sign.action==='–'?'':sign.action;
+    line[key+'By']=sign.by;
+    line[key+'On']=at?dateTime(at):'';
+    if(key!=='hr')line[key+'Took']=at&&previous?timeTaken(previous,at):'';
+    if(at)previous=at;
+  }
+  const open=row.stage!=='done'&&row.stage!=='rejected';
+  line.waitingWith=open?ROLES[row.stage as keyof typeof ROLES]||'':'';
+  line.waitingFor=open&&previous?timeTaken(previous,now):'';
+  const submitted=signs.get('hr')?.at||row.createdAt||'';
+  line.totalTime=!open&&submitted&&previous?timeTaken(submitted,previous):'';
+  line.notes=approvalNotes(row).map(([who,note])=>`${who}: ${note}`).join('; ');
+  return line;
+}
+export function overviewLines(records: Trial[], now = Date.now()): Record<string,string>[] {
+  return records.map(row=>({
+    formNo:row.formNo||'',name:row.name||'',mobile:row.mobile||'',site:row.site?siteDisplayName(row.site):'',
+    region:(row.site&&regionalHrFor(row.site)?.region)||'',post:row.post||'',vehicle:equipment(row)||'',experience:row.experience||'',
+    referredBy:row.referredBy||'',trialDate:row.trialDate?dateTime(row.trialDate):'',
+    result:row.result==='PASS'?'PASS':row.result==='FAIL'?'FAIL':'Trial pending',status:status(row),
+    ...approvalLine(row,now),
+  }));
 }
 /* Two or more Driver Trainers: a Yes / No tick for every trainer; PASS only when all say Yes (owner, 20 Nov 2026). */
 function voteTable(draft: Outcome | undefined, prefix: string, disabled: string) {
@@ -115,7 +170,7 @@ export function resultDetails(row: Trial): [string,string][] {
     ['Trial conducted by',out?.trainer||''],...(out?.votes?.length?[['Trainer votes',votesText(out.votes)] as [string,string]]:[]),['Examiner remarks',out?.remarks||''],
   ];
 }
-export type ApprovalSign = {key: string; label: string; cls: 'ok'|'no'|'wait'; action: string; by: string; on: string};
+export type ApprovalSign = {key: string; label: string; cls: 'ok'|'no'|'wait'; action: string; by: string; on: string; at?: string};
 export function approvalSigns(row: Trial): ApprovalSign[] {
   const out=row.outcome;
   return Object.entries(ROLES).map(([key,label])=>{
@@ -124,7 +179,7 @@ export function approvalSigns(row: Trial): ApprovalSign[] {
       ||(key==='trainer'&&out&&row.result?{role:'trainer',action:'Trial result: '+row.result,by:out.trainer,at:out.at}:undefined);
     const cls=!entry?'wait':entry.action==='Rejected'||key==='trainer'&&row.result==='FAIL'?'no':'ok';
     const action=entry ? key==='trainer'?row.result:entry.action : row.stage===key?'Pending':'–';
-    return {key,label,cls,action:action||'',by:entry?.by||'',on:entry?.at?dateTime(entry.at):''};
+    return {key,label,cls,action:action||'',by:entry?.by||'',on:entry?.at?dateTime(entry.at):'',at:entry?.at||''};
   });
 }
 export function approvalNotes(row: Trial): [string,string][] {

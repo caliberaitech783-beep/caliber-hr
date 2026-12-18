@@ -16,6 +16,7 @@
 //   the HPC rate of the skill category. Skill: Pulse-II's line, else the joining record / the one Employee Master line.
 // HPC (owner's note): basic days = paid days, at most 26; x = the days above 26. A-BASIC = rate × basic days, B-OTHER
 //   ALLOWANCE = the earned wages − A-Basic (rate × x). Every other column stays in its place, as in the salary.
+import {payrollSiteName} from './payroll-sites.mjs';
 import {LPC_DAYS_MAX,LPC_PF,employeeNumber,lpcRate} from './lpc-rule.mjs';
 import {siteIds} from './scope.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
@@ -99,7 +100,7 @@ export function createLpcConvert(pool,{request=fetch,key=()=>process.env.MIS_SYN
     const sheet=await sheetOf(SITE_NAMES[site.code]||site.name,month,scheme);
     const lines=Array.isArray(sheet.lines)?sheet.lines:[];
     // phRuleMissing: lines saved before Pulse-II paid PH-P as ex-gratia; their earning and gross still hold the PH-P days.
-    const head={site:site.name,misSite:sheet.site||'',month,scheme,schemeLabel:CONVERT_SCHEMES[scheme],run:sheet.run||null,lpcDaysMax:LPC_DAYS_MAX,
+    const head={site:payrollSiteName(site),misSite:sheet.site||'',month,scheme,schemeLabel:CONVERT_SCHEMES[scheme],run:sheet.run||null,lpcDaysMax:LPC_DAYS_MAX,
       phRuleMissing:lines.filter(line=>line.phPaidDays==null).length};
     if(scheme==='HPC')return {...head,people:lines.map(line=>({...who(line),skill:String(line.skill||''),...convertHpc(line)}))};
     // Non-HPC: the wage rate of each person, read after Pulse-II answered.

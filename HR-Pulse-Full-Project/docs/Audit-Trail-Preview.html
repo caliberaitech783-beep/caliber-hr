@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse Audit Trail preview</title>
+<meta name="claude:search" content="A clickable preview of an HR software's Audit Trail page. It lists every deletion, edit and cancellation with the user, India date and time, IP address, browser and device, and opens each line in a side panel with old and new values. Tabs filter by action, user and record history, and a settings tab shows Telegram alerts and open decisions. Also called an activity log, change log or audit log viewer.">
+<style>
+:root{color-scheme:light dark;
+ --brand:#522e90;--brand2:#6a4ce2;
+ --bg:light-dark(#f6f3fa,#130d1f);--card:light-dark(#fff,#1d1530);--ink:light-dark(#1f1830,#f1ecfa);--ink2:light-dark(#655d7a,#b5abc9);
+ --line:light-dark(#e6dff0,#33284a);--soft:light-dark(#f3eff9,#261c3b);
+ --good:light-dark(#0a7a45,#5fd69a);--goodbg:light-dark(#e3f6ea,#123323);
+ --warn:light-dark(#8a4b00,#ffbf66);--warnbg:light-dark(#ffedd1,#3a2709);
+ --bad:light-dark(#a3221b,#ff8a80);--badbg:light-dark(#fde3e1,#3d1512);
+ --info:light-dark(#1d5fb4,#8ab8ff);--infobg:light-dark(#e2eefc,#13264a);
+ --vio:light-dark(#4b2aa8,#c4b2ff);--viobg:light-dark(#ebe5fb,#2a2050);
+ --mute:light-dark(#4c4460,#cfc6e0);--mutebg:light-dark(#efeaf7,#2b2340);
+ --old:light-dark(#fde3e1,#3d1512);--new:light-dark(#e3f6ea,#123323)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1440px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:light-dark(#fff8e1,#2e2508);border:1px solid light-dark(#f1dfa0,#5a4a14);color:light-dark(#6b4e00,#f3d27a);border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.sample label{display:flex;gap:8px;align-items:center;font-weight:600}
+.sample select{border:1px solid light-dark(#e0cd86,#5a4a14);background:var(--card);border-radius:8px;padding:6px 8px;font-size:15px}
+.hero{border-radius:22px;padding:22px 24px;color:#fff;background:linear-gradient(120deg,#2e1763,#522e90 50%,#6a4ce2);box-shadow:0 14px 34px -18px rgba(60,30,130,.7)}
+.htop{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.hero h1{margin:0;font-size:clamp(26px,3.4vw,36px);line-height:1.05}
+.hero p{margin:6px 0 0;opacity:.85;font-size:14px}
+.htools{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;position:relative}
+.hbtn{background:#fff;color:var(--brand);border:0;border-radius:11px;padding:10px 16px;font-weight:700;min-height:44px}
+.hbtn.ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35)}
+.menu{position:absolute;right:0;top:50px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px -18px rgba(0,0,0,.5);padding:6px;z-index:5;min-width:220px;display:none}
+.menu.on{display:block}.menu button{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 12px;border-radius:8px}
+.menu button:hover{background:var(--soft)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:18px}
+.stat{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.22);border-radius:16px;padding:12px 15px;text-align:left;color:#fff;min-height:44px}
+.stat:hover{background:rgba(255,255,255,.2)}
+.stat .l{font-size:13px;opacity:.88}.stat .v{font-size:32px;font-weight:700;line-height:1.15}.stat .s{font-size:12.5px;opacity:.85}
+.stat.alert{background:rgba(255,90,80,.25);border-color:rgba(255,170,160,.55)}
+.tabs{display:flex;gap:4px;margin:18px 0 14px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{background:none;border:0;padding:11px 14px;font-weight:600;color:var(--ink2);border-bottom:3px solid transparent;white-space:nowrap;display:flex;gap:7px;align-items:center;min-height:44px}
+.tab.on{color:var(--ink);border-bottom-color:var(--brand2)}
+.tab .n{background:var(--mutebg);color:var(--mute);border-radius:99px;padding:0 8px;font-size:12.5px}
+.tab.on .n{background:var(--viobg);color:var(--vio)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.bar input,.bar select{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 11px;font-size:16px;min-height:44px}
+.bar input[type=search]{flex:1 1 220px;max-width:360px}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px;flex-wrap:wrap}
+.seg button{border:0;background:none;border-radius:8px;padding:7px 11px;font-weight:600;color:var(--ink2);min-height:38px}
+.seg button.on{background:var(--viobg);color:var(--vio)}
+.check{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink2)}
+.check input{width:20px;height:20px}
+.count{font-size:13.5px;color:var(--ink2);margin:0 0 8px}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:2px 9px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.good{background:var(--goodbg);color:var(--good)}.warn{background:var(--warnbg);color:var(--warn)}.bad{background:var(--badbg);color:var(--bad)}
+.info{background:var(--infobg);color:var(--info)}.violet{background:var(--viobg);color:var(--vio)}.plain{background:var(--mutebg);color:var(--mute)}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 13px;font-weight:600;min-height:40px}
+.btn:hover{border-color:var(--brand2)}.btn.pri{background:var(--brand2);border-color:var(--brand2);color:#fff}
+.muted{color:var(--ink2)}.small{font-size:13px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:13px;text-align:left;color:var(--ink2);font-weight:600;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--soft)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+tbody tr{cursor:pointer}tbody tr:hover td{background:var(--soft)}
+tr.faint td{opacity:.7}
+.who b{display:block}.when b{display:block;white-space:nowrap}
+.flag{display:inline-block;margin:3px 4px 0 0}
+.chg{font-size:13.5px}.chg s{color:var(--bad);text-decoration-color:var(--bad)}.chg ins{color:var(--good);text-decoration:none;font-weight:600}
+/* side panel */
+.shade{position:fixed;inset:0;background:rgba(20,10,40,.45);display:none;z-index:20}
+.shade.on{display:block}
+.drawer{position:fixed;top:0;right:0;height:100%;width:min(560px,100%);background:var(--card);color:var(--ink);z-index:21;transform:translateX(102%);transition:transform .2s;overflow-y:auto;box-shadow:-20px 0 40px -20px rgba(0,0,0,.5)}
+.drawer.on{transform:none}
+@media(prefers-reduced-motion:reduce){.drawer{transition:none}}
+.dh{padding:18px 20px;background:linear-gradient(120deg,#2e1763,#522e90);color:#fff;position:sticky;top:0;z-index:1}
+.dh h2{margin:4px 0 2px;font-size:22px;line-height:1.15}.dh .x{float:right;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:10px;width:44px;height:44px;font-size:20px}
+.db{padding:16px 20px 30px;display:grid;gap:14px}
+.box{border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.box h3{margin:0 0 8px;font-size:14px;color:var(--ink2);font-weight:600}
+.kv{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:4px 12px;font-size:14px}
+.kv dt{color:var(--ink2)}.kv dd{margin:0;overflow-wrap:anywhere}
+.diff th,.diff td{font-size:13.5px;padding:7px 8px}
+.diff td.o{background:var(--old)}.diff td.n{background:var(--new)}
+.diff tr{cursor:default}.diff tbody tr:hover td{background:inherit}
+.seal{font-size:13px;color:var(--ink2);display:flex;gap:8px;align-items:flex-start}
+.tl{display:grid;gap:0;border-left:3px solid var(--line);margin-left:8px}
+.tli{position:relative;padding:4px 0 14px 18px}
+.tli:before{content:"";position:absolute;left:-9px;top:8px;width:15px;height:15px;border-radius:50%;background:var(--card);border:3px solid var(--brand2)}
+.tli button{background:none;border:0;padding:0;text-align:left;color:inherit;width:100%}
+.tli button:hover b{text-decoration:underline}
+/* users */
+.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.ucard{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;text-align:left;width:100%}
+.ucard:hover{border-color:var(--brand2)}
+.uh{display:flex;gap:10px;align-items:center}
+.av{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px;flex:none;background:var(--brand2)}
+.ust{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:12px;text-align:center}
+.ust div{background:var(--soft);border-radius:10px;padding:6px 2px}.ust b{display:block;font-size:19px}
+.ust span{font-size:12px;color:var(--ink2)}
+/* settings */
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}
+.rule{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
+.rule:last-child{border-bottom:0}
+.sw{position:relative;width:48px;height:28px;flex:none;margin-top:2px}
+.sw input{opacity:0;width:100%;height:100%;margin:0;position:absolute;cursor:pointer}
+.sw span{position:absolute;inset:0;border-radius:99px;background:var(--line);transition:.15s;pointer-events:none}
+.sw span:after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.15s}
+.sw input:checked+span{background:var(--good)}.sw input:checked+span:after{left:23px}
+.sw input:focus-visible+span{outline:3px solid var(--brand2);outline-offset:2px}
+.tg{background:light-dark(#e8f3fb,#10263a);border-radius:14px;padding:12px 14px;font-size:14px;white-space:pre-line;border:1px solid light-dark(#cfe3f3,#1d3d5c)}
+.q{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--card)}
+.q h3{margin:0 0 6px;font-size:16px}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.opt{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px;font-weight:600;min-height:44px;text-align:left}
+.opt.on{border-color:var(--brand2);background:var(--viobg);color:var(--vio)}
+.opt small{display:block;font-weight:400;color:var(--ink2)}
+ul.caps{margin:6px 0 0;padding-left:18px}ul.caps li{margin:3px 0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f1830;color:#fff;padding:12px 18px;border-radius:12px;z-index:30;display:none;max-width:min(560px,92vw);font-size:14px}
+.toast.on{display:block}
+.hide{display:none!important}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;white-space:normal;color:var(--ink2);font-size:12.5px}.stack td:empty{display:none}.ust{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+<div class="wrap">
+ <div class="sample"><span>Preview with sample people and sample lines; nothing here is real data.</span>
+  <label for="viewAs">Viewing as
+   <select id="viewAs"><option value="all">Director / Admin (all sites)</option><option value="Majri OC">Site HR, Majri OC (own site only)</option></select></label>
+ </div>
+
+ <section class="hero">
+  <div class="htop">
+   <div><h1>Audit Trail</h1><p id="heroSub">Every deletion, edit and cancellation, with who, when (India time) and from which device. Lines cannot be changed or removed.</p></div>
+   <div class="htools">
+    <button class="hbtn ghost" id="refresh" type="button">Refresh</button>
+    <button class="hbtn" id="exportBtn" type="button" aria-haspopup="true" aria-expanded="false">Print/Export ▾</button>
+    <div class="menu" id="exportMenu" role="menu">
+     <button type="button" role="menuitem" data-x="PDF">Download as PDF</button>
+     <button type="button" role="menuitem" data-x="Excel">Download as Excel</button>
+     <button type="button" role="menuitem" data-x="Smart Print">Smart Print</button>
+    </div>
+   </div>
+  </div>
+  <div class="stats" id="stats"></div>
+ </section>
+
+ <nav class="tabs" id="tabs" aria-label="Audit Trail tabs"></nav>
+
+ <section id="v-list">
+  <div class="bar">
+   <div class="seg" id="range" role="group" aria-label="Dates"></div>
+   <input type="search" id="q" placeholder="Search user, employee, record, IP…" aria-label="Search">
+   <select id="fUser" aria-label="User"></select>
+   <select id="fSite" aria-label="Site"></select>
+   <select id="fMod" aria-label="Module"></select>
+   <label class="check"><input type="checkbox" id="fFlag"> Flagged only</label>
+   <label class="check"><input type="checkbox" id="fMore"> Also sign-ins and downloads</label>
+  </div>
+  <p class="count" id="count"></p>
+  <div class="card" style="padding:0"><div class="scroll"><table class="stack" id="tbl">
+   <thead><tr><th>When (IST)</th><th>User</th><th>Action</th><th>Module and record</th><th>What changed</th><th>System</th></tr></thead>
+   <tbody id="rows"></tbody></table></div>
+   <p class="muted small" id="empty" style="padding:16px;margin:0;display:none">No line matches these filters.</p>
+  </div>
+ </section>
+
+ <section id="v-users" class="hide">
+  <p class="count">Each person's actions in the dates chosen above. Press a card to see their lines.</p>
+  <div class="ugrid" id="ugrid"></div>
+ </section>
+
+ <section id="v-record" class="hide">
+  <div class="bar">
+   <input type="search" id="rq" value="CMLL6667" placeholder="Employee ID, form or record number" aria-label="Record to trace">
+   <span class="muted small">Everything ever done to one employee or record, across every module, oldest first.</span>
+  </div>
+  <div class="card"><div id="rhead"></div><div class="tl" id="rtl"></div></div>
+ </section>
+
+ <section id="v-alerts" class="hide">
+  <div class="grid2">
+   <div class="card">
+    <h2 style="margin:0 0 4px;font-size:20px">Telegram alerts on CMLLHRBOT</h2>
+    <p class="muted small" style="margin:0 0 6px">To the Directors and the admin login. Never to the person who did the action. Switch on what you want.</p>
+    <div id="rules"></div>
+   </div>
+   <div class="card">
+    <h2 style="margin:0 0 10px;font-size:20px">What the Directors would get</h2>
+    <div class="tg" id="tgMass"></div>
+    <div class="tg" style="margin-top:10px" id="tgDaily"></div>
+   </div>
+  </div>
+ </section>
+
+ <section id="v-decide" class="hide">
+  <div class="grid2">
+   <div style="display:grid;gap:12px" id="questions"></div>
+   <div class="card">
+    <h2 style="margin:0 0 6px;font-size:20px">What every line will hold</h2>
+    <ul class="caps">
+     <li><b>User:</b> Pulse username, name, role and sites.</li>
+     <li><b>When:</b> date and time in India time, to the second, set by the server, never by the user's PC.</li>
+     <li><b>System:</b> IP address, browser and version, Windows / Android / iPhone, desktop or phone, screen size, and whether it came from the web page, a Telegram button or Pulse-II.</li>
+     <li><b>Session:</b> when that login signed in and which action of the session this was.</li>
+     <li><b>What:</b> module, record number, employee ID and name, the action, and the reason typed.</li>
+     <li><b>Edit:</b> every changed field, old value and new value.</li>
+     <li><b>Delete:</b> the whole record as it was, kept even after the record is gone.</li>
+     <li><b>Bulk:</b> one line for the action plus every record it touched.</li>
+     <li><b>Seal:</b> each line carries a seal of the line before, so a line removed straight from the database shows as a break.</li>
+    </ul>
+    <h3 style="margin:16px 0 4px;font-size:15px">Not possible from a website</h3>
+    <p class="muted small" style="margin:0">The PC's own name and its MAC address cannot be read by any browser. IP address, browser and device are as far as a website can go. Lines from before this change keep only what was saved then.</p>
+   </div>
+  </div>
+ </section>
+</div>
+
+<div class="shade" id="shade"></div>
+<div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle"><div class="dh"><button class="x" id="dClose" type="button" aria-label="Close">✕</button><div id="dSub" class="small" style="opacity:.85"></div><h2 id="dTitle"></h2><div id="dChips"></div></div><div class="db" id="dBody"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const TODAY='2026-12-15';
+const U={
+ 'priya.s':{n:'Priya Sharma',r:'Site HR',s:'Majri OC'},
+ 'amit.k':{n:'Amit Kale',r:'Office HR',s:'Majri OC'},
+ 'rakesh.y':{n:'Rakesh Yadav',r:'Site HR',s:'Jayant OB'},
+ 'neha.p':{n:'Neha Patil',r:'Payroll HR',s:'Chandrapur HO'},
+ 'sanjay.m':{n:'Sanjay Mishra',r:'Regional HR',s:'NCL sites'},
+ 'r.mehta':{n:'R. Mehta',r:'Director',s:'All sites'},
+ 'kavita.d':{n:'Kavita Deshmukh',r:'Site HR',s:'Sasti OC'},
+ 'hr.admin':{n:'HR Admin',r:'Admin',s:'All sites'}
+};
+const DEV={
+ a:{ip:'10.20.4.17',b:'Chrome 131',os:'Windows 11',dv:'Desktop, 1920×1080',via:'HR Pulse web page'},
+ b:{ip:'10.20.4.22',b:'Edge 131',os:'Windows 10',dv:'Desktop, 1366×768',via:'HR Pulse web page'},
+ c:{ip:'10.31.2.9',b:'Chrome 130',os:'Windows 11',dv:'Laptop, 1536×864',via:'HR Pulse web page'},
+ d:{ip:'203.0.113.48',b:'Chrome 131',os:'Android 14',dv:'Phone, 412×915',via:'HR Pulse web page'},
+ e:{ip:'10.12.0.5',b:'Firefox 133',os:'Windows 11',dv:'Desktop, 1920×1080',via:'HR Pulse web page'},
+ f:{ip:'—',b:'Telegram',os:'iPhone',dv:'Phone',via:'CMLLHRBOT button'},
+ g:{ip:'203.0.113.91',b:'Safari 18',os:'iPhone (iOS 18)',dv:'Phone, 390×844',via:'HR Pulse web page'},
+ h:{ip:'10.40.1.3',b:'Chrome 131',os:'Windows 11',dv:'Desktop, 1600×900',via:'HR Pulse web page'}
+};
+// t, user, site, module, act, what, ref, emp, reason, ch (changes), snap, dev, n (bulk), items, flags, sess
+const L=[
+ {t:'2026-12-15 21:47:12',u:'priya.s',s:'Majri OC',m:'Leave Request',a:'Cancel',w:'Cancel approved leave (bulk)',ref:'37 leaves',emp:'37 employees',why:'Imported twice from the November sheet',dev:'d',n:37,items:['LR/26-27/0388 · CMLL6667 Sumant Kumar · 02–06 Nov','LR/26-27/0389 · CMLL7012 Ravi Thakre · 03–04 Nov','LR/26-27/0390 · CMLL7120 Manoj Dhote · 10–14 Nov','…and 34 more, each with its dates and days'],f:['Mass action','After hours','New device'],sess:'Signed in 21:39:05 · action 3 of the session'},
+ {t:'2026-12-15 18:05:40',u:'amit.k',s:'Majri OC',m:'Employee Master',a:'Edit',w:'Edit employee details',ref:'CMLL6667',emp:'CMLL6667 Sumant Kumar',why:'',ch:[['Bank account','XXXX 4521','XXXX 9876'],['IFSC','SBIN0001234','HDFC0004321'],['Bank name','State Bank of India','HDFC Bank']],dev:'a',f:['Bank details'],sess:'Signed in 09:12:04 · action 41 of the session'},
+ {t:'2026-12-15 16:22:03',u:'hr.admin',s:'Majri OC',m:'Employee Master',a:'Delete',w:'Remove this line',ref:'Line of CMLL7120',emp:'CMLL7120 Manoj Dhote',why:'Duplicate line',snap:{'Employee ID':'CMLL7120','Name':'MANOJ DHOTE','Site':'Majri OC','Designation':'DUMPER OPERATOR','Category':'SKILLED','Status':'(blank)','Contact':'98•••••310','Working Hours':'12 hours'},dev:'e',f:[],sess:'Signed in 15:58:30 · action 6 of the session'},
+ {t:'2026-12-15 15:10:18',u:'neha.p',s:'Majri OC',m:'Loan and Advances',a:'Edit',w:'Edit loan entry',ref:'LN-0412',emp:'CMLL7012 Ravi Thakre',why:'Sanction letter says ₹45,000',ch:[['Amount','₹50,000','₹45,000'],['Instalments','10','9'],['EMI','₹5,000','₹5,000']],dev:'b',f:[],sess:'Signed in 10:02:11 · action 18 of the session'},
+ {t:'2026-12-15 14:41:55',u:'r.mehta',s:'Majri OC',m:'Rectification',a:'Edit',w:'Attendance changed by Directors\' OTP',ref:'12 days',emp:'9 employees',why:'Machine 527 had no log, staff were on duty',ch:[['CMLL6667 · 03-11-2026','MP','P*'],['CMLL7012 · 03-11-2026','DO','P*'],['CMLL7210 · 04-11-2026','A','P*'],['…9 more days','','P*']],dev:'f',n:12,f:['Attendance'],sess:'Telegram button, OTP asked by amit.k at 14:30:02'},
+ {t:'2026-12-15 13:02:44',u:'rakesh.y',s:'Jayant OB',m:'OD Request',a:'Cancel',w:'Cancel OD',ref:'OD/26-27/0215',emp:'CMLL15210 Deepak Singh',why:'Duty changed, did not travel',ch:[['Status','PENDING (with HOD)','CANCELLED']],dev:'c',f:[],sess:'Signed in 08:55:47 · action 22 of the session'},
+ {t:'2026-12-15 12:30:09',u:'hr.admin',s:'All sites',m:'Mess Master',a:'Edit',w:'Save Mess Master',ref:'Mess Master v14',emp:'',why:'',ch:[['Majri OC · Non-Camp · HPC','₹102.50 a day','₹105.00 a day'],['Sasti OC · Camp · Non-HPC','₹500 a month','₹550 a month']],dev:'e',f:['Salary effect'],sess:'Signed in 11:48:20 · action 3 of the session'},
+ {t:'2026-12-15 11:15:31',u:'kavita.d',s:'Sasti OC',m:'Leave Request',a:'Delete',w:'Delete draft leave',ref:'LR/26-27/0455',emp:'CMLL9811 Sunil Ghodmare',why:'',snap:{'Request':'LR/26-27/0455','Employee':'CMLL9811 Sunil Ghodmare','Type':'PL · Paid Leave','From':'20-12-2026','To':'22-12-2026','Days':'3','Status':'DRAFT','Reason':'Family function'},dev:'h',f:[],sess:'Signed in 09:30:14 · action 7 of the session'},
+ {t:'2026-12-15 10:48:02',u:'sanjay.m',s:'Jayant OB',m:'Salary Hold',a:'Approve',w:'Release held salary',ref:'Nov 2026 · HPC',emp:'CMLL15502 Arvind Yadav',why:'Documents received',ch:[['Hold','On hold (₹18,240)','Released for payment']],dev:'g',f:['Salary effect'],sess:'Signed in 10:40:51 · action 2 of the session'},
+ {t:'2026-12-15 10:05:27',u:'priya.s',s:'Majri OC',m:'Attendance',a:'Delete',w:'Delete .DAT import',ref:'JNP2251900527_Nov.dat',emp:'',why:'Wrong machine file',snap:{'File':'JNP2251900527_Nov.dat','Machine':'JNP2251900527','Dates':'01-11-2026 to 30-11-2026','Punches':'8,412','Imported by':'priya.s on 02-12-2026, 11:20'},dev:'a',f:['Attendance'],sess:'Signed in 09:41:00 · action 4 of the session'},
+ {t:'2026-12-15 09:41:00',u:'priya.s',s:'Majri OC',m:'Sign-in',a:'Sign in',w:'Signed in to HR Pulse',ref:'',emp:'',why:'',dev:'a',f:[],sess:'New session'},
+ {t:'2026-12-15 09:52:18',u:'amit.k',s:'Majri OC',m:'Employee Master',a:'Download',w:'Download Bank Details (Excel)',ref:'412 lines',emp:'',why:'',dev:'a',f:['Bank details'],sess:'Signed in 09:12:04 · action 2 of the session'},
+ {t:'2026-12-14 19:20:44',u:'neha.p',s:'Chandrapur HO',m:'Salary Head Master',a:'Cancel',w:'Cancel salary head entry',ref:'SHM/26-27/000017',emp:'',why:'Wrong effective date',snap:{'Entry':'SHM/26-27/000017','Site':'Majri OC','Category':'C','Effective':'01-10-2026','BASIC':'1409','FOODALLOWANCE':'150'},dev:'b',f:['Salary effect'],sess:'Signed in 17:02:33 · action 12 of the session'},
+ {t:'2026-12-14 17:33:10',u:'rakesh.y',s:'Jayant OB',m:'Task Management',a:'Cancel',w:'Cancel task',ref:'T-0042',emp:'',why:'Merged into T-0040',ch:[['Status','In progress','Cancelled']],dev:'c',f:[],sess:'Signed in 08:50:12 · action 30 of the session'},
+ {t:'2026-12-14 16:02:55',u:'hr.admin',s:'Dudhichua OB West',m:'Biometric machines',a:'Delete',w:'Delete biometric machine',ref:'JNP2254000374',emp:'',why:'Machine replaced',snap:{'Serial':'JNP2254000374','Site':'Dudhichua OB West','Name':'Gate 2','Added':'12-08-2026','Punches kept':'Yes'},dev:'e',f:[],sess:'Signed in 15:40:09 · action 5 of the session'},
+ {t:'2026-12-14 14:12:37',u:'kavita.d',s:'Sasti OC',m:'Employee Master',a:'Edit',w:'Edit employee details',ref:'CMLL9811',emp:'CMLL9811 Sunil Ghodmare',why:'',ch:[['Designation','HELPER','DUMPER OPERATOR'],['Working Hours','8 hours','12 hours'],['Camp / Non-Camp','Not set','Non-Camp (Local)']],dev:'h',f:[],sess:'Signed in 09:01:44 · action 15 of the session'},
+ {t:'2026-12-14 12:40:08',u:'amit.k',s:'Majri OC',m:'Rectification',a:'Edit',w:'Unlock locked attendance',ref:'01–20 Nov 2026',emp:'All staff of the site',why:'Leave sheet received late',ch:[['Locked days','20 days, 319 staff','Unlocked']],dev:'a',n:20,f:['Attendance'],sess:'Directors\' OTP entered · signed in 09:10:30'},
+ {t:'2026-12-13 20:15:51',u:'priya.s',s:'Majri OC',m:'Leave Allocation',a:'Delete',w:'Delete site allocations',ref:'98 allocations',emp:'98 employees',why:'Wrong leave period, uploading again',dev:'d',n:98,items:['PL · LP-2026 · CMLL6667 Sumant Kumar · 15 days','PL · LP-2026 · CMLL7012 Ravi Thakre · 12 days','…and 96 more, each kept as it was'],f:['Mass action','After hours'],sess:'Signed in 20:02:17 · action 2 of the session'},
+ {t:'2026-12-13 15:30:26',u:'neha.p',s:'Majri OC',m:'Paid Training Master',a:'Cancel',w:'Cancel paid training form',ref:'PT-0031',emp:'CMLL7210 Rajesh Meshram',why:'Training postponed',snap:{'Form':'PT-0031','Employee':'CMLL7210 Rajesh Meshram','Type':'New vehicle / equipment','From':'10-12-2026','To':'14-12-2026','Amount':'₹2,500'},dev:'b',f:[],sess:'Signed in 14:05:51 · action 9 of the session'},
+ {t:'2026-12-13 11:05:12',u:'rakesh.y',s:'Jayant OB',m:'Recruitment',a:'Edit',w:'Close opening',ref:'REQ/26-27/014',emp:'',why:'Posts filled',ch:[['Status','Published','Closed'],['Careers page','Shown','Taken off']],dev:'c',f:[],sess:'Signed in 08:59:02 · action 11 of the session'},
+ {t:'2026-12-12 18:44:39',u:'sanjay.m',s:'Jayant OB',m:'Holiday Master',a:'Delete',w:'Delete holiday document',ref:'NCL-Holidays-2027.pdf',emp:'',why:'',snap:{'File':'NCL-Holidays-2027.pdf','Site':'Jayant OB','Size':'212 KB','Uploaded':'10-12-2026 by sanjay.m'},dev:'g',f:[],sess:'Signed in 18:30:22 · action 4 of the session'},
+ {t:'2026-12-12 10:20:00',u:'kavita.d',s:'Sasti OC',m:'Shift Master',a:'Edit',w:'Edit shift',ref:'Shift B',emp:'',why:'',ch:[['Start','14:00','15:00'],['End','22:00','23:00']],dev:'h',f:[],sess:'Signed in 09:58:40 · action 3 of the session'},
+ {t:'2026-12-11 16:55:14',u:'amit.k',s:'Majri OC',m:'Loan and Advances',a:'Cancel',w:'Cancel loan entry',ref:'LN-0399',emp:'CMLL6720 Prakash Nimje',why:'Entered under the wrong employee',snap:{'Loan':'LN-0399','Employee':'CMLL6720 Prakash Nimje','Type':'Salary Advance','Amount':'₹10,000','Recovered':'₹0'},dev:'a',f:[],sess:'Signed in 09:08:12 · action 27 of the session'}
+];
+const ACT={Delete:'bad',Edit:'info',Cancel:'warn',Approve:'good','Sign in':'plain',Download:'plain'};
+const EXTRA=['Sign in','Download'];
+const st={tab:'all',range:'7',q:'',user:'',site:'',mod:'',flag:false,more:false,view:'all'};
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+L.forEach((x,i)=>{x.id=48213-i;x.d=x.t.slice(0,10)});
+const day=s=>new Date(s+'T00:00:00');
+const dd=s=>{const[y,m,d]=s.slice(0,10).split('-');return d+'-'+m+'-'+y};
+function inRange(x){const diff=(day(TODAY)-day(x.d))/864e5;if(st.range==='1')return diff===0;if(st.range==='7')return diff<7;if(st.range==='m')return x.d.slice(0,7)===TODAY.slice(0,7);return true}
+const scoped=()=>L.filter(x=>st.view==='all'||x.s===st.view);
+function base(){return scoped().filter(x=>inRange(x)&&(st.more||!EXTRA.includes(x.a)))}
+function hay(x){const u=U[x.u],v=DEV[x.dev];return [x.u,u.n,x.s,x.m,x.a,x.w,x.ref,x.emp,x.why,v.ip,v.os,v.b,(x.ch||[]).flat().join(' ')].join(' ').toLowerCase()}
+function filtered(){const q=st.q.trim().toLowerCase();return base().filter(x=>(st.tab==='all'||st.tab===x.a)&&(!st.user||x.u===st.user)&&(!st.site||x.s===st.site)&&(!st.mod||x.m===st.mod)&&(!st.flag||x.f.length)&&(!q||hay(x).includes(q))).sort((a,b)=>b.t.localeCompare(a.t))}
+
+function stats(){const b=base(),t=b.filter(x=>x.d===TODAY),c=a=>t.filter(x=>x.a===a).length;
+ const items=[['Actions today',t.length,'Delete, edit, cancel, approve','all'],['Deletions today',c('Delete'),'Whole record kept','Delete'],['Edits today',c('Edit'),'Old → new for every field','Edit'],['Cancellations today',c('Cancel'),'With the reason typed','Cancel'],['Flagged',b.filter(x=>x.f.some(f=>['Mass action','After hours','New device'].includes(f))).length,'Mass, after hours, new device','flag']];
+ $('stats').innerHTML=items.map(([l,v,s,k],i)=>`<button class="stat${i===4&&v?' alert':''}" type="button" data-k="${k}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></button>`).join('');
+}
+const TABS=[['all','All activity'],['Delete','Deletions'],['Edit','Edits'],['Cancel','Cancellations'],['users','By user'],['record','Record history'],['alerts','Telegram alerts'],['decide','Your decisions']];
+function tabs(){const b=base(),n=k=>k==='all'?b.length:['Delete','Edit','Cancel'].includes(k)?b.filter(x=>x.a===k).length:k==='decide'?4:'';
+ $('tabs').innerHTML=TABS.map(([k,l])=>{const c=n(k);return `<button type="button" class="tab${st.tab===k?' on':''}" data-t="${k}">${l}${c!==''?`<span class="n">${c}</span>`:''}</button>`}).join('');
+ const list=!['users','record','alerts','decide'].includes(st.tab);
+ $('v-list').classList.toggle('hide',!list);['users','record','alerts','decide'].forEach(k=>$('v-'+k).classList.toggle('hide',st.tab!==k));
+}
+function opts(){const b=scoped(),uniq=k=>[...new Set(b.map(x=>x[k]))].sort();
+ $('fUser').innerHTML='<option value="">Every user</option>'+uniq('u').map(u=>`<option value="${esc(u)}"${st.user===u?' selected':''}>${esc(U[u].n)} (${esc(u)})</option>`).join('');
+ $('fSite').innerHTML='<option value="">Every site</option>'+uniq('s').map(s=>`<option${st.site===s?' selected':''}>${esc(s)}</option>`).join('');
+ $('fMod').innerHTML='<option value="">Every module</option>'+uniq('m').map(s=>`<option${st.mod===s?' selected':''}>${esc(s)}</option>`).join('');
+ $('range').innerHTML=[['1','Today'],['7','Last 7 days'],['m','This month'],['all','All']].map(([k,l])=>`<button type="button" class="${st.range===k?'on':''}" data-r="${k}">${l}</button>`).join('');
+}
+function summary(x){if(x.ch)return x.ch.slice(0,2).map(([f,o,n])=>`<div>${esc(f)}: ${o?`<s>${esc(o)}</s> → `:''}<ins>${esc(n)}</ins></div>`).join('')+(x.ch.length>2?`<div class="muted">+${x.ch.length-2} more</div>`:'');
+ if(x.items)return `<div>${x.n} records, each kept</div>`;if(x.snap)return `<div class="muted">Record kept as it was</div>`;return ''}
+const flags=x=>x.f.map(f=>`<span class="chip ${['Mass action','After hours','New device'].includes(f)?'bad':'plain'} flag">${esc(f)}</span>`).join('');
+function rows(){const r=filtered();$('count').textContent=r.length+' of '+base().length+' lines'+(st.view!=='all'?' · '+st.view+' only':'');
+ $('empty').style.display=r.length?'none':'block';
+ $('rows').innerHTML=r.map(x=>{const u=U[x.u],v=DEV[x.dev];return `<tr data-id="${x.id}" class="${EXTRA.includes(x.a)?'faint':''}" tabindex="0">
+ <td class="when"><b>${dd(x.t)}</b>${x.t.slice(11)}</td>
+ <td class="who"><b>${esc(u.n)}</b><span class="muted small">${esc(x.u)} · ${esc(u.r)}</span></td>
+ <td><span class="chip ${ACT[x.a]}">${esc(x.a)}</span><div class="small">${esc(x.w)}</div>${flags(x)}</td>
+ <td><b>${esc(x.m)}</b><div class="small">${esc(x.ref)}${x.emp?' · '+esc(x.emp):''}</div><div class="small muted">${esc(x.s)}</div></td>
+ <td class="chg">${summary(x)}${x.why?`<div class="muted small">Reason: ${esc(x.why)}</div>`:''}</td>
+ <td class="small"><div>${esc(v.ip)}</div><div class="muted">${esc(v.b)} · ${esc(v.os)}</div><div class="muted">${esc(v.via)}</div></td></tr>`}).join('');
+}
+function users(){const b=base(),m={};b.forEach(x=>(m[x.u]=m[x.u]||[]).push(x));
+ $('ugrid').innerHTML=Object.entries(m).sort((a,b)=>b[1].length-a[1].length).map(([u,xs])=>{const p=U[u],c=a=>xs.filter(x=>x.a===a).length,ips=[...new Set(xs.map(x=>DEV[x.dev].ip+' · '+DEV[x.dev].os))],last=xs.map(x=>x.t).sort().pop(),fl=xs.filter(x=>x.f.some(f=>['Mass action','After hours','New device'].includes(f))).length;
+  return `<button type="button" class="ucard" data-u="${esc(u)}"><div class="uh"><div class="av">${esc(p.n.split(' ').map(w=>w[0]).join('').slice(0,2))}</div><div><b>${esc(p.n)}</b><div class="muted small">${esc(u)} · ${esc(p.r)} · ${esc(p.s)}</div></div></div>
+  <div class="ust"><div><b>${xs.length}</b><span>Actions</span></div><div><b>${c('Delete')}</b><span>Deleted</span></div><div><b>${c('Edit')}</b><span>Edited</span></div><div><b>${c('Cancel')}</b><span>Cancelled</span></div></div>
+  <div class="small muted" style="margin-top:10px">Last: ${dd(last)} ${last.slice(11,16)} · ${ips.length} device${ips.length>1?'s':''}</div><div class="small muted">${ips.map(esc).join('<br>')}</div>${fl?`<span class="chip bad flag" style="margin-top:6px">${fl} flagged</span>`:''}</button>`}).join('')||'<p class="muted">No actions in these dates.</p>';
+}
+function record(){const q=$('rq').value.trim().toLowerCase();const xs=q?scoped().filter(x=>[x.ref,x.emp,(x.ch||[]).map(c=>c[0]).join(' '),(x.items||[]).join(' ')].join(' ').toLowerCase().includes(q)).sort((a,b)=>a.t.localeCompare(b.t)):[];
+ $('rhead').innerHTML=`<h2 style="margin:0 0 4px;font-size:20px">${esc($('rq').value.trim()||'Type an Employee ID or record number')}</h2><p class="muted small" style="margin:0 0 14px">${xs.length} action${xs.length===1?'':'s'} found across ${new Set(xs.map(x=>x.m)).size} module(s).</p>`;
+ $('rtl').innerHTML=xs.map(x=>`<div class="tli"><button type="button" data-id="${x.id}"><div class="small muted">${dd(x.t)} ${x.t.slice(11)} · ${esc(U[x.u].n)} (${esc(x.u)})</div><b>${esc(x.m)}: ${esc(x.w)}</b> <span class="chip ${ACT[x.a]}">${esc(x.a)}</span>${x.why?`<div class="small muted">Reason: ${esc(x.why)}</div>`:''}</button></div>`).join('')||'<p class="muted small" style="padding-left:18px">Nothing found.</p>';
+}
+function kv(o){return `<dl class="kv">${Object.entries(o).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`}
+function open(id){const x=L.find(y=>y.id===+id);if(!x)return;const u=U[x.u],v=DEV[x.dev];
+ $('dSub').textContent=x.m+' · line no. '+x.id;$('dTitle').textContent=x.w;
+ $('dChips').innerHTML=`<span class="chip ${ACT[x.a]}">${esc(x.a)}</span> `+flags(x);
+ let body=`<div class="box"><h3>Who</h3>${kv({'Name':u.n,'Pulse username':x.u,'Role':u.r,'Sites of the login':u.s})}</div>
+ <div class="box"><h3>When</h3>${kv({'Date':dd(x.t),'Time (IST)':x.t.slice(11),'Session':x.sess})}</div>
+ <div class="box"><h3>From where</h3>${kv({'IP address':v.ip,'Browser':v.b,'System':v.os,'Device':v.dv,'Came through':v.via})}</div>
+ <div class="box"><h3>What</h3>${kv(Object.fromEntries([['Module',x.m],['Record',x.ref],x.emp?['Employee',x.emp]:null,['Site',x.s],['Reason',x.why||'No reason asked for this action']].filter(Boolean)))}</div>`;
+ if(x.ch)body+=`<div class="box"><h3>Changes</h3><div class="scroll"><table class="diff"><thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead><tbody>${x.ch.map(([f,o,n])=>`<tr><td>${esc(f)}</td><td class="o">${esc(o||'—')}</td><td class="n">${esc(n)}</td></tr>`).join('')}</tbody></table></div>${x.f.includes('Bank details')?'<p class="small muted" style="margin:8px 0 0">Account numbers are masked on screen; the Directors can open the full numbers.</p>':''}</div>`;
+ if(x.snap)body+=`<div class="box"><h3>${x.a==='Delete'?'The record as it was before deletion':'The record as it was before cancelling'}</h3>${kv(x.snap)}<p class="small muted" style="margin:8px 0 0">Kept for ever in the audit, even though the record itself is gone or closed.</p></div>`;
+ if(x.items)body+=`<div class="box"><h3>${x.n} records touched</h3>${x.items.map(i=>`<div class="small" style="padding:4px 0;border-bottom:1px solid var(--line)">${esc(i)}</div>`).join('')}<button class="btn" type="button" data-x="Excel" style="margin-top:10px">Download all ${x.n} (Excel)</button></div>`;
+ body+=`<div class="seal"><span class="chip good">Sealed</span><span>This line cannot be edited or deleted, not even by Admin. Its seal matches line no. ${x.id-1}.</span></div>`;
+ $('dBody').innerHTML=body;$('shade').classList.add('on');$('drawer').classList.add('on');$('dClose').focus();
+}
+function closeD(){$('shade').classList.remove('on');$('drawer').classList.remove('on')}
+const RULES=[['mass','Mass delete or cancel','Any one action that deletes or cancels more than 10 records at once, the moment it happens.',true],['approved','Approved data deleted or cancelled','An approved leave, OD, loan, salary hold or locked attendance is cancelled, deleted or unlocked.',true],['bank','Bank details changed','Account number or IFSC of any employee is edited or imported.',true],['hours','After office hours','A delete, edit or cancel before 8:00 or after 20:00 India time.',false],['device','New device for a login','A login does a delete or edit from a device or IP it has not used before.',false],['daily','Daily summary at 21:00','Counts of the day by site and by person, with every flagged line.',true]];
+const rs={};RULES.forEach(r=>rs[r[0]]=r[3]);
+function alerts(){$('rules').innerHTML=RULES.map(([k,l,d])=>`<div class="rule"><label class="sw"><input type="checkbox" id="r-${k}" data-rule="${k}"${rs[k]?' checked':''} aria-label="${esc(l)}"><span></span></label><div><b>${esc(l)}</b><div class="small muted">${esc(d)}</div></div></div>`).join('');
+ const m=L[0];$('tgMass').textContent=`🔴 HR Pulse audit: mass cancel\n${U[m.u].n} (${m.u}, ${U[m.u].r}, ${m.s})\ncancelled ${m.n} approved leaves\nReason: ${m.why}\n${dd(m.t)}, ${m.t.slice(11,16)} IST · ${DEV[m.dev].os} phone · ${DEV[m.dev].ip}\nFlags: after hours, new device\n[Open in Audit Trail]`;
+ $('tgDaily').textContent=`📋 HR Pulse audit, ${dd(TODAY)}\nDeleted 2 · Edited 5 · Cancelled 2 · Approved 1\nBy site: Majri OC 7 · Jayant OB 2 · Sasti OC 1\nFlagged 1: Priya Sharma cancelled 37 leaves at 21:47\n[Open in Audit Trail]`;
+ $('tgMass').style.display=rs.mass?'block':'none';$('tgDaily').style.display=rs.daily?'block':'none';
+}
+const QS=[['Who sees the Audit Trail?',['Admin and Directors only','Every line, every site'],['Also each site\'s HR','Only the lines of their own site'],['Regional HR too','The sites of their region']],
+ ['What should it capture?',['Delete, edit, cancel, approve','Every change of data'],['Also sign-ins and downloads','Who opened or downloaded bank, Aadhaar, salary'],['Also every page opened','Much more lines, slower to search']],
+ ['Telegram alerts?',['Yes, to the Directors','The ones switched on in Telegram alerts'],['Daily summary only','One message at 21:00'],['No alerts','Only the page']],
+ ['How long to keep it?',['For ever','Recommended: it is small'],['7 years','Then removed'],['3 years','Then removed']]];
+const qa=[0,0,0,0];
+function questions(){$('questions').innerHTML=QS.map(([q,...o],i)=>`<div class="q"><h3>${i+1}. ${esc(q)}</h3><div class="opts">${o.map(([l,s],j)=>`<button type="button" class="opt${qa[i]===j?' on':''}" data-q="${i}" data-o="${j}">${esc(l)}${j===0?' (suggested)':''}<small>${esc(s)}</small></button>`).join('')}</div></div>`).join('')+'<p class="muted small" style="margin:0">Tell me your choices in the chat; the buttons here only show them.</p>'}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),3200)}
+function all(){stats();tabs();opts();rows();users();record();alerts();questions()}
+
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b){st.tab=b.dataset.t;all()}});
+$('stats').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;st.range='1';st.flag=b.dataset.k==='flag';$('fFlag').checked=st.flag;st.tab=['Delete','Edit','Cancel'].includes(b.dataset.k)?b.dataset.k:'all';all()});
+$('range').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(b){st.range=b.dataset.r;all()}});
+$('q').addEventListener('input',e=>{st.q=e.target.value;rows()});
+$('fUser').addEventListener('change',e=>{st.user=e.target.value;rows()});
+$('fSite').addEventListener('change',e=>{st.site=e.target.value;rows()});
+$('fMod').addEventListener('change',e=>{st.mod=e.target.value;rows()});
+$('fFlag').addEventListener('change',e=>{st.flag=e.target.checked;rows()});
+$('fMore').addEventListener('change',e=>{st.more=e.target.checked;all()});
+$('viewAs').addEventListener('change',e=>{st.view=e.target.value;st.user=st.site=st.mod='';all();toast(st.view==='all'?'Showing every site.':'A Site HR login sees only the lines of its own site.')});
+$('rows').addEventListener('click',e=>{const r=e.target.closest('tr[data-id]');if(r)open(r.dataset.id)});
+$('rows').addEventListener('keydown',e=>{const r=e.target.closest('tr[data-id]');if(r&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open(r.dataset.id)}});
+$('rtl').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b)open(b.dataset.id)});
+$('rq').addEventListener('input',record);
+$('ugrid').addEventListener('click',e=>{const b=e.target.closest('[data-u]');if(!b)return;st.user=b.dataset.u;st.tab='all';all()});
+$('rules').addEventListener('change',e=>{const k=e.target.dataset.rule;if(k){rs[k]=e.target.checked;alerts()}});
+$('questions').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(!b)return;qa[+b.dataset.q]=+b.dataset.o;if(+b.dataset.q===1)$('fMore').checked=st.more=qa[1]>0;questions();tabs()});
+$('dClose').addEventListener('click',closeD);$('shade').addEventListener('click',closeD);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeD()});
+const em=$('exportMenu');
+$('exportBtn').addEventListener('click',e=>{e.stopPropagation();const on=!em.classList.contains('on');em.classList.toggle('on',on);$('exportBtn').setAttribute('aria-expanded',on)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(b)toast(`In HR Pulse, ${b.dataset.x} covers every line that matches the filters (not only the first 200), with the system details and old → new values.`);if(!e.target.closest('.htools'))em.classList.remove('on')});
+$('refresh').addEventListener('click',()=>toast('In HR Pulse this reads the newest lines from the server.'));
+all();
+}
+</script>
+</body></html>

@@ -26,6 +26,8 @@ export type TableSmartPrintProps = {
   initial?: Partial<SpSettings>;
   /** The list's key for its settings and layouts; by default made from the title and the columns. */
   list?: string;
+  /** The page's own colour for the headings of the print, PDF and Excel (Employee Master's purple); else Pulse's. */
+  accent?: string;
   focus?: SmartPrintFocus;
   onClose: () => void;
 };
@@ -35,7 +37,7 @@ type Run = 'print'|'pdf'|'excel'|'csv';
 
 
 /** Smart Print for any list: columns, filters, sort, saved layouts; Print, PDF, Excel and CSV from one selection. */
-export default function TableSmartPrint({title,subtitle='',columns:givenColumns,rows:givenRows,load,note,initial,list:givenList,focus='print',onClose}: TableSmartPrintProps) {
+export default function TableSmartPrint({title,subtitle='',columns:givenColumns,rows:givenRows,load,note,initial,list:givenList,focus='print',onClose,accent}: TableSmartPrintProps) {
   const [columns,setColumns]=useState<SpColumn[]>(givenColumns);
   const [rows,setRows]=useState<SpRow[]|undefined>(load?undefined:givenRows||[]);
   const [loadError,setLoadError]=useState('');
@@ -121,7 +123,7 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
     setBusy(what);setMessage(undefined);
     try{
       await new Promise(resolve=>setTimeout(resolve,20));
-      const report=buildReport({title,subtitle,columns,rows,settings,printedBy:user.name});
+      const report=buildReport({title,subtitle,columns,rows,settings,printedBy:user.name,accent});
       if(what==='print'){printReport(report,copies);setMessage({text:`Sent ${report.rows.length.toLocaleString('en-IN')} lines to the print window (${settings.page}${copies>1?`, ${copies} copies`:''}). Choose the printer, pages and two-sided printing there.`});}
       else if(what==='pdf'){const pdf=reportPdf(report);downloadBlob(reportFileName(report,'pdf'),pdf.blob);setMessage({text:`PDF of ${pdf.pages} page${pdf.pages===1?'':'s'} downloaded.`});}
       else if(what==='excel'){downloadBlob(reportFileName(report,'xlsx'),await reportWorkbook(report));setMessage({text:'Excel downloaded, with filter buttons on the headings.'});}

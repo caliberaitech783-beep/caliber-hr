@@ -20,7 +20,7 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 const text = (value, max = 200) => String(value ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, max);
 const isMonth = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value || '') && value >= '2000-01';
 const LOAN_COLUMNS = `l.id,l.employee_number AS number,l.employee_id AS "employeeId",l.name,l.loan_type AS type,l.purpose,l.amount::float8 AS amount,
-  l.start_month AS "startMonth",l.instalments,l.emi::float8 AS emi,l.first_part::float8 AS "firstPart",l.plan,l.foreclosure,l.cancelled_at AS "cancelledAt"`;
+  l.start_month AS "startMonth",l.instalments,l.emi::float8 AS emi,l.first_part::float8 AS "firstPart",l.plan,l.foreclosure,l.cancelled_at AS "cancelledAt",l.approval_status AS "approvalStatus"`;
 const RECOVERY_COLUMNS = `id,loan_id AS "loanId",month,amount::float8 AS amount,source,ref,removed_at AS "removedAt"`;
 
 /** The dues of a month from loans and their recoveries; Pulse-II's own lines of that month are left out of the reckoning. */
@@ -50,7 +50,7 @@ export function createMisLoans(pool, {syncKey = process.env.MIS_SYNC_KEY} = {}) 
       check(key);
       if (!isMonth(month)) fail('Give the month as YYYY-MM.');
       try {
-        const loans = (await pool.query(`SELECT ${LOAN_COLUMNS} FROM hr_loans l WHERE l.cancelled_at IS NULL`)).rows;
+        const loans = (await pool.query(`SELECT ${LOAN_COLUMNS} FROM hr_loans l WHERE l.cancelled_at IS NULL AND l.approval_status='APPROVED'`)).rows;
         const recoveries = loans.length ? (await pool.query(`SELECT ${RECOVERY_COLUMNS} FROM hr_loan_recoveries WHERE removed_at IS NULL AND loan_id=ANY($1::uuid[])`,
           [loans.map(l => l.id)])).rows : [];
         return {month, generatedAt: new Date().toISOString(), people: loanDues(loans, recoveries, month)};
@@ -89,6 +89,7 @@ export function createMisLoans(pool, {syncKey = process.env.MIS_SYNC_KEY} = {}) 
             if (!loan) { skip('No such loan in HR Pulse'); continue; }
             if (loan.number !== number) { skip(`The loan belongs to ${loan.employeeId}, not ${text(line.number, 20)}`); continue; }
             if (loan.cancelledAt) { skip('The loan was cancelled in HR Pulse'); continue; }
+            if (loan.approvalStatus && loan.approvalStatus !== 'APPROVED') { skip('The loan is not approved yet in HR Pulse (Office HR → RHR → Director)'); continue; }
             const recs = (await db.query(`SELECT ${RECOVERY_COLUMNS} FROM hr_loan_recoveries WHERE loan_id=$1 AND removed_at IS NULL`, [loanId])).rows;
             if (recs.some(r => r.source === PULSE_II_SOURCE && r.month === month)) { result.already++; continue; }
             const pending = round(loan.amount - recoveredTotal(recs));

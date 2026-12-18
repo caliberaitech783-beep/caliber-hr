@@ -15,7 +15,7 @@ test('joining status matches persisted form numbers across browser and server tr
 
 const profile={actor:'hr',permissions:{hrDesktopAccess:['Employee Master']}};
 const id='00000000-0000-4000-8000-000000000001';
-const trial={id,site:'Jayant OB East',formNo:'TF/2026-27/0001',stage:'done',result:'PASS',post:'Driver',aadhaar:'234500000000',
+const trial={id,site:'Jayant OB East',formNo:'TF/2026-27/226',stage:'done',result:'PASS',post:'Driver',aadhaar:'234500000000',
  history:['pm','ohr','rhr','director'].map(role=>({role,action:'Approved'}))};
 const employee={code:'EMP-1',name:'Sample Candidate',joiningDate:'2026-11-12',category:'Permanent',companyId:id,
  __officeData:{
@@ -32,6 +32,7 @@ const employee={code:'EMP-1',name:'Sample Candidate',joiningDate:'2026-11-12',ca
 test('only a completed trial in the matching post can use direct employee save',async()=>{
  const service=createService({connect:()=>assert.fail('invalid clearances must fail before saving')});
  await assert.rejects(service.saveTrialEmployee(profile,{employee,trial:{...trial,result:'FAIL'}}),{status:400});
+ await assert.rejects(service.saveTrialEmployee(profile,{employee,trial:{...trial,formNo:'TF/2026-27/26'}}),{status:400});
  await assert.rejects(service.saveTrialEmployee(profile,{employee,trial:{...trial,history:trial.history.slice(0,2)}}),{status:400});
  await assert.rejects(service.saveTrialEmployee(profile,{employee:{...employee,__officeData:{...employee.__officeData,'Employee Category':'Staff'}},trial}),{status:400});
  await assert.rejects(service.saveTrialEmployee(profile,{employee:{...employee,__officeData:{...employee.__officeData,'Aadhaar No. *':'234500000001'}},trial}),{status:400});

@@ -23,12 +23,14 @@ import {isIn,isOut,rateDays,totals,exemptDay} from './dat-rules.mjs';
 import {exceptionRanges,rangesFor,exemptOn} from './biometric-exceptions.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {createRectification} from './dat-rectification.mjs';
+import {datRegisterWorkingHours,joinedDatPeople} from './dat-people.mjs';
 import {createOtpRoutes} from './dat-otp-routes.mjs';
 import {createDeputation,readDeputations,deputationOn} from './dat-deputation.mjs';
 import {createMachineMaster} from './dat-machine-master.mjs';
 import {loadHrCalendar} from './attendance-register.mjs';
-import {hierarchyRecipients, queueTelegram} from './telegram.mjs';
+import {hierarchyRecipients, queueTelegram, mainBotConnected} from './telegram.mjs';
 import {trialSite} from './trial-access.mjs';
+import {hrSiteCode} from './mis-site-move.mjs';
 import {RECTIFICATION_OTP_DIRECTORS} from './site-staff-routing.mjs';
 import {DUTIES_A_MONTH, MARKS, PUNCH_MARKS_OFF, RATING_START, overallScore, rateMonth, ratingMonths} from './attendance-rating.mjs';
 
@@ -55,9 +57,13 @@ export function datReadWindows(from, to, days = DAT_READ_DAYS) {
   return windows;
 }
 
+/** A joined employee (the joining form: Active, Approved or Inactive) whose number no Employee Master line holds
+    (owner, 16 Dec 2026, Majri OB: the map file's new joiners were only on their joining form, so no punch could reach
+    them). Employee Master lists them so (employee-master-register.mjs joinedFrom); biometric attendance reads them the
+    same way, never copied. `site` is a SQL text value: the joined employee's site must be that site (blank: any site). */
 /** Who each machine user ID is in Employee Master, with the WORKING HOURS column as written (Rule 7: nothing inferred).
     matches: 0 not found, 1 found, 2+ on more than one line (shown as unknown: the system does not choose). */
-export async function matchIds(db, site, ids) {
+export async function matchIds(db, site, ids, {maps = true} = {}) {
   if (!ids.length) return new Map();
   const aForm = usesAForm(site.name);
   const keys = [...new Set(ids.map(id => canonicalDatBiometricId(id, aForm)).filter(Boolean))];
@@ -80,20 +86,31 @@ export async function matchIds(db, site, ids) {
           AND regexp_replace(upper(coalesce(field->>0,'')),'[^A-Z0-9]','','g') IN ('AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER')
           AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')=ANY($3::text[])
        )
-       SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,
-        coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,
-        count(e.id) OVER (PARTITION BY x.id) AS matches
-       FROM x LEFT JOIN f ON f.match_key=x.match_key LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`
+       , m AS (
+         SELECT f.match_key,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
+          coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours
+         FROM f JOIN hr_employee_master_register e ON e.id=f.employee_id
+         UNION ALL
+         -- A joined employee of this site by the A-Form No. of the joining form, when no Employee Master line of the site holds it.
+         SELECT regexp_replace(upper(q.a_form),'[^A-Z0-9]','','g'),q.employee_id,q.code,q.name,q.designation,q.department,q.working_hours
+         FROM (${joinedDatPeople('', '$2::uuid::text')}) q
+         WHERE regexp_replace(upper(q.a_form),'[^A-Z0-9]','','g')=ANY($3::text[])
+          AND NOT EXISTS (SELECT 1 FROM f WHERE f.match_key=regexp_replace(upper(q.a_form),'[^A-Z0-9]','','g'))
+       )
+       SELECT x.id AS biometric_id,m.employee_id,m.code,m.name,m.designation,m.department,m.working_hours,count(m.employee_id) OVER (PARTITION BY x.id) AS matches
+       FROM x LEFT JOIN m ON m.match_key=x.match_key`
     : `WITH x AS (
          SELECT id,hr_employee_number(id) AS match_key FROM unnest($1::text[]) AS x(id)
        ), f AS (
-         SELECT e.id AS employee_id,hr_employee_number(e.data->>'employeeId') AS match_key
+         SELECT e.id AS employee_id,hr_employee_number(e.data->>'employeeId') AS match_key,e.data->>'employeeId' AS code,e.name,
+          coalesce(e.data->>'designation','') AS designation,coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours
          FROM hr_employee_master_register e
          WHERE hr_employee_number(e.data->>'employeeId')=ANY($2::text[])
+         UNION ALL
+         SELECT employee_id,number,code,name,designation,department,working_hours FROM (${joinedDatPeople('$2::text[]')}) j
        )
-       SELECT x.id AS biometric_id,e.id AS employee_id,e.data->>'employeeId' AS code,e.name,coalesce(e.data->>'designation','') AS designation,
-        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,count(e.id) OVER (PARTITION BY x.id) AS matches
-       FROM x LEFT JOIN f ON f.match_key=x.match_key LEFT JOIN hr_employee_master_register e ON e.id=f.employee_id`,
+       SELECT x.id AS biometric_id,f.employee_id,f.code,f.name,f.designation,f.department,f.working_hours,count(f.employee_id) OVER (PARTITION BY x.id) AS matches
+       FROM x LEFT JOIN f ON f.match_key=x.match_key`,
     aForm ? [ids, site.id, keys] : [ids, keys]);
   const lines = new Map();
   for (const r of rows) lines.set(r.biometric_id, [...(lines.get(r.biometric_id) || []), r]);
@@ -111,7 +128,55 @@ export async function matchIds(db, site, ids) {
       employeeCode: r.code || '', name: r.name || '', designation: r.designation || '', department: r.department || '', workingHours: r.working_hours || '',
       matches: r.employee_id ? (chosen ? 1 : Number(r.matches) || 1) : 0, ...(chosen ? {linked: true} : {})});
   }
-  return byId;
+  return maps ? applyIdMaps(db, site, byId) : byId;
+}
+
+/** Machine ID map (owner, 16 Dec 2026, Majri OB): a machine user ID that is not the person's Employee ID (an A-Form No.
+    enrolled at a WCL site, or a rejoiner's old ID) counts, on this site's machines only, as the Employee Master line the
+    map names (hr_dat_id_maps, saved with the Directors' OTP in dat-rectification.mjs …/map). It wins over the number the
+    ID would be read as, and over a link. A map whose line is gone or no longer at this site is not used. byId is keyed by
+    the machine user ID as asked; a copy is returned when something is mapped, so a map shared by sites is never changed. */
+export async function applyIdMaps(db, site, byId) {
+  if (!site?.id || !byId.size) return byId;
+  const aForm = usesAForm(site.name), keyOf = id => canonicalDatBiometricId(id, aForm);
+  const keys = [...new Set([...byId.keys()].map(keyOf).filter(Boolean))];
+  if (!keys.length) return byId;
+  // The map's person is an Employee Master line of this site, or a joined employee of this site no line holds (joinedDatPeople).
+  const rows = (await db.query(`SELECT m.match_key,coalesce(e.id,j.employee_id) AS employee_id,coalesce(e.data->>'employeeId',j.code) AS code,coalesce(e.name,j.name) AS name,
+      coalesce(e.data->>'designation',j.designation,'') AS designation,coalesce(e.data->>'department',j.department,'') AS department,
+      coalesce(nullif(${datRegisterWorkingHours('e')},''),j.working_hours,'') AS working_hours
+    FROM hr_dat_id_maps m LEFT JOIN hr_employee_master_register e ON e.id=m.register_id AND e.site_id=m.site_id
+    LEFT JOIN (${joinedDatPeople('', '$1::uuid::text')}) j ON e.id IS NULL AND j.employee_id=m.register_id
+    WHERE m.site_id=$1::uuid AND m.match_key=ANY($2::text[]) AND (e.id IS NOT NULL OR j.employee_id IS NOT NULL)`, [site.id, keys]))?.rows || [];
+  if (!rows.length) return byId;
+  const mapped = new Map(rows.map(r => [r.match_key, r])), out = new Map(byId);
+  for (const [id, was] of byId) {
+    const r = mapped.get(keyOf(id));
+    if (r) out.set(id, {biometricId: id, employeeId: String(r.employee_id), employeeCode: r.code || '', name: r.name || '', designation: r.designation || '',
+      department: r.department || '', workingHours: r.working_hours || '', matches: 1, mapped: true,
+      ...(was?.matches ? {readAs: was.matches > 1 ? 'on more than one line' : `${was.employeeCode} ${was.name}`.trim()} : {})});
+  }
+  return out;
+}
+
+/** Two machine IDs of one person at a site (the mapped old ID and, after re-enrolment, the new one) are one line: the
+    groups' punches are joined under the person's own number, else the first mapped ID (owner, 16 Dec 2026). */
+export function joinMappedGroups(groups, who) {
+  const byPerson = new Map(), out = [];
+  for (const group of groups) {
+    const m = who.get(group.matchId);
+    if (!m || m.matches !== 1 || !m.employeeId) { out.push(group); continue; }
+    const held = byPerson.get(m.employeeId);
+    if (!held) { byPerson.set(m.employeeId, group); out.push(group); continue; }
+    const [keep, drop] = who.get(held.matchId)?.mapped && !m.mapped ? [group, held] : [held, group];
+    for (const p of drop.list) {
+      const same = `${p.device}|${p.at}|${p.key}`;
+      if (!keep.seen.has(same)) { keep.seen.add(same); keep.list.push(p); }
+    }
+    keep.list.sort((a, b) => a.at.localeCompare(b.at));
+    if (keep !== held) { out[out.indexOf(held)] = keep; byPerson.set(m.employeeId, keep); }
+  }
+  return out;
 }
 
 /** Every Employee Master line that a machine user ID matches, the way matchIds compares it (for the Link to employee choice). */
@@ -120,7 +185,7 @@ export async function idCandidates(db, site, id) {
   if (!key) return {key: '', lines: []};
   const {rows} = await db.query(aForm
     ? `SELECT DISTINCT e.id,e.site_name,e.name,e.data->>'employeeId' AS code,coalesce(e.data->>'designation','') AS designation,
-        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,coalesce(e.data->>'status','') AS status
+        coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours,coalesce(e.data->>'status','') AS status
        FROM hr_employee_master_register e
        LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.data->'sources')='array' THEN e.data->'sources' ELSE '[]'::jsonb END) source ON true
        LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source->'fields')='array' THEN source->'fields' ELSE '[]'::jsonb END) field ON true
@@ -129,7 +194,7 @@ export async function idCandidates(db, site, id) {
          AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')=$2))
        ORDER BY e.site_name,e.name`
     : `SELECT e.id,e.site_name,e.name,e.data->>'employeeId' AS code,coalesce(e.data->>'designation','') AS designation,
-        coalesce(e.data->>'department','') AS department,coalesce(e.data->>'workingHours','') AS working_hours,coalesce(e.data->>'status','') AS status
+        coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours,coalesce(e.data->>'status','') AS status
        FROM hr_employee_master_register e WHERE hr_employee_number(e.data->>'employeeId')=$1 ORDER BY e.site_name,e.name`,
     aForm ? [site.id, key] : [key]);
   return {key, lines: rows.map(r => ({registerId: String(r.id), code: r.code || '', name: r.name || '', site: r.site_name || '', designation: r.designation,
@@ -206,12 +271,12 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
     if (!days.length || days.length > MAX_DAT_DAYS || days.some(day => !validDay(day))) fail(`Choose 1–${MAX_DAT_DAYS} valid dates.`);
     return days;
   };
-  const machineRow = m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '', location: m.location || '', active: m.active !== false, punches: Number(m.punches) || 0,
+  const machineRow = m => ({key: m.machine_key, machineNo: Number(m.machine_no), name: m.name || '', location: m.location || '', serialNo: m.serial_no || '', active: m.active !== false, punches: Number(m.punches) || 0,
     firstPunch: m.first_punch || '', lastPunch: m.last_punch || ''});
-  const MACHINES = `SELECT d.machine_key,d.machine_no,d.name,d.location,d.active,count(p.id)::int AS punches,
+  const MACHINES = `SELECT d.machine_key,d.machine_no,d.name,d.location,d.serial_no,d.active,count(p.id)::int AS punches,
       to_char(min(p.punched_at),'YYYY-MM-DD HH24:MI') AS first_punch,to_char(max(p.punched_at),'YYYY-MM-DD HH24:MI') AS last_punch
      FROM hr_dat_machines d LEFT JOIN ${DAT_PUNCHES} p ON p.device_serial=d.machine_key
-     WHERE d.site_id=$1 AND d.deleted_at IS NULL GROUP BY d.machine_key,d.machine_no,d.name,d.location,d.active ORDER BY d.machine_no`;
+     WHERE d.site_id=$1 AND d.deleted_at IS NULL GROUP BY d.machine_key,d.machine_no,d.name,d.location,d.serial_no,d.active ORDER BY d.machine_no`;
   /** Machine Master (owner, 12 Dec 2026): a file is imported only for an Active machine of the site's Machine Master. */
   async function masterMachine(db, site, no) {
     const row = (await db.query('SELECT machine_key,machine_no,name,active FROM hr_dat_machines WHERE machine_key=$1 AND deleted_at IS NULL', [machineKey(site.id, no)])).rows[0];
@@ -238,8 +303,14 @@ export function createDatImport(pool, {today, canManage=()=>false}) {
   const otpRoutes = createOtpRoutes(pool, {tx, audit, hierarchyOfficeHr: officeHr, directors: RECTIFICATION_OTP_DIRECTORS, canManage});
   const rectification = createRectification(pool, {findSite, validDay, datRegister, matchIds, idCandidates, usesAForm, tx, audit, loadHrCalendar, today, maxDays: MAX_DAT_DAYS,
     otpRoute: otpRoutes.routeFor, notify, canManage});
-  // Working at another site (owner, 8 Dec 2026): dat-deputation.mjs.
-  const deputation = createDeputation(pool, {findSite, tx, audit, notify, routeOf: otpRoutes.routeFor, idCandidates, usesAForm, canonical: canonicalDatBiometricId, canManage, today});
+  // Working at another site (owner, 8 Dec 2026): dat-deputation.mjs. Its OTP goes to the PM of the home site (14 Dec 2026).
+  // By the site's code: "Jayant OB", "Dhoptala OC" and "Gauri Pauni OC" are not names the Hierarchy knows.
+  const pmsOf = async (db, site) => {
+    const pms = (await hierarchyRecipients(db, 'result', {site: trialSite(site.name)?.code || hrSiteCode(site.name) || site.name})).map(r => r.actor);
+    const linked = pms.length ? await mainBotConnected(db, pms) : new Set();
+    return pms.map(username => ({username, connected: linked.has(username)}));
+  };
+  const deputation = createDeputation(pool, {findSite, tx, audit, notify, routeOf: otpRoutes.routeFor, pmsOf, idCandidates, usesAForm, canonical: canonicalDatBiometricId, canManage, today});
 
   // Machine Master (owner, 12 Dec 2026): dat-machine-master.mjs.
   const machineMaster = createMachineMaster(pool, {findSite, machineNumber, machineKey, tx, audit});
@@ -444,7 +515,7 @@ export async function datPerson(db, site, id, today) {
     const shown = days.map(d => {
       const [inn, out] = d.duties?.length ? [d.duties[0].inTime, d.duties.at(-1).outTime] : d.punches?.length ? [d.punches[0].time + ' ' + d.punches[0].kind, ''] : ['', ''];
       return {date: d.date, status: d.status, tone: d.tone || '', minutes: d.minutes || 0, in: inn, out,
-        ...(d.wrongKey ? {wrongKey: d.wrongKey} : {}), ...(d.exception ? {exception: true} : {}), final: finalOf.get(d.date) || ''};
+        ...(d.wrongKey ? {wrongKey: d.wrongKey} : {}), ...(d.onePunch ? {onePunch: d.onePunch} : {}), ...(d.exception ? {exception: true} : {}), final: finalOf.get(d.date) || ''};
     });
     return {...m, ...rateMonth({days: shown, wh: wh ?? person.workingHours, monthDays: m.monthDays}), days: shown};
   });
@@ -459,7 +530,7 @@ async function exceptionSitePeople(db, site, from, to) {
   let rows;
   try {
     rows = (await db.query(`SELECT x.employee_number AS number,min(e.id::text) AS id,min(e.data->>'employeeId') AS code,min(e.name) AS name,
-        min(coalesce(e.data->>'designation','')) AS designation,min(coalesce(e.data->>'department','')) AS department,min(coalesce(e.data->>'workingHours','')) AS working_hours
+        min(coalesce(e.data->>'designation','')) AS designation,min(coalesce(e.data->>'department','')) AS department,min(${datRegisterWorkingHours('e')}) AS working_hours
        FROM (SELECT DISTINCT employee_number FROM hr_biometric_exceptions WHERE site_id=$1 AND from_date<=$3::date AND (to_date IS NULL OR to_date>=$2::date)) x
        JOIN hr_employee_master_register e ON hr_employee_number(e.data->>'employeeId')=x.employee_number
        GROUP BY x.employee_number HAVING count(*)=1`, [site.id, from, to]))?.rows;
@@ -520,7 +591,8 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
   // changes. A punch of a deputed machine ID on this site's machines, on a date of the entry, belongs to the home site:
   // it is left out here (the machine still counts as working that day, Rule 6). And a person of this site working at
   // another site gets the punches of his machine ID there, on the dates of the entry, as his own.
-  const deputations = await readDeputations(db, dayAfter(from, -1), dayAfter(to, 1));
+  // An entry with no machine ID (a driver or operator on trip cards, 17 Dec 2026) moves no punch: it is not read here.
+  const deputations = (await readDeputations(db, dayAfter(from, -1), dayAfter(to, 1))).filter(d => d.matchKey);
   const away = deputations.filter(d => d.workSiteId === String(site.id)), coming = deputations.filter(d => d.homeSiteId === String(site.id));
   const deputedOut = new Map(away.map(d => [d.id, {code: d.code, name: d.name, homeSite: d.homeSite, machineId: d.machineId, from: d.from, to: d.to, punches: 0}]));
   if (away.length) punches = punches.filter(p => {
@@ -537,7 +609,7 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
     const theirLabel = new Map(theirs.map(m => [m.machine_key, `${workSite} · ${m.name ? `${m.machine_no} · ${m.name}` : `Machine ${m.machine_no}`}`]));
     const raw = (await db.query(`SELECT DISTINCT biometric_id FROM ${DAT_PUNCHES}
       WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2`, [theirKeys, from, to])).rows;
-    const ownIds = raw.map(r => r.biometric_id).filter(id => list.some(d => d.matchKey === canonicalDatBiometricId(id, workAForm)));
+    const ownIds = raw.map(r => r.biometric_id).filter(id => list.some(d => d.matchKey && d.matchKey === canonicalDatBiometricId(id, workAForm)));
     if (!ownIds.length) continue;
     const rows = (await db.query(`SELECT device_serial,biometric_id,to_char(punched_at,'YYYY-MM-DD HH24:MI:SS') AS at,punch_type
        FROM ${DAT_PUNCHES} WHERE device_serial=ANY($1::text[]) AND punched_at>=$2::date-1 AND punched_at<$3::date+2 AND biometric_id=ANY($4::text[])
@@ -563,8 +635,12 @@ export async function datRegister(db, site, from, to, {only = ''} = {}) {
     byId.set(matchId, held);
   }
   // Only IDs that punched inside the dates are listed (a punch read only for pairing on the edge days does not list anyone).
-  const ids = [...byId.values()].filter(group => group.list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to));
-  const who = await matchIds(db, site, ids.map(group => group.matchId));
+  const who = new Map();
+  const ids = await (async () => {
+    const inDates = [...byId.values()].filter(group => group.list.some(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) <= to));
+    for (const [key, m] of await matchIds(db, site, inDates.map(group => group.matchId))) who.set(key, m);
+    return joinMappedGroups(inDates, who);
+  })();
   // Working at another site: the punches brought from the work site join the person's own line here (found by the
   // Employee Master line, never by the machine ID, which belongs to the work site). A person with no punch here gets a
   // line of his own, keyed by his Employee ID. On the employee attendance card (only) they join only the person read.

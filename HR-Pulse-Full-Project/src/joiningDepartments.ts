@@ -43,6 +43,7 @@ export const obCoalDepartmentMaster: Record<string, string[]> = {
  ACCOUNTS: ['ACCOUNTANT'],
  ADMIN: ['CAMP SUPERVISOR', 'MESS INCHARGE', 'MESS SUPERVISOR', 'CAMP HELPER', 'LAUNDRYMAN', 'OFFICE EXECUTIVE'],
  DRIVER: ['BUS DRIVER', 'LMV DRIVER', 'DIESEL TANKER DRIVER', 'SERVICE VAN DRIVER', 'WATER TANKER DRIVER', 'SHIFT VAN DRIVER', 'TIPPER DRIVER'],
+ 'Drill Department': ['Drill Helper', 'Drill Mechanic', 'Drill Supervisor'],
  ELECTRICIAN: ['AUTO ELECTRICIAN', 'ASST. ELECTRICIAN', 'AC ELECTRICIAN', 'SENIOR HELPER', 'ELECTRICIAN HELPER'],
  HR: ['MANAGER', 'ASST. EXECUTIVE', 'DATA ENTRY OPERATOR', 'EXECUTIVE', 'SR. EXECUTIVE', 'SR. MANAGER', 'ASST MANAGER'],
  HSD: ['DATA ENTRY OPERATOR', 'DIESEL HELPER', 'DIESEL SUPERVISOR', 'HSD SUPERVISOR', 'SITE INCHARGE'],
@@ -75,8 +76,12 @@ function buildObCoalStructure(): DepartmentStructure {
  return result;
 }
 const obCoalStructure = buildObCoalStructure();
+const corporateDepartmentStructure: DepartmentStructure = {
+ ...departmentStructure,
+ Commercial: {subdepartments: [OB_COAL_GENERAL_SUBDEPARTMENT], designations: ['Executive']},
+};
 
 /** Shared departments, including HELPER in six departments; OB / COAL also includes its department master additions. */
 export function departmentStructureFor(group?: EmployeeGroup): DepartmentStructure {
- return group === 'OB / COAL' ? obCoalStructure : departmentStructure;
+ return group === 'OB / COAL' ? obCoalStructure : group === 'Corporate / HO' ? corporateDepartmentStructure : departmentStructure;
 }

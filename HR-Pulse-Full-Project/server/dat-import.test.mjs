@@ -26,7 +26,7 @@ function createDat(pool, options) {
 
 /** A stand-in database for the DAT routes: machines, imports and punches held in memory. */
 function fakePool() {
-  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [], final = [], deputations = [];
+  const machines = new Map(), imports = [], punches = new Map(), locks = new Map(), audit = [], calls = [], exceptions = [], master = [], final = [], deputations = [], maps = [];
   const query = async (sql, params = []) => {
     calls.push(sql);
     if (/SELECT id FROM hr_records WHERE kind='sites' AND \(lower\(code\)/.test(sql)) return {rows: params[0].includes('sasti oc') ? [{id: 'sasti'}] : []};
@@ -112,11 +112,13 @@ function fakePool() {
     if (/WITH removed_locks AS/.test(sql)) { let removed=0;for(const day of params[1])if(locks.delete(`${params[0]}|${day}`))removed++;const siteKeys=new Set([...machines.values()].filter(machine=>machine.site_id===params[2]).map(machine=>machine.machine_key));let deleted=0;for(const [key,punch] of punches)if(siteKeys.has(punch.key)&&params[1].includes(punch.at.slice(0,10))){punches.delete(key);deleted++;}return {rows:[{locks:removed,punches:deleted}]}; }
     // Working at another site (dat-deputation.mjs): deputations [{…DEPUTATIONS_SQL row}], none unless a test adds some.
     if (/FROM hr_dat_deputations d\s+LEFT JOIN hr_records h/.test(sql)) return {rows: deputations.filter(d => d.from_date <= params[1] && d.to_date >= params[0])};
+    // Machine ID map (applyIdMaps): maps [{site_id,match_key,employee_id,code,name,...}], none unless a test adds some.
+    if (/FROM hr_dat_id_maps m LEFT JOIN hr_employee_master_register[\s\S]*match_key=ANY/.test(sql)) return {rows: maps.filter(m => m.site_id === params[0] && params[1].includes(m.match_key))};
     if (/INSERT INTO hr_audit/.test(sql)) { audit.push(params); return {rows: []}; }
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql);
   };
-  return {machines, imports, punches, locks, audit, calls, exceptions, master, final, deputations, query, async connect() { return {query, release() {}}; }};
+  return {machines, imports, punches, locks, audit, calls, exceptions, master, final, deputations, maps, query, async connect() { return {query, release() {}}; }};
 }
 const punch = (id, at, type = '0') => ({biometricId: id, punchedAt: at, verify: '1', punchType: type});
 const params = values => new URLSearchParams(values);
@@ -416,8 +418,10 @@ test('Machine Master: a machine is added once per site and machine no., edited, 
   assert.deepEqual([edited.location, edited.active, edited.machineNo, edited.site], ['Workshop', false, 3, 'Majri OC']);
   await assert.rejects(dat(hr, 'dat/machine-master/update', 'POST', {key: 'none', name: 'X'}, q), e => e.status === 404);
   const all = await dat(hr, 'dat/machine-master', 'GET', {}, q);
-  assert.deepEqual(all.machines.map(m => [m.site, m.machineNo, m.name, m.active, m.punches, m.lastPunch, m.lastFile]),
-    [['Gauri Pauni OC', 3, 'Gate A', true, 0, '', ''], ['Majri OC', 3, 'Main gate', false, 2, '2026-11-04 20:01', '3_attlog.dat']]);
+  assert.deepEqual(all.machines.map(m => [m.site, m.machineNo, m.name, m.serialNo, m.active, m.punches, m.lastPunch, m.lastFile]),
+    [['Gauri Pauni OC', 3, 'Gate A', '', true, 0, '', ''], ['Majri OC', 3, 'Main gate', 'ABC123', false, 2, '2026-11-04 20:01', '3_attlog.dat']]);
+  const importMachines = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Majri OC'}));
+  assert.equal(importMachines.machines[0].serialNo, 'ABC123');
   const one = await dat(siteHr, 'dat/machine-master', 'GET', {}, params({site: 'Majri OC'}));
   assert.deepEqual([one.site, one.machines.length], ['Majri OC', 1]);
   assert.deepEqual(pool.audit.map(a => a[1]), ['ADD_DAT_MACHINE', 'ADD_DAT_MACHINE', 'IMPORT_DAT_FILE', 'EDIT_DAT_MACHINE']);
@@ -452,4 +456,26 @@ test('Import .DAT needs an Active machine of Machine Master; check says so befor
   assert.deepEqual(await dat(hr, 'dat/import', 'POST', file, q), {importId: '1', received: 1, added: 1});
   const list = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Majri OC'}));
   assert.deepEqual(list.machines.map(m => [m.machineNo, m.name, m.active, m.punches]), [[3, 'Main gate', true, 1]]);
+});
+
+/* Machine ID map (owner, 16 Dec 2026, "MAJRI OB A FORM NO BIOMATRIC ID.xlsx"): at Majri the machine user ID 2329 is an
+   A-Form No., read as the Employee ID 2329 (another person or nobody). Mapped to CMLL16979 with the Directors' OTP, its
+   punches are his; after he is enrolled again under 16979 both IDs are one line. Another site's machines are not mapped. */
+test('a mapped machine ID counts as the new Employee ID at its site only, and joins the punches of his own number', async () => {
+  const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
+  const rows = [punch('2329', '2026-11-02 08:00:00', '0'), punch('2329', '2026-11-02 20:00:00', '1'),
+    punch('16979', '2026-11-03 08:05:00', '0'), punch('16979', '2026-11-03 20:05:00', '1')];
+  await dat(hr, 'dat/import', 'POST', {site: 'Majri OC', machineNo: 4, machineName: 'Old camp', fileName: '4_attlog.dat', rows, final: true}, params({}));
+  let r = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-02', to: '2026-11-03'}));
+  assert.deepEqual(r.unknown.map(u => u.biometricId).sort(), ['16979', '2329'], 'without a map both IDs are unknown here');
+  const arsh = {employee_id: 'emp-16979', code: 'CMLL16979', name: 'ARSH SIDDIQI', designation: 'AUTO ELECTRICIAN HELPER', department: 'Maintenance', working_hours: '12'};
+  pool.maps.push({site_id: SITE.id, match_key: '2329', ...arsh}, {site_id: SITE.id, match_key: '16979', ...arsh});
+  r = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-02', to: '2026-11-03'}));
+  assert.deepEqual(r.unknown, []);
+  assert.equal(r.people.length, 1, 'the old and the new machine ID are one person');
+  assert.deepEqual([r.people[0].code, r.people[0].days.map(d => d.status)], ['CMLL16979', ['P', 'P']]);
+  // Another site's map does not reach Majri's machines.
+  pool.maps.splice(0, 2, {site_id: GAURI.id, match_key: '2329', ...arsh});
+  r = await dat(hr, 'dat/register', 'GET', {}, params({site: 'Majri OC', from: '2026-11-02', to: '2026-11-03'}));
+  assert.ok(r.unknown.some(u => u.biometricId === '2329'));
 });

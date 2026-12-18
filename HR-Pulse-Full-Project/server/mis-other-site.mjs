@@ -15,6 +15,7 @@
 import {employeeNumber} from './employee-number.mjs';
 import {isEmployeeEntry} from './employee-master-register.mjs';
 import {readDeputations} from './dat-deputation.mjs';
+import {addPunches, dutyWindows} from './mis-other-site-punches.mjs';
 import {hrSiteCode, SITE_NAMES, SITE_MOVE_SOURCE} from './mis-site-move.mjs';
 
 const text = value => String(value ?? '').trim();
@@ -67,7 +68,7 @@ export function otherSiteLines({duties = [], people = new Map(), moves = [], dep
     }
     if (home.code === work) continue;
     const entry = deputations.find(d => d.number === number && d.workCode === work && d.from <= duty.date && duty.date <= d.to);
-    lines.set(duty.id, {id: duty.id, number, employeeCode: person.code, designation: person.designation, homeSite: home.name, homeCode: home.code, workCode: work,
+    lines.set(duty.id, {id: duty.id, number, employeeCode: person.code, designation: person.designation, homeSite: home.name, homeCode: home.code, workCode: work, workSite: SITE_NAMES[work] || text(duty.site),
       ...(entry ? {entry: {from: entry.from, to: entry.to}} : {}), ...(moved ? {moved} : {})});
   }
   return {lines: [...lines.values()], notFound: notFound.size, unclear: unclear.size};
@@ -90,13 +91,23 @@ const MOVES_SQL = `SELECT hr_employee_number(coalesce(e.code,t.data->>'empCode')
  LEFT JOIN hr_records ts ON ts.kind='sites' AND ts.id::text=t.data->>'toSiteId'
  WHERE t.kind='employeeTransfers' AND t.status='APPROVED' AND left(t.data->>'transferDate',10)>$1`;
 
-/** report: the trip card feed of the dates (every site the login may see). One statement at a time: the pool is small. */
-export async function readOtherSite(pool, report, from, to) {
+/** Site Master's own name of each code, for the Working at another site form. A code two active sites share is left out:
+    HR chooses the site there. */
+export function siteRecordNames(rows) {
+  const names = new Map();
+  for (const row of rows) { const {code} = siteOf(row.code, row.name); if (code) names.set(code, names.has(code) ? '' : text(row.name)); }
+  return Object.fromEntries([...names].filter(([, name]) => name));
+}
+
+/** report: the trip card feed of the dates (every site the login may see). One statement at a time: the pool is small.
+    punches: false reads no machine punch (the Trip card list's own marks, 18 Dec 2026: it needs the entry only). */
+export async function readOtherSite(pool, report, from, to, {punches = true} = {}) {
   const key = site => text(site).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const id = d => JSON.stringify([JSON.stringify([key(d.siteKey || d.site), d.date, d.shift]), text(d.employeeId).toUpperCase()]);
+  const windowOf = dutyWindows(report, key);
   const duties = [...(report.otDuties || []), ...(report.attendanceEquipment || []), ...(report.hrChanges || [])]
     .filter(d => d && typeof d.employeeId === 'string' && typeof d.date === 'string' && d.date >= from && d.date <= to)
-    .map(d => ({id: id(d), site: d.site, date: d.date, employeeId: d.employeeId, caliberCode: d.caliberCode || d.employeeKey || ''}));
+    .map(d => ({id: id(d), site: d.site, date: d.date, employeeId: d.employeeId, caliberCode: d.caliberCode || d.employeeKey || '', window: windowOf(d)}));
   const numbers = [...new Set(duties.map(d => employeeNumber(d.caliberCode) || employeeNumber(d.employeeId)).filter(Boolean))];
   // The feed's site names with HR Pulse's code, so the page can tell a person's own site from the Site it shows.
   const siteCodes = Object.fromEntries([...new Set(duties.map(d => text(d.site)).filter(Boolean))].map(name => [name, hrSiteCode(name)]));
@@ -106,6 +117,15 @@ export async function readOtherSite(pool, report, from, to) {
   const moves = (await pool.query(MOVES_SQL, [from])).rows.filter(row => held.has(row.number))
     .map(row => ({number: row.number, date: row.date, fromCode: row.from_code, fromName: row.from_name, toCode: row.to_code, toName: row.to_name,
       source: row.source === SITE_MOVE_SOURCE ? 'Pulse-II OTP' : 'Employee Transfer'}));
-  const deputations = (await readDeputations(pool, from, to)).map(d => ({number: employeeNumber(d.code), workCode: siteOf(d.workCode, d.workSite).code, from: d.from, to: d.to}));
-  return {from, to, siteCodes, ...otherSiteLines({duties, people, moves, deputations})};
+  const deputations = (await readDeputations(pool, from, to)).map(d => ({number: employeeNumber(d.code), workCode: siteOf(d.workCode, d.workSite).code, from: d.from, to: d.to, matchKey: d.matchKey}));
+  const result = otherSiteLines({duties, people, moves, deputations});
+  if (!punches) return {from, to, siteCodes, ...result};
+  const siteNames = result.lines.length ? siteRecordNames((await pool.query("SELECT code,name FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED') ORDER BY name")).rows) : {};
+  // The punch beside each duty is shown only (mis-other-site-punches.mjs). When it cannot be read the list still opens and says so.
+  const byId = new Map(); for (const d of duties) if (!byId.has(d.id)) byId.set(d.id, d);
+  let punchProblem = '';
+  let lines = result.lines.map(line => ({...line, date: byId.get(line.id).date, window: byId.get(line.id).window}));
+  try { lines = await addPunches(pool, lines, {siteOf, deputations}); }
+  catch (error) { console.error('Other site punches failed:', error?.message); punchProblem = 'The machine punches could not be read. Press Refresh.'; }
+  return {from, to, siteCodes, siteNames, ...result, lines: lines.map(({date, window, ...line}) => line), ...(punchProblem ? {punchProblem} : {})};
 }

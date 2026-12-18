@@ -32,7 +32,7 @@ test('Employee Verify lists only the user own employee forms that are not yet ap
  const {service,calls}=fixture();
  await service.employeeApprovals(profile);
  const {sql,args}=listQuery(calls);
- assert.match(sql,/\(a\.approvers \? \$1 OR a\.requested_by=\$1\) AND r\.kind='employees' AND a\.state<>'APPROVED'/);
+ assert.match(sql,/\(a\.approvers \? \$1 OR a\.requested_by=\$1\) AND r\.kind='employees' AND a\.state NOT IN \('APPROVED','RESUBMITTED'\)/);
  assert.match(sql,/LIMIT 200$/);
  assert.deepEqual(args,['sitehr',[siteId]]);
 });

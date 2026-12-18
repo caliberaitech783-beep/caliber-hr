@@ -40,6 +40,7 @@
     <div class="panel-head">
       <h2 id="part1Title" tabindex="-1">Part 1 – Candidate details &amp; document check</h2>
       <div class="seg" id="hrMode"><button data-m="single" class="on">Single candidate</button><button data-m="bulk" hidden>Bulk trial (many candidates)</button></div>
+      <slot name="hr-export"></slot>
     </div>
     <div id="hrRoleWarn" class="warn-note" hidden>Part 1 is filled by Site HR. Switch "Working as" to Site HR to submit.</div>
 
@@ -126,6 +127,7 @@
       <h2>Part 2 – Trial result <span class="muted small" id="trCount"></span></h2>
       <div class="actions">
         <button class="btn pri" id="trSubmit">Submit results → send to PM</button>
+        <slot name="trainer-export"></slot>
       </div>
     </div>
     <div id="trRoleWarn" class="warn-note" hidden>Switch “Working as” to Driver Trainer to upload files and submit results.</div>
@@ -143,6 +145,7 @@
         <input id="apNote" type="text" aria-label="Approval note" placeholder="Note (required to reject)" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);min-width:200px">
         <button class="btn no" id="apReject">Reject selected</button>
         <button class="btn ok" id="apApprove">Approve selected</button>
+        <slot name="approvals-export"></slot>
       </div>
     </div>
     <div id="apRoleWarn" class="warn-note" hidden></div>
@@ -156,6 +159,7 @@
       <div class="filters">
         <input id="search" type="search" aria-label="Search candidates" placeholder="Search name, form no, mobile, referred by">
         <button class="btn sm" id="tgPassList">Telegram: today's pass list</button>
+        <slot name="overview-export"></slot>
       </div>
     </div>
     <div id="ovList"></div>

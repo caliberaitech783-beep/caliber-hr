@@ -1,7 +1,7 @@
 /* Rectification and Final Report (owner, 29 Nov 2026): Attendance Management › Biometric Attendance, beside Other Staff.
    HR uploads the site's manual attendance Excel; it is compared day by day with Other Staff (the DAT attendance without
-   drivers and operators). A day that is MP, HD, DO or HM in biometric and P in the Excel can be changed to P, with a
-   remark (shown P*) (owner, 29 Nov 2026; the Excel has only P and A). A manual A, a day without a punch, short hours: no edit. "Lock attendance" keeps the
+   drivers and operators). A day that is MP, HD, DO, HM or A (A: 14 Dec 2026) in biometric and P in the Excel can be changed to P, with a
+   remark (shown P*) (owner, 29 Nov 2026; the Excel has only P and A). A manual A, or a person with no punch in the dates: no edit. "Lock attendance" keeps the
    final status of every person and day; a locked day is never calculated, edited or uploaded again.
 
    GET  attendance/dat/rectification?site=&from=&to=                     → the comparison, person by person, day by day
@@ -10,7 +10,7 @@
    POST attendance/dat/rectification/lock {site,from,to}
    GET  attendance/dat/final?site=&from=&to=                             → the final report: locked days as locked, others as they stand
 
-   Edit is locked (owner, 29 Nov 2026): a change (MP/HD/DO/HM → P with a remark, or P* back) is made only with the OTP of a
+   Edit is locked (owner, 29 Nov 2026): a change (MP/HD/DO/HM/A → P with a remark, or P* back) is made only with the OTP of a
    Director, also on a locked day. The site's Office HR (Approval Master › Rectification OTP) selects the changes and the Directors,
    and one OTP request goes on CMLLHRBOT with every employee ID, name, date and remark. The OTP covers exactly that list.
    POST attendance/dat/rectification/otp {site,from,to,changes:[{biometricId,date,to,remark}],directors:[username]}
@@ -26,10 +26,19 @@
    to one of them for the site with a Director's OTP (hr_dat_id_links; matchIds in dat-import.mjs uses it).
    GET  attendance/dat/rectification/link?site=&id=                       → the ID's Employee Master lines, its link, open request
    POST attendance/dat/rectification/link/otp {site,biometricId,registerId,directors:[username]}
-   POST attendance/dat/rectification/link/verify {site,id,otp}            → saves the link */
+   POST attendance/dat/rectification/link/verify {site,id,otp}            → saves the link
+
+   Machine ID map (owner, 16 Dec 2026, Majri OB): a machine user ID that is not the person's Employee ID (A-Form No. at a WCL
+   site, a rejoiner's old ID) counts as the new Employee ID's line at this site (hr_dat_id_maps; matchIds uses it first).
+   GET  attendance/dat/rectification/maps?site=                           → the site's maps and the open request
+   POST attendance/dat/rectification/map/check {site,lines:[{row,biometricId,employeeId}]} → every line checked, nothing saved
+   POST attendance/dat/rectification/map/otp {site,lines,remove:[key],directors:[username]} → one OTP for the whole list
+   POST attendance/dat/rectification/map/verify {site,id,otp}             → saves (and removes) every map of the request */
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {isDriverOrOperator} from './attendance-policy.mjs';
 import {employeeNumber} from './employee-number.mjs';
+import {datSitePeople, joinedDatPeople} from './dat-people.mjs';
+import {onePunchKey, ROSTER_CHANGE_REMARK} from './dat-rules.mjs';
 
 export const MAX_MANUAL_PEOPLE = 3000;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
@@ -98,10 +107,12 @@ export function manualKind(mark) {
 }
 
 /** Biometric statuses that a manual P can change to P*, with the remark of the day before it is changed. */
-export const EDITABLE = {MP: 'Missing punch', HD: 'Half day in bio', DO: 'Device outage', HM: 'Working hours missing'};
+export const EDITABLE = {MP: 'Missing punch', HD: 'Half day in bio', DO: 'Device outage', HM: 'Working hours missing', A: 'Absent in bio'};
 
-/** One day: biometric status against the Excel mark. MP, HD, DO or HM with a manual P is editable.
-    kind: ok | editable (MP/HD/DO/HM + manual P) | corrected (P*) | none (no punch, red) | mismatch (other difference, no edit). */
+/** One day: biometric status against the Excel mark. MP, HD, DO, HM or A with a manual P is editable.
+    kind: ok | editable (MP/HD/DO/HM/A + manual P) | corrected (P*) | none (no punch, red) | mismatch (other difference, no edit). */
+/** A time from the database as ISO text; blank when there is none. */
+const stamp = value => {const t = value ? new Date(value) : null; return t && Number.isFinite(t.getTime()) ? t.toISOString() : '';};
 export function compareDay({status, punches = 0, mark = '', edit = null}) {
   const manual = manualKind(mark), came = manual === 'present' || manual === 'half';
   const says = String(mark || '').toUpperCase();
@@ -126,6 +137,8 @@ const HR_MARKS = new Set(Object.values(CALENDAR));
 // Working hours missing (HM) counts as P on dates up to and including this day (owner, 4 Dec 2026).
 export const HM_PRESENT_UNTIL = '2026-11-30';
 // What a single-punch day of 1–30 Nov 2026 says in Rectification and the Final Report (owner's hard rule, 5 Dec 2026).
+/** Rule 13 (owner, 17 Dec 2026; dat-rules.mjs reversedKeyDays): a day shift pressed Out on arrival and In on leaving. */
+export const REVERSED_KEYS_REMARK = 'Keys reversed: morning Out → evening In counted present';
 export const SINGLE_PUNCH_REMARK = 'Single punch counted present (hard rule for 1–30 Nov 2026)';
 /** Owner, 5 Dec 2026: only In punches on a November 2026 date, however many, are Present too (dat-rules.mjs IN_ONLY_NOTE). */
 export const IN_ONLY_REMARK = 'Only In punches counted present (hard rule for 1–30 Nov 2026)';
@@ -227,6 +240,10 @@ export function buildRectification({register, manual, edits, locked, master = ne
   const used = new Set(), people = [];
   const dayRow = (date, bio, line, number, edit, punched = true) => {
     const mark = line?.marks.get(date) || '', isLocked = locked.has(date), held = calendar.get(number)?.get(date) || '';
+    // Rectification must classify from the punch evidence, including registers calculated before the one-punch
+    // colour rule existed. An A carrying one normalized press is a single-punch MP; only a zero-punch A is Absent.
+    const normalizedOnePunch = bio.onePunch || (bio.status === 'A' && bio.punches?.length && bio.punches.every(p => p.at && p.key !== undefined) ? onePunchKey(bio.punches) : '');
+    const bioStatus = bio.status === 'A' && normalizedOnePunch ? 'MP' : bio.status;
     // Owner, 3 Dec 2026: one or several unmatched OUT punches, with no IN punch, are P at every site. Keep this
     // evidence on the comparison row so Final Report's locked-day refresh can repair old A / MP rows without
     // unlocking them. A normal In→Out duty and an unmatched IN are deliberately not marked outOnly. Nor is a day whose
@@ -236,14 +253,16 @@ export function buildRectification({register, manual, edits, locked, master = ne
     // The holiday, leave, comp off, OD or weekly off of the day still shows in the final status.
     if (bio.exception) return {date, bio: 'P', tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark,
       kind: 'ok', remark: 'Biometric exception: present, no punch needed', editable: false, locked: isLocked, correctedBy: '', exception: true, final: CALENDAR[held] || 'P'};
-    let result = compareDay({status: bio.status, punches: bio.punches.length, mark, edit});
+    let result = compareDay({status: bioStatus, punches: bio.punches.length, mark, edit});
     // Owner, 4 Dec 2026: "manual A should win". An OUT-only day is P by the all-site rule only when the manual sheet
     // does not say A; with a manual A the day is A. manualAWins also tells the lock check this A is deliberate.
     // Hard rule (owner, 5 Dec 2026): a single punch of 1–30 Nov 2026 is P, a full paid day (dat-rules.mjs singlePunchDay).
     // The manual sheet does not take it away, so manual A does not win on such a day. A day corrected to P* through
     // the OTP before this rule keeps its P* audit mark.
-    const singlePunch = bio.status === 'P' && Boolean(bio.singlePunch);
-    const manualAWins = outOnly && !singlePunch && manualKind(mark) === 'absent';
+    const singlePunch = bioStatus === 'P' && Boolean(bio.singlePunch);
+    // From 1 Dec 2026 an OUT-only day is MP (dat-rules.mjs OUT_ONLY_MP_FROM): with a manual A it is still A, as before.
+    const outMiss = bioStatus === 'MP' && bio.punches.length > 0 && bio.punches.every(p => p.kind === 'Out') && !bio.duties?.length;
+    const manualAWins = (outOnly || outMiss) && !singlePunch && manualKind(mark) === 'absent';
     if (manualAWins) result = {kind: 'mismatch', remark: 'Only unmatched OUT punch in bio, manual A wins', final: 'A'};
     if (singlePunch) result = edit ? {kind: 'corrected', remark: edit.remark, final: 'P*'} : {kind: 'ok', remark: bio.inOnly ? IN_ONLY_REMARK : SINGLE_PUNCH_REMARK, final: 'P'};
     // Owner, 4 Dec 2026: "till 30 Nov make HM to P". A punched day whose working hours are blank in Employee Master is P
@@ -251,14 +270,23 @@ export function buildRectification({register, manual, edits, locked, master = ne
     // A day already corrected to P* through the OTP keeps its P* audit mark.
     const hmPresent = bio.status === 'HM' && date <= HM_PRESENT_UNTIL && manualKind(mark) !== 'absent' && result.kind !== 'corrected';
     if (hmPresent) result = {kind: 'ok', remark: 'Working hours missing in Employee Master, counted present up to 30 Nov 2026', final: 'P'};
+    // Which miss punch it is (14 Dec 2026): one punch only, or multiple punches without a pair.
+    if (bioStatus === 'MP' && result.kind === 'editable') result = {...result, remark: normalizedOnePunch ? `Single punch: only ${normalizedOnePunch}` : 'Multiple punches without a pair'};
     // A change is kept by biometric ID: an Excel line with no punch in these dates has none, so it cannot be changed.
     if (!punched && result.kind === 'editable') result = {kind: 'none', remark: `${result.remark}, no punch in these dates, no edit`, final: result.final};
+    // Roster change day (owner, 15 Dec 2026; dat-rules.mjs Rule 12): the remark names it, and is locked with the day, so
+    // the Final Report can mark a locked day too. Only a day that stands as P with nothing else to say.
+    const rosterChange = Boolean(bio.rosterChange) && bioStatus === 'P';
+    if (rosterChange && result.kind === 'ok' && result.final === 'P' && !result.remark) result = {...result, remark: ROSTER_CHANGE_REMARK};
+    const reversedKeys = Boolean(bio.reversedKeys) && bioStatus === 'P';
+    if (reversedKeys && result.kind === 'ok' && result.final === 'P' && !result.remark) result = {...result, remark: REVERSED_KEYS_REMARK};
     // firstLast: P by the hard rule of 5 Dec 2026 (first In → last Out of the day, from 1 Nov 2026; dat-rules.mjs Rule 11).
-    return {date, bio: bio.status, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch,
-      firstLast: Boolean(bio.firstLast), inOnly: singlePunch && Boolean(bio.inOnly),
+    return {date, bio: bioStatus, tone: bio.tone || '', minutes: bio.minutes || 0, calc: bio.calc || [], punches: bio.punches.map(p => `${p.time} ${p.kind}`.trim()), manual: mark, outOnly, manualAWins, hmPresent, singlePunch, ...(normalizedOnePunch ? {onePunch: normalizedOnePunch} : {}),
+      firstLast: Boolean(bio.firstLast), nightKept: Boolean(bio.nightKept), ...(bio.changeoverNight ? {changeoverNight: true} : {}), inOnly: singlePunch && Boolean(bio.inOnly), ...(rosterChange ? {rosterChange: true} : {}), ...(reversedKeys ? {reversedKeys: true} : {}),
       // Editable means "can be put in a Directors' OTP request" (owner, 29 Nov 2026): a locked day too, only with the OTP.
       kind: result.kind, remark: result.remark, editable: result.kind === 'editable' || result.kind === 'corrected', locked: isLocked,
-      correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held)};
+      correctedBy: result.kind === 'corrected' ? edit.by || '' : '', final: finalCode(result.final, held),
+      ...(result.kind === 'corrected' && edit ? {correctedAt: edit.at || '', correction: edit.request || null} : {})};
   };
   for (const p of register.people) {
     const number = employeeNumber(p.code);
@@ -305,6 +333,9 @@ export function cleanManual(people, from, to) {
 }
 
 export const OTP_MINUTES = 15, OTP_TRIES = 5;
+/** Machine ID map: lines a request may hold, and the Employee Master statuses that cannot take a map. */
+export const MAX_MAP_LINES = 100;
+const LEFT_STATUS = /^(?:LEFT|EXITED|TERMINATED|ABSCONDED|INACTIVE|RESIGNED)\b/i;
 const otpHash = (id, otp) => createHash('sha256').update('dat-rect:' + id + ':' + otp).digest('hex');
 const norm = value => String(value ?? '').trim().toLowerCase();
 
@@ -322,7 +353,7 @@ export function cleanChanges(changes, from, to) {
   return [...out.values()].sort((a, b) => a.date.localeCompare(b.date) || a.biometricId.localeCompare(b.biometricId));
 }
 
-/** Each change against the day as it stands: P only for MP/HD/DO/HM with a manual P (or a P* again), MP (take back) only for a P*. */
+/** Each change against the day as it stands: P only for MP/HD/DO/HM/A with a manual P (or a P* again), MP (take back) only for a P*. */
 export function checkChanges(people, changes) {
   const byId = new Map(people.filter(p => p.biometricId).map(p => [p.biometricId, p]));
   return changes.map(c => {
@@ -359,6 +390,18 @@ export function linkMessage({site, biometricId, lines, chosen, otp, requestedBy,
     `OTP: ${otp} (valid ${minutes} min)`, `Tell this OTP to ${requestedBy} only if ${chosen.code} ${chosen.name} is the person who punches with this ID.`].join('\n');
 }
 
+/** The CMLLHRBOT message for the machine ID map of a site (owner, 16 Dec 2026): every machine ID, the Employee ID it will
+    count as, and whom it is read as now, under one OTP. */
+export function mapMessage({site, add = [], remove = [], otp, requestedBy, minutes = OTP_MINUTES}) {
+  const was = l => l.readAs?.length ? ` (read now as ${l.readAs.map(r => `${r.code} ${r.name}${r.site && r.site !== site ? ' · ' + r.site : ''}`).join(' / ')})` : ' (not in Employee Master now)';
+  let n = 0;
+  return ['🔁 OTP FOR THE MACHINE ID MAP', '', `Site: ${site}`, `Requested by: ${requestedBy}`, '',
+    ...(add.length ? [`Machine IDs to count as another Employee ID: ${add.length}`, ...add.map(l => `${++n}. ${l.biometricId} → ${l.code} ${l.name}${was(l)}`), ''] : []),
+    ...(remove.length ? [`Maps to take away: ${remove.length}`, ...remove.map(l => `${++n}. ${l.biometricId} → ${l.code} ${l.name}: back to the ID as read`), ''] : []),
+    `After the OTP, every punch of these machine IDs on ${site}'s machines counts for the Employee ID shown, by the DAT rules. Other sites are not touched. Locked days do not change.`, '',
+    `OTP: ${otp} (valid ${minutes} min)`, `Tell this OTP to ${requestedBy} only if each person above really punches with that machine ID.`].join('\n');
+}
+
 /** Telegram takes 4096 characters a message: split at line breaks, never inside a change. */
 export function splitMessage(text, max = 3900) {
   const parts = []; let cur = '';
@@ -383,9 +426,22 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   const holdSite = (db, site) => db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['hr_dat_rectification:' + site.id]);
   const readManual = async (db, site, from, to) => (await db.query(`SELECT emp_id,a_form,name,designation,to_char(day,'YYYY-MM-DD') AS day,mark,file_name,uploaded_by,uploaded_at
     FROM hr_dat_manual WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date ORDER BY emp_id,day`, [site.id, from, to])).rows;
-  const readEdits = async (db, site, from, to) => (await db.query(`SELECT biometric_id,to_char(day,'YYYY-MM-DD') AS day,remark,edited_by
-    FROM hr_dat_corrections WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows
-    .map(r => ({biometricId: r.biometric_id, day: r.day, remark: r.remark, by: r.edited_by}));
+  /* Each correction with the Directors' OTP request that made it (owner, 15 Dec 2026: who approved, the date and time and
+     the time taken, in the download): who asked, when, the Directors the OTP went to, who entered it and when. HR Pulse does
+     not record which Director gave the OTP. A correction made before the OTP has no request. */
+  const readEdits = async (db, site, from, to) => {
+    const rows = (await db.query(`SELECT biometric_id,to_char(day,'YYYY-MM-DD') AS day,remark,edited_by,edited_at
+      FROM hr_dat_corrections WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date`, [site.id, from, to])).rows;
+    if (!rows.length) return [];
+    const asked = new Map();
+    for (const r of (await db.query(`SELECT changes,directors,requested_by,requested_name,requested_at,approved_by,approved_at FROM hr_dat_edit_requests
+      WHERE site_id=$1 AND status='APPROVED' AND coalesce(action,'CHANGES')='CHANGES' AND from_day<=$3::date AND to_day>=$2::date ORDER BY approved_at`, [site.id, from, to])).rows)
+      for (const c of Array.isArray(r.changes) ? r.changes : []) if (c?.to === 'P' && c.biometricId && c.date)
+        asked.set(c.biometricId + '|' + c.date, {requestedBy: r.requested_name || r.requested_by || '', requestedAt: stamp(r.requested_at),
+          directors: Array.isArray(r.directors) ? r.directors.map(String) : [], approvedBy: r.approved_by || '', approvedAt: stamp(r.approved_at)});
+    return rows.map(r => ({biometricId: r.biometric_id, day: r.day, remark: r.remark, by: r.edited_by, at: stamp(r.edited_at),
+      request: asked.get(r.biometric_id + '|' + r.day) || null}));
+  };
   const readLocks = async (db, site, from, to) => (await db.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,locked_by,locked_at
     FROM hr_dat_locks WHERE site_id=$1 AND day BETWEEN $2::date AND $3::date ORDER BY day`, [site.id, from, to])).rows.map(r => ({day: r.day, by: r.locked_by, at: r.locked_at}));
   const manualRows = rows => rows.map(r => ({empId: r.emp_id, aForm: r.a_form, name: r.name, designation: r.designation, day: r.day, mark: r.mark}));
@@ -410,7 +466,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       // punch out of the HR calendar, so CMLL19648's approved OD of Nov-26 showed A in Rectification and the Final Report.
       const others = [...new Set(manualRows(manual).map(m => employeeNumber(m.empId)).filter(n => n && !punched.has(n)))];
       // By Employee ID at every site ({name:''} is never an A-Form site).
-      const found = await matchIds(db, {id: site.id, name: ''}, others);
+      const found = await matchIds(db, {id: site.id, name: ''}, others, {maps: false});   // Employee IDs of the Excel, not machine IDs: no machine ID map
       const master = new Map([...found].filter(([, m]) => m.matches === 1).map(([n, m]) => [n, {code: m.employeeCode, name: m.name, designation: m.designation, department: m.department}]));
       const staff = register.people.filter(p => !isDriverOrOperator(p.designation, p.department)).map(p => p.code);
       // The site being read decides between two records of one number (attendance-register.mjs calendarRegister).
@@ -440,7 +496,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   /** The checks every OTP entry shares: not used, not replaced, not expired, not too many tries; a wrong OTP counts a try. */
   async function checkOtp(db, req, id, otp, action) {
     if (!req || req.action !== action) fail('Request the OTP first.', 404);
-    if (req.status === 'APPROVED') fail(action === 'UNLOCK' ? 'These days were already unlocked with this OTP.' : action === 'LINK' ? 'This ID was already linked with this OTP.' : 'These changes were already made with this OTP.', 409);
+    if (req.status === 'APPROVED') fail(action === 'UNLOCK' ? 'These days were already unlocked with this OTP.' : action === 'LINK' ? 'This ID was already linked with this OTP.' : action === 'MAP' ? 'This machine ID map was already saved with this OTP.' : 'These changes were already made with this OTP.', 409);
     if (req.status === 'CANCELLED') fail('This request was cancelled. Request a new OTP.', 409);
     if (req.status === 'REPLACED') fail('A newer OTP was requested for this site. Use the newest OTP.', 409);
     if (new Date(req.expires_at) < new Date()) fail('OTP expired. Request a new OTP.', 410);
@@ -479,7 +535,139 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   const openLink = async (db, site, key) => (await db.query(`SELECT id,changes,directors,requested_by,requested_name,expires_at FROM hr_dat_edit_requests
     WHERE site_id=$1 AND status='PENDING' AND action='LINK' AND changes->>'key'=$2 AND expires_at>now() ORDER BY requested_at DESC LIMIT 1`, [site.id, key])).rows[0];
 
+  // Machine ID map (owner, 16 Dec 2026, Majri OB): a machine user ID that is not the person's Employee ID (an A-Form No.
+  // enrolled at a WCL site, the old ID of a rejoiner) counts, on this site's machines only, as the Employee Master line of
+  // the new Employee ID at this site. HR uploads the list (machine ID, new Employee ID); one Directors' OTP saves it all.
+  // Asked by the site's Office HR or an HR administrator, as a link. Removing a map needs the OTP too.
+  const readMaps = async (db, site) => (await db.query(`SELECT m.match_key,m.biometric_id,m.register_id,m.employee_code,m.name,m.mapped_by,m.mapped_at,
+      (e.id IS NOT NULL OR j.employee_id IS NOT NULL) AS live FROM hr_dat_id_maps m LEFT JOIN hr_employee_master_register e ON e.id=m.register_id AND e.site_id=m.site_id
+      LEFT JOIN (${joinedDatPeople('', '$1::uuid::text')}) j ON e.id IS NULL AND j.employee_id=m.register_id
+    WHERE m.site_id=$1::uuid ORDER BY m.biometric_id`, [site.id])).rows.map(r => ({key: r.match_key, biometricId: r.biometric_id, registerId: String(r.register_id),
+    code: r.employee_code, name: r.name, by: r.mapped_by, at: r.mapped_at, live: r.live !== false}));
+  const openMap = async (db, site) => (await db.query(`SELECT id,changes,directors,requested_by,requested_name,expires_at FROM hr_dat_edit_requests
+    WHERE site_id=$1 AND status='PENDING' AND action='MAP' AND expires_at>now() ORDER BY requested_at DESC LIMIT 1`, [site.id])).rows[0];
+  /** Every line checked as the OTP will save it: the new Employee ID on one line at this site, not left, each machine ID once. */
+  async function mapCheck(db, site, lines) {
+    if (!Array.isArray(lines) || !lines.length) fail('Add at least one line: the machine ID and the new Employee ID.');
+    if (lines.length > MAX_MAP_LINES) fail(`Send up to ${MAX_MAP_LINES} lines at a time.`);
+    const numbers = [...new Set(lines.map(l => employeeNumber(l?.employeeId)).filter(Boolean))];
+    // The new Employee ID: an Employee Master line of this site, or a joined employee of this site that no line holds.
+    const targets = numbers.length ? (await db.query(`SELECT employee_id AS id,number,code,name,designation,status FROM (${datSitePeople('$1::uuid', '$2::text[]')}) p`,
+      [site.id, numbers])).rows : [];
+    const maps = new Map((await readMaps(db, site)).map(m => [m.key, m])), seen = new Map(), out = [];
+    for (const [i, line] of lines.entries()) {
+      const biometricId = clean(line?.biometricId, 24), employeeId = clean(line?.employeeId, 24), row = Number(line?.row) || i + 1;
+      const item = {row, biometricId, employeeId, key: '', registerId: '', code: '', name: '', designation: '', status: '', readAs: [], current: null, state: 'error', problem: ''};
+      out.push(item);
+      if (!/^[A-Za-z0-9_.-]{1,24}$/.test(biometricId)) { item.problem = 'The machine ID is blank or not an ID.'; continue; }
+      const found = await idCandidates(db, site, biometricId);
+      item.key = found.key; item.readAs = found.lines.map(l => ({code: l.code, name: l.name, site: l.site, status: l.status}));
+      const number = employeeNumber(employeeId);
+      if (!number) { item.problem = 'The new Employee ID is blank or not a number.'; continue; }
+      const mine = targets.filter(t => t.number === number);
+      if (!mine.length) { item.problem = `${employeeId} is not in Employee Master at ${site.name}. Add the employee there first.`; continue; }
+      if (mine.length > 1) { item.problem = `${employeeId} is on ${mine.length} Employee Master lines at ${site.name}. Remove the extra line first.`; continue; }
+      const t = mine[0];
+      Object.assign(item, {registerId: String(t.id), code: t.code || employeeId, name: t.name || '', designation: t.designation, status: t.status});
+      if (LEFT_STATUS.test(t.status)) { item.problem = `${item.code} ${item.name} is ${t.status} in Employee Master.`; continue; }
+      if ((!usesAForm(site.name) && found.key === number) || (found.lines.length === 1 && found.lines[0].registerId === item.registerId)) { item.problem = `Machine ID ${biometricId} is already read as ${item.code}: no map is needed.`; continue; }
+      const twice = seen.get(found.key);
+      if (twice && twice.registerId !== item.registerId) { item.problem = `Machine ID ${biometricId} is in the file twice, for ${twice.code} and ${item.code}.`; twice.state = 'error'; twice.problem ||= item.problem; continue; }
+      if (twice) { item.state = 'twice'; item.problem = `Same as line ${twice.row}.`; continue; }
+      seen.set(found.key, item);
+      const now = maps.get(found.key);
+      item.current = now ? {code: now.code, name: now.name, registerId: now.registerId} : null;
+      item.state = !now ? 'new' : now.registerId === item.registerId && now.live ? 'same' : 'change';
+      item.problem = '';
+    }
+    return out;
+  }
+  const mapApproval = async (db, site, profile) => {
+    const route = await routeOf(db, site), office = [...new Set(route.officeHr.map(norm).filter(Boolean))], open = await openMap(db, site);
+    return {canRequest: office.includes(norm(profile.actor)) || canManage(profile), officeHr: office, directors: route.directors.map(d => ({name: d.name, username: d.username})),
+      pending: open ? {id: open.id, add: open.changes.add || [], remove: open.changes.remove || [], directors: open.directors,
+        requestedBy: open.requested_name || open.requested_by, expires: new Date(open.expires_at).toISOString()} : null};
+  };
+  /** What an OTP would save: the lines that add or change a map, and the maps ticked for removal. */
+  async function mapPlan(db, site, input) {
+    const asked = Array.isArray(input?.lines) ? input.lines : [], removeKeys = [...new Set((Array.isArray(input?.remove) ? input.remove : []).map(k => clean(k, 24)).filter(Boolean))];
+    const checked = asked.length ? await mapCheck(db, site, asked) : [];
+    const bad = checked.filter(l => l.state === 'error');
+    if (bad.length) fail(`Fix these lines first: ${bad.slice(0, 5).map(l => `line ${l.row} (${l.biometricId || 'no ID'}): ${l.problem}`).join('; ')}${bad.length > 5 ? ' …' : ''}`, 409);
+    const add = checked.filter(l => l.state === 'new' || l.state === 'change').map(l => ({biometricId: l.biometricId, key: l.key, registerId: l.registerId, code: l.code, name: l.name,
+      readAs: l.readAs, before: l.current}));
+    const maps = new Map((await readMaps(db, site)).map(m => [m.key, m]));
+    const remove = removeKeys.map(k => maps.get(k)).filter(Boolean).filter(m => !add.some(a => a.key === m.key)).map(m => ({key: m.key, biometricId: m.biometricId, code: m.code, name: m.name}));
+    if (!add.length && !remove.length) fail('Nothing to save: every line is mapped already as asked.', 409);
+    return {add, remove};
+  }
+
   return async function rectification(profile, route, method, input, params) {
+    if (route === 'dat/rectification/maps' && method === 'GET') {
+      const site = await findSite(pool, params.get('site'));
+      return {site: site.name, maps: await readMaps(pool, site), approval: await mapApproval(pool, site, profile)};
+    }
+    if (route === 'dat/rectification/map/check' && method === 'POST') {
+      const site = await findSite(pool, input?.site);
+      return {site: site.name, lines: await mapCheck(pool, site, input?.lines), maps: await readMaps(pool, site), approval: await mapApproval(pool, site, profile)};
+    }
+    if (route === 'dat/rectification/map/otp' && method === 'POST') {
+      const site = await findSite(pool, input?.site), route = await linkRoute(pool, site, profile);
+      const chosen = [...new Set((Array.isArray(input?.directors) ? input.directors : []).map(norm))];
+      const picked = route.directors.filter(d => chosen.includes(norm(d.username)));
+      if (!picked.length) fail('Choose at least one Director.');
+      const plan = await mapPlan(pool, site, input);
+      await askedJustNow(pool, site, 'MAP', profile.actor);
+      const id = randomUUID(), otp = String(randomInt(100000, 1000000)), requestedBy = clean(profile.name, 80) || profile.actor;
+      const expires = new Date(Date.now() + OTP_MINUTES * 60_000), day = today();
+      await tx(async db => {
+        await holdSite(db, site);
+        await askedJustNow(db, site, 'MAP', profile.actor);
+        // One open map request per site: a new one replaces it, whose OTP stops working.
+        await db.query(`UPDATE hr_dat_edit_requests SET status='REPLACED' WHERE site_id=$1 AND status='PENDING' AND action='MAP'`, [site.id]);
+        await db.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,directors,otp_hash,expires_at,requested_by,requested_name,action)
+          VALUES($1,$2,$3::date,$4::date,$5,$6,$7,$8,$9,$10,$11)`, [id, site.id, day, day, JSON.stringify(plan), JSON.stringify(picked.map(d => d.name)), otpHash(id, otp), expires.toISOString(), profile.actor, requestedBy, 'MAP']);
+        const parts = splitMessage(mapMessage({site: site.name, ...plan, otp, requestedBy}));
+        for (const [i, part] of parts.entries())
+          await notify(db, `dat-map-otp:${id}:${i}`, picked.map(d => d.username), parts.length > 1 ? `${part}\n\n(part ${i + 1} of ${parts.length})` : part);
+        await audit(db, profile.actor, 'DAT_ID_MAP_OTP_REQUEST', {site: site.name, id, directors: picked.map(d => d.name),
+          add: plan.add.map(a => ({biometricId: a.biometricId, code: a.code, name: a.name, readAs: a.readAs.map(r => r.code + ' ' + r.site)})), remove: plan.remove});
+      });
+      return {id, expires: expires.toISOString(), sentTo: picked.map(d => d.name), add: plan.add, remove: plan.remove};
+    }
+    if (route === 'dat/rectification/map/verify' && method === 'POST') {
+      const id = String(input?.id || ''), otp = String(input?.otp || '').replace(/\D/g, '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) fail('Request the OTP first.');
+      const site = await findSite(pool, input?.site);
+      await linkRoute(pool, site, profile);
+      const out = await tx(async db => {
+        await holdSite(db, site);
+        const req = (await db.query(`SELECT * FROM hr_dat_edit_requests WHERE id=$1 FOR UPDATE`, [id])).rows[0];
+        const wrong = await checkOtp(db, req && req.site_id === site.id ? req : null, id, otp, 'MAP');
+        if (wrong !== null) return {wrong};
+        const asked = req.changes || {}, add = Array.isArray(asked.add) ? asked.add : [], remove = Array.isArray(asked.remove) ? asked.remove : [];
+        // Each line again, as it stands now: the OTP saves exactly what the Directors were told, or nothing.
+        if (add.length) {
+          const now = await mapCheck(db, site, add.map(a => ({biometricId: a.biometricId, employeeId: a.code})));
+          const moved = now.find((l, i) => l.state === 'error' || l.registerId !== add[i].registerId || l.key !== add[i].key);
+          if (moved) fail(`Machine ID ${moved.biometricId} → ${moved.employeeId} changed after the OTP was requested${moved.problem ? ` (${moved.problem})` : ''}. Request a new OTP.`, 409);
+        }
+        const before = await readMaps(db, site);
+        for (const a of add)
+          await db.query(`INSERT INTO hr_dat_id_maps(site_id,match_key,biometric_id,register_id,employee_code,name,request_id,mapped_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+            ON CONFLICT(site_id,match_key) DO UPDATE SET biometric_id=EXCLUDED.biometric_id,register_id=EXCLUDED.register_id,employee_code=EXCLUDED.employee_code,
+             name=EXCLUDED.name,request_id=EXCLUDED.request_id,mapped_by=EXCLUDED.mapped_by,mapped_at=now()`,
+            [site.id, a.key, a.biometricId, a.registerId, a.code, a.name, id, `${profile.actor} (Directors' OTP)`]);
+        if (remove.length) await db.query('DELETE FROM hr_dat_id_maps WHERE site_id=$1 AND match_key=ANY($2::text[])', [site.id, remove.map(r => r.key)]);
+        await db.query(`UPDATE hr_dat_edit_requests SET status='APPROVED',otp_hash=NULL,approved_by=$2,approved_at=now() WHERE id=$1`, [id, profile.actor]);
+        await audit(db, profile.actor, 'DAT_ID_MAPPED', {site: site.name, id, directors: req.directors,
+          add: add.map(a => ({biometricId: a.biometricId, code: a.code, name: a.name, before: a.before})), remove,
+          before: before.filter(b => add.some(a => a.key === b.key) || remove.some(r => r.key === b.key))});
+        return {added: add.length, removed: remove.length, add: add.map(a => ({biometricId: a.biometricId, code: a.code, name: a.name})), remove};
+      });
+      if (out.wrong !== undefined) fail(`Wrong OTP (${out.wrong} attempt${out.wrong === 1 ? '' : 's'} left).`, 400);
+      return out;
+    }
     if (route === 'dat/rectification/link' && method === 'GET') {
       const site = await findSite(pool, params.get('site')), biometricId = machineId(params.get('id'));
       const found = await idCandidates(pool, site, biometricId), route = await routeOf(pool, site), office = [...new Set(route.officeHr.map(norm).filter(Boolean))];
@@ -789,7 +977,8 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
           }
           // Hard rule (owner, 5 Dec 2026): from 1 Nov 2026 the first In → last Out of the day is P whatever the hours. A locked
           // A, MP or HD whose biometric day is now P by that rule becomes P, as "Lock attendance" would now keep it.
-          const firstLast = d.firstLast && d.final === 'P' && (finalReportCode(row.status) === 'A' || row.status === 'HD');
+          // Night workers keep their nights (15 Dec 2026): a locked A, MP or HD that is now a P night duty becomes P too.
+          const firstLast = (d.firstLast || d.nightKept) && d.final === 'P' && (finalReportCode(row.status) === 'A' || row.status === 'HD');
           // HM up to 30 Nov is P (owner, 4 Dec 2026): a locked HM (shown as A) of such a day becomes P.
           // A single punch of 1–30 Nov 2026 is P (owner's hard rule, 5 Dec 2026): a locked MP or A of such a day becomes P.
           // A public holiday inside an approved paid leave is PL (owner's hard rule, 5 Dec 2026): a locked PH of such a day
@@ -802,7 +991,10 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
           }
           const target = firstLast || (d.outOnly && !d.manualAWins) || d.hmPresent || d.singlePunch ? 'P' : HR_MARKS.has(d.final) ? d.final : '';
           if (!firstLast && (finalReportCode(row.status) !== 'A' || !target)) continue;
-          const reason = firstLast ? 'First In → last Out counted present, hard rule from 1 Nov 2026'
+          const reason = firstLast && !d.firstLast && d.changeoverNight ? 'Night duty counted present, roster change with a wrong key (15 Dec 2026)'
+            : firstLast && !d.firstLast ? 'Night duty counted present, night worker with a wrong key (15 Dec 2026)'
+            : firstLast && d.reversedKeys ? REVERSED_KEYS_REMARK + ' (17 Dec 2026)'
+            : firstLast ? 'First In → last Out counted present, hard rule from 1 Nov 2026'
             : d.inOnly ? IN_ONLY_REMARK : d.singlePunch ? SINGLE_PUNCH_REMARK : d.hmPresent ? 'Working hours missing counted present up to 30 Nov'
             : d.outOnly && !d.manualAWins ? 'Unmatched OUT punch counted present' : `HR calendar refresh: ${target}`;
           changes.push({key: p.key, code: p.code, name: p.name, date: d.date, from: row.status, to: target,
@@ -862,10 +1054,19 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
       const manual = await readManual(pool, site, from, to), covered = new Set(manual.map(m => m.day));
       // An unlocked day without a manual mark is pending, not absent. Older locked days remain exactly as locked.
       const dates = selectedDates.filter(d => covered.has(d) || locked.has(d)), manualMissing = selectedDates.filter(d => !covered.has(d) && !locked.has(d));
-      const byKey = new Map();
+      const byKey = new Map(), edits = await readEdits(pool, site, from, to);
+      // A P* names its Directors' OTP request for the download (owner, 15 Dec 2026); people are keyed by biometric ID.
+      const editOf = new Map(edits.map(e => [e.biometricId + '|' + e.day, e]));
       const person = p => { let row = byKey.get(p.key); if (!row) { row = {key: p.key, code: p.code, name: p.name, designation: p.designation, department: p.department, cells: new Map()}; byKey.set(p.key, row); } return row; };
+      // The punches are read for locked days too, only to mark a roster change day locked before its remark existed
+      // (owner, 15 Dec 2026: "locked dino ko bhi jamuni dikhao"). A locked day's code, remark and totals stay as locked,
+      // and when every date is locked a failed read only leaves the mark out.
+      let built = [];
+      try { if (dates.length) built = build(await readSources(site, from, to, manual), manual, edits, locks); }
+      catch (error) { if (locked.size < dates.length) throw error; }
+      const rosterDays = new Set(built.flatMap(p => p.days.filter(d => d.rosterChange).map(d => p.key + '|' + d.date)));
       if (locked.size < dates.length) {
-        for (const p of build(await readSources(site, from, to, manual), manual, await readEdits(pool, site, from, to), locks))
+        for (const p of built)
           for (const d of p.days) if (!locked.has(d.date) && covered.has(d.date)) person(p).cells.set(d.date, {code: finalReportCode(d.final), bio: d.bio, manual: d.manual, minutes: d.minutes, remark: d.remark});
       }
       if (locked.size) for (const r of (await pool.query(`SELECT to_char(day,'YYYY-MM-DD') AS day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark
@@ -873,7 +1074,13 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         person({key: r.person_key, code: r.employee_code, name: r.name, designation: r.designation, department: r.department})
           .cells.set(r.day, {code: finalReportCode(r.status), bio: r.bio_status, manual: r.manual_mark, minutes: r.minutes, remark: r.remark});
       const people = [...byKey.values()].map(({cells, ...p}) => {
-        const days = dates.map(date => ({date, ...(cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''})}));
+        const days = dates.map(date => {
+          const cell = cells.get(date) || {code: '', bio: '', manual: '', minutes: 0, remark: ''}, e = cell.code === 'P*' ? editOf.get(p.key + '|' + date) : null;
+          // Roster change day (dat-rules.mjs Rule 12), shown light purple dashed: named by its remark, or, for a day locked
+          // before the rule, by its punches as they read now. Only a day that stands as P.
+          const rosterChange = cell.code === 'P' && (String(cell.remark || '').startsWith(ROSTER_CHANGE_REMARK) || rosterDays.has(p.key + '|' + date));
+          return {date, ...cell, ...(rosterChange ? {rosterChange: true} : {}), ...(e ? {correction: {by: e.by || '', at: e.at || '', ...(e.request || {})}} : {})};
+        });
         return {...p, days, totals: finalTotals(days.map(d => d.code))};
       }).sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
       return {site: site.name, from, to, dates, manualMissing, locks, people};

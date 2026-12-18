@@ -8,7 +8,7 @@
    site has) and `open` (what a click on the line opens). */
 import {isAllSiteAdmin} from './scope.mjs';
 import {managementModules} from './management-modules.mjs';
-import {istDay,addDays,monthOf,monthsBack,isoDate} from './dashboard-data.mjs';
+import {istDay,addDays,monthOf,monthsBack,isoDate,KIND_SQL} from './dashboard-data.mjs';
 
 const ISO_DAY=/^\d{4}-\d{2}-\d{2}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,7 +53,7 @@ export function createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,
         return sitesList(ctx,`${mark[0]} marks, locked days · ${words}`,counts,spec,'Marks');
       }
       const rows=must(await ctx.read('marks of a site',`SELECT person_key,max(employee_code) AS code,max(name) AS name,max(designation) AS designation,count(*)::int AS n FROM hr_dat_final
-        WHERE site_id=$1::uuid AND day>=$2::date AND day<$3::date AND status=ANY($4::text[]) GROUP BY 1 ORDER BY 5 DESC,3 LIMIT 5000`,[site,from,until,mark[1]]));
+        WHERE site_id=$1::uuid AND day>=$2::date AND day<$3::date AND status=ANY($4::text[]) AND ($5='all' OR ${KIND_SQL}=$5) GROUP BY 1 ORDER BY 5 DESC,3 LIMIT 5000`,[site,from,until,mark[1],ctx.kind||'all']));
       return answer(`${mark[0]}, locked days of ${words}`,[['code','Employee code'],['name','Name'],['designation','Designation'],['n','Days',1]],
         rows.map(row=>({code:row.code||row.person_key,name:row.name,designation:row.designation,n:row.n,open:row.person_key.length<=120?{k:'markDays',site,key:row.person_key}:undefined})),'A click on a code lists that person\'s days.');
     }
@@ -67,7 +67,7 @@ export function createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,
     }
     if(k==='dayMarks'){
       if(!site||!ISO_DAY.test(spec.day||''))unknown();
-      const rows=must(await ctx.read('marks of a day',`SELECT person_key,employee_code,name,designation,status,minutes,remark FROM hr_dat_final WHERE site_id=$1::uuid AND day=$2::date ORDER BY name LIMIT 5000`,[site,spec.day]));
+      const rows=must(await ctx.read('marks of a day',`SELECT person_key,employee_code,name,designation,status,minutes,remark FROM hr_dat_final WHERE site_id=$1::uuid AND day=$2::date AND ($3='all' OR ${KIND_SQL}=$3) ORDER BY name LIMIT 5000`,[site,spec.day,ctx.kind||'all']));
       return answer(`Marks of ${showDay(spec.day)}`,[['code','Employee code'],['name','Name'],['designation','Designation'],['status','Mark'],['hours','Hours'],['remark','Remark']],
         rows.map(row=>({code:row.employee_code||row.person_key,name:row.name,designation:row.designation,status:row.status,hours:hours(row.minutes),remark:row.remark,open:row.person_key.length<=120?{k:'markDays',site,key:row.person_key}:undefined})),
         rows.length?'A click on a code lists that person\'s days of the month.':'This day is not locked for this site, so it has no final marks yet.');
@@ -187,7 +187,7 @@ export function createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,
     if(k==='loans'){
       needPayroll(profile);
       const rows=scoped(await ctx.read('loans',`SELECT l.employee_id,l.name,l.site_id::text AS site_id,l.loan_type,to_char(l.issue_date,'YYYY-MM-DD') AS issued,l.amount::float AS amount,l.emi::float AS emi,l.instalments,l.start_month,COALESCE(r.recovered,0)::float AS recovered
-        FROM hr_loans l LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL ORDER BY l.issue_date DESC LIMIT 3000`));
+        FROM hr_loans l LEFT JOIN (SELECT loan_id,sum(amount) AS recovered FROM hr_loan_recoveries WHERE removed_at IS NULL GROUP BY 1) r ON r.loan_id=l.id WHERE l.cancelled_at IS NULL AND l.approval_status='APPROVED' ORDER BY l.issue_date DESC LIMIT 3000`));
       return answer('Loans and advances running',[['code','Employee code'],['name','Name'],['site','Site'],['type','Type'],['issued','Issued on'],['amount','Given',1],['emi','Instalment',1],['recovered','Recovered',1],['left','Still to recover',1]],
         rows.map(row=>({code:row.employee_id,name:row.name,site:ctx.siteName(row.site_id),type:row.loan_type,issued:showDay(row.issued),amount:rupees(row.amount),emi:`${rupees(row.emi)} × ${row.instalments}`,recovered:rupees(row.recovered),left:rupees(row.amount-row.recovered),siteId:row.site_id||'',open:openOf(ctx,row.employee_id)})),
         'Loans not cancelled. To change one, open Payroll Management › Loans & Advances.');
@@ -260,7 +260,7 @@ export function createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,
         open:{k,name:String(one.site).slice(0,120)}})),'A click on a site lists its rates.');
     }
     if(k==='assets'){
-      const rows=scoped(await ctx.read('asset register',`SELECT a.tag,c.name AS category,COALESCE(a.serial,'') AS serial,a.site_id::text AS site_id,a.status,a.employee_id::text AS employee_id,COALESCE(e.name,'') AS employee,COALESCE(e.code,'') AS employee_code,COALESCE(e.status,'') AS employee_status,a.updated_at
+      const rows=scoped(await ctx.read('asset register',`SELECT a.tag,c.name AS category,COALESCE(a.serial,'') AS serial,a.site_id::text AS site_id,a.status,a.employee_id::text AS employee_id,COALESCE(e.name,a.data->'holder'->>'name','') AS employee,COALESCE(e.code,a.data->'holder'->>'code','') AS employee_code,COALESCE(e.status,'') AS employee_status,a.updated_at
         FROM hr_asset_register a JOIN hr_asset_categories c ON c.id=a.category_id LEFT JOIN hr_records e ON e.id=a.employee_id ORDER BY a.tag LIMIT 5000`))
         .filter(row=>(!spec.status||(spec.status==='repairLost'?['Under Repair','Lost'].includes(row.status):row.status===spec.status))&&(!spec.category||row.category===spec.category)&&(spec.f!=='left'||(row.status==='Assigned'&&row.employee_status==='INACTIVE')));
       return answer('Assets'+[spec.f==='left'&&'with employees who left',spec.status==='repairLost'?'under repair or lost':spec.status,spec.category].filter(Boolean).map(part=>' · '+part).join(''),[['tag','Asset'],['category','Category'],['serial','Serial no.'],['site','Site'],['status','State'],['employee','With'],['changed','Last changed']],

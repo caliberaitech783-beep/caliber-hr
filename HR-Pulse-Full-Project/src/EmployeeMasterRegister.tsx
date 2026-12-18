@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
+import {ChevronDown,ChevronLeft,ChevronRight,FileSpreadsheet,MapPin,Search,Upload,X} from 'lucide-react';
 import {api, downloadBlob} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import ImportPreview,{type ImportProblem} from './smartPrint/ImportPreview';
@@ -11,6 +12,12 @@ import {messFor,messSiteMatch,messSiteName} from '../server/mess-rule.mjs';
 import {categorySkill,salarySchemeCode} from '../server/salary-classification.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
+import {siteChoices} from './offeredSites';
+import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
+import './employee-master.css';
+
+/** Employee Master's purple, also on its PDF, print and Excel headings (owner, 16 Dec 2026). */
+export const EMPLOYEE_MASTER_ACCENT = '#522E90';
 
 const columns = [
   ['employeeId','Employee ID',18], ['name','Name',28], ['region','Region',12], ['site','Site / Office',27],
@@ -62,7 +69,13 @@ type EmployeeEditSnapshot = {
   sourceValues?:Record<string,string>;
   sites:{code:string;label:string}[];
   canRemove?:boolean;
+  /** The joined employee this line is listed with (owner, 17 Dec 2026, "Option 1"): the joining form's details are saved there. */
+  joined?:{code:string;status:string;version:number};
+  /** Fields only the joining form's own screens change: field → why. */
+  locked?:Record<string,string>;
 };
+/* What Edit saves on the joining form of a line listed with a joined employee (JOINED_WRITES, server/employee-master-register.mjs). */
+const joinedWrites = new Set(['name','department','designation','category','reportingTo','contact','email','workingHours','aFormNo','bankName','ifscCode','branch','accountNo']);
 // Why a line is removed. A person who has left is not removed: the status is set to LEFT with the leaving date.
 const removeReasons = ['Duplicate line','Wrong entry','Not our employee'] as const;
 type EmployeeDetails = {
@@ -70,10 +83,13 @@ type EmployeeDetails = {
   fields?:Partial<Employee>;
   sources:{label:string;fields:[string,string][]}[];
   source?:'joining';
+  joined?:{code:string;status:string};
 };
 type Register = {
   rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[];
   total:number;pageSize:number;sites:{code:string;label:string}[];canImport:boolean;
+  /** Each Status of the site and search with its count (the chips); '-' is a line with none. */
+  statuses?:{key:string;label:string;count:number}[];
 };
 type RegisterView='employees'|'bank';
 const headerKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -171,7 +187,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
     setSaving(true);
     setError('');
     try {
-      await api(grant,path,'PATCH',{version:snapshot.version,changes,...(Object.keys(sourceChanges).length?{sourceChanges}:{})});
+      await api(grant,path,'PATCH',{version:snapshot.version,...(snapshot.joined?{joinedVersion:snapshot.joined.version}:{}),changes,...(Object.keys(sourceChanges).length?{sourceChanges}:{})});
       onSaved();
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to save employee details.');
@@ -201,15 +217,21 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
       <button type="button" disabled={saving} onClick={onClose}>Cancel</button>
     </div>
     <p>{employee.name}</p>
+    {snapshot?.joined && <p className="hint" role="note" aria-label="Joined through HR Pulse">
+      Joined through HR Pulse (joining form {snapshot.joined.code}, {snapshot.joined.status}). Name, department, designation, category,
+      reporting to, contact, email, working hours, A-Form No. and bank details are saved on the joining form, as Update Existing
+      Employee saves them. Greyed fields are changed only there.
+    </p>}
     {error && <p role="alert" className="error">{error}</p>}
     {!snapshot && !error && <p role="status">Loading employee details…</p>}
     {snapshot && values && <form onSubmit={save} aria-label="Employee details form">
       <div className="record-form">
-        {employeeEditColumns.map(([key,label])=><label key={key}>{label}
-          <input value={values[key]} maxLength={1000} required={key==='name'} disabled={saving}
+        {employeeEditColumns.map(([key,label])=><label key={key} title={snapshot.locked?.[key]}>{label}{snapshot.joined&&joinedWrites.has(key)?' (joining form)':''}
+          <input value={values[key]} maxLength={1000} required={key==='name'} disabled={saving||!!snapshot.locked?.[key]}
             onChange={event=>setValues({...values,[key]:event.target.value})}/>
+          {snapshot.locked?.[key]&&<small className="hint">{snapshot.locked[key]}</small>}
         </label>)}
-        <label>Working Hours
+        <label>Working Hours{snapshot.joined?' (joining form)':''}
           <select value={values.workingHours} disabled={saving} onChange={event=>setValues({...values,workingHours:event.target.value})}>
             <option value="">Not set</option>
             {!workingHoursOptions().includes(values.workingHours) && values.workingHours && <option value={values.workingHours}>{values.workingHours}</option>}
@@ -223,14 +245,14 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
           </select>
         </label>
         {(!planSite||values.accommodation)&&<label>Camp / Non-Camp (mess deduction){planSite&&' – not used at this site'}
-          <select value={values.accommodation} disabled={saving} onChange={event=>setValues({...values,accommodation:event.target.value})}>
+          <select value={values.accommodation} disabled={saving||!!snapshot.locked?.accommodation} title={snapshot.locked?.accommodation} onChange={event=>setValues({...values,accommodation:event.target.value})}>
             <option value="">Not set (no mess)</option>
             <option value="Camp">Camp (Non-local)</option>
             <option value="NonCamp">Non-Camp (Local)</option>
           </select>
         </label>}
         {(planSite||values.messPlan)&&<label>Mess Plan{!planSite&&' – not used at this site'}
-          <select value={values.messPlan} disabled={saving} onChange={event=>setValues({...values,messPlan:event.target.value})}>
+          <select value={values.messPlan} disabled={saving||!!snapshot.locked?.messPlan} title={snapshot.locked?.messPlan} onChange={event=>setValues({...values,messPlan:event.target.value})}>
             <option value="">Not set (no mess)</option>
             {values.messPlan && !MESS_PLANS.some(plan=>plan.id===values.messPlan) && <option value={values.messPlan}>{values.messPlan}</option>}
             {MESS_PLANS.map(plan=><option key={plan.id} value={plan.id}>{plan.id} · {plan.label}</option>)}
@@ -238,13 +260,13 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
         </label>}
         <p className="hint" role="status" aria-label="Mess deduction">{messHint(siteLabel,values)}</p>
         <label>Leaving date (when Status is LEFT)
-          <input type="date" value={values.leavingDate} disabled={saving} onChange={event=>setValues({...values,leavingDate:event.target.value})}/>
+          <input type="date" value={values.leavingDate} disabled={saving||!!snapshot.locked?.leavingDate} title={snapshot.locked?.leavingDate} onChange={event=>setValues({...values,leavingDate:event.target.value})}/>
         </label>
         <label>Site / Office
-          <select value={values.siteCode} disabled={saving} onChange={event=>setValues({...values,siteCode:event.target.value})}>
+          <select value={values.siteCode} disabled={saving||!!snapshot.locked?.siteCode} title={snapshot.locked?.siteCode} onChange={event=>setValues({...values,siteCode:event.target.value})}>
             {!snapshot.sites.some(site=>site.code===snapshot.siteCode) &&
               <option value={snapshot.siteCode}>{employee.site}</option>}
-            {snapshot.sites.map(site=><option key={site.code} value={site.code}>{site.label}</option>)}
+            {siteChoices(snapshot.sites,site=>({value:site.code,name:site.label,code:site.code}),values.siteCode).filter(choice=>choice.value!==snapshot.siteCode||snapshot.sites.some(site=>site.code===snapshot.siteCode)).map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
           </select>
         </label>
       </div>
@@ -318,6 +340,7 @@ function EmployeeDetailsDialog({employee,grant,onClose}:{employee:Employee;grant
       <button type="button" onClick={()=>setRetry(attempt=>attempt+1)}>Retry</button>
     </>}
     {!details && !error && <p role="status">Loading employee details…</p>}
+    {details?.joined && <p className="hint" role="note">Joined through HR Pulse (joining form {details.joined.code}, {details.joined.status}): the current details are the joining form's, with this line's where the form has none. The workbook rows below are as imported.</p>}
     {details?.fields && <details open>
       <summary>Current employee details</summary>
       <dl>{editableColumns.map(([key,label])=><div key={key}><dt>{label}</dt>
@@ -331,13 +354,40 @@ function EmployeeDetailsDialog({employee,grant,onClose}:{employee:Employee;grant
   </dialog>;
 }
 
+/* The register's look (owner, 16 Dec 2026: "rebuild this employee master nicely"; shown the clickable preview, "Yes,
+   build it"): one header with Import ▾ · Actions ▾ · Print/Export ▾, status chips with their counts, slim section
+   tabs, one filter row, a table whose Employee ID stays put while every other column scrolls,
+   and numbered pages. Every import, edit, view and export works as before. The three Excel imports stay mounted (their
+   file inputs and dialogs) and Import ▾ opens their file pickers. */
+type ImportChoice = {label:string;input:string;note:string};
+const pageNumbers=(page:number,pages:number)=>{
+  const shown=new Set([1,pages,page-1,page,page+1].filter(value=>value>=1&&value<=pages));
+  const list=[...shown].sort((a,b)=>a-b),out:(number|'…')[]=[];
+  list.forEach((value,index)=>{if(index&&value-list[index-1]>1)out.push('…');out.push(value);});
+  return out;
+};
+const initials=(name:string)=>name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(word=>word[0]).join('').toUpperCase();
+/** The chip tone of a Status: working, waiting, gone or other. */
+export function statusTone(status:string){
+  const value=status.trim().toUpperCase();
+  if(!value)return 'none';
+  if(/^(ACTIVE|WORKING|CONFIRMED|APPROVED)$/.test(value))return 'ok';
+  if(/AUTHORI[SZ]ED/.test(value))return 'info';
+  if(/^(LEFT|EXITED|TERMINATED|ABSCONDED|INACTIVE|RESIGNED|REMOVED)/.test(value))return 'off';
+  if(/PENDING|TRIAL|PROBATION|HOLD|UNDER/.test(value))return 'warn';
+  return 'other';
+}
+
 export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [view,setView]=useState<RegisterView>('employees');
   const [employeeSection,setEmployeeSection]=useState(employeeUpdateSections[0].name);
+  const [assetMode,setAssetMode]=useState<'page'|'with'>('page');
+  const assetsOpen=view==='employees'&&employeeSection===ASSETS_SECTION;
   const [data,setData] = useState<Register>();
   const [site,setSite] = useState('');
   const [search,setSearch] = useState('');
   const [query,setQuery] = useState('');
+  const [status,setStatus] = useState('');
   const [page,setPage] = useState(1);
   const [revision,setRevision] = useState(0);
   const [selected,setSelected] = useState<{employee:Employee;mode:'view'|'edit'}>();
@@ -349,6 +399,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [exporting,setExporting] = useState(false);
   const [error,setError] = useState('');
   const [message,setMessage] = useState('');
+  const [importOpen,setImportOpen] = useState(false);
+  const importInputs = useRef<HTMLDivElement>(null);
+  const importMenu = useRef<HTMLDivElement>(null);
 
   useEffect(()=>{
     let active = true;
@@ -356,6 +409,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     setError('');
     setSelected(undefined);
     const params = new URLSearchParams({site,search:query,page:String(page)});
+    if (status) params.set('status',status);
     api<Register>(grant,`employee-master-register?${params}`).then(result=>{
       if (active) setData(result);
     }).catch(error=>{
@@ -367,7 +421,14 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       if (active) setLoading(false);
     });
     return ()=>{active=false;};
-  },[grant,site,query,page,revision]);
+  },[grant,site,query,status,page,revision]);
+
+  useEffect(()=>{
+    if(!importOpen)return;
+    const close=(event:Event)=>{if(event instanceof KeyboardEvent?event.key==='Escape':!importMenu.current?.contains(event.target as Node))setImportOpen(false);};
+    document.addEventListener('mousedown',close);document.addEventListener('keydown',close);
+    return ()=>{document.removeEventListener('mousedown',close);document.removeEventListener('keydown',close);};
+  },[importOpen]);
 
   /* Import with filter (owner, 1 Dec 2026): the file is read, then shown in ImportPreview; nothing is saved until HR
      chooses Import there, and only the lines shown and ticked are sent. */
@@ -430,11 +491,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     }
   }
 
+  const listParams=(extra:Record<string,string>)=>{const params=new URLSearchParams({site,search:query,...extra});if(status)params.set('status',status);return params;};
   const cellValue=(row:EmployeeRow,key:string)=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]??'':String((row as Record<string,unknown>)[key]??'');
-  /** Every line matching the site and search (the export read), for Print/Export and Smart Print. */
+  /** Every line matching the site, search and status (the export read), for Print/Export and Smart Print. */
   async function readAllEmployees() {
-    const params = new URLSearchParams({site,search:query,export:'1'});
-    const {complete,rows} = await api<{complete:boolean;rows:EmployeeRow[]}>(grant,`employee-master-register?${params}`);
+    const {complete,rows} = await api<{complete:boolean;rows:EmployeeRow[]}>(grant,`employee-master-register?${listParams({export:'1'})}`);
     if (!complete) throw new Error('The full employee list is temporarily unavailable. Try again shortly.');
     if (!rows.length) throw new Error('No employees match the current selection.');
     return {columns:printColumns,rows:rows.map(row=>Object.fromEntries(printColumns.map(({key})=>[key,cellValue(row,key)])))};
@@ -446,8 +507,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     setError('');
     setExporting(true);
     try {
-      const params = new URLSearchParams({site,search:query,export:'1'});
-      const {complete,rows,sourceColumns=[]} = await api<{complete:boolean;rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[]}>(grant,`employee-master-register?${params}`);
+      const {complete,rows,sourceColumns=[]} = await api<{complete:boolean;rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[]}>(grant,`employee-master-register?${listParams({export:'1'})}`);
       if (!complete) throw new Error('The full employee export is temporarily unavailable. Try again shortly.');
       if (!rows.length) throw new Error('No employees match the current selection.');
       const sourceWidth=(label:string)=>Math.min(Math.max(label.length+2,14),38);
@@ -489,12 +549,23 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     setQuery(search.trim());
   }
 
+  function clearFilters() {
+    setSearch('');setQuery('');setSite('');setStatus('');setPage(1);
+  }
+
   function closeDetails() {
     setSelected(undefined);
     requestAnimationFrame(()=>dialogButton.current?.focus({preventScroll:true}));
   }
 
-  const first = (page-1)*(data?.pageSize ?? 50);
+  function chooseImport(input:string) {
+    setImportOpen(false);
+    importInputs.current?.querySelector<HTMLInputElement>(`input[type="file"][aria-label="${input}"]`)?.click();
+  }
+
+  const pageSize = data?.pageSize ?? 50;
+  const first = (page-1)*pageSize;
+  const pages = Math.max(1,Math.ceil((data?.total ?? 0)/pageSize));
   const sectionFixedKeys:Record<string,Set<string>>={
     'Joining & Personal Details':new Set(['employeeId','aFormNo','name','contact','email','status']),
     'Job & Posting Details':new Set(['region','site','department','designation','category','reportingTo','workingHours','weeklyOff']),
@@ -510,6 +581,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const canDownload = !loading && !importing && !exporting && Boolean(data?.total);
   const sectionSlug = employeeSection.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const reportTitle = view==='bank'?'Bank Details':`Employee Master – ${employeeSection}`;
+  const siteName = data?.sites.find(entry=>entry.code===site)?.label||'All sites';
+  const statusChosen = data?.statuses?.find(entry=>entry.key===status);
   /* Print/Export follows the open section (owner, 3 Dec 2026): Employee ID, Name and Site / Office, then that section's
      columns as the tab shows them, then its workbook columns. "Download all sections (Excel)" keeps the whole register. */
   function sectionExportColumns(sectionSources:{key:string;label:string}[]=[]) {
@@ -522,88 +595,149 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   /* One-click heading sorting (owner, 30 Nov 2026, sorting audit): the lines of the page on screen only. Download, Smart
      Print and Import keep the register's own order and layout; Serial No counts the lines as shown. */
   const {sorted,sort,onSort} = useTableSort(data?.rows ?? [],(row,key)=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]:(row as Record<string,unknown>)[key]);
-  return <section className="data-card employee-report" aria-labelledby="employee-master-register-title">
-    <div className="data-heading">
-      <div>
+  const importChoices:ImportChoice[] = view==='bank'
+    ? [{label:'Bank Details from Excel',input:'Import Bank Details Excel',note:'Matched by Employee ID. Check the lines before they are saved.'}]
+    : [
+      {label:'Add employees from Excel',input:'Import HR employee data',note:'New lines only. Filter and tick the lines before they are saved.'},
+      {label:'Update working hours',input:'Update Working Hours from Excel',note:'Working Hours of each Employee ID, checked before applying.'},
+      {label:'Update details from Excel',input:'Update Employee Master from Excel',note:'Personal, Job, Salary and Bank columns, matched by Employee ID.'},
+      ...(employeeSection==='Salary Details'?[{label:'Import Salary Details',input:'Import Salary Details from Excel',note:'This tab’s Excel read back: only the salary columns change.'}]:[]),
+      ...(employeeSection==='Bank Details'?[{label:'Import Bank Details',input:'Import Bank Details from Excel',note:'This tab’s Excel read back: only the bank columns change.'}]:[]),
+    ];
+  const importBusy = importing||loading;
+  const done = (text:string)=>{setError('');setMessage(text);setRevision(value=>value+1);};
+  const columnKind = (key:string)=>/^(employeeId|aFormNo|contact|accountNo|ifscCode|monthlyGrossSalary|fixedSalary)$/.test(key)?' em-num':'';
+  const shownValue = (value:unknown)=>value===null||value===undefined||String(value).trim()===''?<span className="em-empty">—</span>:String(value);
+
+  return <section className="data-card employee-report em-page" aria-labelledby="employee-master-register-title">
+    {/* Not a <header>: caliber-theme.css paints every header in .main as the 72 px top bar (owner, 16 Dec 2026). */}
+    <div className="em-head">
+      <div className="em-title">
+        <p className="em-crumb">HRMS <span aria-hidden="true">›</span> <b>{view==='bank'?'Bank Details':'Employee Master'}</b></p>
         <h2 id="employee-master-register-title">{view==='bank'?'Bank Details':'Employee Master'}</h2>
-        {data && <p>{data.total.toLocaleString('en-IN')} employee entries</p>}
+        {data && <p className="em-sub">{data.total.toLocaleString('en-IN')} employee entries · {siteName}{query&&` · “${query}”`}{statusChosen&&` · ${statusChosen.label}`}</p>}
       </div>
-      {/* Pulse's action buttons (owner, 1 Dec 2026): Actions ▾ and Print/Export ▾ over every line that matches the site
-          and search, not only the page on screen. Download as Excel keeps the register's own layout, which Import Excel reads. */}
-      <SmartPrintToolbar key={view==='bank'?view:sectionSlug} title={reportTitle} subtitle={[data?.sites.find(entry=>entry.code===site)?.label||'All sites',query&&`Search “${query}”`].filter(Boolean).join(' · ')}
-        list={view==='bank'?'employee-master-bank':`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}
-        moreExcel={view==='employees'?{label:'Download all sections (Excel)',run:()=>exportEmployees(true)}:undefined}/>
-      {data?.canImport && <label className="file-label" title="Choose a file, then filter and tick the lines to import">Import Excel
-        <input aria-label={view==='bank'?'Import Bank Details Excel':'Import HR employee data'} type="file" accept={view==='bank'?'.xlsx,.xls':'.xlsx,.xls,.json'} disabled={importing||loading} onChange={event=>{
+      <div className="em-tools">
+        {data?.canImport && <div className="em-import" ref={importMenu}>
+          <button type="button" className="em-btn" aria-haspopup="menu" aria-expanded={importOpen} disabled={importBusy} onClick={()=>setImportOpen(open=>!open)}>
+            <Upload aria-hidden="true"/><span>{importing?'Importing…':'Import'}</span><ChevronDown aria-hidden="true" className="em-chev"/>
+          </button>
+          {importOpen && <div className="em-menu" role="menu" aria-label="Import from Excel">
+            {importChoices.map(choice=><button key={choice.input} type="button" role="menuitem" onClick={()=>chooseImport(choice.input)}>
+              <FileSpreadsheet aria-hidden="true"/><span><b>{choice.label}</b><small>{choice.note}</small></span>
+            </button>)}
+          </div>}
+        </div>}
+        {/* Pulse's action buttons (owner, 1 Dec 2026): Actions ▾ and Print/Export ▾ over every line that matches the site,
+            search and status, not only the page on screen. Download as Excel keeps the register's own layout, which
+            Import Excel reads. The Assets section has its own Print/Export: one line per asset (EmployeeMasterAssets). */}
+        {!assetsOpen&&<SmartPrintToolbar key={view==='bank'?view:sectionSlug} title={reportTitle} subtitle={[siteName,query&&`Search “${query}”`,statusChosen&&`Status ${statusChosen.label}`].filter(Boolean).join(' · ')}
+          list={view==='bank'?'employee-master-bank':`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}
+          accent={EMPLOYEE_MASTER_ACCENT}
+          moreExcel={view==='employees'?{label:'Download all sections (Excel)',run:()=>exportEmployees(true)}:undefined}/>}
+        {view==='bank'&&data?.canImport&&<button type="button" className="em-btn danger" disabled={loading||importing||deletingAll} onClick={()=>void deleteAllBankEmployees()}>{deletingAll?'Deleting…':'Delete all'}</button>}
+      </div>
+    </div>
+
+    {/* The imports' own file inputs and dialogs: hidden here, opened from Import ▾. Their messages show in this place. */}
+    {data?.canImport && <div className="em-import-inputs" ref={importInputs}>
+      <label className="file-label">Import Excel
+        <input aria-label={view==='bank'?'Import Bank Details Excel':'Import HR employee data'} type="file" accept={view==='bank'?'.xlsx,.xls':'.xlsx,.xls,.json'} disabled={importBusy} onChange={event=>{
           const file = event.target.files?.[0];
           event.target.value = '';
           if (file) void importData(file);
         }}/>
-      </label>}
-      {view==='employees'&&data?.canImport&&<WorkingHoursImport grant={grant} siteCode={site} sites={data.sites} disabled={importing||loading} onDone={text=>{setError('');setMessage(text);setRevision(value=>value+1);}}/>}
-      {view==='employees'&&data?.canImport&&<EmployeeMasterUpdateImport grant={grant} siteCode={site} sites={data.sites} disabled={importing||loading} onDone={text=>{setError('');setMessage(text);setRevision(value=>value+1);}}/>}
+      </label>
+      {view==='employees'&&<WorkingHoursImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>}
+      {view==='employees'&&<EmployeeMasterUpdateImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>}
       {/* Import Salary Details (owner, 3 Dec 2026): on the Salary Details tab, reads back that tab's Excel. */}
-      {view==='employees'&&employeeSection==='Salary Details'&&data?.canImport&&<EmployeeMasterUpdateImport section="salary" grant={grant} siteCode={site} sites={data.sites} disabled={importing||loading} onDone={text=>{setError('');setMessage(text);setRevision(value=>value+1);}}/>}
-      {view==='employees'&&employeeSection==='Bank Details'&&data?.canImport&&<EmployeeMasterUpdateImport section="bank" grant={grant} siteCode={site} sites={data.sites} disabled={importing||loading} onDone={text=>{setError('');setMessage(text);setRevision(value=>value+1);}}/>}
-      {view==='bank'&&data?.canImport&&<button type="button" className="danger" disabled={loading||importing||deletingAll} onClick={()=>void deleteAllBankEmployees()}>{deletingAll?'Deleting…':'Delete all'}</button>}
-    </div>
-    <div className="module-tabs" aria-label="Employee Master reports">
-      <button type="button" className={view==='employees'?'selected':''} aria-pressed={view==='employees'} onClick={()=>{setView('employees');setMessage('');setError('');}}>Employee Master</button>
-      <button type="button" className={view==='bank'?'selected':''} aria-pressed={view==='bank'} onClick={()=>{setView('bank');setMessage('');setError('');}}>Bank Details</button>
-    </div>
-    {view==='employees'&&<div className="joining-steps" aria-label="Employee Master detail sections" style={{gridTemplateColumns:`repeat(${employeeUpdateSections.length},minmax(0,1fr))`}}>
-      {employeeUpdateSections.map((section,index)=><button type="button" key={section.name} className={employeeSection===section.name?'active':''}
-        aria-pressed={employeeSection===section.name} onClick={()=>setEmployeeSection(section.name)}><i>{index+1}</i><span>{section.name}</span></button>)}
+      {view==='employees'&&employeeSection==='Salary Details'&&<EmployeeMasterUpdateImport section="salary" grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>}
+      {view==='employees'&&employeeSection==='Bank Details'&&<EmployeeMasterUpdateImport section="bank" grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>}
     </div>}
-    {data && <form className="filter-bar" onSubmit={searchEmployees}>
-      <label>Site
+
+    {!!data?.statuses?.length && <div className="em-chips" role="group" aria-label="Filter by status">
+      <button type="button" className={`em-chip${status?'':' on'}`} aria-pressed={!status} onClick={()=>{setStatus('');setPage(1);}}>All</button>
+      {data.statuses.map(entry=><button type="button" key={entry.key} className={`em-chip tone-${statusTone(entry.key==='-'?'':entry.label)}${status===entry.key?' on':''}`}
+        aria-pressed={status===entry.key} onClick={()=>{setStatus(status===entry.key?'':entry.key);setPage(1);}}>
+        <i aria-hidden="true"/>{entry.label}<b>{entry.count.toLocaleString('en-IN')}</b>
+      </button>)}
+    </div>}
+
+    <div className="em-nav">
+      <div className="em-seg" aria-label="Employee Master reports">
+        <button type="button" className={view==='employees'?'selected':''} aria-pressed={view==='employees'} onClick={()=>{setView('employees');setMessage('');setError('');}}>Employee Master</button>
+        <button type="button" className={view==='bank'?'selected':''} aria-pressed={view==='bank'} onClick={()=>{setView('bank');setMessage('');setError('');}}>Bank Details</button>
+      </div>
+      {view==='employees'&&<div className="em-tabs" aria-label="Employee Master detail sections">
+        {employeeUpdateSections.map((section,index)=><button type="button" key={section.name} className={employeeSection===section.name?'active':''}
+          aria-pressed={employeeSection===section.name} onClick={()=>setEmployeeSection(section.name)}><i>{index+1}</i><span>{section.name}</span></button>)}
+        {/* Assets (owner, 15 Dec 2026): laptop, desktop, mobile and the rest given to the employee. Employee Master only,
+            not a section of Update Existing Employee. */}
+        <button type="button" className={assetsOpen?'active':''} aria-pressed={assetsOpen} onClick={()=>setEmployeeSection(ASSETS_SECTION)}><i>{employeeUpdateSections.length+1}</i><span>{ASSETS_SECTION}</span></button>
+      </div>}
+    </div>
+
+    {data && <form className="em-filters" onSubmit={searchEmployees}>
+      <label className="em-field em-site"><MapPin aria-hidden="true"/><span className="sr-only">Site</span>
         <select value={site} onChange={event=>{setPage(1);setSite(event.target.value);}}>
-          <option value="">All sites</option>{data.sites.map(entry=><option key={entry.code} value={entry.code}>{entry.label}</option>)}
+          <option value="">All sites</option>{siteChoices(data.sites,entry=>({value:entry.code,name:entry.label,code:entry.code}),site).map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </select>
       </label>
-      <label>{view==='bank'?'Employee ID or name':'Name, employee ID, department or designation'}
-        <input type="search" value={search} onChange={event=>setSearch(event.target.value)}/>
+      <label className="em-field em-search"><Search aria-hidden="true"/><span className="sr-only">{view==='bank'?'Employee ID or name':'Name, employee ID, department or designation'}</span>
+        <input type="search" value={search} placeholder={view==='bank'?'Search employee ID or name':'Search name, employee ID, department or designation'} onChange={event=>setSearch(event.target.value)}/>
       </label>
-      <button type="submit">Search</button>
+      <button type="submit" className="em-btn primary">Search</button>
+      {(site||query||search||status)&&<button type="button" className="em-link" onClick={clearFilters}>Clear</button>}
+      {!assetsOpen&&!!data.total&&<span className="em-count">Showing <b>{(first+1).toLocaleString('en-IN')}–{Math.min(first+pageSize,data.total).toLocaleString('en-IN')}</b> of <b>{data.total.toLocaleString('en-IN')}</b></span>}
     </form>}
-    {message && <p role="status">{message}</p>}
-    {error && <p role="alert" className="error">{error}</p>}
-    {loading || importing ? <p role="status">{importing?'Importing employee data…':'Loading employees…'}</p>
-      : data && (data.rows.length ? <>
-      <div className="table-scroll" role="region" aria-label="HR employee list" tabIndex={0}>
-        <table className="employee-report-table" data-smart-print="manual">
+    {message && <p role="status" className="em-note ok">{message}<button type="button" aria-label="Dismiss" onClick={()=>setMessage('')}><X aria-hidden="true"/></button></p>}
+    {error && <p role="alert" className="error em-note bad">{error}</p>}
+    <div className="em-body">
+    {loading || importing ? <p role="status" className="em-loading">{importing?'Importing employee data…':'Loading employees…'}</p>
+      : data && (data.rows.length||(assetsOpen&&assetMode==='with') ? <>
+      {assetsOpen ? <EmployeeMasterAssets grant={grant} rows={data.rows} first={first} mode={assetMode} onMode={setAssetMode} siteCode={site}
+        siteLabel={data.sites.find(entry=>entry.code===site)?.label||''} query={query}/>
+      : <div className="em-table-wrap" role="region" aria-label="HR employee list" tabIndex={0}>
+        <table className="em-table" data-smart-print="manual">
           <thead><tr>
             <th scope="col">Serial No</th>
-            {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
+            {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" className={key==='employeeId'?'em-pin em-pin-id':undefined} label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
             {sourceColumns?.map(({key,label})=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={'source:'+key} sort={sort} onSort={onSort}/>)}
-            {view==='employees'&&<th scope="col">DETAILS</th>}
+            {view==='employees'&&<th scope="col">ACTIONS</th>}
           </tr></thead>
           <tbody>{sorted.map((row,index)=><tr key={row.id}>
-            <td>{first+index+1}</td>{activeColumns.map(([key])=><td key={key}>{row[key]}</td>)}
-            {sourceColumns?.map(({key})=><td key={key}>{row.sourceValues?.[key]}</td>)}
+            <td className="em-serial">{first+index+1}</td>
+            {activeColumns.map(([key])=>key==='name'
+              ? <td key={key}><span className="em-who"><span className="em-avatar" aria-hidden="true">{initials(row.name)}</span>
+                <span><b>{row.name}</b>{view==='employees'&&employeeSection!=='Job & Posting Details'&&[row.designation,row.site].some(Boolean)&&<small>{[row.designation,row.site].filter(Boolean).join(' · ')}</small>}</span></span></td>
+              : key==='status'&&row.status
+              ? <td key={key}><span className={`em-status tone-${statusTone(row.status)}`}><i aria-hidden="true"/>{row.status}</span></td>
+              : <td key={key} className={(key==='employeeId'?'em-pin em-pin-id em-id':'')+columnKind(key)}>{shownValue(row[key])}</td>)}
+            {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}</td>)}
             {view==='employees'&&<td className="row-actions">
               {row.source!=='trial'&&<button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'view'});
               }}>View</button>}
-              {/* An employee who joined through HR Pulse is listed from the joining record and is edited there. */}
-              {row.source==='trial'
-                ? <span className="employee-table-empty-value" title="Passed the vehicle trial. See HRMS › Trial Status.">Trial form</span>
-                : row.source==='joining'
-                ? <span className="employee-table-empty-value" title="Joined through HR Pulse. Edit under Corporate / HO or OB / COAL › Update Existing Employee.">Joining form</span>
-                : <button type="button" aria-label={`Edit details for ${row.name}`} onClick={event=>{
+              <button type="button" className="em-edit" aria-label={`Edit details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'edit'});
-              }}>Edit</button>}
+              }}>Edit</button>
             </td>}
           </tr>)}</tbody>
         </table>
-      </div>
-      <div className="toolbar-buttons" aria-label="Employee pages">
-        <button type="button" disabled={page===1} onClick={()=>setPage(page-1)}>Previous</button>
-        <button type="button" disabled={first+data.pageSize>=data.total} onClick={()=>setPage(page+1)}>Next</button>
-      </div>
-    </> : <p>No employees match the current selection.</p>)}
+      </div>}
+      {!(assetsOpen&&assetMode==='with')&&<div className="em-pager" aria-label="Employee pages">
+        <span>{pageSize} per page · page {page.toLocaleString('en-IN')} of {pages.toLocaleString('en-IN')}</span>
+        <span className="em-pages">
+          <button type="button" aria-label="Previous" disabled={page===1} onClick={()=>setPage(page-1)}><ChevronLeft aria-hidden="true"/></button>
+          {pageNumbers(page,pages).map((value,index)=>value==='…'?<span key={`gap-${index}`} aria-hidden="true">…</span>
+            :<button type="button" key={value} className={value===page?'on':''} aria-current={value===page?'page':undefined} aria-label={`Page ${value}`} onClick={()=>setPage(value)}>{value.toLocaleString('en-IN')}</button>)}
+          <button type="button" aria-label="Next" disabled={first+pageSize>=data.total} onClick={()=>setPage(page+1)}><ChevronRight aria-hidden="true"/></button>
+        </span>
+      </div>}
+    </> : <div className="em-nothing"><p>No employees match the current selection.</p>{(site||query||status)&&<button type="button" className="em-link" onClick={clearFilters}>Clear the filters</button>}</div>)}
+    </div>
     {preview && <ImportPreview title={preview.title} fileName={preview.fileName} columns={preview.columns} rows={preview.rows} problems={preview.problems} notes={preview.notes}
       onImport={async indexes=>{await preview.send(indexes);setPreview(undefined);}} onClose={()=>setPreview(undefined)}/>}
     {selected?.mode==='view' && <EmployeeDetailsDialog key={selected.employee.id} employee={selected.employee} grant={grant} onClose={closeDetails}/>}

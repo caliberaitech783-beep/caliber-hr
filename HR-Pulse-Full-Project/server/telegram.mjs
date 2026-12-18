@@ -271,6 +271,8 @@ const mtEnabled=()=>Boolean(botToken('mt')&&botUsername('mt')&&botSecret('mt'));
 const hrmsUrl='https://hrpulse.cmll.in/';
 export const cmllHrEnabled=()=>mtEnabled()&&botUsername('mt').toLowerCase()==='cmllhrbot';
 const mainBotConnectionColumn=()=>cmllHrEnabled()?'cmll_hr_connected':'mt_hr_enabled';
+/* Which of these logins the main bot ('mt', CMLLHRBOT) can reach. */
+export async function mainBotConnected(db,actors){return new Set((await db.query(`SELECT actor FROM hr_telegram_accounts WHERE ${mainBotConnectionColumn()} AND actor=ANY($1)`,[actors])).rows.map(r=>r.actor));}
 const workflowBot=bot=>cmllHrEnabled()?'mt':bot;
 const workflowUsername=bot=>botUsername(workflowBot(bot));
 const workflowConfigured=bot=>Boolean(botToken(workflowBot(bot)));
@@ -467,6 +469,10 @@ export async function closeTelegramMessages(pool,{like='%',except='',markupLike=
  }
  return {closed:rows.length,edited};
 }
+/* What the approvals popup shows of a trial form: no Aadhaar, licence or other identity number. */
+const POPUP_TRIAL_FIELDS=['Name of candidate',"Father's name",'Date of birth / Age','Mobile no.','Address','Post applied for','If PASS – recommended for','Machine','Vehicle / equipment for trial','Total experience (years)','Previous employer','Referred by','Trial date & time','Result','Examiner name','Trial conducted by','Trainer votes'];
+/* Whose turn a vehicle trial form is: the Driver Trainer before the result, then the approval steps of a PASS. */
+export const trialWaitsFor=data=>data?.stage==='PART1'?'trainer':data?.fields?.Result==='PASS'&&['RESULT','APPROVAL'].includes(data.stage)&&ROLE_TITLE[trialReviewStage(data.history,data.resultAt)]?trialReviewStage(data.history,data.resultAt):'';
 const historyEntry=(role,approved,by,at,note)=>({role,action:approved?'Approved':'Rejected',by,at,note});
 /* Advance one stage for a set of forms: save, notify the next stage (with Approve/Decline buttons + Trial_Form.pdf), or broadcast the final joining approval. */
 async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xlsx,actor,profile,authorizeAs,closing}){
@@ -515,14 +521,27 @@ async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xl
 Waiting for the Directors' final approval. If no Director can approve in HRMS or on Telegram (out of station), open HRMS › Trial Status › Approvals and press "Request OTP from Directors".`,trialBot());}
  return {stage,messages,recipients};}
 /* salaryHoldTap(actor,data,name) → {text,done}: a Director's ✅ Release / ⏸ Keep tap under a held salary (salary-hold.mjs). */
-export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTelegramMessages}={}){
+/* recruitmentTap(actor,data) → {text,markup?}: ✅ / ❌ under a recruitment requisition or offer (recruitment.mjs, 15 Dec 2026). */
+/* loanTap(actor,data) → {text,markup?}: ✅ / ❌ under a loan / advance approval step (loans.mjs, 15 Dec 2026). */
+export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loanTap=null,closeMessages=closeTelegramMessages}={}){
  /* Closing sent Telegram messages happens after the commit and is never waited for (it calls Telegram). */
  const closeLater=input=>{void Promise.resolve().then(()=>closeMessages(pool,input)).catch(error=>console.error('Closing Telegram messages failed',error instanceof Error?error.message:error));};
  const closeTrialGroups=closing=>{for(const item of closing||[])for(const code of item.codes||[])closeLater({markupLike:`%ta:${code}:%`,note:item.note});};
+ /* Every open trial form without its files, for the approvals popup. Each open Caliber HR asks every two minutes and the saved
+    forms hold photos and documents, so one read serves everybody for 20 seconds. A form decided since is refused anyway. */
+ let openTrials=null;
+ const waitingTrials=()=>{
+  if(!openTrials||Date.now()-openTrials.at>20_000){
+   const rows=pool.query("SELECT data-'attachments' AS data FROM hr_records WHERE kind='trialForms' AND status='ACTIVE' AND data->>'stage' IN ('PART1','RESULT','APPROVAL') ORDER BY updated_at DESC LIMIT 500").then(r=>r.rows.map(row=>row.data));
+   const read={at:Date.now(),rows};openTrials=read;rows.catch(()=>{if(openTrials===read)openTrials=null;});
+  }
+  return openTrials.rows;
+ };
  const admin=p=>{if(!grantedMenus(p).has('Master Configuration')||assignedSites(p)!==null)fail('Unrestricted Master Configuration access required',403);};
  const tx=async fn=>{const db=await pool.connect();try{await db.query('BEGIN');const result=await fn(db);await db.query('COMMIT');return result;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}};
  return {
  async telegramApi(profile,route,method,input){
+  if(method==='POST'&&/^trial-(part1|result|popup-result|batch-result|forms|approval|decide|otp-verify)$/.test(route))openTrials=null;
   const actionRole={'trial-otp':'ohr','trial-otp-verify':'ohr','trial-part1':'hr','trial-result':'trainer','trial-batch-result':'trainer','trial-forms':'trainer','trial-approval':String(input?.reviewer||'')}[route];
   if(method==='POST'&&actionRole){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
@@ -1059,6 +1078,74 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    closeTrialGroups(closing);
    return {saved:true,stage:out.stage,telegram:{...(await recipientIssues(pool,out.recipients)),message:out.messages.join('\n\n———\n\n')}};
   }
+  /* The approvals popup (owner, 14 Dec 2026): the vehicle trial forms waiting for this login, at every site at once. */
+  if(route==='trial-awaiting'&&method==='GET'){
+   if(!grantedMenus(profile).has('Employee Master'))return {rows:[]};
+   /* the same few reads for every site: asked once */
+   const asked=new Map(),db={query:(sql,values=[])=>{const key=sql+JSON.stringify(values);if(!asked.has(key))asked.set(key,pool.query(sql,values));return asked.get(key);}};
+   const roles=new Map();
+   for(const template of hierarchyTemplates)roles.set(template.code,(await trialAccess(db,profile,{site:template.code})).roles);
+   if(![...roles.values()].some(list=>list.some(role=>role!=='hr')))return {rows:[]};
+   const mine=(await waitingTrials()).map(data=>({data,code:trialSite(data.site)?.code||'',role:trialWaitsFor(data)})).filter(r=>r.role&&roles.get(r.code)?.includes(r.role));
+   const names=await trialStepNames(pool,mine.map(r=>r.data)),trainers=new Map();
+   for(const r of mine)if(r.role==='trainer'&&!trainers.has(r.code))trainers.set(r.code,(await trialTrainerFor(pool,{site:r.data.site})).trainers);
+   return {rows:mine.map(({data,code,role})=>{const history=trialHistoryWithSteps(data,names);
+    return {formNo:data.formNo,role,site:data.site||'',department:data.department||'',batchId:data.batchId||'',fields:Object.fromEntries(POPUP_TRIAL_FIELDS.filter(key=>data.fields?.[key]).map(key=>[key,String(data.fields[key])])),docs:data.docs||{},sentBy:data.part1Name||'',
+     since:role==='trainer'?data.part1At||data.savedAt||'':history.at(-1)?.at||data.resultAt||data.savedAt||'',...(role==='trainer'?{trainers:(trainers.get(code)||[]).map(p=>p.name)}:{})};})};
+  }
+  /* Approve / reject ticked trial forms from the popup. Everything is taken from the saved forms, nothing from the browser;
+     the rules, the next step and the Telegram messages are those of trial-approval. One message per site and batch. */
+  if(route==='trial-decide'&&method==='POST'){
+   if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
+   const reviewer=String(input.reviewer||'');if(!ROLE_TITLE[reviewer])fail('Unknown reviewer stage');
+   const formNos=[...new Set((Array.isArray(input.formNos)?input.formNos:[]).map(f=>String(f||'').trim().slice(0,40)).filter(Boolean))].sort();
+   if(!formNos.length)fail('Tick the trial forms first');if(formNos.length>100)fail('Tick up to 100 forms at a time');
+   const approved=input.approved===true,note=String(input.note||'').trim().slice(0,300);
+   if(!approved&&!note)fail('Write the reason for rejecting');
+   const decision={approved,note,at:new Date().toISOString(),by:String(profile.name||profile.actor).slice(0,80),via:'web'},closing=[];
+   const out=await tx(async db=>{
+    const stored=(await db.query("SELECT code,data FROM hr_records WHERE kind='trialForms' AND code = ANY($1) ORDER BY code FOR UPDATE",[formNos])).rows;
+    if(stored.length!==formNos.length)fail('A trial form was not found. Reload the list.',404);
+    const groups=new Map();
+    for(const {code,data} of stored){
+     await requireTrialRole(db,profile,reviewer,data);
+     const key=trialSite(data.site).code+'|'+(data.batchId||'');
+     const group=groups.get(key)||{target:{site:data.site,region:'',company:data.company||'',group:''},batchId:data.batchId||'',rows:[]};
+     group.rows.push({formNo:code,fields:data.fields||{},attachments:data.attachments||[],history:[],docs:data.docs||{},site:data.site,company:data.company,department:data.department,batchId:data.batchId||'',trialBy:data.trialBy||''});
+     groups.set(key,group);
+    }
+    const recipients=[];let stage='';
+    for(const group of groups.values()){const done=await applyTrialStage(pool,db,{...group,reviewer,decision,xlsx:'',actor:profile.actor,profile,closing});stage=done.stage;recipients.push(...done.recipients);}
+    return {stage,recipients:[...new Set(recipients)]};
+   });
+   closeTrialGroups(closing);
+   return {saved:true,stage:out.stage,telegram:{...(await recipientIssues(pool,out.recipients)),message:''}};
+  }
+  /* The Driver Trainer's result of one candidate from the popup: the file, PASS or FAIL. The candidate's details, photo and
+     documents stay as saved; the result itself is saved by trial-result, with its rules and messages. */
+  if(route==='trial-popup-result'&&method==='POST'){
+   if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
+   const formNo=String(input.formNo||'').trim().slice(0,40),result=input.result==='PASS'?'PASS':'FAIL',reason=String(input.reason||'').trim().slice(0,300);
+   const data=(await pool.query("SELECT data FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0]?.data;
+   if(!data)fail('Trial form not found',404);
+   await requireTrialRole(pool,profile,'trainer',data);
+   if(trialWaitsFor(data)!=='trainer')fail('This candidate already has a trial result. Reload the list.',409);
+   if(result==='FAIL'&&!reason)fail('Write the reason for FAIL');
+   const file=cleanAttachments([{...input.file,kind:'trialResult'}]);requireTrialUploads(file);
+   /* two or more Driver Trainers (owner, 20 Nov 2026): a Yes or No from each, PASS only when all say Yes */
+   const names=(await trialTrainerFor(pool,{site:data.site})).trainers.map(t=>t.name),said=Array.isArray(input.no)?input.no.map(String):[];
+   let votes='';
+   if(names.length>1){
+    const no=names.filter(name=>said.includes(name));
+    if(result==='PASS'&&(no.length||input.allYes!==true))fail('PASS needs a Yes from every Driver Trainer of the site.');
+    if(result==='FAIL'&&!no.length)fail('Choose which Driver Trainer said No.');
+    votes=names.map(name=>`${name}: ${no.includes(name)?'NO':'YES'}`).join('; ');
+   }
+   const by=String(data.fields?.['Trial Conducted by']||profile.name||profile.actor).slice(0,80),f=data.fields||{};
+   return this.telegramApi(profile,'trial-result','POST',{formNo,heading:data.heading||data.site,site:data.site,company:data.company,department:data.department,batchId:data.batchId||'',trialBy:by,
+    fields:{...f,Result:result,'If PASS – recommended for':result==='PASS'?(f['Post applied for']==='Operator'?'Operator':'Driver'):'',Machine:result==='PASS'?f['Vehicle / equipment for trial']||'':'','If FAIL – reason':result==='FAIL'?reason:'','Examiner name':by,'Trial conducted by':by,...(votes?{'Trainer votes':votes}:{})},
+    attachments:[...(data.attachments||[]).filter(a=>a?.kind!=='trialResult'),...file]});
+  }
   if(route==='trial-review-queue'&&method==='POST'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
    const template=trialHierarchySite({site:String(input.site||''),region:String(input.region||''),group:String(input.group||'')});
@@ -1284,7 +1371,7 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
   const name=cmllHrEnabled()?'CMLL HR':'MT HR';
   const connectedColumn=mainBotConnectionColumn();
   let callback=null;
-  let menu=null,reply=null,edit=null,salaryTap=null;
+  let menu=null,reply=null,edit=null,salaryTap=null,recruitTap=null;
   const trialClosing=[];   /* trial approvals decided by this tap: their Telegram messages are closed after the commit */
   await tx(async db=>{
    const updates=mt?'hr_telegram_mt_updates':bot==='trial-status'?'hr_telegram_trial_status_updates':bot==='leave-request'?'hr_telegram_leave_request_updates':bot==='employee-track'?'hr_telegram_employee_track_updates':'hr_telegram_updates';
@@ -1298,6 +1385,12 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
     if(action.startsWith('sh:')){
      const actor=(await db.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${connectedColumn}`,[String(cb.from.id)])).rows[0]?.actor||'';
      salaryTap={actor,data:action,name:[cb.from?.first_name,cb.from?.last_name].filter(Boolean).join(' '),id:cb.id,chat:cb.message?.chat?.id,message:cb.message?.message_id};return;
+    }
+    /* Recruitment (15 Dec 2026): decided by recruitment.mjs after this transaction, in its own. */
+    /* Loan / advance approval (15 Dec 2026): the same, decided by loans.mjs. */
+    if(action.startsWith('rc:')||action.startsWith('ln:')){
+     const actor=(await db.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${connectedColumn}`,[String(cb.from.id)])).rows[0]?.actor||'';
+     recruitTap={actor,data:action,id:cb.id,chat:cb.message?.chat?.id,message:cb.message?.message_id};return;
     }
     if(action==='mt:trial'||action==='mt:joining'){
      callback={bot,id:cb.id,text:action==='mt:trial'?'Your assigned vehicle trial results and approvals arrive in this chat.':'Your assigned joining requests and approvals arrive in this chat.'};return;
@@ -1414,6 +1507,12 @@ export function createTelegram(pool,{salaryHoldTap=null,closeMessages=closeTeleg
    const result=salaryHoldTap?await salaryHoldTap(salaryTap.actor,salaryTap.data,salaryTap.name).catch(()=>({text:'Could not reach Pulse-II. Try again.',done:false})):{text:'Salary Hold is not available.',done:false};
    await answerCallback('mt',salaryTap.id,result.text);
    if(result.done)await editTelegramMarkup('mt',salaryTap.chat,salaryTap.message,{inline_keyboard:[[{text:'Open Salary Hold',url:SALARY_HOLD_URL}]]});
+  }
+  if(recruitTap){
+   const handler=recruitTap.data.startsWith('ln:')?loanTap:recruitmentTap;
+   const result=handler?await handler(recruitTap.actor,recruitTap.data).catch(()=>({text:'Could not be saved. Try again in Caliber HR.'})):{text:recruitTap.data.startsWith('ln:')?'Loan approval is not available.':'Recruitment is not available.'};
+   await answerCallback('mt',recruitTap.id,result.text);
+   if(result.markup)await editTelegramMarkup('mt',recruitTap.chat,recruitTap.message,result.markup);
   }
   if(callback)await answerCallback(callback.bot,callback.id,callback.text);
   if(edit)await editTelegramMarkup(edit.bot,edit.chat,edit.message,edit.markup);

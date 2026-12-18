@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {datRegister, canonicalDatBiometricId, usesAForm} from './dat-import.mjs';
-import {createDeputation, deputeMessage, deputationOn, DEPUTATIONS_SQL} from './dat-deputation.mjs';
+import {createDeputation, deputeMessage, deputeBulkMessage, deputationOn, DEPUTATIONS_SQL, DEPUTE_BULK_MAX} from './dat-deputation.mjs';
+import {splitMessage} from './dat-rectification.mjs';
 import {createMisBiometricPunches, MIS_DAT_MACHINES_SQL, MIS_DAT_PUNCHES_SQL, MIS_DAT_CORRECTIONS_SQL, MIS_DAT_EXCEPTIONS_SQL, MIS_DAT_LOCKED_ABSENT_SQL} from './mis-biometric-punches.mjs';
 import {employeeNumber} from './employee-number.mjs';
 
@@ -41,6 +42,7 @@ function db({machines, punches, deputations = []}) {
       })};
     }
     if (/FROM hr_dat_id_links/.test(sql)) return {rows: []};
+    if (/FROM hr_dat_id_maps/.test(sql)) return {rows: []};
     if (/FROM hr_biometric_exceptions/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql.slice(0, 90));
   }};
@@ -140,6 +142,7 @@ test('Pulse-II gets the punches under the home site, as the person of the home s
     if (sql === DEPUTATIONS_SQL) return {rows: deputations};
     if (/FROM unnest\(\$1::text\[\]\) AS x\(id\)/.test(sql)) return db({machines: [], punches: []}).query(sql, params);
     if (/FROM hr_dat_id_links/.test(sql)) return {rows: []};
+    if (/FROM hr_dat_id_maps/.test(sql)) return {rows: []};
     throw new Error('Unexpected SQL ' + sql.slice(0, 80));
   }};
   const feed = createMisBiometricPunches(pool, {syncKey: KEY, today: () => '2026-12-08', calendar: async () => ({rows: []})});
@@ -150,15 +153,16 @@ test('Pulse-II gets the punches under the home site, as the person of the home s
 });
 
 /** The tables the OTP flow uses, in memory. */
-function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id]} = {}) {
+function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id], pms = [{username: 'ranjitdas', connected: true}]} = {}) {
   const s = {requests: [], entries: [], audit: [], sent: [], justAsked: false};
   const query = async (sql, q = []) => {
     if (/pg_advisory/.test(sql)) return {rows: []};
+    if (/SAVEPOINT/.test(sql)) { s.savepoints = [...(s.savepoints || []), sql.split(' ')[0]]; return {rows: []}; }
     if (/FROM hr_employee_master_register WHERE site_id=\$1 AND hr_employee_number/.test(sql))
       return {rows: lines.filter(l => l.site.id === q[0] && employeeNumber(l.code) === q[1]).map(l => ({id: l.registerId, name: l.name, code: l.code, designation: l.designation, department: l.department, status: l.status || 'ACTIVE'}))};
     if (/SELECT count\(\*\)::int AS n FROM hr_dat_machines/.test(sql)) return {rows: [{n: machinesAt.includes(q[0]) ? 1 : 0}]};
     if (/FROM hr_dat_deputations WHERE status='ACTIVE' AND from_date<=\$2::date/.test(sql))
-      return {rows: s.entries.filter(e => e.status === 'ACTIVE' && e.from_date <= q[1] && e.to_date >= q[0] && (e.register_id === q[2] || (e.work_site_id === q[3] && e.match_key === q[4])) && e.id !== q[5])};
+      return {rows: s.entries.filter(e => e.status === 'ACTIVE' && e.from_date <= q[1] && e.to_date >= q[0] && (e.register_id === q[2] || (e.work_site_id === q[3] && q[4] && e.match_key === q[4])) && e.id !== q[5])};
     if (/requested_at>now\(\)-make_interval/.test(sql)) return {rows: (s.justAsked === 'race' ? (s.asks = (s.asks || 0) + 1) > 1 : s.justAsked) ? [{}] : []};
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.site_id === q[0] && r.status === 'PENDING' && r.changes.registerId === q[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: q[0], site_id: q[1], changes: JSON.parse(q[4]), directors: JSON.parse(q[5]), otp_hash: q[6], expires_at: q[7], attempts: 0, status: 'PENDING', action: q[10]}); return {rows: []}; }
@@ -177,21 +181,22 @@ function flowDb({lines = [RAM], candidates = [], machinesAt = [JAY.id]} = {}) {
   const api = createDeputation({query}, {findSite: async (_db, name) => sites.find(x => x.name === name) || (() => { throw Object.assign(new Error('Choose a site.'), {status: 404}); })(),
     tx: fn => fn({query}), audit: async (_db, actor, action, detail) => s.audit.push({actor, action, detail}),
     notify: async (_db, key, usernames, message) => s.sent.push({key, usernames, message}),
-    routeOf: async () => ({officeHr: ['damini'], directors: [{name: 'Mohit Chadda', username: 'mohitchadda'}, {name: 'Manish Chadda', username: 'manishchadda'}]}),
+    routeOf: async () => ({officeHr: ['damini'], directors: [{name: 'Mohit Chadda', username: 'mohitchadda'}]}), pmsOf: async (_db, site) => { s.pmSites = [...(s.pmSites || []), site.name]; return pms; },
     idCandidates: async () => ({key: '', lines: candidates}), usesAForm, canonical: canonicalDatBiometricId, canManage: profile => profile.actor === 'admin', today: () => '2026-12-08'});
   return {s, api};
 }
 const HR = {actor: 'damini', name: 'Damini'};
-const ask = {site: DDE.name, employeeId: 'CMPL012345', workSite: JAY.name, machineId: 'J501', from: '2026-12-03', to: '2026-12-10', reason: 'Sent to Jayant for drilling', directors: ['mohitchadda']};
+const ask = {site: DDE.name, employeeId: 'CMPL012345', workSite: JAY.name, machineId: 'J501', from: '2026-12-03', to: '2026-12-10', reason: 'Sent to Jayant for drilling'};
 const otpOf = message => /OTP: (\d{6})/.exec(message)[1];
 
-test('the entry is saved only with the Directors\' OTP, asked by the home site\'s Office HR', async () => {
+test('the entry is saved only with the OTP of the home site\'s PM, asked by the home site\'s Office HR', async () => {
   const {s, api} = flowDb();
   await assert.rejects(api({actor: 'someone'}, 'dat/deputation/otp', 'POST', ask), /Only the Office HR of Dudhichua OB East/);
   const asked = await api(HR, 'dat/deputation/otp', 'POST', ask);
-  assert.deepEqual([asked.code, asked.workSite, asked.sentTo], ['CMLL12345', 'Jayant OB', ['Mohit Chadda']]);
+  assert.deepEqual([asked.code, asked.workSite, asked.sentTo], ['CMLL12345', 'Jayant OB', ['ranjitdas']]);
+  assert.deepEqual([...new Set(s.pmSites)], [DDE.name], 'his own site\'s PM, not the PM of the site he works at');
   assert.equal(s.entries.length, 0, 'nothing is saved before the OTP');
-  assert.deepEqual(s.sent[0].usernames, ['mohitchadda']);
+  assert.deepEqual(s.sent[0].usernames, ['ranjitdas']);
   assert.match(s.sent[0].message, /Employee: CMLL12345 RAM KUMAR\nHome site: Dudhichua OB East\nWorking at: Jayant OB\nMachine user ID at Jayant OB: J501\nDates: 03-12-2026 to 10-12-2026/);
   await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: '000000'}), /Wrong OTP \(4 attempts left\)/);
   const done = await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)});
@@ -221,8 +226,14 @@ test('what is refused before an OTP is sent', async () => {
   await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, to: '2026-12-01'}), /valid From date/);
   await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, to: '2027-03-31'}), /up to 92 days|92 days ahead/);
   await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, reason: 'go'}), /reason/);
-  await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, directors: []}), /at least one Director/);
   assert.equal(s.sent.length, 0);
+});
+
+test('no PM, a PM not on the bot, or a PM asking for himself: nothing is sent', async () => {
+  const refused = async (pms, profile, words) => { const {s, api} = flowDb({pms}); await assert.rejects(api(profile, 'dat/deputation/otp', 'POST', ask), words); assert.equal(s.sent.length + s.requests.length, 0); };
+  await refused([], HR, /No PM is set for Dudhichua OB East/);
+  await refused([{username: 'ranjitdas', connected: false}], HR, /ranjitdas\) has not joined CMLLHRBOT/);
+  await refused([{username: 'damini', connected: true}], HR, /cannot approve your own request/);
 });
 
 test('at a WCL site the machine ID is the Employee ID: another person\'s number is refused; an NCL A-Form of another person is named in the OTP', async () => {
@@ -234,26 +245,26 @@ test('at a WCL site the machine ID is the Employee ID: another person\'s number 
   assert.match(ncl.s.sent[0].message, /At Jayant OB this machine ID is also Employee Master line CMLL0738 SITA JAYANT: on these dates those punches go to CMLL12345/);
 });
 
-test('ending early, or before it began, is also by the Directors\' OTP; a waiting request can be cancelled', async () => {
+test('ending early, or before it began, is also by the PM\'s OTP; a waiting request can be cancelled', async () => {
   const {s, api} = flowDb();
   const asked = await api(HR, 'dat/deputation/otp', 'POST', ask);
   await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)});
   const entry = s.entries[0].id;
-  await assert.rejects(api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-10', reason: 'Came back early', directors: ['mohitchadda']}), /before 10-12-2026/);
-  const end = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-05', reason: 'Came back early', directors: ['mohitchadda']});
+  await assert.rejects(api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-10', reason: 'Came back early'}), /before 10-12-2026/);
+  const end = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-05', reason: 'Came back early'});
   assert.match(s.sent[1].message, /Ends: 05-12-2026 \(was 03-12-2026 to 10-12-2026\)/);
   await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: end.id, otp: otpOf(s.sent[1].message)});
   assert.deepEqual([s.entries[0].status, s.entries[0].to_date], ['ACTIVE', '2026-12-05']);
-  const gone = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-02', reason: 'Never went there', directors: ['mohitchadda']});
+  const gone = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-02', reason: 'Never went there'});
   assert.deepEqual(await api(HR, 'dat/deputation/cancel', 'POST', {site: DDE.name, id: gone.id}), {cancelled: true});
   await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: gone.id, otp: otpOf(s.sent[2].message)}), /cancelled/);
-  const again = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-02', reason: 'Never went there', directors: ['mohitchadda']});
+  const again = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: entry, endDate: '2026-12-02', reason: 'Never went there'});
   assert.match(s.sent[3].message, /Ends before it begins: the entry of 03-12-2026 to 05-12-2026 is cancelled/);
   await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: again.id, otp: otpOf(s.sent[3].message)});
   assert.equal(s.entries[0].status, 'CANCELLED');
 });
 
-test('the message the Directors get', () => {
+test('the message the PM gets', () => {
   const text = deputeMessage({home: 'Dudhichua OB East', work: 'Jayant OB', line: RAM, machineId: 'J501', from: '2026-12-03', to: '2026-12-10', reason: 'Drilling', otp: '123456', requestedBy: 'Damini'});
   assert.match(text, /On these dates his punches on Jayant OB's machines count at Dudhichua OB East, not at Jayant OB\./);
   assert.match(text, /OTP: 123456 \(valid 15 min\)/);
@@ -276,4 +287,111 @@ test('Pulse-II feed of the entries (step C): key checked, Pulse-II site names, a
   // No table yet (before the schema ran): an empty list, so Pulse-II does what it did before.
   const none = createMisDeputations({query: async () => { throw Object.assign(new Error('missing'), {code: '42P01'}); }}, {syncKey: key});
   assert.deepEqual((await none.misDeputations(key)).deputations, []);
+});
+
+test('the PM is found by the site\'s code, also for the sites the Hierarchy names differently', async () => {
+  const {createDatImport} = await import('./dat-import.mjs');
+  const {hierarchyTemplates} = await import('./joining-hierarchy.mjs');
+  const hierarchies = hierarchyTemplates.map(t => ({code: t.code, data: {steps: t.steps.map(s => ({...s, approvers: s.label === 'Project Manager' ? ['pm.' + t.code.toLowerCase()] : []}))}}));
+  const asked = async name => {
+    const pool = {query: async (sql, args) => {
+      if (sql.includes("kind='joiningHierarchies'")) return {rows: hierarchies};
+      if (sql.includes('FROM hr_telegram_accounts')) return {rows: args[0].filter(a => a !== 'pm.wcl-sasti').map(actor => ({actor}))};
+      if (sql.includes("kind='sites'") && sql.includes('lower(regexp_replace(btrim(name)')) return {rows: [{id: JAY.id, name}]};
+      return {rows: []};
+    }};
+    const out = await createDatImport(pool, {today: () => '2026-12-14'})({actor: 'damini', menus: []}, 'dat/deputation', 'GET', {}, new URLSearchParams({site: name}));
+    return out.approval.pms;
+  };
+  for (const [name, code] of [['Jayant OB', 'ncl-jayant'], ['Jayant OB West', 'ncl-jayant-w'], ['Dudhichua OB East', 'ncl-dude'], ['Dudhichua OB West', 'ncl-dudw'], ['Majri OC', 'wcl-majri'], ['Dhoptala OC', 'wcl-dhoptala'], ['Gauri Pauni OC', 'wcl-gauri']])
+    assert.deepEqual(await asked(name), [{username: 'pm.' + code, connected: true}], name);
+  assert.deepEqual(await asked('Sasti OC'), [{username: 'pm.wcl-sasti', connected: false}]);
+});
+
+// Owner, 17 Dec 2026, on CMLL12752 (Diesel Bowser Driver, on trip cards): "Yes, make it optional".
+const DRIVER = {registerId: 'bbbbbbbb-0000-4000-8000-000000012752', code: 'CMLL12752', name: 'MANJESH KUMAR', designation: 'DIESEL BOWSER DRIVER', department: 'HSD', workingHours: '12', site: DDE};
+const DRIVER2 = {registerId: 'bbbbbbbb-0000-4000-8000-000000012753', code: 'CMLL12753', name: 'SECOND DRIVER', designation: 'DUMPER OPERATOR', department: 'OPERATOR', workingHours: '12', site: DDE};
+
+test('a driver or operator may leave the machine ID blank: only his trip cards move; anyone else still needs it', async () => {
+  const {s, api} = flowDb({lines: [RAM, DRIVER, DRIVER2]});
+  assert.equal((await api(HR, 'dat/deputation/employee', 'GET', null, new URLSearchParams({site: DDE.name, id: 'CMLL12752'}))).tripCard, true);
+  assert.equal((await api(HR, 'dat/deputation/employee', 'GET', null, new URLSearchParams({site: DDE.name, id: 'CMLL12345'}))).tripCard, false);
+  await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, machineId: '  '}), /Only a driver or operator \(on trip cards\) may leave it blank; CMLL12345 is HELPER/);
+  assert.equal(s.sent.length, 0);
+
+  const asked = await api(HR, 'dat/deputation/otp', 'POST', {...ask, employeeId: 'CMLL12752', machineId: ''});
+  assert.match(s.sent[0].message, /Machine user ID at Jayant OB: none \(trip cards only\)/);
+  assert.match(s.sent[0].message, /his trip card duties at Jayant OB count at Dudhichua OB East, not at Jayant OB\. No machine punch is moved\./);
+  const done = await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)});
+  assert.deepEqual([done.kind, done.code, done.machineId], ['add', 'CMLL12752', '']);
+  assert.deepEqual(s.entries.map(e => [e.employee_code, e.machine_id, e.match_key]), [['CMLL12752', '', '']]);
+  // A second driver at the same site on the same dates, also with no machine ID: two blank IDs are not "the same ID".
+  s.justAsked = false;
+  const second = await api({actor: 'admin', name: 'Admin'}, 'dat/deputation/otp', 'POST', {...ask, employeeId: 'CMLL12753', machineId: ''});
+  await api({actor: 'admin', name: 'Admin'}, 'dat/deputation/verify', 'POST', {site: DDE.name, id: second.id, otp: otpOf(s.sent[1].message)});
+  assert.equal(s.entries.length, 2);
+  // His own second entry is still refused.
+  await assert.rejects(api(HR, 'dat/deputation/otp', 'POST', {...ask, employeeId: 'CMLL12752', machineId: '', from: '2026-12-05', to: '2026-12-06'}), /already working at another site/);
+  // Ending it says the trip cards go back.
+  const end = await api(HR, 'dat/deputation/end/otp', 'POST', {site: DDE.name, id: s.entries[0].id, endDate: '2026-12-05', reason: 'Came back early'});
+  assert.ok(end.id);
+  assert.match(s.sent.at(-1).message, /Machine user ID at Jayant OB: none \(trip cards only\)[\s\S]*After this, his trip card duties at Jayant OB count at Jayant OB again\./);
+});
+
+test('an entry with no machine ID moves no biometric punch at either site', async () => {
+  const deputations = [dep(RAM, DDE, JAY, '', '2026-12-03', '2026-12-04', {match_key: ''})];
+  assert.equal(deputationOn([{matchKey: '', from: '2026-12-03', to: '2026-12-04'}], '', '2026-12-03'), null);
+  const home = await datRegister(db({machines: MACHINES, punches: PUNCHES, deputations}), DDE, '2026-12-01', '2026-12-05');
+  assert.deepEqual(status(home, 'CMLL12345'), ['P', 'P', 'A', 'A', 'A'], 'as with no entry');
+  assert.equal(home.people.find(x => x.code === 'CMLL12345').deputed, undefined);
+  const work = await datRegister(db({machines: MACHINES, punches: PUNCHES, deputations}), JAY, '2026-12-01', '2026-12-05');
+  assert.equal(work.deputedOut, undefined, 'not listed as working from another site');
+  assert.deepEqual(work.unknown.map(u => u.biometricId), ['J501']);
+});
+
+// Owner, 17 Dec 2026, on Trip card and logbook › At another site: "i need the bulk option selection here....and the same
+// multiple option for approval". One PM's OTP for every ticked line of one home site.
+test('bulk: one PM OTP for the ticked lines; a line that cannot be saved is named and left out', async () => {
+  const {s, api} = flowDb({lines: [RAM, DRIVER, DRIVER2]});
+  const line = (employeeId, extra = {}) => ({employeeId, workSite: JAY.name, machineId: '', from: '2026-12-03', to: '2026-12-04', ...extra});
+  const body = {site: DDE.name, reason: 'Trip card duty at Jayant OB', lines: [line('CMLL12752'), line('CMLL12753'), line('CMLL12345'), line('CMLL12752', {from: '2026-12-04', to: '2026-12-05'})]};
+  await assert.rejects(api({actor: 'someone'}, 'dat/deputation/bulk/otp', 'POST', body), /Only the Office HR of Dudhichua OB East/);
+  await assert.rejects(api(HR, 'dat/deputation/bulk/otp', 'POST', {...body, lines: []}), /Tick the duties/);
+  await assert.rejects(api(HR, 'dat/deputation/bulk/otp', 'POST', {...body, lines: Array(DEPUTE_BULK_MAX + 1).fill(line('CMLL12752'))}), /up to 60/);
+  const asked = await api(HR, 'dat/deputation/bulk/otp', 'POST', body);
+  assert.deepEqual(asked.lines.map(l => [l.code, l.from, l.to, l.machineId]), [['CMLL12752', '2026-12-03', '2026-12-04', ''], ['CMLL12753', '2026-12-03', '2026-12-04', '']]);
+  assert.deepEqual(asked.refused.map(r => r.code), ['CMLL12345', 'CMLL12752']);
+  assert.match(asked.refused[0].reason, /Only a driver or operator/);
+  assert.match(asked.refused[1].reason, /twice in this list/);
+  assert.equal(s.requests.length, 1, 'one request, one OTP');
+  assert.equal(s.requests[0].action, 'DEPUTE_BULK');
+  assert.equal(s.sent.length, 1);
+  assert.deepEqual(s.sent[0].usernames, ['ranjitdas']);
+  assert.match(s.sent[0].message, /\(2 entries\)[\s\S]*1\. CMLL12752 MANJESH KUMAR → Jayant OB, 03-12-2026 to 04-12-2026, machine ID none \(trip cards only\)\n2\. CMLL12753 SECOND DRIVER/);
+  assert.equal(s.entries.length, 0, 'nothing is saved before the OTP');
+  // Meanwhile the second driver got an entry of his own: the OTP saves the first and names the second.
+  s.entries.push({id: 'eeeeeeee-0000-4000-8000-000000000001', register_id: DRIVER2.registerId, employee_code: 'CMLL12753', name: 'SECOND DRIVER', home_site_id: DDE.id, work_site_id: JAY.id,
+    machine_id: '', match_key: '', from_date: '2026-12-01', to_date: '2026-12-10', status: 'ACTIVE'});
+  await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: '000000'}), /Wrong OTP/);
+  const done = await api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)});
+  assert.equal(done.kind, 'bulk');
+  assert.deepEqual(done.saved.map(x => x.code), ['CMLL12752']);
+  assert.deepEqual(done.refused.map(x => x.code), ['CMLL12753']);
+  assert.match(done.refused[0].reason, /already working at another site/);
+  assert.deepEqual(s.savepoints, ['SAVEPOINT', 'RELEASE', 'SAVEPOINT', 'ROLLBACK']);
+  assert.deepEqual(s.entries.filter(e => e.employee_code === 'CMLL12752').map(e => [e.from_date, e.to_date, e.reason]), [['2026-12-03', '2026-12-04', 'Trip card duty at Jayant OB']]);
+  assert.deepEqual(s.audit.map(a => a.action), ['DAT_DEPUTATION_OTP_REQUEST', 'DAT_DEPUTATION_ADDED']);
+  await assert.rejects(api(HR, 'dat/deputation/verify', 'POST', {site: DDE.name, id: asked.id, otp: otpOf(s.sent[0].message)}), /already used/);
+});
+
+test('bulk: nothing that can be saved sends no OTP; a long list is sent in parts with the OTP in the last', async () => {
+  const {s, api} = flowDb({lines: [RAM]});
+  const out = await api(HR, 'dat/deputation/bulk/otp', 'POST', {site: DDE.name, reason: 'Trip card duty', lines: [{employeeId: 'CMLL12345', workSite: JAY.name, machineId: '', from: '2026-12-03', to: '2026-12-03'}]});
+  assert.deepEqual([out.id, out.lines.length, out.refused.length, s.sent.length, s.requests.length], ['', 0, 1, 0, 0]);
+  const lines = Array.from({length: 60}, (_, i) => ({code: `CMLL${20000 + i}`, name: 'A LONG DRIVER NAME HERE', workSite: 'Dudhichua OB West', machineId: '', from: '2026-12-01', to: '2026-12-10', others: []}));
+  const parts = splitMessage(deputeBulkMessage({home: DDE.name, lines, reason: 'Trip card duty', otp: '123456', requestedBy: 'Damini'}));
+  assert.ok(parts.length > 1);
+  assert.ok(parts.every(p => p.length <= 3900));
+  assert.match(parts.at(-1), /OTP: 123456/);
+  assert.doesNotMatch(parts[0], /OTP: 123456/);
 });

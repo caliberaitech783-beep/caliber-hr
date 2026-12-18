@@ -10,7 +10,9 @@ import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {activeFilters, applySettings, listKey} from './smartPrint/smartPrintModel';
 import {SETTINGS_EVENT, readCurrent} from './smartPrint/smartPrintStore';
 import OtherSiteDuties, {type OtherSite, type OtherSiteRow} from './OtherSiteDuties';
+import {onSiteList, twoSiteMarks, twoSiteText} from './twoSiteShift';
 import './mis-attendance.css';
+import {siteNameChoices} from './offeredSites';
 
 
 const startOfRecords = '2026-11-01';
@@ -64,7 +66,8 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
   const [status, setStatus] = useState<StatusFilter>('');
   const [page, setPage] = useState(0);
   const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<{range: string; rows: AttendanceRow[]; sites: string[]; updated: Date; canEdit: boolean}>();
+  // twoSite: the duties worked at another site under a Working at another site entry (18 Dec 2026, src/twoSiteShift.ts).
+  const [result, setResult] = useState<{range: string; rows: AttendanceRow[]; sites: string[]; updated: Date; canEdit: boolean; twoSite?: OtherSite}>();
   const [failure, setFailure] = useState<{range: string; message: string}>();
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState('');
@@ -106,10 +109,10 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
       let next = refreshMs;
       try {
         const query = new URLSearchParams({from: fromDate, to: toDate});
-        const data = await api<{canEdit: boolean; sites?: string[]; stale?: {at: string; reason: string}}>(grant, 'attendance/mis?' + query);
+        const data = await api<{canEdit: boolean; sites?: string[]; stale?: {at: string; reason: string}; twoSite?: OtherSite}>(grant, 'attendance/mis?' + query);
         const rows = mapMisAttendance(data).filter(row => row.date >= fromDate && row.date <= toDate);
         if (lifetime.signal.aborted) return;
-        setResult({range, rows, sites: data.sites || [], updated: data.stale ? new Date(data.stale.at) : new Date(), canEdit: data.canEdit});
+        setResult({range, rows, sites: data.sites || [], updated: data.stale ? new Date(data.stale.at) : new Date(), canEdit: data.canEdit, twoSite: data.twoSite});
         if (data.stale) { next = busyRetryMs; setFailure({range, message: busyText(data.stale.reason)}); }
         else setFailure(undefined);
       } catch (error) {
@@ -162,12 +165,16 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
   }, [showOther, loaded, fromDate, toDate, refresh, grant]);
   const awaitingResult = valid && !current && (!error || isMisBusy(error));
   const all = current?.rows || [];
+  // A shift at another site under an entry is shown at both sites; the Overtime page marks nothing.
+  const entriesNow = overtimeOnly ? undefined : current?.twoSite;
+  const marks = twoSiteMarks(all, entriesNow);
   const sites = [...new Set([...(current?.sites || []), ...all.map(row => row.site)].filter(Boolean))].sort();
   const activeSite = sites.includes(site) ? site : '';
+  const onList = (row: AttendanceRow) => onSiteList(row, activeSite, marks.get(row.id), entriesNow);
   const needle = search.trim().toLowerCase();
-  const shifts = [...new Set(all.filter(row => !activeSite || row.site === activeSite).map(row => row.shift))].sort();
+  const shifts = [...new Set(all.filter(onList).map(row => row.shift))].sort();
   const activeShift = shiftManagement && shifts.includes(shift) ? shift : '';
-  const filtered = all.filter(row => (!overtimeOnly || row.otHours !== null) && (!activeSite || row.site === activeSite) && (!activeShift || row.shift === activeShift) &&
+  const filtered = all.filter(row => (!overtimeOnly || row.otHours !== null) && onList(row) && (!activeShift || row.shift === activeShift) &&
     (!needle || [row.employeeName, row.employeeId, row.caliberCode].some(text => text?.toLowerCase().includes(needle))));
   const otherNow = other?.range === range ? other.data : undefined;
   const otherLines = new Map((otherNow?.lines || []).map(line => [line.id, line]));
@@ -210,7 +217,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
         <label>To date<input type="date" min={fromDate > startOfRecords ? fromDate : startOfRecords} max={latest} value={toDate} onChange={e => selectRange(fromDate, e.target.value)}/></label>
         <label>Site<select value={activeSite} onChange={e => {setSite(e.target.value); setPage(0);}}>
           <option value="">All sites</option>
-          {sites.map(name => <option key={name}>{name}</option>)}
+          {siteNameChoices(sites, activeSite).map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </select></label>
         {shiftManagement && <label>Shift<select value={activeShift} onChange={e => {setShift(e.target.value); setPage(0); setChanging(undefined);}}><option value="">All shifts</option>{shifts.map(value => <option key={value}>{value}</option>)}</select></label>}
         <label>Employee<input type="search" value={search} placeholder="Name or code" onChange={e => {setSearch(e.target.value); setPage(0);}}/></label>
@@ -229,16 +236,17 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
           {OT_PAID && <span><strong>{ot} h</strong> OT</span>}
         </div>
         {!showOther && <SmartPrintToolbar title={reportTitle} subtitle={`${displayDate(fromDate)} to ${displayDate(toDate)}${activeSite ? ` · ${activeSite}` : ''}`}
-          list={list} columns={exportColumns} disabled={!chosen.length} read={() => ({columns: exportColumns, rows: chosen.map(row => exportRow(row, batches))})}/>}
+          list={list} columns={exportColumns} disabled={!chosen.length} read={() => ({columns: exportColumns, rows: chosen.map(row => {const line = exportRow(row, batches), mark = marks.get(row.id);
+            return mark ? {...line, note: [line.note, twoSiteText(mark, Boolean(activeSite) && row.site !== activeSite)].filter(Boolean).join(' · ')} : line;})})}/>}
       </div>
-      {showOther && <OtherSiteDuties rows={otherRows} batchOf={row => batchOf(row, batches)} loading={!otherNow} counts={otherNow}
+      {showOther && <OtherSiteDuties grant={grant} onSaved={() => setRefresh(n => n + 1)} rows={otherRows} batchOf={row => batchOf(row, batches)} loading={!otherNow} counts={otherNow}
         subtitle={`${displayDate(fromDate)} to ${displayDate(toDate)}${activeSite ? ` · ${activeSite}` : ''}`}/>}
       {!showOther && <div className="trip-attendance-table" role="region" aria-label="Trip Cards and Logbook attendance table" tabIndex={0}>
         <table data-smart-print="manual">
           <thead><tr>{columns.map(column => <SortableHeader key={column} scope="col" label={column} sortKey={sortKeys[column]} sort={sort} onSort={sortKey => {onSort(sortKey); setPage(0);}}/>)}{current?.canEdit && <th scope="col" className="trip-attendance-actions-heading">Actions</th>}</tr></thead>
           <tbody>
             {sorted.slice(pageStart, pageStart + pageSize).map(row => <Fragment key={row.id}><tr>
-              <td className="trip-attendance-nowrap">{displayDate(row.date)}<small>{activeSite ? row.shift : `${row.site} · ${row.shift}`}</small></td>
+              <td className="trip-attendance-nowrap">{displayDate(row.date)}<small>{activeSite && row.site === activeSite ? row.shift : `${row.site} · ${row.shift}`}</small></td>
               <td><strong>{row.employeeName}</strong><small>{[row.employeeId, row.designation].filter(Boolean).join(' · ')}</small></td>
               <td className="trip-attendance-nowrap" title={row.references || undefined}>{row.equipment.join(', ') || '—'}<small>{row.sources.join(' · ')}</small></td>
               <td className="trip-attendance-batch">{batchOf(row, batches) || '—'}</td>
@@ -249,6 +257,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
               <td>{row.output || '—'}{row.note && <small>{row.note}</small>}</td>
               <td><span className={`trip-attendance-tag trip-${statusOf(row)}`}>{row.status}</span>
                 {row.verification !== 'MIS batch closed' && <small>{row.verification}</small>}
+                {marks.has(row.id) && <small className="trip-attendance-note trip-attendance-two-site">{twoSiteText(marks.get(row.id)!, Boolean(activeSite) && row.site !== activeSite)}</small>}
                 {retiredCorrection(row.correction) && row.correction && <small className="trip-attendance-note">{row.correction.status === 'present'
                   ? `Old HR-only times${row.correction.start ? ` ${row.correction.start}–${row.correction.end}` : ''} not applied (${row.correction.reason} · ${row.correction.updatedBy})`
                   : `Old HR-only “${row.correction.status}” not applied (${row.correction.reason} · ${row.correction.updatedBy})`}</small>}</td>

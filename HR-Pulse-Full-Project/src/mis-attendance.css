@@ -72,3 +72,13 @@
 .trip-other-count small { color: #8a7f96; }
 .trip-other-entry { color: #22633d; }
 .trip-other-none { color: #a35a12; }
+.trip-other-punch { min-width: 130px; }
+.trip-attendance td.trip-other-punch small { white-space: normal; max-width: 220px; }
+.trip-other-quiet { color: #8a7f96; }
+.trip-attendance button.trip-other-count-home { display: block; margin-top: 6px; min-height: 28px; padding: 3px 9px; font-size: 12px; white-space: nowrap; }
+/* Tick and Count ticked at own site (owner, 17 Dec 2026: "i need the bulk option selection here"). */
+.trip-attendance td.trip-other-tick, .trip-attendance th.trip-other-tick { width: 34px; padding-left: 12px; padding-right: 4px; text-align: center; }
+.trip-other-tick input { width: 16px; height: 16px; accent-color: #6a2db8; cursor: pointer; }
+.trip-other-bulk { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; margin-left: 14px; padding: 5px 6px 5px 12px; border-radius: 999px; background: #f1e9fb; color: #3d2560; font-size: 13px; }
+.trip-attendance .trip-other-bulk button { min-height: 30px; padding: 4px 12px; border-radius: 999px; font-size: 12px; }
+.trip-attendance .trip-other-bulk button.trip-other-bulk-go { background: #6a2db8; border-color: #6a2db8; color: #fff; font-weight: 700; }

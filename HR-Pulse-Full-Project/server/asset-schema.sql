@@ -12,3 +12,26 @@ CREATE TABLE IF NOT EXISTS hr_asset_reminders(day date NOT NULL,asset_id uuid NO
 CREATE TABLE IF NOT EXISTS hr_asset_settings(id integer PRIMARY KEY CHECK(id=1),block_fnf boolean NOT NULL DEFAULT true);
 INSERT INTO hr_asset_settings(id) VALUES(1) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS hr_asset_fnf_checks(id uuid PRIMARY KEY,employee_id uuid NOT NULL REFERENCES hr_records(id),actor text NOT NULL,checked_at timestamptz NOT NULL DEFAULT now(),data jsonb NOT NULL);
+-- Assets with any Employee Master employee (owner, 15 Dec 2026: "mujhe user ko laptop, desktop ya mobile dena hai ...
+-- ye sabhi asset details employee master me chahiye"). The holder is the Employee ID's number (CMPL = CMLL = leading
+-- zeros), as Employee Master lists one line per number; employee_id stays set when the person joined through HR Pulse.
+ALTER TABLE hr_asset_register ADD COLUMN IF NOT EXISTS holder_number text;
+CREATE INDEX IF NOT EXISTS hr_asset_holder ON hr_asset_register(holder_number) WHERE holder_number IS NOT NULL;
+ALTER TABLE hr_asset_register DROP CONSTRAINT IF EXISTS hr_asset_register_check;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='hr_asset_holder_check') THEN
+  ALTER TABLE hr_asset_register ADD CONSTRAINT hr_asset_holder_check CHECK((status='Assigned')=(employee_id IS NOT NULL OR holder_number IS NOT NULL));
+ END IF;
+END $$;
+-- Assets chosen on the joining form (owner, 15 Dec 2026: "joining form me bhi asset dene ka step add karo"): one line
+-- per employee once their chosen assets were given (or could not be), when the Directors' approval made them Active.
+-- Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_asset_joining(employee_id uuid PRIMARY KEY REFERENCES hr_records(id),data jsonb NOT NULL,done_at timestamptz NOT NULL DEFAULT now());
+-- The employee asset form (owner, 17 Dec 2026: "create a asset form for employee which will help me identify it in
+-- details"). The numbers that identify an asset are on the asset (data.ident, unique ones in data.identKeys); the
+-- photos of a handover and the signed handover sheet are kept here, one line per file. Never in a purge.
+CREATE INDEX IF NOT EXISTS hr_asset_ident_keys ON hr_asset_register USING gin((data->'identKeys'));
+CREATE TABLE IF NOT EXISTS hr_asset_files(id uuid PRIMARY KEY,asset_id uuid NOT NULL REFERENCES hr_asset_register(id),handover_id uuid,
+ kind text NOT NULL CHECK(kind IN ('photo','signed')),label text NOT NULL DEFAULT '',name text NOT NULL,type text NOT NULL,size integer NOT NULL,
+ bytes bytea NOT NULL,created_by text NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS hr_asset_files_asset ON hr_asset_files(asset_id,handover_id);

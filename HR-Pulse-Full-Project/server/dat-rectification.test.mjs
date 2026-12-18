@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {ROSTER_CHANGE_REMARK} from './dat-rules.mjs';
 import {buildRectification, checkChanges, cleanChanges, cleanManual, compareDay, createRectification, finalCode, finalReportCode, finalTotals, manualKind, manualSiteMismatch, otpMessage, punchLinkConflicts, rectificationRead, splitMessage, unlockMessage} from './dat-rectification.mjs';
 
 test('a large Rectification read gets its own bounded database timeout and always releases the connection', async () => {
@@ -31,23 +32,24 @@ test('a manual attendance workbook clearly belonging to another site is rejected
   assert.equal(manualSiteMismatch('dhoptala', [{site_id: 'majri', site_name: 'Majri OC', matches: 6}, {site_id: 'sasti', site_name: 'Sasti OC', matches: 5}]), null, 'a mixed workbook is not guessed to be one site');
 });
 
-test('MP, HD, DO or HM with a manual P can be edited to P*; nothing else', () => {
+test('MP, HD, DO, HM or A with a manual P can be edited to P*; nothing else', () => {
   assert.deepEqual(compareDay({status: 'P', punches: 2, mark: 'P'}), {kind: 'ok', remark: '', final: 'P'});
   assert.deepEqual(compareDay({status: 'MP', punches: 1, mark: 'P'}), {kind: 'editable', remark: 'Missing punch', final: 'MP'});
   assert.deepEqual(compareDay({status: 'HD', punches: 2, mark: 'P'}), {kind: 'editable', remark: 'Half day in bio', final: 'HD'});
   assert.deepEqual(compareDay({status: 'DO', punches: 0, mark: 'P'}), {kind: 'editable', remark: 'Device outage', final: 'DO'});
   assert.deepEqual(compareDay({status: 'HM', punches: 2, mark: 'p'}), {kind: 'editable', remark: 'Working hours missing', final: 'HM'});
-  for (const status of ['MP', 'HD', 'DO', 'HM'])
+  for (const status of ['MP', 'HD', 'DO', 'HM', 'A'])
     assert.deepEqual(compareDay({status, punches: 1, mark: 'P', edit: {remark: 'Out not pressed'}}), {kind: 'corrected', remark: 'Out not pressed', final: 'P*'}, status);
-  assert.deepEqual(compareDay({status: 'A', punches: 0, mark: 'P'}), {kind: 'none', remark: 'Marked red, no edit', final: 'A'});
-  // Manual A (and anything but P), short hours, no punch: never edited.
-  for (const [status, mark] of [['A', 'P'], ['MP', 'A'], ['DO', 'A'], ['HM', 'A'], ['HD', 'A'], ['MP', ''], ['MP', 'HD'], ['DO', 'HD'], ['P', 'A']]) {
+  // Owner, 14 Dec 2026: A to P too, with the same manual P, remark and Directors' OTP.
+  assert.deepEqual(compareDay({status: 'A', punches: 0, mark: 'P'}), {kind: 'editable', remark: 'Absent in bio', final: 'A'});
+  // Manual A (and anything but P): never edited.
+  for (const [status, mark] of [['A', 'A'], ['A', ''], ['A', 'HD'], ['MP', 'A'], ['DO', 'A'], ['HM', 'A'], ['HD', 'A'], ['MP', ''], ['MP', 'HD'], ['DO', 'HD'], ['P', 'A']]) {
     const day = compareDay({status, punches: 1, mark, edit: {remark: 'x'}});
     assert.ok(!['editable', 'corrected'].includes(day.kind), status + mark);
     assert.equal(day.final, status);
   }
   assert.equal(compareDay({status: 'A', punches: 0, mark: 'A'}).kind, 'ok');
-  assert.equal(compareDay({status: 'A', punches: 2, mark: 'P'}).remark, 'Short hours in bio, no edit');
+  assert.equal(compareDay({status: 'A', punches: 2, mark: 'HD'}).remark, 'Short hours in bio, no edit');
   assert.equal(compareDay({status: 'P', punches: 2, mark: 'a'}).remark, 'Present in bio, manual A, no edit');
   assert.deepEqual(['P', ' pp', 'HD', 'Ab', 'PL', '-', '', 'ZZ'].map(manualKind), ['present', 'present', 'half', 'absent', 'leave', 'blank', 'blank', 'other']);
 });
@@ -79,6 +81,18 @@ test('the Excel is matched by employee number; drivers are left out; an Excel li
   assert.deepEqual(people[1].days.map(d => [d.kind, d.editable, d.final]), [['editable', true, 'MP'], ['ok', false, 'P']]);
   const edited = buildRectification({register, manual, edits: [{biometricId: '1207', day: D[0], remark: 'ok', by: 'hr'}], locked: new Set([D[0]])}).find(p => p.code === 'CMPL1207').days[0];
   assert.deepEqual([edited.kind, edited.final, edited.editable, edited.locked, edited.correctedBy], ['corrected', 'P*', true, true, 'hr'], "a locked day can still go into a Directors' OTP request");
+});
+
+test('a person with punches in the dates: an A with a manual P goes to P* by the OTP, on a locked day too, and back to A', () => {
+  const reg = {dates: D, machines: [{days: D}], people: [{...register.people[0], days: [day(D[0], 'A'), day(D[1], 'P', 2)]}]};
+  const manual = [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'P')];
+  const build = (edits, marks = manual) => buildRectification({register: reg, manual: marks, edits, locked: new Set([D[0]])});
+  const asked = [{biometricId: '1207', date: D[0], to: 'P', remark: 'Present per site register'}];
+  assert.deepEqual(checkChanges(build([]), asked).map(c => [c.bio, c.to, c.locked]), [['A', 'P', true]]);
+  const [done] = build([{biometricId: '1207', day: D[0], remark: 'Present per site register', by: 'hr'}]);
+  assert.deepEqual([done.days[0].kind, done.days[0].final], ['corrected', 'P*']);
+  assert.equal(checkChanges([done], [{...asked[0], to: 'MP', remark: ''}])[0].bio, 'A');
+  assert.throws(() => checkChanges(build([], [mark('CMLL1207', D[0], 'A')]), asked), /can no longer be changed to P/);
 });
 
 test('an NCL site is matched by A-Form No. when the employee number does not match', () => {
@@ -159,20 +173,23 @@ function fakeDb() {
     if (/DELETE FROM hr_dat_manual/.test(sql)) { const gone = s.manual.filter(row => row.day >= p[1] && row.day <= p[2]); s.manual = s.manual.filter(row => row.day < p[1] || row.day > p[2]); return {rows: gone}; }
     if (/FROM hr_dat_manual/.test(sql)) return {rows: s.manual};
     if (/FROM hr_dat_punches p/.test(sql)) return {rows: []};
-    if (/FROM hr_dat_corrections/.test(sql)) return {rows: s.edits.map(e => ({biometric_id: e.id, day: e.day, remark: e.remark, edited_by: e.by}))};
+    if (/FROM hr_dat_corrections/.test(sql)) return {rows: s.edits.map(e => ({biometric_id: e.id, day: e.day, remark: e.remark, edited_by: e.by, edited_at: e.at || '2026-11-29T10:31:00Z'}))};
     if (/FROM hr_dat_locks/.test(sql)) return {rows: s.locks.map(day => ({day, locked_by: 'hr', locked_at: '2026-11-29'}))};
     if (/INSERT INTO hr_dat_corrections/.test(sql)) { s.edits = s.edits.filter(e => !(e.id === p[1] && e.day === p[2])); s.edits.push({id: p[1], day: p[2], remark: p[3], by: p[4]}); return {rows: []}; }
     if (/DELETE FROM hr_dat_corrections/.test(sql)) { s.edits = s.edits.filter(e => !(e.id === p[1] && e.day === p[2])); return {rows: []}; }
     if (/UPDATE hr_dat_final/.test(sql)) { s.final.push({day: p[1], key: p[2], status: p[3], remark: p[4]}); return {rows: []}; }
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
-    if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10]}); return {rows: []}; }
+    if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], from_day: p[2], to_day: p[3], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10], requested_at: '2026-11-29T08:00:00Z'}); return {rows: []}; }
     if (/AS day,person_key,(employee_code,)?status,remark FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
+    // The Final Report's read of locked days.
+    if (/AS day,person_key,employee_code,name,designation,department,status,bio_status,manual_mark,minutes,remark\s+FROM hr_dat_final/.test(sql)) return {rows: s.kept || []};
     if (/INSERT INTO hr_dat_final/.test(sql)) { p[1].forEach((d, i) => s.final.push({day: d, key: p[2][i], code: p[3][i], status: p[7][i], remark: p[11][i], inserted: true})); return {rows: []}; }
     if (/DELETE FROM hr_dat_final WHERE .*person_key=/.test(sql)) { (s.removed ||= []).push([p[1], p[2]]); return {rows: [], rowCount: 1}; }
     if (/DELETE FROM hr_dat_final/.test(sql)) { const before = s.final.length; s.final = s.final.filter(f => !p[1].includes(f.day)); return {rows: [], rowCount: before - s.final.length}; }
     if (/attempts=attempts\+1/.test(sql)) { s.requests.find(r => r.id === p[0]).attempts++; return {rows: []}; }
     if (/SET status='CANCELLED'/.test(sql)) { const r = s.requests.find(q => q.id === p[0] && q.status === 'PENDING'); if (!r) return {rows: []}; Object.assign(r, {status: 'CANCELLED', otp_hash: null}); return {rows: [{action: r.action}]}; }
-    if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null}); return {rows: []}; }
+    if (/SET status='APPROVED'/.test(sql)) { Object.assign(s.requests.find(r => r.id === p[0]), {status: 'APPROVED', otp_hash: null, approved_by: p[1], approved_at: '2026-11-29T10:30:00Z'}); return {rows: []}; }
+    if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='APPROVED'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'APPROVED' && (r.action || 'CHANGES') === 'CHANGES')};
     if (/FROM hr_dat_edit_requests\s+WHERE site_id=\$1 AND status='PENDING'/.test(sql)) return {rows: s.requests.filter(r => r.status === 'PENDING' && r.action === p[1]).slice(-1)};
     if (/FROM hr_dat_edit_requests WHERE id=\$1/.test(sql)) return {rows: s.requests.filter(r => r.id === p[0])};
     if (/requested_at>now..-make_interval/.test(sql)) return {rows: (s.justAsked === 'race' ? (s.asks = (s.asks || 0) + 1) > 1 : s.justAsked) ? [{}] : []};
@@ -293,6 +310,12 @@ test('Edit is locked; only the site Office HR asks, one OTP for the selection, a
   assert.deepEqual(db.s.final, [{day: D[0], key: '1207', status: 'P*', remark: 'Out punch missed'}], 'the locked final status follows');
   await assert.rejects(api(officeHr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp}), /already made with this OTP/);
   assert.deepEqual(sent.audit.map(a => a.action), ['RECTIFICATION_OTP_REQUEST', 'RECTIFICATION_OTP_APPLIED']);
+  // Owner, 15 Dec 2026: the P* carries its request for the download: who asked, when, the Directors, who entered the OTP, when.
+  const fixed = (await api(officeHr, 'dat/rectification', 'GET', null, params)).people.find(p => p.biometricId === '1207').days.find(d => d.date === D[0]);
+  assert.equal(fixed.kind, 'corrected');
+  assert.equal(fixed.correctedAt, '2026-11-29T10:31:00.000Z');
+  assert.deepEqual(fixed.correction, {requestedBy: fixed.correction.requestedBy, requestedAt: '2026-11-29T08:00:00.000Z', directors: ['Mohit Chadda', 'Rahul Chadda'], approvedBy: 'damini', approvedAt: '2026-11-29T10:30:00.000Z'});
+  assert.ok(fixed.correction.requestedBy);
 
   // A new request replaces the open one: its OTP stops working.
   const first = await api(officeHr, 'dat/rectification/otp', 'POST', {...ask, changes: [{biometricId: '1207', date: D[0], to: 'MP', remark: ''}]});
@@ -318,6 +341,19 @@ test('Final Report excludes unlocked dates missing from the manual sheet and fro
   assert.deepEqual(out.manualMissing, [D[1]]);
   assert.equal(out.people.every(p => p.days.length === 1), true);
   assert.equal(out.people.find(p => p.code === 'CMPL1207').totals.present, 0, 'the present second day is excluded from totals with its missing manual mark');
+});
+
+/* Owner, 15 Dec 2026: the Final Report's download names each P*'s Directors' OTP request. */
+test('Final Report gives each P* the Directors\' OTP request that made it', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []}, api = rect(db, sent), hr = {actor: 'damini', name: 'Damini'};
+  const asked = await api(hr, 'dat/rectification/otp', 'POST', {site: 'Majri OC', from: D[0], to: D[1], directors: ['mohitchadda'], changes: [{biometricId: '1207', date: D[0], to: 'P', remark: 'Out punch missed'}]});
+  await api(hr, 'dat/rectification/otp/verify', 'POST', {site: 'Majri OC', id: asked.id, otp: otpOf(sent.messages[0].message)});
+  const out = await api(hr, 'dat/final', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  const days = out.people.find(p => p.key === '1207').days;
+  assert.equal(days[0].code, 'P*');
+  assert.deepEqual({...days[0].correction, requestedBy: ''}, {by: "damini (Directors' OTP)", at: '2026-11-29T10:31:00.000Z', requestedBy: '', requestedAt: '2026-11-29T08:00:00.000Z',
+    directors: ['Mohit Chadda'], approvedBy: 'damini', approvedAt: '2026-11-29T10:30:00.000Z'});
+  assert.equal(days[1].correction, undefined, 'a day that is not P* carries none');
 });
 
 test('the site route of Approval Master > Rectification OTP decides who asks and which Directors may get the OTP', async () => {
@@ -668,4 +704,82 @@ test('working at another site (step D): Refresh makes a locked A of the entry da
   assert.deepEqual(work.s.removed, [[D[0], '77']]);
   assert.deepEqual(outW.employees, [{code: 'CMPL77', name: 'Mohan', days: [{date: D[0], from: 'P', to: 'moved to Sasti OC'}]}]);
   assert.deepEqual(work.s.final, []);
+});
+
+test('from 1 Dec 2026 an OUT-only day is MP: P* by the OTP with a manual P, A with a manual A, and each MP says which kind it is', () => {
+  const dates = ['2026-12-05'], days = kinds => [{...day(dates[0], 'MP'), punches: kinds.map(kind => ({time: '06:46 PM', kind})), duties: [], ...(kinds.length === 1 ? {onePunch: kinds[0]} : {})}];
+  const build = (kinds, m) => buildRectification({register: {dates, machines: [{days: dates}], people: [{...register.people[0], days: days(kinds)}]}, manual: [mark('CMLL1207', dates[0], m)], edits: [], locked: new Set()})[0].days[0];
+  const seen = d => [d.kind, d.final, d.remark, d.onePunch || '', d.manualAWins];
+  assert.deepEqual(seen(build(['Out'], 'P')), ['editable', 'MP', 'Single punch: only Out', 'Out', false]);
+  assert.deepEqual(seen(build(['In'], 'P')), ['editable', 'MP', 'Single punch: only In', 'In', false]);
+  assert.deepEqual(seen(build(['Out', 'In'], 'P')), ['editable', 'MP', 'Multiple punches without a pair', '', false]);
+  assert.deepEqual(seen(build(['Out'], 'A')), ['mismatch', 'A', 'Only unmatched OUT punch in bio, manual A wins', 'Out', true], 'a deliberate A, so the lock is not stopped');
+});
+
+test('Rectification defensively moves an old A with one normalized press to pink single-punch MP, while zero-punch A stays Absent', () => {
+  const dates = ['2026-12-08'];
+  const press = (at, key, kind) => ({at, key, time: at.slice(11, 16), kind});
+  const build = bio => buildRectification({register: {dates, machines: [{days: dates}], people: [{...register.people[0], days: [bio]}]},
+    manual: [mark('CMLL1207', dates[0], 'P')], edits: [], locked: new Set()})[0].days[0];
+  const single = build({...day(dates[0], 'A'), punches: [press('2026-12-08 07:55:00', '0', 'In'), press('2026-12-08 07:55:30', '0', 'In')], duties: []});
+  assert.deepEqual([single.bio, single.onePunch, single.kind, single.remark, single.final], ['MP', 'In', 'editable', 'Single punch: only In', 'MP']);
+  const absent = build({...day(dates[0], 'A'), punches: [], duties: []});
+  assert.deepEqual([absent.bio, absent.onePunch || '', absent.kind, absent.remark, absent.final], ['A', '', 'editable', 'Absent in bio', 'A']);
+});
+
+test('Refresh locked days turns a locked MP night that the night-worker rule now makes P into P; a plain P night stays as locked (15 Dec 2026)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual = [D[0], D[1]].map(d => ({emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'TYRE HELPER', day: d, mark: 'P',
+    file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'}));
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [{day: D[0], person_key: '1207', status: 'MP', remark: 'Single punch: only In'}, {day: D[1], person_key: '1207', status: 'MP', remark: 'Single punch: only In'}];
+  const night = date => ({...day(date, 'P', 2), calc: ['5 Dec 07:37 PM → 6 Dec 07:30 AM = 11:53']});
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [{...night(D[0]), nightKept: true}, night(D[1])]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[1]});
+  assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'MP', to: 'P'}]);
+  assert.deepEqual(db.s.final.map(f => [f.day, f.status]), [[D[0], 'P']], 'only the night the rule kept is written');
+  assert.match(db.s.final[0].remark, /^Single punch: only In · Night duty counted present, night worker with a wrong key \(15 Dec 2026\) \(was MP\)$/);
+});
+
+/* Owner, 15 Dec 2026: a roster change day (dat-rules.mjs Rule 12) is named in its remark and marked on the Final Report. */
+test('roster change day: P with its remark, kept when locked, marked on the Final Report', async () => {
+  const rc = date => ({...day(date, 'P', 2), tone: 'roster', rosterChange: true, minutes: 420, calc: ['Roster change: night duty ended 2 Nov 08:00 AM, day shift In 01:00 PM, by 01:00 PM (4 h concession) → P']});
+  const reg = {dates: D, machines: [{days: D}], people: [{...register.people[0], days: [rc(D[0]), rc(D[1])]}]};
+  const [p] = buildRectification({register: reg, manual: [mark('CMLL1207', D[0], 'P'), mark('CMLL1207', D[1], 'A')], edits: [], locked: new Set()});
+  assert.deepEqual([p.days[0].final, p.days[0].kind, p.days[0].remark, p.days[0].rosterChange], ['P', 'ok', ROSTER_CHANGE_REMARK, true]);
+  assert.notEqual(p.days[1].remark, ROSTER_CHANGE_REMARK, 'a manual A keeps its own mismatch remark');
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.locks = [D[1]];
+  db.s.kept = [{day: D[1], person_key: '1207', status: 'P', remark: ROSTER_CHANGE_REMARK}];
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [rc(D[0]), rc(D[1])]}]})});
+  const out = await api({actor: 'hr', name: 'HR'}, 'dat/final', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  const days = out.people.find(x => x.code === 'CMPL1207').days;
+  assert.deepEqual(days.map(d => [d.code, Boolean(d.rosterChange)]), [['P', true], ['P', true]], 'unlocked and locked alike');
+  assert.equal(out.people.find(x => x.code === 'CMPL1207').totals.present, 2);
+});
+
+/* Owner, 15 Dec 2026: "locked dino ko bhi jamuni dikhao": a day locked before the roster change remark is marked by its punches. */
+test('Final Report marks a roster change day locked before the rule, and stands when the punches cannot be read', async () => {
+  const rc = date => ({...day(date, 'P', 2), tone: 'roster', rosterChange: true, minutes: 420, calc: []});
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.locks = [D[0], D[1]];
+  db.s.kept = [{day: D[0], person_key: '1207', status: 'P', remark: ''}, {day: D[1], person_key: '1207', status: 'A', remark: 'Short hours in bio, no edit'}];
+  const read = datRegister => rect(db, sent, {datRegister})({actor: 'hr', name: 'HR'}, 'dat/final', 'GET', null, new URLSearchParams({site: 'Majri OC', from: D[0], to: D[1]}));
+  const out = await read(async () => ({...register, people: [{...register.people[0], days: [rc(D[0]), rc(D[1])]}]}));
+  const days = out.people.find(x => x.key === '1207').days;
+  assert.deepEqual(days.map(d => [d.code, d.remark, Boolean(d.rosterChange)]), [['P', '', true], ['A', 'Short hours in bio, no edit', false]], 'only a locked P is marked; code and remark stay as locked');
+  const down = await read(async () => { throw new Error('DAT read failed'); });
+  assert.deepEqual(down.people.find(x => x.key === '1207').days.map(d => [d.code, Boolean(d.rosterChange)]), [['P', false], ['A', false]], 'every date locked: the page still opens');
+});
+
+test('Refresh locked days writes a locked MP night of a roster change pressed with a wrong key as P, with its own remark (15 Dec 2026)', async () => {
+  const db = fakeDb(), sent = {messages: [], audit: []};
+  db.s.manual = [{emp_id: 'CMLL1207', a_form: '', name: 'Santosh', designation: 'TYRE HELPER', day: D[0], mark: 'P', file_name: 'x.xlsx', uploaded_by: 'hr', uploaded_at: '2026-11-29'}];
+  db.s.locks = [D[0]];
+  db.s.kept = [{day: D[0], person_key: '1207', status: 'MP', remark: 'Single punch: only In'}];
+  const night = {...day(D[0], 'P', 2), nightKept: true, changeoverNight: true, calc: ['1 Nov 08:00 PM → 2 Nov 08:00 AM = 12:00']};
+  const api = rect(db, sent, {datRegister: async () => ({...register, people: [{...register.people[0], days: [night]}]})});
+  const out = await api({actor: 'damini', name: 'Damini'}, 'dat/final/refresh', 'POST', {site: 'Majri OC', from: D[0], to: D[0]});
+  assert.deepEqual(out.employees[0].days, [{date: D[0], from: 'MP', to: 'P'}]);
+  assert.match(db.s.final[0].remark, /^Single punch: only In · Night duty counted present, roster change with a wrong key \(15 Dec 2026\) \(was MP\)$/);
 });

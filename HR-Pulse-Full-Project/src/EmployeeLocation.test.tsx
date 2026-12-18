@@ -418,10 +418,11 @@ describe('Employee Master tabs',()=>{
   expect(screen.getByLabelText('Import employee file').getAttribute('accept')).toContain('.xlsx');
   expect(screen.getByLabelText('Import employee file').getAttribute('accept')).toContain('.xlsx');
   expect(screen.getByLabelText('Import employee file').getAttribute('accept')).toContain('.xls');
-  for(const section of ['Upload Aadhaar Card','Joining & Personal Details','Educational Details','Family Details','Previous Work Experience','Document Checklist'])expect(screen.getByRole('button',{name:new RegExp('^[1-6]\\s*'+section)})).toBeTruthy();
+  for(const section of ['Upload Aadhaar Card','Joining & Personal Details','Educational Details','Family Details','Previous Work Experience','Assets','Document Checklist'])expect(screen.getByRole('button',{name:new RegExp('^[1-7]\\s*'+section)})).toBeTruthy();
   expect(screen.queryByRole('button',{name:/Job & Posting Details/})).toBeNull();
   expect(screen.queryByRole('button',{name:/Contract & Policies/})).toBeNull();
-  expect(screen.queryByRole('button',{name:/Assets$/})).toBeNull();
+  // The joining form's Assets step (owner, 15 Dec 2026: "joining form me bhi asset dene ka step add karo").
+  expect(screen.getByRole('button',{name:/^\d+\s*Assets$/})).toBeTruthy();
   expect(screen.queryByText(/Approval Tracker/i)).toBeNull();
   expect(screen.getByRole('heading',{name:'Upload Aadhaar Card'})).toBeTruthy();
   expect(screen.queryByText('Fill Data by Candidate')).toBeNull();
@@ -578,7 +579,8 @@ describe('Employee Master tabs',()=>{
   expect((screen.getByLabelText(/DL Issue Date/) as HTMLInputElement).required).toBe(true);
   expect((screen.getByLabelText(/DL Valid Upto/) as HTMLInputElement).required).toBe(true);
   expect(screen.queryByRole('button',{name:/Contract & Policies/})).toBeNull();
-  expect(screen.queryByRole('button',{name:/Assets$/})).toBeNull();
+  // The joining form's Assets step (owner, 15 Dec 2026: "joining form me bhi asset dene ka step add karo").
+  expect(screen.getByRole('button',{name:/^\d+\s*Assets$/})).toBeTruthy();
   for(const [name,value] of [['A-Form No.','AF-1'],['Full Name','Employee One'],['Full Name as per Aadhaar','Employee One'],['Employee Code','EMP-1'],['Father / Spouse Name','Parent One'],['Mobile','9876543210'],['Candidate E-mail','employee@example.com'],['Aadhaar No.','123412341234'],['PAN No.','ABCDE1234F']] as const)fireEvent.input(document.querySelector(`[name="${name}"]`)!,{target:{value}});
   fireEvent.change(screen.getByLabelText(/Joining Date/),{target:{value:'2026-10-26'}});
   fireEvent.change(screen.getByLabelText(/Shift/),{target:{value:'General'}});

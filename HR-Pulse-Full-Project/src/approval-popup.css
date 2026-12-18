@@ -1,0 +1,112 @@
+/* The approvals pop-up (owner, 14 Dec 2026). Plain divs on purpose: the app colours every header, aside and nav purple, which
+   hid the employee's name in the older pop-up. */
+.apv{--brand:#522e90;--brand2:#6a4ce2;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f6f2fb;position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:20px;background:#170c2c88;backdrop-filter:blur(3px);color:var(--ink);font-size:14px;line-height:1.45}
+.apv button{font:inherit;color:inherit;cursor:pointer}
+.apv p{margin:0}
+.apv-pop{position:relative;display:flex;flex-direction:column;overflow:hidden;width:min(1320px,100%);height:min(860px,100%);border-radius:18px;background:#fff;box-shadow:0 30px 70px -25px #280f5a99}
+.apv-head{display:flex;gap:14px;align-items:flex-start;padding:18px 22px 12px}
+.apv-head h2{margin:0;font-size:21px;letter-spacing:-.2px}
+.apv-head p{margin-top:2px;color:var(--ink2)}
+.apv .apv-x{flex:none;width:38px;height:38px;margin-left:auto;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:18px}
+.apv-tabs{display:flex;flex:none;gap:4px;padding:0 22px;border-bottom:1px solid var(--line)}
+.apv-tabs button{margin-bottom:-1px;padding:9px 12px;border:0;border-bottom:3px solid transparent;background:none;color:var(--ink2);font-weight:600}
+.apv-tabs button[aria-selected=true]{border-color:var(--brand);color:var(--brand)}
+.apv-tabs b{margin-left:5px;padding:1px 8px;border-radius:99px;background:#eee8f8;color:#4c4460;font-size:12px}
+.apv-tools{display:flex;flex-wrap:wrap;gap:8px;padding:12px 22px}
+.apv-tools input,.apv-tools select{min-width:0;max-width:240px;padding:8px 11px;border:1px solid #d8cfe6;border-radius:9px;background:#fff;color:inherit}
+.apv-tools input{flex:1 1 240px;max-width:none}
+.apv .apv-note{margin:0 22px 10px;padding:9px 13px;border-radius:10px;font-size:13.5px}
+.apv-note.info{background:var(--soft);color:#43355f}
+.apv-note.ok{background:#e3f6ea;color:#075c34}
+.apv-note.bad{background:#fde3e1;color:#a3221b}
+.apv-list{flex:1;min-height:0;overflow:auto;border-top:1px solid var(--line)}
+.apv-list table{width:100%;border-collapse:separate;border-spacing:0}
+.apv-list thead th{position:sticky;top:0;z-index:2;padding:10px;border-bottom:1px solid var(--line);background:#f4eff9;color:#503f6b;font-size:12.5px;font-weight:700;letter-spacing:0;text-align:left;text-transform:none;white-space:nowrap}
+.apv-list td{padding:10px;border-bottom:1px solid #f0ebf6;vertical-align:middle}
+.apv-list th:first-child,.apv-list td:first-child{width:52px;padding-left:22px}
+.apv-list th:last-child,.apv-list td:last-child{padding-right:22px}
+.apv-list tbody tr:hover td{background:#fbf9fe}
+.apv-list tbody tr.on td{background:#f2ecfc}
+.apv input[type=checkbox]{display:block;flex:none;width:19px;height:19px;margin:0;accent-color:var(--brand);cursor:pointer}
+.apv input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
+.apv-who{display:flex;gap:11px;align-items:center;min-width:180px}
+.apv-av{display:grid;flex:none;place-items:center;width:36px;height:36px;border-radius:50%;background:#e8dffa;color:var(--brand);font-size:13px;font-weight:700}
+.apv .apv-who button{padding:0;border:0;background:none;font-size:14.5px;font-weight:700;text-align:left}
+.apv .apv-who button:hover{color:var(--brand);text-decoration:underline}
+.apv-sub{display:block;color:var(--ink2);font-size:12.5px;font-weight:400}
+.apv-chip{display:inline-block;padding:2px 9px;border-radius:99px;background:#efeaf7;color:#4c4460;font-size:12.5px;font-weight:700;white-space:nowrap}
+.apv-chip.good{background:#e3f6ea;color:#0a7a45}
+.apv-chip.warn{background:#ffedd1;color:#8a4b00}
+.apv-chip.bad{background:#fde3e1;color:#a3221b}
+.apv-dots{display:flex;gap:4px;margin-bottom:3px}
+.apv-dots i{width:20px;height:6px;border-radius:9px;background:#e3dcee}
+.apv-dots i.d{background:#2ca268}
+.apv-dots i.c{background:var(--brand2)}
+.apv .apv-btn{padding:8px 14px;border:1px solid #d3c7e6;border-radius:9px;background:#fff;color:#4a3a6a;font-weight:700;white-space:nowrap}
+.apv .apv-btn:hover{background:var(--soft)}
+.apv .apv-btn.pri{border-color:var(--brand);background:var(--brand);color:#fff}
+.apv .apv-btn.pri:hover:not(:disabled){background:#42237a}
+.apv .apv-btn.no{border-color:#ecb9b5;color:#a3221b}
+.apv .apv-btn.sm{padding:6px 11px;font-size:13px}
+.apv .apv-btn:disabled{opacity:.45;cursor:not-allowed}
+.apv-acts{display:flex;gap:6px;justify-content:flex-end}
+.apv-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:13px 22px;border-top:1px solid var(--line);background:#fff}
+.apv-foot.on{background:#f2ecfc}
+.apv-foot b{font-size:15px}
+.apv-sp{flex:1}
+.apv .apv-link{padding:4px;border:0;background:none;color:var(--brand);font-weight:700;text-decoration:underline}
+.apv-empty{padding:60px 20px;color:var(--ink2);text-align:center}
+.apv-shade{position:absolute;inset:0;z-index:5;display:flex;background:#1f123c6b}
+.apv-panel{display:flex;flex-direction:column;width:min(560px,100%);height:100%;margin-left:auto;background:#fff;box-shadow:-20px 0 50px -20px #1e0a4680}
+.apv-ph{display:flex;gap:13px;align-items:center;padding:18px 20px;border-bottom:1px solid var(--line)}
+.apv-ph h2,.apv-box h2{margin:0;font-size:18px}
+.apv-pb{flex:1;overflow:auto;padding:4px 20px 20px}
+.apv-pb h3{margin:18px 0 8px;color:var(--brand);font-size:14px}
+.apv-pf{display:flex;gap:8px;padding:12px 20px;border-top:1px solid var(--line)}
+.apv-pb dl{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;margin:0}
+.apv-pb dt{color:var(--ink2);font-size:12.5px}
+.apv-pb dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.apv-papers{display:flex;flex-wrap:wrap;gap:6px}
+.apv-pb ol{margin:0;padding:0;list-style:none}
+.apv-pb li{display:flex;gap:11px;padding:7px 0}
+.apv-pb li i{display:grid;flex:none;place-items:center;width:22px;height:22px;border-radius:50%;background:#ece6f5;font-size:12px;font-style:normal;font-weight:700}
+.apv-pb li.d i{background:#2ca268;color:#fff}
+.apv-pb li.c i{background:var(--brand2);color:#fff}
+.apv-box{width:min(560px,calc(100% - 28px));max-height:calc(100% - 28px);margin:auto;overflow:auto;padding:22px;border-radius:16px;background:#fff}
+.apv-box ul{max-height:210px;margin:10px 0;padding:0;overflow:auto;border:1px solid var(--line);border-radius:10px;list-style:none}
+.apv-box li{display:flex;gap:12px;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #f0ebf6}
+.apv-box li:last-child{border:0}
+.apv-box li .apv-sub{text-align:right}
+.apv-box label,.apv-box legend{display:block;margin-top:12px;font-weight:700}
+.apv-box fieldset{margin:12px 0 0;padding:0;border:0}
+.apv-box .apv-check{display:flex;gap:9px;align-items:center;font-weight:600}
+.apv-box textarea,.apv-box .apv-otp{display:block;width:100%;margin-top:5px;padding:10px;border:1px solid #cfc4e0;border-radius:9px;font:inherit}
+.apv-box .apv-otp{max-width:240px;font-size:24px;letter-spacing:10px;text-align:center}
+.apv .apv-box .apv-note{margin:10px 0 0}
+.apv .apv-help{margin-top:8px;color:var(--ink2);font-size:13px}
+.apv .apv-err{margin-top:8px;color:#a3221b;font-weight:600}
+.apv-bf{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
+@media(max-width:860px){
+ .apv{padding:0}
+ .apv-pop{height:100%;border-radius:0}
+ .apv-head,.apv-tools{padding-right:14px;padding-left:14px}
+ .apv-tabs{padding:0 8px;overflow:auto hidden}
+ .apv-tabs button{white-space:nowrap}
+ .apv .apv-note{margin-right:14px;margin-left:14px}
+ .apv-tools input{flex-basis:100%}
+ .apv-tools select{flex:1 1 90px}
+ .apv-list thead{display:none}
+ .apv-list table,.apv-list tbody{display:block}
+ .apv-list tbody tr{display:grid;grid-template-columns:34px 1fr 1fr;gap:6px 10px;padding:13px 14px;border-bottom:1px solid var(--line)}
+ .apv-list tbody tr.on{background:#f2ecfc}
+ .apv-list td,.apv-list td:first-child{display:block;width:auto;min-width:0;padding:0;border:0;background:none!important;overflow-wrap:anywhere}
+ .apv-list td:nth-child(2){grid-column:2/4}
+ .apv-list td:nth-child(odd):nth-child(n+3){grid-column:2}
+ .apv-list td[data-l]::before{display:block;color:var(--ink2);content:attr(data-l);font-size:12px}
+ .apv-list td.apv-a{grid-column:2/4!important}
+ .apv-acts{justify-content:flex-start;margin-top:4px}
+ .apv-foot{padding:11px 14px}
+ .apv-pb dl{grid-template-columns:1fr}
+ .apv-box li{display:block}
+ .apv-box li .apv-sub{text-align:left}
+}

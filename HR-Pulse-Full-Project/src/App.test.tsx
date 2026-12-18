@@ -11,15 +11,15 @@ it('hides Administration even when assigned in the Pulse session',async()=>{
  const profile={name:'Test user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Administration']}};
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
  vi.stubGlobal('fetch',async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:{counts:[],sites:[]})));
- const {container}=render(<App/>);await waitFor(()=>expect(container.querySelector('button[title="Dashboard"]')).not.toBeNull(),{timeout:5000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
+ const {container}=render(<App/>);await waitFor(()=>expect(container.querySelector('button[title="HR Analytics"]')).not.toBeNull(),{timeout:5000});expect(screen.queryByRole('button',{name:'Administration'})).toBeNull();
 });
 describe('HR Pulse',()=>{it('shows login',()=>{render(<App/>);expect(screen.getByRole('heading',{name:'HR sign in'})).not.toBeNull()});it('toggles password visibility',()=>{render(<App/>);const password=screen.getByLabelText('Password');expect(password.getAttribute('type')).toBe('password');fireEvent.click(screen.getByRole('button',{name:'Toggle password'}));expect(password.getAttribute('type')).toBe('text')})});
 it('never renders the HR login form inside the Pulse leave workspace',()=>{
  expect(appSource).toMatch(/if\(!session\?\.grant\)return leaveOnly\?<div className="loading-screen" role="status">Opening your HR workspace…<\/div>:<HrLogin/);
 });
 
-it('does not render the shared page title on Dashboard',()=>{
- expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&<div className=\"page-title\"");
+it('does not render the shared page title on Dashboard or Compliance & Statutory',()=>{
+ expect(workspaceSource).toContain("page!=='Approval Master'&&page!=='Payroll Management'&&page!=='Dashboard'&&page!=='Compliance & Statutory'&&page!==TASKS&&<div className=\"page-title\"");
  expect(workspaceSource).toContain("page==='Dashboard'?' dashboard-page':''");
 });
 
@@ -229,7 +229,7 @@ it('shows only explicitly assigned desktop privileges',async()=>{
  vi.stubGlobal('fetch',async()=>Response.json({profile,modules:{}}));
  render(<App/>);
  const sidebar=await screen.findByRole('complementary');
- for(const name of ['Dashboard','Employee Management','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
+ for(const name of ['HR Analytics','Employee Management','Employee Directory','Reports & MIS','Administration & Settings'])expect(within(sidebar).getByRole('button',{name})).toBeTruthy();
  for(const name of ['Attendance Management','Payroll Management','Asset Management','Calendar','Approval Hierarchy','Telegram Hierarchy','Recruitment Management'])expect(within(sidebar).queryByRole('button',{name})).toBeNull();
  window.location.hash='';
 });
@@ -384,7 +384,8 @@ it('returns to sign-in when the HR API rejects a saved session',async()=>{
 });
 
 it('places both settings sections around reports and opens their module chips',async()=>{
- const profile={name:'HR admin',actor:'admin',permissions:{application:'HR',hrDesktopAccess:['Master Configuration','Compliance & Statutory','Reports & MIS','Audit Logs','Administration & Settings','Others']}};
+ /* Audit Trail (owner, 15 Dec 2026): the server marks a Director or a login of every site at Admin level (auditTrail). */
+ const profile={name:'HR admin',actor:'admin',auditTrail:true,permissions:{application:'HR',hrDesktopAccess:['Master Configuration','Compliance & Statutory','Reports & MIS','Audit Logs','Administration & Settings','Others']}};
  const register={title:'Audit register',menu:'Compliance & Statutory',fields:[],canWrite:true};
  const other = (category:string,title:string) => ({...register,menu:'Others',category,title});
  const modules={complianceAuditRegister:register,contractorManpower:other('Contractor Management','Contractor Wise Manpower'),
@@ -395,13 +396,22 @@ it('places both settings sections around reports and opens their module chips',a
  render(<App/>);
  const chips=await screen.findByRole('group',{name:'Administration & Settings modules'});
  expect(within(chips).getAllByRole('button')).toHaveLength(11);
- fireEvent.click(within(chips).getByRole('button',{name:'Access permission'}));
- expect(await screen.findByRole('heading',{name:'Access permission'})).toBeVisible();
+ /* Owner, 18 Dec 2026: Access permission is now User Access (UserAccess.tsx); a login that cannot change it sees its own access. */
+ fireEvent.click(within(chips).getByRole('button',{name:'User Access'}));
+ expect(await screen.findByRole('heading',{name:'Your access'})).toBeVisible();
  const sidebar=within(screen.getByRole('navigation'));
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
  /* Owner, 12 Dec 2026: the side menu is sorted under group names; Setup ends with Other Masters and Administration & Settings, then Reports, then Others. */
- expect(names.slice(-6)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','Compliance & Statutory','Audit Logs','Others']);
+ expect(names.slice(-6)).toEqual(['Other Masters','Administration & Settings','Reports & MIS','Compliance & Statutory','Audit Trail','Others']);
+ /* Owner, 15 Dec 2026: the Dashboard and HR Analytics are one page, HR Analytics, the first menu; Reports & MIS opens it too. */
+ expect(names[0]).toBe('HR Analytics');
  fireEvent.click(sidebar.getByRole('button',{name:'Compliance & Statutory'}));
+ // Owner, 15 Dec 2026: the Compliance page; the earlier compliance records are its last tab.
+ // It draws its own heading (month and Refresh): the workspace's title is not shown above it a second time.
+ expect(await screen.findByRole('heading',{level:1,name:'Compliance & Statutory'})).toBeInTheDocument();
+ expect(screen.getAllByRole('heading',{name:'Compliance & Statutory'})).toHaveLength(1);
+ expect(document.querySelector('.page-title')).toBeNull();
+ fireEvent.click(await screen.findByRole('tab',{name:'Earlier records'}));
  expect(await screen.findByRole('button',{name:'Audit register'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(sidebar.getByRole('button',{name:'Others'}));
  expect(await screen.findByRole('heading',{name:'Contractor Wise Manpower'})).toBeVisible();

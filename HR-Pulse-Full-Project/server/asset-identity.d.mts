@@ -1,0 +1,17 @@
+export type IdentKind='text'|'imei'|'mac'|'mobile'|'iccid'|'host'|'yesno';
+export type IdentField={key:string;label:string;req:boolean;kind:IdentKind;unique:boolean;where:string;ph:string};
+export type Profile={key:string;fields:IdentField[];accessories:{name:string;on:boolean;serial:boolean}[];photos:number;photoLabels:string[]};
+export const PROFILES:Record<string,unknown>;
+export function profileOf(category:string):Profile;
+export const PURPOSES:readonly string[];
+export const MAX_PHOTOS:number;
+export const MAX_ACCESSORIES:number;
+export const PHOTO_BYTES:number;
+export const SIGNED_BYTES:number;
+export function luhn(digits:string):boolean;
+export function valueError(kind:IdentKind,value:unknown):string;
+export function tidy(kind:IdentKind,value:unknown):string;
+export function identKey(kind:IdentKind,value:unknown):string;
+export function readIdent(category:string,input?:Record<string,unknown>,options?:{required?:boolean}):{profile:Profile;ident:Record<string,string>;keys:string[];errors:string[];missing:string[]};
+export function readAccessories(list:unknown):{name:string;serial:string}[];
+export function searchText(parts:unknown[]):string;

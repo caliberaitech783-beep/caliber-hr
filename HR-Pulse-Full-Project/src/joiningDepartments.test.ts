@@ -8,8 +8,11 @@ const find=(structure:typeof departmentStructure,name:string)=>structure[Object.
 describe('OB / COAL department master',()=>{
  const obCoal=departmentStructureFor('OB / COAL');
 
- it('keeps Corporate / HO departments with the shared HELPER additions',()=>{
-  expect(departmentStructureFor('Corporate / HO')).toBe(departmentStructure);
+ it('adds Commercial only for Nagpur Corporate Office and Chandrapur Head Office',()=>{
+  const corporate=departmentStructureFor('Corporate / HO');
+  expect(corporate).not.toBe(departmentStructure);
+  expect(corporate.Commercial).toEqual({subdepartments:['General'],designations:['Executive']});
+  expect(obCoal.Commercial).toBeUndefined();
   expect(departmentStructureFor()).toBe(departmentStructure);
   expect(Object.keys(departmentStructure)).toHaveLength(24);
   expect(departmentStructure.MANWAY).toBeUndefined();
@@ -25,7 +28,7 @@ describe('OB / COAL department master',()=>{
  });
 
  it('offers every department and designation of the Excel in OB / COAL',()=>{
-  expect(Object.keys(obCoalDepartmentMaster)).toHaveLength(15);
+  expect(Object.keys(obCoalDepartmentMaster)).toHaveLength(16);
   for(const [name,designations] of Object.entries(obCoalDepartmentMaster)){
    const entry=find(obCoal,name);
    expect(entry,name).toBeTruthy();
@@ -35,9 +38,13 @@ describe('OB / COAL department master',()=>{
 
  it('adds the OB / COAL-only departments with the one sub-department General',()=>{
   const added=Object.keys(obCoal).filter(name=>!departmentStructure[name]);
-  expect(added).toEqual(['MANWAY','MIS','PROJECT HEAD']);
+  expect(added).toEqual(['Drill Department','MANWAY','MIS','PROJECT HEAD']);
   for(const name of added)expect(obCoal[name].subdepartments).toEqual([OB_COAL_GENERAL_SUBDEPARTMENT]);
   expect(obCoal.MANWAY.designations).toEqual(['TIME KEEPER','MANWAY INCHARGE','MANWAY SUPERVISOR','EXECUTIVE']);
+  expect(obCoal['Drill Department']).toEqual({
+   subdepartments:[OB_COAL_GENERAL_SUBDEPARTMENT],
+   designations:['Drill Helper','Drill Mechanic','Drill Supervisor'],
+  });
  });
 
  it('never lists a department twice: ADMIN, HR and ELECTRICIAN are Administration, Human Resources and Electrical',()=>{

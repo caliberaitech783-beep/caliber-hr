@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import ManualBiometric,{boxLines,dayCard,exactEmployeeDays,exactStatusRows,isDriverOrOperator,type DatDay,type DatPerson} from './ManualBiometric';
+import ManualBiometric,{attendanceExport,boxLines,dayCard,exactEmployeeDays,exactStatusRows,isDriverOrOperator,type DatDay,type DatPerson} from './ManualBiometric';
 import {otherStaffWorkbook} from './manualBiometricExcel';
 import {downloadExcel} from './excelFiles';
 
@@ -16,7 +16,7 @@ const register={site:'Majri OC',from:'2026-11-02',to:'2026-11-04',dates:['2026-1
  people:[{id:'emp-1',biometricId:'1000',code:'CMLL1000',name:'Sunita Devi',designation:'HR Executive',department:'HR',workingHours:12,machines:['3 · Main gate'],
   days:[day('2026-11-02',{status:'P',tone:'green',minutes:721,calc:['2 Nov 08:01 PM → 3 Nov 08:03 AM = 12:02','= 12:02, WH 12 → P'],
     punches:[{at:'2026-11-02 20:01:37',key:'0',machine:'3 · Main gate',time:'08:01 PM',kind:'In'}],duties:[{in:'2026-11-02 20:01:37',out:'2026-11-03 08:03:00',minutes:722,inTime:'08:01 PM',outTime:'3 Nov 08:03 AM'}]}),
-   day('2026-11-03',{status:'MP',calc:['3 Nov 09:00 AM In → (no Out after it)','→ MP'],punches:[{at:'2026-11-03 09:00:00',key:'0',machine:'3 · Main gate',time:'09:00 AM',kind:'In'}]}),
+   day('2026-11-03',{status:'MP',onePunch:'In',calc:['3 Nov 09:00 AM In → (no Out after it)','→ MP'],punches:[{at:'2026-11-03 09:00:00',key:'0',machine:'3 · Main gate',time:'09:00 AM',kind:'In'}]}),
    day('2026-11-04',{status:'DO',calc:['No punch on the machine this day (device outage) → DO']})],
   totals:{P:1,POrange:0,HD:0,A:0,MP:1,DO:1,HM:0,minutes:722}},
   {id:'emp-2',biometricId:'1002',code:'CMLL1002',name:'Kiran',designation:'Clerk',department:'HR',workingHours:null,machines:['3 · Main gate'],
@@ -36,7 +36,7 @@ function server(){
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
   if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
-  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OC',machines:[{key:'s1:1',machineNo:1,name:'Workshop',location:'Shed',active:true,punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'},{key:'s1:3',machineNo:3,name:'Main gate',location:'',active:true,punches:0,firstPunch:'',lastPunch:''},
+  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OC',machines:[{key:'s1:1',machineNo:1,name:'Workshop',location:'Shed',serialNo:'JY-WORK-001',active:true,punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'},{key:'s1:3',machineNo:3,name:'Main gate',location:'',serialNo:'JY-GATE-003',active:true,punches:0,firstPunch:'',lastPunch:''},
    {key:'s1:5',machineNo:5,name:'Old office',location:'',active:false,punches:40,firstPunch:'',lastPunch:'2026-10-14 18:00'}]});
   if(url.includes('attendance/dat/check'))return Response.json({site:'Majri OC',matchBy:'Employee ID',machine:{key:'s1:3',machineNo:3,name:'Main gate',exists:true,active:true},alreadyHeld:40,
    people:(body!.ids as string[]).map(id=>id==='1001'?{biometricId:id,employeeCode:'',name:'',designation:'',department:'',matches:0}:{biometricId:id,employeeCode:'CMLL'+id,name:'P '+id,designation:'',department:'',workingHours:id==='1002'?'':'12',matches:1})});
@@ -53,7 +53,7 @@ function server(){
  }));
  return calls;
 }
-async function chooseSite(){fireEvent.change(await screen.findByRole('combobox'),{target:{value:'Majri OC'}});expect(await screen.findByText(/Machines of Majri OC/)).toBeTruthy();}
+async function chooseSite(){await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});expect(await screen.findByText(/Machines of Majri OC/)).toBeTruthy();}
 
 it('uses one employee-date result for the exact MP and HD card and drill-down counts',()=>{
  const result=(date:string,status:DatDay['status']):DatDay=>({date,status,tone:'',minutes:0,calc:[],punches:[],duties:[]});
@@ -63,6 +63,15 @@ it('uses one employee-date result for the exact MP and HD card and drill-down co
  expect(exactEmployeeDays(people)).toHaveLength(2);
  expect(exactStatusRows(people,'dat-mp')).toHaveLength(1);
  expect(exactStatusRows(people,'dat-hd')).toHaveLength(1);
+});
+
+it('shows an MP of one punch in pink, apart from multiple punches in blue (14 Dec 2026)',()=>{
+ const of=(date:string,extra:object)=>day(date,extra) as unknown as DatDay;
+ const days=[of('2026-12-01',{status:'MP',onePunch:'In'}),of('2026-12-02',{status:'MP'}),of('2026-12-03',{status:'MP',onePunch:'Out'}),of('2026-12-04',{status:'P',tone:'green'}),of('2026-12-05',{status:'A'})];
+ const people=[{...register.people[0],days}] as unknown as DatPerson[],dates=(key:string)=>exactStatusRows(people,key).map(r=>r.day.date.slice(8));
+ expect(['dat-mp-one','dat-mp','dat-p','dat-a'].map(dates)).toEqual([['01','03'],['02'],['04'],['05']]);
+ expect(dayCard(days[0],12).reason).toBe('Miss punch: only In punch; HR to correct');
+ expect(dayCard(days[1],12).reason).toBe('Miss punch: HR to correct');
 });
 
 it('checks a .DAT file before saving anything, imports it in batches and shows the attendance by the final rules',async()=>{
@@ -81,7 +90,9 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(within(read).getByText(/02-11-2026 → 04-11-2026/)).toBeTruthy();
  // Machine-wise import (owner, 12 Dec 2026): the file name 3_attlog.dat chooses machine no. 3 of Machine Master; an Inactive machine takes no file.
  await waitFor(()=>expect(screen.getByRole('radio',{name:'Machine no. 3 Main gate'}).getAttribute('aria-checked')).toBe('true'));
- expect(within(screen.getByRole('radio',{name:'Machine no. 3 Main gate'})).getByText('Never imported')).toBeTruthy();
+ const machineCard=within(screen.getByRole('radio',{name:'Machine no. 3 Main gate'}));
+ expect(machineCard.getByText('Never imported')).toBeTruthy();
+ expect(machineCard.getByText('Serial no.').nextElementSibling!.textContent).toBe('JY-GATE-003');
  expect((screen.getByRole('radio',{name:'Machine no. 5 Old office'}) as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(screen.getByRole('button',{name:/Check file/}));
  const check=await screen.findByLabelText('Check result');
@@ -117,14 +128,15 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(screen.getByRole('tooltip')).toBeTruthy();
  fireEvent.mouseLeave(night);
  expect(screen.queryByRole('tooltip')).toBeNull();
- fireEvent.focus(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP'}));
- expect(screen.getByRole('tooltip').textContent).toBe('Tue, 3 NovMP09:00 AM Inno Out after itMiss punch: HR to correct');
+ fireEvent.focus(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP (only In punch)'}));
+ expect(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP (only In punch)'}).className).toContain('dat-mp-one');
+ expect(screen.getByRole('tooltip').textContent).toBe('Tue, 3 NovMP09:00 AM Inno Out after itMiss punch: only In punch; HR to correct');
  fireEvent.keyDown(window,{key:'Escape'});
  expect(screen.queryByRole('tooltip')).toBeNull();
  expect(within(grid).getByRole('button',{name:'Kiran 02-11-2026: Hours missing'}).textContent).toContain('HM');
  expect(within(grid).getByText('Blank')).toBeTruthy();
  // Rules 1 and 9: a day shows its calculation and its original punches.
- fireEvent.click(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP'}));
+ fireEvent.click(within(grid).getByRole('button',{name:'Sunita Devi 03-11-2026: MP (only In punch)'}));
  const detail=screen.getByRole('region',{name:'Sunita Devi 03-11-2026 calculation'});
  expect(within(detail).getByText(/3 Nov 09:00 AM In → \(no Out after it\)/)).toBeTruthy();
  expect(within(detail).getByText('09:00 AM')).toBeTruthy();
@@ -158,7 +170,7 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(screen.queryByRole('dialog')).toBeNull();
  fireEvent.change(screen.getByLabelText('Search employee'),{target:{value:'kiran'}});
  expect(within(grid).queryByText('Sunita Devi')).toBeNull();
- expect(screen.getByRole('button',{name:/Miss punch:.*0.*Drill down/})).toBeTruthy();
+ expect(screen.getByRole('button',{name:/Miss punch: single punch.*0.*Drill down/})).toBeTruthy();
  fireEvent.click(screen.getByRole('tab',{name:'Imported files'}));
  const files=await screen.findByRole('table',{name:'Imported .DAT files'});
  expect(within(files).getByText('1,981')).toBeTruthy();
@@ -240,7 +252,7 @@ it('Other Staff shows the Manual Biometric attendance without drivers and operat
   {...staff,id:'e5',biometricId:'1005',name:'Ravi',designation:'DATA ENTRY OP/MIS',department:'MIS'}];
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]:url.includes('attendance/dat/register')?{...register,people:all}:{})));
  render(<ManualBiometric grant={grant} otherStaff/>);
- fireEvent.change(await screen.findByRole('combobox'),{target:{value:'Majri OC'}});
+ await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});
  expect(screen.queryByRole('tab',{name:'Import .DAT'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:/Show attendance/}));
  const grid=await screen.findByRole('table',{name:'Other Staff attendance'});
@@ -313,4 +325,38 @@ it('says wrong key on a P made from Out → Out (owner, 29 Nov 2026)',()=>{
   calc:['3 Nov 06:45 AM → 06:36 PM = 11:51 (wrong key: Out → Out, first punch taken as In)','= 11:51, WH 12 → P']}) as unknown as DatDay,12);
  expect(wrong.rows).toEqual([['In','06:45 AM'],['Out','06:36 PM']]);
  expect(wrong.reason).toBe('Present: worked at least WH − 1 h. Marked: wrong key (Out → Out), first punch taken as In');
+});
+
+/* Owner, 15 Dec 2026: "add the same download to the Other Staff page". */
+it('gives Other Staff Print/Export of every person shown, one column per date, the totals and who locked the days',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]:url.includes('attendance/dat/register')?register
+  :url.includes('attendance/dat/locks')?{site:'Majri OC',days:[{day:'2026-11-02',punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}]}:{})));
+ render(<ManualBiometric grant={grant} otherStaff/>);
+ await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});
+ fireEvent.click(screen.getByRole('button',{name:/Show attendance/}));
+ await screen.findByRole('table',{name:'Other Staff attendance'});
+ const bar=screen.getByRole('toolbar',{name:'Other Staff attendance actions'});
+ fireEvent.click(within(bar).getByRole('button',{name:/Print\/Export/}));
+ fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
+ const dialog=await screen.findByRole('dialog');
+ await waitFor(()=>expect(dialog).toHaveTextContent('Sunita Devi'));
+ expect(dialog).toHaveTextContent('Kiran');
+ const locks=[{day:'2026-11-02',punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}];
+ const out=attendanceExport(register,register.people as unknown as DatPerson[],locks,true);
+ expect(out.columns.map(c=>c.label)).toEqual(['Employee ID','Machine user ID','Name','Designation','Department','WH','02-11-2026 Mo','03-11-2026 Tu','04-11-2026 We',
+  'P','P short','HD','A','MP','DO','HM','Hours','Locked by','Locked on']);
+ expect(out.rows[0]).toMatchObject({code:'CMLL1000',biometricId:'1000',wh:'12','d2026-11-02':'P 08:01 PM – 3 Nov 08:03 AM 12:01','d2026-11-04':'DO',tP:'1',tminutes:'12:02',
+  lockedBy:'stupal',lockedOn:'29-11-2026 06:30 (2 dates not locked)'});
+ expect(out.rows[1]).toMatchObject({wh:'Blank','d2026-11-03':'A'});
+ expect(attendanceExport(register,register.people as unknown as DatPerson[],[],false).rows[0]['d2026-11-02']).toBe('P');
+});
+
+it('shows a roster change day light purple with a dashed edge, on screen and in Excel (owner, 15 Dec 2026)',()=>{
+ const duty={in:'',out:'',inTime:'01:00 PM',outTime:'08:00 PM',minutes:420},of=(extra:object)=>day('2026-12-15',extra) as unknown as DatDay;
+ const rc=of({status:'P',tone:'roster',rosterChange:true,firstLast:true,minutes:420,duties:[duty],calc:[]});
+ expect(dayCard(rc,12).reason).toBe('Present: roster change day, night shift ended this morning, day shift In by 01:00 PM (4 h concession)');
+ const reg={...register,dates:['2026-12-15'],people:[{...register.people[0],days:[rc],totals:{...register.people[0].totals}}]};
+ const sheet=otherStaffWorkbook(reg as unknown as import('./ManualBiometric').DatRegister).getWorksheet('Attendance')!;
+ expect(sheet.getCell('E2').value).toBe('P RC\n7:00');
+ expect(sheet.getCell('E2').border?.top?.style).toBe('mediumDashed');
 });
