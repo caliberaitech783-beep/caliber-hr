@@ -39,10 +39,19 @@ export function splitReportsTo(value){
  return {blank:!names.length,directors:false,names:[...new Set(names)]};
 }
 
-/** The C-Directory lines as a team tree. rows: Pulse's directory rows (employeeId, name, email, reportingTo…). */
-export function buildOrg(rows){
+/** Employee numbers written in a Reporting To ("CMLL1234", "CMPL 0567 / Rahul Kumar"). */
+const numbersIn=value=>[...new Set((text(value).match(/\b(?:CMPL|CMLL)\s*-?\s*\d{1,9}\b/gi)||[]).map(employeeNumber).filter(Boolean))];
+
+/** The C-Directory lines as a team tree. rows: Pulse's directory rows (employeeId, name, email, reportingTo…).
+ * extra (owner, 18 Dec 2026, question 4 of docs/Task-Management-Final-Preview.html): Employee Master's people
+ * (task-people.mjs) for everyone C-Directory has no line for, with their Reporting To. A C-Directory line keeps its
+ * own reading (names matched among C-Directory's lines only, as before). An Employee Master line's Reporting To is
+ * read as an employee number first ("CMLL1234"), then a name of C-Directory, then a name of Employee Master: each
+ * only when it is one person. C-Dir check lists C-Directory's own lines only. */
+export function buildOrg(rows,extra=[]){
  const people=[],byKey=new Map();
- for(const row of Array.isArray(rows)?rows:[]){
+ const all=[...(Array.isArray(rows)?rows:[]).map(row=>({row,from:'dir'})),...(Array.isArray(extra)?extra:[]).map(row=>({row,from:'em'}))];
+ for(const {row,from} of all){
   const name=text(row?.name);if(!name)continue;
   if(LEFT.test(text(row?.status)))continue;
   const number=employeeNumber(row?.employeeId);
@@ -50,25 +59,27 @@ export function buildOrg(rows){
   if(byKey.has(key))continue;
   const person={key,employeeId:text(row?.employeeId),name,nameKey:nameKey(name),email:text(row?.email).toLowerCase(),
    designation:text(row?.designation),department:text(row?.department),category:text(row?.category),site:text(row?.site),
-   siteKey:siteKeyOf(row?.site),reportsTo:text(row?.reportingTo),managers:[],director:DIRECTOR_NAMES.has(nameKey(name))};
+   siteKey:text(row?.siteCode)||siteKeyOf(row?.site),reportsTo:text(row?.reportingTo),managers:[],director:DIRECTOR_NAMES.has(nameKey(name)),from};
   people.push(person);byKey.set(key,person);
  }
- const byName=new Map();
- for(const p of people)byName.set(p.nameKey,[...(byName.get(p.nameKey)||[]),p]);
+ const byName=new Map(),dirByName=new Map();
+ for(const p of people){byName.set(p.nameKey,[...(byName.get(p.nameKey)||[]),p]);if(p.from==='dir')dirByName.set(p.nameKey,[...(dirByName.get(p.nameKey)||[]),p]);}
  const directors=people.filter(p=>p.director);
  const unmatched=[];
  for(const p of people){
-  const read=splitReportsTo(p.reportsTo);
-  if(read.directors){p.managers=directors.filter(d=>d.key!==p.key).map(d=>d.key);if(!p.managers.length&&!p.director)unmatched.push({...p,reason:'No Director in C-Directory'});continue;}
+  const read=splitReportsTo(p.reportsTo),dir=p.from==='dir';
+  if(read.directors){p.managers=directors.filter(d=>d.key!==p.key).map(d=>d.key);if(dir&&!p.managers.length&&!p.director)unmatched.push({...p,reason:'No Director in C-Directory'});continue;}
+  if(!dir)for(const n of numbersIn(p.reportsTo)){const k='emp:'+n;if(byKey.has(k)&&k!==p.key)p.managers.push(k);}
   const missing=[],twice=[];
-  for(const n of read.names){
-   const found=byName.get(n)||[];
+  if(dir||!p.managers.length)for(const n of read.names){
+   let found=dirByName.get(n)||[];
+   if(!dir&&!found.length)found=byName.get(n)||[];
    if(found.length===1&&found[0].key!==p.key)p.managers.push(found[0].key);
    else if(found.length>1)twice.push(n);
    else if(!found.length)missing.push(n);
   }
   p.managers=[...new Set(p.managers)];
-  if(p.director||p.managers.length)continue;
+  if(p.director||p.managers.length||!dir)continue;
   unmatched.push({...p,reason:read.blank?'Reports to is blank':twice.length?`Two people are named ${twice[0]}`:`Nobody is named ${missing[0]||p.reportsTo}`});
  }
  const children=new Map();
@@ -89,7 +100,7 @@ export function buildOrg(rows){
   while(level.length){const next=[];for(const k of level){if(seen.has(k))continue;seen.add(k);out.push(k);next.push(...(byKey.get(k)?.managers||[]));}level=next;}
   return out;
  }
- return {people,byKey,below,above,children,unmatched};
+ return {people,byKey,below,above,children,unmatched,rows:Array.isArray(rows)?rows:[]};
 }
 export const emptyOrg=()=>buildOrg([]);
 

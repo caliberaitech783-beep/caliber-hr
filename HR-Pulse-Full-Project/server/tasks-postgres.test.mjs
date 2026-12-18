@@ -22,6 +22,18 @@ export async function tasksScenario(pool){
   await pool.query('CREATE TABLE IF NOT EXISTS hr_records(id uuid PRIMARY KEY,kind text NOT NULL,code text,name text,data jsonb NOT NULL DEFAULT \'{}\',status text NOT NULL DEFAULT \'ACTIVE\')');
   await pool.query('CREATE TABLE IF NOT EXISTS hr_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,actor text NOT NULL,action text NOT NULL,kind text NOT NULL,record_id uuid,detail jsonb NOT NULL DEFAULT \'{}\',created_at timestamptz NOT NULL DEFAULT now())');
   await pool.query("INSERT INTO hr_records(id,kind,code,name) VALUES('11111111-1111-4111-8111-111111111111','sites','NCL-DUDW','Dudhichua OB West'),('22222222-2222-4222-8222-222222222222','sites','WCL-MAJRI','Majri OB'),('33333333-3333-4333-8333-333333333333','sites','CMLL-CO','Nagpur Corporate Office') ON CONFLICT DO NOTHING");
+  // Employee Master (18 Dec 2026): the people of each location, read by task-people.mjs. The real visibility rule is
+  // Employee Master's own (employee-register-setup.mjs); here every line is visible.
+  await pool.query("CREATE TABLE IF NOT EXISTS hr_employee_master_register(id uuid PRIMARY KEY,site_id uuid,site_code text,name text,data jsonb NOT NULL DEFAULT '{}')");
+  await pool.query("CREATE OR REPLACE FUNCTION hr_employee_register_visible(text,text,jsonb) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT true'");
+  const emLine=(n,site,code,name,data)=>pool.query('INSERT INTO hr_employee_master_register(id,site_id,site_code,name,data) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
+   [`55555555-5555-4555-8555-${String(n).padStart(12,'0')}`,site,code,name,{status:'ACTIVE',...data,name}]);
+  const MAJRI_SITE='22222222-2222-4222-8222-222222222222',DUDW_SITE='11111111-1111-4111-8111-111111111111';
+  await emLine(1,MAJRI_SITE,'WCL-MAJRI','Ramesh Yadav',{employeeId:'CMLL7001',designation:'VLB Driver',department:'Driver'});
+  await emLine(2,MAJRI_SITE,'WCL-MAJRI','Imran Khan',{employeeId:'CMPL104',designation:'Mechanic Supervisor',department:'Maintenance'});
+  await emLine(3,MAJRI_SITE,'WCL-MAJRI','Kamlesh Thakur',{employeeId:'CMLL7005',designation:'Store Assistant',department:'Store',reportingTo:'CMPL107'});
+  await emLine(4,MAJRI_SITE,'WCL-MAJRI','Gone Man',{employeeId:'CMLL7002',status:'LEFT'});
+  await emLine(5,DUDW_SITE,'NCL-DUDW','Santosh Meshram',{employeeId:'CMLL7101',designation:'Helper',department:'Maintenance'});
   await pool.query(await schema('tasks-schema.sql'));
   await pool.query(await schema('tasks-schema.sql')); // twice: the server runs it at every start
   await seedTaskPeople(pool);await seedTaskPeople(pool);
@@ -199,6 +211,37 @@ export async function tasksScenario(pool){
   let r=pv.tasks.find(t=>t.id===quietOne.id);
   await assert.rejects(act(rajesh,{action:'start',id:quietOne.id,version:r.version}),/Only/);
   await act(prakash,{action:'start',id:quietOne.id,version:r.version});
+  // Location-wise people from Employee Master (owner, 18 Dec 2026, docs/Task-Management-Final-Preview.html).
+  sent.length=0;
+  const mv=await view(majri);
+  assert.equal(mv.me.lead,true);assert.equal(mv.employeeMaster.count,4,'nobody who left');
+  const crowd=await service.tasks(majri,new URLSearchParams({people:MAJRI}),'grant-of-the-login');
+  assert.deepEqual(crowd.people.map(x=>[x.actor,x.login]).sort(),[['emp:7001',false],['emp:7005',false],['imrank',true]],'everyone of Majri in Employee Master, a login where it is one');
+  assert.deepEqual(crowd.people.find(x=>x.actor==='imrank').keys,['imrank','emp:104']);
+  await assert.rejects(service.tasks(majri,new URLSearchParams({people:DUDW}),'grant-of-the-login'),{status:403},'never another location');
+  const licenceForm={title:'Licence copy of every driver',category:'Other',due:'2027-01-05',siteId:MAJRI};
+  const given=(await act(majri,{action:'create',...licenceForm,assignees:['emp:7001','imrank']})).made;
+  assert.equal(given.length,2,'a one-location login gives tasks to the people of its location');
+  const forRamesh=given.find(x=>x.assignee==='emp:7001').id;
+  assert.equal((await pool.query('SELECT assignee_name FROM hr_tasks WHERE id=$1',[forRamesh])).rows[0].assignee_name,'Ramesh Yadav');
+  assert.deepEqual(sent.filter(m=>m.key.endsWith(':new')).map(m=>m.actor),['imrank']);
+  await assert.rejects(act(dudw,{action:'create',...licenceForm,siteId:DUDW,assignees:['emp:7001']}),{status:403},'never a person of another location');
+  await assert.rejects(act(majri,{action:'create',...licenceForm,assignees:['emp:7101']}),{status:403});
+  // The site's HR sees every task of the site, also those others gave; another site's HR does not.
+  const mv2=await view(majri);
+  assert.ok(mv2.tasks.some(t=>t.id===fromSunil.id),'Sunil\'s task at Majri');
+  assert.ok(!(await view(dudw)).tasks.some(t=>t.id===forRamesh));
+  // A person with no login: the site's HR does the steps for him.
+  const rt=mv2.tasks.find(t=>t.id===forRamesh);
+  await act(majri,{action:'start',id:forRamesh,version:rt.version});
+  await act(majri,{action:'reassign',id:forRamesh,to:'emp:7005',reason:'Ramesh is on leave'});
+  assert.equal((await pool.query('SELECT assignee,assignee_name FROM hr_tasks WHERE id=$1',[forRamesh])).rows[0].assignee_name,'Kamlesh Thakur');
+  // Employee Master's Reporting To where C-Directory has nobody: Kamlesh reports to CMPL107 (Farhan Ali, C-Directory).
+  const farhan=staff('farhana','Farhan Ali','WCL-MAJRI');await service.noteTaskPerson(farhan);
+  const fv=await view(farhan);
+  assert.equal(fv.me.hod,true);assert.deepEqual(fv.team.map(x=>x.actor),['emp:7005']);
+  assert.ok(fv.tasks.some(t=>t.id===forRamesh),'the HOD sees his team\'s task');
+
   // Pulse down: HR logins keep their site-wise teams; a login known only from C-Directory is told why.
   directoryDown=true;
   await assert.rejects(view(rajesh),{status:503,message:/could not be read from Pulse/});

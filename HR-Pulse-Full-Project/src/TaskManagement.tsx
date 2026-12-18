@@ -1,4 +1,4 @@
-import {createContext,useCallback,useContext,useEffect,useMemo,useState,type DragEvent} from 'react';
+import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useState,type DragEvent} from 'react';
 import {Download,MapPin,Plus,RefreshCw,Send,Users,X} from 'lucide-react';
 import {api} from './api';
 import './task-management.css';
@@ -10,7 +10,10 @@ import {offeredSiteLabel,siteIdChoices} from './offeredSites';
    who work there (a login of every site works at all of them). HOD teams (owner, 17 Dec 2026, "Yes, build it" after
    docs/Task-Management-HOD-Teams-Preview.html): an HOD (anyone a Reports to of Pulse C-Directory names) gives tasks to
    the whole chain below them, at any location, also to people without a login (the giver does their steps); the My
-   team tab shows the tree and C-Dir check the Reports to that matches nobody. The server
+   team tab shows the tree and C-Dir check the Reports to that matches nobody. Location-wise people (owner, 18 Dec
+   2026, "Yes, build it" after docs/Task-Management-Final-Preview.html): a login that leads a location (Site HR, Office
+   HR, PM, Regional HR, Directors) sees People at the location, every active person of Employee Master there by
+   department, and gives tasks to any of them; Give to lists them, not only the logins that signed in. The server
    (server/tasks.mjs) decides every rule; this page only shows and asks. Panels are <div>s, never <aside>: the app
    paints every aside purple. */
 type Status='TODO'|'DOING'|'WAITING'|'REVIEW'|'DONE'|'CANCELLED';
@@ -23,14 +26,19 @@ export type Task={id:string;number:string;title:string;details:string;category:s
 /** A person tasks can go to. From C-Directory (fromDir): their line's designation, department, place, their Reports
  * to (managers: C-Directory keys), depth below the HOD, and login false when they have no HR Pulse login ('emp:…'). */
 type Person={actor:string;name:string;role:string;scope:string;sites:string[];seenAt:string|null;keys?:string[];dirKey?:string;fromDir?:boolean;login?:boolean;
- depth?:number;designation?:string;department?:string;category?:string;place?:string;managers?:string[];managerNames?:string[]};
+ depth?:number;designation?:string;department?:string;category?:string;place?:string;managers?:string[];managerNames?:string[];
+ employeeId?:string;reportsTo?:string;atSite?:boolean;fromMaster?:boolean};
+/** The people of one location from Employee Master, asked when the location is opened (tasks?people=<site>). */
+type Crowd={state:'loading'}|{state:'ok';people:Person[];error:string}|{state:'failed';error:string};
 type Unmatched={key:string;name:string;employeeId:string;designation:string;department:string;site:string;reportsTo:string;reason:string};
 type Directory={ok:boolean;error:string;count:number;canCheck:boolean;unmatched:Unmatched[];unlinked:{actor:string;name:string;role:string}[]};
 type Site={id:string;code:string;name:string;keys?:string[]};
-export type TasksAnswer={me:Person&{canGiveOthers:boolean;hr?:boolean;hod?:boolean;line?:{designation:string;department:string;category:string;site:string;managerNames:string[]}|null};
- team:Person[];tasks:Task[];names:Record<string,string>;sites:Site[];today:string;directory?:Directory;
+export type TasksAnswer={me:Person&{canGiveOthers:boolean;hr?:boolean;hod?:boolean;lead?:boolean;line?:{designation:string;department:string;category:string;site:string;managerNames:string[]}|null};
+ team:Person[];tasks:Task[];names:Record<string,string>;sites:Site[];today:string;directory?:Directory;employeeMaster?:{ok:boolean;error:string;count:number};
  categories:string[];priorities:string[];status:Record<Status,string>;repeats:Record<string,string>;fileMax:number};
-type Tab='org'|'team'|'list'|'board'|'repeat'|'check';
+type Tab='org'|'people'|'team'|'list'|'board'|'repeat'|'check';
+/** At most this many people at once (the server's ASSIGNEES_MAX). */
+const GIVE_MAX=200;
 type Panel={kind:'person'|'task';id:string}|null;
 const ORDER:Status[]=['TODO','DOING','WAITING','REVIEW','DONE'];
 const TONE:Record<Status,string>={TODO:'plain',DOING:'info',WAITING:'warn',REVIEW:'violet',DONE:'good',CANCELLED:'plain'};
@@ -54,6 +62,10 @@ const keysOf=(p:Person|undefined)=>p?(p.keys&&p.keys.length?p.keys:[p.actor]):[]
 /** Reports to as the page names it: the people directly under the HOD, or under one of their team. */
 const groupOf=(p:Person,myName:string)=>!p.depth?(p.department||'Team'):p.depth===1?'Reports to you':`Reports to ${p.managerNames?.[0]||myName}`;
 const noLogin=(p:Person|undefined)=>!!p&&p.login===false;
+/** People grouped by department, the groups by size (biggest first). */
+const byDepartment=(list:Person[],fallback='HR Pulse logins')=>[...list.reduce((m,p)=>{const d=p.department||fallback;return m.set(d,[...(m.get(d)||[]),p]);},new Map<string,Person[]>())]
+ .sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]));
+const matches=(p:Person,query:string)=>!query||`${p.name} ${p.employeeId||''} ${p.designation||''} ${p.department||''} ${p.role}`.toLowerCase().includes(query.toLowerCase());
 const toBase64=(file:File)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).replace(/^data:[^,]*,/,''));r.onerror=()=>reject(new Error('The file could not be read.'));r.readAsDataURL(file);});
 
 function Avatar({actor,name,small}:{actor:string;name:string;small?:boolean}){return <span className={'tm-av'+(small?' s':'')} style={{background:colorOf(actor)}} title={name}>{initials(name)}</span>;}
@@ -67,7 +79,17 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  const[teamMode,setTeamMode]=useState<'cards'|'table'>('cards'),[teamSort,setTeamSort]=useState('late'),[teamSearch,setTeamSearch]=useState('');
  const[location,setLocation]=useState('');
  const[deep,setDeep]=useState(true),[orgSearch,setOrgSearch]=useState(''),[folded,setFolded]=useState<Record<string,boolean>>({}),[quietShown,setQuietShown]=useState(false);
+ const crowdAsked=useRef(new Set<string>());
+ const[crowds,setCrowds]=useState<Record<string,Crowd>>({}),[crowdSearch,setCrowdSearch]=useState(''),[openDepts,setOpenDepts]=useState<Record<string,boolean>>({});
  const load=useCallback(async()=>{setLoading(true);try{setData(await api<TasksAnswer>(grant,'tasks'));setError('');}catch(e){setError((e as Error).message);}finally{setLoading(false);}},[grant]);
+ /** The people of a location, read once a visit (the server keeps Employee Master 5 minutes). */
+ const loadCrowd=useCallback(async(siteId:string,again=false)=>{
+  if(!siteId||(!again&&crowdAsked.current.has(siteId)))return;
+  crowdAsked.current.add(siteId);setCrowds(c=>({...c,[siteId]:{state:'loading'}}));
+  try{const r=await api<{people:Person[];error:string}>(grant,`tasks?people=${encodeURIComponent(siteId)}`);setCrowds(c=>({...c,[siteId]:{state:'ok',people:r.people||[],error:r.error||''}}));}
+  catch(e){crowdAsked.current.delete(siteId);setCrowds(c=>({...c,[siteId]:{state:'failed',error:(e as Error).message}}));}
+ },[grant]);
+ const crowdPeople=useMemo(()=>Object.values(crowds).flatMap(c=>c.state==='ok'?c.people:[]),[crowds]);
  useEffect(()=>{void load();},[load]);
  useEffect(()=>{const timer=setInterval(()=>void load(),120000);return()=>clearInterval(timer);},[load]);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){setPanel(null);setHistory([]);setGiving(null);}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
@@ -77,9 +99,14 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  },[grant,load,notice]);
 
  const me=data?.me,today=data?.today||'';
- const name=(actor:string)=>data?.names[actor]||actor;
+ const name=(actor:string)=>data?.names[actor]||crowdPeople.find(p=>p.actor===actor)?.name||actor;
  /** Every key a person's tasks may carry (a login and its C-Directory line). */
- const keysFor=useCallback((actor:string)=>{if(actor===data?.me.actor)return data.me.keys||[actor];const p=data?.team.find(x=>x.actor===actor);return p?keysOf(p):[actor];},[data]);
+ const keysFor=useCallback((actor:string)=>{if(actor===data?.me.actor)return data.me.keys||[actor];const p=data?.team.find(x=>x.actor===actor)||crowdPeople.find(x=>x.actor===actor);return p?keysOf(p):[actor];},[data,crowdPeople]);
+ // The location People at the location shows: the one chosen above, else the only one there is.
+ const ledSites=useMemo(()=>!data?.me.lead?[]:data.sites.filter(x=>worksAt(data.me,x)),[data]);
+ const crowdSite=location&&location!==NO_LOCATION?(ledSites.some(x=>x.id===location)?location:''):ledSites.length===1?ledSites[0].id:'';
+ const peopleTab=tab==='people'||(!tab&&!!data?.me.lead&&!data.me.hod&&ledSites.length===1);
+ useEffect(()=>{if(peopleTab&&crowdSite)void loadCrowd(crowdSite);},[peopleTab,crowdSite,loadCrowd]);
  const site=data?.sites.find(x=>x.id===location);
  /** A person's sites by their location names ("NCL-DUDW" → Dudhichua OB West). */
  const placesOf=(keys:string[])=>[...new Set(keys.map(k=>{const x=data?.sites.find(y=>(y.keys||[]).includes(k));return x?offeredSiteLabel(x.name,x.code)||x.name:k;}))].join(', ')||'No site';
@@ -92,7 +119,8 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
   const holders=new Set(scoped.map(t=>t.assignee));
   return all.filter(p=>holders.has(p.actor)||(!!site&&localAt(p,site)));
  },[data,location,scoped,site]);
- const managerOf=(t:Task)=>!!me&&(t.givenBy===me.actor||(me.scope==='all'&&me.hr!==false)||!!data?.team.some(p=>keysOf(p).includes(t.assignee)));
+ // A login sees every task of a location it leads, and acts on them as the giver's senior (the server checks it too).
+ const managerOf=(t:Task)=>!!me&&(t.givenBy===me.actor||(me.scope==='all'&&me.hr!==false)||!!data?.team.some(p=>keysOf(p).includes(t.assignee))||(!!t.siteId&&ledSites.some(x=>x.id===t.siteId)));
  const stats=useCallback((actor:string)=>{
   const keys=keysFor(actor);
   const mine=scoped.filter(t=>keys.includes(t.assignee)),o=mine.filter(open),month=today.slice(0,7);
@@ -278,6 +306,43 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
     <h2 style={{marginTop:14}}>Late now</h2>{lateOnes.length?lateOnes.map(t=><TaskRow key={t.id} t={t}/>):<p className="tm-muted tm-small">Nothing late.</p>}</div></div>;
  };
 
+ /* ---------- People at the location: everyone of Employee Master there, by department (18 Dec 2026) ---------- */
+ const peopleView=()=>{
+  if(!crowdSite)return <div className="tm-card"><h2>People at the location</h2><p className="tm-lead">Choose a location above: its people of Employee Master are listed by department, each with their tasks.</p>
+   <div className="tm-picks">{ledSites.map(x=><button key={x.id} className="tm-btn" onClick={()=>setLocation(x.id)}><MapPin size={14}/> {offeredSiteLabel(x.name,x.code)||x.name}</button>)}</div></div>;
+  const where=data.sites.find(x=>x.id===crowdSite),whereName=where?offeredSiteLabel(where.name,where.code)||where.name:'';
+  const c=crowds[crowdSite];
+  if(!c||c.state==='loading')return <div className="tm-card tm-muted">Reading the people of {whereName} from Employee Master…</div>;
+  if(c.state==='failed')return <div className="tm-card"><div className="tm-note bad" role="alert">{c.error} <button className="tm-btn sm" onClick={()=>void loadCrowd(crowdSite,true)}>Try again</button></div></div>;
+  // HR Pulse logins of the location that Employee Master does not hold (an office login, a Site HR) are listed too.
+  const held=new Set(c.people.flatMap(keysOf));
+  const logins=data.team.filter(x=>!x.fromDir&&localAt(x,where)&&!keysOf(x).some(k=>held.has(k)));
+  const all=[...c.people,...logins],shown=all.filter(x=>matches(x,crowdSearch));
+  const tasksOf=(x:Person)=>{const keys=keysOf(x);return scoped.filter(t=>keys.includes(t.assignee)&&open(t));};
+  const groups=byDepartment(shown);
+  const openCount=all.reduce((n,x)=>n+tasksOf(x).length,0),without=all.filter(noLogin).length;
+  return <div className="tm-card">
+   <div className="tm-bar"><div className="grow"><h2>People at {whereName}</h2>
+    <p className="tm-lead" style={{margin:0}}>{all.length} people of Employee Master and HR Pulse · {openCount} open tasks · {without} with no HR Pulse login (you write the updates for them). Open a department to see its people.</p></div>
+    <button className="tm-btn" onClick={()=>void loadCrowd(crowdSite,true)}><RefreshCw size={14}/> Read again</button></div>
+   {c.error&&<div className="tm-note bad">{c.error}</div>}
+   <div className="tm-bar"><input type="search" aria-label="Find a person at the location" placeholder="Find a name, Employee ID, designation or department" value={crowdSearch} onChange={e=>setCrowdSearch(e.target.value)}/></div>
+   {!groups.length&&<p className="tm-muted">{all.length?'Nobody matches.':`Employee Master has nobody active at ${whereName}.`}</p>}
+   {groups.map(([d,list])=>{const isOpen=!!crowdSearch||!!openDepts[d];const tl=list.flatMap(tasksOf);const lateN=tl.filter(late).length;
+    return <div key={d} className="tm-dept">
+     <button className="tm-dh" aria-expanded={isOpen} onClick={()=>setOpenDepts(o=>({...o,[d]:!isOpen}))}><span className="arr">{isOpen?'▾':'▸'}</span><b>{d}</b>
+      <Chip tone="plain">{list.length} people</Chip><Chip tone={tl.length?'violet':'plain'}>{tl.length} open tasks</Chip>{lateN>0&&<Chip tone="bad">{lateN} late</Chip>}
+      {list.some(noLogin)&&<Chip tone="plain">{list.filter(noLogin).length} no login</Chip>}</button>
+     {isOpen&&<div className="tm-drows">{list.slice(0,80).map(x=>{const mine=tasksOf(x);return <div key={x.actor} className="tm-drow">
+      <Avatar actor={x.actor} name={x.name} small/>
+      <button className="tm-nm" onClick={()=>show({kind:'person',id:x.actor})}><b>{x.name}{x.employeeId&&<span className="tm-muted tm-small"> · {x.employeeId}</span>}</b>
+       <small>{x.designation||x.role}{x.reportsTo?` · Reports to ${x.reportsTo}`:''}</small></button>
+      <span className="tm-nstats">{mine.filter(late).length>0&&<Chip tone="bad">{mine.filter(late).length} late</Chip>}{mine.length>0&&<Chip tone="plain">{mine.length} open</Chip>}
+       {noLogin(x)&&<Chip tone="warn">No login</Chip>}<button className="tm-btn sm pri" onClick={()=>setGiving([x.actor])}>Give task</button></span></div>;})}
+      {list.length>80&&<p className="tm-small tm-muted">and {list.length-80} more: search to find them.</p>}</div>}</div>;})}
+  </div>;
+ };
+
  /* ---------- C-Dir check (HR logins and Directors) ---------- */
  const checkView=()=>{const d=data.directory!;return <div className="tm-card"><h2>C-Dir check</h2>
   <p className="tm-lead">These people have no HOD in Task Management until their <b>Reports to</b> is corrected in Pulse (Users &amp; Employees Masters). Nothing is guessed. Reports to is read as names: "Rahul Chadda I Mohit Chadda" is two managers, "DIRECTORS" the three Directors; capitals, dots and spaces do not matter.</p>
@@ -290,10 +355,11 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
   {d.unlinked.length?<div className="tm-picks">{d.unlinked.map(p=><span key={p.actor} className="tm-chip plain">{p.name} · {p.role}</span>)}</div>:<p className="tm-muted tm-small">Every HR login that opened HR Pulse is in C-Directory.</p>}</div>;};
 
  const tabs:[Tab,string,number|null][]=[...(dirTeam.length?[['org','My team',dirTeam.length] as [Tab,string,number]]:[]),
+  ...(data.me.lead?[['people','People at the location',null] as [Tab,string,null]]:[]),
   ['team',data.me.canGiveOthers?'Team status':'My status',data.me.canGiveOthers?people.length:null],['list','All tasks',openTasks.length],['board','Board',null],['repeat','Repeating',visible.filter(t=>t.repeat&&open(t)).length],
   ...(data.directory?.canCheck?[['check','C-Dir check',data.directory.unmatched.length] as [Tab,string,number]]:[])];
- const current:Tab=tabs.some(([k])=>k===tab)?tab as Tab:data.me.hod&&dirTeam.length?'org':'team';
- const ctx:Ctx={data,today,grant,history,name,managerOf,mineOf,proxyOf,late,act,notice,show,back,close,setGiving,setPanel,setHistory,dueText,dueTone,location:location===NO_LOCATION?'':location};
+ const current:Tab=tabs.some(([k])=>k===tab)?tab as Tab:data.me.hod&&dirTeam.length?'org':peopleTab?'people':'team';
+ const ctx:Ctx={data,today,grant,history,name,managerOf,mineOf,proxyOf,late,act,notice,show,back,close,setGiving,setPanel,setHistory,dueText,dueTone,location:location===NO_LOCATION?'':location||crowdSite,crowds,loadCrowd};
  return <TaskCtx.Provider value={ctx}><section className="tm">
   <div className="tm-hero"><div className="tm-hero-top"><div><div className="sub">HR Pulse › Work</div><h1>Task Management</h1>
    <div className="sub">{data.me.name} · {data.me.line?.designation||data.me.role} · {data.me.scope==='all'?'All sites':placesOf(data.me.sites)} · {dLong(today)}{locationName&&<> · <b>Showing {locationName}</b></>}</div>
@@ -310,7 +376,8 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
    {unplaced.length>0&&<button className={location===NO_LOCATION?'on':''} aria-pressed={location===NO_LOCATION} title="Tasks given before tasks had a location" onClick={()=>setLocation(NO_LOCATION)}>No location <span className="n">{openAt(t=>!t.siteId)}</span></button>}
   </div>}
   <div className="tm-tabs" role="tablist">{tabs.map(([k,l,n])=><button key={k} role="tab" aria-selected={current===k} className={current===k?'on':''} onClick={()=>setTab(k)}>{k==='org'&&<Users size={15}/>}{l}{n!==null&&<span className="n">{n}</span>}</button>)}</div>
-  {current==='org'?orgView():current==='check'?checkView():current==='team'?teamView():current==='list'?listView():current==='board'?boardView():repeatView()}
+  {data.employeeMaster&&!data.employeeMaster.ok&&data.me.lead&&<div className="tm-note bad" role="alert">{data.employeeMaster.error}</div>}
+  {current==='org'?orgView():current==='people'?peopleView():current==='check'?checkView():current==='team'?teamView():current==='list'?listView():current==='board'?boardView():repeatView()}
   <div className={'tm-shade'+(panel?' on':'')} onClick={close}/>
   <div className={'tm-drawer'+(panel?' on':'')} role="dialog" aria-modal="true" aria-label="Details">
    {panel?.kind==='person'&&<PersonPanel key={panel.id} actor={panel.id}/>}
@@ -325,17 +392,17 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
   <div className="tt"><b>{t.title}</b><span>{t.number} · {t.category} · {t.site}</span></div><StatusChip t={t}/><DueChip t={t}/></div>;}
 
  function PersonPanel({actor}:{actor:string}){
-  const p:Person=[data!.me,...data!.team].find(x=>x.actor===actor)||{actor,name:name(actor),role:'',scope:'none',sites:[],seenAt:null};
+  const p:Person=[data!.me,...data!.team,...crowdPeople].find(x=>x.actor===actor)||{actor,name:name(actor),role:'',scope:'none',sites:[],seenAt:null};
   const s=stats(actor),[hl,hc]=health(s);
   const recent=s.mine.flatMap(t=>t.updates.map(u=>({...u,t}))).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,10);
-  const canGive=actor===data!.me.actor||data!.team.some(x=>x.actor===actor);
+  const canGive=actor===data!.me.actor||data!.team.some(x=>x.actor===actor)||crowdPeople.some(x=>x.actor===actor);
   return <><Head><Avatar actor={p.actor} name={p.name}/><div className="grow">{history.length>0&&<button className="tm-back" onClick={back}>‹ Back</button>}<h2>{p.name}</h2>
    <div className="tm-small tm-muted">{p.designation||p.role} · {p.department?`${p.department} · `:''}{p.scope==='all'?'All sites':p.place||placesOf(p.sites)}</div>
-   {p.fromDir&&<div className="tm-small tm-muted">Reports to {p.managerNames?.join(', ')||'—'}</div>}
+   {p.fromDir?<div className="tm-small tm-muted">Reports to {p.managerNames?.join(', ')||p.reportsTo||'—'}</div>:p.atSite&&<div className="tm-small tm-muted">{p.employeeId} · Reports to {p.reportsTo||'—'}</div>}
    <div style={{marginTop:6}}><Chip tone={hc} dot>{hl}</Chip>{noLogin(p)&&<> <Chip tone="warn">No HR Pulse login</Chip></>}</div></div></Head>
    <div className="tm-dbody"><div className="tm-pst"><div><b>{s.open.length}</b><span>Open</span></div><div><b className={s.late.length?'tm-red':''}>{s.late.length}</b><span>Late</span></div><div><b>{s.done.length}</b><span>Done this month</span></div><div><b>{s.ot==null?'–':s.ot+'%'}</b><span>On time</span></div></div>
     {s.quiet&&<div className="tm-note bad">No update on any open task since {ago(s.last,today)}. HR Pulse asks {noLogin(p)?'the giver':'them'} for one on Telegram after 3 days.</div>}
-    {noLogin(p)&&<div className="tm-note">{p.name} has no HR Pulse login: the person who gives a task (or anyone above in C-Directory) starts it, ticks its steps and finishes it for them. Once they sign in, the tasks are theirs.</div>}
+    {noLogin(p)&&<div className="tm-note">{p.name} has no HR Pulse login: the person who gives a task (or anyone above them, or the HR of the location) starts it, ticks its steps and finishes it for them. Once they sign in, the tasks are theirs.</div>}
     {canGive&&<div className="tm-acts"><button className="tm-btn pri" onClick={()=>setGiving([actor])}><Plus size={15}/> Assign task to {p.name.split(' ')[0]}</button></div>}
     <div className="tm-sec"><h4>Open ({s.open.length})</h4>{[...s.open].sort((a,b)=>a.due.localeCompare(b.due)).map(t=><TaskRow key={t.id} t={t}/>)}{!s.open.length&&<div className="tm-muted tm-small">Nothing open.</div>}</div>
     <div className="tm-sec"><h4>Done this month ({s.done.length})</h4>{s.done.map(t=><TaskRow key={t.id} t={t}/>)}{!s.done.length&&<div className="tm-muted tm-small">None yet.</div>}</div>
@@ -347,7 +414,8 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
    it would start again at every refresh) and read the page's helpers from this context. */
 type Ctx={data:TasksAnswer;today:string;grant:string;history:Panel[];name:(actor:string)=>string;managerOf:(t:Task)=>boolean;mineOf:(t:Task)=>boolean;proxyOf:(t:Task)=>boolean;late:(t:Task)=>boolean;
  act:(input:Record<string,unknown>,done?:string)=>Promise<Record<string,unknown>|null>;notice:(message:string)=>void;show:(next:Panel)=>void;back:()=>void;close:()=>void;
- setGiving:(value:string[]|null)=>void;setPanel:(value:Panel)=>void;setHistory:(value:Panel[])=>void;dueText:(t:Task)=>string;dueTone:(t:Task)=>string;location:string};
+ setGiving:(value:string[]|null)=>void;setPanel:(value:Panel)=>void;setHistory:(value:Panel[])=>void;dueText:(t:Task)=>string;dueTone:(t:Task)=>string;location:string;
+ crowds:Record<string,Crowd>;loadCrowd:(siteId:string,again?:boolean)=>Promise<void>};
 const TaskCtx=createContext<Ctx|null>(null);
 const useTasks=()=>useContext(TaskCtx)!;
 function DueChip({t}:{t:Task}){const c=useTasks();return <Chip tone={c.dueTone(t)}>{c.dueText(t)}</Chip>;}
@@ -424,33 +492,42 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
  }
 
  function GiveForm({preset}:{preset:string[]}){
-  const {data,today,name,act,setGiving,setPanel,setHistory,location}=useTasks();
-  const choices=[data!.me,...data!.team],me=data!.me;
+  const {data,today,name,act,setGiving,setPanel,setHistory,location,crowds,loadCrowd}=useTasks();
+  const me=data!.me,team=data!.team;
   const offered=siteIdChoices(data!.sites,location);
   // The location to start with: the one the page shows, the only one there is, or the one site of the person picked.
+  const presetPerson=()=>preset.length===1?[...team,...Object.values(crowds).flatMap(c=>c.state==='ok'?c.people:[])].find(p=>p.actor===preset[0]):undefined;
   const first=()=>{
    if(location)return location;
    if(offered.length===1)return offered[0].value;
-   const person=preset.length===1?choices.find(p=>p.actor===preset[0]):undefined;
+   const person=presetPerson();
    return person&&person.scope!=='all'?offered.find(o=>localAt(person,data!.sites.find(x=>x.id===o.value)))?.value||'':'';
   };
   const[f,setF]=useState({title:'',category:data!.categories[0],siteId:first(),priority:'Medium',due:'',details:'',steps:'',repeat:'',employees:'',proofNeeded:false,checkNeeded:true});
   const[picked,setPicked]=useState<string[]>(preset.length?preset:me.canGiveOthers?[]:[me.actor]),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[everySite,setEverySite]=useState(false);
-  const[awayShown,setAwayShown]=useState(false),[find,setFind]=useState('');
+  const[awayShown,setAwayShown]=useState(false),[find,setFind]=useState(''),[openGroups,setOpenGroups]=useState<Record<string,boolean>>({});
   const set=(k:keyof typeof f,v:string|boolean)=>setF(x=>({...x,[k]:v}));
   const site=data!.sites.find(x=>x.id===f.siteId);
   const placeName=offered.find(o=>o.value===f.siteId)?.label||site?.name||'';
-  // HR's site-wise people: only the people of the location, then (on asking) the logins of every site.
-  const hrPeople=choices.filter(p=>!p.fromDir);
-  const local=hrPeople.filter(p=>p.actor!==me.actor&&localAt(p,site));
+  // Everyone of the location in Employee Master (18 Dec 2026, question 1), for a login that leads it.
+  const leads=!!me.lead&&!!site&&worksAt(me,site);
+  useEffect(()=>{if(leads)void loadCrowd(f.siteId);},[leads,f.siteId,loadCrowd]);
+  const crowd=leads?crowds[f.siteId]:undefined,crowdList=crowd?.state==='ok'?crowd.people:[];
+  const held=new Set(crowdList.flatMap(keysOf));
+  // HR's site-wise logins of the location that Employee Master does not hold, beside the location's people.
+  const hrPeople=team.filter(p=>!p.fromDir);
+  const loginsHere=hrPeople.filter(p=>p.actor!==me.actor&&localAt(p,site)&&!keysOf(p).some(k=>held.has(k)));
+  const local=[...crowdList,...loginsHere];
   const allSite=hrPeople.filter(p=>p.actor!==me.actor&&p.scope==='all');
   // The C-Directory team (HOD teams, 17 Dec 2026): those at the location first, the rest on asking (question 6).
-  const crew=choices.filter(p=>p.fromDir&&(!find||`${p.name} ${p.designation} ${p.department} ${p.place}`.toLowerCase().includes(find.toLowerCase())));
+  const localKeys=new Set(local.flatMap(keysOf));
+  const crew=team.filter(p=>p.fromDir&&!keysOf(p).some(k=>localKeys.has(k))&&matches({...p,department:`${p.department||''} ${p.place||''}`},find));
   const crewHere=crew.filter(p=>localAt(p,site)),crewAway=crew.filter(p=>!localAt(p,site));
   const crewShown=[...crewHere,...(awayShown||crewAway.some(p=>picked.includes(p.actor))?crewAway:[])].sort((a,b)=>(a.depth||0)-(b.depth||0)||a.name.localeCompare(b.name));
   const crewGroups=[...crewShown.reduce((m,p)=>{const g=groupOf(p,me.name);return m.set(g,[...(m.get(g)||[]),p]);},new Map<string,Person[]>())];
-  const hasCrew=choices.some(p=>p.fromDir);
-  const shown=!site?[]:[me,...local,...(everySite||allSite.some(p=>picked.includes(p.actor))?allSite:[])];
+  const hasCrew=team.some(p=>p.fromDir);
+  const localGroups=byDepartment(local.filter(p=>matches(p,find)));
+  const choices=[me,...team,...crowdList];
   function chooseSite(id:string){
    const next=data!.sites.find(x=>x.id===id);
    setF(x=>({...x,siteId:id}));
@@ -459,36 +536,50 @@ function Head({children}:{children:React.ReactNode}){const c=useTasks();return <
   async function save(){
    if(!f.siteId)return setMsg('Choose the location first.');
    if(f.title.trim().length<4)return setMsg('Write what needs to be done.');if(!picked.length)return setMsg('Pick at least one person.');if(!f.due)return setMsg('Choose the finish date.');
+   if(picked.length>GIVE_MAX)return setMsg(`At most ${GIVE_MAX} people at once: ${picked.length} are ticked.`);
    setBusy(true);
-   const r=await act({action:'create',...f,assignees:picked,steps:f.steps.split('\n').map(s=>s.trim()).filter(Boolean)},picked.length>1?`${picked.length} tasks made at ${placeName}, one for each person.`:`Task given to ${name(picked[0])} at ${placeName}.`) as {made?:{id:string}[]}|null;
+   const r=await act({action:'create',...f,assignees:picked,steps:f.steps.split('\n').map(s=>s.trim()).filter(Boolean)},picked.length>1?`${picked.length} tasks made at ${placeName}, one for each person.`:`Task given to ${nameOf(picked[0])} at ${placeName}.`) as {made?:{id:string}[]}|null;
    setBusy(false);
    if(r?.made?.length){setGiving(null);setPanel({kind:'task',id:r.made[0].id});setHistory([]);}
   }
+  const nameOf=(actor:string)=>choices.find(p=>p.actor===actor)?.name||name(actor);
+  const toggle=(list:Person[],on:boolean)=>setPicked(x=>on?[...new Set([...x,...list.map(p=>p.actor)])]:x.filter(a=>!list.some(p=>p.actor===a)));
   const pick=(p:Person)=><label key={p.actor} className={'tm-pick'+(picked.includes(p.actor)?' on':'')}><input type="checkbox" checked={picked.includes(p.actor)} onChange={e=>setPicked(x=>e.target.checked?[...x,p.actor]:x.filter(a=>a!==p.actor))}/>
-   <Avatar actor={p.actor} name={p.name} small/>{p.actor===me.actor?'Me':p.name} <em>{p.designation||p.role}{p.fromDir&&p.place&&!localAt(p,site)?` · ${p.place}`:''}</em>{noLogin(p)&&<span className="tm-chip warn" title="No HR Pulse login: you do the steps for them">No login</span>}</label>;
+   <Avatar actor={p.actor} name={p.name} small/>{p.actor===me.actor?'Me':p.name} <em>{p.employeeId?`${p.employeeId} · `:''}{p.designation||p.role}{p.fromDir&&p.place&&!localAt(p,site)?` · ${p.place}`:''}</em>{noLogin(p)&&<span className="tm-chip warn" title="No HR Pulse login: you do the steps for them">No login</span>}</label>;
   return <div className="tm-modal" role="dialog" aria-modal="true" aria-label="Assign a task" onClick={e=>{if(e.target===e.currentTarget)setGiving(null);}}><div className="tm-mbox">
    <div className="tm-dhead"><div className="grow"><h2>Assign a task</h2><div className="tm-small tm-muted">Each person ticked gets their own copy, so each one's status is seen separately.</div></div><button className="tm-x" onClick={()=>setGiving(null)} aria-label="Close"><X size={18}/></button></div>
    <div className="tm-dbody"><div className="tm-form">
     <label className="full tm-where">Location (the task is for this location only)<select aria-label="Location" value={f.siteId} onChange={e=>chooseSite(e.target.value)} autoFocus={!f.siteId}>{offered.length!==1&&<option value="">Choose the location…</option>}{offered.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
     <label className="full">What needs to be done<input value={f.title} onChange={e=>set('title',e.target.value)} maxLength={160} placeholder="e.g. Collect PF nomination forms of new joiners" autoFocus={!!f.siteId}/></label>
     <label>Type of work<select value={f.category} onChange={e=>set('category',e.target.value)}>{data!.categories.map(c=><option key={c}>{c}</option>)}</select></label>
-    <div className="full tm-lbl"><span>Give to{site&&<span className="tm-muted"> · {hasCrew?`your team from C-Directory${hrPeople.length>1?`, and HR people of ${placeName}`:''}`:`only people of ${placeName}`}</span>}</span>
-     {site&&hasCrew&&<div className="tm-crew">
-      {choices.filter(p=>p.fromDir).length>15&&<input type="search" aria-label="Find in my team" placeholder="Find in my team" value={find} onChange={e=>setFind(e.target.value)}/>}
-      {crewGroups.map(([g,list])=><div key={g} className="tm-grp"><div className="gh">{g} <span className="tm-chip plain">{list.length}</span>
-        {list.length>1&&<button type="button" className="tm-btn sm" onClick={()=>setPicked(x=>[...new Set([...x,...list.map(p=>p.actor)])])}>Tick all {list.length}</button>}</div>
-       <div className="tm-picks">{list.map(pick)}</div></div>)}
-      {!crewShown.length&&<div className="tm-small tm-muted">Nobody of your team works at {placeName}{find?' with that name':''}.</div>}
-      {crewAway.length>0&&!crewAway.some(p=>picked.includes(p.actor))&&<button type="button" className="tm-link tm-small" onClick={()=>setAwayShown(x=>!x)}>{awayShown?`Hide the ${crewAway.length} of your team based at other locations`:`Also show the ${crewAway.length} of your team based at other locations`}</button>}
-     </div>}
+    <div className="full tm-lbl"><span>Give to{site&&<span className="tm-muted"> · {leads?`everyone of ${placeName} in Employee Master${hasCrew?', and your team':''}`:hasCrew?'your team from C-Directory':`only people of ${placeName}`}</span>}</span>
+     {picked.length>0&&<div className="tm-pickbar"><span className="tm-small"><b>{picked.length}</b> ticked{picked.length>GIVE_MAX?` · at most ${GIVE_MAX} at once`:''}</span><button type="button" className="tm-btn sm" onClick={()=>setPicked([])}>Clear</button></div>}
      {!site?<div className="tm-note">Choose the location first: only the people who work there are shown.</div>:<>
-      {me.canGiveOthers&&local.length>1&&<div className="tm-pickbar"><button type="button" className="tm-btn sm" onClick={()=>setPicked(x=>[...new Set([...x,...local.map(p=>p.actor)])])}>Tick everyone at {placeName} ({local.length})</button>
-       {picked.length>0&&<button type="button" className="tm-btn sm" onClick={()=>setPicked([])}>Clear</button>}</div>}
-      <div className="tm-picks">{shown.map(pick)}</div>
-      {me.canGiveOthers&&!local.length&&!hasCrew&&<div className="tm-small tm-muted">Nobody has signed in to HR Pulse with {placeName} as their site yet.</div>}
-      {me.canGiveOthers&&allSite.length>0&&!everySite&&!allSite.some(p=>picked.includes(p.actor))&&<button type="button" className="tm-link tm-small" onClick={()=>setEverySite(true)}>Also show the {allSite.length} logins of every site (they work at {placeName} too)</button>}
+      <div className="tm-picks" style={{marginBottom:8}}>{pick(me)}</div>
+      {(leads||team.filter(p=>p.fromDir).length>15)&&<input className="tm-find" type="search" aria-label="Find a person" placeholder="Find a name, Employee ID, designation or department" value={find} onChange={e=>setFind(e.target.value)}/>}
+      {leads&&<div className="tm-crew">
+       {crowd?.state==='loading'||!crowd?<div className="tm-small tm-muted">Reading the people of {placeName} from Employee Master…</div>
+       :crowd.state==='failed'?<div className="tm-note bad">{crowd.error} <button type="button" className="tm-btn sm" onClick={()=>void loadCrowd(f.siteId,true)}>Try again</button></div>
+       :<>{crowd.error&&<div className="tm-note bad">{crowd.error}</div>}
+        <div className="tm-small tm-muted">{local.length} people of {placeName}. Open a department, or search; "Tick all" ticks the whole department.</div>
+        {localGroups.map(([g,list])=>{const isOpen=!!find||!!openGroups[g];const all=list.every(p=>picked.includes(p.actor));const n=list.filter(p=>picked.includes(p.actor)).length;
+         return <div key={g} className="tm-grp"><div className="gh"><button type="button" className="tm-link" aria-expanded={isOpen} onClick={()=>setOpenGroups(o=>({...o,[g]:!isOpen}))}>{isOpen?'▾':'▸'} {g}</button> <span className="tm-chip plain">{list.length}</span>{n>0&&<span className="tm-chip violet">{n} ticked</span>}
+           <button type="button" className="tm-btn sm" onClick={()=>toggle(list,!all)}>{all?'Untick all':`Tick all ${list.length}`}</button></div>
+          {isOpen&&<div className="tm-picks">{list.slice(0,120).map(pick)}{list.length>120&&<span className="tm-small tm-muted">and {list.length-120} more: search to find them</span>}</div>}</div>;})}
+        {!localGroups.length&&<div className="tm-small tm-muted">{local.length?'Nobody matches.':`Employee Master has nobody active at ${placeName}.`}</div>}</>}
+      </div>}
+      {hasCrew&&<div className="tm-crew">
+       {crewGroups.map(([g,list])=><div key={g} className="tm-grp"><div className="gh">{g} <span className="tm-chip plain">{list.length}</span>
+         {list.length>1&&<button type="button" className="tm-btn sm" onClick={()=>toggle(list,true)}>Tick all {list.length}</button>}</div>
+        <div className="tm-picks">{list.map(pick)}</div></div>)}
+       {!crewShown.length&&!leads&&<div className="tm-small tm-muted">Nobody of your team works at {placeName}{find?' with that name':''}.</div>}
+       {crewAway.length>0&&!crewAway.some(p=>picked.includes(p.actor))&&<button type="button" className="tm-link tm-small" onClick={()=>setAwayShown(x=>!x)}>{awayShown?`Hide the ${crewAway.length} of your team based at other locations`:`Also show the ${crewAway.length} of your team based at other locations`}</button>}
+      </div>}
+      {!leads&&!hasCrew&&<div className="tm-picks">{loginsHere.map(pick)}</div>}
+      {me.canGiveOthers&&allSite.length>0&&<>{(everySite||allSite.some(p=>picked.includes(p.actor)))&&<div className="tm-picks">{allSite.map(pick)}</div>}
+       {!everySite&&!allSite.some(p=>picked.includes(p.actor))&&<button type="button" className="tm-link tm-small" onClick={()=>setEverySite(true)}>Also show the {allSite.length} logins of every site (they work at {placeName} too)</button>}</>}
      </>}
-     {!me.canGiveOthers&&<div className="tm-small tm-muted">A login of one site gives tasks to itself; Regional HR and Directors give tasks to others.</div>}</div>
+     {!me.canGiveOthers&&<div className="tm-small tm-muted">Your login gives tasks to itself. Site HR, Office HR, PM, Regional HR, the Directors and HODs give tasks to others.</div>}</div>
     <label>Priority<select value={f.priority} onChange={e=>set('priority',e.target.value)}>{data!.priorities.map(p=><option key={p}>{p}</option>)}</select></label>
     <label>Finish by<input type="date" value={f.due} min={today} onChange={e=>set('due',e.target.value)}/></label>
     <label className="full">Details<textarea rows={2} value={f.details} onChange={e=>set('details',e.target.value)} maxLength={2000} placeholder="Anything the person should know"/></label>
