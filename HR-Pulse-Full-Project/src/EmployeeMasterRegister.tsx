@@ -73,6 +73,8 @@ type EmployeeEditSnapshot = {
   joined?:{code:string;status:string;version:number};
   /** Fields only the joining form's own screens change: field → why. */
   locked?:Record<string,string>;
+  /** A joined employee with no Excel line (owner, 18 Dec 2026): the joining form is the only record. */
+  source?:'joining';
 };
 /* What Edit saves on the joining form of a line listed with a joined employee (JOINED_WRITES, server/employee-master-register.mjs). */
 const joinedWrites = new Set(['name','department','designation','category','reportingTo','contact','email','workingHours','aFormNo','bankName','ifscCode','branch','accountNo']);
@@ -221,6 +223,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
       Joined through HR Pulse (joining form {snapshot.joined.code}, {snapshot.joined.status}). Name, department, designation, category,
       reporting to, contact, email, working hours, A-Form No. and bank details are saved on the joining form, as Update Existing
       Employee saves them. Greyed fields are changed only there.
+      {snapshot.source==='joining'&&' This employee has no Excel line, so nothing else is kept here.'}
     </p>}
     {error && <p role="alert" className="error">{error}</p>}
     {!snapshot && !error && <p role="status">Loading employee details…</p>}
@@ -239,7 +242,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
           </select>
         </label>
         <label>Weekly Off (C-off is earned for working it)
-          <select value={values.weeklyOff} disabled={saving} onChange={event=>setValues({...values,weeklyOff:event.target.value})}>
+          <select value={values.weeklyOff} disabled={saving||!!snapshot.locked?.weeklyOff} title={snapshot.locked?.weeklyOff} onChange={event=>setValues({...values,weeklyOff:event.target.value})}>
             <option value="">Not set (offices: Sunday)</option>
             {WEEK_DAYS.map(day=><option key={day} value={day}>{day}</option>)}
           </select>

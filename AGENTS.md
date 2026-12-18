@@ -1,3 +1,13 @@
+# Employee Master: Edit of a joined employee who has no Excel line (18 December 2026)
+
+Owner, 18 December 2026, with a screenshot of CMLL22675 (Shubham Kumar), whose Edit only said "This employee joined through HR Pulse. Edit the details under Corporate / HO or OB / COAL › Update Existing Employee.": "give this edit option enbeled in employee master only". This replaces, for Edit, "Edit and Remove stay where the record is kept" of 28 Nov 2026. He was not asked which fields: the build uses the 17 Dec rule ("Option 1") as it stands. Widen it only on his word.
+
+- A line listed from the joining form alone (`source: 'joining'`, no Employee Master line of the number) opens Edit employee details. The joining form is the only record: Edit saves `JOINED_WRITES` (name, department, designation, category, reporting to, contact, email, working hours, A-Form No., bank) on it through `writeJoinedFromMaster`, exactly as a line listed with a joined employee does (employees write right, the form's site, active form only, its version, its audit and Pulse-II's change feed).
+- Everything else is greyed with where it is changed (`JOINING_ONLY_LOCKS` in `server/employee-master-register.mjs`): Employee ID, Status, Site, leaving and joining date, salary scheme, skill, gross and fixed salary, Camp / Non-Camp, Mess Plan (`JOINED_LOCKS`), and Weekly Off, which has no line to be kept on. No workbook columns, no Remove. The server answers 409 with the same reason.
+- The dialog's `version` is the joining form's; a form changed meanwhile is refused (409). The joining form's `officeData` (Aadhaar, PAN, salary) is not sent to the browser, in Edit or in View.
+- A form that is LEFT or not Active opens, and a save is refused with the reason (as Update Existing Employee).
+- `server/employee-master-register.test.mjs` and `src/EmployeeMasterRegister.test.tsx` check it. The new SQL was not run on a real PostgreSQL.
+
 # Task Management: everyone of a location, from Employee Master (18 December 2026)
 
 Owner, 18 December 2026, after the HOD-teams release: "still i am unable to get the proper tsk assigned and location wise user unable to see so plz discuss and give me the final preview". The causes found: Give to listed only logins that had signed in to HR Pulse (`hr_task_people`), never the people of Employee Master; a login of one location could give only to itself (`canGive`); HOD teams came only from Pulse C-Directory. Shown `HR-Pulse-Full-Project/docs/Task-Management-Final-Preview.html` with six questions and a recommendation each, he said "Yes, build it": the six recommendations are the rules below. Change them only on his word.

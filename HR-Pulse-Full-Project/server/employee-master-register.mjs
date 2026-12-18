@@ -364,6 +364,10 @@ export const JOINED_LOCKS = Object.freeze({
   messPlan:'Change the Mess Plan under Update Existing Employee › Salary Details.',
   siteCode:'A site move of a joined employee is an Employee Transfer.',
 });
+/* A joined employee with no Excel line (owner, 18 Dec 2026: "give this edit option enabled in employee master"): Edit opens
+   and saves JOINED_WRITES on the joining form. There is no line to keep anything else on, so every other field is locked. */
+const NO_LINE = 'This employee has no Excel line in Employee Master: change it under Update Existing Employee.';
+export const JOINING_ONLY_LOCKS = Object.freeze({...JOINED_LOCKS,weeklyOff:NO_LINE,monthlyGrossSalary:JOINED_LOCKS.salaryScheme,fixedSalary:JOINED_LOCKS.salaryScheme});
 const blank = value => value===''||value===null||value===undefined;
 /** The joining form's details without its blanks: they never hide what the Excel line holds. */
 export const nonBlank = data => Object.fromEntries(Object.entries(data??{}).filter(([,value])=>!blank(value)));
@@ -557,11 +561,20 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       if (!result.rowCount) {
         // An employee who joined through HR Pulse is listed here from the joining record: the work details are shown,
         // and the record is edited where it is kept (Corporate / HO or OB / COAL › Update Existing Employee).
-        const joined = await pool.query(`SELECT e.name,${joinedData()} AS fields ${joinedFrom} AND e.id=$1
+        const joined = await pool.query(`SELECT e.name,e.code,e.status,e.version,COALESCE(s.code,'') AS site_code,${joinedData()} AS fields ${joinedFrom} AND e.id=$1
           AND ($2::uuid[] IS NULL OR s.id=ANY($2))`, [id,scope]);
         if (!joined.rowCount) throw fail('Employee entry not found.', 404);
-        if (edit) throw fail('This employee joined through HR Pulse. Edit the details under Corporate / HO or OB / COAL › Update Existing Employee.', 409);
-        const {aFormNo:_a,bankName:_b,ifscCode:_i,accountNo:_n,branch:_r,...fields} = joined.rows[0].fields;
+        if (edit) {
+          // Edit of a joined employee with no Excel line (owner, 18 Dec 2026): the dialog opens here and saves
+          // JOINED_WRITES on the joining form; everything else is greyed with where it is changed.
+          const row = joined.rows[0];
+          const {officeData:_o,...fields} = row.fields??{};
+          const sites = (await availableSites(pool,scope)).map(({code})=>({code,label:siteNames[code]}));
+          return {name:row.name,version:row.version,siteCode:row.site_code||'',fields:{...fields,employeeId:displayEmployeeId(fields.employeeId)},
+            sourceColumns:[],sourceValues:{},sites,canRemove:false,source:'joining',
+            joined:{code:displayEmployeeId(row.code),status:row.status==='INACTIVE'?'LEFT':row.status,version:row.version},locked:{...JOINING_ONLY_LOCKS}};
+        }
+        const {aFormNo:_a,bankName:_b,ifscCode:_i,accountNo:_n,branch:_r,officeData:_o,...fields} = joined.rows[0].fields;
         return {name:joined.rows[0].name,fields:{...fields,employeeId:displayEmployeeId(fields.employeeId)},sources:[],source:'joining'};
       }
       const entry = result.rows[0];
@@ -599,7 +612,27 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         const result = await db.query(`SELECT version,site_id,site_code,site_name,name,data,data->>'employeeId' AS employee_id FROM hr_employee_master_register
           WHERE id=$1 AND ($2::uuid[] IS NULL OR site_id=ANY($2)) AND ${isEmployeeEntry} FOR UPDATE`, [id,scope]);
         const entry = result.rows[0];
-        if (!entry) throw fail('Employee entry not found.',404);
+        if (!entry) {
+          // A joined employee with no Excel line (JOINING_ONLY_LOCKS): the joining form is the only record, saved as
+          // Update Existing Employee saves it (its rights, site, version, checks and audit: writeJoined).
+          const form = (await db.query(`SELECT e.id,e.version,COALESCE(s.code,'') AS site_code,${joinedData()} AS data ${joinedFrom} AND e.id=$1
+            AND ($2::uuid[] IS NULL OR s.id=ANY($2))`, [id,scope])).rows[0];
+          if (!form) throw fail('Employee entry not found.',404);
+          if (form.version!==input.version) throw fail('The joining form of this employee changed while you were editing. Close and reopen Edit before saving.',409);
+          if (Object.keys(sourceChanges).length) throw fail(NO_LINE,409);
+          if (siteCode!==undefined && siteCode!==form.site_code) throw fail(JOINED_LOCKS.siteCode,409);
+          const office = {};
+          for (const [field,value] of Object.entries(changes)) {
+            if (String(value)===String(field==='employeeId'?displayEmployeeId(form.data?.[field]):form.data?.[field]??'')) continue;
+            if (!JOINED_WRITES[field]) throw fail(JOINING_ONLY_LOCKS[field]??NO_LINE,409);
+            office[JOINED_WRITES[field]]=value;
+          }
+          if (!Object.keys(office).length) throw fail('Make a change before saving.');
+          if (!writeJoined) throw fail('Saving the joining form from Employee Master is not available here.',503);
+          await writeJoined(db,profile,form.id,form.version,office);
+          await db.query('COMMIT');
+          return {saved:true,joiningForm:Object.keys(office)};
+        }
         if (entry.version!==input.version) throw fail('This entry changed while you were editing. Close and reopen it before saving.',409);
         // A line listed with a joined employee (JOINED_WRITES): its joining form's details are saved on the joining form.
         const joined = (await joinedMatches(db,[id])).get(String(id));
