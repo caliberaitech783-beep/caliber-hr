@@ -133,19 +133,55 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
      JOINED_WRITES in employee-master-register.mjs). Saved exactly as Update Existing Employee saves it, inside the caller's
      transaction. A designation or reporting manager set by an Employee Transfer (designationTitle, reportingManagerName)
      comes before the form's own in every list, so it takes the new value too. */
-  async function writeJoinedFromMaster(db,profile,id,version,officeData){
+  /* extra (owner, 18 Dec 2026: "make everything editable in employee master"), what Update Existing Employee itself never
+     changes: {siteCode} moves the form to another site at once, kept as an approved Employee Transfer marked "Employee
+     Master edit" (no approval route, nobody is told); {status:'LEFT'|'ACTIVE'} closes the form or opens it again;
+     {leavingDate}. Each is audited. */
+  async function writeJoinedFromMaster(db,profile,id,version,officeData,extra={}){
     authorize(profile,'employees',true);
-    officeData=await checkEmployeeDetails(officeData);
+    const details=Object.keys(officeData??{}).length>0;
+    if(details)officeData=await checkEmployeeDetails(officeData);
     const record=(await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind='employees' FOR UPDATE",[id])).rows[0];
     if(!record)throw problem('The joining form of this employee was not found.',404);
     await locationAccess(db,profile,'employees',record.data,id);
-    if(record.status!=='ACTIVE')throw problem(`The joining form of ${record.name} is ${record.status==='INACTIVE'?'closed (LEFT)':record.status}: only an active employee's joining form can be changed.`,409);
+    // A closed (LEFT) form takes only its leaving date, or everything once it is opened again in the same save.
+    const reopened=record.status==='INACTIVE'&&extra.status==='ACTIVE',dateOnly=record.status==='INACTIVE'&&!details&&!extra.siteCode&&extra.status===undefined;
+    if(record.status!=='ACTIVE'&&!reopened&&!dateOnly)throw problem(`The joining form of ${record.name} is ${record.status==='INACTIVE'?'closed (LEFT)':record.status}: only an active employee's joining form can be changed.`,409);
     if(record.version!==Number(version))throw problem('The joining form of this employee changed. Close and reopen it before saving.',409);
-    const saved=await writeEmployeeDetails(db,profile,record,officeData,'UPDATE');
-    const titles={};
-    if(Object.hasOwn(officeData,'Designation *')&&String(saved.data.designationTitle??'').trim())titles.designationTitle=officeData['Designation *'];
-    if(Object.hasOwn(officeData,'Reporting To')&&String(saved.data.reportingManagerName??'').trim())titles.reportingManagerName=officeData['Reporting To'];
-    if(Object.keys(titles).length)await db.query('UPDATE hr_records SET data=data||$2::jsonb WHERE id=$1',[id,JSON.stringify(titles)]);
+    let saved=record;
+    if(details){
+      saved=await writeEmployeeDetails(db,profile,record,officeData,'UPDATE');
+      const titles={};
+      if(Object.hasOwn(officeData,'Designation *')&&String(saved.data.designationTitle??'').trim())titles.designationTitle=officeData['Designation *'];
+      if(Object.hasOwn(officeData,'Reporting To')&&String(saved.data.reportingManagerName??'').trim())titles.reportingManagerName=officeData['Reporting To'];
+      if(Object.keys(titles).length)await db.query('UPDATE hr_records SET data=data||$2::jsonb WHERE id=$1',[id,JSON.stringify(titles)]);
+    }
+    const patch={},detail={code:record.code,source:'Employee Master',fields:[]},today=new Date(Date.now()+19800000).toISOString().slice(0,10);
+    let status=saved.status;
+    if(extra.siteCode){
+      const site=(await db.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites' AND code=$1 AND status='ACTIVE'",[extra.siteCode])).rows[0];
+      const allowed=await siteIds(db,profile);
+      if(!site||(allowed!==null&&!allowed.includes(site.id)))throw problem('The selected site is outside your access or is inactive.',403);
+      const fromId=String(saved.data.siteId??'');
+      if(fromId!==site.id){
+        const from=fromId?(await db.query("SELECT name FROM hr_records WHERE kind='sites' AND id::text=$1",[fromId])).rows[0]?.name??'':'';
+        // The move as an approved transfer, so HR's list of transfers and the trip card reports know of it.
+        const code=await nextRequestCode(db,'employeeTransfers','',{employeeId:String(id),empCode:record.code,transferDate:today}),transferId=randomUUID(),reason='Site changed in Employee Master › Edit';
+        await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1,'employeeTransfers',$2,$3,$4,'APPROVED',$5,$5)",
+          [transferId,code,reason,{code,name:reason,employeeId:String(id),registerId:'',empCode:record.code,employeeName:saved.name,transferDate:today,fromSiteId:fromId,toSiteId:site.id,source:'Employee Master edit',requestedBy:profile.actor},profile.actor]);
+        Object.assign(patch,{siteId:site.id,transferredFromSiteId:fromId,lastTransferId:transferId,lastTransferDate:today});
+        Object.assign(detail,{site:{from,to:site.name,transfer:code}});detail.fields.push('site');
+      }
+    }
+    if(extra.status==='LEFT'&&status!=='INACTIVE'){status='INACTIVE';detail.status={from:saved.status,to:'LEFT'};detail.fields.push('status');}
+    if(extra.status==='ACTIVE'&&status==='INACTIVE'){status='ACTIVE';detail.status={from:'LEFT',to:'ACTIVE'};detail.fields.push('status');if(extra.leavingDate===undefined&&String(saved.data.leavingDate??''))extra={...extra,leavingDate:''};}
+    if(extra.leavingDate!==undefined&&extra.leavingDate!==String(saved.data.leavingDate??'')){
+      if(extra.leavingDate&&!/^\d{4}-\d{2}-\d{2}$/.test(extra.leavingDate))throw problem('Leaving date must be a date.');
+      patch.leavingDate=extra.leavingDate;detail.leavingDate={from:String(saved.data.leavingDate??''),to:extra.leavingDate};detail.fields.push('leavingDate');
+    }
+    if(!detail.fields.length)return saved;
+    saved=(await db.query('UPDATE hr_records SET data=data||$2::jsonb,status=$3,version=version+1,updated_by=$4,updated_at=now() WHERE id=$1 RETURNING *',[id,JSON.stringify(patch),status,profile.actor])).rows[0];
+    await audit(db,profile.actor,'UPDATE','employees',id,detail);
     return saved;
   }
 

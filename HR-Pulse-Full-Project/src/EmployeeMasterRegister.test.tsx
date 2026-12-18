@@ -299,31 +299,32 @@ it('gives an Edit action to employees who joined through HR Pulse',async()=>{
 });
 
 // Owner, 18 Dec 2026 (CMLL22675: Edit only said "This employee joined through HR Pulse…"): "give this edit option
-// enabled in employee master". The dialog opens and saves on the joining form; what it cannot keep is greyed.
-it('edits an employee who joined through HR Pulse and has no Excel line',async()=>{
+// enabled in employee master", then "still unable to edit site office make everything editable in employee master".
+// The dialog opens and saves on the joining form; only the Employee ID (and the Non-HPC fixed salary box) is greyed.
+it('edits everything of an employee who joined through HR Pulse and has no Excel line',async()=>{
   let saved:unknown;
-  const sites=[{code:'WCL-MAJRI',label:'Majri OB'}];
+  const sites=[{code:'WCL-MAJRI',label:'Majri OB'},{code:'CMLL-CO',label:'Nagpur Corporate Office'}];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
     if (options?.method==='PATCH') { saved=JSON.parse(String(options.body)); return Response.json({saved:true,joiningForm:['Designation *']}); }
     if (url.endsWith('?edit=1')) return Response.json({name:'New Joiner',version:7,siteCode:'WCL-MAJRI',sites,source:'joining',canRemove:false,
-      fields:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',status:'ACTIVE',salaryScheme:'HPC'},sourceColumns:[],sourceValues:{},
+      fields:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',status:'ACTIVE',salaryScheme:'HPC Rate (Govt daily wage)',skill:'1409'},sourceColumns:[],sourceValues:{},
       joined:{code:'CMLL22501',status:'ACTIVE',version:7},
-      locked:{employeeId:'The Employee ID is the joining form\'s Employee Code, which cannot be changed.',status:'Status of a joined employee changes through the exit, not here.',
-        salaryScheme:'Change the salary under Update Existing Employee › Salary Details.',weeklyOff:'This employee has no Excel line in Employee Master: change it under Update Existing Employee.'}});
+      locked:{employeeId:'The Employee ID is the joining form\'s Employee Code, which cannot be changed.',fixedSalary:'The Non-HPC fixed salary of a joined employee is its Monthly Gross Salary: change that.'}});
     return Response.json({rows:[{id:'joined-1',name:'New Joiner',employeeId:'CMLL22501',site:'Majri OB',designation:'Tipper Driver',source:'joining'}],total:1,pageSize:50,sites,canImport:false});
   }));
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Edit details for New Joiner'}));
-  expect(await screen.findByRole('note',{name:'Joined through HR Pulse'})).toHaveTextContent('This employee has no Excel line');
+  expect(await screen.findByRole('note',{name:'Joined through HR Pulse'})).toHaveTextContent('Only the Employee ID cannot be changed');
   expect(screen.getByLabelText(/^Employee ID/)).toBeDisabled();
-  expect(screen.getByLabelText(/^Salary Scheme/)).toBeDisabled();
-  expect(screen.getByLabelText(/^Weekly Off/)).toBeDisabled();
+  expect(screen.getByLabelText(/^Non-HPC Fixed Salary/)).toBeDisabled();
+  for (const label of [/^Salary Scheme/,/^Skill/,/^Monthly Gross Salary/,/^Status/,/^Weekly Off/,/^Camp \/ Non-Camp/,/^Leaving date/,/^Site \/ Office/]) expect(screen.getByLabelText(label)).toBeEnabled();
   expect(screen.queryByRole('region',{name:'Remove this line'})).toBeNull();
-  const designation=screen.getByLabelText(/^Designation/);
-  expect(designation).toBeEnabled();
-  fireEvent.change(designation,{target:{value:'Dumper Operator'}});
+  fireEvent.change(screen.getByLabelText(/^Designation/),{target:{value:'Dumper Operator'}});
+  fireEvent.change(screen.getByLabelText(/^Site \/ Office/),{target:{value:'CMLL-CO'}});
+  fireEvent.change(screen.getByLabelText(/^Weekly Off/),{target:{value:'Monday'}});
+  fireEvent.change(screen.getByLabelText(/^Status/),{target:{value:'LEFT'}});
   fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
-  await waitFor(()=>expect(saved).toEqual({version:7,joinedVersion:7,changes:{designation:'Dumper Operator'}}));
+  await waitFor(()=>expect(saved).toEqual({version:7,joinedVersion:7,changes:{designation:'Dumper Operator',status:'LEFT',siteCode:'CMLL-CO',weeklyOff:'Monday'}}));
 });
 
 // Owner, 2 Dec 2026: "add camp/non-camp column in employee master", so the Mess Master reaches the salary of a person

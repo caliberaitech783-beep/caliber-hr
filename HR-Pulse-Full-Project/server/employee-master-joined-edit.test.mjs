@@ -53,7 +53,7 @@ function registerPool({joined=form(),writes=[],joinedWrites=[]}={}) {
     if (sql.includes('FROM hr_employee_master_register')) return {rowCount:1,rows:[{name:'BANSH KUMAR PATEL',sources:line().data.sources,fields:(({sources:_,...rest})=>rest)(line().data)}]};
     return {rows:[]};
   }};
-  const writeJoined = async(_db,profile,id,version,office)=>{joinedWrites.push({actor:profile.actor,id,version,office});};
+  const writeJoined = async(_db,profile,id,version,office,extra={})=>{joinedWrites.push({actor:profile.actor,id,version,office,...(Object.keys(extra).length?{extra}:{})});};
   return createEmployeeMasterRegister(pool,{writeJoined});
 }
 
@@ -71,7 +71,8 @@ test('View and Edit show what the list shows: the joining form\'s details, the l
   // Aadhaar and the rest of the joining form never leave the server in this dialog.
   assert.equal(edit.fields.officeData,undefined);
   assert.deepEqual(edit.joined,{code:'CMLL18535',status:'ACTIVE',version:4});
-  assert.deepEqual(Object.keys(edit.locked).sort(),['employeeId','salaryScheme','siteCode','status']);
+  // Owner, 18 Dec 2026 ("make everything editable in employee master"): only the Employee ID stays locked.
+  assert.deepEqual(Object.keys(edit.locked).sort(),['employeeId']);
   // A line nobody joined on is as before.
   const plain = await registerPool({joined:null}).employeeMasterRegisterDetails(admin,lineId,true);
   assert.equal(plain.joined,undefined);
@@ -96,16 +97,29 @@ test('Edit saves the joining form\'s details on the joining form and the rest on
   assert.equal(joinedWrites.length,2);
 });
 
-test('Edit refuses what only the joining form\'s screens change, and a joining form changed meanwhile', async()=>{
+// Owner, 18 Dec 2026: "still unable to edit site office make everything editable in employee master".
+test('Edit saves salary, status and site of a joined employee on the joining form; only the Employee ID is refused', async()=>{
   const writes = [], joinedWrites = [];
   const service = registerPool({writes,joinedWrites});
-  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{salaryScheme:'NON-HPC'}}),{status:409,message:/Salary Details/});
+  // The form holds the scheme: it is saved there as the joining form keeps it.
+  assert.deepEqual(await service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{salaryScheme:'NON-HPC'}}),
+    {saved:true,joiningForm:['Salary Type','Salary Structure /Scheme']});
+  assert.deepEqual(joinedWrites.at(-1).office,{'Salary Type':'NON','Salary Structure /Scheme':'Non-HPC (Fixed monthly salary)'});
+  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{salaryScheme:'Piece rate'}}),{status:400,message:/HPC, NON-HPC or Site Staff/});
+  // Status and the leaving date close the form; the line keeps the date too.
+  assert.deepEqual(await service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{status:'left',leavingDate:'2026-12-18'}}),
+    {saved:true,joiningForm:['status','leavingDate']});
+  assert.deepEqual(joinedWrites.at(-1),{actor:'hr-test',id:formId,version:4,office:{},extra:{status:'LEFT',leavingDate:'2026-12-18'}});
+  assert.deepEqual(JSON.parse(writes.at(-1)[1]),{leavingDate:'2026-12-18'});
+  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{status:'Gone'}}),{status:400,message:/ACTIVE or LEFT/});
+  // A site move goes to the form, and the line moves as any line does (here the login has no such site).
+  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{siteCode:'NCL-JAYANT'}}),{status:403});
+  assert.deepEqual(joinedWrites.at(-1).extra,{siteCode:'NCL-JAYANT'});
+  const before = [writes.length,joinedWrites.length];
   await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{employeeId:'CMLL18536'}}),{status:409,message:/Employee Code/});
-  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{status:'LEFT'}}),{status:409,message:/exit/});
-  await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{siteCode:'NCL-JAYANT'}}),{status:409,message:/Employee Transfer/});
   await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:3,changes:{designation:'X'}}),{status:409,message:/joining form of this employee changed/});
   await assert.rejects(service.updateEmployeeMasterRegister(admin,lineId,{version:3,changes:{designation:'X'}}),{status:409});
-  assert.deepEqual([writes.length,joinedWrites.length],[0,0]);
+  assert.deepEqual([writes.length,joinedWrites.length],before);
 });
 
 function updatePool({joined=form(),refuse=null}={}) {
@@ -179,4 +193,50 @@ test('Import Bank Details saves a joined employee\'s bank details on the joining
   assert.deepEqual(await service.importEmployeeBankDetails(admin,[{employeeId:'CMPL18535',name:'Bansh Kumar Patel',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'12345678901',branch:'',aFormNo:''}]),{updated:1});
   assert.deepEqual(joinedWrites,[{id:formId,version:4,office:{'Bank Name':'SBI','IFSC Code':'SBIN0001234','New Account No':'12345678901'}}]);
   assert.equal(writes.length,0);
+});
+
+// Owner, 18 Dec 2026: "still unable to edit site office make everything editable in employee master". The whole service:
+// a joined employee with no Excel line moves site, is marked LEFT and is opened again from Employee Master's Edit.
+test('the service moves a joined employee to another site, closes the form and opens it again, each with its audit', async()=>{
+  const {createService} = await import('./service.mjs');
+  const head = {actor:'hr-head',name:'HR Head',permissions:{hrDesktopAccess:['Master Configuration','Employee Master','Employee Onboarding','Employee Management']}};
+  const majri = '20000000-0000-4000-8000-0000000000a1', office = '20000000-0000-4000-8000-0000000000a2';
+  const record = {id:formId,kind:'employees',code:'CMLL22675',name:'Shubham Kumar',status:'ACTIVE',version:5,data:{siteId:majri,officeData:{'Mobile *':'9000000001'}}};
+  const statements = [];
+  const query = async(sql,params)=>{
+    statements.push({sql,params});
+    if (sql.includes('FROM hr_employee_master_register')&&!sql.includes('FROM hr_records e')) return {rows:[],rowCount:0};
+    if (sql.includes('FROM hr_records e')) return {rowCount:1,rows:[{id:formId,version:record.version,site_code:'WCL-MAJRI',
+      data:{employeeId:record.code,name:record.name,status:record.status==='INACTIVE'?'LEFT':'ACTIVE',leavingDate:record.data.leavingDate??''}}]};
+    if (sql.startsWith("SELECT * FROM hr_records WHERE id=$1 AND kind='employees' FOR UPDATE")) return {rows:[structuredClone(record)]};
+    if (sql.startsWith("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites'")) return {rows:params[0]==='CMLL-CO'?[{id:office,code:'CMLL-CO',name:'Nagpur Corporate Office'}]:[]};
+    if (sql.startsWith("SELECT name FROM hr_records WHERE kind='sites'")) return {rows:[{name:'Majri OC'}]};
+    if (sql.includes('AS next FROM hr_records')) return {rows:[{next:12}]};
+    if (sql.startsWith("SELECT code FROM hr_records WHERE id::text=$1 AND kind='employees'")) return {rows:[{code:record.code}]};
+    if (sql.startsWith('UPDATE hr_records SET data=data||$2::jsonb,status=$3')) {
+      Object.assign(record.data,JSON.parse(params[1]));record.status=params[2];record.version++;
+      return {rows:[structuredClone(record)],rowCount:1};
+    }
+    return {rows:[],rowCount:0};
+  };
+  const service = createService({query,connect:async()=>({query,release(){}})});
+  const sent = name=>statements.filter(({sql})=>sql.includes(name));
+  // The site: the form moves at once and the move is kept as an approved transfer.
+  assert.deepEqual(await service.updateEmployeeMasterRegister(head,formId,{version:5,changes:{siteCode:'CMLL-CO'}}),{saved:true,joiningForm:['siteCode']});
+  assert.deepEqual([record.data.siteId,record.data.transferredFromSiteId,record.version],[office,majri,6]);
+  const transfer = sent("'employeeTransfers',$2,$3,$4,'APPROVED'")[0].params;
+  assert.match(transfer[1],/^TR0012\/\d\d-\d\d-\d{4}\/CMLL22675$/);
+  assert.deepEqual([transfer[3].fromSiteId,transfer[3].toSiteId,transfer[3].source,transfer[3].employeeId],[majri,office,'Employee Master edit',formId]);
+  const audits = ()=>sent('INSERT INTO hr_audit').map(({params})=>params[4]);
+  assert.deepEqual(audits().at(-1).fields,['site']);
+  assert.deepEqual([audits().at(-1).site.from,audits().at(-1).site.to],['Majri OC','Nagpur Corporate Office']);
+  await assert.rejects(service.updateEmployeeMasterRegister(head,formId,{version:6,changes:{siteCode:'NO-SUCH'}}),{status:403});
+  // LEFT with the leaving date closes the form.
+  await service.updateEmployeeMasterRegister(head,formId,{version:6,changes:{status:'LEFT',leavingDate:'2026-12-18'}});
+  assert.deepEqual([record.status,record.data.leavingDate,audits().at(-1).fields],['INACTIVE','2026-12-18',['status','leavingDate']]);
+  // A closed form takes no other change until it is opened again; ACTIVE opens it and clears the leaving date.
+  await assert.rejects(service.updateEmployeeMasterRegister(head,formId,{version:7,changes:{siteCode:'CMLL-CO',contact:'9000000002'}}),{status:409,message:/closed \(LEFT\)/});
+  await service.updateEmployeeMasterRegister(head,formId,{version:7,changes:{status:'ACTIVE'}});
+  assert.deepEqual([record.status,record.data.leavingDate,record.version],['ACTIVE','',8]);
+  await assert.rejects(service.updateEmployeeMasterRegister(head,formId,{version:8,changes:{leavingDate:'18/12/2026'}}),{status:400,message:/must be a date/});
 });

@@ -363,24 +363,25 @@ test('Employee Master lists the employees who joined through HR Pulse with the i
 });
 
 // Owner, 18 Dec 2026 (CMLL22675, Shubham Kumar: Edit said "This employee joined through HR Pulse…"): "give this edit
-// option enabled in employee master". A joined employee with no Excel line is edited here, saved on the joining form.
+// option enabled in employee master", then "still unable to edit site office make everything editable in employee
+// master". A joined employee with no Excel line is edited here, saved on the joining form; only the Employee ID is locked.
 test('a joined employee with no Excel line is viewed with work details only and edited on the joining form',async()=>{
   const id = '20000000-0000-4000-8000-000000000001';
   const fields = {employeeId:'CMPL22501',name:'New Joiner',designation:'Tipper Driver',workingHours:'12 hours',bankName:'SBI',accountNo:'00123',ifscCode:'SBIN0001234',branch:'Majri',aFormNo:'AF-1',
     salaryScheme:'HPC',officeData:{'Aadhaar No. *':'123412341234'}};
-  const form = {id,name:'New Joiner',code:'CMPL22501',status:'ACTIVE',version:7,site_code:'WCL-MAJRI',fields,data:fields};
+  const form = {id,name:'New Joiner',code:'CMPL22501',status:'ACTIVE',version:7,site_code:'WCL-MAJRI',fields:{...fields,status:'ACTIVE'},data:{...fields,status:'ACTIVE'}};
   const joinedWrites = [], statements = [];
   const query = async(sql)=>{
     statements.push(sql);
-    if (sql.startsWith('SELECT id,code')) return {rows:[{id:'s1',code:'WCL-MAJRI'}]};
+    if (sql.startsWith('SELECT code,name')) return {rows:[{code:'WCL-MAJRI',name:'Majri OC'},{code:'CMLL-CO',name:'Nagpur Corporate Office'}]};
     if (sql.includes('FROM hr_employee_master_register')&&!sql.includes('FROM hr_records e')) return {rows:[],rowCount:0};
     if (sql.includes('FROM hr_records e')) { assert.match(sql,/e\.id=\$1/); return {rowCount:1,rows:[form]}; }
     return {rows:[],rowCount:0};
   };
   const service = createEmployeeMasterRegister({query,connect:async()=>({query,release(){}})},
-    {writeJoined:async(_db,profile,formId,version,office)=>{joinedWrites.push({actor:profile.actor,formId,version,office});}});
+    {writeJoined:async(_db,profile,formId,version,office,extra={})=>{joinedWrites.push({actor:profile.actor,formId,version,office,extra});}});
   assert.deepEqual(await service.employeeMasterRegisterDetails(admin,id),{name:'New Joiner',source:'joining',sources:[],
-    fields:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',workingHours:'12 hours',salaryScheme:'HPC'}});
+    fields:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',workingHours:'12 hours',salaryScheme:'HPC',status:'ACTIVE'}});
   const edit = await service.employeeMasterRegisterDetails(admin,id,true);
   assert.equal(edit.version,7);
   assert.equal(edit.source,'joining');
@@ -391,23 +392,27 @@ test('a joined employee with no Excel line is viewed with work details only and 
   assert.equal(edit.fields.accountNo,'00123');
   // Aadhaar and the rest of the joining form never leave the server.
   assert.equal(edit.fields.officeData,undefined);
-  for (const field of ['employeeId','status','siteCode','salaryScheme','skill','weeklyOff','monthlyGrossSalary','fixedSalary','joiningDate','leavingDate','accommodation','messPlan']) assert.ok(edit.locked[field],field);
-  for (const field of ['name','designation','department','contact','email','workingHours','bankName','accountNo']) assert.equal(edit.locked[field],undefined,field);
+  assert.deepEqual(Object.keys(edit.locked).sort(),['employeeId','fixedSalary']);
+  // Every active site of the login, not only the seven mines.
+  assert.deepEqual(edit.sites,[{code:'WCL-MAJRI',label:'Majri OB'},{code:'CMLL-CO',label:'Nagpur Corporate Office'}]);
 
   // What the dialog sends back unchanged is no change; the rest goes to the joining form.
-  assert.deepEqual(await service.updateEmployeeMasterRegister(admin,id,{version:7,joinedVersion:7,changes:{designation:'Dumper Operator',contact:'9876543210',employeeId:'CMLL22501'}}),
-    {saved:true,joiningForm:['Designation *','Mobile *']});
-  assert.deepEqual(joinedWrites,[{actor:'hr-test',formId:id,version:7,office:{'Designation *':'Dumper Operator','Mobile *':'9876543210'}}]);
+  assert.deepEqual(await service.updateEmployeeMasterRegister(admin,id,{version:7,joinedVersion:7,changes:{designation:'Dumper Operator',contact:'9876543210',employeeId:'CMLL22501',
+    salaryScheme:'Site Staff',skill:'C – Skilled',monthlyGrossSalary:'₹30,000',weeklyOff:'Monday',accommodation:'Non-Camp',status:'LEFT',leavingDate:'2026-12-18',siteCode:'CMLL-CO'}}),
+    {saved:true,joiningForm:['Designation *','Mobile *','Salary Type','Salary Structure /Scheme','Skill Category','Monthly Gross Salary','Weekly Off','Accommodation Category','siteCode','status','leavingDate']});
+  assert.deepEqual(joinedWrites,[{actor:'hr-test',formId:id,version:7,
+    office:{'Designation *':'Dumper Operator','Mobile *':'9876543210','Salary Type':'SITE_STAFF','Salary Structure /Scheme':'SITE_STAFF (Non-HPC, PH not paid)','Skill Category':'1409',
+      'Monthly Gross Salary':'30000','Weekly Off':'Monday','Accommodation Category':'NonCamp'},
+    extra:{siteCode:'CMLL-CO',status:'LEFT',leavingDate:'2026-12-18'}}]);
   assert.equal(statements.at(-1),'COMMIT');
   assert(!statements.some(sql=>sql.includes('UPDATE hr_employee_master_register')));
-  // Refused: what only the joining form's own screens change, anything with no line to keep it, and a changed form.
   const refuse = (input,expected)=>assert.rejects(service.updateEmployeeMasterRegister(admin,id,{version:7,...input}),expected);
-  await refuse({changes:{salaryScheme:'NON-HPC'}},{status:409,message:/Salary Details/});
   await refuse({changes:{employeeId:'CMLL22502'}},{status:409,message:/Employee Code/});
-  await refuse({changes:{status:'LEFT'}},{status:409,message:/exit/});
-  await refuse({changes:{siteCode:'NCL-JAYANT'}},{status:409,message:/Employee Transfer/});
-  await refuse({changes:{weeklyOff:'Monday'}},{status:409,message:/no Excel line/});
+  await refuse({changes:{fixedSalary:'30000'}},{status:409,message:/Monthly Gross Salary/});
   await refuse({changes:{name:'New Joiner'},sourceChanges:{NOMINEENAME:'X'}},{status:409,message:/no Excel line/});
+  await refuse({changes:{skill:'Z'}},{status:400,message:/A, B, C or D/});
+  await refuse({changes:{status:'Gone'}},{status:400,message:/ACTIVE or LEFT/});
+  await refuse({changes:{salaryScheme:'Piece rate'}},{status:400,message:/HPC, NON-HPC or Site Staff/});
   await refuse({changes:{designation:'Tipper Driver'}},{status:400,message:'Make a change before saving.'});
   await assert.rejects(service.updateEmployeeMasterRegister(admin,id,{version:6,changes:{designation:'X'}}),{status:409,message:/joining form of this employee changed/});
   assert.equal(joinedWrites.length,1);

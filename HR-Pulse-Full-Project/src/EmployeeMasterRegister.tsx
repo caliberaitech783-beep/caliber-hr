@@ -220,10 +220,10 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
     </div>
     <p>{employee.name}</p>
     {snapshot?.joined && <p className="hint" role="note" aria-label="Joined through HR Pulse">
-      Joined through HR Pulse (joining form {snapshot.joined.code}, {snapshot.joined.status}). Name, department, designation, category,
-      reporting to, contact, email, working hours, A-Form No. and bank details are saved on the joining form, as Update Existing
-      Employee saves them. Greyed fields are changed only there.
-      {snapshot.source==='joining'&&' This employee has no Excel line, so nothing else is kept here.'}
+      Joined through HR Pulse (joining form {snapshot.joined.code}, {snapshot.joined.status}). What you change here is saved on the joining
+      form, as Update Existing Employee saves it. A new Site / Office moves the employee at once and is kept as an approved
+      Employee Transfer; Status is ACTIVE or LEFT. Only the Employee ID cannot be changed.
+      {snapshot.source==='joining'&&' This employee has no Excel line, so there are no workbook columns here.'}
     </p>}
     {error && <p role="alert" className="error">{error}</p>}
     {!snapshot && !error && <p role="status">Loading employee details…</p>}
@@ -268,7 +268,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
         <label>Site / Office
           <select value={values.siteCode} disabled={saving||!!snapshot.locked?.siteCode} title={snapshot.locked?.siteCode} onChange={event=>setValues({...values,siteCode:event.target.value})}>
             {!snapshot.sites.some(site=>site.code===snapshot.siteCode) &&
-              <option value={snapshot.siteCode}>{employee.site}</option>}
+              <option value={snapshot.siteCode}>{employee.site||'Not set'}</option>}
             {siteChoices(snapshot.sites,site=>({value:site.code,name:site.label,code:site.code}),values.siteCode).filter(choice=>choice.value!==snapshot.siteCode||snapshot.sites.some(site=>site.code===snapshot.siteCode)).map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
           </select>
         </label>

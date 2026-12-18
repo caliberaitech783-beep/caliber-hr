@@ -1,5 +1,5 @@
 import {employeeRegisterPage,employeeRegisterLabels,statusKeySql} from './employee-register-page.mjs';
-import {displaySalaryClassification,salarySchemeCode,salaryAmount} from './salary-classification.mjs';
+import {displaySalaryClassification,salarySchemeCode,salaryAmount,skillCode,isSiteStaffScheme} from './salary-classification.mjs';
 import {payrollClassification} from './payroll-classification.mjs';
 import { randomUUID } from 'node:crypto';
 import { grantedMenus } from './modules.mjs';
@@ -233,6 +233,13 @@ async function availableSites(db, scope) {
   return result.rows;
 }
 
+/** Every active site of the login, for a joined employee's Site / Office (the seven mines, the offices, Lalpeth…). */
+async function formSites(db, scope) {
+  const result = await db.query(`SELECT code,name FROM hr_records WHERE kind='sites' AND status='ACTIVE' AND code<>''
+    AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY name`, [scope]);
+  return result.rows.map(({code,name})=>({code,label:siteNames[code]||name}));
+}
+
 function parseChanges(input, allowed, messMaster=null) {
   if (!Number.isInteger(input.version) || input.version < 1 || !input.changes ||
       typeof input.changes !== 'object' || Array.isArray(input.changes)) throw fail('Invalid employee changes.');
@@ -253,7 +260,8 @@ function parseChanges(input, allowed, messMaster=null) {
   }
   if (!Object.keys(changes).length&&!Object.keys(sourceChanges).length) throw fail('Make a change before saving.');
   if (changes.name==='') throw fail('Name is required.');
-  if (changes.siteCode!==undefined && !Object.hasOwn(siteNames,changes.siteCode)) throw fail('Select a valid site.');
+  // The seven mines for an Excel line (availableSites); a joined employee's form may be at any active site (offices, Lalpeth).
+  if (changes.siteCode!==undefined && !/^[A-Za-z0-9_-]{1,40}$/.test(changes.siteCode)) throw fail('Select a valid site.');
   if (changes.leavingDate && !isDate(changes.leavingDate)) throw fail('Leaving date must be a date.');
   // Working Hours of a register line (owner, 28 Nov 2026): one of Working Hour Master's hours, or blank.
   if (changes.workingHours!==undefined) { if (workingHoursProblem(changes.workingHours,allowed)) throw fail(workingHoursProblem(changes.workingHours,allowed)); changes.workingHours = normalizeWorkingHours(changes.workingHours,allowed); }
@@ -325,6 +333,7 @@ export const joinedData = (includeGross=false) => `jsonb_build_object(
   'skill',COALESCE(${office('Skill Category')},''),
   ${includeGross?`'monthlyGrossSalary',${office('Monthly Gross Salary')},`:''}
   'workingHours',COALESCE(${office('Working Hours *')},''),
+  'weeklyOff',COALESCE(${office('Weekly Off')},''),
   'accommodation',COALESCE(${office('Accommodation Category')},''),
   'messPlan',COALESCE(${office('Mess Plan')},''),
   'officeData',COALESCE(e.data->'officeData','{}'::jsonb),
@@ -364,10 +373,47 @@ export const JOINED_LOCKS = Object.freeze({
   messPlan:'Change the Mess Plan under Update Existing Employee › Salary Details.',
   siteCode:'A site move of a joined employee is an Employee Transfer.',
 });
-/* A joined employee with no Excel line (owner, 18 Dec 2026: "give this edit option enabled in employee master"): Edit opens
-   and saves JOINED_WRITES on the joining form. There is no line to keep anything else on, so every other field is locked. */
+/* Everything of a joined employee is edited in Employee Master (owner, 18 Dec 2026: "give this edit option enabled in
+   employee master", then, shown the greyed boxes, "still unable to edit site office make everything editable in employee
+   master"). Edit of a line from the joining form alone, and of an Excel line listed with a joined employee, saves on the
+   joining form (service.mjs writeJoinedFromMaster):
+   - JOINED_WRITES and FORM_WRITES as Update Existing Employee saves them; Salary Scheme and Skill as the form keeps them;
+   - Site / Office: the form moves at once, kept as an approved Employee Transfer marked "Employee Master edit";
+   - Status ACTIVE / LEFT and the leaving date: the form is closed or opened again.
+   Only the Employee ID stays locked: attendance, loans, assets and Pulse-II's trip cards are all kept by the number. */
 const NO_LINE = 'This employee has no Excel line in Employee Master: change it under Update Existing Employee.';
-export const JOINING_ONLY_LOCKS = Object.freeze({...JOINED_LOCKS,weeklyOff:NO_LINE,monthlyGrossSalary:JOINED_LOCKS.salaryScheme,fixedSalary:JOINED_LOCKS.salaryScheme});
+export const EDIT_LOCKS = Object.freeze({employeeId:JOINED_LOCKS.employeeId});
+export const JOINING_ONLY_LOCKS = Object.freeze({...EDIT_LOCKS,fixedSalary:'The Non-HPC fixed salary of a joined employee is its Monthly Gross Salary: change that.'});
+const FORM_WRITES = Object.freeze({weeklyOff:'Weekly Off',monthlyGrossSalary:'Monthly Gross Salary',accommodation:'Accommodation Category',messPlan:'Mess Plan'});
+// The joining form keeps the skill as its HPC rate and the scheme as its Salary Type with the type's own words (src/salaryCalc.ts).
+const SKILL_RATES = Object.freeze({A:'1341',B:'1375',C:'1409',D:'1443'});
+const SCHEME_TYPES = Object.freeze({HPC:'HPC Rate (Govt daily wage)',NON:'Non-HPC (Fixed monthly salary)',SITE_STAFF:'SITE_STAFF (Non-HPC, PH not paid)'});
+/** What a changed Edit field saves on the joining form: {form heading: value}, or null when the form has no place for it. */
+export function formWrites(field, value) {
+  if (JOINED_WRITES[field]) return {[JOINED_WRITES[field]]:value};
+  if (field==='monthlyGrossSalary') {
+    if (value && !salaryAmount(value)) throw fail('Monthly Gross Salary must be an amount.');
+    return {[FORM_WRITES[field]]:value?String(salaryAmount(value)):''};
+  }
+  if (FORM_WRITES[field]) return {[FORM_WRITES[field]]:value};
+  if (field==='skill') {
+    const code=skillCode(value);
+    if (value && !SKILL_RATES[code]) throw fail('Skill must be A, B, C or D.');
+    return {'Skill Category':value?SKILL_RATES[code]:''};
+  }
+  if (field==='salaryScheme') {
+    const type=isSiteStaffScheme(value)?'SITE_STAFF':salarySchemeCode(value)==='HPC'?'HPC':salarySchemeCode(value)==='FIX'?'NON':'';
+    if (!type) throw fail('Salary Scheme must be HPC, NON-HPC or Site Staff. Any other scheme is set under Update Existing Employee › Salary Details.');
+    return {'Salary Type':type,'Salary Structure /Scheme':SCHEME_TYPES[type]};
+  }
+  return null;
+}
+/** Status of a joined employee as Edit takes it: ACTIVE or LEFT. */
+function formStatus(value) {
+  const status=String(value??'').trim().toUpperCase();
+  if (status!=='ACTIVE' && status!=='LEFT') throw fail('Status of a joined employee is ACTIVE or LEFT.');
+  return status;
+}
 const blank = value => value===''||value===null||value===undefined;
 /** The joining form's details without its blanks: they never hide what the Excel line holds. */
 export const nonBlank = data => Object.fromEntries(Object.entries(data??{}).filter(([,value])=>!blank(value)));
@@ -561,15 +607,15 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       if (!result.rowCount) {
         // An employee who joined through HR Pulse is listed here from the joining record: the work details are shown,
         // and the record is edited where it is kept (Corporate / HO or OB / COAL › Update Existing Employee).
-        const joined = await pool.query(`SELECT e.name,e.code,e.status,e.version,COALESCE(s.code,'') AS site_code,${joinedData()} AS fields ${joinedFrom} AND e.id=$1
+        const joined = await pool.query(`SELECT e.name,e.code,e.status,e.version,COALESCE(s.code,'') AS site_code,${joinedData(edit)} AS fields ${joinedFrom} AND e.id=$1
           AND ($2::uuid[] IS NULL OR s.id=ANY($2))`, [id,scope]);
         if (!joined.rowCount) throw fail('Employee entry not found.', 404);
         if (edit) {
-          // Edit of a joined employee with no Excel line (owner, 18 Dec 2026): the dialog opens here and saves
-          // JOINED_WRITES on the joining form; everything else is greyed with where it is changed.
+          // Edit of a joined employee with no Excel line (owner, 18 Dec 2026): everything but the Employee ID is saved
+          // on the joining form (formWrites, the site and the status).
           const row = joined.rows[0];
           const {officeData:_o,...fields} = row.fields??{};
-          const sites = (await availableSites(pool,scope)).map(({code})=>({code,label:siteNames[code]}));
+          const sites = await formSites(pool,scope);
           return {name:row.name,version:row.version,siteCode:row.site_code||'',fields:{...fields,employeeId:displayEmployeeId(fields.employeeId)},
             sourceColumns:[],sourceValues:{},sites,canRemove:false,source:'joining',
             joined:{code:displayEmployeeId(row.code),status:row.status==='INACTIVE'?'LEFT':row.status,version:row.version},locked:{...JOINING_ONLY_LOCKS}};
@@ -592,7 +638,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         const {sourceValues}=employeeSourceFields(data);
         // Removing a line is for a login with every HR site (head office), like the Excel import.
         return {name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,sites,canRemove:scope===null,
-          ...(joined?{joined:{...joinedNote,version:joined.version},locked:joinedLocks(joined.data)}:{})};
+          ...(joined?{joined:{...joinedNote,version:joined.version},locked:{...EDIT_LOCKS}}:{})};
       }
       const {officeData:_o,sourceOverrides:_s,...fields} = mergedData(entry.fields??{},joined);
       fields.employeeId=displayEmployeeId(fields.employeeId);
@@ -620,37 +666,48 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
           if (!form) throw fail('Employee entry not found.',404);
           if (form.version!==input.version) throw fail('The joining form of this employee changed while you were editing. Close and reopen Edit before saving.',409);
           if (Object.keys(sourceChanges).length) throw fail(NO_LINE,409);
-          if (siteCode!==undefined && siteCode!==form.site_code) throw fail(JOINED_LOCKS.siteCode,409);
-          const office = {};
+          const office = {}, extra = {};
+          if (siteCode!==undefined && siteCode!==form.site_code) extra.siteCode=siteCode;
           for (const [field,value] of Object.entries(changes)) {
             if (String(value)===String(field==='employeeId'?displayEmployeeId(form.data?.[field]):form.data?.[field]??'')) continue;
-            if (!JOINED_WRITES[field]) throw fail(JOINING_ONLY_LOCKS[field]??NO_LINE,409);
-            office[JOINED_WRITES[field]]=value;
+            if (field==='status') { extra.status=formStatus(value); continue; }
+            if (field==='leavingDate') { extra.leavingDate=value; continue; }
+            const write=JOINING_ONLY_LOCKS[field]?null:formWrites(field,value);
+            if (!write) throw fail(JOINING_ONLY_LOCKS[field]??NO_LINE,409);
+            Object.assign(office,write);
           }
-          if (!Object.keys(office).length) throw fail('Make a change before saving.');
+          if (!Object.keys(office).length && !Object.keys(extra).length) throw fail('Make a change before saving.');
           if (!writeJoined) throw fail('Saving the joining form from Employee Master is not available here.',503);
-          await writeJoined(db,profile,form.id,form.version,office);
+          await writeJoined(db,profile,form.id,form.version,office,extra);
           await db.query('COMMIT');
-          return {saved:true,joiningForm:Object.keys(office)};
+          return {saved:true,joiningForm:[...Object.keys(office),...Object.keys(extra)]};
         }
         if (entry.version!==input.version) throw fail('This entry changed while you were editing. Close and reopen it before saving.',409);
         // A line listed with a joined employee (JOINED_WRITES): its joining form's details are saved on the joining form.
         const joined = (await joinedMatches(db,[id])).get(String(id));
-        const joinedOffice = {};
+        const joinedOffice = {}, joinedExtra = {};
         if (joined) {
           if (input.joinedVersion!==joined.version) throw fail('The joining form of this employee changed while you were editing. Close and reopen Edit before saving.',409);
-          const locks = joinedLocks(joined.data);
-          if (siteCode!==undefined && siteCode!==entry.site_code) throw fail(locks.siteCode,409);
+          // What the form holds is saved on the form (the list shows the form's); what it leaves blank is the line's.
+          const held = joinedLocks(joined.data);
+          if (siteCode!==undefined && siteCode!==entry.site_code) joinedExtra.siteCode=siteCode;
           const shown = {...entry.data,...nonBlank(joined.data)};
           for (const field of Object.keys(changes)) {
             // A value sent back as the dialog showed it is no change (the dialog shows the joining form's).
             if (String(changes[field])===String(field==='employeeId'?displayEmployeeId(shown[field]):shown[field]??'')) { delete changes[field]; continue; }
-            if (locks[field]) throw fail(locks[field],409);
-            if (JOINED_WRITES[field]) { joinedOffice[JOINED_WRITES[field]]=changes[field]; delete changes[field]; }
+            if (EDIT_LOCKS[field]) throw fail(EDIT_LOCKS[field],409);
+            if (field==='status') { joinedExtra.status=formStatus(changes[field]); delete changes[field]; continue; }
+            // The leaving date goes to both: the form's shows first, and a cleared one must not leave the line's showing.
+            if (field==='leavingDate') { joinedExtra.leavingDate=changes[field]; continue; }
+            if (JOINED_WRITES[field] || held[field]) {
+              const write=formWrites(field,changes[field]);
+              if (!write) throw fail(held[field],409);
+              Object.assign(joinedOffice,write); delete changes[field];
+            }
           }
-          if (Object.keys(joinedOffice).length) {
+          if (Object.keys(joinedOffice).length || Object.keys(joinedExtra).length) {
             if (!writeJoined) throw fail('Saving the joining form from Employee Master is not available here.',503);
-            await writeJoined(db,profile,joined.id,joined.version,joinedOffice);
+            await writeJoined(db,profile,joined.id,joined.version,joinedOffice,joinedExtra);
           }
         }
         const allowedSourceKeys=new Set(employeeSourceColumns(sourceLabels([{data:mergedData(entry.data,joined)}])).map(column=>column.key));
@@ -667,9 +724,9 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         }
         const moving = siteCode!==undefined && siteCode!==entry.site_code;
         if (!moving && !Object.keys(changes).length&&!Object.keys(sourceChanges).length) {
-          if (!Object.keys(joinedOffice).length) throw fail('Make a change before saving.');
+          if (![...Object.keys(joinedOffice),...Object.keys(joinedExtra)].length) throw fail('Make a change before saving.');
           await db.query('COMMIT');
-          return {saved:true,joiningForm:Object.keys(joinedOffice)};
+          return {saved:true,joiningForm:[...Object.keys(joinedOffice),...Object.keys(joinedExtra)]};
         }
         const destination = moving ? (await availableSites(db,scope)).find(site=>site.code===siteCode) : undefined;
         if (moving && !destination) throw fail('The selected site is outside your access or is inactive.',403);
@@ -686,7 +743,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         await db.query("INSERT INTO hr_audit (actor,action,kind,record_id,detail) VALUES ($1,'UPDATE',$2,$3,$4)",
           [profile.actor,kind,id,{fields:editedFields}]);
         await db.query('COMMIT');
-        return {saved:true,...(Object.keys(joinedOffice).length?{joiningForm:Object.keys(joinedOffice)}:{})};
+        return {saved:true,...([...Object.keys(joinedOffice),...Object.keys(joinedExtra)].length?{joiningForm:[...Object.keys(joinedOffice),...Object.keys(joinedExtra)]}:{})};
       } catch (error) {
         await db.query('ROLLBACK');
         throw error;

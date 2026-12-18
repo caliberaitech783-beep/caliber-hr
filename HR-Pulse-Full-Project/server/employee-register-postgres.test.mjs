@@ -106,7 +106,7 @@ test('fresh database migration and 10,000-employee register stay within the API 
     assert.deepEqual(mergedView.joined,{code:'CMLL00001',status:'ACTIVE'});
     const mergedEdit=await service.employeeMasterRegisterDetails(admin,merged.rows[0].id,true);
     assert.deepEqual(mergedEdit.joined,{code:'CMLL00001',status:'ACTIVE',version:1});
-    assert.deepEqual(Object.keys(mergedEdit.locked).sort(),['employeeId','siteCode','status']);
+    assert.deepEqual(Object.keys(mergedEdit.locked).sort(),['employeeId']);
     assert.equal(mergedEdit.fields.officeData,undefined);
     const alone=(await service.employeeMasterRegister(admin,new URLSearchParams('search=Employee+00002'))).rows[0];
     assert.equal((await service.employeeMasterRegisterDetails(admin,alone.id,true)).joined,undefined);
