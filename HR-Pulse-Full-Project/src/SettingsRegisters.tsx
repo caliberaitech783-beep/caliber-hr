@@ -5,7 +5,6 @@ import ApprovalMaster from './ApprovalMaster';
 import ShiftMaster from './ShiftMaster';
 import LeaveMaster from './LeaveMaster';
 import TelegramHierarchy from './TelegramHierarchy';
-import UserAccess from './UserAccess';
 
 type Props = HRConfig & {page:string; grant:string; notice:(message:string)=>void};
 
@@ -23,7 +22,6 @@ export default function SettingsRegisters({page,grant,profile,modules,notice}:Pr
       ['policy','Shift & leave policy',!!(modules.shifts||modules.leavePolicies)],
       ['approvals','Approval hierarchy',access.has('Approval Master')],
       ['roles','User & role management',true],
-      ['access','User Access',true],
       ['audit','Audit trail',access.has('Audit Logs')],
       ['notifications','Notification setting',true],
       ['telegram','Telegram setting',true]
@@ -48,7 +46,6 @@ export default function SettingsRegisters({page,grant,profile,modules,notice}:Pr
     {key==='roles'&&<section className="data-card"><h2>User &amp; role management</h2>
       <p>Caliber Pulse manages HR user accounts and role assignments.</p>
       <a href="https://pulse.cmll.in" target="_blank" rel="noreferrer">Manage users and roles in Caliber Pulse ↗</a></section>}
-    {key==='access'&&<UserAccess grant={grant} profile={profile} notice={notice}/>}
     {key==='audit'&&<Audit grant={grant}/>}
     {key==='notifications'&&<TelegramHierarchy key={key} grant={grant} accountOnly/>}
     {key==='telegram'&&<TelegramHierarchy key={key} grant={grant}/>}

@@ -20,7 +20,7 @@ function database({users = [], roles = STARTING_ROLES.map(r => ({...r, version: 
     if (sql.includes('INSERT INTO hr_audit')) { state.audit.push({actor: p[0], action: p[1], detail: JSON.parse(p[2])}); return {rows: []}; }
     if (sql.includes("FROM hr_audit")) return {rows: state.audit.map(a => ({...a, at: '2026-12-18T05:00:00Z'})).reverse()};
     if (sql.includes('DELETE FROM hr_user_access ')) { state.users.delete(p[0]); return {rows: []}; }
-    if (sql.includes('INSERT INTO hr_user_access(')) { const old = state.users.get(p[0]); state.users.set(p[0], {actor: p[0], role: p[1], access: JSON.parse(p[2]), version: (old?.version || 0) + 1, updatedBy: p[3]}); return {rows: []}; }
+    if (sql.includes('INSERT INTO hr_user_access(')) { const old = state.users.get(p[0]); state.users.set(p[0], {actor: p[0], role: p[1], access: JSON.parse(p[2]), menus: p[3], sites: p[4], version: (old?.version || 0) + 1, updatedBy: p[5]}); return {rows: []}; }
     if (sql.includes('INSERT INTO hr_user_access_roles')) { const old = state.roles.get(p[0]); state.roles.set(p[0], {name: p[0], description: p[1], access: JSON.parse(p[2]), version: (old?.version || 0) + 1}); return {rows: []}; }
     if (sql.includes('INSERT INTO hr_user_access_logins')) { if (!state.logins.has(p[0])) state.logins.set(p[0], new Date().toISOString()); return {rows: []}; }
     if (sql.includes('UPDATE hr_user_access_settings')) { state.settings = {newFrom: p[0] ? state.settings.newFrom || new Date().toISOString() : null, telegram: p[1]}; return {rows: []}; }
@@ -30,6 +30,7 @@ function database({users = [], roles = STARTING_ROLES.map(r => ({...r, version: 
     if (sql.includes('count(*)') && sql.includes('hr_user_access')) return {rows: [{n: [...state.users.values()].filter(u => u.role === p[0]).length}]};
     if (sql.includes('FROM hr_user_access WHERE actor=$1')) return {rows: [state.users.get(p[0])].filter(Boolean)};
     if (sql.includes('FROM hr_user_access')) return {rows: [...state.users.values()]};
+    if (sql.includes("FROM hr_records WHERE kind='sites'")) return {rows: [{code: 'WCL-MAJRI', name: 'Majri OC'}, {code: 'WCL-SASTI', name: 'Sasti OC'}, {code: 'NCL-JAYANT', name: 'Jayant OB'}]};
     if (sql.includes('FROM hr_task_people WHERE actor=$1')) return {rows: people.filter(x => x.actor === p[0])};
     if (sql.includes('FROM hr_task_people')) return {rows: people};
     throw new Error('Unexpected SQL: ' + sql);
@@ -171,4 +172,41 @@ test('settings: the switch for new logins and the Telegram note', async () => {
 test('changes() names each line that differs', () => {
   const a = effective({}, {[LOAN]: {lv: 2, del: true}}), b = effective({}, {[LOAN]: {lv: 2}});
   assert.deepEqual(changes(a, b), ['Payroll Management › Loan and Advances: Edit + Delete → Edit']);
+});
+
+// Owner, 18 Dec 2026: "in this also add site/location option and can get one or more location for the user", "Yes, replace Pulse".
+test('locations: one or more per login, replacing the sites Pulse gives, with or without menu rights', async () => {
+  const {state, service} = database();
+  const jayant = {...hr('neha'), permissions: {...hr('neha').permissions, site: 'NCL-JAYANT'}};
+  // Locations only: the menus stay as before, the sites are the ones ticked (wider than Pulse's one site here).
+  let out = await service.act(admin, {action: 'user', actor: 'neha', menus: false, sites: ['wcl-majri', 'WCL-SASTI', 'WCL-MAJRI'], reason: 'works at two sites', version: 0});
+  const neha = out.users?.find(u => u.actor === 'neha');
+  assert.deepEqual(state.users.get('neha').sites, ['WCL-MAJRI', 'WCL-SASTI']);
+  assert.equal(state.users.get('neha').menus, false);
+  let applied = await service.apply(jayant);
+  assert.equal(applied.userAccess, null);
+  assert.deepEqual(applied.permissions.site, ['wcl-majri', 'wcl-sasti']);
+  assert.equal(applied.pulseSite, 'NCL-JAYANT');
+  assert.doesNotThrow(() => service.gate(applied, 'POST', '/api/payroll'));
+  assert.match(state.told.at(-1).message, /Locations: Majri OC, Sasti OC/);
+  assert.deepEqual(state.audit.at(-1).detail.sites, ['WCL-MAJRI', 'WCL-SASTI']);
+  assert.deepEqual(out.sites.map(s => s.code), ['WCL-MAJRI', 'WCL-SASTI', 'NCL-JAYANT']);
+  if (neha) { assert.deepEqual(neha.locations, ['WCL-MAJRI', 'WCL-SASTI']); assert.equal(neha.mode, 'asBefore'); }
+  // A role with one location; then the locations taken away: Pulse's again, the role stays.
+  await service.act(admin, {action: 'user', actor: 'neha', role: 'Site HR', sites: ['NCL-JAYANT'], reason: 'now a site HR', version: 1});
+  applied = await service.apply({...hr('neha'), permissions: {...hr('neha').permissions, site: 'All'}});
+  assert.equal(applied.userAccess.role, 'Site HR'); assert.deepEqual(applied.permissions.site, ['ncl-jayant']);
+  await service.act(admin, {action: 'user', actor: 'neha', role: 'Site HR', sites: [], reason: 'sites back to Pulse', version: 2});
+  applied = await service.apply(jayant);
+  assert.equal(applied.permissions.site, 'NCL-JAYANT'); assert.equal(applied.userAccess.role, 'Site HR');
+  assert.match(state.told.at(-1).message, /Locations: as set in Pulse/);
+  // No menus and no locations left is the same as Back to as before.
+  await service.act(admin, {action: 'user', actor: 'neha', menus: false, sites: ['WCL-MAJRI'], reason: 'only Majri now', version: 3});
+  await service.act(admin, {action: 'user', actor: 'neha', menus: false, sites: [], reason: 'nothing set here', version: 4});
+  assert.equal(state.users.has('neha'), false); assert.equal(state.audit.at(-1).action, 'CLEAR_USER_ACCESS');
+  // Refused: a site Site Master does not have. Never applied: a Director, a login of every site at Admin level.
+  await assert.rejects(service.act(admin, {action: 'user', actor: 'neha', menus: false, sites: ['NOWHERE'], reason: 'a wrong site', version: 0}), /not a site of Site Master/);
+  state.users.set(admin.actor, {actor: admin.actor, role: '', access: {}, menus: false, sites: ['WCL-MAJRI'], version: 1});
+  await service.act(director, {action: 'settings', newNeedRole: false, telegram: false, reason: 'refresh the reading'}).catch(() => {});
+  assert.notDeepEqual((await service.apply(admin)).permissions?.site, ['wcl-majri']);
 });

@@ -20,7 +20,7 @@ import {applyMessMaster} from './salaryCalc';
 import {setWorkingHours} from '../server/working-hours.mjs';
 import AttendanceManagement,{attendanceGroup,attendanceSidebarView,attendanceSidebarViews,attendanceViews} from './AttendanceManagement';
 import {useEffect,useRef,useState,lazy,Suspense} from 'react';
-import {ListChecks,Library,BadgeCheck,Contact,History,Send,SlidersHorizontal,ArrowLeft,Banknote,Bell,Boxes,CalendarDays,ChevronDown,Clock,FileBarChart,Folder,LogOut,Moon,Search,Settings,ShieldCheck,Sun,TrendingUp,UserPlus,Users,X} from 'lucide-react';
+import {ListChecks,Library,BadgeCheck,Contact,History,Send,SlidersHorizontal,ArrowLeft,Banknote,Bell,Boxes,CalendarDays,ChevronDown,Clock,KeyRound,FileBarChart,Folder,LogOut,Moon,Search,Settings,ShieldCheck,Sun,TrendingUp,UserPlus,Users,X} from 'lucide-react';
 import {api,savedSession,type Session,type HRConfig} from './api';
 import Logo from './Logo';
 import Sidebar from './Sidebar';
@@ -43,6 +43,7 @@ const HR_OWN_PAYROLL_PAGES:string[]=['Salary Processing','Other Income & Deducti
 const SalaryProcessingPage=lazy(()=>import('./pulse-salary/SalaryProcessingPage'));
 const OtherIncomeDeductions=lazy(()=>import('./pulse-salary/OtherIncomeDeductions'));
 const TaskManagement=lazy(()=>import('./TaskManagement'));
+const UserAccess=lazy(()=>import('./UserAccess'));
 const AuditTrail=lazy(()=>import('./AuditTrail'));
 const pageLoading=<p role="status">Opening the page…</p>;
 import SmartPrintEverywhere from './smartPrint/SmartPrintEverywhere';
@@ -68,7 +69,11 @@ const HR_ANALYTICS='HR Analytics';
    HOD teams (owner, 17 Dec 2026, question 3): a PM login gets it beside its approvals, and an employee login (Leave /
    OD / Gatepass only) a Task Management button, when the server finds it in Pulse C-Directory. */
 const TASKS='Task Management';
-const navItems=[['Dashboard',TrendingUp],[TASKS,ListChecks],
+/* User Access (owner, 18 Dec 2026: "also add user access at down of Task Management"): right under Task Management in the
+   side menu, with no group name, only for a login that changes access (profile.userAccessAdmin). It left
+   Administration & Settings, so there is one place. */
+const USER_ACCESS='User Access';
+const navItems=[['Dashboard',TrendingUp],[TASKS,ListChecks],[USER_ACCESS,KeyRound],
   ['Employee Master',Users],['Employee Onboarding',UserPlus],['Employee Directory',Contact],...managementSections,
   ['Attendance Management',Clock],['Payroll Management',Banknote],['Calendar',CalendarDays],
   ['Approval Master',ShieldCheck],['Telegram Hierarchy',Send],
@@ -169,7 +174,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      server decides again who sees it. This replaces the big Payroll Dashboard view of 3 Dec 2026. */
   const dashboardViews=dashboardTabsFor(payrollAccess,/^(admin|super admin)$/i.test(String(profile.permissions.adminLevel||'').trim()));
   const dashboardView:DashboardView=dashboardTab&&dashboardViews.includes(dashboardTab)?dashboardTab:'Overview';
-  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const,...(pmTasks?[[TASKS,ListChecks] as const]:[])]:navItems.filter(([name])=>name==='Audit Logs'?profile.auditTrail===true:name==='Administration & Settings'&&userAccessAdmin?true:ua.governed?(ua.menuOpen(name)||(name==='Payroll Management'&&salaryHoldLogin)):access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration'))||(name==='Dashboard'&&access.has('Reports & MIS'))||(name===TASKS&&(access.has('Dashboard')||access.has('Employee Master'))))) as readonly (readonly [string,typeof ShieldCheck])[];
+  const permitted=(pmOnly?[[PM_APPROVALS_PAGE,ShieldCheck] as const,...(pmTasks?[[TASKS,ListChecks] as const]:[])]:navItems.filter(([name])=>name==='Audit Logs'?profile.auditTrail===true:name===USER_ACCESS?userAccessAdmin:ua.governed?(ua.menuOpen(name)||(name==='Payroll Management'&&salaryHoldLogin)):access.has(name)||(name==='Telegram Hierarchy'&&access.has('Approval Master'))||(name==='Payroll Management'&&salaryHoldLogin)||(name===OTHER_MASTERS&&access.has('Master Configuration'))||(name==='Dashboard'&&access.has('Reports & MIS'))||(name===TASKS&&(access.has('Dashboard')||access.has('Employee Master'))))) as readonly (readonly [string,typeof ShieldCheck])[];
   async function refreshConfig(){const started=performance.now();try{const value=await api<HRConfig>(session.grant,'config');applyMessMaster(value.messMaster);setConfig(value.modules);setProfile(value.profile);setError('');setNotice(`Data loaded. Time taken: ${((performance.now()-started)/1000).toFixed(1)} sec.`);}catch(err){setError((err as Error).message);}}
   useEffect(()=>{const timer=setInterval(()=>void refreshConfig(),60000);return()=>clearInterval(timer);},[session.grant]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),5000);return()=>clearTimeout(timer);},[notice]);
@@ -293,6 +298,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     {page==='Telegram Hierarchy'&&<TelegramHierarchy grant={session.grant}/>}
     {page==='Dashboard'&&<Dashboard tab={dashboardView} select={setDashboardTab} grant={session.grant} actor={profile.actor||''} notice={setNotice} canApprove={access.has('Approval Management')} payrollView={dashboardViews.includes('Payroll & cost')} systemView={dashboardViews.includes('System')}/>}
     {page===TASKS&&permitted.some(([name])=>name===page)&&<Suspense fallback={pageLoading}><TaskManagement grant={session.grant} notice={setNotice}/></Suspense>}
+    {page===USER_ACCESS&&permitted.some(([name])=>name===page)&&<Suspense fallback={pageLoading}><UserAccess grant={session.grant} profile={profile} notice={setNotice}/></Suspense>}
     {page==='Reports & MIS'&&<Overview grant={session.grant} report onEmployees={()=>navigate('Employee Directory')} showEmployees={access.has('Employee Directory')}/>}
     {page==='Master Configuration'&&mastersOpen&&<><div className="module-tabs master-groups">{masterGroups.map((g,i)=>g.kinds.some(k=>config[k])&&<button key={g.name} className={group===i?'selected':''} onClick={()=>{setGroup(i);setKind(g.kinds.find(k=>config[k])||'');}}>{g.name}</button>)}</div><div className="module-tabs">{groups.map(k=><button key={k} className={kind===k?'selected':''} onClick={()=>setKind(k)}>{config[k].title}</button>)}</div></>}
     {page==='Payroll Management'&&<>{(payrollMenu==='Salary Hold'||!payrollAccess)?<SalaryHold grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Scheme'?<SalarySchemeMaster actor={profile.actor||''} canApprove={access.has('Approval Management')}/>:payrollMenu==='Payroll Processing'?<PayrollProcessing grant={session.grant}/>:payrollMenu==='Loan and Advances'?<LoanAdvances grant={session.grant}/>:payrollMenu==='LPC Salary'?<LpcSalary grant={session.grant}/>:payrollMenu==='Final Attendance Roster'&&!inPulseII?<FinalRosterView grant={session.grant}/>:payrollMenu==='Salary Increment'?<SalaryIncrement grant={session.grant} actor={profile.actor||''}/>:payrollMenu==='Salary Processing'&&!inPulseII?<Suspense fallback={pageLoading}><SalaryProcessingPage grant={session.grant}/></Suspense>:payrollMenu==='Other Income & Deductions'&&!inPulseII?<Suspense fallback={pageLoading}><OtherIncomeDeductions grant={session.grant} onOpenSalary={()=>setPayrollMenu('Salary Processing')}/></Suspense>:isPulseIIPayrollPage(payrollMenu)?<PulseIIPayrollPage name={payrollMenu}/>:<ModuleLanding title={payrollMenu}/>}</>}

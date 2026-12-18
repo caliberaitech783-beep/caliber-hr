@@ -17,7 +17,8 @@ const users=[
  {actor:'hrhead',name:'HR Head',pulseRole:'HR',sites:['All sites'],seenAt:null,kind:'hr',mode:'asBefore',role:'',own:{},version:0,updatedBy:'',updatedAt:null},
  {actor:'mohitchadda',name:'Mohit Chadda',pulseRole:'Director',sites:['All sites'],seenAt:null,kind:'director',mode:'fixed',role:'',own:{},version:0,updatedBy:'',updatedAt:null},
 ];
-const page={canWrite:true,me:'hrhead',own:null,roles,users,settings:{newNeedRole:false,newFrom:null,telegram:true},history:[{actor:'hrhead',action:'SET_USER_ACCESS',at:'2026-12-18T05:00:00Z',detail:{user:'neha',reason:'Site enters loans',changes:['Payroll Management › Loan and Advances: View → Edit']}}]};
+const sites=[{code:'WCL-MAJRI',name:'Majri OC'},{code:'WCL-GAURI',name:'Gauri Pauni OC'},{code:'WCL-GAURI-PAUNI',name:'Gauri Pauni OC (2nd)'},{code:'NCL-JAYANT',name:'Jayant OB'},{code:'KSR',name:'KSR FREIGHT CARRIERS'}];
+const page={canWrite:true,me:'hrhead',own:null,roles,users,sites,settings:{newNeedRole:false,newFrom:null,telegram:true},history:[{actor:'hrhead',action:'SET_USER_ACCESS',at:'2026-12-18T05:00:00Z',detail:{user:'neha',reason:'Site enters loans',changes:['Payroll Management › Loan and Advances: View → Edit']}}]};
 function server(){
   const posts:Record<string,unknown>[]=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
@@ -68,7 +69,7 @@ it('a user not set yet is given a role; a role template opens with its lines',as
   const posts=server();
   render(<UserAccess grant={grant} profile={profile} notice={()=>{}}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Open Rakesh Yadav'}));
-  expect(screen.getByText(/still sees every menu/)).toBeTruthy();
+  expect(screen.getByText(/this login sees every menu, as before/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Role'),{target:{value:'Payroll'}});
   expect(within(screen.getByLabelText('Side menu preview')).getByText('Payroll Processing')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
@@ -102,4 +103,29 @@ it('accessOf: a login not set is as before; a set login opens only its lines; Pr
   expect(set.level(LOAN)).toBe(1);
   expect(set.pulse).toContain('Employee Master');
   setExportAllowed(false);expect(exportAllowed()).toBe(false);
+});
+
+/* Owner, 18 Dec 2026: "add site/location option and can get one or more location for the user", "Yes, replace Pulse". */
+it('locations: one or more are ticked for a user and saved, with the menus left as before',async()=>{
+  const posts=server();
+  render(<UserAccess grant={grant} profile={profile} notice={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open Rakesh Yadav'}));
+  const box=screen.getByRole('group',{name:'Locations'});
+  // only the offered locations Site Master holds: no KSR, and Gauri Pauni's two lines are one tick
+  expect(within(box).getAllByRole('checkbox').map(c=>c.parentElement?.textContent?.trim())).toEqual(['Gauri Pauni OB','Jayant OB','Majri OB']);
+  expect((screen.getByLabelText('Role') as HTMLSelectElement).value).toBe('#all');
+  expect(screen.queryByLabelText('Side menu preview')).toBeNull();
+  expect(screen.getByRole('button',{name:'Save changes'})).toHaveProperty('disabled',true);
+  fireEvent.click(within(box).getByLabelText('Majri OB'));
+  fireEvent.click(within(box).getByLabelText('Gauri Pauni OB'));
+  expect(within(box).getByText(/works on only the 2 ticked/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
+  const dialog=screen.getByRole('dialog',{name:'Save access'});
+  expect(within(dialog).getByText(/Menus: every menu, as before/)).toBeTruthy();
+  expect(dialog.textContent).toContain('Locations: as set in Pulse → Gauri Pauni OB, Majri OB');
+  fireEvent.change(within(dialog).getByLabelText('Reason (needed)'),{target:{value:'Looks after two sites'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save'}));
+  await waitFor(()=>expect(posts.length).toBe(1));
+  expect(posts[0]).toMatchObject({action:'user',actor:'rakesh',menus:false,role:'',version:0});
+  expect([...(posts[0].sites as string[])].sort()).toEqual(['WCL-GAURI','WCL-GAURI-PAUNI','WCL-MAJRI']);
 });

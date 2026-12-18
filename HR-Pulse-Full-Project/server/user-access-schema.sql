@@ -19,3 +19,7 @@ CREATE TABLE IF NOT EXISTS hr_user_access_settings(
  seeded boolean NOT NULL DEFAULT false, updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO hr_user_access_settings(id) VALUES(true) ON CONFLICT DO NOTHING;
+-- Locations (owner, 18 Dec 2026: "Yes, replace Pulse"): sites holds the Site Master codes this login works on in HR Pulse
+-- (NULL = as in Pulse). menus false = only the locations are set here and the menus stay as before.
+ALTER TABLE hr_user_access ADD COLUMN IF NOT EXISTS sites text[];
+ALTER TABLE hr_user_access ADD COLUMN IF NOT EXISTS menus boolean NOT NULL DEFAULT true;

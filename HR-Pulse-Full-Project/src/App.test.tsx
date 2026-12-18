@@ -395,10 +395,9 @@ it('places both settings sections around reports and opens their module chips',a
  vi.stubGlobal('fetch',async(input:RequestInfo|URL)=>new Response(JSON.stringify(String(input).includes('/config')?{profile,modules}:{rows:[],total:0,pageSize:50})));
  render(<App/>);
  const chips=await screen.findByRole('group',{name:'Administration & Settings modules'});
- expect(within(chips).getAllByRole('button')).toHaveLength(11);
- /* Owner, 18 Dec 2026: Access permission is now User Access (UserAccess.tsx); a login that cannot change it sees its own access. */
- fireEvent.click(within(chips).getByRole('button',{name:'User Access'}));
- expect(await screen.findByRole('heading',{name:'Your access'})).toBeVisible();
+ expect(within(chips).getAllByRole('button')).toHaveLength(10);
+ /* Owner, 18 Dec 2026: User Access left this page for the side menu, under Task Management, for a login that changes access. */
+ expect(within(chips).queryByRole('button',{name:'User Access'})).toBeNull();
  const sidebar=within(screen.getByRole('navigation'));
  const names=sidebar.getAllByRole('button').map(button=>button.title).filter(Boolean);
  /* Owner, 12 Dec 2026: the side menu is sorted under group names; Setup ends with Other Masters and Administration & Settings, then Reports, then Others. */

@@ -1,4 +1,4 @@
-import {render,screen,within} from '@testing-library/react';
+import {fireEvent,render,screen,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import App from './App';
 import {STARTING_ROLES,effective,keyOf} from '../server/user-access-catalog.mjs';
@@ -24,16 +24,21 @@ it('a Site HR role: no payroll pages but Loan and Advances, no setup, no Corpora
  expect(names).not.toContain('Other Masters');
  expect(names).not.toContain('Approval Hierarchy');
  expect(names).not.toContain('Administration & Settings');
+ expect(names).not.toContain('User Access');
  const sidebar=within(screen.getByRole('navigation'));
  expect(sidebar.queryByRole('button',{name:'Corporate / HO'})).toBeNull();
  expect(sidebar.getByRole('button',{name:'OB / COAL'})).toBeTruthy();
  expect(await screen.findByText(/View only: you can see this page but not change it/)).toBeTruthy();
 });
-it('a login not set sees its menus as before; a manager always reaches Administration & Settings',async()=>{
+it('a login not set sees its menus as before; a manager has User Access right under Task Management',async()=>{
  open({name:'Head',actor:'head',userAccessAdmin:true,permissions:{application:'HR',hrDesktopAccess:every.filter(name=>name!=='Administration & Settings')}});
  const names=await titles();
  expect(names).toContain('Master Configuration');
  expect(names).toContain('Payroll Management');
- expect(names).toContain('Administration & Settings');
+ /* Owner, 18 Dec 2026: "also add user access at down of Task Management". */
+ expect(names.slice(0,3)).toEqual(['HR Analytics','Task Management','User Access']);
+ expect(names).not.toContain('Administration & Settings');
  expect(screen.queryByText(/View only/)).toBeNull();
+ fireEvent.click(within(screen.getByRole('navigation')).getByTitle('User Access'));
+ expect(await screen.findByRole('heading',{name:'User Access'},{timeout:8000})).toBeTruthy();
 });
