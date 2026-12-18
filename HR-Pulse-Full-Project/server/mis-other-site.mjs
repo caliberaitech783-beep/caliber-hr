@@ -99,8 +99,9 @@ export function siteRecordNames(rows) {
   return Object.fromEntries([...names].filter(([, name]) => name));
 }
 
-/** report: the trip card feed of the dates (every site the login may see). One statement at a time: the pool is small. */
-export async function readOtherSite(pool, report, from, to) {
+/** report: the trip card feed of the dates (every site the login may see). One statement at a time: the pool is small.
+    punches: false reads no machine punch (the Trip card list's own marks, 18 Dec 2026: it needs the entry only). */
+export async function readOtherSite(pool, report, from, to, {punches = true} = {}) {
   const key = site => text(site).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const id = d => JSON.stringify([JSON.stringify([key(d.siteKey || d.site), d.date, d.shift]), text(d.employeeId).toUpperCase()]);
   const windowOf = dutyWindows(report, key);
@@ -118,6 +119,7 @@ export async function readOtherSite(pool, report, from, to) {
       source: row.source === SITE_MOVE_SOURCE ? 'Pulse-II OTP' : 'Employee Transfer'}));
   const deputations = (await readDeputations(pool, from, to)).map(d => ({number: employeeNumber(d.code), workCode: siteOf(d.workCode, d.workSite).code, from: d.from, to: d.to, matchKey: d.matchKey}));
   const result = otherSiteLines({duties, people, moves, deputations});
+  if (!punches) return {from, to, siteCodes, ...result};
   const siteNames = result.lines.length ? siteRecordNames((await pool.query("SELECT code,name FROM hr_records WHERE kind='sites' AND status IN ('ACTIVE','APPROVED') ORDER BY name")).rows) : {};
   // The punch beside each duty is shown only (mis-other-site-punches.mjs). When it cannot be read the list still opens and says so.
   const byId = new Map(); for (const d of duties) if (!byId.has(d.id)) byId.set(d.id, d);

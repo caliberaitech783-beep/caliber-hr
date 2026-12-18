@@ -412,6 +412,18 @@ Owner, 12 December 2026, with a picture of the Working Hour Master, Holiday & Le
 - **Holiday & Leave Master** (`src/LeaveMaster.tsx`, `src/LeaveMasterLists.tsx`, `src/leave-master.css`): first tab is **Overview** (request counts, one balance bar of saved allocations, next holidays, a flag for allocation drafts, also as a count on the Leave Allocation tab). Leave types are cards, holidays are listed by month, periods and blocked dates show what is current, allocations show a used / pending bar and "Needs review" for an import draft. Each tab is still the shared `Records` page (toolbar, filters, Excel import / export, form, delete, pages): `Records` took a `renderList` prop that draws the lines in place of the plain table. The record form opens as a side panel on this page.
 - `src/MasterTabsRebuild.test.tsx` and the four screens' own tests check it.
 
+# Shift A at his own site, Shift B at another site: shown at both sites (18 December 2026)
+
+Asked on 18 December 2026: "If 1 Person completed his work in the 1st shift at one location and same Person going for the B Shift for 2nd Location Means OT then his attendance should fetch to both side." The choice taken: "own site pays with OT, show at both", "Keep OTP Required - PM Approval is Required - like current rule", then "Revert this from MIS and Start Building in the HR".
+
+- **Trip card and logbook** (`src/MisAttendance.tsx`, rules `src/twoSiteShift.ts`): a duty on a card of another site under a **Working at another site** entry (saved with the OTP of the PM of the person's own site; `line.entry` of `server/mis-other-site.mjs`) is shown at both sites:
+  - with his own site chosen it is listed there too, under the status "Worked at <site> (Working at another site entry) · counted here", and "· OT: second shift of the day" when he has another duty at his own site that date that is not Absent;
+  - with the site worked at chosen (or All sites) it stays as before, marked "Counted at <own site> (Working at another site entry)" (and "· OT there");
+  - the same words go into Smart Print / Excel as the line's Note. A duty with no entry is not marked and not listed at the own site.
+- **No extra request**: the all-sites read (`attendance/mis` with no site) carries `twoSite` {siteCodes, lines with an entry}, worked out once per shared 30-second copy of the report (`entryLines`, a WeakMap on the copy) with `readOtherSite(..., {punches:false})`, so no machine punch is read for it. A site's own cut read carries none. A failure leaves `twoSite` out and the page works as before.
+- **Shown only.** Present / absent, OT and pay of drivers and operators stay Pulse-II's: its Final Attendance Roster already counts such a duty at the own site (P + 1 OT beside a shift there) when the entry exists. Nothing here writes attendance, the roster or pay. Pulse-II's one-date OTP is still not read here, so a duty allowed only by it is not marked. The Overtime page marks nothing. The Attendance roster (`src/rosterModel.ts`, read site by site) is not changed.
+- `src/twoSiteShift.test.tsx` and `server/mis-other-site.test.mjs` check it.
+
 # Trip cards at another site: the report (14 December 2026)
 
 Owner, 14 December 2026: "give me the details for trip card record for drivers and operator working for other site", then "Build the report".
