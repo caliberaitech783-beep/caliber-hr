@@ -82,3 +82,49 @@ test('the route reads the page\'s own feed, then HR Pulse\'s people, moves and e
     punch: {state: 'found', where: 'work', site: 'Sasti OB', in: '2026-12-02 05:02', out: '2026-12-02 13:04', machineId: '00101'}});
   await assert.rejects(api({actor: 'meena'}, grant, 'mis/other-site', 'GET', null, new URLSearchParams({from: '2026-10-01', to: '2026-10-02'})), error => error.status === 400);
 });
+
+// A shift at another site under a Working at another site entry, shown at both sites (18 Dec 2026, src/twoSiteShift.ts).
+test('the all-sites Trip card read carries the duties under an entry (twoSite), with no punch read, once per copy', async () => {
+  const report = {attendanceEquipment: [], attendanceShifts: [], ot: [], performance: [], details: [], exceptions: [],
+    otDuties: [{date: '2026-12-02', site: 'Majri OC', siteKey: 'majri oc', shift: 'S1', employeeId: 'CMPL101', employeeKey: 'CMPL101'},
+      {date: '2026-12-02', site: 'Sasti OC', siteKey: 'sasti oc', shift: 'S2', employeeId: 'CMPL101', employeeKey: 'CMPL101'},
+      {date: '2026-12-02', site: 'Sasti OC', siteKey: 'sasti oc', shift: 'S1', employeeId: 'CMPL103', employeeKey: 'CMPL103'}]};
+  const asked = [];
+  const pool = {async query(sql) {
+    if (sql.includes('hr_dat_punches') || sql.includes('FROM hr_dat_machines')) asked.push('punches');
+    if (sql.includes('hr_employee_master_register r WHERE')) { asked.push('people'); return {rows: [person('101', 'WCL-MAJRI', 'Majri OB'), person('103', 'WCL-MAJRI', 'Majri OB')]}; }
+    if (sql.includes('hr_dat_deputations')) return {rows: [{id: '1', register_id: '9', employee_code: 'CMLL101', name: 'Driver 101', home_site_id: 'm', work_site_id: 's', line_site_id: 'm',
+      line_code: 'CMLL101', line_name: 'Driver 101', home_code: 'WCL-MAJRI', home_site: 'Majri OB', work_code: 'WCL-SASTI', work_site: 'Sasti OB', from_date: '2026-12-02', to_date: '2026-12-02'}]};
+    return {rows: []};
+  }};
+  let fetches = 0;
+  const api = createMisAttendance(pool, {fetchMis: async () => { fetches++; return Response.json(report); }});
+  const all = () => new URLSearchParams({from: '2026-12-02', to: '2026-12-02'});
+  const first = await api({actor: 'meena', permissions: {}}, 'a'.repeat(43), 'mis', 'GET', {}, all());
+  assert.deepEqual(first.twoSite.siteCodes, {'Majri OC': 'WCL-MAJRI', 'Sasti OC': 'WCL-SASTI'});
+  assert.equal(first.twoSite.lines.length, 1, 'only the duty under an entry; the one with no entry is not marked');
+  assert.deepEqual([first.twoSite.lines[0].id, first.twoSite.lines[0].homeSite, first.twoSite.lines[0].entry],
+    [JSON.stringify([JSON.stringify(['sasti oc', '2026-12-02', 'S2']), 'CMPL101']), 'Majri OB', {from: '2026-12-02', to: '2026-12-02'}]);
+  assert.equal(first.twoSite.lines[0].punch, undefined);
+  assert.equal(asked.includes('punches'), false, 'no machine punch is read for the marks');
+  const second = await api({actor: 'ravi', permissions: {}}, 'b'.repeat(43), 'mis', 'GET', {}, all());
+  assert.equal(fetches, 1);
+  assert.deepEqual(second.twoSite, first.twoSite);
+  assert.equal(asked.filter(name => name === 'people').length, 1, 'worked out once for the shared copy');
+  // A site's own read holds no other site's card: no marks.
+  const site = await api({actor: 'meena', permissions: {}}, 'a'.repeat(43), 'mis', 'GET', {}, new URLSearchParams({from: '2026-12-02', to: '2026-12-02', site: 'Majri OC'}));
+  assert.equal(site.twoSite, undefined);
+});
+
+test('the marks never stop the Trip card read: a failed lookup leaves them out', async () => {
+  const report = {attendanceEquipment: [], attendanceShifts: [], ot: [], performance: [], details: [], exceptions: [],
+    otDuties: [{date: '2026-12-02', site: 'Sasti OC', siteKey: 'sasti oc', shift: 'S2', employeeId: 'CMPL101', employeeKey: 'CMPL101'}]};
+  const pool = {async query(sql) { if (sql.includes('hr_employee_master_register r WHERE')) throw new Error('database down'); return {rows: []}; }};
+  const api = createMisAttendance(pool, {fetchMis: async () => Response.json(report)});
+  const error = console.error; console.error = () => {};
+  try {
+    const result = await api({actor: 'meena', permissions: {}}, 'a'.repeat(43), 'mis', 'GET', {}, new URLSearchParams({from: '2026-12-02', to: '2026-12-02'}));
+    assert.equal(result.otDuties.length, 1);
+    assert.equal(result.twoSite, undefined);
+  } finally { console.error = error; }
+});

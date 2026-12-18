@@ -209,6 +209,17 @@ export function createMisAttendance(pool, {fetchMis = fetch, readLimit} = {}) {
     }
   }
 
+  // The duties under a Working at another site entry, for the copy of the all-sites report every PC shares for 30 seconds:
+  // asked once per copy, never every 30 seconds per PC. A failure leaves them out; the page then works as before.
+  const entryCopies = new WeakMap();
+  function entryLines(report, from, to) {
+    if (!report || typeof report !== 'object') return undefined;
+    if (!entryCopies.has(report)) entryCopies.set(report, readOtherSite(pool, report, from, to, {punches: false})
+      .then(({siteCodes, lines}) => ({siteCodes, lines: lines.filter(line => line.entry)}))
+      .catch(error => { console.error('Working at another site marks failed:', error?.message); return undefined; }));
+    return entryCopies.get(report);
+  }
+
   async function api(profile, grant, route, method, input, params) {
     if (route === 'mis' && method === 'GET') {
       const selectedSite = String(params.get('site') || '').trim();
@@ -221,7 +232,10 @@ export function createMisAttendance(pool, {fetchMis = fetch, readLimit} = {}) {
         ids.length ? pool.query('SELECT * FROM hr_mis_attendance_corrections WHERE duty_id=ANY($1::text[])', [ids]) : {rows: []},
         pool.query("SELECT name FROM hr_records WHERE kind='sites' AND status='ACTIVE' AND ($1::uuid[] IS NULL OR id=ANY($1)) ORDER BY name", [scope])
       ]);
-      return {...report, corrections: rows.map(publicCorrection), sites: siteRows.rows.map(row => row.name), canEdit: true};
+      // A shift at another site under a Working at another site entry, shown at both sites (18 Dec 2026, src/twoSiteShift.ts):
+      // only on the all-sites read (a site's cut read holds no other site's card). Worked out once per copy of the report.
+      const twoSite = selectedSite ? undefined : await entryLines(report, params.get('from'), params.get('to'));
+      return {...report, corrections: rows.map(publicCorrection), sites: siteRows.rows.map(row => row.name), canEdit: true, ...(twoSite ? {twoSite} : {})};
     }
     if (route === 'mis/days' && method === 'GET') return days(grant, params.get('from'), params.get('to'));
     // Duties on a card of a site other than the person's own (owner, 14 Dec 2026; mis-other-site.mjs). The feed is the
