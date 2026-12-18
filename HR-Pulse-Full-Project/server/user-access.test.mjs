@@ -122,6 +122,10 @@ test('"New logins need a role": a login first seen after the switch gets nothing
 test('only a Director or an all-site Admin changes access, never their own, never a Director or a PM / employee login', async () => {
   const {service} = database({people: [{actor: 'pm1', hr: false}]});
   assert.equal(canManage(admin), true); assert.equal(canManage(director), true); assert.equal(canManage(hr('neha')), false);
+  // Owner, 18 Dec 2026 ("Add my login"): a named manager changes others' access, never its own.
+  assert.equal(canManage(hr('stupal')), true); assert.equal(canManage(hr('STUPAL')), true); assert.equal(canManage(hr('stupal2')), false);
+  await assert.rejects(service.act(hr('stupal'), {action: 'user', actor: 'stupal', role: 'Site HR', reason: 'because'}), /your own access/);
+  assert.equal((await service.read(hr('stupal'))).canWrite, true);
   await assert.rejects(service.act(hr('neha'), {action: 'user', actor: 'x', reason: 'because'}), {status: 403});
   await assert.rejects(service.act(admin, {action: 'user', actor: 'hrhead', role: 'Site HR', reason: 'because'}), /your own access/);
   await assert.rejects(service.act(admin, {action: 'user', actor: director.actor, role: 'Site HR', reason: 'because'}), /Director always/);
