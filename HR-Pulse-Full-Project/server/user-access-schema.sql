@@ -1,0 +1,21 @@
+-- User Access (owner, 18 Dec 2026, user-access.mjs): which menu and sub menu each HR login sees, and whether it only
+-- views or also edits. A login with no line in hr_user_access keeps what it had before (every menu).
+-- Never put these tables in a purge.
+CREATE TABLE IF NOT EXISTS hr_user_access_roles(
+ name text PRIMARY KEY, description text NOT NULL DEFAULT '', access jsonb NOT NULL DEFAULT '{}',
+ version integer NOT NULL DEFAULT 1, updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS hr_user_access(
+ actor text PRIMARY KEY, role text NOT NULL DEFAULT '', access jsonb NOT NULL DEFAULT '{}',
+ version integer NOT NULL DEFAULT 1, updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- When each HR login was first seen: a login first seen after "new logins need a role" was switched on gets nothing
+-- until it is given a role.
+CREATE TABLE IF NOT EXISTS hr_user_access_logins(
+ actor text PRIMARY KEY, first_seen timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS hr_user_access_settings(
+ id boolean PRIMARY KEY DEFAULT true CHECK (id), new_from timestamptz, telegram boolean NOT NULL DEFAULT true,
+ seeded boolean NOT NULL DEFAULT false, updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO hr_user_access_settings(id) VALUES(true) ON CONFLICT DO NOTHING;

@@ -238,14 +238,18 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/loan-flows':'loanFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&!simple[path]&&!['/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&!simple[path]&&!['/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
-      const profile=token&&await authenticate(token);
-      if(!profile)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
+      const signedIn=token&&await authenticate(token);
+      if(!signedIn)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
+      /* User Access (user-access.mjs, owner 18 Dec 2026): the login's own menu and sub menu rights, then the gate: a
+         request of a line the login has no right to is refused here, before any page code runs. */
+      const profile=service?.userAccessApply?await service.userAccessApply(signedIn):signedIn;
       by=String(profile.actor||'').slice(0,80);
       withLogin(auditContext(),profile);
       // Dashboard › Working now (working-now.mjs): this login is signed in now. Never waited for, never a reason to fail.
       service?.noteWorking?.(profile);
+      service?.userAccessGate?.(profile,req.method,path);
       if(path==='/api/aadhaar/scan'){
         if(req.method!=='POST')throw problem('Method not allowed',405);
         return send(200,await readAadhaar(profile,await body(req)));
@@ -317,6 +321,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(path==='/api/transfer-flows'&&req.method==='POST')result=await service.saveTransferFlow(profile,await body(req));
       else if(path==='/api/loan-flows'&&req.method==='POST')result=await service.saveLoanFlow(profile,await body(req,8_000));
       // Reports › Audit Trail (audit-trail.mjs): Directors and a login of every site at Admin level only.
+      else if(path==='/api/user-access'&&req.method==='GET')result=await service.userAccess(profile);
+      else if(path==='/api/user-access'&&req.method==='POST')result=await service.userAccessAction(profile,await body(req,400_000));
       else if(path==='/api/audit-trail'&&req.method==='GET')result=await service.auditTrail(profile,url.searchParams);
       else if(path==='/api/audit-trail'&&req.method==='POST')result=await service.auditTrailAction(profile,await body(req,16_000));
       else if(path==='/api/dashboard'&&req.method==='GET')result=await service.dashboard(profile,url.searchParams);

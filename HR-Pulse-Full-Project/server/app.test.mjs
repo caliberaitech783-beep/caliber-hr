@@ -172,3 +172,26 @@ test('Task Management answers through the API: sign-in first, then the page and 
  });
  assert.deepEqual(seen,[['read','vinod'],['start','vinod']]);
 });
+
+// User Access (user-access.mjs, 18 Dec 2026): known before sign-in; the login's access is applied, then the gate
+// refuses a request before the page's own code runs.
+test('User Access answers through the API, and its gate refuses before the page code runs',async()=>{
+ await withApi(()=>{throw Error('must not query');},async url=>{
+  assert.equal((await fetch(url+'/api/user-access')).status,401);
+ });
+ let reached=0;
+ const refuse=(profile,method,path)=>{if(path==='/api/loans'&&method==='POST')throw Object.assign(new Error('Your access to Payroll Management › Loan and Advances is View only.'),{status:403});};
+ await withSignedInApi({userAccessApply:async profile=>({...profile,userAccess:{role:'Site HR',cells:{}}}),userAccessGate:refuse,
+   userAccess:async profile=>({canWrite:false,role:profile.userAccess.role}),userAccessAction:async(profile,input)=>({saved:input.action}),
+   loans:async()=>{reached++;return {};},loanAction:async()=>{reached++;return {};}},async url=>{
+  const page=await fetch(url+'/api/user-access',{headers:grant});
+  assert.equal(page.status,200);
+  assert.deepEqual(await page.json(),{canWrite:false,role:'Site HR'});
+  const save=await fetch(url+'/api/user-access',{method:'POST',headers:{...grant,'Content-Type':'application/json'},body:JSON.stringify({action:'settings'})});
+  assert.deepEqual(await save.json(),{saved:'settings'});
+  const refused=await fetch(url+'/api/loans',{method:'POST',headers:{...grant,'Content-Type':'application/json'},body:JSON.stringify({})});
+  assert.equal(refused.status,403);
+  assert.match((await refused.json()).error,/View only/);
+  assert.equal(reached,0);
+ });
+});
