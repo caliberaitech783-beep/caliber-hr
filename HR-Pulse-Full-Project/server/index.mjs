@@ -18,6 +18,7 @@ import {presentOnLockedDays,takeBackReplaced,undoLockedDays} from './biometric-e
 import {ensureRequestSiteColumn,backfillRequestSites} from './request-site-setup.mjs';
 import {seedCompliance} from './compliance.mjs';
 import {seedTaskPeople} from './tasks.mjs';
+import {seedUserAccess} from './user-access.mjs';
 import {installAuditContext} from './audit-context.mjs';
 import {setupAuditTrail,buildAuditIndexes} from './audit-trail.mjs';
 // Audit Trail (audit-context.mjs): every write tells the database which login and system made it.
@@ -81,6 +82,10 @@ await pool.query(await readFile(new URL('./recruitment-schema.sql',import.meta.u
 // made: Pulse-II is then told the list is not ready and reads the whole Employee Master instead.
 await pool.query(await readFile(new URL('./employee-changes-schema.sql',import.meta.url),'utf8'))
   .catch(error=>console.error('Employee change list could not be set up:',error instanceof Error?error.message:error));
+// User Access (user-access-schema.sql, user-access.mjs): its tables and the starting roles, once. HR Pulse must start
+// even if they cannot be made; nobody is governed then.
+await pool.query(await readFile(new URL('./user-access-schema.sql',import.meta.url),'utf8')).then(()=>seedUserAccess(pool))
+  .catch(error=>console.error('User Access tables could not be set up:',error instanceof Error?error.message:error));
 // Audit Trail (audit-trail-schema.sql): the client column, the lock on audit lines and the safety net on the main
 // tables, on a connection of its own (no 5-second limit). HR Pulse must start even if it cannot be set up.
 const auditConnect=async()=>{const client=new pg.Client({...pool.options,password:pool.options.password,statement_timeout:undefined,query_timeout:undefined});client.on('error',()=>console.error('Audit Trail setup connection error'));await client.connect();return client;};

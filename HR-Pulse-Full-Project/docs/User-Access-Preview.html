@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse User Access preview</title>
+<style>
+:root{color-scheme:light dark;
+ --brand:#522e90;--brand2:#6a4ce2;
+ --bg:light-dark(#f6f3fa,#130d1f);--card:light-dark(#fff,#1d1530);--ink:light-dark(#1f1830,#f1ecfa);--ink2:light-dark(#655d7a,#b5abc9);
+ --line:light-dark(#e6dff0,#33284a);--soft:light-dark(#f3eff9,#261c3b);
+ --good:light-dark(#0a7a45,#5fd69a);--goodbg:light-dark(#e3f6ea,#123323);
+ --warn:light-dark(#8a4b00,#ffbf66);--warnbg:light-dark(#ffedd1,#3a2709);
+ --bad:light-dark(#a3221b,#ff8a80);--badbg:light-dark(#fde3e1,#3d1512);
+ --info:light-dark(#1d5fb4,#8ab8ff);--infobg:light-dark(#e2eefc,#13264a);
+ --mute:light-dark(#4c4460,#cfc6e0);--mutebg:light-dark(#efeaf7,#2b2340)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:light-dark(#fff8e1,#2e2508);border:1px solid light-dark(#f1dfa0,#5a4a14);color:light-dark(#6b4e00,#f3d27a);border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:22px 24px;color:#fff;background:linear-gradient(120deg,#2e1763,#522e90 50%,#6a4ce2);box-shadow:0 14px 34px -18px rgba(60,30,130,.7)}
+.hero h1{margin:0;font-size:clamp(26px,3.4vw,34px);line-height:1.05}
+.hero p{margin:6px 0 0;opacity:.88;font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:18px}
+.stat{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.22);border-radius:16px;padding:12px 15px;text-align:left;color:#fff}
+.stat:hover{background:rgba(255,255,255,.2)}
+.stat .l{font-size:13px;opacity:.88}.stat .v{font-size:30px;font-weight:700;line-height:1.15}.stat .s{font-size:12.5px;opacity:.85}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 12px;border-bottom:1px solid var(--line)}
+.tab{background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;font-weight:600;color:var(--ink2);min-height:44px}
+.tab.on{color:var(--brand2);border-color:var(--brand2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bar input,.bar select,.fld{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 12px;min-height:42px}
+.bar input{flex:1 1 240px}
+.btn{background:var(--brand);color:#fff;border:0;border-radius:10px;padding:9px 16px;font-weight:700;min-height:42px}
+.btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+table{width:100%;border-collapse:collapse}
+th{font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--soft);position:sticky;top:0;z-index:1}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
+.tw{overflow:auto;border:1px solid var(--line);border-radius:12px}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;background:var(--mutebg);color:var(--mute);white-space:nowrap}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.info{background:var(--infobg);color:var(--info)}
+.who{display:flex;gap:10px;align-items:center}
+.av{width:34px;height:34px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.sub{color:var(--ink2);font-size:13px}
+.edit{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+@media(max-width:1050px){.edit{grid-template-columns:1fr}}
+.ehead{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-bottom:12px}
+.ehead h2{margin:0;font-size:20px}
+.grp td{background:var(--soft);font-weight:700;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink2)}
+.mrow td:first-child{font-weight:600}
+.srow td:first-child{padding-left:38px;color:var(--ink)}
+.tog{background:none;border:0;width:26px;height:26px;border-radius:6px;color:var(--ink2)}
+.tog:hover{background:var(--soft)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{background:var(--card);border:0;border-left:1px solid var(--line);padding:6px 11px;font-size:13px;min-height:34px}
+.seg button:first-child{border-left:0}
+.seg button.on.l0{background:var(--badbg);color:var(--bad);font-weight:700}
+.seg button.on.l1{background:var(--infobg);color:var(--info);font-weight:700}
+.seg button.on.l2{background:var(--goodbg);color:var(--good);font-weight:700}
+.seg.mixed{outline:2px dashed var(--warn);outline-offset:1px}
+.tk{width:20px;height:20px;accent-color:var(--brand2)}
+.chg{font-size:12px;color:var(--warn);font-weight:700;margin-left:6px}
+.lock{color:var(--ink2);font-size:13px}
+.side h3{margin:0 0 4px;font-size:15px}
+.sb{background:linear-gradient(180deg,#5a2a9a,#8a2f8f);color:#fff;border-radius:14px;padding:12px;margin-top:10px;max-height:560px;overflow:auto;font-size:13.5px}
+.sb .g{font-size:11px;letter-spacing:.08em;opacity:.7;margin:10px 0 2px;text-transform:uppercase}
+.sb .m{font-weight:600;padding:4px 6px;display:flex;justify-content:space-between;gap:6px}
+.sb .s{padding:2px 6px 2px 20px;opacity:.9;display:flex;justify-content:space-between;gap:6px}
+.sb .v{font-size:11px;background:rgba(255,255,255,.2);border-radius:999px;padding:0 7px;white-space:nowrap;align-self:center}
+.roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.role{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.role:hover{border-color:var(--brand2)}
+.role b{font-size:16px}.role p{margin:4px 0 8px;color:var(--ink2);font-size:13.5px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);padding:20px;max-width:620px;width:92vw}
+dialog::backdrop{background:rgba(20,10,40,.55)}
+dialog ul{max-height:260px;overflow:auto;padding-left:20px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1f1830;color:#fff;padding:11px 18px;border-radius:12px;display:none;z-index:9}
+.note{background:var(--infobg);color:var(--info);border-radius:10px;padding:8px 12px;font-size:13.5px;margin-bottom:12px}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview with sample people.</b> Nothing here is saved or connected to HR Pulse. Click everything: a user, a role, the No access / View / Edit buttons, Save, View as.</div>
+<div class="hero">
+ <h1>User Access</h1>
+ <p>Administration &amp; Settings › User Access · who sees which menu, and who can only view or also edit</p>
+ <div class="stats" id="stats"></div>
+</div>
+<div class="tabs" id="tabs"></div>
+<div id="page"></div>
+</div>
+<dialog id="dlg"></dialog><div class="toast" id="toast"></div>
+<script>
+const MENUS=[
+ ['','HR Analytics',['Overview','People & workforce','Attrition & retention','Attendance','Leave & OD','Payroll & cost','Approvals','Documents & data health','Hiring & training','Mess & assets','System']],
+ ['','Task Management',[]],
+ ['People','Employee Management',['Corporate / HO','OB / COAL','Trial Form','Talent Pool','Add New Employee','Leave / OD / Gatepass / VTC','Employee Transfer','Employee Master']],
+ ['People','Employee Onboarding',[]],
+ ['People','Employee Directory',[]],
+ ['People','Recruitment Management',['Openings','Candidates','Question Library','Earlier records']],
+ ['People','Training and Development',[]],
+ ['People','Performance Management',[]],
+ ['Time and pay','Attendance Management',['Trip card and logbook','Manual Biometric','Other Staff','Rectification','Final Report','Working at another site','Machine Master','Shift roster']],
+ ['Time and pay','Payroll Management',['Payroll Dashboard','Salary Scheme','Payroll Processing','Final Attendance Roster','Other Income & Deductions','Salary Processing','LPC Salary','Salary Increment','Salary Hold','Loan and Advances','Expense Claims']],
+ ['Time and pay','Calendar',[]],
+ ['Approvals','Approval Management',['Trial Approvals','Employee Verify','Transfer Approvals','Requisition Approvals','All Approvals']],
+ ['Approvals','Approval Hierarchy',['Trial Hierarchy','Leave','OD','Gate Pass','Employee Transfer','Loan','Rectification OTP']],
+ ['Approvals','Telegram Hierarchy',[]],
+ ['Setup','Master Configuration',['Company & sites','Departments & designations','Shift Master','Working Hour Master','Holiday & Leave Master','Biometric Exception Master','Paid Training Master']],
+ ['Setup','Asset Management',[]],
+ ['Setup','Other Masters',['Mess Master','Salary Head Master','HR Policy Master','Import / Export']],
+ ['Setup','Administration & Settings',['User Access','Settings']],
+ ['Reports','Reports & MIS',[]],
+ ['Reports','Compliance & Statutory',['Monthly filing','Registers','Employee checks','Licences','Inspection file','Compliance Master']],
+ ['Reports','Audit Trail',[]]
+];
+const LOCKED={'Audit Trail':'Fixed list: Directors, all-site Admin and named logins','Payroll Management›Salary Hold':'Fixed list: the 3 RHR and 3 Directors'};
+const LV=['No access','View','Edit'];
+const key=(m,s)=>s?m+'›'+s:m;
+const ALLKEYS=MENUS.flatMap(([,m,subs])=>subs.length?subs.map(s=>key(m,s)):[m]);
+const cell=(lv,full)=>({lv,del:!!full&&lv===2,exp:lv>0,imp:!!full&&lv===2});
+function build(def,over={},full=false){const a={};ALLKEYS.forEach(k=>{const m=k.split('›')[0];const lv=k in over?over[k]:m in over?over[m]:def;a[k]=cell(lv,full);});Object.keys(LOCKED).forEach(k=>{if(a[k])a[k]=cell(full?2:0,full);});return a;}
+const ROLES={
+ 'Director':{d:'Everything, every site. Final approvals.',a:build(2,{},true)},
+ 'HR Head (all sites)':{d:'Everything except the fixed lists. Changes masters and user access.',a:build(2,{},true)},
+ 'Regional HR':{d:'People, attendance and approvals of the region. Masters to view.',a:build(2,{'Master Configuration':1,'Other Masters':1,'Administration & Settings':0,'Approval Hierarchy':1,'Telegram Hierarchy':1,'Payroll Management':1,'Payroll Management›Salary Increment':2,'Payroll Management›Loan and Advances':2})},
+ 'Office HR':{d:'Employee records, rectification, payroll working. No setup.',a:build(1,{'Employee Management':2,'Employee Onboarding':2,'Recruitment Management':2,'Attendance Management':2,'Payroll Management':2,'Payroll Management›Salary Scheme':1,'Task Management':2,'Compliance & Statutory':2,'Asset Management':2,'Administration & Settings':0,'Approval Management':2})},
+ 'Site HR':{d:'Own site: joining, trial form, leave, attendance. No payroll.',a:build(0,{'HR Analytics':1,'Task Management':2,'Employee Management':2,'Employee Management›Corporate / HO':0,'Employee Onboarding':2,'Employee Directory':1,'Attendance Management':2,'Attendance Management›Machine Master':1,'Payroll Management›Loan and Advances':1,'Calendar':1,'Approval Management':2,'Asset Management':1,'Reports & MIS':1,'Compliance & Statutory›Employee checks':2})},
+ 'Payroll':{d:'Payroll pages to edit, attendance and employees to view.',a:build(0,{'Payroll Management':2,'Attendance Management':1,'Employee Management›Employee Master':1,'Employee Directory':1,'HR Analytics›Payroll & cost':1,'Other Masters':1,'Other Masters›Salary Head Master':2,'Task Management':2,'Reports & MIS':1})},
+ 'Project Manager':{d:'Approvals only, plus own team tasks.',a:build(0,{'Approval Management':2,'Task Management':2})},
+ 'Employee (self service)':{d:'Own leave, OD and gate pass, own tasks.',a:build(0,{'Employee Management›Leave / OD / Gatepass / VTC':2,'Task Management':2})}
+};
+const copy=a=>JSON.parse(JSON.stringify(a));
+const USERS=[
+ ['s.director','Sample Director','Director','All sites','Admin'],
+ ['hr.head','Asha Kulkarni','HR Head (all sites)','All sites','Admin'],
+ ['rhr.ncl','Vikas Rane','Regional HR','NCL: Jayant OB, Dudhichua OB East, Dudhichua OB West','Manager'],
+ ['rhr.wcl','Sunil Bhagat','Regional HR','WCL: Majri OB, Sasti OB, Dhoptala OB 2nd, Gauri Pauni OB','Manager'],
+ ['office.majri','Neha Thakre','Office HR','Majri OB','User'],
+ ['office.jayant','Imran Sheikh','Office HR','Jayant OB','User'],
+ ['site.sasti','Pooja Wankhede','Site HR','Sasti OB','User'],
+ ['site.dudhi.e','Rakesh Yadav','Site HR','Dudhichua OB East','User'],
+ ['site.gauri','Manoj Pawar','Site HR','Gauri Pauni OB','User'],
+ ['payroll.ho','Deepa Joshi','Payroll','All sites','User'],
+ ['payroll.ngp','Amit Deshmukh','Payroll','Nagpur Corporate Office, Chandrapur HO','User'],
+ ['pm.majri','R. K. Singh','Project Manager','Majri OB','User'],
+ ['emp.4512','Kiran Meshram','Employee (self service)','Chandrapur HO','User'],
+ ['new.login','Tushar Gade','','Lalpeth OB','User']
+].map(([u,n,r,s,l])=>({u,n,role:r,sites:s,level:l,a:r?copy(ROLES[r].a):build(0),custom:0}));
+// two users with their own changes, so the list shows them
+(()=>{const x=USERS[4];x.a['Payroll Management›Salary Increment']=cell(1);x.a['Payroll Management›Salary Hold']=cell(0);x.custom=1;const y=USERS[6];y.a['Payroll Management›Loan and Advances']=cell(2);y.a['Attendance Management›Rectification']=cell(1);y.custom=2;})();
+let HISTORY=[
+ ['17-12-2026, 04:12 pm','hr.head','site.sasti','Payroll Management › Loan and Advances: View → Edit','Site handles loan entries from December'],
+ ['17-12-2026, 04:10 pm','hr.head','site.sasti','Attendance Management › Rectification: Edit → View','Rectification moved to Office HR'],
+ ['16-12-2026, 11:40 am','s.director','office.majri','Payroll Management › Salary Increment: Edit → View','Increments raised by Regional HR only'],
+ ['15-12-2026, 10:05 am','s.director','Role: Site HR','Compliance & Statutory › Employee checks: No access → Edit','Site HR checks VTC and medical']
+];
+let tab='Users',cur=null,work=null,base=null,open={},search='',frole='';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const initials=n=>n.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2600);}
+function countOpen(a){return MENUS.filter(([,m,subs])=>(subs.length?subs.map(s=>key(m,s)):[m]).some(k=>a[k].lv>0)).length;}
+function stats(){const cust=USERS.filter(u=>u.custom).length,none=USERS.filter(u=>!u.role).length;
+ $('stats').innerHTML=[['Logins',USERS.length,'with the HR application in Pulse'],['Role templates',Object.keys(ROLES).length,'starting point for a user'],['With own changes',cust,'different from their role'],['No role yet',none,'sees nothing until given one']].map(([l,v,s])=>`<div class="stat"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');}
+function tabs(){$('tabs').innerHTML=['Users','Role templates','Change history','Questions for you'].map(t=>`<button class="tab ${t===tab?'on':''}" onclick="go('${t}')">${t}</button>`).join('');}
+function go(t){tab=t;cur=null;render();}
+function render(){stats();tabs();$('page').innerHTML=cur?editor():tab==='Users'?users():tab==='Role templates'?roles():tab==='Change history'?history():questions();}
+function users(){const list=USERS.filter(u=>(!frole||(frole==='—'?!u.role:u.role===frole))&&(u.u+u.n+u.sites).toLowerCase().includes(search.toLowerCase()));
+ return `<div class="card"><div class="bar"><input placeholder="Search a login, name or site" value="${esc(search)}" oninput="search=this.value;refreshUsers()" id="srch">
+ <select onchange="frole=this.value;render()"><option value="">All roles</option>${Object.keys(ROLES).map(r=>`<option ${frole===r?'selected':''}>${r}</option>`).join('')}<option value="—" ${frole==='—'?'selected':''}>No role yet</option></select>
+ <span class="sub">Showing ${list.length} of ${USERS.length}</span></div>
+ <div class="tw"><table><thead><tr><th>User</th><th>Role</th><th>Sites (from Pulse)</th><th>Menus open</th><th>Own changes</th><th></th></tr></thead><tbody id="ubody">${list.map(u=>`<tr class="click" onclick="openUser('${u.u}')"><td><div class="who"><span class="av">${initials(u.n)}</span><div><b>${esc(u.n)}</b><div class="sub">${u.u} · ${u.level}</div></div></div></td>
+ <td>${u.role?`<span class="chip info">${u.role}</span>`:'<span class="chip bad">No role yet</span>'}</td><td class="sub">${esc(u.sites)}</td><td>${countOpen(u.a)} of ${MENUS.length}</td>
+ <td>${u.custom?`<span class="chip warn">${u.custom} changed</span>`:'<span class="sub">As role</span>'}</td><td><button class="btn ghost">Open</button></td></tr>`).join('')||'<tr><td colspan="6" class="sub">Nobody matches.</td></tr>'}</tbody></table></div></div>`;}
+function refreshUsers(){const p=$('srch').selectionStart;render();const e=$('srch');e.focus();e.setSelectionRange(p,p);}
+function roles(){return `<div class="note">A role is a ready set of rights. Give a user a role, then change single lines for that user. Changing a role changes every user on it, except lines you changed for a user.</div><div class="roles">${Object.entries(ROLES).map(([r,v])=>`<button class="role" onclick="openRole('${r}')"><b>${r}</b><p>${v.d}</p><span class="chip">${USERS.filter(u=>u.role===r).length} users</span> <span class="chip good">${countOpen(v.a)} menus open</span></button>`).join('')}</div>`;}
+function history(){return `<div class="card"><div class="tw"><table><thead><tr><th>Date and time</th><th>Changed by</th><th>For</th><th>Change</th><th>Reason</th></tr></thead><tbody>${HISTORY.map(h=>`<tr>${h.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="sub">Every line also goes to the Audit Trail (kept for ever, sealed).</p></div>`;}
+function questions(){return [
+ ['1. Who may change user access?','Suggested: the three Directors and an all-site Admin login. Nobody can change their own rights.'],
+ ['2. Levels','Suggested: No access, View, Edit for every menu and sub menu, with three extra ticks: Delete, Print / Export, Import.'],
+ ['3. Day one','Suggested: every existing login keeps what it sees today (all menus). You narrow user by user. A new login gets nothing until it is given a role.'],
+ ['4. Sites','Suggested: sites stay as set in Pulse (pulse.cmll.in). This page shows them, it does not change them.'],
+ ['5. Fixed lists','Suggested: Salary Hold (3 RHR, 3 Directors) and Audit Trail stay fixed in code, shown here with a lock. Approval steps stay in Approval Hierarchy.'],
+ ['6. PM and employee logins','Suggested: they stay as today (PM: approvals only; employee: own leave, OD, gate pass, tasks) and are shown here as roles.'],
+ ['7. Telegram note','Suggested: the user gets one CALIBER HR bot message when their access changes, never the person who changed it.']
+ ].map(([q,a])=>`<div class="q"><b>${q}</b><span>${a}</span></div>`).join('');}
+function openUser(u){const x=USERS.find(v=>v.u===u);cur={type:'user',x};work=copy(x.a);base=x.role?ROLES[x.role].a:build(0);open={};render();scrollTo(0,0);}
+function openRole(r){cur={type:'role',r};work=copy(ROLES[r].a);base=copy(ROLES[r].a);open={};render();scrollTo(0,0);}
+function saved(){return cur.type==='user'?cur.x.a:ROLES[cur.r].a;}
+function diff(a,b){return ALLKEYS.filter(k=>!LOCKED[k]&&JSON.stringify(a[k])!==JSON.stringify(b[k]));}
+function menuLv(m,subs){if(!subs.length)return work[m].lv;const s=new Set(subs.map(x=>work[key(m,x)].lv));return s.size===1?[...s][0]:-1;}
+function seg(k,lv,isMenu){return `<span class="seg ${lv<0?'mixed':''}" ${lv<0?'title="Sub menus differ"':''}>${LV.map((t,i)=>`<button class="${lv===i?'on l'+i:''}" onclick="setLv('${esc(k)}',${i},${isMenu?1:0})">${t}</button>`).join('')}</span>`;}
+function tick(k,f){const c=work[k];return `<input type="checkbox" class="tk" aria-label="${f}" ${c[f]?'checked':''} ${c.lv===0||(f!=='exp'&&c.lv<2)?'disabled':''} onchange="work['${esc(k)}'].${f}=this.checked;paint()">`;}
+function row(m,s){const k=key(m,s),c=work[k],changed=cur.type==='user'&&JSON.stringify(c)!==JSON.stringify(base[k]);
+ if(LOCKED[k])return `<tr class="${s?'srow':'mrow'}"><td>${s?'':'<span class="tog"></span>'}🔒 ${esc(s||m)}</td><td colspan="4" class="lock">${LOCKED[k]} · not set here</td></tr>`;
+ return `<tr class="${s?'srow':'mrow'}"><td>${s?'':'<span class="tog"></span>'}${esc(s||m)}${changed?'<span class="chg" title="Different from the role">● changed</span>':''}</td><td>${seg(k,c.lv,0)}</td><td>${tick(k,'del')}</td><td>${tick(k,'exp')}</td><td>${tick(k,'imp')}</td></tr>`;}
+function matrix(){let g=null,h='';MENUS.forEach(([grp,m,subs])=>{if(grp!==g){g=grp;h+=`<tr class="grp"><td colspan="5">${grp||'Top'}</td></tr>`;}
+ if(!subs.length){h+=row(m);return;}
+ const lv=menuLv(m,subs),ch=cur.type==='user'&&subs.some(s=>JSON.stringify(work[key(m,s)])!==JSON.stringify(base[key(m,s)]));
+ h+=`<tr class="mrow"><td><button class="tog" aria-label="Show sub menus of ${esc(m)}" onclick="open['${esc(m)}']=!open['${esc(m)}'];paint()">${open[m]?'▾':'▸'}</button>${esc(m)} <span class="sub">(${subs.length})</span>${ch?'<span class="chg">● changed</span>':''}</td><td>${seg(m,lv,1)}</td><td colspan="3" class="sub">${lv<0?'Sub menus differ: open to see':'Sets every sub menu'}</td></tr>`;
+ if(open[m])subs.forEach(s=>h+=row(m,s));});return h;}
+function setLv(k,lv,isMenu){const keys=isMenu?MENUS.find(x=>x[1]===k)[2].map(s=>key(k,s)).filter(x=>!LOCKED[x]):[k];keys.forEach(x=>{const o=work[x];work[x]={lv,del:lv===2&&o.del,exp:lv>0,imp:lv===2&&o.imp};});paint();}
+function sidebar(){let g=null,h='';MENUS.forEach(([grp,m,subs])=>{const ks=subs.length?subs.map(s=>[s,key(m,s)]):[[null,m]];const vis=ks.filter(([,k])=>work[k].lv>0);if(!vis.length)return;
+ if(grp!==g){g=grp;if(grp)h+=`<div class="g">${grp}</div>`;}
+ const all=vis.every(([,k])=>work[k].lv===2);h+=`<div class="m"><span>${esc(m)}</span>${subs.length?'':`<span class="v">${all?'Edit':'View'}</span>`}</div>`;
+ if(subs.length)vis.forEach(([s,k])=>h+=`<div class="s"><span>${esc(s)}</span><span class="v">${LV[work[k].lv]}</span></div>`);});
+ return h||'<div>Nothing. This login would be refused at sign-in.</div>';}
+function editor(){const u=cur.type==='user'?cur.x:null,n=diff(work,saved()).length;
+ return `<p><button class="btn ghost" onclick="back()">← Back to ${cur.type==='user'?'users':'role templates'}</button></p><div class="edit"><div class="card">
+ <div class="ehead">${u?`<div class="who"><span class="av">${initials(u.n)}</span><div><h2>${esc(u.n)}</h2><div class="sub">${u.u} · ${u.level} · Sites from Pulse: ${esc(u.sites)}</div></div></div>
+ <label>Role <select class="fld" onchange="setRole(this.value)"><option value="">No role</option>${Object.keys(ROLES).map(r=>`<option ${u.role===r?'selected':''}>${r}</option>`).join('')}</select></label>
+ <button class="btn ghost" onclick="resetRole()">Reset to role</button><button class="btn ghost" onclick="copyFrom()">Copy from another user</button>`
+ :`<div><h2>Role: ${cur.r}</h2><div class="sub">${ROLES[cur.r].d} · ${USERS.filter(x=>x.role===cur.r).length} users on this role</div></div>`}
+ <span style="margin-left:auto"></span><button class="btn" id="save" onclick="askSave()" ${n?'':'disabled'}>Save changes${n?' ('+n+')':''}</button></div>
+ <div class="tw" style="max-height:70vh"><table><thead><tr><th>Menu</th><th>Access</th><th>Delete</th><th>Print / Export</th><th>Import</th></tr></thead><tbody id="mx">${matrix()}</tbody></table></div>
+ <p class="sub">▸ opens the sub menus. Delete and Import need Edit. The server refuses a page the user has no right to, even by its address.</p></div>
+ <div class="card side"><h3>View as ${u?esc(u.n):'this role'}</h3><div class="sub">The side menu this login will see after Save.</div><div class="sb" id="sb">${sidebar()}</div></div></div>`;}
+function paint(){$('mx').innerHTML=matrix();$('sb').innerHTML=sidebar();const n=diff(work,saved()).length,b=$('save');b.disabled=!n;b.textContent='Save changes'+(n?' ('+n+')':'');}
+function back(){if(diff(work,saved()).length&&!confirm('Leave without saving the changes?'))return;const t=cur.type;cur=null;tab=t==='user'?'Users':'Role templates';render();}
+function setRole(r){cur.x.pendingRole=r;base=r?ROLES[r].a:build(0);work=copy(base);paint();toast(r?'Filled from the role '+r+'. Press Save to apply.':'No role: nothing is open.');}
+function resetRole(){work=copy(base);paint();}
+function copyFrom(){const d=$('dlg');d.innerHTML=`<h3 style="margin-top:0">Copy access from another user</h3><select class="fld" id="cf" style="width:100%">${USERS.filter(x=>x!==cur.x).map(x=>`<option value="${x.u}">${esc(x.n)} (${x.u}) · ${x.role||'No role'}</option>`).join('')}</select><p class="sub">Only menu rights are copied, never sites.</p><div class="bar" style="justify-content:flex-end;margin:0"><button class="btn ghost" onclick="dlg.close()">Cancel</button><button class="btn" onclick="work=copy(USERS.find(x=>x.u===cf.value).a);dlg.close();paint()">Copy</button></div>`;d.showModal();}
+function line(k){const o=saved()[k],n=work[k],p=[];if(o.lv!==n.lv)p.push(LV[o.lv]+' → '+LV[n.lv]);[['del','Delete'],['exp','Print / Export'],['imp','Import']].forEach(([f,t])=>{if(o[f]!==n[f])p.push(t+' '+(n[f]?'on':'off'));});return k.replace('›',' › ')+': '+p.join(', ');}
+function askSave(){const ks=diff(work,saved()),d=$('dlg'),who=cur.type==='user'?cur.x.n+' ('+cur.x.u+')':'role '+cur.r;
+ const less=ks.filter(k=>work[k].lv<saved()[k].lv).length;
+ d.innerHTML=`<h3 style="margin-top:0">Save ${ks.length} change${ks.length>1?'s':''} for ${esc(who)}?</h3>${cur.type==='role'?`<div class="note">This changes ${USERS.filter(x=>x.role===cur.r).length} users on this role, except lines changed for a user.</div>`:''}
+ <ul>${ks.map(k=>`<li>${esc(line(k))}</li>`).join('')}</ul>${less?`<p class="sub">${less} line${less>1?'s':''} take access away. It applies at the user's next page.</p>`:''}
+ <label>Reason (needed)<br><textarea class="fld" id="rsn" rows="2" style="width:100%" oninput="sv.disabled=this.value.trim().length<5"></textarea></label>
+ <div class="bar" style="justify-content:flex-end;margin:12px 0 0"><button class="btn ghost" onclick="dlg.close()">Cancel</button><button class="btn" id="sv" disabled onclick="doSave()">Save</button></div>`;d.showModal();}
+function doSave(){const ks=diff(work,saved()),reason=$('rsn').value.trim(),now=new Date(),p=n=>String(n).padStart(2,'0');
+ const at=`${p(now.getDate())}-${p(now.getMonth()+1)}-${now.getFullYear()}, ${p(now.getHours()%12||12)}:${p(now.getMinutes())} ${now.getHours()<12?'am':'pm'}`;
+ const who=cur.type==='user'?cur.x.u:'Role: '+cur.r;HISTORY=[...ks.map(k=>[at,'hr.head',who,line(k),reason]),...HISTORY];
+ if(cur.type==='user'){const x=cur.x;if('pendingRole'in x){x.role=x.pendingRole;delete x.pendingRole;}x.a=copy(work);x.custom=diff(x.a,base).length;}
+ else{const old=ROLES[cur.r].a;USERS.filter(x=>x.role===cur.r).forEach(x=>ks.forEach(k=>{if(JSON.stringify(x.a[k])===JSON.stringify(old[k]))x.a[k]=copy(work[k]);}));ROLES[cur.r].a=copy(work);base=copy(work);USERS.filter(x=>x.role===cur.r).forEach(x=>x.custom=diff(x.a,ROLES[cur.r].a).length);}
+ $('dlg').close();render();toast('Saved. '+ks.length+' change'+(ks.length>1?'s':'')+' written to Change history.');}
+render();
+</script></body></html>

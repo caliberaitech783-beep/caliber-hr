@@ -28,6 +28,7 @@ import {createTalentPool} from './talent-pool.mjs';
 import {createRecruitment} from './recruitment.mjs';
 import {createTasks} from './tasks.mjs';
 import {createAuditTrail,auditViewer} from './audit-trail.mjs';
+import {createUserAccess,canManage as userAccessManager} from './user-access.mjs';
 import {createSalaryHeads} from './salary-heads.mjs';
 import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
@@ -435,11 +436,13 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const taskService=createTasks(pool);
   /* Audit Trail (audit-trail.mjs, owner 15 Dec 2026): every delete, edit and cancellation with who, when and from where. */
   const auditTrail=createAuditTrail(pool);
+  /* User Access (user-access.mjs, owner 18 Dec 2026): menu and sub menu rights of each HR login. */
+  const userAccess=createUserAccess(pool);
   /* Payroll Management › LPC Salary › Convert (lpc-convert.mjs): the saved Pulse-II sheet, read only; no connection is held while Pulse-II is asked. */
   const lpcConvert=createLpcConvert(pool).lpcConvert;
   /* Payslip generation › Payslips from Salary Processing (sheet-payslips.mjs): the saved Pulse-II sheets, read only. */
   const sheetPayslips=createSheetPayslips(pool).sheetPayslips;
-  return {...telegramBase,auditTrail:auditTrail.read,auditTrailAction:auditTrail.act,auditTrailJob:auditTrail.job,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:profile=>{working.noteWorking(profile);taskService.noteTaskPerson(profile);},tasks:taskService.tasks,taskAction:taskService.taskAction,taskReminders:taskService.taskReminders,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+  return {...telegramBase,userAccessApply:userAccess.apply,userAccessGate:userAccess.gate,userAccess:userAccess.read,userAccessAction:userAccess.act,auditTrail:auditTrail.read,auditTrailAction:auditTrail.act,auditTrailJob:auditTrail.job,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:profile=>{working.noteWorking(profile);taskService.noteTaskPerson(profile);},tasks:taskService.tasks,taskAction:taskService.taskAction,taskReminders:taskService.taskReminders,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
@@ -483,7 +486,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       const workingHours=await loadWorkingHours(pool).catch(()=>DEFAULT_WORKING_HOURS);
       /* Mess Master (mess-master.mjs): the saved food (mess) deduction master, or null to keep the website's starting one. */
       const messMaster=await loadMessMaster(pool).catch(()=>null);
-      return {profile:{...profile,auditTrail:auditViewer(profile)},workingHours,messMaster,modules:Object.fromEntries(Object.entries(modules).filter(([kind])=>canRead(profile,kind)).map(([kind,config])=>[kind,{...config,fields:config.fields.map(field=>registerEmployeeKinds.includes(kind)&&field.key==='employeeId'?{...field,reference:'requestEmployees'}:field),canWrite:canWrite(profile,kind)&&(!scoped||Object.hasOwn(managementModules,kind)||[...complianceKinds,'employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','outDutyRequests','gatePasses'].includes(kind))}]))}; },
+      return {profile:{...profile,auditTrail:auditViewer(profile),userAccessAdmin:userAccessManager(profile)},workingHours,messMaster,modules:Object.fromEntries(Object.entries(modules).filter(([kind])=>canRead(profile,kind)).map(([kind,config])=>[kind,{...config,fields:config.fields.map(field=>registerEmployeeKinds.includes(kind)&&field.key==='employeeId'?{...field,reference:'requestEmployees'}:field),canWrite:canWrite(profile,kind)&&(!scoped||Object.hasOwn(managementModules,kind)||[...complianceKinds,'employees','sites','shifts','holidays','leaveBlocks','leaveRequests','leaveAllocations','leaveEncashments','outDutyRequests','gatePasses'].includes(kind))}]))}; },
     async list(profile,kind,params) {
       authorize(profile,kind);
       const page=Math.max(1,Math.min(10000,Number(params.get('page'))||1));

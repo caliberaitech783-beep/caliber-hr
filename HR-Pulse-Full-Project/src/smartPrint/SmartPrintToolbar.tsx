@@ -1,3 +1,4 @@
+import {exportAllowed} from '../accessRights';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowUpDown, ChevronDown, ChevronRight, Columns3, Download, FileSpreadsheet, FolderOpen, ListFilter, Printer, RotateCcw, Save, X} from 'lucide-react';
@@ -53,7 +54,9 @@ function useMenu(open: boolean, close: ()=>void, trigger: React.RefObject<HTMLBu
   return position;
 }
 
-export default function SmartPrintToolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel,disabled,accent,children}: SmartPrintToolbarProps) {
+/* User Access (owner, 18 Dec 2026): a login whose line has no Print / Export gets no toolbar on that page. */
+export default function SmartPrintToolbar(props: SmartPrintToolbarProps){return exportAllowed()?<Toolbar {...props}/>:null;}
+function Toolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel,disabled,accent,children}: SmartPrintToolbarProps) {
   const [menu,setMenu]=useState<MenuName>('');
   const [sub,setSub]=useState<'data'|'report'|''>('');
   const [dialog,setDialog]=useState<SmartPrintFocus>();
