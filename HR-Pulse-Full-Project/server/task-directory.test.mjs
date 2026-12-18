@@ -79,3 +79,6 @@ test('the reader keeps a read for a grant, and says why when Pulse cannot be rea
   assert.equal(gone.org.people.length,0);assert.match(gone.error,/could not be read from Pulse/);
   assert.match((await read('')).error,/sign in again/);
 });
+
+// The people of each location (task-people.mjs, 18 Dec 2026) run with these tests, in the API deploy list.
+import './task-people.test.mjs';

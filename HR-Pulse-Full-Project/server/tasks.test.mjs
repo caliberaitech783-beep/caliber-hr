@@ -24,7 +24,9 @@ test('who may give a task to whom', () => {
   assert.ok(canGive(rhr,dudw),'Regional HR gives to the sites of the region');
   assert.ok(!canGive(rhr,majri),'never to another region');
   assert.ok(!canGive(rhr,director)&&!canGive(rhr,ho),'never to an all-site login');
-  assert.ok(!canGive(dudw,rhr)&&!canGive(dudw,personOf(login('dudwexec','NCL-DUDW'))),'a one-site login gives only to itself');
+  // Owner, 18 Dec 2026 (question 2 of docs/Task-Management-Final-Preview.html): a one-site login gives to its own site.
+  assert.ok(canGive(dudw,personOf(login('dudwexec','NCL-DUDW'))),'a one-site login gives to the people of its site');
+  assert.ok(!canGive(dudw,rhr)&&!canGive(dudw,majri)&&!canGive(dudw,director),'never above it, nor to another site');
   assert.ok(canGive(dudw,dudw));
   assert.ok(!canGive(wcl,dudw)&&canGive(wcl,majri));
   assert.ok(!canGive(personOf(login('two','WCL-MAJRI|WCL-SASTI')),personOf(login('three','WCL-MAJRI|NCL-DUDW'))),'every site of the person must be inside');

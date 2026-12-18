@@ -196,3 +196,54 @@ it('says when C-Directory could not be read',async()=>{
  expect(await screen.findByText(/Teams from Reports to are not shown/)).toBeInTheDocument();
  expect(screen.queryByRole('tab',{name:/My team/})).not.toBeInTheDocument();
 });
+
+/* Location-wise people (owner, 18 Dec 2026, docs/Task-Management-Final-Preview.html): a one-location login sees every
+   person of its location in Employee Master by department, and gives tasks to any of them. */
+const majriHr=()=>answer({
+ me:{actor:'majrihr',name:'Pooja Thakur',role:'Site HR',scope:'site',sites:['WCL-MAJRI'],seenAt:null,canGiveOthers:true,lead:true,hr:true},
+ team:[],tasks:[task({id:'m1',number:'T-0011',title:'Licence copy',assignee:'emp:7001',givenBy:'majrihr',siteId:'sm',site:'Majri OB',siteCode:'WCL-MAJRI',due:'2026-12-14',firstDue:'2026-12-14'})],
+ names:{majrihr:'Pooja Thakur'},sites:[{id:'sm',code:'WCL-MAJRI',name:'Majri OB',keys:['WCL-MAJRI']}]});
+const majriPeople=[
+ {actor:'emp:7001',keys:['emp:7001'],name:'Ramesh Yadav',role:'VLB Driver',scope:'site',sites:['WCL-MAJRI'],seenAt:null,employeeId:'CMLL7001',designation:'VLB Driver',department:'Driver',reportsTo:'Shift In-charge',login:false,atSite:true},
+ {actor:'emp:7002',keys:['emp:7002'],name:'Suresh Sahu',role:'LMV Driver',scope:'site',sites:['WCL-MAJRI'],seenAt:null,employeeId:'CMLL7002',designation:'LMV Driver',department:'Driver',reportsTo:'',login:false,atSite:true},
+ {actor:'imrank',keys:['imrank','emp:104'],name:'Imran Khan',role:'Mechanic',scope:'site',sites:['WCL-MAJRI'],seenAt:null,employeeId:'CMPL104',designation:'Mechanic',department:'Maintenance',reportsTo:'Sunil Nair',login:true,atSite:true}];
+function serveLocation(data:TasksAnswer){
+ const posts:Record<string,unknown>[]=[],asked:string[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+  if(init?.method==='POST'){const body=JSON.parse(String(init.body));posts.push(body);return Response.json({made:[{id:'m1',number:'T-0012',assignee:'emp:7002'}]});}
+  if(String(url).includes('tasks?people=')){asked.push(String(url));return Response.json({site:data.sites[0],people:majriPeople,error:''});}
+  return Response.json(data);}));
+ return {posts,asked};
+}
+
+it('a one-location login opens on People at the location: everyone of Employee Master there, by department',async()=>{
+ const {asked}=serveLocation(majriHr());
+ render(<TaskManagement grant={'a'.repeat(43)} notice={()=>{}}/>);
+ expect(await screen.findByRole('heading',{name:'People at Majri OB'})).toBeInTheDocument();
+ expect(asked[0]).toMatch(/tasks\?people=sm$/);
+ const driver=screen.getByRole('button',{name:/Driver.*2 people/});
+ expect(within(driver).getByText('1 open tasks')).toBeInTheDocument();
+ expect(within(driver).getByText('1 late')).toBeInTheDocument();
+ expect(screen.queryByText('Ramesh Yadav')).not.toBeInTheDocument();
+ fireEvent.click(driver);
+ expect(screen.getByText('Ramesh Yadav')).toBeInTheDocument();
+ expect(screen.getByText(/VLB Driver · Reports to Shift In-charge/)).toBeInTheDocument();
+ // Search opens every department.
+ fireEvent.change(screen.getByRole('searchbox',{name:'Find a person at the location'}),{target:{value:'CMPL104'}});
+ expect(screen.getByText('Imran Khan')).toBeInTheDocument();expect(screen.queryByText('Ramesh Yadav')).not.toBeInTheDocument();
+});
+
+it('Give to lists the location from Employee Master, by department, with Tick all',async()=>{
+ const {posts}=serveLocation(majriHr());
+ render(<TaskManagement grant={'a'.repeat(43)} notice={()=>{}}/>);
+ await screen.findByRole('heading',{name:'People at Majri OB'});
+ fireEvent.click(screen.getByRole('button',{name:/Assign task/}));
+ const form=screen.getByRole('dialog',{name:'Assign a task'});
+ expect(within(form).getByText(/everyone of Majri OB in Employee Master/)).toBeInTheDocument();
+ fireEvent.click(within(form).getByRole('button',{name:'Tick all 2'}));
+ expect(within(form).getByText('2 ticked')).toBeInTheDocument();
+ fireEvent.change(within(form).getByPlaceholderText(/Collect PF nomination/),{target:{value:'Licence copy of every driver'}});
+ fireEvent.change(within(form).getByLabelText('Finish by'),{target:{value:'2026-12-20'}});
+ fireEvent.click(within(form).getByRole('button',{name:'Assign'}));
+ await waitFor(()=>expect(posts[0]).toMatchObject({action:'create',siteId:'sm',assignees:['emp:7001','emp:7002']}));
+});

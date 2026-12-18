@@ -159,3 +159,12 @@
 .tm-grp .gh{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;margin-bottom:7px}.tm-grp .gh .tm-btn{margin-left:auto}
 .tm-pick .tm-chip{margin-left:2px}
 @media (max-width:700px){.tm-node{flex-wrap:wrap}.tm-nstats{margin-left:34px}}
+/* People at the location (18 Dec 2026): Employee Master's people of a location, folded by department. */
+.tm-dept{border:1px solid var(--tm-line);border-radius:12px;margin-top:8px;background:#fff}
+.tm-dh{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;padding:10px 12px;text-align:left;color:var(--tm-ink);cursor:pointer;flex-wrap:wrap}
+.tm-dh b{flex:1;min-width:120px}.tm-dh .arr{width:14px;color:var(--tm-ink2)}
+.tm-drows{border-top:1px solid var(--tm-line);padding:4px 12px 8px}
+.tm-drow{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed var(--tm-line)}.tm-drow:last-child{border-bottom:0}
+.tm-find{border:1px solid var(--tm-line);border-radius:10px;padding:7px 11px;width:100%;max-width:420px;margin-bottom:8px}
+.tm-grp .gh .tm-link{font-weight:600;color:var(--tm-ink)}
+@media (max-width:700px){.tm-drow{flex-wrap:wrap}.tm-drow .tm-nstats{margin-left:34px}}

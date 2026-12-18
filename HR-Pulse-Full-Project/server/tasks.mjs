@@ -24,12 +24,26 @@
 //     5. 3 days late goes to the giver's own Reports to (escalate, kept on the task), else the Regional HR as before;
 //     6. a team member is given tasks at any location (the page shows those at the location first);
 //     7. a login is found in C-Directory by its email, then its exact name.
+//   - Location-wise people (owner, 18 Dec 2026, "Yes, build it" after docs/Task-Management-Final-Preview.html, with its
+//     six recommendations; before it "still i am unable to get the proper task assigned and location wise user unable
+//     to see"):
+//     1. Give to lists every active person of the location in Employee Master (task-people.mjs), joined employees too,
+//        not only the logins that signed in to HR Pulse; a person with no login is 'emp:<number>' (rule 2 above);
+//     2. a login of one location (Site HR, Office HR, PM) gives tasks to anyone at its own location (before: only
+//        itself), Regional HR at the locations of its region, a Director anywhere ("lead" below);
+//     3. such a login sees every task of its locations, and may act on them as the giver's senior;
+//     4. an HOD's team: C-Directory's Reports to first, Employee Master's Reporting To for everyone C-Directory has
+//        no line for (buildOrg's extra);
+//     5. one person found in C-Directory and Employee Master is one person, by Employee ID (CMPL = CMLL);
+//     6. a lead login that is also an HOD gets both: everyone at its locations and its team anywhere.
 // Telegram (CALIBER HR bot, 'mt'): the person the step is for, never the sender. Reminders every 15 minutes, each once
 // (hr_task_reminders): the day's list from 9:00 India time, 1 day late to the person and the giver, 3 days late to
 // the giver's Reports to (or the Regional HR of the site), 7 days late to the Directors, and 3 days with no update to
 // the person (to the giver for a person without a login).
 import {randomUUID} from 'node:crypto';
-import {createDirectoryReader,emptyOrg,lineOf,nameKey} from './task-directory.mjs';
+import {buildOrg,createDirectoryReader,emptyOrg,lineOf,nameKey} from './task-directory.mjs';
+import {createTaskPeopleReader} from './task-people.mjs';
+import {isProjectManager} from './pm-access.mjs';
 import {assignedSites} from './scope.mjs';
 import {isHrStaff} from './hr-staff-access.mjs';
 import {queueTelegram} from './telegram.mjs';
@@ -51,7 +65,7 @@ export const PRIORITIES=['High','Medium','Low'];
 export const STATUS={TODO:'Not started',DOING:'In progress',WAITING:'Waiting on someone',REVIEW:'Sent for checking',DONE:'Done',CANCELLED:'Cancelled'};
 export const REPEATS={'':'Only once',MONTH:'Every month',QUARTER:'Every quarter',YEAR:'Every year'};
 export const OPEN=['TODO','DOING','WAITING','REVIEW'];
-export const FILE_MAX=3*1024*1024, FILES_PER_TASK=10, STEPS_MAX=20, EMPLOYEES_MAX=500, UPDATES_KEPT=300, ASSIGNEES_MAX=40;
+export const FILE_MAX=3*1024*1024, FILES_PER_TASK=10, STEPS_MAX=20, EMPLOYEES_MAX=500, UPDATES_KEPT=300, ASSIGNEES_MAX=200;
 export const DIRECTORS=SITE_STAFF_DIRECTORS.map(d=>d.username);
 export const DONE_DAYS_SHOWN=120;
 const NOTE_EVERY_MS=60_000;
@@ -86,12 +100,13 @@ export function worksAt(person,site){
  const keys=siteKeysOf(site);
  return keys.length>0&&(person.sites||[]).some(s=>keys.includes(s));
 }
-/** May this person give a task to that person? */
+/** May this person give a task to that person? A login of one location gives to the people of that location (owner,
+ * 18 Dec 2026, question 2; before: itself only), of several to the people whose sites are all inside its own. */
 export function canGive(giver,target){
  if(!giver?.actor||!target?.actor)return false;
  if(giver.actor===target.actor)return true;
  if(giver.scope==='all')return true;
- if(target.scope==='all'||target.scope==='none'||giver.scope!=='several')return false;
+ if(target.scope==='all'||target.scope==='none'||!['several','site'].includes(giver.scope))return false;
  return target.sites.length>0&&target.sites.every(site=>giver.sites.includes(site));
 }
 /** The people always in the list, before they first open HR Pulse: the Directors and the Regional HR. */
@@ -169,8 +184,26 @@ const columns=`t.id,t.number,t.title,t.details,t.category,t.site_id AS "siteId",
  (SELECT coalesce(jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'type',f.type,'size',f.size,'by',f.added_by,'at',f.added_at) ORDER BY f.added_at),'[]'::jsonb)
   FROM hr_task_files f WHERE f.task_id=t.id) AS files`;
 
-export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queue=queueTelegram,now=Date.now,log=console.error,directory=createDirectoryReader()}={}){
+export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queue=queueTelegram,now=Date.now,log=console.error,directory=createDirectoryReader(),peopleReader=null}={}){
  const noted=new Map();
+ const readPeople=peopleReader||createTaskPeopleReader(pool,{now,log});
+ /** C-Directory's tree with Employee Master's people under it (question 4), made once per pair of reads. */
+ const merged=new WeakMap(),NO_DIRECTORY=emptyOrg();
+ function teamOrg(dirOrg,em){
+  const known=merged.get(dirOrg);
+  if(known&&known.em===em)return known.org;
+  const org=em.people.length?buildOrg(dirOrg.rows||[],em.people):dirOrg;
+  merged.set(dirOrg,{em,org});
+  return org;
+ }
+ /** A login's own Employee Master line: by its email, else the one person of its exact name at its own sites. */
+ function emLineOf(em,me,email){
+  const one=list=>list.length===1?list[0]:null;
+  const mail=lower(email);
+  if(mail){const found=one(em.people.filter(p=>p.email===mail));if(found)return found;}
+  const key=nameKey(me.name);
+  return key?one(em.people.filter(p=>nameKey(p.name)===key&&(me.scope==='all'||worksAt(me,{id:p.siteId,code:p.siteCode,name:p.site})))):null;
+ }
  /** Called for every signed-in request, never waited for: the login joins the list of people tasks can go to (hr marks
   * an HR login or a Director; any other login is noted only so its C-Directory line can be found by its email).
   * The promise it gives never fails; only a test waits for it. */
@@ -193,12 +226,43 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   const base=personOf(profile);
   if(!base.actor)throw fail('Sign in again.',401);
   const hr=isHrStaff(profile)||DIRECTORS.includes(base.actor);
+  const pm=!hr&&isProjectManager(profile);
   let read={org:emptyOrg(),error:''};
   try{read=await directory(grant);}catch(error){read={org:emptyOrg(),error:`C-Directory could not be read (${error?.message||error}).`};}
-  const line=lineOf(read.org,{email:profile?.email,name:profile?.name});
-  if(!hr&&!line)throw fail(read.error||'Task Management is for HR logins and the people in Pulse C-Directory.',read.error?503:403);
-  const me={...base,email:lower(profile?.email),hr,dirKey:line?.key||'',keys:[base.actor,...(line?[line.key]:[])]};
-  return {me,org:read.org,dirError:read.error};
+  if(!read.org.people.length)read={...read,org:NO_DIRECTORY};
+  const em=await readPeople();
+  const org=teamOrg(read.org,em);
+  // C-Directory's line first (as before), else the login's own Employee Master line.
+  const found=lineOf(read.org,{email:profile?.email,name:profile?.name})||emLineOf(em,base,profile?.email);
+  const line=found?org.byKey.get(found.key)||null:null;
+  // A lead gives tasks at its own locations (question 2): an HR login, a Director or a PM with a site.
+  const lead=hr?base.scope==='all'||base.sites.length>0:pm&&base.scope!=='all'&&base.sites.length>0;
+  if(!hr&&!lead&&!line)throw fail(read.error||'Task Management is for HR logins, PMs and the people of Pulse C-Directory or Employee Master.',read.error?503:403);
+  const me={...base,email:lower(profile?.email),hr,pm,lead,dirKey:line?.key||'',keys:[base.actor,...(line?[line.key]:[])],org,dirOrg:read.org,em};
+  return {me,org,dirError:read.error};
+ }
+ /** The HR Pulse login of an Employee Master person: by email, else the one login of the exact name that works at
+  * the person's site. Never guessed: two logins of the name, or one of another site, is no login. */
+ function emLoginFinder(people){
+  const byMail=new Map(),byName=new Map();
+  for(const p of people){if(p.email)byMail.set(p.email,[...(byMail.get(p.email)||[]),p]);const k=nameKey(p.name);if(k)byName.set(k,[...(byName.get(k)||[]),p]);}
+  return person=>{
+   const mail=byMail.get(person.email)||[];if(person.email&&mail.length===1)return mail[0];
+   const site={id:person.siteId,code:person.siteCode,name:person.site};
+   const named=(byName.get(nameKey(person.name))||[]).filter(p=>p.scope!=='all'&&worksAt(p,site));
+   return named.length===1?named[0]:null;
+  };
+ }
+ /** Everyone of Employee Master at a location this login leads, as a person tasks go to (question 1). */
+ function crowdOf(me,site,everyone){
+  if(!me.lead||!site||!worksAt(me,site))return [];
+  const loginOf=emLoginFinder(everyone),sites=siteKeysOf(site);
+  return (me.em.bySite.get(site.id)||[]).filter(p=>!me.keys.includes(p.key)).map(p=>{
+   const login=loginOf(p);
+   if(login&&login.actor===me.actor)return null;
+   return {actor:login?.actor||p.key,keys:login?[login.actor,p.key]:[p.key],name:p.name,role:p.designation||'Employee',scope:'site',sites,seenAt:login?.seenAt||null,
+    employeeId:p.employeeId,designation:p.designation,department:p.department,category:p.category,place:site.name,reportsTo:p.reportingTo,login:!!login,atSite:true};
+  }).filter(Boolean);
  }
  async function peopleList(db){
   const rows=(await db.query('SELECT actor,name,role,scope,sites,email,hr,seen_at AS "seenAt" FROM hr_task_people ORDER BY name')).rows;
@@ -215,17 +279,22 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   * people (HR logins only, question 4), and the C-Directory chain below the login's own line (a Director: everyone). */
  async function teamOf(db,me,org=me.org||emptyOrg()){
   const people=await peopleList(db);
-  const selfRow=people.find(p=>p.actor===me.actor)||{...me,seenAt:null};
+  const selfRow=people.find(p=>p.actor===me.actor)||{actor:me.actor,name:me.name,role:me.role,scope:me.scope,sites:me.sites,email:me.email||'',hr:me.hr,seenAt:null};
   const self={...selfRow,role:me.role,scope:me.scope,sites:me.sites,keys:me.keys||[me.actor],dirKey:me.dirKey||''};
   const team=new Map();
-  if(me.hr)for(const p of people)if(p.hr!==false&&p.actor!==me.actor&&canGive(me,p))team.set(p.actor,{...p,keys:[p.actor]});
-  const chain=DIRECTORS.includes(me.actor)?org.people.filter(p=>p.key!==me.dirKey).map(p=>({key:p.key,depth:0})):me.dirKey?org.below(me.dirKey):[];
+  if(me.hr||me.pm)for(const p of people)if(p.hr!==false&&p.actor!==me.actor&&canGive(me,p))team.set(p.actor,{...p,keys:[p.actor]});
+  // A Director: every line of C-Directory (Employee Master's people come by location). Anyone else: the chain below.
+  const dirOrg=me.dirOrg||org;
+  const chain=DIRECTORS.includes(me.actor)?dirOrg.people.filter(p=>p.key!==me.dirKey).map(p=>({key:p.key,depth:0})):me.dirKey?org.below(me.dirKey):[];
   if(chain.length){
-   const loginOf=loginFinder(people);
+   const loginOf=loginFinder(people),emLogin=emLoginFinder(people);
    for(const {key,depth} of chain){
-    const line=org.byKey.get(key),login=loginOf(line);
+    const line=org.byKey.get(key);
+    // An Employee Master line is matched to a login as the location list matches it (never by a name alone).
+    const login=line?.from==='em'?emLogin({email:line.email,name:line.name,siteId:'',siteCode:line.siteKey,site:line.site}):loginOf(line);
     if(!line||login?.actor===me.actor||(me.keys||[]).includes(key))continue;
     const extra={dirKey:key,fromDir:true,depth,designation:line.designation,department:line.department,category:line.category,place:line.site,
+     employeeId:line.employeeId,reportsTo:line.reportsTo,fromMaster:line.from==='em',
      managers:line.managers,managerNames:line.managers.map(k=>org.byKey.get(k)?.name).filter(Boolean)};
     if(login){const prev=team.get(login.actor)||{...login,keys:[login.actor]};
      team.set(login.actor,{...prev,...extra,login:true,keys:[...new Set([...prev.keys,key])]});}
@@ -267,17 +336,28 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   const {me,org,dirError}=await who(profile,grant);
   const fileId=text(params?.get?.('file'));
   if(fileId){
-   const row=(await pool.query(`SELECT f.name,f.type,f.data,t.assignee,t.given_by FROM hr_task_files f JOIN hr_tasks t ON t.id=f.task_id WHERE f.id::text=$1`,[fileId])).rows[0];
+   const row=(await pool.query(`SELECT f.name,f.type,f.data,t.assignee,t.given_by,t.site_id::text AS site_id,t.site_code,t.site FROM hr_task_files f JOIN hr_tasks t ON t.id=f.task_id WHERE f.id::text=$1`,[fileId])).rows[0];
    if(!row)throw fail('This file is not in HR Pulse.',404);
    const {team}=await teamOf(pool,me,org);
-   if(!seesAll(me)&&!me.keys.includes(row.assignee)&&row.given_by!==me.actor&&!team.some(p=>keysOf(p).includes(row.assignee)))throw fail('This file is not open to your login.',403);
+   const leads=me.lead&&row.site_id&&worksAt(me,{id:row.site_id,code:row.site_code,name:row.site});
+   if(!seesAll(me)&&!leads&&!me.keys.includes(row.assignee)&&row.given_by!==me.actor&&!team.some(p=>keysOf(p).includes(row.assignee)))throw fail('This file is not open to your login.',403);
    return {name:row.name,type:row.type,data:Buffer.from(row.data).toString('base64')};
   }
   const {self,team,everyone}=await teamOf(pool,me,org);
-  const rows=(await pool.query(`SELECT ${columns} FROM hr_tasks t WHERE ($1 OR t.assignee=ANY($2::text[]) OR t.given_by=$3)
-    AND (t.status NOT IN ('DONE','CANCELLED') OR t.updated_at>now()-make_interval(days=>$4)) ORDER BY t.due,t.number LIMIT 5000`,
-   [seesAll(me),[...me.keys,...team.flatMap(keysOf)],me.actor,DONE_DAYS_SHOWN])).rows;
   const allSites=(await pool.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites' AND status<>'INACTIVE' ORDER BY name")).rows;
+  // The people of one location (question 1), asked by the page when a location is chosen.
+  const peopleAt=text(params?.get?.('people'));
+  if(peopleAt){
+   const site=allSites.find(s=>s.id===peopleAt);
+   if(!site)throw fail('Choose a location from the list.');
+   if(!me.lead||!worksAt(me,site))throw fail('This location is not one of yours.',403);
+   return {site:{...site,keys:siteKeysOf(site)},people:crowdOf(me,site,everyone),error:me.em.error};
+  }
+  // A lead sees every task of the locations it leads (question 3).
+  const ledSites=me.lead?allSites.filter(s=>worksAt(me,s)).map(s=>s.id):[];
+  const rows=(await pool.query(`SELECT ${columns} FROM hr_tasks t WHERE ($1 OR t.assignee=ANY($2::text[]) OR t.given_by=$3 OR t.site_id::text=ANY($5::text[]))
+    AND (t.status NOT IN ('DONE','CANCELLED') OR t.updated_at>now()-make_interval(days=>$4)) ORDER BY t.due,t.number LIMIT 5000`,
+   [seesAll(me),[...me.keys,...team.flatMap(keysOf)],me.actor,DONE_DAYS_SHOWN,ledSites])).rows;
   // The locations: the login's own, and those where its C-Directory team works (an HOD gives there too).
   const dirTeam=team.filter(p=>p.fromDir);
   const sites=(me.scope==='all'?allSites:allSites.filter(s=>worksAt(me,s)||dirTeam.some(p=>worksAt(p,s)))).map(s=>({...s,keys:siteKeysOf(s)}));
@@ -286,14 +366,16 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   for(const row of rows){names[row.assignee]??=row.assigneeName||row.assignee;names[row.givenBy]??=row.givenBy;}
   const myLine=me.dirKey?org.byKey.get(me.dirKey):null;
   // C-Dir check (HR logins and Directors): Reports to that matches nobody, and HR logins with no C-Directory line.
-  const canCheck=me.hr,loginOf=loginFinder(everyone);
-  const matched=new Set(org.people.map(p=>loginOf(p)?.actor).filter(Boolean));
-  const directoryInfo={ok:!dirError,error:dirError,count:org.people.length,canCheck,
-   unmatched:canCheck?org.unmatched.slice(0,1000).map(p=>({key:p.key,name:p.name,employeeId:p.employeeId,designation:p.designation,department:p.department,site:p.site,reportsTo:p.reportsTo,reason:p.reason})):[],
-   unlinked:canCheck&&org.people.length?everyone.filter(p=>p.hr!==false&&p.seenAt&&!matched.has(p.actor)&&!lineOf(org,{email:p.email,name:p.name})).slice(0,500).map(p=>({actor:p.actor,name:p.name,role:p.role})):[]};
-  return {me:{...self,canGiveOthers:team.length>0,hr:me.hr,hod:!!me.dirKey&&org.below(me.dirKey,{deep:false}).length>0,
+  // C-Directory's own lines only: Employee Master's Reporting To is not Pulse's to correct.
+  const dirOrg=me.dirOrg,canCheck=me.hr,loginOf=loginFinder(everyone);
+  const matched=new Set(dirOrg.people.map(p=>loginOf(p)?.actor).filter(Boolean));
+  const directoryInfo={ok:!dirError,error:dirError,count:dirOrg.people.length,canCheck,
+   unmatched:canCheck?dirOrg.unmatched.slice(0,1000).map(p=>({key:p.key,name:p.name,employeeId:p.employeeId,designation:p.designation,department:p.department,site:p.site,reportsTo:p.reportsTo,reason:p.reason})):[],
+   unlinked:canCheck&&dirOrg.people.length?everyone.filter(p=>p.hr!==false&&p.seenAt&&!matched.has(p.actor)&&!lineOf(dirOrg,{email:p.email,name:p.name})).slice(0,500).map(p=>({actor:p.actor,name:p.name,role:p.role})):[]};
+  return {me:{...self,canGiveOthers:team.length>0||me.lead,lead:me.lead,hr:me.hr,hod:!!me.dirKey&&org.below(me.dirKey,{deep:false}).length>0,
     line:myLine?{designation:myLine.designation,department:myLine.department,category:myLine.category,site:myLine.site,managerNames:myLine.managers.map(k=>org.byKey.get(k)?.name).filter(Boolean)}:null},
    team,tasks:rows,names,sites,today:today(),directory:directoryInfo,
+   employeeMaster:{ok:!me.em.error,error:me.em.error,count:me.em.people.length},
    categories:CATEGORIES,priorities:PRIORITIES,status:STATUS,repeats:REPEATS,fileMax:FILE_MAX};
  }
 
@@ -303,8 +385,11 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
   const row=(await db.query(`SELECT ${columns} FROM hr_tasks t WHERE t.id::text=$1 FOR UPDATE`,[id])).rows[0];
   if(!row)throw fail('This task is not in HR Pulse.',404);
   const {team,everyone}=await teamOf(db,me);
-  const member=team.find(p=>keysOf(p).includes(row.assignee)),own=me.keys.includes(row.assignee);
-  const manager=seesAll(me)||row.givenBy===me.actor||!!member;
+  const own=me.keys.includes(row.assignee);
+  const atLed=me.lead&&!!row.siteId&&worksAt(me,{id:row.siteId,code:row.siteCode,name:row.site});
+  // A person of a location this login leads (question 3): found among the location's people when not in the team.
+  const member=team.find(p=>keysOf(p).includes(row.assignee))||(atLed?crowdOf(me,{id:row.siteId,code:row.siteCode,name:row.site},everyone).find(p=>keysOf(p).includes(row.assignee)):undefined);
+  const manager=seesAll(me)||row.givenBy===me.actor||!!member||atLed;
   if(!own&&!manager)throw fail('This task is not open to your login.',404);
   if(version&&input?.version!==undefined&&Number(input.version)!==row.version)throw fail('Someone changed this task a moment ago. It is shown again; check it and try once more.',409);
   const giver=row.givenBy===me.actor||(seesAll(me)&&row.givenBy!==row.assignee);
@@ -346,10 +431,7 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
  const actions={
   async create(db,me,input){
    const form=checkTask(input,today());
-   const {team,self}=await teamOf(db,me);
-   const allowed=new Map([[self.actor,self],...team.map(p=>[p.actor,p])]);
-   const unknown=form.assignees.filter(a=>!allowed.has(a));
-   if(unknown.length)throw fail(`You cannot give tasks to: ${unknown.join(', ')}.`,403);
+   const {team,self,everyone}=await teamOf(db,me);
    // Location-wise (owner, 17 Dec 2026): every new task is for one location, and goes only to people who work there.
    let site=null;
    if(text(input?.siteId)){
@@ -361,6 +443,11 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
     site=(await db.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites'")).rows.find(s=>worksAt(me,s))||null;
    }
    if(!site)throw fail('Choose the location of the task.');
+   // The giver, their team, and every person of Employee Master at a location they lead (questions 1, 2 and 6).
+   const allowed=new Map([[self.actor,self],...team.map(p=>[p.actor,p])]);
+   for(const p of crowdOf(me,site,everyone))if(!allowed.has(p.actor))allowed.set(p.actor,p);
+   const unknown=form.assignees.filter(a=>!allowed.has(a));
+   if(unknown.length)throw fail(`You cannot give tasks to: ${unknown.join(', ')}.`,403);
    // HR's site-wise people work at the location; a C-Directory team member is given it wherever they are (question 6).
    const away=form.assignees.filter(a=>a!==me.actor&&!allowed.get(a).fromDir&&!worksAt(allowed.get(a),site));
    if(away.length)throw fail(`Not at ${site.name}: ${away.map(a=>allowed.get(a).name).join(', ')}. Give the task to people of this location.`,403);
@@ -419,7 +506,9 @@ export function createTasks(pool,{today=()=>indiaDay(),hour=()=>indiaHour(),queu
    await save(db,ctx.task,{status:'DOING',submitted_on:null},line(me,'status',`Sent back: ${reason}`));await audit(db,me.actor,'SEND_BACK',ctx.task.id,{number:ctx.task.number,reason});
    await tell(db,`task:${ctx.task.id}:back:${ctx.task.version}`,[ctx.task.assignee],[`↩ Sent back · ${head(ctx.task)}`,`${me.name}: ${reason}`],me.actor);return {status:'DOING'};},
   async reassign(db,me,input){const ctx=await lockTask(db,me,input);mustBeGiver(ctx);mustBeOpen(ctx.task);
-   const to=lower(input?.to),reason=reasonOf(input);const {team,self}=await teamOf(db,me);const target=[self,...team].find(p=>p.actor===to);
+   const to=lower(input?.to),reason=reasonOf(input);const {team,self,everyone}=await teamOf(db,me);
+   const taskSite=ctx.task.siteId?{id:ctx.task.siteId,code:ctx.task.siteCode,name:ctx.task.site}:null;
+   const target=[self,...team].find(p=>p.actor===to)||crowdOf(me,taskSite,everyone).find(p=>p.actor===to);
    if(!target)throw fail('You cannot give tasks to this person.',403);if(to===ctx.task.assignee)throw fail('The task is already with this person.');
    if(ctx.task.siteId&&to!==me.actor&&!target.fromDir&&!worksAt(target,{id:ctx.task.siteId,code:ctx.task.siteCode,name:ctx.task.site}))throw fail(`${target.name} does not work at ${ctx.task.site}.`,403);
    const from=nameOf(ctx.everyone,ctx.task.assignee,ctx.member?.name||ctx.task.assigneeName);
