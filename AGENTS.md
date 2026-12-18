@@ -1,3 +1,11 @@
+# Police verification at WCL: mandatory only for a LOCAL resident (18 December 2026)
+
+Owner, 18 December 2026, with the joining form's Document Checklist: "make police verification mandatory for WCL only for LOCAL resident type". This narrows "WCL: mandatory at joining" of 21 Nov 2026 for Police verification.
+
+- WCL: Police verification is required at joining only when Resident is LOCAL, as the Self declaration form already was. CAMP, Non-local or no Resident chosen: "Optional – needed only for LOCAL resident", and Submit does not ask for it. The employee list shows "Not required – not a LOCAL resident" for such a person.
+- NCL is unchanged (not asked): both documents within 20 days of joining; Police verification for every resident type, Self declaration for LOCAL only.
+- `regionalDocumentApplies(name, resident, region)` in `src/regionalDocuments.ts`. Screen rule only: the server never checked this document. `src/regionalDocuments.test.ts` and `src/EmployeeLocation.test.tsx` check it.
+
 # Site names: the seven final names, everywhere (18 December 2026)
 
 Owner, 18 December 2026, with the list DHOPTALA OB 2ND, DUDHICHUA OB EAST, DUDHICHUA OB WEST, GAURI PAUNI OB 2ND, JAYANT OB, MAJRI OB, SASTI OB: "this are the final site names so rename this in whole HR software wherever it is there and remove the duplicates and remove such types of sites if shown with different name". Told the plan and its three defaults (shown as "Dhoptala OB 2nd", not in capitals; Lalpeth OB, Chandrapur HO and Nagpur Corporate Office stay; Jayant OB West becomes part of Jayant OB), he said "Yes, go ahead". This replaces "Gauri Pauni OB" of the location dropdowns and payroll pages (15 Dec 2026), Holiday Master's OC names (2 Dec 2026) and "Jayant OB West remains a separate name" (8 Dec 2026).

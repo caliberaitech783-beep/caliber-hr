@@ -1,7 +1,8 @@
 /* Police verification and Self declaration form (owner, 21 Nov 2026):
    - WCL sites (Sasti, Majri, Dhoptala, Gauri Pauni …): both are mandatory at joining; the form cannot be submitted without them.
    - NCL sites (Jayant East / West, Dudhichua East / West): both are mandatory but may be uploaded within 20 days of the joining date.
-   Owner, 21 Nov 2026: the Self declaration form is needed only when Resident is LOCAL; for CAMP, Non-local or no Resident chosen it is optional. */
+   Owner, 21 Nov 2026: the Self declaration form is needed only when Resident is LOCAL; for CAMP, Non-local or no Resident chosen it is optional.
+   Owner, 18 Dec 2026: at WCL the Police verification too is mandatory only when Resident is LOCAL; for CAMP, Non-local or no Resident chosen it is optional there. NCL is unchanged (within 20 days, every resident type). */
 export const POLICE_VERIFICATION='Police verification';
 export const SELF_DECLARATION='Self declaration form';
 export const regionalDocuments=[POLICE_VERIFICATION,SELF_DECLARATION];
@@ -16,11 +17,11 @@ export function documentRegion(...values:unknown[]):'WCL'|'NCL'|''{
  return '';
 }
 export const SELF_DECLARATION_OPTIONAL='Optional – needed only for LOCAL resident';
-/* Self declaration form applies only to a LOCAL resident. */
-export const regionalDocumentApplies=(name:string,resident:unknown)=>name!==SELF_DECLARATION||String(resident??'').trim().toUpperCase()==='LOCAL';
+/* Self declaration form applies only to a LOCAL resident; at WCL the Police verification too. */
+export const regionalDocumentApplies=(name:string,resident:unknown,region='')=>String(resident??'').trim().toUpperCase()==='LOCAL'||!(name===SELF_DECLARATION||(name===POLICE_VERIFICATION&&region==='WCL'));
 /* Rule text shown in the checklist; a rule starting with "Mandatory" makes the upload required at submit. */
 export function regionalDocumentRule(region:string,name='',resident:unknown='LOCAL'){
- if(!regionalDocumentApplies(name,resident))return SELF_DECLARATION_OPTIONAL;
+ if(!regionalDocumentApplies(name,resident,region))return SELF_DECLARATION_OPTIONAL;
  if(region==='WCL')return 'Mandatory at joining (WCL)';
  if(region==='NCL')return `Within ${NCL_GRACE_DAYS} days of joining (NCL)`;
  return 'As per policy';
@@ -37,7 +38,7 @@ export type RegionalDocumentStatus={state:'uploaded'|'due'|'overdue'|'missing'|'
 /* Status of one regional document for a saved employee. */
 export function regionalDocumentStatus({region,joiningDate,uploaded,today=new Date(),name='',resident='LOCAL'}:{region:string;joiningDate:unknown;uploaded:unknown;today?:Date;name?:string;resident?:unknown}):RegionalDocumentStatus{
  if(String(uploaded??'').trim())return {state:'uploaded',label:String(uploaded).trim()};
- if(!regionalDocumentApplies(name,resident))return {state:'optional',label:'Not required – not a LOCAL resident'};
+ if(!regionalDocumentApplies(name,resident,region))return {state:'optional',label:'Not required – not a LOCAL resident'};
  if(region==='WCL')return {state:'missing',label:'Missing – mandatory at joining (WCL)'};
  if(region!=='NCL')return {state:'missing',label:''};
  const joined=parseDate(joiningDate);
