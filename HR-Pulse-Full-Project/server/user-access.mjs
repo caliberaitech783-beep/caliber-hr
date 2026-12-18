@@ -1,6 +1,7 @@
 /* User Access (owner, 18 Dec 2026, "Yes, build it" after docs/User-Access-Preview.html; its seven suggested answers
    are the rules here, change them only on his word).
-   1. Who changes it: the Directors and a login of every site at Admin level (canManage). Nobody changes their own.
+   1. Who changes it: the Directors, a login of every site at Admin level and the logins named in
+      USER_ACCESS_NAMED_MANAGERS (canManage). Nobody changes their own.
    2. Levels: No access / View / Edit for each menu and sub menu, with Delete, Print / Export and Import ticks.
    3. Day one: a login with no line keeps what it had (every menu). "New logins need a role" is a switch, off until
       a manager turns it on: from then a login first seen later gets nothing until it is given a role.
@@ -23,7 +24,10 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 const lower = value => String(value ?? '').trim().toLowerCase();
 const DIRECTORS = SITE_STAFF_DIRECTORS.map(d => lower(d.username));
 export const isDirector = profile => DIRECTORS.includes(lower(profile?.actor));
-export const canManage = profile => isDirector(profile) || isAllSiteAdmin(profile);
+/* Logins that change User Access besides the Directors and the all-site admins, each on the owner's word (18 Dec 2026,
+   shown that his own login saw only "Your access": "Add my login"). Never their own access, never a Director's. */
+export const USER_ACCESS_NAMED_MANAGERS = Object.freeze(['stupal']);
+export const canManage = profile => isDirector(profile) || isAllSiteAdmin(profile) || USER_ACCESS_NAMED_MANAGERS.includes(lower(profile?.actor));
 const KIND_MENUS = Object.fromEntries(Object.entries(modules).map(([kind, m]) => [kind, m.menu]));
 const KEEP_MS = 15_000;
 const reasonOf = input => { const reason = String(input?.reason ?? '').trim().slice(0, 300); if (reason.length < 5) fail('Write the reason (5 letters at least).'); return reason; };
@@ -119,7 +123,7 @@ export function createUserAccess(pool, {now = Date.now, notify = queueTelegram} 
   }
 
   async function act(profile, input) {
-    if (!canManage(profile)) fail('Only a Director or an all-site Admin login changes User Access.', 403);
+    if (!canManage(profile)) fail('Only a Director, an all-site Admin login or a named manager changes User Access.', 403);
     const me = lower(profile.actor), action = String(input?.action || '');
     const db = await pool.connect();
     let told = null;
