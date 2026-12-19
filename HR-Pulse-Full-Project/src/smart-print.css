@@ -72,8 +72,6 @@
 .sp-submenu{display:grid;gap:2px;margin:0 0 2px 18px;padding-left:6px;border-left:2px solid #e3d8ef}
 .sp-message{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#17824a}
 .sp-message.error{color:#c2352b}.sp-message button{border:0;background:none;padding:0;color:inherit}.sp-message svg{width:13px;height:13px}
-.night-mode .sp-menu-trigger{background:#22182f;color:#e2d2f7;border-color:#5b3d80}
-.night-mode .sp-count{background:#2e2140;color:#e2d2f7}
 
 /* Import with filter (ImportPreview) */
 .stp-problems{border-color:#f1c2cf;background:#fff8fa}

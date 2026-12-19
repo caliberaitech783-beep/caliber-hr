@@ -18,13 +18,6 @@ tr.step-line.step-picked td:first-child{box-shadow:inset 4px 0 0 #522e90}
 .step-section .step-open{display:inline;height:auto;min-height:0;padding:0;border:0;border-radius:0;background:none;color:#522e90;font:inherit;text-align:left;white-space:nowrap;cursor:pointer}
 .step-section tr.step-line:hover .step-open strong{text-decoration:underline}
 .step-section .step-open:focus-visible{outline:2px solid #7c3aed;outline-offset:2px;border-radius:4px}
-.night-mode .step-section .step-open{color:#c4b5fd}
 /* The line of the day that was pressed, inside a later step that lists every day. */
 tr.step-marked td{background:#fff6dc}
-.night-mode .step-heading{background:#2b2540;border-left-color:#a78bfa}
-.night-mode .step-heading h3{color:#f5f1fa}
-.night-mode .step-heading p{color:#cfc5e0}
-.night-mode tr.step-line:hover td{background:#2f2947}
-.night-mode tr.step-line.step-picked td{background:#3a3355}
-.night-mode tr.step-marked td{background:#453a1c}
 @media print{.step-back{display:none!important}}

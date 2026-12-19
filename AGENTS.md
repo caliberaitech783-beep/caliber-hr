@@ -1,3 +1,16 @@
+# Night mode: the whole app, from one rule (19 December 2026)
+
+Owner, 19 December 2026, with a screenshot of HR Analytics on Night (only the top bar dark, every page still light): "the dark mode is not working properly make it properly if the dark mode is selected imlement this".
+
+- **The cause**: Night only restyled the top bar and four small pieces (leave tabs, comp off, salary hold, step headings). The pages hold fixed light colours in some 45 style files.
+- **One rule** (`src/night.css`, class `hr-night` on `<html>`, set by `src/Workspace.tsx`): `filter:invert(.9) hue-rotate(180deg)` turns the whole picture round: light becomes dark, dark words light, every colour keeps its hue. So every page, dialog, side panel, the trial form's shadow root and any page built later is dark with no rule of its own. **Never write `.night-mode` colours for a page again**: under the filter a dark rule shows light (the old ones were removed). The top bar keeps its own `.night-mode` rules because it is turned back.
+- **The filter must stay on `<html>`**: on any other element it becomes the box that `position:fixed` panels and dialogs are placed in, and they break.
+- **Turned back, so it looks as by day** (`invert(1) hue-rotate(180deg) contrast(1.25)`, the exact reverse): the side menu and every purple `aside` panel, the top bar, the brand banners (`.dash-hero`, `.tm-hero`, `.ua-hero`, `.at-hero`, `.em-head`, `.setup-banner`, `.update-banner`), `.primary` buttons, the toast, and every `img`, `video`, `canvas` (QR), `iframe` (Pulse-II pages, the VTC forms), `object`, `embed`. A new banner in the brand gradient is added to both lists of `night.css`. The trial form's photos are turned back in its own `screen.css` (`:host-context`).
+- **The veil behind a dialog** is dark by day and would turn white: the full-screen veils are listed in `night.css` and given a light colour that shows dark. A new veil class goes into that list.
+- **Remembered** in the browser (`localStorage` `hrPulse.night`); the class leaves `<html>` when the workspace closes, so the sign-in page keeps its own Day / Night. **Print** is never turned (`@media print`); Smart Print, PDFs and Excel are made apart from the screen and were never affected.
+- Known and left: a selected tab or chip shows as light purple with dark words (by day dark purple with white words); shadows show as a faint light edge; "darker is more" grids read "lighter is more" with their legend.
+- Checked in a browser on a local copy with stand-in data (HR Analytics, Employee Master with its menus, Smart Print dialog, Master Configuration); not on the live data. `src/nightMode.test.tsx` checks the switch, the memory and the lists.
+
 # Police verification at WCL: mandatory only for a LOCAL resident (18 December 2026)
 
 Owner, 18 December 2026, with the joining form's Document Checklist: "make police verification mandatory for WCL only for LOCAL resident type". This narrows "WCL: mandatory at joining" of 21 Nov 2026 for Police verification.

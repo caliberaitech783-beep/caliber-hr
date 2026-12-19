@@ -52,11 +52,6 @@
 .comp-off-day.c{background:#5b2a86;border-color:#5b2a86}.comp-off-day.c b,.comp-off-day.c i{color:#fff}
 .comp-off-day.cp{background:#fff0d6;border:1px dashed #9a5b00}.comp-off-day.cp b{color:#9a5b00}
 .comp-off-day.today{outline:2px solid #b0186b;outline-offset:1px}
-.night-mode .comp-off-card{background:#1c1824;border-color:#332c3f}
-.night-mode .comp-off-person{background:#2c2140;color:#efeaf6}
-.night-mode .comp-off-day{border-color:#332c3f}
-.night-mode .comp-off-day.wo{background:#262a33}
-.night-mode .comp-off-fields input[readonly]{background:#2c2140}
 .comp-off-person{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .comp-off-apply{margin-left:auto}
 .comp-off-person button.primary{background:linear-gradient(110deg,#522e90,#a92b79);color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer}
