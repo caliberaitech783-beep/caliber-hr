@@ -1,3 +1,9 @@
+# OD Form: no route note above the list (19 December 2026)
+
+Owner, 19 December 2026, with a picture of the note above the OD Form ("Office: Employee initiates → HOD (concerned) → Regional HR. Site: … until a site is configured, the original route applies (HOD … → Regional HR …)"): "remove this text".
+
+- The note (`ODApprovalHierarchy` in `src/LeaveMaster.tsx`) is gone from Leave / OD / Gatepass / VTC › OD Form. Only the words left the screen: the OD route, Approval Master › OD and the line told to a site login that cannot raise OD are unchanged. Do not put the note back.
+
 # Night mode: the whole app, from one rule (19 December 2026)
 
 Owner, 19 December 2026, with a screenshot of HR Analytics on Night (only the top bar dark, every page still light): "the dark mode is not working properly make it properly if the dark mode is selected imlement this".
