@@ -1,0 +1,17 @@
+/* Night mode for the whole of HR Pulse (owner, 19 Dec 2026: "the dark mode is not working properly").
+   Before this only the top bar went dark. The pages hold thousands of fixed light colours in some 45 style files,
+   so Night turns the whole picture round in one place: light becomes dark, dark words become light, and every
+   colour keeps its own hue (green stays green, red stays red). The filter sits on <html>, the one element where
+   it does not break panels and pop-ups that are fixed to the screen.
+   What must look the same by day and by night is turned back: the side menu and purple side panels, the top bar
+   (it has its own night colours), the brand banners and main buttons, and every photo, scan, QR and framed page.
+   A new banner in the brand gradient goes into the second list below. */
+html.hr-night{filter:invert(.9) hue-rotate(180deg);background:#faf5f8}
+html.hr-night :is(.app aside,.workspace-header,.dash-hero,.tm-hero,.ua-hero,.at-hero,.em-head,.setup-banner,.update-banner,.primary,.toast,img,video,canvas,iframe,object,embed){filter:invert(1) hue-rotate(180deg) contrast(1.25)}
+/* Already turned back by the box they sit in */
+html.hr-night :is(.app aside,.workspace-header,.dash-hero,.tm-hero,.ua-hero,.at-hero,.em-head,.setup-banner,.update-banner,.primary,.toast) :is(.primary,img,video,canvas,iframe,object,embed){filter:none}
+/* The veil behind a dialog or side panel is dark by day; turned round it would wash the page out white.
+   A new full-screen veil goes into this list. */
+html.hr-night :is(.apv,.at-backdrop,.dash-shade,.ea-sheet-shade,.la-shade,.lpc-overlay,.mp-shade,.modal-backdrop,.cr-card-preview,.employee-id-aform-dialog,.ct-overlay,.rc-shade,.sm-shade,.smart-print-backdrop,.salary-ov,.tm-shade,.tm-modal,.modal,.ua-overlay){background:#ffffff99!important}
+/* Paper is always white */
+@media print{html.hr-night,html.hr-night *{filter:none!important}}

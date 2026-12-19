@@ -6,15 +6,13 @@ type Step={stage:number;label:string;suggested:string;approvers:string[]};
 type Hierarchy={code:string;name:string;group:string;steps:Step[];officeSteps?:Step[];enabled:boolean;version:number};
 type Kind='driver'|'office';
 const officeOf=(steps:Step[])=>steps.filter(s=>s.label!=='Driver Trainer');
-/* Jayant is two sites. Older API builds return a single "Jayant OB" (NCL-JAYANT): show it as East and list West beside it. */
-function withJayantSites(rows:Hierarchy[]){const east=rows.find(r=>r.code==='NCL-JAYANT');if(!east||rows.some(r=>r.code==='NCL-JAYANT-W'))return rows;const index=rows.indexOf(east);const west:Hierarchy={...structuredClone(east),code:'NCL-JAYANT-W',name:'Jayant OB West',enabled:false,version:0,steps:east.steps.map(step=>({...step,approvers:[],suggested:step.label==='Final approval — any one'?step.suggested:'To be confirmed'}))};return [...rows.slice(0,index),{...east,name:east.name==='Jayant OB'?'Jayant OB East':east.name},west,...rows.slice(index+1)];}
 /* Vehicle trials at NCL / WCL trial sites use a fixed Regional HR and Directors (server/trial-routing.mjs). */
 const trialNote=(code:string,label:string)=>{const regional=TRIAL_REGIONAL_HR.find(item=>(item.sites as readonly string[]).includes(code));if(!regional)return '';return label==='HR Manager — either one'?`Vehicle trials: ${regional.name} (${regional.employeeId}) approves this step.`:label==='Final approval — any one'?`Vehicle trials: ${TRIAL_DIRECTORS.map(d=>d.name).join(' / ')} approve this step.`:'';};
 export default function HierarchyMaster({grant,onMissing}:{grant:string;onMissing?:(sites:number)=>void}){
  const[kind,setKind]=useState<Kind>('driver');
  const[trainer,setTrainer]=useState<{site:string;actor:string;name:string}|null>(null);
  const[rows,setRows]=useState<Hierarchy[]>([]),[site,setSite]=useState(''),[draft,setDraft]=useState<Hierarchy|null>(null),[writable,setWritable]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- async function load(code=site){setBusy(true);try{const result=await api<{rows:Hierarchy[];canWrite:boolean}>(grant,'hierarchies');result.rows=withJayantSites(result.rows);setRows(result.rows);setWritable(result.canWrite);const selected=result.rows.find(r=>r.code===code)||result.rows[0];setSite(selected?.code||'');setDraft(selected?structuredClone(selected):null);setError('');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+ async function load(code=site){setBusy(true);try{const result=await api<{rows:Hierarchy[];canWrite:boolean}>(grant,'hierarchies');setRows(result.rows);setWritable(result.canWrite);const selected=result.rows.find(r=>r.code===code)||result.rows[0];setSite(selected?.code||'');setDraft(selected?structuredClone(selected):null);setError('');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  useEffect(()=>{void load();},[grant]);
  useEffect(()=>{
   let active=true;

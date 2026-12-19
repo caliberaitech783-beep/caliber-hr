@@ -15,7 +15,7 @@ import {keyMatches} from './attendance.mjs';
 import {isEmployeeEntry} from './employee-master-register.mjs';
 import {employeeNumber,samePerson} from './employee-number.mjs';
 import {workingHoursNumber} from './working-hours.mjs';
-import {SITE_NAMES} from './mis-site-move.mjs';
+import {SITE_NAMES,hrSiteCode} from './mis-site-move.mjs';
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const text=value=>value===null||value===undefined?'':String(value).trim();
@@ -29,7 +29,7 @@ const REGISTER_COLUMNS=`data->>'employeeId' AS "employeeId",name,site_name AS si
  data->>'department' AS department,data->>'designation' AS designation,data->>'category' AS category,data->>'status' AS status,
  data->>'reportingTo' AS "reportingTo",data->>'contact' AS contact,data->>'leavingDate' AS "leavingDate",data->>'workingHours' AS "workingHours"`;
 // A transfer sets designationTitle, so it comes before the designation picked at joining.
-const JOINED_COLUMNS=`e.code AS "employeeId",e.name,s.name AS site,split_part(COALESCE(s.code,''),'-',1) AS region,
+const JOINED_COLUMNS=`e.code AS "employeeId",e.name,s.name AS site,COALESCE(s.code,'') AS "siteCode",split_part(COALESCE(s.code,''),'-',1) AS region,
  COALESCE(dep.name,e.data->'officeData'->>'Department *',e.data->'officeData'->>'Department','') AS department,
  COALESCE(NULLIF(e.data->>'designationTitle',''),des.name,e.data->'officeData'->>'Designation *','') AS designation,
  COALESCE(NULLIF(e.data->'officeData'->>'Employee Category',''),e.data->>'category','') AS category,
@@ -95,9 +95,17 @@ const line=(row,source)=>({employeeId:text(row.employeeId),name:text(row.name),r
 // The register's lines, with the line of every number that the same person also holds as a joined employee replaced
 // by that employee. A joining form on somebody else's number stays beside the register line (two lines, one number).
 // A trial line is added only for a number neither of the two holds: the register or the joining form always wins.
+/* A joined employee's mine under the name every Employee Master line of it carries (owner, 18 Dec 2026, CMLL22675 on an
+   ELB card of Gauri Pauni OB 2nd: "This is Shubham Kumar … Gauri Pauni OC. This number is not at gauri pauni ob 2nd").
+   The joining form was sent with Site Master's own name ("Gauri Pauni OC"), which Pulse-II reads as another site than
+   the "Gauri Pauni OB 2nd" of the Excel lines and the trial lines. An office or any other site keeps its own name. */
+export function joinedSite(row){
+ const code=text(row.siteCode).toUpperCase(),mine=SITE_NAMES[code]?code:hrSiteCode(row.site)||hrSiteCode(code);
+ return mine?SITE_NAMES[mine]:text(row.site);
+}
 export function mergeEmployees(register,joined,trials=[]){
  const live=new Map();
- for(const row of joined){const number=employeeNumber(row.employeeId);if(number&&!live.has(number))live.set(number,line(row,'HR joining'));}
+ for(const row of joined){const number=employeeNumber(row.employeeId);if(number&&!live.has(number))live.set(number,line({...row,site:joinedSite(row)},'HR joining'));}
  const used=new Set(),clashing=new Set(),employees=[];let replaced=0;
  for(const row of register){
   const number=employeeNumber(row.employeeId),form=number&&live.get(number);

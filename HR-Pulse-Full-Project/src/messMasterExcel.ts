@@ -1,6 +1,6 @@
 import ExcelJS, {type Borders, type Fill, type Font, type Worksheet} from 'exceljs';
 import {siteDisplayName} from './siteNames';
-import type {MessPlan,MessSite} from './salaryCalc';
+import {shownMessSites,type MessPlan,type MessSite} from './salaryCalc';
 
 /* Mess Master › Download Excel (owner, 1 Dec 2026: "add a download Excel button in Mess Master"). The live master
    (the saved one from /api/config, else the starting one) as two sheets: every site-wise line, and the mess plans, each
@@ -49,7 +49,7 @@ export async function messMasterExcel({sites,plans,updatedBy='',updatedAt='',tod
  header(master,top,['Site','Company','Category','Duty / rate type','Designation','Applies to salary type','Deduction (₹)','Per','Food','Remark','Deduction for the paid days (₹)']);
  let row=top+1;
  const planText=plans.filter(plan=>plan.t!=='none').map(plan=>plan.label).join(', ');
- for(const site of sites){
+ for(const site of shownMessSites(sites)){
   const name=siteDisplayName(site.site);
   if(site.plans){master.getRow(row).values=[name,site.company,'Camp and Non-Camp','HPC and Non-HPC','All designations','HPC and Non-HPC',null,'Mess plan','Allowed',`Mess plan – worker chooses: ${planText} (see sheet "Mess Plans")`,'See Mess Plans'];row++;continue;}
   if(!site.rules.length){master.getRow(row).values=[name,site.company,'–','–','All designations','All',null,'–','–','No deduction',0];master.getCell(`K${row}`).numFmt=RUPEE;row++;continue;}
@@ -73,7 +73,7 @@ export async function messMasterExcel({sites,plans,updatedBy='',updatedAt='',tod
  const planSheet=workbook.addWorksheet('Mess Plans');
  planSheet.columns=[12,28,14,12,26,22].map(width=>({width}));
  title(planSheet,'Mess plans (mess-plan sites)');
- const planSites=sites.filter(site=>site.plans).map(site=>siteDisplayName(site.site)).join(', ');
+ const planSites=shownMessSites(sites).filter(site=>site.plans).map(site=>siteDisplayName(site.site)).join(', ');
  planSheet.getCell('A2').value=`${planSites?planSites+': e':'E'}ach worker's plan is chosen on the joining form (Mess Plan). Paid days come from sheet "Mess Master", cell B2.`;
  planSheet.getCell('A2').font=font;
  header(planSheet,4,['Plan code','Plan','Rate (₹)','Per','How it is worked out','Deduction for the paid days (₹)']);

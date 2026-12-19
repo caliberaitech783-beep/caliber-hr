@@ -1,6 +1,11 @@
 /* A user's Pulse site rights, shared by the trial form and the employee joining form.
    null means every site (admin or "All sites"); an empty list means none. */
-export const trialSitesByRegion:Record<string,string[]>={WCL:['Sasti OB','Dhoptala OB','Majri OB','Gauri Pauni OB','Hindustan Lalpeth OC'],NCL:['Jayant OB East','Jayant OB West','Dudhichua OB East','Dudhichua OB West']};
+/* The values are the names saved on forms (kept, so old forms, hierarchies and the mess rules still find the site); the
+   screen shows each under its final name (siteDisplayName / offeredSites: Dhoptala OB 2nd, Gauri Pauni OB 2nd, Jayant OB).
+   Owner, 18 Dec 2026: Jayant OB is one site, so Jayant OB West is no longer offered; a login given only Jayant OB West in
+   Pulse has Jayant OB. */
+export const trialSitesByRegion:Record<string,string[]>={WCL:['Sasti OB','Dhoptala OB','Majri OB','Gauri Pauni OB','Hindustan Lalpeth OC'],NCL:['Jayant OB East','Dudhichua OB East','Dudhichua OB West']};
+const alsoKnownAs:Record<string,string[]>={'Jayant OB East':['Jayant OB','Jayant OB West','NCL-JAYANT-W'],'Dhoptala OB':['Dhoptala OB 2nd','Dhoptala OC'],'Gauri Pauni OB':['Gauri Pauni OB 2nd','Gauri Pauni OC','WCL-GAURI-PAUNI'],'Majri OB':['Majri OC'],'Sasti OB':['Sasti OC']};
 const trialSiteCodes:Record<string,string>={'Sasti OB':'WCL-SASTI','Dhoptala OB':'WCL-DHOPTALA','Majri OB':'WCL-MAJRI','Gauri Pauni OB':'WCL-GAURI','Hindustan Lalpeth OC':'WCL-LALPETH','Jayant OB East':'NCL-JAYANT','Jayant OB West':'NCL-JAYANT-W','Dudhichua OB East':'NCL-DUDE','Dudhichua OB West':'NCL-DUDW'};
 const scopeKey=(value:unknown)=>String(value||'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
 export type SiteRight={region:string;site:string};
@@ -12,7 +17,7 @@ export function pulseTrialSites(siteScope:unknown,adminLevel:unknown):SiteRight[
  if(values.some(value=>value==='*'||['all','allsites','alllocations'].includes(scopeKey(value))))return null;
  const assigned=new Set(values.map(scopeKey));
  return Object.entries(trialSitesByRegion).flatMap(([region,sites])=>sites.filter(site=>{
-  const keys=[site,trialSiteCodes[site],site.replace(/\s+(OB|OC)(\s+(East|West))?$/i,'')].map(scopeKey);
+  const keys=[site,trialSiteCodes[site],site.replace(/\s+(OB|OC)(\s+(East|West))?$/i,''),...(alsoKnownAs[site]||[])].map(scopeKey);
   return keys.some(key=>assigned.has(key));
  }).map(site=>({region,site})));
 }

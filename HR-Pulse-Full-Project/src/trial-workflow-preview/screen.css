@@ -215,3 +215,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .otp-panel td{white-space:normal}
 .row .dl-valid input.dl-valid-missing{border-color:#c62828;background:#fff5f5}.dl-valid-note{flex:1 1 100%;margin:4px 0 0;color:#c62828;font-size:12px;font-weight:600}
 .row .dl-valid input.dl-valid-expired{border-color:#c62828;background:#fff5f5;color:#c62828}
+
+/* Night mode (src/night.css): photos, scans and videos of the form keep their own colours */
+:host-context(html.hr-night) :is(img,video,canvas,iframe,object,embed){filter:invert(1) hue-rotate(180deg) contrast(1.25)}
+@media print{:host-context(html.hr-night) *{filter:none!important}}

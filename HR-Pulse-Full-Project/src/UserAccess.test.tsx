@@ -112,17 +112,17 @@ it('locations: one or more are ticked for a user and saved, with the menus left 
   fireEvent.click(await screen.findByRole('button',{name:'Open Rakesh Yadav'}));
   const box=screen.getByRole('group',{name:'Locations'});
   // only the offered locations Site Master holds: no KSR, and Gauri Pauni's two lines are one tick
-  expect(within(box).getAllByRole('checkbox').map(c=>c.parentElement?.textContent?.trim())).toEqual(['Gauri Pauni OB','Jayant OB','Majri OB']);
+  expect(within(box).getAllByRole('checkbox').map(c=>c.parentElement?.textContent?.trim())).toEqual(['Gauri Pauni OB 2nd','Jayant OB','Majri OB']);
   expect((screen.getByLabelText('Role') as HTMLSelectElement).value).toBe('#all');
   expect(screen.queryByLabelText('Side menu preview')).toBeNull();
   expect(screen.getByRole('button',{name:'Save changes'})).toHaveProperty('disabled',true);
   fireEvent.click(within(box).getByLabelText('Majri OB'));
-  fireEvent.click(within(box).getByLabelText('Gauri Pauni OB'));
+  fireEvent.click(within(box).getByLabelText('Gauri Pauni OB 2nd'));
   expect(within(box).getByText(/works on only the 2 ticked/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
   const dialog=screen.getByRole('dialog',{name:'Save access'});
   expect(within(dialog).getByText(/Menus: every menu, as before/)).toBeTruthy();
-  expect(dialog.textContent).toContain('Locations: as set in Pulse → Gauri Pauni OB, Majri OB');
+  expect(dialog.textContent).toContain('Locations: as set in Pulse → Gauri Pauni OB 2nd, Majri OB');
   fireEvent.change(within(dialog).getByLabelText('Reason (needed)'),{target:{value:'Looks after two sites'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Save'}));
   await waitFor(()=>expect(posts.length).toBe(1));

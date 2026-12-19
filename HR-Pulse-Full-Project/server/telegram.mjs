@@ -12,6 +12,7 @@ import {additionRoster,connectInviteMessage} from './addition-roster.mjs';
 import {withTrialRouting} from './trial-routing.mjs';
 import {keepTrialEmployeeId,trialAadhaar} from './trial-employee-id.mjs';
 import {trialAccess,requireTrialRole,canReadTrial,trialSite,assignedTrialSites} from './trial-access.mjs';
+import {siteNamesInText} from './site-names.mjs';
 import {trialStatusRoster,trialStatusInvite,TRIAL_STATUS_CONNECTED,TRIAL_STATUS_WELCOME} from './trial-status-bot.mjs';
 import {employeeTrackRoster,employeeTrackInvite,EMPLOYEE_TRACK_CONNECTED,EMPLOYEE_TRACK_ALREADY,EMPLOYEE_TRACK_WELCOME,otpReplacedNote} from './employee-track.mjs';
 import {leaveSteps,leaveRequestRoster,leaveRequestInvite,leaveOtpNeededMessage,LEAVE_REQUEST_CONNECTED,LEAVE_REQUEST_ALREADY,LEAVE_REQUEST_WELCOME} from './leave-request-bot.mjs';
@@ -1528,6 +1529,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
 }
 const telegramError=result=>Object.assign(new Error('Telegram delivery failed'),{code:result.error_code===401?'BAD_TOKEN':result.error_code===403||/chat not found/i.test(result.description||'')?'NOT_STARTED':'FAILED',description:result.description});
 async function sendTelegram(chat,text,bot='leave',markup=null,files=[]){
+ text=siteNamesInText(text);   /* a mine is written under its final name (owner, 18 Dec 2026; server/site-names.mjs) */
  const token=botToken(bot);if(!token)throw Object.assign(new Error('Bot not configured'),{code:'NO_BOT'});
  let messageId=null;   /* Telegram's id of the (last) text message, kept by deliverTelegram so the message can be closed later */
  for(const part of splitTelegram(text)){const response=await fetch(`https://api.telegram.org/bot${token}/sendMessage`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chat,text:part,...(markup?{reply_markup:markup}:bot==='leave'?{reply_markup:{inline_keyboard:[[{text:'Open HRMS',url:'https://hrpulse.cmll.in/#Employee%20Master'}]]}}:{})}),signal:AbortSignal.timeout(10000)});

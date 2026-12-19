@@ -18,7 +18,7 @@ it('works out a shift length across midnight and the hours no shift covers',()=>
 
 /* The rebuilt page (owner, 12 Dec 2026): suggestion box, side panel for Add and Edit, All sites. */
 const grant='g'.repeat(43);
-const sites=[{id:'s1',kind:'sites',code:'WCL-MAJRI',name:'Majri OC'},{id:'s2',kind:'sites',code:'TS',name:'Test Site'}];
+const sites=[{id:'s1',kind:'sites',code:'WCL-MAJRI',name:'Majri OB'},{id:'s2',kind:'sites',code:'TS',name:'Test Site'}];
 const shift=(id:string,siteId:string,shiftCode:string,startTime:string,endTime:string)=>({id,kind:'shifts',code:`X:${shiftCode}`,name:'Shift '+shiftCode,data:{siteId,shiftCode,startTime,endTime,graceMinutes:30,halfDayHours:4,fullDayHours:8,overtimeAfterHours:8,weeklyOff:'',nightShift:'No'},status:'ACTIVE',version:3,updated_at:''});
 function serve(rows:unknown[]){
  const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];
@@ -65,7 +65,7 @@ it('refuses a code the site already has, and a view-only login gets no Add, Edit
  fireEvent.change(within(panel).getByLabelText('Code'),{target:{value:'a'}});
  fireEvent.change(within(panel).getByLabelText('Name'),{target:{value:'Again'}});
  fireEvent.click(within(panel).getByRole('button',{name:'Save shift'}));
- expect((await within(panel).findByRole('alert')).textContent).toMatch(/Shift A is already saved for Majri OC/);
+ expect((await within(panel).findByRole('alert')).textContent).toMatch(/Shift A is already saved for Majri OB/);
  expect(calls.some(c=>c.method==='POST')).toBe(false);
  view.unmount();
  render(<ShiftMaster grant={grant} module={{...module,canWrite:false}}/>);
@@ -79,7 +79,7 @@ it('lists every site with the sites without a shift first, and opens one',async(
  await screen.findByText('1 active shift');
  fireEvent.click(screen.getByRole('button',{name:'All sites'}));
  const rows=within(screen.getByRole('region',{name:'All sites'})).getAllByRole('row').slice(1);
- expect(rows.map(r=>r.querySelector('strong')!.textContent)).toEqual(['Test Site','Majri OC']);
+ expect(rows.map(r=>r.querySelector('strong')!.textContent)).toEqual(['Test Site','Majri OB']);
  expect(within(rows[0]).getByText('None')).toBeTruthy();
  expect(within(rows[1]).getByText('8 h')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Open Test Site'}));

@@ -14,7 +14,8 @@ describe('Site / Project follows the selected site and the login site rights',()
  it('before a site is picked offers only the login sites',()=>{
   expect(siteProjectChoices(all,{permittedSites:['Majri OB','Dudhichua OB East']}).sort()).toEqual(['Dhudhichua OB East','Majri OB']);
   expect(siteProjectChoices(all,{permittedSites:[]})).toEqual([]);
-  expect(siteProjectChoices(all,{permittedSites:null})).toEqual(all);
+  // Jayant OB East and West are one site on screen (owner, 18 Dec 2026): one option.
+  expect(siteProjectChoices(all,{permittedSites:null})).toEqual(all.filter(site=>site!=='Jayant OB West'));
  });
  it('server refuses a Site / Project other than the selected site',()=>{
   expect(siteProjectMismatch({'Site *':'Majri OB','Site / Project':'Majri OB'})).toBe('');

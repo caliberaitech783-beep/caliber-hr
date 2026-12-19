@@ -11,12 +11,4 @@
 .leave-nav button:focus-visible{outline:2px solid #793fc9;outline-offset:1px}
 .leave-nav-note{display:flex;align-items:center;gap:7px;margin:0 0 14px;font-size:13px;color:#687385}
 .leave-nav-note svg{width:15px;height:15px;flex:none}
-.night-mode .leave-nav-group{background:#1f1b29;border-color:#3a3348}
-.night-mode .leave-nav-group>div{background:#2a2537}
-.night-mode .leave-nav button{color:#e6e0f0}
-.night-mode .leave-nav button:hover{background:#383049}
-.night-mode .leave-nav button.selected{background:#7a52c7;color:#fff}
-.night-mode .leave-nav-name,.night-mode .leave-nav-note{color:#b7aec6}
-.night-mode .leave-nav-group.current{border-color:#7a52c7;box-shadow:none}
-.night-mode .leave-nav-group.current .leave-nav-name{color:#cbb6f2}
 @media (max-width:640px){.leave-nav-group{flex:1 1 100%}}

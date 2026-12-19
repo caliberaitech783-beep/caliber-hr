@@ -28,7 +28,7 @@ it('Paid Training: a month shows only the days and amount inside it, and the tot
  expect(daysInMonth({fromDate:'2026-11-28',toDate:'2026-12-03',days:6},'')).toBe(6);
  const form=(id:string,name:string,site:string,fromDate:string,toDate:string,days:number,rate:number)=>({id,employeeId:'CMLL'+id,name,site,department:'',designation:'DRIVER',trainingType:'Induction',vehicle:'',trainer:'T',
   fromDate,toDate,days,rate,amount:days*rate,remarks:'',addedBy:'hr',addedAt:'2026-12-01T10:00:00Z',cancelledBy:'',cancelledAt:null,cancelReason:''});
- vi.stubGlobal('fetch',vi.fn(async()=>Response.json({today:'2026-12-12',forms:[form('1','ONE','Majri OC','2026-11-28','2026-12-03',6,500),form('2','TWO','Sasti OC','2026-12-08','2026-12-09',2,750)]})));
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({today:'2026-12-12',forms:[form('1','ONE','Majri OB','2026-11-28','2026-12-03',6,500),form('2','TWO','Sasti OC','2026-12-08','2026-12-09',2,750)]})));
  render(<PaidTrainingMaster grant={grant}/>);
  const totals=within(screen.getByLabelText('Totals of the lines shown'));
  await waitFor(()=>expect(totals.getByText('Amount').nextElementSibling).toHaveTextContent('₹4,500.00'));
@@ -41,7 +41,8 @@ it('Paid Training: a month shows only the days and amount inside it, and the tot
  expect(table.queryByText('TWO')).toBeNull();
  expect(table.getByText('of 6')).toBeInTheDocument();
  fireEvent.change(screen.getByLabelText('Month'),{target:{value:''}});
- fireEvent.change(screen.getByLabelText('Site'),{target:{value:'Sasti OC'}});
+ // The list names a site the final way (owner, 18 Dec 2026): Site Master's "Sasti OC" is Sasti OB.
+ fireEvent.change(screen.getByLabelText('Site'),{target:{value:'Sasti OB'}});
  expect(totals.getByText('Amount').nextElementSibling).toHaveTextContent('₹1,500.00');
  expect(table.queryByText('ONE')).toBeNull();
 });

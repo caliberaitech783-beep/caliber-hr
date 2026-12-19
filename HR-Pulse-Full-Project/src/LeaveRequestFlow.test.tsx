@@ -24,7 +24,7 @@ it('offers single and bulk deletion for leave drafts and confirms the server sel
  const deleteDrafts=screen.getByRole('button',{name:'Delete all drafts'}) as HTMLButtonElement;
  await waitFor(()=>expect(deleteDrafts.disabled).toBe(false));
  fireEvent.click(deleteDrafts);
- expect(await screen.findByText('all draft leave requests at Sasti OC')).toBeTruthy();
+ expect(await screen.findByText('all draft leave requests at Sasti OB')).toBeTruthy();
  expect((screen.getByRole('button',{name:'Delete permanently'}) as HTMLButtonElement).disabled).toBe(true);
  fireEvent.change(screen.getByLabelText('Type DELETE to confirm'),{target:{value:'DELETE'}});
  fireEvent.click(screen.getByRole('button',{name:'Delete permanently'}));
@@ -46,7 +46,7 @@ it('offers a separate all-leave purge with a stronger confirmation phrase',async
  const deleteAll=await screen.findByRole('button',{name:'Delete all leave records'}) as HTMLButtonElement;
  await waitFor(()=>expect(deleteAll.disabled).toBe(false));
  fireEvent.click(deleteAll);
- expect(await screen.findByText('all leave records at Sasti OC')).toBeTruthy();
+ expect(await screen.findByText('all leave records at Sasti OB')).toBeTruthy();
  const confirm=screen.getByRole('button',{name:'Delete permanently'}) as HTMLButtonElement;
  expect(confirm.disabled).toBe(true);
  fireEvent.change(screen.getByLabelText('Type DELETE ALL LEAVE RECORDS to confirm'),{target:{value:'DELETE ALL LEAVE RECORDS'}});

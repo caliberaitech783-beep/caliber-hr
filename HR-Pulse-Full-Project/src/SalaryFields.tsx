@@ -1,4 +1,4 @@
-import {siteDisplayName} from './siteNames';
+import {oneNameEach,siteDisplayName} from './siteNames';
 import {messSiteCandidates} from '../server/mess-rule.mjs';
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 export {SALARY_FIELD_NAMES} from './employeeUpdateSections';
@@ -23,9 +23,10 @@ const MESS_SITE_FOR:Record<string,string>={'Sasti OB':'Sasti OB','Dhoptala OB':'
 const messSitesOf=(site:string,all:string[])=>messSiteCandidates(MESS_SITE_FOR[site]||site,all);
 export function siteProjectChoices(all:string[],d:SalaryDefaults){
  if(d.site){const mine=messSitesOf(d.site,all);return all.filter(site=>mine.includes(site));}
- if(!d.permittedSites)return all;
+ // Jayant OB East and West are one site on screen (owner, 18 Dec 2026): one option, the first.
+ if(!d.permittedSites)return oneNameEach(all);
  const allowed=new Set(d.permittedSites.flatMap(site=>messSitesOf(site,all)));
- return all.filter(site=>allowed.has(site));
+ return oneNameEach(all.filter(site=>allowed.has(site)));
 }
 export function salaryAutoFill(d:SalaryDefaults,gender:string,resident:string,sites:string[]=loadMessSites().map(s=>s.site)){
  const corporate=d.employeeGroup==='Corporate / HO';

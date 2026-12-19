@@ -51,6 +51,7 @@ import {PM_APPROVALS_PAGE,pmApprovalMenus,isProjectManager,type PmApprovalMenu} 
 import type {JoiningDraft} from './joiningDrafts';
 import {accessOf,keyOf as accessKey,setExportAllowed} from './accessRights';
 import './modules.css';
+import './night.css';
 import './pulse-leave-workspace.css';
 /* Owner, 30 Nov 2026: the VTC Batch Module is now the VTC Module, a tab of Employee Master › Leave / OD / Gatepass / VTC.
    The Pulse menu that grants the leave forms keeps its name 'Leave / OD / Gatepass' (server/modules.mjs). */
@@ -111,7 +112,9 @@ export function LeaveTasksSwitch({grant,notice,children}:{grant:string;notice:(m
 }
 export default function Workspace({session,initialConfig,logout,leaveOnly=false}:{session:Session;initialConfig:HRConfig;logout:()=>void;leaveOnly?:boolean}){
   const[config,setConfig]=useState(initialConfig.modules),[profile,setProfile]=useState(initialConfig.profile),[page,setPage]=useState(()=>decodeURIComponent(window.location.hash.slice(1))),[kind,setKind]=useState('companies'),[group,setGroup]=useState(0),[error,setError]=useState(''),[collapsed,setCollapsed]=useState(()=>window.innerWidth<=760),[notice,setNotice]=useState('');
-  const[autoHide,setAutoHide]=useState(false),[navQuery,setNavQuery]=useState(''),[dayMode,setDayMode]=useState(true);
+  const[autoHide,setAutoHide]=useState(false),[navQuery,setNavQuery]=useState(''),[dayMode,setDayMode]=useState(()=>{try{return localStorage.getItem('hrPulse.night')!=='1';}catch{return true;}});
+  // Night turns the whole page dark from <html> (night.css) and is remembered in this browser.
+  useEffect(()=>{document.documentElement.classList.toggle('hr-night',!dayMode);try{localStorage.setItem('hrPulse.night',dayMode?'0':'1');}catch{/* ignore */}return()=>document.documentElement.classList.remove('hr-night');},[dayMode]);
   const navSearch=useRef<HTMLInputElement>(null);
   const contentRef=useRef<HTMLDivElement>(null);
   const[searchAttention,setSearchAttention]=useState(false);const searchAttentionTimer=useRef<number|undefined>(undefined);

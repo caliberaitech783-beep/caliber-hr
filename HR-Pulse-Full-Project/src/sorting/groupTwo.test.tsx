@@ -29,9 +29,9 @@ it('Manual Biometric grid: WH low to high with the blank WH last both ways, Sr. 
  const totals=(P:number,A:number,minutes:number)=>({P,POrange:0,HD:0,A,MP:0,DO:0,HM:0,minutes});
  const person=(id:string,name:string,workingHours:number|null,status:DatDay['status'],minutes:number)=>({id,biometricId:id,code:'CMLL'+id,name,designation:'Clerk',department:'HR',workingHours,machines:[],
   days:[day(status,minutes)],totals:totals(status==='P'?1:0,status==='A'?1:0,minutes)});
- serve(url=>url.includes('dat/register')?{site:'Majri OC',from:'2026-11-02',to:'2026-11-02',dates:['2026-11-02'],machines:[],unknown:[],
+ serve(url=>url.includes('dat/register')?{site:'Majri OB',from:'2026-11-02',to:'2026-11-02',dates:['2026-11-02'],machines:[],unknown:[],
   people:[person('101','Asha',12,'P',600),person('102','Bina',null,'A',0),person('103','Chetan',8,'P',480)]}:{days:[]});
- render(<DatAttendance grant={grant} site="Majri OC" initial={{from:'2026-11-02',to:'2026-11-02'}}/>);
+ render(<DatAttendance grant={grant} site="Majri OB" initial={{from:'2026-11-02',to:'2026-11-02'}}/>);
  const grid=await screen.findByRole('table',{name:'Manual Biometric attendance'});
  const names=()=>bodyRows(grid).map(row=>row.querySelector('strong')!.textContent);
  expect(names()).toEqual(['Asha','Bina','Chetan']);
@@ -56,7 +56,7 @@ it('Manual Biometric grid: WH low to high with the blank WH last both ways, Sr. 
 it('Imported .DAT files sort by the import date and by counts, and go back on the third click',async()=>{
  const line=(id:string,importedAt:string,received:number,added:number)=>({id,fileName:id+'_attlog.dat',machineNo:Number(id),machineName:'Gate',fileLines:received+2,skipped:2,received,added,from:'2026-11-02',to:'2026-11-04',importedBy:'stupal',importedAt,finished:true});
  serve(()=>({imports:[line('1','2026-11-28T18:00:00Z',60,50),line('2','2026-11-05T09:00:00Z',1200,1200),line('3','2026-11-15T09:00:00Z',900,7)]}));
- render(<ImportedFiles grant={grant} site="Majri OC"/>);
+ render(<ImportedFiles grant={grant} site="Majri OB"/>);
  const files=await screen.findByRole('table',{name:'Imported .DAT files'});
  expect(column(files,2)).toEqual(['1_attlog.dat','2_attlog.dat','3_attlog.dat']);
  sortBy(files,'Imported');
@@ -76,13 +76,13 @@ it("Rectification sorts its lines by date, blank remarks last; a tick on a sorte
  const D1='2026-11-01',D2='2026-11-02',D3='2026-11-03';
  const day=(date:string,bio:string,remark:string)=>({date,bio,tone:'',minutes:0,calc:[],punches:['09:00 AM In'],manual:'P',kind:'editable',remark,editable:true,locked:false,correctedBy:'',final:bio});
  const person=(key:string,name:string,d:ReturnType<typeof day>)=>({key,biometricId:key,code:'E'+key,name,designation:'Clerk',department:'',inExcel:true,days:[d]});
- const calls=serve((url)=>url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]
+ const calls=serve((url)=>url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OB'}]
   :url.endsWith('rectification/otp')?{id:'00000000-0000-0000-0000-000000000001',expires:'2026-11-29T10:45:00Z',count:1,employees:1,sentTo:['Mohit Chadda']}
-  :url.includes('dat/rectification?')?{site:'Majri OC',from:D1,to:D3,dates:[D1,D2,D3],locks:[],manualMissing:[],manual:{fileName:'manual.xlsx',uploadedBy:'hr',uploadedAt:'2026-11-29T04:00:00Z'},
+  :url.includes('dat/rectification?')?{site:'Majri OB',from:D1,to:D3,dates:[D1,D2,D3],locks:[],manualMissing:[],manual:{fileName:'manual.xlsx',uploadedBy:'hr',uploadedAt:'2026-11-29T04:00:00Z'},
    approval:{canRequest:true,officeHr:['damini'],directors:[{name:'Mohit Chadda',username:'mohitchadda'}],pending:null,unlockPending:null},
    people:[person('3001','Asha',day(D3,'MP','Missing punch')),person('3002','Bina',day(D1,'HD','')),person('3003','Chetan',day(D2,'MP','Missing punch'))]}:{});
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  const table=await screen.findByRole('table',{name:'Bio vs manual attendance'});
  sortBy(table,'Date');
  expect(column(table,3)).toEqual(['01-11-2026','02-11-2026','03-11-2026']);
@@ -110,7 +110,7 @@ it("Rectification sorts its lines by date, blank remarks last; a tick on a sorte
  expect(screen.getByText('3 matching · 1 selected (1 employee)')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Request one OTP'}));
  expect(await screen.findByText(/OTP sent on CMLLHRBOT to Mohit Chadda/)).toBeTruthy();
- expect(calls.find(c=>c.url.endsWith('rectification/otp'))!.body).toEqual({site:'Majri OC',from:D1,to:D3,directors:['mohitchadda'],changes:[{biometricId:'3003',date:D2,to:'P',remark:'Out not pressed'}]});
+ expect(calls.find(c=>c.url.endsWith('rectification/otp'))!.body).toEqual({site:'Majri OB',from:D1,to:D3,directors:['mohitchadda'],changes:[{biometricId:'3003',date:D2,to:'P',remark:'Out not pressed'}]});
 });
 
 it('Shift Master sorts shifts by time of day and grace, the blank grace last both ways',async()=>{
@@ -134,7 +134,7 @@ it('Shift Master sorts shifts by time of day and grace, the blank grace last bot
 it('the site-wise mess master sorts by deduction; lines of one site that stay together share one Site cell',()=>{
  render(<SalarySchemeMaster/>);
  const table=within(screen.getByRole('heading',{name:'3. Site-wise mess deduction master'}).closest('.shift-card') as HTMLElement).getByRole('table');
- expect(bodyRows(table)).toHaveLength(20);
+ expect(bodyRows(table)).toHaveLength(19);   // Jayant OB East and West are one line, Jayant OB (owner, 18 Dec 2026)
  expect(bodyRows(table)[0].textContent).toContain('Mess plan');
  sortBy(table,'Deduction');
  const deduction=(row:HTMLElement)=>within(row).getAllByRole('cell').at(-3)?.textContent||'';

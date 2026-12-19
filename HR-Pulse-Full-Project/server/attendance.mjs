@@ -186,7 +186,9 @@ export function createAttendance(pool,{bridgeKey=process.env.ATTENDANCE_BRIDGE_K
    if(!canWrite(profile,'employees'))fail('Only HR who can edit employees can run the calendar check.',403);
    const {from,to}=validateRange(params);
    const siteText=String(params.get('site')||'').trim().slice(0,200);
-   const siteId=siteText?(await pool.query("SELECT id::text FROM hr_records WHERE kind='sites' AND (id::text=$1 OR lower(name)=lower($1) OR lower(code)=lower($1)) LIMIT 1",[siteText])).rows[0]?.id||'':'';
+   // By id, name or code; else by the name the screen shows the site under ("Majri OB" for Site Master's "Majri OC").
+   const siteId=siteText?(await pool.query("SELECT id::text FROM hr_records WHERE kind='sites' AND (id::text=$1 OR lower(name)=lower($1) OR lower(code)=lower($1)) LIMIT 1",[siteText])).rows[0]?.id
+    ||(await pool.query("SELECT id::text AS id,name FROM hr_records WHERE kind='sites' ORDER BY (status='ACTIVE') DESC,code")).rows.find(row=>attendanceSiteKey(row.name)===attendanceSiteKey(siteText))?.id||'':'';
    /* Security audit, 8 Dec 2026, finding 10: a login limited to some sites could check any employee of the company by number.
       It now answers only for an employee who has a joining record or an Employee Master line at one of its own sites. */
    const code=String(params.get('code')||'').slice(0,40),allowed=await siteIds(pool,profile);

@@ -12,7 +12,7 @@ const grant='a'.repeat(43);
 const lines=['garbage',...Array.from({length:2001},(_,i)=>`  ${1000+(i%50)}\t2026-11-${String(2+Math.floor(i/1000)).padStart(2,'0')} ${String(Math.floor((i%1000)/60)%24).padStart(2,'0')}:${String(i%60).padStart(2,'0')}:07\t1\t${i%2}\t0\t0`),'  1001\t2026-11-03 09:00:00\t1\t3\t0\t0'];
 const datFile=(text=lines.join('\r\n'))=>new File([text],'3_attlog.dat',{type:'application/octet-stream'});
 const day=(date:string,extra:object)=>({date,tone:'',minutes:0,calc:[],punches:[],duties:[],...extra});
-const register={site:'Majri OC',from:'2026-11-02',to:'2026-11-04',dates:['2026-11-02','2026-11-03','2026-11-04'],machines:[{key:'s1:3',machineNo:3,name:'Main gate',days:['2026-11-02','2026-11-03']}],
+const register={site:'Majri OB',from:'2026-11-02',to:'2026-11-04',dates:['2026-11-02','2026-11-03','2026-11-04'],machines:[{key:'s1:3',machineNo:3,name:'Main gate',days:['2026-11-02','2026-11-03']}],
  people:[{id:'emp-1',biometricId:'1000',code:'CMLL1000',name:'Sunita Devi',designation:'HR Executive',department:'HR',workingHours:12,machines:['3 · Main gate'],
   days:[day('2026-11-02',{status:'P',tone:'green',minutes:721,calc:['2 Nov 08:01 PM → 3 Nov 08:03 AM = 12:02','= 12:02, WH 12 → P'],
     punches:[{at:'2026-11-02 20:01:37',key:'0',machine:'3 · Main gate',time:'08:01 PM',kind:'In'}],duties:[{in:'2026-11-02 20:01:37',out:'2026-11-03 08:03:00',minutes:722,inTime:'08:01 PM',outTime:'3 Nov 08:03 AM'}]}),
@@ -27,7 +27,7 @@ const register={site:'Majri OC',from:'2026-11-02',to:'2026-11-04',dates:['2026-1
 // The employee attendance card (owner, 1 Dec 2026): what attendance/dat/person answers.
 const cardDay=(date:string,status:string,extra:object={})=>({date,status,tone:status==='P'?'green':'',minutes:status==='P'?720:0,in:status==='P'?'08:00 AM':'',out:status==='P'?'08:00 PM':'',final:'',...extra});
 const cardMonth=(month:string,label:string,days:ReturnType<typeof cardDay>[],score:number)=>({month,label,from:days[0].date,to:days.at(-1)!.date,monthDays:30,duties:days.filter(d=>d.status==='P').length,full:days.filter(d=>d.status==='P').length,short:0,half:0,absent:days.filter(d=>d.status==='A').length,miss:days.filter(d=>d.status==='MP').length,outage:0,off:0,lapses:1,notFinal:days.filter(d=>!d.final).length,minutes:1440,credit:2,base:2.6,marks:{attendance:46.2,hours:25,punch:12},score,days});
-const personCard={site:'Majri OC',person:{biometricId:'1002',code:'CMLL1002',name:'Kiran',designation:'Clerk',department:'HR',workingHours:12},start:'2026-11-01',today:'2026-12-01',
+const personCard={site:'Majri OB',person:{biometricId:'1002',code:'CMLL1002',name:'Kiran',designation:'Clerk',department:'HR',workingHours:12},start:'2026-11-01',today:'2026-12-01',
  rules:{dutiesAMonth:26,marks:{attendance:60,hours:25,punch:15},punchMarksOff:3},score:77,
  months:[cardMonth('2026-11','Nov 2026',[cardDay('2026-11-02','P'),cardDay('2026-11-03','MP',{final:'P*'}),cardDay('2026-11-04','A')],83),cardMonth('2026-12','Dec 2026',[cardDay('2026-12-01','P')],100)]};
 
@@ -35,25 +35,25 @@ function server(){
  const calls:{url:string;body?:Record<string,unknown>}[]=[],locked=new Set<string>();
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
-  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
-  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OC',machines:[{key:'s1:1',machineNo:1,name:'Workshop',location:'Shed',serialNo:'JY-WORK-001',active:true,punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'},{key:'s1:3',machineNo:3,name:'Main gate',location:'',serialNo:'JY-GATE-003',active:true,punches:0,firstPunch:'',lastPunch:''},
+  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OB'}]);
+  if(url.includes('attendance/dat/machines'))return Response.json({site:'Majri OB',machines:[{key:'s1:1',machineNo:1,name:'Workshop',location:'Shed',serialNo:'JY-WORK-001',active:true,punches:12,firstPunch:'',lastPunch:'2026-11-01 18:00'},{key:'s1:3',machineNo:3,name:'Main gate',location:'',serialNo:'JY-GATE-003',active:true,punches:0,firstPunch:'',lastPunch:''},
    {key:'s1:5',machineNo:5,name:'Old office',location:'',active:false,punches:40,firstPunch:'',lastPunch:'2026-10-14 18:00'}]});
-  if(url.includes('attendance/dat/check'))return Response.json({site:'Majri OC',matchBy:'Employee ID',machine:{key:'s1:3',machineNo:3,name:'Main gate',exists:true,active:true},alreadyHeld:40,
+  if(url.includes('attendance/dat/check'))return Response.json({site:'Majri OB',matchBy:'Employee ID',machine:{key:'s1:3',machineNo:3,name:'Main gate',exists:true,active:true},alreadyHeld:40,
    people:(body!.ids as string[]).map(id=>id==='1001'?{biometricId:id,employeeCode:'',name:'',designation:'',department:'',matches:0}:{biometricId:id,employeeCode:'CMLL'+id,name:'P '+id,designation:'',department:'',workingHours:id==='1002'?'':'12',matches:1})});
   if(url.endsWith('attendance/dat/import')){const rows=(body!.rows as unknown[]).length;return Response.json({importId:'7',received:rows,added:rows-20});}
   if(url.includes('attendance/dat/register'))return Response.json(register);
   if(url.includes('attendance/dat/person'))return Response.json(personCard);
-  if(url.includes('attendance/dat/locks'))return Response.json({site:'Majri OC',days:[...locked].map(day=>({day,punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}))});
+  if(url.includes('attendance/dat/locks'))return Response.json({site:'Majri OB',days:[...locked].map(day=>({day,punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}))});
   if(url.endsWith('attendance/dat/lock')){for(const day of body!.days as string[])locked.add(day);return Response.json({locked:(body!.days as string[]).length,days:body!.days});}
   if(url.endsWith('attendance/dat/unlock')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:0,days});}
   if(url.endsWith('attendance/dat/delete-all')){const days=body!.days as string[];for(const day of days)locked.delete(day);return Response.json({locks:days.length,punches:2001,days});}
   if(url.includes('attendance/dat/imports/7/delete'))return Response.json({id:'7',punches:1981});
-  if(url.includes('attendance/dat/imports'))return Response.json({site:'Majri OC',imports:[{id:'7',fileName:'3_attlog.dat',machineNo:3,machineName:'Main gate',fileLines:2003,skipped:2,received:2001,added:1981,from:'2026-11-02',to:'2026-11-04',importedBy:'stupal',importedAt:'2026-11-28T18:00:00Z',finished:true}]});
+  if(url.includes('attendance/dat/imports'))return Response.json({site:'Majri OB',imports:[{id:'7',fileName:'3_attlog.dat',machineNo:3,machineName:'Main gate',fileLines:2003,skipped:2,received:2001,added:1981,from:'2026-11-02',to:'2026-11-04',importedBy:'stupal',importedAt:'2026-11-28T18:00:00Z',finished:true}]});
   return Response.json({});
  }));
  return calls;
 }
-async function chooseSite(){await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});expect(await screen.findByText(/Machines of Majri OC/)).toBeTruthy();}
+async function chooseSite(){await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OB'}});expect(await screen.findByText(/Machines of Majri OB/)).toBeTruthy();}
 
 it('uses one employee-date result for the exact MP and HD card and drill-down counts',()=>{
  const result=(date:string,status:DatDay['status']):DatDay=>({date,status,tone:'',minutes:0,calc:[],punches:[],duties:[]});
@@ -102,7 +102,7 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(calls.some(c=>c.url.endsWith('dat/import'))).toBe(false);
  fireEvent.click(within(check).getByRole('button',{name:'Import 2,001 punches'}));
  // Import with filter: every machine user ID is ticked; nothing is sent until Import.
- const preview=await screen.findByRole('dialog',{name:'Import with filter: Machine no. 3 · Majri OC'});
+ const preview=await screen.findByRole('dialog',{name:'Import with filter: Machine no. 3 · Majri OB'});
  expect(calls.some(c=>c.url.endsWith('dat/import'))).toBe(false);
  fireEvent.click(within(preview).getByRole('button',{name:'Import 50 machine user IDs'}));
  await screen.findByText(/Imported 3_attlog.dat/);
@@ -146,7 +146,7 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(within(unknown).getByText('1001')).toBeTruthy();
  expect(within(unknown).getByText('41')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Download Unknown IDs as Excel'}));
- await waitFor(()=>expect(vi.mocked(downloadExcel)).toHaveBeenCalledWith('unknown-ids-majri-oc-2026-11-02-to-2026-11-04.xlsx',
+ await waitFor(()=>expect(vi.mocked(downloadExcel)).toHaveBeenCalledWith('unknown-ids-majri-ob-2026-11-02-to-2026-11-04.xlsx',
   ['Machine user ID','Punches in these dates','Machines','Why'],[{'Machine user ID':'1001','Punches in these dates':41,Machines:'3 · Main gate',Why:'Not in Employee Master'}]));
  // Every result card drills into the exact employees for one selected date.
  fireEvent.click(screen.getByRole('button',{name:/Absent: no punch while the machine has punches.*1.*Drill down/}));
@@ -158,7 +158,7 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  fireEvent.click(within(drill).getByRole('button',{name:'Kiran'}));
  const card=await screen.findByRole('dialog',{name:'Kiran'});
  expect(await within(card).findByLabelText('Attendance rating 77 out of 100')).toBeTruthy();
- expect(calls.some(c=>c.url.includes('attendance/dat/person?site=Majri+OC&id=1002'))).toBe(true);
+ expect(calls.some(c=>c.url.includes('attendance/dat/person?site=Majri+OB&id=1002'))).toBe(true);
  const months=within(card).getByRole('table',{name:'Month-wise attendance'});
  expect(within(months).getByRole('button',{name:'Dec 2026'}).getAttribute('aria-pressed')).toBe('true');
  expect(within(card).getByRole('table',{name:'Dec 2026 day by day'})).toBeTruthy();
@@ -178,7 +178,7 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  fireEvent.click(within(files).getByRole('button',{name:'Delete permanently'}));
  await screen.findByText('3_attlog.dat deleted permanently with 1,981 punches.');
  expect(screen.queryByRole('table',{name:'Imported .DAT files'})).toBeNull();
- expect(calls.find(call=>call.url.includes('attendance/dat/imports/7/delete'))?.body).toEqual({site:'Majri OC',confirmation:'DELETE PERMANENTLY'});
+ expect(calls.find(call=>call.url.includes('attendance/dat/imports/7/delete'))?.body).toEqual({site:'Majri OB',confirmation:'DELETE PERMANENTLY'});
 });
 
 it('locks, unlocks and deletes the selected manual attendance dates with explicit confirmation',async()=>{
@@ -190,9 +190,9 @@ it('locks, unlocks and deletes the selected manual attendance dates with explici
  await screen.findByText('3 manual attendance dates locked.');expect((unlock as HTMLButtonElement).disabled).toBe(false);
  fireEvent.click(unlock);await screen.findByText('3 manual attendance dates unlocked; imported punches were kept.');
  fireEvent.click(screen.getByRole('button',{name:'Delete All'}));await screen.findByText('2,001 punches and 3 locks deleted.');
- expect(calls.filter(call=>call.url.endsWith('dat/lock')).map(call=>call.body)).toEqual(register.dates.map(day=>({site:'Majri OC',days:[day]})));
- expect(calls.find(call=>call.url.endsWith('dat/unlock'))?.body).toMatchObject({site:'Majri OC',days:register.dates});
- expect(calls.find(call=>call.url.endsWith('dat/delete-all'))?.body).toMatchObject({site:'Majri OC',days:register.dates,confirmation:'DELETE ALL'});
+ expect(calls.filter(call=>call.url.endsWith('dat/lock')).map(call=>call.body)).toEqual(register.dates.map(day=>({site:'Majri OB',days:[day]})));
+ expect(calls.find(call=>call.url.endsWith('dat/unlock'))?.body).toMatchObject({site:'Majri OB',days:register.dates});
+ expect(calls.find(call=>call.url.endsWith('dat/delete-all'))?.body).toMatchObject({site:'Majri OB',days:register.dates,confirmation:'DELETE ALL'});
 });
 
 it('imports only the machine user IDs chosen in the filter, each with every punch of theirs',async()=>{
@@ -231,7 +231,7 @@ it('warns when the file name names another machine, and holds the import until t
 
 it('takes a file only for a machine of Machine Master, and opens on the machine Machine Master sent (owner, 12 Dec 2026)',async()=>{
  const calls=server(),openMaster=vi.fn();
- render(<ManualBiometric grant={grant} jump={{site:'Majri OC',machineNo:1}} onMachineMaster={openMaster}/>);
+ render(<ManualBiometric grant={grant} jump={{site:'Majri OB',machineNo:1}} onMachineMaster={openMaster}/>);
  // Machine Master › Import .DAT: the site and the machine are already chosen.
  await waitFor(()=>expect(screen.getByRole('radio',{name:'Machine no. 1 Workshop'}).getAttribute('aria-checked')).toBe('true'));
  expect(screen.getByLabelText(/\.DAT file/).closest('label')!.textContent).toContain('of machine no. 1 · Workshop');
@@ -240,7 +240,7 @@ it('takes a file only for a machine of Machine Master, and opens on the machine 
  await chooseSite();
  // 9_attlog.dat: machine no. 9 is not in Machine Master, so no machine is chosen and nothing can be checked or sent.
  fireEvent.change(screen.getByLabelText('.DAT file'),{target:{files:[new File([lines.join('\r\n')],'9_attlog.dat')]}});
- const warning=await screen.findByText(/file name says machine no. 9, which is not an Active machine of Majri OC in Machine Master/);
+ const warning=await screen.findByText(/file name says machine no. 9, which is not an Active machine of Majri OB in Machine Master/);
  expect((screen.getByRole('button',{name:/Check file/}) as HTMLButtonElement).disabled).toBe(true);
  expect(calls.some(c=>c.url.includes('dat/check')||c.url.endsWith('dat/import'))).toBe(false);
  fireEvent.click(within(warning).getByRole('button',{name:'Open Machine Master'}));
@@ -250,9 +250,9 @@ it('takes a file only for a machine of Machine Master, and opens on the machine 
 it('Other Staff shows the Manual Biometric attendance without drivers and operators',async()=>{
  const staff=register.people[0],all=[staff,{...staff,id:'e3',biometricId:'1003',name:'Aar Mohammad',designation:'TIPPER DRIVER',department:'DRIVER'},{...staff,id:'e4',biometricId:'1004',name:'Aas Mohammad',designation:'EXCAVATOR/OP',department:'OPERATOR'},
   {...staff,id:'e5',biometricId:'1005',name:'Ravi',designation:'DATA ENTRY OP/MIS',department:'MIS'}];
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]:url.includes('attendance/dat/register')?{...register,people:all}:{})));
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OB'}]:url.includes('attendance/dat/register')?{...register,people:all}:{})));
  render(<ManualBiometric grant={grant} otherStaff/>);
- await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});
+ await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OB'}});
  expect(screen.queryByRole('tab',{name:'Import .DAT'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:/Show attendance/}));
  const grid=await screen.findByRole('table',{name:'Other Staff attendance'});
@@ -329,10 +329,10 @@ it('says wrong key on a P made from Out → Out (owner, 29 Nov 2026)',()=>{
 
 /* Owner, 15 Dec 2026: "add the same download to the Other Staff page". */
 it('gives Other Staff Print/Export of every person shown, one column per date, the totals and who locked the days',async()=>{
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]:url.includes('attendance/dat/register')?register
-  :url.includes('attendance/dat/locks')?{site:'Majri OC',days:[{day:'2026-11-02',punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}]}:{})));
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('/lookups')?[{id:'s1',kind:'sites',code:'MJ',name:'Majri OB'}]:url.includes('attendance/dat/register')?register
+  :url.includes('attendance/dat/locks')?{site:'Majri OB',days:[{day:'2026-11-02',punches:3,people:2,savedBy:'stupal',savedAt:'2026-11-29T01:00:00Z'}]}:{})));
  render(<ManualBiometric grant={grant} otherStaff/>);
- await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OC'}});
+ await screen.findByRole('option',{name:'Majri OB'});fireEvent.change(screen.getByRole('combobox'),{target:{value:'Majri OB'}});
  fireEvent.click(screen.getByRole('button',{name:/Show attendance/}));
  await screen.findByRole('table',{name:'Other Staff attendance'});
  const bar=screen.getByRole('toolbar',{name:'Other Staff attendance actions'});

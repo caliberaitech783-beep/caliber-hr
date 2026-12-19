@@ -15,7 +15,9 @@ describe('Pulse Trial Form site scope',()=>{
  it('limits multi-site users to their Pulse assignments',()=>{
   expect(pulseTrialSites('NCL-JAYANT|NCL-JAYANT-W','Regional')).toEqual([
    {region:'NCL',site:'Jayant OB East'},
-   {region:'NCL',site:'Jayant OB West'},
   ]);
+  // Owner, 18 Dec 2026: Jayant OB is one site; a login given only Jayant OB West in Pulse has it.
+  expect(pulseTrialSites('NCL-JAYANT-W','Regional')).toEqual([{region:'NCL',site:'Jayant OB East'}]);
+  expect(pulseTrialSites('Majri OC|Dhoptala OB 2nd','Site')).toEqual([{region:'WCL',site:'Dhoptala OB'},{region:'WCL',site:'Majri OB'}]);
  });
 });

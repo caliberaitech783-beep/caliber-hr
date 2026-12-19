@@ -258,8 +258,8 @@ describe('Employee Master tabs',()=>{
   expect(names(screen.getByLabelText('Select region') as HTMLSelectElement)).toEqual(['Select region','WCL']);
   fireEvent.change(company,{target:{value:'Caliber Mining And Logistics Ltd'}});
   fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'NCL'}});
-  expect(names(site)).toEqual(['Select site','Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West']);
-  expect(names(posting())).toEqual(['Select','Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West']);
+  expect(names(site)).toEqual(['Select site','Jayant OB','Dudhichua OB East','Dudhichua OB West']);
+  expect(names(posting())).toEqual(['Select','Jayant OB','Dudhichua OB East','Dudhichua OB West']);
  });
 
  it('offers only the regions and sites in the login site rights and fills a single site by itself',()=>{
@@ -723,7 +723,7 @@ describe('Employee Master tabs',()=>{
   fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'WCL'}});
   for(const site of ['Sasti OB','Dhoptala OB 2nd','Majri OB','Gauri Pauni OB 2nd','Lalpeth OB'])expect(screen.getAllByRole('option',{name:site}).length).toBeGreaterThan(0);
   fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'NCL'}});
-  for(const site of ['Jayant OB','Jayant OB West','Dudhichua OB East','Dudhichua OB West'])expect(screen.getAllByRole('option',{name:site}).length).toBeGreaterThan(0);
+  for(const site of ['Jayant OB','Dudhichua OB East','Dudhichua OB West'])expect(screen.getAllByRole('option',{name:site}).length).toBeGreaterThan(0);
   expect(screen.getByRole('button',{name:/Mine Compliance/})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:/Mine Compliance/}));
   expect(screen.getByRole('columnheader',{name:'Medical Examination Date'})).toBeTruthy();
@@ -774,7 +774,7 @@ describe('Employee Master tabs',()=>{
   expect(pick('Sub-department').value).toBe('');
   expect(pick('Designation').disabled).toBe(true);
  });
- it('makes Police verification and Self declaration mandatory at joining for WCL and gives NCL 20 days',async()=>{
+ it('makes Police verification and Self declaration mandatory at joining for a WCL LOCAL resident and gives NCL 20 days',async()=>{
   render(<EmployeeLocation employeeGroup="OB / COAL"/>);
   fireEvent.change(screen.getByLabelText('Select company'),{target:{value:'Caliber Mining And Logistics Ltd'}});
   const checklist=()=>fireEvent.click(screen.getByRole('button',{name:/Document Checklist/}));
@@ -784,9 +784,7 @@ describe('Employee Master tabs',()=>{
   for(const name of ['Police verification','Self declaration form']){expect(screen.getByLabelText(`Upload ${name}`)).toBeRequired();expect(screen.getByLabelText(`Upload ${name}`).closest('tr')).toHaveTextContent('Mandatory at joining (WCL)');}
   for(const resident of ['CAMP','Non-local','']){
    fireEvent.change(document.querySelector('[name="Resident"]')!,{target:{value:resident}});
-   expect(screen.getByLabelText('Upload Police verification')).toBeRequired();
-   expect(screen.getByLabelText('Upload Self declaration form')).not.toBeRequired();
-   expect(screen.getByLabelText('Upload Self declaration form').closest('tr')).toHaveTextContent('Optional – needed only for LOCAL resident');
+   for(const name of ['Police verification','Self declaration form']){expect(screen.getByLabelText(`Upload ${name}`)).not.toBeRequired();expect(screen.getByLabelText(`Upload ${name}`).closest('tr')).toHaveTextContent('Optional – needed only for LOCAL resident');}
   }
   fireEvent.change(document.querySelector('[name="Resident"]')!,{target:{value:'LOCAL'}});
   fireEvent.change(screen.getByLabelText('Select region'),{target:{value:'NCL'}});

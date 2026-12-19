@@ -22,7 +22,7 @@ function server({officeHr=true,list=people,startLocked=false,conflicts=[]}:{offi
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
   const locks=locked?[{day:D,by:'hr',at:'2026-11-29T05:00:00Z'}]:[];
-  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OC'}]);
+  if(url.includes('/lookups'))return Response.json([{id:'s1',kind:'sites',code:'MJ',name:'Majri OB'}]);
   if(url.endsWith('rectification/manual/delete')&&method==='POST'){uploaded=false;return Response.json({deleted:3,employees:2,days:1,files:['manual.xlsx']});}
   if(url.endsWith('rectification/manual')){uploaded=true;return Response.json({employees:3,days:3,duplicates:[]});}
   if(url.endsWith('rectification/otp')){pending={id:'00000000-0000-0000-0000-000000000001',from:D,to:D,count:(body!.changes as unknown[]).length,employees:1,directors:['Mohit Chadda'],requestedBy:'Damini',expires:'2026-11-29T10:45:00Z'};
@@ -32,10 +32,10 @@ function server({officeHr=true,list=people,startLocked=false,conflicts=[]}:{offi
    return Response.json({id:unlockPending.id,expires:unlockPending.expires,days:[D],sentTo:['Manish Chadda']});}
   if(url.endsWith('unlock/verify')){if(body!.otp!=='654321')return Response.json({error:'Wrong OTP (4 attempts left).'},{status:400});locked=false;unlockPending=null;return Response.json({unlocked:[D]});}
   if(url.endsWith('rectification/lock')){locked=true;return Response.json({locked:[D],employees:3});}
-  if(url.includes('dat/rectification?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],locks,manualMissing:[],manual:uploaded?{fileName:'manual.xlsx',uploadedBy:'hr',uploadedAt:'2026-11-29T04:00:00Z'}:null,
+  if(url.includes('dat/rectification?'))return Response.json({site:'Majri OB',from:D,to:D,dates:[D],locks,manualMissing:[],manual:uploaded?{fileName:'manual.xlsx',uploadedBy:'hr',uploadedAt:'2026-11-29T04:00:00Z'}:null,
    approval:{canRequest:officeHr,officeHr:['damini'],directors:DIRECTORS,pending,unlockPending},validation:{safeToLock:!conflicts.length,conflicts},
    people:uploaded?list.map(p=>({...p,days:p.days.map(d=>({...d,locked,...(corrected&&p.key==='1002'?{kind:'corrected',remark:'Out not pressed',final:'P*'}:{})}))})):[]});
-  if(url.includes('dat/final?'))return Response.json({site:'Majri OC',from:D,to:D,dates:[D],manualMissing:[],locks,people:[
+  if(url.includes('dat/final?'))return Response.json({site:'Majri OB',from:D,to:D,dates:[D],manualMissing:[],locks,people:[
    {key:'1002',code:'E1002',name:'Employee B',designation:'Supervisor',department:'',days:[{date:D,code:'P*',bio:'MP',manual:'P',minutes:0,remark:'Out not pressed'}],totals:{present:1,leave:0,od:0,ph:0,wo:0,absent:0,check:0}},
    {key:'1003',code:'E1003',name:'Employee C',designation:'Store keeper',department:'',days:[{date:D,code:'MP',bio:'MP',manual:'A',minutes:0,remark:''}],totals:{present:0,leave:0,od:0,ph:0,wo:0,absent:1,check:0}}]});
   return Response.json({});
@@ -55,7 +55,7 @@ it('lists every line that stops the lock, with the machine and why, and download
   reason:i?"Punched on a machine of Sasti OC: check the machine's site in Biometric machines, or the employee's site":"Punched on this site's machine but calculated A: check Manual Biometric › Unknown IDs for machine ID 1130"}));
  server({conflicts});downloadExcel.mockClear();
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
  const table=await screen.findByRole('table',{name:'Lines that stop the lock'});
  expect(within(table).getAllByRole('row')).toHaveLength(8);
@@ -66,7 +66,7 @@ it('lists every line that stops the lock, with the machine and why, and download
  fireEvent.click(screen.getAllByRole('button',{name:'Download Excel'}).at(-1)!);
  await waitFor(()=>expect(downloadExcel).toHaveBeenCalled());
  const [name,columns,rows]=downloadExcel.mock.calls.at(-1) as unknown as [string,string[],Record<string,unknown>[]];
- expect(name).toMatch(/^lock-stopped-majri-oc-/);
+ expect(name).toMatch(/^lock-stopped-majri-ob-/);
  expect(columns).toEqual(['Sr No','Employee ID','Name','Date','Machine user ID','Machine','Reason']);
  expect(rows).toHaveLength(7);
  expect(rows[0]).toEqual(expect.objectContaining({'Sr No':1,'Employee ID':'CMLL1130','Machine user ID':'1130',Machine:'Majri gate'}));
@@ -75,20 +75,20 @@ it('lists every line that stops the lock, with the machine and why, and download
 it('deletes a wrong manual attendance upload while keeping biometric attendance',async()=>{
  const calls=server();vi.stubGlobal('prompt',vi.fn(()=> 'DELETE MANUAL'));
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
  fireEvent.click(await screen.findByRole('button',{name:'Delete uploaded file'}));
  expect(window.prompt).toHaveBeenCalledWith(expect.stringContaining('Biometric punches and approved rectifications are kept'));
  expect(await screen.findByText(/Manual attendance deleted: 2 employees across 1 day\. Biometric attendance was kept/)).toBeTruthy();
- expect(calls.find(c=>c.url.endsWith('rectification/manual/delete')&&c.method==='POST')?.body).toEqual(expect.objectContaining({site:'Majri OC',from:D,to:expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)}));
- expect(await screen.findByText(/Upload the manual attendance Excel of Majri OC/)).toBeTruthy();
+ expect(calls.find(c=>c.url.endsWith('rectification/manual/delete')&&c.method==='POST')?.body).toEqual(expect.objectContaining({site:'Majri OB',from:D,to:expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)}));
+ expect(await screen.findByText(/Upload the manual attendance Excel of Majri OB/)).toBeTruthy();
  expect(screen.queryByRole('button',{name:'Delete uploaded file'})).toBeNull();
 });
 
 it("uploads the manual Excel, shows the mismatches, changes the missing punch only with the Directors' OTP, then locks",async()=>{
  const calls=server(),{rerender}=render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
- expect(await screen.findByText(/Upload the manual attendance Excel of Majri OC/)).toBeTruthy();
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
+ expect(await screen.findByText(/Upload the manual attendance Excel of Majri OB/)).toBeTruthy();
  fireEvent.change(screen.getByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
  const table=await screen.findByRole('table',{name:'Bio vs manual attendance'});
  expect(calls.find(c=>c.url.endsWith('rectification/manual'))!.body!.people).toEqual([
@@ -104,14 +104,14 @@ it("uploads the manual Excel, shows the mismatches, changes the missing punch on
  expect(within(table.querySelector('tbody')!).queryAllByRole('button')).toEqual([]);
  expect(within(table).getByText("Directors' OTP")).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Export Excel'}));
- expect(downloadExcel).toHaveBeenCalledWith(expect.stringMatching(/^rectification-majri-oc-.*\.xlsx$/),
+ expect(downloadExcel).toHaveBeenCalledWith(expect.stringMatching(/^rectification-majri-ob-.*\.xlsx$/),
   ['Employee ID','Name','Designation','Date','Bio Att','Rectified','Rectification Reason','Manual Att','Remark'],[
    {'Employee ID':'E1002',Name:'Employee B',Designation:'Supervisor',Date:shown,'Bio Att':'MP',Rectified:'','Rectification Reason':'','Manual Att':'P',Remark:'Missing punch'}]);
  await waitFor(()=>expect(screen.getByRole('button',{name:'Export Excel'})).toBeEnabled());
  const otpTable=screen.getByRole('table',{name:"Changes for Directors' OTP"});
  fireEvent.change(screen.getByLabelText('Rectification Excel file'),{target:{files:[rectExcel()]}});
  // Import with filter: the Excel's lines open in the preview first; nothing is selected until Import.
- const preview=await screen.findByRole('dialog',{name:'Import with filter: Rectification · Majri OC'});
+ const preview=await screen.findByRole('dialog',{name:'Import with filter: Rectification · Majri OB'});
  expect(within(preview).getByText(/1 line cannot be imported/)).toBeTruthy();
  expect(within(otpTable).getByLabelText(`Select Employee B ${shown}`)).not.toBeChecked();
  fireEvent.change(within(preview).getByRole('searchbox'),{target:{value:'nobody'}});
@@ -136,7 +136,7 @@ it("uploads the manual Excel, shows the mismatches, changes the missing punch on
  fireEvent.click(screen.getByLabelText('Manish Chadda'));fireEvent.click(screen.getByLabelText('Rahul Chadda'));
  fireEvent.click(screen.getByRole('button',{name:'Request one OTP'}));
  expect(await screen.findByText(/OTP sent on CMLLHRBOT to Mohit Chadda/)).toBeTruthy();
- expect(calls.find(c=>c.url.endsWith('rectification/otp'))!.body).toEqual({site:'Majri OC',from:D,to:D,directors:['mohitchadda'],changes:[{biometricId:'1002',date:D,to:'P',remark:'Out not pressed'}]});
+ expect(calls.find(c=>c.url.endsWith('rectification/otp'))!.body).toEqual({site:'Majri OB',from:D,to:D,directors:['mohitchadda'],changes:[{biometricId:'1002',date:D,to:'P',remark:'Out not pressed'}]});
  expect(calls.some(c=>c.url.endsWith('rectification/edit'))).toBe(false);
  fireEvent.change(screen.getByLabelText("Directors' OTP"),{target:{value:'111111'}});
  fireEvent.click(screen.getByRole('button',{name:'Verify and apply'}));
@@ -184,7 +184,7 @@ it('selection criteria pick the changes: designation, bio status, select all mat
   person('2005','Half E','Site supervisor',{bio:'HD',kind:'editable',remark:'Half day in bio',editable:true,final:'HD',punches:['07:00 AM In','11:00 AM Out']})];
  server({list:list as typeof people});
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
  const otpTable=await screen.findByRole('table',{name:"Changes for Directors' OTP"});
  expect(within(otpTable).getAllByRole('checkbox')).toHaveLength(4);
@@ -213,7 +213,7 @@ it("the Directors' OTP list follows the page's Show filter and search",async()=>
   person('3005','Fixed E','Tyre helper',{bio:'MP',kind:'corrected',remark:'Gate duty',editable:true,final:'P*',punches:['07:50 AM In']})];
  server({list:list as typeof people});
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
  const otpTable=await screen.findByRole('table',{name:"Changes for Directors' OTP"});
  fireEvent.click(screen.getByRole('button',{name:'Select all matching'}));
@@ -242,9 +242,9 @@ it("the Directors' OTP list follows the page's Show filter and search",async()=>
 it('a login that is not the site Office HR sees Edit locked and no selection',async()=>{
  server({officeHr:false});
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
- expect(await screen.findByText(/Edit is locked\. A change needs a Director's OTP, requested by the Office HR of Majri OC/)).toBeTruthy();
+ expect(await screen.findByText(/Edit is locked\. A change needs a Director's OTP, requested by the Office HR of Majri OB/)).toBeTruthy();
  expect(screen.getByText(/\(damini\)/)).toBeTruthy();
  expect(screen.queryByRole('table',{name:"Changes for Directors' OTP"})).toBeNull();
  expect(screen.queryByRole('button',{name:'Request one OTP'})).toBeNull();
@@ -253,7 +253,7 @@ it('a login that is not the site Office HR sees Edit locked and no selection',as
 it("a locked day opens again only with the Directors' unlock OTP and a reason",async()=>{
  const calls=server({startLocked:true});
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  const unlock=await screen.findByRole('region',{name:"Unlock with Directors' OTP"});
  expect((screen.getByRole('button',{name:'Upload Excel file'}) as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(within(unlock).getByRole('button',{name:'Request unlock OTP'}));
@@ -262,7 +262,7 @@ it("a locked day opens again only with the Directors' unlock OTP and a reason",a
  fireEvent.click(within(unlock).getByLabelText('Mohit Chadda'));fireEvent.click(within(unlock).getByLabelText('Rahul Chadda'));
  fireEvent.click(within(unlock).getByRole('button',{name:'Request unlock OTP'}));
  expect(await within(unlock).findByText(/Unlock OTP sent on CMLLHRBOT to Manish Chadda/)).toBeTruthy();
- expect(calls.find(c=>c.url.endsWith('unlock/otp'))!.body).toEqual(expect.objectContaining({site:'Majri OC',from:D,reason:'Manual sheet was wrong',directors:['manishchadda']}));
+ expect(calls.find(c=>c.url.endsWith('unlock/otp'))!.body).toEqual(expect.objectContaining({site:'Majri OB',from:D,reason:'Manual sheet was wrong',directors:['manishchadda']}));
  fireEvent.change(within(unlock).getByLabelText("Directors' unlock OTP"),{target:{value:'111111'}});
  fireEvent.click(within(unlock).getByRole('button',{name:'Verify and unlock'}));
  expect(await within(unlock).findByText('Wrong OTP (4 attempts left).')).toBeTruthy();
@@ -276,8 +276,8 @@ it("a locked day opens again only with the Directors' unlock OTP and a reason",a
 it('a login that is not the site Office HR cannot ask to unlock',async()=>{
  server({officeHr:false,startLocked:true});
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
- expect(await screen.findByText(/open again only with a Director's OTP, requested by the Office HR of Majri OC/)).toBeTruthy();
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
+ expect(await screen.findByText(/open again only with a Director's OTP, requested by the Office HR of Majri OB/)).toBeTruthy();
  expect(screen.queryByRole('button',{name:'Request unlock OTP'})).toBeNull();
 });
 
@@ -286,7 +286,7 @@ it("offers an A with a manual P for the Directors' OTP as A → P, with its own 
   person('1004','Employee D','Fitter',{bio:'A',kind:'editable',remark:'Absent in bio',editable:true,final:'A',punches:[]}),
   person('1005','Employee E','Fitter',{bio:'A',kind:'editable',remark:'Old A label with a punch',editable:true,final:'A',punches:['07:55 AM In']})]});
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
  fireEvent.change(await screen.findByLabelText('Show'),{target:{value:'A'}});
  expect(screen.getByRole('option',{name:'Absent (A, editable) (1)'})).toBeTruthy();
@@ -315,7 +315,7 @@ it('lists present in DAT but not in the sheet, and present in the sheet but abse
   person('2009','Miss Punch','Guard',{bio:'MP',manual:'A',punches:['07:00 AM In'],onePunch:'In',kind:'mismatch',remark:'Missing punch, manual A, no edit'})] as typeof people;
  server({list});downloadExcel.mockClear();
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
  await screen.findByRole('table',{name:'Bio vs manual attendance'});
  expect(screen.getByRole('tab',{name:/^Rectification/}).getAttribute('aria-selected')).toBe('true');
@@ -336,7 +336,7 @@ it('lists present in DAT but not in the sheet, and present in the sheet but abse
  fireEvent.click(screen.getByRole('button',{name:'Export Excel'}));
  await waitFor(()=>expect(downloadExcel).toHaveBeenCalled());
  const [name,,rows]=downloadExcel.mock.calls.at(-1) as unknown as [string,string[],Record<string,unknown>[]];
- expect(name).toMatch(/^present-in-dat-not-in-sheet-majri-oc-/);
+ expect(name).toMatch(/^present-in-dat-not-in-sheet-majri-ob-/);
  expect(rows).toEqual([expect.objectContaining({'Employee ID':'E2003','Bio Att':'P','Manual Att':'Not in sheet',Remark:'Present in DAT, name not in the manual sheet'})]);
 
  fireEvent.click(screen.getByRole('tab',{name:'Present in sheet, absent on DAT 2'}));
@@ -367,7 +367,7 @@ it('gives the Rectification list Print/Export with who approved each P*, when, a
   correction:{requestedBy:'Damini',requestedAt:'2026-11-29T08:00:00Z',directors:['Mohit Chadda','Rahul Chadda'],approvedBy:'damini',approvedAt:'2026-11-29T10:30:00Z'}});
  server({list:[...people,fixed]});
  render(<Rectification grant={grant} view="rectify"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  fireEvent.change(await screen.findByLabelText('Manual attendance Excel file'),{target:{files:[excel()]}});
  await screen.findByRole('table',{name:'Bio vs manual attendance'});
  fireEvent.change(screen.getByLabelText('Show'),{target:{value:'corrected'}});
@@ -387,11 +387,11 @@ it('gives the Rectification list Print/Export with who approved each P*, when, a
 it('gives the Final Report Print/Export with each P* approval, the time taken and who locked the days',async()=>{
  server({startLocked:true});
  render(<Rectification grant={grant} view="final"/>);
- fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OC'}});
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
  await screen.findByRole('table',{name:'Final report'});
  expect(screen.getByRole('toolbar',{name:'Final Report actions'})).toBeTruthy();
  const totals:[string,'present'|'absent'][]=[['Present','present'],['Absent','absent']];
- const out=finalReportExport({site:'Majri OC',from:D,to:D,dates:[D],manualMissing:[],locks:[{day:D,by:'hr',at:'2026-11-29T05:00:00Z'}],people:[]},[
+ const out=finalReportExport({site:'Majri OB',from:D,to:D,dates:[D],manualMissing:[],locks:[{day:D,by:'hr',at:'2026-11-29T05:00:00Z'}],people:[]},[
   {key:'1002',code:'E1002',name:'Employee B',designation:'Supervisor',department:'',totals:{present:1,leave:0,od:0,ph:0,wo:0,absent:0,check:0},
    days:[{date:D,code:'P*',bio:'MP',manual:'P',minutes:0,remark:'Out not pressed',correction:{by:"damini (Directors' OTP)",at:'2026-11-29T10:31:00Z',requestedBy:'Damini',
     requestedAt:'2026-11-29T08:00:00Z',directors:['Mohit Chadda','Rahul Chadda'],approvedBy:'damini',approvedAt:'2026-11-29T10:30:00Z'}}]}],totals);

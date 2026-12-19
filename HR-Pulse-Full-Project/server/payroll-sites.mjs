@@ -7,7 +7,7 @@ export const PAYROLL_SITES=Object.freeze([
  {codes:['WCL-DHOPTALA'],label:'Dhoptala OB 2nd'},
  {codes:['NCL-DUDE'],label:'Dudhichua OB East'},
  {codes:['NCL-DUDW'],label:'Dudhichua OB West'},
- {codes:['WCL-GAURI','WCL-GAURI-PAUNI'],label:'Gauri Pauni OB'},
+ {codes:['WCL-GAURI','WCL-GAURI-PAUNI'],label:'Gauri Pauni OB 2nd'},
  {codes:['NCL-JAYANT'],label:'Jayant OB'},
  {codes:['WCL-LALPETH'],label:'Lalpeth OB'},
  {codes:['WCL-MAJRI'],label:'Majri OB'},

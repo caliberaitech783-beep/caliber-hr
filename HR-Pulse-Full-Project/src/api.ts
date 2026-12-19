@@ -43,7 +43,7 @@ export async function api<T>(grant:string,path:string,method='GET',body?:unknown
      const late=error instanceof DOMException&&(error.name==='TimeoutError'||error.name==='AbortError');
      throw new Error(late?(read?'HR Pulse took too long to answer. Try again.':'HR Pulse took too long to answer. Reload the page to see whether it was saved.'):(read?'HR Pulse sent an answer that could not be read. Try again.':'HR Pulse sent an answer that could not be read. Reload the page to see whether it was saved.'));
     }
-    return displaySiteRecords(result as T,path.split('?')[0]==='hierarchies'||/^records\/(sites|joiningHierarchies)(\/|$)/.test(path.split('?')[0]));
+    return displaySiteRecords(result as T,path.split('?')[0]==='hierarchies'||/^records\/(sites|joiningHierarchies)(\/|$)/.test(path.split('?')[0]),path.split('?')[0]);
   }
   throw new Error('Unable to complete the request. Try again.');
 }
