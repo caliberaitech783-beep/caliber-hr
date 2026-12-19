@@ -1,14 +1,16 @@
 import {useEffect,useState} from 'react';
-import {FileUp,KeyRound,RefreshCw,Repeat,Send,X} from 'lucide-react';
+import {Download,FileUp,KeyRound,Plus,RefreshCw,Repeat,Send,Trash2,X} from 'lucide-react';
 import {api} from './api';
+import {downloadExcel} from './excelFiles';
 import {readMapExcel,type MapLine} from './datIdMapExcel';
 import './rectification.css';
 
-/* Machine ID map (owner, 16 Dec 2026, Majri OB: "A Form ID should be match with New employee id ... both in Bio-matric and
-   Tripcard", and the old IDs of two rejoiners). A machine user ID that is not the person's Employee ID counts, on this
-   site's machines only, as the new Employee ID. HR uploads the list (machine ID, new Employee ID); every line is checked
-   and shows whom the ID is read as now; one Directors' OTP (Approval Master › Rectification OTP, on CMLLHRBOT) saves it.
-   Removing a map needs the OTP too. Locked days do not change. Server: server/dat-rectification.mjs (…/map). */
+/* Old ID → New ID (owner, 16 Dec 2026, Majri OB: "A Form ID should be match with New employee id", and two rejoiners on
+   their old IDs; 18 Dec 2026: "it should be simple as lay person works on it ... not needed the machine ID, just need old
+   ID to be merged with new IDs"). A person who still punches with an old ID (an A-Form No., a rejoiner's old number): HR
+   types the old ID and the new ID, or uploads them in Excel; every line is checked; one Directors' OTP (Approval Master ›
+   Rectification OTP, on CMLLHRBOT) saves them. From then on every punch of the old ID on this site's machines counts for
+   the new ID. Undo needs the OTP too. Locked days do not change. Server: server/dat-rectification.mjs (…/map). */
 
 type Who={code:string;name:string;site:string;status:string};
 type Checked={row:number;biometricId:string;employeeId:string;key:string;registerId:string;code:string;name:string;designation:string;status:string;
@@ -18,15 +20,18 @@ type Pending={id:string;add:{biometricId:string;code:string;name:string}[];remov
 type Approval={canRequest:boolean;officeHr:string[];directors:{name:string;username:string}[];pending:Pending|null};
 
 const time=(at:string)=>new Date(at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:true}).toUpperCase();
-const STATE:Record<Checked['state'],string>={new:'New map',change:'Changes the map',same:'Mapped already',twice:'Repeated line',error:'Cannot map'};
-const readAs=(l:Checked,site:string)=>l.readAs.length?l.readAs.map(r=>`${r.code} ${r.name}${r.site&&r.site!==site?' · '+r.site:''}${r.status?' ('+r.status+')':''}`).join(' / '):'Not in Employee Master';
+const RESULT:Record<Checked['state'],string>={new:'Ready',change:'Ready (changes the earlier merge)',same:'Already done',twice:'Same as above',error:'Cannot do'};
+const ready=(l:Checked)=>l.state==='new'||l.state==='change';
+/** Whom the old ID counts as today, when that is somebody else: their punches go to the new ID after the OTP. */
+const nowOther=(l:Checked,site:string)=>l.readAs.filter(r=>r.code&&r.code!==l.code).map(r=>`${r.code} ${r.name}${r.site&&r.site!==site?' · '+r.site:''}${r.status?' ('+r.status+')':''}`).join(' / ');
 
 export default function DatIdMap({grant,site,onClose,onSaved}:{grant:string;site:string;onClose:()=>void;onSaved:(message:string)=>Promise<void>}){
- const [maps,setMaps]=useState<SavedMap[]>([]),[approval,setApproval]=useState<Approval|null>(null),[lines,setLines]=useState<Checked[]|null>(null),[file,setFile]=useState('');
+ const [maps,setMaps]=useState<SavedMap[]>([]),[approval,setApproval]=useState<Approval|null>(null),[asked,setAsked]=useState<MapLine[]>([]),[lines,setLines]=useState<Checked[]|null>(null);
+ const [oldId,setOldId]=useState(''),[newId,setNewId]=useState('');
  const [remove,setRemove]=useState<Set<string>>(new Set()),[directors,setDirectors]=useState<Set<string>>(new Set()),[pending,setPending]=useState<Pending|null>(null);
  const [otp,setOtp]=useState(''),[busy,setBusy]=useState('load'),[problem,setProblem]=useState('');
  useEffect(()=>{
-  let live=true;setBusy('load');setProblem('');setLines(null);setRemove(new Set());setOtp('');
+  let live=true;setBusy('load');setProblem('');setLines(null);setAsked([]);setRemove(new Set());setOtp('');
   api<{maps:SavedMap[];approval:Approval}>(grant,'attendance/dat/rectification/maps?'+new URLSearchParams({site})).then(out=>{
    if(!live)return;
    setMaps(out.maps);setApproval(out.approval);setPending(out.approval.pending);setDirectors(new Set(out.approval.directors.map(d=>d.username)));
@@ -34,19 +39,33 @@ export default function DatIdMap({grant,site,onClose,onSaved}:{grant:string;site
   return ()=>{live=false;};
  },[grant,site]);
 
- async function upload(chosen:File|undefined){
-  if(!chosen)return;
-  setProblem('');setBusy('check');setFile(chosen.name);
+ /** Checks the whole list again (the same old ID twice is found only across the list). */
+ async function check(list:MapLine[]){
+  setAsked(list);setProblem('');
+  if(!list.length){setLines(null);return;}
+  setBusy('check');
   try{
-   const asked:MapLine[]=await readMapExcel(chosen);
-   const out=await api<{lines:Checked[];maps:SavedMap[];approval:Approval}>(grant,'attendance/dat/rectification/map/check','POST',{site,lines:asked},90_000);
+   const out=await api<{lines:Checked[];maps:SavedMap[];approval:Approval}>(grant,'attendance/dat/rectification/map/check','POST',
+    {site,lines:list.map((l,i)=>({...l,row:i+1}))},90_000);
    setLines(out.lines);setMaps(out.maps);setApproval(out.approval);
   }catch(e){setLines(null);setProblem((e as Error).message);}finally{setBusy('');}
  }
- const saving=(lines||[]).filter(l=>l.state==='new'||l.state==='change'),bad=(lines||[]).filter(l=>l.state==='error');
+ function add(){
+  const o=oldId.trim().replace(/\s+/g,''),n=newId.trim().replace(/\s+/g,'').toUpperCase();
+  if(!o||!n)return setProblem('Write both: the old ID and the new ID.');
+  setOldId('');setNewId('');
+  void check([...asked,{row:asked.length+1,biometricId:o,employeeId:n}]);
+ }
+ async function upload(chosen:File|undefined){
+  if(!chosen)return;
+  setProblem('');
+  try{const file=await readMapExcel(chosen);await check([...asked,...file]);}
+  catch(e){setProblem((e as Error).message);}
+ }
+ const saving=(lines||[]).filter(ready),bad=(lines||[]).filter(l=>l.state==='error');
  async function request(){
   setProblem('');
-  if(!saving.length&&!remove.size)return setProblem('Nothing to save: upload the file, or tick a map to take away.');
+  if(!saving.length&&!remove.size)return setProblem('Nothing to save: add an old ID and its new ID, or tick a merge to undo.');
   if(!directors.size)return setProblem('Choose at least one Director.');
   setBusy('request');
   try{const out=await api<{id:string;expires:string;sentTo:string[];add:Pending['add'];remove:Pending['remove']}>(grant,'attendance/dat/rectification/map/otp','POST',
@@ -67,42 +86,53 @@ export default function DatIdMap({grant,site,onClose,onSaved}:{grant:string;site
   setBusy('verify');
   try{const out=await api<{added:number;removed:number}>(grant,'attendance/dat/rectification/map/verify','POST',{site,id:pending.id,otp:otp.trim()},90_000);
    setOtp('');
-   await onSaved(`Directors' OTP accepted: ${out.added} machine ID${out.added===1?'':'s'} mapped${out.removed?`, ${out.removed} map${out.removed===1?'':'s'} taken away`:''} at ${site}. Attendance is calculated again from the punches; locked days do not change.`);}
+   await onSaved(`Done: ${out.added} old ID${out.added===1?'':'s'} merged into the new ID${out.removed?`, ${out.removed} merge${out.removed===1?'':'s'} undone`:''} at ${site}. Attendance is worked out again from the punches; locked days do not change.`);}
   catch(e){setOtp('');setProblem((e as Error).message);}finally{setBusy('');}
  }
 
  const can=Boolean(approval?.canRequest);
- return <section className="rect-otp dat-link dat-map" aria-label={`Machine ID map of ${site}`}>
-  <h3><Repeat/>Machine ID map · {site}<button type="button" className="link-button dat-link-close" aria-label="Close" onClick={onClose}><X/></button></h3>
-  <p className="help-text">For a person whose machine ID is not their Employee ID (an A-Form No. on the machine, or the old ID of a rejoiner). After a Director's OTP, every punch of that machine ID on {site}'s machines counts for the new Employee ID by the DAT rules, in Other Staff, Rectification, the Final Report and Pulse-II. Other sites are not touched. Locked days do not change.</p>
-  {busy==='load'&&<p className="roster-hint">Reading the maps of {site}…</p>}
-  {maps.length>0&&<div className="attendance-table"><table aria-label={`Saved machine ID maps of ${site}`}><thead><tr>{can&&<th>Take away</th>}<th>Machine ID</th><th>Counts as</th><th>Name</th><th>Saved by</th><th>On</th></tr></thead>
+ return <section className="rect-otp dat-link dat-map" aria-label={`Old ID to new ID at ${site}`}>
+  <h3><Repeat/>Old ID → New ID · {site}<button type="button" className="link-button dat-link-close" aria-label="Close" onClick={onClose}><X/></button></h3>
+  <p className="help-text">For a person who still punches with an old ID or A-Form No. Write the old ID and the new ID. After a Director's OTP, all punches of the old ID at {site} count for the new ID.</p>
+  {busy==='load'&&<p className="roster-hint">Reading {site}…</p>}
+  {maps.length>0&&<div className="attendance-table"><table aria-label={`Old IDs merged at ${site}`}><thead><tr>{can&&<th>Undo</th>}<th>Old ID</th><th>New ID</th><th>Name</th><th>Done by</th><th>On</th></tr></thead>
    <tbody>{maps.map(m=><tr key={m.key} className={remove.has(m.key)?'rect-otp-on':undefined}>
-    {can&&<td><input type="checkbox" aria-label={`Take away the map of ${m.biometricId}`} checked={remove.has(m.key)} onChange={e=>setRemove(old=>{const next=new Set(old);if(e.target.checked)next.add(m.key);else next.delete(m.key);return next;})}/></td>}
-    <td>{m.biometricId}</td><td>{m.code}{!m.live&&<small className="register-sub dat-warn">line no longer at {site}: not used</small>}</td><td>{m.name}</td><td>{m.by}</td><td>{new Date(m.at).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})}</td></tr>)}</tbody></table></div>}
-  {!busy&&!maps.length&&<p className="roster-hint">No machine ID is mapped at {site} yet.</p>}
+    {can&&<td><input type="checkbox" aria-label={`Undo ${m.biometricId}`} checked={remove.has(m.key)} onChange={e=>setRemove(old=>{const next=new Set(old);if(e.target.checked)next.add(m.key);else next.delete(m.key);return next;})}/></td>}
+    <td>{m.biometricId}</td><td>{m.code}{!m.live&&<small className="register-sub dat-warn">no longer at {site}: not used</small>}</td><td>{m.name}</td><td>{m.by}</td><td>{new Date(m.at).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})}</td></tr>)}</tbody></table></div>}
+  {!busy&&!maps.length&&<p className="roster-hint">No old ID is merged at {site} yet.</p>}
   {can?<>
-   <label className="rect-upload"><FileUp/>{busy==='check'?'Checking…':'Upload map Excel (Machine Punching ID, NEW EMP ID)'}<input type="file" accept=".xlsx,.xls" aria-label="Upload machine ID map Excel" disabled={Boolean(busy)} onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
+   <form className="dat-map-add" onSubmit={e=>{e.preventDefault();add();}}>
+    <label>Old ID<input value={oldId} placeholder="e.g. 2329 or CMPL9832" autoComplete="off" onChange={e=>setOldId(e.target.value)}/></label>
+    <span aria-hidden="true">→</span>
+    <label>New ID<input value={newId} placeholder="e.g. CMLL21808" autoComplete="off" onChange={e=>setNewId(e.target.value)}/></label>
+    <button type="submit" disabled={Boolean(busy)}><Plus/>Add</button>
+   </form>
+   <div className="dat-map-file">
+    <span>Many people at once?</span>
+    <label className="rect-upload"><FileUp/>Upload Excel<input type="file" accept=".xlsx,.xls" aria-label="Upload Excel of old and new IDs" disabled={Boolean(busy)} onChange={e=>{void upload(e.target.files?.[0]);e.target.value='';}}/></label>
+    <button type="button" className="link-button" onClick={()=>void downloadExcel('Old-ID-to-New-ID',['Old ID','New ID','Name'],[{'Old ID':'CMPL9832','New ID':'CMLL21808','Name':'(optional)'}])}><Download/>Download sample</button>
+   </div>
+   {busy==='check'&&<p className="roster-hint">Checking…</p>}
    {lines&&<>
-    <p className="roster-saved" role="status">{file}: {lines.length} line{lines.length===1?'':'s'} · {saving.length} to save · {lines.filter(l=>l.state==='same').length} mapped already{bad.length?` · ${bad.length} cannot be mapped (left out)`:''}.</p>
-    <div className="attendance-table"><table aria-label="Machine ID map lines"><thead><tr><th>Line</th><th>Machine ID</th><th>Read now as</th><th>New Employee ID</th><th>Name</th><th>Designation</th><th>Result</th></tr></thead>
-     <tbody>{lines.map(l=><tr key={l.row} className={l.state==='error'?'rect-otp-bad':l.state==='new'||l.state==='change'?'rect-otp-on':undefined}>
-      <td>{l.row}</td><td>{l.biometricId||'—'}</td><td>{readAs(l,site)}</td><td>{l.code||l.employeeId||'—'}</td><td>{l.name||'—'}</td><td>{l.designation||'—'}</td>
-      <td><b>{STATE[l.state]}</b>{l.current&&l.state==='change'?<small className="register-sub">was {l.current.code} {l.current.name}</small>:null}{l.problem&&<small className="register-sub">{l.problem}</small>}</td></tr>)}</tbody></table></div>
-    {lines.some(l=>l.state!=='error'&&l.readAs.some(r=>r.code&&r.code!==l.code))&&<p className="roster-warn rect-otp-note" role="status">Some machine IDs are read now as another person (Read now as). After the OTP their punches on {site}'s machines go to the new Employee ID instead. Check them before you ask for the OTP.</p>}
+    <p className="roster-saved" role="status">{saving.length} ready to save{lines.some(l=>l.state==='same')?` · ${lines.filter(l=>l.state==='same').length} already done`:''}{bad.length?` · ${bad.length} cannot be done (left out)`:''}.</p>
+    <div className="attendance-table"><table aria-label="Old IDs to merge"><thead><tr><th>#</th><th>Old ID</th><th>New ID</th><th>Name</th><th>Designation</th><th>Result</th><th>Remove</th></tr></thead>
+     <tbody>{lines.map((l,i)=>{const other=nowOther(l,site);return <tr key={i} className={l.state==='error'?'rect-otp-bad':ready(l)?'rect-otp-on':undefined}>
+      <td>{i+1}</td><td>{l.biometricId||'—'}</td><td>{l.code||l.employeeId||'—'}</td><td>{l.name||'—'}</td><td>{l.designation||'—'}</td>
+      <td><b>{RESULT[l.state]}</b>{l.problem&&<small className="register-sub">{l.problem}</small>}{ready(l)&&other&&<small className="register-sub dat-warn">Today these punches go to {other}</small>}</td>
+      <td><button type="button" className="link-button" aria-label={`Remove ${l.biometricId||'line '+(i+1)} from the list`} disabled={Boolean(busy)} onClick={()=>void check(asked.filter((_,j)=>j!==i))}><Trash2/></button></td></tr>;})}</tbody></table></div>
    </>}
    {(saving.length>0||remove.size>0)&&<div className="rect-otp-send">
-    <span>Send the OTP request to</span>
+    <span>Send the OTP to</span>
     {approval!.directors.map(d=><label key={d.username}><input type="checkbox" checked={directors.has(d.username)} onChange={e=>setDirectors(old=>{const next=new Set(old);if(e.target.checked)next.add(d.username);else next.delete(d.username);return next;})}/>{d.name}</label>)}
-    <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void request()}>{busy==='request'?<RefreshCw className="spin"/>:<Send/>}{busy==='request'?'Sending…':`Request OTP for ${saving.length} map${saving.length===1?'':'s'}${remove.size?` and ${remove.size} to take away`:''}`}</button>
+    <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void request()}>{busy==='request'?<RefreshCw className="spin"/>:<Send/>}{busy==='request'?'Sending…':`Ask OTP for ${saving.length} ${saving.length===1?'person':'people'}${remove.size?` and ${remove.size} to undo`:''}`}</button>
    </div>}
-   {pending&&<div className="rect-otp-enter" role="group" aria-label="Enter the Directors' map OTP">
-    <p><KeyRound/>Map OTP sent on CMLLHRBOT to {pending.directors.join(', ')} for {pending.add.length} map{pending.add.length===1?'':'s'}{pending.remove.length?` and ${pending.remove.length} to take away`:''} ({[...pending.add.map(a=>`${a.biometricId} → ${a.code}`),...pending.remove.map(r=>`${r.biometricId} taken away`)].slice(0,6).join(', ')}{pending.add.length+pending.remove.length>6?' …':''}), valid till {time(pending.expires)}.</p>
-    <input aria-label="Directors' map OTP" name={`dat-map-otp-${pending.id}`} autoComplete="off" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/>
-    <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void verify()}>{busy==='verify'?'Checking…':'Verify and save the map'}</button>
+   {pending&&<div className="rect-otp-enter" role="group" aria-label="Enter the Directors' OTP">
+    <p><KeyRound/>OTP sent on CMLLHRBOT to {pending.directors.join(', ')} for {[...pending.add.map(a=>`${a.biometricId} → ${a.code}`),...pending.remove.map(r=>`undo ${r.biometricId}`)].slice(0,6).join(', ')}{pending.add.length+pending.remove.length>6?' …':''}. Valid till {time(pending.expires)}.</p>
+    <input aria-label="Directors' OTP" name={`dat-map-otp-${pending.id}`} autoComplete="off" inputMode="numeric" maxLength={6} placeholder="6-digit OTP" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/>
+    <button type="button" className="rect-lock" disabled={Boolean(busy)} onClick={()=>void verify()}>{busy==='verify'?'Checking…':'Save'}</button>
     <button type="button" disabled={Boolean(busy)} onClick={()=>void cancel()}>{busy==='cancel'?'Cancelling…':'Cancel this request'}</button>
    </div>}
-  </>:approval&&<p className="roster-warn rect-otp-note" role="status">Only the Office HR of {site}{approval.officeHr.length?` (${approval.officeHr.join(', ')})`:''} or an HR administrator can change the machine ID map.</p>}
+  </>:approval&&<p className="roster-warn rect-otp-note" role="status">Only the Office HR of {site}{approval.officeHr.length?` (${approval.officeHr.join(', ')})`:''} or an HR administrator can merge old IDs.</p>}
   {problem&&<p className="error" role="alert">{problem}</p>}
  </section>;
 }
