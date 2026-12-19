@@ -103,3 +103,12 @@
 /* The bulk list fits the side panel: three columns, the machine ID box narrow (owner, 17 Dec 2026, preview). */
 .attendance-table.dep-bulk table{width:100%;min-width:0;table-layout:fixed}.dep-bulk th,.dep-bulk td{white-space:normal;overflow-wrap:anywhere;vertical-align:middle;text-align:left}
 .dep-bulk th:nth-child(3),.dep-bulk td:nth-child(3){width:150px}.dep-bulk td small{display:block;margin-top:2px}.dep-bulk input{width:100%;min-width:0;box-sizing:border-box}
+/* Old ID → New ID (owner, 18 Dec 2026: "simple as lay person works on it"): type one person, or upload many. */
+.dat-map .dat-map-add{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:12px 0 4px}
+.dat-map .dat-map-add label{display:grid;gap:4px;font-weight:700;font-size:13px}
+.dat-map .dat-map-add input{min-height:38px;width:190px;padding:0 10px;border:1px solid #c9d3d2;border-radius:8px;font-size:15px}
+.dat-map .dat-map-add>span{font-size:20px;padding-bottom:7px;color:#127c78}
+.dat-map .dat-map-add button{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 16px;border-radius:8px;border:0;background:#127c78;color:#fff;font-weight:700;cursor:pointer}
+.dat-map .dat-map-add button svg,.dat-map .dat-map-file svg{width:15px;height:15px}
+.dat-map .dat-map-file{display:flex;flex-wrap:wrap;align-items:center;gap:10px;color:#56636a}
+.dat-map .dat-map-file .link-button{display:inline-flex;align-items:center;gap:6px}

@@ -149,6 +149,7 @@ function mapDb() {
     if (/requested_at>now..-make_interval/.test(sql)) return {rows: []};
     if (/AS live FROM hr_dat_id_maps m/.test(sql)) return {rows: s.maps.filter(m => m.site_id === p[0]).map(m => ({...m, live: s.lines.some(l => l.id === m.register_id)}))};
     if (/FROM hr_employee_master_register e WHERE e.site_id=\$1::uuid AND hr_employee_number/.test(sql)) return {rows: p[0] === MAJRI.id ? s.lines.filter(l => p[1].includes(l.number)) : []};
+    if (/'line' AS what/.test(sql)) return {rows: p[0].includes('22829') ? [{number: '22829', what: 'form', status: 'PENDING', site: 'Majri OC'}] : []};
     if (/SET status='REPLACED'/.test(sql)) { s.requests.filter(r => r.site_id === p[0] && r.status === 'PENDING' && r.action === 'MAP').forEach(r => { r.status = 'REPLACED'; }); return {rows: []}; }
     if (/INSERT INTO hr_dat_edit_requests/.test(sql)) { s.requests.push({id: p[0], site_id: p[1], changes: JSON.parse(p[4]), directors: JSON.parse(p[5]), otp_hash: p[6], expires_at: p[7], attempts: 0, status: 'PENDING', requested_by: p[8], requested_name: p[9], action: p[10]}); return {rows: []}; }
     if (/status='PENDING' AND action='MAP'/.test(sql)) return {rows: s.requests.filter(r => r.site_id === p[0] && r.status === 'PENDING' && r.action === 'MAP').slice(-1)};
@@ -180,14 +181,15 @@ test('Machine ID map: every line is checked, whom the ID is read as now is shown
   const out = await call(officeHr, 'dat/rectification/map/check', 'POST', {site: MAJRI.name, lines: [
     {row: 2, biometricId: '2329', employeeId: 'CMLL16979'}, {row: 9, biometricId: 'CMPL9832', employeeId: 'CMLL21808'},
     {row: 10, biometricId: 'CMPL15303', employeeId: 'CMLL22636'}, {row: 11, biometricId: '4444', employeeId: 'CMLL99999'},
-    {row: 12, biometricId: '16979', employeeId: 'CMLL16979'}, {row: 13, biometricId: '2329', employeeId: 'CMLL21808'}]});
+    {row: 12, biometricId: '16979', employeeId: 'CMLL16979'}, {row: 13, biometricId: '2329', employeeId: 'CMLL21808'}, {row: 14, biometricId: 'CMPL2613', employeeId: 'CMLL22829'}]});
   const by = Object.fromEntries(out.lines.map(l => [l.row, l]));
   assert.deepEqual([by[2].state, by[2].code, by[2].readAs[0].code], ['error', 'CMLL16979', 'CMLL2329'], 'the same machine ID for two people stops both lines');
-  assert.match(by[13].problem, /in the file twice, for CMLL16979 and CMLL21808/);
+  assert.match(by[13].problem, /in the list twice, for CMLL16979 and CMLL21808/);
   assert.deepEqual([by[9].state, by[9].key, by[9].readAs[0].status], ['new', '9832', 'LEFT']);
   assert.match(by[10].problem, /CMLL22636 VIKASH DWIVEDI is LEFT/);
   assert.match(by[11].problem, /CMLL99999 is not in Employee Master at Majri OC/);
-  assert.match(by[12].problem, /already read as CMLL16979: no map is needed/);
+  assert.match(by[14].problem, /CMLL22829 has a joining form waiting for the Directors' approval/, 'a new ID still on a joining form is named as that, not as unknown');
+  assert.match(by[12].problem, /16979 already counts as CMLL16979: nothing to do/);
   assert.deepEqual(db.s.maps, []);
   assert.equal(out.approval.canRequest, true);
   await assert.rejects(call({actor: 'sitehr'}, 'dat/rectification/map/otp', 'POST', {site: MAJRI.name, lines: [{biometricId: '2329', employeeId: 'CMLL16979'}], directors: ['mohitchadda']}), e => e.status === 403);
@@ -210,12 +212,12 @@ test("Machine ID map: one Directors' OTP saves every line, a wrong OTP saves not
   assert.deepEqual([done.added, done.removed], [2, 0]);
   assert.deepEqual(db.s.maps.map(m => [m.site_id, m.match_key, m.register_id, m.employee_code, m.mapped_by]),
     [[MAJRI.id, '2329', 'r-16979', 'CMLL16979', "damini (Directors' OTP)"], [MAJRI.id, '9832', 'r-21808', 'CMLL21808', "damini (Directors' OTP)"]]);
-  await assert.rejects(call(officeHr, 'dat/rectification/map/verify', 'POST', {site: MAJRI.name, id: asked.id, otp}), /already saved with this OTP/);
+  await assert.rejects(call(officeHr, 'dat/rectification/map/verify', 'POST', {site: MAJRI.name, id: asked.id, otp}), /already merged with this OTP/);
   // The same file again changes nothing.
   await assert.rejects(call(officeHr, 'dat/rectification/map/otp', 'POST', {site: MAJRI.name, lines, directors: ['mohitchadda']}), /Nothing to save/);
   // The line moved off the site before the OTP is entered: nothing is saved.
   const again = await call(officeHr, 'dat/rectification/map/otp', 'POST', {site: MAJRI.name, lines: [{biometricId: '2605', employeeId: 'CMLL21808'}], remove: ['9832'], directors: ['mohitchadda']});
-  assert.match(sent.messages.at(-1).message, /Maps to take away: 1\n2\. CMPL9832 → CMLL21808 NIJAMUDDEEN: back to the ID as read/);
+  assert.match(sent.messages.at(-1).message, /Merges to undo: 1\n2\. CMPL9832 → CMLL21808 NIJAMUDDEEN: undo, the old ID counts as itself again/);
   const moved = db.s.lines.find(l => l.id === 'r-21808'); db.s.lines = db.s.lines.filter(l => l !== moved);
   await assert.rejects(call(officeHr, 'dat/rectification/map/verify', 'POST', {site: MAJRI.name, id: again.id, otp: otpOf(sent.messages.at(-1).message)}), e => e.status === 409 && /changed after the OTP/.test(e.message));
   assert.equal(db.s.maps.length, 2);

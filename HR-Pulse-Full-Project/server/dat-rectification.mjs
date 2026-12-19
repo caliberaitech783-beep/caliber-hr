@@ -395,11 +395,11 @@ export function linkMessage({site, biometricId, lines, chosen, otp, requestedBy,
 export function mapMessage({site, add = [], remove = [], otp, requestedBy, minutes = OTP_MINUTES}) {
   const was = l => l.readAs?.length ? ` (read now as ${l.readAs.map(r => `${r.code} ${r.name}${r.site && r.site !== site ? ' · ' + r.site : ''}`).join(' / ')})` : ' (not in Employee Master now)';
   let n = 0;
-  return ['🔁 OTP FOR THE MACHINE ID MAP', '', `Site: ${site}`, `Requested by: ${requestedBy}`, '',
-    ...(add.length ? [`Machine IDs to count as another Employee ID: ${add.length}`, ...add.map(l => `${++n}. ${l.biometricId} → ${l.code} ${l.name}${was(l)}`), ''] : []),
-    ...(remove.length ? [`Maps to take away: ${remove.length}`, ...remove.map(l => `${++n}. ${l.biometricId} → ${l.code} ${l.name}: back to the ID as read`), ''] : []),
-    `After the OTP, every punch of these machine IDs on ${site}'s machines counts for the Employee ID shown, by the DAT rules. Other sites are not touched. Locked days do not change.`, '',
-    `OTP: ${otp} (valid ${minutes} min)`, `Tell this OTP to ${requestedBy} only if each person above really punches with that machine ID.`].join('\n');
+  return ['🔁 OTP: OLD ID → NEW ID', '', `Site: ${site}`, `Requested by: ${requestedBy}`, '',
+    ...(add.length ? [`Old IDs to merge into the new ID: ${add.length}`, ...add.map(l => `${++n}. ${l.biometricId} → ${l.code} ${l.name}${was(l)}`), ''] : []),
+    ...(remove.length ? [`Merges to undo: ${remove.length}`, ...remove.map(l => `${++n}. ${l.biometricId} → ${l.code} ${l.name}: undo, the old ID counts as itself again`), ''] : []),
+    `After the OTP, every punch of these old IDs on ${site}'s machines counts for the new ID shown. Other sites are not touched. Locked days do not change.`, '',
+    `OTP: ${otp} (valid ${minutes} min)`, `Tell this OTP to ${requestedBy} only if each person above really punches with that old ID.`].join('\n');
 }
 
 /** Telegram takes 4096 characters a message: split at line breaks, never inside a change. */
@@ -496,7 +496,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
   /** The checks every OTP entry shares: not used, not replaced, not expired, not too many tries; a wrong OTP counts a try. */
   async function checkOtp(db, req, id, otp, action) {
     if (!req || req.action !== action) fail('Request the OTP first.', 404);
-    if (req.status === 'APPROVED') fail(action === 'UNLOCK' ? 'These days were already unlocked with this OTP.' : action === 'LINK' ? 'This ID was already linked with this OTP.' : action === 'MAP' ? 'This machine ID map was already saved with this OTP.' : 'These changes were already made with this OTP.', 409);
+    if (req.status === 'APPROVED') fail(action === 'UNLOCK' ? 'These days were already unlocked with this OTP.' : action === 'LINK' ? 'This ID was already linked with this OTP.' : action === 'MAP' ? 'These old IDs were already merged with this OTP.' : 'These changes were already made with this OTP.', 409);
     if (req.status === 'CANCELLED') fail('This request was cancelled. Request a new OTP.', 409);
     if (req.status === 'REPLACED') fail('A newer OTP was requested for this site. Use the newest OTP.', 409);
     if (new Date(req.expires_at) < new Date()) fail('OTP expired. Request a new OTP.', 410);
@@ -548,31 +548,47 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
     WHERE site_id=$1 AND status='PENDING' AND action='MAP' AND expires_at>now() ORDER BY requested_at DESC LIMIT 1`, [site.id])).rows[0];
   /** Every line checked as the OTP will save it: the new Employee ID on one line at this site, not left, each machine ID once. */
   async function mapCheck(db, site, lines) {
-    if (!Array.isArray(lines) || !lines.length) fail('Add at least one line: the machine ID and the new Employee ID.');
+    if (!Array.isArray(lines) || !lines.length) fail('Add at least one line: the old ID and the new ID.');
     if (lines.length > MAX_MAP_LINES) fail(`Send up to ${MAX_MAP_LINES} lines at a time.`);
     const numbers = [...new Set(lines.map(l => employeeNumber(l?.employeeId)).filter(Boolean))];
     // The new Employee ID: an Employee Master line of this site, or a joined employee of this site that no line holds.
     const targets = numbers.length ? (await db.query(`SELECT employee_id AS id,number,code,name,designation,status FROM (${datSitePeople('$1::uuid', '$2::text[]')}) p`,
       [site.id, numbers])).rows : [];
+    // A new ID that is not at this site: say where it is, in words a site HR acts on (a joining form still waiting, another site).
+    const missing = numbers.filter(n => !targets.some(t => t.number === n)), elsewhere = new Map();
+    if (missing.length) for (const r of (await db.query(`SELECT number,what,status,site FROM (
+        SELECT hr_employee_number(e.data->>'employeeId') AS number,'line' AS what,coalesce(e.data->>'status','') AS status,coalesce(s.name,'') AS site,1 AS rank
+        FROM hr_employee_master_register e LEFT JOIN hr_records s ON s.kind='sites' AND s.id=e.site_id WHERE hr_employee_number(e.data->>'employeeId')=ANY($1::text[])
+        UNION ALL SELECT hr_employee_number(j.code),'form',j.status,coalesce(s.name,''),CASE WHEN j.status IN ('ACTIVE','APPROVED','INACTIVE') THEN 2 ELSE 3 END
+        FROM hr_records j LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=j.data->>'siteId' WHERE j.kind='employees' AND hr_employee_number(j.code)=ANY($1::text[])) x
+      ORDER BY rank`, [missing])).rows) if (!elsewhere.has(r.number)) elsewhere.set(r.number, r);
+    const notHere = (id, number) => {
+      const r = elsewhere.get(number);
+      if (!r) return `${id} is not in Employee Master at ${site.name}. Check the new ID.`;
+      if (r.what === 'line' || ['ACTIVE', 'APPROVED', 'INACTIVE'].includes(r.status)) return `${id} is at ${r.site || 'another site'}, not at ${site.name}.`;
+      if (r.status === 'DRAFT') return `${id} is only a draft joining form. Submit it and get it approved first.`;
+      if (/REJECT|CANCEL/.test(r.status)) return `${id}'s joining form was ${r.status.toLowerCase()}.`;
+      return `${id} has a joining form waiting for the Directors' approval. Merge it once it is approved.`;
+    };
     const maps = new Map((await readMaps(db, site)).map(m => [m.key, m])), seen = new Map(), out = [];
     for (const [i, line] of lines.entries()) {
       const biometricId = clean(line?.biometricId, 24), employeeId = clean(line?.employeeId, 24), row = Number(line?.row) || i + 1;
       const item = {row, biometricId, employeeId, key: '', registerId: '', code: '', name: '', designation: '', status: '', readAs: [], current: null, state: 'error', problem: ''};
       out.push(item);
-      if (!/^[A-Za-z0-9_.-]{1,24}$/.test(biometricId)) { item.problem = 'The machine ID is blank or not an ID.'; continue; }
+      if (!/^[A-Za-z0-9_.-]{1,24}$/.test(biometricId)) { item.problem = 'The old ID is blank or not an ID.'; continue; }
       const found = await idCandidates(db, site, biometricId);
       item.key = found.key; item.readAs = found.lines.map(l => ({code: l.code, name: l.name, site: l.site, status: l.status}));
       const number = employeeNumber(employeeId);
-      if (!number) { item.problem = 'The new Employee ID is blank or not a number.'; continue; }
+      if (!number) { item.problem = 'The new ID is blank or not a number.'; continue; }
       const mine = targets.filter(t => t.number === number);
-      if (!mine.length) { item.problem = `${employeeId} is not in Employee Master at ${site.name}. Add the employee there first.`; continue; }
+      if (!mine.length) { item.problem = notHere(employeeId, number); continue; }
       if (mine.length > 1) { item.problem = `${employeeId} is on ${mine.length} Employee Master lines at ${site.name}. Remove the extra line first.`; continue; }
       const t = mine[0];
       Object.assign(item, {registerId: String(t.id), code: t.code || employeeId, name: t.name || '', designation: t.designation, status: t.status});
       if (LEFT_STATUS.test(t.status)) { item.problem = `${item.code} ${item.name} is ${t.status} in Employee Master.`; continue; }
-      if ((!usesAForm(site.name) && found.key === number) || (found.lines.length === 1 && found.lines[0].registerId === item.registerId)) { item.problem = `Machine ID ${biometricId} is already read as ${item.code}: no map is needed.`; continue; }
+      if ((!usesAForm(site.name) && found.key === number) || (found.lines.length === 1 && found.lines[0].registerId === item.registerId)) { item.problem = `${biometricId} already counts as ${item.code}: nothing to do.`; continue; }
       const twice = seen.get(found.key);
-      if (twice && twice.registerId !== item.registerId) { item.problem = `Machine ID ${biometricId} is in the file twice, for ${twice.code} and ${item.code}.`; twice.state = 'error'; twice.problem ||= item.problem; continue; }
+      if (twice && twice.registerId !== item.registerId) { item.problem = `Old ID ${biometricId} is in the list twice, for ${twice.code} and ${item.code}.`; twice.state = 'error'; twice.problem ||= item.problem; continue; }
       if (twice) { item.state = 'twice'; item.problem = `Same as line ${twice.row}.`; continue; }
       seen.set(found.key, item);
       const now = maps.get(found.key);
@@ -650,7 +666,7 @@ export function createRectification(pool, {findSite, validDay, datRegister, matc
         if (add.length) {
           const now = await mapCheck(db, site, add.map(a => ({biometricId: a.biometricId, employeeId: a.code})));
           const moved = now.find((l, i) => l.state === 'error' || l.registerId !== add[i].registerId || l.key !== add[i].key);
-          if (moved) fail(`Machine ID ${moved.biometricId} → ${moved.employeeId} changed after the OTP was requested${moved.problem ? ` (${moved.problem})` : ''}. Request a new OTP.`, 409);
+          if (moved) fail(`Old ID ${moved.biometricId} → ${moved.employeeId} changed after the OTP was requested${moved.problem ? ` (${moved.problem})` : ''}. Request a new OTP.`, 409);
         }
         const before = await readMaps(db, site);
         for (const a of add)

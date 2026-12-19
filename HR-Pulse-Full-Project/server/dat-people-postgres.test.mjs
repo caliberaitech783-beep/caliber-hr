@@ -62,7 +62,7 @@ export async function datPeopleScenario(pool) {
     {row: 4, biometricId: '2605', employeeId: 'CMLL22809'}];
   const checked = (await call(hr, 'dat/rectification/map/check', 'POST', {site: majri.name, lines})).lines;
   assert.deepEqual(checked.map(l => [l.row, l.state, l.code]), [[2, 'new', 'CMLL22813'], [3, 'new', 'CMLL21808'], [4, 'error', '']]);
-  assert.match(checked[2].problem, /CMLL22809 is not in Employee Master at Majri OC/);
+  assert.match(checked[2].problem, /CMLL22809 has a joining form waiting for the Directors' approval/);
   await call(hr, 'dat/rectification/map/otp', 'POST', {site: majri.name, lines: lines.slice(0, 2), directors: ['mohitchadda']});
   const request = (await pool.query("SELECT id FROM hr_dat_edit_requests WHERE action='MAP' AND status='PENDING'")).rows[0].id;
   const otp = sent.join('\n').match(/\b(\d{6})\b/)[1];

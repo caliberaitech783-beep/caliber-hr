@@ -10,7 +10,7 @@ const NEW=/^(newempid|newemployeeid|newid|newempcode|newemployeecode|employeeid|
 
 export function parseMapRows(rows:unknown[][]):MapLine[]{
  const at=rows.findIndex(row=>row.some(v=>MACHINE.test(key(v)))&&row.some(v=>NEW.test(key(v))));
- if(at<0)throw new Error('The file needs a "Machine Punching ID" column and a "NEW EMP ID" column.');
+ if(at<0)throw new Error('The Excel needs an "Old ID" column and a "New ID" column (Download sample shows how).');
  const headings=rows[at].map(key),machine=headings.findIndex(h=>MACHINE.test(h));
  // "NEW EMP ID" wins over a plain "Employee ID" when the file has both.
  const fresh=headings.findIndex(h=>/^new/.test(h)&&NEW.test(h)),employee=fresh>=0?fresh:headings.findIndex(h=>NEW.test(h));

@@ -430,7 +430,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    {data&&<label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
    {data&&<span className="roster-seg" role="group" aria-label="Day boxes"><button type="button" aria-pressed={!times} onClick={()=>setTimes(false)}>Codes only</button><button type="button" aria-pressed={times} onClick={()=>setTimes(true)}>Codes + In / Out</button></span>}
    {data&&<button type="button" disabled={exporting||!data.people.length} onClick={()=>void exportExcel()}><Download/>{exporting?'Preparing…':'Download Excel'}</button>}
-   {<button type="button" aria-pressed={mapping} onClick={()=>setMapping(v=>!v)}><Repeat/>Machine ID map</button>}
+   {<button type="button" aria-pressed={mapping} onClick={()=>setMapping(v=>!v)}><Repeat/>Old ID → New ID</button>}
   </div>
   {mapping&&<DatIdMap key={site} grant={grant} site={site} onClose={()=>setMapping(false)} onSaved={async text=>{setMapping(false);if(data)await load();setMessage(text);}}/>}
   {data&&<div className="dat-lock-bar" aria-label="Manual attendance controls"><span><Lock/>{lockedDays.length} of {pastDays.length} past dates locked</span>
