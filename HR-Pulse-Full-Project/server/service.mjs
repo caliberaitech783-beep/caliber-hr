@@ -58,7 +58,7 @@ import {createTransferOptions} from './transfer-options.mjs';
 import {validateTrialJoining} from './trial-joining.mjs';
 import {reserveEmployeeCode} from './employee-code.mjs';
 import {checkTrialEmployeeId} from './trial-employee-id.mjs';
-import {requireTrialRole} from './trial-access.mjs';
+import {requireTrialRole,trialSite} from './trial-access.mjs';
 import {isProjectManager,PM_EMPLOYEE_WRITE_ERROR} from './pm-access.mjs';
 import {missingJoiningField, requiredEmployeeDetail, siteProjectMismatch, underageBirthDate} from './joining-required.mjs';
 import {DEFAULT_WORKING_HOURS,WORKING_HOURS_FIELD,loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './working-hours.mjs';
@@ -748,6 +748,28 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           }
           if(trialClearance)await requireTrialRole(db,profile,'hr',trialClearance);
           if(trialClearance)await checkTrialEmployeeId(db,trialClearance.formNo,input.code);
+          if(!input.companyId){
+            const companies=await db.query("SELECT id FROM hr_records WHERE kind='companies' AND status IN ('ACTIVE','APPROVED') ORDER BY (lower(code)='cmll') DESC,created_at LIMIT 2");
+            if(companies.rowCount>1){const cmll=await db.query("SELECT id FROM hr_records WHERE kind='companies' AND lower(code)='cmll' AND status IN ('ACTIVE','APPROVED') LIMIT 2");if(cmll.rowCount===1)companies.rows=[cmll.rows[0]];companies.rowCount=cmll.rowCount;}
+            if(companies.rowCount!==1)throw problem(`Row ${count+1}: configure exactly one active company before importing the Corporate / HO format`);
+            input.companyId=companies.rows[0].id;
+          }
+          const siteJoining=trialClearance||(submitForApproval&&['WCL','NCL'].includes(officeData?.['Joining Category *']));
+          if(officeData&&!uuid(input.siteId)){
+            const selected=[input.siteId,officeData['Site *'],officeData.Site].map(v=>String(v||'').trim()).find(Boolean);
+            const project=siteJoining?trialSite(officeData['Site / Project'])?.code:'';
+            input.siteId=joiningSiteReference(selected||project);
+          }
+          if(siteJoining&&!String(input.siteId||'').trim()){
+            throw problem('Row '+(count+1)+': select the joining site before submitting this employee.');
+          }
+          for(const field of modules.employees.fields.filter(x=>x.type==='reference')){
+            if(input[field.key]&&!uuid(input[field.key])){
+              const found=await db.query("SELECT id FROM hr_records WHERE kind=$1 AND (code=$2 OR ($3 AND lower(name)=lower($2))) AND status IN ('ACTIVE','APPROVED') LIMIT 2",[field.reference,String(input[field.key]).trim(),Boolean(officeData)]);
+              if(found.rowCount!==1)throw problem(`Row ${count+1}: unknown or ambiguous ${field.label} code/name`);
+              input[field.key]=found.rows[0].id;
+            }
+          }
           if (trialClearance) {
             await locationAccess(db,profile,'employees',input);
             await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['trial-joining:'+trialClearance.id]);
@@ -757,20 +779,6 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
                 return {imported:1,submitted:0,status:'ACTIVE'};
               }
               throw problem('This trial is already linked to an employee.',409);
-            }
-          }
-          if(!input.companyId){
-            const companies=await db.query("SELECT id FROM hr_records WHERE kind='companies' AND status IN ('ACTIVE','APPROVED') ORDER BY (lower(code)='cmll') DESC,created_at LIMIT 2");
-            if(companies.rowCount>1){const cmll=await db.query("SELECT id FROM hr_records WHERE kind='companies' AND lower(code)='cmll' AND status IN ('ACTIVE','APPROVED') LIMIT 2");if(cmll.rowCount===1)companies.rows=[cmll.rows[0]];companies.rowCount=cmll.rowCount;}
-            if(companies.rowCount!==1)throw problem(`Row ${count+1}: configure exactly one active company before importing the Corporate / HO format`);
-            input.companyId=companies.rows[0].id;
-          }
-          if(officeData&&!uuid(input.siteId))input.siteId=joiningSiteReference(input.siteId||officeData['Site *']||officeData.Site);
-          for(const field of modules.employees.fields.filter(x=>x.type==='reference')){
-            if(input[field.key]&&!uuid(input[field.key])){
-              const found=await db.query("SELECT id FROM hr_records WHERE kind=$1 AND (code=$2 OR ($3 AND lower(name)=lower($2))) AND status IN ('ACTIVE','APPROVED') LIMIT 2",[field.reference,String(input[field.key]).trim(),Boolean(officeData)]);
-              if(found.rowCount!==1)throw problem(`Row ${count+1}: unknown or ambiguous ${field.label} code/name`);
-              input[field.key]=found.rows[0].id;
             }
           }
           if(submitForApproval&&!trialClearance)await resolveLegacyJoiningCompany(db,input,officeData);

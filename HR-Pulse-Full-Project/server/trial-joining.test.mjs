@@ -46,6 +46,10 @@ test('a passed trial creates an active employee once without creating an approva
   if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)||sql.includes('pg_advisory_xact_lock')||sql.includes('INSERT INTO hr_audit')) return {rows:[]};
   if (sql.includes("data->>'employeeCode'")) return {rows:[]}; // no number was given at the trial (trial-employee-id.mjs)
   if (sql.includes("WHERE t.kind='trialJoinings'")) return {rows:linked?[linked]:[]};
+  if(sql.startsWith("SELECT id FROM hr_records WHERE kind=$1")&&params[0]==='sites'){
+   assert.equal(params[1],'NCL-JAYANT');
+   return {rows:[{id}],rowCount:1};
+  }
   if (sql.startsWith('SELECT * FROM hr_records')) return {rows:[{id,kind:'companies',data:{}}],rowCount:1};
   if (sql.startsWith('INSERT INTO hr_records')&&params[1]==='employees') {
    employees++;
@@ -64,6 +68,7 @@ test('a passed trial creates an active employee once without creating an approva
  const service=createService({connect:async()=>db});
  assert.deepEqual(await service.saveTrialEmployee(profile,{employee,trial}),{imported:1,submitted:0,status:'ACTIVE'});
  assert.equal(linked.data.employeeCode,'EMP-1');
+ assert.equal(linked.data.siteId,id);
  assert.deepEqual(await service.saveTrialEmployee(profile,{employee,trial}),{imported:1,submitted:0,status:'ACTIVE'});
  await assert.rejects(service.saveTrialEmployee(profile,{employee:{...employee,code:'EMP-2'},trial}),{status:409});
  assert.equal(employees,1);

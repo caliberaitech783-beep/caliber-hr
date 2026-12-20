@@ -162,3 +162,15 @@ test('a joined employee is sent with the mine\'s Employee Master name, an office
  assert.equal(sent.site,'Gauri Pauni OB 2nd');
  assert.equal(sent.siteCode,undefined);
 });
+
+test('legacy site names cover joined employees and passed trials without overriding explicit references',()=>{
+ const sites=[['Gauri Pauni OB','Gauri Pauni OB 2nd'],['Dhoptala OB','Dhoptala OB 2nd'],['Jayant OB East','Jayant OB'],['Dudhichua OB East','Dudhichua OB East'],['Majri OB','Majri OB'],['Sasti OB','Sasti OB'],['Unknown Gauri annex','']];
+ for(const [name,expected] of sites){
+  const {employees}=mergeEmployees([],[{employeeId:'CMLL12345',joiningSite:name}],[{employeeId:'TF/2026-27/123',trialSiteName:name,post:'Driver'}]);
+  assert.deepEqual(employees.map(e=>e.site),[expected,expected]);
+  assert.equal(employees[1].status,'TRIAL');
+ }
+ const {employees}=mergeEmployees([],[{employeeId:'CMLL12345',siteCode:'WCL-MAJRI',joiningSite:'Gauri Pauni OB'}],[{employeeId:'TF/2026-27/123',siteCode:'WCL-SASTI',trialSiteName:'Gauri Pauni OB'}]);
+ assert.deepEqual(employees.map(e=>e.site),['Majri OB','Sasti OB']);
+ assert.match(JOINED_FOR_SQL,/lastTransferId.*[\s\S]*transferredFromSiteId/);
+});
