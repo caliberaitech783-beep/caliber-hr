@@ -11,6 +11,7 @@
 // HR Pulse is the final authority for Employee Master, and Pulse-II copies every change within a minute:
 // /employee-changes?after=N gives the numbers that changed after N (employee-changes-schema.sql writes the list)
 // with every line each of those people has now. No line left for a number means the person was removed.
+import {trialSite} from './trial-access.mjs';
 import {keyMatches} from './attendance.mjs';
 import {isEmployeeEntry} from './employee-master-register.mjs';
 import {employeeNumber,samePerson} from './employee-number.mjs';
@@ -29,7 +30,11 @@ const REGISTER_COLUMNS=`data->>'employeeId' AS "employeeId",name,site_name AS si
  data->>'department' AS department,data->>'designation' AS designation,data->>'category' AS category,data->>'status' AS status,
  data->>'reportingTo' AS "reportingTo",data->>'contact' AS contact,data->>'leavingDate' AS "leavingDate",data->>'workingHours' AS "workingHours"`;
 // A transfer sets designationTitle, so it comes before the designation picked at joining.
-const JOINED_COLUMNS=`e.code AS "employeeId",e.name,s.name AS site,COALESCE(s.code,'') AS "siteCode",split_part(COALESCE(s.code,''),'-',1) AS region,
+const JOINED_COLUMNS=`e.code AS "employeeId",e.name,s.name AS site,
+ CASE WHEN COALESCE(e.data->>'siteId','')='' AND COALESCE(e.data->>'lastTransferId','')=''
+   AND COALESCE(e.data->>'lastTransferDate','')='' AND NOT (e.data ? 'transferredFromSiteId')
+   THEN COALESCE(NULLIF(e.data->'officeData'->>'Site *',''),e.data->'officeData'->>'Site') END AS "joiningSite",
+ COALESCE(s.code,'') AS "siteCode",split_part(COALESCE(s.code,''),'-',1) AS region,
  COALESCE(dep.name,e.data->'officeData'->>'Department *',e.data->'officeData'->>'Department','') AS department,
  COALESCE(NULLIF(e.data->>'designationTitle',''),des.name,e.data->'officeData'->>'Designation *','') AS designation,
  COALESCE(NULLIF(e.data->'officeData'->>'Employee Category',''),e.data->>'category','') AS category,
@@ -56,14 +61,15 @@ export const JOINED_FOR_SQL=`SELECT ${JOINED_COLUMNS} ${JOINED_FROM} AND hr_empl
 // their salary. After the Directors approve (stage CLEARED) the status is blank; rejected, they are no longer sent.
 // Once Site HR saves the joining form the person is sent as an employee, with trialId naming the form number. Only a
 // Pulse-II that asks (trials=tf) gets trial lines: an older one could not read a form number.
-const TRIAL_COLUMNS=`COALESCE(NULLIF(t.data->>'employeeCode',''),t.code) AS "employeeId",t.name,COALESCE(s.name,'') AS site,t.data->>'siteCode' AS "siteCode",
+const TRIAL_COLUMNS=`COALESCE(NULLIF(t.data->>'employeeCode',''),t.code) AS "employeeId",t.name,COALESCE(s.name,'') AS site,t.data->>'site' AS "trialSiteName",t.data->>'siteCode' AS "siteCode",
  COALESCE(NULLIF(t.data->'fields'->>'If PASS – recommended for',''),NULLIF(t.data->'fields'->>'Post applied for',''),t.data->>'department','') AS post,
  COALESCE(t.data->>'stage','') AS stage,COALESCE(t.data->'fields'->>'Mobile no.','') AS contact`;
 const TRIAL_FROM=`FROM hr_records t LEFT JOIN hr_records s ON s.kind='sites' AND s.code=t.data->>'siteCode'
  WHERE t.kind='trialForms' AND t.status='ACTIVE' AND t.data->'fields'->>'Result'='PASS' AND NOT EXISTS(SELECT 1 FROM hr_records j WHERE j.kind='trialJoinings' AND j.name=t.code)`;
 export const TRIAL_SQL=`SELECT ${TRIAL_COLUMNS} ${TRIAL_FROM} ORDER BY t.updated_at DESC`;
 export const TRIAL_FOR_SQL=`SELECT ${TRIAL_COLUMNS} ${TRIAL_FROM} AND COALESCE(NULLIF(hr_employee_number(t.data->>'employeeCode'),''),hr_trial_key(t.code))=ANY($1::text[]) ORDER BY t.updated_at DESC`;
-const trialLine=row=>{const code=text(row.siteCode);
+// Legacy passed forms predate siteCode. Use only names recognized by the trial workflow.
+const trialLine=row=>{const code=text(row.siteCode)||trialSite(row.trialSiteName)?.code||'';
  return line({...row,region:code.split('-')[0],site:SITE_NAMES[code]||text(row.site),department:row.post,designation:row.post,category:'',status:row.stage==='CLEARED'?'':'TRIAL'},'HR trial');};
 export const CHANGE_BATCH=5000;
 export const CHANGES_SQL=`SELECT seq::text AS seq,old_number,new_number FROM hr_employee_changes WHERE seq>$1::bigint ORDER BY seq LIMIT ${CHANGE_BATCH}`;
@@ -101,6 +107,7 @@ const line=(row,source)=>({employeeId:text(row.employeeId),name:text(row.name),r
    the "Gauri Pauni OB 2nd" of the Excel lines and the trial lines. An office or any other site keeps its own name. */
 export function joinedSite(row){
  const code=text(row.siteCode).toUpperCase(),mine=SITE_NAMES[code]?code:hrSiteCode(row.site)||hrSiteCode(code);
+ if(!code&&!text(row.site))return SITE_NAMES[trialSite(row.joiningSite)?.code]||'';
  return mine?SITE_NAMES[mine]:text(row.site);
 }
 export function mergeEmployees(register,joined,trials=[]){
