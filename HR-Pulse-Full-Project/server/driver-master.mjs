@@ -35,7 +35,7 @@ import {siteDisplayName} from './site-names.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
 import {PERSON_FORM_FIELDS} from './person-form.mjs';
 
-export const DRIVER_REPORTS=['driver-master','left-added'];
+export const DRIVER_REPORTS=['driver-master','left-added','update-progress'];
 const FIRST_MONTH='2026-12',SCHEMES=['HPC','FIX'],SHEET_KEEP_MS=5*60_000,AT_ONCE=4;
 
 const WHAT={before:'Paid',after:'Paid',left:'Employees left',leave:'On leave, not paid',check:'Not paid, to be checked',added:'Employees added',movedIn:'Came from another site',movedOut:'Went to another site'};
@@ -63,6 +63,24 @@ export async function loadUpdated(read,from=UPDATED_FROM){
   if(!rows)return null;
   return new Map(rows.map(row=>[row.id,{at:row.at,by:String(row.by||''),fields:[...new Set((Array.isArray(row.fields)?row.fields:[]).flat().map(updatedLabel).filter(Boolean))]}]));
 }
+/* Update progress (owner, 21 Dec 2026, shown Updated-In-Software-Progress-Preview.html with eight points, "build it"):
+   the same audit lines, one line for each Employee Master line, login and India day, so the report can say who saved
+   what and when. Never a value of a box. */
+export const SAVES_SQL=`SELECT record_id::text AS id,actor AS "by",to_char(created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS day,count(*)::int AS n,max(created_at) AS at,jsonb_agg(COALESCE(detail->'fields','[]'::jsonb)) AS fields
+  FROM hr_audit WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id IS NOT NULL AND COALESCE(detail->>'source','')=ANY($1) AND created_at>=$2::timestamptz GROUP BY record_id,actor,3`;
+/** line id → its saves, oldest first: {by, day, n, at, fields: box names}; null when the Audit Trail could not be read. */
+export async function loadSaves(read,from=UPDATED_FROM){
+  const rows=await read('update progress',SAVES_SQL,[SCREEN_SOURCES,from]);
+  if(!rows)return null;
+  const out=new Map();
+  for(const row of rows){
+    const one={by:String(row.by||''),day:String(row.day||''),n:Number(row.n)||1,at:new Date(row.at).toISOString(),fields:[...new Set((Array.isArray(row.fields)?row.fields:[]).flat().map(updatedLabel).filter(Boolean))]};
+    if(!out.has(row.id))out.set(row.id,[]);out.get(row.id).push(one);
+  }
+  for(const list of out.values())list.sort((a,b)=>a.at.localeCompare(b.at));
+  return out;
+}
+export const WORKING_NOW_MS=15*60_000;
 /* Every box of the person form (person-form.mjs PERSON_FORM_FIELDS), as loadPeople reads it. VTC is asked only of the people who work in the mine. */
 const VTC_GROUPS=['Drivers','Operators','Helpers'],noVtc=person=>!VTC_GROUPS.includes(person.group);
 const REQUIRED=[['Designation',person=>person.designation],['UAN',person=>person.uan],['PAN',person=>person.pan],['Bank name',person=>person.bankName],['IFSC code',person=>person.ifsc],['Branch',person=>person.branch],['Account no.',person=>person.bank],
@@ -194,7 +212,49 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
     return {month,months,beforeLabel:monthWords(got.before),afterLabel:monthWords(month),payroll:got.payroll,sites:got.sites,cells:[...cells.values()]};
   }
 
-  const report=(ctx,tab,params)=>tab==='driver-master'?master(ctx):change(ctx,params.get('month'));
+  /* Update progress: Step 1 every site, Step 2 the logins of the site asked (place), Step 3 the employees of the login
+     asked (by; '*' = everybody of the site still under Imported from Excel). An employee is completed, or partly filled,
+     under one login: the one whose save last changed a box of the form (else the last to save), so the logins add up to
+     the site. The boxes a login changed are counted for that login whoever completed the employee. */
+  const agoWords=at=>{const minutes=Math.max(0,Math.floor((now()-Date.parse(at))/60_000));return minutes<1?'just now':minutes<60?minutes+' min ago':minutes<1440?Math.floor(minutes/60)+' h ago':Math.floor(minutes/1440)+' d ago';};
+  const BOXES=new Set(REQUIRED.map(([label])=>label));
+  async function progress(ctx,params){
+    const ask=key=>String(params.get(key)||'').slice(0,120),drivers=ask('drivers'),group=ask('group'),category=ask('category'),placeAsked=ask('place'),by=ask('by'),today=ask('day')==='today';
+    const updated=await updatedOf(ctx),saves=ctx.saves?await ctx.saves():new Map();
+    if(!updated||!saves)return {read:false,sites:[],users:[],people:[]};
+    const place=places(ctx),since=now()-WORKING_NOW_MS,sites=new Map(),users=new Map(),people=[];
+    const inDay=save=>!today||save.day===ctx.today;
+    for(const person of ctx.active){
+      if(sourceOf(person)!=='excel'||(group&&person.group!==group)||(drivers&&(drivers==='yes')!==(person.group==='Drivers'))||(category&&categoryOf(person)!==category))continue;
+      const site=place(person),mine=saves.get(person.id)||[],done=isUpdated(person,updated),missing=missingOf(person);
+      // The save that counts for the employee: the last that changed a box of the form, else the last of all.
+      const last=mine[mine.length-1],credit=[...mine].reverse().find(save=>save.fields.some(field=>BOXES.has(field)))||last||(done?{by:updated.get(person.id).by,at:new Date(updated.get(person.id).at).toISOString(),day:'',fields:[],n:0}:null);
+      if(!sites.has(site))sites.set(site,{site,todo:0,done:0,partly:0,now:new Set(),last:null});
+      const line=sites.get(site);line.todo++;if(done)line.done++;else if(last)line.partly++;
+      for(const save of mine){if(Date.parse(save.at)>=since)line.now.add(save.by);if(!line.last||save.at>line.last.at)line.last={at:save.at,by:save.by,code:person.code,name:person.name};}
+      if(site!==placeAsked)continue;
+      const status=done?'Completed':last?'Partly':'Not started';
+      for(const save of mine.filter(inDay)){
+        if(!users.has(save.by))users.set(save.by,{by:save.by,completed:0,partly:0,boxes:new Map(),saves:0,at:'',people:new Set()});
+        const user=users.get(save.by);user.saves+=save.n;if(save.at>user.at)user.at=save.at;user.people.add(person.id);
+        for(const field of save.fields)user.boxes.set(field+'|'+person.id,field);
+      }
+      if(credit&&last&&inDay(credit)&&users.has(credit.by))users.get(credit.by)[done?'completed':'partly']++;
+      const row=changed=>({code:person.code,name:person.name,designation:person.designation,changed,missing,at:last?showTime(last.at):'',by:credit?.by||'',status,open:{k:'person',id:person.id}});
+      if(by==='*'){if(!done)people.push(row([...new Set(mine.flatMap(save=>save.fields))]));}
+      else if(by){const own=mine.filter(save=>save.by===by&&inDay(save));if(own.length)people.push({...row([...new Set(own.flatMap(save=>save.fields))]),at:showTime(own[own.length-1].at)});}
+    }
+    const share=line=>line.todo?Math.round(line.done*100/line.todo):0;
+    const top=boxes=>{const count=new Map();for(const field of boxes.values())count.set(field,(count.get(field)||0)+1);return [...count].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,3).map(([field])=>field);};
+    return {read:true,place:sites.has(placeAsked)?placeAsked:'',by:by==='*'||users.has(by)?by:'',
+      sites:[...sites.values()].map(line=>({site:line.site,todo:line.todo,done:line.done,balance:line.todo-line.done,partly:line.partly,pct:share(line),now:[...line.now].sort(),
+        last:line.last?agoWords(line.last.at):'',lastAt:line.last?.at||'',lastBy:line.last?.by||'',lastCode:line.last?.code||'',lastName:line.last?.name||''})).sort((a,b)=>b.pct-a.pct||b.done-a.done||a.site.localeCompare(b.site)),
+      users:[...users.values()].map(user=>({by:user.by,completed:user.completed,partly:user.partly,boxes:user.boxes.size,saves:user.saves,employees:user.people.size,last:agoWords(user.at),lastAt:user.at,now:Date.parse(user.at)>=since,top:top(user.boxes)}))
+        .sort((a,b)=>b.completed-a.completed||b.boxes-a.boxes||a.by.localeCompare(b.by)),
+      people:people.sort((a,b)=>a.name.localeCompare(b.name)||a.code.localeCompare(b.code))};
+  }
+
+  const report=(ctx,tab,params)=>tab==='driver-master'?master(ctx):tab==='update-progress'?progress(ctx,params):change(ctx,params.get('month'));
 
   /** The names behind one figure: {k:'driverMaster',from} or {k:'leftAdded',what,of}, with place, category, group, drivers. */
   async function list(ctx,spec){

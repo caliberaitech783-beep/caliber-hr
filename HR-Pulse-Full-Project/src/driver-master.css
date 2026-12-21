@@ -34,3 +34,22 @@
 .lc-cards{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}
 .dm-cards .lc-bad strong{color:var(--dash-bad)}.dm-cards .lc-warn strong{color:var(--dash-warn)}
 @media(max-width:640px){.lc-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Serial No. 1 › Update progress (UpdateProgress.tsx). */
+.up{margin:16px 0 4px;padding:14px;border:1px solid var(--dash-brand);border-radius:14px;background:#fcfaff}
+.up-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.up-head h4{margin:0;font-size:15.5px}.up-head small{margin-left:9px;font-size:12px;font-weight:500;color:var(--dash-ink2)}
+.dash .up-close{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--dash-line);background:#fff;color:var(--dash-brand);border-radius:10px;padding:6px 11px;font-weight:700;min-height:0}.up-close svg{width:15px;height:15px}
+.dash .up-table td{vertical-align:top;white-space:normal}.dash .up-table .step-open{white-space:normal}
+.up-rank{display:inline-grid;place-items:center;min-width:32px;height:28px;border-radius:9px;color:#fff;font-weight:800;background:var(--dash-good)}.up-rank.warn{background:#b96a00}.up-rank.bad{background:var(--dash-bad)}
+.up-table td.up-done{color:var(--dash-good);font-weight:700}
+.up-by{display:block;font-size:12px;color:var(--dash-ink2)}
+.up-bar{display:inline-block;width:64px;height:8px;margin-right:8px;border-radius:9px;background:#e6dff0;overflow:hidden;vertical-align:middle}.up-bar i{display:block;height:100%;background:var(--dash-good)}
+.up-box{display:inline-block;margin:1px 3px 1px 0;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:600;white-space:nowrap;background:#efeaf7;color:#4c4460}
+.up-box.good{background:var(--dash-goodbg);color:var(--dash-good)}.up-box.warn{background:var(--dash-warnbg);color:var(--dash-warn)}
+.up-sep{font-size:0}
+.dash .up-table td.num{white-space:nowrap}
+.dash .up-table th .sort-header{white-space:normal;text-align:inherit}
+.up-now{margin-left:8px}
+.up-balance{margin:10px 0 0;font-size:13.5px}.up-balance span{color:var(--dash-ink2)}
+.up .up-days{display:inline-flex;margin:0 0 0 8px;vertical-align:middle}.dash .up .up-days button{padding:3px 11px;font-size:12px}
+@media(max-width:640px){.up{padding:9px 7px}.up-bar{display:none}}

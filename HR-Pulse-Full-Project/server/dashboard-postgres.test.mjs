@@ -380,6 +380,12 @@ export async function dashboardScenario(pool){
   assert.match(still.find(row=>row.code==='CMPL201').missing,/^UAN, PAN, Bank name, IFSC code, Branch, VT certificate no\., VTC valid upto, Reference type, Reference name, DL number, DL valid upto$/);
   // Update licence is on the lines of drivers and operators in the lists of Serial No. 1.
   assert.equal(still.find(row=>row.code==='CMPL201').licence,1);assert.equal(changed[0].licence,1);
+  // Update progress, on the real Audit Trail: who saved which line, with the names of the boxes only.
+  const sitesNow=(await late.dashboard(admin,new URLSearchParams({tab:'update-progress'}))),doneAt=sitesNow.sites.find(line=>line.done===1);
+  assert.deepEqual([sitesNow.read,sitesNow.sites.reduce((sum,line)=>sum+line.todo,0),sitesNow.sites.reduce((sum,line)=>sum+line.done,0),sitesNow.sites.reduce((sum,line)=>sum+line.partly,0)],[true,3,1,1]);
+  const logins=await late.dashboard(admin,new URLSearchParams({tab:'update-progress',place:doneAt.site,by:'line.editor'}));
+  assert.deepEqual(logins.users.map(user=>[user.by,user.completed,user.saves]),[['line.editor',1,1]]);
+  assert.deepEqual(logins.people.map(row=>[row.code,row.changed.join(', '),row.status]),[['CMPL101','Bank name, UAN','Completed']]);
   assert.deepEqual(failures,[]);
 }
 

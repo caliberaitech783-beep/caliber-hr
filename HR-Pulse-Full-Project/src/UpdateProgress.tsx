@@ -1,0 +1,103 @@
+import {Fragment,useState} from 'react';
+import {X} from 'lucide-react';
+import type {ListSpec} from './Dashboard';
+import {say,useReport} from './DriverMaster';
+import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {StepSection} from './steps/StepSection';
+
+/* Serial No. 1 › Update progress (owner, 21 Dec 2026, with Pulse-II's "Completed in 6, 12 and 24 hours" board: "if i click
+   … at imported from excel count site wise i want 1st image type brief info who has updated what has updated"; shown
+   docs/Updated-In-Software-Progress-Preview.html with eight points, "build it"). A step report under table A, opened by
+   an Imported from Excel figure: Step 1 the sites, best first; Step 2 the logins of the site pressed; Step 3 the
+   employees of the login pressed, or everybody of the site still under Imported from Excel. The server
+   (driver-master.mjs, tab=update-progress) sends the names of the boxes changed, never a value. */
+type Site={site:string;todo:number;done:number;balance:number;partly:number;pct:number;now:string[];last:string;lastAt:string;lastBy:string;lastCode:string;lastName:string};
+type User={by:string;completed:number;partly:number;boxes:number;saves:number;employees:number;last:string;lastAt:string;now:boolean;top:string[]};
+type Person={code:string;name:string;designation:string;changed:string[];missing:string[];at:string;by:string;status:string;open:ListSpec};
+type Progress={asOf:string;read:boolean;place:string;by:string;sites:Site[];users:User[];people:Person[]};
+type Open=(spec:ListSpec)=>void;
+
+const toneOf=(pct:number)=>pct>=75?['good','Good']:pct>=40?['warn','Average']:['bad','Slow'];
+const STATUS:Record<string,string>={Completed:'good',Partly:'warn','Not started':'plain'};
+/** Box names as chips; the commas between them are for Smart Print and are not seen on the screen. */
+const Boxes=({list,tone,none}:{list:string[];tone:string;none:string})=>list.length?<>{list.map((box,index)=><Fragment key={box}>{index>0&&<span className="up-sep">, </span>}<span className={'up-box '+tone}>{box}</span></Fragment>)}</>:<span className="dash-zero">{none}</span>;
+const sum=<T,>(rows:T[],of:(row:T)=>number)=>rows.reduce((total,row)=>total+of(row),0);
+
+function Sites({rows,picked,pick}:{rows:Site[];picked:string;pick:(site:string)=>void}){
+  const rank=new Map(rows.map((row,index)=>[row.site,index+1]));
+  const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>key==='rank'?rank.get(row.site):key==='now'?row.now.length:key==='last'?row.lastAt:key==='lastName'?row.lastName:(row as unknown as Record<string,unknown>)[key]);
+  const head=(label:string,key:string,num=false)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort} className={num?'num':undefined}/>;
+  const todo=sum(rows,row=>row.todo),done=sum(rows,row=>row.done);
+  return <div className="dash-scroll"><table className="dash-table dm-table up-table">
+    <thead><tr>{head('Rank','rank')}{head('Site','site')}{head('Working now','now')}{head('Last action','last')}{head('Last employee updated','lastName')}{head('To update','todo',true)}
+      {head('Completed','done',true)}{head('Balance','balance',true)}{head('Of which partly filled','partly',true)}{head('Done','pct',true)}{head('Status','pct')}</tr></thead>
+    <tbody>{sorted.map(row=>{const [tone,word]=toneOf(row.pct);
+      return <tr key={row.site} className={'step-line'+(row.site===picked?' step-picked':'')} onClick={()=>pick(row.site)}>
+        <td><span className={'up-rank '+tone}>{rank.get(row.site)}</span></td>
+        <td><button type="button" className="step-open" title="Click to see who has updated at this site" onClick={event=>{event.stopPropagation();pick(row.site);}}><strong>{row.site}</strong></button></td>
+        <td>{row.now.length?<><b>{row.now.length}</b> · {row.now.join(', ')}</>:<span className="dash-zero">Nobody</span>}</td>
+        <td>{row.last||<span className="dash-zero">No save yet</span>}</td>
+        <td>{row.lastCode?<>{row.lastCode} · {row.lastName}<small className="up-by"> by {row.lastBy}</small></>:<span className="dash-zero">—</span>}</td>
+        <td className="num">{say(row.todo)}</td><td className="num up-done">{say(row.done)}</td><td className="num">{say(row.balance)}</td><td className="num">{say(row.partly)}</td>
+        <td className="num"><span className="up-bar" aria-hidden="true"><i style={{width:row.pct+'%'}}/></span><b>{row.pct}%</b></td>
+        <td><span className={'dash-chip '+tone}>{word}</span></td></tr>;})}</tbody>
+    <tfoot><tr><td/><td>Total</td><td/><td/><td/><td className="num">{say(todo)}</td><td className="num up-done">{say(done)}</td><td className="num">{say(todo-done)}</td><td className="num">{say(sum(rows,row=>row.partly))}</td><td className="num">{todo?Math.round(done*100/todo):0}%</td><td/></tr></tfoot>
+  </table></div>;
+}
+
+function Users({rows,picked,pick}:{rows:User[];picked:string;pick:(by:string)=>void}){
+  const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>key==='last'?row.lastAt:key==='top'?row.top.join(', '):(row as unknown as Record<string,unknown>)[key]);
+  const head=(label:string,key:string,num=false)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort} className={num?'num':undefined}/>;
+  return <div className="dash-scroll"><table className="dash-table dm-table up-table">
+    <thead><tr><th className="num">Sr.</th>{head('Updated by','by')}{head('Employees completed','completed',true)}{head('Partly filled','partly',true)}{head('Boxes filled','boxes',true)}{head('Forms saved','saves',true)}{head('Last action','last')}{head('Most filled boxes','top')}</tr></thead>
+    <tbody>{sorted.map((row,index)=><tr key={row.by} className={'step-line'+(row.by===picked?' step-picked':'')} onClick={()=>pick(row.by)}>
+      <td className="num">{index+1}</td>
+      <td><button type="button" className="step-open" title="Click for the employees this login updated" onClick={event=>{event.stopPropagation();pick(row.by);}}><strong>{row.by}</strong></button>{row.now&&<span className="dash-chip good up-now">working now</span>}</td>
+      <td className="num up-done">{say(row.completed)}</td><td className="num">{say(row.partly)}</td><td className="num">{say(row.boxes)}</td><td className="num">{say(row.saves)}</td><td>{row.last}</td>
+      <td><Boxes list={row.top} tone="plain" none="—"/></td></tr>)}</tbody>
+    <tfoot><tr><td/><td>Total</td><td className="num up-done">{say(sum(rows,row=>row.completed))}</td><td className="num">{say(sum(rows,row=>row.partly))}</td><td className="num">{say(sum(rows,row=>row.boxes))}</td><td className="num">{say(sum(rows,row=>row.saves))}</td><td/><td/></tr></tfoot>
+  </table></div>;
+}
+
+function People({rows,open}:{rows:Person[];open:Open}){
+  const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>key==='changed'||key==='missing'?row[key].join(', '):(row as unknown as Record<string,unknown>)[key]);
+  const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
+  return <div className="dash-scroll"><table className="dash-table dm-table up-table">
+    <thead><tr><th className="num">Sr.</th>{head('Employee code','code')}{head('Name','name')}{head('Designation','designation')}{head('What was updated','changed')}{head('Still missing','missing')}{head('Last updated','at')}{head('Counted under','by')}{head('Status','status')}</tr></thead>
+    <tbody>{sorted.map((row,index)=><tr key={row.code+index}>
+      <td className="num">{index+1}</td><td>{row.code}</td>
+      <td><button type="button" className="dash-link" title="Click for the person's card and form" onClick={()=>open(row.open)}>{row.name}</button></td>
+      <td>{row.designation}</td><td><Boxes list={row.changed} tone="good" none="Nothing yet"/></td><td><Boxes list={row.missing} tone="warn" none="Nothing"/></td>
+      <td>{row.at||'—'}</td><td>{row.by||'—'}</td><td><span className={'dash-chip '+(STATUS[row.status]||'plain')}>{row.status}</span></td></tr>)}</tbody>
+  </table></div>;
+}
+
+export default function UpdateProgress({grant,refresh,spec,open,onClose}:{grant:string;refresh:number;spec:ListSpec;open:Open;onClose:()=>void}){
+  const [place,setPlace]=useState(String(spec.place||'')),[by,setBy]=useState(''),[day,setDay]=useState('');
+  const ask=new URLSearchParams({tab:'update-progress',drivers:String(spec.drivers||''),group:String(spec.group||''),category:String(spec.category||''),place,by,day});
+  const {data,error,busy}=useReport<Progress>(grant,'dashboard?'+ask,refresh);
+  const whom=[spec.category||spec.group||(spec.drivers==='yes'?'Drivers':spec.drivers==='no'?'Not drivers':'All employees')].join('');
+  const site=data?.sites.find(row=>row.site===place),here=Boolean(data&&site&&data.place===place),all=by==='*',listed=here&&Boolean(by)&&data!.by===by;
+  const days=<span className="dm-pick up-days" role="group" aria-label="Which days">{([['','All days'],['today','Today']] as const).map(([value,label])=><button key={label} type="button" aria-pressed={day===value} onClick={()=>setDay(value)}>{label}</button>)}</span>;
+  return <div className="up" role="region" aria-label="Update progress">
+    <div className="up-head"><h4>Update progress · {whom}<small role="status">{busy?'Reading…':data?`as on ${data.asOf}`:''}</small></h4>
+      <button type="button" className="up-close" onClick={onClose}><X aria-hidden="true"/>Close</button></div>
+    {error&&<p role="alert" className="error">{error}</p>}
+    {data&&!data.read&&<p className="dash-not-read">Who updated what could not be read from the Audit Trail just now. Press Refresh in a minute.</p>}
+    {data?.read&&<>
+      <StepSection step={1} title={'All sites · update progress · '+whom} list="update-progress-sites" note="One line per site, best first. To update = everybody who came from Excel. Completed = Updated in software. Balance = still under Imported from Excel; partly filled = some boxes saved, details still missing. Press a site to see who has updated.">
+        {data.sites.length?<Sites rows={data.sites} picked={place} pick={one=>{setPlace(one);setBy('');}}/>:<p className="dash-empty">Nobody of this kind was imported from Excel.</p>}
+      </StepSection>
+      {place&&(here?<StepSection key={place} step={2} title={`${place} · who has updated`} list="update-progress-logins"
+          note={<>{say(site!.done)} of {say(site!.todo)} completed · {say(site!.partly)} partly filled · {say(site!.balance)} still under Imported from Excel. Press a login for its employees. {days}</>}>
+          {data.users.length?<Users rows={data.users} picked={by} pick={setBy}/>:<p className="dash-empty">{day?'Nobody has saved an employee of this site today.':'Nobody has saved an employee of this site in the software yet.'}</p>}
+          <p className="up-balance">Balance: {site!.balance?<button type="button" className="dash-link" onClick={()=>setBy('*')}>{say(site!.balance)} employees still under Imported from Excel</button>:'nobody is left under Imported from Excel'}{site!.balance>0&&<span> (the names, what was updated and what is still missing)</span>}</p>
+        </StepSection>
+        :!busy&&<p className="dash-empty">Nobody of this kind at {place} was imported from Excel.</p>)}
+      {listed&&<StepSection key={place+'|'+by} step={3} title={`${place} · ${all?'still under Imported from Excel':'updated by '+by}`} list="update-progress-employees"
+        note={<>{say(data.people.length)} employee{data.people.length===1?'':'s'}{all?'':day?' saved by this login today':' saved by this login'}. Only the names of the boxes, never what was typed in them. A name opens the person's card and form.{!all&&<> {days}</>}</>}>
+        {data.people.length?<People rows={data.people} open={open}/>:<p className="dash-empty">{all?'Nobody is left.':'This login saved nobody of this site '+(day?'today.':'yet.')}</p>}
+      </StepSection>}
+    </>}
+  </div>;
+}
