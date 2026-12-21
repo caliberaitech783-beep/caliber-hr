@@ -9,13 +9,15 @@ const grant='a'.repeat(43);
 const columns=[{key:'code',label:'Employee code'},{key:'name',label:'Name'},{key:'dl',label:'DL number'},{key:'till',label:'DL valid upto'}];
 const pending={id:'11111111-2222-4333-8444-555555555555',dlNo:'UP64 20260012345',dlTill:'2031-12-20',dlTillLabel:'20-12-2031',sentTo:['Vinod Pinjarkar'],requestedBy:'Asker',expires:'2026-12-21T06:00:00Z',triesLeft:5};
 
-function server({waiting=[] as string[],wrong=false}={}){
+function server({waiting=[] as string[],wrong=false,first=false}={}){
   const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];let saved=false;
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
     if(url.includes('dashboard/list'))return Response.json({title:'Expired · Dudhichua OB West',columns,total:2,rows:[
       {code:'CMLL1',name:'FIRST DRIVER',dl:saved?'UP64 20260012345':'UP64 OLD',till:saved?'20-12-2031':'01-12-2026',open:{k:'person',id:'p1'},licence:1},
       {code:'CMLL2',name:'SECOND DRIVER',dl:'MP66 OLD',till:'05-12-2026',open:{k:'person',id:'p2'},licence:1}]});
+    if(first&&url.includes('licence-updates')&&method==='GET'&&url.includes('person='))return Response.json({person:{id:'p1',code:'CMLL1',name:'FIRST DRIVER',site:'Dudhichua OB West',designation:'VOLVO DRIVER',dlNo:'UP64 OLD',dlTill:'',dlTillLabel:''},rhr:['Vinod Pinjarkar'],pending:null,minutes:15,today:'2026-12-21',firstEntry:true});
+    if(first&&body?.action==='request'&&String(body.dlNo).replace(/\s/g,'')==='UP64OLD')return Response.json({saved:true,first:true,code:'CMLL1',name:'FIRST DRIVER',dlNo:'UP64 OLD',dlTill:'2031-12-20',dlTillLabel:'20-12-2031'});
     if(url.includes('licence-updates')&&method==='GET'&&url.includes('person='))return Response.json({person:{id:'p1',code:'CMLL1',name:'FIRST DRIVER',site:'Dudhichua OB West',designation:'VOLVO DRIVER',dlNo:'UP64 OLD',dlTill:'2026-12-01',dlTillLabel:'01-12-2026'},
       rhr:['Vinod Pinjarkar'],pending:waiting.length?pending:null,minutes:15,today:'2026-12-21'});
     if(url.includes('licence-updates')&&method==='GET')return Response.json({waiting});
@@ -88,4 +90,21 @@ it('a list with no licence line has no Licence column',async()=>{
   await screen.findByText('A CLERK');
   expect(screen.queryByRole('columnheader',{name:'Licence'})).toBeNull();
   expect(screen.queryByRole('button',{name:/Update licence/})).toBeNull();
+});
+
+it('a first entry (no DL date on record, the DL number left as it is) is saved at once; a changed number asks for the OTP',async()=>{
+  const calls=server({first:true});panel();
+  fireEvent.click(await screen.findByRole('button',{name:'Update licence of CMLL1 FIRST DRIVER'}));
+  const box=await screen.findByRole('region',{name:'Update licence'});
+  await within(box).findByText(/First entry/);
+  // The number on record is filled in; typing another one is a change, which needs the RHR.
+  const number=within(box).getByLabelText('New DL number') as HTMLInputElement;
+  expect(number.value).toBe('UP64 OLD');
+  fireEvent.change(number,{target:{value:'UP64 NEW'}});
+  expect(within(box).getByRole('button',{name:'Send OTP to RHR'})).toBeTruthy();
+  fireEvent.change(number,{target:{value:'up64 old'}});
+  fireEvent.change(within(box).getByLabelText('New DL valid upto'),{target:{value:'2031-12-20'}});
+  fireEvent.click(within(box).getByRole('button',{name:'Save licence'}));
+  expect((await screen.findByRole('status')).textContent).toContain('Saved, first entry: the licence of CMLL1 FIRST DRIVER is now UP64 OLD, valid upto 20-12-2031');
+  expect(calls.some(call=>call.body?.action==='verify')).toBe(false);
 });
