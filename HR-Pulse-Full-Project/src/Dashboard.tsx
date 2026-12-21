@@ -5,6 +5,7 @@ import {api} from './api';
 import {Approvals} from './Modules';
 import WorkingNow from './WorkingNow';
 import DriverMaster from './DriverMaster';
+import LicenceCompliance from './LicenceCompliance';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './dashboard.css';
@@ -335,10 +336,11 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
   useEffect(()=>{if(board?.sites)setSites(board.sites);},[board]);
   const sites=shown?.sites||lastSites;
   const monthLabel=shown?.months?.find(one=>one.key===shown.month)?.label||'';
-  /* The lists of Serial No. 1 are always of every site and kind of work, whatever the filters of the page say. */
-  const serial=open?.spec.k==='driverMaster'||open?.spec.k==='leftAdded';
+  /* The lists of Serial No. 1 and 4 are always of every site and kind of work, whatever the filters of the page say. */
+  const serial=open?.spec.k==='driverMaster'||open?.spec.k==='leftAdded'||open?.spec.k==='licenceCompliance';
   return <div className="dash ha">
     <DriverMaster grant={grant} open={openList}/>
+    <LicenceCompliance grant={grant} open={openList}/>
     <div className="dash-hero">
       <div className="dash-herotop">
         <span className="asof" role="status">{busy?'Reading…':shown?.asOf?[monthLabel,shown.period?`trends over ${shown.period.label} (whole months)`:'',`as of ${shown.asOf}`].filter(Boolean).join(' · '):''}</span>
