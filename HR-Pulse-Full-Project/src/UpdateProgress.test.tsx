@@ -31,9 +31,12 @@ it('an Imported from Excel figure of a site opens the sites, then who has update
   const first=within(box).getAllByText('Sasti OB')[0].closest('tr');
   expect(cells(first)).toEqual(['1','Sasti OB','1 · chetan','2 min ago','CMLL8 · RAJU SAKET by chetan','10','8','2','1','80%','Good']);
   expect(asked[0].get('place')).toBe('Jayant OB');
+  // A site's figure opens straight on the names still under Imported from Excel (Step 3), under Steps 1 and 2.
+  expect(asked[0].get('by')).toBe('*');
+  await within(box).findByText('Step 3 · Jayant OB · still under Imported from Excel');
   // Step 2: the logins of the site that was pressed.
   await within(box).findByText('Step 2 · Jayant OB · who has updated');
-  expect(cells(within(box).getByText('anita').closest('tr'))).toEqual(['1','anita','5','9','60','20','3 h ago','Bank name, UAN']);
+  expect(cells(within(box).getByRole('button',{name:'anita'}).closest('tr'))).toEqual(['1','anita','5','9','60','20','3 h ago','Bank name, UAN']);
   expect(within(box).getByText(/7 of 80 completed · 12 partly filled · 73 still under Imported from Excel/)).toBeTruthy();
   // Step 3: the employees of a login: names of boxes only, and the name opens the person card.
   fireEvent.click(within(box).getByRole('button',{name:'anita'}));

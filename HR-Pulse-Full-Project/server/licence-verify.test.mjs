@@ -3,7 +3,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {verifyConfig,readAnswer,answerDay,sameName,needsTransport,judge,checkLine,licenceKey,createLicenceCheck,CHECK_REUSE_DAYS} from './licence-verify.mjs';
-import {licenceOtpMessage} from './licence-update.mjs';
+import {licenceOtpMessages} from './licence-update.mjs';
 
 const today='2026-12-21';
 const driver={id:'p1',code:'CMLL1',name:'Ramesh Kumar Yadav',designation:'TIPPER DRIVER',group:'Drivers',dlNo:'UP64 20110045871',dlTill:'2031-08-13',dob:'1984-07-12',siteId:'s1'};
@@ -63,9 +63,10 @@ test('the RHR\'s OTP message says what the check found for the new licence, or t
   assert.equal(checkLine(driver,facts(),today,'2031-08-13'),'Checked with transport dept.: ✅ name matches · Valid upto 13-08-2031 · TRANS, LMV · Active');
   assert.match(checkLine(driver,facts(),today,'2030-01-01'),/⚠️ Date differs · Transport department: valid upto 13-08-2031/);
   assert.match(checkLine(driver,{found:false},today,'2031-08-13'),/⚠️ not found/);
-  const text=licenceOtpMessage({person:driver,site:'S',oldNo:'A1234',oldTill:'2026-08-14',dlNo:'A1234',dlTill:'2031-08-13',otp:'123456',requestedBy:'Asker',check:checkLine(driver,facts(),today,'2031-08-13')});
-  assert.ok(text.indexOf('New DL valid upto: 13-08-2031')<text.indexOf('Checked with transport dept.: ✅')&&text.indexOf('Checked with transport dept.')<text.indexOf('Asked by'));
-  assert.ok(!licenceOtpMessage({person:driver,site:'S',oldNo:'',oldTill:'',dlNo:'A1234',dlTill:'2031-08-13',otp:'1',requestedBy:'A'}).includes('Checked with'),'no line while the check is not switched on');
+  const row={employee_code:'CMLL1',employee_name:'Ramesh',site_name:'S',old_no:'A1234',old_till:'2026-08-14',new_no:'A1234',new_till:'2031-08-13'};
+  const [text]=licenceOtpMessages({rows:[{...row,check:checkLine(driver,facts(),today,'2031-08-13')}],otp:'123456',requestedBy:'Asker'});
+  assert.ok(text.includes('   New: A1234, valid upto 13-08-2031\n   Checked with transport dept.: ✅ name matches'));
+  assert.ok(!licenceOtpMessages({rows:[row],otp:'1',requestedBy:'A'})[0].includes('Checked with'),'no line while the check is not switched on');
 });
 
 /** A stand-in for the two tables the check writes. */

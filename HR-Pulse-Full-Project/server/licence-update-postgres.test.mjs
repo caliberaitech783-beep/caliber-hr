@@ -48,7 +48,7 @@ export async function licenceUpdateScenario(pool){
   const list=async(profile,spec)=>service.dashboardList(profile,new URLSearchParams({list:JSON.stringify(spec)}));
   const view=(profile,person)=>service.licenceUpdates(profile,new URLSearchParams(person?{person}:{}));
   const act=(profile,input)=>service.licenceUpdateAction(profile,input);
-  const otpOf=async request=>{const {rows}=await pool.query('SELECT actor,message,bot FROM hr_telegram_outbox WHERE event_key=$1',['licence-update-otp:'+request]);
+  const otpOf=async kept=>{const request=kept.batch.id, {rows}=await pool.query('SELECT actor,message,bot FROM hr_telegram_outbox WHERE event_key=$1',['licence-update-otp:'+request]);
     assert.ok(rows.length>0,'the OTP message is queued');return {otp:rows[0].message.match(/OTP: (\d{6})/)[1],rows};};
   const wrongOf=otp=>otp==='000000'?'111111':'000000';
   const rowOf=(rows,code)=>rows.find(row=>row.code===code);
@@ -77,25 +77,31 @@ export async function licenceUpdateScenario(pool){
 
   // The request: the OTP goes to the RHR of WCL on CMLLHRBOT, and the Employee Master does not change.
   const asked=await act(majriHr,{action:'request',person:ramesh,dlNo:' mh34  new1 ',dlTill:renewed});
-  assert.equal(asked.dlNo,'MH34 NEW1');assert.deepEqual(asked.sentTo,['Virat Singh']);
-  const sent=await otpOf(asked.id);
+  assert.equal(asked.dlNo,'MH34 NEW1');assert.deepEqual(asked.batch.sentTo,['Virat Singh']);
+  const sent=await otpOf(asked);
   assert.deepEqual(sent.rows.map(row=>row.actor),['viratsingh']);assert.equal(sent.rows[0].bot,'mt');
-  assert.ok(sent.rows[0].message.includes('New DL number: MH34 NEW1')&&sent.rows[0].message.includes('CMPL101 · Ramesh Kumar')&&sent.rows[0].message.includes('Asked by: Majri HR'));
-  const kept=(await pool.query('SELECT * FROM hr_licence_updates WHERE id=$1',[asked.id])).rows[0];
+  assert.ok(sent.rows[0].message.includes('New: MH34 NEW1, valid upto '+day(renewed))&&sent.rows[0].message.includes('Now: MH34 OLD1')&&sent.rows[0].message.includes('CMPL101 · Ramesh Kumar')&&sent.rows[0].message.includes('asked by Majri HR'));
+  const kept=[(await pool.query('SELECT * FROM hr_licence_updates WHERE id=$1',[asked.id])).rows[0],(await pool.query('SELECT * FROM hr_licence_batches WHERE id=$1',[asked.batch.id])).rows[0]];
   assert.ok(!JSON.stringify(kept).includes(sent.otp),'the OTP itself is not kept');
   assert.ok(!JSON.stringify(await view(majriHr,ramesh)).includes(sent.otp),'and never sent to the screen');
   assert.equal((await view(majriHr,ramesh)).pending.id,asked.id);
   assert.ok((await view(majriHr)).waiting.includes(ramesh));
   assert.equal(rowOf((await list(admin,{k:'licenceCompliance',what:'expired'})).rows,'CMPL101').dl,'MH34 OLD1');
-  await assert.rejects(act(majriHr,{action:'request',person:ramesh,dlNo:'MH34 NEW9',dlTill:renewed}),{status:429});
+  await assert.rejects(act(majriHr,{action:'send',ids:[asked.id]}),{status:429});
+  // Another change asked within the minute is kept, and says why its OTP was not sent.
+  const early=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 EARLY',dlTill:renewed});
+  assert.equal(early.batch,null);assert.match(early.notSent,/less than a minute ago/);
+  assert.deepEqual([(await view(majriHr)).waiting.includes(sunil),(await view(majriHr)).kept.includes(sunil)],[false,true]);
+  assert.deepEqual(await act(majriHr,{action:'remove',id:early.id}),{removed:true});
+  assert.equal((await view(majriHr,sunil)).pending,null);
 
   // Who may enter it; a wrong try is counted and stays counted; the right OTP saves.
-  await assert.rejects(act(other,{action:'verify',id:asked.id,otp:sent.otp}),{status:403});
-  await assert.rejects(act(majriHr,{action:'verify',id:asked.id,otp:'12'}),/6-digit/);
-  await assert.rejects(act(majriHr,{action:'verify',id:asked.id,otp:wrongOf(sent.otp)}),/Wrong OTP\. 4 attempts left/);
-  assert.equal((await view(majriHr,ramesh)).pending.triesLeft,LICENCE_OTP_TRIES-1);
-  const done=await act(rhr,{action:'verify',id:asked.id,otp:sent.otp});
-  assert.equal(done.saved,true);assert.equal(done.dlNo,'MH34 NEW1');
+  await assert.rejects(act(other,{action:'verify',batch:asked.batch.id,otp:sent.otp}),{status:403});
+  await assert.rejects(act(majriHr,{action:'verify',batch:asked.batch.id,otp:'12'}),/6-digit/);
+  await assert.rejects(act(majriHr,{action:'verify',batch:asked.batch.id,otp:wrongOf(sent.otp)}),/Wrong OTP\. 4 attempts left/);
+  assert.equal((await view(majriHr,ramesh)).pending.batch.triesLeft,LICENCE_OTP_TRIES-1);
+  const done=await act(rhr,{action:'verify',batch:asked.batch.id,otp:sent.otp});
+  assert.deepEqual([done.saved.length,done.saved[0].dlNo,done.refused],[1,'MH34 NEW1',[]]);
   const after=await list(admin,{k:'licenceCompliance',what:'expired'});
   assert.equal(rowOf(after.rows,'CMPL101'),undefined,'the list is read again: no longer expired');
   const valid=rowOf((await list(admin,{k:'licenceCompliance',what:'valid'})).rows,'CMPL101');
@@ -104,13 +110,13 @@ export async function licenceUpdateScenario(pool){
   assert.deepEqual(saved.data.sourceOverrides,{DLNUMBER:'MH34 NEW1',DLVALIDUPTO:day(renewed)});assert.equal(saved.version,2);
   assert.equal(saved.data.sources[0].fields[0][1],'MH34 OLD1','the workbook\'s own value is not rewritten');
   assert.equal((await view(majriHr,ramesh)).pending,null);assert.ok(!(await view(majriHr)).waiting.includes(ramesh));
-  await assert.rejects(act(rhr,{action:'verify',id:asked.id,otp:sent.otp}),{status:409});
+  await assert.rejects(act(rhr,{action:'verify',batch:asked.batch.id,otp:sent.otp}),{status:409});
   await assert.rejects(act(majriHr,{action:'request',person:ramesh,dlNo:'MH34 NEW1',dlTill:renewed}),/already on the Employee Master/);
 
   // An Excel line with a joining form: both are written, and the form's version moves.
   const two=await act(admin,{action:'request',person:mohan,dlNo:'MH34 NEW2',dlTill:renewed});
-  assert.deepEqual(two.sentTo,['Virat Singh']);
-  await act(admin,{action:'verify',id:two.id,otp:(await otpOf(two.id)).otp});
+  assert.deepEqual(two.batch.sentTo,['Virat Singh']);
+  await act(admin,{action:'verify',batch:two.batch.id,otp:(await otpOf(two)).otp});
   const form=(await pool.query('SELECT data,version,updated_by FROM hr_records WHERE id=$1',[id(300)])).rows[0];
   assert.equal(form.data.officeData['Driving Licence No.'],'MH34 NEW2');assert.equal(form.data.officeData['DL Valid Upto'],renewed);assert.equal(form.data.officeData['Designation *'],'Scania Driver');
   assert.equal(form.version,2);assert.equal(form.updated_by,'head.office');
@@ -118,26 +124,30 @@ export async function licenceUpdateScenario(pool){
   assert.equal(rowOf((await list(admin,{k:'licenceCompliance',what:'valid'})).rows,'CMPL202').dl,'MH34 NEW2');
 
   // A joining form alone.
+  clock+=61_000;
   const three=await act(majriHr,{action:'request',person:dinesh,dlNo:'MH34 NEW3',dlTill:renewed});
-  await act(majriHr,{action:'verify',id:three.id,otp:(await otpOf(three.id)).otp});
+  await act(majriHr,{action:'verify',batch:three.batch.id,otp:(await otpOf(three)).otp});
   assert.equal((await pool.query('SELECT data FROM hr_records WHERE id=$1',[id(301)])).rows[0].data.officeData['Driving Licence No.'],'MH34 NEW3');
   assert.equal(rowOf((await list(admin,{k:'licenceCompliance',what:'expired'})).rows,'CMPL900'),undefined);
 
   // Five wrong tries close the OTP: even the right one is refused. A new request replaces it after a minute.
-  const four=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 NEW4',dlTill:renewed}),fourOtp=(await otpOf(four.id)).otp;
-  for(let n=1;n<LICENCE_OTP_TRIES;n++)await assert.rejects(act(majriHr,{action:'verify',id:four.id,otp:wrongOf(fourOtp)}),/Wrong OTP/);
-  await assert.rejects(act(majriHr,{action:'verify',id:four.id,otp:wrongOf(fourOtp)}),{status:423});
-  await assert.rejects(act(majriHr,{action:'verify',id:four.id,otp:fourOtp}),{status:409});
+  clock+=61_000;
+  const four=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 NEW4',dlTill:renewed}),fourOtp=(await otpOf(four)).otp;
+  for(let n=1;n<LICENCE_OTP_TRIES;n++)await assert.rejects(act(majriHr,{action:'verify',batch:four.batch.id,otp:wrongOf(fourOtp)}),/Wrong OTP/);
+  await assert.rejects(act(majriHr,{action:'verify',batch:four.batch.id,otp:wrongOf(fourOtp)}),{status:423});
+  await assert.rejects(act(majriHr,{action:'verify',batch:four.batch.id,otp:fourOtp}),{status:409});
   clock+=61_000;
   // An OTP that has run out, and one that was cancelled.
-  const five=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 NEW4',dlTill:renewed}),fiveOtp=(await otpOf(five.id)).otp;
+  const five=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 NEW4',dlTill:renewed}),fiveOtp=(await otpOf(five)).otp;
   clock+=16*60_000;
-  await assert.rejects(act(majriHr,{action:'verify',id:five.id,otp:fiveOtp}),{status:410});
-  assert.equal((await view(majriHr,sunil)).pending,null);
-  const six=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 NEW4',dlTill:renewed}),sixOtp=(await otpOf(six.id)).otp;
-  await assert.rejects(act({...majriHr,permissions:{...majriHr.permissions,site:'WCL-SASTI'}},{action:'cancel',id:six.id}),{status:403});
-  assert.deepEqual(await act(majriHr,{action:'cancel',id:six.id}),{cancelled:true});
-  await assert.rejects(act(majriHr,{action:'verify',id:six.id,otp:sixOtp}),{status:409});
+  await assert.rejects(act(majriHr,{action:'verify',batch:five.batch.id,otp:fiveOtp}),{status:410});
+  assert.equal((await view(majriHr,sunil)).pending.batch,null,'the change itself still waits');
+  const six=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 NEW4',dlTill:renewed}),sixOtp=(await otpOf(six)).otp;
+  await assert.rejects(act({...majriHr,permissions:{...majriHr.permissions,site:'WCL-SASTI'}},{action:'cancel',batch:six.batch.id}),{status:403});
+  assert.deepEqual(await act(majriHr,{action:'cancel',batch:six.batch.id}),{cancelled:true});
+  await assert.rejects(act(majriHr,{action:'verify',batch:six.batch.id,otp:sixOtp}),{status:409});
+  assert.equal((await view(majriHr,sunil)).pending.id,six.id,'cancelled: the change stays in the waiting list');
+  assert.deepEqual(await act(majriHr,{action:'remove',id:six.id}),{removed:true});
   assert.equal(rowOf((await list(admin,{k:'licenceCompliance',what:'expired'})).rows,'CMPL102').dl,'MH34 OLD2','nothing was saved for him');
   await assert.rejects(act(majriHr,{action:'purge'}),/not known/);
 
@@ -151,8 +161,43 @@ export async function licenceUpdateScenario(pool){
   assert.equal((await pool.query("SELECT detail->>'source' AS source FROM hr_audit WHERE kind='employeeMasterRegister' AND record_id=$1 ORDER BY created_at DESC LIMIT 1",[naresh])).rows[0].source,'Update licence (first entry)');
   clock+=61_000;
   const second=await act(majriHr,{action:'request',person:naresh,dlNo:'MH34 FIRST2',dlTill:renewed});
-  assert.ok(second.id&&!second.saved,'a change of what is on record waits for the OTP');
-  assert.deepEqual(await act(majriHr,{action:'cancel',id:second.id}),{cancelled:true});
+  assert.ok(second.batch?.id&&!second.saved,'a change of what is on record waits for the OTP');
+  assert.deepEqual(await act(majriHr,{action:'cancel',batch:second.batch.id}),{cancelled:true});
+
+  assert.deepEqual(await act(majriHr,{action:'remove',id:second.id}),{removed:true});
+
+  /* Many under one OTP (owner, 21 Dec 2026): kept, ticked, one list for the RHR; one changed meanwhile is named, the rest are saved. */
+  const jayant=await site('NCL-JAYANT');assert.ok(jayant);
+  await pool.query(`INSERT INTO hr_employee_master_register(id,import_key,site_id,site_code,site_name,name,data,created_by) VALUES($1,'k501',$2,'NCL-JAYANT',$3,'Anil Singh',$4,'test')`,
+    [id(501),jayant.id,jayant.name,JSON.stringify({employeeId:'CMPL501',status:'ACTIVE',designation:'Volvo Driver',sources:sources([['DL NUMBER','UP64 OLD'],['DL VALID UPTO',day(addDays(today,-3))]])})]);
+  clock+=6*60_000;await list(admin,{k:'licenceCompliance',what:'expired'});await new Promise(done=>setTimeout(done,300));
+  const keptOne=await act(admin,{action:'keep',person:sunil,dlNo:'MH34 LIST1',dlTill:renewed}),keptTwo=await act(admin,{action:'keep',person:id(103),dlNo:'MH34 LIST2',dlTill:renewed}),keptThree=await act(admin,{action:'keep',person:id(501),dlNo:'UP64 LIST3',dlTill:renewed});
+  assert.ok([keptOne,keptTwo,keptThree].every(one=>one.id&&one.batch===null&&!one.notSent));
+  const waitList=profile=>service.licenceUpdates(profile,new URLSearchParams({list:'1'}));
+  let all=await waitList(admin);
+  assert.deepEqual(all.rows.map(row=>[row.code,row.rhr.join(),row.batch]).sort(),[['CMPL102','Virat Singh',null],['CMPL103','Virat Singh',null],['CMPL501','Vinod Pinjarkar',null]]);
+  assert.deepEqual((await waitList(majriHr)).rows.map(row=>row.code).sort(),['CMPL102','CMPL103'],'only the sites of the login');
+  await assert.rejects(act(majriHr,{action:'send',ids:[keptThree.id]}),{status:403});
+  await assert.rejects(act(admin,{action:'send',ids:[]}),/Tick/);
+  const lists=await act(admin,{action:'send',ids:[keptOne.id,keptTwo.id,keptThree.id]});
+  assert.deepEqual(lists.batches.map(one=>[one.sentTo.join(),one.count]).sort(),[['Vinod Pinjarkar',1],['Virat Singh',2]],'two regions make two lists');
+  const wcl=lists.batches.find(one=>one.count===2),wclSent=await otpOf({batch:wcl});
+  assert.ok(wclSent.rows[0].message.includes('MH34 LIST1')&&wclSent.rows[0].message.includes('MH34 LIST2')&&!wclSent.rows[0].message.includes('UP64 LIST3'));
+  assert.equal((await view(admin,sunil)).pending.batch.count,2);
+  // Kishor's licence is changed another way meanwhile, behind the kept reading of the lists.
+  await pool.query(`UPDATE hr_employee_master_register SET data=jsonb_set(data,'{sourceOverrides}','{"DLNUMBER":"MH34 ELSE"}'::jsonb),version=version+1 WHERE id=$1`,[id(103)]);
+  const doneList=await act(rhr,{action:'verify',batch:wcl.id,otp:wclSent.otp});
+  assert.deepEqual([doneList.saved.map(one=>one.code),doneList.refused.map(one=>one.code)],[['CMPL102'],['CMPL103']]);
+  assert.match(doneList.refused[0].reason,/changed meanwhile/);
+  assert.equal((await pool.query("SELECT data->'sourceOverrides'->>'DLNUMBER' AS dl FROM hr_employee_master_register WHERE id=$1",[id(103)])).rows[0].dl,'MH34 ELSE');
+  assert.equal((await pool.query("SELECT data->'sourceOverrides'->>'DLNUMBER' AS dl FROM hr_employee_master_register WHERE id=$1",[id(102)])).rows[0].dl,'MH34 LIST1');
+  all=await waitList(admin);
+  assert.match(all.rows.find(row=>row.code==='CMPL103').note,/changed meanwhile/);
+  await assert.rejects(act(rhr,{action:'verify',batch:wcl.id,otp:wclSent.otp}),/already used/);
+  assert.deepEqual(await act(admin,{action:'cancel',batch:lists.batches.find(one=>one.count===1).id}),{cancelled:true});
+  for(const one of [keptTwo,keptThree])assert.deepEqual(await act(admin,{action:'remove',id:one.id}),{removed:true});
+  assert.deepEqual(await waitList(admin),{max:60,minutes:15,rows:[],batches:[]});
+  await pool.query(`UPDATE hr_employee_master_register SET data=data-'sourceOverrides' WHERE id=$1`,[id(103)]);
 
   /* The employee form (person-form.mjs) on the same database: a change waits, one OTP saves a list, nothing is written before it. */
   const EDIT=[...MENUS,'Master Configuration'],editor={...admin,permissions:{...admin.permissions,hrDesktopAccess:EDIT}},viratEdit={...rhr,permissions:{...rhr.permissions,hrDesktopAccess:EDIT}};
@@ -199,7 +244,7 @@ export async function licenceUpdateScenario(pool){
   assert.deepEqual(Object.fromEntries(formAudit.map(row=>[row.action,row.n])),{PERSON_FORM_KEPT:2,PERSON_FORM_OTP_REQUEST:2,PERSON_FORM_SAVED:1,PERSON_FORM_OTP_ACCEPTED:1,PERSON_FORM_REMOVED:1});
 
   const audit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' GROUP BY 1")).rows;
-  assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_OTP_REQUEST:7,LICENCE_UPDATED:4,LICENCE_UPDATE_CANCELLED:2});
+  assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_KEPT:11,LICENCE_UPDATE_OTP_REQUEST:9,LICENCE_UPDATED:5,LICENCE_UPDATE_OTP_ACCEPTED:4,LICENCE_UPDATE_CANCELLED:3,LICENCE_UPDATE_REMOVED:5});
 
   {
   // Checked with the transport department (licence-verify.mjs), with a stand-in service. While no service is set there is no check at all.
@@ -225,21 +270,21 @@ export async function licenceUpdateScenario(pool){
   assert.deepEqual(many.results.map(one=>[one.person,one.word||'',Boolean(one.error)]),[[vinay,'Verified',false],[sunil,'No date of birth on record',false],[id(999),'',true]]);
   assert.equal(asked.length,1);
   await assert.rejects(cact(admin,{action:'checkMany',people:Array.from({length:61},(_,n)=>'p'+n)}),/At most 60/);
-  // The lists: the last check of each person of the login's sites; another site's login does not get it.
+  // The lists: the last check of each person of the login's sites.
   const marks=await cview(majriHr);
   assert.deepEqual([marks.verify,Object.keys(marks.checks),marks.checks[vinay].word],[{enabled:true,rate:3,max:60},[vinay],'Verified']);
   const kept=(await pool.query('SELECT * FROM hr_licence_checks')).rows;
   assert.equal(kept.length,1);
   assert.deepEqual([kept[0].dl_key,kept[0].found,kept[0].name_match,kept[0].holder_name,kept[0].till,kept[0].classes],['MH34CHK5',true,true,'',addDays(today,200),'TRANS, LMV']);
-  assert.ok(!JSON.stringify(kept).includes('never kept')&&!JSON.stringify(kept).includes('1984'));
+  assert.ok(!JSON.stringify(kept).includes('never kept')&&!JSON.stringify(kept.map(({id:_,...rest})=>rest)).includes('1984'));
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' AND action='LICENCE_CHECKED'")).rows[0].n,1);
   // A check changes nothing on record, and the RHR's OTP message says what it found for the date being sent.
   assert.equal((await cview(admin,vinay)).person.dlTill,addDays(today,200));
+  clock+=120_000;
   const asking=await cact(majriHr,{action:'request',person:vinay,dlNo:'MH34 CHK5',dlTill:renewed});
-  const told=(await pool.query('SELECT message FROM hr_telegram_outbox WHERE event_key=$1',['licence-update-otp:'+asking.id])).rows[0].message;
-  assert.match(told,/Checked with transport dept\.: ⚠️ Date differs · Transport department: valid upto /);
-  const other2=await cact(majriHr,{action:'request',person:dinesh,dlNo:'MH34 NEVER9',dlTill:renewed}).catch(error=>error);
-  if(other2.id)assert.match((await pool.query('SELECT message FROM hr_telegram_outbox WHERE event_key=$1',['licence-update-otp:'+other2.id])).rows[0].message,/Checked with transport dept\.: ⚠️ not checked/);
+  assert.ok(asking.batch?.id,asking.notSent||'the OTP was asked');
+  const told=(await pool.query('SELECT message FROM hr_telegram_outbox WHERE event_key=$1',['licence-update-otp:'+asking.batch.id])).rows[0].message;
+  assert.match(told,/New: MH34 CHK5, valid upto [0-9-]+\n   Checked with transport dept\.: ⚠️ Date differs · Transport department: valid upto /);
   }
 }
 

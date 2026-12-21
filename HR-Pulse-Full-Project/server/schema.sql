@@ -157,6 +157,19 @@ CREATE TABLE IF NOT EXISTS hr_licence_checks(
  checked_by text NOT NULL, checked_name text NOT NULL DEFAULT '', checked_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS hr_licence_checks_person ON hr_licence_checks(person_key,checked_at DESC);
+-- A licence change waits (WAITING) until the RHR's OTP; one OTP (a batch) saves many (licence-update.mjs). Never in a purge.
+ALTER TABLE hr_licence_updates ADD COLUMN IF NOT EXISTS batch_id uuid;
+ALTER TABLE hr_licence_updates ADD COLUMN IF NOT EXISTS site_code text NOT NULL DEFAULT '';
+ALTER TABLE hr_licence_updates ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS hr_licence_updates_list ON hr_licence_updates(requested_at) WHERE status='WAITING';
+CREATE INDEX IF NOT EXISTS hr_licence_updates_batch ON hr_licence_updates(batch_id) WHERE batch_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS hr_licence_batches(
+ id uuid PRIMARY KEY, rhr jsonb NOT NULL DEFAULT '[]'::jsonb, otp_hash text, wrong integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING',
+ people integer NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL, requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', requested_at timestamptz NOT NULL DEFAULT now(),
+ approved_by text, approved_name text, approved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS hr_licence_batches_asker ON hr_licence_batches(requested_by,requested_at DESC);
+CREATE INDEX IF NOT EXISTS hr_licence_batches_waiting ON hr_licence_batches(status) WHERE status='PENDING';
 -- The employee form of HR Analytics (person-form.mjs): a change waits here until the RHR's OTP; one OTP (a batch) saves many. Never in a purge.
 CREATE TABLE IF NOT EXISTS hr_person_form_batches(
  id uuid PRIMARY KEY, rhr jsonb NOT NULL DEFAULT '[]'::jsonb, otp_hash text, wrong integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING',

@@ -10,7 +10,7 @@ import {departmentStructureFor} from './joiningDepartments';
 import {readPaddlePasses} from './paddleOcr';
 import AadhaarUploader from './AadhaarUploader';
 import RejoinStep,{tooEarlyMessage} from './RejoinStep';
-import {requiredEmployeeDetail} from '../server/joining-required.mjs';
+import {EMPLOYMENT_CATEGORIES,requiredEmployeeDetail} from '../server/joining-required.mjs';
 import {WORKING_HOURS_FIELD,workingHoursOptions,normalizeWorkingHours} from '../server/working-hours.mjs';
 import type {AadhaarDetails} from './geminiOcr';
 import PulseDirectoryReport from './PulseDirectoryReport';
@@ -58,7 +58,8 @@ export function validCorporateOfficeHeaders(values:unknown[]){
  return corporateOfficeFormats.some(format=>headers.length===format.length&&headers.every((header,index)=>storedHeading(header)===format[index]));
 }
 function importDate(value:unknown){if(typeof value==='number'){const date=new Date(Date.UTC(1899,11,30)+value*86400000);return date.toISOString().slice(0,10)}return String(value??'').trim()}
-const employmentCategories=new Map([['permanent','Permanent'],['contract','Contract'],['temporary','Contract'],['fixed-term','Contract'],['fixed term','Contract'],['trainee','Trainee'],['consultant','Consultant']]);
+const employmentCategories=new Map(EMPLOYMENT_CATEGORIES.map(category=>[category.toLowerCase(),category] as const));
+for(const alias of ['temporary','fixed-term','fixed term'])employmentCategories.set(alias,'Contract');
 export function normalizeEmploymentCategory(value:unknown){return employmentCategories.get(String(value??'').trim().toLowerCase())||String(value??'').trim()}
 /** What the import preview shows of each employee line (corporateImportRow's fields). */
 const EMPLOYEE_IMPORT_COLUMNS=[['code','Employee Code'],['name','Full Name'],['siteId','Site'],['departmentId','Department'],['designationId','Designation'],['category','Employment Type'],['mobile','Mobile'],['joiningDate','Joining Date']].map(([key,label])=>({key,label}));
@@ -597,6 +598,7 @@ function JoiningForm({rejoin=false,employeeGroup,onSave,onTrialSaved,defaults,su
     continue;
    }
    if(control.required&&!control.value.trim())return {message:`Please fill the mandatory field: ${label}.`,control};
+   if(control.name==='Employment Type'&&!EMPLOYMENT_CATEGORIES.includes(normalizeEmploymentCategory(control.value)))return {message:'Please select a valid Employment Type before continuing.',control};
    if(!control.validity.valid)return {message:`Please enter a valid value for ${label}. ${control.validationMessage}`,control};
   }
  }

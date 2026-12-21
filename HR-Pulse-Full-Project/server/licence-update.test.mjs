@@ -1,7 +1,8 @@
 // Update licence (licence-update.mjs): the rules that need no database. Every person below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanLicenceNumber,cleanLicenceDate,licenceRhr,licenceOtpMessage,isFirstEntry,LICENCE_OTP_MINUTES} from './licence-update.mjs';
+import {cleanLicenceNumber,cleanLicenceDate,licenceRhr,licenceOtpMessages,isFirstEntry,LICENCE_OTP_MINUTES} from './licence-update.mjs';
+import {licenceOnRecord} from './dashboard-data.mjs';
 import {createLicenceCompliance} from './licence-compliance.mjs';
 
 test('a DL number is kept in capitals with single spaces, and what cannot be one is refused',()=>{
@@ -25,10 +26,22 @@ test('the OTP goes to the RHR of the site\'s region, and to both where a site ha
   assert.deepEqual(licenceRhr('HO-NAGPUR').map(one=>one.username).sort(),['vinodpinjarkar','viratsingh']);
 });
 
-test('the RHR is told the person, the licence on record, the new one, who asked and the OTP',()=>{
-  const text=licenceOtpMessage({person:{code:'CMLL1',name:'Made Up',designation:'VOLVO DRIVER'},site:'Dudhichua OB West',oldNo:'UP64 1',oldTill:'2026-11-30',dlNo:'UP64 2',dlTill:'2031-11-29',otp:'123456',requestedBy:'Asker'});
-  for(const part of ['CMLL1 · Made Up','VOLVO DRIVER · Dudhichua OB West','DL number now: UP64 1','DL valid upto now: 30-11-2026','New DL number: UP64 2','New DL valid upto: 29-11-2031','Asked by: Asker','OTP: 123456',`${LICENCE_OTP_MINUTES} minutes`])assert.ok(text.includes(part),part);
-  assert.ok(licenceOtpMessage({person:{code:'C',name:'N'},site:'S',oldNo:'',oldTill:'',dlNo:'UP64 2',dlTill:'2031-11-29',otp:'1',requestedBy:'A'}).includes('DL number now: not entered'));
+const change=n=>({employee_code:'CMLL'+n,employee_name:'Made Up '+n,site_name:'Dudhichua OB West',old_no:'UP64 '+n,old_till:'2026-11-30',new_no:'UP64 NEW'+n,new_till:'2031-11-29'});
+test('the RHR is told each person, the licence on record, the new one, who asked and one OTP',()=>{
+  const [text,...more]=licenceOtpMessages({rows:[change(1),{...change(2),old_no:'',old_till:''}],otp:'123456',requestedBy:'Asker'});
+  assert.equal(more.length,0);
+  for(const part of ['2 employees · asked by Asker','1. CMLL1 · Made Up 1 · Dudhichua OB West','Now: UP64 1, valid upto 30-11-2026','New: UP64 NEW1, valid upto 29-11-2031','2. CMLL2','Now: number not entered, valid upto not entered','OTP: 123456',`${LICENCE_OTP_MINUTES} minutes`])assert.ok(text.includes(part),part);
+  const parts=licenceOtpMessages({rows:Array.from({length:60},(_,n)=>change(n+1)),otp:'123456',requestedBy:'Asker'});
+  assert.ok(parts.length>1&&parts.every(one=>one.length<4096));
+  assert.deepEqual(parts.map(one=>one.includes('OTP: 123456')),parts.map((_,index)=>index===parts.length-1),'the OTP is in the last part only');
+});
+
+test('one licence read from the records: the joining form, an Edit of the line, then the workbook',()=>{
+  const line={data:{status:'ACTIVE',sources:[{fields:[['DL NUMBER','A1'],['DL Valid Upto','05-01-2026']]}]}};
+  assert.deepEqual(licenceOnRecord(line,null),{dlNo:'A1',dlTill:'2026-01-05',gone:false});
+  const edited={data:{...line.data,status:'LEFT',sourceOverrides:{DLNUMBER:'B2'}}};
+  assert.deepEqual(licenceOnRecord(edited,null),{dlNo:'B2',dlTill:'2026-01-05',gone:true});
+  assert.deepEqual(licenceOnRecord(edited,{status:'ACTIVE',data:{officeData:{'Driving Licence No.':'C3'}}}),{dlNo:'C3',dlTill:'2026-01-05',gone:false});
 });
 
 test('every line of a licence list is marked for Update licence, in every bucket and period',async()=>{

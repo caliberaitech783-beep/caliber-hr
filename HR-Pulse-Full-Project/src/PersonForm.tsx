@@ -10,10 +10,10 @@ import {departmentStructureFor} from './joiningDepartments';
    the form keeps the change in the waiting list, or asks the OTP for it at once; the right OTP writes where the
    Employee Master reads (server/person-form.mjs), then the card is read again. */
 
-type Values={designation:string;uan:string;pan:string;bankName:string;ifscCode:string;branch:string;accountNo:string;vtcNo:string;vtcTill:string;refType:string;refName:string};
+type Values={designation:string;department:string;category:string;workingHours:string;resident:string;uan:string;pan:string;bankName:string;ifscCode:string;branch:string;accountNo:string;vtcNo:string;vtcTill:string;refType:string;refName:string};
 export type OtpBatch={id:string;sentTo:string[];count:number;requestedBy:string;expires:string;triesLeft:number;mine:boolean};
 type Waiting={id:string;fields:string[];values:Partial<Values>;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
-type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];today:string;rhr?:string[];waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
+type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];today:string;rhr?:string[];waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
 type Kept={waiting:true;id:string;code:string;name:string;fields:string[];rhr:string[];batch?:OtpBatch;notSent?:string};
 export type OtpResult={saved:{code:string;name:string}[];refused:{code:string;name:string;reason:string}[]};
 /** The clock time an OTP is valid till, in India. */
@@ -29,13 +29,18 @@ const BOXES:{title:string;fields:[Field,string,{max?:number;hint?:string;upper?:
   {title:'VTC',fields:[['vtcNo','VT certificate no.',{max:80}],['vtcTill','VTC valid upto',{date:true}]]},
 ];
 /* Every designation of both department masters, once each, for the list under the Designation box. */
+const once=(names:string[])=>[...new Map(names.map(name=>name.trim()).filter(Boolean).map(name=>[name.toLowerCase(),name] as const)).values()].sort((a,b)=>a.localeCompare(b));
+const DEPARTMENTS=once((['OB / COAL','Corporate / HO'] as const).flatMap(group=>Object.keys(departmentStructureFor(group))));
+/* The joining form's Employee Category list; the box is typed freely, because an Excel line may hold another word (SKILLED…). */
+const CATEGORIES=['Staff','Worker','Driver','Operator','Security','Contract'];
+const EMPTY:Values={designation:'',department:'',category:'',workingHours:'',resident:'',uan:'',pan:'',bankName:'',ifscCode:'',branch:'',accountNo:'',vtcNo:'',vtcTill:'',refType:'',refName:''};
 const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap(group=>Object.values(departmentStructureFor(group)).flatMap(one=>one.designations)).map(name=>name.trim()).filter(Boolean).map(name=>[name.toLowerCase(),name] as const)).values()].sort((a,b)=>a.localeCompare(b));
 
 export default function PersonForm({grant,person,onSaved,onLicence}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void}){
   const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),[again,setAgain]=useState(0),[otp,setOtp]=useState('');
   useEffect(()=>{
     let live=true;setBusy('load');setProblem('');setView(null);setTyped(null);
-    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;setView(out);setTyped({...out.values,...(out.waiting?.values||{})});setOtp('');})
+    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};setView({...out,values});setTyped({...values,...(out.waiting?.values||{})});setOtp('');})
       .catch(error=>{if(live)setProblem((error as Error).message);}).finally(()=>{if(live)setBusy('');});
     return()=>{live=false;};
   },[grant,person,again]);
@@ -88,6 +93,14 @@ export default function PersonForm({grant,person,onSaved,onLicence}:{grant:strin
       <div className="dash-pform-grid">
         <label>Designation<input list="dash-pform-designations" value={typed.designation} maxLength={80} disabled={off} onChange={event=>set('designation',event.target.value)}/>
           <datalist id="dash-pform-designations">{DESIGNATIONS.map(name=><option key={name} value={name}/>)}</datalist><em>Type to search the department master</em></label>
+        <label>Department<input className={miss('department').trim()} list="dash-pform-departments" value={typed.department} maxLength={80} disabled={off} onChange={event=>set('department',event.target.value)}/>
+          <datalist id="dash-pform-departments">{DEPARTMENTS.map(name=><option key={name} value={name}/>)}</datalist>{!view.values.department&&<em className="warn">Missing: enter it here</em>}</label>
+        <label>Employee category<input className={miss('category').trim()} list="dash-pform-categories" value={typed.category} maxLength={80} disabled={off} onChange={event=>set('category',event.target.value)}/>
+          <datalist id="dash-pform-categories">{CATEGORIES.map(name=><option key={name} value={name}/>)}</datalist>{!view.values.category&&<em className="warn">Missing: enter it here</em>}</label>
+        <label>Working hours<select className={miss('workingHours').trim()} value={typed.workingHours} disabled={off} onChange={event=>set('workingHours',event.target.value)}>
+          <option value="">Not set</option>{[...new Set([...(view.workingHours||[]),typed.workingHours].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select>{!view.values.workingHours&&<em className="warn">Missing: choose it here</em>}</label>
+        <label>Resident<select className={miss('resident').trim()} value={typed.resident} disabled={off} onChange={event=>set('resident',event.target.value)}>
+          <option value="">Not set</option>{[...new Set([...(view.residentTypes||['CAMP','LOCAL','Non-local']),typed.resident].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select>{!view.values.resident&&<em className="warn">Missing: choose it here</em>}</label>
       </div>
       {BOXES.map(group=><div key={group.title}><h5>{group.title}</h5><div className="dash-pform-grid">
         {group.fields.map(([field,label,o])=><label key={field}>{label}

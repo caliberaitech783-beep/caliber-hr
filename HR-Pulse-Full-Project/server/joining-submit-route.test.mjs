@@ -38,6 +38,14 @@ function fixture({siteCode,hierarchyActive=false,steps=obSteps}){
  return {service:createService({connect:async()=>db},{telegram:{async send(){}}}),approvals};
 }
 
+test('Probation joining reaches approval and an unknown category is refused',async()=>{
+ const {service,approvals}=fixture({siteCode:'NCL-JAYANT',hierarchyActive:true});
+ const submit=category=>service.importEmployees(profile,[{...employee,category,__officeData:{...officeData,'Employment Type':category}}],true);
+ await assert.rejects(submit('Unknown'),/Employment category is invalid/);
+ assert.deepEqual(await submit('Probation'),{imported:1,submitted:1,status:'PENDING'});
+ assert.equal(approvals.length,1);
+});
+
 const routeOf=approval=>JSON.parse(approval.params.find(p=>typeof p==='string'&&p.startsWith('[{'))||'[]').map(step=>step.approvers.join(','));
 
 test('OB / COAL site: Submit Employee goes Site PM → Office HR → Regional HR → Directors',async()=>{
