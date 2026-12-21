@@ -17,6 +17,7 @@ import {createAnalytics} from './hr-analytics.mjs';
 import {createDriverMaster,DRIVER_REPORTS,loadUpdated,loadSaves} from './driver-master.mjs';
 import {createLicenceCompliance,LICENCE_REPORTS} from './licence-compliance.mjs';
 import {createLicenceUpdate} from './licence-update.mjs';
+import {createLicenceCheck} from './licence-verify.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
@@ -90,7 +91,7 @@ export function createPayrollReader({request=fetch,key=()=>process.env.MIS_SYNC_
   };
 }
 
-export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined,updatedFrom}={}){
+export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined,updatedFrom,licenceCheck}={}){
   const keep=keeper(now);
 
   async function context(profile,params){
@@ -949,7 +950,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   /** Reports › HR Analytics: one tab, for the login's own sites (hr-analytics.mjs). */
   const hrAnalytics=async(profile,params)=>analytics.tab(await context(profile,new URLSearchParams({site:String(params.get('site')||'')})),params);
   /* Update licence (licence-update.mjs): the lists' own reading of the people, dropped once a licence is saved. */
-  const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
+  const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},
+    ...(licenceCheck?{checker:createLicenceCheck(pool,{now,...licenceCheck})}:{})});
   // The employee's form on the person card (person-form.mjs): saved where the Employee Master reads, then the people are read again.
   const personForm=createPersonForm(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},writeJoined});
   return {dashboard,dashboardList,hrAnalytics,...licenceUpdate,...personForm};

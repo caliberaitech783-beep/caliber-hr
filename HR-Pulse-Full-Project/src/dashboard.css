@@ -170,6 +170,15 @@
 .dash-lic-form label{display:grid;gap:4px;font-size:13px;font-weight:600;flex:1 1 200px}
 .dash-lic-form input,.dash-lic-otp input{border:1px solid var(--dash-line);border-radius:10px;padding:8px 11px;font:inherit;min-width:0}
 .dash .dash-lic-go{display:inline-flex;align-items:center;gap:7px;padding:9px 18px;border:0;border-radius:10px;background:var(--dash-brand);color:#fff;font-weight:700;cursor:pointer}
+.dash-lic-check{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0 0;font-size:13px;color:var(--dash-ink2)}
+.dash .dash-lic-check>button,.dash .dash-licbulk>button{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border:1px solid var(--dash-brand);border-radius:10px;background:#fff;color:var(--dash-brand);font-weight:700;cursor:pointer}
+.dash .dash-lic-check>button:disabled,.dash .dash-licbulk>button:disabled{opacity:.55;cursor:not-allowed}.dash-lic-check svg,.dash-licbulk svg{width:15px;height:15px}
+.dash-lic-res{flex:1 1 100%;display:grid;gap:2px;border:1px solid var(--dash-line);border-radius:10px;padding:8px 11px;color:var(--dash-ink,#1f1830)}
+.dash-lic-res.good{background:#f1fbf5;border-color:#bfe5cf}.dash-lic-res.warn{background:#fff6e6;border-color:#f3d7a4}.dash-lic-res.bad{background:#fff1ef;border-color:#f3c1bc}
+.dash-lic-res small{color:var(--dash-ink2)}
+.dash-licbulk{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px;font-size:13px;color:var(--dash-ink2)}
+.dash-licmark{display:grid;gap:1px;font-size:12.5px;min-width:150px}.dash-licmark small{color:var(--dash-ink2)}
+.dash-table .dash-tick{width:34px;text-align:center}.dash-table .dash-tick input{width:17px;height:17px}
 .dash .dash-lic-go:disabled{opacity:.55;cursor:not-allowed}.dash-lic-go svg{width:15px;height:15px}
 .dash .dash-lic-keep{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--dash-line);background:#fff;border-radius:10px;padding:9px 14px;font-weight:600;cursor:pointer}.dash-lic-keep svg{width:15px;height:15px}
 .dash-lic-otp{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding:12px;border:1px dashed var(--dash-brand);border-radius:10px}

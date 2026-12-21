@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {createDashboard} from './dashboard.mjs';
 import {istDay,addDays} from './dashboard-data.mjs';
 import {LICENCE_OTP_TRIES} from './licence-update.mjs';
+import {verifyConfig} from './licence-verify.mjs';
 
 const schema=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -244,6 +245,47 @@ export async function licenceUpdateScenario(pool){
 
   const audit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' GROUP BY 1")).rows;
   assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_KEPT:11,LICENCE_UPDATE_OTP_REQUEST:9,LICENCE_UPDATED:5,LICENCE_UPDATE_OTP_ACCEPTED:4,LICENCE_UPDATE_CANCELLED:3,LICENCE_UPDATE_REMOVED:5});
+
+  {
+  // Checked with the transport department (licence-verify.mjs), with a stand-in service. While no service is set there is no check at all.
+  assert.equal((await view(admin)).verify,undefined);
+  assert.equal((await view(admin,ramesh)).verify,undefined);
+  await assert.rejects(act(admin,{action:'check',person:ramesh}),{status:409});
+  await line(105,majri,'Vinay Check',{employeeId:'CMPL105',status:'ACTIVE',designation:'Volvo Driver',sources:sources([['DL NUMBER','MH34 CHK5'],['DL VALID UPTO',day(addDays(today,200))],['DATE OF BIRTH','12-07-1984']])});
+  const asked=[];
+  const checked=createDashboard(pool,{now,licenceCheck:{config:verifyConfig({DL_VERIFY_URL:'https://stand.in/dl',DL_VERIFY_KEY:'k',DL_VERIFY_RATE:'3'}),ask:async(url,init)=>{const sent=JSON.parse(init.body);asked.push(sent);
+    return sent.id_number==='MH34CHK5'?Response.json({data:{name:'VINAY CHECK',doe:addDays(today,200),vehicle_classes:['TRANS','LMV'],current_status:'ACTIVE',address:'never kept'}}):Response.json({message:'No record found'},{status:422});}}});
+  const cview=(profile,person)=>checked.licenceUpdates(profile,new URLSearchParams(person?{person}:{})),cact=(profile,input)=>checked.licenceUpdateAction(profile,input);
+  const vinay=id(105),box=await cview(majriHr,vinay);
+  assert.deepEqual(box.verify,{enabled:true,rate:3,dob:true,last:null});
+  const first=await cact(majriHr,{action:'check',person:vinay});
+  assert.deepEqual([first.tone,first.word,first.till,first.classes,first.charged,first.by],['good','Verified',addDays(today,200),'TRANS, LMV',true,'Majri HR']);
+  assert.deepEqual(asked,[{id_number:'MH34CHK5',dob:'1984-07-12'}]);
+  const second=await cact(admin,{action:'check',person:vinay});
+  assert.deepEqual([second.word,second.reused,second.charged,asked.length],['Verified',true,false,1]);
+  await assert.rejects(cact(noMenu,{action:'check',person:vinay}),{status:403});
+  await assert.rejects(cact(majriHr,{action:'check',person:mohan}),{status:403});
+  // No date of birth on record: not asked, not kept. Ticked together: the one that cannot be checked is named and the rest go on.
+  const many=await cact(admin,{action:'checkMany',people:[vinay,sunil,id(999)]});
+  assert.deepEqual(many.results.map(one=>[one.person,one.word||'',Boolean(one.error)]),[[vinay,'Verified',false],[sunil,'No date of birth on record',false],[id(999),'',true]]);
+  assert.equal(asked.length,1);
+  await assert.rejects(cact(admin,{action:'checkMany',people:Array.from({length:61},(_,n)=>'p'+n)}),/At most 60/);
+  // The lists: the last check of each person of the login's sites.
+  const marks=await cview(majriHr);
+  assert.deepEqual([marks.verify,Object.keys(marks.checks),marks.checks[vinay].word],[{enabled:true,rate:3,max:60},[vinay],'Verified']);
+  const kept=(await pool.query('SELECT * FROM hr_licence_checks')).rows;
+  assert.equal(kept.length,1);
+  assert.deepEqual([kept[0].dl_key,kept[0].found,kept[0].name_match,kept[0].holder_name,kept[0].till,kept[0].classes],['MH34CHK5',true,true,'',addDays(today,200),'TRANS, LMV']);
+  assert.ok(!JSON.stringify(kept).includes('never kept')&&!JSON.stringify(kept.map(({id:_,...rest})=>rest)).includes('1984'));
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' AND action='LICENCE_CHECKED'")).rows[0].n,1);
+  // A check changes nothing on record, and the RHR's OTP message says what it found for the date being sent.
+  assert.equal((await cview(admin,vinay)).person.dlTill,addDays(today,200));
+  clock+=120_000;
+  const asking=await cact(majriHr,{action:'request',person:vinay,dlNo:'MH34 CHK5',dlTill:renewed});
+  assert.ok(asking.batch?.id,asking.notSent||'the OTP was asked');
+  const told=(await pool.query('SELECT message FROM hr_telegram_outbox WHERE event_key=$1',['licence-update-otp:'+asking.batch.id])).rows[0].message;
+  assert.match(told,/New: MH34 CHK5, valid upto [0-9-]+\n   Checked with transport dept\.: ⚠️ Date differs · Transport department: valid upto /);
+  }
 }
 
 // CI runs this only against its disposable PostgreSQL service, never production.

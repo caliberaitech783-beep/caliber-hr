@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: driving licence checked with the transport department: preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;--good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a8231c;--badbg:#fde4e1}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.band{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-around;gap:10px 14px;background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:16px;margin:16px 0}
+.band div{text-align:center;padding:6px 14px;border-radius:14px}.band b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.band span{color:var(--ink2);font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:16px}
+@media(max-width:1050px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-top:16px}
+.grid .card{margin-top:0}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft)}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.tag{display:inline-block;background:var(--brand);color:#fff;border-radius:8px;padding:1px 9px;font-size:12.5px;margin-right:8px;vertical-align:2px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th.new{color:var(--good);background:#f1fbf5}td.new{background:#f1fbf5}
+.name{color:var(--brand);font-weight:700}.sub{display:block;color:var(--ink2);font-size:13px}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;margin:1px 2px 1px 0}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.plain{background:var(--soft);color:var(--ink2)}
+.act{border:1px solid #cfc5e2;background:#fff;border-radius:10px;padding:6px 12px;font-weight:600;min-height:36px;white-space:nowrap}
+.act.main{background:var(--brand);border-color:var(--brand);color:#fff}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:14px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line)}
+dialog{border:0;border-radius:18px;padding:0;width:min(520px,94vw);box-shadow:0 20px 60px #1f183055}
+dialog::backdrop{background:#1f183088}
+dialog h3{margin:0;padding:14px 18px;background:var(--soft);border-bottom:1px solid var(--line);font-size:17px}
+dialog .pad{display:grid;gap:10px}
+label{display:grid;gap:3px;font-size:13.5px;color:var(--ink2)}
+input[type=text],input[type=date]{border:1px solid #cfc5e2;border-radius:10px;padding:8px 11px;color:var(--ink);min-height:40px}
+input[type=checkbox]{width:18px;height:18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.note{background:var(--soft);border-radius:10px;padding:8px 11px;font-size:13.5px}
+.res{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:4px;font-size:14px}
+.res.good{background:#f1fbf5;border-color:#bfe5cf}.res.warn{background:#fff6e6;border-color:#f3d7a4}.res.bad{background:#fff1ef;border-color:#f3c1bc}
+.res div{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}.res div span{color:var(--ink2)}
+.tg{background:#e7f0f7;border-radius:14px;padding:12px 14px;font-size:14px;white-space:pre-line;max-width:460px}
+.tg b.new{background:#d4f2df;border-radius:4px;padding:0 3px}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview only.</b> The people, licence numbers and answers are made up. Nothing here is connected to HR Pulse or to the transport department, no OTP is sent and nothing is charged. Press the buttons to see how it would work.</div>
+<div class="hero"><h1>Driving licence checked with the transport department</h1>
+<p>A Verify button in the one licence box, the result shown to the RHR with his OTP, and a check of many licences at once from License Compliance</p></div>
+
+<div class="band" id="band"></div>
+
+<div class="card"><h2><span class="tag">1 + 3</span>License Compliance · Expired · Dudhichua OB West<small>New: a "Checked with transport dept." column, tick boxes and "Verify ticked". Update licence opens the same box as today, now with Verify.</small></h2>
+ <div class="bar"><label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="all" aria-label="Tick every line"> Tick all</label>
+  <button class="act main" id="bulk" disabled>Verify ticked</button><span class="hint" id="cost"></span></div>
+ <div class="scroll"><table><thead><tr><th></th><th>Employee code</th><th>Name</th><th>DL number on record</th><th>DL valid upto on record</th><th class="new">Checked with transport dept.</th><th>Licence</th></tr></thead><tbody id="list"></tbody></table></div>
+ <div class="pad hint">A check only reads. It never changes the licence on record: a different date found by the check is shown, and is saved only through Update licence and the RHR's OTP, as today.</div></div>
+
+<div class="grid">
+ <div class="card"><h2><span class="tag">2</span>The RHR's Telegram message<small>The OTP message of Update licence gets one new line, so the RHR knows what he is approving.</small></h2>
+  <div class="pad"><div class="tg">🪪 <b>Licence update: OTP needed</b>
+CMLL18402 · Ramesh Kumar Yadav
+Tipper Driver · Dudhichua OB West
+
+On record: UP6420110045871 · valid upto 14-08-2026
+New: UP6420110045871 · valid upto 13-08-2031
+<b class="new">Checked with transport dept.: ✅ name matches · valid upto 13-08-2031 · TRANS, LMV · Active</b>
+Asked by: officehr.dudhichua
+
+OTP: 482 913 (15 minutes)</div>
+  <p class="hint" style="margin:10px 0 0">When the check was not done or did not agree, the line says so: "⚠️ Not checked" or "⚠️ Date differs: transport dept. says 13-08-2029".</p></div></div>
+
+ <div class="card"><h2><span class="tag">4 + 5</span>Trial Form and the consent line<small>Optional places for the same check.</small></h2>
+  <div class="pad">
+   <p style="margin:0 0 8px"><b>Trial Form, Part 1 · Site HR</b></p>
+   <div class="res good"><div><span>Driving Licence No.</span><b>MP6620150012345</b></div><div><span>Date of birth</span><b>04-03-1991</b></div><div><span>Checked with transport dept.</span><b><span class="chip good">Verified</span> valid upto 21-06-2030 · TRANS</b></div></div>
+   <p class="hint">A candidate whose licence is expired or not found is warned about before the vehicle trial, not after it.</p>
+   <p style="margin:14px 0 8px"><b>Consent, on the joining form and the trial form</b></p>
+   <div class="note"><label style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" checked> I agree that Caliber may check my driving licence with the transport department's records for my employment.</label></div>
+   <p class="hint">For people already working, the check is made on the licence they gave the company for their job; your HR head should confirm this wording.</p>
+  </div></div>
+</div>
+
+<div class="card"><h2>Seven questions, with a suggested answer each</h2><div class="pad">
+ <div class="q"><b>1. Which service does the check?</b><span>Suggested: one paid verification service (to be chosen by you), called only by the HR Pulse server. Its key is kept in the server's settings, never on the page. Until the key is set, the Verify button is not shown and everything works as today.</span></div>
+ <div class="q"><b>2. Where is the Verify button?</b><span>Suggested: only in the one licence box (Update licence / Enter licence), so every list and the person form get it. Plus "Verify ticked" on the License Compliance lists, and optionally the Trial Form.</span></div>
+ <div class="q"><b>3. A check that fails or does not agree: stop the save, or warn?</b><span>Suggested: warn only. The transport record is sometimes late or the service is down; the RHR sees the warning in his OTP message and decides.</span></div>
+ <div class="q"><b>4. Does a verified licence still need the RHR's OTP?</b><span>Suggested: yes, the rules of Update licence stay as they are (first entry without OTP, any change with OTP).</span></div>
+ <div class="q"><b>5. What is compared?</b><span>Suggested: the name (small spelling differences allowed), DL valid upto, and status (Active / Expired / Suspended). The vehicle classes are shown; for a driver of a heavy vehicle a licence with no transport class is flagged "No transport class".</span></div>
+ <div class="q"><b>6. Bulk: everybody once, or only when needed?</b><span>Suggested: HR ticks and verifies, 60 at most at a time, with the cost shown before pressing. A licence checked in the last 30 days is not charged again. No automatic nightly check.</span></div>
+ <div class="q"><b>7. What is kept, and who may press it?</b><span>Suggested: kept: verified or not, the date, classes, status, who checked and when (shown on the lists and in the Audit Trail); not the full answer of the transport department. Pressed by whoever may ask for Update licence today, for a person at a site of the login. A person with no date of birth on record cannot be checked until it is entered.</span></div>
+</div></div>
+</div>
+
+<dialog id="dlg"><h3 id="dh"></h3><div class="pad">
+ <div class="note" id="rec"></div>
+ <label>New DL number<input type="text" id="num"></label>
+ <label>Date of birth (on record)<input type="text" id="dob" readonly></label>
+ <div class="row" style="justify-content:flex-start"><button class="act" id="ver">Verify with transport dept.</button><span class="hint">New. One check, about ₹3.</span></div>
+ <div id="out"></div>
+ <label>New DL valid upto<input type="date" id="till"></label>
+ <div class="row"><button class="act" id="close">Close</button><button class="act main" id="send">Send OTP to RHR</button></div>
+ <div class="hint" id="sent"></div>
+</div></dialog>
+
+<script>
+const RATE=3
+// what the transport department "answers" for each sample person
+const people=[
+ {code:'CMLL18402',name:'Ramesh Kumar Yadav',job:'Tipper Driver',dl:'UP6420110045871',till:'14-08-2026',dob:'12-07-1984',ans:{name:'RAMESH KUMAR YADAV',till:'2031-08-13',cls:'TRANS, LMV',status:'Active'}},
+ {code:'CMLL20117',name:'Sunil Prajapati',job:'Excavator Operator',dl:'MP6620130098412',till:'02-03-2026',dob:'30-01-1989',ans:{name:'SUNIL PRAJAPATI',till:'2026-03-02',cls:'TRANS, LMV',status:'Expired'}},
+ {code:'CMLL15539',name:'Mohd. Arif Khan',job:'Tipper Driver',dl:'UP6420090031207',till:'19-11-2025',dob:'05-05-1980',ans:{name:'MOHAMMAD AARIF',till:'2029-11-18',cls:'TRANS',status:'Active'}},
+ {code:'CMLL21066',name:'Deepak Singh',job:'Dumper Operator',dl:'JH0520180007754',till:'27-06-2026',dob:'18-09-1993',ans:{name:'DEEPAK SINGH',till:'2038-09-17',cls:'LMV, MCWG',status:'Active'}},
+ {code:'CMLL19873',name:'Santosh Sahu',job:'Water Tanker Driver',dl:'MP66201400X',till:'08-01-2026',dob:'22-04-1987',ans:null},
+ {code:'CMLL17290',name:'Brijesh Patel',job:'Tipper Driver',dl:'UP6420120066390',till:'30-09-2026',dob:'',ans:{}}
+]
+const $=id=>document.getElementById(id)
+const dmy=iso=>iso.split('-').reverse().join('-')
+const key=s=>s.toUpperCase().replace(/[^A-Z]/g,'')
+function judge(p){
+ if(!p.dob)return{tone:'plain',word:'No date of birth on record',free:true}
+ if(!p.ans)return{tone:'bad',word:'Not found',more:'No licence of this number and date of birth'}
+ const a=p.ans,bits=[]
+ let tone='good',word='Verified'
+ if(key(a.name)!==key(p.name)){tone='warn';word='Name differs';bits.push('Transport dept.: '+a.name)}
+ if(a.status!=='Active'){tone='bad';word=a.status}
+ else if(dmy(a.till)!==p.till){if(tone==='good'){tone='warn';word='Date differs'}bits.push('Renewed: valid upto '+dmy(a.till))}
+ if(!/TRANS/.test(a.cls)){if(tone==='good')tone='warn';if(word==='Verified'||word==='Date differs')word='No transport class'}
+ bits.push(a.cls)
+ return{tone,word,more:bits.join(' · ')}
+}
+let checks=0
+function band(){
+ const done=people.filter(p=>p.res),c=t=>done.filter(p=>p.res.tone===t).length
+ $('band').innerHTML=`<div><b>${people.length}</b><span>Expired on record</span></div><div><b>${done.length}</b><span>Checked</span></div><div><b style="color:var(--good)">${c('good')}</b><span>Verified</span></div><div><b style="color:var(--warn)">${c('warn')}</b><span>To look at</span></div><div><b style="color:var(--bad)">${c('bad')}</b><span>Expired / not found</span></div><div><b>₹${checks*RATE}</b><span>Cost of ${checks} checks (sample rate)</span></div>`
+}
+function draw(){
+ $('list').innerHTML=people.map((p,i)=>`<tr><td><input type="checkbox" data-i="${i}" ${p.tick?'checked':''} aria-label="Tick ${p.name}"></td><td>${p.code}</td><td><span class="name">${p.name}</span><span class="sub">${p.job}</span></td><td>${p.dl}</td><td>${p.till}</td>
+ <td class="new">${p.res?`<span class="chip ${p.res.tone}">${p.res.word}</span><span class="sub">${p.res.more||'Enter it in Employee Master, then check'}</span><span class="sub">21 Dec 2026, 16:40 · officehr.dudhichua</span>`:'<span class="chip plain">Not checked</span>'}</td>
+ <td><button class="act" data-open="${i}">Update licence</button></td></tr>`).join('')
+ const n=people.filter(p=>p.tick).length
+ $('bulk').disabled=!n;$('bulk').textContent=n?`Verify ${n} ticked`:'Verify ticked'
+ $('cost').textContent=n?`${n} checks, about ₹${n*RATE}. A person with no date of birth is not charged.`:'Tick the people to check.'
+ $('all').checked=n===people.length
+ band()
+}
+$('list').onchange=e=>{const i=e.target.dataset.i;if(i!==undefined){people[i].tick=e.target.checked;draw()}}
+$('all').onchange=e=>{people.forEach(p=>p.tick=e.target.checked);draw()}
+$('bulk').onclick=()=>{people.forEach(p=>{if(p.tick){p.res=judge(p);if(!p.res.free)checks++;p.tick=false}});draw()}
+let cur
+$('list').onclick=e=>{const i=e.target.dataset.open;if(i===undefined)return
+ cur=people[i];$('dh').textContent='Update licence · '+cur.name
+ $('rec').textContent=`On record: ${cur.dl} · valid upto ${cur.till}`
+ $('num').value=cur.dl;$('dob').value=cur.dob||'Not on record';$('till').value='';$('out').innerHTML='';$('sent').textContent=''
+ $('ver').disabled=!cur.dob;$('dlg').showModal()}
+$('ver').onclick=()=>{
+ const r=judge(cur);cur.res=r;checks++
+ const a=cur.ans
+ $('out').innerHTML=a?`<div class="res ${r.tone}"><div><span>Result</span><b><span class="chip ${r.tone}">${r.word}</span></b></div><div><span>Name with transport dept.</span><b>${a.name}</b></div><div><span>Valid upto</span><b>${dmy(a.till)}</b></div><div><span>Vehicle classes</span><b>${a.cls}</b></div><div><span>Status</span><b>${a.status}</b></div></div>${a.status==='Active'?'<div class="hint">The date below was filled from the check. You can still change it.</div>':''}`
+  :`<div class="res bad"><div><span>Result</span><b><span class="chip bad">Not found</span></b></div><div><span></span><b>No licence of this number and date of birth. Check the number.</b></div></div>`
+ if(a&&a.status==='Active')$('till').value=a.till
+ draw()}
+$('send').onclick=()=>{$('sent').textContent=$('till').value?`Sample: the OTP would go to the RHR with "${cur.res?cur.res.word:'Not checked'}" in the message.`:'Enter the new DL valid upto first.'}
+$('close').onclick=()=>$('dlg').close()
+draw()
+</script>
+</body></html>
