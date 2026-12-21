@@ -33,6 +33,9 @@ const indiaToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',ye
 /** The increase as a % of the present salary, two decimals; '' when there is no present salary. */
 export const increasePct=(oldAmount:number|undefined,newAmount:number|undefined)=>oldAmount&&newAmount!==undefined&&oldAmount>0?Math.round(((newAmount-oldAmount)/oldAmount*100+Number.EPSILON)*100)/100:undefined;
 const pct=(n:number|undefined)=>n===undefined?'—':`${n}%`;
+const r2=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;
+/** The employee found from the Employee ID typed on the Increment tab. */
+type Who={state:'idle'|'busy'|'none'|'many'|'error'}|{state:'found';person:Person};
 const ROUTE=['Office HR','RHR','Director','Payroll'];
 
 export default function SalaryIncrement({grant,actor}:{grant:string;actor:string}){
@@ -76,6 +79,25 @@ function IncrementForm({grant,sites,onSaved}:{grant:string;sites:Site[];onSaved:
  const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [done,setDone]=useState('');
  const set=(k:keyof typeof f,v:string)=>{setDone('');setF(o=>({...o,[k]:v,...(k==='effectiveDate'&&v?{arrearMonth:v.slice(0,7)>o.arrearMonth?v.slice(0,7):o.arrearMonth}:{})}));};
  const hpc=f.salaryType==='HPC';
+ /* The Employee ID fetches the person (owner, 21 Dec 2026): the name stands beside the ID, the Salary Type follows the
+    person, and the present salary lets the page work out the other increment box at once, without waiting for the lines. */
+ const [who,setWho]=useState<Who>({state:'idle'});
+ const typedId=f.employee.trim();
+ useEffect(()=>{
+  if(!typedId){setWho({state:'idle'});return;}
+  let live=true;setWho({state:'busy'});
+  const t=setTimeout(()=>{api<{people:Person[]}>(grant,`salary-increments?view=people&employee=${encodeURIComponent(typedId)}&date=${f.effectiveDate}`)
+   .then(r=>{if(!live)return;const list=r.people||[];
+    if(list.length!==1){setWho({state:list.length?'many':'none'});return;}
+    const person=list[0];setWho({state:'found',person});
+    if(SALARY_TYPES.some(x=>x[0]===person.salaryType))setF(o=>o.salaryType===person.salaryType?o:{...o,salaryType:person.salaryType});})
+   .catch(()=>live&&setWho({state:'error'}));},400);
+  return()=>{live=false;clearTimeout(t);};
+ },[grant,typedId,f.effectiveDate]);
+ const found=who.state==='found'?who.person:null;
+ const whoNote=!typedId?'Fetched from the Employee ID':who.state==='busy'?'Looking in Employee Master…':who.state==='none'?'Not in Employee Master, has left, or is outside your sites'
+  :who.state==='many'?'On more than one line of Employee Master: correct that first':who.state==='error'?'Could not be read: check the Employee ID':
+  found?[found.designation,found.site,found.salaryType?(found.current>0?`present ${found.salaryType==='HPC'?'BASIC':'gross'} ${per(found.current,found.salaryType==='HPC'?'day':'month')}`:`no present ${found.salaryType==='HPC'?'BASIC':'gross'} on record`):'Salary type not set in Employee Master'].filter(Boolean).join(' · '):'';
  const ready=(f.employee.trim()||f.site)&&Number(f.value)>0&&f.effectiveDate;
  const body=useMemo(()=>({...f,employee:f.employee.trim(),arrears,exclude:[...exclude]}),[f,arrears,exclude]);
  useEffect(()=>{
@@ -102,7 +124,11 @@ function IncrementForm({grant,sites,onSaved}:{grant:string;sites:Site[];onSaved:
  const type=(incType:string,v:string)=>{setDone('');setF(o=>({...o,incType,value:v}));};
  const one=!busy&&chosen.length===1?chosen[0]:null;const several=chosen.length>1;
  const fetched=(v:number|undefined)=>one&&v!==undefined?String(v):'';
- const autoPct=fetched(one?increasePct(one.oldAmount,one.newAmount):undefined);const autoAmt=fetched(one?.increase);
+ // With one Employee ID the present salary is already here, so the other box is worked out at once (the server's rule).
+ const base=found&&found.salaryType===f.salaryType&&found.current>0?found.current:0;const typedValue=Number(f.value);
+ const localNew=base&&typedValue>0?(f.incType==='percent'?r2(base*(1+typedValue/100)):f.incType==='amount'?r2(base+typedValue):r2(typedValue)):undefined;
+ const autoPct=localNew!==undefined?String(increasePct(base,localNew)??''):fetched(one?increasePct(one.oldAmount,one.newAmount):undefined);
+ const autoAmt=localNew!==undefined?String(r2(localNew-base)):fetched(one?.increase);
  const differs=several?'differs by employee':'';const unitText=hpc?'₹ a day':'₹ a month';
  const tag=(typed:boolean,has:string)=>typed?(f.value?<em className="inc-tag typed">you typed</em>:null):has?<em className="inc-tag auto">auto</em>:null;
  const tick=(n:string)=>setExclude(s=>{const x=new Set(s);if(x.has(n))x.delete(n);else x.add(n);return x;});
@@ -111,7 +137,8 @@ function IncrementForm({grant,sites,onSaved}:{grant:string;sites:Site[];onSaved:
  return <div className="inc-card">
   <div className="inc-grid">
    <label>Employee ID <small>(single employee)</small><input value={f.employee} placeholder="TYPE EMP ID, OR LEAVE BLANK" onChange={e=>set('employee',e.target.value.toUpperCase())}/></label>
-   <label className="wide">Salary Type <i>*</i><select value={f.salaryType} onChange={e=>{set('salaryType',e.target.value);}}>{SALARY_TYPES.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+   <label>Employee name<input readOnly aria-label="Employee name" className={found?'inc-auto':undefined} value={found?.name||''} placeholder={typedId?'':'—'} tabIndex={-1}/><span aria-live="polite">{whoNote}</span></label>
+   <label>Salary Type <i>*</i><select value={f.salaryType} onChange={e=>{set('salaryType',e.target.value);}}>{SALARY_TYPES.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
    <label>Site / Project <i>*</i><select value={f.site} onChange={e=>set('site',e.target.value)} disabled={!!f.employee.trim()}><option value="">Select</option>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
    <label>Skill category<select value={f.skill} onChange={e=>set('skill',e.target.value)} disabled={!!f.employee.trim()}><option value="ALL">All</option>{['A','B','C','D'].map(s=><option key={s} value={s}>{s}</option>)}</select></label>
    <label>Increment type<select value={f.incType} onChange={e=>type(e.target.value,'')}>{incTypes(hpc).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
