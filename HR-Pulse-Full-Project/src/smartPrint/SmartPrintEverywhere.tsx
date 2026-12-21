@@ -15,9 +15,12 @@ import {SETTINGS_EVENT, clearSearches, readCurrent} from './smartPrintStore';
 const ANCHOR = 'smart-print-anchor';
 const HIDDEN = 'data-smart-print-hidden';
 
-/** A table that gets the buttons: shown in the page, has a line, two or more columns, not in a dialog. */
+/** A dialog that holds a list to print says data-smart-print="on" (the lists behind the Dashboard's figures, the loan
+ * lists, an employee's attendance card); every other dialog is a form or a question and gets no buttons. */
+const inDialog = (element: Element) => Boolean(element.closest('[role="dialog"],dialog,.modal,.modal-backdrop'))&&!element.closest('[data-smart-print="on"]');
+/** A table that gets the buttons: shown in the page, has a line, two or more columns, not in a dialog of its own. */
 export function wantsSmartPrint(table: HTMLTableElement) {
-  if(table.closest('[data-smart-print="off"],[data-smart-print="manual"],[role="dialog"],dialog,.modal,.modal-backdrop,.smart-print-table'))return false;
+  if(table.closest('[data-smart-print="off"],[data-smart-print="manual"],.smart-print-table')||inDialog(table))return false;
   if(table.parentElement?.closest('table'))return false;
   const body=[...table.rows].filter(row=>row.parentElement?.tagName!=='THEAD'&&[...row.cells].some(cell=>cell.tagName==='TD'));
   const widest=Math.max(0,...[...table.rows].map(row=>row.cells.length));
@@ -38,7 +41,7 @@ function paged(table: HTMLTableElement) {
 export function ownSearch(host: Element, tables: readonly HTMLTableElement[]) {
   const own=new Set<HTMLTableElement>();
   for(const box of host.querySelectorAll('[data-smart-search]')){
-    if(box.closest('table,[role="dialog"],dialog,.modal'))continue;
+    if(box.closest('table')||inDialog(box))continue;
     const list=tables.find(table=>box.compareDocumentPosition(table)&Node.DOCUMENT_POSITION_FOLLOWING);
     if(list)own.add(list);
   }
@@ -60,8 +63,16 @@ function filterScreen(entry: Pick<Entry,'table'|'list'|'columns'>) {
   const filtering=Boolean(settings&&(activeFilters(settings.filters).length||settings.search.trim()));
   const keep=filtering?new Set(applySettings(read.rows,read.columns,{...settings!,sort:null})):null;
   let shown=0;
+  // Lines joined by a cell that runs over them (the roster's trip card and biometric line) stay or go together.
+  const joined=new Map<Element,number>();
+  read.elements.forEach((element,index)=>{
+    const over=Math.max(1,...[...element.cells].map(cell=>cell.rowSpan||1));
+    if(over<2||joined.has(element))return;
+    let next: Element|null=element;for(let at=0;at<over&&next;at++,next=next.nextElementSibling)joined.set(next,index);
+  });
+  const groups=new Set(keep?read.rows.flatMap((row,index)=>keep.has(row)&&joined.has(read.elements[index])?[joined.get(read.elements[index])]:[]):[]);
   read.rows.forEach((row,index)=>{
-    const element=read.elements[index],visible=!keep||keep.has(row);
+    const element=read.elements[index],visible=!keep||keep.has(row)||(joined.has(element)&&groups.has(joined.get(element)));
     if(visible)shown++;
     if(visible&&element.hasAttribute(HIDDEN)){element.removeAttribute(HIDDEN);element.style.removeProperty('display');}
     else if(!visible&&!element.hasAttribute(HIDDEN)){element.setAttribute(HIDDEN,'');element.style.display='none';}

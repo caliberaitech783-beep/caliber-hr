@@ -1,3 +1,15 @@
+# Wide lists go over A3 pages side by side, and the shared print on every list (21 December 2026)
+
+Owner, 21 December 2026, after Employee Master's 31 columns printed tiny with IDs, phone numbers and dates over two lines: "Yes, please go ahead and build it", then "also fixed this issue in all the complete HR portal … each and every page, each and every tab, sub-tab, and everywhere this smart print, Excel export in a stylish way, and PDF in A3 view. Make it everywhere".
+
+- **Side by side** (`columnParts` in `src/smartPrint/smartPrintModel.ts`): when no word may break and the text would be under 8.5 pt (A3; 7.5 on A4 and Legal), the columns go on to a second page (a third, ...). Sr. No., the ID and the name (`repeatedColumns`) stand on each; the same lines stand at the same height; pages run 1 left, 1 right, 2 left, 2 right; the foot says "Columns 1 of 2". "Wide list" in Smart Print puts all on one page instead (`wide: 'one'`). Lists that fit are as before.
+- **Room** (`columnWidths`): a squeezed page gives its room where it keeps the lines low (a long address, not a short word). An e-mail breaks before its @.
+- **Excel** prints the same way: `fitToWidth` 2 or more, over then down, with the first columns and the headings repeated on every page. On the screen nothing changes.
+- **The PDF is packed** (`reportPdfFile`): 9,798 lines of 31 columns are about 5 MB (47 MB before).
+- **Everywhere**: the attendance roster's own small print is gone (its buttons are the shared ones; "Roster Excel" is its own layout); LPC sheet, Dashboard grids and heat map, Audit Trail users and record history, the kept assets, and lists in pop-ups (`data-smart-print="on"` on the dialog: Dashboard figures, Loan and Advances, employee attendance card). Still `off`: forms and edit tables (access rights, mess editor, import previews). A4 stays for documents: letters, payslips, slips, joining and trial forms, asset sheets, question papers, VTC certificates.
+- Lines joined by one cell (the roster's trip card and biometric line) stay together when a search hides lines.
+- `src/smartPrint/wideList.test.tsx`, `server/xlsx-file.test.mjs` check it.
+
 # Smart Search on every list, as in Pulse-II (21 December 2026)
 
 Owner, 21 December 2026: "give a smart search from MIS2 also", then "Now start building step number 2". Step 2 of the section below.

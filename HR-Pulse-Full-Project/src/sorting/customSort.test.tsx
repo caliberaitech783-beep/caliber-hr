@@ -89,6 +89,6 @@ describe('Smart Print: then by, and text size', () => {
     // Forty columns: small, never unreadable.
     const many=Array.from({length:40},(_,index)=>({key:`k${index}`,label:`Heading ${index}`}));
     const wide=buildReport({title:'Wide',columns:many,rows:[Object.fromEntries(many.map(column=>[column.key,'A value of some words']))],settings:defaultSettings(many)});
-    expect(fitSize(wide,inner)).toBeGreaterThanOrEqual(6);expect(reportPdf(wide).pages).toBe(1);
+    expect(fitSize(wide,inner)).toBeGreaterThanOrEqual(6);expect(reportPdf(wide).pages).toBe(2);
   });
 });

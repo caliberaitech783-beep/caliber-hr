@@ -4,7 +4,7 @@ import {createPortal} from 'react-dom';
 import {ArrowUpDown, ChevronDown, ChevronRight, Columns3, Download, FileSpreadsheet, FolderOpen, ListFilter, Printer, RotateCcw, Save, X} from 'lucide-react';
 import {downloadBlob} from '../api';
 import TableSmartPrint, {type SmartPrintFocus} from './TableSmartPrint';
-import {activeFilters, buildReport, defaultSettings, reportFileName, reportPdf, reportWorkbook, type SpColumn, type SpRow} from './smartPrintModel';
+import {activeFilters, buildReport, defaultSettings, reportFileName, reportPdfFile, reportWorkbook, type SpColumn, type SpRow} from './smartPrintModel';
 import {SETTINGS_EVENT, readCurrent, smartPrintAccount, writeCurrent} from './smartPrintStore';
 
 /* The action buttons of a list, as on Pulse (pulse.cmll.in): "N of M records", Actions ▾ (Columns, Filter, Data ›
@@ -86,7 +86,7 @@ function Toolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel
       const settings=readCurrent(list,source.columns)||defaultSettings(source.columns);
       if(!settings.columns.length)throw new Error('No column is chosen. Use Actions › Columns first.');
       const report=buildReport({title,subtitle,columns:source.columns,rows:source.rows,settings,printedBy:smartPrintAccount().name,accent});
-      if(kind==='pdf'){const pdf=reportPdf(report);downloadBlob(reportFileName(report,'pdf'),pdf.blob);}
+      if(kind==='pdf'){const pdf=await reportPdfFile(report);downloadBlob(reportFileName(report,'pdf'),pdf.blob);}
       else downloadBlob(reportFileName(report,'xlsx'),await reportWorkbook(report));
     }catch(error){setMessage({text:error instanceof Error?error.message:'The file could not be prepared.',error:true});}
     finally{setBusy('');}

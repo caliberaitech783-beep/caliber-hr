@@ -111,6 +111,7 @@
 .full .stp-search input,.stp-top input:not([type=checkbox]){width:100%}
 .stp-ticks{display:grid;gap:6px}
 .stp-seg{display:flex;flex-wrap:wrap;gap:6px}
+.stp-hint{margin:6px 0 0;color:#6e6279;font-size:12px;line-height:1.45}
 .smart-print-table .stp-seg button[aria-pressed=true],.smart-print-table .stp-tabs button[aria-pressed=true]{background:#6a2db8;border-color:#6a2db8;color:#fff}
 .stp-tabs{display:none;background:#fff}
 .stp-stage{min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:#e6e0ee}

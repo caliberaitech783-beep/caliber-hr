@@ -175,7 +175,7 @@ function Grid({section,open}:{section:Section;open:Open}){
   const figures=rows.flatMap(row=>row.cells.filter((cell):cell is number=>cell!==null)),least=figures.length?Math.min(...figures):0,largest=figures.length?Math.max(...figures):1;
   const shade=(value:number)=>{const strength=0.08+(value-least)/((largest-least)||1)*0.82;return {background:`rgba(106,76,226,${strength.toFixed(2)})`,color:strength>0.5?'#fff':'#1f1830'};};
   return <><div className="dash-key ha-ramp"><span>{section.low||'less'} · {show(least)}{unit}</span><i/><span>{show(largest)}{unit} · {section.high||'more'}</span></div>
-    <div className="dash-scroll"><table className="ha-grid" data-smart-print="off"><thead><tr><th/>{columns.map(column=><th key={column} scope="col">{column}</th>)}</tr></thead>
+    <div className="dash-scroll"><table className="ha-grid"><thead><tr><th><span className="sr-only">Group</span></th>{columns.map(column=><th key={column} scope="col">{column}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.label}><th scope="row">{row.label}</th>{row.cells.map((cell,index)=>{const tip=`${row.label} · ${columns[index]}: ${cell===null?'nothing yet':show(cell)+unit}`,spec=row.lists?.[index];
         return <td key={index}>{cell===null?<span className="none" title={tip}>—</span>:spec&&cell?<button type="button" style={shade(cell)} title={tip} aria-label={tip} onClick={()=>open(spec)}>{show(cell)}{unit}</button>
           :<span style={shade(cell)} title={tip}>{show(cell)}{unit}</span>}</td>;})}</tr>)}</tbody></table></div></>;
@@ -198,7 +198,7 @@ export function Part({section,open}:{section:Section;open:Open}){
       if(!rows.length)return <p className="dash-empty">{section.empty||'Nothing to show.'}</p>;
       const shade=(value:number)=>value>=90?'h4':value>=80?'h3':value>=70?'h2':'h1';
       return <><div className="dash-key"><span><i className="h1"/>under 70%</span><span><i className="h2"/>70 to 79</span><span><i className="h3"/>80 to 89</span><span><i className="h4"/>90 and above</span></div>
-        <div className="dash-scroll"><table className="dash-heat" data-smart-print="off"><thead><tr><th>Site</th>{((section.columns||[]) as string[]).map(day=><th key={day}>{day}</th>)}</tr></thead>
+        <div className="dash-scroll"><table className="dash-heat"><thead><tr><th>Site</th>{((section.columns||[]) as string[]).map(day=><th key={day}>{day}</th>)}</tr></thead>
         <tbody>{rows.map(row=><tr key={row.label}><th>{row.label}</th>{(row.cells||[]).map((cell,index)=><td key={index}>{cell===null?null:section.cell&&row.site&&section.days?.[index]?<button type="button" className={shade(cell)} title={`${row.label}, day ${(section.columns as string[])[index]}: ${cell}% present`} onClick={()=>open({...section.cell!,site:row.site!,day:section.days![index]})}>{cell}</button>
           :<span className={shade(cell)} title={`${row.label}, day ${(section.columns as string[])[index]}: ${cell}% present`}>{cell}</span>}</td>)}</tr>)}</tbody></table></div></>;
     }
@@ -277,7 +277,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   const rows=useMemo(()=>(data?.rows||[]).filter(row=>matchesSmartSearch(needle,Object.entries(row).filter(([key])=>key!=='open').map(([,value])=>value))),[data,needle]);
   const columns=data?.columns||[],detail=data?.detail,title=detail?.name||data?.title||'';
   return <><div className="dash-shade" onClick={close}/>
-    <div className="dash-panel" role="dialog" aria-modal="true" aria-label={title||'Detail'}>
+    <div className="dash-panel" data-smart-print="on" role="dialog" aria-modal="true" aria-label={title||'Detail'}>
       <div className="dash-phead">
         <div className="dash-crumbs" role="navigation" aria-label="Where you are"><button type="button" onClick={close}>{from}</button>{trail.map((step,index)=><span key={index}> › {index<trail.length-1?<button type="button" onClick={()=>setTrail(current=>current.slice(0,index+1))}>{step.title||'…'}</button>:<span>{step.title||'…'}</span>}</span>)}</div>
         <div className="dash-ptitle">

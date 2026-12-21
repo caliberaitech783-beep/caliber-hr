@@ -2,6 +2,18 @@ import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import EmployeeMasterRegister from './EmployeeMasterRegister';
 
+/** The words of a downloaded PDF: its pages are packed (reportPdfFile, 21 Dec 2026), so each is unpacked first. */
+async function pdfWords(blob: Blob) {
+  const bytes=new Uint8Array(await blob.arrayBuffer()),raw=new TextDecoder('latin1').decode(bytes);
+  let out=raw.slice(0,20);
+  for(const found of raw.matchAll(/\/Length (\d+) \/Filter \/FlateDecode >>\nstream\n/g)){
+    const from=found.index+found[0].length,stream=new DecompressionStream('deflate'),writer=stream.writable.getWriter(),reader=stream.readable.getReader();
+    void writer.write(bytes.slice(from,from+Number(found[1]))).then(()=>writer.close());
+    for(;;){const {done,value}=await reader.read();if(done)break;out+=new TextDecoder('latin1').decode(value);}
+  }
+  return out;
+}
+
 afterEach(()=>{
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -170,7 +182,7 @@ it('shows populated Employee Master fields and exports every source column for t
   await waitFor(()=>expect(files).toHaveLength(1));
   const url = fetchMock.mock.calls.map(call=>String(call[0])).find(value=>new URL(value).searchParams.has('export')) ?? '';
   expect(new URL(url).searchParams.toString()).toBe('site=WCL-SASTI&search=employee&export=1');
-  const pdf = new TextDecoder('latin1').decode(await files[0].arrayBuffer());
+  const pdf = await pdfWords(files[0]);
   expect(pdf.startsWith('%PDF-1.4')).toBe(true);
   expect(pdf).toContain('Later & employee');
   expect(pdf).toContain('CMLL051');
@@ -436,7 +448,7 @@ it('the redesign: status chips filter the page and Print/Export, Import ▾ open
   await waitFor(()=>expect(files).toHaveLength(1));
   const exportRead=fetchMock.mock.calls.map(([url])=>new URL(String(url))).find(url=>url.searchParams.has('export'))!;
   expect(exportRead.searchParams.toString()).toBe('site=&search=&export=1&status=AUTHORISED');
-  const pdf=new TextDecoder('latin1').decode(await files[0].arrayBuffer());
+  const pdf=await pdfWords(files[0]);
   expect(pdf).toContain('Status AUTHORISED');
   expect(pdf).toContain('0.322 0.180 0.565 rg');
   // Import ▾ lists the imports and opens the chosen one's file picker; the file boxes are no longer on the page.
