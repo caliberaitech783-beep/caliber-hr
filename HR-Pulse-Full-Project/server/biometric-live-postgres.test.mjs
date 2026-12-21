@@ -45,6 +45,24 @@ export async function bioLiveScenario(pool){
   assert.deepEqual(seen.sites.map(one=>[one.name,one.status]),[[majri.name,'awaiting'],[sasti.name,'awaiting']].sort((a,b)=>a[0].localeCompare(b[0])));
   await run(20);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM hr_bio_live_outages')).rows[0].n,0,'a site that never called gets no outage');
+  // The connection steps: once to the HR of each site with no machine in touch, and one list to the senior people.
+  assert.equal(queued.length,2);
+  assert.deepEqual(queued[0].actors,['majri.hr']);assert.match(queued[0].key,new RegExp(`^bio-live:connect:${majri.id}:`));
+  assert.match(queued[0].message,/^🔌 CONNECT THE BIOMETRIC MACHINE TO HR PULSE\n📍 MAJRI/);assert.match(queued[0].message,/Server Address hr-api-cmll-783\.azurewebsites\.net/);
+  assert.match(queued[0].message,/• Main gate: serial no\. MAJ001\n• Workshop: serial no\. MAJ002/);
+  assert.deepEqual(queued[1].actors,['rohitkarade','vinodpinjarkar']);
+  assert.match(queued[1].message,/sent to majri\.hr/);assert.match(queued[1].message,/NOT sent, no Site HR \(HR Manager\) set[^\n]*1 of 2 machines with no serial no\./);
+  seen=await board();
+  assert.deepEqual(seen.sites.find(one=>one.id===majri.id).connect.sentTo,['majri.hr']);assert.equal(seen.sites.find(one=>one.id===sasti.id).connect.sentTo.length,0);
+  assert.equal(seen.connectSteps.length,5);
+  // Sent again from the screen: a login of the site, not inside 10 minutes; a site with no Site HR says so.
+  const again=input=>live.biometricLive(input.by,'connect-steps','POST',new URLSearchParams(),{site:input.site});
+  await assert.rejects(again({by:sastiHr,site:majri.id}),error=>error.status===403);
+  assert.deepEqual((await again({by:majriHr,site:majri.id})).sent,['majri.hr']);
+  await assert.rejects(again({by:majriHr,site:majri.id}),error=>error.status===429);
+  await assert.rejects(again({by:admin,site:sasti.id}),error=>error.status===409&&/no Site HR/.test(error.message));
+  assert.equal(queued.length,3);
+  queued.length=0;
 
   // The machines call. A serial the Machine Master does not know is listed, nothing more.
   await run(10,'MAJ001','maj002','SAS001','STRANGER9');
@@ -147,7 +165,7 @@ export async function bioLiveScenario(pool){
   const decided=seen.outages.find(one=>one.id===outageId);
   assert.equal(decided.state,'confirmed');assert.equal(decided.finalHeadLabel,'Site staff');assert.equal(decided.decidedBy,'rohitkarade');assert.equal(decided.siteHeadLabel,'Power');
   await assert.rejects(post(majriHr,'reason',{id:outageId,head:'internet',reason:'It was the internet'}),error=>error.status===409);
-  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_audit WHERE kind='biometricLive'")).rows[0].n,2);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_audit WHERE kind='biometricLive'")).rows[0].n,4);
 
   // The month: one line for Majri, its hours under the confirmed head.
   const month=await live.biometricLive(admin,'','GET',new URLSearchParams('view=month'),{});
