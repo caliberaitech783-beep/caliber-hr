@@ -65,7 +65,7 @@ export default function ImportPreview({title,fileName,columns,rows,problems=[],n
         {notes.filter(Boolean).map(note=><p key={note} className="stp-summary">{note}</p>)}
         {problems.length>0&&<details className="stp-panel stp-problems">
           <summary>{problems.length.toLocaleString('en-IN')} line{problems.length===1?'':'s'} cannot be imported and {problems.length===1?'is':'are'} left out</summary>
-          <div className="stp-preview-scroll"><table><thead><tr><th>Line</th><th>Name</th><th>Site / Office</th><th>Reason</th></tr></thead>
+          <div className="stp-preview-scroll"><table data-smart-print="print"><thead><tr><th>Line</th><th>Name</th><th>Site / Office</th><th>Reason</th></tr></thead>
             <tbody>{problems.map(problem=><tr key={problem.where}><td>{problem.where}</td><td>{problem.name}</td><td>{problem.site}</td><td>{problem.message}</td></tr>)}</tbody></table></div>
         </details>}
         <section className="stp-panel stp-filters" aria-label="Filters">
@@ -78,7 +78,7 @@ export default function ImportPreview({title,fileName,columns,rows,problems=[],n
             <button type="button" onClick={()=>tick(shown,true)}>Tick all shown</button>
             <button type="button" onClick={()=>tick(shown,false)}>Untick all shown</button>
           </div>
-          <div className="stp-preview-scroll"><table>
+          <div className="stp-preview-scroll"><table data-smart-print="print">
             <thead><tr><th><span className="sr-only">Import</span></th>{columns.map(column=><th key={column.key}>{column.label}</th>)}</tr></thead>
             <tbody>{shown.slice(0,PREVIEW_ROWS).map(index=><tr key={index}>
               <td><input type="checkbox" aria-label={`Import ${columns.map(column=>rows[index][column.key]).filter(Boolean).slice(0,2).join(" ")||`line ${index+1}`}`} checked={!unticked.has(index)} onChange={event=>tick([index],event.target.checked)}/></td>

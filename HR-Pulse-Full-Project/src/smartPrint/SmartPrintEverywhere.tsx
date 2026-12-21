@@ -1,6 +1,7 @@
 import {useEffect, useState, type RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import SmartPrintToolbar from './SmartPrintToolbar';
+import FormPrint from './FormPrint';
 import SmartSearchBox from './SmartSearchBox';
 import {activeFilters, applySettings, listKey, pageFilters, readTable, tableTitle, type SpColumn} from './smartPrintModel';
 import {SETTINGS_EVENT, clearSearches, readCurrent} from './smartPrintStore';
@@ -15,12 +16,15 @@ import {SETTINGS_EVENT, clearSearches, readCurrent} from './smartPrintStore';
 const ANCHOR = 'smart-print-anchor';
 const HIDDEN = 'data-smart-print-hidden';
 
+/** A table that is being filled in, or a file's lines before an import (owner, 21 Dec 2026): it gets the buttons, also in
+ * a dialog, but no search, and its filters are for the paper only, so no line that will be saved is ever hidden. */
+const PRINT_ONLY = '[data-smart-print="print"]';
 /** A dialog that holds a list to print says data-smart-print="on" (the lists behind the Dashboard's figures, the loan
  * lists, an employee's attendance card); every other dialog is a form or a question and gets no buttons. */
-const inDialog = (element: Element) => Boolean(element.closest('[role="dialog"],dialog,.modal,.modal-backdrop'))&&!element.closest('[data-smart-print="on"]');
+const inDialog = (element: Element) => !element.matches(PRINT_ONLY)&&Boolean(element.closest('[role="dialog"],dialog,.modal,.modal-backdrop'))&&!element.closest('[data-smart-print="on"]');
 /** A table that gets the buttons: shown in the page, has a line, two or more columns, not in a dialog of its own. */
 export function wantsSmartPrint(table: HTMLTableElement) {
-  if(table.closest('[data-smart-print="off"],[data-smart-print="manual"],.smart-print-table')||inDialog(table))return false;
+  if(table.closest('[data-smart-print="off"],[data-smart-print="manual"]')||(table.closest('.smart-print-table')&&!table.matches(PRINT_ONLY))||inDialog(table))return false;
   if(table.parentElement?.closest('table'))return false;
   const body=[...table.rows].filter(row=>row.parentElement?.tagName!=='THEAD'&&[...row.cells].some(cell=>cell.tagName==='TD'));
   const widest=Math.max(0,...[...table.rows].map(row=>row.cells.length));
@@ -52,7 +56,7 @@ type Entry = {id: number; table: HTMLTableElement; anchor: HTMLElement; list: st
 /** Hides the lines that do not pass the list's filters and search; gives back how many are shown. */
 function filterScreen(entry: Pick<Entry,'table'|'list'|'columns'>) {
   const saved=readCurrent(entry.list,entry.columns);
-  if(!saved||!(activeFilters(saved.filters).length||saved.search.trim())){
+  if(entry.table.matches(PRINT_ONLY)||!saved||!(activeFilters(saved.filters).length||saved.search.trim())){
     // Nothing to filter: show every line, counted without reading the cells.
     entry.table.querySelectorAll(`[${HIDDEN}]`).forEach(row=>{row.removeAttribute(HIDDEN);(row as HTMLElement).style.removeProperty('display');});
     const total=[...entry.table.tBodies].reduce((sum,body)=>sum+[...body.rows].filter(row=>[...row.cells].some(cell=>cell.tagName==='TD'&&cell.textContent?.trim())).length,0);
@@ -80,7 +84,11 @@ function filterScreen(entry: Pick<Entry,'table'|'list'|'columns'>) {
   return {shown,total:read.rows.length};
 }
 
-export default function SmartPrintEverywhere({root,pageName}: {root: RefObject<HTMLElement|null>; pageName: string}) {
+/** The buttons of every list and every form of the page. */
+export default function SmartPrintEverywhere(props: {root: RefObject<HTMLElement|null>; pageName: string}) {
+  return <><ListPrint {...props}/><FormPrint pageName={props.pageName}/></>;
+}
+function ListPrint({root,pageName}: {root: RefObject<HTMLElement|null>; pageName: string}) {
   const [entries,setEntries]=useState<Entry[]>([]);
   useEffect(()=>{
     const host=root.current;
@@ -99,7 +107,7 @@ export default function SmartPrintEverywhere({root,pageName}: {root: RefObject<H
       }
       const own=ownSearch(host,[...host.querySelectorAll('table')].filter(table=>tables.has(table)||table.matches('[data-smart-print="manual"]')||table.closest('[data-smart-print="manual"]')));
       for(const table of tables){
-        const old=known.get(table),search=!own.has(table),onePage=paged(table);
+        const old=known.get(table),search=!own.has(table)&&!table.matches(PRINT_ONLY),onePage=paged(table);
         if(old){
           const count=filterScreen(old);
           if(count.shown!==old.shown||count.total!==old.total||search!==old.search||onePage!==old.onePage)known.set(table,{...old,...count,search,onePage});

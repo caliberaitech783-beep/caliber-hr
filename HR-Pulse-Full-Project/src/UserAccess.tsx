@@ -1,4 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
+import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import {listKey} from './smartPrint/smartPrintModel';
 import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api,type Profile} from './api';
 import {CATALOG,FIXED,KEYS,LEVELS,cell,effective,keyOf,labelOf,sameCell,type AccessCell,type AccessCells} from '../server/user-access-catalog.mjs';
@@ -37,7 +39,16 @@ const words=(c:AccessCell)=>!c.lv?LEVELS[0]:[LEVELS[c.lv],c.del&&'Delete',c.imp&
 const linesChanged=(before:AccessCells,after:AccessCells)=>KEYS.filter(key=>!FIXED[key]&&!sameCell(before[key],after[key]));
 const MODE:Record<UserRow['mode'],[string,string]>={fixed:['Fixed','ua-mute'],set:['Set','ua-good'],waiting:['No role yet','ua-bad'],asBefore:['As before: every menu','ua-warn']};
 
-export function AccessMatrix({work,base,set,readOnly=false}:{work:AccessCells;base?:AccessCells;set:(next:AccessCells)=>void;readOnly?:boolean}){
+/* Print / Export of the access rights (owner, 21 Dec 2026): every menu and every sub menu, open on the screen or not,
+   as ticked now. Shared with the role templates. */
+const MATRIX_COLUMNS=[{key:'menu',label:'Menu'},{key:'sub',label:'Sub menu'},{key:'access',label:'Access'},{key:'del',label:'Delete'},{key:'exp',label:'Print / Export'},{key:'imp',label:'Import'},{key:'changed',label:'Different from the role'}];
+export function matrixRows(work:AccessCells,base?:AccessCells){
+  return CATALOG.flatMap(m=>(m.subs.length?m.subs.map(s=>({key:s.key,sub:s.label})):[{key:m.menu,sub:''}]).map(({key,sub})=>{
+    const c=work[key],yes=(on:boolean)=>on?'Yes':'No';
+    return FIXED[key]?{menu:m.label,sub,access:FIXED[key]+' · not set here',del:'',exp:'',imp:'',changed:''}
+      :{menu:m.label,sub,access:LEVELS[c.lv],del:yes(c.del),exp:yes(c.exp),imp:yes(c.imp),changed:base&&!sameCell(c,base[key])?'Yes':''};}));
+}
+export function AccessMatrix({work,base,set,readOnly=false,title='Access rights'}:{title?:string;work:AccessCells;base?:AccessCells;set:(next:AccessCells)=>void;readOnly?:boolean}){
   const[open,setOpen]=useState<Record<string,boolean>>({});
   const put=(keys:string[],lv:number)=>{const next={...work};keys.forEach(key=>{if(!FIXED[key])next[key]=cell({...work[key],lv,exp:lv>0?(work[key]?.lv>0?work[key].exp:true):false});});set(next);};
   const tick=(key:string,field:'del'|'exp'|'imp',value:boolean)=>set({...work,[key]:cell({...work[key],[field]:value})});
@@ -50,7 +61,8 @@ export function AccessMatrix({work,base,set,readOnly=false}:{work:AccessCells;ba
     :<tr key={key} className={sub?'ua-sub':'ua-menu'}><td>{name}{base&&!sameCell(work[key],base[key])&&<span className="ua-changed" title="Different from the role"> ● changed</span>}</td>
       <td>{seg(name,[key],work[key].lv)}</td><td>{box(key,name,'del','Delete')}</td><td>{box(key,name,'exp','Print / Export')}</td><td>{box(key,name,'imp','Import')}</td></tr>;
   let group:string|null=null;
-  return <div className="ua-tablewrap ua-matrix"><table data-smart-print="off"><thead><tr><th>Menu</th><th>Access</th><th>Delete</th><th>Print / Export</th><th>Import</th></tr></thead><tbody>
+  return <><SmartPrintToolbar title={title} subtitle="User Access" list={listKey('Access rights',MATRIX_COLUMNS)} columns={MATRIX_COLUMNS} read={()=>({columns:MATRIX_COLUMNS,rows:matrixRows(work,base)})}/>
+  <div className="ua-tablewrap ua-matrix"><table data-smart-print="manual"><thead><tr><th>Menu</th><th>Access</th><th>Delete</th><th>Print / Export</th><th>Import</th></tr></thead><tbody>
     {CATALOG.flatMap(m=>{const out=[];
       if(m.group!==group){group=m.group;out.push(<tr key={'g'+m.menu} className="ua-group"><td colSpan={5}>{m.group||'Top'}</td></tr>);}
       if(!m.subs.length){out.push(row(m.menu,m.label,false));return out;}
@@ -60,7 +72,7 @@ export function AccessMatrix({work,base,set,readOnly=false}:{work:AccessCells;ba
         <td>{seg(m.label,keys,lv)}</td><td colSpan={3} className="ua-quiet">{lv<0?'Sub menus differ: open to see':'Sets every sub menu'}</td></tr>);
       if(open[m.menu])m.subs.forEach(s=>out.push(row(s.key,s.label,true)));
       return out;})}
-  </tbody></table></div>;
+  </tbody></table></div></>;
 }
 export function ViewAs({cells,title}:{cells:AccessCells;title:string}){
   let group:string|null=null;
@@ -158,7 +170,7 @@ export default function UserAccess({grant,profile,notice}:{grant:string;profile:
           <span className="ua-quiet">{locs.length?`In HR Pulse this login works on only the ${places.filter(p=>p.codes.some(c=>locs.includes(c))).length} ticked, whatever Pulse gives it.`:'None ticked: the sites Pulse gives this login.'} Pages read from Pulse-II (Salary Processing, Final Attendance Roster) keep Pulse's sites.</span></div>}
         {user&&!menusOn&&<p className="ua-note">{user.mode==='waiting'?'This login has no role yet and sees nothing.':'Menus are not set here: this login sees every menu, as before.'} To limit its menus choose a role above, change lines if needed, and Save. Locations can be saved without a role.</p>}
         {user&&menusOn&&user.mode!=='set'&&<p className="ua-note">First time for this user: after Save this login sees only the lines open below.</p>}
-        {(!user||menusOn)&&<AccessMatrix work={work} base={base} set={setWork}/>}
+        {(!user||menusOn)&&<AccessMatrix work={work} base={base} set={setWork} title={'Access rights: '+(user?user.name:roleName||roleRow?.name||'new role')}/>}
         {(!user||menusOn)&&<p className="ua-quiet">▸ opens the sub menus. Delete and Import need Edit. Approving on a page (a loan, an increment) needs Edit on that page. The server refuses a page the login has no right to, even by its address.</p>}</div>
         {(!user||menusOn)&&<ViewAs cells={work} title={'View as '+(user?user.name:'this role')}/>}</div></>
     :tab==='Users'?<div className="ua-card">

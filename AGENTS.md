@@ -1,3 +1,12 @@
+# Print/Export on forms, edit tables and access rights (21 December 2026)
+
+Owner, 21 December 2026, on the list of what had no print buttons ("forms and edit tables, such as access rights"): "Do both the attached and merge and make it live."
+
+- **Forms** (`src/smartPrint/FormPrint.tsx`): every form with two or more details gets Actions and Print/Export just above it, also in a pop-up. It prints Section · Detail · Entry as filled in at that moment, saved or not. Not for filters, searches and sign-in; passwords, OTPs and files are never read. A form with its own print says `data-smart-print="manual"` (Trial Form).
+- **Edit tables and import previews** say `data-smart-print="print"`: the buttons, but no Smart Search, and a filter is for the paper only. A line that will be saved must never be hidden from the screen.
+- **Access rights** (`matrixRows` in `src/UserAccess.tsx`): every menu and sub menu, open on the screen or not, with what differs from the role.
+- `src/smartPrint/formPrint.test.tsx` checks it.
+
 # Wide lists go over A3 pages side by side, and the shared print on every list (21 December 2026)
 
 Owner, 21 December 2026, after Employee Master's 31 columns printed tiny with IDs, phone numbers and dates over two lines: "Yes, please go ahead and build it", then "also fixed this issue in all the complete HR portal … each and every page, each and every tab, sub-tab, and everywhere this smart print, Excel export in a stylish way, and PDF in A3 view. Make it everywhere".
