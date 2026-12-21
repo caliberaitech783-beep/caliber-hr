@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Biometric Live: hour by hour colours (preview)</title>
+<style>
+:root{--ink:#241c35;--ink2:#6a6280;--line:#e5dff0;--brand:#522e90;--good:#0b7a43;--warn:#b85f00;--bad:#c9302c}
+*{box-sizing:border-box}body{margin:0;background:#f7f3fa;color:var(--ink);font:14px/1.45 "DM Sans","Segoe UI",sans-serif}
+main{max-width:1420px;margin:auto;padding:20px 16px 50px}h1{font-size:22px;margin:0 0 4px}
+.note{background:#fff7e0;border:1px solid #ecd48a;border-radius:10px;padding:8px 12px;margin:10px 0 16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+h2{font-size:16px;margin:0 0 10px}h2 i{font-style:normal;background:#eee6fa;color:var(--brand);border-radius:6px;padding:2px 8px;margin-right:8px}
+button{font:inherit;cursor:pointer}.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.bar button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 14px;font-weight:600;color:var(--brand)}
+.bar button[aria-pressed=true]{background:var(--brand);color:#fff}
+.scroll{overflow-x:auto}table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums}
+th,td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:center;padding:0}
+thead th{font-size:11px;color:var(--ink2);background:#faf8fd;padding:7px 3px;white-space:nowrap;border-top:1px solid var(--line)}
+th:first-child,td:first-child{border-left:1px solid var(--line)}
+.l{text-align:left!important;padding:7px 10px!important;white-space:nowrap}.l small{display:block;color:var(--ink2);font-weight:400;font-size:11.5px}
+thead .now{background:#1f2f6b;color:#fff}
+.chip{display:inline-block;border-radius:99px;padding:3px 11px;font-weight:700;font-size:12.5px;color:#fff}
+.green{background:var(--good)}.amber{background:var(--warn)}.red{background:var(--bad)}.grey{background:#efecf4;color:var(--ink2)}
+.cell{display:block;width:100%;min-width:42px;min-height:40px;border:0;padding:4px 2px;font-weight:700;font-size:12.5px;color:#fff}
+.cell.grey{color:#8a829c}.cell.back{background:repeating-linear-gradient(135deg,#c9302c 0 6px,#ad2622 6px 12px)}
+.cell:hover,.cell:focus-visible,.cell.on{outline:3px solid #1f2f6b;outline-offset:-3px}
+.name{border:0;background:none;padding:0;font-weight:700;color:var(--brand);text-decoration:underline}
+.today .cell{min-height:32px}.today .green.cell{background:#e2f5ea;color:var(--good)}.today .red.cell{background:#fdeae9;color:var(--bad)}.today .amber.cell{background:#fff0dc;color:#9a5200}.today .grey.cell{background:#f6f4f9}
+.key{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;font-size:13px;align-items:center}.key b{display:inline-block;min-width:38px;text-align:center;border-radius:5px;padding:3px 6px;color:#fff;margin-right:6px}.key b.grey{color:#8a829c}
+.key b.back{background:repeating-linear-gradient(135deg,#c9302c 0 6px,#ad2622 6px 12px)}
+#why{margin-top:12px;border-left:6px solid #b3acc2;background:#f6f4f9;border-radius:10px;padding:10px 14px}
+ol{margin:0;padding-left:22px}li{margin:8px 0}li b{color:var(--brand)}
+</style></head><body><main>
+<h1>Biometric Live: hour by hour, with colour and status</h1>
+<div class="note"><b>Preview with sample figures.</b> Nothing here is live and nothing in HR Pulse has changed. Click a site to open its machines, and click any box for its reason.</div>
+<section class="card"><h2><i>B</i><span id="title"></span></h2>
+<div class="bar"><button id="new" aria-pressed="true">Suggested</button><button id="old" aria-pressed="false">As it is today</button><span id="back"></span></div>
+<div class="scroll"><table id="grid"></table></div><div class="key" id="key"></div><div id="why" role="status">Click a box for the reason.</div></section>
+<section class="card"><h2>Five points to decide, with my suggestion</h2><ol>
+<li><b>Status column.</b> Green Online or red Offline with the time it went down, beside the serial no. A site says Live, Partly live or Not live. It prints and goes to Excel too.</li>
+<li><b>Solid colours</b> with white figures in the hour boxes, in place of the pale ones.</li>
+<li><b>What a box says.</b> ✓ = in touch the whole hour. 40/60 = in touch 40 of the 60 minutes counted. 3/3 = only 3 minutes were counted, in touch in all 3. ✕ = not in touch at all.</li>
+<li><b>Red filled back for an offline machine</b>, from its last ping in eSSL, shown striped. The first box says the time it went down. Online machines stay grey for hours before the list was coming, because eSSL does not give that history.</li>
+<li><b>Striped hours do not count in the month's scorecard.</b> They are for reading only, because HR Pulse did not count those minutes itself.</li>
+</ol></section></main>
+<script>
+const N=18,hl=h=>(h%12||12)+(h<12?' AM':' PM');
+// c: counted hours {hour:[in touch, counted]}; down: [hour,'time'] = offline since
+const on={17:[3,3],18:[12,12]},off={17:[0,3],18:[0,12]};
+const M=(n,e,s,down,c)=>({n,e,s,down,c:c||(down?off:on)});
+const S=[
+{n:'Dhoptala OB 2nd',m:[M('DRIVER OPERATOR','DHP M1','SAMPLE0001'),M('GENERAL STAFF','DHP M2','SAMPLE0002')]},
+{n:'Jayant OB',m:[M('OFFICE STAFF','JNT M1','SAMPLE0003'),M('VOLVO DRIVER','JNT M6','SAMPLE0004',null,{17:[3,3],18:[8,12]}),M('LOCAL EMPLOYEE','JNT M9','SAMPLE0005',[15,'3:57 pm'])]},
+{n:'Dudhichua OB West',down:[15,'3:51 pm'],m:[M('HELPER','DCH W M1','SAMPLE0006',[15,'3:51 pm']),M('DRIVER','DCH W M2','SAMPLE0007',[15,'3:50 pm'])]},
+{n:'Sasti OB',down:[-1,'19 Dec, 11:36 pm'],m:[M('GENERAL','SST M1','SAMPLE0008',[-1,'19 Dec, 11:36 pm']),M('DRIVER','SST M2','SAMPLE0009',[-1,'19 Dec, 11:20 pm'])]}];
+let site=null,today=false;const $=i=>document.getElementById(i);
+const rowOf=s=>{const bad=s.m.filter(x=>x.down).length,c={};for(const h of [17,18]){c[h]=s.down?[0,h==17?3:12]:[Math.min(...s.m.map(x=>x.c[h][0])),h==17?3:12];}
+ return {n:s.n,down:s.down,c,part:!s.down&&bad>0,bad,total:s.m.length};};
+function box(r,h){const c=r.c[h];
+ if(h>N)return ['grey','','This hour is still to come.'];
+ if(c){const[a,b]=c,full=b===60||h===N&&false;
+  if(a===b)return ['green',today?a:full?'✓':a+'/'+b,`In touch ${a} of the ${b} minutes counted.`];
+  if(r.part)return ['amber',today?a:(r.total-r.bad)+' of '+r.total,`${r.total-r.bad} of ${r.total} machines in touch.`];
+  if(!a)return ['red',today?0:'✕',`Not in touch in any of the ${b} minutes counted. Offline since ${r.down[1]}.`];
+  return ['amber',today?a:a+'/'+b,`In touch ${a} of the ${b} minutes counted.`];}
+ if(!today&&r.down&&h>=r.down[0])return ['red back',h===r.down[0]?r.down[1].replace(' pm',''):'✕',`Offline since ${r.down[1]}, by eSSL's last ping. HR Pulse was not counting in this hour.`];
+ return ['grey','','Nothing counted: the eSSL list was not coming to HR Pulse in this hour.'];}
+function draw(){const rows=site?site.m:S.map(rowOf),g=$('grid');g.className=today?'today':'';
+ $('title').textContent='Hour by hour · '+(site?site.n:'All sites');$('back').innerHTML=site?'<button id="all">‹ All sites</button>':'';if(site)$('all').onclick=()=>{site=null;draw()};
+ $('new').setAttribute('aria-pressed',!today);$('old').setAttribute('aria-pressed',today);
+ g.innerHTML='<thead><tr><th>SR.</th><th class="l">'+(site?'MACHINE':'SITE')+'</th>'+(site?'<th class="l">MACHINE SERIAL NO.</th>':'')+(today?'':'<th class="l">STATUS</th>')+[...Array(24).keys()].map(h=>`<th class="${h===N?'now':''}">${hl(h)}</th>`).join('')+'</tr></thead><tbody>'+
+ rows.map((r,i)=>{const st=r.down?['red',site?'Offline':'Not live','since '+r.down[1]]:r.part?['amber','Partly live',`${r.bad} of ${r.total} offline`]:['green',site?'Online':'Live',''];
+ return `<tr><td>${i+1}</td><th class="l">${site?r.n:`<button class="name" data-s="${i}">${r.n}</button>`}<small>${today?st[1].toUpperCase():site?'eSSL: '+r.e:r.total+' machines'}</small></th>${site?`<td class="l">${r.s}</td>`:''}${today?'':`<td class="l"><span class="chip ${st[0]}">${st[1]}</span><small>${st[2]}</small></td>`}`+
+ [...Array(24).keys()].map(h=>{const b=box(r,h);return `<td><button class="cell ${b[0]}" data-r="${i}" data-h="${h}" aria-label="${r.n}, ${hl(h)}: ${b[2]}">${b[1]}</button></td>`}).join('')+'</tr>'}).join('')+'</tbody>';
+ g.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{site=S[b.dataset.s];draw()});
+ g.querySelectorAll('.cell').forEach(b=>b.onclick=()=>{g.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));b.classList.add('on');const r=rows[b.dataset.r],h=+b.dataset.h,x=box(r,h);$('why').innerHTML=`<b>${r.n} · ${hl(h)}</b><br>${x[2]}`;$('why').style.borderColor=x[0].startsWith('red')?'#c9302c':x[0]==='green'?'#0b7a43':x[0]==='amber'?'#b85f00':'#b3acc2'});
+ $('key').innerHTML=today?'Pale boxes; the figure is the minutes in touch.':'<span><b class="green">✓</b>whole hour in touch</span><span><b class="green">3/3</b>in touch in every minute counted</span><span><b class="amber">8/12</b>part of the time, or only some machines</span><span><b class="red">✕</b>not in touch</span><span><b class="back">✕</b>offline by eSSL\'s last ping, not counted by HR Pulse</span><span><b class="grey">–</b>nothing counted, or still to come</span>';
+ $('why').textContent='Click a box for the reason.';$('why').style.borderColor='#b3acc2';}
+$('new').onclick=()=>{today=false;draw()};$('old').onclick=()=>{today=true;draw()};draw();
+</script></body></html>

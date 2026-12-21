@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {once} from 'node:events';
-import {machineState,siteStatus,hourCell,systemFinding,alertsDue,alertText,liveText,answerState,countedHead,checkReason,checkDecision,scorecard,mayConfirm,extraLogins,duration,indiaTime,
+import {machineState,siteStatus,hourCell,systemFinding,alertsDue,alertText,liveText,answerState,countedHead,checkReason,checkDecision,scorecard,countedMinutes,mayConfirm,extraLogins,duration,indiaTime,
  SENIOR_LOGINS,CONFIRM_LOGINS,ANSWER_HOURS,ALERT_EVERY_MINUTES,OPEN_AFTER_MINUTES,esslDevices,machineAlertsDue,machineAlertText,machineLiveText,machineFinding} from './biometric-live-rules.mjs';
 import {createBiometricLive,handshake} from './biometric-live.mjs';
 import {createApi} from './app.mjs';
@@ -103,6 +103,16 @@ test('who is told and who confirms: the six seniors, and Virat, Vinod or Rohit',
  assert.deepEqual([...CONFIRM_LOGINS].sort(),['rohitkarade','vinodpinjarkar','viratsing','viratsingh']);
  assert.ok(mayConfirm('RohitKarade'));assert.ok(mayConfirm('viratsing'));assert.ok(!mayConfirm('stupal'));assert.ok(!mayConfirm('majri.hr'));
  assert.deepEqual(extraLogins(' Dhruv.P , x, dhruv.p ,bad login'),['dhruv.p']);
+});
+
+test('an hour nothing was counted in is left out of the scorecard',()=>{
+ // Down from 3:57 pm India time; the list first came at 5:57 pm, so 3 PM and 4 PM were never counted.
+ const from='2026-12-21T10:27:00Z',to='2026-12-21T12:42:00Z',counted=new Set(['2026-12-21T17','2026-12-21T18']); // to 6:12 pm
+ assert.equal(countedMinutes(from,to,counted),72);
+ assert.equal(countedMinutes(from,to,new Set()),0);
+ assert.equal(countedMinutes(from,to,new Set(['2026-12-21T15',...counted,'2026-12-21T16'])),135);
+ const outage={site:'Jayant OB',startedAt:from,endedAt:null,alerts:0};
+ assert.equal(scorecard([outage],to,counted)[0].minutes,72);assert.equal(scorecard([outage],to)[0].minutes,135);
 });
 
 test('the month\'s scorecard adds each site\'s hours under the head they count for',()=>{
