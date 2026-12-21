@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api} from './api';
 import './approvalMaster.css';
 /* Approval Master › Employee Transfer: Site HR (from location) → PM (from location) → Office HR → Regional HR Head → Director. */
@@ -16,7 +17,7 @@ export default function TransferFlowMaster({grant}:{grant:string}){
  const edit=(s:SiteRow,change:Partial<Draft>)=>setDrafts(old=>({...old,[s.code]:{...draftOf(s),...old[s.code],...change}}));
  const save=(s:SiteRow)=>action(async()=>{await api(grant,'transfer-flows','POST',{scope:'site',code:s.code,...draftOf(s)});setDrafts(old=>{const next={...old};delete next[s.code];return next;});},`${s.name}: approvers saved.`);
  const ready=data?.sites.filter(s=>s.siteHr&&s.pm).length||0;
- const shown=data?.sites.filter(s=>s.name.toLowerCase().includes(find.trim().toLowerCase()))||[];
+ const shown=data?.sites.filter(s=>matchesSmartSearch(find,s.name))||[];
  return <>
   <section className="data-card" aria-label="Employee transfer approval"><h2>Employee Transfer – Approval flow</h2>
    <ol className="am-route" aria-label="Transfer approval route"><li>Site HR (from location)</li><li>PM (from location)</li><li>Office HR</li><li>Regional HR Head</li><li>Director – final, any one</li></ol>
@@ -34,7 +35,7 @@ export default function TransferFlowMaster({grant}:{grant:string}){
    </form>}
   </section>
   {data&&<section className="data-card" aria-label="Approvers by location">
-   <div className="am-bar"><div><h3>Approvers at the “from” location</h3><span className={`am-pill ${ready?'ok':'warn'}`}>{ready} of {data.sites.length} ready</span></div><div><input type="search" className="am-search" aria-label="Find a site" placeholder="Find a site…" value={find} onChange={e=>setFind(e.target.value)}/></div></div>
+   <div className="am-bar"><div><h3>Approvers at the “from” location</h3><span className={`am-pill ${ready?'ok':'warn'}`}>{ready} of {data.sites.length} ready</span></div><div><input type="search" className="am-search" data-smart-search aria-label="Find a site" placeholder="Find a site…" value={find} onChange={e=>setFind(e.target.value)}/></div></div>
    <div className="am-table-wrap"><table className="am-table" aria-label="Transfer approvers by site">
     <thead><tr><th>Site</th><th>Site HR (comma separated)</th><th>PM (comma separated)</th><th>Status</th><th><span className="sr-only">Save</span></th></tr></thead>
     <tbody>{shown.map(s=>{const d=draftOf(s),set=Boolean(s.siteHr&&s.pm);return <tr key={s.code}>

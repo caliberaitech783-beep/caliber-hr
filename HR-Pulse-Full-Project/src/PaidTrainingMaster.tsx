@@ -1,4 +1,5 @@
 import {useEffect,useState,type FormEvent} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {GraduationCap,Plus,RefreshCw,Search} from 'lucide-react';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -86,7 +87,7 @@ export default function PaidTrainingMaster({grant}:{grant:string}){
  const sites=[...new Set(forms.map(form=>form.site).filter(Boolean))].sort();
  const needle=query.trim().toLowerCase();
  const shown=forms.filter(form=>(!month||daysInMonth(form,month)>0)&&(!site||form.site===site)
-  &&(!needle||[form.employeeId,form.name,form.trainer,form.vehicle,form.designation].some(value=>String(value||'').toLowerCase().includes(needle))));
+  &&matchesSmartSearch(needle,form.employeeId,form.name,form.trainer,form.vehicle,form.designation));
  /* With a month chosen the days and amount are the part inside that month, as Payroll Processing takes them. */
  const part=(form:Form)=>{const d=daysInMonth(form,month);return {days:d,amount:month?Math.round(d*form.rate*100)/100:form.amount};};
  const active=shown.filter(form=>!form.cancelledAt);
@@ -102,7 +103,7 @@ export default function PaidTrainingMaster({grant}:{grant:string}){
    <div className="mp-kpi"><span>Amount{month?` in ${monthName(month)}`:''}</span><strong>{loading?'…':rupees(total)}</strong></div></div>
   <div className="mp-bar"><label>Month<select aria-label="Month" value={month} onChange={event=>setMonth(event.target.value)}><option value="">All months</option>{months.map(m=><option key={m} value={m}>{monthName(m)}</option>)}</select></label>
    <label>Site<select aria-label="Site" value={site} onChange={event=>setSite(event.target.value)}><option value="">All sites</option>{siteNameChoices(sites,site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
-   <input type="search" aria-label="Search the paid training list" placeholder="Search ID, name or trainer" value={query} onChange={event=>setQuery(event.target.value)}/>
+   <input type="search" aria-label="Search the paid training list" data-smart-search placeholder="Search ID, name or trainer" value={query} onChange={event=>setQuery(event.target.value)}/>
    <Pills label="Show" options={[{value:'active',label:'Active'},{value:'all',label:'With cancelled'}]} value={showCancelled?'all':'active'} onChange={value=>setShowCancelled(value==='all')}/>
    <span className="mp-grow"/>
    <button type="button" className="shift-refresh" style={{marginLeft:0}} aria-label="Refresh the paid training list" disabled={loading||busy} onClick={()=>void load()}><RefreshCw size={18}/></button>

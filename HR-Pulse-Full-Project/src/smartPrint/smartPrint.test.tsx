@@ -139,7 +139,7 @@ it('opens on A3 landscape in Big; a saved report keeps its own paper, an old aut
   writeCurrent('x',defaultSettings(columns));
   const key=Object.keys(localStorage).find(name=>name.endsWith(':x:current'))!;
   localStorage.setItem(key,JSON.stringify({columns:['id','name'],filters:[],search:'asha',sort:null,serial:true,page:'A4 portrait'}));
-  expect(readCurrent('x',columns)).toMatchObject({columns:['id','name'],search:'asha',page:'A3 landscape',font:'big'});
+  expect(readCurrent('x',columns)).toMatchObject({columns:['id','name'],search:'',page:'A3 landscape',font:'big'});
   writeCurrent('x',{...defaultSettings(columns),page:'A4 portrait',font:'normal'});
   expect(readCurrent('x',columns)).toMatchObject({page:'A4 portrait',font:'normal'});
 });

@@ -1,4 +1,5 @@
 import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {createPortal} from 'react-dom';
 import {CheckCircle2,Download,FileUp,Lock,LockOpen,RefreshCw,Repeat,Search,Trash2,TriangleAlert,Upload,X} from 'lucide-react';
 import {api,type Lookup} from './api';
@@ -369,7 +370,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
  }
  useEffect(()=>{if(initial)void load();},[]); // eslint-disable-line react-hooks/exhaustive-deps
  const needle=search.trim().toLowerCase();
- const people=useMemo(()=>(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.biometricId,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle))),[data,needle]);
+ const people=useMemo(()=>(data?.people||[]).filter(p=>matchesSmartSearch(needle,p.code,p.name,p.biometricId,p.designation,p.department)),[data,needle]);
  const employeeDays=useMemo(()=>exactEmployeeDays(people),[people]);
  const picked=open&&data?data.people.find(p=>p.biometricId===open.person):undefined,pickedDay=picked?.days.find(d=>d.date===open!.date);
  const lockedSet=useMemo(()=>new Set(locks.map(item=>item.day)),[locks]),pastDays=data?.dates.filter(day=>day<today)||[],unlockedDays=pastDays.filter(day=>!lockedSet.has(day)),lockedDays=data?.dates.filter(day=>lockedSet.has(day))||[];
@@ -427,7 +428,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
    <label>From<input type="date" value={from} max={to||today} onChange={e=>setFrom(e.target.value)}/></label>
    <label>To<input type="date" value={to} min={from} max={today} onChange={e=>setTo(e.target.value)}/></label>
    <button type="button" className="roster-save" disabled={Boolean(rangeError)||loading} onClick={()=>void load()}><RefreshCw className={loading?'spin':''}/>{data?'Show again':'Show attendance'}</button>
-   {data&&<label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
+   {data&&<label className="dat-search"><Search/><input type="search" aria-label="Search employee" data-smart-search placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
    {data&&<span className="roster-seg" role="group" aria-label="Day boxes"><button type="button" aria-pressed={!times} onClick={()=>setTimes(false)}>Codes only</button><button type="button" aria-pressed={times} onClick={()=>setTimes(true)}>Codes + In / Out</button></span>}
    {data&&<button type="button" disabled={exporting||!data.people.length} onClick={()=>void exportExcel()}><Download/>{exporting?'Preparing…':'Download Excel'}</button>}
    {<button type="button" aria-pressed={mapping} onClick={()=>setMapping(v=>!v)}><Repeat/>Old ID → New ID</button>}

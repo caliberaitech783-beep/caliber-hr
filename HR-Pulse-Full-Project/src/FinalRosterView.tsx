@@ -1,4 +1,5 @@
 import {ExternalLink,RefreshCw} from 'lucide-react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {useEffect,useRef,useState} from 'react';
 import {api} from './api';
 import RosterStepTable,{type Column} from './RosterStepTable';
@@ -64,7 +65,7 @@ export default function FinalRosterView({grant}:{grant:string}){
   <PulseIIPayrollPage name="Final Attendance Roster"/>
  </>;
 
- const people=(roster?.people||[]).filter(p=>p.category===source&&(!query||(p.employeeId+' '+p.name+' '+(p.designation||'')).toLowerCase().includes(query.toLowerCase())));
+ const people=(roster?.people||[]).filter(p=>p.category===source&&matchesSmartSearch(query,p.employeeId,p.name,p.designation));
  const chosen=roster?.people.find(p=>p.number===person);
  const show=(mark?:string)=>roster?.marks.find(m=>m.mark===mark)?.show||mark||'';
  const meaning=(mark?:string)=>roster?.marks.find(m=>m.mark===mark)?.label||'';
@@ -143,7 +144,7 @@ export default function FinalRosterView({grant}:{grant:string}){
    <RosterStepTable title={`Step 2 · ${site} · ${card?'Trip card':'Biometric'} attendance · ${monthName(month)}`} about={card?'Drivers and operators, from the trip cards. A mark in a dashed outline is a day the Directors have not locked yet: shown, not counted. Press a line for the rule behind each day.':'Other staff, from the biometric punches. Press a line for the In and Out of each day.'}
     label="Person by date" fileName={`Final Attendance Roster ${site} ${month}`} columns={rosterColumns} rows={people} rowKey={p=>p.number} picked={person} onPick={p=>setPerson(p.number)} empty="No one to show.">
     <div className="hfr-tools">
-     <label>Search<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="ID, name or designation"/></label>
+     <label>Search<input type="search" data-smart-search value={query} onChange={e=>setQuery(e.target.value)} placeholder="ID, name or designation"/></label>
     </div>
     <p className="hfr-legend">{roster.marks.map(m=><span key={m.mark}><span className={markClass(m.mark)}>{show(m.mark)}</span> {m.label}</span>)}{card&&<span><span className="hfr-mark hfr-p is-provisional">P</span> Dashed outline: from the trip cards, day not locked by the Directors yet (not counted)</span>}</p>
    </RosterStepTable>

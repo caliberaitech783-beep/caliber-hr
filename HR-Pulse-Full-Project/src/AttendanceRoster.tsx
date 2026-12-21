@@ -1,4 +1,5 @@
 import {Fragment,useEffect,useMemo,useRef,useState,type Dispatch,type SetStateAction} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {ArrowDown,ArrowUp,ArrowUpDown,ChevronDown,Download,Filter,Lock,Printer,RefreshCw,Save,Search,X} from 'lucide-react';
 import {api,type Lookup} from './api';
 import type {AttendanceRow} from './misAttendanceModel';
@@ -229,7 +230,7 @@ export default function AttendanceRoster({grant,rows,dates,today,policy=DEFAULT_
  const tripState=trip.key===key?trip:{status:'loading' as const,message:'Reading trip cards…',rows:null};
  const groups=useMemo(()=>buildRoster(rows,tripState.rows,dates,today,policy),[rows,tripState.rows,dates,today,policy]);
  const needle=search.trim().toLowerCase();
- const shown=groups.filter(g=>(!site||g.site===site)&&(!department||g.department===department)&&(!needle||[g.name,g.code,g.designation,g.department].some(v=>v?.toLowerCase().includes(needle))));
+ const shown=groups.filter(g=>(!site||g.site===site)&&(!department||g.department===department)&&matchesSmartSearch(needle,g.name,g.code,g.designation,g.department));
  return <RosterTable groups={shown} dates={dates} view="compare" trip={tripState} monthly={monthly} from={from} to={to} loading={loading} error={error}/>;
 }
 

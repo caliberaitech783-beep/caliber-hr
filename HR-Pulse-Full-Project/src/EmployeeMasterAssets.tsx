@@ -1,4 +1,5 @@
 import {Suspense,lazy,useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {CheckCircle2,FileText,Laptop,Monitor,Plus,RefreshCw,Smartphone,Undo2,UserPlus} from 'lucide-react';
 import {api} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
@@ -9,7 +10,7 @@ import {employeeNumber} from '../server/employee-number.mjs';
 const AssetGiveForm=lazy(()=>import('./AssetGiveForm'));
 const AssetIdentify=lazy(()=>import('./AssetIdentify'));
 const AssetSheet=lazy(()=>import('./AssetSheet'));
-import {ASSET_COLUMNS,assetRows,searchKey,type Handover} from './assetForm';
+import {ASSET_COLUMNS,assetRows,type Handover} from './assetForm';
 import './shift-master.css';
 import './employee-assets.css';
 
@@ -44,8 +45,8 @@ export function assetText(a:HeldAsset){
     +(a.lost?` · lost, recovery ${rupees(a.recoveryAmount||0)}`:a.issuedOn?` · since ${dmy(a.issuedOn)}`:'');
 }
 /** Everything a search of the list may find an asset by: its numbers, the holder and the accessories' serials. */
-const assetSearchText=(a:HeldAsset)=>searchKey([a.holder?.code,a.holder?.name,a.tag,a.serial,a.makeModel,a.name,a.category,...Object.values(a.ident||{}),
-  ...(a.handover?.accessories||[]).map(x=>x.serial)].join(' '));
+const assetSearchParts=(a:HeldAsset)=>[a.holder?.code,a.holder?.name,a.tag,a.serial,a.makeModel,a.name,a.category,...Object.values(a.ident||{}),
+  ...(a.handover?.accessories||[]).map(x=>x.serial)];
 
 type Props={grant:string;rows:Person[];first:number;mode:'page'|'with';onMode:(mode:'page'|'with')=>void;siteCode:string;siteLabel:string;query:string};
 export default function EmployeeMasterAssets({grant,rows,first,mode,onMode,siteCode,siteLabel,query}:Props){
@@ -68,15 +69,14 @@ export default function EmployeeMasterAssets({grant,rows,first,mode,onMode,siteC
     return ()=>{alive=false;};},[grant,revision]);
   const byNumber=useMemo(()=>{const map=new Map<string,HeldAsset[]>();for(const a of held??[]){const list=map.get(a.number)||[];list.push(a);map.set(a.number,list);}return map;},[held]);
   // "Only those with assets" lists the holders of the site and search chosen; the search finds any number of the asset.
-  const shownAssets=useMemo(()=>{const q=searchKey(query);return (held??[]).filter(a=>(!siteCode||a.holder?.siteCode===siteCode)&&(!q||assetSearchText(a).includes(q)));},[held,siteCode,query]);
+  const shownAssets=useMemo(()=>{return (held??[]).filter(a=>(!siteCode||a.holder?.siteCode===siteCode)&&matchesSmartSearch(query,assetSearchParts(a)));},[held,siteCode,query]);
   const people:Person[]=mode==='page'?rows:[...new Map(shownAssets.map(a=>[a.number,{employeeId:a.holder?.code||a.number,name:a.holder?.name||'',site:a.holder?.site||''}])).values()];
   const assetsOf=(person:Person)=>byNumber.get(employeeNumber(person.employeeId))||[];
   const cell=(person:Person,type?:string)=>assetsOf(person).filter(a=>type?a.category===type:!(MAIN_TYPES as readonly string[]).includes(a.category));
   const {sorted,sort,onSort}=useTableSort(people,(p,key)=>key==='total'?assetsOf(p).length:(p as Record<string,unknown>)[key]);
   const readAll=()=>({columns:ASSET_COLUMNS,rows:assetRows(mode==='page'?rows.flatMap(assetsOf):shownAssets)});
   const count=(held??[]).length,unsigned=(held??[]).filter(a=>a.handover&&!a.handover.signed&&!a.lost).length;
-  const q=searchKey(query);
-  const keptShown=kept.filter(k=>!q||searchKey([k.tag,k.serial,k.makeModel,k.name,k.category,k.code,k.employee].join(' ')).includes(q));
+  const keptShown=kept.filter(k=>matchesSmartSearch(query,k.tag,k.serial,k.makeModel,k.name,k.category,k.code,k.employee));
   function show(next:View,employeeId=''){setView(next);setMessage('');if(next==='give'){setGiveFor(employeeId);setGiveKey(k=>k+1);}}
   return <div className="ea-section">
     <div className="ea-views"><Pills label="Assets view" value={view} onChange={v=>show(v)} options={[{value:'list',label:'Employees and assets'},{value:'give',label:'Give an asset'},{value:'find',label:'Identify an asset'}]}/></div>

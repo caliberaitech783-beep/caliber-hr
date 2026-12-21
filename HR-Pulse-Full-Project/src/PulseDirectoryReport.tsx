@@ -1,4 +1,5 @@
 import {siteDisplayName} from './siteNames';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {useEffect,useState} from 'react';
 import {pulse,downloadBlob} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -22,7 +23,7 @@ export default function PulseDirectoryReport({grant,employeeGroup}:{grant?:strin
  const base=(data?.rows||[]).filter(row=>ids.has(row.siteId));
  const departments=[...new Set(base.map(row=>row.department).filter(Boolean))].sort();
  const designations=[...new Set(base.filter(row=>!department||row.department===department).map(row=>row.designation).filter(Boolean))].sort();
- const rows=base.filter(row=>(!department||row.department===department)&&(!designation||row.designation===designation)&&(!search||[row.employeeId,row.name,row.designation].some(value=>value.toLowerCase().includes(search.toLowerCase()))));
+ const rows=base.filter(row=>(!department||row.department===department)&&(!designation||row.designation===designation)&&matchesSmartSearch(search,row.employeeId,row.name,row.designation,row.department,row.site));
  /* One-click heading sorting (owner, 30 Nov 2026, sorting audit); Serial No counts the lines as shown. */
  const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>row[key as keyof Person]);
  const position=new Map(rows.map((row,index)=>[row,index]));
@@ -80,7 +81,7 @@ export default function PulseDirectoryReport({grant,employeeGroup}:{grant?:strin
      </select>
     </label>
     <label>Name or employee ID
-     <input aria-label="Search Pulse employees" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search directory…"/>
+     <input aria-label="Search Pulse employees" data-smart-search value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search directory…"/>
     </label>
    </div>
    <div className="table-scroll" role="region" aria-label="Region employee details table" tabIndex={0}>

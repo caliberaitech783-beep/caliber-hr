@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useState,type FormEvent} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {Plus,RefreshCw,Search,Star,UserCheck,X} from 'lucide-react';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -86,8 +87,7 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
   if(job&&!p.jobs.includes(job))return false;
   if(regionF&&!p.near.some(n=>sitesForFit.find(s=>s.name===n)?.region===regionF))return false;
   if(siteF&&p.site!==siteF)return false;
-  const q=query.trim().toLowerCase();
-  return !q||[p.name,p.ref,p.site,p.home,p.service?.designation||''].join(' ').toLowerCase().includes(q);
+  return matchesSmartSearch(query,p.name,p.ref,p.site,p.home,p.service?.designation);
  });
  const regionOf=(name:string)=>sitesForFit.find(s=>s.name===name)?.region||'';
  const siteCounts=(region:string)=>{const n=new Map<string,number>();for(const p of people)if(p.site&&(!region||!regionOf(p.site)||regionOf(p.site)===region))n.set(p.site,(n.get(p.site)||0)+1);
@@ -130,7 +130,7 @@ export default function TalentPool({grant,onStep}:{grant:string;onStep?:(step:Ta
     <select aria-label="Job" value={job} onChange={e=>setJob(e.target.value)}><option value="">All jobs</option>{JOBS.map(j=><option key={j.job}>{j.job}</option>)}</select>
     <select aria-label="Region" value={regionF} onChange={e=>{const r=e.target.value;setRegionF(r);if(r&&siteF&&regionOf(siteF)&&regionOf(siteF)!==r)setSiteF('');}}><option value="">NCL and WCL</option><option>NCL</option><option>WCL</option></select>
     <select aria-label="Site" value={siteF} onChange={e=>setSiteF(e.target.value)}><option value="">All sites</option>{counted(siteOptions,siteF).map(o=><option key={o.value} value={o.value}>{o.label} ({o.count})</option>)}{siteF&&!siteOptions.some(o=>o.name===siteF)&&<option value={siteF}>{site(siteF)} (0)</option>}</select>
-    <label className="tp-search"><Search size={15}/><input type="search" aria-label="Search the pool" placeholder="Name, TF no., Employee ID, site" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    <label className="tp-search"><Search size={15}/><input type="search" aria-label="Search the pool" data-smart-search placeholder="Name, TF no., Employee ID, site" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <label className="tp-check"><input type="checkbox" checked={older} onChange={e=>setOlder(e.target.checked)}/> Show older too{!older&&data.olderCount?` (${data.olderCount})`:''}</label>
     <span className="mp-note">{shown.length} of {people.length}</span></div>
    <div className="mp-table-wrap"><table className="mp-table tp-table"><thead><tr>

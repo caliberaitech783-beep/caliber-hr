@@ -1,4 +1,5 @@
 import {useState,type FormEvent} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {Download,Pencil,Plus,Trash2} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {downloadExcel} from './excelFiles';
@@ -27,7 +28,7 @@ export default function MachineMaster({grant,machines,sites,canManage,onSaved,on
  const [form,setForm]=useState<{mode:'add'|'edit';draft:Draft}|null>(null),[busy,setBusy]=useState(false),[deleting,setDeleting]=useState<Machine|null>(null);
  const options=siteOptions(sites,machines);
  const words=search.trim().toLowerCase();
- const rows=machinesForSite(machines,site).filter(m=>!words||[m.siteName,m.machineNo,m.name,m.location,m.serial,m.ipAddress,m.make,m.model].join(' ').toLowerCase().includes(words)).sort(byNo);
+ const rows=machinesForSite(machines,site).filter(m=>matchesSmartSearch(words,m.siteName,m.machineNo,m.name,m.location,m.serial,m.ipAddress,m.make,m.model)).sort(byNo);
  const {sorted,sort,onSort}=useTableSort(rows,machineSortValue);
 
  async function save(event:FormEvent<HTMLFormElement>){
@@ -54,7 +55,7 @@ export default function MachineMaster({grant,machines,sites,canManage,onSaved,on
     <option value={ALL_SITES}>All sites</option>{siteIdChoices(options,site===ALL_SITES||site===UNASSIGNED?'':site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}
     {canManage&&<option value={UNASSIGNED}>Not assigned to a site</option>}
    </select></label>
-   <label>Search<input type="search" value={search} placeholder="Name, serial, IP, make…" onChange={e=>setSearch(e.target.value)}/></label>
+   <label>Search<input type="search" data-smart-search value={search} placeholder="Name, serial, IP, make…" onChange={e=>setSearch(e.target.value)}/></label>
    <span role="status">{rows.length} machine{rows.length===1?'':'s'}</span>
    <button type="button" disabled={!rows.length} onClick={exportExcel}><Download/>Export Excel</button>
    {canManage&&<button type="button" className="primary" disabled={busy||form?.mode==='add'} onClick={()=>{setForm({mode:'add',draft:empty(site===ALL_SITES||site===UNASSIGNED?'':site)});onError('');}}><Plus/>Add machine</button>}

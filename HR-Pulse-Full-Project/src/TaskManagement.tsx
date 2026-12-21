@@ -1,4 +1,5 @@
 import {downloadExcel} from './excelFiles';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useState,type DragEvent} from 'react';
 import {Download,MapPin,Plus,RefreshCw,Send,Users,X} from 'lucide-react';
 import {api} from './api';
@@ -66,7 +67,7 @@ const noLogin=(p:Person|undefined)=>!!p&&p.login===false;
 /** People grouped by department, the groups by size (biggest first). */
 const byDepartment=(list:Person[],fallback='HR Pulse logins')=>[...list.reduce((m,p)=>{const d=p.department||fallback;return m.set(d,[...(m.get(d)||[]),p]);},new Map<string,Person[]>())]
  .sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]));
-const matches=(p:Person,query:string)=>!query||`${p.name} ${p.employeeId||''} ${p.designation||''} ${p.department||''} ${p.role}`.toLowerCase().includes(query.toLowerCase());
+const matches=(p:Person,query:string)=>matchesSmartSearch(query,p.name,p.employeeId,p.designation,p.department,p.role);
 const toBase64=(file:File)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).replace(/^data:[^,]*,/,''));r.onerror=()=>reject(new Error('The file could not be read.'));r.readAsDataURL(file);});
 
 function Avatar({actor,name,small}:{actor:string;name:string;small?:boolean}){return <span className={'tm-av'+(small?' s':'')} style={{background:colorOf(actor)}} title={name}>{initials(name)}</span>;}
@@ -165,7 +166,7 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
 
  /* ---------- Team status ---------- */
  const teamView=()=>{
-  let ps=people.filter(p=>!teamSearch||p.name.toLowerCase().includes(teamSearch.toLowerCase()));
+  let ps=people.filter(p=>matchesSmartSearch(teamSearch,p.name));
   const S=Object.fromEntries(ps.map(p=>[p.actor,stats(p.actor)]));
   // A long C-Directory list (a Director sees everyone): the people with no task wait behind a button.
   const idle=ps.length>60&&!teamSearch?ps.filter(p=>p.fromDir&&!S[p.actor].mine.length):[];
@@ -199,7 +200,7 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  };
 
  /* ---------- All tasks ---------- */
- const listRows=visible.filter(FILTERS[listFilter][1]).filter(t=>(!category||t.category===category)&&(!search||`${t.title} ${t.number} ${name(t.assignee)} ${t.site}`.toLowerCase().includes(search.toLowerCase())))
+ const listRows=visible.filter(FILTERS[listFilter][1]).filter(t=>(!category||t.category===category)&&matchesSmartSearch(search,t.title,t.number,name(t.assignee),t.site))
   .sort((a,b)=>Number(!open(a))-Number(!open(b))||a.due.localeCompare(b.due));
  async function download(){
   const lines=listRows.map(t=>({Task:t.number,'What':t.title,Type:t.category,Location:t.site,'Given to':name(t.assignee),'Given by':name(t.givenBy),
@@ -209,7 +210,7 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  }
  const listView=()=><>
   <div className="tm-bar"><div className="tm-seg wrap">{Object.entries(FILTERS).map(([k,f])=><button key={k} className={listFilter===k?'on':''} onClick={()=>setListFilter(k)}>{f[0]} <span className="tm-muted tm-small">{visible.filter(f[1]).length}</span></button>)}</div></div>
-  <div className="tm-bar"><input type="search" aria-label="Search tasks" placeholder="Search task, person, location, T-number" value={search} onChange={e=>setSearch(e.target.value)}/>
+  <div className="tm-bar"><input type="search" aria-label="Search tasks" data-smart-search placeholder="Search task, person, location, T-number" value={search} onChange={e=>setSearch(e.target.value)}/>
    <select aria-label="Type of work" value={category} onChange={e=>setCategory(e.target.value)}><option value="">All types of work</option>{data.categories.map(c=><option key={c}>{c}</option>)}</select>
    <button className="tm-btn" style={{marginLeft:'auto'}} onClick={()=>void download()} disabled={!listRows.length}><Download size={15}/> Download Excel</button></div>
   <div className="tm-scroll"><table className="tm-tbl"><thead><tr><th>Task</th><th>Given to</th><th>Location</th><th>Finish by</th><th>Status</th><th>Steps</th><th>Priority</th></tr></thead><tbody>
@@ -275,7 +276,7 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
   for(const list of kids.values())list.sort((a,b)=>a.name.localeCompare(b.name));
   const director=dirTeam.length>0&&dirTeam.every(p=>!p.depth);
   const query=orgSearch.trim().toLowerCase();
-  const found=query?dirTeam.filter(p=>`${p.name} ${p.designation} ${p.department} ${p.place}`.toLowerCase().includes(query)):[];
+  const found=query?dirTeam.filter(p=>matchesSmartSearch(query,p.name,p.designation,p.department,p.place)):[];
   const dim=(p:Person)=>!!location&&location!==NO_LOCATION&&!!site&&!localAt(p,site);
   const node=(p:Person,level:number):React.ReactElement=>{
    const key=p.dirKey||p.actor,children=deep?kids.get(key)||[]:[],isOpen=folded[key]===undefined?level<(director?1:2):!folded[key];

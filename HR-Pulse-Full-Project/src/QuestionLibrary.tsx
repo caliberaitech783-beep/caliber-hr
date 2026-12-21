@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {Check,Pencil,Plus,RefreshCw,Search,Trash2,Users} from 'lucide-react';
 import {api} from './api';
 import {SidePanel} from './MasterParts';
@@ -30,7 +31,7 @@ export default function QuestionLibrary({grant,notice}:{grant:string;notice:(mes
  const departments=useMemo(()=>[...new Set(rows.filter(r=>r.department!==COMMON_DEPARTMENT).map(r=>r.department))].sort((a,b)=>a.localeCompare(b)),[rows]);
  const shown=useMemo(()=>rows.filter(r=>!department||r.department===department||r.department===COMMON_DEPARTMENT)
   .filter(r=>status==='all'||(status==='confirm'?r.toConfirm>0:r.status===status))
-  .filter(r=>!query.trim()||`${r.department} ${r.designation}`.toLowerCase().includes(query.trim().toLowerCase())),[rows,department,status,query]);
+  .filter(r=>matchesSmartSearch(query,r.department,r.designation)),[rows,department,status,query]);
  if(!list&&error)return <section className="data-card"><p role="alert">{error}</p><button type="button" className="rc-ghost" onClick={()=>void load()}>Try again</button></section>;
  if(!list)return <section className="data-card"><p role="status">Reading the Question Library…</p></section>;
  const posts=rows.filter(r=>r.department!==COMMON_DEPARTMENT),total=(r:LibraryRow)=>r.counts.W+r.counts.T+r.counts.H;
@@ -47,7 +48,7 @@ export default function QuestionLibrary({grant,notice}:{grant:string;notice:(mes
    <div className="rc-bar">
     <label className="ql-filter">Department<select value={department} onChange={e=>setDepartment(e.target.value)}><option value="">All departments</option>{departments.map(d=><option key={d}>{d}</option>)}</select></label>
     <label className="ql-filter">Status<select value={status} onChange={e=>setStatus(e.target.value as StatusFilter)}><option value="all">All</option><option value="DRAFT">Draft, not checked</option><option value="CHECKED">Checked</option><option value="confirm">With questions to confirm</option></select></label>
-    <label className="rc-search"><Search size={15}/><input aria-label="Search designations" placeholder="Designation or department" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    <label className="rc-search"><Search size={15}/><input aria-label="Search designations" data-smart-search placeholder="Designation or department" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <button type="button" className="rc-ghost" onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button>
     {list.canEditAll&&<button type="button" className="rc-ghost" onClick={()=>setHeads(true)}><Users size={15}/> Department heads</button>}
    </div>

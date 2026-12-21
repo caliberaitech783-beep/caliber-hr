@@ -1,4 +1,5 @@
 import {useRef,useEffect,useState,type FormEvent} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {createPortal} from 'react-dom';
 import './payroll.css';
 import {api,downloadBlob} from './api';
@@ -231,7 +232,7 @@ export function SheetSlips({grant}:{grant:string}){
     downloadBlob(r.name,base64Blob(r.data,'application/pdf'));
   });
   const wanted=search.trim().toLowerCase();
-  const people=(result?.people||[]).filter(p=>!wanted||(p.slip.employee.code+' '+p.slip.employee.name).toLowerCase().includes(wanted));
+  const people=(result?.people||[]).filter(p=>matchesSmartSearch(wanted,p.slip.employee.code,p.slip.employee.name));
   return <details className="payroll-send payroll-bulk" open><summary>Payslips from Salary Processing (all employees)</summary>
     <p>Everyone on the salary sheet saved in Salary Processing for the site and month, imported employees and drivers included, with the same figures as the sheet. A sheet the Directors have not approved gives provisional payslips.</p>
     <div className="payroll-verify"><label>Site<select value={site} onChange={e=>setSite(e.target.value)}>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
@@ -250,7 +251,7 @@ export function SheetSlips({grant}:{grant:string}){
     </div>}
     {result&&result.sheets.length>0&&<>
       <p role="status">{result.sheets.map(s=>`${s.calcNo} (${s.stage})`).join(' · ')} · {result.people.length} payslip{result.people.length===1?'':'s'}{result.sheets.some(s=>!s.approved)?' · provisional until the Directors approve':''}</p>
-      <div className="payroll-verify"><label>Find<input value={search} placeholder="Employee ID or name" onChange={e=>setSearch(e.target.value)}/></label>
+      <div className="payroll-verify"><label>Find<input value={search} placeholder="Employee ID or name" data-smart-search onChange={e=>setSearch(e.target.value)}/></label>
         <button disabled={!!busy} onClick={()=>void zip()}>{busy==='zip'?'Preparing…':'Download all PDFs (ZIP)'}</button>
         <button disabled={!!busy||!result.people.length} onClick={()=>setPrinting(result.people.map(p=>p.slip))}>Print all</button></div>
       <div className="table-scroll"><table data-smart-print-list="sheet-payslips"><thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Paid days</th><th>Gross</th><th>Deductions</th><th>Net pay</th><th>Payslip</th></tr></thead>

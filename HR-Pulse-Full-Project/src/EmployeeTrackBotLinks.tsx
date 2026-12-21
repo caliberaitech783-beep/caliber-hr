@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api} from './api';
 import {deliveryText,botName,botLinkValue} from './TrialStatusBotLinks';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -24,7 +25,7 @@ export default function EmployeeTrackBotLinks({grant}:{grant:string}){
   catch(e){setError((e as Error).message);}finally{setMaking('');}}
  const people=data?.people||[],waiting=people.filter(p=>!p.connected),reachable=waiting.filter(p=>p.via);
  const term=search.trim().toLowerCase();
- const shown=people.filter(p=>(stage==='All'||p.roles.some(role=>role.startsWith(stage+' ·')))&&(!term||p.actor.includes(term)||String(p.name||'').toLowerCase().includes(term)||p.roles.join(' ').toLowerCase().includes(term)));
+ const shown=people.filter(p=>(stage==='All'||p.roles.some(role=>role.startsWith(stage+' ·')))&&matchesSmartSearch(term,p.actor,p.name,p.roles));
  const {sorted,sort,onSort}=useTableSort(shown,(p,key)=>botLinkValue(p,key,sent));
  const linkCell=(p:Person)=>{
   if(sent)return <>{p.status}{p.url&&<> <input readOnly aria-label={`Join link for ${p.actor}`} value={p.url} onFocus={e=>e.currentTarget.select()} style={{width:'14em'}}/></>}</>;
@@ -46,7 +47,7 @@ export default function EmployeeTrackBotLinks({grant}:{grant:string}){
    :<button className="primary" disabled={busy||data.configured===false} onClick={()=>setConfirming(true)}>Send join links to all ({waiting.length})</button>)}
   {data&&!waiting.length&&<p>Everyone on the route has joined the Employee Track bot.</p>}
   {data&&<div className="module-tabs" aria-label="Show step">{['All',...EMPLOYEE_TRACK_ROUTE].map(name=><button key={name} type="button" className={stage===name?'selected':''} aria-pressed={stage===name} onClick={()=>setStage(name)}>{name}</button>)}</div>}
-  {data&&<label>Search<input type="search" value={search} placeholder="Login, name or site" onChange={e=>setSearch(e.target.value)}/></label>}
+  {data&&<label>Search<input type="search" data-smart-search value={search} placeholder="Login, name or site" onChange={e=>setSearch(e.target.value)}/></label>}
   {data&&<div className="table-scroll" role="region" aria-label="People on the new employee route" tabIndex={0}><table><thead><tr><SortableHeader scope="col" label="Pulse login" sortKey="login" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Name" sortKey="name" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Step · site" sortKey="step" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Employee Track bot" sortKey="bot" sort={sort} onSort={onSort}/><SortableHeader scope="col" label={sent?'Result':'Can reach on'} sortKey="reach" sort={sort} onSort={onSort}/>{!sent&&<SortableHeader scope="col" label="Link delivery" sortKey="delivery" sort={sort} onSort={onSort}/>}</tr></thead>
    <tbody>{sorted.map(p=><tr key={p.actor}><td>{p.actor}</td><td>{p.name||'—'}</td><td>{p.roles.map(role=><div key={role}>{role}</div>)}</td><td>{p.connected?'✅ Joined':'Not yet'}</td>
     {sent?<td>{linkCell(p)}</td>:<><td>{p.connected?'—':botName(p.via)||'No HR bot'}</td><td>{linkCell(p)}</td></>}</tr>)}</tbody></table></div>}

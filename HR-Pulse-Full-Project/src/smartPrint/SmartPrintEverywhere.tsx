@@ -1,12 +1,14 @@
 import {useEffect, useState, type RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import SmartPrintToolbar from './SmartPrintToolbar';
+import SmartSearchBox from './SmartSearchBox';
 import {activeFilters, applySettings, listKey, pageFilters, readTable, tableTitle, type SpColumn} from './smartPrintModel';
-import {SETTINGS_EVENT, readCurrent} from './smartPrintStore';
+import {SETTINGS_EVENT, clearSearches, readCurrent} from './smartPrintStore';
 
 /* The action buttons of Pulse on every list (owner, 1 Dec 2026: Smart Print everywhere, "and also action button as it
  * is pulse.cmll.in"). Every table shown in the workspace gets, just above it, "N of M records", Actions ▾ and
  * Print/Export ▾ (SmartPrintToolbar). Actions › Filter hides the lines that do not match on the screen too.
+ * Smart Search (owner, 21 Dec 2026) stands before them on every list whose page has no search box for it (ownSearch).
  * A list with its own toolbar says so with data-smart-print="manual" (Employee Master); a table that must never get
  * one says data-smart-print="off". Tables in a dialog and tables with no line are skipped. */
 
@@ -32,7 +34,17 @@ function paged(table: HTMLTableElement) {
   const box=table.closest('section,.data-card')||table.parentElement?.parentElement;
   return Boolean(box&&[...box.querySelectorAll('button')].some(button=>/^(previous|next|prev|›|‹|»|«)$/i.test(button.textContent?.trim()||'')));
 }
-type Entry = {id: number; table: HTMLTableElement; anchor: HTMLElement; list: string; title: string; columns: SpColumn[]; shown: number; total: number};
+/** The lists a page searches with its own box: each box marked data-smart-search is for the first list after it. */
+export function ownSearch(host: Element, tables: readonly HTMLTableElement[]) {
+  const own=new Set<HTMLTableElement>();
+  for(const box of host.querySelectorAll('[data-smart-search]')){
+    if(box.closest('table,[role="dialog"],dialog,.modal'))continue;
+    const list=tables.find(table=>box.compareDocumentPosition(table)&Node.DOCUMENT_POSITION_FOLLOWING);
+    if(list)own.add(list);
+  }
+  return own;
+}
+type Entry = {id: number; table: HTMLTableElement; anchor: HTMLElement; list: string; title: string; columns: SpColumn[]; shown: number; total: number; search: boolean; onePage: boolean};
 
 /** Hides the lines that do not pass the list's filters and search; gives back how many are shown. */
 function filterScreen(entry: Pick<Entry,'table'|'list'|'columns'>) {
@@ -74,11 +86,12 @@ export default function SmartPrintEverywhere({root,pageName}: {root: RefObject<H
       for(const [table,entry] of known){
         if(!tables.has(table)||!table.isConnected||!entry.anchor.isConnected){entry.anchor.remove();known.delete(table);}
       }
+      const own=ownSearch(host,[...host.querySelectorAll('table')].filter(table=>tables.has(table)||table.matches('[data-smart-print="manual"]')||table.closest('[data-smart-print="manual"]')));
       for(const table of tables){
-        const old=known.get(table);
+        const old=known.get(table),search=!own.has(table),onePage=paged(table);
         if(old){
           const count=filterScreen(old);
-          if(count.shown!==old.shown||count.total!==old.total)known.set(table,{...old,...count});
+          if(count.shown!==old.shown||count.total!==old.total||search!==old.search||onePage!==old.onePage)known.set(table,{...old,...count,search,onePage});
           continue;
         }
         const block=anchorBlock(table);
@@ -89,7 +102,7 @@ export default function SmartPrintEverywhere({root,pageName}: {root: RefObject<H
         const title=tableTitle(table,pageName),columns=readTable(table).columns;
         // A step of a step report names its list itself: its title changes with the site or date pressed, its saved columns must not.
         const named=table.closest('[data-smart-print-list]')?.getAttribute('data-smart-print-list')||title;
-        const entry={id:++ids,table,anchor,title,columns,list:listKey(named,columns),shown:0,total:0};
+        const entry={id:++ids,table,anchor,title,columns,list:listKey(named,columns),shown:0,total:0,search,onePage};
         known.set(table,{...entry,...filterScreen(entry)});
       }
       publish();
@@ -117,16 +130,16 @@ export default function SmartPrintEverywhere({root,pageName}: {root: RefObject<H
         entry.anchor.remove();
         entry.table.querySelectorAll(`[${HIDDEN}]`).forEach(row=>{row.removeAttribute(HIDDEN);(row as HTMLElement).style.removeProperty('display');});
       }
-      known.clear();
+      known.clear();clearSearches();
     };
   },[root,pageName]);
-  return <>{entries.map(entry=>createPortal(<SmartPrintToolbar
+  return <>{entries.map(entry=>createPortal(<>{entry.search&&<SmartSearchBox title={entry.title} list={entry.list} shown={entry.shown} total={entry.total} onePage={entry.onePage}/>}<SmartPrintToolbar
     title={entry.title}
     subtitle={[entry.title===pageName?'':pageName,pageFilters(entry.table)].filter(Boolean).join(' · ')}
     list={entry.list}
     columns={entry.columns}
     count={{shown:entry.shown,total:entry.total}}
-    note={paged(entry.table)?'Only the lines on this page of the list are printed. Go to the other pages, or use the page\'s own Export, for the rest.':undefined}
+    note={entry.onePage?'Only the lines on this page of the list are printed. Go to the other pages, or use the page\'s own Export, for the rest.':undefined}
     read={()=>{const read=readTable(entry.table);return {columns:read.columns,rows:read.rows};}}
-  />,entry.anchor,String(entry.id)))}</>;
+  /></>,entry.anchor,String(entry.id)))}</>;
 }

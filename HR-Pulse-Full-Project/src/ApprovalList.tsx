@@ -2,6 +2,7 @@
    request with the ones waiting for this login first, and Approve / Reject of ticked leave and OD lines. A line at an OTP
    step or at the leave flow's last step (charge handed over) is opened one at a time, as are all gate passes. */
 import {Fragment,useEffect,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api,type Lookup} from './api';
 import {approvalActionLabel,approvalProgress,progressView,ProgressSteps,type ApprovalRow} from './RequestProgress';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -42,8 +43,7 @@ export default function ApprovalList<T extends ApprovalLine>({kind,rows,actor,gr
     ?[['Approve',waiting.filter(a=>a.stage===0).length],['Record gate out',waiting.filter(a=>a.stage===1).length],['Record back in',waiting.filter(a=>a.stage===2).length],['Completed',count(a=>a.state==='APPROVED')],['Rejected',count(a=>a.state==='REJECTED')]]
     :[['Waiting for me',waiting.length],['Submitted by me',count(a=>a.state==='PENDING'&&a.requested_by===actor)],['Approved',count(a=>a.state==='APPROVED')],['Rejected',count(a=>a.state==='REJECTED')]];
 
-  const text=search.trim().toLowerCase();
-  const filtered=rows.filter(a=>(!text||[a.code,a.name,nameOf(a),codeOf(a)].join(' ').toLowerCase().includes(text))
+  const filtered=rows.filter(a=>matchesSmartSearch(search,a.code,a.name,nameOf(a),codeOf(a))
     &&(!status||(status==='MINE'?mine(a):a.state===status))&&(!site||a.data.siteId===site)&&(!from||endOf(a)>=from)&&(!to||!!startOf(a)&&startOf(a)<=to))
     .sort((a,b)=>Number(mine(b))-Number(mine(a)));
   const siteIds=[...new Set(rows.map(a=>String(a.data.siteId||'')).filter(Boolean))];
@@ -69,7 +69,7 @@ export default function ApprovalList<T extends ApprovalLine>({kind,rows,actor,gr
   return <div className="leave-list">
     <dl className="leave-counts" aria-label="Approvals by stage">{tiles.map(([label,n])=><div key={label}><dt>{label}</dt><dd>{n.toLocaleString('en-IN')}</dd></div>)}</dl>
     <div className="filter-bar">
-      <input type="search" className="leave-search" aria-label="Search approvals" placeholder="Search code or name" value={search} onChange={e=>setSearch(e.target.value)}/>
+      <input type="search" className="leave-search" data-smart-search aria-label="Search approvals" placeholder="Search code or name" value={search} onChange={e=>setSearch(e.target.value)}/>
       <select aria-label="Filter by status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option value="MINE">Waiting for me</option><option value="PENDING">Pending</option><option value="APPROVED">{gate?'Completed':'Approved'}</option><option value="REJECTED">Rejected</option></select>
       <select aria-label="Site / Office" value={site} onChange={e=>setSite(e.target.value)}><option value="">All sites / offices</option>{siteChoices(siteIds,id=>({value:id,name:byId.get(id)?.name||id,code:byId.get(id)?.code}),site).map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select>
       <label>From<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>

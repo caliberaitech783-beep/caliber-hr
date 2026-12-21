@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {Download,FileUp,KeyRound,Lock,RefreshCw,Save,Search,Trash2,TriangleAlert,Upload} from 'lucide-react';
 import {api,type Lookup} from './api';
 import {downloadExcel,excelAccept} from './excelFiles';
@@ -192,7 +193,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const tabCounts=useMemo(()=>Object.fromEntries(TABS.map(([id])=>[id,all.filter(r=>lists[id][0][2](r.d,r.p)).length])) as Record<Tab,number>,[all,lists]);
  const chosen=list.find(f=>f[0]===filter)||list[0];
  const needle=search.trim().toLowerCase(),test=chosen[2];
- const rows=useMemo(()=>all.filter(({p,d})=>test(d,p)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))),[all,test,needle]);
+ const rows=useMemo(()=>all.filter(({p,d})=>test(d,p)&&matchesSmartSearch(needle,p.code,p.name,p.designation)),[all,test,needle]);
  const remarkOf=(d:RectDay,p:RectPerson)=>listRemark(tab,d,p);
  function pickTab(next:Tab){setTab(next);setFilter(lists[next][0][0]);setShown(PAGE);}
  /* One-click heading sorting (owner, 30 Nov 2026, sorting audit): display only. The Excel export, Save All and the
@@ -248,14 +249,14 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
    {tab==='sheet'&&<p className="rect-tab-note rect-tab-note-sheet"><b>The manual sheet says P or HD, but biometric has no punch that day</b>. A line marked Directors' OTP can be changed to P*, as in Rectification. A person with no punch in any of these dates cannot be changed. Device outage (DO) days are not listed.</p>}
    <div className="attendance-filters">
     <label>Show<select aria-label="Show" value={chosen[0]} onChange={e=>{setFilter(e.target.value);setShown(PAGE);}}>{list.map(([id,label])=><option key={id} value={id}>{label} ({n(counts[id])})</option>)}</select></label>
-    <label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>{setSearch(e.target.value);setShown(PAGE);}}/></label>
+    <label className="dat-search"><Search/><input type="search" data-smart-search aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>{setSearch(e.target.value);setShown(PAGE);}}/></label>
     <button type="button" disabled={!rows.length||Boolean(busy)} onClick={()=>void exportExcel()}><Download/>{busy==='export'?'Preparing…':'Export Excel'}</button>
     {tab!=='dat'&&<button type="button" disabled={Boolean(busy)||!data.approval?.canRequest} onClick={()=>rectificationInput.current?.click()}><FileUp/>{busy==='import'?'Reading…':'Import Rectification Excel'}</button>}
     <input ref={rectificationInput} type="file" hidden accept={excelAccept} aria-label="Rectification Excel file" onChange={e=>void importRectifications(e.target.files)}/>
    </div>
    {importErrors.length>0&&<div className="roster-warn rect-import-preview" role="alert"><b>{n(importErrors.length)} imported row{importErrors.length===1?'':'s'} need correction:</b><ul>{importErrors.slice(0,10).map(e=><li key={e}>{e}</li>)}</ul>{importErrors.length>10&&<p>And {n(importErrors.length-10)} more. Correct the Excel and import it again.</p>}</div>}
    <RectificationOtp key={data.approval?.pending?.id||'none'} grant={grant} site={site} data={data} saveAllSignal={saveAllSignal} imported={imported}
-    view={{key:tab+'|'+chosen[0]+'|'+needle,label:(tab==='rectify'?'':TABS.find(t=>t[0]===tab)![1]+' › ')+chosen[1],corrected:chosen[0]==='corrected',test:(p,d)=>test(d,p)&&(!needle||[p.code,p.name,p.designation].some(v=>v?.toLowerCase().includes(needle)))}} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
+    view={{key:tab+'|'+chosen[0]+'|'+needle,label:(tab==='rectify'?'':TABS.find(t=>t[0]===tab)![1]+' › ')+chosen[1],corrected:chosen[0]==='corrected',test:(p,d)=>test(d,p)&&matchesSmartSearch(needle,p.code,p.name,p.designation)}} onApplied={async text=>{setMessage(text);setImported(undefined);setImportErrors([]);await load();}}/>
    <SmartPrintToolbar title={TABS.find(t=>t[0]===tab)![1]} subtitle={`${site} · ${show(from)} to ${show(to)} · ${chosen[1]}`} list={listKey('Rectification '+tab,RECT_EXPORT_COLUMNS)} columns={RECT_EXPORT_COLUMNS}
     count={{shown:Math.min(shown,rows.length),total:rows.length}} note="Every line of this list is printed, also those below Show more."
     read={()=>({columns:RECT_EXPORT_COLUMNS,rows:rectificationLines(rows,remarkOf,(d,p)=>d.manual||(tab==='dat'&&!p.inExcel?'Not in sheet':''))})}/>
@@ -328,7 +329,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
   }catch(e){setProblem((e as Error).message);}finally{setRefreshing(false);}
  }
  const needle=search.trim().toLowerCase();
- const people=(data?.people||[]).filter(p=>!needle||[p.code,p.name,p.designation,p.department].some(v=>v?.toLowerCase().includes(needle)));
+ const people=(data?.people||[]).filter(p=>matchesSmartSearch(needle,p.code,p.name,p.designation,p.department));
  const locked=new Set(data?.locks.map(l=>l.day)),open=data?data.dates.length-locked.size:0;
  const TOTALS:[string,keyof FinalPerson['totals']][]=[['Present','present'],['PL (paid)','leave'],['L (not paid)','unpaidLeave'],['OD','od'],['VTC','vtc'],['PH','ph'],['WO','wo'],['Absent','absent']];
  // The Employee and total columns sort (owner, 30 Nov 2026, sorting audit); the date columns stay plain and the Excel keeps its order.
@@ -341,7 +342,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  }
  return <>
   <div className="attendance-filters">{filters}
-   {data&&<label className="dat-search"><Search/><input type="search" aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
+   {data&&<label className="dat-search"><Search/><input type="search" data-smart-search aria-label="Search employee" placeholder="Employee ID, name, designation…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
    {data&&<button type="button" disabled={!data.people.length} onClick={()=>void exportExcel()}><Download/>Download Excel</button>}
    {data&&data.locks.length>0&&<button type="button" disabled={refreshing} onClick={()=>void refreshLocked()} title="Bring approved leave, OD, holidays, OUT-only punches and first In → last Out days (from 1 Nov 2026) into locked days"><RefreshCw/>{refreshing?'Refreshing…':'Refresh leave / OD / punches on locked days'}</button>}</div>
   {notes}

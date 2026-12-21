@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {RefreshCw,Save} from 'lucide-react';
 import {api} from './api';
 import './rectification.css';
@@ -34,7 +35,7 @@ export default function RectificationOtpMaster({grant}:{grant:string}){
  }
  const ready=data?.rows.filter(l=>(drafts.get(l.site)?.officeHr||'').trim()).length||0;
  return <section className="data-card rect-otp-master" aria-label="Rectification OTP">
-  <div className="am-bar"><div><h2>Rectification OTP</h2></div>{data&&<div><input type="search" className="am-search" aria-label="Find a site" placeholder="Find a site…" value={find} onChange={e=>setFind(e.target.value)}/></div>}</div>
+  <div className="am-bar"><div><h2>Rectification OTP</h2></div>{data&&<div><input type="search" className="am-search" data-smart-search aria-label="Find a site" placeholder="Find a site…" value={find} onChange={e=>setFind(e.target.value)}/></div>}</div>
   <p className="help-text">Biometric Attendance › Rectification: Edit is locked. For each site, the Office HR below may select the changes, request the Directors' OTP on CMLLHRBOT and enter it. A site not saved here uses the Office HR of the Trial Hierarchy. Only a head office login (every site) can change this.</p>
   {problem&&<p className="error" role="alert">{problem}</p>}
   {message&&<p className="attendance-success" role="status">{message}</p>}
@@ -42,7 +43,7 @@ export default function RectificationOtpMaster({grant}:{grant:string}){
    <p className="help-text" role="status">{ready} of {data.rows.length} sites have an Office HR.</p>
    <div className="am-table-wrap"><table className="am-table" aria-label="Rectification OTP route by site">
     <thead><tr><th>Site</th><th>Office HR who can request (Pulse usernames, comma separated)</th><th>Directors who get the OTP</th><th>Status</th>{data.canWrite&&<th><span className="sr-only">Save</span></th>}</tr></thead>
-    <tbody>{data.rows.filter(l=>l.site.toLowerCase().includes(find.trim().toLowerCase())).map(l=>{const d=drafts.get(l.site)!,set=Boolean(d.officeHr.trim());return <tr key={l.site}>
+    <tbody>{data.rows.filter(l=>matchesSmartSearch(find,l.site)).map(l=>{const d=drafts.get(l.site)!,set=Boolean(d.officeHr.trim());return <tr key={l.site}>
      <td>{l.site}</td>
      <td>{data.canWrite?<input aria-label={`Office HR for ${l.site}`} value={d.officeHr} placeholder="sanketdeshkar, damini" onChange={e=>edit(l.site,{officeHr:e.target.value})}/>:(l.officeHr.join(', ')||'—')}</td>
      <td>{data.directors.map(x=><label key={x.username} className="rect-otp-director"><input type="checkbox" disabled={!data.canWrite} aria-label={`${x.name} for ${l.site}`} checked={d.directors.has(x.username)}

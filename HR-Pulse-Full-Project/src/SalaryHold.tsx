@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useState,type FormEvent} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {PauseCircle,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -69,7 +70,7 @@ export function SalaryHold({grant,actor}:{grant:string;actor:string}){
  useEffect(()=>{setOtp(null);setReleased('');setHolding(null);if(role)void loadReview();},[chosen,month]);
 
  const rows=review?.rows||[];
- const shown=useMemo(()=>{const needle=query.trim().toLowerCase();return needle?rows.filter(r=>(r.employeeId+' '+r.name+' '+(r.hold?.remark||'')).toLowerCase().includes(needle)):rows;},[rows,query]);
+ const shown=useMemo(()=>{return rows.filter(r=>matchesSmartSearch(query,r.employeeId,r.name,r.hold?.remark));},[rows,query]);
  const{sorted,sort,onSort}=useTableSort(shown,sortValue);
  const total=(key:'gross'|'deductions'|'net'|'exGratia'|'toPay')=>shown.reduce((sum,r)=>sum+(Number(r[key])||0),0);
  const body=()=>({site:review?.site,month,scheme:review?.scheme,calcNo:review?.run?.calcNo});
@@ -123,7 +124,7 @@ export function SalaryHold({grant,actor}:{grant:string;actor:string}){
    <label>Location *<select value={chosen} onChange={e=>setChosen(e.target.value)} disabled={!sheets.length}>
     {!sheets.length&&<option value="">No salary saved for this month</option>}
     {sheets.map(s=><option key={sheetKey(s)} value={sheetKey(s)}>{s.site}{s.schemeLabel?' · '+s.schemeLabel:''} · {s.stage}{s.onHold?` · ${s.onHold} on hold`:''}</option>)}</select></label>
-   <label>Search<input value={query} placeholder="Employee ID, name or remark" onChange={e=>setQuery(e.target.value)}/></label>
+   <label>Search<input value={query} placeholder="Employee ID, name or remark" data-smart-search onChange={e=>setQuery(e.target.value)}/></label>
    <button type="button" className="shift-refresh" aria-label="Refresh the salary sheet" disabled={loading||busy} onClick={()=>{void loadSheets(chosen);void loadReview();}}><RefreshCw/></button>
   </div>
   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="shift-success" role="status">{message}</p>}

@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api} from './api';
 import {employeeLine,myTurn,trialLine,type AdditionApproval,type Line,type Tab,type WaitingTrial} from './approvalLines';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -66,8 +67,7 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
  const tab:Tab=tabs.some(([key])=>key===chosenTab)?chosenTab:tabs[0]?.[0]||'e';
  const inTab=useMemo(()=>lines.filter(line=>line.tab===tab),[lines,tab]);
  const shown=useMemo(()=>{
-  const q=query.trim().toLowerCase();
-  return inTab.filter(line=>(!q||[line.name,line.code,line.reference,line.designation].join(' ').toLowerCase().includes(q))&&(!site||line.site===site)&&(!department||line.department===department)&&(!designation||line.designation===designation));
+  return inTab.filter(line=>matchesSmartSearch(query,line.name,line.code,line.reference,line.designation)&&(!site||line.site===site)&&(!department||line.department===department)&&(!designation||line.designation===designation));
  },[inTab,query,site,department,designation]);
  const {sorted,sort,onSort}=useTableSort(shown,sortValue);
  const canTick=(line:Line)=>line.tab!=='r'||!!files[line.key];
@@ -224,7 +224,7 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
   <div className="apv-pop" role="dialog" aria-modal="true" aria-labelledby="apv-title">
    <div className="apv-head"><div><h2 id="apv-title">Waiting for your approval</h2><p>{lines.length?<>You are approving as <b>{roles}</b>. {lines.length} waiting{late?`, ${late} for more than 2 days`:''}.</>:'Nothing else is waiting for you.'}</p></div><button type="button" className="apv-x" aria-label="Close" disabled={!!busy} onClick={later}>×</button></div>
    {tabs.length>0&&<div className="apv-tabs" role="tablist">{tabs.map(([key,label])=><button type="button" role="tab" key={key} aria-selected={key===tab} disabled={!!busy} onClick={()=>changeTab(key)}>{label}<b>{count(key)}</b></button>)}</div>}
-   {inTab.length>0&&<div className="apv-tools"><input type="search" aria-label="Search" placeholder="Search name, ID, designation or reference" value={query} onChange={event=>{setQuery(event.target.value);setTicked(new Set());}}/>
+   {inTab.length>0&&<div className="apv-tools"><input type="search" aria-label="Search" data-smart-search placeholder="Search name, ID, designation or reference" value={query} onChange={event=>{setQuery(event.target.value);setTicked(new Set());}}/>
     {filter('Site',site,setSite,'site','All sites')}{filter('Department',department,setDepartment,'department','All departments')}{filter('Designation',designation,setDesignation,'designation','All designations')}</div>}
    {done&&<p className="apv-note ok" role="status">{done}</p>}
    {error&&<p className="apv-note bad" role="alert">{error}</p>}

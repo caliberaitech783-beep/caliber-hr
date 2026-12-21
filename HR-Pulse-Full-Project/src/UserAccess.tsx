@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api,type Profile} from './api';
 import {CATALOG,FIXED,KEYS,LEVELS,cell,effective,keyOf,labelOf,sameCell,type AccessCell,type AccessCells} from '../server/user-access-catalog.mjs';
 import {OFFERED_SITES,offeredSiteLabel} from './offeredSites';
@@ -113,7 +114,7 @@ export default function UserAccess({grant,profile,notice}:{grant:string;profile:
       {own&&<div className="ua-tablewrap"><table><thead><tr><th>Menu</th><th>Access</th></tr></thead><tbody>{KEYS.filter(key=>!FIXED[key]&&own.cells[key]?.lv>0).map(key=><tr key={key}><td>{labelOf(key)}</td><td>{words(own.cells[key])}</td></tr>)}</tbody></table></div>}
       <p className="ua-quiet">Menus, levels and locations are given by a Director or an all-site Admin login. With no location given here, your sites are those of Caliber Pulse.</p></section>;}
   const counts={logins:users.length,set:users.filter(u=>u.mode==='set').length,asBefore:users.filter(u=>u.mode==='asBefore').length,waiting:users.filter(u=>u.mode==='waiting').length};
-  const needle=find.trim().toLowerCase(),shown=users.filter(u=>(!show||(show==='#'+u.mode)||u.role===show)&&(u.actor+' '+u.name+' '+u.sites.join(' ')+' '+placesOf(data.sites||[],u.locations||[]).filter(p=>p.codes.some(c=>(u.locations||[]).includes(c))).map(p=>p.label).join(' ')).toLowerCase().includes(needle));
+  const needle=find.trim().toLowerCase(),shown=users.filter(u=>(!show||(show==='#'+u.mode)||u.role===show)&&matchesSmartSearch(needle,u.actor,u.name,u.sites,placesOf(data.sites||[],u.locations||[]).filter(p=>p.codes.some(c=>(u.locations||[]).includes(c))).map(p=>p.label)));
   const dialog=asking&&<div className="ua-overlay"><div className="ua-dialog" role="dialog" aria-modal="true" aria-label={asking==='copy'?'Copy access':asking==='clear'?'Back to as before':'Save access'}>
     {asking==='copy'?<><h3>Copy access from another user</h3>
       <select aria-label="Copy from" value={copyFrom} onChange={e=>setCopyFrom(e.target.value)}><option value="">Choose a user</option>{users.filter(u=>u.mode==='set'&&u.actor!==user?.actor).map(u=><option key={u.actor} value={u.actor}>{u.name} ({u.actor}) · {u.role||'No role'}</option>)}</select>
@@ -161,7 +162,7 @@ export default function UserAccess({grant,profile,notice}:{grant:string;profile:
         {(!user||menusOn)&&<p className="ua-quiet">▸ opens the sub menus. Delete and Import need Edit. Approving on a page (a loan, an increment) needs Edit on that page. The server refuses a page the login has no right to, even by its address.</p>}</div>
         {(!user||menusOn)&&<ViewAs cells={work} title={'View as '+(user?user.name:'this role')}/>}</div></>
     :tab==='Users'?<div className="ua-card">
-      <div className="ua-bar"><input aria-label="Search a login, name or site" placeholder="Search a login, name or site" value={find} onChange={e=>setFind(e.target.value)}/>
+      <div className="ua-bar"><input aria-label="Search a login, name or site" data-smart-search placeholder="Search a login, name or site" value={find} onChange={e=>setFind(e.target.value)}/>
         <select aria-label="Show" value={show} onChange={e=>setShow(e.target.value)}><option value="">All users</option><option value="#set">Access set</option><option value="#asBefore">As before: every menu</option><option value="#waiting">No role yet</option><option value="#fixed">Fixed (Director, PM, employee)</option>{roles.map(r=><option key={r.name} value={r.name}>Role: {r.name}</option>)}</select>
         <span className="ua-quiet">Showing {shown.length} of {users.length}</span></div>
       <div className="ua-tablewrap"><table><thead><tr><th>User</th><th>Status</th><th>Role</th><th>Locations</th><th>Menus open</th><th>Own changes</th><th>Last changed</th><th data-smart-print="off"></th></tr></thead><tbody>

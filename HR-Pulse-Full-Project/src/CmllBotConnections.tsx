@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api} from './api';
 import './approvalMaster.css';
 
@@ -35,8 +36,7 @@ export default function CmllBotConnections({grant}:{grant:string}){
  }
  const mine=Boolean(account&&account.mtName==='CMLL HR'&&account.mtConnected);
  const people=roster?.people||[],joined=people.filter(p=>p.connected).length;
- const text=search.trim().toLowerCase();
- const shown=people.filter(p=>(only==='all'||p.connected===(only==='yes'))&&[p.actor,...p.roles].some(value=>value.toLowerCase().includes(text)));
+ const shown=people.filter(p=>(only==='all'||p.connected===(only==='yes'))&&matchesSmartSearch(search,p.actor,p.roles));
  return <>
   {roster&&<div className="am-counts" role="group" aria-label="Approvers by connection">
    {([['all','Approvers',people.length],['yes','Joined the bot',joined],['no','Yet to join',people.length-joined]] as const).map(([key,label,count])=><button key={key} type="button" aria-pressed={only===key} onClick={()=>setOnly(key)}><span>{label}</span><b>{count}</b></button>)}
@@ -52,7 +52,7 @@ export default function CmllBotConnections({grant}:{grant:string}){
    {rosterError&&<p>{rosterError}</p>}
    {roster&&<>
     {!roster.configured&&<p role="alert">CMLLHRBOT setup is pending.</p>}
-    <div className="am-bar"><div><h3>Approval connections</h3></div><div><input type="search" className="am-search" aria-label="Find a username, role or location" placeholder="Find username, role or location…" value={search} onChange={event=>setSearch(event.target.value)}/></div></div>
+    <div className="am-bar"><div><h3>Approval connections</h3></div><div><input type="search" className="am-search" data-smart-search aria-label="Find a username, role or location" placeholder="Find username, role or location…" value={search} onChange={event=>setSearch(event.target.value)}/></div></div>
     <div className="am-table-wrap"><table className="am-table" aria-label="Approval connections">
      <thead><tr><th>Pulse username</th><th>Roles and locations</th><th>Connection</th><th>Invite</th></tr></thead>
      <tbody>{shown.map(p=><tr key={p.actor}>

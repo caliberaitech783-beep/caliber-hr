@@ -1,4 +1,5 @@
 import {downloadExcel} from './excelFiles';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {useEffect,useMemo,useState,type ReactNode} from 'react';
 import {Download} from 'lucide-react';
 import {api} from './api';
@@ -152,7 +153,7 @@ export default function AttendanceRegister({grant,mode}:{grant:string;mode:Regis
  const roster=mode==='month'||mode==='week-day'&&weekly;
  const departments=useMemo(()=>[...new Set((current?.rows||[]).filter(r=>!site||r.site===site).map(r=>r.department||'').filter(Boolean))].sort(),[current,site]);
  const needle=search.trim().toLowerCase();
- const rows=(current?.rows||[]).filter(r=>(!site||r.site===site)&&(!needle||[r.name,r.code,r.designation].some(v=>v?.toLowerCase().includes(needle))));
+ const rows=(current?.rows||[]).filter(r=>(!site||r.site===site)&&matchesSmartSearch(needle,r.name,r.code,r.designation));
  const dates=useMemo(()=>datesBetween(range.from,range.to),[range.from,range.to]);
  const title={month:'Monthly attendance register','week-day':weekly?'Weekly attendance register':'Daily attendance register',site:'Site-wise attendance',miss:'Miss punch',gate:'Gate pass deductions'}[mode];
  const dayTable=mode==='week-day'&&!weekly||mode==='miss'||mode==='gate';
@@ -178,7 +179,7 @@ export default function AttendanceRegister({grant,mode}:{grant:string;mode:Regis
    {(mode==='site'||mode==='miss')&&<><label>From<input type="date" value={from} max={to} onChange={e=>e.target.value&&setFrom(e.target.value)}/></label><label>To<input type="date" value={to} min={from} max={today} onChange={e=>e.target.value&&setTo(e.target.value)}/></label></>}
    {mode!=='site'&&<label>Site<select value={site} onChange={e=>{setSite(e.target.value);setDepartment('');}}><option value="">All sites</option>{siteNameChoices(sites,site).map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label>}
    {roster&&<label>Department<select value={department} onChange={e=>setDepartment(e.target.value)}><option value="">All departments</option>{departments.map(d=><option key={d}>{d}</option>)}</select></label>}
-   {mode!=='site'&&<label>Employee<input type="search" value={search} placeholder={roster?'Name, ID, department or designation':'Name, code or designation'} onChange={e=>setSearch(e.target.value)}/></label>}
+   {mode!=='site'&&<label>Employee<input type="search" data-smart-search value={search} placeholder={roster?'Name, ID, department or designation':'Name, code or designation'} onChange={e=>setSearch(e.target.value)}/></label>}
    {!roster&&<span>{loading?'Loading…':current?`${rows.length} employee${rows.length===1?'':'s'}`:''}</span>}
    {mode!=='site'&&!roster&&<button type="button" disabled={!rows.length} onClick={exportExcel}><Download/>Export Excel</button>}
   </div>

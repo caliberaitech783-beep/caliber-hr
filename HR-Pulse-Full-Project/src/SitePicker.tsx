@@ -1,4 +1,5 @@
 import {useState,type ReactNode} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import './approvalMaster.css';
 import {siteChoices} from './offeredSites';
 
@@ -12,8 +13,7 @@ export default function SitePicker({label,items:allItems,filters,selected,onPick
  const byKey=new Map(allItems.map(i=>[i.key,i]));
  const items=siteChoices(allItems,i=>({value:i.key,name:i.name,code:i.key}),byKey.has(selected)?selected:'').map(c=>({...byKey.get(c.value) as SiteItem,name:c.label}));
  const active=filters.some(f=>f.key===filter)?filter:'all';
- const text=query.trim().toLowerCase();
- const shown=items.filter(i=>(active==='all'||i.state===active)&&i.name.toLowerCase().includes(text));
+ const shown=items.filter(i=>(active==='all'||i.state===active)&&matchesSmartSearch(query,i.name));
  const groups=[...new Set(shown.map(i=>i.group))];
  return <>
   <div className="am-counts" role="group" aria-label={`${label} by status`}>
