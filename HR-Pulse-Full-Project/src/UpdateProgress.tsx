@@ -72,8 +72,10 @@ function People({rows,open}:{rows:Person[];open:Open}){
   </table></div>;
 }
 
+/* A site's figure opens straight on Step 3, the names still under Imported from Excel (owner, 21 Dec 2026, with the
+   Step 3 list: "if i will click on 800 … it should be directly open as shown"); Steps 1 and 2 stand above it. */
 export default function UpdateProgress({grant,refresh,spec,open,onClose}:{grant:string;refresh:number;spec:ListSpec;open:Open;onClose:()=>void}){
-  const [place,setPlace]=useState(String(spec.place||'')),[by,setBy]=useState(''),[day,setDay]=useState('');
+  const [place,setPlace]=useState(String(spec.place||'')),[by,setBy]=useState(spec.place?'*':''),[day,setDay]=useState('');
   const ask=new URLSearchParams({tab:'update-progress',drivers:String(spec.drivers||''),group:String(spec.group||''),category:String(spec.category||''),place,by,day});
   const {data,error,busy}=useReport<Progress>(grant,'dashboard?'+ask,refresh);
   const whom=[spec.category||spec.group||(spec.drivers==='yes'?'Drivers':spec.drivers==='no'?'Not drivers':'All employees')].join('');
