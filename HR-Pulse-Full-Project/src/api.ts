@@ -51,7 +51,7 @@ export function csv(columns:string[],rows:Record<string,unknown>[]){
   const cell=(value:unknown)=>{let s=String(value??'');if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
   return '\uFEFF'+[columns.map(cell).join(','),...rows.map(row=>columns.map(key=>cell(row[key])).join(','))].join('\r\n');
 }
-export function download(name:string,value:string){downloadBlob(name,new Blob([value],{type:'text/csv;charset=utf-8'}));}
+export function download(name:string,value:string){downloadBlob(name,new Blob([value],{type:'text/plain;charset=utf-8'}));}
 export function downloadBlob(name:string,blob:Blob){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 export function parseCsv(source:string){
   const text=source.replace(/^\uFEFF/,'');const rows:string[][]=[];let row:string[]=[],cell='',quoted=false;

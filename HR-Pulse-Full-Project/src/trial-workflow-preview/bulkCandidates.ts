@@ -1,4 +1,5 @@
-import {read, SSF, utils, writeFile} from 'xlsx';
+import {read, SSF, utils} from 'xlsx';
+import {gridBuffer, saveExcel} from '../excelFiles';
 import type {AadhaarDetails} from '../geminiOcr';
 import {licenceDate} from './records';
 
@@ -83,12 +84,8 @@ export async function readBulkWorkbook(file: File) {
   return candidates;
 }
 
-export function downloadBulkWorkbook() {
-  const workbook = utils.book_new();
-  const sheet = utils.aoa_to_sheet([headers.map(({label})=>label)]);
-  sheet['!cols'] = headers.map(({label})=>({wch:Math.max(16,label.length+2)}));
-  utils.book_append_sheet(workbook,sheet,'Candidates');
-  writeFile(workbook,'Trial Form - Bulk Candidates.xlsx');
+export async function downloadBulkWorkbook() {
+  saveExcel('Trial Form - Bulk Candidates.xlsx',await gridBuffer(headers.map(({label})=>label),[],{sheetName:'Candidates'}));
 }
 
 export function applyBulkAadhaar(rows: BulkRow[], details: AadhaarDetails) {

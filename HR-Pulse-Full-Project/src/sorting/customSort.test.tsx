@@ -76,15 +76,15 @@ describe('Smart Print: then by, and text size', () => {
   it('keeps a saved second column, drops one the list no longer has, and a plain sort is saved as before', () => {
     expect(normalizeSettings({sort:{key:'site',dir:'asc'},then:[{key:'gone',dir:'asc'},{key:'site',dir:'asc'},{key:'date',dir:'desc'}],font:'big'},columns)).toMatchObject({sort:{key:'site',dir:'asc'},then:[{key:'date',dir:'desc'}],font:'big'});
     const plain=normalizeSettings({sort:{key:'site',dir:'asc'},font:'giant'},columns);
-    expect('then' in plain).toBe(false);expect('font' in plain).toBe(false);
+    expect('then' in plain).toBe(false);expect(plain.font).toBe('big');
     expect(normalizeSettings({then:[{key:'date',dir:'asc'}]},columns).then).toBeUndefined();
     expect(sortList({sort:null,then:[{key:'date',dir:'asc'}]})).toEqual([]);
   });
   it('prints and makes the PDF in a bigger text, unchanged at Normal', () => {
     expect(fontPx(3,'A3 landscape')).toBe(11);expect(fontPx(3,'A3 landscape','big')).toBe(13.75);expect(fontPx(3,'A3 landscape','extra')).toBe(16.5);expect(fontPx(3,'A3 landscape','huge')).toBe(11);
-    const report=(font?: 'big'|'extra')=>buildReport({title:'Check',columns,rows,settings:{...base,page:'A3 landscape',...(font?{font}:{})},printedAt:'06-12-2026, 10:00'});
-    expect(printHtml(report())).toContain('font-size:11px');
-    expect(printHtml(report('extra'))).toContain('font-size:16.5px');
+    const report=(font?: 'big'|'extra')=>buildReport({title:'Check',columns,rows,settings:{...base,page:'A3 landscape',font:font||'normal'},printedAt:'06-12-2026, 10:00'});
+    expect(printHtml(report())).toContain('font-size="8.25"');
+    expect(printHtml(report('extra'))).toContain('font-size="12.38"');
     expect(printHtml(report('extra'))).toContain('@page{size:a3 landscape');
     expect(reportPdf(report()).pages).toBeGreaterThanOrEqual(1);
     expect(reportPdf(report('extra')).pages).toBeGreaterThanOrEqual(reportPdf(report()).pages);

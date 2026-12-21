@@ -1,10 +1,10 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {ArrowDown, ArrowUp, FileSpreadsheet, FileText, Printer, X} from 'lucide-react';
+import {useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
+import {ArrowDown, ArrowUp, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Printer, X} from 'lucide-react';
 import {downloadBlob} from '../api';
 import {
-  FONT_SIZES, PAGE_SIZES, addLayout, applySettings, buildReport,
-  listKey, normalizeSettings, printReport, readLayouts, reportCsv, reportFileName, reportPdf, reportWorkbook,
-  type FontName, type PageName, type SpColumn, type SpLayout, type SpRow, type SpSettings, type SpSort,
+  FONT_SIZES, HEAD_PARTS, addLayout, applySettings, buildReport,
+  layoutReport, listKey, normalizeHead, normalizeSettings, pageSvg, printReport, readLayouts, reportFileName, reportPdf, reportWorkbook,
+  type PageName, type SpColumn, type SpHead, type SpLayout, type SpRow, type SpSettings, type SpSort,
 } from './smartPrintModel';
 import {layoutsKey, readCurrent, smartPrintAccount, writeCurrent} from './smartPrintStore';
 import FilterEditor from './FilterEditor';
@@ -32,11 +32,11 @@ export type TableSmartPrintProps = {
   onClose: () => void;
 };
 
-const PREVIEW_ROWS = 100;
-type Run = 'print'|'pdf'|'excel'|'csv';
+type Run = 'print'|'pdf'|'excel';
 
 
-/** Smart Print for any list: columns, filters, sort, saved layouts; Print, PDF, Excel and CSV from one selection. */
+/** Smart Print for any list: columns, filters, sort, saved layouts; Print, PDF and Excel from one selection.
+ * Full screen (owner, 21 Dec 2026): what to print on the left, the page as it prints on the right. */
 export default function TableSmartPrint({title,subtitle='',columns:givenColumns,rows:givenRows,load,note,initial,list:givenList,focus='print',onClose,accent}: TableSmartPrintProps) {
   const [columns,setColumns]=useState<SpColumn[]>(givenColumns);
   const [rows,setRows]=useState<SpRow[]|undefined>(load?undefined:givenRows||[]);
@@ -126,20 +126,34 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
       const report=buildReport({title,subtitle,columns,rows,settings,printedBy:user.name,accent});
       if(what==='print'){printReport(report,copies);setMessage({text:`Sent ${report.rows.length.toLocaleString('en-IN')} lines to the print window (${settings.page}${copies>1?`, ${copies} copies`:''}). Choose the printer, pages and two-sided printing there.`});}
       else if(what==='pdf'){const pdf=reportPdf(report);downloadBlob(reportFileName(report,'pdf'),pdf.blob);setMessage({text:`PDF of ${pdf.pages} page${pdf.pages===1?'':'s'} downloaded.`});}
-      else if(what==='excel'){downloadBlob(reportFileName(report,'xlsx'),await reportWorkbook(report));setMessage({text:'Excel downloaded, with filter buttons on the headings.'});}
-      else {downloadBlob(reportFileName(report,'csv'),reportCsv(report));setMessage({text:'CSV downloaded.'});}
+      else {downloadBlob(reportFileName(report,'xlsx'),await reportWorkbook(report));setMessage({text:'Excel downloaded, with filter buttons on the headings.'});}
     }catch(error){setMessage({text:error instanceof Error?error.message:'Could not prepare the file.',error:true});}
     finally{setBusy(undefined);}
   }
 
   const ready=Boolean(rows)&&!loadError;
-  return <div className="modal-backdrop smart-print-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
-    <div ref={dialog} className="modal smart-print-table" role="dialog" aria-modal="true" aria-label={`Smart Print: ${title}`} tabIndex={-1}
+  // The page on the right follows a little behind the typing, so a list of thousands of lines stays quick.
+  const later=useDeferredValue(settings);
+  const laid=useMemo(()=>rows&&later.columns.length?layoutReport(buildReport({title,subtitle,columns,rows,settings:later,printedBy:user.name,accent})):null,[rows,later,title,subtitle,columns,user.name,accent]);
+  const [pageAt,setPageAt]=useState(0),[side,setSide]=useState<'set'|'page'>('set'),[zoom,setZoom]=useState(false);
+  const at=laid?Math.min(pageAt,laid.pages.length-1):0;
+  const picture=useMemo(()=>laid?pageSvg(laid,laid.pages[at],true):'',[laid,at]);
+  const head=settings.head||{};
+  const setHead=(next: Partial<SpHead>)=>change({head:normalizeHead({...head,...next})});
+  const sortBy=(key: string)=>change({sort:{key,dir:settings.sort?.key===key&&settings.sort.dir==='asc'?'desc':'asc'},then:(settings.then||[]).filter(level=>level.key!==key)});
+  const pageKind=settings.page.split(' ')[0],landscape=settings.page.endsWith('landscape');
+  return <div className="modal-backdrop smart-print-backdrop full" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
+    <div ref={dialog} className="modal smart-print-table full" role="dialog" aria-modal="true" aria-label={`Smart Print: ${title}`} tabIndex={-1}
       onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();onClose();}}}>
       <header className="stp-head">
         <div><h2>Smart Print</h2><p>{title}{subtitle?` · ${subtitle}`:''}</p></div>
         <button type="button" aria-label="Close Smart Print" onClick={onClose}><X aria-hidden="true"/></button>
       </header>
+      <div className="stp-tabs" role="group" aria-label="Smart Print view">
+        <button type="button" aria-pressed={side==='set'} onClick={()=>setSide('set')}>What to print</button>
+        <button type="button" aria-pressed={side==='page'} onClick={()=>setSide('page')}>See the page</button>
+      </div>
+      <div className={`stp-work show-${side}`}>
       <div className="stp-body">
         {loadError&&<p role="alert" className="error">{loadError}</p>}
         {!rows&&!loadError&&<p role="status">Reading every line of the list…</p>}
@@ -155,6 +169,25 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
             <button type="button" onClick={saveLayout} disabled={!storage}>Save report…</button>
             <button type="button" onClick={deleteLayout} disabled={!layout}>Delete report</button>
             <button type="button" onClick={()=>{setSettings(normalizeSettings({...initial},columns));setLayout('');}}>Reset table</button>
+          </section>
+
+          <section className="stp-panel stp-top" aria-label="Top and bottom of the page">
+            <h3>Top of the page <small>tick to add, untick to remove</small></h3>
+            <div className="stp-ticks">{HEAD_PARTS.map(part=><label key={part.key} className="stp-check"><input type="checkbox" checked={!head.hide?.includes(part.key)}
+              onChange={event=>setHead({hide:event.target.checked?(head.hide||[]).filter(key=>key!==part.key):[...(head.hide||[]),part.key]})}/>{part.label}</label>)}</div>
+            <label>Title on the report<input value={head.title||''} placeholder={title} maxLength={120} onChange={event=>setHead({title:event.target.value})}/></label>
+            <label>Your own line under the title<input value={head.note||''} placeholder="For example: For Directors’ review" maxLength={300} onChange={event=>setHead({note:event.target.value})}/></label>
+            <label>Signatures at the end<input value={head.sign||''} placeholder="For example: Prepared by, Checked by, Approved by" maxLength={200} onChange={event=>setHead({sign:event.target.value})}/></label>
+          </section>
+
+          <section className="stp-panel stp-paper" aria-label="Paper and text size">
+            <h3>Paper</h3>
+            <div className="stp-seg" role="group" aria-label="Paper size">{['A3','A4','Legal'].map(kind=><button key={kind} type="button" aria-pressed={pageKind===kind}
+              onClick={()=>change({page:(kind==='Legal'||landscape?`${kind} landscape`:`${kind} portrait`) as PageName})}>{kind}</button>)}</div>
+            <div className="stp-seg" role="group" aria-label="Paper direction">{['landscape','portrait'].map(way=><button key={way} type="button" disabled={way==='portrait'&&pageKind==='Legal'} aria-pressed={settings.page.endsWith(way)}
+              onClick={()=>change({page:`${pageKind} ${way}` as PageName})}>{way==='landscape'?'Landscape':'Portrait'}</button>)}</div>
+            <h3>Text size</h3>
+            <div className="stp-seg" role="group" aria-label="Text size">{FONT_SIZES.map(font=><button key={font.name} type="button" aria-pressed={(settings.font||'normal')===font.name} onClick={()=>change({font:font.name})}>{font.label}</button>)}</div>
           </section>
 
           <section ref={node=>{panels.current.filter=node;panels.current.sort=node;}} className="stp-panel stp-filters" aria-label="Filters">
@@ -208,37 +241,28 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
             </ol>
           </section>
 
-          <section className="stp-panel stp-preview" aria-label="Print preview">
-            <h3>Preview <small>{kept.length.toLocaleString('en-IN')} of {rows!.length.toLocaleString('en-IN')} lines{kept.length>PREVIEW_ROWS?` · first ${PREVIEW_ROWS} shown, every line is printed`:''}</small></h3>
-            {shown.length?<div className="stp-preview-scroll"><table>
-              <thead><tr>{settings.serial&&<th>Serial No</th>}{shown.map(column=><th key={column.key}>
-                <button type="button" title="Sort by this column" onClick={()=>change({sort:{key:column.key,dir:settings.sort?.key===column.key&&settings.sort.dir==='asc'?'desc':'asc'},then:(settings.then||[]).filter(level=>level.key!==column.key)})}>
-                  {column.label}{settings.sort?.key===column.key?(settings.sort.dir==='asc'?' ▲':' ▼'):''}
-                </button>
-              </th>)}</tr></thead>
-              <tbody>{kept.slice(0,PREVIEW_ROWS).map((row,index)=><tr key={index}>{settings.serial&&<td>{index+1}</td>}{shown.map(column=><td key={column.key}>{row[column.key]}</td>)}</tr>)}
-                {!kept.length&&<tr><td colSpan={shown.length+(settings.serial?1:0)}>No lines match the filters.</td></tr>}</tbody>
-            </table></div>:<p>Select at least one column.</p>}
-          </section>
         </>}
+      </div>
+      <section className="stp-stage" aria-label="Print preview">
+        <div className="stp-stage-bar">
+          <span role="status">{ready?`${kept.length.toLocaleString('en-IN')} of ${rows!.length.toLocaleString('en-IN')} lines · ${shown.length} of ${columns.length} columns · ${settings.page}`:''}</span>
+          {laid&&<div className="stp-pager"><button type="button" aria-label="Previous page" disabled={at===0} onClick={()=>setPageAt(at-1)}><ChevronLeft aria-hidden="true"/></button>
+            <b>Page {at+1} of {laid.pages.length.toLocaleString('en-IN')}</b>
+            <button type="button" aria-label="Next page" disabled={at>=laid.pages.length-1} onClick={()=>setPageAt(at+1)}><ChevronRight aria-hidden="true"/></button>
+            <button type="button" aria-pressed={zoom} onClick={()=>setZoom(!zoom)}>{zoom?'Fit to screen':'Zoom in'}</button></div>}
+        </div>
+        <div className={`stp-desk${zoom?' zoom':''}`}>
+          {!ready?null:!shown.length?<p>Select at least one column.</p>:laid&&<div className="stp-paper-sheet" style={{'--page-ratio':laid.width/laid.height} as CSSProperties} role="img" aria-label={`Page ${at+1} as it prints`}
+            onClick={event=>{const key=(event.target as Element).getAttribute('data-sort');if(key)sortBy(key);}} dangerouslySetInnerHTML={{__html:picture}}/>}
+        </div>
+      </section>
       </div>
       <footer className="stp-foot">
         {message&&<p role={message.error?'alert':'status'} className={message.error?'error':''}>{message.text}</p>}
-        <label>Page
-          <select value={settings.page} onChange={event=>change({page:event.target.value as PageName})}>
-            {PAGE_SIZES.map(page=><option key={page.name} value={page.name}>{page.name}</option>)}
-          </select>
-        </label>
-        <label>Text size
-          <select value={settings.font||'normal'} onChange={event=>change({font:event.target.value as FontName})}>
-            {FONT_SIZES.map(font=><option key={font.name} value={font.name}>{font.label}</option>)}
-          </select>
-        </label>
         <label>Copies<input type="number" min={1} max={99} value={copies} onChange={event=>setCopies(Math.min(99,Math.max(1,Math.trunc(Number(event.target.value))||1)))}/></label>
         <span className="stp-spacer"/>
         <button type="button" onClick={onClose}>Close</button>
-        <button type="button" disabled={!ready||!shown.length||Boolean(busy)} onClick={()=>void run('csv')}><FileText aria-hidden="true"/>CSV</button>
-        <button type="button" disabled={!ready||!shown.length||Boolean(busy)} onClick={()=>void run('excel')}><FileSpreadsheet aria-hidden="true"/>{busy==='excel'?'Preparing…':'Excel'}</button>
+        <button type="button" disabled={!ready||!shown.length||Boolean(busy)} onClick={()=>void run('excel')}><FileSpreadsheet aria-hidden="true"/>{busy==='excel'?'Preparing…':'Excel (.xlsx)'}</button>
         <button type="button" disabled={!ready||!shown.length||Boolean(busy)} onClick={()=>void run('pdf')}><FileText aria-hidden="true"/>{busy==='pdf'?'Preparing…':'PDF'}</button>
         <button type="button" className="primary" disabled={!ready||!shown.length||Boolean(busy)} onClick={()=>void run('print')}><Printer aria-hidden="true"/>Print</button>
       </footer>

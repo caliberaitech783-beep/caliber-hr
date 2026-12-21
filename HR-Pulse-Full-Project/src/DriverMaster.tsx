@@ -66,7 +66,7 @@ function Sources({grant,refresh,open}:{grant:string;refresh:number;open:Open}){
   const total=add(cells,'software','excel'),software=add(cells,'software'),word=drivers==='yes'?'drivers':drivers==='no'?'not drivers':'employees';
   const split:Figure[]=drivers||place?[]:[{key:'drivers',label:'Drivers',of:rows=>add(mine(rows,'yes'),'software','excel'),spec:{k:'driverMaster',drivers:'yes'}},{key:'others',label:'Not drivers',of:rows=>add(mine(rows,'no'),'software','excel'),spec:{k:'driverMaster',drivers:'no'}}];
   return <section className="dm-report" aria-label="Employees and where their data came from">
-    <h3><b>A</b>Employees and where their data came from<small role="status">{busy?'Reading…':data?`as of ${data.asOf}`:''}</small></h3>
+    <h3><b data-smart-print-skip="">A</b>Employees and where their data came from<small role="status">{busy?'Reading…':data?`as of ${data.asOf}`:''}</small></h3>
     {error&&<p role="alert" className="error">{error}</p>}
     {data&&<>
       <div className="dm-cards">{([['','Total employees'],['yes','Total drivers'],['no','Total not drivers']] as const).map(([which,label])=><div key={label}><strong>{say(add(mine(all,which),'software','excel'))}</strong>{label}</div>)}</div>
@@ -93,7 +93,7 @@ function LeftAdded({grant,refresh,open}:{grant:string;refresh:number;open:Open})
   const moved=add(cells,'movedIn','movedOut')>0;
   const paid=data?.payroll;
   return <section className="dm-report" aria-label="Employees left and added">
-    <h3><b>B</b>Employees left and added<small role="status">{busy?'Reading the salary sheets…':data?`as of ${data.asOf}`:''}</small>
+    <h3><b data-smart-print-skip="">B</b>Employees left and added<small role="status">{busy?'Reading the salary sheets…':data?`as of ${data.asOf}`:''}</small>
       {data&&<label>Months<select value={data.month} onChange={event=>setMonth(event.target.value)}>{data.months.map(one=><option key={one.key} value={one.key}>{one.label}</option>)}</select></label>}</h3>
     {error&&<p role="alert" className="error">{error}</p>}
     {data&&<>

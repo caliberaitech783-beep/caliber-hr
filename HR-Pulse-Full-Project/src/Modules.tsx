@@ -134,7 +134,7 @@ export function Records({columns,filters,actionLabel,grant,kind,module,readOnly=
 
   /* OD requests › Export Excel (owner, 1 Dec 2026): every OD the page's search and status show, in the login's sites,
      with readable columns and the approval steps (odExcel.ts). */
-  async function exportOd(){setBusy(true);setError('');try{const all:RecordRow[]=[];for(let current=1;;current++){const result=await api<Listing>(grant,`records/${kind}?page=${current}&search=${encodeURIComponent(search)}&status=${status}&${extraQuery}`);all.push(...result.rows);if(all.length>=result.total||!result.rows.length)break;if(current>=200)throw new Error('Export is limited to 10,000 records. Narrow your search.');}await downloadExcel(`od-requests-${new Date().toISOString().slice(0,10)}.xlsx`,OD_EXPORT_HEADINGS,odExportRows(all,byId));notice(`Exported ${all.length} OD requests`);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  async function exportOd(){setBusy(true);setError('');try{const all:RecordRow[]=[];for(let current=1;;current++){const result=await api<Listing>(grant,`records/${kind}?page=${current}&search=${encodeURIComponent(search)}&status=${status}&${extraQuery}`);all.push(...result.rows);if(all.length>=result.total||!result.rows.length)break;if(current>=200)throw new Error('Export is limited to 10,000 records. Narrow your search.');}await downloadExcel(`od-requests-${new Date().toISOString().slice(0,10)}.xlsx`,OD_EXPORT_HEADINGS,odExportRows(all,byId),{title:'OD requests'});notice(`Exported ${all.length} OD requests`);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
 
   async function smartPrint(){
     const preview=window.open('','_blank');if(!preview){setError('Allow pop-ups to open the print preview.');return;}

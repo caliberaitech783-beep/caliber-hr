@@ -14,7 +14,7 @@ const dayTimes=(day:DatDay)=>day.status==='MP'&&day.box?.length?day.box:day.stat
 /** Other Staff Excel uses the same employee-by-date grid as the page, including each date's code, hours and In / Out. */
 export function otherStaffWorkbook(data:DatRegister){
  const workbook=new ExcelJS.Workbook();
- const sheet=workbook.addWorksheet('Attendance',{views:[{state:'frozen',xSplit:4,ySplit:1}]});
+ const sheet=workbook.addWorksheet('Attendance',{pageSetup:{paperSize:8 as never,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0},views:[{state:'frozen',xSplit:4,ySplit:1}]});
  const fixed=['Sr.','Employee ID','Name','WH'],totals=['P','P short','HD','A','MP','DO','HM','Hours'];
  // One date is a two-cell card: status / worked hours at left, In / Out (or the MP reason) at right.
  // Excel cannot draw the page's rounded corners, but the shared fill and outer border keep the same visual grouping.

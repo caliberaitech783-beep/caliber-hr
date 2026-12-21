@@ -318,10 +318,10 @@ export default function LoanAdvances({grant}:{grant:string}){
     const columns=['Employee ID','Name','Designation','Site','Given at site','Type','Purpose','Sanction date','Issue date','Amount','First deduction','EMI now','Recovered','In salary sheet','Pending','Next due month','Next due','Ends','Status','Remarks'];
     await downloadExcel(`Loan-and-Advances-Register-${today}.xlsx`,columns,sorted.map(r=>({'Employee ID':r.employeeId,Name:r.name,Designation:r.designation,Site:r.d.site,'Given at site':r.site,Type:r.type,
      Purpose:r.purpose,'Sanction date':dmy(r.sanctionDate),'Issue date':dmy(r.issueDate),Amount:r.amount,'First deduction':monthText(r.startMonth),'EMI now':r.d.emiNow,Recovered:r.d.recovered,
-     'In salary sheet':r.d.sheet,Pending:r.d.pending,'Next due month':r.d.next?monthText(r.d.next.month):'','Next due':r.d.next?.amount??'','Ends':r.cancelledAt?'':monthText(r.d.end),Status:r.d.status,Remarks:r.remarks})));
+     'In salary sheet':r.d.sheet,Pending:r.d.pending,'Next due month':r.d.next?monthText(r.d.next.month):'','Next due':r.d.next?.amount??'','Ends':r.cancelledAt?'':monthText(r.d.end),Status:r.d.status,Remarks:r.remarks})),{title:'Loan and Advances · Register'});
    }else{
     const sheet=tabSheet()!;
-    await downloadExcel(`Loan-and-Advances-${sheet.file}.xlsx`,sheet.columns,sheet.rows);
+    await downloadExcel(`Loan-and-Advances-${sheet.file}.xlsx`,sheet.columns,sheet.rows,{title:`Loan and Advances · ${sheet.name}`});
    }
   }catch(e){setError((e as Error).message);}
  }

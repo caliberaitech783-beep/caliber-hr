@@ -121,7 +121,7 @@ function Entries({grant,site:opened,month,date,setDate}:{grant:string;site:Site;
   (people||[]).map(person=>({'Employee ID':person.employeeId,'Employee Name':person.name,'Other Income':'','Other Deduction':'','Remark':''})));
  const exportSaved=()=>void downloadExcel(`other-income-deductions-saved-${site.replace(/[^a-z0-9]+/gi,'-').toLowerCase()}-${month}`,
   ['Employee ID','Employee Name','Department','Entry date','Other Income','Other Deduction','Remark','Entered by'],
-  shown.map(row=>{const person=personOf.get(String(row.number));return {'Employee ID':person?.employeeId||row.number,'Employee Name':row.name,'Department':person?.department||'','Entry date':showDate(row.date),'Other Income':row.otherIncome,'Other Deduction':row.otherDeduction,'Remark':row.remark,'Entered by':row.by||''};}));
+  shown.map(row=>{const person=personOf.get(String(row.number));return {'Employee ID':person?.employeeId||row.number,'Employee Name':row.name,'Department':person?.department||'','Entry date':showDate(row.date),'Other Income':row.otherIncome,'Other Deduction':row.otherDeduction,'Remark':row.remark,'Entered by':row.by||''};}),{title:'Other income and deductions · saved entries',lines:[`${site} · ${monthName(month)}`]});
  const importFile=(chosen?:File)=>{if(!chosen)return;setPreview(null);void work(async()=>{
   if(!/\.xlsx$/i.test(chosen.name))throw new Error('Choose the Excel file (.xlsx) made from the downloaded template.');
   const rows=await readXlsxFile(chosen),text=(cell:unknown)=>String(cell??'').trim();

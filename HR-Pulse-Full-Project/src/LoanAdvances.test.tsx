@@ -333,6 +333,11 @@ it('the full details name who raised and approved each step, when (India time) a
   expect(Object.keys(line)).toEqual(LOAN_EXPORT_COLUMNS.map(c=>c.key));
 });
 
+/** The lines of a sheet under its title lines: the headings are the first line with more than one filled cell. */
+const linesOf=(utils:typeof import('xlsx').utils,sheet:import('xlsx').WorkSheet)=>{
+  const grid=utils.sheet_to_json<unknown[]>(sheet,{header:1}),at=grid.findIndex(row=>row.filter(cell=>cell!==undefined&&cell!=='').length>1);
+  return utils.sheet_to_json<Record<string,unknown>>(sheet,{range:at});
+};
 it('the workbook has the register with full details, then month by month, recoveries, EMI changes and the approval trail',async()=>{
   const sheets=loanWorkbookSheets(rows(),SALARY);
   expect(sheets.map(s=>s.name)).toEqual(['Register (full details)','Month by month','Recoveries','EMI changes','Approvals']);
@@ -355,7 +360,7 @@ it('the workbook has the register with full details, then month by month, recove
   const {read,utils}=await import('xlsx');
   const book=read(new Uint8Array(await blobs[0].arrayBuffer()),{type:'array'});
   expect(book.SheetNames[0]).toBe('Register (full details)');
-  expect(utils.sheet_to_json<Record<string,unknown>>(book.Sheets[book.SheetNames[0]]).map(r=>r.Name)).toEqual(['VINOD SINGH','RAVI SHARMA']);
+  expect(linesOf(utils,book.Sheets[book.SheetNames[0]]).map(r=>r.Name)).toEqual(['VINOD SINGH','RAVI SHARMA']);
 });
 
 /* The same download on the other tabs (owner, 15 Dec 2026: "add the same download to the other loan tabs"). */
@@ -372,7 +377,7 @@ it('month view, site summary and day book each have Print/Export, and their full
     fireEvent.click(screen.getByRole('button',{name:/Download full details/}));
     await waitFor(()=>expect(blobs).toHaveLength(before+1));
     const book=read(new Uint8Array(await blobs[before].arrayBuffer()),{type:'array'});
-    const lines=(name:string)=>utils.sheet_to_json<Record<string,unknown>>(book.Sheets[name]);
+    const lines=(name:string)=>linesOf(utils,book.Sheets[name]);
     return {names:book.SheetNames,lines};
   };
   const LOAN_SHEETS=['Register (full details)','Month by month','Recoveries','EMI changes','Approvals'];

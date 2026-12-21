@@ -22,7 +22,7 @@ it('gives the Approvals queue Print/Export with the forms waiting there', async 
   fireEvent.click(within(bar).getByRole('button',{name:/Print\/Export/}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
   const dialog=await screen.findByRole('dialog');
-  await waitFor(()=>expect(dialog).toHaveTextContent('Queue Candidate'));
+  await waitFor(()=>expect(dialog).toHaveTextContent(/Queue\s*Candidate/));
   expect(dialog).toHaveTextContent('PM – decision');
 });
 
@@ -41,7 +41,7 @@ it('gives Part 2 · Driver Trainer Print/Export with the forms waiting for a res
   fireEvent.click(within(bar).getByRole('button',{name:/Print\/Export/}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
   const dialog=await screen.findByRole('dialog');
-  await waitFor(()=>expect(dialog).toHaveTextContent('Trainer Candidate'));
+  await waitFor(()=>expect(dialog).toHaveTextContent(/Trainer\s*Candidate/));
   expect(dialog).toHaveTextContent('Driver Trainer – result');
 });
 
@@ -63,6 +63,6 @@ it('gives Part 1 · Site HR Print/Export with every form of the site', async () 
   fireEvent.click(within(bar).getByRole('button',{name:/Print\/Export/}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
   const dialog=await screen.findByRole('dialog');
-  await waitFor(()=>expect(dialog).toHaveTextContent('Waiting Candidate'));
-  expect(dialog).toHaveTextContent('Passed Candidate');
+  await waitFor(()=>expect(dialog).toHaveTextContent(/Waiting\s*Candidate/));
+  expect(dialog).toHaveTextContent(/Passed\s*Candidate/);
 });

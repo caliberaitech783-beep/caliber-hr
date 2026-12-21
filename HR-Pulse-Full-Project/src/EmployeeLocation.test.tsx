@@ -1,10 +1,9 @@
 // Form tests exercise file controls without starting the separate OCR engine.
 vi.mock('./paddleOcr',()=>({readPaddlePasses:vi.fn(async()=>({text:'',warning:''})),readPaddleText:vi.fn(async()=>'')}));
-import {writeFile,utils} from 'xlsx';
-import {download,parseCsv} from './api';
+import {read,utils} from 'xlsx';
+import {download,downloadBlob,parseCsv} from './api';
 import {employeeUpdateSections} from './employeeUpdateSections';
-vi.mock('xlsx',async importOriginal=>({...await importOriginal<typeof import('xlsx')>(),writeFile:vi.fn()}));
-vi.mock('./api',async importOriginal=>({...await importOriginal<typeof import('./api')>(),download:vi.fn()}));
+vi.mock('./api',async importOriginal=>({...await importOriginal<typeof import('./api')>(),download:vi.fn(),downloadBlob:vi.fn()}));
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {describe,expect,it,vi} from 'vitest';
 import EmployeeLocation,{aadhaarDetails,lockAadhaarField,matchChecklistDocument,corporateOfficeExportGrid,joiningOfficeData,normalizeEmploymentCategory,resolveCorporateReferences,validCorporateOfficeHeaders} from './EmployeeLocation';
@@ -178,15 +177,15 @@ describe('Employee Master tabs',()=>{
    await screen.findByText('EMP-CSV');
    fireEvent.click(screen.getByRole('button',{name:/Print\/Export/}));
    fireEvent.click(screen.getByRole('menuitem',{name:'Download as Excel'}));
-   await waitFor(()=>expect(writeFile).toHaveBeenCalled());
-   const [workbook,fileName]=vi.mocked(writeFile).mock.calls.at(-1)!;
+   await waitFor(()=>expect(downloadBlob).toHaveBeenCalled());
+   const [fileName,file]=vi.mocked(downloadBlob).mock.calls.at(-1)!,workbook=read(new Uint8Array(await file.arrayBuffer()),{type:'array'});
    expect(fileName).toBe('joining-personal-details.xlsx');
    const grid=utils.sheet_to_json<string[]>(workbook.Sheets[workbook.SheetNames[0]],{header:1});
    expect(grid[0]).toContain('Employee Code');
    expect(grid[1]).toContain('EMP-CSV');expect(grid[1]).toContain('Employee, Example');
    fireEvent.click(screen.getByRole('button',{name:/Print\/Export/}));
    expect(screen.queryByRole('menuitem',{name:'Download as CSV'})).toBeNull();
-  }finally{vi.unstubAllGlobals();vi.mocked(writeFile).mockClear();vi.mocked(download).mockClear();}
+  }finally{vi.unstubAllGlobals();vi.mocked(downloadBlob).mockClear();vi.mocked(download).mockClear();}
  });
 
  it('prints and exports loaded employee details after the print document loads',async()=>{

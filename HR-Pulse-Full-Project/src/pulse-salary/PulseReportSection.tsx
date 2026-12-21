@@ -26,7 +26,7 @@ export default function PulseReportSection({title,description,rows=[],columns=[]
   setMenu('');
   const headings=['Sr. No.',...columns.map(column=>column.label)];
   const out=[...shown,...totals].map((row,i)=>Object.fromEntries([['Sr. No.',i<shown.length?i+1:''],...columns.map(column=>[column.label,plain(column.value(row))])]));
-  void downloadExcel(heading.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'report',headings,out);
+  void downloadExcel(heading.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'report',headings,out,{title:heading,lines:description?[description]:[],totals:totals.length});
  }
  // Only this table is printed: it is copied, as drawn, into a window of its own.
  function print(){
@@ -35,7 +35,7 @@ export default function PulseReportSection({title,description,rows=[],columns=[]
   if(!page||!table.current)return;
   page.document.title=heading;
   const style=page.document.createElement('style');
-  style.textContent='@page{size:landscape;margin:8mm}body{font:11px system-ui}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:3px 5px;text-align:left}small,.cr-sub{display:block;color:#555}button{border:0;background:none;padding:0;font:inherit}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}';
+  style.textContent='@page{size:A3 landscape;margin:8mm}body{font:13px system-ui}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:3px 5px;text-align:left}small,.cr-sub{display:block;color:#555}button{border:0;background:none;padding:0;font:inherit}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}';
   const top=page.document.createElement('h3');top.textContent=heading;
   page.document.head.append(style);
   page.document.body.append(top,page.document.importNode(table.current,true));

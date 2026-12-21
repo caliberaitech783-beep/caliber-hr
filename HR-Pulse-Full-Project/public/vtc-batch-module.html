@@ -65,7 +65,7 @@ h3.sec{font-size:14px;margin:18px 0 8px}
 <header>
   <div><h1>VTC Module</h1><p>Vocational Training Centre — batch schedule, sites &amp; employee strength</p></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <button class="btn" id="csvBtn">Copy as CSV</button>
+    <button class="btn" id="excelBtn">Download Excel</button>
     <button class="btn" id="resetBtn">Reset demo data</button>
     <button class="btn pri" id="newBtn">+ New Batch</button>
   </div>
@@ -281,9 +281,13 @@ $("#tabs").onclick=e=>{const v=e.target.dataset.v;if(!v)return;view=v;document.q
 ["#q","#fSite","#fMonth","#fStatus"].forEach(s=>$(s).addEventListener("input",()=>{if(s==="#fMonth"&&$(s).value)calMonth=new Date($(s).value+"-01T00:00");render()}));
 $("#newBtn").onclick=()=>openFrm();
 $("#resetBtn").onclick=()=>{batches=demo();save();fillFilters();render();toast("Demo data restored")};
-$("#csvBtn").onclick=()=>{const rows=[["Batch No","Start Date","End Date","Days","VTC Centre","Trade","Trainer","Site","Employee","Emp Code","Designation","Status"]];
+/* Excel (.xlsx) made by HR Pulse around this page (src/frameExcel.ts): HR gives no CSV (owner, 21 Dec 2026). */
+$("#excelBtn").onclick=async()=>{const rows=[];
   filtered().forEach(b=>b.emps.forEach(e=>rows.push([b.code,b.start,b.end,days(b),b.centre,b.trade,b.trainer,e.site,e.name,e.code,e.desg,status(b)])));
-  copy(rows.map(r=>r.map(v=>/[",]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':v).join(",")).join("\n"),(rows.length-1)+" rows copied as CSV")};
+  let make=null;try{make=window.parent!==window&&window.parent.hrExcel}catch(e){}
+  if(!make)return toast("Open this page inside HR Pulse to download the Excel");
+  try{await make({name:"VTC-batches",title:"VTC batches",columns:["Batch No","Start Date","End Date","Days","VTC Centre","Trade","Trainer","Site","Employee","Emp Code","Designation","Status"],rows});toast(rows.length+" rows downloaded")}
+  catch(e){toast("The Excel file could not be made: "+e.message)}};
 
 fillFilters();render();
 </script>

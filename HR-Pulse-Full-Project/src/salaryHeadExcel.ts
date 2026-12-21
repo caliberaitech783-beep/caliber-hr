@@ -1,3 +1,4 @@
+import {sheetsBuffer} from './excelFiles';
 import {downloadBlob} from './api';
 import {headCode,type SalaryHead} from '../server/salary-head-rules.mjs';
 
@@ -34,22 +35,17 @@ export function sheetCategory(value:unknown):string{
 }
 
 export async function sampleWorkbook(heads:SalaryHead[],siteName='Dudhichua East OB'):Promise<ArrayBuffer>{
- const {utils,write}=await import('xlsx');
  const active=heads.filter(h=>h.active);
  const sample=(code:string)=>code==='BASIC'?1409:code==='GOVBASIC'?'BASIC':code==='FOODALLOWANCE'?150:'';
  const rows=[[...FIXED_HEADINGS,...active.map(h=>h.code)],
   [siteName,'C','01-10-2026','01-10-2026','VDA revision Oct 2026',...active.map(h=>sample(h.code))]];
- const sheet=utils.aoa_to_sheet(rows);
- sheet['!cols']=rows[0].map(h=>({wch:Math.max(14,String(h).length+4)}));
- const notes=utils.aoa_to_sheet([['How to fill the Salary Head Master import'],
+ const notes=[
   ['One line per site, skill category (A Unskilled, B Semi-Skilled, C Skilled, D Highly Skilled) and effective date.'],
   ['Dates as 01-10-2026, 2026-10-01 or 1 Oct 2026. Arrear From may be blank.'],
   ['One column per head, headed by its Word for Formula. A cell is an amount (1409) or a formula of other heads (BASIC, BASIC * 5 / 100, ROUND(BASIC / 10)).'],
   ['A blank cell leaves that head out of the line.'],
-  ['Heads of the master:'],...active.map(h=>[`${h.code} = ${h.name} (${h.type}, per ${h.per})`])]);
- notes['!cols']=[{wch:110}];
- const book=utils.book_new();utils.book_append_sheet(book,sheet,'Site HPC values');utils.book_append_sheet(book,notes,'How to fill');
- return write(book,{type:'array',bookType:'xlsx'}) as ArrayBuffer;
+  ['Heads of the master:'],...active.map(h=>[`${h.code} = ${h.name} (${h.type}, per ${h.per})`])];
+ return sheetsBuffer('Salary Head Master import',[{name:'Site HPC values',columns:rows[0].map(String),rows:rows.slice(1)},{name:'How to fill',columns:[{label:'How to fill the Salary Head Master import',width:110}],rows:notes}]);
 }
 export async function downloadSample(heads:SalaryHead[],siteName?:string){
  downloadBlob('Salary-Head-Master-Import-Sample.xlsx',new Blob([await sampleWorkbook(heads,siteName)],{type:XLSX}));

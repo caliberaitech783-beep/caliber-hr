@@ -85,3 +85,31 @@
 
 /* Vehicle trial forms › All candidates: the toolbar sits beside the search in the list's head. */
 .trial-overview-export .sp-toolbar{width:auto}
+
+/* Smart Print, full screen (21 Dec 2026): what to print on the left, the page as it prints on the right. */
+.smart-print-backdrop.full{padding:0;place-items:stretch}
+.smart-print-table.full{width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;border-radius:0;grid-template-rows:auto auto minmax(0,1fr) auto}
+.stp-work{grid-row:3;background:#fff;min-height:0;display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr)}
+.smart-print-table.full>.stp-foot{grid-row:4}
+.full .stp-body{border-right:1px solid #e3d8ef;min-height:0}
+.full .stp-filter{grid-template-columns:1fr 1fr}
+.full .stp-column-list{grid-template-columns:1fr;max-height:300px}
+.full .stp-search input,.stp-top input:not([type=checkbox]){width:100%}
+.stp-ticks{display:grid;gap:6px}
+.stp-seg{display:flex;flex-wrap:wrap;gap:6px}
+.smart-print-table .stp-seg button[aria-pressed=true],.smart-print-table .stp-tabs button[aria-pressed=true]{background:#6a2db8;border-color:#6a2db8;color:#fff}
+.stp-tabs{display:none;background:#fff}
+.stp-stage{min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:#e6e0ee}
+.stp-stage-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;font-size:12.5px;color:#4b3a63;background:#f4effa;border-bottom:1px solid #d9cdea}
+.stp-pager{display:flex;align-items:center;gap:8px}
+.stp-desk{container-type:size;overflow:auto;padding:16px;display:grid;place-items:center;color:#4b3a63}
+.stp-paper-sheet{background:#fff;box-shadow:0 4px 22px rgba(40,20,63,.28);aspect-ratio:var(--page-ratio);width:min(100%,calc((100cqh - 32px)*var(--page-ratio)))}
+.stp-paper-sheet svg{display:block;width:100%;height:100%}
+.stp-desk.zoom{place-items:start}
+.stp-desk.zoom .stp-paper-sheet{width:max(1500px,100%)}
+@media (max-width:860px){
+  .stp-tabs{display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid #e3d8ef}.stp-tabs button{flex:1;justify-content:center}
+  .stp-work{grid-template-columns:minmax(0,1fr)}.stp-work.show-set .stp-stage,.stp-work.show-page .stp-body{display:none}
+  .full .stp-body{border-right:0}.full .stp-foot{padding:8px 12px}.full .stp-foot button{flex:1 1 40%;justify-content:center}
+  .stp-desk.zoom .stp-paper-sheet{width:1100px}
+}

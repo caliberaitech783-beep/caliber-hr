@@ -176,7 +176,7 @@ function BiometricIntegration({grant,policy,onNavigate}:{grant:string;policy?:At
  }
  function exportExcel(){
   const rows=(punches?.rows||[]).map(p=>({'Employee code':p.employeeCode,'Employee name':p.employeeName,'Machine ID':p.biometricId,'Name on machine':p.machineName,Date:displayDate(p.date),Time:p.time,'Verified by':verifyLabel(p.verify),'Punch type':punchTypeLabel(p.punchType),Site:p.siteName,Machine:p.deviceName||p.deviceSerial}));
-  downloadExcel(`attendance-${from}-to-${to}.xlsx`,['Employee code','Employee name','Machine ID','Name on machine','Date','Time','Verified by','Punch type','Site','Machine'],rows);
+  downloadExcel(`attendance-${from}-to-${to}.xlsx`,['Employee code','Employee name','Machine ID','Name on machine','Date','Time','Verified by','Punch type','Site','Machine'],rows,{title:'Attendance punches',lines:[`${displayDate(from)} to ${displayDate(to)}`]});
  }
 
  const employees=lookups.filter(x=>x.kind==='employees'),sites=lookups.filter(x=>x.kind==='sites');

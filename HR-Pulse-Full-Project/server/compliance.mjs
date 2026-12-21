@@ -16,6 +16,7 @@ import {SALARY_HOLD_RHR} from './salary-hold.mjs';
 import {SITE_STAFF_REGIONAL_HR,siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {loadPeople,keeper} from './dashboard-data.mjs';
 import {zipFiles} from './zip.mjs';
+import {reportTop,xlsxFile} from './xlsx-file.mjs';
 import {trialSite} from './trial-access.mjs';
 import {createComplianceSalary} from './compliance-salary.mjs';
 import {registerRows,REGISTERS} from './compliance-registers.mjs';
@@ -455,7 +456,8 @@ export function createCompliance(pool,{today=indiaDay,now=Date.now,request=fetch
       const files=[],cover=[['Month','Paper','In the file','Note']];let size=0;
       const add=(name,data,month,paper,note='')=>{const bytes=Buffer.isBuffer(data)?data:Buffer.from(data,'utf8');size+=bytes.length;
         if(size>40*1024*1024)throw fail('The file would pass 40 MB. Choose fewer months.',413);files.push({name,data:bytes});cover.push([month,paper,'Yes',note]);};
-      const csvOf=rows=>'﻿'+rows.map(r=>r.map(v=>{const s=String(v??'');return /^[=+\-@]/.test(s)?`"'${s.replace(/"/g,'""')}"`:/[",\r\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}).join(',')).join('\r\n');
+      // Every register is an Excel file (owner, 21 Dec 2026: "in Excel format only, not CSV").
+      const excelOf=async(title,lines,columns,rows)=>Buffer.from(await xlsxFile({title,sheets:[{name:title,columns,rows,report:true,top:reportTop(title,lines)}]}));
       const inc=input.include||{};
       const {regs,filings}=await one(async db=>({regs:(await db.query(`SELECT id::text AS id,kind,number,site_ids::text[] AS ids,file_name,file_data FROM hr_compliance_registrations WHERE (site_ids='{}' OR $1::uuid=ANY(site_ids))`,[site.id])).rows,
         filings:(await db.query(`SELECT f.task_code,f.period,f.status,f.reference,to_char(f.paid_on,'YYYY-MM-DD') AS paid_on,f.amount::float8 AS amount,f.file_name,f.file_data,to_char(f.due_date,'YYYY-MM-DD') AS due,r.number
@@ -472,11 +474,11 @@ export function createCompliance(pool,{today=indiaDay,now=Date.now,request=fetch
             const read=reg.salary?await salary.salaryOf([site],month):null;
             const out=await one(db=>registerRows(db,reg.key,{site,month,people,lines:read?.lines||[]}));
             if(!out.rows.length){cover.push([month,reg.label,'No',out.note||'Nothing held for this month']);continue;}
-            add(`${month}/${reg.label.replace(/[^A-Za-z ]/g,'')}.csv`,csvOf([out.columns.map(c=>c.label),...out.rows.map(r=>out.columns.map(c=>r[c.key]))]),month,reg.label);
+            add(`${month}/${reg.label.replace(/[^A-Za-z ]/g,'')}.xlsx`,await excelOf(reg.label,[`${site.name} · ${periodLabel(month)}`],out.columns.map(c=>c.label),out.rows.map(r=>out.columns.map(c=>r[c.key]))),month,reg.label);
           }catch(error){cover.push([month,reg.label,'No',error?.message||'Could not be read']);}
         }
       }
-      files.unshift({name:'Cover sheet.csv',data:Buffer.from(csvOf([[`Inspection file: ${site.name}, ${periodLabel(from)} to ${periodLabel(to)}, made by ${actor} on ${dmy(today())}`],[],...cover]),'utf8')});
+      files.unshift({name:'Cover sheet.xlsx',data:await excelOf('Inspection file',[`${site.name} · ${periodLabel(from)} to ${periodLabel(to)}`,`Made by ${actor} on ${dmy(today())}`],cover[0],cover.slice(1))});
       await one(db=>db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'INSPECTION_FILE','compliance',NULL,$2)",[actor,{site:site.name,from,to,files:files.length}]));
       return {name:`Inspection-${site.name.replace(/[^A-Za-z0-9]+/g,'-')}-${from}-to-${to}.zip`,data:zipFiles(files).toString('base64'),count:files.length};
     },

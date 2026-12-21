@@ -24,7 +24,7 @@ export default function RosterStepTable<T>({title,about,label,columns,rows,rowKe
   setMenu('');
   const headings=['Sr. No.',...columns.map(c=>c.label)];
   const lines=[...shown,...(total?[total]:[])].map((row,i)=>Object.fromEntries([['Sr. No.',i<shown.length?i+1:''],...columns.map(c=>[c.label,c.value(row)])]));
-  void downloadExcel(fileName,headings,lines);
+  void downloadExcel(fileName,headings,lines,{title,totals:total?1:0});
  }
  // Only this table is printed: it is copied, as drawn, into a window of its own.
  function print(){
@@ -33,7 +33,7 @@ export default function RosterStepTable<T>({title,about,label,columns,rows,rowKe
   if(!page||!table.current)return;
   page.document.title=title;
   const style=page.document.createElement('style');
-  style.textContent='@page{size:landscape;margin:8mm}body{font:11px system-ui}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:3px 5px;text-align:left}small{display:block;color:#555}button{border:0;background:none;padding:0;font:inherit}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}';
+  style.textContent='@page{size:A3 landscape;margin:8mm}body{font:13px system-ui}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:3px 5px;text-align:left}small{display:block;color:#555}button{border:0;background:none;padding:0;font:inherit}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}';
   const heading=page.document.createElement('h3');heading.textContent=title;
   page.document.head.append(style);
   page.document.body.append(heading,page.document.importNode(table.current,true));
