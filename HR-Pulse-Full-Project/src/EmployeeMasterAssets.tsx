@@ -98,7 +98,7 @@ export default function EmployeeMasterAssets({grant,rows,first,mode,onMode,siteC
     {kept.length>0&&<div className="ea-kept">
       <button type="button" className="ea-kept-head" aria-expanded={showKept} onClick={()=>setShowKept(v=>!v)}><UserPlus size={16} aria-hidden="true"/>
         <b>Kept for new employees · {kept.length}</b><span>Chosen on joining forms; given when the Directors approve the joining{kept.some(k=>!k.details)?` · ${kept.filter(k=>!k.details).length} without details`:''}</span></button>
-      {showKept&&(keptShown.length?<div className="table-scroll" role="region" aria-label="Assets kept for joining forms" tabIndex={0}><table className="employee-report-table ea-table" data-smart-print="off">
+      {showKept&&(keptShown.length?<div className="table-scroll" role="region" aria-label="Assets kept for joining forms" tabIndex={0}><table className="employee-report-table ea-table">
         <thead><tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Serial</th><th scope="col">Site</th><th scope="col">New employee</th><th scope="col">Joining form</th><th scope="col">Details</th><th scope="col"></th></tr></thead>
         <tbody>{keptShown.map(k=><tr key={k.id}><td><strong>{k.tag}</strong><br/>{k.makeModel||k.name}</td><td>{k.category}</td><td>{k.serial||'—'}</td><td>{k.site||'—'}</td>
           <td>{k.employee||'—'}<br/><small>{k.code}</small></td><td>{k.formStatus||'—'}</td>

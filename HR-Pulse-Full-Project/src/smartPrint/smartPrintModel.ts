@@ -5,7 +5,7 @@
  * One layout (layoutReport) draws the page shown in the window, the print and the PDF, so all three are the same.
  * The same selection and filters are used for every output. This file holds the rules; TableSmartPrint.tsx the dialog. */
 
-import {isSerialLabel, numericColumn, statusTone, reportTop, xlsxFile, XLSX_TYPE} from '../../server/xlsx-file.mjs';
+import {deflate, isSerialLabel, numericColumn, statusTone, reportTop, xlsxFile, XLSX_TYPE} from '../../server/xlsx-file.mjs';
 import {smartMatcher} from '../../server/smart-search.mjs';
 
 export type SpColumn = {key: string; label: string};
@@ -24,6 +24,8 @@ export type SpSettings = {
   page: PageName;
   /** Text size of the print and the PDF: normal, big or extra big. The columns still fit the page width. */
   font?: FontName;
+  /** 'one': every column on one page width, however small. Left out: a list too wide goes on to a second page. */
+  wide?: 'one';
   /** What stands above and below the table (owner, 21 Dec 2026: "all the top options ... customized to delete or to add"). */
   head?: SpHead;
   /** 2: chosen since A3 and Big became the start (21 Dec 2026). */
@@ -196,7 +198,7 @@ export function normalizeSettings(value: unknown, columns: readonly SpColumn[]):
     columns:chosen.length||Array.isArray(input.columns)?chosen:base.columns,
     filters,search:clean(input.search).slice(0,200),sort,...(then.length?{then}:{}),serial:input.serial!==false,
     page:PAGE_SIZES.some(page=>page.name===input.page)?input.page as PageName:base.page,
-    font,...(head?{head}:{}),v:2,
+    font,...(input.wide==='one'?{wide:'one' as const}:{}),...(head?{head}:{}),v:2,
   };
 }
 export function normalizeHead(value: unknown): SpHead|undefined {
@@ -231,7 +233,7 @@ export function listKey(title: string, columns: readonly SpColumn[]) {
 /* ---------- the report every output is made from ---------- */
 export type Report = {
   title: string; subtitle: string; filters: string; printedBy: string; printedAt: string;
-  columns: SpColumn[]; rows: string[][]; total: number; page: PageName; font?: FontName;
+  columns: SpColumn[]; rows: string[][]; total: number; page: PageName; font?: FontName; wide?: 'one';
   /** Lines taken off the top, one's own line, and who signs under the table. */
   hide?: HeadPart[]; note?: string; sign?: string[];
   /** How many of the last lines are totals: bold, on a tint. */
@@ -249,7 +251,7 @@ export function buildReport(input: {title: string; subtitle?: string; columns: r
   const columns=input.settings.serial?[{key:'__serial',label:'Sr. No.'},...chosen]:chosen;
   return {
     title:clean(head.title)||clean(input.title)||'Report',subtitle:clean(input.subtitle),filters:filterSummary(input.settings,input.columns),
-    printedBy:clean(input.printedBy),printedAt:input.printedAt||printedStamp(),columns,total:input.rows.length,page:input.settings.page,font:input.settings.font||DEFAULT_FONT,...(input.accent?{accent:input.accent}:{}),
+    printedBy:clean(input.printedBy),printedAt:input.printedAt||printedStamp(),columns,total:input.rows.length,page:input.settings.page,font:input.settings.font||DEFAULT_FONT,...(input.settings.wide?{wide:input.settings.wide}:{}),...(input.accent?{accent:input.accent}:{}),
     ...(head.hide?.length?{hide:head.hide}:{}),...(clean(head.note)?{note:clean(head.note)}:{}),...(sign.length?{sign}:{}),
     rows:kept.map((row,index)=>[...(input.settings.serial?[String(index+1)]:[]),...chosen.map(column=>clean(row[column.key]))]),
   };
@@ -283,7 +285,7 @@ export function columnNeeds(report: Report) {
 export function wordNeeds(report: Report) {
   return report.columns.map((column,index)=>{
     let most=Math.max(...column.label.split(' ').map(word=>textWidth(word,1,true)));
-    for(const row of report.rows.slice(0,1500))for(const word of (row[index]||'').split(' ')){if(word.length>24)continue;const width=textWidth(word,1);if(width>most)most=width;}
+    for(const row of report.rows.slice(0,1500))for(const word of (row[index]||'').split(/ |(?=@)/)){if(word.length>24)continue;const width=textWidth(word,1);if(width>most)most=width;}
     return most+2*PAD_X+.05;
   });
 }
@@ -293,6 +295,39 @@ export function fitSize(report: Report, inner: number) {
   const fit=inner/sumOf(columnNeeds(report)),words=inner/sumOf(wordNeeds(report));
   const size=Math.max(fit,Math.min(leastSize(report.columns.length,report.page),Math.max(6,words)));
   return Math.min(mostSize(report.page),size)*fontScale(report.font);
+}
+/* A list too wide for one page (owner, 21 Dec 2026, Employee Master's 31 columns: the text was tiny and IDs, phone
+ * numbers and dates broke over two lines). When no word may break and the text would still be under `readable`, the
+ * columns go on to a second page (a third, ...), side by side: Sr. No., the ID and the name stand on each of them. */
+const readable = (page: PageName) => Math.min(pageSize(page).widthMm,pageSize(page).heightMm)>=297?8.5:7.5;
+const ID_LABEL=/^(employee|emp\.?|asset|request|record|cmll)?\s*(id|code|no\.?|number|tag)$/i,NAME_LABEL=/^((employee|full|candidate|person)('s)?\s+)?name\s*\*?$/i;
+/** The columns that stand on every page of a wide list: Sr. No., the ID and the name; without them the first column. */
+export function repeatedColumns(labels: readonly string[]) {
+  const from=isSerialLabel(labels[0])?1:0,near=labels.slice(0,from+6);
+  const id=near.findIndex((label,index)=>index>=from&&ID_LABEL.test(label.trim())),name=near.findIndex((label,index)=>index>=from&&NAME_LABEL.test(label.trim()));
+  const found=[id,name].filter(index=>index>=0).sort((a,b)=>a-b);
+  return [...(from?[0]:[]),...(found.length?found:labels.length>from?[from]:[])];
+}
+/** The columns of each page across: one list of all of them when they fit. */
+export function columnParts(report: Report, inner: number): number[][] {
+  const all=report.columns.map((_,index)=>index),needs=wordNeeds(report),scale=fontScale(report.font);
+  if(report.wide==='one'||report.columns.length<8||inner/sumOf(needs)>=readable(report.page)*Math.min(1,scale))return [all];
+  const keep=repeatedColumns(report.columns.map(column=>column.label)),rest=all.filter(index=>!keep.includes(index));
+  const room=inner/((readable(report.page)+.5)*scale)-sumOf(keep.map(index=>needs[index]));
+  if(room<=0||rest.length<2)return [all];
+  const total=sumOf(rest.map(index=>needs[index]));
+  for(let count=Math.max(2,Math.ceil(total/room));count<=rest.length;count++){
+    // As even as the order of the columns allows; one column wider than a page stands alone and wraps.
+    const parts: number[][]=[[]];let used=0,done=0;
+    for(const index of rest){
+      const now=parts[parts.length-1],share=(total-done)/(count-parts.length+1);
+      if(now.length&&parts.length<count&&(used+needs[index]>room||used+needs[index]/2>share)){done+=used;used=0;parts.push([index]);}
+      else now.push(index);
+      used+=needs[index];
+    }
+    if(parts.every(part=>part.length===1||sumOf(part.map(index=>needs[index]))<=room))return parts.map(part=>[...keep,...part]);
+  }
+  return [all];
 }
 /** Every page as it is laid out for the window and the PDF, one after the other. */
 export function printHtml(report: Report, copies = 1) {
@@ -330,7 +365,7 @@ export async function reportWorkbook(report: Report) {
     shows(report,'filters')&&report.filters&&`Filters: ${report.filters}`].filter((line): line is string=>Boolean(line));
   const top=reportTop(report.title,lines,shows(report,'company')?COMPANY:'').filter(line=>line.kind!=='title'||shows(report,'title'));
   const data=await xlsxFile({title:report.title,accent:accentOf(report),sheets:[{
-    name:report.title,columns:report.columns.map(column=>column.label),rows:report.rows,top,...(report.totals?{totals:report.totals}:{}),report:true,page:report.page,...(report.sign?.length?{foot:[report.sign]}:{}),
+    name:report.title,columns:report.columns.map(column=>column.label),rows:report.rows,top,...(report.totals?{totals:report.totals}:{}),report:true,page:report.page,...(report.wide?{wide:report.wide}:{}),repeat:repeatedColumns(report.columns.map(column=>column.label)),...(report.sign?.length?{foot:[report.sign]}:{}),
   }]});
   return new Blob([data],{type:XLSX_TYPE});
 }
@@ -345,7 +380,7 @@ export const textWidth = (text: string, size: number, bold = false) => {let tota
 /** The PDF's standard fonts know Latin-1 only: other letters are shown as "?". */
 const latin = (text: string) => text.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/₹/g,'Rs.').replace(/…/g,'...').replace(/·/g,'·').replace(/[^\x20-\x7E -ÿ]/g,'?');
 const pdfText = (text: string) => latin(text).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
-/** Splits a cell into lines that fit `width`; a word longer than the line is broken. */
+/** Splits a cell into lines that fit `width`; a word longer than the line is broken, an e-mail or a path at a sign in it. */
 export function wrapText(text: string, width: number, size: number, bold = false, maxLines = 8) {
   const words=clean(text).split(' ').filter(Boolean),lines: string[]=[];
   let current='';
@@ -358,6 +393,8 @@ export function wrapText(text: string, width: number, size: number, bold = false
     let rest=word;
     while(textWidth(rest,size,bold)>width&&rest.length>1){
       let cut=rest.length-1;while(cut>1&&textWidth(rest.slice(0,cut),size,bold)>width)cut--;
+      const sign=Math.max(...['@','/','_'].map(mark=>rest.lastIndexOf(mark,cut-(mark==='@'?0:1))+(mark==='@'?0:1)));
+      if(sign>=3&&sign<=cut&&sign>cut*.4)cut=sign;
       push(rest.slice(0,cut));rest=rest.slice(cut);
     }
     current=rest;
@@ -376,14 +413,24 @@ export function columnWidths(report: Report, size: number, available: number) {
   }
   const words=wordNeeds(report),floor=natural.map((width,index)=>Math.min(width,words[index]*size)),least=floor.reduce((sum,width)=>sum+width,0);
   if(least>=available)return floor.map(width=>width*available/least);
-  return natural.map((width,index)=>floor[index]+(width-floor[index])*(available-least)/(total-least));
+  // The room left goes where it keeps the lines low: a long address gets more of it than a name or a short remark.
+  const pad=(2*PAD_X+.05)*size,full=report.columns.map((_,index)=>{
+    const sample=report.rows.slice(0,1500).map(row=>textWidth(row[index]||'',size)).sort((a,b)=>a-b);
+    return sample.length?sample[Math.floor((sample.length-1)*.97)]:0;
+  });
+  const at=(lines: number)=>floor.map((width,index)=>Math.max(width,full[index]*(lines>1.05?1.18:1.02)/lines+pad));
+  let low=1,high=40;
+  if(sumOf(at(low))>available){for(let turn=0;turn<30;turn++){const middle=(low+high)/2;if(sumOf(at(middle))>available)low=middle;else high=middle;}}else high=low;
+  const chosen=at(high),used=sumOf(chosen);
+  return used>available?floor.map(width=>width*available/least):chosen.map(width=>width+(available-used)*width/used);
 }
 type PageItem =
   | {t: 'text'; x: number; y: number; text: string; size: number; bold: boolean; color: string; end?: number; mid?: number}
   | {t: 'rect'; x: number; y: number; w: number; h: number; fill?: string; stroke?: string}
   | {t: 'line'; x: number; y: number; w: number; width: number; color: string}
   | {t: 'head'; x: number; y: number; w: number; h: number; key: string; label: string};
-export type ReportLayout = {width: number; height: number; pages: PageItem[][]};
+/** across: how many pages side by side hold one set of lines (1 when every column fits one page). */
+export type ReportLayout = {width: number; height: number; pages: PageItem[][]; across: number};
 const INK='#28143F',SOFT='#6E6279';
 /** The colour let down with white: part 1 is the colour itself. */
 const tint=(hex: string, part: number)=>'#'+[1,3,5].map(at=>Math.round(255-(255-parseInt(hex.slice(at,at+2),16))*part).toString(16).padStart(2,'0')).join('').toUpperCase();
@@ -392,26 +439,32 @@ const TONES={good:'#15803D',wait:'#B45309',bad:'#B91C1C'};
 export function layoutReport(report: Report): ReportLayout {
   const mm=72/25.4,page=pageSize(report.page),W=page.widthMm*mm,H=page.heightMm*mm,margin=10*mm,inner=W-2*margin;
   const big=page.widthMm>=297&&page.heightMm>=297?1.35:1; // the title of an A3 page is read from as far as its table
-  const size=Math.max(6,fitSize(report,inner)),lineH=size*LINE,padX=size*PAD_X,padY=size*PAD_Y;
-  const widths=columnWidths(report,size,inner),accent=accentOf(report);
+  const parts=columnParts(report,inner),across=parts.length;
+  const pick=(part: number[]): Report=>across===1?report:{...report,columns:part.map(index=>report.columns[index]),rows:report.rows.slice(0,1500).map(row=>part.map(index=>row[index]))};
+  const views=parts.map(pick);
+  // One text size on every page across, so the pages laid side by side read as one sheet.
+  // Not larger than reads well when the columns are squeezed: the room is better spent on fewer lines in a cell.
+  const calm=across>1?Math.max((readable(report.page)+.5)*fontScale(report.font),Math.min(...views.map(view=>inner/sumOf(columnNeeds(view))))):Infinity;
+  const size=Math.max(6,Math.min(calm,...views.map(view=>fitSize(view,inner)))),lineH=size*LINE,padX=size*PAD_X,padY=size*PAD_Y;
+  const partWidths=views.map(view=>columnWidths(view,size,inner)),accent=accentOf(report);
   const grid=tint(accent,.2),band=tint(accent,.05),serialBand=tint(accent,.11),sumBand=tint(accent,.16);
   const serial=report.columns.map(column=>column.key==='__serial'),status=report.columns.map(column=>/^(status|result)$/i.test(column.label));
   const right=report.columns.map((column,index)=>!serial[index]&&numericColumn(column.label,report.rows.slice(0,800).map(row=>row[index])));
-  const headCells=report.columns.map((column,index)=>wrapText(column.label,widths[index]-2*padX+.2,size,true,3));
-  const headH=Math.max(1,...headCells.map(lines=>lines.length))*lineH+2.6*padY,bottom=H-margin-14;
+  const headCells=parts.map((part,at)=>part.map((index,place)=>wrapText(report.columns[index].label,partWidths[at][place]-2*padX+.2,size,true,4)));
+  const headH=Math.max(1,...headCells.flat().map(lines=>lines.length))*lineH+2.6*padY,bottom=H-margin-14;
   const most=Math.max(3,Math.floor((bottom-margin-headH-2*padY)/lineH));
-  const pages: PageItem[][]=[];let items: PageItem[]=[],y=0;
+  // One set of lines is `across` pages: the first columns, then the next ones, with the same lines at the same height.
+  const pages: PageItem[][]=[];let set: PageItem[][]=[],items: PageItem[]=[],y=0;
   const text=(x: number, base: number, value: string, bold: boolean, fontSize: number, color=INK, anchor?: {end?: number; mid?: number})=>{
     if(!value)return;
     const wide=anchor?textWidth(value,fontSize,bold):0;
     items.push({t:'text',x:anchor?.end!==undefined?anchor.end-wide:anchor?.mid!==undefined?anchor.mid-wide/2:x,y:base,text:value,size:fontSize,bold,color,...anchor});
   };
   /** The lines of a cell, in the middle of its height; numbers to the right, the serial in the centre. */
-  const cell=(lines: string[], index: number, x: number, top: number, height: number, bold: boolean, color: string)=>lines.forEach((line,at)=>
-    text(x+padX,top+(height-lines.length*lineH)/2+size*.93+at*lineH,line,bold,size,color,serial[index]?{mid:x+widths[index]/2}:right[index]?{end:x+widths[index]-padX}:undefined));
-  const newPage=(first: boolean)=>{
-    if(!first)pages.push(items);
-    items=[];y=margin;
+  const cell=(lines: string[], index: number, wide: number, x: number, top: number, height: number, bold: boolean, color: string)=>lines.forEach((line,at)=>
+    text(x+padX,top+(height-lines.length*lineH)/2+size*.93+at*lineH,line,bold,size,color,serial[index]?{mid:x+wide/2}:right[index]?{end:x+wide-padX}:undefined));
+  const startPage=(first: boolean, at: number)=>{
+    items=set[at];y=margin;
     if(first){
       const small=8.5*big,line=small*1.45,edge=10*big,company=shows(report,'company'),titled=shows(report,'title');
       const side=[shows(report,'count')&&countLine(report),shows(report,'printed')&&printedLine(report)].filter((part): part is string=>Boolean(part));
@@ -438,13 +491,17 @@ export function layoutReport(report: Report): ReportLayout {
     }
     items.push({t:'rect',x:margin,y,w:inner,h:headH,fill:accent});
     let x=margin;
-    headCells.forEach((lines,index)=>{cell(lines,index,x,y,headH,true,'#FFFFFF');items.push({t:'head',x,y,w:widths[index],h:headH,key:report.columns[index].key,label:report.columns[index].label});x+=widths[index];});
+    headCells[at].forEach((lines,place)=>{const index=parts[at][place],w=partWidths[at][place];cell(lines,index,w,x,y,headH,true,'#FFFFFF');items.push({t:'head',x,y,w,h:headH,key:report.columns[index].key,label:report.columns[index].label});x+=w;});
     y+=headH;
   };
+  const newPage=(first: boolean)=>{
+    if(!first)pages.push(...set);
+    set=parts.map(()=>[]);parts.forEach((_,at)=>startPage(first,at));
+  };
   newPage(true);
-  if(!report.rows.length){text(margin+padX,y+padY+size,'No records match the filters.',false,size);y+=lineH+2*padY;}
-  const signH=report.sign?.length?58*big:0,wrapRow=(row: string[])=>row.map((value,index)=>wrapText(value,widths[index]-2*padX+.2,size,false,most));
-  const heightOf=(cells: string[][])=>Math.max(...cells.map(lines=>lines.length))*lineH+2*padY;
+  if(!report.rows.length){items=set[0];text(margin+padX,y+padY+size,'No records match the filters.',false,size);y+=lineH+2*padY;}
+  const signH=report.sign?.length?58*big:0,wrapRow=(row: string[])=>parts.map((part,at)=>part.map((index,place)=>wrapText(row[index],partWidths[at][place]-2*padX+.2,size,false,most)));
+  const heightOf=(cells: string[][][])=>Math.max(...cells.flat().map(lines=>lines.length))*lineH+2*padY;
   const totalsFrom=report.rows.length-(report.totals||0);
   // Signatures never stand alone on a page: the last lines go over with them.
   const together=signH&&report.rows.length>3?report.rows.length-3:-1;
@@ -452,26 +509,25 @@ export function layoutReport(report: Report): ReportLayout {
     const cells=wrapRow(row),height=heightOf(cells);
     const need=rowIndex===together?report.rows.slice(together).reduce((sum,line)=>sum+heightOf(wrapRow(line)),0)+signH:height;
     if(y+Math.min(need,bottom-margin-headH)>bottom)newPage(false);
-    let x=margin;
-    cells.forEach((lines,index)=>{
-      const sum=rowIndex>=totalsFrom,tone=status[index]?statusTone(row[index]):'';
-      items.push({t:'rect',x,y,w:widths[index],h:height,fill:sum?sumBand:serial[index]?serialBand:rowIndex%2?band:undefined,stroke:grid});
-      cell(lines,index,x,y,height,sum||serial[index]||Boolean(tone),tone?TONES[tone]:serial[index]?accent:INK);x+=widths[index];
-    });
+    cells.forEach((line,at)=>{items=set[at];let x=margin;line.forEach((lines,place)=>{
+      const index=parts[at][place],w=partWidths[at][place],sum=rowIndex>=totalsFrom,tone=status[index]?statusTone(row[index]):'';
+      items.push({t:'rect',x,y,w,h:height,fill:sum?sumBand:serial[index]?serialBand:rowIndex%2?band:undefined,stroke:grid});
+      cell(lines,index,w,x,y,height,sum||serial[index]||Boolean(tone),tone?TONES[tone]:serial[index]?accent:INK);x+=w;
+    });});
     y+=height;
   });
   if(report.sign?.length){
-    if(y+signH>bottom){pages.push(items);items=[];y=margin;} // only when the last lines are very tall
-    const each=inner/report.sign.length;y+=44*big;
+    if(y+signH>bottom){pages.push(...set);set=[[]];y=margin;} // only when the last lines are very tall
+    const each=inner/report.sign.length;y+=44*big;items=set[0];
     report.sign.forEach((who,index)=>{const x=margin+index*each+each*.12,w=each*.76;items.push({t:'line',x,y,w,width:.8,color:INK});const name=wrapText(who,w,9*big,true,1)[0];text(x+(w-textWidth(name,9*big,true))/2,y+12*big,name,true,9*big);});
   }
-  pages.push(items);
+  pages.push(...set);
   pages.forEach((list,index)=>{
-    const label=`Page ${index+1} of ${pages.length}`,foot=7*big;
+    const label=`${across>1&&list.some(item=>item.t==='head')?`Columns ${index%across+1} of ${across} · `:''}Page ${index+1} of ${pages.length}`,foot=7*big;
     list.push({t:'text',x:W-margin-textWidth(label,foot),y:H-margin+4,text:label,size:foot,bold:false,color:SOFT});
     if(shows(report,'title'))list.push({t:'text',x:margin,y:H-margin+4,text:wrapText(report.title,inner*.7,foot,false,1)[0],size:foot,bold:false,color:SOFT});
   });
-  return {width:W,height:H,pages};
+  return {width:W,height:H,pages,across};
 }
 /** One page as a picture that prints sharp. sortable: the headings can be clicked (data-sort holds the column). */
 export function pageSvg(layout: ReportLayout, items: readonly PageItem[], sortable = false) {
@@ -485,7 +541,7 @@ export function pageSvg(layout: ReportLayout, items: readonly PageItem[], sortab
 }
 
 /* ---------- PDF (drawn as text, so a list of thousands of lines stays small) ---------- */
-export function reportPdf(report: Report) {
+function pdfPages(report: Report) {
   const {width:W,height:H,pages:laid}=layoutReport(report);
   const rgb=(hex: string)=>[1,3,5].map(at=>(parseInt(hex.slice(at,at+2),16)/255).toFixed(3)).join(' ');
   const pages=laid.map(items=>items.flatMap(item=>{
@@ -493,15 +549,26 @@ export function reportPdf(report: Report) {
     if(item.t==='line')return [`${rgb(item.color)} rg ${item.x.toFixed(2)} ${(H-item.y-item.width).toFixed(2)} ${item.w.toFixed(2)} ${item.width.toFixed(2)} re f`];
     if(item.t==='rect')return [`${item.fill?`${rgb(item.fill)} rg `:''}${item.stroke?`${rgb(item.stroke)} RG 0.4 w `:''}${item.x.toFixed(2)} ${(H-item.y-item.h).toFixed(2)} ${item.w.toFixed(2)} ${item.h.toFixed(2)} re ${item.fill&&item.stroke?'B':item.fill?'f':'S'}`];
     return [];
-  }));
-
+  }).join('\n'));
+  return {W,H,pages};
+}
+const latinBytes=(part: string)=>{const bytes=new Uint8Array(part.length);for(let index=0;index<part.length;index++)bytes[index]=part.charCodeAt(index)&255;return bytes;};
+export function reportPdf(report: Report) {
+  const {W,H,pages}=pdfPages(report);
+  return writePdf(report,W,H,pages.map(latinBytes),false);
+}
+/** The PDF that is downloaded: each page packed, so Employee Master's thousands of lines stay small enough to send. */
+export async function reportPdfFile(report: Report) {
+  const {W,H,pages}=pdfPages(report),plain=pages.map(latinBytes),packed: (Uint8Array|null)[]=[];
+  for(let from=0;from<plain.length;from+=40)packed.push(...await Promise.all(plain.slice(from,from+40).map(page=>deflate(page,'deflate'))));
+  return packed.every((page): page is Uint8Array=>page!==null)?writePdf(report,W,H,packed,true):writePdf(report,W,H,plain,false);
+}
+function writePdf(report: Report, W: number, H: number, pages: readonly Uint8Array[], deflated: boolean) {
   const encoder=new TextEncoder(),chunks: Uint8Array[]=[],offsets: number[]=[];let length=0;
   const push=(part: string)=>{const bytes=encoder.encode(part);chunks.push(bytes);length+=bytes.length;};
-  // Latin-1 letters are written byte for byte, not as UTF-8.
-  const pushLatin=(part: string)=>{const bytes=new Uint8Array(part.length);for(let index=0;index<part.length;index++)bytes[index]=part.charCodeAt(index)&255;chunks.push(bytes);length+=bytes.length;};
-  const object=(number: number, body: string, stream?: string)=>{
+  const object=(number: number, body: string, stream?: Uint8Array)=>{
     offsets[number]=length;push(`${number} 0 obj\n${body}`);
-    if(stream!==undefined){push('\nstream\n');pushLatin(stream);push('\nendstream');}
+    if(stream!==undefined){push('\nstream\n');chunks.push(stream);length+=stream.length;push('\nendstream');}
     push('\nendobj\n');
   };
   push('%PDF-1.4\n');
@@ -510,10 +577,9 @@ export function reportPdf(report: Report) {
   object(2,`<< /Type /Pages /Kids [${pages.map((_,index)=>`${first+index*2} 0 R`).join(' ')}] /Count ${pages.length} >>`);
   object(3,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   object(4,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
-  pages.forEach((pageOps,index)=>{
-    const content=pageOps.join('\n');
+  pages.forEach((content,index)=>{
     object(first+index*2,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W.toFixed(2)} ${H.toFixed(2)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${first+index*2+1} 0 R >>`);
-    object(first+index*2+1,`<< /Length ${content.length} >>`,content);
+    object(first+index*2+1,`<< /Length ${content.length}${deflated?' /Filter /FlateDecode':''} >>`,content);
   });
   const count=first+pages.length*2,xref=length;
   push(`xref\n0 ${count}\n0000000000 65535 f \n`);

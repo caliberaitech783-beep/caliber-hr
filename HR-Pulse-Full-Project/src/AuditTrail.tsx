@@ -124,7 +124,7 @@ export default function AuditTrail({grant}:{grant:string}){
       {data&&lines.length<data.total&&<button className="at-more" disabled={busy} onClick={()=>void load(true)}>Show {Math.min(data.pageSize,data.total-lines.length)} more of {(data.total-lines.length).toLocaleString('en-IN')}</button>}
     </>}
 
-    {tab==='users'&&<div className="at-scroll"><table className="at-table" data-smart-print="off"><thead><tr><th>User</th><th>Role</th><th>Sites</th><th>Actions</th><th>Deleted</th><th>Edited</th><th>Cancelled</th><th>Approved</th><th>Last action (IST)</th><th>Systems used</th><th/></tr></thead>
+    {tab==='users'&&<div className="at-scroll"><table className="at-table"><thead><tr><th>User</th><th>Role</th><th>Sites</th><th>Actions</th><th>Deleted</th><th>Edited</th><th>Cancelled</th><th>Approved</th><th>Last action (IST)</th><th>Systems used</th><th/></tr></thead>
       <tbody>{users===null?<tr><td colSpan={11}>Reading…</td></tr>:users.length===0?<tr><td colSpan={11}>Nobody did anything in these dates.</td></tr>:users.map(u=><tr key={u.actor}>
         <td><strong>{u.name||u.actor}</strong><small>{u.actor}</small></td><td>{u.role||'—'}</td><td>{u.sites||'—'}</td><td>{u.actions}</td>
         <td className={u.deleted?'at-num at-red':'at-num'}>{u.deleted}</td><td className="at-num">{u.edited}</td><td className={u.cancelled?'at-num at-amber':'at-num'}>{u.cancelled}</td><td className="at-num">{u.approved}</td>
@@ -137,7 +137,7 @@ export default function AuditTrail({grant}:{grant:string}){
         <button className="at-primary" disabled={busy||record.trim().length<3}>Show its history</button>
       </form>
       {history&&<p className="at-note">{history.length?`${history.length} lines, oldest first: everything done to it, then lines naming it in the last 180 days.`:'Nothing was found for it.'}</p>}
-      {history&&history.length>0&&<AuditTable lines={history} onOpen={line=>void openLine(line)} busy={busy}/>}
+      {history&&history.length>0&&<AuditTable own lines={history} onOpen={line=>void openLine(line)} busy={busy}/>}
     </>}
 
     {tab==='alerts'&&<div className="at-alerts">
@@ -159,8 +159,8 @@ export default function AuditTrail({grant}:{grant:string}){
   </section>;
 }
 
-function AuditTable({lines,onOpen,busy}:{lines:AuditLine[];onOpen:(line:AuditLine)=>void;busy:boolean}){
-  return <div className="at-scroll"><table className="at-table" data-smart-print="manual"><thead><tr><th>Date and time (IST)</th><th>User</th><th>Action</th><th>Module</th><th>What changed</th><th>From where</th><th>Flags</th></tr></thead>
+function AuditTable({lines,onOpen,busy,own}:{own?:boolean;lines:AuditLine[];onOpen:(line:AuditLine)=>void;busy:boolean}){
+  return <div className="at-scroll"><table className="at-table" data-smart-print={own?undefined:'manual'}><thead><tr><th>Date and time (IST)</th><th>User</th><th>Action</th><th>Module</th><th>What changed</th><th>From where</th><th>Flags</th></tr></thead>
     <tbody>{lines.length===0?<tr><td colSpan={7}>{busy?'Reading…':'No line in these dates and filters.'}</td></tr>:lines.map(l=><tr key={l.id} className="at-row" tabIndex={0} onClick={()=>onOpen(l)} onKeyDown={e=>{if(e.key==='Enter')onOpen(l);}}>
       <td className="at-when">{l.when}</td>
       <td><strong>{l.client?.name||l.actor}</strong><small>{l.actor}{l.client?.role?` · ${l.client.role}`:''}</small></td>

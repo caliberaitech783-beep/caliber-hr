@@ -76,7 +76,7 @@
 .tm-kc.over{border-left:4px solid var(--tm-bad)}.tm-kc b{display:block;font-size:13.5px;margin:4px 0 6px}
 .tm-kc .row{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--tm-ink2)}.tm-kc .row>.tm-chip{margin-left:auto}
 .tm-waiting{margin-top:6px;color:var(--tm-warn)}
-.tm-two{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;align-items:start}
+.tm-two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
 .tm-dots{display:flex;gap:4px}.tm-dots i{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-size:10.5px;font-style:normal;font-weight:700}
 .tm-esc{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;font-size:13px}.tm-esc .when{font-weight:700;color:var(--tm-vio);white-space:nowrap}
 .tm-note{background:var(--tm-infobg);color:#173f73;border-radius:11px;padding:9px 12px;font-size:13px;margin-top:10px}
@@ -138,7 +138,7 @@
 .tm-where select{border-color:#cfc3e6!important;background:var(--tm-soft)!important;font-weight:600!important}
 .tm-pickbar{display:flex;gap:6px;margin:2px 0 4px}
 .tm-lbl .tm-link{align-self:flex-start;margin-top:4px}
-@media (max-width:1000px){.tm-hstats{grid-template-columns:repeat(3,1fr)}.tm-two{grid-template-columns:1fr}}
+@media (max-width:1000px){.tm-hstats{grid-template-columns:repeat(3,1fr)}.tm-two{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:640px){.tm-hstats{grid-template-columns:repeat(2,1fr)}.tm-hero{padding:16px}.tm-hero h1{font-size:21px}.tm-form{grid-template-columns:1fr}.tm-meta{grid-template-columns:1fr}.tm-pst{grid-template-columns:repeat(2,1fr)}.tm-legend{margin-left:0}}
 /* HOD teams (17 Dec 2026): the My team tree from C-Directory, and Give to by team. */
 .tm-tree,.tm-tree ul{list-style:none;margin:0;padding:0}

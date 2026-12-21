@@ -49,3 +49,17 @@ test('a file HR reads back keeps its headings on line 1 and every cell as given;
   assert.match(empty['xl/workbook.xml'],/name="Same".*name="same 2"/);assert.match(empty['xl/worksheets/sheet1.xml'],/autoFilter ref="A1:A1"/);
   assert.ok(xlsxText('x'.repeat(40000)).length<=32767);
 });
+
+test('a wide sheet prints on pages side by side with the number, ID and name on each; "one" keeps one page',async()=>{
+  const {inflateRawSync}=await import('node:zlib');
+  const read=async wide=>{
+    const columns=['Sr. No.','Employee ID','Name',...Array.from({length:28},(_,index)=>`Detail number ${index+1}`)];
+    const data=Buffer.from(await xlsxFile({title:'Wide',sheets:[{name:'Wide',columns,rows:[columns.map((_,index)=>index?`98765 4321${index}`:'1')],report:true,repeat:[0,1,2],wide}]}));
+    let at=0,text='';
+    while(data.readUInt32LE(at)===0x04034b50){const method=data.readUInt16LE(at+8),size=data.readUInt32LE(at+18),start=at+30+data.readUInt16LE(at+26)+data.readUInt16LE(at+28),part=data.subarray(start,start+size);text+=(method?inflateRawSync(part):part).toString('utf8');at=start+size;}
+    return text;
+  };
+  const beside=await read();
+  assert.match(beside,/pageOrder="overThenDown" fitToWidth="[2-9]"/);assert.match(beside,/'Wide'!\$A:\$C,'Wide'!\$1:\$1/);
+  const one=await read('one');assert.match(one,/fitToWidth="1"/);assert.doesNotMatch(one,/\$A:\$C/);
+});

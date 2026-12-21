@@ -15,13 +15,13 @@ import './biometric-live.css';
 type Cell={state:'green'|'amber'|'red'|'grey';minutes:number;counted:number;silent?:string[]};
 type Machine={key:string;name:string;location:string;serial:string;state:'live'|'silent'|'awaiting'|'no-serial';firstContact:string|null;lastContact:string|null;cells:Cell[]};
 type Site={id:string;name:string;status:'live'|'partly'|'down'|'awaiting'|'none';statusLabel:string;total:number;connected:number;live:number;awaiting:number;noSerial:number;lastContact:string|null;
-  silentMinutes:number;reason:string;outage:number|null;lastImport:string|null;siteHr:string[];cells:Cell[];machines:Machine[]};
+  silentMinutes:number;reason:string;outage:number|null;lastImport:string|null;siteHr:string[];cells:Cell[];machines:Machine[];connect?:{sentAt:string;sentTo:string[];missing:string[];by:string;times:number}|null};
 type Outage={id:number;siteId:string;site:string;startedAt:string;endedAt:string|null;alerts:number;machines:string[];systemHeadLabel:string;systemProof:string;systemReason:string;ackBy:string;ackAt:string|null;
   siteHead:string;siteHeadLabel:string;siteReason:string;siteBy:string;siteAt:string|null;decision:string;finalHead:string;finalHeadLabel:string;delayHeadLabel:string;decidedBy:string;decidedAt:string|null;decisionRemark:string;
   state:string;stateLabel:string;counted:{key:string;label:string;firm:boolean};minutes:number;log:{at:string;what:string;detail:string}[]};
 type Head={key:string;name:string;about?:string};
 type Board={asOf:string;now:string;date:string;today:string;nowHour:number;countingSince:string|null;lastCount:string|null;rules:{liveWithinMinutes:number;alertHours:number;answerHours:number};heads:Head[];
-  canConfirm:boolean;everySite:boolean;told:{linked:string[];missing:string[]};sites:Site[];outages:Outage[];unknown:{serial:string;firstSeen:string;lastSeen:string;hits:number}[]};
+  connectSteps?:string[];serverAddress?:string;canConfirm:boolean;everySite:boolean;told:{linked:string[];missing:string[]};sites:Site[];outages:Outage[];unknown:{serial:string;firstSeen:string;lastSeen:string;hits:number}[]};
 type Line={site:string;outages:number;minutes:number;heads:Record<string,number>;notAnswered:number;open:number;time:string;average:string;ack:string};
 type Month={asOf:string;month:string;heads:Head[];lines:Line[]};
 type Picked={site:string;hour:number|null;machine?:string};
@@ -125,6 +125,33 @@ function OutageDetail({grant,board,outage,saved}:{grant:string;board:Board;outag
   </div>;
 }
 
+/** The sites with a machine still to connect: the steps (done on the machine's own keypad at the site), each machine's
+    serial no., and to whom the steps went on the CALIBER HR bot (owner, 21 Dec 2026: "CONNECT THEM", "Yes, build and send"). */
+function ConnectSteps({grant,board,saved}:{grant:string;board:Board;saved:()=>void}){
+  const [busy,setBusy]=useState(''),[said,setSaid]=useState<{site:string;text:string;bad:boolean}|null>(null);
+  const waiting=board.sites.filter(site=>site.awaiting>0||site.noSerial>0);
+  if(!waiting.length||!board.connectSteps?.length)return null;
+  const send=async(site:Site)=>{
+    setBusy(site.id);setSaid(null);
+    try{const answer=await api<{sent:string[]}>(grant,'biometric-live/connect-steps','POST',{site:site.id});setSaid({site:site.id,text:`Sent to ${answer.sent.join(', ')}.`,bad:false});saved();}
+    catch(problem){setSaid({site:site.id,text:(problem as Error).message,bad:true});}finally{setBusy('');}
+  };
+  return <div className="bl-connect">
+    <h4>🔌 Connect the machines: {waiting.length} {waiting.length===1?'site has':'sites have'} a machine that is not connected yet</h4>
+    <p>A machine is connected on its own keypad at the site, about 2 minutes a machine. HR Pulse cannot do it from here.</p>
+    <ol>{board.connectSteps.map((step,index)=><li key={index}>{step}</li>)}</ol>
+    <div className="dash-scroll"><table className="dash-table dm-table">
+      <thead><tr><th className="num">Sr.</th><th>Site</th><th>Machines to connect</th><th>Steps sent on Telegram to</th><th>Sent on</th><th/></tr></thead>
+      <tbody>{waiting.map((site,index)=><tr key={site.id}><td className="num">{index+1}</td><td>{site.name}</td>
+        <td className="bl-reason">{site.machines.filter(machine=>machine.state==='awaiting'||machine.state==='no-serial').map(machine=>`${machine.name}: ${machine.serial?`serial no. ${machine.serial}, has not called yet`:'no serial no. in the Machine Master'}`).join(' · ')}</td>
+        <td className="bl-reason">{site.connect?.sentTo.length?site.connect.sentTo.join(', '):<b className="bl-bad">{site.siteHr.length?`Not sent: ${site.siteHr.join(', ')} not on the CALIBER HR bot`:'Not sent: no Site HR set'}</b>}</td>
+        <td>{site.connect?.sentTo.length?when(site.connect.sentAt):''}</td>
+        <td><button type="button" className="dash-link" disabled={busy===site.id} onClick={()=>void send(site)}>{busy===site.id?'Sending…':site.connect?.sentTo.length?'Send again':'Send the steps'}</button>
+          {said?.site===site.id&&<small role={said.bad?'alert':'status'} className={said.bad?'bl-bad':''}> {said.text}</small>}</td></tr>)}</tbody>
+    </table></div>
+  </div>;
+}
+
 function Scorecard({grant,refresh}:{grant:string;refresh:number}){
   const [month,setMonth]=useState('');
   const {data,error,busy}=useLoad<Month>(grant,'biometric-live?view=month'+(month?'&month='+month:''),refresh,isMonth);
@@ -169,6 +196,7 @@ function Report({grant,refresh,reload}:{grant:string;refresh:number;reload:()=>v
         Not live for {data.rules.alertHours} hours: Telegram to the site's HR and to {data.told.linked.join(', ')||'nobody yet'}, a reminder every {data.rules.alertHours} hours, and a message when it is live again.
         {data.told.missing.length>0&&<> <b>Not on the CALIBER HR bot, so not told: {data.told.missing.join(', ')}.</b></>} Attendance itself still comes from each machine's .DAT import.</p>
       {data.sites.some(one=>!one.siteHr.length)&&<p className="dash-not-read">No Site HR (HR Manager) is set in Approval Master › Hierarchy for: {data.sites.filter(one=>!one.siteHr.length).map(one=>one.name).join(', ')}. Their alerts go to the senior people only.</p>}
+      <ConnectSteps grant={grant} board={data} saved={reload}/>
     </section>
 
     <section className="dm-report" aria-label="Hour by hour">

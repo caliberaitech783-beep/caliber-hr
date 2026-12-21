@@ -85,3 +85,17 @@ it('words: hours, spans, and an hour still to come',()=>{
   expect(hourLabel(0)).toBe('12 AM');expect(hourLabel(13)).toBe('1 PM');expect(span(150)).toBe('2 h 30 m');expect(span(0)).toBe('0 m');expect(span(1500)).toBe('1 d 1 h');
   expect(whyOf(board() as never,{site:'s1',hour:15}).lines).toEqual(['This hour is still to come.']);
 });
+
+it('shows how to connect a machine, to whom the steps went, and sends them again',async()=>{
+  const steps=['Give the machine internet.','Server Address hr-api-cmll-783.azurewebsites.net.'];
+  const waiting={...board().sites[0],id:'s3',name:'Gauri OC',status:'awaiting',statusLabel:'Awaiting contact',connected:0,live:0,awaiting:1,noSerial:1,siteHr:['gauri.hr'],connect:{sentAt:'2026-12-21T05:00:00Z',sentTo:['gauri.hr'],missing:[],by:'system',times:1},
+    machines:[{...machine('g','Gate','awaiting','grey')},{...machine('h','Office','no-serial','grey'),serial:''}]};
+  vi.mocked(api).mockImplementation(async(_grant,path,method)=>(method==='POST'?{ok:true,sent:['gauri.hr']}:String(path).includes('view=month')?month:{...board(),connectSteps:steps,sites:[...board().sites,waiting]}) as never);
+  const {sites}=await start();
+  expect(within(sites).getByText(/1 site has a machine that is not connected yet/)).toBeInTheDocument();
+  expect(within(sites).getByText(steps[1])).toBeInTheDocument();
+  expect(within(sites).getByText(/Gate: serial no\. SNg, has not called yet · Office: no serial no\. in the Machine Master/)).toBeInTheDocument();
+  fireEvent.click(within(sites).getByRole('button',{name:'Send again'}));
+  await vi.waitFor(()=>expect(api).toHaveBeenCalledWith('g','biometric-live/connect-steps','POST',{site:'s3'}));
+  expect(await within(sites).findByText(/Sent to gauri\.hr\./)).toBeInTheDocument();
+});

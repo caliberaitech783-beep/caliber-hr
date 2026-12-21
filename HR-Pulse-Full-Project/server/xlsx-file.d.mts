@@ -1,6 +1,6 @@
 export type XlsxColumn = string | {label: string; width?: number};
 export type XlsxLine = {text: string; kind: 'company'|'title'|'line'};
-export type XlsxSheet = {name: string; columns: readonly XlsxColumn[]; rows: readonly (readonly unknown[])[]; top?: XlsxLine[]; foot?: string[][]; totals?: number; report?: boolean; page?: string};
+export type XlsxSheet = {name: string; columns: readonly XlsxColumn[]; rows: readonly (readonly unknown[])[]; top?: XlsxLine[]; foot?: string[][]; totals?: number; report?: boolean; page?: string; wide?: 'one'; repeat?: number[]};
 export const XLSX_TYPE: string;
 export const HR_PURPLE: string;
 export function xlsxText(value: unknown): string;
@@ -12,3 +12,5 @@ export function columnWidth(label: unknown, values: readonly unknown[]): number;
 export function xlsxFile(input: {title?: string; accent?: string; sheets: readonly XlsxSheet[]}): Promise<Uint8Array<ArrayBuffer>>;
 export function reportTop(title: string, lines?: string[], company?: string): XlsxLine[];
 export function statusTone(value: unknown): 'good'|'wait'|'bad'|'';
+/** Packs bytes ('deflate' for a PDF stream); null when the browser cannot. */
+export function deflate(data: Uint8Array, format?: 'deflate'|'deflate-raw'): Promise<Uint8Array|null>;

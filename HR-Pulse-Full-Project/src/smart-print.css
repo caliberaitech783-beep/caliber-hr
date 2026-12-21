@@ -1,7 +1,7 @@
 /* Smart Print for every list (src/smartPrint). Caliber colours: purple, magenta, green. */
 .smart-print-anchor{display:flex;justify-content:flex-end;margin:6px 0 4px}
 
-.smart-print-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(15,12,30,.55);display:grid;place-items:center;padding:12px}
+.smart-print-backdrop{position:fixed;inset:0;z-index:1300;background:rgba(15,12,30,.55);display:grid;place-items:center;padding:12px}
 .smart-print-table{position:relative;width:min(1180px,100%);max-height:calc(100vh - 24px);display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#fff;color:#28143f;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.3);overflow:hidden;padding:0}
 .smart-print-table:focus{outline:none}
 .smart-print-table button{display:inline-flex;align-items:center;gap:5px;border:1px solid #c9b3e3;background:#fff;color:inherit;border-radius:7px;padding:6px 11px;font-size:13px}
@@ -102,7 +102,7 @@
 
 /* Smart Print, full screen (21 Dec 2026): what to print on the left, the page as it prints on the right. */
 .smart-print-backdrop.full{padding:0;place-items:stretch}
-.smart-print-table.full{width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;border-radius:0;grid-template-rows:auto auto minmax(0,1fr) auto}
+.smart-print-table.full{padding:0;width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;border-radius:0;grid-template-rows:auto auto minmax(0,1fr) auto}
 .stp-work{grid-row:3;background:#fff;min-height:0;display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr)}
 .smart-print-table.full>.stp-foot{grid-row:4}
 .full .stp-body{border-right:1px solid #e3d8ef;min-height:0}
@@ -111,6 +111,7 @@
 .full .stp-search input,.stp-top input:not([type=checkbox]){width:100%}
 .stp-ticks{display:grid;gap:6px}
 .stp-seg{display:flex;flex-wrap:wrap;gap:6px}
+.stp-hint{margin:6px 0 0;color:#6e6279;font-size:12px;line-height:1.45}
 .smart-print-table .stp-seg button[aria-pressed=true],.smart-print-table .stp-tabs button[aria-pressed=true]{background:#6a2db8;border-color:#6a2db8;color:#fff}
 .stp-tabs{display:none;background:#fff}
 .stp-stage{min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:#e6e0ee}
@@ -127,3 +128,7 @@
   .full .stp-body{border-right:0}.full .stp-foot{padding:8px 12px}.full .stp-foot button{flex:1 1 40%;justify-content:center}
   .stp-desk.zoom .stp-paper-sheet{width:1100px}
 }
+
+/* Print/Export above every form (owner, 21 Dec 2026): a line of its own, whatever the form stands in. */
+.form-print-anchor{margin-bottom:10px;grid-column:1/-1;flex:none;width:100%;box-sizing:border-box}
+@media print{.form-print-anchor{display:none}}

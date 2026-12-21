@@ -39,7 +39,7 @@ export default function EmployeeAttendanceCard({grant,site,biometricId,name,onCl
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key);},[onClose]);
  const picked=card?.months.find(m=>m.month===month),total=card?allMonths(card.months):null,rules=card?.rules;
  return <div className="modal-backdrop" onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
-  <section className="modal emp-card" role="dialog" aria-modal="true" aria-labelledby="emp-card-title">
+  <section className="modal emp-card" data-smart-print="on" role="dialog" aria-modal="true" aria-labelledby="emp-card-title">
    <div className="emp-card-head">
     <div><h2 id="emp-card-title">{card?.person.name||name}</h2>
      {card&&<p>{card.person.code} · {[card.person.designation,card.person.department].filter(Boolean).join(' · ')} · {card.site} · WH {card.person.workingHours??'blank'} · machine user ID {card.person.biometricId}</p>}</div>

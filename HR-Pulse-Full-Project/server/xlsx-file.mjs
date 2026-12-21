@@ -102,7 +102,7 @@ function stylesXml(accent,size){
 const inline=(ref,style,value)=>`<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xlsxText(value)}</t></is></c>`;
 /** The text size and column widths of a sheet: big letters while the columns fit one A3 page and one screen
  * (about 200 characters of 11 points), 11 points for a list wider than that. */
-const PAGE_CHARACTERS=200;
+const PAGE_CHARACTERS=200,PAGE_WIDTH={'A3 landscape':420,'A3 portrait':297,'A4 landscape':297,'A4 portrait':210,'Legal landscape':356};
 function sheetFit(sheet){
   const labels=sheet.columns.map(column=>String(typeof column==='string'?column:column.label??'').replace(/\s+/g,' ').trim());
   const natural=sheet.columns.map((column,index)=>(typeof column==='object'&&column.width)||columnWidth(labels[index],sheet.rows.map(row=>row[index])));
@@ -165,24 +165,30 @@ function worksheet(sheet,title,size,{natural,total:plainWidth}){
     xml.push(`<row r="${next+1}" ht="30" customHeight="1">${out.join('')}</row>`);next++;
   }
   const page=/^(A3|A4|Legal) (landscape|portrait)$/.exec(sheet.page||'')||['','A3','landscape'];
+  // A list too wide to read on one page prints on pages side by side, the first columns (up to the name) on each.
+  const reads=PAGE_CHARACTERS*1.33*(PAGE_WIDTH[`${page[1]} ${page[2]}`]||420)/420;
+  let first=(sheet.repeat?.length?Math.max(...sheet.repeat):isSerialLabel(labels[0])?1:0)+1;
+  const widthTo=n=>widths.slice(0,n).reduce((sum,width)=>sum+width,0);
+  if(first>4||widthTo(first)>reads*.4)first=1;
+  const beside=sheet.wide==='one'||total<=reads||count<8?1:Math.max(2,Math.ceil((total-widthTo(first))/(reads-widthTo(first))));
   const freeze=count>1&&isSerialLabel(labels[0])?1:0;
   const pane=`<pane${freeze?' xSplit="1"':''} ySplit="${headRow+1}" topLeftCell="${cellName(freeze,headRow+1)}" activePane="${freeze?'bottomRight':'bottomLeft'}" state="frozen"/>`;
   const foot=text=>String(text).replace(/&/g,'&&').slice(0,90);
   // A file whose headings are line 1 (HR imports it back) still prints with its title, in the page header.
   const header=headRow?'':`<oddHeader>${esc(`&L&B&12${foot(title)}`)}</oddHeader>`;
   const range=`A${headRow+1}:${cellName(count-1,last)}`;
-  return {range,headRow,xml:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${cellName(count-1,Math.max(last,next-1))}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${widths.map((width,index)=>`<col min="${index+1}" max="${index+1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${xml.join('')}</sheetData>`+
+  return {range,headRow,repeat:beside>1?cellName(first-1,0).replace(/\d+/g,''):'',xml:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${cellName(count-1,Math.max(last,next-1))}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${widths.map((width,index)=>`<col min="${index+1}" max="${index+1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${xml.join('')}</sheetData>`+
     // The order of these parts is Excel's: filter, merged cells, margins, page, header and footer.
-    `<autoFilter ref="${range}"/>${merges.length?`<mergeCells count="${merges.length}">${merges.map(ref=>`<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`:''}<printOptions horizontalCentered="${total<=PAGE_CHARACTERS+5?1:0}"/><pageMargins left="0.4" right="0.4" top="${headRow?0.45:0.7}" bottom="0.55" header="0.25" footer="0.25"/><pageSetup paperSize="${PAPER[page[1]]}" orientation="${page[2]}" fitToWidth="1" fitToHeight="0"/><headerFooter>${header}<oddFooter>${esc(`&L&8${foot(title)}&C&8Page &P of &N&R&8&D`)}</oddFooter></headerFooter></worksheet>`};
+    `<autoFilter ref="${range}"/>${merges.length?`<mergeCells count="${merges.length}">${merges.map(ref=>`<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`:''}<printOptions horizontalCentered="${total<=PAGE_CHARACTERS+5?1:0}"/><pageMargins left="0.4" right="0.4" top="${headRow?0.45:0.7}" bottom="0.55" header="0.25" footer="0.25"/><pageSetup paperSize="${PAPER[page[1]]}" orientation="${page[2]}" ${beside>1?'pageOrder="overThenDown" ':''}fitToWidth="${beside}" fitToHeight="0"/><headerFooter>${header}<oddFooter>${esc(`&L&8${foot(title)}&C&8Page &P of &N&R&8&D`)}</oddFooter></headerFooter></worksheet>`};
 }
 
 /* ---------- the package (a ZIP) ---------- */
 const TABLE=Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
 const crc32=data=>{let c=0xffffffff;for(let i=0;i<data.length;i++)c=TABLE[(c^data[i])&255]^(c>>>8);return (c^0xffffffff)>>>0;};
-async function deflate(data){
+export async function deflate(data,format='deflate-raw'){
   if(typeof CompressionStream==='undefined')return null;
   try{
-    const stream=new CompressionStream('deflate-raw'),writer=stream.writable.getWriter(),reader=stream.readable.getReader(),chunks=[];let size=0;
+    const stream=new CompressionStream(format),writer=stream.writable.getWriter(),reader=stream.readable.getReader(),chunks=[];let size=0;
     const written=writer.write(data).then(()=>writer.close());written.catch(()=>{});
     for(;;){const {done,value}=await reader.read();if(done)break;chunks.push(value);size+=value.length;}
     await written;
@@ -224,7 +230,7 @@ export async function xlsxFile({title='Report',accent=HR_PURPLE,sheets}){
     ['docProps/core.xml',`${head}<cp:coreProperties xmlns:cp="${packageNs}/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xlsxText(title)}</dc:title><dc:creator>HR Pulse</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0,19)}Z</dcterms:created></cp:coreProperties>`],
     ['xl/_rels/workbook.xml.rels',`${head}<Relationships xmlns="${packageNs}/relationships">${made.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${office}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${made.length+1}" Type="${office}/styles" Target="styles.xml"/></Relationships>`],
     ['xl/styles.xml',stylesXml(colour,size)],
-    ['xl/workbook.xml',`${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${office}"><sheets>${names.map((name,i)=>`<sheet name="${esc(name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets><definedNames>${made.map((sheet,i)=>`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${quoted(names[i])}!${absolute(sheet.range)}</definedName>`).join('')}${made.map((sheet,i)=>`<definedName name="_xlnm.Print_Titles" localSheetId="${i}">${quoted(names[i])}!$${sheet.headRow+1}:$${sheet.headRow+1}</definedName>`).join('')}</definedNames></workbook>`],
+    ['xl/workbook.xml',`${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${office}"><sheets>${names.map((name,i)=>`<sheet name="${esc(name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets><definedNames>${made.map((sheet,i)=>`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${quoted(names[i])}!${absolute(sheet.range)}</definedName>`).join('')}${made.map((sheet,i)=>`<definedName name="_xlnm.Print_Titles" localSheetId="${i}">${sheet.repeat?`${quoted(names[i])}!$A:$${sheet.repeat},`:''}${quoted(names[i])}!$${sheet.headRow+1}:$${sheet.headRow+1}</definedName>`).join('')}</definedNames></workbook>`],
     ...made.map((sheet,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheet.xml]),
   ]);
 }
