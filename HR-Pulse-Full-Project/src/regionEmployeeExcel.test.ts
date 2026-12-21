@@ -30,7 +30,8 @@ it('writes a styled Excel report and preserves identifier and contact text', asy
   expect(sheet.getCell('A1').fill).toMatchObject({ fgColor: { argb: 'FF522E90' } });
   expect(sheet.getCell('B3').fill).toMatchObject({ fgColor: { argb: 'FFF6F5F9' } });
   expect(sheet.getCell('B2').border).toMatchObject({ left: { style: 'thin' }, bottom: { style: 'thin' } });
-  expect(sheet.getColumn(3).width).toBe(27);
+  expect(sheet.getColumn(3).width).toBeGreaterThan(27); // stretched to the page width
+  expect(sheet.getCell('A1').font.size).toBe(15);
   expect(sheet.views[0]).toMatchObject({ state: 'frozen', xSplit: 1, ySplit: 1 });
   // Filter buttons on the headings, A3 landscape with every column on one page width.
   expect(sheet.autoFilter).toBe('A1:D3');

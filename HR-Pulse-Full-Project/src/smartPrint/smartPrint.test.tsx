@@ -36,10 +36,10 @@ it('filters by search, values, numbers and dates, and sorts numbers as numbers',
   expect(applySettings(rows,columns,{...base,sort:{key:'pay',dir:'asc'}}).map(row=>row.pay)).toEqual(['1,375','1409','16,500']);
 });
 
-it('makes the report from the chosen columns in their order, with a Serial No, as PDF and Excel',async()=>{
+it('makes the report from the chosen columns in their order, with a Sr. No., as PDF and Excel',async()=>{
   const settings={...defaultSettings(columns),columns:['name','id'],filters:[{key:'site',op:'is' as const,values:['Majri OB']}]};
   const report=buildReport({title:'Employee Master',columns,rows,settings,printedBy:'Anoop',printedAt:'01-12-2026, 10:00'});
-  expect(report.columns.map(column=>column.label)).toEqual(['Serial No','Name','Employee ID']);
+  expect(report.columns.map(column=>column.label)).toEqual(['Sr. No.','Name','Employee ID']);
   expect(report.rows).toEqual([['1','Asha','CMLL1'],['2','Chandan','CMLL3']]);
   expect(report.filters).toBe('Site is one of Majri OB');
   const pdf=reportPdf(report);
@@ -59,7 +59,7 @@ it('makes the report from the chosen columns in their order, with a Serial No, a
   // Excel: title and lines, then the headings; a formula stays text.
   const book=await openExcel(await reportWorkbook({...report,rows:[['1','=HYPERLINK("x")','CMLL1']]}));
   expect(book.rows.slice(0,2)).toEqual([['CALIBER MINING AND LOGISTICS LIMITED'],['Employee Master']]);
-  expect(book.rows.at(-2)).toEqual(['Serial No','Name','Employee ID']);
+  expect(book.rows.at(-2)).toEqual(['Sr. No.','Name','Employee ID']);
   expect(book.rows.at(-1)).toEqual([1,'=HYPERLINK("x")','CMLL1']);
   expect(book.formulas).toBe(0);
   expect(wrapText('A very long name that will not fit',40,8).length).toBeGreaterThan(1);
@@ -175,7 +175,7 @@ it('Smart Print is full screen: the top lines, paper and text size on the left, 
   const page=()=>within(dialog).getByRole('img',{name:'Page 1 as it prints'});
   expect(page()).toHaveTextContent('CALIBER MINING AND LOGISTICS LIMITED');
   expect(within(dialog).getByRole('button',{name:'A3'})).toHaveAttribute('aria-pressed','true');
-  expect(within(dialog).getByRole('button',{name:'Big'})).toHaveAttribute('aria-pressed','true');
+  expect(within(dialog).getByRole('button',{name:'Fit to page'})).toHaveAttribute('aria-pressed','true');
   fireEvent.click(within(dialog).getByRole('checkbox',{name:'Company name'}));
   fireEvent.change(within(dialog).getByLabelText('Title on the report'),{target:{value:'Shift list'}});
   await waitFor(()=>expect(page()).toHaveTextContent('Shift list'));

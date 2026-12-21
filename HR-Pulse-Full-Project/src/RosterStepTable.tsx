@@ -1,5 +1,7 @@
+import {listReport,printReport} from './smartPrint/smartPrintModel';
+import {smartPrintAccount} from './smartPrint/smartPrintStore';
 import {ArrowUpDown,FileSpreadsheet,Printer} from 'lucide-react';
-import {useRef,useState,type ReactNode} from 'react';
+import {useState,type ReactNode} from 'react';
 import {downloadExcel} from './excelFiles';
 
 /* One step of the Final Attendance Roster, laid out as Pulse-II's report sections are: a titled panel with Sort and
@@ -15,7 +17,6 @@ export default function RosterStepTable<T>({title,about,label,columns,rows,rowKe
  title:string;about:string;label:string;columns:Column<T>[];rows:T[];rowKey:(row:T)=>string;picked?:string;onPick?:(row:T)=>void;
  total?:T;fileName:string;children?:ReactNode;empty:string}){
  const [sort,setSort]=useState<{key:string;down:boolean}|null>(null),[menu,setMenu]=useState<''|'sort'|'print'>('');
- const table=useRef<HTMLTableElement>(null);
  const by=sort&&columns.find(c=>c.key===sort.key);
  const shown=by?[...rows].sort((a,b)=>compare(by.value(a),by.value(b))*(sort.down?-1:1)):rows;
  const order=(key:string)=>{setSort(old=>old?.key===key?{key,down:!old.down}:{key,down:false});setMenu('');};
@@ -26,18 +27,11 @@ export default function RosterStepTable<T>({title,about,label,columns,rows,rowKe
   const lines=[...shown,...(total?[total]:[])].map((row,i)=>Object.fromEntries([['Sr. No.',i<shown.length?i+1:''],...columns.map(c=>[c.label,c.value(row)])]));
   void downloadExcel(fileName,headings,lines,{title,totals:total?1:0});
  }
- // Only this table is printed: it is copied, as drawn, into a window of its own.
+ // Printed on the same page as every Smart Print (A3, text fitted to the width).
  function print(){
   setMenu('');
-  const page=window.open('','_blank');
-  if(!page||!table.current)return;
-  page.document.title=title;
-  const style=page.document.createElement('style');
-  style.textContent='@page{size:A3 landscape;margin:8mm}body{font:13px system-ui}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:3px 5px;text-align:left}small{display:block;color:#555}button{border:0;background:none;padding:0;font:inherit}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}';
-  const heading=page.document.createElement('h3');heading.textContent=title;
-  page.document.head.append(style);
-  page.document.body.append(heading,page.document.importNode(table.current,true));
-  page.focus();page.print();
+  printReport(listReport({title,subtitle:about,labels:['Sr. No.',...columns.map(c=>c.label)],totals:total?1:0,printedBy:smartPrintAccount().name,
+   rows:[...shown,...(total?[total]:[])].map((row,i)=>[i<shown.length?i+1:'',...columns.map(c=>c.value(row))])}));
  }
 
  return <section className="hfr-step">
@@ -57,7 +51,7 @@ export default function RosterStepTable<T>({title,about,label,columns,rows,rowKe
   </header>
   {children}
   <div className="hfr-scroll" role="region" aria-label={label}>
-   <table ref={table}>
+   <table>
     <thead><tr><th className="hfr-sr">Sr.<br/>No.</th>{columns.map(c=><th key={c.key} className={c.num?'is-num':''} onClick={()=>order(c.key)}>{c.label}</th>)}</tr></thead>
     <tbody>
      {shown.map((row,i)=><tr key={rowKey(row)} className={picked===rowKey(row)?'is-picked':''} onClick={onPick&&(()=>onPick(row))}>

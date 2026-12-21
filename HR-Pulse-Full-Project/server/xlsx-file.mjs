@@ -4,7 +4,7 @@
  *
  * The look is Pulse-II's report workbook (caliber-mis shared/report-xlsx.mjs, xlsx-layout.mjs): title and record line,
  * coloured headings that wrap, filter buttons, frozen headings, banded lines, Sr. No. 1-5 red / 6-10 orange / 11 on
- * green, A3 landscape with every column on one page width, page number at the foot. HR's purple instead of navy.
+ * green, text as big as one A3 page width allows (11 to 15 points), A3 landscape with every column on one page width, page number at the foot. HR's purple instead of navy.
  *
  * sheet: {name, columns: [label | {label, width}], rows: unknown[][], top?, foot?, totals?, report?, page?}
  *  - top: [{text, kind: 'company'|'title'|'line'}] lines above the headings. Left out, the headings are line 1, which is
@@ -47,6 +47,15 @@ export function numericColumn(label,values){
   return seen;
 }
 
+/** What a status says, for its colour: green, orange or red; '' for any other word. */
+export const statusTone=value=>{
+  const text=String(value??'').trim();
+  if(/^(active|approved|present|paid|done|completed?|pass(ed)?|recovered|ok)$/i.test(text))return 'good';
+  if(/^(inactive|left|rejected|absent|cancelled|canceled|expired|fail(ed)?|resigned|terminated)$/i.test(text))return 'bad';
+  if(/^(on leave|leave|pending|waiting|draft|on hold|hold|due|in progress|submitted)$/i.test(text))return 'wait';
+  return '';
+};
+
 /* ---------- widths ---------- */
 const linesIn=(label,room)=>{let lines=1,used=0;for(const word of String(label).split(/\s+/).filter(Boolean)){if(used&&used+1+word.length>room){lines++;used=word.length;}else used+=(used?1:0)+word.length;}return lines;};
 /** Wide enough for the longest cell line (up to 48, longer wraps); a heading wraps on to three lines at most. */
@@ -55,42 +64,52 @@ export function columnWidth(label,values){
   for(const value of values)for(const line of String(value??'').split('\n'))if(line.length>cell)cell=line.length;
   let room=Math.max(0,...String(label).split(/\s+/).map(word=>word.length));
   while(room<46&&linesIn(label,room)>3)room++;
-  return Math.min(48,Math.max(8,cell+4,room+4));
+  return Math.min(48,Math.max(8,cell+4,room+6));
 }
 
 /* ---------- styles ---------- */
 // Cell styles in the order of <cellXfs>.
-const S={plain:0,company:1,title:2,line:3,head:4,text:5,int:7,money:9,paise:11,serial:13,total:16,sign:20};
+const S={plain:0,company:1,title:2,line:3,head:4,text:5,int:7,money:9,paise:11,serial:13,total:16,sign:20,good:21,wait:23,bad:25};
 const tint=(hex,part)=>[1,3,5].map(at=>Math.round(255-(255-parseInt(hex.slice(at,at+2),16))*part).toString(16).padStart(2,'0')).join('').toUpperCase();
-function stylesXml(accent){
+function stylesXml(accent,size){
   const strong=accent.slice(1).toUpperCase(),band=tint(accent,.05),line=tint(accent,.28),sum=tint(accent,.14);
   const font=(size,extra='')=>`<font>${extra.includes('<b/>')?'<b/>':''}${extra.includes('<i/>')?'<i/>':''}<sz val="${size}"/>${(/<color[^>]*>/.exec(extra)||[''])[0]}<name val="Calibri"/><family val="2"/></font>`;
   const colour=rgb=>`<color rgb="FF${rgb}"/>`,fill=rgb=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
   const edge=(side,rgb,style='thin')=>`<${side} style="${style}">${colour(rgb)}</${side}>`;
   const xf=(f,fi,b,n,align)=>`<xf numFmtId="${n}" fontId="${f}" fillId="${fi}" borderId="${b}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${align}/></xf>`;
-  const left='horizontal="left" vertical="top" wrapText="1" indent="1"',right='horizontal="right" vertical="top" indent="1"',centre='horizontal="center" vertical="center" wrapText="1"';
+  const left='horizontal="left" vertical="center" wrapText="1" indent="1"',right='horizontal="right" vertical="center" indent="1"',centre='horizontal="center" vertical="center" wrapText="1"';
   const xfs=[
-    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
-    xf(1,0,0,0,'vertical="center"'),xf(2,0,0,0,'vertical="center"'),xf(3,0,0,0,'vertical="center" wrapText="1"'),
+    '<xf numFmtId="0" fontId="9" fillId="0" borderId="0" xfId="0"/>',
+    xf(1,2,0,0,'horizontal="left" vertical="center" indent="1"'),xf(2,2,0,0,'horizontal="left" vertical="center" indent="1"'),xf(3,8,0,0,'horizontal="left" vertical="center" wrapText="1" indent="1"'),
     xf(4,2,1,0,centre),
     xf(0,0,1,0,left),xf(0,3,1,0,left),xf(0,0,1,0,right),xf(0,3,1,0,right),
     xf(0,0,1,164,right),xf(0,3,1,164,right),xf(0,0,1,165,right),xf(0,3,1,165,right),
     xf(4,4,1,0,centre),xf(4,5,1,0,centre),xf(4,6,1,0,centre),
     xf(5,7,1,0,left),xf(5,7,1,0,right),xf(5,7,1,164,right),xf(5,7,1,165,right),
     xf(5,0,2,0,'horizontal="center" vertical="top" wrapText="1"'),
+    ...[6,7,8].flatMap(font=>[xf(font,0,1,0,left),xf(font,3,1,0,left)]),
   ];
   // Indian grouping: 18,500 · 2,49,597 · 1,02,50,000.
   const grouped=tail=>`[&gt;=10000000]##\\,##\\,##\\,##0${tail};[&gt;=100000]##\\,##\\,##0${tail};##,##0${tail}`;
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="${grouped('')}"/><numFmt numFmtId="165" formatCode="${grouped('.00')}"/></numFmts>`+
-    `<fonts count="6">${font(11)}${font(10,'<b/>'+colour('6E6279'))}${font(16,'<b/>'+colour(strong))}${font(10,'<i/>'+colour('6E6279'))}${font(11,'<b/>'+colour('FFFFFF'))}${font(11,'<b/>')}</fonts>`+
-    `<fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill(strong)}${fill(band)}${fill('DC2626')}${fill('EA580C')}${fill('16A34A')}${fill(sum)}</fills>`+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="${grouped('_)')}"/><numFmt numFmtId="165" formatCode="${grouped('.00_)')}"/></numFmts>`+
+    `<fonts count="10">${font(size,colour('28143F'))}${font(11,'<b/>'+colour(tint(accent,.2)))}${font(20,'<b/>'+colour('FFFFFF'))}${font(12,colour('4B3A63'))}${font(size,'<b/>'+colour('FFFFFF'))}${font(size,'<b/>'+colour('28143F'))}${['15803D','B45309','B91C1C'].map(rgb=>font(size,'<b/>'+colour(rgb))).join('')}${font(11)}</fonts>`+
+    `<fills count="9"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill(strong)}${fill(band)}${fill('DC2626')}${fill('EA580C')}${fill('16A34A')}${fill(sum)}${fill(tint(accent,.08))}</fills>`+
     `<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border><border>${edge('left',line)}${edge('right',line)}${edge('top',line)}${edge('bottom',line)}<diagonal/></border><border><left/><right/>${edge('top','28143F')}<bottom/><diagonal/></border></borders>`+
-    `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    `<cellStyleXfs count="1"><xf numFmtId="0" fontId="9" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 }
 
 /* ---------- one worksheet ---------- */
 const inline=(ref,style,value)=>`<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xlsxText(value)}</t></is></c>`;
-function worksheet(sheet,title){
+/** The text size and column widths of a sheet: big letters while the columns fit one A3 page and one screen
+ * (about 200 characters of 11 points), 11 points for a list wider than that. */
+const PAGE_CHARACTERS=200;
+function sheetFit(sheet){
+  const labels=sheet.columns.map(column=>String(typeof column==='string'?column:column.label??'').replace(/\s+/g,' ').trim());
+  const natural=sheet.columns.map((column,index)=>(typeof column==='object'&&column.width)||columnWidth(labels[index],sheet.rows.map(row=>row[index])));
+  const total=natural.reduce((sum,width)=>sum+width,0);
+  return {natural,total,size:Math.max(11,Math.min(15,Math.floor(PAGE_CHARACTERS/total*11*2)/2))};
+}
+function worksheet(sheet,title,size,{natural,total:plainWidth}){
   const columns=sheet.columns.map(column=>typeof column==='string'?{label:column}:column),count=Math.max(1,columns.length);
   const rows=sheet.rows,top=sheet.top||[],report=Boolean(sheet.report),headRow=top.length;
   const labels=columns.map(column=>String(column.label??'').replace(/\s+/g,' ').trim());
@@ -103,21 +122,20 @@ function worksheet(sheet,title){
     const paise=money&&values.some(value=>{const n=xlsxNumber(value);return n!==null&&!Number.isInteger(n);});
     return {serial:serial&&numeric,numeric,style:paise?S.paise:money?S.money:S.int};
   });
-  const natural=columns.map((column,index)=>column.width||columnWidth(labels[index],rows.map(row=>row[index]))),plainWidth=natural.reduce((sum,width)=>sum+width,0);
-  // A short report is stretched towards the page width (150 characters at 11 pt on A3 landscape).
-  const stretch=report&&plainWidth<150?Math.min(1.7,150/plainWidth):1,widths=natural.map((width,index)=>kinds[index].serial?width:Math.round(width*stretch*10)/10);
+  const grown=plainWidth*size/11,stretch=grown<PAGE_CHARACTERS?Math.min(2.4,PAGE_CHARACTERS/grown):1;
+  const widths=natural.map((width,index)=>Math.min(255,Math.round(width*size/11*(kinds[index].serial?1:stretch)*10)/10));
   const total=widths.reduce((sum,width)=>sum+width,0);
   // A long line above the table wraps inside what a screen shows, not across a hundred columns.
-  let span=0,across=0;while(span<count&&across<130){across+=widths[span];span++;}
+  let span=0,across=0;while(span<count&&across<PAGE_CHARACTERS+20){across+=widths[span];span++;}
   const merges=[],xml=[];
   const wide=(at,text,style,height)=>{
-    xml.push(`<row r="${at+1}" ht="${height}" customHeight="1">${inline(cellName(0,at),style,text)}</row>`);
+    xml.push(`<row r="${at+1}" ht="${height}" customHeight="1">${inline(cellName(0,at),style,text)}${Array.from({length:count-1},(_,index)=>`<c r="${cellName(index+1,at)}" s="${style}"/>`).join('')}</row>`);
     if(span>1)merges.push(`${cellName(0,at)}:${cellName(span-1,at)}`);
   };
   top.forEach((line,at)=>wide(at,line.text,line.kind==='title'?S.title:line.kind==='company'?S.company:S.line,
-    line.kind==='title'?26:line.kind==='company'?16:Math.max(1,Math.ceil(String(line.text).length/Math.max(20,across*1.05)))*14+2));
-  const headLines=Math.max(1,...labels.map((label,index)=>linesIn(label,Math.max(1,Math.floor(widths[index])-3))));
-  xml.push(`<row r="${headRow+1}" ht="${Math.max(26,headLines*15+8)}" customHeight="1">${labels.map((label,index)=>inline(cellName(index,headRow),S.head,label)).join('')}</row>`);
+    line.kind==='title'?34:line.kind==='company'?22:Math.max(1,Math.ceil(String(line.text).length/Math.max(20,across*.95)))*16+4));
+  const headLines=Math.max(1,...labels.map((label,index)=>linesIn(label,Math.max(1,Math.floor(widths[index]*11/size)-2))));
+  xml.push(`<row r="${headRow+1}" ht="${headLines*size*1.35+size}" customHeight="1">${labels.map((label,index)=>inline(cellName(index,headRow),S.head,label)).join('')}</row>`);
   const totalsFrom=rows.length-(sheet.totals||0);
   rows.forEach((row,index)=>{
     const at=headRow+1+index,band=index%2,sum=index>=totalsFrom;let cells='';
@@ -125,10 +143,13 @@ function worksheet(sheet,title){
       const raw=row[column],value=raw??'',kind=kinds[column],ref=cellName(column,at);
       const number=kind.numeric?xlsxNumber(value):typeof value==='number'&&Number.isFinite(value)?value:null;
       const base=number===null?S.text:kind.numeric?kind.style:S.int;
-      const style=sum?S.total+(number===null?0:base===S.money?2:base===S.paise?3:1):kind.serial&&number!==null?S.serial+(number<=5?0:number<=10?1:2):base+band;
+      const tone=!sum&&number===null&&/^(status|result)$/i.test(labels[column])?statusTone(value):'';
+      const style=tone?S[tone]+band:sum?S.total+(number===null?0:base===S.money?2:base===S.paise?3:1):kind.serial&&number!==null?S.serial+(number<=5?0:number<=10?1:2):base+band;
       cells+=number!==null?`<c r="${ref}" s="${style}"><v>${number}</v></c>`:value===''?`<c r="${ref}" s="${style}"/>`:inline(ref,style,value);
     }
-    xml.push(`<row r="${at+1}">${cells}</row>`);
+    // Room around every line; a long cell gets the height of its wrapped lines.
+    let lines=1;for(let column=0;column<count;column++){const value=row[column];if(typeof value==='string'&&value.length+3>widths[column]*11/size||String(value??'').includes('\n'))lines=Math.max(lines,String(value).split('\n').reduce((sum,line)=>sum+linesIn(line,Math.max(4,Math.floor(widths[column]*11/size)-4)),0));}
+    xml.push(`<row r="${at+1}" ht="${Math.min(405,Math.round((lines*size*1.32+size*.62)*10)/10)}" customHeight="1">${cells}</row>`);
   });
   const last=headRow+rows.length;
   let next=last+1;
@@ -152,7 +173,7 @@ function worksheet(sheet,title){
   const range=`A${headRow+1}:${cellName(count-1,last)}`;
   return {range,headRow,xml:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${cellName(count-1,Math.max(last,next-1))}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${widths.map((width,index)=>`<col min="${index+1}" max="${index+1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${xml.join('')}</sheetData>`+
     // The order of these parts is Excel's: filter, merged cells, margins, page, header and footer.
-    `<autoFilter ref="${range}"/>${merges.length?`<mergeCells count="${merges.length}">${merges.map(ref=>`<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`:''}<printOptions horizontalCentered="${total<150?1:0}"/><pageMargins left="0.4" right="0.4" top="${headRow?0.45:0.7}" bottom="0.55" header="0.25" footer="0.25"/><pageSetup paperSize="${PAPER[page[1]]}" orientation="${page[2]}" fitToWidth="1" fitToHeight="0"/><headerFooter>${header}<oddFooter>${esc(`&L&8${foot(title)}&C&8Page &P of &N&R&8&D`)}</oddFooter></headerFooter></worksheet>`};
+    `<autoFilter ref="${range}"/>${merges.length?`<mergeCells count="${merges.length}">${merges.map(ref=>`<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`:''}<printOptions horizontalCentered="${total<=PAGE_CHARACTERS+5?1:0}"/><pageMargins left="0.4" right="0.4" top="${headRow?0.45:0.7}" bottom="0.55" header="0.25" footer="0.25"/><pageSetup paperSize="${PAPER[page[1]]}" orientation="${page[2]}" fitToWidth="1" fitToHeight="0"/><headerFooter>${header}<oddFooter>${esc(`&L&8${foot(title)}&C&8Page &P of &N&R&8&D`)}</oddFooter></headerFooter></worksheet>`};
 }
 
 /* ---------- the package (a ZIP) ---------- */
@@ -192,7 +213,9 @@ export async function xlsxFile({title='Report',accent=HR_PURPLE,sheets}){
     let name=base;for(let n=2;used.has(name.toLowerCase());n++)name=`${base.slice(0,27)} ${n}`;
     used.add(name.toLowerCase());return name;
   });
-  const made=sheets.map((sheet,index)=>worksheet(sheet,sheets.length>1?names[index]:title));
+  // One text size for the workbook, the one its widest sheet can take.
+  const fits=sheets.map(sheetFit),size=Math.min(15,...fits.map(fit=>fit.size));
+  const made=sheets.map((sheet,index)=>worksheet(sheet,sheets.length>1?names[index]:title,size,fits[index]));
   const quoted=name=>esc(`'${name.replace(/'/g,"''")}'`),absolute=range=>range.replace(/([A-Z]+)(\d+)/g,'$$$1$$$2');
   const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',office='http://schemas.openxmlformats.org/officeDocument/2006/relationships',packageNs='http://schemas.openxmlformats.org/package/2006';
   return pack([
@@ -200,7 +223,7 @@ export async function xlsxFile({title='Report',accent=HR_PURPLE,sheets}){
     ['_rels/.rels',`${head}<Relationships xmlns="${packageNs}/relationships"><Relationship Id="rId1" Type="${office}/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="${packageNs}/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`],
     ['docProps/core.xml',`${head}<cp:coreProperties xmlns:cp="${packageNs}/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xlsxText(title)}</dc:title><dc:creator>HR Pulse</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0,19)}Z</dcterms:created></cp:coreProperties>`],
     ['xl/_rels/workbook.xml.rels',`${head}<Relationships xmlns="${packageNs}/relationships">${made.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${office}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${made.length+1}" Type="${office}/styles" Target="styles.xml"/></Relationships>`],
-    ['xl/styles.xml',stylesXml(colour)],
+    ['xl/styles.xml',stylesXml(colour,size)],
     ['xl/workbook.xml',`${head}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${office}"><sheets>${names.map((name,i)=>`<sheet name="${esc(name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets><definedNames>${made.map((sheet,i)=>`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${quoted(names[i])}!${absolute(sheet.range)}</definedName>`).join('')}${made.map((sheet,i)=>`<definedName name="_xlnm.Print_Titles" localSheetId="${i}">${quoted(names[i])}!$${sheet.headRow+1}:$${sheet.headRow+1}</definedName>`).join('')}</definedNames></workbook>`],
     ...made.map((sheet,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheet.xml]),
   ]);

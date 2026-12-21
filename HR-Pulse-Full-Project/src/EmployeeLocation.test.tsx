@@ -207,7 +207,7 @@ describe('Employee Master tabs',()=>{
     const popup=windows.at(-1);
     expect(popup.opener).toBeNull();
     expect(popup.document.body.textContent).toContain('EMP-PRINT');
-    expect(popup.document.body.textContent).toContain('Employee <img src=x>');
+    expect(popup.document.body.textContent).toMatch(/Employee\s*<img\s*src=x>/);
     expect(popup.document.body.textContent).toContain('9876543210');
     expect(popup.document.querySelector('img')).toBeNull();
     expect(popup.print).not.toHaveBeenCalled();

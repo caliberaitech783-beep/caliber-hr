@@ -4,7 +4,7 @@ import {describe, expect, it} from 'vitest';
 import {fireEvent, render, screen} from '@testing-library/react';
 import {SortableHeader, useTableSort} from './SortableHeader';
 import {addSortLevel, nextSort, sortLevels, sortRows, type SortState} from './sortRows';
-import {applySettings, buildReport, defaultSettings, filterSummary, fontPx, normalizeSettings, printHtml, readTable, reportPdf, sortList} from '../smartPrint/smartPrintModel';
+import {applySettings, buildReport, defaultSettings, filterSummary, fitSize, normalizeSettings, printHtml, readTable, reportPdf, sortList} from '../smartPrint/smartPrintModel';
 
 const people=[
   {site:'Majri OC',date:'05-11-2026',name:'Ravi',pay:'12'},
@@ -80,13 +80,15 @@ describe('Smart Print: then by, and text size', () => {
     expect(normalizeSettings({then:[{key:'date',dir:'asc'}]},columns).then).toBeUndefined();
     expect(sortList({sort:null,then:[{key:'date',dir:'asc'}]})).toEqual([]);
   });
-  it('prints and makes the PDF in a bigger text, unchanged at Normal', () => {
-    expect(fontPx(3,'A3 landscape')).toBe(11);expect(fontPx(3,'A3 landscape','big')).toBe(13.75);expect(fontPx(3,'A3 landscape','extra')).toBe(16.5);expect(fontPx(3,'A3 landscape','huge')).toBe(11);
-    const report=(font?: 'big'|'extra')=>buildReport({title:'Check',columns,rows,settings:{...base,page:'A3 landscape',font:font||'normal'},printedAt:'06-12-2026, 10:00'});
-    expect(printHtml(report())).toContain('font-size="8.25"');
-    expect(printHtml(report('extra'))).toContain('font-size="12.38"');
-    expect(printHtml(report('extra'))).toContain('@page{size:a3 landscape');
-    expect(reportPdf(report()).pages).toBeGreaterThanOrEqual(1);
-    expect(reportPdf(report('extra')).pages).toBeGreaterThanOrEqual(reportPdf(report()).pages);
+  it('fits the text to the page width, one step smaller or bigger on request', () => {
+    const report=(font: 'normal'|'big'|'extra')=>buildReport({title:'Check',columns,rows,settings:{...base,page:'A3 landscape',font},printedAt:'06-12-2026, 10:00'});
+    const inner=400*72/25.4;
+    // Three short columns: as big as a page is read (16 points), not a poster.
+    expect(fitSize(report('big'),inner)).toBe(16);expect(fitSize(report('normal'),inner)).toBeCloseTo(12.8);expect(fitSize(report('extra'),inner)).toBeCloseTo(19.2);
+    expect(printHtml(report('big'))).toContain('font-size="16.00"');expect(printHtml(report('extra'))).toContain('@page{size:a3 landscape');
+    // Forty columns: small, never unreadable.
+    const many=Array.from({length:40},(_,index)=>({key:`k${index}`,label:`Heading ${index}`}));
+    const wide=buildReport({title:'Wide',columns:many,rows:[Object.fromEntries(many.map(column=>[column.key,'A value of some words']))],settings:defaultSettings(many)});
+    expect(fitSize(wide,inner)).toBeGreaterThanOrEqual(6);expect(reportPdf(wide).pages).toBe(1);
   });
 });

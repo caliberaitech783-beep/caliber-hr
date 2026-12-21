@@ -1,4 +1,7 @@
-const escape=(value:unknown)=>String(value??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+import {listReport, printHtml} from './smartPrint/smartPrintModel';
+/** The print preview of a master's list, in a window of its own: the same page as Smart Print. */
 export function assetPrintHtml(title:string,columns:{key:string;label:string}[],rows:Record<string,unknown>[]){
- return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)}</title><style>@page{size:A3 landscape;margin:10mm}body{font:13px Arial;color:#28143f}h1{font-size:22px;color:#6a2db8}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #bbb;padding:5px;overflow-wrap:anywhere;text-align:left}th{background:#6a2db8;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}thead{display:table-header-group}tr{break-inside:avoid}@media print{button{display:none}}</style></head><body><button onclick="window.print()">Print / Save as PDF</button><h1>CALIBER HR — ${escape(title)}</h1><p>${rows.length} records · ${escape(new Date().toLocaleString('en-IN'))}</p><table><thead><tr>${columns.map(c=>`<th>${escape(c.label)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(c=>`<td>${escape(row[c.key])}</td>`).join('')}</tr>`).join('')}</tbody></table>${!rows.length?'<p>No records found.</p>':''}</body></html>`;
+ const page=printHtml(listReport({title,labels:columns.map(column=>column.label),rows:rows.map(row=>columns.map(column=>row[column.key]??'—'))}));
+ return page.replace('</style>','button{margin:12px;padding:10px 18px;font:600 15px Arial;color:#fff;background:#6a2db8;border:0;border-radius:8px}@media print{button{display:none}}</style>')
+  .replace('<body>','<body><button onclick="window.print()">Print / Save as PDF</button>');
 }

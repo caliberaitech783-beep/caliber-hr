@@ -11,3 +11,4 @@ export function numericColumn(label: unknown, values: readonly unknown[]): boole
 export function columnWidth(label: unknown, values: readonly unknown[]): number;
 export function xlsxFile(input: {title?: string; accent?: string; sheets: readonly XlsxSheet[]}): Promise<Uint8Array<ArrayBuffer>>;
 export function reportTop(title: string, lines?: string[], company?: string): XlsxLine[];
+export function statusTone(value: unknown): 'good'|'wait'|'bad'|'';

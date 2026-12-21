@@ -5,7 +5,7 @@
  * One layout (layoutReport) draws the page shown in the window, the print and the PDF, so all three are the same.
  * The same selection and filters are used for every output. This file holds the rules; TableSmartPrint.tsx the dialog. */
 
-import {isSerialLabel, numericColumn, reportTop, xlsxFile, XLSX_TYPE} from '../../server/xlsx-file.mjs';
+import {isSerialLabel, numericColumn, statusTone, reportTop, xlsxFile, XLSX_TYPE} from '../../server/xlsx-file.mjs';
 
 export type SpColumn = {key: string; label: string};
 export type SpRow = Record<string, string>;
@@ -40,10 +40,12 @@ export type HeadPart = typeof HEAD_PARTS[number]['key'];
 /** hide: lines taken off. title: another title. note: a line of one's own. sign: who signs, separated by commas. */
 export type SpHead = {hide?: HeadPart[]; title?: string; note?: string; sign?: string};
 export const COMPANY = 'CALIBER MINING AND LOGISTICS LIMITED';
+// Fit to page: the text grows until the columns fill the paper (owner, 21 Dec 2026: "realistic, big, readable, and fit
+// to screen A3"). The other two are one step under and over it.
 export const FONT_SIZES = [
-  {name:'normal',label:'Normal',scale:1},
-  {name:'big',label:'Big',scale:1.25},
-  {name:'extra',label:'Extra big',scale:1.5},
+  {name:'normal',label:'Smaller',scale:.8},
+  {name:'big',label:'Fit to page',scale:1},
+  {name:'extra',label:'Bigger',scale:1.2},
 ] as const;
 export type FontName = typeof FONT_SIZES[number]['name'];
 export const fontScale = (name?: string) => FONT_SIZES.find(font=>font.name===name)?.scale ?? 1;
@@ -234,6 +236,8 @@ export type Report = {
   columns: SpColumn[]; rows: string[][]; total: number; page: PageName; font?: FontName;
   /** Lines taken off the top, one's own line, and who signs under the table. */
   hide?: HeadPart[]; note?: string; sign?: string[];
+  /** How many of the last lines are totals: bold, on a tint. */
+  totals?: number;
   /** A page's own colour (#RRGGBB) for the brand line, title, rule and headings; Pulse's violet when left out. */
   accent?: string;
 };
@@ -244,29 +248,54 @@ export function buildReport(input: {title: string; subtitle?: string; columns: r
   const chosen=input.settings.columns.map(key=>input.columns.find(column=>column.key===key)).filter((column): column is SpColumn=>Boolean(column));
   const kept=applySettings(input.rows,input.columns,input.settings);
   const head=input.settings.head||{},sign=(head.sign||'').split(',').map(clean).filter(Boolean).slice(0,6);
-  const columns=input.settings.serial?[{key:'__serial',label:'Serial No'},...chosen]:chosen;
+  const columns=input.settings.serial?[{key:'__serial',label:'Sr. No.'},...chosen]:chosen;
   return {
     title:clean(head.title)||clean(input.title)||'Report',subtitle:clean(input.subtitle),filters:filterSummary(input.settings,input.columns),
-    printedBy:clean(input.printedBy),printedAt:input.printedAt||printedStamp(),columns,total:input.rows.length,page:input.settings.page,...(input.settings.font&&input.settings.font!=='normal'?{font:input.settings.font}:{}),...(input.accent?{accent:input.accent}:{}),
+    printedBy:clean(input.printedBy),printedAt:input.printedAt||printedStamp(),columns,total:input.rows.length,page:input.settings.page,font:input.settings.font||DEFAULT_FONT,...(input.accent?{accent:input.accent}:{}),
     ...(head.hide?.length?{hide:head.hide}:{}),...(clean(head.note)?{note:clean(head.note)}:{}),...(sign.length?{sign}:{}),
     rows:kept.map((row,index)=>[...(input.settings.serial?[String(index+1)]:[]),...chosen.map(column=>clean(row[column.key]))]),
   };
 }
 const fileName = (report: Report, extension: string) => `${report.title.replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,'-').slice(0,60)||'report'}-${report.printedAt.slice(0,10)}.${extension}`;
 export const reportFileName = fileName;
-const countLine = (report: Report) => `${report.rows.length.toLocaleString('en-IN')} of ${report.total.toLocaleString('en-IN')} record${report.total===1?'':'s'}`;
+const countLine = (report: Report) => `${(report.rows.length-(report.totals||0)).toLocaleString('en-IN')} of ${report.total.toLocaleString('en-IN')} record${report.total===1?'':'s'}`;
 const shows = (report: Report, part: HeadPart) => !report.hide?.includes(part);
 const printedLine = (report: Report) => `Printed ${report.printedAt}${report.printedBy?` by ${report.printedBy}`:''}`;
 
 /* ---------- print (the browser's print window) ---------- */
 const esc = (value: unknown) => String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
-/** Smaller letters as the list gets wider, so it fits the page width. */
-export const fontPx = (columns: number, page: PageName, font?: string) => {
-  const wide=pageSize(page).widthMm/210;
-  const per=columns/wide;
-  // Big and Extra big (6 Dec 2026) enlarge the text; the table keeps the page width and the text wraps.
-  return (per<=6?11:per<=9?10:per<=13?9:per<=18?8:7)*fontScale(font);
+/** The smallest text of a wide list, in points: beyond this its columns wrap instead of shrinking further. */
+const leastSize = (columns: number, page: PageName) => {
+  const per=columns/(pageSize(page).widthMm/210);
+  return per<=6?10.3:per<=9?9.4:per<=13?8.4:per<=18?7.5:6.6;
 };
+/** The largest text of a short list: big, still a page to read and not a poster. */
+const mostSize = (page: PageName) => Math.min(pageSize(page).widthMm,pageSize(page).heightMm)>=297?16:12.5;
+const PAD_X=.6,PAD_Y=.3,LINE=1.22;
+/** What each column needs per point of text: its longest value on one line (a long remark wraps), its heading on two. */
+export function columnNeeds(report: Report) {
+  return report.columns.map((column,index)=>{
+    const sample=report.rows.slice(0,1500).map(row=>textWidth(row[index]||'',1)).sort((a,b)=>a-b);
+    const longest=sample.length?sample[sample.length-1]:0,usual=sample.length?sample[Math.floor(sample.length*.97)]:0;
+    const heading=Math.max(...column.label.split(' ').map(word=>textWidth(word,1,true)),textWidth(column.label,1,true)*(column.label.length<=10?1:.56));
+    return Math.max(heading,Math.min(longest,usual*1.2,15),1)+2*PAD_X+.05;
+  });
+}
+/** The least a column takes without breaking a word, a date or an ID in the middle. */
+export function wordNeeds(report: Report) {
+  return report.columns.map((column,index)=>{
+    let most=Math.max(...column.label.split(' ').map(word=>textWidth(word,1,true)));
+    for(const row of report.rows.slice(0,1500))for(const word of (row[index]||'').split(' ')){if(word.length>24)continue;const width=textWidth(word,1);if(width>most)most=width;}
+    return most+2*PAD_X+.05;
+  });
+}
+const sumOf = (values: readonly number[]) => values.reduce((sum,value)=>sum+value,0);
+/** The text size at which the columns fill the page width. */
+export function fitSize(report: Report, inner: number) {
+  const fit=inner/sumOf(columnNeeds(report)),words=inner/sumOf(wordNeeds(report));
+  const size=Math.max(fit,Math.min(leastSize(report.columns.length,report.page),Math.max(6,words)));
+  return Math.min(mostSize(report.page),size)*fontScale(report.font);
+}
 /** Every page as it is laid out for the window and the PDF, one after the other. */
 export function printHtml(report: Report, copies = 1) {
   const layout=layoutReport(report),size=pageSize(report.page);
@@ -289,6 +318,13 @@ export function printReport(report: Report, copies = 1) {
   setTimeout(()=>{try{frame.contentWindow?.focus();frame.contentWindow?.print();}finally{setTimeout(()=>frame.remove(),60_000);}},250);
 }
 
+/** The report of a list that has its own Print button: the same page as Smart Print. */
+export const listReport = (input: {title: string; subtitle?: string; labels: readonly string[]; rows: readonly (readonly unknown[])[]; totals?: number; printedBy?: string}): Report => {
+  const own=isSerialLabel(input.labels[0]),rows=input.rows.map((row,index)=>[...(own?[]:[String(index+1)]),...row.map(clean)]);
+  return {title:clean(input.title)||'Report',subtitle:clean(input.subtitle),filters:'',printedBy:clean(input.printedBy),printedAt:printedStamp(),total:rows.length-(input.totals||0),
+    columns:[{key:'__serial',label:'Sr. No.'},...input.labels.slice(own?1:0).map((label,index)=>({key:`c${index}`,label}))],rows,page:DEFAULT_PAGE,font:DEFAULT_FONT,...(input.totals?{totals:input.totals,hide:[]}:{})};
+};
+
 /* ---------- Excel (Pulse-II's look: server/xlsx-file.mjs) ---------- */
 export async function reportWorkbook(report: Report) {
   const lines=[shows(report,'subtitle')&&report.subtitle,report.note,
@@ -296,7 +332,7 @@ export async function reportWorkbook(report: Report) {
     shows(report,'filters')&&report.filters&&`Filters: ${report.filters}`].filter((line): line is string=>Boolean(line));
   const top=reportTop(report.title,lines,shows(report,'company')?COMPANY:'').filter(line=>line.kind!=='title'||shows(report,'title'));
   const data=await xlsxFile({title:report.title,accent:accentOf(report),sheets:[{
-    name:report.title,columns:report.columns.map(column=>column.label),rows:report.rows,top,report:true,page:report.page,...(report.sign?.length?{foot:[report.sign]}:{}),
+    name:report.title,columns:report.columns.map(column=>column.label),rows:report.rows,top,...(report.totals?{totals:report.totals}:{}),report:true,page:report.page,...(report.sign?.length?{foot:[report.sign]}:{}),
   }]});
   return new Blob([data],{type:XLSX_TYPE});
 }
@@ -305,7 +341,8 @@ export async function reportWorkbook(report: Report) {
 // Helvetica widths (1/1000 em) of the characters 32 to 126.
 const HELVETICA=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
 // ₹ and … are wider in the PDF, where they are written Rs. and three dots.
-const charWidth = (code: number, bold: boolean) => ((code>=32&&code<=126?HELVETICA[code-32]:code===0x20B9?1500:code===0x2026?834:556)*(bold?1.06:1))/1000;
+const HELVETICA_BOLD=[278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+const charWidth = (code: number, bold: boolean) => (code>=32&&code<=126?(bold?HELVETICA_BOLD:HELVETICA)[code-32]:code===0x20B9?1500:code===0x2026?834:580)/1000;
 export const textWidth = (text: string, size: number, bold = false) => {let total=0;for(const char of text)total+=charWidth(char.codePointAt(0)!,bold);return total*size;};
 /** The PDF's standard fonts know Latin-1 only: other letters are shown as "?". */
 const latin = (text: string) => text.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/₹/g,'Rs.').replace(/…/g,'...').replace(/·/g,'·').replace(/[^\x20-\x7E -ÿ]/g,'?');
@@ -331,67 +368,86 @@ export function wrapText(text: string, width: number, size: number, bold = false
   if(lines.length>maxLines){lines.length=maxLines;lines[maxLines-1]=lines[maxLines-1].replace(/.{0,3}$/,'...');}
   return lines.length?lines:[''];
 }
-/** Column widths: each column's natural width, shrunk together to fit the page; no column under its heading's first word. */
+/** Column widths: what each needs, stretched together to the page width; a list too wide for it is squeezed and wraps. */
 export function columnWidths(report: Report, size: number, available: number) {
-  const natural=report.columns.map((column,index)=>{
-    const sample=report.rows.slice(0,800).map(row=>textWidth(row[index]||'',size));
-    sample.sort((a,b)=>a-b);
-    const typical=sample.length?sample[Math.floor(sample.length*.9)]:0;
-    const heading=Math.max(...column.label.split(' ').map(word=>textWidth(word,size,true)));
-    return Math.max(heading,Math.min(typical,available*.4),size*2)+8;
-  });
-  const total=natural.reduce((sum,width)=>sum+width,0);
-  if(total<=available)return natural.map(width=>width*available/total);
-  const floor=natural.map(width=>Math.min(width,size*4+8));
-  const flexible=total-floor.reduce((sum,width)=>sum+width,0),room=available-floor.reduce((sum,width)=>sum+width,0);
-  return natural.map((width,index)=>floor[index]+(flexible>0?(width-floor[index])*Math.max(0,room)/flexible:0));
+  const natural=columnNeeds(report).map(need=>need*size),total=natural.reduce((sum,width)=>sum+width,0);
+  if(total<=available){
+    const fixed=report.columns.map(column=>column.key==='__serial'),kept=natural.reduce((sum,width,index)=>sum+(fixed[index]?width:0),0);
+    if(fixed.every(Boolean))return natural.map(width=>width*available/total);
+    return natural.map((width,index)=>fixed[index]?width:width*(available-kept)/(total-kept));
+  }
+  const words=wordNeeds(report),floor=natural.map((width,index)=>Math.min(width,words[index]*size)),least=floor.reduce((sum,width)=>sum+width,0);
+  if(least>=available)return floor.map(width=>width*available/least);
+  return natural.map((width,index)=>floor[index]+(width-floor[index])*(available-least)/(total-least));
 }
 type PageItem =
-  | {t: 'text'; x: number; y: number; text: string; size: number; bold: boolean; color: string; end?: number}
+  | {t: 'text'; x: number; y: number; text: string; size: number; bold: boolean; color: string; end?: number; mid?: number}
   | {t: 'rect'; x: number; y: number; w: number; h: number; fill?: string; stroke?: string}
   | {t: 'line'; x: number; y: number; w: number; width: number; color: string}
   | {t: 'head'; x: number; y: number; w: number; h: number; key: string; label: string};
 export type ReportLayout = {width: number; height: number; pages: PageItem[][]};
-const INK='#28143F',SOFT='#6E6279',GRID='#CBBCDC',BAND='#FAF7FF';
+const INK='#28143F',SOFT='#6E6279';
+/** The colour let down with white: part 1 is the colour itself. */
+const tint=(hex: string, part: number)=>'#'+[1,3,5].map(at=>Math.round(255-(255-parseInt(hex.slice(at,at+2),16))*part).toString(16).padStart(2,'0')).join('').toUpperCase();
+const TONES={good:'#15803D',wait:'#B45309',bad:'#B91C1C'};
 /** Every page with what stands where, in points from the top left. The table always takes the full page width. */
 export function layoutReport(report: Report): ReportLayout {
   const mm=72/25.4,page=pageSize(report.page),W=page.widthMm*mm,H=page.heightMm*mm,margin=10*mm,inner=W-2*margin;
   const big=page.widthMm>=297&&page.heightMm>=297?1.35:1; // the title of an A3 page is read from as far as its table
-  const size=Math.max(6,fontPx(report.columns.length,report.page,report.font)*.75),lineH=size*1.25,pad=size*.4;
+  const size=Math.max(6,fitSize(report,inner)),lineH=size*LINE,padX=size*PAD_X,padY=size*PAD_Y;
   const widths=columnWidths(report,size,inner),accent=accentOf(report);
-  const right=report.columns.map((column,index)=>column.key!=='__serial'&&numericColumn(column.label,report.rows.slice(0,800).map(row=>row[index])));
-  const headCells=report.columns.map((column,index)=>wrapText(column.label,widths[index]-2*pad,size,true,3));
-  const headH=Math.max(1,...headCells.map(lines=>lines.length))*lineH+2*pad,bottom=H-margin-12;
-  const most=Math.max(3,Math.floor((bottom-margin-headH-2*pad)/lineH));
+  const grid=tint(accent,.2),band=tint(accent,.05),serialBand=tint(accent,.11),sumBand=tint(accent,.16);
+  const serial=report.columns.map(column=>column.key==='__serial'),status=report.columns.map(column=>/^(status|result)$/i.test(column.label));
+  const right=report.columns.map((column,index)=>!serial[index]&&numericColumn(column.label,report.rows.slice(0,800).map(row=>row[index])));
+  const headCells=report.columns.map((column,index)=>wrapText(column.label,widths[index]-2*padX+.2,size,true,3));
+  const headH=Math.max(1,...headCells.map(lines=>lines.length))*lineH+2.6*padY,bottom=H-margin-14;
+  const most=Math.max(3,Math.floor((bottom-margin-headH-2*padY)/lineH));
   const pages: PageItem[][]=[];let items: PageItem[]=[],y=0;
-  const text=(x: number, base: number, value: string, bold: boolean, fontSize: number, color=INK,end?: number)=>{if(value)items.push({t:'text',x,y:base,text:value,size:fontSize,bold,color,...(end===undefined?{}:{end})});};
-  const cell=(lines: string[], index: number, x: number, top: number, bold: boolean, color: string)=>lines.forEach((line,at)=>
-    text(right[index]?x+widths[index]-pad-textWidth(line,size,bold):x+pad,top+pad+size*.88+at*lineH,line,bold,size,color,right[index]?x+widths[index]-pad:undefined));
+  const text=(x: number, base: number, value: string, bold: boolean, fontSize: number, color=INK, anchor?: {end?: number; mid?: number})=>{
+    if(!value)return;
+    const wide=anchor?textWidth(value,fontSize,bold):0;
+    items.push({t:'text',x:anchor?.end!==undefined?anchor.end-wide:anchor?.mid!==undefined?anchor.mid-wide/2:x,y:base,text:value,size:fontSize,bold,color,...anchor});
+  };
+  /** The lines of a cell, in the middle of its height; numbers to the right, the serial in the centre. */
+  const cell=(lines: string[], index: number, x: number, top: number, height: number, bold: boolean, color: string)=>lines.forEach((line,at)=>
+    text(x+padX,top+(height-lines.length*lineH)/2+size*.93+at*lineH,line,bold,size,color,serial[index]?{mid:x+widths[index]/2}:right[index]?{end:x+widths[index]-padX}:undefined));
   const newPage=(first: boolean)=>{
     if(!first)pages.push(items);
     items=[];y=margin;
     if(first){
-      const small=8*big,line=small*1.4;
+      const small=8.5*big,line=small*1.45,edge=10*big,company=shows(report,'company'),titled=shows(report,'title');
       const side=[shows(report,'count')&&countLine(report),shows(report,'printed')&&printedLine(report)].filter((part): part is string=>Boolean(part));
-      side.forEach((part,at)=>text(W-margin-textWidth(part,small),margin+small+at*line,part,false,small,SOFT));
-      const room=inner-(side.length?Math.max(...side.map(part=>textWidth(part,small)))+16:0);
-      if(shows(report,'company')){text(margin,y+small,COMPANY,true,small,accent);y+=line;}
-      if(shows(report,'title'))for(const part of wrapText(report.title,room,15*big,true,3)){text(margin,y+15*big,part,true,15*big,accent);y+=19*big;}
-      y+=2;
-      for(const [value,color] of [[shows(report,'subtitle')?report.subtitle:'',INK],[report.note||'',INK],[shows(report,'filters')&&report.filters?`Filters: ${report.filters}`:'',SOFT]] as const)
-        if(value)for(const part of wrapText(value,y<margin+side.length*line?room:inner,small*1.1,false,4)){text(margin,y+small*1.1,part,false,small*1.1,color);y+=line*1.1;}
-      y=Math.max(y,margin+side.length*line);
-      if(y>margin+3){items.push({t:'line',x:margin,y:y+4,w:inner,width:1.6*big,color:accent});y+=10*big;}else y=margin;
+      const room=inner-2*edge-(side.length?Math.max(...side.map(part=>textWidth(part,small)))+20:0);
+      const titles=titled?wrapText(report.title,room,20*big,true,3):[];
+      const tall=Math.max((company?line:0)+titles.length*23*big,side.length*line);
+      if(tall){ // the name of the report, white on the colour of the page
+        items.push({t:'rect',x:margin,y,w:inner,h:tall+13*big,fill:accent});
+        let at=y+6*big;
+        if(company){text(margin+edge,at+small,COMPANY,true,small,tint(accent,.2));at+=line;}
+        for(const part of titles){text(margin+edge,at+19*big,part,true,20*big,'#FFFFFF');at+=23*big;}
+        side.forEach((part,index)=>text(0,y+6*big+(tall-side.length*line)/2+small+index*line,part,false,small,'#FFFFFF',{end:W-margin-edge}));
+        y+=tall+13*big;
+      }
+      const under=([[shows(report,'subtitle')?report.subtitle:'',false,INK],[report.note||'',true,INK],[shows(report,'filters')&&report.filters?`Filters: ${report.filters}`:'',false,SOFT]] as const)
+        .flatMap(([value,bold,color])=>value?wrapText(value,inner-2*edge,small*1.15,bold,4).map(part=>({part,bold,color})):[]);
+      if(under.length){
+        const step=line*1.15,h=under.length*step+7*big;
+        items.push({t:'rect',x:margin,y,w:inner,h,fill:tint(accent,.08)});
+        under.forEach((one,index)=>text(margin+edge,y+3*big+small*1.15+index*step,one.part,one.bold,small*1.15,one.color));
+        y+=h;
+      }
+      if(y>margin)y+=8*big;
     }
     items.push({t:'rect',x:margin,y,w:inner,h:headH,fill:accent});
     let x=margin;
-    headCells.forEach((lines,index)=>{cell(lines,index,x,y,true,'#FFFFFF');items.push({t:'head',x,y,w:widths[index],h:headH,key:report.columns[index].key,label:report.columns[index].label});x+=widths[index];});
+    headCells.forEach((lines,index)=>{cell(lines,index,x,y,headH,true,'#FFFFFF');items.push({t:'head',x,y,w:widths[index],h:headH,key:report.columns[index].key,label:report.columns[index].label});x+=widths[index];});
     y+=headH;
   };
   newPage(true);
-  if(!report.rows.length){text(margin+pad,y+pad+size,'No records match the filters.',false,size);y+=lineH+2*pad;}
-  const signH=report.sign?.length?58*big:0,wrapRow=(row: string[])=>row.map((value,index)=>wrapText(value,widths[index]-2*pad,size,false,most));
-  const heightOf=(cells: string[][])=>Math.max(...cells.map(lines=>lines.length))*lineH+2*pad;
+  if(!report.rows.length){text(margin+padX,y+padY+size,'No records match the filters.',false,size);y+=lineH+2*padY;}
+  const signH=report.sign?.length?58*big:0,wrapRow=(row: string[])=>row.map((value,index)=>wrapText(value,widths[index]-2*padX+.2,size,false,most));
+  const heightOf=(cells: string[][])=>Math.max(...cells.map(lines=>lines.length))*lineH+2*padY;
+  const totalsFrom=report.rows.length-(report.totals||0);
   // Signatures never stand alone on a page: the last lines go over with them.
   const together=signH&&report.rows.length>3?report.rows.length-3:-1;
   report.rows.forEach((row,rowIndex)=>{
@@ -400,8 +456,9 @@ export function layoutReport(report: Report): ReportLayout {
     if(y+Math.min(need,bottom-margin-headH)>bottom)newPage(false);
     let x=margin;
     cells.forEach((lines,index)=>{
-      items.push({t:'rect',x,y,w:widths[index],h:height,fill:rowIndex%2?BAND:undefined,stroke:GRID});
-      cell(lines,index,x,y,false,INK);x+=widths[index];
+      const sum=rowIndex>=totalsFrom,tone=status[index]?statusTone(row[index]):'';
+      items.push({t:'rect',x,y,w:widths[index],h:height,fill:sum?sumBand:serial[index]?serialBand:rowIndex%2?band:undefined,stroke:grid});
+      cell(lines,index,x,y,height,sum||serial[index]||Boolean(tone),tone?TONES[tone]:serial[index]?accent:INK);x+=widths[index];
     });
     y+=height;
   });
@@ -422,7 +479,7 @@ export function layoutReport(report: Report): ReportLayout {
 export function pageSvg(layout: ReportLayout, items: readonly PageItem[], sortable = false) {
   const n=(value: number)=>value.toFixed(2);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(layout.width)} ${n(layout.height)}" font-family="Arial,Helvetica,'Liberation Sans','Noto Sans Devanagari',sans-serif">${items.map(item=>{
-    if(item.t==='text')return `<text x="${n(item.end??item.x)}"${item.end===undefined?'':' text-anchor="end"'} y="${n(item.y)}" font-size="${n(item.size)}"${item.bold?' font-weight="700"':''} fill="${item.color}">${esc(item.text)}</text>`;
+    if(item.t==='text')return `<text x="${n(item.end??item.mid??item.x)}"${item.end!==undefined?' text-anchor="end"':item.mid!==undefined?' text-anchor="middle"':''} y="${n(item.y)}" font-size="${n(item.size)}"${item.bold?' font-weight="700"':''} fill="${item.color}">${esc(item.text)}</text>`;
     if(item.t==='rect')return `<rect x="${n(item.x)}" y="${n(item.y)}" width="${n(item.w)}" height="${n(item.h)}" fill="${item.fill||'none'}"${item.stroke?` stroke="${item.stroke}" stroke-width=".4"`:''}/>`;
     if(item.t==='line')return `<rect x="${n(item.x)}" y="${n(item.y)}" width="${n(item.w)}" height="${n(item.width)}" fill="${item.color}"/>`;
     return sortable&&item.key!=='__serial'?`<rect data-sort="${esc(item.key)}" x="${n(item.x)}" y="${n(item.y)}" width="${n(item.w)}" height="${n(item.h)}" fill="transparent" style="cursor:pointer"><title>Sort by ${esc(item.label)}</title></rect>`:'';
