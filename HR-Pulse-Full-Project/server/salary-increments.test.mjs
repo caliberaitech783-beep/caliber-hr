@@ -53,6 +53,10 @@ test('salary increment: one line, with PF / ESI on the arrear, or the reason it 
   assert.match(lineFor(person({salaryType: 'HPC'}), form({})).reason, /Salary type is HPC/);
   assert.match(lineFor(person({current: 0}), form({})).reason, /No monthly gross/);
   assert.match(lineFor(person(), form({incType: 'newValue', value: 29000})).reason, /not more than/);
+  // Owner, 21 Dec 2026: a fixed amount above 100% of the present salary is refused, as a % above 100 is.
+  const cur = person().current;
+  assert.equal(lineFor(person(), form({incType: 'amount', value: cur})).ok, true);
+  assert.match(lineFor(person(), form({incType: 'amount', value: cur + 1})).reason, /more than 100%/);
   const typed = lineFor(person(), form({arrearFrom: '2026-10-01'}), {arrearTyped: '1500'});
   assert.equal(typed.arrearAmount, 1500);
   assert.equal(typed.arrearTyped, true);

@@ -39,6 +39,22 @@ it('works out the increment on the server, shows the lines and sends it to RHR',
  expect(save).toMatchObject({site:'s1',salaryType:'NON',incType:'percent',value:'3',arrearFrom:'2026-10-01',draft:false});
 });
 
+it('fetches the amount from a typed % and the % from a typed amount, and saves the box typed in (21 Dec 2026)',async()=>{
+ render(<SalaryIncrement grant="g" actor="viratsingh"/>);
+ fireEvent.change(await screen.findByLabelText(/Site \/ Project/),{target:{value:'s1'}});
+ const percent=screen.getByLabelText(/^Increment \(%\)/) as HTMLInputElement,amount=()=>screen.getByLabelText(/^Increment amount \(₹ a month\)/) as HTMLInputElement;
+ fireEvent.change(percent,{target:{value:'3'}});
+ const row=(await screen.findByText('CMLL6667',{},{timeout:3000})).closest('tr')!;
+ expect(within(row).getByText('3%')).toBeInTheDocument();
+ await waitFor(()=>expect(amount().value).toBe('900'));
+ fireEvent.change(amount(),{target:{value:'950'}});
+ expect((screen.getByLabelText('Increment type') as HTMLSelectElement).value).toBe('amount');
+ await waitFor(()=>expect(posts.some(p=>p.body.action==='preview'&&p.body.incType==='amount'&&p.body.value==='950')).toBe(true));
+ await waitFor(()=>expect(percent.value).toBe('3'));
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ await waitFor(()=>expect(posts.find(p=>p.body.action==='save')?.body).toMatchObject({incType:'amount',value:'950',draft:true}));
+});
+
 it('lets the RHR approve the ticked lines',async()=>{
  render(<SalaryIncrement grant="g" actor="viratsingh"/>);
  fireEvent.click(screen.getByRole('tab',{name:'Approval'}));

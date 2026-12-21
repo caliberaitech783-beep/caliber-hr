@@ -34,3 +34,8 @@
 .inc-person small+b+small{margin-top:2px}
 .inc-rules h2{font-size:17px;margin:4px 0 8px;color:#4f2a78}.inc-rules h2+ol,.inc-rules h2+ul{margin:0 0 16px;padding-left:22px;line-height:1.7;font-size:14px}
 @media(max-width:640px){.inc-grid label.wide{grid-column:auto}.inc-who{justify-content:flex-start}}
+
+/* Increment (%) beside Increment amount (21 Dec 2026): the fetched box is green, with a small tag on each. */
+.inc-grid input.inc-auto{background:#eef8f0;border-color:#8fcf9f}
+.inc-grid label em.inc-tag{font-style:normal;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;justify-self:start;display:inline-block}
+.inc-grid label em.inc-tag.typed{background:#eadcf7;color:#522e90}.inc-grid label em.inc-tag.auto{background:#d9f2df;color:#17662d}

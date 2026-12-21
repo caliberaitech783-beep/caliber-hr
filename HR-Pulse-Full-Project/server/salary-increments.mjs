@@ -135,6 +135,8 @@ export function lineFor(person, form, {arrearTyped = null} = {}) {
   if (!(person.current > 0)) return {...base, ok: false, reason: unit === 'day' ? 'No BASIC a day in Salary Head Master for this person on the effective date' : 'No monthly gross in Employee Master'};
   const next = newAmount(person.current, form.incType, form.value);
   if (!(next > person.current)) return {...base, ok: false, reason: `The new ${unit === 'day' ? 'BASIC' : 'gross'} (${rupees(next)}) is not more than the present ${rupees(person.current)}`};
+  // Owner, 21 Dec 2026: an amount that works out above 100% of the present salary is refused, as a % above 100 is.
+  if (form.incType === 'amount' && next > round(person.current * 2)) return {...base, ok: false, reason: `An increment of more than 100% of the present ${rupees(person.current)} is not taken: check the figure`};
   if (next > (unit === 'day' ? 100000 : 10000000)) return {...base, ok: false, reason: 'The new amount is too large: check the figure'};
   const arrear = arrearOf({unit, oldAmount: person.current, newAmount: next, arrearFrom: form.arrearFrom, effectiveMonth: form.effectiveMonth});
   let arrearAmount = arrear.amount, arrearTypedFlag = false;
