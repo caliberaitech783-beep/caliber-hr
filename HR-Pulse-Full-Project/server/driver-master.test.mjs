@@ -1,7 +1,7 @@
 // Serial No. 1, Driver Master Details (driver-master.mjs). Every person and salary sheet below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createDriverMaster,categoryOf,loadUpdated,updatedLabel,SCREEN_SOURCES,UPDATED_SQL} from './driver-master.mjs';
+import {createDriverMaster,categoryOf,loadUpdated,updatedLabel,missingOf,SCREEN_SOURCES,UPDATED_SQL,UPDATED_FROM} from './driver-master.mjs';
 import {groupOf,istDay} from './dashboard-data.mjs';
 
 const NOW=Date.parse('2026-12-28T06:00:00Z');
@@ -51,22 +51,27 @@ test('A: the names behind a figure are as many as the figure',async()=>{
   assert.equal(await one.list({k:'people'}),null);
 });
 
-test('A: an Excel person changed on a screen is "updated in software"; a person of the software never is',async()=>{
-  // Person 1 (Excel, Majri), 2 (has a joining form), 4 (left) and 8 (Excel, Sasti) each have an Edit in the Audit Trail.
-  const at='2026-12-21T10:12:00Z',updated=new Map([PEOPLE[0],PEOPLE[1],PEOPLE[3],PEOPLE[7]].map(one=>[one.id,{at,by:'stupal',fields:['UAN','Bank name']}]));
-  PEOPLE[0].bank=true;PEOPLE[0].uan='100200300400';
-  const one=make(NOV,{updated}),got=await one.report('driver-master');
-  assert.equal(got.updatedRead,true);
-  assert.deepEqual([add(got.cells,'Majri OB','updated'),add(got.cells,'Sasti OB','updated'),add(got.cells,'Majri OB','excel'),add(got.cells,'Sasti OB','excel'),add(got.cells,'Majri OB','software')],[1,1,2,2,2]);
-  // An updated person has left Imported from Excel: its list and the total's "Data came from" say the same.
-  assert.deepEqual((await one.list({k:'driverMaster',from:'excel',place:'Majri OB'})).rows.map(row=>row.code),['CMLL5','CMLL6']);
-  assert.deepEqual((await one.list({k:'driverMaster',place:'Majri OB'})).rows.map(row=>row.from).sort(),['Excel','Excel','Software','Software','Updated in software']);
-  const list=await one.list({k:'driverMaster',from:'updated'});
-  assert.deepEqual(list.rows.map(row=>[row.code,row.updated,row.missing,row.at]),[['CMLL1','UAN, Bank name','PAN, VTC, Reference',at+' · stupal'],['CMLL8','UAN, Bank name','Bank account, UAN, PAN, VTC, Reference',at+' · stupal']]);
-  assert.deepEqual(list.rows[0].open,{k:'person',id:PEOPLE[0].id});
-  assert.ok(!JSON.stringify(list).includes('100200300400'),'no number is sent');
-  assert.equal((await one.list({k:'driverMaster',from:'updated',place:'Sasti OB',drivers:'yes'})).rows.length,1);
-  delete PEOPLE[0].bank;delete PEOPLE[0].uan;
+test('A: an Excel person is "updated in software" only with every detail on record and a save on a screen',async()=>{
+  // Persons 1, 5 (Excel, Majri), 2 (has a joining form), 4 (left), 8 (Excel, Sasti) and 10 (a clerk) each have a save on a screen.
+  const at='2026-12-21T12:12:00Z',updated=new Map([0,4,1,3,7,9].map(index=>[PEOPLE[index].id,{at,by:'stupal',fields:['UAN']}]));
+  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'};
+  // 1 and 2: everything. 5 (a helper): no VTC. 6: everything, but never saved on a screen. 8: one box short. 10 (a clerk): no VTC, which a clerk does not need.
+  Object.assign(PEOPLE[0],all,vtc);Object.assign(PEOPLE[1],all,vtc);Object.assign(PEOPLE[4],all);Object.assign(PEOPLE[5],all,vtc);Object.assign(PEOPLE[7],all,vtc,{pan:''});Object.assign(PEOPLE[9],all,{designation:'Clerk'});
+  try{
+    const one=make(NOV,{updated}),got=await one.report('driver-master');
+    assert.equal(got.updatedRead,true);
+    assert.deepEqual(['updated','excel','software'].map(key=>[add(got.cells,'Majri OB',key),add(got.cells,'Sasti OB',key)]),[[1,1],[2,2],[2,0]]);
+    const list=await one.list({k:'driverMaster',from:'updated'});
+    assert.deepEqual(list.rows.map(row=>[row.code,row.at]),[['CMLL1',at+' · stupal'],['CMLL10',at+' · stupal']]);
+    assert.deepEqual(list.columns.map(column=>column[0]),['code','name','site','designation','at']);
+    assert.deepEqual(list.rows[0].open,{k:'person',id:PEOPLE[0].id});
+    // Imported from Excel holds the rest and says what each still needs; an expired VTC date is on record all the same.
+    const left=await one.list({k:'driverMaster',from:'excel'});
+    assert.deepEqual(left.rows.map(row=>[row.code,row.missing]),[['CMLL5','VT certificate no., VTC valid upto'],['CMLL6','Nothing missing: save the form once'],['CMLL7','UAN, PAN, Bank name, IFSC code, Branch, Account no., VT certificate no., VTC valid upto, Reference type, Reference name'],['CMLL8','PAN']]);
+    assert.ok(!('from' in left.rows[0]));
+    assert.deepEqual((await one.list({k:'driverMaster',place:'Majri OB'})).rows.map(row=>row.from).sort(),['Excel','Excel','Software','Software','Updated in software']);
+    assert.ok(!JSON.stringify([list,left]).match(/100200300400|ABCPS1234K/),'no number is sent');
+  }finally{for(const index of [0,1,4,5,7,9])for(const key of [...Object.keys(all),...Object.keys(vtc)])delete PEOPLE[index][key];PEOPLE[9].designation='';}
 });
 
 test('A: when the Audit Trail is not read the column says so, and the list is refused',async()=>{
@@ -80,7 +85,9 @@ test('updated in software is read from the screens\' audit lines only, and names
   const asked=[],rows=[{id:'a',at:'2026-12-21T10:00:00Z',by:'stupal',fields:[['bankName','accountNo','source:UANNO'],['source:DLNUMBER','bankName'],[]]}];
   const got=await loadUpdated(async(name,sql,params)=>{asked.push([sql,params]);return rows;});
   assert.deepEqual(got.get('a'),{at:rows[0].at,by:'stupal',fields:['Bank name','Account no.','UAN','DL number']});
-  assert.deepEqual(asked[0],[UPDATED_SQL,[SCREEN_SOURCES]]);
+  assert.deepEqual(asked[0],[UPDATED_SQL,[SCREEN_SOURCES,UPDATED_FROM]]);
+  assert.match(UPDATED_SQL,/created_at>=\$2/);
+  assert.deepEqual(missingOf({group:'Other staff',designation:'Clerk'}),['UAN','PAN','Bank name','IFSC code','Branch','Account no.','Reference type','Reference name']);
   assert.ok(SCREEN_SOURCES.includes('')&&!SCREEN_SOURCES.some(source=>/excel|increment/i.test(source)));
   assert.equal(await loadUpdated(async()=>null),null);
   assert.deepEqual(['source:VTCVALIDUPTO','source:REFERENCEBY','reportingTo','source:BLOODGROUP','someNewBox'].map(updatedLabel),['VTC valid upto','Reference name','Reporting to','BLOODGROUP','Some New Box']);

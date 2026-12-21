@@ -46,16 +46,19 @@ export function groupOf(person){
 const SOURCE_KEYS={uan:['UANNO','UAN','UANNUMBER'],esic:['ESICNO','ESICACCOUNTNO','ESINO','ESICNUMBER'],aadhaar:['AADHARNO','AADHAARNO','AADHARNUMBER','AADHAARNUMBER','AADHARCARDNO'],
   pan:['PANCARDNUMBER','PANNO','PAN','PANNUMBER','PANCARDNO'],dlNo:['DLNUMBER','DLNO','DRIVINGLICENCENO'],dlTill:['DLVALIDUPTO','LICENCEVALIDITY','DLVALIDITY'],
   vtcNo:['VTCNO','VTCERTIFICATENO'],vtcTill:['VTCDATETO','VTCEXPREDDATE','VTCEXPIREDDATE','VTCVALIDUPTO'],medTill:['IMEEXPIREDDATE','IMEEXPREDDATE','MEDICALFITNESSVALIDUPTO'],
-  dob:['DATEOFBIRTH','DOB'],nominee:['NOMINEENAME','NOMINEE'],ref:['REFERENCENAME','REFERENCEBY','REFERREDBY','REFERENCE'],
+  dob:['DATEOFBIRTH','DOB'],nominee:['NOMINEENAME','NOMINEE'],ref:['REFERENCENAME','REFERENCEBY','REFERREDBY','REFERENCE'],refType:['REFERENCETYPE'],
   // Why the person left, for the Talent Pool's "Director needed" warning (talent-pool.mjs).
   exit:['REASONFORLEAVING','REASONOFLEAVING','REASONFOREXIT','EXITREASON','LEAVINGREASON']};
 const OFFICE_KEYS={uan:['UAN','UAN No.'],esic:['ESIC Account No'],aadhaar:['Aadhaar No. *'],pan:['PAN No.'],dlNo:['Driving Licence No.'],dlTill:['DL Valid Upto'],
-  vtcNo:['VT Certificate No.'],vtcTill:['VTC Valid Upto'],medTill:['Medical Fitness Valid Upto'],dob:['Date of Birth'],nominee:['Family Member Name'],ref:['Reference Name'],
+  vtcNo:['VT Certificate No.'],vtcTill:['VTC Valid Upto'],medTill:['Medical Fitness Valid Upto'],dob:['Date of Birth'],nominee:['Family Member Name'],ref:['Reference Name'],refType:['Reference Type'],
   exit:['Reason for Exit','Exit Reason','Reason of Leaving']};
 /* Bank account, salary scheme and date of joining are read as the Employee Master reads them: from the line itself,
    and where it holds none, from the columns of the workbook it was imported with (owner, 14 Dec 2026: the Dashboard
    listed Gauri Pauni OB people as having no bank account while their Bank Details showed one). */
-const ALL_SOURCE_KEYS=[...new Set([...Object.values(SOURCE_KEYS).flat(),...BANK_ACCOUNT_KEYS,...SALARY_SCHEME_KEYS,...JOINING_DATE_KEYS])];
+/* Bank name, IFSC and branch, as Bank Details reads them (employee-master-register.mjs bankField): only whether each is on
+   record is kept, for Driver Master Details › Updated in software. */
+const BANK_NAME_KEYS=['BANKNAME','NAMEOFBANK'],IFSC_KEYS=['IFSC','IFSCCODE'],BRANCH_KEYS=['BRANCH','BRANCHNAME','BANKBRANCH'];
+const ALL_SOURCE_KEYS=[...new Set([...Object.values(SOURCE_KEYS).flat(),...BANK_NAME_KEYS,...IFSC_KEYS,...BRANCH_KEYS,...BANK_ACCOUNT_KEYS,...SALARY_SCHEME_KEYS,...JOINING_DATE_KEYS])];
 const sourceKey=label=>String(label).toUpperCase().replace(/[^A-Z0-9]/g,'');
 const text=value=>value===null||value===undefined?'':String(value).trim();
 const first=(holder,keys)=>{for(const key of keys){const value=text(holder?.[key]);if(value)return value;}return '';};
@@ -88,7 +91,7 @@ const REGISTER_SQL=`SELECT r.id::text AS id,r.name,x.*,r.data->'sourceOverrides'
      WHERE jsonb_typeof(f)='array' AND COALESCE(f->>1,'')<>'' GROUP BY 1) q WHERE q.k=ANY($2::text[])) AS src
   FROM hr_employee_master_register r,
    LATERAL jsonb_to_record(r.data) AS x("employeeId" text,status text,department text,designation text,category text,"joiningDate" text,
-     "leavingDate" text,"workingHours" text,"salaryScheme" text,"salaryType" text,"accountNo" text,"reportingTo" text,contact text)
+     "leavingDate" text,"workingHours" text,"salaryScheme" text,"salaryType" text,"accountNo" text,"reportingTo" text,contact text,"bankName" text,"ifscCode" text,branch text)
   WHERE r.site_id=$1 AND hr_employee_register_visible(r.site_code,r.name,r.data)`;
 const JOINED_SQL=`SELECT e.id::text AS id,s.id::text AS site_id,e.name,${numberSql('e.code')} AS number,${joinedData()} AS data ${joinedFrom}`;
 
@@ -116,6 +119,7 @@ export async function loadPeople(pool){
       const person={id:row.id,joinedId:'',siteId:site.id,site:site.name,source:'register',code:text(row.employeeId),number,name:text(row.name),
         gone:GONE.has(text(row.status).toUpperCase()),department:text(row.department),designation:text(row.designation),category:text(row.category),
         joined:joining,left:isoDate(row.leavingDate),hours:text(row.workingHours),scheme:text(row.salaryScheme)||text(row.salaryType)||first(src,SALARY_SCHEME_KEYS),bank:Boolean(text(row.accountNo)||first(src,BANK_ACCOUNT_KEYS)),
+        bankName:Boolean(text(row.bankName)||first(src,BANK_NAME_KEYS)),ifsc:Boolean(text(row.ifscCode)||first(src,IFSC_KEYS)),branch:Boolean(text(row.branch)||first(src,BRANCH_KEYS)),
         manager:text(row.reportingTo),mobile:text(row.contact)};
       details(person,row.src||{},null,row.overrides);
       people.push(person);
