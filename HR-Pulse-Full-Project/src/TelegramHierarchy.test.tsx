@@ -14,11 +14,11 @@ it('Telegram Hierarchy page keeps the original Site HR → Regional HR route',as
  await waitFor(()=>expect(api).toHaveBeenCalledWith('test','telegram/hierarchies','POST',expect.objectContaining({siteId:'site',regionalHr:'newhr',version:1})));
 });
 
-it('Approval Master leave editor saves the one leave route: HOD → Directors (OTP) → Regional HR',async()=>{
- const data={sites:[{id:'site',name:'Jayant OB',code:'NCL-JAYANT',version:1,data:{siteHr:'amitsingh',regionalHr:'vinodpinjarkar',directors:['manishchadda'],enabled:true}}],accounts:[],employees:[],deliveries:[],departments:['Operations']};
+it('Approval Master leave editor saves the WCL leave route: HOD → Directors (OTP) → Regional HR',async()=>{
+ const data={sites:[{id:'site',name:'Majri OB',code:'WCL-MAJRI',version:1,data:{siteHr:'amitsingh',regionalHr:'vinodpinjarkar',directors:['manishchadda'],enabled:true}}],accounts:[],employees:[],deliveries:[],departments:['Operations']};
  vi.mocked(api).mockImplementation(async(_grant,path)=>path==='telegram/account'?{connected:false,configured:true,botUsername:'LeaveRequestt_Bot'}:path==='telegram/hierarchies'?data:{saved:true});
  render(<TelegramHierarchy grant="test" leaveOnly/>);
- fireEvent.click(await screen.findByRole('button',{name:/^Jayant OB/}));
+ fireEvent.click(await screen.findByRole('button',{name:/^Majri OB/}));
  expect(screen.getByRole('list',{name:'Leave approval route'}).textContent).toBe('Employee raises leaveHOD (concerned)Directors – OTPRegional HR – final');
  expect(screen.queryByLabelText('HR Manager — initiates leave requests (one Pulse username)')).toBeNull();
  expect(screen.queryByLabelText('PM Sir — comma-separated Pulse usernames')).toBeNull();
@@ -41,4 +41,22 @@ it('NCL site OD replaces the HOD fields and saves both new assignments',async()=
  await waitFor(()=>expect(api).toHaveBeenCalledWith('test','telegram/od-hierarchies','POST',expect.objectContaining({siteId:'site',pm:'pm',officeHr:'office',enabled:true})));
  fireEvent.click(screen.getByRole('button',{name:'Office flow (Corporate / HO)'}));
  expect(screen.getByLabelText('HOD for Operations')).toBeTruthy();
+});
+
+it('NCL Leave can switch from HOD and OTP independently of OD',async()=>{
+ const od={type:'site',enabled:true,hrManager:'odhr',pm:'odpm',officeHr:'odoffice',regionalHr:'odregional'};
+ const data={sites:[{id:'east',name:'Dudhichua OB East',code:'NCL-DUDE',version:4,data:{od,regionalHr:'regional',enabled:true,directors:['old'],hods:{Operations:'hod'}}}],accounts:[],employees:[],deliveries:[]};
+ vi.mocked(api).mockImplementation(async(_grant,path)=>path==='telegram/hierarchies'?data:{saved:true});
+ render(<TelegramHierarchy grant="test" leaveOnly/>);
+ const hr=await screen.findByLabelText(/Site HR — initiates leave/);
+ expect(screen.getByRole('list',{name:'Leave approval route'}).textContent).toBe('Site HR initiatesProject ManagerOffice HRRegional HR');
+ expect(screen.queryByLabelText('HOD for Operations')).toBeNull();
+ expect(screen.queryByLabelText(/Directors —/)).toBeNull();
+ expect(screen.getByText(/existing HOD route is active/)).toBeTruthy();
+ expect(hr).toHaveProperty('value','');
+ fireEvent.change(hr,{target:{value:'sitehr'}});
+ fireEvent.change(screen.getByLabelText(/Project Manager — Pulse/),{target:{value:'pm'}});
+ fireEvent.change(screen.getByLabelText(/Office HR — Pulse/),{target:{value:'office'}});
+ fireEvent.click(screen.getByRole('button',{name:'Save leave flow'}));
+ await waitFor(()=>expect(api).toHaveBeenCalledWith('test','telegram/hierarchies','POST',expect.objectContaining({siteId:'east',version:4,hrManager:'sitehr',pm:'pm',officeHr:'office',regionalHr:'regional',enabled:true})));
 });

@@ -442,3 +442,16 @@ test('a loan tap on CMLLHRBOT goes to loans.mjs, never to recruitment, and its a
   assert.deepEqual(calls.map(([method,body])=>[method,body.text||body.reply_markup]),[['answerCallbackQuery','Reject the Loan ₹1,20,000 of RAVI? Tap "Yes, reject".'],['editMessageReplyMarkup',markup]]);
  }finally{globalThis.fetch=fetchMock;for(const [key,value] of [['TELEGRAM_MT_WEBHOOK_SECRET',previous.secret],['TELEGRAM_MT_BOT_TOKEN',previous.token]])if(value===undefined)delete process.env[key];else process.env[key]=value;}
 });
+
+for(const code of ['NCL-JAYANT','NCL-DUDE','NCL-DUDW'])test(code+' Leave is initiated by Site HR and requires PM, Office HR, Regional HR without OTP',async()=>{
+ const input={enabled:true,hrManager:'sitehr',pm:'Manager, alternate',officeHr:'office',regionalHr:'regional',directors:['old'],hods:{Ops:'oldhod'}};
+ const data=validateTelegramHierarchy(input,code);
+ const flow=await telegramLeaveFlow({query:async()=>({rows:[{code,data}]})},'site');
+ assert.throws(()=>telegramSteps(flow,'Ops','employee'),{status:403});
+ const steps=telegramSteps(flow,'Other','sitehr');
+ assert.deepEqual(steps.map(s=>s.approvers),[['manager','alternate'],['office'],['regional']]);
+ assert.ok(steps.every(s=>!s.otp));
+ for(const patch of [{hrManager:''},{pm:''},{officeHr:'MANAGER'},{regionalHr:'sitehr'}])assert.throws(()=>validateTelegramHierarchy({...input,...patch},code));
+ const prior=validateTelegramHierarchy({...input,type:'site'},'WCL-MAJRI');
+ assert.ok(telegramSteps({...prior,siteCode:code},'Ops','employee')[1].otp);
+});
