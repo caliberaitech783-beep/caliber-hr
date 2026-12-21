@@ -13,6 +13,7 @@ import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './dashboard.css';
 import './hr-analytics.css';
 import {siteIdChoices} from './offeredSites';
+import BiometricStatus from './BiometricStatus';
 
 /* Dashboard (owner, 14 Dec 2026). Asked whether the Dashboard was Pulse-II's, he was shown that only the Payroll
    Dashboard was (a frame) and that the other views were a few counts; he asked for one "where i can bee able to see
@@ -47,15 +48,15 @@ type Column={key:string;label:string;num?:boolean};
 type Row={[key:string]:unknown;list?:ListSpec;lists?:Record<string,ListSpec>;open?:ListSpec;tone?:string;label?:string;site?:string;cells?:(number|null)[];values?:number[]};
 export type Section={type:string;title?:string;note?:string;width?:string;empty?:string;items?:Item[];columns?:(Column|string)[];rows?:Row[];series?:string[];center?:string;bar?:string;
   total?:Record<string,Cell>|null;totalLists?:Record<string,ListSpec>;days?:string[];cell?:ListSpec;toneKey?:string;text?:string;kept?:boolean;drill?:[string,string][];
-  labels?:string[];unit?:string;low?:string;high?:string;tall?:boolean};
+  labels?:string[];unit?:string;low?:string;high?:string;tall?:boolean;period?:string};
 type Series={name:string;values:number[];lists?:ListSpec[]};
 type GridRow={label:string;cells:(number|null)[];lists?:(ListSpec|null)[]};
 type Badge={n:number;tone?:string};
 type Board={tab?:string;asOf?:string;month?:string;months?:{key:string;label:string}[];sites?:{id:string;name:string}[];site?:string;hero?:Item[];badges?:Record<string,Badge>;sections?:Section[];
   period?:{months:number;label:string}};
-type DetailSection={title:string;note?:string;empty?:string;toneKey?:string;items?:Item[];columns?:Column[];rows?:Row[]};
-type Detail={name:string;sub?:string;hint?:string;chips?:{text:string;tone?:string}[];sections?:DetailSection[];timeline?:{label:string;note?:string;state:string}[];timelineNote?:string;links?:{label:string;open:ListSpec}[]};
-type Listing={title:string;columns:Column[];rows:Row[];total:number;note?:string;breakups?:{title:string;items:Item[]}[];detail?:Detail};
+export type DetailSection={title:string;note?:string;empty?:string;toneKey?:string;items?:Item[];columns?:Column[];rows?:Row[]};
+export type Detail={name:string;sub?:string;hint?:string;chips?:{text:string;tone?:string}[];sections?:DetailSection[];timeline?:{label:string;note?:string;state:string}[];timelineNote?:string;links?:{label:string;open:ListSpec}[]};
+export type Listing={title:string;columns:Column[];rows:Row[];total:number;note?:string;breakups?:{title:string;items:Item[]}[];detail?:Detail};
 export type Open=(spec:ListSpec)=>void;
 
 export const show=(value:unknown):string=>value===null||value===undefined?'':typeof value==='number'?value.toLocaleString('en-IN'):String(value);
@@ -64,6 +65,7 @@ function sortValue(value:unknown){
   if(typeof value!=='string')return value??'';
   if(/^₹/.test(value))return Number(value.replace(/[^0-9.-]/g,''))||0;
   if(/^\d+(\.\d+)?%$/.test(value))return Number(value.slice(0,-1));
+  if(/^\d+ \/ \d+$/.test(value))return Number(value.split(' ')[0]);
   const day=value.match(/^(\d{2})-(\d{2})-(\d{4})(.*)$/);
   return day?`${day[3]}-${day[2]}-${day[1]}${day[4]}`:value;
 }
@@ -71,7 +73,7 @@ const SERIES=['var(--dash-s1)','var(--dash-s2)','var(--dash-s3)','var(--dash-s4)
 const widthOf=(section:Section)=>'dash-'+(section.width||(['list','meter','steps','alerts','bars','columns','donut'].includes(section.type)?'half':'full'))+(section.tall?' dash-tall':'');
 function iconFor(label:string){
   const text=label.toLowerCase();
-  const Icon=/₹|pay|salary|gross|loan|sheet|roster locked/.test(text)?IndianRupee:/biometric|machine|punch/.test(text)?Fingerprint:/document|licen|vt cert|medical|uan|bank|detail|missing/.test(text)?FileText
+  const Icon=/₹|pay|salary|gross|loan|sheet|roster locked/.test(text)?IndianRupee:/biometric|machine|punch|\.dat|site-days|rectified|manual attendance/.test(text)?Fingerprint:/document|licen|vt cert|medical|uan|bank|detail|missing/.test(text)?FileText
     :/leave|od |od$|out duty|away|comp off|holiday|gate/.test(text)?CalendarDays:/approval|waiting|decid|older|trial/.test(text)?Clock:/asset|mess/.test(text)?Package:/employee|people|joined|left|active|master|login/.test(text)?Users:TrendingUp;
   return <span className="dash-ico"><Icon aria-hidden="true"/></span>;
 }
@@ -245,7 +247,7 @@ export function Part({section,open}:{section:Section;open:Open}){
 }
 
 /* One employee or one request, as the server describes it. */
-function DetailView({detail,open}:{detail:Detail;open:Open}){
+export function DetailView({detail,open}:{detail:Detail;open:Open}){
   return <>
     {(detail.sections||[]).map(section=><div className="dash-psec" key={section.title}><h4>{section.title}</h4>
       {section.items&&section.items.length>0&&<div className="dash-kv">{section.items.map(item=><div key={item.label}><small>{item.label}</small>{item.tone?<Chip tone={item.tone}>{show(item.value)}</Chip>:show(item.value)}{item.note&&<em>{item.note}</em>}</div>)}</div>}
@@ -377,7 +379,9 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
     {/* Working now: on the Overview only (it was under every tab of the Dashboard); its figure is also on System. */}
     {key==='overview'&&<WorkingNow grant={grant}/>}
     {error&&<p role="alert" className="error">{error}</p>}
-    <div className={'dash-grid'+(busy?' busy':'')}>{sections.map((section,index)=><Part key={key+index} section={section} open={openList}/>)}</div>
+    <div className={'dash-grid'+(busy?' busy':'')}>{sections.map((section,index)=>section.type==='biostatus'
+      ?<BiometricStatus key={key+index} section={section} open={openList} grant={grant} month={shown?.month||asked} site={site} kind={kind} refresh={refresh}/>
+      :<Part key={key+index} section={section} open={openList}/>)}</div>
     {key==='approvals'&&(canApprove?<Approvals grant={grant} actor={actor} notice={notice}/>:<p className="dash-note">Approval Management access is required to decide approvals from here.</p>)}
     {open&&<Drill key={JSON.stringify(open.spec)} grant={grant} first={open.spec} from={tab} month={shown?.month||asked} site={payroll||serial?'':site} kind={serial?'all':kind} drill={open.drill} close={close}/>}
   </div>;
