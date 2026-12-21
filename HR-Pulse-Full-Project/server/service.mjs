@@ -488,7 +488,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
     ...createDeletion(pool),
     /* Dashboard (dashboard.mjs, owner 14 Dec 2026): ten tabs worked out here, each login its own sites. Reads only. */
-    ...createDashboard(pool),
+    ...createDashboard(pool,{writeJoined:writeJoinedFromMaster}),
     ...createHierarchies(pool),
     ...createTransferFlows(pool),
     ...createHolidayDocuments(pool),

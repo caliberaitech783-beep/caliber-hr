@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse person form preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;
+ --good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a3221b;--badbg:#fde3e1;--info:#1d5fb4;--infobg:#e2eefc}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.tab{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:9px 18px;font-weight:600;min-height:42px}
+.tab.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px;align-items:start}
+@media(max-width:980px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft)}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 12px;border-bottom:1px solid var(--line)}
+#list .chip{white-space:normal}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}tr.picked td{background:var(--infobg)}
+.open{background:none;border:0;padding:0;font-weight:700;color:var(--brand);text-align:left}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.info{background:var(--infobg);color:var(--info)}
+.phead{display:flex;gap:14px;align-items:center;padding:16px 18px;background:linear-gradient(180deg,#f4eefc,#fff);border-bottom:1px solid var(--line)}
+.av{width:56px;height:56px;border-radius:14px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700;font-size:20px;flex:none}
+.phead b{font-size:20px;display:block;line-height:1.2}.phead span{color:var(--ink2);font-size:14px}
+.sec{padding:14px 18px;border-bottom:1px solid var(--line)}
+.sec h3{margin:0 0 10px;font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+@media(max-width:560px){.f{grid-template-columns:1fr}}
+label{display:block;font-size:13px;color:var(--ink2);font-weight:600}
+label input,label select{display:block;width:100%;margin-top:4px;border:1px solid #cfc5e2;border-radius:10px;padding:9px 11px;min-height:42px;background:#fff;color:var(--ink);font-weight:400}
+label input.miss,label select.miss{border-color:#e0a04a;background:#fffaf1}
+label input.err{border-color:var(--bad);background:#fff5f4}
+label em{display:block;font-style:normal;font-size:12.5px;font-weight:400;margin-top:3px;color:var(--warn)}
+label em.e{color:var(--bad)}label em.h{color:var(--ink2)}
+.ro{font-size:13px;color:var(--ink2)}.ro b{display:block;color:var(--ink);font-size:15px;font-weight:400}
+.foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 18px;background:var(--soft);position:sticky;bottom:0}
+.pri{background:linear-gradient(120deg,#522e90,#b0307c);color:#fff;border:0;border-radius:12px;padding:10px 22px;font-weight:700;min-height:44px}
+.sec2{background:#fff;border:1px solid #cfc5e2;border-radius:12px;padding:10px 18px;font-weight:600;min-height:44px}
+.msg{font-size:14px;font-weight:600}.msg.ok{color:var(--good)}.msg.no{color:var(--bad)}
+.alert{margin:14px 18px;border:1px solid #f0b4ae;background:var(--badbg);color:var(--bad);border-radius:12px;padding:12px 14px}
+.alert b{display:block}.alert span{font-size:14px}
+.pad{padding:14px 18px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview with sample people.</b> Nothing here is saved or connected to HR Pulse. Press a name, change the boxes, press Save, then open the other two tabs to see where it shows.</div>
+<div class="hero"><h1>Open and edit the employee's form from any HR Analytics list</h1>
+<p>Press a driver or operator in a list → the form opens right there → Save → Employee Master shows it → salary names anyone with no bank details</p></div>
+
+<div class="tabs" role="tablist">
+ <button class="tab on" data-t="a">1 · List and form</button>
+ <button class="tab" data-t="b">2 · Employee Master after saving</button>
+ <button class="tab" data-t="c">3 · Salary Processing: no bank details</button>
+</div>
+
+<div id="a"><div class="grid">
+ <div class="card"><h2>Imported from Excel · Dhoptala OB 2nd · Tipper Driver<small>The list as today. Press a name: the form opens beside it (in HR Pulse, in the side panel).</small></h2>
+  <table><thead><tr><th>Employee code</th><th>Name</th><th>Designation</th><th>Details</th></tr></thead><tbody id="list"></tbody></table></div>
+ <div class="card" id="panel"></div>
+</div></div>
+
+<div id="b" hidden><div class="card"><h2>Employee Master › Bank Details and Joining &amp; Personal<small>The same line, read again after Save. No second copy is kept: the form writes where Employee Master reads.</small></h2>
+ <div style="overflow:auto"><table><thead><tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>UAN</th><th>PAN</th><th>Bank</th><th>IFSC</th><th>Account no.</th><th>VTC valid upto</th><th>Reference by</th></tr></thead><tbody id="em"></tbody></table></div>
+ <div class="pad" style="color:var(--ink2);font-size:14px">Pulse-II gets the designation within a minute and the bank, PAN and UAN in its salary master within about 10 minutes, as it does today after an Edit.</div></div></div>
+
+<div id="c" hidden><div class="card"><h2>Salary Processing · Dhoptala OB 2nd · December 2026<small>What Office HR sees when a person on the sheet has no bank details.</small></h2>
+ <div class="alert" id="salAlert"></div>
+ <div style="overflow:auto"><table><thead><tr><th>Employee ID</th><th>Name</th><th>Bank</th><th>Account no.</th><th class="n">Net pay</th><th>Payment</th></tr></thead><tbody id="sal"></tbody></table></div>
+ <div class="pad" style="color:var(--ink2);font-size:14px">The salary is still worked out. Only the bank payment of that person waits. Enter the bank details in the form (tab 1) and this page clears by itself.</div></div></div>
+
+<div class="card" style="margin-top:18px"><h2>Questions before I build it<small>My suggested answer is under each. Say "Yes, build it" to take all of them, or tell me what to change.</small></h2><div class="pad">
+ <div class="q"><b>1. Which form opens?</b><span>Suggested: one short form in the side panel (as in tab 1), with a link "Open full form" to the full 8-step form. Most drivers were imported from Excel and have no joining form, so the full joining form cannot open for them; this short form works for everyone. For a person who joined through HR Pulse it saves on the joining form; for an Excel person on the Employee Master line. Both are what Employee Master shows.</span></div>
+ <div class="q"><b>2. For whom, and where?</b><span>Suggested: every employee (not only drivers and operators), from every list of HR Analytics: Driver Master Details, License Compliance, Documents &amp; data health, missing bank / UAN lists.</span></div>
+ <div class="q"><b>3. Which boxes?</b><span>Suggested: Designation, UAN, PAN, Bank name, IFSC, Branch, Account no., VT certificate no., VTC valid upto, Reference type and Reference name. Everything else stays in Employee Master › Edit.</span></div>
+ <div class="q"><b>4. Who sees the numbers and can save?</b><span>Suggested: a login with Edit on Employee Master (User Access), for people of its own sites. Any other login sees "On record / Missing" as today. This changes the rule of 14 Dec that the person card never shows bank or identity numbers.</span></div>
+ <div class="q"><b>5. Any approval before it is saved?</b><span>Suggested: no OTP; saved at once like Employee Master › Edit, with who changed what in the Audit Trail. A changed bank account already sends the Directors a Telegram alert.</span></div>
+ <div class="q"><b>6. Salary with no bank details: stop what?</b><span>Suggested: stop only that person's bank payment, not the whole sheet (tab 3): a red list on top of Salary Processing names them, they are left out of the bank file, and the Director sees the count before approving. The other choice is to refuse to save the whole sheet until every person has a bank account. Salary Processing is in Pulse-II, so this part is a change there.</span></div>
+ <div class="q"><b>7. HR Pulse's own payslips?</b><span>Suggested: Bulk payslips lists such people as "No bank details" and does not generate their payslip until it is entered.</span></div>
+</div></div>
+</div>
+<script>
+const people=[
+ {id:'CMLL90011',name:'SAMPLE DRIVER ONE',des:'TIPPER DRIVER',src:'Imported from Excel',uan:'',pan:'',bank:'',ifsc:'',branch:'',acc:'',vtcNo:'',vtc:'',refT:'',refN:'',net:28450},
+ {id:'CMLL90012',name:'SAMPLE DRIVER TWO',des:'TIPPER DRIVER',src:'Imported from Excel',uan:'100200300400',pan:'',bank:'State Bank of India',ifsc:'SBIN0001234',branch:'Chandrapur',acc:'30123456789',vtcNo:'',vtc:'',refT:'',refN:'',net:31200},
+ {id:'CMLL90013',name:'SAMPLE OPERATOR THREE',des:'DOZER OPERATOR',src:'Joining form',uan:'100200300500',pan:'ABCPS1234K',bank:'Bank of India',ifsc:'BKID0008765',branch:'Wani',acc:'876510110001234',vtcNo:'VT/26/0412',vtc:'2027-06-30',refT:'Employee',refN:'R. Sharma (CMLL4021)',net:36900}];
+const DES=['TIPPER DRIVER','VOLVO DRIVER','LMV DRIVER','WATER TANKER DRIVER','DIESEL TANKER DRIVER','DOZER OPERATOR','EXCAVATOR OPERATOR','HELPER'];
+const REF=['','Employee','Contractor','Local resident','Walk-in','Other'];
+const BOXES=[['uan','UAN'],['pan','PAN'],['acc','Bank account'],['vtc','VTC']];
+let cur=0,msg='';
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dmy=d=>d?d.split('-').reverse().join('-'):'';
+const missing=p=>BOXES.filter(([k])=>!p[k]).map(([,l])=>l);
+function list(){$('list').innerHTML=people.map((p,i)=>{const m=missing(p);return `<tr class="click ${i===cur?'picked':''}" data-i="${i}"><td><button class="open" data-i="${i}">${p.id}</button></td><td>${esc(p.name)}</td><td>${esc(p.des)}</td><td>${m.length?`<span class="chip warn">Missing: ${m.join(', ')}</span>`:'<span class="chip good">Complete</span>'}</td></tr>`}).join('');}
+function box(k,label,p,o={}){const v=p[k]||'';return `<label>${label}<input id="f_${k}" value="${esc(v)}" class="${v?'':'miss'}" ${o.type?`type="${o.type}"`:''} ${o.max?`maxlength="${o.max}"`:''} placeholder="${o.ph||''}"><em id="e_${k}" class="${v?'h':''}">${v?(o.hint||''):'Missing: enter it here'}</em></label>`;}
+function panel(){const p=people[cur],ini=p.name.split(' ').map(w=>w[0]).slice(0,2).join('');
+ $('panel').innerHTML=`<div class="phead"><div class="av">${ini}</div><div><b>${esc(p.name)}</b><span>${p.id} · ${esc(p.des)} · Dhoptala OB 2nd</span><br><span class="chip good">Active</span> <span class="chip info">${p.src}</span></div></div>
+ ${p.bank&&p.acc?'':'<div class="alert"><b>No bank details</b><span>This person\'s salary cannot go in the bank file until the bank details are entered below.</span></div>'}
+ <div class="sec"><h3>Job</h3><div class="f">
+  <label>Designation<select id="f_des">${DES.map(d=>`<option ${d===p.des?'selected':''}>${d}</option>`).join('')}</select><em class="h">From the department master</em></label>
+  <div class="ro">Site<b>Dhoptala OB 2nd</b>Department<b>PRODUCTION</b></div></div></div>
+ <div class="sec"><h3>Identity and statutory</h3><div class="f">${box('uan','UAN',p,{max:12,ph:'12 digits'})}${box('pan','PAN',p,{max:10,ph:'ABCDE1234F'})}</div></div>
+ <div class="sec"><h3>Bank details</h3><div class="f">${box('bank','Bank name',p)}${box('ifsc','IFSC code',p,{max:11,ph:'SBIN0001234'})}${box('branch','Branch',p)}${box('acc','Account no.',p,{max:18,ph:'9 to 18 digits'})}</div></div>
+ <div class="sec"><h3>VTC</h3><div class="f">${box('vtcNo','VT certificate no.',p)}${box('vtc','VTC valid upto',p,{type:'date'})}</div></div>
+ <div class="sec"><h3>Reference by</h3><div class="f">
+  <label>Reference type<select id="f_refT" class="${p.refT?'':'miss'}">${REF.map(r=>`<option ${r===p.refT?'selected':''}>${r}</option>`).join('')}</select></label>${box('refN','Reference name',p,{ph:'Name, and Employee ID if an employee'})}</div></div>
+ <div class="foot"><button class="pri" id="save">Save to Employee Master</button><button class="sec2">Open full form</button><span class="msg ${msg.startsWith('Saved')?'ok':'no'}" role="status">${msg}</span></div>`;
+ $('save').onclick=save;}
+function save(){const p=people[cur],g=k=>$('f_'+k).value.trim(),v={uan:g('uan'),pan:g('pan').toUpperCase(),bank:g('bank'),ifsc:g('ifsc').toUpperCase(),branch:g('branch'),acc:g('acc'),vtcNo:g('vtcNo'),vtc:g('vtc'),refN:g('refN')};
+ const bad={};
+ if(v.uan&&!/^\d{12}$/.test(v.uan))bad.uan='UAN is 12 digits';
+ if(v.pan&&!/^[A-Z]{5}\d{4}[A-Z]$/.test(v.pan))bad.pan='PAN is 5 letters, 4 digits, 1 letter';
+ if(v.ifsc&&!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(v.ifsc))bad.ifsc='IFSC is 11 characters, the 5th a zero';
+ if(v.acc&&!/^\d{9,18}$/.test(v.acc))bad.acc='Account no. is 9 to 18 digits';
+ if((v.acc||v.ifsc||v.bank)&&!(v.acc&&v.ifsc&&v.bank))bad.bank=bad.bank||'Bank name, IFSC and account no. go together';
+ document.querySelectorAll('#panel input').forEach(i=>i.classList.remove('err'));
+ if(Object.keys(bad).length){for(const [k,t] of Object.entries(bad)){const e=$('e_'+k);if(e){e.textContent=t;e.className='e';$('f_'+k).classList.add('err');}}
+  const m=document.querySelector('.foot .msg');m.className='msg no';m.textContent='Not saved: '+Object.values(bad)[0]+'.';return;}
+ Object.assign(p,v,{des:$('f_des').value,refT:$('f_refT').value});msg='Saved. Employee Master now shows it.';draw();msg='';}
+function em(){$('em').innerHTML=people.map(p=>`<tr><td><b>${p.id}</b></td><td>${esc(p.name)}</td><td>${esc(p.des)}</td>${[p.uan,p.pan,p.bank,p.ifsc,p.acc,dmy(p.vtc),[p.refT,p.refN].filter(Boolean).join(' · ')].map(x=>`<td>${x?esc(x):'<span class="chip warn">Missing</span>'}</td>`).join('')}</tr>`).join('');}
+function sal(){const none=people.filter(p=>!(p.bank&&p.acc&&p.ifsc)),a=$('salAlert');
+ a.hidden=!none.length;a.innerHTML=`<b>${none.length} employee${none.length===1?' has':'s have'} no bank details</b><span>${none.map(p=>p.id+' '+esc(p.name)).join(', ')}. Their salary is worked out but is not in the bank file. Enter the bank details in Employee Master or from HR Analytics.</span>`;
+ $('sal').innerHTML=people.map(p=>{const ok=p.bank&&p.acc&&p.ifsc;return `<tr><td><b>${p.id}</b></td><td>${esc(p.name)}</td><td>${ok?esc(p.bank):'—'}</td><td>${ok?esc(p.acc):'—'}</td><td class="n">₹${p.net.toLocaleString('en-IN')}</td><td>${ok?'<span class="chip good">In bank file</span>':'<span class="chip bad">No bank details · not in bank file</span>'}</td></tr>`}).join('');}
+function draw(){list();panel();em();sal();}
+$('list').onclick=e=>{const r=e.target.closest('[data-i]');if(r){cur=+r.dataset.i;msg='';draw();}};
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));for(const k of 'abc')$(k).hidden=k!==t.dataset.t;});
+draw();
+</script></body></html>

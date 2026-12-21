@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {bulkFinalize,bulkOne,BULK_PAGE} from './payroll.mjs';
+import {bulkFinalize,bulkOne,bankOnRecord,BULK_PAGE} from './payroll.mjs';
 import {zipFiles,crc32} from './zip.mjs';
 import {attendanceDays,nonHpcPhRule,calculatePayroll,messForMonth,trainingForMonth,readPaidTraining,checkSignature,employerCost,maskAccount,maskPan,payroll,readAttendance,signSlip,slipRef,statutoryDetails,verificationCode,yearStart,yearToDate,OT_PAID,setOtPaid} from './payroll.mjs';
 
@@ -317,6 +317,10 @@ test('bulk payslip: what each employee gets',async()=>{
   assert.equal(short.status,'review');
   assert.match(short.reason,/Paid days set to 28 from the Final Report/);
   assert.match((await one('unreviewed')).reason,/PF \/ ESIC \/ PT \/ TDS not reviewed/);
+  // No bank details, no payslip (owner, 21 Dec 2026): listed, never generated; a payslip already issued stays.
+  const noBank=id=>bulkOne(null,{},e(id),'2026-11',run,async()=>false);
+  assert.match((await noBank('issued')).reason,/^No bank details\./);assert.equal((await noBank('issued')).status,'skipped');
+  assert.equal((await noBank('already')).status,'already');
   assert.match((await one('negative')).reason,/Deductions exceed earnings/);
   const posts=calls.filter(c=>c[1]==='POST');
   assert.deepEqual(posts.map(c=>[c[0],c[2]]),[['issued','finalize'],['typed','finalize'],['short','days']],'only ready employees are finalized; a short month saves its paid days');
@@ -424,4 +428,15 @@ test('Non-HPC: Pulse-II PH rule — worked paid twice, paid when present beside 
   const db={query:async(sql,params)=>{asked.push({sql,params});return {rows};}};
   assert.deepEqual((await readAttendance(db,'CMPL812','2026-12',{phRule:true})).phRule,{worked:1,paid:2,notPaid:2});
   assert.match(asked[0].sql,/\$2::date-10/);assert.match(asked[0].sql,/kind='holidays'/);
+});
+
+test('bank on record for a payslip: the joining form first, else the one Employee Master line with its workbook columns',async()=>{
+  const db=(office,lines)=>({query:async q=>q.includes('hr_employee_master_register')?{rows:lines}:{rows:[{office}]}});
+  const person={id:'e1',code:'CMLL90011'};
+  assert.equal(await bankOnRecord(db({'New Account No':'30123456789','IFSC Code':'SBIN0001234'},[]),person),true);
+  assert.equal(await bankOnRecord(db({},[]),person),false);
+  assert.equal(await bankOnRecord(db({},[{data:{accountNo:'30123456789',ifscCode:'SBIN0001234'}}]),person),true);
+  assert.equal(await bankOnRecord(db({},[{data:{sources:[{fields:[['Account No','30123456789'],['IFSC Code','SBIN0001234']]}]}}]),person),true,'the workbook columns count, as on Bank Details');
+  assert.equal(await bankOnRecord(db({},[{data:{accountNo:'30123456789'}}]),person),false,'an account with no IFSC cannot be paid');
+  assert.equal(await bankOnRecord(db({},[{data:{accountNo:'1',ifscCode:'A'}},{data:{accountNo:'2',ifscCode:'B'}}]),person),false,'two lines of one number: not guessed');
 });
