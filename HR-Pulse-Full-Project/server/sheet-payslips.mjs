@@ -152,5 +152,6 @@ export function createSheetPayslips(pool,{request=fetch,key=()=>process.env.MIS_
     return {site:site.name,month,sheets:saved.map(s=>({scheme:s.scheme,calcNo:text(s.run.calcNo),stage:text(s.run.stage),approved:s.run.status==='approved'})),
       people:made.map(one=>({number:one.number,hasPan:!!one.pan,slip:one.slip}))};
   }
-  return {sheetPayslips};
+  // sheetOf: also read by driver-master.mjs (who was paid at a site for a month).
+  return {sheetPayslips,sheetOf};
 }
