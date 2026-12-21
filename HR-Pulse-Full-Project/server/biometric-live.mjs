@@ -18,7 +18,7 @@ import {siteIds} from './scope.mjs';
 import {SITE_HR_LABEL} from './site-staff-routing.mjs';
 import {LIVE_WITHIN_SECONDS,OPEN_AFTER_MINUTES,BACK_STEADY_MINUTES,RESUME_GRACE_MINUTES,ALERT_EVERY_MINUTES,ANSWER_HOURS,HEADS,SENIOR_LOGINS,STATUS_LABEL,ANSWER_LABEL,
  siteStatus,hourCell,systemFinding,partlyReason,alertsDue,alertText,liveText,answerState,countedHead,checkReason,checkDecision,scorecard,mayConfirm,extraLogins,headLabel,
- indiaTime,indiaDay,duration,lower,connectText,connectSummaryText,CONNECT_STEPS,SERVER_ADDRESS,CONNECT_AGAIN_MINUTES} from './biometric-live-rules.mjs';
+ indiaTime,indiaDay,duration,lower,connectText,connectSummaryText,forwardNote,CONNECT_STEPS,SERVER_ADDRESS,CONNECT_AGAIN_MINUTES} from './biometric-live-rules.mjs';
 
 export const BIO_LIVE_SCHEMA=`
 CREATE TABLE IF NOT EXISTS hr_bio_live_contacts(machine_key text PRIMARY KEY, first_contact timestamptz NOT NULL, last_contact timestamptz NOT NULL, contacts bigint NOT NULL DEFAULT 1);
@@ -37,7 +37,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS hr_bio_live_outages_open ON hr_bio_live_outage
 CREATE INDEX IF NOT EXISTS hr_bio_live_outages_started ON hr_bio_live_outages(started_at);
 CREATE TABLE IF NOT EXISTS hr_bio_live_log(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, outage_id bigint NOT NULL, at timestamptz NOT NULL, what text NOT NULL, detail text NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS hr_bio_live_log_outage ON hr_bio_live_log(outage_id,id);
-CREATE TABLE IF NOT EXISTS hr_bio_live_connect(site_id uuid PRIMARY KEY, sent_at timestamptz NOT NULL, sent_to jsonb NOT NULL DEFAULT '[]', missing jsonb NOT NULL DEFAULT '[]', sent_by text NOT NULL DEFAULT 'system', times integer NOT NULL DEFAULT 1);`;
+CREATE TABLE IF NOT EXISTS hr_bio_live_connect(site_id uuid PRIMARY KEY, sent_at timestamptz NOT NULL, sent_to jsonb NOT NULL DEFAULT '[]', missing jsonb NOT NULL DEFAULT '[]', sent_by text NOT NULL DEFAULT 'system', times integer NOT NULL DEFAULT 1);
+ALTER TABLE hr_bio_live_connect ADD COLUMN IF NOT EXISTS forward_to jsonb NOT NULL DEFAULT '[]';`;
 
 const SERIAL=/^[A-Za-z0-9_.-]{1,40}$/;
 /** A machine's call is written at most this often; the calls come every few seconds. */
@@ -123,12 +124,17 @@ export function createBiometricLive(pool,{queue=queueTelegram,now=()=>new Date()
  }
 
  /** The connection steps to the HR of one site, with its machines. Kept once a site, so the minute sends them only once. */
- async function sendSteps(db,site,at,by){
+ /* A Site HR who is not on the bot cannot be reached (owner, 21 Dec 2026: "send the steps to the other 3 sites also"): the site's steps then go to
+    the one who pressed the button and the senior people on the bot, to forward to the site. */
+ async function sendSteps(db,site,at,by,also=[]){
   const siteHr=await siteHrOf(db,site.code),hr=await linkedOf(db,siteHr),machines=site.machines.map(machine=>({name:label(machine),serial:machine.serial||''}));
-  if(hr.linked.length)await queue(db,`bio-live:connect:${site.id}:${at.getTime()}`,hr.linked,connectText({site:site.name,machines}),'mt',{inline_keyboard:[[{text:'Open Biometric Live',url:SCREEN_URL}]]});
-  await db.query(`INSERT INTO hr_bio_live_connect(site_id,sent_at,sent_to,missing,sent_by) VALUES($1,$2,$3,$4,$5)
-    ON CONFLICT(site_id) DO UPDATE SET sent_at=EXCLUDED.sent_at,sent_to=EXCLUDED.sent_to,missing=EXCLUDED.missing,sent_by=EXCLUDED.sent_by,times=hr_bio_live_connect.times+1`,[site.id,at,JSON.stringify(hr.linked),JSON.stringify(hr.missing),by]);
-  return {site:site.name,sent:hr.linked,missing:hr.missing,siteHr,total:machines.length,noSerial:machines.filter(machine=>!machine.serial).length};
+  const key=`bio-live:connect:${site.id}:${at.getTime()}`,markup={inline_keyboard:[[{text:'Open Biometric Live',url:SCREEN_URL}]]},text=connectText({site:site.name,machines});
+  let forward=[];
+  if(hr.linked.length)await queue(db,key,hr.linked,text,'mt',markup);
+  else{forward=(await linkedOf(db,[...also,...seniors()])).linked;if(forward.length)await queue(db,key,forward,forwardNote(site.name,siteHr)+text,'mt',markup);}
+  await db.query(`INSERT INTO hr_bio_live_connect(site_id,sent_at,sent_to,missing,sent_by,forward_to) VALUES($1,$2,$3,$4,$5,$6)
+    ON CONFLICT(site_id) DO UPDATE SET sent_at=EXCLUDED.sent_at,sent_to=EXCLUDED.sent_to,missing=EXCLUDED.missing,sent_by=EXCLUDED.sent_by,forward_to=EXCLUDED.forward_to,times=hr_bio_live_connect.times+1`,[site.id,at,JSON.stringify(hr.linked),JSON.stringify(hr.missing),by,JSON.stringify(forward)]);
+  return {site:site.name,sent:hr.linked,forward,missing:hr.missing,siteHr,total:machines.length,noSerial:machines.filter(machine=>!machine.serial).length};
  }
 
  // ---- The minute: count, then watch ----
@@ -241,7 +247,7 @@ export function createBiometricLive(pool,{queue=queueTelegram,now=()=>new Date()
       cells:cellsOf([machine.key]).map(cell=>({state:cell.state,minutes:cell.minutes,counted:cell.counted}))}))});
    }
    const told=await linkedOf(db,seniors());
-   const steps=new Map((await db.query('SELECT site_id::text AS id,sent_at,sent_to,missing,sent_by,times FROM hr_bio_live_connect WHERE site_id=ANY($1::uuid[])',[ids])).rows.map(row=>[row.id,{sentAt:iso(row.sent_at),sentTo:row.sent_to||[],missing:row.missing||[],by:row.sent_by,times:Number(row.times)||1}]));
+   const steps=new Map((await db.query('SELECT site_id::text AS id,sent_at,sent_to,missing,sent_by,times,forward_to FROM hr_bio_live_connect WHERE site_id=ANY($1::uuid[])',[ids])).rows.map(row=>[row.id,{sentAt:iso(row.sent_at),sentTo:row.sent_to||[],missing:row.missing||[],by:row.sent_by,times:Number(row.times)||1,forwardTo:row.forward_to||[]}]));
    for(const site of sites)site.connect=steps.get(site.id)||null;
    const unknown=scope===null?(await db.query('SELECT serial,first_seen AS "firstSeen",last_seen AS "lastSeen",hits::int FROM hr_bio_live_unknown ORDER BY last_seen DESC LIMIT 50')).rows:[];
    return {asOf:indiaTime(at),now:iso(at),date,today,nowHour,countingSince:iso(state?.counting_since),lastCount:iso(state?.last_tick),
@@ -326,12 +332,12 @@ export function createBiometricLive(pool,{queue=queueTelegram,now=()=>new Date()
    if(!site)throw fail('This site has no machine in the Machine Master.',404);
    const last=(await db.query('SELECT sent_at FROM hr_bio_live_connect WHERE site_id=$1 FOR UPDATE',[id])).rows[0];
    if(last&&at-new Date(last.sent_at)<CONNECT_AGAIN_MINUTES*60_000)throw fail(`The steps were sent less than ${CONNECT_AGAIN_MINUTES} minutes ago. Wait before sending again.`,429);
-   const sent=await sendSteps(db,site,at,lower(profile.actor));
+   const sent=await sendSteps(db,site,at,lower(profile.actor),[lower(profile.actor)]);
    await audit(db,profile.actor,'BIOMETRIC_LIVE_CONNECT_STEPS',{site:site.name,sent:sent.sent,missing:sent.missing});
    return sent;
   });
-  if(!done.sent.length)throw fail(done.siteHr.length?`Not sent: ${done.siteHr.join(', ')} ${done.siteHr.length===1?'is':'are'} not on the CALIBER HR bot.`:'Not sent: no Site HR (HR Manager) is set for this site in Approval Master › Hierarchy.',409);
-  return {ok:true,sent:done.sent,missing:done.missing};
+  if(!done.sent.length&&!done.forward.length)throw fail(done.siteHr.length?`Not sent: ${done.siteHr.join(', ')} ${done.siteHr.length===1?'is':'are'} not on the CALIBER HR bot.`:'Not sent: no Site HR (HR Manager) is set for this site in Approval Master › Hierarchy.',409);
+  return {ok:true,sent:done.sent,forward:done.forward,missing:done.missing};
  }
 
  async function biometricLive(profile,route,method,params,input){

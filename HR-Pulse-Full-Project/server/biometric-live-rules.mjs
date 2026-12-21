@@ -198,8 +198,10 @@ export function connectText({site,machines=[]}){
   ...CONNECT_STEPS.map((step,index)=>`${index+1}. ${step}`),'',`Machines of the site (${machines.length}):`,...machines.slice(0,30).map(machineLine),'',
   'Within 2 minutes the site turns green on HR Pulse › Dashboard › Serial No. 3, Biometric Live. Attendance is still taken from the .DAT import; this only shows that the machine is alive.'].join('\n');
 }
+/** Put before the steps when the Site HR is not on the bot and they go to others to pass on. */
+export const forwardNote=(site,siteHr)=>`➡️ PLEASE FORWARD to the HR of ${String(site||'').toUpperCase()}: ${siteHr.length?`${siteHr.join(', ')} ${siteHr.length===1?'is':'are'} not on the CALIBER HR bot`:'no Site HR (HR Manager) is set for this site in Approval Master › Hierarchy'}, so the bot cannot reach the site.\n\n`;
 export function connectSummaryText(lines){
  return ['🔌 BIOMETRIC LIVE: connection steps sent',`Sites with no machine in touch yet: ${lines.length}`,'',
-  ...lines.map((line,index)=>`${index+1}. ${line.site}: ${line.sent.length?`sent to ${line.sent.join(', ')}`:line.siteHr.length?`NOT sent, ${line.siteHr.join(', ')} not on the CALIBER HR bot`:'NOT sent, no Site HR (HR Manager) set in Approval Master › Hierarchy'}${line.noSerial?` · ${line.noSerial} of ${line.total} machines with no serial no.`:''}`),'',
+  ...lines.map((line,index)=>`${index+1}. ${line.site}: ${line.sent.length?`sent to ${line.sent.join(', ')}`:(line.siteHr.length?`NOT sent to the site, ${line.siteHr.join(', ')} not on the CALIBER HR bot`:'NOT sent to the site, no Site HR (HR Manager) set in Approval Master › Hierarchy')+(line.forward?.length?'; sent to you to forward':'')}${line.noSerial?` · ${line.noSerial} of ${line.total} machines with no serial no.`:''}`),'',
   'Each machine is set on its own keypad at the site. The steps are also on Dashboard › Serial No. 3.'].join('\n').slice(0,3900);
 }
