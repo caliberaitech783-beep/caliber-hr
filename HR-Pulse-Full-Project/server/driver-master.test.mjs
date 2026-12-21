@@ -1,7 +1,7 @@
 // Serial No. 1, Driver Master Details (driver-master.mjs). Every person and salary sheet below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createDriverMaster,categoryOf} from './driver-master.mjs';
+import {createDriverMaster,categoryOf,loadUpdated,updatedLabel,SCREEN_SOURCES,UPDATED_SQL} from './driver-master.mjs';
 import {groupOf,istDay} from './dashboard-data.mjs';
 
 const NOW=Date.parse('2026-12-28T06:00:00Z');
@@ -17,10 +17,11 @@ const line=(number,more={})=>({number:String(number),employeeId:'CMLL'+number,na
 const NOV={'Majri OB|2026-11|HPC':[1,2,4,5].map(n=>line(n)),'Majri OB|2026-11|FIX':[line(6),line(7),line(77),line(50,{payableDays:0,toPay:0})],'Sasti OB|2026-11|HPC':[line(9),line(10)]};
 const DEC_MAJRI={'Majri OB|2026-12|HPC':[line(1),line(2),line(3)],'Majri OB|2026-12|FIX':[line(6,{payableDays:0,toPay:0})]};
 const DEC_SASTI={'Sasti OB|2026-12|HPC':[line(7),line(8),line(10)]};
-function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down='',at=()=>NOW}={}){
+function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down='',at=()=>NOW,updated}={}){
   const asked=[],base={sites:SITES,people:PEOPLE,byId:new Map(PEOPLE.map(one=>[one.id,one]))},ids=new Set(sites.map(one=>one.id));
   const people=PEOPLE.filter(one=>ids.has(one.siteId));
   const ctx={profile:{actor:'x',permissions:{hrDesktopAccess:menus}},today:istDay(NOW),base,sites,people,active:people.filter(one=>!one.gone),
+    ...(updated===undefined?{}:{updated:async()=>updated}),
     requests:async()=>({leave:[{status:'APPROVED',employeeId:PEOPLE[4].id,fromDate:'2026-11-28',toDate:'2026-12-20'},{status:'PENDING',employeeId:PEOPLE[5].id,fromDate:'2026-12-01',toDate:'2026-12-20'}]})};
   const board=createDriverMaster({now:at,log:()=>{},showDay:day=>day,monthWords:month=>month,fail:message=>{throw new Error(message);},
     answer:(title,columns,rows)=>({title,columns,rows}),salarySheet:async(site,month,scheme)=>{asked.push(site+month+scheme);if(site===down)throw new Error('down');const lines=sheets[`${site}|${month}|${scheme}`];return lines?{run:{calcNo:'1'},lines}:{run:null};}});
@@ -39,7 +40,7 @@ test('A: every active person once, software first, the rest Excel, under the fin
   const {cells}=await make(NOV).report('driver-master');
   assert.equal(cells.reduce((sum,cell)=>sum+cell.software+cell.excel,0),8);
   assert.deepEqual([add(cells,'Majri OB','software'),add(cells,'Majri OB','excel'),add(cells,'Sasti OB','software'),add(cells,'Sasti OB','excel')],[2,3,0,3]);
-  assert.deepEqual(cells.find(cell=>cell.category==='Volvo Driver'),{site:'Majri OB',group:'Drivers',category:'Volvo Driver',software:1,excel:1});
+  assert.deepEqual(cells.find(cell=>cell.category==='Volvo Driver'),{site:'Majri OB',group:'Drivers',category:'Volvo Driver',software:1,excel:1,updated:0});
 });
 
 test('A: the names behind a figure are as many as the figure',async()=>{
@@ -48,6 +49,37 @@ test('A: the names behind a figure are as many as the figure',async()=>{
   assert.equal((await one.list({k:'driverMaster',drivers:'yes'})).rows.length,5);
   assert.equal((await one.list({k:'driverMaster',drivers:'no'})).rows.length,3);
   assert.equal(await one.list({k:'people'}),null);
+});
+
+test('A: an Excel person changed on a screen is "updated in software"; a person of the software never is',async()=>{
+  // Person 1 (Excel, Majri), 2 (has a joining form), 4 (left) and 8 (Excel, Sasti) each have an Edit in the Audit Trail.
+  const at='2026-12-21T10:12:00Z',updated=new Map([PEOPLE[0],PEOPLE[1],PEOPLE[3],PEOPLE[7]].map(one=>[one.id,{at,by:'stupal',fields:['UAN','Bank name']}]));
+  PEOPLE[0].bank=true;PEOPLE[0].uan='100200300400';
+  const one=make(NOV,{updated}),got=await one.report('driver-master');
+  assert.equal(got.updatedRead,true);
+  assert.deepEqual([add(got.cells,'Majri OB','updated'),add(got.cells,'Sasti OB','updated'),add(got.cells,'Majri OB','excel')],[1,1,3]);
+  const list=await one.list({k:'driverMaster',from:'updated'});
+  assert.deepEqual(list.rows.map(row=>[row.code,row.updated,row.missing,row.at]),[['CMLL1','UAN, Bank name','PAN, VTC, Reference',at+' · stupal'],['CMLL8','UAN, Bank name','Bank account, UAN, PAN, VTC, Reference',at+' · stupal']]);
+  assert.deepEqual(list.rows[0].open,{k:'person',id:PEOPLE[0].id});
+  assert.ok(!JSON.stringify(list).includes('100200300400'),'no number is sent');
+  assert.equal((await one.list({k:'driverMaster',from:'updated',place:'Sasti OB',drivers:'yes'})).rows.length,1);
+  delete PEOPLE[0].bank;delete PEOPLE[0].uan;
+});
+
+test('A: when the Audit Trail is not read the column says so, and the list is refused',async()=>{
+  const one=make(NOV,{updated:null}),got=await one.report('driver-master');
+  assert.equal(got.updatedRead,false);assert.equal(add(got.cells,'Majri OB','excel'),3);
+  await assert.rejects(one.list({k:'driverMaster',from:'updated'}),/could not be read/);
+});
+
+test('updated in software is read from the screens\' audit lines only, and names boxes, never values',async()=>{
+  const asked=[],rows=[{id:'a',at:'2026-12-21T10:00:00Z',by:'stupal',fields:[['bankName','accountNo','source:UANNO'],['source:DLNUMBER','bankName'],[]]}];
+  const got=await loadUpdated(async(name,sql,params)=>{asked.push([sql,params]);return rows;});
+  assert.deepEqual(got.get('a'),{at:rows[0].at,by:'stupal',fields:['Bank name','Account no.','UAN','DL number']});
+  assert.deepEqual(asked[0],[UPDATED_SQL,[SCREEN_SOURCES]]);
+  assert.ok(SCREEN_SOURCES.includes('')&&!SCREEN_SOURCES.some(source=>/excel|increment/i.test(source)));
+  assert.equal(await loadUpdated(async()=>null),null);
+  assert.deepEqual(['source:VTCVALIDUPTO','source:REFERENCEBY','reportingTo','source:BLOODGROUP','someNewBox'].map(updatedLabel),['VTC valid upto','Reference name','Reporting to','BLOODGROUP','Some New Box']);
 });
 
 test('B: once December is saved, each person not paid again is left, on leave, moved or to be checked, and the sum holds',async()=>{

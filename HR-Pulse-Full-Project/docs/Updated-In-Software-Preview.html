@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: Updated in software preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;
+ --good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--info:#1d5fb4;--infobg:#e2eefc}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.band{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-around;gap:10px 18px;background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:16px;margin:16px 0}
+.band div{text-align:center}.band b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.band span{color:var(--ink2);font-size:14px}
+.band i{font-style:normal;font-size:22px;color:var(--ink2)}
+.band .new{background:var(--goodbg);border-radius:14px;padding:8px 18px}.band .new b{color:var(--good)}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:1050px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft)}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.grp td{background:var(--soft);font-weight:700}tr.grp td:first-child{color:var(--brand)}
+td.sub{padding-left:28px}
+th.new,td.new{background:#f1fbf5}th.new{color:var(--good)}
+.num{background:none;border:0;padding:2px 6px;border-radius:8px;font-weight:700;color:var(--good);text-decoration:underline;font-variant-numeric:tabular-nums}
+.num.on{background:var(--good);color:#fff;text-decoration:none}
+.zero{color:#b9b2c8}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;margin:1px 2px 1px 0}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.info{background:var(--infobg);color:var(--info)}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:14px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview with sample figures and people.</b> Nothing here is saved or connected to HR Pulse. Press a green number in the new column to see its list.</div>
+<div class="hero"><h1>Driver Master Details: a new column "Updated in software"</h1>
+<p>Of the people imported from Excel, how many had their details entered or corrected in HR Pulse afterwards, and who they are</p></div>
+
+<div class="band">
+ <div><b>9,564</b><span>Total employees</span></div><i>−</i>
+ <div><b>302</b><span>Joined from software</span></div><i>=</i>
+ <div><b>9,262</b><span>Imported from Excel</span></div>
+ <div class="new"><b>148</b><span>of these, updated in software</span></div>
+</div>
+
+<div class="grid">
+ <div class="card"><h2>All sites / Dhoptala OB 2nd<small>The table as today, with one more column at the right. The first three columns and their totals do not change.</small></h2>
+  <div class="scroll"><table><thead><tr><th>Category</th><th class="n">Total employees</th><th class="n">Joined from software</th><th class="n">Imported from Excel</th><th class="n new">Updated in software</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+
+ <div class="card"><h2 id="lt">Updated in software · Dhoptala OB 2nd · Tipper Driver<small>The list a green number opens. A name opens the same form as today.</small></h2>
+  <div class="scroll"><table><thead><tr><th>Employee code</th><th>Name</th><th>What was updated</th><th>Still missing</th><th>Last updated</th></tr></thead><tbody id="list"></tbody></table></div>
+  <div class="pad hint">Only the names of the boxes are shown (Bank, UAN, PAN…), never the numbers themselves. Print/Export and Smart Search work on this list as on every list.</div></div>
+</div>
+
+<div class="card" style="margin-top:18px"><h2>Questions before I build it<small>My suggested answer is under each. Say "Yes, build it" to take all of them, or tell me what to change.</small></h2><div class="pad">
+ <div class="q"><b>1. A fourth column, or move people out of "Imported from Excel"?</b><span>Suggested: a fourth column, counted inside Imported from Excel (as above). Total − Joined from software = Imported from Excel stays true at every site and category; the new column says how many of those Excel people were updated. The other choice is to split Excel into "Still as imported" and "Updated in software".</span></div>
+ <div class="q"><b>2. Which changes count as "updated in software"?</b><span>Suggested: a change saved by a person on a screen of HR Pulse: the form on the person card (your second picture), Employee Master › Edit, and Update licence with the RHR's OTP. A new Excel upload (Update from Excel, Import Bank Details, Import Salary Details) does not count: that is still data from Excel.</span></div>
+ <div class="q"><b>3. Only when a missing detail was filled, or any change?</b><span>Suggested: any saved change counts, whether the box was empty before or held a wrong value. The list says what was updated for each person.</span></div>
+ <div class="q"><b>4. Does one filled box make the person "updated", or must everything be complete?</b><span>Suggested: one saved change is enough. The list has a "Still missing" column (UAN, PAN, Bank, VTC, Reference), so you can see who is updated but not yet complete.</span></div>
+ <div class="q"><b>5. From which date?</b><span>Suggested: from the beginning. The changes already made before today (the Audit Trail has them) are counted too, so the column does not start at zero.</span></div>
+ <div class="q"><b>6. What does the list show?</b><span>Suggested: Employee code, Name, Site, Designation, What was updated, Still missing, Last updated (date, time and by whom). Never a bank, UAN or PAN number. A name opens the form.</span></div>
+ <div class="q"><b>7. Where else?</b><span>Suggested: the column is on every level of Serial No. 1 (all sites, a site's categories), under all three buttons (All employees, Drivers, Not drivers), in the band on top, and in Print/Export. Nothing else of HR Analytics changes.</span></div>
+</div></div>
+
+<script>
+const rows=[['g','Drivers',414,35,379,31],['','Tipper Driver',358,27,331,24],['','Volvo Driver',21,1,20,3],['','LMV Driver',17,4,13,2],['','Service Van Driver',6,1,5,1],['','Water Tanker Driver',6,2,4,1],['','Water Tank Driver',3,0,3,0],['','Diesel Tanker Driver',2,0,2,0],['','Bus Driver',1,0,1,0],
+ ['g','Operators',136,3,133,9],['','PC Operator',71,0,71,5],['','Dozer Operator',36,0,36,3],['','Grader Operator',12,0,12,1],['','Drill Operator',8,0,8,0]];
+const people={'Tipper Driver':[['CMLL21802','ABDUL HAK',['UAN','PAN','Branch'],['VTC','Reference'],'21-12-2026, 15:42 · stupal'],['CMLL18344','RAMESH YADAV',['Bank','IFSC','Account no.'],['PAN'],'21-12-2026, 14:10 · stupal'],['CMLL19027','SANTOSH KUMAR',['Designation','VTC'],[],'21-12-2026, 12:26 · adapalakshmanarao'],['CMLL20415','IMRAN KHAN',['DL number','DL valid upto'],['UAN','Reference'],'21-12-2026, 11:03 · RHR OTP']],
+ 'Volvo Driver':[['CMLL17750','DEEPAK SINGH',['UAN','PAN'],[],'21-12-2026, 16:05 · stupal']],'PC Operator':[['CMLL16211','MANOJ PATEL',['Bank','IFSC','Account no.','Branch'],['VTC'],'20-12-2026, 17:31 · stupal']]};
+const chips=(list,tone,none)=>list.length?list.map(x=>`<span class="chip ${tone}">${x}</span>`).join(''):`<span class="chip good">${none}</span>`;
+function show(cat,n){
+ document.querySelectorAll('.num').forEach(b=>b.classList.toggle('on',b.dataset.c===cat));
+ document.getElementById('lt').firstChild.textContent='Updated in software · Dhoptala OB 2nd · '+cat;
+ const got=people[cat]||[];
+ document.getElementById('list').innerHTML=got.map(p=>`<tr><td>${p[0]}</td><td><b style="color:var(--brand)">${p[1]}</b></td><td>${chips(p[2],'info','')}</td><td>${chips(p[3],'warn','Nothing missing')}</td><td>${p[4]}</td></tr>`).join('')
+  +(n>got.length?`<tr><td colspan="5" class="hint">… and ${n-got.length} more (sample list is cut short)</td></tr>`:'');
+}
+document.getElementById('rows').innerHTML=rows.map(r=>`<tr class="${r[0]?'grp':''}"><td class="${r[0]?'':'sub'}">${r[1]}</td><td class="n">${r[2]}</td><td class="n ${r[3]?'':'zero'}">${r[3]}</td><td class="n">${r[4]}</td><td class="n new">${r[5]?`<button class="num" data-c="${r[1]}" data-n="${r[5]}">${r[5]}</button>`:'<span class="zero">0</span>'}</td></tr>`).join('');
+document.getElementById('rows').addEventListener('click',e=>{const b=e.target.closest('.num');if(b)show(b.dataset.c,Number(b.dataset.n));});
+show('Tipper Driver',24);
+</script>
+</div></body></html>
