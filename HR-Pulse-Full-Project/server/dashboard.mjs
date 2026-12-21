@@ -15,6 +15,7 @@ import {createMoreLists,MARKS,TRIALS_SQL,TRIAL_STAGES,TRIAL_ROLES} from './dashb
 import {createAnalytics} from './hr-analytics.mjs';
 import {createDriverMaster,DRIVER_REPORTS} from './driver-master.mjs';
 import {createLicenceCompliance,LICENCE_REPORTS} from './licence-compliance.mjs';
+import {createLicenceUpdate} from './licence-update.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
 /* HR Analytics (owner, 15 Dec 2026): the Dashboard and HR Analytics as one page of eleven tabs, merged() below. */
@@ -775,7 +776,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     if(spec.service)rows=rows.filter(person=>person.joined&&person.joined<=today&&bandOf(SERVICE_BANDS,daysBetween(person.joined,today))===spec.service);
     if(spec.age)rows=rows.filter(person=>person.dob&&bandOf(AGE_BANDS,daysBetween(person.dob,today)/365.25)===spec.age);
     const extra=[spec.site&&ctx.siteName(spec.site),spec.group&&!['driving','others'].includes(spec.group)&&spec.group,spec.group==='driving'&&'drivers and operators',spec.group==='others'&&'helpers and other staff',spec.department,spec.designation,spec.scheme,spec.service,spec.age].filter(Boolean).join(' · ');
-    return answer(title+(extra?' · '+extra:''),PEOPLE_COLUMNS,rows.map(person=>({code:person.code,name:person.name,site:person.site,department:person.department,designation:person.designation,joined:showDay(person.joined),detail:detail(person),siteId:person.siteId,group:person.group,open:{k:'person',id:person.id}}))
+    return answer(title+(extra?' · '+extra:''),PEOPLE_COLUMNS,rows.map(person=>({code:person.code,name:person.name,site:person.site,department:person.department,designation:person.designation,joined:showDay(person.joined),detail:detail(person),siteId:person.siteId,group:person.group,open:{k:'person',id:person.id},...(f==='no:dlTill'?{licence:1}:{})}))
       .sort((a,b)=>a.site.localeCompare(b.site)||a.name.localeCompare(b.name)));
   }
   async function dashboardList(profile,params){
@@ -882,7 +883,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     if(spec.k==='docs'){
       const rows=documentsDue(ctx).filter(one=>(!spec.doc||one.key===spec.doc)&&(spec.state==='soon'?['expired','30'].includes(one.state):one.state===spec.state)&&(!spec.site||one.person.siteId===spec.site)&&(!spec.group||one.person.group===spec.group)).sort((a,b)=>a.day.localeCompare(b.day));
       return answer('Documents'+(spec.state==='expired'?' expired':spec.state==='90'?' due in 31 to 90 days':spec.state==='30'?' due in 30 days':' expired or due in 30 days'),[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['document','Document'],['day','Valid till'],['state','State']],
-        rows.map(one=>{const gap=daysBetween(ctx.today,one.day);return {code:one.person.code,name:one.person.name,site:one.person.site,designation:one.person.designation,document:one.label,day:showDay(one.day),state:gap<0?`Expired ${ageWords(-gap)} ago`:gap===0?'Expires today':`${ageWords(gap)} left`,siteId:one.person.siteId,open:{k:'person',id:one.person.id}};}));
+        rows.map(one=>{const gap=daysBetween(ctx.today,one.day);return {code:one.person.code,name:one.person.name,site:one.person.site,designation:one.person.designation,document:one.label,day:showDay(one.day),state:gap<0?`Expired ${ageWords(-gap)} ago`:gap===0?'Expires today':`${ageWords(gap)} left`,siteId:one.person.siteId,open:{k:'person',id:one.person.id},...(one.key==='dl'?{licence:1}:{})};}));
     }
     if(spec.k==='machines'||spec.k==='rectification'){
       const attendance=await ctx.attendance();
@@ -932,5 +933,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   const driverContext=(profile,params)=>context(profile,new URLSearchParams({month:String(params.get('month')||'')}));
   /** Reports › HR Analytics: one tab, for the login's own sites (hr-analytics.mjs). */
   const hrAnalytics=async(profile,params)=>analytics.tab(await context(profile,new URLSearchParams({site:String(params.get('site')||'')})),params);
-  return {dashboard,dashboardList,hrAnalytics};
+  /* Update licence (licence-update.mjs): the lists' own reading of the people, dropped once a licence is saved. */
+  const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>keep.forget('people')});
+  return {dashboard,dashboardList,hrAnalytics,...licenceUpdate};
 }

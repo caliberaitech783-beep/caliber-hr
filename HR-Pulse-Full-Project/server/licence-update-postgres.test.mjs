@@ -1,0 +1,155 @@
+// Update licence (licence-update.mjs) on a real database, through the Dashboard's own lists. The people below are made up.
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFile} from 'node:fs/promises';
+import {createDashboard} from './dashboard.mjs';
+import {istDay,addDays} from './dashboard-data.mjs';
+import {LICENCE_OTP_TRIES} from './licence-update.mjs';
+
+const schema=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
+const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
+const MENUS=['Dashboard','Employee Master'];
+const admin={actor:'head.office',name:'Head Office',role:'super',permissions:{application:'HR',adminLevel:'Super Admin',hrDesktopAccess:MENUS}};
+const rhr={actor:'viratsingh',name:'Virat Singh',role:'super',permissions:{application:'HR',adminLevel:'Super Admin',hrDesktopAccess:MENUS}};
+const other={actor:'someone.else',name:'Someone Else',role:'super',permissions:{application:'HR',adminLevel:'Super Admin',hrDesktopAccess:MENUS}};
+const majriHr={actor:'majri.hr',name:'Majri HR',permissions:{application:'HR',adminLevel:'Site Admin',site:'WCL-MAJRI',hrDesktopAccess:['Dashboard']}};
+const noMenu={actor:'x',permissions:{application:'HR',hrDesktopAccess:['Calendar']}};
+const day=iso=>iso.split('-').reverse().join('-');
+
+/** The whole check, on a pool whose search_path is an empty schema (CI: PostgreSQL 17). Exported for a local database. */
+export async function licenceUpdateScenario(pool){
+  const base=(await schema('schema.sql')).split('\n'),later=base.filter(row=>/^\s*ALTER TABLE hr_telegram_/.test(row));
+  await pool.query(base.filter(row=>!later.includes(row)).join('\n'));
+  for(const file of ['asset-schema.sql','telegram-schema.sql'])await pool.query(await schema(file));
+  if(later.length)await pool.query(later.join('\n'));
+  for(const file of ['attendance-schema.sql','employee-changes-schema.sql'])await pool.query(await schema(file));
+  await pool.query((await schema('employee-register-query-schema.sql')).split(/CREATE INDEX/)[0]);
+  const site=async code=>(await pool.query("SELECT id::text AS id,name FROM hr_records WHERE kind='sites' AND code=$1",[code])).rows[0];
+  const majri=await site('WCL-MAJRI'),sasti=await site('WCL-SASTI');
+  assert.ok(majri&&sasti,'the seeded sites');
+  let clock=Date.now();
+  const now=()=>clock,today=istDay(clock),renewed=addDays(today,5*365);
+  const record=(n,kind,code,name,data,status='ACTIVE')=>pool.query('INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$7)',[id(n),kind,code,name,JSON.stringify(data),status,'test']);
+  const line=(n,where,name,data)=>pool.query(`INSERT INTO hr_employee_master_register(id,import_key,site_id,site_code,site_name,name,data,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,'test')`,
+    [id(n),'k'+n,where.id,where===majri?'WCL-MAJRI':'WCL-SASTI',where.name,name,JSON.stringify(data)]);
+  const sources=fields=>[{label:'Sheet / row 2',fields}];
+  // Majri: a driver from the workbook whose licence expired, another one, and a driver who joined on the form alone.
+  await line(101,majri,'Ramesh Kumar',{employeeId:'CMPL101',status:'ACTIVE',designation:'Volvo Driver',sources:sources([['DL NUMBER','MH34 OLD1'],['DL VALID UPTO',day(addDays(today,-5))]])});
+  await line(102,majri,'Sunil Verma',{employeeId:'CMPL102',status:'ACTIVE',designation:'Volvo Driver',sources:sources([['DL NUMBER','MH34 OLD2'],['DL VALID UPTO',day(addDays(today,-9))]])});
+  await line(103,majri,'Kishor Raut',{employeeId:'CMPL103',status:'ACTIVE',designation:'Dozer Operator',sources:sources([['DL NUMBER','MH34 OLD3'],['DL VALID UPTO',day(addDays(today,100))]])});
+  await line(104,majri,'Naresh Uike',{employeeId:'CMPL104',status:'ACTIVE',designation:'Dozer Operator',sources:[]});
+  await record(301,'employees','CMPL900','Dinesh Sahu',{siteId:majri.id,officeData:{'Designation *':'Tipper Driver','Joining Date *':'2026-01-10','Driving Licence No.':'MH34 FORM1','DL Valid Upto':addDays(today,-2)}});
+  // Sasti: an Excel line with a joining form of the same number merged into it.
+  await line(202,sasti,'Old Name',{employeeId:'CMLL0202',status:'ACTIVE',designation:'Scania Driver',sources:sources([['DL NUMBER','MH34 XL'],['DL VALID UPTO',day(addDays(today,-30))]])});
+  await record(300,'employees','CMPL202','Mohan Lal',{siteId:sasti.id,officeData:{'Designation *':'Scania Driver','Joining Date *':'2026-02-03','DL Valid Upto':addDays(today,-20)}});
+
+  const service=createDashboard(pool,{now});
+  const list=async(profile,spec)=>service.dashboardList(profile,new URLSearchParams({list:JSON.stringify(spec)}));
+  const view=(profile,person)=>service.licenceUpdates(profile,new URLSearchParams(person?{person}:{}));
+  const act=(profile,input)=>service.licenceUpdateAction(profile,input);
+  const otpOf=async request=>{const {rows}=await pool.query('SELECT actor,message,bot FROM hr_telegram_outbox WHERE event_key=$1',['licence-update-otp:'+request]);
+    assert.ok(rows.length>0,'the OTP message is queued');return {otp:rows[0].message.match(/OTP: (\d{6})/)[1],rows};};
+  const wrongOf=otp=>otp==='000000'?'111111':'000000';
+  const rowOf=(rows,code)=>rows.find(row=>row.code===code);
+
+  // Every licence line carries the mark the screen turns into Update licence: expired, a period, not entered, and the Documents lists.
+  const expired=await list(admin,{k:'licenceCompliance',what:'expired'});
+  assert.deepEqual(expired.rows.map(row=>row.code).sort(),['CMPL101','CMPL102','CMPL202','CMPL900']);
+  for(const row of expired.rows)assert.equal(row.licence,1);
+  for(const spec of [{k:'licenceCompliance',period:'6',what:'due'},{k:'licenceCompliance',period:'4',what:'due'},{k:'licenceCompliance',what:'none'},{k:'docs',doc:'dl',state:'expired'},{k:'people',f:'no:dlTill',group:'driving'}]){
+    const got=await list(admin,spec);assert.ok(got.rows.length>0&&got.rows.every(row=>row.licence===1&&row.open?.k==='person'),JSON.stringify(spec));}
+  const ramesh=rowOf(expired.rows,'CMPL101').open.id,sunil=rowOf(expired.rows,'CMPL102').open.id,mohan=rowOf(expired.rows,'CMPL202').open.id,dinesh=rowOf(expired.rows,'CMPL900').open.id;
+
+  // The box: what is on record, and who the RHR is.
+  const before=await view(majriHr,ramesh);
+  assert.equal(before.person.dlNo,'MH34 OLD1');assert.equal(before.person.dlTill,addDays(today,-5));assert.deepEqual(before.rhr,['Virat Singh']);assert.equal(before.pending,null);
+  await assert.rejects(view(noMenu,ramesh),{status:403});
+  await assert.rejects(view(majriHr,mohan),{status:403});
+  await assert.rejects(view(admin,id(999)),{status:404});
+
+  // What is refused before any OTP is sent.
+  await assert.rejects(act(majriHr,{action:'request',person:ramesh,dlNo:'',dlTill:renewed}),/new DL number/);
+  await assert.rejects(act(majriHr,{action:'request',person:ramesh,dlNo:'MH34 NEW1',dlTill:addDays(today,-1)}),/already over/);
+  await assert.rejects(act(majriHr,{action:'request',person:mohan,dlNo:'MH34 NEW1',dlTill:renewed}),{status:403});
+  await assert.rejects(act(noMenu,{action:'request',person:ramesh,dlNo:'MH34 NEW1',dlTill:renewed}),{status:403});
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM hr_licence_updates')).rows[0].n,0);
+
+  // The request: the OTP goes to the RHR of WCL on CMLLHRBOT, and the Employee Master does not change.
+  const asked=await act(majriHr,{action:'request',person:ramesh,dlNo:' mh34  new1 ',dlTill:renewed});
+  assert.equal(asked.dlNo,'MH34 NEW1');assert.deepEqual(asked.sentTo,['Virat Singh']);
+  const sent=await otpOf(asked.id);
+  assert.deepEqual(sent.rows.map(row=>row.actor),['viratsingh']);assert.equal(sent.rows[0].bot,'mt');
+  assert.ok(sent.rows[0].message.includes('New DL number: MH34 NEW1')&&sent.rows[0].message.includes('CMPL101 · Ramesh Kumar')&&sent.rows[0].message.includes('Asked by: Majri HR'));
+  const kept=(await pool.query('SELECT * FROM hr_licence_updates WHERE id=$1',[asked.id])).rows[0];
+  assert.ok(!JSON.stringify(kept).includes(sent.otp),'the OTP itself is not kept');
+  assert.ok(!JSON.stringify(await view(majriHr,ramesh)).includes(sent.otp),'and never sent to the screen');
+  assert.equal((await view(majriHr,ramesh)).pending.id,asked.id);
+  assert.ok((await view(majriHr)).waiting.includes(ramesh));
+  assert.equal(rowOf((await list(admin,{k:'licenceCompliance',what:'expired'})).rows,'CMPL101').dl,'MH34 OLD1');
+  await assert.rejects(act(majriHr,{action:'request',person:ramesh,dlNo:'MH34 NEW9',dlTill:renewed}),{status:429});
+
+  // Who may enter it; a wrong try is counted and stays counted; the right OTP saves.
+  await assert.rejects(act(other,{action:'verify',id:asked.id,otp:sent.otp}),{status:403});
+  await assert.rejects(act(majriHr,{action:'verify',id:asked.id,otp:'12'}),/6-digit/);
+  await assert.rejects(act(majriHr,{action:'verify',id:asked.id,otp:wrongOf(sent.otp)}),/Wrong OTP\. 4 attempts left/);
+  assert.equal((await view(majriHr,ramesh)).pending.triesLeft,LICENCE_OTP_TRIES-1);
+  const done=await act(rhr,{action:'verify',id:asked.id,otp:sent.otp});
+  assert.equal(done.saved,true);assert.equal(done.dlNo,'MH34 NEW1');
+  const after=await list(admin,{k:'licenceCompliance',what:'expired'});
+  assert.equal(rowOf(after.rows,'CMPL101'),undefined,'the list is read again: no longer expired');
+  const valid=rowOf((await list(admin,{k:'licenceCompliance',what:'valid'})).rows,'CMPL101');
+  assert.equal(valid.dl,'MH34 NEW1');
+  const saved=(await pool.query('SELECT data,version FROM hr_employee_master_register WHERE id=$1',[id(101)])).rows[0];
+  assert.deepEqual(saved.data.sourceOverrides,{DLNUMBER:'MH34 NEW1',DLVALIDUPTO:day(renewed)});assert.equal(saved.version,2);
+  assert.equal(saved.data.sources[0].fields[0][1],'MH34 OLD1','the workbook\'s own value is not rewritten');
+  assert.equal((await view(majriHr,ramesh)).pending,null);assert.ok(!(await view(majriHr)).waiting.includes(ramesh));
+  await assert.rejects(act(rhr,{action:'verify',id:asked.id,otp:sent.otp}),{status:409});
+  await assert.rejects(act(majriHr,{action:'request',person:ramesh,dlNo:'MH34 NEW1',dlTill:renewed}),/already on the Employee Master/);
+
+  // An Excel line with a joining form: both are written, and the form's version moves.
+  const two=await act(admin,{action:'request',person:mohan,dlNo:'MH34 NEW2',dlTill:renewed});
+  assert.deepEqual(two.sentTo,['Virat Singh']);
+  await act(admin,{action:'verify',id:two.id,otp:(await otpOf(two.id)).otp});
+  const form=(await pool.query('SELECT data,version,updated_by FROM hr_records WHERE id=$1',[id(300)])).rows[0];
+  assert.equal(form.data.officeData['Driving Licence No.'],'MH34 NEW2');assert.equal(form.data.officeData['DL Valid Upto'],renewed);assert.equal(form.data.officeData['Designation *'],'Scania Driver');
+  assert.equal(form.version,2);assert.equal(form.updated_by,'head.office');
+  assert.equal((await pool.query('SELECT data FROM hr_employee_master_register WHERE id=$1',[id(202)])).rows[0].data.sourceOverrides.DLNUMBER,'MH34 NEW2');
+  assert.equal(rowOf((await list(admin,{k:'licenceCompliance',what:'valid'})).rows,'CMPL202').dl,'MH34 NEW2');
+
+  // A joining form alone.
+  const three=await act(majriHr,{action:'request',person:dinesh,dlNo:'MH34 NEW3',dlTill:renewed});
+  await act(majriHr,{action:'verify',id:three.id,otp:(await otpOf(three.id)).otp});
+  assert.equal((await pool.query('SELECT data FROM hr_records WHERE id=$1',[id(301)])).rows[0].data.officeData['Driving Licence No.'],'MH34 NEW3');
+  assert.equal(rowOf((await list(admin,{k:'licenceCompliance',what:'expired'})).rows,'CMPL900'),undefined);
+
+  // Five wrong tries close the OTP: even the right one is refused. A new request replaces it after a minute.
+  const four=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 NEW4',dlTill:renewed}),fourOtp=(await otpOf(four.id)).otp;
+  for(let n=1;n<LICENCE_OTP_TRIES;n++)await assert.rejects(act(majriHr,{action:'verify',id:four.id,otp:wrongOf(fourOtp)}),/Wrong OTP/);
+  await assert.rejects(act(majriHr,{action:'verify',id:four.id,otp:wrongOf(fourOtp)}),{status:423});
+  await assert.rejects(act(majriHr,{action:'verify',id:four.id,otp:fourOtp}),{status:409});
+  clock+=61_000;
+  // An OTP that has run out, and one that was cancelled.
+  const five=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 NEW4',dlTill:renewed}),fiveOtp=(await otpOf(five.id)).otp;
+  clock+=16*60_000;
+  await assert.rejects(act(majriHr,{action:'verify',id:five.id,otp:fiveOtp}),{status:410});
+  assert.equal((await view(majriHr,sunil)).pending,null);
+  const six=await act(majriHr,{action:'request',person:sunil,dlNo:'MH34 NEW4',dlTill:renewed}),sixOtp=(await otpOf(six.id)).otp;
+  await assert.rejects(act({...majriHr,permissions:{...majriHr.permissions,site:'WCL-SASTI'}},{action:'cancel',id:six.id}),{status:403});
+  assert.deepEqual(await act(majriHr,{action:'cancel',id:six.id}),{cancelled:true});
+  await assert.rejects(act(majriHr,{action:'verify',id:six.id,otp:sixOtp}),{status:409});
+  assert.equal(rowOf((await list(admin,{k:'licenceCompliance',what:'expired'})).rows,'CMPL102').dl,'MH34 OLD2','nothing was saved for him');
+  await assert.rejects(act(majriHr,{action:'purge'}),/not known/);
+
+  const audit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' GROUP BY 1")).rows;
+  assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_OTP_REQUEST:6,LICENCE_UPDATED:3,LICENCE_UPDATE_CANCELLED:1});
+}
+
+// CI runs this only against its disposable PostgreSQL service, never production.
+test('a new DL number is saved in the Employee Master only after the RHR\'s OTP',{skip:process.env.HR_QUERY_TEST_DATABASE!=='true',timeout:120000},async()=>{
+  assert.equal(process.env.PGDATABASE,'hr_query_test');
+  const {default:pg}=await import('pg');
+  const setup=new pg.Pool({max:1});
+  await setup.query('DROP SCHEMA IF EXISTS licence_update_test CASCADE; CREATE SCHEMA licence_update_test');await setup.end();
+  const pool=new pg.Pool({max:5,statement_timeout:5000,query_timeout:6000,options:'-c search_path=licence_update_test'});
+  try{await licenceUpdateScenario(pool);}finally{await pool.end();}
+});
