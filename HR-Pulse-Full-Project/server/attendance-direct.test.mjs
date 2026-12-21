@@ -63,14 +63,15 @@ test('biometric attendance API is permanently unavailable',async()=>{
  assert.equal(pool.calls.length,0);
 });
 
-test('the API permanently rejects machine uploads and sends every other plain-HTTP call to HTTPS',async()=>{
+test('the API reads no machine upload (the door answers OK and throws it away) and sends every other plain-HTTP call to HTTPS',async()=>{
  const seen=[];
  const service={async attendanceMachine(method,path,params,body){seen.push([method,path,params.get('SN'),body]);return {text:'OK: 1'};}};
  const server=createApi({query:async()=>{},service});
  server.listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${server.address().port}`;
  try{
   const r=await fetch(base+'/iclock/cdata?SN=CEXJ1&table=ATTLOG',{method:'POST',headers:{'Content-Type':'text/plain','X-Forwarded-Proto':'http'},body:'7\t2026-11-22 09:00:00\t0\t1\n'});
-  assert.equal(r.status,410);assert.match(await r.text(),/permanently removed/);assert.match(r.headers.get('content-type'),/text\/plain/);
+  // Biometric Live (21 Dec 2026): the door answers the machine's "I am alive" call; the punch in the body is never read.
+  assert.equal(r.status,200);assert.equal(await r.text(),'OK');assert.match(r.headers.get('content-type'),/text\/plain/);
   assert.deepEqual(seen,[]);
   const redirected=await fetch(base+'/api/health',{headers:{'X-Forwarded-Proto':'http'},redirect:'manual'});
   assert.equal(redirected.status,301);assert.match(redirected.headers.get('location'),/^https:\/\/127\.0\.0\.1:\d+\/api\/health$/);
@@ -78,12 +79,12 @@ test('the API permanently rejects machine uploads and sends every other plain-HT
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
 
-test('behind Azure removed machine calls are rejected before redirects; API calls still use HTTPS',async()=>{
+test('behind Azure machine calls are answered before redirects; API calls still use HTTPS',async()=>{
  const service={async attendanceMachine(){return {text:'OK'};}};
  const server=createApi({query:async()=>{},service,behindAzure:true});
  server.listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${server.address().port}`;
  try{
-  assert.equal((await fetch(base+'/iclock/cdata?SN=CEXJ1')).status,410);
+  assert.equal((await fetch(base+'/iclock/cdata?SN=CEXJ1')).status,200);
   const api=await fetch(base+'/api/me',{redirect:'manual'});
   assert.equal(api.status,301);assert.match(api.headers.get('location'),/^https:\/\/127\.0\.0\.1:\d+\/api\/me$/);
   assert.equal((await fetch(base+'/api/health')).status,200);

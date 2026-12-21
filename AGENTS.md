@@ -10,6 +10,18 @@ Owner, 21 December 2026, after Employee Master's 31 columns printed tiny with ID
 - Lines joined by one cell (the roster's trip card and biometric line) stay together when a search hides lines.
 - `src/smartPrint/wideList.test.tsx`, `server/xlsx-file.test.mjs` check it.
 
+# HR Analytics: Serial No. 4, License Compliance – Category Wise (21 December 2026)
+
+Owner, 21 December 2026: "We need to make serial number 2 called driver license compliance … site-wise, category-wise, drill down till the end … the persons whose driver license is getting expired" in 6 months, 3 months, 1 month and 15 days; "we can put the date on our own, 6 months, 5 months, 4 months, 3 months, 2 months, 1 month, and also give custom date"; the name "License Compliance – Category Wise"; "the license which have been expired should also show separately"; then "I want it as serial number 4 in HR Pulse".
+
+- **Where**: `src/LicenceCompliance.tsx`, under Serial No. 1 above the band of HR Analytics. Closed, and nothing is read, until it is clicked. Like Serial No. 1, always every site of the login, whatever the filters of the page; it reuses `Counted` and `useReport` of `src/DriverMaster.tsx`.
+- **Server**: `server/licence-compliance.mjs`, asked as `GET dashboard?tab=licence-compliance[&period=1..6|custom&from=&to=]`; names through `dashboard/list` (`k: licenceCompliance`, with `what`, the same period, `place`, `group`, `category`, `drivers`). Reads only.
+- **Who**: active people of the Employee Master who are drivers or operators (`groupOf`), and anybody else with a DL date. The date is `dlTill` (DL Valid Upto, `dashboard-data.mjs`). A driver or operator with no date is **DL date not entered**, never valid. Category as Serial No. 1 (`categoryOf`).
+- **One bucket a person**, so the buckets add up to the total. Standard: Expired · within 15 days · 16 days to 1 month · 1 to 3 months · 3 to 6 months · valid beyond 6 months. A period (next 1 to 6 months, or a custom From–To): Expired · due in the period · valid beyond it (and valid until it, when From is after today). **Expired is always its own column.** Today counts as not expired. Months are calendar months (`addMonths`: 31 Jan + 1 month = 28 Feb), compared in India time (`ctx.today`).
+- A date is corrected in Employee Master › Edit; this report has no entry of its own.
+- Not yet: Serial No. 2 and 3 (none was asked for); alerts before expiry.
+- `server/licence-compliance.test.mjs` (in the API deploy list) and `src/LicenceCompliance.test.tsx` check it.
+
 # Smart Search on every list, as in Pulse-II (21 December 2026)
 
 Owner, 21 December 2026: "give a smart search from MIS2 also", then "Now start building step number 2". Step 2 of the section below.
@@ -1921,3 +1933,15 @@ option". He saw a clickable preview first and answered "Yes, build as shown". Wh
   every Driver Trainer of the site; FAIL asks who said No.
 - The OTP box rules of 5 December 2026 stay: one box for the names above it, emptied on Resend, when refused and when closed.
 - `server/approval-popup-postgres.test.mjs` and `src/AdditionApprovalPopup.test.tsx` check it.
+
+# Dashboard › Serial No. 3, Biometric Live (21 December 2026)
+
+Owner, 21 Dec 2026: "biometric hourly site-wise update ... whenever it is red, we will come to know that it is not live connected"; "if for more than 2 hours ... a telegram should go to the Rohit Karade, to both the RHR, that is Mr. Virat and Mr. Vinod, also to Mr. Anup, Mr. Stupal, Mr. Dhruv ... every 2 hours, reminder 1 and reminder 2 should go till the time it is live. Once it is live, it should be informed"; "upon clicking the red, orange, or green, it should show why"; the responsibility of each failure. His rulings: the Site HR of the site is told too, with "I am on it"; "rhr virat and rahr vinod and rohit all 3 r authorised" to confirm the responsibility; "12 for the site" (hours to give its reason). Told that live machine contact was removed on 28 Nov 2026, he answered "YES, PLZ GO AHEAD AND MAKE IT LIVE"; built as the heartbeat only (the build's reading of that answer).
+
+- **The door `/iclock/` answers again, for the "I am alive" call only.** No punch is read or stored: the body is thrown away unread, the hand-shake tells the machine to send nothing (`TransFlag=0000000000`, `Realtime=0`). Attendance stays from the .DAT import; the bridge routes stay 410; the old machine tables stay emptied at start. Never read a punch from this door unless the owner asks for live attendance back.
+- A machine is known by `hr_dat_machines.serial_no` (Machine Master). A serial that is not there is only listed (`hr_bio_live_unknown`, shown to all-site logins). A machine with no serial no. or that never called is "Awaiting contact" and never alarms.
+- Every minute one server (`hr_bio_live_state.last_tick`) counts which machines called in the last 3 minutes into the India hour (`hr_bio_live_hours`). Box: green the whole hour, orange part of it or only some machines, red none, grey nothing counted (HR Pulse not running, or before first contact). After HR Pulse itself was not running nothing is judged for 5 minutes.
+- Site red = every connected machine silent. 15 minutes: an outage line. 2 hours: Telegram on the CALIBER HR bot (`mt`) to the Site HR (HR Manager step of the site's joining hierarchy, with 👍 I am on it, `bl:ack:<id>`) and to `SENIOR_LOGINS` plus the server setting `BIO_LIVE_EXTRA_LOGINS` (Dhruv's login, not known yet); then Reminder 1, 2 … every 2 hours; back for 10 minutes: "live again". Only logins linked to the bot are queued; the screen names those who are not. One silent machine among several is orange and tells nobody (build's choice, told to the owner).
+- Responsibility: the system proposes (every site silent together = HR Pulse / IT, else "Not known (likely)"); a login of the site writes head + reason within 12 hours of the alert, else "Not answered by site"; Virat Singh, Vinod Pinjarkar or Rohit Karade (`CONFIRM_LOGINS`) pass it or reject and set the head, with a separate head for the delay. The month's scorecard adds hours per site under the head that counts.
+- Not built: the auto agent (parts 4 and 5 of the discussion).
+- `server/biometric-live-rules.mjs` (rules, words), `server/biometric-live.mjs` (tables, door, minute, routes `/api/biometric-live`, `/reason`, `/decide`, `/on-it`), `src/BiometricLive.tsx`; `server/biometric-live.test.mjs`, `server/biometric-live-postgres.test.mjs`, `src/BiometricLive.test.tsx` check it.

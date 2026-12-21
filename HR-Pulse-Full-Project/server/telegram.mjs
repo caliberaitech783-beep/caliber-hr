@@ -524,7 +524,8 @@ Waiting for the Directors' final approval. If no Director can approve in HRMS or
 /* salaryHoldTap(actor,data,name) → {text,done}: a Director's ✅ Release / ⏸ Keep tap under a held salary (salary-hold.mjs). */
 /* recruitmentTap(actor,data) → {text,markup?}: ✅ / ❌ under a recruitment requisition or offer (recruitment.mjs, 15 Dec 2026). */
 /* loanTap(actor,data) → {text,markup?}: ✅ / ❌ under a loan / advance approval step (loans.mjs, 15 Dec 2026). */
-export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loanTap=null,closeMessages=closeTelegramMessages}={}){
+/* bioLiveTap(actor,data) → {text,markup?}: 👍 I am on it under a Biometric Live alert (biometric-live.mjs, 21 Dec 2026). */
+export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loanTap=null,bioLiveTap=null,closeMessages=closeTelegramMessages}={}){
  /* Closing sent Telegram messages happens after the commit and is never waited for (it calls Telegram). */
  const closeLater=input=>{void Promise.resolve().then(()=>closeMessages(pool,input)).catch(error=>console.error('Closing Telegram messages failed',error instanceof Error?error.message:error));};
  const closeTrialGroups=closing=>{for(const item of closing||[])for(const code of item.codes||[])closeLater({markupLike:`%ta:${code}:%`,note:item.note});};
@@ -1389,7 +1390,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
     }
     /* Recruitment (15 Dec 2026): decided by recruitment.mjs after this transaction, in its own. */
     /* Loan / advance approval (15 Dec 2026): the same, decided by loans.mjs. */
-    if(action.startsWith('rc:')||action.startsWith('ln:')){
+    if(action.startsWith('rc:')||action.startsWith('ln:')||action.startsWith('bl:')){
      const actor=(await db.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${connectedColumn}`,[String(cb.from.id)])).rows[0]?.actor||'';
      recruitTap={actor,data:action,id:cb.id,chat:cb.message?.chat?.id,message:cb.message?.message_id};return;
     }
@@ -1510,8 +1511,8 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    if(result.done)await editTelegramMarkup('mt',salaryTap.chat,salaryTap.message,{inline_keyboard:[[{text:'Open Salary Hold',url:SALARY_HOLD_URL}]]});
   }
   if(recruitTap){
-   const handler=recruitTap.data.startsWith('ln:')?loanTap:recruitmentTap;
-   const result=handler?await handler(recruitTap.actor,recruitTap.data).catch(()=>({text:'Could not be saved. Try again in Caliber HR.'})):{text:recruitTap.data.startsWith('ln:')?'Loan approval is not available.':'Recruitment is not available.'};
+   const handler=recruitTap.data.startsWith('bl:')?bioLiveTap:recruitTap.data.startsWith('ln:')?loanTap:recruitmentTap;
+   const result=handler?await handler(recruitTap.actor,recruitTap.data).catch(()=>({text:'Could not be saved. Try again in Caliber HR.'})):{text:recruitTap.data.startsWith('bl:')?'Biometric Live is not available.':recruitTap.data.startsWith('ln:')?'Loan approval is not available.':'Recruitment is not available.'};
    await answerCallback('mt',recruitTap.id,result.text);
    if(result.markup)await editTelegramMarkup('mt',recruitTap.chat,recruitTap.message,result.markup);
   }

@@ -25,3 +25,12 @@
 .dm-wait{color:var(--dash-warn);background:var(--dash-warnbg);border-radius:99px;padding:1px 9px;font-size:12px;font-weight:600}
 .dm-table tfoot .dash-num{font-weight:800}
 @media(max-width:640px){.dm-report{padding:13px 11px}.dash .dm-open{padding:11px 12px;gap:10px}.dm-name small{display:none}.dm-cards{gap:7px}.dm-cards div{padding:9px;font-size:11.5px}.dm-cards strong{font-size:19px}.dm-sum{font-size:11px;padding:9px 4px}.dm-sum strong{font-size:16px}.dash .dm-table td{white-space:normal}.dash .dm-table th,.dash .dm-table td{padding:7px 3px;font-size:12px}.dash .dm-table th{font-size:9px;letter-spacing:0}.dash .dm-table button{font-size:12px;padding:2px 0}.dash .dm-table td.dm-category{padding-left:8px}.dm-wait{padding:1px 4px;font-size:9.5px}.dash .dm-refresh{font-size:0;gap:0;padding:9px}.dm-head{padding-right:10px}}
+/* Serial No. 4 (LicenceCompliance.tsx). */
+.lc-custom{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:0 0 12px}
+.lc-custom label{display:grid;gap:3px;font-size:12.5px;color:var(--dash-ink2)}
+.lc-custom input{padding:7px 9px;border:1px solid var(--dash-line);border-radius:9px;background:#fff;font:inherit;color:var(--dash-ink)}
+.dash .lc-custom button{border:1px solid var(--dash-brand);background:var(--dash-brand);color:#fff;border-radius:9px;padding:8px 16px;font-weight:700}
+.dash .lc-custom button:disabled{opacity:.5}
+.lc-cards{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}
+.dm-cards .lc-bad strong{color:var(--dash-bad)}.dm-cards .lc-warn strong{color:var(--dash-warn)}
+@media(max-width:640px){.lc-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
