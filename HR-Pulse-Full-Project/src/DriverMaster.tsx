@@ -10,20 +10,20 @@ import './driver-master.css';
    a click on a site showing its categories (Volvo Driver, Tipper Driver, Excavator Operator …), a click on a number the
    names: A, where the data came from; B, employees left and added, month on month, from the saved salary sheets.
    The server (server/driver-master.mjs) sends small counted lines, site × category; this file adds them up. */
-type Cell={site:string;group:string;category:string;[figure:string]:string|number};
+export type Cell={site:string;group:string;category:string;[figure:string]:string|number};
 type Master={asOf:string;cells:Cell[]};
 type Change={asOf:string;month:string;months:{key:string;label:string}[];beforeLabel:string;afterLabel:string;payroll:boolean;sites:{site:string;state:string;before:boolean}[];cells:Cell[]};
-type Figure={key:string;label:ReactNode;tone?:string;of:(cells:Cell[])=>number|null;spec:ListSpec|null};
+export type Figure={key:string;label:ReactNode;tone?:string;of:(cells:Cell[])=>number|null;spec:ListSpec|null};
 type Open=(spec:ListSpec)=>void;
 
 const GROUPS=['Drivers','Operators','Helpers','Other staff'];
 const SHOW=[['','All employees'],['yes','Drivers'],['no','Not drivers']] as const;
-const say=(value:number)=>value.toLocaleString('en-IN');
-const add=(cells:Cell[],...keys:string[])=>cells.reduce((total,cell)=>total+keys.reduce((sum,key)=>sum+(Number(cell[key])||0),0),0);
+export const say=(value:number)=>value.toLocaleString('en-IN');
+export const add=(cells:Cell[],...keys:string[])=>cells.reduce((total,cell)=>total+keys.reduce((sum,key)=>sum+(Number(cell[key])||0),0),0);
 const isList=(value:unknown)=>Boolean(value)&&Array.isArray((value as {cells?:unknown}).cells);
 
 /** One table of either report: sites, or the categories of one site under their kind of work. */
-function Counted({cells,sites,figures,place,setPlace,open,empty}:{cells:Cell[];sites:string[];figures:Figure[];place:string;setPlace:(site:string)=>void;open:Open;empty:string}){
+export function Counted({cells,sites,figures,place,setPlace,open,empty}:{cells:Cell[];sites:string[];figures:Figure[];place:string;setPlace:(site:string)=>void;open:Open;empty:string}){
   const here=place?cells.filter(cell=>cell.site===place):cells;
   const figure=(one:Figure,rows:Cell[],more:ListSpec)=>{
     const value=one.of(rows);
@@ -47,7 +47,7 @@ function Counted({cells,sites,figures,place,setPlace,open,empty}:{cells:Cell[];s
   </>;
 }
 
-function useReport<T>(grant:string,path:string,refresh:number){
+export function useReport<T>(grant:string,path:string,refresh:number){
   const [data,setData]=useState<T|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(true);
   useEffect(()=>{
     let active=true;setBusy(true);

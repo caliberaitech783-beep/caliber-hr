@@ -14,6 +14,7 @@ import {istDay,addDays,monthOf,nextMonth,monthsBack,isoDate,keeper,loadPeople,lo
 import {createMoreLists,MARKS,TRIALS_SQL,TRIAL_STAGES,TRIAL_ROLES} from './dashboard-lists.mjs';
 import {createAnalytics} from './hr-analytics.mjs';
 import {createDriverMaster,DRIVER_REPORTS} from './driver-master.mjs';
+import {createLicenceCompliance,LICENCE_REPORTS} from './licence-compliance.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
 /* HR Analytics (owner, 15 Dec 2026): the Dashboard and HR Analytics as one page of eleven tabs, merged() below. */
@@ -721,6 +722,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     const tab=String(params.get('tab')||'overview');
     // Serial No. 1, Driver Master Details (driver-master.mjs): always every site of the login and every kind of work.
     if(DRIVER_REPORTS.includes(tab))return {tab,asOf:showTime(now()),...await driverMaster.report(await driverContext(profile,params),tab,params)};
+    // Serial No. 4, License Compliance – Category Wise (licence-compliance.mjs): the same, from DL Valid Upto.
+    if(LICENCE_REPORTS.includes(tab))return {tab,asOf:showTime(now()),...licenceCompliance.report(await driverContext(profile,params),tab,params)};
     if(!DASHBOARD_TABS.some(([key])=>key===tab))fail('Choose a tab of HR Analytics.');
     const ctx=await context(profile,params);
     const w=analytics.parts.periodOf(ctx,params),people=analytics.parts.scoped(ctx,w);
@@ -869,6 +872,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   async function listOf(profile,params,ctx,spec){
     const driverList=await driverMaster.list(ctx,spec);
     if(driverList)return driverList;
+    const licenceList=licenceCompliance.list(ctx,spec);
+    if(licenceList)return licenceList;
     const analysed=await analytics.list(ctx,spec);
     if(analysed)return analysed;
     const extra=await more.moreLists(profile,params,ctx,spec);
@@ -923,6 +928,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   const more=createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,tally,top,lower,kindName,monthWords,ageWords,statusOf,waitingOf,payrollRead,now,HEADS});
   const analytics=createAnalytics({keep,now,payrollRead,fail,answer,showDay,showTime,rupees,number,sum,tally,top,monthWords,openOf:(ctx,code)=>more.openOf(ctx,code),daysBetween,bandOf,SERVICE_BANDS,AGE_BANDS,MISSING_DETAILS});
   const driverMaster=createDriverMaster({now,salarySheet,fail,answer,showDay,monthWords,log});
+  const licenceCompliance=createLicenceCompliance({answer,fail,showDay});
   const driverContext=(profile,params)=>context(profile,new URLSearchParams({month:String(params.get('month')||'')}));
   /** Reports › HR Analytics: one tab, for the login's own sites (hr-analytics.mjs). */
   const hrAnalytics=async(profile,params)=>analytics.tab(await context(profile,new URLSearchParams({site:String(params.get('site')||'')})),params);

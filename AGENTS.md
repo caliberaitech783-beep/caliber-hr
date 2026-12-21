@@ -1,3 +1,15 @@
+# HR Analytics: Serial No. 4, License Compliance – Category Wise (21 December 2026)
+
+Owner, 21 December 2026: "We need to make serial number 2 called driver license compliance … site-wise, category-wise, drill down till the end … the persons whose driver license is getting expired" in 6 months, 3 months, 1 month and 15 days; "we can put the date on our own, 6 months, 5 months, 4 months, 3 months, 2 months, 1 month, and also give custom date"; the name "License Compliance – Category Wise"; "the license which have been expired should also show separately"; then "I want it as serial number 4 in HR Pulse".
+
+- **Where**: `src/LicenceCompliance.tsx`, under Serial No. 1 above the band of HR Analytics. Closed, and nothing is read, until it is clicked. Like Serial No. 1, always every site of the login, whatever the filters of the page; it reuses `Counted` and `useReport` of `src/DriverMaster.tsx`.
+- **Server**: `server/licence-compliance.mjs`, asked as `GET dashboard?tab=licence-compliance[&period=1..6|custom&from=&to=]`; names through `dashboard/list` (`k: licenceCompliance`, with `what`, the same period, `place`, `group`, `category`, `drivers`). Reads only.
+- **Who**: active people of the Employee Master who are drivers or operators (`groupOf`), and anybody else with a DL date. The date is `dlTill` (DL Valid Upto, `dashboard-data.mjs`). A driver or operator with no date is **DL date not entered**, never valid. Category as Serial No. 1 (`categoryOf`).
+- **One bucket a person**, so the buckets add up to the total. Standard: Expired · within 15 days · 16 days to 1 month · 1 to 3 months · 3 to 6 months · valid beyond 6 months. A period (next 1 to 6 months, or a custom From–To): Expired · due in the period · valid beyond it (and valid until it, when From is after today). **Expired is always its own column.** Today counts as not expired. Months are calendar months (`addMonths`: 31 Jan + 1 month = 28 Feb), compared in India time (`ctx.today`).
+- A date is corrected in Employee Master › Edit; this report has no entry of its own.
+- Not yet: Serial No. 2 and 3 (none was asked for); alerts before expiry.
+- `server/licence-compliance.test.mjs` (in the API deploy list) and `src/LicenceCompliance.test.tsx` check it.
+
 # Smart Search on every list, as in Pulse-II (21 December 2026)
 
 Owner, 21 December 2026: "give a smart search from MIS2 also", then "Now start building step number 2". Step 2 of the section below.
