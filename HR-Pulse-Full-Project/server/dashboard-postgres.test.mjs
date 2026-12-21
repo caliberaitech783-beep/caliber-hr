@@ -36,7 +36,7 @@ export async function dashboardScenario(pool){
   // Majri: a driver with every detail and a licence that has expired, an operator who left this month, a helper with nothing.
   await line(101,majri,'Ramesh Kumar',{employeeId:'CMPL101',status:'ACTIVE',department:'Operations',designation:'Dumper Driver',category:'Driver',reportingTo:'Boss',contact:'9',workingHours:'8',
     // His bank account, salary scheme and date of joining are only in the columns of the workbook, as at Gauri Pauni OB.
-    sources:sources([['BANK A/C NO.','1'],['Salary Type','HPC'],['DATE OF JOINING','01-Feb-2020'],['UAN NO','100200300'],['DL VALID UPTO',addDays(today,-5).split('-').reverse().join('-')],['DATE OF BIRTH','10/05/1990'],['AADHAR NO','1234'],['PAN NO','ABCPS1234K'],['BANK NAME','SBI'],['IFSC CODE','SBIN0001234'],['BRANCH','Majri'],['VTC NO','V-1'],['REFERENCE TYPE','Employee'],['REFERENCE NAME','Boss'],['VTC DATE TO',addDays(today,20)]])});
+    sources:sources([['BANK A/C NO.','1'],['Salary Type','HPC'],['DATE OF JOINING','01-Feb-2020'],['UAN NO','100200300'],['DL VALID UPTO',addDays(today,-5).split('-').reverse().join('-')],['DATE OF BIRTH','10/05/1990'],['AADHAR NO','1234'],['VTC DATE TO',addDays(today,20)]])});
   await line(102,majri,'Suresh Yadav',{employeeId:'CMPL102',status:'LEFT',leavingDate:today,department:'Operations',designation:'Excavator Operator',joiningDate:'2021-06-15',sources:[]});
   await line(103,majri,'Anil Singh',{employeeId:'103',status:'',department:'',designation:'Helper'});
   // Sasti: one driver, and a line the joining form below is merged into.
@@ -82,8 +82,8 @@ export async function dashboardScenario(pool){
     await pool.query(`INSERT INTO hr_asset_register(id,tag,category_id,site_id,status,data) VALUES($1,'HLM-1',$2,$3,'Available','{}')`,[id(811),id(810),majri.id]);});
   await pool.query(`INSERT INTO hr_mess_master(id,sites,plans,updated_by) VALUES(1,$1,'[]','head.office') ON CONFLICT(id) DO UPDATE SET sites=EXCLUDED.sites`,[JSON.stringify([{site:majri.name,company:'CMPL',rules:[{category:'Camp',duty:'HPC',rate:110,per:'day'}]},{site:sasti.name,company:'CMPL',rules:[]}])]);
   await pool.query(`INSERT INTO hr_audit(actor,action,kind) VALUES('majri.hr','IMPORT_DAT_FILE','attendance'),('head.office','BANK_IMPORT','employees')`);
-  // Updated in software: line 101 (every detail on record) was saved on a screen and again by an Excel upload; 103 only by an Excel upload;
-  // 201 was saved on a screen but has details missing; 202 has a joining form. The board below counts saves from 2020 on.
+  // Updated in software: line 101 was saved on a screen and again by an Excel upload; 103 only by an Excel upload; 201 was saved on a
+  // screen; 202 has a joining form. The end of this scenario fills 101's details and counts saves from 2020 on.
   // Dated two years back and under a login of their own, so the System tab's audit figures of today and this month are as before.
   await pool.query(`INSERT INTO hr_audit(actor,action,kind,record_id,detail,created_at) SELECT 'line.editor','UPDATE','employeeMasterRegister',x.id,x.detail,now()-interval '730 days'
     FROM (VALUES($1::uuid,'{"fields":["bankName","source:UANNO"]}'::jsonb),($1::uuid,'{"source":"Update Employee Master from Excel","fields":["contact"]}'::jsonb),
@@ -104,7 +104,7 @@ export async function dashboardScenario(pool){
     throw new Error('not asked for: '+path);
   };
   const salarySheet=async()=>({run:null});
-  const board=createDashboard(pool,{payrollRead,salarySheet,log:message=>failures.push(message),updatedFrom:'2020-01-01T00:00:00Z'});
+  const board=createDashboard(pool,{payrollRead,salarySheet,log:message=>failures.push(message)});
   const tab=async(profile,name,more={})=>board.dashboard(profile,new URLSearchParams({tab:name,...more}));
   const part=(answer,title)=>answer.sections.find(section=>String(section.title||'').startsWith(title));
   const tile=(answer,label)=>answer.sections.find(section=>section.type==='tiles').items.find(item=>item.label.startsWith(label));
@@ -115,18 +115,10 @@ export async function dashboardScenario(pool){
   await assert.rejects(tab(admin,'nothing'),{status:400});
   // Serial No. 1, Driver Master Details (driver-master.mjs), on the real tables: as many people as the band says.
   const source=await tab(admin,'driver-master'),count=key=>source.cells.reduce((sum,cell)=>sum+cell[key],0);
-  assert.deepEqual([count('software'),count('excel')],[2,2]);
+  assert.deepEqual([count('software'),count('excel')],[2,3]);
   assert.equal((await list(admin,{k:'driverMaster',from:'software'})).total,2);
-  assert.deepEqual([source.updatedRead,count('updated')],[true,1]);
-  const changed=await list(admin,{k:'driverMaster',from:'updated'});
-  assert.deepEqual(changed.rows.map(row=>row.code),['CMPL101']);
-  // Imported from Excel says what each person still needs; a save on a screen with details missing moves nobody.
-  const still=(await list(admin,{k:'driverMaster',from:'excel'})).rows;
-  assert.deepEqual(still.map(row=>row.code).sort(),['103','CMPL201']);
-  assert.match(still.find(row=>row.code==='CMPL201').missing,/^UAN, PAN, Bank name, IFSC code, Branch, VT certificate no\., VTC valid upto, Reference type, Reference name$/);
-  // Without the test's early start nothing of two years ago counts: the live count starts at nought.
-  assert.equal((await createDashboard(pool,{payrollRead,salarySheet,log:()=>{}}).dashboard(admin,new URLSearchParams({tab:'driver-master'}))).cells.reduce((sum,cell)=>sum+cell.updated,0),0);
-  assert.match(changed.rows[0].at,/· line\.editor$/);
+  // Updated in software starts at nought: the saves on a screen of two years ago are before its first day.
+  assert.deepEqual([source.updatedRead,count('updated')],[true,0]);
   assert.equal((await tab(admin,'left-added')).cells.reduce((sum,cell)=>sum+cell.left,0),month>='2026-12'?1:0);
   await assert.rejects(tab(noMenu,'driver-master'),{status:403});
   assert.ok(!JSON.stringify(await tab(majriHr,'driver-master')).includes('Sasti'),'a site login never sees another site');
@@ -371,6 +363,21 @@ export async function dashboardScenario(pool){
     {k:'aLeave',what:'od',from:'2026-01',to:'2026-11',kind:'all'},{k:'aIncrements',from:'2026-01',to:'2026-11'},{k:'aSheets',month:'2026-11'}])await follow(spec,{},2,'analytics named');
   await assert.rejects(analysed(majriHr,{tab:'overview',site:sasti.id}),{status:403});
   assert.ok(!JSON.stringify(await analysed(majriHr,{tab:'overview'})).includes(sasti.name),'a site login never sees another site');
+  /* Updated in software, on the real tables (last, so that nothing above reads the changed line): line 101 gets every
+     detail of the person form, and a board that counts saves from 2020 on reads the people afresh. */
+  await pool.query(`UPDATE hr_employee_master_register SET data=jsonb_set(data,'{sources,0,fields}',(data->'sources'->0->'fields')||$2::jsonb) WHERE id=$1`,
+    [id(101),JSON.stringify([['PAN NO','ABCPS1234K'],['BANK NAME','SBI'],['IFSC CODE','SBIN0001234'],['BRANCH','Majri'],['VTC NO','V-1'],['REFERENCE TYPE','Employee'],['REFERENCE NAME','Boss']])]);
+  const late=createDashboard(pool,{payrollRead,salarySheet,log:message=>failures.push(message),updatedFrom:'2020-01-01T00:00:00Z'});
+  const lateList=async spec=>(await late.dashboardList(admin,new URLSearchParams({list:JSON.stringify(spec)}))).rows;
+  const after=await late.dashboard(admin,new URLSearchParams({tab:'driver-master'})),lateCount=key=>after.cells.reduce((sum,cell)=>sum+cell[key],0);
+  assert.deepEqual([after.updatedRead,lateCount('software'),lateCount('updated'),lateCount('excel')],[true,2,1,2]);
+  const changed=await lateList({k:'driverMaster',from:'updated'});
+  assert.deepEqual(changed.map(row=>row.code),['CMPL101']);
+  assert.match(changed[0].at,/· line\.editor$/);
+  // Imported from Excel says what each person still needs; a save on a screen with details missing moves nobody.
+  const still=await lateList({k:'driverMaster',from:'excel'});
+  assert.deepEqual(still.map(row=>row.code).sort(),['103','CMPL201']);
+  assert.match(still.find(row=>row.code==='CMPL201').missing,/^UAN, PAN, Bank name, IFSC code, Branch, VT certificate no\., VTC valid upto, Reference type, Reference name$/);
   assert.deepEqual(failures,[]);
 }
 
