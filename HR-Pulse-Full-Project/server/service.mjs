@@ -430,7 +430,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         const telegramFlow=kind==='leaveRequests'?await telegramLeaveFlow(db,siteId):null,odFlow=['outDutyRequests','gatePasses'].includes(kind)?await odSiteFlow(db,siteId,kind):null,siteFlow=telegramFlow||odFlow;
         /* Site flow: only the site HR Manager raises leave / OD requests (on the employee's behalf). */
         if(kind!=='leaveRequests'&&siteFlow?.type==='site'&&siteFlow.hods&&siteFlow.hrManager&&siteFlow.hrManager!==profile.actor){const siteName=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[siteId||''])).rows[0]?.name||'this site';throw problem(`${kind==='outDutyRequests'?'OD':kind==='gatePasses'?'Gate pass':'Leave'} requests at ${siteName} are raised by the site HR Manager (${siteFlow.hrManager}). Please contact them to submit this request.`,403);}
-        if(kind==='leaveRequests'&&!telegramFlow)throw problem('Enable the leave approval route and configure the concerned HOD, Director and Regional HR in Approval Master before submitting.',409);
+        if(kind==='leaveRequests'&&!telegramFlow)throw problem('Configure and enable the site’s leave approval route in Approval Hierarchy before submitting.',409);
         /* Office staff (Nagpur office, Chandrapur HO): office HR initiates → that office's HR Manager → Directors (office-staff-routing.mjs). */
         const officeRoute=kind==='employees'?await officeStaffHierarchy(db,siteId,profile.actor):null;
         const hierarchy=officeRoute||(telegramFlow?{id:null,data:{steps:telegramSteps(telegramFlow,employeeDepartment,profile.actor)}}:kind==='outDutyRequests'?odApprovalWorkflow(odFlow,employeeDepartment):kind==='gatePasses'?gatePassWorkflow(odFlow,employeeDepartment):kind==='employeeTransfers'?await transferWorkflow(db,record.data.fromSiteId):['employees','leaveRequests'].includes(kind)?await employeeHierarchy(db,siteId,{optional:kind==='employees',driverOperator:kind!=='employees'||await (async()=>{const d=record.data||{};const names=[];for(const [k,kindName] of [['departmentId','departments'],['designationId','designations']])if(d[k])names.push((await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind=$2",[String(d[k]),kindName])).rows[0]?.name||'');const f=d.fields||d.officeData||{};names.push(f['Department'],f['Designation'],f['Employee Category'],d.department,d.designation,d.category);return isDriverOperator(names.filter(Boolean).join(' '));})()}):null);
@@ -977,13 +977,13 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           else{const employee=await employeeActor(db,record.data.employeeId,approval.requested_by);
            const recipients=[...new Set([employee,approval.requested_by].filter(Boolean).filter(notSender(profile.actor)))];
            await queueTelegram(db,id+':od:decision:'+approval.version,recipients,odMessage(record,state,{siteName,...decision}),odDeliveryBot(cmllHrEnabled(),leaveBot()));}
-        }else if(flow&&(record.kind==='leaveRequests'||flow.hods)){   /* leave route: HOD → Directors (OTP) → Regional HR; only the next step hears of it, then the employee hears the result */
+        }else if(flow&&(record.kind==='leaveRequests'||flow.hods)){   /* Notify the next saved Leave step, then the employee and requester. */
           const siteName=approval.record_snapshot.telegramSiteName||'';
           const account=(await db.query('SELECT telegram_user_id FROM hr_telegram_accounts WHERE actor=$1',[profile.actor])).rows[0];
           const decision={actor:profile.actor,name:profile.name,telegramId:account?.telegram_user_id,at:history.at(-1).at,comments};
           if(state==='PENDING')await queueLeaveStep(db,{key:id+':decision:'+approval.version,record,steps:approvalSteps(approval),stage,siteName,sender:profile.actor,decision});
           else{const employee=await employeeActor(db,record.data.employeeId,approval.requested_by);
-           await queueTelegram(db,id+':decision:'+approval.version,[employee,approval.requested_by,handoverActor].filter(Boolean).filter(notSender(profile.actor)),leaveMessage(record,state,{siteName,firstRole:'HOD',...decision}),leaveBot());}
+           await queueTelegram(db,id+':decision:'+approval.version,[employee,approval.requested_by,handoverActor].filter(Boolean).filter(notSender(profile.actor)),leaveMessage(record,state,{siteName,firstRole:flow.firstRole||'HOD',...decision}),leaveBot());}
         }else if(flow){
           const employee=await employeeActor(db,record.data.employeeId,approval.requested_by);
           const flowSteps=approvalSteps(approval),stageRole=flowSteps[approval.stage]?.label.replace(/ — .*/,''),nextRole=flowSteps[stage]?.label.replace(/ — .*/,'');
