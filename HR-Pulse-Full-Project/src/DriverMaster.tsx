@@ -16,6 +16,7 @@ type Change={asOf:string;month:string;months:{key:string;label:string}[];beforeL
 export type Figure={key:string;label:ReactNode;tone?:string;of:(cells:Cell[])=>number|null;spec:ListSpec|null;none?:string};
 type Open=(spec:ListSpec)=>void;
 
+const ALL=['software','excel','updated'];
 const GROUPS=['Drivers','Operators','Helpers','Other staff'];
 const SHOW=[['','All employees'],['yes','Drivers'],['no','Not drivers']] as const;
 export const say=(value:number)=>value.toLocaleString('en-IN');
@@ -63,20 +64,22 @@ function Sources({grant,refresh,open}:{grant:string;refresh:number;open:Open}){
   const {data,error,busy}=useReport<Master>(grant,'dashboard?tab=driver-master',refresh),[place,setPlace]=useState(''),[drivers,setDrivers]=useState('');
   const all=data?.cells||[],mine=(cells:Cell[],which:string)=>cells.filter(cell=>!which||(which==='yes')===(cell.group==='Drivers'));
   const cells=mine(all,drivers),spec:ListSpec={k:'driverMaster',...(drivers?{drivers}:{})};
-  const total=add(cells,'software','excel'),software=add(cells,'software'),read=data?.updatedRead!==false,word=drivers==='yes'?'drivers':drivers==='no'?'not drivers':'employees';
-  const split:Figure[]=drivers||place?[]:[{key:'drivers',label:'Drivers',of:rows=>add(mine(rows,'yes'),'software','excel'),spec:{k:'driverMaster',drivers:'yes'}},{key:'others',label:'Not drivers',of:rows=>add(mine(rows,'no'),'software','excel'),spec:{k:'driverMaster',drivers:'no'}}];
+  const total=add(cells,...ALL),software=add(cells,'software'),updated=add(cells,'updated'),read=data?.updatedRead!==false,word=drivers==='yes'?'drivers':drivers==='no'?'not drivers':'employees';
+  const split:Figure[]=drivers||place?[]:[{key:'drivers',label:'Drivers',of:rows=>add(mine(rows,'yes'),...ALL),spec:{k:'driverMaster',drivers:'yes'}},{key:'others',label:'Not drivers',of:rows=>add(mine(rows,'no'),...ALL),spec:{k:'driverMaster',drivers:'no'}}];
   return <section className="dm-report" aria-label="Employees and where their data came from">
     <h3><b data-smart-print-skip="">A</b>Employees and where their data came from<small role="status">{busy?'Reading…':data?`as of ${data.asOf}`:''}</small></h3>
     {error&&<p role="alert" className="error">{error}</p>}
     {data&&<>
-      <div className="dm-cards">{([['','Total employees'],['yes','Total drivers'],['no','Total not drivers']] as const).map(([which,label])=><div key={label}><strong>{say(add(mine(all,which),'software','excel'))}</strong>{label}</div>)}</div>
-      <div className="dm-sum"><div><strong>{say(total)}</strong>Total {word}</div><i>−</i><div><strong>{say(software)}</strong>Joined from software</div><i>=</i><div><strong>{say(total-software)}</strong>Imported from Excel</div><div className="dm-new"><strong>{read?say(add(cells,'updated')):'not read'}</strong>of these, updated in software</div></div>
+      <div className="dm-cards">{([['','Total employees'],['yes','Total drivers'],['no','Total not drivers']] as const).map(([which,label])=><div key={label}><strong>{say(add(mine(all,which),...ALL))}</strong>{label}</div>)}</div>
+      <div className="dm-sum"><div><strong>{say(total)}</strong>Total {word}</div><i>−</i><div><strong>{say(software)}</strong>Joined from software</div><i>−</i><div className="dm-new"><strong>{read?say(updated):'not read'}</strong>Updated in software</div><i>=</i><div><strong>{say(total-software-updated)}</strong>Imported from Excel</div></div>
       <div className="dm-pick" role="group" aria-label="Whom to show">{SHOW.map(([value,label])=><button key={label} type="button" aria-pressed={drivers===value} onClick={()=>setDrivers(value)}>{label}</button>)}</div>
       <Counted cells={cells} sites={[...new Set(all.map(cell=>cell.site))].sort()} place={place} setPlace={setPlace} open={open} empty="Nobody of this kind is at this site." figures={[
-        {key:'total',label:<>Total {word}</>,of:rows=>add(rows,'software','excel'),spec},...split,
-        {key:'software',label:'Joined from software',of:rows=>add(rows,'software'),spec:{...spec,from:'software'}},{key:'excel',label:'Imported from Excel',of:rows=>add(rows,'excel'),spec:{...spec,from:'excel'}},
-        {key:'updated',label:'Updated in software',tone:'good',none:'not read',of:rows=>read?add(rows,'updated'):null,spec:{...spec,from:'updated'}}]}/>
-      <p className="dash-note">Active employees of the Employee Master, each counted once. A person with a joining form of HR Pulse counts as joined from software, also when an Excel line has the same number. A driver is anyone with "driver" in the designation or category; operators are not drivers. Updated in software: of the people imported from Excel, those whose details somebody has since changed on a screen of HR Pulse (the form on the person's card, Employee Master › Edit, Update licence); a new Excel upload does not count.</p>
+        {key:'total',label:<>Total {word}</>,of:rows=>add(rows,...ALL),spec},...split,
+        {key:'software',label:'Joined from software',of:rows=>add(rows,'software'),spec:{...spec,from:'software'}},
+        {key:'updated',label:'Updated in software',tone:'good',none:'not read',of:rows=>read?add(rows,'updated'):null,spec:{...spec,from:'updated'}},
+        {key:'excel',label:'Imported from Excel',of:rows=>add(rows,'excel'),spec:{...spec,from:'excel'}}]}/>
+      {!read&&<p className="dash-not-read">Who was updated in the software could not be read just now, so those people are still counted under Imported from Excel. Press Refresh in a minute.</p>}
+      <p className="dash-note">Active employees of the Employee Master, each counted once. A person with a joining form of HR Pulse counts as joined from software, also when an Excel line has the same number. A driver is anyone with "driver" in the designation or category; operators are not drivers. Each employee is in one column only: Joined from software + Updated in software + Imported from Excel = Total. Updated in software: imported from Excel, and somebody has since changed the details on a screen of HR Pulse (the form on the person's card, Employee Master › Edit, Update licence); a new Excel upload does not count. Imported from Excel: imported and not changed in the software since.</p>
     </>}
   </section>;
 }
