@@ -32,3 +32,12 @@ test('needs Payroll Management, and never passes a key refusal on as a sign-out'
  await assert.rejects(view(Response.json({error:'Open Pulse-II once'},{status:403})).finalRosterApi(profile,'sites',new URLSearchParams()),
   error=>error.status===403&&error.message==='Open Pulse-II once');
 });
+
+test('Refresh asks Pulse-II for a fresh roster; a site that is still being worked out says so',async()=>{
+ const calls=[];
+ await view(Response.json({people:[]}),calls).finalRosterApi(profile,'site',new URLSearchParams({site:'Majri OC',month:'2026-12',fresh:'1'}));
+ assert.equal(calls[0].url,'https://pulse-ll.cmll.in/api/integrations/hr/final-roster/site?site=Majri+OC&month=2026-12&fresh=1');
+ const late=createFinalRosterView({key:()=>'k',request:async()=>{throw new Error('timeout');}});
+ await assert.rejects(late.finalRosterApi(profile,'site',new URLSearchParams({site:'Majri OC',month:'2026-12'})),error=>error.status===503&&/still working this roster out/.test(error.message));
+ await assert.rejects(late.finalRosterApi(profile,'sites',new URLSearchParams({month:'2026-12'})),error=>error.status===503&&/did not answer in time/.test(error.message));
+});

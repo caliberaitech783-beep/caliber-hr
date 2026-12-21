@@ -17,7 +17,7 @@ type Person={number:string;employeeId:string;name:string;designation?:string;cat
 type Mark={mark:string;show?:string;label:string};
 type Final={name?:string;by?:string}|null;
 type Site={site:string;siteKey:string;roster1:Final;roster2:Final;lockedAt:string|null;lockedBy:string;summary:{people?:number;payableDays?:number;otDays?:number}|null};
-type Roster={days:string[];people:Person[];marks:Mark[];categoryLabel:Record<string,string>;locked:boolean;lockedBy?:string;lockedAt?:string;closesOn?:string;state?:RosterState;refusals?:{roster1?:string;roster2?:string;lock?:string};directors?:string[];unlockRequest?:UnlockRequest|null;
+type Roster={builtAt?:string;days:string[];people:Person[];marks:Mark[];categoryLabel:Record<string,string>;locked:boolean;lockedBy?:string;lockedAt?:string;closesOn?:string;state?:RosterState;refusals?:{roster1?:string;roster2?:string;lock?:string};directors?:string[];unlockRequest?:UnlockRequest|null;
  summary:{drivers:number;staff:number;missPunch:number;pendingDays:number};holidays?:{date:string;name:string}[];waiting?:unknown[];
  biometric?:{machineAsked?:boolean;machineRead?:boolean};hrLeave?:{read?:boolean}};
 
@@ -50,11 +50,11 @@ export default function FinalRosterView({grant}:{grant:string}){
   try{const result=await api<{sites:Site[]}>(grant,`final-roster/sites?month=${month}`,'GET',undefined,65000);if(listRun.current===run)setSites(result.sites);}
   catch(e){if(listRun.current===run){setSites([]);setError((e as Error).message);}}
  }
- async function loadSite(name:string){
+ async function loadSite(name:string,fresh=false){
   const run=++siteRun.current;setRoster(null);setPerson('');setError('');
   if(!name){setReading(false);return;}
   setReading(true);
-  try{const result=await api<Roster>(grant,`final-roster/site?site=${encodeURIComponent(name)}&month=${month}`,'GET',undefined,65000);if(siteRun.current===run)setRoster(result);}
+  try{const result=await api<Roster>(grant,`final-roster/site?site=${encodeURIComponent(name)}&month=${month}${fresh?'&fresh=1':''}`,'GET',undefined,65000);if(siteRun.current===run)setRoster(result);}
   catch(e){if(siteRun.current===run)setError((e as Error).message);}
   finally{if(siteRun.current===run)setReading(false);}
  }
@@ -111,7 +111,7 @@ export default function FinalRosterView({grant}:{grant:string}){
     <p className="help-text">The attendance salary is paid on, worked out and kept in Pulse-II. Single punches, OT and the PH Master are changed with “Make changes”.</p></div>
    <div className="hfr-tools">
     <label>Roster month<input type="month" min={FIRST_MONTH} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
-    <button type="button" className="secondary" disabled={reading} onClick={()=>{void loadSites();void loadSite(site);}}><RefreshCw/> Refresh</button>
+    <button type="button" className="secondary" disabled={reading} onClick={()=>{void loadSites();void loadSite(site,true);}}><RefreshCw/> Refresh</button>
     <button type="button" className="secondary" onClick={()=>setChanging(true)}><ExternalLink/> Make changes</button>
    </div>
   </div>
@@ -133,6 +133,7 @@ export default function FinalRosterView({grant}:{grant:string}){
     <span><b>{sum(p=>dayFigures(p).total)}</b> total days (working + PH)</span><span><b>{sum(p=>p.otDays||0)}</b> OT days</span>
     <span><b>{roster.summary.pendingDays}</b> days not locked by the Directors</span><span><b>{roster.summary.missPunch}</b> single punches to decide</span>
     <span className={roster.locked?'is-locked':''}>{roster.locked?`Locked for salary by ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Live: not locked yet'}</span>
+    {!roster.locked&&roster.builtAt&&<span title="Kept a few minutes so the roster opens at once. Refresh works it out again.">Worked out at {stamp(roster.builtAt).slice(-5)} · Refresh reads again</span>}
    </p>
    <RosterLockPanel key={site+month} grant={grant} site={site} month={month} state={roster.state||{}} refusals={roster.refusals} locked={roster.locked} lockedBy={roster.lockedBy} lockedAt={roster.lockedAt} directors={roster.directors} unlockRequest={roster.unlockRequest}
     onChanged={message=>{setNotice(message);void loadSites();void loadSite(site);}}/>

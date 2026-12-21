@@ -1,3 +1,14 @@
+# Final Attendance Roster: the built roster is kept a few minutes (21 December 2026)
+
+Asked by Stupal, 21 December 2026, with the page stuck on "Reading the roster of Dudhichua OC…": "the final attendence roster is taking much type to load and i am not able to find the attendence", then "Build both fixes".
+
+- **The cause**: a month not locked is worked out from zero in Pulse-II on every press (trip cards, then HR Pulse's punches, leave and locked days of every site), and every leg waits 60 seconds at most; a build that took longer was thrown away and the next press began again.
+- **Kept view** (caliber-mis `viewRoster` in `server/routes/final-roster.mjs`): the built roster of an unlocked site and month is kept 5 minutes in Pulse-II, and people asking for the same one share one build, so a build that outlasts the wait is there on the next press. Any change made in the roster (decision, OT, correction, holiday, final mark, lock, unlock) drops it. Only the page reads it: a final mark, the lock and salary always build afresh. A locked month is never kept (it is its saved copy).
+- **Refresh** sends `fresh=1` (`src/FinalRosterView.tsx`, `server/final-roster-view.mjs`): built again unless the kept one was finished in the last minute. The page says "Worked out at HH:MM". A change made outside the roster (a trip card, a Directors' day lock, a DAT import, leave) shows after Refresh or within 5 minutes.
+- **HR Pulse's punches and locked days are asked for at the start of the build**, beside the leave and the trip cards, not after them. **The punches are not cut to one site**: Pulse-II counts a person's punch at another site's machine, and a cut would show that person absent. Never cut that feed by site.
+- Pulse-II's own roster page still builds on every open (not asked).
+- `server/final-roster-view.test.mjs` here; `test/final-roster.test.mjs` and `test/final-roster-hr.test.mjs` in caliber-mis check it. Not timed on the live servers.
+
 # HR Analytics › Attendance: Biometric status (21 December 2026)
 
 Owner, 21 December 2026, with Pulse-II's trip card approval steps (sites → days, a tick per level): "in HR i also want to see in dashboard that how much is the biometric files imported and locked and also rectified and imported ... give me the preview before deploying". Shown `HR-Pulse-Full-Project/docs/Biometric-Status-Preview.html` (sample figures) with six questions and a suggested answer each, he said "Yes, build it": the six suggestions are the rules below. Change them only on his word.

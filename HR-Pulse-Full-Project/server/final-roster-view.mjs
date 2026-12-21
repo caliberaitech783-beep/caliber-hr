@@ -19,12 +19,13 @@ export function createFinalRosterView({request=fetch,key=()=>process.env.MIS_SYN
   const change=method==='POST';
   if(change!==Object.hasOwn(CHANGES,route))throw fail('Not found',404);
   const url=new URL('/api/integrations/hr/final-roster/'+route,origin);
-  if(!change)for(const name of route==='site'?['site','month']:['month']){const value=params.get(name);if(value)url.searchParams.set(name,value.slice(0,80));}
+  // fresh=1: the page's Refresh. Pulse-II keeps the built roster of an unlocked month a few minutes (viewRoster there).
+  if(!change)for(const name of route==='site'?['site','month','fresh']:['month']){const value=params.get(name);if(value)url.searchParams.set(name,value.slice(0,80));}
   let response;
   const sent=change?{method:'POST',body:JSON.stringify(Object.fromEntries(CHANGES[route].filter(name=>body?.[name]!==undefined).map(name=>[name,body[name]])))}:{};
   try{response=await request(url,{...sent,headers:{'X-HR-Pulse-Key':secret,'X-HR-Pulse-Login':login,Accept:'application/json',...(change?{'Content-Type':'application/json'}:{})},redirect:'error',signal:AbortSignal.timeout(change?90000:60000)});}
   // A change may have been saved even when no answer came back, so the person is told to look before pressing again.
-  catch{throw fail(change?'Pulse-II did not answer in time. It may still have been saved: press Refresh and check before trying again.':'Pulse-II did not answer in time. Wait a minute, then press Refresh.',503);}
+  catch{throw fail(change?'Pulse-II did not answer in time. It may still have been saved: press Refresh and check before trying again.':route==='site'?'Pulse-II is still working this roster out. Wait a minute, then press the site again: it opens from where it has reached.':'Pulse-II did not answer in time. Wait a minute, then press Refresh.',503);}
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result){
    // 401 is the shared key: never passed on, or the browser would sign the person out of HR Pulse.
