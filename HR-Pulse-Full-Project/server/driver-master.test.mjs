@@ -1,0 +1,95 @@
+// Serial No. 1, Driver Master Details (driver-master.mjs). Every person and salary sheet below is made up.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createDriverMaster,categoryOf} from './driver-master.mjs';
+import {groupOf,istDay} from './dashboard-data.mjs';
+
+const NOW=Date.parse('2026-12-28T06:00:00Z');
+const SITES=[{id:'m',code:'WCL-MAJRI',name:'Majri OC'},{id:'s',code:'WCL-SASTI',name:'Sasti OC'},{id:'n',code:'HO-NAGPUR',name:'Nagpur CO'}];
+let serial=0;
+const person=(number,siteId,designation,more={})=>{const one={id:'p'+(++serial),joinedId:'',siteId,site:'',source:'register',code:'CMLL'+number,number:String(number),name:'Person '+number,gone:false,designation,category:'',joined:'2026-01-05',left:'',...more};one.group=groupOf(one);return one;};
+const PEOPLE=[
+  person(1,'m','VOLVO DRIVER'),person(2,'m','Volvo Driver',{joinedId:'j2'}),person(3,'m','DRIVER (TIPPER)',{source:'joining',joined:'2026-12-04'}),
+  person(4,'m','EXCAVATOR OPERATOR',{gone:true,left:'2026-12-10'}),person(5,'m','HELPER'),person(6,'m','HELPER'),
+  person(7,'s','SCANIA DRIVER'),person(8,'s','TIPPER DRIVER',{joined:'2026-12-02'}),person(9,'s','VOLVO DRIVER',{gone:true,left:'2026-12-12'}),person(10,'s','',{category:'Clerk'})];
+const line=(number,more={})=>({number:String(number),employeeId:'CMLL'+number,name:'Person '+number,designation:'X',payableDays:20,toPay:9000,...more});
+// Sheets by site|month|scheme. November is saved at both mines; December at Majri only, unless a test adds Sasti's.
+const NOV={'Majri OB|2026-11|HPC':[1,2,4,5].map(n=>line(n)),'Majri OB|2026-11|FIX':[line(6),line(7),line(77),line(50,{payableDays:0,toPay:0})],'Sasti OB|2026-11|HPC':[line(9),line(10)]};
+const DEC_MAJRI={'Majri OB|2026-12|HPC':[line(1),line(2),line(3)],'Majri OB|2026-12|FIX':[line(6,{payableDays:0,toPay:0})]};
+const DEC_SASTI={'Sasti OB|2026-12|HPC':[line(7),line(8),line(10)]};
+function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down='',at=()=>NOW}={}){
+  const asked=[],base={sites:SITES,people:PEOPLE,byId:new Map(PEOPLE.map(one=>[one.id,one]))},ids=new Set(sites.map(one=>one.id));
+  const people=PEOPLE.filter(one=>ids.has(one.siteId));
+  const ctx={profile:{actor:'x',permissions:{hrDesktopAccess:menus}},today:istDay(NOW),base,sites,people,active:people.filter(one=>!one.gone),
+    requests:async()=>({leave:[{status:'APPROVED',employeeId:PEOPLE[4].id,fromDate:'2026-11-28',toDate:'2026-12-20'},{status:'PENDING',employeeId:PEOPLE[5].id,fromDate:'2026-12-01',toDate:'2026-12-20'}]})};
+  const board=createDriverMaster({now:at,log:()=>{},showDay:day=>day,monthWords:month=>month,fail:message=>{throw new Error(message);},
+    answer:(title,columns,rows)=>({title,columns,rows}),salarySheet:async(site,month,scheme)=>{asked.push(site+month+scheme);if(site===down)throw new Error('down');const lines=sheets[`${site}|${month}|${scheme}`];return lines?{run:{calcNo:'1'},lines}:{run:null};}});
+  return {ctx,asked,board,report:(tab,more={})=>board.report(ctx,tab,new URLSearchParams(more)),list:spec=>board.list(ctx,spec)};
+}
+const add=(cells,site,key)=>cells.filter(cell=>cell.site===site).reduce((sum,cell)=>sum+cell[key],0);
+const figures=(got,site)=>Object.fromEntries(['before','after','left','leave','check','movedOut','movedIn','added'].map(key=>[key,add(got.cells,site,key)]));
+
+test('a designation written in several ways is one category',()=>{
+  for(const text of ['TIPPER DRIVER','Tipper  Driver','DRIVER (TIPPER)','Driver - Tipper','tipper driver.'])assert.equal(categoryOf({designation:text}),'Tipper Driver',text);
+  assert.deepEqual(['PC OPERATOR','EICHER DRIVER (OB)','SCANIA DRIVER','DRIVER',''].map(designation=>categoryOf({designation})),['PC Operator','Eicher Driver (OB)','Scania Driver','Driver','Not set']);
+  assert.equal(categoryOf({designation:'',category:'Volvo Driver'}),'Volvo Driver');
+});
+
+test('A: every active person once, software first, the rest Excel, under the final site names',async()=>{
+  const {cells}=await make(NOV).report('driver-master');
+  assert.equal(cells.reduce((sum,cell)=>sum+cell.software+cell.excel,0),8);
+  assert.deepEqual([add(cells,'Majri OB','software'),add(cells,'Majri OB','excel'),add(cells,'Sasti OB','software'),add(cells,'Sasti OB','excel')],[2,3,0,3]);
+  assert.deepEqual(cells.find(cell=>cell.category==='Volvo Driver'),{site:'Majri OB',group:'Drivers',category:'Volvo Driver',software:1,excel:1});
+});
+
+test('A: the names behind a figure are as many as the figure',async()=>{
+  const one=make(NOV);
+  assert.deepEqual((await one.list({k:'driverMaster',place:'Majri OB',from:'software'})).rows.map(row=>row.code),['CMLL2','CMLL3']);
+  assert.equal((await one.list({k:'driverMaster',drivers:'yes'})).rows.length,5);
+  assert.equal((await one.list({k:'driverMaster',drivers:'no'})).rows.length,3);
+  assert.equal(await one.list({k:'people'}),null);
+});
+
+test('B: once December is saved, each person not paid again is left, on leave, moved or to be checked, and the sum holds',async()=>{
+  const one=make({...NOV,...DEC_MAJRI,...DEC_SASTI}),got=await one.report('left-added');
+  assert.deepEqual([got.month,got.beforeLabel,got.payroll],['2026-12','2026-11',true]);
+  // Majri: 4 left, 5 on leave, 6 (no paid day) and 77 (on nobody's master) to be checked, 7 now paid at Sasti, 3 added.
+  assert.deepEqual(figures(got,'Majri OB'),{before:7,after:3,left:1,leave:1,check:2,movedOut:1,movedIn:0,added:1});
+  assert.deepEqual(figures(got,'Sasti OB'),{before:2,after:3,left:1,leave:0,check:0,movedOut:0,movedIn:1,added:1});
+  for(const site of ['Majri OB','Sasti OB']){const f=figures(got,site);assert.equal(f.before-f.left-f.leave-f.check-f.movedOut+f.added+f.movedIn,f.after,site);}
+  const names=async(what,place)=>(await one.list({k:'leftAdded',what,of:'2026-12',place})).rows.map(row=>[row.code,row.detail]);
+  assert.deepEqual(await names('check','Majri OB'),[['CMLL6','No leave and no leaving is recorded'],['CMLL77','Not on the Employee Master']]);
+  assert.deepEqual(await names('movedOut','Majri OB'),[['CMLL7','Paid at Sasti OB']]);
+  assert.ok(!JSON.stringify([got,await one.list({k:'leftAdded',what:'before'})]).includes('9000'),'no amount is sent');
+  await assert.rejects(one.list({k:'leftAdded',what:'salary'}),/not known/);
+});
+
+test('B: before December is saved nobody is counted as not paid; left and added are the Employee Master\'s dates',async()=>{
+  const got=await make(NOV).report('left-added');
+  assert.deepEqual(got.sites.map(one=>[one.site,one.state]),[['Majri OB','waiting'],['Sasti OB','waiting'],['Nagpur CO','none']]);
+  assert.deepEqual(figures(got,'Majri OB'),{before:7,after:0,left:1,leave:0,check:0,movedOut:0,movedIn:0,added:1});
+  // One of a site's two sheets is not enough: the people of the other would all look unpaid.
+  const half=await make({...NOV,'Majri OB|2026-12|HPC':[line(1)]}).report('left-added');
+  assert.equal(half.sites[0].state,'waiting');assert.equal(add(half.cells,'Majri OB','check'),0);
+});
+
+test('B: a site not read from Pulse-II says so; a login without Payroll Management never asks for a sheet',async()=>{
+  const down=await make({...NOV,...DEC_MAJRI},{down:'Sasti OB'}).report('left-added');
+  assert.deepEqual(down.sites.map(one=>one.state),['ready','unread','none']);
+  const noPay=make({...NOV,...DEC_MAJRI},{menus:['Dashboard']}),got=await noPay.report('left-added');
+  assert.deepEqual([noPay.asked.length,got.payroll,add(got.cells,'Majri OB','before'),add(got.cells,'Majri OB','left')],[0,false,0,1]);
+});
+
+test('a login of one site sees that site only, and a person paid elsewhere has moved, not left',async()=>{
+  const one=make({...NOV,...DEC_MAJRI,...DEC_SASTI},{sites:[SITES[0]]});
+  for(const tab of ['driver-master','left-added'])assert.deepEqual([...new Set((await one.report(tab)).cells.map(cell=>cell.site))],['Majri OB']);
+  assert.equal(figures(await one.report('left-added'),'Majri OB').movedOut,1);
+});
+
+test('a month before the first or after today is not asked for; sheets are read again after five minutes',async()=>{
+  let clock=NOW;const one=make(NOV,{at:()=>clock});
+  assert.equal((await one.report('left-added',{month:'2026-11'})).month,'2026-12');
+  assert.equal((await one.report('left-added',{month:'2027-03'})).month,'2026-12');
+  const first=one.asked.length;assert.equal(first,28);
+  clock+=6*60_000;await one.report('left-added');assert.equal(one.asked.length,first*2);
+});

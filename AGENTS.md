@@ -1,3 +1,16 @@
+# HR Analytics: Serial No. 1, Driver Master Details (21 December 2026)
+
+Owner, 21 December 2026: "create serial number 1 at the dashboard at the top, upon clicking that serial number, it should show that report. Otherwise, the dashboard should be as it is"; then "upon clicking the site, you can also drill down to the category of Volvo driver, Scania driver, operator and all other things" and "if an employee was paid in November and is not paid in December, it should show as employee either on leave or employee has left". Shown pictures of both, he had said to go ahead after them.
+
+- **Where**: `src/DriverMaster.tsx` above the band of HR Analytics, on every tab. Closed, and nothing is read, until it is clicked. The filters of the page do not change it: always every site of the login.
+- **Server**: `server/driver-master.mjs`, asked as `GET dashboard?tab=driver-master` and `tab=left-added&month=`; names through `dashboard/list` (`k: driverMaster | leftAdded`, the site as `place`, its final name). Reads only.
+- **A, where the data came from**: active people once each. A joining form = software (also when an Excel line has the number); the rest = Excel. A driver is `groupOf` = Drivers; operators are "not drivers".
+- **Category** (`categoryOf`): the designation as written, one line for TIPPER DRIVER = Tipper Driver = DRIVER (TIPPER). Nothing else is merged.
+- **B, left and added**: from the saved sheets of Pulse-II (`sheetOf` of `server/sheet-payslips.mjs`). Paid = on the sheet with paid days or an amount to pay, approved or not. Paid before and not now is left (Employee Master), on leave (approved leave in the month), or **to be checked** when neither is recorded: never guess it as left. Paid at another mine is moved, not left.
+- **Waiting**: a site is compared only when every sheet it had for the month before is saved for the month. Before that left and added are the Employee Master's dates and the rest says "waiting".
+- Months start at Nov to Dec 2026 (`FIRST_MONTH`); each new month adds itself. Payroll Management is needed for the salary part; no amount is ever sent. Sheets are kept 5 minutes.
+- `server/driver-master.test.mjs` (in the API deploy list), `server/dashboard-postgres.test.mjs` and `src/DriverMaster.test.tsx` check it.
+
 # OD Form: no route note above the list (19 December 2026)
 
 Owner, 19 December 2026, with a picture of the note above the OD Form ("Office: Employee initiates → HOD (concerned) → Regional HR. Site: … until a site is configured, the original route applies (HOD … → Regional HR …)"): "remove this text".

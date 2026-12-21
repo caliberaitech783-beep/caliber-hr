@@ -3,6 +3,7 @@ import {AlertTriangle,ArrowLeft,CalendarDays,ChevronRight,Clock,Download,FileTex
 import {api} from './api';
 import {Approvals} from './Modules';
 import WorkingNow from './WorkingNow';
+import DriverMaster from './DriverMaster';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './dashboard.css';
@@ -333,7 +334,10 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
   useEffect(()=>{if(board?.sites)setSites(board.sites);},[board]);
   const sites=shown?.sites||lastSites;
   const monthLabel=shown?.months?.find(one=>one.key===shown.month)?.label||'';
+  /* The lists of Serial No. 1 are always of every site and kind of work, whatever the filters of the page say. */
+  const serial=open?.spec.k==='driverMaster'||open?.spec.k==='leftAdded';
   return <div className="dash ha">
+    <DriverMaster grant={grant} open={openList}/>
     <div className="dash-hero">
       <div className="dash-herotop">
         <span className="asof" role="status">{busy?'Reading…':shown?.asOf?[monthLabel,shown.period?`trends over ${shown.period.label} (whole months)`:'',`as of ${shown.asOf}`].filter(Boolean).join(' · '):''}</span>
@@ -355,6 +359,6 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
     {error&&<p role="alert" className="error">{error}</p>}
     <div className={'dash-grid'+(busy?' busy':'')}>{sections.map((section,index)=><Part key={key+index} section={section} open={openList}/>)}</div>
     {key==='approvals'&&(canApprove?<Approvals grant={grant} actor={actor} notice={notice}/>:<p className="dash-note">Approval Management access is required to decide approvals from here.</p>)}
-    {open&&<Drill key={JSON.stringify(open.spec)} grant={grant} first={open.spec} from={tab} month={shown?.month||asked} site={payroll?'':site} kind={kind} drill={open.drill} close={close}/>}
+    {open&&<Drill key={JSON.stringify(open.spec)} grant={grant} first={open.spec} from={tab} month={shown?.month||asked} site={payroll||serial?'':site} kind={serial?'all':kind} drill={open.drill} close={close}/>}
   </div>;
 }

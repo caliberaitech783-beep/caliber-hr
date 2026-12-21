@@ -93,7 +93,8 @@ export async function dashboardScenario(pool){
     if(path==='/api/payroll-dashboard/site')return {boxes:[{date:params.month+'-01',label:'Locked',batches:2,shifts:['A'],lockedAt:new Date().toISOString(),lockedBy:'Director'}],holders:[]};
     throw new Error('not asked for: '+path);
   };
-  const board=createDashboard(pool,{payrollRead,log:message=>failures.push(message)});
+  const salarySheet=async()=>({run:null});
+  const board=createDashboard(pool,{payrollRead,salarySheet,log:message=>failures.push(message)});
   const tab=async(profile,name,more={})=>board.dashboard(profile,new URLSearchParams({tab:name,...more}));
   const part=(answer,title)=>answer.sections.find(section=>String(section.title||'').startsWith(title));
   const tile=(answer,label)=>answer.sections.find(section=>section.type==='tiles').items.find(item=>item.label.startsWith(label));
@@ -102,6 +103,13 @@ export async function dashboardScenario(pool){
 
   await assert.rejects(tab(noMenu,'overview'),{status:403});
   await assert.rejects(tab(admin,'nothing'),{status:400});
+  // Serial No. 1, Driver Master Details (driver-master.mjs), on the real tables: as many people as the band says.
+  const source=await tab(admin,'driver-master'),count=key=>source.cells.reduce((sum,cell)=>sum+cell[key],0);
+  assert.deepEqual([count('software'),count('excel')],[2,3]);
+  assert.equal((await list(admin,{k:'driverMaster',from:'software'})).total,2);
+  assert.equal((await tab(admin,'left-added')).cells.reduce((sum,cell)=>sum+cell.left,0),month>='2026-12'?1:0);
+  await assert.rejects(tab(noMenu,'driver-master'),{status:403});
+  assert.ok(!JSON.stringify(await tab(majriHr,'driver-master')).includes('Sasti'),'a site login never sees another site');
   // Every tab reads, for a login with every site, and no part fails to read.
   const every={};
   for(const [key] of DASHBOARD_TABS){every[key]=await tab(admin,key);assert.ok(every[key].sections.length>1,key);}

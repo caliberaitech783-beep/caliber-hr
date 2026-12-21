@@ -13,6 +13,8 @@ import {managementModules} from './management-modules.mjs';
 import {istDay,addDays,monthOf,nextMonth,monthsBack,isoDate,keeper,loadPeople,loadRequests,loadAttendance,reader} from './dashboard-data.mjs';
 import {createMoreLists,MARKS,TRIALS_SQL,TRIAL_STAGES,TRIAL_ROLES} from './dashboard-lists.mjs';
 import {createAnalytics} from './hr-analytics.mjs';
+import {createDriverMaster,DRIVER_REPORTS} from './driver-master.mjs';
+import {createSheetPayslips} from './sheet-payslips.mjs';
 
 /* HR Analytics (owner, 15 Dec 2026): the Dashboard and HR Analytics as one page of eleven tabs, merged() below. */
 export const DASHBOARD_TABS=[['overview','Overview'],['people','People & workforce'],['attrition','Attrition & retention'],['attendance','Attendance'],['leave','Leave & OD'],
@@ -84,7 +86,7 @@ export function createPayrollReader({request=fetch,key=()=>process.env.MIS_SYNC_
   };
 }
 
-export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),log=console.error}={}){
+export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error}={}){
   const keep=keeper(now);
 
   async function context(profile,params){
@@ -717,6 +719,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
 
   async function dashboard(profile,params){
     const tab=String(params.get('tab')||'overview');
+    // Serial No. 1, Driver Master Details (driver-master.mjs): always every site of the login and every kind of work.
+    if(DRIVER_REPORTS.includes(tab))return {tab,asOf:showTime(now()),...await driverMaster.report(await driverContext(profile,params),tab,params)};
     if(!DASHBOARD_TABS.some(([key])=>key===tab))fail('Choose a tab of HR Analytics.');
     const ctx=await context(profile,params);
     const w=analytics.parts.periodOf(ctx,params),people=analytics.parts.scoped(ctx,w);
@@ -773,7 +777,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   }
   async function dashboardList(profile,params){
     const spec=readSpec(params);
-    const ctx=await context(profile,new URLSearchParams({month:String(params.get('month')||''),site:String(params.get('site')||''),kind:String(params.get('kind')||'')}));
+    // A list of report B reads the leave of its own month (`of`), whatever month the page shows.
+    const ctx=await context(profile,new URLSearchParams({month:String((spec.k==='leftAdded'&&spec.of)||params.get('month')||''),site:String(params.get('site')||''),kind:String(params.get('kind')||'')}));
     if(spec.site&&spec.k!=='pay'&&!ctx.siteSet.has(spec.site))fail('This site is not assigned to your login.',403);
     if(spec.k==='person')return personCard(ctx,spec);
     if(spec.k==='request')return requestCard(ctx,spec);
@@ -862,6 +867,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       sections:[{title:'Request',items}],timeline,timelineNote:row.sent_at?'':'No approval is recorded for this request.',links:person?[{label:'Open '+person.name,open:{k:'person',id:person.id}}]:[]}};
   }
   async function listOf(profile,params,ctx,spec){
+    const driverList=await driverMaster.list(ctx,spec);
+    if(driverList)return driverList;
     const analysed=await analytics.list(ctx,spec);
     if(analysed)return analysed;
     const extra=await more.moreLists(profile,params,ctx,spec);
@@ -915,6 +922,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   }
   const more=createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,tally,top,lower,kindName,monthWords,ageWords,statusOf,waitingOf,payrollRead,now,HEADS});
   const analytics=createAnalytics({keep,now,payrollRead,fail,answer,showDay,showTime,rupees,number,sum,tally,top,monthWords,openOf:(ctx,code)=>more.openOf(ctx,code),daysBetween,bandOf,SERVICE_BANDS,AGE_BANDS,MISSING_DETAILS});
+  const driverMaster=createDriverMaster({now,salarySheet,fail,answer,showDay,monthWords,log});
+  const driverContext=(profile,params)=>context(profile,new URLSearchParams({month:String(params.get('month')||'')}));
   /** Reports › HR Analytics: one tab, for the login's own sites (hr-analytics.mjs). */
   const hrAnalytics=async(profile,params)=>analytics.tab(await context(profile,new URLSearchParams({site:String(params.get('site')||'')})),params);
   return {dashboard,dashboardList,hrAnalytics};
