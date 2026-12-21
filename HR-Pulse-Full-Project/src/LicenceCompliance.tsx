@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {ChevronDown,ChevronUp,RefreshCw} from 'lucide-react';
 import type {ListSpec} from './Dashboard';
 import {Counted,add,say,useReport,type Cell,type Figure} from './DriverMaster';
+import LicenceWaiting from './LicenceWaiting';
 import './driver-master.css';
 
 /* Serial No. 4, "License Compliance – Category Wise", at the top of HR Analytics under Serial No. 1 (owner, 21 Dec 2026:
@@ -51,7 +52,7 @@ function Report({grant,refresh,open}:{grant:string;refresh:number;open:Open}){
       </div>
       <div className="dm-pick" role="group" aria-label="Whom to show">{SHOW.map(([value,label])=><button key={label} type="button" aria-pressed={drivers===value} onClick={()=>setDrivers(value)}>{label}</button>)}</div>
       <Counted cells={cells} sites={[...new Set(all.map(cell=>cell.site))].sort()} place={place} setPlace={setPlace} open={open} empty="Nobody of this kind is at this site." figures={figures}/>
-      <p className="dash-note">Active drivers and operators of the Employee Master, and anybody else with a DL date, each in one bucket only, so the buckets add up to the total. Dates are from DL Valid Upto; to renew a licence, open its list and press Update licence (saved after the RHR's OTP); to correct anything else, edit the employee in Employee Master. Expired is always shown on its own. {data.period.kind==='standard'?'Within 15 days, 16 days to 1 month, 1 to 3 months and 3 to 6 months are counted from today.':'Due in the period is a licence that expires between the two dates.'}</p>
+      <p className="dash-note">Active drivers and operators of the Employee Master, and anybody else with a DL date, each in one bucket only, so the buckets add up to the total. Dates are from DL Valid Upto; to renew a licence, open its list and press Update licence (saved after the RHR's OTP, one by one or many together from the waiting list above); to correct anything else, edit the employee in Employee Master. Expired is always shown on its own. {data.period.kind==='standard'?'Within 15 days, 16 days to 1 month, 1 to 3 months and 3 to 6 months are counted from today.':'Due in the period is a licence that expires between the two dates.'}</p>
     </>}
   </section>;
 }
@@ -63,6 +64,6 @@ export default function LicenceCompliance({grant,open}:{grant:string;open:Open})
       <button type="button" className="dm-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}><span className="dm-no">4</span><span className="dm-name"><b>License Compliance – Category Wise</b><small>Site-wise and category-wise driving licences: expired, and expiring in 15 days, 1, 3 or 6 months, or between your own dates</small></span><span className="dm-go">{shown?<>Close<ChevronUp aria-hidden="true"/></>:<>Open<ChevronDown aria-hidden="true"/></>}</span></button>
       {shown&&<button type="button" className="dm-refresh" onClick={()=>setRefresh(value=>value+1)}><RefreshCw aria-hidden="true"/>Refresh</button>}
     </div>
-    {shown&&<div className="dm-body"><Report grant={grant} refresh={refresh} open={open}/></div>}
+    {shown&&<div className="dm-body"><LicenceWaiting grant={grant} refresh={refresh} open={open} onSaved={()=>setRefresh(value=>value+1)}/><Report grant={grant} refresh={refresh} open={open}/></div>}
   </section>;
 }

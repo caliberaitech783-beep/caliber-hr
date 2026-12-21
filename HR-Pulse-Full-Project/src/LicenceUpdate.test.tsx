@@ -7,7 +7,8 @@ import {Drill} from './Dashboard';
 afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
 const columns=[{key:'code',label:'Employee code'},{key:'name',label:'Name'},{key:'dl',label:'DL number'},{key:'till',label:'DL valid upto'}];
-const pending={id:'11111111-2222-4333-8444-555555555555',dlNo:'UP64 20260012345',dlTill:'2031-12-20',dlTillLabel:'20-12-2031',sentTo:['Vinod Pinjarkar'],requestedBy:'Asker',expires:'2026-12-21T06:00:00Z',triesLeft:5};
+const batch={id:'b1',sentTo:['Vinod Pinjarkar'],count:1,requestedBy:'Asker',expires:'2026-12-21T06:00:00Z',triesLeft:5,mine:true};
+const pending={id:'11111111-2222-4333-8444-555555555555',dlNo:'UP64 20260012345',dlTill:'2031-12-20',dlTillLabel:'20-12-2031',requestedBy:'Asker',at:'21-12-2026, 11:15',note:'',batch};
 
 function server({waiting=[] as string[],wrong=false,first=false}={}){
   const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];let saved=false;
@@ -22,7 +23,9 @@ function server({waiting=[] as string[],wrong=false,first=false}={}){
       rhr:['Vinod Pinjarkar'],pending:waiting.length?pending:null,minutes:15,today:'2026-12-21'});
     if(url.includes('licence-updates')&&method==='GET')return Response.json({waiting});
     if(body?.action==='request')return Response.json(pending);
-    if(body?.action==='verify'){if(wrong)return Response.json({error:'Wrong OTP. 4 attempts left.'},{status:400});saved=true;return Response.json({saved:true,code:'CMLL1',name:'FIRST DRIVER',dlNo:'UP64 20260012345',dlTill:'2031-12-20',dlTillLabel:'20-12-2031'});}
+    if(body?.action==='keep')return Response.json({...pending,batch:null});
+    if(body?.action==='remove')return Response.json({removed:true});
+    if(body?.action==='verify'){if(wrong)return Response.json({error:'Wrong OTP. 4 attempts left.'},{status:400});saved=true;return Response.json({saved:[{code:'CMLL1',name:'FIRST DRIVER',dlNo:'UP64 20260012345',dlTill:'2031-12-20',dlTillLabel:'20-12-2031'}],refused:[]});}
     if(body?.action==='cancel')return Response.json({cancelled:true});
     return Response.json({});
   }));
@@ -58,7 +61,7 @@ it('every licence line has Update licence; the new number goes to the RHR for an
   expect((otp as HTMLInputElement).value).toBe('123456');
   fireEvent.click(within(box).getByRole('button',{name:'Verify and save'}));
   expect((await screen.findByRole('status')).textContent).toContain("RHR's OTP accepted: the licence of CMLL1 FIRST DRIVER is now UP64 20260012345, valid upto 20-12-2031");
-  expect(calls.find(call=>call.body?.action==='verify')?.body).toEqual({action:'verify',id:pending.id,otp:'123456'});
+  expect(calls.find(call=>call.body?.action==='verify')?.body).toEqual({action:'verify',batch:'b1',otp:'123456'});
   // The box closes and the list is read again with the new number.
   await waitFor(()=>expect(screen.queryByRole('region',{name:'Update licence'})).toBeNull());
   await screen.findByText('UP64 20260012345');
@@ -80,8 +83,12 @@ it('a waiting OTP is shown on the line and in the box; a wrong OTP is said in pl
   expect(screen.getByRole('region',{name:'Update licence'})).toBeTruthy();
   fireEvent.click(within(box).getByRole('button',{name:'Cancel this request'}));
   await waitFor(()=>expect(within(box).queryByLabelText("RHR's OTP")).toBeNull());
-  expect(calls.find(call=>call.body?.action==='cancel')?.body).toEqual({action:'cancel',id:pending.id});
-  expect(screen.getByRole('button',{name:'Update licence of CMLL1 FIRST DRIVER'}).textContent).toContain('Update licence');
+  expect(calls.find(call=>call.body?.action==='cancel')?.body).toEqual({action:'cancel',batch:'b1'});
+  // The change itself stays in the waiting list until it is sent again or removed.
+  expect(screen.getByRole('button',{name:'Update licence of CMLL1 FIRST DRIVER'}).textContent).toContain('Kept, OTP not sent');
+  fireEvent.click(within(within(box).getByRole('group',{name:'Kept in the waiting list'})).getByRole('button',{name:'Remove this change'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Update licence of CMLL1 FIRST DRIVER'}).textContent).toContain('Update licence'));
+  expect(calls.find(call=>call.body?.action==='remove')?.body).toEqual({action:'remove',id:pending.id});
 });
 
 it('a list with no licence line has no Licence column',async()=>{
@@ -107,4 +114,18 @@ it('a first entry (no DL date on record, the DL number left as it is) is saved a
   fireEvent.click(within(box).getByRole('button',{name:'Save licence'}));
   expect((await screen.findByRole('status')).textContent).toContain('Saved, first entry: the licence of CMLL1 FIRST DRIVER is now UP64 OLD, valid upto 20-12-2031');
   expect(calls.some(call=>call.body?.action==='verify')).toBe(false);
+});
+
+it('Keep in waiting list keeps the change without an OTP, and the list under Serial No. 4 is told',async()=>{
+  const calls=server(),told=vi.fn();window.addEventListener('hr-licence-waiting',told);panel();
+  fireEvent.click(await screen.findByRole('button',{name:'Update licence of CMLL1 FIRST DRIVER'}));
+  const box=await screen.findByRole('region',{name:'Update licence'});
+  fireEvent.change(await within(box).findByLabelText('New DL number'),{target:{value:'up64 20260012345'}});
+  fireEvent.change(within(box).getByLabelText('New DL valid upto'),{target:{value:'2031-12-20'}});
+  fireEvent.click(within(box).getByRole('button',{name:'Keep in waiting list'}));
+  expect((await within(box).findByRole('group',{name:'Kept in the waiting list'})).textContent).toContain('Not saved yet');
+  expect(calls.find(call=>call.method==='POST')?.body).toEqual({action:'keep',person:'p1',dlNo:'UP64 20260012345',dlTill:'2031-12-20'});
+  expect(within(box).queryByLabelText("RHR's OTP")).toBeNull();
+  expect(screen.getByRole('button',{name:'Update licence of CMLL1 FIRST DRIVER'}).textContent).toContain('Kept, OTP not sent');
+  expect(told).toHaveBeenCalledTimes(1);window.removeEventListener('hr-licence-waiting',told);
 });
