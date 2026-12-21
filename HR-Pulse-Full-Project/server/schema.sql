@@ -149,6 +149,14 @@ CREATE TABLE IF NOT EXISTS hr_licence_updates(
 );
 CREATE INDEX IF NOT EXISTS hr_licence_updates_person ON hr_licence_updates(person_key,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_licence_updates_waiting ON hr_licence_updates(status) WHERE status='PENDING';
+-- A driving licence checked with the transport department (licence-verify.mjs, owner 21 Dec 2026): only the result, never the service's full answer. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_licence_checks(
+ id uuid PRIMARY KEY, person_key text NOT NULL, person_id text NOT NULL, employee_code text NOT NULL DEFAULT '', employee_name text NOT NULL DEFAULT '',
+ site_id uuid, dl_key text NOT NULL, dl_no text NOT NULL DEFAULT '', found boolean NOT NULL, name_match boolean NOT NULL DEFAULT false, holder_name text NOT NULL DEFAULT '',
+ till text NOT NULL DEFAULT '', till_transport text NOT NULL DEFAULT '', classes text NOT NULL DEFAULT '', status text NOT NULL DEFAULT '',
+ checked_by text NOT NULL, checked_name text NOT NULL DEFAULT '', checked_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hr_licence_checks_person ON hr_licence_checks(person_key,checked_at DESC);
 -- The employee form of HR Analytics (person-form.mjs): a change waits here until the RHR's OTP; one OTP (a batch) saves many. Never in a purge.
 CREATE TABLE IF NOT EXISTS hr_person_form_batches(
  id uuid PRIMARY KEY, rhr jsonb NOT NULL DEFAULT '[]'::jsonb, otp_hash text, wrong integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING',

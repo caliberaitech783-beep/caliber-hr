@@ -1,6 +1,6 @@
 import {Fragment,useCallback,useEffect,useMemo,useState,type ReactNode} from 'react';
 import {matchesSmartSearch} from '../server/smart-search.mjs';
-import {AlertTriangle,ArrowLeft,CalendarDays,ChevronRight,Clock,Download,FileText,Fingerprint,IdCard,IndianRupee,Package,RefreshCw,TrendingUp,Users,X} from 'lucide-react';
+import {AlertTriangle,ArrowLeft,CalendarDays,ChevronRight,Clock,Download,FileText,Fingerprint,IdCard,IndianRupee,Package,RefreshCw,ShieldCheck,TrendingUp,Users,X} from 'lucide-react';
 import {api} from './api';
 import {Approvals} from './Modules';
 import WorkingNow from './WorkingNow';
@@ -8,7 +8,7 @@ import DriverMaster from './DriverMaster';
 import BiometricLive from './BiometricLive';
 import LicenceCompliance from './LicenceCompliance';
 import PersonForm from './PersonForm';
-import LicenceUpdate,{type LicenceSaved} from './LicenceUpdate';
+import LicenceUpdate,{checkedAt,type LicenceCheck,type LicenceSaved} from './LicenceUpdate';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './dashboard.css';
@@ -97,7 +97,8 @@ export function Tap({list,open,className,title,children}:{list?:ListSpec;open:Op
   return list?<button type="button" className={className+' dash-tap'} title={title||'Click for the detail'} onClick={()=>open(list)}>{children}</button>:<div className={className} title={title}>{children}</div>;
 }
 
-export function BoardTable({section,open,act}:{section:Section|DetailSection;open:Open;act?:{label:string;cell:(row:Row)=>ReactNode}}){
+/* lead: a first column of the page's own (tick boxes); extra: a column before act. Neither is sorted. */
+export function BoardTable({section,open,act,extra,lead}:{section:Section|DetailSection;open:Open;act?:{label:string;cell:(row:Row)=>ReactNode};extra?:{label:string;cell:(row:Row)=>ReactNode};lead?:{head:ReactNode;cell:(row:Row)=>ReactNode}}){
   const columns=(section.columns||[]) as Column[],rows=section.rows||[],bar='bar' in section?section.bar:undefined,total='total' in section?section.total:null,totalLists='totalLists' in section?section.totalLists:undefined;
   const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>sortValue(row[key]));
   const longest=bar?Math.max(1,...rows.map(row=>Number(row[bar])||0)):1;
@@ -108,9 +109,9 @@ export function BoardTable({section,open,act}:{section:Section|DetailSection;ope
     const body=spec&&value!==''&&value!=='0'?<button type="button" className={index===0?'dash-link':'dash-num'} title="Click for the detail" onClick={()=>open(spec)}>{inner}</button>:<span className={value==='0'?'dash-zero':''}>{inner}</span>;
     return column.key===bar?<span className="dash-cellbar">{body}<i style={{width:Math.round((Number(row[column.key])||0)/longest*110)+'px'}}/></span>:body;
   };
-  return <div className="dash-scroll"><table className="dash-table"><thead><tr>{columns.map(column=><SortableHeader key={column.key} className={column.num&&column.key!==bar?'num':''} label={column.label} sortKey={column.key} sort={sort} onSort={onSort}/>)}{act&&<th className="dash-act">{act.label}</th>}</tr></thead>
-    <tbody>{sorted.map((row,index)=><tr key={index}>{columns.map((column,place)=><td key={column.key} className={column.num&&column.key!==bar?'num':''}>{cell(row,column,place)}</td>)}{act&&<td className="dash-act">{act.cell(row)}</td>}</tr>)}</tbody>
-    {total&&<tfoot><tr>{columns.map(column=>{const value=show(total[column.key]),spec=totalLists?.[column.key];
+  return <div className="dash-scroll"><table className="dash-table"><thead><tr>{lead&&<th className="dash-tick" data-smart-print-skip>{lead.head}</th>}{columns.map(column=><SortableHeader key={column.key} className={column.num&&column.key!==bar?'num':''} label={column.label} sortKey={column.key} sort={sort} onSort={onSort}/>)}{extra&&<th>{extra.label}</th>}{act&&<th className="dash-act">{act.label}</th>}</tr></thead>
+    <tbody>{sorted.map((row,index)=><tr key={index}>{lead&&<td className="dash-tick">{lead.cell(row)}</td>}{columns.map((column,place)=><td key={column.key} className={column.num&&column.key!==bar?'num':''}>{cell(row,column,place)}</td>)}{extra&&<td>{extra.cell(row)}</td>}{act&&<td className="dash-act">{act.cell(row)}</td>}</tr>)}</tbody>
+    {total&&<tfoot><tr>{lead&&<td/>}{columns.map(column=>{const value=show(total[column.key]),spec=totalLists?.[column.key];
       return <td key={column.key} className={column.num&&column.key!==bar?'num':''}>{spec&&value!==''&&value!=='0'?<button type="button" className="dash-num" title="Click for the detail" onClick={()=>open(spec)}>{value}</button>:value}</td>;})}</tr></tfoot>}
   </table></div>;
 }
@@ -269,9 +270,11 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   const [trail,setTrail]=useState<{spec:ListSpec;title:string}[]>([{spec:first,title:''}]),[data,setData]=useState<Listing|null>(null),[error,setError]=useState(''),[find,setFind]=useState('');
   /* Update licence (LicenceUpdate.tsx): the line being updated, the lines whose OTP is waiting, what was saved, and a count that reads the list again. */
   const [licence,setLicence]=useState(''),[waiting,setWaiting]=useState<Set<string>>(new Set()),[saved,setSaved]=useState(''),[again,setAgain]=useState(0);
+  /* Checked with transport dept. (licence-verify.mjs), only when the server has a verification service: the last check of each line, the lines ticked, and the run of Verify ticked. */
+  const [verify,setVerify]=useState<{enabled:boolean;rate:number;max:number}|null>(null),[checks,setChecks]=useState<Record<string,LicenceCheck>>({}),[ticked,setTicked]=useState<Set<string>>(new Set()),[run,setRun]=useState('');
   const top=trail[trail.length-1],asked=JSON.stringify(top.spec);
   useEffect(()=>{
-    let active=true;setData(null);setError('');setFind('');setLicence('');
+    let active=true;setData(null);setError('');setFind('');setLicence('');setTicked(new Set());setRun('');
     api<Listing>(grant,`dashboard/list?list=${encodeURIComponent(asked)}&month=${encodeURIComponent(month)}&site=${encodeURIComponent(site)}&kind=${encodeURIComponent(kind)}`,'GET',undefined,45000)
       .then(answer=>{if(!active)return;const safe=answer&&Array.isArray(answer.rows)?answer:{title:'List',columns:[],rows:[],total:0};setData(safe);
         setTrail(current=>current.map((step,index)=>index===current.length-1&&!step.title?{...step,title:safe.detail?.name||safe.title}:step));})
@@ -284,18 +287,41 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   useEffect(()=>{
     if(!hasLicence)return;
     let active=true;
-    api<{waiting:string[]}>(grant,'licence-updates').then(out=>{if(active)setWaiting(new Set(out.waiting||[]));}).catch(()=>{});
+    api<{waiting:string[];checks?:Record<string,LicenceCheck>;verify?:{enabled:boolean;rate:number;max:number}}>(grant,'licence-updates').then(out=>{if(!active)return;setWaiting(new Set(out.waiting||[]));setVerify(out.verify?.enabled?out.verify:null);setChecks(out.checks||{});}).catch(()=>{});
     return()=>{active=false;};
   },[grant,hasLicence,again]);
   const personOf=(row:Row)=>String(row.open?.id||'');
   const licenceAct=hasLicence?{label:'Licence',cell:(row:Row)=>row.licence&&personOf(row)?<button type="button" className="dash-licbtn" aria-label={`Update licence of ${String(row.code||'')} ${String(row.name||'')}`.trim()} onClick={()=>{setSaved('');setLicence(personOf(row));}}><IdCard aria-hidden="true"/>{waiting.has(personOf(row))?'Enter RHR OTP':'Update licence'}</button>:null}:undefined;
   const licenceSaved=(done:LicenceSaved)=>{setLicence('');setSaved(`${done.first?'Saved, first entry':'RHR\'s OTP accepted'}: the licence of ${done.code} ${done.name} is now ${done.dlNo}, valid upto ${done.dlTillLabel}. The ${data?.detail?'card':'list below'} is read again.`);setAgain(count=>count+1);};
-  const licenceBox=licence&&<LicenceUpdate key={licence} grant={grant} person={licence} onClose={()=>setLicence('')} onWaiting={(person,on)=>setWaiting(current=>{const next=new Set(current);if(on)next.add(person);else next.delete(person);return next;})} onSaved={licenceSaved}/>;
+  const licenceBox=licence&&<LicenceUpdate key={licence} grant={grant} person={licence} onClose={()=>setLicence('')} onWaiting={(person,on)=>setWaiting(current=>{const next=new Set(current);if(on)next.add(person);else next.delete(person);return next;})} onChecked={(person,check)=>{if(!check.noDob)setChecks(current=>({...current,[person]:check}));}} onSaved={licenceSaved}/>;
   const back=useCallback(()=>setTrail(current=>current.length>1?current.slice(0,-1):current),[]);
   useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key!=='Escape')return;if(trail.length>1)back();else close();};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[close,back,trail.length]);
   const push:Open=spec=>setTrail(current=>[...current,{spec,title:''}]);
   const needle=find.trim().toLowerCase();
   const rows=useMemo(()=>(data?.rows||[]).filter(row=>matchesSmartSearch(needle,Object.entries(row).filter(([key])=>key!=='open'&&key!=='licence').map(([,value])=>value))),[data,needle]);
+  /* A search clears the ticks, so nobody hidden is checked. */
+  useEffect(()=>{setTicked(new Set());},[needle]);
+  const canVerify=Boolean(verify&&hasLicence&&!data?.detail),tickable=canVerify?rows.filter(row=>row.licence&&personOf(row)).map(personOf):[],most=verify?.max||60;
+  const checkMark=canVerify?{label:'Checked with transport dept.',cell:(row:Row)=>{const mark=checks[personOf(row)];
+    return !row.licence?null:mark?<span className="dash-licmark"><Chip tone={mark.tone==='plain'?undefined:mark.tone}>{mark.word}</Chip>{(mark.notes||[]).map(note=><small key={note}>{note}</small>)}{mark.at&&<small>{checkedAt(mark.at)}{mark.by?` · ${mark.by}`:''}</small>}</span>:<span className="dash-zero">Not checked</span>;}}:undefined;
+  const tickLead=canVerify?{head:<input type="checkbox" aria-label={`Tick every line shown (${most} at most)`} checked={tickable.length>0&&ticked.size>=Math.min(tickable.length,most)} disabled={Boolean(run)||!tickable.length} onChange={event=>setTicked(new Set(event.target.checked?tickable.slice(0,most):[]))}/>,
+    cell:(row:Row)=>row.licence&&personOf(row)?<input type="checkbox" aria-label={`Tick ${String(row.code||'')} ${String(row.name||'')}`.trim()} checked={ticked.has(personOf(row))} disabled={Boolean(run)||(!ticked.has(personOf(row))&&ticked.size>=most)} onChange={event=>setTicked(current=>{const next=new Set(current);if(event.target.checked)next.add(personOf(row));else next.delete(personOf(row));return next;})}/>:null}:undefined;
+  /* Ten at a time, so one slow answer of the service does not lose the whole run; what was checked shows as it comes. */
+  async function verifyTicked(){
+    const ids=[...ticked];let done=0,charged=0;const failed:string[]=[];
+    for(let at=0;at<ids.length;at+=10){
+      setRun(`Checking… ${done} of ${ids.length} done`);
+      try{const out=await api<{results:(LicenceCheck&{person:string;error?:string})[]}>(grant,'licence-updates','POST',{action:'checkMany',people:ids.slice(at,at+10)},180_000);
+        const fresh:Record<string,LicenceCheck>={};
+        for(const one of out.results){if(one.error)failed.push(one.error);else{if(!one.noDob)fresh[one.person]=one;else failed.push('No date of birth on record');if(one.charged)charged++;}}
+        setChecks(current=>({...current,...fresh}));}
+      catch(problem){failed.push((problem as Error).message);}
+      done=Math.min(ids.length,at+10);
+    }
+    const why=[...new Set(failed)];
+    setTicked(new Set());setRun('');
+    setSaved(`${ids.length-failed.length} of ${ids.length} checked with the transport department${verify?.rate?`, ${charged} charged (about ₹${charged*verify.rate})`:`, ${charged} charged`}.${failed.length?` ${failed.length} not checked: ${why.join('; ')}`:''} Nothing on record was changed.`);
+  }
   const columns=data?.columns||[],detail=data?.detail,title=detail?.name||data?.title||'';
   return <><div className="dash-shade" onClick={close}/>
     <div className="dash-panel" data-smart-print="on" role="dialog" aria-modal="true" aria-label={title||'Detail'}>
@@ -322,7 +348,9 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
             {data.total>0?<><div className="dash-ptools"><input type="search" aria-label="Search in this list" data-smart-search placeholder="Search in this list…" value={find} onChange={event=>setFind(event.target.value)}/>
               <span>{needle?`${rows.length} of ${show(data.total)}`:`${show(data.total)} in all`}</span>
               <button type="button" disabled={!rows.length} onClick={()=>void downloadExcel(`${title||'dashboard-list'}.xlsx`.replace(/[\\/:*?"<>|·,]+/g,' ').replace(/\s+/g,' '),columns.map(column=>column.label),rows.map(row=>Object.fromEntries(columns.map(column=>[column.label,row[column.key]??'']))),{title:title||'Dashboard list',lines:needle?[`Search “${find}”`]:[]})}><Download aria-hidden="true"/>Export to Excel</button></div>
-              {rows.length?<BoardTable section={{title:'',columns,rows}} open={push} act={licenceAct}/>:<p className="dash-empty">Nothing in this list matches.</p>}</>
+              {canVerify&&<div className="dash-licbulk" data-smart-print-skip><button type="button" disabled={!ticked.size||Boolean(run)} onClick={()=>void verifyTicked()}><ShieldCheck aria-hidden="true"/>{run||(ticked.size?`Verify ${ticked.size} ticked`:'Verify ticked')}</button>
+                <span>{ticked.size?`${ticked.size} check${ticked.size===1?'':'s'}${verify?.rate?`, about ₹${ticked.size*verify.rate}`:''}. A licence checked in the last 30 days, or a person with no date of birth, is not charged.`:`Tick the employees to check with the transport department (${most} at most at a time). A check only reads; it changes nothing on record.`}</span></div>}
+              {rows.length?<BoardTable section={{title:'',columns,rows}} open={push} act={licenceAct} extra={checkMark} lead={tickLead}/>:<p className="dash-empty">Nothing in this list matches.</p>}</>
               :<p className="dash-empty"><Chip tone="good">Nothing here</Chip> There is no record behind this number.</p>}
             {data.note&&<p className="dash-note">{data.note}</p>}</div>
         </>}
