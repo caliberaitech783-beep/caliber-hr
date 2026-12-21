@@ -5,7 +5,7 @@
  * sites (a joined employee first, as the Apply OD picker), the dates, and the approval route the OD would take.
  *   - check: the lines that can be imported, with the details the Apply OD form would fill, and the reason for the rest.
  *   - apply: the chosen lines are placed again, then each is saved and submitted exactly as Apply OD › Submit for approval
- *     does (service.save + service.submit), so it enters the normal OD route (HOD → Regional HR) and is never approved here.
+ *     does (service.save + service.submit), so it enters the configured OD route and is never approved here.
  *     A line whose submit is refused stays a draft in the list with the reason.
  * The request keeps the employee's own record id as `employeeId` (joined employee or Employee Master line), the form that
  * the roster and Pulse-II read (mis-leave-od.mjs). */

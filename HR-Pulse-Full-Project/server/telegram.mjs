@@ -1,3 +1,4 @@
+import {nclOdSite} from './out-duty.mjs';
 import {buildPdf} from './pdf.mjs';
 import {trialJoiningStatuses} from './trial-joining-status.mjs';
 import {SALARY_HOLD_URL} from './salary-hold.mjs';
@@ -37,17 +38,28 @@ export function validateTelegramHierarchy(input){
  return {type,hods,hrManager:'',pm:'',siteHr:siteUsers.join(','),regionalHr:regionalUsers.join(','),directors,enabled:input.enabled===true};
 }
 /* OD flow. office: Employee → HOD (concerned) → Regional HR. site: HR Manager initiates → HOD (concerned) → Regional HR. */
-export function validateOdHierarchy(input){
+export function validateOdHierarchy(input,siteCode,prior){
+ const ncl=nclOdSite(siteCode,input.type==='office'?'office':'site');
  const valid=x=>/^[-a-z0-9_.@]{1,100}$/.test(x),type=input.type==='office'?'office':'site',regionalUsers=telegramUsers(input.regionalHr);
- const hods={};for(const [department,user] of Object.entries(input.hods&&typeof input.hods==='object'?input.hods:{})){const d=String(department).trim().slice(0,80),u=String(user||'').trim().toLowerCase();if(!d||!u)continue;if(!valid(u))fail(`Enter a valid Pulse username for the HOD of ${d}.`);hods[d]=u;}
- if(!Object.keys(hods).length)fail('Enter the HOD (concerned) Pulse username for at least one department.');
+ const hods={};for(const [department,user] of Object.entries(!ncl&&input.hods&&typeof input.hods==='object'?input.hods:{})){const d=String(department).trim().slice(0,80),u=String(user||'').trim().toLowerCase();if(!d||!u)continue;if(!valid(u))fail(`Enter a valid Pulse username for the HOD of ${d}.`);hods[d]=u;}
+ if(!ncl&&!Object.keys(hods).length)fail('Enter the HOD (concerned) Pulse username for at least one department.');
  if(!regionalUsers.length||regionalUsers.length>20||!regionalUsers.every(valid))fail('Enter 1–20 valid comma-separated Pulse usernames for Regional HR.');
  const hrManager=String(input.hrManager||'').trim().toLowerCase();if(type==='site'&&!valid(hrManager))fail('Enter the site HR Manager Pulse username (who raises OD requests).');
  const gateUsers=String(input.gateSecurity||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);if(gateUsers.length>20||!gateUsers.every(valid))fail('Enter up to 20 valid comma-separated Pulse usernames for gate security.');
- return {type,hods,hrManager:type==='site'?hrManager:'',regionalHr:regionalUsers.join(','),gateSecurity:gateUsers.join(','),enabled:input.enabled===true};
+ const result={type,hods,hrManager:type==='site'?hrManager:'',regionalHr:regionalUsers.join(','),gateSecurity:gateUsers.join(','),enabled:input.enabled===true};
+ if(!ncl)return result;
+ const pm=telegramUsers(input.pm),officeHr=telegramUsers(input.officeHr);
+ for(const [role,list] of [['Project Manager',pm],['Office HR',officeHr]]){
+  if(!list.length||list.length>20||!list.every(valid))fail('Enter 1–20 valid comma-separated Pulse usernames for '+role+'.');
+ }
+ if(pm.some(user=>officeHr.includes(user)))fail('Project Manager and Office HR must have different usernames.');
+ if([...pm,...officeHr,...regionalUsers].includes(hrManager))fail('Site HR cannot approve their own OD request.');
+ // Gate Pass retains the prior initiator, HODs, security fallback and enabled state.
+ return {...result,pm:pm.join(','),officeHr:officeHr.join(','),nclRoute:true,gateRoute:prior?.gateRoute??prior??{enabled:false}};
+
 }
 /* The site's OD flow when enabled (independent of the leave route being enabled). */
-export async function odSiteFlow(db,siteId){if(!siteId)return null;const row=(await db.query('SELECT h.data,s.code FROM hr_telegram_hierarchies h JOIN hr_records s ON s.id=h.site_id WHERE site_id=$1',[siteId])).rows[0];return row?.data?.od?.enabled?{...row.data.od,siteCode:row.code}:null;}
+export async function odSiteFlow(db,siteId,kind='outDutyRequests'){if(!siteId)return null;const row=(await db.query('SELECT h.data,s.code FROM hr_telegram_hierarchies h JOIN hr_records s ON s.id=h.site_id WHERE site_id=$1',[siteId])).rows[0];const od=row?.data?.od,flow=kind==='gatePasses'?(od?.gateRoute??od):od;return flow?.enabled?{...flow,siteCode:row.code}:null;}
 /* Approval steps for one request. department = the employee's department name (HOD concerned); requester = who raises it. */
 export function telegramSteps(config,department='',requester=''){
  if(!telegramUsers(config.directors).length||!telegramUsers(config.regionalHr).length)fail('Configure an assigned Director and Regional HR in the leave hierarchy before submitting.',409);
@@ -1331,12 +1343,17 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
   if(['od-hierarchies','gate-security'].includes(route)&&method==='POST'){
    return tx(async db=>{
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['telegram-hierarchy:'+input.siteId]);
-    if(!(await db.query("SELECT id FROM hr_records WHERE id=$1 AND kind='sites' AND status='ACTIVE'",[input.siteId])).rowCount)fail('Choose an active site');
+    const site=(await db.query("SELECT code FROM hr_records WHERE id=$1 AND kind='sites' AND status='ACTIVE'",[input.siteId])).rows[0];
+    if(!site)fail('Choose an active site');
     const old=(await db.query('SELECT data,version FROM hr_telegram_hierarchies WHERE site_id=$1 FOR UPDATE',[input.siteId])).rows[0];
     if(Number(input.version)!==(old?.version||0))fail('Configuration changed. Reload and try again.',409);
-    const prior=old?.data?.od;
+    const saved=old?.data?.od,prior=saved?.gateRoute??saved;
     if(route==='gate-security'&&!prior?.enabled)fail('Enable the OD route for this location before assigning gate security.',409);
-    const od=validateOdHierarchy(route==='gate-security'?{...prior,gateSecurity:input.gateSecurity}:{...input,gateSecurity:prior?.gateSecurity??input.gateSecurity});
+    let od;
+    if(route==='gate-security'){
+     const gate=validateOdHierarchy({...prior,gateSecurity:input.gateSecurity});
+     od=saved.gateRoute?{...saved,gateRoute:gate}:gate;
+    }else od=validateOdHierarchy({...input,gateSecurity:prior?.gateSecurity??input.gateSecurity},site.code,saved);
     const data={...(old?.data||{siteHr:'',regionalHr:'',directors:[],enabled:false}),od};
     await db.query('INSERT INTO hr_telegram_hierarchies(site_id,data,updated_by) VALUES($1,$2,$3) ON CONFLICT(site_id) DO UPDATE SET data=$2,version=hr_telegram_hierarchies.version+1,updated_by=$3,updated_at=now()',[input.siteId,data,profile.actor]);
     await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'CONFIGURE_OD_FLOW','sites',$2,$3)",[profile.actor,input.siteId,od]);return {saved:true};

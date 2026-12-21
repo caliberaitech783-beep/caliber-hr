@@ -7,8 +7,9 @@ import CmllBotConnections from './CmllBotConnections';
 import RectificationOtpMaster from './RectificationOtpMaster';
 import {TrialRecipients} from './TrialForm';
 import {siteIdChoices} from './offeredSites';
-type Flow={type?:'office'|'site';hods?:Record<string,string>;hrManager?:string;pm?:string;gateSecurity?:string;siteHr:string;regionalHr:string;directors:string[];enabled:boolean;od?:OdFlow};
-type OdFlow={type?:'office'|'site';hods?:Record<string,string>;hrManager?:string;regionalHr:string;gateSecurity?:string;enabled:boolean};
+type Flow={officeHr?:string;type?:'office'|'site';hods?:Record<string,string>;hrManager?:string;pm?:string;gateSecurity?:string;siteHr:string;regionalHr:string;directors:string[];enabled:boolean;od?:OdFlow};
+const nclOd=(code='')=>['NCL-JAYANT','NCL-DUDW','NCL-DUDE'].includes(code);
+type OdFlow={pm?:string;officeHr?:string;nclRoute?:boolean;gateRoute?:OdFlow;type?:'office'|'site';hods?:Record<string,string>;hrManager?:string;regionalHr:string;gateSecurity?:string;enabled:boolean};
 const OFFICE_CODES=['CMLL-CO','CMLL-HO','KSR'];
 type Site={id:string;name:string;code:string;data?:Flow;version?:number};
 const GROUPS=['NCL','WCL','Offices','Other sites'];
@@ -17,10 +18,10 @@ const statusOf=(missing:number,enabled:boolean):Pick<SiteItem,'state'|'label'|'t
 const notSet={state:'miss',label:'Not set up',tone:'warn'} as const;
 /** The saved status of one site's route, for the site list. */
 function siteStatus(site:Site,kind:'leave'|'od'|'gate'):Pick<SiteItem,'state'|'label'|'tone'>{
- const d=site.data,o=d?.od;
+ const d=site.data,o=kind==='gate'?d?.od?.gateRoute??d?.od:d?.od;
  if(kind==='gate')return !o?.enabled?{state:'odoff',label:'OD off',tone:'warn'}:o.gateSecurity?{state:'on',label:'Assigned',tone:'ok'}:{state:'regional',label:'Regional HR',tone:'off'};
  if(!d)return notSet;
- if(kind==='od'){if(!o)return notSet;const type=o.type||(OFFICE_CODES.includes(site.code)?'office':'site');return statusOf([!o.regionalHr,type==='site'&&!o.hrManager].filter(Boolean).length,o.enabled);}
+ if(kind==='od'){if(!o)return notSet;const type=o.type||(OFFICE_CODES.includes(site.code)?'office':'site');const ncl=type==='site'&&nclOd(site.code);return statusOf([!o.regionalHr,type==='site'&&!o.hrManager,ncl&&!o.pm,ncl&&!o.officeHr].filter(Boolean).length,o.enabled);}
  const directors=(d?.directors||[]).filter(Boolean);
  if(!d?.regionalHr&&!directors.length)return notSet;
  return statusOf([!d.regionalHr,!directors.length].filter(Boolean).length,d.enabled);
@@ -40,9 +41,10 @@ function TelegramHierarchyContent({grant,leaveOnly=false,accountOnly=false,kind=
  const[data,setData]=useState<Data|null>(null),[account,setAccount]=useState<{connected:boolean;configured:boolean;botUsername:string;mtConfigured?:boolean;mtConnected?:boolean;mtName?:string}|null>(null),[site,setSite]=useState(''),[flow,setFlow]=useState<Flow>({siteHr:'',regionalHr:'',directors:[],enabled:false}),[newDept,setNewDept]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[url,setUrl]=useState(''),[employee,setEmployee]=useState(''),[unlink,setUnlink]=useState(''),[employeeActor,setEmployeeActor]=useState(''),[adminMessage,setAdminMessage]=useState('');
  async function load(){setAccount(await api(grant,'telegram/account'));if(accountOnly)return;try{const result=await api<Data>(grant,'telegram/hierarchies');setData(result);setAdminMessage('');}catch(e){setAdminMessage((e as Error).message);}}
  useEffect(()=>{void load().catch(e=>setError(e.message));},[grant,accountOnly]);
- function select(id:string){setSite(id);const found=data?.sites.find(s=>s.id===id);const code=found?.code||'',defaultType=OFFICE_CODES.includes(code)?'office':'site';if(od){const o=found?.data?.od;setFlow({siteHr:'',directors:[],regionalHr:o?.regionalHr||'',hrManager:o?.hrManager||'',gateSecurity:o?.gateSecurity||'',enabled:o?.enabled||false,type:o?.type||defaultType,hods:o?.hods||{}});}else setFlow({...(found?.data||{siteHr:'',regionalHr:'',directors:[],enabled:false}),type:found?.data?.type||defaultType,hods:found?.data?.hods||{}});setMessage('');}
+ function select(id:string){setSite(id);const found=data?.sites.find(s=>s.id===id);const code=found?.code||'',defaultType=OFFICE_CODES.includes(code)?'office':'site';if(od){const saved=found?.data?.od,o=gate?saved?.gateRoute??saved:saved;setFlow({pm:o?.pm||'',officeHr:o?.officeHr||'',siteHr:'',directors:[],regionalHr:o?.regionalHr||'',hrManager:o?.hrManager||'',gateSecurity:o?.gateSecurity||'',enabled:o?.enabled||false,type:o?.type||defaultType,hods:o?.hods||{}});}else setFlow({...(found?.data||{siteHr:'',regionalHr:'',directors:[],enabled:false}),type:found?.data?.type||defaultType,hods:found?.data?.hods||{}});setMessage('');}
  async function action(fn:()=>Promise<void>){setBusy(true);setError('');setMessage('');try{await fn();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  const office=flow.type==='office',legacyRole=['CMLL-CO','CMLL-HO'].includes(data?.sites.find(x=>x.id===site)?.code||'')?'HOD':'Site HR';
+ const selected=data?.sites.find(s=>s.id===site),ncl=kind==='od'&&!office&&nclOd(selected?.code);
  const hods=flow.hods||{},setHod=(dept:string,user:string)=>setFlow({...flow,hods:{...hods,[dept]:user}}),departments=[...new Set([...(data?.departments||[]),...Object.keys(departmentStructure),...Object.keys(hods)])].sort((a,b)=>a.localeCompare(b));
  const connected=(actor:string)=>data?.accounts.some(a=>a.actor===actor.trim().toLowerCase());
  const items:SiteItem[]=(data?.sites||[]).map(x=>({key:x.id,name:x.name,group:groupOf(x.code),...siteStatus(x,kind)})).sort((a,b)=>GROUPS.indexOf(a.group)-GROUPS.indexOf(b.group));
@@ -54,14 +56,14 @@ function TelegramHierarchyContent({grant,leaveOnly=false,accountOnly=false,kind=
   <section className="data-card">
    <div className="am-bar"><div><h2>Gate Pass settings</h2></div>{heading}</div>
    <ol className="am-route" aria-label="Gate Pass route"><li>HOD approves the pass</li><li>Gate Security records exit and return</li></ol>
-   <p className="help-text">The location’s OD setup supplies the HOD and the Regional HR fallback.</p>
+   <p className="help-text">{selected?.data?.od?.gateRoute?'Gate Pass keeps its previous HOD and Regional HR settings independently of NCL OD.':'The location’s OD setup supplies the HOD and the Regional HR fallback.'}</p>
    <form onSubmit={e=>{e.preventDefault();void action(async()=>{
     await api(grant,'telegram/gate-security','POST',{siteId:site,version:data?.sites.find(s=>s.id===site)?.version||0,gateSecurity:flow.gateSecurity||''});
     await load();setMessage('Gate Security saved.');
    });}}>
     <label className="am-field">Gate Security — Pulse usernames<input value={flow.gateSecurity||''} onChange={e=>setFlow({...flow,gateSecurity:e.target.value})}/></label>
     <p className="help-text">Use commas between usernames. Leave blank to use Regional HR.</p>
-    {site&&!flow.enabled&&<p className="help-text">Enable the OD route for this location to assign Gate Security.</p>}
+    {site&&!flow.enabled&&!selected?.data?.od?.gateRoute&&<p className="help-text">Enable the OD route for this location to assign Gate Security.</p>}
     <div className="am-foot"><button className="primary" disabled={busy||!site||!flow.enabled}>Save Gate Security</button></div>
    </form>
    {(error||adminMessage)&&<p className="error" role="alert">{error||adminMessage}</p>}
@@ -73,20 +75,25 @@ function TelegramHierarchyContent({grant,leaveOnly=false,accountOnly=false,kind=
  {accountOnly?null:data?<>{leaveOnly?<SitePicker label={od?'OD sites':'Leave sites'} items={items} selected={site} onPick={select} filters={[{key:'on',label:'Enabled'},{key:'miss',label:'Names missing'},{key:'off',label:'Complete, not enabled'}]}>
  <section className="data-card">
  <div className="am-bar">{heading}<div>{od&&<div className="am-seg" role="group" aria-label="OD flow type"><button type="button" aria-pressed={office} onClick={()=>setFlow({...flow,type:'office'})}>Office flow (Corporate / HO)</button><button type="button" aria-pressed={!office} onClick={()=>setFlow({...flow,type:'site'})}>Site flow (OB / COAL)</button></div>}<button type="button" disabled={busy} onClick={()=>void action(load)}>Refresh</button></div></div>
- {od?<ol className="am-route" aria-label="OD approval route"><li>{office?'Employee initiates':'HR Manager (site) initiates'}</li><li>HOD (concerned)</li><li>Regional HR</li></ol>
+ {od?<ol className="am-route" aria-label="OD approval route">{ncl?<><li>Site HR initiates</li><li>Project Manager</li><li>Office HR</li></>:<><li>{office?'Employee initiates':'HR Manager (site) initiates'}</li><li>HOD (concerned)</li></>}<li>Regional HR</li></ol>
  :<ol className="am-route" aria-label="Leave approval route"><li>Employee raises leave</li><li>HOD (concerned)</li><li>Directors – OTP</li><li>Regional HR – final</li></ol>}
- <p className="help-text">HOD (concerned) = the HOD of the employee's own department. Any one assigned approver at a stage is sufficient. Changes apply to new submissions; pending requests keep their route.{od?` Telegram sends Approve / Reject buttons only to the current approver.${!office?' At sites only the HR Manager raises OD requests on the employee\'s behalf; employees can still see the status.':''}`:' Every employee raises their own leave. Regional HR requests the Directors\' OTP and enters it, then gives final approval.'}</p>
+ <p className="help-text">{ncl?'Use different usernames for Project Manager and Office HR.':"HOD (concerned) = the HOD of the employee's own department."} Any one assigned approver at a stage is sufficient. Changes apply to new submissions; pending requests keep their route.{od?` Telegram sends Approve / Reject buttons only to the current approver.${!office?' At sites only the HR Manager raises OD requests on the employee\'s behalf; employees can still see the status.':''}`:' Every employee raises their own leave. Regional HR requests the Directors\' OTP and enters it, then gives final approval.'}</p>
  <form onSubmit={e=>{e.preventDefault();void action(async()=>{await api(grant,od?'telegram/od-hierarchies':'telegram/hierarchies','POST',{siteId:site,version:data.sites.find(s=>s.id===site)?.version||0,...flow,hods});await load();setMessage(od?'OD approval flow saved.':'Leave approval flow saved.');});}}>
+  {ncl&&selected?.data?.od?.enabled&&!selected.data.od.nclRoute&&<p role="status">The existing HOD route is active until you save the new assignments.</p>}
   <div className="am-grid">
    {od&&!office&&<label>{'HR Manager — initiates OD requests (one Pulse username)'}<input required value={flow.hrManager||''} onChange={e=>setFlow({...flow,hrManager:e.target.value})}/></label>}
+   {ncl&&<>
+    <label>Project Manager — Pulse usernames (any one)<input required placeholder="username, username" value={flow.pm||''} onChange={e=>setFlow({...flow,pm:e.target.value})}/></label>
+    <label>Office HR — Pulse usernames (any one)<input required placeholder="username, username" value={flow.officeHr||''} onChange={e=>setFlow({...flow,officeHr:e.target.value})}/></label>
+   </>}
    <label>Regional HR — comma-separated Pulse usernames{' (final – any one)'}<input required value={flow.regionalHr} onChange={e=>setFlow({...flow,regionalHr:e.target.value})}/></label>
    {!od&&<label>Directors — comma-separated Pulse usernames{' (approve by OTP – any one)'}<input required value={flow.directors.join(',')} onChange={e=>setFlow({...flow,directors:e.target.value.split(',')})}/></label>}
   </div>
-  <details className="am-more" open><summary>HOD (concerned) by department</summary>
+  {!ncl&&<details className="am-more" open><summary>HOD (concerned) by department</summary>
    <div className="am-grid three">{departments.map(dept=><label key={dept}>{dept}<input aria-label={`HOD for ${dept}`} value={hods[dept]||''} onChange={e=>setHod(dept,e.target.value)} placeholder="username"/></label>)}</div>
    <div className="am-add"><input aria-label="New department" placeholder="Type a department not listed above…" value={newDept} onChange={e=>setNewDept(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(newDept.trim()){setHod(newDept.trim(),'');setNewDept('');}}}}/><button type="button" onClick={()=>{const d=newDept.trim();if(!d){setError('Type the department name first, then click Add department.');return;}setHod(d,'');setNewDept('');setError('');}}>Add department</button></div>
    <p className="help-text">Leave a department blank if it has no HOD here; a request from that department will ask you to add one. Use department name <b>*</b> for a default HOD.{od&&' Tip: if OD approvers are the same as leave, enter the same usernames here.'}</p>
-  </details>
+  </details>}
   <p className="help-text">Approvers must retain Approval Management permission and access to the employee's site in Pulse.</p>
   <div className="am-foot"><label><input type="checkbox" checked={flow.enabled} onChange={e=>setFlow({...flow,enabled:e.target.checked})}/>{od?'Enable this OD route':'Enable this leave route'}</label><button className="primary" disabled={busy||!site}>{od?'Save OD flow':'Save leave flow'}</button></div>
  </form>

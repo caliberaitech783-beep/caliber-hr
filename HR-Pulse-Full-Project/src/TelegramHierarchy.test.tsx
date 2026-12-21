@@ -26,3 +26,19 @@ it('Approval Master leave editor saves the one leave route: HOD → Directors (O
  fireEvent.click(screen.getByRole('button',{name:'Save leave flow'}));
  await waitFor(()=>expect(api).toHaveBeenCalledWith('test','telegram/hierarchies','POST',expect.objectContaining({siteId:'site',hods:{Operations:'ops.hod'},regionalHr:'vinodpinjarkar',version:1})));
 });
+
+it('NCL site OD replaces the HOD fields and saves both new assignments',async()=>{
+ const od={type:'site',enabled:true,hrManager:'sitehr',regionalHr:'regional',hods:{Operations:'hod'}};
+ const data={sites:[{id:'site',name:'Jayant OB',code:'NCL-JAYANT',version:2,data:{od}}],accounts:[],employees:[],deliveries:[]};
+ vi.mocked(api).mockImplementation(async(_grant,path)=>path==='telegram/hierarchies'?data:{saved:true});
+ render(<TelegramHierarchy grant="test" leaveOnly kind="od"/>);
+ const pm=await screen.findByLabelText(/Project Manager — Pulse/);
+ expect(screen.getByRole('list',{name:'OD approval route'}).textContent).toBe('Site HR initiatesProject ManagerOffice HRRegional HR');
+ expect(screen.queryByLabelText('HOD for Operations')).toBeNull();
+ fireEvent.change(pm,{target:{value:'pm'}});
+ fireEvent.change(screen.getByLabelText(/Office HR — Pulse/),{target:{value:'office'}});
+ fireEvent.click(screen.getByRole('button',{name:'Save OD flow'}));
+ await waitFor(()=>expect(api).toHaveBeenCalledWith('test','telegram/od-hierarchies','POST',expect.objectContaining({siteId:'site',pm:'pm',officeHr:'office',enabled:true})));
+ fireEvent.click(screen.getByRole('button',{name:'Office flow (Corporate / HO)'}));
+ expect(screen.getByLabelText('HOD for Operations')).toBeTruthy();
+});

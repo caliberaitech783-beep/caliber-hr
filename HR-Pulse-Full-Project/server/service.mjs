@@ -427,7 +427,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         let companyId=record.data.companyId,siteId=record.data.siteId;
         let employeeDepartment='';
         if(['leaveRequests','leaveEncashments','outDutyRequests','gatePasses'].includes(kind)){const employee=(await db.query('SELECT data FROM hr_records WHERE id=$1',[record.data.employeeId])).rows[0]||(registerRequestKinds.includes(kind)?await registerRequestEmployee(db,record.data.employeeId):null);companyId=employee?.data.companyId;siteId=employee?.data.siteId;if(employee?.data.departmentId)employeeDepartment=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='departments'",[String(employee.data.departmentId)])).rows[0]?.name||'';else employeeDepartment=employee?.data.department||'';}
-        const telegramFlow=kind==='leaveRequests'?await telegramLeaveFlow(db,siteId):null,odFlow=['outDutyRequests','gatePasses'].includes(kind)?await odSiteFlow(db,siteId):null,siteFlow=telegramFlow||odFlow;
+        const telegramFlow=kind==='leaveRequests'?await telegramLeaveFlow(db,siteId):null,odFlow=['outDutyRequests','gatePasses'].includes(kind)?await odSiteFlow(db,siteId,kind):null,siteFlow=telegramFlow||odFlow;
         /* Site flow: only the site HR Manager raises leave / OD requests (on the employee's behalf). */
         if(kind!=='leaveRequests'&&siteFlow?.type==='site'&&siteFlow.hods&&siteFlow.hrManager&&siteFlow.hrManager!==profile.actor){const siteName=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[siteId||''])).rows[0]?.name||'this site';throw problem(`${kind==='outDutyRequests'?'OD':kind==='gatePasses'?'Gate pass':'Leave'} requests at ${siteName} are raised by the site HR Manager (${siteFlow.hrManager}). Please contact them to submit this request.`,403);}
         if(kind==='leaveRequests'&&!telegramFlow)throw problem('Enable the leave approval route and configure the concerned HOD, Director and Regional HR in Approval Master before submitting.',409);
@@ -585,7 +585,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       const reportingTo=String(d.reportingManagerName||f['Reporting To']||d.reportingTo||'');
       let route=null,routeNote='';
       try{
-        const flow=kind==='employeeTransfers'?null:kind==='leaveRequests'?await telegramLeaveFlow(pool,siteId):await odSiteFlow(pool,siteId);
+        const flow=kind==='employeeTransfers'?null:kind==='leaveRequests'?await telegramLeaveFlow(pool,siteId):await odSiteFlow(pool,siteId,kind);
         const steps=kind==='employeeTransfers'?(await transferWorkflow(pool,siteId))?.data?.steps:kind==='gatePasses'?gatePassWorkflow(flow,department).data.steps:flow&&kind==='leaveRequests'?telegramSteps(flow,department):kind==='outDutyRequests'?odApprovalWorkflow(flow,department).data.steps:(await employeeHierarchy(pool,siteId))?.data?.steps;
         if(steps?.length)route=steps.map(s=>stepLabel(s.label));else routeNote=kind==='employeeTransfers'?'Transfer routing is not switched on. Set it in Approval Master › Employee Transfer.':'The approval matrix sets the route when you submit.';
       }catch(e){routeNote=e.message||'The approval route is not configured for this employee yet.';}
@@ -1085,7 +1085,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if(!approvalSteps(approval)[approval.stage]?.approvers.includes(actor)||approval.requested_by===actor){await reply('You are not the approver for this step');return {ok:true};}
       try{
         const result=await this.decide({actor,name:actor},tap.id,{decision:tap.approve?'APPROVED':'REJECTED',version:approval.version,stage:tap.stage,comments:tap.approve?'':`Rejected on Telegram by ${actor}`},true);
-        await reply(odCallback?(tap.approve?(result.state==='APPROVED'?'OD approved ✅':'Approved ✅ – sent to Regional HR'):'OD rejected ❌'):tap.approve?(result.state==='APPROVED'?'Approved ✅ – employee is now Active':result.otpSentTo?"Approved ✅ – the Directors got the OTP. Ask one of them and enter it in HRMS › Approvals.":'Approved ✅ – sent to the next step'):'Rejected ❌ – sent back to Site HR');
+        await reply(odCallback?(tap.approve?(result.state==='APPROVED'?'OD approved ✅':`Approved ✅ – sent to ${approvalSteps(approval)[tap.stage+1]?.label?.split(' — ')[0]||'the next step'}`):'OD rejected ❌'):tap.approve?(result.state==='APPROVED'?'Approved ✅ – employee is now Active':result.otpSentTo?"Approved ✅ – the Directors got the OTP. Ask one of them and enter it in HRMS › Approvals.":'Approved ✅ – sent to the next step'):'Rejected ❌ – sent back to Site HR');
       }catch(error){await reply(error instanceof Error?error.message.slice(0,180):'Could not save the decision');}
       return {ok:true};
     },
