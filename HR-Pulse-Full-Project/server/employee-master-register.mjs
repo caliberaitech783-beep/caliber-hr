@@ -1,4 +1,5 @@
-import {employeeRegisterPage,employeeRegisterLabels,statusKeySql} from './employee-register-page.mjs';
+import {employeeRegisterPage,employeeRegisterLabels,registerSearchSql,statusKeySql} from './employee-register-page.mjs';
+import {normalizeSearchText} from './smart-search.mjs';
 import {displaySalaryClassification,salarySchemeCode,salaryAmount,skillCode,isSiteStaffScheme} from './salary-classification.mjs';
 import {payrollClassification} from './payroll-classification.mjs';
 import { randomUUID } from 'node:crypto';
@@ -509,7 +510,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
     async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
       const page = Math.max(1, Math.min(10000, parseInt(params.get('page') || '1', 10) || 1));
-      const search = (params.get('search') || '').trim().slice(0, 150);
+      const search = normalizeSearchText((params.get('search') || '').slice(0, 150));
       const site = params.get('site') || '';
       // status: a chip of the page (the line's Status in upper case, '-' for none). Print/Export follows it too; the
       // Excel import's check (identity=1) never sends it.
@@ -520,7 +521,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       const lines = registerLines(params.get('joined') !== '0',params.get('export') !== '1',params.get('joined') !== '0');
       const filter = `($1::uuid[] IS NULL OR site_id=ANY($1))
         AND ($2='' OR site_code=$2)
-        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',regexp_replace(data->>'employeeId','^CMPL','CMLL','i'),data->>'department',data->>'designation')),lower($3))>0)${status?`
+        AND ${registerSearchSql('$3')}${status?`
         AND ${statusKeySql('data')}=$4`:''}`;
       const selectRows = `${lines} SELECT id, site_name, site_code, data, source FROM lines
         WHERE ${filter} ORDER BY lower(name),id`;

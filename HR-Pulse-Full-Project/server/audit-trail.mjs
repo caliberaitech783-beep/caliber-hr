@@ -154,7 +154,8 @@ function filters(params,{withClass=true}={}){
   const kind=String(params.get('module')||'').trim();if(kind)add('a.kind=$?',kind.slice(0,80));
   const cls=String(params.get('cls')||'');if(withClass&&CLASSES.includes(cls))add('hr_audit_class(a.action)=$?',cls);
   const q=String(params.get('q')||'').trim().slice(0,100);
-  if(q)add(`(a.actor ILIKE $? OR a.action ILIKE $? OR a.kind ILIKE $? OR a.detail::text ILIKE $? OR coalesce(a.client::text,'') ILIKE $? OR a.record_id::text ILIKE $?)`,'%'+q.replace(/[\\%_]/g,c=>'\\'+c)+'%');
+  // Smart Search: every word typed, in any order (a dash or a dot stays: record numbers and IP addresses hold them).
+  for(const word of q.split(/\s+/).filter(Boolean).slice(0,8))add(`(a.actor ILIKE $? OR a.action ILIKE $? OR a.kind ILIKE $? OR a.detail::text ILIKE $? OR coalesce(a.client::text,'') ILIKE $? OR a.record_id::text ILIKE $?)`,'%'+word.replace(/[\\%_]/g,c=>'\\'+c)+'%');
   if(params.get('flag')==='1')where.push(FLAGGED_SQL);
   return {where:where.join(' AND '),values,from,to};
 }

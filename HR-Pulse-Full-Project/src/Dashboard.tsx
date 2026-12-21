@@ -1,4 +1,5 @@
 import {Fragment,useCallback,useEffect,useMemo,useState,type ReactNode} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {AlertTriangle,ArrowLeft,CalendarDays,ChevronRight,Clock,Download,FileText,Fingerprint,IndianRupee,Package,RefreshCw,TrendingUp,Users,X} from 'lucide-react';
 import {api} from './api';
 import {Approvals} from './Modules';
@@ -273,7 +274,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key!=='Escape')return;if(trail.length>1)back();else close();};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[close,back,trail.length]);
   const push:Open=spec=>setTrail(current=>[...current,{spec,title:''}]);
   const needle=find.trim().toLowerCase();
-  const rows=useMemo(()=>(data?.rows||[]).filter(row=>!needle||Object.entries(row).some(([key,value])=>key!=='open'&&String(value??'').toLowerCase().includes(needle))),[data,needle]);
+  const rows=useMemo(()=>(data?.rows||[]).filter(row=>matchesSmartSearch(needle,Object.entries(row).filter(([key])=>key!=='open').map(([,value])=>value))),[data,needle]);
   const columns=data?.columns||[],detail=data?.detail,title=detail?.name||data?.title||'';
   return <><div className="dash-shade" onClick={close}/>
     <div className="dash-panel" role="dialog" aria-modal="true" aria-label={title||'Detail'}>
@@ -291,7 +292,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
         {error?<p role="alert" className="error">{error}</p>:!data?<p role="status">Reading…</p>:detail?<DetailView detail={detail} open={push}/>:<>
           {(data.breakups||[]).map(group=><div className="dash-psec" key={group.title}><h4>{group.title} · click one to narrow down</h4><Bars items={group.items} open={push}/></div>)}
           <div className="dash-psec"><h4>The list{data.rows.some(row=>row.open)?' · click a name to open it':''}</h4>
-            {data.total>0?<><div className="dash-ptools"><input type="search" aria-label="Search in this list" placeholder="Search in this list…" value={find} onChange={event=>setFind(event.target.value)}/>
+            {data.total>0?<><div className="dash-ptools"><input type="search" aria-label="Search in this list" data-smart-search placeholder="Search in this list…" value={find} onChange={event=>setFind(event.target.value)}/>
               <span>{needle?`${rows.length} of ${show(data.total)}`:`${show(data.total)} in all`}</span>
               <button type="button" disabled={!rows.length} onClick={()=>void downloadExcel(`${title||'dashboard-list'}.xlsx`.replace(/[\\/:*?"<>|·,]+/g,' ').replace(/\s+/g,' '),columns.map(column=>column.label),rows.map(row=>Object.fromEntries(columns.map(column=>[column.label,row[column.key]??'']))),{title:title||'Dashboard list',lines:needle?[`Search “${find}”`]:[]})}><Download aria-hidden="true"/>Export to Excel</button></div>
               {rows.length?<BoardTable section={{title:'',columns,rows}} open={push}/>:<p className="dash-empty">Nothing in this list matches.</p>}</>

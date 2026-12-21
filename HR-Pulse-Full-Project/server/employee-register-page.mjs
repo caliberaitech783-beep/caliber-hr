@@ -1,5 +1,12 @@
+import {smartSearchSql} from './smart-search.mjs';
+
 // A line's Status as the chips of Employee Master group it: upper case, blank as '-' (owner, 16 Dec 2026, the redesign).
 export const statusKeySql = data => `COALESCE(NULLIF(upper(btrim(${data}->>'status')),''),'-')`;
+
+// Smart Search of Employee Master: number (CMPL and CMLL alike), name, department, designation and site.
+// The parameter is normalizeSearchText of what was typed.
+export const registerSearchSql = parameter => smartSearchSql(['name',"data->>'employeeId'","regexp_replace(data->>'employeeId','^CMPL','CMLL','i')",
+  "data->>'department'","data->>'designation'",'site_name'],parameter);
 
 // Read the page, count, site choices and status counts from one snapshot. Materializing lines
 // prevents the expensive workbook-source filters being repeated for each read.
@@ -10,7 +17,7 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, st
     ),
     matching AS MATERIALIZED (
       SELECT * FROM visible WHERE ($2='' OR site_code=$2)
-        AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',regexp_replace(data->>'employeeId','^CMPL','CMLL','i'),data->>'department',data->>'designation')),lower($3))>0)
+        AND ${registerSearchSql('$3')}
         AND ($6='' OR ${statusKeySql('data')}=$6)
     ),
     page_rows AS (
@@ -45,7 +52,7 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, st
       COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.count DESC,c.key) FROM (
         SELECT ${statusKeySql('data')} AS key,min(btrim(data->>'status')) AS label,count(*) AS count FROM visible
         WHERE ($2='' OR site_code=$2)
-          AND ($3='' OR strpos(lower(concat_ws(' ',name,data->>'employeeId',regexp_replace(data->>'employeeId','^CMPL','CMLL','i'),data->>'department',data->>'designation')),lower($3))>0)
+          AND ${registerSearchSql('$3')}
         GROUP BY 1
       ) c),'[]'::jsonb) AS statuses`, [scope,site,search,pageSize,(page-1)*pageSize,status]);
   const {total,rows,sites,statuses} = result.rows[0];

@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useMemo,useState,type FormEvent,type ReactNode} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {BriefcaseBusiness,Check,Copy,Plus,RefreshCw,Search,Send,UserPlus,X} from 'lucide-react';
 import {api} from './api';
 import {Pills,SidePanel,dmy} from './MasterParts';
@@ -85,7 +86,7 @@ export default function Recruitment({grant,actor,notice,earlier,onOpenJoining}:P
  const act=useCallback(async<T,>(input:Record<string,unknown>)=>api<T>(grant,'recruitment','POST',input),[grant]);
  const openings=data?.openings||[];
  const shown=useMemo(()=>openings.filter(o=>filter==='all'||(filter==='mine'?o.canApprove||(data?.director&&o.offersWaiting>0)||(o.interviewsMine||0)>0:o.status===filter))
-  .filter(o=>!query.trim()||`${o.number} ${o.designation} ${o.department} ${o.site}`.toLowerCase().includes(query.trim().toLowerCase())),[openings,filter,query,data?.director]);
+  .filter(o=>matchesSmartSearch(query,o.number,o.designation,o.department,o.site)),[openings,filter,query,data?.director]);
  const count=(status:Opening['status'])=>openings.filter(o=>o.status===status).length;
  const mine=openings.filter(o=>o.canApprove||(data?.director&&o.offersWaiting>0)||(o.interviewsMine||0)>0).length;
  const open=openings.find(o=>o.id===current);
@@ -105,7 +106,7 @@ export default function Recruitment({grant,actor,notice,earlier,onOpenJoining}:P
   <section className="data-card">
    <div className="rc-bar">
     <Pills<Filter> label="Show" value={filter} onChange={setFilter} options={[{value:'all',label:'All'},{value:'mine',label:`For me (${mine})`},{value:'PENDING',label:'Waiting'},{value:'OPEN',label:'Open'},{value:'CLOSED',label:'Closed'},{value:'REJECTED',label:'Rejected'}]}/>
-    <label className="rc-search"><Search size={15}/><input aria-label="Search openings" placeholder="Number, designation, site" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    <label className="rc-search"><Search size={15}/><input aria-label="Search openings" data-smart-search placeholder="Number, designation, site" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <button type="button" className="rc-ghost" onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button>
     {data.canManage&&<button type="button" className="rc-primary" onClick={()=>setPanel({kind:'new'})}><Plus size={16}/> New opening</button>}
    </div>

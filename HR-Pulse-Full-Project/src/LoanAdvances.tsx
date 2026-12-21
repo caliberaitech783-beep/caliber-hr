@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useState,type FormEvent,type ReactNode} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {Download,FileSpreadsheet,Landmark,Plus,RefreshCw,Search,Upload,X} from 'lucide-react';
 import {api} from './api';
 import {downloadExcel} from './excelFiles';
@@ -239,7 +240,7 @@ export default function LoanAdvances({grant}:{grant:string}){
  const rows:Row[]=useMemo(()=>loans.map(loan=>({...loan,d:derive(loan,salaryMonth)})),[loans,salaryMonth]);
  const siteNames=useMemo(()=>[...new Set(rows.map(r=>r.d.site).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),[rows]);
  const scoped=rows.filter(r=>(!sites.length||sites.includes(r.d.site))&&
-  (!query.trim()||[r.employeeId,r.name,r.d.site,r.site,r.purpose,r.remarks].join(' ').toLowerCase().includes(query.trim().toLowerCase())));
+  matchesSmartSearch(query,r.employeeId,r.name,r.d.site,r.site,r.purpose,r.remarks));
  const active=scoped.filter(r=>!r.cancelledAt&&isApproved(r));
  const waiting=scoped.filter(isWaiting),forMe=rows.filter(r=>r.canDecide);
  const open=rows.find(r=>r.id===openId)||null;
@@ -458,7 +459,7 @@ export default function LoanAdvances({grant}:{grant:string}){
        <small>{rows.filter(r=>r.d.site===site&&!r.cancelledAt).length}</small></label>)}
       {!siteNames.length&&<p className="la-mut">No site yet.</p>}
      </div>}</div></div>
-   <label className="la-field">Search<input value={query} placeholder="Employee ID, name, site, purpose" onChange={event=>setQuery(event.target.value)}/></label>
+   <label className="la-field">Search<input value={query} placeholder="Employee ID, name, site, purpose" data-smart-search onChange={event=>setQuery(event.target.value)}/></label>
    <label className="la-check"><input type="checkbox" checked={showCancelled} onChange={event=>setShowCancelled(event.target.checked)}/> Show cancelled</label>
    <span className="la-mut la-asof">{loading?'Loading…':<>Salary month in progress: <b>{monthText(salaryMonth)}</b> · today <b>{dmy(today)}</b></>}</span>
   </div>

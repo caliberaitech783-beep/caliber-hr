@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api} from './api';
 import {SortableHeader, useTableSort} from './sorting/SortableHeader';
 
@@ -30,7 +31,7 @@ export default function PunctualitySummary({grant,initialMonth}:{grant:string;in
  const grace=result?.policy?.graceMinutes??15,perCut=result?.policy?.lateEarlyPerHalfCut??3;
  const marks=new Map<string,Mark[]>();
  for(const row of result?.rows||[])marks.set(row.id,[...(marks.get(row.id)||[]),row]);
- const totals:Total[]=(result?.summary||[]).filter(t=>[t.name,t.code,t.site].some(v=>v?.toLowerCase().includes(needle)));
+ const totals:Total[]=(result?.summary||[]).filter(t=>matchesSmartSearch(needle,t.name,t.code,t.site));
  const {sorted, sort, onSort} = useTableSort(totals, totalSortValue);
  const dates=(id:string,late:boolean)=>(marks.get(id)||[]).filter(m=>late?m.late:m.early).map(m=>`${m.date.split('-').reverse().join('-')}${late?(m.in?` (${m.in})`:''):(m.out?` (${m.out})`:'')}`);
  return <section className="data-card">
@@ -38,7 +39,7 @@ export default function PunctualitySummary({grant,initialMonth}:{grant:string;in
   <p>In punch more than {grace} min after shift start is a late come; Out punch before shift end is early going (no grace). Every {perCut} late comings or early goings in a month, counted together, cut one half duty. The count starts again each month.</p>
   <div className="attendance-filters">
    <label>Attendance month<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
-   <label>Employee or site<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+   <label>Employee or site<input type="search" data-smart-search value={search} onChange={e=>setSearch(e.target.value)}/></label>
   </div>
   {error?<p role="alert">{error}</p>:!month?<p>Select a month.</p>:!result?<p role="status">Loading attendance…</p>:
    <div className="table-scroll"><table><thead><tr>{COLUMNS.map(([label,key])=><SortableHeader key={label} label={label} sortKey={key} sort={sort} onSort={onSort}/>)}</tr></thead>

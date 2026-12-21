@@ -1,4 +1,5 @@
 import {Download,Trash2,Upload} from 'lucide-react';
+import {matchesSmartSearch} from '../../server/smart-search.mjs';
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {downloadExcel} from '../excelFiles';
 import {pulseAsk,readXlsxFile} from './bridge';
@@ -86,9 +87,8 @@ function Entries({grant,site:opened,month,date,setDate}:{grant:string;site:Site;
  const options=(people||[]).filter(person=>!department||person.department===department);
  const employee=options.find(person=>String(person.number)===form.number);
  const saved=(entries||[]).filter(row=>row.otherIncome||row.otherDeduction);
- const q=query.trim().toLowerCase();
  const shown=saved.filter(row=>(!department||personOf.get(String(row.number))?.department===department)
-  &&(!q||`${row.name} ${personOf.get(String(row.number))?.employeeId||''} ${row.number} ${row.remark}`.toLowerCase().includes(q)));
+  &&matchesSmartSearch(query,row.name,personOf.get(String(row.number))?.employeeId,row.number,row.remark));
  const sum=(rows:Entry[],key:'otherIncome'|'otherDeduction')=>rows.reduce((total,row)=>total+(Number(row[key])||0),0);
  const runs=Object.entries(opened.runs||{});
 
@@ -197,7 +197,7 @@ function Entries({grant,site:opened,month,date,setDate}:{grant:string;site:Site;
   <section className="pps-card">
    <div className="pps-card-top">
     <h3><span className="pps-no">4</span>Saved entries · {site} · {monthName(month)}</h3>
-    <input type="search" placeholder="Search name, ID or remark" aria-label="Search saved entries" value={query} onChange={event=>setQuery(event.target.value)}/>
+    <input type="search" placeholder="Search name, ID or remark" data-smart-search aria-label="Search saved entries" value={query} onChange={event=>setQuery(event.target.value)}/>
     <button type="button" className="secondary" disabled={!shown.length} onClick={exportSaved}><Download/> Export Excel</button>
     <button type="button" className="secondary pps-danger" disabled={busy||!saved.length} onClick={()=>{setWiping(true);setPhrase('');setError('');setNotice('');}}><Trash2/> Delete site data</button>
    </div>

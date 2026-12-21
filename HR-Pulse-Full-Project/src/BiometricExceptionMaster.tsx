@@ -1,4 +1,5 @@
 import {useEffect,useState,type FormEvent} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {Fingerprint,Plus,RefreshCw,Search} from 'lucide-react';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -79,7 +80,7 @@ export default function BiometricExceptionMaster({grant}:{grant:string}){
  const count=(key:State)=>entries.filter(entry=>key==='On the list'?inForce(entry,today):state(entry)===key).length;
  const needle=query.trim().toLowerCase();
  const shown=entries.filter(entry=>(filter==='All'||(filter==='On the list'?inForce(entry,today):state(entry)===filter))
-  &&(!needle||[entry.employeeId,entry.name,entry.site,entry.designation,entry.reason].some(value=>String(value||'').toLowerCase().includes(needle))));
+  &&matchesSmartSearch(needle,entry.employeeId,entry.name,entry.site,entry.designation,entry.reason));
  const{sorted,sort,onSort}=useTableSort(shown,(entry:Entry,key:string)=>key==='state'?state(entry):key==='toDate'?(entry.toDate||'9999-12-31'):entry[key as keyof Entry]);
  const pills=(['On the list','Ending soon','Ended','Removed','All'] as const).map(value=>({value,label:value==='All'?'All':value==='Removed'&&!showRemoved?'Removed':`${value} · ${count(value)}`}));
  const daysLeft=(entry:Entry)=>entry.toDate&&today?dayGap(today,entry.toDate):0;
@@ -88,7 +89,7 @@ export default function BiometricExceptionMaster({grant}:{grant:string}){
    <p>Employees on this list do not have to punch. The system marks them present on every working day; holidays, approved leave and OD still show. Everyone else follows the biometric process.</p></div></div>
   {error&&<p className="error" role="alert">{error}</p>}{message&&<p className="shift-success" role="status">{message}</p>}
   <div className="mp-bar"><Pills label="Show" options={pills} value={filter} onChange={setFilter}/>
-   <input type="search" aria-label="Search the exception list" placeholder="Search ID, name or site" value={query} onChange={event=>setQuery(event.target.value)}/>
+   <input type="search" aria-label="Search the exception list" data-smart-search placeholder="Search ID, name or site" value={query} onChange={event=>setQuery(event.target.value)}/>
    <span className="mp-chip ok">{loading?'Loading…':`${active.toLocaleString('en-IN')} employee${active===1?'':'s'} on the list`}</span>
    <span className="mp-grow"/>
    <button type="button" className="shift-refresh" style={{marginLeft:0}} aria-label="Refresh the exception list" disabled={loading||busy} onClick={()=>void load()}><RefreshCw size={18}/></button>

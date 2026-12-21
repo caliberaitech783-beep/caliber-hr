@@ -687,7 +687,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
         </select>
       </label>
       <label className="em-field em-search"><Search aria-hidden="true"/><span className="sr-only">{view==='bank'?'Employee ID or name':'Name, employee ID, department or designation'}</span>
-        <input type="search" value={search} placeholder={view==='bank'?'Search employee ID or name':'Search name, employee ID, department or designation'} onChange={event=>setSearch(event.target.value)}/>
+        <input data-smart-search type="search" value={search} placeholder={view==='bank'?'Search employee ID or name':'Search name, employee ID, department or designation'} onChange={event=>setSearch(event.target.value)}/>
       </label>
       <button type="submit" className="em-btn primary">Search</button>
       {(site||query||search||status)&&<button type="button" className="em-link" onClick={clearFilters}>Clear</button>}

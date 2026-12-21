@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api} from './api';
 import './approvalMaster.css';
 /* Approval Master › Loan (owner, 15 Dec 2026: "i need the Loan Hierarchy to be setup here for all locations i.e approval
@@ -25,7 +26,7 @@ export default function LoanFlowMaster({grant}:{grant:string}){
  }
  const sites=data?.sites||[];
  const ready=sites.filter(s=>s.ready).length,saved=sites.filter(s=>s.source==='saved').length;
- const shown=sites.filter(s=>s.name.toLowerCase().includes(find.trim().toLowerCase())&&(show==='all'||(show==='notset'&&!s.ready)||(show==='suggested'&&s.ready&&s.source==='suggested')||(show==='saved'&&s.source==='saved')));
+ const shown=sites.filter(s=>matchesSmartSearch(find,s.name)&&(show==='all'||(show==='notset'&&!s.ready)||(show==='suggested'&&s.ready&&s.source==='suggested')||(show==='saved'&&s.source==='saved')));
  return <>
   <section className="data-card" aria-label="Loan approval"><h2>Loan / Advance – Approval flow</h2>
    <ol className="am-route" aria-label="Loan approval route"><li>Office HR (of the site)</li><li>RHR</li><li>Director – final, any one</li></ol>
@@ -35,7 +36,7 @@ export default function LoanFlowMaster({grant}:{grant:string}){
   {data&&<section className="data-card" aria-label="Loan approvers by location">
    <div className="am-bar"><div><h3>Approvers at every location</h3><span className={`am-pill ${ready===sites.length?'ok':'warn'}`}>{ready} of {sites.length} ready</span> <span className="am-pill">{saved} saved</span></div>
     <div><select aria-label="Show" value={show} onChange={e=>setShow(e.target.value)}><option value="all">All sites</option><option value="notset">Not set</option><option value="suggested">Suggested (not saved)</option><option value="saved">Saved</option></select>
-     {' '}<input type="search" className="am-search" aria-label="Find a site" placeholder="Find a site…" value={find} onChange={e=>setFind(e.target.value)}/></div></div>
+     {' '}<input type="search" className="am-search" data-smart-search aria-label="Find a site" placeholder="Find a site…" value={find} onChange={e=>setFind(e.target.value)}/></div></div>
    <div className="am-table-wrap"><table className="am-table" aria-label="Loan approvers by site">
     <thead><tr><th>Site</th><th>Office HR (comma separated)</th><th>RHR (comma separated)</th><th>Director – final (comma separated)</th><th>Status</th><th><span className="sr-only">Save</span></th></tr></thead>
     <tbody>{shown.map(s=>{const d=draftOf(s),changed=Boolean(drafts[s.code]);return <tr key={s.code}>

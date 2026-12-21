@@ -1,4 +1,5 @@
 import {Fragment, useEffect, useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {Clock, RefreshCw, Undo2, UserCheck, UserX} from 'lucide-react';
 import {api} from './api';
 import {mapMisAttendance, retiredCorrection, type AttendanceRow} from './misAttendanceModel';
@@ -175,14 +176,14 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
   const shifts = [...new Set(all.filter(onList).map(row => row.shift))].sort();
   const activeShift = shiftManagement && shifts.includes(shift) ? shift : '';
   const filtered = all.filter(row => (!overtimeOnly || row.otHours !== null) && onList(row) && (!activeShift || row.shift === activeShift) &&
-    (!needle || [row.employeeName, row.employeeId, row.caliberCode].some(text => text?.toLowerCase().includes(needle))));
+    matchesSmartSearch(needle, row.employeeName, row.employeeId, row.caliberCode));
   const otherNow = other?.range === range ? other.data : undefined;
   const otherLines = new Map((otherNow?.lines || []).map(line => [line.id, line]));
   // The Site chosen is the site worked at, or the person's own site.
   const otherRows: OtherSiteRow[] = !plain ? [] : all.flatMap(row => {
     const line = otherLines.get(row.id);
     return line && (!activeSite || row.site === activeSite || otherNow?.siteCodes[activeSite] === line.homeCode) &&
-      (!needle || [row.employeeName, row.employeeId, row.caliberCode, line.employeeCode].some(text => text?.toLowerCase().includes(needle))) ? [{row, line}] : [];
+      matchesSmartSearch(needle, row.employeeName, row.employeeId, row.caliberCode, line.employeeCode) ? [{row, line}] : [];
   });
   const chosen = status ? filtered.filter(row => statusOf(row) === status) : filtered;
   const reportTitle = shiftManagement ? 'Shift roster' : overtimeOnly ? 'Overtime attendance' : 'Trip cards & driver logbooks';
@@ -220,7 +221,7 @@ export default function MisAttendance({grant, shiftManagement=false, overtimeOnl
           {siteNameChoices(sites, activeSite).map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </select></label>
         {shiftManagement && <label>Shift<select value={activeShift} onChange={e => {setShift(e.target.value); setPage(0); setChanging(undefined);}}><option value="">All shifts</option>{shifts.map(value => <option key={value}>{value}</option>)}</select></label>}
-        <label>Employee<input type="search" value={search} placeholder="Name or code" onChange={e => {setSearch(e.target.value); setPage(0);}}/></label>
+        <label>Employee<input type="search" data-smart-search value={search} placeholder="Name or code" onChange={e => {setSearch(e.target.value); setPage(0);}}/></label>
       </div>
       {!valid && <p role="alert" className="trip-attendance-feedback">Choose up to 31 days, from 1 November 2026 to today.</p>}
       {valid && error && <p role="alert" className="trip-attendance-feedback">{current && 'Showing the last successful sync. '}{error}</p>}

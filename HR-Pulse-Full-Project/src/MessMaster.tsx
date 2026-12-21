@@ -8,6 +8,7 @@ import {siteDisplayName} from './siteNames';
 import {DEFAULT_MESS_SITES,MESS_PLANS,applyMessMaster,shownMessSites,type MessPlan,type MessRule,type MessSite,type SavedMessMaster} from './salaryCalc';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import SmartSearchBox from './smartPrint/SmartSearchBox';
 import {activeFilters,applySettings,listKey,type SpColumn,type SpRow} from './smartPrint/smartPrintModel';
 import {SETTINGS_EVENT,readCurrent} from './smartPrint/smartPrintStore';
 import './shift-master.css';
@@ -88,10 +89,11 @@ export function MessSiteSmartPrint({title='Site-wise mess deduction',subtitle='M
  const keep=filtering?new Set(applySettings(rows,MESS_PRINT_COLUMNS,{...settings!,sort:null})):null;
  const shown=keep?lines.filter((_,index)=>keep.has(rows[index])):lines;
  return <div data-smart-print="manual">
+  <div className="smart-print-anchor"><SmartSearchBox title={title} list={list} shown={shown.length} total={lines.length}/>
   <SmartPrintToolbar title={title} subtitle={subtitle} list={list} columns={MESS_PRINT_COLUMNS}
    read={()=>({columns:MESS_PRINT_COLUMNS,rows})} count={{shown:shown.length,total:lines.length}} excel={excel}
-   note={`Deduction for ${MESS_PRINT_DAYS} paid days: per day = rate × paid days, per month = fixed amount.`}/>
-  {shown.length?<MessSiteTable lines={shown}/>:<p className="shift-help">No lines match the filters. Actions › Reset table shows every line.</p>}
+   note={`Deduction for ${MESS_PRINT_DAYS} paid days: per day = rate × paid days, per month = fixed amount.`}/></div>
+  {shown.length?<MessSiteTable lines={shown}/>:<p className="shift-help">No lines match the search or filters. Actions › Reset table shows every line.</p>}
  </div>;
 }
 

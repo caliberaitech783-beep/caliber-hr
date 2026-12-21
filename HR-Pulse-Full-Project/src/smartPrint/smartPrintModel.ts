@@ -6,6 +6,7 @@
  * The same selection and filters are used for every output. This file holds the rules; TableSmartPrint.tsx the dialog. */
 
 import {isSerialLabel, numericColumn, statusTone, reportTop, xlsxFile, XLSX_TYPE} from '../../server/xlsx-file.mjs';
+import {smartMatcher} from '../../server/smart-search.mjs';
 
 export type SpColumn = {key: string; label: string};
 export type SpRow = Record<string, string>;
@@ -133,15 +134,12 @@ export function matchesFilter(row: SpRow, filter: SpFilter) {
     default:return true;
   }
 }
-/** Rows that pass the search (every word, any visible column) and every column filter, sorted. */
+/** Rows that pass the Smart Search (server/smart-search.mjs: every word, any column) and every column filter, sorted. */
 export function applySettings(rows: readonly SpRow[], columns: readonly SpColumn[], settings: Pick<SpSettings,'filters'|'search'|'sort'|'columns'|'then'>) {
-  const words=clean(settings.search).toLowerCase().split(' ').filter(Boolean);
+  const found=smartMatcher(settings.search);
   const searchKeys=columns.map(column=>column.key);
   const kept=rows.filter(row=>{
-    if(words.length){
-      const haystack=searchKeys.map(key=>clean(row[key])).join(' ').toLowerCase();
-      if(!words.every(word=>haystack.includes(word)))return false;
-    }
+    if(!found(searchKeys.map(key=>row[key])))return false;
     return settings.filters.every(filter=>matchesFilter(row,filter));
   });
   const sort=settings.sort;

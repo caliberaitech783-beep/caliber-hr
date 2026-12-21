@@ -177,7 +177,7 @@ test('export returns every normalized and source column for the full filtered re
   const scoped = {actor:'hr-test',permissions:{hrDesktopAccess:menus,site:'WCL-SASTI'}};
   const result = await service.employeeMasterRegister(scoped,new URLSearchParams({export:'1',site:'WCL-SASTI',search:'Operator'}));
   assert.equal(queries.length,1);
-  assert.deepEqual(queries[0].params,[[siteId],'WCL-SASTI','Operator']);
+  assert.deepEqual(queries[0].params,[[siteId],'WCL-SASTI','operator']);
   assert.match(queries[0].sql,/site_id=ANY\(\$1\)/);
   assert.match(queries[0].sql,/\bdata\b/);
   assert.doesNotMatch(queries[0].sql,/ORDER BY lower\(name\),id LIMIT/i);

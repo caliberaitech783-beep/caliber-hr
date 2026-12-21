@@ -79,6 +79,7 @@ import {webhookSecretValid,botSecret,botToken,cmllHrEnabled,notSender,telegramUs
 import {employeeTrackSteps,missingTrackApprovers,otpEnterers,isEmployeeTrack,queueTrackStep,trackOtpMessage,trackMarkup,EMPLOYEE_TRACK_BOT,otpKeyPrefix,otpReplacedNote,otpClosedNote,alreadyDecided,GROUP_OTP_MAX,parseGroupOtpCallback,groupOtpKeyPrefix,groupOtpMarkup,trackGroupOtpMessage,groupOtpReplacedNote,groupOtpFinishedNote} from './employee-track.mjs';
 import {odDeliveryBot,queueOdStep,odMessage,parseOdCallback} from './od-telegram.mjs';
 import {requestSiteFilterSql} from './request-site-filter.mjs';
+import {normalizeSearchText,smartSearchSql} from './smart-search.mjs';
 export function problem(message,status=400) { return Object.assign(new Error(message),{status}); }
 const uuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value || '');
 const employeeDetailFields={
@@ -526,9 +527,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     async list(profile,kind,params) {
       authorize(profile,kind);
       const page=Math.max(1,Math.min(10000,Number(params.get('page'))||1));
-      const search=(params.get('search')||'').slice(0,150);const status=params.get('status')||'';
+      const search=normalizeSearchText((params.get('search')||'').slice(0,150));const status=params.get('status')||'';
       const self=selfOnly(profile);   /* an employee login: its own line and its own requests only, and no search by Aadhaar (audit finding 4) */
-      let filter="r.kind=$1 AND ($2='' OR r.code ILIKE '%'||$2||'%' OR r.name ILIKE '%'||$2||'%'"+(self?'':" OR ($1='employees' AND COALESCE(r.data->'officeData'->>'Aadhaar No. *',r.data->'officeData'->>'Aadhaar No.','') ILIKE '%'||$2||'%')")+") AND ($3='' OR r.status=$3) AND "+scopeSql('r','$4','$5');
+      let filter="r.kind=$1 AND "+smartSearchSql(['r.code','r.name',...(self?[]:["CASE WHEN $1='employees' THEN COALESCE(r.data->'officeData'->>'Aadhaar No. *',r.data->'officeData'->>'Aadhaar No.') END"])],'$2')+" AND ($3='' OR r.status=$3) AND "+scopeSql('r','$4','$5');
       const values=[kind,search,status,await siteIds(pool,profile),profile.actor];
       if(self&&kind==='employees'){values.push(String(profile.name||''),selfLogin(profile));filter+=' AND '+ownLineSql('r','$'+(values.length-1),'$'+values.length);}
       if(self&&selfRequestKinds.includes(kind)){values.push(await ownEmployeeIds(profile));filter+=" AND (r.created_by=$5 OR r.data->>'employeeId'=ANY($"+values.length+"::text[]))";}

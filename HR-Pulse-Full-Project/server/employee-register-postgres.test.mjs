@@ -46,6 +46,11 @@ test('fresh database migration and 10,000-employee register stay within the API 
     for(const result of [page,scoped])assert(result.sourceColumns.some(column=>column.key==='DETAILS'));
     const search=await service.employeeMasterRegister(admin,new URLSearchParams('search=Employee+01000'));
     assert.equal(search.total,1);assert.equal(search.rows[0].employeeId,'CMLL1000');
+    // Smart Search (21 Dec 2026): any word order, dashes and capitals do not count, the site too, and the statement stays quick.
+    const started=Date.now();
+    for(const typed of ['01000 MECHANIC employee','site-a cmll-1000 01000','workshop (Employee01000)'])
+      assert.deepEqual((await service.employeeMasterRegister(admin,new URLSearchParams({search:typed}))).rows.map(row=>row.employeeId),['CMLL1000'],typed);
+    assert.ok(Date.now()-started<6000,`three searches took ${Date.now()-started} ms`);console.log('three searches',Date.now()-started,'ms');
     const empty=await service.employeeMasterRegister(admin,new URLSearchParams('search=no-such-employee'));
     assert.equal(empty.total,0);assert.deepEqual(empty.rows,[]);assert.deepEqual(empty.sites,page.sites);
     const exported=await service.employeeMasterRegister(admin,new URLSearchParams('export=1'));

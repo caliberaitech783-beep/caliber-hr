@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {CheckCheck,KeyRound,Lock,RefreshCw,Send,X} from 'lucide-react';
 import {api} from './api';
 import type {RectData,RectDay,RectPerson} from './Rectification';
@@ -57,7 +58,7 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
 
  const needle=search.trim().toLowerCase();
  const matching=rows.filter(({p,d,to:t})=>(!view||view.test(p,d))&&d.date>=from&&d.date<=to&&(!designation||p.designation===designation)&&(!gap||bioGap(d)===gap)&&(!change||t===change)
-  &&(lock===''||(lock==='locked')===d.locked)&&(!needle||[p.code,p.name].some(v=>v?.toLowerCase().includes(needle))));
+  &&(lock===''||(lock==='locked')===d.locked)&&matchesSmartSearch(needle,p.code,p.name));
  const chosen=rows.filter(r=>picked.has(r.key)),employees=new Set(chosen.map(r=>r.p.code)).size;
  const remarkOf=(r:Row)=>(picked.get(r.key)?.remark||'').trim()||common.trim();
  const toggle=(r:Row,on:boolean)=>setPicked(old=>{const next=new Map(old);if(on)next.set(r.key,next.get(r.key)||{remark:''});else next.delete(r.key);return next;});
@@ -114,7 +115,7 @@ export default function RectificationOtp({grant,site,data,saveAllSignal=0,import
    <label>Bio status<select aria-label="Bio status" value={gap} onChange={e=>setGap(e.target.value)}><option value="">All</option>{['MP · Single punch, Out missing','MP · Single punch, In missing','MP · Multiple punches',...Object.values(BIO_NAME)].map(g=><option key={g}>{g}</option>)}</select></label>
    <label>Change<select aria-label="Change" value={change} onChange={e=>setChange(e.target.value)}><option value="P">MP / HD / DO / HM / A → P</option><option value="MP">P* → bio status (take back)</option><option value="">All</option></select></label>
    <label>Day status<select aria-label="Day status" value={lock} onChange={e=>setLock(e.target.value)}><option value="open">Not locked</option><option value="locked">Locked days</option><option value="">All</option></select></label>
-   <label>Employee ID or name<input aria-label="Employee ID or name" type="search" value={search} placeholder="CMLL17824 or Abhishek" onChange={e=>setSearch(e.target.value)}/></label>
+   <label>Employee ID or name<input aria-label="Employee ID or name" type="search" data-smart-search value={search} placeholder="CMLL17824 or Abhishek" onChange={e=>setSearch(e.target.value)}/></label>
   </div>
   <div className="rect-otp-bar">
    <button type="button" onClick={()=>setPicked(old=>{const next=new Map(old);for(const r of matching)if(!next.has(r.key))next.set(r.key,{remark:''});return next;})} disabled={!matching.length}><CheckCheck/>Select all matching</button>

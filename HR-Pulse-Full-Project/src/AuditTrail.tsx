@@ -110,7 +110,7 @@ export default function AuditTrail({grant}:{grant:string}){
     {(listTab||tab==='users')&&<div className="at-filters">
       <label>From<input type="date" value={from} max={to} onChange={e=>setFrom(e.target.value||from)}/></label>
       <label>To<input type="date" value={to} min={from} max={today} onChange={e=>setTo(e.target.value||to)}/></label>
-      <label className="at-grow">Search<input type="search" placeholder="Employee ID, name, action, IP, reason…" value={typed} onChange={e=>setTyped(e.target.value)}/></label>
+      <label className="at-grow">Search<input data-smart-search type="search" placeholder="Employee ID, name, action, IP, reason…" value={typed} onChange={e=>setTyped(e.target.value)}/></label>
       <label>User<select value={user} onChange={e=>setUser(e.target.value)}><option value="">Everyone</option>{data?.users.map(u=><option key={u.actor} value={u.actor}>{u.name?`${u.name} (${u.actor})`:u.actor} · {u.count}</option>)}</select></label>
       <label>Module<select value={module} onChange={e=>setModule(e.target.value)}><option value="">All modules</option>{data?.modules.map(m=><option key={m.kind} value={m.kind}>{m.name} · {m.count}</option>)}</select></label>
       {listTab&&<label className="at-check"><input type="checkbox" checked={flagged} onChange={e=>setFlagged(e.target.checked)}/>Flagged only</label>}
