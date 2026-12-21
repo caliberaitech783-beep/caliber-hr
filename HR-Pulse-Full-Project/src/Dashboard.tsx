@@ -8,7 +8,7 @@ import DriverMaster from './DriverMaster';
 import BiometricLive from './BiometricLive';
 import LicenceCompliance from './LicenceCompliance';
 import PersonForm from './PersonForm';
-import LicenceUpdate,{type LicenceSaved} from './LicenceUpdate';
+import LicenceUpdate,{licenceWords,type LicenceDone,type LicenceState} from './LicenceUpdate';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './dashboard.css';
@@ -268,7 +268,7 @@ export function DetailView({detail,open}:{detail:Detail;open:Open}){
 export function Drill({grant,first,from,month,site,kind='all',drill,close}:{grant:string;first:ListSpec;from:string;month:string;site:string;kind?:string;drill?:[string,string][];close:()=>void}){
   const [trail,setTrail]=useState<{spec:ListSpec;title:string}[]>([{spec:first,title:''}]),[data,setData]=useState<Listing|null>(null),[error,setError]=useState(''),[find,setFind]=useState('');
   /* Update licence (LicenceUpdate.tsx): the line being updated, the lines whose OTP is waiting, what was saved, and a count that reads the list again. */
-  const [licence,setLicence]=useState(''),[waiting,setWaiting]=useState<Set<string>>(new Set()),[saved,setSaved]=useState(''),[again,setAgain]=useState(0);
+  const [licence,setLicence]=useState(''),[waiting,setWaiting]=useState<Map<string,LicenceState>>(new Map()),[saved,setSaved]=useState(''),[again,setAgain]=useState(0);
   const top=trail[trail.length-1],asked=JSON.stringify(top.spec);
   useEffect(()=>{
     let active=true;setData(null);setError('');setFind('');setLicence('');
@@ -284,13 +284,13 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   useEffect(()=>{
     if(!hasLicence)return;
     let active=true;
-    api<{waiting:string[]}>(grant,'licence-updates').then(out=>{if(active)setWaiting(new Set(out.waiting||[]));}).catch(()=>{});
+    api<{waiting:string[];kept?:string[]}>(grant,'licence-updates').then(out=>{if(active)setWaiting(new Map([...(out.kept||[]).map(id=>[id,'kept'] as const),...(out.waiting||[]).map(id=>[id,'otp'] as const)]));}).catch(()=>{});
     return()=>{active=false;};
   },[grant,hasLicence,again]);
   const personOf=(row:Row)=>String(row.open?.id||'');
-  const licenceAct=hasLicence?{label:'Licence',cell:(row:Row)=>row.licence&&personOf(row)?<button type="button" className="dash-licbtn" aria-label={`Update licence of ${String(row.code||'')} ${String(row.name||'')}`.trim()} onClick={()=>{setSaved('');setLicence(personOf(row));}}><IdCard aria-hidden="true"/>{waiting.has(personOf(row))?'Enter RHR OTP':'Update licence'}</button>:null}:undefined;
-  const licenceSaved=(done:LicenceSaved)=>{setLicence('');setSaved(`${done.first?'Saved, first entry':'RHR\'s OTP accepted'}: the licence of ${done.code} ${done.name} is now ${done.dlNo}, valid upto ${done.dlTillLabel}. The ${data?.detail?'card':'list below'} is read again.`);setAgain(count=>count+1);};
-  const licenceBox=licence&&<LicenceUpdate key={licence} grant={grant} person={licence} onClose={()=>setLicence('')} onWaiting={(person,on)=>setWaiting(current=>{const next=new Set(current);if(on)next.add(person);else next.delete(person);return next;})} onSaved={licenceSaved}/>;
+  const licenceAct=hasLicence?{label:'Licence',cell:(row:Row)=>row.licence&&personOf(row)?<button type="button" className="dash-licbtn" aria-label={`Update licence of ${String(row.code||'')} ${String(row.name||'')}`.trim()} onClick={()=>{setSaved('');setLicence(personOf(row));}}><IdCard aria-hidden="true"/>{waiting.get(personOf(row))==='otp'?'Enter RHR OTP':waiting.get(personOf(row))==='kept'?'Kept, OTP not sent':'Update licence'}</button>:null}:undefined;
+  const licenceSaved=(done:LicenceDone)=>{setLicence('');setSaved(`${licenceWords(done)} The ${data?.detail?'card':'list below'} is read again.`);setAgain(count=>count+1);};
+  const licenceBox=licence&&<LicenceUpdate key={licence} grant={grant} person={licence} onClose={()=>setLicence('')} onWaiting={(person,state)=>setWaiting(current=>new Map(current).set(person,state))} onSaved={licenceSaved}/>;
   const back=useCallback(()=>setTrail(current=>current.length>1?current.slice(0,-1):current),[]);
   useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key!=='Escape')return;if(trail.length>1)back();else close();};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[close,back,trail.length]);
   const push:Open=spec=>setTrail(current=>[...current,{spec,title:''}]);
@@ -318,7 +318,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
           {(data.breakups||[]).map(group=><div className="dash-psec" key={group.title}><h4>{group.title} · click one to narrow down</h4><Bars items={group.items} open={push}/></div>)}
           {saved&&<p className="dash-lic-done" role="status">{saved}</p>}
           {licenceBox}
-          <div className="dash-psec"><h4>The list{data.rows.some(row=>row.open)?' · click a name to open it':''}{hasLicence?' · Update licence takes the new DL number, saved after the RHR\'s OTP (a first entry at once)':''}</h4>
+          <div className="dash-psec"><h4>The list{data.rows.some(row=>row.open)?' · click a name to open it':''}{hasLicence?' · Update licence takes the new DL number, saved after the RHR\'s OTP, single or many together (a first entry at once)':''}</h4>
             {data.total>0?<><div className="dash-ptools"><input type="search" aria-label="Search in this list" data-smart-search placeholder="Search in this list…" value={find} onChange={event=>setFind(event.target.value)}/>
               <span>{needle?`${rows.length} of ${show(data.total)}`:`${show(data.total)} in all`}</span>
               <button type="button" disabled={!rows.length} onClick={()=>void downloadExcel(`${title||'dashboard-list'}.xlsx`.replace(/[\\/:*?"<>|·,]+/g,' ').replace(/\s+/g,' '),columns.map(column=>column.label),rows.map(row=>Object.fromEntries(columns.map(column=>[column.label,row[column.key]??'']))),{title:title||'Dashboard list',lines:needle?[`Search “${find}”`]:[]})}><Download aria-hidden="true"/>Export to Excel</button></div>

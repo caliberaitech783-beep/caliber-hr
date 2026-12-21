@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: many licence changes under one RHR OTP: preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;--good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a8231c;--badbg:#fde4e1}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.band{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-around;gap:10px 14px;background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:16px;margin:16px 0}
+.band div{text-align:center;padding:6px 14px;border-radius:14px}.band b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.band span{color:var(--ink2);font-size:14px}
+.band .new{background:var(--goodbg)}.band .new b{color:var(--good)}.band .wait{background:var(--warnbg)}.band .wait b{color:var(--warn)}.band .bad{background:var(--badbg)}.band .bad b{color:var(--bad)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:16px}
+@media(max-width:1050px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft)}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.tag{display:inline-block;background:var(--brand);color:#fff;border-radius:8px;padding:1px 9px;font-size:12.5px;margin-right:8px;vertical-align:2px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.name{color:var(--brand);font-weight:700}.sub{display:block;color:var(--ink2);font-size:13px}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;margin:1px 2px 1px 0}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.plain{background:var(--soft);color:var(--ink2)}
+.act{border:1px solid #cfc5e2;background:#fff;border-radius:10px;padding:6px 12px;font-weight:600;min-height:36px}
+.act.main{background:var(--brand);border-color:var(--brand);color:#fff}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:14px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+dialog{border:0;border-radius:18px;padding:0;width:min(560px,94vw);box-shadow:0 20px 60px #1f183055}
+dialog::backdrop{background:#1f183088}
+dialog h3{margin:0;padding:14px 18px;background:var(--soft);border-bottom:1px solid var(--line);font-size:17px}
+dialog .pad{display:grid;gap:10px}
+label{display:grid;gap:3px;font-size:13.5px;color:var(--ink2)}
+input{border:1px solid #cfc5e2;border-radius:10px;padding:8px 11px;color:var(--ink);min-height:40px}
+input[type=checkbox]{min-height:0;width:18px;height:18px;padding:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center}
+.note{background:var(--soft);border-radius:10px;padding:8px 11px;font-size:13.5px}
+.err{background:var(--badbg);color:var(--bad);border-radius:10px;padding:8px 11px;font-size:13.5px}
+.tg{background:#e7f3ff;border:1px solid #b9d8f5;border-radius:12px;padding:10px 13px;font:13.5px/1.45 Consolas,monospace;white-space:pre-wrap;color:#12314f;margin:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 18px;background:#fff7ea;border-bottom:1px solid var(--line)}
+.otp{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--goodbg)}
+.otp input{width:120px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.two{grid-template-columns:1fr}}
+.opt{border:1px solid var(--line);border-radius:12px;padding:10px 13px}.opt b{display:block}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview only.</b> The people, licence numbers and figures are made up. Nothing here is connected to HR Pulse, and no OTP is really sent. Press the buttons to see how it would work.</div>
+<div class="hero"><h1>Driving licence: many changes, one OTP from the RHR</h1>
+<p>Today every changed licence needs its own OTP. Here HR enters the renewed licences one by one, keeps them in a waiting list, ticks them and asks one OTP for the whole list.</p></div>
+
+<div class="band" id="band"></div>
+
+<div class="grid">
+ <div class="card"><h2><span class="tag">1</span>License Compliance › Expired · Dudhichua OB West<small>The same list as today. "Update licence" opens the same box; only its buttons change.</small></h2>
+  <div class="scroll"><table><thead><tr><th>Employee</th><th>Licence on record</th><th>Status</th><th>Licence</th></tr></thead><tbody id="people"></tbody></table></div>
+  <div class="pad hint">A driver with no licence on record still saves at once, without OTP ("Save licence"), as today.</div></div>
+
+ <div class="card"><h2><span class="tag">2</span>Licences waiting for RHR's OTP<small>New list, under Serial No. 4 License Compliance. Tick many and ask one OTP for all of them.</small></h2>
+  <div class="bar"><span id="count"></span><span class="row"><button class="act" id="all">Tick all</button><button class="act main" id="send">Send OTP for ticked</button></span></div>
+  <div id="otps"></div>
+  <div class="scroll"><table><thead><tr><th></th><th>Employee</th><th>Site · RHR</th><th>Licence: old → new</th><th>Status</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+  <div class="pad hint">Nothing is written to the Employee Master while a line waits here. The person stays under Expired until the right OTP.</div></div>
+</div>
+
+<div class="card" style="margin-top:18px"><h2><span class="tag">3</span>What the RHR gets on Telegram<small>One message for the list, each licence in full, old and new, then the OTP. Long lists go in parts, the OTP in the last.</small></h2>
+ <div class="pad"><pre class="tg" id="tg">Tick some licences and press "Send OTP for ticked" to see the message.</pre></div></div>
+
+<div class="card" style="margin-top:18px"><h2>What changes and what stays<small>One licence module, as now.</small></h2><div class="pad two">
+ <div class="opt"><b>Changes</b><span class="hint">The Update licence box gets a second button, "Keep in waiting list". A new waiting list under Serial No. 4 with tick boxes and "Send OTP for N ticked". One OTP saves the whole list.</span></div>
+ <div class="opt"><b>Stays</b><span class="hint">"Send OTP to RHR" for one person, as today. First entry without OTP. Update from Excel fills blanks only and never changes a licence on record. The same checks on the number and the date.</span></div>
+</div></div>
+
+<div class="card" style="margin-top:18px"><h2>Questions before I build it<small>My suggested answer is under each. Say "Yes, build it" to take all of them, or tell me what to change.</small></h2><div class="pad">
+ <div class="q"><b>1. Where is the waiting list?</b><span>Suggested: under Serial No. 4, License Compliance, named "Licences waiting for RHR's OTP". Apart from the employee form's waiting list under Serial No. 1, because a licence has its own rules. The other choice is one joint list for both.</span></div>
+ <div class="q"><b>2. Single or bulk?</b><span>Suggested: both, from the same box. "Send OTP to RHR" asks at once for this one person, as today; "Keep in waiting list" keeps it to be sent with others.</span></div>
+ <div class="q"><b>3. How many in one OTP, and for whom?</b><span>Suggested: 60 at most, as the employee form. One list is for one RHR: NCL sites Vinod Pinjarkar, WCL sites Virat Singh; an office or Lalpeth goes to both and either one's OTP is taken. Ticked people of two regions make two lists and two OTPs.</span></div>
+ <div class="q"><b>4. What does the RHR see?</b><span>Suggested: code, name, site, the licence on record and the new one, both in full (number and valid upto), and who asked. A DL number is not masked today, so the RHR can check it against the card.</span></div>
+ <div class="q"><b>5. The OTP itself?</b><span>Suggested: as today. Six digits, 15 minutes, five wrong tries, single use, entered by whoever asked or by the RHR. One change: today a new OTP can be asked once a minute for the same employee; for lists it would be once a minute for the login, as on the employee form. Sending a licence again replaces the OTP it was sent with; the others of that list go back to waiting.</span></div>
+ <div class="q"><b>6. What if a licence changed meanwhile?</b><span>Suggested: at the OTP each person is checked again. One whose licence on record is no longer what it was, or who has left, is named, stays in the list with the reason, and the rest are saved. A change waits any number of days, but a new date that has passed by then is refused.</span></div>
+ <div class="q"><b>7. Bulk from Excel too?</b><span>Suggested: no. An Excel that changes licences on record under one OTP could overwrite many valid licences from one wrong column. Excel keeps filling blanks only. Tell me if you want it anyway.</span></div>
+</div></div>
+</div>
+
+<dialog id="box"><h3 id="boxh"></h3><div class="pad">
+ <div class="note" id="boxrec"></div>
+ <label>New DL number<input id="dlno" maxlength="25" placeholder="e.g. MH34 20260012345"></label>
+ <label>New DL valid upto<input id="dltill" type="date"></label>
+ <div class="err" id="boxerr" hidden></div>
+ <div class="row"><button class="act" id="boxclose">Close</button><button class="act" id="boxkeep">Keep in waiting list</button><button class="act main" id="boxsend">Send OTP to RHR</button></div>
+ <div class="hint">Nothing is saved until the RHR's OTP.</div>
+</div></dialog>
+
+<script>
+const TODAY='2026-12-21';
+const people=[
+ {code:'CMLL90101',name:'SAMPLE DRIVER ONE',des:'TIPPER DRIVER',site:'Dudhichua OB West',rhr:'Vinod Pinjarkar',no:'UP64 20140031122',till:'2026-08-14'},
+ {code:'CMLL90102',name:'SAMPLE DRIVER TWO',des:'VOLVO DRIVER',site:'Dudhichua OB West',rhr:'Vinod Pinjarkar',no:'MP66 20110045510',till:'2026-10-02'},
+ {code:'CMLL90103',name:'SAMPLE OPERATOR ONE',des:'DOZER OPERATOR',site:'Dudhichua OB West',rhr:'Vinod Pinjarkar',no:'UP64 20090017744',till:'2026-11-19'},
+ {code:'CMLL90104',name:'SAMPLE DRIVER THREE',des:'TIPPER DRIVER',site:'Dudhichua OB West',rhr:'Vinod Pinjarkar',no:'BR24 20160098801',till:'2026-12-05'},
+ {code:'CMLL90105',name:'SAMPLE DRIVER FOUR',des:'WATER TANKER DRIVER',site:'Majri OB',rhr:'Virat Singh',no:'MH34 20120066230',till:'2026-09-30'},
+ {code:'CMLL90106',name:'SAMPLE OPERATOR TWO',des:'EXCAVATOR OPERATOR',site:'Majri OB',rhr:'Virat Singh',no:'',till:''},
+];
+// Two are kept already, so the list is not empty when the page opens.
+const waiting=[
+ {p:people[1],no:'MP66 20260045510',till:'2031-10-01',tick:false,batch:null,note:''},
+ {p:people[4],no:'MH34 20260066230',till:'2031-09-29',tick:false,batch:null,note:''},
+];
+const batches=[];let saved=0,open=null;
+const $=id=>document.getElementById(id);
+const day=iso=>iso?iso.slice(8)+'-'+iso.slice(5,7)+'-'+iso.slice(0,4):'not entered';
+const lic=(no,till)=>(no||'not entered')+' · upto '+day(till);
+const el=(tag,props={},kids=[])=>{const n=document.createElement(tag);Object.assign(n,props);for(const k of [].concat(kids))n.append(k);return n;};
+const waitOf=p=>waiting.find(w=>w.p===p);
+
+function draw(){
+ const expired=people.filter(p=>p.till&&p.till<TODAY).length;
+ $('band').replaceChildren(
+  el('div',{className:'bad'},[el('b',{textContent:expired}),el('span',{textContent:'Expired on record'})]),
+  el('div',{className:'wait'},[el('b',{textContent:waiting.length}),el('span',{textContent:"Waiting for RHR's OTP"})]),
+  el('div',{},[el('b',{textContent:batches.length}),el('span',{textContent:'OTPs out'})]),
+  el('div',{className:'new'},[el('b',{textContent:saved}),el('span',{textContent:'Saved now'})]));
+ $('people').replaceChildren(...people.map(p=>{
+  const w=waitOf(p),first=!p.till;
+  const state=w?el('span',{className:'chip warn',textContent:w.batch?'OTP sent':'Waiting for OTP'}):first?el('span',{className:'chip plain',textContent:'DL date not entered'}):p.till<TODAY?el('span',{className:'chip bad',textContent:'Expired'}):el('span',{className:'chip good',textContent:'Valid'});
+  const b=el('button',{className:'act',textContent:first?'Enter licence':w?'Change request':'Update licence'});b.onclick=()=>openBox(p);
+  return el('tr',{},[el('td',{},[el('span',{className:'name',textContent:p.name}),el('span',{className:'sub',textContent:p.code+' · '+p.des})]),el('td',{textContent:lic(p.no,p.till)}),el('td',{},state),el('td',{},b)]);}));
+ const ticked=waiting.filter(w=>w.tick);
+ $('count').textContent=waiting.length+' waiting · '+ticked.length+' ticked';
+ $('send').textContent=ticked.length?'Send OTP for '+ticked.length+' ticked':'Send OTP for ticked';$('send').disabled=!ticked.length;
+ $('all').disabled=!waiting.length;
+ $('list').replaceChildren(...(waiting.length?waiting.map(w=>{
+  const c=el('input',{type:'checkbox',checked:w.tick});c.setAttribute('aria-label','Tick '+w.p.name);c.onchange=()=>{w.tick=c.checked;draw();};
+  const rm=el('button',{className:'act',textContent:'Remove'});rm.onclick=()=>{waiting.splice(waiting.indexOf(w),1);clean();draw();};
+  return el('tr',{},[el('td',{},c),el('td',{},[el('span',{className:'name',textContent:w.p.name}),el('span',{className:'sub',textContent:w.p.code})]),
+   el('td',{},[w.p.site,el('span',{className:'sub',textContent:'RHR '+w.p.rhr})]),
+   el('td',{},[lic(w.p.no,w.p.till),el('span',{className:'sub',textContent:'→ '+lic(w.no,w.till)})]),
+   el('td',{},[el('span',{className:'chip '+(w.batch?'good':'warn'),textContent:w.batch?'OTP sent to '+w.p.rhr:'Waiting'}),w.note?el('span',{className:'sub',textContent:w.note}):'']),el('td',{},rm)]);})
+  :[el('tr',{},el('td',{colSpan:6,className:'hint',textContent:'Nothing is waiting. Press "Update licence" on the left and keep a change.'}))]));
+ $('otps').replaceChildren(...batches.map(b=>{
+  const inp=el('input',{maxLength:6,placeholder:'6 digits',inputMode:'numeric'});inp.setAttribute('aria-label','OTP from '+b.rhr);
+  const msg=el('span',{className:'hint'});
+  const go=el('button',{className:'act main',textContent:'Verify and save all '+b.rows.length});
+  go.onclick=()=>{if(inp.value!==b.otp){b.wrong++;msg.textContent=b.wrong>=5?'Too many wrong attempts. Ask for a new OTP.':'Wrong OTP. '+(5-b.wrong)+' attempts left.';if(b.wrong>=5)drop(b);return;}
+   for(const w of b.rows){w.p.no=w.no;w.p.till=w.till;waiting.splice(waiting.indexOf(w),1);saved++;}batches.splice(batches.indexOf(b),1);
+   $('tg').textContent="RHR's OTP accepted: "+b.rows.length+' licence'+(b.rows.length===1?'':'s')+' saved. They leave Expired on the left.';draw();};
+  const cancel=el('button',{className:'act',textContent:'Cancel this request'});cancel.onclick=()=>drop(b);
+  return el('div',{className:'otp'},[el('span',{},[el('b',{textContent:'OTP sent to '+b.rhr}),' · one list of '+b.rows.length+' · valid 15 minutes ']),inp,go,cancel,msg,el('span',{className:'hint',textContent:'(preview: the OTP is '+b.otp+')'})]);}));
+}
+function drop(b){for(const w of b.rows)w.batch=null;batches.splice(batches.indexOf(b),1);draw();}
+function clean(){for(const b of [...batches]){b.rows=b.rows.filter(w=>waiting.includes(w));if(!b.rows.length)batches.splice(batches.indexOf(b),1);}}
+function send(rows){
+ const groups=new Map();for(const w of rows){if(w.batch)drop(w.batch);if(!groups.has(w.p.rhr))groups.set(w.p.rhr,[]);groups.get(w.p.rhr).push(w);}
+ const texts=[];
+ for(const [rhr,list] of groups){const b={rhr,rows:list,otp:String(Math.floor(100000+Math.random()*900000)),wrong:0};batches.push(b);
+  for(const w of list){w.batch=b;w.tick=false;w.note='';}
+  texts.push('To '+rhr+':\n🪪 Driving licence: your OTP is needed\n'+list.length+' employee'+(list.length===1?'':'s')+' · asked by HR One\n\n'+
+   list.map((w,i)=>(i+1)+'. '+w.p.code+' · '+w.p.name+' · '+w.p.site+'\n   On record: '+lic(w.p.no,w.p.till)+'\n   New: '+lic(w.no,w.till)).join('\n')+
+   '\n\nOTP: '+b.otp+'\nValid for 15 minutes. Tell the OTP only if the list is right. Nothing changes in the Employee Master until it is entered in HR Pulse.');}
+ $('tg').textContent=texts.join('\n\n────────────\n\n');draw();
+}
+function openBox(p){
+ open=p;const w=waitOf(p),first=!p.till;
+ $('boxh').textContent=(first?'Enter licence':'Update licence')+' · '+p.name+' ('+p.code+')';
+ $('boxrec').textContent='On record: '+lic(p.no,p.till)+(first?'. First entry: saved at once, no OTP.':'. RHR: '+p.rhr+'.');
+ $('dlno').value=w?w.no:'';$('dltill').value=w?w.till:'';$('boxerr').hidden=true;
+ $('boxkeep').hidden=first;$('boxsend').textContent=first?'Save licence':'Send OTP to RHR';
+ $('box').showModal();
+}
+function take(sendNow){
+ const p=open,no=$('dlno').value.trim().toUpperCase().replace(/\s+/g,' '),till=$('dltill').value,err=$('boxerr');
+ const bad=!/^[A-Z0-9 -]{5,25}$/.test(no)?'DL number is 5 to 25 letters and digits.':!till?'Enter the new DL valid upto date.':till<TODAY?'This date is already over.':no===p.no&&till===p.till?'This is the licence already on record.':'';
+ if(bad){err.textContent=bad;err.hidden=false;return;}
+ $('box').close();
+ if(!p.till){p.no=no;p.till=till;saved++;$('tg').textContent='First entry of '+p.code+' '+p.name+' saved at once. No OTP was asked.';draw();return;}
+ let w=waitOf(p);if(w){if(w.batch)drop(w.batch);w.no=no;w.till=till;}else{w={p,no,till,tick:false,batch:null,note:''};waiting.push(w);}
+ if(sendNow)send([w]);else draw();
+}
+$('boxclose').onclick=()=>$('box').close();
+$('boxkeep').onclick=()=>take(false);
+$('boxsend').onclick=()=>take(true);
+$('all').onclick=()=>{const on=waiting.some(w=>!w.tick);for(const w of waiting)w.tick=on;draw();};
+$('send').onclick=()=>send(waiting.filter(w=>w.tick));
+draw();
+</script>
+</body></html>

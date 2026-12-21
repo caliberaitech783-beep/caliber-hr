@@ -148,6 +148,19 @@ export async function loadPeople(pool){
   return {sites,people,byId:new Map(people.flatMap(person=>[[person.id,person],...(person.joinedId?[[person.joinedId,person]]:[])]))};
 }
 
+/** One person's licence from the records themselves, by the same order as loadPeople (the joining form, an Edit of the
+    line, the workbook): {dlNo, dlTill, gone}. Update licence asks it afresh, because loadPeople's answer is kept minutes. */
+export function licenceOnRecord(line,form){
+  const data=line?.data||{},office=form?.data?.officeData&&typeof form.data.officeData==='object'?form.data.officeData:{},src={};
+  for(const sheet of Array.isArray(data.sources)?data.sources:[])for(const pair of Array.isArray(sheet?.fields)?sheet.fields:[]){
+    if(!Array.isArray(pair))continue;
+    const key=sourceKey(pair[0]),value=text(pair[1]);if(value&&!(src[key]>=value))src[key]=value;
+  }
+  const over=data.sourceOverrides&&typeof data.sourceOverrides==='object'?Object.fromEntries(Object.entries(data.sourceOverrides).map(([key,value])=>[sourceKey(key),value])):{};
+  const read=field=>first(office,OFFICE_KEYS[field])||first(over,SOURCE_KEYS[field])||first(src,SOURCE_KEYS[field]);
+  return {dlNo:read('dlNo'),dlTill:isoDate(read('dlTill')),gone:form?form.status==='INACTIVE':GONE.has(text(data.status).toUpperCase())};
+}
+
 /* The reads below each stand alone: one that fails (a table not made yet, a slow statement) gives null for its own
    part and the reason is logged; the page says that part could not be read. */
 export function reader(pool,log=console.error){
