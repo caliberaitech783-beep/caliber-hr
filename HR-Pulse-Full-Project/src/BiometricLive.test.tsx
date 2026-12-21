@@ -6,18 +6,19 @@ import {readTable} from './smartPrint/smartPrintModel';
 
 vi.mock('./api',async()=>({...await vi.importActual<typeof import('./api')>('./api'),api:vi.fn()}));
 const cells=(state:string,minutes:number)=>Array.from({length:24},(_,hour)=>hour<=10?{state,minutes,counted:60,silent:state==='amber'?['Workshop']:[]}:{state:'grey',minutes:0,counted:0});
-const machine=(key:string,name:string,state:string,tone:string)=>({key,name,location:'',serial:'SN'+key,state,firstContact:'2026-12-21T01:00:00Z',lastContact:'2026-12-21T04:00:00Z',cells:cells(tone,tone==='green'?60:0)});
+const machine=(key:string,name:string,state:string,tone:string)=>({key,name,location:'',serial:'SN'+key,state,firstContact:'2026-12-21T01:00:00Z',lastContact:'2026-12-21T04:00:00Z',cells:cells(tone,tone==='green'?60:0),
+  esslName:'eSSL '+name,downSince:state==='silent'?'2026-12-21T01:30:00Z':null,downMinutes:state==='silent'?180:0,reason:state==='silent'?'This machine or its cable.':'',answeredBy:state==='silent'?'System':'',outage:null as number|null});
 const outage={id:7,siteId:'s2',site:'Sasti OC',startedAt:'2026-12-21T01:30:00Z',endedAt:null,alerts:1,machines:['Gate'],systemHead:'unknown',systemHeadLabel:'Not known',systemProof:'likely',systemReason:'The machine stopped calling.',
   ackBy:'',ackAt:null,siteHead:'',siteHeadLabel:'',siteReason:'',siteBy:'',siteAt:null,decision:'',finalHead:'',finalHeadLabel:'',delayHeadLabel:'',decidedBy:'',decidedAt:null,decisionRemark:'',
   state:'waiting',stateLabel:'Waiting for the site\'s reason',counted:{key:'unknown',label:'Not known (likely)',firm:false},minutes:180,log:[{at:'2026-12-21T01:45:00Z',what:'opened',detail:''}]};
 const board=(canConfirm=false)=>({asOf:'21-12-2026 10:00 AM',now:'2026-12-21T04:30:00Z',date:'2026-12-21',today:'2026-12-21',nowHour:10,countingSince:'2026-12-21T00:00:00Z',lastCount:'2026-12-21T04:30:00Z',
-  rules:{liveWithinMinutes:3,alertHours:2,answerHours:12},heads:[{key:'power',name:'Power'},{key:'site-staff',name:'Site staff'},{key:'unknown',name:'Not known'}],canConfirm,everySite:true,
+  rules:{liveWithinMinutes:5,alertHours:2,answerHours:12},feed:{at:'2026-12-21T04:29:40Z',stale:false,devices:36,staleMinutes:5},heads:[{key:'power',name:'Power'},{key:'site-staff',name:'Site staff'},{key:'unknown',name:'Not known'}],canConfirm,everySite:true,
   told:{linked:['rohitkarade'],missing:['anoop']},
   sites:[{id:'s1',name:'Majri OC',status:'partly',statusLabel:'Partly live',total:2,connected:2,live:1,awaiting:0,noSerial:0,lastContact:'2026-12-21T04:29:00Z',silentMinutes:0,reason:'Workshop silent.',outage:null,lastImport:null,siteHr:['majri.hr'],
      cells:cells('amber',30),machines:[machine('a','Main gate','live','green'),machine('b','Workshop','silent','red')]},
     {id:'s2',name:'Sasti OC',status:'down',statusLabel:'Not live',total:1,connected:1,live:0,awaiting:0,noSerial:0,lastContact:'2026-12-21T01:30:00Z',silentMinutes:180,reason:'The machine stopped calling.',outage:7,lastImport:null,siteHr:[],
      cells:cells('red',0),machines:[machine('c','Gate','silent','red')]}],
-  outages:[outage],unknown:[{serial:'STRANGER9',firstSeen:'2026-12-21T02:00:00Z',lastSeen:'2026-12-21T04:00:00Z',hits:12}]});
+  outages:[outage],unknown:[{serial:'STRANGER9',name:'CHD M2 · STORE Chandrapur HO',lastPing:'2026-12-21T04:29:00Z',online:true,listed:true,firstSeen:'2026-12-21T02:00:00Z',lastSeen:'2026-12-21T04:00:00Z',hits:12}]});
 const month={asOf:'21-12-2026 10:00 AM',month:'2026-12',heads:[{key:'power',name:'Power'}],lines:[{site:'Sasti OC',outages:2,minutes:300,heads:{power:300},notAnswered:1,open:1,time:'5 h',average:'2 h 30 m',ack:'20 m'}]};
 let confirm=false;
 beforeEach(()=>{confirm=false;vi.mocked(api).mockReset();vi.mocked(api).mockImplementation(async(_grant,path,method)=>(method==='POST'?{ok:true}:String(path).includes('view=month')?month:board(confirm)) as never);});
@@ -33,7 +34,10 @@ it('is closed and reads nothing until serial number 3 is clicked',()=>{
 it('shows each site now, who is not on the bot, and the sites with no Site HR',async()=>{
   const {sites}=await start();
   const row=[...within(sites).getByRole('button',{name:'Sasti OC'}).closest('tr')!.querySelectorAll('td')].map(cell=>cell.textContent);
-  expect(row[0]).toBe('2');expect(row[3]).toBe('0 of 1');expect(row[6]).toBe('3 h');expect(row[8]).toBe('Not live');
+  expect(row[0]).toBe('2');expect(row[3]).toBe('0');expect(row[4]).toBe('1');expect(row[5]).toBe('Not live');expect(row[7]).toBe('3 h');
+  // The figures on top: machines, online, offline, and the sites by colour.
+  expect([...sites.querySelectorAll('.bl-band span')].map(one=>one.textContent)).toEqual(['3Machines','1Online','2Offline','0Sites live','1Sites partly live','1Sites not live']);
+  expect(within(sites).getByText(/1 machine offline: Workshop\. Press the site for each reason\./)).toBeInTheDocument();
   expect(within(sites).getByText(/Not on the CALIBER HR bot, so not told: anoop\./)).toBeInTheDocument();
   expect(within(sites).getByText(/No Site HR \(HR Manager\) is set.*Sasti OC/)).toBeInTheDocument();
   expect(screen.getByText('STRANGER9')).toBeInTheDocument();
@@ -111,16 +115,40 @@ it('words: hours, spans, and an hour still to come',()=>{
   expect(whyOf(board() as never,{site:'s1',hour:15}).lines).toEqual(['This hour is still to come.']);
 });
 
-it('shows how to connect a machine, to whom the steps went, and sends them again',async()=>{
-  const steps=['Give the machine internet.','Server Address hr-api-cmll-783.azurewebsites.net.'];
-  const waiting={...board().sites[0],id:'s3',name:'Gauri OC',status:'awaiting',statusLabel:'Awaiting contact',connected:0,live:0,awaiting:1,noSerial:1,siteHr:['gauri.hr'],connect:{sentAt:'2026-12-21T05:00:00Z',sentTo:['gauri.hr'],missing:[],by:'system',times:1},
-    machines:[{...machine('g','Gate','awaiting','grey')},{...machine('h','Office','no-serial','grey'),serial:''}]};
-  vi.mocked(api).mockImplementation(async(_grant,path,method)=>(method==='POST'?{ok:true,sent:['gauri.hr']}:String(path).includes('view=month')?month:{...board(),connectSteps:steps,sites:[...board().sites,waiting]}) as never);
+it('a site opens its machines: green or red, down since, down for, the reason and who answered',async()=>{
+  const seen=board();seen.sites[1].machines[0].outage=7;
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('view=month')?month:seen) as never);
+  const {sites,outages}=await start();
+  expect(screen.queryByRole('region',{name:'Machines of the site'})).toBeNull();
+  fireEvent.click(within(sites).getByRole('button',{name:'Majri OC'}));
+  const part=screen.getByRole('region',{name:'Machines of the site'});
+  expect(within(part).getByRole('heading',{name:/Machines of Majri OC.*2 machines · 1 online · 1 offline/})).toBeInTheDocument();
+  const rows=[...part.querySelectorAll('tbody tr')].map(row=>[...row.querySelectorAll('td')].map(cell=>cell.textContent));
+  expect(rows[0].slice(0,4)).toEqual(['1','Main gateeSSL: eSSL Main gate','SNa','Online']);expect(rows[0][5]).toBe('');
+  expect(rows[1].slice(1,4)).toEqual(['WorkshopeSSL: eSSL Workshop','SNb','Offline']);expect(rows[1][5]).toMatch(/21 Dec/);expect(rows[1].slice(6,9)).toEqual(['3 h','This machine or its cable.','System']);
+  expect(part.querySelector('tbody tr:nth-child(2) .bl-status')).toHaveClass('down');expect(part.querySelector('tbody tr:nth-child(1) .bl-status')).toHaveClass('live');
+  // Smart Print reads the machines of the site with their serial no.
+  expect(readTable(part.querySelector('table') as HTMLTableElement).rows).toHaveLength(2);
+  // A machine with a line for its reason opens it under Outages.
+  fireEvent.click(within(sites).getByRole('button',{name:'Sasti OC'}));
+  fireEvent.click(within(screen.getByRole('region',{name:'Machines of the site'})).getByRole('button',{name:'Write the reason'}));
+  expect(within(outages).getByLabelText('What caused it')).toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole('region',{name:'Machines of the site'})).getByRole('button',{name:/Back to all sites/}));
+  expect(screen.queryByRole('region',{name:'Machines of the site'})).toBeNull();
+});
+
+it('says when the eSSL list has not come, or has stopped coming; and lists what eSSL has that the Machine Master has not',async()=>{
+  const stopped={...board(),feed:{at:'2026-12-21T03:00:00Z',stale:true,devices:36,staleMinutes:5}};
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('view=month')?month:stopped) as never);
   const {sites}=await start();
-  expect(within(sites).getByText(/1 site has a machine that is not connected yet/)).toBeInTheDocument();
-  expect(within(sites).getByText(steps[1])).toBeInTheDocument();
-  expect(within(sites).getByText(/Gate: serial no\. SNg, has not called yet · Office: no serial no\. in the Machine Master/)).toBeInTheDocument();
-  fireEvent.click(within(sites).getByRole('button',{name:'Send again'}));
-  await vi.waitFor(()=>expect(api).toHaveBeenCalledWith('g','biometric-live/connect-steps','POST',{site:'s3'}));
-  expect(await within(sites).findByText(/Sent to gauri\.hr\./)).toBeInTheDocument();
+  expect(within(sites).getByRole('alert')).toHaveTextContent(/eSSL list not received since 21 Dec/);
+  expect(within(sites).queryByText(/Connect the machines/)).toBeNull();
+  const extra=screen.getByRole('region',{name:'In eSSL but not in the Machine Master'});
+  expect([...extra.querySelectorAll('tbody td')].map(cell=>cell.textContent).slice(0,4)).toEqual(['1','CHD M2 · STORE Chandrapur HO','STRANGER9','Online']);
+});
+
+it('before the program is installed on the eSSL server PC the page says so',async()=>{
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('view=month')?month:{...board(),feed:{at:null,stale:false,devices:0,staleMinutes:5}}) as never);
+  const {sites}=await start();
+  expect(within(sites).getByRole('alert')).toHaveTextContent(/has not been received yet/);
 });

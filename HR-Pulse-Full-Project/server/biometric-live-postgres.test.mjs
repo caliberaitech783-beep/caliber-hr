@@ -31,9 +31,11 @@ export async function bioLiveScenario(pool){
 
   let clock=new Date('2026-12-21T03:00:00Z'); // 08:30 in India
   const move=minutes=>{clock=new Date(clock.getTime()+minutes*60000);};
-  const queued=[];
-  const live=createBiometricLive(pool,{now:()=>new Date(clock),log:()=>{},extra:()=>'dhruv.p',
-    queue:async(db,key,actors,message,bot,markup)=>{queued.push({key,actors:[...actors],message,bot,markup});}});
+  // queued: the whole-site messages. machineQueued: one machine of a site down (to the Site HR only).
+  const queued=[],machineQueued=[],KEY='k'.repeat(40);
+  const live=createBiometricLive(pool,{now:()=>new Date(clock),log:()=>{},extra:()=>'dhruv.p',esslKey:()=>KEY,
+    queue:async(db,key,actors,message,bot,markup)=>{(/BIOMETRIC MACHINE/.test(message)?machineQueued:queued).push({key,actors:[...actors],message,bot,markup});}});
+  const whole=list=>list.filter(one=>!one.machineKey);
   const board=(profile=admin,date='')=>live.biometricLive(profile,'','GET',new URLSearchParams(date?'date='+date:''),{});
   const beat=async(...serials)=>{for(const serial of serials)await live.biometricLiveMachine('GET','/iclock/getrequest',call(serial));};
   /** minutes of running: the machines named call each minute, and the minute is counted. */
@@ -45,28 +47,9 @@ export async function bioLiveScenario(pool){
   assert.deepEqual(seen.sites.map(one=>[one.name,one.status]),[[majri.name,'awaiting'],[sasti.name,'awaiting']].sort((a,b)=>a[0].localeCompare(b[0])));
   await run(20);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM hr_bio_live_outages')).rows[0].n,0,'a site that never called gets no outage');
-  // The connection steps: once to the HR of each site with no machine in touch, and one list to the senior people.
-  assert.equal(queued.length,3);
-  // Sasti has no Site HR: its steps go to the senior people on the bot, to forward.
-  assert.deepEqual(queued[1].actors,['rohitkarade','vinodpinjarkar']);assert.match(queued[1].message,/^➡️ PLEASE FORWARD to the HR of SASTI[^\n]*no Site HR[\s\S]*🔌 CONNECT THE BIOMETRIC MACHINE[\s\S]*• Office: NO serial no\./);
-  queued.splice(1,1);
-  assert.deepEqual(queued[0].actors,['majri.hr']);assert.match(queued[0].key,new RegExp(`^bio-live:connect:${majri.id}:`));
-  assert.match(queued[0].message,/^🔌 CONNECT THE BIOMETRIC MACHINE TO HR PULSE\n📍 MAJRI/);assert.match(queued[0].message,/Server Address hr-api-cmll-783\.azurewebsites\.net/);
-  assert.match(queued[0].message,/• Main gate: serial no\. MAJ001\n• Workshop: serial no\. MAJ002/);
-  assert.deepEqual(queued[1].actors,['rohitkarade','vinodpinjarkar']);
-  assert.match(queued[1].message,/sent to majri\.hr/);assert.match(queued[1].message,/NOT sent to the site, no Site HR \(HR Manager\) set[^\n]*sent to you to forward[^\n]*1 of 2 machines with no serial no\./);
-  seen=await board();
-  assert.deepEqual(seen.sites.find(one=>one.id===majri.id).connect.sentTo,['majri.hr']);assert.equal(seen.sites.find(one=>one.id===sasti.id).connect.sentTo.length,0);
-  assert.equal(seen.connectSteps.length,5);
-  // Sent again from the screen: a login of the site, not inside 10 minutes; a site with no Site HR says so.
-  const again=input=>live.biometricLive(input.by,'connect-steps','POST',new URLSearchParams(),{site:input.site});
-  await assert.rejects(again({by:sastiHr,site:majri.id}),error=>error.status===403);
-  assert.deepEqual((await again({by:majriHr,site:majri.id})).sent,['majri.hr']);
-  await assert.rejects(again({by:majriHr,site:majri.id}),error=>error.status===429);
-  assert.deepEqual(seen.sites.find(one=>one.id===sasti.id).connect.forwardTo,['rohitkarade','vinodpinjarkar']);
-  assert.deepEqual(await again({by:rohit,site:sasti.id}),{ok:true,sent:[],forward:['rohitkarade','vinodpinjarkar'],missing:[]});
-  assert.equal(queued.length,4);assert.match(queued[3].message,/^➡️ PLEASE FORWARD/);
-  queued.length=0;
+  // No connection steps go any more: the machines stay pointed at eSSL.
+  assert.equal(queued.length,0);
+  await assert.rejects(live.biometricLive(majriHr,'connect-steps','POST',new URLSearchParams(),{site:majri.id}),error=>error.status===410);
 
   // The machines call. A serial the Machine Master does not know is listed, nothing more.
   await run(10,'MAJ001','maj002','SAS001','STRANGER9');
@@ -81,11 +64,15 @@ export async function bioLiveScenario(pool){
   // No punch and no old machine line was written by a call.
   for(const table of ['hr_attendance_punches','hr_dat_punches','hr_attendance_devices'])assert.equal((await pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n,0,table);
 
-  // One machine of Majri goes silent: amber, no outage, no Telegram.
+  // One machine of Majri goes silent: amber, a line for that machine after 15 minutes, no Telegram before 2 hours.
   await run(30,'MAJ001','SAS001');
   seen=await board();
   assert.equal(majriLine().status,'partly');assert.match(majriLine().reason,/Workshop silent while the site's other machines were in touch/);
-  assert.equal(seen.outages.length,0);assert.equal(queued.length,0);
+  assert.equal(whole(seen.outages).length,0);assert.equal(queued.length,0);assert.equal(machineQueued.length,0);
+  assert.equal(seen.outages.length,1);assert.equal(seen.outages[0].machine,'Workshop');assert.equal(seen.outages[0].systemHeadLabel,'Machine fault');
+  const workshop=()=>majriLine().machines.find(one=>one.name==='Workshop');
+  assert.equal(workshop().outage,seen.outages[0].id);assert.ok(workshop().downSince);assert.match(workshop().reason,/This machine or its cable/);assert.equal(workshop().answeredBy,'System');
+  assert.equal(majriLine().offline,1);
   const nineAm=majriLine().cells[9];
   assert.equal(nineAm.state,'amber');assert.deepEqual(nineAm.silent,['Workshop']);
   assert.equal(majriLine().machines.find(one=>one.name==='Main gate').cells[9].state,'green');
@@ -95,10 +82,10 @@ export async function bioLiveScenario(pool){
   await run(16,'SAS001');
   seen=await board();
   assert.equal(majriLine().status,'down');
-  assert.equal(seen.outages.length,1);
-  const outageId=seen.outages[0].id;
-  assert.equal(seen.outages[0].startedAt,silentFrom.toISOString(),'the outage starts at the last call, not when it was noticed');
-  assert.equal(seen.outages[0].state,'open');assert.equal(queued.length,0);
+  assert.equal(whole(seen.outages).length,1);
+  const outageId=whole(seen.outages)[0].id;
+  assert.equal(whole(seen.outages)[0].startedAt,silentFrom.toISOString(),'the outage starts at the last call, not when it was noticed');
+  assert.equal(whole(seen.outages)[0].state,'open');assert.equal(queued.length,0);
   await run(100,'SAS001');
   assert.equal(queued.length,0,'1 hour 56 minutes: not yet');
 
@@ -136,7 +123,7 @@ export async function bioLiveScenario(pool){
   const stopped=majriLine().cells.findIndex((cell,hour)=>hour>10&&cell.state==='grey');
   assert.ok(stopped>0,'an hour with nothing counted is grey');
   assert.equal(sastiLine().status,'live','Sasti called again within the minute');
-  assert.equal((await pool.query('SELECT count(*)::int AS n FROM hr_bio_live_outages')).rows[0].n,1,'the restart made no outage for Sasti');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM hr_bio_live_outages WHERE machine_key IS NULL')).rows[0].n,1,'the restart made no outage for Sasti');
 
   // Majri is back. Nothing for 10 minutes, then "live again".
   const backAt=new Date(clock.getTime()+60000);
@@ -147,6 +134,9 @@ export async function bioLiveScenario(pool){
   assert.match(queued[6].message,/^🟢 BIOMETRIC LIVE AGAIN\n📍 MAJRI/);assert.equal(queued[6].key,`bio-live:${outageId}:live`);
   seen=await board();
   assert.equal(majriLine().status,'partly','the Workshop machine is still silent, the site is no longer red');
+  // The Workshop machine alone: while the whole site was down its alert waited; now it goes, to the Site HR only.
+  assert.equal(machineQueued.length,1);assert.deepEqual(machineQueued[0].actors,['majri.hr']);
+  assert.match(machineQueued[0].message,/^🔴 BIOMETRIC MACHINE NOT LIVE\n📍 MAJRI[^\n]* · Workshop \(MAJ002\)/);
   const done=seen.outages.find(one=>one.id===outageId);
   assert.equal(done.endedAt,backAt.toISOString(),'ended when it first came back');
   assert.equal(done.state,'waiting');assert.equal(done.ackBy,'majri.hr');
@@ -169,7 +159,7 @@ export async function bioLiveScenario(pool){
   const decided=seen.outages.find(one=>one.id===outageId);
   assert.equal(decided.state,'confirmed');assert.equal(decided.finalHeadLabel,'Site staff');assert.equal(decided.decidedBy,'rohitkarade');assert.equal(decided.siteHeadLabel,'Power');
   await assert.rejects(post(majriHr,'reason',{id:outageId,head:'internet',reason:'It was the internet'}),error=>error.status===409);
-  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_audit WHERE kind='biometricLive'")).rows[0].n,4);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_audit WHERE kind='biometricLive'")).rows[0].n,2);
 
   // The month: one line for Majri, its hours under the confirmed head.
   const month=await live.biometricLive(admin,'','GET',new URLSearchParams('view=month'),{});
@@ -187,6 +177,34 @@ export async function bioLiveScenario(pool){
   const short=seen.outages.find(one=>one.siteId===sasti.id);
   assert.ok(short.endedAt);assert.equal(short.state,'short');assert.equal(queued.length,before);
   await assert.rejects(board(admin,'2027-01-01'),/last 3 months/);
+
+  // ---- The list from the eSSL server PC ----
+  const feed=(devices,key=KEY)=>live.biometricLiveFeed(key,{devices});
+  await assert.rejects(feed([],'wrong'.repeat(8)),error=>error.status===401);
+  await assert.rejects(live.biometricLiveFeed(KEY,{}),/Send \{devices/);
+  move(30);
+  const got=await feed([{serial:'MAJ001',name:'main gate majri',shortName:'MJR M1',secondsAgo:20},{serial:'maj002',name:'workshop',shortName:'MJR M2',secondsAgo:7200},
+    {serial:'SAS001',shortName:'SST M1',secondsAgo:40},{serial:'CHD0002',name:'STORE Chandrapur HO',shortName:'CHD M2',secondsAgo:15},{serial:'NEVER01',secondsAgo:null},{serial:'bad serial'}]);
+  assert.equal(got.devices,5);assert.equal(got.matched,3);assert.deepEqual(got.notInMachineMaster,['CHD0002','NEVER01']);
+  assert.deepEqual(await live.biometricLiveTick(),{done:true,watched:false},'30 minutes without a count: nothing is judged in that minute');
+  seen=await board();
+  assert.equal(seen.feed.stale,false);assert.equal(seen.feed.devices,5);assert.equal(seen.feed.at,clock.toISOString());
+  assert.equal(majriLine().status,'partly');assert.equal(sastiLine().status,'live');
+  assert.equal(majriLine().machines.find(one=>one.name==='Main gate').esslName,'MJR M1 · main gate majri');
+  assert.equal(majriLine().machines.find(one=>one.name==='Main gate').lastContact,new Date(clock.getTime()-20000).toISOString(),'last contact is the arrival less the seconds eSSL says');
+  const chd=seen.unknown.find(one=>one.serial==='CHD0002');
+  assert.equal(chd.name,'CHD M2 · STORE Chandrapur HO');assert.equal(chd.online,true);assert.equal(chd.listed,true);
+  assert.equal(seen.unknown.find(one=>one.serial==='NEVER01').online,false);
+  assert.equal(seen.unknown.find(one=>one.serial==='STRANGER9').listed,false,'the serial that only called the old door is not in the eSSL list');
+  // The list stops coming: nothing is counted or judged, and no machine turns red because of the link.
+  move(20);
+  assert.deepEqual(await live.biometricLiveTick(),{done:true,watched:false,feed:'stale'});
+  seen=await board();
+  assert.equal(seen.feed.stale,true);assert.equal(sastiLine().status,'live','shown as when the list last came');assert.equal(majriLine().status,'partly');
+  // It comes again: the machines are judged again at once.
+  await feed([{serial:'MAJ001',secondsAgo:5},{serial:'MAJ002',secondsAgo:9},{serial:'SAS001',secondsAgo:900}]);
+  seen=await board();
+  assert.equal(seen.feed.stale,false);assert.equal(majriLine().status,'live');assert.equal(sastiLine().status,'down');
 }
 
 // CI runs this only against its disposable PostgreSQL service, never production.

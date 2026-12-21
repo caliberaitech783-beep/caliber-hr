@@ -1,4 +1,4 @@
-import {Fragment,useEffect,useState,type FormEvent} from 'react';
+import {Fragment,useEffect,useRef,useState,type FormEvent} from 'react';
 import {ChevronDown,ChevronLeft,ChevronUp,RefreshCw} from 'lucide-react';
 import {api} from './api';
 import './driver-master.css';
@@ -10,18 +10,25 @@ import './biometric-live.css';
    site's reason within 12 hours, and Virat, Vinod or Rohit confirming it). Closed until it is clicked; nothing is read
    before that. The top table is the sites now; under it the hour by hour grid; a click on a box or a status says why;
    then the outages of the day with the site's reason and the confirmation, and the month's scorecard.
-   "Live" is the machine's own "I am alive" call to HR Pulse; attendance still comes from the .DAT import.
+   From the eSSL server (owner, 21 Dec 2026: "it should auto update in hr pulse all devices as per the essl app"; "after
+   clicking ... sasti it should drill down for all bio-matric machines installed in that location ... red and green
+   colour. if any device is red it should show the reason and the timing, from when it is down"; preview
+   docs/Biometric-Live-eSSL-Preview.html, "Yes, build it"). The machines call the eSSL server; a small program on that
+   PC sends eSSL's device list to HR Pulse every minute. A site of table A opens the machines of the site under it.
+   "Live" is eSSL hearing from the machine in the last 5 minutes; attendance still comes from the .DAT import.
    The server (server/biometric-live.mjs) decides everything; this file draws it and reads again every 5 minutes. */
 type Cell={state:'green'|'amber'|'red'|'grey';minutes:number;counted:number;silent?:string[]};
-type Machine={key:string;name:string;location:string;serial:string;state:'live'|'silent'|'awaiting'|'no-serial';firstContact:string|null;lastContact:string|null;cells:Cell[]};
+type Machine={key:string;name:string;location:string;serial:string;state:'live'|'silent'|'awaiting'|'no-serial';firstContact:string|null;lastContact:string|null;cells:Cell[];
+  esslName?:string;downSince?:string|null;downMinutes?:number;reason?:string;answeredBy?:string;outage?:number|null};
 type Site={id:string;name:string;status:'live'|'partly'|'down'|'awaiting'|'none';statusLabel:string;total:number;connected:number;live:number;awaiting:number;noSerial:number;lastContact:string|null;
-  silentMinutes:number;reason:string;outage:number|null;lastImport:string|null;siteHr:string[];cells:Cell[];machines:Machine[];connect?:{sentAt:string;sentTo:string[];missing:string[];by:string;times:number;forwardTo?:string[]}|null};
-type Outage={id:number;siteId:string;site:string;startedAt:string;endedAt:string|null;alerts:number;machines:string[];systemHeadLabel:string;systemProof:string;systemReason:string;ackBy:string;ackAt:string|null;
+  silentMinutes:number;reason:string;outage:number|null;lastImport:string|null;siteHr:string[];cells:Cell[];machines:Machine[];offline?:number};
+type Outage={id:number;siteId:string;site:string;machineKey?:string;machine?:string;startedAt:string;endedAt:string|null;alerts:number;machines:string[];systemHeadLabel:string;systemProof:string;systemReason:string;ackBy:string;ackAt:string|null;
   siteHead:string;siteHeadLabel:string;siteReason:string;siteBy:string;siteAt:string|null;decision:string;finalHead:string;finalHeadLabel:string;delayHeadLabel:string;decidedBy:string;decidedAt:string|null;decisionRemark:string;
   state:string;stateLabel:string;counted:{key:string;label:string;firm:boolean};minutes:number;log:{at:string;what:string;detail:string}[]};
 type Head={key:string;name:string;about?:string};
 type Board={asOf:string;now:string;date:string;today:string;nowHour:number;countingSince:string|null;lastCount:string|null;rules:{liveWithinMinutes:number;alertHours:number;answerHours:number};heads:Head[];
-  connectSteps?:string[];serverAddress?:string;canConfirm:boolean;everySite:boolean;told:{linked:string[];missing:string[]};sites:Site[];outages:Outage[];unknown:{serial:string;firstSeen:string;lastSeen:string;hits:number}[]};
+  feed?:{at:string|null;stale:boolean;devices:number;staleMinutes:number};canConfirm:boolean;everySite:boolean;told:{linked:string[];missing:string[]};sites:Site[];outages:Outage[];
+  unknown:{serial:string;name?:string;lastPing?:string|null;online?:boolean;listed?:boolean;firstSeen:string;lastSeen:string;hits:number}[]};
 type Line={site:string;outages:number;minutes:number;heads:Record<string,number>;notAnswered:number;open:number;time:string;average:string;ack:string};
 type Month={asOf:string;month:string;heads:Head[];lines:Line[]};
 type Picked={site:string;hour:number|null;machine?:string};
@@ -40,7 +47,8 @@ export const span=(minutes:number)=>{
   return [days?`${days} d`:'',hours?`${hours} h`:'',(!days&&rest)||(!days&&!hours)?`${rest} m`:''].filter(Boolean).join(' ');
 };
 const hoursOf=(minutes:number)=>minutes?(minutes/60).toFixed(1):'';
-const MACHINE_LABEL={live:'Live','silent':'Not live',awaiting:'Awaiting contact','no-serial':'No serial no. in Machine Master'} as const;
+const MACHINE_LABEL={live:'Online','silent':'Offline',awaiting:'Not in the eSSL list','no-serial':'No serial no. in Machine Master'} as const;
+const MACHINE_TONE={live:'live',silent:'down',awaiting:'awaiting','no-serial':'awaiting'} as const;
 const CELL_WORD={green:'Live the whole hour',amber:'Live for part of the hour',red:'Not live in this hour',grey:'Nothing counted'} as const;
 
 /** Why a box or a status is what it is: the words under the grid. */
@@ -53,7 +61,7 @@ export function whyOf(board:Board,picked:Picked):{title:string;tone:string;lines
     if(site.lastContact)lines.push(`Last contact: ${when(site.lastContact)}.`);
     if(site.status==='down')lines.push(`Not live for ${span(site.silentMinutes)}.`);
     if(site.reason)lines.push(site.reason);
-    if(site.status==='live')lines.push('Every connected machine called HR Pulse in the last few minutes.');
+    if(site.status==='live')lines.push('eSSL heard from every connected machine in the last few minutes.');
     for(const one of site.machines)lines.push(`${one.name}${one.serial?` (${one.serial})`:''}: ${MACHINE_LABEL[one.state]}${one.lastContact?`, last contact ${when(one.lastContact)}`:''}.`);
     return {title:`${name} · now · ${site.statusLabel}`,tone:site.status==='live'?'green':site.status==='partly'?'amber':site.status==='down'?'red':'grey',lines,outages:board.outages.filter(one=>one.siteId===site.id&&!one.endedAt)};
   }
@@ -61,11 +69,11 @@ export function whyOf(board:Board,picked:Picked):{title:string;tone:string;lines
   const inHour=board.outages.filter(one=>one.siteId===site.id&&Date.parse(one.startedAt)<to&&(!one.endedAt||Date.parse(one.endedAt)>=from));
   const lines:string[]=[];
   if(cell.state==='grey')lines.push(board.date===board.today&&picked.hour>board.nowHour?'This hour is still to come.':
-    !site.connected?'No machine of this site has called HR Pulse yet, so nothing is counted.':'Nothing was counted in this hour: it is before the machine\'s first contact, before counting began, or HR Pulse itself was not running.');
+    !site.connected?'No machine of this site is in the eSSL list yet, so nothing is counted.':'Nothing was counted in this hour: it is before the machine\'s first contact, before counting began, or the eSSL list was not coming to HR Pulse.');
   else{
     lines.push(`In touch ${cell.minutes} of the ${cell.counted} minutes counted.`);
-    if(cell.counted<55&&!(board.date===board.today&&picked.hour===board.nowHour))lines.push(`Only ${cell.counted} of 60 minutes were counted: HR Pulse itself was not running for the rest, or the machine first called in this hour.`);
-    if(cell.state==='green')lines.push('The machine called HR Pulse in every counted minute.');
+    if(cell.counted<55&&!(board.date===board.today&&picked.hour===board.nowHour))lines.push(`Only ${cell.counted} of 60 minutes were counted: the eSSL list was not coming to HR Pulse for the rest, or the machine first called in this hour.`);
+    if(cell.state==='green')lines.push('eSSL heard from the machine in every counted minute.');
     if(cell.state==='amber'&&'silent' in cell&&cell.silent?.length)lines.push(`Silent in this hour: ${cell.silent.join(', ')}.`);
     if(cell.state==='amber'&&!inHour.length)lines.push(machine?'The machine dropped for part of the hour: its power, its cable or the site\'s internet.':'Some machines were in touch, so the site\'s internet was working: look at the silent machine\'s power, cable or cloud server setting.');
     if(cell.state==='red'&&!inHour.length)lines.push('No call in this hour: the machine\'s power, its cable, the site\'s internet or its cloud server setting.');
@@ -125,33 +133,6 @@ function OutageDetail({grant,board,outage,saved}:{grant:string;board:Board;outag
   </div>;
 }
 
-/** The sites with a machine still to connect: the steps (done on the machine's own keypad at the site), each machine's
-    serial no., and to whom the steps went on the CALIBER HR bot (owner, 21 Dec 2026: "CONNECT THEM", "Yes, build and send"). */
-function ConnectSteps({grant,board,saved}:{grant:string;board:Board;saved:()=>void}){
-  const [busy,setBusy]=useState(''),[said,setSaid]=useState<{site:string;text:string;bad:boolean}|null>(null);
-  const waiting=board.sites.filter(site=>site.awaiting>0||site.noSerial>0);
-  if(!waiting.length||!board.connectSteps?.length)return null;
-  const send=async(site:Site)=>{
-    setBusy(site.id);setSaid(null);
-    try{const answer=await api<{sent:string[];forward?:string[]}>(grant,'biometric-live/connect-steps','POST',{site:site.id});setSaid({site:site.id,text:answer.sent.length?`Sent to ${answer.sent.join(', ')}.`:`The site's HR is not on the bot. Sent to ${(answer.forward||[]).join(', ')} to forward.`,bad:false});saved();}
-    catch(problem){setSaid({site:site.id,text:(problem as Error).message,bad:true});}finally{setBusy('');}
-  };
-  return <div className="bl-connect">
-    <h4>🔌 Connect the machines: {waiting.length} {waiting.length===1?'site has':'sites have'} a machine that is not connected yet</h4>
-    <p>A machine is connected on its own keypad at the site, about 2 minutes a machine. HR Pulse cannot do it from here.</p>
-    <ol>{board.connectSteps.map((step,index)=><li key={index}>{step}</li>)}</ol>
-    <div className="dash-scroll"><table className="dash-table dm-table">
-      <thead><tr><th className="num">Sr.</th><th>Site</th><th>Machines to connect</th><th>Steps sent on Telegram to</th><th>Sent on</th><th/></tr></thead>
-      <tbody>{waiting.map((site,index)=><tr key={site.id}><td className="num">{index+1}</td><td>{site.name}</td>
-        <td className="bl-reason">{site.machines.filter(machine=>machine.state==='awaiting'||machine.state==='no-serial').map(machine=>`${machine.name}: ${machine.serial?`serial no. ${machine.serial}, has not called yet`:'no serial no. in the Machine Master'}`).join(' · ')}</td>
-        <td className="bl-reason">{site.connect?.sentTo.length?site.connect.sentTo.join(', '):<b className="bl-bad">{site.siteHr.length?`Not sent: ${site.siteHr.join(', ')} not on the CALIBER HR bot`:'Not sent: no Site HR set'}{site.connect?.forwardTo?.length?`. Sent to ${site.connect.forwardTo.join(', ')} to forward`:''}</b>}</td>
-        <td>{site.connect?.sentTo.length||site.connect?.forwardTo?.length?when(site.connect.sentAt):''}</td>
-        <td><button type="button" className="dash-link" disabled={busy===site.id} onClick={()=>void send(site)}>{busy===site.id?'Sending…':site.connect?.sentTo.length?'Send again':'Send the steps'}</button>
-          {said?.site===site.id&&<small role={said.bad?'alert':'status'} className={said.bad?'bl-bad':''}> {said.text}</small>}</td></tr>)}</tbody>
-    </table></div>
-  </div>;
-}
-
 function Scorecard({grant,refresh}:{grant:string;refresh:number}){
   const [month,setMonth]=useState('');
   const {data,error,busy}=useLoad<Month>(grant,'biometric-live?view=month'+(month?'&month='+month:''),refresh,isMonth);
@@ -165,14 +146,19 @@ function Scorecard({grant,refresh}:{grant:string;refresh:number}){
       <tbody>{data.lines.map((line,index)=><tr key={line.site}><td className="num">{index+1}</td><td>{line.site}</td><td className="num">{line.outages}</td><td className="num">{hoursOf(line.minutes)}</td>
         {used.map(head=><td key={head.key} className="num">{hoursOf(line.heads[head.key]||0)}</td>)}<td className="num">{line.average}</td><td className="num">{line.ack}</td><td className="num">{line.notAnswered||''}</td><td className="num">{line.open||''}</td></tr>)}</tbody>
     </table></div>)}
-    <p className="dash-note">Each time a site's every connected machine was silent for 15 minutes or more. Hours are under the confirmed responsibility; until it is confirmed, under what the site says or the system finds, and "Not answered by site" once the site's time is over.</p>
+    <p className="dash-note">Each time a site's every connected machine was silent for 15 minutes or more; one machine down while the others of its site were online is not counted here. Hours are under the confirmed responsibility; until it is confirmed, under what the site says or the system finds, and "Not answered by site" once the site's time is over.</p>
   </section>;
 }
 
 function Report({grant,refresh,reload}:{grant:string;refresh:number;reload:()=>void}){
   const [date,setDate]=useState(''),[place,setPlace]=useState(''),[picked,setPicked]=useState<Picked|null>(null),[open,setOpen]=useState<number|null>(null);
   const {data,error,busy}=useLoad<Board>(grant,'biometric-live'+(date?'?date='+date:''),refresh,isBoard);
+  const machinesRef=useRef<HTMLElement>(null);
   if(!data)return <div className="dm-report">{error?<p role="alert" className="error">{error}</p>:<p className="dash-empty">Reading…</p>}</div>;
+  const openSite=(id:string)=>{setPlace(id);setPicked(null);window.setTimeout(()=>machinesRef.current?.scrollIntoView?.({behavior:'smooth',block:'start'}),0);};
+  const openOutage=(id:number)=>{setOpen(id);window.setTimeout(()=>document.getElementById('bl-outages')?.scrollIntoView?.({behavior:'smooth',block:'start'}),0);};
+  const all=data.sites.flatMap(one=>one.machines),online=all.filter(one=>one.state==='live').length,offline=all.filter(one=>one.state==='silent').length,count=(status:string)=>data.sites.filter(one=>one.status===status).length;
+  const feed=data.feed;
   const site=data.sites.find(one=>one.id===place),why=picked?whyOf(data,picked):null,hours=Array.from({length:24},(_,hour)=>hour);
   const pick=(next:Picked)=>setPicked(next);
   const box=(cell:Cell,siteId:string,hour:number,machine?:string)=><td key={hour} className={hour===data.nowHour?'bl-nowcol':''}>
@@ -183,21 +169,40 @@ function Report({grant,refresh,reload}:{grant:string;refresh:number;reload:()=>v
     <section className="dm-report" aria-label="Sites now">
       <h3><b data-smart-print-skip="">A</b>Sites now<small role="status">{busy?'Reading…':`as of ${data.asOf}`}</small></h3>
       {error&&<p role="alert" className="error">{error}</p>}
+      {feed&&!feed.at&&<p className="dash-not-read" role="alert">The eSSL device list has not been received yet. The small program must be installed once on the eSSL server PC (docs/essl-agent in the project); until then every machine is shown as not in the eSSL list.</p>}
+      {feed?.stale&&<p className="dash-not-read" role="alert">eSSL list not received since {when(feed.at)}. The machines are shown as they were then; nothing is counted or alerted until the program on the eSSL server PC sends again.</p>}
+      {data.sites.length>0&&<div className="bl-band" aria-label="Machines and sites now">
+        <span><b>{all.length}</b>Machines</span><span className="good"><b>{online}</b>Online</span><span className="bad"><b>{offline}</b>Offline</span>
+        <span className="good"><b>{count('live')}</b>Sites live</span><span className="warn"><b>{count('partly')}</b>Sites partly live</span><span className="bad"><b>{count('down')}</b>Sites not live</span></div>}
       {!data.sites.length?<p className="dash-empty">No machine of your sites is in the Machine Master (Biometric Attendance › Machine Master).</p>:<div className="dash-scroll"><table className="dash-table dm-table bl-sites">
-        <thead><tr><th className="num">Sr.</th><th>Site</th><th className="num">Machines</th><th className="num">Live now</th><th>Last contact</th><th>Not live since</th><th>Down for</th><th>Last .DAT import</th><th>Status</th><th>Reason</th></tr></thead>
-        <tbody>{data.sites.map((one,index)=><tr key={one.id}><td className="num">{index+1}</td>
-          <td><button type="button" className="dash-link" title="Click for the machines of this site" onClick={()=>{setPlace(one.id);setPicked(null);}}>{one.name}</button></td>
-          <td className="num">{one.total}</td><td className="num">{one.connected?`${one.live} of ${one.connected}`:'—'}</td><td>{when(one.lastContact)||'never'}</td>
-          <td>{one.status==='down'?when(one.lastContact):''}</td><td>{one.status==='down'?span(one.silentMinutes):''}</td><td>{when(one.lastImport)}</td>
+        <thead><tr><th className="num">Sr.</th><th>Site</th><th className="num">Machines</th><th className="num">Online</th><th className="num">Offline</th><th>Status</th><th>Not live since</th><th>Down for</th><th>Last .DAT import</th><th>Reason</th></tr></thead>
+        <tbody>{data.sites.map((one,index)=>{const off=one.machines.filter(machine=>machine.state==='silent');return <tr key={one.id} className={one.id===place?'bl-picked':''}><td className="num">{index+1}</td>
+          <td><button type="button" className="dash-link" title="Click for the machines of this site" aria-expanded={one.id===place} onClick={()=>openSite(one.id)}>{one.name}</button></td>
+          <td className="num">{one.total}</td><td className="num">{one.live}</td><td className="num">{off.length||''}</td>
           <td><button type="button" className={`bl-status ${one.status}`} title="Click for the reason" onClick={()=>pick({site:one.id,hour:null})}>{one.statusLabel}</button></td>
-          <td className="bl-reason">{one.reason}</td></tr>)}</tbody>
+          <td>{one.status==='down'?when(one.lastContact):''}</td><td>{one.status==='down'?span(one.silentMinutes):''}</td><td>{when(one.lastImport)}</td>
+          <td className="bl-reason">{one.status==='partly'?`${off.length} ${off.length===1?'machine':'machines'} offline: ${off.map(machine=>machine.name).join(', ')}. Press the site for each reason.`:one.reason}</td></tr>;})}</tbody>
       </table></div>}
-      <p className="dash-note">A machine is live when it called HR Pulse in the last {data.rules.liveWithinMinutes} minutes. A site is <b>Not live</b> (red) when every connected machine is silent, <b>Partly live</b> (orange) when some are.
-        Not live for {data.rules.alertHours} hours: Telegram to the site's HR and to {data.told.linked.join(', ')||'nobody yet'}, a reminder every {data.rules.alertHours} hours, and a message when it is live again.
+      <p className="dash-note">A machine is online when the eSSL server heard from it in the last {data.rules.liveWithinMinutes} minutes{feed?.at?` (list of ${feed.devices} devices, received ${when(feed.at)})`:''}. A site is <b>Live</b> (green) when every machine is online, <b>Not live</b> (red) when none is, <b>Partly live</b> (orange) when some are.
+        One machine offline for {data.rules.alertHours} hours: Telegram to the site's HR, then once a day. The whole site not live for {data.rules.alertHours} hours: Telegram to the site's HR and to {data.told.linked.join(', ')||'nobody yet'}, a reminder every {data.rules.alertHours} hours, and a message when it is live again.
         {data.told.missing.length>0&&<> <b>Not on the CALIBER HR bot, so not told: {data.told.missing.join(', ')}.</b></>} Attendance itself still comes from each machine's .DAT import.</p>
       {data.sites.some(one=>!one.siteHr.length)&&<p className="dash-not-read">No Site HR (HR Manager) is set in Approval Master › Hierarchy for: {data.sites.filter(one=>!one.siteHr.length).map(one=>one.name).join(', ')}. Their alerts go to the senior people only.</p>}
-      <ConnectSteps grant={grant} board={data} saved={reload}/>
     </section>
+
+    {site&&<section className="dm-report" aria-label="Machines of the site" ref={machinesRef}>
+      <h3><b data-smart-print-skip="">A2</b>Machines of {site.name}<small>{site.total} machines · {site.live} online · {site.machines.filter(machine=>machine.state==='silent').length} offline</small></h3>
+      <div className="dm-trail"><button type="button" className="dash-link" onClick={()=>{setPlace('');setPicked(null);}}><ChevronLeft aria-hidden="true"/>Back to all sites</button><span>/</span><b>{site.name}</b></div>
+      <div className="dash-scroll"><table className="dash-table dm-table bl-sites">
+        <thead><tr><th className="num">Sr.</th><th>Machine</th><th>Machine serial no.</th><th>Status</th><th>Last contact</th><th>Down since</th><th>Down for</th><th>Reason</th><th>Answered by</th><th/></tr></thead>
+        <tbody>{site.machines.map((machine,index)=><tr key={machine.key} className={machine.state==='silent'?'bl-open':''}><td className="num">{index+1}</td>
+          <td><b>{machine.name}</b>{machine.esslName&&<small className="bl-sub">eSSL: {machine.esslName}</small>}</td><td>{machine.serial||'Not in Machine Master'}</td>
+          <td><span className={`bl-status ${MACHINE_TONE[machine.state]}`}>{MACHINE_LABEL[machine.state]}</span></td><td>{when(machine.lastContact)||'never'}</td>
+          <td className={machine.downSince?'bl-bad':''}>{when(machine.downSince)}</td><td>{machine.downSince?span(machine.downMinutes||0):''}</td>
+          <td className="bl-reason">{machine.reason}</td><td className="bl-reason">{machine.answeredBy}</td>
+          <td>{machine.outage?<button type="button" className="dash-link" onClick={()=>openOutage(machine.outage as number)}>Write the reason</button>:null}</td></tr>)}</tbody>
+      </table></div>
+      <p className="dash-note">Green is online, red is offline. "System" is what HR Pulse works out by itself; the site's HR writes the real reason, and Virat Singh, Vinod Pinjarkar or Rohit Karade pass it. A machine gets its line for the reason once it is offline for 15 minutes.</p>
+    </section>}
 
     <section className="dm-report" aria-label="Hour by hour">
       <h3><b data-smart-print-skip="">B</b>Hour by hour{site?` · ${site.name}`:''}<small>{counted?'Counting began after this date':''}</small>
@@ -207,33 +212,35 @@ function Report({grant,refresh,reload}:{grant:string;refresh:number;reload:()=>v
         <thead><tr><th className="bl-sr">Sr.</th><th className="bl-name">{site?'Machine':'Site'}</th>{site&&<th className="bl-serial">Machine serial no.</th>}{hours.map(hour=><th key={hour} className={hour===data.nowHour?'bl-nowcol':''}>{hourLabel(hour)}</th>)}</tr></thead>
         <tbody>{site?site.machines.map((machine,index)=><tr key={machine.key}><td className="bl-sr">{index+1}</td><th title={machine.serial?`Serial no. ${machine.serial}`:'No serial no. in the Machine Master'}>{machine.name}<small>{MACHINE_LABEL[machine.state]}</small></th>
             <td className={machine.serial?'bl-serial':'bl-serial none'}>{machine.serial||'Not in Machine Master'}</td>{machine.cells.map((cell,hour)=>box(cell,site.id,hour,machine.key))}</tr>)
-          :data.sites.map((one,index)=><tr key={one.id}><td className="bl-sr">{index+1}</td><th><button type="button" className="dash-link" title="Click for the machines of this site" onClick={()=>{setPlace(one.id);setPicked(null);}}>{one.name}</button></th>{one.cells.map((cell,hour)=>box(cell,one.id,hour))}</tr>)}</tbody>
+          :data.sites.map((one,index)=><tr key={one.id}><td className="bl-sr">{index+1}</td><th><button type="button" className="dash-link" title="Click for the machines of this site" onClick={()=>openSite(one.id)}>{one.name}</button></th>{one.cells.map((cell,hour)=>box(cell,one.id,hour))}</tr>)}</tbody>
       </table></div>
-      <p className="dash-note">Each box: the minutes of that hour in touch. <span className="bl-key green">Green</span> the whole hour · <span className="bl-key amber">Orange</span> part of the hour, or only some machines · <span className="bl-key red">Red</span> not at all · <span className="bl-key grey">Grey</span> nothing counted (the hour is still to come, or HR Pulse was not running). Click a box for the reason. Read again every 5 minutes.</p>
+      <p className="dash-note">Each box: the minutes of that hour in touch. <span className="bl-key green">Green</span> the whole hour · <span className="bl-key amber">Orange</span> part of the hour, or only some machines · <span className="bl-key red">Red</span> not at all · <span className="bl-key grey">Grey</span> nothing counted (the hour is still to come, or the eSSL list was not coming). Click a box for the reason. Read again every 5 minutes.</p>
       {why&&<div className={`bl-why ${why.tone}`} role="status"><h4>{why.title}</h4>{why.lines.map((line,index)=><p key={index}>{line}</p>)}
-        {why.outages.map(outage=><p key={outage.id}><b>Outage from {when(outage.startedAt)}{outage.endedAt?` to ${when(outage.endedAt)}`:', still not live'} ({span(outage.minutes)}).</b> {outage.systemReason} {outage.siteAt?`The site says: ${outage.siteHeadLabel}. ${outage.siteReason}`:''} {outage.decidedAt?`Responsibility: ${outage.finalHeadLabel}.`:''} <button type="button" className="dash-link" onClick={()=>setOpen(outage.id)}>Open this outage</button></p>)}
+        {why.outages.map(outage=><p key={outage.id}><b>Outage from {when(outage.startedAt)}{outage.endedAt?` to ${when(outage.endedAt)}`:', still not live'} ({span(outage.minutes)}).</b> {outage.systemReason} {outage.siteAt?`The site says: ${outage.siteHeadLabel}. ${outage.siteReason}`:''} {outage.decidedAt?`Responsibility: ${outage.finalHeadLabel}.`:''} <button type="button" className="dash-link" onClick={()=>openOutage(outage.id)}>Open this outage</button></p>)}
       </div>}
     </section>
 
-    <section className="dm-report" aria-label="Outages">
+    <section className="dm-report" aria-label="Outages" id="bl-outages">
       <h3><b data-smart-print-skip="">C</b>Outages of {data.date===data.today?'today, and those still open':data.date.split('-').reverse().join('-')}<small>{data.outages.length} in all</small></h3>
-      {!data.outages.length?<p className="dash-empty">No site went not live.</p>:<div className="dash-scroll"><table className="dash-table dm-table">
-        <thead><tr><th className="num">Sr.</th><th>Site</th><th>Not live from</th><th>Live again</th><th>Down for</th><th className="num">Messages</th><th>On it</th><th>Counts as</th><th>Where it stands</th><th/></tr></thead>
-        <tbody>{data.outages.map((outage,index)=><Fragment key={outage.id}><tr className={outage.endedAt?'':'bl-open'}><td className="num">{index+1}</td><td>{outage.site}</td><td>{when(outage.startedAt)}</td><td>{outage.endedAt?when(outage.endedAt):'not yet'}</td><td>{span(outage.minutes)}</td>
+      {!data.outages.length?<p className="dash-empty">No site or machine went not live.</p>:<div className="dash-scroll"><table className="dash-table dm-table">
+        <thead><tr><th className="num">Sr.</th><th>Site</th><th>Machine</th><th>Not live from</th><th>Live again</th><th>Down for</th><th className="num">Messages</th><th>On it</th><th>Counts as</th><th>Where it stands</th><th/></tr></thead>
+        <tbody>{data.outages.map((outage,index)=><Fragment key={outage.id}><tr className={outage.endedAt?'':'bl-open'}><td className="num">{index+1}</td><td>{outage.site}</td><td>{outage.machine||'Whole site'}</td><td>{when(outage.startedAt)}</td><td>{outage.endedAt?when(outage.endedAt):'not yet'}</td><td>{span(outage.minutes)}</td>
           <td className="num">{outage.alerts||''}</td><td>{outage.ackBy?`${outage.ackBy}, ${when(outage.ackAt,false)}`:''}</td><td>{outage.counted.label}</td><td><span className={`bl-state ${outage.state}`}>{outage.stateLabel}</span></td>
           <td><button type="button" className="dash-link" aria-expanded={open===outage.id} onClick={()=>setOpen(open===outage.id?null:outage.id)}>{open===outage.id?'Close':'Open'}</button></td></tr>
-          {open===outage.id&&<tr className="bl-detail-row"><td colSpan={10}><OutageDetail grant={grant} board={data} outage={outage} saved={reload}/></td></tr>}</Fragment>)}</tbody>
+          {open===outage.id&&<tr className="bl-detail-row"><td colSpan={11}><OutageDetail grant={grant} board={data} outage={outage} saved={reload}/></td></tr>}</Fragment>)}</tbody>
       </table></div>}
       <p className="dash-note">The site writes its reason within {data.rules.answerHours} hours of the alert; after that the outage counts as "Not answered by site". Virat Singh, Vinod Pinjarkar or Rohit Karade pass the site's answer, or reject it and set the responsibility.</p>
     </section>
 
     <Scorecard grant={grant} refresh={refresh}/>
 
-    {data.everySite&&data.unknown.length>0&&<section className="dm-report" aria-label="Machines calling that are not in the Machine Master">
-      <h3><b data-smart-print-skip="">E</b>Machines calling HR Pulse that are not in the Machine Master<small>{data.unknown.length}</small></h3>
-      <div className="dash-scroll"><table className="dash-table dm-table"><thead><tr><th className="num">Sr.</th><th>Serial no. it sends</th><th>First seen</th><th>Last seen</th><th className="num">Calls noted</th></tr></thead>
-        <tbody>{data.unknown.map((one,index)=><tr key={one.serial}><td className="num">{index+1}</td><td>{one.serial}</td><td>{when(one.firstSeen)}</td><td>{when(one.lastSeen)}</td><td className="num">{one.hits}</td></tr>)}</tbody></table></div>
-      <p className="dash-note">Enter this serial no. against the right machine in Biometric Attendance › Machine Master, and the machine shows under its site within a minute.</p>
+    {data.everySite&&data.unknown.length>0&&<section className="dm-report" aria-label="In eSSL but not in the Machine Master">
+      <h3><b data-smart-print-skip="">E</b>In eSSL but not in HR Pulse's Machine Master<small>{data.unknown.length}</small></h3>
+      <div className="dash-scroll"><table className="dash-table dm-table"><thead><tr><th className="num">Sr.</th><th>Name in eSSL</th><th>Machine serial no.</th><th>Status</th><th>Last contact</th><th>Where from</th></tr></thead>
+        <tbody>{data.unknown.map((one,index)=><tr key={one.serial}><td className="num">{index+1}</td><td>{one.name||'—'}</td><td>{one.serial}</td>
+          <td>{one.listed?<span className={`bl-status ${one.online?'live':'down'}`}>{one.online?'Online':'Offline'}</span>:''}</td><td>{when(one.lastPing||null)||(one.listed?'never':when(one.lastSeen))}</td>
+          <td>{one.listed?'eSSL list':'Called HR Pulse itself earlier; not in the eSSL list'}</td></tr>)}</tbody></table></div>
+      <p className="dash-note">Enter this serial no. against the right machine of its site in Biometric Attendance › Machine Master, and the machine shows under its site within a minute.</p>
     </section>}
   </>;
 }

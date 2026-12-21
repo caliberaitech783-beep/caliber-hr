@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {once} from 'node:events';
 import {machineState,siteStatus,hourCell,systemFinding,alertsDue,alertText,liveText,answerState,countedHead,checkReason,checkDecision,scorecard,mayConfirm,extraLogins,duration,indiaTime,
- SENIOR_LOGINS,CONFIRM_LOGINS,ANSWER_HOURS,ALERT_EVERY_MINUTES,OPEN_AFTER_MINUTES} from './biometric-live-rules.mjs';
+ SENIOR_LOGINS,CONFIRM_LOGINS,ANSWER_HOURS,ALERT_EVERY_MINUTES,OPEN_AFTER_MINUTES,esslDevices,machineAlertsDue,machineAlertText,machineLiveText,machineFinding} from './biometric-live-rules.mjs';
 import {createBiometricLive,handshake} from './biometric-live.mjs';
 import {createApi} from './app.mjs';
 
@@ -12,10 +12,10 @@ const NOW=at('2026-12-21T10:00:00');
 const ago=minutes=>new Date(NOW.getTime()-minutes*60000).toISOString();
 const machine=(key,minutes,serial='SN'+key)=>({key,serial,lastContact:minutes===null?null:ago(minutes)});
 
-test('a machine is live for 3 minutes after its call, then silent; one that never called is only awaiting',()=>{
+test('a machine is live for 5 minutes after its call, then silent; one that never called is only awaiting',()=>{
  assert.equal(machineState(machine('a',1),NOW),'live');
- assert.equal(machineState(machine('a',3),NOW),'live');
- assert.equal(machineState(machine('a',4),NOW),'silent');
+ assert.equal(machineState(machine('a',5),NOW),'live');
+ assert.equal(machineState(machine('a',6),NOW),'silent');
  assert.equal(machineState(machine('a',null),NOW),'awaiting');
  assert.equal(machineState(machine('a',1,''),NOW),'no-serial');
 });
@@ -145,4 +145,37 @@ test('the door passes the call to Biometric Live without the body, over plain HT
   assert.deepEqual(seen,[['POST','/iclock/cdata','CEXJ1',0]]);
   assert.equal((await fetch(base+'/api/biometric-live',{headers:{'X-Forwarded-Proto':'https'}})).status,401,'the screen\'s read needs a sign-in');
  }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('the eSSL list: last contact is the arrival less the seconds eSSL says; a bad serial is left out, a repeat keeps the latest',()=>{
+ const read=esslDevices({devices:[{serial:'JNP1',name:'office staff',shortName:'GP M1',secondsAgo:30},{serial:'jnp1',secondsAgo:900},{serial:'bad serial',secondsAgo:1},{serial:'X2',secondsAgo:null},{serial:'X3',secondsAgo:-50}]},NOW);
+ assert.deepEqual(read.devices.map(one=>[one.serial,one.name,one.lastContact]),[['JNP1','GP M1 · office staff',ago(0.5)],['X2','',null],['X3','',NOW.toISOString()]]);
+ assert.match(esslDevices({},NOW).error,/Send \{devices/);
+ assert.match(esslDevices({devices:Array.from({length:501},(_,i)=>({serial:'S'+i}))},NOW).error,/At most 500/);
+});
+
+test('one machine of a site down: the Site HR is told at 2 hours, then once a day',()=>{
+ assert.equal(machineAlertsDue(ago(119),NOW),0);assert.equal(machineAlertsDue(ago(120),NOW),1);assert.equal(machineAlertsDue(ago(120+1439),NOW),1);assert.equal(machineAlertsDue(ago(120+1440),NOW),2);
+ assert.equal(machineFinding().head,'machine');
+ const text=machineAlertText({site:'Sasti OB',machine:'Gate',serial:'SAS001',startedAt:ago(125),now:NOW,reason:machineFinding().reason});
+ assert.match(text,/^🔴 BIOMETRIC MACHINE NOT LIVE\n📍 SASTI OB · Gate \(SAS001\)\nNot live since 21-12-2026 07:55 AM \(2 h 5 m\)/);
+ assert.match(machineAlertText({site:'Sasti OB',machine:'Gate',startedAt:ago(1600),now:NOW,number:2}),/Reminder 1/);
+ assert.match(machineLiveText({site:'Sasti OB',machine:'Gate',startedAt:ago(125),endedAt:ago(5)}),/^🟢 BIOMETRIC MACHINE LIVE AGAIN\n📍 SASTI OB · Gate\nBack at 21-12-2026 09:55 AM\nWas not live for 2 h/);
+});
+
+test('the eSSL list is posted with its own key, and needs no sign-in',async()=>{
+ const seen=[];
+ const service={async biometricLiveFeed(key,input){seen.push([key,input.devices.length]);return {ok:true};}};
+ const server=createApi({query:async()=>{},service,behindAzure:true});
+ server.listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${server.address().port}`,https={'X-Forwarded-Proto':'https','Content-Type':'application/json'};
+ try{
+  const r=await fetch(base+'/api/integrations/essl/devices',{method:'POST',headers:{...https,'X-ESSL-Key':'abc'},body:JSON.stringify({devices:[{serial:'A1',secondsAgo:5}]})});
+  assert.equal(r.status,200);assert.deepEqual(seen,[['abc',1]]);
+  assert.equal((await fetch(base+'/api/integrations/essl/devices',{headers:https})).status,405);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+ // A wrong or missing key, and a server with no key set.
+ const live=createBiometricLive({query:async()=>({rows:[]})},{now:()=>NOW,esslKey:()=>'k'.repeat(40)});
+ await assert.rejects(live.biometricLiveFeed('nope',{devices:[]}),error=>error.status===401);
+ await assert.rejects(live.biometricLiveFeed(undefined,{devices:[]}),error=>error.status===401);
+ await assert.rejects(createBiometricLive({},{esslKey:()=>''}).biometricLiveFeed('x',{devices:[]}),error=>error.status===503);
 });
