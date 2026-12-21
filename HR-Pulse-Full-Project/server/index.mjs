@@ -123,6 +123,8 @@ void applyIncrements();const incrementTimer=setInterval(applyIncrements,30*60*10
 let complianceReminding=false;const complianceTimer=setInterval(async()=>{if(complianceReminding)return;complianceReminding=true;try{await service.complianceReminders();}catch{console.error('Compliance reminders failed');}finally{complianceReminding=false;}},60*60*1000);complianceTimer.unref();
 // Task reminders on the CALIBER HR bot (the day's list from 9:00, late steps, no update), every 15 minutes, each once.
 let taskReminding=false;const taskTimer=setInterval(async()=>{if(taskReminding)return;taskReminding=true;try{await service.taskReminders();}catch{console.error('Task reminders failed');}finally{taskReminding=false;}},15*60*1000);taskTimer.unref();
+// Dashboard › Serial No. 3, Biometric Live (biometric-live.mjs): every minute, which machines are in touch; alerts on the CALIBER HR bot.
+let bioLiveTicking=false;const bioLiveTimer=setInterval(async()=>{if(bioLiveTicking)return;bioLiveTicking=true;try{await service.biometricLiveTick();}catch(error){console.error('Biometric Live minute failed:',error instanceof Error?error.message:error);}finally{bioLiveTicking=false;}},60_000);bioLiveTimer.unref();
 const refreshAssetReminders=()=>assetReminders(pool).catch(()=>console.error('Asset reminder refresh failed'));
 await refreshAssetReminders();
 const assetReminderTimer=setInterval(refreshAssetReminders,60*60*1000);assetReminderTimer.unref();

@@ -5,6 +5,7 @@ import {api} from './api';
 import {Approvals} from './Modules';
 import WorkingNow from './WorkingNow';
 import DriverMaster from './DriverMaster';
+import BiometricLive from './BiometricLive';
 import LicenceCompliance from './LicenceCompliance';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -340,6 +341,7 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
   const serial=open?.spec.k==='driverMaster'||open?.spec.k==='leftAdded'||open?.spec.k==='licenceCompliance';
   return <div className="dash ha">
     <DriverMaster grant={grant} open={openList}/>
+    <BiometricLive grant={grant}/>
     <LicenceCompliance grant={grant} open={openList}/>
     <div className="dash-hero">
       <div className="dash-herotop">

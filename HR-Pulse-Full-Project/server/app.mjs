@@ -22,10 +22,19 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
   // login and the system (IP, browser, device) it came from.
   return createServer((req,res)=>auditRun(requestContext(req,String(req.url||'').split('?')[0]),()=>handle(req,res)));
   async function handle(req,res){
-    // Biometric attendance was permanently removed. Old machines receive a terminal response; no data is read.
+    // Biometric attendance from the machines stays removed (owner, 28 Nov 2026): no punch is read here. The door is open
+    // again only for the machine's "I am alive" call (biometric-live.mjs; owner, 21 Dec 2026, Dashboard › Serial No. 3):
+    // plain text, no sign-in, plain HTTP allowed because many machines cannot do HTTPS. Whatever a machine sends is
+    // thrown away unread.
     if(/^\/iclock\//.test(req.url||'')){
-      const reply=(status,text)=>res.writeHead(status,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end(text);
-      return reply(410,'Biometric attendance has been permanently removed');
+      const reply=(status,text)=>{if(!res.headersSent)res.writeHead(status,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end(text);};
+      try{
+        req.on('error',()=>{});req.resume();
+        if(!service?.biometricLiveMachine)return reply(200,'OK');
+        const url=new URL(req.url,'http://localhost');
+        const out=await service.biometricLiveMachine(req.method,url.pathname,url.searchParams);
+        return reply(200,out.text);
+      }catch{return reply(200,'OK');}
     }
     // Azure App Service overwrites X-Forwarded-Proto with "https" on every HTTPS call but sends plain-HTTP calls
     // with no such header (seen 22 Nov 2026 once "HTTPS Only" was turned off for the machines). So behind Azure
@@ -219,6 +228,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // Payroll Management › Salary Increment (salary-increments.mjs, owner 9 Dec 2026): Office HR → RHR → Director.
       const salaryIncrements=path==='/api/salary-increments';
       // Payroll Management › Salary Hold (salary-hold.mjs): the six named logins only, checked again by the service.
+      // Dashboard › Serial No. 3, Biometric Live (biometric-live.mjs): the board, the site's reason, the confirmation.
+      const bioLive=path.match(/^\/api\/biometric-live(?:\/(reason|decide|on-it))?$/);
       const salaryHoldRoute=path.match(/^\/api\/salary-hold\/(sheets|review|hold|unhold|pass|approve|otp|otp-verify|otp-cancel)$/);
       // Payroll Management › Final Attendance Roster, view only (final-roster-view.mjs): Pulse-II decides who sees what.
       const finalRosterRoute=path.match(/^\/api\/final-roster\/(sites|site|final|lock|unlock|unlock\/verify)$/);
@@ -238,7 +249,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/loan-flows':'loanFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&!simple[path]&&!['/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!loanAction&&!salaryHoldRoute&&!bioLive&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&!simple[path]&&!['/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const signedIn=token&&await authenticate(token);
       if(!signedIn)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -308,6 +319,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(salaryIncrements&&req.method==='GET')result=await service.salaryIncrements(profile,url.searchParams);
       else if(salaryIncrements&&req.method==='POST')result=await service.salaryIncrementAction(profile,await body(req,400_000));
       else if(loanImport&&req.method==='POST')result=await service.importLoans(profile,await body(req,2_000_000));
+      else if(bioLive&&req.method===(bioLive[1]?'POST':'GET'))result=await service.biometricLive(profile,bioLive[1]||'',req.method,url.searchParams,bioLive[1]?await body(req,8_000):{});
       else if(salaryHoldRoute&&['GET','POST'].includes(req.method))result=await service.salaryHoldApi(profile,salaryHoldRoute[1],req.method,url.searchParams,req.method==='POST'?await body(req,16_000):{});
       else if(finalRosterRoute&&['GET','POST'].includes(req.method))result=await service.finalRosterApi(profile,finalRosterRoute[1],url.searchParams,req.method,req.method==='POST'?await body(req,8_000):{});
       else if(pulseSalaryRoute&&PULSE_SALARY_METHODS.includes(req.method))result=await service.pulseSalaryApi(profile,pulseSalaryRoute[1],req.method,url.searchParams,req.method==='GET'?undefined:await body(req,4_000_000));
