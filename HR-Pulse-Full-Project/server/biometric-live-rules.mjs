@@ -12,7 +12,18 @@
 // file). Asked on 21 Dec 2026, he chose to open the door again for the machine's "I am alive" call only: a machine of
 // the Machine Master that called in the last 3 minutes is live. No punch is taken from that line.
 
-export const LIVE_WITHIN_SECONDS=180;
+// From the eSSL server (owner, 21 Dec 2026, with eSSL's own dashboard showing 22 online and 14 offline while HR Pulse
+// showed every site grey: "it should auto update in hr pulse all devices as per the essl app"; shown
+// docs/Biometric-Live-eSSL-Preview.html with seven points, "Yes, build it"). The machines call eSSL, not HR Pulse, and
+// stay so. A small program on the eSSL server PC sends eSSL's device list every minute; a machine eSSL heard from in
+// the last 5 minutes is live. One machine down for 2 hours is told to the Site HR only.
+
+export const LIVE_WITHIN_SECONDS=300;
+/** The eSSL list not received for this long: nothing is judged, and the screen says so. */
+export const FEED_STALE_MINUTES=5;
+/** One machine of a site down: the Site HR is told at 2 hours, then once a day (the build's choice; the owner ruled only on the 2 hours). */
+export const MACHINE_REMIND_MINUTES=1440;
+export const FEED_MAX_DEVICES=500;
 /** A site silent this long gets an outage line (well before the 2-hour alert). */
 export const OPEN_AFTER_MINUTES=15;
 /** The alert at 2 hours, then a reminder every 2 hours. */
@@ -30,8 +41,8 @@ export const HEADS=[
  ['internet','Internet','The site\'s connection was down while the machine was on'],
  ['power','Power','Electricity failed at the site'],
  ['machine','Machine fault','Machine hung, memory full, clock wrong or hardware dead'],
- ['hr-pulse','HR Pulse / IT','HR Pulse\'s server, a release or a wrong setting on our side'],
- ['not-set-up','Not set up','Machine not connected to HR Pulse properly yet'],
+ ['hr-pulse','HR Pulse / IT','The eSSL server or its internet, HR Pulse\'s server, or a wrong setting on our side'],
+ ['not-set-up','Not set up','Machine not connected to the eSSL server properly yet'],
  ['unknown','Not known','The cause could not be found'],
 ];
 export const headLabel=key=>HEADS.find(([value])=>value===key)?.[1]||'';
@@ -88,7 +99,7 @@ export function hourCell(rows){
 export function systemFinding(site,others=[]){
  const connected=others.filter(other=>other.connected>0);
  const together=connected.length>=1&&connected.every(other=>other.status==='down'&&Math.abs(ms(other.lastContact)-ms(site.lastContact))<=5*60000);
- if(together)return {head:'hr-pulse',proof:'likely',reason:'Every connected site went silent in the same 5 minutes: HR Pulse\'s server, its address or a release, not this site.'};
+ if(together)return {head:'hr-pulse',proof:'likely',reason:'Every connected site went silent in the same 5 minutes: the eSSL server or its internet, not this site.'};
  if(site.connected>1)return {head:'unknown',proof:'likely',reason:`All ${site.connected} machines of the site stopped together: the site's power or internet, or the machines were switched off.`};
  return {head:'unknown',proof:'likely',reason:'The machine stopped calling: its power, its cable, the site\'s internet, or its cloud server setting.'};
 }
@@ -181,27 +192,41 @@ export function scorecard(outages,now){
   .sort((a,b)=>b.minutes-a.minutes||a.site.localeCompare(b.site));
 }
 
-// ---- Connecting a machine (owner, 21 Dec 2026: "all sites are showing grey, awaiting contact, CONNECT THEM"; then "Yes, build and send") ----
-// A machine is connected on its own keypad at the site; HR Pulse cannot do it from here. So the steps are on the screen
-// and go once to the HR of every site none of whose machines has called yet, with that site's machines.
-export const SERVER_ADDRESS='hr-api-cmll-783.azurewebsites.net';
-export const CONNECT_AGAIN_MINUTES=10;
-export const CONNECT_STEPS=[
- 'Give the machine internet: Menu › Comm. › Ethernet, DHCP ON (or set a gateway and DNS, for example 8.8.8.8).',
- `Menu › Comm. › Cloud Server Setting (ADMS): Enable Domain Name ON, Server Address ${SERVER_ADDRESS}, Server Port 443 with HTTPS ON (a machine with no HTTPS option: port 80), Proxy Server OFF.`,
- 'Read the serial no. of the machine: Menu › System Info › Device Info.',
- 'Restart the machine.',
- 'In HR Pulse › Biometric Attendance › Machine Master, enter that serial no. against the machine.'];
-const machineLine=machine=>`• ${machine.name}: ${machine.serial?`serial no. ${machine.serial}`:'NO serial no. in the Machine Master'}`;
-export function connectText({site,machines=[]}){
- return ['🔌 CONNECT THE BIOMETRIC MACHINE TO HR PULSE',`📍 ${String(site||'').toUpperCase()}`,'No machine of this site is in touch with HR Pulse yet. Please do this on each machine today (about 2 minutes a machine):','',
-  ...CONNECT_STEPS.map((step,index)=>`${index+1}. ${step}`),'',`Machines of the site (${machines.length}):`,...machines.slice(0,30).map(machineLine),'',
-  'Within 2 minutes the site turns green on HR Pulse › Dashboard › Serial No. 3, Biometric Live. Attendance is still taken from the .DAT import; this only shows that the machine is alive.'].join('\n');
+// ---- One machine of a site down while its other machines are in touch ----
+export const machineFinding=()=>({head:'machine',proof:'likely',reason:'This machine or its cable: the other machines of the site are online, so the site\'s internet is working.'});
+/** 1 at 2 hours, then one more each day. */
+export function machineAlertsDue(startedAt,now){
+ const minutes=minutesBetween(startedAt,now);
+ return minutes<ALERT_EVERY_MINUTES?0:1+Math.floor((minutes-ALERT_EVERY_MINUTES)/MACHINE_REMIND_MINUTES);
 }
-/** Put before the steps when the Site HR is not on the bot and they go to others to pass on. */
-export const forwardNote=(site,siteHr)=>`➡️ PLEASE FORWARD to the HR of ${String(site||'').toUpperCase()}: ${siteHr.length?`${siteHr.join(', ')} ${siteHr.length===1?'is':'are'} not on the CALIBER HR bot`:'no Site HR (HR Manager) is set for this site in Approval Master › Hierarchy'}, so the bot cannot reach the site.\n\n`;
-export function connectSummaryText(lines){
- return ['🔌 BIOMETRIC LIVE: connection steps sent',`Sites with no machine in touch yet: ${lines.length}`,'',
-  ...lines.map((line,index)=>`${index+1}. ${line.site}: ${line.sent.length?`sent to ${line.sent.join(', ')}`:(line.siteHr.length?`NOT sent to the site, ${line.siteHr.join(', ')} not on the CALIBER HR bot`:'NOT sent to the site, no Site HR (HR Manager) set in Approval Master › Hierarchy')+(line.forward?.length?'; sent to you to forward':'')}${line.noSerial?` · ${line.noSerial} of ${line.total} machines with no serial no.`:''}`),'',
-  'Each machine is set on its own keypad at the site. The steps are also on Dashboard › Serial No. 3.'].join('\n').slice(0,3900);
+export function machineAlertText({site,machine,serial='',startedAt,now,reason='',number=1,ackBy=''}){
+ return [number<=1?'🔴 BIOMETRIC MACHINE NOT LIVE':`🔴 BIOMETRIC MACHINE NOT LIVE · Reminder ${number-1}`,`📍 ${String(site).toUpperCase()} · ${machine}${serial?` (${serial})`:''}`,
+  `Not live since ${indiaTime(startedAt)} (${duration(minutesBetween(startedAt,now))})`,reason?`Likely cause: ${reason}`:'',ackBy?`On it: ${ackBy}`:'',
+  number<=1?'The other machines of the site are online. Please write the reason in HR Pulse › Dashboard › Serial No. 3 within 12 hours. A reminder goes once a day until it is live.':''].filter(Boolean).join('\n');
+}
+export function machineLiveText({site,machine,startedAt,endedAt}){
+ return ['🟢 BIOMETRIC MACHINE LIVE AGAIN',`📍 ${String(site).toUpperCase()} · ${machine}`,`Back at ${indiaTime(endedAt)}`,`Was not live for ${duration(minutesBetween(startedAt,endedAt))} (from ${indiaTime(startedAt)})`].join('\n');
+}
+
+// ---- The device list the program on the eSSL server PC sends ----
+const SERIAL=/^[A-Za-z0-9_.-]{1,40}$/;
+const words=value=>String(value??'').replace(/[\u0000-\u001f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80);
+/** input: {devices:[{serial,name,shortName,secondsAgo}]}. secondsAgo is how long ago eSSL heard from the machine, worked
+    out on the eSSL PC itself, so a wrong clock or time zone there cannot move the time: last contact = when the list
+    arrived − secondsAgo. A machine eSSL never heard from has secondsAgo null. Returns {devices} or {error}. */
+export function esslDevices(input,receivedAt){
+ const list=input?.devices;
+ if(!Array.isArray(list))return {error:'Send {devices:[{serial,name,shortName,secondsAgo}]}.'};
+ if(list.length>FEED_MAX_DEVICES)return {error:`At most ${FEED_MAX_DEVICES} devices.`};
+ const seen=new Map();
+ for(const item of list){
+  const serial=String(item?.serial??'').trim();
+  if(!SERIAL.test(serial))continue;
+  const ago=item?.secondsAgo===null||item?.secondsAgo===undefined||item?.secondsAgo===''?NaN:Number(item.secondsAgo);
+  const lastContact=Number.isFinite(ago)?new Date(ms(receivedAt)-Math.min(Math.max(0,ago),3650*86400)*1000).toISOString():null;
+  const name=[words(item?.shortName),words(item?.name)].filter(Boolean).join(' · ');
+  const key=serial.toLowerCase(),before=seen.get(key);
+  if(!before||(lastContact&&(!before.lastContact||lastContact>before.lastContact)))seen.set(key,{serial,key,name,lastContact});
+ }
+ return {devices:[...seen.values()]};
 }

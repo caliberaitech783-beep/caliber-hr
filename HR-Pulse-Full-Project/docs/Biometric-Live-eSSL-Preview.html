@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: Biometric Live from the eSSL server: preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;--good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a8231c;--badbg:#fde4e1}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.band button{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:12px 14px;text-align:left}
+.band b{display:block;font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}.band span{color:var(--ink2);font-size:13.5px}
+.band .g{background:var(--goodbg);border-color:#bfe6cd}.band .g b{color:var(--good)}
+.band .r{background:var(--badbg);border-color:#f3c1bc}.band .r b{color:var(--bad)}
+.band .o{background:var(--warnbg);border-color:#f3d6a3}.band .o b{color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-top:16px;scroll-margin-top:10px}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft);display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.tag{display:inline-block;background:var(--brand);color:#fff;border-radius:8px;padding:1px 9px;font-size:12.5px;margin-right:8px;vertical-align:2px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:900px}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.picked td{background:#f3eefc}
+.name{color:var(--brand);font-weight:700;border:0;background:none;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.sub{display:block;color:var(--ink2);font-size:13px}
+.chip{display:inline-block;border-radius:999px;padding:2px 11px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.plain{background:var(--soft);color:var(--ink2)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:0}
+.dot.good{background:#12a35c}.dot.bad{background:#d8372e}
+.act{border:1px solid #cfc5e2;background:#fff;border-radius:10px;padding:6px 12px;font-weight:600;min-height:36px;font-size:14px}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:13.5px}
+.why{font-size:13.5px}.why b{color:var(--bad)}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin:10px 0}
+.q b{display:block}.q span{color:var(--good);font-weight:600}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.flow div{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.flow i{font-style:normal;color:var(--ink2)}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview with sample figures.</b> Machine names, timings and reasons below are made up to show how the page will work. Nothing is live yet.</div>
+<div class="hero"><h1>Biometric Live: every machine, from the eSSL server</h1>
+<p>Site-wise → machine-wise. Green is online, red is offline, with the reason and since when. Updated by itself every minute from eSSL.</p></div>
+
+<div class="band" id="band"></div>
+
+<div class="card" id="s1"><h2><span><span class="tag">Step 1</span>Sites now <small>as of 21-12-2026 04:50 PM · read from eSSL 20 seconds ago · press a site to see its machines</small></span></h2>
+<div class="scroll"><table><thead><tr><th>Sr.</th><th>Site</th><th class="n">Machines</th><th class="n">Online</th><th class="n">Offline</th><th>Status</th><th>Not live since</th><th>Down for</th><th>Reason</th></tr></thead><tbody id="sites"></tbody></table></div>
+<div class="pad hint">Site <span class="chip good">Live</span> every machine online · <span class="chip warn">Partly live</span> some machines offline · <span class="chip bad">Not live</span> every machine offline. A machine is online when eSSL heard from it in the last 5 minutes.</div></div>
+
+<div class="card" id="s2" hidden><h2><span><span class="tag">Step 2</span><span id="s2t"></span> <small id="s2s"></small></span><button class="act" id="back">← Back to Step 1</button></h2>
+<div class="scroll"><table><thead><tr><th>Sr.</th><th>Machine</th><th>Serial no.</th><th>Status</th><th>Last contact</th><th>Down since</th><th>Down for</th><th>Reason</th><th>Answered by</th></tr></thead><tbody id="machines"></tbody></table></div>
+<div class="pad hint">"System finds" is what HR Pulse works out by itself. The site's HR writes the real reason; Virat Singh, Vinod Pinjarkar or Rohit Karade pass it, as already built.</div></div>
+
+<div class="card"><h2><span><span class="tag">New</span>In eSSL but not in HR Pulse's Machine Master <small>these are shown here until someone adds them to a site</small></span></h2>
+<div class="scroll"><table><thead><tr><th>Sr.</th><th>Name in eSSL</th><th>Serial no.</th><th>Status</th><th>Last contact</th><th>What to do</th></tr></thead><tbody>
+<tr><td>1</td><td><b>CHD M2</b><span class="sub">STORE LOCATION Chandrapur HO</span></td><td>JNP2242100332</td><td><span class="chip good"><span class="dot good"></span>Online</span></td><td>21 Dec, 4:50 pm</td><td>Add it in Biometric Attendance › Machine Master against its site</td></tr>
+</tbody></table></div></div>
+
+<div class="card"><h2><span>How it updates by itself</span></h2><div class="pad">
+<div class="flow"><div>Machines at the sites</div><i>→ call as today →</i><div>eSSL server PC</div><i>→ small program, every minute →</i><div>HR Pulse</div><i>→</i><div>This page, Telegram alerts, month scorecard</div></div>
+<p class="hint">The machines are not touched and eSSL keeps working as today. The program only reads the device list (serial no., name, last contact). It reads no punch; attendance stays from the .DAT import. If the program itself stops sending for 5 minutes, the page says "eSSL list not received since …" in place of showing every machine red.</p></div></div>
+
+<div class="card"><h2><span>Seven points to confirm <small>each with what I suggest</small></span></h2><div class="pad">
+<div class="q"><b>1. Where is it?</b><span>Suggested: it replaces today's Biometric Live (Serial No. 3 on the HR dashboard). If "P-1" is another place, tell me where.</span></div>
+<div class="q"><b>2. When is a machine red?</b><span>Suggested: no contact with eSSL for 5 minutes (short internet blinks do not turn it red).</span></div>
+<div class="q"><b>3. What is the reason of a red machine?</b><span>Suggested: the system proposes (whole site down: site internet or power; one machine down: that machine or its cable; every site down: eSSL server), and the Site HR writes the real one within 12 hours, as already built.</span></div>
+<div class="q"><b>4. Telegram for one machine down?</b><span>Suggested: yes, after 2 hours, to the Site HR only. Whole site down for 2 hours goes to the seniors too, with reminders every 2 hours, as today.</span></div>
+<div class="q"><b>5. The grey "Connect the machines" box</b><span>Suggested: removed. The machines stay pointed at eSSL.</span></div>
+<div class="q"><b>6. Hour by hour grid and the month scorecard</b><span>Suggested: kept, filled from eSSL's contact times, machine-wise under each site.</span></div>
+<div class="q"><b>7. Who installs the small program on the eSSL server PC?</b><span>Suggested: your IT person, once, about 15 minutes; I will give the file and steps. I need to know whether eSSL's database is SQL Server.</span></div>
+</div></div>
+</div>
+<script>
+const R={net:'Site internet or power (system finds: every machine of the site went silent together)',one:'This machine or its cable (system finds: other machines of the site are online)'};
+const m=(n,f,s,off,since,forT,why,by)=>({n,f,s,off,since,forT,why,by});
+const on='21 Dec, 4:50 pm';
+const sites=[
+ {site:'Dhoptala OB 2nd',ms:[m('DHP M1','driver oprator dhp','JNP2242101100'),m('DHP M2','general staff','CEXJ230861482',1,'21 Dec, 11:42 am','5 h 08 m','Power adapter burnt, replacement asked from store','Site HR · waiting for RHR')]},
+ {site:'Dudhichua OB East',ms:[m('DCE M1','tipper driver','JNP2254200050',1,'21 Dec, 2:05 pm','2 h 45 m',R.net,'System · site to answer by 22 Dec, 4:05 am'),m('DCE M2','helper','JNP2254300616',1,'21 Dec, 2:05 pm','2 h 45 m',R.net,'System'),m('DCE M3','office','JNP2255101128',1,'21 Dec, 2:05 pm','2 h 45 m',R.net,'System'),m('DCE M4','tipper driver 2','JNP2260500436',1,'21 Dec, 2:06 pm','2 h 44 m',R.net,'System')]},
+ {site:'Dudhichua OB West',ms:[m('DCW M1','pc operator','JNP2251200880'),m('DCW M2','driver 1','JNP2251300791'),m('DCW M3','driver','JNP2251900525',1,'20 Dec, 9:15 pm','19 h 35 m','LAN cable cut during shifting of cabin','Site HR · passed by Vinod Pinjarkar'),m('DCW M4','helper','JNP2251900527',1,'21 Dec, 3:58 pm','52 m',R.one,'System'),m('DCW M5','office staff','JNP2254000374')]},
+ {site:'Gauri Pauni OB 2nd',ms:[m('GP M1','office staff','JNP2260500434'),m('GP M2','drivergp','JNP2260500433'),m('GP M3','maintanance','JNP2260500437'),m('GP M4','operator gp','JNP2260500438'),m('GP M5','driver 2 gouri pouni','JNP2262701447')]},
+ {site:'Jayant OB',ms:[m('JNT M1','OFFICE STAFF JNT','JNP2262500642'),m('JNT M2','local employee','CEXJ232861210',1,'19 Dec, 6:30 am','2 d 10 h','Machine display dead, sent to vendor','Site HR · passed by Vinod Pinjarkar'),m('JNT M3','MESS','CEXJ232560293'),m('JNT M4','MIS LMV','AEXY232960042'),m('JNT M5','office oprator','CEXJ232861207',1,'21 Dec, 1:12 pm','3 h 38 m',R.one,'System · site to answer by 22 Dec, 3:12 am'),m('JNT M6','VOLVO DRIVER','AEXY232960039'),m('JNT M7','site dept','CEXJ232861197'),m('JNT M8','security','JNP2251300102',1,'21 Dec, 4:31 pm','19 m',R.one,'System'),m('JNT M9','workshop','JNP2251300240')]},
+ {site:'Majri OB',ms:[m('MJR M1','General New Camp Mjr','JNP2242100752'),m('MJR M2','Driver New Camp Mjr','JNP2242700043'),m('MJR M3','Old Camp M1 Mjr','JNP2234600571'),m('MJR M4','Old Camp M2 Mjr','JNP2234600580',1,'21 Dec, 9:20 am','7 h 30 m','Not answered yet','System · site to answer by 21 Dec, 11:20 pm'),m('MJR M5','Old Camp M3 Mjr','JNP2260500588'),m('MJR M6','workshop mjr','JNP2260500590')]},
+ {site:'Sasti OB',ms:[m('SST M1','genral staff','JNP2262701622'),m('SST M2','genral staff 2','CEXJ232460322',1,'21 Dec, 12:40 pm','4 h 10 m','Switch of camp side faulty; three machines on it','Site HR · waiting for RHR'),m('SST M3','driver operator','JNP2242700221',1,'21 Dec, 12:40 pm','4 h 10 m','Switch of camp side faulty; three machines on it','Site HR · waiting for RHR'),m('SST M4','driver operator 2','JNP2242700230',1,'21 Dec, 12:41 pm','4 h 09 m','Switch of camp side faulty; three machines on it','Site HR · waiting for RHR')]}
+];
+const $=id=>document.getElementById(id);
+let all=0,off=0;sites.forEach(s=>{s.off=s.ms.filter(x=>x.off);all+=s.ms.length;off+=s.off.length;
+ s.st=!s.off.length?['good','Live']:s.off.length===s.ms.length?['bad','Not live']:['warn','Partly live'];});
+const cnt=k=>sites.filter(s=>s.st[0]===k).length;
+$('band').innerHTML=`<button><b>${all+1}</b><span>Machines in eSSL</span></button><button class="g"><b>${all-off+1}</b><span>Online</span></button><button class="r"><b>${off}</b><span>Offline</span></button><button class="g"><b>${cnt('good')}</b><span>Sites live</span></button><button class="o"><b>${cnt('warn')}</b><span>Sites partly live</span></button><button class="r"><b>${cnt('bad')}</b><span>Sites not live</span></button>`;
+$('sites').innerHTML=sites.map((s,i)=>{const o=s.off,whole=s.st[0]==='bad';
+ const why=!o.length?'—':whole?R.net:o.length+' machine'+(o.length>1?'s':'')+' offline: '+o.map(x=>x.n).join(', ')+'. Press the site for each reason.';
+ return `<tr data-i="${i}"><td>${i+1}</td><td><button class="name" data-i="${i}">${s.site}</button></td><td class="n">${s.ms.length}</td><td class="n">${s.ms.length-o.length}</td><td class="n">${o.length||'—'}</td><td><span class="chip ${s.st[0]}">${s.st[1]}</span></td><td>${whole?o[0].since:'—'}</td><td>${whole?o[0].forT:'—'}</td><td class="why">${why}</td></tr>`}).join('');
+function open(i){const s=sites[i];
+ document.querySelectorAll('#sites tr').forEach(r=>r.classList.toggle('picked',r.dataset.i==i));
+ $('s2t').textContent='Machines of '+s.site;
+ $('s2s').textContent=s.ms.length+' machines · '+(s.ms.length-s.off.length)+' online · '+s.off.length+' offline';
+ $('machines').innerHTML=s.ms.map((x,k)=>`<tr><td>${k+1}</td><td><b>${x.n}</b><span class="sub">${x.f}</span></td><td>${x.s}</td><td>${x.off?'<span class="chip bad"><span class="dot bad"></span>Offline</span>':'<span class="chip good"><span class="dot good"></span>Online</span>'}</td><td>${x.off?x.since:on}</td><td>${x.off?'<b style="color:var(--bad)">'+x.since+'</b>':'—'}</td><td>${x.off?x.forT:'—'}</td><td class="why">${x.off?x.why:'—'}</td><td>${x.off?x.by:'—'}</td></tr>`).join('');
+ $('s2').hidden=false;$('s2').scrollIntoView({behavior:'smooth'});}
+$('sites').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)open(b.dataset.i)});
+$('back').onclick=()=>$('s1').scrollIntoView({behavior:'smooth'});
+</script></body></html>

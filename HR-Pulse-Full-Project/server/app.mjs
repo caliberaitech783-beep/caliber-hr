@@ -122,6 +122,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         const address=String(req.headers['x-client-ip']||req.headers['x-forwarded-for']||req.socket?.remoteAddress||'').split(',')[0].replace(/:\d+$/,'').trim();
         return send(200,await service.careersApply(await body(req,8_000),address));
       }
+      // Biometric Live (biometric-live.mjs; owner, 21 Dec 2026): the program on the eSSL server PC posts eSSL's device list every minute, with its own key.
+      if(path==='/api/integrations/essl/devices'){
+        if(!service?.biometricLiveFeed)throw problem('Service unavailable',503);
+        if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
+        return send(200,await service.biometricLiveFeed(req.headers['x-essl-key'],await body(req,200_000)));
+      }
       // A site move made in Pulse-II with an OTP on a card corrects the Employee Master here (mis-site-move.mjs): Pulse-II's own key.
       if(path==='/api/integrations/mis/site-move'){
         if(!service?.misSiteMove)throw problem('Service unavailable',503);
