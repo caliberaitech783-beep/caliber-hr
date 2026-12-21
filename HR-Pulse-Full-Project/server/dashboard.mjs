@@ -14,7 +14,7 @@ import {istDay,addDays,monthOf,nextMonth,monthsBack,isoDate,keeper,loadPeople,lo
 import {createBiometricStatus} from './biometric-status.mjs';
 import {createMoreLists,MARKS,TRIALS_SQL,TRIAL_STAGES,TRIAL_ROLES} from './dashboard-lists.mjs';
 import {createAnalytics} from './hr-analytics.mjs';
-import {createDriverMaster,DRIVER_REPORTS} from './driver-master.mjs';
+import {createDriverMaster,DRIVER_REPORTS,loadUpdated} from './driver-master.mjs';
 import {createLicenceCompliance,LICENCE_REPORTS} from './licence-compliance.mjs';
 import {createLicenceUpdate} from './licence-update.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
@@ -128,6 +128,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
         finalDays:data.finalDays&&added(data.finalDays.filter(row=>kind==='all'||!row.kind||row.kind===kind),['site_id','day'],['present','n']),
         deputations:keepKind(data.deputations)})),
       biometric:()=>keep('biometric:'+month,LIVE_KEEP_MS,()=>loadBiometricStatus(pool,{month},log)),
+      // Driver Master Details › Updated in software: the Employee Master lines changed on a screen, from the Audit Trail.
+      updated:()=>keep('updated',LIVE_KEEP_MS,()=>loadUpdated(reader(pool,log))),
       read:reader(pool,log)};
   }
 
@@ -940,14 +942,14 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   const bio=createBiometricStatus({fail,answer,showDay,showTime,sum,monthWords});
   const more=createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,tally,top,lower,kindName,monthWords,ageWords,statusOf,waitingOf,payrollRead,now,HEADS});
   const analytics=createAnalytics({keep,now,payrollRead,fail,answer,showDay,showTime,rupees,number,sum,tally,top,monthWords,openOf:(ctx,code)=>more.openOf(ctx,code),daysBetween,bandOf,SERVICE_BANDS,AGE_BANDS,MISSING_DETAILS});
-  const driverMaster=createDriverMaster({now,salarySheet,fail,answer,showDay,monthWords,log});
+  const driverMaster=createDriverMaster({now,salarySheet,fail,answer,showDay,showTime,monthWords,log});
   const licenceCompliance=createLicenceCompliance({answer,fail,showDay});
   const driverContext=(profile,params)=>context(profile,new URLSearchParams({month:String(params.get('month')||'')}));
   /** Reports › HR Analytics: one tab, for the login's own sites (hr-analytics.mjs). */
   const hrAnalytics=async(profile,params)=>analytics.tab(await context(profile,new URLSearchParams({site:String(params.get('site')||'')})),params);
   /* Update licence (licence-update.mjs): the lists' own reading of the people, dropped once a licence is saved. */
-  const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>keep.forget('people')});
+  const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');}});
   // The employee's form on the person card (person-form.mjs): saved where the Employee Master reads, then the people are read again.
-  const personForm=createPersonForm(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>keep.forget('people'),writeJoined});
+  const personForm=createPersonForm(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');},writeJoined});
   return {dashboard,dashboardList,hrAnalytics,...licenceUpdate,...personForm};
 }

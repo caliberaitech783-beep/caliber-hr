@@ -11,17 +11,46 @@
       before − left − leave − check − moved out + added + moved in = after.
       Until a site has saved every sheet of the month that it had saved for the month before, it is "waiting": left and
       added are then the leaving and joining dates of the Employee Master, and after, leave and check are not shown.
+   A also counts, inside "Imported from Excel", the people "Updated in software" (owner, 21 Dec 2026, shown
+   Updated-In-Software-Preview.html with seven questions, "Yes, build it"): an Excel person whose Employee Master line
+   was changed by somebody on a screen of HR Pulse: the form on the person card, Employee Master › Edit, or Update
+   licence with the RHR's OTP. A new Excel upload is not such a change. One saved change is enough, whether the box was
+   empty before or not. It is read from the Audit Trail, so changes made before this column existed count too; the list
+   names the boxes changed (never a number), what is still missing, and who changed it last and when.
    The salary sheets are read only for a login with Payroll Management; no amount ever leaves this file.
    Both answers are small counted lines (site × category); the page adds them up and draws them (src/DriverMaster.tsx). */
 import {employeeNumber,groupOf,isoDate,monthOf,monthsBack,nextMonth} from './dashboard-data.mjs';
 import {siteDisplayName} from './site-names.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
+import {PERSON_FORM_FIELDS} from './person-form.mjs';
 
 export const DRIVER_REPORTS=['driver-master','left-added'];
 const FIRST_MONTH='2026-12',SCHEMES=['HPC','FIX'],SHEET_KEEP_MS=5*60_000,AT_ONCE=4;
 
 const WHAT={before:'Paid',after:'Paid',left:'Employees left',leave:'On leave, not paid',check:'Not paid, to be checked',added:'Employees added',movedIn:'Came from another site',movedOut:'Went to another site'};
 const WORDS={OB:'OB',IT:'IT',HR:'HR',EHS:'EHS'};
+
+/* Updated in software: the audit lines an Edit on a screen writes for an Employee Master line. Employee Master › Edit
+   writes no source; the person form and Update licence name theirs; an Excel upload and a salary increment name another. */
+export const SCREEN_SOURCES=['','HR Analytics person form','Update licence (RHR OTP)'];
+export const UPDATED_SQL=`SELECT record_id::text AS id,max(created_at) AS at,(array_agg(actor ORDER BY created_at DESC))[1] AS "by",jsonb_agg(COALESCE(detail->'fields','[]'::jsonb)) AS fields
+  FROM hr_audit WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id IS NOT NULL AND COALESCE(detail->>'source','')=ANY($1) GROUP BY record_id`;
+const LINE_LABELS={name:'Name',department:'Department',designation:'Designation',category:'Category',reportingTo:'Reporting to',contact:'Contact',email:'Email',status:'Status',workingHours:'Working hours',
+  bankName:'Bank name',ifscCode:'IFSC code',branch:'Branch',accountNo:'Account no.',siteCode:'Site',employeeId:'Employee ID',leavingDate:'Leaving date',joiningDate:'Joining date',weeklyOff:'Weekly off',
+  salaryScheme:'Salary scheme',skill:'Skill',monthlyGrossSalary:'Monthly gross salary',fixedSalary:'Fixed salary',accommodation:'Camp / Non-Camp',messPlan:'Mess plan',aFormNo:'A-Form No.'};
+const SOURCE_LABELS={DLNUMBER:'DL number',DLNO:'DL number',DLVALIDUPTO:'DL valid upto',JOININGDATE:'Joining date',
+  ...Object.fromEntries(Object.values(PERSON_FORM_FIELDS).flatMap(spec=>(spec.source||[]).map(key=>[key,spec.label])))};
+/** The name of a changed box as the list shows it: never its value. */
+export const updatedLabel=field=>{const name=String(field||'');
+  if(name.startsWith('source:')){const key=name.slice(7).toUpperCase().replace(/[^A-Z0-9]/g,'');return SOURCE_LABELS[key]||key;}
+  return LINE_LABELS[name]||name.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,letter=>letter.toUpperCase());};
+/** line id → {at, by, fields: the boxes changed, each once}; null when the Audit Trail could not be read. */
+export async function loadUpdated(read){
+  const rows=await read('updated in software',UPDATED_SQL,[SCREEN_SOURCES]);
+  if(!rows)return null;
+  return new Map(rows.map(row=>[row.id,{at:row.at,by:String(row.by||''),fields:[...new Set((Array.isArray(row.fields)?row.fields:[]).flat().map(updatedLabel).filter(Boolean))]}]));
+}
+const MISSING=[['Bank account',person=>!person.bank],['UAN',person=>!person.uan],['PAN',person=>!person.pan],['VTC',person=>!person.vtcNo||!person.vtcTill],['Reference',person=>!person.ref]];
 
 /** One designation written in several ways is one category: TIPPER DRIVER = Tipper Driver = DRIVER (TIPPER). */
 export function categoryOf(person){
@@ -34,18 +63,21 @@ export function categoryOf(person){
 const paid=line=>Number(line?.payableDays)>0||Number(line?.toPay??line?.net)>0;
 const placeOf=site=>siteDisplayName(site?.name||'Unassigned',site?.code||'');
 
-export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,showDay,monthWords,log=console.error}){
+export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,showDay,showTime=String,monthWords,log=console.error}){
   const places=ctx=>{const names=new Map(ctx.base.sites.map(site=>[site.id,placeOf(site)]));return person=>names.get(person.siteId)||person.site||'Unassigned';};
   const sourceOf=person=>person.joinedId||person.source==='joining'?'software':'excel';
 
-  function master(ctx){
-    const place=places(ctx),cells=new Map();
+  const updatedOf=async ctx=>ctx.updated?await ctx.updated():new Map();
+  async function master(ctx){
+    const place=places(ctx),cells=new Map(),updated=await updatedOf(ctx);
     for(const person of ctx.active){
-      const site=place(person),category=categoryOf(person),key=site+'|'+person.group+'|'+category;
-      if(!cells.has(key))cells.set(key,{site,group:person.group,category,software:0,excel:0});
-      cells.get(key)[sourceOf(person)]++;
+      const site=place(person),category=categoryOf(person),key=site+'|'+person.group+'|'+category,from=sourceOf(person);
+      if(!cells.has(key))cells.set(key,{site,group:person.group,category,software:0,excel:0,updated:0});
+      cells.get(key)[from]++;
+      if(from==='excel'&&updated?.has(person.id))cells.get(key).updated++;
     }
-    return {cells:[...cells.values()]};
+    // A column that could not be read says so; it is never shown as noughts.
+    return {cells:[...cells.values()],updatedRead:updated!==null};
   }
 
   /** The people paid at a site for a month: number → {name, designation}; which sheets are saved; null when not read. */
@@ -149,6 +181,14 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
     const order=(a,b)=>a.site.localeCompare(b.site)||a.name.localeCompare(b.name);
     if(spec.k==='driverMaster'){
       const place=places(ctx);
+      if(spec.from==='updated'){
+        const updated=await updatedOf(ctx);
+        if(!updated)fail('The Audit Trail could not be read just now. Press Refresh in a minute.');
+        const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&updated.has(person.id)).map(person=>{const got=updated.get(person.id);
+          return {code:person.code,name:person.name,site:place(person),designation:person.designation,updated:got.fields.join(', ')||'Details',missing:MISSING.filter(([,none])=>none(person)).map(([label])=>label).join(', ')||'Nothing missing',
+            at:[showTime(got.at),got.by].filter(Boolean).join(' · '),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id}};}).filter(fits).sort(order);
+        return answer('Updated in software'+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['updated','What was updated'],['missing','Still missing'],['at','Last updated']],rows.map(({group:_g,category:_c,...row})=>row));
+      }
       const rows=ctx.active.map(person=>({code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),from:sourceOf(person)==='software'?'Software':'Excel',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id}}))
         .filter(row=>fits(row)&&(!spec.from||row.from.toLowerCase()===spec.from)).sort(order);
       return answer((spec.from==='software'?'Joined from software':spec.from==='excel'?'Imported from Excel':'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],['from','Data came from']],rows.map(({group:_g,category:_c,...row})=>row));

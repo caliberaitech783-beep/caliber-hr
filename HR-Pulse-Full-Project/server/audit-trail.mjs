@@ -38,6 +38,8 @@ const INDEXES=[
   ['hr_audit_changes_created','hr_audit_changes (created_at)'],
   ['hr_audit_changes_rid',"hr_audit_changes ((client->>'rid')) WHERE client IS NOT NULL"],
   ['hr_audit_changes_row','hr_audit_changes (row_key)'],
+  // Driver Master Details › Updated in software (driver-master.mjs UPDATED_SQL) reads every Edit of an Employee Master line.
+  ['hr_audit_register_updates',"hr_audit (record_id) WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id IS NOT NULL"],
 ];
 export async function setupAuditTrail(connect){
   const client=await connect();
