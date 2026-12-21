@@ -1,5 +1,5 @@
 import {exportAllowed} from '../accessRights';
-import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowUpDown, ChevronDown, ChevronRight, Columns3, Download, FileSpreadsheet, FolderOpen, ListFilter, Printer, RotateCcw, Save, X} from 'lucide-react';
 import {downloadBlob} from '../api';
@@ -35,14 +35,17 @@ export type SmartPrintToolbarProps = {
 
 type MenuName = 'actions'|'export'|'';
 
-function useMenu(open: boolean, close: ()=>void, trigger: React.RefObject<HTMLButtonElement|null>, width: number) {
+function useMenu(open: boolean, close: ()=>void, trigger: React.RefObject<HTMLButtonElement|null>, width: number, part = '') {
   const [position,setPosition]=useState({top:0,left:0});
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!open)return;
     const place=()=>{
       const box=trigger.current?.getBoundingClientRect();
       if(!box)return;
-      setPosition({top:Math.round(box.bottom+6),left:Math.round(Math.max(12,Math.min(box.right-width,window.innerWidth-width-12)))});
+      // Near the bottom of the screen the menu opens upwards, so its last lines (Smart Print) are never off the screen.
+      const height=document.querySelector<HTMLElement>('.sp-menu-popover')?.offsetHeight||0,below=box.bottom+6,above=box.top-6-height;
+      const top=below+height<=window.innerHeight-8?below:above>=8?above:Math.max(8,window.innerHeight-8-height);
+      setPosition({top:Math.round(top),left:Math.round(Math.max(12,Math.min(box.right-width,window.innerWidth-width-12)))});
     };
     const outside=(event: MouseEvent)=>{if(!(event.target as Element|null)?.closest?.('.sp-menu-popover,.sp-menu-trigger'))close();};
     const key=(event: KeyboardEvent)=>{if(event.key==='Escape'){close();trigger.current?.focus();}};
@@ -50,7 +53,7 @@ function useMenu(open: boolean, close: ()=>void, trigger: React.RefObject<HTMLBu
     window.addEventListener('resize',place);window.addEventListener('scroll',place,true);
     document.addEventListener('mousedown',outside);document.addEventListener('keydown',key);
     return ()=>{window.removeEventListener('resize',place);window.removeEventListener('scroll',place,true);document.removeEventListener('mousedown',outside);document.removeEventListener('keydown',key);};
-  },[open,close,trigger,width]);
+  },[open,close,trigger,width,part]);
   return position;
 }
 
@@ -65,7 +68,7 @@ function Toolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel
   const [version,setVersion]=useState(0);
   const actionsButton=useRef<HTMLButtonElement>(null),exportButton=useRef<HTMLButtonElement>(null);
   const close=useRef(()=>{setMenu('');setSub('');}).current;
-  const actionsAt=useMenu(menu==='actions',close,actionsButton,232);
+  const actionsAt=useMenu(menu==='actions',close,actionsButton,232,sub);
   const exportAt=useMenu(menu==='export',close,exportButton,214);
   useEffect(()=>{
     const changed=(event: Event)=>{if((event as CustomEvent).detail===list)setVersion(value=>value+1);};
