@@ -83,9 +83,10 @@ export async function dashboardScenario(pool){
   await pool.query(`INSERT INTO hr_mess_master(id,sites,plans,updated_by) VALUES(1,$1,'[]','head.office') ON CONFLICT(id) DO UPDATE SET sites=EXCLUDED.sites`,[JSON.stringify([{site:majri.name,company:'CMPL',rules:[{category:'Camp',duty:'HPC',rate:110,per:'day'}]},{site:sasti.name,company:'CMPL',rules:[]}])]);
   await pool.query(`INSERT INTO hr_audit(actor,action,kind) VALUES('majri.hr','IMPORT_DAT_FILE','attendance'),('head.office','BANK_IMPORT','employees')`);
   // Updated in software: line 101 was edited on a screen and again by an Excel upload; 103 only by an Excel upload; 202 has a joining form.
-  await pool.query(`INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES('majri.hr','UPDATE','employeeMasterRegister',$1,'{"fields":["bankName","source:UANNO"]}'),
-    ('majri.hr','UPDATE','employeeMasterRegister',$1,'{"source":"Update Employee Master from Excel","fields":["contact"]}'),('majri.hr','UPDATE','employeeMasterRegister',$2,'{"source":"Import Bank Details from Excel","fields":["accountNo"]}'),
-    ('head.office','UPDATE','employeeMasterRegister',$3,'{"source":"HR Analytics person form","fields":["designation"]}')`,[id(101),id(103),id(202)]);
+  // Dated two years back and under a login of their own, so the System tab's audit figures of today and this month are as before.
+  await pool.query(`INSERT INTO hr_audit(actor,action,kind,record_id,detail,created_at) SELECT 'line.editor','UPDATE','employeeMasterRegister',x.id,x.detail,now()-interval '730 days'
+    FROM (VALUES($1::uuid,'{"fields":["bankName","source:UANNO"]}'::jsonb),($1::uuid,'{"source":"Update Employee Master from Excel","fields":["contact"]}'::jsonb),
+      ($2::uuid,'{"source":"Import Bank Details from Excel","fields":["accountNo"]}'::jsonb),($3::uuid,'{"source":"HR Analytics person form","fields":["designation"]}'::jsonb)) AS x(id,detail)`,[id(101),id(103),id(202)]);
   await pool.query(`INSERT INTO hr_working_now(actor,name) VALUES('majri.hr','Majri HR')`);
   await pool.query(`INSERT INTO hr_telegram_hierarchies(site_id,data,updated_by) VALUES($1,'{"enabled":true}','t')`,[majri.id]);
   await record(900,'trialForms','TF/2026-27/001','Trial Person',{stage:'APPROVAL',pendingRole:'rhr',site:majri.name,fields:{Result:'PASS','Post applied for':'Dumper Driver'},attachments:['x'.repeat(2000)]});
@@ -118,7 +119,7 @@ export async function dashboardScenario(pool){
   assert.deepEqual([source.updatedRead,count('updated')],[true,1]);
   const changed=await list(admin,{k:'driverMaster',from:'updated'});
   assert.deepEqual(changed.rows.map(row=>[row.code,row.updated]),[['CMPL101','Bank name, UAN']]);
-  assert.match(changed.rows[0].at,/· majri\.hr$/);
+  assert.match(changed.rows[0].at,/· line\.editor$/);
   assert.equal((await tab(admin,'left-added')).cells.reduce((sum,cell)=>sum+cell.left,0),month>='2026-12'?1:0);
   await assert.rejects(tab(noMenu,'driver-master'),{status:403});
   assert.ok(!JSON.stringify(await tab(majriHr,'driver-master')).includes('Sasti'),'a site login never sees another site');
