@@ -45,7 +45,7 @@ const WORDS={OB:'OB',IT:'IT',HR:'HR',EHS:'EHS'};
    writes no source; the person form and Update licence name theirs; an Excel upload and a salary increment name another. */
 /* The count starts at nought: a save before this moment (21 Dec 2026, 16:00 India time, the release) does not count. */
 export const UPDATED_FROM='2026-12-21T10:30:00Z';
-export const SCREEN_SOURCES=['','HR Analytics person form','Update licence (RHR OTP)','Update licence (first entry)'];
+export const SCREEN_SOURCES=['','HR Analytics person form','HR Analytics person form (RHR OTP)','Update licence (RHR OTP)','Update licence (first entry)'];
 export const UPDATED_SQL=`SELECT record_id::text AS id,max(created_at) AS at,(array_agg(actor ORDER BY created_at DESC))[1] AS "by",jsonb_agg(COALESCE(detail->'fields','[]'::jsonb)) AS fields
   FROM hr_audit WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id IS NOT NULL AND COALESCE(detail->>'source','')=ANY($1) AND created_at>=$2::timestamptz GROUP BY record_id`;
 const LINE_LABELS={name:'Name',department:'Department',designation:'Designation',category:'Category',reportingTo:'Reporting to',contact:'Contact',email:'Email',status:'Status',workingHours:'Working hours',

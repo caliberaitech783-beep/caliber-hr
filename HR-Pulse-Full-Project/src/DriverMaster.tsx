@@ -3,6 +3,7 @@ import {ChevronDown,ChevronLeft,ChevronUp,RefreshCw} from 'lucide-react';
 import {api} from './api';
 import type {ListSpec} from './Dashboard';
 import UpdateProgress from './UpdateProgress';
+import PersonFormWaiting from './PersonFormWaiting';
 import './driver-master.css';
 
 /* Serial No. 1, "Driver Master Details", at the very top of HR Analytics (owner, 21 Dec 2026: "create serial number 1 at
@@ -61,7 +62,7 @@ export function useReport<T>(grant:string,path:string,refresh:number){
 }
 
 /** A · Employees and where their data came from. */
-function Sources({grant,refresh,open}:{grant:string;refresh:number;open:Open}){
+function Sources({grant,refresh,open,again}:{grant:string;refresh:number;open:Open;again:()=>void}){
   const {data,error,busy}=useReport<Master>(grant,'dashboard?tab=driver-master',refresh),[place,setPlace]=useState(''),[drivers,setDrivers]=useState(''),[progress,setProgress]=useState<ListSpec|null>(null);
   // An Imported from Excel figure opens Update progress here on the page (who has updated, and what); every other figure opens its names.
   const openHere:Open=one=>one.k==='driverMaster'&&one.from==='excel'?setProgress(one):open(one);
@@ -81,9 +82,10 @@ function Sources({grant,refresh,open}:{grant:string;refresh:number;open:Open}){
         {key:'software',label:'Joined from software',of:rows=>add(rows,'software'),spec:{...spec,from:'software'}},
         {key:'updated',label:'Updated in software',tone:'good',none:'not read',of:rows=>read?add(rows,'updated'):null,spec:{...spec,from:'updated'}},
         {key:'excel',label:'Imported from Excel',hint:'Click for the update progress: who has updated, and what',of:rows=>add(rows,'excel'),spec:{...spec,from:'excel'}}]}/>
+      <PersonFormWaiting grant={grant} refresh={refresh} open={open} onSaved={again}/>
       {progress&&<UpdateProgress key={JSON.stringify(progress)} grant={grant} refresh={refresh} spec={progress} open={open} onClose={()=>setProgress(null)}/>}
       {!read&&<p className="dash-not-read">Who was updated in the software could not be read just now, so those people are still counted under Imported from Excel. Press Refresh in a minute.</p>}
-      <p className="dash-note">Active employees of the Employee Master, each counted once. A person with a joining form of HR Pulse counts as joined from software, also when an Excel line has the same number. A driver is anyone with "driver" in the designation or category; operators are not drivers. Each employee is in one column only: Joined from software + Updated in software + Imported from Excel = Total. Updated in software: imported from Excel, every detail of the form on the person's card is now on record (Designation, UAN, PAN, Bank name, IFSC, Branch, Account no., Reference type and name, and for drivers, operators and helpers the VT certificate no. and VTC valid upto), and it was saved on a screen of HR Pulse from 21-12-2026, 16:00 (that form, Employee Master › Edit, Update licence); an Excel upload alone does not count. Imported from Excel: everybody else imported; its figure opens the update progress: who has updated at each site, what was updated and what is still missing.</p>
+      <p className="dash-note">Active employees of the Employee Master, each counted once. A person with a joining form of HR Pulse counts as joined from software, also when an Excel line has the same number. A driver is anyone with "driver" in the designation or category; operators are not drivers. Each employee is in one column only: Joined from software + Updated in software + Imported from Excel = Total. Updated in software: imported from Excel, every detail of the form on the person's card is now on record (Designation, UAN, PAN, Bank name, IFSC, Branch, Account no., Reference type and name, and for drivers, operators and helpers the VT certificate no. and VTC valid upto), and it was saved on a screen of HR Pulse from 21-12-2026, 16:00 (that form after the RHR's OTP, Employee Master › Edit, Update licence); an Excel upload alone does not count. A change of the form that still waits for the RHR's OTP is not saved yet: the person stays under Imported from Excel. Imported from Excel: everybody else imported; its figure opens the update progress: who has updated at each site, what was updated and what is still missing.</p>
     </>}
   </section>;
 }
@@ -124,6 +126,6 @@ export default function DriverMaster({grant,open}:{grant:string;open:Open}){
       <button type="button" className="dm-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}><span className="dm-no">1</span><span className="dm-name"><b>Driver Master Details</b><small>Site-wise employees, where their data came from, and who left or was added</small></span><span className="dm-go">{shown?<>Close<ChevronUp aria-hidden="true"/></>:<>Open<ChevronDown aria-hidden="true"/></>}</span></button>
       {shown&&<button type="button" className="dm-refresh" onClick={()=>setRefresh(value=>value+1)}><RefreshCw aria-hidden="true"/>Refresh</button>}
     </div>
-    {shown&&<div className="dm-body"><Sources grant={grant} refresh={refresh} open={open}/><LeftAdded grant={grant} refresh={refresh} open={open}/></div>}
+    {shown&&<div className="dm-body"><Sources grant={grant} refresh={refresh} open={open} again={()=>setRefresh(value=>value+1)}/><LeftAdded grant={grant} refresh={refresh} open={open}/></div>}
   </section>;
 }

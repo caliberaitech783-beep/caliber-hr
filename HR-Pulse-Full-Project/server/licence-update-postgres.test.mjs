@@ -153,6 +153,50 @@ export async function licenceUpdateScenario(pool){
   assert.ok(second.id&&!second.saved,'a change of what is on record waits for the OTP');
   assert.deepEqual(await act(majriHr,{action:'cancel',id:second.id}),{cancelled:true});
 
+  /* The employee form (person-form.mjs) on the same database: a change waits, one OTP saves a list, nothing is written before it. */
+  const EDIT=[...MENUS,'Master Configuration'],editor={...admin,permissions:{...admin.permissions,hrDesktopAccess:EDIT}},viratEdit={...rhr,permissions:{...rhr.permissions,hrDesktopAccess:EDIT}};
+  const pform=person=>service.personForm(editor,new URLSearchParams({person})),psave=(profile,input)=>service.personFormSave(profile,input);
+  const formOtp=async batch=>(await pool.query('SELECT message FROM hr_telegram_outbox WHERE event_key LIKE $1 ORDER BY event_key',['person-form-otp:'+batch+'%'])).rows.map(row=>row.message).join('\n');
+  const uanOf=async n=>(await pool.query("SELECT data->'sourceOverrides'->>'UAN' AS uan FROM hr_employee_master_register WHERE id=$1",[id(n)])).rows[0].uan;
+  clock+=61_000;
+  const nForm=await pform(naresh);
+  assert.deepEqual([nForm.rhr,nForm.waiting,nForm.values.uan],[['Virat Singh'],null,'']);
+  const keptN=await psave(editor,{person:naresh,line:nForm.line,form:nForm.form,send:true,fields:{uan:'100200300400',refType:'Walk-in',refName:'Self'}});
+  assert.ok(keptN.waiting&&keptN.batch?.id,'kept, and its OTP asked');
+  clock+=1_000;
+  const kForm=await pform(id(103)),keptK=await psave(editor,{person:id(103),line:kForm.line,form:kForm.form,fields:{uan:'100200300401'}});
+  assert.ok(keptK.waiting&&!keptK.batch,'kept only');
+  assert.equal(await uanOf(104),null,'nothing is written before the OTP');
+  const textN=await formOtp(keptN.batch.id);
+  assert.match(textN,/CMPL104 · Naresh Uike/);assert.match(textN,/UAN: \(blank\) → ••••0400/);assert.ok(!textN.includes('100200300400'));
+  let waitingNow=await service.personForm(editor,new URLSearchParams({waiting:'1'}));
+  assert.deepEqual(waitingNow.rows.map(row=>[row.code,Boolean(row.batch)]),[['CMPL104',true],['CMPL103',false]]);
+  assert.equal((await pform(naresh)).waiting.batch.id,keptN.batch.id);
+  const otpN=textN.match(/OTP: (\d{6})/)[1];
+  await assert.rejects(psave(editor,{action:'verify',batch:keptN.batch.id,otp:wrongOf(otpN)}),/Wrong OTP. 4 attempts left/);
+  assert.equal((await pform(naresh)).waiting.batch.triesLeft,4,'a wrong try stays counted');
+  await assert.rejects(psave({...other,permissions:{...other.permissions,hrDesktopAccess:EDIT}},{action:'verify',batch:keptN.batch.id,otp:otpN}),/Only the person who asked, or the RHR/);
+  // The second employee joins the first in one list: the new request replaces the OTP already out.
+  clock+=61_000;
+  const both=await psave(editor,{action:'send',ids:[keptN.id,keptK.id]});
+  assert.deepEqual(both.batches.map(one=>[one.sentTo.join(),one.count]),[['Virat Singh',2]]);
+  await assert.rejects(psave(editor,{action:'verify',batch:keptN.batch.id,otp:otpN}),/closed/);
+  // Kishor's UAN is entered another way meanwhile: at the OTP he is named and stays; Naresh is saved.
+  await pool.query(`UPDATE hr_employee_master_register SET data=jsonb_set(data,'{sourceOverrides}','{"UAN":"999999999999"}'::jsonb),version=version+1 WHERE id=$1`,[id(103)]);
+  const textBoth=await formOtp(both.batches[0].id),doneBoth=await psave(viratEdit,{action:'verify',batch:both.batches[0].id,otp:textBoth.match(/OTP: (\d{6})/)[1]});
+  assert.deepEqual(doneBoth,{saved:[{code:'CMPL104',name:'Naresh Uike'}],refused:[{code:'CMPL103',name:'Kishor Raut',reason:'UAN was changed meanwhile. Open the form and fill it again.'}]});
+  assert.equal(await uanOf(104),'100200300400');assert.equal(await uanOf(103),'999999999999');
+  assert.equal((await pool.query("SELECT detail->>'source' AS source FROM hr_audit WHERE kind='employeeMasterRegister' AND record_id=$1 ORDER BY created_at DESC LIMIT 1",[naresh])).rows[0].source,'HR Analytics person form (RHR OTP)');
+  const afterForm=await pform(naresh);
+  assert.deepEqual([afterForm.values.uan,afterForm.values.refType,afterForm.values.refName,afterForm.waiting],['100200300400','Walk-in','Self',null]);
+  waitingNow=await service.personForm(editor,new URLSearchParams({waiting:'1'}));
+  assert.deepEqual(waitingNow.rows.map(row=>[row.code,row.batch,row.note]),[['CMPL103',null,'UAN was changed meanwhile. Open the form and fill it again.']]);
+  assert.deepEqual(await psave(editor,{action:'remove',id:keptK.id}),{removed:true});
+  assert.equal((await service.personForm(editor,new URLSearchParams({waiting:'1'}))).rows.length,0);
+  await assert.rejects(service.personForm(majriHr,new URLSearchParams({waiting:'1'})),/Edit on Employee Master/);
+  const formAudit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='personForm' GROUP BY 1")).rows;
+  assert.deepEqual(Object.fromEntries(formAudit.map(row=>[row.action,row.n])),{PERSON_FORM_KEPT:2,PERSON_FORM_OTP_REQUEST:2,PERSON_FORM_SAVED:1,PERSON_FORM_OTP_ACCEPTED:1,PERSON_FORM_REMOVED:1});
+
   const audit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' GROUP BY 1")).rows;
   assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_OTP_REQUEST:7,LICENCE_UPDATED:4,LICENCE_UPDATE_CANCELLED:2});
 }

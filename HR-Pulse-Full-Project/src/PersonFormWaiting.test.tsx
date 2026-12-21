@@ -1,0 +1,74 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import PersonFormWaiting from './PersonFormWaiting';
+
+/* Waiting for RHR's OTP under Serial No. 1 (owner, 21 Dec 2026): the kept changes of the employee form, ticked and sent
+   as one list for each RHR, saved by the list's OTP. Stand-in answers; the people are made up. */
+afterEach(()=>vi.unstubAllGlobals());
+const grant='a'.repeat(43);
+const row=(n:number,site:string,rhr:string)=>({id:'r'+n,person:'p'+n,code:'CMLL9001'+n,name:'SAMPLE PERSON '+n,site,rhr:[rhr],fields:['UAN','PAN'],requestedBy:'HR One',at:'21-12-2026, 11:30',note:'',batch:null as string|null});
+
+function server({refuse=false}={}){
+  const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];
+  let rows=[row(1,'Dhoptala OB 2nd','Virat Singh'),row(2,'Sasti OB','Virat Singh'),row(3,'Jayant OB','Vinod Pinjarkar')];
+  let batches:{id:string;sentTo:string[];count:number;requestedBy:string;expires:string;triesLeft:number;mine:boolean}[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+    const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
+    if(refuse)return Response.json({error:'Edit on Employee Master is needed to open this form.'},{status:403});
+    if(method==='GET')return Response.json({max:60,minutes:15,rows,batches});
+    if(body.action==='send'){
+      const mine=rows.filter(one=>body.ids.includes(one.id));
+      batches=[...new Set(mine.map(one=>one.rhr[0]))].map((name,index)=>({id:'b'+index,sentTo:[name],count:mine.filter(one=>one.rhr[0]===name).length,requestedBy:'HR One',expires:'2026-12-21T06:15:00.000Z',triesLeft:5,mine:true}));
+      rows=rows.map(one=>body.ids.includes(one.id)?{...one,batch:batches.find(b=>b.sentTo[0]===one.rhr[0])!.id}:one);
+      return Response.json({batches});}
+    if(body.action==='verify'){
+      const mine=rows.filter(one=>one.batch===body.batch);
+      rows=rows.filter(one=>one.batch!==body.batch||one.id==='r2').map(one=>one.id==='r2'?{...one,batch:null,note:'UAN was changed meanwhile. Open the form and fill it again.'}:one);
+      batches=batches.filter(one=>one.id!==body.batch);
+      return Response.json({saved:mine.filter(one=>one.id!=='r2').map(one=>({code:one.code,name:one.name})),refused:mine.filter(one=>one.id==='r2').map(one=>({code:one.code,name:one.name,reason:'UAN was changed meanwhile. Open the form and fill it again.'}))});}
+    if(body.action==='remove'){rows=rows.filter(one=>one.id!==body.id);return Response.json({removed:true});}
+    return Response.json({});
+  }));
+  return calls;
+}
+
+it('ticked changes go as one list to each RHR; the OTP of a list saves it and names the one that could not be saved',async()=>{
+  const calls=server(),open=vi.fn(),saved=vi.fn();
+  render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={open} onSaved={saved}/></div>);
+  const opener=await screen.findByRole('button',{name:/Waiting for RHR's OTP/});
+  expect(opener.textContent).toContain('3');
+  expect(screen.queryByRole('region',{name:'Waiting for RHR\'s OTP'})).toBeNull();
+  fireEvent.click(opener);
+  const list=screen.getByRole('region',{name:'Waiting for RHR\'s OTP'});
+  expect(within(list).getAllByRole('checkbox').length).toBe(3);
+  const send=within(list).getByRole('button',{name:/Send OTP for 0 ticked/}) as HTMLButtonElement;
+  expect(send.disabled).toBe(true);
+  fireEvent.click(within(list).getByRole('button',{name:'Tick all'}));
+  fireEvent.click(within(list).getByRole('button',{name:'Send OTP for 3 ticked'}));
+  await waitFor(()=>expect(within(list).getByRole('status').textContent).toContain('Virat Singh for 2 employees; Vinod Pinjarkar for 1 employee'));
+  expect(calls.find(call=>call.body?.action==='send')!.body).toEqual({action:'send',ids:['r1','r2','r3']});
+  // Two lists, two OTP boxes; a change whose OTP is out has no tick box.
+  const wcl=await within(list).findByRole('group',{name:'OTP of Virat Singh'});
+  within(list).getByRole('group',{name:'OTP of Vinod Pinjarkar'});
+  await waitFor(()=>expect(within(list).queryAllByRole('checkbox').length).toBe(0));
+  fireEvent.change(within(wcl).getByLabelText('OTP from Virat Singh'),{target:{value:'482913'}});
+  fireEvent.click(within(wcl).getByRole('button',{name:'Verify and save 2'}));
+  await waitFor(()=>expect(within(list).getByRole('status').textContent).toContain('RHR\'s OTP accepted: saved CMLL90011 SAMPLE PERSON 1. Employee Master now shows it. Not saved: CMLL90012 SAMPLE PERSON 2: UAN was changed meanwhile'));
+  expect(calls.find(call=>call.body?.action==='verify')!.body).toEqual({action:'verify',batch:'b0',otp:'482913'});
+  expect(saved).toHaveBeenCalledTimes(1);
+  // The one not saved stays, with why, and can be ticked again; a name opens the person's card.
+  await waitFor(()=>expect(within(list).queryByRole('group',{name:'OTP of Virat Singh'})).toBeNull());
+  expect(within(list).getByText(/Not saved: UAN was changed meanwhile/)).toBeTruthy();
+  expect(within(list).getAllByRole('checkbox').length).toBe(1);
+  fireEvent.click(within(list).getByRole('button',{name:'SAMPLE PERSON 2'}));
+  expect(open).toHaveBeenCalledWith({k:'person',id:'p2'});
+  fireEvent.click(within(list).getByRole('button',{name:'Remove the change of CMLL90012 SAMPLE PERSON 2'}));
+  await waitFor(()=>expect(within(list).getByRole('status').textContent).toContain('Removed from the waiting list'));
+});
+
+it('a login that may not edit Employee Master sees nothing of the waiting list',async()=>{
+  const calls=server({refuse:true});
+  const {container}=render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={()=>{}} onSaved={()=>{}}/></div>);
+  await waitFor(()=>expect(calls.length).toBeGreaterThan(0));
+  expect(container.textContent).toBe('');
+});
