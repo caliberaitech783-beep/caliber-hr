@@ -63,3 +63,11 @@ it('prints every menu and sub menu of the access rights, with what differs from 
   expect(rows).toHaveLength(CATALOG.reduce((sum,menu)=>sum+(menu.subs.length||1),0));
   expect(rows.filter(row=>row.changed==='Yes')).toHaveLength(1);
 });
+it('opens the menu upwards when there is no room below it',async()=>{
+  render(<Page onSave={()=>{}}/>);
+  const button=within(await screen.findByRole('toolbar',{name:'Edit plan actions'})).getByRole('button',{name:/Print\/Export/});
+  vi.spyOn(button,'getBoundingClientRect').mockReturnValue({top:window.innerHeight-50,bottom:window.innerHeight-14,left:300,right:420,width:120,height:36,x:300,y:0,toJSON:()=>({})});
+  vi.spyOn(HTMLElement.prototype,'offsetHeight','get').mockReturnValue(140);
+  fireEvent.click(button);
+  expect(screen.getByRole('menu').style.top).toBe(`${window.innerHeight-50-6-140}px`);
+});
