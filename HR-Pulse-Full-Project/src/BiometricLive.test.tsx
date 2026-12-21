@@ -2,6 +2,7 @@ import {beforeEach,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,within} from '@testing-library/react';
 import {api} from './api';
 import BiometricLive,{hourLabel,span,whyOf} from './BiometricLive';
+import {readTable} from './smartPrint/smartPrintModel';
 
 vi.mock('./api',async()=>({...await vi.importActual<typeof import('./api')>('./api'),api:vi.fn()}));
 const cells=(state:string,minutes:number)=>Array.from({length:24},(_,hour)=>hour<=10?{state,minutes,counted:60,silent:state==='amber'?['Workshop']:[]}:{state:'grey',minutes:0,counted:0});
@@ -52,6 +53,30 @@ it('a click on a red box, an orange box or a status says why',async()=>{
   // A site opens its machines, each with its own hours.
   fireEvent.click(within(grid).getByRole('button',{name:'Majri OC'}));
   expect(within(grid).getByText('Workshop')).toBeInTheDocument();expect(within(grid).getByRole('button',{name:/All sites/})).toBeInTheDocument();
+});
+
+it('numbers the lines of the grid and shows each machine\'s serial no., on the screen and on the print',async()=>{
+  const {grid}=await start();
+  const table=grid.querySelector('table.bl-grid') as HTMLTableElement;
+  expect([...table.tBodies[0].rows].map(row=>row.cells[0].textContent)).toEqual(['1','2']);
+  expect([...table.tHead!.rows[0].cells].slice(0,3).map(cell=>cell.textContent)).toEqual(['Sr.','Site','12 AM']);
+  fireEvent.click(within(grid).getByRole('button',{name:'Majri OC'}));
+  expect([...table.tHead!.rows[0].cells].slice(0,3).map(cell=>cell.textContent)).toEqual(['Sr.','Machine','Machine serial no.']);
+  expect([...table.tBodies[0].rows].map(row=>[row.cells[0].textContent,row.cells[2].textContent])).toEqual([['1','SNa'],['2','SNb']]);
+  // What Print / Export reads from the grid: the line number and the serial no. are columns of the paper.
+  const read=readTable(table);
+  expect(read.columns.slice(0,3).map(column=>column.label)).toEqual(['Sr.','Machine','Machine serial no.']);
+  expect(read.rows.map(row=>row.c2)).toEqual(['SNa','SNb']);
+});
+
+it('a machine with no serial no. says so, and its line is still counted for the print',async()=>{
+  const waiting=board();waiting.sites[0].machines=[{...machine('a','Driver Operator','no-serial','grey'),serial:''}];
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('view=month')?month:waiting) as never);
+  const {grid}=await start();
+  fireEvent.click(within(grid).getByRole('button',{name:'Majri OC'}));
+  const table=grid.querySelector('table.bl-grid') as HTMLTableElement;
+  expect(table.tBodies[0].rows[0].cells[2].textContent).toBe('Not in Machine Master');
+  expect(readTable(table).rows).toHaveLength(1);
 });
 
 it('the site writes its reason; only the three who confirm see Pass and Reject',async()=>{
