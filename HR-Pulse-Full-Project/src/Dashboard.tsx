@@ -4,6 +4,7 @@ import {api} from './api';
 import {Approvals} from './Modules';
 import WorkingNow from './WorkingNow';
 import DriverMaster from './DriverMaster';
+import BiometricLive from './BiometricLive';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './dashboard.css';
@@ -338,6 +339,7 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
   const serial=open?.spec.k==='driverMaster'||open?.spec.k==='leftAdded';
   return <div className="dash ha">
     <DriverMaster grant={grant} open={openList}/>
+    <BiometricLive grant={grant}/>
     <div className="dash-hero">
       <div className="dash-herotop">
         <span className="asof" role="status">{busy?'Reading…':shown?.asOf?[monthLabel,shown.period?`trends over ${shown.period.label} (whole months)`:'',`as of ${shown.asOf}`].filter(Boolean).join(' · '):''}</span>
