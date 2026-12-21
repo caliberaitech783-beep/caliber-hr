@@ -1,12 +1,13 @@
 import {Fragment,useCallback,useEffect,useMemo,useState,type ReactNode} from 'react';
 import {matchesSmartSearch} from '../server/smart-search.mjs';
-import {AlertTriangle,ArrowLeft,CalendarDays,ChevronRight,Clock,Download,FileText,Fingerprint,IndianRupee,Package,RefreshCw,TrendingUp,Users,X} from 'lucide-react';
+import {AlertTriangle,ArrowLeft,CalendarDays,ChevronRight,Clock,Download,FileText,Fingerprint,IdCard,IndianRupee,Package,RefreshCw,TrendingUp,Users,X} from 'lucide-react';
 import {api} from './api';
 import {Approvals} from './Modules';
 import WorkingNow from './WorkingNow';
 import DriverMaster from './DriverMaster';
 import BiometricLive from './BiometricLive';
 import LicenceCompliance from './LicenceCompliance';
+import LicenceUpdate from './LicenceUpdate';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import './dashboard.css';
@@ -93,7 +94,7 @@ export function Tap({list,open,className,title,children}:{list?:ListSpec;open:Op
   return list?<button type="button" className={className+' dash-tap'} title={title||'Click for the detail'} onClick={()=>open(list)}>{children}</button>:<div className={className} title={title}>{children}</div>;
 }
 
-export function BoardTable({section,open}:{section:Section|DetailSection;open:Open}){
+export function BoardTable({section,open,act}:{section:Section|DetailSection;open:Open;act?:{label:string;cell:(row:Row)=>ReactNode}}){
   const columns=(section.columns||[]) as Column[],rows=section.rows||[],bar='bar' in section?section.bar:undefined,total='total' in section?section.total:null,totalLists='totalLists' in section?section.totalLists:undefined;
   const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>sortValue(row[key]));
   const longest=bar?Math.max(1,...rows.map(row=>Number(row[bar])||0)):1;
@@ -104,8 +105,8 @@ export function BoardTable({section,open}:{section:Section|DetailSection;open:Op
     const body=spec&&value!==''&&value!=='0'?<button type="button" className={index===0?'dash-link':'dash-num'} title="Click for the detail" onClick={()=>open(spec)}>{inner}</button>:<span className={value==='0'?'dash-zero':''}>{inner}</span>;
     return column.key===bar?<span className="dash-cellbar">{body}<i style={{width:Math.round((Number(row[column.key])||0)/longest*110)+'px'}}/></span>:body;
   };
-  return <div className="dash-scroll"><table className="dash-table"><thead><tr>{columns.map(column=><SortableHeader key={column.key} className={column.num&&column.key!==bar?'num':''} label={column.label} sortKey={column.key} sort={sort} onSort={onSort}/>)}</tr></thead>
-    <tbody>{sorted.map((row,index)=><tr key={index}>{columns.map((column,place)=><td key={column.key} className={column.num&&column.key!==bar?'num':''}>{cell(row,column,place)}</td>)}</tr>)}</tbody>
+  return <div className="dash-scroll"><table className="dash-table"><thead><tr>{columns.map(column=><SortableHeader key={column.key} className={column.num&&column.key!==bar?'num':''} label={column.label} sortKey={column.key} sort={sort} onSort={onSort}/>)}{act&&<th className="dash-act">{act.label}</th>}</tr></thead>
+    <tbody>{sorted.map((row,index)=><tr key={index}>{columns.map((column,place)=><td key={column.key} className={column.num&&column.key!==bar?'num':''}>{cell(row,column,place)}</td>)}{act&&<td className="dash-act">{act.cell(row)}</td>}</tr>)}</tbody>
     {total&&<tfoot><tr>{columns.map(column=>{const value=show(total[column.key]),spec=totalLists?.[column.key];
       return <td key={column.key} className={column.num&&column.key!==bar?'num':''}>{spec&&value!==''&&value!=='0'?<button type="button" className="dash-num" title="Click for the detail" onClick={()=>open(spec)}>{value}</button>:value}</td>;})}</tr></tfoot>}
   </table></div>;
@@ -263,20 +264,31 @@ function DetailView({detail,open}:{detail:Detail;open:Open}){
    steps back. For a site of the Payroll tab the panel offers that site's other lists. */
 export function Drill({grant,first,from,month,site,kind='all',drill,close}:{grant:string;first:ListSpec;from:string;month:string;site:string;kind?:string;drill?:[string,string][];close:()=>void}){
   const [trail,setTrail]=useState<{spec:ListSpec;title:string}[]>([{spec:first,title:''}]),[data,setData]=useState<Listing|null>(null),[error,setError]=useState(''),[find,setFind]=useState('');
+  /* Update licence (LicenceUpdate.tsx): the line being updated, the lines whose OTP is waiting, what was saved, and a count that reads the list again. */
+  const [licence,setLicence]=useState(''),[waiting,setWaiting]=useState<Set<string>>(new Set()),[saved,setSaved]=useState(''),[again,setAgain]=useState(0);
   const top=trail[trail.length-1],asked=JSON.stringify(top.spec);
   useEffect(()=>{
-    let active=true;setData(null);setError('');setFind('');
+    let active=true;setData(null);setError('');setFind('');setLicence('');
     api<Listing>(grant,`dashboard/list?list=${encodeURIComponent(asked)}&month=${encodeURIComponent(month)}&site=${encodeURIComponent(site)}&kind=${encodeURIComponent(kind)}`,'GET',undefined,45000)
       .then(answer=>{if(!active)return;const safe=answer&&Array.isArray(answer.rows)?answer:{title:'List',columns:[],rows:[],total:0};setData(safe);
         setTrail(current=>current.map((step,index)=>index===current.length-1&&!step.title?{...step,title:safe.detail?.name||safe.title}:step));})
       .catch(problem=>{if(active)setError((problem as Error).message);});
     return()=>{active=false;};
-  },[grant,asked,month,site,kind]);
+  },[grant,asked,month,site,kind,again]);
+  const hasLicence=Boolean(data?.rows.some(row=>row.licence));
+  useEffect(()=>{
+    if(!hasLicence)return;
+    let active=true;
+    api<{waiting:string[]}>(grant,'licence-updates').then(out=>{if(active)setWaiting(new Set(out.waiting||[]));}).catch(()=>{});
+    return()=>{active=false;};
+  },[grant,hasLicence,again]);
+  const personOf=(row:Row)=>String(row.open?.id||'');
+  const licenceAct=hasLicence?{label:'Licence',cell:(row:Row)=>row.licence&&personOf(row)?<button type="button" className="dash-licbtn" aria-label={`Update licence of ${String(row.code||'')} ${String(row.name||'')}`.trim()} onClick={()=>{setSaved('');setLicence(personOf(row));}}><IdCard aria-hidden="true"/>{waiting.has(personOf(row))?'Enter RHR OTP':'Update licence'}</button>:null}:undefined;
   const back=useCallback(()=>setTrail(current=>current.length>1?current.slice(0,-1):current),[]);
   useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key!=='Escape')return;if(trail.length>1)back();else close();};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[close,back,trail.length]);
   const push:Open=spec=>setTrail(current=>[...current,{spec,title:''}]);
   const needle=find.trim().toLowerCase();
-  const rows=useMemo(()=>(data?.rows||[]).filter(row=>matchesSmartSearch(needle,Object.entries(row).filter(([key])=>key!=='open').map(([,value])=>value))),[data,needle]);
+  const rows=useMemo(()=>(data?.rows||[]).filter(row=>matchesSmartSearch(needle,Object.entries(row).filter(([key])=>key!=='open'&&key!=='licence').map(([,value])=>value))),[data,needle]);
   const columns=data?.columns||[],detail=data?.detail,title=detail?.name||data?.title||'';
   return <><div className="dash-shade" onClick={close}/>
     <div className="dash-panel" data-smart-print="on" role="dialog" aria-modal="true" aria-label={title||'Detail'}>
@@ -293,11 +305,14 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
       <div className="dash-pbody">
         {error?<p role="alert" className="error">{error}</p>:!data?<p role="status">Reading…</p>:detail?<DetailView detail={detail} open={push}/>:<>
           {(data.breakups||[]).map(group=><div className="dash-psec" key={group.title}><h4>{group.title} · click one to narrow down</h4><Bars items={group.items} open={push}/></div>)}
-          <div className="dash-psec"><h4>The list{data.rows.some(row=>row.open)?' · click a name to open it':''}</h4>
+          {saved&&<p className="dash-lic-done" role="status">{saved}</p>}
+          {licence&&<LicenceUpdate key={licence} grant={grant} person={licence} onClose={()=>setLicence('')} onWaiting={(person,on)=>setWaiting(current=>{const next=new Set(current);if(on)next.add(person);else next.delete(person);return next;})}
+            onSaved={done=>{setLicence('');setSaved(`RHR's OTP accepted: the licence of ${done.code} ${done.name} is now ${done.dlNo}, valid upto ${done.dlTillLabel}. The list below is read again.`);setAgain(count=>count+1);}}/>}
+          <div className="dash-psec"><h4>The list{data.rows.some(row=>row.open)?' · click a name to open it':''}{hasLicence?' · Update licence takes the new DL number, saved after the RHR\'s OTP':''}</h4>
             {data.total>0?<><div className="dash-ptools"><input type="search" aria-label="Search in this list" data-smart-search placeholder="Search in this list…" value={find} onChange={event=>setFind(event.target.value)}/>
               <span>{needle?`${rows.length} of ${show(data.total)}`:`${show(data.total)} in all`}</span>
               <button type="button" disabled={!rows.length} onClick={()=>void downloadExcel(`${title||'dashboard-list'}.xlsx`.replace(/[\\/:*?"<>|·,]+/g,' ').replace(/\s+/g,' '),columns.map(column=>column.label),rows.map(row=>Object.fromEntries(columns.map(column=>[column.label,row[column.key]??'']))),{title:title||'Dashboard list',lines:needle?[`Search “${find}”`]:[]})}><Download aria-hidden="true"/>Export to Excel</button></div>
-              {rows.length?<BoardTable section={{title:'',columns,rows}} open={push}/>:<p className="dash-empty">Nothing in this list matches.</p>}</>
+              {rows.length?<BoardTable section={{title:'',columns,rows}} open={push} act={licenceAct}/>:<p className="dash-empty">Nothing in this list matches.</p>}</>
               :<p className="dash-empty"><Chip tone="good">Nothing here</Chip> There is no record behind this number.</p>}
             {data.note&&<p className="dash-note">{data.note}</p>}</div>
         </>}

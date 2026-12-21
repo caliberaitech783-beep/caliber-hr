@@ -64,7 +64,7 @@ const first=(holder,keys)=>{for(const key of keys){const value=text(holder?.[key
     is fetched behind it, so only the very first visitor waits. A failed reading is not kept. */
 export function keeper(now){
   const kept=new Map();
-  return (key,ms,read)=>{
+  const keep=(key,ms,read)=>{
     const have=kept.get(key),fresh=have&&have.value!==undefined&&now()-have.at<ms;
     if(fresh)return Promise.resolve(have.value);
     if(have?.pending)return have.value!==undefined?Promise.resolve(have.value):have.pending;
@@ -75,6 +75,9 @@ export function keeper(now){
     if(have?.value!==undefined){pending.catch(()=>{});return Promise.resolve(have.value);}
     return pending;
   };
+  /** Drops a kept reading, so the next one is read afresh (after the Employee Master was changed here). */
+  keep.forget=key=>{kept.delete(key);};
+  return keep;
 }
 
 const REGISTER_SQL=`SELECT r.id::text AS id,r.name,x.*,r.data->'sourceOverrides' AS overrides,

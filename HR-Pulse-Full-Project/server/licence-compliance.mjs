@@ -84,10 +84,10 @@ export function createLicenceCompliance({answer,fail,showDay}){
       .map(({person,site,bucket})=>{
         const gap=person.dlTill?daysBetween(ctx.today,person.dlTill):null;
         return {code:person.code,name:person.name,site,designation:person.designation,dl:person.dlNo||'',till:person.dlTill?showDay(person.dlTill):'Not entered',
-          left:gap===null?'—':gap<0?`Expired ${-gap} day${gap===-1?'':'s'} ago`:gap===0?'Expires today':`${gap} day${gap===1?'':'s'} left`,state:name.get(bucket)||'',...(person.id?{open:{k:'person',id:person.id}}:{})};
+          left:gap===null?'—':gap<0?`Expired ${-gap} day${gap===-1?'':'s'} ago`:gap===0?'Expires today':`${gap} day${gap===1?'':'s'} left`,state:name.get(bucket)||'',...(person.id?{open:{k:'person',id:person.id},licence:1}:{})};
       });
     return answer(title,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['dl','DL number'],['till','DL valid upto'],['left','Days left'],['state','Bucket']],rows,
-      'From DL Valid Upto of the Employee Master. To correct a date, edit the employee in Employee Master.');
+      'From DL Valid Upto of the Employee Master. For a renewed licence press Update licence: the new DL number is saved after the OTP of the RHR.');
   }
   return {report,list};
 }

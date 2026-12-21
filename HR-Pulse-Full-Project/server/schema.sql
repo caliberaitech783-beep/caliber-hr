@@ -138,3 +138,14 @@ CREATE TABLE IF NOT EXISTS hr_salary_head_entries(
 );
 CREATE UNIQUE INDEX IF NOT EXISTS hr_salary_head_site_one ON hr_salary_head_entries(site_id,category,effective_from) WHERE scope='site' AND cancelled_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS hr_salary_head_employee_one ON hr_salary_head_entries(employee_number,effective_from) WHERE scope='employee' AND cancelled_at IS NULL;
+-- Update licence (licence-update.mjs, owner 21 Dec 2026): a new DL number and DL Valid Upto wait here for the RHR's OTP.
+CREATE TABLE IF NOT EXISTS hr_licence_updates(
+ id uuid PRIMARY KEY, person_key text NOT NULL, person_id text NOT NULL, register_id uuid, joined_id uuid,
+ employee_code text NOT NULL DEFAULT '', employee_name text NOT NULL DEFAULT '', site_id uuid, site_name text NOT NULL DEFAULT '',
+ old_no text NOT NULL DEFAULT '', old_till text NOT NULL DEFAULT '', new_no text NOT NULL, new_till text NOT NULL,
+ rhr jsonb NOT NULL DEFAULT '[]'::jsonb, otp_hash text, wrong integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING',
+ expires_at timestamptz NOT NULL, requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', requested_at timestamptz NOT NULL DEFAULT now(),
+ approved_by text, approved_name text, approved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS hr_licence_updates_person ON hr_licence_updates(person_key,requested_at DESC);
+CREATE INDEX IF NOT EXISTS hr_licence_updates_waiting ON hr_licence_updates(status) WHERE status='PENDING';
