@@ -229,7 +229,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const salaryIncrements=path==='/api/salary-increments';
       // Payroll Management › Salary Hold (salary-hold.mjs): the six named logins only, checked again by the service.
       // Dashboard › Serial No. 3, Biometric Live (biometric-live.mjs): the board, the site's reason, the confirmation.
-      const bioLive=path.match(/^\/api\/biometric-live(?:\/(reason|decide|on-it))?$/);
+      const bioLive=path.match(/^\/api\/biometric-live(?:\/(reason|decide|on-it|connect-steps))?$/);
       const salaryHoldRoute=path.match(/^\/api\/salary-hold\/(sheets|review|hold|unhold|pass|approve|otp|otp-verify|otp-cancel)$/);
       // Payroll Management › Final Attendance Roster, view only (final-roster-view.mjs): Pulse-II decides who sees what.
       const finalRosterRoute=path.match(/^\/api\/final-roster\/(sites|site|final|lock|unlock|unlock\/verify)$/);

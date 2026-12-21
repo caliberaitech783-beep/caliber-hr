@@ -180,3 +180,26 @@ export function scorecard(outages,now){
   averageMinutes:line.outages?Math.round(line.minutes/line.outages):0,ackMinutes:line.ack.length?Math.round(line.ack.reduce((a,b)=>a+b,0)/line.ack.length):null}))
   .sort((a,b)=>b.minutes-a.minutes||a.site.localeCompare(b.site));
 }
+
+// ---- Connecting a machine (owner, 21 Dec 2026: "all sites are showing grey, awaiting contact, CONNECT THEM"; then "Yes, build and send") ----
+// A machine is connected on its own keypad at the site; HR Pulse cannot do it from here. So the steps are on the screen
+// and go once to the HR of every site none of whose machines has called yet, with that site's machines.
+export const SERVER_ADDRESS='hr-api-cmll-783.azurewebsites.net';
+export const CONNECT_AGAIN_MINUTES=10;
+export const CONNECT_STEPS=[
+ 'Give the machine internet: Menu › Comm. › Ethernet, DHCP ON (or set a gateway and DNS, for example 8.8.8.8).',
+ `Menu › Comm. › Cloud Server Setting (ADMS): Enable Domain Name ON, Server Address ${SERVER_ADDRESS}, Server Port 443 with HTTPS ON (a machine with no HTTPS option: port 80), Proxy Server OFF.`,
+ 'Read the serial no. of the machine: Menu › System Info › Device Info.',
+ 'Restart the machine.',
+ 'In HR Pulse › Biometric Attendance › Machine Master, enter that serial no. against the machine.'];
+const machineLine=machine=>`• ${machine.name}: ${machine.serial?`serial no. ${machine.serial}`:'NO serial no. in the Machine Master'}`;
+export function connectText({site,machines=[]}){
+ return ['🔌 CONNECT THE BIOMETRIC MACHINE TO HR PULSE',`📍 ${String(site||'').toUpperCase()}`,'No machine of this site is in touch with HR Pulse yet. Please do this on each machine today (about 2 minutes a machine):','',
+  ...CONNECT_STEPS.map((step,index)=>`${index+1}. ${step}`),'',`Machines of the site (${machines.length}):`,...machines.slice(0,30).map(machineLine),'',
+  'Within 2 minutes the site turns green on HR Pulse › Dashboard › Serial No. 3, Biometric Live. Attendance is still taken from the .DAT import; this only shows that the machine is alive.'].join('\n');
+}
+export function connectSummaryText(lines){
+ return ['🔌 BIOMETRIC LIVE: connection steps sent',`Sites with no machine in touch yet: ${lines.length}`,'',
+  ...lines.map((line,index)=>`${index+1}. ${line.site}: ${line.sent.length?`sent to ${line.sent.join(', ')}`:line.siteHr.length?`NOT sent, ${line.siteHr.join(', ')} not on the CALIBER HR bot`:'NOT sent, no Site HR (HR Manager) set in Approval Master › Hierarchy'}${line.noSerial?` · ${line.noSerial} of ${line.total} machines with no serial no.`:''}`),'',
+  'Each machine is set on its own keypad at the site. The steps are also on Dashboard › Serial No. 3.'].join('\n').slice(0,3900);
+}

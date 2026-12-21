@@ -38,3 +38,7 @@
 .dash .bl-form button:disabled{opacity:.5}
 .bl-buttons{display:flex;flex-wrap:wrap;gap:8px}.dash .bl-form button.bl-reject{background:#c9302c}
 @media(max-width:900px){.bl-cols{grid-template-columns:1fr}}
+.bl-connect{margin-top:14px;border:2px solid #e8890c;border-radius:13px;padding:12px 15px;background:#fffaf1}
+.bl-connect h4{margin:0 0 6px;font-size:15px}.bl-connect p{margin:4px 0;font-size:13.5px}
+.bl-connect ol{margin:8px 0 12px;padding-left:22px;font-size:13.5px}.bl-connect ol li{margin:3px 0}
+.bl-bad{color:#c9302c}
