@@ -1,4 +1,4 @@
-import {odApprovalWorkflow} from './out-duty.mjs';
+import {departmentWorkflow} from './out-duty.mjs';
 
 /* Gate pass (employee out-pass) route: HOD (concerned) → Gate out → Back in.
    HOD comes from the site's OD flow (Approval Master › OD). Gate out / Back in are recorded by the
@@ -11,7 +11,8 @@ export const PERSONAL_PASS='Personal';
 export const cutsPay=type=>String(type??'').trim().toLowerCase()===PERSONAL_PASS.toLowerCase();
 
 export function gatePassWorkflow(flow,department=''){
-  const hod=odApprovalWorkflow(flow,department).data.steps[0];
+  if(flow?.gateRoute)flow=flow.gateRoute.enabled?flow.gateRoute:null;
+  const hod=departmentWorkflow(flow,department).data.steps[0];
   const security=users(flow?.gateSecurity).length?users(flow.gateSecurity):users(flow?.regionalHr).length?users(flow.regionalHr):['mayuriumate'];
   return {id:null,data:{steps:[{...hod,stage:1},{stage:2,label:'Gate out — security records the out time',approvers:security},{stage:3,label:'Back in — security records the return time',approvers:security}]}};
 }

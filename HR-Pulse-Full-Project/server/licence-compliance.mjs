@@ -10,7 +10,7 @@
    Expired is always shown on its own (owner: "the license which have been expired should also show separately").
    A date is compared in India time (ctx.today). The answer is small counted lines (site × category); the page adds them
    up and draws them (src/LicenceCompliance.tsx). */
-import {categoryOf} from './driver-master.mjs';
+import {categoryOf,cameFrom,updatedOf} from './driver-master.mjs';
 import {siteDisplayName} from './site-names.mjs';
 
 export const LICENCE_REPORTS=['licence-compliance'];
@@ -73,21 +73,23 @@ export function createLicenceCompliance({answer,fail,showDay}){
   }
 
   /** The names behind one figure: {k:'licenceCompliance',what,period,from,to,place,group,category,drivers}. */
-  function list(ctx,spec){
+  async function list(ctx,spec){
     if(spec.k!=='licenceCompliance')return null;
     const period=periodOf(ctx.today,spec),cols=columns(period,ctx.today),name=new Map(cols);
     if(spec.what&&!name.has(spec.what))fail('This list is not known.');
     const fits=one=>(!spec.what||one.bucket===spec.what)&&(!spec.place||one.site===spec.place)&&(!spec.group||one.group===spec.group)&&(!spec.category||one.category===spec.category)&&(!spec.drivers||(spec.drivers==='yes')===(one.group==='Drivers'));
     const span=period.kind==='period'?` (${showDay(period.from)} to ${showDay(period.to)})`:'';
     const title=(spec.what?name.get(spec.what)+span:'Driving licences')+[spec.place,spec.category||spec.group||(spec.drivers==='yes'?'Drivers':spec.drivers==='no'?'Operators and others':'')].filter(Boolean).map(part=>' · '+part).join('');
+    // Data came from, as the total's list of Serial No. 1 says it; the Audit Trail not read leaves an Excel person under Excel.
+    const updated=await updatedOf(ctx);
     const rows=people(ctx,period).filter(fits).sort((a,b)=>(a.person.dlTill||'9999').localeCompare(b.person.dlTill||'9999')||a.site.localeCompare(b.site)||a.person.name.localeCompare(b.person.name))
       .map(({person,site,bucket})=>{
         const gap=person.dlTill?daysBetween(ctx.today,person.dlTill):null;
         return {code:person.code,name:person.name,site,designation:person.designation,dl:person.dlNo||'',till:person.dlTill?showDay(person.dlTill):'Not entered',
-          left:gap===null?'—':gap<0?`Expired ${-gap} day${gap===-1?'':'s'} ago`:gap===0?'Expires today':`${gap} day${gap===1?'':'s'} left`,state:name.get(bucket)||'',...(person.id?{open:{k:'person',id:person.id},licence:1}:{})};
+          left:gap===null?'—':gap<0?`Expired ${-gap} day${gap===-1?'':'s'} ago`:gap===0?'Expires today':`${gap} day${gap===1?'':'s'} left`,state:name.get(bucket)||'',from:cameFrom(person,updated),...(person.id?{open:{k:'person',id:person.id},licence:1}:{})};
       });
-    return answer(title,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['dl','DL number'],['till','DL valid upto'],['left','Days left'],['state','Bucket']],rows,
-      'From DL Valid Upto of the Employee Master. For a renewed licence press Update licence: the new DL number is saved after the OTP of the RHR.');
+    return answer(title,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['dl','DL number'],['till','DL valid upto'],['left','Days left'],['state','Bucket'],['from','Data came from']],rows,
+      'From DL Valid Upto of the Employee Master. Press Update licence: a first entry (no DL date on record, the DL number not changed) is saved at once; any other change is saved after the OTP of the RHR.');
   }
   return {report,list};
 }

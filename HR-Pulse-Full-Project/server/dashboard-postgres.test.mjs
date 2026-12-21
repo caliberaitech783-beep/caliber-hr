@@ -364,9 +364,9 @@ export async function dashboardScenario(pool){
   await assert.rejects(analysed(majriHr,{tab:'overview',site:sasti.id}),{status:403});
   assert.ok(!JSON.stringify(await analysed(majriHr,{tab:'overview'})).includes(sasti.name),'a site login never sees another site');
   /* Updated in software, on the real tables (last, so that nothing above reads the changed line): line 101 gets every
-     detail of the person form, and a board that counts saves from 2020 on reads the people afresh. */
+     detail of the person form and his DL number (his expired DL date is on record already), and a board that counts saves from 2020 on reads the people afresh. */
   await pool.query(`UPDATE hr_employee_master_register SET data=jsonb_set(data,'{sources,0,fields}',(data->'sources'->0->'fields')||$2::jsonb) WHERE id=$1`,
-    [id(101),JSON.stringify([['PAN NO','ABCPS1234K'],['BANK NAME','SBI'],['IFSC CODE','SBIN0001234'],['BRANCH','Majri'],['VTC NO','V-1'],['REFERENCE TYPE','Employee'],['REFERENCE NAME','Boss']])]);
+    [id(101),JSON.stringify([['PAN NO','ABCPS1234K'],['BANK NAME','SBI'],['IFSC CODE','SBIN0001234'],['BRANCH','Majri'],['VTC NO','V-1'],['REFERENCE TYPE','Employee'],['REFERENCE NAME','Boss'],['DL NUMBER','MH34 20110045678']])]);
   const late=createDashboard(pool,{payrollRead,salarySheet,log:message=>failures.push(message),updatedFrom:'2020-01-01T00:00:00Z'});
   const lateList=async spec=>(await late.dashboardList(admin,new URLSearchParams({list:JSON.stringify(spec)}))).rows;
   const after=await late.dashboard(admin,new URLSearchParams({tab:'driver-master'})),lateCount=key=>after.cells.reduce((sum,cell)=>sum+cell[key],0);
@@ -377,7 +377,9 @@ export async function dashboardScenario(pool){
   // Imported from Excel says what each person still needs; a save on a screen with details missing moves nobody.
   const still=await lateList({k:'driverMaster',from:'excel'});
   assert.deepEqual(still.map(row=>row.code).sort(),['103','CMPL201']);
-  assert.match(still.find(row=>row.code==='CMPL201').missing,/^UAN, PAN, Bank name, IFSC code, Branch, VT certificate no\., VTC valid upto, Reference type, Reference name$/);
+  assert.match(still.find(row=>row.code==='CMPL201').missing,/^UAN, PAN, Bank name, IFSC code, Branch, VT certificate no\., VTC valid upto, Reference type, Reference name, DL number, DL valid upto$/);
+  // Update licence is on the lines of drivers and operators in the lists of Serial No. 1.
+  assert.equal(still.find(row=>row.code==='CMPL201').licence,1);assert.equal(changed[0].licence,1);
   // Update progress, on the real Audit Trail: who saved which line, with the names of the boxes only.
   const sitesNow=(await late.dashboard(admin,new URLSearchParams({tab:'update-progress'}))),doneAt=sitesNow.sites.find(line=>line.done===1);
   assert.deepEqual([sitesNow.read,sitesNow.sites.reduce((sum,line)=>sum+line.todo,0),sitesNow.sites.reduce((sum,line)=>sum+line.done,0),sitesNow.sites.reduce((sum,line)=>sum+line.partly,0)],[true,3,1,1]);

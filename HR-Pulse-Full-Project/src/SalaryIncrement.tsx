@@ -30,6 +30,9 @@ const dmy=(v:string)=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?`${v.slice(8,10)}-${v.sli
 const monthText=(v:string)=>/^\d{4}-\d{2}$/.test(v||'')?new Date(v+'-01T00:00:00').toLocaleString('en-IN',{month:'long',year:'numeric'}):'';
 const when=(v:string|null)=>v?new Date(v).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
 const indiaToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+/** The increase as a % of the present salary, two decimals; '' when there is no present salary. */
+export const increasePct=(oldAmount:number|undefined,newAmount:number|undefined)=>oldAmount&&newAmount!==undefined&&oldAmount>0?Math.round(((newAmount-oldAmount)/oldAmount*100+Number.EPSILON)*100)/100:undefined;
+const pct=(n:number|undefined)=>n===undefined?'—':`${n}%`;
 const ROUTE=['Office HR','RHR','Director','Payroll'];
 
 export default function SalaryIncrement({grant,actor}:{grant:string;actor:string}){
@@ -93,6 +96,15 @@ function IncrementForm({grant,sites,onSaved}:{grant:string;sites:Site[];onSaved:
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  };
  const usable=lines.filter(l=>l.ok);const chosen=usable.filter(l=>!l.excluded);const notTaken=lines.filter(l=>!l.ok);
+ /* Increment (%) and Increment amount stand side by side (owner, 21 Dec 2026): the box typed in is what is saved
+    (incType percent / amount); the other is fetched from the server's line when one employee is taken, and differs
+    by employee when there are several. */
+ const type=(incType:string,v:string)=>{setDone('');setF(o=>({...o,incType,value:v}));};
+ const one=!busy&&chosen.length===1?chosen[0]:null;const several=chosen.length>1;
+ const fetched=(v:number|undefined)=>one&&v!==undefined?String(v):'';
+ const autoPct=fetched(one?increasePct(one.oldAmount,one.newAmount):undefined);const autoAmt=fetched(one?.increase);
+ const differs=several?'differs by employee':'';const unitText=hpc?'₹ a day':'₹ a month';
+ const tag=(typed:boolean,has:string)=>typed?(f.value?<em className="inc-tag typed">you typed</em>:null):has?<em className="inc-tag auto">auto</em>:null;
  const tick=(n:string)=>setExclude(s=>{const x=new Set(s);if(x.has(n))x.delete(n);else x.add(n);return x;});
  const message=!ready?'Enter an Employee ID, or select the Site / Project to see employees.':busy?'Working out the increment…':error?'':
   `${chosen.length} employee${chosen.length===1?'':'s'} · increase ${rupees(totals?.increaseMonth)} a month${f.arrearFrom?` · arrears ${rupees(totals?.arrear)} (PF ${rupees(totals?.pf)}, ESI ${rupees(totals?.esi)})`:''}${notTaken.length?` · ${notTaken.length} cannot be taken (reason on the line)`:''}`;
@@ -102,8 +114,13 @@ function IncrementForm({grant,sites,onSaved}:{grant:string;sites:Site[];onSaved:
    <label className="wide">Salary Type <i>*</i><select value={f.salaryType} onChange={e=>{set('salaryType',e.target.value);}}>{SALARY_TYPES.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
    <label>Site / Project <i>*</i><select value={f.site} onChange={e=>set('site',e.target.value)} disabled={!!f.employee.trim()}><option value="">Select</option>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
    <label>Skill category<select value={f.skill} onChange={e=>set('skill',e.target.value)} disabled={!!f.employee.trim()}><option value="ALL">All</option>{['A','B','C','D'].map(s=><option key={s} value={s}>{s}</option>)}</select></label>
-   <label>Increment type<select value={f.incType} onChange={e=>set('incType',e.target.value)}>{incTypes(hpc).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-   <label>Increment ({f.incType==='percent'?'%':hpc?'₹ a day':'₹ a month'})<input type="number" min="0" step="0.01" inputMode="decimal" value={f.value} onChange={e=>set('value',e.target.value)}/></label>
+   <label>Increment type<select value={f.incType} onChange={e=>type(e.target.value,'')}>{incTypes(hpc).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+   <label>Increment (%) {tag(f.incType==='percent',autoPct)}<input type="number" min="0" step="0.01" inputMode="decimal" className={f.incType==='percent'?undefined:'inc-auto'}
+     value={f.incType==='percent'?f.value:autoPct} placeholder={f.incType==='percent'?'':differs} onChange={e=>type('percent',e.target.value)}/></label>
+   {f.incType==='newValue'
+    ?<label>New {hpc?'BASIC':'gross'} ({unitText}) {tag(true,'')}<input type="number" min="0" step="0.01" inputMode="decimal" value={f.value} onChange={e=>type('newValue',e.target.value)}/></label>
+    :<label>Increment amount ({unitText}) {tag(f.incType==='amount',autoAmt)}<input type="number" min="0" step="0.01" inputMode="decimal" className={f.incType==='amount'?undefined:'inc-auto'}
+     value={f.incType==='amount'?f.value:autoAmt} placeholder={f.incType==='amount'?'':differs} onChange={e=>type('amount',e.target.value)}/></label>}
    <label className="wide">Salary effective date<input type="date" value={f.effectiveDate} onChange={e=>set('effectiveDate',e.target.value)}/><span>Revised salary paid from this month's payroll</span></label>
    <label>Arrear from<input type="date" value={f.arrearFrom} max={f.effectiveDate?f.effectiveDate.slice(0,7)+'-01':undefined} onChange={e=>set('arrearFrom',e.target.value)}/><span>Leave blank if no arrears</span></label>
    <label>Arrear pay month<input type="month" value={f.arrearMonth} min={f.effectiveDate.slice(0,7)} disabled={!f.arrearFrom} onChange={e=>e.target.value&&set('arrearMonth',e.target.value)}/><span>Taxed as normal salary in this month</span></label>
@@ -114,12 +131,12 @@ function IncrementForm({grant,sites,onSaved}:{grant:string;sites:Site[];onSaved:
   {done&&<p className="inc-done" role="status">{done}</p>}
   {lines.length>0&&<div className="table-scroll inc-preview"><table className="lpc-table">
    <thead><tr><th scope="col">Take</th><th scope="col">Employee ID</th><th scope="col">Name</th><th scope="col">Designation</th><th scope="col">Skill</th>
-    <th scope="col" className="n">Present {hpc?'BASIC':'gross'}</th><th scope="col" className="n">New {hpc?'BASIC':'gross'}</th><th scope="col" className="n">Increase a month</th>
+    <th scope="col" className="n">Present {hpc?'BASIC':'gross'}</th><th scope="col" className="n">New {hpc?'BASIC':'gross'}</th><th scope="col" className="n">Increase %</th><th scope="col" className="n">Increase a month</th>
     {f.arrearFrom&&<><th scope="col" className="n">Arrear (₹)</th><th scope="col" className="n">PF on arrear</th><th scope="col" className="n">ESI on arrear</th></>}<th scope="col">Note</th></tr></thead>
    <tbody>{lines.map(l=><tr key={l.employeeNumber+l.employeeId} className={l.ok?undefined:'lpc-problem'}>
     <td>{l.ok&&<input type="checkbox" aria-label={`Take ${l.name}`} checked={!l.excluded} onChange={()=>tick(l.employeeNumber)}/>}</td>
     <td>{l.employeeId}</td><td>{l.name}</td><td>{l.designation||'—'}</td><td>{l.skill||'—'}</td>
-    <td className="n">{per(l.oldAmount||undefined,l.unit)}</td><td className="n">{per(l.newAmount,l.unit)}</td><td className="n">{rupees(l.increaseMonth)}</td>
+    <td className="n">{per(l.oldAmount||undefined,l.unit)}</td><td className="n">{per(l.newAmount,l.unit)}</td><td className="n">{l.ok?pct(increasePct(l.oldAmount,l.newAmount)):'—'}</td><td className="n">{rupees(l.increaseMonth)}</td>
     {f.arrearFrom&&<><td className="n">{l.ok?<input className="inc-arrear" type="number" min="0" step="0.01" aria-label={`Arrear of ${l.name}`} value={arrears[l.employeeId]??String(l.arrearAmount??'')}
       onChange={e=>setArrears(a=>({...a,[l.employeeId]:e.target.value}))}/>:'—'}{l.arrearTyped&&<small title={`Worked out: ${rupees(l.arrearWorked)}`}> typed</small>}</td>
      <td className="n">{rupees(l.pfArrear)}</td><td className="n">{rupees(l.esiArrear)}</td></>}
@@ -168,15 +185,15 @@ function Approval({grant,role}:{grant:string;role:string}){
 }
 
 function LineTable({rows,picked,onPick}:{rows:Increment[];picked?:Set<string>;onPick?:(id:string)=>void}){
- const {sorted,sort,onSort}=useTableSort(rows,(r:Increment,k:string)=>(r as unknown as Record<string,string|number>)[k]);
+ const {sorted,sort,onSort}=useTableSort(rows,(r:Increment,k:string)=>k==='increasePct'?increasePct(r.oldAmount,r.newAmount)??'':(r as unknown as Record<string,string|number>)[k]);
  const H=({k,children,n}:{k:string;children:string;n?:boolean})=><SortableHeader scope="col" label={children} sortKey={k} sort={sort} onSort={onSort} className={n?'n':undefined}/>;
  return <table className="lpc-table">
   <thead><tr>{onPick&&<th scope="col">Pick</th>}<H k="no">Request</H><H k="employeeId">Employee ID</H><H k="name">Name</H><H k="site">Site / Project</H><H k="salaryType">Salary type</H>
-   <H k="oldAmount" n>Present</H><H k="newAmount" n>New</H><H k="effectiveDate">Effective</H><H k="arrearAmount" n>Arrear</H><H k="pfArrear" n>PF on arrear</H><H k="esiArrear" n>ESI on arrear</H>
+   <H k="oldAmount" n>Present</H><H k="newAmount" n>New</H><H k="increasePct" n>Increase %</H><H k="effectiveDate">Effective</H><H k="arrearAmount" n>Arrear</H><H k="pfArrear" n>PF on arrear</H><H k="esiArrear" n>ESI on arrear</H>
    <H k="statusText">Status</H><H k="appliedAt">In payroll</H></tr></thead>
   <tbody>{sorted.map(r=><tr key={r.id}>{onPick&&<td><input type="checkbox" aria-label={`Pick ${r.name}`} checked={picked?.has(r.id)??false} onChange={()=>onPick(r.id)}/></td>}
    <td>{r.no}</td><td>{r.employeeId}</td><td>{r.name}</td><td>{r.site}</td><td>{typeName(r.salaryType)}</td>
-   <td className="n">{per(r.oldAmount,r.unit)}</td><td className="n">{per(r.newAmount,r.unit)}</td><td>{dmy(r.effectiveDate)}</td>
+   <td className="n">{per(r.oldAmount,r.unit)}</td><td className="n">{per(r.newAmount,r.unit)}</td><td className="n">{pct(increasePct(r.oldAmount,r.newAmount))}</td><td>{dmy(r.effectiveDate)}</td>
    <td className="n">{r.arrearAmount?rupees(r.arrearAmount):'—'}{r.arrearAmount?<small> {monthText(r.arrearMonth)}</small>:null}{r.paidIn?<small className="inc-paid"> · paid in {r.paidIn==='HR'?'HR Pulse payslip':'Pulse-II salary sheet'} {r.paidRef}</small>:null}</td><td className="n">{rupees(r.pfArrear)}</td><td className="n">{rupees(r.esiArrear)}</td>
    <td title={r.trail.map(t=>`${when(t.at)} ${t.action} – ${t.by}${t.remark?': '+t.remark:''}`).join('\n')}>{r.statusText}</td>
    <td>{r.appliedAt?when(r.appliedAt):r.status==='APPROVED'?`From ${dmy(r.effectiveDate)}`:'—'}</td></tr>)}</tbody></table>;
@@ -252,7 +269,7 @@ function RuleBook(){
  return <div className="inc-card inc-rules">
   <h2>How an increment is worked out</h2>
   <ol>
-   <li><b>Non-HPC and Site Staff</b>: the monthly gross as Employee Master shows it. Increment by % of gross, a fixed amount a month, or the new gross.</li>
+   <li><b>Non-HPC and Site Staff</b>: the monthly gross as Employee Master shows it. Increment by % of gross, a fixed amount a month, or the new gross. Increment (%) and Increment amount stand side by side: type either and the other is fetched; the one typed is saved.</li>
    <li><b>HPC</b>: BASIC a day from Other Masters › Salary Head Master (the site's value of the skill category, the person's own entry over it). Increment by % of BASIC, an amount a day, or the new BASIC a day.</li>
    <li><b>Salary effective date</b>: the revised salary is paid for the whole month of this date, from that month's payroll.</li>
    <li><b>Arrears</b>: from "Arrear from" to the end of the month before the effective month, the monthly difference counted by calendar days (HPC: the difference a day × 26 days a month). Paid once in the arrear pay month, as an earning taxed as normal salary. The arrear of a line can be typed instead.</li>

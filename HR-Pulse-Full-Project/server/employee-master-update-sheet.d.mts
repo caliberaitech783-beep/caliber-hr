@@ -11,3 +11,4 @@ export function sectionFields(section?:UpdateSection):readonly (readonly [Update
 export type EmployeeMasterUpdateEntry={sheet:string;row:number;employeeId:string;site:string;values:Partial<Record<UpdateField,string>>};
 export type EmployeeMasterUpdateProblem={sheet:string;row:number;employeeId:string;name:string;reason:string};
 export function readEmployeeMasterUpdateSheets(sheets:{name:string;rows:unknown[][];rawRows?:unknown[][]}[],section?:UpdateSection):{entries:EmployeeMasterUpdateEntry[];problems:EmployeeMasterUpdateProblem[];sheets:{sheet:string;rows:number;read:number;used:string[];ignored:string[];note?:string}[]};
+export const LICENCE_LABELS:readonly string[];

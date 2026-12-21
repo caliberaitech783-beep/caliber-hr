@@ -25,7 +25,7 @@ import {siteIds} from './scope.mjs';
 import {siteDisplayName} from './site-names.mjs';
 import {isProjectManager} from './pm-access.mjs';
 import {refusal, routeNeed} from './user-access-catalog.mjs';
-import {loadPeople, isoDate} from './dashboard-data.mjs';
+import {loadPeople, isoDate, needsLicence} from './dashboard-data.mjs';
 import {reportBankDetails} from './employee-master-register.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
@@ -129,7 +129,9 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const {person, siteName} = await personOf(profile, params.get('person'));
     const {line, form} = await records(pool, person), {values} = personFormValues(line, form);
     return {person: {id: person.id, code: person.code, name: person.name, site: siteName, gone: Boolean(person.gone), source: form ? 'Joining form' : 'Imported from Excel'},
-      values, line: line?.version ?? null, form: form?.version ?? null, referenceTypes: REFERENCE_TYPES, today: indiaDay()};
+      values, line: line?.version ?? null, form: form?.version ?? null, referenceTypes: REFERENCE_TYPES, today: indiaDay(),
+      // The driving licence of a driver or operator, shown on the form; it is changed in the Update licence box (licence-update.mjs).
+      licence: needsLicence(person) ? {dlNo: text(person.dlNo), dlTillLabel: showDay(person.dlTill), expired: Boolean(person.dlTill && person.dlTill < indiaDay())} : null};
   }
 
   async function personFormSave(profile, input) {

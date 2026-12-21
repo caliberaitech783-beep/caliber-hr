@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
-import {FilePenLine,RefreshCw,Save} from 'lucide-react';
+import {FilePenLine,IdCard,RefreshCw,Save} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
 
@@ -9,7 +9,7 @@ import {departmentStructureFor} from './joiningDepartments';
    the Employee Master reads (server/person-form.mjs), then the card is read again. */
 
 type Values={designation:string;uan:string;pan:string;bankName:string;ifscCode:string;branch:string;accountNo:string;vtcNo:string;vtcTill:string;refType:string;refName:string};
-type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];today:string};
+type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];today:string;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
 export type PersonSaved={code:string;name:string;fields:string[]};
 type Field=keyof Values;
 
@@ -21,7 +21,7 @@ const BOXES:{title:string;fields:[Field,string,{max?:number;hint?:string;upper?:
 /* Every designation of both department masters, once each, for the list under the Designation box. */
 const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap(group=>Object.values(departmentStructureFor(group)).flatMap(one=>one.designations)).map(name=>name.trim()).filter(Boolean).map(name=>[name.toLowerCase(),name] as const)).values()].sort((a,b)=>a.localeCompare(b));
 
-export default function PersonForm({grant,person,onSaved}:{grant:string;person:string;onSaved:(saved:PersonSaved)=>void}){
+export default function PersonForm({grant,person,onSaved,onLicence}:{grant:string;person:string;onSaved:(saved:PersonSaved)=>void;onLicence?:()=>void}){
   const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState('');
   useEffect(()=>{
     let live=true;setBusy('load');setProblem('');setView(null);setTyped(null);
@@ -65,6 +65,13 @@ export default function PersonForm({grant,person,onSaved}:{grant:string;person:s
           <option value="">Not set</option>{[...new Set([...view.referenceTypes,typed.refType].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select></label>
         <label>Reference name<input className={miss('refName').trim()} value={typed.refName} maxLength={80} placeholder="Name, and Employee ID if an employee" disabled={off} onChange={event=>set('refName',event.target.value)}/></label>
       </div>
+      {/* The driving licence of a driver or operator: shown here, changed only in the Update licence box (one place, its own rules). */}
+      {view.licence&&<><h5>Driving licence</h5>
+        <div className="dash-pform-lic">
+          <span>DL number <b>{view.licence.dlNo||'not entered'}</b> · valid upto <b>{view.licence.dlTillLabel||'not entered'}</b>{view.licence.expired&&<em className="warn"> Expired</em>}
+            {!(view.licence.dlNo&&view.licence.dlTillLabel)&&<em className="warn"> Missing: enter it with the button</em>}</span>
+          {onLicence&&!view.person.gone&&<button type="button" disabled={Boolean(busy)} onClick={onLicence}><IdCard aria-hidden="true"/>{view.licence.dlTillLabel?'Update licence':'Enter licence'}</button>}
+        </div></>}
       <div className="dash-pform-foot">
         <button type="button" className="dash-lic-go" disabled={off||!changed.length} onClick={()=>void save()}>{busy==='save'?<RefreshCw className="spin" aria-hidden="true"/>:<Save aria-hidden="true"/>}{busy==='save'?'Saving…':'Save to Employee Master'}</button>
         <button type="button" onClick={()=>{window.location.hash='#Employee Master';}}>Open Employee Master</button>

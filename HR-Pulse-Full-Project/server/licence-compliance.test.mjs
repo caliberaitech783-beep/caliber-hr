@@ -61,13 +61,15 @@ test('next N months and a custom date range: expired, due in the period, valid b
 
 test('a number opens the names, soonest first, with days left',async()=>{
   const {list}=make();
-  const d15=list({k:'licenceCompliance',what:'d15'});
+  const d15=await list({k:'licenceCompliance',what:'d15'});
   assert.deepEqual(d15.rows.map(row=>[row.site,row.till,row.left]),[['Sasti OB','2026-12-21','Expires today'],['Majri OB','2026-12-30','9 days left'],['Majri OB','2027-01-05','15 days left']]);
-  assert.deepEqual(list({k:'licenceCompliance',what:'expired',place:'Majri OB'}).rows.map(row=>row.left),['Expired 20 days ago']);
-  assert.equal(list({k:'licenceCompliance',what:'due',period:'3',place:'Majri OB',category:'Dozer Operator'}).rows.length,2);
-  assert.equal(list({k:'licenceCompliance',drivers:'no'}).rows.length,3);
-  assert.equal(list({k:'licenceCompliance',what:'none'}).rows[0].till,'Not entered');
-  assert.throws(()=>list({k:'licenceCompliance',what:'due'}),/not known/,'due is not a standard bucket');
-  assert.equal(list({k:'driverMaster'}),null);
+  assert.deepEqual((await list({k:'licenceCompliance',what:'expired',place:'Majri OB'})).rows.map(row=>row.left),['Expired 20 days ago']);
+  assert.equal((await list({k:'licenceCompliance',what:'due',period:'3',place:'Majri OB',category:'Dozer Operator'})).rows.length,2);
+  assert.equal((await list({k:'licenceCompliance',drivers:'no'})).rows.length,3);
+  assert.equal((await list({k:'licenceCompliance',what:'none'})).rows[0].till,'Not entered');
+  await assert.rejects(list({k:'licenceCompliance',what:'due'}),/not known/,'due is not a standard bucket');
+  // Data came from: with no Audit Trail in this stand-in every person is an Excel line.
+  assert.deepEqual([d15.columns.at(-1),d15.rows[0].from],[['from','Data came from'],'Excel']);
+  assert.equal(await list({k:'driverMaster'}),null);
   assert.equal(bucketOf('',TODAY,{kind:'standard'}),'none');
 });

@@ -42,7 +42,7 @@ export default function OdImport({grant,notice,done,siteId,siteName}:{grant:stri
   }
 
   return <div className="import-box"><h3>Bulk import OD requests · {siteName}</h3>
-    <p>Upload up to 500 OD requests for <b>{siteName}</b>. Employee ID, From date, To date, Place to visit and Purpose are required; Duty type is On duty (blank) or VTC with its centre / course. Employee and site details are verified against Employee Master. Invalid or different-site lines stay in the preview and are not saved. Valid lines enter the normal HOD → Regional HR approval route.</p>
+    <p>Upload up to 500 OD requests for <b>{siteName}</b>. Employee ID, From date, To date, Place to visit and Purpose are required; Duty type is On duty (blank) or VTC with its centre / course. Employee and site details are verified against Employee Master. Invalid or different-site lines stay in the preview and are not saved. Valid lines follow the selected site’s OD approval route.</p>
     <button type="button" onClick={()=>void downloadExcel('od-requests-template.xlsx',OD_TEMPLATE_HEADINGS,[])}><Download/>Download template</button>
     <label className="file-label">{busy?'Checking…':'Choose Excel'}<input type="file" aria-label="Choose OD Excel" accept={excelAccept} disabled={busy} onChange={event=>{const chosen=event.target.files?.[0];event.target.value='';if(chosen)void choose(chosen);}}/></label>
     {error&&<p className="error" role="alert">{error}</p>}

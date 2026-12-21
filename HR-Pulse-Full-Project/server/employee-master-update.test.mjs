@@ -231,3 +231,15 @@ test('what a download sends back unchanged changes nothing, and a bank file chan
   assert.equal(patch.detail.source,'Import Bank Details from Excel');
   await assert.rejects(createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'bank',rows:[{employeeId:'CMLL101',values:{designation:'X'}}]}),/invalid value/);
 });
+
+test('Update from Excel fills a driving licence that is not on record and never changes one that is',()=>{
+  const hours=[8,12];
+  const filled=lineChanges({'source:DLNUMBER':'','source:DLVALIDUPTO':''},{'source:DLNUMBER':'mh34 20110045678','source:DLVALIDUPTO':'14-08-2020'},hours);
+  assert.deepEqual(filled.changes.map(change=>[change.field,change.to]),[['source:DLNUMBER','MH34 20110045678'],['source:DLVALIDUPTO','14-08-2020']],'an expired date is recorded as it is');
+  const held=lineChanges({'source:DLNUMBER':'MH34 2011','source:DLVALIDUPTO':'14-08-2026'},{'source:DLNUMBER':'MH34 2026','source:DLVALIDUPTO':'20-12-2046'},hours);
+  assert.deepEqual(held.changes,[]);
+  assert.equal(held.ignored.length,2);assert.match(held.ignored.join(' '),/Update licence \(RHR's OTP\)/);
+  assert.deepEqual(lineChanges({'source:DLNUMBER':'MH34-2011','source:DLVALIDUPTO':'2026-08-14'},{'source:DLNUMBER':'mh34 2011','source:DLVALIDUPTO':'14-08-2026'},hours),{changes:[],ignored:[]},'the same licence written another way is no change');
+  assert.match(lineChanges({'source:DLVALIDUPTO':''},{'source:DLVALIDUPTO':'5/1/19'},hours).ignored[0],/not a date read without guessing/);
+  assert.match(lineChanges({'source:DLNUMBER':''},{'source:DLNUMBER':'AB'},hours).ignored[0],/not a DL number/);
+});
