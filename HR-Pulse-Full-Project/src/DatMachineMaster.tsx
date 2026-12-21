@@ -66,7 +66,7 @@ export default function DatMachineMaster({grant,onImport}:{grant:string;onImport
  function exportExcel(){
   const columns=['Sr. No.','Site','Machine no.','Machine name','Location','Serial no.','Make / model','Status','Punches held','Imported up to','Import','Last file','Last import by','Last import on'];
   void downloadExcel(`machine-master${site?'-'+site.replace(/[^A-Za-z0-9]+/g,'-'):''}.xlsx`,columns,sorted.map((m,i)=>({'Sr. No.':i+1,Site:m.site,'Machine no.':m.machineNo,'Machine name':m.name,Location:m.location,'Serial no.':m.serialNo,
-   'Make / model':m.model,Status:m.active?'Active':'Inactive','Punches held':m.punches,'Imported up to':showDay(m.lastPunch.slice(0,10)),Import:importState(m,today).label,'Last file':m.lastFile,'Last import by':m.lastBy,'Last import on':showStamp(m.lastAt)})));
+   'Make / model':m.model,Status:m.active?'Active':'Inactive','Punches held':m.punches,'Imported up to':showDay(m.lastPunch.slice(0,10)),Import:importState(m,today).label,'Last file':m.lastFile,'Last import by':m.lastBy,'Last import on':showStamp(m.lastAt)})),{title:'Machine Master',lines:site?[site]:[]});
  }
  const valid=draft&&draft.name.trim()&&(draft.key||(draft.site&&Number(draft.machineNo)>=1&&Number(draft.machineNo)<=999));
 

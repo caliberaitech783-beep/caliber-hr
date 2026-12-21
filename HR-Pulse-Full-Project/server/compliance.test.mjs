@@ -207,3 +207,12 @@ test('Office HR files every task; the contractor return moves to Office HR only 
   const move=statements.find(s=>s.sql.startsWith('UPDATE hr_compliance_tasks'));
   assert.match(move.sql,/code='CLRA_HY' AND prepares='Site HR' AND updated_by='HR Pulse'/);
 });
+
+test('the inspection file holds Excel files, never CSV (21 December 2026)', async () => {
+  const site={id:SITE,code:'NCL-JAYANT',name:'Jayant OB'},db={release(){},query:async sql=>({rows:/kind='sites'/.test(sql)?[site]:[]})};
+  const people=[{siteId:SITE,gone:false,joined:'2026-11-02',left:'',code:'CMLL1',name:'Ravi',designation:'Volvo Driver',department:'HEMM',dob:'1990-01-05',uan:'100200300400',esic:'0012345678'}];
+  const service=createCompliance({connect:async()=>db,query:db.query},{today:()=>'2026-12-21',readPeople:async()=>({people,byId:new Map()}),salary:{salaryOf:async()=>({lines:[]})}});
+  const made=await service.complianceAction(office,{action:'inspection',site:SITE,from:'2026-11',to:'2026-11'});
+  const bytes=Buffer.from(made.data,'base64'),names=bytes.toString('latin1');
+  assert.match(names,/Cover sheet\.xlsx/);assert.match(names,/2026-11\/Register of workmen\.xlsx/);assert.doesNotMatch(names,/\.csv/);
+});

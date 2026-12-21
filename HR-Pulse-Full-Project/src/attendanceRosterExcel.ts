@@ -71,11 +71,11 @@ export async function rosterWorkbook({groups,dates,tripsLoaded,monthly,from,to,v
  for(let c=totalsAt;c<=last;c++)ws.getColumn(c).width=9;
  if(view==='trip')ws.getColumn(last).width=22;
  if(compare)ws.getColumn(last).width=16;
- ws.pageSetup={orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};
+ ws.pageSetup={orientation:'landscape',paperSize:8 as never,fitToPage:true,fitToWidth:1,fitToHeight:0};
 
  // Biometric and comparison: every employee's In, Out, worked hours and punches for each date (owner, 22 Nov 2026).
  if(view!=='trip'){
-  const io=wb.addWorksheet('In - Out',{views:[{state:'frozen',ySplit:1}]});
+  const io=wb.addWorksheet('In - Out',{pageSetup:{paperSize:8 as never,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0},views:[{state:'frozen',ySplit:1}]});
   const ih=['Employee ID','Name','Machine · ID','Date','Day','Code','In','Out','Worked hours','Late come','Early going','Every punch (machine)'];
   io.addRow(ih).eachCell(c=>{c.font={bold:true,color:{argb:'FF5C4D6E'}};c.fill=fill('F3F0F7');});
   const hm=(m:number|null)=>m==null?'':`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;
@@ -90,7 +90,7 @@ export async function rosterWorkbook({groups,dates,tripsLoaded,monthly,from,to,v
   if(io.rowCount>1)io.autoFilter={from:{row:1,column:1},to:{row:io.rowCount,column:ih.length}};
  }
  if(compare){
-  const ds=wb.addWorksheet('Differences',{views:[{state:'frozen',ySplit:1}]});
+  const ds=wb.addWorksheet('Differences',{pageSetup:{paperSize:8 as never,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0},views:[{state:'frozen',ySplit:1}]});
   const dh=['Employee ID','Name','Site','Date','Day','Trip Card','Trip card details','Bio Matric','Biometric details','Difference'];
   ds.addRow(dh).eachCell(c=>{c.font={bold:true,color:{argb:'FF5C4D6E'}};c.fill=fill('F3F0F7');});
   for(const g of groups)for(const m of g.mismatches){

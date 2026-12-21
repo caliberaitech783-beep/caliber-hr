@@ -1136,7 +1136,7 @@ VIEWS.reg=function(){
   $('view').innerHTML=`<div class="card"><div class="hd"><div><h3>Monthly Attendance Sheet</h3><p>${MON[S.m]} ${S.y} · click any cell for details${R().edit?' and to edit':''} · red underline = late · purple ring = edited</p></div><span class="grow"></span>
     <div class="toolbar"><input class="search" placeholder="Search name / code / designation" value="${S.search}" oninput="S.search=this.value;clearTimeout(window._st);window._st=setTimeout(()=>{VIEWS.reg();document.querySelector('.search').focus();const i=document.querySelector('.search');i.setSelectionRange(i.value.length,i.value.length)},250)">
     <select class="sel" onchange="S.dept=this.value;VIEWS.reg()"><option value="ALL">All departments</option>${depts.map(d=>`<option ${S.dept===d?'selected':''}>${d}</option>`).join('')}</select>
-    <button class="btn" onclick="exportCSV()">⬇ Export CSV</button></div></div>
+    <button class="btn" onclick="exportExcel()">⬇ Export Excel</button></div></div>
     <div class="bd" style="padding:10px 18px"><div class="legend-codes">${legendCodes(mode()).map(([c,t])=>`<span>${c==='OTDOT'?'<i style="width:8px;height:8px;border-radius:50%;background:#f97316;display:inline-block"></i>':codeChip(c)} ${t}</span>`).join('')}</div></div>
     <div class="tw"><table class="reg"><thead><tr>${hd}</tr></thead><tbody>${rows||`<tr><td colspan="${n+14}" class="empty">No employees match</td></tr>`}</tbody></table></div></div>`;
 };
@@ -1220,9 +1220,12 @@ function plVerify(id,d){if(R().ro){toast('View only');return}const e=PL.data.emp
     evidence:`<b>Biometric:</b> IN ${hm(x.i)} · OUT ${hm(x.o)}<br><b>Sheet status:</b> ${x.st}${plTrip(id,d)!=null?`<br><b>Trip card:</b> ${plTrip(id,d)==='P'?'P':'no card'}`:''}`,reasons:kind==='MP'?VR.MP:VR.NV,
     onSave:(code,reason,rem)=>{PL.ver[id+'|'+d]={code,reason,rem,by:R().user,ts:new Date(),kind};AUDIT.unshift({ts:new Date(),user:R().user,role:R().label,action:`Punch log verified ${kind} → ${code} · ${e[2]}, ${d} ${PL.data.label} (${reason})`,via:'Portal'});
       toast(`Verified — ${e[2]}: ${code}`);VIEWS.punch();if($('drawer').classList.contains('open'))plOpen(id)}})}
-function plExport(){const D=PL.data,d=PL.day;const L=[['Device ID','Emp ID','Name','Designation','Date','Sheet status','IN','OUT','Hours','Shift','Double shift','Night','System status','Verified reason'].join(',')];
-  D.emps.forEach(e=>{const x=plDay(e,d);L.push([e[1],e[0],`"${e[2]}"`,`"${e[3]}"`,`${d} ${D.label}`,x.st,hm(x.i),hm(x.o),x.h!=null?h1(x.h):'',x.sh,x.dbl?'Y':'',x.night?'Y':'',x.sys,x.v?`"${x.v.reason}"`:''].join(','))});
-  const b=new Blob([L.join('\n')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`essl_punch_log_${pad(d)}_${D.label.replace(/\s/g,'_')}.csv`;a.click();toast('Day exported')}
+/* Excel (.xlsx) made by HR Pulse around this page (src/frameExcel.ts): HR gives no CSV (owner, 21 Dec 2026). */
+function saveXlsx(name,title,columns,rows,done){const make=(()=>{try{return window.parent!==window&&window.parent.hrExcel}catch(e){return null}})();
+  if(!make){toast('Open this page inside HR Pulse to download the Excel');return}
+  Promise.resolve(make({name,title,columns,rows})).then(()=>toast(done),err=>toast('The Excel file could not be made: '+err.message))}
+function plExport(){const D=PL.data,d=PL.day;const rows=D.emps.map(e=>{const x=plDay(e,d);return [e[1],e[0],e[2],e[3],`${d} ${D.label}`,x.st,hm(x.i),hm(x.o),x.h!=null?h1(x.h):'',x.sh,x.dbl?'Y':'',x.night?'Y':'',x.sys,x.v?x.v.reason:'']});
+  saveXlsx(`essl_punch_log_${pad(d)}_${D.label.replace(/\s/g,'_')}`,`Punch log · ${pad(d)} ${D.label}`,['Device ID','Emp ID','Name','Designation','Date','Sheet status','IN','OUT','Hours','Shift','Double shift','Night','System status','Verified reason'],rows,'Day exported')}
 function plDelete(){const D=PL.data;if(!D||!D.emps.length)return;
   const dialog=$('delete-punch-log-dialog');
   $('delete-punch-log-message').textContent=`Delete the punch log (${D.emps.length} employees · ${D.label||''})? Verification notes on it will be removed too.`;
@@ -1454,7 +1457,7 @@ VIEWS.close=function(){
   const PC=paidCols(mode());const pr=emps.map(e=>{const s=monthStats(e,S.y,S.m);return`<tr><td><div class="emp"><b>${e.name}</b><small>${e.id} · ${LOC[e.loc].short}</small></div></td>${PC.map(([l,f,cl])=>`<td ${cl?`style="font-weight:700;color:var(--${cl==='g'?'green':'red'})"`:''}>${f(s,e)}</td>`).join('')}</tr>`}).join('');
   $('view').innerHTML=`<div class="card"><div class="hd"><div><h3>Month lock — ${MON[S.m]} ${S.y}</h3><p>A-18: site HR locks by the 2nd of next month. On lock, pending MP / unverified cards become A. Unlocking needs Director approval with OTP.</p></div></div>
    <div class="tw"><table><thead><tr><th>Location</th><th>Type</th><th>Employees</th><th>MP pending</th><th>Cards pending</th><th>OT</th><th>Lock date</th><th>Status</th><th></th></tr></thead><tbody>${lr}</tbody></table></div></div>
-   <div class="card"><div class="hd"><div><h3>Paid days for payroll</h3><p>A-19 · ${formulaTxt(mode())} · LOP = days − paid</p></div><span class="grow"></span><button class="btn pri" onclick="exportCSV()">⬇ Export to payroll (CSV)</button></div>
+   <div class="card"><div class="hd"><div><h3>Paid days for payroll</h3><p>A-19 · ${formulaTxt(mode())} · LOP = days − paid</p></div><span class="grow"></span><button class="btn pri" onclick="exportExcel()">⬇ Export to payroll (CSV)</button></div>
    <div class="tw"><table><thead><tr><th>Employee</th>${PC.map(c=>`<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${pr}</tbody></table></div></div>`;
 };
 function lockLoc(id,v){if(R().ro){toast('View only');return}
@@ -1614,9 +1617,9 @@ function rcVerify(id,d,sub){if(R().ro){toast('View only');return}const r=RC.rows
 function rcVerifyAll(id){if(R().ro)return;const r=RC.rows.find(x=>x.id===id);const days=r.mis.filter(d=>!rcV(id,d));
   vModal({title:`Verify ${days.length} days · ${r.ztrip?'Zero trip card':'Differences'}`,sub:`${esc(r.name)} (${r.id}) · ${esc(r.des)} · ${RC.data.label} · days ${days.join(', ')}`,evidence:`<b>Biometric days:</b> ${r.bio} · <b>Trip-card days:</b> ${r.inT?r.trip:'not in trip sheet'}`,reasons:RCR.BIO.concat(r.tOnly?RCR.TRIP:[]),
     onSave:(code,reason,rem)=>{days.forEach(d=>RC.ver[id+'|'+d]={code,reason,rem,by:R().user,ts:new Date()});AUDIT.unshift({ts:new Date(),user:R().user,role:R().label,action:`Bio vs trip: ${days.length} days verified → ${code} · ${r.name} (${reason})`,via:'Portal'});toast(`${days.length} days verified — ${r.name}: ${code}`);rcOpen(id);VIEWS.recon()}})}
-function rcExport(){if(!RC.rows)rcCompute();const L=[['Emp ID','Name','Designation','Department','Day','Biometric','Trip card','Duties','Result','Verified as','Reason','By'].join(',')];
-  RC.rows.forEach(r=>{r.mis.forEach(d=>{const i=d-1,v=rcV(r.id,d);L.push([r.id,`"${r.name}"`,`"${r.des}"`,`"${r.dept}"`,d,r.b[i]==='P'?'P':'',r.t[i]==='P'?'P':r.t[i]==='N'?'#N/A':'0',r.du[i]||'',r.b[i]==='P'?'Punched no trip card':'Trip card no punch',v?v.code:'',v?`"${v.reason}"`:'',v?v.by:''].join(','))})});
-  const b=new Blob([L.join('\n')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`bio_vs_trip_differences_${RC.data.label.replace(/\s/g,'_')}.csv`;a.click();toast('Differences exported')}
+function rcExport(){if(!RC.rows)rcCompute();const rows=[];
+  RC.rows.forEach(r=>{r.mis.forEach(d=>{const i=d-1,v=rcV(r.id,d);rows.push([r.id,r.name,r.des,r.dept,d,r.b[i]==='P'?'P':'',r.t[i]==='P'?'P':r.t[i]==='N'?'#N/A':'0',r.du[i]||'',r.b[i]==='P'?'Punched no trip card':'Trip card no punch',v?v.code:'',v?v.reason:'',v?v.by:''])})});
+  saveXlsx(`bio_vs_trip_differences_${RC.data.label.replace(/\s/g,'_')}`,`Biometric against trip card · ${RC.data.label}`,['Emp ID','Name','Designation','Department','Day','Biometric','Trip card','Duties','Result','Verified as','Reason','By'],rows,'Differences exported')}
 function loadXLSX(){if(window.XLSX)return Promise.resolve();return new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=res;s.onerror=()=>rej(new Error('Excel reader could not load — internet connection needed'));document.head.appendChild(s)})}
 const tcase=x=>x.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
 function rcParse(twb,bwb){const sv=v=>v==null?'':String(v).trim();const trip={};let days=0,month=null;
@@ -1677,10 +1680,10 @@ async function tpUpload(input){const f=input.files[0];if(!f)return;
     AUDIT.unshift({ts:new Date(),user:R().user,role:R().label,action:`Trip card sheet uploaded (${D.emps.length} employees · ${D.label})`});toast(`Trip card sheet read · ${D.emps.length} employees`);VIEWS.tpunch()}
   catch(err){toast('Could not read file: '+err.message)}finally{input.value=''}}
 function tpClear(){if(!TP.data)return;const D=TP.data;TP.data=null;TP.day=null;TP.src='No trip card sheet uploaded yet – upload the trip card sheet (.xlsx)';AUDIT.unshift({ts:new Date(),user:R().user,role:R().label,action:`Trip card sheet removed (${D.emps.length} employees · ${D.label})`});toast('Trip card sheet removed from this view');VIEWS.tpunch()}
-function tpExport(scope){const D=TP.data;if(!D)return;const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;const L=[];
-  if(scope==='day'){const d=TP.day;L.push(['Emp ID','Name','Designation','Sheet','Date','Trip card','Duties'].join(','));D.emps.forEach(e=>{const x=tpDay(e,d);L.push([q(e[0]),q(e[1]),q(e[2]),q(e[7]),q(pad(d)+' '+D.label),x.st==='P'?'P':x.st==='N'?'#N/A':'0',x.st==='P'?x.duty:''].join(','))})}
-  else{L.push(['Emp ID','Name','Designation','Sheet',...Array.from({length:D.days},(_,i)=>String(i+1)),'Days P','Duties','Double duty days'].join(','));D.emps.forEach(e=>{const m=tpMonth(e);L.push([q(e[0]),q(e[1]),q(e[2]),q(e[7]),...Array.from({length:D.days},(_,i)=>{const x=tpDay(e,i+1);return x.st==='P'?(x.duty>=2?'P'+x.duty:'P'):x.st==='N'?'#N/A':'0'}),m.p,m.duties,m.dbl].join(','))})}
-  const b=new Blob([L.join('\n')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`trip_card_punch_${scope==='day'?pad(TP.day)+'_':''}${D.label.replace(/\s/g,'_')}.csv`;a.click();toast(scope==='day'?'Day exported':'Month exported')}
+function tpExport(scope){const D=TP.data;if(!D)return;let columns,rows;
+  if(scope==='day'){const d=TP.day;columns=['Emp ID','Name','Designation','Sheet','Date','Trip card','Duties'];rows=D.emps.map(e=>{const x=tpDay(e,d);return [e[0],e[1],e[2],e[7],pad(d)+' '+D.label,x.st==='P'?'P':x.st==='N'?'#N/A':'0',x.st==='P'?x.duty:'']})}
+  else{columns=['Emp ID','Name','Designation','Sheet',...Array.from({length:D.days},(_,i)=>String(i+1)),'Days P','Duties','Double duty days'];rows=D.emps.map(e=>{const m=tpMonth(e);return [e[0],e[1],e[2],e[7],...Array.from({length:D.days},(_,i)=>{const x=tpDay(e,i+1);return x.st==='P'?(x.duty>=2?'P'+x.duty:'P'):x.st==='N'?'#N/A':'0'}),m.p,m.duties,m.dbl]})}
+  saveXlsx(`trip_card_punch_${scope==='day'?pad(TP.day)+'_':''}${D.label.replace(/\s/g,'_')}`,`Trip card punch · ${scope==='day'?pad(TP.day)+' ':''}${D.label}`,columns,rows,scope==='day'?'Day exported':'Month exported')}
 async function rcUpload(kind,input){const f=input.files[0];if(!f)return;
   try{toast('Reading '+f.name+'…');await loadXLSX();const wb=XLSX.read(await f.arrayBuffer(),{cellDates:true});RC.up[kind]={wb,name:f.name};
     if(RC.up.trip&&RC.up.bio){RC.data=rcParse(RC.up.trip.wb,RC.up.bio.wb);RC.rows=null;RC.ver={};RC.src=`Uploaded: ${RC.up.trip.name} + ${RC.up.bio.name}`;RC.f='mismatch';toast(`Compared ${RC.data.emps.length} employees`)}
@@ -1880,12 +1883,11 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer()});
 /* ============================================================
    EXPORT / TOAST
    ============================================================ */
-function exportCSV(){
-  const n=dim(S.y,S.m);const head=['Emp Code','Name','Designation','Location','Type','Source',...Array.from({length:n},(_,i)=>i+1),'P','PH','A','L','H','WO','C-OFF','OD','Late','Late Ded','OT h','C-OFF earned','Paid','LOP'];
-  const lines=[head.join(',')];
-  scopeEmps().forEach(e=>{const s=monthStats(e,S.y,S.m);const days=[];for(let d=1;d<=n;d++)days.push(evalDay(e,S.y,S.m,d).code);
-    lines.push([e.id,`"${e.name}"`,e.desig,LOC[e.loc].name,LOC[e.loc].type,e.src,...days,s.P,s.PH,s.A,s.L,s.H,s.WO,s['C-OFF'],s.OD,s.late,s.lateDed,s.ot,s.comp,s.paid,s.lop].join(','))});
-  const b=new Blob([lines.join('\n')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`attendance_${MON[S.m]}_${S.y}.csv`;a.click();toast('CSV exported');
+function exportExcel(){
+  const n=dim(S.y,S.m);const columns=['Emp Code','Name','Designation','Location','Type','Source',...Array.from({length:n},(_,i)=>String(i+1)),'P','PH','A','L','H','WO','C-OFF','OD','Late','Late Ded','OT h','C-OFF earned','Paid','LOP'];
+  const rows=scopeEmps().map(e=>{const s=monthStats(e,S.y,S.m);const days=[];for(let d=1;d<=n;d++)days.push(evalDay(e,S.y,S.m,d).code);
+    return [e.id,e.name,e.desig,LOC[e.loc].name,LOC[e.loc].type,e.src,...days,s.P,s.PH,s.A,s.L,s.H,s.WO,s['C-OFF'],s.OD,s.late,s.lateDed,s.ot,s.comp,s.paid,s.lop]});
+  saveXlsx(`attendance_${MON[S.m]}_${S.y}`,`Attendance · ${MON[S.m]} ${S.y}`,columns,rows,'Excel exported');
 }
 function toast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(window._tt);window._tt=setTimeout(()=>el.classList.remove('show'),2200)}
 window.addEventListener('resize',()=>{if(S.tab==='dash'){clearTimeout(window._rz);window._rz=setTimeout(VIEWS.dash,200)}});

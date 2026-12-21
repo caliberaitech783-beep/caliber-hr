@@ -1,5 +1,5 @@
 import {savedSession} from '../api';
-import {layoutKey, normalizeSettings, type SpColumn, type SpSettings} from './smartPrintModel';
+import {layoutKey, normalizeSettings, withoutSerial, type SpColumn, type SpSettings} from './smartPrintModel';
 
 /* The filters, columns and sort a list is set to (Actions › Filter / Columns / Sort) are kept per login and per list
  * in this browser, so the list on screen, Smart Print, PDF and Excel all use the same ones until Reset table. */
@@ -26,7 +26,11 @@ function raw(list: string) {
 export function readCurrent(list: string, columns: readonly SpColumn[]): SpSettings|null {
   const value=raw(list);
   if(!value)return null;
-  try{return normalizeSettings(JSON.parse(value),columns);}catch{return null;}
+  try{
+    const saved=JSON.parse(value) as Partial<SpSettings>;
+    // Kept from before A3 and Big became the start (21 Dec 2026): the page was the old automatic A4, not a choice.
+    return normalizeSettings(saved&&saved.v!==2?{...saved,page:undefined,font:'big',...(Array.isArray(saved.columns)&&saved.serial!==false?{columns:saved.columns.filter(key=>withoutSerial(columns).some(column=>column.key===key))}:{})}:saved,columns);
+  }catch{return null;}
 }
 export function writeCurrent(list: string, settings: SpSettings|null) {
   const key=currentKey(list),value=settings?JSON.stringify(settings):null;

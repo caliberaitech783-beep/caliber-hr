@@ -3,7 +3,7 @@
    Trainer result → single result message, or "BULK VEHICLE TRIAL RESULT" + Excel sheet + attachments, to the Part 2 recipients (PM …)
    Recipients are set in the Trial Form › Telegram recipients tables (Approval Management permission). */
 import {api, savedSession} from '../api';
-import {utils as xlsxUtils, write as xlsxWrite} from 'xlsx';
+import {base64Of, excelBuffer} from '../excelFiles';
 import {equipment, votesText, type Trial} from './records';
 import {reviewTrial,type ReviewRecord} from './reviewQueue';
 import type {TrialChecklistDocuments} from '../trialHandoff';
@@ -84,18 +84,16 @@ export async function sendResults(changed: Trial[], resultFiles: Map<string, Fil
     return out.telegram;
   }
   /* Two Excel files: PASSED and FAILED candidates. */
-  const sheetFor = (list: Trial[]) => {
-    const sheet = xlsxUtils.json_to_sheet(list.map((row, i) => ({
+  const sheetFor = async (list: Trial[], title: string) => {
+    const lines = list.map((row, i) => ({
       '#': i+1, 'Form No': row.formNo, 'Name': row.name, 'Post': row.outcome?.post || row.post, 'Vehicle': row.outcome?.machine || equipment(row),
       'Experience (yrs)': row.experience, 'Referred by': row.referredBy, 'Aadhaar': row.aadhaar, 'Mobile': row.mobile, 'Trial date': row.trialDate,
       'Result': row.result, 'Reason (if FAIL)': row.outcome?.reason || '', 'Remarks': row.outcome?.remarks || '', 'Trial by': row.outcome?.trainer || trialBy, 'Site': row.site, 'Batch': batchId,
-    })));
-    const wb = xlsxUtils.book_new();
-    xlsxUtils.book_append_sheet(wb, sheet, 'Trial results');
-    return xlsxWrite(wb, {type: 'base64', bookType: 'xlsx'});
+    }));
+    return base64Of(await excelBuffer(Object.keys(lines[0]), lines, {title, lines: [`${scope.site} · Batch ${batchId}`], sheetName: 'Trial results'}));
   };
   const passedRows = changed.filter(row => row.result==='PASS'), failedRows = changed.filter(row => row.result!=='PASS');
-  const xlsxPass = passedRows.length ? sheetFor(passedRows) : '', xlsxFail = failedRows.length ? sheetFor(failedRows) : '';
+  const xlsxPass = passedRows.length ? await sheetFor(passedRows, 'Trial results · Passed') : '', xlsxFail = failedRows.length ? await sheetFor(failedRows, 'Trial results · Failed') : '';
   const out = await api<{telegram: Delivery}>(grant, 'telegram/trial-batch-result', 'POST', {
     batchId, trialBy, xlsxPass, xlsxFail, heading: scope.site, ...target(scope), department: scope.department,
     rows, results: changed.map(row => ({formNo: row.formNo, result: row.result, reason: row.outcome?.reason || '', remarks: row.outcome?.remarks || ''})),
@@ -113,13 +111,11 @@ export async function sendApproval(changed: Trial[], reviewer: 'pm'|'ohr'|'rhr'|
   })));
   let xlsx = '';
   if (approved && reviewer === 'director' && changed.length > 1) {
-    const sheet = xlsxUtils.json_to_sheet(changed.map((row, i) => ({
+    const lines = changed.map((row, i) => ({
       '#': i+1, 'Form No': row.formNo, 'Name': row.name, 'Post': row.outcome?.post || row.post, 'Vehicle': row.outcome?.machine || equipment(row), 'Mobile': row.mobile, 'Aadhaar': row.aadhaar, 'Trial date': row.trialDate, 'Site': row.site,
       'Joining date': '', 'Employee code': '', 'Bank account': '', 'IFSC': '', 'UAN': '', 'ESIC': '', 'Nominee': '', 'Emergency contact': '', 'Form B entry': '', 'VTC / induction': '', 'PPE / ID card / gate pass': '',
-    })));
-    const wb = xlsxUtils.book_new();
-    xlsxUtils.book_append_sheet(wb, sheet, 'Joining list');
-    xlsx = xlsxWrite(wb, {type: 'base64', bookType: 'xlsx'});
+    }));
+    xlsx = base64Of(await excelBuffer(Object.keys(lines[0]), lines, {title: 'Joining list', lines: [scope.site], sheetName: 'Joining list'}));
   }
   const out = await api<{telegram: Delivery}>(grant, 'telegram/trial-approval', 'POST', {
     reviewer, approved, note, by, at, rows, xlsx, ...target(scope), department: scope.department, batchId: changed.length > 1 ? changed[0].batch : changed[0].batch || '',

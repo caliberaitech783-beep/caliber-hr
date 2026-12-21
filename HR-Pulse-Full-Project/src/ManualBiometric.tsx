@@ -411,7 +411,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
     WH:p.workingHours??'Blank',Date:show(d.date),Day:WEEKDAY[new Date(d.date+'T00:00:00Z').getUTCDay()],Status:d.status==='HM'?'Hours missing':d.status+(d.tone==='orange'?' (orange: hours short)':d.tone==='violet'?' (violet: over 16 h)':d.tone==='roster'?' (roster change: 4 h concession)':'')+(d.wrongKey?` (marked: wrong key ${d.wrongKey} → ${d.wrongKey})`:d.marked?' (marked: extra punch)':'')+(d.exception?' (biometric exception)':''),In:d.duties.length?inn:'',Out:d.duties.length?out:'',
     Hours:d.minutes?hm(d.minutes):'',Calculation:d.calc.join(' | '),Punches:d.punches.map(x=>`${x.time} ${x.kind} (${x.machine})`).join(', ')};}));
    for(const u of data.unknown)rows.push({'Sr. No.':'','Employee ID':'Unknown ID','Machine user ID':u.biometricId,Name:u.reason,Designation:'',Department:'',WH:'',Date:'',Day:'',Status:'',In:'',Out:'',Hours:'',Calculation:`${u.punches} punches, no status`,Punches:u.machines.join(', ')} as never);
-   await downloadExcel(`manual-biometric-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
+   await downloadExcel(`manual-biometric-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows,{title:'Manual Biometric',lines:[`${site} · ${show(data.from)} to ${show(data.to)}`]});
   }finally{setExporting(false);}
  }
  async function exportUnknownExcel(){
@@ -419,7 +419,7 @@ export function DatAttendance({grant,site,initial,otherStaff=false}:{grant:strin
   try{
    const columns=['Machine user ID','Punches in these dates','Machines','Why'];
    const rows=data.unknown.map(item=>({'Machine user ID':item.biometricId,'Punches in these dates':item.punches,Machines:item.machines.join(', '),Why:item.reason}));
-   await downloadExcel(`unknown-ids-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows);
+   await downloadExcel(`unknown-ids-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${data.from}-to-${data.to}.xlsx`,columns,rows,{title:'Unknown machine IDs',lines:[`${site} · ${show(data.from)} to ${show(data.to)}`]});
   }finally{setExporting(false);}
  }
  return <div className="dat-attendance">

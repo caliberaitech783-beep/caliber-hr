@@ -33,7 +33,7 @@ export async function messMasterExcel({sites,plans,updatedBy='',updatedAt='',tod
  const asOf=today.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
  const changed=updatedAt?` Last changed by ${updatedBy||'HR'} on ${new Date(updatedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}.`:'';
 
- const master=workbook.addWorksheet('Mess Master',{views:[{state:'frozen',ySplit:6}]});
+ const master=workbook.addWorksheet('Mess Master',{pageSetup:{paperSize:8 as never,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0},views:[{state:'frozen',ySplit:6}]});
  master.columns=[24,14,18,22,26,24,14,12,12,40,20].map(width=>({width}));
  title(master,'Site-wise Mess (Food) Deduction Master');
  master.getCell('A2').value='Paid days in the month';master.getCell('A2').font=bold;
@@ -70,7 +70,7 @@ export async function messMasterExcel({sites,plans,updatedBy='',updatedAt='',tod
  master.getCell(`A${last+2}`).value='Special approval lines are individually approved rates, chosen per worker as "Special Approval (food)" on the joining form.';
  master.getCell(`A${last+2}`).font={...font,italic:true};
 
- const planSheet=workbook.addWorksheet('Mess Plans');
+ const planSheet=workbook.addWorksheet('Mess Plans',{pageSetup:{paperSize:8 as never,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
  planSheet.columns=[12,28,14,12,26,22].map(width=>({width}));
  title(planSheet,'Mess plans (mess-plan sites)');
  const planSites=shownMessSites(sites).filter(site=>site.plans).map(site=>siteDisplayName(site.site)).join(', ');

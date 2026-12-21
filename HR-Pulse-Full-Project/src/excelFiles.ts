@@ -1,17 +1,29 @@
 import {downloadBlob,prepareImport,type Field} from './api';
+import {smartPrintAccount} from './smartPrint/smartPrintStore';
+import {XLSX_TYPE,reportTop,xlsxFile,type XlsxSheet} from '../server/xlsx-file.mjs';
 export const excelAccept='.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel';
-export async function excelBuffer(columns:string[],rows:Record<string,unknown>[]):Promise<ArrayBuffer>{
- const {utils,write}=await import('xlsx');
- const sheet=utils.aoa_to_sheet([columns,...rows.map(row=>columns.map(column=>row[column]??''))]);
- sheet['!cols']=columns.map(column=>({wch:Math.min(42,Math.max(16,column.length+3))}));
- if(columns.length)sheet['!autofilter']={ref:utils.encode_range({r:0,c:0},{r:rows.length,c:columns.length-1})};
- const workbook=utils.book_new();utils.book_append_sheet(workbook,sheet,'Data');
- return write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer;
+/** What a download is: a report has its title, site and dates above coloured headings and its amounts as numbers. Without
+ * `title` the headings stay on line 1 and every cell as given: the files HR reads back (templates, imports). */
+export type ExcelLook={title?:string;lines?:string[];totals?:number;accent?:string;sheetName?:string};
+export const excelStamp=()=>new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-');
+const records=(count:number)=>`${count.toLocaleString('en-IN')} record${count===1?'':'s'} · Made ${excelStamp()}${smartPrintAccount().name?` by ${smartPrintAccount().name}`:''}`;
+const excelName=(name:string)=>name.replace(/\.(csv|xlsx?)$/i,'')+'.xlsx';
+const words=(name:string)=>name.replace(/\.xlsx$/i,'').replace(/[-_]+/g,' ').trim();
+const sheetOf=(name:string,columns:readonly string[],rows:readonly (readonly unknown[])[],look:ExcelLook):XlsxSheet=>({name,columns,rows,
+ ...(look.title?{top:reportTop(look.title,[...(look.lines||[]),records(rows.length-(look.totals||0))]),report:true}:{}),...(look.totals?{totals:look.totals}:{})});
+const grid=(columns:readonly string[],rows:readonly Record<string,unknown>[])=>rows.map(row=>columns.map(column=>row[column]??''));
+/** The one Excel writer of HR Pulse (server/xlsx-file.mjs), for lines given as arrays (headings may repeat). */
+export async function gridBuffer(columns:readonly string[],rows:readonly (readonly unknown[])[],look:ExcelLook={}){
+ return (await xlsxFile({title:look.title||look.sheetName||'Data',accent:look.accent,sheets:[sheetOf(look.sheetName||look.title||'Data',columns,rows,look)]})).buffer;
 }
-export async function downloadExcel(name:string,columns:string[],rows:Record<string,unknown>[]){
- const data=await excelBuffer(columns,rows);
- downloadBlob(name.replace(/\.(csv|xlsx?)$/i,'')+'.xlsx',new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+export async function sheetsBuffer(title:string,sheets:readonly XlsxSheet[]){return (await xlsxFile({title,sheets})).buffer;}
+export const saveExcel=(name:string,data:ArrayBuffer)=>downloadBlob(excelName(name),new Blob([data],{type:XLSX_TYPE}));
+export const excelBuffer=(columns:string[],rows:Record<string,unknown>[],look:ExcelLook={}):Promise<ArrayBuffer>=>gridBuffer(columns,grid(columns,rows),look);
+export async function downloadExcel(name:string,columns:string[],rows:Record<string,unknown>[],look:ExcelLook={}){
+ saveExcel(name,await excelBuffer(columns,rows,{sheetName:look.title?undefined:words(excelName(name)).slice(0,31),...look}));
 }
+/** The Excel files sent with a Telegram message. */
+export const base64Of=(data:ArrayBuffer)=>{const bytes=new Uint8Array(data);let text='';for(let at=0;at<bytes.length;at+=32768)text+=String.fromCharCode(...bytes.subarray(at,at+32768));return btoa(text);};
 export async function excelImportSource(file:File){
  if(!/\.xlsx?$/i.test(file.name))throw new Error('Choose an Excel file (.xlsx or .xls).');
  if(file.size>1_500_000)throw new Error('Choose an Excel file smaller than 1.5 MB.');
@@ -28,17 +40,7 @@ export async function readExcelImport(file:File,fields:Field[],columns?:{key:str
  try{return prepareImport(await excelImportSource(file),fields,columns);}
  catch(error){throw new Error((error instanceof Error?error.message:String(error)).replace(/CSV/g,'Excel'));}
 }
-/** One workbook of several sheets (each with Excel's filter buttons on its headings). */
-export async function downloadWorkbook(name:string,sheets:{name:string;columns:string[];rows:Record<string,unknown>[]}[]){
- const {utils,write}=await import('xlsx');
- const workbook=utils.book_new();
- for(const part of sheets){
-  const sheet=utils.aoa_to_sheet([part.columns,...part.rows.map(row=>part.columns.map(column=>row[column]??''))]);
-  sheet['!cols']=part.columns.map(column=>({wch:Math.min(42,Math.max(12,column.length+3))}));
-  if(part.columns.length)sheet['!autofilter']={ref:utils.encode_range({r:0,c:0},{r:part.rows.length,c:part.columns.length-1})};
-  sheet['!freeze']={xSplit:0,ySplit:1};
-  utils.book_append_sheet(workbook,sheet,part.name.replace(/[\\/?*[\]:]/g,' ').slice(0,31));
- }
- const data=write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer;
- downloadBlob(name.replace(/\.(csv|xlsx?)$/i,'')+'.xlsx',new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+/** One workbook of several sheets, each a report of its own. */
+export async function downloadWorkbook(name:string,sheets:{name:string;columns:string[];rows:Record<string,unknown>[]}[],title=words(excelName(name))){
+ saveExcel(name,await sheetsBuffer(title,sheets.map(part=>sheetOf(part.name,part.columns,grid(part.columns,part.rows),{title:part.name,lines:[title]}))));
 }

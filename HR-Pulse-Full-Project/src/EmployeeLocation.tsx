@@ -1,3 +1,4 @@
+import {gridBuffer,saveExcel,sheetsBuffer} from './excelFiles';
 import WorkDuration from './WorkDuration';
 import ImportPreview from './smartPrint/ImportPreview';
 import FormInput,{AgeDisplay,isBirthDateField} from './BirthDateInput';
@@ -113,10 +114,12 @@ export function corporateOfficeExportGrid(rows:RecordRow[]){return [corporateOff
 async function downloadEmployeeExcel(tab:string,rows:RecordRow[],employeeGroup:'Corporate / HO'|'OB / COAL',detailType:string){
  const existing=tab==='Update Existing Employee';
 
- const {utils,writeFile}=await import('xlsx');
- const workbook=utils.book_new();
- if(existing){const group=employeeSheetsFor(employeeGroup,rows).find(item=>item.name===detailType)||employeeSheets[0],grid=[group.columns.map(sheetHeading),...rows.map(row=>group.columns.map(header=>corporateOfficeValue(row,header)))],sheet=utils.aoa_to_sheet(grid);sheet['!cols']=group.columns.map(column=>({wch:Math.min(Math.max(column.length+2,14),38)}));utils.book_append_sheet(workbook,sheet,group.name.slice(0,31));writeFile(workbook,group.name.toLowerCase().replaceAll(/[^a-z0-9]+/g,'-')+'.xlsx');return;}
- const sheet=utils.aoa_to_sheet([employeeExportColumns]);sheet['!cols']=employeeExportColumns.map(column=>({wch:Math.min(Math.max(column.length+2,14),38)}));utils.book_append_sheet(workbook,sheet,'Employee Form');writeFile(workbook,'employee-master-form.xlsx');
+ if(existing){
+  const group=employeeSheetsFor(employeeGroup,rows).find(item=>item.name===detailType)||employeeSheets[0];
+  saveExcel(group.name.toLowerCase().replaceAll(/[^a-z0-9]+/g,'-'),await gridBuffer(group.columns.map(sheetHeading),rows.map(row=>group.columns.map(header=>corporateOfficeValue(row,header))),{sheetName:group.name}));
+  return;
+ }
+ saveExcel('employee-master-form',await gridBuffer(employeeExportColumns,[],{sheetName:'Employee Form'}));
 }
 /* Excel of the joining form as currently filled: one sheet in the employee-form column order, one sheet listing every field. */
 async function downloadJoiningFormExcel(){
@@ -124,10 +127,8 @@ async function downloadJoiningFormExcel(){
  const fields:[string,string][]=[];for(const control of Array.from(form.elements)){if(!(control instanceof HTMLInputElement||control instanceof HTMLSelectElement||control instanceof HTMLTextAreaElement)||!control.name||control.type==='file'||control.type==='hidden'&&!control.value)continue;if(control instanceof HTMLInputElement&&['checkbox','radio'].includes(control.type)){if(control.checked)fields.push([control.name,control.value||'Yes']);else if(control.name==='Leave Available')fields.push([control.name,'No']);continue;}fields.push([control.name,control.value]);}
  const lookup=new Map(fields.filter(([,value])=>value!=='').map(([name,value])=>[name.replace(/\s*\*$/,'').toLowerCase(),value]));
  const value=(column:string)=>lookup.get(column.replace(/\s*\*$/,'').toLowerCase())||lookup.get((joiningAliases[column]||column).replace(/\s*\*$/,'').toLowerCase())||'';
- const {utils,writeFile}=await import('xlsx');
- const workbook=utils.book_new(),row=employeeExportColumns.map(value),sheet=utils.aoa_to_sheet([employeeExportColumns,row]);sheet['!cols']=employeeExportColumns.map(column=>({wch:Math.min(Math.max(column.length+2,14),38)}));utils.book_append_sheet(workbook,sheet,'Employee Form');
- const all=utils.aoa_to_sheet([['Field','Value'],...fields]);all['!cols']=[{wch:34},{wch:48}];utils.book_append_sheet(workbook,all,'All Fields');
- const code=(lookup.get('employee code')||lookup.get('full name')||'employee').replace(/[^A-Za-z0-9-]+/g,'-').toLowerCase();writeFile(workbook,`${code}-joining-form.xlsx`);
+ const code=(lookup.get('employee code')||lookup.get('full name')||'employee').replace(/[^A-Za-z0-9-]+/g,'-').toLowerCase();
+ saveExcel(`${code}-joining-form`,await sheetsBuffer('Joining form',[{name:'Employee Form',columns:employeeExportColumns,rows:[employeeExportColumns.map(value)]},{name:'All Fields',columns:['Field','Value'],rows:fields}]));
 }
 function downloadEmployeePdf(){
  const popup=openEmployeePrintWindow();

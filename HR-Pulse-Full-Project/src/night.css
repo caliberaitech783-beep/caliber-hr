@@ -7,7 +7,7 @@
    (it has its own night colours), the brand banners and main buttons, and every photo, scan, QR and framed page.
    A new banner in the brand gradient goes into the second list below. */
 html.hr-night{filter:invert(.9) hue-rotate(180deg);background:#faf5f8}
-html.hr-night :is(.app aside,.workspace-header,.dash-hero,.tm-hero,.ua-hero,.at-hero,.em-head,.setup-banner,.update-banner,.primary,.toast,img,video,canvas,iframe,object,embed){filter:invert(1) hue-rotate(180deg) contrast(1.25)}
+html.hr-night :is(.app aside,.workspace-header,.dash-hero,.tm-hero,.ua-hero,.at-hero,.em-head,.setup-banner,.update-banner,.primary,.toast,.stp-paper-sheet,img,video,canvas,iframe,object,embed){filter:invert(1) hue-rotate(180deg) contrast(1.25)}
 /* Already turned back by the box they sit in */
 html.hr-night :is(.app aside,.workspace-header,.dash-hero,.tm-hero,.ua-hero,.at-hero,.em-head,.setup-banner,.update-banner,.primary,.toast) :is(.primary,img,video,canvas,iframe,object,embed){filter:none}
 /* The veil behind a dialog or side panel is dark by day; turned round it would wash the page out white.

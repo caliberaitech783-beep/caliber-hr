@@ -1,4 +1,5 @@
 import Dashboard,{dashboardTabsFor,type DashboardView} from './Dashboard';
+import {offerExcelToFrames} from './frameExcel';
 import {inPulseII} from './hr-paths';
 import ManagementModules, {managementSections, isManagementSection} from './ManagementModules';
 import Recruitment from './Recruitment';
@@ -110,6 +111,7 @@ export function LeaveTasksSwitch({grant,notice,children}:{grant:string;notice:(m
     <button role="tab" aria-selected={open} className={open?'on':''} onClick={()=>setOpen(true)}><ListChecks size={15}/> Task Management</button></div>
    {open?<Suspense fallback={pageLoading}><TaskManagement grant={grant} notice={notice}/></Suspense>:children}</>;
 }
+offerExcelToFrames();
 export default function Workspace({session,initialConfig,logout,leaveOnly=false}:{session:Session;initialConfig:HRConfig;logout:()=>void;leaveOnly?:boolean}){
   const[config,setConfig]=useState(initialConfig.modules),[profile,setProfile]=useState(initialConfig.profile),[page,setPage]=useState(()=>decodeURIComponent(window.location.hash.slice(1))),[kind,setKind]=useState('companies'),[group,setGroup]=useState(0),[error,setError]=useState(''),[collapsed,setCollapsed]=useState(()=>window.innerWidth<=760),[notice,setNotice]=useState('');
   const[autoHide,setAutoHide]=useState(false),[navQuery,setNavQuery]=useState(''),[dayMode,setDayMode]=useState(()=>{try{return localStorage.getItem('hrPulse.night')!=='1';}catch{return true;}});

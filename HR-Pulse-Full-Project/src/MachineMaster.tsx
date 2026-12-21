@@ -43,7 +43,7 @@ export default function MachineMaster({grant,machines,sites,canManage,onSaved,on
  const set=(field:keyof Draft,value:string)=>setForm(f=>f&&{...f,draft:{...f.draft,[field]:value}});
  function exportExcel(){
   const heads=['Site','Machine no.','Machine name','Machine location','Serial no.','IP address','Make','Model'];
-  downloadExcel('machine-master.xlsx',heads,rows.map(m=>({Site:m.siteName,'Machine no.':m.machineNo||'','Machine name':m.name,'Machine location':m.location,'Serial no.':m.serial,'IP address':m.ipAddress||'',Make:m.make||'',Model:m.model||''})));
+  downloadExcel('machine-master.xlsx',heads,rows.map(m=>({Site:m.siteName,'Machine no.':m.machineNo||'','Machine name':m.name,'Machine location':m.location,'Serial no.':m.serial,'IP address':m.ipAddress||'',Make:m.make||'',Model:m.model||''})),{title:'Machine master'});
  }
 
  return <div className="data-card machine-master">

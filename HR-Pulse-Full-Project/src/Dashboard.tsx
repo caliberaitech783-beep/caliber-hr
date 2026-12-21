@@ -293,7 +293,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
           <div className="dash-psec"><h4>The list{data.rows.some(row=>row.open)?' · click a name to open it':''}</h4>
             {data.total>0?<><div className="dash-ptools"><input type="search" aria-label="Search in this list" placeholder="Search in this list…" value={find} onChange={event=>setFind(event.target.value)}/>
               <span>{needle?`${rows.length} of ${show(data.total)}`:`${show(data.total)} in all`}</span>
-              <button type="button" disabled={!rows.length} onClick={()=>void downloadExcel('dashboard-list.xlsx',columns.map(column=>column.label),rows.map(row=>Object.fromEntries(columns.map(column=>[column.label,row[column.key]??'']))))}><Download aria-hidden="true"/>Export to Excel</button></div>
+              <button type="button" disabled={!rows.length} onClick={()=>void downloadExcel(`${title||'dashboard-list'}.xlsx`.replace(/[\\/:*?"<>|·,]+/g,' ').replace(/\s+/g,' '),columns.map(column=>column.label),rows.map(row=>Object.fromEntries(columns.map(column=>[column.label,row[column.key]??'']))),{title:title||'Dashboard list',lines:needle?[`Search “${find}”`]:[]})}><Download aria-hidden="true"/>Export to Excel</button></div>
               {rows.length?<BoardTable section={{title:'',columns,rows}} open={push}/>:<p className="dash-empty">Nothing in this list matches.</p>}</>
               :<p className="dash-empty"><Chip tone="good">Nothing here</Chip> There is no record behind this number.</p>}
             {data.note&&<p className="dash-note">{data.note}</p>}</div>

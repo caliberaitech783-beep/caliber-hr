@@ -3,9 +3,10 @@ import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing
 import {useRef} from 'react';
 import SmartPrintEverywhere from './SmartPrintEverywhere';
 import {
-  applySettings, buildReport, comparable, defaultSettings, readTable, reportCsv, reportPdf, tableTitle, wrapText,
+  applySettings, buildReport, comparable, defaultSettings, layoutReport, normalizeSettings, pageSvg, readTable, reportPdf, reportWorkbook, tableTitle, wrapText,
   type SpColumn, type SpRow,
 } from './smartPrintModel';
+import {readCurrent, writeCurrent} from './smartPrintStore';
 
 const columns: SpColumn[] = [{key:'id',label:'Employee ID'},{key:'name',label:'Name'},{key:'site',label:'Site'},{key:'pay',label:'Monthly Gross'},{key:'joined',label:'Joined'}];
 const rows: SpRow[] = [
@@ -13,6 +14,12 @@ const rows: SpRow[] = [
   {id:'CMLL2',name:'Bharat',site:'Sasti OB',pay:'1409',joined:'2026-10-15'},
   {id:'CMLL3',name:'Chandan',site:'Majri OB',pay:'1,375',joined:''},
 ];
+
+async function openExcel(blob: Blob) {
+  const {read,utils}=await import('xlsx');
+  const book=read(new Uint8Array(await blob.arrayBuffer()),{type:'array'}),sheet=book.Sheets[book.SheetNames[0]];
+  return {rows:utils.sheet_to_json<unknown[]>(sheet,{header:1}),formulas:Object.values(sheet).filter(cell=>cell&&typeof cell==='object'&&'f' in cell).length};
+}
 
 beforeEach(()=>{document.body.innerHTML='';localStorage.clear();sessionStorage.setItem('hrPulseSession',JSON.stringify({profile:{login:'anoop',name:'Anoop'}}));});
 afterEach(()=>{cleanup();vi.restoreAllMocks();sessionStorage.clear();});
@@ -29,10 +36,10 @@ it('filters by search, values, numbers and dates, and sorts numbers as numbers',
   expect(applySettings(rows,columns,{...base,sort:{key:'pay',dir:'asc'}}).map(row=>row.pay)).toEqual(['1,375','1409','16,500']);
 });
 
-it('makes the report from the chosen columns in their order, with a Serial No, as PDF and CSV',async()=>{
+it('makes the report from the chosen columns in their order, with a Sr. No., as PDF and Excel',async()=>{
   const settings={...defaultSettings(columns),columns:['name','id'],filters:[{key:'site',op:'is' as const,values:['Majri OB']}]};
   const report=buildReport({title:'Employee Master',columns,rows,settings,printedBy:'Anoop',printedAt:'01-12-2026, 10:00'});
-  expect(report.columns.map(column=>column.label)).toEqual(['Serial No','Name','Employee ID']);
+  expect(report.columns.map(column=>column.label)).toEqual(['Sr. No.','Name','Employee ID']);
   expect(report.rows).toEqual([['1','Asha','CMLL1'],['2','Chandan','CMLL3']]);
   expect(report.filters).toBe('Site is one of Majri OB');
   const pdf=reportPdf(report);
@@ -49,8 +56,12 @@ it('makes the report from the chosen columns in their order, with a Serial No, a
   const purple=new TextDecoder('latin1').decode(await reportPdf(buildReport({title:'Employee Master',columns,rows,settings,accent:'#522E90'})).blob.arrayBuffer());
   expect(purple).toContain('0.322 0.180 0.565 rg');
   expect(purple).not.toContain('0.416 0.176 0.722 rg');
-  const csv=await reportCsv({...report,rows:[['1','=HYPERLINK("x")','CMLL1']]}).text();
-  expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
+  // Excel: title and lines, then the headings; a formula stays text.
+  const book=await openExcel(await reportWorkbook({...report,rows:[['1','=HYPERLINK("x")','CMLL1']]}));
+  expect(book.rows.slice(0,2)).toEqual([['CALIBER MINING AND LOGISTICS LIMITED'],['Employee Master']]);
+  expect(book.rows.at(-2)).toEqual(['Sr. No.','Name','Employee ID']);
+  expect(book.rows.at(-1)).toEqual([1,'=HYPERLINK("x")','CMLL1']);
+  expect(book.formulas).toBe(0);
   expect(wrapText('A very long name that will not fit',40,8).length).toBeGreaterThan(1);
 });
 
@@ -119,4 +130,61 @@ it('puts Pulse\'s action buttons above every list and filters the lines on the s
   expect(within(screen.getByRole('menu',{name:'Shifts export options'})).getAllByRole('menuitem').map(item=>item.textContent)).toEqual(['Download as PDF','Download as Excel','Smart Print']);
   view.unmount();
   expect(document.querySelector('.smart-print-anchor')).toBeNull();
+});
+
+it('opens on A3 landscape in Big; a saved report keeps its own paper, an old automatic A4 does not stay',()=>{
+  expect(defaultSettings(columns)).toMatchObject({page:'A3 landscape',font:'big'});
+  // A saved report from before.
+  expect(normalizeSettings({columns:['id'],page:'A4 portrait'},columns)).toMatchObject({page:'A4 portrait',font:'normal'});
+  writeCurrent('x',defaultSettings(columns));
+  const key=Object.keys(localStorage).find(name=>name.endsWith(':x:current'))!;
+  localStorage.setItem(key,JSON.stringify({columns:['id','name'],filters:[],search:'asha',sort:null,serial:true,page:'A4 portrait'}));
+  expect(readCurrent('x',columns)).toMatchObject({columns:['id','name'],search:'asha',page:'A3 landscape',font:'big'});
+  writeCurrent('x',{...defaultSettings(columns),page:'A4 portrait',font:'normal'});
+  expect(readCurrent('x',columns)).toMatchObject({page:'A4 portrait',font:'normal'});
+});
+
+it('adds and removes what stands above and below the table, the same on the page, in the PDF and in Excel',async()=>{
+  const words=(settings: ReturnType<typeof defaultSettings>)=>{
+    const layout=layoutReport(buildReport({title:'Employee Master',subtitle:'Site: Majri OB',columns,rows,settings,printedBy:'Anoop',printedAt:'21-12-2026, 10:00'}));
+    return new DOMParser().parseFromString(layout.pages.map(items=>pageSvg(layout,items)).join(''),'text/html').body.textContent!;
+  };
+  const base=defaultSettings(columns);
+  for(const text of ['CALIBER MINING AND LOGISTICS LIMITED','Employee Master','Site: Majri OB','3 of 3 records','Printed 21-12-2026, 10:00 by Anoop'])expect(words(base)).toContain(text);
+  const settings={...base,head:{hide:['company' as const,'printed' as const,'count' as const],title:'Staff list',note:'For review',sign:'Prepared by, Approved by'}};
+  const shown=words(settings);
+  for(const text of ['Staff list','For review','Prepared by','Approved by'])expect(shown).toContain(text);
+  for(const text of ['CALIBER MINING','Printed','records'])expect(shown).not.toContain(text);
+  const book=await openExcel(await reportWorkbook(buildReport({title:'Employee Master',columns,rows,settings})));
+  expect(book.rows.slice(0,2)).toEqual([['Staff list'],['For review']]);
+  expect(book.rows.at(-1)).toContain('Approved by');
+  // Amounts are numbers, so they add up.
+  expect(book.rows.find(row=>row[1]==='CMLL1')![4]).toBe(16500);
+});
+
+it('names a list without the badge, the status and the controls of its heading',()=>{
+  document.body.innerHTML='<section><h3><b data-smart-print-skip>A</b>Employees<small role="status">as of 08:30</small><label>Months<select><option>Nov</option></select></label></h3><table><thead><tr><th>Site</th><th>Total</th></tr></thead><tbody><tr><td>Majri</td><td>1</td></tr></tbody></table></section>';
+  expect(tableTitle(document.querySelector('table')!)).toBe('Employees');
+});
+
+it('Smart Print is full screen: the top lines, paper and text size on the left, the page on the right, no CSV',async()=>{
+  render(<Page lines={[['A','Majri OB'],['B','Sasti OB']]}/>);
+  fireEvent.click(within(await screen.findByRole('toolbar',{name:'Shifts actions'})).getByRole('button',{name:'Print/Export'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
+  const dialog=await screen.findByRole('dialog',{name:'Smart Print: Shifts'});
+  const page=()=>within(dialog).getByRole('img',{name:'Page 1 as it prints'});
+  expect(page()).toHaveTextContent('CALIBER MINING AND LOGISTICS LIMITED');
+  expect(within(dialog).getByRole('button',{name:'A3'})).toHaveAttribute('aria-pressed','true');
+  expect(within(dialog).getByRole('button',{name:'Fit to page'})).toHaveAttribute('aria-pressed','true');
+  fireEvent.click(within(dialog).getByRole('checkbox',{name:'Company name'}));
+  fireEvent.change(within(dialog).getByLabelText('Title on the report'),{target:{value:'Shift list'}});
+  await waitFor(()=>expect(page()).toHaveTextContent('Shift list'));
+  expect(page()).not.toHaveTextContent('CALIBER MINING');
+  fireEvent.click(within(dialog).getByRole('button',{name:'A4'}));
+  await waitFor(()=>expect(within(dialog).getByText(/A4 landscape/)).toBeVisible());
+  // A click on a heading of the page sorts by it.
+  fireEvent.click(page().querySelector('[data-sort="c1"]')!);
+  expect(within(dialog).getByRole('combobox',{name:'Sort by'})).toHaveValue('c1');
+  expect(within(dialog).getByRole('button',{name:'Excel (.xlsx)'})).toBeVisible();
+  expect(within(dialog).queryByRole('button',{name:/CSV/})).toBeNull();
 });

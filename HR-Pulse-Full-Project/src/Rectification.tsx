@@ -294,7 +294,7 @@ function LockConflicts({site,from,to,conflicts}:{site:string;from:string;to:stri
  const [problem,setProblem]=useState('');
  async function download(){setProblem('');
   try{await downloadExcel(`lock-stopped-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,['Sr No','Employee ID','Name','Date','Machine user ID','Machine','Reason'],
-   sorted.map((c,i)=>({'Sr No':i+1,'Employee ID':c.employeeId,Name:c.name,Date:show(c.date),'Machine user ID':c.biometricIds.join(', '),Machine:c.machines.join(', '),Reason:reasonOf(c)})));}
+   sorted.map((c,i)=>({'Sr No':i+1,'Employee ID':c.employeeId,Name:c.name,Date:show(c.date),'Machine user ID':c.biometricIds.join(', '),Machine:c.machines.join(', '),Reason:reasonOf(c)})),{title:'Lines that stop the lock',lines:[`${site} · ${show(from)} to ${show(to)}`]});}
   catch(e){setProblem((e as Error).message);}
  }
  return <div className="rect-conflicts">
@@ -337,7 +337,7 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
   if(!data)return;
   const head=(d:string)=>show(d)+(locked.has(d)?'':' (not locked)');
   await downloadExcel(`final-report-${site.replace(/[^A-Za-z0-9]+/g,'-').toLowerCase()}-${from}-to-${to}.xlsx`,['Sr. No.','Employee ID','Name','Designation','Department',...data.dates.map(head),...TOTALS.map(t=>t[0])],
-   data.people.map((p,i)=>({'Sr. No.':i+1,'Employee ID':p.code,Name:p.name,Designation:p.designation,Department:p.department,...Object.fromEntries(p.days.map(d=>[head(d.date),finalReportCode(d.code)])),...Object.fromEntries(TOTALS.map(([label,k])=>[label,p.totals[k]]))})));
+   data.people.map((p,i)=>({'Sr. No.':i+1,'Employee ID':p.code,Name:p.name,Designation:p.designation,Department:p.department,...Object.fromEntries(p.days.map(d=>[head(d.date),finalReportCode(d.code)])),...Object.fromEntries(TOTALS.map(([label,k])=>[label,p.totals[k]]))})),{title:'Final Report',lines:[`${site} · ${show(from)} to ${show(to)}`]});
  }
  return <>
   <div className="attendance-filters">{filters}

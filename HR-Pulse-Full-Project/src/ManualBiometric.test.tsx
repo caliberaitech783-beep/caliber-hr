@@ -147,7 +147,7 @@ it('checks a .DAT file before saving anything, imports it in batches and shows t
  expect(within(unknown).getByText('41')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Download Unknown IDs as Excel'}));
  await waitFor(()=>expect(vi.mocked(downloadExcel)).toHaveBeenCalledWith('unknown-ids-majri-ob-2026-11-02-to-2026-11-04.xlsx',
-  ['Machine user ID','Punches in these dates','Machines','Why'],[{'Machine user ID':'1001','Punches in these dates':41,Machines:'3 · Main gate',Why:'Not in Employee Master'}]));
+  ['Machine user ID','Punches in these dates','Machines','Why'],[{'Machine user ID':'1001','Punches in these dates':41,Machines:'3 · Main gate',Why:'Not in Employee Master'}],{title:'Unknown machine IDs',lines:['Majri OB · 02-11-2026 to 04-11-2026']}));
  // Every result card drills into the exact employees for one selected date.
  fireEvent.click(screen.getByRole('button',{name:/Absent: no punch while the machine has punches.*1.*Drill down/}));
  const drill=screen.getByRole('table',{name:'Exact employees by date'});

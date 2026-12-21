@@ -26,15 +26,16 @@ it('writes a styled Excel report and preserves identifier and contact text', asy
   expect(sheet.getCell('C3').value).toBe('=1+1');
   expect(sheet.getCell('D3').text).toBe('');
   expect(sheet.getCell('A1').font.bold).toBe(true);
-  expect(sheet.getCell('A1').font.color).toMatchObject({ argb: 'FF000000' });
-  expect(sheet.getCell('A1').fill).toMatchObject({ fgColor: { argb: 'FFECECEC' } });
-  expect(sheet.getCell('B3').fill).toMatchObject({ fgColor: { argb: 'FFFFFFFF' } });
-  expect(sheet.getCell('B2').border).toMatchObject({ left: { style: 'thin', color: { argb: 'FFA6A6A6' } }, bottom: { style: 'thin' } });
-  expect(sheet.getColumn(3).width).toBe(27);
+  expect(sheet.getCell('A1').font.color).toMatchObject({ argb: 'FFFFFFFF' });
+  expect(sheet.getCell('A1').fill).toMatchObject({ fgColor: { argb: 'FF522E90' } });
+  expect(sheet.getCell('B3').fill).toMatchObject({ fgColor: { argb: 'FFF6F5F9' } });
+  expect(sheet.getCell('B2').border).toMatchObject({ left: { style: 'thin' }, bottom: { style: 'thin' } });
+  expect(sheet.getColumn(3).width).toBeGreaterThan(27); // stretched to the page width
+  expect(sheet.getCell('A1').font.size).toBe(15);
   expect(sheet.views[0]).toMatchObject({ state: 'frozen', xSplit: 1, ySplit: 1 });
-  const table = sheet.getTable('RegionEmployeeDetails');
-  expect(table).toBeDefined();
-  expect(table.getColumn(0).filterButton).toBe(false);
+  // Filter buttons on the headings, A3 landscape with every column on one page width.
+  expect(sheet.autoFilter).toBe('A1:D3');
+  expect(sheet.pageSetup).toMatchObject({paperSize:8,orientation:'landscape',fitToWidth:1,fitToHeight:0});
 });
 
 it('creates the separate Bank Details Excel form with its own table',async()=>{
@@ -43,5 +44,5 @@ it('creates the separate Bank Details Excel form with its own table',async()=>{
   const sheet=workbook.getWorksheet('Bank Details')!;
   expect(sheet.getRow(1).values).toEqual([undefined,'Serial No','EMPLOYEE ID','NAME','ACCOUNT NO']);
   expect(sheet.getCell('D2').value).toBe('00123');
-  expect(sheet.getTable('EmployeeBankDetails')).toBeDefined();
+  expect(sheet.autoFilter).toBe('A1:D2');
 });

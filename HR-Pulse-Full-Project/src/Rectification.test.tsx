@@ -376,11 +376,11 @@ it('gives the Rectification list Print/Export with who approved each P*, when, a
  fireEvent.click(within(bar).getByRole('button',{name:/Print\/Export/}));
  fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
  const dialog=await screen.findByRole('dialog');
- await waitFor(()=>expect(dialog).toHaveTextContent('Employee D'));
- expect(dialog).toHaveTextContent('Mohit Chadda, Rahul Chadda');
- expect(dialog).toHaveTextContent('29-11-2026 16:00');
- expect(dialog).toHaveTextContent('2 h 30 m');
- expect(dialog).not.toHaveTextContent('Employee B');
+ await waitFor(()=>expect(dialog).toHaveTextContent(/Employee\s*D/));
+ expect(dialog).toHaveTextContent(/Mohit\s*Chadda,\s*Rahul\s*Chadda/);
+ expect(dialog).toHaveTextContent(/29-11-2026\s*16:00/);
+ expect(dialog).toHaveTextContent(/2\s*h\s*30\s*m/);
+ expect(dialog).not.toHaveTextContent(/Employee\s*B/);
 });
 
 /* Owner, 15 Dec 2026: "add the same download to the Final Report page". */

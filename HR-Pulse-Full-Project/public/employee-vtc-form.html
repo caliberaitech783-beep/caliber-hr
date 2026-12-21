@@ -218,7 +218,7 @@ body{background:linear-gradient(180deg,#fbf7fb 0,#fff 360px);padding:0 18px 28px
     <div class="regbar">
       <label>Month <input type="month" id="regMonth"></label>
       <select id="regType" style="width:auto"><option value="">All</option><option>VTC</option><option>IME</option></select>
-      <button class="btn ghost" id="csvBtn" type="button">Download CSV</button>
+      <button class="btn ghost" id="excelBtn" type="button">Download Excel</button>
       <button class="btn ghost" id="printRegBtn" type="button">Print monthly register</button>
     </div>
     <div class="tbox">
@@ -504,12 +504,15 @@ body{background:linear-gradient(180deg,#fbf7fb 0,#fff 360px);padding:0 18px 28px
     $('regEmpty').textContent=list.length?'':'No VTC / IME attendance for this month yet.';
   }
   $('regMonth').addEventListener('change',renderReg); $('regType').addEventListener('change',renderReg);
-  $('csvBtn').addEventListener('click',()=>{
-    const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"'; const forms={}; LS.get('vi_forms',[]).forEach(f=>forms[f.formNo]=f);
-    const lines=[['Date','Day','Emp Code','Name','Designation','Purpose','Centre','Status','Certificate','Form No'].map(q).join(',')];
-    rows().forEach(([k,r])=>{ const f=forms[r.formNo]; const has=f&&(r.purpose==='VTC'?f.hasVtcCert:f.hasImeCert);
-      lines.push([show(r.date),DAYS[new Date(r.date+'T00:00').getDay()],r.code,r.name,r.designation,r.purpose,r.centre,r.status,has?'Uploaded':'Pending',r.formNo].map(q).join(',')); });
-    download(new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv'}),'VTC_IME_Attendance_'+($('regMonth').value||'all')+'.csv');
+  /* Excel (.xlsx) made by HR Pulse around this page (src/frameExcel.ts): HR gives no CSV (owner, 21 Dec 2026). */
+  $('excelBtn').addEventListener('click',async()=>{
+    const forms={}; LS.get('vi_forms',[]).forEach(f=>forms[f.formNo]=f);
+    const lines=rows().map(([k,r])=>{ const f=forms[r.formNo]; const has=f&&(r.purpose==='VTC'?f.hasVtcCert:f.hasImeCert);
+      return [show(r.date),DAYS[new Date(r.date+'T00:00').getDay()],r.code,r.name,r.designation,r.purpose,r.centre,r.status,has?'Uploaded':'Pending',r.formNo]; });
+    let make=null; try{ make=window.parent!==window&&window.parent.hrExcel; }catch(e){}
+    if(!make){ alert('Open this page inside HR Pulse to download the Excel.'); return; }
+    try{ await make({name:'VTC_IME_Attendance_'+($('regMonth').value||'all'),title:'VTC / IME attendance',lines:[$('regMonth').value||'All months'],columns:['Date','Day','Emp Code','Name','Designation','Purpose','Centre','Status','Certificate','Form No'],rows:lines}); }
+    catch(e){ alert('The Excel file could not be made: '+e.message); }
   });
   function download(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); }
 

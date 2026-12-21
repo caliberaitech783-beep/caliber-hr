@@ -1,3 +1,4 @@
+import {downloadExcel} from './excelFiles';
 import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useState,type DragEvent} from 'react';
 import {Download,MapPin,Plus,RefreshCw,Send,Users,X} from 'lucide-react';
 import {api} from './api';
@@ -201,11 +202,10 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  const listRows=visible.filter(FILTERS[listFilter][1]).filter(t=>(!category||t.category===category)&&(!search||`${t.title} ${t.number} ${name(t.assignee)} ${t.site}`.toLowerCase().includes(search.toLowerCase())))
   .sort((a,b)=>Number(!open(a))-Number(!open(b))||a.due.localeCompare(b.due));
  async function download(){
-  const {utils,writeFile}=await import('xlsx');
-  const sheet=utils.json_to_sheet(listRows.map(t=>({Task:t.number,'What':t.title,Type:t.category,Location:t.site,'Given to':name(t.assignee),'Given by':name(t.givenBy),
+  const lines=listRows.map(t=>({Task:t.number,'What':t.title,Type:t.category,Location:t.site,'Given to':name(t.assignee),'Given by':name(t.givenBy),
    'First date':t.firstDue,'Finish by':t.due,Status:data!.status[t.status],Priority:t.priority,Steps:t.steps.length?`${t.steps.filter(s=>s.done).length}/${t.steps.length}`:'',
-   'Sent for checking':t.submittedOn||'',Done:t.doneOn||'','On time':t.status==='DONE'?(onTime(t)?'Yes':'No'):''})));
-  const book=utils.book_new();utils.book_append_sheet(book,sheet,'Tasks');writeFile(book,`Tasks-${locationName?locationName.replace(/[^A-Za-z0-9]+/g,'-')+'-':''}${today}.xlsx`);
+   'Sent for checking':t.submittedOn||'',Done:t.doneOn||'','On time':t.status==='DONE'?(onTime(t)?'Yes':'No'):''}));
+  await downloadExcel(`Tasks-${locationName?locationName.replace(/[^A-Za-z0-9]+/g,'-')+'-':''}${today}.xlsx`,Object.keys(lines[0]),lines,{title:'Tasks',lines:[[locationName||'All locations',FILTERS[listFilter][0]].join(' · ')]});
  }
  const listView=()=><>
   <div className="tm-bar"><div className="tm-seg wrap">{Object.entries(FILTERS).map(([k,f])=><button key={k} className={listFilter===k?'on':''} onClick={()=>setListFilter(k)}>{f[0]} <span className="tm-muted tm-small">{visible.filter(f[1]).length}</span></button>)}</div></div>
