@@ -1,7 +1,7 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,within} from '@testing-library/react';
 import {api} from './api';
-import BiometricLive,{hourLabel,span,whyOf} from './BiometricLive';
+import BiometricLive,{hourLabel,hourRange,shownOf,span,whyOf} from './BiometricLive';
 import {readTable} from './smartPrint/smartPrintModel';
 
 vi.mock('./api',async()=>({...await vi.importActual<typeof import('./api')>('./api'),api:vi.fn()}));
@@ -46,11 +46,11 @@ it('shows each site now, who is not on the bot, and the sites with no Site HR',a
 it('a click on a red box, an orange box or a status says why',async()=>{
   const {sites,grid}=await start();
   const sasti=within(grid).getByRole('button',{name:'Sasti OC'}).closest('tr')!;
-  fireEvent.click(within(sasti as HTMLElement).getAllByRole('button',{name:/^9 AM: Not live in this hour/})[0]);
+  fireEvent.click(within(sasti as HTMLElement).getAllByRole('button',{name:/^9 AM – 10 AM: Not live in this hour/})[0]);
   const why=within(grid).getByRole('status');
-  expect(why).toHaveTextContent('Sasti OC · 9 AM · Not live in this hour');expect(why).toHaveTextContent('In touch 0 of the 60 minutes counted.');expect(why).toHaveTextContent('Outage from');
+  expect(why).toHaveTextContent('Sasti OC · 9 AM – 10 AM · Not live in this hour');expect(why).toHaveTextContent('In touch 0 of the 60 minutes counted.');expect(why).toHaveTextContent('Outage from');
   const majri=within(grid).getByRole('button',{name:'Majri OC'}).closest('tr')!;
-  fireEvent.click(within(majri as HTMLElement).getAllByRole('button',{name:/^9 AM: Live for part of the hour/})[0]);
+  fireEvent.click(within(majri as HTMLElement).getAllByRole('button',{name:/^9 AM – 10 AM: Live for part of the hour/})[0]);
   expect(within(grid).getByRole('status')).toHaveTextContent('Silent in this hour: Workshop.');
   fireEvent.click(within(sites).getByRole('button',{name:'Partly live'}));
   expect(within(grid).getByRole('status')).toHaveTextContent('1 of 2 connected machines are in touch now.');
@@ -63,7 +63,7 @@ it('numbers the lines of the grid and shows each machine\'s serial no., on the s
   const {grid}=await start();
   const table=grid.querySelector('table.bl-grid') as HTMLTableElement;
   expect([...table.tBodies[0].rows].map(row=>row.cells[0].textContent)).toEqual(['1','2']);
-  expect([...table.tHead!.rows[0].cells].slice(0,3).map(cell=>cell.textContent)).toEqual(['Sr.','Site','12 AM']);
+  expect([...table.tHead!.rows[0].cells].slice(0,4).map(cell=>cell.textContent)).toEqual(['Sr.','Site','Status','12 AM –1 AM']);
   fireEvent.click(within(grid).getByRole('button',{name:'Majri OC'}));
   expect([...table.tHead!.rows[0].cells].slice(0,3).map(cell=>cell.textContent)).toEqual(['Sr.','Machine','Machine serial no.']);
   expect([...table.tBodies[0].rows].map(row=>[row.cells[0].textContent,row.cells[2].textContent])).toEqual([['1','SNa'],['2','SNb']]);
@@ -71,6 +71,47 @@ it('numbers the lines of the grid and shows each machine\'s serial no., on the s
   const read=readTable(table);
   expect(read.columns.slice(0,3).map(column=>column.label)).toEqual(['Sr.','Machine','Machine serial no.']);
   expect(read.rows.map(row=>row.c2)).toEqual(['SNa','SNb']);
+});
+
+it('the grid says the status in colour, and each box a tick, the minutes off or a cross',async()=>{
+  const {grid}=await start();
+  const table=grid.querySelector('table.bl-grid') as HTMLTableElement,row=(at:number)=>table.tBodies[0].rows[at];
+  const status=(at:number,cell:number)=>[row(at).cells[cell].querySelector('.bl-status')!.className,row(at).cells[cell].textContent];
+  const marks=(at:number)=>[...row(at).querySelectorAll('.bl-cell')].map(one=>one.getAttribute('data-mark'));
+  expect(status(0,2)).toEqual(['bl-status partly','Partly live1 of 2 offline']);
+  expect(status(1,2)[0]).toBe('bl-status down');expect(status(1,2)[1]).toMatch(/^Not livesince 7:00/);
+  expect(marks(0)[9]).toBe('1 of 2');expect(marks(1)[9]).toBe('✕');expect(marks(1)[15]).toBe('');
+  fireEvent.click(within(grid).getByRole('button',{name:'Majri OC'}));
+  expect(status(0,3)).toEqual(['bl-status live','Online']);expect(status(1,3)[0]).toBe('bl-status down');
+  expect(marks(0)[9]).toBe('✓');expect(marks(1)[9]).toBe('✕');
+  // The print has no tick or cross in its letters: it reads words.
+  const read=readTable(table);
+  expect(read.columns[3].label).toBe('Status');expect(read.rows[1].c3).toMatch(/^Offline since 7:00/);
+  expect(read.columns.map(column=>column.label)).toContain('9 AM – 10 AM');
+  expect([read.rows[0].c13,read.rows[1].c13]).toEqual(['On','Off']);
+});
+
+it('an offline machine is red back to its last ping where nothing was counted; an online one stays grey',()=>{
+  const seen=board(),grey={state:'grey',minutes:0,counted:0};
+  const site=seen.sites[0],[online,offline]=site.machines;
+  online.cells=online.cells.map((cell,hour)=>hour<10?{...grey}:cell) as never;offline.cells=offline.cells.map((cell,hour)=>hour<10?{...grey}:cell) as never;
+  offline.downSince='2026-12-21T01:40:00Z'; // 7:10 am
+  const at=(hour:number,machine:unknown,from:unknown=seen)=>shownOf(from as never,site as never,hour,machine as never);
+  expect(at(6,offline)).toMatchObject({tone:'grey',mark:''});
+  expect(at(7,offline)).toMatchObject({tone:'red',back:true,mark:'7:10',text:'Off from 7:10'});
+  expect(at(8,offline)).toMatchObject({tone:'red',back:true,mark:'✕'});
+  expect(at(10,offline)).toMatchObject({tone:'red',back:false});expect(at(11,offline)).toMatchObject({tone:'grey'});
+  expect(at(8,online)).toMatchObject({tone:'grey'});
+  // Down since another day: the whole day before counting is red, and the day before the last ping is not.
+  offline.downSince='2026-12-19T18:06:00Z';expect(at(0,offline)).toMatchObject({back:true,mark:'✕'});
+  expect(at(0,offline,{...seen,date:'2026-12-18',nowHour:-1})).toMatchObject({tone:'grey'});
+  // The list stopped at 8:30 am: nothing is said of an hour that began after it.
+  const stale={...seen,feed:{at:'2026-12-21T03:00:00Z',stale:true,devices:36,staleMinutes:5}};
+  expect(at(8,offline,stale)).toMatchObject({back:true});expect(at(9,offline,stale)).toMatchObject({tone:'grey'});
+  // Part of an hour: the minutes off.
+  online.cells[10]={state:'amber',minutes:56,counted:60} as never;expect(at(10,online)).toMatchObject({tone:'amber',mark:'4 min off'});
+  const why=whyOf(seen as never,{site:'s1',hour:8,machine:'b'});
+  expect(why).toMatchObject({tone:'red'});expect(why.title).toContain('Offline');expect(why.lines[0]).toMatch(/^Offline since 19 Dec.*by eSSL's last ping\.$/);
 });
 
 it('a machine with no serial no. says so, and its line is still counted for the print',async()=>{
@@ -111,7 +152,7 @@ it('the month shows each site\'s hours under their head',async()=>{
 });
 
 it('words: hours, spans, and an hour still to come',()=>{
-  expect(hourLabel(0)).toBe('12 AM');expect(hourLabel(13)).toBe('1 PM');expect(span(150)).toBe('2 h 30 m');expect(span(0)).toBe('0 m');expect(span(1500)).toBe('1 d 1 h');
+  expect(hourLabel(0)).toBe('12 AM');expect(hourLabel(13)).toBe('1 PM');expect(hourRange(11)).toBe('11 AM – 12 PM');expect(hourRange(23)).toBe('11 PM – 12 AM');expect(span(150)).toBe('2 h 30 m');expect(span(0)).toBe('0 m');expect(span(1500)).toBe('1 d 1 h');
   expect(whyOf(board() as never,{site:'s1',hour:15}).lines).toEqual(['This hour is still to come.']);
 });
 

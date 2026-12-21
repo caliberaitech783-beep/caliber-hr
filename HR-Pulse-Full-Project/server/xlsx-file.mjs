@@ -50,6 +50,10 @@ export function numericColumn(label,values){
 /** What a status says, for its colour: green, orange or red; '' for any other word. */
 export const statusTone=value=>{
   const text=String(value??'').trim();
+  // Biometric Live: a machine or a site, with or without the time after it.
+  if(/^(online|live)$/i.test(text))return 'good';
+  if(/^(offline|not live)( since .*)?$/i.test(text))return 'bad';
+  if(/^partly live( .*)?$/i.test(text))return 'wait';
   if(/^(active|approved|present|paid|done|completed?|pass(ed)?|recovered|ok)$/i.test(text))return 'good';
   if(/^(inactive|left|rejected|absent|cancelled|canceled|expired|fail(ed)?|resigned|terminated)$/i.test(text))return 'bad';
   if(/^(on leave|leave|pending|waiting|draft|on hold|hold|due|in progress|submitted)$/i.test(text))return 'wait';

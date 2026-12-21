@@ -10,6 +10,7 @@
 .bl-key{padding:1px 9px;font-size:12px}
 .bl-grid{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 .bl-grid th,.bl-grid td{border:1px solid var(--dash-line);padding:0;text-align:center}
+.bl-grid td{position:relative}
 .bl-grid thead th{font-size:11px;font-weight:700;color:var(--dash-ink2);padding:6px 3px;white-space:nowrap;background:#faf8fd}
 .bl-grid tbody th,.bl-grid thead th.bl-name{text-align:left;padding:6px 10px;white-space:nowrap;font-size:13px;position:sticky;left:0;background:#fff;z-index:1}
 /* Sr. and the machine's serial no. (owner, 21 Dec 2026): beside the name, on the screen and on the print. */
@@ -20,10 +21,21 @@
 .bl-grid thead th.bl-nowcol{background:#1f2f6b;color:#fff}
 .bl-grid td.bl-nowcol{box-shadow:inset 2px 0 0 #1f2f6b,inset -2px 0 0 #1f2f6b}
 .dash .bl-cell{display:block;width:100%;min-width:38px;min-height:32px;border:0;border-radius:0;padding:5px 2px;font-weight:700;font-size:13px;background:#fff;color:var(--dash-ink)}
-.dash .bl-cell.green{background:var(--dash-goodbg);color:var(--dash-good)}
-.dash .bl-cell.amber{background:var(--dash-warnbg);color:var(--dash-warn)}
-.dash .bl-cell.red{background:var(--dash-badbg);color:var(--dash-bad)}
-.dash .bl-cell.grey{background:#f6f4f9}
+/* Solid colours and a mark in each box (owner, 21 Dec 2026: "it should show the colour code with status"). The mark is
+   drawn here; the words the print reads (On, Off) are in .bl-print, because the PDF's letters have no tick or cross. */
+.dash .bl-cell::before{content:attr(data-mark)}
+.dash .bl-cell{position:absolute;inset:0;height:100%;min-width:0;min-height:0;line-height:1.1}
+.bl-grid tbody tr{height:42px}
+.bl-grid thead th.bl-hour{min-width:35px;padding:5px 1px;font-size:10px;letter-spacing:-.2px;line-height:1.25}
+.bl-print{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dash .bl-cell.green{background:#0b7a43;color:#fff}
+.dash .bl-cell.amber{background:#b85f00;color:#fff;font-size:11px}
+.dash .bl-cell.red{background:#c9302c;color:#fff}
+.dash .bl-cell.red.back,.bl-key.red.back{background:repeating-linear-gradient(135deg,#c9302c 0 6px,#ad2622 6px 12px)}
+.dash .bl-cell.grey{background:#efecf4}
+.bl-grid td.bl-stat,.bl-grid thead th.bl-stat{text-align:left;padding:6px 10px;white-space:nowrap}
+.bl-grid td.bl-stat small{display:block;margin-top:2px;font-size:11px;color:var(--dash-ink2)}
+.bl-grid span.bl-status{cursor:default}
 .dash .bl-cell:hover,.dash .bl-cell:focus-visible,.dash .bl-cell.on{outline:2px solid var(--dash-brand);outline-offset:-2px}
 .bl-why{margin-top:12px;border-radius:13px;padding:12px 15px;border-left:6px solid #b3acc2;background:#f6f4f9}
 .bl-why.green{border-color:var(--dash-good);background:var(--dash-goodbg)}.bl-why.amber{border-color:#e8890c;background:var(--dash-warnbg)}.bl-why.red{border-color:#c9302c;background:var(--dash-badbg)}

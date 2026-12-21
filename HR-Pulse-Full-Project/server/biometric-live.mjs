@@ -341,8 +341,10 @@ export function createBiometricLive(pool,{queue=queueTelegram,now=()=>new Date()
   return one(async db=>{
    const scope=await siteIds(db,profile);
    const rows=(await db.query(`SELECT * FROM hr_bio_live_outages WHERE machine_key IS NULL AND ($1::uuid[] IS NULL OR site_id=ANY($1::uuid[])) AND to_char(started_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM')=$2 ORDER BY started_at DESC LIMIT 2000`,[scope,key])).rows.map(outageView);
+   // The hours nothing was counted in are not in the scorecard: the list was not coming, or came first later.
+   const counted=new Set((await db.query(`SELECT DISTINCT to_char(hour,'YYYY-MM-DD"T"HH24') AS h FROM hr_bio_live_hours WHERE ticks>0 AND hour>=($1||'-01')::date`,[key])).rows.map(row=>row.h));
    return {asOf:indiaTime(at),month:key,heads:[...HEADS.map(([value,name])=>({key:value,name})),{key:'not-answered',name:'Not answered by site'}],
-    lines:scorecard(rows,at).map(line=>({...line,time:duration(line.minutes),average:duration(line.averageMinutes),ack:line.ackMinutes===null?'':duration(line.ackMinutes)}))};
+    lines:scorecard(rows,at,counted).map(line=>({...line,time:duration(line.minutes),average:duration(line.averageMinutes),ack:line.ackMinutes===null?'':duration(line.ackMinutes)}))};
   });
  }
 

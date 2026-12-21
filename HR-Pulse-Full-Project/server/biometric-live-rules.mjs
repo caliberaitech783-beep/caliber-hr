@@ -176,12 +176,27 @@ export function checkDecision(input,outage){
  return {decision,head,delayHead:isHead(lower(input?.delayHead))?lower(input.delayHead):'',remark};
 }
 
-/** The month's scorecard: one line a site. outages: [{site,startedAt,endedAt,alerts,ackAt,...}]. */
-export function scorecard(outages,now){
+/** The India hour of a moment, as the hours are kept: 2026-12-21T17. */
+export const indiaHour=value=>new Date(ms(value)+5.5*3600000).toISOString().slice(0,13);
+/** The minutes of an outage without the hours HR Pulse counted nothing in (the striped boxes of the grid, known only from
+    eSSL's last ping): the owner's rule of 21 Dec 2026. counted: the hours anything was counted in, as indiaHour. */
+export function countedMinutes(startedAt,endedAt,counted){
+ const from=ms(startedAt),to=ms(endedAt);let total=0;
+ for(let at=from;at<to;){
+  const next=Math.min(to,(Math.floor((at+5.5*3600000)/3600000)+1)*3600000-5.5*3600000); // India is half an hour off the clock hour
+  if(counted.has(indiaHour(at)))total+=next-at;
+  at=next;
+ }
+ return Math.floor(total/60000);
+}
+
+/** The month's scorecard: one line a site. outages: [{site,startedAt,endedAt,alerts,ackAt,...}]. counted: the hours
+    that were counted; left out, every minute of an outage is taken. */
+export function scorecard(outages,now,counted=null){
  const sites=new Map();
  for(const outage of outages){
   if(!sites.has(outage.site))sites.set(outage.site,{site:outage.site,outages:0,minutes:0,heads:{},ack:[],notAnswered:0,open:0});
-  const line=sites.get(outage.site),minutes=minutesBetween(outage.startedAt,outage.endedAt||now),head=countedHead(outage,now);
+  const line=sites.get(outage.site),minutes=counted?countedMinutes(outage.startedAt,outage.endedAt||now,counted):minutesBetween(outage.startedAt,outage.endedAt||now),head=countedHead(outage,now);
   line.outages++;line.minutes+=minutes;line.heads[head.key]=(line.heads[head.key]||0)+minutes;
   if(outage.ackAt)line.ack.push(minutesBetween(ms(outage.startedAt)+ALERT_EVERY_MINUTES*60000,outage.ackAt));
   if(head.key==='not-answered')line.notAnswered++;

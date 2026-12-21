@@ -32,11 +32,14 @@ type Board={asOf:string;now:string;date:string;today:string;nowHour:number;count
 type Line={site:string;outages:number;minutes:number;heads:Record<string,number>;notAnswered:number;open:number;time:string;average:string;ack:string};
 type Month={asOf:string;month:string;heads:Head[];lines:Line[]};
 type Picked={site:string;hour:number|null;machine?:string};
+export type Shown={tone:Cell['state'];back:boolean;mark:string;text:string;word:string};
 
 export const REFRESH_MS=5*60_000;
 const isBoard=(value:unknown):value is Board=>Boolean(value)&&Array.isArray((value as Board).sites)&&Array.isArray((value as Board).outages);
 const isMonth=(value:unknown):value is Month=>Boolean(value)&&Array.isArray((value as Month).lines);
 export const hourLabel=(hour:number)=>`${hour%12||12} ${hour<12?'AM':'PM'}`;
+/** The hour as from and to (owner, 21 Dec 2026: "timing as 11am - 12 pm, 12pm - 1pm etc"). */
+export const hourRange=(hour:number)=>`${hourLabel(hour)} – ${hourLabel((hour+1)%24)}`;
 export const when=(value:string|null|undefined,withDay=true)=>{
   if(!value)return '';
   const time=new Date(value);if(Number.isNaN(time.getTime()))return '';
@@ -46,10 +49,38 @@ export const span=(minutes:number)=>{
   const value=Math.max(0,Math.round(minutes)),days=Math.floor(value/1440),hours=Math.floor(value%1440/60),rest=value%60;
   return [days?`${days} d`:'',hours?`${hours} h`:'',(!days&&rest)||(!days&&!hours)?`${rest} m`:''].filter(Boolean).join(' ');
 };
+const indiaDate=(value:string)=>new Date(Date.parse(value)+5.5*3600000).toISOString().slice(0,10);
 const hoursOf=(minutes:number)=>minutes?(minutes/60).toFixed(1):'';
 const MACHINE_LABEL={live:'Online','silent':'Offline',awaiting:'Not in the eSSL list','no-serial':'No serial no. in Machine Master'} as const;
 const MACHINE_TONE={live:'live',silent:'down',awaiting:'awaiting','no-serial':'awaiting'} as const;
 const CELL_WORD={green:'Live the whole hour',amber:'Live for part of the hour',red:'Not live in this hour',grey:'Nothing counted'} as const;
+
+const hourStart=(date:string,hour:number)=>Date.parse(`${date}T${String(hour).padStart(2,'0')}:00:00+05:30`);
+const clock=(value:string)=>when(value,false).replace(/\s*[ap]\.?m\.?$/i,'');
+/** Since when a machine, or a whole site, has been offline by eSSL's last ping; null while it is online. */
+export const downFrom=(site:Site,machine?:Machine)=>machine?(machine.state==='silent'?machine.downSince||machine.lastContact:null):site.status==='down'?site.lastContact:null;
+/** An hour HR Pulse did not count, but eSSL's last ping says the machine was already offline: red, filled back (owner,
+    21 Dec 2026). Never an hour still to come, nor one that began after the eSSL list stopped coming. */
+export function filledBack(board:Board,site:Site,hour:number,machine?:Machine){
+  const cell=(machine?machine.cells:site.cells)[hour],since=downFrom(site,machine);
+  if(!since||cell&&cell.state!=='grey')return false;
+  const from=hourStart(board.date,hour),until=Date.parse(board.feed?.stale&&board.feed.at?board.feed.at:board.now);
+  return from<=until&&Date.parse(since)<from+3600000;
+}
+/** What a box shows (owner, 21 Dec 2026, "what is 3/3 and 12/12 ?"): a tick, the minutes off, a cross, or nothing. The
+    minutes counted are said only on a click. `text` is read by the print, whose letters have no tick or cross. */
+export function shownOf(board:Board,site:Site,hour:number,machine?:Machine):Shown{
+  const cell:Cell=(machine?machine.cells:site.cells)[hour]||{state:'grey',minutes:0,counted:0};
+  if(cell.state==='green')return {tone:'green',back:false,mark:'✓',text:'On',word:CELL_WORD.green};
+  if(cell.state==='red')return {tone:'red',back:false,mark:'✕',text:'Off',word:CELL_WORD.red};
+  if(cell.state==='amber'){
+    const off=cell.silent?.length||0,text=!machine&&site.connected>1&&off&&off<site.connected?`${site.connected-off} of ${site.connected}`:`${Math.max(1,cell.counted-cell.minutes)} min off`;
+    return {tone:'amber',back:false,mark:text,text,word:CELL_WORD.amber};
+  }
+  if(!filledBack(board,site,hour,machine))return {tone:'grey',back:false,mark:'',text:'',word:CELL_WORD.grey};
+  const since=downFrom(site,machine) as string,began=Date.parse(since)>=hourStart(board.date,hour);
+  return {tone:'red',back:true,mark:began?clock(since):'✕',text:began?`Off from ${clock(since)}`:'Off',word:`Offline since ${when(since)}, by eSSL's last ping`};
+}
 
 /** Why a box or a status is what it is: the words under the grid. */
 export function whyOf(board:Board,picked:Picked):{title:string;tone:string;lines:string[];outages:Outage[]}{
@@ -67,8 +98,9 @@ export function whyOf(board:Board,picked:Picked):{title:string;tone:string;lines
   }
   const cell=(machine?machine.cells:site.cells)[picked.hour]||{state:'grey',minutes:0,counted:0},from=Date.parse(`${board.date}T${String(picked.hour).padStart(2,'0')}:00:00+05:30`),to=from+3600000;
   const inHour=board.outages.filter(one=>one.siteId===site.id&&Date.parse(one.startedAt)<to&&(!one.endedAt||Date.parse(one.endedAt)>=from));
-  const lines:string[]=[];
-  if(cell.state==='grey')lines.push(board.date===board.today&&picked.hour>board.nowHour?'This hour is still to come.':
+  const lines:string[]=[],back=filledBack(board,site,picked.hour,machine);
+  if(back)lines.push(`Offline since ${when(downFrom(site,machine))}, by eSSL's last ping.`,'HR Pulse was not counting in this hour, so it is not in the month\'s scorecard.');
+  else if(cell.state==='grey')lines.push(board.date===board.today&&picked.hour>board.nowHour?'This hour is still to come.':
     !site.connected?'No machine of this site is in the eSSL list yet, so nothing is counted.':'Nothing was counted in this hour: it is before the machine\'s first contact, before counting began, or the eSSL list was not coming to HR Pulse.');
   else{
     lines.push(`In touch ${cell.minutes} of the ${cell.counted} minutes counted.`);
@@ -78,7 +110,7 @@ export function whyOf(board:Board,picked:Picked):{title:string;tone:string;lines
     if(cell.state==='amber'&&!inHour.length)lines.push(machine?'The machine dropped for part of the hour: its power, its cable or the site\'s internet.':'Some machines were in touch, so the site\'s internet was working: look at the silent machine\'s power, cable or cloud server setting.');
     if(cell.state==='red'&&!inHour.length)lines.push('No call in this hour: the machine\'s power, its cable, the site\'s internet or its cloud server setting.');
   }
-  return {title:`${name} · ${hourLabel(picked.hour)} · ${CELL_WORD[cell.state]}`,tone:cell.state,lines,outages:inHour};
+  return {title:`${name} · ${hourRange(picked.hour)} · ${back?'Offline':CELL_WORD[cell.state]}`,tone:back?'red':cell.state,lines,outages:inHour};
 }
 
 function useLoad<T>(grant:string,path:string,refresh:number,check:(value:unknown)=>value is T){
@@ -146,7 +178,7 @@ function Scorecard({grant,refresh}:{grant:string;refresh:number}){
       <tbody>{data.lines.map((line,index)=><tr key={line.site}><td className="num">{index+1}</td><td>{line.site}</td><td className="num">{line.outages}</td><td className="num">{hoursOf(line.minutes)}</td>
         {used.map(head=><td key={head.key} className="num">{hoursOf(line.heads[head.key]||0)}</td>)}<td className="num">{line.average}</td><td className="num">{line.ack}</td><td className="num">{line.notAnswered||''}</td><td className="num">{line.open||''}</td></tr>)}</tbody>
     </table></div>)}
-    <p className="dash-note">Each time a site's every connected machine was silent for 15 minutes or more; one machine down while the others of its site were online is not counted here. Hours are under the confirmed responsibility; until it is confirmed, under what the site says or the system finds, and "Not answered by site" once the site's time is over.</p>
+    <p className="dash-note">Each time a site's every connected machine was silent for 15 minutes or more; one machine down while the others of its site were online is not counted here. Hours HR Pulse was not counting in (striped in the grid) are left out. Hours are under the confirmed responsibility; until it is confirmed, under what the site says or the system finds, and "Not answered by site" once the site's time is over.</p>
   </section>;
 }
 
@@ -161,9 +193,11 @@ function Report({grant,refresh,reload}:{grant:string;refresh:number;reload:()=>v
   const feed=data.feed;
   const site=data.sites.find(one=>one.id===place),why=picked?whyOf(data,picked):null,hours=Array.from({length:24},(_,hour)=>hour);
   const pick=(next:Picked)=>setPicked(next);
-  const box=(cell:Cell,siteId:string,hour:number,machine?:string)=><td key={hour} className={hour===data.nowHour?'bl-nowcol':''}>
-    <button type="button" className={`bl-cell ${cell.state}${picked?.site===siteId&&picked.hour===hour&&picked.machine===machine?' on':''}`} title={`${hourLabel(hour)}: ${CELL_WORD[cell.state]}. Click for the reason.`}
-      aria-label={`${hourLabel(hour)}: ${CELL_WORD[cell.state]}`} onClick={()=>pick({site:siteId,hour,machine})}>{cell.state==='grey'?'':cell.minutes}</button></td>;
+  const box=(one:Site,hour:number,machine?:Machine)=>{const shown=shownOf(data,one,hour,machine);return <td key={hour} className={hour===data.nowHour?'bl-nowcol':''}>
+    <button type="button" className={`bl-cell ${shown.tone}${shown.back?' back':''}${picked?.site===one.id&&picked.hour===hour&&picked.machine===machine?.key?' on':''}`} title={`${hourRange(hour)}: ${shown.word}. Click for the reason.`}
+      aria-label={`${hourRange(hour)}: ${shown.word}`} data-mark={shown.mark} onClick={()=>pick({site:one.id,hour,machine:machine?.key})}>{shown.text&&<span className="bl-print">{shown.text}</span>}</button></td>;};
+  const statusCell=(tone:string,label:string,note:string)=><td className="bl-stat"><span className={`bl-status ${tone}`}>{label}</span>{note&&<small>{note}</small>}</td>;
+  const sinceNote=(value:string|null)=>value?`since ${when(value,indiaDate(value)!==data.today)}`:'';
   const counted=data.countingSince&&data.date<data.today&&Date.parse(data.countingSince)>Date.parse(data.date+'T23:59:59+05:30');
   return <>
     <section className="dm-report" aria-label="Sites now">
@@ -209,12 +243,12 @@ function Report({grant,refresh,reload}:{grant:string;refresh:number;reload:()=>v
         <label>Date<input type="date" value={date||data.date} max={data.today} onChange={event=>{setDate(event.target.value===data.today?'':event.target.value);setPicked(null);}}/></label></h3>
       {site&&<div className="dm-trail"><button type="button" className="dash-link" onClick={()=>{setPlace('');setPicked(null);}}><ChevronLeft aria-hidden="true"/>All sites</button><span>/</span><b>{site.name}</b></div>}
       <div className="dash-scroll"><table className="bl-grid">
-        <thead><tr><th className="bl-sr">Sr.</th><th className="bl-name">{site?'Machine':'Site'}</th>{site&&<th className="bl-serial">Machine serial no.</th>}{hours.map(hour=><th key={hour} className={hour===data.nowHour?'bl-nowcol':''}>{hourLabel(hour)}</th>)}</tr></thead>
-        <tbody>{site?site.machines.map((machine,index)=><tr key={machine.key}><td className="bl-sr">{index+1}</td><th title={machine.serial?`Serial no. ${machine.serial}`:'No serial no. in the Machine Master'}>{machine.name}<small>{MACHINE_LABEL[machine.state]}</small></th>
-            <td className={machine.serial?'bl-serial':'bl-serial none'}>{machine.serial||'Not in Machine Master'}</td>{machine.cells.map((cell,hour)=>box(cell,site.id,hour,machine.key))}</tr>)
-          :data.sites.map((one,index)=><tr key={one.id}><td className="bl-sr">{index+1}</td><th><button type="button" className="dash-link" title="Click for the machines of this site" onClick={()=>openSite(one.id)}>{one.name}</button></th>{one.cells.map((cell,hour)=>box(cell,one.id,hour))}</tr>)}</tbody>
+        <thead><tr><th className="bl-sr">Sr.</th><th className="bl-name">{site?'Machine':'Site'}</th>{site&&<th className="bl-serial">Machine serial no.</th>}<th className="bl-stat">Status</th>{hours.map(hour=><th key={hour} className={hour===data.nowHour?'bl-hour bl-nowcol':'bl-hour'}>{hourLabel(hour)} –<br/>{hourLabel((hour+1)%24)}</th>)}</tr></thead>
+        <tbody>{site?site.machines.map((machine,index)=><tr key={machine.key}><td className="bl-sr">{index+1}</td><th title={machine.serial?`Serial no. ${machine.serial}`:'No serial no. in the Machine Master'}>{machine.name}{machine.esslName&&<small>eSSL: {machine.esslName}</small>}</th>
+            <td className={machine.serial?'bl-serial':'bl-serial none'}>{machine.serial||'Not in Machine Master'}</td>{statusCell(MACHINE_TONE[machine.state],MACHINE_LABEL[machine.state],sinceNote(downFrom(site,machine)))}{hours.map(hour=>box(site,hour,machine))}</tr>)
+          :data.sites.map((one,index)=><tr key={one.id}><td className="bl-sr">{index+1}</td><th><button type="button" className="dash-link" title="Click for the machines of this site" onClick={()=>openSite(one.id)}>{one.name}</button></th>{statusCell(one.status,one.statusLabel,one.status==='partly'?`${one.connected-one.live} of ${one.connected} offline`:sinceNote(downFrom(one)))}{hours.map(hour=>box(one,hour))}</tr>)}</tbody>
       </table></div>
-      <p className="dash-note">Each box: the minutes of that hour in touch. <span className="bl-key green">Green</span> the whole hour · <span className="bl-key amber">Orange</span> part of the hour, or only some machines · <span className="bl-key red">Red</span> not at all · <span className="bl-key grey">Grey</span> nothing counted (the hour is still to come, or the eSSL list was not coming). Click a box for the reason. Read again every 5 minutes.</p>
+      <p className="dash-note"><span className="bl-key green">✓</span> online in every minute checked · <span className="bl-key amber">4 min off</span> offline for part of the hour (a site: "2 of 3" machines online) · <span className="bl-key red">✕</span> offline the whole time · <span className="bl-key red back">✕</span> offline by eSSL's last ping, before HR Pulse was counting (the first box says from when) · <span className="bl-key grey">Grey</span> not checked, or still to come. Status is now. Click a box for the reason and the minutes. Read again every 5 minutes.</p>
       {why&&<div className={`bl-why ${why.tone}`} role="status"><h4>{why.title}</h4>{why.lines.map((line,index)=><p key={index}>{line}</p>)}
         {why.outages.map(outage=><p key={outage.id}><b>Outage from {when(outage.startedAt)}{outage.endedAt?` to ${when(outage.endedAt)}`:', still not live'} ({span(outage.minutes)}).</b> {outage.systemReason} {outage.siteAt?`The site says: ${outage.siteHeadLabel}. ${outage.siteReason}`:''} {outage.decidedAt?`Responsibility: ${outage.finalHeadLabel}.`:''} <button type="button" className="dash-link" onClick={()=>openOutage(outage.id)}>Open this outage</button></p>)}
       </div>}
