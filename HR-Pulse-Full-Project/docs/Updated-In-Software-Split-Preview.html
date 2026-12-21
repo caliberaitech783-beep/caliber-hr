@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: Updated in software, taken out of Excel: preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;--good:#0a7a45;--goodbg:#e3f6ea;--bad:#a3221b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+.tab{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:9px 18px;font-weight:600;min-height:42px}
+.tab[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
+.band{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-around;gap:10px 14px;background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:16px;margin:16px 0}
+.band div{text-align:center;padding:6px 14px;border-radius:14px}.band b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.band span{color:var(--ink2);font-size:14px}
+.band i{font-style:normal;font-size:22px;color:var(--ink2)}
+.band .new{background:var(--goodbg)}.band .new b{color:var(--good)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft)}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid var(--line)}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+th.new,td.new{background:#f1fbf5}th.new{color:var(--good)}td.new{color:var(--good);font-weight:700}
+td.site{color:var(--brand);font-weight:700}
+tfoot td{font-weight:700;border-top:2px solid var(--line)}
+.was{display:block;font-size:12px;color:var(--bad);text-decoration:line-through;font-weight:400}
+.zero{color:#b9b2c8}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:14px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview only.</b> The figures are the Drivers figures of your screen of 21 December; nothing here is connected to HR Pulse. Press the two buttons to compare today with the change.</div>
+<div class="hero"><h1>Driver Master Details: an updated employee leaves "Imported from Excel"</h1>
+<p>Each employee is counted in one place only: Joined from software, Updated in software, or Imported from Excel</p></div>
+
+<div class="tabs" role="group" aria-label="Which version">
+ <button class="tab" data-v="new" aria-pressed="true">After the change</button>
+ <button class="tab" data-v="old" aria-pressed="false">As it is today</button>
+</div>
+
+<div class="band" id="band"></div>
+
+<div class="card"><h2 id="title"></h2>
+ <div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody><tfoot id="foot"></tfoot></table></div>
+ <div class="pad hint" id="note"></div></div>
+
+<div class="card" style="margin-top:18px"><h2>Questions before I build it<small>My suggested answer is under each. Say "Yes, build it" to take all of them, or tell me what to change.</small></h2><div class="pad">
+ <div class="q"><b>1. One place for each employee?</b><span>Suggested: yes. An Excel employee whose details were updated in the software is taken out of Imported from Excel and counted only in Updated in software. Joined from software + Updated in software + Imported from Excel = Total, at every site and category.</span></div>
+ <div class="q"><b>2. The line on top?</b><span>Suggested: Total − Joined from software − Updated in software = Imported from Excel (as above: 4,724 − 163 − 1,070 = 3,491).</span></div>
+ <div class="q"><b>3. Order and names of the columns?</b><span>Suggested: Total · Joined from software · Updated in software · Imported from Excel. The name "Imported from Excel" stays; the note under the table says it now means "imported and not changed in the software since".</span></div>
+ <div class="q"><b>4. The lists behind the numbers?</b><span>Suggested: a number under Imported from Excel opens only the people not updated; Updated in software opens its list as today. In the Total list the "Data came from" column says Software, Updated in software or Excel.</span></div>
+ <div class="q"><b>5. What counts as updated?</b><span>Suggested: no change from today: the form on the person card, Employee Master › Edit and Update licence. A new Excel upload does not move a person out of Excel.</span></div>
+ <div class="q"><b>6. Jayant OB shows 818 updated out of 984.</b><span>That is far more than any other site. It means 818 Jayant lines were once saved through Employee Master › Edit, for any column (not only bank, UAN or PAN). After this change Jayant's Imported from Excel would drop to 166. Suggested: keep the rule as it is (any saved change counts) and I look into the Jayant edits and tell you what they were, before or after building, as you prefer. The other choice is to count only changes to the form's boxes: Designation, UAN, PAN, Bank, VTC, Reference and the licence.</span></div>
+</div></div>
+
+<script>
+const sites=[['Dhoptala OB 2nd',414,35,379,37],['Dudhichua OB East',636,6,630,24],['Dudhichua OB West',518,4,514,20],['Gauri Pauni OB 2nd',928,24,904,98],['Jayant OB',1002,18,984,818],['Majri OB',740,50,690,19],['Nagpur CO',0,0,0,0],['Sasti OB',486,26,460,54]];
+const say=n=>n.toLocaleString('en-IN'),sum=i=>sites.reduce((t,r)=>t+r[i],0),z=n=>n?say(n):'<span class="zero">0</span>';
+function draw(v){
+ const fresh=v==='new',T=sum(1),S=sum(2),E=sum(3),U=sum(4);
+ document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v)));
+ document.getElementById('band').innerHTML=fresh
+  ?`<div><b>${say(T)}</b><span>Total drivers</span></div><i>−</i><div><b>${say(S)}</b><span>Joined from software</span></div><i>−</i><div class="new"><b>${say(U)}</b><span>Updated in software</span></div><i>=</i><div><b>${say(E-U)}</b><span>Imported from Excel</span></div>`
+  :`<div><b>${say(T)}</b><span>Total drivers</span></div><i>−</i><div><b>${say(S)}</b><span>Joined from software</span></div><i>=</i><div><b>${say(E)}</b><span>Imported from Excel</span></div><div class="new"><b>${say(U)}</b><span>of these, updated in software</span></div>`;
+ document.getElementById('title').innerHTML=fresh?'After the change<small>Updated in software has its own place; Imported from Excel holds only the people not updated. The crossed figure is what it shows today.</small>':'As it is today<small>Updated in software is counted inside Imported from Excel, so the same person is in both columns.</small>';
+ document.getElementById('head').innerHTML='<tr><th class="n">Sr.</th><th>Site</th><th class="n">Total drivers</th><th class="n">Joined from software</th>'+(fresh?'<th class="n new">Updated in software</th><th class="n">Imported from Excel</th>':'<th class="n">Imported from Excel</th><th class="n new">Updated in software</th>')+'</tr>';
+ const cells=(e,u)=>fresh?`<td class="n new">${z(u)}</td><td class="n">${u?`<span class="was">${say(e)}</span>`:''}${z(e-u)}</td>`:`<td class="n">${z(e)}</td><td class="n new">${z(u)}</td>`;
+ document.getElementById('rows').innerHTML=sites.map((r,i)=>`<tr><td class="n">${i+1}</td><td class="site">${r[0]}</td><td class="n">${z(r[1])}</td><td class="n">${z(r[2])}</td>${cells(r[3],r[4])}</tr>`).join('');
+ document.getElementById('foot').innerHTML=`<tr><td></td><td>Total</td><td class="n">${say(T)}</td><td class="n">${say(S)}</td>${cells(E,U)}</tr>`;
+ document.getElementById('note').textContent=fresh?'Each active employee is counted once: Joined from software + Updated in software + Imported from Excel = Total. Imported from Excel: imported and not changed in the software since.':'Today: Total − Joined from software = Imported from Excel, and Updated in software is a part of Imported from Excel.';
+}
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('.tab');if(b)draw(b.dataset.v);});
+draw('new');
+</script>
+</div></body></html>

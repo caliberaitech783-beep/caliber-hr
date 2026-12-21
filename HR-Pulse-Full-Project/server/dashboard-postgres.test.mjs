@@ -114,7 +114,7 @@ export async function dashboardScenario(pool){
   await assert.rejects(tab(admin,'nothing'),{status:400});
   // Serial No. 1, Driver Master Details (driver-master.mjs), on the real tables: as many people as the band says.
   const source=await tab(admin,'driver-master'),count=key=>source.cells.reduce((sum,cell)=>sum+cell[key],0);
-  assert.deepEqual([count('software'),count('excel')],[2,3]);
+  assert.deepEqual([count('software'),count('excel')],[2,2]);
   assert.equal((await list(admin,{k:'driverMaster',from:'software'})).total,2);
   assert.deepEqual([source.updatedRead,count('updated')],[true,1]);
   const changed=await list(admin,{k:'driverMaster',from:'updated'});

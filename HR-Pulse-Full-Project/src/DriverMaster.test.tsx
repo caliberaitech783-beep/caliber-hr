@@ -4,7 +4,7 @@ import {api} from './api';
 import DriverMaster from './DriverMaster';
 
 vi.mock('./api',async()=>({...await vi.importActual<typeof import('./api')>('./api'),api:vi.fn()}));
-const master={asOf:'21-12-2026 08:30',cells:[{site:'Jayant OB',group:'Drivers',category:'Volvo Driver',software:20,excel:80,updated:7},{site:'Jayant OB',group:'Operators',category:'Dozer Operator',software:0,excel:30},{site:'Sasti OB',group:'Drivers',category:'Scania Driver',software:5,excel:10}]};
+const master={asOf:'21-12-2026 08:30',cells:[{site:'Jayant OB',group:'Drivers',category:'Volvo Driver',software:20,excel:73,updated:7},{site:'Jayant OB',group:'Operators',category:'Dozer Operator',software:0,excel:30},{site:'Sasti OB',group:'Drivers',category:'Scania Driver',software:5,excel:10}]};
 const none={before:0,after:0,left:0,leave:0,check:0,movedIn:0,movedOut:0,added:0};
 const change={asOf:'21-12-2026 08:30',month:'2026-12',months:[{key:'2026-12',label:'Nov 2026 to Dec 2026'}],beforeLabel:'Nov 2026',afterLabel:'Dec 2026',payroll:true,
   sites:[{site:'Jayant OB',state:'ready',before:true},{site:'Sasti OB',state:'waiting',before:true}],
@@ -22,14 +22,14 @@ it('is closed and reads nothing until serial number 1 is clicked',()=>{
 
 it('A shows total, software and Excel for each site; a site opens its categories; a number opens the names',async()=>{
   const {open,a}=await start();
-  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','130','100','30','20','110','7']);
-  expect([...a.querySelectorAll('tfoot td')].map(cell=>cell.textContent)).toEqual(['','Total','145','115','30','25','120','7']);
+  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','130','100','30','20','7','103']);
+  expect([...a.querySelectorAll('tfoot td')].map(cell=>cell.textContent)).toEqual(['','Total','145','115','30','25','7','113']);
   fireEvent.click(within(a).getByRole('button',{name:'Drivers'}));
-  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','100','20','80','7']);
+  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','100','20','7','73']);
   fireEvent.click(within(a).getByRole('button',{name:'All employees'}));
   fireEvent.click(within(a).getByRole('button',{name:'Jayant OB'}));
-  expect(row(a,'Volvo Driver')).toEqual(['Volvo Driver','100','20','80','7']);
-  expect(row(a,'Dozer Operator')).toEqual(['Dozer Operator','30','0','30','0']);
+  expect(row(a,'Volvo Driver')).toEqual(['Volvo Driver','100','20','7','73']);
+  expect(row(a,'Dozer Operator')).toEqual(['Dozer Operator','30','0','0','30']);
   fireEvent.click(within(within(a).getByText('Volvo Driver').closest('tr')!).getByRole('button',{name:'20'}));
   expect(open).toHaveBeenCalledWith({k:'driverMaster',from:'software',place:'Jayant OB',group:'Drivers',category:'Volvo Driver'});
   fireEvent.click(within(a).getByRole('button',{name:'All sites'}));
@@ -38,18 +38,19 @@ it('A shows total, software and Excel for each site; a site opens its categories
 
 it('A counts the Excel people updated in software, opens their names, and says so when it could not be read',async()=>{
   const {open,a}=await start();
-  expect(within(a).getByText('of these, updated in software').textContent).toBe('7of these, updated in software');
+  expect([...a.querySelectorAll('.dm-sum strong')].map(one=>one.textContent)).toEqual(['145','25','7','113']);
   fireEvent.click(within(within(a).getByText('Jayant OB').closest('tr')!).getByRole('button',{name:'7'}));
   expect(open).toHaveBeenCalledWith({k:'driverMaster',from:'updated',place:'Jayant OB'});
   fireEvent.click(within(a).getByRole('button',{name:'Not drivers'}));
-  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','30','0','30','0']);
+  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','30','0','0','30']);
 });
 
 it('A never shows the updated column as noughts when the Audit Trail was not read',async()=>{
   vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('left-added')?change:{...master,updatedRead:false}) as never);
   const {a}=await start();
-  expect(row(a,'Jayant OB').at(-1)).toBe('not read');
-  expect(within(a).getByText('of these, updated in software').textContent).toMatch(/^not read/);
+  expect(row(a,'Jayant OB').slice(-2)).toEqual(['not read','103']);
+  expect(a.querySelector('.dm-new strong')!.textContent).toBe('not read');
+  expect(within(a).getByText(/still counted under Imported from Excel/)).toBeTruthy();
 });
 
 it('B compares the months, and a site whose sheets are not saved is waiting, never "not paid"',async()=>{

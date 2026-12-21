@@ -1,7 +1,8 @@
 /* Serial No. 1 of HR Analytics, "Driver Master Details" (owner, 21 Dec 2026). Two reports, opened by a click:
    A  Employees and where their data came from: every active person of the Employee Master, counted once. A person with a
       joining form of HR Pulse is "Joined from software" (also when an Excel line holds the same number); everybody else
-      is "Imported from Excel". So total − software = Excel, at every site and category.
+      is "Imported from Excel", or "Updated in software" once somebody changed the line on a screen. Each person is in
+      one of the three, so software + updated + Excel = total, at every site and category.
    B  Employees left and added, one month against the month before, from the saved salary sheets of Pulse-II.
       Paid = on the month's saved sheet with paid days or an amount to pay. Paid before and not now:
         left    the Employee Master says so
@@ -11,8 +12,10 @@
       before − left − leave − check − moved out + added + moved in = after.
       Until a site has saved every sheet of the month that it had saved for the month before, it is "waiting": left and
       added are then the leaving and joining dates of the Employee Master, and after, leave and check are not shown.
-   A also counts, inside "Imported from Excel", the people "Updated in software" (owner, 21 Dec 2026, shown
-   Updated-In-Software-Preview.html with seven questions, "Yes, build it"): an Excel person whose Employee Master line
+   "Updated in software" (owner, 21 Dec 2026, shown Updated-In-Software-Preview.html with seven questions, "Yes, build
+   it"; then, seeing it counted inside Imported from Excel, "the imported excel data should be removed from excel
+   imported and that should be shown in updated in software", shown Updated-In-Software-Split-Preview.html, "Yes, build
+   it"): an Excel person whose Employee Master line
    was changed by somebody on a screen of HR Pulse: the form on the person card, Employee Master › Edit, or Update
    licence with the RHR's OTP. A new Excel upload is not such a change. One saved change is enough, whether the box was
    empty before or not. It is read from the Audit Trail, so changes made before this column existed count too; the list
@@ -73,10 +76,9 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
     for(const person of ctx.active){
       const site=place(person),category=categoryOf(person),key=site+'|'+person.group+'|'+category,from=sourceOf(person);
       if(!cells.has(key))cells.set(key,{site,group:person.group,category,software:0,excel:0,updated:0});
-      cells.get(key)[from]++;
-      if(from==='excel'&&updated?.has(person.id))cells.get(key).updated++;
+      cells.get(key)[from==='excel'&&updated?.has(person.id)?'updated':from]++;
     }
-    // A column that could not be read says so; it is never shown as noughts.
+    // When the Audit Trail could not be read nobody can be told apart: the page says so, and Excel then holds them all.
     return {cells:[...cells.values()],updatedRead:updated!==null};
   }
 
@@ -189,7 +191,9 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
             at:[showTime(got.at),got.by].filter(Boolean).join(' · '),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id}};}).filter(fits).sort(order);
         return answer('Updated in software'+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['updated','What was updated'],['missing','Still missing'],['at','Last updated']],rows.map(({group:_g,category:_c,...row})=>row));
       }
-      const rows=ctx.active.map(person=>({code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),from:sourceOf(person)==='software'?'Software':'Excel',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id}}))
+      // "Imported from Excel" is the people not updated since; the Audit Trail not read leaves them all there, as the count does.
+      const changed=await updatedOf(ctx),cameFrom=person=>sourceOf(person)==='software'?'Software':changed?.has(person.id)?'Updated in software':'Excel';
+      const rows=ctx.active.map(person=>({code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),from:cameFrom(person),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id}}))
         .filter(row=>fits(row)&&(!spec.from||row.from.toLowerCase()===spec.from)).sort(order);
       return answer((spec.from==='software'?'Joined from software':spec.from==='excel'?'Imported from Excel':'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],['from','Data came from']],rows.map(({group:_g,category:_c,...row})=>row));
     }

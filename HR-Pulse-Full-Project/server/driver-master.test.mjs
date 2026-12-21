@@ -38,7 +38,7 @@ test('a designation written in several ways is one category',()=>{
 
 test('A: every active person once, software first, the rest Excel, under the final site names',async()=>{
   const {cells}=await make(NOV).report('driver-master');
-  assert.equal(cells.reduce((sum,cell)=>sum+cell.software+cell.excel,0),8);
+  assert.equal(cells.reduce((sum,cell)=>sum+cell.software+cell.excel+cell.updated,0),8);
   assert.deepEqual([add(cells,'Majri OB','software'),add(cells,'Majri OB','excel'),add(cells,'Sasti OB','software'),add(cells,'Sasti OB','excel')],[2,3,0,3]);
   assert.deepEqual(cells.find(cell=>cell.category==='Volvo Driver'),{site:'Majri OB',group:'Drivers',category:'Volvo Driver',software:1,excel:1,updated:0});
 });
@@ -57,7 +57,10 @@ test('A: an Excel person changed on a screen is "updated in software"; a person 
   PEOPLE[0].bank=true;PEOPLE[0].uan='100200300400';
   const one=make(NOV,{updated}),got=await one.report('driver-master');
   assert.equal(got.updatedRead,true);
-  assert.deepEqual([add(got.cells,'Majri OB','updated'),add(got.cells,'Sasti OB','updated'),add(got.cells,'Majri OB','excel')],[1,1,3]);
+  assert.deepEqual([add(got.cells,'Majri OB','updated'),add(got.cells,'Sasti OB','updated'),add(got.cells,'Majri OB','excel'),add(got.cells,'Sasti OB','excel'),add(got.cells,'Majri OB','software')],[1,1,2,2,2]);
+  // An updated person has left Imported from Excel: its list and the total's "Data came from" say the same.
+  assert.deepEqual((await one.list({k:'driverMaster',from:'excel',place:'Majri OB'})).rows.map(row=>row.code),['CMLL5','CMLL6']);
+  assert.deepEqual((await one.list({k:'driverMaster',place:'Majri OB'})).rows.map(row=>row.from).sort(),['Excel','Excel','Software','Software','Updated in software']);
   const list=await one.list({k:'driverMaster',from:'updated'});
   assert.deepEqual(list.rows.map(row=>[row.code,row.updated,row.missing,row.at]),[['CMLL1','UAN, Bank name','PAN, VTC, Reference',at+' · stupal'],['CMLL8','UAN, Bank name','Bank account, UAN, PAN, VTC, Reference',at+' · stupal']]);
   assert.deepEqual(list.rows[0].open,{k:'person',id:PEOPLE[0].id});
@@ -68,7 +71,8 @@ test('A: an Excel person changed on a screen is "updated in software"; a person 
 
 test('A: when the Audit Trail is not read the column says so, and the list is refused',async()=>{
   const one=make(NOV,{updated:null}),got=await one.report('driver-master');
-  assert.equal(got.updatedRead,false);assert.equal(add(got.cells,'Majri OB','excel'),3);
+  assert.equal(got.updatedRead,false);assert.deepEqual([add(got.cells,'Majri OB','excel'),add(got.cells,'Majri OB','updated')],[3,0]);
+  assert.equal((await one.list({k:'driverMaster',from:'excel',place:'Majri OB'})).rows.length,3);
   await assert.rejects(one.list({k:'driverMaster',from:'updated'}),/could not be read/);
 });
 
