@@ -46,12 +46,15 @@ export async function bioLiveScenario(pool){
   await run(20);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM hr_bio_live_outages')).rows[0].n,0,'a site that never called gets no outage');
   // The connection steps: once to the HR of each site with no machine in touch, and one list to the senior people.
-  assert.equal(queued.length,2);
+  assert.equal(queued.length,3);
+  // Sasti has no Site HR: its steps go to the senior people on the bot, to forward.
+  assert.deepEqual(queued[1].actors,['rohitkarade','vinodpinjarkar']);assert.match(queued[1].message,/^➡️ PLEASE FORWARD to the HR of SASTI[^\n]*no Site HR[\s\S]*🔌 CONNECT THE BIOMETRIC MACHINE[\s\S]*• Office: NO serial no\./);
+  queued.splice(1,1);
   assert.deepEqual(queued[0].actors,['majri.hr']);assert.match(queued[0].key,new RegExp(`^bio-live:connect:${majri.id}:`));
   assert.match(queued[0].message,/^🔌 CONNECT THE BIOMETRIC MACHINE TO HR PULSE\n📍 MAJRI/);assert.match(queued[0].message,/Server Address hr-api-cmll-783\.azurewebsites\.net/);
   assert.match(queued[0].message,/• Main gate: serial no\. MAJ001\n• Workshop: serial no\. MAJ002/);
   assert.deepEqual(queued[1].actors,['rohitkarade','vinodpinjarkar']);
-  assert.match(queued[1].message,/sent to majri\.hr/);assert.match(queued[1].message,/NOT sent, no Site HR \(HR Manager\) set[^\n]*1 of 2 machines with no serial no\./);
+  assert.match(queued[1].message,/sent to majri\.hr/);assert.match(queued[1].message,/NOT sent to the site, no Site HR \(HR Manager\) set[^\n]*sent to you to forward[^\n]*1 of 2 machines with no serial no\./);
   seen=await board();
   assert.deepEqual(seen.sites.find(one=>one.id===majri.id).connect.sentTo,['majri.hr']);assert.equal(seen.sites.find(one=>one.id===sasti.id).connect.sentTo.length,0);
   assert.equal(seen.connectSteps.length,5);
@@ -60,8 +63,9 @@ export async function bioLiveScenario(pool){
   await assert.rejects(again({by:sastiHr,site:majri.id}),error=>error.status===403);
   assert.deepEqual((await again({by:majriHr,site:majri.id})).sent,['majri.hr']);
   await assert.rejects(again({by:majriHr,site:majri.id}),error=>error.status===429);
-  await assert.rejects(again({by:admin,site:sasti.id}),error=>error.status===409&&/no Site HR/.test(error.message));
-  assert.equal(queued.length,3);
+  assert.deepEqual(seen.sites.find(one=>one.id===sasti.id).connect.forwardTo,['rohitkarade','vinodpinjarkar']);
+  assert.deepEqual(await again({by:rohit,site:sasti.id}),{ok:true,sent:[],forward:['rohitkarade','vinodpinjarkar'],missing:[]});
+  assert.equal(queued.length,4);assert.match(queued[3].message,/^➡️ PLEASE FORWARD/);
   queued.length=0;
 
   // The machines call. A serial the Machine Master does not know is listed, nothing more.

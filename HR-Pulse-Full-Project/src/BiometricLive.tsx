@@ -15,7 +15,7 @@ import './biometric-live.css';
 type Cell={state:'green'|'amber'|'red'|'grey';minutes:number;counted:number;silent?:string[]};
 type Machine={key:string;name:string;location:string;serial:string;state:'live'|'silent'|'awaiting'|'no-serial';firstContact:string|null;lastContact:string|null;cells:Cell[]};
 type Site={id:string;name:string;status:'live'|'partly'|'down'|'awaiting'|'none';statusLabel:string;total:number;connected:number;live:number;awaiting:number;noSerial:number;lastContact:string|null;
-  silentMinutes:number;reason:string;outage:number|null;lastImport:string|null;siteHr:string[];cells:Cell[];machines:Machine[];connect?:{sentAt:string;sentTo:string[];missing:string[];by:string;times:number}|null};
+  silentMinutes:number;reason:string;outage:number|null;lastImport:string|null;siteHr:string[];cells:Cell[];machines:Machine[];connect?:{sentAt:string;sentTo:string[];missing:string[];by:string;times:number;forwardTo?:string[]}|null};
 type Outage={id:number;siteId:string;site:string;startedAt:string;endedAt:string|null;alerts:number;machines:string[];systemHeadLabel:string;systemProof:string;systemReason:string;ackBy:string;ackAt:string|null;
   siteHead:string;siteHeadLabel:string;siteReason:string;siteBy:string;siteAt:string|null;decision:string;finalHead:string;finalHeadLabel:string;delayHeadLabel:string;decidedBy:string;decidedAt:string|null;decisionRemark:string;
   state:string;stateLabel:string;counted:{key:string;label:string;firm:boolean};minutes:number;log:{at:string;what:string;detail:string}[]};
@@ -133,7 +133,7 @@ function ConnectSteps({grant,board,saved}:{grant:string;board:Board;saved:()=>vo
   if(!waiting.length||!board.connectSteps?.length)return null;
   const send=async(site:Site)=>{
     setBusy(site.id);setSaid(null);
-    try{const answer=await api<{sent:string[]}>(grant,'biometric-live/connect-steps','POST',{site:site.id});setSaid({site:site.id,text:`Sent to ${answer.sent.join(', ')}.`,bad:false});saved();}
+    try{const answer=await api<{sent:string[];forward?:string[]}>(grant,'biometric-live/connect-steps','POST',{site:site.id});setSaid({site:site.id,text:answer.sent.length?`Sent to ${answer.sent.join(', ')}.`:`The site's HR is not on the bot. Sent to ${(answer.forward||[]).join(', ')} to forward.`,bad:false});saved();}
     catch(problem){setSaid({site:site.id,text:(problem as Error).message,bad:true});}finally{setBusy('');}
   };
   return <div className="bl-connect">
@@ -144,8 +144,8 @@ function ConnectSteps({grant,board,saved}:{grant:string;board:Board;saved:()=>vo
       <thead><tr><th className="num">Sr.</th><th>Site</th><th>Machines to connect</th><th>Steps sent on Telegram to</th><th>Sent on</th><th/></tr></thead>
       <tbody>{waiting.map((site,index)=><tr key={site.id}><td className="num">{index+1}</td><td>{site.name}</td>
         <td className="bl-reason">{site.machines.filter(machine=>machine.state==='awaiting'||machine.state==='no-serial').map(machine=>`${machine.name}: ${machine.serial?`serial no. ${machine.serial}, has not called yet`:'no serial no. in the Machine Master'}`).join(' · ')}</td>
-        <td className="bl-reason">{site.connect?.sentTo.length?site.connect.sentTo.join(', '):<b className="bl-bad">{site.siteHr.length?`Not sent: ${site.siteHr.join(', ')} not on the CALIBER HR bot`:'Not sent: no Site HR set'}</b>}</td>
-        <td>{site.connect?.sentTo.length?when(site.connect.sentAt):''}</td>
+        <td className="bl-reason">{site.connect?.sentTo.length?site.connect.sentTo.join(', '):<b className="bl-bad">{site.siteHr.length?`Not sent: ${site.siteHr.join(', ')} not on the CALIBER HR bot`:'Not sent: no Site HR set'}{site.connect?.forwardTo?.length?`. Sent to ${site.connect.forwardTo.join(', ')} to forward`:''}</b>}</td>
+        <td>{site.connect?.sentTo.length||site.connect?.forwardTo?.length?when(site.connect.sentAt):''}</td>
         <td><button type="button" className="dash-link" disabled={busy===site.id} onClick={()=>void send(site)}>{busy===site.id?'Sending…':site.connect?.sentTo.length?'Send again':'Send the steps'}</button>
           {said?.site===site.id&&<small role={said.bad?'alert':'status'} className={said.bad?'bl-bad':''}> {said.text}</small>}</td></tr>)}</tbody>
     </table></div>
