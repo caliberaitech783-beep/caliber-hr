@@ -116,7 +116,7 @@ function MessEditor({draft,setDraft,savedSites,savedPlans}:{draft:SavedMessMaste
  const setPlan=(i:number,p:Partial<MessPlan>)=>setDraft({...draft,plans:draft.plans.map((x,j)=>{if(j!==i)return x;const next={...x,...p};return {...next,label:planLabel(next)};})});
  const nextPlanId=()=>{let n=1;while(draft.plans.some(p=>p.id==='P'+n))n++;return 'P'+n;};
  return <>
-  <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><div className="shift-table-wrap"><table aria-label="Edit site-wise mess deduction" data-smart-print="off"><thead><tr><th>Site</th><th>Company</th><th>Category</th><th>Duty / rate type</th><th>Designation</th><th>Deduction (₹)</th><th>Per</th><th>Food</th><th>Remark</th><th>Actions</th></tr></thead><tbody>
+  <div className="shift-card salary-sites"><h2>Site-wise mess deduction master</h2><div className="shift-table-wrap"><table aria-label="Edit site-wise mess deduction" data-smart-print="print"><thead><tr><th>Site</th><th>Company</th><th>Category</th><th>Duty / rate type</th><th>Designation</th><th>Deduction (₹)</th><th>Per</th><th>Food</th><th>Remark</th><th>Actions</th></tr></thead><tbody>
    {draft.sites.map((S,si)=>{const kept=savedSites.has(S.site.toLowerCase()),final=siteDisplayName(S.site),again=draft.sites.findIndex(x=>siteDisplayName(x.site)===final)<si,label=(again?`${final} (saved as ${S.site}, old forms)`:final)||`site ${si+1}`;
     const rows=S.plans?1:Math.max(S.rules.length,1);
     const head=<><td rowSpan={rows}>{kept?<b title="A saved site keeps its name: joining forms store the site by name.">{label}</b>:<input aria-label={`Site name, line ${si+1}`} value={S.site} placeholder="Site name" onChange={e=>setSite(si,{site:e.target.value})}/>}
@@ -140,7 +140,7 @@ function MessEditor({draft,setDraft,savedSites,savedPlans}:{draft:SavedMessMaste
   <div className="salary-site-foot"><button type="button" className="shift-remove salary-btn" onClick={()=>setDraft({...draft,sites:[...draft.sites,{site:'',company:'CMLL',plans:false,rules:[{...NEW_RULE}]}]})}><Plus/>Add site</button></div>
   <p className="shift-footnote">Blank designation = all designations. A matching designation rule wins before the general rule. Blank deduction = no deduction. {MESS_FOOTNOTE} Keep their number: they are saved on the joining forms by their place in the list.</p></div>
 
-  <div className="shift-card salary-sites"><h2>Mess plans (mess-plan sites)</h2><div className="shift-table-wrap"><table aria-label="Edit mess plans" data-smart-print="off"><thead><tr><th>Plan</th><th>Deduction (₹)</th><th>Per</th><th>Actions</th></tr></thead><tbody>
+  <div className="shift-card salary-sites"><h2>Mess plans (mess-plan sites)</h2><div className="shift-table-wrap"><table aria-label="Edit mess plans" data-smart-print="print"><thead><tr><th>Plan</th><th>Deduction (₹)</th><th>Per</th><th>Actions</th></tr></thead><tbody>
    {draft.plans.map((p,i)=><tr key={p.id}><td>{p.label}<small> · code {p.id}</small></td>
     {p.id==='NO'?<td colSpan={2}>No deduction</td>:<><td><input aria-label={`Rate of plan ${p.id}`} type="number" min={0} step={0.5} value={p.r} onChange={e=>setPlan(i,{r:Number(e.target.value)})}/></td>
      <td><select aria-label={`Per, plan ${p.id}`} value={p.t} onChange={e=>setPlan(i,{t:e.target.value as MessPlan['t']})}><option value="day">Per day</option><option value="month">Per month</option></select></td></>}

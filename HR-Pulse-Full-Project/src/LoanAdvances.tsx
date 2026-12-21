@@ -205,7 +205,7 @@ type ListView={title:string;rows:Row[]};
 
 function Overlay({label,onClose,children,wide=false}:{label:string;onClose:()=>void;children:ReactNode;wide?:boolean}){
  return <div className="la-shade" onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
-  <div className={'la-box'+(wide?' la-box-wide':'')} role="dialog" aria-modal="true" aria-label={label}>
+  <div className={'la-box'+(wide?' la-box-wide':'')} data-smart-print="on" role="dialog" aria-modal="true" aria-label={label}>
    <button type="button" className="la-x" aria-label={'Close '+label} onClick={onClose}><X/></button>{children}</div></div>;
 }
 
@@ -566,7 +566,7 @@ export default function LoanAdvances({grant}:{grant:string}){
 
   {list&&<Overlay label={list.title} onClose={()=>setList(null)} wide>
    <h2>{list.title} <small className="la-mut">· {list.rows.length} line{list.rows.length===1?'':'s'}</small></h2>
-   <div className="la-scroll" role="region" aria-label={`${list.title} lines`}><table className="la-table" data-smart-print="off">
+   <div className="la-scroll" role="region" aria-label={`${list.title} lines`}><table className="la-table">
     <thead><tr>{['Employee ID','Name','Site','Type'].map(h=><th key={h} scope="col">{h}</th>)}{['Amount','Recovered','In salary sheet','Pending'].map(h=><th key={h} scope="col" className="la-n">{h}</th>)}<th scope="col">Next due</th><th scope="col">Status</th></tr></thead>
     <tbody>{list.rows.map(r=><tr key={r.id} className="la-click" onClick={()=>openCard(r.id)}><td>{r.employeeId}</td><td>{loanLink(r)}</td><td>{r.d.site}</td><td>{r.type}</td>
      <td className="la-n">{rupees(r.amount)}</td><td className="la-n">{dash(r.d.recovered)}</td><td className="la-n la-warn">{dash(r.d.sheet)}</td><td className="la-n"><b>{dash(r.d.pending)}</b></td>
@@ -712,14 +712,14 @@ export default function LoanAdvances({grant}:{grant:string}){
      {open.cancelledAt&&<><dt>Cancelled</dt><dd>{open.cancelledBy}, {when(open.cancelledAt)}: {open.cancelReason}</dd></>}
     </dl>
     {!open.cancelledAt&&<><h3>Month by month</h3>
-     <div className="la-scroll la-scroll-free" role="region" aria-label="Instalment schedule"><table className="la-table" data-smart-print="off">
+     <div className="la-scroll la-scroll-free" role="region" aria-label="Instalment schedule"><table className="la-table">
       <thead><tr><th scope="col">#</th><th scope="col">Month</th><th scope="col" className="la-n">Amount</th><th scope="col" className="la-n">Balance after</th><th scope="col">Status</th><th scope="col">By</th></tr></thead>
       <tbody>{scheduleShown(open,salaryMonth).map((line,i)=>
        <tr key={line.month+line.status}><td>{i+1}</td><td>{monthText(line.month)}</td><td className="la-n">{dash(line.amount)}</td><td className="la-n">{rupees(line.balance)}</td>
         <td><Pill>{line.shown}</Pill></td><td><small>{line.by}</small></td></tr>)}</tbody>
      </table></div></>}
     <h3>Recoveries</h3>
-    {open.recoveries.length?<div className="la-scroll la-scroll-free" role="region" aria-label="Recoveries"><table className="la-table" data-smart-print="off">
+    {open.recoveries.length?<div className="la-scroll la-scroll-free" role="region" aria-label="Recoveries"><table className="la-table">
      <thead><tr>{['For month','Amount','By','Receipt / ref','Recorded',''].map(h=><th key={h||'act'} scope="col" className={h==='Amount'?'la-n':''}>{h}</th>)}</tr></thead>
      <tbody>{[...open.recoveries].sort((a,b)=>a.month.localeCompare(b.month)||String(a.addedAt).localeCompare(String(b.addedAt))).map(r=><tr key={r.id} className={r.removedAt?'la-cancelled':''}>
       <td>{monthText(r.month)}</td><td className="la-n">{rupees(r.amount)}</td><td>{r.source}{r.note&&<><br/><small>{r.note}</small></>}</td><td><small>{r.ref||'—'}</small></td>

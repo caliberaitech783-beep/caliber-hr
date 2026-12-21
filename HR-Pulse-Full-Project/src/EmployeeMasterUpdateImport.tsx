@@ -150,7 +150,7 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
           <button type="button" disabled={busy} onClick={()=>tick(shown,false)}>Untick all shown</button>
           <button type="button" className="primary" disabled={busy||!stale||!chosenEntries.length} onClick={()=>void again({entries:chosenEntries})}>Check chosen lines</button>
         </div>
-        <div className="stp-preview stp-preview-scroll"><table data-smart-print="off">
+        <div className="stp-preview stp-preview-scroll"><table data-smart-print="print">
           <thead><tr><th><span className="sr-only">Apply</span></th>{lineColumns.map(column=><th key={column.key}>{column.label}</th>)}</tr></thead>
           <tbody>{shown.slice(0,LINES_SHOWN).map(index=><tr key={index}>
             <td><input type="checkbox" aria-label={`Apply ${lines[index].employeeId} ${lines[index].name||''}`.trim()} checked={!unticked.has(index)} disabled={busy} onChange={event=>tick([index],event.target.checked)}/></td>
@@ -174,7 +174,7 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
       {Object.keys(result.fieldCounts).length>0&&<p>Fields that change: {Object.entries(result.fieldCounts).map(([field,value])=>`${fieldLabel[field]||field} ${count(value)}`).join(' · ')}</p>}
       {result.updated>0&&<details open>
         <summary>Employees to update: {count(result.updated)}</summary>
-        <div className="stp-preview stp-preview-scroll"><table data-smart-print="off">
+        <div className="stp-preview stp-preview-scroll"><table data-smart-print="print">
           <thead><tr><th>Employee ID</th><th>Name</th><th>Change</th><th>Sheet</th></tr></thead>
           <tbody>{result.updatedList.map(update=><tr key={update.employeeId}>
             <td>{update.employeeId}</td><td>{update.name}</td>

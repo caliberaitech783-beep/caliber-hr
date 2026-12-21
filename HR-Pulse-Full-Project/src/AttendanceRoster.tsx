@@ -1,6 +1,6 @@
 import {Fragment,useEffect,useMemo,useRef,useState,type Dispatch,type SetStateAction} from 'react';
 import {matchesSmartSearch} from '../server/smart-search.mjs';
-import {ArrowDown,ArrowUp,ArrowUpDown,ChevronDown,Download,Filter,Lock,Printer,RefreshCw,Save,Search,X} from 'lucide-react';
+import {ArrowDown,ArrowUp,ArrowUpDown,ChevronDown,Download,Filter,Lock,RefreshCw,Save,Search,X} from 'lucide-react';
 import {api,type Lookup} from './api';
 import type {AttendanceRow} from './misAttendanceModel';
 import {buildRoster,cardSummary,codeLabel,lineTotals,type HrCalendarRow,type LineTotals,type Mismatch,type RosterGroup} from './rosterModel';
@@ -104,9 +104,8 @@ type TableProps={groups:RosterGroup[];dates:string[];view:RosterView;trip:TripSt
 
 /** The roster table, its toolbar, the difference drill-down and Export Excel. */
 export function RosterTable({groups,dates,view,trip,bio,monthly,from,to,loading=false,error='',emptyText}:TableProps){
- const [onlyDiff,setOnlyDiff]=useState(false),[open,setOpen]=useState(''),[exporting,setExporting]=useState(false),[exportOpen,setExportOpen]=useState(false),[times,setTimes]=useState(true),[filters,setFilters]=useState<ColumnFilters>({}),[sort,setSort]=useState<ColumnSort>(null);
+ const [onlyDiff,setOnlyDiff]=useState(false),[open,setOpen]=useState(''),[exporting,setExporting]=useState(false),[times,setTimes]=useState(true),[filters,setFilters]=useState<ColumnFilters>({}),[sort,setSort]=useState<ColumnSort>(null);
  const drill=useRef<HTMLDivElement>(null);
- const rosterTable=useRef<HTMLTableElement>(null);
  const compare=view==='compare',tripsLoaded=trip.rows!==null,tripRunning=trip.status==='loading';
  const all=viewGroups(groups,view),shown=sortGroups(all.filter((g,i)=>(!compare||!onlyDiff||g.mismatches.length>0)&&groupMatches(g,filters,dates,view,i)),sort,dates,view);
  const filterInput=(_filters:ColumnFilters,_setter:Dispatch<SetStateAction<ColumnFilters>>,key:string,label:string)=><ColumnFilter filters={filters} setFilters={setFilters} sort={sort} setSort={setSort} keyName={key} label={label} values={columnValues(all,key,dates,view)}/>;
@@ -124,17 +123,8 @@ export function RosterTable({groups,dates,view,trip,bio,monthly,from,to,loading=
 
  async function exportExcel(){
   setExporting(true);
-  try{const {downloadRosterExcel}=await import('./attendanceRosterExcel');await downloadRosterExcel({groups:shown,dates,tripsLoaded,monthly,from,to,view});setExportOpen(false);}
+  try{const {downloadRosterExcel}=await import('./attendanceRosterExcel');await downloadRosterExcel({groups:shown,dates,tripsLoaded,monthly,from,to,view});}
   finally{setExporting(false);}
- }
- function printRoster(){
-  const table=rosterTable.current;if(!table)return;
-  const popup=window.open('','_blank');if(!popup){window.alert('The print window was blocked. Allow pop-ups for this site, then try Print/Export again.');return;}
-  const title=`Attendance roster · ${show(from)} to ${show(to)} · ${VIEW_TABS.find(([key])=>key===view)?.[1]||''}`;
-  popup.document.open();popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
-   @page{size:A3 landscape;margin:8mm}body{font:10px Arial;color:#18122b}button{padding:8px 14px;margin-bottom:10px}h1{font-size:18px;margin:0 0 4px}p{margin:0 0 12px;color:#665b76}table{border-collapse:collapse;width:100%;font-size:8px}th,td{border:1px solid #cfc5db;padding:3px;text-align:center;vertical-align:middle;white-space:nowrap}th{background:#f2eaf8}td:nth-child(-n+6),th:nth-child(-n+6){text-align:left}.register-sub,small{display:block;font-size:7px}.register-cell{display:inline-block;min-width:18px;padding:2px;border-radius:4px}.code-P{background:#eaf3de}.code-HD{background:#fff0d5}.code-A{background:#fde5e3}.code-WO{background:#eeece5}.code-H{background:#ebe8ff}.code-L{background:#fde8ef}.code-OD{background:#e6f1ff}.code-MP{background:#ffe8dc}.roster-day-mark,.roster-diff-open{display:none}.sort-header{all:unset}.sort-header svg{display:none}@media print{button:not(.sort-header){display:none}thead{display:table-header-group}tr{break-inside:avoid}}
-  </style></head><body><button onclick="window.print()">Print / Save as PDF</button><h1>${title}</h1><p>${shown.length} employee${shown.length===1?'':'s'} · generated ${new Date().toLocaleString('en-IN')}</p>${table.outerHTML}</body></html>`);
-  popup.document.close();popup.focus();setExportOpen(false);
  }
  const cells=(codes:Record<string,string>,group:RosterGroup,isTrip:boolean)=>dates.map(date=>{
   const code=codes[date]||'',bio=group.bio?.days.find(d=>d.date===date),tripDay=group.tripDays[date];
@@ -174,16 +164,10 @@ export function RosterTable({groups,dates,view,trip,bio,monthly,from,to,loading=
    {view!=='trip'&&<span className="roster-seg" role="group" aria-label="Day boxes"><button type="button" aria-pressed={!times} onClick={()=>setTimes(false)}>Codes only</button><button type="button" aria-pressed={times} onClick={()=>setTimes(true)}>Codes + In / Out</button></span>}
    {!biometricView&&trip.onSave&&<button type="button" className="roster-save" disabled={!trip.canSave} onClick={trip.onSave}><Save/>{trip.saveLabel||'Save trip cards'}</button>}
    {biometricView&&bio?.onSave&&<button type="button" className="roster-save" disabled={!bio.canSave} onClick={bio.onSave}>{bio.saveLabel==='Saved'?<Lock/>:<Save/>}{bio.saveLabel||'Save biometric'}</button>}
-   <div className="roster-export">
-    <button type="button" aria-haspopup="menu" aria-expanded={exportOpen} disabled={!shown.length||exporting} onClick={()=>setExportOpen(value=>!value)}><Download/>{exporting?'Preparing…':'Print/Export'}<ChevronDown/></button>
-    {exportOpen&&<div className="roster-export-menu" role="menu">
-     <button type="button" role="menuitem" onClick={printRoster}><Download/>Download as PDF</button>
-     <button type="button" role="menuitem" onClick={printRoster}><Printer/>Smart Print</button>
-     <button type="button" role="menuitem" onClick={()=>void exportExcel()}><Download/>Download as Excel</button>
-    </div>}
-   </div>
+   {/* Print, PDF and Smart Print are the shared buttons above the table (21 Dec 2026); this Excel is the roster's own layout. */}
+   <button type="button" className="roster-save" disabled={!shown.length||exporting} onClick={()=>void exportExcel()}><Download/>{exporting?'Preparing…':'Roster Excel'}</button>
   </div>
-  <div className="attendance-table"><table ref={rosterTable} className={'register-grid roster-grid'+(compare?'':' roster-nosrc')} aria-label="Attendance roster">
+  <div className="attendance-table"><table className={'register-grid roster-grid'+(compare?'':' roster-nosrc')} aria-label="Attendance roster">
    <thead><tr>{compare&&<th className="roster-fixed roster-src"><span className="roster-heading">Source{filterInput(filters,setFilters,'source','Source')}</span></th>}<th className={'roster-fixed roster-sr'+(compare?'':' roster-first')}><span className="roster-heading">Sr. No.{filterInput(filters,setFilters,'sr','Sr. No.')}</span></th><th className="roster-fixed roster-id" aria-sort={ariaSort(sort,'code')}><span className="roster-heading">{sortable('code','Employee ID')}{filterInput(filters,setFilters,'code','Employee ID')}</span></th><th className="roster-fixed roster-name" aria-sort={ariaSort(sort,'name')}><span className="roster-heading">{sortable('name','Name')}{filterInput(filters,setFilters,'name','Name')}</span></th><th className="roster-text" aria-sort={ariaSort(sort,'site')}><span className="roster-heading">{sortable('site','Site')}{filterInput(filters,setFilters,'site','Site')}</span></th><th className="roster-text" aria-sort={ariaSort(sort,'department')}><span className="roster-heading">{sortable('department','Department')}{filterInput(filters,setFilters,'department','Department')}</span></th><th className="roster-text" aria-sort={ariaSort(sort,'designation')}><span className="roster-heading">{sortable('designation','Designation')}{filterInput(filters,setFilters,'designation','Designation')}</span></th>{machineCol&&<th className="roster-text roster-machine" aria-sort={ariaSort(sort,'machine')}><span className="roster-heading">{sortable('machine','Machine · ID')}{filterInput(filters,setFilters,'machine','Machine ID')}</span></th>}
     {dates.map(d=>{const onBio=biometricView,state=onBio?bio?.days[d]:trip.days?.[d],label=state?(onBio?BIO_DAY_STATE:DAY_STATE)[state]:'',why=onBio?bio?.errors[d]:trip.errors?.[d];
      return <th key={d} title={show(d)+(state==='done'&&(onBio?bio?.saved:trip.saved)?.[d]?' · Saved copy':'')+(state?' · '+label+(onBio&&state==='done'?` · ${(bio?.counts[d]||0).toLocaleString('en-IN')} punches`:'')+(state==='failed'&&why?': '+why:''):'')} className={[weekday(d)==='Su'?'roster-sunday':'',state&&state!=='done'?'roster-day-'+state:''].filter(Boolean).join(' ')||undefined}><span className="roster-heading">{Number(d.slice(8))}<small className="register-sub">{weekday(d)}</small>{state&&state!=='done'&&<i className="roster-day-mark" aria-label={label}/>} {filterInput(filters,setFilters,'date:'+d,show(d))}</span></th>;})}

@@ -1,3 +1,24 @@
+# Print/Export on forms, edit tables and access rights (21 December 2026)
+
+Owner, 21 December 2026, on the list of what had no print buttons ("forms and edit tables, such as access rights"): "Do both the attached and merge and make it live."
+
+- **Forms** (`src/smartPrint/FormPrint.tsx`): every form with two or more details gets Actions and Print/Export just above it, also in a pop-up. It prints Section · Detail · Entry as filled in at that moment, saved or not. Not for filters, searches and sign-in; passwords, OTPs and files are never read. A form with its own print says `data-smart-print="manual"` (Trial Form).
+- **Edit tables and import previews** say `data-smart-print="print"`: the buttons, but no Smart Search, and a filter is for the paper only. A line that will be saved must never be hidden from the screen.
+- **Access rights** (`matrixRows` in `src/UserAccess.tsx`): every menu and sub menu, open on the screen or not, with what differs from the role.
+- `src/smartPrint/formPrint.test.tsx` checks it.
+
+# Wide lists go over A3 pages side by side, and the shared print on every list (21 December 2026)
+
+Owner, 21 December 2026, after Employee Master's 31 columns printed tiny with IDs, phone numbers and dates over two lines: "Yes, please go ahead and build it", then "also fixed this issue in all the complete HR portal … each and every page, each and every tab, sub-tab, and everywhere this smart print, Excel export in a stylish way, and PDF in A3 view. Make it everywhere".
+
+- **Side by side** (`columnParts` in `src/smartPrint/smartPrintModel.ts`): when no word may break and the text would be under 8.5 pt (A3; 7.5 on A4 and Legal), the columns go on to a second page (a third, ...). Sr. No., the ID and the name (`repeatedColumns`) stand on each; the same lines stand at the same height; pages run 1 left, 1 right, 2 left, 2 right; the foot says "Columns 1 of 2". "Wide list" in Smart Print puts all on one page instead (`wide: 'one'`). Lists that fit are as before.
+- **Room** (`columnWidths`): a squeezed page gives its room where it keeps the lines low (a long address, not a short word). An e-mail breaks before its @.
+- **Excel** prints the same way: `fitToWidth` 2 or more, over then down, with the first columns and the headings repeated on every page. On the screen nothing changes.
+- **The PDF is packed** (`reportPdfFile`): 9,798 lines of 31 columns are about 5 MB (47 MB before).
+- **Everywhere**: the attendance roster's own small print is gone (its buttons are the shared ones; "Roster Excel" is its own layout); LPC sheet, Dashboard grids and heat map, Audit Trail users and record history, the kept assets, and lists in pop-ups (`data-smart-print="on"` on the dialog: Dashboard figures, Loan and Advances, employee attendance card). Still `off`: forms and edit tables (access rights, mess editor, import previews). A4 stays for documents: letters, payslips, slips, joining and trial forms, asset sheets, question papers, VTC certificates.
+- Lines joined by one cell (the roster's trip card and biometric line) stay together when a search hides lines.
+- `src/smartPrint/wideList.test.tsx`, `server/xlsx-file.test.mjs` check it.
+
 # HR Analytics: Serial No. 4, License Compliance – Category Wise (21 December 2026)
 
 Owner, 21 December 2026: "We need to make serial number 2 called driver license compliance … site-wise, category-wise, drill down till the end … the persons whose driver license is getting expired" in 6 months, 3 months, 1 month and 15 days; "we can put the date on our own, 6 months, 5 months, 4 months, 3 months, 2 months, 1 month, and also give custom date"; the name "License Compliance – Category Wise"; "the license which have been expired should also show separately"; then "I want it as serial number 4 in HR Pulse".

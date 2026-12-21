@@ -3,7 +3,7 @@ import {ArrowDown, ArrowUp, ChevronLeft, ChevronRight, FileSpreadsheet, FileText
 import {downloadBlob} from '../api';
 import {
   FONT_SIZES, HEAD_PARTS, addLayout, applySettings, buildReport,
-  layoutReport, listKey, normalizeHead, normalizeSettings, pageSvg, printReport, readLayouts, reportFileName, reportPdf, reportWorkbook,
+  layoutReport, listKey, normalizeHead, normalizeSettings, pageSvg, printReport, readLayouts, reportFileName, reportPdfFile, reportWorkbook,
   type PageName, type SpColumn, type SpHead, type SpLayout, type SpRow, type SpSettings, type SpSort,
 } from './smartPrintModel';
 import {layoutsKey, readCurrent, smartPrintAccount, writeCurrent} from './smartPrintStore';
@@ -125,7 +125,7 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
       await new Promise(resolve=>setTimeout(resolve,20));
       const report=buildReport({title,subtitle,columns,rows,settings,printedBy:user.name,accent});
       if(what==='print'){printReport(report,copies);setMessage({text:`Sent ${report.rows.length.toLocaleString('en-IN')} lines to the print window (${settings.page}${copies>1?`, ${copies} copies`:''}). Choose the printer, pages and two-sided printing there.`});}
-      else if(what==='pdf'){const pdf=reportPdf(report);downloadBlob(reportFileName(report,'pdf'),pdf.blob);setMessage({text:`PDF of ${pdf.pages} page${pdf.pages===1?'':'s'} downloaded.`});}
+      else if(what==='pdf'){const pdf=await reportPdfFile(report);downloadBlob(reportFileName(report,'pdf'),pdf.blob);setMessage({text:`PDF of ${pdf.pages} page${pdf.pages===1?'':'s'} downloaded.`});}
       else {downloadBlob(reportFileName(report,'xlsx'),await reportWorkbook(report));setMessage({text:'Excel downloaded, with filter buttons on the headings.'});}
     }catch(error){setMessage({text:error instanceof Error?error.message:'Could not prepare the file.',error:true});}
     finally{setBusy(undefined);}
@@ -188,6 +188,10 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
               onClick={()=>change({page:`${pageKind} ${way}` as PageName})}>{way==='landscape'?'Landscape':'Portrait'}</button>)}</div>
             <h3>Text size</h3>
             <div className="stp-seg" role="group" aria-label="Text size">{FONT_SIZES.map(font=><button key={font.name} type="button" aria-pressed={(settings.font||'normal')===font.name} onClick={()=>change({font:font.name})}>{font.label}</button>)}</div>
+            {laid&&(laid.across>1||settings.wide==='one')&&<><h3>Wide list <small>{shown.length} columns</small></h3>
+              <div className="stp-seg" role="group" aria-label="Wide list"><button type="button" aria-pressed={settings.wide!=='one'} onClick={()=>change({wide:undefined})}>Side by side pages</button>
+                <button type="button" aria-pressed={settings.wide==='one'} onClick={()=>change({wide:'one'})}>All on one page</button></div>
+              <p className="stp-hint">{settings.wide==='one'?'Every column on one page: small text, and long words may break.':`The columns go over ${laid.across} pages side by side, with the same lines on each. The number and name are on every page. Untick columns below for fewer pages.`}</p></>}
           </section>
 
           <section ref={node=>{panels.current.filter=node;panels.current.sort=node;}} className="stp-panel stp-filters" aria-label="Filters">
@@ -245,7 +249,7 @@ export default function TableSmartPrint({title,subtitle='',columns:givenColumns,
       </div>
       <section className="stp-stage" aria-label="Print preview">
         <div className="stp-stage-bar">
-          <span role="status">{ready?`${kept.length.toLocaleString('en-IN')} of ${rows!.length.toLocaleString('en-IN')} lines · ${shown.length} of ${columns.length} columns · ${settings.page}`:''}</span>
+          <span role="status">{ready?`${kept.length.toLocaleString('en-IN')} of ${rows!.length.toLocaleString('en-IN')} lines · ${shown.length} of ${columns.length} columns · ${settings.page}${laid&&laid.across>1?` · ${laid.across} pages side by side`:''}`:''}</span>
           {laid&&<div className="stp-pager"><button type="button" aria-label="Previous page" disabled={at===0} onClick={()=>setPageAt(at-1)}><ChevronLeft aria-hidden="true"/></button>
             <b>Page {at+1} of {laid.pages.length.toLocaleString('en-IN')}</b>
             <button type="button" aria-label="Next page" disabled={at>=laid.pages.length-1} onClick={()=>setPageAt(at+1)}><ChevronRight aria-hidden="true"/></button>

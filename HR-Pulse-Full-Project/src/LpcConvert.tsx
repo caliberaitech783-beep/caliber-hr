@@ -1,4 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {listReport,printReport,readTable} from './smartPrint/smartPrintModel';
+import {smartPrintAccount} from './smartPrint/smartPrintStore';
 import {Play,Printer,X} from 'lucide-react';
 import {api} from './api';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -166,7 +168,8 @@ export default function LpcConvert({grant,site,month,scheme}:{grant:string;site:
     {result?.run&&<>
       <p className="lpc-runline"><b>{result.run.calcNo}</b> · {result.run.stage} · {result.misSite||result.site} · {monthLabel(result.month)} · {people.length} employees
         <span className="lpc-actions">
-          <button type="button" onClick={()=>{const t=document.querySelector('.lpc-convert table.lpc-table');if(t&&!printSlips(`<h3>LPC salary ${label} · ${result.site} · ${monthLabel(result.month)} · ${result.run!.calcNo}</h3>`+t.outerHTML.replace('lpc-table','sheet'),`LPC salary ${label}`))setError('The browser blocked the print window. Allow pop-ups for HR Pulse and press Print again.');}}><Printer/>Print LPC sheet</button>
+          <button type="button" onClick={()=>{const t=document.querySelector<HTMLTableElement>('.lpc-convert table.lpc-table');if(!t)return;const read=readTable(t);
+            printReport(listReport({title:`LPC salary ${label}`,subtitle:`${result.site} · ${monthLabel(result.month)} · ${result.run!.calcNo}`,labels:read.columns.map(column=>column.label),rows:read.rows.map(row=>read.columns.map(column=>row[column.key])),totals:t.tFoot?.rows.length||0,printedBy:smartPrintAccount().name}));}}><Printer/>Print LPC sheet</button>
           <button type="button" disabled={!people.length} onClick={()=>setPrintAll(true)}><Printer/>Print all slips ({people.length})</button>
         </span></p>
       <div className="lpc-kpis">
