@@ -90,7 +90,7 @@ export function createPayrollReader({request=fetch,key=()=>process.env.MIS_SYNC_
   };
 }
 
-export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined}={}){
+export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined,updatedFrom}={}){
   const keep=keeper(now);
 
   async function context(profile,params){
@@ -129,7 +129,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
         deputations:keepKind(data.deputations)})),
       biometric:()=>keep('biometric:'+month,LIVE_KEEP_MS,()=>loadBiometricStatus(pool,{month},log)),
       // Driver Master Details › Updated in software: the Employee Master lines changed on a screen, from the Audit Trail.
-      updated:()=>keep('updated',LIVE_KEEP_MS,()=>loadUpdated(reader(pool,log))),
+      updated:()=>keep('updated',LIVE_KEEP_MS,()=>loadUpdated(reader(pool,log),updatedFrom)),
       read:reader(pool,log)};
   }
 

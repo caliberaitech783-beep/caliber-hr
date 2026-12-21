@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: Updated in software only when every detail is filled: preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;--good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.band{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-around;gap:10px 14px;background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:16px;margin:16px 0}
+.band div{text-align:center;padding:6px 14px;border-radius:14px}.band b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.band span{color:var(--ink2);font-size:14px}
+.band i{font-style:normal;font-size:22px;color:var(--ink2)}
+.band .new{background:var(--goodbg)}.band .new b{color:var(--good)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px;align-items:start}
+@media(max-width:1050px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft)}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+th.new,td.new{background:#f1fbf5}th.new{color:var(--good)}td.new{color:var(--good);font-weight:700}
+td.site{color:var(--brand);font-weight:700}
+tfoot td{font-weight:700;border-top:2px solid var(--line)}
+.zero{color:#b9b2c8;font-weight:400}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;margin:1px 2px 1px 0}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}
+.act{border:1px solid #cfc5e2;background:#fff;border-radius:10px;padding:6px 12px;font-weight:600;min-height:36px;white-space:nowrap}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:14px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview only.</b> The site figures are the Drivers figures of your screen; the three people are made up. Nothing here is connected to HR Pulse. Press the buttons in the right-hand list to see a person move.</div>
+<div class="hero"><h1>Updated in software: starts at 0, and only when every detail is filled</h1>
+<p>Everybody imported from Excel stays under Imported from Excel until all the details of the form are on record and saved in the software</p></div>
+
+<div class="band" id="band"></div>
+
+<div class="grid">
+ <div class="card"><h2>Drivers, site-wise<small>Updated in software starts at 0 at every site. Dhoptala OB 2nd changes as you press the buttons on the right.</small></h2>
+  <div class="scroll"><table><thead><tr><th class="n">Sr.</th><th>Site</th><th class="n">Total drivers</th><th class="n">Joined from software</th><th class="n new">Updated in software</th><th class="n">Imported from Excel</th></tr></thead><tbody id="rows"></tbody><tfoot id="foot"></tfoot></table></div></div>
+
+ <div class="card"><h2>Imported from Excel · Dhoptala OB 2nd · Tipper Driver<small>The list a number opens, with a new column "Still missing", so HR sees what to fill for each person.</small></h2>
+  <div class="scroll"><table><thead><tr><th>Employee code</th><th>Name</th><th>Still missing</th><th>Counted under</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+  <div class="pad hint">In HR Pulse the name opens the form on the person's card; here the button stands for filling and saving that form.</div></div>
+</div>
+
+<div class="card" style="margin-top:18px"><h2>Questions before I build it<small>My suggested answer is under each. Say "Yes, build it" to take all of them, or tell me what to change.</small></h2><div class="pad">
+ <div class="q"><b>1. Which details must all be filled?</b><span>Suggested: every box of the form on the person's card: Designation, UAN, PAN, Bank name, IFSC code, Branch, Account no., VT certificate no., VTC valid upto, Reference type and Reference name. Until all eleven are on record the person stays under Imported from Excel.</span></div>
+ <div class="q"><b>2. VTC for people who are not drivers or operators?</b><span>Suggested: VT certificate no. and VTC valid upto are needed only for drivers, operators and helpers. Office and other staff need the other nine boxes. The other choice is to ask VTC of everyone.</span></div>
+ <div class="q"><b>3. Start at 0?</b><span>Suggested: yes. Only a save made in the software from the day this goes live counts. All earlier changes (the 1,070 of today, Jayant's 818) go back under Imported from Excel.</span></div>
+ <div class="q"><b>4. Is filling the details in an Excel upload enough?</b><span>Suggested: no. The details can come from anywhere (Excel or the software), but the person moves only when somebody has saved the line on a screen of HR Pulse from the go-live day (the form on the card, Employee Master › Edit, Update licence) and all the details are then complete. A person whose Excel line was already complete moves after one save on a screen; a person completed only by an Excel upload stays under Excel.</span></div>
+ <div class="q"><b>5. Partly filled?</b><span>Suggested: stays under Imported from Excel. The Imported from Excel list gets a "Still missing" column (as on the right), so HR knows what is left for each person.</span></div>
+ <div class="q"><b>6. If a detail is later removed?</b><span>Suggested: the person goes back under Imported from Excel until it is filled again. An expired VTC date still counts as filled: this report checks that the details are on record, not that they are valid.</span></div>
+ <div class="q"><b>7. The Updated in software list?</b><span>Suggested: Employee code, Name, Site, Designation, Last updated (date, time and by whom). "Still missing" is dropped from it, as nothing is missing there.</span></div>
+</div></div>
+
+<script>
+const sites=[['Dhoptala OB 2nd',414,35],['Dudhichua OB East',636,6],['Dudhichua OB West',518,4],['Gauri Pauni OB 2nd',928,24],['Jayant OB',1003,19],['Majri OB',740,50],['Nagpur CO',0,0],['Sasti OB',486,26]];
+const people=[{code:'CMLL21802',name:'ABDUL HAK',missing:['UAN','PAN','Branch','VT certificate no.','VTC valid upto','Reference type','Reference name']},{code:'CMLL18344',name:'RAMESH YADAV',missing:['PAN','Reference name']},{code:'CMLL19027',name:'SANTOSH KUMAR',missing:[]}];
+const say=n=>n.toLocaleString('en-IN'),z=n=>n?say(n):'<span class="zero">0</span>';
+function draw(){
+ const moved=people.filter(p=>p.done).length,T=sites.reduce((t,r)=>t+r[1],0),S=sites.reduce((t,r)=>t+r[2],0);
+ document.getElementById('band').innerHTML=`<div><b>${say(T)}</b><span>Total drivers</span></div><i>−</i><div><b>${say(S)}</b><span>Joined from software</span></div><i>−</i><div class="new"><b>${say(moved)}</b><span>Updated in software</span></div><i>=</i><div><b>${say(T-S-moved)}</b><span>Imported from Excel</span></div>`;
+ document.getElementById('rows').innerHTML=sites.map((r,i)=>{const u=i?0:moved;return `<tr><td class="n">${i+1}</td><td class="site">${r[0]}</td><td class="n">${z(r[1])}</td><td class="n">${z(r[2])}</td><td class="n new">${z(u)}</td><td class="n">${z(r[1]-r[2]-u)}</td></tr>`;}).join('');
+ document.getElementById('foot').innerHTML=`<tr><td></td><td>Total</td><td class="n">${say(T)}</td><td class="n">${say(S)}</td><td class="n new">${z(moved)}</td><td class="n">${say(T-S-moved)}</td></tr>`;
+ document.getElementById('list').innerHTML=people.map((p,i)=>`<tr><td>${p.code}</td><td><b style="color:var(--brand)">${p.name}</b></td>
+  <td>${p.missing.length?p.missing.map(x=>`<span class="chip warn">${x}</span>`).join(''):'<span class="chip good">Nothing missing</span>'}</td>
+  <td>${p.done?'<span class="chip good">Updated in software</span>':'Imported from Excel'}</td>
+  <td>${p.done?'':`<button class="act" data-i="${i}">${p.missing.length>2?'Fill 2 of them and save':p.missing.length?'Fill the rest and save':'Save on the form'}</button>`}</td></tr>`).join('');
+}
+document.getElementById('list').addEventListener('click',e=>{const b=e.target.closest('.act');if(!b)return;const p=people[b.dataset.i];
+ if(p.missing.length>2)p.missing=p.missing.slice(2);else{p.missing=[];p.done=true;}draw();});
+draw();
+</script>
+</div></body></html>

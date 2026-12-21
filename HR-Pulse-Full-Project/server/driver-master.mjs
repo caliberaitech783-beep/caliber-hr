@@ -16,10 +16,15 @@
    it"; then, seeing it counted inside Imported from Excel, "the imported excel data should be removed from excel
    imported and that should be shown in updated in software", shown Updated-In-Software-Split-Preview.html, "Yes, build
    it"): an Excel person whose Employee Master line
-   was changed by somebody on a screen of HR Pulse: the form on the person card, Employee Master › Edit, or Update
-   licence with the RHR's OTP. A new Excel upload is not such a change. One saved change is enough, whether the box was
-   empty before or not. It is read from the Audit Trail, so changes made before this column existed count too; the list
-   names the boxes changed (never a number), what is still missing, and who changed it last and when.
+   was saved by somebody on a screen of HR Pulse: the form on the person card, Employee Master › Edit, or Update
+   licence with the RHR's OTP. A new Excel upload is not such a save.
+   Then, seeing 1,070 (818 at Jayant OB) for any old Edit: "first keep all the count 0 in updated in software … all that
+   you should keep in imported from excel and after filling all the details it should be showing in updated in
+   software"; shown Updated-In-Software-Complete-Preview.html with seven points, "Yes, build it". So a person is
+   "Updated in software" only when (1) every box of the person form is on record (REQUIRED; VTC only for drivers,
+   operators and helpers) and (2) the line was saved on a screen from UPDATED_FROM on. Everybody else imported from
+   Excel stays "Imported from Excel", whose list says what is still missing. A detail removed later sends the person
+   back; a date that has expired is still on record.
    The salary sheets are read only for a login with Payroll Management; no amount ever leaves this file.
    Both answers are small counted lines (site × category); the page adds them up and draws them (src/DriverMaster.tsx). */
 import {employeeNumber,groupOf,isoDate,monthOf,monthsBack,nextMonth} from './dashboard-data.mjs';
@@ -35,9 +40,11 @@ const WORDS={OB:'OB',IT:'IT',HR:'HR',EHS:'EHS'};
 
 /* Updated in software: the audit lines an Edit on a screen writes for an Employee Master line. Employee Master › Edit
    writes no source; the person form and Update licence name theirs; an Excel upload and a salary increment name another. */
+/* The count starts at nought: a save before this moment (21 Dec 2026, 16:00 India time, the release) does not count. */
+export const UPDATED_FROM='2026-12-21T10:30:00Z';
 export const SCREEN_SOURCES=['','HR Analytics person form','Update licence (RHR OTP)'];
 export const UPDATED_SQL=`SELECT record_id::text AS id,max(created_at) AS at,(array_agg(actor ORDER BY created_at DESC))[1] AS "by",jsonb_agg(COALESCE(detail->'fields','[]'::jsonb)) AS fields
-  FROM hr_audit WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id IS NOT NULL AND COALESCE(detail->>'source','')=ANY($1) GROUP BY record_id`;
+  FROM hr_audit WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id IS NOT NULL AND COALESCE(detail->>'source','')=ANY($1) AND created_at>=$2::timestamptz GROUP BY record_id`;
 const LINE_LABELS={name:'Name',department:'Department',designation:'Designation',category:'Category',reportingTo:'Reporting to',contact:'Contact',email:'Email',status:'Status',workingHours:'Working hours',
   bankName:'Bank name',ifscCode:'IFSC code',branch:'Branch',accountNo:'Account no.',siteCode:'Site',employeeId:'Employee ID',leavingDate:'Leaving date',joiningDate:'Joining date',weeklyOff:'Weekly off',
   salaryScheme:'Salary scheme',skill:'Skill',monthlyGrossSalary:'Monthly gross salary',fixedSalary:'Fixed salary',accommodation:'Camp / Non-Camp',messPlan:'Mess plan',aFormNo:'A-Form No.'};
@@ -48,12 +55,17 @@ export const updatedLabel=field=>{const name=String(field||'');
   if(name.startsWith('source:')){const key=name.slice(7).toUpperCase().replace(/[^A-Z0-9]/g,'');return SOURCE_LABELS[key]||key;}
   return LINE_LABELS[name]||name.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,letter=>letter.toUpperCase());};
 /** line id → {at, by, fields: the boxes changed, each once}; null when the Audit Trail could not be read. */
-export async function loadUpdated(read){
-  const rows=await read('updated in software',UPDATED_SQL,[SCREEN_SOURCES]);
+export async function loadUpdated(read,from=UPDATED_FROM){
+  const rows=await read('updated in software',UPDATED_SQL,[SCREEN_SOURCES,from]);
   if(!rows)return null;
   return new Map(rows.map(row=>[row.id,{at:row.at,by:String(row.by||''),fields:[...new Set((Array.isArray(row.fields)?row.fields:[]).flat().map(updatedLabel).filter(Boolean))]}]));
 }
-const MISSING=[['Bank account',person=>!person.bank],['UAN',person=>!person.uan],['PAN',person=>!person.pan],['VTC',person=>!person.vtcNo||!person.vtcTill],['Reference',person=>!person.ref]];
+/* Every box of the person form (person-form.mjs PERSON_FORM_FIELDS), as loadPeople reads it. VTC is asked only of the people who work in the mine. */
+const VTC_GROUPS=['Drivers','Operators','Helpers'],noVtc=person=>!VTC_GROUPS.includes(person.group);
+const REQUIRED=[['Designation',person=>person.designation],['UAN',person=>person.uan],['PAN',person=>person.pan],['Bank name',person=>person.bankName],['IFSC code',person=>person.ifsc],['Branch',person=>person.branch],['Account no.',person=>person.bank],
+  ['VT certificate no.',person=>noVtc(person)||person.vtcNo],['VTC valid upto',person=>noVtc(person)||person.vtcTill],['Reference type',person=>person.refType],['Reference name',person=>person.ref]];
+/** The boxes of the form that hold nothing for this person. */
+export const missingOf=person=>REQUIRED.filter(([,held])=>!held(person)).map(([label])=>label);
 
 /** One designation written in several ways is one category: TIPPER DRIVER = Tipper Driver = DRIVER (TIPPER). */
 export function categoryOf(person){
@@ -70,13 +82,14 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
   const places=ctx=>{const names=new Map(ctx.base.sites.map(site=>[site.id,placeOf(site)]));return person=>names.get(person.siteId)||person.site||'Unassigned';};
   const sourceOf=person=>person.joinedId||person.source==='joining'?'software':'excel';
 
+  const isUpdated=(person,updated)=>Boolean(updated?.has(person.id))&&!missingOf(person).length;
   const updatedOf=async ctx=>ctx.updated?await ctx.updated():new Map();
   async function master(ctx){
     const place=places(ctx),cells=new Map(),updated=await updatedOf(ctx);
     for(const person of ctx.active){
       const site=place(person),category=categoryOf(person),key=site+'|'+person.group+'|'+category,from=sourceOf(person);
       if(!cells.has(key))cells.set(key,{site,group:person.group,category,software:0,excel:0,updated:0});
-      cells.get(key)[from==='excel'&&updated?.has(person.id)?'updated':from]++;
+      cells.get(key)[from==='excel'&&isUpdated(person,updated)?'updated':from]++;
     }
     // When the Audit Trail could not be read nobody can be told apart: the page says so, and Excel then holds them all.
     return {cells:[...cells.values()],updatedRead:updated!==null};
@@ -186,16 +199,19 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
       if(spec.from==='updated'){
         const updated=await updatedOf(ctx);
         if(!updated)fail('The Audit Trail could not be read just now. Press Refresh in a minute.');
-        const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&updated.has(person.id)).map(person=>{const got=updated.get(person.id);
-          return {code:person.code,name:person.name,site:place(person),designation:person.designation,updated:got.fields.join(', ')||'Details',missing:MISSING.filter(([,none])=>none(person)).map(([label])=>label).join(', ')||'Nothing missing',
+        const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&isUpdated(person,updated)).map(person=>{const got=updated.get(person.id);
+          return {code:person.code,name:person.name,site:place(person),designation:person.designation,
             at:[showTime(got.at),got.by].filter(Boolean).join(' · '),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id}};}).filter(fits).sort(order);
-        return answer('Updated in software'+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['updated','What was updated'],['missing','Still missing'],['at','Last updated']],rows.map(({group:_g,category:_c,...row})=>row));
+        return answer('Updated in software'+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['at','Last updated']],rows.map(({group:_g,category:_c,...row})=>row));
       }
       // "Imported from Excel" is the people not updated since; the Audit Trail not read leaves them all there, as the count does.
-      const changed=await updatedOf(ctx),cameFrom=person=>sourceOf(person)==='software'?'Software':changed?.has(person.id)?'Updated in software':'Excel';
-      const rows=ctx.active.map(person=>({code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),from:cameFrom(person),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id}}))
+      const changed=await updatedOf(ctx),cameFrom=person=>sourceOf(person)==='software'?'Software':isUpdated(person,changed)?'Updated in software':'Excel';
+      const rows=ctx.active.map(person=>({code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),from:cameFrom(person),missing:missingOf(person).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id}}))
         .filter(row=>fits(row)&&(!spec.from||row.from.toLowerCase()===spec.from)).sort(order);
-      return answer((spec.from==='software'?'Joined from software':spec.from==='excel'?'Imported from Excel':'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],['from','Data came from']],rows.map(({group:_g,category:_c,...row})=>row));
+      // Imported from Excel says what each person still needs to move to Updated in software.
+      const excel=spec.from==='excel';
+      return answer((spec.from==='software'?'Joined from software':excel?'Imported from Excel':'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],excel?['missing','Still missing']:['from','Data came from']],
+        rows.map(({group:_g,category:_c,missing,from,...row})=>excel?{...row,missing}:{...row,from}));
     }
     if(!WHAT[spec.what])fail('This list is not known.');
     const month=monthAsked(ctx,spec.of),got=await movements(ctx,month),label=spec.what==='before'?`Paid, ${monthWords(got.before)}`:spec.what==='after'?`Paid, ${monthWords(month)}`:`${WHAT[spec.what]}, ${monthWords(month)}`;
