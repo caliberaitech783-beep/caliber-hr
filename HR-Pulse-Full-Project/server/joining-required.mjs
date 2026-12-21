@@ -1,3 +1,4 @@
+export const EMPLOYMENT_CATEGORIES = ['Permanent','Contract','Trainee','Consultant','Probation'];
 import {WORKING_HOURS_FIELD} from './working-hours.mjs';
 // Office field names used by the joining form after export aliases are applied.
 const requiredDetails = new Set([
