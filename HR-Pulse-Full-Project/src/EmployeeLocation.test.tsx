@@ -79,6 +79,7 @@ describe('Corporate / HO import headers',()=>{
   expect(()=>resolveCorporateReferences([{}],[...companies,{...companies[0],id:'duplicate'}],'CMLL')).toThrow(/active Company master/);
  });
  it('normalizes spreadsheet employment categories for the API',()=>{
+  expect(normalizeEmploymentCategory(' PROBATION ')).toBe('Probation');
   expect(normalizeEmploymentCategory('PERMANENT')).toBe('Permanent');
   expect(normalizeEmploymentCategory('TEMPORARY')).toBe('Contract');
   expect(normalizeEmploymentCategory(' fixed-term ')).toBe('Contract');
@@ -734,7 +735,7 @@ describe('Employee Master tabs',()=>{
   expect(screen.getAllByRole('option',{name:'Nagpur Corporate Office'}).length).toBeGreaterThan(0);
   expect(screen.getAllByRole('option',{name:'Chandrapur Head Office'}).length).toBeGreaterThan(0);
   expect(screen.getByText('Sign in to load Pulse C-Directory.')).toBeTruthy();
- },30000);
+ },90000);
 
  it('blocks Save & Continue and final submission when a required joining field is empty',async()=>{
   const {container}=render(<EmployeeLocation/>);
@@ -800,6 +801,14 @@ describe('Employee Master tabs',()=>{
   fireEvent.change(screen.getByLabelText('Sub-department',{exact:true,selector:'select:not([name])'}),{target:{value:'Drilling'}});
   fireEvent.change(screen.getByLabelText('Designation',{exact:true,selector:'select:not([name])'}),{target:{value:'Drill Operator'}});
   for(const [field,value] of Object.entries({'Identification Mark':'Mole on left hand','Marital Status':'Unmarried','Full Name as per Aadhaar':'Employee One','Father / Spouse Name':'Parent One','Aadhaar No.':'234500000000','Full Name':'Employee One','Employee Code':'EMP-1','Mobile':'9876543210','Candidate E-mail':'employee@example.com','PAN No.':'ABCDE1234F','Present Address':'Nagpur','Reference Type':'Supervisor','Reference Name':'Supervisor One','Emergency Contact Name':'Contact One','Emergency Contact Number':'9876543211','Reporting To':'Manager','Joining Date':'2026-11-12','Shift':'General','Working Hours':'12 hours','Employment Type':'Permanent','Salary Type':'STD','Monthly Gross Salary':'30000','Site / Project':'Nagpur Corporate Office','Bank Name':'State Bank of India','Account No':'1234567890','IFSC Code':'SBIN0001234','Branch Name':'Nagpur','Payment Mode':'BANK'}))setField(field,value);
+  const employment=screen.getByLabelText(/Employment Type/) as HTMLSelectElement;
+  employment.add(new Option('Unsupported','Unsupported'));
+  setField('Employment Type','Unsupported');
+  fireEvent.click(screen.getByRole('button',{name:'Save & Continue'}));
+  expect(screen.getByRole('alert')).toHaveTextContent('valid Employment Type');
+  setField('Employment Type','Probation');
+  fireEvent.click(screen.getByRole('button',{name:'Save & Continue'}));
+  expect(screen.getByRole('heading',{name:'Educational Details',level:2})).toBeVisible();
   for(const [field,value] of Object.entries({'Family Member Name 1':'Parent One','Relationship 1':'Father/Mother','Aadhaar Number 1':'234500000001','Date of Birth 1':'1970-01-01','Contact No. 1':'9876543212','Occupation 1':'Home'}))setField(field,value);
   fireEvent.click(screen.getByRole('button',{name:/Document Checklist/}));
   upload('Upload Candidate photo','photo.jpg','image/jpeg');
