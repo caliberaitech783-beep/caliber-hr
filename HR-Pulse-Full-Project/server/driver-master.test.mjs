@@ -54,9 +54,10 @@ test('A: the names behind a figure are as many as the figure',async()=>{
 test('A: an Excel person is "updated in software" only with every detail on record and a save on a screen',async()=>{
   // Persons 1, 5 (Excel, Majri), 2 (has a joining form), 4 (left), 8 (Excel, Sasti) and 10 (a clerk) each have a save on a screen.
   const at='2026-12-21T12:12:00Z',updated=new Map([0,4,1,3,7,9].map(index=>[PEOPLE[index].id,{at,by:'stupal',fields:['UAN']}]));
-  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'};
+  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'},dl={dlNo:'MH34 20110045678',dlTill:'2020-01-01'};
   // 1 and 2: everything. 5 (a helper): no VTC. 6: everything, but never saved on a screen. 8: one box short. 10 (a clerk): no VTC, which a clerk does not need.
-  Object.assign(PEOPLE[0],all,vtc);Object.assign(PEOPLE[1],all,vtc);Object.assign(PEOPLE[4],all);Object.assign(PEOPLE[5],all,vtc);Object.assign(PEOPLE[7],all,vtc,{pan:''});Object.assign(PEOPLE[9],all,{designation:'Clerk'});
+  // A driver or operator also needs the driving licence (an expired one is on record all the same): 1 has it, 8 has not.
+  Object.assign(PEOPLE[0],all,vtc,dl);Object.assign(PEOPLE[1],all,vtc);Object.assign(PEOPLE[4],all);Object.assign(PEOPLE[5],all,vtc);Object.assign(PEOPLE[7],all,vtc,{pan:''});Object.assign(PEOPLE[9],all,{designation:'Clerk'});
   try{
     const one=make(NOV,{updated}),got=await one.report('driver-master');
     assert.equal(got.updatedRead,true);
@@ -67,11 +68,18 @@ test('A: an Excel person is "updated in software" only with every detail on reco
     assert.deepEqual(list.rows[0].open,{k:'person',id:PEOPLE[0].id});
     // Imported from Excel holds the rest and says what each still needs; an expired VTC date is on record all the same.
     const left=await one.list({k:'driverMaster',from:'excel'});
-    assert.deepEqual(left.rows.map(row=>[row.code,row.missing]),[['CMLL5','VT certificate no., VTC valid upto'],['CMLL6','Nothing missing: save the form once'],['CMLL7','UAN, PAN, Bank name, IFSC code, Branch, Account no., VT certificate no., VTC valid upto, Reference type, Reference name'],['CMLL8','PAN']]);
+    assert.deepEqual(left.rows.map(row=>[row.code,row.missing]),[['CMLL5','VT certificate no., VTC valid upto'],['CMLL6','Nothing missing: save the form once'],['CMLL7','UAN, PAN, Bank name, IFSC code, Branch, Account no., VT certificate no., VTC valid upto, Reference type, Reference name, DL number, DL valid upto'],['CMLL8','PAN, DL number, DL valid upto']]);
+    // Update licence is offered on the lines of drivers and operators, in every list of Serial No. 1.
+    assert.deepEqual([list.rows.map(row=>row.licence),left.rows.map(row=>row.licence)],[[1,undefined],[undefined,undefined,1,1]]);
+    // A driver with every other box and a save on a screen, but no licence, stays under Imported from Excel.
+    delete PEOPLE[0].dlNo;delete PEOPLE[0].dlTill;
+    assert.deepEqual((await one.list({k:'driverMaster',from:'updated'})).rows.map(row=>row.code),['CMLL10']);
+    assert.equal((await one.list({k:'driverMaster',from:'excel',place:'Majri OB'})).rows.find(row=>row.code==='CMLL1').missing,'DL number, DL valid upto');
+    Object.assign(PEOPLE[0],dl);
     assert.ok(!('from' in left.rows[0]));
     assert.deepEqual((await one.list({k:'driverMaster',place:'Majri OB'})).rows.map(row=>row.from).sort(),['Excel','Excel','Software','Software','Updated in software']);
     assert.ok(!JSON.stringify([list,left]).match(/100200300400|ABCPS1234K/),'no number is sent');
-  }finally{for(const index of [0,1,4,5,7,9])for(const key of [...Object.keys(all),...Object.keys(vtc)])delete PEOPLE[index][key];PEOPLE[9].designation='';}
+  }finally{for(const index of [0,1,4,5,7,9])for(const key of [...Object.keys(all),...Object.keys(vtc),...Object.keys(dl)])delete PEOPLE[index][key];PEOPLE[9].designation='';}
 });
 
 test('A: when the Audit Trail is not read the column says so, and the list is refused',async()=>{
@@ -88,6 +96,8 @@ test('updated in software is read from the screens\' audit lines only, and names
   assert.deepEqual(asked[0],[UPDATED_SQL,[SCREEN_SOURCES,UPDATED_FROM]]);
   assert.match(UPDATED_SQL,/created_at>=\$2/);
   assert.deepEqual(missingOf({group:'Other staff',designation:'Clerk'}),['UAN','PAN','Bank name','IFSC code','Branch','Account no.','Reference type','Reference name']);
+  assert.deepEqual(missingOf({group:'Operators',designation:'PC Operator',uan:1,pan:1,bankName:1,ifsc:1,branch:1,bank:1,refType:1,ref:1,vtcNo:1,vtcTill:1,dlNo:'X'}),['DL valid upto']);
+  assert.ok(SCREEN_SOURCES.includes('Update licence (first entry)'));
   assert.ok(SCREEN_SOURCES.includes('')&&!SCREEN_SOURCES.some(source=>/excel|increment/i.test(source)));
   assert.equal(await loadUpdated(async()=>null),null);
   assert.deepEqual(['source:VTCVALIDUPTO','source:REFERENCEBY','reportingTo','source:BLOODGROUP','someNewBox'].map(updatedLabel),['VTC valid upto','Reference name','Reporting to','BLOODGROUP','Some New Box']);

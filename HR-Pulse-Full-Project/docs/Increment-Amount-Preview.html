@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salary Increment: Increment amount beside Increment % (preview)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:#f6f1fa;color:#1d1530;font-size:15px}
+.wrap{max-width:1240px;margin:0 auto;padding:22px}
+.note{background:#fff7e0;border:1px solid #e8c766;border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:14px}
+h1{font-size:21px;margin:0 0 4px}.sub{color:#6b5f80;margin:0 0 16px}
+.card{background:#fff;border:1px solid #e4d9ef;border-radius:16px;padding:22px}
+.switch{display:flex;gap:8px;margin-bottom:16px}.switch button{border:1px solid #cdbde0;background:#fff;border-radius:999px;padding:8px 16px;font:inherit;cursor:pointer}
+.switch button.on{background:#522e90;color:#fff;border-color:#522e90;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+label{display:block;font-weight:600}label small{display:block;font-weight:400;color:#7a6f8c;margin-top:6px;font-size:13px}
+input,select{display:block;width:100%;margin-top:8px;padding:14px;border:1px solid #cfc4dc;border-radius:10px;font:inherit;background:#fff}
+input:disabled,select:disabled{background:#f4f0f8;color:#9a90aa}
+input.typed{border:2px solid #9a5fd0;box-shadow:0 0 0 3px #eadcf7}
+input.auto{background:#eef8f0;border-color:#8fcf9f}
+.tag{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:middle}
+.tag.t{background:#eadcf7;color:#522e90}.tag.a{background:#d9f2df;color:#17662d}.tag.new{background:#c2185b;color:#fff}
+.band{background:#efe6f8;border-radius:10px;padding:14px 18px;margin:20px 0 14px}
+.saved{font-size:13.5px;color:#4a3d63;margin:-4px 0 14px}
+table{width:100%;border-collapse:collapse;border:1px solid #e4d9ef;border-radius:10px;overflow:hidden}
+th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#6b5f80;text-align:left;padding:12px;border-bottom:1px solid #e4d9ef;background:#faf7fd}
+td{padding:13px 12px;border-bottom:1px solid #f0e9f6}th.r,td.r{text-align:right}td.hl{background:#fdf3f8;font-weight:600}
+.btns{display:flex;gap:12px;margin-top:18px}.btns button{font:inherit;font-weight:700;border-radius:10px;padding:14px 22px;border:1px solid #cdbde0;background:#fff}
+.btns .p{background:linear-gradient(90deg,#522e90,#c2185b);color:#fff;border:0}
+h2{font-size:17px;margin:26px 0 8px}ol{margin:0;padding-left:22px}li{margin:8px 0;line-height:1.45}li b.s{color:#17662d}
+@media(max-width:800px){.grid{grid-template-columns:1fr 1fr}}
+</style></head><body><div class="wrap">
+<div class="note"><b>Preview only, sample figures.</b> Nothing here is live. Type in either box to try it.</div>
+<h1>Payroll Management › Salary Increment: Increment amount beside Increment %</h1>
+<p class="sub">Asked 21 December 2026: "i want increment amount at side of increment percentage and after adding increment amount the increment percentage should be autofetched".</p>
+
+<div class="card">
+ <div class="switch"><button id="one" class="on">One employee</button><button id="many">A whole site (4 sample employees)</button></div>
+ <div class="grid">
+  <label>Employee ID<input id="emp" value="CMPL17817" disabled></label>
+  <label>Salary Type<select disabled><option>Non-HPC (Fixed monthly salary)</option></select></label>
+  <label>Site / Project<select disabled><option id="siteopt">Select</option></select></label>
+  <label>Skill category<select disabled><option>All</option></select></label>
+
+  <label>Increment type<select id="type"><option value="percent">% of Gross</option><option value="amount">Fixed amount (₹ a month)</option><option value="newValue">New gross (₹ a month)</option></select>
+   <small>Changes by itself to the box you type in</small></label>
+  <label>Increment (%) <span class="tag" id="ptag"></span><input id="pct" type="number" min="0" step="0.01" inputmode="decimal" value="22.23"></label>
+  <label>Increment amount (₹ a month) <span class="tag new">NEW</span> <span class="tag" id="atag"></span><input id="amt" type="number" min="0" step="0.01" inputmode="decimal"></label>
+  <label>Salary effective date<input type="date" value="2026-11-01" disabled><small>Revised salary paid from this month's payroll</small></label>
+ </div>
+ <div class="band" id="band"></div>
+ <div class="saved" id="saved"></div>
+ <table><thead><tr><th>Take</th><th>Employee ID</th><th>Name</th><th>Designation</th><th class="r">Present gross</th><th class="r">Increase %</th><th class="r">Increase a month</th><th class="r">New gross</th></tr></thead><tbody id="rows"></tbody></table>
+ <div class="btns"><button class="p">Save &amp; submit to RHR</button><button>Save draft</button></div>
+</div>
+
+<h2>What changes, and my suggested answer to each point</h2>
+<ol>
+ <li><b>A new box "Increment amount (₹ a month)"</b> right beside Increment (%). <b class="s">Suggested: as shown above.</b></li>
+ <li><b>Type the amount → the % is fetched by itself</b> (₹6,000 on ₹27,000 = 22.22%). <b>Type the % → the amount is fetched by itself</b> (22.23% = ₹6,002.10). The box you typed in is purple, the fetched one is green.</li>
+ <li><b>What is saved is the box you typed in.</b> Typed ₹6,000 → saved as a fixed amount, so the new gross is exactly ₹33,000 (not ₹33,002.10). Typed 22.23% → saved as a percentage, as today. <b class="s">Suggested: yes.</b> The % shown for a typed amount is rounded to 2 decimals and is for reading only.</li>
+ <li><b>Increment type</b> stays, and moves by itself to "% of Gross" or "Fixed amount" according to the box typed in. With "New gross" you type the new gross in the amount box's place and both the increase amount and the % are fetched. <b class="s">Suggested: keep the list.</b></li>
+ <li><b>A whole site / many employees</b>: one amount gives a different % for each person (and one % a different amount), so the other box says "differs by employee" and the table gets a new <b>Increase %</b> column showing each person's figure. <b class="s">Suggested: yes.</b></li>
+ <li><b>HPC</b>: the same two boxes, the amount is "₹ a day on BASIC" and the % is of BASIC. <b class="s">Suggested: yes.</b></li>
+ <li><b>Limits</b>: a % above 100 is refused today. <b class="s">Suggested: an amount that works out above 100% of the present salary is refused the same way.</b></li>
+ <li><b>Nothing else changes</b>: approval route (Office HR → RHR → Director), arrears, register, Pulse-II feed and saved requests stay as they are. The Register and Smart Print get the Increase % column too.</li>
+</ol>
+</div>
+<script>
+const ONE=[{id:'CMLL17817',n:'BAIRI RITHIK ROSHAN',d:'MANWAY INCHARGE',g:27000}];
+const MANY=[...ONE,{id:'CMLL14110',n:'DEEPAK KUMAR',d:'SUPERVISOR',g:22000},{id:'CMLL18535',n:'BANSH KUMAR PATEL',d:'STORE KEEPER',g:18500},{id:'CMLL16242',n:'SUMANT KUMAR',d:'ELECTRICIAN',g:30000}];
+let people=ONE,typed='percent';
+const $=id=>document.getElementById(id),r2=n=>Math.round((n+Number.EPSILON)*100)/100;
+const inr=n=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2});
+function tag(el,kind){el.className='tag '+(kind==='t'?'t':kind==='a'?'a':'');el.textContent=kind==='t'?'you typed':kind==='a'?'auto':''}
+function draw(){
+ const single=people.length===1,p=$('pct'),a=$('amt'),ty=$('type').value;
+ const v=Number(typed==='percent'?p.value:a.value)||0;
+ const lines=people.map(x=>{const next=ty==='percent'?r2(x.g*(1+v/100)):ty==='amount'?r2(x.g+v):r2(v);return{...x,next,inc:r2(next-x.g),pc:r2((next-x.g)/x.g*100)}});
+ p.placeholder=a.placeholder='';
+ $('amt').parentElement.firstChild.textContent=ty==='newValue'?'New gross (₹ a month) ':'Increment amount (₹ a month) ';
+ if(typed==='percent'){p.className='typed';a.className='auto';tag($('ptag'),'t');tag($('atag'),'a');
+  if(single)a.value=v?lines[0].inc:'';else{a.value='';a.placeholder='differs by employee'}}
+ else{a.className='typed';p.className='auto';tag($('atag'),'t');tag($('ptag'),'a');
+  if(single||ty==='newValue'&&single)p.value=v?lines[0].pc:'';else{p.value='';p.placeholder='differs by employee'}}
+ const tot=r2(lines.reduce((s,l)=>s+l.inc,0));
+ $('band').textContent=people.length+' employee'+(single?'':'s')+' · increase '+inr(tot)+' a month';
+ $('saved').innerHTML=v?'Will be saved as: <b>'+(ty==='percent'?v+'% of Gross':ty==='amount'?'Fixed amount '+inr(v)+' a month':'New gross '+inr(v)+' a month')+'</b>':'';
+ $('rows').innerHTML=lines.map(l=>'<tr><td>☑</td><td>'+l.id+'</td><td>'+l.n+'</td><td>'+l.d+'</td><td class="r">'+inr(l.g)+'</td><td class="r hl">'+(v?l.pc+'%':'—')+'</td><td class="r">'+(v?inr(l.inc):'—')+'</td><td class="r">'+(v?inr(l.next):'—')+'</td></tr>').join('');
+}
+$('pct').oninput=()=>{typed='percent';$('type').value='percent';draw()};
+$('amt').oninput=()=>{typed='amount';if($('type').value==='percent')$('type').value='amount';draw()};
+$('type').onchange=e=>{typed=e.target.value==='percent'?'percent':'amount';$('pct').value='';$('amt').value='';draw()};
+function mode(m){people=m?MANY:ONE;$('many').className=m?'on':'';$('one').className=m?'':'on';$('emp').value=m?'':'CMPL17817';$('siteopt').textContent=m?'Majri OB':'Select';draw()}
+$('one').onclick=()=>mode(false);$('many').onclick=()=>mode(true);draw();
+</script></body></html>

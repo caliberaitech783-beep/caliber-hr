@@ -17,6 +17,9 @@ export const POSTING_LABELS = Object.freeze(['Grade','Employee Category','Shift 
 export const PAY_LABELS = Object.freeze(['Govt Wage Rate (per day)','Gross Salary (for 26 days)','Site / Project','Mess Deduction',
   'Special Approval (food)','PT State']);
 export const BANK_LABELS = Object.freeze(['New Account No','Payment Mode']);
+/* The driving licence (owner, 21 Dec 2026, Licence-Link-Preview.html point 5): Update from Excel fills a DL number or
+   DL valid upto that is not on record; one that is on record changes only through Update licence (RHR's OTP). */
+export const LICENCE_LABELS = Object.freeze(['DL Number','DL Valid Upto']);
 
 const JOB_FIELDS = [
   ['name','Name'],['department','Department'],['designation','Designation'],['category','Category'],
@@ -35,7 +38,7 @@ export const BANK_UPDATE_FIELDS = Object.freeze([
 /* Update from Excel (owner, 12 Dec 2026: "while uploading everything at once, all tabs need to be updated at once"):
    Joining & Personal, Job & Posting, Salary and Bank Details. */
 export const UPDATE_FIELDS = Object.freeze([...new Map([...JOB_FIELDS,...SALARY_UPDATE_FIELDS,...BANK_UPDATE_FIELDS,
-  ...sourceFields([...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS])]).entries()]);
+  ...sourceFields([...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS,...LICENCE_LABELS])]).entries()]);
 /** The fields a file updates: '' = Update from Excel, 'salary' = Import Salary Details, 'bank' = Import Bank Details. */
 export const sectionFields = section => section==='salary' ? [['name','Name'],...SALARY_UPDATE_FIELDS]
   : section==='bank' ? [['name','Name'],...BANK_UPDATE_FIELDS] : UPDATE_FIELDS;
@@ -66,11 +69,13 @@ const headings = {
 };
 // After the fixed columns, so a heading both could take ("Mobile *", "Full Name *") goes to the fixed field first.
 for (const [field] of UPDATE_FIELDS) if (field.startsWith('source:')) headings[field]=[field.slice(7)];
+headings['source:DLNUMBER'].push('DLNO','DRIVINGLICENCENO','DRIVINGLICENSENO','DRIVINGLICENCENUMBER','DRIVINGLICENSENUMBER','LICENCENO','LICENSENO');
+headings['source:DLVALIDUPTO'].push('DLVALIDITY','LICENCEVALIDITY','LICENSEVALIDITY','DLVALIDTILL','DLEXPIRYDATE','DLEXPIRY');
 
 // Long numbers: Excel shows an account or Aadhaar number typed as a number as 4.83402E+11, so the number itself is read.
 const longNumbers = new Set(['accountNo','contact',...['New Account No','Aadhaar No. *','UAN','Mobile *','Alternate Mobile','Emergency Contact Number'].map(label=>'source:'+key(label))]);
 const cellText = (field,shown,raw) => {
-  if ((field==='joiningDate'||field==='source:DATEOFBIRTH')&&dayNumberDate(raw)) return dayNumberDate(raw);
+  if ((field==='joiningDate'||field==='source:DATEOFBIRTH'||field==='source:DLVALIDUPTO')&&dayNumberDate(raw)) return dayNumberDate(raw);
   if (longNumbers.has(field)&&!/^\d+$/.test(text(shown))&&Number.isSafeInteger(raw)) return String(raw);
   return text(shown);
 };

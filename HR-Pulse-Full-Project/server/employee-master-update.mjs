@@ -27,6 +27,7 @@ import {siteIds} from './scope.mjs';
 export const EMPLOYEE_MASTER_UPDATE_LIMIT = 15000;
 const LIST_LIMIT = 2000;
 const labels = Object.fromEntries(UPDATE_FIELDS);
+const LICENCE_KEYS = {'source:DLNUMBER':['DLNUMBER','DLNO','DRIVINGLICENCENO'],'source:DLVALIDUPTO':['DLVALIDUPTO','LICENCEVALIDITY','DLVALIDITY']};
 const SECTIONS = new Set(['','salary','bank']);
 const SOURCES = {'':'Update Employee Master from Excel',salary:'Import Salary Details from Excel',bank:'Import Bank Details from Excel'};
 const digits = value => value.replace(/[\s-]/g,'');
@@ -67,6 +68,13 @@ export function lineChanges(current, values, allowed, messMaster = null) {
     else if (field==='source:AADHAARNO') { next = digits(value); if (!/^\d{12}$/.test(next)) { ignored.push(`${labels[field]} "${value}" is not a 12-digit Aadhaar number`); continue; } }
     else if (field==='source:PANNO') { next = value.toUpperCase().replace(/\s/g,''); if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(next)) { ignored.push(`${labels[field]} "${value}" is not a PAN`); continue; } }
     else if (field==='source:DATEOFBIRTH') { const iso = joiningDateIso(value); if (!iso||iso>todayIst()) { ignored.push(`${labels[field]} "${value}" is not a past date (write it DD-MM-YYYY)`); continue; } next = joiningDateText(value); }
+    // The driving licence: only a blank is filled; what is on record changes through Update licence, with the RHR's OTP.
+    else if (field==='source:DLNUMBER'||field==='source:DLVALIDUPTO') {
+      if (field==='source:DLNUMBER') { next = value.toUpperCase(); if (!/^[A-Z0-9][A-Z0-9 /-]{4,24}$/.test(next)||!/\d/.test(next)) { ignored.push(`${labels[field]} "${value}" is not a DL number (5 to 25 letters and digits)`); continue; } }
+      else { const iso = joiningDateIso(value); if (!iso||iso>String(Number(todayIst().slice(0,4))+25)+todayIst().slice(4)) { ignored.push(`${labels[field]} "${value}" is not a date read without guessing (write it DD-MM-YYYY)`); continue; } next = joiningDateText(value); }
+      const was = text(current[field]), kept = field==='source:DLNUMBER' ? was.toUpperCase().replace(/[^A-Z0-9]/g,'')===next.replace(/[^A-Z0-9]/g,'') : joiningDateIso(was)===joiningDateIso(next);
+      if (was) { if (!kept) ignored.push(`${labels[field]} "${value}" not changed: ${was} is on record. Change it with Update licence (RHR's OTP)`); continue; }
+    }
     else if (field==='email') { if (!isEmail(value)) { ignored.push(`${labels[field]} "${value}" is not an email address`); continue; } }
     else if (field==='contact') { next = mobile(value); if (!next) { ignored.push(`${labels[field]} "${value}" is not a 10-digit mobile number`); continue; } }
     else if (field==='workingHours') { next = normalizeWorkingHours(value,allowed); if (!next) { ignored.push(`${labels[field]} "${value}" is not ${allowedText(allowed)} (Working Hour Master)`); continue; } }
@@ -176,7 +184,9 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
           const saved = {...data,sources:target.sources}, shown = employeeSourceFields(saved);
           const current = {...data,name:shownName,...reportBankDetails(saved),salaryScheme:shown.salaryScheme,skill:shown.skill,
             monthlyGrossSalary:shown.monthlyGrossSalary,fixedSalary:shown.fixedSalary,joiningDate:shown.sourceValues[JOINING_DATE_KEY]||'',
-            ...Object.fromEntries(Object.keys(row.values).filter(field=>field.startsWith('source:')).map(field=>[field,shown.sourceValues[field.slice(7)]||'']))};
+            ...Object.fromEntries(Object.keys(row.values).filter(field=>field.startsWith('source:')).map(field=>[field,shown.sourceValues[field.slice(7)]||''])),
+            // The licence on record, under whichever column the workbook or the joining form holds it (as dashboard-data.mjs reads it).
+            ...Object.fromEntries(Object.entries(LICENCE_KEYS).filter(([field])=>field in row.values).map(([field,keys])=>[field,keys.map(key=>shown.sourceValues[key]).find(Boolean)||'']))};
           // A salary or bank file's Name only checks the person (above); it is never written.
           const {name:_name,...sectionValues} = row.values;
           const {changes,ignored:notes} = lineChanges(current,single?sectionValues:row.values,allowed,messMaster);

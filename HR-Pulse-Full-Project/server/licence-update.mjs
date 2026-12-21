@@ -18,7 +18,12 @@
    Where it is written, as dashboard-data.mjs reads it (the joining form first, then an Edit of the line, then the
    workbook): the joining form's 'Driving Licence No.' and 'DL Valid Upto' when the person has one, and the Employee
    Master line's sourceOverrides (DLNUMBER, DLVALIDUPTO) when there is a line. Audit LICENCE_UPDATE_OTP_REQUEST,
-   LICENCE_UPDATED, LICENCE_UPDATE_CANCELLED. */
+   LICENCE_UPDATED, LICENCE_UPDATE_CANCELLED.
+
+   First entry (owner, 21 Dec 2026, Licence-Link-Preview.html point 4, so the RHRs are not asked once for each of the
+   2,774 people with no DL date): when no DL valid upto is on record and the DL number on record, if any, is not
+   changed, 'request' saves at once with no OTP ({saved:true,first:true}; audit LICENCE_UPDATED with firstEntry). Any
+   change of what is on record still needs the RHR's OTP. */
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
@@ -64,6 +69,13 @@ export function licenceOtpMessage({person, site, oldNo, oldTill, dlNo, dlTill, o
     `OTP: ${otp}`, `Valid for ${minutes} minutes. Check the renewed licence before you tell the OTP. Nothing changes in the Employee Master until it is entered in HR Pulse.`].join('\n');
 }
 
+const sameNo = (a, b) => String(a || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === String(b || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** Nothing on record is changed: no DL date is held, and the DL number held (if any) is the one typed. */
+export const isFirstEntry = (person, dlNo) => !person.dlTill && (!person.dlNo || sameNo(person.dlNo, dlNo));
+export const FIRST_ENTRY_SOURCE = 'Update licence (first entry)', OTP_SOURCE = 'Update licence (RHR OTP)';
+// A first entry never writes over a DL date saved a moment ago on another server: a year in the kept value means a date is there.
+const NO_DATE = "!~ '[0-9]{4}'";
+
 /** deps: now(), people() → loadPeople's answer, saved() called after the Employee Master changed, notify(db,key,usernames,message). */
 export function createLicenceUpdate(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {},
   notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt')} = {}) {
@@ -106,13 +118,51 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
     const {person, site, siteName} = await personOf(profile, id);
     const rhr = licenceRhr(site?.code || '');
     return {person: {id: person.id, code: person.code, name: person.name, site: siteName, designation: person.designation, dlNo: person.dlNo || '', dlTill: person.dlTill || '', dlTillLabel: showDay(person.dlTill)},
-      rhr: rhr.map(r => r.name), pending: view(await waitingOf(pool, keyOf(person))), minutes: LICENCE_OTP_MINUTES, today: indiaDay(now())};
+      rhr: rhr.map(r => r.name), pending: view(await waitingOf(pool, keyOf(person))), minutes: LICENCE_OTP_MINUTES, today: indiaDay(now()), firstEntry: !person.dlTill};
+  }
+
+  /** Writes the licence where the Employee Master reads it; returns what was written. guard: only where no DL date is held. */
+  async function write(db, profile, row, source, guard = false) {
+    const patch = {'Driving Licence No.': row.new_no, 'DL Valid Upto': row.new_till}, written = [];
+    if (row.joined_id) {
+      const done = await db.query(`UPDATE hr_records SET data=jsonb_set(data,'{officeData}',COALESCE(CASE WHEN jsonb_typeof(data->'officeData')='object' THEN data->'officeData' END,'{}'::jsonb)||$2::jsonb),
+        version=version+1,updated_by=$3,updated_at=now() WHERE id=$1 AND kind='employees'${guard ? ` AND COALESCE(data->'officeData'->>'DL Valid Upto','') ${NO_DATE}` : ''} RETURNING id`, [row.joined_id, JSON.stringify(patch), profile.actor]);
+      if (done.rowCount) { written.push('joining form'); await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'UPDATE','employees',$2,$3)", [profile.actor, row.joined_id, {code: row.employee_code, source, fields: Object.keys(patch)}]); }
+    }
+    if (row.register_id) {
+      const over = {DLNUMBER: row.new_no, DLVALIDUPTO: showDay(row.new_till)};
+      const done = await db.query(`UPDATE hr_employee_master_register SET data=jsonb_set(data,'{sourceOverrides}',COALESCE(CASE WHEN jsonb_typeof(data->'sourceOverrides')='object' THEN data->'sourceOverrides' END,'{}'::jsonb)||$2::jsonb),
+        version=version+1 WHERE id=$1${guard ? ` AND COALESCE(data->'sourceOverrides'->>'DLVALIDUPTO','') ${NO_DATE}` : ''} RETURNING id`, [row.register_id, JSON.stringify(over)]);
+      if (done.rowCount) { written.push('Employee Master line'); await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'UPDATE','employeeMasterRegister',$2,$3)", [profile.actor, row.register_id, {source, fields: Object.keys(over).map(key => 'source:' + key)}]); }
+    }
+    return written;
+  }
+
+  /** A first entry: saved at once, kept in hr_licence_updates as approved by whoever entered it. */
+  async function firstEntry(profile, person, siteName, dlNo, dlTill) {
+    const key = keyOf(person), id = randomUUID(), at = new Date(now());
+    const row = {id, new_no: dlNo, new_till: dlTill, register_id: person.source === 'register' ? person.id : null, joined_id: person.joinedId || (person.source === 'joining' ? person.id : null), employee_code: person.code};
+    const written = await tx(async db => {
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['licence-update:' + key]);
+      await db.query(`UPDATE hr_licence_updates SET status='REPLACED',otp_hash=NULL WHERE person_key=$1 AND status='PENDING'`, [key]);
+      const done = await write(db, profile, row, FIRST_ENTRY_SOURCE, true);
+      if (!done.length) return done;
+      await db.query(`INSERT INTO hr_licence_updates(id,person_key,person_id,register_id,joined_id,employee_code,employee_name,site_id,site_name,old_no,old_till,new_no,new_till,rhr,status,expires_at,requested_by,requested_name,requested_at,approved_by,approved_name,approved_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'',$11,$12,'[]','APPROVED',$13,$14,$15,$13,$14,$15,$13)`,
+        [id, key, person.id, row.register_id, row.joined_id, person.code, person.name, person.siteId || null, siteName, person.dlNo || '', dlNo, dlTill, at, actorOf(profile), nameOf(profile)]);
+      await audit(db, profile.actor, 'LICENCE_UPDATED', id, {code: person.code, name: person.name, site: siteName, from: {dlNo: person.dlNo || '', dlTill: ''}, to: {dlNo, dlTill}, requestedBy: actorOf(profile), rhr: [], firstEntry: true, written: done});
+      return done;
+    });
+    try { await saved(); } catch { /* the lists read again by themselves */ }
+    if (!written.length) fail('A DL date was saved for this employee a moment ago. Press Update licence again: changing it needs the OTP of the RHR.', 409);
+    return {saved: true, first: true, code: person.code, name: person.name, dlNo, dlTill, dlTillLabel: showDay(dlTill)};
   }
 
   async function request(profile, input) {
     const {person, site, siteName} = await personOf(profile, input?.person);
     const today = indiaDay(now()), dlNo = cleanLicenceNumber(input?.dlNo), dlTill = cleanLicenceDate(input?.dlTill, today);
     if (dlNo === String(person.dlNo || '').toUpperCase().replace(/\s+/g, ' ').trim() && dlTill === person.dlTill) fail('This DL number and date are already on the Employee Master.');
+    if (isFirstEntry(person, dlNo)) return firstEntry(profile, person, siteName, dlNo, dlTill);
     const rhr = licenceRhr(site?.code || ''), key = keyOf(person);
     const id = randomUUID(), otp = String(randomInt(100000, 1000000)), expires = new Date(now() + LICENCE_OTP_MINUTES * 60_000);
     await tx(async db => {
@@ -155,18 +205,7 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
         await db.query(`UPDATE hr_licence_updates SET wrong=$2,status=$3,otp_hash=CASE WHEN $4 THEN NULL ELSE otp_hash END WHERE id=$1`, [row.id, wrong, closed ? 'LOCKED' : 'PENDING', closed]);
         return {refuse: [closed ? 'Too many wrong attempts. Ask for a new OTP.' : `Wrong OTP. ${LICENCE_OTP_TRIES - wrong} attempt${LICENCE_OTP_TRIES - wrong === 1 ? '' : 's'} left.`, closed ? 423 : 400]};
       }
-      const patch = {'Driving Licence No.': row.new_no, 'DL Valid Upto': row.new_till}, written = [];
-      if (row.joined_id) {
-        const done = await db.query(`UPDATE hr_records SET data=jsonb_set(data,'{officeData}',COALESCE(CASE WHEN jsonb_typeof(data->'officeData')='object' THEN data->'officeData' END,'{}'::jsonb)||$2::jsonb),
-          version=version+1,updated_by=$3,updated_at=now() WHERE id=$1 AND kind='employees' RETURNING id`, [row.joined_id, JSON.stringify(patch), profile.actor]);
-        if (done.rowCount) { written.push('joining form'); await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'UPDATE','employees',$2,$3)", [profile.actor, row.joined_id, {code: row.employee_code, source: 'Update licence (RHR OTP)', fields: Object.keys(patch)}]); }
-      }
-      if (row.register_id) {
-        const over = {DLNUMBER: row.new_no, DLVALIDUPTO: showDay(row.new_till)};
-        const done = await db.query(`UPDATE hr_employee_master_register SET data=jsonb_set(data,'{sourceOverrides}',COALESCE(CASE WHEN jsonb_typeof(data->'sourceOverrides')='object' THEN data->'sourceOverrides' END,'{}'::jsonb)||$2::jsonb),
-          version=version+1 WHERE id=$1 RETURNING id`, [row.register_id, JSON.stringify(over)]);
-        if (done.rowCount) { written.push('Employee Master line'); await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'UPDATE','employeeMasterRegister',$2,$3)", [profile.actor, row.register_id, {source: 'Update licence (RHR OTP)', fields: Object.keys(over).map(key => 'source:' + key)}]); }
-      }
+      const written = await write(db, profile, row, OTP_SOURCE);
       if (!written.length) return {refuse: ['The Employee Master record of this employee was not found. Nothing was changed.', 409]};
       await db.query(`UPDATE hr_licence_updates SET status='APPROVED',otp_hash=NULL,approved_by=$2,approved_name=$3,approved_at=$4 WHERE id=$1`, [row.id, actor, nameOf(profile), new Date(now())]);
       await audit(db, profile.actor, 'LICENCE_UPDATED', row.id, {code: row.employee_code, name: row.employee_name, site: row.site_name, from: {dlNo: row.old_no, dlTill: row.old_till}, to: {dlNo: row.new_no, dlTill: row.new_till},

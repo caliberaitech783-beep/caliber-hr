@@ -884,7 +884,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   async function listOf(profile,params,ctx,spec){
     const driverList=await driverMaster.list(ctx,spec);
     if(driverList)return driverList;
-    const licenceList=licenceCompliance.list(ctx,spec);
+    const licenceList=await licenceCompliance.list(ctx,spec);
     if(licenceList)return licenceList;
     const analysed=await analytics.list(ctx,spec);
     if(analysed)return analysed;

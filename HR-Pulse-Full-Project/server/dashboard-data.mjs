@@ -41,6 +41,8 @@ export function groupOf(person){
   const words=`${person.designation} ${person.category}`;
   return /driver/i.test(words)?'Drivers':/operator/i.test(words)?'Operators':/khalasi|cleaner|helper/i.test(words)?'Helpers':'Other staff';
 }
+/** A driving licence is asked of the people who drive or work a machine (License Compliance counts the same people). */
+export const needsLicence=person=>person?.group==='Drivers'||person?.group==='Operators';
 // The raw workbook columns of an imported line that hold these details, named as the Employee Master names them:
 // upper case with spaces and punctuation taken out. A joining form holds the same details under its own labels.
 const SOURCE_KEYS={uan:['UANNO','UAN','UANNUMBER'],esic:['ESICNO','ESICACCOUNTNO','ESINO','ESICNUMBER'],aadhaar:['AADHARNO','AADHAARNO','AADHARNUMBER','AADHAARNUMBER','AADHARCARDNO'],

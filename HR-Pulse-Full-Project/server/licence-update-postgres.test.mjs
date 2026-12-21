@@ -140,8 +140,21 @@ export async function licenceUpdateScenario(pool){
   assert.equal(rowOf((await list(admin,{k:'licenceCompliance',what:'expired'})).rows,'CMPL102').dl,'MH34 OLD2','nothing was saved for him');
   await assert.rejects(act(majriHr,{action:'purge'}),/not known/);
 
+  // A first entry: Naresh has no licence on record, so it is saved at once with no OTP; changing it afterwards needs the OTP.
+  const naresh=rowOf((await list(admin,{k:'licenceCompliance',what:'none'})).rows,'CMPL104').open.id;
+  assert.equal((await view(majriHr,naresh)).firstEntry,true);
+  const first=await act(majriHr,{action:'request',person:naresh,dlNo:'MH34 FIRST1',dlTill:renewed});
+  assert.deepEqual([first.saved,first.first,first.dlNo,first.id],[true,true,'MH34 FIRST1',undefined]);
+  const nareshNow=await view(majriHr,naresh);
+  assert.deepEqual([nareshNow.person.dlNo,nareshNow.person.dlTill,nareshNow.firstEntry,nareshNow.pending],['MH34 FIRST1',renewed,false,null]);
+  assert.equal((await pool.query("SELECT detail->>'source' AS source FROM hr_audit WHERE kind='employeeMasterRegister' AND record_id=$1 ORDER BY created_at DESC LIMIT 1",[naresh])).rows[0].source,'Update licence (first entry)');
+  clock+=61_000;
+  const second=await act(majriHr,{action:'request',person:naresh,dlNo:'MH34 FIRST2',dlTill:renewed});
+  assert.ok(second.id&&!second.saved,'a change of what is on record waits for the OTP');
+  assert.deepEqual(await act(majriHr,{action:'cancel',id:second.id}),{cancelled:true});
+
   const audit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' GROUP BY 1")).rows;
-  assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_OTP_REQUEST:6,LICENCE_UPDATED:3,LICENCE_UPDATE_CANCELLED:1});
+  assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_OTP_REQUEST:7,LICENCE_UPDATED:4,LICENCE_UPDATE_CANCELLED:2});
 }
 
 // CI runs this only against its disposable PostgreSQL service, never production.
