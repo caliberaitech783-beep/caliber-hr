@@ -53,3 +53,15 @@
 .up-balance{margin:10px 0 0;font-size:13.5px}.up-balance span{color:var(--dash-ink2)}
 .up .up-days{display:inline-flex;margin:0 0 0 8px;vertical-align:middle}.dash .up .up-days button{padding:3px 11px;font-size:12px}
 @media(max-width:640px){.up{padding:9px 7px}.up-bar{display:none}}
+/* Waiting for RHR's OTP (PersonFormWaiting.tsx): the changes of the employee form kept until the OTP. */
+.dm-wait-box{margin:14px 0 4px}
+.dash .dm-wait-open{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;width:100%;text-align:left;border:1px solid #e0a04a;background:#fffaf1;color:var(--dash-ink);border-radius:12px;padding:10px 14px;font-size:14px;cursor:pointer}
+.dm-wait-open svg{width:17px;height:17px;flex:none}.dm-wait-open small{color:var(--dash-ink2);font-size:13px;flex:1 1 200px}
+.dm-wait{border:1px solid #e0a04a;border-top:0;border-radius:0 0 12px 12px;padding:12px 14px;margin-top:-6px;background:#fff}
+.dm-wait .dash-lic-otp{margin:0 0 12px}
+.dm-wait-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 10px;font-size:13.5px}
+.dm-wait-bar span{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dash .dm-wait-bar button:not(.dash-lic-go){border:1px solid var(--dash-line);background:#fff;border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer}
+.dash .dm-wait-bar button:disabled{opacity:.55;cursor:not-allowed}
+.dm-wait .dash-chip.bad{white-space:normal;border-radius:10px}
+.dm-wait input[type=checkbox]{width:18px;height:18px}

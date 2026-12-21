@@ -149,3 +149,19 @@ CREATE TABLE IF NOT EXISTS hr_licence_updates(
 );
 CREATE INDEX IF NOT EXISTS hr_licence_updates_person ON hr_licence_updates(person_key,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_licence_updates_waiting ON hr_licence_updates(status) WHERE status='PENDING';
+-- The employee form of HR Analytics (person-form.mjs): a change waits here until the RHR's OTP; one OTP (a batch) saves many. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_person_form_batches(
+ id uuid PRIMARY KEY, rhr jsonb NOT NULL DEFAULT '[]'::jsonb, otp_hash text, wrong integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING',
+ people integer NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL, requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', requested_at timestamptz NOT NULL DEFAULT now(),
+ approved_by text, approved_name text, approved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS hr_person_form_batches_asker ON hr_person_form_batches(requested_by,requested_at DESC);
+CREATE INDEX IF NOT EXISTS hr_person_form_batches_waiting ON hr_person_form_batches(status) WHERE status='PENDING';
+CREATE TABLE IF NOT EXISTS hr_person_form_requests(
+ id uuid PRIMARY KEY, person_key text NOT NULL, person_id text NOT NULL, employee_code text NOT NULL DEFAULT '', employee_name text NOT NULL DEFAULT '',
+ site_id uuid, site_code text NOT NULL DEFAULT '', site_name text NOT NULL DEFAULT '', changes jsonb NOT NULL, status text NOT NULL DEFAULT 'WAITING',
+ batch_id uuid, note text NOT NULL DEFAULT '', requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', requested_at timestamptz NOT NULL DEFAULT now(), saved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS hr_person_form_requests_person ON hr_person_form_requests(person_key,requested_at DESC);
+CREATE INDEX IF NOT EXISTS hr_person_form_requests_waiting ON hr_person_form_requests(requested_at) WHERE status='WAITING';
+CREATE INDEX IF NOT EXISTS hr_person_form_requests_batch ON hr_person_form_requests(batch_id) WHERE batch_id IS NOT NULL;

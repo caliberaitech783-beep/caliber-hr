@@ -1,16 +1,26 @@
 import {useEffect,useMemo,useState} from 'react';
-import {FilePenLine,IdCard,RefreshCw,Save} from 'lucide-react';
+import {FilePenLine,IdCard,ListPlus,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
 
 /* The employee's form on the person card of HR Analytics (owner, 21 Dec 2026: "the joining form should get directly
    opened here … Designation, UAN, Bank Details, VTC, PAN, Reference By … editable … directly shown into employee
-   master after saving from here"). It opens with the card for a login that may edit Employee Master; Save writes where
-   the Employee Master reads (server/person-form.mjs), then the card is read again. */
+   master after saving from here"). It opens with the card for a login that may edit Employee Master.
+   Saved only after the RHR's OTP (owner, 21 Dec 2026: "while updating the employee data here also i need otp to rhr"):
+   the form keeps the change in the waiting list, or asks the OTP for it at once; the right OTP writes where the
+   Employee Master reads (server/person-form.mjs), then the card is read again. */
 
 type Values={designation:string;uan:string;pan:string;bankName:string;ifscCode:string;branch:string;accountNo:string;vtcNo:string;vtcTill:string;refType:string;refName:string};
-type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];today:string;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
-export type PersonSaved={code:string;name:string;fields:string[]};
+export type OtpBatch={id:string;sentTo:string[];count:number;requestedBy:string;expires:string;triesLeft:number;mine:boolean};
+type Waiting={id:string;fields:string[];values:Partial<Values>;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
+type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];today:string;rhr?:string[];waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
+type Kept={waiting:true;id:string;code:string;name:string;fields:string[];rhr:string[];batch?:OtpBatch;notSent?:string};
+export type OtpResult={saved:{code:string;name:string}[];refused:{code:string;name:string;reason:string}[]};
+/** The clock time an OTP is valid till, in India. */
+export const validTill=(iso:string)=>new Date(iso).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
+/** What the right OTP did, in words. */
+export const otpWords=(out:OtpResult)=>[out.saved.length?`RHR's OTP accepted: saved ${out.saved.map(one=>`${one.code} ${one.name}`).join(', ')}. Employee Master now shows it.`:'RHR\'s OTP accepted, but nothing was saved.',
+  ...out.refused.map(one=>`Not saved: ${one.code} ${one.name}: ${one.reason}`)].join(' ');
 type Field=keyof Values;
 
 const BOXES:{title:string;fields:[Field,string,{max?:number;hint?:string;upper?:boolean;digits?:boolean;date?:boolean}][]}[]=[
@@ -21,25 +31,38 @@ const BOXES:{title:string;fields:[Field,string,{max?:number;hint?:string;upper?:
 /* Every designation of both department masters, once each, for the list under the Designation box. */
 const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap(group=>Object.values(departmentStructureFor(group)).flatMap(one=>one.designations)).map(name=>name.trim()).filter(Boolean).map(name=>[name.toLowerCase(),name] as const)).values()].sort((a,b)=>a.localeCompare(b));
 
-export default function PersonForm({grant,person,onSaved,onLicence}:{grant:string;person:string;onSaved:(saved:PersonSaved)=>void;onLicence?:()=>void}){
-  const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState('');
+export default function PersonForm({grant,person,onSaved,onLicence}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void}){
+  const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),[again,setAgain]=useState(0),[otp,setOtp]=useState('');
   useEffect(()=>{
     let live=true;setBusy('load');setProblem('');setView(null);setTyped(null);
-    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;setView(out);setTyped({...out.values});})
+    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;setView(out);setTyped({...out.values,...(out.waiting?.values||{})});setOtp('');})
       .catch(error=>{if(live)setProblem((error as Error).message);}).finally(()=>{if(live)setBusy('');});
     return()=>{live=false;};
-  },[grant,person]);
+  },[grant,person,again]);
   const changed=useMemo(()=>view&&typed?(Object.keys(typed) as Field[]).filter(field=>typed[field].trim()!==view.values[field]):[],[view,typed]);
   const set=(field:Field,value:string)=>setTyped(current=>current?{...current,[field]:value}:current);
-  async function save(){
+  const rhr=view?.rhr?.join(' / ')||'the RHR',wait=view?.waiting||null;
+  /* The form's two buttons: keep the change in the waiting list, or keep it and ask its OTP at once. Nothing is saved yet. */
+  async function keep(send:boolean){
     if(!view||!typed)return;
     setProblem('');
     if(!changed.length)return setProblem('Make a change before saving.');
-    setBusy('save');
-    try{onSaved(await api<PersonSaved>(grant,'person-form','POST',{person,line:view.line,form:view.form,fields:Object.fromEntries(changed.map(field=>[field,typed[field].trim()]))},60_000));}
+    setBusy(send?'send':'keep');
+    try{
+      const out=await api<Kept>(grant,'person-form','POST',{person,line:view.line,form:view.form,fields:Object.fromEntries(changed.map(field=>[field,typed[field].trim()])),...(send?{send:true}:{})},60_000);
+      const what=`${out.fields.join(', ')} of ${out.code} ${out.name}`;
+      onSaved(out.batch?`OTP sent to ${out.batch.sentTo.join(' / ')} on Telegram for ${what}. Enter it below; nothing is saved until then.`
+        :`Kept in the waiting list: ${what}. Nothing is saved until the OTP of ${out.rhr.join(' / ')}.${out.notSent?' '+out.notSent:''}`);
+    }catch(error){setProblem((error as Error).message);setBusy('');}
+  }
+  /* A change that waits: ask its OTP, enter it, cancel the OTP, or take the change out of the list. */
+  async function act(name:string,body:Record<string,unknown>,done:(out:unknown)=>void){
+    setProblem('');setBusy(name);
+    try{done(await api<unknown>(grant,'person-form','POST',body,60_000));}
     catch(error){setProblem((error as Error).message);setBusy('');}
   }
-  const off=Boolean(busy)||Boolean(view?.person.gone);
+  const reload=()=>setAgain(count=>count+1);
+  const off=Boolean(busy)||Boolean(view?.person.gone)||Boolean(wait);
   const noBank=view&&!(view.values.accountNo&&view.values.ifscCode);
   const miss=(field:Field)=>view&&!view.values[field]?' miss':'';
   return <section className="dash-pform" aria-label="Employee form">
@@ -48,6 +71,19 @@ export default function PersonForm({grant,person,onSaved,onLicence}:{grant:strin
     {view&&typed&&<>
       {noBank&&<p className="dash-pform-alert" role="alert"><b>No bank details.</b> This person's salary cannot go in the bank file, and no payslip is generated, until the bank name, IFSC code and account no. are entered below.</p>}
       {view.person.gone&&<p className="dash-note">This employee has left. Their details are changed in Employee Master › Edit.</p>}
+      {wait&&<div className="dash-pform-wait" role="group" aria-label="Waiting for RHR's OTP">
+        <p><b>Waiting for RHR's OTP ({rhr}).</b> {wait.fields.join(', ')} · asked by {wait.requestedBy} on {wait.at}. The boxes below show the change; it is not in the Employee Master yet.</p>
+        {wait.note&&<p className="warn">Not saved at the last OTP: {wait.note}</p>}
+        {wait.batch?<div className="dash-lic-otp">
+          <p><ShieldCheck aria-hidden="true"/><span>OTP sent to <b>{wait.batch.sentTo.join(' / ')}</b> on Telegram, valid till {validTill(wait.batch.expires)}.{wait.batch.count>1?` It is one list of ${wait.batch.count} employees: the OTP saves all of them.`:''}{!wait.batch.mine?` Only ${wait.batch.requestedBy}, who asked, or the RHR can enter it.`:''}</span></p>
+          {wait.batch.mine&&<><input aria-label="OTP from the RHR" inputMode="numeric" autoComplete="off" name={'pform-otp-'+wait.batch.id} maxLength={6} placeholder="6 digits" value={otp} disabled={Boolean(busy)} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))}/>
+            <button type="button" className="dash-lic-go" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void act('verify',{action:'verify',batch:wait.batch!.id,otp},out=>onSaved(otpWords(out as OtpResult)))}>{busy==='verify'?'Saving…':'Verify and save'}</button>
+            <button type="button" disabled={Boolean(busy)} onClick={()=>void act('cancel',{action:'cancel',batch:wait.batch!.id},reload)}>Cancel this request</button></>}
+        </div>:<div className="dash-pform-foot">
+          <button type="button" className="dash-lic-go" disabled={Boolean(busy)} onClick={()=>void act('send',{action:'send',ids:[wait.id]},reload)}><Send aria-hidden="true"/>{busy==='send'?'Sending…':'Send OTP to RHR'}</button>
+          <span>Or send it with others from "Waiting for RHR's OTP" under Serial No. 1.</span></div>}
+        <button type="button" className="dash-pform-drop" disabled={Boolean(busy)} onClick={()=>void act('remove',{action:'remove',id:wait.id},()=>onSaved(`Removed from the waiting list: ${wait.fields.join(', ')} of ${view.person.code} ${view.person.name}. Nothing was changed.`))}>Remove this change</button>
+      </div>}
       <h5>Job</h5>
       <div className="dash-pform-grid">
         <label>Designation<input list="dash-pform-designations" value={typed.designation} maxLength={80} disabled={off} onChange={event=>set('designation',event.target.value)}/>
@@ -73,9 +109,10 @@ export default function PersonForm({grant,person,onSaved,onLicence}:{grant:strin
           {onLicence&&!view.person.gone&&<button type="button" disabled={Boolean(busy)} onClick={onLicence}><IdCard aria-hidden="true"/>{view.licence.dlTillLabel?'Update licence':'Enter licence'}</button>}
         </div></>}
       <div className="dash-pform-foot">
-        <button type="button" className="dash-lic-go" disabled={off||!changed.length} onClick={()=>void save()}>{busy==='save'?<RefreshCw className="spin" aria-hidden="true"/>:<Save aria-hidden="true"/>}{busy==='save'?'Saving…':'Save to Employee Master'}</button>
+        {!wait&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':'Send OTP to RHR'}</button>
+          <button type="button" disabled={off||!changed.length} onClick={()=>void keep(false)}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':'Keep in waiting list'}</button></>}
         <button type="button" onClick={()=>{window.location.hash='#Employee Master';}}>Open Employee Master</button>
-        <span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed`:'Saved at once, with your name in the Audit Trail.'}</span>
+        {!wait&&<span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed · `:''}Saved only after the OTP of {rhr}.</span>}
       </div>
     </>}
     {problem&&<p className="error" role="alert">{problem}</p>}

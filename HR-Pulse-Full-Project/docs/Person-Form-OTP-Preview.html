@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: employee form saved after the RHR's OTP: preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;--good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a8231c;--badbg:#fde4e1}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.band{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-around;gap:10px 14px;background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:16px;margin:16px 0}
+.band div{text-align:center;padding:6px 14px;border-radius:14px}.band b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.band span{color:var(--ink2);font-size:14px}
+.band i{font-style:normal;font-size:22px;color:var(--ink2)}
+.band .new{background:var(--goodbg)}.band .new b{color:var(--good)}.band .wait{background:var(--warnbg)}.band .wait b{color:var(--warn)}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px;align-items:start;margin-top:16px}
+@media(max-width:1050px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft)}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.tag{display:inline-block;background:var(--brand);color:#fff;border-radius:8px;padding:1px 9px;font-size:12.5px;margin-right:8px;vertical-align:2px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.name{color:var(--brand);font-weight:700}.sub{display:block;color:var(--ink2);font-size:13px}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;margin:1px 2px 1px 0}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.plain{background:var(--soft);color:var(--ink2)}
+.act{border:1px solid #cfc5e2;background:#fff;border-radius:10px;padding:6px 12px;font-weight:600;min-height:36px}
+.act.main{background:var(--brand);border-color:var(--brand);color:#fff}.act.link{border:0;padding:0;min-height:0;background:none;text-align:left}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:14px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.box{border:1px solid var(--line);border-radius:10px;padding:7px 11px}.box span{display:block;color:var(--ink2);font-size:12.5px}.box b{font-weight:600}
+.box.miss{background:#fff7ea;border-color:#f0c78a}.box.miss input{width:100%;margin-top:3px}
+.box.wide{grid-column:1/-1}
+dialog{border:0;border-radius:18px;padding:0;width:min(620px,94vw);box-shadow:0 20px 60px #1f183055}
+dialog::backdrop{background:#1f183088}
+dialog h3{margin:0;padding:14px 18px;background:var(--soft);border-bottom:1px solid var(--line);font-size:17px}
+dialog .pad{display:grid;gap:10px}
+label{display:grid;gap:3px;font-size:13.5px;color:var(--ink2)}
+input{border:1px solid #cfc5e2;border-radius:10px;padding:8px 11px;color:var(--ink);min-height:40px}
+input[type=checkbox]{min-height:0;width:18px;height:18px;padding:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center}
+.note{background:var(--soft);border-radius:10px;padding:8px 11px;font-size:13.5px}
+.tg{background:#e7f3ff;border:1px solid #b9d8f5;border-radius:12px;padding:10px 13px;font:13.5px/1.45 Consolas,monospace;white-space:pre-wrap;color:#12314f}
+.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 18px;background:#fff7ea;border-bottom:1px solid var(--line)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.two{grid-template-columns:1fr}}
+.opt{border:1px solid var(--line);border-radius:12px;padding:10px 13px}.opt b{display:block}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview only.</b> The people, numbers and figures are made up. Nothing here is connected to HR Pulse, and no OTP is really sent. Press the buttons to see how it would work.</div>
+<div class="hero"><h1>Employee form: saved only after the RHR's OTP</h1>
+<p>The form on the person card (your picture) sends its changes to a waiting list. The RHR of the region, Vinod Pinjarkar for NCL and Virat Singh for WCL, gives one OTP for one employee or for many together.</p></div>
+
+<div class="band" id="band"></div>
+
+<div class="grid">
+ <div class="card"><h2><span class="tag">1</span>The form on the person card<small>Same boxes as today. The button no longer saves at once: it sends the change for the RHR's OTP.</small></h2>
+  <div class="pad"><div class="form" id="form"></div><div class="row" style="margin-top:12px" id="formact"></div></div></div>
+
+ <div class="card"><h2><span class="tag">2</span>Waiting for RHR's OTP<small>New list, opened from Serial No. 1 beside "Imported from Excel". Tick many and ask one OTP for all of them.</small></h2>
+  <div class="bar"><span id="count"></span><span class="row"><button class="act" id="all">Tick all</button><button class="act main" id="send">Send OTP for ticked</button></span></div>
+  <div class="scroll"><table><thead><tr><th></th><th>Employee</th><th>Site · RHR</th><th>What will change</th><th>Status</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+  <div class="pad hint">Nothing is written to the Employee Master while a line waits here. The person stays under Imported from Excel, with the note "Waiting for RHR's OTP".</div></div>
+</div>
+
+<div class="card" style="margin-top:18px"><h2>Single or bulk: my suggestion is both, from one waiting list<small>One way of saving, so there is one rule to remember.</small></h2><div class="pad two">
+ <div class="opt"><b>Single</b><span class="hint">On the form, "Send OTP now" asks the RHR for this one employee. Good for a correction that cannot wait. Costs the RHR one message per employee.</span></div>
+ <div class="opt"><b>Bulk</b><span class="hint">On the form, "Keep in waiting list". HR fills 20, 40, 60 forms, then ticks them and asks one OTP. The RHR gets one message with the numbered list and gives one OTP. About 4,500 imported employees still have details missing, so this is the one that will be used most.</span></div>
+</div></div>
+
+<div class="card" style="margin-top:18px"><h2>Questions before I build it<small>My suggested answer is under each. Say "Yes, build it" to take all of them, or tell me what to change.</small></h2><div class="pad">
+ <div class="q"><b>1. Where is the OTP asked?</b><span>Suggested: on the employee form of the person card (your picture), which opens from every list of HR Analytics. Employee Master › Edit and Update from Excel stay as they are today, without OTP. Tell me if you want those two closed as well; otherwise a user can still change the same details there.</span></div>
+ <div class="q"><b>2. Which saves need the OTP?</b><span>Suggested: every save of the form, a missing box filled or a value changed. The other choice is OTP only when a value already on record is changed (as the driving licence does today), which asks the RHRs far less.</span></div>
+ <div class="q"><b>3. Single or bulk?</b><span>Suggested: both, as shown. Up to 60 employees in one OTP. A list is always for one RHR: NCL sites go to Vinod Pinjarkar, WCL sites to Virat Singh. A site of no region (an office, Lalpeth) goes to both, and either one's OTP is taken.</span></div>
+ <div class="q"><b>4. What does the RHR see on Telegram?</b><span>Suggested: employee code, name, site, the boxes changed and who asked. Old and new value are shown for designation, VTC and reference. Bank account, IFSC, UAN and PAN show only the last 4 characters, never the full number.</span></div>
+ <div class="q"><b>5. The OTP itself?</b><span>Suggested: as Update licence: six digits, 15 minutes, five wrong tries, one request a minute, "Cancel this request", entered by whoever asked or by the RHR. A new request for the same list replaces the old OTP.</span></div>
+ <div class="q"><b>6. If an employee's record changes while waiting?</b><span>Suggested: at the OTP each employee is checked again. One whose record changed meanwhile is named and left in the list to be filled again; the rest are saved. A line can wait any number of days until it is sent or removed.</span></div>
+ <div class="q"><b>7. "Updated in software" and the driving licence?</b><span>Suggested: a person moves to Updated in software only when the OTP is entered, not when the form is sent. The first entry of a driving licence stays without OTP as decided this morning; say so if you want it to go through this waiting list too.</span></div>
+</div></div>
+
+<dialog id="dlg"><h3 id="dh"></h3><div class="pad" id="db"></div></dialog>
+
+<script>
+const total=414,soft=35;
+const RHR={WCL:'Virat Singh',NCL:'Vinod Pinjarkar'};
+const SAMPLE={UAN:'101345678921',PAN:'ABCPH4321K',Branch:'CHANDRAPUR MAIN','VT certificate no.':'VTC/WCL/2026/4417','VTC valid upto':'30-11-2029','Reference name':'RAJU SHEIKH (CMLL10442)','Bank name':'STATE BANK OF INDIA','IFSC code':'SBIN0001262','Account no.':'45706769470'};
+const HIDE=['UAN','PAN','IFSC code','Account no.'];
+const BOXES=['Designation','UAN','PAN','Bank name','IFSC code','Branch','Account no.','VT certificate no.','VTC valid upto','Reference name'];
+const people=[
+ {code:'CMLL21802',name:'ABDUL HAK',job:'TIPPER DRIVER',site:'Dhoptala OB 2nd',region:'WCL',missing:['UAN','PAN','Branch','VT certificate no.','VTC valid upto','Reference name'],state:'excel'},
+ {code:'CMLL18344',name:'RAMESH YADAV',job:'VOLVO DRIVER',site:'Dhoptala OB 2nd',region:'WCL',missing:['PAN','Reference name'],state:'excel'},
+ {code:'CMLL19027',name:'SANTOSH KUMAR',job:'HELPER',site:'Sasti OB',region:'WCL',missing:['UAN'],state:'excel'},
+ {code:'CMLL14110',name:'DEEPAK KUMAR',job:'DUMPER OPERATOR',site:'Jayant OB',region:'NCL',missing:['Bank name','IFSC code','Account no.'],state:'excel'}];
+let shown=0;const ticked=new Set();
+const $=id=>document.getElementById(id),dlg=$('dlg');
+const mask=(box,v)=>HIDE.includes(box)?'••••'+v.slice(-4):v;
+const waiting=()=>people.filter(p=>p.state==='waiting');
+function draw(){
+ const done=people.filter(p=>p.state==='done').length,w=waiting().length;
+ $('band').innerHTML=`<div><b>${total}</b><span>Total</span></div><i>−</i><div><b>${soft}</b><span>Joined from software</span></div><i>−</i><div class="new"><b>${done}</b><span>Updated in software</span></div><i>=</i><div><b>${total-soft-done}</b><span>Imported from Excel</span></div><div class="wait"><b>${w}</b><span>of them waiting for RHR's OTP</span></div>`;
+ const p=people[shown];
+ $('form').innerHTML=`<div class="box wide"><span>Employee · press a name to open another form</span><b>${people.map((x,i)=>`<button class="act ${i===shown?'main':''}" data-open="${i}" style="margin:3px 4px 0 0">${x.name}</button>`).join('')}</b><span style="margin-top:6px">${p.code} · ${p.job} · ${p.site} · ${p.region} · RHR ${RHR[p.region]}</span></div>`+
+  BOXES.map(b=>p.state==='excel'&&p.missing.includes(b)?`<div class="box miss"><span>${b} · missing</span><input value="${SAMPLE[b]}" aria-label="${b}"></div>`
+   :`<div class="box"><span>${b}</span><b>${b==='Designation'?p.job:p.missing.includes(b)?(p.state==='done'?'On record':'<span class="chip warn">Sent, not saved yet</span>'):'On record'}</b></div>`).join('');
+ $('formact').innerHTML=p.state==='excel'?`<span class="hint" style="margin-right:auto">Saved only after the RHR's OTP (${RHR[p.region]}).</span><button class="act" data-keep="${shown}">Keep in waiting list</button><button class="act main" data-now="${shown}">Send OTP now</button>`
+  :p.state==='waiting'?`<span class="chip warn">Waiting for RHR's OTP</span><span class="hint">The form is locked until the OTP is entered or the request is removed.</span>`
+  :`<span class="chip good">Saved with the OTP of ${RHR[p.region]}</span>`;
+ const rows=people.filter(p=>p.state!=='excel');
+ $('list').innerHTML=rows.length?rows.map(p=>{const i=people.indexOf(p);return `<tr><td>${p.state==='waiting'?`<input type="checkbox" data-tick="${i}" ${ticked.has(i)?'checked':''} aria-label="Tick ${p.name}">`:''}</td>
+  <td><span class="name">${p.name}</span><span class="sub">${p.code} · ${p.job}</span></td><td>${p.site}<span class="sub">${p.region} · ${RHR[p.region]}</span></td>
+  <td>${p.missing.map(b=>`<span class="chip plain">${b}</span>`).join('')}</td>
+  <td>${p.state==='waiting'?'<span class="chip warn">Waiting for OTP</span>':'<span class="chip good">Saved · Updated in software</span>'}</td>
+  <td>${p.state==='waiting'?`<button class="act" data-drop="${i}">Remove</button>`:''}</td></tr>`;}).join('')
+  :'<tr><td colspan="6" class="hint">Nothing is waiting. Fill a form on the left and press "Keep in waiting list".</td></tr>';
+ $('count').innerHTML=`<b>${ticked.size}</b> ticked of ${w} waiting`;$('send').disabled=!ticked.size;$('all').disabled=!w;
+}
+function message(region,list){
+ return `🔐 EMPLOYEE DETAILS: OTP NEEDED\nRegion ${region} · asked by STUPAL MOON\n${list.length} employee${list.length>1?'s':''}\n\n`+
+  list.map((p,n)=>`${n+1}. ${p.code} ${p.name} · ${p.site}\n`+p.missing.map(b=>`   ${b}: ${HIDE.includes(b)?'':'(blank) → '}${mask(b,SAMPLE[b])}`).join('\n')).join('\n')+
+  `\n\nOTP: 482913 (valid 15 minutes)\nGive it only if the list is right.`;
+}
+function ask(ids){
+ const groups={};ids.forEach(i=>(groups[people[i].region]??=[]).push(people[i]));
+ const keys=Object.keys(groups);
+ $('dh').textContent=ids.length>1?`One OTP for ${ids.length} employees`:`OTP for ${people[ids[0]].name}`;
+ $('db').innerHTML=(keys.length>1?`<div class="note">The ticked employees are of two regions, so each RHR gets his own list and his own OTP.</div>`:'')+
+  keys.map(r=>`<div data-group="${r}"><div class="note">Sent on CMLLHRBOT to <b>${RHR[r]}</b> (RHR, ${r}). This is the message he gets:</div><div class="tg">${message(r,groups[r])}</div>
+   <label style="margin-top:8px">OTP from ${RHR[r]}<input value="482913" inputmode="numeric"></label>
+   <div class="row" style="margin-top:8px"><button class="act" data-cancel="${r}">Cancel this request</button><button class="act main" data-verify="${r}">Verify and save ${groups[r].length}</button></div></div>`).join('<hr style="border:0;border-top:1px solid var(--line);width:100%">');
+ dlg._groups=groups;if(!dlg.open)dlg.showModal();
+}
+function closeGroup(r,save){
+ const g=dlg._groups;(g[r]||[]).forEach(p=>{if(save)p.state='done';ticked.delete(people.indexOf(p));});delete g[r];
+ dlg.querySelector(`[data-group="${r}"]`)?.remove();if(!Object.keys(g).length)dlg.close();draw();
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button,input[type=checkbox]');if(!b)return;const d=b.dataset;
+ if('open' in d){shown=+d.open;draw();}
+ else if('keep' in d){people[+d.keep].state='waiting';ticked.add(+d.keep);draw();}
+ else if('now' in d){people[+d.now].state='waiting';draw();ask([+d.now]);}
+ else if('tick' in d){b.checked?ticked.add(+d.tick):ticked.delete(+d.tick);draw();}
+ else if('drop' in d){people[+d.drop].state='excel';ticked.delete(+d.drop);draw();}
+ else if('verify' in d)closeGroup(d.verify,true);
+ else if('cancel' in d)closeGroup(d.cancel,false);
+ else if(b.id==='all'){waiting().forEach(p=>ticked.add(people.indexOf(p)));draw();}
+ else if(b.id==='send')ask([...ticked]);
+});
+draw();
+</script>
+</div></body></html>

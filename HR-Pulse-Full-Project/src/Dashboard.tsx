@@ -312,7 +312,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
       <div className="dash-pbody">
         {error?<p role="alert" className="error">{error}</p>:!data?<p role="status">Reading…</p>:detail?<>
           {saved&&<p className="dash-lic-done" role="status">{saved}</p>}
-          {detail.form&&<PersonForm key={detail.form+':'+again} grant={grant} person={detail.form} onSaved={done=>{setSaved(`Saved: ${done.fields.join(', ')} of ${done.code} ${done.name}. Employee Master now shows it.`);setAgain(count=>count+1);}} onLicence={()=>{setSaved('');setLicence(detail.form||'');}}/>}
+          {detail.form&&<PersonForm key={detail.form+':'+again} grant={grant} person={detail.form} onSaved={message=>{setSaved(message);setAgain(count=>count+1);}} onLicence={()=>{setSaved('');setLicence(detail.form||'');}}/>}
           {licenceBox}
           <DetailView detail={detail} open={push}/></>:<>
           {(data.breakups||[]).map(group=><div className="dash-psec" key={group.title}><h4>{group.title} · click one to narrow down</h4><Bars items={group.items} open={push}/></div>)}
