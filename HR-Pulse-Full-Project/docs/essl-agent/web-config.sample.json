@@ -1,0 +1,7 @@
+{
+  "EsslUrl": "http://103.187.65.227:82/iclock/",
+  "EsslUser": "PUT_THE_ESSL_USER_NAME_HERE",
+  "EsslUtcOffsetMinutes": 330,
+  "Url": "https://hr-api-cmll-783.azurewebsites.net/api/integrations/essl/devices",
+  "Key": "PUT_THE_SAME_VALUE_AS_ESSL_SYNC_KEY_IN_HR_PULSE_HERE"
+}

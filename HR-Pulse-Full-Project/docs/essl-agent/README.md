@@ -63,3 +63,22 @@ It only reads the device list: serial no., the two names and the last ping. It r
 ```powershell
 schtasks /Delete /TN "HR Pulse eSSL devices" /F
 ```
+
+## The other way: from any PC, reading the eSSL web page
+
+Used when the eSSL database cannot be reached (on 21 Dec 2026 its port 1433 was closed from outside). `Send-EsslWebDevices.ps1` signs in to the eSSL web dashboard as a person does, opens Device Status with Status "All" and reads the table. It works only while that PC is on, signs in with a real eSSL user, and breaks if eSSL changes its page. The program on the eSSL server PC (above) is the dependable setup.
+
+1. Copy `Send-EsslWebDevices.ps1` and `web-config.sample.json` to `C:\HRPulse-eSSL`; rename the sample to `web-config.json` and fill in the eSSL address, the eSSL user name and the key (`ESSL_SYNC_KEY`).
+2. Save the eSSL password. It is typed at a prompt and kept encrypted for that Windows user on that PC only:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\HRPulse-eSSL\Send-EsslWebDevices.ps1 -SetPassword
+   ```
+
+3. Try it (nothing is sent), then send once, then keep it running with `-Loop` from a scheduled task "At log on" of that Windows user (the saved password opens only for that user).
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\HRPulse-eSSL\Send-EsslWebDevices.ps1 -Test
+   ```
+
+What it relies on, as found on 21 Dec 2026: the sign-in page encrypts the password with a key it carries (AES, ECB); eSSL signs a caller out at once unless it presents itself as an ordinary browser; the device table is `WorkerPage.aspx?Location=All&Status=All&Interval=30`, one `tr.ob_gR` / `tr.ob_gRA` a machine. eSSL's own Online / Offline word decides the status; the last ping gives "down since". Its log is `web-agent.log` beside the script.
