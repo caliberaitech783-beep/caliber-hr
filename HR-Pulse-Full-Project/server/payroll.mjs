@@ -12,6 +12,7 @@ import {messFor} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {loadHeads,loadActiveEntries,headsFor,personSkill} from './salary-heads.mjs';
 import {isSiteStaffScheme} from './salary-classification.mjs';
+import {reportBankDetails} from './employee-master-register.mjs';
 
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 // OT is not calculated for now (owner, 2 Dec 2026: "remove OT from HR Pulse payroll processing", after Pulse-II's
@@ -393,12 +394,28 @@ async function siteInScope(db,scope,siteId){
   return site;
 }
 const validMonth=month=>{if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month??'')))throw fail('Choose the payroll month.');return String(month);};
-export async function bulkOne(db,profile,employee,month,run=payroll){
+/* No bank details, no payslip (owner, 21 Dec 2026: "if the bank details are not showing … it should get an error while
+   salary processing as no bank details"; of the choices, "Yes, build it": Bulk payslips lists such people and does
+   not generate their payslip until it is entered). Read as the Employee Master's Bank Details shows it: the joining
+   form first, then the one Employee Master line of the number with its workbook columns. */
+export const NO_BANK_REASON='No bank details. Enter the bank name, IFSC code and account no. in Employee Master (or from HR Analytics), then generate again.';
+export async function bankOnRecord(db,employee){
+  const form=(await db.query("SELECT data->'officeData' AS office FROM hr_records WHERE id=$1 AND kind='employees'",[employee.id])).rows[0]?.office??{};
+  const own=key=>String(form?.[key]??'').trim();
+  if((own('New Account No')||own('Bank Account No'))&&own('IFSC Code'))return true;
+  const number=employeeNumber(employee.code);
+  const lines=number?(await db.query("SELECT data FROM hr_employee_master_register WHERE hr_employee_number(data->>'employeeId')=$1 LIMIT 2",[number])).rows:[];
+  if(lines.length!==1)return false;
+  const bank=reportBankDetails(lines[0].data??{});
+  return Boolean((own('New Account No')||own('Bank Account No')||bank.accountNo.trim())&&(own('IFSC Code')||bank.ifscCode.trim()));
+}
+export async function bulkOne(db,profile,employee,month,run=payroll,bank=async()=>true){
   const row={code:employee.code,name:employee.name},params=new URLSearchParams({employee:employee.id,month});
   const skip=reason=>({...row,status:'skipped',reason});
   const data=await run(db,profile,'GET',params,{});
   if(data.slip) return {...row,status:'already'};
   if(data.exitMonth&&month>=data.exitMonth) return skip('Payroll is closed by the full and final settlement.');
+  if(!(await bank(db,employee))) return skip(NO_BANK_REASON);
   if(!data.preview) return skip(data.salaryHeads?.error?`Salary Head Master: ${data.salaryHeads.error}`:'No salary structure for this month.');
   const structureMonth=data.history.find(s=>s.month<=month)?.month??null;
   if(data.inputs.paidDays===undefined||data.inputs.paidDays===null){
@@ -421,7 +438,7 @@ export async function bulkFinalize(db,profile,scope,input,run=payroll){
   const page=people.slice(offset,offset+BULK_PAGE),results=[];
   for(const person of page){
     await db.query('SAVEPOINT payroll_bulk_one');
-    try{results.push(await bulkOne(db,profile,person,month,run));await db.query('RELEASE SAVEPOINT payroll_bulk_one');}
+    try{results.push(await bulkOne(db,profile,person,month,run,bankOnRecord));await db.query('RELEASE SAVEPOINT payroll_bulk_one');}
     catch(e){await db.query('ROLLBACK TO SAVEPOINT payroll_bulk_one');results.push({code:person.code,name:person.name,status:'skipped',reason:e.status?e.message:'Could not be generated: '+(e.message||'error')});}
   }
   const count=s=>results.filter(r=>r.status===s).length;

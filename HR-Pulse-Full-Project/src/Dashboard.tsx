@@ -7,6 +7,7 @@ import WorkingNow from './WorkingNow';
 import DriverMaster from './DriverMaster';
 import BiometricLive from './BiometricLive';
 import LicenceCompliance from './LicenceCompliance';
+import PersonForm from './PersonForm';
 import LicenceUpdate from './LicenceUpdate';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -55,7 +56,7 @@ type Badge={n:number;tone?:string};
 type Board={tab?:string;asOf?:string;month?:string;months?:{key:string;label:string}[];sites?:{id:string;name:string}[];site?:string;hero?:Item[];badges?:Record<string,Badge>;sections?:Section[];
   period?:{months:number;label:string}};
 export type DetailSection={title:string;note?:string;empty?:string;toneKey?:string;items?:Item[];columns?:Column[];rows?:Row[]};
-export type Detail={name:string;sub?:string;hint?:string;chips?:{text:string;tone?:string}[];sections?:DetailSection[];timeline?:{label:string;note?:string;state:string}[];timelineNote?:string;links?:{label:string;open:ListSpec}[]};
+export type Detail={name:string;sub?:string;hint?:string;chips?:{text:string;tone?:string}[];sections?:DetailSection[];timeline?:{label:string;note?:string;state:string}[];timelineNote?:string;links?:{label:string;open:ListSpec}[];form?:string};
 export type Listing={title:string;columns:Column[];rows:Row[];total:number;note?:string;breakups?:{title:string;items:Item[]}[];detail?:Detail};
 export type Open=(spec:ListSpec)=>void;
 
@@ -277,6 +278,8 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
       .catch(problem=>{if(active)setError((problem as Error).message);});
     return()=>{active=false;};
   },[grant,asked,month,site,kind,again]);
+  /* What was saved is said on the card or list it was saved from, not on the next one opened. */
+  useEffect(()=>{setSaved('');},[asked]);
   const hasLicence=Boolean(data?.rows.some(row=>row.licence));
   useEffect(()=>{
     if(!hasLicence)return;
@@ -305,7 +308,10 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
         {top.spec.k==='pay'&&drill&&<div className="dash-ptabs" role="group" aria-label="Lists of this site">{drill.map(([key,label])=><button key={key} type="button" className={top.spec.list===key?'on':''} aria-pressed={top.spec.list===key} onClick={()=>setTrail(current=>[...current.slice(0,-1),{spec:{...top.spec,list:key},title:''}])}>{label}</button>)}</div>}
       </div>
       <div className="dash-pbody">
-        {error?<p role="alert" className="error">{error}</p>:!data?<p role="status">Reading…</p>:detail?<DetailView detail={detail} open={push}/>:<>
+        {error?<p role="alert" className="error">{error}</p>:!data?<p role="status">Reading…</p>:detail?<>
+          {saved&&<p className="dash-lic-done" role="status">{saved}</p>}
+          {detail.form&&<PersonForm key={detail.form+':'+again} grant={grant} person={detail.form} onSaved={done=>{setSaved(`Saved: ${done.fields.join(', ')} of ${done.code} ${done.name}. Employee Master now shows it.`);setAgain(count=>count+1);}}/>}
+          <DetailView detail={detail} open={push}/></>:<>
           {(data.breakups||[]).map(group=><div className="dash-psec" key={group.title}><h4>{group.title} · click one to narrow down</h4><Bars items={group.items} open={push}/></div>)}
           {saved&&<p className="dash-lic-done" role="status">{saved}</p>}
           {licence&&<LicenceUpdate key={licence} grant={grant} person={licence} onClose={()=>setLicence('')} onWaiting={(person,on)=>setWaiting(current=>{const next=new Set(current);if(on)next.add(person);else next.delete(person);return next;})}

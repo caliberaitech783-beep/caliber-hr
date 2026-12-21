@@ -17,6 +17,7 @@ import {createAnalytics} from './hr-analytics.mjs';
 import {createDriverMaster,DRIVER_REPORTS} from './driver-master.mjs';
 import {createLicenceCompliance,LICENCE_REPORTS} from './licence-compliance.mjs';
 import {createLicenceUpdate} from './licence-update.mjs';
+import {createPersonForm,mayEditPerson} from './person-form.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
 /* HR Analytics (owner, 15 Dec 2026): the Dashboard and HR Analytics as one page of eleven tabs, merged() below. */
@@ -89,7 +90,7 @@ export function createPayrollReader({request=fetch,key=()=>process.env.MIS_SYNC_
   };
 }
 
-export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error}={}){
+export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined}={}){
   const keep=keeper(now);
 
   async function context(profile,params){
@@ -844,7 +845,9 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     sections.push({title:`Requests, waiting or from ${monthWords(ctx.month)} on`,empty:'No leave, out duty or gate pass request in this period.',toneKey:'status',
       columns:[['kind','Type'],['code','No.'],['from','From'],['to','To'],['detail','Detail'],['status','Status']].map(([key,label])=>({key,label})),rows:mine});
     const chips=[{text:person.gone?'Left':'Active',tone:person.gone?'bad':'good'},...documents.filter(one=>one.tone==='bad').map(one=>({text:one.label+' expired',tone:'bad'})),...(!person.bank?[{text:'No bank account',tone:'warn'}]:[])];
-    return {title:person.name,columns:[],rows:[],total:0,detail:{name:person.name,sub:[person.code,person.designation,person.site].filter(Boolean).join(' · '),chips,sections,hint:'To change anything, open this person in Employee Master.'}};
+    return {title:person.name,columns:[],rows:[],total:0,detail:{name:person.name,sub:[person.code,person.designation,person.site].filter(Boolean).join(' · '),chips,sections,hint:'To change anything, open this person in Employee Master.',
+      // The form on the card (person-form.mjs): only the id is sent here; the numbers are read by the form, for a login that may edit.
+      ...(mayEditPerson(ctx.profile)?{form:person.id}:{})}};
   }
   /** One request: what was asked, and where its approval stands, step by step. */
   async function requestCard(ctx,spec){
@@ -944,5 +947,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   const hrAnalytics=async(profile,params)=>analytics.tab(await context(profile,new URLSearchParams({site:String(params.get('site')||'')})),params);
   /* Update licence (licence-update.mjs): the lists' own reading of the people, dropped once a licence is saved. */
   const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>keep.forget('people')});
-  return {dashboard,dashboardList,hrAnalytics,...licenceUpdate};
+  // The employee's form on the person card (person-form.mjs): saved where the Employee Master reads, then the people are read again.
+  const personForm=createPersonForm(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>keep.forget('people'),writeJoined});
+  return {dashboard,dashboardList,hrAnalytics,...licenceUpdate,...personForm};
 }
