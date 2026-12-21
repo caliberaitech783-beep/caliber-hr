@@ -349,7 +349,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(path==='/api/person-form'&&req.method==='GET')result=await service.personForm(profile,url.searchParams);
       else if(path==='/api/person-form'&&req.method==='POST')result=await service.personFormSave(profile,await body(req,40_000));
       else if(path==='/api/licence-updates'&&req.method==='GET')result=await service.licenceUpdates(profile,url.searchParams);
-      else if(path==='/api/licence-updates'&&req.method==='POST')result=await service.licenceUpdateAction(profile,await body(req,8_000));
+      else if(path==='/api/licence-updates'&&req.method==='POST')result=await service.licenceUpdateAction(profile,await body(req,40_000));
       else if(path==='/api/hr-analytics'&&req.method==='GET')result=await service.hrAnalytics(profile,url.searchParams);
       else if(path==='/api/request-preview'&&req.method==='GET')result=await service.requestPreview(profile,url.searchParams);
       else if(path==='/api/transfer-options'&&req.method==='GET')result=await service.transferOptions(profile,url.searchParams);
