@@ -16,7 +16,8 @@
      Employee saves them (service.mjs writeJoinedFromMaster: its checks, version, audit, Pulse-II's change feed);
    - a person with an Excel line: designation and the bank on the line itself; UAN, PAN, VTC and the reference as an
      Edit of the workbook column (sourceOverrides), under the column the line's workbook already uses, else the
-     Employee Master tab's own column.
+     Employee Master tab's own column. Department, Employee category and Working hours (added 21 Dec 2026) are on the
+     line itself; Resident is a workbook column (RESIDENT). Camp / Non-Camp of the mess is not changed by Resident here.
    A person with both gets both, so the two never disagree. The audit says who changed what (PERSON_FORM_SAVED; bank,
    UAN and PAN by name only, never the number), and a changed bank account is told to the Directors by the Audit Trail
    as any bank change is. A box that holds a value cannot be emptied here.
@@ -45,6 +46,7 @@ import {loadPeople, isoDate, needsLicence} from './dashboard-data.mjs';
 import {reportBankDetails} from './employee-master-register.mjs';
 import {SITE_STAFF_REGIONAL_HR, siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {queueTelegram} from './telegram.mjs';
+import {currentWorkingHours, hoursLabel, loadWorkingHours, normalizeWorkingHours, workingHoursProblem} from './working-hours.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const text = value => value === null || value === undefined ? '' : String(value).trim();
@@ -55,6 +57,11 @@ const showDay = day => ISO.test(day || '') ? `${day.slice(8, 10)}-${day.slice(5,
 /** The boxes: label, the joining form's heading(s), the workbook columns that hold it (the first is the one written when the line has none). */
 export const PERSON_FORM_FIELDS = Object.freeze({
   designation: {label: 'Designation', office: ['Designation *'], line: 'designation'},
+  // Added on the owner's word, 21 Dec 2026 ("in this form also add working hours, resident employee category, department").
+  department: {label: 'Department', office: ['Department *', 'Department'], line: 'department'},
+  category: {label: 'Employee category', office: ['Employee Category'], line: 'category'},
+  workingHours: {label: 'Working hours', office: ['Working Hours *'], line: 'workingHours'},
+  resident: {label: 'Resident', office: ['Resident'], source: ['RESIDENT', 'RESIDENTTYPE', 'RESIDENTCATEGORY']},
   uan: {label: 'UAN', office: ['UAN', 'UAN No.'], source: ['UAN', 'UANNO', 'UANNUMBER']},
   pan: {label: 'PAN', office: ['PAN No.'], source: ['PANNO', 'PANCARDNUMBER', 'PAN', 'PANNUMBER', 'PANCARDNO']},
   bankName: {label: 'Bank name', office: ['Bank Name'], line: 'bankName'},
@@ -67,12 +74,19 @@ export const PERSON_FORM_FIELDS = Object.freeze({
   refName: {label: 'Reference name', office: ['Reference Name'], source: ['REFERENCENAME', 'REFERENCEBY', 'REFERREDBY', 'REFERENCE']},
 });
 export const REFERENCE_TYPES = Object.freeze(['Employee', 'Contractor', 'Local resident', 'Walk-in', 'Other']);
+export const RESIDENT_TYPES = Object.freeze(['CAMP', 'LOCAL', 'Non-local']);
+/* Working hours as the Working Hour Master names them ("12", "12 hrs" → "12 hours"); anything else as written. */
+const hoursShown = value => { const m = text(value).toLowerCase().match(/^0?(\d{1,2})(?:\.0+)?\s*(?:h|hr|hrs|hour|hours)?\.?$/); return m && Number(m[1]) >= 1 && Number(m[1]) <= 24 ? hoursLabel(Number(m[1])) : text(value); };
+const listed = (list, value) => list.find(one => one.toLowerCase() === text(value).toLowerCase());
 const SENSITIVE = new Set(['uan', 'pan', 'accountNo', 'ifscCode']);
 
 /** A typed box as it is kept; refuses what cannot be one. */
-export function cleanPersonField(field, value, today = '') {
+export function cleanPersonField(field, value, today = '', hours = currentWorkingHours()) {
   const raw = text(value).replace(/\s+/g, ' ');
   if (field === 'designation') { if (raw.length < 2 || raw.length > 80) fail('Choose the designation.'); return raw; }
+  if (field === 'department') { if (raw.length < 2 || raw.length > 80) fail('Choose the department.'); return raw; }
+  if (field === 'workingHours') { const v = normalizeWorkingHours(raw, hours); if (!v) fail(workingHoursProblem(raw, hours) || 'Choose the working hours.'); return v; }
+  if (field === 'resident') { const hit = listed(RESIDENT_TYPES, raw); if (!hit) fail('Choose the resident type from the list: CAMP, LOCAL or Non-local.'); return hit; }
   if (field === 'uan') { const v = raw.replace(/\s/g, ''); if (!/^\d{12}$/.test(v)) fail('UAN is 12 digits.'); return v; }
   if (field === 'pan') { const v = raw.replace(/\s/g, '').toUpperCase(); if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) fail('PAN is 5 letters, 4 digits and 1 letter, e.g. ABCPS1234K.'); return v; }
   if (field === 'ifscCode') { const v = raw.replace(/\s/g, '').toUpperCase(); if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(v)) fail('IFSC is 11 characters and its 5th is a zero, e.g. SBIN0001234.'); return v; }
@@ -110,13 +124,17 @@ export function personFormValues(line, form) {
     let value = '';
     for (const heading of spec.office) if (!value) value = text(office[heading]);
     if (field === 'designation' && form) value = text(form.data?.designationTitle) || value || text(form.designation);
-    if (!value && spec.line) value = text(spec.line === 'designation' ? data.designation : bank[spec.line]);
+    // As the Employee Master lists a joined employee: the department master's name first, the form's own category last.
+    if (field === 'department' && form) value = text(form.department) || value;
+    if (field === 'category' && form && !value) value = text(form.data?.category);
+    if (!value && spec.line) value = text(spec.line in bank ? bank[spec.line] : data[spec.line]);
     if (spec.source) {
       const used = spec.source.find(key => over[key]) || spec.source.find(key => src[key]);
       keys[field] = used || spec.source[0];
       if (!value && used) value = over[used] || src[used];
     }
-    values[field] = spec.date ? isoDate(value) : field === 'refType' ? (REFERENCE_TYPES.find(one => one.toLowerCase() === value.toLowerCase()) || value) : value;
+    values[field] = spec.date ? isoDate(value) : field === 'refType' ? (listed(REFERENCE_TYPES, value) || value) : field === 'resident' ? (listed(RESIDENT_TYPES, value) || value)
+      : field === 'workingHours' ? hoursShown(value) : value;
   }
   return {values, keys};
 }
@@ -145,8 +163,8 @@ export function personOtpMessages({rows, otp, requestedBy, minutes = PERSON_OTP_
   return parts.length > 1 ? parts.map((text, index) => `${text}\n\n(part ${index + 1} of ${parts.length})`) : parts;
 }
 
-/** deps: now(), people() → loadPeople's answer, saved() after the Employee Master changed, writeJoined (service.mjs writeJoinedFromMaster), notify(db,key,usernames,message). */
-export function createPersonForm(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {}, writeJoined,
+/** deps: hours() → the Working Hour Master's active hours; now(), people() → loadPeople's answer, saved() after the Employee Master changed, writeJoined (service.mjs writeJoinedFromMaster), notify(db,key,usernames,message). */
+export function createPersonForm(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {}, writeJoined, hours = () => loadWorkingHours(pool),
   notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt')} = {}) {
   const indiaDay = () => new Date(now() + 19_800_000).toISOString().slice(0, 10);
   const showTime = at => { const t = new Date(new Date(at).getTime() + 19_800_000).toISOString(); return `${t.slice(8, 10)}-${t.slice(5, 7)}-${t.slice(0, 4)}, ${t.slice(11, 16)}`; };
@@ -175,8 +193,9 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
   async function records(db, person, lock = '') {
     const line = person.source === 'register' ? (await db.query(`SELECT id::text AS id,version,data FROM hr_employee_master_register WHERE id::text=$1 ${lock}`, [person.id])).rows[0] : null;
     const formId = person.joinedId || (person.source === 'joining' ? person.id : '');
-    const form = formId ? (await db.query(`SELECT e.id::text AS id,e.version,e.status,e.data,des.name AS designation FROM hr_records e
-      LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId' WHERE e.id::text=$1 AND e.kind='employees'`, [formId])).rows[0] : null;
+    const form = formId ? (await db.query(`SELECT e.id::text AS id,e.version,e.status,e.data,des.name AS designation,dep.name AS department FROM hr_records e
+      LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
+      LEFT JOIN hr_records dep ON dep.kind='departments' AND dep.id::text=e.data->>'departmentId' WHERE e.id::text=$1 AND e.kind='employees'`, [formId])).rows[0] : null;
     if (!line && !form) fail('The Employee Master record of this employee was not found.', 404);
     return {line, form};
   }
@@ -204,7 +223,8 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const kept = (await pool.query(`SELECT * FROM hr_person_form_requests WHERE person_key=$1 AND status='WAITING' ORDER BY requested_at DESC LIMIT 1`, [keyOf(person)])).rows[0];
     const batch = kept?.batch_id ? (await liveBatches(pool)).get(kept.batch_id) : null;
     return {person: {id: person.id, code: person.code, name: person.name, site: siteName, gone: Boolean(person.gone), source: form ? 'Joining form' : 'Imported from Excel'},
-      values, line: line?.version ?? null, form: form?.version ?? null, referenceTypes: REFERENCE_TYPES, today: indiaDay(), rhr: personFormRhr(site?.code || '').map(r => r.name),
+      values, line: line?.version ?? null, form: form?.version ?? null, referenceTypes: REFERENCE_TYPES, residentTypes: RESIDENT_TYPES,
+      workingHours: (await hours().catch(() => currentWorkingHours())).map(hoursLabel), today: indiaDay(), rhr: personFormRhr(site?.code || '').map(r => r.name),
       // The change waiting for the RHR's OTP: shown to this login because it may edit the form itself.
       waiting: kept ? {id: kept.id, fields: labelsOf(kept.changes), values: Object.fromEntries(Object.entries(kept.changes).map(([field, change]) => [field, change.to])),
         requestedBy: kept.requested_name || kept.requested_by, at: showTime(kept.requested_at), note: kept.note || '', batch: batch ? batchView(batch, profile) : null} : null,
@@ -213,14 +233,14 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
   }
 
   /** The boxes typed that differ from the record, cleaned; refuses what cannot be saved. */
-  function plan(line, form, typed) {
+  function plan(line, form, typed, allowed) {
     const {values: before, keys} = personFormValues(line, form), today = indiaDay(), changed = {};
     for (const field of Object.keys(PERSON_FORM_FIELDS)) {
       if (!Object.hasOwn(typed, field)) continue;
       const raw = text(typed[field]);
       if (raw === before[field]) continue;
       if (!raw) { if (before[field]) fail(`${PERSON_FORM_FIELDS[field].label} cannot be emptied here. Type the right value, or clear it in Employee Master › Edit.`); continue; }
-      const value = cleanPersonField(field, raw, today);
+      const value = cleanPersonField(field, raw, today, allowed);
       if (value !== before[field]) changed[field] = value;
     }
     if (!Object.keys(changed).length) fail('Make a change before saving.');
@@ -262,13 +282,13 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const {person, site, siteName} = await personOf(profile, input?.person);
     if (person.gone) fail('This employee has left. Their details are changed in Employee Master › Edit.', 409);
     const typed = input?.fields && typeof input.fields === 'object' && !Array.isArray(input.fields) ? input.fields : fail('Invalid request.');
-    const key = keyOf(person), id = randomUUID();
+    const key = keyOf(person), id = randomUUID(), allowed = Object.hasOwn(typed, 'workingHours') ? await hours() : undefined;
     const out = await tx(async db => {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['person-form:' + key]);
       const {line, form} = await records(db, person);
       if (line && input.line !== line.version) fail('This employee was changed while the form was open. Close it and open it again.', 409);
       if (form && input.form !== form.version) fail('The joining form of this employee changed while the form was open. Close it and open it again.', 409);
-      const {before, changed} = plan(line, form, typed);
+      const {before, changed} = plan(line, form, typed, allowed);
       const changes = Object.fromEntries(Object.entries(changed).map(([field, to]) => [field, {from: before[field], to}]));
       // One change waits per employee: a new one replaces it (an OTP already out no longer saves the old one).
       await db.query(`UPDATE hr_person_form_requests SET status='REPLACED',batch_id=NULL WHERE person_key=$1 AND status='WAITING'`, [key]);
