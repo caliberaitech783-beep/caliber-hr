@@ -67,6 +67,10 @@ export async function dashboardScenario(pool){
   await pool.query('INSERT INTO hr_dat_locks(site_id,day,locked_by) VALUES($1,$2::date,$3)',[majri.id,month+'-01','majri.hr']);
   for(const [who,status] of [['a','P'],['b','P*'],['c','A'],['d','PL']])await pool.query('INSERT INTO hr_dat_final(site_id,day,person_key,status) VALUES($1,$2::date,$3,$4)',[majri.id,month+'-01',who,status]);
   await pool.query(`INSERT INTO hr_dat_edit_requests(id,site_id,from_day,to_day,changes,expires_at,requested_by,requested_name) VALUES($1,$2,$3::date,$3::date,'[]',now()+interval '1 hour','majri.hr','Majri HR')`,[id(700),majri.id,month+'-01']);
+  // Biometric status: a file that holds the 1st and reaches past it, the manual sheet of the 1st and one P* change on it.
+  await pool.query(`INSERT INTO hr_dat_imports(machine_key,site_id,site_name,file_name,file_lines,added,from_day,to_day,imported_by,finished) VALUES($1,$2,$3,'1_attlog.dat',40,38,$4::date,$5::date,'majri.hr',true)`,[majri.id+':1',majri.id,majri.name,addDays(month+'-01',-3),today]);
+  await pool.query(`INSERT INTO hr_dat_manual(site_id,emp_id,day,mark,uploaded_by) VALUES($1,'CMPL101',$2::date,'P','majri.hr')`,[majri.id,month+'-01']);
+  await pool.query(`INSERT INTO hr_dat_corrections(site_id,biometric_id,day,remark,edited_by) VALUES($1,'7',$2::date,'Punch missed','office.hr')`,[majri.id,month+'-01']);
   await pool.query(`INSERT INTO hr_dat_deputations(id,register_id,employee_code,name,home_site_id,work_site_id,machine_id,match_key,from_date,to_date,added_by) VALUES($1,$2,'CMPL201','Vijay Patel',$3,$4,'1','k',$5::date,$6::date,'t')`,[id(701),id(201),sasti.id,majri.id,yesterday,addDays(today,5)]);
   // Money HR Pulse keeps, an asset, the Mess Master, the audit record, a trial form, a telegram flow.
   await pool.query(`INSERT INTO hr_loans(id,employee_number,employee_id,site_id,loan_type,sanction_date,issue_date,amount,start_month,instalments,emi,first_part,added_by) VALUES($1,'101','CMPL101',$2,'Loan',$3::date,$3::date,10000,$4,10,1000,1000,'t')`,[id(800),majri.id,today,month]);
@@ -148,6 +152,25 @@ export async function dashboardScenario(pool){
   assert.equal(part(every.people,'Details missing'),undefined);
   assert.ok(part(every.documents,'Details missing, site-wise'));
   assert.deepEqual(every.attendance.sections.filter(one=>one.type==='heading').map(one=>one.title.split(' ·')[0]),['Today','Month by month']);
+  // Biometric status (owner, 21 Dec 2026): first on the Attendance tab; a site opens its days, a day its files and changes.
+  const status=part(every.attendance,'Biometric status');
+  assert.equal(every.attendance.sections[0],status);
+  assert.equal(status.type,'biostatus');
+  assert.deepEqual(status.items.map(item=>item.label),['.DAT files imported','Site-days imported','Manual attendance uploaded','Rectified (P*)','Site-days locked']);
+  if(today>month+'-01'){
+    const line=status.rows.find(row=>row.site===majri.name);
+    assert.deepEqual([line.machines,line.files,line.rectified,line.locked.split(' ')[0],line.manual.split(' ')[0]],[1,1,1,'1','1']);
+    const days=await list(admin,line.list),first=days.rows[0];
+    assert.deepEqual([first.file,first.fileMark,first.manual,first.rectified,first.locked,first.status],['1 of 1 machine','y','Uploaded','1 changed to P*','Locked','Locked']);
+    const one=await list(admin,first.open);
+    assert.equal(one.detail.sections[0].rows[0].file,'1_attlog.dat');
+    assert.equal(one.detail.sections[2].rows[0].remark,'Punch missed');
+    assert.equal(one.detail.links[0].open.k,'dayMarks');
+    assert.equal(status.rows.find(row=>row.site===sasti.name).files,0);
+    assert.match(JSON.stringify(part(overview,'Needs your attention').items),/biometric days of .* not locked yet/);
+    await assert.rejects(list(majriHr,{k:'bioDays',site:sasti.id}),{status:403});
+    await assert.rejects(list(majriHr,{k:'bioDay',site:sasti.id,day:month+'-01'}),{status:403});
+  }
   assert.ok(part(every.leave,'Leave and out duty, site-wise').columns.some(column=>column.key==='p_leave'));
   // Kind of work: the other kind's people, requests and locked days are left out of every figure.
   const driving=await tab(admin,'overview',{kind:'driving'}),others=await tab(admin,'overview',{kind:'others'});

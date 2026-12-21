@@ -210,3 +210,22 @@ export async function loadAttendance(pool,{month,today},log){
   ]);
   return {machines,locks,finals,finalDays,punched,edits,editWaiting,corrections,exceptions,deputations,tripDays,since};
 }
+
+/** Biometric status (biometric-status.mjs, owner 21 Dec 2026): the month's .DAT files, manual sheets, P* changes, changes
+    waiting for an OTP and locks, as site and day lines. The punches themselves are never read for it. */
+export async function loadBiometricStatus(pool,{month},log){
+  const read=reader(pool,log),from=month+'-01',until=nextMonth(month)+'-01';
+  const [files,manual,changed,waiting,locks]=await Promise.all([
+    read('dat files of the month',`SELECT machine_key,site_id::text AS site_id,file_name,file_lines,added,to_char(from_day,'YYYY-MM-DD') AS from_day,to_char(to_day,'YYYY-MM-DD') AS to_day,imported_by,imported_at
+       FROM hr_dat_imports WHERE from_day<$2::date AND to_day>=$1::date ORDER BY imported_at LIMIT 20000`,[from,until]),
+    read('manual sheets of the month',`SELECT site_id::text AS site_id,to_char(day,'YYYY-MM-DD') AS day,count(*)::int AS n,max(uploaded_by) AS by,max(uploaded_at) AS at,max(file_name) AS file
+       FROM hr_dat_manual WHERE day>=$1::date AND day<$2::date GROUP BY 1,2`,[from,until]),
+    read('p* changes of the month',`SELECT site_id::text AS site_id,to_char(day,'YYYY-MM-DD') AS day,count(*)::int AS n,max(edited_by) AS by,max(edited_at) AS at
+       FROM hr_dat_corrections WHERE day>=$1::date AND day<$2::date GROUP BY 1,2`,[from,until]),
+    read('changes waiting for an otp',`SELECT r.site_id::text AS site_id,c->>'date' AS day,count(*)::int AS n,max(COALESCE(NULLIF(r.requested_name,''),r.requested_by)) AS by
+       FROM hr_dat_edit_requests r,jsonb_array_elements(CASE WHEN jsonb_typeof(r.changes)='array' THEN r.changes ELSE '[]'::jsonb END) c
+       WHERE r.status='PENDING' AND r.action='CHANGES' AND r.expires_at>now() AND r.to_day>=$1::date AND r.from_day<$2::date GROUP BY 1,2`,[from,until]),
+    read('locks of the month',`SELECT site_id::text AS site_id,to_char(day,'YYYY-MM-DD') AS day,locked_by,locked_at FROM hr_dat_locks WHERE day>=$1::date AND day<$2::date`,[from,until]),
+  ]);
+  return {files,manual,changed,waiting,locks};
+}

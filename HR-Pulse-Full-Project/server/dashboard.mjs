@@ -10,7 +10,8 @@ import {siteIds,isAllSiteAdmin} from './scope.mjs';
 import {grantedMenus} from './modules.mjs';
 import {stepLabel} from './request-progress.mjs';
 import {managementModules} from './management-modules.mjs';
-import {istDay,addDays,monthOf,nextMonth,monthsBack,isoDate,keeper,loadPeople,loadRequests,loadAttendance,reader} from './dashboard-data.mjs';
+import {istDay,addDays,monthOf,nextMonth,monthsBack,isoDate,keeper,loadPeople,loadRequests,loadAttendance,loadBiometricStatus,reader} from './dashboard-data.mjs';
+import {createBiometricStatus} from './biometric-status.mjs';
 import {createMoreLists,MARKS,TRIALS_SQL,TRIAL_STAGES,TRIAL_ROLES} from './dashboard-lists.mjs';
 import {createAnalytics} from './hr-analytics.mjs';
 import {createDriverMaster,DRIVER_REPORTS} from './driver-master.mjs';
@@ -125,6 +126,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
         finals:data.finals&&added(data.finals.filter(row=>kind==='all'||!row.kind||row.kind===kind),['site_id','status'],['n']),
         finalDays:data.finalDays&&added(data.finalDays.filter(row=>kind==='all'||!row.kind||row.kind===kind),['site_id','day'],['present','n']),
         deputations:keepKind(data.deputations)})),
+      biometric:()=>keep('biometric:'+month,LIVE_KEEP_MS,()=>loadBiometricStatus(pool,{month},log)),
       read:reader(pool,log)};
   }
 
@@ -195,6 +197,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     if(old.length)warn.push({tone:'warn',text:old.length===1?'1 approval is waiting for more than a week':`${old.length} approvals are waiting for more than a week`,sub:top(tally(old,row=>kindName(row.kind)),4).map(([kind,count])=>`${kind} ${count}`).join(' · '),n:old.length,list:{k:'waiting',age:'d8'}});
     const editWaiting=(attendance.editWaiting||[]).filter(row=>ctx.inScope(row.site_id));
     if(editWaiting.length)warn.push({tone:'warn',text:editWaiting.length===1?'1 attendance rectification request is waiting for an OTP':`${editWaiting.length} attendance rectification requests are waiting for an OTP`,sub:'Attendance tab',n:editWaiting.length,list:{k:'rectification'}});
+    const notLocked=await bio.alert(ctx);
+    if(notLocked)warn.push(notLocked);
     const noBank=active.filter(person=>!person.bank).length;
     if(noBank)warn.push({tone:'warn',text:noBank===1?'1 active employee has no bank account on record':`${noBank} active employees have no bank account on record`,sub:'Salary cannot be paid into a bank for them',n:noBank,list:{k:'people',f:'noBank'}});
     warn.sort((a,b)=>(a.tone==='bad'?0:1)-(b.tone==='bad'?0:1));
@@ -311,6 +315,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     const trips=(data.tripDays||[]).filter(row=>ctx.everything||ctx.sites.some(site=>lower(site.name)===lower(row.site)));
     out.push(data.tripDays?table(`Trip card days kept from Pulse-II, ${monthWords(month)}`,[['site','Site'],['days','Days saved',1],['at','Last saved']],trips.map(row=>({site:row.site,days:row.n,at:showTime(row.saved_at),list:{k:'tripDays',name:String(row.site).slice(0,120)}})),
       {width:'half',empty:'No trip card day of this month is kept yet.'}):notRead('Trip card days kept from Pulse-II',{width:'half'}));
+    out.push(await bio.section(ctx));
     out.push(notKept('Late coming, shift-wise count and overtime','HR Pulse does not keep these. The .DAT rules give P, HD or A from the hours worked and do not mark a late arrival; shifts are not linked to biometric punches; and overtime is not calculated here (it is worked out from trip cards in Pulse-II).'));
     return out;
   }
@@ -686,7 +691,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     if(key==='attrition')return A.attrition(ctx,w,people);
     if(key==='attendance'){
       const d=await attendanceTab(ctx),a=await A.attendance(ctx,w);
-      return [heading('Today'),d.find(section=>section.type==='tiles'),find(d,'Biometric attendance, site-wise'),find(d,'Present %, locked days'),find(d,'Biometric machines'),find(d,'Rectification,'),
+      return [find(d,'Biometric status'),heading('Today'),d.find(section=>section.type==='tiles'),find(d,'Biometric attendance, site-wise'),find(d,'Present %, locked days'),find(d,'Biometric machines'),find(d,'Rectification,'),
         find(d,'Rectification requests waiting'),find(d,'Trip card days'),heading(`Month by month · ${w.label}`),lone(a),a.find(section=>section.type==='tiles'),find(a,'Absent by month'),find(a,'Locked days, by month'),
         find(a,'Absent by day of the week'),find(d,'Late coming')].filter(Boolean);
     }
@@ -787,6 +792,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     if(spec.k==='person')return personCard(ctx,spec);
     if(spec.k==='request')return requestCard(ctx,spec);
     if(spec.k==='trial')return more.trialCard(ctx,spec);
+    if(spec.k==='bioDay')return bio.dayCard(ctx,spec);
     const got=await listOf(profile,params,ctx,spec);
     if(spec.k==='pay')return {...got,total:got.rows.length,rows:got.rows.slice(0,LIST_LIMIT)};
     // A list asked for one site holds that site only; a list of several sites says how many each has, and a list of
@@ -879,6 +885,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     if(analysed)return analysed;
     const extra=await more.moreLists(profile,params,ctx,spec);
     if(extra)return extra;
+    const status=await bio.lists(ctx,spec);
+    if(status)return status;
     if(spec.k==='people')return peopleList(ctx,spec);
     if(spec.k==='docs'){
       const rows=documentsDue(ctx).filter(one=>(!spec.doc||one.key===spec.doc)&&(spec.state==='soon'?['expired','30'].includes(one.state):one.state===spec.state)&&(!spec.site||one.person.siteId===spec.site)&&(!spec.group||one.person.group===spec.group)).sort((a,b)=>a.day.localeCompare(b.day));
@@ -926,6 +934,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     }
     fail('This list is not known.');
   }
+  const bio=createBiometricStatus({fail,answer,showDay,showTime,sum,monthWords});
   const more=createMoreLists({fail,answer,showDay,showTime,rupees,number,sum,tally,top,lower,kindName,monthWords,ageWords,statusOf,waitingOf,payrollRead,now,HEADS});
   const analytics=createAnalytics({keep,now,payrollRead,fail,answer,showDay,showTime,rupees,number,sum,tally,top,monthWords,openOf:(ctx,code)=>more.openOf(ctx,code),daysBetween,bandOf,SERVICE_BANDS,AGE_BANDS,MISSING_DETAILS});
   const driverMaster=createDriverMaster({now,salarySheet,fail,answer,showDay,monthWords,log});
