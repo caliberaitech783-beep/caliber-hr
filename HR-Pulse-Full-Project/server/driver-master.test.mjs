@@ -1,7 +1,7 @@
 // Serial No. 1, Driver Master Details (driver-master.mjs). Every person and salary sheet below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createDriverMaster,categoryOf,loadUpdated,updatedLabel,missingOf,SCREEN_SOURCES,UPDATED_SQL,UPDATED_FROM} from './driver-master.mjs';
+import {createDriverMaster,categoryOf,loadSaves,SAVES_SQL,loadUpdated,updatedLabel,missingOf,SCREEN_SOURCES,UPDATED_SQL,UPDATED_FROM} from './driver-master.mjs';
 import {groupOf,istDay} from './dashboard-data.mjs';
 
 const NOW=Date.parse('2026-12-28T06:00:00Z');
@@ -17,11 +17,12 @@ const line=(number,more={})=>({number:String(number),employeeId:'CMLL'+number,na
 const NOV={'Majri OB|2026-11|HPC':[1,2,4,5].map(n=>line(n)),'Majri OB|2026-11|FIX':[line(6),line(7),line(77),line(50,{payableDays:0,toPay:0})],'Sasti OB|2026-11|HPC':[line(9),line(10)]};
 const DEC_MAJRI={'Majri OB|2026-12|HPC':[line(1),line(2),line(3)],'Majri OB|2026-12|FIX':[line(6,{payableDays:0,toPay:0})]};
 const DEC_SASTI={'Sasti OB|2026-12|HPC':[line(7),line(8),line(10)]};
-function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down='',at=()=>NOW,updated}={}){
+function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down='',at=()=>NOW,updated,saves}={}){
   const asked=[],base={sites:SITES,people:PEOPLE,byId:new Map(PEOPLE.map(one=>[one.id,one]))},ids=new Set(sites.map(one=>one.id));
   const people=PEOPLE.filter(one=>ids.has(one.siteId));
   const ctx={profile:{actor:'x',permissions:{hrDesktopAccess:menus}},today:istDay(NOW),base,sites,people,active:people.filter(one=>!one.gone),
     ...(updated===undefined?{}:{updated:async()=>updated}),
+    ...(saves===undefined?{}:{saves:async()=>saves}),
     requests:async()=>({leave:[{status:'APPROVED',employeeId:PEOPLE[4].id,fromDate:'2026-11-28',toDate:'2026-12-20'},{status:'PENDING',employeeId:PEOPLE[5].id,fromDate:'2026-12-01',toDate:'2026-12-20'}]})};
   const board=createDriverMaster({now:at,log:()=>{},showDay:day=>day,monthWords:month=>month,fail:message=>{throw new Error(message);},
     answer:(title,columns,rows)=>({title,columns,rows}),salarySheet:async(site,month,scheme)=>{asked.push(site+month+scheme);if(site===down)throw new Error('down');const lines=sheets[`${site}|${month}|${scheme}`];return lines?{run:{calcNo:'1'},lines}:{run:null};}});
@@ -135,4 +136,48 @@ test('a month before the first or after today is not asked for; sheets are read 
   assert.equal((await one.report('left-added',{month:'2027-03'})).month,'2026-12');
   const first=one.asked.length;assert.equal(first,28);
   clock+=6*60_000;await one.report('left-added');assert.equal(one.asked.length,first*2);
+});
+
+test('update progress: sites best first, the logins of a site, the employees of a login, and never a value',async()=>{
+  const ago=minutes=>new Date(NOW-minutes*60_000).toISOString(),save=(by,minutes,fields,n=1)=>({by,at:ago(minutes),day:istDay(NOW-minutes*60_000),n,fields});
+  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody',dlNo:'DL1',dlTill:'2030-01-01'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'};
+  // 1: complete, anita began it yesterday and bharat finished it five minutes ago. 5 (a helper, no VTC): anita today. 6: complete, never saved. 8: one box short, saved by chetan. 2 has a joining form.
+  Object.assign(PEOPLE[0],all,vtc);Object.assign(PEOPLE[4],all);Object.assign(PEOPLE[5],all,vtc);Object.assign(PEOPLE[7],all,vtc,{pan:''});
+  const saves=new Map([[PEOPLE[0].id,[save('anita',1500,['Bank name','UAN']),save('bharat',5,['PAN'],2)]],[PEOPLE[4].id,[save('anita',120,['Designation'])]],[PEOPLE[7].id,[save('chetan',3000,[])]],[PEOPLE[1].id,[save('anita',1,['UAN'])]]]);
+  const updated=new Map([...saves].map(([id,list])=>[id,{at:list[list.length-1].at,by:list[list.length-1].by,fields:[]}]));
+  try{
+    const one=make(NOV,{updated,saves}),got=await one.report('update-progress');
+    assert.equal(got.read,true);
+    assert.deepEqual(got.sites.map(line=>[line.site,line.todo,line.done,line.balance,line.partly,line.pct,line.now.join(),line.last,line.lastBy,line.lastCode]),
+      [['Majri OB',3,1,2,1,33,'bharat','5 min ago','bharat','CMLL1'],['Sasti OB',3,0,3,1,0,'','2 d ago','chetan','CMLL8']]);
+    assert.deepEqual([got.users,got.people],[[],[]]);
+    const site=await one.report('update-progress',{place:'Majri OB'});
+    assert.deepEqual(site.users.map(user=>[user.by,user.completed,user.partly,user.boxes,user.saves,user.employees,user.now,user.last,user.top.join()]),
+      [['bharat',1,0,1,2,1,true,'5 min ago','PAN'],['anita',0,1,3,2,2,false,'2 h ago','Bank name,Designation,UAN']]);
+    // A login's employees: the boxes that login changed; the balance: everybody not completed, with every box changed.
+    const hers=await one.report('update-progress',{place:'Majri OB',by:'anita'});
+    assert.deepEqual(hers.people.map(row=>[row.code,row.changed.join(),row.missing.join(),row.status,row.by]),[['CMLL1','Bank name,UAN','','Completed','bharat'],['CMLL5','Designation','VT certificate no., VTC valid upto'.replace(', ',','),'Partly','anita']]);
+    assert.deepEqual(hers.people[0].open,{k:'person',id:PEOPLE[0].id});
+    const left=await one.report('update-progress',{place:'Majri OB',by:'*'});
+    assert.deepEqual(left.people.map(row=>[row.code,row.status]),[['CMLL5','Partly'],['CMLL6','Not started']]);
+    // Today only: yesterday's saves are left out of the logins and of their employees.
+    const today=await one.report('update-progress',{place:'Majri OB',by:'anita',day:'today'});
+    assert.deepEqual(today.users.map(user=>[user.by,user.completed,user.partly,user.boxes,user.saves]),[['bharat',1,0,1,2],['anita',0,1,1,1]]);
+    assert.deepEqual(today.people.map(row=>row.code),['CMLL5']);
+    assert.deepEqual((await one.report('update-progress',{drivers:'yes'})).sites.map(line=>[line.site,line.todo,line.done]),[['Majri OB',1,1],['Sasti OB',2,0]]);
+    assert.deepEqual((await one.report('update-progress',{group:'Helpers',place:'Majri OB'})).sites.map(line=>[line.site,line.todo]),[['Majri OB',2]]);
+    assert.ok(!JSON.stringify([got,site,hers,left]).match(/100200300400|ABCPS1234K/),'no number is sent');
+    // The Audit Trail not read: said so, never noughts.
+    assert.deepEqual(await make(NOV,{updated:null,saves}).report('update-progress'),{read:false,sites:[],users:[],people:[]});
+    assert.equal((await make(NOV,{updated,saves:null}).report('update-progress')).read,false);
+  }finally{for(const index of [0,4,5,7])for(const key of [...Object.keys(all),...Object.keys(vtc)])delete PEOPLE[index][key];}
+});
+
+test('the saves of update progress are the screens\' audit lines, by line, login and India day',async()=>{
+  const asked=[],rows=[{id:'a',by:'bharat',day:'2026-12-22',n:2,at:'2026-12-22T05:00:00Z',fields:[['source:PANNO'],['bankName']]},{id:'a',by:'anita',day:'2026-12-21',n:1,at:new Date('2026-12-21T12:00:00Z'),fields:[['accountNo']]}];
+  const got=await loadSaves(async(name,sql,params)=>{asked.push([sql,params]);return rows;});
+  assert.deepEqual(got.get('a'),[{by:'anita',day:'2026-12-21',n:1,at:'2026-12-21T12:00:00.000Z',fields:['Account no.']},{by:'bharat',day:'2026-12-22',n:2,at:'2026-12-22T05:00:00.000Z',fields:['PAN','Bank name']}]);
+  assert.deepEqual(asked[0],[SAVES_SQL,[SCREEN_SOURCES,UPDATED_FROM]]);
+  assert.match(SAVES_SQL,/Asia\/Kolkata/);assert.match(SAVES_SQL,/created_at>=\$2/);
+  assert.equal(await loadSaves(async()=>null),null);
 });

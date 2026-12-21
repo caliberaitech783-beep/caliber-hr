@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: Update progress behind Imported from Excel: preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;--good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a3261f;--badbg:#fde5e3}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-top:16px;scroll-margin-top:12px}
+.head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;padding:13px 18px;border-bottom:1px solid var(--line);background:var(--soft)}
+.head h2{margin:0;font-size:17px}.head small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.step{border-left:5px solid var(--brand2)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:bottom}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+tfoot td{font-weight:700;border-top:2px solid var(--line)}
+.zero{color:#b9b2c8}
+.link{border:0;background:none;padding:0;color:var(--brand);font-weight:700;text-decoration:underline;text-underline-offset:3px;font-variant-numeric:tabular-nums;text-align:inherit}
+.link:hover{color:var(--brand2)}
+tr.picked td{background:#f4effc}
+.green{color:var(--good);font-weight:700}
+.rank{display:inline-grid;place-items:center;min-width:34px;height:30px;border-radius:9px;color:#fff;font-weight:700;background:var(--good)}
+.rank.mid{background:#b96a00}.rank.low{background:var(--bad)}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;margin:1px 2px 1px 0;white-space:nowrap}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.plain{background:var(--soft);color:var(--ink2)}
+.sub{color:var(--ink2);font-size:13px}
+.bar{display:flex;align-items:center;gap:8px;justify-content:flex-end}.bar i{flex:0 0 70px;height:8px;border-radius:9px;background:var(--line);overflow:hidden}.bar i b{display:block;height:100%;background:var(--good)}
+.back{border:1px solid #cfc5e2;background:#fff;border-radius:10px;padding:6px 12px;font-weight:600;min-height:36px}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:14px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview only.</b> Totals are the Drivers figures of your screen; the update figures, logins and employees are made up. Nothing here is connected to HR Pulse. Press any underlined figure or name.</div>
+<div class="hero"><h1>Update progress: who has updated, and what</h1>
+<p>Opens when you press an "Imported from Excel" figure of Serial No. 1, Driver Master Details. Press a site's figure for that site, or the Total for all sites.</p></div>
+
+<div class="card"><div class="head"><div><h2>Serial No. 1 · Drivers, site-wise<small>As today. Only the last column changes: its figure now opens the progress report below.</small></h2></div></div>
+ <div class="scroll"><table><thead><tr><th class="n">Sr.</th><th>Site</th><th class="n">Total drivers</th><th class="n">Joined from software</th><th class="n">Updated in software</th><th class="n">Imported from Excel</th></tr></thead><tbody id="main"></tbody><tfoot id="mainfoot"></tfoot></table></div></div>
+
+<div id="s1"></div><div id="s2"></div><div id="s3"></div>
+
+<div class="card"><div class="head"><div><h2>Points to decide before I build it<small>My suggested answer is under each. Say "Yes, build it" to take all of them, or tell me what to change.</small></h2></div></div><div class="pad">
+ <div class="q"><b>1. Where does it open?</b><span>Suggested: under the Serial No. 1 table, as steps one below the other with a Back button (the same way Biometric status opens). A site's Imported from Excel figure opens Step 2 for that site; the Total line's figure opens Step 1, all sites ranked. The names list with "Still missing" that opens today is kept: it is now behind the Balance figure.</span></div>
+ <div class="q"><b>2. Step 1, the columns</b><span>Suggested, as in your Pulse-II picture: Rank (best Done % first), Site, Working now, Last action, Last employee updated, To update (everybody who came from Excel), Completed (= Updated in software), Balance (= Imported from Excel), of which Partly filled, Done %, Status (Good 75% and above, Average 40% and above, Slow below).</span></div>
+ <div class="q"><b>3. "Working now"</b><span>Suggested: the logins that saved an employee's details at that site in the last 15 minutes. "Last action" is the time of the latest such save.</span></div>
+ <div class="q"><b>4. Step 2, who has updated</b><span>Suggested: one line per login: Employees completed, Partly filled, Boxes filled, Forms saved, Last action. An employee is "completed" by the login whose save filled the last missing detail; a login that filled some boxes before that still gets the boxes counted.</span></div>
+ <div class="q"><b>5. Step 3, what was updated</b><span>Suggested: Employee code, Name, Designation, the names of the boxes changed (Bank name, UAN, PAN…), Still missing, date and time, and Completed or Partly. Never the value of a box: no account, UAN or PAN number is shown. The name opens the person's card and form.</span></div>
+ <div class="q"><b>6. Which saves are counted?</b><span>Suggested: the same as the Updated in software column: saves on a screen of HR Pulse (the form on the card, Employee Master › Edit, Update licence) from 21 Dec 2026, 4:00 PM. An Excel upload is not counted as anybody's work.</span></div>
+ <div class="q"><b>7. Filters and print</b><span>Suggested: it follows All employees / Drivers / Not drivers, and a category's figure opens it for that category. Each step has Smart Search and Print/Export. A choice of All days / Today on Step 2 and 3, so you can see what each login did today.</span></div>
+ <div class="q"><b>8. Who sees it?</b><span>Suggested: whoever sees Serial No. 1, for their own sites. The logins' names are shown to all of them.</span></div>
+</div></div>
+
+<script>
+const BOXES=['Designation','UAN','PAN','Bank name','IFSC code','Branch','Account no.','VT certificate no.','VTC valid upto','Reference type','Reference name'];
+const NAMES=['ABDUL HAK','RAMESH YADAV','SANTOSH KUMAR','MOHD. IRFAN','DINESH PATEL','RAJU SAKET','VIJAY SINGH','SURESH KOL','ANIL VERMA','PRAMOD SAHU','LALLU PRASAD','GANESH RAUT'];
+const POSTS=['Tipper Driver','Volvo Driver','Scania Driver','Water Tanker Driver','LMV Driver'];
+/* site, total, joined, users: [login, completed, partly, boxes, forms, minutes ago] */
+const sites=[
+ ['Majri OB',740,50,[['sakibchause',212,31,1490,268,2],['priyadongre',148,22,1012,181,48],['nileshbhagat',96,9,640,109,190]]],
+ ['Dhoptala OB 2nd',414,35,[['kirankumar',121,18,822,149,0],['ganeshwankhede',88,25,655,121,4]]],
+ ['Dudhichua OB East',636,6,[['vikassingh',190,40,1320,244,1],['amitpandey',102,17,701,126,75]]],
+ ['Sasti OB',486,26,[['snehalthakre',131,20,905,160,26],['rohitmeshram',44,12,330,61,1500]]],
+ ['Gauri Pauni OB 2nd',928,24,[['pankajuike',160,52,1210,228,12],['shubhamkale',71,30,560,110,330]]],
+ ['Jayant OB',1004,20,[['adapalakshmanarao',118,61,990,196,95],['ravitiwari',40,22,340,70,2900]]],
+ ['Dudhichua OB West',518,4,[['manojshukla',38,27,360,74,1380]]],
+ ['Nagpur CO',0,0,[]]];
+const say=n=>n.toLocaleString('en-IN'),z=n=>n?say(n):'<span class="zero">0</span>';
+const ago=m=>m<1?'just now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' h ago':Math.floor(m/1440)+' d ago';
+const sum=(list,i)=>list.reduce((t,r)=>t+r[i],0);
+const rows=sites.map(([name,total,joined,users])=>{const done=sum(users,1),partly=sum(users,2),todo=total-joined,last=users.length?Math.min(...users.map(u=>u[5])):null;
+ return {name,total,joined,users,done,partly,todo,balance:todo-done,pct:todo?Math.round(done*100/todo):0,last,now:users.filter(u=>u[5]<=15).map(u=>u[0]),lastBy:users.find(u=>u[5]===last)};});
+const T=k=>rows.reduce((t,r)=>t+r[k],0);
+const el=id=>document.getElementById(id);
+let site=null,user=null;
+
+el('main').innerHTML=rows.slice().sort((a,b)=>a.name.localeCompare(b.name)).map((r,i)=>`<tr><td class="n">${i+1}</td><td><b style="color:var(--brand)">${r.name}</b></td><td class="n">${z(r.total)}</td><td class="n">${z(r.joined)}</td><td class="n green">${z(r.done)}</td><td class="n">${r.balance?`<button class="link" data-site="${r.name}">${say(r.balance)}</button>`:z(0)}</td></tr>`).join('');
+el('mainfoot').innerHTML=`<tr><td></td><td>Total</td><td class="n">${say(T('total'))}</td><td class="n">${say(T('joined'))}</td><td class="n green">${say(T('done'))}</td><td class="n"><button class="link" data-all="1">${say(T('balance'))}</button></td></tr>`;
+
+function step1(){
+ const ranked=rows.filter(r=>r.todo).sort((a,b)=>b.pct-a.pct);
+ el('s1').innerHTML=`<div class="card step" id="c1"><div class="head"><div><h2>Step 1 · All sites · update progress<small>One line per site, best first · as on 21-12-26 17:40. Press a site to see who has updated.</small></h2></div></div>
+ <div class="scroll"><table><thead><tr><th>Rank</th><th>Site</th><th>Working now</th><th>Last action</th><th>Last employee updated</th><th class="n">To update<br>(came from Excel)</th><th class="n">Completed<br>(Updated in software)</th><th class="n">Balance<br>(Imported from Excel)</th><th class="n">Of which<br>partly filled</th><th class="n">Done</th><th>Status</th></tr></thead><tbody>
+ ${ranked.map((r,i)=>{const tone=r.pct>=75?['','good','Good']:r.pct>=40?['mid','warn','Average']:['low','bad','Slow'];
+  return `<tr class="${site===r.name?'picked':''}"><td><span class="rank ${tone[0]}">${i+1}</span></td><td><button class="link" data-site="${r.name}">${r.name}</button></td>
+  <td>${r.now.length?`<b>${r.now.length}</b> · ${r.now.join(', ')}`:'<span class="sub">Nobody</span>'}</td><td>${ago(r.last)}</td>
+  <td>CMLL${18000+i*417} · ${NAMES[i]}<div class="sub">by ${r.lastBy[0]}</div></td>
+  <td class="n">${say(r.todo)}</td><td class="n green">${say(r.done)}</td><td class="n">${say(r.balance)}</td><td class="n">${say(r.partly)}</td>
+  <td class="n"><div class="bar"><i><b style="width:${r.pct}%"></b></i><b>${r.pct}%</b></div></td><td><span class="chip ${tone[1]}">${tone[2]}</span></td></tr>`;}).join('')}
+ </tbody><tfoot><tr><td></td><td>Total</td><td></td><td></td><td></td><td class="n">${say(T('todo'))}</td><td class="n green">${say(T('done'))}</td><td class="n">${say(T('balance'))}</td><td class="n">${say(T('partly'))}</td><td class="n">${Math.round(T('done')*100/T('todo'))}%</td><td></td></tr></tfoot></table></div></div>`;
+}
+function step2(){
+ if(!site){el('s2').innerHTML='';return;}
+ const r=rows.find(x=>x.name===site);
+ el('s2').innerHTML=`<div class="card step" id="c2"><div class="head"><div><h2>Step 2 · ${r.name} · who has updated<small>${say(r.done)} of ${say(r.todo)} completed · ${say(r.partly)} partly filled · ${say(r.balance)} still under Imported from Excel. Press a login to see the employees.</small></h2></div><button class="back" data-back="c1">← Back to Step 1</button></div>
+ <div class="scroll"><table><thead><tr><th class="n">Sr.</th><th>Updated by</th><th class="n">Employees completed</th><th class="n">Partly filled</th><th class="n">Boxes filled</th><th class="n">Forms saved</th><th>Last action</th><th>Most filled boxes</th></tr></thead><tbody>
+ ${r.users.map((u,i)=>`<tr class="${user===u[0]?'picked':''}"><td class="n">${i+1}</td><td><button class="link" data-user="${u[0]}">${u[0]}</button>${u[5]<=15?' <span class="chip good">working now</span>':''}</td><td class="n green">${say(u[1])}</td><td class="n">${say(u[2])}</td><td class="n">${say(u[3])}</td><td class="n">${say(u[4])}</td><td>${ago(u[5])}</td><td>${[0,1,2].map(k=>`<span class="chip plain">${BOXES[(i*3+k*4+1)%11]}</span>`).join('')}</td></tr>`).join('')}
+ </tbody><tfoot><tr><td></td><td>Total</td><td class="n green">${say(r.done)}</td><td class="n">${say(r.partly)}</td><td class="n">${say(sum(r.users,3))}</td><td class="n">${say(sum(r.users,4))}</td><td></td><td></td></tr>
+ <tr><td></td><td colspan="7" style="font-weight:400">Balance: <button class="link" data-balance="1">${say(r.balance)} employees still under Imported from Excel</button> <span class="sub">(opens today's list of names with "Still missing")</span></td></tr></tfoot></table></div></div>`;
+}
+function step3(){
+ if(!site||!user){el('s3').innerHTML='';return;}
+ const r=rows.find(x=>x.name===site),u=r.users.find(x=>x[0]===user),balance=user==='*';
+ const lines=NAMES.slice(0,8).map((name,i)=>{const seed=i*5+(balance?3:u[0].length),count=balance?i%4:3+seed%5,changed=[...new Set(Array.from({length:count},(_,k)=>BOXES[(seed+k*3)%11]))];
+  const partly=balance||i%4===3,missing=partly?BOXES.filter(b=>!changed.includes(b)).slice(0,balance?5+i%3:1+i%3):[];
+  return `<tr><td>CMLL${17200+seed*113+i}</td><td><button class="link">${name}</button></td><td>${POSTS[i%5]}</td>
+  <td>${changed.length?changed.map(x=>`<span class="chip good">${x}</span>`).join(''):'<span class="sub">Nothing yet</span>'}</td>
+  <td>${missing.length?missing.map(x=>`<span class="chip warn">${x}</span>`).join(''):'<span class="sub">Nothing</span>'}</td>
+  <td>${changed.length?`21-12-26 ${String(16+(i>3)).padStart(2,'0')}:${String(5+seed%50).padStart(2,'0')}${balance?`<div class="sub">by ${r.users[i%r.users.length][0]}</div>`:''}`:'—'}</td>
+  <td>${missing.length?'<span class="chip warn">Partly</span>':'<span class="chip good">Completed</span>'}</td></tr>`;}).join('');
+ el('s3').innerHTML=`<div class="card step" id="c3"><div class="head"><div><h2>Step 3 · ${r.name} · ${balance?'still under Imported from Excel':'updated by '+u[0]}<small>${balance?say(r.balance)+' employees':say(u[1])+' completed, '+say(u[2])+' partly'} · the preview shows 8 of them. Only the names of the boxes, never what was typed in them. A name opens the person's card and form.</small></h2></div><button class="back" data-back="c2">← Back to Step 2</button></div>
+ <div class="scroll"><table><thead><tr><th>Employee code</th><th>Name</th><th>Designation</th><th>What was updated</th><th>Still missing</th><th>Last updated</th><th>Status</th></tr></thead><tbody>${lines}</tbody></table></div></div>`;
+}
+function draw(to){step1();step2();step3();if(to)el(to)?.scrollIntoView({behavior:'smooth',block:'start'});}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.all){site=null;user=null;draw('c1');}
+ else if(d.site){site=d.site;user=null;draw('c2');}
+ else if(d.user){user=d.user;draw('c3');}
+ else if(d.balance){user='*';draw('c3');}
+ else if(d.back)el(d.back)?.scrollIntoView({behavior:'smooth',block:'start'});});
+draw();
+</script>
+</div></body></html>
