@@ -4,7 +4,7 @@ import SmartPrintToolbar from './SmartPrintToolbar';
 import FormPrint from './FormPrint';
 import SmartSearchBox from './SmartSearchBox';
 import ColumnFilterPanel, {type ColumnFilterTarget} from './ColumnFilterPanel';
-import {COLUMN_FILTER, COLUMN_FILTER_EVENT, clearHeadings, manualFilters, markHeadings} from './columnFilter';
+import {COLUMN_FILTER, COLUMN_FILTER_EVENT, clearHeadings, columnSource, manualFilters, markHeadings} from './columnFilter';
 import {activeFilters, applySettings, listKey, pageFilters, readTable, tableTitle, type ReadTable, type SpColumn, type SpRow} from './smartPrintModel';
 import {SETTINGS_EVENT, clearSearches, readCurrent} from './smartPrintStore';
 
@@ -93,6 +93,9 @@ const showAll = (table: HTMLTableElement) => table.querySelectorAll(`[${HIDDEN}]
 /** A list with its own toolbar (data-smart-print="manual"): its column filters hide lines on the screen only. */
 const ownToolbar = (table: HTMLTableElement) => Boolean(table.closest('[data-smart-print="manual"]'))&&!table.closest('[data-smart-print="off"]')&&!inDialog(table)&&!table.parentElement?.closest('table')&&table.tBodies.length>0&&[...table.tBodies].some(body=>body.rows.length>0);
 function filterOwn(table: HTMLTableElement) {
+  // A page that filters every line itself (Employee Master) only has its headings marked.
+  const source=columnSource(table);
+  if(source){showAll(table);return new Set(activeFilters(source.filters).map(filter=>filter.key));}
   const filters=activeFilters(manualFilters(table));
   if(!filters.length){showAll(table);return new Set<string>();}
   const read=readTable(table);
