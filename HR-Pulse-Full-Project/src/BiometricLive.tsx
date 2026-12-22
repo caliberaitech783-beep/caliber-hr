@@ -27,11 +27,13 @@ type Outage={id:number;siteId:string;site:string;machineKey?:string;machine?:str
   state:string;stateLabel:string;counted:{key:string;label:string;firm:boolean};minutes:number;log:{at:string;what:string;detail:string}[]};
 type Head={key:string;name:string;about?:string};
 type Board={asOf:string;now:string;date:string;today:string;nowHour:number;countingSince:string|null;lastCount:string|null;rules:{liveWithinMinutes:number;alertHours:number;answerHours:number};heads:Head[];
-  feed?:{at:string|null;stale:boolean;devices:number;staleMinutes:number};canConfirm:boolean;everySite:boolean;told:{linked:string[];missing:string[]};sites:Site[];outages:Outage[];
+  feed?:{at:string|null;stale:boolean;devices:number;staleMinutes:number};punchFeed?:PunchFeed|null;canConfirm:boolean;everySite:boolean;told:{linked:string[];missing:string[]};sites:Site[];outages:Outage[];
   unknown:{serial:string;name?:string;lastPing?:string|null;online?:boolean;listed?:boolean;firstSeen:string;lastSeen:string;hits:number}[]};
 type Line={site:string;outages:number;minutes:number;heads:Record<string,number>;notAnswered:number;open:number;time:string;average:string;ack:string};
 type Month={asOf:string;month:string;heads:Head[];lines:Line[]};
 type Picked={site:string;hour:number|null;machine?:string};
+/** Punches fetched from eSSL by themselves (server/essl-punches.mjs): when they last came and how many wait. */
+type PunchFeed={at:string|null;stale:boolean;staleMinutes:number;from:string;added:number;lastPunch:string|null;waiting:{machine:number;locked:number;serials:{serial:string;punches:number}[]}};
 export type Shown={tone:Cell['state'];back:boolean;mark:string;text:string;word:string};
 
 export const REFRESH_MS=5*60_000;
@@ -190,7 +192,7 @@ function Report({grant,refresh,reload}:{grant:string;refresh:number;reload:()=>v
   const openSite=(id:string)=>{setPlace(id);setPicked(null);window.setTimeout(()=>machinesRef.current?.scrollIntoView?.({behavior:'smooth',block:'start'}),0);};
   const openOutage=(id:number)=>{setOpen(id);window.setTimeout(()=>document.getElementById('bl-outages')?.scrollIntoView?.({behavior:'smooth',block:'start'}),0);};
   const all=data.sites.flatMap(one=>one.machines),online=all.filter(one=>one.state==='live').length,offline=all.filter(one=>one.state==='silent').length,count=(status:string)=>data.sites.filter(one=>one.status===status).length;
-  const feed=data.feed;
+  const feed=data.feed,punches=data.punchFeed,waits=punches?punches.waiting.machine+punches.waiting.locked:0;
   const site=data.sites.find(one=>one.id===place),why=picked?whyOf(data,picked):null,hours=Array.from({length:24},(_,hour)=>hour);
   const pick=(next:Picked)=>setPicked(next);
   const box=(one:Site,hour:number,machine?:Machine)=>{const shown=shownOf(data,one,hour,machine);return <td key={hour} className={hour===data.nowHour?'bl-nowcol':''}>
@@ -205,11 +207,13 @@ function Report({grant,refresh,reload}:{grant:string;refresh:number;reload:()=>v
       {error&&<p role="alert" className="error">{error}</p>}
       {feed&&!feed.at&&<p className="dash-not-read" role="alert">The eSSL device list has not been received yet. The small program must be installed once on the eSSL server PC (docs/essl-agent in the project); until then every machine is shown as not in the eSSL list.</p>}
       {feed?.stale&&<p className="dash-not-read" role="alert">eSSL list not received since {when(feed.at)}. The machines are shown as they were then; nothing is counted or alerted until the program on the eSSL server PC sends again.</p>}
+      {punches?.at&&punches.stale&&<p className="dash-not-read" role="alert">Punches not received from eSSL since {when(punches.at)}. Attendance already received is not changed; the punches come by themselves when the program on the eSSL server PC sends again, or import the machine's .DAT file.</p>}
+      {punches&&waits>0&&<p className="dash-note" role="status"><b>{waits.toLocaleString('en-IN')} punches from eSSL are waiting.</b>{punches.waiting.machine>0&&<> {punches.waiting.machine.toLocaleString('en-IN')} are of a machine that is not an Active machine of the Machine Master{punches.waiting.serials.length>0&&<> (serial no. {punches.waiting.serials.map(one=>`${one.serial}: ${one.punches}`).join(', ')})</>}: they are taken in once its serial no. is entered there.</>}{punches.waiting.locked>0&&<> {punches.waiting.locked.toLocaleString('en-IN')} are of locked days: a locked day does not change; they are taken in only after the day is unlocked.</>}</p>}
       {data.sites.length>0&&<div className="bl-band" aria-label="Machines and sites now">
         <span><b>{all.length}</b>Machines</span><span className="good"><b>{online}</b>Online</span><span className="bad"><b>{offline}</b>Offline</span>
         <span className="good"><b>{count('live')}</b>Sites live</span><span className="warn"><b>{count('partly')}</b>Sites partly live</span><span className="bad"><b>{count('down')}</b>Sites not live</span></div>}
       {!data.sites.length?<p className="dash-empty">No machine of your sites is in the Machine Master (Biometric Attendance › Machine Master).</p>:<div className="dash-scroll"><table className="dash-table dm-table bl-sites">
-        <thead><tr><th className="num">Sr.</th><th>Site</th><th className="num">Machines</th><th className="num">Online</th><th className="num">Offline</th><th>Status</th><th>Not live since</th><th>Down for</th><th>Last .DAT import</th><th>Reason</th></tr></thead>
+        <thead><tr><th className="num">Sr.</th><th>Site</th><th className="num">Machines</th><th className="num">Online</th><th className="num">Offline</th><th>Status</th><th>Not live since</th><th>Down for</th><th>{punches?.at?'Last punches received':'Last .DAT import'}</th><th>Reason</th></tr></thead>
         <tbody>{data.sites.map((one,index)=>{const off=one.machines.filter(machine=>machine.state==='silent');return <tr key={one.id} className={one.id===place?'bl-picked':''}><td className="num">{index+1}</td>
           <td><button type="button" className="dash-link" title="Click for the machines of this site" aria-expanded={one.id===place} onClick={()=>openSite(one.id)}>{one.name}</button></td>
           <td className="num">{one.total}</td><td className="num">{one.live}</td><td className="num">{off.length||''}</td>
@@ -219,7 +223,7 @@ function Report({grant,refresh,reload}:{grant:string;refresh:number;reload:()=>v
       </table></div>}
       <p className="dash-note">A machine is online when the eSSL server heard from it in the last {data.rules.liveWithinMinutes} minutes{feed?.at?` (list of ${feed.devices} devices, received ${when(feed.at)})`:''}. A site is <b>Live</b> (green) when every machine is online, <b>Not live</b> (red) when none is, <b>Partly live</b> (orange) when some are.
         One machine offline for {data.rules.alertHours} hours: Telegram to the site's HR, then once a day. The whole site not live for {data.rules.alertHours} hours: Telegram to the site's HR and to {data.told.linked.join(', ')||'nobody yet'}, a reminder every {data.rules.alertHours} hours, and a message when it is live again.
-        {data.told.missing.length>0&&<> <b>Not on the CALIBER HR bot, so not told: {data.told.missing.join(', ')}.</b></>} Attendance itself still comes from each machine's .DAT import.</p>
+        {data.told.missing.length>0&&<> <b>Not on the CALIBER HR bot, so not told: {data.told.missing.join(', ')}.</b></>} {punches?.at?<>Attendance punches come from eSSL by themselves, for dates from {punches.from.split('-').reverse().join('-')} (last received {when(punches.at)}); the .DAT import stays as the backup.</>:<>Attendance itself still comes from each machine's .DAT import.</>}</p>
       {data.sites.some(one=>!one.siteHr.length)&&<p className="dash-not-read">No Site HR (HR Manager) is set in Approval Master › Hierarchy for: {data.sites.filter(one=>!one.siteHr.length).map(one=>one.name).join(', ')}. Their alerts go to the senior people only.</p>}
     </section>
 

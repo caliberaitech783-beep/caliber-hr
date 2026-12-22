@@ -82,3 +82,45 @@ Used when the eSSL database cannot be reached (on 21 Dec 2026 its port 1433 was 
    ```
 
 What it relies on, as found on 21 Dec 2026: the sign-in page encrypts the password with a key it carries (AES, ECB); eSSL signs a caller out at once unless it presents itself as an ordinary browser; the device table is `WorkerPage.aspx?Location=All&Status=All&Interval=30`, one `tr.ob_gR` / `tr.ob_gRA` a machine. eSSL's own Online / Offline word decides the status; the last ping gives "down since". Its log is `web-agent.log` beside the script.
+
+## Attendance punches, fetched by themselves (22 Dec 2026)
+
+`Send-EsslPunches.ps1` runs on the eSSL server PC beside the device list program and sends eSSL's new punches to HR Pulse every 5 minutes. HR Pulse keeps them where the .DAT import keeps its punches, so attendance shows without anyone importing a file. It only reads eSSL's punch tables; it changes nothing in eSSL or on a machine. The .DAT import stays as the backup.
+
+**Not tried on the real eSSL database yet.** The default query reads the monthly tables `DeviceLogs_<month>_<year>` (`DeviceLogs_12_2026`) with the columns `DeviceLogId`, `DeviceId`, `UserId`, `LogDate`, `Direction`, joined to `Devices` for the serial no. Step 2 checks them. It cannot run from another PC through the eSSL web page: eSSL's log pages did not open within 3 minutes when tried on 22 Dec 2026.
+
+1. **Files.** Copy `Send-EsslPunches.ps1` to `C:\HRPulse-eSSL`. It uses the same `config.json` (ConnectionString and Key). The SQL login must also be able to read the `DeviceLogs_…` tables.
+2. **Try it. Nothing is sent.**
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\HRPulse-eSSL\Send-EsslPunches.ps1 -Test
+   ```
+
+   It must list punches with the machine's serial no., the machine user ID, the date and time, and the key. Check two things:
+   - **The table.** "Table … is not in the eSSL database" for the running month means another table name: put its pattern in `config.json` › `PunchTable` (`{M}` month, `{MM}` month with a zero, `{yyyy}` year), or the whole query in `PunchQuery`. A query must return `id` (a number that only grows), `serial`, `userId`, `at` and `direction`, and use `{table}`, `{top}`, `{last}` and `{from}`.
+   - **The key.** The keys listed must be `in` / `out` (or 0, 1, 4, 5). HR Pulse leaves out a punch with any other key and says how many. If eSSL keeps the key in another column, name it in `PunchQuery`.
+3. **Send once**, then read the last line of `C:\HRPulse-eSSL\punches.log`: "Sent N punches; M new in HR Pulse". The first run sends everything from 1 December 2026 (`PunchesFrom`), up to 80,000 punches a run.
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\HRPulse-eSSL\Send-EsslPunches.ps1
+   ```
+
+4. **Compare one site first.** For three days of one site, compare Manual Biometric with that site's .DAT file before relying on it.
+5. **Run it every 5 minutes.** In an administrator PowerShell:
+
+   ```powershell
+   schtasks /Create /TN "HR Pulse eSSL punches" /SC MINUTE /MO 5 /RU SYSTEM /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\HRPulse-eSSL\Send-EsslPunches.ps1"
+   ```
+
+What HR Pulse does with a punch:
+
+- The machine is found by its serial no. in the Machine Master. A punch of a machine that is not an Active machine there waits, and is taken in once the serial no. is entered.
+- A punch of a locked day waits, and is taken in only after the day is unlocked. A locked day never changes.
+- A punch before 1 December 2026 is not taken.
+- `punches-state.json` remembers the last row sent of each monthly table. Deleting it sends everything again; HR Pulse keeps each punch once.
+
+To stop it:
+
+```powershell
+schtasks /Delete /TN "HR Pulse eSSL punches" /F
+```

@@ -2,5 +2,9 @@
   "ConnectionString": "Server=localhost;Database=etimetracklite1;User Id=PUT_SQL_LOGIN_HERE;Password=PUT_SQL_PASSWORD_HERE;",
   "Url": "https://hr-api-cmll-783.azurewebsites.net/api/integrations/essl/devices",
   "Key": "PUT_THE_SAME_VALUE_AS_ESSL_SYNC_KEY_IN_HR_PULSE_HERE",
-  "Query": ""
+  "Query": "",
+  "PunchUrl": "https://hr-api-cmll-783.azurewebsites.net/api/integrations/essl/punches",
+  "PunchesFrom": "2026-12-01",
+  "PunchTable": "",
+  "PunchQuery": ""
 }

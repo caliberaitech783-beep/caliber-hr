@@ -1,5 +1,5 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-import {fireEvent,render,screen,within} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {api} from './api';
 import BiometricLive,{hourLabel,hourRange,shownOf,span,whyOf} from './BiometricLive';
 import {readTable} from './smartPrint/smartPrintModel';
@@ -192,4 +192,29 @@ it('before the program is installed on the eSSL server PC the page says so',asyn
   vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('view=month')?month:{...board(),feed:{at:null,stale:false,devices:0,staleMinutes:5}}) as never);
   const {sites}=await start();
   expect(within(sites).getByRole('alert')).toHaveTextContent(/has not been received yet/);
+});
+
+// Punches fetched from eSSL by themselves (22 Dec 2026): the page says when they last came, what waits, and when they stop.
+it('says that punches come from eSSL, how many wait and why, and when they have stopped coming',async()=>{
+  const punchFeed={at:'2026-12-21T04:28:00Z',stale:false,staleMinutes:30,from:'2026-12-01',added:7082,lastPunch:'2026-12-21T09:55:00+05:30',waiting:{machine:12,locked:3,serials:[{serial:'jnp2242100332',punches:12}]}};
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('view=month')?month:{...board(),punchFeed}) as never);
+  const {sites}=await start();
+  expect(within(sites).getByRole('columnheader',{name:'Last punches received'})).toBeInTheDocument();
+  expect(within(sites).getByText(/Attendance punches come from eSSL by themselves, for dates from 01-12-2026/)).toBeInTheDocument();
+  const waiting=within(sites).getByText(/15 punches from eSSL are waiting/).closest('p')!;
+  expect(waiting).toHaveTextContent(/12 are of a machine that is not an Active machine of the Machine Master \(serial no\. jnp2242100332: 12\)/);
+  expect(waiting).toHaveTextContent(/3 are of locked days: a locked day does not change/);
+  expect(within(sites).queryByText(/Punches not received from eSSL/)).toBeNull();
+});
+
+it('says when punches have stopped coming from eSSL; without the program the page is as before',async()=>{
+  const punchFeed={at:'2026-12-21T03:00:00Z',stale:true,staleMinutes:30,from:'2026-12-01',added:10,lastPunch:null,waiting:{machine:0,locked:0,serials:[]}};
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('view=month')?month:{...board(),punchFeed}) as never);
+  const first=await start();
+  expect(within(first.sites).getByRole('alert')).toHaveTextContent(/Punches not received from eSSL since 21 Dec/);
+  cleanup();
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('view=month')?month:{...board(),punchFeed:{...punchFeed,at:null,stale:false}}) as never);
+  const {sites}=await start();
+  expect(within(sites).getByRole('columnheader',{name:'Last .DAT import'})).toBeInTheDocument();
+  expect(within(sites).getByText(/Attendance itself still comes from each machine's \.DAT import/)).toBeInTheDocument();
 });

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: attendance punches fetched from eSSL by themselves: preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;--good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a8231c;--badbg:#fde4e1}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.band{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:16px 0}
+.band div{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:12px 14px}
+.band b{display:block;font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}.band span{color:var(--ink2);font-size:13.5px}
+.band .g{background:var(--goodbg);border-color:#bfe6cd}.band .g b{color:var(--good)}
+.band .r{background:var(--badbg);border-color:#f3c1bc}.band .r b{color:var(--bad)}
+.band .o{background:var(--warnbg);border-color:#f3d6a3}.band .o b{color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-top:16px;scroll-margin-top:10px}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft);display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.tag{display:inline-block;background:var(--brand);color:#fff;border-radius:8px;padding:1px 9px;font-size:12.5px;margin-right:8px;vertical-align:2px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:900px}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.picked td{background:#f3eefc}
+.name{color:var(--brand);font-weight:700;border:0;background:none;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.sub{display:block;color:var(--ink2);font-size:13px}
+.chip{display:inline-block;border-radius:999px;padding:2px 11px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.plain{background:var(--soft);color:var(--ink2)}
+.act{border:1px solid #cfc5e2;background:#fff;border-radius:10px;padding:6px 12px;font-weight:600;min-height:36px;font-size:14px}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:13.5px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin:10px 0}
+.q b{display:block}.q span{color:var(--good);font-weight:600}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.flow div{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.flow div.new{background:var(--goodbg);border-color:#bfe6cd;font-weight:600}
+.flow i{font-style:normal;color:var(--ink2)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:0}
+.two>div{padding:14px 18px}.two>div+div{border-left:1px solid var(--line)}
+.two h3{margin:0 0 6px;font-size:15px}.two ul{margin:0;padding-left:20px}.two li{margin:4px 0}
+.note{background:var(--warnbg);border:1px solid #f3d6a3;color:#5e3400;border-radius:12px;padding:10px 14px;margin-top:16px;font-size:14px}
+</style></head><body><div class="wrap">
+<div class="sample"><b>Preview with sample figures.</b> The punch counts and timings below are made up to show how the page will work. Nothing is built or live yet.</div>
+<div class="hero"><h1>Attendance punches fetched from eSSL by themselves</h1>
+<p>The machines already send every punch to eSSL. A small program passes the new punches on to HR Pulse every 5 minutes, so nobody has to import a .DAT file for a normal day.</p></div>
+
+<div class="card"><h2><span>Today and after <small>the machines are not touched in either case</small></span></h2><div class="pad">
+<p class="hint" style="margin:0"><b>Today</b></p>
+<div class="flow"><div>Machine at the site</div><i>→</i><div>Site HR takes the .DAT file on a pen drive</div><i>→</i><div>Import .DAT in Manual Biometric</div><i>→</i><div>Attendance in HR Pulse</div></div>
+<p class="hint" style="margin:10px 0 0"><b>After</b></p>
+<div class="flow"><div>Machine at the site</div><i>→ as today →</i><div>eSSL server</div><i>→</i><div class="new">small program, every 5 minutes</div><i>→</i><div class="new">HR Pulse receives the new punches</div><i>→</i><div>Attendance in HR Pulse</div></div>
+<p class="hint">From "Attendance in HR Pulse" onward nothing changes: the same rules work out P, A, MP and the rest, and Other Staff, Rectification, Final Report, the lock, payroll and Pulse-II read the punches exactly as they do now.</p></div></div>
+
+<div class="band" id="band"></div>
+
+<div class="card" id="s1"><h2><span><span class="tag">Step 1</span>Punches received, site by site <small>as of 22-12-2026 11:40 AM · this takes the place of "Last .DAT import" on Biometric Live · press a site to see its machines</small></span></h2>
+<div class="scroll"><table><thead><tr><th>Sr.</th><th>Site</th><th class="n">Machines</th><th>Last punch received</th><th class="n">Punches today</th><th class="n">People punched today</th><th class="n">IDs to check</th><th>Punches</th></tr></thead><tbody id="sites"></tbody></table></div>
+<div class="pad hint"><span class="chip good">Up to date</span> every machine's punches reached HR Pulse in the last 15 minutes · <span class="chip warn">Partly behind</span> some machines are offline, so their punches are waiting inside the machine · <span class="chip bad">Behind</span> the whole site is offline. When a machine comes back online it sends eSSL the punches it kept, and they reach HR Pulse by themselves.</div></div>
+
+<div class="card" id="s2" hidden><h2><span><span class="tag">Step 2</span><span id="s2t"></span> <small id="s2s"></small></span><button class="act" id="back">← Back to Step 1</button></h2>
+<div class="scroll"><table><thead><tr><th>Sr.</th><th>Machine</th><th>Machine serial no.</th><th>Machine</th><th>Last punch received</th><th class="n">Punches today</th><th>Came by</th><th>Punches</th></tr></thead><tbody id="machines"></tbody></table></div>
+<div class="pad hint">"Came by" says how the last punches of that machine reached HR Pulse: from eSSL by itself, or from a .DAT file someone imported.</div></div>
+
+<div class="card"><h2><span>What changes and what stays</span></h2><div class="two">
+<div><h3>Changes</h3><ul>
+<li>Punches reach HR Pulse within about 5 minutes of the punch, for every machine that is online.</li>
+<li>Manual Biometric and Other Staff show today's attendance without an import, with a line "Punches from eSSL up to 11:40 AM".</li>
+<li>Biometric status (HR Analytics › Attendance) counts a day as imported once eSSL's punches for it have come.</li>
+<li>Biometric Live shows "Last punch received" beside each site and machine.</li></ul></div>
+<div><h3>Stays as it is</h3><ul>
+<li>The machines stay pointed at eSSL. Nothing is set on any machine.</li>
+<li>Every attendance rule, the Old ID → New ID merges, Unknown IDs, Working at another site and the Biometric Exception Master.</li>
+<li>Rectification, the Directors' OTP, the lock and the Final Report.</li>
+<li>Import .DAT stays, as the backup. A punch that comes both ways is kept once.</li>
+<li>Drivers and operators: their attendance stays from Pulse-II's trip cards.</li></ul></div>
+</div></div>
+
+<div class="card"><h2><span>Nine points to confirm <small>each with what I suggest</small></span></h2><div class="pad">
+<div class="q"><b>1. May HR Pulse read punches from eSSL?</b><span>Suggested: yes. On 28 Nov 2026 live punch reading was removed on your word; this brings it back through eSSL only, with the machines untouched. It needs your word.</span></div>
+<div class="q"><b>2. Where does the small program run?</b><span>Suggested: on the eSSL server PC, reading eSSL's database (read only). It works whenever that server is on. The same program also sends the machine list, so Biometric Live no longer depends on your own PC being on.</span></div>
+<div class="q"><b>3. How often?</b><span>Suggested: every 5 minutes. Each run sends only the punches that came since the last run.</span></div>
+<div class="q"><b>4. From which date?</b><span>Suggested: from 1 December 2026. November is processed and stays from its .DAT files.</span></div>
+<div class="q"><b>5. A punch that arrives for a locked day</b><span>Suggested: it is saved, but the locked day does not change. The page lists "N punches came for locked days"; the day changes only after an unlock with the Directors' OTP, as today.</span></div>
+<div class="q"><b>6. The .DAT import</b><span>Suggested: kept as the backup, for a machine that was offline so long that it lost punches, and for dates before 1 December.</span></div>
+<div class="q"><b>7. A machine eSSL has but the Machine Master does not</b><span>Suggested: its punches are held and counted on the page, never guessed to a site. They are taken in once its serial no. is entered in Machine Master. The two Chandrapur HO machines are such machines today.</span></div>
+<div class="q"><b>8. If the punches stop coming from eSSL</b><span>Suggested: the page says "Punches not received from eSSL since …" in orange. After 2 hours one Telegram goes to the people already told when a site is not live. No attendance is changed because of it.</span></div>
+<div class="q"><b>9. Who installs the program on the eSSL server PC?</b><span>Suggested: your IT person or the eSSL vendor, once, about 20 minutes; I will give the file and the steps. I need to know whether eSSL's database is SQL Server.</span></div>
+</div></div>
+
+<div class="note"><b>Not known yet, to be checked on the real eSSL server before switching on:</b> the name and layout of eSSL's punch table, and how it records the In / Out key of each punch. The program will have a test run that shows the punches it reads without sending anything. I will switch on one site first and compare three days with that site's .DAT file; the other sites follow only when the two agree.</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const sites=[
+ ['Dhoptala OB 2nd',2,0,412,268,0],['Dudhichua OB East',4,0,1186,742,2],['Dudhichua OB West',5,0,1324,801,0],
+ ['Gauri Pauni OB 2nd',5,0,968,611,1],['Jayant OB',9,1,2140,1387,3],['Majri OB',6,0,1052,676,0],['Sasti OB',4,4,0,0,0]
+].map(([site,n,off,p,people,ids])=>({site,n,off,p,people,ids,st:!off?['good','Up to date']:off===n?['bad','Behind']:['warn','Partly behind']}));
+const sum=k=>sites.reduce((t,s)=>t+s[k],0),f=n=>n.toLocaleString('en-IN');
+$('band').innerHTML=`<div><b>${f(sum('p'))}</b><span>Punches received today</span></div><div class="g"><b>11:40 AM</b><span>Last received from eSSL</span></div><div class="g"><b>${sum('n')-sum('off')}</b><span>Machines up to date</span></div><div class="r"><b>${sum('off')}</b><span>Machines behind (offline)</span></div><div class="o"><b>${sum('ids')}</b><span>Machine IDs to check</span></div><div class="o"><b>2</b><span>Machines not in Machine Master</span></div>`;
+const last=s=>s.st[0]==='bad'?'19 Dec, 11:36 pm':'22 Dec, 11:38 am';
+$('sites').innerHTML=sites.map((s,i)=>`<tr data-i="${i}"><td>${i+1}</td><td><button class="name" data-i="${i}">${s.site}</button></td><td class="n">${s.n}</td><td>${last(s)}</td><td class="n">${f(s.p)||'—'}</td><td class="n">${f(s.people)}</td><td class="n">${s.ids||'—'}</td><td><span class="chip ${s.st[0]}">${s.st[1]}</span>${s.off&&s.st[0]==='warn'?'<span class="sub">'+s.off+' machine offline since 17 Dec</span>':s.st[0]==='bad'?'<span class="sub">Site not live for 2 d 12 h</span>':''}</td></tr>`).join('');
+function open(i){const s=sites[i];
+ document.querySelectorAll('#sites tr').forEach(r=>r.classList.toggle('picked',r.dataset.i==i));
+ $('s2t').textContent='Machines of '+s.site;
+ $('s2s').textContent=s.n+' machines · '+(s.n-s.off)+' up to date · '+s.off+' behind';
+ const each=Math.round(s.p/Math.max(1,s.n-s.off));
+ $('machines').innerHTML=Array.from({length:s.n},(_,k)=>{const off=k>=s.n-s.off,whole=s.off===s.n;
+  return `<tr><td>${k+1}</td><td><b>Machine ${k+1}</b></td><td>JNP22${(42100100+i*7919+k*613)}</td><td>${off?'<span class="chip bad">Offline</span>':'<span class="chip good">Online</span>'}</td><td>${off?(whole?'19 Dec, 11:3'+(6-k)+' pm':'17 Dec, 3:17 pm'):'22 Dec, 11:3'+(8-k%4)+' am'}</td><td class="n">${off?'—':f(each)}</td><td>${off&&!whole?'.DAT file, 17 Dec':'eSSL, by itself'}</td><td>${off?'<span class="chip bad">Behind</span><span class="sub">waiting inside the machine</span>':'<span class="chip good">Up to date</span>'}</td></tr>`}).join('');
+ $('s2').hidden=false;$('s2').scrollIntoView({behavior:'smooth'});}
+$('sites').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)open(b.dataset.i)});
+$('back').onclick=()=>$('s1').scrollIntoView({behavior:'smooth'});
+</script></body></html>

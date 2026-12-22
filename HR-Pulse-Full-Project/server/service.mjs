@@ -40,6 +40,7 @@ import {createPulseSalary} from './pulse-salary.mjs';
 import {createSalaryIncrements} from './salary-increments.mjs';
 import {createWorkingNow} from './working-now.mjs';
 import {createBiometricLive} from './biometric-live.mjs';
+import {createEsslPunches} from './essl-punches.mjs';
 import {createDashboard} from './dashboard.mjs';
 import {importOutDuty} from './od-import.mjs';
 import {importApprovedLeave} from './approved-leave-import.mjs';
@@ -469,7 +470,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const recruitment=createRecruitment(pool);
   const loans=createLoans(pool);
   /* Dashboard › Serial No. 3, Biometric Live (biometric-live.mjs, owner 21 Dec 2026): the machines' "I am alive" call, hour by hour, and its alerts. */
-  const bioLive=createBiometricLive(pool);
+  const esslPunches=createEsslPunches(pool);
+  const bioLive=createBiometricLive(pool,{punchSummary:esslPunches.esslPunchSummary});
   const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap,loanTap:loans.loanTap,bioLiveTap:bioLive.bioLiveTap});
   /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
   const working=createWorkingNow(pool);
@@ -483,7 +485,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const lpcConvert=createLpcConvert(pool).lpcConvert;
   /* Payslip generation › Payslips from Salary Processing (sheet-payslips.mjs): the saved Pulse-II sheets, read only. */
   const sheetPayslips=createSheetPayslips(pool).sheetPayslips;
-  return {...telegramBase,biometricLive:bioLive.biometricLive,biometricLiveMachine:bioLive.biometricLiveMachine,biometricLiveFeed:bioLive.biometricLiveFeed,biometricLiveTick:bioLive.biometricLiveTick,userAccessApply:userAccess.apply,userAccessGate:userAccess.gate,userAccess:userAccess.read,userAccessAction:userAccess.act,auditTrail:auditTrail.read,auditTrailAction:auditTrail.act,auditTrailJob:auditTrail.job,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:profile=>{working.noteWorking(profile);taskService.noteTaskPerson(profile);},tasks:taskService.tasks,taskAction:taskService.taskAction,taskReminders:taskService.taskReminders,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+  return {...telegramBase,biometricLive:bioLive.biometricLive,biometricLiveMachine:bioLive.biometricLiveMachine,biometricLiveFeed:bioLive.biometricLiveFeed,esslPunchFeed:esslPunches.esslPunchFeed,biometricLiveTick:bioLive.biometricLiveTick,userAccessApply:userAccess.apply,userAccessGate:userAccess.gate,userAccess:userAccess.read,userAccessAction:userAccess.act,auditTrail:auditTrail.read,auditTrailAction:auditTrail.act,auditTrailJob:auditTrail.job,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:profile=>{working.noteWorking(profile);taskService.noteTaskPerson(profile);},tasks:taskService.tasks,taskAction:taskService.taskAction,taskReminders:taskService.taskReminders,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),

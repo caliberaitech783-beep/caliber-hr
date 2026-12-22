@@ -78,7 +78,7 @@ const outageView=row=>({id:Number(row.id),siteId:String(row.site_id),site:row.si
  siteHead:row.site_head||'',siteReason:row.site_reason||'',siteBy:row.site_by||'',siteAt:iso(row.site_at),
  decision:row.decision||'',finalHead:row.final_head||'',delayHead:row.delay_head||'',decidedBy:row.decided_by||'',decidedAt:iso(row.decided_at),decisionRemark:row.decision_remark||''});
 
-export function createBiometricLive(pool,{queue=queueTelegram,now=()=>new Date(),log=console.error,extra=()=>process.env.BIO_LIVE_EXTRA_LOGINS,esslKey=()=>process.env.ESSL_SYNC_KEY}={}){
+export function createBiometricLive(pool,{queue=queueTelegram,now=()=>new Date(),log=console.error,extra=()=>process.env.BIO_LIVE_EXTRA_LOGINS,esslKey=()=>process.env.ESSL_SYNC_KEY,punchSummary=async()=>null}={}){
  let schema=null;
  const ensure=()=>schema??=pool.query(BIO_LIVE_SCHEMA).catch(error=>{schema=null;throw error;});
  const one=async fn=>{const db=await pool.connect();try{return await fn(db);}finally{db.release();}};
@@ -322,10 +322,12 @@ export function createBiometricLive(pool,{queue=queueTelegram,now=()=>new Date()
       cells:cellsOf([machine.key]).map(cell=>({state:cell.state,minutes:cell.minutes,counted:cell.counted}))};})});
    }
    const told=await linkedOf(db,seniors());
+   // Punches fetched from eSSL by themselves (essl-punches.mjs): when they last came and how many wait.
+   const punchFeed=await punchSummary(db);
    const unknown=scope===null?(await db.query('SELECT serial,name,last_ping AS "lastPing",first_seen AS "firstSeen",last_seen AS "lastSeen",hits::int FROM hr_bio_live_unknown ORDER BY last_seen DESC LIMIT 50')).rows:[];
    return {asOf:indiaTime(at),now:iso(at),date,today,nowHour,countingSince:iso(state?.counting_since),lastCount:iso(state?.last_tick),
     rules:{liveWithinMinutes:LIVE_WITHIN_SECONDS/60,alertHours:ALERT_EVERY_MINUTES/60,answerHours:ANSWER_HOURS},heads:HEADS.map(([key,name,about])=>({key,name,about})),
-    feed:{at:iso(feedAt),stale:feedStale,devices:Number(state?.feed_devices)||0,staleMinutes:FEED_STALE_MINUTES},canConfirm:mayConfirm(profile?.actor),everySite:scope===null,told:{linked:told.linked,missing:oneSpelling(told.missing,told.linked)},
+    feed:{at:iso(feedAt),stale:feedStale,devices:Number(state?.feed_devices)||0,staleMinutes:FEED_STALE_MINUTES},punchFeed,canConfirm:mayConfirm(profile?.actor),everySite:scope===null,told:{linked:told.linked,missing:oneSpelling(told.missing,told.linked)},
     sites,outages:outages.map(outage=>({...outage,state:answerState(outage,at),stateLabel:ANSWER_LABEL[answerState(outage,at)],counted:countedHead(outage,at),systemHeadLabel:headLabel(outage.systemHead),siteHeadLabel:headLabel(outage.siteHead),
      finalHeadLabel:headLabel(outage.finalHead),delayHeadLabel:headLabel(outage.delayHead),minutes:Math.max(0,Math.floor((new Date(outage.endedAt||at)-new Date(outage.startedAt))/60000)),
      log:logs.filter(row=>Number(row.outage_id)===outage.id).map(row=>({at:iso(row.at),what:row.what,detail:row.detail}))})),
