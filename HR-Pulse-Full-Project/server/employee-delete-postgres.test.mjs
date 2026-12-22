@@ -20,6 +20,14 @@ export async function employeeDeleteScenario(pool,{auditTrail=true}={}){
   if(later.length)await pool.query(later.join('\n'));
   for(const file of ['attendance-schema.sql','employee-changes-schema.sql'])await pool.query(await schema(file));
   await pool.query((await schema('employee-register-query-schema.sql')).split(/CREATE INDEX/)[0]);
+  // employee-changes-schema.sql makes the change list's two triggers once for a database, by their names. In the
+  // deployment's test database other tests' schemas already have them, so this schema's tables get theirs here.
+  await pool.query(`DO $do$ BEGIN
+   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='hr_register_changes' AND tgrelid='hr_employee_master_register'::regclass) THEN
+    CREATE TRIGGER hr_register_changes AFTER INSERT OR UPDATE OR DELETE ON hr_employee_master_register FOR EACH ROW EXECUTE FUNCTION hr_note_register_change(); END IF;
+   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='hr_joined_employee_changes' AND tgrelid='hr_records'::regclass) THEN
+    CREATE TRIGGER hr_joined_employee_changes AFTER INSERT OR UPDATE OR DELETE ON hr_records FOR EACH ROW EXECUTE FUNCTION hr_note_employee_change(); END IF;
+  END $do$`);
   // The Audit Trail's safety net and its lock on audit lines are in place when an employee is deleted on the live server.
   if(auditTrail)await pool.query(await schema('audit-trail-schema.sql'));
   const site=async code=>(await pool.query("SELECT id::text AS id,name FROM hr_records WHERE kind='sites' AND code=$1",[code])).rows[0];
