@@ -48,9 +48,17 @@ try {
     # {table} {top} {last} and {from} are filled in here.
     $queryText = [string]$config.PunchQuery
     if (-not $queryText) {
-        $queryText = 'SELECT TOP {top} l.DeviceLogId AS id, d.SerialNumber AS serial, l.UserId AS userId, l.LogDate AS at, l.Direction AS direction ' +
-            'FROM {table} l JOIN Devices d ON d.DeviceId = l.DeviceId WHERE l.DeviceLogId > {last} AND l.LogDate >= ''{from}'' ORDER BY l.DeviceLogId'
+        # Found on the real eSSL database (22 Dec 2026): the In / Out key of a punch is in C1 ("in" / "out"); Direction is
+        # blank on most punches. NOLOCK: the read does not wait behind eSSL's own writing.
+        $queryText = 'SELECT TOP {top} l.DeviceLogId AS id, d.SerialNumber AS serial, l.UserId AS userId, l.LogDate AS at, ' +
+            'COALESCE(NULLIF(LTRIM(RTRIM(l.C1)), ''''), l.Direction) AS direction ' +
+            'FROM {table} l WITH (NOLOCK) JOIN Devices d WITH (NOLOCK) ON d.DeviceId = l.DeviceId WHERE l.DeviceLogId > {last} AND l.LogDate >= ''{from}'' ORDER BY l.DeviceLogId'
     }
+    # How long one read of eSSL may take (seconds), and how often it is tried again when eSSL does not answer in time.
+    $queryTimeout = 300; if ($config.QueryTimeout) { $queryTimeout = [int]$config.QueryTimeout }
+    $Tries = 3
+    $connectionText = [string]$config.ConnectionString
+    if ($connectionText -notmatch '(?i)connect(ion)? timeout') { $connectionText = $connectionText.TrimEnd(';') + ';Connect Timeout=60' }
 
     # The months to read: from the month of PunchesFrom, at most the last three, up to this month.
     $months = New-Object System.Collections.ArrayList
@@ -65,7 +73,7 @@ try {
     if (Test-Path $statePath) { (Get-Content $statePath -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $state[$_.Name] = [long]$_.Value } }
 
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $connection = New-Object System.Data.SqlClient.SqlConnection $config.ConnectionString
+    $connection = New-Object System.Data.SqlClient.SqlConnection $connectionText
     $sent = 0; $added = 0; $batches = 0; $answer = $null; $skipped = @{}
     try {
         $connection.Open()
@@ -78,10 +86,20 @@ try {
             if (-not [int]$exists.ExecuteScalar()) { if ($Test) { Write-Host "Table $table is not in the eSSL database (no punch of that month yet, or another table name: see PunchTable in README.md)." }; continue }
             $last = [long]0; if ($state.ContainsKey($table)) { $last = $state[$table] }
             while ($batches -lt $MaxBatches) {
-                $command = $connection.CreateCommand()
-                $command.CommandText = $queryText.Replace('{table}', $table).Replace('{top}', [string]$BatchSize).Replace('{last}', [string]$last).Replace('{from}', $from)
-                $command.CommandTimeout = 60
-                $reader = $command.ExecuteReader()
+                $reader = $null
+                for ($try = 1; -not $reader; $try++) {
+                    try {
+                        if ($connection.State -ne 'Open') { $connection.Close(); $connection.Open() }
+                        $command = $connection.CreateCommand()
+                        $command.CommandText = $queryText.Replace('{table}', $table).Replace('{top}', [string]$BatchSize).Replace('{last}', [string]$last).Replace('{from}', $from)
+                        $command.CommandTimeout = $queryTimeout
+                        $reader = $command.ExecuteReader()
+                    } catch {
+                        if ($try -ge $Tries) { throw }
+                        if ($Test) { Write-Host "eSSL did not answer (try $try of $Tries): $($_.Exception.Message)" }
+                        Start-Sleep -Seconds 20
+                    }
+                }
                 $punches = New-Object System.Collections.ArrayList
                 $highest = $last
                 while ($reader.Read()) {

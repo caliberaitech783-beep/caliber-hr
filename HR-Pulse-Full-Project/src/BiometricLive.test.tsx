@@ -48,10 +48,10 @@ it('a click on a red box, an orange box or a status says why',async()=>{
   const sasti=within(grid).getByRole('button',{name:'Sasti OC'}).closest('tr')!;
   fireEvent.click(within(sasti as HTMLElement).getAllByRole('button',{name:/^9 AM – 10 AM: Not live in this hour/})[0]);
   const why=within(grid).getByRole('status');
-  expect(why).toHaveTextContent('Sasti OC · 9 AM – 10 AM · Not live in this hour');expect(why).toHaveTextContent('In touch 0 of the 60 minutes counted.');expect(why).toHaveTextContent('Outage from');
+  expect(why).toHaveTextContent('Sasti OC · 9 AM – 10 AM · Not live in this hour');expect(why).toHaveTextContent('Offline in all 60 minutes checked.');expect(why).toHaveTextContent(/offline (since|from)/);
   const majri=within(grid).getByRole('button',{name:'Majri OC'}).closest('tr')!;
   fireEvent.click(within(majri as HTMLElement).getAllByRole('button',{name:/^9 AM – 10 AM: Live for part of the hour/})[0]);
-  expect(within(grid).getByRole('status')).toHaveTextContent('Silent in this hour: Workshop.');
+  expect(within(grid).getByRole('status')).toHaveTextContent(/Offline for (all or )?part of the hour: Workshop\./);
   fireEvent.click(within(sites).getByRole('button',{name:'Partly live'}));
   expect(within(grid).getByRole('status')).toHaveTextContent('1 of 2 connected machines are in touch now.');
   // A site opens its machines, each with its own hours.
@@ -62,8 +62,8 @@ it('a click on a red box, an orange box or a status says why',async()=>{
 it('numbers the lines of the grid and shows each machine\'s serial no., on the screen and on the print',async()=>{
   const {grid}=await start();
   const table=grid.querySelector('table.bl-grid') as HTMLTableElement;
-  expect([...table.tBodies[0].rows].map(row=>row.cells[0].textContent)).toEqual(['1','2']);
-  expect([...table.tHead!.rows[0].cells].slice(0,4).map(cell=>cell.textContent)).toEqual(['Sr.','Site','Status','12 AM –1 AM']);
+  expect([...table.tBodies[0].rows].map(row=>row.cells[0].textContent)).toEqual(['1','1.1','1.2','2','2.1']);
+  expect([...table.tHead!.rows[0].cells].slice(0,4).map(cell=>cell.textContent)).toEqual(['Sr.','Site / machine','Status','12 AM –1 AM']);
   fireEvent.click(within(grid).getByRole('button',{name:'Majri OC'}));
   expect([...table.tHead!.rows[0].cells].slice(0,3).map(cell=>cell.textContent)).toEqual(['Sr.','Machine','Machine serial no.']);
   expect([...table.tBodies[0].rows].map(row=>[row.cells[0].textContent,row.cells[2].textContent])).toEqual([['1','SNa'],['2','SNb']]);
@@ -75,12 +75,15 @@ it('numbers the lines of the grid and shows each machine\'s serial no., on the s
 
 it('the grid says the status in colour, and each box a tick, the minutes off or a cross',async()=>{
   const {grid}=await start();
-  const table=grid.querySelector('table.bl-grid') as HTMLTableElement,row=(at:number)=>table.tBodies[0].rows[at];
+  const table=grid.querySelector('table.bl-grid') as HTMLTableElement,row=(at:number)=>{const sites=table.tBodies[0].querySelectorAll('tr.bl-siterow');return (sites.length?sites[at]:table.tBodies[0].rows[at]) as HTMLTableRowElement;};
   const status=(at:number,cell:number)=>[row(at).cells[cell].querySelector('.bl-status')!.className,row(at).cells[cell].textContent];
   const marks=(at:number)=>[...row(at).querySelectorAll('.bl-cell')].map(one=>one.getAttribute('data-mark'));
   expect(status(0,2)).toEqual(['bl-status partly','Partly live1 of 2 offline']);
   expect(status(1,2)[0]).toBe('bl-status down');expect(status(1,2)[1]).toMatch(/^Not livesince 7:00/);
   expect(marks(0)[9]).toBe('1 of 2');expect(marks(1)[9]).toBe('✕');expect(marks(1)[15]).toBe('');
+  // Every machine stands under its site, hour by hour, without a click.
+  expect([...table.tBodies[0].rows].map(one=>one.cells[1].firstChild?.textContent)).toEqual(['Majri OC','Main gate','Workshop','Sasti OC','Gate']);
+  expect(table.tBodies[0].rows[2].querySelector('.bl-status')!.className).toBe('bl-status down');
   fireEvent.click(within(grid).getByRole('button',{name:'Majri OC'}));
   expect(status(0,3)).toEqual(['bl-status live','Online']);expect(status(1,3)[0]).toBe('bl-status down');
   expect(marks(0)[9]).toBe('✓');expect(marks(1)[9]).toBe('✕');
