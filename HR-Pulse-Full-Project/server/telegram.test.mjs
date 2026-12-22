@@ -465,6 +465,7 @@ test('joining uses only Pulse sites independently of trial roles',async()=>{
  assert.deepEqual(await codes('WCL-MAJRI',{hrTrialAssignments:[{allSites:true}]}),['WCL-MAJRI']);
  assert.deepEqual(await codes('Dhoptala OC (2nd)|123'),['NCL-DUDE','WCL-DHOPTALA']);
  assert.deepEqual(await codes('NCL-JAYANT-W|Jayant OB'),['NCL-JAYANT']);
+ for(const value of ['Lalpeth OB','wcl-lalpeth','Hindustan Lalpeth OC','Lalpeth OC'])assert.deepEqual(await codes(value),['WCL-LALPETH']);
  for(const value of [undefined,'','Unknown','CMLL-HO'])assert.deepEqual(await get(value),{admin:false,sites:[]});
  assert.deepEqual(await codes('WCL-MAJRI',{hrAccountStatus:'Inactive'}),[]);
  assert.equal((await get('All Sites')).admin,true);

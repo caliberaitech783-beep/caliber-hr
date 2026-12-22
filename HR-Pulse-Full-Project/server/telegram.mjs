@@ -954,10 +954,12 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
     const mines=templates.filter(item=>item.code!=='NCL-JAYANT-W');
     const admin=scope===null&&trialAssignments==null;
     const names=new Set((trialAssignments||[]).map(item=>siteDisplayName(item.name)));
+    // A site is also found by its code or any spelling the Trial Form knows (Lalpeth OB, WCL-LALPETH), whatever the capitals.
+    const known=value=>{const site=trialSite(value);if(site)names.add(siteDisplayName(site.name));};
     if(scope?.length){
      const rows=(await pool.query("SELECT code,name FROM hr_records WHERE kind='sites' AND status='ACTIVE' AND (id::text=ANY($1) OR lower(code)=ANY($1) OR lower(name)=ANY($1))",[scope])).rows;
-     for(const value of scope)names.add(siteDisplayName(value));
-     for(const row of rows)names.add(siteDisplayName(row.name,row.code));
+     for(const value of scope){names.add(siteDisplayName(value));known(value);}
+     for(const row of rows){names.add(siteDisplayName(row.name,row.code));known(row.code);known(row.name);}
     }
     return {admin,sites:mines.filter(item=>admin||names.has(siteDisplayName(item.name))).map(item=>({region:item.group,site:item.name,code:item.code}))};
    }
