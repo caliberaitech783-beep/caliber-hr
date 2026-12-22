@@ -225,8 +225,19 @@ export function resolveDatSite(sites, value) {
   if (keyed.length === 1) return keyed[0];
   if (keyed.length > 1) return null;
   const based = sites.filter(site => datSiteBaseKey(site?.name) === datSiteBaseKey(typed));
-  return based.length === 1 ? based[0] : null;
+  if (based.length === 1) return based[0];
+  if (based.length > 1) return null;
+  // The two offices: the screen sends the name it shows ("Chandrapur Head Office"), Site Master may hold another ("Chandrapur HO").
+  const office = Object.keys(OFFICE_NAMES).find(code => OFFICE_NAMES[code].includes(officeKey(typed)));
+  const offices = office ? sites.filter(site => String(site?.code || '').toUpperCase() === office) : [];
+  return offices.length === 1 ? offices[0] : null;
 }
+const officeKey = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Keep these the same as the offices of src/siteNames.ts.
+const OFFICE_NAMES = {
+  'CMLL-HO': ['Chandrapur Head Office', 'Chandrapur HO', 'Head Office', 'Head Office, Chandrapur', 'CMLL-HO'].map(officeKey),
+  'CMLL-CO': ['Nagpur Corporate Office', 'Nagpur CO', 'Nagpur Office', 'Corporate Office', 'CMLL-CO'].map(officeKey),
+};
 
 /** The machine no. (Device ID) set on the machine: 1 to 999. */
 export function machineNumber(value) {

@@ -158,6 +158,12 @@ test('DAT site aliases treat OB and OC as the same mine and optional 2nd wording
   assert.equal(resolveDatSite([{id: 'x', name: 'Sasti OC East'}], 'Sasti OB East').id, 'x');
   assert.equal(resolveDatSite([{id: 'a', name: 'Mine OC'}, {id: 'b', name: 'Mine OC (2nd)'}], 'Mine OB').id, 'a');
   assert.equal(resolveDatSite([{id: 'a', name: 'Mine OC (2nd)'}, {id: 'b', name: 'Mine OB (2nd)'}], 'Mine OC 2nd'), null);
+  // The offices: the screen's name finds the Site Master line by its code.
+  const HO = {id: 'ho', code: 'CMLL-HO', name: 'Chandrapur HO'}, CO = {id: 'co', code: 'CMLL-CO', name: 'Nagpur CO'};
+  assert.equal(resolveDatSite([DHOPTALA, HO, CO], 'Chandrapur Head Office'), HO);
+  assert.equal(resolveDatSite([DHOPTALA, HO, CO], 'Nagpur Corporate Office'), CO);
+  assert.equal(resolveDatSite([DHOPTALA, CO], 'Chandrapur Head Office'), null);
+  assert.equal(resolveDatSite([HO, {id: 'ho2', code: 'cmll-ho', name: 'Head Office'}], 'Chandrapur Head Office'), null);
 
   const pool = fakePool(), dat = createDat(pool, {today: () => '2026-11-28'});
   const dhoptala = await dat(hr, 'dat/machines', 'GET', {}, params({site: 'Dhoptala OB 2nd'}));
