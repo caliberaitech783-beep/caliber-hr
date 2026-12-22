@@ -128,6 +128,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
         return send(200,await service.biometricLiveFeed(req.headers['x-essl-key'],await body(req,200_000)));
       }
+      // Punches fetched from eSSL by themselves (essl-punches.mjs; 22 Dec 2026): the same program posts eSSL's new punches every 5 minutes, with the same key.
+      if(path==='/api/integrations/essl/punches'){
+        if(!service?.esslPunchFeed)throw problem('Service unavailable',503);
+        if(req.method!=='POST'){res.setHeader('Allow','POST');throw problem('Method not allowed',405);}
+        return send(200,await service.esslPunchFeed(req.headers['x-essl-key'],await body(req,400_000)));
+      }
       // A site move made in Pulse-II with an OTP on a card corrects the Employee Master here (mis-site-move.mjs): Pulse-II's own key.
       if(path==='/api/integrations/mis/site-move'){
         if(!service?.misSiteMove)throw problem('Service unavailable',503);

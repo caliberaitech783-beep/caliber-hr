@@ -195,3 +195,16 @@ test('User Access answers through the API, and its gate refuses before the page 
   assert.equal(reached,0);
  });
 });
+
+// Punches fetched from eSSL by themselves (essl-punches.mjs): the program has no Pulse sign-in, only the eSSL key.
+test('the eSSL punch post reaches its service without a sign-in, by POST only',async()=>{
+ let seen;
+ const service={esslPunchFeed:async(key,input)=>{seen={key,punches:input.punches.length};return {ok:true,added:1};}};
+ await withApi(()=>{throw Error('must not query');},async url=>{
+  const post=await fetch(url+'/api/integrations/essl/punches',{method:'POST',headers:{'Content-Type':'application/json','X-ESSL-Key':'the-key'},body:JSON.stringify({punches:[{serial:'A1'}]})});
+  assert.equal(post.status,200);
+  assert.deepEqual(await post.json(),{ok:true,added:1});
+  assert.deepEqual(seen,{key:'the-key',punches:1});
+  assert.equal((await fetch(url+'/api/integrations/essl/punches')).status,405);
+ },{service});
+});
