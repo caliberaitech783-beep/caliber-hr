@@ -1,3 +1,20 @@
+# Loading timer on Final Attendance Roster and Salary Processing (22 December 2026)
+
+Owner, 22 December 2026, with Final Attendance Roster stuck on "Reading the roster of Dhoptala OC (2nd)…": "in this page add loader to see how much time is taking to load the data plz discuss and give me the preview before implementing". Shown `HR-Pulse-Full-Project/docs/Final-Roster-Loader-Preview.html` (sample times) with eight points and a suggested answer each, he said "also add same loader in salary processing and then build it": the eight suggestions are the rules below, with Salary Processing added to point 8. Change them only on his word.
+
+- **One shared piece**: `src/LoadTimer.tsx` (`LoadTimer`, `LoadWatch`, `noteLoad`, `usualLoad`), `src/load-timer.css`.
+- **The seconds are real**, counted from the press to the answer. **Never a percentage**: Pulse-II sends one answer at the end and does not say which part it has reached. The bar is time used out of the longest the page waits (roster 60 s, Salary Processing 110 s), and the four things the roster reads are listed, never ticked off. A real step-by-step tick needs a change in Pulse-II; told to the owner, not asked for.
+- **1 / 2. Final Attendance Roster** (`src/FinalRosterView.tsx`): the loader under Step 1 in place of "Reading the roster of …", and a smaller one while the site list is read.
+- **3. Colours with words**: green to 15 s, orange to 40 s ("Taking longer than usual."), red after ("Still working this out. The page waits up to N s.").
+- **4. After loading**: a chip beside "Worked out at HH:MM": "Loaded in 24 s", or "Opened in 2 s from the copy kept at 11:02" when the roster was worked out more than 30 seconds before it was asked for (Pulse-II's kept copy; read from `builtAt` against this PC's clock).
+- **5. "usually about N s here"**: the middle of the last five load times of that site, kept in this browser only (`localStorage` `hrPulse.loadTimes`), with a mark on the bar. Nothing is saved on the server.
+- **6. No answer**: the loader turns red, "Waited N s. The roster of <site> did not open.", with **Try again**; the error line stays as before.
+- **7. Refresh** runs the same loader, titled "Working out the roster of <site> again".
+- **8. Salary Processing** (`src/pulse-salary/SalaryProcessingPage.tsx`): its screen is the copy of Pulse-II's (`src/pulse-salary/mis`, never edited here), so `LoadWatch` puts the timer on from outside: every waiting line of the screen (`.cr-progress[role="status"]`: "Working out the HPC salary of …", "Reading the sheet of …", "Reading the bank file of …") gets the seconds, bar and usual time, and when the line goes "…: took N s" stays 20 seconds at the foot. The timer is drawn into a box of its own hung inside the line, never straight into the line: the copy's React reuses that line for its error, and a node of ours it removed breaks the page (`LoadTimer.test.tsx` checks it). A line that went because of an error is not remembered. It cannot tell a load that finished from a tab left while loading: both say "took". Other pages get the loader on the owner's word.
+- Nothing changes in the roster, the salary, the lock or Pulse-II.
+- Checked by tests only; not opened on the live data.
+- `src/LoadTimer.test.tsx` and `src/FinalRosterView.test.tsx` check it.
+
 # HR Analytics: the driving licence checked with the transport department (21 December 2026)
 
 Owner, 21 December 2026, with a note on Parivahan (no open API; API Setu / DigiLocker or a paid verification API): "How can i enable thius thing in my HR portal". Told that a paid service is the practical way (DigiLocker needs each driver's own login), "Prepare the preview"; shown `HR-Pulse-Full-Project/docs/DL-Verification-Preview.html` (sample people) with seven questions and a suggested answer each, he said "Yes, build it": the seven suggestions are the rules below. Change them only on his word.

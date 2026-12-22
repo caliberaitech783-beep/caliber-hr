@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Final Attendance Roster: loading timer (preview)</title>
+<style>
+ :root{--ink:#1f1637;--soft:#665c80;--line:#e4def2;--purple:#522e90;--pink:#c2307a;--green:#18794e;--orange:#b25e09;--red:#b42318;--bg:#f7f5fc}
+ *{box-sizing:border-box}
+ body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+ main{max-width:1080px;margin:0 auto;padding:24px 18px 60px}
+ h1{font-size:24px;margin:0 0 4px}
+ h2{font-size:18px;margin:34px 0 10px}
+ .sample{display:inline-block;background:#fff4d6;border:1px solid #f0d58a;color:#7a5200;border-radius:999px;padding:2px 12px;font-size:13px;font-weight:600}
+ .lead{color:var(--soft);margin:6px 0 0;max-width:800px}
+ .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:12px}
+ .play{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+ button{font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--purple);padding:8px 14px;cursor:pointer}
+ button:hover{background:#f2ecfb}
+ button.on{background:var(--purple);color:#fff;border-color:var(--purple)}
+ .banner{background:linear-gradient(90deg,#522e90,#c2307a 70%,#ef4b5c);color:#fff;border-radius:10px 10px 0 0;padding:14px 18px}
+ .banner b{font-size:18px}.banner small{display:block;opacity:.92}
+ table{width:100%;border-collapse:collapse;font-size:14px}
+ th{text-align:left;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--soft);background:#eef0f8;padding:9px 12px}
+ td{padding:10px 12px;border-top:1px solid var(--line)}
+ tr.picked td{background:#f4eefc;border-top:2px solid var(--purple);border-bottom:2px solid var(--purple)}
+ .pill{background:#fdf0c8;color:#6b4a00;border-radius:8px;padding:2px 10px;font-weight:700;font-size:13px}
+
+ /* the loader itself */
+ .ld{border:1px solid var(--line);border-left:5px solid var(--green);border-radius:12px;padding:14px 16px;margin-top:14px;background:#fff}
+ .ld.slow{border-left-color:var(--orange)}.ld.late{border-left-color:var(--red)}.ld.done{border-left-color:var(--green);background:#f3fbf6}.ld.fail{border-left-color:var(--red);background:#fff5f4}
+ .ld-top{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+ .ld-title{font-weight:700;flex:1;min-width:220px}
+ .ld-time{font-variant-numeric:tabular-nums;font-size:26px;font-weight:800;color:var(--green)}
+ .slow .ld-time{color:var(--orange)}.late .ld-time,.fail .ld-time{color:var(--red)}
+ .ld-time small{font-size:13px;font-weight:600;color:var(--soft)}
+ .bar{height:10px;border-radius:999px;background:#ece8f5;margin:10px 0 6px;overflow:hidden;position:relative}
+ .bar i{display:block;height:100%;width:0;background:var(--green);border-radius:999px}
+ .slow .bar i{background:var(--orange)}.late .bar i,.fail .bar i{background:var(--red)}
+ .bar u{position:absolute;top:0;bottom:0;width:2px;background:#8f84ad}
+ .scale{display:flex;justify-content:space-between;font-size:12px;color:var(--soft)}
+ .ld-say{margin:8px 0 0;color:var(--soft)}
+ .ld-list{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+ .ld-list li{font-size:13px;background:#f2eff9;border-radius:999px;padding:2px 10px;color:#4a3f66}
+ .spin{display:inline-block;width:14px;height:14px;border:2px solid #cfc6e6;border-top-color:var(--purple);border-radius:50%;animation:s 0.8s linear infinite;vertical-align:-2px;margin-right:6px}
+ @keyframes s{to{transform:rotate(360deg)}}
+ @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+ .chips span{display:inline-block;background:#f2eff9;border-radius:999px;padding:3px 12px;margin:4px 6px 0 0;font-size:13px}
+ .chips .new{background:#e3f5ea;color:#12573a;font-weight:700}
+ ol.q{padding-left:22px}ol.q li{margin:0 0 14px}
+ .sug{display:block;margin-top:4px;background:#eef8f1;border-left:4px solid var(--green);padding:6px 10px;border-radius:0 8px 8px 0}
+ .sug b{color:var(--green)}
+ .note{background:#fff8e6;border:1px solid #f0d58a;border-radius:10px;padding:10px 14px;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+ <span class="sample">Preview · sample times, not the live data</span>
+ <h1>Final Attendance Roster: a loader that shows how long the data is taking</h1>
+ <p class="lead">Today the page only says “Reading the roster of Dhoptala OC (2nd)…” and nobody can tell whether it has waited 3 seconds or 50. Below is what it would show instead. Press a button to play it.</p>
+
+ <h2>1. Try it</h2>
+ <div class="card">
+  <div class="play">
+   <button data-run="6">Quick (kept copy, 6 s)</button>
+   <button data-run="24">Usual build (24 s)</button>
+   <button data-run="48">Slow build (48 s)</button>
+   <button data-run="60" data-fail="1">No answer in 60 s</button>
+   <button id="speed">Play 5× faster: off</button>
+  </div>
+
+  <div class="banner"><b>Step 1 · Sites · December 2026</b><small>One line per site. Press a site for its roster.</small></div>
+  <table>
+   <tr><th>Sr.</th><th>Site</th><th>Roster 1</th><th>Roster 2</th><th>Salary roster</th></tr>
+   <tr><td>2</td><td>Majri OC</td><td>Not final</td><td>Not final</td><td><span class="pill">Not locked</span></td></tr>
+   <tr class="picked"><td>3</td><td>Dhoptala OC (2nd)</td><td>Not final</td><td>Not final</td><td><span class="pill">Not locked</span></td></tr>
+   <tr><td>4</td><td>Gauri Pauni OC (2nd)</td><td>Not final</td><td>Not final</td><td><span class="pill">Not locked</span></td></tr>
+  </table>
+
+  <div class="ld" id="ld" role="status" aria-live="polite">
+   <div class="ld-top">
+    <div class="ld-title" id="title">Press a button above to start.</div>
+    <div class="ld-time"><span id="secs">0</span> s <small id="usual">· usually about 22 s here</small></div>
+   </div>
+   <div class="bar"><i id="fill"></i><u style="left:36.6%" title="usual time"></u></div>
+   <div class="scale"><span>0 s</span><span>15 s</span><span>30 s</span><span>45 s</span><span>60 s · the longest it waits</span></div>
+   <p class="ld-say" id="say">The bar fills against the 60 seconds the page waits at most. The small mark is the usual time of this site.</p>
+   <ul class="ld-list" id="list">
+    <li>Trip cards (Pulse-II)</li><li>Machine punches (HR Pulse)</li><li>Approved leave and OD</li><li>Days locked by the Directors</li>
+   </ul>
+  </div>
+
+  <p class="chips" id="after" hidden>
+   <span><b>412</b> drivers / operators</span><span><b>138</b> other staff</span><span>Live: not locked yet</span>
+   <span>Worked out at 11:07 · Refresh reads again</span>
+   <span class="new" id="took"></span>
+  </p>
+ </div>
+
+ <h2>2. What is honest and what is not possible</h2>
+ <div class="card">
+  <p style="margin-top:0"><b>The seconds are real.</b> The page counts from the moment the site is pressed to the moment the roster arrives.</p>
+  <p><b>A true “65% done” is not possible today.</b> Pulse-II works the roster out and sends one answer at the end; it does not tell HR Pulse which part it has reached. So the bar shows <i>time used out of the 60 seconds allowed</i>, not work done, and the four things being read are listed without ticking them off one by one.</p>
+  <div class="note">A real step-by-step tick (“trip cards read ✓, punches read ✓…”) needs a change in Pulse-II as well. It can be a second step if you want it after seeing this one.</div>
+ </div>
+
+ <h2>3. Points to decide</h2>
+ <div class="card">
+  <ol class="q">
+   <li><b>Where does the loader show?</b>
+    <span class="sug"><b>Suggested:</b> under Step 1, in place of “Reading the roster of …”, and a smaller one in the Sites table while the site list itself is being read.</span></li>
+   <li><b>What does it show while waiting?</b>
+    <span class="sug"><b>Suggested:</b> live seconds, a bar against the 60-second limit, and the four things Pulse-II reads (as in the preview).</span></li>
+   <li><b>Colours as it gets slow?</b>
+    <span class="sug"><b>Suggested:</b> green up to 15 s, orange up to 40 s with “Taking longer than usual”, red after 40 s with “Pulse-II is still working this out. The page waits up to 60 s.” The words change too, not the colour alone.</span></li>
+   <li><b>What stays after it has loaded?</b>
+    <span class="sug"><b>Suggested:</b> one chip beside “Worked out at HH:MM”: “Loaded in 24 s”, or “Opened in 2 s from the copy kept at 11:02” when Pulse-II gave its kept copy.</span></li>
+   <li><b>“Usually about N s here”?</b>
+    <span class="sug"><b>Suggested:</b> yes. The last five load times of each site are remembered in this browser only (nothing saved on the server), and their middle value is shown with a mark on the bar. Not shown until a site has been opened once.</span></li>
+   <li><b>When no answer comes in 60 s?</b>
+    <span class="sug"><b>Suggested:</b> the loader turns red, says “Waited 60 s. Pulse-II is still working this roster out”, and gives a <b>Try again</b> button; the second try opens from where Pulse-II has reached (as it does today).</span></li>
+   <li><b>Refresh button too?</b>
+    <span class="sug"><b>Suggested:</b> yes, the same loader runs when Refresh is pressed, and says “Working out again” because Refresh asks Pulse-II for a fresh build.</span></li>
+   <li><b>Other pages?</b>
+    <span class="sug"><b>Suggested:</b> only the Final Attendance Roster now. The loader is built as one shared piece, so Salary Processing, LPC Salary or the Dashboard can get it later on your word.</span></li>
+  </ol>
+  <p style="margin-bottom:0;color:var(--soft)">Nothing changes in the roster, its figures, the lock or Pulse-II. Only what the page shows while it waits.</p>
+ </div>
+</main>
+<script>
+ const $=id=>document.getElementById(id);
+ let timer=null,fast=false;
+ $('speed').onclick=()=>{fast=!fast;$('speed').textContent='Play 5× faster: '+(fast?'on':'off');$('speed').classList.toggle('on',fast);};
+ document.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>run(+b.dataset.run,!!b.dataset.fail));
+ function run(total,fails){
+  clearInterval(timer);$('after').hidden=true;$('list').hidden=false;
+  const started=performance.now(),ld=$('ld');
+  timer=setInterval(()=>{
+   const t=Math.min(total,(performance.now()-started)/1000*(fast?5:1));
+   $('secs').textContent=Math.floor(t);$('fill').style.width=(t/60*100)+'%';
+   ld.className='ld'+(t>40?' late':t>15?' slow':'');
+   $('title').innerHTML='<span class="spin"></span>Reading the roster of Dhoptala OC (2nd) · December 2026';
+   $('say').textContent=t>40?'Pulse-II is still working this out. The page waits up to 60 s.':t>15?'Taking longer than usual. Pulse-II is working the month out from the trip cards and punches.':'Asking Pulse-II for the roster.';
+   if(t>=total){clearInterval(timer);
+    if(fails){ld.className='ld fail';$('title').textContent='Waited 60 s. Pulse-II is still working this roster out.';$('say').innerHTML='Press <b>Try again</b>: it opens from where Pulse-II has reached. <button style="margin-left:8px">Try again</button>';}
+    else{ld.className='ld done';$('list').hidden=true;$('title').textContent='Roster of Dhoptala OC (2nd) is ready.';
+     $('say').textContent=total<10?'Opened from the copy Pulse-II kept at 11:02.':'Worked out afresh by Pulse-II.';
+     $('took').textContent=total<10?'Opened in '+total+' s from the copy kept at 11:02':'Loaded in '+total+' s';$('after').hidden=false;}
+   }
+  },100);
+ }
+</script>
+</body>
+</html>

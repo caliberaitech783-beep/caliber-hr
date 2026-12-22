@@ -5,6 +5,7 @@ import {api} from './api';
 import RosterStepTable,{type Column} from './RosterStepTable';
 import PulseIIPayrollPage from './PulseIIPayrollPages';
 import RosterLockPanel,{type RosterState,type UnlockRequest} from './RosterLockPanel';
+import LoadTimer,{noteLoad,secondsText} from './LoadTimer';
 import './final-roster.css';
 
 /* Payroll Management › Final Attendance Roster (owner, 12 Dec 2026). HR Pulse's own page: the roster as Pulse-II works
@@ -30,6 +31,13 @@ const fullDate=(date?:string)=>date?date.slice(8,10)+'-'+date.slice(5,7)+'-'+dat
 const JOINED:Record<string,string>={hr:'HR Pulse',earlier:'HR Pulse, or earlier',assumed:'Assumed: none in HR Pulse'};
 const monthName=(month:string)=>new Date(month+'-01T00:00:00Z').toLocaleDateString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'});
 const finalText=(mark:Final)=>mark?`Final · ${mark.name||mark.by}`:'Not final';
+/* The loading timer (owner, 22 Dec 2026). Pulse-II waits 60 seconds at most for a roster (server/final-roster-view.mjs)
+   and sends one answer at the end, so the four things it reads are listed, never ticked off one by one. */
+const WAIT_LIMIT=60;
+const READS=['Trip cards (Pulse-II)','Machine punches (HR Pulse)','Approved leave and OD','Days locked by the Directors'];
+// The roster came from the copy Pulse-II keeps a few minutes when it was worked out well before it was asked for.
+const KEPT_BEFORE_MS=30000;
+type Load={startedAt:number;fresh:boolean;failed?:number};
 
 /* The three day figures, worked out as Pulse-II's page does (caliber-mis src/final-roster.jsx): a holiday worked is one
    working day and one PH day; a holiday paid but not worked is one PH day. Total = working + PH. */
@@ -44,18 +52,27 @@ export default function FinalRosterView({grant}:{grant:string}){
  const [sites,setSites]=useState<Site[]|null>(null),[site,setSite]=useState(''),[roster,setRoster]=useState<Roster|null>(null),[person,setPerson]=useState('');
  const [reading,setReading]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[source,setSource]=useState<'driver'|'staff'>('driver'),[changing,setChanging]=useState(false),[notice,setNotice]=useState('');
  const listRun=useRef(0),siteRun=useRef(0);
+ const [listLoad,setListLoad]=useState(0),[load,setLoad]=useState<Load|null>(null),[took,setTook]=useState('');
 
  async function loadSites(){
-  const run=++listRun.current;setError('');
-  try{const result=await api<{sites:Site[]}>(grant,`final-roster/sites?month=${month}`,'GET',undefined,65000);if(listRun.current===run)setSites(result.sites);}
+  const run=++listRun.current,startedAt=Date.now();setError('');setListLoad(startedAt);
+  try{const result=await api<{sites:Site[]}>(grant,`final-roster/sites?month=${month}`,'GET',undefined,65000);if(listRun.current===run){setSites(result.sites);noteLoad('roster-sites',(Date.now()-startedAt)/1000);}}
   catch(e){if(listRun.current===run){setSites([]);setError((e as Error).message);}}
+  finally{if(listRun.current===run)setListLoad(0);}
  }
  async function loadSite(name:string,fresh=false){
-  const run=++siteRun.current;setRoster(null);setPerson('');setError('');
-  if(!name){setReading(false);return;}
-  setReading(true);
-  try{const result=await api<Roster>(grant,`final-roster/site?site=${encodeURIComponent(name)}&month=${month}${fresh?'&fresh=1':''}`,'GET',undefined,65000);if(siteRun.current===run)setRoster(result);}
-  catch(e){if(siteRun.current===run)setError((e as Error).message);}
+  const run=++siteRun.current,startedAt=Date.now();setRoster(null);setPerson('');setError('');setTook('');
+  if(!name){setReading(false);setLoad(null);return;}
+  setReading(true);setLoad({startedAt,fresh});
+  try{
+   const result=await api<Roster>(grant,`final-roster/site?site=${encodeURIComponent(name)}&month=${month}${fresh?'&fresh=1':''}`,'GET',undefined,65000);
+   if(siteRun.current!==run)return;
+   const seconds=(Date.now()-startedAt)/1000,built=result.builtAt?Date.parse(result.builtAt):NaN;
+   const kept=!fresh&&!result.locked&&startedAt-built>KEPT_BEFORE_MS;
+   noteLoad('roster:'+name,seconds);setLoad(null);setRoster(result);
+   setTook(kept?`Opened in ${secondsText(seconds)} from the copy kept at ${stamp(result.builtAt).slice(-5)}`:`Loaded in ${secondsText(seconds)}`);
+  }
+  catch(e){if(siteRun.current===run){setError((e as Error).message);setLoad({startedAt,fresh,failed:(Date.now()-startedAt)/1000});}}
   finally{if(siteRun.current===run)setReading(false);}
  }
  useEffect(()=>{if(changing)return;setSites(null);void loadSites();void loadSite(site);return()=>{listRun.current++;siteRun.current++;};},[month,changing]);
@@ -117,12 +134,15 @@ export default function FinalRosterView({grant}:{grant:string}){
   </div>
   {error&&<p className="hfr-error" role="alert">{error}</p>}
 
+  {!sites&&listLoad>0&&<LoadTimer title={`Reading the sites of ${monthName(month)}`} startedAt={listLoad} limit={WAIT_LIMIT} usualKey="roster-sites"/>}
   <RosterStepTable title={`Step 1 · Sites · ${monthName(month)}`} about="One line per site: whether HR marked each roster final and whether the salary roster is locked. Press a site for its roster."
    label="Sites" fileName={`Final Attendance Roster sites ${month}`} columns={siteColumns} rows={sites||[]} rowKey={s=>s.site} picked={site} empty={sites?'No site to show.':'Reading…'}
    onPick={s=>{setNotice('');setSite(s.site);setQuery('');void loadSite(s.site);}}/>
 
   {notice&&<p className="hfr-chips" role="status"><span className="is-locked">{notice}</span></p>}
-  {reading&&<p role="status">Reading the roster of {site}…</p>}
+  {load&&site&&<LoadTimer key={load.startedAt} title={load.failed!==undefined?`Waited ${secondsText(load.failed)}. The roster of ${site} did not open.`:`${load.fresh?'Working out the roster of '+site+' again':'Reading the roster of '+site} · ${monthName(month)}`}
+   startedAt={load.startedAt} limit={WAIT_LIMIT} usualKey={'roster:'+site} reading={READS}
+   failed={load.failed===undefined?undefined:{seconds:load.failed,message:'Press Try again: it opens from where Pulse-II has reached.',onRetry:()=>void loadSite(site)}}/>}
   {roster&&<>
    {roster.closesOn&&<p className="hfr-warn">This month's roster closes on {shortDate(roster.closesOn)} and holds the days up to that date only.</p>}
    {!roster.locked&&roster.biometric?.machineAsked&&!roster.biometric.machineRead&&<p className="hfr-error" role="alert">The machine punches could not be read just now, so other staff may show absent. Press Refresh.</p>}
@@ -134,6 +154,7 @@ export default function FinalRosterView({grant}:{grant:string}){
     <span><b>{roster.summary.pendingDays}</b> days not locked by the Directors</span><span><b>{roster.summary.missPunch}</b> single punches to decide</span>
     <span className={roster.locked?'is-locked':''}>{roster.locked?`Locked for salary by ${roster.lockedBy} · ${stamp(roster.lockedAt)}`:'Live: not locked yet'}</span>
     {!roster.locked&&roster.builtAt&&<span title="Kept a few minutes so the roster opens at once. Refresh works it out again.">Worked out at {stamp(roster.builtAt).slice(-5)} · Refresh reads again</span>}
+    {took&&<span className="is-locked" title="From the press to the moment the roster arrived.">{took}</span>}
    </p>
    <RosterLockPanel key={site+month} grant={grant} site={site} month={month} state={roster.state||{}} refusals={roster.refusals} locked={roster.locked} lockedBy={roster.lockedBy} lockedAt={roster.lockedAt} directors={roster.directors} unlockRequest={roster.unlockRequest}
     onChanged={message=>{setNotice(message);void loadSites();void loadSite(site);}}/>

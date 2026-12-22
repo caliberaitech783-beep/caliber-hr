@@ -1,0 +1,24 @@
+/* The loading timer (LoadTimer.tsx). Green up to 15 s, orange up to 40 s, red after; the words change with the colour. */
+.load-timer{display:block;border:1px solid #e2e4ee;border-left:5px solid #18794e;border-radius:12px;padding:12px 16px;margin:12px 0;background:#fff;color:#2b2f45;font-size:13px;--lt:#18794e}
+.load-timer.is-slow{--lt:#b25e09}.load-timer.is-late,.load-timer.is-fail{--lt:#b42318}
+.load-timer{border-left-color:var(--lt)}
+.load-timer.is-fail{background:#fff5f4}
+.load-timer.is-inline{margin:8px 0 0;padding:8px 12px}
+.load-timer>span{display:block}
+.load-timer .lt-top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.load-timer .lt-title{flex:1;min-width:200px;font-weight:700;font-size:14px}
+.load-timer .lt-time{font-size:22px;font-weight:800;color:var(--lt);font-variant-numeric:tabular-nums}
+.load-timer .lt-time small{font-size:12px;font-weight:600;color:#6b7089}
+.load-timer .lt-bar{position:relative;height:9px;border-radius:999px;background:#ece8f5;overflow:hidden;margin:8px 0 4px}
+.load-timer .lt-bar i{display:block;height:100%;border-radius:999px;background:var(--lt);transition:width .25s linear}
+.load-timer .lt-bar u{position:absolute;top:0;bottom:0;width:2px;background:#8f84ad}
+.load-timer .lt-scale{display:flex;justify-content:space-between;font-size:11px;color:#6b7089}
+.load-timer .lt-say{margin-top:6px;color:#555a70}
+.load-timer .lt-say button{margin-left:8px}
+.load-timer .lt-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.load-timer .lt-list span{background:#f2eff9;border-radius:999px;padding:2px 10px;font-size:12px;color:#4a3f66}
+.lt-spin{display:inline-block;width:13px;height:13px;border:2px solid #cfc6e6;border-top-color:#5b258d;border-radius:50%;margin-right:7px;vertical-align:-2px;animation:lt-spin .8s linear infinite}
+@keyframes lt-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.lt-spin{animation:none}.load-timer .lt-bar i{transition:none}}
+.load-took{position:sticky;bottom:10px;z-index:5;display:flex;gap:10px;align-items:center;width:fit-content;max-width:100%;margin:12px 0 0 auto;padding:7px 8px 7px 14px;border-radius:10px;background:#dcf5e4;border:1px solid #bfe8cd;color:#14532d;font-size:13px;font-weight:700;box-shadow:0 4px 14px #0000001a}
+.load-took button{border:0;background:none;color:#14532d;font-size:16px;line-height:1;cursor:pointer;padding:2px 6px;min-height:0;height:auto}
