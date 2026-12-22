@@ -952,7 +952,9 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    const trialAssignments=joining&&(scope!==null||profile.permissions?.site||isAllSiteAdmin(profile))?undefined:assignedTrialSites(profile);
    if(joining){
     const mines=templates.filter(item=>item.code!=='NCL-JAYANT-W');
-    const admin=scope===null&&trialAssignments==null;
+    // No site on the Pulse record is every site everywhere else in HR Pulse; a login with no trial role at all
+    // (an empty list) is not narrowed by it. A login with trial roles and no Pulse site keeps those roles' sites.
+    const admin=scope===null&&(trialAssignments==null||!trialAssignments.length);
     const names=new Set((trialAssignments||[]).map(item=>siteDisplayName(item.name)));
     // A site is also found by its code or any spelling the Trial Form knows (Lalpeth OB, WCL-LALPETH), whatever the capitals.
     const known=value=>{const site=trialSite(value);if(site)names.add(siteDisplayName(site.name));};
