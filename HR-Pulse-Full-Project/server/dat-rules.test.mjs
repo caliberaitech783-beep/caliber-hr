@@ -279,7 +279,8 @@ test('more than 16:00 up to 24:00 is violet P; more than 24:00 stays MP', () => 
   assert.deepEqual(late.map(d => d.status), ['P', 'P']);
   const dec = day([p('2026-12-01 07:13:00', IN), p('2026-12-02 07:13:01', OUT)], {dates: ['2026-12-01', '2026-12-02'], wh: 12});
   assert.deepEqual(dec.map(d => [d.status, d.onePunch]), [['MP', 'In'], ['MP', 'Out']]);
-  assert.match(late[0].calc[0], /more than 24:00/);
+  assert.equal(late[0].calc[0], '1 Nov 07:13 AM In → (no Out within 24 hours: the next Out is 2 Nov 07:13 AM, 24 h 0 min later, too late to be the same duty)');
+  assert.deepEqual(dec[0].box, ['07:13 AM In', 'No Out in 24 h']);
   assert.equal(one([p('2026-11-01 04:15', IN), p('2026-11-01 21:06', OUT)], {wh: null}).status, 'HM', 'WH blank stays Hours missing');
 });
 
