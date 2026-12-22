@@ -176,7 +176,7 @@ export function pairPunches(punches, wh = null) {
     while (i < list.length && isIn(list[i].key)) ins.push(list[i++]);
     while (i < list.length && isOut(list[i].key)) outs.push(list[i++]);
     if (!ins.length) { outs.forEach(p => leave(p, 'no In before it')); continue; }
-    const unpairedIns = (some, lastReason) => some.forEach((p, n) => leave(p, n === some.length - 1 && lastReason ? lastReason : 'another In follows, no Out'));
+    const unpairedIns = (some, lastReason) => some.forEach((p, n) => leave(p, n === some.length - 1 && lastReason ? lastReason : 'In pressed again after this, no Out in between'));
     if (!outs.length) { unpairedIns(ins, 'no Out after it'); continue; }
     const last = ins.at(-1);
     if (!fits(last, outs[0]) && gap(last, outs[0]) <= MAX_LONG_DUTY_MINUTES * 60) {
@@ -188,7 +188,9 @@ export function pairPunches(punches, wh = null) {
       continue;
     }
     if (!fits(last, outs[0])) {
-      unpairedIns(ins, `Out ${hm(Math.floor(gap(last, outs[0]) / 60))} later, more than 24:00`);
+      // Plain words (22 Dec 2026): the figure is the wait until the next Out, not hours worked.
+      const wait = Math.floor(gap(last, outs[0]) / 60), next = outs[0].at;
+      unpairedIns(ins, `no Out within 24 hours: the next Out is ${dayLabel(next.slice(0, 10))} ${clock(next)}, ${Math.floor(wait / 60)} h ${wait % 60} min later, too late to be the same duty`);
       outs.forEach(p => leave(p, 'no In before it'));
       continue;
     }
@@ -413,7 +415,7 @@ export function rateDays({punches, dates, wh, machineDays}) {
     // In remains MP. box: the two short lines of a day that still needs review.
     if (dayAlone.length && !dayDuties.length) {
       const [a] = dayAlone, p = base.punches.find(x => x.at === a.punch.at && x.key === a.punch.key);
-      const short = /less than 1:00/.test(a.reason) ? 'No Out after 1 h' : /more than/.test(a.reason) ? 'Over 16 h' : isIn(a.punch.key) ? 'No Out after' : isOut(a.punch.key) ? 'No In before' : 'Unknown key';
+      const short = /less than 1:00/.test(a.reason) ? 'No Out after 1 h' : /within 24 hours/.test(a.reason) ? 'No Out in 24 h' : isIn(a.punch.key) ? 'No Out after' : isOut(a.punch.key) ? 'No In before' : 'Unknown key';
       const single = singlePunchDay(date, dayAlone.map(one => one.punch));
       const pressed = onePunchKey(dayAlone.map(one => one.punch));
       if (date < OUT_ONLY_MP_FROM && dayAlone.every(one => isOut(one.punch.key))) return {...base, status: 'P', tone: 'green', marked: true, ...(single ? {singlePunch: true} : {}),
