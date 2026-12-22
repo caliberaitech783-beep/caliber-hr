@@ -23,8 +23,8 @@ test('OD rejects unauthorized and self approval; rejection ends the workflow',()
 import {validateOdHierarchy,odSiteFlow} from './telegram.mjs';
 import {gatePassWorkflow} from './gate-pass.mjs';
 const config={type:'site',hrManager:'sitehr',pm:'PM, second',officeHr:'office, backup',regionalHr:'regional',enabled:true};
-for(const code of ['NCL-DUDE','NCL-DUDW','NCL-JAYANT'])test(code+' OD requires PM, Office HR and Regional HR in order',async()=>{
- const old={type:'site',enabled:code!=='NCL-DUDE',hrManager:'oldhr',hods:{Ops:'hod'},regionalHr:'oldregional'};
+for(const code of ['NCL-DUDE','NCL-DUDW','NCL-JAYANT','WCL-DHOPTALA','WCL-GAURI','WCL-GAURI-PAUNI','WCL-LALPETH','WCL-MAJRI','WCL-SASTI'])test(code+' OD requires PM, Office HR and Regional HR in order',async()=>{
+ const old={type:'site',enabled:!['NCL-DUDE','WCL-LALPETH'].includes(code),hrManager:'oldhr',hods:{Ops:'hod'},regionalHr:'oldregional'};
  const od=validateOdHierarchy(config,code,old);
  const db={query:async()=>({rows:[{code,data:{od}}]})};
  const flow=await odSiteFlow(db,'site');
@@ -42,9 +42,9 @@ for(const code of ['NCL-DUDE','NCL-DUDW','NCL-JAYANT'])test(code+' OD requires P
   assert.equal(a.state,actor==='regional'?'APPROVED':'PENDING');
  }
 });
-test('NCL requires distinct assignments and leaves legacy, office and WCL routes alone',()=>{
+test('Site routes require distinct assignments and leave office and legacy routes alone',()=>{
  for(const patch of [{pm:''},{officeHr:''},{officeHr:'SECOND'},{pm:'sitehr'}])assert.throws(()=>validateOdHierarchy({...config,...patch},'NCL-DUDE'));
- for(const [siteCode,type] of [['WCL-SASTI','site'],['NCL-DUDW','office'],['NCL-OTHER','site']]){
+ for(const [siteCode,type] of [['WCL-SASTI','office'],['WCL-HQ-NGP','site'],['NCL-DUDW','office'],['NCL-OTHER','site']]){
   const flow=validateOdHierarchy({...config,type,hods:{Ops:'hod'}},siteCode);
   assert.deepEqual(odApprovalWorkflow({...flow,siteCode},'Ops').data.steps.map(s=>s.approvers),[['hod'],['regional']]);
  }

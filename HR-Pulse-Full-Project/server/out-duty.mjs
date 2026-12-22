@@ -1,15 +1,20 @@
-export const nclApprovalSite=(code,type)=>type==='site'&&['NCL-JAYANT','NCL-DUDW','NCL-DUDE'].includes(code);
+// The saved nclRoute flag also marks WCL sites after HR switches them over.
+const projectSites=new Set([
+ 'NCL-JAYANT','NCL-DUDW','NCL-DUDE',
+ 'WCL-DHOPTALA','WCL-GAURI','WCL-GAURI-PAUNI','WCL-LALPETH','WCL-MAJRI','WCL-SASTI'
+]);
+export const usesProjectManagerRoute=(code,type)=>type==='site'&&projectSites.has(code);
 export function odApprovalWorkflow(flow,department=''){
  // Existing sites switch only when HR saves the new assignments.
- if(nclApprovalSite(flow?.siteCode,flow?.type)&&flow.nclRoute)return {id:null,data:{steps:nclApprovalSteps(flow)}};
+ if(usesProjectManagerRoute(flow?.siteCode,flow?.type)&&flow.nclRoute)return {id:null,data:{steps:siteApprovalSteps(flow)}};
  return departmentWorkflow(flow,department);
 }
 
-export function nclApprovalSteps(flow){
+export function siteApprovalSteps(flow){
   const steps=[['Project Manager',flow.pm],['Office HR',flow.officeHr],['Regional HR',flow.regionalHr]].map(([role,list],i)=>({
    stage:i+1,label:role+(i===2?' — final approval, any one':' — any one'),approvers:String(list||'').split(',').filter(Boolean)
   }));
-  if(steps.some(step=>!step.approvers.length))throw Object.assign(new Error('Complete the NCL approval assignments before submitting.'),{status:409});
+  if(steps.some(step=>!step.approvers.length))throw Object.assign(new Error('Complete the site approval assignments before submitting.'),{status:409});
   return steps;
  }
 

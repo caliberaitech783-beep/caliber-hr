@@ -1,4 +1,4 @@
-import {nclApprovalSite,nclApprovalSteps} from './out-duty.mjs';
+import {usesProjectManagerRoute,siteApprovalSteps} from './out-duty.mjs';
 import {buildPdf} from './pdf.mjs';
 import {trialJoiningStatuses} from './trial-joining-status.mjs';
 import {SALARY_HOLD_URL} from './salary-hold.mjs';
@@ -21,7 +21,7 @@ const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const username=value=>String(value||'').trim().toLowerCase();
 export const telegramUsers=value=>[...new Set((Array.isArray(value)?value:String(value||'').split(',')).map(username).filter(Boolean))];
-function nclAssignments(input,hrManager,regionalUsers,valid){
+function siteAssignments(input,hrManager,regionalUsers,valid){
  const pm=telegramUsers(input.pm),officeHr=telegramUsers(input.officeHr);
  for(const [role,list] of [['Project Manager',pm],['Office HR',officeHr]]){
   if(!list.length||list.length>20||!list.every(valid))fail('Enter 1–20 valid comma-separated Pulse usernames for '+role+'.');
@@ -32,11 +32,11 @@ function nclAssignments(input,hrManager,regionalUsers,valid){
 }
 export function validateTelegramHierarchy(input,siteCode){
  const regionalUsers=telegramUsers(input.regionalHr),directors=telegramUsers(input.directors),valid=x=>/^[-a-z0-9_.@]{1,100}$/.test(x);
- if(nclApprovalSite(siteCode,'site')){
+ if(usesProjectManagerRoute(siteCode,'site')){
   const hrManager=username(input.hrManager);
   if(!valid(hrManager))fail('Enter the Site HR username that raises leave requests.');
   if(!regionalUsers.length||regionalUsers.length>20||!regionalUsers.every(valid))fail('Enter 1–20 valid Regional HR usernames.');
-  return {type:'site',hrManager,siteHr:hrManager,regionalHr:regionalUsers.join(','),directors:[],hods:{},enabled:input.enabled===true,...nclAssignments(input,hrManager,regionalUsers,valid)};
+  return {type:'site',hrManager,siteHr:hrManager,regionalHr:regionalUsers.join(','),directors:[],hods:{},enabled:input.enabled===true,...siteAssignments(input,hrManager,regionalUsers,valid)};
  }
  /* Leave flow (owner, 20 Nov 2026): one route for every site and office – Employee → HOD (concerned) → Directors (OTP) → Regional HR (final). */
  if(!input.hods&&!input.type){   /* legacy two-stage route: Site HR / HOD → Regional HR */
@@ -54,16 +54,16 @@ export function validateTelegramHierarchy(input,siteCode){
 }
 /* OD flow. office: Employee → HOD (concerned) → Regional HR. site: HR Manager initiates → HOD (concerned) → Regional HR. */
 export function validateOdHierarchy(input,siteCode,prior){
- const ncl=nclApprovalSite(siteCode,input.type==='office'?'office':'site');
+ const pmRoute=usesProjectManagerRoute(siteCode,input.type==='office'?'office':'site');
  const valid=x=>/^[-a-z0-9_.@]{1,100}$/.test(x),type=input.type==='office'?'office':'site',regionalUsers=telegramUsers(input.regionalHr);
- const hods={};for(const [department,user] of Object.entries(!ncl&&input.hods&&typeof input.hods==='object'?input.hods:{})){const d=String(department).trim().slice(0,80),u=String(user||'').trim().toLowerCase();if(!d||!u)continue;if(!valid(u))fail(`Enter a valid Pulse username for the HOD of ${d}.`);hods[d]=u;}
- if(!ncl&&!Object.keys(hods).length)fail('Enter the HOD (concerned) Pulse username for at least one department.');
+ const hods={};for(const [department,user] of Object.entries(!pmRoute&&input.hods&&typeof input.hods==='object'?input.hods:{})){const d=String(department).trim().slice(0,80),u=String(user||'').trim().toLowerCase();if(!d||!u)continue;if(!valid(u))fail(`Enter a valid Pulse username for the HOD of ${d}.`);hods[d]=u;}
+ if(!pmRoute&&!Object.keys(hods).length)fail('Enter the HOD (concerned) Pulse username for at least one department.');
  if(!regionalUsers.length||regionalUsers.length>20||!regionalUsers.every(valid))fail('Enter 1–20 valid comma-separated Pulse usernames for Regional HR.');
  const hrManager=String(input.hrManager||'').trim().toLowerCase();if(type==='site'&&!valid(hrManager))fail('Enter the site HR Manager Pulse username (who raises OD requests).');
  const gateUsers=String(input.gateSecurity||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);if(gateUsers.length>20||!gateUsers.every(valid))fail('Enter up to 20 valid comma-separated Pulse usernames for gate security.');
  const result={type,hods,hrManager:type==='site'?hrManager:'',regionalHr:regionalUsers.join(','),gateSecurity:gateUsers.join(','),enabled:input.enabled===true};
- if(!ncl)return result;
- const assignments=nclAssignments(input,hrManager,regionalUsers,valid);
+ if(!pmRoute)return result;
+ const assignments=siteAssignments(input,hrManager,regionalUsers,valid);
  // Gate Pass retains the prior initiator, HODs, security fallback and enabled state.
  return {...result,...assignments,gateRoute:prior?.gateRoute??prior??{enabled:false}};
 
@@ -72,9 +72,9 @@ export function validateOdHierarchy(input,siteCode,prior){
 export async function odSiteFlow(db,siteId,kind='outDutyRequests'){if(!siteId)return null;const row=(await db.query('SELECT h.data,s.code FROM hr_telegram_hierarchies h JOIN hr_records s ON s.id=h.site_id WHERE site_id=$1',[siteId])).rows[0];const od=row?.data?.od,flow=kind==='gatePasses'?(od?.gateRoute??od):od;return flow?.enabled?{...flow,siteCode:row.code}:null;}
 /* Approval steps for one request. department = the employee's department name (HOD concerned); requester = who raises it. */
 export function telegramSteps(config,department='',requester=''){
- if(config.nclRoute&&nclApprovalSite(config.siteCode,config.type)){
+ if(config.nclRoute&&usesProjectManagerRoute(config.siteCode,config.type)){
   if(requester&&config.hrManager!==requester)fail('Only Site HR ('+config.hrManager+') can submit leave for this site.',403);
-  return nclApprovalSteps(config);
+  return siteApprovalSteps(config);
  }
  if(!telegramUsers(config.directors).length||!telegramUsers(config.regionalHr).length)fail('Configure an assigned Director and Regional HR in the leave hierarchy before submitting.',409);
  if(!config.hods||!Object.keys(config.hods).length){
