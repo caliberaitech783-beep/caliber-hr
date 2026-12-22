@@ -52,6 +52,29 @@
 .pps-step>header>div:not(.pps-step-actions){flex:1;min-width:220px}
 .pps-step h3{margin:0;font-size:15px;color:#fff}.pps-step>header p{margin:2px 0 0;font-size:12px;color:#d9cfee;font-weight:400}
 .pps-step-actions{display:flex;gap:8px}.pps-menu{position:relative}
+/* Fit both overview reports to the space left by the navigation panel. */
+:is([data-report="salary-locations"],[data-report="salary-runs"]) > .pps-scroll{
+ container-type:inline-size;
+ & :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:7px clamp(4px,.55cqi,10px)}
+ & td.is-num{white-space:nowrap}
+ & th{letter-spacing:normal}
+}
+[data-report="salary-runs"] > .pps-scroll{
+ container-name:runs;
+ & td{font-size:clamp(12px,1.05cqi,14px)}
+ & th{font-size:11px}
+ & :is(th,td){padding-inline:clamp(3px,.32cqi,7px)}
+}
+/* On smaller screens keep each record together with its own labels. */
+[data-report="salary-locations"] > .pps-scroll{container-name:locations}
+@container runs (width < 1080px), locations (width < 760px){
+ .pps-scroll :is(table,tbody){display:block}
+ .pps-scroll thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+ .pps-scroll tbody tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));padding:8px;border-bottom:2px solid var(--pps-line)}
+ .pps-scroll tbody td:is(.pps-sr,.pps-empty){grid-column:1/-1;width:auto;text-align:left}
+ .pps-scroll tbody tr td{padding:5px 7px;border:0;text-align:left;white-space:normal;font-size:13px}
+ .pps-scroll td[data-label]::before{content:attr(data-label);display:block;font-size:11px;font-weight:700;color:var(--pps-muted)}
+}
 .pps .pps-pill{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border:0;border-radius:8px;background:#fff;color:var(--pps-pur);font-size:12.5px;font-weight:700;cursor:pointer}
 .pps-pill svg{width:15px;height:15px}
 .pps-menu ul{position:absolute;right:0;top:calc(100% + 4px);z-index:20;margin:0;padding:6px;list-style:none;background:#fff;border:1px solid #d5d8e4;border-radius:10px;box-shadow:0 8px 24px #0000001f;min-width:200px;max-height:320px;overflow:auto}

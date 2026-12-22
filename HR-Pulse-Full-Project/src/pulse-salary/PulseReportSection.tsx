@@ -13,7 +13,7 @@ const tone=(n:number)=>n<=5?'red':n<=10?'orange':'green';
 const plain=(value:unknown)=>value===null||value===undefined?'':typeof value==='number'?value:String(value);
 const compare=(a:unknown,b:unknown)=>typeof a==='number'&&typeof b==='number'?a-b:String(a??'').localeCompare(String(b??''),'en',{numeric:true});
 
-export default function PulseReportSection({title,description,rows=[],columns=[],rowKey,rowClassName,onRowClick,isTotalRow,emptyMessage='No records available',dataReady=true,children}:PulseReportProps<Row>){
+export default function PulseReportSection({title,category,description,rows=[],columns=[],rowKey,rowClassName,onRowClick,isTotalRow,emptyMessage='No records available',dataReady=true,children}:PulseReportProps<Row>){
  const [sort,setSort]=useState<{key:string;down:boolean}|null>(null),[menu,setMenu]=useState<''|'sort'|'print'>('');
  const step=title.match(/^Step (\d+) · (.*)$/s),heading=step?step[2]:title;
  const totals=rows.filter(row=>isTotalRow?.(row)),lines=rows.filter(row=>!isTotalRow?.(row));
@@ -36,7 +36,7 @@ export default function PulseReportSection({title,description,rows=[],columns=[]
    rows:[...shown,...totals].map((row,i)=>[i<shown.length?i+1:'',...columns.map(column=>plain(column.value(row)))])}));
  }
 
- return <section className="pps-step">
+ return <section className="pps-step" data-report={category}>
   <header>
    {step&&<span className={'pps-step-no pps-'+tone(Number(step[1])*4)}>{step[1]}</span>}
    <div><h3>{heading}</h3>{description&&<p>{description}</p>}</div>
@@ -58,7 +58,7 @@ export default function PulseReportSection({title,description,rows=[],columns=[]
     <tbody>
      {shown.map((row,i)=><tr key={rowKey?rowKey(row):i} className={(rowClassName?.(row)||'')+(onRowClick?' is-click':'')} onClick={onRowClick?()=>onRowClick(row):undefined}>
       <td className="pps-sr"><span className={'pps-serial pps-'+tone(i+1)}>{i+1}</span></td>
-      {columns.map(column=><td key={column.key} className={right.has(column.key)?'is-num':''}>{cell(column,row)}</td>)}</tr>)}
+      {columns.map(column=><td key={column.key} data-label={column.label} className={right.has(column.key)?'is-num':''}>{cell(column,row)}</td>)}</tr>)}
      {shown.length>0&&totals.map((row,i)=><tr key={'total'+i} className={'is-total '+(rowClassName?.(row)||'')}><td className="pps-sr"/>{columns.map(column=><td key={column.key} className={right.has(column.key)?'is-num':''}>{cell(column,row)}</td>)}</tr>)}
      {!shown.length&&<tr><td colSpan={columns.length+1} className="pps-empty">{dataReady?emptyMessage:'Reading…'}</td></tr>}
     </tbody>
