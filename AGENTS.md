@@ -1,3 +1,11 @@
+# Leave Request and OD Form: no Import Excel (22 December 2026)
+
+Owner, 22 December 2026, with a picture of the Import Excel button: "DISABLE THIS IMPORT BUTTON FROM LEAVE AS WELL AS OD FORM". This replaces, on the screen, "Import approved leave" (1 Dec 2026) and OD's Import Excel (1 Dec 2026) below.
+
+- Leave Request and OD Form have no Import Excel / Bulk Import Excel button (`Records` in `src/Modules.tsx`); the importers are no longer drawn there. Export Excel, More and the other masters' Import Excel are unchanged. Do not put the button back without his word.
+- Only the button went: `POST /api/leave-import` and `/api/od-import`, `src/ApprovedLeaveImport.tsx` and `src/OdImport.tsx` are still in the code and are not refused by the server (not asked).
+- `src/LeaveRequestFlow.test.tsx` checks it. Not opened on the live data.
+
 # Column filter on every heading (22 December 2026)
 
 Owner, 22 December 2026, with a picture of Pulse-II's column panel (the column's name, sort up / down / clear, a "Filter..." box, "All values", the values) beside Employee Master: "I WNAT THIS TYPE OF COLUMN FILTER AS SHOWN IN 2ND IMAGE IN EVERY MODULES PRESENT IN HR ANYWHERE IT SHOULD BE NOT LEFT ... PLZ DISCUSS AND IMPLEMENT". Built without a preview or questions; the choices below are the build's, change them on his word.

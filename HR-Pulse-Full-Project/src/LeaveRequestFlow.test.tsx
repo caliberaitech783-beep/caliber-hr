@@ -86,13 +86,15 @@ it('permanently deletes one approved OD after the explicit confirmation',async()
  await waitFor(()=>expect(calls).toEqual([{records:[{id:approved.id,version:approved.version}]}]));
 });
 
-it('uses only the locked approved importer for leave Excel files at every site',async()=>{
+it('has no Import Excel on the Leave Request and OD Form pages',async()=>{
  vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/lookups')?[]:{rows:[],total:0,page:1,pageSize:50}));
- render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'Import Excel'}));
- expect(await screen.findByRole('heading',{name:'Import locked approved leave — all sites'})).toBeTruthy();
- expect(screen.queryByRole('heading',{name:'Bulk import'})).toBeNull();
- expect(screen.getByText(/Missing optional fields are left blank and are never requested after import/)).toBeTruthy();
+ const leave=render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'}]} notice={()=>{}}/>);
+ await screen.findByRole('button',{name:/Export Excel/});
+ expect(screen.queryByRole('button',{name:/Import Excel/})).toBeNull();
+ leave.unmount();
+ render(<Records grant="test" kind="outDutyRequests" module={{title:'Out Duty Form',menu:'Leave / OD / Gatepass',fields:[],canWrite:true}} notice={()=>{}}/>);
+ await screen.findByRole('button',{name:/Export Excel/});
+ expect(screen.queryByRole('button',{name:/Import Excel/})).toBeNull();
 });
 
 it('shows a locked imported leave using only the fields supplied by Excel',async()=>{
