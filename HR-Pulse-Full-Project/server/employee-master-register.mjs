@@ -10,6 +10,7 @@ import {loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './work
 import {accommodationValue,accommodationLabel,messPlanValue,messPlanLabel} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {weeklyOffValue} from './weekly-off.mjs';
+import {deleteOnlyHere, mayDeleteEmployee} from './employee-delete-rules.mjs';
 import {PERSONAL_LABELS,POSTING_LABELS,PAY_LABELS,BANK_LABELS} from './employee-master-update-sheet.mjs';
 
 const kind = 'employeeMasterRegister';
@@ -30,7 +31,6 @@ const fields = ['employeeId','name','department','designation','category','repor
 const additionalEditableFields=['aFormNo','leavingDate','workingHours','accommodation','messPlan','weeklyOff','salaryScheme','skill','monthlyGrossSalary','fixedSalary','accountNo','bankName','ifscCode','branch'];
 // Why a line is removed (owner, 23 Nov 2026: an employee is deleted only in HR Pulse). A person who has left is not
 // removed: the status is set to LEFT with the leaving date, so the history stays.
-export const REMOVE_REASONS = Object.freeze(['Duplicate line','Wrong entry','Not our employee']);
 const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value);
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
 const normalizeEmployeeId = value => value.replace(/^CMPL/i,'CMLL');
@@ -598,7 +598,9 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         total:Number(count.rows[0].total), page, pageSize,
         // The status chips (owner, 16 Dec 2026): each Status of the site and search, with its count.
         statuses:(statuses?.rows??[]).map(entry=>({key:String(entry.key),label:entry.key==='-'?'No status':String(entry.label||entry.key),count:Number(entry.count)})),
-        sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null};
+        sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null,
+        // Delete (employee-delete.mjs): the tick boxes are shown only to the RHR who may delete.
+        canDelete:mayDeleteEmployee(profile)};
     },
     async employeeMasterRegisterDetails(profile, id, edit=false) {
       const scope = await access(pool, profile);
@@ -637,8 +639,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         fields.employeeId=displayEmployeeId(fields.employeeId);
         const sourceColumns=employeeSourceColumns(sourceLabels([{data}]));
         const {sourceValues}=employeeSourceFields(data);
-        // Removing a line is for a login with every HR site (head office), like the Excel import.
-        return {name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,sites,canRemove:scope===null,
+        return {name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,sites,canRemove:false,
           ...(joined?{joined:{...joinedNote,version:joined.version},locked:{...EDIT_LOCKS}}:{})};
       }
       const {officeData:_o,sourceOverrides:_s,...fields} = mergedData(entry.fields??{},joined);
@@ -752,45 +753,10 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         db.release();
       }
     },
-    // Removes a line that should not be in Employee Master. The whole line is kept in the audit, so it can be put
-    // back by hand. Pulse-II sees the removal within a minute: the person is no longer matched on new cards there.
-    async removeEmployeeMasterRegister(profile, id, input) {
-      if (await access(pool, profile) !== null) throw fail('Removing a line requires access to all HR sites.', 403);
-      if (!input || !Number.isInteger(input.version) || input.version < 1) throw fail('Invalid request.');
-      if (!REMOVE_REASONS.includes(input.reason)) throw fail('Choose why this line is removed.');
-      const db = await pool.connect();
-      try {
-        await db.query('BEGIN');
-        const entry = (await db.query(`SELECT version,name,site_code,site_name,data-'sources' AS data FROM hr_employee_master_register
-          WHERE id=$1 AND ${isEmployeeEntry} FOR UPDATE`, [id])).rows[0];
-        if (!entry) throw fail('Employee entry not found.',404);
-        if (entry.version!==input.version) throw fail('This entry changed while you were looking at it. Close and reopen it.',409);
-        const moving = await db.query("SELECT 1 FROM hr_records WHERE kind='employeeTransfers' AND data->>'registerId'=$1 AND status IN ('DRAFT','PENDING') LIMIT 1", [id]);
-        if (moving.rowCount) throw fail('A transfer of this employee is in progress. Finish or cancel it first.',409);
-        await db.query('DELETE FROM hr_employee_master_register WHERE id=$1', [id]);
-        await db.query("INSERT INTO hr_audit (actor,action,kind,record_id,detail) VALUES ($1,'REMOVE',$2,$3,$4)",
-          [profile.actor,kind,id,{reason:input.reason,name:entry.name,site:entry.site_name,siteCode:entry.site_code,line:entry.data}]);
-        await db.query('COMMIT');
-        return {removed:true};
-      } catch (error) {
-        await db.query('ROLLBACK');
-        throw error;
-      } finally {
-        db.release();
-      }
-    },
-    async deleteAllEmployeeMasterBankDetails(profile,input) {
-      if (await access(pool,profile)!==null) throw fail('Deleting all employees requires access to all HR sites.',403);
-      if (input?.confirmation!=='DELETE ALL') throw fail('Type DELETE ALL to confirm permanent deletion.');
-      const db=await pool.connect();
-      try{
-        await db.query('BEGIN');
-        const removed=await db.query(`DELETE FROM hr_employee_master_register WHERE ${isEmployeeEntry}`);
-        await db.query("INSERT INTO hr_audit (actor,action,kind,detail) VALUES ($1,'REMOVE_ALL',$2,$3)",[profile.actor,kind,{removed:removed.rowCount,source:'Bank Details'}]);
-        await db.query('COMMIT');
-        return {removed:removed.rowCount};
-      }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
-    },
+    /* Deleting an employee (owner, 21 Dec 2026): only with Delete on the list, by the RHR with the owners' OTP
+       (employee-delete.mjs). Edit › Remove this line and Bank Details › Delete all deleted without any OTP: both are closed. */
+    async removeEmployeeMasterRegister() { throw deleteOnlyHere(); },
+    async deleteAllEmployeeMasterBankDetails() { throw deleteOnlyHere(); },
     async importEmployeeMasterRegister(profile, rows) {
       if (await access(pool, profile) !== null) throw fail('Import requires access to all HR sites.', 403);
       if (!Array.isArray(rows) || !rows.length || rows.length > 10000) throw fail('Import 1–10,000 employee entries at a time.');

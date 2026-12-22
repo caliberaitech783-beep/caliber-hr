@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
-import {ChevronDown,ChevronLeft,ChevronRight,FileSpreadsheet,MapPin,Search,Upload,X} from 'lucide-react';
+import {ChevronDown,ChevronLeft,ChevronRight,FileSpreadsheet,KeyRound,MapPin,Search,Trash2,Upload,X} from 'lucide-react';
 import {api, downloadBlob} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import ImportPreview,{type ImportProblem} from './smartPrint/ImportPreview';
@@ -14,6 +14,7 @@ import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
 import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
+import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
 import './employee-master.css';
 
 /** Employee Master's purple, also on its PDF, print and Excel headings (owner, 16 Dec 2026). */
@@ -68,7 +69,6 @@ type EmployeeEditSnapshot = {
   sourceColumns?:{key:string;label:string}[];
   sourceValues?:Record<string,string>;
   sites:{code:string;label:string}[];
-  canRemove?:boolean;
   /** The joined employee this line is listed with (owner, 17 Dec 2026, "Option 1"): the joining form's details are saved there. */
   joined?:{code:string;status:string;version:number};
   /** Fields only the joining form's own screens change: field → why. */
@@ -78,8 +78,6 @@ type EmployeeEditSnapshot = {
 };
 /* What Edit saves on the joining form of a line listed with a joined employee (JOINED_WRITES, server/employee-master-register.mjs). */
 const joinedWrites = new Set(['name','department','designation','category','reportingTo','contact','email','workingHours','aFormNo','bankName','ifscCode','branch','accountNo']);
-// Why a line is removed. A person who has left is not removed: the status is set to LEFT with the leaving date.
-const removeReasons = ['Duplicate line','Wrong entry','Not our employee'] as const;
 type EmployeeDetails = {
   name:string;
   fields?:Partial<Employee>;
@@ -90,6 +88,8 @@ type EmployeeDetails = {
 type Register = {
   rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[];
   total:number;pageSize:number;sites:{code:string;label:string}[];canImport:boolean;
+  /** Delete permanently (owner, 21 Dec 2026): only for the RHR who may delete; the OTP goes to the owners (EmployeeDelete.tsx). */
+  canDelete?:boolean;
   /** Each Status of the site and search with its count (the chips); '-' is a line with none. */
   statuses?:{key:string;label:string;count:number}[];
 };
@@ -141,8 +141,8 @@ export function messHint(siteLabel:string,values:{salaryScheme?:string;category?
   return mess.messUnit==='none'?`No mess deduction (${mess.messRule}).`:`Mess deduction: ${rateText(mess.messAmount,mess.messUnit)} (${mess.messRule}).`;
 }
 
-function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
-  employee:Employee;grant:string;onClose:()=>void;onSaved:()=>void;onRemoved:()=>void;
+function EmployeeEditDialog({employee,grant,onClose,onSaved}:{
+  employee:Employee;grant:string;onClose:()=>void;onSaved:()=>void;
 }) {
   const dialog = useRegisterDialog();
   const [snapshot,setSnapshot] = useState<EmployeeEditSnapshot>();
@@ -150,8 +150,6 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
   const [original,setOriginal] = useState<EditValues>();
   const [error,setError] = useState('');
   const [saving,setSaving] = useState(false);
-  const [reason,setReason] = useState('');
-  const [sure,setSure] = useState(false);
   const path = `employee-master-register/${employee.id}`;
 
   useEffect(()=>{
@@ -194,21 +192,6 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to save employee details.');
       setSaving(false);
-    }
-  }
-
-  // An employee is deleted only here, never in Pulse-II (owner, 23 Nov 2026). Pulse-II takes the removal within a minute.
-  async function remove() {
-    if (!snapshot || saving || !reason) return;
-    setSaving(true);
-    setError('');
-    try {
-      await api(grant,path+'/remove','POST',{version:snapshot.version,reason});
-      onRemoved();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Unable to remove this line.');
-      setSaving(false);
-      setSure(false);
     }
   }
 
@@ -287,26 +270,6 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved,onRemoved}:{
         </button>
       </div>
     </form>}
-    {snapshot?.canRemove && <section className="hr-register-remove" aria-label="Remove this line">
-      <h3>Remove this line</h3>
-      <p>Only for a line that should not be in Employee Master. For a person who has left, set Status to LEFT with the leaving date instead. Pulse-II stops matching a removed person on new cards within a minute.</p>
-      <div className="record-form">
-        <label>Why it is removed
-          <select value={reason} disabled={saving} onChange={event=>{setReason(event.target.value);setSure(false);}}>
-            <option value="">Choose a reason</option>
-            {removeReasons.map(item=><option key={item} value={item}>{item}</option>)}
-          </select>
-        </label>
-      </div>
-      <div className="form-actions">
-        {!sure ? <button type="button" disabled={saving||!reason} onClick={()=>setSure(true)}>Remove this line</button>
-          : <>
-            <strong role="alert">Remove {employee.name}{employee.employeeId?` (${employee.employeeId})`:''} from Employee Master?</strong>
-            <button type="button" className="remove" disabled={saving} onClick={remove}>{saving?'Removing…':'Yes, remove'}</button>
-            <button type="button" disabled={saving} onClick={()=>setSure(false)}>No</button>
-          </>}
-      </div>
-    </section>}
   </dialog>;
 }
 
@@ -398,7 +361,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [loading,setLoading] = useState(true);
   const [importing,setImporting] = useState(false);
   const [preview,setPreview] = useState<PendingImport>();
-  const [deletingAll,setDeletingAll] = useState(false);
+  /* Delete permanently: the ticked lines (kept from page to page, emptied when the site, search or status changes), the
+     box that is open, and the OTP requests of this login that still wait. */
+  const [ticked,setTicked] = useState<Map<string,Employee>>(new Map());
+  const [deleting,setDeleting] = useState<{ids:string[];batch?:DeleteBatch}>();
+  const [waitingDeletes,setWaitingDeletes] = useState<DeleteBatch[]>([]);
   const [exporting,setExporting] = useState(false);
   const [error,setError] = useState('');
   const [message,setMessage] = useState('');
@@ -425,6 +392,16 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     });
     return ()=>{active=false;};
   },[grant,site,query,status,page,revision]);
+
+  // Nobody hidden by a filter is deleted: the ticks go when the site, search, status or view changes.
+  useEffect(()=>{setTicked(new Map());},[site,query,status,view]);
+  const canDelete=Boolean(data?.canDelete);
+  useEffect(()=>{
+    if(!canDelete)return;
+    let active=true;
+    api<{batches:DeleteBatch[]}>(grant,'employee-delete').then(out=>{if(active)setWaitingDeletes(out.batches||[]);}).catch(()=>{if(active)setWaitingDeletes([]);});
+    return ()=>{active=false;};
+  },[grant,canDelete,revision]);
 
   useEffect(()=>{
     if(!importOpen)return;
@@ -535,17 +512,6 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     }
   }
 
-  async function deleteAllBankEmployees() {
-    const confirmation=window.prompt('This permanently deletes every employee in Bank Details from the database. Type DELETE ALL to continue.');
-    if(confirmation!=='DELETE ALL')return;
-    setDeletingAll(true);setError('');setMessage('');
-    try{
-      const result=await api<{removed:number}>(grant,'employee-master-bank-details/delete-all','POST',{confirmation});
-      setMessage(`${result.removed.toLocaleString('en-IN')} employee records permanently deleted.`);setPage(1);setRevision(value=>value+1);
-    }catch(error){setError(error instanceof Error?error.message:'Unable to delete employee records.');}
-    finally{setDeletingAll(false);}
-  }
-
   function searchEmployees(event:FormEvent) {
     event.preventDefault();
     setPage(1);
@@ -610,6 +576,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const importBusy = importing||loading;
   const done = (text:string)=>{setError('');setMessage(text);setRevision(value=>value+1);};
   const columnKind = (key:string)=>/^(employeeId|aFormNo|contact|accountNo|ifscCode|monthlyGrossSalary|fixedSalary)$/.test(key)?' em-num':'';
+  // The tick boxes of Delete permanently: on Employee Master's own lines, never on a trial line or the Assets section.
+  const tickable=canDelete&&view==='employees'&&!assetsOpen;
+  const pageTickable=tickable?sorted.filter(row=>row.source!=='trial'):[];
+  const allTicked=pageTickable.length>0&&pageTickable.every(row=>ticked.has(row.id));
+  const tick=(rows:Employee[],on:boolean)=>setTicked(old=>{const next=new Map(old);for(const row of rows)on?next.set(row.id,row):next.delete(row.id);return next;});
   const shownValue = (value:unknown)=>value===null||value===undefined||String(value).trim()===''?<span className="em-empty">—</span>:String(value);
 
   return <section className="data-card employee-report em-page" aria-labelledby="employee-master-register-title">
@@ -638,7 +609,6 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
           list={view==='bank'?'employee-master-bank':`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}
           accent={EMPLOYEE_MASTER_ACCENT}
           moreExcel={view==='employees'?{label:'Download all sections (Excel)',run:()=>exportEmployees(true)}:undefined}/>}
-        {view==='bank'&&data?.canImport&&<button type="button" className="em-btn danger" disabled={loading||importing||deletingAll} onClick={()=>void deleteAllBankEmployees()}>{deletingAll?'Deleting…':'Delete all'}</button>}
       </div>
     </div>
 
@@ -693,6 +663,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       {(site||query||search||status)&&<button type="button" className="em-link" onClick={clearFilters}>Clear</button>}
       {!assetsOpen&&!!data.total&&<span className="em-count">Showing <b>{(first+1).toLocaleString('en-IN')}–{Math.min(first+pageSize,data.total).toLocaleString('en-IN')}</b> of <b>{data.total.toLocaleString('en-IN')}</b></span>}
     </form>}
+    {canDelete&&view==='employees'&&waitingDeletes.map(batch=><p key={batch.id} role="status" className="em-note warn"><span><KeyRound aria-hidden="true"/> A delete OTP is waiting: {batch.rows.length} {batch.rows.length===1?'employee':'employees'} ({batch.rows.slice(0,3).map(row=>row.code||row.name).join(', ')}{batch.rows.length>3?'…':''}), sent to {batch.sentTo.join(' / ')}.</span>
+      <button type="button" className="em-link" onClick={()=>setDeleting({ids:[],batch})}>Enter OTP</button></p>)}
+    {tickable&&ticked.size>0&&<p role="status" className="em-note warn" aria-label="Ticked to delete"><span><b>{ticked.size}</b> ticked{[...ticked.values()].some(row=>!sorted.some(shown=>shown.id===row.id))?' (some on other pages)':''}</span>
+      <span className="em-note-actions"><button type="button" className="em-btn danger-solid" onClick={()=>setDeleting({ids:[...ticked.keys()]})}><Trash2 aria-hidden="true"/>Delete {ticked.size} permanently</button>
+      <button type="button" className="em-link" onClick={()=>setTicked(new Map())}>Clear ticks</button></span></p>}
     {message && <p role="status" className="em-note ok">{message}<button type="button" aria-label="Dismiss" onClick={()=>setMessage('')}><X aria-hidden="true"/></button></p>}
     {error && <p role="alert" className="error em-note bad">{error}</p>}
     <div className="em-body">
@@ -703,12 +678,14 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       : <div className="em-table-wrap" role="region" aria-label="HR employee list" tabIndex={0}>
         <table className="em-table" data-smart-print="manual">
           <thead><tr>
+            {tickable&&<th scope="col" className="em-tick"><input type="checkbox" aria-label="Tick every employee on this page" checked={allTicked} disabled={!pageTickable.length} onChange={event=>tick(pageTickable,event.target.checked)}/></th>}
             <th scope="col">Serial No</th>
             {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" className={key==='employeeId'?'em-pin em-pin-id':undefined} label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
             {sourceColumns?.map(({key,label})=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={'source:'+key} sort={sort} onSort={onSort}/>)}
             {view==='employees'&&<th scope="col">ACTIONS</th>}
           </tr></thead>
-          <tbody>{sorted.map((row,index)=><tr key={row.id}>
+          <tbody>{sorted.map((row,index)=><tr key={row.id} className={ticked.has(row.id)?'em-ticked':undefined}>
+            {tickable&&<td className="em-tick">{row.source!=='trial'&&<input type="checkbox" aria-label={`Tick ${row.name} to delete`} checked={ticked.has(row.id)} onChange={event=>tick([row],event.target.checked)}/>}</td>}
             <td className="em-serial">{first+index+1}</td>
             {activeColumns.map(([key])=>key==='name'
               ? <td key={key}><span className="em-who"><span className="em-avatar" aria-hidden="true">{initials(row.name)}</span>
@@ -726,6 +703,10 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'edit'});
               }}>Edit</button>
+              {tickable&&row.source!=='trial'&&<button type="button" className="em-delete" aria-label={`Delete ${row.name} permanently`} onClick={event=>{
+                dialogButton.current = event.currentTarget;
+                setDeleting({ids:[row.id]});
+              }}>Delete</button>}
             </td>}
           </tr>)}</tbody>
         </table>
@@ -749,10 +730,13 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
         closeDetails();
         setMessage('Employee details saved.');
         setRevision(value=>value+1);
-      }}
-      onRemoved={()=>{
-        closeDetails();
-        setMessage('The line was removed from Employee Master.');
+      }}/>}
+    {deleting && <EmployeeDelete key={deleting.batch?.id||deleting.ids.join(',')} grant={grant} ids={deleting.ids} batch={deleting.batch}
+      onClose={()=>{setDeleting(undefined);setRevision(value=>value+1);}}
+      onDone={(text,deleted)=>{
+        setDeleting(undefined);
+        if(deleted)setTicked(new Map());
+        setError('');setMessage(text);
         setRevision(value=>value+1);
       }}/>}
   </section>;

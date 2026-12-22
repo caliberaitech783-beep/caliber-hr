@@ -67,38 +67,9 @@ it('shows every displayed source column in Edit, saves overrides, and refreshes 
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-// Owner, 23 Nov 2026: an employee is created, edited and deleted only in HR Pulse.
-it('removes a line only after a reason and a second yes',async()=>{
-  let removed = false;
-  const sites = [{code:'WCL-SASTI',label:'Sasti OB'}];
-  const fetchMock = vi.fn(async(url:string,options?:RequestInit)=>{
-    if (options?.method==='POST') {
-      expect(url).toMatch(/\/employee-master-register\/employee-1\/remove$/);
-      expect(JSON.parse(String(options.body))).toEqual({version:4,reason:'Duplicate line'});
-      removed = true;
-      return Response.json({removed:true});
-    }
-    if (url.endsWith('?edit=1')) return Response.json({name:'Sample twice',version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001'},canRemove:true});
-    return Response.json({rows:removed?[]:[{id:'employee-1',name:'Sample twice',employeeId:'CMLL001',site:'Sasti OB'}],total:removed?0:1,pageSize:50,sites,canImport:true});
-  });
-  vi.stubGlobal('fetch',fetchMock);
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Sample twice'}));
-  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
-  const reason = await within(dialog).findByLabelText('Why it is removed');
-  const start = within(dialog).getByRole('button',{name:'Remove this line'});
-  expect(start).toBeDisabled();
-  fireEvent.change(reason,{target:{value:'Duplicate line'}});
-  fireEvent.click(start);
-  expect(within(dialog).getByText('Remove Sample twice (CMLL001) from Employee Master?')).toBeVisible();
-  expect(fetchMock.mock.calls.some(([,options])=>options?.method==='POST')).toBe(false);
-  fireEvent.click(within(dialog).getByRole('button',{name:'Yes, remove'}));
-  expect(await screen.findByText('The line was removed from Employee Master.')).toBeVisible();
-  await waitFor(()=>expect(screen.queryByRole('button',{name:'Edit details for Sample twice'})).toBeNull());
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-
-it('saves the leaving date, and shows no Remove to a login that may not remove',async()=>{
+// Owner, 23 Nov 2026: an employee is created, edited and deleted only in HR Pulse. Edit › Remove this line is gone
+// (21 Dec 2026): an employee is deleted by the RHR with the owners' OTP (EmployeeDelete.test.tsx).
+it('saves the leaving date, and Edit has no Remove, even when an older server says the login may remove',async()=>{
   const sent:unknown[] = [];
   const sites = [{code:'WCL-SASTI',label:'Sasti OB'}];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
@@ -106,7 +77,7 @@ it('saves the leaving date, and shows no Remove to a login that may not remove',
       sent.push(JSON.parse(String(options.body)));
       return Response.json({saved:true});
     }
-    if (url.endsWith('?edit=1')) return Response.json({name:'Sample left',version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL002',status:'LEFT'},canRemove:false});
+    if (url.endsWith('?edit=1')) return Response.json({name:'Sample left',version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL002',status:'LEFT'},canRemove:true});
     return Response.json({rows:[{id:'employee-2',name:'Sample left',employeeId:'CMLL002',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
   }));
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
@@ -114,6 +85,7 @@ it('saves the leaving date, and shows no Remove to a login that may not remove',
   const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
   const date = await within(dialog).findByLabelText('Leaving date (when Status is LEFT)');
   expect(within(dialog).queryByRole('button',{name:'Remove this line'})).toBeNull();
+  expect(within(dialog).queryByLabelText('Why it is removed')).toBeNull();
   fireEvent.change(date,{target:{value:'2026-11-20'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
   expect(await screen.findByText('Employee details saved.')).toBeVisible();
@@ -267,7 +239,7 @@ it('imports with filter: shows the file first, lists lines it cannot place, and 
   expect(posts[0].rows.map(({siteCode,employeeId})=>[siteCode,employeeId])).toEqual([['WCL-GAURI','0002']]);
 });
 
-it('shows site in Bank Details, imports its Excel form, and lets an all-sites admin delete every employee',async()=>{
+it('shows site in Bank Details, imports its Excel form, and has no Delete all',async()=>{
   const {utils,write}=await import('xlsx');const posts:unknown[]=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
     if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));return Response.json(url.endsWith('/delete-all')?{removed:8849}:{updated:1});}
@@ -288,10 +260,8 @@ it('shows site in Bank Details, imports its Excel form, and lets an all-sites ad
   fireEvent.click(within(preview).getByRole('button',{name:'Import 1 line'}));
   expect(await screen.findByText('1 employee bank detail updated.')).toBeVisible();
   expect(posts).toEqual([{rows:[{employeeId:'CMLL123',aFormNo:'AF-009',name:'Test Employee',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Nagpur'}]}]);
-  vi.spyOn(window,'prompt').mockReturnValue('DELETE ALL');
-  fireEvent.click(screen.getByRole('button',{name:'Delete all'}));
-  expect(await screen.findByText('8,849 employee records permanently deleted.')).toBeVisible();
-  expect(posts.at(-1)).toEqual({confirmation:'DELETE ALL'});
+  // Delete all erased every employee without any OTP: gone (owner, 21 Dec 2026).
+  expect(screen.queryByRole('button',{name:'Delete all'})).toBeNull();
 });
 
 it('gives an Edit action to employees who joined through HR Pulse',async()=>{

@@ -109,7 +109,7 @@ export const istText=at=>{const p=istParts(at);return `${p.day}-${p.month}-${p.y
 export const istDay=at=>{const p=istParts(at);return `${p.year}-${p.month}-${p.day}`;};
 export const afterHours=at=>{const h=Number(istParts(at).hour);return h<8||h>=20;};
 const CHANGE_CLASSES=['Delete','Edit','Cancel'];
-const APPROVED_GONE_ACTIONS=['CANCEL_APPROVED','UNLOCK_ATTENDANCE','UNLOCK_DAT_ATTENDANCE','PURGE_LEAVE','PURGE_OD','PURGE_SITE_ALLOCATIONS','PERMANENT_DELETE','REMOVE_ALL'];
+const APPROVED_GONE_ACTIONS=['CANCEL_APPROVED','UNLOCK_ATTENDANCE','UNLOCK_DAT_ATTENDANCE','PURGE_LEAVE','PURGE_OD','PURGE_SITE_ALLOCATIONS','PERMANENT_DELETE','REMOVE_ALL','EMPLOYEE_DELETED'];
 export const BANK_FIELD=/bank|ifsc|accountno|accountnumber|account no|a\/c/i;
 const cancelled=change=>['CANCELLED','WITHDRAWN'].includes(String(change.changes?.status?.[1]??change.changes?.approval_status?.[1]??change.changes?.['data.status']?.[1]??''));
 const statusBefore=change=>String(change.before?.status??change.before?.approval_status??change.changes?.status?.[0]??change.changes?.approval_status?.[0]??'');
