@@ -2,7 +2,7 @@ import {fireEvent,render,screen,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import FinalRosterView,{dayFigures} from './FinalRosterView';
 
-afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();localStorage.clear();});
 
 const person={number:'2101',employeeId:'CMPL2101',name:'Sample Driver',designation:'Operator',category:'driver',payableDays:2,phWorkedDays:1,otDays:0,openIssues:0,counts:{'PH-W':1},
  days:{'2026-12-01':{mark:'P',note:'Trip card'},'2026-12-02':{mark:'L',note:'Approved leave'}}};
@@ -84,3 +84,35 @@ it('shows what the trip cards give on a day the Directors have not locked yet, i
  const cells=[...grid.querySelectorAll('tbody .hfr-mark')];
  expect(cells.map(cell=>[cell.textContent,cell.classList.contains('is-provisional')])).toEqual([['P',true],['?',false]]);
 });
+
+it('shows a timer while a roster is read, then how long it took, and the usual time the next time',async()=>{
+ let answer:(value:Response)=>void=()=>{};
+ vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).includes('final-roster/sites')?Promise.resolve(Response.json(sites)):new Promise<Response>(done=>{answer=done;})));
+ render(<FinalRosterView grant={'a'.repeat(43)}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Majri OC'}));
+ const loader=await screen.findByText(/Reading the roster of Majri OC/);
+ const box=within(loader.closest('.load-timer') as HTMLElement);
+ expect(box.getByRole('timer')).toHaveTextContent('0 s');
+ expect(box.getByText('Trip cards (Pulse-II)')).toBeInTheDocument();
+ expect(box.queryByText(/usually about/)).toBeNull();
+ expect(document.body.textContent).not.toMatch(/\d\s?%/);
+ answer(Response.json(roster));
+ expect(await screen.findByText('Loaded in under 1 s')).toBeInTheDocument();
+ expect(screen.queryByText(/Reading the roster of/)).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Majri OC'}));
+ expect(await screen.findByText(/usually about under 1 s here/)).toBeInTheDocument();
+ answer(Response.json({...roster,builtAt:new Date(Date.now()-120000).toISOString()}));
+ expect(await screen.findByText(/^Opened in under 1 s from the copy kept at \d\d:\d\d$/)).toBeInTheDocument();
+});
+
+it('says how long it waited when the roster did not open, with Try again',async()=>{
+ let fail=true;
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).includes('final-roster/sites')?Response.json(sites):fail?Response.json({error:'Pulse-II is still working this roster out.'},{status:503}):Response.json(roster)));
+ render(<FinalRosterView grant={'a'.repeat(43)}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Majri OC'}));
+ expect(await screen.findByText(/^Waited .* The roster of Majri OC did not open\.$/,undefined,{timeout:8000})).toBeInTheDocument();
+ expect(screen.getByRole('alert')).toHaveTextContent('still working this roster out');
+ fail=false;
+ fireEvent.click(screen.getByRole('button',{name:'Try again'}));
+ expect(await screen.findByText(/^Loaded in/)).toBeInTheDocument();
+},15000);
