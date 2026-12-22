@@ -132,3 +132,40 @@
 /* Print/Export above every form (owner, 21 Dec 2026): a line of its own, whatever the form stands in. */
 .form-print-anchor{margin-bottom:10px;grid-column:1/-1;flex:none;width:100%;box-sizing:border-box}
 @media print{.form-print-anchor{display:none}}
+
+/* Column filter on every heading (owner, 22 Dec 2026): a funnel on each heading opens the column's values, with sort. */
+th>button.col-filter,thead th button.col-filter,tr>td>button.col-filter{display:inline-grid;place-items:center;flex:none;width:18px;height:18px;min-width:0;min-height:0;margin:0 0 0 5px;padding:0;border:1px solid transparent;border-radius:5px;background:transparent;color:inherit;opacity:.6;vertical-align:middle;cursor:pointer;box-shadow:none;line-height:1}
+th>button.col-filter svg,thead th button.col-filter svg{width:12px;height:12px;display:block}
+th>button.col-filter:hover,th>button.col-filter:focus-visible,thead th button.col-filter:hover{opacity:1;border-color:currentColor;outline:none}
+th>button.col-filter.on,thead th button.col-filter.on{opacity:1;background:#d6336c;border-color:#d6336c;color:#fff}
+th:has(>.sort-header):has(>.col-filter){white-space:nowrap}
+th:has(>.col-filter)>button.sort-header{width:auto;vertical-align:middle}
+@media print{.col-filter,.col-filter-panel{display:none!important}}
+.col-filter-panel{position:fixed;z-index:1340;display:flex;flex-direction:column;gap:8px;padding:12px;box-sizing:border-box;border:1px solid #ddd0ec;border-radius:10px;background:#fff;color:#2f2540;box-shadow:0 18px 42px #2a134833;font-size:13px;text-align:left}
+.col-filter-panel button{font:inherit;cursor:pointer}
+.cfp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid #eee6f6}
+.cfp-head strong{font-size:14px;color:#28143f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cfp-head button{display:grid;place-items:center;width:26px;height:26px;min-height:0;padding:0;border:0;border-radius:6px;background:transparent;color:#6e6279}
+.cfp-head button:hover{background:#f4ecfc;color:#5b258d}
+.col-filter-panel svg{width:15px;height:15px}
+.cfp-sort{display:flex;gap:6px}
+.cfp-sort button{display:grid;place-items:center;width:44px;height:36px;min-height:0;padding:0;border:1px solid #d9cdea;border-radius:7px;background:#fff;color:#5b258d}
+.cfp-sort button:hover:not(:disabled),.cfp-sort button[aria-pressed=true]{background:#6a2db8;border-color:#6a2db8;color:#fff}
+.cfp-sort button:disabled{opacity:.4;cursor:not-allowed}
+.col-filter-panel .cfp-find{position:relative;display:flex;align-items:center;margin:0;padding:0;border:0;background:none}
+.col-filter-panel .cfp-find svg{position:absolute;left:10px;color:#6a2db8;pointer-events:none}
+.col-filter-panel .cfp-find input[type=search]{width:100%;min-width:0;height:auto;min-height:36px;margin:0;padding:6px 10px 6px 32px;box-sizing:border-box;border:1.5px solid #c9b3e3;border-radius:7px;background:#fff;color:#2f2540;font-size:14px}
+.col-filter-panel .cfp-find input[type=search]:focus{outline:none;border-color:#6a2db8;box-shadow:0 0 0 3px #6a2db82b}
+.col-filter-panel .cfp-all{align-self:flex-start;min-height:0;padding:3px 6px;border:0;border-radius:5px;background:transparent;color:#2458d3;font-weight:700;text-align:left}
+.col-filter-panel .cfp-all:hover{background:#eef3fd}.col-filter-panel .cfp-all.on{color:#28143f}
+.cfp-note{margin:0;color:#6e6279;font-size:12px}
+.col-filter-panel ul{list-style:none;margin:0;padding:0;overflow:auto;flex:1 1 auto;min-height:60px}
+.col-filter-panel li{display:flex;align-items:center;gap:8px;padding:8px 8px;border-radius:6px;cursor:pointer;color:#3a2458}
+.col-filter-panel li:hover,.col-filter-panel li:focus-visible{background:#f4ecfc;outline:none}
+.col-filter-panel li.on{background:#f0e7fa;font-weight:700}
+.col-filter-panel li.cfp-none{cursor:default;color:#6e6279;background:none}
+.cfp-tick{display:grid;place-items:center;flex:none;width:16px;height:16px;border:1.5px solid #c9b3e3;border-radius:4px;color:#fff}
+li.on .cfp-tick{background:#6a2db8;border-color:#6a2db8}.cfp-tick svg{width:12px;height:12px}
+.cfp-value{flex:1;min-width:0;overflow-wrap:anywhere}
+.col-filter-panel li small{color:#6e6279;font-weight:400}
+.cfp-foot{padding-top:8px;border-top:1px solid #eee6f6;color:#5b258d;font-size:12px;font-weight:700}

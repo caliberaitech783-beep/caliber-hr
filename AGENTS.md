@@ -1,3 +1,18 @@
+# Column filter on every heading (22 December 2026)
+
+Owner, 22 December 2026, with a picture of Pulse-II's column panel (the column's name, sort up / down / clear, a "Filter..." box, "All values", the values) beside Employee Master: "I WNAT THIS TYPE OF COLUMN FILTER AS SHOWN IN 2ND IMAGE IN EVERY MODULES PRESENT IN HR ANYWHERE IT SHOULD BE NOT LEFT ... PLZ DISCUSS AND IMPLEMENT". Built without a preview or questions; the choices below are the build's, change them on his word.
+
+- **A funnel on every heading** of every table in the workspace, put there from outside by `SmartPrintEverywhere` (`markHeadings` in `src/smartPrint/columnFilter.ts`), so a new page gets it with no code. Not on the list's own Sr. No., an Actions column, a heading over several columns, a table that is `data-smart-print="off"`, a table being filled in (`="print"`: a line that will be saved is never hidden) or a table in a dialog that is not `data-smart-print="on"`.
+- **The panel** (`src/smartPrint/ColumnFilterPanel.tsx`): the column's name, sort low to high / high to low / clear, a box that narrows the values (Smart Search's rule; Enter or "Show only the N found" takes them all), **All values**, and every value with how many lines hold it. More than one value can be pressed; a second column offers only what the first left. The funnel of a column that filters is magenta. The foot says "N of M lines shown".
+- **Sort** presses the heading's own one-click sort (`SortableHeader`); a heading without it has the three buttons greyed.
+- **A list with the automatic toolbar**: the column filter is one of the list's filters (`is one of`, kept per login and list until Reset table, as Actions › Filter), so the count, Smart Print, PDF and Excel take the same lines.
+- **A list with its own toolbar** (`data-smart-print="manual"`: Employee Master, Loan and Advances, Rectification, Final Report, Other Staff, Trip card, Mess Master…): the filter hides lines **on the screen only**, for that table until the page draws another; its Print/Export still reads the page's own lines. Lines joined by one cell stay together.
+- **A list shown in pages** (Employee Master, 50 a page) is filtered on the page shown; the panel says "this page of the list only".
+- **Not covered**: the Vehicle Trial Form's lists (drawn in a shadow root) and the framed Pulse-II pages.
+- The funnel is never part of a heading's name (`nodeText` skips `.col-filter`), so saved columns and reports keep their list.
+- Checked by tests and on a local page with sample lists; not opened on the live data.
+- `src/smartPrint/columnFilter.test.tsx` checks it.
+
 # Attendance punches fetched from eSSL by themselves (22 December 2026)
 
 Asked on 22 December 2026, with Biometric Live on the screen: "here the data is auto fetch from bio-machine or need to update from own?", then "i have already connected the bio-matric machines with essl and my hr pulse.....now i need the attendences should be auto fetch". Shown `HR-Pulse-Full-Project/docs/Biometric-Auto-Fetch-Preview.html` (sample figures) with nine points and a suggested answer each, and with Machine Master on the screen: "all machines are showing here...now i need the attendence should be auto fetch from essl machine which is connected". He did not rule on the nine one by one: the build uses the suggested answers below. Change them only on his word. This replaces, for punches that come through eSSL, "attendance stays from the .DAT import" of Biometric Live and "No punch is read" of 28 Nov and 21 Dec 2026.

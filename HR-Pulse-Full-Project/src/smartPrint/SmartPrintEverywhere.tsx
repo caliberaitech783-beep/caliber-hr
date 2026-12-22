@@ -1,9 +1,11 @@
-import {useEffect, useState, type RefObject} from 'react';
+import {useEffect, useRef, useState, type RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import SmartPrintToolbar from './SmartPrintToolbar';
 import FormPrint from './FormPrint';
 import SmartSearchBox from './SmartSearchBox';
-import {activeFilters, applySettings, listKey, pageFilters, readTable, tableTitle, type SpColumn} from './smartPrintModel';
+import ColumnFilterPanel, {type ColumnFilterTarget} from './ColumnFilterPanel';
+import {COLUMN_FILTER, COLUMN_FILTER_EVENT, clearHeadings, manualFilters, markHeadings} from './columnFilter';
+import {activeFilters, applySettings, listKey, pageFilters, readTable, tableTitle, type ReadTable, type SpColumn, type SpRow} from './smartPrintModel';
 import {SETTINGS_EVENT, clearSearches, readCurrent} from './smartPrintStore';
 
 /* The action buttons of Pulse on every list (owner, 1 Dec 2026: Smart Print everywhere, "and also action button as it
@@ -66,6 +68,10 @@ function filterScreen(entry: Pick<Entry,'table'|'list'|'columns'>) {
   const settings=readCurrent(entry.list,read.columns);
   const filtering=Boolean(settings&&(activeFilters(settings.filters).length||settings.search.trim()));
   const keep=filtering?new Set(applySettings(read.rows,read.columns,{...settings!,sort:null})):null;
+  return {shown:hideLines(read,keep),total:read.rows.length};
+}
+/** Shows the lines kept and hides the others; gives back how many are shown. */
+function hideLines(read: ReadTable, keep: Set<SpRow>|null) {
   let shown=0;
   // Lines joined by a cell that runs over them (the roster's trip card and biometric line) stay or go together.
   const joined=new Map<Element,number>();
@@ -81,8 +87,20 @@ function filterScreen(entry: Pick<Entry,'table'|'list'|'columns'>) {
     if(visible&&element.hasAttribute(HIDDEN)){element.removeAttribute(HIDDEN);element.style.removeProperty('display');}
     else if(!visible&&!element.hasAttribute(HIDDEN)){element.setAttribute(HIDDEN,'');element.style.display='none';}
   });
-  return {shown,total:read.rows.length};
+  return shown;
 }
+const showAll = (table: HTMLTableElement) => table.querySelectorAll(`[${HIDDEN}]`).forEach(row=>{row.removeAttribute(HIDDEN);(row as HTMLElement).style.removeProperty('display');});
+/** A list with its own toolbar (data-smart-print="manual"): its column filters hide lines on the screen only. */
+const ownToolbar = (table: HTMLTableElement) => Boolean(table.closest('[data-smart-print="manual"]'))&&!table.closest('[data-smart-print="off"]')&&!inDialog(table)&&!table.parentElement?.closest('table')&&table.tBodies.length>0&&[...table.tBodies].some(body=>body.rows.length>0);
+function filterOwn(table: HTMLTableElement) {
+  const filters=activeFilters(manualFilters(table));
+  if(!filters.length){showAll(table);return new Set<string>();}
+  const read=readTable(table);
+  hideLines(read,new Set(applySettings(read.rows,read.columns,{filters,search:'',sort:null,columns:[]})));
+  return new Set(filters.map(filter=>filter.key));
+}
+/** The columns of a list that filter now, for the mark on their headings. */
+const filteredKeys = (entry: Pick<Entry,'list'|'columns'>) => new Set(activeFilters(readCurrent(entry.list,entry.columns)?.filters||[]).map(filter=>filter.key));
 
 /** The buttons of every list and every form of the page. */
 export default function SmartPrintEverywhere(props: {root: RefObject<HTMLElement|null>; pageName: string}) {
@@ -90,10 +108,13 @@ export default function SmartPrintEverywhere(props: {root: RefObject<HTMLElement
 }
 function ListPrint({root,pageName}: {root: RefObject<HTMLElement|null>; pageName: string}) {
   const [entries,setEntries]=useState<Entry[]>([]);
+  const [panel,setPanel]=useState<ColumnFilterTarget>();
+  const closePanel=useRef(()=>setPanel(undefined)).current;
   useEffect(()=>{
     const host=root.current;
     if(!host)return;
     const known=new Map<HTMLTableElement,Entry>();
+    const own=new Set<HTMLTableElement>();
     let frame=0,ids=0;
     const publish=()=>setEntries(current=>{
       const next=[...known.values()];
@@ -103,14 +124,15 @@ function ListPrint({root,pageName}: {root: RefObject<HTMLElement|null>; pageName
       frame=0;
       const tables=new Set([...host.querySelectorAll('table')].filter(wantsSmartPrint));
       for(const [table,entry] of known){
-        if(!tables.has(table)||!table.isConnected||!entry.anchor.isConnected){entry.anchor.remove();known.delete(table);}
+        if(!tables.has(table)||!table.isConnected||!entry.anchor.isConnected){entry.anchor.remove();known.delete(table);if(table.isConnected&&!tables.has(table))clearHeadings(table);}
       }
-      const own=ownSearch(host,[...host.querySelectorAll('table')].filter(table=>tables.has(table)||table.matches('[data-smart-print="manual"]')||table.closest('[data-smart-print="manual"]')));
+      const searched=ownSearch(host,[...host.querySelectorAll('table')].filter(table=>tables.has(table)||table.matches('[data-smart-print="manual"]')||table.closest('[data-smart-print="manual"]')));
       for(const table of tables){
-        const old=known.get(table),search=!own.has(table)&&!table.matches(PRINT_ONLY),onePage=paged(table);
+        const old=known.get(table),search=!searched.has(table)&&!table.matches(PRINT_ONLY),onePage=paged(table);
         if(old){
           const count=filterScreen(old);
           if(count.shown!==old.shown||count.total!==old.total||search!==old.search||onePage!==old.onePage)known.set(table,{...old,...count,search,onePage});
+          if(!table.matches(PRINT_ONLY))markHeadings(table,filteredKeys(old));
           continue;
         }
         const block=anchorBlock(table);
@@ -123,7 +145,12 @@ function ListPrint({root,pageName}: {root: RefObject<HTMLElement|null>; pageName
         const named=table.closest('[data-smart-print-list]')?.getAttribute('data-smart-print-list')||title;
         const entry={id:++ids,table,anchor,title,columns,list:listKey(named,columns),shown:0,total:0,search,onePage};
         known.set(table,{...entry,...filterScreen(entry)});
+        if(!table.matches(PRINT_ONLY))markHeadings(table,filteredKeys(entry));
       }
+      // Lists with their own toolbar get the funnels too; what they filter is for the screen.
+      const manual=new Set([...host.querySelectorAll('table')].filter(ownToolbar));
+      for(const table of own)if(!manual.has(table)){own.delete(table);if(table.isConnected){showAll(table);clearHeadings(table);}}
+      for(const table of manual){own.add(table);markHeadings(table,filterOwn(table));}
       publish();
     };
     const later=()=>{if(!frame)frame=requestAnimationFrame(scan);};
@@ -133,26 +160,37 @@ function ListPrint({root,pageName}: {root: RefObject<HTMLElement|null>; pageName
         const target=record.target instanceof Element?record.target:record.target.parentElement;
         if(target?.closest(`.${ANCHOR}`))return true;
         const nodes=[...record.addedNodes,...record.removedNodes];
-        return nodes.length>0&&nodes.every(node=>node instanceof HTMLElement&&node.classList.contains(ANCHOR));
+        return nodes.length>0&&nodes.every(node=>node instanceof HTMLElement&&(node.classList.contains(ANCHOR)||node.classList.contains(COLUMN_FILTER)));
       };
       if(records.every(ours))return;
       later();
     });
     observer.observe(host,{childList:true,subtree:true,characterData:true});
     const settingsChanged=()=>later();
-    window.addEventListener(SETTINGS_EVENT,settingsChanged);
+    window.addEventListener(SETTINGS_EVENT,settingsChanged);window.addEventListener(COLUMN_FILTER_EVENT,settingsChanged);
+    // A funnel pressed: the page's own handlers of the heading or the line never see it.
+    const pressed=(event: MouseEvent)=>{
+      const button=(event.target as Element|null)?.closest?.(`button.${COLUMN_FILTER}`) as HTMLButtonElement|null;
+      const table=button?.closest('table'),th=button?.closest('th,td') as HTMLTableCellElement|null;
+      if(!button||!table||!th)return;
+      event.preventDefault();event.stopPropagation();
+      const entry=known.get(table),key=button.dataset.col||'';
+      setPanel(now=>now&&now.table===table&&now.key===key?undefined:{table,th,key,list:entry?.list,onePage:entry?entry.onePage:paged(table)});
+    };
+    host.addEventListener('click',pressed,true);
     scan();
     return ()=>{
-      observer.disconnect();window.removeEventListener(SETTINGS_EVENT,settingsChanged);
+      observer.disconnect();window.removeEventListener(SETTINGS_EVENT,settingsChanged);window.removeEventListener(COLUMN_FILTER_EVENT,settingsChanged);host.removeEventListener('click',pressed,true);setPanel(undefined);
+      for(const table of own){showAll(table);clearHeadings(table);}
+      own.clear();
       if(frame)cancelAnimationFrame(frame);
       for(const entry of known.values()){
-        entry.anchor.remove();
-        entry.table.querySelectorAll(`[${HIDDEN}]`).forEach(row=>{row.removeAttribute(HIDDEN);(row as HTMLElement).style.removeProperty('display');});
+        entry.anchor.remove();clearHeadings(entry.table);showAll(entry.table);
       }
       known.clear();clearSearches();
     };
   },[root,pageName]);
-  return <>{entries.map(entry=>createPortal(<>{entry.search&&<SmartSearchBox title={entry.title} list={entry.list} shown={entry.shown} total={entry.total} onePage={entry.onePage}/>}<SmartPrintToolbar
+  return <>{panel&&createPortal(<ColumnFilterPanel key={panel.key} target={panel} onClose={closePanel}/>,document.body)}{entries.map(entry=>createPortal(<>{entry.search&&<SmartSearchBox title={entry.title} list={entry.list} shown={entry.shown} total={entry.total} onePage={entry.onePage}/>}<SmartPrintToolbar
     title={entry.title}
     subtitle={[entry.title===pageName?'':pageName,pageFilters(entry.table)].filter(Boolean).join(' · ')}
     list={entry.list}

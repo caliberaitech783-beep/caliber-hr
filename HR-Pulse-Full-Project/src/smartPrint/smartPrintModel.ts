@@ -595,7 +595,7 @@ function nodeText(node: Node): string {
   const tag=node.tagName;
   if(tag==='SVG'||tag==='svg'||tag==='SCRIPT'||tag==='STYLE'||node.getAttribute('aria-hidden')==='true'&&!node.textContent?.trim())return '';
   // The sort marks of a heading (its place 1, 2, 3 and the + that adds it to the sort) are never part of its name.
-  if(node.classList.contains('smart-print-anchor')||node.classList.contains('sort-then')||node.classList.contains('sort-level'))return '';
+  if(node.classList.contains('smart-print-anchor')||node.classList.contains('sort-then')||node.classList.contains('sort-level')||node.classList.contains('col-filter'))return '';
   if(tag==='INPUT'){const input=node as HTMLInputElement;return input.type==='checkbox'||input.type==='radio'?(input.checked?'Yes':''):input.type==='hidden'||input.type==='file'?'':input.value;}
   if(tag==='SELECT'){const select=node as HTMLSelectElement;return select.selectedOptions[0]?.textContent||'';}
   if(tag==='TEXTAREA')return (node as HTMLTextAreaElement).value;
