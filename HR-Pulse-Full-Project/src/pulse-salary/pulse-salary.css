@@ -55,19 +55,18 @@
 /* Fit both overview reports to the space left by the navigation panel. */
 :is([data-report="salary-locations"],[data-report="salary-runs"]) > .pps-scroll{
  container-type:inline-size;
+ container-name:salary-overview;
  & :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:7px clamp(4px,.55cqi,10px)}
  & td.is-num{white-space:nowrap}
  & th{letter-spacing:normal}
 }
 [data-report="salary-runs"] > .pps-scroll{
- container-name:runs;
  & td{font-size:clamp(12px,1.05cqi,14px)}
  & th{font-size:11px}
  & :is(th,td){padding-inline:clamp(3px,.32cqi,7px)}
 }
 /* On smaller screens keep each record together with its own labels. */
-[data-report="salary-locations"] > .pps-scroll{container-name:locations}
-@container runs (width < 1080px), locations (width < 760px){
+@container salary-overview (width < 1080px){
  .pps-scroll :is(table,tbody){display:block}
  .pps-scroll thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
  .pps-scroll tbody tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));padding:8px;border-bottom:2px solid var(--pps-line)}
