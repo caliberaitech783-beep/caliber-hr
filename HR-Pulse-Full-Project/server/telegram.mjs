@@ -6,14 +6,14 @@ import {hierarchyTemplates,currentHierarchy,withOfficeHr,withDriverTrainer} from
 import {randomBytes,randomInt,createHash,timingSafeEqual} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
 import {beforeNewOtp,beforeOtpCheck,wrongSoFar} from './otp-limits.mjs';
-import {assignedSites} from './scope.mjs';
+import {assignedSites,isAllSiteAdmin} from './scope.mjs';
 import {trialHistoryWithSteps,trialReviewStage,trialStepNames,directorDecided,DIRECTOR_FINAL_MESSAGE,DIRECTOR_REJECTED_MESSAGE} from './trial-review.mjs';
 import {nagpurRecipients} from './employee-addition-bot.mjs';
 import {additionRoster,connectInviteMessage} from './addition-roster.mjs';
 import {withTrialRouting} from './trial-routing.mjs';
 import {keepTrialEmployeeId,trialAadhaar} from './trial-employee-id.mjs';
 import {trialAccess,requireTrialRole,canReadTrial,trialSite,assignedTrialSites} from './trial-access.mjs';
-import {siteNamesInText} from './site-names.mjs';
+import {siteNamesInText,siteDisplayName} from './site-names.mjs';
 import {trialStatusRoster,trialStatusInvite,TRIAL_STATUS_CONNECTED,TRIAL_STATUS_WELCOME} from './trial-status-bot.mjs';
 import {employeeTrackRoster,employeeTrackInvite,EMPLOYEE_TRACK_CONNECTED,EMPLOYEE_TRACK_ALREADY,EMPLOYEE_TRACK_WELCOME,otpReplacedNote} from './employee-track.mjs';
 import {leaveSteps,leaveRequestRoster,leaveRequestInvite,leaveOtpNeededMessage,LEAVE_REQUEST_CONNECTED,LEAVE_REQUEST_ALREADY,LEAVE_REQUEST_WELCOME} from './leave-request-bot.mjs';
@@ -942,10 +942,25 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
    return {formNo:await nextFreeTrialNumber(pool,trialSeriesStart()+'0')};
   }
-  if(route==='trial-scope'&&method==='GET'){
+  if((route==='trial-scope'||route==='trial-scope/joining')&&method==='GET'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
    const scope=assignedSites(profile),templates=hierarchyTemplates.filter(item=>['NCL','WCL'].includes(item.group));
-   const trialAssignments=assignedTrialSites(profile);
+   // Joining follows Pulse site permissions independently of Trial Form roles.
+   const joining=route==='trial-scope/joining';
+   if(joining&&profile.permissions?.hrAccountStatus&&profile.permissions.hrAccountStatus!=='Active')return {admin:false,sites:[]};
+   // Preserve assignment-only accounts when there is no explicit Pulse scope.
+   const trialAssignments=joining&&(scope!==null||profile.permissions?.site||isAllSiteAdmin(profile))?undefined:assignedTrialSites(profile);
+   if(joining){
+    const mines=templates.filter(item=>item.code!=='NCL-JAYANT-W');
+    const admin=scope===null&&trialAssignments==null;
+    const names=new Set((trialAssignments||[]).map(item=>siteDisplayName(item.name)));
+    if(scope?.length){
+     const rows=(await pool.query("SELECT code,name FROM hr_records WHERE kind='sites' AND status='ACTIVE' AND (id::text=ANY($1) OR lower(code)=ANY($1) OR lower(name)=ANY($1))",[scope])).rows;
+     for(const value of scope)names.add(siteDisplayName(value));
+     for(const row of rows)names.add(siteDisplayName(row.name,row.code));
+    }
+    return {admin,sites:mines.filter(item=>admin||names.has(siteDisplayName(item.name))).map(item=>({region:item.group,site:item.name,code:item.code}))};
+   }
    if(trialAssignments!==undefined){const sites=(trialAssignments===null?templates:trialAssignments.filter(item=>['NCL','WCL'].includes(item.group)));return {admin:trialAssignments===null,sites:sites.map(item=>({region:item.group,site:item.name,code:item.code}))};}
    if(scope===null)return {admin:true,sites:templates.map(item=>({region:item.group,site:item.name,code:item.code}))};
    if(!scope.length)return {admin:false,sites:[]};

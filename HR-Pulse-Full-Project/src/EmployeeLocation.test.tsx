@@ -890,3 +890,16 @@ for(const group of ['Corporate / HO','OB / COAL'] as const)it(group+' requires f
 it('preserves family row positions and Aadhaar numbers when earlier rows are empty',()=>{
  expect(joiningOfficeData({'Marital Status':'Married','Family Member Name 3':'Parent Three','Relationship 3':'Mother','Aadhaar Number 3':'234500000003'})).toMatchObject({'Marital Status':'Married','Family Member Name':' |  | Parent Three',Relationship:' |  | Mother','Aadhaar Number':' |  | 234500000003'});
 });
+
+it('fills the joining region and site from Pulse even with no trial assignments',async()=>{
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'sample',profile:{permissions:{adminLevel:'Site',site:'123',hrTrialAssignments:[]}}}));
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/telegram/trial-scope/joining')?{admin:false,sites:[{region:'WCL',site:'Majri OB'}]}:{admin:false,sites:[]}));
+ try{
+  render(<EmployeeLocation grant="sample" employeeGroup="OB / COAL"/>);
+  fireEvent.change(screen.getByLabelText('Select company'),{target:{value:'Caliber Mining And Logistics Ltd'}});
+  const region=screen.getByLabelText('Select region') as HTMLSelectElement;
+  await waitFor(()=>expect(region.value).toBe('WCL'));
+  expect(Array.from(region.options,o=>o.text)).toEqual(['Select region','WCL']);
+  await waitFor(()=>expect((screen.getByLabelText('Select site') as HTMLSelectElement).value).toBe('Majri OB'));
+ }finally{vi.unstubAllGlobals();sessionStorage.removeItem('hrPulseSession');}
+});

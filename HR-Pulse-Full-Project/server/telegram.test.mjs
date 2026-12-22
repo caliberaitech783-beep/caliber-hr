@@ -455,3 +455,18 @@ for(const code of ['NCL-JAYANT','NCL-DUDE','NCL-DUDW','WCL-DHOPTALA','WCL-GAURI'
  const prior=validateTelegramHierarchy({...input,type:'site'});
  assert.ok(telegramSteps({...prior,siteCode:code},'Ops','employee')[1].otp);
 });
+
+test('joining uses only Pulse sites independently of trial roles',async()=>{
+ const api=createTelegram({query:async(_, [scope])=>({rows:scope.includes('123')?[{code:'NCL-DUDE',name:'Dudhichua East OC'}]:[]})});
+ const get=(site,extra={},route='trial-scope/joining')=>api.telegramApi({actor:'sample',permissions:{hrDesktopAccess:['Employee Master'],adminLevel:'Site',hrAccountStatus:'Active',hrTrialAssignments:[],site,...extra}},route,'GET',{});
+ const codes=async(...args)=>(await get(...args)).sites.map(item=>item.code);
+ assert.deepEqual(await codes('WCL-MAJRI'),['WCL-MAJRI']);
+ assert.deepEqual(await codes('WCL-MAJRI',{},'trial-scope'),[]);
+ assert.deepEqual(await codes('WCL-MAJRI',{hrTrialAssignments:[{allSites:true}]}),['WCL-MAJRI']);
+ assert.deepEqual(await codes('Dhoptala OC (2nd)|123'),['NCL-DUDE','WCL-DHOPTALA']);
+ assert.deepEqual(await codes('NCL-JAYANT-W|Jayant OB'),['NCL-JAYANT']);
+ for(const value of [undefined,'','Unknown','CMLL-HO'])assert.deepEqual(await get(value),{admin:false,sites:[]});
+ assert.deepEqual(await codes('WCL-MAJRI',{hrAccountStatus:'Inactive'}),[]);
+ assert.equal((await get('All Sites')).admin,true);
+ assert.deepEqual(await codes(undefined,{adminLevel:'Regional',hrTrialAssignments:[{sites:[{code:'WCL-MAJRI'}]}]}),['WCL-MAJRI']);
+});

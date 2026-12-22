@@ -706,7 +706,7 @@ export default function EmployeeLocation({title='Employee Master',grant,module,n
  const[employeeRegion,setEmployeeRegion]=useState('');
  /* Sites this login may add employees for (Pulse site rights). null = every site. */
  const[resolvedSiteRights,setResolvedSiteRights]=useState<SiteRight[]|null|undefined>();
- useEffect(()=>{if(!grant||employeeGroup!=='OB / COAL')return;let active=true;void api<{admin:boolean;sites:SiteRight[]}>(grant,'telegram/trial-scope').then(result=>{if(active)setResolvedSiteRights(result.admin?null:result.sites);}).catch(()=>{if(active)setResolvedSiteRights(undefined);});return()=>{active=false;};},[grant,employeeGroup]);
+ useEffect(()=>{if(!grant||employeeGroup!=='OB / COAL')return;let active=true;void api<{admin:boolean;sites:SiteRight[]}>(grant,'telegram/trial-scope/joining').then(result=>{if(active)setResolvedSiteRights(result.admin?null:result.sites);}).catch(()=>{if(active)setResolvedSiteRights(undefined);});return()=>{active=false;};},[grant,employeeGroup]);
  const sessionProfile=savedSession()?.profile;
  const siteRights=resolvedSiteRights===undefined?pulseTrialSites(sessionProfile?.permissions?.site,sessionProfile?.permissions?.adminLevel):resolvedSiteRights;
  const permittedSites=(company:string,region:string)=>{const sites=companySiteOptions(company,region);return siteRights===null?sites:sites.filter(site=>siteRights.some(item=>item.region===region&&item.site===site));};
