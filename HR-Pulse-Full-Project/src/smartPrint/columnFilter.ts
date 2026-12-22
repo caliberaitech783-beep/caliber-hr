@@ -1,5 +1,5 @@
 import {isSerialLabel} from '../../server/xlsx-file.mjs';
-import {cellText, type SpFilter} from './smartPrintModel';
+import {cellText, type SpFilter, type SpRow} from './smartPrintModel';
 
 /* Column filter on every heading (owner, 22 Dec 2026: "I want this type of column filter ... in every modules present in
  * HR anywhere it should be not left"). Every heading of every list carries a small funnel; it opens ColumnFilterPanel.
@@ -17,6 +17,23 @@ export const manualFilters = (table: HTMLTableElement) => manual.get(table) || [
 export function setManualFilters(table: HTMLTableElement, filters: SpFilter[]) {
   if(filters.length)manual.set(table,filters);else manual.delete(table);
   window.dispatchEvent(new Event(COLUMN_FILTER_EVENT));
+}
+
+/* A list the page shows in pages (Employee Master, 50 a page; owner, 22 Dec 2026: "make the column filter work on all
+ * pages of employee master") gives the panel every line itself and does its own filtering: the table says
+ * data-column-source="name" and the page keeps a ColumnSource under that name. Keys are the table's own (c0, c1 …). */
+export type ColumnSource = {
+  /** The column filters in force. */
+  filters: SpFilter[];
+  /** Every line of the list, not only the page on screen. */
+  rows: () => Promise<SpRow[]>;
+  put: (filters: SpFilter[]) => void;
+};
+const sources = new Map<string,ColumnSource>();
+export function setColumnSource(name: string, source: ColumnSource|null) {if(source)sources.set(name,source);else sources.delete(name);}
+export function columnSource(table: Element) {
+  const name=table.closest('[data-column-source]')?.getAttribute('data-column-source');
+  return name?sources.get(name):undefined;
 }
 
 /** The heading cell of each column (the lowest one over exactly that column), by the column's place as readTable counts it. */
