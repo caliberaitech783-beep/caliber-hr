@@ -141,3 +141,36 @@
 .main .pps .salary-processing .cr-head .am-head-tools label{flex-direction:row;align-items:center;gap:8px;color:#fff}
 .main .pps .pps-head{align-items:center;padding:12px 18px;border-radius:14px;background:var(--pulse-gradient,linear-gradient(90deg,#3b1f6e,#8a2a86 60%,#d63a6a));color:#fff}
 .main .pps .pps-head h2{margin:0;font-size:22px;color:#fff}.main .pps .pps-head p{display:none}
+
+/* The HR shell and the embedded payroll screen both normally add page margins. */
+.main>.content:has(>.pps>.salary-processing){max-width:none;padding:6px}
+.main .pps>.salary-processing{padding:0;margin:0}
+.main .pps>.salary-processing>.cr-head{padding:6px 12px;margin:0 0 6px}
+.main .salary-processing>:is([data-report="salary-locations"],[data-report="salary-runs"]){
+ margin:6px 0;
+ &>header{padding:5px 10px}
+ &>header button.pps-pill{padding:5px 9px}
+ & .pps-scroll :is(th,td){padding-block:3px;vertical-align:middle}
+ & .pps-serial{height:20px;min-width:20px;font-size:11px}
+ & .fr-state{padding:2px 7px}
+}
+/* Only the unopened overview fills the viewport. Expanded details and re-runs
+   keep ordinary document scrolling. The workspace header takes its own height. */
+@media screen and (min-width:900px) and (min-height:540px){
+ .main:has(>.content>.pps>.salary-processing>.cr-head:first-child + [data-report="salary-locations"] + [data-report="salary-runs"]:last-child){
+  height:100dvh;display:flex;flex-direction:column;
+  &>.workspace-header{flex:none}
+  &>.content,&>.content>.pps,&>.content>.pps>.salary-processing{
+   display:flex;flex-direction:column;flex:1;min-height:0;width:100%;margin:0;
+  }
+  & .salary-processing>.cr-head{flex:none;margin:0}
+  & .salary-processing>.pps-step{
+   display:flex;flex-direction:column;min-height:0;margin:6px 0 0;overflow:visible;
+   &>header{flex:none;border-radius:12px 12px 0 0}
+   &>.pps-scroll{min-height:0;max-height:none;border:0;border-radius:0 0 12px 12px}
+   & .pps-menu ul{max-height:28dvh}
+  }
+  & [data-report="salary-locations"]{max-height:48%}
+  & [data-report="salary-runs"]{flex:1}
+ }
+}
