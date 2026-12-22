@@ -17,6 +17,7 @@ import {createAnalytics} from './hr-analytics.mjs';
 import {createDriverMaster,DRIVER_REPORTS,loadUpdated,loadSaves} from './driver-master.mjs';
 import {createLicenceCompliance,LICENCE_REPORTS} from './licence-compliance.mjs';
 import {createLicenceUpdate} from './licence-update.mjs';
+import {createEmployeeDelete} from './employee-delete.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
@@ -617,7 +618,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     const acts=await ctx.read('audit today',`SELECT action,kind,count(*)::int AS n FROM hr_audit WHERE created_at>=${dayStart} GROUP BY 1,2`,[today]);
     const who=await ctx.read('audit people',`SELECT actor,count(*)::int AS n,max(created_at) AS last FROM hr_audit WHERE created_at>=${dayStart} GROUP BY 1 ORDER BY 2 DESC LIMIT 15`,[today]);
     const last=await ctx.read('audit last','SELECT actor,action,kind,created_at FROM hr_audit ORDER BY id DESC LIMIT 40');
-    const SENSITIVE=[['BANK_IMPORT','Bank details imported'],['PERMANENT_DELETE','Records deleted for good'],['REMOVE','Employee Master lines removed'],['REMOVE_ALL','Employee Master cleared'],['DEACTIVATE','Records made inactive'],
+    const SENSITIVE=[['BANK_IMPORT','Bank details imported'],['EMPLOYEE_DELETED','Employees deleted permanently (owner\'s OTP)'],['PERMANENT_DELETE','Records deleted for good'],['REMOVE','Employee Master lines removed'],['REMOVE_ALL','Employee Master cleared'],['DEACTIVATE','Records made inactive'],
       ['UNLOCK_DAT_ATTENDANCE','Attendance days unlocked'],['DELETE_DAT_IMPORT','Imported .DAT files deleted'],['EXCEL_UPDATE','Employee Master updated from Excel'],['SET_MESS_MASTER','Mess Master saved'],['CONFIGURE_HIERARCHY','Approval hierarchy changed'],['FORECLOSE','Loans foreclosed']];
     const sensitive=await ctx.read('audit month',`SELECT action,count(*)::int AS n FROM hr_audit WHERE created_at>=${dayStart} AND action=ANY($2::text[]) GROUP BY 1`,[month+'-01',SENSITIVE.map(([action])=>action)]);
     const logins=await ctx.read('logins',`SELECT count(*)::int AS n,count(*) FILTER (WHERE seen_at>=now()-interval '3 minutes')::int AS live,count(*) FILTER (WHERE seen_at>=${dayStart})::int AS today,
@@ -952,5 +953,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
   // The employee's form on the person card (person-form.mjs): saved where the Employee Master reads, then the people are read again.
   const personForm=createPersonForm(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},writeJoined});
-  return {dashboard,dashboardList,hrAnalytics,...licenceUpdate,...personForm};
+  // Delete permanently in Employee Master (employee-delete.mjs): the people are read again once somebody is deleted.
+  const employeeDelete=createEmployeeDelete(pool,{now,saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
+  return {dashboard,dashboardList,hrAnalytics,...licenceUpdate,...personForm,...employeeDelete};
 }

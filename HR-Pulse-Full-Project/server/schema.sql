@@ -162,6 +162,20 @@ CREATE TABLE IF NOT EXISTS hr_licence_batches(
 );
 CREATE INDEX IF NOT EXISTS hr_licence_batches_asker ON hr_licence_batches(requested_by,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_licence_batches_waiting ON hr_licence_batches(status) WHERE status='PENDING';
+-- Delete permanently in Employee Master (employee-delete.mjs; owner, 21 Dec 2026): one OTP request of an RHR (a batch) and the
+-- employees ticked under it. The OTP goes to Manish Chadda, Mohit Chadda and Rohit Karade. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_employee_delete_batches(
+ id uuid PRIMARY KEY, otp_hash text, wrong integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING', people integer NOT NULL DEFAULT 0,
+ reason text NOT NULL, sent_to jsonb NOT NULL DEFAULT '[]'::jsonb, expires_at timestamptz NOT NULL, requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '',
+ requested_at timestamptz NOT NULL DEFAULT now(), approved_by text, approved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS hr_employee_delete_batches_asker ON hr_employee_delete_batches(requested_by,requested_at DESC);
+CREATE TABLE IF NOT EXISTS hr_employee_delete_lines(
+ id uuid PRIMARY KEY, batch_id uuid NOT NULL REFERENCES hr_employee_delete_batches(id), record_id text NOT NULL, register_id text, joined_id text,
+ employee_number text NOT NULL DEFAULT '', employee_code text NOT NULL DEFAULT '', employee_name text NOT NULL DEFAULT '', site_id uuid, site_name text NOT NULL DEFAULT '',
+ designation text NOT NULL DEFAULT '', status_text text NOT NULL DEFAULT '', what text NOT NULL DEFAULT '', state text NOT NULL DEFAULT 'WAITING', note text NOT NULL DEFAULT '', deleted_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS hr_employee_delete_lines_batch ON hr_employee_delete_lines(batch_id);
 -- The employee form of HR Analytics (person-form.mjs): a change waits here until the RHR's OTP; one OTP (a batch) saves many. Never in a purge.
 CREATE TABLE IF NOT EXISTS hr_person_form_batches(
  id uuid PRIMARY KEY, rhr jsonb NOT NULL DEFAULT '[]'::jsonb, otp_hash text, wrong integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING',

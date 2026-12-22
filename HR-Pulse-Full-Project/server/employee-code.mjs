@@ -29,7 +29,7 @@ export async function reserveEmployeeCode(db,{aadhaar='',company='',prefix:wante
             await db.query("DELETE FROM hr_records WHERE kind='employeeCodes' AND code=$1",[held.code]);
           }
         }
-        await db.query("DELETE FROM hr_records r WHERE r.kind='employeeCodes' AND COALESCE(r.data->>'trialFormNo','')='' AND r.created_at<now()-interval '7 days' AND NOT EXISTS(SELECT 1 FROM hr_records e WHERE e.kind='employees' AND e.code=r.code)");
+        await db.query("DELETE FROM hr_records r WHERE r.kind='employeeCodes' AND COALESCE(r.data->>'trialFormNo','')='' AND COALESCE(r.data->>'retired','')='' AND r.created_at<now()-interval '7 days' AND NOT EXISTS(SELECT 1 FROM hr_records e WHERE e.kind='employees' AND e.code=r.code)");
         let next;
         if(ours){const {held,issued}=await heldNumbers(db,isEmployeeEntry);next=nextEmployeeNumber(held,issued);}
         else{const used=(await db.query("SELECT code FROM hr_records WHERE kind IN ('employees','employeeCodes') AND code ~ $1",['^'+prefix+'[0-9]+$'])).rows.map(r=>Number(r.code.slice(prefix.length))).filter(n=>Number.isFinite(n));next=(used.length?Math.max(...used):0)+1;}

@@ -157,3 +157,36 @@
   .em-page .em-site,.em-page .em-search{flex:1 1 100%}
   .em-page .em-count{margin-left:0}
 }
+
+/* Delete permanently (owner, 21 Dec 2026; EmployeeDelete.tsx): the tick boxes, the bar of ticked lines and the OTP box.
+   Shown only to the RHR who may delete. */
+.em-page .em-tick{width:38px;text-align:center!important;padding-left:8px!important;padding-right:4px!important}
+.em-page .em-tick input{width:16px;height:16px;accent-color:#b42318;cursor:pointer}
+.em-page tr.em-ticked td{background:#fff5f4}
+.em-page .em-table .row-actions .em-delete{border-color:#f1c9c4;background:#fff;color:#b42318}
+.em-page .em-table .row-actions .em-delete:hover{background:#fdebed;border-color:#e9a59d}
+.em-page .em-note.warn{background:#fff4e5;color:#7a3d00;flex-wrap:wrap}
+.em-page .em-note.warn>span:first-child{display:inline-flex;align-items:center;gap:7px}
+.em-page .em-note .em-note-actions{display:inline-flex;align-items:center;gap:10px}
+.em-page .em-note .em-btn.danger-solid{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 13px;border:1px solid #b42318;border-radius:9px;background:#b42318;color:#fff;font-weight:700}
+.em-page .em-note .em-btn.danger-solid:hover{background:#912018;transform:none}
+.em-page .em-note .em-link{padding:4px 6px;color:#7a3d00;text-decoration:underline}
+dialog.em-del{width:min(960px,calc(100vw - 32px));max-height:min(88vh,820px)}
+.em-del h2{display:flex;align-items:center;gap:9px;color:#912018}
+.em-del h2 svg{width:20px;height:20px}
+.em-del h3{margin:18px 0 6px;font-size:15px;color:#51415d}
+.em-del .em-del-warn{margin:6px 0 12px;padding:10px 13px;border:1px solid #f1c9c4;border-radius:9px;background:#fff8f7;color:#7a271a;font-size:13.5px;line-height:1.5}
+.em-del .em-del-list{max-height:260px;overflow:auto;border:1px solid #ddd3e4;border-radius:9px}
+.em-del .em-del-list table{width:100%;border-collapse:collapse;font-size:13px}
+.em-del .em-del-list th{position:sticky;top:0;background:#f6f1fa;text-align:left;padding:8px 10px;font-weight:700;color:#3d2a55;white-space:nowrap}
+.em-del .em-del-list td{padding:7px 10px;border-top:1px solid #eee6f3;vertical-align:top}
+.em-del .em-del-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:14px}
+.em-del .em-del-form label{display:grid;gap:5px;font-weight:600;font-size:13px}
+.em-del .em-del-note{margin:10px 0 0;font-size:13px;line-height:1.5;color:#51415d}
+.em-del .em-del-go{display:inline-flex;align-items:center;gap:8px;border:1px solid #b42318;background:#b42318;color:#fff;font-weight:700}
+.em-del .em-del-go:hover:not(:disabled){background:#912018}
+.em-del .em-del-go svg{width:16px;height:16px}
+.em-del .em-del-otp{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px;padding:13px;border:1px solid #f1c9c4;border-radius:10px;background:#fff8f7}
+.em-del .em-del-otp p{flex:1 1 100%;display:flex;gap:9px;margin:0;font-size:13.5px;line-height:1.5;color:#51415d}
+.em-del .em-del-otp p svg{flex:none;width:17px;height:17px;margin-top:2px;color:#b42318}
+.em-del .em-del-otp input{width:150px;font-size:18px;letter-spacing:3px;text-align:center;font-variant-numeric:tabular-nums}

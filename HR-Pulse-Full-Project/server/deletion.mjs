@@ -2,6 +2,7 @@ import {canWrite,selfOnly} from './modules.mjs';
 import {assignedSites,siteIds,scopeSql} from './scope.mjs';
 import {balance} from './leave.mjs';
 import {requestSiteFilterSql} from './request-site-filter.mjs';
+import {deleteOnlyHere} from './employee-delete-rules.mjs';
 export const deletableKinds=['employees','holidays','leaveTypes','leavePolicies','leavePeriods','leaveAllocations','leaveRequests','leaveEncashments','leaveBlocks','outDutyRequests'];
 const fail=(message,status=409)=>{throw Object.assign(new Error(message),{status});};
 function authorize(profile,kind){if(!deletableKinds.includes(kind))fail('Deletion is not supported for this module',400);if(!canWrite(profile,kind))fail('Your permissions do not allow deletion',403);if(assignedSites(profile)!==null&&!['employees','holidays','leaveBlocks','leaveAllocations','leaveRequests','leaveEncashments','outDutyRequests'].includes(kind))fail('Global masters require access to all sites',403);}
@@ -25,6 +26,8 @@ export function createDeletion(pool){return {
  async deleteRecords(profile,kind,input){authorize(profile,kind);const selectedSite=kind==='leaveRequests'&&input?.siteId?leaveSite(input):'';const targets=input.records;if(!Array.isArray(targets)||!targets.length||targets.length>10000||targets.some(r=>!r||!/^[0-9a-f-]{36}$/i.test(r.id)||!Number.isInteger(r.version))||new Set(targets.map(r=>r.id)).size!==targets.length)fail('Invalid deletion selection',400);
  const db=await pool.connect();try{await db.query('BEGIN');await db.query('LOCK TABLE hr_records IN SHARE ROW EXCLUSIVE MODE');const ids=targets.map(r=>r.id);const siteFilter=selectedSite?' AND '+requestSiteFilterSql('r','$5'):'';const rows=(await db.query('SELECT r.* FROM hr_records r WHERE r.kind=$1 AND r.id=ANY($2::uuid[]) AND '+scopeSql('r','$3','$4')+siteFilter+' FOR UPDATE',[kind,ids,await siteIds(db,profile),profile.actor,...(selectedSite?[selectedSite]:[])])).rows;if(rows.length!==targets.length)fail('Records changed or are outside the selected site. Reload before deleting.');
  ownOnly(profile,rows);
+ // An employee (not a draft or a rejected form) is deleted only by the RHR with the owners' OTP (employee-delete.mjs).
+ if(kind==='employees'&&rows.some(row=>['ACTIVE','APPROVED','INACTIVE'].includes(row.status)))throw deleteOnlyHere();
  for(const row of rows){
   if(row.version!==targets.find(t=>t.id===row.id).version)fail('A record changed. Reload before deleting.');
   if(kind==='leaveRequests'&&row.status!=='DRAFT')fail('Only draft leave requests can be deleted.');
