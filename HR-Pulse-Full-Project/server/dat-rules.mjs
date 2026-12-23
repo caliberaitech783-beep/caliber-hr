@@ -258,12 +258,12 @@ function reversedKeyDays(ordered, duties, alone, wh) {
     if (!isOut(morning.key) || pm(morning)) continue;
     // A key pressed twice is one press (23 Dec 2026, CMLL21379: 07:37 AM Out, Out; 07:49 PM Out, Out, In, In): the
     // morning Out pressed again within SINGLE_PRESS_SECONDS is the same Out, and an evening Out with an In pressed
-    // within SINGLE_PRESS_SECONDS after it is the In (the last press counts).
+    // within SINGLE_PRESS_SECONDS of it, before or after (13 Dec: 07:52 PM In, Out), is the same press as that In.
     const again = day.findIndex(p => !isOut(p.key) || pm(p) || seconds(p.at) - seconds(morning.at) > SINGLE_PRESS_SECONDS);
     const first = again < 0 ? day : day.slice(0, again), rest = again < 0 ? [] : day.slice(again);
-    if (!rest.length || !isIn(last.key)) continue;
+    if (!rest.some(p => isIn(p.key))) continue;
     if (!rest.every(p => pm(p) && alone.some(a => a.punch === p)
-      && (isIn(p.key) || rest.some(q => isIn(q.key) && q.at >= p.at && seconds(q.at) - seconds(p.at) <= SINGLE_PRESS_SECONDS)))) continue;
+      && (isIn(p.key) || rest.some(q => isIn(q.key) && Math.abs(seconds(q.at) - seconds(p.at)) <= SINGLE_PRESS_SECONDS)))) continue;
     if (!duties.some(d => first.includes(d.out) && d.date < date) || duties.some(d => d.date === date)) continue;
     const minutes = Math.floor((seconds(last.at) - seconds(morning.at)) / 60);
     if (minutes > MAX_DUTY_MINUTES || rateMinutes(minutes, wh).status !== 'P') continue;

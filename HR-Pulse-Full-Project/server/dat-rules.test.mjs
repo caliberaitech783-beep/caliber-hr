@@ -636,6 +636,13 @@ test('Rule 13: keys pressed twice, and Out then In pressed together on leaving, 
   assert.ok(days[1].calc[0].includes('8 Dec 07:37 AM → 07:49 PM = 12:12 (keys reversed'), days[1].calc[0]);
   // The evening pressed Out only (no In after it) is not read this way: it stays with Rule 5e (same key AM → PM).
   assert.equal(day([at('07', '19:40', IN), at('08', '07:37', OUT), at('08', '19:49:02', OUT), at('08', '19:49:06', OUT)], {dates, wh: 12})[1].reversedKeys, undefined);
+  // 13 Dec, the same person: 07:30 AM Out; 07:52 PM In, then Out. Both keys pressed on leaving, the In first.
+  const both = day([at('12', '19:45', IN), at('13', '07:30', OUT), at('13', '19:52:04', IN), at('13', '19:52:20', OUT)], {dates: ['2026-12-12', '2026-12-13'], wh: 12});
+  assert.deepEqual(both.map(d => [d.status, Boolean(d.reversedKeys)]), [['P', false], ['P', true]]);
+  assert.ok(both[1].calc[0].includes('13 Dec 07:30 AM → 07:52 PM = 12:22 (keys reversed'), both[1].calc[0]);
+  // A real night worker who pressed both keys in the evening and came out next morning keeps his nights.
+  const nightBoth = day([at('12', '19:45', IN), at('13', '07:30', OUT), at('13', '19:52:04', IN), at('13', '19:52:20', OUT), at('14', '07:31', OUT)], {dates: ['2026-12-12', '2026-12-13'], wh: 12});
+  assert.deepEqual(nightBoth.map(d => [d.status, Boolean(d.reversedKeys)]), [['P', false], ['P', false]]);
   // An Out long before the evening In is not a double press: read as before (13:00 → 19:49 by Rule 11), not as keys reversed.
   assert.equal(day([at('07', '19:40', IN), at('08', '07:37', OUT), at('08', '13:00', OUT), at('08', '19:49', IN)], {dates, wh: 12})[1].reversedKeys, undefined);
 });
