@@ -15,7 +15,8 @@ import {employeeNumber,samePerson,heldNumbers,typedIdProblem} from './employee-n
 import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} from './working-hours.mjs';
 import {isEmployeeEntry,reportBankDetails,employeeSourceFields,joiningDateText,joiningDateIso,JOINING_DATE_KEY,JOINING_DATE_KEYS,
   JOINED_WRITES,joinedLocks,joinedMatches,mergedData} from './employee-master-register.mjs';
-import {UPDATE_FIELDS,sectionFields} from './employee-master-update-sheet.mjs';
+import {UPDATE_FIELDS,sectionFields,OTHER_TARGET,otherColumnKey} from './employee-master-update-sheet.mjs';
+import {forgetEmployeeRegisterLabels} from './employee-register-page.mjs';
 import {mergeSourceValues} from './employee-master-columns.mjs';
 import {salaryAmount,salarySchemeCode,skillCode,isSiteStaffScheme,SITE_STAFF} from './salary-classification.mjs';
 import {hrSiteCode,SITE_NAMES} from './mis-site-move.mjs';
@@ -27,7 +28,7 @@ import {siteIds} from './scope.mjs';
 
 export const EMPLOYEE_MASTER_UPDATE_LIMIT = 15000;
 const LIST_LIMIT = 2000;
-const labels = Object.fromEntries(UPDATE_FIELDS);
+const fieldLabels = Object.fromEntries(UPDATE_FIELDS);
 const LICENCE_KEYS = {'source:DLNUMBER':['DLNUMBER','DLNO','DRIVINGLICENCENO','LICENCENUMBER'],'source:DLVALIDUPTO':['DLVALIDUPTO','LICENCEVALIDITY','DLVALIDITY']};
 const SECTIONS = new Set(['','salary','bank']);
 const SOURCES = {'':'Update Employee Master from Excel',salary:'Import Salary Details from Excel',bank:'Import Bank Details from Excel'};
@@ -40,8 +41,20 @@ const mobile = value => { let digits=text(value).replace(/\D/g,''); if (digits.l
 const isEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const todayIst = () => new Date(Date.now()+330*60000).toISOString().slice(0,10);
 
-function parseRows(rows, section = '') {
-  const known = new Set(sectionFields(section).map(([field])=>field));
+/* Headings kept as columns of their own (Other imported columns): [{key,label}] sent with the rows. The key must be
+   the heading's own, and no column the update or a merged column already reads. */
+function parseExtra(extra, section) {
+  if (extra===undefined||extra===null) return {};
+  if (section||!Array.isArray(extra)||extra.length>60) throw fail('Employee Master update: the columns to keep are not valid.');
+  return Object.fromEntries(extra.map(item=>{
+    const label = text(item?.label), key = otherColumnKey(label);
+    if (!key||key!==item?.key||label.includes('\0')) throw fail(`Employee Master update: "${label.slice(0,80)}" cannot be kept as a column of its own.`);
+    return ['source:'+key,label];
+  }));
+}
+
+function parseRows(rows, section = '', extra = {}) {
+  const known = new Set([...sectionFields(section).map(([field])=>field),...Object.keys(extra)]);
   if (!Array.isArray(rows) || !rows.length || rows.length > EMPLOYEE_MASTER_UPDATE_LIMIT) throw fail(`Send 1 to ${EMPLOYEE_MASTER_UPDATE_LIMIT.toLocaleString('en-IN')} Employee Master rows at a time.`);
   return rows.map((row,index)=>{
     const bad = () => fail(`Employee Master update row ${index+1}: invalid value.`);
@@ -56,7 +69,8 @@ function parseRows(rows, section = '') {
 }
 
 /** What the file would write on a line: {changes, ignored}. Blank cells are skipped, unreadable ones ignored with a note. */
-export function lineChanges(current, values, allowed, messMaster = null) {
+export function lineChanges(current, values, allowed, messMaster = null, extra = {}) {
+  const labels = {...fieldLabels,...extra};
   const changes = [], ignored = [];
   for (const [field,raw] of Object.entries(values)) {
     const value = squash(raw);
@@ -114,14 +128,49 @@ async function access(db, profile) {
 /* writeJoined (service.mjs writeJoinedFromMaster): a line listed with a joined employee takes the file's JOINED_WRITES on its
    joining form, as Edit does (owner, 17 Dec 2026, "Option 1"); the joining form's salary, joining date and status cells
    are left with a note. It runs in the preview too (rolled back), so the preview says what Apply will refuse. */
+/* Headings pointed by hand (owner, 23 Dec 2026, Import-Export preview point 4): one list for every login, so a site's
+   heading is taught once. Read by every login that imports; changed only by a head office login (every site).
+   headings: 'read', or [{heading,target}] with target an update field, 'other' (a column of its own under Other
+   imported columns) or 'skip' (forget it). */
+async function importHeadings(pool, profile, headings) {
+  const canPoint = (await access(pool,profile))===null;
+  if (Array.isArray(headings)) {
+    if (!canPoint) throw fail('Only a head office login (every site) points a heading to a column.',403);
+    if (!headings.length||headings.length>200) throw fail('Send 1 to 200 headings at a time.');
+    const targets = new Set([OTHER_TARGET,'skip',...UPDATE_FIELDS.map(([field])=>field)]);
+    const lines = headings.map(item=>{
+      const heading = squash(item?.heading), key = heading.toUpperCase().replace(/[^A-Z0-9]/g,''), target = text(item?.target);
+      if (!key||key.length>60||heading.length>80||heading.includes('\0')||!targets.has(target)) throw fail('Choose a column of Employee Master for each heading.');
+      if (target===OTHER_TARGET&&!otherColumnKey(heading)) throw fail(`"${heading}" cannot be kept as a column of its own.`);
+      return {key,heading,target};
+    });
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      for (const line of lines) {
+        if (line.target==='skip') await db.query('DELETE FROM hr_employee_master_headings WHERE heading_key=$1',[line.key]);
+        else await db.query(`INSERT INTO hr_employee_master_headings(heading_key,heading,target,set_by) VALUES ($1,$2,$3,$4)
+          ON CONFLICT (heading_key) DO UPDATE SET heading=EXCLUDED.heading,target=EXCLUDED.target,set_by=EXCLUDED.set_by,set_at=now()`,[line.key,line.heading,line.target,profile.actor]);
+      }
+      await db.query("INSERT INTO hr_audit (actor,action,kind,detail) VALUES ($1,'SET_IMPORT_HEADINGS','employeeMasterRegister',$2)",[profile.actor,{headings:lines}]);
+      await db.query('COMMIT');
+    } catch (error) { await db.query('ROLLBACK').catch(()=>{}); throw error; }
+    finally { db.release(); }
+  } else if (headings!=='read') throw fail('Choose the headings to remember.');
+  const saved = (await pool.query('SELECT heading_key AS key,heading,target,set_by AS by FROM hr_employee_master_headings ORDER BY heading')).rows;
+  return {canPoint,headings:saved};
+}
+
 export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
   return {
     async updateEmployeeMasterFromExcel(profile, input) {
+      if (input?.headings!==undefined) return importHeadings(pool,profile,input.headings);
       const section = input?.section ?? '';
       if (!SECTIONS.has(section)) throw fail('Choose Update from Excel, Import Salary Details or Import Bank Details.');
+      const extra = parseExtra(input?.extra,section), limit = input?.full===true ? Infinity : LIST_LIMIT;
       // Salary and bank files only change people already in Employee Master.
       const single = section!=='';
-      const scope = await access(pool, profile), apply = input?.apply === true, rows = parseRows(input?.rows, section);
+      const scope = await access(pool, profile), apply = input?.apply === true, rows = parseRows(input?.rows, section, extra);
       const allowed = await loadWorkingHours(pool), messMaster = await loadMessMaster(pool), file = text(input?.file).slice(0,200);
       const db = await pool.connect();
       try {
@@ -162,7 +211,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
             if (single) { held.notFound.push(line(row,'Not in Employee Master. Add the person first (Import Excel or Update from Excel).')); continue; }
             const name = squash(row.values.name);
             if (!site || !name || taken.has(Number(number))) { held.notFound.push(line(row,!site?'Choose the site to add new employees.':!name?'A name is needed to add a new employee.':'This number is held outside your sites or reserved by a joining form.')); continue; }
-            const {changes,ignored:notes} = lineChanges({}, row.values, allowed, messMaster);
+            const {changes,ignored:notes} = lineChanges({}, row.values, allowed, messMaster, extra);
             if (notes.length) ignored.push(line(row,notes.join('; ')));
             const values = Object.fromEntries(changes.filter(change=>!change.field.startsWith('source:')).map(change=>[change.field,change.to]));
             const employeeId = 'CMLL'+number;
@@ -192,7 +241,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
             ...Object.fromEntries(Object.entries(LICENCE_KEYS).filter(([field])=>field in row.values).map(([field,keys])=>[field,keys.map(key=>shown.sourceValues[key]).find(Boolean)||'']))};
           // A salary or bank file's Name only checks the person (above); it is never written.
           const {name:_name,...sectionValues} = row.values;
-          const {changes,ignored:notes} = lineChanges(current,single?sectionValues:row.values,allowed,messMaster);
+          const {changes,ignored:notes} = lineChanges(current,single?sectionValues:row.values,allowed,messMaster,extra);
           const locks = listed ? joinedLocks(listed.data) : {}, kept = [], joinedOffice = {};
           for (const change of changes) {
             if (locks[change.field]) { notes.push(`${change.label} "${change.to}" not changed: joined through HR Pulse. ${locks[change.field]}`); continue; }
@@ -201,7 +250,11 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
           }
           if (notes.length) ignored.push(line(row,notes.join('; ')));
           if (!kept.length) { unchanged++; continue; }
-          updates.push({id:target.id,overrides:target.data.sourceOverrides,employeeId:target.employee_id,name:shownName,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes:kept,
+          // A heading kept as a column of its own: the column is listed from the workbooks' headings, so the line's
+          // first value of it is also written as a workbook value; from then on the override alone is shown.
+          const has = new Set((target.sources??[]).flatMap(source=>(source?.fields??[]).map(field=>text(field?.[0]).toUpperCase().replace(/[^A-Z0-9]/g,''))));
+          const fresh = kept.filter(change=>extra[change.field]&&!has.has(change.field.slice(7))).map(change=>[change.label,change.to]);
+          updates.push({id:target.id,...(fresh.length?{fresh}:{}),overrides:target.data.sourceOverrides,employeeId:target.employee_id,name:shownName,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes:kept,
             ...(Object.keys(joinedOffice).length?{joined:{id:listed.id,version:listed.version,office:joinedOffice}}:{})});
         }
 
@@ -240,6 +293,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
               ...(source.length?{sourceOverrides:{...update.overrides,...Object.fromEntries(source.map(change=>[change.field.slice(7),change.to]))}}:{})};
           };
           const patches = updates.filter(update=>own(update).length).map(update=>({id:update.id,patch:patchOf(update),
+            ...(update.fresh?{fresh:[{label:`${file||'Excel'} / Employee Master update`,fields:update.fresh}]}:{}),
             detail:{fields:own(update).map(change=>change.field),before:Object.fromEntries(own(update).map(change=>[change.field,change.from])),
               after:Object.fromEntries(own(update).map(change=>[change.field,change.to])),source:SOURCES[section],file,sheet:update.sheet,row:update.row}}));
           for (let offset = 0; offset < patches.length; offset += 500) {
@@ -249,6 +303,8 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
             // The file's Joining Date replaces an Edit of the joining date saved earlier (sourceOverrides), which would otherwise still show.
             if (patches.slice(offset,offset+500).some(item=>item.patch.joiningDate)) await db.query(`UPDATE hr_employee_master_register r SET data=jsonb_set(r.data,'{sourceOverrides}',(r.data->'sourceOverrides')-$2::text[])
               FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,patch jsonb) WHERE r.id=e.id AND e.patch ? 'joiningDate' AND jsonb_typeof(r.data->'sourceOverrides')='object'`,[batch,JOINING_DATE_KEYS]);
+            if (patches.slice(offset,offset+500).some(item=>item.fresh)) await db.query(`UPDATE hr_employee_master_register r SET data=jsonb_set(r.data,'{sources}',COALESCE(r.data->'sources','[]'::jsonb)||e.fresh)
+              FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,fresh jsonb) WHERE r.id=e.id AND e.fresh IS NOT NULL`,[batch]);
             await db.query(`INSERT INTO hr_audit (actor,action,kind,record_id,detail) SELECT $2,'UPDATE','employeeMasterRegister',e.id,e.detail
               FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,detail jsonb)`,[batch,profile.actor]);
           }
@@ -264,16 +320,19 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
                 held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),ignoredValues:ignored.length,notInFile:notInFile.length}]);
           }
           await db.query('COMMIT');
+          // A new column shows at once, not after the ten minutes the column names are kept.
+          if (Object.keys(extra).length) forgetEmployeeRegisterLabels(pool);
         } else await db.query('ROLLBACK');
 
         const fieldCounts = {};
         for (const update of updates) for (const change of update.changes) fieldCounts[change.field]=(fieldCounts[change.field]||0)+1;
         return {applied:apply,rows:rows.length,people:byNumber.size,duplicates:rows.length-byNumber.size,updated:updates.length,added:additions.length,same:unchanged,
-          fieldCounts,updatedList:updates.slice(0,LIST_LIMIT).map(({id:_,overrides:__,joined,...update})=>({...update,...(joined?{joiningForm:true}:{})})),
-          addedList:additions.slice(0,LIST_LIMIT).map(item=>({employeeId:item.data.employeeId,name:item.name,site:item.site_name,department:item.data.department,designation:item.data.designation})),
-          held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),lists:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.slice(0,LIST_LIMIT)])),
-          ignored:ignored.length,ignoredList:ignored.slice(0,LIST_LIMIT),notInFile:notInFile.length,notInFileList:notInFile.slice(0,LIST_LIMIT),
-          siteOptions:siteOptions.map(item=>({code:item.code,label:siteName(item.code)})),listLimit:LIST_LIMIT};
+          fieldCounts,updatedList:updates.slice(0,limit).map(({id:_,overrides:__,fresh:___,joined,...update})=>({...update,...(joined?{joiningForm:true}:{})})),
+          addedList:additions.slice(0,limit).map(item=>({employeeId:item.data.employeeId,name:item.name,site:item.site_name,department:item.data.department,designation:item.data.designation})),
+          held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),lists:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.slice(0,limit)])),
+          ignored:ignored.length,ignoredList:ignored.slice(0,limit),notInFile:notInFile.length,notInFileList:notInFile.slice(0,LIST_LIMIT),
+          siteOptions:siteOptions.map(item=>({code:item.code,label:siteName(item.code)})),listLimit:LIST_LIMIT,
+          newIds:additions.map(item=>item.data.employeeId)};
       } catch (error) {
         await db.query('ROLLBACK').catch(()=>{});
         if (error.code==='55P03') throw fail('Employee Master is being updated. Please preview the file again and retry.',409);

@@ -66,6 +66,8 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, st
 // They change only when a file is imported or a form saved, so they are read apart from the page and kept ten minutes.
 export const LABELS_KEEP_MS = 10*60*1000;
 const labelsByPool = new WeakMap();
+/** After a file added a column: the names are read again with the next page. */
+export const forgetEmployeeRegisterLabels = pool => { labelsByPool.delete(pool); };
 async function readLabels(pool, {lines, scope}) {
   const result = await pool.query(`${lines},
     visible AS MATERIALIZED (

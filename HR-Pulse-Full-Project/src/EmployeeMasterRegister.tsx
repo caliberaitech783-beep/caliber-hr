@@ -1,12 +1,12 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
-import {ChevronDown,ChevronLeft,ChevronRight,FileSpreadsheet,KeyRound,MapPin,Search,Trash2,Upload,X} from 'lucide-react';
+import {ChevronLeft,ChevronRight,KeyRound,MapPin,Search,Trash2,X} from 'lucide-react';
 import {api, downloadBlob} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
-import ImportPreview,{type ImportProblem} from './smartPrint/ImportPreview';
-import {activeFilters,describeFilter,matchesFilter,type SpColumn,type SpFilter,type SpRow} from './smartPrint/smartPrintModel';
+import {activeFilters,describeFilter,matchesFilter,type SpFilter} from './smartPrint/smartPrintModel';
 import {COLUMN_FILTER_EVENT,setColumnSource} from './smartPrint/columnFilter';
 import WorkingHoursImport from './WorkingHoursImport';
-import EmployeeMasterUpdateImport from './EmployeeMasterUpdateImport';
+import EmployeeMasterImport from './EmployeeMasterImport';
+import EmployeeMasterExport,{type ExportScope,type ExportTab} from './EmployeeMasterExport';
 import {workingHoursOptions} from '../server/working-hours.mjs';
 import {DEFAULT_MESS_SITES,MESS_PLANS} from './salaryCalc';
 import {messFor,messSiteMatch,messSiteName} from '../server/mess-rule.mjs';
@@ -47,10 +47,6 @@ const employeeTableColumns = [
   ['monthlyGrossSalary','Monthly Gross Salary',22],['fixedSalary','Non-HPC Fixed Salary',23],
   ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],
 ] as const;
-// What the import preview shows of each line of the file.
-const employeeImportColumns:SpColumn[] = [columns[0],aFormColumn,...columns.slice(1).filter(([key])=>key!=='region')].map(([key,label])=>({key,label}));
-const leftOut=(filtered:number,problems:number)=>(filtered?` ${filtered.toLocaleString('en-IN')} left out by the filters.`:'')+(problems?` ${problems.toLocaleString('en-IN')} could not be read.`:'');
-type PendingImport = {title:string;fileName:string;columns:SpColumn[];rows:SpRow[];problems:ImportProblem[];notes:string[];send:(indexes:number[])=>Promise<void>};
 type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff', string> & {id:string;source?:'joining'|'trial'};
 type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>;
   /** How many different values the line holds for a merged column (two workbooks, two Aadhaar numbers): HR keeps one in Edit. */
@@ -322,7 +318,6 @@ function EmployeeDetailsDialog({employee,grant,onClose}:{employee:Employee;grant
    tabs, one filter row, a table whose Employee ID stays put while every other column scrolls,
    and numbered pages. Every import, edit, view and export works as before. The three Excel imports stay mounted (their
    file inputs and dialogs) and Import ▾ opens their file pickers. */
-type ImportChoice = {label:string;input:string;note:string};
 const pageNumbers=(page:number,pages:number)=>{
   const shown=new Set([1,pages,page-1,page,page+1].filter(value=>value>=1&&value<=pages));
   const list=[...shown].sort((a,b)=>a-b),out:(number|'…')[]=[];
@@ -370,8 +365,10 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [selected,setSelected] = useState<{employee:Employee;mode:'view'|'edit'}>();
   const dialogButton = useRef<HTMLButtonElement>(null);
   const [loading,setLoading] = useState(true);
-  const [importing,setImporting] = useState(false);
-  const [preview,setPreview] = useState<PendingImport>();
+  /* The one Import and the one Export (owner, 23 Dec 2026, Import-Export preview): a file the Import read as the sites'
+     hour-wise sheet is handed to its own reader; the Export window is open or not. */
+  const [hourFile,setHourFile] = useState<File>();
+  const [exportOpen,setExportOpen] = useState(false);
   /* Delete permanently: the ticked lines (kept from page to page, emptied when the site, search or status changes), the
      box that is open, and the OTP requests of this login that still wait. */
   const [ticked,setTicked] = useState<Map<string,Employee>>(new Map());
@@ -380,9 +377,6 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [exporting,setExporting] = useState(false);
   const [error,setError] = useState('');
   const [message,setMessage] = useState('');
-  const [importOpen,setImportOpen] = useState(false);
-  const importInputs = useRef<HTMLDivElement>(null);
-  const importMenu = useRef<HTMLDivElement>(null);
 
   useEffect(()=>{
     let active = true;
@@ -413,63 +407,6 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     api<{batches:DeleteBatch[]}>(grant,'employee-delete').then(out=>{if(active)setWaitingDeletes(out.batches||[]);}).catch(()=>{if(active)setWaitingDeletes([]);});
     return ()=>{active=false;};
   },[grant,canDelete,revision]);
-
-  useEffect(()=>{
-    if(!importOpen)return;
-    const close=(event:Event)=>{if(event instanceof KeyboardEvent?event.key==='Escape':!importMenu.current?.contains(event.target as Node))setImportOpen(false);};
-    document.addEventListener('mousedown',close);document.addEventListener('keydown',close);
-    return ()=>{document.removeEventListener('mousedown',close);document.removeEventListener('keydown',close);};
-  },[importOpen]);
-
-  /* Import with filter (owner, 1 Dec 2026): the file is read, then shown in ImportPreview; nothing is saved until HR
-     chooses Import there, and only the lines shown and ticked are sent. */
-  async function importData(file:File) {
-    setImporting(true);
-    setError('');
-    setMessage('');
-    try {
-      let skipped = 0;
-      let lines:Record<string,unknown>[] = [];
-      let problems:ImportProblem[] = [];
-      if (/\.xlsx?$/i.test(file.name)) {
-        const {employeeWorkbook} = await import('./employeeWorkbook');
-        // identity=1: only the fields a line is told apart by. Every field of every line ran past the server's time
-        // limit and showed "Unable to complete the request" (owner, 12 Dec 2026).
-        const existing = await api<{complete:boolean;rows:Employee[]}>(grant,'employee-master-register?export=1&joined=0&identity=1');
-        if (!existing.complete || !data) throw new Error('Could not verify the current register. Please retry.');
-        const parsed = await employeeWorkbook(await file.arrayBuffer(),data.sites,columns,existing.rows);
-        skipped = parsed.skipped;
-        problems = parsed.problems;
-        lines = parsed.rows;
-        if (!lines.length && !problems.length) {
-          setMessage(`0 entries added. ${skipped.toLocaleString('en-IN')} already imported.`);
-          return;
-        }
-      } else {
-        const payload = JSON.parse(await file.text());
-        if (payload.format !== 'hr-employee-master-v1' || !Array.isArray(payload.rows) || !payload.rows.length) {
-          throw new Error('Choose a prepared HR employee import file.');
-        }
-        lines = payload.rows;
-      }
-      const siteLabel=(line:Record<string,unknown>)=>data?.sites.find(entry=>entry.code===line.siteCode)?.label||String(line.site??'');
-      setPreview({title:'Employee Master',fileName:file.name,columns:employeeImportColumns,problems,
-        rows:lines.map(line=>Object.fromEntries(employeeImportColumns.map(({key})=>[key,key==='site'?siteLabel(line):String(line[key]??'')]))),
-        notes:[skipped?`${skipped.toLocaleString('en-IN')} line${skipped===1?' is':'s are'} already in Employee Master and left out.`:''],
-        async send(indexes){
-          const result = await api<{inserted:number;alreadyImported:number;numberOnAnotherLine?:number}>(grant,'employee-master-register','POST',{format:'hr-employee-master-v1',rows:indexes.map(index=>lines[index])});
-          // One number on one line: a line whose Employee ID another line already holds is not added (server/employee-number.mjs).
-          const held = result.numberOnAnotherLine || 0;
-          setMessage(`${result.inserted.toLocaleString('en-IN')} entries added. ${(result.alreadyImported+skipped).toLocaleString('en-IN')} already imported.`+(held?` ${held.toLocaleString('en-IN')} not added: the Employee ID is already on another line.`:'')+leftOut(lines.length-indexes.length,problems.length));
-          setPage(1);
-          setRevision(value=>value+1);
-        }});
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Unable to import employee data.');
-    } finally {
-      setImporting(false);
-    }
-  }
 
   const listParams=(extra:Record<string,string>)=>{const params=new URLSearchParams({site,search:query,...extra});if(status)params.set('status',status);return params;};
   const cellValue=(row:EmployeeRow,key:string)=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]??'':String((row as Record<string,unknown>)[key]??'');
@@ -551,11 +488,6 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     requestAnimationFrame(()=>dialogButton.current?.focus({preventScroll:true}));
   }
 
-  function chooseImport(input:string) {
-    setImportOpen(false);
-    importInputs.current?.querySelector<HTMLInputElement>(`input[type="file"][aria-label="${input}"]`)?.click();
-  }
-
   const pageSize = data?.pageSize ?? 50;
   const first = (page-1)*pageSize;
   const found = filtering&&everyRows ? everyRows.filter(passes) : undefined;
@@ -576,7 +508,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const tabSourceColumns=data?.sourceColumns?.filter(column=>tabOf(column)===employeeSection);
   const emptyColumns=filled?(tabSourceColumns??[]).filter(column=>!filled.counts['source:'+column.key]):[];
   const sourceColumns=hideEmpty&&filled?tabSourceColumns?.filter(column=>filled.counts['source:'+column.key]):tabSourceColumns;
-  const canDownload = !loading && !importing && !exporting && Boolean(data?.total);
+  const canDownload = !loading && !exporting && Boolean(data?.total);
   const sectionSlug = employeeSection.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const reportTitle = `Employee Master – ${employeeSection}`;
   const siteName = data?.sites.find(entry=>entry.code===site)?.label||'All sites';
@@ -595,14 +527,6 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   // With a column filter on, the sort runs over every line found and the page is cut from it.
   const shownRows = found ? sorted.slice(first,first+pageSize) : sorted;
   const filterColumns = [...activeColumns.map(([key,label])=>({key:key as string,label:label as string})),...(sourceColumns??[]).map(({key,label})=>({key:'source:'+key,label}))];
-  /* One Import (owner, 23 Dec 2026, preview point 4; before: six). Update existing reads any column of any tab, so
-     the separate salary and bank imports are gone; their files still work under it. The sites' hour-wise sheet keeps
-     its own choice: it has no fixed headings, and its reader finds the ID and hours columns by what they hold. */
-  const importChoices:ImportChoice[] = [
-    {label:'Add new employees',input:'Import HR employee data',note:'People not in Employee Master yet. Filter and tick the lines before they are saved.'},
-    {label:'Update existing employees',input:'Update Employee Master from Excel',note:'Matched by Employee ID. Any columns of any tab; a blank cell changes nothing.'},
-    {label:'Working hours (hour-wise sheet)',input:'Update Working Hours from Excel',note:'The sites’ hour-wise sheet, whatever its headings: Working Hours of each Employee ID.'},
-  ];
   /** How many of the lines found have each column of the open tab filled. */
   async function countFilled() {
     setCounting(true);setError('');
@@ -612,7 +536,26 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     } catch (error) { setError(error instanceof Error?error.message:'The full employee list could not be read.'); }
     finally { setCounting(false); }
   }
-  const importBusy = importing||loading;
+  const importBusy = loading;
+  /* The Export window: Employee ID, Name and Site on every file; each tab with its own columns (the fixed ones as the
+     tab shows them, then its workbook columns); the employees as filtered now, all of my sites, or the ticked lines. */
+  const exportColumn=([key,label,width]:readonly [string,string,number])=>({key,label,width});
+  const exportIdentity=employeeTableColumns.filter(([key])=>['employeeId','name','site'].includes(key)).map(exportColumn);
+  const exportTabs:ExportTab[]=employeeMasterTabs.filter(name=>name!==ASSETS_SECTION).map(name=>({name,columns:[
+    ...employeeTableColumns.filter(([key])=>sectionFixedKeys[name]?.has(key)).map(exportColumn),
+    ...(data?.sourceColumns??[]).filter(column=>tabOf(column)===name).map(({key,label})=>({key:'source:'+key,label}))]}));
+  const narrowed=Boolean(site||query||status||colFilters.length);
+  const readSites=()=>api<{complete:boolean;rows:EmployeeRow[]}>(grant,'employee-master-register?export=1').then(({complete,rows})=>{
+    if(!complete)throw new Error('The full employee list is temporarily unavailable. Try again shortly.');
+    return rows;
+  });
+  const exportScopes:ExportScope[]=[
+    {key:'filtered',label:narrowed?`As filtered now: ${total.toLocaleString('en-IN')} employees`:`Every employee of my sites: ${total.toLocaleString('en-IN')}`,
+      note:narrowed?[siteName,query&&`Search “${query}”`,statusChosen&&`Status ${statusChosen.label}`,...activeFilters(colFilters).map(filter=>describeFilter(filter,filterColumns))].filter(Boolean).join(' · '):undefined,
+      read:()=>readEvery().then(rows=>rows.filter(passes))},
+    ...(narrowed?[{key:'all',label:'Every employee of my sites',read:readSites}]:[]),
+    ...(ticked.size?[{key:'ticked',label:`Only the ticked lines: ${ticked.size.toLocaleString('en-IN')}`,read:()=>(narrowed?readSites():readEvery()).then(rows=>rows.filter(row=>ticked.has(row.id)))}]:[]),
+  ];
   const done = (text:string)=>{setError('');setMessage(text);setRevision(value=>value+1);};
   const columnKind = (key:string)=>/^(employeeId|aFormNo|contact|accountNo|ifscCode|monthlyGrossSalary|fixedSalary)$/.test(key)?' em-num':'';
   // The tick boxes of Delete permanently: on Employee Master's own lines, never on a trial line or the Assets section.
@@ -643,37 +586,21 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
         {data && <p className="em-sub">{total.toLocaleString('en-IN')} employee entries · {siteName}{query&&` · “${query}”`}{statusChosen&&` · ${statusChosen.label}`}</p>}
       </div>
       <div className="em-tools">
-        {data?.canImport && <div className="em-import" ref={importMenu}>
-          <button type="button" className="em-btn" aria-haspopup="menu" aria-expanded={importOpen} disabled={importBusy} onClick={()=>setImportOpen(open=>!open)}>
-            <Upload aria-hidden="true"/><span>{importing?'Importing…':'Import'}</span><ChevronDown aria-hidden="true" className="em-chev"/>
-          </button>
-          {importOpen && <div className="em-menu" role="menu" aria-label="Import from Excel">
-            {importChoices.map(choice=><button key={choice.input} type="button" role="menuitem" onClick={()=>chooseImport(choice.input)}>
-              <FileSpreadsheet aria-hidden="true"/><span><b>{choice.label}</b><small>{choice.note}</small></span>
-            </button>)}
-          </div>}
-        </div>}
+        {data?.canImport && <EmployeeMasterImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}
+          onHourWise={file=>{setError('');setMessage('Read as an hour-wise sheet: only the Working Hours of each Employee ID are read.');setHourFile(file);}}
+          onCurrent={canDownload?()=>void exportEmployees(true):undefined}/>}
         {/* Pulse's action buttons (owner, 1 Dec 2026): Actions ▾ and Print/Export ▾ over every line that matches the site,
             search and status, not only the page on screen. Download as Excel keeps the register's own layout, which
             Import Excel reads. The Assets section has its own Print/Export: one line per asset (EmployeeMasterAssets). */}
         {!assetsOpen&&<SmartPrintToolbar key={sectionSlug} title={reportTitle} subtitle={[siteName,query&&`Search “${query}”`,statusChosen&&`Status ${statusChosen.label}`,...activeFilters(colFilters).map(filter=>describeFilter(filter,filterColumns))].filter(Boolean).join(' · ')}
-          list={`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}
-          accent={EMPLOYEE_MASTER_ACCENT}
-          moreExcel={{label:'All details (Excel)',run:()=>exportEmployees(true)}}/>}
+          list={`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload}
+          accent={EMPLOYEE_MASTER_ACCENT} onExport={()=>setExportOpen(true)}/>}
       </div>
     </div>
 
-    {/* The imports' own file inputs and dialogs: hidden here, opened from Import ▾. Their messages show in this place. */}
-    {data?.canImport && <div className="em-import-inputs" ref={importInputs}>
-      <label className="file-label">Import Excel
-        <input aria-label="Import HR employee data" type="file" accept=".xlsx,.xls,.json" disabled={importBusy} onChange={event=>{
-          const file = event.target.files?.[0];
-          event.target.value = '';
-          if (file) void importData(file);
-        }}/>
-      </label>
-      <WorkingHoursImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>
-      <EmployeeMasterUpdateImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>
+    {/* The hour-wise reader's own dialog and messages: opened by the Import when the file is the sites' hour-wise sheet. */}
+    {data?.canImport && <div className="em-import-inputs">
+      <WorkingHoursImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done} pick={hourFile}/>
     </div>}
 
     {!!data?.statuses?.length && <div className="em-chips" role="group" aria-label="Filter by status">
@@ -724,7 +651,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     {message && <p role="status" className="em-note ok">{message}<button type="button" aria-label="Dismiss" onClick={()=>setMessage('')}><X aria-hidden="true"/></button></p>}
     {error && <p role="alert" className="error em-note bad">{error}</p>}
     <div className="em-body">
-    {loading || importing ? <p role="status" className="em-loading">{importing?'Importing employee data…':'Loading employees…'}</p>
+    {loading ? <p role="status" className="em-loading">Loading employees…</p>
       : data && (shownRows.length||(assetsOpen&&assetMode==='with') ? <>
       {assetsOpen ? <EmployeeMasterAssets grant={grant} rows={data.rows} first={first} mode={assetMode} onMode={setAssetMode} siteCode={site}
         siteLabel={data.sites.find(entry=>entry.code===site)?.label||''} query={query}/>
@@ -775,8 +702,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       </div>}
     </> : <div className="em-nothing"><p>No employees match the current selection.</p>{(site||query||status||filtering)&&<button type="button" className="em-link" onClick={clearFilters}>Clear the filters</button>}</div>)}
     </div>
-    {preview && <ImportPreview title={preview.title} fileName={preview.fileName} columns={preview.columns} rows={preview.rows} problems={preview.problems} notes={preview.notes}
-      onImport={async indexes=>{await preview.send(indexes);setPreview(undefined);}} onClose={()=>setPreview(undefined)}/>}
+    {exportOpen && data && <EmployeeMasterExport title="Employee Master" accent={EMPLOYEE_MASTER_ACCENT} identity={exportIdentity} tabs={exportTabs} openTab={employeeSection} scopes={exportScopes}
+      value={(row,key)=>cellValue(row as EmployeeRow,key)} onClose={()=>setExportOpen(false)}/>}
     {selected?.mode==='view' && <EmployeeDetailsDialog key={selected.employee.id} employee={selected.employee} grant={grant} onClose={closeDetails}/>}
     {selected?.mode==='edit' && <EmployeeEditDialog key={selected.employee.id} employee={selected.employee} grant={grant} onClose={closeDetails}
       onSaved={()=>{

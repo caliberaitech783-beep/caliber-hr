@@ -243,3 +243,67 @@ test('Update from Excel fills a driving licence that is not on record and never 
   assert.match(lineChanges({'source:DLVALIDUPTO':''},{'source:DLVALIDUPTO':'5/1/19'},hours).ignored[0],/not a date read without guessing/);
   assert.match(lineChanges({'source:DLNUMBER':''},{'source:DLNUMBER':'AB'},hours).ignored[0],/not a DL number/);
 });
+
+// The one Import (owner, 23 Dec 2026, Employee-Master-Import-Export-Preview.html point 4, "Yes, build it").
+test('a heading no column reads is pointed by hand: to a column, or kept as a column of its own', () => {
+  const sheet = [{name:'S',rows:[['EMP CODE','NAME','GATE PASS NO','WORKER TYPE','STATUS','SHOE SIZE','AADHAR NUMBER'],['CMLL101','Ram','GP-1','Contract','ACTIVE','8','']]}];
+  const plain = readEmployeeMasterUpdateSheets(sheet);
+  assert.deepEqual(plain.entries[0].values,{name:'Ram'});
+  assert.deepEqual(plain.extra,[]);
+  const column = (read,heading) => read.sheets[0].mapping.find(one=>one.heading===heading);
+  assert.deepEqual(column(plain,'GATE PASS NO'),{heading:'GATE PASS NO',key:'GATEPASSNO',to:'',filled:1,known:false,canKeep:true});
+  assert.deepEqual([column(plain,'STATUS').known,column(plain,'STATUS').to,column(plain,'STATUS').canKeep],[true,'',undefined],'Status is never changed by a file, and is no column to keep');
+  assert.equal(column(plain,'AADHAR NUMBER').known,true);
+  // Pointing never moves a heading HR Pulse reads by itself, never makes an Employee ID, and Status stays out.
+  const read = readEmployeeMasterUpdateSheets(sheet,'',{GATEPASSNO:'other',WORKERTYPE:'category',STATUS:'other',SHOESIZE:'employeeId',NAME:'department',AADHARNUMBER:'other'});
+  assert.deepEqual(read.entries[0].values,{name:'Ram',category:'Contract','source:GATEPASSNO':'GP-1'});
+  assert.deepEqual(read.extra,[{key:'GATEPASSNO',label:'GATE PASS NO'}]);
+  assert.deepEqual([column(read,'GATE PASS NO').to,column(read,'GATE PASS NO').how,column(read,'WORKER TYPE').to,column(read,'WORKER TYPE').how,column(read,'SHOE SIZE').to],['Other imported columns','other','Category','pointed','']);
+  assert.deepEqual(readEmployeeMasterUpdateSheets(sheet,'bank',{GATEPASSNO:'other'}).extra,[],'a bank or salary file keeps no column');
+});
+
+test('a column kept as its own is saved as an Edit and as a workbook value of the line, so the column is listed', async()=>{
+  const {pool,statements} = database();
+  const service = createEmployeeMasterUpdate(pool), extra = [{key:'GATEPASSNO',label:'GATE PASS NO'}];
+  const row = {employeeId:'CMLL101',sheet:'S',row:2,values:{name:'RAM KUMAR','source:GATEPASSNO':'GP-1'}};
+  const result = await service.updateEmployeeMasterFromExcel(admin,{siteCode:'WCL-MAJRI',apply:true,full:true,file:'gate.xlsx',extra,rows:[row]});
+  assert.deepEqual(result.updatedList[0].changes,[{field:'source:GATEPASSNO',label:'GATE PASS NO',from:'',to:'GP-1'}]);
+  assert.deepEqual(result.newIds,[]);
+  const updates = statements.filter(({sql})=>sql.includes('UPDATE hr_employee_master_register'));
+  const [patch] = JSON.parse(updates[0].params[0]);
+  assert.equal(patch.patch.sourceOverrides.GATEPASSNO,'GP-1');
+  assert.deepEqual(patch.fresh,[{label:'gate.xlsx / Employee Master update',fields:[['GATE PASS NO','GP-1']]}]);
+  assert(updates.some(({sql})=>sql.includes("'{sources}'")),'the heading joins the workbooks of the line');
+  // A new person carries it among the workbook values.
+  const added = await service.updateEmployeeMasterFromExcel(admin,{siteCode:'WCL-MAJRI',apply:true,extra,rows:[{employeeId:'CMLL120',sheet:'S',row:3,values:{name:'NEW ONE','source:GATEPASSNO':'GP-2'}}]});
+  assert.deepEqual(added.newIds,['CMLL120']);
+  const insert = statements.filter(({sql})=>sql.includes('INSERT INTO hr_employee_master_register')).at(-1);
+  assert.deepEqual(JSON.parse(insert.params[0])[0].data.sources[0].fields.at(-1),['GATE PASS NO','GP-2']);
+  // Refused: a column the update or a merged column already reads, a key that is not the heading's, a value with no column sent.
+  await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{extra:[{key:'AADHARNUMBER',label:'AADHAR NUMBER'}],rows:[row]}),/cannot be kept as a column of its own/);
+  await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{extra:[{key:'STATUS',label:'Status'}],rows:[row]}),/cannot be kept/);
+  await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{extra:[{key:'GATEPASS',label:'GATE PASS NO'}],rows:[row]}),/cannot be kept/);
+  await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{rows:[row]}),/invalid value/);
+  await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{section:'bank',extra,rows:[row]}),/columns to keep are not valid/);
+});
+
+test('headings pointed by hand are read by every login that imports and saved by a head office login only', async()=>{
+  const statements = [];
+  const db = {release(){},query:async(sql,params)=>{statements.push({sql,params});return {rows:[]};}};
+  const pool = {connect:async()=>db,query:async sql=>({rows:sql.includes('hr_employee_master_headings')?[{key:'GATEPASSNO',heading:'GATE PASS NO',target:'other',by:'hr-test'}]:[]})};
+  const service = createEmployeeMasterUpdate(pool);
+  const siteLogin = {actor:'site-hr',permissions:{site:'majri',hrDesktopAccess:['Master Configuration','Employee Master']}};
+  assert.deepEqual(await service.updateEmployeeMasterFromExcel(siteLogin,{headings:'read'}),{canPoint:false,headings:[{key:'GATEPASSNO',heading:'GATE PASS NO',target:'other',by:'hr-test'}]});
+  await assert.rejects(service.updateEmployeeMasterFromExcel(siteLogin,{headings:[{heading:'GATE PASS NO',target:'other'}]}),{status:403});
+  assert.equal(statements.length,0);
+  const saved = await service.updateEmployeeMasterFromExcel(admin,{headings:[{heading:'Gate  Pass No',target:'other'},{heading:'WORKER TYPE',target:'category'},{heading:'OLD ONE',target:'skip'}]});
+  assert.equal(saved.canPoint,true);
+  const upserts = statements.filter(({sql})=>sql.includes('INSERT INTO hr_employee_master_headings')).map(({params})=>params);
+  assert.deepEqual(upserts,[['GATEPASSNO','Gate Pass No','other','hr-test'],['WORKERTYPE','WORKER TYPE','category','hr-test']]);
+  assert.deepEqual(statements.find(({sql})=>sql.startsWith('DELETE FROM hr_employee_master_headings')).params,['OLDONE']);
+  assert(statements.some(({sql})=>sql.includes("'SET_IMPORT_HEADINGS'")));
+  assert.equal(statements.at(-1).sql,'COMMIT');
+  for (const bad of [[{heading:'X',target:'status'}],[{heading:'AADHAR NUMBER',target:'other'}],[{heading:'',target:'other'}],[],'yes'])
+    await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{headings:bad}),{status:400});
+  await assert.rejects(service.updateEmployeeMasterFromExcel({actor:'x',permissions:{hrDesktopAccess:['Dashboard']}},{headings:'read'}),{status:403});
+});

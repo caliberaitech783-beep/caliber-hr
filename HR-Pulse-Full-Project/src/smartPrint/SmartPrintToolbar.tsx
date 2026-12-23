@@ -27,6 +27,8 @@ export type SmartPrintToolbarProps = {
   excel?: () => void|Promise<void>;
   /** One more Excel in the Print/Export menu, e.g. Employee Master's every section when a tab shows one section. */
   moreExcel?: {label: string; run: () => void|Promise<void>};
+  /** The page's own export window (Employee Master): the button opens it, in place of the Print/Export menu. */
+  onExport?: () => void;
   disabled?: boolean;
   /** The page's own colour for the headings of its PDF, print and Excel (Employee Master's purple); else Pulse's. */
   accent?: string;
@@ -59,7 +61,7 @@ function useMenu(open: boolean, close: ()=>void, trigger: React.RefObject<HTMLBu
 
 /* User Access (owner, 18 Dec 2026): a login whose line has no Print / Export gets no toolbar on that page. */
 export default function SmartPrintToolbar(props: SmartPrintToolbarProps){return exportAllowed()?<Toolbar {...props}/>:null;}
-function Toolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel,disabled,accent,children}: SmartPrintToolbarProps) {
+function Toolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel,onExport,disabled,accent,children}: SmartPrintToolbarProps) {
   const [menu,setMenu]=useState<MenuName>('');
   const [sub,setSub]=useState<'data'|'report'|''>('');
   const [dialog,setDialog]=useState<SmartPrintFocus>();
@@ -122,8 +124,8 @@ function Toolbar({title,subtitle='',list,columns,read,count,note,excel,moreExcel
       </div>)}
     </div>
     <div className="sp-menu">
-      <button ref={exportButton} type="button" className="sp-menu-trigger sp-export-trigger" disabled={disabled||Boolean(busy)} aria-haspopup="menu" aria-expanded={menu==='export'}
-        onClick={()=>setMenu(menu==='export'?'':'export')}><Download aria-hidden="true"/><span>{busy||'Print/Export'}</span><ChevronDown aria-hidden="true"/></button>
+      <button ref={exportButton} type="button" className="sp-menu-trigger sp-export-trigger" disabled={disabled||Boolean(busy)} aria-haspopup={onExport?'dialog':'menu'} aria-expanded={onExport?undefined:menu==='export'}
+        onClick={()=>{if(onExport){close();onExport();}else setMenu(menu==='export'?'':'export');}}><Download aria-hidden="true"/><span>{busy||(onExport?'Export':'Print/Export')}</span>{!onExport&&<ChevronDown aria-hidden="true"/>}</button>
       {menu==='export'&&popover(<div className="sp-menu-popover" style={{...exportAt,width:214}} role="menu" aria-label={`${title} export options`}>
         <button type="button" role="menuitem" onClick={()=>void download('pdf')}><Download aria-hidden="true"/><span>Download as PDF</span></button>
         <button type="button" role="menuitem" onClick={()=>void download('excel')}><FileSpreadsheet aria-hidden="true"/><span>Download as Excel</span></button>

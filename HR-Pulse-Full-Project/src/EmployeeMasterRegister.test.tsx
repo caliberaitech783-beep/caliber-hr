@@ -99,7 +99,7 @@ it('shows populated Employee Master fields and exports every source column for t
     const params = new URL(url).searchParams;
     return Response.json(params.has('export') ? {complete:true,rows:[first,last],sourceColumns:[{key:'PAYMENTMODE',label:'Payment Mode'},{key:'NOMINEENAME',label:'Nominee Name'}]} : {
       rows:[{...first,salaryScheme:'HPC',skill:'Skilled',monthlyGrossSalary:27850,fixedSalary:null,sourceValues:{PAYMENTMODE:'BANK'}},{...last,salaryScheme:'NON',monthlyGrossSalary:31200,fixedSalary:32000}],
-      sourceColumns:[{key:'PAYMENTMODE',label:'Payment Mode'}],
+      sourceColumns:[{key:'PAYMENTMODE',label:'Payment Mode'},{key:'NOMINEENAME',label:'Nominee Name'}],
       total:51,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
     });
   });
@@ -139,20 +139,23 @@ it('shows populated Employee Master fields and exports every source column for t
   fireEvent.change(screen.getByLabelText('Site'),{target:{value:'WCL-SASTI'}});
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
   fireEvent.click(screen.getByRole('button',{name:'Search'}));
-  // Pulse's Print/Export menu (owner, 1 Dec 2026), over every line of the site and search; it prints the open section
-  // (owner, 3 Dec 2026), and "All details (Excel)" keeps every column.
+  // The one Export window (owner, 23 Dec 2026): which employees, which tabs, as what. It opens on the open tab.
   fireEvent.click(sections.getByRole('button',{name:/Joining & Personal Details/}));
-  const download = screen.getByRole('button',{name:'Print/Export'});
+  const download = screen.getByRole('button',{name:'Export'});
   await waitFor(()=>expect(download).toBeEnabled());
   expect(screen.getByRole('button',{name:'Actions'})).toBeEnabled();
   fireEvent.click(download);
-  const formats = screen.getByRole('menu',{name:'Employee Master – Joining & Personal Details export options'});
-  expect(within(formats).getAllByRole('menuitem').map(button=>button.textContent)).toEqual(['Download as PDF','Download as Excel','All details (Excel)','Smart Print']);
-  fireEvent.keyDown(document,{key:'Escape'});
-  expect(download).toHaveFocus();
-  expect(download).toHaveAttribute('aria-expanded','false');
-  fireEvent.click(download);
-  fireEvent.click(screen.getByRole('menuitem',{name:'Download as PDF'}));
+  let box=within(screen.getByRole('dialog',{name:'Export Employee Master'}));
+  expect(box.getByRole('radio',{name:/As filtered now: 51 employees.*Sasti OB · Search “employee”/})).toBeChecked();
+  expect(box.getByRole('radio',{name:'Every employee of my sites'})).not.toBeChecked();
+  expect(box.queryByRole('radio',{name:/ticked lines/})).toBeNull();
+  expect(box.getByRole('checkbox',{name:/^Joining & Personal Details/})).toBeChecked();
+  expect(box.getByRole('checkbox',{name:/^Bank Details/})).not.toBeChecked();
+  // The PDF's pages are counted before the download.
+  fireEvent.click(box.getByRole('radio',{name:/PDF \(A3\)/}));
+  fireEvent.click(box.getByRole('button',{name:'Count the pages'}));
+  expect(await box.findByText(/This PDF has/)).toHaveTextContent('1 page for 2 employees');
+  fireEvent.click(box.getByRole('button',{name:'Download PDF (1 page)'}));
   await waitFor(()=>expect(files).toHaveLength(1));
   const url = fetchMock.mock.calls.map(call=>String(call[0])).find(value=>new URL(value).searchParams.has('export')) ?? '';
   expect(new URL(url).searchParams.toString()).toBe('site=WCL-SASTI&search=employee&export=1');
@@ -163,83 +166,39 @@ it('shows populated Employee Master fields and exports every source column for t
   expect(pdf).toContain('AF-051');
   expect(pdf).not.toContain('BKID0000001');
   expect(pdf).not.toContain('(00456)');
+  fireEvent.click(box.getByRole('button',{name:'Close'}));
   const ExcelJS=(await import('exceljs')).default;
-  // Salary Details downloads its own columns only.
+  // Salary Details open: the Excel holds its own columns only.
   fireEvent.click(sections.getByRole('button',{name:/Salary Details/}));
-  fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
-  fireEvent.click(screen.getByRole('menuitem',{name:'Download as Excel'}));
+  fireEvent.click(screen.getByRole('button',{name:'Export'}));
+  box=within(screen.getByRole('dialog',{name:'Export Employee Master'}));
+  fireEvent.click(box.getByRole('button',{name:'Download'}));
   await waitFor(()=>expect(files).toHaveLength(2),{timeout:5000});
   const salaryBook=new ExcelJS.Workbook();
   await salaryBook.xlsx.load(await files[1].arrayBuffer());
   const salarySheet=salaryBook.getWorksheet('Salary Details')!;
   expect((salarySheet.getRow(1).values as unknown[]).filter(Boolean)).toEqual(['Serial No','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY']);
-  fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
-  fireEvent.click(screen.getByRole('menuitem',{name:'All details (Excel)'}));
+  // Tick all: every tab's columns in one sheet, the file Import reads back. A single column can be left out.
+  fireEvent.click(box.getByRole('button',{name:'Tick all'}));
+  fireEvent.click(within(box.getByRole('group',{name:'Columns of Job & Posting Details'})).getByRole('checkbox',{name:'Weekly Off'}));
+  fireEvent.click(box.getByRole('button',{name:'Download'}));
   await waitFor(()=>expect(files).toHaveLength(3),{timeout:5000});
   const book=new ExcelJS.Workbook();
   await book.xlsx.load(await files[2].arrayBuffer());
   const sheet=book.getWorksheet('Employee Master Report')!;
-  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','NOMINEE NAME']));
+  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','NOMINEE NAME','WORKING HOURS']));
   const headers=(sheet.getRow(1).values as unknown[]).map(String);
+  expect(headers).not.toContain('WEEKLY OFF');
+  expect(headers.filter(header=>header==='A-FORM NO')).toHaveLength(1);
   expect(sheet.getRow(2).getCell(headers.indexOf('NOMINEE NAME')).value).toBe('Parent One');
-},15000);
-
-it('imports with filter: shows the file first, lists lines it cannot place, and sends only the lines shown and ticked',async()=>{
-  const {utils,write}=await import('xlsx');
-  const sites=[{code:'WCL-GAURI',label:'Gauri Pauni OB 2nd'},{code:'NCL-JAYANT',label:'Jayant OB'}];
-  const existing={id:'old',name:'Existing',employeeId:'0001',site:'Jayant OB'};
-  const posts: {rows:{siteCode:string;employeeId:string}[]}[]=[];
-  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
-    if(options?.method==='POST'){
-      const body=JSON.parse(String(options.body));
-      posts.push(body);
-      return Response.json({inserted:body.rows.length,alreadyImported:0});
-    }
-    if(new URL(url).searchParams.has('export'))return Response.json({complete:true,rows:[existing]});
-    return Response.json({rows:[existing],total:1,pageSize:50,sites,canImport:true});
-  }));
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  await screen.findByText('Existing');
-  fireEvent.change(screen.getByLabelText('Site'),{target:{value:'NCL-JAYANT'}});
-  const picker=screen.getByLabelText('Import HR employee data');
-  await waitFor(()=>expect(picker).toBeEnabled());
-  const book=utils.book_new();
-  utils.book_append_sheet(book,utils.aoa_to_sheet([
-    ['Employee ID','Name','Site / Office','Department'],['0001','Existing','Jayant OB','Mining'],
-    ['0002','Employee Two','Gauri Pouni','Mining'],['0003','Employee Three','NCL-JAYANT','Workshop'],
-    ['0004','Employee Four','Unlisted site','Mining'],
-  ]),'Employees');
-  const file=Object.assign(new File([],'employees.xlsx'),{arrayBuffer:async()=>write(book,{type:'array',bookType:'xlsx'})});
-  fireEvent.change(picker,{target:{files:[file]}});
-
-  // Nothing is saved before HR looks at the lines.
-  const dialog=await screen.findByRole('dialog',{name:'Import with filter: Employee Master'});
-  expect(posts).toHaveLength(0);
-  expect(within(dialog).getByText('1 line is already in Employee Master and left out.')).toBeVisible();
-  expect(within(dialog).getByText('1 line cannot be imported and is left out')).toBeInTheDocument();
-  expect(within(dialog).getByText('Employees row 5')).toBeInTheDocument();
-  expect(within(dialog).getByRole('cell',{name:'Gauri Pauni OB 2nd'})).toBeVisible();
-  expect(within(dialog).getByRole('button',{name:'Import 2 lines'})).toBeEnabled();
-
-  // Filter: Site / Office is one of Gauri Pauni OB 2nd.
-  fireEvent.click(within(dialog).getByRole('button',{name:'Add filter'}));
-  fireEvent.change(within(dialog).getByRole('combobox',{name:'Column'}),{target:{value:'site'}});
-  fireEvent.click(within(dialog).getByRole('button',{name:'Choose values…'}));
-  fireEvent.click(screen.getByRole('checkbox',{name:/Gauri Pauni OB 2nd/}));
-  fireEvent.click(screen.getByRole('button',{name:'Done'}));
-  expect(within(dialog).queryByRole('cell',{name:'Employee Three'})).toBeNull();
-  // Unticking and ticking a line again.
-  const line=within(dialog).getByRole('checkbox',{name:'Import 0002 Employee Two'});
-  fireEvent.click(line);
-  expect(within(dialog).getByRole('button',{name:'Import 0 lines'})).toBeDisabled();
-  fireEvent.click(line);
-  fireEvent.click(within(dialog).getByRole('button',{name:'Import 1 line'}));
-
-  expect(await screen.findByText('1 entries added. 1 already imported. 1 left out by the filters. 1 could not be read.')).toBeVisible();
-  expect(screen.queryByRole('dialog',{name:'Import with filter: Employee Master'})).toBeNull();
-  expect(posts).toHaveLength(1);
-  expect(posts[0].rows.map(({siteCode,employeeId})=>[siteCode,employeeId])).toEqual([['WCL-GAURI','0002']]);
-});
+  // One sheet for each tab.
+  fireEvent.click(box.getByRole('radio',{name:/one sheet for each tab/}));
+  fireEvent.click(box.getByRole('button',{name:'Download'}));
+  await waitFor(()=>expect(files).toHaveLength(4),{timeout:5000});
+  const tabsBook=new ExcelJS.Workbook();
+  await tabsBook.xlsx.load(await files[3].arrayBuffer());
+  expect(tabsBook.worksheets.map(one=>one.name)).toEqual(expect.arrayContaining(['Joining & Personal Details','Bank Details','Statutory & Licence','Other imported columns']));
+},20000);
 
 // Owner, 23 Dec 2026 ("there are two bank details option also"): one Bank Details, the tab; the switch beside
 // "Employee Master" and its own import are gone.
@@ -398,7 +357,7 @@ it('shows Mess Plan as a column and edits it from the Mess Master plans',async()
   expect(screen.getByText('D113 · ₹113 per day')).toBeVisible();
 });
 
-it('the redesign: status chips filter the page and Print/Export, Import ▾ opens each import, and pages are numbered',async()=>{
+it('the redesign: status chips filter the page and the Export, Import opens its one window, and pages are numbered',async()=>{
   const sites=[{code:'WCL-SASTI',label:'Sasti OB'}];
   // The chips are groups (owner, 23 Dec 2026): Working, Left, Trial, Status not set.
   const statuses=[{key:'WORKING',label:'Working',count:120},{key:'LEFT',label:'Left',count:30},{key:'NOTSET',label:'Status not set',count:2}];
@@ -440,23 +399,28 @@ it('the redesign: status chips filter the page and Print/Export, Import ▾ open
   expect(pageRead.searchParams.get('status')).toBe('LEFT');
   expect(pageRead.searchParams.get('page')).toBe('1');
   expect(chips.getByRole('button',{name:/Left/})).toHaveAttribute('aria-pressed','true');
-  fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
-  fireEvent.click(screen.getByRole('menuitem',{name:'Download as PDF'}));
+  fireEvent.click(screen.getByRole('button',{name:'Export'}));
+  const box=within(screen.getByRole('dialog',{name:'Export Employee Master'}));
+  expect(box.getByRole('radio',{name:/As filtered now: 30 employees.*Status Left/})).toBeChecked();
+  fireEvent.click(box.getByRole('radio',{name:/PDF \(A3\)/}));
+  fireEvent.click(box.getByRole('button',{name:'Count the pages'}));
+  fireEvent.click(await box.findByRole('button',{name:/^Download PDF/}));
   await waitFor(()=>expect(files).toHaveLength(1));
+  fireEvent.click(box.getByRole('button',{name:'Close'}));
   const exportRead=fetchMock.mock.calls.map(([url])=>new URL(String(url))).find(url=>url.searchParams.has('export'))!;
   expect(exportRead.searchParams.toString()).toBe('site=&search=&export=1&status=LEFT');
   const pdf=await pdfWords(files[0]);
   expect(pdf).toContain('Status Left');
   expect(pdf).toContain('0.322 0.180 0.565 rg');
-  // Import ▾ lists the imports and opens the chosen one's file picker; the file boxes are no longer on the page.
-  const picker=screen.getByLabelText('Update Employee Master from Excel') as HTMLInputElement;
-  const opened=vi.spyOn(picker,'click').mockImplementation(()=>undefined);
+  // One Import button: no menu of file kinds, one window of four steps.
   fireEvent.click(screen.getByRole('button',{name:'Import'}));
-  const menu=within(screen.getByRole('menu',{name:'Import from Excel'}));
-  expect(menu.getAllByRole('menuitem').map(item=>item.querySelector('b')?.textContent)).toEqual(['Add new employees','Update existing employees','Working hours (hour-wise sheet)']);
-  fireEvent.click(menu.getByRole('menuitem',{name:/Update existing employees/}));
-  expect(opened).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('menu',{name:'Import from Excel'})).toBeNull();
+  expect(screen.queryByRole('menu')).toBeNull();
+  const importBox=within(screen.getByRole('dialog',{name:'Import employees from Excel'}));
+  expect(within(importBox.getByRole('list',{name:'Steps'})).getAllByRole('listitem').map(step=>step.textContent)).toEqual(['1Choose file','2Columns','3Check lines','4Done']);
+  expect(importBox.getByRole('button',{name:'Next'})).toBeDisabled();
+  expect(importBox.getByRole('button',{name:'Download current data, to correct'})).toBeEnabled();
+  fireEvent.click(importBox.getByRole('button',{name:'Cancel'}));
+  expect(screen.queryByRole('dialog',{name:'Import employees from Excel'})).toBeNull();
   // Clear puts the chips, site and search back.
   fireEvent.click(screen.getByRole('button',{name:'Clear'}));
   await waitFor(()=>expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–50 of 152'));

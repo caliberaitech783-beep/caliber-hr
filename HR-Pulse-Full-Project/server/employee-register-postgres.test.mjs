@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
 import {createEmployeeMasterRegister} from './employee-master-register.mjs';
 import {createWorkingHoursImport} from './working-hours-import.mjs';
+import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
 
 // CI runs this only against its disposable PostgreSQL service, never production.
 test('fresh database migration and 10,000-employee register stay within the API timeout',{
@@ -158,6 +159,29 @@ test('fresh database migration and 10,000-employee register stay within the API 
     const both=await Promise.all([importer.importEmployeeWorkingHours(admin,concurrent),importer.importEmployeeWorkingHours(admin,concurrent)]);
     assert.equal(both.reduce((n,result)=>n+result.added,0),1);
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL50007'")).rows[0].n,1);
+    /* The one Import (owner, 23 Dec 2026): a heading pointed by hand is remembered for every login; a column kept as
+       its own is saved on the line, shows at once as a column of the register, and holds one value when it is changed. */
+    await pool.query(`ALTER TABLE hr_audit ADD COLUMN record_id uuid;
+      CREATE TABLE hr_employee_master_headings(heading_key text PRIMARY KEY,heading text NOT NULL,target text NOT NULL,set_by text NOT NULL,set_at timestamptz NOT NULL DEFAULT now())`);
+    const updater=createEmployeeMasterUpdate(pool),hr={...admin,actor:'hr-test'};
+    assert.deepEqual((await updater.updateEmployeeMasterFromExcel(hr,{headings:[{heading:'GATE PASS NO',target:'other'},{heading:'WORKER TYPE',target:'category'}]})).headings.map(line=>[line.key,line.target]),[['GATEPASSNO','other'],['WORKERTYPE','category']]);
+    await updater.updateEmployeeMasterFromExcel(hr,{headings:[{heading:'Worker type',target:'skip'},{heading:'Gate pass no',target:'other'}]});
+    assert.deepEqual(await updater.updateEmployeeMasterFromExcel({...hr,permissions:{...hr.permissions,site:'SITE-A'}},{headings:'read'}),{canPoint:false,headings:[{key:'GATEPASSNO',heading:'Gate pass no',target:'other',by:'hr-test'}]});
+    const gate=value=>({extra:[{key:'GATEPASSNO',label:'GATE PASS NO'}],file:'gate.xlsx',full:true,rows:[{employeeId:'CMLL2000',sheet:'S',row:2,values:{'source:GATEPASSNO':value,'source:AADHAARNO':'452188301234'}}]});
+    const lineOf=async()=>(await service.employeeMasterRegister(admin,new URLSearchParams('search=Employee+02000'))).rows.find(row=>row.employeeId==='CMLL2000');
+    assert.equal((await updater.updateEmployeeMasterFromExcel(hr,gate('GP-1'))).updated,1);
+    assert.equal((await lineOf()).sourceValues.GATEPASSNO,undefined,'the check writes nothing');
+    assert.equal((await service.employeeMasterRegister(admin,new URLSearchParams())).sourceColumns.some(column=>column.key==='GATEPASSNO'),false);
+    assert.equal((await updater.updateEmployeeMasterFromExcel(hr,{...gate('GP-1'),apply:true})).updated,1);
+    const columnsNow=(await service.employeeMasterRegister(admin,new URLSearchParams())).sourceColumns;
+    assert.deepEqual(columnsNow.filter(column=>column.key==='GATEPASSNO'),[{key:'GATEPASSNO',label:'GATE PASS NO'}],'the new column is listed at once');
+    assert.deepEqual([(await lineOf()).sourceValues.GATEPASSNO,(await lineOf()).sourceValues.AADHAARNO],['GP-1','452188301234']);
+    assert.equal((await updater.updateEmployeeMasterFromExcel(hr,{...gate('GP-2'),apply:true})).updatedList[0].changes[0].from,'GP-1');
+    assert.equal((await lineOf()).sourceValues.GATEPASSNO,'GP-2','one value, the last one');
+    assert.equal((await pool.query("SELECT jsonb_array_length(data->'sources') AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL2000'")).rows[0].n,2);
+    const again=await updater.updateEmployeeMasterFromExcel(hr,{...gate('GP-2'),apply:true});
+    assert.deepEqual([again.updated,again.same],[0,1]);
+    console.log('Employee Master import: headings remembered, a kept column saved, listed and changed passed');
     await pool.query(`CREATE FUNCTION fail_import_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Test audit failure'; END $$;
       CREATE TRIGGER fail_import_audit BEFORE INSERT ON hr_audit FOR EACH ROW EXECUTE FUNCTION fail_import_audit()`);
     await assert.rejects(importer.importEmployeeWorkingHours(admin,{siteCode:'SITE-A',apply:true,rows:[
