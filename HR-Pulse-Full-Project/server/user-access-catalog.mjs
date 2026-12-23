@@ -16,7 +16,7 @@ const TREE = [
   ['', 'Task Management', 'Task Management', []],
   ['People', 'Employee Master', 'Employee Management', ['Employee Master'],
     ['Corporate / HO'], ['OB / COAL'], ['Trial Form'], ['Talent Pool'], ['Employee Management', 'Add New Employee'],
-    ['Leave / OD / Gatepass / VTC', '', ['Leave / OD / Gatepass']], ['Employee Transfer'], ['Probation Evaluation'], ['Employee Master']],
+    ['Leave / OD / Gatepass / VTC', '', ['Leave / OD / Gatepass']], ['Employee Transfer'], ['Official Correspondence'], ['Probation Evaluation'], ['Employee Master']],
   ['People', 'Employee Onboarding', '', ['Employee Onboarding']],
   ['People', 'Employee Directory', '', ['Employee Directory']],
   ['People', 'Recruitment Management', '', ['Recruitment Management']],
