@@ -1,3 +1,11 @@
+# Update progress: Step 3 category-wise total, done and balance (23 December 2026)
+
+Owner, 23 December 2026, with the Update progress employee list on his screen: "step no 3 should be category wise total, done and balance, it is missing … and then further drill down steps should happen."
+
+- **Step 3** (`src/UpdateProgress.tsx` `Categories`; `server/driver-master.mjs` `progress` → `categories`): for the site pressed, one line per category with Total (everybody from Excel), Done (moved to Excel to MIS HR updated), Balance (still under Excel import in HR), partly filled and Done %, with a Total line. Each Total, Done and Balance figure, also on the Total line, opens its names.
+- **Step 4** is the employee list (was Step 3): by a login (Step 2), or by a figure of Step 3 (`by=*` with `cat` and `show` = balance, done or all). A name opens the person's card and form, as before.
+- Tests: `server/driver-master.test.mjs`, `src/UpdateProgress.test.tsx`.
+
 # Employee Master's Excel files: every column, in the page's order (23 December 2026)
 
 Owner, 23 December 2026, with the blank format open in Excel (most headings not showing): "after Downloading Excel, I'm getting most of the columns blank ... whatever the columns are present in the employee master, everything should be present serial number wise ... please discuss before making it live". Told the cause and a proposal with three suggestions, he said "Yes, build it". Change it only on his word. This replaces the blank format made of the update's own fields, "Current data" as the register's old layout, and Export › Excel, one sheet's own layout.
