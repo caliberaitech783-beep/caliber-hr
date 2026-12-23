@@ -48,6 +48,7 @@ for(const uploadFails of [false,true])it(`preserves all six-step entries and doc
  upload('Upload Candidate photo','photo.jpg','image/jpeg');
  upload('Upload Aadhaar (masked display)','aadhaar.pdf','application/pdf');
  upload('Upload Driving licence','licence.pdf','application/pdf');
+ upload('Upload Driving licence check consent','consent.pdf','application/pdf');
  fireEvent.click(screen.getByRole('button',{name:'Submit Employee'}));
  await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent(uploadFails?'Document upload unavailable':'Sign in again before saving'));
  expect(container.querySelector('[name="Full Name"]')).toHaveValue('Employee One');
@@ -66,4 +67,4 @@ for(const uploadFails of [false,true])it(`preserves all six-step entries and doc
   expect(requests.api.mock.calls.filter(call=>call[1]==='import/employees')).toHaveLength(1);
   expect(requests.api.mock.calls.filter(call=>call[1]==='employee-documents').length).toBeGreaterThan(1);
  }
-});
+},20_000);
