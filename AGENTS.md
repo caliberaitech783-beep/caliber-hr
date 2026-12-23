@@ -3,7 +3,8 @@
 Asked on 23 December 2026, with Rectification showing CMLL21379 (Drill Helper), 08-12-2026, as "MP · Multiple punches · 07:37 AM Out, 07:37 AM Out, 07:49 PM Out, 07:49 PM Out, 07:49 PM In, 07:49 PM In": "rectify the error". The cause was not seen on the live data; it was reproduced in a test with a night In the evening before and no punch the next morning.
 
 - Rule 13 (`reversedKeyDays` in `server/dat-rules.mjs`) asked for exactly one morning Out and only In punches in the evening, so a double press kept the day MP. Now the morning Out pressed again within 5 minutes (`SINGLE_PRESS_SECONDS`) is the same Out, and an evening Out with an In pressed within 5 minutes after it is the In (the last press counts). The day is then morning Out → last evening In, P when it reaches the P limit by WH, as before.
-- Unchanged: the last evening punch must be an In; an Out with no In right after it is not read this way; WH blank or below the P limit stays MP; dates before 1 Dec 2026; real night workers.
+- The same day, with his 13-12-2026 still MP on the live page (07:30 AM Out, 07:52 PM In, 07:52 PM Out): "still showing MP". The evening's In and Out pressed within 5 minutes of each other, in either order, are one press of the In; the day runs to the last evening punch.
+- Unchanged: the evening must hold an In; an Out with no In within 5 minutes of it is not read this way; WH blank or below the P limit stays MP; dates before 1 Dec 2026; real night workers.
 - A locked day changes only after unlock (Directors' OTP) or Final Report › Refresh, as for Rule 13 before.
 - `server/dat-rules.test.mjs` checks it. Checked by tests only.
 
