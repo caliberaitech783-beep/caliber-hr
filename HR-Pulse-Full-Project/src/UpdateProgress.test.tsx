@@ -32,9 +32,10 @@ it('an Excel import in HR figure of a site opens the sites, then who has updated
   const first=within(box).getAllByText('Sasti OB')[0].closest('tr');
   expect(cells(first)).toEqual(['1','Sasti OB','1 · chetan','2 min ago','CMLL8 · RAJU SAKET by chetan','10','8','2','1','80%','Good']);
   expect(asked[0].get('place')).toBe('Jayant OB');
-  // A site's figure opens straight on the names still under Excel import in HR (Step 3), under Steps 1 and 2.
-  expect(asked[0].get('by')).toBe('*');
-  await within(box).findByText('Step 4 · Jayant OB · still under Excel import in HR (balance)');
+  // A site's figure opens on Step 3, the site's categories (owner, 23 Dec 2026); no names until a figure is pressed.
+  expect(asked[0].get('by')).toBe('');
+  await within(box).findByText('Step 3 · Jayant OB · category-wise total, done and balance');
+  expect(within(box).queryByText(/^Step 4/)).toBeNull();
   // Step 2: the logins of the site that was pressed.
   await within(box).findByText('Step 2 · Jayant OB · who has updated');
   expect(cells(within(box).getByRole('button',{name:'anita'}).closest('tr'))).toEqual(['1','anita','5','9','60','20','3 h ago','Bank name, UAN']);
