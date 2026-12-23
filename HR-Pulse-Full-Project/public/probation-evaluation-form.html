@@ -228,7 +228,7 @@
       <strong>Find employee</strong>
       <input type="text" id="searchId" placeholder="Employee ID" autocomplete="off" aria-label="Employee ID to find">
       <button type="button" class="btn" id="fetchBtn">Fetch details</button>
-      <p>The employee is read from Employee Master: name, designation, department and site are always Employee Master’s. An ID typed for the appraiser, HOD, director or HR fills in that person’s name and designation.</p>
+      <p>The employee is read from Employee Master: name, designation, department and site are always Employee Master’s. On submit the evaluation goes to the HOD, then to a Director where one is needed; each is told on Telegram.</p>
     </div>
   </section>
 
@@ -433,6 +433,8 @@ const show = s => s ? String(s).split("-").reverse().join("-") : "";
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 $("today").textContent = show(B.today);
 let state = { id: "", version: 0, no: "", status: "" }, dirty = false, busy = false;
+let current = null;   // the saved evaluation on the form: who it waits for, whether this login decides
+const viewer = !!B.approverOnly;   // a login on a route without Employee Master: reads and decides, nothing else
 window.hrDirty = () => dirty;
 
 // Every named box once; a rating (radio group) gives the ticked value or ""
@@ -461,15 +463,17 @@ Array.from(ATTR).forEach(([k, label, about], i) => {
 document.querySelectorAll("[data-approver]").forEach(box => {
   const p = box.dataset.approver, title = p === "hod" ? "HOD" : "Director";
   box.innerHTML = `
-    <label class="f"><span>${title} emp. ID</span><input type="text" name="${p}EmpId" data-lookup="${p}" placeholder="Enter ID to fetch details"><small class="hint"></small></label>
+    <div class="f w4"><span>${p === "hod" ? "Approval by the HOD" : "Approval by a Director"}</span><output id="${p}Waiting"></output></div>
+    ${p === "hod" ? `<label class="f w2 req hidden" id="hodPickRow"><span>HOD who approves (Pulse login)</span><input type="text" id="hodPick" list="hodChoices" autocomplete="off" placeholder="Choose the HOD’s login"><datalist id="hodChoices"></datalist></label>` : ""}
     <div class="f w2"><span>${title} name and designation</span><div class="pair">
-      <input type="text" name="${p}Name" placeholder="Name" aria-label="${title} name">
-      <input type="text" name="${p}Designation" placeholder="Designation" aria-label="${title} designation"></div></div>
+      <input type="text" name="${p}Name" placeholder="Filled on the decision" aria-label="${title} name">
+      <input type="text" name="${p}Designation" placeholder="" aria-label="${title} designation"></div></div>
     <label class="f"><span>Date</span><input type="date" name="${p}Date"></label>
     <label class="f"><span>Decision</span><select name="${p}Decision"></select></label>
     <label class="f req hidden" data-row="${p}Change"><span>Revised recommendation</span><select name="${p}Recommendation"></select></label>
     <label class="f hidden" data-row="${p}Change"><span>Extension period</span><select name="${p}ExtensionPeriod" disabled><option value="">Select</option><option value="3">3 months</option><option value="6">6 months</option></select></label>
-    <label class="f w4" id="${p}RemarksLabel"><span>Remarks</span><input type="text" name="${p}Remarks"></label>`;
+    <label class="f w4" id="${p}RemarksLabel"><span>Remarks</span><input type="text" name="${p}Remarks"></label>
+    <div class="f w4 hidden" id="${p}DecideRow"><button type="button" class="btn" id="${p}DecideBtn">Save ${title} decision</button></div>`;
 });
 // The lists are the server's own, so a choice here is never refused there
 for (const [name, list, label] of [["disciplinary", R.DISCIPLINARY], ["training", R.TRAINING], ["extensionReason", R.EXTENSION_REASONS], ["terminationReason", R.TERMINATION_REASONS],
@@ -514,6 +518,7 @@ async function lookup(input) {
   if (!res.found) { hint.className = "hint bad"; hint.textContent = res.reason; return; }
   const e = res.person;
   hint.className = "hint ok"; hint.textContent = `Details filled for ${e.name}.`;
+  if (kind === "employee" && res.hod) { hod = res.hod; $("hodChoices").innerHTML = Array.from(hod.choices || [], c => `<option value="${esc(c.actor)}">${esc(c.name || "")}</option>`).join(""); }
 
   if (kind !== "employee") { setField(kind + "Name", e.name); setField(kind + "Designation", e.designation); refresh(); return; }
   if (res.open && res.open.id !== state.id) {
@@ -553,11 +558,11 @@ $("searchId").addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.p
 /* ================= Stepper ================= */
 function drawSteps(d) {
   const need = ["employeeId", "employeeName", "designation", "department", "location", "dateOfJoining", "probationMonths", "appraiserEmpId", "appraiserName"];
-  const hod = val("hodDecision"), dir = val("directorDecision"), req = d.directorRequired;
+  const hodDecision = val("hodDecision"), dir = val("directorDecision"), req = d.directorRequired;
   const list = [
     ["Employee details", "HR", "s1", need.every(k => val(k)) && val("extendedEarlier") && val("disciplinary") && val("training") ? "done" : ""],
     ["Appraisal", "Reporting manager", "s4", d.allRated && val("remarks") && val("recommendation") ? "done" : ""],
-    ["HOD approval", hod || "Pending", "s7", hod === "Sent back" ? "flag" : hod ? "done" : ""],
+    ["HOD approval", hodDecision || (current && current.waiting === "hod" ? "Waiting: " + Array.from(current.waitingWith || []).join(", ") : "Pending"), "s7", hodDecision === "Sent back" ? "flag" : hodDecision ? "done" : ""],
     ["Director approval", dir || (req ? "Required" : "Not required"), "s8", dir === "Sent back" ? "flag" : dir ? "done" : req ? "" : "skip"],
     ["HR verification", val("hrStatus") || "Pending", "s9", val("hrStatus").startsWith("Verified") ? "done" : ""]
   ];
@@ -577,7 +582,6 @@ function refresh() {
   for (const p of ["hod", "director"]) {
     const sel = el(p + "ExtensionPeriod");
     sel.disabled = val(p + "Recommendation") !== "Extend"; if (sel.disabled) sel.value = "";
-    if (val(p + "Decision") && !val(p + "Date") && state.status !== "CLOSED") el(p + "Date").value = B.today;
   }
   const d = R.derive(fieldValues());
 
@@ -632,8 +636,30 @@ function refresh() {
   $("sideEff").textContent = show(d.finalEffective);
   $("sideLetter").textContent = d.letter;
   drawSteps(d);
-  if (state.status === "CLOSED") for (const f of form.elements) if (f.id !== "printBtn" && f.id !== "clearBtn") f.disabled = true;
+  if (state.status === "CLOSED" || viewer) for (const f of form.elements) if (f.id !== "printBtn" && f.id !== "clearBtn") f.disabled = true;
+  approvers(d);
 }
+// The HOD's and the Director's boxes: open only to the login whose step it is, and saved by their own button
+function approvers(d) {
+  for (const p of ["hod", "director"]) {
+    const mine = !!current && current.canDecide && current.waiting === p;
+    for (const x of ["Name", "Designation", "Date"]) el(p + x).disabled = true;
+    for (const x of ["Decision", "Recommendation", "Remarks"]) el(p + x).disabled = !mine;
+    el(p + "ExtensionPeriod").disabled = !mine || val(p + "Recommendation") !== "Extend";
+    $(p + "DecideRow").classList.toggle("hidden", !mine);
+    $(p + "DecideBtn").disabled = !mine;
+    const asked = current && current.waiting === p ? Array.from(current.waitingWith || []) : [];
+    $(p + "Waiting").textContent = val(p + "Decision") && !mine ? `${val(p + "Decision")} by ${val(p + "Name")} on ${show(val(p + "Date"))}`
+      : mine ? "Waiting for your decision" : asked.length ? `Waiting with ${asked.join(", ")} (told on Telegram)`
+      : p === "director" ? (d.directorRequired ? "Goes to the Directors after the HOD" : "Not needed for this case")
+      : hod && !hod.office ? (hod.logins.length ? `On submit it is sent to ${Array.from(hod.logins).join(", ")} (Project Manager)` : "No Project Manager is set for this site in Approval Master › Hierarchy: it cannot be submitted")
+      : hod && hod.office ? "On submit it is sent to the HOD chosen below" : "Sent to the HOD when the evaluation is submitted";
+  }
+  const office = current ? current.office : !!(hod && hod.office);
+  $("hodPickRow").classList.toggle("hidden", !office);
+  $("hodPick").disabled = viewer || state.status === "CLOSED";
+}
+let hod = null;   // who the HOD of the employee's site is, as Employee Master's lookup said
 form.addEventListener("change", refresh);
 form.addEventListener("input", refresh);
 
@@ -643,19 +669,21 @@ function wipe() {
   form.reset(); $("errors").classList.add("hidden"); $("done").classList.add("hidden"); $("banner").classList.add("hidden");
   form.querySelectorAll(".hint").forEach(h => { h.textContent = ""; h.className = "hint"; });
   form.querySelectorAll(".filled").forEach(f => f.classList.remove("filled"));
-  state = { id: "", version: 0, no: "", status: "" }; dirty = false;
+  state = { id: "", version: 0, no: "", status: "" }; dirty = false; current = null; hod = null; $("hodPick").value = "";
 }
 function header() {
   $("formNo").textContent = state.no || "Assigned on save";
   $("formStatus").textContent = state.status ? R.STATUS_TEXT[state.status] || state.status : "New";
-  $("draftBtn").classList.toggle("hidden", !!state.status && state.status !== "DRAFT");
-  form.querySelector("button[type=submit]").classList.toggle("hidden", state.status === "CLOSED");
+  $("draftBtn").classList.toggle("hidden", viewer || (!!state.status && state.status !== "DRAFT"));
+  form.querySelector("button[type=submit]").classList.toggle("hidden", viewer || state.status === "CLOSED");
+  $("clearBtn").classList.toggle("hidden", viewer); document.querySelector(".find-card").classList.toggle("hidden", viewer);
   form.querySelector("button[type=submit]").textContent = state.status === "OPEN" ? "Save changes" : "Submit evaluation";
   $("fetchBtn").disabled = !!state.id; $("searchId").disabled = !!state.id;
 }
 // Puts a saved evaluation on the form; the boxes are the server's own reading of them
 function apply(ev) {
-  state = { id: ev.id, version: ev.version, no: ev.no, status: ev.status };
+  state = { id: ev.id, version: ev.version, no: ev.no, status: ev.status }; current = ev;
+  $("hodPick").value = (ev.approval && ev.approval.route && ev.approval.route.hodPicked) || $("hodPick").value;
   const put = () => { for (const [k, v] of Object.entries(ev.fields)) if (el(k) && el(k).value !== v) el(k).value = v; };
   put(); refresh(); put();   // boxes switched on by refresh
   lockEmployee(true, false);
@@ -675,17 +703,27 @@ async function save(submit) {
   busy = true; draftMsg("Saving…");
   try {
     const was = state.status;
-    const res = await B.save({ id: state.id, version: state.version, submit, fields });
+    const res = await B.save({ id: state.id, version: state.version, submit, fields, hod: $("hodPick").value.trim().toLowerCase() });
     apply(res.evaluation);
     const ev = res.evaluation;
     if (!submit) draftMsg(`Draft ${ev.no} saved for ${ev.name}.`, "ok");
-    else { draftMsg(""); done(`${ev.no} · ${ev.name}: ${ev.status === "CLOSED" ? "verified by HR and closed" : was === "OPEN" ? "changes saved" : "evaluation submitted"} · ${ev.finalStatus}`); }
+    else { draftMsg(""); done(`${ev.no} · ${ev.name}: ${ev.status === "CLOSED" ? "verified by HR and closed" : was === "OPEN" ? "changes saved" : "evaluation submitted"} · ${ev.finalStatus}${res.sentTo && Array.from(res.sentTo).length ? ` · sent to ${Array.from(res.sentTo).join(", ")} on Telegram` : ""}`); }
   } catch (error) {
     draftMsg(""); problems(error.message, Array.from(error.problems || []).slice(1));
   } finally { busy = false; }
 }
 form.addEventListener("submit", ev => { ev.preventDefault(); save(true); });
 $("draftBtn").addEventListener("click", () => save(false));
+for (const p of ["hod", "director"]) $(p + "DecideBtn").addEventListener("click", async () => {
+  if (busy || !current) return;
+  if (!val(p + "Decision")) { problems("Choose the decision first.", []); return; }
+  busy = true;
+  try {
+    const res = await B.decide({ id: state.id, version: state.version, step: p, decision: val(p + "Decision"), recommendation: val(p + "Recommendation"), extensionPeriod: val(p + "ExtensionPeriod"), remarks: val(p + "Remarks") });
+    const ev = res.evaluation; apply(ev);
+    done(`${ev.no} · ${ev.name}: decision saved · ${ev.finalStatus}${Array.from(ev.waitingWith || []).length ? ` · sent to ${Array.from(ev.waitingWith).join(", ")} on Telegram` : ""}`);
+  } catch (error) { problems(error.message, []); } finally { busy = false; }
+});
 $("printBtn").addEventListener("click", () => window.print());
 $("clearBtn").addEventListener("click", () => {
   if (dirty && !confirm("Start a new evaluation? What is not saved on this form is lost.")) return;

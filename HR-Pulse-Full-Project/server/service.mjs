@@ -472,10 +472,11 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const recruitment=createRecruitment(pool);
   const loans=createLoans(pool);
   const gratuity=createGratuity(pool);
+  const probation=createProbation(pool);
   /* Dashboard › Serial No. 3, Biometric Live (biometric-live.mjs, owner 21 Dec 2026): the machines' "I am alive" call, hour by hour, and its alerts. */
   const esslPunches=createEsslPunches(pool);
   const bioLive=createBiometricLive(pool,{punchSummary:esslPunches.esslPunchSummary});
-  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap,loanTap:loans.loanTap,gratuityTap:gratuity.gratuityTap,bioLiveTap:bioLive.bioLiveTap});
+  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap,loanTap:loans.loanTap,gratuityTap:gratuity.gratuityTap,probationTap:probation.probationTap,bioLiveTap:bioLive.bioLiveTap});
   /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
   const working=createWorkingNow(pool);
   /* Task Management (tasks.mjs, owner 15 Dec 2026): an HR login joins the list of people tasks go to when it signs in. */
@@ -510,7 +511,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     /* Employee Management › Talent Pool and Fit Analyzer (talent-pool.mjs, owner 15 Dec 2026). */
     ...createTalentPool(pool),
     /* Employee Master › Probation Evaluation (probation.mjs, owner 23 Dec 2026). */
-    ...createProbation(pool),
+    ...probation,
     ...loans,
     /* Approval Master › Loan (loan-flow.mjs, owner 15 Dec 2026): Office HR → RHR → Director per site. */
     ...createLoanFlows(pool),

@@ -30,13 +30,16 @@ export const MASTER_FIELDS = Object.freeze(['employeeName', 'designation', 'depa
 
 const LONG = new Set(['strengths', 'improvements', 'remarks']);
 const approver = p => ['EmpId', 'Name', 'Designation', 'Date', 'Decision', 'Recommendation', 'ExtensionPeriod', 'Remarks'].map(x => p + x);
+/** The HOD's and the Director's boxes: written only by their own decision (probation.mjs), never typed by anyone else. */
+export const APPROVER_FIELDS = Object.freeze([...approver('hod'), ...approver('director')]);
+export const HR_FIELDS = Object.freeze(['hrEmpId', 'hrName', 'hrDesignation', 'hrDate', 'hrStatus', 'letterRef', 'hrRemarks']);
 /** Every box of the form. Nothing else is kept. */
 export const FIELDS = Object.freeze([
   'employeeId', ...MASTER_FIELDS, 'dateOfJoining', 'probationMonths', 'appraiserEmpId', 'appraiserName', 'appraiserDesignation',
   'extendedEarlier', 'extensionCount', 'extendedFrom', 'extendedTo', 'daysAbsent', 'lateMarks', 'disciplinary', 'disciplinaryDetails', 'training',
   ...ATTR.map(([k]) => k), ...ATTR.map(([k]) => k + 'Comment'), ...LONG,
   'recommendation', 'extensionPeriod', 'extensionReason', 'terminationReason', 'lastWorkingDate',
-  ...approver('hod'), ...approver('director'), 'hrEmpId', 'hrName', 'hrDesignation', 'hrDate', 'hrStatus', 'letterRef', 'hrRemarks'
+  ...APPROVER_FIELDS, ...HR_FIELDS
 ]);
 
 const at = day => new Date(day + 'T00:00:00Z');

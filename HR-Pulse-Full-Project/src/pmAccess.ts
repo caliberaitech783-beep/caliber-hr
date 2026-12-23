@@ -4,7 +4,8 @@ import type {Profile} from './api';
    Leave / OD / Gatepass forms, transfers to raise, masters or reports, whatever menus Pulse assigned. */
 export const PM_APPROVALS_PAGE='Approval Management';
 /* Requisition Approvals (15 Dec 2026): the recruitment openings waiting for the PM as PM / HOD (server/recruitment.mjs). */
-export const pmApprovalMenus=['Trial Approvals','Employee Verify','Transfer Approvals','Requisition Approvals','All Approvals'] as const;
+/* Probation Approvals (23 Dec 2026): the probation evaluations waiting for the PM as HOD (server/probation.mjs). */
+export const pmApprovalMenus=['Trial Approvals','Employee Verify','Transfer Approvals','Requisition Approvals','Probation Approvals','All Approvals'] as const;
 export type PmApprovalMenu=typeof pmApprovalMenus[number];
 
 type Assignment={role?:unknown};

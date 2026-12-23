@@ -6,9 +6,9 @@ import {api} from './api';
 /* Employee Master › Probation Evaluation (owner, 23 Dec 2026): the form in a frame and the register. */
 vi.mock('./api',()=>({api:vi.fn()}));
 const row=(extra:object={})=>({id:'e1',no:'PE/26-27/0001',employeeId:'CMLL1001',name:'Ramesh Kumar',site:'Majri OB',department:'Operations',designation:'Dumper Operator',status:'OPEN',statusText:'In progress',
- total:19,recommendation:'Confirm',finalDecision:'',finalStatus:'Pending HOD approval',dueDate:'2026-11-24',effectiveDate:'',addedBy:'sitehr',savedBy:'sitehr',savedAt:'2026-12-23T06:00:00Z',submittedBy:'sitehr',version:2,...extra});
-const ALL=[row(),row({id:'e2',no:'PE/26-27/0002',employeeId:'CMLL1002',name:'Sunil Das',status:'DRAFT',statusText:'Draft',total:0,recommendation:'',finalStatus:'Draft',dueDate:''}),
- row({id:'e3',no:'PE/26-27/0003',employeeId:'CMLL1003',name:'Anita Rao',status:'CLOSED',statusText:'Closed',finalDecision:'Extend',finalStatus:'Ready for HR',effectiveDate:'2026-11-25'})];
+ total:19,recommendation:'Confirm',finalDecision:'',finalStatus:'Pending HOD approval',dueDate:'2026-11-24',effectiveDate:'',addedBy:'sitehr',savedBy:'sitehr',savedAt:'2026-12-23T06:00:00Z',submittedBy:'sitehr',version:2,waiting:'hod',waitingWith:['majripm'],canDecide:false,office:false,approval:null,...extra});
+const ALL=[row(),row({id:'e2',no:'PE/26-27/0002',employeeId:'CMLL1002',name:'Sunil Das',status:'DRAFT',statusText:'Draft',total:0,recommendation:'',finalStatus:'Draft',dueDate:'',waiting:'',waitingWith:[]}),
+ row({id:'e3',no:'PE/26-27/0003',employeeId:'CMLL1003',name:'Anita Rao',status:'CLOSED',statusText:'Closed',finalDecision:'Extend',finalStatus:'Ready for HR',effectiveDate:'2026-11-25',waiting:'',waitingWith:[]})];
 let rows=[...ALL],posts:Record<string,unknown>[]=[],gets:string[]=[];
 beforeEach(()=>{posts=[];gets=[];rows=[...ALL];vi.restoreAllMocks();vi.mocked(api).mockImplementation(async(_g,path,method,body)=>{
  if(method==='POST'){const b=body as Record<string,unknown>;posts.push(b);
@@ -22,7 +22,7 @@ beforeEach(()=>{posts=[];gets=[];rows=[...ALL];vi.restoreAllMocks();vi.mocked(ap
 
 it('shows the form in a frame and gives it the rules, the lookup and the save',async()=>{
  render(<ProbationEvaluation grant="g"/>);
- expect(screen.getByTitle('Probation evaluation form')).toHaveAttribute('src','./probation-evaluation-form.html');
+ expect(await screen.findByTitle('Probation evaluation form')).toHaveAttribute('src','./probation-evaluation-form.html');
  await waitFor(()=>expect(screen.getByRole('button',{name:'2 · Register (3)'})).toBeInTheDocument());
  const bridge=window.hrProbation!;
  expect(bridge.rules.derive({progressInWork:'4'}).total).toBe(4);
@@ -31,7 +31,9 @@ it('shows the form in a frame and gives it the rules, the lookup and the save',a
  const saved=await bridge.save({id:'',version:0,submit:true,fields:{employeeId:'CMLL1001'}});
  expect(saved.evaluation.no).toBe('PE/26-27/0001');
  expect(posts[0]).toEqual({action:'save',id:undefined,version:0,submit:true,fields:{employeeId:'CMLL1001'}});
- await waitFor(()=>expect(gets.filter(p=>p==='probation').length).toBe(2));   // the register is read again after a save
+ await bridge.decide({id:'e1',version:2,step:'hod',decision:'Approved',recommendation:'',extensionPeriod:'',remarks:''});
+ expect(posts[1]).toEqual({action:'decide',id:'e1',version:2,step:'hod',decision:'Approved',recommendation:'',extensionPeriod:'',remarks:''});
+ await waitFor(()=>expect(gets.filter(p=>p==='probation').length).toBe(3));   // the register is read again after a save
 });
 
 it('lists every evaluation with its stage; a draft can be deleted, a closed one only viewed',async()=>{
@@ -40,6 +42,7 @@ it('lists every evaluation with its stage; a draft can be deleted, a closed one 
  fireEvent.click(await screen.findByRole('button',{name:'2 · Register (3)'}));
  const list=screen.getByRole('region',{name:'Register of probation evaluations'});
  expect(within(list).getByText('Pending HOD approval')).toBeInTheDocument();
+ expect(within(list).getByText('with majripm')).toBeInTheDocument();
  expect(within(list).getAllByText('19 / 24')).toHaveLength(2);   // a draft with no rating shows none
  expect(within(list).getByText('Extend probation')).toBeInTheDocument();
  expect(within(list).getByRole('button',{name:'Open PE/26-27/0003'})).toHaveTextContent('View');
@@ -59,4 +62,14 @@ it('opens an evaluation from the register on the form',async()=>{
  expect(gets).toContain('probation?id=e1');
  expect((await window.hrProbation!.start())?.no).toBe('PE/26-27/0001');   // handed to the form once
  expect(await window.hrProbation!.start()).toBeNull();
+});
+
+it('a login that only approves (a PM as HOD) sees the register of what waits for it, and no New evaluation',async()=>{
+ vi.mocked(api).mockImplementation(async(_g,path)=>{if(path==='probation')return {approverOnly:true,evaluations:[row({canDecide:true})]};throw new Error('unexpected '+path);});
+ render(<ProbationEvaluation grant="g"/>);
+ const list=await screen.findByRole('region',{name:'Register of probation evaluations'});
+ expect(within(list).getByRole('button',{name:'Open PE/26-27/0001'})).toHaveTextContent('Decide');
+ expect(screen.queryByRole('button',{name:/New evaluation/})).toBeNull();
+ expect(screen.getByRole('button',{name:'2 · Register (1) · 1 for you'})).toHaveAttribute('aria-pressed','true');
+ expect(window.hrProbation!.approverOnly).toBe(true);
 });
