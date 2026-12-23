@@ -180,7 +180,10 @@ it('shows populated Employee Master fields and exports every source column for t
   const salaryBook=new ExcelJS.Workbook();
   await salaryBook.xlsx.load(await files[1].arrayBuffer());
   const salarySheet=salaryBook.getWorksheet('Salary Details')!;
-  expect((salarySheet.getRow(1).values as unknown[]).filter(Boolean)).toEqual(['Serial No','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY']);
+  // Line 1 names the tab over its columns; line 2 is the headings, in the tab's own order.
+  expect([...new Set((salarySheet.getRow(1).values as unknown[]).filter(Boolean))]).toEqual(['Employee','Salary Details']);
+  expect((salarySheet.getRow(2).values as unknown[]).filter(Boolean)).toEqual(['Serial No','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY']);
+  expect(salarySheet.getRow(2).height).toBeLessThan(32);
   // Tick all: every tab's columns in one sheet, the file Import reads back. A single column can be left out.
   fireEvent.click(box.getByRole('button',{name:'Tick all'}));
   fireEvent.click(within(box.getByRole('group',{name:'Columns of Job & Posting Details'})).getByRole('checkbox',{name:'Weekly Off'}));
@@ -189,11 +192,19 @@ it('shows populated Employee Master fields and exports every source column for t
   const book=new ExcelJS.Workbook();
   await book.xlsx.load(await files[2].arrayBuffer());
   const sheet=book.getWorksheet('Employee Master Report')!;
-  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','NOMINEE NAME','WORKING HOURS']));
-  const headers=(sheet.getRow(1).values as unknown[]).map(String);
+  expect(sheet.getRow(2).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','NOMINEE NAME','WORKING HOURS']));
+  const headers=(sheet.getRow(2).values as unknown[]).map(String);
+  // Employee Master's order: Employee ID, Name, Site, then tab by tab; a column a file never changes says so.
+  expect(headers.slice(1,5)).toEqual(['Serial No','EMPLOYEE ID','NAME','SITE / OFFICE']);
+  expect(headers).toContain('STATUS (NOT CHANGED BY UPLOAD)');
+  expect(headers).toContain('REGION (NOT CHANGED BY UPLOAD)');
+  const bandOf=(header:string)=>String(sheet.getRow(1).getCell(headers.indexOf(header)).value);
+  expect([bandOf('A-FORM NO'),bandOf('WORKING HOURS'),bandOf('BANK ACCOUNT NO'),bandOf('NOMINEE NAME')]).toEqual(['Joining & Personal Details','Job & Posting Details','Bank Details','Other imported columns']);
+  expect(headers.indexOf('A-FORM NO')).toBeLessThan(headers.indexOf('WORKING HOURS'));
+  expect(headers.indexOf('WORKING HOURS')).toBeLessThan(headers.indexOf('BANK ACCOUNT NO'));
   expect(headers).not.toContain('WEEKLY OFF');
   expect(headers.filter(header=>header==='A-FORM NO')).toHaveLength(1);
-  expect(sheet.getRow(2).getCell(headers.indexOf('NOMINEE NAME')).value).toBe('Parent One');
+  expect(sheet.getRow(3).getCell(headers.indexOf('NOMINEE NAME')).value).toBe('Parent One');
   // One sheet for each tab.
   fireEvent.click(box.getByRole('radio',{name:/one sheet for each tab/}));
   fireEvent.click(box.getByRole('button',{name:'Download'}));

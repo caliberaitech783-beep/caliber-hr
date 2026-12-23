@@ -91,6 +91,7 @@ const headerKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
 /* The tabs (owner, 23 Dec 2026, Employee-Master-Rebuild-Preview.html): the sections of Update Existing Employee, with
    Statutory & Licence after Bank Details, then Assets, then every imported column that has no place of its own. */
 const BANK_TAB='Bank Details';
+const DOCUMENTS_TAB='Document Checklist';
 export const employeeMasterTabs=[...employeeUpdateSections.flatMap(section=>section.name===BANK_TAB?[section.name,STATUTORY_TAB]:[section.name]),ASSETS_SECTION,OTHER_TAB];
 
 function useRegisterDialog() {
@@ -391,29 +392,19 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     return {columns:printColumns,rows:rows.map(row=>Object.fromEntries(printColumns.map(({key})=>[key,cellValue(row,key)])))};
   }
 
-  /** The open section's columns (owner, 3 Dec 2026: Salary Details downloads Salary Details, not every section), or with
-      all=true the register's own layout of every column (Import Excel reads it back). */
-  async function exportEmployees(all=false) {
+  /** Employee Master's one Excel layout (employeeMasterSheet.ts): every column, tab by tab in the page's order. blank:
+      the headings only, to fill in (no site's own Other imported columns); else the lines as filtered, to correct and
+      upload again. The Document Checklist holds uploaded documents, not typed values, and is in neither. */
+  async function downloadSheet(blank:boolean) {
     setError('');
     setExporting(true);
     try {
-      const {complete,rows:every,sourceColumns=[]} = await api<{complete:boolean;rows:EmployeeRow[];sourceColumns?:SourceColumn[]}>(grant,`employee-master-register?${listParams({export:'1'})}`);
-      if (!complete) throw new Error('The full employee export is temporarily unavailable. Try again shortly.');
-      const rows=every.filter(passes);
-      if (!rows.length) throw new Error('No employees match the current selection.');
-      const sourceWidth=(label:string)=>Math.min(Math.max(label.length+2,14),38);
-      const activeColumns=!all ? sectionExportColumns(sourceColumns.filter(column=>tabOf(column)===employeeSection)).map(({key,label,width})=>({key,header:label,width:width??sourceWidth(label)}))
-        : [
-          ...employeeTableColumns.map(([key,header,width])=>({key,header,width})),
-          ...sourceColumns.map(({key,label})=>({key:`source:${key}`,header:label,width:sourceWidth(label)})),
-        ];
-      const {regionEmployeeExcel} = await import('./regionEmployeeExcel');
-      const workbook = await regionEmployeeExcel(
-        activeColumns.map(({header,width})=>({header,width})),
-        rows.map(row=>activeColumns.map(({key})=>cellValue(row,key))),
-        all?'Employee Master Report':employeeSection,
-      );
-      downloadBlob(all?'hr-employee-master.xlsx':`hr-employee-master-${sectionSlug}.xlsx`,workbook);
+      const rows=blank?[]:(await readEvery()).filter(passes);
+      if (!blank&&!rows.length) throw new Error('No employees match the current selection.');
+      const {employeeMasterSheet} = await import('./employeeMasterSheet');
+      const tabs=exportTabs.filter(tab=>tab.name!==DOCUMENTS_TAB&&!(blank&&tab.name===OTHER_TAB));
+      downloadBlob(blank?'Employee-Master-blank-format.xlsx':'hr-employee-master.xlsx',
+        await employeeMasterSheet(blank?'Employee Master blank format':'Employee Master Report',exportIdentity,tabs,rows,(row,key)=>cellValue(row as EmployeeRow,key)));
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to download employee data.');
     } finally {
@@ -542,7 +533,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       <div className="em-tools">
         {data?.canImport && <EmployeeMasterImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}
           onHourWise={file=>{setError('');setMessage('Read as an hour-wise sheet: only the Working Hours of each Employee ID are read.');setHourFile(file);}}
-          onCurrent={canDownload?()=>void exportEmployees(true):undefined}/>}
+          onCurrent={canDownload?()=>void downloadSheet(false):undefined} onBlank={data.sourceColumns?()=>void downloadSheet(true):undefined}/>}
         {/* Pulse's action buttons (owner, 1 Dec 2026): Actions ▾ and Print/Export ▾ over every line that matches the site,
             search and status, not only the page on screen. Download as Excel keeps the register's own layout, which
             Import Excel reads. The Assets section has its own Print/Export: one line per asset (EmployeeMasterAssets). */}

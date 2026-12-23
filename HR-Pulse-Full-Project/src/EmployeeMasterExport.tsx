@@ -21,7 +21,6 @@ const FORMATS:{key:Format;label:string;note:string}[] = [
   {key:'print',label:'Print… (Smart Print)',note:'Sort, page size, text size, signatures; then print or save as PDF.'},
 ];
 const count = (value:number) => value.toLocaleString('en-IN');
-const width = (column:ExportColumn) => column.width ?? Math.min(Math.max(column.label.length+2,14),38);
 const slug = (text:string) => text.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 
 export default function EmployeeMasterExport({title,accent,identity,tabs,openTab,scopes,value,onClose}:{title:string;accent?:string;
@@ -69,9 +68,10 @@ export default function EmployeeMasterExport({title,accent,identity,tabs,openTab
       const rows = await chosenScope.read();
       if (!rows.length) throw new Error('No employees match this choice.');
       if (format==='sheet') {
-        const {regionEmployeeExcel} = await import('./regionEmployeeExcel');
-        downloadBlob(`${fileBase}.xlsx`,await regionEmployeeExcel(columns.map(column=>({header:column.label,width:width(column)})),rows.map(row=>columns.map(column=>value(row,column.key))),
-          chosenTabs.length===1?chosenTabs[0].name:'Employee Master Report'));
+        // Employee Master's one layout: the tab named over its columns, the headings on one line, in the page's order.
+        const {employeeMasterSheet} = await import('./employeeMasterSheet');
+        downloadBlob(`${fileBase}.xlsx`,await employeeMasterSheet(chosenTabs.length===1?chosenTabs[0].name:'Employee Master Report',identity,
+          chosenTabs.map(tab=>({name:tab.name,columns:tabColumns(tab)})),rows,value));
         setDone(`Excel of ${count(rows.length)} employees and ${count(columns.length)} columns downloaded.`);
       } else if (format==='tabs') {
         await downloadWorkbook('hr-employee-master-by-tab',chosenTabs.map(tab=>{

@@ -14,7 +14,7 @@ export const PERSONAL_LABELS = Object.freeze(['Joining Category *','Leave Availa
   'Father / Spouse Name *','Date of Birth','Gender','Caste/category','Identification mark','BLOOD GROUP','Mobile *','Alternate Mobile',
   'Candidate E-mail *','Aadhaar No. *','PAN No.','UAN','ESIC Applicable','Present Address','Reference Type','Reference Name',
   'Permanent Address','Emergency Contact Name','Emergency Contact Number']);
-export const POSTING_LABELS = Object.freeze(['Grade','Employee Category','Shift *','Resident','Employment Type','Probation Period',
+export const POSTING_LABELS = Object.freeze(['Sub-department *','Grade','Employee Category','Shift *','Resident','Employment Type','Probation Period',
   'Confirmation Status','Trial Form No.','Trial Result','Cost Centre / Project Code']);
 export const PAY_LABELS = Object.freeze(['Govt Wage Rate (per day)','Gross Salary (for 26 days)','Site / Project','Mess Deduction',
   'Special Approval (food)','PT State']);
@@ -26,6 +26,12 @@ export const LICENCE_LABELS = Object.freeze(['DL Number','DL Valid Upto']);
    label's key is the merged column's own key (employee-master-columns.mjs), so the file's value is what the tab shows. */
 export const STATUTORY_LABELS = Object.freeze(['PF Account No','PF Deduction','ESIC Account No','ESIC Establishment Code','VT Certificate No.',
   'VTC Date From','VTC Valid Upto','IME Number','IME Date','IME Expired Date','Medical Book','Medical Batch','DL Class Date']);
+/* Every column of Employee Master is in its Excel files (owner, 23 Dec 2026: "whatever the columns are present in the
+   employee master, everything should be present"), so the file updates these tabs too. A family member's Aadhaar
+   Number and Contact No. are not here: their headings are the employee's own Aadhaar and Contact. */
+export const EDUCATION_LABELS = Object.freeze(['Qualification','Board / University','Institute / College','Year of Passing','Percentage / CGPA']);
+export const FAMILY_LABELS = Object.freeze(['Family Member Name','Relationship','Family Date of Birth','Occupation','Dependent? (Y/N)']);
+export const EXPERIENCE_LABELS = Object.freeze(['Employer Name','Previous Designation','From Date','To Date','Last Drawn Salary','Reason for Leaving']);
 export const MORE_LABELS = Object.freeze(['Dist','State','Pincode','Nominee Name','Duty Hrs','Reports To Employee Code','Employment Status','Last Working Date']);
 
 const JOB_FIELDS = [
@@ -45,7 +51,7 @@ export const BANK_UPDATE_FIELDS = Object.freeze([
 /* Update from Excel (owner, 12 Dec 2026: "while uploading everything at once, all tabs need to be updated at once"):
    Joining & Personal, Job & Posting, Salary and Bank Details. */
 export const UPDATE_FIELDS = Object.freeze([...new Map([...JOB_FIELDS,...SALARY_UPDATE_FIELDS,...BANK_UPDATE_FIELDS,
-  ...sourceFields([...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS,...LICENCE_LABELS,...STATUTORY_LABELS,...MORE_LABELS])]).entries()]);
+  ...sourceFields([...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS,...LICENCE_LABELS,...STATUTORY_LABELS,...MORE_LABELS,...EDUCATION_LABELS,...FAMILY_LABELS,...EXPERIENCE_LABELS])]).entries()]);
 /** The fields a file updates: '' = Update from Excel, 'salary' = Import Salary Details, 'bank' = Import Bank Details. */
 export const sectionFields = section => section==='salary' ? [['name','Name'],...SALARY_UPDATE_FIELDS]
   : section==='bank' ? [['name','Name'],...BANK_UPDATE_FIELDS] : UPDATE_FIELDS;

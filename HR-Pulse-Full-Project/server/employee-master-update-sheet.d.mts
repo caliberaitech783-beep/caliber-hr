@@ -18,3 +18,6 @@ export function otherColumnKey(label:string):string;
 export const LICENCE_LABELS:readonly string[];
 export const STATUTORY_LABELS:readonly string[];
 export const MORE_LABELS:readonly string[];
+export const EDUCATION_LABELS:readonly string[];
+export const FAMILY_LABELS:readonly string[];
+export const EXPERIENCE_LABELS:readonly string[];

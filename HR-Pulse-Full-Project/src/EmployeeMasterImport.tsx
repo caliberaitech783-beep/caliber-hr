@@ -1,7 +1,7 @@
 import {useMemo, useRef, useState, useEffect} from 'react';
 import {Upload} from 'lucide-react';
 import {api} from './api';
-import {downloadExcel, downloadWorkbook} from './excelFiles';
+import {downloadWorkbook} from './excelFiles';
 import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {OTHER_TARGET, readEmployeeMasterUpdateSheets, UPDATE_FIELDS, type EmployeeMasterUpdateEntry, type UpdateColumn} from '../server/employee-master-update-sheet.mjs';
 import {readWorkingHoursWorkbook} from './WorkingHoursImport';
@@ -40,7 +40,6 @@ const heldTitles:Record<HeldKey,string> = {
 const idKey = (value:string) => {const match=value.trim().toUpperCase().replace(/[\s/-]/g,'').match(/^(?:CMPL|CMLL)?(\d{1,9})$/);return match&&Number(match[1])>0?String(Number(match[1])):value.trim().toUpperCase();};
 const count = (value:number) => value.toLocaleString('en-IN');
 const plural = (value:number,word:string) => `${count(value)} ${word}${value===1?'':'s'}`;
-const BLANK_COLUMNS = ['Employee ID','Site / Office',...UPDATE_FIELDS.map(([,label])=>label)];
 
 async function readSheets(file:File):Promise<RawSheet[]> {
   const {read,utils} = await import('xlsx');
@@ -49,11 +48,13 @@ async function readSheets(file:File):Promise<RawSheet[]> {
     rawRows:utils.sheet_to_json<unknown[]>(workbook.Sheets[name],{header:1,defval:'',raw:true})}));
 }
 
-export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,onCurrent,siteCode='',sites=[]}:{grant:string;disabled?:boolean;onDone:(message:string)=>void;
+export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,onCurrent,onBlank,siteCode='',sites=[]}:{grant:string;disabled?:boolean;onDone:(message:string)=>void;
   /** The file is the sites' hour-wise sheet: the page opens it in the hour-wise reader. */
   onHourWise:(file:File)=>void;
   /** Downloads the current data of the list (All details, one sheet), to correct and upload again. */
-  onCurrent?:()=>void;siteCode?:string;sites?:{code:string;label:string}[]}) {
+  onCurrent?:()=>void;
+  /** Downloads the blank format: every column of Employee Master in the page's order, headings only. */
+  onBlank?:()=>void;siteCode?:string;sites?:{code:string;label:string}[]}) {
   const [open,setOpen] = useState(false);
   const [step,setStep] = useState(0);
   const [busy,setBusy] = useState('');
@@ -215,7 +216,7 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
             <small>Choose the site only when the file has new people: they are added there, and a line of another site is then held.</small>
           </label>}
           <div className="em-imp-row">
-            <button type="button" onClick={()=>void downloadExcel('Employee-Master-blank-format',BLANK_COLUMNS,[])}>Download blank format</button>
+            {onBlank && <button type="button" onClick={onBlank}>Download blank format</button>}
             {onCurrent && <button type="button" onClick={onCurrent}>Download current data, to correct</button>}
           </div>
         </>}
