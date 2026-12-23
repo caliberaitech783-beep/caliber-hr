@@ -32,6 +32,7 @@ import {createUserAccess,canManage as userAccessManager} from './user-access.mjs
 import {createSalaryHeads} from './salary-heads.mjs';
 import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
+import {createGratuity} from './gratuity.mjs';
 import {createLoanFlows} from './loan-flow.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
@@ -469,10 +470,11 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const salaryHold=createSalaryHold(pool);
   const recruitment=createRecruitment(pool);
   const loans=createLoans(pool);
+  const gratuity=createGratuity(pool);
   /* Dashboard › Serial No. 3, Biometric Live (biometric-live.mjs, owner 21 Dec 2026): the machines' "I am alive" call, hour by hour, and its alerts. */
   const esslPunches=createEsslPunches(pool);
   const bioLive=createBiometricLive(pool,{punchSummary:esslPunches.esslPunchSummary});
-  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap,loanTap:loans.loanTap,bioLiveTap:bioLive.bioLiveTap});
+  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap,loanTap:loans.loanTap,gratuityTap:gratuity.gratuityTap,bioLiveTap:bioLive.bioLiveTap});
   /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
   const working=createWorkingNow(pool);
   /* Task Management (tasks.mjs, owner 15 Dec 2026): an HR login joins the list of people tasks go to when it signs in. */
@@ -510,7 +512,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     /* Approval Master › Loan (loan-flow.mjs, owner 15 Dec 2026): Office HR → RHR → Director per site. */
     ...createLoanFlows(pool),
     /* Payroll Management › Salary Increment (salary-increments.mjs, owner 9 Dec 2026). */
-    ...createSalaryIncrements(pool),
+    ...createSalaryIncrements(pool),...gratuity,
     ...createLoanImport(pool),
     ...createMisEmployeeSync(pool),
     ...createMisSiteMove(pool),

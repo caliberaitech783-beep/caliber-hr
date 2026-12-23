@@ -185,7 +185,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  await screen.findByRole('button',{name:'Salary Scheme'});
  expect(within(sidebar).getByRole('button',{name:'Salary Scheme'})).toBeTruthy();
  expect(screen.getByRole('heading',{name:'Salary Scheme Master'})).toBeTruthy();
- for(const name of ['Payroll Processing','Loan and Advances','Expense Claims']){
+ for(const name of ['Payroll Processing','Gratuity','Loan and Advances','Expense Claims']){
   fireEvent.click(screen.getByRole('button',{name}));
   expect(screen.getByRole('heading',{name})).toBeTruthy();
  }
