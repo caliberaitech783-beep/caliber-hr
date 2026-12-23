@@ -7,13 +7,13 @@ const grant='a'.repeat(43);
 const ankit={registerId:'reg-ankit',code:'CMLL16242',name:'ANKIT KUMAR PATEL',site:'Gauri Pauni OB 2nd',designation:'HELPER',department:'HSD',workingHours:'12',status:'ACTIVE'};
 const other={registerId:'reg-other',code:'CMPL16242',name:'SOMEONE ELSE',site:'Sasti OB',designation:'DRIVER',department:'DRIVER',workingHours:'8',status:'ACTIVE'};
 
-function server(canRequest=true){
+function server(canRequest=true,lines=[ankit,other]){
  const calls:{url:string;body?:Record<string,unknown>}[]=[];
  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
   const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({url,body});
   if(url.includes('dat/rectification/link/otp'))return Response.json({id:'11111111-2222-4333-8444-555555555555',expires:'2026-12-06T09:00:00Z',sentTo:['Mohit Chadda'],code:'CMLL16242',name:'ANKIT KUMAR PATEL'});
   if(url.includes('dat/rectification/link/verify'))return Response.json({biometricId:'16242',code:'CMLL16242',name:'ANKIT KUMAR PATEL'});
-  if(url.includes('dat/rectification/link'))return Response.json({site:'Gauri Pauni OB 2nd',biometricId:'16242',key:'16242',lines:[ankit,other],link:null,
+  if(url.includes('dat/rectification/link'))return Response.json({site:'Gauri Pauni OB 2nd',biometricId:'16242',key:'16242',lines,link:null,
    approval:{canRequest,officeHr:['damini'],directors:[{name:'Mohit Chadda',username:'mohitchadda'},{name:'Rahul Chadda',username:'rahulchadda'}],pending:null}});
   return Response.json({});
  }));
@@ -58,4 +58,16 @@ it('Cancel this request stops the waiting OTP and takes the OTP box away', async
  await waitFor(()=>expect(screen.queryByRole('group',{name:"Enter the Directors' link OTP"})).toBeNull());
  expect(calls.find(c=>c.url.includes('dat/rectification/cancel'))!.body).toEqual({site:'Gauri Pauni OB 2nd',id:'11111111-2222-4333-8444-555555555555'});
  expect(screen.getByRole('button',{name:'Request link OTP'})).toBeTruthy();
+});
+
+it.each([
+ {lines:[],message:/No Employee Master record matches/},
+ {lines:[ankit],message:/No link OTP is needed/},
+])('does not offer a link request when the ID no longer has multiple matches',async({lines,message})=>{
+ const calls=server(true,lines);
+ render(<DatIdLink grant={grant} site="Gauri Pauni OB 2nd" biometricId="16242" onClose={()=>{}} onLinked={async()=>{}}/>);
+ expect(await screen.findByText(message)).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'Request link OTP'})).toBeNull();
+ expect(screen.queryByRole('table')).toBeNull();
+ expect(calls).toHaveLength(1);
 });

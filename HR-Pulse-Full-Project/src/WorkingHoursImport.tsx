@@ -38,7 +38,9 @@ export async function readWorkingHoursWorkbook(file:File) {
   return readWorkingHoursSheets(workbook.SheetNames.map(name=>({name,rows:utils.sheet_to_json<unknown[]>(workbook.Sheets[name],{header:1,defval:''})})));
 }
 
-export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',sites=[]}:{grant:string;disabled?:boolean;onDone:(message:string)=>void;siteCode?:string;sites?:{code:string;label:string}[]}) {
+export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',sites=[],pick}:{grant:string;disabled?:boolean;onDone:(message:string)=>void;siteCode?:string;sites?:{code:string;label:string}[];
+  /** A file the one Import of Employee Master read as an hour-wise sheet: opened here as if it were chosen. */
+  pick?:File}) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [preview,setPreview] = useState<Preview>();
@@ -66,6 +68,8 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
       setError(error instanceof Error ? error.message : 'Unable to read the working hours file.');
     } finally { setBusy(false); }
   }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the file handed over, once
+  useEffect(()=>{if(pick)void choose(pick);},[pick]);
   async function update() {
     if (!preview || busy) return;
     setBusy(true); setError('');

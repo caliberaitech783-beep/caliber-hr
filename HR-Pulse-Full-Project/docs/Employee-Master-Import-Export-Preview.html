@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Employee Master – new Import and Export (preview)</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif;color:#221a33;background:#f6f3fa}
+.wrap{max-width:1180px;margin:0 auto;padding:18px}
+.note{background:#fff8e1;border:1px solid #f0d58a;border-radius:10px;padding:10px 14px;margin-bottom:14px}
+h2{font-size:19px;margin:28px 0 10px;color:#3d1f7a}
+h3{margin:0 0 4px;font-size:16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+.card{background:#fff;border:1px solid #e4dcf0;border-radius:14px;padding:14px 18px}
+.was{border-left:5px solid #d9534f}.now{border-left:5px solid #2e9e5b}
+ul{margin:6px 0 0;padding-left:20px}li{margin:3px 0}
+.head{background:linear-gradient(100deg,#522e90,#a82c82 60%,#ef4a5d);color:#fff;padding:16px 22px;border-radius:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.head b{font-size:20px}
+.btn{border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.14);color:#fff;border-radius:10px;padding:9px 18px;font:inherit;font-weight:700;cursor:pointer}
+.btn.w{background:#fff;color:#522e90}
+.win{background:#fff;border:1px solid #cfc2e6;border-radius:16px;box-shadow:0 14px 40px rgba(60,25,110,.16);margin-top:14px;overflow:hidden;display:none}
+.win.open{display:block}
+.wt{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid #ece6f5}
+.wt b{font-size:17px}.x{border:0;background:none;font-size:20px;cursor:pointer;color:#6b6280}
+.steps{display:flex;gap:0;padding:12px 20px;background:#faf8fd;border-bottom:1px solid #ece6f5;flex-wrap:wrap}
+.st{display:flex;align-items:center;gap:8px;color:#8a80a0;margin-right:22px;font-weight:600}
+.st i{font-style:normal;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#e8e1f3}
+.st.on{color:#522e90}.st.on i{background:#522e90;color:#fff}.st.done i{background:#2e9e5b;color:#fff}
+.body{padding:18px 20px;min-height:250px}
+.foot{display:flex;justify-content:space-between;gap:10px;padding:12px 20px;border-top:1px solid #ece6f5;background:#faf8fd}
+.p{border:0;background:#522e90;color:#fff;border-radius:10px;padding:10px 20px;font:inherit;font-weight:700;cursor:pointer}
+.s{border:1px solid #cfc2e6;background:#fff;color:#522e90;border-radius:10px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer}
+.drop{border:2px dashed #b9a6dc;border-radius:14px;padding:30px;text-align:center;background:#fbf9fe}
+.drop b{font-size:16px;display:block;margin-bottom:6px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:center}
+select,input[type=text]{border:1px solid #d9cfea;border-radius:8px;padding:7px 9px;font:inherit}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #eee8f6}
+th{background:#f4effa;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:#4a3d66}
+.tw{overflow:auto;max-height:300px;border:1px solid #ece6f5;border-radius:10px}
+.bdg{border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.g{background:#e3f6ea;color:#17703a}.r{background:#fde7e7;color:#a12626}.o{background:#fff1dc;color:#9a5a00}.v{background:#ece4fa;color:#522e90}.k{background:#eee;color:#555}
+.tiles{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.tile{flex:1;min-width:130px;border:1px solid #e4dcf0;border-radius:12px;padding:10px 12px;cursor:pointer;background:#fff}
+.tile.on{border-color:#522e90;background:#f6f1fd}
+.tile b{display:block;font-size:22px}
+.opt{border:1px solid #d9cfea;border-radius:12px;padding:10px 14px;margin:8px 0;display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.opt.sel{border-color:#522e90;background:#f6f1fd}
+.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 14px;margin-top:8px}
+.q{border-top:1px solid #ece6f5;padding:11px 4px}.q:first-child{border-top:0}
+.q b{color:#3d1f7a}.sug{color:#17703a;font-weight:600}
+small{color:#6b6280}
+code{background:#f0eaf8;padding:1px 5px;border-radius:5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="note"><b>Preview only.</b> Sample people, sample figures, nothing is saved. Press <b>Import</b> or <b>Export</b> below and walk through the steps with Next. The points to decide are at the bottom.</div>
+
+<div class="grid2">
+ <div class="card was"><h3>Live today</h3><ul>
+  <li><b>Import</b> is a small menu of three file choices. HR must know which one fits the file; a wrong choice reads nothing.</li>
+  <li>After choosing a file, one long window shows everything at once.</li>
+  <li>A heading HR Pulse does not know is only named "Not read".</li>
+  <li><b>Export</b> is a menu: PDF, Excel, All details, Smart Print. It always takes the open tab or everything; nothing in between.</li>
+ </ul></div>
+ <div class="card now"><h3>Proposed</h3><ul>
+  <li><b>One Import button, one window, four steps.</b> No choice to make: HR Pulse reads the file and says what it is.</li>
+  <li>New people and existing people come from the <b>same file</b>; they are shown apart.</li>
+  <li>Unknown headings can be <b>pointed to a column by hand</b>, and HR Pulse remembers it.</li>
+  <li><b>One Export window</b>: tick the tabs, see which employees, pick Excel / PDF / Print.</li>
+ </ul></div>
+</div>
+
+<h2>Try it</h2>
+<div class="head"><b>Employee Master</b><span><button class="btn" onclick="openWin('imp')">⬆ Import</button> <button class="btn w" onclick="openWin('exp')">⬇ Export</button></span></div>
+
+<!-- IMPORT -->
+<div class="win" id="imp">
+ <div class="wt"><b>Import employees from Excel</b><button class="x" onclick="closeWin('imp')">✕</button></div>
+ <div class="steps" id="isteps"></div>
+ <div class="body" id="ibody"></div>
+ <div class="foot"><button class="s" id="iback" onclick="istep(-1)">Back</button><span><small id="ihint"></small> <button class="p" id="inext" onclick="istep(1)">Next</button></span></div>
+</div>
+
+<!-- EXPORT -->
+<div class="win" id="exp">
+ <div class="wt"><b>Export Employee Master</b><button class="x" onclick="closeWin('exp')">✕</button></div>
+ <div class="body">
+  <h3>1. Which employees</h3>
+  <div class="opt sel" onclick="pick(this)"><input type="radio" name="who" checked><div><b>As filtered now: 1,065 employees</b><br><small>Sasti OB · Status Working · search "driver" · column filter "DL Valid Upto is blank"</small></div></div>
+  <div class="opt" onclick="pick(this)"><input type="radio" name="who"><div><b>Every employee of my sites: 9,849</b></div></div>
+  <div class="opt" onclick="pick(this)"><input type="radio" name="who"><div><b>Only the ticked lines: 12</b><br><small>Shown when lines are ticked on the list.</small></div></div>
+  <h3 style="margin-top:16px">2. Which details</h3>
+  <div class="row"><button class="s" onclick="tabs(true)">Tick all</button><button class="s" onclick="tabs(false)">Only the open tab</button><small>Employee ID, Name and Site are always included.</small></div>
+  <div class="cols" id="etabs"></div>
+  <details style="margin-top:10px"><summary><b>Choose single columns</b> (optional)</summary><div class="cols"><label><input type="checkbox" checked> Aadhaar No.</label><label><input type="checkbox" checked> PAN No.</label><label><input type="checkbox" checked> Mobile</label><label><input type="checkbox"> Blood group</label><label><input type="checkbox" checked> Date of Birth</label><label><input type="checkbox"> Permanent Address</label></div></details>
+  <h3 style="margin-top:16px">3. As what</h3>
+  <div class="opt sel" onclick="pick(this)"><input type="radio" name="fmt" checked><div><b>Excel</b> – one sheet, every ticked detail side by side<br><small>This is the file Import reads back: correct it and upload it again.</small></div></div>
+  <div class="opt" onclick="pick(this)"><input type="radio" name="fmt"><div><b>Excel</b> – one sheet for each tab<br><small>Easier to read; Import reads this too.</small></div></div>
+  <div class="opt" onclick="pick(this)"><input type="radio" name="fmt"><div><b>PDF (A3)</b><br><small>A wide list goes over pages side by side with ID and name repeated.</small></div></div>
+  <div class="opt" onclick="pick(this)"><input type="radio" name="fmt"><div><b>Print…</b> (Smart Print: sort, page size, signatures)</div></div>
+ </div>
+ <div class="foot"><small id="esum"></small><button class="p">Download</button></div>
+</div>
+
+<h2>Points to decide</h2>
+<div class="card">
+<div class="q"><b>1. One Import button that opens a 4-step window</b> (File → Columns → Check → Done), in place of the menu of three.<br><span class="sug">Suggested: Yes.</span></div>
+<div class="q"><b>2. No "Add new" / "Update existing" choice.</b> HR Pulse looks at each Employee ID: in Employee Master = update, not there = new. New people are listed apart, need a Site and a Name, and are ticked off by default so nobody is added by mistake.<br><span class="sug">Suggested: Yes, new people unticked by default.</span></div>
+<div class="q"><b>3. The sites' hour-wise sheet</b> (no fixed headings) goes through the same button: when no Employee ID heading is found, HR Pulse tries the hour-wise reader and says "Read as an hour-wise sheet: Working Hours only".<br><span class="sug">Suggested: Yes.</span></div>
+<div class="q"><b>4. A heading HR Pulse does not know</b> (GATE PASS NO): HR chooses in Step 2 – a column of Employee Master, "Keep under Other imported columns", or "Do not import".<br><span class="sug">Suggested: default "Do not import"</span>, so a stray column never creates clutter. The choice is remembered <b>for every login</b> (so one person teaches HR Pulse a site's heading once). Only a head-office login may point a heading; others see it as "Not read".</div>
+<div class="q"><b>5. Two downloads in Step 1:</b> "Blank format" (headings only) and "Current data of this site to correct" (the same as Export › Excel, one sheet).<br><span class="sug">Suggested: Yes.</span></div>
+<div class="q"><b>6. Step 4 result</b> with the numbers, and the held lines as an Excel with a Reason column, to correct and upload again.<br><span class="sug">Suggested: Yes.</span></div>
+<div class="q"><b>7. One Export window</b> (employees → details → format) in place of the Print/Export menu. Actions ▾ (columns, filter, saved reports) stays.<br><span class="sug">Suggested: Yes.</span></div>
+<div class="q"><b>8. PDF takes the ticked tabs too</b>, not only the open one; many tabs make many pages.<br><span class="sug">Suggested: Yes, with the page count shown before download.</span></div>
+<div class="q"><b>9. Not changed:</b> what a file may change (a blank cell never overwrites; Status, Site and Employee ID are not changed by a file; a licence on record changes only with the RHR's OTP; joined employees are written on their joining form), who may import (head-office logins), and the audit of every change.</div>
+</div>
+</div>
+
+<script>
+const S=['Choose file','Columns','Check lines','Done'];let si=0,tile='upd';
+function openWin(id){document.querySelectorAll('.win').forEach(w=>w.classList.toggle('open',w.id===id));if(id==='imp'){si=0;idraw()}else edraw();document.getElementById(id).scrollIntoView({behavior:'smooth',block:'start'})}
+function closeWin(id){document.getElementById(id).classList.remove('open')}
+function istep(d){si=Math.max(0,Math.min(3,si+d));idraw()}
+function pick(el){el.parentNode.querySelectorAll('.opt').forEach(o=>{if(o.querySelector('input').name===el.querySelector('input').name)o.classList.remove('sel')});el.classList.add('sel');el.querySelector('input').checked=true;edraw()}
+const lines={
+ upd:[['CMLL17239','Aakash Dwivedi','Designation: HELPER → <b>TYRE HELPER</b><br>Aadhaar No.: (blank) → <b>4521 8830 1XXX</b>','g','Will update'],['CMLL3482','Abhay Kumar Singh','VTC Valid Upto: 05-05-2026 → <b>04-05-2029</b>','g','Will update'],['CMLL20611','Suresh Yadav','Account no.: (blank) → <b>6019 2234 1XXX</b><br>IFSC: (blank) → <b>MAHB0001XXX</b>','g','Will update']],
+ new:[['CMLL22901','Ravi Meshram','New at Majri OB · Helper · 12 hours','v','New – tick to add'],['CMLL22902','Sunil Atram','New at Majri OB · Tipper Driver','v','New – tick to add']],
+ same:[['CMLL18653','Anil Prajapati','Nothing differs from Employee Master','k','Same']],
+ held:[['CMLL17001','Mahesh Patel','Employee Master has another name on this ID: MAHESH PATIL','r','Held'],['CMLL19971','Dinesh Vishwakarma','At Gauri Pauni OB 2nd, the file says Majri OB. A site move is an Employee Transfer','r','Held'],['—','(row 57)','No Employee ID on this row','r','Held']],
+ cell:[['CMLL3482','Abhay Kumar Singh','Email "24" is not an email address – the rest of the line is applied','o','Cell skipped'],['CMLL20611','Suresh Yadav','DL Number not changed: MH34 2018 00XXXXX is on record. Change it with Update licence (RHR OTP)','o','Cell skipped']]};
+function idraw(){
+ document.getElementById('isteps').innerHTML=S.map((s,i)=>`<span class="st ${i===si?'on':i<si?'done':''}"><i>${i<si?'✓':i+1}</i>${s}</span>`).join('');
+ const b=document.getElementById('ibody'),n=document.getElementById('inext'),h=document.getElementById('ihint');
+ document.getElementById('iback').style.visibility=si&&si<3?'visible':'hidden';n.style.display='';h.textContent='';
+ if(si===0){n.textContent='Next';b.innerHTML=`<div class="drop"><b>Drop the Excel file here, or choose it</b>Any site's sheet. HR Pulse finds the Employee ID column and reads the rest by heading.<div class="row" style="justify-content:center"><button class="s">Choose file…</button></div><div style="margin-top:10px"><span class="bdg g">Majri OB – 502 Contract Employees.xlsx · 2 sheets · 338 lines</span></div></div>
+  <div class="row"><b>Site for new employees:</b><select><option>Majri OB</option><option>Sasti OB</option><option>Not adding anyone</option></select><small>Only needed when the file has people who are not in Employee Master.</small></div>
+  <div class="row"><button class="s">⬇ Blank format</button><button class="s">⬇ Current data of this site, to correct</button></div>
+  <p><small>Read as: <b>Employee details</b> (an Employee ID and a Name heading were found). An hour-wise sheet would say "Read as an hour-wise sheet: Working Hours only".</small></p>`}
+ if(si===1){n.textContent='Next';b.innerHTML=`<p>Where each column of your file goes. Change it if HR Pulse guessed wrong.</p><div class="tw"><table><tr><th>Heading in your Excel</th><th>Goes to</th><th>Tab</th><th>Lines with a value</th></tr>
+  ${[['EMP CODE','Employee ID','—','338','g'],["EMPLOYEE'S NAME",'Name','—','338','g'],['DESIGNATION','Designation','Job','336','g'],['AADHAR NUMBER','Aadhaar No.','Personal','329','g'],['A/C NO','Account no.','Bank','331','g'],['IFSC','IFSC code','Bank','331','g'],['VTC EXPRED DATE','VTC Valid Upto','Statutory','214','g'],['DUTY HRS.','Working Hours','Job','338','g'],['STATUS','<i>Never changed by a file</i>','—','338','k']].map(r=>`<tr><td>${r[0]}</td><td><span class="bdg ${r[4]}">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('')}
+  <tr><td>GATE PASS NO</td><td><select><option>Do not import</option><option>Keep under Other imported columns</option><option>Choose a column…</option></select> <span class="bdg o">not known</span></td><td>—</td><td>338</td></tr>
+  <tr><td>SHOE SIZE</td><td><select><option>Do not import</option><option>Keep under Other imported columns</option><option>Choose a column…</option></select> <span class="bdg o">not known</span></td><td>—</td><td>120</td></tr></table></div>
+  <p><label><input type="checkbox" checked> Remember my choices for these headings</label></p>`}
+ if(si===2){n.textContent='Save 301 updates';h.textContent='New people are added only when ticked.';
+  const T=[['upd','301','Will update'],['new','2','New people'],['same','22','Already the same'],['held','13','Held'],['cell','9','Cells skipped']];
+  b.innerHTML=`<div class="tiles">${T.map(t=>`<div class="tile ${t[0]===tile?'on':''}" onclick="tile='${t[0]}';idraw()"><b>${t[1]}</b>${t[2]}</div>`).join('')}</div>
+  <div class="row" style="margin:0 0 8px"><input type="text" placeholder="Search in these lines" style="flex:1"><button class="s">Tick all shown</button><button class="s">Untick all shown</button></div>
+  <div class="tw"><table><tr><th></th><th>Employee ID</th><th>Name</th><th>What happens</th><th></th></tr>${lines[tile].map(r=>`<tr><td>${tile==='upd'||tile==='new'?`<input type="checkbox" ${tile==='upd'?'checked':''}>`:''}</td><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td><span class="bdg ${r[3]}">${r[4]}</span></td></tr>`).join('')}</table></div>
+  <p><small>Sample lines; the real list shows every line of the file under its tile.</small></p>`}
+ if(si===3){n.style.display='none';b.innerHTML=`<h3 style="color:#17703a">✓ Saved</h3><div class="tiles"><div class="tile"><b>338</b>lines read</div><div class="tile"><b>301</b>employees updated</div><div class="tile"><b>1,912</b>cells changed</div><div class="tile"><b>0</b>new people added</div><div class="tile"><b>22</b>already the same</div><div class="tile"><b>13</b>held</div></div>
+  <div class="row"><button class="s">⬇ The 13 held lines as Excel, with the reason</button><button class="s">⬇ What changed (old → new) as Excel</button><button class="p" onclick="closeWin('imp')">Close</button></div>
+  <p><small>Every change is in the Audit Trail with the file's name, as today.</small></p>`}
+}
+const ET=['Joining & Personal','Job & Posting','Salary','Bank','Statutory & Licence','Educational','Family','Previous Work Experience','Document Checklist','Other imported columns'];let eon=new Set([1]);
+function tabs(all){eon=new Set(all?ET.map((_,i)=>i):[1]);edraw()}
+function edraw(){document.getElementById('etabs').innerHTML=ET.map((t,i)=>`<label><input type="checkbox" ${eon.has(i)?'checked':''} onchange="this.checked?eon.add(${i}):eon.delete(${i});edraw()"> ${t}${i===1?' <small>(open tab)</small>':''}</label>`).join('');
+ const who=document.querySelector('#exp input[name=who]:checked').closest('.opt').querySelector('b').textContent.split(':')[1]||'';const fmt=document.querySelector('#exp input[name=fmt]:checked').closest('.opt').querySelector('b').textContent;
+ document.getElementById('esum').textContent=`${who.trim()} · ${eon.size} ${eon.size===1?'tab':'tabs'} · ${fmt}${fmt.startsWith('PDF')?' · about '+(eon.size*23)+' pages':''}`}
+</script>
+</body>
+</html>

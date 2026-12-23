@@ -53,7 +53,7 @@ export async function datPeopleScenario(pool) {
   const sent = [], audits = [];
   const tx = async fn => { const c = await pool.connect(); try { await c.query('BEGIN'); const out = await fn(c); await c.query('COMMIT'); return out; }
     catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); } };
-  const call = createRectification(pool, {findSite: async () => majri, validDay: () => true, datRegister: async () => ({}), matchIds, usesAForm, tx,
+  const call = createRectification(pool, {findSite: async (_db, name) => name === jayant.name ? jayant : majri, validDay: () => true, datRegister: async () => ({}), matchIds, usesAForm, tx,
     audit: async (_db, actor, action, detail) => audits.push({actor, action, detail}), loadHrCalendar: async () => ({rows: []}), today: () => '2026-12-16', maxDays: 31,
     idCandidates, officeHr: async () => ['damini'], canManage: () => false, directors: [{name: 'Mohit Chadda', username: 'mohitchadda'}],
     notify: async (_db, key, to, message) => sent.push(message)});
@@ -73,6 +73,20 @@ export async function datPeopleScenario(pool) {
   const mapped = await matchIds(pool, majri, ['2626', '9832']);
   assert.deepEqual([mapped.get('2626').employeeCode, mapped.get('2626').mapped, mapped.get('9832').employeeCode], ['CMLL22813', true, 'CMLL21808']);
   assert.equal((await matchIds(pool, {id: id(2), name: 'Sasti OC'}, ['2626'])).get('2626').matches, 0, 'another site is not mapped');
+  // A duplicate A-Form on joining forms alone must offer the same choices as attendance.
+  for (const [n, siteId, number] of [[31, id(3), '12-93'], [32, id(3), '1293'], [33, id(2), '1293']])
+    await record(n, 'employees', 'CMLL230' + n, 'Person ' + n, {siteId, officeData: {'A-Form No.': number}});
+  assert.equal((await matchIds(pool, jayant, ['1293'])).get('1293').matches, 2);
+  const choices = await call(hr, 'dat/rectification/link', 'GET', {}, new URLSearchParams({site: jayant.name, id: '1293'}));
+  assert.deepEqual(choices.lines.map(l => [l.registerId, l.site]), [[id(31), jayant.name], [id(32), jayant.name]]);
+  const link = await call(hr, 'dat/rectification/link/otp', 'POST', {site: jayant.name, biometricId: '1293', registerId: id(32), directors: ['mohitchadda']});
+  await call(hr, 'dat/rectification/link/verify', 'POST', {site: jayant.name, id: link.id, otp: sent.at(-1).match(/\b(\d{6})\b/)[1]});
+  assert.equal((await matchIds(pool, jayant, ['1293'])).get('1293').employeeId, id(32));
+  await line(34, id(3), {employeeId: 'CMLL23034', name: 'Register person', aFormNo: '1293'});
+  assert.deepEqual((await idCandidates(pool, jayant, '1293')).lines.map(l => l.registerId), [id(34)]);
+  assert.equal((await matchIds(pool, jayant, ['1293'])).get('1293').employeeId, id(34));
+  assert.deepEqual((await idCandidates(pool, majri, '22813')).lines.map(l => l.registerId), [id(21)]);
+
   // A joined employee who moves to another site is no longer the map's person here.
   await pool.query(`UPDATE hr_records SET data=jsonb_set(data,'{siteId}',to_jsonb($2::text)) WHERE id=$1`, [id(21), id(2)]);
   assert.equal((await matchIds(pool, majri, ['2626'])).get('2626').mapped, undefined);

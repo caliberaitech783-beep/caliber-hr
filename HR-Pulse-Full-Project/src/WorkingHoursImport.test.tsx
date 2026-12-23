@@ -124,3 +124,32 @@ it('imports working hours with filter: only the chosen Employee IDs are checked 
   expect(posts[2].rows).toEqual(posts[1].rows);
   await waitFor(()=>expect(done).toHaveBeenCalledWith(expect.stringContaining('2 Employee IDs were left out by the filters.')));
 },20000);
+
+// The one Import of Employee Master (owner, 23 Dec 2026): a sheet with no Employee ID heading is handed to this reader.
+it('opens the hour-wise sheet that the one Import handed over, and says so on the page',async()=>{
+  const posts:{url:string;body:Record<string,unknown>}[] = [];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (options?.method==='POST') {
+      const body = JSON.parse(String(options.body));
+      posts.push({url,body});
+      if (url.endsWith('/employee-master-working-hours')) return Response.json({applied:false,rows:1,people:1,updated:1,same:0,registerLines:1,joinedEmployees:0,
+        held:{notFound:0,twoLines:0,twoHours:0},listLimit:300,nameDiffers:0,nameDiffersList:[],lists:{notFound:[],twoLines:[],twoHours:[]}});
+      return Response.json({canPoint:false,headings:[]});
+    }
+    return Response.json({rows:[{id:'employee-1',name:'THIRD MAN',employeeId:'CMLL20287',site:'Majri OB'}],total:1,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:true});
+  }));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByText('THIRD MAN');
+  fireEvent.click(screen.getByRole('button',{name:'Import'}));
+  const box = within(screen.getByRole('dialog',{name:'Import employees from Excel'}));
+  const workbook = utils.book_new();
+  utils.book_append_sheet(workbook,utils.aoa_to_sheet([['SL.NO','EMO ID','CMLL ID','NAME','Shift Hours'],[1,20287,'CMLL20287','THIRD MAN','11 Hrs Day']]),'GOURI POUNI OB');
+  const bytes = write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer;
+  fireEvent.change(box.getByLabelText('Excel file of employees'),{target:{files:[Object.assign(new File([bytes],'hours.xlsx'),{arrayBuffer:async()=>bytes})]}});
+  await box.findByText(/Read as an/);
+  fireEvent.click(box.getByRole('button',{name:'Next'}));
+  expect(await screen.findByRole('dialog',{name:'Update Working Hours'},{timeout:10000})).toBeVisible();
+  expect(screen.getByText('Read as an hour-wise sheet: only the Working Hours of each Employee ID are read.')).toBeInTheDocument();
+  const sent = posts.find(post=>post.url.endsWith('/employee-master-working-hours'))!;
+  expect(sent.body).toMatchObject({apply:false,rows:[{employeeId:'CMLL20287'}]});
+},20000);

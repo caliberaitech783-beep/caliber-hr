@@ -240,3 +240,50 @@ test('the service moves a joined employee to another site, closes the form and o
   assert.deepEqual([record.status,record.data.leavingDate,record.version],['ACTIVE','',8]);
   await assert.rejects(service.updateEmployeeMasterRegister(head,formId,{version:8,changes:{leavingDate:'18/12/2026'}}),{status:400,message:/must be a date/});
 });
+
+// Owner, 23 Dec 2026, CMLL22921 (joining form only): the row showed no Monthly Gross Salary, Edit showed 25000.
+test('the gross salary is read alike by the page, the download and Edit, and Edit saves it on the form that holds one', async()=>{
+  const joining = {id:formId,site_code:'CMLL-CO',site_name:'Corporate',source:'joining',data:{employeeId:'CMLL22921',name:'Ashish',
+    salaryScheme:'Non-HPC (Fixed monthly salary)',officeData:{'Monthly Gross Salary':'25000'}}};
+  const office = {id:lineId,site_code:'CMLL-CO',site_name:'Corporate',source:'register',data:{employeeId:'CMLL22922',name:'Other',
+    salaryScheme:'Standard Salary (Corporate / Head Office)',officeData:{'Monthly Gross Salary':'31,000'}}};
+  const own = {id:siteId,site_code:'CMLL-CO',site_name:'Corporate',source:'register',data:{employeeId:'CMLL22923',name:'Own',monthlyGrossSalary:'18000',
+    officeData:{'Monthly Gross Salary':'17000'}}};
+  const rows = [joining,office,own];
+  const list = createEmployeeMasterRegister({query:async sql=>sql.includes('page_rows')||sql.includes('employee_labels')
+    ? {rows:[{total:3,rows,sites:[],labels:[]}]} : {rows}});
+  const page = await list.employeeMasterRegister(admin,new URLSearchParams());
+  // The form's gross on a joining-form-only line; a fixed salary only on a Non-HPC line; the line's own gross first.
+  assert.deepEqual(page.rows.map(row=>[row.monthlyGrossSalary,row.fixedSalary]),[[25000,25000],[31000,null],[18000,null]]);
+  assert.ok(page.rows.every(row=>row.officeData===undefined));
+  const download = await list.employeeMasterRegister(admin,new URLSearchParams({export:'1'}));
+  assert.deepEqual(download.rows.map(row=>[row.monthlyGrossSalary,row.fixedSalary]),[[25000,25000],[31000,null],[18000,null]]);
+
+  // Edit of a line listed with a joined employee shows the form's gross where the line holds none…
+  const held = form(); held.data.officeData['Monthly Gross Salary']='32000';
+  const writes = [], joinedWrites = [];
+  const service = registerPool({joined:held,writes,joinedWrites});
+  const edit = await service.employeeMasterRegisterDetails(admin,lineId,true);
+  assert.equal(edit.fields.monthlyGrossSalary,'32000');
+  assert.equal(edit.fields.officeData,undefined);
+  // …and a new gross is saved on the line and on the form.
+  assert.deepEqual(await service.updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{monthlyGrossSalary:'₹34,000'}}),
+    {saved:true,joiningForm:['Monthly Gross Salary']});
+  assert.deepEqual(joinedWrites.at(-1).office,{'Monthly Gross Salary':'34000'});
+  assert.ok(salaryOf(writes.at(-1))>0);
+  // A form with no gross is not given one: the line alone keeps it.
+  const plainWrites = [], plainJoined = [];
+  await registerPool({writes:plainWrites,joinedWrites:plainJoined}).updateEmployeeMasterRegister(admin,lineId,{version:3,joinedVersion:4,changes:{monthlyGrossSalary:'34000'}});
+  assert.equal(plainJoined.length,0);
+  assert.ok(salaryOf(plainWrites.at(-1))>0);
+});
+const salaryOf = params => Number(String(JSON.parse(params[1]).monthlyGrossSalary).replace(/[^0-9.]/g,''));
+
+test('the joining form\'s own words for a salary type are read as that type; an office scheme is still none', async()=>{
+  const {salarySchemeCode,displaySalaryClassification} = await import('./salary-classification.mjs');
+  assert.deepEqual(['HPC Rate (Govt daily wage)','HPC (Daily rate)','Non-HPC (Fixed monthly salary)','SITE_STAFF (Non-HPC, PH not paid)',
+    'Standard Salary (Corporate / Head Office)','Standard Salary (Women)','Without Compliance'].map(salarySchemeCode),['HPC','HPC','FIX','FIX','','','']);
+  assert.equal(displaySalaryClassification('Non-HPC (Fixed monthly salary)','').salaryScheme,'NON-HPC');
+  assert.equal(displaySalaryClassification('HPC Rate (Govt daily wage)','1409').salaryScheme,'HPC');
+  assert.equal(displaySalaryClassification('Standard Salary (Corporate / Head Office)','').salaryScheme,'Standard Salary (Corporate / Head Office)');
+});

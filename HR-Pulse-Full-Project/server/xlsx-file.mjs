@@ -73,7 +73,7 @@ export function columnWidth(label,values){
 
 /* ---------- styles ---------- */
 // Cell styles in the order of <cellXfs>.
-const S={plain:0,company:1,title:2,line:3,head:4,text:5,int:7,money:9,paise:11,serial:13,total:16,sign:20,good:21,wait:23,bad:25};
+const S={plain:0,company:1,title:2,line:3,head:4,text:5,int:7,money:9,paise:11,serial:13,total:16,sign:20,good:21,wait:23,bad:25,band:27};
 const tint=(hex,part)=>[1,3,5].map(at=>Math.round(255-(255-parseInt(hex.slice(at,at+2),16))*part).toString(16).padStart(2,'0')).join('').toUpperCase();
 function stylesXml(accent,size){
   const strong=accent.slice(1).toUpperCase(),band=tint(accent,.05),line=tint(accent,.28),sum=tint(accent,.14);
@@ -92,6 +92,8 @@ function stylesXml(accent,size){
     xf(5,7,1,0,left),xf(5,7,1,0,right),xf(5,7,1,164,right),xf(5,7,1,165,right),
     xf(5,0,2,0,'horizontal="center" vertical="top" wrapText="1"'),
     ...[6,7,8].flatMap(font=>[xf(font,0,1,0,left),xf(font,3,1,0,left)]),
+    // The band over a group of columns: two shades, turn by turn.
+    xf(5,7,1,0,'horizontal="left" vertical="center" indent="1"'),xf(5,3,1,0,'horizontal="left" vertical="center" indent="1"'),
   ];
   // Indian grouping: 18,500 · 2,49,597 · 1,02,50,000.
   const grouped=tail=>`[&gt;=10000000]##\\,##\\,##\\,##0${tail};[&gt;=100000]##\\,##\\,##0${tail};##,##0${tail}`;
@@ -109,13 +111,16 @@ const inline=(ref,style,value)=>`<c r="${ref}" s="${style}" t="inlineStr"><is><t
 const PAGE_CHARACTERS=200,PAGE_WIDTH={'A3 landscape':420,'A3 portrait':297,'A4 landscape':297,'A4 portrait':210,'Legal landscape':356};
 function sheetFit(sheet){
   const labels=sheet.columns.map(column=>String(typeof column==='string'?column:column.label??'').replace(/\s+/g,' ').trim());
-  const natural=sheet.columns.map((column,index)=>(typeof column==='object'&&column.width)||columnWidth(labels[index],sheet.rows.map(row=>row[index])));
+  // plainHead: the heading stays on one line, so each column is at least as wide as its heading and its filter button.
+  const natural=sheet.columns.map((column,index)=>Math.max(sheet.plainHead?labels[index].length*1.15+5:0,(typeof column==='object'&&column.width)||columnWidth(labels[index],sheet.rows.map(row=>row[index]))));
   const total=natural.reduce((sum,width)=>sum+width,0);
   return {natural,total,size:Math.max(11,Math.min(15,Math.floor(PAGE_CHARACTERS/total*11*2)/2))};
 }
 function worksheet(sheet,title,size,{natural,total:plainWidth}){
   const columns=sheet.columns.map(column=>typeof column==='string'?{label:column}:column),count=Math.max(1,columns.length);
-  const rows=sheet.rows,top=sheet.top||[],report=Boolean(sheet.report),headRow=top.length;
+  const rows=sheet.rows,top=sheet.top||[],report=Boolean(sheet.report);
+  // bands: [{label,span}] over the headings, one for each group of columns (Employee Master's tabs). The headings are the next line.
+  const bands=(sheet.bands||[]).filter(band=>band.span>0),headRow=top.length+(bands.length?1:0);
   const labels=columns.map(column=>String(column.label??'').replace(/\s+/g,' ').trim());
   const kinds=labels.map((label,index)=>{
     const values=rows.map(row=>row[index]);
@@ -138,7 +143,17 @@ function worksheet(sheet,title,size,{natural,total:plainWidth}){
   };
   top.forEach((line,at)=>wide(at,line.text,line.kind==='title'?S.title:line.kind==='company'?S.company:S.line,
     line.kind==='title'?34:line.kind==='company'?22:Math.max(1,Math.ceil(String(line.text).length/Math.max(20,across*.95)))*16+4));
-  const headLines=Math.max(1,...labels.map((label,index)=>linesIn(label,Math.max(1,Math.floor(widths[index]*11/size)-2))));
+  if(bands.length){
+    const at=top.length;let column=0,cells='';
+    bands.forEach((band,index)=>{
+      const end=Math.min(count,column+band.span)-1,style=S.band+index%2;
+      for(let c=column;c<=end;c++)cells+=c===column&&band.label?inline(cellName(c,at),style,band.label):`<c r="${cellName(c,at)}" s="${style}"/>`;
+      if(end>column)merges.push(`${cellName(column,at)}:${cellName(end,at)}`);
+      column=end+1;
+    });
+    xml.push(`<row r="${at+1}" ht="24" customHeight="1">${cells}</row>`);
+  }
+  const headLines=sheet.plainHead?1:Math.max(1,...labels.map((label,index)=>linesIn(label,Math.max(1,Math.floor(widths[index]*11/size)-2))));
   xml.push(`<row r="${headRow+1}" ht="${headLines*size*1.35+size}" customHeight="1">${labels.map((label,index)=>inline(cellName(index,headRow),S.head,label)).join('')}</row>`);
   const totalsFrom=rows.length-(sheet.totals||0);
   rows.forEach((row,index)=>{

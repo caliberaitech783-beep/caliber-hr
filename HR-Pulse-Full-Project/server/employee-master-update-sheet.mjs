@@ -14,7 +14,7 @@ export const PERSONAL_LABELS = Object.freeze(['Joining Category *','Leave Availa
   'Father / Spouse Name *','Date of Birth','Gender','Caste/category','Identification mark','BLOOD GROUP','Mobile *','Alternate Mobile',
   'Candidate E-mail *','Aadhaar No. *','PAN No.','UAN','ESIC Applicable','Present Address','Reference Type','Reference Name',
   'Permanent Address','Emergency Contact Name','Emergency Contact Number']);
-export const POSTING_LABELS = Object.freeze(['Grade','Employee Category','Shift *','Resident','Employment Type','Probation Period',
+export const POSTING_LABELS = Object.freeze(['Sub-department *','Grade','Employee Category','Shift *','Resident','Employment Type','Probation Period',
   'Confirmation Status','Trial Form No.','Trial Result','Cost Centre / Project Code']);
 export const PAY_LABELS = Object.freeze(['Govt Wage Rate (per day)','Gross Salary (for 26 days)','Site / Project','Mess Deduction',
   'Special Approval (food)','PT State']);
@@ -26,6 +26,12 @@ export const LICENCE_LABELS = Object.freeze(['DL Number','DL Valid Upto']);
    label's key is the merged column's own key (employee-master-columns.mjs), so the file's value is what the tab shows. */
 export const STATUTORY_LABELS = Object.freeze(['PF Account No','PF Deduction','ESIC Account No','ESIC Establishment Code','VT Certificate No.',
   'VTC Date From','VTC Valid Upto','IME Number','IME Date','IME Expired Date','Medical Book','Medical Batch','DL Class Date']);
+/* Every column of Employee Master is in its Excel files (owner, 23 Dec 2026: "whatever the columns are present in the
+   employee master, everything should be present"), so the file updates these tabs too. A family member's Aadhaar
+   Number and Contact No. are not here: their headings are the employee's own Aadhaar and Contact. */
+export const EDUCATION_LABELS = Object.freeze(['Qualification','Board / University','Institute / College','Year of Passing','Percentage / CGPA']);
+export const FAMILY_LABELS = Object.freeze(['Family Member Name','Relationship','Family Date of Birth','Occupation','Dependent? (Y/N)']);
+export const EXPERIENCE_LABELS = Object.freeze(['Employer Name','Previous Designation','From Date','To Date','Last Drawn Salary','Reason for Leaving']);
 export const MORE_LABELS = Object.freeze(['Dist','State','Pincode','Nominee Name','Duty Hrs','Reports To Employee Code','Employment Status','Last Working Date']);
 
 const JOB_FIELDS = [
@@ -45,7 +51,7 @@ export const BANK_UPDATE_FIELDS = Object.freeze([
 /* Update from Excel (owner, 12 Dec 2026: "while uploading everything at once, all tabs need to be updated at once"):
    Joining & Personal, Job & Posting, Salary and Bank Details. */
 export const UPDATE_FIELDS = Object.freeze([...new Map([...JOB_FIELDS,...SALARY_UPDATE_FIELDS,...BANK_UPDATE_FIELDS,
-  ...sourceFields([...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS,...LICENCE_LABELS,...STATUTORY_LABELS,...MORE_LABELS])]).entries()]);
+  ...sourceFields([...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS,...LICENCE_LABELS,...STATUTORY_LABELS,...MORE_LABELS,...EDUCATION_LABELS,...FAMILY_LABELS,...EXPERIENCE_LABELS])]).entries()]);
 /** The fields a file updates: '' = Update from Excel, 'salary' = Import Salary Details, 'bank' = Import Bank Details. */
 export const sectionFields = section => section==='salary' ? [['name','Name'],...SALARY_UPDATE_FIELDS]
   : section==='bank' ? [['name','Name'],...BANK_UPDATE_FIELDS] : UPDATE_FIELDS;
@@ -104,9 +110,17 @@ const dayNumberDate = value => {
 };
 const fieldNames = new Map([['employeeId','Employee ID'],['site','Site / Office'],...UPDATE_FIELDS]);
 const fieldLabel = field => (field.startsWith('source:')&&mergedColumnOf(field.slice(7))?.label) || fieldNames.get(field) || field;
+/* A heading HR Pulse does not know (owner, 23 Dec 2026, Import-Export preview point 4) can be pointed by hand: to a
+   column the update reads, or kept as a column of its own under Other imported columns ("other"). */
+export const OTHER_TARGET = 'other';
+// Status, Region and the line number are never changed by a file, and are no column to keep.
+const everyHeading = new Set([...Object.values(headings).flat(),'STATUS','REGION','SRNO','SLNO','SNO','SERIALNO','SERIALNUMBER','SR','SL']);
+/** The key of a heading that may be kept as a column of its own, or '' (a known heading, part of a merged column, too long). */
+export const otherColumnKey = label => { const k = key(label); return /^[A-Z0-9]{2,60}$/.test(k)&&text(label).length<=80&&!everyHeading.has(k)&&!mergedColumnOf(k) ? k : ''; };
 // sheets: [{name, rows: unknown[][], rawRows?: unknown[][]}] as read from the workbook. section: '', 'salary' or 'bank'.
-export function readEmployeeMasterUpdateSheets(sheets, section = '') {
-  const entries = [], problems = [], summary = [], fields = sectionFields(section);
+// pointed: {HEADINGKEY: an update field | 'other'} for headings no column reads (only with section '').
+export function readEmployeeMasterUpdateSheets(sheets, section = '', pointed = {}) {
+  const entries = [], problems = [], summary = [], fields = sectionFields(section), extra = new Map();
   const wanted = new Set(['employeeId','site',...fields.map(([field])=>field)]);
   for (const sheet of Array.isArray(sheets) ? sheets : []) {
     const name = text(sheet?.name), rows = Array.isArray(sheet?.rows) ? sheet.rows : [], rawRows = Array.isArray(sheet?.rawRows) ? sheet.rawRows : [];
@@ -118,11 +132,16 @@ export function readEmployeeMasterUpdateSheets(sheets, section = '') {
     head.forEach((cell,column)=>{
       const label = text(cell);
       if (!label) return;
-      const field = Object.keys(headings).find(field=>wanted.has(field)&&columns[field]===undefined&&headings[field].includes(key(cell)));
+      const headingKey = key(cell);
+      let field = Object.keys(headings).find(field=>wanted.has(field)&&columns[field]===undefined&&headings[field].includes(headingKey)), how = '';
+      // A heading no column reads: where HR pointed it, if anywhere.
+      const known = Boolean(field)||everyHeading.has(headingKey), target = !section&&!known ? pointed?.[headingKey] : '';
+      if (target===OTHER_TARGET&&otherColumnKey(label)&&columns['source:'+headingKey]===undefined) { field='source:'+headingKey; how='other'; if (!extra.has(headingKey)) extra.set(headingKey,label); }
+      else if (target&&target!=='employeeId'&&target!=='site'&&wanted.has(target)&&columns[target]===undefined) { field=target; how='pointed'; }
       if (field) { columns[field]=column; used.push(label); }
       else ignored.push(label);
-      // Where each column of the file goes (preview, the one Import): '' = not read.
-      mapping.push({heading:label,to:field?fieldLabel(field):'',filled:filled(column)});
+      // Where each column of the file goes (the one Import): to '' = not read. known: a heading HR Pulse reads by itself.
+      mapping.push({heading:label,key:headingKey,to:how==='other'?'Other imported columns':field?fieldLabel(field):'',filled:filled(column),known,...(how?{how}:{}),...(!known&&otherColumnKey(label)?{canKeep:true}:{})});
     });
     if (columns.name===undefined) { summary.push({sheet:name,rows:Math.max(rows.length-headingRow-1,0),read:0,used,ignored,mapping,note:'No Name heading was found on this sheet. It was left out.'}); continue; }
     let read = 0, count = 0;
@@ -133,7 +152,7 @@ export function readEmployeeMasterUpdateSheets(sheets, section = '') {
       if (!/^(?:CMPL|CMLL)?\d{1,9}$/.test(employeeId)||!Number(employeeId.replace(/\D/g,''))) { problems.push({sheet:name,row,employeeId,name:person,reason:employeeId?'Employee ID not understood':'No Employee ID on this row'}); return; }
       const rawCells = rawRows[headingRow+1+index];
       // A blank cell of the many tab columns is not sent: it never overwrites, and the file stays small.
-      const values = Object.fromEntries(fields.filter(([field])=>columns[field]!==undefined).map(([field])=>[field,
+      const values = Object.fromEntries([...fields,...[...extra.keys()].map(k=>['source:'+k,''])].filter(([field])=>columns[field]!==undefined).map(([field])=>[field,
         cellText(field,cells[columns[field]],Array.isArray(rawCells)?rawCells[columns[field]]:undefined)])
         .filter(([field,value])=>value||!(field.startsWith('source:')||!section&&['accountNo','bankName','ifscCode','branch','salaryScheme','skill','monthlyGrossSalary','fixedSalary'].includes(field))));
       entries.push({sheet:name,row,employeeId,site:columns.site===undefined?'':text(cells[columns.site]),values});
@@ -141,5 +160,5 @@ export function readEmployeeMasterUpdateSheets(sheets, section = '') {
     });
     summary.push({sheet:name,rows:count,read,used,ignored,mapping});
   }
-  return {entries,problems,sheets:summary};
+  return {entries,problems,sheets:summary,extra:[...extra].map(([key,label])=>({key,label}))};
 }

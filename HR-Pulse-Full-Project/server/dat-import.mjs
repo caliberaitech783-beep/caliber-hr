@@ -57,20 +57,13 @@ export function datReadWindows(from, to, days = DAT_READ_DAYS) {
   return windows;
 }
 
-/** A joined employee (the joining form: Active, Approved or Inactive) whose number no Employee Master line holds
-    (owner, 16 Dec 2026, Majri OB: the map file's new joiners were only on their joining form, so no punch could reach
-    them). Employee Master lists them so (employee-master-register.mjs joinedFrom); biometric attendance reads them the
-    same way, never copied. `site` is a SQL text value: the joined employee's site must be that site (blank: any site). */
-/** Who each machine user ID is in Employee Master, with the WORKING HOURS column as written (Rule 7: nothing inferred).
-    matches: 0 not found, 1 found, 2+ on more than one line (shown as unknown: the system does not choose). */
-export async function matchIds(db, site, ids, {maps = true} = {}) {
-  if (!ids.length) return new Map();
-  const aForm = usesAForm(site.name);
+// Both attendance and the link picker need the same matches before any saved link or map is applied.
+function datMatchQuery(site, ids, aForm) {
   const keys = [...new Set(ids.map(id => canonicalDatBiometricId(id, aForm)).filter(Boolean))];
   // Filter Employee Master to the requested keys before joining.  Jayant files can hold thousands of A-Form IDs;
   // rescanning the site's JSON-backed A-Form fields once per small batch made a 20-day attendance read time out.
   // This performs one site scan and reuses that result for the complete report.
-  const {rows} = await db.query(aForm
+  const sql = aForm
     ? `WITH x AS (
          SELECT id,regexp_replace(upper(id),'[^A-Z0-9]','','g') AS match_key FROM unnest($1::text[]) AS x(id)
        ), f AS (
@@ -110,8 +103,17 @@ export async function matchIds(db, site, ids, {maps = true} = {}) {
          SELECT employee_id,number,code,name,designation,department,working_hours FROM (${joinedDatPeople('$2::text[]')}) j
        )
        SELECT x.id AS biometric_id,f.employee_id,f.code,f.name,f.designation,f.department,f.working_hours,count(f.employee_id) OVER (PARTITION BY x.id) AS matches
-       FROM x LEFT JOIN f ON f.match_key=x.match_key`,
-    aForm ? [ids, site.id, keys] : [ids, keys]);
+       FROM x LEFT JOIN f ON f.match_key=x.match_key`;
+  return {sql, params: aForm ? [ids, site.id, keys] : [ids, keys]};
+}
+
+/** Who each machine user ID is in Employee Master, with the WORKING HOURS column as written (Rule 7: nothing inferred).
+    matches: 0 not found, 1 found, 2+ on more than one line (shown as unknown: the system does not choose). */
+export async function matchIds(db, site, ids, {maps = true} = {}) {
+  if (!ids.length) return new Map();
+  const aForm = usesAForm(site.name);
+  const {sql, params} = datMatchQuery(site, ids, aForm);
+  const {rows} = await db.query(sql, params);
   const lines = new Map();
   for (const r of rows) lines.set(r.biometric_id, [...(lines.get(r.biometric_id) || []), r]);
   // Owner, 6 Dec 2026: an ID on more than one Employee Master line can be linked to one of them for this site with a
@@ -183,20 +185,15 @@ export function joinMappedGroups(groups, who) {
 export async function idCandidates(db, site, id) {
   const aForm = usesAForm(site.name), key = canonicalDatBiometricId(id, aForm);
   if (!key) return {key: '', lines: []};
-  const {rows} = await db.query(aForm
-    ? `SELECT DISTINCT e.id,e.site_name,e.name,e.data->>'employeeId' AS code,coalesce(e.data->>'designation','') AS designation,
-        coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours,coalesce(e.data->>'status','') AS status
-       FROM hr_employee_master_register e
-       LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.data->'sources')='array' THEN e.data->'sources' ELSE '[]'::jsonb END) source ON true
-       LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source->'fields')='array' THEN source->'fields' ELSE '[]'::jsonb END) field ON true
-       WHERE e.site_id=$1 AND (regexp_replace(upper(coalesce(e.data->>'aFormNo','')),'[^A-Z0-9]','','g')=$2
-        OR (jsonb_typeof(field)='array' AND regexp_replace(upper(coalesce(field->>0,'')),'[^A-Z0-9]','','g') IN ('AFORMNO','AFORMNUMBER','FORMANO','FORMANUMBER')
-         AND regexp_replace(upper(coalesce(field->>1,'')),'[^A-Z0-9]','','g')=$2))
-       ORDER BY e.site_name,e.name`
-    : `SELECT e.id,e.site_name,e.name,e.data->>'employeeId' AS code,coalesce(e.data->>'designation','') AS designation,
-        coalesce(e.data->>'department','') AS department,${datRegisterWorkingHours('e')} AS working_hours,coalesce(e.data->>'status','') AS status
-       FROM hr_employee_master_register e WHERE hr_employee_number(e.data->>'employeeId')=$1 ORDER BY e.site_name,e.name`,
-    aForm ? [site.id, key] : [key]);
+  const {sql, params} = datMatchQuery(site, [key], aForm);
+  const {rows} = await db.query(`SELECT m.employee_id AS id,m.code,m.name,m.designation,m.department,m.working_hours,
+      coalesce(e.site_name,s.name,'') AS site_name,
+      CASE WHEN e.id IS NOT NULL THEN coalesce(e.data->>'status','') WHEN j.status='INACTIVE' THEN 'LEFT' ELSE 'ACTIVE' END AS status
+    FROM (${sql}) m
+    LEFT JOIN hr_employee_master_register e ON e.id=m.employee_id
+    LEFT JOIN hr_records j ON e.id IS NULL AND j.id=m.employee_id AND j.kind='employees'
+    LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=j.data->>'siteId'
+    WHERE m.employee_id IS NOT NULL ORDER BY site_name,m.name,m.employee_id`, params);
   return {key, lines: rows.map(r => ({registerId: String(r.id), code: r.code || '', name: r.name || '', site: r.site_name || '', designation: r.designation,
     department: r.department, workingHours: r.working_hours, status: r.status}))};
 }
