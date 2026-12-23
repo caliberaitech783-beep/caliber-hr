@@ -31,15 +31,24 @@
    First entry (owner, 21 Dec 2026, Licence-Link-Preview.html point 4, so the RHRs are not asked once for each of the
    2,774 people with no DL date): when no DL valid upto is on record and the DL number on record, if any, is not
    changed, 'request' saves at once with no OTP ({saved:true,first:true}; audit LICENCE_UPDATED with firstEntry). Any
-   change of what is on record still needs the RHR's OTP. */
+   change of what is on record still needs the RHR's OTP.
+
+   Checked on Parivahan (owner, 23 Dec 2026, Parivahan-Check-Preview.html, "Yes, build it"; licence-verify.mjs):
+     GET  licence-updates?parivahan=1   → the check list of the login's sites: drivers and operators, heavy vehicles first
+     GET  licence-updates?shot=<check>  → the screenshot kept with a check
+     POST licence-updates {action:'parivahan',person,found,name,status,till,tillTransport,classes,file:{name,data}}
+   A problem (not found, not active, expired, no transport class) is told on CMLLHRBOT to the site's PM (Approval
+   Master › Hierarchy) and the RHR, never to whoever recorded it. */
 import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
 import {SITE_STAFF_REGIONAL_HR, siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {siteDisplayName} from './site-names.mjs';
-import {queueTelegram} from './telegram.mjs';
-import {loadPeople, licenceOnRecord} from './dashboard-data.mjs';
-import {createLicenceCheck, checkLine, CHECK_MAX} from './licence-verify.mjs';
+import {queueTelegram, hierarchyRecipients} from './telegram.mjs';
+import {loadPeople, licenceOnRecord, needsLicence} from './dashboard-data.mjs';
+import {createLicenceCheck, checkLine, CHECK_MAX, PARIVAHAN_CLASSES, PARIVAHAN_STATUSES, PARIVAHAN_URL, PARIVAHAN_DAYS, needsTransport, isProblem} from './licence-verify.mjs';
+import {trialSite} from './trial-access.mjs';
+import {hrSiteCode} from './mis-site-move.mjs';
 
 export const LICENCE_OTP_MINUTES = 15, LICENCE_OTP_TRIES = 5, LICENCE_OTP_RESEND_SECONDS = 60, LICENCE_OTP_MAX = 60;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
@@ -91,7 +100,8 @@ const NO_DATE = "!~ '[0-9]{4}'";
 
 /** deps: now(), people() → loadPeople's answer, saved() called after the Employee Master changed, notify(db,key,usernames,message). */
 export function createLicenceUpdate(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {},
-  notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt'), checker = createLicenceCheck(pool, {now})} = {}) {
+  notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt'), checker = createLicenceCheck(pool, {now}),
+  pmsOf = async (db, site) => site ? (await hierarchyRecipients(db, 'result', {site: trialSite(site.name)?.code || hrSiteCode(site.name) || site.code || site.name})).map(r => r.actor) : []} = {}) {
   const access = profile => {
     const menus = grantedMenus(profile);
     if (!['Dashboard', 'Reports & MIS', 'Employee Master'].some(menu => menus.has(menu))) fail('Dashboard, Reports or Employee Master permission required', 403);
@@ -134,6 +144,8 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
 
   async function licenceUpdates(profile, params) {
     access(profile);
+    if (params.get('shot')) return checker.shotFile(String(params.get('shot')), await siteIds(pool, profile));
+    if (params.get('parivahan')) return parivahanList(profile);
     const id = String(params.get('person') || '');
     if (!id) {
       const ids = await siteIds(pool, profile), live = await liveBatches(pool);
@@ -142,11 +154,10 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
       const people = some => [...new Set(some.flatMap(row => [row.person_id, row.register_id, row.joined_id]).filter(Boolean))];
       if (!params.get('list')) {
         const marks = {waiting: people(mine.filter(row => live.has(row.batch_id))), kept: people(mine.filter(row => !live.has(row.batch_id)))};
-        if (!checker.enabled) return marks;
-        // Checked with the transport department (licence-verify.mjs). The marks must never stop the lists: a check that cannot be read is only left out.
+        // Checked on Parivahan or with the transport department (licence-verify.mjs). The marks must never stop the lists: a check that cannot be read is only left out.
         let checks = {};
         try { checks = await checker.marks(await base(), ids); } catch { /* shown as not checked */ }
-        return {...marks, checks, verify: {enabled: true, rate: checker.rate, max: checker.max}};
+        return {...marks, checks, parivahan: true, ...(checker.enabled ? {verify: {enabled: true, rate: checker.rate, max: checker.max}} : {})};
       }
       const count = new Map();
       for (const row of rows) if (live.has(row.batch_id)) count.set(row.batch_id, (count.get(row.batch_id) || 0) + 1);
@@ -157,9 +168,11 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
         batches: [...shown].map(one => batchView(live.get(one), profile, count.get(one)))};
     }
     const {person, site, siteName} = await personOf(profile, id);
-    const verify = checker.enabled ? {enabled: true, rate: checker.rate, dob: Boolean(person.dob), last: (await checker.last(person, keyOf(person)).catch(() => null))?.view || null} : undefined;
+    const last = (await checker.last(person, keyOf(person)).catch(() => null))?.view || null;
+    const verify = checker.enabled ? {enabled: true, rate: checker.rate, dob: Boolean(person.dob), last} : undefined;
+    const parivahan = {url: PARIVAHAN_URL, classes: PARIVAHAN_CLASSES, statuses: PARIVAHAN_STATUSES, dob: ISO.test(person.dob || '') ? person.dob : '', dobLabel: showDay(person.dob), transport: needsTransport(person), last};
     const rhr = licenceRhr(site?.code || ''), row = await waitingOf(pool, keyOf(person)), batch = row?.batch_id ? (await liveBatches(pool)).get(row.batch_id) : null;
-    return {verify, person: {id: person.id, code: person.code, name: person.name, site: siteName, designation: person.designation, dlNo: person.dlNo || '', dlTill: person.dlTill || '', dlTillLabel: showDay(person.dlTill)},
+    return {verify, parivahan, person: {id: person.id, code: person.code, name: person.name, site: siteName, designation: person.designation, dlNo: person.dlNo || '', dlTill: person.dlTill || '', dlTillLabel: showDay(person.dlTill)},
       rhr: rhr.map(r => r.name), pending: row ? view(row, batch ? batchView(batch, profile, await sizeOf(pool, batch.id)) : null) : null, minutes: LICENCE_OTP_MINUTES, today: indiaDay(now()), firstEntry: !person.dlTill};
   }
 
@@ -234,12 +247,12 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
     const allowed = await siteIds(pool, profile), actor = actorOf(profile);
     // What the transport department said of each new licence, for the RHR's message; read before the transaction, and "not checked" when it cannot be read.
     const lines = new Map();
-    if (checker.enabled) {
+    {
       const all = await base().catch(() => null), today = indiaDay(now());
       for (const row of (await pool.query(`SELECT id,person_id,person_key,new_no,new_till FROM hr_licence_updates WHERE id=ANY($1::uuid[]) AND status='WAITING'`, [ids])).rows) {
         const person = all?.byId.get(String(row.person_id)) || {};
         const found = await checker.last(person, row.person_key, row.new_no).catch(() => null);
-        lines.set(row.id, checkLine(person, found?.facts || null, today, row.new_till));
+        lines.set(row.id, checkLine(person, found?.facts || null, today, row.new_till, found || {}));
       }
     }
     return tx(async db => {
@@ -268,7 +281,7 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
         await db.query('INSERT INTO hr_licence_batches(id,rhr,otp_hash,people,expires_at,requested_by,requested_name,requested_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
           [id, JSON.stringify(group.rhr), otpHash(id, otp), group.rows.length, expires, actor, requestedBy, at]);
         await db.query(`UPDATE hr_licence_updates SET batch_id=$1,note='' WHERE id=ANY($2::uuid[])`, [id, group.rows.map(row => row.id)]);
-        const parts = licenceOtpMessages({rows: checker.enabled ? group.rows.map(row => ({...row, check: lines.get(row.id) || checkLine({}, null, '', '')})) : group.rows, otp, requestedBy});
+        const parts = licenceOtpMessages({rows: group.rows.map(row => ({...row, check: lines.get(row.id) || checkLine({}, null, '', '', {source: 'PARIVAHAN'})})), otp, requestedBy});
         for (const [index, part] of parts.entries()) await notify(db, parts.length > 1 ? `licence-update-otp:${id}:${index}` : `licence-update-otp:${id}`, group.rhr.map(r => r.username), part);
         await audit(db, profile.actor, 'LICENCE_UPDATE_OTP_REQUEST', id, {sentTo: group.rhr.map(r => r.username), employees: group.rows.map(row => ({code: row.employee_code, name: row.employee_name, site: row.site_name, from: {dlNo: row.old_no, dlTill: row.old_till}, to: {dlNo: row.new_no, dlTill: row.new_till}}))});
         batches.push({id, sentTo: group.rhr.map(r => r.name), count: group.rows.length, requestedBy, expires: expires.toISOString(), triesLeft: LICENCE_OTP_TRIES, mine: true});
@@ -385,6 +398,52 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
     return {results};
   }
 
+  /** The check list of Serial No. 4: every driver and operator of the login's sites with what was last checked on Parivahan.
+      Order (question 4): due first (never checked, the check older than 6 months, or another DL number since), heavy vehicles
+      first, then licences expired or expiring within 6 months, then the rest; within each, never checked first, then checked longest ago. */
+  async function parivahanList(profile) {
+    const all = await base(), ids = await siteIds(pool, profile), today = indiaDay(now());
+    const soon = new Date(new Date(today + 'T00:00:00Z').getTime() + 183 * 86_400_000).toISOString().slice(0, 10);
+    const marks = await checker.marks(all, ids).catch(() => ({}));
+    const siteName = new Map(all.sites.map(site => [site.id, siteDisplayName(site.name, site.code)]));
+    const rows = [];
+    for (const person of all.people) {
+      if (person.gone || !needsLicence(person) || (ids !== null && !ids.map(String).includes(String(person.siteId)))) continue;
+      const last = marks[person.id] || null, heavy = needsTransport(person), dob = ISO.test(person.dob || '');
+      const due = !last || last.source !== 'PARIVAHAN' || !last.due || last.due <= today;
+      const expiring = Boolean(person.dlTill) && person.dlTill <= soon;
+      rows.push({id: person.id, code: person.code || '', name: person.name || '', site: siteName.get(person.siteId) || person.site || 'Unassigned', designation: person.designation || '',
+        dlNo: person.dlNo || '', dlTill: person.dlTill || '', dlTillLabel: showDay(person.dlTill), heavy, expiring, dob, due,
+        why: [heavy ? 'Heavy vehicle' : person.group === 'Operators' ? 'Operator' : 'Other driver', person.dlTill && person.dlTill < today ? 'expired' : expiring ? 'expires within 6 months' : ''].filter(Boolean).join(' · '),
+        last: last ? {word: last.word, tone: last.tone, by: last.by, at: last.at, source: last.source, sourceLabel: last.sourceLabel, due: last.due, dueLabel: showDay(last.due), shot: last.shot, notes: last.notes} : null,
+        rank: [due ? 0 : 1, !dob || !person.dlNo ? 1 : 0, heavy ? 0 : 1, expiring ? 0 : 1, last ? 1 : 0, last ? last.at : '', person.name || '']});
+    }
+    rows.sort((a, b) => { for (let i = 0; i < a.rank.length; i++) { if (a.rank[i] < b.rank[i]) return -1; if (a.rank[i] > b.rank[i]) return 1; } return 0; });
+    const count = {all: rows.length, toCheck: rows.filter(row => row.due && row.dob && row.dlNo).length, verified: rows.filter(row => !row.due && row.last?.tone === 'good').length,
+      differs: rows.filter(row => !row.due && row.last && row.last.tone === 'warn' && !isProblem(row.last)).length, problem: rows.filter(row => !row.due && row.last && isProblem(row.last)).length, noDob: rows.filter(row => !row.dob).length, noDl: rows.filter(row => !row.dlNo).length};
+    return {today, url: PARIVAHAN_URL, days: PARIVAHAN_DAYS, count, rows: rows.map(({rank, ...row}) => row)};
+  }
+
+  /** One check made on Parivahan by hand; a problem is told to the site's PM and the RHR. Reads only. */
+  async function parivahan(profile, input) {
+    const {person, site, siteName} = await personOf(profile, input?.person);
+    const dlNo = String(person.dlNo || '');
+    if (!dlNo) fail('No DL number is on record for this employee. Enter it with Update licence, then check it on Parivahan.');
+    const out = await checker.record({actor: actorOf(profile), name: nameOf(profile)}, person, keyOf(person), siteName, dlNo, input);
+    if (out.problem) {
+      // Never to whoever recorded it; a message that cannot be queued never undoes the check.
+      try {
+        const to = [...new Set([...(await pmsOf(pool, site)), ...licenceRhr(site?.code || '').map(r => r.username)].map(norm).filter(Boolean))].filter(one => one !== actorOf(profile));
+        const text = [`🪪 Licence checked on Parivahan: ${out.word}`, `${person.code} · ${person.name} · ${siteName}`, `${person.designation || ''}`.trim(), `DL ${dlNo}, valid upto on record ${showDay(person.dlTill) || 'not entered'}`,
+          ...out.notes.map(note => '• ' + note), `Checked by ${nameOf(profile)}. The screenshot of Parivahan's answer is kept in HR Pulse.`,
+          out.word === 'No transport class' ? 'This driver should not drive a heavy vehicle on this licence.' : 'Please look into it with the Site HR.'].filter(Boolean).join('\n');
+        if (to.length) await notify(pool, `licence-check:${out.checkId}`, to, text);
+        out.told = to.length;
+      } catch { out.told = 0; }
+    }
+    return out;
+  }
+
   async function licenceUpdateAction(profile, input) {
     access(profile);
     const action = String(input?.action || '');
@@ -395,6 +454,7 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
     if (action === 'remove') return remove(profile, input);
     if (action === 'check') return check(profile, input);
     if (action === 'checkMany') return checkMany(profile, input);
+    if (action === 'parivahan') return parivahan(profile, input);
     return fail('This action is not known.');
   }
   return {licenceUpdates, licenceUpdateAction};

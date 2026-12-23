@@ -222,3 +222,39 @@
 .dash-pform-lic em{font-style:normal;font-size:12.5px;color:#8a4b00}
 .dash .dash-pform-lic button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dash-line);background:#fff;border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer;min-height:40px}
 .dash-pform-lic button svg{width:16px;height:16px}
+/* Checked on Parivahan by hand (ParivahanCheck.tsx, ParivahanList.tsx; owner, 23 Dec 2026). */
+.pv{flex-basis:100%;display:grid;gap:10px;margin-top:8px;padding:12px 14px;border:1px solid #e6dff0;border-radius:14px;background:#fff;color:#1f1830;font-size:14px}
+.pv-rec{margin:0;padding:8px 12px;border-radius:10px;background:#f3eff9}
+.pv-steps{display:flex;flex-wrap:wrap;gap:8px}
+.pv-steps button,.pv-open,.pv-drop button,.pv-go,.pv-more,.pv-shotbtn{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border:1px solid #cfc5e2;border-radius:10px;background:#fff;color:#522e90;font-weight:600;cursor:pointer;text-decoration:none;font-size:13.5px}
+.pv-open,.pv-go.main{background:#522e90;border-color:#522e90;color:#fff}
+.pv-go:disabled{opacity:.5;cursor:not-allowed}
+.pv svg,.pv-head svg,.pv-shotbtn svg{width:15px;height:15px;flex:none}
+.pv-drop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;justify-content:space-between;padding:12px 14px;border:2px dashed #cfc5e2;border-radius:12px;color:#655d7a}
+.pv-drop span{display:inline-flex;align-items:center;gap:6px}.pv-drop.on{border-color:#8fd3ac;background:#f1fbf5;color:#0a7a45}
+.pv-tick{display:flex;align-items:center;gap:8px;font-weight:600}
+.pv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 14px}
+.pv-grid label{display:grid;gap:4px;font-size:13px;color:#655d7a}
+.pv-grid input,.pv-grid select{min-height:38px;padding:6px 10px;border:1px solid #cfc5e2;border-radius:10px;font:inherit;color:#1f1830;background:#fff}
+.pv-classes{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 16px;border:0;margin:0;padding:0}
+.pv-classes legend{font-size:13px;color:#655d7a;margin-bottom:4px}.pv-classes label{display:inline-flex;align-items:center;gap:6px;color:#1f1830}
+.pv-save{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px;color:#655d7a}
+.pv-shotbtn{margin-top:4px;justify-self:start}
+.pv-list{margin:12px 0;border:1px solid #e6dff0;border-radius:16px;background:#fff}
+.pv-head{display:flex;align-items:center;gap:10px;width:100%;padding:12px 16px;border:0;background:#f3eff9;border-radius:16px;cursor:pointer;text-align:left;color:#1f1830}
+.pv-head span{flex:1;display:grid}.pv-head small{color:#655d7a;font-weight:400}
+.pv-body{padding:12px 16px;display:grid;gap:10px}
+.pv-counts{display:flex;flex-wrap:wrap;gap:6px}
+.pv-counts button{padding:5px 12px;border:1px solid #cfc5e2;border-radius:999px;background:#fff;cursor:pointer;font-size:13px}
+.pv-counts button[aria-pressed=true]{background:#522e90;border-color:#522e90;color:#fff}
+.pv-scroll{overflow-x:auto}
+.pv-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.pv-table th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#655d7a;padding:8px 10px;border-bottom:1px solid #e6dff0}
+.pv-table td{padding:8px 10px;border-bottom:1px solid #e6dff0;vertical-align:top}
+.pv-table td small{display:block;color:#655d7a;font-size:12px}
+.pv-table tr.pv-on td{background:#faf7fe}
+.pv-name{border:0;background:none;padding:0;color:#522e90;font-weight:700;cursor:pointer;text-align:left}
+.pv-chip{display:inline-block;justify-self:start;border-radius:999px;padding:1px 10px;font-weight:600;font-size:12.5px}
+.pv-chip.good{background:#e3f6ea;color:#0a7a45}.pv-chip.warn{background:#ffedd1;color:#8a4b00}.pv-chip.bad{background:#fde4e1;color:#a8231c}
+.pv-shotlink{justify-self:start;border:0;background:none;padding:0;color:#522e90;text-decoration:underline;cursor:pointer;font-size:12px}
+.pv-more{justify-self:start}

@@ -315,6 +315,61 @@ export async function licenceUpdateScenario(pool){
   assert.ok(asking.batch?.id,asking.notSent||'the OTP was asked');
   const told=(await pool.query('SELECT message FROM hr_telegram_outbox WHERE event_key=$1',['licence-update-otp:'+asking.batch.id])).rows[0].message;
   assert.match(told,/New: MH34 CHK5, valid upto [0-9-]+\n   Checked with transport dept\.: ⚠️ Date differs · Transport department: valid upto /);
+
+  // Checked on Parivahan by hand (owner, 23 Dec 2026, "Yes, build it"): works while no paid service is set; the screenshot is the proof.
+  await line(106,majri,'Pawan Heavy',{employeeId:'CMPL106',status:'ACTIVE',designation:'Tipper Driver',sources:sources([['DL NUMBER','MH34 HVY6'],['DL VALID UPTO',day(addDays(today,300))],['DATE OF BIRTH','03-02-1990']])});
+  const hand=createDashboard(pool,{now}),hview=(profile,params)=>hand.licenceUpdates(profile,new URLSearchParams(params)),hact=(profile,input)=>hand.licenceUpdateAction(profile,input);
+  const png={name:'parivahan-answer.png',data:Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),Buffer.alloc(40,7)]).toString('base64')};
+  const pawan=id(106),pbox=await hview(majriHr,{person:pawan});
+  assert.deepEqual([pbox.verify,pbox.parivahan.dob,pbox.parivahan.transport,pbox.parivahan.last,pbox.parivahan.url],[undefined,'1990-02-03',true,null,'https://parivahan.gov.in/rcdlstatus/?pur_cd=101']);
+  const typed={action:'parivahan',person:pawan,found:true,name:'PAWAN HEAVY',status:'Active',till:addDays(today,300),tillTransport:addDays(today,300),classes:['HMV / HGMV','TRANS'],file:png};
+  await assert.rejects(hact(majriHr,{...typed,file:null}),/screenshot/);
+  await assert.rejects(hact(majriHr,{...typed,file:{name:'a.txt',data:Buffer.from('not a picture').toString('base64')}}),/PNG, JPEG or PDF/);
+  await assert.rejects(hact(majriHr,{...typed,classes:[]}),/Tick the vehicle classes/);
+  await assert.rejects(hact(majriHr,{...typed,till:'',tillTransport:''}),/valid upto/);
+  await assert.rejects(hact(majriHr,{...typed,person:sunil}),/date of birth/);
+  await assert.rejects(hact(noMenu,typed),{status:403});
+  await assert.rejects(hact(majriHr,{...typed,person:mohan}),{status:403});
+  const good=await hact(majriHr,typed);
+  assert.deepEqual([good.word,good.source,good.problem,Boolean(good.shot),good.by],['Verified','PARIVAHAN',false,true,'Majri HR']);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_telegram_outbox WHERE event_key LIKE 'licence-check:%'")).rows[0].n,0,'nobody is told of a licence that agrees');
+  const shot=await hview(majriHr,{shot:good.shot});
+  assert.deepEqual([shot.mime,shot.name,shot.data],['image/png','parivahan-answer.png',png.data]);
+  await assert.rejects(hview(noMenu,{shot:good.shot}),{status:403});
+  // A heavy-vehicle driver whose licence has no transport class: the site's PM and the RHR are told, never whoever recorded it.
+  clock+=1000;
+  const bad=await hact(rhr,{...typed,classes:['LMV'],tillTransport:''});
+  assert.deepEqual([bad.word,bad.problem],['No transport class',true]);
+  const sent=(await pool.query("SELECT actor,message,bot FROM hr_telegram_outbox WHERE event_key=$1",['licence-check:'+bad.checkId])).rows;
+  assert.ok(!sent.some(row=>row.actor==='viratsingh'),'not to whoever recorded it');
+  clock+=1000;
+  const again=await hact(majriHr,{...typed,classes:['LMV'],tillTransport:''});
+  const told2=(await pool.query("SELECT actor,message,bot FROM hr_telegram_outbox WHERE event_key=$1",['licence-check:'+again.checkId])).rows;
+  assert.ok(told2.some(row=>row.actor==='viratsingh'&&row.bot==='mt'&&/Licence checked on Parivahan: No transport class/.test(row.message)&&/CMPL106 · Pawan Heavy/.test(row.message)),JSON.stringify(told2));
+  assert.ok(!told2.some(row=>row.actor==='majri.hr'));
+  // The lists and the check list: the last check, with its source; the date of birth is never kept with a check.
+  const pmarks=await hview(majriHr,{});
+  assert.deepEqual([pmarks.parivahan,pmarks.checks[pawan].word,pmarks.checks[pawan].source,pmarks.verify],[true,'No transport class','PARIVAHAN',undefined]);
+  const plist=await hview(majriHr,{parivahan:'1'});
+  const prow=plist.rows.find(row=>row.id===pawan),srow=plist.rows.find(row=>row.code==='CMPL102');
+  assert.deepEqual([prow.due,prow.heavy,prow.last.word,prow.last.source],[false,true,'No transport class','PARIVAHAN']);
+  assert.deepEqual([srow.due,srow.dob],[true,false]);
+  assert.ok(plist.rows.every(row=>!/1990|1984/.test(JSON.stringify(row))),'no date of birth in the list');
+  assert.ok(plist.rows.findIndex(row=>row.due)<plist.rows.findIndex(row=>!row.due),'due first');
+  assert.ok(!plist.rows.some(row=>row.code==='CMLL0202'||row.code==='CMPL202'),'only the login\'s sites');
+  assert.equal(plist.count.problem,1);
+  const handRows=(await pool.query("SELECT * FROM hr_licence_checks WHERE source='PARIVAHAN'")).rows;
+  assert.equal(handRows.length,3);
+  assert.ok(handRows.every(row=>row.shot_id)&&!JSON.stringify(handRows).includes('1990'));
+  // Checked on Parivahan within 6 months: the paid service is not asked for that licence.
+  const paidAsked=[],paidNow=createDashboard(pool,{now,licenceCheck:{config:verifyConfig({DL_VERIFY_URL:'https://stand.in/dl',DL_VERIFY_KEY:'k'}),ask:async(url,init)=>{paidAsked.push(init.body);return Response.json({});}}});
+  const paid=await paidNow.licenceUpdateAction(majriHr,{action:'check',person:pawan});
+  assert.deepEqual([paid.reused,paid.charged,paid.source,paidAsked.length],[true,false,'PARIVAHAN',0]);
+  // The RHR's OTP message says what Parivahan showed.
+  clock+=120_000;
+  const renewal=await hact(majriHr,{action:'request',person:pawan,dlNo:'MH34 HVY6',dlTill:addDays(today,900)});
+  const said=(await pool.query('SELECT message FROM hr_telegram_outbox WHERE event_key=$1',['licence-update-otp:'+renewal.batch.id])).rows[0].message;
+  assert.match(said,/   Checked on Parivahan: ⚠️ Date differs · .*\(by Majri HR, \d\d-\d\d-\d{4}\)/);
   }
 }
 

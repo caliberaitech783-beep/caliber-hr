@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {IdCard,KeyRound,ListPlus,RefreshCw,Send,ShieldCheck,X} from 'lucide-react';
 import {api} from './api';
 import type {OtpBatch} from './PersonForm';
+import {CheckSaid,ParivahanForm,type ParivahanDone,type ParivahanInfo} from './ParivahanCheck';
 
 /* Update licence (owner, 21 Dec 2026, on the Expired list of License Compliance: "give the option of updating the new
    license number, and once that license number is updated, RHR has to verify with OTP … from everywhere, whether it is
@@ -16,9 +17,9 @@ import type {OtpBatch} from './PersonForm';
    server has a verification service set: it reads the holder's name, validity, vehicle classes and status for the
    number in the box, fills an empty New DL valid upto, and only warns. It never saves and never replaces the OTP. */
 type Pending={id:string;dlNo:string;dlTill:string;dlTillLabel:string;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
-export type LicenceCheck={tone:'good'|'warn'|'bad'|'plain';word:string;notes?:string[];till?:string;tillLabel?:string;classes?:string;status?:string;at?:string;by?:string;dlNo?:string;reused?:boolean;charged?:boolean;noDob?:boolean};
+export type LicenceCheck={tone:'good'|'warn'|'bad'|'plain';word:string;notes?:string[];till?:string;tillLabel?:string;classes?:string;status?:string;at?:string;by?:string;dlNo?:string;reused?:boolean;charged?:boolean;noDob?:boolean;source?:string;sourceLabel?:string;shot?:string;due?:string};
 export const checkedAt=(at?:string)=>at?new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
-type View={verify?:{enabled:boolean;rate:number;dob:boolean;last:LicenceCheck|null};person:{id:string;code:string;name:string;site:string;designation:string;dlNo:string;dlTill:string;dlTillLabel:string};rhr:string[];pending:Pending|null;minutes:number;today:string;firstEntry?:boolean};
+type View={verify?:{enabled:boolean;rate:number;dob:boolean;last:LicenceCheck|null};parivahan?:ParivahanInfo;person:{id:string;code:string;name:string;site:string;designation:string;dlNo:string;dlTill:string;dlTillLabel:string};rhr:string[];pending:Pending|null;minutes:number;today:string;firstEntry?:boolean};
 export type LicenceSaved={code:string;name:string;dlNo:string;dlTillLabel:string};
 export type LicenceDone={saved:LicenceSaved[];refused:{code:string;name:string;reason:string}[];first?:boolean};
 /** Where a person's change stands, for the button of the line: its OTP is out, it is kept only, or nothing waits. */
@@ -33,13 +34,13 @@ const time=(at:string)=>new Date(at).toLocaleTimeString('en-IN',{timeZone:'Asia/
 
 export default function LicenceUpdate({grant,person,onClose,onSaved,onWaiting,onChecked}:{grant:string;person:string;onClose:()=>void;onSaved:(done:LicenceDone)=>void;onWaiting?:(person:string,state:LicenceState)=>void;onChecked?:(person:string,check:LicenceCheck)=>void}){
   const [view,setView]=useState<View|null>(null),[dlNo,setDlNo]=useState(''),[dlTill,setDlTill]=useState(''),[pending,setPending]=useState<Pending|null>(null);
-  const [otp,setOtp]=useState(''),[check,setCheck]=useState<LicenceCheck|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),box=useRef<HTMLElement>(null);
+  const [otp,setOtp]=useState(''),[check,setCheck]=useState<LicenceCheck|null>(null),[byHand,setByHand]=useState(false),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),box=useRef<HTMLElement>(null);
   useEffect(()=>{
-    let live=true;setBusy('load');setProblem('');setView(null);setPending(null);setOtp('');setDlNo('');setDlTill('');setCheck(null);
+    let live=true;setBusy('load');setProblem('');setView(null);setPending(null);setOtp('');setDlNo('');setDlTill('');setCheck(null);setByHand(false);
     api<View>(grant,'licence-updates?person='+encodeURIComponent(person)).then(out=>{
       if(!live)return;
       setView(out);setPending(out.pending);if(out.pending){setDlNo(out.pending.dlNo);setDlTill(out.pending.dlTill);}else if(out.firstEntry)setDlNo(out.person.dlNo||'');
-      setCheck(out.verify?.last||null);
+      setCheck(out.verify?.last||out.parivahan?.last||null);
     }).catch(error=>{if(live)setProblem((error as Error).message);}).finally(()=>{if(live)setBusy('');});
     box.current?.scrollIntoView?.({block:'nearest'});
     return()=>{live=false;};
@@ -106,6 +107,12 @@ export default function LicenceUpdate({grant,person,onClose,onSaved,onWaiting,on
           :<span>Reads the transport department's record for the number above{view.verify.rate?`, about ₹${view.verify.rate} a check`:''}. It only warns: nothing is saved by it.</span>}
         {check&&<div className={'dash-lic-res '+check.tone} role="status"><b>{check.word}</b>{(check.notes||[]).map(note=><span key={note}>{note}</span>)}
           {check.at&&<small>Checked {checkedAt(check.at)}{check.by?` · ${check.by}`:''}{check.dlNo?` · DL ${check.dlNo}`:''}{check.reused?' · checked in the last 30 days, not charged again':''}</small>}</div>}
+      </div>}
+      {view.parivahan&&<div className="dash-lic-check" role="group" aria-label="Checked on Parivahan">
+        <button type="button" disabled={Boolean(busy)} aria-expanded={byHand} onClick={()=>setByHand(value=>!value)}><ShieldCheck aria-hidden="true"/>{byHand?'Close the Parivahan check':check?.source==='PARIVAHAN'?'Check on Parivahan again':'Check on Parivahan'}</button>
+        <span>Free: look the licence on record up on Parivahan's DL Status page and record what it shows, with a screenshot. It only warns: nothing is saved by it.</span>
+        {check&&!view.verify?.enabled&&!byHand&&<CheckSaid grant={grant} check={check as ParivahanDone}/>}
+        {byHand&&<ParivahanForm grant={grant} person={{id:person,code:who.code,name:who.name,site:who.site,designation:who.designation,dlNo:who.dlNo,dlTillLabel:who.dlTillLabel}} info={view.parivahan} onSaved={out=>{setCheck(out);onChecked?.(person,out);}}/>}
       </div>}
       {first&&<p className="dash-note">First entry: no DL date is on record, so this is saved at once, without the RHR's OTP. Changing a licence already on record needs the OTP.</p>}
       {!pending&&!first&&<p className="dash-note">The OTP goes to {rhr} on CMLLHRBOT (Telegram). Nothing changes in the Employee Master until that OTP is entered. Keep in waiting list sends it later with others, under one OTP.</p>}

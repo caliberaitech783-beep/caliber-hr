@@ -165,6 +165,12 @@ CREATE TABLE IF NOT EXISTS hr_licence_checks(
  checked_by text NOT NULL, checked_name text NOT NULL DEFAULT '', checked_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS hr_licence_checks_person ON hr_licence_checks(person_key,checked_at DESC);
+-- A check made by hand on Parivahan's DL Status page (owner, 23 Dec 2026: "Yes, build it"): source PARIVAHAN, with the screenshot of Parivahan's answer. Never in a purge.
+ALTER TABLE hr_licence_checks ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'SERVICE';
+ALTER TABLE hr_licence_checks ADD COLUMN IF NOT EXISTS shot_id uuid;
+CREATE TABLE IF NOT EXISTS hr_licence_check_files(
+ id uuid PRIMARY KEY, check_id uuid NOT NULL, mime text NOT NULL, name text NOT NULL DEFAULT '', size integer NOT NULL, data bytea NOT NULL, uploaded_at timestamptz NOT NULL DEFAULT now()
+);
 -- A licence change waits (WAITING) until the RHR's OTP; one OTP (a batch) saves many (licence-update.mjs). Never in a purge.
 ALTER TABLE hr_licence_updates ADD COLUMN IF NOT EXISTS batch_id uuid;
 ALTER TABLE hr_licence_updates ADD COLUMN IF NOT EXISTS site_code text NOT NULL DEFAULT '';

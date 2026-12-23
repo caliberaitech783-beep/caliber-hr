@@ -2,7 +2,7 @@
 // the verification service is a stand-in, since the real one is not chosen yet.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {verifyConfig,readAnswer,answerDay,sameName,needsTransport,judge,checkLine,licenceKey,createLicenceCheck,CHECK_REUSE_DAYS} from './licence-verify.mjs';
+import {verifyConfig,readAnswer,answerDay,sameName,needsTransport,judge,checkLine,licenceKey,createLicenceCheck,CHECK_REUSE_DAYS,parivahanFacts,shotOf,isProblem,PARIVAHAN_DAYS,SHOT_MAX_BYTES} from './licence-verify.mjs';
 import {licenceOtpMessages} from './licence-update.mjs';
 
 const today='2026-12-21';
@@ -71,14 +71,18 @@ test('the RHR\'s OTP message says what the check found for the new licence, or t
 
 /** A stand-in for the two tables the check writes. */
 function fakePool(){
-  const checks=[],audit=[];
-  return {checks,audit,async query(sql,args=[]){
+  const checks=[],audit=[],files=[];
+  const pool={checks,audit,files,async connect(){return {query:(sql,args)=>pool.query(sql,args),release(){}};},async query(sql,args=[]){
+    if(/^(BEGIN|COMMIT|ROLLBACK)/.test(sql))return {rows:[]};
+    if(/^INSERT INTO hr_licence_check_files/.test(sql)){files.push({id:args[0],check_id:args[1],mime:args[2],name:args[3],size:args[4],data:args[5]});return {rows:[]};}
+    if(/JOIN hr_licence_check_files/.test(sql)){const row=checks.find(one=>one.id===args[0]);const file=row&&files.find(one=>one.id===row.shot_id);return {rows:file?[{site_id:row.site_id,mime:file.mime,name:file.name,data:file.data}]:[]};}
     if(/^INSERT INTO hr_licence_checks/.test(sql)){const names=sql.slice(sql.indexOf('(')+1,sql.indexOf(')')).split(',');checks.push(Object.fromEntries(names.map((name,index)=>[name.trim(),args[index]])));return {rows:[]};}
     if(/^INSERT INTO hr_audit/.test(sql)){audit.push({action:args[1],kind:args[2],detail:args[4]});return {rows:[]};}
     if(/DISTINCT ON \(person_key\)/.test(sql)){const last=new Map();for(const row of checks)if(!last.has(row.person_key)||last.get(row.person_key).checked_at<row.checked_at)last.set(row.person_key,row);return {rows:[...last.values()]};}
-    if(/FROM hr_licence_checks WHERE person_key=\$1 AND dl_key=\$2/.test(sql))return {rows:checks.filter(row=>row.person_key===args[0]&&row.dl_key===args[1]&&(!args[2]||row.checked_at>args[2])).sort((a,b)=>b.checked_at-a.checked_at).slice(0,1)};
+    if(/FROM hr_licence_checks WHERE person_key=\$1 AND dl_key=\$2/.test(sql))return {rows:checks.filter(row=>row.person_key===args[0]&&row.dl_key===args[1]&&(!args[2]||row.checked_at>args[2])&&(!/source='PARIVAHAN'/.test(sql)||row.source==='PARIVAHAN')).sort((a,b)=>b.checked_at-a.checked_at).slice(0,1)};
     throw new Error('not expected: '+sql);
   }};
+  return pool;
 }
 const config=verifyConfig({DL_VERIFY_URL:'https://stand.in/dl',DL_VERIFY_KEY:'secret-key',DL_VERIFY_RATE:'3'});
 const who={actor:'office.hr',name:'Office HR'};
@@ -135,6 +139,59 @@ test('no date of birth, a service that is down or refuses the key, and a licence
   assert.deepEqual([missing.tone,missing.word,missing.charged,pool.checks.length],['bad','Not found',true,1]);
   const off=createLicenceCheck(pool,{config:verifyConfig({})});
   await assert.rejects(off.run(who,driver,'n:1','S',driver.dlNo),{status:409});
-  assert.deepEqual([off.enabled,await off.marks({byId:new Map()},null),await off.last(driver,'n:1')],[false,{},null]);
+  assert.deepEqual([off.enabled,await off.marks({byId:new Map()},null),(await off.last(driver,'n:1')).view.word],[false,{},'Not found'],'a check kept is read while the service is off (the Parivahan check)');
   assert.equal(licenceKey(' up64-2011 0045871 '),'UP6420110045871');
+});
+
+// Checked on Parivahan by hand (owner, 23 Dec 2026, Parivahan-Check-Preview.html, "Yes, build it").
+const png=Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),Buffer.alloc(30,1)]);
+test('what HR typed from Parivahan is checked and kept as the facts of a check',()=>{
+  const typed={found:true,name:'RAMESH KR YADAV',status:'active',till:'2031-08-13',tillTransport:'2029-01-31',classes:['lmv','TRANS','HMV / HGMV','made up']};
+  assert.deepEqual(parivahanFacts(typed,driver,today),{found:true,nameMatch:true,holderName:'',till:'2031-08-13',tillTransport:'2029-01-31',classes:'LMV, HMV / HGMV, TRANS',status:'Active'});
+  assert.equal(parivahanFacts({...typed,name:'SURESH PATEL'},driver,today).holderName,'SURESH PATEL','the name is kept only when it differs');
+  assert.deepEqual(parivahanFacts({found:false},driver,today).found,false);
+  assert.throws(()=>parivahanFacts({...typed,name:''},driver,today),/name as Parivahan shows/);
+  assert.throws(()=>parivahanFacts({...typed,status:'Fine'},driver,today),/status/);
+  assert.throws(()=>parivahanFacts({...typed,till:'',tillTransport:''},driver,today),/valid upto/);
+  assert.throws(()=>parivahanFacts({...typed,till:'2031-02-30'},driver,today),/not a date/);
+  assert.throws(()=>parivahanFacts({...typed,classes:['made up']},driver,today),/Tick the vehicle classes/);
+  // A heavy-vehicle driver is judged by the transport validity, and a licence without a transport class is a problem.
+  assert.equal(judge(driver,parivahanFacts(typed,driver,today),today).word,'Date differs');
+  const noTrans=judge(driver,parivahanFacts({...typed,tillTransport:'',classes:['LMV']},driver,today),today);
+  assert.deepEqual([noTrans.word,isProblem(noTrans)],['No transport class',true]);
+  assert.equal(isProblem(judge(driver,parivahanFacts({...typed,status:'Suspended'},driver,today),today)),true);
+  assert.equal(isProblem({tone:'warn',word:'Name differs'}),false);
+});
+test('the screenshot is a PNG, JPEG or PDF read from its first bytes, up to 2 MB',()=>{
+  assert.equal(shotOf({name:'a.png',data:png.toString('base64')}).mime,'image/png');
+  assert.equal(shotOf({data:'data:image/jpeg;base64,'+Buffer.from([0xff,0xd8,0xff,0xe0,1,2]).toString('base64')}).mime,'image/jpeg');
+  assert.equal(shotOf({data:Buffer.from('%PDF-1.7 x').toString('base64')}).mime,'application/pdf');
+  assert.equal(shotOf({name:'bad/name?.png',data:png.toString('base64')}).name,'bad name .png');
+  assert.throws(()=>shotOf(null),/screenshot/);
+  assert.throws(()=>shotOf({data:Buffer.from('GIF89a').toString('base64')}),/PNG, JPEG or PDF/);
+  assert.throws(()=>shotOf({data:Buffer.concat([png,Buffer.alloc(SHOT_MAX_BYTES)]).toString('base64')}),/larger than 2 MB/);
+});
+test('the RHR\'s message names a check on Parivahan and who made it',()=>{
+  assert.equal(checkLine(driver,null,today,'2031-08-13',{source:'PARIVAHAN'}),'Checked on Parivahan: ⚠️ not checked');
+  assert.equal(checkLine(driver,facts(),today,'2031-08-13',{source:'PARIVAHAN',by:'Majri HR',at:'2026-12-22T20:00:00Z'}),'Checked on Parivahan: ✅ name matches · Valid upto 13-08-2031 · TRANS, LMV · Active (by Majri HR, 23-12-2026)');
+});
+test('a check on Parivahan keeps the screenshot and never the date of birth, and the paid service is not asked for 6 months',async()=>{
+  const pool=fakePool(),sent=[];let clock=Date.parse('2026-12-21T06:00:00Z');
+  const check=createLicenceCheck(pool,{now:()=>clock,config,ask:async()=>{sent.push(1);return Response.json({name:'RAMESH KUMAR YADAV',doe:'2031-08-13',cov:'TRANS',status:'ACTIVE'});}});
+  const typed={found:true,name:'Ramesh Kumar Yadav',status:'Active',till:'2031-08-13',classes:['TRANS','LMV'],file:{name:'p.png',data:png.toString('base64')}};
+  await assert.rejects(check.record(who,{...driver,dob:''},'n:1','S',driver.dlNo,typed),/No date of birth/);
+  await assert.rejects(check.record(who,driver,'n:1','S',driver.dlNo,{...typed,file:null}),/screenshot/);
+  assert.equal(pool.checks.length,0);
+  const out=await check.record(who,driver,'n:1','Majri OB',driver.dlNo,typed);
+  assert.deepEqual([out.word,out.source,out.problem,Boolean(out.shot),out.due],['Verified','PARIVAHAN',false,true,'2027-06-19']);
+  assert.deepEqual([pool.checks.length,pool.files.length,pool.files[0].mime,pool.files[0].size],[1,1,'image/png',png.length]);
+  assert.ok(!JSON.stringify(pool.checks).includes('1984')&&!JSON.stringify(pool.audit).includes('1984'),'the date of birth is never kept');
+  assert.deepEqual(pool.audit.map(line=>[line.action,line.detail.source,line.detail.result]),[['LICENCE_CHECKED','Parivahan (by hand)','Verified']]);
+  assert.equal((await check.shotFile(out.checkId,null)).data,png.toString('base64'));
+  await assert.rejects(check.shotFile(out.checkId,['another-site']),{status:403});
+  clock+=(CHECK_REUSE_DAYS+5)*86_400_000;
+  const paid=await check.run(who,driver,'n:1','S',driver.dlNo);
+  assert.deepEqual([paid.reused,paid.charged,paid.source,sent.length],[true,false,'PARIVAHAN',0],'checked on Parivahan within 6 months: not charged');
+  clock+=PARIVAHAN_DAYS*86_400_000;
+  assert.equal((await check.run(who,driver,'n:1','S',driver.dlNo)).charged,true);
 });

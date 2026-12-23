@@ -17,10 +17,21 @@
    heavy-vehicle driver's licence with no transport class is flagged; 60 people at most at a time; the same number of
    the same person is not asked (or charged) again within 30 days; kept are only the result, the date, the classes,
    the status, who checked and when (and the name the transport department holds when it differs), never the full
-   answer. A person with no date of birth on record cannot be checked. */
+   answer. A person with no date of birth on record cannot be checked.
+
+   Checked on Parivahan, by hand and free (owner, 23 Dec 2026, shown docs/Parivahan-Check-Preview.html with seven
+   questions and a suggested answer each: "Yes, build it"; NIC stopped private access to Sarathi from 1 Oct 2026, so the
+   paid check stays off). HR looks the licence up on Parivahan's DL Status page and records what it showed, with a
+   screenshot of the answer as proof (record). HR Pulse never opens Parivahan, never types its captcha and never reads
+   its page. Kept as a check of source PARIVAHAN; judged as the paid answer is; counts 6 months (PARIVAHAN_DAYS), and a
+   person checked so is not sent to the paid service in that time. The date of birth is never kept with it. */
 import {randomUUID} from 'node:crypto';
 
-export const CHECK_REUSE_DAYS = 30, CHECK_MAX = 60, CHECK_TIMEOUT_MS = 15_000;
+export const CHECK_REUSE_DAYS = 30, CHECK_MAX = 60, CHECK_TIMEOUT_MS = 15_000, PARIVAHAN_DAYS = 180, SHOT_MAX_BYTES = 2 * 1024 * 1024;
+/** The vehicle classes HR ticks for a check on Parivahan. */
+export const PARIVAHAN_CLASSES = ['MCWG', 'LMV', 'LMV-TR', 'HMV / HGMV', 'HPMV / HTV', 'TRANS', 'OTHER'];
+export const PARIVAHAN_STATUSES = ['Active', 'Expired', 'Suspended', 'Revoked', 'Cancelled', 'Surrendered', 'Disqualified'];
+export const PARIVAHAN_URL = 'https://parivahan.gov.in/rcdlstatus/?pur_cd=101';
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const showDay = day => ISO.test(day || '') ? `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}` : '';
@@ -121,31 +132,73 @@ export function judge(person, facts, today, against = person?.dlTill || '') {
   if (facts.classes) notes.push(facts.classes);
   return {tone, word, notes, till, tillLabel: showDay(till), classes: facts.classes || '', status};
 }
-/** The line of the RHR's OTP message. */
-export function checkLine(person, facts, today, newTill) {
-  if (!facts) return 'Checked with transport dept.: ⚠️ not checked';
+/** The line of the RHR's OTP message. meta: {source,by,at} of the check. */
+export function checkLine(person, facts, today, newTill, meta = {}) {
+  const head = meta.source === 'PARIVAHAN' ? 'Checked on Parivahan' : 'Checked with transport dept.';
+  if (!facts) return head + ': ⚠️ not checked';
+  const by = meta.by ? ` (by ${meta.by}${meta.at ? ', ' + showDay(new Date(new Date(meta.at).getTime() + 19_800_000).toISOString().slice(0, 10)) : ''})` : '';
   const said = judge(person, facts, today, newTill);
-  if (!facts.found) return 'Checked with transport dept.: ⚠️ not found for this number and date of birth';
-  return `Checked with transport dept.: ${said.tone === 'good' ? '✅' : '⚠️'} ${[said.word === 'Verified' ? 'name matches' : said.word, ...said.notes, said.status].filter(Boolean).join(' · ')}`;
+  if (!facts.found) return `${head}: ⚠️ not found for this number and date of birth${by}`;
+  return `${head}: ${said.tone === 'good' ? '✅' : '⚠️'} ${[said.word === 'Verified' ? 'name matches' : said.word, ...said.notes, said.status].filter(Boolean).join(' · ')}${by}`;
+}
+/** A problem the site's PM and the RHR are told of on Telegram (question 6): not found, not active, expired, no transport class. */
+export const isProblem = said => said.tone === 'bad' || said.word === 'No transport class';
+
+/** The screenshot of Parivahan's answer: PNG, JPEG or PDF read from its first bytes, up to 2 MB. → {mime,name,data} */
+export function shotOf(file) {
+  const text = String(file?.data || '').replace(/^data:[^,]*,/, '');
+  if (!text) fail("Add the screenshot of Parivahan's answer: it is the proof of the check.");
+  if (text.length > Math.ceil(SHOT_MAX_BYTES / 3) * 4 + 8) fail('The screenshot is larger than 2 MB. Crop it to Parivahan\'s answer and add it again.');
+  const data = Buffer.from(text, 'base64');
+  if (!data.length || data.length > SHOT_MAX_BYTES) fail('The screenshot is larger than 2 MB. Crop it to Parivahan\'s answer and add it again.');
+  const mime = data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'image/png'
+    : data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff ? 'image/jpeg' : data.subarray(0, 5).toString('latin1') === '%PDF-' ? 'application/pdf' : '';
+  if (!mime) fail('The screenshot must be a PNG, JPEG or PDF.');
+  return {mime, name: String(file?.name || 'parivahan-answer').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 120) || 'parivahan-answer', data};
+}
+/** What HR typed from Parivahan's answer → the facts a check keeps. */
+export function parivahanFacts(input, person, today) {
+  const found = input?.found !== false;
+  const day = (value, label) => {
+    const text = String(value ?? '').trim();
+    if (!text) return '';
+    if (!ISO.test(text) || new Date(text + 'T00:00:00Z').toISOString().slice(0, 10) !== text) fail(`${label} is not a date.`);
+    if (text > String(Number(today.slice(0, 4)) + 45) + today.slice(4) || text < '1970-01-01') fail(`${label} ${showDay(text)}: check the year.`);
+    return text;
+  };
+  if (!found) return {found: false, nameMatch: false, holderName: '', till: '', tillTransport: '', classes: '', status: ''};
+  const name = String(input?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!/[A-Za-z]{2}/.test(name)) fail('Type the name as Parivahan shows it.');
+  const status = PARIVAHAN_STATUSES.find(one => one.toLowerCase() === String(input?.status ?? '').trim().toLowerCase());
+  if (!status) fail('Choose the status Parivahan shows.');
+  const till = day(input?.till, 'Non-transport valid upto'), tillTransport = day(input?.tillTransport, 'Transport valid upto');
+  if (!till && !tillTransport) fail('Type the valid upto date Parivahan shows (non-transport, transport, or both).');
+  const ticked = (Array.isArray(input?.classes) ? input.classes : []).map(one => String(one).toUpperCase().trim());
+  const classes = PARIVAHAN_CLASSES.filter(one => ticked.includes(one));
+  if (!classes.length) fail('Tick the vehicle classes Parivahan shows.');
+  const nameMatch = sameName(person.name, name);
+  return {found: true, nameMatch, holderName: nameMatch ? '' : name, till, tillTransport, classes: classes.join(', '), status};
 }
 
+const SOURCE_WORDS = {PARIVAHAN: 'Parivahan (by hand)', SERVICE: 'Transport dept. service'};
 const factsOf = row => ({found: row.found, nameMatch: row.name_match, holderName: row.holder_name || '', till: row.till || '', tillTransport: row.till_transport || '', classes: row.classes || '', status: row.status || ''});
 
 /** deps: now(), config (verifyConfig's answer), ask(url,init) → fetch. */
 export function createLicenceCheck(pool, {now = () => Date.now(), config = verifyConfig(), ask = (url, init) => fetch(url, init)} = {}) {
   const indiaDay = () => new Date(now() + 19_800_000).toISOString().slice(0, 10);
-  const view = (person, row, extra = {}) => ({...judge(person, factsOf(row), indiaDay()), at: new Date(row.checked_at).toISOString(), by: row.checked_name || row.checked_by, dlNo: row.dl_no, ...extra});
+  const view = (person, row, extra = {}) => ({...judge(person, factsOf(row), indiaDay()), at: new Date(row.checked_at).toISOString(), by: row.checked_name || row.checked_by, dlNo: row.dl_no,
+    source: row.source || 'SERVICE', sourceLabel: SOURCE_WORDS[row.source] || SOURCE_WORDS.SERVICE, shot: row.shot_id ? String(row.id) : '',
+    due: row.source === 'PARIVAHAN' ? new Date(new Date(row.checked_at).getTime() + PARIVAHAN_DAYS * 86_400_000 + 19_800_000).toISOString().slice(0, 10) : '', ...extra});
   const lastRow = async (key, dlKey, since = null) => (await pool.query(`SELECT * FROM hr_licence_checks WHERE person_key=$1 AND dl_key=$2 ${since ? 'AND checked_at>$3' : ''} ORDER BY checked_at DESC LIMIT 1`, since ? [key, dlKey, since] : [key, dlKey])).rows[0];
 
   /** The last check of this person for this DL number, as it reads against the person now; null when there is none. */
   async function last(person, key, dlNo = person.dlNo) {
-    if (!config.enabled || !licenceKey(dlNo)) return null;
+    if (!licenceKey(dlNo)) return null;
     const row = await lastRow(key, licenceKey(dlNo));
-    return row ? {view: view(person, row), facts: factsOf(row)} : null;
+    return row ? {view: view(person, row), facts: factsOf(row), source: row.source || 'SERVICE', by: row.checked_name || row.checked_by, at: row.checked_at} : null;
   }
   /** The last check of every person of the sites given (null = every site), for the lists: {personId: view}. */
   async function marks(base, siteIds) {
-    if (!config.enabled) return {};
     const {rows} = await pool.query('SELECT DISTINCT ON (person_key) * FROM hr_licence_checks ORDER BY person_key,checked_at DESC');
     const out = {};
     for (const row of rows) {
@@ -174,6 +227,9 @@ export function createLicenceCheck(pool, {now = () => Date.now(), config = verif
     if (!ISO.test(person.dob || '')) return {tone: 'plain', word: 'No date of birth on record', notes: ['Enter the date of birth in Employee Master › Edit, then check'], noDob: true, charged: false};
     const kept = await lastRow(key, dlKey, new Date(now() - CHECK_REUSE_DAYS * 86_400_000));
     if (kept) return view(person, kept, {reused: true, charged: false});
+    // Checked on Parivahan in the last 6 months: not sent to the paid service (question 5 of the Parivahan check).
+    const byHand = (await pool.query(`SELECT * FROM hr_licence_checks WHERE person_key=$1 AND dl_key=$2 AND source='PARIVAHAN' AND checked_at>$3 ORDER BY checked_at DESC LIMIT 1`, [key, dlKey, new Date(now() - PARIVAHAN_DAYS * 86_400_000)])).rows[0];
+    if (byHand) return view(person, byHand, {reused: true, charged: false});
     const answer = await service(dlNo, person.dob);
     const row = {id: randomUUID(), person_key: key, person_id: String(person.id), employee_code: person.code || '', employee_name: person.name || '', site_id: person.siteId || null, dl_key: dlKey, dl_no: String(dlNo).toUpperCase().trim(),
       found: answer.found, name_match: answer.found && sameName(person.name, answer.name), holder_name: '', till: answer.till, till_transport: answer.tillTransport, classes: answer.classes, status: answer.status,
@@ -187,5 +243,37 @@ export function createLicenceCheck(pool, {now = () => Date.now(), config = verif
       {code: row.employee_code, name: row.employee_name, site, dlNo: row.dl_no, result: said.word, validUpto: said.till, classes: said.classes, status: said.status}]);
     return view(person, row, {charged: true});
   }
-  return {enabled: config.enabled, rate: config.rate, max: CHECK_MAX, last, marks, run};
+  /** A check made by hand on Parivahan: what HR typed, with the screenshot. Reads only; the licence on record is never changed.
+      → the view, and problem (for the Telegram line). */
+  async function record(who, person, key, site, dlNo, input) {
+    const dlKey = licenceKey(dlNo);
+    if (dlKey.length < 5) fail('There is no DL number to check.');
+    if (!ISO.test(person.dob || '')) fail('No date of birth is on record: Parivahan asks for it. Enter it in Employee Master › Edit, then check.');
+    const facts = parivahanFacts(input, person, indiaDay()), shot = shotOf(input?.file);
+    const row = {id: randomUUID(), person_key: key, person_id: String(person.id), employee_code: person.code || '', employee_name: person.name || '', site_id: person.siteId || null, dl_key: dlKey, dl_no: String(dlNo).toUpperCase().trim(),
+      found: facts.found, name_match: facts.nameMatch, holder_name: facts.holderName, till: facts.till, till_transport: facts.tillTransport, classes: facts.classes, status: facts.status,
+      checked_by: who.actor, checked_name: who.name, checked_at: new Date(now()), source: 'PARIVAHAN', shot_id: randomUUID()};
+    const said = judge(person, factsOf(row), indiaDay());
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query(`INSERT INTO hr_licence_checks(id,person_key,person_id,employee_code,employee_name,site_id,dl_key,dl_no,found,name_match,holder_name,till,till_transport,classes,status,checked_by,checked_name,checked_at,source,shot_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        [row.id, row.person_key, row.person_id, row.employee_code, row.employee_name, row.site_id, row.dl_key, row.dl_no, row.found, row.name_match, row.holder_name, row.till, row.till_transport, row.classes, row.status, row.checked_by, row.checked_name, row.checked_at, row.source, row.shot_id]);
+      await db.query('INSERT INTO hr_licence_check_files(id,check_id,mime,name,size,data) VALUES($1,$2,$3,$4,$5,$6)', [row.shot_id, row.id, shot.mime, shot.name, shot.data.length, shot.data]);
+      await db.query('INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,$3,$4,$5)', [who.actor, 'LICENCE_CHECKED', 'licenceUpdates', row.id,
+        {code: row.employee_code, name: row.employee_name, site, dlNo: row.dl_no, source: 'Parivahan (by hand)', result: said.word, validUpto: said.till, classes: said.classes, status: said.status, screenshot: {name: shot.name, size: shot.data.length}}]);
+      await db.query('COMMIT');
+    } catch (error) { await db.query('ROLLBACK').catch(() => {}); throw error; } finally { db.release(); }
+    return {...view(person, row), problem: isProblem(said), checkId: row.id};
+  }
+  /** The screenshot of a check, only for a login that has its site. */
+  async function shotFile(checkId, siteIds) {
+    if (!/^[0-9a-f-]{36}$/i.test(String(checkId || ''))) fail('This screenshot is not known.', 404);
+    const row = (await pool.query('SELECT c.site_id,f.mime,f.name,f.data FROM hr_licence_checks c JOIN hr_licence_check_files f ON f.id=c.shot_id WHERE c.id=$1', [checkId])).rows[0];
+    if (!row) fail('This screenshot is not known.', 404);
+    if (siteIds !== null && !siteIds.map(String).includes(String(row.site_id))) fail('This site is not assigned to your login.', 403);
+    return {mime: row.mime, name: row.name, data: Buffer.from(row.data).toString('base64')};
+  }
+  return {enabled: config.enabled, rate: config.rate, max: CHECK_MAX, last, marks, run, record, shotFile};
 }

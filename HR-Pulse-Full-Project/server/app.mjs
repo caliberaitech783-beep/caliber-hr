@@ -363,7 +363,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(path==='/api/person-form'&&req.method==='GET')result=await service.personForm(profile,url.searchParams);
       else if(path==='/api/person-form'&&req.method==='POST')result=await service.personFormSave(profile,await body(req,40_000));
       else if(path==='/api/licence-updates'&&req.method==='GET')result=await service.licenceUpdates(profile,url.searchParams);
-      else if(path==='/api/licence-updates'&&req.method==='POST')result=await service.licenceUpdateAction(profile,await body(req,40_000));
+      else if(path==='/api/licence-updates'&&req.method==='POST')result=await service.licenceUpdateAction(profile,await body(req,3_000_000));
       // Delete permanently in Employee Master (employee-delete.mjs): the RHR asks, the owners' OTP deletes.
       else if(path==='/api/employee-delete'&&req.method==='GET')result=await service.employeeDeletes(profile);
       else if(path==='/api/employee-delete'&&req.method==='POST')result=await service.employeeDeleteAction(profile,await body(req,40_000));

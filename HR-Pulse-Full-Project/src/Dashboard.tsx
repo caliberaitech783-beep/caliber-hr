@@ -272,7 +272,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   /* Update licence (LicenceUpdate.tsx): the line being updated, the lines whose OTP is waiting, what was saved, and a count that reads the list again. */
   const [licence,setLicence]=useState(''),[waiting,setWaiting]=useState<Map<string,LicenceState>>(new Map()),[saved,setSaved]=useState(''),[again,setAgain]=useState(0);
   /* Checked with transport dept. (licence-verify.mjs), only when the server has a verification service: the last check of each line, the lines ticked, and the run of Verify ticked. */
-  const [verify,setVerify]=useState<{enabled:boolean;rate:number;max:number}|null>(null),[checks,setChecks]=useState<Record<string,LicenceCheck>>({}),[ticked,setTicked]=useState<Set<string>>(new Set()),[run,setRun]=useState('');
+  const [byHand,setByHand]=useState(false),[verify,setVerify]=useState<{enabled:boolean;rate:number;max:number}|null>(null),[checks,setChecks]=useState<Record<string,LicenceCheck>>({}),[ticked,setTicked]=useState<Set<string>>(new Set()),[run,setRun]=useState('');
   const top=trail[trail.length-1],asked=JSON.stringify(top.spec);
   useEffect(()=>{
     let active=true;setData(null);setError('');setFind('');setLicence('');setTicked(new Set());setRun('');
@@ -288,7 +288,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   useEffect(()=>{
     if(!hasLicence)return;
     let active=true;
-    api<{waiting:string[];kept?:string[];checks?:Record<string,LicenceCheck>;verify?:{enabled:boolean;rate:number;max:number}}>(grant,'licence-updates').then(out=>{if(!active)return;setWaiting(new Map([...(out.kept||[]).map(id=>[id,'kept'] as const),...(out.waiting||[]).map(id=>[id,'otp'] as const)]));setVerify(out.verify?.enabled?out.verify:null);setChecks(out.checks||{});}).catch(()=>{});
+    api<{waiting:string[];kept?:string[];checks?:Record<string,LicenceCheck>;parivahan?:boolean;verify?:{enabled:boolean;rate:number;max:number}}>(grant,'licence-updates').then(out=>{if(!active)return;setWaiting(new Map([...(out.kept||[]).map(id=>[id,'kept'] as const),...(out.waiting||[]).map(id=>[id,'otp'] as const)]));setVerify(out.verify?.enabled?out.verify:null);setByHand(Boolean(out.parivahan));setChecks(out.checks||{});}).catch(()=>{});
     return()=>{active=false;};
   },[grant,hasLicence,again]);
   const personOf=(row:Row)=>String(row.open?.id||'');
@@ -303,8 +303,10 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   /* A search clears the ticks, so nobody hidden is checked. */
   useEffect(()=>{setTicked(new Set());},[needle]);
   const canVerify=Boolean(verify&&hasLicence&&!data?.detail),tickable=canVerify?rows.filter(row=>row.licence&&personOf(row)).map(personOf):[],most=verify?.max||60;
-  const checkMark=canVerify?{label:'Checked with transport dept.',cell:(row:Row)=>{const mark=checks[personOf(row)];
-    return !row.licence?null:mark?<span className="dash-licmark"><Chip tone={mark.tone==='plain'?undefined:mark.tone}>{mark.word}</Chip>{(mark.notes||[]).map(note=><small key={note}>{note}</small>)}{mark.at&&<small>{checkedAt(mark.at)}{mark.by?` · ${mark.by}`:''}</small>}</span>:<span className="dash-zero">Not checked</span>;}}:undefined;
+  /* The column shows a check on Parivahan (made by hand, free) or with the paid service, whichever is the last. */
+  const showMarks=Boolean((verify||byHand)&&hasLicence&&!data?.detail);
+  const checkMark=showMarks?{label:verify?'Checked with transport dept.':'Checked on Parivahan',cell:(row:Row)=>{const mark=checks[personOf(row)];
+    return !row.licence?null:mark?<span className="dash-licmark"><Chip tone={mark.tone==='plain'?undefined:mark.tone}>{mark.word}</Chip>{(mark.notes||[]).map(note=><small key={note}>{note}</small>)}{mark.at&&<small>{mark.source==='PARIVAHAN'?'Parivahan · ':''}{checkedAt(mark.at)}{mark.by?` · ${mark.by}`:''}</small>}</span>:<span className="dash-zero">Not checked</span>;}}:undefined;
   const tickLead=canVerify?{head:<input type="checkbox" aria-label={`Tick every line shown (${most} at most)`} checked={tickable.length>0&&ticked.size>=Math.min(tickable.length,most)} disabled={Boolean(run)||!tickable.length} onChange={event=>setTicked(new Set(event.target.checked?tickable.slice(0,most):[]))}/>,
     cell:(row:Row)=>row.licence&&personOf(row)?<input type="checkbox" aria-label={`Tick ${String(row.code||'')} ${String(row.name||'')}`.trim()} checked={ticked.has(personOf(row))} disabled={Boolean(run)||(!ticked.has(personOf(row))&&ticked.size>=most)} onChange={event=>setTicked(current=>{const next=new Set(current);if(event.target.checked)next.add(personOf(row));else next.delete(personOf(row));return next;})}/>:null}:undefined;
   /* Ten at a time, so one slow answer of the service does not lose the whole run; what was checked shows as it comes. */

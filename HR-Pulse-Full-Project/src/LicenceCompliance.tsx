@@ -3,6 +3,7 @@ import {ChevronDown,ChevronUp,RefreshCw} from 'lucide-react';
 import type {ListSpec} from './Dashboard';
 import {Counted,add,say,useReport,type Cell,type Figure} from './DriverMaster';
 import LicenceWaiting from './LicenceWaiting';
+import ParivahanList from './ParivahanList';
 import './driver-master.css';
 
 /* Serial No. 4, "License Compliance – Category Wise", at the top of HR Analytics under Serial No. 1 (owner, 21 Dec 2026:
@@ -64,6 +65,6 @@ export default function LicenceCompliance({grant,open}:{grant:string;open:Open})
       <button type="button" className="dm-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}><span className="dm-no">4</span><span className="dm-name"><b>License Compliance – Category Wise</b><small>Site-wise and category-wise driving licences: expired, and expiring in 15 days, 1, 3 or 6 months, or between your own dates</small></span><span className="dm-go">{shown?<>Close<ChevronUp aria-hidden="true"/></>:<>Open<ChevronDown aria-hidden="true"/></>}</span></button>
       {shown&&<button type="button" className="dm-refresh" onClick={()=>setRefresh(value=>value+1)}><RefreshCw aria-hidden="true"/>Refresh</button>}
     </div>
-    {shown&&<div className="dm-body"><LicenceWaiting grant={grant} refresh={refresh} open={open} onSaved={()=>setRefresh(value=>value+1)}/><Report grant={grant} refresh={refresh} open={open}/></div>}
+    {shown&&<div className="dm-body"><LicenceWaiting grant={grant} refresh={refresh} open={open} onSaved={()=>setRefresh(value=>value+1)}/><ParivahanList grant={grant} refresh={refresh} open={open}/><Report grant={grant} refresh={refresh} open={open}/></div>}
   </section>;
 }

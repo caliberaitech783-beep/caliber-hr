@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HR Pulse: driving licence checked on Parivahan by hand: preview</title>
+<style>
+:root{--brand:#522e90;--brand2:#6a4ce2;--bg:#f6f3fa;--card:#fff;--ink:#1f1830;--ink2:#655d7a;--line:#e6dff0;--soft:#f3eff9;--good:#0a7a45;--goodbg:#e3f6ea;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a8231c;--badbg:#fde4e1}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif}
+button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto;padding:16px max(16px,2vw) 70px}
+.sample{background:#fff8e1;border:1px solid #f1dfa0;color:#6b4e00;border-radius:12px;padding:8px 14px;font-size:13.5px;margin-bottom:14px}
+.hero{border-radius:22px;padding:20px 24px;color:#fff;background:linear-gradient(120deg,#522e90,#b0307c 60%,#e8504f)}
+.hero h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.15}.hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+.band{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-around;gap:10px 14px;background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:16px;margin:16px 0}
+.band div{text-align:center;padding:6px 14px;border-radius:14px}.band b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.band span{color:var(--ink2);font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:16px}
+@media(max-width:1050px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-top:16px}
+.grid .card{margin-top:0}
+.card h2{margin:0;padding:13px 18px;font-size:17px;border-bottom:1px solid var(--line);background:var(--soft)}
+.card h2 small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.tag{display:inline-block;background:var(--brand);color:#fff;border-radius:8px;padding:1px 9px;font-size:12.5px;margin-right:8px;vertical-align:2px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th.new{color:var(--good);background:#f1fbf5}td.new{background:#f1fbf5}
+.name{color:var(--brand);font-weight:700}.sub{display:block;color:var(--ink2);font-size:13px}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;margin:1px 2px 1px 0}
+.chip.good{background:var(--goodbg);color:var(--good)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.plain{background:var(--soft);color:var(--ink2)}
+.act{border:1px solid #cfc5e2;background:#fff;border-radius:10px;padding:6px 12px;font-weight:600;min-height:36px;white-space:nowrap}
+.act.main{background:var(--brand);border-color:var(--brand);color:#fff}
+.pad{padding:14px 18px}.hint{color:var(--ink2);font-size:14px}
+.q{border-left:4px solid var(--brand2);background:var(--soft);border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:10px}
+.q b{display:block}.q span{color:var(--ink2);font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line)}
+dialog{border:0;border-radius:18px;padding:0;width:min(520px,94vw);box-shadow:0 20px 60px #1f183055}
+dialog::backdrop{background:#1f183088}
+dialog h3{margin:0;padding:14px 18px;background:var(--soft);border-bottom:1px solid var(--line);font-size:17px}
+dialog .pad{display:grid;gap:10px}
+label{display:grid;gap:3px;font-size:13.5px;color:var(--ink2)}
+input[type=text],input[type=date]{border:1px solid #cfc5e2;border-radius:10px;padding:8px 11px;color:var(--ink);min-height:40px}
+input[type=checkbox]{width:18px;height:18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.note{background:var(--soft);border-radius:10px;padding:8px 11px;font-size:13.5px}
+.res{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:4px;font-size:14px}
+.res.good{background:#f1fbf5;border-color:#bfe5cf}.res.warn{background:#fff6e6;border-color:#f3d7a4}.res.bad{background:#fff1ef;border-color:#f3c1bc}
+.res div{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}.res div span{color:var(--ink2)}
+.tg{background:#e7f0f7;border-radius:14px;padding:12px 14px;font-size:14px;white-space:pre-line;max-width:460px}
+.tg b.new{background:#d4f2df;border-radius:4px;padding:0 3px}
+select{font:inherit;color:inherit}input[type=file]{font-size:13.5px}
+</style></head><body>
+<div class="wrap">
+<div class="sample">Preview with sample people. Nothing here is saved and no Parivahan page is read. The names, numbers and dates are made up.</div>
+
+<div class="hero">
+  <h1>Driving licence checked on Parivahan, by hand and free</h1>
+  <p>How HR records a check made on the government's own DL Status page in HR Pulse, so every licence has a proof of when it was checked, by whom and what Parivahan showed.</p>
+</div>
+
+<div class="band">
+  <div><b>₹0</b><span>cost of a check</span></div>
+  <div><b>≈ 90 sec</b><span>HR's time for one licence</span></div>
+  <div><b>≈ 150 hours</b><span>for 6,000 drivers</span></div>
+  <div><b>5 days</b><span>with 5 people, 6 hours a day</span></div>
+  <div><b>Maharashtra and MP</b><span>both on Parivahan Sarathi</span></div>
+</div>
+
+<div class="card"><h2><span class="tag">Why</span>Why a check by hand<small>Read this first</small></h2><div class="pad">
+  <p><b>The paid check is on hold.</b> NIC says private access to Sarathi (the national licence database) was stopped from 1 October 2026. Cashfree may then have no live record to give. HR Pulse's paid check stays switched off until a service confirms in writing that it still has access.</p>
+  <p><b>Parivahan's own DL Status page is free and open to anyone</b> (parivahan.gov.in › Online Services › DL Status). For one licence it shows the holder's name, whether the licence is active, its vehicle classes and both validity dates (non-transport and transport). It asks for the DL number, the date of birth and a captcha, so it is done one licence at a time.</p>
+  <p><b>What HR Pulse adds:</b> a worklist of whom to check first, the DL number and date of birth ready to copy, a short form for what Parivahan showed, a screenshot as proof, and the same comparison the paid check would have made. The result shows on every licence list.</p>
+  <p class="hint">HR Pulse never opens Parivahan by itself, never types the captcha and never reads Parivahan's page. A person does the check on Parivahan; HR Pulse only records it.</p>
+</div></div>
+
+<div class="card"><h2><span class="tag">How</span>One licence, step by step</h2><div class="scroll"><table>
+<tr><th>Step</th><th>Who does what</th><th>Time</th></tr>
+<tr><td><b>1. Pick</b></td><td>HR opens <b>Parivahan check list</b> (Serial No. 4, License Compliance) and presses <b>Check on Parivahan</b> on the first line.</td><td>5 sec</td></tr>
+<tr><td><b>2. Open</b></td><td>The box shows the DL number and date of birth on record, each with <b>Copy</b>, and <b>Open Parivahan DL Status</b>, which opens the government page in a new tab.</td><td>10 sec</td></tr>
+<tr><td><b>3. Look up</b></td><td>On Parivahan, HR pastes the number and date of birth, types the captcha and presses Check Status.</td><td>25 sec</td></tr>
+<tr><td><b>4. Proof</b></td><td>HR takes a screenshot of Parivahan's answer (Windows: <b>Win + Shift + S</b>) and pastes or drops it in the box.</td><td>15 sec</td></tr>
+<tr><td><b>5. Record</b></td><td>HR fills what Parivahan showed: found or not, name, status, non-transport and transport valid upto, vehicle classes.</td><td>30 sec</td></tr>
+<tr><td><b>6. Result</b></td><td>HR Pulse compares it with the record (name, dates, status, a heavy-vehicle driver's transport class) and says <b>Verified</b>, or what differs. The next line of the list opens.</td><td>5 sec</td></tr>
+<tr><td><b>Total</b></td><td>One licence with the date of birth on record</td><td><b>≈ 90 sec</b></td></tr>
+</table></div></div>
+
+<div class="card"><h2><span class="tag">A</span>The Parivahan check list<small>Serial No. 4 · License Compliance · the login's own sites · heavy-vehicle drivers first</small></h2>
+<div class="bar"><span class="chip plain">To check 5,812</span><span class="chip good">Verified 141</span><span class="chip warn">Differs 23</span><span class="chip bad">Problem 4</span><span class="chip plain">No date of birth 20</span><span class="hint">Click a line's button to try the box.</span></div>
+<div class="scroll"><table id="list">
+<thead><tr><th>Order</th><th>Employee</th><th>Site</th><th>Licence on record</th><th class="new">Checked on Parivahan</th><th></th></tr></thead>
+<tbody></tbody></table></div></div>
+
+<div class="grid">
+<div class="card"><h2><span class="tag">B</span>What HR Pulse says, and what HR does</h2><div class="scroll"><table>
+<tr><th>Result</th><th>When</th><th>What HR does</th></tr>
+<tr><td><span class="chip good">Verified</span></td><td>Found, name agrees, active, valid upto as on record (a heavy-vehicle driver with a transport class).</td><td>Nothing more. Checked again after 6 months.</td></tr>
+<tr><td><span class="chip warn">Name differs</span></td><td>Parivahan's name is not the name on record (a letter or Mohd / Mohammad does not count).</td><td>Check with the driver; correct the name in Employee Master if ours is wrong.</td></tr>
+<tr><td><span class="chip warn">Date differs</span></td><td>Parivahan has another valid upto.</td><td>A renewal: enter it with <b>Update licence</b> (RHR's OTP, as now). It then turns Verified by itself.</td></tr>
+<tr><td><span class="chip warn">No transport class</span></td><td>A heavy-vehicle driver whose licence has no transport class.</td><td>Tell the site PM; the driver should not drive a heavy vehicle on it.</td></tr>
+<tr><td><span class="chip bad">Expired / Suspended</span></td><td>Parivahan's status is not active, or the needed validity is over.</td><td>Tell the PM and the RHR at once.</td></tr>
+<tr><td><span class="chip bad">Not found</span></td><td>Parivahan finds no licence for that number and date of birth.</td><td>Check the number and date of birth with the original card; else ask the RTO. Never call it fake on this alone.</td></tr>
+</table></div></div>
+
+<div class="card"><h2><span class="tag">C</span>What never happens</h2><div class="pad">
+  <p>• The check <b>never changes the licence on record</b> and never stops a save. A renewal is still entered with Update licence and the RHR's OTP.</p>
+  <p>• HR Pulse <b>never logs in to Parivahan, never solves a captcha</b> and never reads Parivahan's page. That would break Parivahan's terms.</p>
+  <p>• The date of birth is <b>not copied</b> into the check: it stays on the employee's record only.</p>
+  <p>• Nobody is charged. The paid check, if a service is set later, shows in the same column, and a person checked on Parivahan in the last 6 months is not sent to it.</p>
+  <p class="hint">Consent: the driver is told that his licence is checked on Parivahan. The wording is for your HR head to settle.</p>
+</div></div>
+</div>
+
+<div class="card"><h2><span class="tag">?</span>Seven questions for you, each with a suggested answer</h2><div class="pad">
+  <div class="q"><b>1. Where should it be?</b><span>Suggested: a <b>Parivahan check list</b> under Serial No. 4 (License Compliance), <b>Check on Parivahan</b> in the one licence box, and the <b>Checked on Parivahan</b> column on every licence list. No second place to enter licence data.</span></div>
+  <div class="q"><b>2. Is a screenshot of Parivahan's answer required?</b><span>Suggested: <b>yes</b>, a PNG, JPEG or PDF up to 2 MB, kept with the check. It is the only proof that the check was made and that what was typed is what Parivahan showed.</span></div>
+  <div class="q"><b>3. What does HR type?</b><span>Suggested: found or not, name, status, non-transport valid upto, transport valid upto, vehicle classes (ticks: MCWG, LMV, LMV-TR, HMV / HGMV, HPMV / HTV, Trans, Other).</span></div>
+  <div class="q"><b>4. In what order is the list?</b><span>Suggested: heavy-vehicle drivers first, then licences expired or expiring within 6 months, then operators and other drivers, then everybody checked longest ago.</span></div>
+  <div class="q"><b>5. How long does a check count?</b><span>Suggested: <b>6 months</b>, then the person comes back on the list. A licence changed on record meanwhile comes back at once.</span></div>
+  <div class="q"><b>6. Who is told about a problem?</b><span>Suggested: Expired, Suspended, Not found or No transport class sends one Telegram line on CALIBER HR bot to the site's PM and the RHR. Name differs and Date differs are shown on the list only.</span></div>
+  <div class="q"><b>7. Who may record a check?</b><span>Suggested: whoever may use Update licence, for a person at a site of the login. A second person does not have to pass it (the screenshot is the proof).</span></div>
+</div></div>
+</div>
+
+<dialog id="box">
+  <h3 id="boxTitle">Check on Parivahan</h3>
+  <div class="pad">
+    <div class="note" id="boxRecord"></div>
+    <div class="row" style="justify-content:flex-start">
+      <button class="act" type="button" data-copy="dl">Copy DL number</button>
+      <button class="act" type="button" data-copy="dob">Copy date of birth</button>
+      <a class="act main" href="https://parivahan.gov.in/rcdlstatus/?pur_cd=101" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Open Parivahan DL Status ↗</a>
+    </div>
+    <label>Screenshot of Parivahan's answer (PNG, JPEG or PDF, up to 2 MB)<input type="file" id="shot" accept="image/png,image/jpeg,application/pdf"></label>
+    <label><span><input type="checkbox" id="found" checked> Parivahan found the licence</span></label>
+    <label>Name as on Parivahan<input type="text" id="pName"></label>
+    <label>Status<select id="pStatus" style="border:1px solid #cfc5e2;border-radius:10px;padding:8px 11px;min-height:40px"><option>Active</option><option>Expired</option><option>Suspended</option><option>Revoked</option></select></label>
+    <label>Non-transport valid upto<input type="date" id="pNt"></label>
+    <label>Transport valid upto (blank if none)<input type="date" id="pTr"></label>
+    <label>Vehicle classes<span id="classes" style="display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--ink)"></span></label>
+    <div id="boxRes"></div>
+    <div class="row"><button class="act" type="button" id="close">Close</button><button class="act main" type="button" id="save">Save check</button></div>
+  </div>
+</dialog>
+<script>
+const TODAY = '2026-12-23';
+const CLASSES = ['MCWG', 'LMV', 'LMV-TR', 'HMV / HGMV', 'HPMV / HTV', 'Trans', 'Other'];
+const people = [
+  {code: 'CMLL12752', name: 'Ramesh Yadav', site: 'Sasti OB', post: 'Tipper Driver', heavy: true, dl: 'MH34 20150012345', dob: '1986-03-14', till: '2027-05-30', why: 'Heavy vehicle'},
+  {code: 'CMLL14110', name: 'Deepak Kumar', site: 'Dudhichua OB West', post: 'Dumper Driver', heavy: true, dl: 'MP66 20120004821', dob: '1983-11-02', till: '2026-12-31', why: 'Heavy vehicle · expires in 8 days'},
+  {code: 'CMLL18165', name: 'Sanjay Patel', site: 'Jayant OB', post: 'Volvo Driver', heavy: true, dl: 'MP66 20180009130', dob: '1990-07-21', till: '2031-02-11', why: 'Heavy vehicle'},
+  {code: 'CMLL20311', name: 'Mohd Arif', site: 'Majri OB', post: 'Dozer Operator', heavy: false, dl: 'MH29 20160031277', dob: '1988-01-09', till: '2028-09-04', why: 'Operator'},
+  {code: 'CMLL21544', name: 'Vikas Singh', site: 'Gauri Pauni OB 2nd', post: 'LMV Driver', heavy: false, dl: 'MH34 20190044410', dob: '', till: '2029-06-18', why: 'Other driver'},
+];
+const done = {};
+const show = iso => iso ? iso.split('-').reverse().join('-') : '—';
+const esc = text => String(text).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const words = name => name.toUpperCase().replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(w => w.length > 1).map(w => ({MOHD: 'MOHAMMAD', MD: 'MOHAMMAD', KR: 'KUMAR'}[w] || w));
+const sameName = (a, b) => { const x = words(a), y = words(b); const [s, l] = x.length <= y.length ? [x, y] : [y, x]; return s.length > 0 && s.every(w => l.includes(w)); };
+
+function judge(p, c) {
+  if (!c.found) return ['bad', 'Not found', 'Check the number and date of birth with the original card, else ask the RTO.'];
+  if (c.status !== 'Active') return ['bad', c.status, 'Tell the PM and the RHR at once.'];
+  const till = p.heavy && c.tr ? c.tr : c.nt;
+  if (!till || till < TODAY) return ['bad', 'Expired', 'Tell the PM and the RHR at once.'];
+  if (p.heavy && !c.classes.some(k => /HMV|HPMV|TR|Trans/.test(k))) return ['warn', 'No transport class', 'Tell the site PM: not to drive a heavy vehicle on it.'];
+  if (!sameName(p.name, c.name)) return ['warn', 'Name differs', 'Parivahan: ' + c.name + '. Check with the driver.'];
+  if (till !== p.till) return ['warn', 'Date differs', 'Parivahan has ' + show(till) + ': enter the renewal with Update licence (RHR OTP).'];
+  return ['good', 'Verified', 'Checked again after 6 months.'];
+}
+
+function draw() {
+  document.querySelector('#list tbody').innerHTML = people.map((p, i) => {
+    const c = done[p.code];
+    const cell = !p.dob ? '<span class="chip plain">No date of birth on record</span><span class="sub">Add it in Employee Master first</span>'
+      : c ? `<span class="chip ${c.res[0]}">${esc(c.res[1])}</span><span class="sub">by you, ${show(TODAY)} · screenshot kept</span>` : '<span class="chip plain">Not checked</span>';
+    return `<tr><td>${i + 1}<span class="sub">${esc(p.why)}</span></td><td><span class="name">${esc(p.name)}</span><span class="sub">${p.code} · ${esc(p.post)}</span></td><td>${esc(p.site)}</td>`
+      + `<td>${p.dl}<span class="sub">valid upto ${show(p.till)}</span></td><td class="new">${cell}</td>`
+      + `<td><button class="act${c ? '' : ' main'}" type="button" data-open="${i}" ${p.dob ? '' : 'disabled'}>${c ? 'Check again' : 'Check on Parivahan'}</button></td></tr>`;
+  }).join('');
+}
+
+const box = document.getElementById('box');
+let open = null;
+document.getElementById('classes').innerHTML = CLASSES.map(k => `<span><input type="checkbox" value="${k}"> ${k}</span>`).join('');
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-open]');
+  if (b) {
+    open = people[+b.dataset.open];
+    document.getElementById('boxTitle').textContent = 'Check on Parivahan · ' + open.name;
+    document.getElementById('boxRecord').innerHTML = `On record: <b>${open.dl}</b> · born ${show(open.dob)} · valid upto ${show(open.till)} · ${open.heavy ? 'heavy vehicle: transport class needed' : 'no transport class needed'}`;
+    for (const id of ['pName', 'pNt', 'pTr', 'shot']) document.getElementById(id).value = '';
+    document.getElementById('pName').value = open.name.toUpperCase();
+    document.getElementById('pNt').value = open.till;
+    document.querySelectorAll('#classes input').forEach(x => { x.checked = false; });
+    document.getElementById('boxRes').innerHTML = '<div class="note">Sample: try changing a date, the name or the classes to see what HR Pulse would say.</div>';
+    box.showModal();
+  }
+  const copy = e.target.closest('[data-copy]');
+  if (copy && open) { navigator.clipboard?.writeText(copy.dataset.copy === 'dl' ? open.dl.replace(/\s/g, '') : show(open.dob)); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = copy.dataset.copy === 'dl' ? 'Copy DL number' : 'Copy date of birth'; }, 1200); }
+});
+document.getElementById('close').onclick = () => box.close();
+document.getElementById('save').onclick = () => {
+  const out = document.getElementById('boxRes');
+  if (!document.getElementById('shot').files.length) { out.innerHTML = '<div class="res warn">Add the screenshot of Parivahan\'s answer first: it is the proof of the check.</div>'; return; }
+  const c = {found: document.getElementById('found').checked, name: document.getElementById('pName').value, status: document.getElementById('pStatus').value,
+    nt: document.getElementById('pNt').value, tr: document.getElementById('pTr').value, classes: [...document.querySelectorAll('#classes input:checked')].map(x => x.value)};
+  c.res = judge(open, c);
+  done[open.code] = c;
+  out.innerHTML = `<div class="res ${c.res[0]}"><b>${esc(c.res[1])}</b>${esc(c.res[2])}</div>`;
+  draw();
+};
+draw();
+</script>
+</body></html>
