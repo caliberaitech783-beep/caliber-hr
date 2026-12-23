@@ -17,6 +17,7 @@ import {STATUTORY_TAB,OTHER_TAB} from '../server/employee-master-columns.mjs';
 import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
+import EmployeeView,{type ViewBlock} from './EmployeeView';
 import './employee-master.css';
 
 /** Employee Master's purple, also on its PDF, print and Excel headings (owner, 16 Dec 2026). */
@@ -82,13 +83,6 @@ type EmployeeEditSnapshot = {
 };
 /* What Edit saves on the joining form of a line listed with a joined employee (JOINED_WRITES, server/employee-master-register.mjs). */
 const joinedWrites = new Set(['name','department','designation','category','reportingTo','contact','email','workingHours','aFormNo','bankName','ifscCode','branch','accountNo']);
-type EmployeeDetails = {
-  name:string;
-  fields?:Partial<Employee>;
-  sources:{label:string;fields:[string,string][]}[];
-  source?:'joining';
-  joined?:{code:string;status:string};
-};
 type Register = {
   rows:EmployeeRow[];sourceColumns?:SourceColumn[];
   total:number;pageSize:number;sites:{code:string;label:string}[];canImport:boolean;
@@ -270,52 +264,6 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved}:{
   </dialog>;
 }
 
-function EmployeeDetailsDialog({employee,grant,onClose}:{employee:Employee;grant:string;onClose:()=>void}) {
-  const dialog = useRegisterDialog();
-  const [details,setDetails] = useState<EmployeeDetails>();
-  const [error,setError] = useState('');
-  const [retry,setRetry] = useState(0);
-
-  useEffect(()=>{
-    let active = true;
-    setError('');
-    api<EmployeeDetails>(grant,`employee-master-register/${employee.id}`).then(result=>{
-      if (active) setDetails(result);
-    }).catch(error=>{
-      if (active) setError(error.message);
-    });
-    return ()=>{active=false;};
-  },[grant,employee.id,retry]);
-
-  return <dialog
-    ref={dialog}
-    className="modal hr-register-details"
-    aria-labelledby="hr-register-details-title"
-    onCancel={event=>{event.preventDefault();onClose();}}
-  >
-    <div className="modal-heading">
-      <h2 id="hr-register-details-title">{employee.name}</h2>
-      <button type="button" onClick={onClose}>Close details</button>
-    </div>
-    <p>{[employee.employeeId,employee.site].filter(Boolean).join(' · ')}</p>
-    {error && <>
-      <p role="alert" className="error">{error}</p>
-      <button type="button" onClick={()=>setRetry(attempt=>attempt+1)}>Retry</button>
-    </>}
-    {!details && !error && <p role="status">Loading employee details…</p>}
-    {details?.joined && <p className="hint" role="note">Joined through HR Pulse (joining form {details.joined.code}, {details.joined.status}): the current details are the joining form's, with this line's where the form has none. The workbook rows below are as imported.</p>}
-    {details?.fields && <details open>
-      <summary>Current employee details</summary>
-      <dl>{editableColumns.map(([key,label])=><div key={key}><dt>{label}</dt>
-        <dd>{details.fields?.[key] || '—'}</dd></div>)}</dl>
-    </details>}
-    {details?.sources.length===0 && <p>{details.source==='joining'?'Joined through HR Pulse. The full record is under Corporate / HO or OB / COAL › Update Existing Employee.':'No workbook details are available for this entry.'}</p>}
-    {details?.sources.map((source,index)=><details key={index} open={!details.fields&&index===0}>
-      <summary>{source.label}</summary>
-      <dl>{source.fields.map(([label,value],index)=><div key={index}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-    </details>)}
-  </dialog>;
-}
 
 /* The register's look (owner, 16 Dec 2026: "rebuild this employee master nicely"; shown the clickable preview, "Yes,
    build it"): one header with Import ▾ · Actions ▾ · Print/Export ▾, status chips with their counts, slim section
@@ -632,6 +580,12 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   useEffect(()=>()=>setColumnSource('employee-master',null),[]);
   const allTicked=pageTickable.length>0&&pageTickable.every(row=>ticked.has(row.id));
   const tick=(rows:Employee[],on:boolean)=>setTicked(old=>{const next=new Map(old);for(const row of rows)on?next.set(row.id,row):next.delete(row.id);return next;});
+  /* View details, block wise (owner, 23 Dec 2026): the blocks are the tabs, and each detail is this line's own value
+     in the list, so View and the list cannot differ. Other imported columns shows only what the line holds. */
+  const viewBlocks=(row:EmployeeRow):ViewBlock[]=>employeeMasterTabs.map(name=>name===ASSETS_SECTION?{name,items:[],assets:true}:{name,other:name===OTHER_TAB,items:[
+    ...employeeTableColumns.filter(([key])=>sectionFixedKeys[name]?.has(key)).map(([key,label])=>({key:key as string,label:label as string,value:cellValue(row,key).trim()})),
+    ...(data?.sourceColumns??[]).filter(column=>tabOf(column)===name).map(({key,label})=>({key:'source:'+key,label,value:cellValue(row,'source:'+key).trim(),multi:row.sourceMulti?.[key]})),
+  ]});
   const shownValue = (value:unknown)=>value===null||value===undefined||String(value).trim()===''?<span className="em-empty">—</span>:String(value);
 
   return <section className="data-card employee-report em-page" aria-labelledby="employee-master-register-title">
@@ -735,7 +689,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
             <th scope="col">Serial No</th>
             {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" className={key==='employeeId'?'em-pin em-pin-id':undefined} label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
             {sourceColumns?.map(({key,label})=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={'source:'+key} sort={sort} onSort={onSort}/>)}
-            <th scope="col">ACTIONS</th>
+            <th scope="col" className="em-pin em-pin-end">ACTIONS</th>
           </tr></thead>
           <tbody>{shownRows.map((row,index)=><tr key={row.id} className={ticked.has(row.id)?'em-ticked':undefined}>
             {tickable&&<td className="em-tick">{row.source!=='trial'&&<input type="checkbox" aria-label={`Tick ${row.name} to delete`} checked={ticked.has(row.id)} onChange={event=>tick([row],event.target.checked)}/>}</td>}
@@ -747,7 +701,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
               ? <td key={key}><span className={`em-status tone-${statusTone(row.status)}`}><i aria-hidden="true"/>{row.status}</span></td>
               : <td key={key} className={(key==='employeeId'?'em-pin em-pin-id em-id':'')+columnKind(key)}>{shownValue(row[key])}</td>)}
             {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}{row.sourceMulti?.[key]&&<span className="em-multi" title="This line holds more than one value for this detail. Open Edit and keep the right one.">{row.sourceMulti[key]} values</span>}</td>)}
-            <td className="row-actions">
+            <td className="row-actions em-pin em-pin-end">
               {row.source!=='trial'&&<button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'view'});
@@ -777,7 +731,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     </div>
     {preview && <ImportPreview title={preview.title} fileName={preview.fileName} columns={preview.columns} rows={preview.rows} problems={preview.problems} notes={preview.notes}
       onImport={async indexes=>{await preview.send(indexes);setPreview(undefined);}} onClose={()=>setPreview(undefined)}/>}
-    {selected?.mode==='view' && <EmployeeDetailsDialog key={selected.employee.id} employee={selected.employee} grant={grant} onClose={closeDetails}/>}
+    {selected?.mode==='view' && <EmployeeView key={selected.employee.id} employee={selected.employee} blocks={viewBlocks(selected.employee)}
+      tone={statusTone(selected.employee.status||'')} accent={EMPLOYEE_MASTER_ACCENT} grant={grant} onClose={closeDetails}
+      onEdit={()=>setSelected({employee:selected.employee,mode:'edit'})} onAssets={()=>{closeDetails();setEmployeeSection(ASSETS_SECTION);}}/>}
     {selected?.mode==='edit' && <EmployeeEditDialog key={selected.employee.id} employee={selected.employee} grant={grant} onClose={closeDetails}
       onSaved={()=>{
         closeDetails();

@@ -1,6 +1,6 @@
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-import EmployeeMasterRegister from './EmployeeMasterRegister';
+import EmployeeMasterRegister,{employeeMasterTabs} from './EmployeeMasterRegister';
 
 /** The words of a downloaded PDF: its pages are packed (reportPdfFile, 21 Dec 2026), so each is unpacked first. */
 async function pdfWords(blob: Blob) {
@@ -19,7 +19,7 @@ afterEach(()=>{
   vi.unstubAllGlobals();
 });
 
-it('freezes only Employee ID while Serial No, Name and Actions remain movable',async()=>{
+it('pins Employee ID and row actions while Serial No and Name scroll',async()=>{
   vi.stubGlobal('fetch',vi.fn(async()=>Response.json({
     rows:[{id:'employee-1',name:'Movable Name',employeeId:'CMLL001',site:'Sasti OB'}],
     total:1,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
@@ -30,7 +30,10 @@ it('freezes only Employee ID while Serial No, Name and Actions remain movable',a
   expect(screen.getByRole('cell',{name:'CMLL001'})).toHaveClass('em-pin','em-pin-id');
   expect(screen.getByRole('columnheader',{name:'Serial No'})).not.toHaveClass('em-pin');
   expect(screen.getByRole('columnheader',{name:'NAME'})).not.toHaveClass('em-pin');
-  expect(screen.getByRole('columnheader',{name:'ACTIONS'})).not.toHaveClass('em-pin-end');
+  expect(screen.getByRole('columnheader',{name:'ACTIONS'})).toHaveClass('em-pin','em-pin-end');
+  for(const action of ['View','Edit']){
+    expect(screen.getByRole('button',{name:action+' details for Movable Name'}).closest('td')).toHaveClass('em-pin','em-pin-end');
+  }
 });
 
 it('shows every displayed source column in Edit, saves overrides, and refreshes the register',async()=>{
@@ -303,7 +306,59 @@ it('gives an Edit action to employees who joined through HR Pulse',async()=>{
   expect(screen.getByRole('button',{name:'Edit details for New Joiner'})).toBeInTheDocument();
   expect(screen.queryByText('Joining form')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'View details for New Joiner'}));
-  expect(await screen.findByText(/Joined through HR Pulse\. The full record is under Corporate \/ HO or OB \/ COAL › Update Existing Employee\./)).toBeInTheDocument();
+  expect(await screen.findByText(/Joined through HR Pulse: these are the joining form’s details\./)).toBeInTheDocument();
+});
+
+// Owner, 23 Dec 2026 (View of CMLL22921 showed nine lines): "it should show the block wise data"; preview
+// Employee-View-Blocks-Preview.html, "Yes, build it". The blocks are the tabs and the values are the list's own.
+it('View shows the details block wise, as the tabs of the list hold them',async()=>{
+  const asked:string[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+    asked.push(url);
+    if (url.includes('/asset-management/person')) return Response.json({assets:[{id:'a1',tag:'AST-0412',category:'Laptop',makeModel:'Sample Book 14',name:'',serial:'SN-1',issuedOn:'01-12-2026'}]});
+    if (url.includes('/employee-master-register/line-1')) return Response.json({name:'Sample Driver',fields:{},sources:[{label:'Site workbook, row 214',fields:[['AADHAR NO','2222 3333 4444']]}]});
+    return Response.json({rows:[{id:'line-1',name:'Sample Driver',employeeId:'CMLL88002',site:'Majri OB',designation:'Tipper Driver',status:'ACTIVE',contact:'9000000011',email:'',
+      accountNo:'500012345678',bankName:'Sample Bank',ifscCode:'',branch:'',salaryScheme:'HPC',
+      sourceValues:{AADHAARNO:'2222 3333 4444 · 2222 3333 4445',UAN:'100900800700',REMARK:'Shifted'},sourceMulti:{AADHAARNO:2}}],
+      sourceColumns:[{key:'AADHAARNO',label:'Aadhaar No.',tab:'Joining & Personal Details'},{key:'PANNO',label:'PAN No.',tab:'Joining & Personal Details'},
+        {key:'UAN',label:'UAN',tab:'Statutory & Licence'},{key:'REMARK',label:'REMARK'},{key:'RELAY2',label:'RELAY 2'}],
+      total:1,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:false});
+  }));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'View details for Sample Driver'}));
+  const view=within(screen.getByRole('dialog',{name:'Sample Driver'}));
+  const blocks=within(view.getByRole('group',{name:'Blocks'}));
+  // The blocks are the tabs, in their order.
+  expect(blocks.getAllByRole('button').map(button=>button.querySelector('span')?.textContent)).toEqual([...employeeMasterTabs]);
+  // Joining & Personal opens first: the line's own details, then the tab's workbook columns; a blank is said.
+  const personal=within(view.getByRole('region',{name:'Joining & Personal Details'}));
+  expect(personal.getByText('2222 3333 4444 · 2222 3333 4445')).toBeVisible();
+  expect(personal.getByText('2 values')).toBeVisible();
+  expect(personal.getByText('PAN No.').nextElementSibling).toHaveTextContent('— not filled');
+  fireEvent.click(personal.getByRole('button',{name:'Only missing'}));
+  expect(personal.queryByText('9000000011')).toBeNull();
+  expect(personal.getByText('PAN No.')).toBeVisible();
+  fireEvent.click(blocks.getByRole('button',{name:/Bank Details/}));
+  const bank=within(view.getByRole('region',{name:'Bank Details'}));
+  // The switch stays as pressed from block to block.
+  expect(bank.queryByText('500012345678')).toBeNull();
+  fireEvent.click(bank.getByRole('button',{name:'All details'}));
+  expect(bank.getByText('500012345678')).toBeVisible();
+  expect(bank.getByText(/2 of 5 filled/)).toBeVisible();
+  // Other imported columns: only what the line holds, and the Excel rows as imported.
+  fireEvent.click(blocks.getByRole('button',{name:/Other imported columns/}));
+  const other=within(view.getByRole('region',{name:'Other imported columns'}));
+  expect(other.getByText('Shifted')).toBeVisible();
+  expect(other.queryByText('RELAY 2')).toBeNull();
+  expect(await other.findByText(/As imported from Excel · Site workbook, row 214/)).toBeInTheDocument();
+  // Assets are read only when the block is opened.
+  expect(asked.some(url=>url.includes('/asset-management/person'))).toBe(false);
+  fireEvent.click(blocks.getByRole('button',{name:/Assets/}));
+  expect(await view.findByRole('cell',{name:'AST-0412'})).toBeVisible();
+  // Edit opens the Edit window of the same person.
+  fireEvent.click(view.getByRole('button',{name:'Edit'}));
+  expect(screen.queryByRole('dialog',{name:'Sample Driver'})).toBeNull();
+  await waitFor(()=>expect(asked.some(url=>url.endsWith('/employee-master-register/line-1?edit=1'))).toBe(true));
 });
 
 // Owner, 18 Dec 2026 (CMLL22675: Edit only said "This employee joined through HR Pulse…"): "give this edit option

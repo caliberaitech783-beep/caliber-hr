@@ -1,0 +1,57 @@
+/* Employee Master › View details, block wise (EmployeeView.tsx). Every rule starts with .ev- */
+.ev-shade{position:fixed;inset:0;z-index:60;background:#170c2c88;backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:18px}
+.ev-box{display:flex;flex-direction:column;width:min(1180px,100%);max-height:min(92vh,860px);background:#fff;color:#221a33;border-radius:16px;overflow:hidden;box-shadow:0 24px 60px #2a134855;text-align:left}
+.ev-box button{font:inherit;cursor:pointer}
+.ev-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 22px;color:#fff;background:linear-gradient(100deg,#522e90,#a82c82 60%,#ef4a5d)}
+.ev-avatar{display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:50%;background:#ffffff33;border:1px solid #ffffff73;font-size:19px;font-weight:800}
+.ev-who{flex:1;min-width:200px}
+.ev-who h2{margin:0;font-size:21px;line-height:1.2;color:#fff}
+.ev-who p{margin:3px 0 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#fff;opacity:.95}
+.ev-actions{display:flex;gap:10px}
+.ev-actions button{border:1px solid #ffffff80;background:#ffffff24;color:#fff;border-radius:10px;padding:8px 15px;font-weight:700}
+.ev-actions button.ev-close{background:#fff;color:#522e90}
+.ev-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:8px 22px;background:#faf8fd;border-bottom:1px solid #ece6f5;color:#6b6280;font-size:12.5px}
+.ev-bar>span:first-child{flex:1;min-width:220px}
+.ev-body{display:grid;grid-template-columns:270px minmax(0,1fr);min-height:0;flex:1}
+.ev-side{padding:10px;background:#fbf9fe;border-right:1px solid #ece6f5;overflow:auto}
+.ev-side button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;background:none;color:#3a3150;padding:9px 10px;border-radius:10px}
+.ev-side button:hover{background:#f1eafa}
+.ev-side button.on{background:#522e90;color:#fff;font-weight:700}
+.ev-side i{font-style:normal;display:inline-grid;place-items:center;flex:none;min-width:22px;height:22px;border-radius:50%;background:#efe9f7;color:#3a3150;font-size:12px}
+.ev-side button.on i{background:#fff;color:#522e90}
+.ev-side span{flex:1}
+.ev-side small{font-size:11.5px;color:#7a7090;white-space:nowrap}
+.ev-side button.on small{color:#e6dcf7}
+.ev-side small.none{color:#b9772a}
+.ev-main{padding:16px 22px;overflow:auto;min-width:0}
+.ev-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.ev-top h3{margin:0;font-size:17px;color:#3d1f7a}
+.ev-meter{flex:1;min-width:110px;max-width:240px;height:8px;border-radius:9px;background:#ece6f5;overflow:hidden}
+.ev-meter i{display:block;height:100%;background:#2e9e5b}
+.ev-count{color:#6b6280}
+.ev-switch{display:flex;gap:6px;margin-left:auto}
+.ev-switch button{border:1px solid #ddd3ec;background:#fff;color:#3a3150;border-radius:99px;padding:5px 12px}
+.ev-switch button.on{background:#522e90;border-color:#522e90;color:#fff}
+.ev-link{margin-left:auto;border:0;background:none;color:#522e90;font-weight:700;text-decoration:underline;padding:0}
+.ev-main dl{margin:0;display:grid;grid-template-columns:1fr 1fr;column-gap:26px}
+.ev-main dl>div{display:grid;grid-template-columns:42% 58%;align-items:baseline;padding:8px 0;border-bottom:1px solid #f0ebf7}
+.ev-main dt{color:#6b6280;font-size:12.5px;font-weight:600;overflow-wrap:anywhere}
+.ev-main dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.ev-main dd.blank{color:#b9772a}
+.ev-multi{margin-left:6px;padding:1px 6px;border-radius:6px;background:#fff3e0;color:#b35c00;font-size:12px;white-space:nowrap}
+.ev-none{color:#b9772a}
+.ev-table{width:100%;border-collapse:collapse}
+.ev-table th,.ev-table td{padding:8px 10px;text-align:left;border-bottom:1px solid #eee8f6}
+.ev-table th{background:#f4effa;color:#4a3d66;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase}
+.ev-raw{margin-top:14px;border:1px solid #e4dcf0;border-radius:10px;padding:8px 12px}
+.ev-raw summary{cursor:pointer;font-weight:600;color:#522e90;overflow-wrap:anywhere}
+.ev-raw dl{margin-top:8px}
+@media(max-width:860px){
+  .ev-shade{padding:0;align-items:stretch}
+  .ev-box{max-height:none;border-radius:0}
+  .ev-body{display:block;overflow:auto}
+  .ev-side{display:flex;gap:4px;border-right:0;border-bottom:1px solid #ece6f5;overflow-x:auto;flex:none}
+  .ev-side button{width:auto;white-space:nowrap}
+  .ev-main{overflow:visible}
+  .ev-main dl{grid-template-columns:1fr}
+}

@@ -7,11 +7,11 @@
    (it has its own night colours), the brand banners and main buttons, and every photo, scan, QR and framed page.
    A new banner in the brand gradient goes into the second list below. */
 html.hr-night{filter:invert(.9) hue-rotate(180deg);background:#faf5f8}
-html.hr-night :is(.app aside,.workspace-header,.dash-hero,.tm-hero,.ua-hero,.at-hero,.em-head,.setup-banner,.update-banner,.primary,.toast,.stp-paper-sheet,img,video,canvas,iframe,object,embed){filter:invert(1) hue-rotate(180deg) contrast(1.25)}
+html.hr-night :is(.app aside,.workspace-header,.dash-hero,.tm-hero,.ua-hero,.at-hero,.em-head,.ev-head,.setup-banner,.update-banner,.primary,.toast,.stp-paper-sheet,img,video,canvas,iframe,object,embed){filter:invert(1) hue-rotate(180deg) contrast(1.25)}
 /* Already turned back by the box they sit in */
-html.hr-night :is(.app aside,.workspace-header,.dash-hero,.tm-hero,.ua-hero,.at-hero,.em-head,.setup-banner,.update-banner,.primary,.toast) :is(.primary,img,video,canvas,iframe,object,embed){filter:none}
+html.hr-night :is(.app aside,.workspace-header,.dash-hero,.tm-hero,.ua-hero,.at-hero,.em-head,.ev-head,.setup-banner,.update-banner,.primary,.toast) :is(.primary,img,video,canvas,iframe,object,embed){filter:none}
 /* The veil behind a dialog or side panel is dark by day; turned round it would wash the page out white.
    A new full-screen veil goes into this list. */
-html.hr-night :is(.apv,.at-backdrop,.dash-shade,.ea-sheet-shade,.la-shade,.lpc-overlay,.mp-shade,.modal-backdrop,.cr-card-preview,.employee-id-aform-dialog,.ct-overlay,.rc-shade,.sm-shade,.smart-print-backdrop,.salary-ov,.tm-shade,.tm-modal,.modal,.ua-overlay){background:#ffffff99!important}
+html.hr-night :is(.apv,.at-backdrop,.ev-shade,.dash-shade,.ea-sheet-shade,.la-shade,.lpc-overlay,.mp-shade,.modal-backdrop,.cr-card-preview,.employee-id-aform-dialog,.ct-overlay,.rc-shade,.sm-shade,.smart-print-backdrop,.salary-ov,.tm-shade,.tm-modal,.modal,.ua-overlay){background:#ffffff99!important}
 /* Paper is always white */
 @media print{html.hr-night,html.hr-night *{filter:none!important}}
